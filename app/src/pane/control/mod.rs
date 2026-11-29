@@ -153,74 +153,117 @@ impl Snapshot {
             "capabilities" => {
                 json!({"commands":luciddesk_api::COMMANDS,"protocol_version":1,"max_frame_bytes":luciddesk_api::MAX_FRAME,"writes":true,"plans":true,"concurrency_tokens":true,"plan_operations":luciddesk_api::OPERATIONS,"backup":{"operations":["create","export","restore"],"overwrite":false,"max_source_bytes":67108864,"restore_source":"frozen_at_preview"},"pane_geometry":true,"pane_sort_columns":["name","modified","type","size"],"pane_arrangement":true,"pane_display":{"kinds":["desktop","folder"],"fields":["list_view","icon_only","icon_size"],"icon_sizes":["small","medium","large"],"scope":"pane"},"item_position":true,"content_layout":{"kinds":["desktop","folder"],"arrange_anchor":"top_right","gap_px":snap::gap_px(),"icon_columns_min":1,"icon_columns_max":64},"folder_pagination":{"max_limit":luciddesk_api::MAX_FOLDER_PAGE_LIMIT},"item_ids":"opaque-instance-scoped","schema_version":1})
             }
-            command => {
-                let pane_values: Vec<_> = state.workspace.panels().iter().map(|panel| {
-                    let effective = state.views.iter().find(|v| v.id == panel.id()).map(|v| v.model.borrow().collapsed)
-                        .or_else(|| state.workspace.tab_group(panel.id()).and_then(|g| state.views.iter().find(|v| v.id == g.active)).map(|v| v.model.borrow().collapsed));
-                    json!({"id":panel.id().get().to_string(),"title":panel.title(),
-                        "kind":if panel.is_monitor(){"monitor"} else if panel.is_search(){"search"} else if panel.folder().is_some(){"folder"} else {"desktop"},
-                        "content_layout":content_layout::live_query(state,panel.id(),true),"geometry":geometry::query(state,panel,&monitors),"window_bounds_px":geometry::window_bounds(state,panel.id()),"folder_path":panel.folder(),"locked":panel.locked(),"auto_hide":panel.auto_hide(),
-                        "manual_collapsed":panel.collapsed(),"effective_collapsed":effective,
-                        "list_view":panel.list_view(),"icon_only":panel.icon_display().icon_only,"icon_size":panel.icon_display().size.name(),"fixed_icon_positions":panel.fixed_grid(),"auto_compact":!panel.fixed_grid(),"align_icons_to_grid":!panel.free_layout(),"always_on_top":panel.always_on_top()})
-                }).collect();
-                if command == "pane.get" {
-                    match pane_values
-                        .into_iter()
-                        .find(|p| Some(p["id"].as_str().unwrap()) == request.id.as_deref())
-                    {
-                        Some(pane) => pane,
-                        None => return fail("NOT_FOUND", "panel does not exist"),
-                    }
-                } else if command == "pane.list" {
-                    json!({"panes":pane_values})
-                } else {
-                    if let Some(id) = &request.pane {
-                        if !state
-                            .workspace
-                            .panels()
-                            .iter()
-                            .any(|p| p.id().get().to_string() == *id)
-                        {
-                            return fail("NOT_FOUND", "panel does not exist");
-                        }
-                    }
-                    let mut live = std::collections::HashSet::new();
-                    let mut items = Vec::new();
-                    for item in state.workspace.desktop_items() {
-                        let key = item.identity().persistent_key();
-                        live.insert(key.clone());
-                        let id = self.item_ids.entry(key).or_insert_with(|| {
-                            self.next_item += 1;
-                            format!("{}-item-{}", self.instance, self.next_item)
-                        });
-                        let (pane, placement) = match item.placement() {
-                            luciddesk_core::DesktopPlacement::Pane { pane_id, position } => (
-                                Some(pane_id.get().to_string()),
-                                json!({"kind":"pane","pane_id":pane_id.get().to_string(),"column":position.column,"row":position.row,"position_dip":item.pane_position().map(|p|json!({"x":p.x,"y":p.y}))}),
-                            ),
-                            luciddesk_core::DesktopPlacement::FreeDesktop { .. } => {
-                                (None, json!({"kind":"desktop"}))
-                            }
-                        };
-                        if request.unassigned && pane.is_some()
-                            || request.pane.is_some() && request.pane != pane
-                        {
-                            continue;
-                        }
-                        items.push(json!({"id":id,"display_name":item.display_name(),"path":item.identity().file_system_path(),"placement":placement}));
-                    }
-                    self.item_ids.retain(|key, _| live.contains(key));
-                    if command == "item.list" {
-                        json!({"items":items,"inventory_source":"current_app_snapshot"})
-                    } else {
-                        let tabs:Vec<_> = state.workspace.tab_groups().iter().map(|g| json!({"active":g.active.get().to_string(),"members":g.members.iter().map(|id| id.get().to_string()).collect::<Vec<_>>()})).collect();
-                        json!({"panes":pane_values,"items":items,"tabs":tabs,"inventory_source":"current_app_snapshot"})
-                    }
-                }
+            "pane.get" => {
+                let Some(panel) = panel_by_wire_id(&state.workspace, request.id.as_deref().unwrap()) else {
+                    return fail("NOT_FOUND", "panel does not exist");
+                };
+                pane_value(state, panel, &monitors)
             }
+            "pane.list" => json!({"panes": pane_values(state, &monitors)}),
+            "item.list" => {
+                let pane = match request.pane.as_deref() {
+                    Some(id) => {
+                        let Some(panel) = panel_by_wire_id(&state.workspace, id) else {
+                            return fail("NOT_FOUND", "panel does not exist");
+                        };
+                        Some(panel.id())
+                    }
+                    None => None,
+                };
+                json!({"items": self.item_values(&state.workspace, pane, request.unassigned),
+                    "inventory_source": "current_app_snapshot"})
+            }
+            "workspace.get" => {
+                let tabs: Vec<_> = state.workspace.tab_groups().iter().map(|group| json!({
+                    "active": group.active.get().to_string(),
+                    "members": group.members.iter().map(|id| id.get().to_string()).collect::<Vec<_>>(),
+                })).collect();
+                json!({"panes": pane_values(state, &monitors),
+                    "items": self.item_values(&state.workspace, None, false), "tabs": tabs,
+                    "inventory_source": "current_app_snapshot"})
+            }
+            _ => return fail("INVALID_REQUEST", "unsupported command"),
         };
         Response::success(&request.request_id, context, data)
     }
+
+    fn item_values(
+        &mut self,
+        workspace: &Workspace,
+        pane: Option<PanelId>,
+        unassigned: bool,
+    ) -> Vec<serde_json::Value> {
+        use luciddesk_core::DesktopPlacement;
+
+        let mut live = std::collections::HashSet::with_capacity(workspace.desktop_items().len());
+        let mut values = Vec::new();
+        for item in workspace.desktop_items() {
+            let key = item.identity().persistent_key();
+            live.insert(key.clone());
+            // Allocate IDs in inventory order even for filtered-out items.
+            let id = self.item_ids.entry(key).or_insert_with(|| {
+                self.next_item += 1;
+                format!("{}-item-{}", self.instance, self.next_item)
+            });
+            let placement = match item.placement() {
+                DesktopPlacement::Pane { pane_id, position } if !unassigned && pane.is_none_or(|requested| requested == *pane_id) => json!({
+                    "kind": "pane", "pane_id": pane_id.get().to_string(),
+                    "column": position.column, "row": position.row,
+                    "position_dip": item.pane_position().map(|p| json!({"x": p.x, "y": p.y})),
+                }),
+                DesktopPlacement::FreeDesktop { .. } if pane.is_none() => json!({"kind": "desktop"}),
+                _ => continue,
+            };
+            values.push(json!({"id": id, "display_name": item.display_name(),
+                "path": item.identity().file_system_path(), "placement": placement}));
+        }
+        self.item_ids.retain(|key, _| live.contains(key));
+        values
+    }
+}
+
+fn panel_by_wire_id<'a>(workspace: &'a Workspace, id: &str) -> Option<&'a Panel> {
+    let number: u64 = id.parse().ok()?;
+    if id != number.to_string() {
+        return None;
+    }
+    workspace.panel(PanelId::new(number))
+}
+
+fn pane_values(state: &PaneApp, monitors: &[luciddesk_window::MonitorDescriptor]) -> Vec<serde_json::Value> {
+    state.workspace.panels().iter()
+        .map(|panel| pane_value(state, panel, monitors))
+        .collect()
+}
+
+fn pane_value(state: &PaneApp, panel: &Panel, monitors: &[luciddesk_window::MonitorDescriptor]) -> serde_json::Value {
+    let id = panel.id();
+    let collapsed = |id| {
+        state.views.iter().find(|view| view.id == id).map(|view| view.model.borrow().collapsed)
+    };
+    let effective = collapsed(id)
+        .or_else(|| state.workspace.tab_group(id).and_then(|group| collapsed(group.active)));
+    let kind = if panel.is_monitor() {
+        "monitor"
+    } else if panel.is_search() {
+        "search"
+    } else if panel.folder().is_some() {
+        "folder"
+    } else {
+        "desktop"
+    };
+    json!({
+        "id": id.get().to_string(), "title": panel.title(), "kind": kind,
+        "content_layout": content_layout::live_query(state, id, true),
+        "geometry": geometry::query(state, panel, monitors),
+        "window_bounds_px": geometry::window_bounds(state, id), "folder_path": panel.folder(),
+        "locked": panel.locked(), "auto_hide": panel.auto_hide(),
+        "manual_collapsed": panel.collapsed(), "effective_collapsed": effective,
+        "list_view": panel.list_view(), "icon_only": panel.icon_display().icon_only,
+        "icon_size": panel.icon_display().size.name(), "fixed_icon_positions": panel.fixed_grid(),
+        "auto_compact": !panel.fixed_grid(), "align_icons_to_grid": !panel.free_layout(),
+        "always_on_top": panel.always_on_top(),
+    })
 }
 
 pub(super) fn start(state: &Rc<RefCell<PaneApp>>) -> Result<windows_window::Window, String> {
@@ -375,26 +418,119 @@ fn start_at(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn projected_queries_keep_pane_fields_and_item_ids() {
+        use luciddesk_core::DesktopPlacement;
+
+        let mut state = super::super::tests::test_state();
+        let mut snapshot = Snapshot::new();
+        let items = state.workspace.desktop_items_mut();
+        for (index, item) in items.iter_mut().enumerate() {
+            item.set_placement(match index {
+                0 | 1 => DesktopPlacement::Pane {
+                    pane_id: PanelId::new(index as u64 + 1),
+                    position: GridPosition::new(0, 0),
+                },
+                _ => DesktopPlacement::default(),
+            });
+        }
+        let mut query = |command, id, pane, unassigned| {
+            let request = serde_json::from_value(json!({
+                "protocol_version": 1, "request_id": "projected-query", "command": command,
+                "id": id, "pane": pane, "unassigned": unassigned,
+            })).unwrap();
+            snapshot.respond(&mut state, &request)
+        };
+        let filtered = query("item.list", None, Some("2"), false).data.unwrap();
+        let workspace = query("workspace.get", None, None, false).data.unwrap();
+        let items = workspace["items"].as_array().unwrap();
+        assert_eq!(items.len(), 3);
+        assert_eq!(filtered["items"], json!([items[1]]));
+        assert_eq!(items[1]["placement"]["pane_id"], "2");
+        assert!(items[1]["id"].as_str().unwrap().ends_with("-item-2"));
+        let unassigned = query("item.list", None, None, true).data.unwrap();
+        assert_eq!(unassigned["items"], json!([items[2]]));
+        let panes = query("pane.list", None, None, false).data.unwrap();
+        assert_eq!(panes["panes"], workspace["panes"]);
+        let panel = query("pane.get", Some("2"), None, false).data.unwrap();
+        assert_eq!(panel, panes["panes"][1]);
+        for id in ["02", "99"] {
+            assert_eq!(query("pane.get", Some(id), None, false).error.unwrap().code, "NOT_FOUND");
+            assert_eq!(query("item.list", None, Some(id), false).error.unwrap().code, "NOT_FOUND");
+        }
+    }
+
     #[test]
     #[ignore = "manual control timing with isolated workspace"]
     fn control_timing_probe() {
-        fn measure(label: &str, mut action: impl FnMut()) {
-            for _ in 0..30 { action(); }
+        fn measure(label: &str, repeats: usize, mut action: impl FnMut()) {
+            for _ in 0..20 { action(); }
             let mut samples = Vec::new();
-            for _ in 0..500 {
+            for _ in 0..repeats {
                 let start = Instant::now(); action(); samples.push(start.elapsed().as_nanos());
             }
             samples.sort_unstable();
-            println!("{label}: median={}ns p95={}ns", samples[250], samples[475]);
+            println!("{label}: median={}ns p95={}ns", samples[repeats / 2], samples[repeats * 95 / 100]);
         }
         let mut state = super::super::tests::test_state();
         let mut snapshot = Snapshot::new();
         let request: Request = serde_json::from_value(json!({
             "protocol_version":1, "request_id":"timing", "command":"status"
         })).unwrap();
-        measure("enumerate_monitors", || { std::hint::black_box(luciddesk_window::enumerate_monitors()); });
-        measure("runtime_fingerprint", || { std::hint::black_box(transient::fingerprint(&state)); });
-        measure("status_handler", || { assert!(snapshot.respond(&mut state, &request).ok); });
+        measure("enumerate_monitors", 500, || { std::hint::black_box(luciddesk_window::enumerate_monitors()); });
+        measure("runtime_fingerprint", 500, || { std::hint::black_box(transient::fingerprint(&state)); });
+        measure("status_handler", 500, || { assert!(snapshot.respond(&mut state, &request).ok); });
+
+        let dir = tempfile::tempdir().unwrap();
+        for number in 3..=6 {
+            let id = PanelId::new(number);
+            let mut pane = Panel::new(id, format!("Folder {number}"), RectDip::default());
+            pane.set_folder(Some(dir.path().to_path_buf()));
+            pane.set_list_view(true);
+            state.workspace.add_panel(pane).unwrap();
+            folder::ensure(&mut state, id).unwrap();
+            let source = state.folders.get_mut(&id).unwrap();
+            source.loading = false;
+            source.items = (0..2500).map(|index| {
+                let label = format!("An example document {index:04}.txt");
+                Item {
+                    identity: ShellIdentity::FileSystem { path: dir.path().join(&label), volume_id: None, file_id: None },
+                    label,
+                    details: Default::default(),
+                    image: None,
+                }
+            }).collect();
+        }
+        state.workspace.reconcile_desktop_items((0..600).map(|index| DesktopItem::new(
+            ShellIdentity::Namespace { parsing_name: format!("test:entry-{index}") }, format!("Item {index}"),
+        )));
+        for (index, item) in state.workspace.desktop_items_mut().iter_mut().enumerate() {
+            if index % 10 == 0 {
+                item.set_placement(luciddesk_core::DesktopPlacement::Pane {
+                    pane_id: PanelId::new(2), position: GridPosition::new(0, index as u32),
+                });
+            }
+        }
+        state.store.save_workspace(&state.workspace).unwrap();
+        for (label, command, id, pane, page) in [
+            ("item_list_filtered", "item.list", None, Some("2"), None),
+            ("pane_get_list", "pane.get", Some("3"), None, None),
+            ("pane_list", "pane.list", None, None, None),
+            ("workspace_get", "workspace.get", None, None, None),
+            ("folder_get_page", "folder.get", Some("3"), None, Some(json!({"limit":100}))),
+        ] {
+            let request: Request = serde_json::from_value(json!({
+                "protocol_version":1, "request_id":"timing", "command":command,
+                "id":id, "pane":pane, "folder_page":page,
+            })).unwrap();
+            measure(label, 80, || { assert!(std::hint::black_box(snapshot.respond(&mut state, &request)).ok); });
+        }
+        state.workspace.panel_mut(PanelId::new(3)).unwrap().set_list_view(false);
+        let request: Request = serde_json::from_value(json!({
+            "protocol_version":1, "request_id":"timing", "command":"pane.get", "id":"3",
+        })).unwrap();
+        measure("pane_get_icons", 80, || { assert!(std::hint::black_box(snapshot.respond(&mut state, &request)).ok); });
     }
     #[test]
     fn disabled_cli_rejects_all_requests_without_reading_or_mutating_workspace() {
