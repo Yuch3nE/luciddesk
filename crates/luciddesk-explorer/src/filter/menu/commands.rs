@@ -89,10 +89,10 @@ impl IContextMenu_Impl for Menu_Impl {
         last: u32,
         flags: u32,
     ) -> HRESULT {
-        self.first.set(None);
         if (self.cancelled)() {
             return windows::Win32::Foundation::E_ABORT;
         }
+        self.first.set(None);
         super::cursor::normal_pointer();
         let result = unsafe { self.inner.QueryContextMenu(menu, index, first, last, flags) };
         if (self.cancelled)() {
@@ -118,6 +118,9 @@ impl IContextMenu_Impl for Menu_Impl {
             } else {
                 (*info).lpVerb.as_bytes().eq_ignore_ascii_case(b"rename")
             };
+            if (self.cancelled)() {
+                return Err(windows::Win32::Foundation::E_ABORT.into());
+            }
             if rename {
                 windows_sys::Win32::UI::WindowsAndMessaging::SetPropW(
                     self.desktop.0,
@@ -137,6 +140,9 @@ impl IContextMenu_Impl for Menu_Impl {
         text: PSTR,
         max: u32,
     ) -> Result<()> {
+        if (self.cancelled)() {
+            return Err(windows::Win32::Foundation::E_ABORT.into());
+        }
         unsafe {
             self.inner
                 .GetCommandString(id, kind, Some(reserved), text, max).ok()
@@ -351,11 +357,13 @@ mod tests {
                 );
             }
             assert_eq!(invoked.get(), 0);
+            first.set(Some(23)); // This numbering now belongs to the new menu.
             assert_eq!(
                 menu.QueryContextMenu(HMENU::default(), 0, 1, 10, 0),
                 windows::Win32::Foundation::E_ABORT
             );
-            assert_eq!(first.get(), None);
+            assert_eq!(first.get(), Some(23));
+            assert!(!is_rename_command(&menu, Some(1), 3));
         }
     }
 }

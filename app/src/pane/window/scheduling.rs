@@ -76,6 +76,59 @@ pub(super) fn cancel(hwnd: HWND) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn same_pane_right_click_queues_a_second_icon_menu_while_the_first_is_pending() {
+        use crate::pane::{Item, tests::test_model};
+        use luciddesk_core::ShellIdentity;
+
+        let _apartment = crate::pane::test_support::apartment();
+        let mut model = test_model("Menu handoff fixture");
+        model.items = ["first", "second"].map(|name| Item {
+            identity: ShellIdentity::Namespace { parsing_name: format!("test:{name}") },
+            label: name.into(),
+            details: Default::default(),
+            image: None,
+        }).into();
+        let pane = create(
+            RectDip::new(40.0, 40.0, 320.0, 200.0),
+            Rc::new(RefCell::new(model)),
+            |_| false,
+        ).unwrap();
+        let hwnd = pane.hwnd().cast();
+        let original = DEFERRED.with(|queue| queue.borrow().keys().copied().collect::<Vec<_>>());
+        let dpi = unsafe { windows_sys::Win32::UI::HiDpi::GetDpiForWindow(hwnd) }.max(96) as f32 / 96.0;
+        for x in [56.0, 144.0] {
+            let point = ((x * dpi) as usize | (((64.0 * dpi) as usize) << 16)).cast_signed();
+            let mut message = MSG::default();
+            unsafe {
+                SendMessageW(hwnd, WM_RBUTTONUP, 0, point);
+                assert_ne!(PeekMessageW(&raw mut message, hwnd, WM_CONTEXTMENU, WM_CONTEXTMENU, PM_REMOVE), 0);
+                DispatchMessageW(&raw const message);
+            }
+        }
+        // A repeated keyboard/menu-button request is still suppressed.
+        unsafe { SendMessageW(hwnd, WM_CONTEXTMENU, hwnd as usize, -1); }
+        let mut requests = DEFERRED.with(|queue| {
+            let mut queue = queue.borrow_mut();
+            let timers: Vec<_> = queue.keys().copied().filter(|id| !original.contains(id)).collect();
+            timers.into_iter().filter_map(|id| queue.remove(&id).map(|action| (id, action))).collect::<Vec<_>>()
+        });
+        for (timer, _) in &requests {
+            unsafe { KillTimer(std::ptr::null_mut(), *timer); }
+        }
+        assert_eq!(requests.len(), 2, "the active pane must forward a fresh right-click to the menu queue");
+        let mut message = MSG::default();
+        let mut take_pointer_sync = || {
+            unsafe { PeekMessageW(&raw mut message, hwnd, SYNC_POINTER, SYNC_POINTER, PM_REMOVE) != 0 }
+        };
+        while take_pointer_sync() {}
+        drop(requests.pop());
+        assert!(!take_pointer_sync(), "the second request still owns the pane's menu activity");
+        drop(requests);
+        assert!(take_pointer_sync(), "the pane resyncs its pointer when the last request ends");
+    }
+
     #[test]
     fn running_action_releases_queue_and_runs_only_once() {
         let called = Rc::new(std::cell::Cell::new(0));

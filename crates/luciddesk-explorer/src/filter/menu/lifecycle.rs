@@ -21,6 +21,9 @@ impl Invocation {
     pub fn cancelled(&self) -> bool {
         self.0.borrow().load(Ordering::Acquire)
     }
+    pub fn cancel(&self) {
+        self.0.borrow().store(true, Ordering::Release);
+    }
     pub fn check(&self) -> windows::core::Result<()> {
         if self.cancelled() {
             Err(windows::Win32::Foundation::E_ABORT.into())
@@ -32,4 +35,22 @@ impl Invocation {
         let this = self.clone();
         Rc::new(move || this.cancelled())
     }
+    pub fn check_current_fn(&self) -> Rc<dyn Fn() -> bool> {
+        let token = Arc::clone(&self.0.borrow());
+        Rc::new(move || token.load(Ordering::Acquire))
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn a_reused_presenter_cannot_reenable_commands_from_a_canceled_invocation() {
+    let invocation = Invocation::new(Arc::new(AtomicBool::new(false)));
+    let presenter = invocation.check_fn();
+    let old_command = invocation.check_current_fn();
+    invocation.cancel();
+    assert!(presenter() && old_command());
+    invocation.reset(Arc::new(AtomicBool::new(false)));
+    assert!(!presenter());
+    assert!(old_command());
+    assert!(!invocation.check_current_fn()());
 }

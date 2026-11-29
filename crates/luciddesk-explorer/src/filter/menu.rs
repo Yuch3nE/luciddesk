@@ -14,7 +14,7 @@ use std::{
     cell::{Cell, RefCell},
     ptr::null_mut,
     rc::Rc,
-    sync::{Arc, atomic::AtomicBool},
+    sync::{Arc, atomic::{AtomicBool, AtomicUsize, Ordering}},
 };
 use windows::{
     Win32::{
@@ -33,6 +33,26 @@ use windows_sys::Win32::UI::{
     WindowsAndMessaging::*,
 };
 const SUBCLASS: usize = 0x4c504d48;
+const MENU_INVOCATION: *const u16 = windows_sys::w!("LucidDesk.Menu.Invocation.v1");
+static NEXT_INVOCATION: AtomicUsize = AtomicUsize::new(1);
+
+fn publish_invocation(hwnd: windows_sys::Win32::Foundation::HWND) -> Result<()> {
+    let id = NEXT_INVOCATION.fetch_add(1, Ordering::Relaxed);
+    if unsafe { SetPropW(hwnd, MENU_INVOCATION, id as _) } == 0 {
+        return Err(windows::core::Error::from_thread());
+    }
+    Ok(())
+}
+
+fn compact_available(owner: windows_sys::Win32::Foundation::HWND) -> bool {
+    !cfg!(feature = "menu-diagnostics") || unsafe {
+        GetPropW(owner, windows_sys::w!("LucidDesk.Test.ForceClassic")).is_null()
+    }
+}
+
+fn inspectable(hwnd: windows_sys::Win32::Foundation::HWND) -> bool {
+    unsafe { GetWindowLongPtrW(hwnd, GWL_EXSTYLE) & WS_EX_APPWINDOW as isize != 0 }
+}
 
 pub struct MenuHost {
     browser: IExplorerBrowser,
@@ -45,6 +65,7 @@ pub struct MenuHost {
 struct MenuCallbacks {
     first: Rc<Cell<Option<u32>>>,
     open_message: u32,
+    dismiss_message: u32,
     busy: Cell<bool>,
     view: IShellView,
     desktop: windows_sys::Win32::Foundation::HWND,
@@ -61,13 +82,7 @@ impl MenuHost {
         context: MenuContext,
         cancelled: Arc<AtomicBool>,
     ) -> Result<Self> {
-        #[cfg(not(feature = "menu-diagnostics"))]
-        let compact_available = true;
-        #[cfg(feature = "menu-diagnostics")]
-        let compact_available = unsafe {
-            GetPropW(context.owner as _, windows_sys::w!("LucidDesk.Test.ForceClassic")).is_null()
-        };
-        Self::create_impl(desktop, targets, context, cancelled, compact_available)
+        Self::create_impl(desktop, targets, context, cancelled, compact_available(context.owner as _))
     }
     fn create_impl(
         desktop: windows_sys::Win32::Foundation::HWND,
@@ -83,7 +98,8 @@ impl MenuHost {
                 return Err(E_INVALIDARG.into());
             }
             let open_message = RegisterWindowMessageW(windows_sys::w!("LucidDesk.IsolatedMenu.Open.v1"));
-            if open_message == 0 {
+            let dismiss_message = RegisterWindowMessageW(windows_sys::w!("LucidDesk.IsolatedMenu.Dismiss.v1"));
+            if open_message == 0 || dismiss_message == 0 {
                 return Err(windows::core::Error::from_thread());
             }
             let browser: IExplorerBrowser =
@@ -105,8 +121,7 @@ impl MenuHost {
             RegisterClassW(&definition);
             // LUCIDDESK_INSPECT marks the test Pane as APPWINDOW. Carry that
             // inspectability to its menu host without changing its empty region.
-            let inspect =
-                GetWindowLongPtrW(context.owner as _, GWL_EXSTYLE) & WS_EX_APPWINDOW as isize != 0;
+            let inspect = inspectable(context.owner as _);
             let hwnd = CreateWindowExW(
                 (if inspect {
                     WS_EX_APPWINDOW
@@ -216,11 +231,13 @@ impl MenuHost {
             // The validated Shell selection still supplies a public classic menu.
             host.presenter = presenter.clone();
             let view_hwnd = view.GetWindow()?.0;
+            publish_invocation(view_hwnd)?;
             SetPropW(view_hwnd, windows_sys::w!("LucidDesk.Menu.Presenter"),
                 if presenter.is_some() { 1usize } else { 2usize } as _);
             let callbacks = Rc::new(MenuCallbacks {
                 first,
                 open_message,
+                dismiss_message,
                 busy: Cell::new(false),
                 view: view.clone(),
                 desktop,
@@ -268,7 +285,10 @@ impl MenuHost {
             if callbacks.retired.get() {
                 return Ok(false);
             }
-            if callbacks.context.get().owner != context.owner || IsWindow(context.owner as _) == 0 {
+            let owner = context.owner as _;
+            if IsWindow(owner) == 0 || !compact_available(owner)
+                || inspectable(self.hwnd) != inspectable(owner)
+            {
                 return Ok(false);
             }
             let items = &targets.items;
@@ -294,11 +314,12 @@ impl MenuHost {
             if selected.GetCount()? as usize != items.len() || !selection::contains_all(&selected, items)? {
                 return Err(windows::core::Error::new(E_FAIL, "切换菜单后选择目标不一致"));
             }
+            let view_hwnd = self.view_hwnd()? as _;
+            publish_invocation(view_hwnd)?;
             self.names.clone_from(&targets.names);
             callbacks.retired.set(false);
             callbacks.context.set(context);
             callbacks.invocation.reset(cancelled);
-            let view_hwnd = self.view_hwnd()? as _;
             RemovePropW(view_hwnd, MENU_CLOSED);
             RemovePropW(view_hwnd, MENU_EXPANDING);
             SetWindowPos(
@@ -438,11 +459,20 @@ unsafe extern "system" fn menu_messages(
         {
             return 0;
         }
-        if msg == WM_CANCELMODE && callbacks.invocation.cancelled() {
+        let dismiss = msg == callbacks.dismiss_message;
+        if dismiss && (wp == 0 || GetPropW(hwnd, MENU_INVOCATION) as usize != wp) {
+            return 0;
+        }
+        if dismiss || (msg == WM_CANCELMODE && callbacks.invocation.cancelled()) {
+            callbacks.invocation.cancel();
             if let Some(presenter) = &callbacks.presenter {
                 presenter.dismiss();
             }
             EndMenu();
+            if dismiss {
+                RemovePropW(hwnd, MENU_EXPANDING);
+                mark_popup_closed(hwnd);
+            }
             return 0;
         }
         if let Some(menu) = callbacks.classic.borrow().clone() {
@@ -503,7 +533,7 @@ unsafe extern "system" fn menu_messages(
                         menu,
                         HWND(callbacks.desktop),
                         callbacks.first.clone(),
-                        callbacks.invocation.check_fn(),
+                        callbacks.invocation.check_current_fn(),
                     );
                     if callbacks.presenter.is_none() {
                         return classic::show(
@@ -534,11 +564,9 @@ unsafe extern "system" fn menu_messages(
             );
             if let Err(error) = result {
                 callbacks.busy.set(false);
-                SetPropW(
-                    callbacks.desktop,
-                    super::MENU_ERROR,
-                    error.code().0 as u32 as usize as _,
-                );
+                if !callbacks.invocation.cancelled() {
+                    SetPropW(callbacks.desktop, super::MENU_ERROR, error.code().0 as u32 as usize as _);
+                }
             }
             return 0;
         }
@@ -685,6 +713,11 @@ mod fallback_tests {
                 std::ptr::null(),
             );
             assert!(!owner.is_null());
+            let second_owner = CreateWindowExW(
+                0, windows_sys::w!("STATIC"), windows_sys::w!(""), WS_POPUP,
+                0, 0, 640, 480, null_mut(), null_mut(), null_mut(), std::ptr::null(),
+            );
+            assert!(!second_owner.is_null());
             let path = std::env::temp_dir().join(format!(
                 "luciddesk-classic-capability-{}.txt",
                 std::process::id()
@@ -722,11 +755,24 @@ mod fallback_tests {
                 let other_path = path.with_extension("other.txt");
                 std::fs::write(&other_path, b"replacement menu fixture").unwrap();
                 let original_hwnd = host.view_hwnd().unwrap();
-                for target_path in [&other_path, &path] {
+                let view = original_hwnd as _;
+                let dismiss = host.callbacks.as_ref().unwrap().dismiss_message;
+                for (target_path, next_owner) in [(&other_path, second_owner), (&path, owner)] {
+                    let previous = GetPropW(view, MENU_INVOCATION) as usize;
+                    assert_ne!(previous, 0);
+                    SendMessageW(view, dismiss, previous, 0);
+                    assert!(host.callbacks.as_ref().unwrap().invocation.cancelled());
+                    assert!(!GetPropW(view, MENU_CLOSED).is_null());
+
                     let next = ResolvedTargets::resolve(&[target_path.to_string_lossy().into_owned()]).unwrap();
-                    assert!(host.reprepare(&next, MenuContext { owner: owner as u64, x: 30, y: 30 },
+                    assert!(host.reprepare(&next, MenuContext { owner: next_owner as u64, x: 30, y: 30 },
                         Arc::new(AtomicBool::new(false))).unwrap());
                     assert_eq!(host.view_hwnd().unwrap(), original_hwnd);
+                    assert_eq!(host.callbacks.as_ref().unwrap().context.get().owner, next_owner as u64);
+                    assert_ne!(GetPropW(view, MENU_INVOCATION) as usize, previous);
+                    SendMessageW(view, dismiss, previous, 0);
+                    assert!(!host.callbacks.as_ref().unwrap().invocation.cancelled());
+                    assert!(GetPropW(view, MENU_CLOSED).is_null());
                     let folder: IFolderView2 = host.view.as_ref().unwrap().cast().unwrap();
                     let selected: IShellItemArray = folder.Items(SVGIO_SELECTION as u32).unwrap();
                     assert_eq!(selected.GetCount().unwrap(), 1);
@@ -756,6 +802,7 @@ mod fallback_tests {
                 menu_site.SetSite(None::<&IUnknown>).unwrap();
             }
             std::fs::remove_file(path).unwrap();
+            DestroyWindow(second_owner);
             DestroyWindow(owner);
             windows::Win32::System::Ole::OleUninitialize();
         }

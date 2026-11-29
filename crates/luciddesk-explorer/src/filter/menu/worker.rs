@@ -331,6 +331,56 @@ mod tests {
     use super::*;
 
     #[test]
+    #[ignore = "requires a native Shell view and Win11 Presenter"]
+    fn compact_presenter_is_reused_across_pane_owners() {
+        use super::super::{MENU_CLOSED, MENU_INVOCATION};
+
+        fn wait_for(message: &str, mut done: impl FnMut() -> bool) {
+            let deadline = Instant::now() + Duration::from_secs(5);
+            while !done() {
+                assert!(Instant::now() < deadline, "{message}");
+                assert!(pump_messages());
+                std::thread::sleep(Duration::from_millis(10));
+            }
+        }
+
+        unsafe {
+            windows::Win32::System::Ole::OleInitialize(None).unwrap();
+            let owners = [40, 440].map(|x| {
+                let hwnd = CreateWindowExW(WS_EX_TOOLWINDOW, windows_sys::w!("STATIC"),
+                    windows_sys::w!("Compact menu switch fixture"), WS_POPUP,
+                    x, 80, 320, 120, std::ptr::null_mut(), std::ptr::null_mut(),
+                    std::ptr::null_mut(), std::ptr::null());
+                assert!(!hwnd.is_null());
+                hwnd
+            });
+            let dir = tempfile::tempdir().unwrap();
+            let worker = Worker::create(owners[0]).unwrap();
+            let dismiss = RegisterWindowMessageW(windows_sys::w!("LucidDesk.IsolatedMenu.Dismiss.v1"));
+            assert_ne!(dismiss, 0);
+            let mut first_host = None;
+            for (index, owner) in owners.into_iter().enumerate() {
+                let path = dir.path().join(format!("menu-target-{index}.txt"));
+                std::fs::write(&path, "menu handoff fixture").unwrap();
+                let host = worker.prepare(&[path.to_string_lossy().into_owned()],
+                    MenuContext { owner: owner as u64, x: 110 + index as i32 * 400, y: 120 }).unwrap();
+                assert_eq!(*first_host.get_or_insert(host), host);
+                let hwnd = host as windows_sys::Win32::Foundation::HWND;
+                assert_eq!(GetPropW(hwnd, windows_sys::w!("LucidDesk.Menu.Presenter")) as usize, 1);
+                let invocation = GetPropW(hwnd, MENU_INVOCATION) as usize;
+                assert_ne!(invocation, 0);
+                assert_ne!(PostMessageW(hwnd, dismiss, invocation, 0), 0);
+                wait_for("dismissal was not acknowledged", || !GetPropW(hwnd, MENU_CLOSED).is_null());
+                worker.finish(false).unwrap();
+            }
+            worker.send(Request::Shutdown).unwrap();
+            wait_for("menu worker did not exit", || !worker.is_alive());
+            for owner in owners { DestroyWindow(owner); }
+            windows::Win32::System::Ole::OleUninitialize();
+        }
+    }
+
+    #[test]
     #[ignore = "creates a native Shell view; run separately outside the restricted test sandbox"]
     fn fallback_host_is_replaced_on_the_next_request() {
         unsafe {

@@ -190,20 +190,21 @@ pub fn set_layer(hwnd: HWND, always_on_top: bool) {
     }
 }
 
-// Shell menus pump messages while open. Keep auto-hide and repeated menu requests
-// suspended until that nested interaction returns, including error paths.
-struct MenuActivity(Rc<std::cell::Cell<bool>>, HWND);
+// A pane can have an open menu and a queued replacement. Keep auto-hide and
+// tab shortcuts suspended until every request completes or is dropped.
+struct MenuActivity(Rc<std::cell::Cell<usize>>, HWND);
 impl MenuActivity {
-    fn begin(active: Rc<std::cell::Cell<bool>>, hwnd: HWND) -> Self {
-        active.set(true);
+    fn begin(active: Rc<std::cell::Cell<usize>>, hwnd: HWND) -> Self {
+        active.set(active.get() + 1);
         Self(active, hwnd)
     }
 }
 impl Drop for MenuActivity {
     fn drop(&mut self) {
-        self.0.set(false);
-        unsafe {
-            PostMessageW(self.1, SYNC_POINTER, 0, 0);
+        let remaining = self.0.get() - 1;
+        self.0.set(remaining);
+        if remaining == 0 {
+            unsafe { PostMessageW(self.1, SYNC_POINTER, 0, 0); }
         }
     }
 }
@@ -341,7 +342,7 @@ where
     let mut move_origin: Option<super::snap::DragOrigin> = None;
     let mut auto_hide = super::auto_hide::AutoHide::default();
     let mut tab_press: Option<(luciddesk_core::PanelId, POINT)> = None;
-    let menu_active = Rc::new(std::cell::Cell::new(false));
+    let menu_requests = Rc::new(std::cell::Cell::new(0));
     let mut paint_recovery = super::composition::PaintRecovery::default();
     let folder_viewport_pending = Rc::new(std::cell::Cell::new(false));
     let folder_viewport = Rc::new(std::cell::Cell::new(None));
@@ -477,7 +478,7 @@ where
                     let m = model.borrow();
                     (m.auto_hide, m.collapsed)
                 };
-                let suspended = menu_active.get() || super::rename::active(hwnd)
+                let suspended = menu_requests.get() != 0 || super::rename::active(hwnd)
                     || item_drag.press.is_some()
                     || unsafe { windows_sys::Win32::UI::Input::KeyboardAndMouse::GetCapture() } == hwnd;
                 let mut cursor = POINT::default();
@@ -522,7 +523,7 @@ where
                     invalidate(hwnd);
                     Some(0)
                 }
-                WM_KEYDOWN if !menu_active.get() && unsafe {
+                WM_KEYDOWN if menu_requests.get() == 0 && unsafe {
                     windows_sys::Win32::UI::Input::KeyboardAndMouse::GetKeyState(0x11) < 0
                 } && matches!(wparam, 0x09 | 0x54 | 0x57) => {
                     match wparam {
@@ -1604,15 +1605,15 @@ where
                     Some(0)
                 }
                 WM_CONTEXTMENU => {
-                    if menu_active.get() {
+                    if lparam == -1 && menu_requests.get() != 0 {
                         return Some(0);
                     }
-                    let activity = MenuActivity::begin(Rc::clone(&menu_active), hwnd);
+                    let activity = MenuActivity::begin(Rc::clone(&menu_requests), hwnd);
                     auto_hide.reset();
                     let model = Rc::clone(&model);
                     let events = Rc::clone(&events);
                     let window_state = unsafe { GetWindowLongPtrW(hwnd, GWLP_USERDATA) };
-                    if !defer_action(move || {
+                    if !defer_action(move || super::shell_menu::dispatch(move || {
                         let _activity = activity;
                         if unsafe { IsWindow(hwnd) } == 0
                             || unsafe { GetWindowLongPtrW(hwnd, GWLP_USERDATA) } != window_state
@@ -1620,7 +1621,7 @@ where
                             return;
                         }
                         context_menu::show(hwnd, lparam, wparam, &model, &events);
-                    }) {
+                    })) {
                         error("Could not schedule the pane menu");
                     }
                     Some(0)

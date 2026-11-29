@@ -153,16 +153,16 @@ unsafe extern "system" fn dismiss(this: *mut c_void) {
     }
 }
 
-struct Expansion(HWND);
-impl Drop for Expansion {
+struct Expansion<'a>(&'a Callback);
+impl Drop for Expansion<'_> {
     fn drop(&mut self) {
         unsafe {
             // Explorer can post the follow-up popup after this call returns.
-            windows_sys::Win32::UI::WindowsAndMessaging::SetPropW(
-                self.0.0,
-                super::MENU_EXPANDING,
-                2usize as _,
-            );
+            if !(self.0.cancelled)() {
+                windows_sys::Win32::UI::WindowsAndMessaging::SetPropW(
+                    self.0.host.0, super::MENU_EXPANDING, 2usize as _,
+                );
+            }
         }
     }
 }
@@ -177,11 +177,14 @@ unsafe extern "system" fn expanded(
 ) {
     unsafe {
         let value = &*(this as *const Callback);
+        if (value.cancelled)() {
+            return;
+        }
         use windows_sys::Win32::UI::WindowsAndMessaging::{GetPropW, SetPropW};
         // Building the classic menu can outlast the gap between its popups.
         let _expansion = (GetPropW(value.host.0, super::MENU_EXPANDING).is_null()
             && SetPropW(value.host.0, super::MENU_EXPANDING, 1usize as _) != 0)
-            .then(|| Expansion(value.host));
+            .then(|| Expansion(value));
         (value.inner_vtable().expanded)(
             value.inner.as_raw(),
             point,
