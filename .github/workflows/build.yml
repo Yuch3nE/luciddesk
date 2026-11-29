@@ -56,7 +56,11 @@ jobs:
           if (-not $channel) { throw 'Missing pinned Rust version.' }
           rustup toolchain install $channel --profile minimal --component rustfmt --target x86_64-pc-windows-msvc
           if ($LASTEXITCODE -ne 0) { throw 'Pinned Rust toolchain installation failed.' }
-          rustc -vV
+          $compiler = rustc -vV
+          if ($LASTEXITCODE -ne 0 -or $compiler -notcontains "release: $channel" -or $compiler -notcontains 'host: x86_64-pc-windows-msvc') {
+            throw "Expected the pinned Rust $channel x64 MSVC toolchain."
+          }
+          $compiler
           cargo -V
       - name: Validate release tag
         if: startsWith(github.ref, 'refs/tags/')
@@ -67,7 +71,7 @@ jobs:
           $version = ($metadata.packages | Where-Object name -eq 'luciddesk').version
           if (@($version, "v$version") -cnotcontains $env:GITHUB_REF_NAME) { throw 'Tag must match the app version: <version> or v<version>.' }
       - name: Cache Cargo dependencies and build outputs
-        uses: Swatinem/rust-cache@v2
+        uses: Swatinem/rust-cache@v2.9.3
         with:
           key: windows-tests
           workspaces: . -> target/ci-tests
@@ -90,7 +94,7 @@ jobs:
         timeout-minutes: 15
         run: >-
           cargo test -p luciddesk --bin luciddesk --locked --offline --
-          i18n::tests pane::settings::agent::tests pane::marquee::tests pane::title_emoji::tests updates::tests
+          i18n::tests pane::settings::agent::tests pane::marquee::tests pane::title_emoji::tests updates::
           pane::display_layout::tests::removed_monitor_moves_panes_into_work_area_without_minimum_width
           pane::snap::tests::desktop_corners_respect_work_area_and_negative_monitor_coordinates
           --test-threads=1 --skip marquee_window_messages_commit_cancel_and_ignore_mapped_folders
@@ -149,7 +153,11 @@ jobs:
           if (-not $channel) { throw 'Missing pinned Rust version.' }
           rustup toolchain install $channel --profile minimal --component rustfmt --target x86_64-pc-windows-msvc
           if ($LASTEXITCODE -ne 0) { throw 'Pinned Rust toolchain installation failed.' }
-          rustc -vV
+          $compiler = rustc -vV
+          if ($LASTEXITCODE -ne 0 -or $compiler -notcontains "release: $channel" -or $compiler -notcontains 'host: x86_64-pc-windows-msvc') {
+            throw "Expected the pinned Rust $channel x64 MSVC toolchain."
+          }
+          $compiler
           cargo -V
       - name: Validate release tag
         if: startsWith(github.ref, 'refs/tags/')
@@ -160,7 +168,7 @@ jobs:
           $version = ($metadata.packages | Where-Object name -eq 'luciddesk').version
           if (@($version, "v$version") -cnotcontains $env:GITHUB_REF_NAME) { throw 'Tag must match the app version: <version> or v<version>.' }
       - name: Cache Cargo dependencies and build outputs
-        uses: Swatinem/rust-cache@v2
+        uses: Swatinem/rust-cache@v2.9.3
         with:
           key: windows-release
           workspaces: . -> target/production
@@ -170,7 +178,7 @@ jobs:
         timeout-minutes: 10
         run: cargo fetch --locked --target x86_64-pc-windows-msvc
       - name: Cache Inno Setup compiler
-        uses: actions/cache@v5
+        uses: actions/cache@v6.1.0
         with:
           path: target/tooling/inno-*
           key: inno-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('tools/ensure-inno.ps1') }}
@@ -193,7 +201,7 @@ jobs:
           }
           $lines += @('', 'Release uses the workspace Cargo profile (Thin LTO, one codegen unit). Static VC runtime imports are checked during packaging.')
           $lines | Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Encoding utf8
-      - uses: actions/upload-artifact@v7.0.1
+      - uses: actions/upload-artifact@v7.0.2
         with:
           name: LucidDesk-windows-x64
           compression-level: 0
@@ -218,7 +226,7 @@ jobs:
       cancel-in-progress: false
     steps:
       - uses: actions/checkout@v7.0.1
-      - uses: actions/download-artifact@v8.0.1
+      - uses: actions/download-artifact@v8.0.2
         with:
           name: LucidDesk-windows-x64
           path: artifacts

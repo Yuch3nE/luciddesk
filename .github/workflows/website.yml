@@ -52,7 +52,7 @@ jobs:
             count=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/jobs" --jq '[.jobs[] | select(.name == "release" and .conclusion == "success")] | length' | awk '{sum += $1} END {print sum}')
             echo "publish=$([ "$count" -gt 0 ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
           fi
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@v7.1.0
         if: steps.gate.outputs.publish == 'true'
         with:
           node-version: '24'
