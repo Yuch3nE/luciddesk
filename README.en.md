@@ -12,7 +12,7 @@ Desktop panels · Auto-classify · Folder panels · Everything search · Spaceba
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-2EA44F?style=flat-square&labelColor=374151)](LICENSE)
 [![CI status](https://img.shields.io/github/actions/workflow/status/Yuch3nE/luciddesk/build.yml?style=flat-square&label=CI&labelColor=374151)](https://github.com/Yuch3nE/luciddesk/actions/workflows/build.yml)
-[![Version: 0.26.1](https://img.shields.io/badge/Version-0.26.1-8250DF?style=flat-square&labelColor=374151)](CHANGELOG.en.md)
+[![Version: 0.26.2](https://img.shields.io/badge/Version-0.26.2-8250DF?style=flat-square&labelColor=374151)](CHANGELOG.en.md)
 [![Windows: 10 / 11](https://img.shields.io/badge/Windows-10%20%2F%2011-0078D4?style=flat-square&labelColor=374151)](#compatibility)
 [![Arch: x64](https://img.shields.io/badge/Arch-x64-64748B?style=flat-square&labelColor=374151)](docs/portable.md)
 
@@ -28,7 +28,7 @@ LucidDesk is a free, open-source native desktop organizer for Windows. Group ico
 
 [Get started](#getting-started) · [Features](#features) · [Screenshots](#screenshots) · [Upgrading](#upgrading-and-backups) · [FAQ](#troubleshooting)
 
-> **What’s new in 0.26.1:** Automatic desktop icon classification, preview-first one-click organization with undo, signed in-app updates, dragging files from desktop panels into Windows Terminal and other apps, and smoother panel behavior during `Win + D` and tab merging. See the [changelog](CHANGELOG.en.md#0261--2026-11-15).
+> **What’s new in 0.26.2:** Organize now opens in a dedicated preview window. In-app updates show download progress and let you cancel before installation. Scrolling folder panels and restoring hidden panels are smoother. See the [changelog](CHANGELOG.en.md#0262--2026-11-30).
 
 <a id="getting-started"></a>
 

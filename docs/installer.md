@@ -1,4 +1,4 @@
-<!-- release-doc-version: 0.26.1 -->
+<!-- release-doc-version: 0.26.2 -->
 
 # 安装与更新
 

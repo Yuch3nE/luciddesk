@@ -2,9 +2,33 @@
 
 [简体中文](CHANGELOG.md) · English
 
-Current version: **0.26.1**. Features and fixes by release.
+Current version: **0.26.2**. Features and fixes by release.
 
 Exit the app before upgrading a portable installation and preserve its `data` folder. See the [portable guide](docs/portable.md) (Chinese).
+
+## 0.26.2 · 2026-11-30
+
+### Desktop organization
+
+- Organize now opens in its own window. The preview groups icons by destination panel and collapses skipped items by default. If the preview fails, you can retry in the same window.
+- Classification rules can match files, folders, or shortcuts. Drag rules or use the keyboard to change their priority. Rule deletion asks for confirmation, and you can undo a series of consecutive deletions together.
+- Fix icon ordering when undoing organization in a panel sorted by name.
+
+### In-app updates
+
+- Settings → About shows download progress and the verification, extraction, and installation stages. You can cancel during download, verification, or extraction and retry an installation after a failure.
+- Automatic checks wait briefly after startup and retry sooner when the network is temporarily unavailable. Proxy settings work with more formats, and download timeouts have their own error message.
+- Updates wait for LucidDesk and System Monitor to exit. ZIP updates remove bundled files dropped from the new release and restore them if the update fails.
+
+### Panel performance and interface
+
+- Folder panels prioritize icons and thumbnails near the visible area and share their cache. Scrolling, moving panels between displays with different DPI, and restoring hidden panels are smoother. Hidden panels use less graphics memory.
+- Reduce repeated preference reads in Settings and text drawing work in panels and search. Upload panel icons in batches to reduce stutter during fast scrolling.
+- Refine the layout and interaction feedback in settings, dialogs, tab bars, and file details lists.
+
+### Windows integration
+
+- Restore Open with in the file menu and keep single-file cut-and-paste working after LucidDesk exits. Improve the reliability of desktop preview, renaming, and file menus.
 
 ## 0.26.1 · 2026-11-15
 

@@ -12,7 +12,7 @@
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-2EA44F?style=flat-square&labelColor=374151)](LICENSE)
 [![CI status](https://img.shields.io/github/actions/workflow/status/Yuch3nE/luciddesk/build.yml?style=flat-square&label=CI&labelColor=374151)](https://github.com/Yuch3nE/luciddesk/actions/workflows/build.yml)
-[![Version: 0.26.1](https://img.shields.io/badge/Version-0.26.1-8250DF?style=flat-square&labelColor=374151)](CHANGELOG.md)
+[![Version: 0.26.2](https://img.shields.io/badge/Version-0.26.2-8250DF?style=flat-square&labelColor=374151)](CHANGELOG.md)
 [![Windows: 10 / 11](https://img.shields.io/badge/Windows-10%20%2F%2011-0078D4?style=flat-square&labelColor=374151)](#系统与兼容性)
 [![Arch: x64](https://img.shields.io/badge/Arch-x64-64748B?style=flat-square&labelColor=374151)](docs/portable.md)
 
@@ -28,7 +28,7 @@ LucidDesk 是一款免费、开源的原生 Windows 桌面整理工具。你可�
 
 [开始使用](#开始使用) · [功能](#功能) · [界面截图](#界面截图) · [升级与备份](#升级与备份) · [常见问题](#常见问题)
 
-> **0.26.1 新特性：** 新增桌面图标自动分类、一键整理预览与撤销、签名应用内更新；支持将普通面板中的文件直接拖入 Windows Terminal 等外部程序，并改进了 `Win + D` 与标签合并时的窗口表现。详见[更新记录](CHANGELOG.md#0261--2026-11-15)。
+> **0.26.2 新特性：** 一键整理改用独立预览窗口，应用内更新显示下载进度并支持安装前取消，同时改善文件夹面板滚动和隐藏恢复。详见[更新记录](CHANGELOG.md#0262--2026-11-30)。
 
 <a id="开始使用"></a>
 

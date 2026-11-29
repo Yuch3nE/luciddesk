@@ -1,4 +1,4 @@
-<!-- manual-version: 0.26.1 -->
+<!-- manual-version: 0.26.2 -->
 
 # LucidDesk 使用手册
 
@@ -8,7 +8,7 @@
 
 ## 五分钟开始使用
 
-适用于 LucidDesk 0.26.1，最低要求 **Windows 10 1809（Build 17763）x64 或更新版本**；Mica 与 Mica Alt 材质需要 Windows 11。
+适用于 LucidDesk 0.26.2，最低要求 **Windows 10 1809（Build 17763）x64 或更新版本**；Mica 与 Mica Alt 材质需要 Windows 11。
 
 <a id="启动"></a>
 
