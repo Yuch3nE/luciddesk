@@ -306,7 +306,6 @@ fn multi_window_render_latency() {
                         .collect::<Vec<_>>(),
                     surface.native,
                     true,
-                    0.0,
                 )
                 .unwrap();
             draw.push(start.elapsed().as_micros());

@@ -20,7 +20,6 @@ pub struct Surface {
     hwnd: HWND,
     present: IDXGISwapChain1,
     rounded_backdrop: Option<HWND>,
-    flyout_inset: u32,
     pane_shadow: Option<(bool, bool, super::interface_flags::SystemCorners)>,
     pub pane_border: bool,
     pub pane_corner_radius: f32,
@@ -69,7 +68,6 @@ impl Surface {
         }
     }
     /// Suppress the DWM non-client frame; forced system rounding can still cast a shadow.
-    /// Keep this separate from shared surface initialization for windows using a system shadow.
     pub fn disable_window_shadow(hwnd: HWND) -> Result<()> {
         let policy = DWMNCRP_DISABLED;
         unsafe { set_attribute(hwnd, DWMWA_NCRENDERING_POLICY, &policy) }
@@ -117,10 +115,9 @@ impl Surface {
         Ok(surface)
     }
 
-    pub fn new_menu(hwnd: HWND, initial_opacity: f32, inset: u32) -> Result<Self> {
-        let mut surface = Self::new_flyout(hwnd, initial_opacity)?;
+    pub fn new_menu(hwnd: HWND, initial_opacity: f32) -> Result<Self> {
+        let surface = Self::new_flyout(hwnd, initial_opacity)?;
         Self::disable_system_frame(hwnd)?;
-        surface.flyout_inset = inset;
         Ok(surface)
     }
 
@@ -269,7 +266,6 @@ impl Surface {
                 hwnd,
                 present: native_swap,
                 rounded_backdrop: None,
-                flyout_inset: 0,
                 pane_shadow: None,
                 pane_border: true,
                 pane_corner_radius: luciddesk_core::PaneOptions::DEFAULT.corner_radius,
@@ -350,14 +346,13 @@ impl Surface {
                 unsafe { windows_sys::Win32::UI::HiDpi::GetDpiForWindow(hwnd.0) } as f32 / 96.0;
             // Include the outline's half-DIP outset when clipping the backdrop.
             acrylic.round_corners(
-                width - 2 * self.flyout_inset,
-                height - 2 * self.flyout_inset,
+                width,
+                height,
                 if self.pane_shadow.is_some_and(|(enabled, _, _)| enabled) || self.pane_corner_radius == 0.0 {
                     0.0
                 } else {
                     (self.pane_corner_radius + 0.5) * scale
                 },
-                self.flyout_inset,
             )?;
         }
         Ok(())
@@ -690,55 +685,39 @@ pub(super) mod animation_tests {
     }
 
     #[test]
-    fn menu_shadow_is_drawn_outside_the_material_and_uses_the_shared_opacity() {
+    fn menu_fades_with_custom_corners_and_no_system_shadow() {
         use windows::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_NCRENDERING_ENABLED};
         use windows_sys::Win32::UI::WindowsAndMessaging::*;
         let _sta = crate::pane::test_support::apartment();
-        let (width, height, inset) = (180, 90, 18);
-        let (frame_width, frame_height) = (width + 2 * inset, height + 2 * inset);
-        let window = windows_window::Window::new("Menu shadow regression")
-            .size(frame_width as i32, frame_height as i32)
-            .style(WS_POPUP)
-            .ex_style(WS_EX_NOREDIRECTIONBITMAP)
+        let window = windows_window::Window::new("Shadowless menu regression")
+            .size(180, 90).style(WS_POPUP).ex_style(WS_EX_NOREDIRECTIONBITMAP)
             .create().unwrap();
         let hwnd = HWND(window.hwnd().cast());
-        let mut surface = Surface::new_menu(hwnd, 0.0, inset).unwrap();
-        assert!(surface.layer.is_none());
-        let mut native_rendering = 1i32;
-        unsafe {
-            DwmGetWindowAttribute(hwnd, DWMWA_NCRENDERING_ENABLED as u32,
-                (&raw mut native_rendering).cast(), size_of::<i32>() as u32).unwrap();
-        }
-        assert_eq!(native_rendering, 0);
-        let mut corner = 0;
-        let corner_result = unsafe {
-            DwmGetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE as u32,
-                (&raw mut corner).cast(), size_of::<i32>() as u32)
-        };
-        if corner_result.is_ok() {
-            assert_eq!(corner, DWMWCP_DONOTROUND);
-        } else {
-            assert_eq!(corner_result, windows::Win32::Foundation::E_INVALIDARG);
-        }
-
+        let mut surface = Surface::new_menu(hwnd, 0.0).unwrap();
         surface.material(hwnd, Backdrop::Acrylic).unwrap();
-        let target = surface.begin_frame(frame_width, frame_height).unwrap();
-        super::super::render::Renderer::new().unwrap().paint_flyout(
-            &target, width, height, 1.0, &[], &[], true, true, inset as f32,
-        ).unwrap();
-        let pixels = surface.readback().unwrap();
-        let alpha = |x: u32, y: u32| pixels[((y * frame_width + x) * 4 + 3) as usize];
-        let y = frame_height / 2;
-        assert!(alpha(inset - 2, y) > alpha(inset - 8, y));
-        assert!(alpha(inset - 8, y) > 0);
-        assert_eq!(alpha(0, y), 0);
-        assert_eq!(alpha(inset + 6, y), 0, "the shadow must not tint the acrylic interior");
+        surface.resize(180, 90).unwrap();
         let acrylic = surface.acrylic.as_ref().unwrap();
-        let scale = unsafe { windows_sys::Win32::UI::HiDpi::GetDpiForWindow(hwnd.0) } as f32 / 96.0;
-        acrylic.assert_rounded_clip(width, height, (super::super::menu::CORNER_RADIUS + 0.5) * scale);
+        let dpi = unsafe { windows_sys::Win32::UI::HiDpi::GetDpiForWindow(hwnd.0) };
+        acrylic.assert_rounded_clip(180, 90, (super::super::menu::CORNER_RADIUS + 0.5) * (dpi as f32 / 96.0));
         for opacity in [1.0, 0.5, 0.0] {
             surface.opacity(opacity).unwrap();
             assert_eq!(acrylic.opacity_value().unwrap(), opacity);
+            let mut native_rendering = 1i32;
+            unsafe {
+                DwmGetWindowAttribute(hwnd, DWMWA_NCRENDERING_ENABLED as u32,
+                    (&raw mut native_rendering).cast(), size_of::<i32>() as u32).unwrap();
+            }
+            assert_eq!(native_rendering, 0);
+        }
+        let mut corner = 0;
+        let result = unsafe {
+            DwmGetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE as u32,
+                (&raw mut corner).cast(), size_of::<i32>() as u32)
+        };
+        if result.is_ok() {
+            assert_eq!(corner, DWMWCP_DONOTROUND);
+        } else {
+            assert_eq!(result, windows::Win32::Foundation::E_INVALIDARG);
         }
     }
 
