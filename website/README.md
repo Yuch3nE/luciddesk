@@ -8,7 +8,7 @@ Astro 7 + Tailwind CSS 4 + shadcn/ui + Lucide 的静态官网。React 通过 Ast
 
 以下命令均在 `website/` 目录执行：
 
-- `npm ci`：按锁文件安装依赖（Node.js >= 22.22.3）。
+- `npm ci`：按锁文件安装依赖（Node.js >= 22.23.4）。
 - `npm run dev`：开发服务器，默认 http://127.0.0.1:8787。
 - `npm run check`：Astro / TypeScript 类型检查。
 - `npm run build`：生成 `dist/`。
