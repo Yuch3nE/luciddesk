@@ -51,6 +51,12 @@ class InstallerPayloadTests(unittest.TestCase):
         validate(self.script)
         self.assertTrue((ROOT / 'installer/installed').is_file())
 
+    def test_desktop_shortcut_is_selected_by_default_and_optional(self):
+        tasks = re.findall(r'(?m)^Name: "desktopicon";[^\n]+', self.script)
+        self.assertEqual(len(tasks), 1)
+        self.assertNotRegex(tasks[0], r'\bunchecked\b')
+        self.assertRegex(self.script, r'(?m)^Name: "\{autodesktop\}\\[^"\n]+";[^\n]+; Tasks: desktopicon$')
+
     def test_rejects_broad_copy_and_extra_documentation(self):
         for source in ['*', 'CHANGELOG.md', 'Refresh-App-Icon.ps1']:
             extra = f'Source: "{{#SourcePath}}\\{source}"; DestDir: "{{app}}"; Flags: ignoreversion\n'
