@@ -47,19 +47,17 @@ pub(in crate::pane::control) fn live_query(state: &PaneApp, id: PanelId, measure
     let source = state.folders.get(&id);
     let ready = source.is_some_and(|s| !s.loading && s.status.is_none());
     let n = source.map_or(0, |s| s.items.len());
-    let columns = if panel.list_view() {
-        1
-    } else {
-        ((panel.rect().width - layout::PADDING * 2.0) / metrics(&state.workspace, id).cell_width)
+    let grid = (!panel.list_view()).then(|| metrics(&state.workspace, id));
+    let columns = grid.map_or(1, |grid| {
+        ((panel.rect().width - layout::PADDING * 2.0) / grid.cell_width)
             .floor()
             .max(1.0) as usize
-    };
+    });
     let rows = n.div_ceil(columns);
-    let height = if ready && measure_height {
-        content_height(&state.workspace, id, columns, &snapshots(state), None).ok()
-    } else {
-        None
-    };
+    let height = source.filter(|_| ready && measure_height).map(|source| match grid {
+        Some(grid) => packed_content_height(grid, columns, &source.items, None, |item| &item.label),
+        None => list_content_height(n, true),
+    });
     json!({"supported":true,"ready":ready,"view":if panel.list_view(){"list"}else{"icons"},"item_count":n,"icon_columns":if panel.list_view(){serde_json::Value::Null}else{json!(columns)},"content_rows":rows,"current_path":source.map(|s|&s.path),"required_height_dip":height,"gap_px":snap::gap_px()})
 }
 
@@ -150,21 +148,38 @@ pub(super) fn content_height(w: &Workspace, id: PanelId, columns: usize, folders
         let bottom = max_rows.map_or(bottom, |rows| bottom.min(rows as f32 * g.cell_height));
         return Ok(layout::HEADER + layout::PADDING * 2.0 + bottom);
     }
-    let names = labels(w, id, folders)?;
     if panel.list_view() {
-        let rows = names.len().min(max_rows.map_or(usize::MAX, |n| n as usize)).max(1);
-        return Ok(layout::HEADER + if panel.folder().is_some() { layout::LIST_HEADER + layout::PADDING } else { layout::PADDING * 2.0 } + rows as f32 * layout::LIST_ROW);
+        let folder = panel.folder().is_some();
+        let count = if folder { folder_count(w, id, folders)? } else { count(w, id) };
+        return Ok(list_content_height(count.min(max_rows.map_or(usize::MAX, |n| n as usize)), folder));
     }
     if panel.fixed_grid() {
-        let items = super::super::super::ordered_desktop_items(w, id);
         let rows = fixed_grid::extent(w, id).1.min(max_rows.map_or(usize::MAX, |n| n as usize));
-        let heights: Vec<_> = (0..rows).map(|row| layout::icon_row_height(g,
-            items.iter().filter(|item| matches!(item.placement(), DesktopPlacement::Pane { position, .. } if position.row as usize == row)).map(|item| item.display_name()))).collect();
-        return Ok(layout::pane_content_height(rows.max(1), g.cell_height, &heights));
+        let last = rows.checked_sub(1).map_or(g.cell_height, |row| {
+            let items = super::super::super::ordered_desktop_items(w, id);
+            let labels = items.iter().filter(|item| {
+                matches!(item.placement(), DesktopPlacement::Pane { position, .. } if position.row as usize == row)
+            }).map(|item| item.display_name());
+            layout::icon_row_height(g, labels)
+        });
+        return Ok(layout::pane_content_height_with_last_row(rows.max(1), g.cell_height, last));
     }
-    let rows: Vec<_> = names.chunks(columns).take(max_rows.map_or(usize::MAX, |n| n as usize))
-        .map(|row| layout::icon_row_height(g, row.iter().copied())).collect();
-    Ok(layout::pane_content_height(rows.len().max(1), g.cell_height, &rows))
+    let names = labels(w, id, folders)?;
+    Ok(packed_content_height(g, columns, &names, max_rows, |name| name))
+}
+
+fn list_content_height(rows: usize, folder: bool) -> f32 {
+    let padding = if folder { layout::LIST_HEADER + layout::PADDING } else { layout::PADDING * 2.0 };
+    layout::HEADER + padding + rows.max(1) as f32 * layout::LIST_ROW
+}
+
+fn packed_content_height<T>(grid: layout::Grid, columns: usize, items: &[T], max_rows: Option<u32>, label: impl Fn(&T) -> &str) -> f32 {
+    let rows = items.len().div_ceil(columns).min(max_rows.map_or(usize::MAX, |n| n as usize));
+    // Earlier rows use the grid step regardless of their label heights.
+    let last = rows.checked_sub(1).map_or(grid.cell_height, |row| {
+        layout::icon_row_height(grid, items[row * columns..].iter().take(columns).map(label))
+    });
+    layout::pane_content_height_with_last_row(rows.max(1), grid.cell_height, last)
 }
 
 pub(in crate::pane::control) fn minimum(w: &Workspace, id: PanelId, width: f32, folders: &FolderSnapshots) -> (f32, f32) {

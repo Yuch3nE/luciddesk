@@ -369,6 +369,10 @@ pub fn icon_width(columns: usize, grid: Grid, tabbed: bool) -> f32 {
 
 pub fn pane_content_height(rows: usize, step: f32, content: &[f32]) -> f32 {
     let last = content.get(rows.saturating_sub(1)).copied().unwrap_or(step);
+    pane_content_height_with_last_row(rows, step, last)
+}
+
+pub(super) fn pane_content_height_with_last_row(rows: usize, step: f32, last: f32) -> f32 {
     HEADER + PADDING * 2.0 + rows.saturating_sub(1) as f32 * step + last
 }
 

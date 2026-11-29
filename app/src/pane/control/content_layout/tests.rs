@@ -33,16 +33,23 @@ fn folder_sizing_uses_ready_snapshot_and_list_or_icon_metrics() {
         },
     )]);
     assert!(size_with_folders(&s.workspace, id, 4, &folders, None).is_err());
-    folders.get_mut(&id).unwrap().ready = true;
+    let folder = folders.get_mut(&id).unwrap();
+    folder.ready = true;
+    folder.labels[4] = "Long filename in the capped row.txt".into();
+    folder.labels[16] = "A different long name in the partial final row.txt".into();
     s.workspace.panel_mut(id).unwrap().set_list_view(false);
+    let grid = metrics(&s.workspace, id);
+    let row_heights: Vec<_> = folders[&id].labels.chunks(4)
+        .map(|row| layout::icon_row_height(grid, row.iter().map(String::as_str)))
+        .collect();
     let (width, height) = size_with_folders(&s.workspace, id, 4, &folders, None).unwrap();
     assert_eq!(width, 376.0);
-    assert_eq!(height, layout::pane_content_height(5, 96.0, &vec![layout::icon_row_height(metrics(&s.workspace, PanelId::new(1)), ["Item"].into_iter()); 5]));
+    assert_eq!(height, layout::pane_content_height(5, grid.cell_height, &row_heights));
     assert_eq!(
         size_with_folders(&s.workspace, id, 4, &folders, Some(2))
             .unwrap()
             .1,
-        layout::pane_content_height(2, 96.0, &[layout::icon_row_height(metrics(&s.workspace, PanelId::new(1)), ["Item"].into_iter()); 2])
+        layout::pane_content_height(2, grid.cell_height, &row_heights)
     );
     s.workspace.panel_mut(id).unwrap().set_list_view(true);
     assert_eq!(
