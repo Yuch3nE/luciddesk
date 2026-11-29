@@ -259,7 +259,7 @@ fn prepare_host(
 ) -> Result<isize> {
     if current.as_ref().is_some_and(MenuHost::is_busy) {
         return Err(
-            windows::core::HRESULT::from_win32(windows::Win32::Foundation::ERROR_BUSY.0).into(),
+            windows::core::WIN32_ERROR(windows::Win32::Foundation::ERROR_BUSY).to_hresult().into(),
         );
     }
     let targets = ResolvedTargets::resolve(names)?;

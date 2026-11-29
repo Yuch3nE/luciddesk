@@ -8,7 +8,7 @@ use crate::error::com_context;
 use crate::namespace::Pidl;
 
 const SNAPSHOT_CHANGED: windows::core::HRESULT =
-    windows::core::HRESULT::from_win32(windows::Win32::Foundation::ERROR_RETRY.0);
+    windows::core::WIN32_ERROR(windows::Win32::Foundation::ERROR_RETRY).to_hresult();
 
 /// Carries the Shell failure and distinguishes a changing desktop from a failed read.
 #[derive(Debug)]
@@ -186,7 +186,7 @@ fn capture_revision(shell: &IShellWindows) -> windows::core::Result<NativeDeskto
     let mut revision = revision_header(&folder, hwnd)?;
     let count = unsafe {
         folder
-            .ItemCount(SVGIO_ALLVIEW)
+            .ItemCount(SVGIO_ALLVIEW as u32)
             .map_err(|e| com_context(e, "IFolderView2::ItemCount"))?
     };
     for index in 0..count {
@@ -201,7 +201,7 @@ fn capture_revision(shell: &IShellWindows) -> windows::core::Result<NativeDeskto
     }
     if unsafe {
         folder
-            .ItemCount(SVGIO_ALLVIEW)
+            .ItemCount(SVGIO_ALLVIEW as u32)
             .map_err(|e| com_context(e, "IFolderView2::ItemCount"))?
     } != count
     {
@@ -222,11 +222,11 @@ fn revision_header(
         let mut mode = windows::Win32::UI::Shell::FOLDERVIEWMODE::default();
         folder
             .GetViewModeAndIconSize(&raw mut mode, &raw mut icon_size)
-            .map_err(|e| com_context(e, "IFolderView2::GetViewModeAndIconSize"))?;
+            .ok().map_err(|e| com_context(e, "IFolderView2::GetViewModeAndIconSize"))?;
         let mut spacing = POINT::default();
         folder
             .GetSpacing(&raw mut spacing)
-            .map_err(|e| com_context(e, "IFolderView2::GetSpacing"))?;
+            .ok().map_err(|e| com_context(e, "IFolderView2::GetSpacing"))?;
         Ok(NativeDesktopRevision {
             view: hwnd.0 as isize,
             icon_size,
@@ -267,7 +267,7 @@ fn capture_desktop_snapshot() -> Result<NativeDesktopSnapshot, NativeDesktopErro
             let mut items = Vec::new();
             let mut view_indices = Vec::new();
             let count = folder
-                .ItemCount(SVGIO_ALLVIEW)
+                .ItemCount(SVGIO_ALLVIEW as u32)
                 .map_err(|e| com_context(e, "IFolderView2::ItemCount"))?;
             for index in 0..count {
                 let pidl = folder.Item(index).and_then(|raw| Pidl::new(raw))

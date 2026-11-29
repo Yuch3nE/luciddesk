@@ -91,7 +91,7 @@ impl DesktopVisibility {
         // disabled desktop icons while our temporary window hide was active.
         let enabled = self.original != Some(false) || unsafe {
             IsWindow(view) == 0
-                || folder.GetCurrentFolderFlags()? & windows::Win32::UI::Shell::FWF_NOICONS.0 as u32 == 0
+                || folder.GetCurrentFolderFlags()? & windows::Win32::UI::Shell::FWF_NOICONS as u32 == 0
         };
         self.restore(view, enabled)
     }

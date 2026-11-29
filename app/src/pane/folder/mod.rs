@@ -958,11 +958,11 @@ pub(super) fn choose(owner: isize) -> Result<Option<PathBuf>, String> {
             .map_err(|e| e.to_string())?;
         dialog
             .SetOptions(FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM | FOS_PATHMUSTEXIST | FOS_NOCHANGEDIR)
-            .map_err(|e| e.to_string())?;
+            .ok().map_err(|e| e.to_string())?;
         dialog
             .SetTitle(windows::core::PCWSTR(crate::i18n::wide("ui-select-a-folder-to-display")))
-            .map_err(|e| e.to_string())?;
-        if let Err(error) = dialog.Show(Some(windows::Win32::Foundation::HWND(owner as _))) {
+            .ok().map_err(|e| e.to_string())?;
+        if let Err(error) = dialog.Show(Some(windows::Win32::Foundation::HWND(owner as _))).ok() {
             if error.code().0 as u32 == 0x800704c7 {
                 return Ok(None);
             }

@@ -18,7 +18,7 @@ use windows::Win32::{
         },
     },
     UI::Shell::{
-        IShellFolder, IShellItem, SHCONTF_FOLDERS, SHCONTF_NONFOLDERS, SHCreateItemWithParent,
+        IEnumIDList, IShellFolder, IShellItem, SHCONTF_FOLDERS, SHCONTF_NONFOLDERS, SHCreateItemWithParent,
         SHGetDesktopFolder, SIGDN_DESKTOPABSOLUTEPARSING, SIGDN_FILESYSPATH, SIGDN_NORMALDISPLAY,
     },
 };
@@ -126,24 +126,21 @@ pub fn enumerate_desktop_source() -> Result<Vec<ShellEntry>, ShellError> {
 pub fn desktop_source_revision() -> Result<Vec<Vec<u8>>, ShellError> {
     unsafe {
         let desktop = SHGetDesktopFolder()?;
-        let mut enumerator = None;
-        desktop
-            .EnumObjects(
+        let enumerator = enum_objects(
+                &desktop,
                 WindowsHwnd::default(),
-                (SHCONTF_FOLDERS.0
-                    | SHCONTF_NONFOLDERS.0
-                    | windows::Win32::UI::Shell::SHCONTF_INCLUDEHIDDEN.0
-                    | windows::Win32::UI::Shell::SHCONTF_INCLUDESUPERHIDDEN.0)
+                (SHCONTF_FOLDERS
+                    | SHCONTF_NONFOLDERS
+                    | windows::Win32::UI::Shell::SHCONTF_INCLUDEHIDDEN
+                    | windows::Win32::UI::Shell::SHCONTF_INCLUDESUPERHIDDEN)
                     as u32,
-                &raw mut enumerator,
-            )
-            .ok()?;
+            )?;
         let mut ids = Vec::new();
         if let Some(enumerator) = enumerator {
             loop {
                 let mut child = [ptr::null_mut()];
                 let mut fetched = 0;
-                enumerator.Next(&mut child, Some(&raw mut fetched)).ok()?;
+                enumerator.Next(1, child.as_mut_ptr(), Some(&raw mut fetched)).ok()?;
                 if fetched == 0 {
                     break;
                 }
@@ -217,28 +214,41 @@ pub fn enumerate_folder(path: &Path) -> Result<Vec<ShellEntry>, ShellError> {
     Ok(items)
 }
 
+fn enum_objects(
+    folder: &IShellFolder,
+    owner: WindowsHwnd,
+    flags: u32,
+) -> windows::core::Result<Option<IEnumIDList>> {
+    use windows::core::Interface;
+
+    // The Shell can return S_FALSE and a null enumerator for an empty folder.
+    let mut enumerator = None;
+    unsafe {
+        (folder.vtable().EnumObjects)(
+            folder.as_raw(),
+            owner,
+            flags,
+            (&raw mut enumerator).cast(),
+        )
+        .ok()?;
+    }
+    Ok(enumerator)
+}
+
 fn enumerate_shell_folder(
     desktop: &IShellFolder,
     owner: isize,
     complete_source: bool,
 ) -> Result<Vec<ShellEntry>, ShellError> {
-    let mut enumerator = None;
-    let flags = (SHCONTF_FOLDERS.0
-        | SHCONTF_NONFOLDERS.0
+    let flags = (SHCONTF_FOLDERS
+        | SHCONTF_NONFOLDERS
         | if complete_source {
-            windows::Win32::UI::Shell::SHCONTF_INCLUDEHIDDEN.0
-                | windows::Win32::UI::Shell::SHCONTF_INCLUDESUPERHIDDEN.0
+            windows::Win32::UI::Shell::SHCONTF_INCLUDEHIDDEN
+                | windows::Win32::UI::Shell::SHCONTF_INCLUDESUPERHIDDEN
         } else {
             0
         }) as u32;
-    let result = unsafe {
-        desktop.EnumObjects(
-            WindowsHwnd(owner as *mut c_void),
-            flags,
-            &raw mut enumerator,
-        )
-    };
-    result.ok()?;
+    let enumerator = enum_objects(desktop, WindowsHwnd(owner as *mut c_void), flags)?;
     let Some(enumerator) = enumerator else {
         return Ok(Vec::new());
     };
@@ -247,7 +257,7 @@ fn enumerate_shell_folder(
     loop {
         let mut child = [ptr::null_mut()];
         let mut fetched = 0_u32;
-        let result = unsafe { enumerator.Next(&mut child, Some(&raw mut fetched)) };
+        let result = unsafe { enumerator.Next(1, child.as_mut_ptr(), Some(&raw mut fetched)) };
         if fetched == 0 {
             if result.is_err() {
                 return Err(windows::core::Error::from(result).into());
@@ -320,7 +330,7 @@ fn shell_entry_with_parsing_name(
         | SFGAO_CANRENAME
         | SFGAO_CANDELETE;
     let raw_attributes =
-        unsafe { item.GetAttributes(attribute_mask) }.map_or(0, |attributes| attributes.0);
+        unsafe { item.GetAttributes(attribute_mask) }.map_or(0, |attributes| attributes);
     Ok(shell_entry_from_attributes(
         identity,
         display_name,
@@ -374,14 +384,14 @@ pub(crate) fn shell_entry_from_attributes(
             .is_some_and(|extension| extension.eq_ignore_ascii_case("lnk"))
     });
     let attributes = ShellAttributes {
-        folder: raw_attributes & SFGAO_FOLDER.0 != 0
+        folder: raw_attributes & SFGAO_FOLDER != 0
             || metadata.as_ref().is_some_and(fs::Metadata::is_dir),
         filesystem_directory: metadata.as_ref().map(fs::Metadata::is_dir),
-        file_system: raw_attributes & SFGAO_FILESYSTEM.0 != 0 || path.is_some(),
-        link: raw_attributes & SFGAO_LINK.0 != 0 || path_is_link,
-        hidden: raw_attributes & SFGAO_HIDDEN.0 != 0,
-        can_rename: raw_attributes & SFGAO_CANRENAME.0 != 0,
-        can_delete: raw_attributes & SFGAO_CANDELETE.0 != 0,
+        file_system: raw_attributes & SFGAO_FILESYSTEM != 0 || path.is_some(),
+        link: raw_attributes & SFGAO_LINK != 0 || path_is_link,
+        hidden: raw_attributes & SFGAO_HIDDEN != 0,
+        can_rename: raw_attributes & SFGAO_CANRENAME != 0,
+        can_delete: raw_attributes & SFGAO_CANDELETE != 0,
     };
     let size = metadata
         .as_ref()

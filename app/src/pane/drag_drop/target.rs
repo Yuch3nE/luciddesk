@@ -210,7 +210,7 @@ impl Registration {
         }
         .into();
         unsafe {
-            RegisterDragDrop(hwnd, &target)?;
+            RegisterDragDrop(hwnd, &target).ok()?;
         }
         Ok(Self {
             hwnd,
@@ -320,13 +320,13 @@ mod tests {
         super::super::with_pane_drag(file_drag.data(), drag, || {
             unsafe {
                 let mut effect = DROPEFFECT_LINK;
-                target.DragEnter(file_drag.data(), MODIFIERKEYS_FLAGS(0), point, &raw mut effect)?;
+                target.DragEnter(file_drag.data(), 0, point, &raw mut effect).ok()?;
                 // OLE sends DragLeave when the pointer crosses into another window.
-                target.DragLeave()?;
+                target.DragLeave().ok()?;
                 effect = DROPEFFECT_LINK;
-                target.DragEnter(file_drag.data(), MODIFIERKEYS_FLAGS(0), point, &raw mut effect)?;
+                target.DragEnter(file_drag.data(), 0, point, &raw mut effect).ok()?;
                 assert_eq!(effect, DROPEFFECT_LINK);
-                target.Drop(file_drag.data(), MODIFIERKEYS_FLAGS(0), point, &raw mut effect)?;
+                target.Drop(file_drag.data(), 0, point, &raw mut effect).ok()?;
                 assert_eq!(effect, DROPEFFECT_LINK);
             }
             Ok(())
@@ -369,7 +369,7 @@ mod tests {
             unsafe {
                 let data: IDataObject = SHCreateDataObject(None, None, None).unwrap();
                 let mut effect = DROPEFFECT_LINK;
-                target.Drop(&data, MODIFIERKEYS_FLAGS(0), POINTL { x: 10, y: 20 }, &raw mut effect).unwrap();
+                target.Drop(&data, 0, POINTL { x: 10, y: 20 }, &raw mut effect).unwrap();
                 assert_eq!(effect, if accepted { DROPEFFECT_LINK } else { DROPEFFECT_NONE });
             }
             assert_eq!(*events.borrow(), [("drop", 10, 20), ("commit", 10, 20)]);
@@ -394,21 +394,21 @@ mod tests {
             let mut effect = DROPEFFECT_LINK;
             let point = POINTL { x: -640, y: 230 };
             target
-                .DragEnter(&data, MODIFIERKEYS_FLAGS(0), point, &raw mut effect)
+                .DragEnter(&data, 0, point, &raw mut effect)
                 .unwrap();
             target
                 .DragOver(
-                    MODIFIERKEYS_FLAGS(0),
+                    0,
                     POINTL { x: -620, y: 240 },
                     &raw mut effect,
                 )
                 .unwrap();
             target.DragLeave().unwrap();
             target
-                .DragEnter(&data, MODIFIERKEYS_FLAGS(0), point, &raw mut effect)
+                .DragEnter(&data, 0, point, &raw mut effect)
                 .unwrap();
             target
-                .Drop(&data, MODIFIERKEYS_FLAGS(0), point, &raw mut effect)
+                .Drop(&data, 0, point, &raw mut effect)
                 .unwrap();
         }
         assert_eq!(

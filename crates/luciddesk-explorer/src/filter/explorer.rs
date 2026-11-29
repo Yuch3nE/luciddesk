@@ -52,7 +52,7 @@ impl Drop for ExplorerWatch {
         }
     }
 }
-unsafe extern "system" fn exited(context: *mut c_void, _: bool) {
+unsafe extern "system" fn exited(context: *mut c_void, _: u8) {
     unsafe {
         PostMessageW(
             context.cast(),

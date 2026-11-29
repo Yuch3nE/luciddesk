@@ -25,12 +25,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let item: IShellItem = SHCreateItemFromParsingName(&HSTRING::from(path), None)?;
         let array = SHCreateShellItemArrayFromShellItem::<_, IShellItemArray>(&item)?;
         let context: IContextMenu = array.BindToHandler(None, &BHID_SFUIObject)?;
-        let menu = CreatePopupMenu()?;
+        let menu = windows::checked::create_popup_menu()?;
         context
             .QueryContextMenu(menu, 0, 1, 0x7fff, CMF_NORMAL | CMF_CANRENAME)
             .ok()?;
         println!("external_context_commands={}", GetMenuItemCount(Some(menu)));
-        DestroyMenu(menu)?;
+        DestroyMenu(menu).ok()?;
         let shell: IShellWindows = CoCreateInstance(&ShellWindows, None, CLSCTX_ALL)?;
         if std::env::args().any(|arg| arg == "--folder-view") {
             let parent = item.GetParent()?.GetDisplayName(SIGDN_FILESYSPATH)?;
@@ -77,8 +77,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     let restore = selection::RestoreSelection::capture(&folder)?;
                     folder.SelectItem(
                         index,
-                        (SVSI_SELECT.0 | SVSI_FOCUSED.0 | SVSI_DESELECTOTHERS.0) as u32,
-                    )?;
+                        (SVSI_SELECT | SVSI_FOCUSED | SVSI_DESELECTOTHERS) as u32,
+                    ).ok()?;
                     let hwnd = view.GetWindow()?;
                     let mut process = 0;
                     let thread = GetWindowThreadProcessId(hwnd, Some(&raw mut process));
@@ -87,7 +87,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                         "foreground={:?}",
                         SetForegroundWindow(GetAncestor(hwnd, GA_ROOT))
                     );
-                    view.UIActivate(SVUIA_ACTIVATE_FOCUS.0 as u32)?;
+                    view.UIActivate(SVUIA_ACTIVATE_FOCUS as u32).ok()?;
                     let shown = input::open_mouse(hwnd, POINT { x: 650, y: 450 })
                         .and_then(|()| observer.wait_for_close(None));
                     println!("folder_popup={shown:?}");
@@ -115,7 +115,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             let hwnd = view.GetWindow()?;
             let root = GetAncestor(hwnd, GA_ROOT);
             println!("foreground={:?}", SetForegroundWindow(root));
-            view.UIActivate(SVUIA_ACTIVATE_FOCUS.0 as u32)?;
+            view.UIActivate(SVUIA_ACTIVATE_FOCUS as u32).ok()?;
             println!(
                 "external_popup={:?}",
                 site.DoContextMenuPopup(

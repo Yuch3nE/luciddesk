@@ -106,9 +106,7 @@ unsafe extern "system" fn window_proc(
                             println!(
                                 "activate_Explorer_view={:?}",
                                 state.view.UIActivate(
-                                    windows::Win32::UI::Shell::SVUIA_ACTIVATE_FOCUS
-                                        .0
-                                        .cast_unsigned()
+                                    windows::Win32::UI::Shell::SVUIA_ACTIVATE_FOCUS.cast_unsigned()
                                 )
                             );
                         }

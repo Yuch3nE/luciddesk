@@ -65,22 +65,22 @@ pub fn run(desktop: &IFolderView2, mode: isize, log: &mut String) -> Result<()> 
         let hwnd = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_TOPMOST, windows_sys::w!("STATIC"), windows_sys::w!("LucidDesk isolated menu probe"), WS_POPUP | WS_VISIBLE,
             600, 450, 1, 1, std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null());
         let mut host = Host { browser, hwnd, presenter: None };
-        host.browser.Initialize(HWND(hwnd), &RECT {left:0,top:0,right:640,bottom:480}, Some(&FOLDERSETTINGS {ViewMode:FVM_ICON.0 as u32, fFlags:FWF_AUTOARRANGE.0 as u32}))?;
-        host.browser.SetOptions(EBO_NAVIGATEONCE | EBO_NOTRAVELLOG)?;
-        host.browser.FillFromObject(None::<&IUnknown>, EBF_NODROPTARGET)?;
+        host.browser.Initialize(HWND(hwnd), &RECT {left:0,top:0,right:640,bottom:480}, Some(&FOLDERSETTINGS {ViewMode:FVM_ICON as u32, fFlags:FWF_AUTOARRANGE as u32})).ok()?;
+        host.browser.SetOptions(EBO_NAVIGATEONCE | EBO_NOTRAVELLOG).ok()?;
+        host.browser.FillFromObject(None::<&IUnknown>, EBF_NODROPTARGET).ok()?;
         let folder: IFolderView2 = host.browser.GetCurrentView()?;
         let results: IResultsFolder = folder.GetFolder()?;
         let item: IShellItem = SHCreateItemFromParsingName(&HSTRING::from(target.identity.activation_name().to_string_lossy().as_ref()), None)?;
-        results.AddItem(&item)?;
+        results.AddItem(&item).ok()?;
         let deadline = Instant::now() + Duration::from_secs(3);
-        while folder.ItemCount(SVGIO_ALLVIEW)? != 1 && Instant::now() < deadline { pump(); std::thread::sleep(Duration::from_millis(10)); }
-        folder.SelectItem(0, (SVSI_SELECT.0 | SVSI_FOCUSED.0 | SVSI_DESELECTOTHERS.0) as u32)?;
-        writeln!(log, "isolated_count={} selected={}", folder.ItemCount(SVGIO_ALLVIEW)?, folder.ItemCount(SVGIO_SELECTION)?).ok();
+        while folder.ItemCount(SVGIO_ALLVIEW as u32)? != 1 && Instant::now() < deadline { pump(); std::thread::sleep(Duration::from_millis(10)); }
+        folder.SelectItem(0, (SVSI_SELECT | SVSI_FOCUSED | SVSI_DESELECTOTHERS) as u32).ok()?;
+        writeln!(log, "isolated_count={} selected={}", folder.ItemCount(SVGIO_ALLVIEW as u32)?, folder.ItemCount(SVGIO_SELECTION as u32)?).ok();
         let view: IShellView = folder.cast()?;
         if mode == 5 {
             let presenter = isolated_presenter::create(&view, HWND(hwnd))?;
             let site: windows::Win32::System::Ole::IObjectWithSite = host.browser.cast()?;
-            site.SetSite(&presenter)?;
+            site.SetSite(&presenter).ok()?;
             host.presenter = Some(presenter);
             writeln!(log, "isolated_presenter_site=true").ok();
         }
@@ -88,8 +88,8 @@ pub fn run(desktop: &IFolderView2, mode: isize, log: &mut String) -> Result<()> 
         let site: IContextMenuSite = popup_view.cast()?;
         let old_focus = GetForegroundWindow();
         writeln!(log, "foreground={}", SetForegroundWindow(GetAncestor(popup_view.GetWindow()?.0, GA_ROOT))).ok();
-        popup_view.UIActivate(SVUIA_ACTIVATE_FOCUS.0 as u32)?;
-        let menu: IContextMenu = view.GetItemObject(SVGIO_SELECTION)?;
+        popup_view.UIActivate(SVUIA_ACTIVATE_FOCUS as u32).ok()?;
+        let menu: IContextMenu = view.GetItemObject(SVGIO_SELECTION as u32)?;
         OBSERVED.with(|seen| seen.borrow_mut().clear());
         STARTED.set(Some(Instant::now()));
         SetTimer(hwnd, 0x4c504d50, 50, Some(cancel));
@@ -121,7 +121,7 @@ pub fn run(desktop: &IFolderView2, mode: isize, log: &mut String) -> Result<()> 
         SendMessageW(view.GetWindow()?.0, WM_CANCELMODE, 0, 0);
         SetForegroundWindow(old_focus);
         pump();
-        writeln!(log, "desktop_count_after={}", desktop.ItemCount(SVGIO_ALLVIEW)?).ok();
+        writeln!(log, "desktop_count_after={}", desktop.ItemCount(SVGIO_ALLVIEW as u32)?).ok();
         let after = luciddesk_shell::native_desktop_snapshot().map_err(|e| windows::core::Error::new(windows::Win32::Foundation::E_FAIL, e.to_string()))?;
         let unchanged = before.items.len() == after.items.len() && before.items.iter().all(|(old,x,y)| after.items.iter().any(|(new,nx,ny)| old.identity.equivalent_to(&new.identity) && x==nx && y==ny));
         writeln!(log,"desktop_members_and_positions_unchanged={unchanged}").ok();

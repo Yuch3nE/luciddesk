@@ -36,7 +36,7 @@ pub(crate) struct Drawing {
     was_paused: bool,
 }
 impl Drawing {
-    fn brush(&self, target: &DrawPass<'_>, color: ColorF) -> canvas_core::Result<std::rc::Rc<Brush>> {
+    fn brush(&self, target: &DrawPass<'_>, color: ColorF) -> windows::core::Result<std::rc::Rc<Brush>> {
         self.brushes.borrow_mut().get(target, color)
     }
 
@@ -1155,7 +1155,6 @@ mod tests {
 
     #[test]
     fn compact_dashboard_renders_sample_values_and_limits_at_native_scales() {
-        use canvas_core::Interface as _;
         use windows::core::Interface;
         let device = windows_canvas::GpuDevice::new_warp().unwrap();
         let mut drawing = Drawing::new().unwrap();

@@ -57,7 +57,7 @@ unsafe fn cloak(
     unsafe {
         super::native_graphics::set_attribute(
             windows::Win32::Foundation::HWND(hwnd),
-            windows::Win32::Graphics::Dwm::DWMWA_CLOAK.0,
+            windows::Win32::Graphics::Dwm::DWMWA_CLOAK,
             &i32::from(hidden),
         )
     }

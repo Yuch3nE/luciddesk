@@ -29,7 +29,7 @@ impl ActiveMenu {
     pub(crate) fn acquire() -> Result<Self> {
         if ACTIVE.with(|active| active.replace(true)) {
             return Err(windows::core::Error::from_hresult(
-                windows::core::HRESULT::from_win32(ERROR_BUSY.0),
+                windows::core::WIN32_ERROR(ERROR_BUSY).to_hresult(),
             ));
         }
         Ok(Self)

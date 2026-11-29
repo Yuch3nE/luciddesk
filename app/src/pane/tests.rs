@@ -1561,7 +1561,7 @@ fn pane_layer_switch_and_wallpaper_material_initialize() {
     unsafe {
         windows::Win32::Graphics::Dwm::DwmGetWindowAttribute(
             windows::Win32::Foundation::HWND(hwnd),
-            windows::Win32::Graphics::Dwm::DWMWA_NCRENDERING_ENABLED,
+            windows::Win32::Graphics::Dwm::DWMWA_NCRENDERING_ENABLED as u32,
             (&raw mut frame_enabled).cast(),
             4,
         )
@@ -1988,7 +1988,7 @@ fn settings_window_applies_clicks_and_closes_without_exiting() {
         unsafe {
             windows::Win32::Graphics::Dwm::DwmGetWindowAttribute(
                 windows::Win32::Foundation::HWND(hwnd),
-                windows::Win32::Graphics::Dwm::DWMWA_CLOAKED,
+                windows::Win32::Graphics::Dwm::DWMWA_CLOAKED as u32,
                 (&raw mut cloaked).cast(),
                 4,
             )

@@ -79,7 +79,9 @@ jobs:
           cargo fetch --locked --target x86_64-pc-windows-msvc
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cargo fetch --manifest-path tools/windows-bindings/Cargo.toml --locked --target x86_64-pc-windows-msvc
-      - name: Verify generated application graphics bindings
+      - name: Fetch pinned Windows metadata
+        run: ./tools/windows-bindings/fetch-metadata.ps1
+      - name: Verify generated Windows bindings
         run: cargo run --manifest-path tools/windows-bindings/Cargo.toml --locked --offline -- --check
       - name: Test signed updates and ZIP recovery offline
         shell: pwsh

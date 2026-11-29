@@ -470,29 +470,29 @@ fn choose(owner: isize, export: bool) -> Result<Option<PathBuf>, String> {
                         FOS_FILEMUSTEXIST
                     },
             )
-            .map_err(|e| e.to_string())?;
+            .ok().map_err(|e| e.to_string())?;
         dialog
             .SetTitle(if export {
                 windows::core::PCWSTR(crate::i18n::wide("ui-export-luciddesk-configuration"))
             } else {
                 windows::core::PCWSTR(crate::i18n::wide("ui-restore-luciddesk-configuration"))
             })
-            .map_err(|e| e.to_string())?;
+            .ok().map_err(|e| e.to_string())?;
         dialog
             .SetFileTypes(&[Common::COMDLG_FILTERSPEC {
                 pszName: windows::core::PCWSTR(crate::i18n::wide("ui-luciddesk-configuration-db")),
                 pszSpec: windows::core::w!("*.db"),
             }])
-            .map_err(|e| e.to_string())?;
+            .ok().map_err(|e| e.to_string())?;
         dialog
             .SetDefaultExtension(windows::core::w!("db"))
-            .map_err(|e| e.to_string())?;
+            .ok().map_err(|e| e.to_string())?;
         if export {
             dialog
                 .SetFileName(&windows::core::HSTRING::from(name("LucidDesk")))
-                .map_err(|e| e.to_string())?;
+                .ok().map_err(|e| e.to_string())?;
         }
-        if let Err(e) = dialog.Show(Some(windows::Win32::Foundation::HWND(owner as _))) {
+        if let Err(e) = dialog.Show(Some(windows::Win32::Foundation::HWND(owner as _))).ok() {
             if e.code().0 as u32 == 0x800704c7 {
                 return Ok(None);
             }

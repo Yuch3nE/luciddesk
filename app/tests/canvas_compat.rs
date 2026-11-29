@@ -1,9 +1,8 @@
 //! Executable compatibility probes for the production Canvas dependency.
-use canvas_core::Interface as CanvasInterface;
+use windows_core::Interface as CanvasInterface;
 use windows::Win32::Graphics::Direct2D::{D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE, ID2D1DeviceContext};
 use windows::Win32::Graphics::Dxgi::Common::DXGI_ALPHA_MODE_PREMULTIPLIED;
 use windows::Win32::Graphics::Dxgi::IDXGISwapChain1;
-use windows::core::Interface;
 use windows_canvas::*;
 
 // The two crates generate the same COM ABI with different Rust types. Clone the

@@ -19,7 +19,7 @@ struct Menu {
 // dereferences that null site in COpenWithExplorerCommand::EnumSubCommands.
 impl IObjectWithSite_Impl for Menu_Impl {
     fn SetSite(&self, site: Ref<IUnknown>) -> Result<()> {
-        unsafe { self.inner.cast::<IObjectWithSite>()?.SetSite(site.as_ref()) }
+        unsafe { self.inner.cast::<IObjectWithSite>()?.SetSite(site.as_ref()).ok() }
     }
     fn GetSite(&self, iid: *const GUID, out: *mut *mut std::ffi::c_void) -> Result<()> {
         unsafe {
@@ -126,7 +126,7 @@ impl IContextMenu_Impl for Menu_Impl {
                 );
                 return Ok(());
             }
-            self.inner.InvokeCommand(info)
+            self.inner.InvokeCommand(info).ok()
         }
     }
     fn GetCommandString(
@@ -139,7 +139,7 @@ impl IContextMenu_Impl for Menu_Impl {
     ) -> Result<()> {
         unsafe {
             self.inner
-                .GetCommandString(id, kind, Some(reserved), text, max)
+                .GetCommandString(id, kind, Some(reserved), text, max).ok()
         }
     }
 }
@@ -148,7 +148,7 @@ impl IContextMenu2_Impl for Menu_Impl {
         unsafe {
             self.inner
                 .cast::<IContextMenu2>()?
-                .HandleMenuMsg(msg, wp, lp)
+                .HandleMenuMsg(msg, wp, lp).ok()
         }
     }
 }
@@ -156,7 +156,7 @@ impl IContextMenu3_Impl for Menu_Impl {
     fn HandleMenuMsg2(&self, msg: u32, wp: WPARAM, lp: LPARAM, result: *mut LRESULT) -> Result<()> {
         unsafe {
             if let Ok(menu) = self.inner.cast::<IContextMenu3>() {
-                menu.HandleMenuMsg2(msg, wp, lp, Some(result))
+                menu.HandleMenuMsg2(msg, wp, lp, Some(result)).ok()
             } else if msg == windows::Win32::UI::WindowsAndMessaging::WM_MENUCHAR {
                 Err(windows::Win32::Foundation::E_NOTIMPL.into())
             } else {
@@ -165,7 +165,7 @@ impl IContextMenu3_Impl for Menu_Impl {
                 }
                 self.inner
                     .cast::<IContextMenu2>()?
-                    .HandleMenuMsg(msg, wp, lp)
+                    .HandleMenuMsg(msg, wp, lp).ok()
             }
         }
     }
@@ -346,7 +346,7 @@ mod tests {
                     ..Default::default()
                 };
                 assert_eq!(
-                    menu.InvokeCommand(&info).unwrap_err().code(),
+                    menu.InvokeCommand(&info).ok().unwrap_err().code(),
                     windows::Win32::Foundation::E_ABORT
                 );
             }

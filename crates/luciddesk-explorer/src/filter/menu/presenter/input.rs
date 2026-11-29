@@ -299,7 +299,7 @@ mod tests {
     fn native_presenter_readiness_survives_recreation() {
         use windows::Win32::System::Com::*;
         unsafe {
-            CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok().unwrap();
+            CoInitializeEx(None, COINIT_APARTMENTTHREADED as u32).ok().unwrap();
             for attempt in 0..3 {
                 let native: IUnknown = CoCreateInstance(
                     &GUID::from_u128(0x86ca1aa0_34aa_4e8b_a509_50c905bae2a2),
@@ -318,7 +318,7 @@ mod tests {
     fn native_presenter_uses_queried_interface_instead_of_unknown_identity() {
         use windows::Win32::System::Com::*;
         unsafe {
-            CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok().unwrap();
+            CoInitializeEx(None, COINIT_APARTMENTTHREADED as u32).ok().unwrap();
             {
                 let native: IUnknown = CoCreateInstance(
                     &GUID::from_u128(0x86ca1aa0_34aa_4e8b_a509_50c905bae2a2),

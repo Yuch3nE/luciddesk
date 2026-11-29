@@ -1,8 +1,8 @@
 use luciddesk_core::ShellIdentity;
-use windows::Win32::Foundation::SIZE;
+use windows::Win32::Foundation::{E_INVALIDARG, SIZE};
 use windows::Win32::Graphics::Gdi::{DeleteObject, HGDIOBJ, HPALETTE};
 use windows::Win32::Graphics::Imaging::{
-    CLSID_WICImagingFactory, IWICImagingFactory, WICBitmapUsePremultipliedAlpha,
+    CLSID_WICImagingFactory, IWICBitmapSource, IWICImagingFactory, WICBitmapUsePremultipliedAlpha,
 };
 use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance};
 use windows::Win32::UI::Shell::{
@@ -51,7 +51,7 @@ fn load_shell(identity: &ShellIdentity, size: i32) -> windows::core::Result<Pixe
         let item: IShellItem = SHCreateItemFromParsingName(PCWSTR(name.as_ptr()), None)?;
         if item
             .GetAttributes(windows::Win32::System::SystemServices::SFGAO_LINK)
-            .is_ok_and(|a| a.0 != 0)
+            .is_ok_and(|a| a != 0)
             && let Ok(pixels) = link_icon(&item, size)
         {
             return Ok(pixels);
@@ -63,7 +63,7 @@ fn load_shell(identity: &ShellIdentity, size: i32) -> windows::core::Result<Pixe
                 .is_some_and(|ext| ext.eq_ignore_ascii_case("exe"))
         }) || item
             .GetAttributes(windows::Win32::System::SystemServices::SFGAO_FOLDER)
-            .is_ok_and(|attributes| attributes.0 != 0);
+            .is_ok_and(|attributes| attributes != 0);
         if icon_only {
             return shell_icon(&item, size);
         }
@@ -78,9 +78,8 @@ fn load_shell(identity: &ShellIdentity, size: i32) -> windows::core::Result<Pixe
                 WICBitmapUsePremultipliedAlpha,
             )?;
             let (mut width, mut height) = (0, 0);
-            image.GetSize(&raw mut width, &raw mut height)?;
-            let mut data = vec![0; (width * height * 4) as usize];
-            image.CopyPixels(std::ptr::null(), width * 4, &mut data)?;
+            image.GetSize(&raw mut width, &raw mut height).ok()?;
+            let data = copy_pixels(&image, width, height)?;
             Ok(Pixels {
                 width,
                 height,
@@ -103,7 +102,7 @@ fn recycle_icon(size: i32) -> windows::core::Result<Pixels> {
         ..Default::default()
     };
     unsafe {
-        SHQueryRecycleBinW(PCWSTR::null(), &raw mut info)?;
+        SHQueryRecycleBinW(PCWSTR::null(), &raw mut info).ok()?;
     }
     if luciddesk_diagnostics::enabled(luciddesk_diagnostics::Level::Trace) {
         luciddesk_diagnostics::emit!(luciddesk_diagnostics::Level::Trace, "pane.assets",
@@ -136,7 +135,7 @@ fn recycle_state_icon(full: bool, size: i32) -> windows::core::Result<Pixels> {
             },
             SHGSI_ICONLOCATION,
             &raw mut info,
-        )?;
+        ).ok()?;
         let mut icon = HICON::default();
         let extracted = SHDefExtractIconW(
             PCWSTR(info.szPath.as_ptr()),
@@ -173,7 +172,7 @@ fn shell_icon(item: &IShellItem, size: i32) -> windows::core::Result<Pixels> {
         let mut info = SHFILEINFOW::default();
         let result = SHGetFileInfoW(
             PCWSTR(pidl.cast()),
-            windows::Win32::Storage::FileSystem::FILE_FLAGS_AND_ATTRIBUTES(0),
+            0,
             Some(&raw mut info),
             size_of::<SHFILEINFOW>() as u32,
             SHGFI_PIDL | SHGFI_SYSICONINDEX,
@@ -244,6 +243,20 @@ fn is_padded_jumbo(pixels: &Pixels) -> bool {
 
 #[cfg(test)]
 mod padding_tests {
+    #[test]
+    fn wic_resample_fills_every_pixel_in_the_output_buffer() {
+        let _apartment = crate::pane::test_support::apartment();
+        let pixel = [17, 34, 51, 255];
+        let source = super::Pixels {
+            width: 2,
+            height: 2,
+            data: pixel.repeat(4),
+        };
+        let resized = super::resample(&source, 3, 3).unwrap();
+        assert_eq!((resized.width, resized.height), (3, 3));
+        assert_eq!(resized.data, pixel.repeat(9));
+    }
+
     use super::*;
 
     #[test]
@@ -416,7 +429,13 @@ fn extract_link_icon(item: &IShellItem, size: i32) -> windows::core::Result<Pixe
         let extractor: IExtractIconW = item.BindToHandler(None, &BHID_SFUIObject)?;
         let mut path = [0u16; 32768];
         let (mut index, mut flags) = (0, 0);
-        extractor.GetIconLocation(0, &mut path, &raw mut index, &raw mut flags)?;
+        extractor.GetIconLocation(
+            0,
+            windows::core::PWSTR(path.as_mut_ptr()),
+            path.len() as u32,
+            &raw mut index,
+            &raw mut flags,
+        ).ok()?;
         let mut icon = HICON::default();
         let result = extractor.Extract(
             PCWSTR(path.as_ptr()),
@@ -469,17 +488,29 @@ pub(super) fn icon_pixels(
             None,
             0.0,
             WICBitmapPaletteTypeCustom,
-        )?;
+        ).ok()?;
         let (mut width, mut height) = (0, 0);
-        converter.GetSize(&raw mut width, &raw mut height)?;
-        let mut data = vec![0; (width * height * 4) as usize];
-        converter.CopyPixels(std::ptr::null(), width * 4, &mut data)?;
+        converter.GetSize(&raw mut width, &raw mut height).ok()?;
+        let data = copy_pixels(&converter, width, height)?;
         Ok(Pixels {
             width,
             height,
             data,
         })
     }
+}
+
+fn copy_pixels(
+    source: &IWICBitmapSource,
+    width: u32,
+    height: u32,
+) -> windows::core::Result<Vec<u8>> {
+    let stride = width.checked_mul(4).ok_or(E_INVALIDARG)?;
+    let size = stride.checked_mul(height).ok_or(E_INVALIDARG)?;
+    let mut data = vec![0; size as usize];
+    // Every caller supplies a 32-bit BGRA source and space for all its rows.
+    unsafe { source.CopyPixels(std::ptr::null(), stride, size, data.as_mut_ptr()).ok()? };
+    Ok(data)
 }
 
 /// Resample once in premultiplied BGRA; cache the resulting physical-pixel bitmap.
@@ -508,9 +539,8 @@ pub fn resample(source: &Pixels, width: u32, height: u32) -> windows::core::Resu
             } else {
                 WICBitmapInterpolationModeHighQualityCubic
             },
-        )?;
-        let mut data = vec![0; (width * height * 4) as usize];
-        scaler.CopyPixels(std::ptr::null(), width * 4, &mut data)?;
+        ).ok()?;
+        let mut data = copy_pixels(&scaler, width, height)?;
         // Cubic kernels can overshoot. Enforce the premultiplied contract at edges.
         for p in data.chunks_exact_mut(4) {
             for c in 0..3 {

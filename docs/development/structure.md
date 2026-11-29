@@ -111,7 +111,7 @@ rg -n 'mod |pub.*use ' app/src/pane/mod.rs
 
 各库公共入口与依赖边界见 [crates 导航](../../crates/README.md)。`luciddesk-explorer` 同时包含控制端和 DLL 侧代码，定位问题时应先确认执行进程与线程，不能只按 crate 名判断运行位置。
 
-`tools/windows-bindings/` 将生成绑定写入 `app/src/pane/native_graphics/bindings/`。修改绑定时同步生成器、筛选清单与输出。图标生成与验证分别由 `tools/assets/generate-app-icon.ps1`、`tools/assets/verify-app-icon.ps1` 负责；资源规则见[应用资源说明](../../app/assets/README.md)。
+`tools/windows-bindings/` 维护 `crates/luciddesk-winapi`、`crates/luciddesk-winapi-sys` 以及 `app/src/pane/native_graphics/bindings/` 的生成绑定。修改绑定时同步生成器、筛选清单与输出。图标生成与验证分别由 `tools/assets/generate-app-icon.ps1`、`tools/assets/verify-app-icon.ps1` 负责；资源规则见[应用资源说明](../../app/assets/README.md)。
 
 ## 打包、测试与诊断工具
 

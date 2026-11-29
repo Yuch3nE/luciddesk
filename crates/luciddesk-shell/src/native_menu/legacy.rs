@@ -76,13 +76,13 @@ pub fn show_desktop_items_menu(
         // Prepare the hidden menu target before activating the desktop, instead
         // of activating its old selection and immediately replacing it.
         for (at, index) in indices.into_iter().enumerate() {
-            let flags = SVSI_SELECT.0
+            let flags = SVSI_SELECT
                 | if at == 0 {
-                    SVSI_FOCUSED.0 | SVSI_DESELECTOTHERS.0
+                    SVSI_FOCUSED | SVSI_DESELECTOTHERS
                 } else {
                     0
                 };
-            folder.SelectItem(index, flags.cast_unsigned())?;
+            folder.SelectItem(index, flags.cast_unsigned()).ok()?;
         }
         timings.mark("target-selected");
         focus_trace("target-after", owner, return_focus.desktop, None);
@@ -94,15 +94,15 @@ pub fn show_desktop_items_menu(
                 "Explorer menu focus handoff failed",
             ));
         }
-        view.UIActivate(SVUIA_ACTIVATE_FOCUS.0.cast_unsigned())?;
+        view.UIActivate(SVUIA_ACTIVATE_FOCUS.cast_unsigned()).ok()?;
         timings.mark("focus-ready");
         focus_trace("menu-activated", owner, return_focus.desktop, None);
         timings.mark("context-ready");
         let result = match invocation {
             MenuInvocation::Mouse => legacy_input::open_mouse(HWND(hwnd), point),
             MenuInvocation::Keyboard => {
-                let menu: IContextMenu = view.GetItemObject(SVGIO_SELECTION)?;
-                site.DoContextMenuPopup(&menu, CMF_ITEMMENU | CMF_CANRENAME, point)
+                let menu: IContextMenu = view.GetItemObject(SVGIO_SELECTION as u32)?;
+                site.DoContextMenuPopup(&menu, CMF_ITEMMENU | CMF_CANRENAME, point).ok()
             }
         }
         .and_then(|()| observer.wait_for_close(None));

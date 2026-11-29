@@ -42,7 +42,7 @@ pub fn ellipsis_delimiter(format: &c::TextFormat, delimiter: u32) -> Result<()> 
                 ..Default::default()
             },
             &sign,
-        )
+        ).ok()
     }
 }
 
@@ -75,10 +75,10 @@ pub fn apply_fallback(format: &c::TextFormat) -> Result<()> {
             PCWSTR::null(),
             PCWSTR::null(),
             1.0,
-        )?;
-        builder.AddMappings(&factory.GetSystemFontFallback()?)?;
+        ).ok()?;
+        builder.AddMappings(&factory.GetSystemFontFallback()?).ok()?;
         let native: IDWriteTextFormat1 = native_interface(format.raw())?;
-        native.SetFontFallback(&builder.CreateFontFallback()?)
+        native.SetFontFallback(&builder.CreateFontFallback()?).ok()
     }
 }
 
@@ -205,7 +205,7 @@ impl DrawPass<'_> {
             contentBounds: D2D_RECT_F {
                 left: bounds.left, top: bounds.top, right: bounds.right, bottom: bounds.bottom,
             },
-            maskTransform: windows_numerics::Matrix3x2 { M11: 1.0, M22: 1.0, ..Default::default() },
+            maskTransform: windows_numerics::Matrix3x2 { m11: 1.0, m22: 1.0, ..Default::default() },
             opacity: opacity.max(0.0),
             ..Default::default()
         };
@@ -259,10 +259,10 @@ impl DrawPass<'_> {
             return;
         }
         let transform = windows_numerics::Matrix3x2 {
-            M11: (right - left) / brush.width as f32,
-            M22: (bottom - top) / brush.height as f32,
-            M31: left,
-            M32: top,
+            m11: (right - left) / brush.width as f32,
+            m22: (bottom - top) / brush.height as f32,
+            m31: left,
+            m32: top,
             ..Default::default()
         };
         let rounded = D2D1_ROUNDED_RECT {
@@ -319,8 +319,8 @@ impl DrawPass<'_> {
         unsafe {
             self.native.GetTransform(&raw mut previous);
             let mut next = previous;
-            next.M31 += dx;
-            next.M32 += dy;
+            next.m31 += dx;
+            next.m32 += dy;
             self.native.SetTransform(&next);
         }
         Some(TransformGuard {
@@ -340,12 +340,12 @@ impl DrawPass<'_> {
         unsafe {
             self.native.GetTransform(&raw mut previous);
             let rotation = windows_numerics::Matrix3x2 {
-                M11: cos,
-                M12: sin,
-                M21: -sin,
-                M22: cos,
-                M31: x - x * cos + y * sin + previous.M31,
-                M32: y - x * sin - y * cos + previous.M32,
+                m11: cos,
+                m12: sin,
+                m21: -sin,
+                m22: cos,
+                m31: x - x * cos + y * sin + previous.m31,
+                m32: y - x * sin - y * cos + previous.m32,
             };
             self.native.SetTransform(&rotation);
         }
@@ -354,7 +354,7 @@ impl DrawPass<'_> {
         self.pop_clip();
     }
 
-    pub fn cached_solid_brush(&self, color: c::ColorF) -> canvas_core::Result<std::rc::Rc<c::Brush>> {
+    pub fn cached_solid_brush(&self, color: c::ColorF) -> windows_core::Result<std::rc::Rc<c::Brush>> {
         match self.cache {
             Some(cache) => cache.borrow_mut().brush(&self.session, color),
             None => self.session.create_solid_brush(color).map(std::rc::Rc::new),
@@ -539,7 +539,7 @@ impl DrawPass<'_> {
             self.pop_clip();
         }
         self.active = false;
-        unsafe { self.native.EndDraw(None, None) }
+        unsafe { self.native.EndDraw(None, None).ok() }
     }
 }
 
@@ -572,7 +572,7 @@ impl ColorLayout {
             let wide: Vec<_> = text.encode_utf16().collect();
             let mut clusters = vec![DWRITE_CLUSTER_METRICS::default(); wide.len()];
             let mut count = 0;
-            native_layout.GetClusterMetrics(Some(&mut clusters), &raw mut count)?;
+            native_layout.GetClusterMetrics(Some(clusters.as_mut_ptr()), clusters.len() as u32, &raw mut count).ok()?;
             let mut plain = Vec::new();
             let mut at = 0;
             let mut has_emoji = false;
@@ -589,7 +589,7 @@ impl ColorLayout {
             let factory: IDWriteFactory = DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED)?;
             let mut line = [DWRITE_LINE_METRICS::default(); 1];
             let mut lines = 0;
-            native_layout.GetLineMetrics(Some(&mut line), &raw mut lines)?;
+            native_layout.GetLineMetrics(Some(line.as_mut_ptr()), line.len() as u32, &raw mut lines).ok()?;
             let ink_center = |text: &[u16]| -> Result<f32> {
                 let probe = factory.CreateTextLayout(
                     text,
@@ -602,7 +602,7 @@ impl ColorLayout {
                     DWRITE_LINE_SPACING_METHOD_UNIFORM,
                     line[0].height,
                     line[0].baseline,
-                )?;
+                ).ok()?;
                 let ink = probe.GetOverhangMetrics()?;
                 Ok((height + ink.bottom - ink.top) * 0.5)
             };
@@ -626,9 +626,10 @@ impl ColorLayout {
                         u32::from(cluster.length),
                         0.0,
                         0.0,
-                        Some(&mut hit),
+                        Some(hit.as_mut_ptr()),
+                        hit.len() as u32,
                         &raw mut hits,
-                    )?;
+                    ).ok()?;
                     for bounds in &hit[..hits as usize] {
                         if bounds.isText.as_bool() && bounds.width > 0.0 {
                             let left = bounds.left.clamp(0.0, width);

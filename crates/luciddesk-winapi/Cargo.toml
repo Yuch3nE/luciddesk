@@ -1,0 +1,18 @@
+[package]
+name = "luciddesk-winapi"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+windows-core = "=0.100.0"
+windows-collections = "=0.100.0"
+windows-future = "=0.100.0"
+windows-time = "=0.100.0"
+windows-numerics.workspace = true
+windows-link = "=0.100.0"
+
+[lints]
+workspace = true

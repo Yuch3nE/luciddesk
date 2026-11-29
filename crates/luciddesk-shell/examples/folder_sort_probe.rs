@@ -22,21 +22,21 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             let path = raw.to_string()?;
             CoTaskMemFree(Some(raw.0.cast()));
             if !path.eq_ignore_ascii_case(&expected) { continue }
-            folder.SetGroupBy(&PROPERTYKEY::default(), true)?;
+            folder.SetGroupBy(&PROPERTYKEY::default(), true).ok()?;
             for (name, pid) in [("name", 10), ("type", 4), ("size", 12)] {
                 for direction in [SORT_ASCENDING, SORT_DESCENDING] {
                     folder.SetSortColumns(&[SORTCOLUMN {
                         propkey: PROPERTYKEY { fmtid: GUID::from_u128(0xb725f130_47ef_101a_a5f1_02608c9eebac), pid }, direction,
-                    }])?;
+                    }]).ok()?;
                     std::thread::sleep(std::time::Duration::from_millis(200));
-                    let items: IShellItemArray = folder.Items(SVGIO_ALLVIEW | SVGIO_FLAG_VIEWORDER)?;
+                    let items: IShellItemArray = folder.Items((SVGIO_ALLVIEW | SVGIO_FLAG_VIEWORDER) as u32)?;
                     let mut names = Vec::new();
                     for index in 0..items.GetCount()? {
                         let raw = items.GetItemAt(index)?.GetDisplayName(SIGDN_PARENTRELATIVEPARSING)?;
                         names.push(raw.to_string()?);
                         CoTaskMemFree(Some(raw.0.cast()));
                     }
-                    println!("{name} {}: {names:?}", direction.0);
+                    println!("{name} {}: {names:?}", direction);
                 }
             }
             let _ = PostMessageW(Some(GetAncestor(view.GetWindow()?, GA_ROOT)), WM_CLOSE, Default::default(), Default::default());

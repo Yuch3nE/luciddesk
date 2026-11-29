@@ -24,7 +24,7 @@ fn snapshot(folder: &IFolderView2) -> Result<Vec<Row>> {
     unsafe {
         let mut rows = Vec::new();
         let focused = folder.GetFocusedItem().unwrap_or(-1);
-        for index in 0..folder.ItemCount(SVGIO_ALLVIEW)? {
+        for index in 0..folder.ItemCount(SVGIO_ALLVIEW as u32)? {
             let mut row = Row {
                 pidl: folder.Item(index)?,
                 position: POINT::default(),
@@ -32,7 +32,7 @@ fn snapshot(folder: &IFolderView2) -> Result<Vec<Row>> {
                 focused: index == focused,
             };
             row.position = folder.GetItemPosition(row.pidl)?;
-            row.selected = folder.GetSelectionState(row.pidl)? & SVSI_SELECT.0 as u32;
+            row.selected = folder.GetSelectionState(row.pidl)? & SVSI_SELECT as u32;
             rows.push(row);
         }
         Ok(rows)
@@ -78,7 +78,7 @@ impl Restore {
                 let result = self.legacy.AddObject(target);
                 let _ = writeln!(log, "restore_add={result:?}");
                 if result.is_err() {
-                    self.view.Refresh()?;
+                    self.view.Refresh().ok()?;
                 }
                 pump(250);
             }
@@ -105,26 +105,26 @@ impl Restore {
                     ids.len() as u32,
                     ids.as_ptr(),
                     Some(positions.as_ptr()),
-                    SVSI_POSITIONITEM.0 as u32,
+                    SVSI_POSITIONITEM as u32,
                 );
                 let _ = writeln!(log, "restore_positions={result:?}");
-                result?;
+                result.ok()?;
                 pump(150);
             }
             // Clear transient probe selection, then restore by identity, never by stale index.
-            self.folder.SelectItem(-1, SVSI_DESELECTOTHERS.0 as u32)?;
+            self.folder.SelectItem(-1, SVSI_DESELECTOTHERS as u32).ok()?;
             let current = snapshot(&self.folder)?;
             for old in &self.before {
                 let flags = old.selected
                     | if old.focused {
-                        SVSI_FOCUSED.0 as u32
+                        SVSI_FOCUSED as u32
                     } else {
                         0
                     };
                 if flags != 0
                     && let Some(index) = current.iter().position(|row| same(row.pidl, old.pidl))
                 {
-                    self.folder.SelectItem(index as i32, flags)?;
+                    self.folder.SelectItem(index as i32, flags).ok()?;
                 }
             }
             let after = snapshot(&self.folder)?;
@@ -299,7 +299,7 @@ pub fn run(
                 ..Default::default()
             };
             SendMessageW(list, LVM_SETITEMSTATE, index, (&raw const state) as isize);
-            let selected = folder.GetSelectionState(after[index].pidl)? & SVSI_SELECT.0 as u32 != 0;
+            let selected = folder.GetSelectionState(after[index].pidl)? & SVSI_SELECT as u32 != 0;
             let mut rect = windows_sys::Win32::Foundation::RECT {
                 left: LVIR_ICON as i32,
                 ..Default::default()
@@ -330,7 +330,7 @@ pub fn run(
             if refresh {
                 let result = view.Refresh();
                 let _ = writeln!(log, "refresh={result:?}");
-                result?;
+                result.ok()?;
                 pump(1500);
                 let after = snapshot(folder)?;
                 let _ = writeln!(

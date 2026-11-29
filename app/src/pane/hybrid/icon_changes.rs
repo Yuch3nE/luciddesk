@@ -17,32 +17,32 @@ pub(super) enum Change {
 // DesktopChangeSubscription uses legacy delivery: wParam points to two PIDLs
 // owned by Shell for the duration of this callback. Never retain their pointers.
 pub(super) unsafe fn capture(wparam: usize, event: u32) -> Vec<Change> {
-    if event & SHCNE_ASSOCCHANGED.0 != 0 {
+    if event & SHCNE_ASSOCCHANGED != 0 {
         return vec![Change::All];
     }
-    let item_events = SHCNE_UPDATEITEM.0
-        | SHCNE_UPDATEDIR.0
-        | SHCNE_ATTRIBUTES.0
-        | SHCNE_RENAMEITEM.0
-        | SHCNE_RENAMEFOLDER.0
-        | SHCNE_CREATE.0
-        | SHCNE_DELETE.0
-        | SHCNE_MKDIR.0
-        | SHCNE_RMDIR.0
-        | SHCNE_DRIVEADD.0
-        | SHCNE_DRIVEREMOVED.0
-        | SHCNE_MEDIAINSERTED.0
-        | SHCNE_MEDIAREMOVED.0;
+    let item_events = SHCNE_UPDATEITEM
+        | SHCNE_UPDATEDIR
+        | SHCNE_ATTRIBUTES
+        | SHCNE_RENAMEITEM
+        | SHCNE_RENAMEFOLDER
+        | SHCNE_CREATE
+        | SHCNE_DELETE
+        | SHCNE_MKDIR
+        | SHCNE_RMDIR
+        | SHCNE_DRIVEADD
+        | SHCNE_DRIVEREMOVED
+        | SHCNE_MEDIAINSERTED
+        | SHCNE_MEDIAREMOVED;
     if wparam == 0 {
         // Missing invalidation payload is uncertainty, not proof that no icon changed.
-        return if event & (item_events | SHCNE_UPDATEIMAGE.0) != 0 {
+        return if event & (item_events | SHCNE_UPDATEIMAGE) != 0 {
             vec![Change::All]
         } else {
             Vec::new()
         };
     }
     let pair = wparam as *const *const Common::ITEMIDLIST;
-    if event & SHCNE_UPDATEIMAGE.0 != 0 {
+    if event & SHCNE_UPDATEIMAGE != 0 {
         let extra = unsafe { *pair.add(1) };
         let index = if !extra.is_null() {
             unsafe { SHHandleUpdateImage(extra) }
@@ -65,7 +65,7 @@ pub(super) unsafe fn capture(wparam: usize, event: u32) -> Vec<Change> {
     if event & item_events == 0 {
         return Vec::new();
     }
-    let count = if event & (SHCNE_RENAMEITEM.0 | SHCNE_RENAMEFOLDER.0) != 0 {
+    let count = if event & (SHCNE_RENAMEITEM | SHCNE_RENAMEFOLDER) != 0 {
         2
     } else {
         1
@@ -181,7 +181,7 @@ impl Pending {
                     };
                     let ok = SHGetFileInfoW(
                         PCWSTR(pidl.cast()),
-                        windows::Win32::Storage::FileSystem::FILE_FLAGS_AND_ATTRIBUTES(0),
+                        0,
                         Some(&raw mut info),
                         std::mem::size_of::<SHFILEINFOW>() as u32,
                         SHGFI_PIDL | SHGFI_SYSICONINDEX,
@@ -209,13 +209,13 @@ mod tests {
         let window = windows_window::Window::new("LucidDesk icon notification test")
             .size(1, 1).style(WS_POPUP).ex_style(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE)
             .on_message(move |_, message, wp, lp| {
-                if message == MESSAGE && lp as u32 & SHCNE_UPDATEIMAGE.0 != 0 {
+                if message == MESSAGE && lp as u32 & SHCNE_UPDATEIMAGE != 0 {
                     output.borrow_mut().extend(unsafe { capture(wp, lp as u32) });
                     Some(0)
                 } else { None }
             }).create().unwrap();
         let _subscription = luciddesk_shell::DesktopChangeSubscription::register(window.hwnd() as isize, MESSAGE).unwrap();
-        unsafe { SHChangeNotify(SHCNE_UPDATEIMAGE, SHCNF_DWORD | SHCNF_FLUSHNOWAIT, None, Some(27usize as *const _)); }
+        unsafe { SHChangeNotify(SHCNE_UPDATEIMAGE as i32, SHCNF_DWORD | SHCNF_FLUSHNOWAIT, None, Some(27usize as *const _)); }
         let deadline = Instant::now() + Duration::from_secs(3);
         while received.borrow().is_empty() && Instant::now() < deadline {
             unsafe {
@@ -233,11 +233,11 @@ mod tests {
     #[test]
     fn missing_item_payload_invalidates_instead_of_dropping_changes() {
         for event in [SHCNE_UPDATEIMAGE, SHCNE_UPDATEITEM, SHCNE_RENAMEITEM, SHCNE_UPDATEDIR] {
-            assert_eq!(unsafe { capture(0, event.0) }, [Change::All]);
+            assert_eq!(unsafe { capture(0, event) }, [Change::All]);
         }
         let pair = [std::ptr::null::<Common::ITEMIDLIST>(); 2];
-        assert_eq!(unsafe { capture(pair.as_ptr() as usize, SHCNE_UPDATEITEM.0) }, [Change::All]);
-        assert!(unsafe { capture(0, SHCNE_FREESPACE.0) }.is_empty());
+        assert_eq!(unsafe { capture(pair.as_ptr() as usize, SHCNE_UPDATEITEM) }, [Change::All]);
+        assert!(unsafe { capture(0, SHCNE_FREESPACE) }.is_empty());
     }
 
     #[test]
@@ -272,7 +272,7 @@ mod tests {
                 SHCreateItemFromParsingName(PCWSTR(wide.as_ptr()), None).unwrap();
             let pidl = SHGetIDListFromObject(&item).unwrap();
             let pair = [pidl as *const Common::ITEMIDLIST, std::ptr::null()];
-            let changes = capture(pair.as_ptr() as usize, SHCNE_UPDATEITEM.0);
+            let changes = capture(pair.as_ptr() as usize, SHCNE_UPDATEITEM);
             CoTaskMemFree(Some(pidl.cast()));
             changes
         };
@@ -308,9 +308,9 @@ mod tests {
             (&raw const payload).cast::<Common::ITEMIDLIST>(),
             std::ptr::null(),
         ];
-        let changes = unsafe { capture(pair.as_ptr() as usize, SHCNE_UPDATEIMAGE.0) };
+        let changes = unsafe { capture(pair.as_ptr() as usize, SHCNE_UPDATEIMAGE) };
         assert_eq!(changes, vec![Change::Image(27)]);
-        assert!(unsafe { capture(0, SHCNE_FREESPACE.0) }.is_empty());
+        assert!(unsafe { capture(0, SHCNE_FREESPACE) }.is_empty());
     }
 
     #[test]

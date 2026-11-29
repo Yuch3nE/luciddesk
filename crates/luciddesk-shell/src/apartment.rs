@@ -50,7 +50,7 @@ impl ShellApartment {
     pub fn initialize_sta() -> Result<Self, ShellError> {
         // SAFETY: the reserved argument is null. Only a successful call creates
         // a guard, whose thread-bound ownership balances this call in Drop.
-        unsafe { OleInitialize(None) }?;
+        unsafe { OleInitialize(None) }.ok()?;
         ACTIVE_GUARDS.set(ACTIVE_GUARDS.get() + 1);
         Ok(Self {
             _thread_bound: PhantomData,

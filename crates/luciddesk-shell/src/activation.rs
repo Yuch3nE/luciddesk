@@ -117,7 +117,7 @@ fn finish_failed_open(
         return Err(ShellError::Execute(error as isize));
     }
     match open_with() {
-        Err(error) if error.code() == windows::core::HRESULT::from_win32(ERROR_CANCELLED) => Ok(()),
+        Err(error) if error.code() == windows::core::WIN32_ERROR(ERROR_CANCELLED).to_hresult() => Ok(()),
         result => result.map_err(Into::into),
     }
 }
@@ -133,7 +133,7 @@ mod tests {
     #[test]
     fn open_with_only_handles_unassociated_files_and_cancel_is_benign() {
         let file = std::env::current_exe().unwrap();
-        let cancelled = windows::core::HRESULT::from_win32(ERROR_CANCELLED);
+        let cancelled = windows::core::WIN32_ERROR(ERROR_CANCELLED).to_hresult();
         assert!(finish_failed_open(ERROR_NO_ASSOCIATION, Some(&file), || Ok(())).is_ok());
         assert!(
             finish_failed_open(ERROR_NO_ASSOCIATION, Some(&file), || Err(cancelled.into())).is_ok()

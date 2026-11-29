@@ -310,6 +310,8 @@ dependencies = [
  "luciddesk-plugin-host",
  "luciddesk-shell",
  "luciddesk-storage",
+ "luciddesk-winapi",
+ "luciddesk-winapi-sys",
  "luciddesk-window",
  "ring",
  "semver",
@@ -317,16 +319,13 @@ dependencies = [
  "serde_json",
  "tempfile",
  "unic-langid",
- "windows",
  "windows-animation",
  "windows-canvas",
- "windows-collections",
+ "windows-collections 0.100.0",
  "windows-core 0.100.0",
- "windows-core 0.62.2",
  "windows-link 0.100.0",
- "windows-numerics 0.3.1",
+ "windows-numerics 0.100.0",
  "windows-registry",
- "windows-sys 0.61.2",
  "windows-version",
  "windows-window",
  "zip",
@@ -336,9 +335,9 @@ dependencies = [
 name = "luciddesk-api"
 version = "0.26.2"
 dependencies = [
+ "luciddesk-winapi-sys",
  "serde",
  "serde_json",
- "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -362,8 +361,8 @@ name = "luciddesk-diagnostics"
 version = "0.26.2"
 dependencies = [
  "libc",
+ "luciddesk-winapi-sys",
  "tempfile",
- "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -371,16 +370,16 @@ name = "luciddesk-explorer"
 version = "0.26.2"
 dependencies = [
  "luciddesk-menu",
- "windows",
- "windows-core 0.62.2",
- "windows-sys 0.61.2",
+ "luciddesk-winapi",
+ "luciddesk-winapi-sys",
+ "windows-core 0.100.0",
 ]
 
 [[package]]
 name = "luciddesk-menu"
 version = "0.26.2"
 dependencies = [
- "windows-sys 0.61.2",
+ "luciddesk-winapi-sys",
 ]
 
 [[package]]
@@ -388,16 +387,14 @@ name = "luciddesk-monitor"
 version = "0.1.0"
 dependencies = [
  "luciddesk-plugin-api",
+ "luciddesk-winapi",
+ "luciddesk-winapi-sys",
  "serde",
  "serde_json",
  "sysinfo",
  "tempfile",
  "toml",
- "windows",
  "windows-canvas",
- "windows-core 0.100.0",
- "windows-numerics 0.3.1",
- "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -413,10 +410,10 @@ name = "luciddesk-plugin-host"
 version = "0.26.2"
 dependencies = [
  "luciddesk-plugin-api",
+ "luciddesk-winapi-sys",
  "serde_json",
  "tempfile",
  "toml_edit",
- "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -427,11 +424,11 @@ dependencies = [
  "luciddesk-diagnostics",
  "luciddesk-explorer",
  "luciddesk-menu",
+ "luciddesk-winapi",
+ "luciddesk-winapi-sys",
  "luciddesk-window",
  "serde_json",
- "windows",
- "windows-core 0.62.2",
- "windows-sys 0.61.2",
+ "windows-core 0.100.0",
  "windows-window",
 ]
 
@@ -447,11 +444,31 @@ dependencies = [
 ]
 
 [[package]]
+name = "luciddesk-winapi"
+version = "0.26.2"
+dependencies = [
+ "windows-collections 0.100.0",
+ "windows-core 0.100.0",
+ "windows-future 0.100.0",
+ "windows-link 0.100.0",
+ "windows-numerics 0.100.0",
+ "windows-time",
+]
+
+[[package]]
+name = "luciddesk-winapi-sys"
+version = "0.26.2"
+dependencies = [
+ "windows-link 0.100.0",
+ "windows-strings 0.100.0",
+]
+
+[[package]]
 name = "luciddesk-window"
 version = "0.26.2"
 dependencies = [
  "luciddesk-core",
- "windows-sys 0.61.2",
+ "luciddesk-winapi-sys",
 ]
 
 [[package]]
@@ -1004,9 +1021,9 @@ version = "0.62.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "527fadee13e0c05939a6a05d5bd6eec6cd2e3dbd648b9f8e447c6518133d8580"
 dependencies = [
- "windows-collections",
+ "windows-collections 0.3.2",
  "windows-core 0.62.2",
- "windows-future",
+ "windows-future 0.3.2",
  "windows-numerics 0.3.1",
 ]
 
@@ -1040,13 +1057,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "windows-collections"
+version = "0.100.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e884f6b14b3c101363efab151e89271b4da599d1e29d945023f92656b23020c2"
+dependencies = [
+ "windows-core 0.100.0",
+]
+
+[[package]]
 name = "windows-core"
 version = "0.62.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b8e83a14d34d0623b51dce9581199302a221863196a1dde71a7663a4c2be9deb"
 dependencies = [
- "windows-implement",
- "windows-interface",
+ "windows-implement 0.60.2",
+ "windows-interface 0.59.3",
  "windows-link 0.2.1",
  "windows-result 0.4.1",
  "windows-strings 0.5.1",
@@ -1058,6 +1084,8 @@ version = "0.100.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "803590c6856f51d15fa2e9fabe4f4703122c8737f72ef2741b4ac09d4c2192f5"
 dependencies = [
+ "windows-implement 0.100.0",
+ "windows-interface 0.100.0",
  "windows-link 0.100.0",
  "windows-result 0.100.0",
  "windows-strings 0.100.0",
@@ -1071,7 +1099,18 @@ checksum = "e1d6f90251fe18a279739e78025bd6ddc52a7e22f921070ccdc67dde84c605cb"
 dependencies = [
  "windows-core 0.62.2",
  "windows-link 0.2.1",
- "windows-threading",
+ "windows-threading 0.2.1",
+]
+
+[[package]]
+name = "windows-future"
+version = "0.100.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a74555161b6c58612bbe052b9964c9c069326c487d24b8f7e77d5a8e83fb81c8"
+dependencies = [
+ "windows-core 0.100.0",
+ "windows-link 0.100.0",
+ "windows-threading 0.100.0",
 ]
 
 [[package]]
@@ -1086,10 +1125,32 @@ dependencies = [
 ]
 
 [[package]]
+name = "windows-implement"
+version = "0.100.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1bc1bc82e5a1b1a4d7255861b07881a0407b552f50a4d8543c0c7276fa96f6e8"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
+]
+
+[[package]]
 name = "windows-interface"
 version = "0.59.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3f316c4a2570ba26bbec722032c4099d8c8bc095efccdc15688708623367e358"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
+]
+
+[[package]]
+name = "windows-interface"
+version = "0.100.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b3f7005c3b757b9b82c2f40c0e71094ff1080adddaf3e8b6ce99b545d3c48796"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -1215,6 +1276,24 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3949bd5b99cafdf1c7ca86b43ca564028dfe27d66958f2470940f73d86d75b37"
 dependencies = [
  "windows-link 0.2.1",
+]
+
+[[package]]
+name = "windows-threading"
+version = "0.100.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "cff005f1c94bffb9b073230837d3448d0e0ba3cf11c34b6f1f7d4c3875eded09"
+dependencies = [
+ "windows-link 0.100.0",
+]
+
+[[package]]
+name = "windows-time"
+version = "0.100.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "de136aac4d76b9ea94b2589774be8bcd91b31b2dd7dae54abdd63335590095e4"
+dependencies = [
+ "windows-core 0.100.0",
 ]
 
 [[package]]

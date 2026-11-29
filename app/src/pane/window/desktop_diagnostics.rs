@@ -32,10 +32,10 @@ pub(super) fn facts(hwnd: HWND) -> String {
         let mut cloak = 0u32;
         let result = windows::Win32::Graphics::Dwm::DwmGetWindowAttribute(
             windows::Win32::Foundation::HWND(hwnd),
-            windows::Win32::Graphics::Dwm::DWMWA_CLOAKED,
+            windows::Win32::Graphics::Dwm::DWMWA_CLOAKED as u32,
             (&raw mut cloak).cast(), 4,
         );
-        let cloak = match result {
+        let cloak = match result.ok() {
             Ok(()) => format!("{cloak:#x}"),
             Err(error) => format!("error:{:#x}", error.code().0),
         };

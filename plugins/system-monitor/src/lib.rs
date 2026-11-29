@@ -213,7 +213,6 @@ fn dispatch(context: *mut c_void, r: Request) -> Result<Value, String> {
             ink,
             bounds,
         } => {
-            use canvas_core::Interface as _;
             use windows::core::Interface;
             if context.is_null() {
                 return Err("Missing paint context".into());

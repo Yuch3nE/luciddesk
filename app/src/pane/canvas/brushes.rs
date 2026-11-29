@@ -15,12 +15,12 @@ impl<const N: usize> Brushes<N> {
         context: &ID2D1DeviceContext,
         session: &DrawingSession<'_>,
         colors: [ColorF; N],
-    ) -> canvas_core::Result<&[Brush; N]> {
+    ) -> windows_core::Result<&[Brush; N]> {
         if self.cached.as_ref().is_none_or(|(old, _, _)| old != context) {
             // Release device-dependent resources before creating replacements.
             self.cached = None;
             let brushes: Vec<_> = colors.iter().map(|color| session.create_solid_brush(*color))
-                .collect::<canvas_core::Result<_>>()?;
+                .collect::<windows_core::Result<_>>()?;
             self.cached = Some((context.clone(), colors, brushes.try_into().ok().unwrap()));
         }
         let (_, previous, brushes) = self.cached.as_mut().unwrap();

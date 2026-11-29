@@ -58,7 +58,7 @@ impl Painter {
             let native: windows::Win32::Graphics::DirectWrite::IDWriteTextLayout =
                 native_interface(layout.raw())?;
             unsafe {
-                native.SetMaxWidth(self.available)?;
+                native.SetMaxWidth(self.available).ok()?;
             }
         }
         Ok(())

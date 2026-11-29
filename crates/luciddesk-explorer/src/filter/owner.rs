@@ -68,7 +68,7 @@ impl Drop for OwnerWatch {
         }
     }
 }
-unsafe extern "system" fn exited(context: *mut core::ffi::c_void, _: bool) {
+unsafe extern "system" fn exited(context: *mut core::ffi::c_void, _: u8) {
     let _callback = super::library::Callback::enter();
     unsafe {
         PostMessageW(context.cast(), super::work_message(), 0, 0);

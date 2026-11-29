@@ -43,7 +43,7 @@ pub struct Acrylic {
     hwnd: HWND,
     _power_notification: PowerNotification,
     ui_settings: Option<windows::UI::ViewManagement::UISettings>,
-    effects_notification: Option<i64>,
+    effects_notification: Option<windows::core::EventRevoker>,
     effects_cache: std::cell::Cell<Option<bool>>,
     #[cfg(test)]
     effects_override: std::cell::Cell<Option<bool>>,
@@ -71,9 +71,7 @@ pub struct Acrylic {
 
 impl Drop for Acrylic {
     fn drop(&mut self) {
-        if let (Some(settings), Some(cookie)) = (&self.ui_settings, self.effects_notification) {
-            let _ = settings.RemoveAdvancedEffectsEnabledChanged(cookie);
-        }
+        self.effects_notification.take();
     }
 }
 
@@ -107,12 +105,12 @@ impl Acrylic {
         let target = unsafe { interop.CreateDesktopWindowTarget(hwnd, topmost)? };
         let root = compositor.CreateContainerVisual()?;
         root.SetOpacity(initial_opacity)?;
-        root.SetRelativeSizeAdjustment(Vector2 { X: 1.0, Y: 1.0 })?;
+        root.SetRelativeSizeAdjustment(Vector2 { x: 1.0, y: 1.0 })?;
         let backdrop = compositor.CreateSpriteVisual()?;
-        backdrop.SetRelativeSizeAdjustment(Vector2 { X: 1.0, Y: 1.0 })?;
+        backdrop.SetRelativeSizeAdjustment(Vector2 { x: 1.0, y: 1.0 })?;
         backdrop.SetBrush(&compositor.CreateColorBrush()?)?;
         let tint = compositor.CreateSpriteVisual()?;
-        tint.SetRelativeSizeAdjustment(Vector2 { X: 1.0, Y: 1.0 })?;
+        tint.SetRelativeSizeAdjustment(Vector2 { x: 1.0, y: 1.0 })?;
         tint.SetBrush(&compositor.CreateColorBrushWithColor(Color {
             A: 120,
             R: 24,
@@ -125,14 +123,13 @@ impl Acrylic {
         let ui_settings = windows::UI::ViewManagement::UISettings::new().ok();
         let window = hwnd.0 as usize;
         let effects_notification = ui_settings.as_ref().and_then(|settings| {
-            settings.AdvancedEffectsEnabledChanged(&windows::Foundation::TypedEventHandler::new(move |_, _| {
-                unsafe {
+            settings
+                .AdvancedEffectsEnabledChanged(move |_, _| unsafe {
                     windows_sys::Win32::UI::WindowsAndMessaging::PostMessageW(
                         window as _, super::composition::SYSTEM_EFFECTS_CHANGED, 0, 0,
                     );
-                }
-                Ok(())
-            })).ok()
+                })
+                .ok()
         });
         Ok(Self {
             hwnd,
@@ -190,12 +187,12 @@ impl Acrylic {
             self.runtime.compositor.CreateRoundedRectangleGeometry()?
         };
         geometry.SetSize(Vector2 {
-            X: width as f32,
-            Y: height as f32,
+            x: width as f32,
+            y: height as f32,
         })?;
         geometry.SetCornerRadius(Vector2 {
-            X: radius,
-            Y: radius,
+            x: radius,
+            y: radius,
         })?;
         if self.rounded_clip.is_none() {
             let clip = self
@@ -263,7 +260,7 @@ impl Acrylic {
         let surface = unsafe { interop.CreateCompositionSurfaceForSwapChain(swap)? };
         let brush = compositor.CreateSurfaceBrushWithSurface(&surface)?;
         let visual = compositor.CreateSpriteVisual()?;
-        visual.SetRelativeSizeAdjustment(Vector2 { X: 1.0, Y: 1.0 })?;
+        visual.SetRelativeSizeAdjustment(Vector2 { x: 1.0, y: 1.0 })?;
         visual.SetBrush(&brush)?;
         self.root.Children()?.InsertAtTop(&visual)?;
         self.content = Some(visual);

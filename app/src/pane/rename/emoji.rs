@@ -44,13 +44,13 @@ impl Painter {
             let format = factory.CreateTextFormat(
                 windows::core::w!("Segoe UI Emoji"),
                 None,
-                DWRITE_FONT_WEIGHT(font.lfWeight),
+                font.lfWeight as DWRITE_FONT_WEIGHT,
                 DWRITE_FONT_STYLE_NORMAL,
                 DWRITE_FONT_STRETCH_NORMAL,
                 font.lfHeight.unsigned_abs() as f32,
                 windows::core::w!(""),
             )?;
-            format.SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP)?;
+            format.SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP).ok()?;
             let d2d: ID2D1Factory = D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, None)?;
             let target = d2d.CreateDCRenderTarget(&D2D1_RENDER_TARGET_PROPERTIES {
                 r#type: D2D1_RENDER_TARGET_TYPE_SOFTWARE,
@@ -98,7 +98,7 @@ impl Painter {
                     right: client.right,
                     bottom: client.bottom,
                 },
-            )?;
+            ).ok()?;
             let foreground = self.target.CreateSolidColorBrush(
                 &color(if dark { 0x00f4_f4f4 } else { 0x0020_2020 }),
                 None,
@@ -151,10 +151,10 @@ impl Painter {
                 // also covers flags, skin tones, keycaps and joined families.
                 let scale = (width / metrics.widthIncludingTrailingWhitespace.max(1.0)).min(1.0);
                 self.target.SetTransform(&windows_numerics::Matrix3x2 {
-                    M11: scale,
-                    M22: 1.0,
-                    M31: x,
-                    M32: y + (line_height - metrics.height) * 0.5,
+                    m11: scale,
+                    m22: 1.0,
+                    m31: x,
+                    m32: y + (line_height - metrics.height) * 0.5,
                     ..Default::default()
                 });
                 self.target.DrawTextLayout(
@@ -172,7 +172,7 @@ impl Painter {
                 self.target.PopAxisAlignedClip();
             }
             self.target.PopAxisAlignedClip();
-            self.target.EndDraw(None, None)
+            self.target.EndDraw(None, None).ok()
         }
     }
     unsafe fn cells(
@@ -188,7 +188,7 @@ impl Painter {
                 .CreateTextLayout(wide, &self.format, 100_000.0, 4096.0)?;
             let mut clusters = vec![DWRITE_CLUSTER_METRICS::default(); wide.len()];
             let mut count = 0;
-            layout.GetClusterMetrics(Some(&mut clusters), &raw mut count)?;
+            layout.GetClusterMetrics(Some(clusters.as_mut_ptr()), clusters.len() as u32, &raw mut count).ok()?;
             let mut cells = Vec::new();
             let mut at = 0;
             for cluster in &clusters[..count as usize] {
@@ -205,7 +205,7 @@ impl Painter {
                             4096.0,
                         )?;
                         let mut metrics = DWRITE_TEXT_METRICS::default();
-                        probe.GetMetrics(&raw mut metrics)?;
+                        probe.GetMetrics(&raw mut metrics).ok()?;
                         let (right, next_y) = point(following);
                         let width = if following != -1 && y == next_y && right > x {
                             (right - x) as f32

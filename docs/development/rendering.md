@@ -74,14 +74,14 @@ UI 线程复用 D3D/D2D 设备，同一 DXGI 设备还复用 DirectComposition �
 
 ## 绑定互操作
 
-应用的 `windows`/`windows-core` 使用 0.62.2，Canvas 和动画使用 0.100.0。DComp 生成绑定使用应用侧的 `windows-core`；DWM 保留生成的 C API 声明。相同 COM ABI 不代表相同 Rust 类型。
+应用的本地类型化绑定、Canvas 和 DComp 共享 `windows-core` 0.100.0。DWM 使用生成的原始 Win32 声明。
 
 `native_graphics` 模块集中处理以下转换。
 
 | 入口 | 用途 |
 | --- | --- |
 | `native_interface()` | 通过 QueryInterface 获取带独立引用计数的应用侧接口 |
-| `canvas_result()` | 将新绑定错误转换为应用侧 HRESULT 错误 |
+| `canvas_result()` | 按 HRESULT 统一渲染错误 |
 | `create_layer()` | 借用已知 DXGI 接口构造内容层 |
 | `set_attribute()`、`extend_frame()` | 设置 DWM 属性与客户区扩展 |
 
@@ -89,7 +89,9 @@ UI 线程复用 D3D/D2D 设备，同一 DXGI 设备还复用 DirectComposition �
 
 ## 生成绑定
 
-`tools/windows-bindings` 是独立工具。`dwm.txt` 筛选 C API 和常量，`dcomp.txt` 筛选内容层需要的 COM 方法，结果保存到 `app/src/pane/native_graphics/bindings/`。生成器使用 `windows-bindgen` 0.100.0，并将 DComp 输出中的 `Type` 路径适配到应用的 `windows-core` 0.62。
+`tools/windows-bindings` 是独立工具。`winapi.txt` 和 `winapi-sys.txt` 分别筛选带类型的 Win32、COM、WinRT API 和原始 Win32 API。输出位于 `crates/luciddesk-winapi` 与 `crates/luciddesk-winapi-sys`，工作区分别以 `windows`、`windows-sys` 为依赖别名。第三方 crate 仍使用自己声明的依赖版本。
+
+四套绑定均使用 `windows-bindgen` 0.100.0。通用绑定使用固定版本的 Windows 元数据生成，保持已有的 Win32 命名空间和 SDK 声明。`winapi-imports.txt` 和 `winapi-sys-imports.txt` 为生成代码补齐跨命名空间的类型引用。`dwm.txt` 与 `dcomp.txt` 的输出位于 `app/src/pane/native_graphics/bindings/`。WIC 和 DirectWrite 调用显式传入缓冲区容量。Shell 菜单保留成功 HRESULT 中的命令数量。
 
 不要手工修改生成结果。变更 API 清单后重新生成并运行 `--check`；命令见[构建与验证](build.md)。生成器不参与每次应用构建，API 清单、工具锁文件和生成源码应保持一致。
 

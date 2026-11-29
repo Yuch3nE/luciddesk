@@ -216,8 +216,8 @@ impl Acrylic {
         let (geometry, bounds) = self.rounded_clip.as_ref().unwrap();
         assert_eq!(*bounds, (width, height, radius));
         assert!(self.root.Clip().is_ok());
-        assert_eq!(geometry.Size().unwrap(), Vector2 { X: width as f32, Y: height as f32 });
-        assert_eq!(geometry.CornerRadius().unwrap(), Vector2 { X: radius, Y: radius });
+        assert_eq!(geometry.Size().unwrap(), Vector2 { x: width as f32, y: height as f32 });
+        assert_eq!(geometry.CornerRadius().unwrap(), Vector2 { x: radius, y: radius });
     }
 }
 

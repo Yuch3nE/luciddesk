@@ -82,7 +82,7 @@ impl AttachTarget {
 fn attach_os_error(view: HWND, stage: diagnostics::Stage) -> String {
     let error = std::io::Error::last_os_error();
     let code = error.raw_os_error().unwrap_or(0) as u32;
-    let hr = if code == 0 { windows::Win32::Foundation::E_FAIL } else { windows::core::HRESULT::from_win32(code) };
+    let hr = if code == 0 { windows::Win32::Foundation::E_FAIL } else { windows::core::WIN32_ERROR(code).to_hresult() };
     diagnostics::failure(view, stage, hr);
     format!("{error}; {}", diagnostics::summary(view))
 }
@@ -135,9 +135,9 @@ fn wait_for_attach_with(
             MsgWaitForMultipleObjectsEx(0, std::ptr::null(), 10, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
         }
     }
-    diagnostics::attach_failure(target.view, windows::core::HRESULT::from_win32(
+    diagnostics::attach_failure(target.view, windows::core::WIN32_ERROR(
         windows_sys::Win32::Foundation::ERROR_TIMEOUT,
-    ));
+    ).to_hresult());
     Err(format!("Explorer 在 3 秒内未确认桌面过滤连接; {}", diagnostics::summary(target.view)))
 }
 impl FilterSession {

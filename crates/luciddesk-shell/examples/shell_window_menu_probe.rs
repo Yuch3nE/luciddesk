@@ -13,7 +13,7 @@ fn main() -> Result<(),Box<dyn std::error::Error>> {
   for index in 0..shell.Count()? {
    if let Ok(item)=shell.Item(&VARIANT::from(index)) {
     if let Ok(browser)=item.cast::<IWebBrowser2>() {
-     if browser.LocationURL()?.to_string().replace("%20"," ").to_lowercase().ends_with(&wanted) {found=Some(browser);break;}
+     if browser.LocationURL()?.display().to_string().replace("%20"," ").to_lowercase().ends_with(&wanted) {found=Some(browser);break;}
     }
    }
   }
@@ -22,28 +22,28 @@ fn main() -> Result<(),Box<dyn std::error::Error>> {
   println!("owned_window={root:?}");
   SetWindowPos(root,std::ptr::null_mut(),GetSystemMetrics(SM_XVIRTUALSCREEN)+GetSystemMetrics(SM_CXVIRTUALSCREEN)+1000,0,640,480,SWP_NOACTIVATE|SWP_NOZORDER);
   let empty=VARIANT::default();
-  browser.0.Navigate2(&VARIANT::from("shell:Desktop"),Some(&empty),Some(&empty),Some(&empty),Some(&empty))?;
-  browser.0.SetVisible(false.into())?;
+  browser.0.Navigate2(&VARIANT::from("shell:Desktop"),Some(&empty),Some(&empty),Some(&empty),Some(&empty)).ok()?;
+  browser.0.SetVisible(false.into()).ok()?;
   let provider:IServiceProvider=browser.0.cast()?;
   let shell:IShellBrowser=provider.QueryService(&SID_STopLevelBrowser)?;
   let deadline=std::time::Instant::now()+std::time::Duration::from_secs(5);
   loop {
    if let Ok(view)=shell.QueryActiveShellView() {
     let folder:IFolderView2=view.cast()?;
-    let count=folder.ItemCount(SVGIO_ALLVIEW)?;
+    let count=folder.ItemCount(SVGIO_ALLVIEW as u32)?;
     if count > 10 {
      println!("isolated_desktop_count={count} context_site={}",view.cast::<IContextMenuSite>().is_ok());
      if std::env::args().any(|arg| arg=="--menu") {
-      folder.SelectItem(0,(SVSI_SELECT.0|SVSI_FOCUSED.0|SVSI_DESELECTOTHERS.0) as u32)?;
+      folder.SelectItem(0,(SVSI_SELECT|SVSI_FOCUSED|SVSI_DESELECTOTHERS) as u32).ok()?;
       ShowWindow(root,SW_SHOWNOACTIVATE);
       use windows_sys::Win32::UI::Input::KeyboardAndMouse::*;
       keybd_event(VK_MENU as u8,0,0,0);SetForegroundWindow(root);keybd_event(VK_MENU as u8,0,KEYEVENTF_KEYUP,0);
       std::thread::sleep(std::time::Duration::from_millis(200));
-      view.UIActivate(SVUIA_ACTIVATE_FOCUS.0 as u32)?;
-      let menu:IContextMenu=view.GetItemObject(SVGIO_SELECTION)?;
+      view.UIActivate(SVUIA_ACTIVATE_FOCUS as u32).ok()?;
+      let menu:IContextMenu=view.GetItemObject(SVGIO_SELECTION as u32)?;
       let site:IContextMenuSite=view.cast()?;
       println!("probe_menu_view={:?}",view.GetWindow()?);
-      site.DoContextMenuPopup(&menu,CMF_ITEMMENU|CMF_CANRENAME,windows::Win32::Foundation::POINT{x:600,y:450})?;
+      site.DoContextMenuPopup(&menu,CMF_ITEMMENU|CMF_CANRENAME,windows::Win32::Foundation::POINT{x:600,y:450}).ok()?;
       let end=std::time::Instant::now()+std::time::Duration::from_secs(12);
       while std::time::Instant::now()<end {
        let mut msg=MSG::default();

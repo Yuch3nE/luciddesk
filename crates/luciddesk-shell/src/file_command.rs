@@ -33,7 +33,7 @@ pub fn flush_file_clipboard() {
 // permission failures or an extension's unknown error as user cancellation.
 pub(crate) fn command_completed(result: Result<()>) -> Result<bool> {
     let win32_cancelled =
-        windows::core::HRESULT::from_win32(windows::Win32::Foundation::ERROR_CANCELLED.0);
+        windows::core::WIN32_ERROR(windows::Win32::Foundation::ERROR_CANCELLED).to_hresult();
     match result {
         Ok(()) => Ok(true),
         Err(error) if error.code() == COPYENGINE_E_USER_CANCELLED || error.code() == win32_cancelled => {
@@ -58,7 +58,7 @@ fn refresh_recycle_namespace() -> Result<()> {
     unsafe {
         let item: IShellItem = SHGetKnownFolderItem(&FOLDERID_RecycleBinFolder, KF_FLAG_DEFAULT, None)?;
         let view: IShellView = item.BindToHandler(None, &BHID_SFViewObject)?;
-        view.Refresh()
+        view.Refresh().ok()
     }
 }
 
@@ -106,10 +106,10 @@ pub fn copy_to_folder(
             SHCreateItemFromParsingName(&HSTRING::from(destination.as_os_str()), None)?;
         let operation: IFileOperation =
             CoCreateInstance(&FileOperation, None, CLSCTX_INPROC_SERVER)?;
-        operation.SetOwnerWindow(owner)?;
-        operation.SetOperationFlags(FOF_ALLOWUNDO)?;
-        operation.CopyItems(&shell_items(selected)?, &target)?;
-        command_completed(operation.PerformOperations())?;
+        operation.SetOwnerWindow(owner).ok()?;
+        operation.SetOperationFlags(FOF_ALLOWUNDO).ok()?;
+        operation.CopyItems(&shell_items(selected)?, &target).ok()?;
+        command_completed(operation.PerformOperations().ok())?;
     }
     Ok(())
 }
@@ -130,7 +130,7 @@ fn paste_into_item(owner: HWND, item: &IShellItem) -> Result<bool> {
     unsafe {
         let folder: IShellFolder = item.BindToHandler(None, &BHID_SFObject)?;
         let context: IContextMenu = folder.CreateViewObject(owner)?;
-        let menu = Menu(CreatePopupMenu()?);
+        let menu = Menu(windows::checked::create_popup_menu()?);
         context
             .QueryContextMenu(menu.0, 0, 1, 0x7fff, CMF_NORMAL)
             .ok()?;
@@ -138,10 +138,10 @@ fn paste_into_item(owner: HWND, item: &IShellItem) -> Result<bool> {
             cbSize: size_of::<CMINVOKECOMMANDINFO>() as u32,
             hwnd: owner,
             lpVerb: PCSTR(b"paste\0".as_ptr()),
-            nShow: SW_SHOWNORMAL.0,
+            nShow: SW_SHOWNORMAL,
             ..Default::default()
         };
-        command_completed(context.InvokeCommand(&info))
+        command_completed(context.InvokeCommand(&info).ok())
     }
 }
 
@@ -330,7 +330,7 @@ pub fn show_file_items_menu(
     let theme = luciddesk_menu::apply_scoped_theme(owner.0);
     unsafe {
         let context: IContextMenu = shell_items(selected)?.BindToHandler(None, &BHID_SFUIObject)?;
-        let menu = Menu(CreatePopupMenu()?);
+        let menu = Menu(windows::checked::create_popup_menu()?);
         context
             .QueryContextMenu(
                 menu.0,
@@ -345,7 +345,7 @@ pub fn show_file_items_menu(
         let frame = luciddesk_menu::MenuFrame::install(owner.0, windows_sys::Win32::Foundation::POINT { x: point.x, y: point.y });
         let chosen = TrackPopupMenuEx(
             menu.0,
-            (TPM_RETURNCMD | TPM_RIGHTBUTTON).0,
+            TPM_RETURNCMD | TPM_RIGHTBUTTON,
             point.x,
             point.y,
             owner,
@@ -372,9 +372,9 @@ pub fn show_file_items_menu(
         }
         let result = context.InvokeCommand((&raw const command).cast());
         if verb.as_deref().is_some_and(|verb| verb.eq_ignore_ascii_case("delete")) {
-            file_command_completed(FileCommand::Delete, result)?;
+            file_command_completed(FileCommand::Delete, result.ok())?;
         } else {
-            command_completed(result)?;
+            command_completed(result.ok())?;
         }
         Ok(false)
     }
@@ -402,7 +402,7 @@ pub(super) fn menu_invocation(
         hwnd: owner,
         lpVerb: PCSTR(offset as *const u8),
         lpVerbW: PCWSTR(offset as *const u16),
-        nShow: SW_SHOWNORMAL.0,
+        nShow: SW_SHOWNORMAL,
         ptInvoke: point.unwrap_or_default(),
         ..Default::default()
     }
@@ -424,7 +424,7 @@ fn canonical_verb(context: &IContextMenu, offset: usize) -> Option<String> {
     let mut ansi = [0u8; 256];
     unsafe {
         context.GetCommandString(offset, GCS_VERBA, None, PSTR(ansi.as_mut_ptr()), ansi.len() as u32)
-    }.ok()?;
+    }.ok().ok()?;
     let end = ansi.iter().position(|&byte| byte == 0).filter(|&end| end != 0)?;
     // The canonical verbs we recognize contain only ASCII.
     std::str::from_utf8(&ansi[..end]).ok().map(str::to_owned)
@@ -439,8 +439,8 @@ fn add_location_command(menu: HMENU, selected: &[ShellIdentity], label: &str) ->
     {
         unsafe {
             let label = HSTRING::from(label);
-            InsertMenuW(menu, 1, MF_BYPOSITION | MF_STRING, OPEN_LOCATION, &label)?;
-            InsertMenuW(menu, 2, MF_BYPOSITION | MF_SEPARATOR, 0, None)?;
+            InsertMenuW(menu, 1, MF_BYPOSITION | MF_STRING, OPEN_LOCATION, &label).ok()?;
+            InsertMenuW(menu, 2, MF_BYPOSITION | MF_SEPARATOR, 0, None).ok()?;
         }
     }
     Ok(())
@@ -461,12 +461,12 @@ fn find_menu_command(
             fMask: MIIM_FTYPE | MIIM_ID | MIIM_STATE | MIIM_SUBMENU,
             ..Default::default()
         };
-        unsafe { GetMenuItemInfoW(menu, position, true, &raw mut item) }?;
-        if item.fType & MFT_SEPARATOR != MENU_ITEM_TYPE(0) {
+        unsafe { GetMenuItemInfoW(menu, position, true, &raw mut item) }.ok()?;
+        if item.fType & MFT_SEPARATOR != 0 {
             continue;
         }
-        let enabled = item.fState & (MFS_DISABLED | MFS_GRAYED) == MENU_ITEM_STATE(0);
-        if !item.hSubMenu.is_invalid() {
+        let enabled = item.fState & (MFS_DISABLED | MFS_GRAYED) == 0;
+        if !item.hSubMenu.0.is_null() {
             if let Some((offset, child_enabled)) = find_menu_command(item.hSubMenu, last_id, matches)? {
                 return Ok(Some((offset, enabled && child_enabled)));
             }
@@ -488,7 +488,7 @@ fn open_location(identity: &ShellIdentity) -> Result<()> {
         let pidl = SHGetIDListFromObject(&item)?;
         let result = SHOpenFolderAndSelectItems(pidl, None, 0);
         windows::Win32::System::Com::CoTaskMemFree(Some(pidl.cast()));
-        result
+        result.ok()
     }
 }
 
@@ -539,7 +539,7 @@ fn invoke_with_shell_items(
             STGMEDIUM, STGMEDIUM_0, TYMED_HGLOBAL,
         },
         DataExchange::RegisterClipboardFormatW,
-        Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalUnlock},
+        Memory::{GlobalLock, GlobalUnlock},
         Ole::{
             DROPEFFECT_COPY, DROPEFFECT_MOVE, OleSetClipboard, ReleaseStgMedium,
         },
@@ -549,11 +549,11 @@ fn invoke_with_shell_items(
         if command == FileCommand::Delete {
             let operation: IFileOperation =
                 CoCreateInstance(&FileOperation, None, CLSCTX_INPROC_SERVER)?;
-            operation.SetOwnerWindow(owner)?;
+            operation.SetOwnerWindow(owner).ok()?;
             operation
-                .SetOperationFlags(FOF_ALLOWUNDO | FOF_WANTNUKEWARNING | FOFX_RECYCLEONDELETE)?;
-            operation.DeleteItems(&items)?;
-            if !file_command_completed(command, operation.PerformOperations())? { return Ok(false); }
+                .SetOperationFlags(FOF_ALLOWUNDO | FOF_WANTNUKEWARNING | FOFX_RECYCLEONDELETE).ok()?;
+            operation.DeleteItems(&items).ok()?;
+            if !file_command_completed(command, operation.PerformOperations().ok())? { return Ok(false); }
             return Ok(!operation.GetAnyOperationsAborted()?.as_bool());
         }
         let data: IDataObject = items.BindToHandler(None, &BHID_DataObject)?;
@@ -561,9 +561,9 @@ fn invoke_with_shell_items(
         if format_id == 0 {
             return Err(windows::core::Error::from_thread());
         }
-        let memory = GlobalAlloc(GMEM_MOVEABLE, size_of::<u32>())?;
+        let memory = windows::checked::movable_global_alloc(size_of::<u32>())?;
         let mut medium = STGMEDIUM {
-            tymed: TYMED_HGLOBAL.0 as u32,
+            tymed: TYMED_HGLOBAL as u32,
             u: STGMEDIUM_0 { hGlobal: memory },
             ..Default::default()
         };
@@ -574,23 +574,23 @@ fn invoke_with_shell_items(
             return Err(error);
         }
         pointer.write(if command == FileCommand::Cut {
-            DROPEFFECT_MOVE.0
+            DROPEFFECT_MOVE
         } else {
-            DROPEFFECT_COPY.0
+            DROPEFFECT_COPY
         });
         let _ = GlobalUnlock(memory);
         let format = FORMATETC {
             cfFormat: format_id as u16,
-            dwAspect: DVASPECT_CONTENT.0,
+            dwAspect: DVASPECT_CONTENT,
             lindex: -1,
-            tymed: TYMED_HGLOBAL.0 as u32,
+            tymed: TYMED_HGLOBAL as u32,
             ..Default::default()
         };
-        if let Err(error) = data.SetData(&format, &medium, true) {
+        if let Err(error) = data.SetData(&format, &medium, true).ok() {
             ReleaseStgMedium(&mut medium);
             return Err(error);
         }
-        OleSetClipboard(&data)?;
+        OleSetClipboard(&data).ok()?;
         // A nested command may have replaced the clipboard while OLE pumped messages.
         if is_current_file_clipboard(&data) {
             let previous = FILE_CLIPBOARD.replace(Some(data));
@@ -633,7 +633,7 @@ pub fn invoke_file_commands(
             return invoke_with_shell_items(owner, selected, command);
         }
         let context: IContextMenu = shell_item(identity)?.BindToHandler(None, &BHID_SFUIObject)?;
-        let menu = Menu(CreatePopupMenu()?);
+        let menu = Menu(windows::checked::create_popup_menu()?);
         let result = context.QueryContextMenu(menu.0, 0, 1, 0x7fff, CMF_NORMAL);
         result.ok()?;
         let Some((offset, true)) = find_menu_command(menu.0, result.0 as u32 & 0xffff, &mut |offset| {
@@ -643,7 +643,7 @@ pub fn invoke_file_commands(
             return Ok(false);
         };
         let info = menu_invocation(owner, offset, None);
-        file_command_completed(command, context.InvokeCommand((&raw const info).cast()))
+        file_command_completed(command, context.InvokeCommand((&raw const info).cast()).ok())
     }
 }
 
@@ -718,7 +718,7 @@ mod tests {
         use super::*;
 
         unsafe {
-            let menu = Menu(CreatePopupMenu().unwrap());
+            let menu = Menu(windows::checked::create_popup_menu().unwrap());
             let label = windows::core::w!("Item");
             AppendMenuW(menu.0, MF_STRING, 2, label).unwrap();
             AppendMenuW(menu.0, MF_SEPARATOR, 0, None).unwrap();
@@ -738,14 +738,14 @@ mod tests {
     #[test]
     fn recycling_completion_reconciles_partial_failures_without_masking_results() {
         use std::cell::Cell;
-        use windows::{core::{Error, HRESULT}, Win32::Foundation::{E_ACCESSDENIED, E_FAIL, ERROR_CANCELLED}};
+        use windows::{core::Error, Win32::Foundation::{E_ACCESSDENIED, E_FAIL, ERROR_CANCELLED}};
         let calls = Cell::new(0);
         let refresh = || {
             calls.set(calls.get() + 1);
             Err(Error::from_hresult(E_FAIL))
         };
         assert!(super::recycling_completed(Ok(()), refresh).unwrap());
-        assert!(!super::recycling_completed(Err(Error::from_hresult(HRESULT::from_win32(ERROR_CANCELLED.0))), refresh).unwrap());
+        assert!(!super::recycling_completed(Err(Error::from_hresult(windows::core::WIN32_ERROR(ERROR_CANCELLED).to_hresult())), refresh).unwrap());
         assert_eq!(super::recycling_completed(Err(Error::from_hresult(E_ACCESSDENIED)), refresh).unwrap_err().code(), E_ACCESSDENIED);
         assert_eq!(calls.get(), 3, "a partial/cancelled batch may already have recycled items");
     }
@@ -760,10 +760,10 @@ mod tests {
     #[test]
     fn explicit_cancellation_is_not_an_error_but_failures_keep_their_hresult() {
         use windows::Win32::Foundation::{ERROR_CANCELLED, E_ACCESSDENIED, E_ABORT};
-        use windows::core::{Error, HRESULT};
+        use windows::core::Error;
         assert!(super::command_completed(Ok(())).unwrap());
         for code in [
-            HRESULT::from_win32(ERROR_CANCELLED.0),
+            windows::core::WIN32_ERROR(ERROR_CANCELLED).to_hresult(),
             super::COPYENGINE_E_USER_CANCELLED,
         ] {
             assert!(!super::command_completed(Err(Error::from_hresult(code))).unwrap());
@@ -784,8 +784,8 @@ mod tests {
             let data: IDataObject = shell_items(&selected).unwrap().BindToHandler(None, &BHID_DataObject).unwrap();
             let file_format = FORMATETC {
                 cfFormat: 15, // CF_HDROP
-                dwAspect: DVASPECT_CONTENT.0, lindex: -1,
-                tymed: TYMED_HGLOBAL.0 as u32, ..Default::default()
+                dwAspect: DVASPECT_CONTENT, lindex: -1,
+                tymed: TYMED_HGLOBAL as u32, ..Default::default()
             };
             data.QueryGetData(&file_format).ok().unwrap();
             let image = crate::FileDragImage {
@@ -805,14 +805,14 @@ mod tests {
             path: r"C:\Folder\file.txt".into(), volume_id: None, file_id: None,
         };
         unsafe {
-            let menu = Menu(CreatePopupMenu().unwrap());
+            let menu = Menu(windows::checked::create_popup_menu().unwrap());
             AppendMenuW(menu.0, MF_STRING, 1, windows::core::w!("Shell command")).unwrap();
             add_location_command(menu.0, std::slice::from_ref(&item), "Open file location").unwrap();
             assert_eq!(GetMenuItemCount(Some(menu.0)), 3);
             assert_eq!(GetMenuItemID(menu.0, 0), 1);
             assert_eq!(GetMenuItemID(menu.0, 1), OPEN_LOCATION as u32);
             for items in [vec![], vec![item.clone(), item], vec![ShellIdentity::Namespace { parsing_name: "virtual".into() }]] {
-                let menu = Menu(CreatePopupMenu().unwrap());
+                let menu = Menu(windows::checked::create_popup_menu().unwrap());
                 add_location_command(menu.0, &items, "Open file location").unwrap();
                 assert_eq!(GetMenuItemCount(Some(menu.0)), 0);
             }
@@ -852,7 +852,7 @@ mod tests {
                 .unwrap()
                 .BindToHandler(None, &BHID_SFUIObject)
                 .unwrap();
-            let menu = Menu(CreatePopupMenu().unwrap());
+            let menu = Menu(windows::checked::create_popup_menu().unwrap());
             context
                 .QueryContextMenu(menu.0, 0, 1, 0x7fff, CMF_NORMAL)
                 .ok()

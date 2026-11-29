@@ -361,10 +361,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             folded: false,
             expanded_height: 520,
         };
-        host.browser.SetLeft(360)?;
-        host.browser.SetTop(240)?;
-        host.browser.SetWidth(1000)?;
-        host.browser.SetHeight(680)?;
+        host.browser.SetLeft(360).ok()?;
+        host.browser.SetTop(240).ok()?;
+        host.browser.SetWidth(1000).ok()?;
+        host.browser.SetHeight(680).ok()?;
         let empty = VARIANT::default();
         host.browser.Navigate2(
             &VARIANT::from(folder),
@@ -372,8 +372,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             Some(&empty),
             Some(&empty),
             Some(&empty),
-        )?;
-        host.browser.SetVisible(true.into())?;
+        ).ok()?;
+        host.browser.SetVisible(true.into()).ok()?;
         let provider: IServiceProvider = host.browser.cast()?;
         let shell: IShellBrowser = provider.QueryService(&SID_STopLevelBrowser)?;
         let deadline = Instant::now() + Duration::from_secs(10);
@@ -385,10 +385,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                             let name_text = name.to_string();
                             windows::Win32::System::Com::CoTaskMemFree(Some(name.0.cast()));
                             if name_text?.eq_ignore_ascii_case(folder)
-                                && current.ItemCount(SVGIO_ALLVIEW)? == 1
+                                && current.ItemCount(SVGIO_ALLVIEW as u32)? == 1
                             {
                                 if pane {
-                                    current.SetViewModeAndIconSize(FVM_ICON, 48)?;
+                                    current.SetViewModeAndIconSize(FVM_ICON, 48).ok()?;
                                 }
                                 host.view = view.GetWindow()?.0;
                                 host.root = host.browser.HWND()?.0 as HWND;

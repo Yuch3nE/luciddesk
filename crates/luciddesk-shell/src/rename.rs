@@ -151,16 +151,16 @@ pub fn commit_shell_rename(
         let item: IShellItem = SHCreateItemFromParsingName(&parsing_name, None)?;
         let operation: IFileOperation =
             CoCreateInstance(&FileOperation, None, CLSCTX_INPROC_SERVER)?;
-        operation.SetOwnerWindow(owner)?;
+        operation.SetOwnerWindow(owner).ok()?;
         let outcome = Rc::new(RefCell::new(None));
         let sink: IFileOperationProgressSink = RenameResult(outcome.clone()).into();
-        operation.RenameItem(&item, &HSTRING::from(name), &sink)?;
+        operation.RenameItem(&item, &HSTRING::from(name), &sink).ok()?;
         let performed = operation.PerformOperations();
         let reported = outcome.borrow_mut().take();
         if let Some(Ok(Some(renamed))) = reported {
             return Ok(Some(renamed));
         }
-        if !crate::file_command::command_completed(performed)? {
+        if !crate::file_command::command_completed(performed.ok())? {
             return Ok(None);
         }
         if operation.GetAnyOperationsAborted()?.as_bool() {
@@ -359,7 +359,7 @@ mod tests {
                     Shell::{
                         BHID_SFUIObject, CMF_CANRENAME, CMF_ITEMMENU, GCS_VERBA, IContextMenu,
                     },
-                    WindowsAndMessaging::{CreatePopupMenu, DestroyMenu},
+                    WindowsAndMessaging::DestroyMenu,
                 },
                 core::PSTR,
             };
@@ -369,7 +369,7 @@ mod tests {
             )
             .unwrap();
             let context: IContextMenu = item.BindToHandler(None, &BHID_SFUIObject).unwrap();
-            let menu = CreatePopupMenu().unwrap();
+            let menu = windows::checked::create_popup_menu().unwrap();
             let populated =
                 context.QueryContextMenu(menu, 0, 1, 0x7fff, CMF_ITEMMENU | CMF_CANRENAME);
             populated.ok().unwrap();

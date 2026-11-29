@@ -5,7 +5,7 @@ pub use dwm::{
     DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DONOTROUND, DWMWCP_ROUND, MARGINS,
 };
 use windows::Win32::Foundation::HWND;
-use windows::core::{Error, HRESULT, IUnknown, Interface, Result};
+use windows::core::{Error, HRESULT, Interface, Result};
 
 #[allow(
     dead_code,
@@ -113,12 +113,11 @@ pub(super) fn create_layer(
 }
 
 /// QueryInterface returns an owned reference without transferring the source's ownership.
-pub fn native_interface<T: Interface>(source: &impl canvas_core::Interface) -> Result<T> {
-    let raw = source.as_raw();
-    unsafe { IUnknown::from_raw_borrowed(&raw).unwrap().cast() }
+pub fn native_interface<T: Interface>(source: &impl windows_core::Interface) -> Result<T> {
+    source.cast()
 }
 
-pub fn canvas_result<T>(result: canvas_core::Result<T>) -> Result<T> {
+pub fn canvas_result<T>(result: windows_core::Result<T>) -> Result<T> {
     result.map_err(|error| Error::from_hresult(HRESULT(error.code().0)))
 }
 

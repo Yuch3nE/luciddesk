@@ -109,12 +109,12 @@ pub(super) fn factory(compositor: &Compositor) -> Result<CompositionEffectFactor
     // Preserve the native modes used by WinUI: its implementation explicitly
     // notes that the Color/Luminosity mode names are swapped in this pipeline.
     let luminosity = blend(
-        D2D1_BLEND_MODE_COLOR.0 as u32,
+        D2D1_BLEND_MODE_COLOR as u32,
         source("Backdrop")?,
         source("Luminosity")?,
     )?;
     let tint = blend(
-        D2D1_BLEND_MODE_LUMINOSITY.0 as u32,
+        D2D1_BLEND_MODE_LUMINOSITY as u32,
         luminosity.cast()?,
         source("Tint")?,
     )?;
@@ -134,7 +134,10 @@ pub(super) fn transition_factory(compositor: &Compositor) -> Result<CompositionE
     .into();
     let properties: windows_collections::IIterable<HSTRING> =
         vec![HSTRING::from("Fade.Weight")].into();
-    compositor.CreateEffectFactoryWithProperties(&graph, &properties)
+    compositor.CreateEffectFactoryWithProperties(
+        &graph,
+        &properties.cast::<windows::Foundation::Collections::IIterable<HSTRING>>()?,
+    )
 }
 
 pub(super) fn mica_palette(dark: bool, alt: bool) -> (Color, Color) {
@@ -341,7 +344,7 @@ mod tests {
                 .cast()
                 .unwrap();
         let graph = blend(
-            D2D1_BLEND_MODE_COLOR.0 as u32,
+            D2D1_BLEND_MODE_COLOR as u32,
             background.clone(),
             foreground.clone(),
         )

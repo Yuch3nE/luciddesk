@@ -243,13 +243,13 @@ unsafe fn run(
                 bottom: rect.bottom,
             },
             Some(&FOLDERSETTINGS {
-                ViewMode: FVM_ICON.0 as u32,
-                fFlags: FWF_AUTOARRANGE.0 as u32,
+                ViewMode: FVM_ICON as u32,
+                fFlags: FWF_AUTOARRANGE as u32,
             }),
-        )?;
+        ).ok()?;
         println!("browser_initialized=true");
         host.browser
-            .SetOptions(EBO_NAVIGATEONCE | EBO_NOTRAVELLOG)?;
+            .SetOptions(EBO_NAVIGATEONCE | EBO_NOTRAVELLOG).ok()?;
         if folder_mode {
             let name = files[0]
                 .parent()
@@ -257,11 +257,11 @@ unsafe fn run(
                 .to_string_lossy();
             let name = name.strip_prefix(r"\\?\").unwrap_or(&name);
             let item: IShellItem = SHCreateItemFromParsingName(&HSTRING::from(name), None)?;
-            host.browser.BrowseToObject(&item, SBSP_SAMEBROWSER)?;
+            host.browser.BrowseToObject(&item, SBSP_SAMEBROWSER).ok()?;
             println!("source=filesystem_folder path={name}");
         } else {
             host.browser
-                .FillFromObject(None::<&IUnknown>, EBF_NODROPTARGET)?;
+                .FillFromObject(None::<&IUnknown>, EBF_NODROPTARGET).ok()?;
             println!("source=mixed_results");
         }
         let folder: IFolderView2 = host.browser.GetCurrentView()?;
@@ -275,7 +275,7 @@ unsafe fn run(
             let name = name.strip_prefix(r"\\?\").unwrap_or(&name);
             println!("parsing={name}");
             let item: IShellItem = SHCreateItemFromParsingName(&HSTRING::from(name), None)?;
-            results.as_ref().expect("Results mode").AddItem(&item)?;
+            results.as_ref().expect("Results mode").AddItem(&item).ok()?;
             println!("fixture={}", file.display());
         }
         let view: IShellView = folder.cast()?;
@@ -283,7 +283,7 @@ unsafe fn run(
             match presenter::PresenterSite::create(&view, HWND(hwnd), host_kind) {
                 Ok(presenter) => {
                     let site: IObjectWithSite = host.browser.cast()?;
-                    site.SetSite(&presenter.service())?;
+                    site.SetSite(&presenter.service()).ok()?;
                     host.presenter = Some(presenter);
                     println!("compact_presenter_initialized=true");
                     SetWindowTextW(
@@ -309,7 +309,7 @@ unsafe fn run(
         // A hidden launcher may override the first ShowWindow via STARTUPINFO.
         // This is an explicitly interactive prototype, so show its content window.
         ShowWindow(hwnd, SW_SHOW);
-        let _ = view.UIActivate(SVUIA_ACTIVATE_FOCUS.0 as u32);
+        let _ = view.UIActivate(SVUIA_ACTIVATE_FOCUS as u32);
         println!(
             "ready=true pid={} hwnd={hwnd:?} view={:?} host_creations=1 thread={}",
             std::process::id(),
@@ -339,11 +339,11 @@ unsafe fn run(
             if msg.message == WM_KEYDOWN && msg.wParam == 0x75 {
                 // Compare normal mouse dispatch with an explicit request to the
                 // SAME visible view; never select or restore desktop items.
-                let selected = folder.ItemCount(SVGIO_SELECTION)?;
+                let selected = folder.ItemCount(SVGIO_SELECTION as u32)?;
                 if selected > 0 {
                     let mut point = windows_sys::Win32::Foundation::POINT { x: 40, y: 100 };
                     windows_sys::Win32::Graphics::Gdi::ClientToScreen(hwnd, &raw mut point);
-                    let menu: IContextMenu = view.GetItemObject(SVGIO_SELECTION)?;
+                    let menu: IContextMenu = view.GetItemObject(SVGIO_SELECTION as u32)?;
                     let site: IContextMenuSite = view.cast()?;
                     println!(
                         "direct_popup={:?}",
@@ -406,7 +406,7 @@ unsafe fn run(
                 }
             }
         }
-        println!("final_count={}", folder.ItemCount(SVGIO_ALLVIEW)?);
+        println!("final_count={}", folder.ItemCount(SVGIO_ALLVIEW as u32)?);
         drop(view);
         drop(results);
         drop(folder);

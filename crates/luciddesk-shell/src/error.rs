@@ -82,7 +82,7 @@ mod tests {
         for code in [
             windows::Win32::Foundation::E_ACCESSDENIED,
             windows::Win32::Foundation::E_BOUNDS,
-            windows::core::HRESULT::from_win32(windows::Win32::Foundation::ERROR_RETRY.0),
+            windows::core::WIN32_ERROR(windows::Win32::Foundation::ERROR_RETRY).to_hresult(),
         ] {
             let original = windows::core::Error::new(code, "原始错误原因：desktop COM failure");
             let line = line!() + 1;

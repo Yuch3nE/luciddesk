@@ -1,42 +1,220 @@
-use std::path::PathBuf;
+use std::{fs, path::Path};
+
 fn main() {
-    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let tool = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let root = tool.join("../..");
     let check = std::env::args().any(|arg| arg == "--check");
-    let output = root.join("app/src/pane/native_graphics/bindings");
     let temporary = root.join("target/bindings-check");
-    std::fs::create_dir_all(&output).unwrap();
-    std::fs::create_dir_all(&temporary).unwrap();
+    fs::create_dir_all(&temporary).unwrap();
+
+    let graphics = root.join("app/src/pane/native_graphics/bindings");
     for (name, style) in [("dwm", "--sys"), ("dcomp", "--minimal")] {
         let path = temporary.join(format!("{name}.rs"));
-        let filters = std::fs::read_to_string(
-            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(format!("{name}.txt")),
-        )
-        .unwrap();
-        let mut args = vec!["--out", path.to_str().unwrap(), "--flat", style, "--filter"];
-        args.extend(filters.lines().filter(|line| !line.is_empty()));
-        windows_bindgen::bindgen(args);
-        let generated = std::fs::read_to_string(&path).unwrap();
-        // DComp macros resolve windows_core in the consuming app. In 0.62,
-        // Type is exported at the root, while Bindgen 0.100 emits it under imp.
-        let generated = if name == "dcomp" {
-            generated.replace("windows_core::imp::Type::", "windows_core::Type::")
+        windows_bindgen::bindgen([
+            "--out",
+            path.to_str().unwrap(),
+            "--flat",
+            style,
+            "--filter-file",
+            tool.join(format!("{name}.txt")).to_str().unwrap(),
+        ]);
+        let generated = fs::read_to_string(&path).unwrap();
+        publish(&graphics.join(format!("{name}.rs")), &generated, check);
+    }
+
+    let metadata = root.join("target/windows-bindings-metadata");
+    let win32 = metadata.join("Windows.Win32.winmd");
+    let wdk = metadata.join("Windows.Wdk.winmd");
+    let winrt = metadata.join("Windows.winmd");
+    assert!(
+        [&win32, &wdk, &winrt].iter().all(|path| path.is_file()),
+        "Run tools/windows-bindings/fetch-metadata.ps1 first"
+    );
+
+    let typed = temporary.join("winapi.rs");
+    windows_bindgen::builder()
+        .inputs([&win32, &wdk, &winrt])
+        .output(&typed)
+        .filter_file(tool.join("winapi.txt"))
+        .implements([
+            "Windows.Graphics.Effects.IGraphicsEffect",
+            "Windows.Graphics.Effects.IGraphicsEffectSource",
+            "Windows.Win32.System.Com.IServiceProvider",
+            "Windows.Win32.System.Ole.IDropTarget",
+            "Windows.Win32.System.Ole.IObjectWithSite",
+            "Windows.Win32.System.WinRT.Graphics.Direct2D.IGraphicsEffectD2D1Interop",
+            "Windows.Win32.UI.Shell.IContextMenu",
+            "Windows.Win32.UI.Shell.IContextMenu2",
+            "Windows.Win32.UI.Shell.IContextMenu3",
+            "Windows.Win32.UI.Shell.IDropTargetHelper",
+            "Windows.Win32.UI.Shell.IFileOperationProgressSink",
+            "Windows.Win32.UI.Shell.INewMenuClient",
+        ])
+        .write();
+    let mut generated = fs::read_to_string(typed).unwrap();
+    preserve_com_import(&mut generated);
+    let imports = fs::read_to_string(tool.join("winapi-imports.txt")).unwrap();
+    prepend_generated_header(&mut generated);
+    restore_win32_type_paths(&mut generated, &imports);
+    adapt_context_menu(&mut generated);
+    adapt_filter_strings(&mut generated);
+    alias_d2d_layout(
+        &mut generated,
+        "D2D_MATRIX_3X2_F",
+        "D2D_MATRIX_4X4_F",
+        "Matrix3x2",
+    );
+    alias_d2d_layout(&mut generated, "D2D_POINT_2F", "D2D_POINT_2U", "Vector2");
+    publish(
+        &root.join("crates/luciddesk-winapi/src/bindings.rs"),
+        &generated,
+        check,
+    );
+
+    let raw = temporary.join("winapi-sys.rs");
+    windows_bindgen::builder()
+        .input(win32)
+        .output(&raw)
+        .filter_file(tool.join("winapi-sys.txt"))
+        .sys()
+        .write();
+    let mut generated = fs::read_to_string(raw).unwrap();
+    preserve_com_import(&mut generated);
+    let imports = fs::read_to_string(tool.join("winapi-sys-imports.txt")).unwrap();
+    prepend_generated_header(&mut generated);
+    restore_win32_type_paths(&mut generated, &imports);
+    restore_raw_input_pointers(&mut generated);
+    publish(
+        &root.join("crates/luciddesk-winapi-sys/src/bindings.rs"),
+        &generated,
+        check,
+    );
+}
+
+fn preserve_com_import(generated: &mut String) {
+    // Match the reference binaries' import library.
+    *generated = generated.replace(
+        r#"ole32.dll" "system" fn CoTaskMemFree"#,
+        r#"combase.dll" "system" fn CoTaskMemFree"#,
+    );
+}
+
+fn prepend_generated_header(generated: &mut String) {
+    generated.insert_str(
+        0,
+        "// Generated by windows-bindgen 0.100.0.\n#![allow(non_snake_case, non_upper_case_globals, non_camel_case_types, dead_code, clippy::all)]\n",
+    );
+}
+
+fn restore_win32_type_paths(generated: &mut String, imports: &str) {
+    use std::fmt::Write as _;
+
+    // Bindgen 0.100 resolves references at the Win32 root. These inputs
+    // retain the SDK's namespaces for the declarations themselves.
+    let module = "    pub mod Win32 {\n";
+    let mut header = module.to_owned();
+    for import in imports.lines() {
+        writeln!(header, "        pub(crate) use self::{import};").unwrap();
+    }
+    assert!(generated.contains(module));
+    *generated = generated.replacen(module, &header, 1);
+}
+
+fn restore_raw_input_pointers(generated: &mut String) {
+    // The published SDK headers use LPCWSTR for these fields. DrawTextW
+    // also takes LPCWSTR. Its caller must supply writable storage when
+    // enabling DT_MODIFYSTRING, which LucidDesk never requests.
+    let fields = [
+        "pcszFile",
+        "pcszClass",
+        "lpVerb",
+        "lpFile",
+        "lpParameters",
+        "lpDirectory",
+        "lpClass",
+        "lpszMenuName",
+        "lpszClassName",
+        "lpstrFilter",
+    ];
+    let mut corrected = String::with_capacity(generated.len());
+    for line in generated.split_inclusive('\n') {
+        let field = line
+            .trim()
+            .strip_prefix("pub ")
+            .and_then(|line| line.split_once(':'))
+            .map(|(name, _)| name);
+        if line.contains("fn DrawTextW(") || field.is_some_and(|name| fields.contains(&name)) {
+            corrected.push_str(&line.replace("::PWSTR", "::PCWSTR"));
         } else {
-            generated
-        };
-        let destination = output.join(format!("{name}.rs"));
-        if check {
-            assert_eq!(
-                std::fs::read(&destination).unwrap(),
-                generated.as_bytes(),
-                "stale {name} bindings"
-            );
-        } else {
-            std::fs::write(&destination, &generated).unwrap();
+            corrected.push_str(line);
         }
-        println!(
-            "{name}: {} bytes ({})",
-            generated.len(),
-            if check { "verified" } else { "generated" }
+    }
+    *generated = corrected;
+}
+
+fn adapt_context_menu(generated: &mut String) {
+    // IContextMenu::QueryContextMenu returns the command ID range in its
+    // success HRESULT. Preserve the value through the Rust implementation shim.
+    let signature = "uflags: u32,\n                    ) -> windows_core::Result<()>;\n                    fn InvokeCommand";
+    assert_eq!(generated.matches(signature).count(), 1);
+    *generated = generated.replace(
+        signature,
+        "uflags: u32,\n                    ) -> windows_core::HRESULT;\n                    fn InvokeCommand",
+    );
+
+    // The SDK's CMINVOKECOMMANDINFO and CMINVOKECOMMANDINFOEX string
+    // arguments are read-only, including integer resources stored as pointers.
+    for name in ["lpVerb", "lpParameters", "lpDirectory", "lpTitle"] {
+        *generated = generated.replace(
+            &format!("pub {name}: windows_core::PSTR"),
+            &format!("pub {name}: windows_core::PCSTR"),
+        );
+        *generated = generated.replace(
+            &format!("pub {name}W: windows_core::PWSTR"),
+            &format!("pub {name}W: windows_core::PCWSTR"),
         );
     }
+}
+
+fn adapt_filter_strings(generated: &mut String) {
+    // COMDLG_FILTERSPEC takes borrowed, read-only display strings.
+    for name in ["pszName", "pszSpec"] {
+        *generated = generated.replace(
+            &format!("pub {name}: windows_core::PWSTR"),
+            &format!("pub {name}: windows_core::PCWSTR"),
+        );
+    }
+}
+
+fn alias_d2d_layout(generated: &mut String, sdk: &str, next: &str, numerics: &str) {
+    // Direct2D's point is two floats and its matrix is six floats in row order.
+    // The equivalent repr(C) numerics types let callers share those values with WinRT.
+    let definition = generated.find(&format!("pub struct {sdk} {{")).unwrap();
+    let start = generated[..definition].rfind("#[repr(C)]").unwrap();
+    let next = generated.find(&format!("pub struct {next} {{")).unwrap();
+    let end = generated[..next].rfind("#[repr(C)]").unwrap();
+    assert!(end > definition);
+    generated.replace_range(
+        start..end,
+        &format!("pub type {sdk} = windows_numerics::{numerics};\n                    "),
+    );
+}
+
+fn publish(destination: &Path, generated: &str, check: bool) {
+    if check {
+        assert!(
+            fs::read(destination).unwrap() == generated.as_bytes(),
+            "stale generated bindings at {}",
+            destination.display()
+        );
+    } else {
+        fs::create_dir_all(destination.parent().unwrap()).unwrap();
+        fs::write(destination, generated).unwrap();
+    }
+    println!(
+        "{} ({} bytes, {})",
+        destination.display(),
+        generated.len(),
+        if check { "verified" } else { "generated" }
+    );
 }

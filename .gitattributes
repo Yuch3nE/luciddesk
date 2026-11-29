@@ -1,1 +1,3 @@
 app/src/pane/native_graphics/bindings/*.rs text eol=lf
+crates/luciddesk-winapi/src/bindings.rs text eol=lf
+crates/luciddesk-winapi-sys/src/bindings.rs text eol=lf

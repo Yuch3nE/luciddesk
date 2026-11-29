@@ -9,7 +9,7 @@ fn title_ellipsis_stays_stable_when_width_jitters_at_last_character() {
         let mut count = 0;
         unsafe {
             native
-                .GetLineMetrics(Some(&mut lines), &raw mut count)
+                .GetLineMetrics(Some(lines.as_mut_ptr()), lines.len() as u32, &raw mut count)
                 .unwrap();
         }
         lines[0].isTrimmed.as_bool()
@@ -67,7 +67,7 @@ fn title_trimming_does_not_reverse_while_shrinking() {
                 let mut count = 0;
                 unsafe {
                     native
-                        .GetLineMetrics(Some(&mut lines), &raw mut count)
+                        .GetLineMetrics(Some(lines.as_mut_ptr()), lines.len() as u32, &raw mut count)
                         .unwrap();
                 }
                 let trimmed = lines[0].isTrimmed.as_bool();

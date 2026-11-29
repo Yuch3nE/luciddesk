@@ -86,7 +86,7 @@ fn verify_counts(mut read: impl FnMut() -> Result<(u32, i32)>) -> Result<()> {
         if i64::from(last.0) == i64::from(last.1) { return Ok(()); }
     }
     Err(windows::core::Error::new(
-        windows::core::HRESULT::from_win32(windows_sys::Win32::Foundation::ERROR_RETRY),
+        windows::core::WIN32_ERROR(windows_sys::Win32::Foundation::ERROR_RETRY).to_hresult(),
         format!("桌面项目数量连续不一致: object_count={}, folder_count={}", last.0, last.1),
     ))
 }
@@ -136,7 +136,7 @@ fn attach_inner(hwnd: HWND, owner: HWND) -> Result<()> {
             diagnostics::stage(hwnd, diagnostics::Stage::ObjectCount);
             let objects = object_view.GetObjectCount()?;
             diagnostics::stage(hwnd, diagnostics::Stage::FolderCount);
-            let items = folder.ItemCount(SVGIO_ALLVIEW)?;
+            let items = folder.ItemCount(SVGIO_ALLVIEW as u32)?;
             diagnostics::stage(hwnd, diagnostics::Stage::CountMatch);
             diagnostics::counts(hwnd, objects, items);
             Ok((objects, items))
@@ -263,12 +263,12 @@ impl State {
                     e
                 })
             },
-            || unsafe { self.view.Refresh() });
+            || unsafe { self.view.Refresh().ok() });
         diagnostics::recovery(self.hwnd, if report.complete { 2 } else { 1 }, report.restore_error, report.refresh_error);
         if !report.complete {
             unsafe {
                 if GetPropW(self.hwnd, ERROR).is_null() {
-                    SetPropW(self.hwnd, ERROR, report.restore_error.unwrap_or(windows::core::HRESULT::from_win32(windows_sys::Win32::Foundation::ERROR_RETRY)).0 as u32 as usize as _);
+                    SetPropW(self.hwnd, ERROR, report.restore_error.unwrap_or(windows::core::WIN32_ERROR(windows_sys::Win32::Foundation::ERROR_RETRY).to_hresult()).0 as u32 as usize as _);
                 }
             }
         }
@@ -868,7 +868,7 @@ mod tests {
         reads = 0;
         let error = super::verify_counts(|| { reads += 1; Ok((2, 1)) }).unwrap_err();
         assert_eq!(reads, 3);
-        assert_eq!(error.code(), windows::core::HRESULT::from_win32(1237));
+        assert_eq!(error.code(), windows::core::WIN32_ERROR(1237).to_hresult());
         reads = 0;
         let error = super::verify_counts(|| { reads += 1; Err(windows::Win32::Foundation::E_NOINTERFACE.into()) }).unwrap_err();
         assert_eq!(reads, 1);

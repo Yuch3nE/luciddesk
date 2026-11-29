@@ -169,7 +169,7 @@ fn task_status(state: StartupTaskState) -> Status {
 
 fn package_operation(enabled: Option<bool>) -> Result<Status, String> {
     use windows::Win32::System::WinRT::{RO_INIT_MULTITHREADED, RoInitialize, RoUninitialize};
-    unsafe { RoInitialize(RO_INIT_MULTITHREADED) }.map_err(|error| error.to_string())?;
+    unsafe { RoInitialize(RO_INIT_MULTITHREADED) }.ok().map_err(|error| error.to_string())?;
     struct Apartment;
     impl Drop for Apartment {
         fn drop(&mut self) {

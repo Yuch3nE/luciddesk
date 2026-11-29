@@ -3,11 +3,10 @@ use windows::Win32::Graphics::{Direct2D::Common::D2D_RECT_F, Direct2D::*, Direct
 use windows::core::{Interface, Result};
 use windows_canvas as c;
 
-pub fn canvas_result<T>(r: canvas_core::Result<T>) -> Result<T> {
+pub fn canvas_result<T>(r: windows::core::Result<T>) -> Result<T> {
     r.map_err(|e| windows::core::Error::from_hresult(windows::core::HRESULT(e.code().0)))
 }
 pub fn ellipsis(format: &c::TextFormat) -> Result<()> {
-    use canvas_core::Interface as _;
     unsafe {
         let ptr = format.raw().as_raw();
         let native = IDWriteTextFormat::from_raw_borrowed(&ptr).unwrap();
@@ -19,7 +18,7 @@ pub fn ellipsis(format: &c::TextFormat) -> Result<()> {
                 ..Default::default()
             },
             &sign,
-        )
+        ).ok()
     }
 }
 /// Renderer-local, bounded solid colors; no resources cross the plugin boundary.
@@ -29,7 +28,7 @@ pub(crate) struct Brushes {
     colors: Vec<(c::ColorF, std::rc::Rc<c::Brush>)>,
 }
 impl Brushes {
-    pub fn get(&mut self, target: &DrawPass<'_>, color: c::ColorF) -> canvas_core::Result<std::rc::Rc<c::Brush>> {
+    pub fn get(&mut self, target: &DrawPass<'_>, color: c::ColorF) -> windows::core::Result<std::rc::Rc<c::Brush>> {
         if self.context.as_ref() != Some(target.native) {
             self.colors.clear();
             self.context = Some(target.native.clone());
@@ -48,7 +47,6 @@ impl Brushes {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use canvas_core::Interface as _;
 
     #[test]
     fn brushes_reuse_colors_bound_growth_and_rebuild_on_context_change() {
@@ -118,7 +116,6 @@ impl<'a> DrawPass<'a> {
         width: f32,
     ) -> Result<()> {
         use c::Paint;
-        use canvas_core::Interface as _;
         if fraction <= 0.0 {
             return Ok(());
         }
@@ -131,16 +128,16 @@ impl<'a> DrawPass<'a> {
             let geometry = self.native.GetFactory()?.CreatePathGeometry()?;
             let sink = geometry.Open()?;
             sink.BeginFigure(
-                windows_numerics::Vector2 {
-                    X: center.x,
-                    Y: center.y - radius,
+                Common::D2D_POINT_2F {
+                    x: center.x,
+                    y: center.y - radius,
                 },
                 Common::D2D1_FIGURE_BEGIN_HOLLOW,
             );
             sink.AddArc(&D2D1_ARC_SEGMENT {
-                point: windows_numerics::Vector2 {
-                    X: center.x + radius * angle.sin(),
-                    Y: center.y - radius * angle.cos(),
+                point: Common::D2D_POINT_2F {
+                    x: center.x + radius * angle.sin(),
+                    y: center.y - radius * angle.cos(),
                 },
                 size: Common::D2D_SIZE_F {
                     width: radius,
@@ -155,7 +152,7 @@ impl<'a> DrawPass<'a> {
                 },
             });
             sink.EndFigure(Common::D2D1_FIGURE_END_OPEN);
-            sink.Close()?;
+            sink.Close().ok()?;
             let ptr = brush.as_raw_brush().as_raw();
             let native_brush = ID2D1Brush::from_raw_borrowed(&ptr).unwrap();
             self.native
@@ -170,7 +167,6 @@ impl<'a> DrawPass<'a> {
         brush: &c::Brush,
     ) -> Result<()> {
         use c::Paint;
-        use canvas_core::Interface as _;
         let mut points = points.into_iter();
         let Some(first) = points.next() else {
             return Ok(());
@@ -179,20 +175,20 @@ impl<'a> DrawPass<'a> {
             let geometry = self.native.GetFactory()?.CreatePathGeometry()?;
             let sink = geometry.Open()?;
             sink.BeginFigure(
-                windows_numerics::Vector2 {
-                    X: first.x,
-                    Y: first.y,
+                Common::D2D_POINT_2F {
+                    x: first.x,
+                    y: first.y,
                 },
                 Common::D2D1_FIGURE_BEGIN_FILLED,
             );
             for point in points {
-                sink.AddLine(windows_numerics::Vector2 {
-                    X: point.x,
-                    Y: point.y,
+                sink.AddLine(Common::D2D_POINT_2F {
+                    x: point.x,
+                    y: point.y,
                 });
             }
             sink.EndFigure(Common::D2D1_FIGURE_END_CLOSED);
-            sink.Close()?;
+            sink.Close().ok()?;
             let ptr = brush.as_raw_brush().as_raw();
             let brush = ID2D1Brush::from_raw_borrowed(&ptr).unwrap();
             self.native.FillGeometry(&geometry, brush, None);

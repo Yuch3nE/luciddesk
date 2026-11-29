@@ -22,17 +22,20 @@ pub fn copy(owner: isize, text: &str) -> windows::core::Result<()> {
     }
     let wide: Vec<_> = text.encode_utf16().chain(Some(0)).collect();
     unsafe {
-        let memory = Memory(GlobalAlloc(GMEM_MOVEABLE, wide.len() * size_of::<u16>())?);
+        let memory = Memory(windows::checked::movable_global_alloc(wide.len() * size_of::<u16>())?);
         let target = GlobalLock(memory.0).cast::<u16>();
         if target.is_null() {
             return Err(windows::core::Error::from_thread());
         }
         std::ptr::copy_nonoverlapping(wide.as_ptr(), target, wide.len());
         let _ = GlobalUnlock(memory.0);
-        OpenClipboard(Some(HWND(owner as _)))?;
+        OpenClipboard(Some(HWND(owner as _))).ok()?;
         let _clipboard = Clipboard;
-        EmptyClipboard()?;
-        SetClipboardData(13, Some(HANDLE(memory.0.0)))?; // CF_UNICODETEXT
+        EmptyClipboard().ok()?;
+        // CF_UNICODETEXT. Windows takes ownership only on success.
+        if SetClipboardData(13, Some(HANDLE(memory.0.0))).0.is_null() {
+            return Err(windows::core::Error::from_thread());
+        }
         std::mem::forget(memory); // Clipboard owns the allocation after success.
     }
     Ok(())

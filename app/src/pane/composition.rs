@@ -162,7 +162,7 @@ impl Surface {
         let corners = super::interface_flags::system_corners();
         if self.pane_shadow.is_some_and(|old| old != (enabled, self.pane_border, corners)) {
             let policy = if enabled {
-                windows::Win32::Graphics::Dwm::DWMNCRP_ENABLED.0
+                windows::Win32::Graphics::Dwm::DWMNCRP_ENABLED
             } else {
                 DWMNCRP_DISABLED
             };
@@ -173,7 +173,7 @@ impl Surface {
                 match corners {
                     super::interface_flags::SystemCorners::Square => DWMWCP_DONOTROUND,
                     super::interface_flags::SystemCorners::Round => DWMWCP_ROUND,
-                    super::interface_flags::SystemCorners::Small => windows::Win32::Graphics::Dwm::DWMWCP_ROUNDSMALL.0,
+                    super::interface_flags::SystemCorners::Small => windows::Win32::Graphics::Dwm::DWMWCP_ROUNDSMALL,
                 }
             };
             if let Err(error) = unsafe { set_attribute(self.hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, &corner) } {
@@ -446,19 +446,19 @@ impl Surface {
             source.GetDesc(&raw mut desc);
             desc.Usage = D3D11_USAGE_STAGING;
             desc.BindFlags = 0;
-            desc.CPUAccessFlags = D3D11_CPU_ACCESS_READ.0 as u32;
+            desc.CPUAccessFlags = D3D11_CPU_ACCESS_READ as u32;
             desc.MiscFlags = 0;
             let mut staging = None;
             self.context.GetDevice()?.CreateTexture2D(
                 &raw const desc,
                 None,
                 Some(&raw mut staging),
-            )?;
+            ).ok()?;
             let staging = staging.unwrap();
             self.context.CopyResource(&staging, &source);
             let mut mapped = D3D11_MAPPED_SUBRESOURCE::default();
             self.context
-                .Map(&staging, 0, D3D11_MAP_READ, 0, Some(&raw mut mapped))?;
+                .Map(&staging, 0, D3D11_MAP_READ, 0, Some(&raw mut mapped)).ok()?;
             let mut pixels = vec![0; (desc.Width * desc.Height * 4) as usize];
             for y in 0..desc.Height as usize {
                 let row = std::slice::from_raw_parts(
@@ -578,18 +578,18 @@ pub(super) mod animation_tests {
                 if enabled { 0.0 } else { 24.5 * scale });
             let mut actual = 0i32;
             unsafe {
-                DwmGetWindowAttribute(hwnd, DWMWA_NCRENDERING_ENABLED,
+                DwmGetWindowAttribute(hwnd, DWMWA_NCRENDERING_ENABLED as u32,
                     (&raw mut actual).cast(), size_of::<i32>() as u32).unwrap();
             }
             assert_eq!(actual != 0, enabled);
             let mut corner = 0i32;
             let result = unsafe {
                 DwmGetWindowAttribute(hwnd,
-                    windows::Win32::Graphics::Dwm::DWMWA_WINDOW_CORNER_PREFERENCE,
+                    windows::Win32::Graphics::Dwm::DWMWA_WINDOW_CORNER_PREFERENCE as u32,
                     (&raw mut corner).cast(), size_of::<i32>() as u32)
             };
-            if result.is_ok() { assert_eq!(corner, if !enabled || corners == SystemCorners::Square { DWMWCP_DONOTROUND } else if corners == SystemCorners::Small { windows::Win32::Graphics::Dwm::DWMWCP_ROUNDSMALL.0 } else { DWMWCP_ROUND }); }
-            else { assert_eq!(result.unwrap_err().code(), windows::Win32::Foundation::E_INVALIDARG); }
+            if result.is_ok() { assert_eq!(corner, if !enabled || corners == SystemCorners::Square { DWMWCP_DONOTROUND } else if corners == SystemCorners::Small { windows::Win32::Graphics::Dwm::DWMWCP_ROUNDSMALL } else { DWMWCP_ROUND }); }
+            else { assert_eq!(result.ok().unwrap_err().code(), windows::Win32::Foundation::E_INVALIDARG); }
         }
         // Border and material changes must remain live while DWM owns the outline.
         for enabled in [true, false, true] {
@@ -598,13 +598,13 @@ pub(super) mod animation_tests {
                 surface.set_pane_shadow(enabled).unwrap();
                 let mut actual = 0u32;
                 let result = unsafe {
-                    DwmGetWindowAttribute(hwnd, windows::Win32::Graphics::Dwm::DWMWA_BORDER_COLOR,
+                    DwmGetWindowAttribute(hwnd, windows::Win32::Graphics::Dwm::DWMWA_BORDER_COLOR as u32,
                         (&raw mut actual).cast(), size_of::<u32>() as u32)
                 };
                 if result.is_ok() {
                     assert_eq!(actual, if enabled && border { 0xffff_ffff } else { 0xffff_fffe });
                 } else {
-                    assert_eq!(result.unwrap_err().code(), windows::Win32::Foundation::E_INVALIDARG);
+                    assert_eq!(result.ok().unwrap_err().code(), windows::Win32::Foundation::E_INVALIDARG);
                 }
             }
             for dark in [true, false] {

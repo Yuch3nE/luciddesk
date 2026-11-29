@@ -23,7 +23,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let provider: IServiceProvider = dispatch.cast()?;
         let browser: IShellBrowser = provider.QueryService(&SID_STopLevelBrowser)?;
         let view = browser.QueryActiveShellView()?;
-        if std::env::args().any(|arg| arg == "--refresh") { view.Refresh()?; }
+        if std::env::args().any(|arg| arg == "--refresh") { view.Refresh().ok()?; }
         let folder: IFolderView2 = view.cast()?;
         let hwnd = view.GetWindow()?;
         let list = windows_sys::Win32::UI::WindowsAndMessaging::FindWindowExW(
@@ -39,7 +39,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             run_in_process(list)?;
             return Ok(());
         }
-        println!("shell_count={}", folder.ItemCount(SVGIO_ALLVIEW)?);
+        println!("shell_count={}", folder.ItemCount(SVGIO_ALLVIEW as u32)?);
         println!(
             "list_count={}",
             windows_sys::Win32::UI::WindowsAndMessaging::SendMessageW(

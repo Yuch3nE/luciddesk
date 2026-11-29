@@ -33,7 +33,7 @@ pub(super) fn matches(item: &IShellItem, target: &IShellItem) -> Result<bool> {
     unsafe {
         Ok(item.Compare(
             target,
-            (SICHINT_CANONICAL.0 | SICHINT_TEST_FILESYSPATH_IF_NOT_EQUAL.0).cast_unsigned(),
+            (SICHINT_CANONICAL | SICHINT_TEST_FILESYSPATH_IF_NOT_EQUAL).cast_unsigned(),
         )? == 0)
     }
 }
@@ -61,7 +61,7 @@ fn item_with_parent(
 
 pub fn find(folder: &IFolderView2, target: &IShellItem) -> Result<Option<i32>> {
     let parent: IShellFolder = unsafe { folder.GetFolder()? };
-    let count = unsafe { folder.ItemCount(SVGIO_ALLVIEW)? };
+    let count = unsafe { folder.ItemCount(SVGIO_ALLVIEW as u32)? };
     find_match(count, |index| {
         // The merged desktop namespace and a filesystem path can have different PIDLs.
         matches(&item_with_parent(folder, &parent, index)?, target)
@@ -139,9 +139,9 @@ fn selection_flags(folder: &IFolderView2, index: i32, focused: Option<i32>) -> R
         CoTaskMemFree(Some(pidl.cast()));
         flags?
     };
-    let selected = actual & SVSI_SELECT.0.cast_unsigned();
-    let focused = focused.map_or(actual & SVSI_FOCUSED.0.cast_unsigned() != 0, |at| at == index);
-    Ok(selected | if focused { SVSI_FOCUSED.0.cast_unsigned() } else { 0 })
+    let selected = actual & SVSI_SELECT.cast_unsigned();
+    let focused = focused.map_or(actual & SVSI_FOCUSED.cast_unsigned() != 0, |at| at == index);
+    Ok(selected | if focused { SVSI_FOCUSED.cast_unsigned() } else { 0 })
 }
 
 impl RestoreSelection {
@@ -150,7 +150,7 @@ impl RestoreSelection {
         let mut selected = Vec::new();
         unsafe {
             let focused = focused_index(folder)?;
-            for index in 0..folder.ItemCount(SVGIO_ALLVIEW)? {
+            for index in 0..folder.ItemCount(SVGIO_ALLVIEW as u32)? {
                 let flags = selection_flags(folder, index, focused)?;
                 if flags != 0 {
                     selected.push((item_at(folder, index)?, flags));
@@ -190,17 +190,17 @@ impl RestoreSelection {
         }
         unsafe {
             self.folder
-                .SelectItem(-1, SVSI_DESELECTOTHERS.0.cast_unsigned())?;
+                .SelectItem(-1, SVSI_DESELECTOTHERS.cast_unsigned()).ok()?;
             if !self.restore_previous {
                 // The hook clears the temporary hidden target's focus on menu end.
                 // Calling SelectItem with SVSI_FOCUSED here would activate Explorer.
                 return Ok(());
             }
             for &(index, flags) in &resolved {
-                self.folder.SelectItem(index, flags)?;
+                self.folder.SelectItem(index, flags).ok()?;
             }
             let focused = focused_index(&self.folder)?;
-            for index in 0..self.folder.ItemCount(SVGIO_ALLVIEW)? {
+            for index in 0..self.folder.ItemCount(SVGIO_ALLVIEW as u32)? {
                 let actual = selection_flags(&self.folder, index, focused)?;
                 let expected = resolved
                     .iter()

@@ -1653,8 +1653,8 @@ fn show_location(item: &ShellIdentity) -> Result<(), String> {
             0,
             None,
         )
-        .map_err(|e| e.to_string())?;
-        let result = SHOpenFolderAndSelectItems(pidl, None, 0).map_err(|e| e.to_string());
+        .ok().map_err(|e| e.to_string())?;
+        let result = SHOpenFolderAndSelectItems(pidl, None, 0).ok().map_err(|e| e.to_string());
         CoTaskMemFree(Some(pidl.cast()));
         result
     }

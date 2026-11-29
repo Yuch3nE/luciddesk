@@ -152,18 +152,18 @@ impl MenuHost {
                         bottom: 480,
                     },
                     Some(&FOLDERSETTINGS {
-                        ViewMode: FVM_ICON.0 as u32,
-                        fFlags: FWF_AUTOARRANGE.0 as u32,
+                        ViewMode: FVM_ICON as u32,
+                        fFlags: FWF_AUTOARRANGE as u32,
                     }),
                 )
-                .map_err(|e| {
+                .ok().map_err(|e| {
                     windows::core::Error::new(e.code(), format!("独立视图初始化失败：{e}"))
                 })?;
             host.browser
-                .SetOptions(EBO_NAVIGATEONCE | EBO_NOTRAVELLOG)?;
+                .SetOptions(EBO_NAVIGATEONCE | EBO_NOTRAVELLOG).ok()?;
             host.browser
                 .FillFromObject(None::<&IUnknown>, EBF_NODROPTARGET)
-                .map_err(|e| {
+                .ok().map_err(|e| {
                     windows::core::Error::new(e.code(), format!("独立集合初始化失败：{e}"))
                 })?;
             let folder: IFolderView2 = host.browser.GetCurrentView().map_err(|e| {
@@ -173,13 +173,13 @@ impl MenuHost {
                 windows::core::Error::new(e.code(), format!("获取独立集合失败：{e}"))
             })?;
             for item in items {
-                results.AddItem(item)?;
+                results.AddItem(item).ok()?;
             }
             selection::wait_for_targets(&folder, items)?;
             // Select the isolated result set, including mixed folders and namespace
             // items. Validate identities before any menu can invoke a command.
             selection::select_all(&folder, items.len())?;
-            let selected: IShellItemArray = folder.Items(SVGIO_SELECTION)?;
+            let selected: IShellItemArray = folder.Items(SVGIO_SELECTION as u32)?;
             if selected.GetCount()? as usize != items.len() {
                 return Err(windows::core::Error::new(E_FAIL, "独立视图选择数不匹配"));
             }
@@ -200,7 +200,7 @@ impl MenuHost {
                 )
                 .and_then(|presenter| {
                     let site: IObjectWithSite = host.browser.cast()?;
-                    site.SetSite(&presenter.service())?;
+                    site.SetSite(&presenter.service()).ok()?;
                     Ok(presenter)
                 })
                 .inspect_err(|_error| {
@@ -278,11 +278,11 @@ impl MenuHost {
                 // A partially updated collection must never be used for commands.
                 callbacks.retired.set(true);
                 let results: IResultsFolder = folder.GetFolder()?;
-                results.RemoveAll().map_err(|e| windows::core::Error::new(e.code(), format!("清空菜单集合失败：{e}")))?;
-                for item in items { results.AddItem(item).map_err(|e| windows::core::Error::new(e.code(), format!("更新菜单集合失败：{e}")))?; }
+                results.RemoveAll().ok().map_err(|e| windows::core::Error::new(e.code(), format!("清空菜单集合失败：{e}")))?;
+                for item in items { results.AddItem(item).ok().map_err(|e| windows::core::Error::new(e.code(), format!("更新菜单集合失败：{e}")))?; }
                 selection::wait_for_targets(&folder, items).map_err(|e| windows::core::Error::new(e.code(), format!("等待替换菜单集合失败：{e}")))?;
             }
-            let live: IShellItemArray = folder.Items(SVGIO_ALLVIEW)?;
+            let live: IShellItemArray = folder.Items(SVGIO_ALLVIEW as u32)?;
             if live.GetCount()? as usize != items.len() {
                 return Ok(false);
             }
@@ -290,7 +290,7 @@ impl MenuHost {
                 return Ok(false);
             }
             selection::select_all(&folder, items.len()).map_err(|e| windows::core::Error::new(e.code(), format!("选中新菜单集合失败：{e}")))?;
-            let selected: IShellItemArray = folder.Items(SVGIO_SELECTION).map_err(|e| windows::core::Error::new(e.code(), format!("读取新菜单选择失败：{e}")))?;
+            let selected: IShellItemArray = folder.Items(SVGIO_SELECTION as u32).map_err(|e| windows::core::Error::new(e.code(), format!("读取新菜单选择失败：{e}")))?;
             if selected.GetCount()? as usize != items.len() || !selection::contains_all(&selected, items)? {
                 return Err(windows::core::Error::new(E_FAIL, "切换菜单后选择目标不一致"));
             }
@@ -481,7 +481,7 @@ unsafe extern "system" fn menu_messages(
                 if SetForegroundWindow(root) == 0 {
                     return Err(windows::core::Error::new(E_FAIL, "无法激活独立菜单宿主"));
                 }
-                callbacks.view.UIActivate(SVUIA_ACTIVATE_FOCUS.0 as u32)?;
+                callbacks.view.UIActivate(SVUIA_ACTIVATE_FOCUS as u32).ok()?;
                 cursor::normal_pointer();
                 {
                     if let Some(presenter) = &callbacks.presenter {
@@ -490,7 +490,7 @@ unsafe extern "system" fn menu_messages(
                         for name in [windows_sys::w!("LucidDesk.Menu.PrepareCalled"), windows_sys::w!("LucidDesk.Menu.PrepareResult"), windows_sys::w!("LucidDesk.Menu.ReadyCalled"), windows_sys::w!("LucidDesk.Menu.ReadyResult"), windows_sys::w!("LucidDesk.Menu.ShowCalled")] { RemovePropW(hwnd, name); }
                     }
                     callbacks.first.set(None);
-                    let menu: IContextMenu = callbacks.view.GetItemObject(SVGIO_SELECTION)?;
+                    let menu: IContextMenu = callbacks.view.GetItemObject(SVGIO_SELECTION as u32)?;
                     cursor::normal_pointer();
                     #[cfg(any(debug_assertions, feature = "menu-diagnostics"))]
                     SetPropW(
@@ -522,7 +522,7 @@ unsafe extern "system" fn menu_messages(
                             x: context.x,
                             y: context.y,
                         },
-                    )
+                    ).ok()
                 }
             })();
             cursor::normal_pointer();
@@ -646,7 +646,7 @@ mod fallback_tests {
                 let hwnd = host.view_hwnd().unwrap() as windows_sys::Win32::Foundation::HWND;
                 ShowWindow(owner, SW_SHOW);
                 SetForegroundWindow(owner);
-                let menu: IContextMenu = callbacks.view.GetItemObject(SVGIO_SELECTION).unwrap();
+                let menu: IContextMenu = callbacks.view.GetItemObject(SVGIO_SELECTION as u32).unwrap();
                 POPUP_COLOR.set(None);
                 assert_ne!(SetTimer(hwnd, 0x4c505443, 1500, Some(inspect_and_cancel)), 0);
                 let result = classic::show(hwnd, &menu, context, &callbacks.classic, &callbacks.invocation);
@@ -728,14 +728,14 @@ mod fallback_tests {
                         Arc::new(AtomicBool::new(false))).unwrap());
                     assert_eq!(host.view_hwnd().unwrap(), original_hwnd);
                     let folder: IFolderView2 = host.view.as_ref().unwrap().cast().unwrap();
-                    let selected: IShellItemArray = folder.Items(SVGIO_SELECTION).unwrap();
+                    let selected: IShellItemArray = folder.Items(SVGIO_SELECTION as u32).unwrap();
                     assert_eq!(selected.GetCount().unwrap(), 1);
                     assert!(selection::contains_all(&selected, &next.items).unwrap());
                 }
                 std::fs::remove_file(other_path).unwrap();
                 let callbacks = host.callbacks.as_ref().unwrap();
                 assert!(callbacks.presenter.is_none());
-                let menu: IContextMenu = callbacks.view.GetItemObject(SVGIO_SELECTION).unwrap();
+                let menu: IContextMenu = callbacks.view.GetItemObject(SVGIO_SELECTION as u32).unwrap();
                 let menu = commands::wrap(menu, HWND(owner), callbacks.first.clone());
                 // Exercise the real Shell menu's site contract through the
                 // rename wrapper, as CDefView does before compact enumeration.
@@ -745,7 +745,7 @@ mod fallback_tests {
                     menu_site.GetSite::<IUnknown>().unwrap(),
                     callbacks.view.cast::<IUnknown>().unwrap()
                 );
-                let popup = windows::Win32::UI::WindowsAndMessaging::CreatePopupMenu().unwrap();
+                let popup = windows::checked::create_popup_menu().unwrap();
                 let count = menu.QueryContextMenu(popup, 0, 1, 0x7fff, CMF_NORMAL | CMF_CANRENAME);
                 count.ok().unwrap();
                 assert!(

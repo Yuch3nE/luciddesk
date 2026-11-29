@@ -1,12 +1,12 @@
 //! Crossfade background brushes without fading the content visual.
 use super::{Acrylic, effects};
 use windows::{
-    Foundation::{TimeSpan, TypedEventHandler},
+    Foundation::TimeSpan,
     UI::Composition::{
-        CompositionBatchCompletedEventArgs, CompositionBatchTypes, CompositionBrush,
+        CompositionBatchTypes, CompositionBrush,
         CompositionScopedBatch,
     },
-    core::{HSTRING, Result},
+    core::{EventRevoker, HSTRING, Result},
 };
 
 pub(super) const DURATION: TimeSpan = TimeSpan {
@@ -15,12 +15,7 @@ pub(super) const DURATION: TimeSpan = TimeSpan {
 
 pub(super) struct Pending {
     batch: CompositionScopedBatch,
-    token: i64,
-}
-impl Drop for Pending {
-    fn drop(&mut self) {
-        let _ = self.batch.RemoveCompleted(self.token);
-    }
+    _subscription: EventRevoker,
 }
 
 impl Acrylic {
@@ -85,16 +80,12 @@ impl Acrylic {
         let expected = generation.load(std::sync::atomic::Ordering::Relaxed);
         let target = next.clone();
         let batch = compositor.CreateScopedBatch(CompositionBatchTypes::Animation)?;
-        let registered = batch.Completed(&TypedEventHandler::<
-            windows::core::IInspectable,
-            CompositionBatchCompletedEventArgs,
-        >::new(move |_, _| {
+        let registered = batch.Completed(move |_, _| {
             if generation.load(std::sync::atomic::Ordering::Relaxed) == expected {
                 // Release the outgoing backdrop as soon as the animation finishes.
-                visual.SetBrush(&target)?;
+                let _ = visual.SetBrush(&target);
             }
-            Ok(())
-        }));
+        });
         let token = match registered {
             Ok(token) => token,
             Err(error) => {
@@ -102,7 +93,7 @@ impl Acrylic {
                 return Err(error);
             }
         };
-        let pending = Pending { batch, token };
+        let pending = Pending { batch, _subscription: token };
         let started = self
             .backdrop
             .SetBrush(&fade)

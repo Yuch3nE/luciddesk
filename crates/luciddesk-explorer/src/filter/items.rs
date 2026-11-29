@@ -53,7 +53,7 @@ impl View for ShellView<'_> {
         let _sample = Sample::phase(Metric::Present);
         // Verify identities without invoking unrelated metadata or layout reads.
         unsafe {
-            let count = self.folder.ItemCount(SVGIO_ALLVIEW)?;
+            let count = self.folder.ItemCount(SVGIO_ALLVIEW as u32)?;
             let mut present = BTreeSet::new();
             for index in 0..count {
                 let row = Item { pidl: self.folder.Item(index)?, name: String::new(), position: POINT::default() };
@@ -62,7 +62,7 @@ impl View for ShellView<'_> {
                     if ILIsEqual(row.pidl, target.pidl).as_bool() { present.insert(target.name.clone()); }
                 }
             }
-            if self.folder.ItemCount(SVGIO_ALLVIEW)? != count { return Err(changed_snapshot()); }
+            if self.folder.ItemCount(SVGIO_ALLVIEW as u32)? != count { return Err(changed_snapshot()); }
             Ok(present)
         }
     }
@@ -73,7 +73,7 @@ impl View for ShellView<'_> {
         let _sample = Sample::phase(Metric::Position);
         let ids: Vec<_> = rows.iter().map(|(id, _)| *id).collect();
         let points: Vec<_> = rows.iter().map(|(_, point)| *point).collect();
-        unsafe { self.folder.SelectAndPositionItems(ids.len() as u32, ids.as_ptr(), Some(points.as_ptr()), SVSI_POSITIONITEM.0 as u32) }
+        unsafe { self.folder.SelectAndPositionItems(ids.len() as u32, ids.as_ptr(), Some(points.as_ptr()), SVSI_POSITIONITEM as u32).ok() }
     }
 }
 impl From<windows::core::HRESULT> for ApplyError {
@@ -106,7 +106,7 @@ struct RowRevision {
 
 fn changed_snapshot() -> windows::core::Error {
     windows::core::Error::new(
-        windows::core::HRESULT::from_win32(windows::Win32::Foundation::ERROR_RETRY.0),
+        windows::core::WIN32_ERROR(windows::Win32::Foundation::ERROR_RETRY).to_hresult(),
         "桌面过滤清单在读取期间变化，暂不写入",
     )
 }
@@ -150,7 +150,7 @@ fn read_snapshot(folder: &IFolderView2, positions: bool) -> Result<Vec<Item>> {
             folder.GetFolder()?
         };
         let mut result = Vec::new();
-        for index in 0..folder.ItemCount(SVGIO_ALLVIEW)? {
+        for index in 0..folder.ItemCount(SVGIO_ALLVIEW as u32)? {
             let read_sample = Sample::phase(Metric::Read);
             let mut row = Item {
                 pidl: folder.Item(index)?,
@@ -182,7 +182,7 @@ fn read_snapshot(folder: &IFolderView2, positions: bool) -> Result<Vec<Item>> {
         if names.len() != result.len() {
             return Err(changed_snapshot());
         }
-        let count = folder.ItemCount(SVGIO_ALLVIEW)?;
+        let count = folder.ItemCount(SVGIO_ALLVIEW as u32)?;
         if usize::try_from(count).ok() != Some(result.len()) {
             return Err(changed_snapshot());
         }
@@ -199,7 +199,7 @@ fn read_snapshot(folder: &IFolderView2, positions: bool) -> Result<Vec<Item>> {
             if positions { row.position = folder.GetItemPosition(row.pidl)?; }
             after.push(row_revision(&row)?);
         }
-        if folder.ItemCount(SVGIO_ALLVIEW)? != count {
+        if folder.ItemCount(SVGIO_ALLVIEW as u32)? != count {
             return Err(changed_snapshot());
         }
         validate_snapshot(&before, &after)?;
@@ -254,7 +254,7 @@ impl Membership {
                 &raw mut pidl,
                 0,
                 None,
-            )?;
+            ).ok()?;
         }
         let position = self
             .baseline
@@ -488,7 +488,7 @@ fn missing_or_error(code: u32) -> Result<bool> {
         ERROR_FILE_NOT_FOUND | ERROR_PATH_NOT_FOUND => Ok(false),
         _ => Err(windows::core::Error::from_hresult(if code == 0 {
             windows::Win32::Foundation::E_FAIL
-        } else { windows::core::HRESULT::from_win32(code) })),
+        } else { windows::core::WIN32_ERROR(code).to_hresult() })),
     }
 }
 
@@ -785,7 +785,7 @@ mod tests {
             core::Interface,
         };
         unsafe {
-            CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok().unwrap();
+            CoInitializeEx(None, COINIT_APARTMENTTHREADED as u32).ok().unwrap();
         }
         struct Apartment;
         impl Drop for Apartment {
@@ -850,7 +850,7 @@ mod tests {
             COINIT_APARTMENTTHREADED, CoInitializeEx, CoUninitialize,
         };
         unsafe {
-            CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok().unwrap();
+            CoInitializeEx(None, COINIT_APARTMENTTHREADED as u32).ok().unwrap();
         }
         let root = std::env::temp_dir().join(format!(
             "luciddesk-membership-rename-{}-{}",

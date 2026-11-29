@@ -21,7 +21,7 @@ struct Engine {
     updated: Cell<Option<Instant>>,
 }
 impl Engine {
-    fn shared(now: Instant) -> canvas_core::Result<Rc<Self>> {
+    fn shared(now: Instant) -> windows_core::Result<Rc<Self>> {
         ENGINE.with(|slot| {
             if let Some(engine) = slot.borrow().upgrade() {
                 return Ok(engine);
@@ -39,7 +39,7 @@ impl Engine {
     fn time(&self, now: Instant) -> f64 {
         now.saturating_duration_since(self.epoch).as_secs_f64()
     }
-    fn update(&self, now: Instant) -> canvas_core::Result<()> {
+    fn update(&self, now: Instant) -> windows_core::Result<()> {
         if self.updated.get().is_none_or(|previous| now > previous) {
             self.manager.update(self.time(now))?;
             self.updated.set(Some(now));
@@ -68,7 +68,7 @@ impl Motion {
         to: f32,
         now: Instant,
         duration: Duration,
-    ) -> canvas_core::Result<Self> {
+    ) -> windows_core::Result<Self> {
         if duration.is_zero() || from == to {
             return Ok(Self::settled(to, now));
         }
@@ -91,7 +91,7 @@ impl Motion {
             duration,
         })
     }
-    pub fn sample(&self, now: Instant) -> canvas_core::Result<f32> {
+    pub fn sample(&self, now: Instant) -> windows_core::Result<f32> {
         let Some((engine, value)) = &self.track else {
             return Ok(self.to);
         };
@@ -111,7 +111,7 @@ impl Motion {
         animate: bool,
         duration: Duration,
     ) -> f32 {
-        let result = (|| -> canvas_core::Result<f32> {
+        let result = (|| -> windows_core::Result<f32> {
             if !animate {
                 *self = Self::settled(to, now);
             } else if self.to != to {
@@ -140,12 +140,12 @@ pub struct Fade {
     motion: Motion,
 }
 impl Fade {
-    pub fn new(duration: Duration) -> canvas_core::Result<Self> {
+    pub fn new(duration: Duration) -> windows_core::Result<Self> {
         Ok(Self {
             motion: Motion::transition(0.0, 1.0, Instant::now(), duration)?,
         })
     }
-    pub fn sample(&self, elapsed: Duration) -> canvas_core::Result<f32> {
+    pub fn sample(&self, elapsed: Duration) -> windows_core::Result<f32> {
         self.motion
             .sample(self.motion.started + elapsed)
             .map(|v| v.clamp(0.0, 1.0))

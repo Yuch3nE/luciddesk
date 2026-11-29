@@ -33,7 +33,7 @@ impl Worker {
             let _exit = ready.on_drop();
             let responses = responses;
             use windows::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_MULTITHREADED};
-            let initialized=unsafe {CoInitializeEx(None, COINIT_MULTITHREADED)}.is_ok();
+            let initialized=unsafe {CoInitializeEx(None, COINIT_MULTITHREADED as u32)}.is_ok();
             while let Ok(key)=requests.recv() {
                 if cancelled.load(std::sync::atomic::Ordering::Acquire) {break;}
                 let pixels=if initialized {load(&key).ok()} else {None};
@@ -142,10 +142,10 @@ fn query_icon(key: &Key, specific: bool) -> windows::core::Result<Pixels> {
         let found=SHGetFileInfoW(windows::core::PCWSTR(name.as_ptr()),
             if key.folder {FILE_ATTRIBUTE_DIRECTORY} else {FILE_ATTRIBUTE_NORMAL},
             Some(&raw mut info),size_of::<SHFILEINFOW>() as u32,
-            SHGFI_ICON|if specific {windows::Win32::UI::Shell::SHGFI_FLAGS(0)} else {SHGFI_USEFILEATTRIBUTES}|if key.size<=16 {SHGFI_SMALLICON} else {SHGFI_LARGEICON});
+            SHGFI_ICON|if specific {0} else {SHGFI_USEFILEATTRIBUTES}|if key.size<=16 {SHGFI_SMALLICON} else {SHGFI_LARGEICON});
         let pixels=if found==0 {Err(windows::core::Error::from_thread())}
             else {crate::pane::assets::icon_pixels(info.hIcon)};
-        if !info.hIcon.is_invalid() {let _=DestroyIcon(info.hIcon);}
+        if !info.hIcon.0.is_null() {let _=DestroyIcon(info.hIcon);}
         pixels
     }
 }

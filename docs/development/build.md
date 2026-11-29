@@ -213,11 +213,12 @@ cargo test -p luciddesk tray::tests --bin luciddesk --locked --offline -- --igno
 生成器是独立工具，不是应用构建依赖：
 
 ```powershell
+./tools/windows-bindings/fetch-metadata.ps1
 cargo run --locked --offline --manifest-path tools/windows-bindings/Cargo.toml
 cargo run --locked --offline --manifest-path tools/windows-bindings/Cargo.toml -- --check
 ```
 
-第一条更新 `app/src/pane/native_graphics/bindings/` 下的生成源码。第二条生成到临时目录并逐字节核对，Windows CI 也运行此检查。修改 API 筛选清单时，同时提交筛选文件、工具锁文件和生成结果，不手工编辑生成文件。边界说明见[绘图与绑定](rendering.md)。
+先获取并校验固定版本的 Windows SDK 元数据，随后可离线生成 `crates/luciddesk-winapi*` 和 `app/src/pane/native_graphics/bindings/` 下的源码。`--check` 生成到临时目录并逐字节核对，Windows CI 也运行此检查。修改 API 筛选清单时，同时提交筛选文件、工具锁文件和生成结果。边界说明见[绘图与绑定](rendering.md)。
 
 ## 探针与真实桌面验证
 

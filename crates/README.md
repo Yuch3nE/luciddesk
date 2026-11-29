@@ -14,6 +14,8 @@
 | `luciddesk-explorer` | 过滤控制端、DLL 入口、成员恢复与独立 Shell 菜单 | [lib.rs](luciddesk-explorer/src/lib.rs) |
 | `luciddesk-menu` | 应用与 Explorer 共用的原生菜单主题和边框 | [lib.rs](luciddesk-menu/src/lib.rs) |
 | `luciddesk-window` | 显示器枚举和启动错误提示 | [lib.rs](luciddesk-window/src/lib.rs) |
+| `luciddesk-winapi` | 工作区用到的带类型 Win32、COM、WinRT 绑定 | [lib.rs](luciddesk-winapi/src/lib.rs) |
+| `luciddesk-winapi-sys` | 工作区用到的原始 Win32 绑定 | [lib.rs](luciddesk-winapi-sys/src/lib.rs) |
 
 ## 内部组织
 

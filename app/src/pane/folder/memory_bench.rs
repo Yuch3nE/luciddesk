@@ -56,7 +56,7 @@ fn sample(phase: &str, state: &PaneApp, adapter: Option<&IDXGIAdapter3>) {
     assert_ne!(unsafe { GetProcessMemoryInfo(GetCurrentProcess(), (&raw mut ram).cast(), ram.cb) }, 0);
     let gpu = |segment| {
         let mut info = DXGI_QUERY_VIDEO_MEMORY_INFO::default();
-        adapter.and_then(|adapter| unsafe { adapter.QueryVideoMemoryInfo(0, segment, &raw mut info).ok() })
+        adapter.and_then(|adapter| unsafe { adapter.QueryVideoMemoryInfo(0, segment, &raw mut info).ok().ok() })
             .map_or("unavailable".into(), |()| (info.CurrentUsage / 1024).to_string())
     };
     let mut unique = HashMap::new();

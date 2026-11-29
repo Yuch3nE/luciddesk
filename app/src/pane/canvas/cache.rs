@@ -346,9 +346,9 @@ impl FrameCache {
     }
 
     fn text_entry(&mut self, text: &str, format: &c::TextFormat, size: (f32, f32))
-        -> canvas_core::Result<&mut TextEntry>
+        -> windows_core::Result<&mut TextEntry>
     {
-        use canvas_core::Interface as _;
+        use windows_core::Interface as _;
         let mut hasher = DefaultHasher::new();
         text.hash(&mut hasher);
         let key = TextKey {
@@ -394,7 +394,7 @@ impl FrameCache {
     }
 
     pub fn text_layout(&mut self, text: &str, format: &c::TextFormat, size: (f32, f32))
-        -> canvas_core::Result<c::TextLayout>
+        -> windows_core::Result<c::TextLayout>
     {
         Ok(self.text_entry(text, format, size)?.layout.clone())
     }
@@ -429,7 +429,7 @@ impl FrameCache {
     // Deduplicate solid brushes by color. At capacity, recolor only an idle LRU
     // brush (strong_count == 1) so live brushes in the current pass never change.
     pub fn brush(&mut self, session: &c::DrawingSession<'_>, color: c::ColorF)
-        -> canvas_core::Result<Rc<c::Brush>>
+        -> windows_core::Result<Rc<c::Brush>>
     {
         if let Some(index) = self.brushes.iter().position(|(cached, _)| *cached == color) {
             let entry = self.brushes.remove(index).unwrap();
@@ -456,7 +456,7 @@ impl FrameCache {
     // Only immutable icon formats are passed here. Retain the format itself so
     // a released COM pointer cannot be recycled into a false cache hit.
     pub fn icon(&mut self, text: &str, format: &c::TextFormat, size: (f32, f32))
-        -> canvas_core::Result<(c::TextLayout, f32)>
+        -> windows_core::Result<(c::TextLayout, f32)>
     {
         if let Some(index) = self.icons.iter().position(|entry|
             entry.text == text && entry.format.raw() == format.raw() && entry.size == size)

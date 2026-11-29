@@ -29,7 +29,7 @@ pub enum FolderMenuResult {
 struct NewClient(Rc<RefCell<Option<PathBuf>>>);
 impl INewMenuClient_Impl for NewClient_Impl {
     fn IncludeItems(&self) -> Result<i32> {
-        Ok(NMCII_ITEMS.0 | NMCII_FOLDERS.0)
+        Ok(NMCII_ITEMS | NMCII_FOLDERS)
     }
     fn SelectAndEditItem(&self, pidl: *const Common::ITEMIDLIST, _: i32) -> Result<()> {
         unsafe {
@@ -91,12 +91,12 @@ pub fn show_folder_menu(owner: HWND, path: &Path, point: POINT) -> Result<Folder
     let created = Rc::new(RefCell::new(None));
     let site: INewMenuClient = NewClient(Rc::clone(&created)).into();
     let site_binding = context.cast::<IObjectWithSite>().ok().and_then(|with_site| {
-        unsafe { with_site.SetSite(&site) }.ok()?;
+        unsafe { with_site.SetSite(&site) }.ok().ok()?;
         Some(MenuSite(with_site))
     });
     let theme = luciddesk_menu::apply_scoped_theme(owner.0);
     unsafe {
-        let menu = Menu(CreatePopupMenu()?);
+        let menu = Menu(windows::checked::create_popup_menu()?);
         context
             .QueryContextMenu(
                 menu.0,
@@ -116,7 +116,7 @@ pub fn show_folder_menu(owner: HWND, path: &Path, point: POINT) -> Result<Folder
         );
         let chosen = TrackPopupMenuEx(
             menu.0,
-            (TPM_RETURNCMD | TPM_RIGHTBUTTON).0,
+            TPM_RETURNCMD | TPM_RIGHTBUTTON,
             point.x,
             point.y,
             owner,
@@ -134,7 +134,7 @@ pub fn show_folder_menu(owner: HWND, path: &Path, point: POINT) -> Result<Folder
         let directory = HSTRING::from(path.as_os_str());
         command.lpDirectoryW = PCWSTR(directory.as_ptr());
         let invoked = context.InvokeCommand((&raw const command).cast());
-        if !crate::file_command::command_completed(invoked)? {
+        if !crate::file_command::command_completed(invoked.ok())? {
             return Ok(FolderMenuResult::Cancelled);
         }
         drop(site_binding);
@@ -179,7 +179,7 @@ mod tests {
         let _sta = crate::ShellApartment::initialize_sta().unwrap();
         let root = std::env::temp_dir();
         let context = background_context(HWND::default(), &root).unwrap();
-        let menu = Menu(unsafe { CreatePopupMenu().unwrap() });
+        let menu = Menu(windows::checked::create_popup_menu().unwrap());
         unsafe {
             context
                 .QueryContextMenu(menu.0, 0, 1, 0x7fff, CMF_NORMAL)
