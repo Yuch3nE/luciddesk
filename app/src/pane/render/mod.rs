@@ -174,6 +174,7 @@ impl Renderer {
             &highlights,
             native,
             dark,
+            0.0,
         )?;
         bitmap.as_ref().unwrap().pixels()
     }
@@ -188,6 +189,7 @@ impl Renderer {
         highlights: &[f32],
         native: bool,
         dark: bool,
+        inset: f32,
     ) -> Result<()> {
         canvas::draw_cached(target, scale, &self.frame_cache, |target| {
             use luciddesk_window::control_style::{self as style, Palette};
@@ -202,12 +204,35 @@ impl Renderer {
                 canvas_result(target.cached_solid_brush(rgba(palette.divider())))?;
             target.clear(ColorF::new(0.0, 0.0, 0.0, 0.0));
             let width = width as f32 / scale;
+            let height = height as f32 / scale;
+            let offset = target.translated(inset, inset);
+            if inset > 0.0 {
+                let ink = canvas_result(target.cached_solid_brush(ColorF::new(0.0, 0.0, 0.0, 1.0)))?;
+                let bands = 14;
+                // Leave the center transparent so the shadow cannot darken the material.
+                for band in 0..bands {
+                    let spread = band as f32 + 0.5;
+                    let drop = 0.2 * band as f32;
+                    let radius = super::menu::CORNER_RADIUS + 0.5 + spread;
+                    let falloff = 1.0 - band as f32 / bands as f32;
+                    let outline = RoundedRect {
+                        rect: Rect::from_xywh(
+                            -spread, drop - spread, width + 2.0 * spread, height + 2.0 * spread,
+                        ),
+                        radius_x: radius,
+                        radius_y: radius,
+                    };
+                    canvas::with_brush_opacity(&ink, 0.26 * falloff.powi(3), || {
+                        target.draw_rounded_rect(&outline, &*ink, 1.0);
+                    });
+                }
+            }
             if !native {
                 let background =
                     canvas_result(target.cached_solid_brush(rgba(Palette::rgba(palette.flyout, 1.0))))?;
                 target.fill_rounded_rect(
                     &RoundedRect {
-                        rect: Rect::from_xywh(0.0, 0.0, width, height as f32 / scale),
+                        rect: Rect::from_xywh(0.0, 0.0, width, height),
                         radius_x: super::menu::CORNER_RADIUS + 0.5,
                         radius_y: super::menu::CORNER_RADIUS + 0.5,
                     },
@@ -216,7 +241,7 @@ impl Renderer {
             }
             target.draw_rounded_rect(
                 &RoundedRect {
-                    rect: Rect::from_xywh(0.5, 0.5, width - 1.0, height as f32 / scale - 1.0),
+                    rect: Rect::from_xywh(0.5, 0.5, width - 1.0, height - 1.0),
                     radius_x: super::menu::CORNER_RADIUS,
                     radius_y: super::menu::CORNER_RADIUS,
                 },
@@ -300,6 +325,7 @@ impl Renderer {
                     );
                 }
             }
+            drop(offset);
             target.finish()
         })
     }

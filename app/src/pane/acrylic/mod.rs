@@ -66,6 +66,7 @@ pub struct Acrylic {
     animations_override: std::cell::Cell<Option<bool>>,
     material_initialized: std::cell::Cell<bool>,
     rounded_clip: Option<(CompositionRoundedRectangleGeometry, (u32, u32, f32))>,
+    material_container: Option<ContainerVisual>,
     content: Option<windows::UI::Composition::SpriteVisual>,
 }
 
@@ -168,11 +169,12 @@ impl Acrylic {
             animations_override: std::cell::Cell::new(Some(false)),
             material_initialized: std::cell::Cell::new(false),
             rounded_clip: None,
+            material_container: None,
             content: None,
         })
     }
 
-    pub fn round_corners(&mut self, width: u32, height: u32, radius: f32) -> Result<()> {
+    pub fn round_corners(&mut self, width: u32, height: u32, radius: f32, inset: u32) -> Result<()> {
         let bounds = (width, height, radius);
         if self
             .rounded_clip
@@ -186,20 +188,37 @@ impl Acrylic {
         } else {
             self.runtime.compositor.CreateRoundedRectangleGeometry()?
         };
-        geometry.SetSize(Vector2 {
+        let size = Vector2 {
             x: width as f32,
             y: height as f32,
-        })?;
+        };
+        geometry.SetSize(size)?;
         geometry.SetCornerRadius(Vector2 {
             x: radius,
             y: radius,
         })?;
+        if inset != 0 && self.material_container.is_none() {
+            // Keep the menu's drawn shadow outside the clip applied to its material.
+            let material = self.runtime.compositor.CreateContainerVisual()?;
+            material.SetOffset(windows_numerics::Vector3::new(inset as f32, inset as f32, 0.0))?;
+            let children = self.root.Children()?;
+            children.Remove(&self.backdrop)?;
+            children.Remove(&self.tint)?;
+            material.Children()?.InsertAtBottom(&self.backdrop)?;
+            material.Children()?.InsertAtTop(&self.tint)?;
+            children.InsertAtBottom(&material)?;
+            self.material_container = Some(material);
+        }
+        let clipped = self.material_container.as_ref().unwrap_or(&self.root);
+        if self.material_container.is_some() {
+            clipped.SetSize(size)?;
+        }
         if self.rounded_clip.is_none() {
             let clip = self
                 .runtime
                 .compositor
                 .CreateGeometricClipWithGeometry(&geometry)?;
-            self.root.SetClip(&clip)?;
+            clipped.SetClip(&clip)?;
         }
         self.rounded_clip = Some((geometry, bounds));
         Ok(())

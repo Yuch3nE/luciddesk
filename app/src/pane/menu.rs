@@ -80,6 +80,7 @@ impl Entry {
 
 pub const ROW_HEIGHT: f32 = super::control_style::HEIGHT;
 pub(super) const CORNER_RADIUS: f32 = 8.0;
+const SHADOW_INSET: f32 = 18.0;
 pub fn row_top(rows: &[Entry], index: usize) -> f32 {
     4.0 + rows[..index]
         .iter()
@@ -424,6 +425,11 @@ fn show_level(
         let top = anchor.y.clamp(work.top, (work.bottom - height).max(work.top));
         (left, top, width, height)
     };
+    let inset = if picker.is_none() { (SHADOW_INSET * scale).ceil() as i32 } else { 0 };
+    let frame_left = left - inset;
+    let frame_top = top - inset;
+    let frame_width = width + 2 * inset;
+    let frame_height = height + 2 * inset;
     let done = Rc::new(Cell::new(false));
     let command = Rc::new(Cell::new(0));
     let done_handler = Rc::clone(&done);
@@ -455,7 +461,7 @@ fn show_level(
     let window = windows_window::Window::new(crate::i18n::text("ui-group-menu"))
         .style(WS_POPUP)
         .ex_style(WS_EX_TOOLWINDOW | WS_EX_NOREDIRECTIONBITMAP | WS_EX_TOPMOST | WS_EX_NOACTIVATE)
-        .size(width, height)
+        .size(frame_width, frame_height)
         .on_message(move |raw, message, wparam, lparam| {
             let hwnd = raw.cast();
             if message == POPUP_OPACITY {
@@ -477,6 +483,12 @@ fn show_level(
             }
             let mut activate = None;
             match message {
+                WM_NCHITTEST if inset != 0 => {
+                    let x = i32::from((lparam as u16).cast_signed());
+                    let y = i32::from(((lparam >> 16) as u16).cast_signed());
+                    let inside = (left..left + width).contains(&x) && (top..top + height).contains(&y);
+                    return Some(if inside { HTCLIENT as isize } else { HTTRANSPARENT as isize });
+                }
                 WM_SETTINGCHANGE | WM_THEMECHANGED | WM_POWERBROADCAST | super::composition::SYSTEM_EFFECTS_CHANGED => {
                     if let Some(surface) = &surface { surface.effects_changed(); }
                     unsafe { InvalidateRect(hwnd, std::ptr::null(), 0); }
@@ -499,16 +511,19 @@ fn show_level(
                     }
                     let result = (|| -> windows::core::Result<()> {
                         if surface.is_none() {
-                            let mut value = Surface::new_flyout(
-                                windows::Win32::Foundation::HWND(hwnd),
-                                if fade_finished { 1.0 } else { 0.0 },
-                            )?;
-                            value.theme(windows::Win32::Foundation::HWND(hwnd), dark);
+                            let hwnd = windows::Win32::Foundation::HWND(hwnd);
+                            let initial_opacity = if fade_finished { 1.0 } else { 0.0 };
+                            let mut value = if inset == 0 {
+                                Surface::new_flyout(hwnd, initial_opacity)?
+                            } else {
+                                Surface::new_menu(hwnd, initial_opacity, inset as u32)?
+                            };
+                            value.theme(hwnd, dark);
                             surface = Some(value);
                         }
                         let value = surface.as_mut().unwrap();
                         value.material(windows::Win32::Foundation::HWND(hwnd), backdrop)?;
-                        let Some(target) = value.try_begin_frame(width as u32, height as u32)?
+                        let Some(target) = value.try_begin_frame(frame_width as u32, frame_height as u32)?
                         else {
                             return Ok(());
                         };
@@ -547,6 +562,7 @@ fn show_level(
                             &highlights,
                             value.native,
                             dark,
+                            inset as f32 / scale,
                         )?; }
                         value.end_frame()?;
                         // Start after the first frame is ready: device creation and
@@ -583,8 +599,8 @@ fn show_level(
                     return Some(0);
                 }
                 WM_MOUSEMOVE | WM_LBUTTONDOWN | WM_LBUTTONUP => {
-                    let x = f32::from((lparam as u16).cast_signed()) / scale;
-                    let y = f32::from(((lparam >> 16) as u16).cast_signed()) / scale;
+                    let x = (i32::from((lparam as u16).cast_signed()) - inset) as f32 / scale;
+                    let y = (i32::from(((lparam >> 16) as u16).cast_signed()) - inset) as f32 / scale;
                     if picker.is_some() && message == WM_MOUSEMOVE {
                         let current = POINT { x: left + (x * scale).round() as i32, y: top + (y * scale).round() as i32 };
                         if current.x == pointer.x && current.y == pointer.y { return Some(0); }
@@ -768,13 +784,15 @@ fn show_level(
         SetWindowLongPtrW(hwnd, GWLP_HWNDPARENT, owner as isize);
         // Prepare the complete first frame while the popup is still hidden.
         // Neither the content target nor the material starts at full opacity.
-        SetWindowPos(hwnd, HWND_TOPMOST, left, top, width, height, SWP_NOACTIVATE | SWP_NOOWNERZORDER);
-        super::window::round_flyout(hwnd, width, height, CORNER_RADIUS, scale);
+        SetWindowPos(hwnd, HWND_TOPMOST, frame_left, frame_top, frame_width, frame_height, SWP_NOACTIVATE | SWP_NOOWNERZORDER);
+        if inset == 0 {
+            super::window::round_flyout(hwnd, width, height, CORNER_RADIUS, scale);
+        }
         SendMessageW(hwnd, WM_PAINT, 0, 0);
         if done.get() {
             return 0;
         }
-        SetWindowPos(hwnd, HWND_TOPMOST, left, top, width, height, SWP_SHOWWINDOW | SWP_NOOWNERZORDER);
+        SetWindowPos(hwnd, HWND_TOPMOST, frame_left, frame_top, frame_width, frame_height, SWP_SHOWWINDOW | SWP_NOOWNERZORDER);
         SetForegroundWindow(hwnd);
         SetFocus(hwnd);
         if animate {
@@ -1067,7 +1085,7 @@ mod tests {
                     let mut title = [0u16; 64];
                     let length = GetWindowTextW(hwnd, title.as_mut_ptr(), 64);
                     if GetWindow(hwnd, GW_OWNER) == pair.0
-                        && String::from_utf16_lossy(&title[..length as usize]) == "面板菜单" {
+                        && String::from_utf16_lossy(&title[..length as usize]) == crate::i18n::text("ui-group-menu") {
                         pair.1 = hwnd;
                     }
                 }
@@ -1102,14 +1120,21 @@ mod tests {
                             PostMessageW(root, WM_CLOSE, 0, 0);
                             return Some(0);
                         }
-                        if step == 0 && root != raw.cast() {
+                        if step == 0 && !root.is_null() {
+                            let scale = GetDpiForWindow(root).max(96) as f32 / 96.0;
+                            let inset = (SHADOW_INSET * scale).ceil() as i32;
+                            let mut frame = RECT::default();
+                            assert_ne!(GetWindowRect(root, &raw mut frame), 0);
+                            let point = |x: i32, y: i32| (x as u16 as isize) | ((y as u16 as isize) << 16);
+                            let middle = (frame.top + frame.bottom) / 2;
+                            assert_eq!(SendMessageW(root, WM_NCHITTEST, 0, point(frame.left + 1, middle)), HTTRANSPARENT as isize);
+                            assert_eq!(SendMessageW(root, WM_NCHITTEST, 0, point(frame.left + inset + 12, middle)), HTCLIENT as isize);
                             if keyboard {
                                 PostMessageW(root, WM_KEYDOWN, VK_DOWN as usize, 0);
                                 PostMessageW(root, WM_KEYDOWN, VK_RIGHT as usize, 0);
                             } else {
-                                let scale = GetDpiForWindow(root).max(96) as f32 / 96.0;
-                                let p = (16.0 * scale) as isize;
-                                PostMessageW(root, WM_MOUSEMOVE, 0, (p << 16) | p);
+                                let p = (16.0 * scale).round() as i32 + inset;
+                                PostMessageW(root, WM_MOUSEMOVE, 0, point(p, p));
                             }
                             observed.set(1);
                         } else if step == 1 && popup != root {
