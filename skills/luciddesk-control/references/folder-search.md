@@ -14,6 +14,10 @@ Preview mutations with `--dry-run --json`, apply the reviewed token, then verify
 
 For per-pane icon-only mode and icon size, use `pane.update` when `capabilities.pane_display` supports them; see [Change one pane](desktop-layout.md#change-one-pane). `folder.update` changes the saved mapping/view/sort preferences. Query returned `runtime` preferences; column widths use name/modified/type/size order and sum to 1, while sort indices use name=0, type=1, modified=2, size=3. Name stays visible. Pane options, geometry and removal apply; removing a mapping does not delete its directory.
 
+## Page through a large directory
+
+When `capabilities.folder_pagination` is present, use `folder get --id 1 --limit 100 --json`. Check `available`, `loading` and `error` before reading `items`. Pass `data.page.next_cursor` unchanged to `folder get --id 1 --cursor CURSOR --json` until it is null. `--limit` is an upper bound and long paths can lead to shorter pages. Reuse the same pane and workspace. On `CONFLICT`, start a new first page and discard any partial listing from the previous snapshot. File types come from the loaded snapshot and may be empty. Without paging flags the original full snapshot is returned.
+
 ## Refresh or navigate
 
 - Refresh: preview/apply `folder refresh --id 1 --dry-run --json` once, then poll `folder get` within a deadline until ready and error-free at the intended path.

@@ -4,6 +4,7 @@ pub(super) fn summary(topic: &str) -> &'static str {
         "" => "Inspect your desktop, preview a plan, then apply and verify it.",
         "pane" => "Create, configure, resize, arrange and sort panes",
         "item" => "Assign, release and reorder desktop items",
+        "organize" => "Preview the app's one-click desktop organization",
         "folder" => "Manage mapped folders, navigation and content sizing",
         "search" => "Query Everything and browse asynchronous results",
         "tab" => "Merge, select, reorder and detach pane tabs",
@@ -32,6 +33,7 @@ pub(super) fn summary(topic: &str) -> &'static str {
         "folder.get" => "Read a folder pane's loaded snapshot and status",
         "search.get" => "Read a search pane's query, results and loading state",
         "item.list" => "List desktop items, optionally filtered by pane or unassigned status",
+        "organize.preview" => "Read one-click organization matches, grouped by target pane, and skipped icons",
         "plan.preview" => "Validate a plan without saving; return its diff and apply token",
         "plan.apply" => "Apply a preview token; retain the request ID for recovery",
         "request.get" => "Read the receipt for an earlier request in this app instance",
@@ -93,12 +95,15 @@ pub(super) fn examples(topic: &str, mutation: bool) -> Vec<String> {
         "tab.merge" => "--id 1 --into 2",
         "item.assign" | "item.reorder" => "--id 1 --ids ITEM_A,ITEM_B",
         "item.release" => "--ids ITEM_A,ITEM_B",
-        "pane.get" | "folder.get" | "search.get" => "--id 1",
+        "pane.get" | "search.get" => "--id 1",
+        "folder.get" => return ["--id 1", "--id 1 --limit 100", "--id 1 --cursor NEXT_CURSOR"]
+            .map(|args| format!("luciddesk-cli folder get {args} --json")).into(),
         "item.list" => "--unassigned",
         "request.get" => "--id ORIGINAL_REQUEST_ID",
         "plan.preview" => "--input plan.json",
         "plan.apply" => "--token PREVIEW_TOKEN --request-id ORIGINAL_REQUEST_ID",
-        "settings.update" => "--input settings.json",
+        "settings.update" => return ["settings.json", "classification.json"]
+            .map(|path| format!("luciddesk-cli settings update --input {path} --dry-run --json")).into(),
         _ if mutation => "--input operation.json",
         _ => "",
     };

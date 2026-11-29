@@ -12,6 +12,8 @@ FILTERS = (
     "pane::free_layout::tests::",
     "pane::drag_drop::target::tests::",
     "pane::control::plans::tests::",
+    "pane::control::folders::tests::",
+    "pane::control::organize::tests::",
     "pane::control::content_layout::tests::",
     "pane::control::geometry::tests::",
     "pane::window::scheduling::tests::",
@@ -23,6 +25,7 @@ FILTERS = (
 )
 BATCHED_FILTERS = (
     "pane::control::geometry::tests::",
+    "pane::control::organize::tests::",
     "pane::window::scheduling::tests::",
     "pane::label::cache_tests::",
 )

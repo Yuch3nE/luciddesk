@@ -58,6 +58,13 @@ enum Patch {
 }
 
 impl Source {
+    fn set_sort(&mut self, order: (u8, bool)) {
+        self.sort = order;
+        if sort_items(&mut self.items, order) {
+            self.content_revision = next_content_revision();
+        }
+    }
+
     fn request_types(&self) {
         use std::sync::atomic::Ordering;
         if self.loading || self.worker_stopped || !self.request.active.load(Ordering::Acquire) {
@@ -864,7 +871,7 @@ pub(super) fn apply_saved_preferences(state: &mut PaneApp, id: PanelId) -> Resul
     let order=(preferences.sort_column,preferences.descending);
     let source=state.folders.get_mut(&id).ok_or("folder source unavailable")?;
     let changed=source.sort!=order;
-    if changed {source.sort=order;sort_items(&mut source.items,order);}
+    if changed {source.set_sort(order);}
     if let Some(view)=state.views.iter().find(|v|v.id==id) {
         let mut model=view.model.borrow_mut();
         let path_changed=model.folder.as_ref()!=Some(&source.path);
@@ -896,9 +903,8 @@ pub(super) fn set_sort(state: &mut PaneApp, id: PanelId, order: (u8, bool)) -> R
             &format!("{}:{}", order.0, if order.1 { "desc" } else { "asc" }),
         )
         .map_err(|e| e.to_string())?;
-    source.sort = order;
+    source.set_sort(order);
     state.sorting.orders.borrow_mut().insert(id, order);
-    sort_items(&mut source.items, order);
     if order.0 == 1 { source.request_types(); }
     if let Some(view) = state.views.iter().find(|view| view.id == id) {
         view.model.borrow_mut().scroll = 0;

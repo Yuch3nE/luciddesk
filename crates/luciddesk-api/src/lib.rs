@@ -8,6 +8,8 @@ pub mod transport;
 pub use plan::{IconSize, SnapSide, SnapAlign, Context, Operation, Plan, SettingValue, FolderColumn};
 pub const VERSION: u32 = 1;
 pub const MAX_FRAME: usize = 4 * 1024 * 1024;
+pub const MAX_FOLDER_PAGE_LIMIT: u16 = 500;
+pub const MAX_FOLDER_CURSOR_LENGTH: usize = 128;
 pub const COMMANDS: &[&str] = &[
     "status",
     "capabilities",
@@ -18,6 +20,7 @@ pub const COMMANDS: &[&str] = &[
     "backup.list",
     "monitor.list",
     "folder.get",
+    "organize.preview",
     "search.get",
     "pane.list",
     "pane.get",
@@ -64,6 +67,15 @@ pub const OPERATIONS: &[&str] = &[
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+pub struct FolderPage {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub limit: Option<u16>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cursor: Option<String>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Request {
     pub protocol_version: u32,
     pub request_id: String,
@@ -80,6 +92,8 @@ pub struct Request {
     pub plan: Option<Plan>,
     #[serde(default)]
     pub token: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub folder_page: Option<FolderPage>,
 }
 impl Request {
     pub fn validate(&self) -> Result<(), &'static str> {
@@ -88,6 +102,17 @@ impl Request {
         }
         if !COMMANDS.contains(&self.command.as_str()) {
             return Err("unsupported command");
+        }
+        if let Some(page) = &self.folder_page {
+            if self.command != "folder.get" || (page.limit.is_none() && page.cursor.is_none()) {
+                return Err("folder pagination requires folder get and --limit or --cursor");
+            }
+            if page.limit.is_some_and(|limit| !(1..=MAX_FOLDER_PAGE_LIMIT).contains(&limit)) {
+                return Err("folder page limit must be 1..500");
+            }
+            if page.cursor.as_ref().is_some_and(|cursor| cursor.is_empty() || cursor.len() > MAX_FOLDER_CURSOR_LENGTH) {
+                return Err("invalid folder page cursor");
+            }
         }
         if matches!(self.command.as_str(), "pane.get" | "folder.get" | "search.get" | "request.get") != self.id.is_some() {
             return Err("--id is required for pane get, folder get, search get or request get");
@@ -215,6 +240,7 @@ pub fn request_id() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
     #[test]
     fn advertised_schema_and_operation_fixtures_match_protocol() {
         use std::collections::BTreeSet;
@@ -252,5 +278,26 @@ mod tests {
             )
             .is_err()
         );
+    }
+
+    #[test]
+    fn folder_paging_is_an_optional_v1_extension() {
+        let legacy = json!({"protocol_version":1,"request_id":"pager","command":"folder.get",
+            "id":"1","pane":null,"unassigned":false,"data_dir":null,"plan":null,"token":null});
+        let original: Request = serde_json::from_value(legacy.clone()).unwrap();
+        assert!(original.validate().is_ok());
+        assert_eq!(serde_json::to_value(original).unwrap(), legacy);
+        for (payload, valid) in [(json!({"limit":25}), true), (json!({"cursor":"saved"}), true),
+            (json!({"limit":25,"cursor":"saved"}), true), (json!({}), false),
+            (json!({"limit":0}), false), (json!({"limit":501}), false), (json!({"cursor":""}), false),
+            (json!({"cursor":"x".repeat(129)}), false)] {
+            let mut request = legacy.clone();
+            request["folder_page"] = payload;
+            let request: Request = serde_json::from_value(request).unwrap();
+            assert_eq!(request.validate().is_ok(), valid, "{request:?}");
+        }
+        let request: Request = serde_json::from_value(json!({"protocol_version":1,"request_id":"pager",
+            "command":"organize.preview","folder_page":{"limit":100}})).unwrap();
+        assert!(request.validate().is_err());
     }
 }

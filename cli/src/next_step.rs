@@ -77,6 +77,12 @@ pub(super) fn attach(response: &mut Response, request: &Request, timeout: Durati
             {
                 json!({"action":"query_receipt", "args":query(), "automatic_retry":false})
             }
+            "CONFLICT" if request.command == "folder.get" && request.folder_page.is_some() => {
+                let id = request.id.as_deref().unwrap();
+                let limit = request.folder_page.as_ref().and_then(|page| page.limit).unwrap_or(100).to_string();
+                json!({"action":"restart_folder_listing", "automatic_retry":false,
+                    "args":args(request, timeout, &["folder", "get", "--id", id, "--limit", &limit])})
+            }
             "CONFLICT" | "PLAN_EXPIRED" => {
                 json!({"action":"refresh_and_preview", "args":inspect(), "automatic_retry":false})
             }
@@ -117,6 +123,18 @@ mod tests {
 
     fn options(command: &str) -> crate::Options {
         crate::parse(command.split_whitespace().map(OsString::from).collect()).unwrap()
+    }
+
+    #[test]
+    fn stale_folder_cursor_restarts_at_the_first_page() {
+        let opts = options("folder get --id 7 --cursor old --limit 25 --timeout-ms 4000");
+        let mut response = Response::failure("folder", "CONFLICT", "folder snapshot changed");
+        attach(&mut response, &opts.request, opts.timeout);
+        let step = &response.data.unwrap()["next_step"];
+        assert_eq!(step["action"], "restart_folder_listing");
+        assert_eq!(step["args"], json!(["folder", "get", "--id", "7", "--limit", "25",
+            "--json", "--protocol-version", "1", "--timeout-ms", "4000"]));
+        assert_eq!(step["automatic_retry"], false);
     }
 
     #[test]

@@ -1,5 +1,9 @@
 # Desktop organization and layout
 
+## Preview one-click organize
+
+If `capabilities --json` lists `organize.preview`, run `organize preview --json` to inspect the app's existing rules against its current desktop snapshot. Read `groups` by target pane and `skipped` for the reasons unmatched icons were left out. The preview is read-only and has no apply token. For explicitly requested changes, use the app's **Apply organize** workflow or prepare and review a separate CLI assignment plan for the requested items.
+
 ## Change one pane
 
 The display fields below are included in LucidDesk 0.23.0; use them only when `capabilities.pane_display` advertises the required fields.

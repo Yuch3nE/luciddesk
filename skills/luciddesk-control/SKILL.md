@@ -33,7 +33,7 @@ On `ACCESS_DENIED`, check access and Settings > General > Agent & CLI; do not by
 | Change one pane's view/icon size, organize icons, sort, fit/snap, or manage tabs | [Desktop and layout](references/desktop-layout.md) |
 | Map/navigate/fit a folder; search and page through results | [Folders and search](references/folder-search.md) |
 | Batch changes, submit a reviewed token, resolve pending/conflicting/uncertain results | [Plans and recovery](references/plans-and-recovery.md) |
-| Change defaults, appearance, fonts, back up/restore configuration, or configure login startup | [Settings and startup](references/settings-startup.md) |
+| Change defaults, appearance, fonts or automatic classification rules, back up/restore configuration, or configure login startup | [Settings and startup](references/settings-startup.md) |
 | Install/update this skill in an Agent environment | [Installation](references/installation.md) |
 
 Examples use illustrative IDs and paths. Replace them with queried values. Do not preload all references or repeatedly export the skill bundle.

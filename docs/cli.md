@@ -67,6 +67,7 @@ $result
 | 修改显示、排序与布局 | `pane update`、`pane sort`、`pane fit`、`pane snap` |
 | 合并或切换标签 | `tab merge`、`tab select` |
 | 浏览文件夹、搜索 | `folder get`、`folder navigate`、`search query` |
+| 查看一键整理结果 | `organize preview --json` |
 | 修改设置、登录自启 | `settings get/update`、`startup get/set` |
 | 创建、导出或恢复备份 | `backup list/create/export/restore` |
 | 查看某条命令的参数 | `help 资源 命令`，例如 `help backup export` |
@@ -132,6 +133,7 @@ CLI 主要面向 Agent。调用时应始终显式传 `--json`，按 JSON 字段�
 | `refresh_and_preview` | 工作区冲突或计划过期；先按 `args` 读取工作区，再重新生成计划 |
 | `inspect_state` | 回执未知、展示失败或已被覆盖；先检查当前工作区，不能直接重复修改 |
 | `read_help` | 参数错误；按 `args` 读取结构化帮助 |
+| `restart_folder_listing` | 文件夹快照已变化；按 `args` 从第一页重新读取 |
 | `start_matching_app` / `check_access_and_cli_setting` | 需要启动匹配主程序，或检查访问权限和 CLI 开关 |
 | `inspect_error` | 检查原始错误码及具体条件后决定下一步 |
 
@@ -152,6 +154,14 @@ CLI 主要面向 Agent。调用时应始终显式传 `--json`，按 JSON 字段�
 CLI 只连接本机当前用户会话中的应用。查询不会修改工作区；应用自己的自动备份等后台任务仍可能运行。
 
 需要从源码构建时，参阅[开发构建指南](https://github.com/Yuch3nE/luciddesk/blob/main/docs/development/build.md)。
+
+## 自动分类和一键整理
+
+先运行 `pane list --json` 查找目标桌面面板，再从 `settings get --json` 取得 `data.values` 中的 `desktop.classification`。该值是一个 JSON 字符串，含全局的 `enabled` 和按优先级排列的 `rules`。编辑时保留未涉及的规则和顺序，并将目标面板 ID 写为数字。全局开关只控制新增图标的自动整理。
+
+可通过 `help settings update --json` 读取 `data.classification_input_example`。将完整规则对象序列化为字符串，写入 UTF-8 JSON 文件的 `desktop.classification` 键。用 `settings update --input classification.json --dry-run --json` 预览，再检查 diff 和提交参数。具体匹配规则见 [自动分类](desktop-classification.md#规则与匹配机制)。
+
+如果 `capabilities --json` 的 `commands` 包含 `organize.preview`，运行 `organize preview --json` 可查看当前桌面快照的一键整理结果。`groups` 按目标面板列出图标及从 1 开始的规则编号，`skipped` 列出跳过项和机器可读的 `reason`。预览只读，无提交令牌，全局自动整理关闭时也可使用。
 
 ## 面板显示
 
@@ -280,6 +290,10 @@ $retryArgs = [string[]]$result.data.recovery.retry_args
 - `folder.create`：`ref`、`title`、绝对目录 `path`。目录必须存在；继承 GUI 的文件夹视图默认值。预览不启动文件夹工作线程，也不写默认设置。
 - `folder.update`：`pane_id`，以及至少一个 `path`、`list_view`、`sort_column`、`descending`、`column_widths`、`visible_columns`。排序列和可见列使用 `name/modified/type/size`；名称列必须可见。列宽按 `[name, modified, type, size]` 提供四个正比例，总和为 1。字段省略保持原值，null 无效。
 - `folder get --id ID --json`：返回根目录、当前浏览路径、保存偏好、窗口实际视图偏好、加载状态及当前文件快照。`loading:true` 表示异步加载尚未完成，文件列表可能仍是上一批结果。查询不强制扫描，也不写入数据库。
+
+如果 `capabilities --json` 返回 `folder_pagination`，大目录可用 `folder get --id ID --limit 100 --json` 分页读取。`data.page` 包含 `offset`、`limit`、`total` 和 `next_cursor`。把 `next_cursor` 原样传给同一面板的 `folder get --id ID --cursor CURSOR --json`，直到它为 `null`。`--limit` 取 1–500，是每页条目上限，长路径可能使一页返回更少条目。不传分页参数时沿用原有全量响应。
+
+分页只读取已经加载的快照和文件类型。先检查 `available`、`loading` 和 `error`，加载或不可用时返回空页。文件类型尚未加载时 `kind` 可以为空字符串；分页响应中的 `content_layout.required_height_dip` 为 `null`，需要测量时可用 `pane get`。快照修订变化（例如重扫、排序或类型更新）或应用重启后，旧游标会返回 `CONFLICT`，从第一页重新读取即可。
 
 以上写操作可以与普通面板操作组成同一计划，工作区、排序和列设置在同一个 SQLite 事务保存。文件夹面板的标题和窗口选项使用 `pane.update`，位置大小使用 `pane.geometry`，移除映射使用 `pane.remove`；移除只关闭面板，不删除目录内文件。桌面 `item.assign/release/reorder` 不适用于文件夹内容。
 

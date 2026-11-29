@@ -23,7 +23,7 @@ pub(super) fn error_args(args: &[OsString]) -> Value {
             "--json" | "--dry-run" | "--unassigned" | "--release-items" | "--help" | "-h" => {},
             flag if crate::shortcuts::flag(flag).is_some() || matches!(flag,
                 "--id" | "--pane" | "--data-dir" | "--timeout-ms" | "--protocol-version" |
-                "--input" | "--token" | "--request-id") => { args.next(); },
+                "--input" | "--token" | "--request-id" | "--limit" | "--cursor") => { args.next(); },
             flag if flag.starts_with('-') => break,
             word => words.push(word),
         }
@@ -77,7 +77,8 @@ fn document(topic: &str) -> Result<Value, String> {
     let arguments = match topic {
         "plan.preview" => " --input FILE|-",
         "plan.apply" => " --token TOKEN [--request-id ID]",
-        "pane.get" | "folder.get" | "search.get" | "request.get" => " --id ID",
+        "folder.get" => " --id ID [--limit N] [--cursor CURSOR]",
+        "pane.get" | "search.get" | "request.get" => " --id ID",
         "item.list" => " [--pane ID | --unassigned]",
         _ if mutation => " [--input FILE|-] [FIELD_FLAGS] [--dry-run]",
         _ if !children.is_empty() => " <command>",
@@ -149,9 +150,20 @@ fn document(topic: &str) -> Result<Value, String> {
         "pane.sort" => Some("One-time sort; defaults to name ascending. Specify --descending true for newest-first modified dates. Keeps arrangement mode; repacks using visible columns. Metadata reads run off the UI thread; previews wait up to --timeout-ms and apply the measured order without rereading files."),
         "pane.update" => Some("list_view, icon_only and icon_size (small/medium/large) affect only the named desktop or folder pane, including inactive tabs; list views retain these preferences without changing their appearance. They do not modify defaults for new panes. Desktop panes: auto_compact=true enables aligned compact packing; align_icons_to_grid=false disables compact packing and preserves free positions. Conflicting true/false is rejected. These two fields affect only the named pane, including in a tab group."),
         "item.position" => Some("Requires an existing member of an unlocked desktop pane with auto_compact=false. Aligned mode: column/row (0..10000), occupied cells rejected. Free mode: x/y (0..1000000), relative to pane content in DIP, overlap allowed. Do not mix coordinate types. Use item.assign first for another pane; other icons stay in place."),
+        "settings.update" => Some("For automatic classification, get desktop pane IDs from pane list. Read values[\"desktop.classification\"] with settings get. It is a JSON string containing the global enabled flag and the complete ordered rules array. Preserve unrelated rules and their priority, use numeric target_panel IDs, and pass the serialized object as the value of desktop.classification in a UTF-8 JSON map. Preview with --dry-run --json before applying."),
+        "organize.preview" => Some("Check that capabilities lists organize.preview and the desktop is connected. The response includes move_count, groups, skipped_count and stable skip reasons. It uses the app's current desktop snapshot and returns no apply token."),
+        "folder.get" => Some("If capabilities.folder_pagination is present, use --limit 1..500 to start paging. Continue with --cursor from data.page.next_cursor until it is null. The cursor carries the limit, which --limit can override. On CONFLICT, restart with --limit and no cursor. Paged queries return cached file types and do not request type discovery. Check available, loading and error before reading items."),
         _ => None,
     };
     if let Some(detail) = detail { doc["notes"].as_array_mut().unwrap().push(json!(detail)); }
+    if topic == "settings.update" {
+        doc["classification_input_example"] = json!({
+            "desktop.classification": json!({
+                "enabled":false,
+                "rules":[{"target_panel":1,"item_type":"file","extensions":["pdf"]}]
+            }).to_string()
+        });
+    }
     if topic == "plan.preview" {
         doc["input"] = json!("--input FILE|- contains a complete plan with protocol_version, base and operations; UTF-8 without BOM. FILE=- reads stdin.");
     }
@@ -164,11 +176,17 @@ fn document(topic: &str) -> Result<Value, String> {
         };
         let names = match topic {
             "item.list" => vec!["pane", "unassigned"],
+            "folder.get" => vec!["id", "limit", "cursor"],
             _ => required.clone(),
         };
         doc["fields"] = json!(names.iter().map(|name| json!({
             "name": name, "flags": [format!("--{name}")],
-            "schema": {"type": if *name == "unassigned" { "boolean" } else { "string" }},
+            "schema": match *name {
+                "unassigned" => json!({"type":"boolean"}),
+                "limit" => json!({"type":"integer","minimum":1,"maximum":luciddesk_api::MAX_FOLDER_PAGE_LIMIT}),
+                "cursor" => json!({"type":"string","minLength":1,"maxLength":luciddesk_api::MAX_FOLDER_CURSOR_LENGTH}),
+                _ => json!({"type":"string"}),
+            },
             "required": required.contains(name), "input_only": false,
             "flag_takes_value": *name != "unassigned",
         })).collect::<Vec<_>>());
@@ -334,6 +352,9 @@ pub(super) fn output(args: &[OsString]) -> Option<Result<String, String>> {
         if let Some(input) = doc["input"].as_str() {
             text.push_str(&format!("\nInput: {input}\n"));
         }
+        if let Some(example) = doc.get("classification_input_example") {
+            text.push_str(&format!("\nExample classification.json\n{}\n", serde_json::to_string_pretty(example).unwrap()));
+        }
         if let Some(fields) = doc["fields"].as_array() {
             let input_only: Vec<_> = fields.iter().filter(|field| field["input_only"] == true).collect();
             if !input_only.is_empty() {
@@ -358,6 +379,16 @@ mod tests {
     use super::*;
     fn args(s: &str) -> Vec<OsString> {
         s.split_whitespace().map(Into::into).collect()
+    }
+    #[test]
+    fn classification_help_example_parses_as_a_settings_update() {
+        let help = document("settings.update").unwrap();
+        let setting = serde_json::to_vec(&help["classification_input_example"]).unwrap();
+        let operation = crate::shortcuts::operation("settings.update", None, None, Default::default(), Some(setting)).unwrap();
+        let wire = serde_json::to_value(operation).unwrap();
+        let rules: Value = serde_json::from_str(wire["values"]["desktop.classification"].as_str().unwrap()).unwrap();
+        assert_eq!(rules["enabled"], false);
+        assert!(rules["rules"][0]["target_panel"].is_u64());
     }
     #[test]
     fn every_protocol_command_has_help_and_every_mutation_has_schema() {

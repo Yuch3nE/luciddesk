@@ -39,7 +39,7 @@ fn folder_count(w: &Workspace, id: PanelId, folders: &FolderSnapshots) -> Result
     }
     Ok(source.labels.len())
 }
-pub(in crate::pane::control) fn live_query(state: &PaneApp, id: PanelId) -> serde_json::Value {
+pub(in crate::pane::control) fn live_query(state: &PaneApp, id: PanelId, measure_height: bool) -> serde_json::Value {
     let panel = state.workspace.panel(id).unwrap();
     if panel.folder().is_none() {
         return query(&state.workspace, id);
@@ -55,8 +55,12 @@ pub(in crate::pane::control) fn live_query(state: &PaneApp, id: PanelId) -> serd
             .max(1.0) as usize
     };
     let rows = n.div_ceil(columns);
-    let height = content_height(&state.workspace, id, columns, &snapshots(state), None).ok();
-    json!({"supported":true,"ready":ready,"view":if panel.list_view(){"list"}else{"icons"},"item_count":n,"icon_columns":if panel.list_view(){serde_json::Value::Null}else{json!(columns)},"content_rows":rows,"current_path":source.map(|s|&s.path),"required_height_dip":if ready{json!(height)}else{serde_json::Value::Null},"gap_px":snap::gap_px()})
+    let height = if ready && measure_height {
+        content_height(&state.workspace, id, columns, &snapshots(state), None).ok()
+    } else {
+        None
+    };
+    json!({"supported":true,"ready":ready,"view":if panel.list_view(){"list"}else{"icons"},"item_count":n,"icon_columns":if panel.list_view(){serde_json::Value::Null}else{json!(columns)},"content_rows":rows,"current_path":source.map(|s|&s.path),"required_height_dip":height,"gap_px":snap::gap_px()})
 }
 
 pub(super) fn members(w: &Workspace, id: PanelId) -> Vec<PanelId> {

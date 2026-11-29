@@ -34,6 +34,7 @@ fn parse(args: Vec<OsString>) -> Result<Options, String> {
         data_dir: None,
         plan: None,
         token: None,
+        folder_page: None,
     };
     let mut json = false;
     let mut timeout = 10000;
@@ -41,6 +42,8 @@ fn parse(args: Vec<OsString>) -> Result<Options, String> {
     let mut input = None;
     let mut fields = std::collections::BTreeMap::new();
     let mut dry_run = false;
+    let mut page_limit = None;
+    let mut page_cursor = None;
     let mut args = args.into_iter();
     let mut seen = std::collections::HashSet::new();
     while let Some(raw) = args.next() {
@@ -62,6 +65,11 @@ fn parse(args: Vec<OsString>) -> Result<Options, String> {
                 fields.insert(key, value);
             }
             "--unassigned" => request.unassigned = true,
+            "--limit" => {
+                let value = option_value(&mut args, &arg)?;
+                page_limit = Some(value.parse().map_err(|_| "invalid folder page limit")?);
+            }
+            "--cursor" => page_cursor = Some(option_value(&mut args, &arg)?),
             "--id" | "--pane" | "--data-dir" | "--timeout-ms" | "--protocol-version"
             | "--input" | "--token" | "--request-id" => {
                 let value = option_value(&mut args, &arg)?;
@@ -94,6 +102,12 @@ fn parse(args: Vec<OsString>) -> Result<Options, String> {
         }
     }
     request.command = words.join(".");
+    if page_limit.is_some() || page_cursor.is_some() {
+        if request.command != "folder.get" {
+            return Err("--limit and --cursor require folder get".into());
+        }
+        request.folder_page = Some(luciddesk_api::FolderPage { limit: page_limit, cursor: page_cursor });
+    }
     let operation = if shortcuts::supported(&request.command) {
         if request.token.is_some() || request.unassigned {
             return Err("shortcut commands reject --token and --unassigned".into());
@@ -324,6 +338,24 @@ mod tests {
             "status --json --json",
         ] {
             assert!(parse(args(s)).is_err(), "{s}");
+        }
+    }
+
+    #[test]
+    fn folder_paging_flags_only_extend_the_requested_read() {
+        let original = parse(args("folder get --id 1 --json")).unwrap();
+        assert!(serde_json::to_value(original.request).unwrap().get("folder_page").is_none());
+        let first = parse(args("folder get --limit 25 --id 1 --json")).unwrap();
+        let first = first.request.folder_page.unwrap();
+        assert_eq!(first.limit, Some(25));
+        assert!(first.cursor.is_none());
+        let next = parse(args("folder get --id 1 --cursor app:1:2:25:25 --json")).unwrap();
+        assert_eq!(next.request.folder_page.unwrap().cursor.as_deref(), Some("app:1:2:25:25"));
+        assert!(parse(args("organize preview --json")).unwrap().operation.is_none());
+        for command in ["folder get --id 1 --limit 0", "folder get --id 1 --limit 501",
+                        "folder get --id 1 --cursor --json", "search get --id 1 --limit 25",
+                        "organize preview --cursor token", "organize preview --dry-run"] {
+            assert!(parse(args(command)).is_err(), "{command}");
         }
     }
 }

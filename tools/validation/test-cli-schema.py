@@ -31,4 +31,14 @@ for command in schema['$defs']['request']['properties']['command']['enum']:
     if command == 'plan.preview': request['plan']=dict(protocol_version=1,base=base,operations=[operations[0]])
     validator.validate(request)
     count += 1
+folder_request = dict(protocol_version=1, request_id='fixture', command='folder.get', id='1')
+for page, valid in [({'limit': 25}, True), ({'cursor': 'saved'}, True),
+                    ({'limit': 25, 'cursor': 'saved'}, True), ({}, False),
+                    ({'limit': 0}, False), ({'limit': 501}, False), ({'cursor': ''}, False),
+                    ({'cursor': 'x' * 129}, False), ({'extra': 1}, False)]:
+    assert validator.is_valid(dict(folder_request, folder_page=page)) == valid, page
+    count += 1
+assert not validator.is_valid(dict(protocol_version=1, request_id='fixture',
+                                   command='organize.preview', folder_page={'limit': 25}))
+count += 1
 print(f'Passed {count} schema fixtures across {len(operations)} operations')

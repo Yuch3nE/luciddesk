@@ -9,6 +9,7 @@ mod geometry;
 mod content_layout;
 mod tab_plan;
 mod folders;
+mod organize;
 mod transient;
 mod font_catalog;
 mod startup;
@@ -119,9 +120,20 @@ impl Snapshot {
             }
 
             "folder.get" => {
-                let id=PanelId::new(request.id.as_ref().unwrap().parse().unwrap());
-                match folders::query(state,id) {Ok(value)=>value,Err(error)=>return Response::failure(&request.request_id,"NOT_FOUND",error)}
+                let id = PanelId::new(request.id.as_ref().unwrap().parse().unwrap());
+                let result = match &request.folder_page {
+                    Some(page) => folders::query_page(state, id, &self.instance, page),
+                    None => folders::query(state, id).map_err(|error| ("NOT_FOUND", error)),
+                };
+                match result {
+                    Ok(value) => value,
+                    Err((code, error)) => return fail(code, &error),
+                }
             }
+            "organize.preview" => match organize::preview(state) {
+                Ok(value) => value,
+                Err(error) => return fail("CAPABILITY_UNAVAILABLE", &error),
+            },
 
             "settings.get" => {
                 let values = match state.store.settings() {
@@ -139,7 +151,7 @@ impl Snapshot {
                 json!({"application_version":env!("CARGO_PKG_VERSION"), "data_dir":directory, "desktop_connected":state.session.as_ref().is_some_and(hybrid::is_alive), "desktop_sync_status":hybrid::membership_status(state), "workspace_save_pending":hybrid::workspace_save_pending(state), "desktop_diagnostic":luciddesk_explorer::filter::desktop_filter_diagnostics(), "read_only":false})
             }
             "capabilities" => {
-                json!({"commands":luciddesk_api::COMMANDS,"protocol_version":1,"max_frame_bytes":luciddesk_api::MAX_FRAME,"writes":true,"plans":true,"concurrency_tokens":true,"plan_operations":luciddesk_api::OPERATIONS,"backup":{"operations":["create","export","restore"],"overwrite":false,"max_source_bytes":67108864,"restore_source":"frozen_at_preview"},"pane_geometry":true,"pane_sort_columns":["name","modified","type","size"],"pane_arrangement":true,"pane_display":{"kinds":["desktop","folder"],"fields":["list_view","icon_only","icon_size"],"icon_sizes":["small","medium","large"],"scope":"pane"},"item_position":true,"content_layout":{"kinds":["desktop","folder"],"arrange_anchor":"top_right","gap_px":snap::gap_px(),"icon_columns_min":1,"icon_columns_max":64},"item_ids":"opaque-instance-scoped","schema_version":1})
+                json!({"commands":luciddesk_api::COMMANDS,"protocol_version":1,"max_frame_bytes":luciddesk_api::MAX_FRAME,"writes":true,"plans":true,"concurrency_tokens":true,"plan_operations":luciddesk_api::OPERATIONS,"backup":{"operations":["create","export","restore"],"overwrite":false,"max_source_bytes":67108864,"restore_source":"frozen_at_preview"},"pane_geometry":true,"pane_sort_columns":["name","modified","type","size"],"pane_arrangement":true,"pane_display":{"kinds":["desktop","folder"],"fields":["list_view","icon_only","icon_size"],"icon_sizes":["small","medium","large"],"scope":"pane"},"item_position":true,"content_layout":{"kinds":["desktop","folder"],"arrange_anchor":"top_right","gap_px":snap::gap_px(),"icon_columns_min":1,"icon_columns_max":64},"folder_pagination":{"max_limit":luciddesk_api::MAX_FOLDER_PAGE_LIMIT},"item_ids":"opaque-instance-scoped","schema_version":1})
             }
             command => {
                 let pane_values: Vec<_> = state.workspace.panels().iter().map(|panel| {
@@ -147,7 +159,7 @@ impl Snapshot {
                         .or_else(|| state.workspace.tab_group(panel.id()).and_then(|g| state.views.iter().find(|v| v.id == g.active)).map(|v| v.model.borrow().collapsed));
                     json!({"id":panel.id().get().to_string(),"title":panel.title(),
                         "kind":if panel.is_monitor(){"monitor"} else if panel.is_search(){"search"} else if panel.folder().is_some(){"folder"} else {"desktop"},
-                        "content_layout":content_layout::live_query(state,panel.id()),"geometry":geometry::query(state,panel,&monitors),"window_bounds_px":geometry::window_bounds(state,panel.id()),"folder_path":panel.folder(),"locked":panel.locked(),"auto_hide":panel.auto_hide(),
+                        "content_layout":content_layout::live_query(state,panel.id(),true),"geometry":geometry::query(state,panel,&monitors),"window_bounds_px":geometry::window_bounds(state,panel.id()),"folder_path":panel.folder(),"locked":panel.locked(),"auto_hide":panel.auto_hide(),
                         "manual_collapsed":panel.collapsed(),"effective_collapsed":effective,
                         "list_view":panel.list_view(),"icon_only":panel.icon_display().icon_only,"icon_size":panel.icon_display().size.name(),"fixed_icon_positions":panel.fixed_grid(),"auto_compact":!panel.fixed_grid(),"align_icons_to_grid":!panel.free_layout(),"always_on_top":panel.always_on_top()})
                 }).collect();
@@ -430,15 +442,20 @@ mod tests {
             data_dir: None,
             plan: None,
             token: None,
+            folder_page: None,
         };
         for command in luciddesk_api::COMMANDS
             .iter()
-            .filter(|c| !matches!(**c, "plan.preview" | "plan.apply" | "request.get" | "folder.get" | "search.get"))
+            .filter(|c| !matches!(**c, "plan.preview" | "plan.apply" | "request.get" | "folder.get" | "search.get" | "organize.preview"))
         {
             request.command = (*command).into();
             request.id = (*command == "pane.get").then(|| "1".into());
             assert!(snapshot.respond(&mut state, &request).ok, "{command}");
         }
+        request.command = "organize.preview".into();
+        request.id = None;
+        let response = snapshot.respond(&mut state, &request);
+        assert_eq!(response.error.unwrap().code, "CAPABILITY_UNAVAILABLE");
         request.command = "settings.get".into();
         request.id = None;
         let settings = snapshot.respond(&mut state, &request).data.unwrap();
@@ -561,6 +578,7 @@ mod integration_tests {
                 data_dir: None,
                 plan: None,
                 token: None,
+                folder_page: None,
             };
             let mut client = luciddesk_api::transport::Client::at(&name);
             for _ in 0..2 {

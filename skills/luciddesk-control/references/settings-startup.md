@@ -2,7 +2,7 @@
 
 ## Choose scope before changing values
 
-Query `settings get --json`. `values` contains loaded TOML settings; `workspace_values` contains database preferences. Use only returned keys and their types. One `settings.update` must be the sole operation in its plan and cannot mix these two persistence domains. Omitted fields are preserved; disk edits not yet reloaded are not reflected in the query.
+Query `settings get --json`. `values` contains loaded TOML settings; `workspace_values` contains database preferences. Use returned keys and types or the first-time classification workflow below. One `settings.update` must be the sole operation in its plan and cannot mix these two persistence domains. Omitted fields are preserved; disk edits not yet reloaded are not reflected in the query.
 
 | User intent | Scope |
 | --- | --- |
@@ -27,6 +27,18 @@ Run `settings update --input settings.json --dry-run --json`, inspect the diff, 
 `cli.enabled:false` cuts off subsequent online verification and receipt queries. Use only when disabling control was requested; inspect the apply response and explain that re-enabling requires the Settings UI.
 
 Backup settings configure policy. For backup files and restoration use the workflow below. Change `diagnostics.level` only for requested diagnostics and restore its previous value when that diagnostic session ends.
+
+## Edit automatic classification rules
+
+Read `settings get --json` and `pane list --json`. In `data.values`, `desktop.classification` is a JSON string containing the global `enabled` flag and the complete ordered `rules` array. For a first-time configuration with no saved key, start with `{"enabled":false,"rules":[]}`. Parse the string once, make the requested changes, and preserve unrelated rules, their order, and the global switch. The first matching rule with a usable target wins. Use a current `kind:"desktop"` pane ID as a JSON integer in `target_panel`.
+
+For example, a UTF-8 input file with one PDF rule and automatic classification still off looks like this:
+
+```json
+{"desktop.classification":"{\"enabled\":false,\"rules\":[{\"target_panel\":1,\"item_type\":\"file\",\"extensions\":[\"pdf\"]}]}"}
+```
+
+Serialize the edited classification object to a string, then serialize the outer settings map. Run `settings update --input classification.json --dry-run --json`, inspect the full diff, apply its token and verify the saved rules. Use the global switch for new desktop icons. For existing icons, use the one-click organize preview described in [Desktop and layout](desktop-layout.md#preview-one-click-organize).
 
 ## Back up, export or restore configuration
 
