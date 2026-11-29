@@ -189,6 +189,7 @@ fn menu_sort_saves_once_and_preserves_other_panes() {
 fn changing_language_keeps_all_panel_windows_and_saved_panels() {
     use windows_sys::Win32::UI::WindowsAndMessaging::*;
     let _sta = crate::pane::test_support::apartment();
+    let _everything = everything_settings::everything_available_for_test();
     crate::i18n::with_locale(0, || {
         let state = Rc::new(RefCell::new(test_state()));
         create_view(&state, PanelId::new(1)).unwrap();
@@ -634,6 +635,7 @@ fn custom_icon_grid_previews_reflows_and_keeps_list_geometry() {
 #[test]
 fn search_pane_creation_and_close_preserve_desktop_membership() {
     let _apartment = crate::pane::test_support::apartment();
+    let _everything = everything_settings::everything_available_for_test();
     let state = Rc::new(RefCell::new(test_state()));
     state.borrow_mut().workspace.set_appearance(
         luciddesk_core::PanelTheme::Dark,
@@ -2382,6 +2384,7 @@ fn desktop_refresh_skips_unchanged_items_but_detects_label_position_and_image() 
 
 #[test]
 fn closing_search_preserves_open_settings_window() {
+    let _everything = everything_settings::everything_available_for_test();
     search_close_fixture(false);
 }
 

@@ -815,6 +815,7 @@ mod tests {
     #[test]
     fn suspended_desktop_preserves_membership_and_independent_panes() {
         let _sta = crate::pane::test_support::apartment();
+        let _everything = everything_settings::everything_available_for_test();
         let state = Rc::new(RefCell::new(super::super::tests::test_state()));
         create_view(&state, PanelId::new(1)).unwrap();
         handle(

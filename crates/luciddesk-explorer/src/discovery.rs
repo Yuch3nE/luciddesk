@@ -231,30 +231,40 @@ fn is_component_module(name: &str) -> bool {
 #[cfg(test)]
 mod component_tests {
     use super::*;
+    use std::{os::windows::ffi::OsStrExt, path::PathBuf};
     use windows_sys::Win32::{
-        Foundation::FreeLibrary,
+        Foundation::{FreeLibrary, HMODULE},
         System::{LibraryLoader::LoadLibraryExW, Threading::GetCurrentProcessId},
     };
 
+    struct MappedModule(HMODULE);
+
+    impl Drop for MappedModule {
+        fn drop(&mut self) {
+            unsafe { FreeLibrary(self.0) };
+        }
+    }
+
     #[test]
     fn mapped_component_blocks_attach_before_any_hook_is_installed() {
-        let dll = std::env::current_exe()
-            .unwrap()
-            .with_file_name("luciddesk_explorer.dll");
-        let legacy_dir = std::env::temp_dir().join(format!("luciddesk-component-{}", std::process::id()));
-        std::fs::create_dir_all(&legacy_dir).unwrap();
-        let legacy_dll = legacy_dir.join("luciddesk_desktop.dll");
-        std::fs::copy(&dll, &legacy_dll).unwrap();
-        // Exercise real module enumeration for both current and pre-rename installations.
-        for dll in [dll, legacy_dll.clone()] {
-            let path: Vec<u16> = dll
-                .to_string_lossy()
-                .encode_utf16()
-                .chain(Some(0))
-                .collect();
+        const DONT_RESOLVE_DLL_REFERENCES: u32 = 0x0000_0001;
+
+        let directory = tempfile::tempdir().unwrap();
+        let payload = PathBuf::from(std::env::var_os("SystemRoot").expect("Windows SystemRoot"))
+            .join("System32")
+            .join("version.dll");
+        // The guard checks the mapped module's filename. Map a PE image under
+        // both supported names without running any DLL initialization code.
+        for name in ["luciddesk_explorer.dll", "luciddesk_desktop.dll"] {
+            let dll = directory.path().join(name);
+            std::fs::copy(&payload, &dll).unwrap();
+            let path: Vec<u16> = dll.as_os_str().encode_wide().chain(Some(0)).collect();
             unsafe {
-                let module = LoadLibraryExW(path.as_ptr(), null_mut(), 0);
+                let module =
+                    LoadLibraryExW(path.as_ptr(), null_mut(), DONT_RESOLVE_DLL_REFERENCES);
                 assert!(!module.is_null(), "{}", std::io::Error::last_os_error());
+                let module = MappedModule(module);
+                assert!(!component_released_in(GetCurrentProcessId()).unwrap());
                 let window = windows_sys::Win32::UI::WindowsAndMessaging::CreateWindowExW(
                     0,
                     windows_sys::w!("STATIC"),
@@ -270,17 +280,14 @@ mod component_tests {
                     null_mut(),
                 );
                 assert!(!window.is_null());
-                assert!(!component_released_in(GetCurrentProcessId()).unwrap());
                 let result =
                     crate::filter::FilterSession::connect(window as isize, window as isize, &dll);
-                assert!(result.err().unwrap().contains("旧桌面组件尚未释放"));
                 windows_sys::Win32::UI::WindowsAndMessaging::DestroyWindow(window);
-                assert_ne!(FreeLibrary(module), 0);
+                assert!(result.err().unwrap().contains("旧桌面组件尚未释放"));
+                drop(module);
                 assert!(component_released_in(GetCurrentProcessId()).unwrap());
             }
         }
-        std::fs::remove_file(legacy_dll).unwrap();
-        std::fs::remove_dir(legacy_dir).unwrap();
     }
 
     #[test]

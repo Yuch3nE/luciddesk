@@ -58,6 +58,7 @@ mod search_lifecycle_tests {
     #[test]
     fn failed_search_window_can_be_enabled_again() {
         let _apartment = crate::pane::test_support::apartment();
+        let _everything = everything_settings::everything_available_for_test();
         let state = Rc::new(RefCell::new(crate::pane::tests::test_state()));
         state.borrow_mut().workspace.set_appearance(
             luciddesk_core::PanelTheme::Dark,

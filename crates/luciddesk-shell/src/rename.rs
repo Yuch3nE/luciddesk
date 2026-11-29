@@ -288,6 +288,17 @@ impl IFileOperationProgressSink_Impl for RenameResult_Impl {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::path::Path;
+
+    fn assert_destination(identity: &ShellIdentity, expected: &Path) {
+        let reported = identity.file_system_path().expect("renamed file path");
+        assert_eq!(reported.file_name(), expected.file_name());
+        assert_eq!(
+            std::fs::canonicalize(reported).unwrap(),
+            std::fs::canonicalize(expected).unwrap(),
+        );
+    }
+
     #[test]
     fn rename_callback_reports_explicit_cancellation() {
         let outcome = Rc::new(RefCell::new(None));
@@ -325,7 +336,7 @@ mod tests {
         std::fs::remove_file(&after).unwrap();
         std::fs::rename(&before, &after).unwrap();
         let entry = committed.entry(&old).unwrap();
-        assert_eq!(entry.identity.file_system_path(), Some(after.as_path()));
+        assert_destination(&entry.identity, &after);
         assert!(entry.identity.equivalent_to(&old));
         assert!(entry.attributes.file_system);
         assert_eq!(entry.attributes.filesystem_directory, Some(false));
@@ -395,16 +406,13 @@ mod tests {
         let renamed = rename_shell_item(HWND::default(), &identity, "新名字.txt")
             .unwrap()
             .unwrap();
-        assert_eq!(renamed.identity.file_system_path(), Some(after.as_path()));
+        assert_destination(&renamed.identity, &after);
         assert!(renamed.identity.equivalent_to(&identity));
         let again = rename_shell_item(HWND::default(), &renamed.identity, "再次改名.txt")
             .unwrap()
             .unwrap();
         let final_path = root.join("再次改名.txt");
-        assert_eq!(
-            again.identity.file_system_path(),
-            Some(final_path.as_path())
-        );
+        assert_destination(&again.identity, &final_path);
         assert!(!before.exists());
         assert_eq!(std::fs::read(&final_path).unwrap(), b"rename fixture");
         assert_eq!(

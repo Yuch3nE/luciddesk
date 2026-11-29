@@ -372,6 +372,7 @@ dependencies = [
  "luciddesk-menu",
  "luciddesk-winapi",
  "luciddesk-winapi-sys",
+ "tempfile",
  "windows-core 0.100.0",
 ]
 

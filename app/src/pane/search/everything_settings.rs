@@ -10,6 +10,10 @@ pub(in crate::pane) struct Settings {
 }
 static SETTINGS: LazyLock<RwLock<Settings>> = LazyLock::new(|| RwLock::new(Settings::default()));
 pub(in crate::pane) fn settings() -> Settings {
+    #[cfg(test)]
+    if let Some(value) = test_availability::current() {
+        return value;
+    }
     SETTINGS.read().unwrap().clone()
 }
 // Missing preferences leave search disabled until the user enables it.
@@ -85,6 +89,52 @@ pub(in crate::pane) fn browse(owner: isize) -> Result<Option<String>, String> {
         owner, "Everything", "Everything.exe", "search-program-picker-failed",
         crate::i18n::text("ui-select-everything-exe"),
     )
+}
+
+#[cfg(test)]
+pub(in crate::pane) use test_availability::everything_available_for_test;
+
+#[cfg(test)]
+mod test_availability {
+    use super::Settings;
+    use std::{cell::RefCell, marker::PhantomData, rc::Rc};
+
+    thread_local! {
+        static OVERRIDE: RefCell<Option<Settings>> = const { RefCell::new(None) };
+    }
+
+    pub(super) fn current() -> Option<Settings> {
+        OVERRIDE.with(|slot| slot.borrow().clone())
+    }
+
+    pub(in crate::pane) fn everything_available_for_test() -> impl Drop {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("Everything.exe");
+        // The window lifecycle tests only need the resolver's file check.
+        std::fs::write(&path, b"Everything availability fixture").unwrap();
+        let previous = OVERRIDE.with(|slot| {
+            slot.replace(Some(Settings {
+                path: path.into_os_string().into_string().unwrap(),
+            }))
+        });
+        Availability {
+            previous,
+            _directory: directory,
+            _thread_bound: PhantomData,
+        }
+    }
+
+    struct Availability {
+        previous: Option<Settings>,
+        _directory: tempfile::TempDir,
+        _thread_bound: PhantomData<Rc<()>>,
+    }
+
+    impl Drop for Availability {
+        fn drop(&mut self) {
+            OVERRIDE.with(|slot| slot.replace(self.previous.take()));
+        }
+    }
 }
 
 #[cfg(test)]
