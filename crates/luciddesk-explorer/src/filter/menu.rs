@@ -74,6 +74,13 @@ struct MenuCallbacks {
     invocation: lifecycle::Invocation,
     retired: Cell<bool>,
     classic: RefCell<Option<IContextMenu>>,
+    native_popup: RefCell<Option<luciddesk_menu::MenuFrame>>,
+}
+impl MenuCallbacks {
+    fn release_native_popup(&self) {
+        let frame = self.native_popup.borrow_mut().take();
+        drop(frame);
+    }
 }
 impl MenuHost {
     fn create(
@@ -246,6 +253,7 @@ impl MenuHost {
                 invocation,
                 retired: Cell::new(false),
                 classic: RefCell::new(None),
+                native_popup: RefCell::new(None),
             });
             let registered = Rc::into_raw(Rc::clone(&callbacks));
             if SetWindowSubclass(
@@ -336,12 +344,14 @@ impl MenuHost {
     }
     pub fn finish(&self, cancel: bool) -> Result<()> {
         if let Some(callbacks) = &self.callbacks {
-            if cancel {
+            let result = if cancel {
                 callbacks.retired.set(true);
-                if let Some(presenter) = &callbacks.presenter {
-                    presenter.close()?;
-                }
-            }
+                callbacks.presenter.as_ref().map_or(Ok(()), presenter::NativePresenter::close)
+            } else {
+                Ok(())
+            };
+            callbacks.release_native_popup();
+            result?;
             callbacks.busy.set(false);
         }
         Ok(())
@@ -393,6 +403,9 @@ impl Drop for MenuHost {
             // Close XAML while its Shell callback and windows are still alive.
             if let Some(presenter) = &self.presenter {
                 let _ = presenter.close();
+            }
+            if let Some(callbacks) = &self.callbacks {
+                callbacks.release_native_popup();
             }
             if let (Some(view), Some(callbacks)) = (&self.view, &self.callbacks)
                 && let Ok(hwnd) = view.GetWindow()
@@ -545,6 +558,10 @@ unsafe extern "system" fn menu_messages(
                         );
                     }
                     let site: IContextMenuSite = callbacks.view.cast()?;
+                    // The Shell can create a classic popup itself, including
+                    // after returning from this call for Show more options.
+                    let frame = luciddesk_menu::MenuFrame::follow_system_theme(hwnd);
+                    *callbacks.native_popup.borrow_mut() = frame;
                     site.DoContextMenuPopup(
                         &menu,
                         CMF_ITEMMENU | CMF_CANRENAME,
@@ -563,6 +580,7 @@ unsafe extern "system" fn menu_messages(
                 started.elapsed().as_micros().saturating_add(1) as usize as _,
             );
             if let Err(error) = result {
+                callbacks.release_native_popup();
                 callbacks.busy.set(false);
                 if !callbacks.invocation.cancelled() {
                     SetPropW(callbacks.desktop, super::MENU_ERROR, error.code().0 as u32 as usize as _);
@@ -655,11 +673,12 @@ mod fallback_tests {
     fn fallback_popup_matches_current_windows_theme() {
         unsafe {
             // Opt-in only: ordinal 135 has a different ABI before Windows 10 1903.
-            let _theme = std::env::var("LUCIDDESK_TEST_PRIOR_THEME").ok().map(|value| {
+            let prior = std::env::var("LUCIDDESK_TEST_PRIOR_THEME").ok().map(|value| {
                 let mode: i32 = value.parse().expect("expected ForceDark=2 or ForceLight=3");
                 assert!(matches!(mode, 2 | 3));
-                ProcessTheme::force(mode)
+                mode
             });
+            let process_theme = prior.map(|mode| (ProcessTheme::force(mode), mode));
             windows::Win32::System::Ole::OleInitialize(None).unwrap();
             let owner = CreateWindowExW(0, windows_sys::w!("STATIC"), windows_sys::w!("LucidDesk fallback theme test"),
                 WS_OVERLAPPEDWINDOW, 200, 200, 480, 320, null_mut(), null_mut(), null_mut(), std::ptr::null());
@@ -680,16 +699,40 @@ mod fallback_tests {
                 let result = classic::show(hwnd, &menu, context, &callbacks.classic, &callbacks.invocation);
                 KillTimer(hwnd, 0x4c505443);
                 result.unwrap();
-                POPUP_COLOR.get()
+                let direct = POPUP_COLOR.get();
+
+                // A native Shell view can create a classic popup after the
+                // original presenter call returns, bypassing classic::show.
+                let sample = || {
+                    let popup = CreatePopupMenu();
+                    assert!(!popup.is_null());
+                    assert_ne!(AppendMenuW(popup, MF_STRING, 1, windows_sys::w!("Native classic menu fixture")), 0);
+                    POPUP_COLOR.set(None);
+                    assert_ne!(SetTimer(hwnd, 0x4c505443, 500, Some(inspect_and_cancel)), 0);
+                    TrackPopupMenuEx(popup, TPM_RETURNCMD, context.x, context.y, hwnd, std::ptr::null());
+                    KillTimer(hwnd, 0x4c505443);
+                    DestroyMenu(popup);
+                    POPUP_COLOR.get().expect("the native popup must be visible for color inspection")
+                };
+                let before = sample();
+                println!("native_popup_without_theme_rgb=#{:02X}{:02X}{:02X}", before & 255, (before >> 8) & 255, (before >> 16) & 255);
+                let theme_hook = luciddesk_menu::MenuFrame::follow_system_theme(hwnd).unwrap();
+                let native = sample();
+                if let Some((theme, mode)) = &process_theme {
+                    assert_eq!((theme.set)(*mode), *mode, "destroying the popup must restore the process theme");
+                }
+                drop(theme_hook);
+                [direct.expect("the fallback popup must be visible for color inspection"), native]
             };
             DestroyWindow(owner);
             std::fs::remove_file(path).unwrap();
             windows::Win32::System::Ole::OleUninitialize();
-            let color = observed.expect("the real popup must be visible for color inspection");
-            println!("fallback_popup_background_rgb=#{:02X}{:02X}{:02X}", color & 255, (color >> 8) & 255, (color >> 16) & 255);
-            if let Ok(expected) = std::env::var("LUCIDDESK_TEST_EXPECT_DARK") {
-                let dark = (color & 255) + ((color >> 8) & 255) + ((color >> 16) & 255) < 384;
-                assert_eq!(dark, expected == "1", "actual fallback popup color must match Windows mode");
+            for (source, color) in ["fallback", "native"].into_iter().zip(observed) {
+                println!("{source}_popup_background_rgb=#{:02X}{:02X}{:02X}", color & 255, (color >> 8) & 255, (color >> 16) & 255);
+                if let Ok(expected) = std::env::var("LUCIDDESK_TEST_EXPECT_DARK") {
+                    let dark = (color & 255) + ((color >> 8) & 255) + ((color >> 16) & 255) < 384;
+                    assert_eq!(dark, expected == "1", "{source} popup color must match Windows mode");
+                }
             }
         }
     }

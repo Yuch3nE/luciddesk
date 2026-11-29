@@ -1,4 +1,4 @@
-//! Outer popup padding through the native window frame, not synthetic menu items.
+//! Native popup adjustments scoped to the thread and the menu's lifetime.
 use std::{
     cell::{Cell, RefCell},
     ptr::null_mut,
@@ -20,14 +20,16 @@ thread_local! { static ACTIVE: Cell<*const FrameState> = const { Cell::new(std::
 
 struct Popup {
     hwnd: HWND,
-    work: RECT,
+    work: Option<RECT>,
     padding: Cell<i32>,
     adjusted_height: Cell<i32>,
+    theme: RefCell<Option<super::ScopedTheme>>,
 }
 
 struct FrameState {
     padding: i32,
-    work: RECT,
+    work: Option<RECT>,
+    theme_owner: Option<HWND>,
     // Keep subclass data stable for the lifetime of the native popup loop.
     popup: RefCell<Option<Rc<Popup>>>,
 }
@@ -39,30 +41,44 @@ pub struct MenuFrame {
 
 impl MenuFrame {
     pub fn install(owner: HWND, point: POINT) -> Option<Self> {
-        if ACTIVE.get().is_null() {
-            let mut monitor = MONITORINFO {
-                cbSize: size_of::<MONITORINFO>() as u32,
-                ..Default::default()
-            };
-            unsafe {
-                if GetMonitorInfoW(
-                    MonitorFromPoint(point, MONITOR_DEFAULTTONEAREST),
-                    &raw mut monitor,
-                ) == 0
-                {
-                    return None;
-                }
+        let mut monitor = MONITORINFO {
+            cbSize: size_of::<MONITORINFO>() as u32,
+            ..Default::default()
+        };
+        unsafe {
+            if GetMonitorInfoW(
+                MonitorFromPoint(point, MONITOR_DEFAULTTONEAREST),
+                &raw mut monitor,
+            ) == 0
+            {
+                return None;
             }
-            let state = Rc::new(FrameState {
-                work: monitor.rcWork,
-                padding: unsafe { ((3 * GetDpiForWindow(owner).max(96) + 48) / 96) as i32 },
-                popup: RefCell::new(None),
-            });
+        }
+        Self::install_hook(FrameState {
+            work: Some(monitor.rcWork),
+            padding: unsafe { ((3 * GetDpiForWindow(owner).max(96) + 48) / 96) as i32 },
+            theme_owner: None,
+            popup: RefCell::new(None),
+        })
+    }
+
+    /// Observe a classic popup created internally by a native Shell view.
+    pub fn follow_system_theme(owner: HWND) -> Option<Self> {
+        Self::install_hook(FrameState {
+            work: None,
+            padding: 0,
+            theme_owner: Some(owner),
+            popup: RefCell::new(None),
+        })
+    }
+
+    fn install_hook(state: FrameState) -> Option<Self> {
+        if ACTIVE.get().is_null() {
             let hook = unsafe {
                 SetWindowsHookExW(WH_CBT, Some(created), null_mut(), GetCurrentThreadId())
             };
             if !hook.is_null() {
-                let state = Rc::into_raw(state);
+                let state = Rc::into_raw(Rc::new(state));
                 ACTIVE.set(state);
                 return Some(Self { hook, state });
             }
@@ -90,13 +106,24 @@ unsafe extern "system" fn created(code: i32, wp: usize, lp: isize) -> isize {
                     work: state.work,
                     padding: Cell::new(state.padding),
                     adjusted_height: Cell::new(0),
+                    theme: RefCell::new(None),
                 });
                 // Keep a separate reference owned by the subclass registration.
                 let registered = Rc::into_raw(Rc::clone(&popup));
-                *state.popup.borrow_mut() = Some(popup);
+                *state.popup.borrow_mut() = Some(Rc::clone(&popup));
                 if SetWindowSubclass(hwnd, Some(frame), SUBCLASS, registered as usize) == 0 {
                     drop(Rc::from_raw(registered));
                     state.popup.borrow_mut().take();
+                } else if let Some(owner) = state.theme_owner {
+                    // Set the theme before the Shell paints the popup, leaving
+                    // the process untouched if the Win11 flyout opens instead.
+                    let theme = super::apply_scoped_theme(owner);
+                    let mut data = 0;
+                    if GetWindowSubclass(hwnd, Some(frame), SUBCLASS, &raw mut data) != 0
+                        && data == registered as usize
+                    {
+                        *popup.theme.borrow_mut() = theme;
+                    }
                 }
             }
         }
@@ -118,12 +145,15 @@ unsafe extern "system" fn frame(
         let popup = Rc::from_raw(registered);
         if msg == WM_NCDESTROY {
             detach_popup(hwnd, registered);
+            let theme = popup.theme.borrow_mut().take();
+            let result = DefSubclassProc(hwnd, msg, wp, lp);
+            drop(theme);
+            return result;
         }
-        if msg == WM_WINDOWPOSCHANGING && lp != 0 {
+        if msg == WM_WINDOWPOSCHANGING && lp != 0 && let Some(work) = popup.work {
             let pos = &mut *(lp as *mut WINDOWPOS);
             let pad = popup.padding.get();
             if pos.flags & SWP_NOSIZE == 0 && pos.cy > 0 && pos.cy != popup.adjusted_height.get() {
-                let work = popup.work;
                 let height = pos.cy.saturating_add(pad * 2);
                 // Full-height/scrolling menus keep the system frame. Do not
                 // shrink their client area or hide their scrolling arrows.
@@ -140,7 +170,6 @@ unsafe extern "system" fn frame(
             // User32 sizes the popup first, then positions it in a separate
             // SWP_NOSIZE call. Clamp that move using the enlarged window height.
             if pos.flags & SWP_NOMOVE == 0 && popup.adjusted_height.get() > 0 {
-                let work = popup.work;
                 let height = popup.adjusted_height.get();
                 if height <= work.bottom - work.top {
                     pos.y = pos.y.clamp(work.top, work.bottom - height);
