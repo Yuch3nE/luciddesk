@@ -110,7 +110,7 @@ pub struct Renderer {
     navigation_icons: windows_canvas::TextFormat,
     empty_icon: windows_canvas::TextFormat,
     target: Option<(u32, u32, Option<canvas::Offscreen>, ID2D1DeviceContext)>,
-    brushes: std::cell::RefCell<canvas::Brushes<15>>,
+    brushes: std::cell::RefCell<canvas::Brushes<14>>,
     images: HashMap<usize, ImageBitmap>,
     viewport: Option<(ViewportKey, super::layout::Grid)>,
     visible_items: Vec<(usize, f32, f32)>,
@@ -705,7 +705,6 @@ impl Renderer {
                     item_selected,
                     item_inactive,
                     item_hot_selected,
-                    item_border,
                     focus_ring,
                 ] = canvas_result(
                     brushes.get(
@@ -768,7 +767,6 @@ impl Renderer {
                                 ink,
                                 if contrast.light_text { 61.0 } else { 40.0 } / 255.0,
                             ),
-                            ColorF::new(ink, ink, ink, 0.14),
                             ColorF::new(
                                 ink,
                                 ink,
@@ -1283,11 +1281,12 @@ impl Renderer {
                         } else {
                             None
                         };
+                        let selected = model.selection.contains(&index);
                         let feedback = self.items.sample(&item.identity, model.hovered_item == Some(index), false,
-                            model.selection.contains(&index), now, animate && self.marquee.is_none());
+                            selected, now, animate && self.marquee.is_none());
                         playing |= feedback.playing;
-                        let keyboard_focus = model.focused && model.selected == Some(index);
-                        if feedback.hover > 0.0 || feedback.selected > 0.0 || keyboard_focus {
+                        let focus_only = model.focused && model.selected == Some(index) && !selected;
+                        if feedback.hover > 0.0 || feedback.selected > 0.0 || focus_only {
                             let bounds = model.selection_bounds(grid, index, scale);
                             let inset_y = if list { 1.0 } else { 0.0 };
                             let rect = Rect::from_xywh(
@@ -1318,7 +1317,7 @@ impl Renderer {
                                 feedback.hover * (1.0 - feedback.selected));
                             target.fill_highlight(&shape, normal, feedback.selected * (1.0 - hot));
                             target.fill_highlight(&shape, hot_brush, feedback.selected * hot);
-                            if !fallback && (feedback.selected > 0.0 || keyboard_focus) {
+                            if !fallback && focus_only {
                                 let stroke = 1.0 / scale;
                                 let inset = stroke * 0.5;
                                 let stroke_shape = RoundedRect {
@@ -1331,13 +1330,7 @@ impl Renderer {
                                     radius_x: (radius - inset).max(0.0),
                                     radius_y: (radius - inset).max(0.0),
                                 };
-                                if keyboard_focus {
-                                    target.draw_rounded_rect(&stroke_shape, focus_ring, stroke);
-                                } else {
-                                    canvas::with_brush_opacity(item_border, feedback.selected, || {
-                                        target.draw_rounded_rect(&stroke_shape, item_border, stroke);
-                                    });
-                                }
+                                target.draw_rounded_rect(&stroke_shape, focus_ring, stroke);
                             }
                         }
                         if let Some((bitmap, size)) = bitmap {

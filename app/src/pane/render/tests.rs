@@ -1062,51 +1062,46 @@ fn system_shadow_content_has_no_custom_corner_holes_or_duplicate_border() {
 }
 
 #[test]
-fn light_theme_selection_and_keyboard_focus_ring_are_visible() {
+fn selection_uses_a_flat_fill_and_unselected_keyboard_focus_stays_visible() {
     let _sta = crate::pane::test_support::apartment();
     let mut model = sample_model();
     model.dark = false;
     model.native_material = false;
-    model.list_view = true;
     model.clear_selection();
     model.hovered_item = None;
     model.focused = true;
     let mut renderer = Renderer::new().unwrap();
-    let baseline = renderer.pixels(360, 220, 1.0, &model).unwrap();
+    for list_view in [false, true] {
+        model.list_view = list_view;
+        let baseline = renderer.pixels(360, 220, 1.0, &model).unwrap();
+        let grid = model.grid(360.0, 220.0);
+        let bounds = model.selection_bounds(grid, 0, 1.0);
+        let edge = (((bounds.y + bounds.height * 0.5) as usize) * 360 + bounds.x as usize) * 4;
+        let interior = edge + 8;
 
-    // Hover on light theme must darken the row, not paint invisible white-on-white.
-    let mut hovered = model.clone();
-    hovered.hovered_item = Some(0);
-    let hover_pixels = renderer.pixels(360, 220, 1.0, &hovered).unwrap();
-    let grid = model.grid(360.0, 220.0);
-    let bounds = model.selection_bounds(grid, 0, 1.0);
-    let interior = (((bounds.y + bounds.height * 0.5) as usize) * 360
-        + (bounds.x + bounds.width * 0.75) as usize)
-        * 4;
-    assert!(
-        hover_pixels[interior] < baseline[interior],
-        "light theme hover should darken row interior: {} vs {}",
-        hover_pixels[interior],
-        baseline[interior]
-    );
+        let mut hovered = model.clone();
+        hovered.hovered_item = Some(0);
+        let hover_pixels = renderer.pixels(360, 220, 1.0, &hovered).unwrap();
+        assert!(hover_pixels[interior] < baseline[interior], "hover should darken the fill");
 
-    // Selected state darkens further than hover on light theme.
-    let mut selected = model.clone();
-    selected.selection.insert(0);
-    let selected_pixels = renderer.pixels(360, 220, 1.0, &selected).unwrap();
-    assert!(
-        selected_pixels[interior] < hover_pixels[interior],
-        "light theme selection should have stronger contrast than hover"
-    );
+        let mut selected = model.clone();
+        selected.selection.insert(0);
+        let selected_pixels = renderer.pixels(360, 220, 1.0, &selected).unwrap();
+        assert!(selected_pixels[interior] < hover_pixels[interior], "selection should darken the fill further");
+        assert_eq!(
+            selected_pixels[edge..edge + 4], selected_pixels[interior..interior + 4],
+            "selection must use the same fill at the edge and inside (list view: {list_view})",
+        );
 
-    // Unselected keyboard focus (Ctrl+Arrow) renders a visible focus ring.
-    let mut focused_only = model.clone();
-    focused_only.selected = Some(0);
-    let focus_pixels = renderer.pixels(360, 220, 1.0, &focused_only).unwrap();
-    assert_ne!(
-        focus_pixels, baseline,
-        "keyboard focus without selection must draw a visible focus ring"
-    );
+        selected.selected = Some(0);
+        assert_eq!(renderer.pixels(360, 220, 1.0, &selected).unwrap(), selected_pixels);
+
+        let mut focused_only = model.clone();
+        focused_only.selected = Some(0);
+        let focus_pixels = renderer.pixels(360, 220, 1.0, &focused_only).unwrap();
+        assert_ne!(focus_pixels[edge..edge + 4], baseline[edge..edge + 4]);
+        assert_eq!(focus_pixels[interior..interior + 4], baseline[interior..interior + 4]);
+    }
 }
 
 #[test]
