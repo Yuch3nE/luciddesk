@@ -59,9 +59,9 @@ const VISIBLE: usize = 8;
 enum Action { Clear, Retry, Launch }
 fn action_rect(action: Action, width: f32) -> Option<RectDip> {
     let rect = match action {
-        Action::Clear => RectDip::from_bounds(width - 44.0, 10.0, 32.0, TOP - 20.0),
+        Action::Clear => RectDip::from_bounds(width - 44.0, 12.0, 32.0, 32.0),
         Action::Retry => RectDip::from_bounds(18.0, TOP + 60.0, 84.0, 28.0),
-        Action::Launch => RectDip::from_bounds((width - 146.0).max(112.0), TOP + 60.0, 128.0, 28.0),
+        Action::Launch => RectDip::from_bounds(112.0, TOP + 60.0, 128.0, 28.0),
     };
     (rect.x >= 0.0 && rect.x + rect.width <= width - 12.0).then_some(rect)
 }
@@ -79,7 +79,7 @@ fn action_at(state: &Search, width: f32, has_input: bool, x: f32, y: f32) -> Opt
 enum RowAction { Location, More }
 fn row_action_rect(action: RowAction, width: f32, y: f32) -> Option<RectDip> {
     if action == RowAction::Location && width < 400.0 { return None; }
-    Some(RectDip::from_bounds(width - if action == RowAction::More { 42.0 } else { 76.0 }, y + 7.0, 30.0, 32.0))
+    Some(RectDip::from_bounds(width - if action == RowAction::More { 42.0 } else { 76.0 }, y + 8.0, 30.0, 32.0))
 }
 fn row_action_at(state: &Search, width: f32, x: f32, y: f32) -> Option<(usize, RowAction)> {
     let row = state.row_at(y)?;
