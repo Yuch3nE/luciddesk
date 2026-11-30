@@ -1189,7 +1189,8 @@ compact-menu-description = Kompakte Kontextmenüs für Desktoppanels verwenden. 
 # Manuelle Updates
 update-title = Softwareupdates
 update-check = Updates suchen
-update-open-page = Update-Seite öffnen
+update-open-page = Zur Download-Seite
+update-retry-check = Erneut prüfen
 update-manual = Nach verfügbaren Updates suchen oder sie auf der Release-Seite herunterladen.
 update-checking = Suche nach Updates…
 update-current = LucidDesk ist auf dem neuesten Stand.
@@ -1311,7 +1312,6 @@ desktop-gesture-section = Desktop-Gesten
 desktop-gesture-title = Desktop per Doppelklick ausblenden
 desktop-gesture-description = Auf eine freie Desktopfläche doppelklicken, um alle Symbole und Panels auszublenden. Erneut doppelklicken zum Einblenden.
 
-update-installed-version = Installierte Version { $version }
 update-install = Update installieren
 update-preparing = Update wird vorbereitet…
 update-install-failed = Das Update ist fehlgeschlagen.

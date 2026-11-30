@@ -30,6 +30,14 @@ pub const RESET_ICON: &str = "\u{e777}";
 pub const EXTERNAL_LINK: &str = "\u{e8a7}";
 pub const SEARCH_ICON: &str = "\u{e721}";
 pub const CLEAR_ICON: &str = "\u{e711}";
+pub const SYNC_ICON: &str = "\u{e895}";
+pub const DOWNLOAD_ICON: &str = "\u{e896}";
+pub const MONITOR_ICON: &str = "\u{e7f4}";
+pub const SYSTEM_PC_ICON: &str = "\u{e770}";
+pub const GLOBE_ICON: &str = "\u{e774}";
+pub const CODE_ICON: &str = "\u{e943}";
+pub const HISTORY_ICON: &str = "\u{e81c}";
+pub const FEEDBACK_ICON: &str = "\u{ed15}";
 pub const FLUENT_ICON_FONT: &str = "Segoe Fluent Icons";
 pub const MDL2_ICON_FONT: &str = "Segoe MDL2 Assets";
 

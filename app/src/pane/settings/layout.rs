@@ -791,59 +791,82 @@ pub(super) fn about_updates(
     updates: &crate::updates::Controller,
     auto_check: bool,
 ) {
-    let mut form = SettingsForm::continuation(s, width, 68.0);
+    use luciddesk_window::control_style as icon;
+    use luciddesk_window::controls::BadgeTone;
+
+    let mut form = SettingsForm::continuation(s, width, 64.0);
     form.brand();
-    let available = updates.available_version().is_some();
     let status = updates.status();
-    let current = crate::i18n::format("update-installed-version",
-        &[("version", env!("CARGO_PKG_VERSION").into())]);
-    let installable = available && updates.can_install();
     let download = (
-        crate::i18n::text(if installable { "update-install" } else { "update-open-page" }),
-        if installable { Action::InstallUpdate } else { Action::ProjectLink(crate::updates::PAGE) },
+        crate::i18n::text("update-open-page"),
+        Action::ProjectLink(crate::updates::PAGE),
     );
     let check = (crate::i18n::text("update-check"), Action::Update);
-    let mut actions = if updates.installer_running() {
-        vec![(crate::i18n::text("dialog-cancel"), Action::CancelUpdate)]
-    } else if available { vec![download, check] } else { vec![check, download] };
-    if installable {
-        actions.push((crate::i18n::text("update-open-page"), Action::ProjectLink(crate::updates::PAGE)));
-    }
-    form.actions_with_toggle(
-        if available { &status } else { crate::i18n::text("update-title") },
-        if available { &current } else { &status },
+    let installing = updates.installer_running();
+    let busy = updates.busy();
+    let (actions, primary_enabled) = if installing {
+        (
+            vec![(crate::i18n::text("dialog-cancel"), Action::CancelUpdate)],
+            updates.can_cancel_install(),
+        )
+    } else if busy {
+        (vec![check, download], false)
+    } else if updates.check_needs_retry() {
+        (
+            vec![(crate::i18n::text("update-retry-check"), Action::Update), download],
+            true,
+        )
+    } else if updates.available_version().is_some() {
+        if updates.can_install() {
+            (
+                vec![(crate::i18n::text("update-install"), Action::InstallUpdate), download],
+                true,
+            )
+        } else {
+            (vec![download, check], true)
+        }
+    } else {
+        (vec![check, download], true)
+    };
+    let (status_style, badge_icon, badge_tone) = if busy {
+        (6, icon::SYNC_ICON, BadgeTone::Accent)
+    } else if updates.check_needs_retry() {
+        (Tokens::STATUS_ERROR_SMALL, icon::WARNING, BadgeTone::Danger)
+    } else if updates.available_version().is_some() {
+        (Tokens::STATUS_ACCENT_SMALL, icon::DOWNLOAD_ICON, BadgeTone::Accent)
+    } else if updates.is_up_to_date() {
+        (Tokens::STATUS_GOOD_SMALL, icon::CHECK_MARK, BadgeTone::Success)
+    } else {
+        (6, icon::SYNC_ICON, BadgeTone::Neutral)
+    };
+    form.update_card(
+        crate::i18n::text("update-title"),
+        &status,
+        status_style,
+        badge_icon,
+        badge_tone,
+        busy,
         actions,
         (crate::i18n::text("update-auto-check"), Action::AutoCheckUpdates(!auto_check), auto_check),
-        available,
+        !installing,
+        primary_enabled,
     );
+    form.about_section(crate::i18n::text("ui-status"));
     form.group(|form| {
-        form.info(
-            crate::i18n::text("ui-operating-system"),
-            &format!(
-                "{} · {}",
-                crate::system_info::system().summary(),
-                std::env::consts::ARCH
-            ),
-        );
         form.desktop_connection(connected, copied);
+        form.system_info_row(
+            crate::i18n::text("ui-operating-system"),
+            &crate::system_info::system().summary(),
+            std::env::consts::ARCH,
+        );
     });
-    form.actions(
-        crate::i18n::text("ui-project-resources"),
-        "",
-        vec![
-            (crate::i18n::text("ui-homepage"), Action::ProjectLink("https://luciddesk.bbkingdom365.com/")),
-            (crate::i18n::text("ui-project-website"), Action::ProjectLink("https://github.com/Yuch3nE/luciddesk")),
-            (crate::i18n::text("ui-release-history"), Action::ProjectLink(crate::i18n::text("ui-changelog-url"))),
-            (crate::i18n::text("ui-report-an-issue"), Action::ProjectLink("https://github.com/Yuch3nE/luciddesk/issues")),
-        ],
-    );
-    for control in &mut s.controls {
-        match control.action {
-            Action::Update => control.enabled = !updates.busy(),
-            Action::CancelUpdate => control.enabled = updates.can_cancel_install(),
-            _ => {}
-        }
-    }
+    form.about_section(crate::i18n::text("ui-project-resources"));
+    form.resource_grid(vec![
+        (icon::GLOBE_ICON, crate::i18n::text("ui-homepage"), Action::ProjectLink("https://luciddesk.bbkingdom365.com/")),
+        (icon::CODE_ICON, crate::i18n::text("ui-project-website"), Action::ProjectLink("https://github.com/Yuch3nE/luciddesk")),
+        (icon::HISTORY_ICON, crate::i18n::text("ui-release-history"), Action::ProjectLink(crate::i18n::text("ui-changelog-url"))),
+        (icon::FEEDBACK_ICON, crate::i18n::text("ui-report-an-issue"), Action::ProjectLink("https://github.com/Yuch3nE/luciddesk/issues")),
+    ]);
 }
 
 pub(super) fn backup_page(

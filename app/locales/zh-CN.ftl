@@ -1189,7 +1189,8 @@ compact-menu-description = { "在普通面板中使用精简右键菜单；关�
 # 手动更新
 update-title = 软件更新
 update-check = 检查更新
-update-open-page = 打开更新页面
+update-open-page = 前往下载
+update-retry-check = 重试检查
 update-manual = 检查可用更新，或前往发布页面下载。
 update-checking = 正在检查新版本…
 update-current = 当前已是最新版本。
@@ -1311,7 +1312,6 @@ desktop-gesture-section = 桌面操作
 desktop-gesture-title = 双击隐藏桌面
 desktop-gesture-description = 双击桌面空白处隐藏所有图标和面板，再次双击恢复。
 
-update-installed-version = 当前版本 { $version }
 update-install = 下载并更新
 update-preparing = 正在准备更新…
 update-install-failed = 更新失败。

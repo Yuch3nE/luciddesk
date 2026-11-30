@@ -303,6 +303,11 @@ impl Painter {
             SectionHeader::TITLE_SIZE,
             14.0,
             18.0,
+            12.0,
+            12.0,
+            12.0,
+            12.0,
+            11.0,
         ]
         .iter()
         .enumerate()
@@ -317,16 +322,17 @@ impl Painter {
                 match i {
                     Tokens::GROUP_TITLE => SectionHeader::TITLE_WEIGHT,
                     2 | 3 | 8 | Tokens::SECTION_TITLE | Tokens::FORM_SECTION | Tokens::STATUS_GOOD | Tokens::STATUS_ERROR => FontWeight(600),
+                    Tokens::STATUS_ACCENT_SMALL | Tokens::MONO_BADGE | Tokens::NEUTRAL_BADGE => FontWeight(500),
                     _ => FontWeight::NORMAL,
                 },
             ))?
             .with_paragraph_alignment(ParagraphAlignment::Center)
-            .with_word_wrapping(if matches!(i, 1 | 6 | Tokens::STATUS_GOOD | Tokens::STATUS_ERROR | Tokens::TITLE_BADGE | Tokens::SECTION_TITLE | Tokens::GROUP_TITLE | Tokens::FORM_SECTION) {
+            .with_word_wrapping(if matches!(i, 1 | 6 | Tokens::STATUS_GOOD | Tokens::STATUS_ERROR | Tokens::STATUS_GOOD_SMALL | Tokens::STATUS_ERROR_SMALL | Tokens::STATUS_ACCENT_SMALL | Tokens::TITLE_BADGE | Tokens::SECTION_TITLE | Tokens::GROUP_TITLE | Tokens::FORM_SECTION) {
                 WordWrapping::Wrap
             } else {
                 WordWrapping::NoWrap
             });
-            let format = if matches!(i, 4 | 5 | Tokens::CAPTION_ICON) {
+            let format = if matches!(i, 4 | 5 | Tokens::CAPTION_ICON | Tokens::MONO_BADGE | Tokens::NEUTRAL_BADGE) {
                 format.with_alignment(windows_canvas::TextAlignment::Center)
             } else if i == Tokens::CONTROL_TEXT {
                 format.with_alignment(windows_canvas::TextAlignment::Leading)
@@ -764,6 +770,19 @@ impl Painter {
                             );
                             return Ok(());
                         }
+                        ControlKind::ResourceTile(icon) => {
+                            let rr = RoundedRect {
+                                rect: c.bounds,
+                                radius_x: Tokens::CARD_RADIUS,
+                                radius_y: Tokens::CARD_RADIUS,
+                            };
+                            t.fill_rounded_rect(&rr, card);
+                            t.draw_rounded_rect(&inset_rr(c.bounds, Tokens::CARD_RADIUS, px), card_border, px);
+                            widgets::ResourceTile::paint(
+                                &mut widget_canvas, bounds, icon, &c.label, state, hover_amount, animation.press,
+                            );
+                            return Ok(());
+                        }
                         ControlKind::ForwardRow => {
                             widgets::ForwardRow::paint(&mut widget_canvas, bounds, &c.label, state, hover_amount);
                             return Ok(());
@@ -1147,13 +1166,14 @@ impl Painter {
                         brush(Tone::AccentInk)
                     } else {
                         match *size {
-                            Tokens::STATUS_GOOD => green,
-                            Tokens::STATUS_ERROR => red,
-                            0 | 6 | 8 | Tokens::SECONDARY_VALUE => muted,
+                            Tokens::STATUS_GOOD | Tokens::STATUS_GOOD_SMALL => green,
+                            Tokens::STATUS_ERROR | Tokens::STATUS_ERROR_SMALL => red,
+                            Tokens::STATUS_ACCENT_SMALL | Tokens::MONO_BADGE => brush(Tone::AccentInk),
+                            0 | 6 | 8 | Tokens::SECONDARY_VALUE | Tokens::NEUTRAL_BADGE => muted,
                             _ => ink,
                         }
                     };
-                    if matches!(*size, Tokens::VALUE_TEXT | Tokens::SECONDARY_VALUE) {
+                    if matches!(*size, Tokens::VALUE_TEXT | Tokens::SECONDARY_VALUE | Tokens::MONO_BADGE | Tokens::NEUTRAL_BADGE) {
                         t.clipped_tabular_text(text, &self.formats[*size], r, text_brush);
                     } else {
                         t.clipped_cached_text(text, &self.formats[*size], r, text_brush);
@@ -1228,6 +1248,79 @@ impl Painter {
                         t.fill_rounded_rect(&rr, card);
                         t.draw_rounded_rect(&inset_rr(*r, Tokens::CARD_RADIUS, px), card_border, px);
                     }
+                    if let Some(hero) = &s.hero_banner && show_item(hero) {
+                        let hero_rr = RoundedRect {
+                            rect: *hero,
+                            radius_x: Tokens::CARD_RADIUS,
+                            radius_y: Tokens::CARD_RADIUS,
+                        };
+                        let ambient = if dark {
+                            style::ElevationGradient {
+                                top: [0.12, 0.78, 0.82, 0.11],
+                                mid: [0.22, 0.58, 0.90, 0.045],
+                                bottom: [0.22, 0.58, 0.90, 0.0],
+                                stop: 0.42,
+                            }
+                        } else {
+                            style::ElevationGradient {
+                                top: [0.06, 0.68, 0.74, 0.085],
+                                mid: [0.0, 0.45, 0.82, 0.03],
+                                bottom: [0.0, 0.45, 0.82, 0.0],
+                                stop: 0.42,
+                            }
+                        };
+                        t.fill_linear_gradient_rounded_rect(&hero_rr, ambient, true);
+                        // Soft atmospheric 3-pane glass watermark echoing the LucidDesk icon on wide banners.
+                        let pane_base_x = hero.right - 106.0;
+                        let clear_of_pills = s
+                            .meta_pills
+                            .iter()
+                            .filter(|(pill, _)| pill.top >= hero.top && pill.bottom <= hero.bottom)
+                            .all(|(pill, _)| pill.right + 20.0 <= pane_base_x);
+                        if hero.right - hero.left >= 520.0 && clear_of_pills {
+                            let pane_base_y = hero.top + 12.0;
+                            let pane_left = Rect::from_xywh(pane_base_x, pane_base_y, 40.0, 56.0);
+                            let pane_top_right = Rect::from_xywh(pane_base_x + 46.0, pane_base_y, 44.0, 25.0);
+                            let pane_bot_right = Rect::from_xywh(pane_base_x + 46.0, pane_base_y + 31.0, 44.0, 25.0);
+                            let teal_fill = canvas_result(t.cached_solid_brush(ColorF::new(
+                                if dark { 0.16 } else { 0.05 },
+                                if dark { 0.80 } else { 0.64 },
+                                if dark { 0.84 } else { 0.72 },
+                                if dark { 0.05 } else { 0.045 },
+                            )))?;
+                            let neutral_fill = canvas_result(t.cached_solid_brush(
+                                WidgetCanvas::color(palette.neutral(if dark { 0.025 } else { 0.022 })),
+                            ))?;
+                            let pane_edge = canvas_result(t.cached_solid_brush(
+                                WidgetCanvas::color(palette.neutral(if dark { 0.042 } else { 0.036 })),
+                            ))?;
+                            for (index, rect) in [pane_left, pane_top_right, pane_bot_right].into_iter().enumerate() {
+                                let prr = RoundedRect { rect, radius_x: 6.0, radius_y: 6.0 };
+                                t.fill_rounded_rect(&prr, if index == 0 { teal_fill.as_ref() } else { neutral_fill.as_ref() });
+                                t.draw_rounded_rect(&inset_rr(rect, 6.0, px), pane_edge.as_ref(), px);
+                            }
+                        }
+                        if let Some(icon) = &s.app_icon {
+                            let tile_rect = Rect::from_xywh(
+                                icon.left - 5.0,
+                                icon.top - 5.0,
+                                (icon.right - icon.left) + 10.0,
+                                (icon.bottom - icon.top) + 10.0,
+                            );
+                            let tile_rr = RoundedRect { rect: tile_rect, radius_x: 12.0, radius_y: 12.0 };
+                            let tile_fill = canvas_result(t.cached_solid_brush(ColorF::new(
+                                if dark { 1.0 } else { 1.0 },
+                                if dark { 1.0 } else { 1.0 },
+                                if dark { 1.0 } else { 1.0 },
+                                if dark { 0.055 } else { 0.72 },
+                            )))?;
+                            let tile_edge = canvas_result(t.cached_solid_brush(
+                                WidgetCanvas::color(palette.neutral(if dark { 0.12 } else { 0.08 })),
+                            ))?;
+                            t.fill_rounded_rect(&tile_rr, tile_fill.as_ref());
+                            t.draw_rounded_rect(&inset_rr(tile_rect, 12.0, px), tile_edge.as_ref(), px);
+                        }
+                    }
                     if fixed_list && let Some(r) = s.viewport {
                         viewport.clear();
                         t.fill_rounded_rect(&RoundedRect {
@@ -1245,6 +1338,14 @@ impl Painter {
                         };
                         t.fill_rounded_rect(&rr, specimen_fill);
                         t.draw_rounded_rect(&inset_rr(*r, Style::RADIUS, px), divider, px);
+                    }
+                    for (r, glyph, tone) in &s.icon_badges {
+                        if !show_item(r) { continue; }
+                        widgets::IconBadge::paint(&mut WidgetCanvas { ..widget_canvas }, components::widget_bounds(*r), glyph, *tone);
+                    }
+                    for (r, accented) in &s.meta_pills {
+                        if !show_item(r) { continue; }
+                        widgets::MetaPill::paint(&mut WidgetCanvas { ..widget_canvas }, components::widget_bounds(*r), *accented);
                     }
                     for (r, good) in &s.status_pills {
                         if !show_item(r) { continue; }

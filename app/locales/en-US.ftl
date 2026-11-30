@@ -1189,7 +1189,8 @@ compact-menu-description = Use compact context menus in desktop panels. Turn off
 # Software updates
 update-title = Software updates
 update-check = Check for updates
-update-open-page = Open update page
+update-open-page = Go to downloads
+update-retry-check = Retry check
 update-manual = Check for updates or download from the release page.
 update-checking = Checking for updates…
 update-current = You are up to date.
@@ -1311,7 +1312,6 @@ desktop-gesture-section = Desktop gestures
 desktop-gesture-title = Double-click to hide desktop
 desktop-gesture-description = Double-click an empty desktop area to hide all icons and panels; double-click again to restore.
 
-update-installed-version = Installed version { $version }
 update-install = Download and update
 update-preparing = Preparing update…
 update-install-failed = The update failed.

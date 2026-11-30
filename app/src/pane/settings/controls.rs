@@ -110,6 +110,7 @@ pub(super) enum ControlKind {
     Row,
     ForwardRow,
     FooterLink,
+    ResourceTile(&'static str),
     Navigation(&'static str),
     Caption,
     Toggle,

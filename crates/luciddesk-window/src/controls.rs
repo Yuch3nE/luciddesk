@@ -1138,6 +1138,149 @@ impl StatusPill {
     }
 }
 
+/// Semantic tint for icon badges and metadata containers.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BadgeTone {
+    Neutral,
+    Accent,
+    Success,
+    Danger,
+}
+
+/// Rounded semantic icon tile for settings headers and status rows.
+pub struct IconBadge;
+
+impl IconBadge {
+    pub fn paint(canvas: &mut impl Canvas, bounds: Bounds, glyph: &str, tone: BadgeTone) {
+        let palette = canvas.palette();
+        let dark = palette.dark;
+        let (fill, border, icon_tone) = match tone {
+            BadgeTone::Neutral => (palette.specimen_fill(), palette.divider(), Tone::Muted),
+            BadgeTone::Accent => (
+                Palette::rgba(palette.accent, if dark { 0.13 } else { 0.085 }),
+                Palette::rgba(palette.accent, if dark { 0.24 } else { 0.18 }),
+                Tone::AccentInk,
+            ),
+            BadgeTone::Success => (
+                Palette::rgba(palette.success, if dark { 0.14 } else { 0.09 }),
+                Palette::rgba(palette.success, if dark { 0.24 } else { 0.18 }),
+                Tone::Success,
+            ),
+            BadgeTone::Danger => (
+                Palette::rgba(palette.danger, if dark { 0.15 } else { 0.09 }),
+                Palette::rgba(palette.danger, if dark { 0.26 } else { 0.18 }),
+                Tone::Danger,
+            ),
+        };
+        canvas.fill_rgba(bounds, 8.0, fill);
+        canvas.stroke_rgba(bounds, 8.0, 1.0, border);
+        if !glyph.is_empty() {
+            canvas.text(bounds, glyph, Alignment::ActionIcon, icon_tone);
+        }
+    }
+}
+
+/// Compact metadata capsule background (version, license, architecture).
+pub struct MetaPill;
+
+impl MetaPill {
+    pub fn paint(canvas: &mut impl Canvas, bounds: Bounds, accented: bool) {
+        let palette = canvas.palette();
+        let dark = palette.dark;
+        let radius = bounds.height * 0.5;
+        let (fill, border) = if accented {
+            (
+                Palette::rgba(palette.accent, if dark { 0.13 } else { 0.085 }),
+                Palette::rgba(palette.accent, if dark { 0.26 } else { 0.18 }),
+            )
+        } else {
+            (palette.specimen_fill(), palette.divider())
+        };
+        canvas.fill_rgba(bounds, radius, fill);
+        canvas.stroke_rgba(bounds, radius, 1.0, border);
+    }
+}
+
+/// Tactile external-resource link tile with leading icon well and gliding arrow.
+pub struct ResourceTile;
+
+impl ResourceTile {
+    pub fn paint(
+        canvas: &mut impl Canvas,
+        bounds: Bounds,
+        icon: &str,
+        label: &str,
+        state: State,
+        hover: f32,
+        press: f32,
+    ) {
+        let hover = if state.enabled { hover.clamp(0.0, 1.0) } else { 0.0 };
+        let press = if state.enabled { press.clamp(0.0, 1.0) } else { 0.0 };
+        let (wash, well_fill) = {
+            let palette = canvas.palette();
+            let dark = palette.dark;
+            let wash_alpha = hover * (if dark { 0.055 } else { 0.032 })
+                + press * (if dark { 0.04 } else { 0.025 });
+            let wash = (wash_alpha > 0.001).then(|| palette.neutral(wash_alpha));
+            let well_fill = if hover > 0.01 {
+                let base = palette.specimen_fill();
+                let tint = Palette::rgba(palette.accent, if dark { 0.15 } else { 0.10 });
+                std::array::from_fn(|i| base[i] + (tint[i] - base[i]) * hover)
+            } else {
+                palette.specimen_fill()
+            };
+            (wash, well_fill)
+        };
+        let radius = 8.0;
+        if let Some(wash) = wash {
+            canvas.fill_rgba(bounds, radius, wash);
+        }
+        if state.focused {
+            canvas.stroke(bounds, radius, style::FOCUS_STROKE, Tone::Accent);
+        } else if hover > 0.01 || press > 0.01 {
+            canvas.elevation_border(bounds, radius, style::ElevationKind::Control, hover, press);
+        }
+        let well_size = 28.0;
+        let well = Bounds::new(
+            bounds.x + 10.0,
+            bounds.y + (bounds.height - well_size) * 0.5,
+            well_size,
+            well_size,
+        );
+        canvas.fill_rgba(well, 6.0, well_fill);
+        let icon_tone = if !state.enabled {
+            Tone::Disabled
+        } else if hover > 0.35 {
+            Tone::AccentInk
+        } else {
+            Tone::Muted
+        };
+        canvas.text(well, icon, Alignment::ActionIcon, icon_tone);
+        let arrow_slot = Bounds::new(
+            bounds.x + bounds.width - 26.0,
+            bounds.y,
+            style::ICON_SLOT,
+            bounds.height,
+        );
+        canvas.icon_transformed(
+            arrow_slot,
+            style::EXTERNAL_LINK,
+            icon_tone,
+            1.5 * hover,
+            -1.0 * hover,
+            0.0,
+        );
+        let text_left = well.x + well.width + 10.0;
+        let text_right = (arrow_slot.x - 8.0).max(text_left + 1.0);
+        canvas.text(
+            Bounds::new(text_left, bounds.y, text_right - text_left, bounds.height),
+            label,
+            Alignment::Leading,
+            state.text(),
+        );
+    }
+}
+
 /// Informational capsule badge with leading info glyph.
 pub struct TitleBadge;
 
@@ -1796,6 +1939,17 @@ mod tests {
         InfoBanner::paint(&mut canvas, Bounds::new(0.0, 190.0, 200.0, 32.0), "Saved");
         ForwardRow::paint(&mut canvas, Bounds::new(0.0, 230.0, 96.0, 32.0), "Open", active, 1.0);
         ListRow::paint(&mut canvas, Bounds::new(0.0, 270.0, 220.0, 36.0), "Segoe UI", true, Some(("Default", 44.0)), active, 1.0, 0.5);
+        IconBadge::paint(&mut canvas, Bounds::new(0.0, 316.0, 36.0, 36.0), style::SYNC_ICON, BadgeTone::Accent);
+        MetaPill::paint(&mut canvas, Bounds::new(44.0, 324.0, 80.0, 22.0), true);
+        ResourceTile::paint(
+            &mut canvas,
+            Bounds::new(0.0, 360.0, 220.0, 42.0),
+            style::GLOBE_ICON,
+            "Homepage",
+            active,
+            1.0,
+            0.0,
+        );
         assert!(canvas.icons.contains(&style::INFO.to_owned()));
         assert!(canvas.icons.contains(&style::BACK_ARROW.to_owned()));
         assert!(canvas.icons.contains(&style::RESET_ICON.to_owned()));
@@ -1803,6 +1957,9 @@ mod tests {
         assert!(canvas.icons.contains(&style::CLEAR_ICON.to_owned()));
         assert!(canvas.icons.contains(&style::CHEVRON_RIGHT.to_owned()));
         assert!(canvas.icons.contains(&style::CHECK_MARK.to_owned()));
+        assert!(canvas.icons.contains(&style::SYNC_ICON.to_owned()));
+        assert!(canvas.icons.contains(&style::GLOBE_ICON.to_owned()));
+        assert!(canvas.icons.contains(&style::EXTERNAL_LINK.to_owned()));
 
         let light = Palette::for_theme(false).elevation_gradient(style::ElevationKind::Control, 0.0, 0.0);
         let dark = Palette::for_theme(true).elevation_gradient(style::ElevationKind::Control, 0.0, 0.0);

@@ -359,6 +359,43 @@ impl DrawPass<'_> {
         }
     }
 
+    pub(super) fn fill_linear_gradient_rounded_rect(
+        &self,
+        shape: &c::RoundedRect,
+        stops: ElevationGradient,
+        horizontal: bool,
+    ) {
+        use windows::Win32::Graphics::Direct2D::D2D1_ROUNDED_RECT;
+        let rect = D2D_RECT_F {
+            left: shape.rect.left,
+            top: shape.rect.top,
+            right: shape.rect.right,
+            bottom: shape.rect.bottom,
+        };
+        if rect.right <= rect.left || rect.bottom <= rect.top {
+            return;
+        }
+        let gradient = match self.cache {
+            Some(cache) => cache.borrow_mut().gradient(&self.native, stops),
+            None => create_elevation_gradient(&self.native, stops),
+        };
+        let Ok(gradient) = gradient else { return; };
+        unsafe {
+            gradient.SetStartPoint(windows_numerics::Vector2::new(rect.left, rect.top));
+            gradient.SetEndPoint(if horizontal {
+                windows_numerics::Vector2::new(rect.right, rect.top)
+            } else {
+                windows_numerics::Vector2::new(rect.left, rect.bottom)
+            });
+            let rounded = D2D1_ROUNDED_RECT {
+                rect,
+                radiusX: shape.radius_x,
+                radiusY: shape.radius_y,
+            };
+            self.native.FillRoundedRectangle(&rounded, &*gradient);
+        }
+    }
+
     pub(super) fn translated(&self, dx: f32, dy: f32) -> Option<TransformGuard<'_>> {
         if dx.abs() < 0.01 && dy.abs() < 0.01 {
             return None;

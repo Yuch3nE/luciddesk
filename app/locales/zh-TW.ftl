@@ -1189,7 +1189,8 @@ compact-menu-description = 在一般面板中使用精簡右鍵選單；關閉�
 # 手動更新
 update-title = 軟體更新
 update-check = 檢查更新
-update-open-page = 開啟更新頁面
+update-open-page = 前往下載
+update-retry-check = 重試檢查
 update-manual = 檢查可用更新，或前往發布頁面下載。
 update-checking = 正在檢查新版本…
 update-current = 目前已是最新版本。
@@ -1311,7 +1312,6 @@ desktop-gesture-section = 桌面操作
 desktop-gesture-title = 按兩下隱藏桌面
 desktop-gesture-description = 按兩下桌面空白處隱藏所有圖示與面板，再次按兩下恢復。
 
-update-installed-version = 目前版本 { $version }
 update-install = 下載並更新
 update-preparing = 正在準備更新…
 update-install-failed = 更新失敗。

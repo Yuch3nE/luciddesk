@@ -2527,7 +2527,7 @@ fn about_shows_the_embedded_build_commit_in_all_languages() {
 }
 
 #[test]
-fn available_update_highlights_version_and_download_in_all_languages() {
+fn available_update_keeps_the_title_and_emphasizes_install_in_all_languages() {
     for locale in 0..7 {
         crate::i18n::with_locale(locale, || {
             for width in [800.0, 940.0] {
@@ -2535,16 +2535,17 @@ fn available_update_highlights_version_and_download_in_all_languages() {
                     (PanelTheme::Dark, Backdrop::Mica), Default::default());
                 let updates = crate::updates::Controller::with_available_version("99.1.2");
                 layout::about_updates(&mut body, width, true, false, &updates, true);
-                let (title, _, style) = body.text.iter().find(|(_, text, _)| text.contains("99.1.2")).unwrap();
-                assert_eq!(*style, Tokens::STATUS_GOOD);
+                let title = body.text.iter().find(|(_, text, _)| text == crate::i18n::text("update-title")).unwrap().0;
+                let status = body.text.iter().find(|(_, text, _)| text.contains("99.1.2")).unwrap().0;
+                assert!(title.bottom <= status.top);
                 let download = body.controls.iter().find(|c| matches!(c.action,
                     Action::InstallUpdate)).unwrap();
-                assert!(body.controls.iter().any(|c| matches!(c.action, Action::ProjectLink(url) if url == crate::updates::PAGE)));
-                assert!(download.selected && download.enabled);
-                let check = body.controls.iter().find(|c| matches!(c.action, Action::Update)).unwrap();
-                assert!(!check.selected);
+                let fallback = body.controls.iter().find(|c|
+                    matches!(c.action, Action::ProjectLink(url) if url == crate::updates::PAGE)).unwrap();
+                assert!(download.enabled && matches!(download.kind, ControlKind::PrimaryButton));
+                assert!(!matches!(fallback.kind, ControlKind::PrimaryButton));
                 let card = body.cards.iter().find(|r| contains(r, title.left, title.top)).unwrap();
-                for bounds in [download.bounds, check.bounds] {
+                for bounds in [download.bounds, fallback.bounds] {
                     assert!(bounds.left >= card.left && bounds.right <= card.right);
                     assert!(bounds.top >= card.top && bounds.bottom <= card.bottom);
                 }
@@ -2593,8 +2594,13 @@ fn about_exposes_automatic_update_switch_and_manual_actions_in_all_languages() {
                     assert!(contains(card, control.bounds.left, control.bounds.top));
                     assert!(control.bounds.bottom < toggle.bounds.top);
                 }
-                assert!(body.controls.iter().any(|c| matches!(c.action, Action::Update) && c.enabled));
+                assert!(body.controls.iter().any(|c| matches!(c.action, Action::Update)
+                    && c.enabled && matches!(c.kind, ControlKind::PrimaryButton)));
                 assert!(body.controls.iter().any(|c| matches!(c.action, Action::ProjectLink(url) if url == crate::updates::PAGE)));
+                let label = |key| body.text.iter().find(|(_, text, _)| text == crate::i18n::text(key)).unwrap().0;
+                let connection = label("ui-desktop-connection");
+                assert!(card.bottom <= connection.top);
+                assert!(connection.bottom <= label("ui-operating-system").top);
                 let notice = crate::i18n::format("update-available", &[("version", "99.1.2".into())]);
                 assert!(notice.contains("99.1.2"));
                 assert!(!notice.contains("update-available"));
@@ -2622,8 +2628,30 @@ fn about_offers_in_app_install_only_for_a_verified_release() {
                 .any(|control| matches!(control.action, Action::InstallUpdate)),
             installable
         );
-        assert!(body.controls.iter().any(|control|
-            matches!(control.action, Action::ProjectLink(url) if url == crate::updates::PAGE)));
+        let download = body.controls.iter().find(|control|
+            matches!(control.action, Action::ProjectLink(url) if url == crate::updates::PAGE)).unwrap();
+        assert_eq!(matches!(download.kind, ControlKind::PrimaryButton), !installable);
+    }
+}
+
+#[test]
+fn about_offers_retry_and_manual_download_when_manifest_verification_fails() {
+    for locale in 0..7 {
+        crate::i18n::with_locale(locale, || {
+            let mut body = layout::scene(800.0, 568.0, 5, false,
+                (PanelTheme::Dark, Backdrop::Mica), Default::default());
+            let updates = crate::updates::Controller::with_failed_manifest("99.1.2", "invalid signature");
+            layout::about_updates(&mut body, 800.0, true, false, &updates, true);
+            assert!(body.text.iter().any(|(_, text, style)|
+                text.contains("99.1.2") && text.contains(crate::i18n::text("update-manifest-unavailable"))
+                    && *style != Tokens::STATUS_GOOD));
+            let retry = body.controls.iter().find(|c| matches!(c.action, Action::Update)).unwrap();
+            assert_eq!(retry.label, crate::i18n::text("update-retry-check"));
+            assert!(retry.enabled && matches!(retry.kind, ControlKind::PrimaryButton));
+            assert!(body.controls.iter().any(|c| matches!(c.action, Action::ProjectLink(crate::updates::PAGE))
+                && c.enabled && !matches!(c.kind, ControlKind::PrimaryButton)));
+            assert!(!body.controls.iter().any(|c| matches!(c.action, Action::InstallUpdate)));
+        });
     }
 }
 
@@ -2673,6 +2701,76 @@ fn about_keeps_the_same_cancel_button_when_confirmation_wins() {
 }
 
 #[test]
+fn about_hero_status_and_resource_grid_fit_cleanly_in_all_languages() {
+    use luciddesk_window::controls::BadgeTone;
+
+    for locale in 0..7 {
+        crate::i18n::with_locale(locale, || {
+            for width in [800.0, 940.0, 1440.0] {
+                let mut body = layout::scene(
+                    width,
+                    620.0 - TITLE_HEIGHT,
+                    5,
+                    false,
+                    (PanelTheme::Dark, Backdrop::Mica),
+                    Default::default(),
+                );
+                layout::about_status(&mut body, width, false);
+                let mut scene = with_titlebar(body, width, false);
+                scene.scroll_to(width, 620.0, &mut 0.0);
+
+                let hero = scene.hero_banner.expect("about page must include hero banner");
+                assert!(hero.left >= Tokens::content_x() && hero.right <= width);
+                assert!(scene.icon_badges.len() >= 3);
+                assert!(scene.meta_pills.len() >= 3);
+                for (bounds, _) in &scene.meta_pills {
+                    assert!(bounds.left >= Tokens::content_x() && bounds.right <= width);
+                }
+                let tiles: Vec<_> = scene
+                    .controls
+                    .iter()
+                    .filter(|c| matches!(c.kind, ControlKind::ResourceTile(_)))
+                    .collect();
+                assert_eq!(tiles.len(), 4);
+                for (i, a) in tiles.iter().enumerate() {
+                    assert!(a.bounds.left >= Tokens::content_x() && a.bounds.right <= width);
+                    for b in &tiles[i + 1..] {
+                        assert!(
+                            a.bounds.right <= b.bounds.left
+                                || b.bounds.right <= a.bounds.left
+                                || a.bounds.bottom <= b.bounds.top
+                                || b.bounds.bottom <= a.bounds.top,
+                            "resource tiles must not overlap (locale={locale}, width={width})"
+                        );
+                    }
+                }
+                if width >= 940.0 {
+                    // Symmetrical 2x2 grid on default and wide windows.
+                    assert_eq!(tiles[0].bounds.top, tiles[1].bounds.top);
+                    assert_eq!(tiles[2].bounds.top, tiles[3].bounds.top);
+                    assert!(tiles[0].bounds.bottom < tiles[2].bounds.top);
+                    if locale == 0 || locale == 1 {
+                        assert_eq!(scene.scroll_max, 0.0, "about page should fit default viewport without scroll");
+                    }
+                }
+            }
+        });
+    }
+
+    // Verify semantic badge tones for available update and failed manifest.
+    let mut available_body = layout::scene(940.0, 580.0, 5, false, (PanelTheme::Dark, Backdrop::Mica), Default::default());
+    layout::about_updates(&mut available_body, 940.0, true, false, &crate::updates::Controller::with_available_version("99.1.2"), true);
+    assert_eq!(available_body.icon_badges[0].2, BadgeTone::Accent);
+    assert!(available_body.text.iter().any(|(_, t, style)| t.contains("99.1.2") && *style == Tokens::STATUS_ACCENT_SMALL));
+
+    let mut failed_body = layout::scene(940.0, 580.0, 5, false, (PanelTheme::Dark, Backdrop::Mica), Default::default());
+    layout::about_updates(&mut failed_body, 940.0, false, false, &crate::updates::Controller::with_failed_manifest("99.1.2", "bad sig"), true);
+    assert_eq!(failed_body.icon_badges[0].2, BadgeTone::Danger);
+    assert_eq!(failed_body.icon_badges[1].2, BadgeTone::Danger);
+    assert!(failed_body.text.iter().any(|(_, t, style)| t.contains("99.1.2") && *style == Tokens::STATUS_ERROR_SMALL));
+}
+
+#[test]
 fn desktop_connection_card_aligns_both_states_without_technical_details() {
     for locale in 0..7 {
         crate::i18n::with_locale(locale, || {
@@ -2693,6 +2791,8 @@ fn desktop_connection_card_aligns_both_states_without_technical_details() {
                         matches!(c.action, Action::CopyDiagnostics | Action::Change(Event::RetryDesktop))).collect();
                     assert_eq!(actions.len(), 2);
                     for action in actions {
+                        assert_eq!(matches!(action.kind, ControlKind::PrimaryButton),
+                            !connected && matches!(action.action, Action::Change(Event::RetryDesktop)));
                         assert!(action.bounds.left >= card.left + Tokens::INSET);
                         assert!(action.bounds.right <= card.right - Tokens::INSET);
                         assert!(action.bounds.bottom <= card.bottom - Tokens::INSET);

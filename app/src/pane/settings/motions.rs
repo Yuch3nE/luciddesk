@@ -229,6 +229,7 @@ impl InterfaceMotion {
                             | ControlKind::ForwardRow
                             | ControlKind::BackButton
                             | ControlKind::FooterLink
+                            | ControlKind::ResourceTile(_)
                     ));
             if !hoverable && disclosure.is_none() && !check && !selectable {
                 self.controls.remove(&slot);

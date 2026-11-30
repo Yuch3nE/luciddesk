@@ -168,6 +168,9 @@ impl Controller {
     pub fn busy(&self) -> bool {
         self.work.is_some() || self.installer.is_some()
     }
+    pub fn is_up_to_date(&self) -> bool {
+        self.checked && self.available.is_none() && self.error.is_none() && !self.busy()
+    }
     pub fn available_version(&self) -> Option<&str> {
         if self.busy() {
             None
@@ -198,6 +201,17 @@ impl Controller {
     }
 
     #[cfg(test)]
+    pub(crate) fn with_failed_manifest(version: &str, error: &str) -> Self {
+        Self {
+            available: Some(AvailableRelease {
+                version: version.into(),
+                install: InstallAvailability::Failed(error.into()),
+            }),
+            ..Self::default()
+        }
+    }
+
+    #[cfg(test)]
     pub(crate) fn with_running_installer(child: std::process::Child, directory: std::path::PathBuf) -> Self {
         let mut controller = Self::with_available_version("99.1.2");
         controller.installer = Some(install::Running::new(child, directory));
@@ -207,6 +221,11 @@ impl Controller {
         self.available
             .as_ref()
             .is_some_and(|release| matches!(release.install, InstallAvailability::Ready))
+    }
+    pub(crate) fn check_needs_retry(&self) -> bool {
+        self.error.is_some()
+            || self.available.as_ref()
+                .is_some_and(|release| matches!(release.install, InstallAvailability::Failed(_)))
     }
     pub fn install(&mut self) -> Result<(), String> {
         if let Some(version) = self.available_version().filter(|_| self.can_install()) {
@@ -612,6 +631,7 @@ mod tests {
         assert_eq!(controller.available_version(), Some("99.1.2"));
         assert!(!controller.can_install());
         assert!(controller.status().contains("invalid signature"));
+        assert!(controller.check_needs_retry());
         assert!(matches!(
             InstallAvailability::from_signed_check::<()>(Ok(None)),
             InstallAvailability::Manual

@@ -1189,7 +1189,8 @@ compact-menu-description = Использовать компактное мен�
 # Обновление вручную
 update-title = Обновление программы
 update-check = Проверить обновления
-update-open-page = Открыть страницу обновления
+update-open-page = Перейти к загрузке
+update-retry-check = Проверить снова
 update-manual = Проверьте наличие обновлений или скачайте новую версию со страницы релизов.
 update-checking = Проверка новой версии…
 update-current = Установлена последняя версия.
@@ -1311,7 +1312,6 @@ desktop-gesture-section = Действия на рабочем столе
 desktop-gesture-title = Скрывать рабочий стол двойным щелчком
 desktop-gesture-description = Дважды щёлкните пустое место рабочего стола, чтобы скрыть все значки и панели. Повторите, чтобы восстановить.
 
-update-installed-version = Установленная версия { $version }
 update-install = Установить обновление
 update-preparing = Подготовка обновления…
 update-install-failed = Не удалось обновить приложение.

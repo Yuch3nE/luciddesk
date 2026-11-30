@@ -1189,7 +1189,8 @@ compact-menu-description = 바탕 화면 패널 항목에 간소화된 메뉴를
 # 수동 업데이트
 update-title = 소프트웨어 업데이트
 update-check = 업데이트 확인
-update-open-page = 업데이트 페이지 열기
+update-open-page = 다운로드 페이지 열기
+update-retry-check = 다시 확인
 update-manual = 사용 가능한 업데이트를 확인하거나 릴리스 페이지에서 다운로드합니다.
 update-checking = 새 버전 확인 중…
 update-current = 최신 버전입니다.
@@ -1311,7 +1312,6 @@ desktop-gesture-section = 바탕 화면 동작
 desktop-gesture-title = 두 번 클릭하여 바탕 화면 숨기기
 desktop-gesture-description = 바탕 화면의 빈 공간을 두 번 클릭하면 모든 아이콘과 패널을 숨기고, 다시 두 번 클릭하면 복원합니다.
 
-update-installed-version = 현재 버전 { $version }
 update-install = 다운로드 및 업데이트
 update-preparing = 업데이트 준비 중…
 update-install-failed = 업데이트에 실패했습니다.

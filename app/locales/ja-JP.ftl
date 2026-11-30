@@ -1189,7 +1189,8 @@ compact-menu-description = デスクトップパネルの項目にコンパク�
 # 手動更新
 update-title = ソフトウェアの更新
 update-check = 更新を確認
-update-open-page = 更新ページを開く
+update-open-page = ダウンロードページへ
+update-retry-check = 再確認
 update-manual = 利用可能な更新を確認するか、リリースページからダウンロードします。
 update-checking = 新しいバージョンを確認中…
 update-current = 最新バージョンです。
@@ -1311,7 +1312,6 @@ desktop-gesture-section = デスクトップ操作
 desktop-gesture-title = ダブルクリックでデスクトップを非表示
 desktop-gesture-description = デスクトップの空白をダブルクリックするとすべてのアイコンとパネルを非表示にし、再度ダブルクリックすると元に戻します。
 
-update-installed-version = 現在のバージョン { $version }
 update-install = 更新を適用
 update-preparing = 更新を準備中…
 update-install-failed = 更新に失敗しました。
