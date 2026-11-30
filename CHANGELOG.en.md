@@ -2,13 +2,13 @@
 
 [简体中文](CHANGELOG.md) · English
 
-Current version is **0.28.2**. Features, improvements, and fixes are grouped by release.
+Current version is **0.28.3**. Features, improvements, and fixes are grouped by release.
 
 Exit the app before upgrading a portable installation and keep its `data` folder. See the [portable guide](docs/portable.md) (Chinese).
 
-## 0.28.2 · 2026-12-01
+## 0.28.3 · 2026-12-01
 
-All updates since the previous official release, **0.25.3**. This release introduces automatic desktop classification and Organize now, signed in-app updates, comprehensive visual, animation, and 7-language copy refinements, and upgraded CLI automation and recovery guidance.
+All updates since the previous official release, **0.25.3**. This release introduces automatic desktop classification and Organize now, in-app updates, and unified error diagnostics. It also improves panel visuals and motion, interface text in all seven languages, and CLI automation and recovery guidance.
 
 ### Desktop organization and drag and drop
 
@@ -17,12 +17,18 @@ All updates since the previous official release, **0.25.3**. This release introd
 - Support dragging files from desktop panels into Windows Terminal and other external applications—thanks to @tohsakarat ([PR #7](https://github.com/Yuch3nE/luciddesk/pull/7)). Preserve drop positions when dragging an icon over an external window and back into a panel.
 - Improve panel stacking when `Win + D` shows or restores the desktop, fixing cases where panels disappear and a first-use flash on Windows 10. Locking a panel fixes its position, size, and name while keeping icon grouping, sorting, and tab switching active.
 
-### Signed in-app updates
+### In-app updates
 
-- Choose **View update** in **Settings → About** to read release notes organized into headings and lists. The same dialog shows download, verification, and ZIP extraction progress while preserving the notes’ wrapping and scroll position. Cancel during any of those stages, or choose **Install and restart** after signature verification succeeds.
+- Choose **View update** in **Settings → About** to read release notes organized into headings and lists. The same dialog shows download, verification, and ZIP extraction progress while preserving the notes’ wrapping and scroll position. You can cancel during any of these stages. Before installation, LucidDesk verifies the update manifest’s signature and checks that the downloaded package matches the manifest. Once both checks pass, you can choose **Install and restart**.
 - Updates for the EXE installer, standard ZIP, and portable ZIP run in place and reopen the new LucidDesk version automatically. The updater waits for LucidDesk and System Monitor to exit. Setup keeps the original installation scope, while ZIP updates preserve user data (including the portable `data` folder) and remove bundled files dropped in the new release. Failed installs can be retried, and ZIP updates roll back on failure and provide recovery instructions if interrupted.
 - Automatic checks start shortly after startup and run hourly. Turning them back on schedules a check immediately. If the signed manifest cannot be fetched or verified, About still shows the new version, with a retry and a link to the release page. Checks retry sooner when temporarily offline, and downloads support more proxy formats and show a dedicated timeout message.
 - The About page reorganizes version information, update status, desktop connection, and system details and groups the website, project page, changelog, and issue tracker in a resources section.
+
+### Error reporting and diagnostics
+
+- LucidDesk records operation failures through a shared reporting system. Error dialogs show a short message, and **Copy** includes the diagnostic ID, original error, source location, system error code when available, and log write status.
+- At the default `ERROR` level, **Settings → About → Copy diagnostics** lists recent dialog errors first and lets you find the matching record by diagnostic ID. Details from the current session remain available to copy if the file cannot be written. Context such as `INFO` is included from memory without being written to the log file at the `ERROR` level.
+- The standalone updater uses the same diagnostic format and can log failures after LucidDesk exits. Its logs are included when you copy diagnostics.
 
 ### Interface, interaction, and motion
 
