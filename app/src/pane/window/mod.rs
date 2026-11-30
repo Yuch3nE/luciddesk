@@ -599,6 +599,9 @@ where
                     Some(1)
                 }
                 WM_SETTINGCHANGE | WM_THEMECHANGED | WM_FONTCHANGE => {
+                    if message == WM_SETTINGCHANGE {
+                        luciddesk_window::controls::motion::refresh_animations_enabled();
+                    }
                     if let Some(surface) = &surface { surface.effects_changed(); }
                     super::assets::invalidate_font();
                     scrollbar_animated = super::scrollbar::animations_enabled();
@@ -734,6 +737,7 @@ where
                     Some(0)
                 }
                 WM_TIMER if wparam == 4 => {
+                    let prev = model.borrow().scrollbar.expansion;
                     update_scrollbar_animation(
                         hwnd,
                         &model,
@@ -741,48 +745,24 @@ where
                         scrollbar_animated,
                         &mut scrollbar_timer,
                     );
-                    invalidate(hwnd);
+                    if (model.borrow().scrollbar.expansion - prev).abs() > 0.0005 {
+                        invalidate(hwnd);
+                    }
                     Some(0)
                 }
                 WM_TIMER if wparam == 3 => Some(0),
                 ANIMATE_FOLD => {
-                    let mut enabled = 1i32;
-                    unsafe {
-                        SystemParametersInfoW(
-                            SPI_GETCLIENTAREAANIMATION,
-                            0,
-                            (&raw mut enabled).cast(),
-                            0,
-                        );
-                    }
-                    let m = model.borrow();
-                    fold = Some(super::animation::Fold::new(
-                        client(hwnd).bottom as f32 / scale(hwnd),
-                        lparam as f32,
-                        m.reveal,
-                        if m.collapsed { 0.0 } else { 1.0 },
-                        std::time::Instant::now(),
-                        if enabled != 0 {
-                            super::animation::FOLD_DURATION
-                        } else {
-                            std::time::Duration::ZERO
-                        },
-                    ));
-                    drop(m);
-                    unsafe {
-                        SetTimer(hwnd, 2, USER_TIMER_MINIMUM, None);
-                        PostMessageW(hwnd, WM_TIMER, 2, 0);
-                    }
-                    Some(0)
-                }
-                WM_TIMER if wparam == 2 => {
-                    if let Some(animation) = &fold {
-                        let (height, reveal, done) = animation.sample(std::time::Instant::now());
-                        model.borrow_mut().reveal = reveal;
+                    let enabled = super::scrollbar::animations_enabled();
+                    let target_height = lparam as f32;
+                    let target_reveal = if model.borrow().collapsed { 0.0 } else { 1.0 };
+                    if !enabled {
+                        fold = None;
+                        model.borrow_mut().reveal = target_reveal;
                         let bounds = client(hwnd);
-                        let height = (height * scale(hwnd)).round() as i32;
-                        if height != bounds.bottom {
-                            unsafe {
+                        let height = (target_height * scale(hwnd)).round() as i32;
+                        unsafe {
+                            KillTimer(hwnd, 2);
+                            if height != bounds.bottom {
                                 SetWindowPos(
                                     hwnd,
                                     std::ptr::null_mut(),
@@ -795,17 +775,73 @@ where
                             }
                         }
                         invalidate(hwnd);
+                        return Some(0);
+                    }
+                    let current_reveal = model.borrow().reveal;
+                    fold = Some(super::animation::Fold::new(
+                        client(hwnd).bottom as f32 / scale(hwnd),
+                        target_height,
+                        current_reveal,
+                        target_reveal,
+                        std::time::Instant::now(),
+                        super::animation::FOLD_DURATION,
+                    ));
+                    unsafe {
+                        SetTimer(hwnd, 2, USER_TIMER_MINIMUM, None);
+                        PostMessageW(hwnd, WM_TIMER, 2, 0);
+                    }
+                    Some(0)
+                }
+                WM_TIMER if wparam == 2 => {
+                    if let Some(animation) = &fold {
+                        let (height, reveal, done) = animation.sample(std::time::Instant::now());
+                        let prev_reveal = {
+                            let mut m = model.borrow_mut();
+                            let prev = m.reveal;
+                            m.reveal = reveal;
+                            prev
+                        };
+                        let bounds = client(hwnd);
+                        let height = (height * scale(hwnd)).round() as i32;
+                        let resized = height != bounds.bottom;
+                        if resized {
+                            unsafe {
+                                SetWindowPos(
+                                    hwnd,
+                                    std::ptr::null_mut(),
+                                    0,
+                                    0,
+                                    bounds.right,
+                                    height,
+                                    SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE,
+                                );
+                            }
+                        }
+                        if resized || (prev_reveal - reveal).abs() > 0.0005 || done {
+                            invalidate(hwnd);
+                        }
                         if done {
                             fold = None;
                             unsafe {
                                 KillTimer(hwnd, 2);
                             }
                         }
+                    } else {
+                        unsafe { KillTimer(hwnd, 2); }
                     }
                     Some(0)
                 }
                 WM_DESTROY => {
-                    unsafe { KillTimer(hwnd, 5); }
+                    control_redraw.sync(hwnd, false);
+                    scrollbar_timer = false;
+                    fold = None;
+                    unsafe {
+                        KillTimer(hwnd, 2);
+                        KillTimer(hwnd, 3);
+                        KillTimer(hwnd, 4);
+                        KillTimer(hwnd, 5);
+                        KillTimer(hwnd, HIDDEN_GPU_TIMER);
+                    }
                     if pane_moved { event(Event::FinishPaneMove(false)); }
                     // The supervisor can recreate a surface destroyed with Explorer.
                     Some(0)

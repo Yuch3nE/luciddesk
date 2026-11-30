@@ -422,9 +422,10 @@ impl Surface {
             ));
             return Ok(false);
         }
-        self.retry_at.set(None);
-        unsafe {
-            windows_sys::Win32::UI::WindowsAndMessaging::KillTimer(self.hwnd.0, PRESENT_RETRY);
+        if self.retry_at.replace(None).is_some() {
+            unsafe {
+                windows_sys::Win32::UI::WindowsAndMessaging::KillTimer(self.hwnd.0, PRESENT_RETRY);
+            }
         }
         result.ok().map(|()| true)
     }

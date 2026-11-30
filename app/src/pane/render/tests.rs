@@ -1435,11 +1435,26 @@ fn tab_indicator_slides_smoothly_between_tabs_and_settles_without_animation() {
     let (mid, playing) = slide.frame((180.0, 24.0), at(85), true);
     assert!(playing);
     assert!(mid.0 > 60.0 && mid.0 < 180.0, "center should interpolate smoothly: {mid:?}");
-    assert!(mid.1 > 18.0 && mid.1 < 24.0, "width should interpolate smoothly: {mid:?}");
+    assert!(mid.1 > 24.0, "indicator should stretch along the travel arc: {mid:?}");
     let (end, playing) = slide.frame((180.0, 24.0), at(200), true);
     assert_eq!(end, (180.0, 24.0));
     assert!(!playing);
     let (instant, playing) = slide.frame((90.0, 16.0), at(210), false);
     assert_eq!(instant, (90.0, 16.0));
     assert!(!playing, "disabled animations must snap immediately");
+}
+
+#[test]
+fn tab_indicator_retargets_from_its_displayed_width() {
+    let start = std::time::Instant::now();
+    let ms = std::time::Duration::from_millis;
+    let mut slide = TabIndicatorSlide::default();
+    slide.frame((60.0, 18.0), start, true);
+    slide.frame((180.0, 24.0), start + ms(10), true);
+
+    let now = start + ms(41);
+    let (before, playing) = slide.frame((180.0, 24.0), now, true);
+    assert!(playing && before.1 > 24.0);
+    assert_eq!(slide.frame((300.0, 22.0), now, true), (before, true));
+    assert_eq!(slide.frame((300.0, 22.0), now + ms(150), true), ((300.0, 22.0), false));
 }

@@ -103,6 +103,7 @@ impl Transition {
             return matches!(msg, CLOSE | DESKTOP_HIDE | DESKTOP_SHOW);
         }
         if msg != WM_TIMER || wp != TIMER { return false; }
+        if !self.pending && self.track.is_none() { return true; }
         if self.pending {
             self.pending = false;
             self.track = Fade::new(PANE_SHOW_DURATION).ok().map(|fade| (Instant::now(), fade));

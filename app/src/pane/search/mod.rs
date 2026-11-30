@@ -996,6 +996,9 @@ pub(super) fn create(
             if msg == control::MESSAGE {control::receive(hwnd,&mut state,&control_mailbox);return Some(0);}
             match msg {
                 WM_SETTINGCHANGE | WM_THEMECHANGED | WM_POWERBROADCAST | super::composition::SYSTEM_EFFECTS_CHANGED => {
+                    if msg == WM_SETTINGCHANGE {
+                        luciddesk_window::controls::motion::refresh_animations_enabled();
+                    }
                     if let Some(drawing) = &drawing { drawing.surface.effects_changed(); }
                     invalidate(hwnd);
                     return Some(isize::from(msg == WM_POWERBROADCAST));

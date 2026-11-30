@@ -8,8 +8,9 @@
     clippy::cast_precision_loss,
     clippy::cast_sign_loss
 )]
-use super::{animation::Motion, composition::Surface, render::Renderer};
+use super::{composition::Surface, render::Renderer};
 use luciddesk_core::Backdrop;
+use luciddesk_window::controls::motion::{PointerMotion, ScalarMotion};
 use std::{cell::{Cell, RefCell}, collections::HashMap, rc::Rc, time::{Duration, Instant}};
 use windows_sys::Win32::{
     Foundation::{HWND, POINT, RECT},
@@ -21,36 +22,40 @@ const POPUP_OPACITY: u32 = WM_APP + 104;
 const POPUP_DISMISS_DURATION: Duration = Duration::from_millis(85);
 
 thread_local! {
-    static DISMISSING_POPUPS: RefCell<HashMap<usize, (windows_window::Window, Motion)>> =
+    static DISMISSING_POPUPS: RefCell<HashMap<usize, (windows_window::Window, ScalarMotion)>> =
         RefCell::new(HashMap::new());
 }
 
 fn dismiss_popup(window: windows_window::Window) {
     unsafe extern "system" fn tick(_: HWND, _: u32, timer: usize, _: u32) {
-        let Some((window, motion)) = DISMISSING_POPUPS.with(|popups| popups.borrow_mut().remove(&timer)) else {
+        let Some((window, mut motion)) = DISMISSING_POPUPS.with(|popups| popups.borrow_mut().remove(&timer)) else {
             return;
         };
         let hwnd = window.hwnd().cast();
-        let opacity = motion.sample(Instant::now()).unwrap_or_default();
+        let (opacity, playing) = motion.retarget(0.0, Instant::now(), true, POPUP_DISMISS_DURATION);
         unsafe {
-            if opacity > 0.0 && SendMessageW(hwnd, POPUP_OPACITY, opacity.to_bits() as usize, 0) != 0 {
+            if opacity > 0.0 && playing && SendMessageW(hwnd, POPUP_OPACITY, opacity.to_bits() as usize, 0) != 0 {
                 DISMISSING_POPUPS.with(|popups| popups.borrow_mut().insert(timer, (window, motion)));
             } else {
+                let _ = SendMessageW(hwnd, POPUP_OPACITY, 0.0f32.to_bits() as usize, 0);
                 KillTimer(std::ptr::null_mut(), timer);
             }
         }
     }
 
     let hwnd = window.hwnd().cast();
-    let timer = unsafe { SetTimer(std::ptr::null_mut(), 0, 16, Some(tick)) };
-    if timer == 0 { return; }
     let opacity = f32::from_bits(unsafe { SendMessageW(hwnd, POPUP_OPACITY, 0, 0) } as u32);
-    let now = Instant::now();
-    let mut motion = Motion::settled(opacity, now);
-    if motion.retarget_with_duration(0.0, now, true, POPUP_DISMISS_DURATION) <= 0.0 {
-        unsafe { KillTimer(std::ptr::null_mut(), timer); }
+    if opacity <= 0.0 {
         return;
     }
+    let now = Instant::now();
+    let mut motion = ScalarMotion::settled(opacity);
+    let (_, playing) = motion.retarget(0.0, now, true, POPUP_DISMISS_DURATION);
+    if !playing {
+        return;
+    }
+    let timer = unsafe { SetTimer(std::ptr::null_mut(), 0, 16, Some(tick)) };
+    if timer == 0 { return; }
     // The popup is visual only while closing. Return the command immediately
     // and release the window from the thread timer, outside its message handler.
     unsafe { EnableWindow(hwnd, 0); }
@@ -473,7 +478,13 @@ fn show_level(
     let mut hover_motion: Vec<_> = rows
         .iter()
         .enumerate()
-        .map(|(i, _)| super::animation::Motion::settled(if selected == Some(i) { 1.0 } else { 0.0 }, Instant::now()))
+        .map(|(i, _)| {
+            let mut motion = PointerMotion::default();
+            if selected == Some(i) {
+                let _ = motion.frame(true, false, Instant::now(), false);
+            }
+            motion
+        })
         .collect();
     let mut highlights = vec![0.0; rows.len()];
     let mut hover_timer_running = false;
@@ -503,6 +514,9 @@ fn show_level(
             let mut activate = None;
             match message {
                 WM_SETTINGCHANGE | WM_THEMECHANGED | WM_POWERBROADCAST | super::composition::SYSTEM_EFFECTS_CHANGED => {
+                    if message == WM_SETTINGCHANGE {
+                        luciddesk_window::controls::motion::refresh_animations_enabled();
+                    }
                     if let Some(surface) = &surface { surface.effects_changed(); }
                     unsafe { InvalidateRect(hwnd, std::ptr::null(), 0); }
                     return Some(isize::from(message == WM_POWERBROADCAST));
@@ -544,16 +558,14 @@ fn show_level(
                         let mut hovering = false;
                         let visible = picker.as_ref().map_or(0..rows.len(), |popup| popup.model.range());
                         for i in visible {
-                                let motion = &mut hover_motion[i];
-                                let to = if selected == Some(i) { 1.0 } else { 0.0 };
-                                let value = motion.retarget_with_duration(
-                                    to,
-                                    now,
-                                    animate,
-                                    super::animation::HOVER_DURATION,
-                                );
-                                hovering |= (value - to).abs() > 0.0001;
-                                highlights[i] = value;
+                            let (value, moving) = hover_motion[i].frame(
+                                selected == Some(i),
+                                false,
+                                now,
+                                animate,
+                            );
+                            hovering |= moving;
+                            highlights[i] = value;
                         }
                         if hovering != hover_timer_running {
                             unsafe {

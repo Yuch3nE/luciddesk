@@ -114,10 +114,12 @@ impl TabIndicatorSlide {
         let t = (elapsed.as_secs_f32() / Self::DURATION.as_secs_f32()).clamp(0.0, 1.0);
         let inv = 1.0 - t;
         let eased = 1.0 - inv * inv * inv;
+        let travel = self.target.0 - self.from.0;
+        let stretch = travel.abs().min(48.0) * 0.16 * (eased * std::f32::consts::PI).sin();
         (
             (
-                self.from.0 + (self.target.0 - self.from.0) * eased,
-                self.from.1 + (self.target.1 - self.from.1) * eased,
+                self.from.0 + travel * eased,
+                self.from.1 + (self.target.1 - self.from.1) * eased + stretch,
             ),
             true,
         )

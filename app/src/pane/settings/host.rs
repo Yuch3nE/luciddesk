@@ -138,7 +138,14 @@ pub(super) fn show_at(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: u
                 return Some(snapshot_reads);
             }
             if msg == WM_TIMER && wp == CONTROL_MOTION_TIMER {
-                unsafe { InvalidateRect(hwnd, std::ptr::null(), 0); }
+                let visible = motion_timer_running
+                    && unsafe { IsWindowVisible(hwnd) != 0 && IsIconic(hwnd) == 0 };
+                if visible {
+                    unsafe { InvalidateRect(hwnd, std::ptr::null(), 0); }
+                } else if motion_timer_running {
+                    motion_timer_running = false;
+                    unsafe { KillTimer(hwnd, CONTROL_MOTION_TIMER); }
+                }
                 return Some(0);
             }
             let Some(state) = weak.upgrade() else {
@@ -353,6 +360,14 @@ pub(super) fn show_at(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: u
                 return Some(0);
             }
             if msg == WM_DESTROY {
+                motion_timer_running = false;
+                unsafe {
+                    KillTimer(hwnd, CONTROL_MOTION_TIMER);
+                    KillTimer(hwnd, UPDATE_TIMER);
+                    KillTimer(hwnd, STARTUP_TIMER);
+                    KillTimer(hwnd, FONT_LOAD_TIMER);
+                    KillTimer(hwnd, REVEAL_TIMER);
+                }
                 return Some(0);
             }
             let scale = unsafe { GetDpiForWindow(hwnd) }.max(96) as f32 / 96.0;
@@ -404,6 +419,9 @@ pub(super) fn show_at(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: u
             if matches!(msg, WM_SETTINGCHANGE | WM_THEMECHANGED | WM_POWERBROADCAST | composition::SYSTEM_EFFECTS_CHANGED) {
                 if let Some(surface) = &surface { surface.effects_changed(); }
                 if matches!(msg, WM_SETTINGCHANGE | WM_THEMECHANGED) {
+                    if msg == WM_SETTINGCHANGE {
+                        luciddesk_window::controls::motion::refresh_animations_enabled();
+                    }
                     resolved_theme = None;
                     scene_key = None;
                 }
@@ -704,9 +722,11 @@ pub(super) fn show_at(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: u
                         enabled,
                     });
                     animating |= playing;
+                    let should_tick = animating
+                        && unsafe { IsWindowVisible(hwnd) != 0 && IsIconic(hwnd) == 0 };
                     unsafe {
-                        if animating != motion_timer_running {
-                            motion_timer_running = animating
+                        if should_tick != motion_timer_running {
+                            motion_timer_running = should_tick
                                 && SetTimer(hwnd, CONTROL_MOTION_TIMER, USER_TIMER_MINIMUM, None) != 0;
                             if !motion_timer_running { KillTimer(hwnd, CONTROL_MOTION_TIMER); }
                         }

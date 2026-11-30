@@ -1,8 +1,8 @@
 //! Connect scene controls to their animation state.
 use super::*;
-use crate::pane::animation::{HOVER_DURATION, Motion, SETTINGS_DURATION};
+use crate::pane::animation::{HOVER_DURATION, SETTINGS_DURATION};
 use luciddesk_window::controls::motion::{
-    ActivityMotion, PointerMotion, SelectionMotion, SliderMotion, SliderThumb,
+    ActivityMotion, PointerMotion, ScalarMotion, SelectionMotion, SliderMotion, SliderThumb,
 };
 use std::time::{Duration, Instant};
 
@@ -113,9 +113,9 @@ struct ControlTrack {
     action: std::mem::Discriminant<Action>,
     label: String,
     hover: PointerMotion,
-    press: Option<Motion>,
-    disclosure: Option<Motion>,
-    check: Option<Motion>,
+    press: Option<ScalarMotion>,
+    disclosure: Option<ScalarMotion>,
+    check: Option<ScalarMotion>,
     selection: Option<SelectionMotion>,
     slider: SliderMotion,
 }
@@ -152,17 +152,17 @@ impl ControlTrack {
 }
 
 fn track(
-    motion: &mut Option<Motion>,
+    motion: &mut Option<ScalarMotion>,
     to: f32,
     initial: f32,
     duration: Duration,
     input: &MotionInput,
     playing: &mut bool,
 ) -> Option<f32> {
-    let value = motion
-        .get_or_insert_with(|| Motion::settled(initial, input.now))
-        .retarget_with_duration(to, input.now, input.enabled, duration);
-    if (value - to).abs() > 0.0001 {
+    let (value, moving) = motion
+        .get_or_insert_with(|| ScalarMotion::settled(initial))
+        .retarget(to, input.now, input.enabled, duration);
+    if moving || (value - to).abs() > 0.0001 {
         *playing = true;
         Some(value)
     } else {
@@ -253,11 +253,10 @@ impl InterfaceMotion {
             let is_pressed = hoverable && input.pressed == Some(index);
             let press_target = f32::from(u8::from(is_pressed));
             if is_pressed || current.press.is_some() {
-                let press_value = current
+                let (press_value, press_moving) = current
                     .press
-                    .get_or_insert_with(|| Motion::settled(0.0, input.now))
-                    .retarget_with_duration(press_target, input.now, input.enabled, PRESS_DURATION);
-                let press_moving = (press_value - press_target).abs() > 0.0001;
+                    .get_or_insert_with(|| ScalarMotion::settled(0.0))
+                    .retarget(press_target, input.now, input.enabled, PRESS_DURATION);
                 playing |= press_moving;
                 style.press = press_value;
                 if !press_moving && press_target == 0.0 {
@@ -454,7 +453,11 @@ impl InterfaceMotion {
                 input.enabled,
             );
             playing |= transitioning;
-            frame.grip = Some((*index, hover));
+            if transitioning || hover > 0.0 {
+                frame.grip = Some((*index, hover));
+            } else {
+                self.grip = None;
+            }
         }
         for (index, slot) in self.scrollbars.iter_mut().enumerate() {
             let (hover, transitioning) = slot.frame(

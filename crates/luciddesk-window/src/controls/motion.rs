@@ -1,19 +1,37 @@
 //! State transitions shared by native and composited controls.
+use std::sync::atomic::{AtomicU8, Ordering};
 use std::time::{Duration, Instant};
 use std::{collections::HashMap, hash::Hash};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     SPI_GETCLIENTAREAANIMATION, SystemParametersInfoW,
 };
 
-const DURATION: Duration = Duration::from_millis(90);
-const SELECTION_DURATION: Duration = Duration::from_millis(160);
+const DURATION: Duration = Duration::from_millis(100);
+const SELECTION_DURATION: Duration = Duration::from_millis(150);
 const TURN_DURATION: Duration = Duration::from_millis(850);
 pub const ACTIVITY_GLYPH: &str = "\u{e72c}";
 
-pub fn animations_enabled() -> bool {
+// 0 = uncached, 1 = disabled, 2 = enabled. Refreshed on WM_SETTINGCHANGE.
+static ANIMATIONS_CACHE: AtomicU8 = AtomicU8::new(0);
+
+fn query_animations_enabled() -> bool {
     let mut enabled = 1i32;
     unsafe { SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, (&raw mut enabled).cast(), 0) };
     enabled != 0
+}
+
+pub fn refresh_animations_enabled() -> bool {
+    let enabled = query_animations_enabled();
+    ANIMATIONS_CACHE.store(if enabled { 2 } else { 1 }, Ordering::Relaxed);
+    enabled
+}
+
+pub fn animations_enabled() -> bool {
+    match ANIMATIONS_CACHE.load(Ordering::Relaxed) {
+        1 => false,
+        2 => true,
+        _ => refresh_animations_enabled(),
+    }
 }
 
 #[derive(Default)]
@@ -21,6 +39,30 @@ struct Amount {
     from: f32,
     target: f32,
     started: Option<Instant>,
+}
+
+/// Zero-allocation scalar transition using Fluent 2 cubic ease-out (`1 - (1 - t)^3`).
+#[derive(Default)]
+pub struct ScalarMotion(Amount);
+
+impl ScalarMotion {
+    pub fn settled(value: f32) -> Self {
+        Self(Amount {
+            from: value,
+            target: value,
+            started: None,
+        })
+    }
+
+    pub fn retarget(
+        &mut self,
+        target: f32,
+        now: Instant,
+        animate: bool,
+        duration: Duration,
+    ) -> (f32, bool) {
+        self.0.frame(target, now, animate, duration)
+    }
 }
 
 #[derive(Default)]
@@ -80,7 +122,7 @@ impl Amount {
         }
         let remaining = 1.0 - elapsed.as_secs_f32() / duration.as_secs_f32();
         (
-            self.target + (self.from - self.target) * remaining.powi(2),
+            self.target + (self.from - self.target) * remaining.powi(3),
             true,
         )
     }
@@ -312,6 +354,24 @@ mod tests {
         let (restored, playing) = motion.frame(false, false, start + DURATION, false);
         assert!(!playing);
         assert_eq!((restored.outer, restored.inner), (8.0, 5.0));
+    }
+
+    #[test]
+    fn scalar_motion_uses_cubic_ease_out_and_reverses_without_jump() {
+        let start = Instant::now();
+        let duration = Duration::from_millis(120);
+        let mut motion = ScalarMotion::settled(0.0);
+        assert_eq!(motion.retarget(1.0, start, true, duration), (0.0, true));
+        let (mid, playing) = motion.retarget(1.0, start + duration / 2, true, duration);
+        assert!(playing);
+        // Cubic ease-out at t=0.5 is 1 - 0.5^3 = 0.875.
+        assert!((mid - 0.875).abs() < 0.01, "expected cubic ease-out 0.875, got {mid}");
+        assert_eq!(motion.retarget(0.0, start + duration / 2, true, duration), (mid, true));
+        assert_eq!(
+            motion.retarget(0.0, start + duration / 2 + duration, true, duration),
+            (0.0, false)
+        );
+        assert_eq!(motion.retarget(1.0, start, false, duration), (1.0, false));
     }
 
     #[test]

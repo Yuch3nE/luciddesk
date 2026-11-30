@@ -291,6 +291,8 @@ impl Acrylic {
     pub fn fade_in(&self) -> Result<()> {
         let animation = self.runtime.compositor.CreateScalarKeyFrameAnimation()?;
         animation.InsertKeyFrame(0.0, 0.0)?;
+        // Cubic ease-out approximation (fast-out, smooth settle) without extra easing COM handles.
+        animation.InsertKeyFrame(0.45, 0.83)?;
         animation.InsertKeyFrame(1.0, 1.0)?;
         animation.SetDuration(windows::Foundation::TimeSpan {
             Duration: (super::animation::SETTINGS_DURATION.as_nanos() / 100) as i64,
