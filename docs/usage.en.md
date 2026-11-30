@@ -37,7 +37,7 @@ You can drag files directly from a desktop panel into Windows Terminal and other
 
 ### Icons only
 
-Choose **Icons only** under **View** to hide filenames and view full names on hover. When **Icons only** is active, an **Icon size** menu appears (**Small**, **Medium**, or **Large**). Each panel saves its own view and icon size; switch back to **Icons and names** to show filenames again.
+Choose **Icons only** under **View** in the panel menu (the default for new panels is under **Icons only** in Settings) to hide filenames and view full names on hover. When **Icons only** is active, an **Icon size** menu appears (**Small**, **Medium**, or **Large**). Each panel saves its own view and icon size; switch back to **Icons and names** to show filenames again.
 
 ### Automatic classification & desktop organization
 
@@ -47,9 +47,9 @@ Use the **Desktop organization** window to automatically sort newly added icons 
    - Click **Add rule** to create a custom rule, or pick a built-in template (**Documents / Images / Archives / Shortcuts**) under **Rule templates**.
    - Choose a **Target group**, then configure **Icon type** (**File**, **Folder**, **Shortcut**, or **Any type**) along with **Extensions**, a **Keyword**, or a **Regular expression** (`Ctrl + A` selects all text inside editor fields).
    - The rules table displays a compact **Conditions** summary on each row; click a row to expand or collapse full details. Disabled rules appear dimmed for quick scanning.
-   - Rules are matched from top to bottom and the first available match wins. Drag the grip handle (or focus a row and press `Alt + ↑` / `Alt + ↓`) to change priority. Deleting a rule asks for confirmation and can be undone via **Undo deletion** in the footer.
+   - Rules are matched from top to bottom and the first available match wins. Drag the grip handle (or focus a row and press `Alt + ↑` / `Alt + ↓`) to change priority. Deleting a rule asks for confirmation, and single or consecutive deletions can be undone together via **Undo deletion** in the footer.
 2. **Organize existing icons:** Choose **Organize now** from the tray menu (or switch to the **Organize now** tab) to preview where all unassigned desktop icons will go:
-   - **Icons to organize** are grouped by destination with the matched rule number. **Skipped icons** start collapsed—click to expand and check why items were skipped (such as active downloads, temporary files still being written, virtual system icons, or no matching rule).
+   - **Icons to organize** are grouped by destination with the matched rule number. **Skipped icons** start collapsed—click to expand and check why items were skipped (such as active downloads, files in use by another app, temporary files still being written, virtual system icons, or no matching rule). If generating the preview fails, retry directly in the same window.
    - If you edit rules while a preview is open, a banner prompts you to click **Refresh preview**. If desktop items change before applying, LucidDesk refreshes the preview with a diff and asks you to confirm.
    - After applying, click **Undo last organization** anytime to revert.
 3. **Automatically organize new icons:** Turn on **Automatically organize new icons** to classify newly added desktop icons automatically; existing icons remain managed via **Organize now**.
@@ -72,17 +72,17 @@ Under **Settings → Panel layout → Tab alignment**, choose **Fill** (default)
 - **Left aligned:** Sizes tabs to their titles while keeping the collapse and menu buttons visible; when space gets tight, tabs shrink evenly and full titles appear on hover.
 - **Fill:** Keeps the active tab visible on overflow; switch other tabs via the context menu or keyboard shortcuts.
 
-> Only ordinary desktop panels support tabs; folder and search panels cannot merge. Closing a tab does not delete files, and closing the window closes all tabs inside it.
+> Only desktop panels support tabs; folder and search panels cannot merge. Closing a tab does not delete files, and closing the window closes all tabs inside it.
 
-Selected tabs use a borderless highlight: solid backdrops adapt contrast to the chosen background color, while other materials follow the light or dark theme. The default light solid color is `#E9EDF2` (`#202020` in dark mode, `85%` opacity by default); upgrades preserve saved custom colors.
+Selected tabs use a borderless highlight with a sliding active indicator: solid backdrops adapt contrast to the chosen background color, while other materials follow the light or dark theme. The default light solid color is `#E9EDF2` (`#202020` in dark mode, `85%` opacity by default); upgrades preserve saved custom colors.
 
 ## Folder panels
 
-1. Choose **New folder panel…** from the tray menu and select a directory.
-2. Double-click (or press `Enter`) to open a subfolder; press `Alt + Left` to go back.
-3. Under **View** in the panel menu, switch between **Icons and names**, **Icons only** (Small / Medium / Large), and **List** view. In list view, click column headers to sort or use **Columns** to customize visible columns.
+1. Choose **New folder panel…** from the tray menu and select a folder.
+2. Double-click (or press `Enter`) to open a subfolder; press `Alt + ←` to go back.
+3. Under **View** in the panel menu, switch between **Icons and names**, **Icons only** (Small / Medium / Large), and **List** view. In list view, click column headers to sort or use **Columns** to customize additional columns.
 
-Contents refresh automatically when files change; press `F5` to refresh manually. To open subfolders in File Explorer instead, change **Open subfolders in** under **Settings → Folder panels**.
+Contents refresh automatically when files change; press `F5` to refresh manually. Under **Settings → Folder panels**, you can change **Open subfolders in** (this panel or File Explorer) and toggle **Colored folder icon** next to folder panel titles.
 
 > **File operation notice:** Dropping files in copies them to the current directory. Delete, cut, rename, and paste modify real files. Closing a folder panel does not delete the directory.
 
@@ -104,12 +104,12 @@ Everything query syntax is supported—for example, `ext:pdf` for PDFs or `folde
 
 ## Theme, materials and appearance
 
-Configure rendering mode, app theme, and window material in **Settings → Theme & materials**. Adjust corners, borders, tabs, text appearance, and snapping in **Settings → Panel layout** (Mica and Mica Alt require Windows 11).
+Configure rendering mode, app theme, and window material in **Settings → Theme & materials**. Adjust outer panel corners, borders, tabs, text appearance (including **Color emoji**), and snapping in **Settings → Panel layout** (Mica and Mica Alt require Windows 11).
 
 - **Solid color:** Choose a preset or fine-tune RGB / HEX values and panel opacity; click **Reset solid color** to restore defaults.
-- **Acrylic and Mica:** Adjust **Effect strength** (center is Default). Mica Alt uses a fixed effect.
-- **Rendering mode:** **Custom rendering** (default) supports an adjustable corner radius and border toggle without system shadows. **System rendering** uses system shadows and provides **Square corners**, **Small corners**, or **Standard corners** under **Corner style**.
-- **Edge snapping & snap gap:** When snapping is enabled, set the pixel gap between snapped panels and screen edges under **Moving and snapping** (`0` leaves no gap).
+- **Acrylic and Mica:** Adjust **Effect strength** (centered is the default). Mica Alt uses a fixed effect.
+- **Rendering mode:** **Custom rendering** (default) lets you adjust outer panel corner rounding and border visibility (no system shadows). **System rendering** uses native Windows shadows and provides **Square corners**, **Small corners**, or **Standard corners** under **Corner style**.
+- **Edge snapping & snap gap:** When snapping is enabled, set the pixel gap between snapped panels and screen edges under **Moving and snapping** (`0` for no gap).
 
 ### Defaults and existing panels
 
@@ -126,7 +126,7 @@ Search and choose a font supporting the active language in **Settings → Fonts*
 After sign-in, LucidDesk waits for the Windows desktop to become ready and retries automatically. Connection warnings are deferred for the first 30 seconds, so there is no need to launch the app repeatedly.
 
 - **Start at sign-in:** Toggle in **Settings → General → Startup**.
-- **Use Windows 11 context menus:** Available on Windows 11 under **Settings → Panel layout** to toggle compact context menus for regular desktop panel items.
+- **Use Windows 11 context menus:** Available on Windows 11 under **Settings → Panel layout** to toggle compact context menus in desktop panels.
 
 If an option is missing, verify your version and OS details in **Settings → About**.
 
@@ -145,7 +145,7 @@ Click **Manage backups** to view, restore, export, or delete history. Before mov
 3. Verify your panels, folder paths, and Everything / preview tool paths.
 4. To revert, click **Undo this restore** or restore the **Before restore** snapshot from history.
 
-> **Note:** Restoring replaces current settings and layouts without merging. Backups do not include original files, individual plugin settings, or external tools.
+> **Note:** Restoring replaces current settings and layouts without merging. Backups include settings and panel layouts only—not your original files, individual plugin settings, or external tools.
 
 Editing settings while a restore is being prepared cancels that restore; stop editing and select the backup again. When exporting, choose a new filename—you cannot overwrite the active database or use `workspace.db` or `config.toml`.
 
@@ -160,7 +160,7 @@ Under **Settings → Backup & restore → Advanced options**, you can open the c
 
 ### Update LucidDesk
 
-Save or export a backup in **Backup & restore** before updating. When a signed update is available, EXE, standard ZIP, and portable ZIP builds can click **Download and update** in **Settings → About**; LucidDesk verifies the package locally and updates in place after you confirm restart. Automatic update checks run at startup and every 24 hours by default and can be disabled anytime.
+Save or export a backup in **Backup & restore** before updating. When a signed update is available, EXE, standard ZIP, and portable ZIP builds can click **Download and update** in **Settings → About**. The page displays live download progress along with verification, extraction, and installation stages (you can cancel before installation or retry directly if installation fails), then updates in place once verified and restart is confirmed. Automatic update checks run briefly after startup and every 24 hours by default, and can be disabled anytime.
 
 For manual updates, choose **Exit LucidDesk** from the tray first and use the same package format. Keep the `data` folder and extensionless `portable` marker when replacing portable files. See [installation and updates](installer.md) for details.
 
@@ -173,7 +173,7 @@ To let an external agent help organize your workspace:
 3. Have the agent inspect your current layout and preview its plan before applying changes.
 
 Good practices:
-- **Review diffs:** Preview summaries let you review changes quickly; if a summary is truncated or mentions additional changes, ask the agent to inspect the full diff before confirming.
+- **Review diffs:** Preview summaries let you review changes quickly; if a summary is truncated or mentions additional changes, ask the agent to inspect the full diff before confirming. The CLI also supports read-only desktop organization previews and paginated folder queries.
 - **Concurrency & timeouts:** If a preview reports waiting for a save or another backup task, wait per the returned guidance and preview again. If a submission times out, check its receipt before retrying to avoid duplicate actions.
 - **Backup commands:** The CLI can list, create, export, and restore backups (exports never overwrite existing files; restores save a pre-restore snapshot first). See the [CLI guide](cli.md#english-quick-start), or use **Backup & restore** directly.
 - **Privacy:** External agents may receive queried filenames, paths, and layout details—choose a provider matching your privacy needs. Turning off **Allow CLI and Agent control** blocks future connections without undoing submitted changes.
@@ -200,7 +200,7 @@ Click a panel to focus it first. Common shortcuts:
 - Hold `Shift` while navigating to extend selection; hold `Ctrl` to move focus only (`Ctrl + Space` toggles selection on the focused item).
 - `Shift + F10` or Menu key: open the context menu; `Esc`: cancel dragging or clear selection.
 - While renaming: `Enter` confirms and `Esc` cancels.
-- Folder panels: `Alt + Left` returns to the parent folder.
+- Folder panels: `Alt + ←` returns to the parent folder.
 - Search panel: `Ctrl + Enter` opens the file location; `Ctrl + Shift + C` copies the full path.
 - Desktop organization window: `Ctrl + Tab` / `Ctrl + Shift + Tab` switches tabs; focus a rule row and press `Alt + ↑` / `Alt + ↓` to reorder priority.
 
@@ -212,7 +212,7 @@ Click a panel to focus it first. Common shortcuts:
 | --- | --- |
 | Missing panels | Expand hidden tray icons and click the LucidDesk tray icon to show all panels |
 | Cannot collect desktop icons | Check **Desktop connection** in **Settings → About** and click **Reconnect**; avoid running multiple desktop organizers |
-| Slow updates after dragging | Regular panels only update icon membership—check connection status in **About**; dropping large files into a folder panel copies real files and depends on disk speed |
+| Slow updates after dragging | Desktop panels only update icon membership—check connection status in **About**; dropping large files into a folder panel copies real files and depends on disk speed |
 | Panels have not connected at startup | LucidDesk retries automatically and defers warnings for 30 seconds; copy diagnostics from **About** if it remains disconnected |
 | Desktop and panel Recycle Bin icons disagree | Report the preceding file action—there is no need to empty the Recycle Bin |
 | Search or folder panel reports worker stopped | Reopen the panel as prompted; if it persists, copy diagnostics instead of repeatedly dropping files |
@@ -220,6 +220,6 @@ Click a panel to focus it first. Common shortcuts:
 | Files do not open after moving computers | Verify that original files were copied and that drive letters or folder paths still match |
 | Restore fails | Keep your current data and backup file, read the error details, and do not delete config files directly |
 
-Still stuck? Copy diagnostics from **Settings → About** and [report an issue](https://github.com/Yuch3nE/luciddesk/issues). Remove private paths and filenames before sharing.
+Still stuck? Copy diagnostics from **Settings → About** and [report an issue](https://github.com/Yuch3nE/luciddesk/issues). Remove personal paths and sensitive filenames before sharing.
 
 Want an agent to help organize your desktop? See the [CLI guide](cli.md#english-quick-start).
