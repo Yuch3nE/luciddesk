@@ -201,6 +201,7 @@ enum Event {
     SetSystemCorners(interface_flags::SystemCorners),
     ToggleCompactMenu,
     SetTitleEmojiColor(bool),
+    SetFolderTitleIconColor(bool),
     PaneItemFocus,
     BeginItemMenu(
         Rc<RefCell<Option<Result<Rc<luciddesk_explorer::filter::FilterSession>, String>>>>,

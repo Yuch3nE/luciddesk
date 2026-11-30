@@ -22,6 +22,7 @@ pub(super) fn apply(
         | Event::SetIconSize(_)
         | Event::ToggleCompactMenu
         | Event::SetTitleEmojiColor(_)
+        | Event::SetFolderTitleIconColor(_)
         | Event::NewTab(_)
         | Event::SelectTab(_)
         | Event::CloseTab

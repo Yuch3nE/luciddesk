@@ -629,6 +629,12 @@ fn folder_modes_fit_minimum_window_and_show_current_choice() {
             choices.iter().any(|c| c.selected
                 && matches!(c.action, Action::FolderEntryMode(value) if value == mode))
         );
+        let color_toggles: Vec<_> = s.controls.iter()
+            .filter(|c| matches!(c.action, Action::Change(Event::SetFolderTitleIconColor(_))))
+            .collect();
+        let [toggle] = color_toggles.as_slice() else { panic!("folder icon color toggle must appear once") };
+        assert!(toggle.enabled);
+        assert!(matches!(toggle.action, Action::Change(Event::SetFolderTitleIconColor(color)) if color != toggle.selected));
     }
 }
 

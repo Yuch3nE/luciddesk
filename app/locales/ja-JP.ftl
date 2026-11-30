@@ -664,6 +664,8 @@ ui-set-folder-navigation-and-the-default-view-for-new-folder-panels = フォル�
 
 # 文件夹入口
 ui-folder-navigation = 閲覧方法
+folder-title-icon-color = フォルダーアイコンのカラー表示
+folder-title-icon-color-description = フォルダーパネルのタイトル横にカラー絵文字 📁 を表示します。変更はすぐに反映されます。
 
 # 子文件夹打开方式
 ui-open-subfolders-in = { "サブフォルダーの開き方" }

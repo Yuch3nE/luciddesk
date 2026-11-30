@@ -664,6 +664,8 @@ ui-set-folder-navigation-and-the-default-view-for-new-folder-panels = 設定資�
 
 # 文件夹入口
 ui-folder-navigation = 瀏覽方式
+folder-title-icon-color = 彩色資料夾圖示
+folder-title-icon-color-description = 使用彩色 📁 表情符號顯示資料夾面板標題旁的圖示，變更立即生效。
 
 # 子文件夹打开方式
 ui-open-subfolders-in = { "子資料夾開啟方式" }

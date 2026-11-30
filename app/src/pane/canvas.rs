@@ -478,25 +478,56 @@ impl DrawPass<'_> {
         bounds: &c::Rect,
         brush: &c::Brush,
     ) {
-        let size = (bounds.right - bounds.left, bounds.bottom - bounds.top);
-        let result = match self.cache {
+        if self.draw_clipped_icon(text, format, bounds, brush, false).is_err() {
+            self.clipped_text(text, format, bounds, brush);
+        }
+    }
+
+    pub(super) fn clipped_emoji_icon(
+        &self, text: &str, format: &c::TextFormat, bounds: &c::Rect, brush: &c::Brush,
+    ) -> Result<()> {
+        self.draw_clipped_icon(text, format, bounds, brush, true)
+    }
+
+    fn draw_clipped_icon(
+        &self, text: &str, format: &c::TextFormat, bounds: &c::Rect, brush: &c::Brush,
+        color: bool,
+    ) -> Result<()> {
+        let size = (bounds.width(), bounds.height());
+        let (layout, offset) = canvas_result(match self.cache {
             Some(cache) => cache.borrow_mut().icon(text, format, size),
             None => c::TextLayout::new(text, format, size.0, size.1).map(|layout| {
                 let offset = text_ink_center_offset(&layout).unwrap_or(0.0);
                 (layout, offset)
             }),
-        };
-        let Ok((layout, offset)) = result else {
-            self.clipped_text(text, format, bounds, brush);
-            return;
-        };
-        self.push_clip(bounds);
-        self.session.draw_text_layout(
-            c::Vector2::new(bounds.left, bounds.top + offset),
-            &layout,
-            brush,
-        );
+        })?;
+        if color {
+            use c::Paint;
+            use windows::Win32::Graphics::{
+                Direct2D::{D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT, ID2D1Brush},
+                DirectWrite::IDWriteTextLayout,
+            };
+            let layout: IDWriteTextLayout = native_interface(layout.raw())?;
+            let brush: ID2D1Brush = native_interface(brush.as_raw_brush())?;
+            self.push_clip(bounds);
+            unsafe {
+                self.native.DrawTextLayout(
+                    windows_numerics::Vector2::new(bounds.left, bounds.top + offset),
+                    &layout,
+                    &brush,
+                    D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT,
+                );
+            }
+        } else {
+            self.push_clip(bounds);
+            self.session.draw_text_layout(
+                c::Vector2::new(bounds.left, bounds.top + offset),
+                &layout,
+                brush,
+            );
+        }
         self.pop_clip();
+        Ok(())
     }
 
     pub(super) fn clipped_native_icon(

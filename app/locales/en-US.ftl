@@ -664,6 +664,8 @@ ui-set-folder-navigation-and-the-default-view-for-new-folder-panels = Set folder
 
 # 文件夹入口
 ui-folder-navigation = Navigation
+folder-title-icon-color = Colored folder icon
+folder-title-icon-color-description = Use the color 📁 emoji next to folder panel titles. Changes take effect immediately.
 
 # 子文件夹打开方式
 ui-open-subfolders-in = { "Open subfolders in" }

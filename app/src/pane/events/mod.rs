@@ -118,6 +118,16 @@ pub(super) fn handle(
         }
         return Ok(false);
     }
+    if let Event::SetFolderTitleIconColor(color) = event {
+        let s = state.borrow();
+        interface_flags::FOLDER_TITLE_ICON_COLOR.save(&s.store, color)?;
+        for view in &s.views {
+            if view.model.borrow().folder.is_some() {
+                unsafe { InvalidateRect(view.window.hwnd().cast(), std::ptr::null(), 0); }
+            }
+        }
+        return Ok(false);
+    }
     if matches!(event, Event::ToggleCompactMenu) {
         interface_flags::COMPACT_MENU
             .save(&state.borrow().store, !interface_flags::COMPACT_MENU.get())?;

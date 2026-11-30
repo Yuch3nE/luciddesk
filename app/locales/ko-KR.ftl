@@ -664,6 +664,8 @@ ui-set-folder-navigation-and-the-default-view-for-new-folder-panels = 폴더 탐
 
 # 文件夹入口
 ui-folder-navigation = 탐색 방식
+folder-title-icon-color = 컬러 폴더 아이콘
+folder-title-icon-color-description = 폴더 패널 제목 옆에 컬러 이모지 📁를 표시합니다. 변경 사항은 즉시 적용됩니다.
 
 # 子文件夹打开方式
 ui-open-subfolders-in = { "하위 폴더 열기 방식" }

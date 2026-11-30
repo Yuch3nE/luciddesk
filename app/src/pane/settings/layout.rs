@@ -154,6 +154,14 @@ pub(super) fn folder_defaults(
         .map(|(label, choice)| (label, Action::FolderEntryMode(choice), mode == choice))
         .collect(),
     );
+    form.section(crate::i18n::text("ui-appearance"));
+    let color = interface_flags::FOLDER_TITLE_ICON_COLOR.get();
+    form.toggle(
+        crate::i18n::text("folder-title-icon-color"),
+        crate::i18n::text("folder-title-icon-color-description"),
+        color,
+        Action::Change(Event::SetFolderTitleIconColor(!color)),
+    );
     form.section(crate::i18n::text("ui-new-panel-defaults"));
     form.group(|form| {
         form.title_badge(crate::i18n::text("new-panels-only-tag")).choices(

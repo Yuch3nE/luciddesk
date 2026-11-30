@@ -3,6 +3,7 @@ use luciddesk_storage::WorkspaceStore;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 pub(super) static TITLE_EMOJI: Flag = Flag::new("pane_title_emoji_color", true);
+pub(super) static FOLDER_TITLE_ICON_COLOR: Flag = Flag::new("folder_title_icon_color", false);
 pub(super) static COMPACT_MENU: Flag = Flag::new("pane_compact_menu", true);
 // Defaults for newly created panels; rendering reads each panel's IconDisplay.
 pub(super) static ICON_ONLY: Flag = Flag::new("pane_icon_only", false);
@@ -14,11 +15,13 @@ pub(super) static PANEL_SHADOW: Flag = Flag::new("pane_shadow", false);
 pub(super) fn load_for_workspace(store: &WorkspaceStore) -> Result<(), String> {
     load_layout_preferences(store)?;
     COMPACT_MENU.load(store)?;
-    TITLE_EMOJI.load(store)
+    TITLE_EMOJI.load(store)?;
+    FOLDER_TITLE_ICON_COLOR.load(store)
 }
 
 pub(super) fn load_for_settings(store: &WorkspaceStore) -> Result<(), String> {
     TITLE_EMOJI.load(store)?;
+    FOLDER_TITLE_ICON_COLOR.load(store)?;
     COMPACT_MENU.load(store)?;
     load_layout_preferences(store)
 }
@@ -89,6 +92,7 @@ pub(super) fn save_system_corners(store: &WorkspaceStore, value: SystemCorners) 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct DisplayPreferences {
     title_emoji: bool,
+    folder_title_icon_color: bool,
     compact_menu: bool,
     header_divider: bool,
     tab_left_aligned: bool,
@@ -100,6 +104,7 @@ pub(super) struct DisplayPreferences {
 pub(super) fn display_preferences() -> DisplayPreferences {
     DisplayPreferences {
         title_emoji: TITLE_EMOJI.get(),
+        folder_title_icon_color: FOLDER_TITLE_ICON_COLOR.get(),
         compact_menu: COMPACT_MENU.get(),
         header_divider: HEADER_DIVIDER.get(),
         tab_left_aligned: TAB_LEFT_ALIGNED.get(),
@@ -137,6 +142,63 @@ mod event_tests {
     use super::*;
     use crate::pane::{Event, PanelId, events, tests::test_state};
     use std::{cell::RefCell, rc::Rc};
+
+    #[test]
+    fn folder_title_icon_uses_color_emoji_independently_of_title_emoji_setting() {
+        let _sta = crate::pane::test_support::apartment();
+        struct Restore(bool, bool);
+        impl Drop for Restore {
+            fn drop(&mut self) {
+                FOLDER_TITLE_ICON_COLOR.value.store(self.0, Ordering::Relaxed);
+                TITLE_EMOJI.value.store(self.1, Ordering::Relaxed);
+            }
+        }
+        let flag = &FOLDER_TITLE_ICON_COLOR;
+        let _restore = Restore(flag.get(), TITLE_EMOJI.get());
+        let state = Rc::new(RefCell::new(test_state()));
+        flag.load(&state.borrow().store).unwrap();
+        assert!(!flag.get());
+        TITLE_EMOJI.value.store(false, Ordering::Relaxed);
+
+        let id = PanelId::new(1);
+        let apply = |color| {
+            events::handle(&state, id, Event::SetFolderTitleIconColor(color)).unwrap();
+            let expected = if color { "true" } else { "false" };
+            assert_eq!(state.borrow().store.preference(flag.key).unwrap().as_deref(), Some(expected));
+            assert_eq!(flag.get(), color);
+        };
+        let mut renderer = crate::pane::render::Renderer::new().unwrap();
+        for dark in [false, true] {
+            let mut ordinary = crate::pane::tests::test_model("Downloads");
+            ordinary.dark = dark;
+            ordinary.native_material = true;
+            ordinary.options.text_protection = false;
+            ordinary.options.border = false;
+            let mut folder = ordinary.clone();
+            folder.folder = Some(std::path::PathBuf::from(r"C:\Downloads"));
+
+            apply(false);
+            let monochrome = renderer.pixels(360, 160, 1.0, &folder).unwrap();
+            let desktop = renderer.pixels(360, 160, 1.0, &ordinary).unwrap();
+            apply(true);
+            let colored = renderer.pixels(360, 160, 1.0, &folder).unwrap();
+            assert_eq!(desktop, renderer.pixels(360, 160, 1.0, &ordinary).unwrap());
+
+            let changed: Vec<_> = monochrome.chunks_exact(4).zip(colored.chunks_exact(4))
+                .enumerate().filter(|(_, (before, after))| before != after).collect();
+            let colors: std::collections::HashSet<_> = changed.iter()
+                .map(|(_, (_, pixel))| *pixel)
+                .filter(|pixel| pixel[3] == 255 && pixel[2].saturating_sub(pixel[0]) > 20)
+                .collect();
+            assert!(colors.len() > 1, "the folder emoji must use its native colors");
+            assert!(changed.iter().all(|(i, _)| i / 360 < crate::pane::layout::HEADER as usize));
+        }
+        flag.value.store(false, Ordering::Relaxed);
+        flag.load(&state.borrow().store).unwrap();
+        assert!(flag.get());
+        assert!(!TITLE_EMOJI.get());
+        assert_eq!(state.borrow().store.preference(TITLE_EMOJI.key).unwrap(), None);
+    }
 
     #[test]
     fn settings_events_persist_flags_and_reset_the_same_cached_values() {

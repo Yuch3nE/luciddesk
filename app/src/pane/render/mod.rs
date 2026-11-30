@@ -171,6 +171,7 @@ pub struct Renderer {
     sort_icons: windows_canvas::TextFormat,
     menu_shortcut: windows_canvas::TextFormat,
     icons: windows_canvas::TextFormat,
+    folder_title_emoji: std::cell::OnceCell<Option<windows_canvas::TextFormat>>,
     navigation_icons: windows_canvas::TextFormat,
     empty_icon: windows_canvas::TextFormat,
     target: Option<(u32, u32, Option<canvas::Offscreen>, ID2D1DeviceContext)>,
@@ -470,6 +471,7 @@ impl Renderer {
                 .with_alignment(windows_canvas::TextAlignment::Center)
                 .with_paragraph_alignment(ParagraphAlignment::Center)
                 .with_word_wrapping(WordWrapping::NoWrap),
+            folder_title_emoji: std::cell::OnceCell::new(),
             navigation_icons: canvas_result(TextFormat::new(super::fonts::icon_family(), 12.0))?
                 .with_alignment(TextAlignment::Center)
                 .with_paragraph_alignment(ParagraphAlignment::Center)
@@ -897,12 +899,22 @@ impl Renderer {
                         )?;
                     } else {
                         if show_icon && model.tabs.len() < 2 && model.merge_preview.is_empty() {
-                            target.clipped_icon(
-                                "\u{e8b7}",
-                                &self.icons,
-                                &Rect::from_xywh(group_left, 0.0, 16.0, HEADER),
-                                dim,
-                            );
+                            let bounds = Rect::from_xywh(group_left, 0.0, 16.0, HEADER);
+                            let colored = super::interface_flags::FOLDER_TITLE_ICON_COLOR.get()
+                                && self.folder_title_emoji
+                                    .get_or_init(|| {
+                                        let format = windows_canvas::TextFormat::new("Segoe UI Emoji", 14.0).ok()?;
+                                        Some(format.with_alignment(windows_canvas::TextAlignment::Center)
+                                            .with_paragraph_alignment(windows_canvas::ParagraphAlignment::Center)
+                                            .with_word_wrapping(windows_canvas::WordWrapping::NoWrap))
+                                    })
+                                    .as_ref()
+                                    .is_some_and(|format| {
+                                        target.clipped_emoji_icon("📁", format, &bounds, white).is_ok()
+                                    });
+                            if !colored {
+                                target.clipped_icon(super::control_style::FOLDER, &self.icons, &bounds, dim);
+                            }
                         }
                         if let Some((layout, offset)) = prepared_title {
                             target.draw_color_layout(layout, group_left + icon_width, *offset, white)?;

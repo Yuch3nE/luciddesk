@@ -664,6 +664,8 @@ ui-set-folder-navigation-and-the-default-view-for-new-folder-panels = Настр
 
 # 文件夹入口
 ui-folder-navigation = Навигация
+folder-title-icon-color = Цветной значок папки
+folder-title-icon-color-description = Показывает цветной эмодзи 📁 рядом с заголовком панели папки. Изменения применяются сразу.
 
 # 子文件夹打开方式
 ui-open-subfolders-in = { "Открывать подпапки в" }
