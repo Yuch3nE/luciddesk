@@ -9,6 +9,8 @@ pub(super) fn show<F: FnMut(Event) -> bool>(
     events: &Rc<RefCell<F>>,
 ) {
     let event = |value| (events.borrow_mut())(value);
+    // The deferred menu handoff can run without a native focus change.
+    event(Event::PaneItemFocus);
     let mut anchor = point(lparam);
     let viewport = input::Viewport::read(hwnd);
     if model.borrow().monitor.is_some() {
@@ -387,4 +389,65 @@ fn menu(
         display,
         tab_position,
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::pane::{Item, create_view, events::handle, tests::test_state};
+    use luciddesk_core::{PanelId, ShellIdentity};
+    use windows_sys::Win32::System::Threading::GetCurrentThreadId;
+
+    unsafe extern "system" fn close_owned_menu(popup: HWND, owner: isize) -> i32 {
+        unsafe {
+            if GetWindow(popup, GW_OWNER) == owner as HWND {
+                PostMessageW(popup, WM_CLOSE, 0, 0);
+            }
+        }
+        1
+    }
+
+    unsafe extern "system" fn dismiss_menu(owner: HWND, _: u32, _: usize, _: u32) {
+        unsafe { EnumThreadWindows(GetCurrentThreadId(), Some(close_owned_menu), owner as isize); }
+    }
+
+    #[test]
+    #[ignore = "Opens a real popup; run alone in an interactive desktop session"]
+    fn right_clicking_another_pane_clears_its_predecessors_selection() {
+        let _apartment = crate::pane::test_support::apartment();
+        let state = Rc::new(RefCell::new(test_state()));
+        let first = PanelId::new(1);
+        let second = PanelId::new(2);
+        for id in [first, second] {
+            create_view(&state, id).unwrap();
+        }
+        let (previous, current, hwnd) = {
+            let app = state.borrow();
+            let previous = &app.views[0];
+            let current = &app.views[1];
+            (previous.model.clone(), current.model.clone(), current.window.hwnd().cast())
+        };
+        for model in [&previous, &current] {
+            let mut model = model.borrow_mut();
+            model.items = ["A", "B"].map(|name| Item {
+                identity: ShellIdentity::Namespace { parsing_name: format!("test:{name}") },
+                label: name.into(),
+                details: Default::default(),
+                image: None,
+            }).into();
+            model.select_all();
+        }
+        let events = Rc::new(RefCell::new(|event| handle(&state, second, event).unwrap()));
+        let mut anchor = POINT { x: 100, y: 12 };
+        unsafe {
+            ClientToScreen(hwnd, &raw mut anchor);
+            assert_ne!(SetTimer(hwnd, 98, 50, Some(dismiss_menu)), 0);
+        }
+        let point = (usize::from(anchor.x as u16) | (usize::from(anchor.y as u16) << 16)).cast_signed();
+        show(hwnd, point, hwnd as usize, &current, &events);
+        unsafe { KillTimer(hwnd, 98); }
+        assert!(previous.borrow().selection.is_empty());
+        assert_eq!(previous.borrow().selected, None);
+        assert_eq!(current.borrow().selection.len(), 2);
+    }
 }
