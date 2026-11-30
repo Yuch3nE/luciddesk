@@ -12,7 +12,7 @@ Desktop panels · Automatic classification · Folder panels · Everything search
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-2EA44F?style=flat-square&labelColor=374151)](LICENSE)
 [![CI status](https://img.shields.io/github/actions/workflow/status/Yuch3nE/luciddesk/build.yml?style=flat-square&label=CI&labelColor=374151)](https://github.com/Yuch3nE/luciddesk/actions/workflows/build.yml)
-[![Version: 0.28.0](https://img.shields.io/badge/Version-0.28.0-8250DF?style=flat-square&labelColor=374151)](CHANGELOG.en.md)
+[![Version: 0.28.1](https://img.shields.io/badge/Version-0.28.1-8250DF?style=flat-square&labelColor=374151)](CHANGELOG.en.md)
 [![Windows: 10 / 11](https://img.shields.io/badge/Windows-10%20%2F%2011-0078D4?style=flat-square&labelColor=374151)](#compatibility)
 [![Arch: x64](https://img.shields.io/badge/Arch-x64-64748B?style=flat-square&labelColor=374151)](docs/portable.md)
 
@@ -28,7 +28,7 @@ LucidDesk is a free, open-source, native desktop organizer for Windows. Group de
 
 [Get started](#getting-started) · [Features](#features) · [Screenshots](#screenshots) · [Upgrading](#upgrading-and-backups) · [FAQ](#troubleshooting)
 
-> **What’s new in 0.28.0 (since 0.25.3):** Introduces automatic desktop classification with a dedicated **Organize now** preview window and verified in-app updates; polishes visuals, animations, and all 7 interface languages across panels, search, menus, and Settings; makes folder panel scrolling and switching smoother; and improves CLI previews, feedback, and error recovery. See the [changelog](CHANGELOG.en.md#0280--2026-11-30).
+> **0.28.1** refreshes the About page and the in-app update flow. Read release notes, follow download progress, and confirm installation and restart in one dialog. Automatic checks now run hourly. See the [changelog](CHANGELOG.en.md#0281--2026-12-01).
 
 <a id="getting-started"></a>
 

@@ -2,9 +2,21 @@
 
 [简体中文](CHANGELOG.md) · English
 
-Current version: **0.28.0**. Features, improvements, and fixes by release.
+Current version is **0.28.1**. Features, improvements, and fixes are grouped by release.
 
 Exit the app before upgrading a portable installation and keep its `data` folder. See the [portable guide](docs/portable.md) (Chinese).
+
+## 0.28.1 · 2026-12-01
+
+### In-app updates
+
+- Choose **View update** in **Settings → About** to read release notes organized into headings and lists. The same dialog shows download, verification, and ZIP extraction progress and offers **Install and restart** once the update is verified. The progress area expands below the notes and preserves their wrapping and scroll position.
+- Updates for the installer, standard ZIP, and portable ZIP run in place and reopen the new LucidDesk version automatically. The installer launches Setup with the original installation scope. ZIP updates replace app files and preserve user data, including the portable `data` folder.
+- Automatic checks now run hourly. Turning them back on schedules a check immediately. If the signed manifest cannot be fetched or verified, About still shows the new version and offers a retry and a link to the release page.
+
+### About page
+
+- Reorganize version information, update status, desktop connection, and system details. Group the website, project page, changelog, and issue tracker in a dedicated resources section.
 
 ## 0.28.0 · 2026-11-30
 
