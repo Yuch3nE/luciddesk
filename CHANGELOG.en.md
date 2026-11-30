@@ -2,13 +2,13 @@
 
 [简体中文](CHANGELOG.md) · English
 
-Current version: **0.27.0**. Features, improvements, and fixes by release.
+Current version: **0.28.0**. Features, improvements, and fixes by release.
 
 Exit the app before upgrading a portable installation and keep its `data` folder. See the [portable guide](docs/portable.md) (Chinese).
 
-## 0.27.0 · 2026-11-30
+## 0.28.0 · 2026-11-30
 
-All updates since the previous official release, **0.25.3**. This release introduces automatic desktop classification and Organize now, signed in-app updates, comprehensive visual, animation, and 7-language copy refinements, and expanded CLI automation.
+All updates since the previous official release, **0.25.3**. This release introduces automatic desktop classification and Organize now, signed in-app updates, comprehensive visual, animation, and 7-language copy refinements, and upgraded CLI automation and recovery guidance.
 
 ### Desktop organization and drag and drop
 
@@ -26,10 +26,10 @@ All updates since the previous official release, **0.25.3**. This release introd
 ### Interface, interaction, and motion
 
 - Refine visual polish across panels, search, and Settings: add top-lit 1px borders and crisper dividers, decouple inner tab rounding from outer panel corners, update empty-state icon badges, themed rounded marquee selection, softer overlay scrollbars, and tabular numerals, and improve search result rows, Settings cards, and font preview layouts.
-- Add a toggle for colored folder icons next to folder panel titles, improve inline renaming input and interaction on panels, and remove the redundant outline around selected icons.
+- Add a toggle for colored folder icons next to folder panel titles and align Back and Home header navigation icons consistently within their button bounds across DPI scales; improve inline renaming input and interaction on panels, and remove the redundant outline around selected icons.
 - Polish context menus, dropdowns, and tooltips with cohesive Fluent 2 styling, cleaner submenu spacing, and theme-aware rounded tooltips. Fix rapid right-click switching on icon menus and make classic fallback menus follow the Windows light/dark theme.
 - Unify animation easing across panels, menus, and Settings controls, add a sliding tab indicator with smooth rapid-switch handling, keep Windows animation preference syncing active even when only the tray icon remains, and eliminate background timer spin while Settings is minimized.
-- Polish UI copy across all 7 interface languages for clearer, more consistent terminology and fill in missing translations.
+- Polish UI copy across all 7 interface languages for clearer, more consistent terminology, fill in missing translations, and refine the bilingual [user manual](docs/usage.en.md).
 
 ### Performance and rendering
 
@@ -38,8 +38,9 @@ All updates since the previous official release, **0.25.3**. This release introd
 
 ### CLI and Agent
 
-- Add read-only desktop organization previews and paginated folder queries, with updated CLI help and companion Agent Skill instructions.
-- Build panel and item responses scoped to the requested query and cut redundant panel height measurements for faster automation. Preserve the destination window’s position, size, and lock state when a single plan merges tab groups and selects a newly joined tab.
+- Add read-only desktop organization previews and paginated folder queries; add structured `data.cli` phase and outcome reporting across previews, submissions, receipts, and read/error responses (with matching phase and outcome lines in plain-text errors), and expand `data.next_step` recovery actions while preserving the original request and continuation plan on timeouts.
+- Add structured command templates in `help RESOURCE COMMAND --json`, support `skill show --file <path>` for reading individual bundled Skill files offline, and update the [CLI guide](docs/cli.md) and companion Agent Skill instructions.
+- Build panel and item responses scoped to the requested query and cut redundant panel height measurements for faster automation. Preserve the destination window’s position, size, and lock state when a single plan merges tab groups and selects a newly joined tab, and fix oversized folder refresh/navigation replies, first-time sort diff mismatches caused by unallocated item IDs, and lost continuation context when polling pending sort metadata times out.
 
 ### Windows integration and maintenance
 
