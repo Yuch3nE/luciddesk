@@ -25,7 +25,7 @@ use std::{
 };
 use windows_sys::Win32::Foundation::{ERROR_ACCESS_DENIED, ERROR_LOCK_VIOLATION, ERROR_SHARING_VIOLATION};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    IDOK, MB_ICONERROR, MB_ICONINFORMATION, MB_OKCANCEL,
+    IDOK, MB_ICONINFORMATION, MB_OKCANCEL,
 };
 type UpdateError = Box<dyn std::error::Error>;
 type Result<T> = std::result::Result<T, UpdateError>;
@@ -39,11 +39,31 @@ enum ApplyFailure {
 type ApplyResult = std::result::Result<(), ApplyFailure>;
 
 fn main() {
+    if let Some(path) = env::var_os(handoff::DIAGNOSTIC_LOG).map(PathBuf::from)
+        && path.is_absolute()
+        && path.file_name().is_some_and(|name| name == "updater.log")
+    {
+        luciddesk_diagnostics::initialize_file(
+            &path, env!("CARGO_PKG_VERSION"), env!("LUCIDDESK_BUILD_REVISION"),
+            || format!("LucidDesk updater {}", env!("CARGO_PKG_VERSION")),
+        );
+    }
+    luciddesk_diagnostics::install_panic_hook();
     let mut failed = "The update failed.".to_owned();
     let mut inline_failure = None;
     if let Err(error) = run(&mut failed, &mut inline_failure) {
-        if !inline_failure.is_some_and(|path| fs::write(path, error.to_string()).is_ok()) {
-            platform::message(&format!("{failed}\n\n{error}"), MB_ICONERROR);
+        let mut cause = luciddesk_diagnostics::error_chain(error.as_ref());
+        let handed_off = match inline_failure.map(|path| fs::write(path, &cause)) {
+            Some(Ok(())) => true,
+            Some(Err(error)) => {
+                cause.push_str(&format!("\nCould not write the failure result: {}", luciddesk_diagnostics::error_chain(&error)));
+                false
+            }
+            None => false,
+        };
+        let details = luciddesk_diagnostics::report_failure(luciddesk_diagnostics::Level::Error, "update.helper", &cause);
+        if !handed_off {
+            luciddesk_window::show_message_with_details(0, "LucidDesk", &failed, luciddesk_window::MessageKind::Error, &details);
         }
         std::process::exit(1);
     }

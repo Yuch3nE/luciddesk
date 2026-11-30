@@ -96,13 +96,22 @@ fn normalized(text: &str) -> String {
 /// Invalid/foreign owners are ignored; a valid owner remains disabled until dismissal.
 /// Duplicate suppression lasts only while that exact dialog is open, never across retries.
 pub fn show_message(owner: isize, title: &str, message: &str, kind: MessageKind) {
+    show_notice(owner, title, message, kind, None);
+}
+
+/// Show a concise message and copy the supplied diagnostic details with it.
+pub fn show_message_with_details(owner: isize, title: &str, message: &str, kind: MessageKind, details: &str) {
+    show_notice(owner, title, message, kind, Some(details));
+}
+
+fn show_notice(owner: isize, title: &str, message: &str, kind: MessageKind, details: Option<&str>) {
     let owner = valid_owner(owner);
     let title = normalized(title);
     let message = normalized(message);
     let Some(_active) = Active::enter((owner, title.clone(), message.clone(), kind)) else {
         return;
     };
-    let _ = dialog::show(owner, &title, &message, kind, dialog::Buttons::Dismiss);
+    let _ = dialog::show(owner, &title, &message, kind, dialog::Buttons::Dismiss(details));
 }
 
 /// Confirmation dialogs deliberately focus Cancel; closing never accepts an operation.

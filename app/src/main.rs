@@ -23,8 +23,10 @@ fn main() -> Result<(), String> {
     run().inspect_err(|error| {
         // Monitor children report through IPC; never open an invisible child dialog.
         if !monitor_child {
-            luciddesk_diagnostics::log(luciddesk_diagnostics::Level::Error, "app.startup", error);
-            error_report::show(0, i18n::text("error-startup-title"), error, luciddesk_window::MessageKind::Error);
+            if luciddesk_diagnostics::path().is_none() && let Ok(path) = database_path() {
+                init_logging(&path);
+            }
+            error_report::show(0, "app.startup", i18n::text("error-startup-title"), error, luciddesk_window::MessageKind::Error);
         }
     })
 }

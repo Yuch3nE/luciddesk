@@ -1737,16 +1737,22 @@ where
 }
 
 
-pub(super) fn defer_error(owner: isize, message: String) {
+#[track_caller]
+pub(super) fn defer_error(owner: isize, component: &str, message: String) {
     // Do not fall back to an inline dialog on scheduling failure: the caller
     // may still own an event callback. Its diagnostic log retains the error.
-    defer_action(move || error_for(owner as _, &message));
+    let details = crate::error_report::record(component, &message);
+    defer_action(move || {
+        crate::error_report::show_recorded(owner, crate::i18n::text("error-operation-title"), &message, &details);
+    });
 }
 
+#[track_caller]
 pub fn error(message: &str) {
     crate::error_report::error(0, message);
 }
 
+#[track_caller]
 pub fn error_for(owner: HWND, message: &str) {
     crate::error_report::error(owner as isize, message);
 }

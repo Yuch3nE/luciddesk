@@ -1,14 +1,26 @@
 //! Consistent presentation; operation-specific causes remain intact.
+use luciddesk_diagnostics::{Level, error_chain, report_failure};
 use luciddesk_window::MessageKind;
 
-pub(crate) fn show(owner: isize, title: &str, message: &str, kind: MessageKind) {
-    let message = if message.trim().is_empty() { crate::i18n::text("error-unknown") } else { message };
-    if kind != MessageKind::Information {
-        let level = if kind == MessageKind::Warning { luciddesk_diagnostics::Level::Warn } else { luciddesk_diagnostics::Level::Error };
-        luciddesk_diagnostics::log(level, "ui.error", message);
-    }
+#[track_caller]
+pub(crate) fn show(owner: isize, component: &str, title: &str, message: &str, kind: MessageKind) {
+    let message = nonempty(message);
+    let details = match kind {
+        MessageKind::Error => Some(report_failure(Level::Error, component, message)),
+        MessageKind::Warning => Some(report_failure(Level::Warn, component, message)),
+        MessageKind::Information => None,
+    };
     prepare();
-    luciddesk_window::show_message(owner, title, message.trim(), kind);
+    if let Some(details) = details {
+        luciddesk_window::show_message_with_details(owner, title, message, kind, &details);
+    } else {
+        luciddesk_window::show_message(owner, title, message, kind);
+    }
+}
+
+fn nonempty(message: &str) -> &str {
+    let message = message.trim();
+    if message.is_empty() { crate::i18n::text("error-unknown") } else { message }
 }
 
 fn prepare() {
@@ -25,8 +37,36 @@ pub(crate) fn confirm_action(owner: isize, title: &str, message: &str, action: &
     luciddesk_window::confirm_action(owner, title, message, MessageKind::Warning, action)
 }
 
+#[track_caller]
 pub(crate) fn error(owner: isize, message: &str) {
-    show(owner, crate::i18n::text("error-operation-title"), message, MessageKind::Error);
+    error_in(owner, "ui.error", message);
+}
+
+#[track_caller]
+pub(crate) fn error_in(owner: isize, component: &str, message: &str) {
+    let details = report_failure(Level::Error, component, nonempty(message));
+    show_recorded(owner, crate::i18n::text("error-operation-title"), message, &details);
+}
+
+#[track_caller]
+pub(crate) fn with_cause(owner: isize, component: &str, title: &str, message: &str, cause: &(dyn std::error::Error + 'static)) {
+    let details = report_failure(Level::Error, component, &error_chain(cause));
+    show_recorded(owner, title, message, &details);
+}
+
+#[track_caller]
+pub(crate) fn record(component: &str, message: &str) -> String {
+    report_failure(Level::Error, component, nonempty(message))
+}
+
+#[track_caller]
+pub(crate) fn log(component: &str, message: &str) {
+    luciddesk_diagnostics::log(Level::Error, component, nonempty(message));
+}
+
+pub(crate) fn show_recorded(owner: isize, title: &str, message: &str, details: &str) {
+    prepare();
+    luciddesk_window::show_message_with_details(owner, title, nonempty(message), MessageKind::Error, details);
 }
 
 #[cfg(test)]

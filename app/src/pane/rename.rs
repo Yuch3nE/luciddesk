@@ -561,7 +561,7 @@ unsafe fn finish(edit: HWND, pointer: *mut Editor, commit: bool) {
             if let Err(error) = result {
                 (*pointer).finishing = false;
                 let message = crate::i18n::format("ui-rename-failed-9e1f", &[("error", error)]);
-                crate::error_report::show(edit as isize, crate::i18n::text("ui-rename-failed"), &message, luciddesk_window::MessageKind::Error);
+                crate::error_report::show(edit as isize, "pane.rename", crate::i18n::text("ui-rename-failed"), &message, luciddesk_window::MessageKind::Error);
                 SetFocus(edit);
             } else {
                 DestroyWindow(edit);
@@ -600,7 +600,7 @@ unsafe fn finish(edit: HWND, pointer: *mut Editor, commit: bool) {
         outcome => unsafe {
             if let Err(error) = outcome {
                 let message = crate::i18n::format("ui-rename-failed-9e1f", &[("error", error)]);
-                crate::error_report::show(owner as isize, crate::i18n::text("ui-rename-failed"), &message, luciddesk_window::MessageKind::Error);
+                crate::error_report::show(owner as isize, "shell.rename", crate::i18n::text("ui-rename-failed"), &message, luciddesk_window::MessageKind::Error);
             }
             if GetPropW(owner, PROPERTY) == edit {
                 (*pointer).finishing = false;

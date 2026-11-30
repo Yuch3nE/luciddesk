@@ -429,15 +429,13 @@ impl Controller {
                     self.installer = None;
                     if let Err(error) = result {
                         self.install_failed = true;
-                        luciddesk_diagnostics::emit!(luciddesk_diagnostics::Level::Warn,
-                            "updates", "Updater failed: {error}");
+                        crate::error_report::log("update.install", &error);
                     }
                 }
                 Err(error) => {
                     self.installer = None;
                     self.install_failed = true;
-                    luciddesk_diagnostics::emit!(luciddesk_diagnostics::Level::Warn,
-                        "updates", "Could not poll the updater: {error}");
+                    crate::error_report::log("update.wait", &luciddesk_diagnostics::error_chain(&error));
                 }
             }
         }
@@ -456,10 +454,13 @@ impl Controller {
         match result {
             Ok(available) => {
                 self.next_check = Some(now + CHECK_INTERVAL);
-                if automatic && let Some(release) = &available
+                if let Some(release) = &available
                     && let InstallAvailability::Failed(error) = &release.install
                 {
-                    self.check_failed(true, now, error.clone());
+                    crate::error_report::log("update.manifest", error);
+                    if automatic {
+                        self.next_check = Some(now + FAILED_CHECK_INTERVAL);
+                    }
                 }
                 self.available = available;
                 self.install_failed = false;
@@ -472,10 +473,11 @@ impl Controller {
 
     fn check_failed(&mut self, automatic: bool, now: Instant, error: String) {
         self.next_check = Some(now + FAILED_CHECK_INTERVAL);
-        if automatic {
-            luciddesk_diagnostics::emit!(luciddesk_diagnostics::Level::Warn,
-                "updates", "Automatic update check: {error}");
-        } else {
+        crate::error_report::log(
+            if automatic { "update.check.automatic" } else { "update.check.manual" },
+            &error,
+        );
+        if !automatic {
             self.error = Some(error);
         }
     }

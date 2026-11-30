@@ -81,7 +81,11 @@ pub(super) fn drag_files(
                 })
             };
             if let Err(error) = result {
-                window::error_for(owner as _, &crate::i18n::format("ui-file-operation-failed", &[("error", error.to_string())]));
+                crate::error_report::with_cause(
+                    owner, "shell.drag", crate::i18n::text("error-operation-title"),
+                    &crate::i18n::format("ui-file-operation-failed", &[("error", error.to_string())]),
+                    &error,
+                );
             }
         });
     }
@@ -145,10 +149,14 @@ pub(super) fn open_folder(state: &Rc<RefCell<PaneApp>>, id: PanelId) -> Result<b
     if let Some((owner, identity)) = target {
         window::defer_action(move || {
             if let Err(error) = open_shell_identity(owner, &identity) {
-                window::error_for(owner as _, &crate::i18n::format("error-open-item", &[
-                    ("path", identity.activation_name().to_string_lossy().into_owned()),
-                    ("error", error.to_string()),
-                ]));
+                crate::error_report::with_cause(
+                    owner, "shell.open_folder", crate::i18n::text("error-operation-title"),
+                    &crate::i18n::format("error-open-item", &[
+                        ("path", identity.activation_name().to_string_lossy().into_owned()),
+                        ("error", error.to_string()),
+                    ]),
+                    &error,
+                );
             }
         });
     }
@@ -226,10 +234,11 @@ pub(super) fn file_command(
                 )
             };
             if let Err(error) = result {
-                window::error_for(owner.cast(), &crate::i18n::format(
-                    "ui-file-operation-failed",
-                    &[("error", format!("{}", error))],
-                ));
+                crate::error_report::with_cause(
+                    owner as isize, "shell.file_command", crate::i18n::text("error-operation-title"),
+                    &crate::i18n::format("ui-file-operation-failed", &[("error", error.to_string())]),
+                    &error,
+                );
             }
         }) {
             return Err(crate::i18n::text("ui-could-not-schedule-file-operation").into());

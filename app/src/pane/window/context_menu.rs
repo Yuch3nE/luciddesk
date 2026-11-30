@@ -126,7 +126,9 @@ pub(super) fn show<F: FnMut(Event) -> bool>(
                     event(Event::RenameItem(identity));
                 }
                 Ok(false) => {}
-                Err(message) => error(&message.to_string()),
+                Err(error) => crate::error_report::with_cause(
+                    0, "shell.menu.classic", crate::i18n::text("error-operation-title"), &error.to_string(), &error,
+                ),
             }
             return;
         }
@@ -139,7 +141,7 @@ pub(super) fn show<F: FnMut(Event) -> bool>(
         let hook = match hook {
             Ok(hook) => hook,
             Err(message) => {
-                error(&message);
+                crate::error_report::error_in(0, "shell.menu.acquire", &message);
                 return;
             }
         };
@@ -151,7 +153,7 @@ pub(super) fn show<F: FnMut(Event) -> bool>(
                 event(Event::RenameItem(identity));
             }
             Ok(false) => {}
-            Err(message) => error(&message),
+            Err(message) => crate::error_report::error_in(0, "shell.menu", &message),
         }
         // Inventory polling detects rename/delete; dismissing a menu must not
         // discard every image and trigger a visible reload.
@@ -186,7 +188,7 @@ pub(super) fn show<F: FnMut(Event) -> bool>(
         if let Err(message) = crate::pane::folder_context::show(hwnd, anchor, &model, |value| {
             event(value);
         }) {
-            error(&message);
+            crate::error_report::error_in(0, "folder.menu", &message);
         }
         update_pointer(hwnd, &model, None);
         invalidate(hwnd);

@@ -363,6 +363,7 @@ impl Search {
                 };
             }
             Err(error) => {
+                crate::error_report::log("search.query", &error);
                 self.refresh_entries = Vec::new();
                 self.refresh_limit = 0;
                 self.failed = true;

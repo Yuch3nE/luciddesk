@@ -147,7 +147,12 @@ pub(crate) fn show(
                 }
                 action_failed = result.is_err();
                 if let Err(error) = result {
-                    log_failure(&error);
+                    let component = match action {
+                        Action::Install => "update.approve",
+                        Action::Download => "update.download",
+                        Action::OpenRelease => "update.open_release",
+                    };
+                    crate::error_report::log(component, &error);
                 }
             }
             Event::Cancel => {
@@ -156,7 +161,7 @@ pub(crate) fn show(
                         Ok(()) => return None,
                         Err(error) => {
                             action_failed = true;
-                            log_failure(&error);
+                            crate::error_report::log("update.cancel", &error);
                         }
                     }
                 }
@@ -185,10 +190,6 @@ pub(crate) fn open_release_page(owner: isize) -> Result<(), String> {
         },
     )
     .map_err(|error| error.to_string())
-}
-
-fn log_failure(error: &str) {
-    luciddesk_diagnostics::log(luciddesk_diagnostics::Level::Warn, "updates.dialog", error);
 }
 
 struct Notes {

@@ -393,20 +393,25 @@ fn start_at(
                                 if let Some(before) = &before {
                                     if response.data.as_ref().is_some_and(|data| data["scope"] == "settings") {
                                         let result = settings::present(&state);
-                                        if let Err(error) = &result {
-                                            luciddesk_diagnostics::log(luciddesk_diagnostics::Level::Error, "cli.settings", error);
-                                        }
                                         snapshot.plans.presentation_result(&mut response, result);
                                     } else {
                                         let view_result = present(&state, before);
                                         let geometry_result = geometry::present(&state, before);
                                         let result = view_result.and(geometry_result);
-                                        if let Err(error) = &result {
-                                            luciddesk_diagnostics::log(luciddesk_diagnostics::Level::Error, "cli.presentation", error);
-                                        }
                                         snapshot.plans.presentation_result(&mut response, result);
                                     }
                                 }
+                            }
+                            if let Some(error) = &response.error {
+                                use luciddesk_diagnostics::{Level, log};
+                                let level = match error.code.as_str() {
+                                    "INVALID_REQUEST" | "ACCESS_DENIED" | "PROTOCOL_MISMATCH"
+                                    | "DATA_DIR_MISMATCH" | "CONFLICT" | "NOT_FOUND" | "BUSY"
+                                    | "PLAN_EXPIRED" | "RESULT_UNKNOWN" | "SORT_METADATA_PENDING" => Level::Warn,
+                                    _ => Level::Error,
+                                };
+                                log(level, "cli.request", &format!("command={} request={} code={} cause={}",
+                                    pending.request.command, response.request_id, error.code, error.message));
                             }
                             let _ = pending.reply.send(response);
                         }

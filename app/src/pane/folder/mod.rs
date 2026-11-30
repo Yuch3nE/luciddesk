@@ -188,7 +188,10 @@ impl Source {
                 sort_items(&mut self.items, self.sort);
                 self.status = None;
             }
-            Err(error) => self.status = Some(error),
+            Err(error) => {
+                crate::error_report::log("folder.scan", &error);
+                self.status = Some(error);
+            }
         }
     }
 }

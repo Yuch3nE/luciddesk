@@ -59,6 +59,14 @@ struct WriteFailure {
     os_error: Option<i32>,
     message: String,
 }
+#[derive(Clone, Copy)]
+enum Delivery {
+    Written,
+    Coalesced(u64),
+    RateLimited,
+    Filtered,
+}
+
 impl WriteFailure {
     fn error(&self) -> io::Error {
         self.os_error.map_or_else(
@@ -86,9 +94,14 @@ struct Logger {
     report: fn() -> String,
 }
 impl Logger {
+    #[cfg(test)]
     fn new(database: &Path, level: Level) -> Self {
+        Self::for_file(database.with_file_name("logs").join("diagnostic.log"), level)
+    }
+
+    fn for_file(path: PathBuf, level: Level) -> Self {
         Self {
-            path: database.with_file_name("logs").join("diagnostic.log"),
+            path,
             level,
             recent: VecDeque::new(),
             recent_bytes: 0,
@@ -117,7 +130,7 @@ impl Logger {
         let record = Arc::new(format::Record::new(
             level, component, message, "unknown", "unknown",
         ));
-        self.write_record(record, now)
+        self.write_record(record, now).map(|_| ())
     }
     fn check_backoff(&self, now: Instant) -> io::Result<()> {
         if self.retry_after.is_some_and(|deadline| now < deadline) {
@@ -128,21 +141,21 @@ impl Logger {
         }
         Ok(())
     }
-    fn write_record(&mut self, record: Arc<format::Record>, now: Instant) -> io::Result<()> {
+    fn write_record(&mut self, record: Arc<format::Record>, now: Instant) -> io::Result<Delivery> {
         if record.level > self.level {
-            return Ok(());
+            return Ok(Delivery::Filtered);
         }
         self.check_backoff(now)?;
         let written = self.total_written;
         match self.write_ready(record, now) {
-            Ok(()) => {
+            Ok(delivery) => {
                 if self.total_written > written {
                     self.retry_after = None;
                     self.last_error = None;
                 }
                 self.last_error
                     .as_ref()
-                    .map_or(Ok(()), |error| Err(error.error()))
+                    .map_or(Ok(delivery), |error| Err(error.error()))
             }
             Err(error) => {
                 self.retry_after = Some(now + Duration::from_secs(5));
@@ -156,7 +169,7 @@ impl Logger {
             }
         }
     }
-    fn write_ready(&mut self, record: Arc<format::Record>, now: Instant) -> io::Result<()> {
+    fn write_ready(&mut self, record: Arc<format::Record>, now: Instant) -> io::Result<Delivery> {
         let index = self
             .recent
             .iter()
@@ -169,7 +182,7 @@ impl Logger {
             {
                 recent.suppressed = recent.suppressed.saturating_add(1);
                 self.total_suppressed = self.total_suppressed.saturating_add(1);
-                return Ok(());
+                return Ok(Delivery::Coalesced(recent.record.sequence));
             }
             suppressed = recent.suppressed;
         }
@@ -190,7 +203,7 @@ impl Logger {
         if self.written[priority] >= 64 {
             self.dropped = self.dropped.saturating_add(1);
             self.total_dropped = self.total_dropped.saturating_add(1);
-            return Ok(());
+            return Ok(Delivery::RateLimited);
         }
         let mut entry = record.line.clone();
         if suppressed != 0 {
@@ -217,7 +230,7 @@ impl Logger {
             }
             > 256 * 1024;
         if rotate && length > 0 {
-            let previous = parent.join("diagnostic.previous.log");
+            let previous = self.path.with_extension("previous.log");
             match std::fs::remove_file(&previous) {
                 Ok(()) => (),
                 Err(e) if e.kind() == io::ErrorKind::NotFound => (),
@@ -250,7 +263,7 @@ impl Logger {
         while self.recent.len() > 64 || self.recent_bytes > 256 * 1024 {
             self.recent_bytes -= self.recent.pop_front().unwrap().record.bytes();
         }
-        Ok(())
+        Ok(Delivery::Written)
     }
 }
 
@@ -301,9 +314,14 @@ static LEVEL: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(Lev
 /// Called once by the process host. Initialization does not open/create files.
 /// Libraries only emit events; they never choose a path or initialize a second sink.
 pub fn initialize(database: &Path, version: &str, build: &str, report: fn() -> String) {
+    initialize_file(&database.with_file_name("logs").join("diagnostic.log"), version, build, report);
+}
+
+/// Initialize a process with its own log file so concurrent hosts do not share a writer.
+pub fn initialize_file(path: &Path, version: &str, build: &str, report: fn() -> String) {
     LOGGER.get_or_init(|| {
         let _ = METADATA.set((format::bounded(version, 128), format::bounded(build, 128)));
-        let mut logger = Logger::new(database, Level::Error);
+        let mut logger = Logger::for_file(path.to_path_buf(), Level::Error);
         let _ = DESTINATION.set(logger.path.clone());
         logger.report = report;
         Mutex::new(logger)
@@ -372,17 +390,25 @@ pub fn storage_report() -> String {
 /// Returns the original storage failure during I/O/backoff, or an unavailable-writer error.
 #[track_caller]
 pub fn try_log(level: Level, component: &str, message: &str) -> io::Result<()> {
+    submit(new_record(level, component, message), false).map(|_| ())
+}
+
+#[track_caller]
+fn new_record(level: Level, component: &str, message: &str) -> Arc<format::Record> {
     let (version, build) = METADATA
         .get()
         .map_or(("unknown", "unknown"), |(version, build)| {
             (version.as_str(), build.as_str())
         });
-    let record = Arc::new(format::Record::new(
+    Arc::new(format::Record::new(
         level, component, message, version, build,
-    ));
-    recent::record(Arc::clone(&record));
-    if !enabled(level) {
-        return Ok(());
+    ))
+}
+
+fn submit(record: Arc<format::Record>, report: bool) -> io::Result<Delivery> {
+    recent::record(Arc::clone(&record), report);
+    if !enabled(record.level) {
+        return Ok(Delivery::Filtered);
     }
     let _writing = Writing::enter()?;
     let logger = LOGGER
@@ -409,6 +435,52 @@ pub fn try_log(level: Level, component: &str, message: &str) -> io::Result<()> {
         logger.header.get_or_insert(header);
     }
     logger.write_record(record, Instant::now())
+}
+
+/// Record one operation failure and return details suitable for a local copy action.
+/// The same event ID is searchable in the file or in the retained diagnostics.
+#[must_use]
+#[track_caller]
+pub fn report_failure(level: Level, component: &str, message: &str) -> String {
+    let record = new_record(level, component, message);
+    let delivery = submit(Arc::clone(&record), true);
+    let destination = path().map_or_else(|| "Unavailable".into(), |path| path.display().to_string());
+    failure_details(&record, delivery, &destination)
+}
+
+fn failure_details(record: &format::Record, delivery: io::Result<Delivery>, destination: &str) -> String {
+    let event_id = format::event_id(record.sequence);
+    let status = match delivery {
+        Ok(Delivery::Written) => "Written".into(),
+        Ok(Delivery::Coalesced(sequence)) => format!("Coalesced with {}", format::event_id(sequence)),
+        Ok(Delivery::RateLimited) => "Retained in memory (file rate limit)".into(),
+        Ok(Delivery::Filtered) => "Retained in memory (file log level)".into(),
+        Err(error) => format!("File write failed: {error}"),
+    };
+    format!("Diagnostic ID: {event_id}\nLog file: {destination}\nLog status: {status}\n\n{}\n\n{}", record.message, record.line)
+}
+
+/// Copy typed causes while they are available, before an operation turns the failure into a string.
+#[must_use]
+pub fn error_chain(error: &(dyn std::error::Error + 'static)) -> String {
+    let mut message = error.to_string();
+    let mut cause = Some(error);
+    for depth in 0..16 {
+        let Some(error) = cause else { return message; };
+        if depth != 0 {
+            let _ = write!(message, "\nCaused by: {error}");
+        }
+        if let Some(code) = error.downcast_ref::<io::Error>().and_then(io::Error::raw_os_error) {
+            let _ = write!(message, " [os_error={code}]");
+        }
+        cause = error.downcast_ref::<io::Error>().and_then(io::Error::get_ref)
+            .map(|inner| inner as &(dyn std::error::Error + 'static))
+            .or_else(|| error.source());
+    }
+    if cause.is_some() {
+        message.push_str("\n[additional causes omitted]");
+    }
+    message
 }
 /// Non-panicking fallback is safe at native callback boundaries. Never writes stdout.
 #[track_caller]
@@ -447,6 +519,46 @@ macro_rules! emit {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn failure_copy_and_file_share_the_same_event_and_original_cause() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut logger = Logger::new(&dir.path().join("workspace.db"), Level::Error);
+        let cause = error_chain(&io::Error::other(io::Error::from_raw_os_error(5)));
+        let new = || Arc::new(format::Record::new(Level::Error, "test.operation", &cause, "0.28.2", "test"));
+        let now = Instant::now();
+        let record = new();
+        let delivery = logger.write_record(record.clone(), now);
+        let destination = logger.path.to_string_lossy();
+        let copy = failure_details(&record, delivery, &destination);
+        let file = std::fs::read_to_string(&logger.path).unwrap();
+        let id = format::event_id(record.sequence);
+        assert!(file.contains(&format!("event_id={id}")));
+        assert!(copy.contains(&format!("Diagnostic ID: {id}")));
+        assert!(copy.contains(&record.line));
+        assert!(copy.contains("Log status: Written"));
+        assert!(copy.contains("[os_error=5]"));
+
+        let duplicate = new();
+        let delivery = logger.write_record(duplicate.clone(), now);
+        let copy = failure_details(&duplicate, delivery, &logger.path.to_string_lossy());
+        assert!(copy.contains(&format!("Coalesced with {id}")));
+        assert_eq!(std::fs::read_to_string(&logger.path).unwrap(), file);
+    }
+
+    #[test]
+    fn failure_copy_still_contains_details_when_the_log_is_unwritable() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("logs"), "blocked").unwrap();
+        let mut logger = Logger::new(&dir.path().join("workspace.db"), Level::Error);
+        let record = Arc::new(format::Record::new(Level::Error, "test.operation", "Original cause", "test", "test"));
+        let delivery = logger.write_record(record.clone(), Instant::now());
+        let copy = failure_details(&record, delivery, &logger.path.to_string_lossy());
+        assert!(copy.contains("Log status: File write failed:"));
+        assert!(copy.contains("Original cause"));
+        assert!(!logger.path.exists());
+    }
+
     #[test]
     fn default_error_filters_before_any_file_io() {
         let dir = tempfile::tempdir().unwrap();

@@ -541,18 +541,13 @@ fn create_view(state: &Rc<RefCell<PaneApp>>, id: PanelId) -> Result<(), String> 
                         }
                     }
                 }
-                luciddesk_diagnostics::log(
-                    luciddesk_diagnostics::Level::Error,
-                    "pane.mod",
-                    &format!("{error}"),
-                );
                 // A posted focus callback still owns its event RefMut here.
                 // Defer until it is released, even with an owned dialog: other
                 // panes and Shell callbacks can still run in the modal loop.
                 let owner = state.borrow().views.iter()
                     .find(|view| view.id == event_target.get())
                     .map_or(0, |view| view.window.hwnd() as isize);
-                window::defer_error(owner, error);
+                window::defer_error(owner, "pane.operation", error);
                 false
             }
         }

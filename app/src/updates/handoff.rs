@@ -8,6 +8,7 @@ pub(super) const STATUS_WARNING: &str = "status.warning";
 pub(super) const FAILURE: &str = "failure.txt";
 pub(super) const APPROVAL: &str = "install";
 pub(super) const CONFIRM_IN_APP: &str = "--confirm-in-app";
+pub(super) const DIAGNOSTIC_LOG: &str = "LUCIDDESK_UPDATER_DIAGNOSTIC_LOG";
 // Settings and the updater compete for this file at the end of preparation.
 // Once the updater claims it, the confirmation dialog owns cancellation.
 pub(super) const DECISION: &str = "decision";

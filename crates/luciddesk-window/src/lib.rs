@@ -7,7 +7,7 @@ pub use monitors::{MonitorDescriptor, PixelRect, enumerate_monitors};
 pub use message::{
     MessageKind, ProgressDialogEvent, ProgressDialogNote, ProgressDialogState, ProgressStatusTone, confirm_action,
     confirm_message, message_is_dark, set_message_font, set_message_labels, set_message_theme,
-    show_message, show_progress_dialog,
+    show_message, show_message_with_details, show_progress_dialog,
 };
 
 pub fn show_error(error: &str) {

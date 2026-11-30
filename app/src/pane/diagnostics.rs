@@ -43,6 +43,10 @@ impl Snapshot {
             luciddesk_diagnostics::level().label()
         )
         .unwrap();
+        // User-visible failures should be available before collecting any native or file state.
+        report.push('\n');
+        report.push_str(&luciddesk_diagnostics::recent_report());
+        report.push('\n');
         report.push_str(&self.state);
         writeln!(
             report,
@@ -53,12 +57,16 @@ impl Snapshot {
         )
         .unwrap();
         report.push_str(&luciddesk_diagnostics::storage_report());
-        // Capture recent records before file I/O; event sequences correlate the two sources.
-        report.push_str(&luciddesk_diagnostics::recent_report());
         if let Some(log) = luciddesk_diagnostics::path().or(self.log) {
             writeln!(report, "Diagnostic log path: {}", log.display()).unwrap();
             logs::append(&mut report, &log.with_file_name("diagnostic.previous.log"));
             logs::append(&mut report, &log);
+            let updater = log.with_file_name("updater.log");
+            let previous_updater = updater.with_extension("previous.log");
+            if updater.exists() || previous_updater.exists() {
+                logs::append(&mut report, &previous_updater);
+                logs::append(&mut report, &updater);
+            }
         }
         // CF_UNICODETEXT must not silently stop at a NUL in an original error.
         report

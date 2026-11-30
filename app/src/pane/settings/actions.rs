@@ -79,7 +79,7 @@ pub(super) fn execute(context: Context<'_>, c: &Control) -> bool {
         Action::BackupStatus => {
             let message = backup_view.status.clone();
             window::defer_action(move || {
-                crate::error_report::show(hwnd as isize, crate::i18n::text("ui-view-details"), &message, luciddesk_window::MessageKind::Information);
+                crate::error_report::show(hwnd as isize, "settings.plugin", crate::i18n::text("ui-view-details"), &message, luciddesk_window::MessageKind::Information);
             });
         }
         Action::BackupAdvanced => {

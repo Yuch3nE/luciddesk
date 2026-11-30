@@ -80,9 +80,13 @@ impl History {
 struct Buffer {
     events: History,
     errors: History,
+    reports: History,
 }
 impl Buffer {
-    fn record(&mut self, record: Arc<Record>) {
+    fn record(&mut self, record: Arc<Record>, report: bool) {
+        if report {
+            self.reports.record(Arc::clone(&record), 16, 128 * 1024);
+        }
         self.events.record(Arc::clone(&record), 128, 256 * 1024);
         if record.level == Level::Error {
             self.errors.record(record, 16, 128 * 1024);
@@ -90,6 +94,7 @@ impl Buffer {
     }
     fn report(&self) -> String {
         let mut output = String::new();
+        self.reports.append(&mut output, "Recent error reports (this run)");
         self.errors.append(
             &mut output,
             "Recent errors (this run, oldest last occurrence first)",
@@ -102,12 +107,12 @@ impl Buffer {
     }
 }
 static BUFFER: OnceLock<Mutex<Buffer>> = OnceLock::new();
-pub(super) fn record(record: Arc<Record>) {
+pub(super) fn record(record: Arc<Record>, report: bool) {
     let mut buffer = BUFFER
         .get_or_init(Default::default)
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    buffer.record(record);
+    buffer.record(record, report);
 }
 /// Clone only shared record references under the lock; format outside it.
 pub fn report() -> String {
@@ -132,17 +137,30 @@ mod tests {
     #[test]
     fn repeated_errors_do_not_evict_distinct_failures_and_success_keeps_errors() {
         let mut buffer = Buffer::default();
-        buffer.record(event(Level::Error, "hook.attach", "HRESULT=0x80070005"));
+        buffer.record(event(Level::Error, "hook.attach", "HRESULT=0x80070005"), false);
         for _ in 0..200 {
-            buffer.record(event(Level::Error, "shell.read", "timeout"));
+            buffer.record(event(Level::Error, "shell.read", "timeout"), false);
         }
         for _ in 0..200 {
-            buffer.record(event(Level::Info, "worker", "recovered"));
+            buffer.record(event(Level::Info, "worker", "recovered"), false);
         }
         assert_eq!(buffer.errors.entries.len(), 2);
         assert!(buffer.report().contains("occurrences=200"));
         assert!(buffer.report().contains("HRESULT=0x80070005"));
         assert!(buffer.report().contains("recovered"));
+    }
+    #[test]
+    fn an_error_report_survives_background_errors_evicting_ordinary_history() {
+        let mut buffer = Buffer::default();
+        let report = event(Level::Error, "ui.error", "Visible error HRESULT=0x80070005");
+        let line = report.line.clone();
+        buffer.record(report, true);
+        for index in 0..200 {
+            buffer.record(event(Level::Error, "background", &format!("Failure {index}")), false);
+        }
+        assert!(!buffer.errors.entries.iter().any(|entry| entry.record.line == line));
+        assert!(!buffer.events.entries.iter().any(|entry| entry.record.line == line));
+        assert!(buffer.report().contains(&line));
     }
     #[test]
     fn both_entry_count_and_byte_budgets_bound_memory_with_explicit_eviction() {
@@ -152,7 +170,7 @@ mod tests {
                 Level::Error,
                 "failure",
                 &format!("{index} {}", "界".repeat(16_384)),
-            ));
+            ), false);
         }
         assert!(buffer.events.entries.len() <= 128);
         assert!(buffer.events.bytes <= 256 * 1024);

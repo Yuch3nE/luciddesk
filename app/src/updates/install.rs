@@ -198,8 +198,13 @@ fn stage_and_launch(version: &str) -> io::Result<Running> {
         .open(work.path().join(LEASE))?;
     let image = work.path().join("updater.exe");
     std::fs::copy(updater, &image)?;
-    let child = Command::new(&image)
-        .arg(handoff::CONFIRM_IN_APP)
+    let mut command = Command::new(&image);
+    if let Some(path) = luciddesk_diagnostics::path()
+        && let Ok(path) = std::path::absolute(path.with_file_name("updater.log"))
+    {
+        command.env(handoff::DIAGNOSTIC_LOG, path);
+    }
+    let child = command.arg(handoff::CONFIRM_IN_APP)
         .arg(std::process::id().to_string())
         .arg(version)
         .arg(crate::i18n::format(

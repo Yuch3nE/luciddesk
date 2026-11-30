@@ -572,7 +572,7 @@ pub(super) fn register_drop(state: &Rc<RefCell<PaneApp>>, id: PanelId) -> Result
                 return window::post_action(hwnd.cast(), move || {
                     let point = POINT { x: point.x, y: point.y };
                     if let Err(error) = events::drop_from_ole(&mut state.borrow_mut(), id, hwnd.cast(), &drag, point) {
-                        window::defer_error(hwnd as isize, error);
+                        window::defer_error(hwnd as isize, "desktop.operation", error);
                     }
                 });
             }

@@ -87,7 +87,7 @@ fn wide(value: &str) -> Vec<u16> {
     value.encode_utf16().chain(Some(0)).collect()
 }
 pub(super) enum Buttons<'a> {
-    Dismiss,
+    Dismiss(Option<&'a str>),
     Confirm,
     Action(&'a str),
 }
@@ -344,7 +344,11 @@ fn show_dialog(
     progress: Option<Progress<'_>>,
 ) -> bool {
     let _antialiasing = gdi::Antialiasing::start();
-    let confirmation = !matches!(buttons, Buttons::Dismiss);
+    let confirmation = !matches!(buttons, Buttons::Dismiss(_));
+    let details = match &buttons {
+        Buttons::Dismiss(details) => *details,
+        _ => None,
+    };
     let mut labels = LABELS.with(|labels| labels.borrow().clone());
     let compact = if let Buttons::Action(action) = buttons {
         labels[0] = action.to_owned();
@@ -355,7 +359,7 @@ fn show_dialog(
     let mut dialog = Dialog {
         title: wide(title),
         body: wide(body),
-        copy_text: wide(&format!("{title}\r\n\r\n{body}")),
+        copy_text: wide(&copy_text(title, body, details)),
         labels,
         family: FONT_FAMILY.with(|family| family.borrow().clone()),
         confirmation,
@@ -419,7 +423,7 @@ fn show_dialog(
         return unsafe {
             MessageBoxW(
                 owner as HWND,
-                dialog.body.as_ptr(),
+                if details.is_some() { dialog.copy_text.as_ptr() } else { dialog.body.as_ptr() },
                 dialog.title.as_ptr(),
                 if confirmation {
                     MB_OKCANCEL | MB_DEFBUTTON2 | MB_ICONWARNING
@@ -430,6 +434,13 @@ fn show_dialog(
         } == IDOK;
     }
     dialog.progress.is_some() || result == IDOK as isize
+}
+
+fn copy_text(title: &str, body: &str, details: Option<&str>) -> String {
+    match details {
+        Some(details) => format!("{title}\r\n\r\n{body}\r\n\r\n{}", normalized(details)),
+        None => format!("{title}\r\n\r\n{body}"),
+    }
 }
 
 unsafe fn create(hwnd: HWND, id: i32, class: *const u16, text: *const u16, style: u32) -> bool {
@@ -723,18 +734,20 @@ unsafe fn invalidate_scrollbar(dialog: HWND) {
     }
 }
 
-unsafe fn clipboard(hwnd: HWND, value: &[u16]) {
+unsafe fn clipboard(hwnd: HWND, value: &[u16]) -> bool {
     unsafe {
         if OpenClipboard(hwnd) == 0 {
-            return;
+            return false;
         }
+        let mut copied = false;
         let memory = GlobalAlloc(GMEM_MOVEABLE, std::mem::size_of_val(value));
         if !memory.is_null() {
             let address = GlobalLock(memory);
             if !address.is_null() {
                 std::ptr::copy_nonoverlapping(value.as_ptr(), address.cast(), value.len());
                 GlobalUnlock(memory);
-                if EmptyClipboard() == 0 || SetClipboardData(13, memory).is_null() {
+                copied = EmptyClipboard() != 0 && !SetClipboardData(13, memory).is_null();
+                if !copied {
                     GlobalFree(memory);
                 }
             } else {
@@ -742,6 +755,7 @@ unsafe fn clipboard(hwnd: HWND, value: &[u16]) {
             }
         }
         CloseClipboard();
+        copied
     }
 }
 
@@ -1338,9 +1352,11 @@ unsafe extern "system" fn procedure(hwnd: HWND, msg: u32, wp: usize, lp: isize) 
                         }
                     }
                     COPY if dialog.has_copy() => {
-                        clipboard(hwnd, &dialog.copy_text);
-                        dialog.copied.set(true);
-                        SetTimer(hwnd, COPIED_TIMER, COPIED_FEEDBACK_MS, None);
+                        let copied = clipboard(hwnd, &dialog.copy_text);
+                        dialog.copied.set(copied);
+                        if copied {
+                            SetTimer(hwnd, COPIED_TIMER, COPIED_FEEDBACK_MS, None);
+                        }
                         let copy_button = GetDlgItem(hwnd, COPY);
                         if !copy_button.is_null() {
                             InvalidateRect(copy_button, null(), 0);
@@ -1595,6 +1611,15 @@ unsafe extern "system" fn procedure(hwnd: HWND, msg: u32, wp: usize, lp: isize) 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn error_details_are_appended_to_the_clipboard_payload_only() {
+        assert_eq!(copy_text("Title", "Visible message", None), "Title\r\n\r\nVisible message");
+        assert_eq!(
+            copy_text("Title", "Visible message", Some("Diagnostic ID: 100-9\nfirst\0second")),
+            "Title\r\n\r\nVisible message\r\n\r\nDiagnostic ID: 100-9\r\nfirst␀second",
+        );
+    }
     use std::cell::Cell;
     thread_local! {
         static OBSERVED: Cell<bool> = const { Cell::new(false) };

@@ -11,6 +11,10 @@ use std::{
 static SEQUENCE: AtomicU64 = AtomicU64::new(1);
 static STARTED: LazyLock<Instant> = LazyLock::new(Instant::now);
 
+pub(crate) fn event_id(sequence: u64) -> String {
+    format!("{}-{sequence}", std::process::id())
+}
+
 pub(crate) fn bounded(value: &str, limit: usize) -> String {
     let mut characters = value.chars();
     let mut text: String = characters.by_ref().take(limit).collect();
@@ -59,10 +63,11 @@ impl Record {
             location.column()
         );
         let line = format!(
-            "[{timestamp}] level={} component={component:?} message={message:?} | source={source:?} | sequence={sequence} elapsed_ms={elapsed_ms} pid={} thread={:?} thread_name={thread_name:?} | version={version:?} build={build:?}",
+            "[{timestamp}] level={} component={component:?} message={message:?} | source={source:?} | sequence={sequence} elapsed_ms={elapsed_ms} pid={} thread={:?} thread_name={thread_name:?} | version={version:?} build={build:?} | event_id={}",
             level.label(),
             std::process::id(),
-            thread.id()
+            thread.id(),
+            event_id(sequence)
         );
         Self {
             level,

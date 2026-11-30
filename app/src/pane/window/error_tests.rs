@@ -63,7 +63,7 @@ fn error_dialog_runs_after_event_borrow_and_keeps_pane_input_callable() {
         {
             let _event = callback.borrow_mut();
             if deferred {
-                defer_error(0, "Deferred event error regression".into());
+                defer_error(0, "test.deferred_error", "Deferred event error regression".into());
                 assert!(!PROBE.with(|slot| slot.borrow().as_ref().unwrap().observed.get()));
             } else {
                 error("Inline event error regression");
@@ -82,5 +82,47 @@ fn error_dialog_runs_after_event_borrow_and_keeps_pane_input_callable() {
         assert!(probe.enabled.get(), "ownerless MessageBox leaves the pane enabled");
         assert_eq!(probe.callable.get(), deferred);
         assert_eq!(calls.get(), usize::from(deferred));
+    }
+}
+
+#[test]
+#[ignore = "Opens native dialogs and initializes the process log; run alone"]
+fn about_export_contains_native_errors_at_the_default_level_even_when_disk_logging_fails() {
+    use crate::pane::{diagnostics::Snapshot, tests::test_state};
+    use luciddesk_diagnostics::{Level, level};
+
+    let _apartment = crate::pane::test_support::apartment();
+    let directory = tempfile::tempdir().unwrap();
+    crate::init_logging(&directory.path().join("workspace.db"));
+    assert_eq!(level(), Level::Error);
+    let log = directory.path().join("logs/diagnostic.log");
+    let state = test_state();
+    let pane = Window::new("About diagnostics error fixture").style(WS_POPUP).create().unwrap();
+    for (cause, writable) in [("Written diagnostics error", true), ("Unwritable diagnostics error", false)] {
+        if !writable {
+            std::fs::remove_file(&log).unwrap();
+            std::fs::create_dir(&log).unwrap();
+        }
+        PROBE.with(|slot| *slot.borrow_mut() = Some(Probe {
+            callback: Rc::new(RefCell::new(Box::new(|| {}))),
+            pane: pane.hwnd().cast(), observed: Cell::new(false), callable: Cell::new(false),
+            enabled: Cell::new(false), dialog: Cell::new(false),
+        }));
+        assert_ne!(unsafe { SetTimer(std::ptr::null_mut(), 0, 100, Some(inspect)) }, 0);
+        error(cause);
+        let probe = PROBE.with(|slot| slot.borrow_mut().take().unwrap());
+        assert!(probe.observed.get());
+
+        let report = Snapshot::capture(&state).report();
+        assert!(report.contains("Diagnostic level: ERROR"));
+        let line = report.lines().find(|line| line.contains(cause) && line.contains("level=ERROR"))
+            .expect("the About export must include the modal error");
+        let event_start = line.find("event_id=").expect("error record has a diagnostic ID");
+        let event_id = line[event_start..].split_whitespace().next().unwrap();
+        if writable {
+            assert!(std::fs::read_to_string(&log).unwrap().contains(event_id));
+        } else {
+            assert!(report.contains("io_failures=1"));
+        }
     }
 }

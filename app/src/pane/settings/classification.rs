@@ -314,6 +314,7 @@ impl Editor {
                 self.reveal(Command::Run);
             }
             Err(error) => {
+                crate::error_report::log("desktop.organize", &error);
                 self.organize_error = Some(error);
                 self.reveal(Command::Run);
             }
@@ -435,7 +436,7 @@ impl Editor {
                 return Err(t("classification-conflict").into());
             }
             self.move_rule(state, &mut decode(current)?, from, to)
-        })().err();
+        })().inspect_err(|error| crate::error_report::log("settings.classification.reorder", error)).err();
         self.error.is_none()
     }
 
@@ -481,9 +482,11 @@ impl Editor {
         if let Command::Input(field) = command {
             self.focus(field);
         } else if command.tab() == Tab::Organize {
-            self.organize_error = self.apply(state, hwnd, command).err();
+            self.organize_error = self.apply(state, hwnd, command)
+                .inspect_err(|error| crate::error_report::log("desktop.organize", error)).err();
         } else {
-            self.error = self.apply(state, hwnd, command).err();
+            self.error = self.apply(state, hwnd, command)
+                .inspect_err(|error| crate::error_report::log("settings.classification", error)).err();
         }
     }
 

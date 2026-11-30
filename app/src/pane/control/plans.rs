@@ -646,6 +646,9 @@ fn result_is_failed(response:&Response)->bool {response.data.as_ref().is_some_an
 impl Plans {
     pub(super) fn system_result(&mut self, id: &str, data: serde_json::Value) -> Option<Response> {
         let receipt = self.receipts.iter_mut().find(|r|r.id==id)?;
+        if data["presentation_status"] == "failed" && let Some(error) = data["error"].as_str() {
+            crate::error_report::log("cli.operation", &format!("request={id} cause={error}"));
+        }
         let was_pending=receipt_pending(receipt);
         receipt.response.data = Some(data);
         if was_pending && !receipt_pending(receipt) {receipt.expires=Instant::now()+Duration::from_secs(600);}
@@ -673,6 +676,9 @@ impl Plans {
                 data["presentation_status"]=json!(result);
                 if let Some(error)=error {data["presentation_error"]=json!(error);}
             }
+            if result == "failed" && let Some(error) = error {
+                crate::error_report::log("cli.presentation", &format!("request={} cause={error}", receipt.id));
+            }
             receipt.desktop_membership=None;
             receipt.expires=Instant::now()+Duration::from_secs(600);
         }
@@ -682,6 +688,7 @@ impl Plans {
         match result {
             Ok(()) => data["presentation_status"] = json!(if self.receipts.iter().any(|r|r.id==response.request_id && r.desktop_membership.is_some()) {"pending"} else {"applied"}),
             Err(error) => {
+                crate::error_report::log("cli.presentation", &format!("request={} cause={error}", response.request_id));
                 data["presentation_status"] = json!("failed");
                 data["presentation_error"] = json!(error);
             }
