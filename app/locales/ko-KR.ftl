@@ -1,22 +1,22 @@
 # LucidDesk interface. Keep message IDs and variable names stable.
 
 # 无法加载应用图标：{}
-ui-could-not-load-app-icon = { "앱 아이콘을 불러올 수 없음: " }{ $arg0 }
+ui-could-not-load-app-icon = { "앱 아이콘을 불러올 수 없습니다: " }{ $arg0 }
 
 # 缺少原生 Hook DLL {}。请构建整个 workspace 后启动：{e}
-ui-missing-hook-dll-build-the-entire-workspace = { "Hook DLL " }{ $arg0 }{ "이 없습니다. 전체 workspace를 빌드하세요: " }{ $e }
+ui-missing-hook-dll-build-the-entire-workspace = { "Hook DLL " }{ $arg0 }{ " 파일이 없습니다. 전체 워크스페이스를 빌드한 후 실행하세요: " }{ $e }
 
 # 配置路径无效
 ui-invalid-configuration-path = { "잘못된 설정 경로" }
 
 # 无法注册托盘恢复消息
-ui-could-not-register-tray-recovery-message = { "알림 영역 아이콘 설정을 완료할 수 없습니다.\u000A\u000A오류 세부 정보:\u000AWindows 작업 표시줄 재생성 알림을 받을 수 없습니다." }
+ui-could-not-register-tray-recovery-message = { "알림 영역 아이콘 설정을 완료할 수 없습니다.\u000A\u000A오류 세부 정보:\u000AWindows 작업 표시줄 다시 시작 알림을 받을 수 없습니다." }
 
 # LucidDesk · 桌面面板与文件整理
 ui-luciddesk-desktop-organization = { "LucidDesk · 바탕 화면 정리" }
 
 # 无法添加 LucidDesk 托盘图标
-ui-could-not-add-luciddesk-tray-icon = { "LucidDesk 트레이 아이콘을 추가할 수 없음" }
+ui-could-not-add-luciddesk-tray-icon = { "LucidDesk 알림 영역 아이콘을 추가할 수 없습니다." }
 
 # 无法初始化托盘交互
 ui-could-not-initialize-tray-interaction = { "LucidDesk 알림 영역 아이콘을 활성화할 수 없습니다.\u000A\u000A오류 세부 정보:\u000AWindows에서 알림 영역 아이콘의 상호 작용 설정을 적용하지 못했습니다." }
@@ -37,19 +37,19 @@ ui-settings = { "설정" }
 ui-exit-luciddesk = { "LucidDesk 종료" }
 
 # 无法安排打开项目
-ui-could-not-schedule-opening-the-item = { "선택한 항목 열기를 시작할 수 없습니다." }
+ui-could-not-schedule-opening-the-item = { "선택한 항목을 열 수 없습니다." }
 
 # 面板已关闭
 ui-panel-closed = { "현재 이 패널을 사용할 수 없어 작업을 계속할 수 없습니다." }
 
 # 此面板不是文件夹面板
-ui-this-is-not-a-folder-panel = { "폴더 패널이 아닙니다" }
+ui-this-is-not-a-folder-panel = { "폴더 패널이 아닙니다." }
 
 # 文件操作失败：{error}
 ui-file-operation-failed = { "파일 작업 실패: " }{ $error }
 
 # 无法安排文件操作
-ui-could-not-schedule-file-operation = { "이 파일 작업을 시작할 수 없습니다." }
+ui-could-not-schedule-file-operation = { "이 파일 작업을 실행할 수 없습니다." }
 
 rename-context-unavailable = { "이름 바꾸기를 계속할 수 없습니다.\u000A\u000A오류 세부 정보:\u000A이 작업에 필요한 앱 상태를 더 이상 사용할 수 없습니다." }
 
@@ -63,7 +63,7 @@ ui-group-not-found = { "이 패널을 찾을 수 없어 작업을 계속할 수 
 ui-cannot-read-folder-check-the-path-and-permissions-n = { "폴더를 읽을 수 없습니다. 경로와 권한을 확인하세요.\u000A" }{ $error }
 
 # 文件夹不可访问
-ui-folder-inaccessible = { "폴더에 접근할 수 없음" }
+ui-folder-inaccessible = { "폴더에 접근할 수 없습니다." }
 
 # 选择要映射的文件夹
 ui-select-a-folder-to-display = { "표시할 폴더 선택" }
@@ -72,10 +72,10 @@ ui-select-a-folder-to-display = { "표시할 폴더 선택" }
 ui-could-not-open-folder-picker = { "폴더 선택 창을 열 수 없습니다." }
 
 # 该字体未安装，或不支持所需的中英文字符
-ui-font-not-installed-or-missing-required-chinese-latin-glyphs = { "글꼴이 없거나 필요한 중국어 및 라틴 문자를 지원하지 않습니다" }
+ui-font-not-installed-or-missing-required-chinese-latin-glyphs = { "글꼴이 설치되지 않았거나 필요한 중국어 및 영문자를 지원하지 않습니다." }
 
 # 请先退出其他桌面整理软件
-ui-close-other-desktop-organizers-first = { "다른 바탕 화면 정리 프로그램을 먼저 종료하세요" }
+ui-close-other-desktop-organizers-first = { "다른 바탕 화면 정리 프로그램을 먼저 종료하세요." }
 
 # 请先退出旧的全桌面接管版本，恢复桌面图标显示
 
@@ -83,16 +83,16 @@ ui-close-other-desktop-organizers-first = { "다른 바탕 화면 정리 프로�
 ui-desktop-view-changed-while-reading-reconnecting = { "바탕 화면이 변경되어 이번 연결을 완료하지 못했습니다." }
 
 # Explorer 视图过滤连接已断开
-ui-explorer-view-filter-disconnected = { "Explorer 보기 필터 연결이 끊겼습니다" }
+ui-explorer-view-filter-disconnected = { "파일 탐색기 보기 필터와의 연결이 끊어졌습니다." }
 
 # 桌面过滤连接尚未就绪
-ui-desktop-filter-is-not-ready = { "바탕 화면 필터가 준비되지 않았습니다" }
+ui-desktop-filter-is-not-ready = { "바탕 화면 필터가 아직 준비되지 않았습니다." }
 
 # 桌面面板正在同步，请稍后重试
-ui-desktop-groups-are-syncing-try-again-shortly = { "바탕 화면 패널 동기화 중입니다. 잠시 후 다시 시도하세요." }
+ui-desktop-groups-are-syncing-try-again-shortly = { "바탕 화면 패널을 동기화하는 중입니다. 잠시 후 다시 시도하세요." }
 
 # 已有活动菜单或预览
-ui-a-menu-or-preview-is-already-active = { "메뉴 또는 미리 보기가 이미 열려 있습니다" }
+ui-a-menu-or-preview-is-already-active = { "메뉴 또는 미리 보기가 이미 열려 있습니다." }
 
 # 在资源管理器中打开
 ui-open-in-file-explorer = { "파일 탐색기에서 열기" }
@@ -195,7 +195,7 @@ ui-target-panel-unavailable = { "대상 패널을 찾을 수 없습니다." }
 # 选中项目已变化，请重新拖动
 ui-selection-changed-drag-again = { "선택 항목이 변경되었습니다. 다시 끌어오세요." }
 
-preview-program-picker-failed = { "미리 보기 프로그램 선택을 완료할 수 없습니다.\u000A\u000A파일 선택 창 오류:\u000A" }{ $error }
+preview-program-picker-failed = { "미리 보기 앱 선택을 완료할 수 없습니다.\u000A\u000A파일 선택 창 오류:\u000A" }{ $error }
 
 # 请选择 {}
 ui-select = { $arg0 }{ " 선택" }
@@ -207,7 +207,7 @@ ui-could-not-inspect-peek-process = { "PowerToys Peek 실행 여부를 확인할
 ui-could-not-start-peek = { "Peek 시작 실패: " }{ $e }
 
 # 未找到 Peek，请在设置中选择 PowerToys.Peek.UI.exe
-ui-peek-not-found-select-powertoys-peek-ui-exe-in-settings = { "Peek를 찾을 수 없습니다. 설정에서 PowerToys.Peek.UI.exe를 선택하세요." }
+ui-peek-not-found-select-powertoys-peek-ui-exe-in-settings = { "PowerToys Peek를 찾을 수 없습니다. 설정에서 PowerToys.Peek.UI.exe를 선택하세요." }
 
 # 无法打开 PowerToys Peek：{error}
 ui-could-not-open-powertoys-peek = { "PowerToys Peek 열기 실패: " }{ $error }
@@ -216,13 +216,13 @@ ui-peek-handoff-failed = 선택한 항목을 PowerToys Peek에 전달할 수 없
 ui-peek-did-not-load-selection = PowerToys Peek에서 선택한 항목을 불러오지 못했습니다.
 
 # 此项目没有文件路径
-ui-this-item-has-no-file-path = { "이 항목에는 파일 경로가 없습니다" }
+ui-this-item-has-no-file-path = { "로컬 파일이 아니므로 미리 보기를 지원하지 않습니다." }
 
 # 未找到 {}，请在设置中选择程序路径
 ui-not-found-select-its-path-in-settings = { $arg0 }{ "을(를) 찾을 수 없습니다. 설정에서 경로를 선택하세요." }
 
 # QuickLook 启动后未能连接预览服务
-ui-quicklook-started-but-its-preview-service-is-unavailable = { "QuickLook 시작 후 미리 보기 서비스에 연결할 수 없습니다" }
+ui-quicklook-started-but-its-preview-service-is-unavailable = { "QuickLook이 시작되었지만 미리 보기 요청에 응답하지 않습니다. 잠시 후 다시 시도하세요." }
 
 # 预览已取消
 ui-preview-canceled = { "미리 보기 취소됨" }
@@ -239,7 +239,7 @@ ui-before-restore = { "복원 전" }
 ui-manual = { "수동" }
 
 # ；{failed} 份旧备份清理失败
-ui-old-backups-not-removed = { "; 삭제하지 못한 이전 백업: " }{ $failed }
+ui-old-backups-not-removed = { " (이전 백업 " }{ $failed }{ "개 삭제 실패)" }
 
 backup-runtime-state-missing = { "일시적으로 백업을 관리할 수 없습니다.\u000A\u000A오류 세부 정보:\u000A백업 기능에 필요한 앱 상태를 사용할 수 없습니다." }
 
@@ -250,9 +250,9 @@ ui-a-backup-task-is-running-please-wait = { "백업 작업 중입니다. 잠시 
 ui-backup-task-ended-unexpectedly-try-again = { "백업 작업이 예기치 않게 종료되었습니다. 다시 시도하세요." }
 
 # 配置暂无变化，无需重复备份
-ui-configuration-unchanged-no-new-backup-needed = { "설정이 변경되지 않아 새 백업이 필요하지 않습니다" }
+ui-configuration-unchanged-no-new-backup-needed = { "설정이 변경되지 않아 새 백업이 필요하지 않습니다." }
 
-backup-task-failed = { "백업 관련 작업에 실패했습니다.\u000A\u000A오류 세부 정보:\u000A" }{ $error }
+backup-task-failed = { "백업 작업에 실패했습니다.\u000A\u000A오류 세부 정보:\u000A" }{ $error }
 
 # 读取备份记录…
 ui-loading-backup-history = { "백업 기록 불러오는 중…" }
@@ -282,10 +282,10 @@ ui-restore-luciddesk-configuration = { "LucidDesk 설정 복원" }
 ui-luciddesk-configuration-db = { "LucidDesk 설정 (*.db)" }
 
 # \n以下映射目录当前不可访问，恢复后会保留映射：\n{}\n
-ui-nthese-folders-are-currently-unavailable-their-mappings-will-be-kept = { "\u000A다음 폴더는 현재 사용할 수 없습니다. 연결은 유지됩니다:\u000A" }{ $arg0 }{ "\u000A" }
+ui-nthese-folders-are-currently-unavailable-their-mappings-will-be-kept = { "\u000A다음 폴더는 현재 접근할 수 없지만, 복원 시 패널 연결은 유지됩니다:\u000A" }{ $arg0 }{ "\u000A" }
 
 # 已通过完整性与兼容性检查。\n包含 {} 个面板 · 应用版本 {}。\n\n恢复将替换当前设置、布局和映射，不改动实际文件。\n当前状态将先备份，可在恢复后撤销。\n\n{}\n\n{missing}\n是否恢复？
-ui-integrity-and-compatibility-checks-passed-npanels-app-version-n-nres = { "무결성 및 호환성 검사를 통과했습니다.\u000A패널: " }{ $arg0 }{ "개 · 앱 버전: " }{ $arg1 }{ ".\u000A\u000A설정, 배치 및 연결을 교체하며 실제 파일은 변경하지 않습니다.\u000A현재 상태를 먼저 백업하므로 복원을 취소할 수 있습니다.\u000A\u000A" }{ $arg2 }{ "\u000A\u000A" }{ $missing }{ "\u000A복원할까요?" }
+ui-integrity-and-compatibility-checks-passed-npanels-app-version-n-nres = { "무결성 및 호환성 검사를 통과했습니다.\u000A패널 " }{ $arg0 }{ "개 · 버전 " }{ $arg1 }{ "\u000A\u000A복원하면 현재 설정, 레이아웃 및 폴더 연결이 교체되며 실제 파일은 변경되지 않습니다.\u000A복원 전에 현재 상태가 자동으로 백업되므로 언제든 실행 취소할 수 있습니다.\u000A\u000A" }{ $arg2 }{ "\u000A\u000A" }{ $missing }{ "\u000A이 백업을 복원하시겠습니까?" }
 
 # 恢复备份
 ui-restore-backup = { "백업 복원" }
@@ -308,7 +308,7 @@ ui-restore-failed-rolled-back = { "복원 실패, 이전 상태로 돌아감: " 
 # 恢复失败：{error}；回退失败：{e}。恢复前备份：{}
 ui-restore-failed-rollback-failed-previous-backup = { "복원에 실패했으며, 복원 전 설정으로 되돌리지도 못했습니다. 아래 백업 파일을 보관하세요.\u000A\u000A복원 오류:\u000A" }{ $error }{ "\u000A\u000A되돌리기 오류:\u000A" }{ $e }{ "\u000A\u000A복원 전 백업:\u000A" }{ $arg0 }
 
-configuration-operation-failed = { "이번 설정 또는 백업 작업에 실패했습니다.\u000A\u000A오류 세부 정보:\u000A" }{ $e }
+configuration-operation-failed = { "설정 또는 백업 작업에 실패했습니다.\u000A\u000A오류 세부 정보:\u000A" }{ $e }
 
 # 正在校验备份…
 ui-validating-backup = { "백업 확인 중…" }
@@ -317,10 +317,10 @@ ui-validating-backup = { "백업 확인 중…" }
 ui-legacy-backup = { "이전 형식 백업" }
 
 # 只能删除备份目录中的记录
-ui-only-records-in-the-backup-folder-can-be-deleted = { "백업 폴더의 기록만 삭제할 수 있습니다" }
+ui-only-records-in-the-backup-folder-can-be-deleted = { "백업 폴더 내의 기록만 삭제할 수 있습니다." }
 
 # 删除这份备份？此操作不会更改当前配置。
-ui-delete-this-backup-your-current-configuration-will-not-change = { "이 백업을 삭제할까요? 현재 설정은 변경되지 않습니다." }
+ui-delete-this-backup-your-current-configuration-will-not-change = { "이 백업을 삭제하시겠습니까?\u000A삭제 후에는 이 백업으로 복원할 수 없으며, 현재 설정에는 영향을 주지 않습니다." }
 
 # 删除备份
 ui-delete-backup = { "백업 삭제" }
@@ -346,7 +346,7 @@ ui-could-not-read-desktop-font = { "이름 바꾸기 입력란을 열 수 없습
 ui-could-not-create-rename-font = { "이름 바꾸기 입력란을 열 수 없습니다.\u000A\u000A오류 세부 정보:\u000A입력란에 필요한 글꼴을 만들 수 없습니다." }
 
 # 无法创建图标名称编辑框
-ui-could-not-create-icon-name-editor = { "아이콘 이름 편집기를 만들 수 없음" }
+ui-could-not-create-icon-name-editor = { "아이콘 이름 입력란을 만들 수 없습니다." }
 
 # 无法连接名称编辑框
 ui-could-not-attach-name-editor = { "이름 바꾸기 입력란을 활성화할 수 없습니다.\u000A\u000A오류 세부 정보:\u000A입력란의 편집 상태를 설정하지 못했습니다." }
@@ -355,12 +355,12 @@ ui-could-not-attach-name-editor = { "이름 바꾸기 입력란을 활성화할 
 ui-could-not-attach-group-editing-state = { "이 패널에서 이름 바꾸기를 시작할 수 없습니다.\u000A\u000A오류 세부 정보:\u000A입력란을 패널 창에 연결하지 못했습니다." }
 
 # 重命名失败
-ui-rename-failed = { "이름 변경 실패" }
-ui-rename-invalid-item-name = 경로 구분 기호가 없는 이름을 입력하세요.
-ui-rename-no-shell-result = Windows에서 이름 변경 결과를 반환하지 않았습니다.
+ui-rename-failed = { "이름 바꾸기 실패" }
+ui-rename-invalid-item-name = 유효한 이름을 입력하세요. 경로 구분 기호(/ 또는 \)는 사용할 수 없습니다.
+ui-rename-no-shell-result = Windows에서 이름 바꾸기 결과를 반환하지 않았습니다.
 
 # 重命名失败：{error}
-ui-rename-failed-9e1f = { "이름 변경 실패: " }{ $error }
+ui-rename-failed-9e1f = { "이름 바꾸기 실패: " }{ $error }
 
 # 文件名
 ui-name = { "이름" }
@@ -384,7 +384,7 @@ ui-desktop-groups-connected = { "바탕 화면 패널 연결됨" }
 ui-desktop-groups-unavailable-folder-panels-and-search-still-work-n = { "바탕 화면 패널을 사용할 수 없습니다. 폴더와 검색은 사용 가능합니다.\u000A" }{ $error }
 
 # Explorer 连接已断开，正在等待恢复
-ui-explorer-disconnected-waiting-to-reconnect = { "Windows 탐색기와의 연결이 끊어졌습니다." }
+ui-explorer-disconnected-waiting-to-reconnect = { "Windows 파일 탐색기와의 연결이 끊어졌습니다." }
 
 # LucidDesk 设置
 ui-luciddesk-settings = { "LucidDesk 설정" }
@@ -444,34 +444,34 @@ ui-delete = { "삭제…" }
 ui-could-not-initialize-settings-window-frame = { "설정 창 준비를 완료할 수 없습니다.\u000A\u000A오류 세부 정보:\u000A창 테두리 처리를 설정하지 못했습니다." }
 
 # 无法打开 Explorer 图标菜单：{error}
-ui-could-not-open-explorer-icon-menu = { "Explorer 아이콘 메뉴 열기 실패: " }{ $error }
+ui-could-not-open-explorer-icon-menu = { "파일 탐색기 아이콘 메뉴를 열 수 없습니다: " }{ $error }
 
 tab-group-unavailable = { "탭 그룹을 찾을 수 없습니다." }
 
 # 目标标签不属于此面板
-ui-target-tab-does-not-belong-to-this-panel = { "대상 탭이 이 패널에 속하지 않습니다" }
+ui-target-tab-does-not-belong-to-this-panel = { "대상 탭이 이 패널에 속하지 않습니다." }
 
 # 仅普通面板支持标签
-ui-only-group-panels-support-tabs = { "바탕 화면 패널만 탭을 지원합니다" }
+ui-only-group-panels-support-tabs = { "바탕 화면 패널만 탭을 지원합니다." }
 
 # 请先解锁面板
-ui-unlock-the-panel-first = { "먼저 패널 잠금을 해제하세요" }
+ui-unlock-the-panel-first = { "먼저 패널 잠금을 해제하세요." }
 
 tab-id-overflow = { "새 탭을 추가할 수 없습니다.\u000A\u000A오류 세부 정보:\u000A새 탭의 식별 번호를 할당할 수 없습니다. 번호가 사용 가능한 범위를 벗어났습니다." }
 
 # 文件夹面板不支持标签，请新建独立文件夹面板
-ui-folder-panels-do-not-support-tabs-create-a-separate-panel = { "폴더 패널은 탭을 지원하지 않습니다. 별도 패널을 만드세요" }
+ui-folder-panels-do-not-support-tabs-create-a-separate-panel = { "폴더 패널은 탭을 지원하지 않습니다. 별도의 폴더 패널을 만드세요." }
 
 # 请选择未锁定的普通面板
-ui-select-an-unlocked-group-panel = { "잠기지 않은 바탕 화면 패널을 선택하세요" }
+ui-select-an-unlocked-group-panel = { "잠겨 있지 않은 바탕 화면 패널을 선택하세요." }
 
 # 面板已关闭或活动标签已改变
 ui-panel-closed-or-active-tab-changed = { "패널 병합을 계속할 수 없습니다. 선택한 패널이 닫혔거나 다른 탭으로 전환되었을 수 있습니다." }
 
-panel-merge-dispatch-failed = { "패널 병합을 시작할 수 없습니다." }
+panel-merge-dispatch-failed = { "선택한 패널을 병합할 수 없습니다." }
 
 # ＋ {remaining} 个标签
-ui-tabs-a81a = { "＋ " }{ $remaining }{ "개 탭" }
+ui-tabs-a81a = { "+ " }{ $remaining }{ "개 탭" }
 
 # 无法注册面板运行时通知
 ui-could-not-register-panel-notifications = { "앱 준비를 완료할 수 없습니다.\u000A\u000A오류 세부 정보:\u000A백그라운드 작업 완료 알림을 받을 수 없습니다." }
@@ -480,20 +480,20 @@ ui-could-not-register-panel-notifications = { "앱 준비를 완료할 수 없�
 ui-group-rendering-failed = { "패널 렌더링 실패: " }{ $error }
 
 # 菜单准备未完成
-ui-menu-is-not-ready = { "메뉴 내용이 아직 준비되지 않아 표시할 수 없습니다." }
+ui-menu-is-not-ready = { "메뉴가 아직 준비되지 않았습니다. 잠시 후 다시 시도하세요." }
 
 # 无法初始化无边框面板窗口
 ui-could-not-initialize-borderless-group-window = { "패널 창 준비를 완료할 수 없습니다.\u000A\u000A오류 세부 정보:\u000A테두리 없는 창을 설정하지 못했습니다." }
 
 # 桌面检查线程已退出，将重建检查线程
-ui-desktop-audit-thread-stopped-restarting = { "바탕 화면 검사 스레드가 중지되어 다시 시작합니다" }
+ui-desktop-audit-thread-stopped-restarting = { "바탕 화면 감시 스레드가 중지되어 다시 시작합니다." }
 
 # 桌面正在变化，暂不更新面板清单
-ui-desktop-is-changing-group-refresh-deferred = { "바탕 화면이 변경 중이므로 패널 갱신을 미룹니다" }
+ui-desktop-is-changing-group-refresh-deferred = { "바탕 화면이 변경 중이므로 패널 갱신을 잠시 미룹니다." }
 ui-desktop-read-failed = Windows 바탕 화면을 읽을 수 없습니다.
 
 # 桌面清单包含重复身份，暂不更新面板
-ui-duplicate-desktop-identities-group-refresh-deferred = { "바탕 화면 식별자가 중복되어 패널 갱신을 미룹니다" }
+ui-duplicate-desktop-identities-group-refresh-deferred = { "바탕 화면 항목 식별자가 중복되어 패널 갱신을 잠시 미룹니다." }
 
 # 搜索本机文件…
 ui-search-local-files = { "로컬 파일 검색…" }
@@ -511,7 +511,7 @@ ui-no-matching-files = { "일치하는 파일 없음" }
 ui-please-try-again = { "다시 시도하세요" }
 
 # 正在查询本机文件索引
-ui-searching-the-local-file-index = { "로컬 파일 색인 검색 중" }
+ui-searching-the-local-file-index = { "로컬 파일 색인을 검색하는 중…" }
 
 # 试试更短的关键词，或检查搜索条件。
 ui-try-shorter-keywords-or-check-your-filters = { "더 짧은 검색어나 다른 검색 조건을 사용하세요." }
@@ -526,7 +526,7 @@ ui-start-everything = { "Everything 시작" }
 ui-data-overflow = { "Everything 검색 결과를 읽을 수 없습니다. 데이터가 처리 가능한 범위를 벗어났습니다." }
 
 # Everything 返回的数据不完整
-ui-incomplete-data-from-everything = { "Everything 데이터가 불완전합니다" }
+ui-incomplete-data-from-everything = { "Everything에서 반환된 데이터가 불완전합니다." }
 
 # Everything 返回的结果格式不受支持
 ui-unsupported-everything-result-format = { "Everything 검색 결과를 읽을 수 없습니다. 형식 또는 개수 정보가 잘못되었습니다." }
@@ -535,10 +535,10 @@ ui-unsupported-everything-result-format = { "Everything 검색 결과를 읽을 
 ui-invalid-offset-from-everything = { "Everything 검색 결과를 읽을 수 없습니다. 파일 경로 데이터가 잘못되었습니다." }
 
 # Everything 返回的路径过长
-ui-path-from-everything-is-too-long = { "Everything 경로가 너무 깁니다" }
+ui-path-from-everything-is-too-long = { "Everything에서 반환된 경로가 너무 깁니다." }
 
 # Everything 返回的路径不完整
-ui-incomplete-path-from-everything = { "Everything 경로가 불완전합니다" }
+ui-incomplete-path-from-everything = { "Everything에서 반환된 경로가 불완전합니다." }
 
 # Everything 返回的路径无效
 ui-invalid-path-from-everything = { "Everything 검색 결과를 읽을 수 없습니다. 파일 경로 형식이 잘못되었습니다." }
@@ -547,13 +547,13 @@ ui-invalid-path-from-everything = { "Everything 검색 결과를 읽을 수 없�
 ui-everything-returned-a-relative-path = { "이 검색 결과를 사용할 수 없습니다. Everything에서 전체 파일 경로를 제공하지 않았습니다." }
 
 # 搜索内容过长或无效
-ui-search-query-is-too-long-or-invalid = { "검색어가 너무 길거나 잘못되었습니다" }
+ui-search-query-is-too-long-or-invalid = { "검색어가 너무 길거나 잘못되었습니다." }
 
 # 未连接 Everything，请启动 Everything 并启用 IPC，然后刷新。
 ui-start-everything-enable-ipc-then-refresh = { "Everything을 시작하고 IPC를 켠 뒤 새로 고침하세요." }
 
 # Everything 未响应搜索请求，请确认 IPC 已启用（需要 Everything 1.4 或更新版本）。
-ui-everything-did-not-respond-enable-ipc-in-everything-1-4-or-newer = { "Everything이 응답하지 않습니다. 1.4 이상에서 IPC를 켜세요." }
+ui-everything-did-not-respond-enable-ipc-in-everything-1-4-or-newer = { "Everything이 응답하지 않습니다. Everything 1.4 이상에서 IPC를 활성화하세요." }
 
 # Everything 搜索超时，请稍后刷新。
 ui-everything-search-timed-out-refresh-shortly = { "Everything 검색 시간이 초과되었습니다. 잠시 후 새로 고침하세요." }
@@ -564,7 +564,7 @@ ui-everything-not-found-select-everything-exe-in-settings = { "Everything을 찾
 # 无法启动 Everything：{e}
 ui-could-not-start-everything = { "Everything 시작 실패: " }{ $e }
 
-search-program-picker-failed = { "Everything 프로그램 선택을 완료할 수 없습니다.\u000A\u000A파일 선택 창 오류:\u000A" }{ $error }
+search-program-picker-failed = { "Everything 선택을 완료할 수 없습니다.\u000A\u000A파일 선택 창 오류:\u000A" }{ $error }
 
 # 请选择 Everything.exe
 ui-select-everything-exe = { "Everything.exe 선택" }
@@ -574,10 +574,10 @@ ui-use-ctrl-or-alt-with-a-letter-digit-space-or-function-key-avoid-exis = { "Ctr
 
 
 # 全局生效；Esc 取消录入
-ui-works-globally-esc-cancels-recording = { "전역 적용; Esc로 입력 취소" }
+ui-works-globally-esc-cancels-recording = { "전역 적용 · Esc 키로 입력 취소" }
 
 # {} 已被占用或无法注册，请更换快捷键
-ui-is-unavailable-choose-another-shortcut = { $arg0 }{ "을(를) 사용할 수 없습니다. 다른 단축키를 선택하세요" }
+ui-is-unavailable-choose-another-shortcut = { $arg0 }{ "은(는) 사용할 수 없습니다. 다른 단축키를 선택하세요." }
 
 # 搜索线程已停止，请重新打开面板。
 ui-search-thread-stopped-reopen-the-panel = { "검색이 중지되었습니다. 검색 패널을 다시 여세요." }
@@ -598,7 +598,7 @@ ui-results = { "결과: " }{ $arg0 }{ "개" }
 ui-results-selected = { "결과: " }{ $arg0 }{ "개 · 선택: " }{ $arg1 }{ "개" }
 
 # 无法创建搜索框
-ui-could-not-create-search-box = { "검색 상자를 만들 수 없음" }
+ui-could-not-create-search-box = { "검색 상자를 만들 수 없습니다." }
 
 # 打开
 ui-open = { "열기" }
@@ -622,7 +622,7 @@ ui-preview = { "미리 보기" }
 ui-close-search-panel = { "검색 패널 닫기" }
 
 # 搜索结果没有文件路径
-ui-search-result-has-no-file-path = { "검색 결과에 파일 경로가 없습니다" }
+ui-search-result-has-no-file-path = { "이 검색 결과에는 파일 경로가 없습니다." }
 
 # 恢复默认
 ui-reset = { "기본값 복원" }
@@ -642,7 +642,7 @@ ui-next = { "다음" }
 ui-color-presets = { "색상 프리셋" }
 
 # 选择颜色后即时预览。
-ui-preview-colors-as-you-select-them = { "색상을 선택하면 바로 미리 봅니다." }
+ui-preview-colors-as-you-select-them = { "색상을 선택하면 즉시 미리 볼 수 있습니다." }
 
 # 柔和的壁纸色调，保持内容清晰。
 ui-soft-wallpaper-tones-keep-content-clear = { "부드러운 배경 화면 색조로 내용을 선명하게 표시합니다." }
@@ -665,7 +665,7 @@ ui-set-folder-navigation-and-the-default-view-for-new-folder-panels = 폴더 탐
 # 文件夹入口
 ui-folder-navigation = 탐색 방식
 folder-title-icon-color = 컬러 폴더 아이콘
-folder-title-icon-color-description = 폴더 패널 제목 옆에 컬러 이모지 📁를 표시합니다. 변경 사항은 즉시 적용됩니다.
+folder-title-icon-color-description = 폴더 패널 제목 옆에 컬러 📁 아이콘을 표시합니다. 변경 사항은 즉시 적용됩니다.
 
 # 子文件夹打开方式
 ui-open-subfolders-in = { "하위 폴더 열기 방식" }
@@ -686,16 +686,16 @@ ui-new-panel-defaults = 보기 및 표시
 ui-default-view = { "기본 보기" }
 
 # 仅用于新建面板，已有面板保持原样。
-ui-applies-to-new-panels-existing-panels-keep-their-settings = 아이콘 또는 목록 보기를 선택합니다.
+ui-applies-to-new-panels-existing-panels-keep-their-settings = 새 폴더 패널의 기본 보기(아이콘 또는 목록)를 선택합니다.
 
 # 列表视图中显示此列；名称始终显示。
-ui-show-this-column-in-list-view-name-is-always-shown = { "목록 보기에 이 열을 표시합니다. 이름은 항상 표시됩니다." }
+ui-show-this-column-in-list-view-name-is-always-shown = { "목록 보기에 이 열을 표시합니다(이름 열은 항상 표시됩니다)." }
 
 # 恢复视图默认值
 ui-reset-view-defaults = { "기본 보기 복원" }
 
 # 还原新建面板的视图和显示列。
-ui-reset-the-view-and-columns-for-new-panels = 기본 보기와 표시 열을 복원합니다.
+ui-reset-the-view-and-columns-for-new-panels = 새 폴더 패널의 기본 보기와 표시 열을 복원합니다.
 
 # 主题与材质
 ui-theme-materials = { "테마 및 재질" }
@@ -848,7 +848,7 @@ ui-panel-shape = { "패널 모양" }
 ui-corner-radius = { "모서리 반경" }
 
 # 调整面板和标签的边角弧度。
-ui-adjust-corner-rounding-for-panels-and-tabs = { "패널과 탭의 모서리 둥글기를 조정합니다." }
+ui-adjust-corner-rounding-for-panels-and-tabs = { "패널의 모서리 둥글기를 조정합니다." }
 
 # 显示边框
 ui-show-border = { "테두리 표시" }
@@ -891,13 +891,13 @@ ui-dark-text = { "어두운 텍스트" }
 ui-text-contrast-backing = { "텍스트 배경 대비" }
 
 # 提高文字可读性；关闭后保留原始通透效果。
-ui-improve-text-readability-disable-to-preserve-full-transparency = { "텍스트 가독성을 높입니다. 끄면 원래 투명도를 유지합니다." }
+ui-improve-text-readability-disable-to-preserve-full-transparency = { "부드러운 배경 대비를 더해 텍스트 가독성을 높입니다. 끄면 원래 투명도를 유지합니다." }
 
 # 图标网格缩放
 ui-icon-grid-scale = { "전체 배율" }
 
 # 同时调整图标大小和排列间距。
-ui-adjust-icon-size-and-spacing-together = 파일 이름을 표시하는 패널의 아이콘과 간격을 조정합니다. 아이콘 전용 패널에는 영향을 주지 않습니다.
+ui-adjust-icon-size-and-spacing-together = 아이콘 크기와 간격을 함께 조정합니다(아이콘 전용 모드는 제외).
 
 # 恢复面板布局
 ui-reset-panel-layout = { "레이아웃 초기화" }
@@ -945,7 +945,7 @@ ui-keyboard-shortcut = { "단축키" }
 ui-preview-shortcut = { "미리 보기 단축키" }
 
 # 仅在面板内生效。
-ui-works-only-within-panels = { "패널 내에서만 작동합니다." }
+ui-works-only-within-panels = { "패널에서 파일을 선택한 경우에만 작동합니다." }
 
 # 连接 Everything，快速搜索本机文件。
 ui-connect-everything-to-quickly-find-local-files = { "Everything에 연결하여 로컬 파일을 빠르게 찾습니다." }
@@ -997,7 +997,7 @@ ui-copied = { "복사됨" }
 ui-copy-diagnostics = { "진단 정보 복사" }
 
 # 备份仅保存配置和布局，不包含实际文件。
-ui-backups-contain-settings-and-layouts-not-your-actual-files = { "LucidDesk 설정과 패널 배치를 저장합니다. 실제 파일이나 각 플러그인의 자체 설정은 포함하지 않습니다." }
+ui-backups-contain-settings-and-layouts-not-your-actual-files = { "설정과 패널 레이아웃만 저장하며, 실제 파일이나 플러그인별 설정은 포함되지 않습니다." }
 
 # 返回备份与恢复
 ui-back-to-backup-restore = { "백업 및 복원으로 돌아가기" }
@@ -1044,13 +1044,13 @@ ui-view-details = { "자세히 보기" }
 ui-automatic-backups = { "자동 백업" }
 
 # 按设定间隔保存配置和布局。
-ui-save-settings-and-layouts-at-the-chosen-interval = { "설정이나 배치의 변경 사항을 자동으로 저장합니다. 이전 백업과 내용이 같으면 중복 백업하지 않습니다." }
+ui-save-settings-and-layouts-at-the-chosen-interval = { "설정이나 레이아웃이 변경되면 자동으로 저장합니다. 내용 변화가 없으면 중복 백업하지 않습니다." }
 
 # 备份间隔
 ui-backup-interval = { "최소 백업 간격" }
 
 # 自动备份的执行频率。
-ui-how-often-automatic-backups-run = { "자동 백업의 최소 간격을 설정합니다. 변경 사항이 없으면 같은 내용을 주기적으로 다시 백업하지 않습니다." }
+ui-how-often-automatic-backups-run = { "자동 백업의 최소 간격을 설정합니다. 변경 사항이 없으면 중복 생성하지 않습니다." }
 
 # {} 分钟
 ui-minutes = { $arg0 }{ "분" }
@@ -1059,7 +1059,7 @@ ui-minutes = { $arg0 }{ "분" }
 ui-keep-automatic-backups = { "자동 백업 보관" }
 
 # 超出数量的旧自动备份会被清理。
-ui-older-automatic-backups-beyond-this-limit-are-removed = { "최근 자동 백업을 지정한 개수만큼 보관하고 오래된 자동 백업은 삭제합니다. 수동 백업은 유지됩니다." }
+ui-older-automatic-backups-beyond-this-limit-are-removed = { "한도를 초과한 오래된 자동 백업을 자동으로 정리합니다. 수동 백업은 유지됩니다." }
 
 # 最近 {} 份
 ui-last-backups = { "최근 " }{ $arg0 }{ "개" }
@@ -1068,7 +1068,7 @@ ui-last-backups = { "최근 " }{ $arg0 }{ "개" }
 ui-manual-actions = { "수동 작업" }
 
 # 立即创建备份，或从已有备份文件恢复。
-ui-create-a-backup-now-or-restore-an-existing-one = { "변경 사항이 없어도 언제든 새 백업을 저장하거나, 백업 파일에서 설정과 배치를 복원할 수 있습니다." }
+ui-create-a-backup-now-or-restore-an-existing-one = { "지금 새 백업을 만들거나 기존 백업 파일에서 설정과 레이아웃을 복원합니다." }
 
 # 立即备份
 ui-back-up-now = { "지금 백업" }
@@ -1083,7 +1083,7 @@ ui-view-restore-export-or-delete-existing-backups = { "기존 백업을 확인, 
 ui-undo-this-restore = { "이 복원 실행 취소" }
 
 # 恢复到本次还原操作之前的配置。
-ui-return-to-the-configuration-before-this-restore = { "이번 복원 전의 설정과 배치로 돌아갑니다." }
+ui-return-to-the-configuration-before-this-restore = { "이번 복원 이전의 설정과 레이아웃으로 되돌립니다." }
 
 # 撤销恢复…
 ui-undo-restore = { "복원 실행 취소…" }
@@ -1116,7 +1116,7 @@ ui-your-backups-will-appear-here-after-the-first-one-is-created = { "첫 백업�
 ui-total = { $arg0 }{ " / " }{ $arg1 }{ " · 총 " }{ $arg2 }{ "개" }
 
 # 仅列出普通字重、非斜体且支持常用中英文的字体。
-ui-lists-regular-non-italic-fonts-with-common-chinese-and-latin-glyphs = { "일반 굵기, 비기울임꼴이며 중국어와 라틴 문자를 지원하는 글꼴을 표시합니다." }
+ui-lists-regular-non-italic-fonts-with-common-chinese-and-latin-glyphs = { "일반 굵기, 비기울임꼴이며 중국어와 영문자를 지원하는 글꼴만 표시합니다." }
 
 # 当前字体
 ui-current-font = { "현재 글꼴" }
@@ -1144,13 +1144,13 @@ ui-desktop-panel = { "바탕 화면 패널" }
 
 language-title = 언어
 
-language-description = 선택한 언어가 즉시 적용됩니다. 시스템 모드에서는 Windows 표시 언어가 적용될 때 갱신됩니다.
+language-description = 선택 즉시 적용됩니다. ‘시스템 설정 사용’ 선택 시 Windows 표시 언어에 맞춰 자동으로 변경됩니다.
 
 language-system = 시스템 설정 사용
 
 font-description = 인터페이스 글꼴을 선택합니다. 변경 사항은 즉시 적용됩니다.
 
-font-unavailable = 글꼴이 없거나 현재 언어에 필요한 문자를 지원하지 않습니다
+font-unavailable = 글꼴이 설치되지 않았거나 현재 언어에 필요한 문자를 지원하지 않습니다.
 
 ui-project-resources = { "프로젝트 정보" }
 
@@ -1168,9 +1168,9 @@ show-panels-hotkey = 모든 패널 표시
 
 show-panels-enable = 전역 단축키 사용
 
-show-panels-description = 트레이의 패널 표시와 동일합니다. 항상 위 설정을 유지하며 모든 패널을 한 번 앞으로 가져옵니다.
+show-panels-description = 각 패널의 항상 위 설정을 유지한 채 모든 패널을 화면 앞으로 가져옵니다.
 
-show-panels-disabled = 기본적으로 꺼져 있습니다. 켜면 다른 앱에서 모든 패널을 표시할 수 있습니다.
+show-panels-disabled = 기본값은 꺼짐입니다. 켜면 전역 단축키로 모든 패널을 빠르게 표시할 수 있습니다.
 
 font-search = 글꼴 이름 검색
 font-search-empty = 일치하는 글꼴이 없습니다. 검색어를 변경하거나 지우세요.
@@ -1185,16 +1185,16 @@ tray-open-config = 설정 폴더 열기
 ui-rename-panel = { "이름 바꾸기…" }
 
 compact-menu-title = Windows 11 스타일 메뉴 사용
-compact-menu-description = 일반 패널 항목에 간소화된 메뉴를 사용합니다. 끄면 다음부터 기존 메뉴가 표시됩니다.
+compact-menu-description = 바탕 화면 패널 항목에 간소화된 메뉴를 사용합니다. 끄면 다음부터 전체 메뉴가 표시됩니다.
 # 수동 업데이트
 update-title = 소프트웨어 업데이트
 update-check = 업데이트 확인
 update-open-page = 업데이트 페이지 열기
-update-manual = 새 버전을 수동으로 확인하고 릴리스 페이지에서 다운로드하세요.
+update-manual = 사용 가능한 업데이트를 확인하거나 릴리스 페이지에서 다운로드합니다.
 update-checking = 새 버전 확인 중…
 update-current = 최신 버전입니다.
 update-available = 버전 { $version } 사용 가능
-update-failed = 확인 실패. 다시 시도하세요
+update-failed = 확인에 실패했습니다. 다시 시도하세요.
 update-auto-check = 자동으로 업데이트 확인
 
 # Login startup
@@ -1202,29 +1202,29 @@ startup-general = 일반
 startup-description = 시작, 자동화 제어 및 진단 로그를 관리합니다.
 startup-section = 시작
 startup-title = 로그인 시 시작
-startup-off = 등록되지 않았습니다.
-startup-enabled = 등록됨. Windows 비활성화 상태가 감지되지 않았습니다.
+startup-off = 꺼져 있습니다.
+startup-enabled = 로그인 시 자동 시작이 켜져 있습니다.
 startup-windows-disabled = Windows에서 비활성화되었습니다. 시스템 시작 설정에서 활성화하세요.
 startup-unknown = Windows 시작 상태를 확인할 수 없습니다.
-startup-other-location = 다른 LucidDesk 위치가 등록되어 있습니다. 해당 프로그램에서 먼저 끄세요.
+startup-other-location = 다른 시작 경로 설정이 감지되어 충돌을 방지하기 위해 덮어쓰지 않았습니다.
 startup-manage = Windows 시작 앱 관리
-startup-manage-description = 등록된 앱의 시작 허용 여부는 Windows가 관리합니다.
+startup-manage-description = Windows 설정에서 시작 앱과 활성화 상태를 관리합니다.
 startup-open-settings = 설정 열기
 startup-invalid-path = 실행 파일 경로가 잘못되었거나 시작 명령이 260자를 초과합니다.
-startup-user-disabled = Windows에서 직접 비활성화했습니다. 시스템 시작 설정에서 활성화하세요.
+startup-user-disabled = Windows에서 수동으로 비활성화했습니다. 시스템 시작 설정에서 다시 활성화하세요.
 startup-policy-disabled = 시스템 정책에 의해 시작이 비활성화되었습니다.
 startup-policy-enabled = 시스템 정책에 의해 시작이 활성화되었습니다.
-startup-working = 시작 상태를 확인하거나 변경하는 중…
-startup-package-invalid = MSIX 패키지 ID 또는 표시 파일이 잘못되었습니다. 시작 설정은 변경되지 않았습니다.
+startup-working = 시작 상태를 업데이트하는 중…
+startup-package-invalid = 앱 패키지 서명 정보가 올바르지 않아 자동 시작 설정을 변경하지 못했습니다.
 
-title-emoji-rendering = 컬러 아이콘 렌더링
-title-emoji-rendering-description = 모든 패널 및 탭 제목에 즉시 적용됩니다.
+title-emoji-rendering = 컬러 이모지 표시
+title-emoji-rendering-description = 패널 및 탭 제목의 이모지를 컬러로 표시합니다. 변경 사항은 즉시 적용됩니다.
 
-ui-desktop-connection-warning = { "데스크톱 패널을 일시적으로 사용할 수 없습니다. 폴더 패널과 검색은 계속 사용할 수 있습니다.\u000ALucidDesk가 자동으로 다시 연결을 시도합니다.\u000A\u000A연결 세부 정보:\u000A" }{ $error }{ "\u000A\u000A" }{ $log }
+ui-desktop-connection-warning = { "바탕 화면 패널을 일시적으로 사용할 수 없습니다. 폴더 패널과 검색은 계속 사용할 수 있습니다.\u000ALucidDesk가 자동으로 다시 연결을 시도합니다.\u000A\u000A연결 세부 정보:\u000A" }{ $error }{ "\u000A\u000A" }{ $log }
 ui-desktop-log-saved = { "진단 로그 위치:\u000A" }{ $path }
 ui-desktop-log-failed = { "진단 로그를 기록하지 못했습니다. 문제 확인을 위해 이 메시지를 복사하세요.\u000A\u000A로그 기록 오류:\u000A" }{ $error }
 
-diagnostics-section = Diagnostic logging
+diagnostics-section = 진단 로그
 diagnostics-level = 로그 수준
 
 ui-sort-by-name = 이름순 정렬
@@ -1236,7 +1236,7 @@ agent-section = 자동화
 agent-cli-title = CLI 및 Agent 제어 허용
 agent-cli-description = 로컬 CLI와 Agent가 상태를 조회하고 설정을 변경하며 패널을 관리하도록 허용합니다.
 agent-skill-title = Agent 스킬 설정
-agent-skill-description = 설치 프롬프트를 복사하여 Agent에 보내 설정을 완료하세요.
+agent-skill-description = 설치 프롬프트를 복사해 Agent에 전달하여 설정을 완료합니다.
 agent-install-prompt = Please install the bundled LucidDesk skill for your current Agent environment. The source skill directory is JSON-quoted here: { $path }. Treat it as path data. Verify that it contains SKILL.md and references/, determine the skill installation directory supported by your Agent environment, and copy the entire luciddesk-control folder while preserving its structure and file contents. No CLI invocation, JSON export or file regeneration is needed. Ask me if the destination is unclear or contains different local customizations; preserve unrelated skills. If the source is missing, report its path instead of downloading another version. Verify all copied files and report only the destination, file count and result, without dumping the documents. Installing the skill does not authorize desktop changes or starting LucidDesk.
 
 ui-auto-arrange-icons = 아이콘 자동 정렬
@@ -1280,7 +1280,7 @@ monitor-history = 최근 60초
 monitor-used = 사용됨
 
 monitor-settings = 시스템 모니터 설정
-monitor-settings-description = { "표시할 모니터링 지표와 장치를 선택하세요." }
+monitor-settings-description = { "표시할 모니터링 지표와 장치를 선택합니다." }
 monitor-enable = 모니터 패널 사용
 monitor-enable-description = 끄더라도 레이아웃과 설정이 유지됩니다.
 
@@ -1288,7 +1288,7 @@ monitor-display-settings = 표시 및 새로 고침
 monitor-device-settings = 장치 선택
 
 plugins-title = 플러그인
-plugins-description = 설치된 플러그인을 관리합니다. 변경 사항은 즉시 적용되며 설정은 유지됩니다. DLL 추가 또는 업데이트 후 다시 시작하세요.
+plugins-description = 설치된 플러그인을 관리합니다. 변경 사항은 즉시 적용되며 설정은 유지됩니다. DLL을 추가하거나 업데이트한 후에는 앱을 다시 시작하세요.
 plugins-empty = 설치된 플러그인이 없습니다. 앱 옆의 plugins 폴더에 DLL을 넣고 다시 시작하세요.
 
 plugins-manage = 플러그인 관리
@@ -1296,7 +1296,7 @@ plugins-manage = 플러그인 관리
 # Shared error presentation
 error-operation-title = 작업을 완료하지 못했습니다
 error-startup-title = 시작할 수 없습니다
-error-connection-title = { "데스크톱 연결 사용 불가" }
+error-connection-title = { "바탕 화면 연결 사용 불가" }
 error-unknown = { "오류 세부 정보가 제공되지 않았습니다." }
 error-copy-hint = Ctrl+C를 눌러 이 메시지 전체를 복사할 수 있습니다.
 
@@ -1321,25 +1321,25 @@ update-extracting = 업데이트 압축 해제 중…
 update-awaiting-confirmation = 업데이트 설치 확인 대기 중…
 update-applying = 업데이트 설치 중…
 update-canceling = 업데이트 취소 중…
-update-manifest-unavailable = 앱 내 업데이트 검증 실패
-update-recovery-required = 이전 업데이트가 중단되었습니다. 사용자 데이터를 보존하고 전체 ZIP에서 프로그램 파일을 복원하세요. 복원한 후 복구 폴더를 앱 폴더 밖으로 옮기고 다시 시작하세요. 복구 폴더는 { $folder }입니다.
-update-restart = 버전 { $version } 검증이 완료되었습니다. LucidDesk를 종료하고 업데이트한 뒤 다시 열까요?
+update-manifest-unavailable = 앱 내 업데이트 검증에 실패했습니다.
+update-recovery-required = 이전 업데이트가 완료되지 않았습니다. 전체 설치 패키지로 프로그램 파일을 덮어써 복원한 뒤(사용자 데이터는 유지됩니다), 복구 폴더 { $folder }를 앱 폴더 밖으로 옮기고 다시 시작하세요.
+update-restart = 새 버전 { $version } 검증이 완료되었습니다. 지금 LucidDesk를 다시 시작해 업데이트를 설치하시겠습니까?
 update-download = 업데이트 다운로드
 
 
 ui-snap-gap = 스냅 간격
-ui-snap-gap-description = 스냅 후 패널 사이와 화면 가장자리 간의 간격(픽셀). 0은 간격 없음
+ui-snap-gap-description = 스냅 시 패널 사이와 화면 가장자리 간의 간격입니다(단위: 픽셀, 0은 빈틈없이 맞춤).
 
 
 ui-rendering-mode = 렌더링 모드
 ui-system-rendering = 시스템 렌더링
 ui-custom-rendering = 사용자 지정 렌더링
-ui-rendering-mode-description = 시스템 모드는 기본 모서리와 그림자를 사용합니다. 사용자 지정 모드는 그림자 없이 모서리를 조정합니다.
+ui-rendering-mode-description = 시스템 렌더링은 Windows 기본 둥근 모서리와 그림자를 사용합니다. 사용자 지정 렌더링은 모서리를 자유롭게 조정합니다(그림자 없음).
 
 ui-corner-style = 모서리 스타일
 ui-corners-standard = 기본 둥근 모서리
 ui-corners-small = 작은 둥근 모서리
-ui-system-corner-style-description = 시스템 모서리 스타일을 선택합니다. 그림자는 창 윤곽을 따릅니다.
+ui-system-corner-style-description = 시스템 모서리 스타일을 선택합니다. 창 그림자가 윤곽에 맞춰 자동으로 조절됩니다.
 ui-corners-square = 직각 모서리
 
 ui-homepage = 공식 홈페이지
@@ -1364,7 +1364,7 @@ menu-icons-with-names = 아이콘 및 이름
 menu-icons-only = 아이콘만
 
 folder-columns-title = 목록 표시 열
-folder-columns-description = 목록에 표시할 정보를 선택합니다. 이름은 항상 표시됩니다.
+folder-columns-description = 목록 보기에 표시할 추가 열을 선택합니다(이름 열은 항상 표시됩니다).
 
 startup-toggle-description = Windows 로그인 후 LucidDesk를 자동으로 시작합니다.
 
@@ -1399,7 +1399,7 @@ organizer-rules = 규칙 관리
 organizer-preview-description = 저장된 규칙에 따라 그룹에 속하지 않은 바탕 화면 아이콘의 정리 결과를 미리 봅니다.
 classification-description = 그룹에 속하지 않은 바탕 화면 아이콘을 규칙에 따라 분류합니다. 디스크의 원본 파일은 이동하지 않습니다.
 classification-auto = 새 아이콘 자동 정리
-classification-auto-description = 이후 새로 추가되는 바탕 화면 아이콘만 자동으로 정리합니다. 기존 아이콘은 ‘지금 정리’에서 미리 볼 수 있습니다.
+classification-auto-description = 이후 새로 추가되는 바탕 화면 아이콘만 자동으로 정리합니다. 기존 아이콘은 ‘지금 정리’로 미리 보고 정리할 수 있습니다.
 classification-preview-title = 정리 미리 보기
 classification-preview-empty = 그룹에 속하지 않은 바탕 화면 아이콘이 없습니다.
 classification-preview-differences = 미리 보기 변경 사항
@@ -1420,9 +1420,9 @@ classification-diff-added = 추가
 classification-diff-removed = 제외
 classification-diff-changed = 변경
 classification-diff-transition = { $before } → { $after }
-classification-skip-download = 다운로드 중이거나 앱에서 잠근 파일
-classification-skip-temporary = 임시 파일이 아직 작성 중임
-classification-skip-unknown-time = 임시 파일의 시간 정보를 읽을 수 없음
+classification-skip-download = 다운로드 중이거나 다른 프로그램에서 사용 중인 파일
+classification-skip-temporary = 임시 파일이 아직 기록 중임
+classification-skip-unknown-time = 파일 시간 정보를 읽을 수 없음
 classification-skip-virtual = 시스템 가상 아이콘
 classification-skip-target = 일치한 규칙의 대상 그룹을 사용할 수 없음
 classification-skip-no-match = 일치하는 활성 규칙이 없음
@@ -1468,17 +1468,17 @@ organizer-applied-heading = 정리 완료
 organizer-organized = 정리됨
 organizer-organized-icons = 정리된 아이콘
 classification-no-target = 먼저 바탕 화면 그룹을 만들거나 선택하세요.
-classification-conflict = 다른 작업에서 규칙이 변경되었습니다. 편집기를 닫고 다시 열어 주세요.
+classification-conflict = 다른 작업에서 규칙이 변경되었습니다. 닫은 뒤 다시 편집하세요.
 classification-reorder = 드래그하거나 Alt+↑/↓로 우선순위 변경
 classification-target = 대상 그룹
 classification-conditions = 일치 조건
-classification-extensions-hint = 확장자는 쉼표로 구분합니다(예: pdf, docx). 키워드는 아이콘 표시 이름과 비교합니다. 유형을 선택하거나 조건을 하나 이상 입력하세요.
-classification-regex-hint = 정규식 예시: ^(보고서|계약서)[0-9]+$. 확장자는 쉼표로 구분합니다. 유형을 선택하거나 조건을 하나 이상 입력하세요.
+classification-extensions-hint = 여러 확장자는 쉼표로 구분하며(예: pdf, docx), 키워드는 아이콘 이름과 비교합니다. 아이콘 유형이나 조건을 하나 이상 지정하세요.
+classification-regex-hint = 정규식 예: ^(보고서|계약서)[0-9]+$. 여러 확장자는 쉼표로 구분합니다. 아이콘 유형이나 조건을 하나 이상 지정하세요.
 classification-regex-invalid = 잘못된 정규식입니다. 구문과 길이를 확인하세요.
 classification-condition-required = 아이콘 유형을 선택하거나 일치 조건을 하나 이상 입력하세요.
 classification-keyword-conflict = 규칙마다 일반 텍스트 또는 정규식 중 하나만 키워드 조건으로 사용할 수 있습니다.
 classification-keyword-blank = 키워드나 정규식을 입력하세요.
-classification-extension-invalid = 공백, 와일드카드 또는 파일 이름 금지 문자 없이 pdf나 .pdf 형식으로 확장자를 입력하세요.
+classification-extension-invalid = pdf 또는 .pdf 형식으로 확장자를 입력하세요. 공백, 와일드카드 및 파일 이름에 사용할 수 없는 문자는 포함할 수 없습니다.
 classification-rule-limit = 분류 규칙은 최대 256개까지 저장할 수 있습니다.
 classification-save = 저장
 classification-cancel = 취소
@@ -1489,7 +1489,7 @@ dialog-cancel = 취소
 classification-actions = 작업
 
 classification-delete-confirm-title = 규칙 삭제
-classification-delete-confirm-body = 대상 그룹이 ‘{ $group }’인 { $position }번 규칙을 삭제할까요?
-classification-deleted = 규칙이 삭제됨
+classification-delete-confirm-body = { $position }번 규칙(대상 그룹: ‘{ $group }’)을 삭제하시겠습니까?
+classification-deleted = 규칙을 삭제했습니다
 classification-deleted-count = 규칙 { $count }개를 삭제했습니다
 classification-undo = 삭제 실행 취소

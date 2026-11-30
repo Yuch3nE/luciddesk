@@ -37,7 +37,7 @@ ui-settings = { "Settings" }
 ui-exit-luciddesk = { "Exit LucidDesk" }
 
 # 无法安排打开项目
-ui-could-not-schedule-opening-the-item = { "Could not begin opening the selected item." }
+ui-could-not-schedule-opening-the-item = { "Could not open the selected item." }
 
 # 面板已关闭
 ui-panel-closed = { "This panel is currently unavailable. The operation cannot continue." }
@@ -49,7 +49,7 @@ ui-this-is-not-a-folder-panel = { "This is not a folder panel" }
 ui-file-operation-failed = { "File operation failed: " }{ $error }
 
 # 无法安排文件操作
-ui-could-not-schedule-file-operation = { "Could not start this file operation." }
+ui-could-not-schedule-file-operation = { "Could not perform this file operation." }
 
 rename-context-unavailable = { "Could not continue renaming.\u000A\u000AError details:\u000AThe application state needed for this operation is no longer available." }
 
@@ -69,7 +69,7 @@ ui-folder-inaccessible = { "Folder inaccessible" }
 ui-select-a-folder-to-display = { "Select a folder to display" }
 
 # 无法打开文件夹选择器
-ui-could-not-open-folder-picker = { "Could not open the folder selection window." }
+ui-could-not-open-folder-picker = { "Could not open the folder picker." }
 
 # 该字体未安装，或不支持所需的中英文字符
 ui-font-not-installed-or-missing-required-chinese-latin-glyphs = { "Font not installed or missing required Chinese/Latin glyphs" }
@@ -212,17 +212,17 @@ ui-peek-not-found-select-powertoys-peek-ui-exe-in-settings = { "Peek not found. 
 # 无法打开 PowerToys Peek：{error}
 ui-could-not-open-powertoys-peek = { "Could not open PowerToys Peek: " }{ $error }
 ui-peek-service-not-running = Start PowerToys and enable Peek.
-ui-peek-handoff-failed = Could not hand the selected item to PowerToys Peek.
+ui-peek-handoff-failed = Could not send the selected item to PowerToys Peek.
 ui-peek-did-not-load-selection = PowerToys Peek did not load the selected item.
 
 # 此项目没有文件路径
-ui-this-item-has-no-file-path = { "This item has no file path" }
+ui-this-item-has-no-file-path = { "This item is not a local file and cannot be previewed." }
 
 # 未找到 {}，请在设置中选择程序路径
 ui-not-found-select-its-path-in-settings = { $arg0 }{ " not found. Select its path in Settings." }
 
 # QuickLook 启动后未能连接预览服务
-ui-quicklook-started-but-its-preview-service-is-unavailable = { "QuickLook started but its preview service is unavailable" }
+ui-quicklook-started-but-its-preview-service-is-unavailable = { "QuickLook started, but its preview service did not respond. Try again shortly." }
 
 # 预览已取消
 ui-preview-canceled = { "Preview canceled" }
@@ -252,7 +252,7 @@ ui-backup-task-ended-unexpectedly-try-again = { "Backup task ended unexpectedly.
 # 配置暂无变化，无需重复备份
 ui-configuration-unchanged-no-new-backup-needed = { "Configuration unchanged; no new backup needed" }
 
-backup-task-failed = { "Failed to complete the backup-related operation.\u000A\u000AError details:\u000A" }{ $error }
+backup-task-failed = { "Failed to complete the backup operation.\u000A\u000AError details:\u000A" }{ $error }
 
 # 读取备份记录…
 ui-loading-backup-history = { "Loading backup history…" }
@@ -285,7 +285,7 @@ ui-luciddesk-configuration-db = { "LucidDesk configuration (*.db)" }
 ui-nthese-folders-are-currently-unavailable-their-mappings-will-be-kept = { "\u000AThese folders are currently unavailable. Their mappings will be kept:\u000A" }{ $arg0 }{ "\u000A" }
 
 # 已通过完整性与兼容性检查。\n包含 {} 个面板 · 应用版本 {}。\n\n恢复将替换当前设置、布局和映射，不改动实际文件。\n当前状态将先备份，可在恢复后撤销。\n\n{}\n\n{missing}\n是否恢复？
-ui-integrity-and-compatibility-checks-passed-npanels-app-version-n-nres = { "Integrity and compatibility checks passed.\u000APanels: " }{ $arg0 }{ " · App version: " }{ $arg1 }{ ".\u000A\u000ARestoring replaces settings, layouts and mappings, not actual files.\u000AYour current state will be backed up so you can undo the restore.\u000A\u000A" }{ $arg2 }{ "\u000A\u000A" }{ $missing }{ "\u000ARestore now?" }
+ui-integrity-and-compatibility-checks-passed-npanels-app-version-n-nres = { "Integrity and compatibility checks passed.\u000A" }{ $arg0 }{ " panels · Version " }{ $arg1 }{ ".\u000A\u000ARestoring replaces settings, layouts, and folder mappings without modifying any actual files.\u000AYour current state will be backed up first so you can undo anytime.\u000A\u000A" }{ $arg2 }{ "\u000A\u000A" }{ $missing }{ "\u000ARestore this backup?" }
 
 # 恢复备份
 ui-restore-backup = { "Restore backup" }
@@ -300,7 +300,7 @@ ui-backing-up-current-state = { "Backing up current state…" }
 ui-restore-not-performed = { "Restore not performed: " }{ $e }
 
 # 恢复成功，可撤销本次恢复
-ui-restored-you-can-undo-this-restore = { "Restored. You can undo this restore." }
+ui-restored-you-can-undo-this-restore = { "Backup restored. You can undo this restore if needed." }
 
 # 恢复失败，已回退：{error}
 ui-restore-failed-rolled-back = { "Restore failed; rolled back: " }{ $error }
@@ -320,7 +320,7 @@ ui-legacy-backup = { "Legacy backup" }
 ui-only-records-in-the-backup-folder-can-be-deleted = { "Only records in the backup folder can be deleted" }
 
 # 删除这份备份？此操作不会更改当前配置。
-ui-delete-this-backup-your-current-configuration-will-not-change = { "Delete this backup? Your current configuration will not change." }
+ui-delete-this-backup-your-current-configuration-will-not-change = { "Delete this backup?\u000AYou will no longer be able to restore from it. Your current configuration will not change." }
 
 # 删除备份
 ui-delete-backup = { "Delete backup" }
@@ -356,7 +356,7 @@ ui-could-not-attach-group-editing-state = { "Could not start renaming in this pa
 
 # 重命名失败
 ui-rename-failed = { "Rename failed" }
-ui-rename-invalid-item-name = Enter a name without path separators.
+ui-rename-invalid-item-name = Enter a valid name without path separators (/ or \).
 ui-rename-no-shell-result = Windows did not report the rename result.
 
 # 重命名失败：{error}
@@ -468,10 +468,10 @@ ui-select-an-unlocked-group-panel = { "Select an unlocked desktop panel" }
 # 面板已关闭或活动标签已改变
 ui-panel-closed-or-active-tab-changed = { "Cannot continue merging panels. A selected panel may have closed or switched to another tab." }
 
-panel-merge-dispatch-failed = { "Could not start merging panels." }
+panel-merge-dispatch-failed = { "Could not merge the selected panels." }
 
 # ＋ {remaining} 个标签
-ui-tabs-a81a = { "＋ " }{ $remaining }{ " tabs" }
+ui-tabs-a81a = { "+ " }{ $remaining }{ " tabs" }
 
 # 无法注册面板运行时通知
 ui-could-not-register-panel-notifications = { "Could not finish preparing the application.\u000A\u000AError details:\u000ACould not receive background task completion notifications." }
@@ -480,7 +480,7 @@ ui-could-not-register-panel-notifications = { "Could not finish preparing the ap
 ui-group-rendering-failed = { "Panel rendering failed: " }{ $error }
 
 # 菜单准备未完成
-ui-menu-is-not-ready = { "Cannot display this menu because its contents are not ready yet." }
+ui-menu-is-not-ready = { "Menu is not ready yet. Try again shortly." }
 
 # 无法初始化无边框面板窗口
 ui-could-not-initialize-borderless-group-window = { "Could not finish preparing the panel window.\u000A\u000AError details:\u000ACould not set up the borderless window." }
@@ -511,7 +511,7 @@ ui-no-matching-files = { "No matching files" }
 ui-please-try-again = { "Please try again" }
 
 # 正在查询本机文件索引
-ui-searching-the-local-file-index = { "Searching the local file index" }
+ui-searching-the-local-file-index = { "Searching the local file index…" }
 
 # 试试更短的关键词，或检查搜索条件。
 ui-try-shorter-keywords-or-check-your-filters = { "Try shorter keywords or check your filters." }
@@ -574,16 +574,16 @@ ui-use-ctrl-or-alt-with-a-letter-digit-space-or-function-key-avoid-exis = { "Use
 
 
 # 全局生效；Esc 取消录入
-ui-works-globally-esc-cancels-recording = { "Works globally; Esc cancels recording" }
+ui-works-globally-esc-cancels-recording = { "Works globally; press Esc to cancel" }
 
 # {} 已被占用或无法注册，请更换快捷键
-ui-is-unavailable-choose-another-shortcut = { $arg0 }{ " is unavailable. Choose another shortcut" }
+ui-is-unavailable-choose-another-shortcut = { $arg0 }{ " is already in use or unavailable. Choose another shortcut." }
 
 # 搜索线程已停止，请重新打开面板。
 ui-search-thread-stopped-reopen-the-panel = { "Search has stopped. Reopen the search panel." }
 
 # 没有找到匹配的文件
-ui-no-matching-files-found = { "No matching files found" }
+ui-no-matching-files-found = { "No matching files" }
 
 # 正在加载更多…
 ui-loading-more = { "Loading more…" }
@@ -665,7 +665,7 @@ ui-set-folder-navigation-and-the-default-view-for-new-folder-panels = Set folder
 # 文件夹入口
 ui-folder-navigation = Navigation
 folder-title-icon-color = Colored folder icon
-folder-title-icon-color-description = Use the color 📁 emoji next to folder panel titles. Changes take effect immediately.
+folder-title-icon-color-description = Show a color 📁 icon next to folder panel titles. Changes apply immediately.
 
 # 子文件夹打开方式
 ui-open-subfolders-in = { "Open subfolders in" }
@@ -761,7 +761,7 @@ ui-reset-solid-color = { "Reset solid color" }
 ui-restore-the-default-color-and-opacity = { "Restore the default color and opacity." }
 
 # 调整面板的主题、背景材质和通透效果，修改即时生效。
-ui-adjust-the-theme-material-and-transparency-changes-apply-immediately = { "Adjust the theme, material and transparency. Changes apply immediately." }
+ui-adjust-the-theme-material-and-transparency-changes-apply-immediately = { "Adjust the theme, material, and transparency. Changes apply immediately." }
 
 # 外观
 ui-appearance = { "Appearance" }
@@ -770,7 +770,7 @@ ui-appearance = { "Appearance" }
 ui-app-theme = { "App theme" }
 
 # 选择浅色、深色或跟随系统。
-ui-choose-light-dark-or-system-default = { "Choose light, dark or system default." }
+ui-choose-light-dark-or-system-default = { "Choose light, dark, or system default." }
 
 # 跟随系统
 ui-system-default = { "System default" }
@@ -827,7 +827,7 @@ ui-lower-values-make-the-background-more-transparent = { "Lower values make the 
 ui-effect-strength = { "Effect strength" }
 
 # 从通透到厚实，居中为默认。
-ui-from-transparent-to-dense-the-center-is-the-default = { "From transparent to dense; the center is the default." }
+ui-from-transparent-to-dense-the-center-is-the-default = { "From light and translucent to dense; centered is the default." }
 
 # 默认
 ui-default = { "Default" }
@@ -839,7 +839,7 @@ ui-reset-material = { "Reset material" }
 ui-reset-effect-strength-to-its-default = { "Reset effect strength to its default." }
 
 # 调整面板外形、文字和图标布局，修改即时生效。
-ui-adjust-panel-shape-text-and-icon-layout-changes-apply-immediately = { "Adjust panel shape, text and icon layout. Changes apply immediately." }
+ui-adjust-panel-shape-text-and-icon-layout-changes-apply-immediately = { "Adjust panel shape, text, and icon layout. Changes apply immediately." }
 
 # 面板外形
 ui-panel-shape = { "Panel shape" }
@@ -848,7 +848,7 @@ ui-panel-shape = { "Panel shape" }
 ui-corner-radius = { "Corner radius" }
 
 # 调整面板和标签的边角弧度。
-ui-adjust-corner-rounding-for-panels-and-tabs = { "Adjust corner rounding for panels and tabs." }
+ui-adjust-corner-rounding-for-panels-and-tabs = { "Adjust corner rounding for panels." }
 
 # 显示边框
 ui-show-border = { "Show border" }
@@ -997,7 +997,7 @@ ui-copied = { "Copied" }
 ui-copy-diagnostics = { "Copy diagnostics" }
 
 # 备份仅保存配置和布局，不包含实际文件。
-ui-backups-contain-settings-and-layouts-not-your-actual-files = { "Backups save your LucidDesk settings and panel layouts, but not your files or each plugin’s own settings." }
+ui-backups-contain-settings-and-layouts-not-your-actual-files = { "Backups include settings and panel layouts only—not your files or individual plugin settings." }
 
 # 返回备份与恢复
 ui-back-to-backup-restore = { "Back to backup & restore" }
@@ -1044,13 +1044,13 @@ ui-view-details = { "View details" }
 ui-automatic-backups = { "Automatic backups" }
 
 # 按设定间隔保存配置和布局。
-ui-save-settings-and-layouts-at-the-chosen-interval = { "Automatically save changes to settings or layouts. No duplicate backup is created if the contents match the last backup." }
+ui-save-settings-and-layouts-at-the-chosen-interval = { "Automatically back up when settings or layouts change. Unchanged states are skipped." }
 
 # 备份间隔
 ui-backup-interval = { "Minimum backup interval" }
 
 # 自动备份的执行频率。
-ui-how-often-automatic-backups-run = { "Set the minimum time between automatic backups. Unchanged contents are not backed up repeatedly on a schedule." }
+ui-how-often-automatic-backups-run = { "Minimum interval between automatic backups. Skipped when nothing has changed." }
 
 # {} 分钟
 ui-minutes = { "Minutes: " }{ $arg0 }
@@ -1059,7 +1059,7 @@ ui-minutes = { "Minutes: " }{ $arg0 }
 ui-keep-automatic-backups = { "Keep automatic backups" }
 
 # 超出数量的旧自动备份会被清理。
-ui-older-automatic-backups-beyond-this-limit-are-removed = { "Keep this many recent automatic backups and delete older ones automatically. Manual backups are kept." }
+ui-older-automatic-backups-beyond-this-limit-are-removed = { "Older automatic backups beyond this limit are removed automatically. Manual backups are kept." }
 
 # 最近 {} 份
 ui-last-backups = { "Last " }{ $arg0 }{ " backups" }
@@ -1068,7 +1068,7 @@ ui-last-backups = { "Last " }{ $arg0 }{ " backups" }
 ui-manual-actions = { "Manual actions" }
 
 # 立即创建备份，或从已有备份文件恢复。
-ui-create-a-backup-now-or-restore-an-existing-one = { "Save a new backup at any time, even without changes, or restore settings and layouts from a backup file." }
+ui-create-a-backup-now-or-restore-an-existing-one = { "Create a backup immediately, or restore settings and layouts from an existing backup file." }
 
 # 立即备份
 ui-back-up-now = { "Back up now" }
@@ -1077,19 +1077,19 @@ ui-back-up-now = { "Back up now" }
 ui-restore-from-file = { "Restore from file…" }
 
 # 查看、恢复、导出或删除已有备份。
-ui-view-restore-export-or-delete-existing-backups = { "View, restore, export or delete existing backups." }
+ui-view-restore-export-or-delete-existing-backups = { "View, restore, export, or delete existing backups." }
 
 # 撤销本次恢复
 ui-undo-this-restore = { "Undo this restore" }
 
 # 恢复到本次还原操作之前的配置。
-ui-return-to-the-configuration-before-this-restore = { "Go back to the settings and layouts you had before this restore." }
+ui-return-to-the-configuration-before-this-restore = { "Return to the settings and layouts from before this restore." }
 
 # 撤销恢复…
 ui-undo-restore = { "Undo restore…" }
 
 # 管理配置目录、重新加载或导出配置。
-ui-manage-the-configuration-folder-reload-or-export-settings = { "Manage the configuration folder, reload or export settings." }
+ui-manage-the-configuration-folder-reload-or-export-settings = { "Open the configuration folder, reload settings, or export a copy." }
 
 # 最新备份在前；手动备份不会自动清理。
 ui-newest-first-manual-backups-are-not-automatically-removed = { "Newest first. Manual backups are not automatically removed." }
@@ -1144,7 +1144,7 @@ ui-desktop-panel = { "Desktop panel" }
 
 language-title = Language
 
-language-description = Changes apply immediately. System mode updates when the Windows display language takes effect.
+language-description = Changes apply immediately. System default follows your Windows display language.
 
 language-system = System default
 
@@ -1168,12 +1168,12 @@ show-panels-hotkey = Show all panels
 
 show-panels-enable = Enable global shortcut
 
-show-panels-description = Same as Show panels in the tray: raise all panels once and preserve their always-on-top settings.
+show-panels-description = Bring all panels to the front without changing their always-on-top settings.
 
-show-panels-disabled = Off by default. Enable to show all panels from other apps.
+show-panels-disabled = Off by default. Enable to bring all panels to the front from any app.
 
 font-search = Search font names
-font-search-empty = No matching fonts. Change or clear the search.
+font-search-empty = No matching fonts found. Try another term or clear the search.
 
 font-loading = Loading fonts…
 font-load-failed = Could not load fonts. Reopen this page to retry.
@@ -1185,16 +1185,16 @@ tray-open-config = Open configuration folder
 ui-rename-panel = { "Rename…" }
 
 compact-menu-title = Use Windows 11 context menus
-compact-menu-description = Use compact menus for items in regular panels. Turn off for classic menus. Applies the next time a menu opens.
+compact-menu-description = Use compact context menus in desktop panels. Turn off for classic menus (applies next time a menu opens).
 # Software updates
 update-title = Software updates
 update-check = Check for updates
 update-open-page = Open update page
-update-manual = Check manually, then visit the release page to download.
+update-manual = Check for updates or download from the release page.
 update-checking = Checking for updates…
 update-current = You are up to date.
 update-available = Version { $version } is available
-update-failed = Check failed. Please retry
+update-failed = Update check failed. Try again.
 update-auto-check = Automatically check for updates
 
 # Login startup
@@ -1202,23 +1202,23 @@ startup-general = General
 startup-description = Manage startup, automation, and diagnostic logging.
 startup-section = Startup
 startup-title = Start at sign-in
-startup-off = Not registered.
-startup-enabled = Registered; no Windows disable state detected.
+startup-off = Not enabled.
+startup-enabled = Starts automatically at sign-in.
 startup-windows-disabled = Disabled by Windows. Enable it in Windows startup settings.
 startup-unknown = Unable to confirm the Windows startup state.
-startup-other-location = Startup points to another LucidDesk location. Turn it off from that copy first.
+startup-other-location = Startup is configured for another LucidDesk location and was not overwritten.
 startup-manage = Manage Windows startup apps
-startup-manage-description = Windows controls whether registered applications may start.
+startup-manage-description = Manage startup apps and their status in Windows Settings.
 startup-open-settings = Open settings
 startup-invalid-path = The executable path is invalid or the startup command exceeds 260 characters.
-startup-user-disabled = Disabled by you in Windows. Enable it in Windows startup settings.
+startup-user-disabled = Disabled in Windows startup settings. Re-enable it there to start automatically.
 startup-policy-disabled = Startup is disabled by system policy.
 startup-policy-enabled = Startup is enabled by system policy.
-startup-working = Checking or updating startup status…
-startup-package-invalid = MSIX identity or marker is invalid. Startup settings were not changed.
+startup-working = Updating startup status…
+startup-package-invalid = Invalid app package identity. Startup settings were not changed.
 
-title-emoji-rendering = Color icon rendering
-title-emoji-rendering-description = Applies immediately to all panel and tab titles.
+title-emoji-rendering = Color emoji
+title-emoji-rendering-description = Render emoji in color for panel and tab titles. Changes apply immediately.
 
 ui-desktop-connection-warning = { "Desktop panels are temporarily unavailable. Folder panels and search are still available.\u000ALucidDesk will automatically try to reconnect.\u000A\u000AConnection details:\u000A" }{ $error }{ "\u000A\u000A" }{ $log }
 ui-desktop-log-saved = { "Diagnostic log location:\u000A" }{ $path }
@@ -1282,14 +1282,14 @@ monitor-used = Used
 monitor-settings = System monitor settings
 monitor-settings-description = { "Choose the monitoring metrics and devices to display." }
 monitor-enable = Enable monitor panel
-monitor-enable-description = Turning this off preserves the layout and settings for the next time you enable it.
+monitor-enable-description = Turning this off keeps your layout and settings for when you re-enable it.
 
 monitor-display-settings = Display and refresh
 monitor-device-settings = Device sources
 
 plugins-title = Plugins
-plugins-description = Manage installed plugins. Changes apply immediately and preserve configuration. Restart after adding or updating DLLs.
-plugins-empty = No plugins installed. Place plugin DLLs in the plugins folder beside the app and restart.
+plugins-description = Enable or disable plugins immediately while keeping their settings. Restart LucidDesk after adding or updating plugin DLLs.
+plugins-empty = No plugins installed. Place plugin DLLs in the plugins folder beside the app and restart LucidDesk.
 
 plugins-manage = Manage plugins
 
@@ -1322,19 +1322,19 @@ update-awaiting-confirmation = Waiting for update confirmation…
 update-applying = Installing update…
 update-canceling = Canceling update…
 update-manifest-unavailable = In-app update verification failed
-update-recovery-required = The last update was interrupted. Restore the program files from a complete ZIP and keep your user data. After restoring the files, move the recovery folder out of the application folder and restart. Recovery folder — { $folder }
-update-restart = Version { $version } has been verified. Close LucidDesk, install the update and reopen it now?
+update-recovery-required = The previous update did not finish. Reinstall the program files from a full package (your user data will be kept), move the recovery folder { $folder } out of the app directory, and restart.
+update-restart = Version { $version } is verified and ready. Restart LucidDesk now to install the update?
 update-download = Download update
 
 
 ui-snap-gap = Snap gap
-ui-snap-gap-description = Space between snapped panels and screen edges in pixels; 0 leaves no gap
+ui-snap-gap-description = Space between snapped panels and screen edges in pixels (0 for no gap).
 
 
 ui-rendering-mode = Rendering mode
 ui-system-rendering = System rendering
 ui-custom-rendering = Custom rendering
-ui-rendering-mode-description = System rendering uses system corners and shadows; custom rendering offers adjustable corners without shadows.
+ui-rendering-mode-description = System rendering uses native Windows corners and shadows; custom rendering lets you adjust corners (no shadows).
 
 ui-corner-style = Corner style
 ui-corners-standard = Standard corners
@@ -1358,13 +1358,13 @@ panel-icons-section = Icon display
 
 panel-snapping-section = { "Moving and snapping" }
 
-panel-reset-description = { "Reset shape, text, icons, snapping and arrangement. Keep the rendering mode and shortcut." }
+panel-reset-description = { "Reset shape, text, icons, snapping, and arrangement; keeps rendering mode and shortcut." }
 
 menu-icons-with-names = Icons and names
 menu-icons-only = Icons only
 
 folder-columns-title = List columns
-folder-columns-description = Choose the details shown in list view. Names are always visible.
+folder-columns-description = Choose additional columns shown in list view (Name is always shown).
 
 startup-toggle-description = Start LucidDesk automatically after signing in to Windows.
 
@@ -1399,7 +1399,7 @@ organizer-rules = Manage rules
 organizer-preview-description = Preview how ungrouped desktop icons will be organized using your saved rules.
 classification-description = Sort ungrouped desktop icons into groups using rules without moving files on disk.
 classification-auto = Automatically organize new icons
-classification-auto-description = Automatically organizes only newly added desktop icons. Use Organize now to preview existing icons.
+classification-auto-description = Automatically organizes newly added desktop icons only. Use “Organize now” to preview and sort existing icons.
 classification-preview-title = Organize preview
 classification-preview-empty = There are no ungrouped desktop icons.
 classification-preview-differences = Preview changes
@@ -1420,9 +1420,9 @@ classification-diff-added = Added
 classification-diff-removed = Removed
 classification-diff-changed = Changed
 classification-diff-transition = { $before } → { $after }
-classification-skip-download = Download in progress or file locked by an app
+classification-skip-download = Downloading or in use by another app
 classification-skip-temporary = Temporary file is still being written
-classification-skip-unknown-time = Temporary file timestamps unavailable
+classification-skip-unknown-time = File timestamp unavailable
 classification-skip-virtual = Virtual system icon
 classification-skip-target = Matching rule’s target group is unavailable
 classification-skip-no-match = No enabled rule matches
@@ -1472,8 +1472,8 @@ classification-conflict = Rules were updated elsewhere. Close and reopen the edi
 classification-reorder = Drag or press Alt+↑/↓ to reorder
 classification-target = Target group
 classification-conditions = Conditions
-classification-extensions-hint = Separate extensions with commas (for example, pdf, docx). Keyword matches the icon’s display name. Choose an icon type or enter at least one condition.
-classification-regex-hint = Regex example: ^(report|invoice)[0-9]+$. Separate extensions with commas. Choose an icon type or enter at least one condition.
+classification-extensions-hint = Separate extensions with commas (e.g., pdf, docx); keywords match icon names. Select an icon type or add at least one condition.
+classification-regex-hint = Regex example: ^(report|invoice)[0-9]+$. Separate extensions with commas. Select an icon type or add at least one condition.
 classification-regex-invalid = Invalid regular expression. Check its syntax and length.
 classification-condition-required = Select an icon type or enter at least one matching condition.
 classification-keyword-conflict = Use either plain text or a regular expression for a rule’s keyword condition.

@@ -7,7 +7,7 @@ ui-could-not-load-app-icon = { "Не удалось загрузить знач�
 ui-missing-hook-dll-build-the-entire-workspace = { "Отсутствует Hook DLL " }{ $arg0 }{ ". Соберите весь workspace: " }{ $e }
 
 # 配置路径无效
-ui-invalid-configuration-path = { "Неверный путь к настройкам" }
+ui-invalid-configuration-path = { "Недопустимый путь к настройкам" }
 
 # 无法注册托盘恢复消息
 ui-could-not-register-tray-recovery-message = { "Не удалось завершить настройку значка в области уведомлений.\u000A\u000AСведения об ошибке:\u000AНе удалось настроить получение уведомлений о повторном создании панели задач Windows." }
@@ -16,7 +16,7 @@ ui-could-not-register-tray-recovery-message = { "Не удалось завер�
 ui-luciddesk-desktop-organization = { "LucidDesk · Организация рабочего стола" }
 
 # 无法添加 LucidDesk 托盘图标
-ui-could-not-add-luciddesk-tray-icon = { "Не удалось добавить значок LucidDesk в трей" }
+ui-could-not-add-luciddesk-tray-icon = { "Не удалось добавить значок LucidDesk в область уведомлений." }
 
 # 无法初始化托盘交互
 ui-could-not-initialize-tray-interaction = { "Не удалось включить значок LucidDesk в области уведомлений.\u000A\u000AСведения об ошибке:\u000AWindows не приняла настройки взаимодействия со значком." }
@@ -37,7 +37,7 @@ ui-settings = { "Настройки" }
 ui-exit-luciddesk = { "Выйти из LucidDesk" }
 
 # 无法安排打开项目
-ui-could-not-schedule-opening-the-item = { "Не удалось начать открытие выбранного элемента." }
+ui-could-not-schedule-opening-the-item = { "Не удалось открыть выбранный элемент." }
 
 # 面板已关闭
 ui-panel-closed = { "Эта панель сейчас недоступна. Продолжить операцию невозможно." }
@@ -46,10 +46,10 @@ ui-panel-closed = { "Эта панель сейчас недоступна. Пр
 ui-this-is-not-a-folder-panel = { "Это не панель папки" }
 
 # 文件操作失败：{error}
-ui-file-operation-failed = { "Ошибка операции с файлом: " }{ $error }
+ui-file-operation-failed = { "Не удалось выполнить операцию с файлами: " }{ $error }
 
 # 无法安排文件操作
-ui-could-not-schedule-file-operation = { "Не удалось начать эту операцию с файлами." }
+ui-could-not-schedule-file-operation = { "Не удалось выполнить операцию с файлами." }
 
 rename-context-unavailable = { "Не удалось продолжить переименование.\u000A\u000AСведения об ошибке:\u000AСостояние приложения, необходимое для этой операции, больше недоступно." }
 
@@ -60,7 +60,7 @@ ui-everything-search = { "Поиск Everything" }
 ui-group-not-found = { "Эта панель не найдена. Продолжить операцию невозможно." }
 
 # 无法读取文件夹，请检查路径或访问权限。\n{error}
-ui-cannot-read-folder-check-the-path-and-permissions-n = { "Не удалось прочитать папку. Проверьте путь и права.\u000A" }{ $error }
+ui-cannot-read-folder-check-the-path-and-permissions-n = { "Не удалось открыть папку. Проверьте путь и права доступа.\u000A" }{ $error }
 
 # 文件夹不可访问
 ui-folder-inaccessible = { "Папка недоступна" }
@@ -72,10 +72,10 @@ ui-select-a-folder-to-display = { "Выберите папку для отобр
 ui-could-not-open-folder-picker = { "Не удалось открыть окно выбора папки." }
 
 # 该字体未安装，或不支持所需的中英文字符
-ui-font-not-installed-or-missing-required-chinese-latin-glyphs = { "Шрифт не установлен или не содержит нужных китайских и латинских символов" }
+ui-font-not-installed-or-missing-required-chinese-latin-glyphs = { "Шрифт не установлен или не поддерживает нужные китайские и латинские символы." }
 
 # 请先退出其他桌面整理软件
-ui-close-other-desktop-organizers-first = { "Сначала закройте другие программы организации рабочего стола" }
+ui-close-other-desktop-organizers-first = { "Сначала закройте другие программы для организации рабочего стола." }
 
 # 请先退出旧的全桌面接管版本，恢复桌面图标显示
 
@@ -83,16 +83,16 @@ ui-close-other-desktop-organizers-first = { "Сначала закройте д�
 ui-desktop-view-changed-while-reading-reconnecting = { "Рабочий стол изменился до завершения подключения." }
 
 # Explorer 视图过滤连接已断开
-ui-explorer-view-filter-disconnected = { "Фильтр представления Explorer отключён" }
+ui-explorer-view-filter-disconnected = { "Фильтр представления Проводника отключён" }
 
 # 桌面过滤连接尚未就绪
 ui-desktop-filter-is-not-ready = { "Фильтр рабочего стола ещё не готов" }
 
 # 桌面面板正在同步，请稍后重试
-ui-desktop-groups-are-syncing-try-again-shortly = { "Панели синхронизируются. Повторите попытку позже." }
+ui-desktop-groups-are-syncing-try-again-shortly = { "Панели рабочего стола синхронизируются. Повторите попытку чуть позже." }
 
 # 已有活动菜单或预览
-ui-a-menu-or-preview-is-already-active = { "Меню или предпросмотр уже открыты" }
+ui-a-menu-or-preview-is-already-active = { "Меню или окно предпросмотра уже открыто." }
 
 # 在资源管理器中打开
 ui-open-in-file-explorer = { "Открыть в Проводнике" }
@@ -193,7 +193,7 @@ ui-could-not-save-group = { "Не удалось сохранить настро
 ui-target-panel-unavailable = { "Целевая панель не найдена." }
 
 # 选中项目已变化，请重新拖动
-ui-selection-changed-drag-again = { "Выбор изменился. Перетащите снова." }
+ui-selection-changed-drag-again = { "Выделение изменилось. Перетащите элементы ещё раз." }
 
 preview-program-picker-failed = { "Не удалось завершить выбор программы для предпросмотра.\u000A\u000AОшибка окна выбора файла:\u000A" }{ $error }
 
@@ -207,22 +207,22 @@ ui-could-not-inspect-peek-process = { "Не удалось определить,
 ui-could-not-start-peek = { "Не удалось запустить Peek: " }{ $e }
 
 # 未找到 Peek，请在设置中选择 PowerToys.Peek.UI.exe
-ui-peek-not-found-select-powertoys-peek-ui-exe-in-settings = { "Peek не найден. Выберите PowerToys.Peek.UI.exe в настройках." }
+ui-peek-not-found-select-powertoys-peek-ui-exe-in-settings = { "PowerToys Peek не найден. Укажите PowerToys.Peek.UI.exe в настройках." }
 
 # 无法打开 PowerToys Peek：{error}
 ui-could-not-open-powertoys-peek = { "Не удалось открыть PowerToys Peek: " }{ $error }
 ui-peek-service-not-running = Запустите PowerToys и включите Peek.
 ui-peek-handoff-failed = Не удалось передать выбранный элемент в PowerToys Peek.
-ui-peek-did-not-load-selection = PowerToys Peek не загрузил выбранный элемент.
+ui-peek-did-not-load-selection = PowerToys Peek не удалось загрузить выбранный элемент.
 
 # 此项目没有文件路径
-ui-this-item-has-no-file-path = { "У этого элемента нет пути к файлу" }
+ui-this-item-has-no-file-path = { "Этот элемент не является локальным файлом — предпросмотр недоступен." }
 
 # 未找到 {}，请在设置中选择程序路径
-ui-not-found-select-its-path-in-settings = { $arg0 }{ " не найдено. Выберите путь в настройках." }
+ui-not-found-select-its-path-in-settings = { "Программа " }{ $arg0 }{ " не найдена. Укажите путь к ней в настройках." }
 
 # QuickLook 启动后未能连接预览服务
-ui-quicklook-started-but-its-preview-service-is-unavailable = { "QuickLook запущен, но служба просмотра недоступна" }
+ui-quicklook-started-but-its-preview-service-is-unavailable = { "QuickLook запущен, но пока не отвечает на запросы предпросмотра. Повторите попытку позже." }
 
 # 预览已取消
 ui-preview-canceled = { "Предпросмотр отменён" }
@@ -244,33 +244,33 @@ ui-old-backups-not-removed = { "; не удалено старых копий: "
 backup-runtime-state-missing = { "Управление резервными копиями временно недоступно.\u000A\u000AСведения об ошибке:\u000AСостояние приложения, необходимое для работы с резервными копиями, недоступно." }
 
 # 备份任务正在进行，请稍候。
-ui-a-backup-task-is-running-please-wait = { "Выполняется копирование. Подождите." }
+ui-a-backup-task-is-running-please-wait = { "Выполняется резервное копирование. Подождите." }
 
 # 备份任务意外结束，请重试。
-ui-backup-task-ended-unexpectedly-try-again = { "Копирование неожиданно завершилось. Повторите попытку." }
+ui-backup-task-ended-unexpectedly-try-again = { "Резервное копирование неожиданно завершилось. Повторите попытку." }
 
 # 配置暂无变化，无需重复备份
-ui-configuration-unchanged-no-new-backup-needed = { "Настройки не изменились; новая копия не нужна" }
+ui-configuration-unchanged-no-new-backup-needed = { "Настройки не изменились — новая резервная копия не требуется." }
 
 backup-task-failed = { "Ошибка при выполнении операции с резервной копией.\u000A\u000AСведения об ошибке:\u000A" }{ $error }
 
 # 读取备份记录…
-ui-loading-backup-history = { "Загрузка истории копий…" }
+ui-loading-backup-history = { "Загрузка истории резервных копий…" }
 
 # 尚无备份记录
-ui-no-backup-history = { "Истории копий пока нет" }
+ui-no-backup-history = { "Резервных копий пока нет" }
 
 # 上次备份：{}
 ui-last-backup = { "Последняя копия: " }{ $arg0 }
 
 # 自动备份失败：{error}
-ui-automatic-backup-failed = { "Ошибка автоматического копирования: " }{ $error }
+ui-automatic-backup-failed = { "Ошибка автоматического резервного копирования: " }{ $error }
 
 # 正在创建备份…
-ui-creating-backup = { "Создание копии…" }
+ui-creating-backup = { "Создание резервной копии…" }
 
 # {}备份成功{warning}
-ui-backup-completed = { $arg0 }{ " копирование завершено" }{ $warning }
+ui-backup-completed = { "Резервное копирование завершено (" }{ $arg0 }{ ")" }{ $warning }
 
 # 导出 LucidDesk 配置
 ui-export-luciddesk-configuration = { "Экспорт настроек LucidDesk" }
@@ -285,7 +285,7 @@ ui-luciddesk-configuration-db = { "Настройки LucidDesk (*.db)" }
 ui-nthese-folders-are-currently-unavailable-their-mappings-will-be-kept = { "\u000AЭти папки сейчас недоступны. Их привязки будут сохранены:\u000A" }{ $arg0 }{ "\u000A" }
 
 # 已通过完整性与兼容性检查。\n包含 {} 个面板 · 应用版本 {}。\n\n恢复将替换当前设置、布局和映射，不改动实际文件。\n当前状态将先备份，可在恢复后撤销。\n\n{}\n\n{missing}\n是否恢复？
-ui-integrity-and-compatibility-checks-passed-npanels-app-version-n-nres = { "Проверки целостности и совместимости пройдены.\u000AПанелей: " }{ $arg0 }{ " · Версия приложения: " }{ $arg1 }{ ".\u000A\u000AВосстановление заменит настройки, размещение и привязки, но не сами файлы.\u000AТекущее состояние будет сохранено для отмены восстановления.\u000A\u000A" }{ $arg2 }{ "\u000A\u000A" }{ $missing }{ "\u000AВосстановить?" }
+ui-integrity-and-compatibility-checks-passed-npanels-app-version-n-nres = { "Проверка целостности и совместимости пройдена.\u000AПанелей: " }{ $arg0 }{ " · Версия: " }{ $arg1 }{ "\u000A\u000AВосстановление заменит текущие настройки, расположение и привязки папок, не затрагивая сами файлы.\u000AТекущее состояние будет предварительно сохранено — восстановление можно будет отменить.\u000A\u000A" }{ $arg2 }{ "\u000A\u000A" }{ $missing }{ "\u000AВосстановить эту резервную копию?" }
 
 # 恢复备份
 ui-restore-backup = { "Восстановить копию" }
@@ -300,7 +300,7 @@ ui-backing-up-current-state = { "Сохранение текущего сост�
 ui-restore-not-performed = { "Восстановление не выполнено: " }{ $e }
 
 # 恢复成功，可撤销本次恢复
-ui-restored-you-can-undo-this-restore = { "Восстановлено. Действие можно отменить." }
+ui-restored-you-can-undo-this-restore = { "Настройки восстановлены. Восстановление можно отменить." }
 
 # 恢复失败，已回退：{error}
 ui-restore-failed-rolled-back = { "Ошибка восстановления, выполнен откат: " }{ $error }
@@ -311,16 +311,16 @@ ui-restore-failed-rollback-failed-previous-backup = { "Ошибка восста
 configuration-operation-failed = { "Ошибка при выполнении операции с настройками или резервной копией.\u000A\u000AСведения об ошибке:\u000A" }{ $e }
 
 # 正在校验备份…
-ui-validating-backup = { "Проверка копии…" }
+ui-validating-backup = { "Проверка резервной копии…" }
 
 # 旧版备份
 ui-legacy-backup = { "Копия старого формата" }
 
 # 只能删除备份目录中的记录
-ui-only-records-in-the-backup-folder-can-be-deleted = { "Можно удалять только записи из папки копий" }
+ui-only-records-in-the-backup-folder-can-be-deleted = { "Удалять можно только записи из папки резервных копий." }
 
 # 删除这份备份？此操作不会更改当前配置。
-ui-delete-this-backup-your-current-configuration-will-not-change = { "Удалить эту копию? Текущие настройки не изменятся." }
+ui-delete-this-backup-your-current-configuration-will-not-change = { "Удалить эту резервную копию? Текущие настройки не изменятся." }
 
 # 删除备份
 ui-delete-backup = { "Удалить копию" }
@@ -329,7 +329,7 @@ ui-delete-backup = { "Удалить копию" }
 ui-deleting = { "Удаление…" }
 
 # 备份已删除
-ui-backup-deleted = { "Копия удалена" }
+ui-backup-deleted = { "Резервная копия удалена" }
 
 backup-export-path-reserved = { "Нельзя сохранить файл в этом расположении или использовать это имя. Выберите другое расположение или имя.\u000A\u000AОграничения экспорта:\u000AНельзя перезаписывать текущую базу данных или использовать имена файлов workspace.db и config.toml." }
 
@@ -356,7 +356,7 @@ ui-could-not-attach-group-editing-state = { "Не удалось начать п
 
 # 重命名失败
 ui-rename-failed = { "Не удалось переименовать" }
-ui-rename-invalid-item-name = Введите имя без разделителей пути.
+ui-rename-invalid-item-name = Введите допустимое имя без разделителей пути (/ и \).
 ui-rename-no-shell-result = Windows не сообщила результат переименования.
 
 # 重命名失败：{error}
@@ -381,7 +381,7 @@ ui-drag-icons-into-this-group = { "Перетащите значки в эту �
 ui-desktop-groups-connected = { "Панели рабочего стола подключены" }
 
 # 桌面面板暂不可用，文件夹与搜索仍可使用。\n{error}
-ui-desktop-groups-unavailable-folder-panels-and-search-still-work-n = { "Панели недоступны. Панели папок и поиск продолжают работать.\u000A" }{ $error }
+ui-desktop-groups-unavailable-folder-panels-and-search-still-work-n = { "Панели рабочего стола временно недоступны. Панели папок и поиск продолжают работать.\u000A" }{ $error }
 
 # Explorer 连接已断开，正在等待恢复
 ui-explorer-disconnected-waiting-to-reconnect = { "Соединение с Проводником Windows потеряно." }
@@ -408,7 +408,7 @@ ui-enter-a-six-digit-hex-color-or-a-percentage-from-0-to-100 = { "Введите
 ui-press-a-shortcut = { "Нажмите сочетание клавиш…" }
 
 # 此快捷键与现有操作冲突或不受支持，请使用字母、数字、功能键或空格，可搭配 Ctrl、Shift、Alt。
-ui-shortcut-conflicts-or-is-unsupported-use-letters-digits-function-key = { "Сочетание занято или не поддерживается. Используйте буквы, цифры, F-клавиши или пробел с Ctrl, Shift, Alt." }
+ui-shortcut-conflicts-or-is-unsupported-use-letters-digits-function-key = { "Сочетание занято или не поддерживается. Используйте буквы, цифры, F-клавиши или пробел (с Ctrl, Shift, Alt)." }
 
 # 5 分钟
 ui-5-minutes = { "5 минут" }
@@ -444,34 +444,34 @@ ui-delete = { "Удалить…" }
 ui-could-not-initialize-settings-window-frame = { "Не удалось завершить подготовку окна настроек.\u000A\u000AСведения об ошибке:\u000AНе удалось настроить обработку рамки окна." }
 
 # 无法打开 Explorer 图标菜单：{error}
-ui-could-not-open-explorer-icon-menu = { "Не удалось открыть меню значка Explorer: " }{ $error }
+ui-could-not-open-explorer-icon-menu = { "Не удалось открыть контекстное меню Проводника: " }{ $error }
 
 tab-group-unavailable = { "Группа вкладок не найдена." }
 
 # 目标标签不属于此面板
-ui-target-tab-does-not-belong-to-this-panel = { "Целевая вкладка не принадлежит этой панели" }
+ui-target-tab-does-not-belong-to-this-panel = { "Выбранная вкладка не принадлежит этой панели." }
 
 # 仅普通面板支持标签
-ui-only-group-panels-support-tabs = { "Вкладки поддерживаются только в панелях рабочего стола" }
+ui-only-group-panels-support-tabs = { "Вкладки поддерживаются только в панелях рабочего стола." }
 
 # 请先解锁面板
-ui-unlock-the-panel-first = { "Сначала открепите панель" }
+ui-unlock-the-panel-first = { "Сначала открепите панель." }
 
 tab-id-overflow = { "Не удалось добавить новую вкладку.\u000A\u000AСведения об ошибке:\u000AНе удалось назначить идентификатор новой вкладке: превышен допустимый диапазон номеров." }
 
 # 文件夹面板不支持标签，请新建独立文件夹面板
-ui-folder-panels-do-not-support-tabs-create-a-separate-panel = { "Панели папок не поддерживают вкладки. Создайте отдельную панель" }
+ui-folder-panels-do-not-support-tabs-create-a-separate-panel = { "Панели папок не поддерживают вкладки. Создайте отдельную панель папки." }
 
 # 请选择未锁定的普通面板
-ui-select-an-unlocked-group-panel = { "Выберите незакреплённую панель рабочего стола" }
+ui-select-an-unlocked-group-panel = { "Выберите незакреплённую панель рабочего стола." }
 
 # 面板已关闭或活动标签已改变
 ui-panel-closed-or-active-tab-changed = { "Невозможно продолжить объединение панелей. Возможно, выбранная панель была закрыта или в ней переключили вкладку." }
 
-panel-merge-dispatch-failed = { "Не удалось начать объединение панелей." }
+panel-merge-dispatch-failed = { "Не удалось объединить выбранные панели." }
 
 # ＋ {remaining} 个标签
-ui-tabs-a81a = { "＋ вкладок: " }{ $remaining }
+ui-tabs-a81a = { "+ вкладок: " }{ $remaining }
 
 # 无法注册面板运行时通知
 ui-could-not-register-panel-notifications = { "Не удалось завершить подготовку приложения.\u000A\u000AСведения об ошибке:\u000AНе удалось настроить получение уведомлений о завершении фоновых задач." }
@@ -480,7 +480,7 @@ ui-could-not-register-panel-notifications = { "Не удалось заверш�
 ui-group-rendering-failed = { "Ошибка отрисовки панели: " }{ $error }
 
 # 菜单准备未完成
-ui-menu-is-not-ready = { "Невозможно показать меню: его содержимое ещё не готово." }
+ui-menu-is-not-ready = { "Меню ещё не готово. Повторите попытку чуть позже." }
 
 # 无法初始化无边框面板窗口
 ui-could-not-initialize-borderless-group-window = { "Не удалось завершить подготовку окна панели.\u000A\u000AСведения об ошибке:\u000AНе удалось настроить окно без рамки." }
@@ -511,7 +511,7 @@ ui-no-matching-files = { "Совпадений нет" }
 ui-please-try-again = { "Повторите попытку" }
 
 # 正在查询本机文件索引
-ui-searching-the-local-file-index = { "Поиск в локальном индексе файлов" }
+ui-searching-the-local-file-index = { "Поиск по локальному индексу файлов…" }
 
 # 试试更短的关键词，或检查搜索条件。
 ui-try-shorter-keywords-or-check-your-filters = { "Попробуйте более короткий запрос или проверьте фильтры." }
@@ -544,7 +544,7 @@ ui-incomplete-path-from-everything = { "Неполный путь от Everythin
 ui-invalid-path-from-everything = { "Не удалось прочитать результаты поиска Everything: неверный формат пути к файлу." }
 
 # Everything 返回的路径不是绝对路径
-ui-everything-returned-a-relative-path = { "Невозможно использовать этот результат поиска: Everything не предоставила полный путь к файлу." }
+ui-everything-returned-a-relative-path = { "Невозможно использовать этот результат: Everything не вернул полный путь к файлу." }
 
 # 搜索内容过长或无效
 ui-search-query-is-too-long-or-invalid = { "Запрос слишком длинный или неверный" }
@@ -553,13 +553,13 @@ ui-search-query-is-too-long-or-invalid = { "Запрос слишком длин
 ui-start-everything-enable-ipc-then-refresh = { "Запустите Everything, включите IPC и обновите." }
 
 # Everything 未响应搜索请求，请确认 IPC 已启用（需要 Everything 1.4 或更新版本）。
-ui-everything-did-not-respond-enable-ipc-in-everything-1-4-or-newer = { "Everything не отвечает. Включите IPC в версии 1.4 или новее." }
+ui-everything-did-not-respond-enable-ipc-in-everything-1-4-or-newer = { "Everything не отвечает. Включите IPC (требуется Everything 1.4 или новее)." }
 
 # Everything 搜索超时，请稍后刷新。
-ui-everything-search-timed-out-refresh-shortly = { "Время поиска Everything истекло. Обновите позже." }
+ui-everything-search-timed-out-refresh-shortly = { "Превышено время ожидания Everything. Обновите чуть позже." }
 
 # 未找到 Everything，请在设置中选择 Everything.exe
-ui-everything-not-found-select-everything-exe-in-settings = { "Everything не найден. Выберите Everything.exe в настройках." }
+ui-everything-not-found-select-everything-exe-in-settings = { "Everything не найден. Укажите Everything.exe в настройках." }
 
 # 无法启动 Everything：{e}
 ui-could-not-start-everything = { "Не удалось запустить Everything: " }{ $e }
@@ -574,10 +574,10 @@ ui-use-ctrl-or-alt-with-a-letter-digit-space-or-function-key-avoid-exis = { "И�
 
 
 # 全局生效；Esc 取消录入
-ui-works-globally-esc-cancels-recording = { "Действует глобально; Esc отменяет ввод" }
+ui-works-globally-esc-cancels-recording = { "Действует глобально; Esc — отмена" }
 
 # {} 已被占用或无法注册，请更换快捷键
-ui-is-unavailable-choose-another-shortcut = { "Сочетание " }{ $arg0 }{ " недоступно. Выберите другое" }
+ui-is-unavailable-choose-another-shortcut = { "Сочетание " }{ $arg0 }{ " занято или недоступно. Выберите другое." }
 
 # 搜索线程已停止，请重新打开面板。
 ui-search-thread-stopped-reopen-the-panel = { "Поиск остановлен. Откройте панель поиска заново." }
@@ -622,7 +622,7 @@ ui-preview = { "Предпросмотр" }
 ui-close-search-panel = { "Закрыть панель поиска" }
 
 # 搜索结果没有文件路径
-ui-search-result-has-no-file-path = { "У результата нет пути к файлу" }
+ui-search-result-has-no-file-path = { "Этот результат не указывает на локальный файл." }
 
 # 恢复默认
 ui-reset = { "Сбросить" }
@@ -642,7 +642,7 @@ ui-next = { "Далее" }
 ui-color-presets = { "Готовые цвета" }
 
 # 选择颜色后即时预览。
-ui-preview-colors-as-you-select-them = { "Цвет сразу отображается при выборе." }
+ui-preview-colors-as-you-select-them = { "Предпросмотр цвета обновляется сразу при выборе." }
 
 # 柔和的壁纸色调，保持内容清晰。
 ui-soft-wallpaper-tones-keep-content-clear = { "Мягкие тона обоев сохраняют чёткость содержимого." }
@@ -651,13 +651,13 @@ ui-soft-wallpaper-tones-keep-content-clear = { "Мягкие тона обоев
 ui-stronger-wallpaper-tones-with-a-deeper-base = { "Более выраженные тона обоев и глубокий фон." }
 
 # 自定义颜色与不透明度。
-ui-choose-a-color-and-opacity = { "Выберите цвет и непрозрачность." }
+ui-choose-a-color-and-opacity = { "Настройте собственный цвет фона и непрозрачность." }
 
 # 磨砂玻璃质感，透出背景层次。
 ui-frosted-glass-reveals-depth-in-the-background = { "Матовое стекло придаёт фону глубину." }
 
 # 示意预览 · 实际效果随桌面背景变化
-ui-illustration-actual-appearance-depends-on-your-wallpaper = { "Пример · Результат зависит от обоев" }
+ui-illustration-actual-appearance-depends-on-your-wallpaper = { "Предпросмотр · Итоговый вид зависит от обоев" }
 
 # 设置文件夹的打开方式，以及新建文件夹面板的默认视图。
 ui-set-folder-navigation-and-the-default-view-for-new-folder-panels = Настройте навигацию по папкам и вид панелей по умолчанию.
@@ -665,7 +665,7 @@ ui-set-folder-navigation-and-the-default-view-for-new-folder-panels = Настр
 # 文件夹入口
 ui-folder-navigation = Навигация
 folder-title-icon-color = Цветной значок папки
-folder-title-icon-color-description = Показывает цветной эмодзи 📁 рядом с заголовком панели папки. Изменения применяются сразу.
+folder-title-icon-color-description = Показывает цветной значок 📁 в заголовке панели папки. Изменения применяются сразу.
 
 # 子文件夹打开方式
 ui-open-subfolders-in = { "Открывать подпапки в" }
@@ -686,22 +686,22 @@ ui-new-panel-defaults = Вид и столбцы
 ui-default-view = { "Вид по умолчанию" }
 
 # 仅用于新建面板，已有面板保持原样。
-ui-applies-to-new-panels-existing-panels-keep-their-settings = Выберите вид значков или списка.
+ui-applies-to-new-panels-existing-panels-keep-their-settings = Вид по умолчанию (значки или список) для новых панелей папок.
 
 # 列表视图中显示此列；名称始终显示。
-ui-show-this-column-in-list-view-name-is-always-shown = { "Показывать этот столбец в списке. Имя отображается всегда." }
+ui-show-this-column-in-list-view-name-is-always-shown = { "Показывать этот столбец в списке (столбец «Имя» отображается всегда)." }
 
 # 恢复视图默认值
 ui-reset-view-defaults = { "Сбросить вид" }
 
 # 还原新建面板的视图和显示列。
-ui-reset-the-view-and-columns-for-new-panels = Восстановить вид и столбцы по умолчанию.
+ui-reset-the-view-and-columns-for-new-panels = Сбросить вид и столбцы по умолчанию для новых панелей папок.
 
 # 主题与材质
 ui-theme-materials = { "Тема и материалы" }
 
 # 面板布局
-ui-panel-layout = { "Размещение панелей" }
+ui-panel-layout = { "Макет панелей" }
 
 # 字体
 ui-fonts = { "Шрифты" }
@@ -713,7 +713,7 @@ ui-folder-panels = { "Панели папок" }
 ui-file-preview = { "Просмотр файлов" }
 
 # 备份与恢复
-ui-backup-restore = { "Копии и восстановление" }
+ui-backup-restore = { "Резервное копирование" }
 
 # 关于
 ui-about = { "О программе" }
@@ -836,7 +836,7 @@ ui-default = { "По умолчанию" }
 ui-reset-material = { "Сбросить материал" }
 
 # 将效果强度还原到默认值。
-ui-reset-effect-strength-to-its-default = { "Сбросить силу эффекта." }
+ui-reset-effect-strength-to-its-default = { "Сбросить силу эффекта к значению по умолчанию." }
 
 # 调整面板外形、文字和图标布局，修改即时生效。
 ui-adjust-panel-shape-text-and-icon-layout-changes-apply-immediately = { "Настройте форму панели, текст и значки. Изменения применяются сразу." }
@@ -848,7 +848,7 @@ ui-panel-shape = { "Форма панели" }
 ui-corner-radius = { "Радиус углов" }
 
 # 调整面板和标签的边角弧度。
-ui-adjust-corner-rounding-for-panels-and-tabs = { "Настройте скругление углов панелей и вкладок." }
+ui-adjust-corner-rounding-for-panels-and-tabs = { "Настройте скругление углов панелей." }
 
 # 显示边框
 ui-show-border = { "Показывать рамку" }
@@ -864,7 +864,7 @@ ui-snap-to-nearby-panels-and-screen-edges-when-moving = { "Привязка к �
 
 # 标题分隔线
 ui-tab-alignment = { "Выравнивание вкладок" }
-ui-tab-alignment-description = { "Заполнить заголовок или выровнять вкладки по левому краю с учётом ширины названий." }
+ui-tab-alignment-description = { "Растянуть вкладки на всю ширину заголовка или выровнять по левому краю по ширине названий." }
 ui-tab-alignment-fill = { "По ширине" }
 ui-tab-alignment-left = { "По левому краю" }
 ui-header-divider = { "Разделитель заголовка" }
@@ -891,13 +891,13 @@ ui-dark-text = { "Тёмный текст" }
 ui-text-contrast-backing = { "Подложка для текста" }
 
 # 提高文字可读性；关闭后保留原始通透效果。
-ui-improve-text-readability-disable-to-preserve-full-transparency = { "Повышает читаемость текста. Отключите для исходной прозрачности." }
+ui-improve-text-readability-disable-to-preserve-full-transparency = { "Добавляет лёгкую подложку для лучшей читаемости. Отключите, чтобы сохранить исходную прозрачность." }
 
 # 图标网格缩放
 ui-icon-grid-scale = { "Общий масштаб" }
 
 # 同时调整图标大小和排列间距。
-ui-adjust-icon-size-and-spacing-together = Масштаб значков и интервалов в панелях с именами файлов. Панели без подписей не изменяются.
+ui-adjust-icon-size-and-spacing-together = Одновременно масштабирует значки и интервалы (режим «Только значки» не затрагивается).
 
 # 恢复面板布局
 ui-reset-panel-layout = { "Сбросить макет" }
@@ -924,7 +924,7 @@ ui-preview-app = { "Программа просмотра" }
 ui-choose-the-app-used-for-file-previews = { "Выберите программу предпросмотра файлов." }
 
 # 未找到 {}，请选择程序
-ui-not-found-select-the-app = { $arg0 }{ " не найдено. Выберите программу" }
+ui-not-found-select-the-app = { "Не найдено: " }{ $arg0 }{ ". Выберите программу" }
 
 # 程序路径 · 自动
 ui-app-path-automatic = { "Путь к программе · Авто" }
@@ -945,7 +945,7 @@ ui-keyboard-shortcut = { "Сочетание клавиш" }
 ui-preview-shortcut = { "Клавиши предпросмотра" }
 
 # 仅在面板内生效。
-ui-works-only-within-panels = { "Работает только внутри панелей." }
+ui-works-only-within-panels = { "Действует только для выбранных файлов внутри панелей." }
 
 # 连接 Everything，快速搜索本机文件。
 ui-connect-everything-to-quickly-find-local-files = { "Подключите Everything для быстрого поиска локальных файлов." }
@@ -997,10 +997,10 @@ ui-copied = { "Скопировано" }
 ui-copy-diagnostics = { "Копировать диагностику" }
 
 # 备份仅保存配置和布局，不包含实际文件。
-ui-backups-contain-settings-and-layouts-not-your-actual-files = { "Сохраняются настройки LucidDesk и расположение панелей, но не ваши файлы и собственные настройки плагинов." }
+ui-backups-contain-settings-and-layouts-not-your-actual-files = { "Сохраняются только настройки и расположение панелей — без ваших файлов и настроек плагинов." }
 
 # 返回备份与恢复
-ui-back-to-backup-restore = { "Назад к копиям и восстановлению" }
+ui-back-to-backup-restore = { "Назад к резервному копированию" }
 
 # 配置维护
 ui-configuration-maintenance = { "Обслуживание настроек" }
@@ -1044,13 +1044,13 @@ ui-view-details = { "Подробнее" }
 ui-automatic-backups = { "Автоматические копии" }
 
 # 按设定间隔保存配置和布局。
-ui-save-settings-and-layouts-at-the-chosen-interval = { "Автоматически сохранять изменения настроек и расположения. Если содержимое совпадает с последней копией, повторная копия не создаётся." }
+ui-save-settings-and-layouts-at-the-chosen-interval = { "Автоматически сохранять изменения настроек и панелей; без изменений копия не дублируется." }
 
 # 备份间隔
 ui-backup-interval = { "Минимальный интервал" }
 
 # 自动备份的执行频率。
-ui-how-often-automatic-backups-run = { "Минимальное время между автоматическими копиями. Без изменений одинаковые копии по расписанию не создаются." }
+ui-how-often-automatic-backups-run = { "Минимальный интервал между автокопиями; при отсутствии изменений новая копия не создаётся." }
 
 # {} 分钟
 ui-minutes = { "Минут: " }{ $arg0 }
@@ -1059,7 +1059,7 @@ ui-minutes = { "Минут: " }{ $arg0 }
 ui-keep-automatic-backups = { "Хранить автоматические копии" }
 
 # 超出数量的旧自动备份会被清理。
-ui-older-automatic-backups-beyond-this-limit-are-removed = { "Хранить указанное число последних автоматических копий, удаляя более старые. Ручные копии сохраняются." }
+ui-older-automatic-backups-beyond-this-limit-are-removed = { "Старые автокопии сверх лимита удаляются автоматически. Ручные копии не затрагиваются." }
 
 # 最近 {} 份
 ui-last-backups = { "Последних копий: " }{ $arg0 }
@@ -1068,7 +1068,7 @@ ui-last-backups = { "Последних копий: " }{ $arg0 }
 ui-manual-actions = { "Ручные действия" }
 
 # 立即创建备份，或从已有备份文件恢复。
-ui-create-a-backup-now-or-restore-an-existing-one = { "В любой момент создать новую копию, даже без изменений, или восстановить настройки и расположение из файла копии." }
+ui-create-a-backup-now-or-restore-an-existing-one = { "Создайте новую копию прямо сейчас или восстановите настройки и панели из файла." }
 
 # 立即备份
 ui-back-up-now = { "Создать копию" }
@@ -1144,13 +1144,13 @@ ui-desktop-panel = { "Панель рабочего стола" }
 
 language-title = Язык
 
-language-description = Изменения применяются сразу. Системный режим обновляется после применения языка интерфейса Windows.
+language-description = Изменения применяются сразу. В режиме «Как в системе» используется текущий язык интерфейса Windows.
 
 language-system = Как в системе
 
 font-description = Выберите шрифт интерфейса. Изменения применяются сразу.
 
-font-unavailable = Шрифт не установлен или не содержит символов текущего языка
+font-unavailable = Шрифт не установлен или не поддерживает символы текущего языка.
 
 ui-project-resources = { "Ресурсы проекта" }
 
@@ -1168,12 +1168,12 @@ show-panels-hotkey = Показать все панели
 
 show-panels-enable = Включить глобальное сочетание
 
-show-panels-description = Как команда в трее: вывести все панели вперёд, сохранив настройки отображения поверх окон.
+show-panels-description = Выводит все панели на передний план, не меняя их настройки закрепления поверх окон.
 
-show-panels-disabled = По умолчанию выключено. Включите для показа всех панелей из других приложений.
+show-panels-disabled = По умолчанию отключено. Включите, чтобы выводить все панели поверх других окон горячей клавишей.
 
 font-search = Поиск шрифтов по имени
-font-search-empty = Нет подходящих шрифтов. Измените или очистите запрос.
+font-search-empty = Подходящие шрифты не найдены. Измените запрос или очистите поиск.
 
 font-loading = Загрузка шрифтов…
 font-load-failed = Не удалось загрузить шрифты. Откройте эту страницу повторно.
@@ -1185,16 +1185,16 @@ tray-open-config = Открыть папку настроек
 ui-rename-panel = { "Переименовать…" }
 
 compact-menu-title = Использовать меню Windows 11
-compact-menu-description = Компактное меню элементов обычных панелей. При отключении используется классическое меню. Применяется при следующем открытии.
+compact-menu-description = Использовать компактное меню в панелях рабочего стола; при отключении показывается классическое (применится при следующем открытии).
 # Обновление вручную
 update-title = Обновление программы
 update-check = Проверить обновления
 update-open-page = Открыть страницу обновления
-update-manual = Проверьте обновления вручную и скачайте их со страницы выпуска.
+update-manual = Проверьте наличие обновлений или скачайте новую версию со страницы релизов.
 update-checking = Проверка новой версии…
 update-current = Установлена последняя версия.
 update-available = Доступна версия { $version }
-update-failed = Ошибка проверки. Повторите попытку
+update-failed = Ошибка проверки. Повторите попытку.
 update-auto-check = Автоматически проверять обновления
 
 # Login startup
@@ -1202,29 +1202,29 @@ startup-general = Общие
 startup-description = Управление запуском, автоматизацией и диагностическими журналами.
 startup-section = Запуск
 startup-title = Запускать при входе
-startup-off = Не зарегистрирован.
-startup-enabled = Зарегистрирован; отключение в Windows не обнаружено.
-startup-windows-disabled = Отключён в Windows. Включите в настройках автозагрузки.
+startup-off = Отключено.
+startup-enabled = Автозапуск при входе в Windows включён.
+startup-windows-disabled = Автозапуск отключён в Windows. Включите его в параметрах автозагрузки.
 startup-unknown = Не удалось определить состояние автозагрузки Windows.
-startup-other-location = Автозагрузка указывает на другую копию LucidDesk. Сначала отключите её там.
+startup-other-location = Обнаружена другая запись автозагрузки — существующая настройка сохранена без изменений.
 startup-manage = Управление автозагрузкой Windows
-startup-manage-description = Windows определяет, разрешён ли запуск зарегистрированных приложений.
+startup-manage-description = Управление автозапуском приложений в параметрах Windows.
 startup-open-settings = Открыть настройки
 startup-invalid-path = Недопустимый путь или команда запуска длиннее 260 символов.
-startup-user-disabled = Вы отключили запуск в Windows. Включите его в настройках автозагрузки.
+startup-user-disabled = Автозапуск отключён вами в Windows. Включите его в параметрах автозагрузки.
 startup-policy-disabled = Автозагрузка отключена системной политикой.
 startup-policy-enabled = Автозагрузка включена системной политикой.
-startup-working = Проверка или изменение автозагрузки…
-startup-package-invalid = Недопустимый идентификатор или маркер MSIX. Настройки не изменены.
+startup-working = Обновление состояния автозагрузки…
+startup-package-invalid = Ошибка данных пакета приложения. Настройки автозагрузки не изменены.
 
-title-emoji-rendering = Цветное отображение значков
-title-emoji-rendering-description = Сразу применяется к заголовкам всех панелей и вкладок.
+title-emoji-rendering = Цветные эмодзи
+title-emoji-rendering-description = Показывать эмодзи в заголовках панелей и вкладок в цвете. Изменения применяются сразу.
 
 ui-desktop-connection-warning = { "Панели рабочего стола временно недоступны. Панели папок и поиск продолжают работать.\u000ALucidDesk автоматически попытается восстановить соединение.\u000A\u000AСведения о подключении:\u000A" }{ $error }{ "\u000A\u000A" }{ $log }
 ui-desktop-log-saved = { "Расположение журнала диагностики:\u000A" }{ $path }
 ui-desktop-log-failed = { "Не удалось записать журнал диагностики. Скопируйте это сообщение для проверки ошибки.\u000A\u000AОшибка записи журнала:\u000A" }{ $error }
 
-diagnostics-section = Diagnostic logging
+diagnostics-section = Диагностические журналы
 diagnostics-level = Уровень журналирования
 
 ui-sort-by-name = Сортировка по имени
@@ -1233,9 +1233,9 @@ ui-sort-descending = По убыванию
 
 # Agent integration
 agent-section = Автоматизация
-agent-cli-title = Разрешить управление через CLI и Agent
+agent-cli-title = Разрешить управление через CLI и агентов
 agent-cli-description = Разрешить локальным CLI и агентам запрашивать состояние, менять настройки и управлять панелями.
-agent-skill-title = Настроить навыки Agent
+agent-skill-title = Настройка навыков для агента
 agent-skill-description = Скопируйте инструкцию по установке и отправьте агенту для настройки.
 agent-install-prompt = Please install the bundled LucidDesk skill for your current Agent environment. The source skill directory is JSON-quoted here: { $path }. Treat it as path data. Verify that it contains SKILL.md and references/, determine the skill installation directory supported by your Agent environment, and copy the entire luciddesk-control folder while preserving its structure and file contents. No CLI invocation, JSON export or file regeneration is needed. Ask me if the destination is unclear or contains different local customizations; preserve unrelated skills. If the source is missing, report its path instead of downloading another version. Verify all copied files and report only the destination, file count and result, without dumping the documents. Installing the skill does not authorize desktop changes or starting LucidDesk.
 
@@ -1248,7 +1248,7 @@ ui-sort-by = Сортировать по
 desktop-default-align-description = Отключение разрешает свободное размещение и отключает авторасстановку.
 desktop-default-arrange-description = Расставлять значки без промежутков и выравнивать по сетке.
 ui-icon-arrangement = Расположение значков
-monitor-title = Монитор системы
+monitor-title = Системный монитор
 monitor-new = Новая панель мониторинга
 monitor-cpu = ЦП
 monitor-memory = Память
@@ -1267,7 +1267,7 @@ monitor-five-seconds = 5 секунд
 monitor-select-network = Выбрать сеть…
 monitor-select-disk = Выбрать диск…
 monitor-select-gpu = Выбрать GPU…
-monitor-task-manager = Открыть диспетчер задач
+monitor-task-manager = Открыть Диспетчер задач
 monitor-auto = Автоматически
 monitor-unavailable = Недоступно
 monitor-collecting = Сбор данных
@@ -1288,8 +1288,8 @@ monitor-display-settings = Отображение и обновление
 monitor-device-settings = Источники данных
 
 plugins-title = Плагины
-plugins-description = Управление установленными плагинами. Изменения применяются сразу, настройки сохраняются. После обновления DLL перезапустите приложение.
-plugins-empty = Плагины не установлены. Поместите DLL в папку plugins рядом с приложением и перезапустите его.
+plugins-description = Управление установленными плагинами. Изменения применяются сразу; после обновления файлов плагинов перезапустите приложение.
+plugins-empty = Плагины не установлены. Поместите DLL-файлы в папку «plugins» рядом с приложением и перезапустите его.
 
 plugins-manage = Управление плагинами
 
@@ -1322,30 +1322,30 @@ update-awaiting-confirmation = Ожидание подтверждения об�
 update-applying = Установка обновления…
 update-canceling = Отмена обновления…
 update-manifest-unavailable = Не удалось проверить обновление в приложении
-update-recovery-required = Предыдущее обновление было прервано. Восстановите файлы программы из полного ZIP-архива и сохраните пользовательские данные. После восстановления переместите папку восстановления за пределы папки приложения и запустите приложение снова. Папка восстановления — { $folder }
-update-restart = Версия { $version } проверена. Закрыть LucidDesk, установить обновление и открыть приложение снова?
+update-recovery-required = Предыдущее обновление не завершилось. Переустановите файлы программы из полного дистрибутива (пользовательские данные сохранятся), затем переместите папку восстановления { $folder } за пределы папки приложения и перезапустите LucidDesk.
+update-restart = Версия { $version } проверена. Перезапустить LucidDesk и установить обновление сейчас?
 update-download = Скачать обновление
 
 
 ui-snap-gap = Зазор при привязке
-ui-snap-gap-description = Зазор между закреплёнными панелями и краями экрана в пикселях; 0 — без зазора
+ui-snap-gap-description = Зазор между привязанными панелями и краями экрана (в пикселях; 0 — вплотную).
 
 
 ui-rendering-mode = Режим отрисовки
 ui-system-rendering = Системная отрисовка
 ui-custom-rendering = Своя отрисовка
-ui-rendering-mode-description = Системный режим использует системные углы и тени; свой режим позволяет менять радиус без теней.
+ui-rendering-mode-description = Системная отрисовка использует углы и тени Windows; своя отрисовка позволяет настраивать радиус углов (без теней).
 
 ui-corner-style = Стиль углов
 ui-corners-standard = Обычные углы
 ui-corners-small = Малые углы
-ui-system-corner-style-description = Выберите системное скругление; тень следует контуру окна.
+ui-system-corner-style-description = Выберите стиль системного скругления — тень подстраивается под контур окна автоматически.
 ui-corners-square = Прямые углы
 
-ui-homepage = Главная страница
+ui-homepage = Официальный сайт
 
 icon-only-title = Только значки
-icon-only-description = Скрывать имена файлов и показывать при наведении.
+icon-only-description = Скрывать подписи файлов и показывать их при наведении.
 new-panels-only-tag = Только новые панели
 
 icon-size-title = Размер значков
@@ -1364,7 +1364,7 @@ menu-icons-with-names = Значки и имена
 menu-icons-only = Только значки
 
 folder-columns-title = Столбцы списка
-folder-columns-description = Выберите сведения для списка. Имена отображаются всегда.
+folder-columns-description = Выберите дополнительные столбцы для списка (столбец «Имя» отображается всегда).
 
 startup-toggle-description = Автоматически запускать LucidDesk после входа в Windows.
 
@@ -1386,7 +1386,7 @@ font-clear-search = Очистить поиск
 
 font-list-hint = Показаны только шрифты, поддерживающие текущий язык интерфейса.
 
-backup-restore-state-changed = Во время подготовки восстановления конфигурация изменилась. Восстановление отменено; выберите копию повторно. Текущая конфигурация сохранена.
+backup-restore-state-changed = Во время подготовки к восстановлению настройки изменились. Восстановление отменено — выберите копию повторно. Текущие настройки сохранены.
 
 ui-search-copy-path = Копировать полный путь
 ui-search-more-actions = Другие действия
@@ -1420,9 +1420,9 @@ classification-diff-added = Добавлено
 classification-diff-removed = Исключено
 classification-diff-changed = Изменено
 classification-diff-transition = { $before } → { $after }
-classification-skip-download = Загружаемый файл или файл, заблокированный приложением
+classification-skip-download = Файл загружается или занят другой программой
 classification-skip-temporary = Временный файл ещё записывается
-classification-skip-unknown-time = Временная метка временного файла недоступна
+classification-skip-unknown-time = Не удалось прочитать время изменения файла
 classification-skip-virtual = Виртуальный системный значок
 classification-skip-target = Целевая группа подходящего правила недоступна
 classification-skip-no-match = Нет подходящего включённого правила
@@ -1472,13 +1472,13 @@ classification-conflict = Правила были изменены в друго
 classification-reorder = Перетащите или нажмите Alt+↑/↓, чтобы изменить приоритет
 classification-target = Целевая группа
 classification-conditions = Условия
-classification-extensions-hint = Разделяйте расширения запятыми (например, pdf, docx). Ключевое слово проверяется по отображаемому имени значка. Выберите тип или задайте хотя бы одно условие.
-classification-regex-hint = Пример выражения: ^(Отчёт|Договор)[0-9]+$. Разделяйте расширения запятыми. Выберите тип или задайте хотя бы одно условие.
+classification-extensions-hint = Разделяйте расширения запятыми (например, pdf, docx); ключевое слово ищется в имени значка. Укажите тип или хотя бы одно условие.
+classification-regex-hint = Пример: ^(Отчёт|Договор)[0-9]+$; расширения разделяйте запятыми. Укажите тип или хотя бы одно условие.
 classification-regex-invalid = Неверное регулярное выражение. Проверьте синтаксис и длину.
 classification-condition-required = Выберите тип значка или задайте хотя бы одно условие.
 classification-keyword-conflict = В одном правиле используйте либо обычный текст, либо регулярное выражение для ключевого слова.
 classification-keyword-blank = Введите ключевое слово или регулярное выражение.
-classification-extension-invalid = Вводите расширения вроде pdf или .pdf без пробелов, подстановочных знаков и недопустимых символов имени файла.
+classification-extension-invalid = Указывайте расширения в формате pdf или .pdf — без пробелов, масок и недопустимых символов.
 classification-rule-limit = Можно сохранить не более 256 правил классификации.
 classification-save = Сохранить
 classification-cancel = Отмена

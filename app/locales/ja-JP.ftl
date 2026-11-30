@@ -4,19 +4,19 @@
 ui-could-not-load-app-icon = { "アプリアイコンを読み込めません：" }{ $arg0 }
 
 # 缺少原生 Hook DLL {}。请构建整个 workspace 后启动：{e}
-ui-missing-hook-dll-build-the-entire-workspace = { "Hook DLL " }{ $arg0 }{ " がありません。workspace 全体をビルドしてください：" }{ $e }
+ui-missing-hook-dll-build-the-entire-workspace = { "Hook DLL " }{ $arg0 }{ " が見つかりません。ワークスペース全体をビルドしてから起動してください：" }{ $e }
 
 # 配置路径无效
-ui-invalid-configuration-path = { "設定のパスが無効です" }
+ui-invalid-configuration-path = { "設定パスが無効です" }
 
 # 无法注册托盘恢复消息
-ui-could-not-register-tray-recovery-message = { "通知領域アイコンの設定を完了できません。\u000A\u000Aエラーの詳細：\u000AWindows タスクバーの再作成通知を受信できません。" }
+ui-could-not-register-tray-recovery-message = { "通知領域アイコンの設定を完了できません。\u000A\u000Aエラーの詳細：\u000AWindows タスクバーの再起動通知を受信できません。" }
 
 # LucidDesk · 桌面面板与文件整理
 ui-luciddesk-desktop-organization = { "LucidDesk · デスクトップ整理" }
 
 # 无法添加 LucidDesk 托盘图标
-ui-could-not-add-luciddesk-tray-icon = { "LucidDesk のトレイアイコンを追加できません" }
+ui-could-not-add-luciddesk-tray-icon = { "LucidDesk の通知領域アイコンを追加できません。" }
 
 # 无法初始化托盘交互
 ui-could-not-initialize-tray-interaction = { "LucidDesk の通知領域アイコンを有効にできません。\u000A\u000Aエラーの詳細：\u000AWindows が通知領域アイコンの操作設定を受け付けませんでした。" }
@@ -37,21 +37,21 @@ ui-settings = { "設定" }
 ui-exit-luciddesk = { "LucidDesk を終了" }
 
 # 无法安排打开项目
-ui-could-not-schedule-opening-the-item = { "選択した項目を開く処理を開始できません。" }
+ui-could-not-schedule-opening-the-item = { "選択した項目を開けませんでした。" }
 
 # 面板已关闭
 ui-panel-closed = { "このパネルは現在利用できないため、操作を続行できません。" }
 
 # 此面板不是文件夹面板
-ui-this-is-not-a-folder-panel = { "フォルダーパネルではありません" }
+ui-this-is-not-a-folder-panel = { "このパネルはフォルダーパネルではありません。" }
 
 # 文件操作失败：{error}
 ui-file-operation-failed = { "ファイル操作に失敗しました：" }{ $error }
 
 # 无法安排文件操作
-ui-could-not-schedule-file-operation = { "今回のファイル操作を開始できません。" }
+ui-could-not-schedule-file-operation = { "このファイル操作を実行できませんでした。" }
 
-rename-context-unavailable = { "名前の変更を続行できません。\u000A\u000Aエラーの詳細：\u000Aこの操作に必要なアプリの状態を取得できなくなりました。" }
+rename-context-unavailable = { "名前の変更を続行できません。\u000A\u000Aエラーの詳細：\u000Aこの操作に必要なアプリの状態が利用できなくなりました。" }
 
 # Everything 搜索
 ui-everything-search = { "Everything 検索" }
@@ -63,7 +63,7 @@ ui-group-not-found = { "このパネルが見つからないため、操作を�
 ui-cannot-read-folder-check-the-path-and-permissions-n = { "フォルダーを読み込めません。パスと権限を確認してください。\u000A" }{ $error }
 
 # 文件夹不可访问
-ui-folder-inaccessible = { "フォルダーにアクセスできません" }
+ui-folder-inaccessible = { "フォルダーにアクセスできません。" }
 
 # 选择要映射的文件夹
 ui-select-a-folder-to-display = { "表示するフォルダーを選択" }
@@ -72,10 +72,10 @@ ui-select-a-folder-to-display = { "表示するフォルダーを選択" }
 ui-could-not-open-folder-picker = { "フォルダー選択ウィンドウを開けません。" }
 
 # 该字体未安装，或不支持所需的中英文字符
-ui-font-not-installed-or-missing-required-chinese-latin-glyphs = { "フォントが未インストールか、必要な中国語・ラテン文字に非対応です" }
+ui-font-not-installed-or-missing-required-chinese-latin-glyphs = { "このフォントは未インストールか、必要な中国語・英数字に対応していません。" }
 
 # 请先退出其他桌面整理软件
-ui-close-other-desktop-organizers-first = { "他のデスクトップ整理ソフトを終了してください" }
+ui-close-other-desktop-organizers-first = { "先に他のデスクトップ整理ソフトを終了してください。" }
 
 # 请先退出旧的全桌面接管版本，恢复桌面图标显示
 
@@ -83,16 +83,16 @@ ui-close-other-desktop-organizers-first = { "他のデスクトップ整理ソ�
 ui-desktop-view-changed-while-reading-reconnecting = { "デスクトップの状態が変わったため、接続を完了できませんでした。" }
 
 # Explorer 视图过滤连接已断开
-ui-explorer-view-filter-disconnected = { "Explorer の表示フィルターが切断されました" }
+ui-explorer-view-filter-disconnected = { "エクスプローラーの表示フィルターとの接続が切断されました。" }
 
 # 桌面过滤连接尚未就绪
-ui-desktop-filter-is-not-ready = { "デスクトップフィルターの準備ができていません" }
+ui-desktop-filter-is-not-ready = { "デスクトップフィルターの準備がまだ完了していません。" }
 
 # 桌面面板正在同步，请稍后重试
-ui-desktop-groups-are-syncing-try-again-shortly = { "デスクトップパネルを同期中です。しばらくして再試行してください。" }
+ui-desktop-groups-are-syncing-try-again-shortly = { "デスクトップパネルを同期中です。しばらくしてから再試行してください。" }
 
 # 已有活动菜单或预览
-ui-a-menu-or-preview-is-already-active = { "メニューまたはプレビューが既に開いています" }
+ui-a-menu-or-preview-is-already-active = { "メニューまたはプレビューがすでに開いています。" }
 
 # 在资源管理器中打开
 ui-open-in-file-explorer = { "エクスプローラーで開く" }
@@ -195,7 +195,7 @@ ui-target-panel-unavailable = { "対象のパネルが見つかりません。" 
 # 选中项目已变化，请重新拖动
 ui-selection-changed-drag-again = { "選択内容が変わりました。再度ドラッグしてください。" }
 
-preview-program-picker-failed = { "プレビュープログラムの選択を完了できません。\u000A\u000Aファイル選択ウィンドウのエラー：\u000A" }{ $error }
+preview-program-picker-failed = { "プレビューアプリの選択を完了できません。\u000A\u000Aファイル選択ウィンドウのエラー：\u000A" }{ $error }
 
 # 请选择 {}
 ui-select = { $arg0 }{ " を選択してください" }
@@ -207,22 +207,22 @@ ui-could-not-inspect-peek-process = { "PowerToys Peek が実行中かどうか�
 ui-could-not-start-peek = { "Peek を起動できません：" }{ $e }
 
 # 未找到 Peek，请在设置中选择 PowerToys.Peek.UI.exe
-ui-peek-not-found-select-powertoys-peek-ui-exe-in-settings = { "Peek がありません。設定で PowerToys.Peek.UI.exe を選択してください。" }
+ui-peek-not-found-select-powertoys-peek-ui-exe-in-settings = { "PowerToys Peek が見つかりません。設定で PowerToys.Peek.UI.exe を選択してください。" }
 
 # 无法打开 PowerToys Peek：{error}
 ui-could-not-open-powertoys-peek = { "PowerToys Peek を開けません：" }{ $error }
 ui-peek-service-not-running = PowerToys を起動し、Peek を有効にしてください。
-ui-peek-handoff-failed = 選択した項目を PowerToys Peek に渡せませんでした。
+ui-peek-handoff-failed = 選択した項目を PowerToys Peek に送信できませんでした。
 ui-peek-did-not-load-selection = PowerToys Peek が選択した項目を読み込めませんでした。
 
 # 此项目没有文件路径
-ui-this-item-has-no-file-path = { "この項目にはファイルパスがありません" }
+ui-this-item-has-no-file-path = { "この項目はローカルファイルではないため、プレビューできません。" }
 
 # 未找到 {}，请在设置中选择程序路径
-ui-not-found-select-its-path-in-settings = { $arg0 }{ " がありません。設定でパスを選択してください。" }
+ui-not-found-select-its-path-in-settings = { $arg0 }{ " が見つかりません。設定でプログラムのパスを選択してください。" }
 
 # QuickLook 启动后未能连接预览服务
-ui-quicklook-started-but-its-preview-service-is-unavailable = { "QuickLook の起動後、プレビューに接続できません" }
+ui-quicklook-started-but-its-preview-service-is-unavailable = { "QuickLook を起動しましたが、プレビュー応答がありません。しばらくしてから再試行してください。" }
 
 # 预览已取消
 ui-preview-canceled = { "プレビューをキャンセルしました" }
@@ -239,7 +239,7 @@ ui-before-restore = { "復元前" }
 ui-manual = { "手動" }
 
 # ；{failed} 份旧备份清理失败
-ui-old-backups-not-removed = { "；削除できなかった古いバックアップ：" }{ $failed }
+ui-old-backups-not-removed = { "（古いバックアップ " }{ $failed }{ " 件の削除に失敗）" }
 
 backup-runtime-state-missing = { "現在、バックアップを管理できません。\u000A\u000Aエラーの詳細：\u000Aバックアップ機能に必要なアプリの状態を取得できません。" }
 
@@ -250,9 +250,9 @@ ui-a-backup-task-is-running-please-wait = { "バックアップ処理中です�
 ui-backup-task-ended-unexpectedly-try-again = { "バックアップが予期せず終了しました。再試行してください。" }
 
 # 配置暂无变化，无需重复备份
-ui-configuration-unchanged-no-new-backup-needed = { "設定に変更はありません。新しいバックアップは不要です" }
+ui-configuration-unchanged-no-new-backup-needed = { "設定に変更がないため、新しいバックアップは不要です。" }
 
-backup-task-failed = { "バックアップに関する操作に失敗しました。\u000A\u000Aエラーの詳細：\u000A" }{ $error }
+backup-task-failed = { "バックアップ操作に失敗しました。\u000A\u000Aエラーの詳細：\u000A" }{ $error }
 
 # 读取备份记录…
 ui-loading-backup-history = { "バックアップ履歴を読み込み中…" }
@@ -282,10 +282,10 @@ ui-restore-luciddesk-configuration = { "LucidDesk の設定を復元" }
 ui-luciddesk-configuration-db = { "LucidDesk 設定 (*.db)" }
 
 # \n以下映射目录当前不可访问，恢复后会保留映射：\n{}\n
-ui-nthese-folders-are-currently-unavailable-their-mappings-will-be-kept = { "\u000A次のフォルダーは利用できません。対応付けは保持されます：\u000A" }{ $arg0 }{ "\u000A" }
+ui-nthese-folders-are-currently-unavailable-their-mappings-will-be-kept = { "\u000A次のフォルダーは現在利用できませんが、パネルとの関連付けは保持されます：\u000A" }{ $arg0 }{ "\u000A" }
 
 # 已通过完整性与兼容性检查。\n包含 {} 个面板 · 应用版本 {}。\n\n恢复将替换当前设置、布局和映射，不改动实际文件。\n当前状态将先备份，可在恢复后撤销。\n\n{}\n\n{missing}\n是否恢复？
-ui-integrity-and-compatibility-checks-passed-npanels-app-version-n-nres = { "整合性と互換性の確認が完了しました。\u000Aパネル数：" }{ $arg0 }{ " · アプリバージョン：" }{ $arg1 }{ "。\u000A\u000A設定、配置、対応付けを置き換えます。実際のファイルは変更しません。\u000A現在の状態をバックアップするため、復元後に元に戻せます。\u000A\u000A" }{ $arg2 }{ "\u000A\u000A" }{ $missing }{ "\u000A復元しますか？" }
+ui-integrity-and-compatibility-checks-passed-npanels-app-version-n-nres = { "整合性と互換性の検証が完了しました。\u000Aパネル数：" }{ $arg0 }{ " · バージョン：" }{ $arg1 }{ "\u000A\u000A復元すると現在の設定、レイアウト、フォルダーの関連付けが置き換わります。実際のファイルは変更されません。\u000A復元前に現在の状態が自動バックアップされるため、あとから元に戻せます。\u000A\u000A" }{ $arg2 }{ "\u000A\u000A" }{ $missing }{ "\u000Aこのバックアップを復元しますか？" }
 
 # 恢复备份
 ui-restore-backup = { "バックアップを復元" }
@@ -308,7 +308,7 @@ ui-restore-failed-rolled-back = { "復元に失敗し、元に戻しました：
 # 恢复失败：{error}；回退失败：{e}。恢复前备份：{}
 ui-restore-failed-rollback-failed-previous-backup = { "復元に失敗し、復元前の設定にも戻せませんでした。以下のバックアップファイルを保管してください。\u000A\u000A復元のエラー：\u000A" }{ $error }{ "\u000A\u000A元に戻す際のエラー：\u000A" }{ $e }{ "\u000A\u000A復元前のバックアップ：\u000A" }{ $arg0 }
 
-configuration-operation-failed = { "今回の設定またはバックアップの操作に失敗しました。\u000A\u000Aエラーの詳細：\u000A" }{ $e }
+configuration-operation-failed = { "設定またはバックアップの操作に失敗しました。\u000A\u000Aエラーの詳細：\u000A" }{ $e }
 
 # 正在校验备份…
 ui-validating-backup = { "バックアップを検証中…" }
@@ -317,10 +317,10 @@ ui-validating-backup = { "バックアップを検証中…" }
 ui-legacy-backup = { "旧形式のバックアップ" }
 
 # 只能删除备份目录中的记录
-ui-only-records-in-the-backup-folder-can-be-deleted = { "バックアップフォルダー内の記録のみ削除できます" }
+ui-only-records-in-the-backup-folder-can-be-deleted = { "バックアップフォルダー内の履歴のみ削除できます。" }
 
 # 删除这份备份？此操作不会更改当前配置。
-ui-delete-this-backup-your-current-configuration-will-not-change = { "このバックアップを削除しますか？現在の設定は変更されません。" }
+ui-delete-this-backup-your-current-configuration-will-not-change = { "このバックアップを削除しますか？\u000A削除するとこのバックアップからは復元できなくなりますが、現在の設定には影響しません。" }
 
 # 删除备份
 ui-delete-backup = { "バックアップを削除" }
@@ -346,7 +346,7 @@ ui-could-not-read-desktop-font = { "名前変更の入力欄を開けません�
 ui-could-not-create-rename-font = { "名前変更の入力欄を開けません。\u000A\u000Aエラーの詳細：\u000A入力欄に必要なフォントを作成できません。" }
 
 # 无法创建图标名称编辑框
-ui-could-not-create-icon-name-editor = { "アイコン名の編集欄を作成できません" }
+ui-could-not-create-icon-name-editor = { "アイコン名の編集欄を作成できません。" }
 
 # 无法连接名称编辑框
 ui-could-not-attach-name-editor = { "名前変更の入力欄を有効にできません。\u000A\u000Aエラーの詳細：\u000A入力欄の編集状態を設定できません。" }
@@ -356,7 +356,7 @@ ui-could-not-attach-group-editing-state = { "このパネルで名前の変更�
 
 # 重命名失败
 ui-rename-failed = { "名前の変更に失敗しました" }
-ui-rename-invalid-item-name = パス区切り文字を含まない名前を入力してください。
+ui-rename-invalid-item-name = 有効な名前を入力してください。パス区切り文字（/ や \）は使用できません。
 ui-rename-no-shell-result = Windows から名前変更の結果が返されませんでした。
 
 # 重命名失败：{error}
@@ -381,7 +381,7 @@ ui-drag-icons-into-this-group = { "ここにアイコンをドラッグ" }
 ui-desktop-groups-connected = { "デスクトップパネルに接続済み" }
 
 # 桌面面板暂不可用，文件夹与搜索仍可使用。\n{error}
-ui-desktop-groups-unavailable-folder-panels-and-search-still-work-n = { "デスクトップパネルを利用できません。フォルダーと検索は利用可能です。\u000A" }{ $error }
+ui-desktop-groups-unavailable-folder-panels-and-search-still-work-n = { "デスクトップパネルは現在利用できません。フォルダーパネルと検索は引き続き利用できます。\u000A" }{ $error }
 
 # Explorer 连接已断开，正在等待恢复
 ui-explorer-disconnected-waiting-to-reconnect = { "Windows エクスプローラーとの接続が切断されました。" }
@@ -444,34 +444,34 @@ ui-delete = { "削除…" }
 ui-could-not-initialize-settings-window-frame = { "設定ウィンドウの準備を完了できません。\u000A\u000Aエラーの詳細：\u000Aウィンドウ枠の処理を設定できません。" }
 
 # 无法打开 Explorer 图标菜单：{error}
-ui-could-not-open-explorer-icon-menu = { "Explorer のアイコンメニューを開けません：" }{ $error }
+ui-could-not-open-explorer-icon-menu = { "エクスプローラーのアイコンメニューを開けません：" }{ $error }
 
 tab-group-unavailable = { "タブグループが見つかりません。" }
 
 # 目标标签不属于此面板
-ui-target-tab-does-not-belong-to-this-panel = { "対象のタブはこのパネルに属していません" }
+ui-target-tab-does-not-belong-to-this-panel = { "対象のタブはこのパネルに属していません。" }
 
 # 仅普通面板支持标签
-ui-only-group-panels-support-tabs = { "デスクトップパネルのみタブに対応しています" }
+ui-only-group-panels-support-tabs = { "タブはデスクトップパネルでのみ利用できます。" }
 
 # 请先解锁面板
-ui-unlock-the-panel-first = { "先にパネルの固定を解除してください" }
+ui-unlock-the-panel-first = { "先にパネルの固定を解除してください。" }
 
 tab-id-overflow = { "新しいタブを追加できません。\u000A\u000Aエラーの詳細：\u000A新しいタブの識別番号を割り当てられません。番号が使用可能な範囲を超えています。" }
 
 # 文件夹面板不支持标签，请新建独立文件夹面板
-ui-folder-panels-do-not-support-tabs-create-a-separate-panel = { "フォルダーパネルはタブに非対応です。独立したパネルを作成してください" }
+ui-folder-panels-do-not-support-tabs-create-a-separate-panel = { "フォルダーパネルはタブに対応していません。独立したフォルダーパネルを作成してください。" }
 
 # 请选择未锁定的普通面板
-ui-select-an-unlocked-group-panel = { "固定されていないデスクトップパネルを選択してください" }
+ui-select-an-unlocked-group-panel = { "固定されていないデスクトップパネルを選択してください。" }
 
 # 面板已关闭或活动标签已改变
 ui-panel-closed-or-active-tab-changed = { "パネルの結合を続行できません。選択したパネルが閉じられたか、別のタブに切り替わった可能性があります。" }
 
-panel-merge-dispatch-failed = { "パネルの結合を開始できません。" }
+panel-merge-dispatch-failed = { "選択したパネルを結合できませんでした。" }
 
 # ＋ {remaining} 个标签
-ui-tabs-a81a = { "＋ " }{ $remaining }{ " タブ" }
+ui-tabs-a81a = { "+ " }{ $remaining }{ " タブ" }
 
 # 无法注册面板运行时通知
 ui-could-not-register-panel-notifications = { "アプリの準備を完了できません。\u000A\u000Aエラーの詳細：\u000Aバックグラウンドタスクの完了通知を受信できません。" }
@@ -480,20 +480,20 @@ ui-could-not-register-panel-notifications = { "アプリの準備を完了でき
 ui-group-rendering-failed = { "パネルの描画に失敗しました：" }{ $error }
 
 # 菜单准备未完成
-ui-menu-is-not-ready = { "メニューの内容がまだ準備できていないため、表示できません。" }
+ui-menu-is-not-ready = { "メニューの準備ができていません。しばらくしてから再試行してください。" }
 
 # 无法初始化无边框面板窗口
 ui-could-not-initialize-borderless-group-window = { "パネルウィンドウの準備を完了できません。\u000A\u000Aエラーの詳細：\u000A枠なしウィンドウを設定できません。" }
 
 # 桌面检查线程已退出，将重建检查线程
-ui-desktop-audit-thread-stopped-restarting = { "デスクトップ確認スレッドが終了しました。再起動します" }
+ui-desktop-audit-thread-stopped-restarting = { "デスクトップ監視スレッドが終了したため、再起動します。" }
 
 # 桌面正在变化，暂不更新面板清单
-ui-desktop-is-changing-group-refresh-deferred = { "デスクトップが変更中のため、更新を延期します" }
+ui-desktop-is-changing-group-refresh-deferred = { "デスクトップが変更中のため、パネルの更新を延期します。" }
 ui-desktop-read-failed = Windows デスクトップを読み取れませんでした。
 
 # 桌面清单包含重复身份，暂不更新面板
-ui-duplicate-desktop-identities-group-refresh-deferred = { "項目の識別子が重複しているため、更新を延期します" }
+ui-duplicate-desktop-identities-group-refresh-deferred = { "デスクトップ項目の識別子が重複しているため、パネルの更新を延期します。" }
 
 # 搜索本机文件…
 ui-search-local-files = { "ローカルファイルを検索…" }
@@ -511,7 +511,7 @@ ui-no-matching-files = { "一致するファイルがありません" }
 ui-please-try-again = { "再試行してください" }
 
 # 正在查询本机文件索引
-ui-searching-the-local-file-index = { "ローカルファイルの索引を検索中" }
+ui-searching-the-local-file-index = { "ローカルファイルのインデックスを検索中…" }
 
 # 试试更短的关键词，或检查搜索条件。
 ui-try-shorter-keywords-or-check-your-filters = { "短いキーワードにするか、検索条件を確認してください。" }
@@ -526,7 +526,7 @@ ui-start-everything = { "Everything を起動" }
 ui-data-overflow = { "Everything の検索結果を読み取れません。データが処理可能な範囲を超えています。" }
 
 # Everything 返回的数据不完整
-ui-incomplete-data-from-everything = { "Everything のデータが不完全です" }
+ui-incomplete-data-from-everything = { "Everything から返されたデータが不完全です。" }
 
 # Everything 返回的结果格式不受支持
 ui-unsupported-everything-result-format = { "Everything の検索結果を読み取れません。形式または件数の情報に誤りがあります。" }
@@ -535,10 +535,10 @@ ui-unsupported-everything-result-format = { "Everything の検索結果を読み
 ui-invalid-offset-from-everything = { "Everything の検索結果を読み取れません。ファイルパスのデータに誤りがあります。" }
 
 # Everything 返回的路径过长
-ui-path-from-everything-is-too-long = { "Everything のパスが長すぎます" }
+ui-path-from-everything-is-too-long = { "Everything から返されたパスが長すぎます。" }
 
 # Everything 返回的路径不完整
-ui-incomplete-path-from-everything = { "Everything のパスが不完全です" }
+ui-incomplete-path-from-everything = { "Everything から返されたパスが不完全です。" }
 
 # Everything 返回的路径无效
 ui-invalid-path-from-everything = { "Everything の検索結果を読み取れません。ファイルパスの形式に誤りがあります。" }
@@ -547,37 +547,37 @@ ui-invalid-path-from-everything = { "Everything の検索結果を読み取れ�
 ui-everything-returned-a-relative-path = { "この検索結果は使用できません。Everything が完全なファイルパスを返しませんでした。" }
 
 # 搜索内容过长或无效
-ui-search-query-is-too-long-or-invalid = { "検索語が長すぎるか無効です" }
+ui-search-query-is-too-long-or-invalid = { "検索語が長すぎるか無効です。" }
 
 # 未连接 Everything，请启动 Everything 并启用 IPC，然后刷新。
 ui-start-everything-enable-ipc-then-refresh = { "Everything を起動して IPC を有効にし、更新してください。" }
 
 # Everything 未响应搜索请求，请确认 IPC 已启用（需要 Everything 1.4 或更新版本）。
-ui-everything-did-not-respond-enable-ipc-in-everything-1-4-or-newer = { "Everything が応答しません。1.4 以降で IPC を有効にしてください。" }
+ui-everything-did-not-respond-enable-ipc-in-everything-1-4-or-newer = { "Everything が応答しません。Everything 1.4 以降で IPC を有効にしてください。" }
 
 # Everything 搜索超时，请稍后刷新。
-ui-everything-search-timed-out-refresh-shortly = { "Everything の検索がタイムアウトしました。後で更新してください。" }
+ui-everything-search-timed-out-refresh-shortly = { "Everything の検索がタイムアウトしました。しばらくしてから更新してください。" }
 
 # 未找到 Everything，请在设置中选择 Everything.exe
-ui-everything-not-found-select-everything-exe-in-settings = { "Everything がありません。設定で Everything.exe を選択してください。" }
+ui-everything-not-found-select-everything-exe-in-settings = { "Everything が見つかりません。設定で Everything.exe を選択してください。" }
 
 # 无法启动 Everything：{e}
 ui-could-not-start-everything = { "Everything を起動できません：" }{ $e }
 
-search-program-picker-failed = { "Everything プログラムの選択を完了できません。\u000A\u000Aファイル選択ウィンドウのエラー：\u000A" }{ $error }
+search-program-picker-failed = { "Everything の選択を完了できません。\u000A\u000Aファイル選択ウィンドウのエラー：\u000A" }{ $error }
 
 # 请选择 Everything.exe
 ui-select-everything-exe = { "Everything.exe を選択してください" }
 
 # 请使用 Ctrl 或 Alt 搭配字母、数字、空格或功能键，避开现有文件操作和系统快捷键。
-ui-use-ctrl-or-alt-with-a-letter-digit-space-or-function-key-avoid-exis = { "Ctrl または Alt と英数字、スペース、F キーを使い、既存のショートカットを避けてください。" }
+ui-use-ctrl-or-alt-with-a-letter-digit-space-or-function-key-avoid-exis = { "Ctrl または Alt と英数字、スペース、F キーを組み合わせ、既存のショートカットを避けてください。" }
 
 
 # 全局生效；Esc 取消录入
-ui-works-globally-esc-cancels-recording = { "全体で有効。Esc で入力をキャンセル" }
+ui-works-globally-esc-cancels-recording = { "グローバルで有効 · Esc で入力をキャンセル" }
 
 # {} 已被占用或无法注册，请更换快捷键
-ui-is-unavailable-choose-another-shortcut = { $arg0 }{ " は使用できません。別のショートカットを選択してください" }
+ui-is-unavailable-choose-another-shortcut = { $arg0 }{ " は使用できません。別のショートカットを選択してください。" }
 
 # 搜索线程已停止，请重新打开面板。
 ui-search-thread-stopped-reopen-the-panel = { "検索が停止しました。検索パネルを開き直してください。" }
@@ -598,7 +598,7 @@ ui-results = { "検索結果：" }{ $arg0 }{ " 件" }
 ui-results-selected = { "結果：" }{ $arg0 }{ " 件 · 選択：" }{ $arg1 }{ " 件" }
 
 # 无法创建搜索框
-ui-could-not-create-search-box = { "検索ボックスを作成できません" }
+ui-could-not-create-search-box = { "検索ボックスを作成できません。" }
 
 # 打开
 ui-open = { "開く" }
@@ -622,7 +622,7 @@ ui-preview = { "プレビュー" }
 ui-close-search-panel = { "検索パネルを閉じる" }
 
 # 搜索结果没有文件路径
-ui-search-result-has-no-file-path = { "検索結果にファイルパスがありません" }
+ui-search-result-has-no-file-path = { "この検索結果にはファイルパスがありません。" }
 
 # 恢复默认
 ui-reset = { "既定に戻す" }
@@ -648,13 +648,13 @@ ui-preview-colors-as-you-select-them = { "色を選ぶとすぐに反映され�
 ui-soft-wallpaper-tones-keep-content-clear = { "壁紙の柔らかな色調で内容を見やすくします。" }
 
 # 更明显的壁纸色调与深一层的底色。
-ui-stronger-wallpaper-tones-with-a-deeper-base = { "壁紙の色調を強め、背景に奥行きを加えます。" }
+ui-stronger-wallpaper-tones-with-a-deeper-base = { "壁紙の色調を際立たせ、落ち着いた奥行きを加えます。" }
 
 # 自定义颜色与不透明度。
 ui-choose-a-color-and-opacity = { "色と不透明度を指定します。" }
 
 # 磨砂玻璃质感，透出背景层次。
-ui-frosted-glass-reveals-depth-in-the-background = { "すりガラスのように背景をぼかして表示します。" }
+ui-frosted-glass-reveals-depth-in-the-background = { "すりガラスのようなぼかし効果で背景を透かします。" }
 
 # 示意预览 · 实际效果随桌面背景变化
 ui-illustration-actual-appearance-depends-on-your-wallpaper = { "表示例 · 実際の効果は壁紙によって異なります" }
@@ -665,7 +665,7 @@ ui-set-folder-navigation-and-the-default-view-for-new-folder-panels = フォル�
 # 文件夹入口
 ui-folder-navigation = 閲覧方法
 folder-title-icon-color = フォルダーアイコンのカラー表示
-folder-title-icon-color-description = フォルダーパネルのタイトル横にカラー絵文字 📁 を表示します。変更はすぐに反映されます。
+folder-title-icon-color-description = フォルダーパネルのタイトル横にカラーアイコン 📁 を表示します。変更はすぐに反映されます。
 
 # 子文件夹打开方式
 ui-open-subfolders-in = { "サブフォルダーの開き方" }
@@ -686,16 +686,16 @@ ui-new-panel-defaults = 表示と列
 ui-default-view = { "既定の表示" }
 
 # 仅用于新建面板，已有面板保持原样。
-ui-applies-to-new-panels-existing-panels-keep-their-settings = アイコン表示またはリスト表示を選択します。
+ui-applies-to-new-panels-existing-panels-keep-their-settings = 新規フォルダーパネルの既定表示（アイコンまたは一覧）を選択します。
 
 # 列表视图中显示此列；名称始终显示。
-ui-show-this-column-in-list-view-name-is-always-shown = { "一覧にこの列を表示します。名前は常に表示されます。" }
+ui-show-this-column-in-list-view-name-is-always-shown = { "一覧表示にこの列を表示します（名前は常に表示されます）。" }
 
 # 恢复视图默认值
 ui-reset-view-defaults = { "表示の既定値を復元" }
 
 # 还原新建面板的视图和显示列。
-ui-reset-the-view-and-columns-for-new-panels = 表示と列を既定に戻します。
+ui-reset-the-view-and-columns-for-new-panels = 新規フォルダーパネルの表示と列を既定に戻します。
 
 # 主题与材质
 ui-theme-materials = { "テーマと背景" }
@@ -827,7 +827,7 @@ ui-lower-values-make-the-background-more-transparent = { "値が低いほど背�
 ui-effect-strength = { "効果の強さ" }
 
 # 从通透到厚实，居中为默认。
-ui-from-transparent-to-dense-the-center-is-the-default = { "透明から濃い背景まで。中央が既定値です。" }
+ui-from-transparent-to-dense-the-center-is-the-default = { "透明感から濃い質感まで調整できます。中央が既定です。" }
 
 # 默认
 ui-default = { "既定" }
@@ -848,7 +848,7 @@ ui-panel-shape = { "パネルの形状" }
 ui-corner-radius = { "角の丸み" }
 
 # 调整面板和标签的边角弧度。
-ui-adjust-corner-rounding-for-panels-and-tabs = { "パネルとタブの角の丸みを調整します。" }
+ui-adjust-corner-rounding-for-panels-and-tabs = { "パネルの角の丸みを調整します。" }
 
 # 显示边框
 ui-show-border = { "枠線を表示" }
@@ -864,7 +864,7 @@ ui-snap-to-nearby-panels-and-screen-edges-when-moving = { "移動時に近くの
 
 # 标题分隔线
 ui-tab-alignment = { "タブの配置" }
-ui-tab-alignment-description = { "見出し全体に広げるか、タイトルの幅に合わせて左に揃えます。" }
+ui-tab-alignment-description = { "ヘッダー全体に均等に広げるか、タイトル幅に合わせて左揃えにします。" }
 ui-tab-alignment-fill = { "均等に配置" }
 ui-tab-alignment-left = { "左揃え" }
 ui-header-divider = { "タイトルの区切り線" }
@@ -891,13 +891,13 @@ ui-dark-text = { "暗い文字" }
 ui-text-contrast-backing = { "文字の背景補助" }
 
 # 提高文字可读性；关闭后保留原始通透效果。
-ui-improve-text-readability-disable-to-preserve-full-transparency = { "文字を読みやすくします。無効にすると元の透明感を保ちます。" }
+ui-improve-text-readability-disable-to-preserve-full-transparency = { "背景の明暗を補助して文字を読みやすくします。オフにすると元の透明感を保ちます。" }
 
 # 图标网格缩放
 ui-icon-grid-scale = { "全体の拡大率" }
 
 # 同时调整图标大小和排列间距。
-ui-adjust-icon-size-and-spacing-together = ファイル名を表示するパネルのアイコンと間隔を調整します。アイコンのみのパネルには影響しません。
+ui-adjust-icon-size-and-spacing-together = アイコンのサイズと間隔をまとめて調整します（アイコンのみモードには影響しません）。
 
 # 恢复面板布局
 ui-reset-panel-layout = { "レイアウトをリセット" }
@@ -912,7 +912,7 @@ ui-connect-a-preview-app-to-preview-files-with-a-shortcut = { "プレビュー�
 ui-preview-service = { "プレビューサービス" }
 
 # 启用文件预览
-ui-enable-file-preview = { "ファイルプレビューを有効化" }
+ui-enable-file-preview = { "ファイルプレビューを有効にする" }
 
 # 找到可用程序后即可开启。
 ui-available-after-a-compatible-app-is-found = { "対応アプリが見つかると有効にできます。" }
@@ -924,7 +924,7 @@ ui-preview-app = { "プレビューアプリ" }
 ui-choose-the-app-used-for-file-previews = { "ファイルのプレビューに使うアプリを選びます。" }
 
 # 未找到 {}，请选择程序
-ui-not-found-select-the-app = { $arg0 }{ " がありません。アプリを選択してください" }
+ui-not-found-select-the-app = { $arg0 }{ " が見つかりません。アプリを選択してください" }
 
 # 程序路径 · 自动
 ui-app-path-automatic = { "アプリのパス · 自動" }
@@ -945,7 +945,7 @@ ui-keyboard-shortcut = { "ショートカット" }
 ui-preview-shortcut = { "プレビューのショートカット" }
 
 # 仅在面板内生效。
-ui-works-only-within-panels = { "パネル内でのみ有効です。" }
+ui-works-only-within-panels = { "パネル内でファイルを選択しているときのみ有効です。" }
 
 # 连接 Everything，快速搜索本机文件。
 ui-connect-everything-to-quickly-find-local-files = { "Everything に接続してローカルファイルをすばやく検索します。" }
@@ -954,13 +954,13 @@ ui-connect-everything-to-quickly-find-local-files = { "Everything に接続し�
 ui-search-service = { "検索サービス" }
 
 # 启用搜索面板
-ui-enable-search-panel = { "検索パネルを有効化" }
+ui-enable-search-panel = { "検索パネルを有効にする" }
 
 # 找到 Everything 程序后即可开启。
 ui-available-after-everything-is-found = { "Everything が見つかると有効にできます。" }
 
 # 未找到 Everything，请选择程序
-ui-everything-not-found-select-the-app = { "Everything がありません。アプリを選択してください" }
+ui-everything-not-found-select-the-app = { "Everything が見つかりません。アプリを選択してください" }
 
 # 启动
 ui-start = { "起動" }
@@ -997,7 +997,7 @@ ui-copied = { "コピーしました" }
 ui-copy-diagnostics = { "診断情報をコピー" }
 
 # 备份仅保存配置和布局，不包含实际文件。
-ui-backups-contain-settings-and-layouts-not-your-actual-files = { "LucidDesk の設定とパネルのレイアウトを保存します。実際のファイルや各プラグインの設定は含まれません。" }
+ui-backups-contain-settings-and-layouts-not-your-actual-files = { "設定とパネルレイアウトのみを保存します。実際のファイルやプラグイン個別の設定は含まれません。" }
 
 # 返回备份与恢复
 ui-back-to-backup-restore = { "バックアップと復元に戻る" }
@@ -1044,13 +1044,13 @@ ui-view-details = { "詳細を表示" }
 ui-automatic-backups = { "自動バックアップ" }
 
 # 按设定间隔保存配置和布局。
-ui-save-settings-and-layouts-at-the-chosen-interval = { "設定やレイアウトの変更を自動保存します。前回のバックアップと内容が同じ場合は、重複して作成しません。" }
+ui-save-settings-and-layouts-at-the-chosen-interval = { "設定やレイアウトの変更時に自動保存します。内容が変わっていない場合は重複作成しません。" }
 
 # 备份间隔
 ui-backup-interval = { "最短バックアップ間隔" }
 
 # 自动备份的执行频率。
-ui-how-often-automatic-backups-run = { "自動バックアップの最短間隔を設定します。変更がない場合、定期的に同じ内容を保存することはありません。" }
+ui-how-often-automatic-backups-run = { "自動バックアップの最短間隔を設定します。変更がない場合は重複作成しません。" }
 
 # {} 分钟
 ui-minutes = { $arg0 }{ " 分" }
@@ -1059,7 +1059,7 @@ ui-minutes = { $arg0 }{ " 分" }
 ui-keep-automatic-backups = { "自動バックアップの保持数" }
 
 # 超出数量的旧自动备份会被清理。
-ui-older-automatic-backups-beyond-this-limit-are-removed = { "指定した数の最新の自動バックアップを残し、古いものを自動削除します。手動バックアップは残ります。" }
+ui-older-automatic-backups-beyond-this-limit-are-removed = { "上限を超えた古い自動バックアップを自動削除します。手動バックアップは削除されません。" }
 
 # 最近 {} 份
 ui-last-backups = { "最新 " }{ $arg0 }{ " 件" }
@@ -1068,7 +1068,7 @@ ui-last-backups = { "最新 " }{ $arg0 }{ " 件" }
 ui-manual-actions = { "手動操作" }
 
 # 立即创建备份，或从已有备份文件恢复。
-ui-create-a-backup-now-or-restore-an-existing-one = { "変更がなくても、いつでも新しいバックアップを保存できます。バックアップファイルから設定やレイアウトを復元することもできます。" }
+ui-create-a-backup-now-or-restore-an-existing-one = { "今すぐ新しいバックアップを作成するか、バックアップファイルから設定とレイアウトを復元します。" }
 
 # 立即备份
 ui-back-up-now = { "今すぐバックアップ" }
@@ -1116,7 +1116,7 @@ ui-your-backups-will-appear-here-after-the-first-one-is-created = { "最初の�
 ui-total = { $arg0 }{ " / " }{ $arg1 }{ " · 合計 " }{ $arg2 }{ " 件" }
 
 # 仅列出普通字重、非斜体且支持常用中英文的字体。
-ui-lists-regular-non-italic-fonts-with-common-chinese-and-latin-glyphs = { "標準の太さで斜体ではなく、中国語とラテン文字に対応するフォントを表示します。" }
+ui-lists-regular-non-italic-fonts-with-common-chinese-and-latin-glyphs = { "標準ウェイト・非斜体で、中国語と英数字に対応するフォントを表示します。" }
 
 # 当前字体
 ui-current-font = { "現在のフォント" }
@@ -1144,13 +1144,13 @@ ui-desktop-panel = { "デスクトップパネル" }
 
 language-title = 言語
 
-language-description = 選択はすぐに反映されます。システム設定では Windows の表示言語が適用されると更新されます。
+language-description = 選択後すぐに反映されます。「システムに従う」の場合は Windows の表示言語に自動追従します。
 
 language-system = システムに従う
 
 font-description = 表示フォントを選択します。変更はすぐに反映されます。
 
-font-unavailable = フォントが未インストールか、現在の言語の文字に非対応です
+font-unavailable = このフォントは未インストールか、現在の言語の文字に対応していません。
 
 ui-project-resources = { "プロジェクト情報" }
 
@@ -1168,12 +1168,12 @@ show-panels-hotkey = すべてのパネルを表示
 
 show-panels-enable = グローバルショートカットを有効にする
 
-show-panels-description = トレイの「パネルを表示」と同じ動作です。最前面の設定を維持し、すべてのパネルを一度前面に移動します。
+show-panels-description = 各パネルの最前面設定を維持したまま、すべてのパネルを手前に表示します。
 
-show-panels-disabled = 既定では無効です。有効にすると他のアプリからすべてのパネルを表示できます。
+show-panels-disabled = 既定ではオフです。オンにするとグローバルショートカットですべてのパネルを表示できます。
 
 font-search = フォント名を検索
-font-search-empty = 一致するフォントがありません。検索内容を変更または消去してください。
+font-search-empty = 一致するフォントが見つかりません。検索語を変更するかクリアしてください。
 
 font-loading = フォントを読み込み中…
 font-load-failed = フォントを読み込めませんでした。このページを開き直してください。
@@ -1185,16 +1185,16 @@ tray-open-config = 設定フォルダーを開く
 ui-rename-panel = { "名前を変更…" }
 
 compact-menu-title = Windows 11 スタイルのメニューを使用
-compact-menu-description = 通常パネルの項目にコンパクトメニューを使用します。オフにすると、次回から従来のメニューを表示します。
+compact-menu-description = デスクトップパネルの項目にコンパクトメニューを使用します。オフにすると、次回から従来のメニューを表示します。
 # 手動更新
 update-title = ソフトウェアの更新
 update-check = 更新を確認
 update-open-page = 更新ページを開く
-update-manual = 更新を手動で確認し、リリースページからダウンロードします。
+update-manual = 利用可能な更新を確認するか、リリースページからダウンロードします。
 update-checking = 新しいバージョンを確認中…
 update-current = 最新バージョンです。
 update-available = バージョン { $version } が利用可能です
-update-failed = 確認に失敗しました。再試行してください
+update-failed = 確認に失敗しました。再試行してください。
 update-auto-check = 更新を自動的に確認
 
 # Login startup
@@ -1202,29 +1202,29 @@ startup-general = 全般
 startup-description = 起動、自動化制御、診断ログを管理します。
 startup-section = 起動
 startup-title = サインイン時に起動
-startup-off = 未登録です。
-startup-enabled = 登録済みです。Windows による無効化は検出されていません。
+startup-off = オフになっています。
+startup-enabled = サインイン時の自動起動が有効です。
 startup-windows-disabled = Windows によって無効化されています。システムの設定で有効にしてください。
 startup-unknown = Windows の起動状態を確認できません。
-startup-other-location = 別の LucidDesk が登録されています。先にそのアプリで無効にしてください。
+startup-other-location = 別の起動パスが登録されているため、競合を避けて変更しませんでした。
 startup-manage = Windows のスタートアップを管理
-startup-manage-description = 登録されたアプリの起動可否は Windows が管理します。
+startup-manage-description = Windows の設定でスタートアップアプリの有効・無効を管理します。
 startup-open-settings = 設定を開く
 startup-invalid-path = 実行ファイルのパスが無効か、起動コマンドが 260 文字を超えています。
-startup-user-disabled = Windows で無効に設定されています。システムの起動設定で有効にしてください。
+startup-user-disabled = Windows で手動で無効化されています。システムのスタートアップ設定で有効にしてください。
 startup-policy-disabled = システムポリシーによって無効になっています。
 startup-policy-enabled = システムポリシーによって有効になっています。
-startup-working = 起動状態を確認または変更しています…
-startup-package-invalid = MSIX のパッケージ ID またはマーカーが無効です。起動設定は変更されていません。
+startup-working = 起動状態を更新中…
+startup-package-invalid = アプリのパッケージ署名情報が無効なため、起動設定を変更できませんでした。
 
-title-emoji-rendering = カラーアイコン表示
-title-emoji-rendering-description = すべてのパネルとタブのタイトルにすぐに適用されます。
+title-emoji-rendering = カラー絵文字表示
+title-emoji-rendering-description = パネルとタブのタイトル内の絵文字をカラーで表示します。変更はすぐに反映されます。
 
 ui-desktop-connection-warning = { "デスクトップパネルは一時的に利用できません。フォルダーパネルと検索は引き続き利用できます。\u000ALucidDesk は自動的に再接続を試みます。\u000A\u000A接続の詳細：\u000A" }{ $error }{ "\u000A\u000A" }{ $log }
 ui-desktop-log-saved = { "診断ログの保存先：\u000A" }{ $path }
 ui-desktop-log-failed = { "診断ログを書き込めませんでした。調査のため、このメッセージをコピーしてください。\u000A\u000Aログの書き込みエラー：\u000A" }{ $error }
 
-diagnostics-section = Diagnostic logging
+diagnostics-section = 診断ログ
 diagnostics-level = ログレベル
 
 ui-sort-by-name = 名前で並べ替え
@@ -1288,7 +1288,7 @@ monitor-display-settings = 表示と更新
 monitor-device-settings = デバイスの選択
 
 plugins-title = プラグイン
-plugins-description = インストール済みプラグインを管理します。変更は即時に反映され、設定は保持されます。DLL の追加・更新後は再起動してください。
+plugins-description = インストール済みプラグインを管理します。変更はすぐに反映され、設定は保持されます。DLL を追加・更新した後はアプリを再起動してください。
 plugins-empty = プラグインはありません。アプリと同じ場所の plugins フォルダーに DLL を置き、再起動してください。
 
 plugins-manage = プラグイン管理
@@ -1321,25 +1321,25 @@ update-extracting = 更新を展開中…
 update-awaiting-confirmation = 更新の確認を待っています…
 update-applying = 更新をインストール中…
 update-canceling = 更新をキャンセル中…
-update-manifest-unavailable = アプリ内更新の検証に失敗しました
-update-recovery-required = 前回の更新が中断されました。ユーザーデータを保持し、完全な ZIP からプログラムファイルを復元してください。復元後、復旧フォルダーをアプリのフォルダーの外に移動してから再起動してください。復旧フォルダーは { $folder } です。
-update-restart = バージョン { $version } を検証しました。LucidDesk を終了して更新し、再起動しますか？
+update-manifest-unavailable = アプリ内更新の検証に失敗しました。
+update-recovery-required = 前回の更新が完了しませんでした。完全なインストールパッケージでプログラムファイルを上書き復元し（ユーザーデータは保持されます）、復旧フォルダー { $folder } をアプリ外へ移動してから再起動してください。
+update-restart = 新バージョン { $version } の検証が完了しました。今すぐ LucidDesk を再起動して更新を適用しますか？
 update-download = 更新をダウンロード
 
 
 ui-snap-gap = スナップ間隔
-ui-snap-gap-description = スナップ後のパネル間や画面端との間隔（ピクセル）。0 で隙間なし
+ui-snap-gap-description = スナップ後のパネル間や画面端との間隔（単位：ピクセル、0 で隙間なし）。
 
 
 ui-rendering-mode = 描画モード
 ui-system-rendering = システム描画
 ui-custom-rendering = カスタム描画
-ui-rendering-mode-description = システム描画は標準の角丸と影を使用。カスタム描画は角丸を調整でき、影は表示しません。
+ui-rendering-mode-description = システム描画は Windows 標準の角丸と影を使用します。カスタム描画は角丸を自由に調整できます（影なし）。
 
 ui-corner-style = 角丸のスタイル
 ui-corners-standard = 標準の角丸
 ui-corners-small = 小さい角丸
-ui-system-corner-style-description = システムの角丸を選択します。影はウィンドウの輪郭に沿って表示されます。
+ui-system-corner-style-description = システムの角丸スタイルを選択します。ウィンドウの影は輪郭に合わせて自動で変化します。
 ui-corners-square = 角丸なし
 
 ui-homepage = 公式サイト
@@ -1358,13 +1358,13 @@ panel-icons-section = アイコン表示
 
 panel-snapping-section = { "移動とスナップ" }
 
-panel-reset-description = { "形状、文字、アイコン、スナップ、配置をリセットします。描画モードとショートカットは保持します。" }
+panel-reset-description = { "形状、文字、アイコン、スナップ、配置を既定に戻します。描画モードとショートカットは維持されます。" }
 
 menu-icons-with-names = アイコンと名前
 menu-icons-only = アイコンのみ
 
-folder-columns-title = リストの表示列
-folder-columns-description = リストに表示する情報を選択します。名前は常に表示されます。
+folder-columns-title = 一覧の表示列
+folder-columns-description = 一覧表示に表示する追加の列を選択します（名前は常に表示されます）。
 
 startup-toggle-description = Windows へのサインイン後に LucidDesk を自動起動します。
 
@@ -1399,7 +1399,7 @@ organizer-rules = ルール管理
 organizer-preview-description = 保存済みのルールに基づき、未分類のデスクトップアイコンの整理内容をプレビューします。
 classification-description = 未分類のデスクトップアイコンをルールに従ってグループへ振り分けます。ディスク上のファイルは移動しません。
 classification-auto = 新しいアイコンを自動整理
-classification-auto-description = 以降に新しく追加されたデスクトップアイコンのみ自動で整理します。既存のアイコンは「今すぐ整理」でプレビューできます。
+classification-auto-description = 今後新しく追加されるデスクトップアイコンのみ自動で整理します。既存のアイコンは「今すぐ整理」でプレビューして整理できます。
 classification-preview-title = 整理プレビュー
 classification-preview-empty = 未分類のデスクトップアイコンはありません。
 classification-preview-differences = プレビューの変更
@@ -1420,9 +1420,9 @@ classification-diff-added = 追加
 classification-diff-removed = 除外
 classification-diff-changed = 変更
 classification-diff-transition = { $before } → { $after }
-classification-skip-download = ダウンロード中またはアプリによりロックされたファイル
+classification-skip-download = ダウンロード中、または他のアプリで使用中のファイル
 classification-skip-temporary = 一時ファイルがまだ書き込み中です
-classification-skip-unknown-time = 一時ファイルのタイムスタンプを取得できません
+classification-skip-unknown-time = ファイルの時刻情報を取得できません
 classification-skip-virtual = システムの仮想アイコン
 classification-skip-target = 一致したルールの移動先グループが利用できません
 classification-skip-no-match = 一致する有効なルールがありません
@@ -1468,17 +1468,17 @@ organizer-applied-heading = 整理が完了しました
 organizer-organized = 整理済み
 organizer-organized-icons = 整理したアイコン
 classification-no-target = 先にデスクトップグループを作成または選択してください。
-classification-conflict = 他の操作でルールが更新されました。エディターを開き直してください。
+classification-conflict = 他の操作でルールが更新されました。閉じてから編集し直してください。
 classification-reorder = ドラッグまたは Alt+↑/↓ で優先順位を変更
 classification-target = 移動先グループ
 classification-conditions = 一致条件
-classification-extensions-hint = 拡張子はカンマで区切ります（例: pdf, docx）。キーワードはアイコンの表示名と照合します。種類または条件を1つ以上指定してください。
-classification-regex-hint = 正規表現の例: ^(報告|契約)[0-9]+$。拡張子はカンマで区切ります。種類または条件を1つ以上指定してください。
+classification-extensions-hint = 複数の拡張子はカンマ区切り（例：pdf, docx）で入力します。キーワードはアイコン名と照合します。アイコンの種類か一致条件を 1 つ以上指定してください。
+classification-regex-hint = 正規表現の例：^(報告|契約)[0-9]+$。複数の拡張子はカンマ区切りで入力します。アイコンの種類か一致条件を 1 つ以上指定してください。
 classification-regex-invalid = 正規表現が無効です。構文と長さを確認してください。
-classification-condition-required = アイコンの種類を選択するか、一致条件を1つ以上入力してください。
-classification-keyword-conflict = 1つのルールに指定できるキーワード条件は、通常のテキストまたは正規表現のどちらか一方です。
+classification-condition-required = アイコンの種類を選択するか、一致条件を 1 つ以上入力してください。
+classification-keyword-conflict = 1 つのルールに指定できるキーワード条件は、通常のテキストまたは正規表現のどちらか一方です。
 classification-keyword-blank = キーワードまたは正規表現を入力してください。
-classification-extension-invalid = pdf や .pdf のような拡張子を入力してください。空白、ワイルドカード、ファイル名に使用できない文字は使えません。
+classification-extension-invalid = pdf または .pdf の形式で入力してください。空白、ワイルドカード、ファイル名に使えない文字は指定できません。
 classification-rule-limit = 分類ルールは最大 256 件まで保存できます。
 classification-save = 保存
 classification-cancel = キャンセル

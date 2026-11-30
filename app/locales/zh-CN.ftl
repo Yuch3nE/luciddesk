@@ -37,7 +37,7 @@ ui-settings = { "设置" }
 ui-exit-luciddesk = { "退出 LucidDesk" }
 
 # 无法安排打开项目
-ui-could-not-schedule-opening-the-item = { "未能开始打开所选项目。" }
+ui-could-not-schedule-opening-the-item = { "无法打开所选项目。" }
 
 # 面板已关闭
 ui-panel-closed = { "此面板当前不可用，无法继续操作。" }
@@ -49,7 +49,7 @@ ui-this-is-not-a-folder-panel = { "此面板不是文件夹面板" }
 ui-file-operation-failed = { "未能完成文件操作。\u000A\u000A错误详情：\u000A" }{ $error }
 
 # 无法安排文件操作
-ui-could-not-schedule-file-operation = { "未能开始此次文件操作。" }
+ui-could-not-schedule-file-operation = { "无法执行此文件操作。" }
 
 rename-context-unavailable = { "无法继续重命名。\u000A\u000A错误详情：\u000A此次操作所需的应用状态已不可用。" }
 
@@ -212,17 +212,17 @@ ui-peek-not-found-select-powertoys-peek-ui-exe-in-settings = { "找不到 PowerT
 # 无法打开 PowerToys Peek：{error}
 ui-could-not-open-powertoys-peek = { "无法使用 PowerToys Peek 预览此项目。\u000A\u000A错误详情：\u000A" }{ $error }
 ui-peek-service-not-running = 请启动 PowerToys 并启用 Peek（速览）。
-ui-peek-handoff-failed = 无法将选中的项目交给 PowerToys Peek。
-ui-peek-did-not-load-selection = PowerToys Peek 未能加载选中的项目。
+ui-peek-handoff-failed = 无法将所选项目发送至 PowerToys Peek。
+ui-peek-did-not-load-selection = PowerToys Peek 未能加载所选项目。
 
 # 此项目没有文件路径
-ui-this-item-has-no-file-path = { "此项目没有文件系统路径，无法使用当前方式预览。" }
+ui-this-item-has-no-file-path = { "此项目不是本地文件，暂不支持预览。" }
 
 # 未找到 {}，请在设置中选择程序路径
 ui-not-found-select-its-path-in-settings = { "找不到 " }{ $arg0 }{ "。请确认程序已安装，并在设置中选择正确的程序路径。" }
 
 # QuickLook 启动后未能连接预览服务
-ui-quicklook-started-but-its-preview-service-is-unavailable = { "已启动 QuickLook，但未能在等待时间内向其发送预览请求。" }
+ui-quicklook-started-but-its-preview-service-is-unavailable = { "QuickLook 已启动，但暂未响应预览请求，请稍后重试。" }
 
 # 预览已取消
 ui-preview-canceled = { "预览已取消" }
@@ -258,7 +258,7 @@ backup-task-failed = { "备份相关操作失败。\u000A\u000A错误详情：\u
 ui-loading-backup-history = { "正在读取备份记录…" }
 
 # 尚无备份记录
-ui-no-backup-history = { "未读取到备份记录" }
+ui-no-backup-history = { "暂无备份记录" }
 
 # 上次备份：{}
 ui-last-backup = { "上次备份：" }{ $arg0 }
@@ -285,7 +285,7 @@ ui-luciddesk-configuration-db = { "LucidDesk 配置 (*.db)" }
 ui-nthese-folders-are-currently-unavailable-their-mappings-will-be-kept = { "\u000A以下文件夹暂时无法访问，恢复配置时会保留对应的面板关联：\u000A" }{ $arg0 }{ "\u000A" }
 
 # 已通过完整性与兼容性检查。\n包含 {} 个面板 · 应用版本 {}。\n\n恢复将替换当前设置、布局和映射，不改动实际文件。\n当前状态将先备份，可在恢复后撤销。\n\n{}\n\n{missing}\n是否恢复？
-ui-integrity-and-compatibility-checks-passed-npanels-app-version-n-nres = { "已通过完整性与兼容性检查。\u000A包含 " }{ $arg0 }{ " 个面板 · 应用版本 " }{ $arg1 }{ "。\u000A\u000A恢复将替换当前设置、布局和映射，不改动实际文件。\u000A当前状态将先备份，可在恢复后撤销。\u000A\u000A" }{ $arg2 }{ "\u000A\u000A" }{ $missing }{ "\u000A是否恢复？" }
+ui-integrity-and-compatibility-checks-passed-npanels-app-version-n-nres = { "已通过完整性与兼容性检查。\u000A包含 " }{ $arg0 }{ " 个面板 · 版本 " }{ $arg1 }{ "。\u000A\u000A恢复将替换当前设置、布局与文件夹映射，不会改动任何实际文件。\u000A恢复前会自动备份当前状态，随时可撤销。\u000A\u000A" }{ $arg2 }{ "\u000A\u000A" }{ $missing }{ "\u000A确定恢复此备份吗？" }
 
 # 恢复备份
 ui-restore-backup = { "恢复备份" }
@@ -320,7 +320,7 @@ ui-legacy-backup = { "旧版备份" }
 ui-only-records-in-the-backup-folder-can-be-deleted = { "只能删除备份目录中的记录" }
 
 # 删除这份备份？此操作不会更改当前配置。
-ui-delete-this-backup-your-current-configuration-will-not-change = { "确定删除这份备份？\u000A删除后无法从此备份恢复，当前配置不受影响。" }
+ui-delete-this-backup-your-current-configuration-will-not-change = { "确定删除此备份吗？\u000A删除后将无法从此备份恢复配置，当前配置不受影响。" }
 
 # 删除备份
 ui-delete-backup = { "删除备份" }
@@ -356,7 +356,7 @@ ui-could-not-attach-group-editing-state = { "无法在此面板中开始重命�
 
 # 重命名失败
 ui-rename-failed = { "重命名失败" }
-ui-rename-invalid-item-name = 请输入名称，并去掉路径分隔符。
+ui-rename-invalid-item-name = 请输入有效名称，不能包含路径分隔符（/ 或 \）。
 ui-rename-no-shell-result = Windows 未返回重命名结果。
 
 # 重命名失败：{error}
@@ -452,7 +452,7 @@ tab-group-unavailable = { "找不到此标签组，无法继续操作。" }
 ui-target-tab-does-not-belong-to-this-panel = { "目标标签页不属于此面板，无法切换。" }
 
 # 仅普通面板支持标签
-ui-only-group-panels-support-tabs = { "仅普通面板支持标签" }
+ui-only-group-panels-support-tabs = { "仅普通面板支持标签页" }
 
 # 请先解锁面板
 ui-unlock-the-panel-first = { "请先解锁面板" }
@@ -460,7 +460,7 @@ ui-unlock-the-panel-first = { "请先解锁面板" }
 tab-id-overflow = { "无法添加新标签页。\u000A\u000A错误详情：\u000A无法分配新的标签页编号，编号已超出可用范围。" }
 
 # 文件夹面板不支持标签，请新建独立文件夹面板
-ui-folder-panels-do-not-support-tabs-create-a-separate-panel = { "文件夹面板不支持标签，请新建独立文件夹面板" }
+ui-folder-panels-do-not-support-tabs-create-a-separate-panel = { "文件夹面板不支持标签页，请新建独立的文件夹面板" }
 
 # 请选择未锁定的普通面板
 ui-select-an-unlocked-group-panel = { "请选择未锁定的普通面板" }
@@ -468,10 +468,10 @@ ui-select-an-unlocked-group-panel = { "请选择未锁定的普通面板" }
 # 面板已关闭或活动标签已改变
 ui-panel-closed-or-active-tab-changed = { "无法继续合并面板。所选面板可能已关闭，或已切换到其他标签页。" }
 
-panel-merge-dispatch-failed = { "未能开始合并面板。" }
+panel-merge-dispatch-failed = { "无法合并所选面板。" }
 
 # ＋ {remaining} 个标签
-ui-tabs-a81a = { "＋ " }{ $remaining }{ " 个标签" }
+ui-tabs-a81a = { "+ " }{ $remaining }{ " 个标签页" }
 
 # 无法注册面板运行时通知
 ui-could-not-register-panel-notifications = { "无法完成应用准备。\u000A\u000A错误详情：\u000A无法接收后台任务的完成通知。" }
@@ -480,7 +480,7 @@ ui-could-not-register-panel-notifications = { "无法完成应用准备。\u000A
 ui-group-rendering-failed = { "面板渲染失败：" }{ $error }
 
 # 菜单准备未完成
-ui-menu-is-not-ready = { "无法显示此次菜单，菜单内容尚未准备好。" }
+ui-menu-is-not-ready = { "菜单尚未就绪，请稍后再试。" }
 
 # 无法初始化无边框面板窗口
 ui-could-not-initialize-borderless-group-window = { "无法完成面板窗口的准备。\u000A\u000A错误详情：\u000A无边框窗口设置失败。" }
@@ -496,7 +496,7 @@ ui-desktop-read-failed = 无法读取 Windows 桌面。
 ui-duplicate-desktop-identities-group-refresh-deferred = { "桌面清单包含重复身份，暂不更新面板" }
 
 # 搜索本机文件…
-ui-search-local-files = { "搜索本机文件…" }
+ui-search-local-files = { "搜索本地文件…" }
 
 # 搜索暂不可用
 ui-search-unavailable = { "搜索暂不可用" }
@@ -511,7 +511,7 @@ ui-no-matching-files = { "未找到匹配文件" }
 ui-please-try-again = { "请重试" }
 
 # 正在查询本机文件索引
-ui-searching-the-local-file-index = { "正在查询本机文件索引" }
+ui-searching-the-local-file-index = { "正在查询本地文件索引…" }
 
 # 试试更短的关键词，或检查搜索条件。
 ui-try-shorter-keywords-or-check-your-filters = { "试试更短的关键词，或检查搜索条件。" }
@@ -559,7 +559,7 @@ ui-everything-did-not-respond-enable-ipc-in-everything-1-4-or-newer = { "Everyth
 ui-everything-search-timed-out-refresh-shortly = { "Everything 搜索超时，请稍后刷新。" }
 
 # 未找到 Everything，请在设置中选择 Everything.exe
-ui-everything-not-found-select-everything-exe-in-settings = { "未找到 Everything，请在设置中选择 Everything.exe" }
+ui-everything-not-found-select-everything-exe-in-settings = { "未找到 Everything，请在设置中选择 Everything.exe。" }
 
 # 无法启动 Everything：{e}
 ui-could-not-start-everything = { "无法启动 Everything。\u000A\u000A错误详情：\u000A" }{ $e }
@@ -574,16 +574,16 @@ ui-use-ctrl-or-alt-with-a-letter-digit-space-or-function-key-avoid-exis = { "请
 
 
 # 全局生效；Esc 取消录入
-ui-works-globally-esc-cancels-recording = { "全局生效；Esc 取消录入" }
+ui-works-globally-esc-cancels-recording = { "全局生效；按 Esc 取消录入" }
 
 # {} 已被占用或无法注册，请更换快捷键
-ui-is-unavailable-choose-another-shortcut = { "无法使用 " }{ $arg0 }{ "，请选择其他快捷键" }
+ui-is-unavailable-choose-another-shortcut = { $arg0 }{ " 已被占用或无法注册，请更换其他快捷键。" }
 
 # 搜索线程已停止，请重新打开面板。
 ui-search-thread-stopped-reopen-the-panel = { "搜索已停止，请重新打开搜索面板。" }
 
 # 没有找到匹配的文件
-ui-no-matching-files-found = { "没有找到匹配的文件" }
+ui-no-matching-files-found = { "未找到匹配文件" }
 
 # 正在加载更多…
 ui-loading-more = { "正在加载更多…" }
@@ -645,33 +645,33 @@ ui-color-presets = { "预设配色" }
 ui-preview-colors-as-you-select-them = { "选择颜色后即时预览。" }
 
 # 柔和的壁纸色调，保持内容清晰。
-ui-soft-wallpaper-tones-keep-content-clear = { "使用柔和的 Mica 背景效果。" }
+ui-soft-wallpaper-tones-keep-content-clear = { "融入柔和的壁纸色调，观感轻盈通透。" }
 
 # 更明显的壁纸色调与深一层的底色。
-ui-stronger-wallpaper-tones-with-a-deeper-base = { "使用 Mica Alt 背景效果。" }
+ui-stronger-wallpaper-tones-with-a-deeper-base = { "呈现更鲜明的壁纸层次与沉稳底色。" }
 
 # 自定义颜色与不透明度。
-ui-choose-a-color-and-opacity = { "自行设置背景颜色和不透明度。" }
+ui-choose-a-color-and-opacity = { "自定义背景颜色与不透明度。" }
 
 # 磨砂玻璃质感，透出背景层次。
-ui-frosted-glass-reveals-depth-in-the-background = { "模糊透出背景，呈现磨砂玻璃效果。" }
+ui-frosted-glass-reveals-depth-in-the-background = { "以磨砂玻璃质感模糊透出桌面背景。" }
 
 # 示意预览 · 实际效果随桌面背景变化
 ui-illustration-actual-appearance-depends-on-your-wallpaper = { "示意预览 · 实际效果随桌面背景变化" }
 
 # 设置文件夹的打开方式，以及新建文件夹面板的默认视图。
-ui-set-folder-navigation-and-the-default-view-for-new-folder-panels = 设置文件夹浏览方式和面板默认视图。
+ui-set-folder-navigation-and-the-default-view-for-new-folder-panels = 设置文件夹浏览方式与默认视图。
 
 # 文件夹入口
 ui-folder-navigation = 浏览方式
 folder-title-icon-color = 彩色文件夹图标
-folder-title-icon-color-description = 用彩色 📁 表情符号显示文件夹面板标题旁的图标，修改立即生效。
+folder-title-icon-color-description = 以彩色 📁 图标显示文件夹面板标题图标，修改立即生效。
 
 # 子文件夹打开方式
 ui-open-subfolders-in = { "子文件夹打开方式" }
 
 # 双击或按 Enter 时生效，应用于所有文件夹面板。
-ui-used-on-double-click-or-enter-in-all-folder-panels = { "适用于所有文件夹面板中的双击和 Enter 操作。" }
+ui-used-on-double-click-or-enter-in-all-folder-panels = { "适用于所有文件夹面板中的双击与 Enter 操作。" }
 
 # 面板内打开
 ui-this-panel = { "在面板内打开" }
@@ -686,16 +686,16 @@ ui-new-panel-defaults = 视图与显示
 ui-default-view = { "默认视图" }
 
 # 仅用于新建面板，已有面板保持原样。
-ui-applies-to-new-panels-existing-panels-keep-their-settings = 选择图标或列表视图。
+ui-applies-to-new-panels-existing-panels-keep-their-settings = 为新建文件夹面板选择默认的图标或列表视图。
 
 # 列表视图中显示此列；名称始终显示。
-ui-show-this-column-in-list-view-name-is-always-shown = { "在列表视图中显示此列。名称列始终显示。" }
+ui-show-this-column-in-list-view-name-is-always-shown = { "在列表视图中显示此列（文件名列始终显示）。" }
 
 # 恢复视图默认值
 ui-reset-view-defaults = { "恢复默认视图" }
 
 # 还原新建面板的视图和显示列。
-ui-reset-the-view-and-columns-for-new-panels = 恢复默认视图和显示列。
+ui-reset-the-view-and-columns-for-new-panels = 将新建文件夹面板的默认视图与显示列恢复为初始值。
 
 # 主题与材质
 ui-theme-materials = { "主题与材质" }
@@ -785,7 +785,7 @@ ui-dark = { "深色" }
 ui-window-material = { "窗口材质" }
 
 # 选择面板背景的质感。
-ui-choose-the-panel-background-material = { "设置面板背景的显示效果。" }
+ui-choose-the-panel-background-material = { "选择面板背景的材质质感。" }
 
 # 亚克力
 ui-acrylic = { "亚克力" }
@@ -827,7 +827,7 @@ ui-lower-values-make-the-background-more-transparent = { "数值越低，背景�
 ui-effect-strength = { "效果强度" }
 
 # 从通透到厚实，居中为默认。
-ui-from-transparent-to-dense-the-center-is-the-default = { "数值越高，背景效果越浓；中间值为默认值。" }
+ui-from-transparent-to-dense-the-center-is-the-default = { "从轻盈通透到厚实稳重，居中为默认强度。" }
 
 # 默认
 ui-default = { "默认" }
@@ -848,7 +848,7 @@ ui-panel-shape = { "面板外形" }
 ui-corner-radius = { "圆角大小" }
 
 # 调整面板和标签的边角弧度。
-ui-adjust-corner-rounding-for-panels-and-tabs = { "调整面板和标签页的圆角。" }
+ui-adjust-corner-rounding-for-panels-and-tabs = { "调整面板外框的圆角弧度。" }
 
 # 显示边框
 ui-show-border = { "显示边框" }
@@ -891,19 +891,19 @@ ui-dark-text = { "深色文字" }
 ui-text-contrast-backing = { "增强文字对比度" }
 
 # 提高文字可读性；关闭后保留原始通透效果。
-ui-improve-text-readability-disable-to-preserve-full-transparency = { "调整背景明暗，让文字更易辨认。关闭后保留原始透明效果。" }
+ui-improve-text-readability-disable-to-preserve-full-transparency = { "叠加柔和明暗衬底以提升文字清晰度；关闭后保留原始通透效果。" }
 
 # 图标网格缩放
 ui-icon-grid-scale = { "整体缩放" }
 
 # 同时调整图标大小和排列间距。
-ui-adjust-icon-size-and-spacing-together = 缩放显示文件名的面板图标及间距；纯图标模式不受影响。
+ui-adjust-icon-size-and-spacing-together = 同时缩放图标大小与排列间距（纯图标模式不受影响）。
 
 # 恢复面板布局
 ui-reset-panel-layout = { "恢复布局默认值" }
 
 # 将本页设置还原到默认值。
-ui-reset-this-page-to-its-defaults = { "将本页的所有设置恢复为默认值。" }
+ui-reset-this-page-to-its-defaults = { "将本页设置恢复为默认值。" }
 
 # 连接预览程序，在面板内使用快捷键预览文件。
 ui-connect-a-preview-app-to-preview-files-with-a-shortcut = { "选择预览程序后，可在面板中通过快捷键预览文件。" }
@@ -915,7 +915,7 @@ ui-preview-service = { "预览服务" }
 ui-enable-file-preview = { "启用文件预览" }
 
 # 找到可用程序后即可开启。
-ui-available-after-a-compatible-app-is-found = { "检测到预览程序文件后即可启用。" }
+ui-available-after-a-compatible-app-is-found = { "检测到可用的预览程序后即可开启。" }
 
 # 预览程序
 ui-preview-app = { "预览程序" }
@@ -945,10 +945,10 @@ ui-keyboard-shortcut = { "快捷键" }
 ui-preview-shortcut = { "预览快捷键" }
 
 # 仅在面板内生效。
-ui-works-only-within-panels = { "在面板中选中文件后使用。" }
+ui-works-only-within-panels = { "仅在面板内选中文件后生效。" }
 
 # 连接 Everything，快速搜索本机文件。
-ui-connect-everything-to-quickly-find-local-files = { "连接 Everything，快速搜索本机文件。" }
+ui-connect-everything-to-quickly-find-local-files = { "连接 Everything，快速搜索本地文件。" }
 
 # 搜索服务
 ui-search-service = { "搜索服务" }
@@ -957,7 +957,7 @@ ui-search-service = { "搜索服务" }
 ui-enable-search-panel = { "启用搜索面板" }
 
 # 找到 Everything 程序后即可开启。
-ui-available-after-everything-is-found = { "检测到 Everything 程序文件后即可启用。" }
+ui-available-after-everything-is-found = { "检测到 Everything 后即可开启。" }
 
 # 未找到 Everything，请选择程序
 ui-everything-not-found-select-the-app = { "未找到 Everything，请选择程序" }
@@ -997,7 +997,7 @@ ui-copied = { "已复制" }
 ui-copy-diagnostics = { "复制诊断信息" }
 
 # 备份仅保存配置和布局，不包含实际文件。
-ui-backups-contain-settings-and-layouts-not-your-actual-files = { "备份会保存 LucidDesk 的设置和面板布局，不包含你的文件或插件各自的设置。" }
+ui-backups-contain-settings-and-layouts-not-your-actual-files = { "仅保存设置与面板布局，不包含实际文件或插件独立配置。" }
 
 # 返回备份与恢复
 ui-back-to-backup-restore = { "返回备份与恢复" }
@@ -1044,13 +1044,13 @@ ui-view-details = { "查看详情" }
 ui-automatic-backups = { "自动备份" }
 
 # 按设定间隔保存配置和布局。
-ui-save-settings-and-layouts-at-the-chosen-interval = { "设置或布局有变化时自动保存，内容与上次备份相同则不重复备份。" }
+ui-save-settings-and-layouts-at-the-chosen-interval = { "设置或布局变动时自动保存，内容无变化时不会重复备份。" }
 
 # 备份间隔
 ui-backup-interval = { "最短备份间隔" }
 
 # 自动备份的执行频率。
-ui-how-often-automatic-backups-run = { "设置自动备份的最短间隔。没有新变化时，不会按时重复备份。" }
+ui-how-often-automatic-backups-run = { "控制两次自动备份的最短间隔；无改动时不会重复创建。" }
 
 # {} 分钟
 ui-minutes = { $arg0 }{ " 分钟" }
@@ -1059,7 +1059,7 @@ ui-minutes = { $arg0 }{ " 分钟" }
 ui-keep-automatic-backups = { "自动备份保留数量" }
 
 # 超出数量的旧自动备份会被清理。
-ui-older-automatic-backups-beyond-this-limit-are-removed = { "仅保留最近的指定份数，自动删除更早的自动备份。手动备份会保留。" }
+ui-older-automatic-backups-beyond-this-limit-are-removed = { "超出上限时自动清理较早的自动备份，手动备份不受影响。" }
 
 # 最近 {} 份
 ui-last-backups = { "最近 " }{ $arg0 }{ " 份" }
@@ -1068,7 +1068,7 @@ ui-last-backups = { "最近 " }{ $arg0 }{ " 份" }
 ui-manual-actions = { "手动操作" }
 
 # 立即创建备份，或从已有备份文件恢复。
-ui-create-a-backup-now-or-restore-an-existing-one = { "随时保存一份新备份，即使内容未变；也可从备份文件恢复设置和布局。" }
+ui-create-a-backup-now-or-restore-an-existing-one = { "立即创建一份新备份，或从已有备份文件恢复设置与布局。" }
 
 # 立即备份
 ui-back-up-now = { "立即备份" }
@@ -1083,7 +1083,7 @@ ui-view-restore-export-or-delete-existing-backups = { "查看、恢复、导出�
 ui-undo-this-restore = { "撤销本次恢复" }
 
 # 恢复到本次还原操作之前的配置。
-ui-return-to-the-configuration-before-this-restore = { "回到这次恢复之前的设置和布局。" }
+ui-return-to-the-configuration-before-this-restore = { "还原为本次恢复前的设置与布局。" }
 
 # 撤销恢复…
 ui-undo-restore = { "撤销恢复…" }
@@ -1144,11 +1144,11 @@ ui-desktop-panel = { "桌面面板" }
 
 language-title = 语言
 
-language-description = 选择后立即生效。跟随系统时，Windows 显示语言生效后自动更新。
+language-description = 切换后立即生效；选择「跟随系统」时将自动适配 Windows 显示语言。
 
 language-system = 跟随系统
 
-font-description = 选择界面字体，修改后立即生效。
+font-description = 选择界面字体，修改立即生效。
 
 font-unavailable = 该字体未安装，或不支持当前界面所需字符
 
@@ -1168,12 +1168,12 @@ show-panels-hotkey = 显示所有面板
 
 show-panels-enable = 启用全局快捷键
 
-show-panels-description = { "与托盘“显示所有面板”相同，将所有面板显示到前方；保留各面板的置顶设置。" }
+show-panels-description = { "将所有面板唤出到屏幕前方，不改变各面板原有的置顶设置。" }
 
-show-panels-disabled = { "默认关闭。启用后可用快捷键显示所有面板。" }
+show-panels-disabled = { "默认关闭；开启后可通过全局快捷键快速唤出所有面板。" }
 
 font-search = 搜索字体名称
-font-search-empty = { "没有可显示的字体。可修改或清空搜索条件。" }
+font-search-empty = { "未找到匹配的字体，请尝试其他关键词或清空搜索。" }
 
 font-loading = 正在加载字体…
 font-load-failed = 字体加载失败，请重新进入此页面重试。
@@ -1185,14 +1185,14 @@ tray-open-config = { "打开配置文件夹" }
 ui-rename-panel = { "重命名…" }
 
 compact-menu-title = 使用 Windows 11 风格右键菜单
-compact-menu-description = { "普通面板中的项目使用精简右键菜单。关闭后使用常规菜单，下次打开时生效。" }
+compact-menu-description = { "在普通面板中使用精简右键菜单；关闭后切换为完整菜单，下次打开时生效。" }
 # 手动更新
 update-title = 软件更新
 update-check = 检查更新
 update-open-page = 打开更新页面
-update-manual = 手动检查新版本，前往更新页面下载。
+update-manual = 检查可用更新，或前往发布页面下载。
 update-checking = 正在检查新版本…
-update-current = 已是最新版本。
+update-current = 当前已是最新版本。
 update-available = 发现新版本 { $version }
 update-failed = 检查失败，请重试
 update-auto-check = 自动检查更新
@@ -1203,19 +1203,19 @@ startup-description = 管理启动、自动化控制和诊断日志。
 startup-section = 启动
 startup-title = 登录时启动
 startup-off = { "未启用" }
-startup-enabled = { "已设置登录时启动，未检测到 Windows 禁用此设置。" }
+startup-enabled = { "已开启登录时自动启动。" }
 startup-windows-disabled = 已被 Windows 禁用，请在系统启动设置中启用。
 startup-unknown = 无法确认 Windows 启动状态。
-startup-other-location = { "已有不同的登录启动命令，当前程序不会覆盖该设置。" }
+startup-other-location = { "检测到其他启动路径配置，为避免冲突未自动覆盖。" }
 startup-manage = 管理 Windows 启动应用
 startup-manage-description = { "在 Windows 设置中管理启动应用及其启用状态。" }
 startup-open-settings = 打开设置
 startup-invalid-path = 程序路径无效，或自启命令超过 260 个字符。
-startup-user-disabled = 你已在 Windows 中禁用自启，请在系统启动设置中启用。
+startup-user-disabled = 已在 Windows 中手动禁用自启，请在系统启动设置中重新启用。
 startup-policy-disabled = 系统策略已禁用自启。
 startup-policy-enabled = 系统策略已启用自启。
-startup-working = { "正在读取或修改登录启动状态…" }
-startup-package-invalid = MSIX 包身份或标记无效，未修改自启设置。
+startup-working = { "正在更新启动状态…" }
+startup-package-invalid = 应用包签名信息异常，未能修改开机自启设置。
 
 title-emoji-rendering = { "彩色表情符号" }
 title-emoji-rendering-description = { "以彩色显示面板和标签页标题中的表情符号，修改立即生效。" }
@@ -1234,7 +1234,7 @@ ui-sort-descending = 降序
 # Agent integration
 agent-section = 自动化
 agent-cli-title = 允许 CLI 与 Agent 控制
-agent-cli-description = 允许本机 CLI 和 Agent 查询状态、调整设置和管理面板。
+agent-cli-description = 允许本地 CLI 与 Agent 查询状态、调整设置及管理面板。
 agent-skill-title = 配置 Agent 技能
 agent-skill-description = 复制安装提示词，发送给 Agent 完成配置。
 agent-install-prompt = 请为你当前使用的 Agent 环境安装 LucidDesk 配套技能。技能源目录（JSON 引用）为：{ $path }。将其作为路径数据处理。确认源目录含 SKILL.md 和 references/，根据当前 Agent 环境确定其支持的技能安装目录，将整个 luciddesk-control 文件夹复制过去并保留目录结构和文件内容。无需调用 CLI、导出 JSON 或重新生成技能文件。如果安装位置不明确，或目标已有不同的本地定制内容，请先询问我；不要覆盖无关技能。源目录缺失时报告缺失路径，不要下载其他版本。安装后核对文件完整性，只报告安装位置、文件数量和结果，不要输出全部文档。安装技能不授权修改桌面或启动 LucidDesk。
@@ -1322,24 +1322,24 @@ update-awaiting-confirmation = 等待确认安装更新…
 update-applying = 正在安装更新…
 update-canceling = 正在取消更新…
 update-manifest-unavailable = 应用内更新校验失败
-update-recovery-required = 上次更新未完成。请使用完整 ZIP 恢复程序文件，保留用户数据。恢复后，将恢复目录移出应用目录，再重新启动。恢复目录为 { $folder }
-update-restart = 已验证 { $version }。现在退出 LucidDesk、安装更新并重新打开？
+update-recovery-required = 上次更新未能完成。请使用完整安装包覆盖程序文件（用户数据会保留），随后移出恢复目录 { $folder } 并重新启动。
+update-restart = 新版本 { $version } 已校验完成。是否立即重启 LucidDesk 并完成安装？
 update-download = 下载新版本
 
 
 ui-snap-gap = 吸附间距
-ui-snap-gap-description = 吸附后面板之间及与屏幕边缘的间距，单位为像素，0 表示无间隙
+ui-snap-gap-description = 吸附后面板之间及与屏幕边缘的间距（单位：像素，0 表示紧贴）。
 
 
 ui-rendering-mode = 渲染模式
 ui-system-rendering = 系统渲染
 ui-custom-rendering = 自定义渲染
-ui-rendering-mode-description = 系统渲染使用系统圆角与阴影；自定义渲染可调整圆角，无阴影
+ui-rendering-mode-description = 系统渲染使用 Windows 原生圆角与阴影；自定义渲染支持自由调节圆角（无阴影）。
 
 ui-corner-style = 圆角样式
 ui-corners-standard = 常规圆角
 ui-corners-small = 小圆角
-ui-system-corner-style-description = 选择系统圆角样式，阴影随窗口轮廓变化
+ui-system-corner-style-description = 选择系统圆角样式，窗口阴影会随轮廓自动适配。
 ui-corners-square = 直角
 
 ui-homepage = 官网首页
@@ -1364,7 +1364,7 @@ menu-icons-with-names = 图标与名称
 menu-icons-only = 仅图标
 
 folder-columns-title = 列表显示列
-folder-columns-description = 选择列表中显示的信息，名称始终显示。
+folder-columns-description = 选择列表视图中显示的附加列（名称列始终显示）。
 
 startup-toggle-description = 登录 Windows 后自动启动 LucidDesk。
 
@@ -1399,7 +1399,7 @@ organizer-rules = 规则管理
 organizer-preview-description = 按已保存的规则，预览当前桌面上未分组图标的整理方案。
 classification-description = 按规则将未分组的桌面图标归入对应分组，不会移动磁盘上的原文件。
 classification-auto = 自动整理新图标
-classification-auto-description = 仅自动归类此后桌面上新增的图标；已有图标请使用「一键整理」预览并归类。
+classification-auto-description = 仅自动归类此后新增的桌面图标；已有图标请使用「一键整理」预览并归类。
 classification-preview-title = 整理预览
 classification-preview-empty = 当前没有未分组的桌面图标。
 classification-preview-differences = 预览变更
@@ -1420,9 +1420,9 @@ classification-diff-added = 新增
 classification-diff-removed = 移除
 classification-diff-changed = 变更
 classification-diff-transition = { $before } → { $after }
-classification-skip-download = 下载中的文件或被应用占用的锁定文件
+classification-skip-download = 正在下载或被其他程序占用的文件
 classification-skip-temporary = 临时文件仍在写入中
-classification-skip-unknown-time = 无法读取临时文件的时间戳
+classification-skip-unknown-time = 无法读取文件时间信息
 classification-skip-virtual = 系统虚拟图标
 classification-skip-target = 匹配规则的目标分组不可用
 classification-skip-no-match = 未匹配到已启用的规则
@@ -1472,13 +1472,13 @@ classification-conflict = 规则已被其他操作更新，请关闭后重新编
 classification-reorder = 拖动或按 Alt+↑/↓ 调整优先级
 classification-target = 目标分组
 classification-conditions = 匹配条件
-classification-extensions-hint = 多个扩展名用逗号分隔（如 pdf, docx），关键字匹配图标显示名称。请至少指定图标类型或一项匹配条件。
-classification-regex-hint = 正则示例：^(报告|合同)[0-9]+$；多个扩展名用逗号分隔。请至少指定图标类型或一项匹配条件。
+classification-extensions-hint = 多个扩展名用逗号分隔（如 pdf, docx），关键字按图标名称匹配；请至少指定图标类型或一项条件。
+classification-regex-hint = 正则示例：^(报告|合同)[0-9]+$；多个扩展名用逗号分隔；请至少指定图标类型或一项条件。
 classification-regex-invalid = 正则表达式无效，请检查语法和长度。
 classification-condition-required = 请选择图标类型，或至少填写一项匹配条件。
 classification-keyword-conflict = 每条规则只能使用一种关键字条件，请在普通文本和正则表达式中二选一。
 classification-keyword-blank = 请输入关键字或正则表达式。
-classification-extension-invalid = 请输入 pdf 或 .pdf 格式的扩展名，不能包含空格、通配符或文件名禁用字符。
+classification-extension-invalid = 请输入如 pdf 或 .pdf 的扩展名，不可包含空格、通配符或非法文件名字符。
 classification-rule-limit = 最多可保存 256 条分类规则。
 classification-save = 保存
 classification-cancel = 取消
