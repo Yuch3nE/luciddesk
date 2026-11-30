@@ -966,15 +966,12 @@ impl Renderer {
                         let center = x + super::layout::HEADER_BUTTON_SIZE * 0.5;
                         let press_y = 0.5 * feedback.selected;
                         if button >= 2 {
-                            // Nudge the arrow onto the pixel centerline and lift the bottom-heavy
-                            // home glyph so their optical centers align across DPI scales.
-                            let optical_y = if button == 2 { 0.25 } else { -0.75 };
                             target.clipped_icon(
                                 if button == 2 { "\u{e72b}" } else { "\u{e80f}" },
                                 &self.navigation_icons,
                                 &Rect::from_xywh(
                                     x,
-                                    top + optical_y + press_y,
+                                    top + press_y,
                                     super::layout::HEADER_BUTTON_SIZE,
                                     button_height,
                                 ),

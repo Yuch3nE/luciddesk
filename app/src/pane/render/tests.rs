@@ -1155,7 +1155,9 @@ fn unprotected_transparent_labels_add_subtle_shadow_without_touching_background(
 }
 
 #[test]
-fn folder_header_navigation_icons_and_divider_stay_aligned_across_scales() {
+fn folder_header_navigation_icons_use_button_bounds_across_scales() {
+    use crate::pane::layout::{HEADER_BUTTON_SIZE, HEADER_INSET};
+
     let _sta = crate::pane::test_support::apartment();
     let mut model = sample_model();
     model.folder = Some(std::path::PathBuf::from(r"C:\Documents"));
@@ -1173,11 +1175,11 @@ fn folder_header_navigation_icons_and_divider_stay_aligned_across_scales() {
         (luciddesk_core::PanelId::new(2), "B".into()),
     ];
     let width = 420.0;
-    let nav_home_right = tabbed.header_button_x(width, 3) + super::super::layout::HEADER_BUTTON_SIZE;
+    let nav_home_right = tabbed.header_button_x(width, 3) + HEADER_BUTTON_SIZE;
     if tabbed.show_header_actions() {
         assert_eq!(tabbed.header_button_x(width, 0) - nav_home_right, 4.0);
     } else {
-        assert_eq!(width - nav_home_right, super::super::layout::HEADER_INSET);
+        assert_eq!(width - nav_home_right, HEADER_INSET);
     }
 
     let mut renderer = Renderer::new().unwrap();
@@ -1186,38 +1188,43 @@ fn folder_header_navigation_icons_and_divider_stay_aligned_across_scales() {
         let h = (120.0 * scale) as u32;
         let pixels = renderer.pixels(w, h, scale, &model).unwrap();
 
-        let centroid = |button: usize| {
-            let x0 = (model.header_button_x(width, button) * scale).floor() as u32;
-            let x1 = ((model.header_button_x(width, button) + super::super::layout::HEADER_BUTTON_SIZE) * scale).ceil() as u32;
-            let y0 = (super::super::layout::HEADER_INSET * scale).floor() as u32;
-            let y1 = ((HEADER - super::super::layout::HEADER_INSET) * scale).ceil() as u32;
-            let (mut sum_a, mut sum_x, mut sum_y) = (0.0_f64, 0.0_f64, 0.0_f64);
-            for y in y0..y1 {
-                for x in x0..x1 {
-                    let a = f64::from(pixels[((y * w + x) * 4 + 3) as usize]);
-                    if a > 0.0 {
-                        sum_a += a;
-                        sum_x += a * (f64::from(x) + 0.5);
-                        sum_y += a * (f64::from(y) + 0.5);
-                    }
-                }
+        let buttons = [(2, "\u{e72b}"), (3, "\u{e80f}")];
+        let (_, _, offscreen, target) = renderer.target.as_ref().unwrap();
+        canvas::draw(target, scale, |target| {
+            target.clear(ColorF::new(0.0, 0.0, 0.0, 0.0));
+            let brush = canvas_result(target.create_solid_brush(ColorF::new(1.0, 1.0, 1.0, 0.85)))?;
+            for (button, icon) in buttons {
+                let bounds = Rect::from_xywh(
+                    model.header_button_x(width, button),
+                    HEADER_INSET,
+                    HEADER_BUTTON_SIZE,
+                    HEADER_BUTTON_SIZE,
+                );
+                target.clipped_icon(icon, &renderer.navigation_icons, &bounds, &brush);
             }
-            assert!(sum_a > 0.0, "button {button} produced no ink at scale {scale}");
-            (sum_x / sum_a, sum_y / sum_a)
-        };
-
-        let (_, back_y) = centroid(2);
-        let (_, home_y) = centroid(3);
-        let expected_y = f64::from(HEADER * 0.5 * scale);
-        assert!(
-            (back_y - home_y).abs() <= 0.9 * f64::from(scale),
-            "back/home optical centers diverged at scale {scale}: back_y={back_y:.2}, home_y={home_y:.2}"
-        );
-        assert!(
-            (back_y - expected_y).abs() <= 0.75 * f64::from(scale)
-                && (home_y - expected_y).abs() <= 0.85 * f64::from(scale),
-            "navigation icons drifted from header center {expected_y:.2} at scale {scale}: back_y={back_y:.2}, home_y={home_y:.2}"
-        );
+            target.finish()
+        })
+        .unwrap();
+        let expected = offscreen.as_ref().unwrap().pixels().unwrap();
+        for (button, _) in buttons {
+            let left = model.header_button_x(width, button);
+            let x0 = (left * scale).floor() as u32;
+            let x1 = ((left + HEADER_BUTTON_SIZE) * scale).ceil() as u32;
+            let y0 = (HEADER_INSET * scale).floor() as u32;
+            let y1 = ((HEADER - HEADER_INSET) * scale).ceil() as u32;
+            let mut visible = false;
+            for y in y0..y1 {
+                let row = ((y * w + x0) * 4) as usize..((y * w + x1) * 4) as usize;
+                let drawn_alpha = pixels[row.clone()].iter().skip(3).step_by(4);
+                let expected_alpha = expected[row].iter().skip(3).step_by(4);
+                visible |= expected_alpha.clone().any(|&alpha| alpha != 0);
+                assert!(
+                    drawn_alpha.eq(expected_alpha),
+                    "button {button} shifted at scale {scale}, row {y}"
+                );
+            }
+            assert!(visible, "button {button} produced no ink at scale {scale}");
+        }
 
         // Divider lands on the bottom pixel row of the header band.
         if super::super::interface_flags::HEADER_DIVIDER.get() {
