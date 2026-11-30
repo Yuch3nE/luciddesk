@@ -1,5 +1,6 @@
 //! Native dialogs share formatting and suppress only duplicates currently open.
-use std::{cell::RefCell, collections::HashSet};
+use std::{cell::RefCell, collections::HashSet, sync::Arc};
+use luciddesk_core::BackdropKind;
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
@@ -7,6 +8,59 @@ pub enum MessageKind {
     Error,
     Warning,
     Information,
+}
+
+pub enum ProgressDialogEvent {
+    Poll,
+    Primary,
+    Cancel,
+}
+
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum ProgressStatusTone {
+    #[default]
+    Neutral,
+    Accent,
+    Success,
+    Danger,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum ProgressDialogNote {
+    Paragraph(String),
+    Heading(String),
+    Bullet(String),
+}
+
+#[derive(PartialEq, Eq)]
+pub struct ProgressDialogState {
+    pub details: Arc<[ProgressDialogNote]>,
+    pub status: String,
+    pub status_tone: ProgressStatusTone,
+    pub download_percent: Option<u8>,
+    pub primary: &'static str,
+    pub cancel: &'static str,
+    pub primary_enabled: bool,
+    pub cancel_enabled: bool,
+}
+
+/// Show a modal using the shared window, scrollable body and themed buttons.
+/// A callback result of `None` dismisses the dialog.
+pub fn show_progress_dialog(
+    owner: isize,
+    title: &str,
+    subtitle: &str,
+    backdrop: BackdropKind,
+    initial: ProgressDialogState,
+    mut update: impl FnMut(ProgressDialogEvent) -> Option<ProgressDialogState>,
+) -> bool {
+    let owner = valid_owner(owner);
+    let title = normalized(title);
+    let subtitle = normalized(subtitle);
+    let Some(_active) = Active::enter((owner, title.clone(), subtitle.clone(), MessageKind::Information)) else {
+        return true;
+    };
+    dialog::show_progress(owner, &title, &subtitle, backdrop, initial, &mut update)
 }
 
 type Key = (isize, String, String, MessageKind);

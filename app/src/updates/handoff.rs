@@ -5,6 +5,9 @@ use std::{fs::OpenOptions, io, path::Path};
 pub(super) const STATUS: &str = "status.json";
 pub(super) const NEXT_STATUS: &str = "status.next";
 pub(super) const STATUS_WARNING: &str = "status.warning";
+pub(super) const FAILURE: &str = "failure.txt";
+pub(super) const APPROVAL: &str = "install";
+pub(super) const CONFIRM_IN_APP: &str = "--confirm-in-app";
 // Settings and the updater compete for this file at the end of preparation.
 // Once the updater claims it, the confirmation dialog owns cancellation.
 pub(super) const DECISION: &str = "decision";
@@ -25,6 +28,7 @@ pub(super) enum Stage {
     Verifying,
     Extracting,
     Confirming,
+    Ready,
     Applying,
 }
 

@@ -817,20 +817,14 @@ pub(super) fn about_updates(
             true,
         )
     } else if updates.available_version().is_some() {
-        if updates.can_install() {
-            (
-                vec![(crate::i18n::text("update-install"), Action::InstallUpdate), download],
-                true,
-            )
-        } else {
-            (vec![download, check], true)
-        }
+        let view = (crate::i18n::text("update-view"), Action::ViewUpdate);
+        (vec![view, if updates.can_install() { download } else { check }], true)
     } else {
         (vec![check, download], true)
     };
     let (status_style, badge_icon, badge_tone) = if busy {
         (6, icon::SYNC_ICON, BadgeTone::Accent)
-    } else if updates.check_needs_retry() {
+    } else if updates.check_needs_retry() || updates.install_failed() {
         (Tokens::STATUS_ERROR_SMALL, icon::WARNING, BadgeTone::Danger)
     } else if updates.available_version().is_some() {
         (Tokens::STATUS_ACCENT_SMALL, icon::DOWNLOAD_ICON, BadgeTone::Accent)

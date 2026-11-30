@@ -46,6 +46,14 @@ pub struct Original {
     pub exe: PathBuf,
 }
 impl Original {
+    pub fn exited(&self, timeout_ms: u32) -> io::Result<bool> {
+        match unsafe { WaitForSingleObject(self.process.as_raw_handle(), timeout_ms) } {
+            WAIT_OBJECT_0 => Ok(true),
+            WAIT_TIMEOUT => Ok(false),
+            _ => Err(io::Error::last_os_error()),
+        }
+    }
+
     pub fn open(pid: u32) -> Result<Self> {
         let process = handle(unsafe {
             OpenProcess(

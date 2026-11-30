@@ -123,7 +123,7 @@ Click any screenshot to view it full size. Screenshots show dark Acrylic; the lo
 
 ## 🔄 Upgrading and backups
 
-Check for updates manually or automatically in **Settings → About**. When a verified update is available, click **Download and update**; LucidDesk verifies the package locally and installs the update once you confirm the restart. We recommend saving a backup in **Settings → Backup & restore** before upgrading.
+Check for updates manually or automatically in **Settings → About**. Select **View update** to read the release notes, then choose **Download update**. Once LucidDesk verifies the package, choose **Install and restart**. We recommend saving a backup in **Settings → Backup & restore** before upgrading.
 
 - **Installer:** Exit the app and run the new installer using the same install scope and folder.
 - **Standard ZIP:** Exit the app and replace all program files; your settings directory stays intact.

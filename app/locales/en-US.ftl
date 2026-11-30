@@ -1312,7 +1312,16 @@ desktop-gesture-section = Desktop gestures
 desktop-gesture-title = Double-click to hide desktop
 desktop-gesture-description = Double-click an empty desktop area to hide all icons and panels; double-click again to restore.
 
-update-install = Download and update
+update-view = View update
+update-dialog-version = Current version: { $version }.
+update-dialog-restart = LucidDesk will close during installation and reopen when it finishes.
+update-notes-loading = Loading release notes…
+update-notes-unavailable = Release notes are currently unavailable.
+update-download-package = Download update
+update-retry-download = Retry download
+update-ready = The update is verified and ready to install.
+update-install-restart = Install and restart
+update-later = Later
 update-preparing = Preparing update…
 update-install-failed = The update failed.
 update-downloading = Downloading update… { $percent }%

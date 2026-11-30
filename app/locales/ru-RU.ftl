@@ -1312,7 +1312,16 @@ desktop-gesture-section = Действия на рабочем столе
 desktop-gesture-title = Скрывать рабочий стол двойным щелчком
 desktop-gesture-description = Дважды щёлкните пустое место рабочего стола, чтобы скрыть все значки и панели. Повторите, чтобы восстановить.
 
-update-install = Установить обновление
+update-view = Посмотреть обновление
+update-dialog-version = Текущая версия — { $version }.
+update-dialog-restart = LucidDesk закроется на время установки и автоматически откроется после неё.
+update-notes-loading = Загружается список изменений…
+update-notes-unavailable = Список изменений сейчас недоступен.
+update-download-package = Скачать обновление
+update-retry-download = Повторить загрузку
+update-ready = Обновление проверено и готово к установке.
+update-install-restart = Установить и перезапустить
+update-later = Позже
 update-preparing = Подготовка обновления…
 update-install-failed = Не удалось обновить приложение.
 update-downloading = Загрузка обновления… { $percent }%

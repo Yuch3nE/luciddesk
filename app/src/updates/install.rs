@@ -1,5 +1,5 @@
 use super::handoff::{self, Appearance, Stage};
-use std::{fs, io, os::windows::fs::OpenOptionsExt, path::{Path, PathBuf}, process::{Child, Command, ExitStatus}};
+use std::{fs, io, os::windows::fs::OpenOptionsExt, path::{Path, PathBuf}, process::{Child, Command}};
 
 const LEASE: &str = "launch.lock";
 
@@ -21,10 +21,16 @@ impl Running {
         Self { child, directory, stage: Stage::Preparing, canceled: false }
     }
 
-    pub fn poll(&mut self) -> io::Result<Option<ExitStatus>> {
+    pub fn poll(&mut self) -> io::Result<Option<Result<(), String>>> {
         if let Some(status) = self.child.try_wait()? {
+            let outcome = if status.success() || self.canceled {
+                Ok(())
+            } else {
+                Err(fs::read_to_string(self.directory.join(handoff::FAILURE))
+                    .unwrap_or_else(|_| format!("Updater exited: {status}")))
+            };
             cleanup_run(&self.directory);
-            return Ok(Some(status));
+            return Ok(Some(outcome));
         }
         self.refresh_stage();
         Ok(None)
@@ -41,6 +47,16 @@ impl Running {
 
     pub(super) fn can_cancel(&self) -> bool {
         !self.canceled && self.stage.allows_cancel()
+    }
+
+    pub(super) fn approve(&mut self) -> io::Result<()> {
+        if self.stage != Stage::Ready || self.canceled {
+            return Err(io::Error::other("The update is not awaiting approval"));
+        }
+        fs::OpenOptions::new().write(true).create_new(true)
+            .open(self.directory.join(handoff::APPROVAL))?;
+        self.stage = Stage::Applying;
+        Ok(())
     }
 
     fn refresh_stage(&mut self) {
@@ -96,7 +112,10 @@ fn cleanup_run(directory: &Path) {
     if let Ok(warning) = fs::read_to_string(directory.join(handoff::STATUS_WARNING)) {
         luciddesk_diagnostics::log(luciddesk_diagnostics::Level::Warn, "updates.progress", warning.trim_end());
     }
-    for name in [handoff::STATUS, handoff::NEXT_STATUS, handoff::DECISION, handoff::STATUS_WARNING] {
+    for name in [
+        handoff::STATUS, handoff::NEXT_STATUS, handoff::DECISION, handoff::STATUS_WARNING,
+        handoff::FAILURE, handoff::APPROVAL,
+    ] {
         let _ = fs::remove_file(directory.join(name));
     }
     drop(lease);
@@ -150,6 +169,23 @@ pub(super) fn launch(version: &str) -> Result<Running, String> {
     stage_and_launch(version).map_err(|e| e.to_string())
 }
 
+#[cfg(test)]
+pub(super) fn launch_preview() -> Result<Running, String> {
+    use std::os::windows::process::CommandExt;
+    use windows_sys::Win32::System::Threading::CREATE_NO_WINDOW;
+
+    (|| -> io::Result<Running> {
+        let directory = tempfile::Builder::new().prefix("luciddesk-update-preview-").tempdir()?;
+        fs::File::create(directory.path().join(LEASE))?;
+        let child = Command::new(std::env::current_exe()?)
+            .args(["--ignored", "--exact", "updates::install::tests::update_preview_worker"])
+            .env("LUCIDDESK_UPDATE_PREVIEW_SESSION", directory.path())
+            .creation_flags(CREATE_NO_WINDOW)
+            .spawn()?;
+        Ok(Running::new(child, directory.keep()))
+    })().map_err(|error| error.to_string())
+}
+
 fn stage_and_launch(version: &str) -> io::Result<Running> {
     let exe = std::env::current_exe()?;
     let updater = exe.with_file_name("updater.exe");
@@ -163,6 +199,7 @@ fn stage_and_launch(version: &str) -> io::Result<Running> {
     let image = work.path().join("updater.exe");
     std::fs::copy(updater, &image)?;
     let child = Command::new(&image)
+        .arg(handoff::CONFIRM_IN_APP)
         .arg(std::process::id().to_string())
         .arg(version)
         .arg(crate::i18n::format(
@@ -184,6 +221,62 @@ fn stage_and_launch(version: &str) -> io::Result<Running> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    #[ignore = "Child process for the interactive update preview"]
+    fn update_preview_worker() {
+        use std::time::{Duration, Instant};
+        let directory = PathBuf::from(std::env::var_os("LUCIDDESK_UPDATE_PREVIEW_SESSION").unwrap());
+        let canceled = || directory.join(handoff::DECISION).exists();
+        let stage = |stage, millis| {
+            let next = directory.join(handoff::NEXT_STATUS);
+            fs::write(&next, serde_json::to_vec(&stage).unwrap()).unwrap();
+            fs::rename(next, directory.join(handoff::STATUS)).unwrap();
+            std::thread::sleep(Duration::from_millis(millis));
+        };
+        stage(Stage::Preparing, 500);
+        for percent in (0..=100).step_by(5) {
+            if canceled() { return; }
+            stage(Stage::Downloading(percent), 220);
+        }
+        if canceled() { return; }
+        stage(Stage::Verifying, 1200);
+        if canceled() { return; }
+        stage(Stage::Extracting, 1200);
+        if canceled() { return; }
+        stage(Stage::Ready, 0);
+        let deadline = Instant::now() + Duration::from_secs(1800);
+        while !canceled() && Instant::now() < deadline {
+            if directory.join(handoff::APPROVAL).exists() {
+                stage(Stage::Applying, 1500);
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    }
+
+    #[test]
+    fn approval_is_available_only_after_verification_and_disables_cancellation() {
+        use std::process::Stdio;
+        let directory = tempfile::tempdir().unwrap();
+        let mut child = Command::new("cmd.exe").arg("/D").stdin(Stdio::piped())
+            .stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap();
+        let input = child.stdin.take().unwrap();
+        let mut running = Running::new(child, directory.path().to_path_buf());
+        let approval = directory.path().join(handoff::APPROVAL);
+        assert!(running.approve().is_err());
+        assert!(!approval.exists());
+        fs::write(directory.path().join(handoff::STATUS), br#""Ready""#).unwrap();
+        running.refresh_stage();
+        assert!(running.can_cancel());
+        running.approve().unwrap();
+        assert!(approval.is_file());
+        running.refresh_stage();
+        assert_eq!(running.stage, Stage::Applying);
+        assert!(!running.can_cancel());
+        drop(input);
+        running.child.wait().unwrap();
+    }
 
     #[test]
     fn staged_cleanup_respects_the_lease_and_leaves_unrelated_files() {

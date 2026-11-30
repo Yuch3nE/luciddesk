@@ -116,6 +116,52 @@ fn sidebar_interactive_validation() {
 }
 
 #[test]
+#[ignore = "Interactive update preview with a temporary workspace and simulated checks and installation"]
+fn update_dialog_manual_preview() {
+    let _sta = crate::pane::test_support::apartment();
+    let directory = tempfile::tempdir().unwrap();
+    let mut app = super::super::tests::test_state();
+    let database = directory.path().join("workspace.db");
+    let mut runtime = runtime::State::new(database.clone());
+    runtime.updates = Rc::new(RefCell::new(crate::updates::Controller::update_preview()));
+    let updates = Rc::clone(&runtime.updates);
+    app.store = WorkspaceStore::open(&database).unwrap();
+    app.store.save_preference("auto_check_updates", "false").unwrap();
+    app.runtime = Some(runtime);
+    let state = Rc::new(RefCell::new(app));
+    crate::i18n::with_locale(0, || {
+        host::show_at(&state, PanelId::new(1), 5).unwrap();
+        let hwnd = state.borrow().settings.as_ref().unwrap().hwnd().cast();
+        unsafe {
+            SetWindowTextW(hwnd, windows_sys::w!("LucidDesk 设置 · 更新测试预览"));
+            ShowWindow(hwnd, SW_SHOW);
+            SetForegroundWindow(hwnd);
+        }
+        println!("Update preview ready, HWND {}", hwnd as usize);
+        while unsafe { IsWindow(hwnd) } != 0 {
+            windows_window::pump();
+            let enabled = crate::updates::automatic_enabled(&state.borrow().store);
+            let changed = {
+                let mut updates = updates.borrow_mut();
+                let before = updates.status();
+                updates.maintain(enabled, std::time::Instant::now());
+                before != updates.status()
+            };
+            if changed {
+                refresh_snapshot(hwnd);
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+    });
+    updates.borrow_mut().cancel_install().unwrap();
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+    while updates.borrow().busy() && std::time::Instant::now() < deadline {
+        updates.borrow_mut().poll();
+        std::thread::sleep(std::time::Duration::from_millis(25));
+    }
+}
+
+#[test]
 fn diagnostics_uses_one_dropdown_with_the_current_level_and_all_five_options() {
     let mut body = scene(
         800.0,
@@ -2527,7 +2573,7 @@ fn about_shows_the_embedded_build_commit_in_all_languages() {
 }
 
 #[test]
-fn available_update_keeps_the_title_and_emphasizes_install_in_all_languages() {
+fn available_update_keeps_the_title_and_emphasizes_view_in_all_languages() {
     for locale in 0..7 {
         crate::i18n::with_locale(locale, || {
             for width in [800.0, 940.0] {
@@ -2539,7 +2585,7 @@ fn available_update_keeps_the_title_and_emphasizes_install_in_all_languages() {
                 let status = body.text.iter().find(|(_, text, _)| text.contains("99.1.2")).unwrap().0;
                 assert!(title.bottom <= status.top);
                 let download = body.controls.iter().find(|c| matches!(c.action,
-                    Action::InstallUpdate)).unwrap();
+                    Action::ViewUpdate)).unwrap();
                 let fallback = body.controls.iter().find(|c|
                     matches!(c.action, Action::ProjectLink(url) if url == crate::updates::PAGE)).unwrap();
                 assert!(download.enabled && matches!(download.kind, ControlKind::PrimaryButton));
@@ -2610,7 +2656,7 @@ fn about_exposes_automatic_update_switch_and_manual_actions_in_all_languages() {
 }
 
 #[test]
-fn about_offers_in_app_install_only_for_a_verified_release() {
+fn about_opens_update_details_for_both_verified_and_manual_releases() {
     for installable in [false, true] {
         let mut body = layout::scene(
             900.0,
@@ -2622,15 +2668,10 @@ fn about_offers_in_app_install_only_for_a_verified_release() {
         );
         let updates = crate::updates::Controller::with_release("99.1.2", installable);
         layout::about_updates(&mut body, 900.0, true, false, &updates, true);
-        assert_eq!(
-            body.controls
-                .iter()
-                .any(|control| matches!(control.action, Action::InstallUpdate)),
-            installable
-        );
-        let download = body.controls.iter().find(|control|
-            matches!(control.action, Action::ProjectLink(url) if url == crate::updates::PAGE)).unwrap();
-        assert_eq!(matches!(download.kind, ControlKind::PrimaryButton), !installable);
+        assert!(body.controls.iter().any(|control|
+            matches!(control.action, Action::ViewUpdate) && matches!(control.kind, ControlKind::PrimaryButton)));
+        assert_eq!(body.controls.iter().any(|control|
+            matches!(control.action, Action::ProjectLink(crate::updates::PAGE))), installable);
     }
 }
 
@@ -2650,7 +2691,7 @@ fn about_offers_retry_and_manual_download_when_manifest_verification_fails() {
             assert!(retry.enabled && matches!(retry.kind, ControlKind::PrimaryButton));
             assert!(body.controls.iter().any(|c| matches!(c.action, Action::ProjectLink(crate::updates::PAGE))
                 && c.enabled && !matches!(c.kind, ControlKind::PrimaryButton)));
-            assert!(!body.controls.iter().any(|c| matches!(c.action, Action::InstallUpdate)));
+            assert!(!body.controls.iter().any(|c| matches!(c.action, Action::ViewUpdate)));
         });
     }
 }
@@ -2672,7 +2713,7 @@ fn about_keeps_the_same_cancel_button_when_confirmation_wins() {
         let cancel = body.controls.iter().find(|control| matches!(control.action, Action::CancelUpdate)).unwrap();
         assert_eq!(cancel.enabled, enabled);
         assert!(!body.controls.iter().any(|control| matches!(control.action,
-            Action::Update | Action::InstallUpdate | Action::ProjectLink(crate::updates::PAGE))));
+            Action::Update | Action::ViewUpdate | Action::ProjectLink(crate::updates::PAGE))));
         cancel.bounds
     };
     let original = update_controls(&updates, true);

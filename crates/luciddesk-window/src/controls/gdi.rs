@@ -59,6 +59,62 @@ pub(crate) unsafe fn paint_buffered(dc: HDC, rect: RECT, paint: impl FnOnce(HDC,
     }
 }
 
+/// Offscreen 32-bit DIB paint that stamps `alpha = 255` on every pixel before blitting,
+/// preventing DWM extended-frame glass from additively blending GDI controls (`alpha = 0`).
+pub(crate) unsafe fn paint_opaque_buffered(dc: HDC, rect: RECT, paint: impl FnOnce(HDC, RECT)) {
+    let width = rect.right - rect.left;
+    let height = rect.bottom - rect.top;
+    if width <= 0 || height <= 0 {
+        return;
+    }
+    let info = BITMAPINFO {
+        bmiHeader: BITMAPINFOHEADER {
+            biSize: size_of::<BITMAPINFOHEADER>() as u32,
+            biWidth: width,
+            biHeight: -height,
+            biPlanes: 1,
+            biBitCount: 32,
+            biCompression: BI_RGB,
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    unsafe {
+        let mem_dc = CreateCompatibleDC(dc);
+        let mut bits = null_mut();
+        let bitmap = if !mem_dc.is_null() {
+            CreateDIBSection(mem_dc, &info, DIB_RGB_COLORS, &raw mut bits, null_mut(), 0)
+        } else {
+            null_mut()
+        };
+        if !mem_dc.is_null() && !bitmap.is_null() && !bits.is_null() {
+            let old_bitmap = SelectObject(mem_dc, bitmap);
+            let local = RECT {
+                left: 0,
+                top: 0,
+                right: width,
+                bottom: height,
+            };
+            paint(mem_dc, local);
+            GdiFlush();
+            let length = width as usize * height as usize * 4;
+            for pixel in std::slice::from_raw_parts_mut(bits.cast::<u8>(), length).chunks_exact_mut(4) {
+                pixel[3] = 255;
+            }
+            BitBlt(dc, rect.left, rect.top, width, height, mem_dc, 0, 0, SRCCOPY);
+            SelectObject(mem_dc, old_bitmap);
+        } else {
+            paint(dc, rect);
+        }
+        if !bitmap.is_null() {
+            DeleteObject(bitmap);
+        }
+        if !mem_dc.is_null() {
+            DeleteDC(mem_dc);
+        }
+    }
+}
+
 pub(crate) fn pointer_feedback(hwnd: HWND, motion: &mut PointerMotion, hovered: bool, pressed: bool) -> f32 {
     let now = Instant::now();
     let (amount, playing) = motion.frame(hovered, pressed, now, animations_enabled());

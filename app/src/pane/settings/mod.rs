@@ -91,7 +91,7 @@ enum Action {
     ProjectLink(&'static str),
     CopyDiagnostics,
     Update,
-    InstallUpdate,
+    ViewUpdate,
     CancelUpdate,
     AutoCheckUpdates(bool),
     Window(u32),

@@ -1312,7 +1312,16 @@ desktop-gesture-section = 桌面操作
 desktop-gesture-title = 按兩下隱藏桌面
 desktop-gesture-description = 按兩下桌面空白處隱藏所有圖示與面板，再次按兩下恢復。
 
-update-install = 下載並更新
+update-view = 查看更新
+update-dialog-version = 目前版本 { $version }。
+update-dialog-restart = 安裝時會關閉 LucidDesk，完成後會自動重新開啟。
+update-notes-loading = 正在載入更新說明…
+update-notes-unavailable = 目前無法載入更新說明。
+update-download-package = 下載更新
+update-retry-download = 重試下載
+update-ready = 更新已通過驗證，可以安裝。
+update-install-restart = 安裝並重新啟動
+update-later = 稍後
 update-preparing = 正在準備更新…
 update-install-failed = 更新失敗。
 update-downloading = 正在下載更新… { $percent }%

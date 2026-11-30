@@ -1312,7 +1312,16 @@ desktop-gesture-section = Desktop-Gesten
 desktop-gesture-title = Desktop per Doppelklick ausblenden
 desktop-gesture-description = Auf eine freie Desktopfläche doppelklicken, um alle Symbole und Panels auszublenden. Erneut doppelklicken zum Einblenden.
 
-update-install = Update installieren
+update-view = Update ansehen
+update-dialog-version = Aktuelle Version: { $version }.
+update-dialog-restart = LucidDesk wird für die Installation geschlossen und danach automatisch wieder geöffnet.
+update-notes-loading = Versionshinweise werden geladen…
+update-notes-unavailable = Die Versionshinweise sind derzeit nicht verfügbar.
+update-download-package = Update herunterladen
+update-retry-download = Download wiederholen
+update-ready = Das Update wurde geprüft und ist zur Installation bereit.
+update-install-restart = Installieren und neu starten
+update-later = Später
 update-preparing = Update wird vorbereitet…
 update-install-failed = Das Update ist fehlgeschlagen.
 update-downloading = Update wird heruntergeladen… { $percent } %

@@ -160,7 +160,7 @@ Under **Settings → Backup & restore → Advanced options**, you can open the c
 
 ### Update LucidDesk
 
-Save or export a backup in **Backup & restore** before updating. When a signed update is available, EXE, standard ZIP, and portable ZIP builds can click **Download and update** in **Settings → About**. The page displays live download progress along with verification, extraction, and installation stages (you can cancel before installation or retry directly if installation fails), then updates in place once verified and restart is confirmed. Automatic update checks run briefly after startup and every 24 hours by default, and can be disabled anytime.
+Save or export a backup in **Backup & restore** before updating. When a signed update is available, select **View update** in **Settings → About** to see the version and release notes. Choose **Download update** to see progress through download, verification, and extraction. You can cancel before installation or retry a failed download. When verification finishes, choose **Install and restart** to update in place. This applies to EXE, standard ZIP, and portable ZIP builds. Automatic checks run shortly after startup and once an hour thereafter by default, and can be disabled anytime.
 
 For manual updates, choose **Exit LucidDesk** from the tray first and use the same package format. Keep the `data` folder and extensionless `portable` marker when replacing portable files. See [installation and updates](installer.md) for details.
 

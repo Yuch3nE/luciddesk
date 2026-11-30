@@ -1312,7 +1312,16 @@ desktop-gesture-section = 바탕 화면 동작
 desktop-gesture-title = 두 번 클릭하여 바탕 화면 숨기기
 desktop-gesture-description = 바탕 화면의 빈 공간을 두 번 클릭하면 모든 아이콘과 패널을 숨기고, 다시 두 번 클릭하면 복원합니다.
 
-update-install = 다운로드 및 업데이트
+update-view = 업데이트 보기
+update-dialog-version = 현재 버전은 { $version }입니다.
+update-dialog-restart = 설치하는 동안 LucidDesk가 종료되며 설치가 끝나면 자동으로 다시 열립니다.
+update-notes-loading = 릴리스 정보를 불러오는 중…
+update-notes-unavailable = 현재 릴리스 정보를 불러올 수 없습니다.
+update-download-package = 업데이트 다운로드
+update-retry-download = 다운로드 다시 시도
+update-ready = 업데이트가 검증되어 설치할 수 있습니다.
+update-install-restart = 설치하고 다시 시작
+update-later = 나중에
 update-preparing = 업데이트 준비 중…
 update-install-failed = 업데이트에 실패했습니다.
 update-downloading = 업데이트 다운로드 중… { $percent }%

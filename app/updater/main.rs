@@ -40,19 +40,23 @@ type ApplyResult = std::result::Result<(), ApplyFailure>;
 
 fn main() {
     let mut failed = "The update failed.".to_owned();
-    if let Err(error) = run(&mut failed) {
-        platform::message(&format!("{failed}\n\n{error}"), MB_ICONERROR);
+    let mut inline_failure = None;
+    if let Err(error) = run(&mut failed, &mut inline_failure) {
+        if !inline_failure.is_some_and(|path| fs::write(path, error.to_string()).is_ok()) {
+            platform::message(&format!("{failed}\n\n{error}"), MB_ICONERROR);
+        }
         std::process::exit(1);
     }
 }
 
-fn run(failed: &mut String) -> Result<()> {
+fn run(failed: &mut String, inline_failure: &mut Option<PathBuf>) -> Result<()> {
     let args: Vec<_> = env::args_os().skip(1).collect();
     if args.len() == 1 && args[0] == "--version" {
         println!("updater {}", env!("CARGO_PKG_VERSION"));
         return Ok(());
     }
-    let [pid, version, prompt, appearance @ ..] = args.as_slice() else {
+    let inline = args.first().is_some_and(|arg| arg == handoff::CONFIRM_IN_APP);
+    let [pid, version, prompt, appearance @ ..] = &args[usize::from(inline)..] else {
         return Err("Start the updater from Settings → About in LucidDesk.".into());
     };
     let mut progress = Progress(None);
@@ -74,6 +78,10 @@ fn run(failed: &mut String) -> Result<()> {
     } else if !appearance.is_empty() {
         return Err("Unexpected updater arguments".into());
     }
+    if inline {
+        let directory = progress.0.as_ref().ok_or("Missing updater session directory")?;
+        *inline_failure = Some(directory.join(handoff::FAILURE));
+    }
     let original = platform::Original::open(pid.to_str().ok_or("Invalid PID")?.parse()?)?;
     let version = version.to_str().ok_or("Invalid version")?;
     let incoming = Version::parse(version)?;
@@ -88,16 +96,26 @@ fn run(failed: &mut String) -> Result<()> {
         .exe
         .parent()
         .ok_or("Missing installation directory")?;
-    let update = PreparedUpdate::prepare(root, version, current, &progress);
-    if progress.canceled() { return Ok(()); }
+    let canceled = || progress.canceled() || inline && original.exited(0).unwrap_or(true);
+    let update = PreparedUpdate::prepare(root, version, current, &progress, &canceled);
+    if canceled() { return Ok(()); }
     let update = update?;
-    if !progress.confirm(|| {
-        platform::message(&prompt.to_string_lossy(), MB_OKCANCEL | MB_ICONINFORMATION) == IDOK
-    })? {
+    let approved = if inline {
+        progress.wait_for_approval(|timeout| original.exited(timeout))?
+    } else {
+        progress.confirm(|| {
+            platform::message(&prompt.to_string_lossy(), MB_OKCANCEL | MB_ICONINFORMATION) == IDOK
+        })?
+    };
+    if !approved {
         return Ok(());
     }
     progress.show(Stage::Applying);
-    update.install(root, &original)
+    let result = update.install(root, &original);
+    if inline && result.is_err() && original.exited(0).unwrap_or(true) {
+        *inline_failure = None;
+    }
+    result
 }
 
 struct Progress(Option<PathBuf>);
@@ -138,6 +156,23 @@ impl Progress {
         self.show(Stage::Confirming);
         Ok(prompt())
     }
+
+    fn wait_for_approval(&self, mut original_exited: impl FnMut(u32) -> io::Result<bool>) -> io::Result<bool> {
+        let directory = self.0.as_ref().ok_or_else(|| io::Error::other("Missing updater session directory"))?;
+        publish_stage(directory, Stage::Ready)?;
+        loop {
+            if self.canceled() {
+                return Ok(false);
+            }
+            if directory.join(handoff::APPROVAL).try_exists()? {
+                return Ok(true);
+            }
+            if original_exited(100)? {
+                // Approval can arrive while the original is closing.
+                return directory.join(handoff::APPROVAL).try_exists();
+            }
+        }
+    }
 }
 
 fn publish_stage(directory: &Path, stage: Stage) -> io::Result<()> {
@@ -177,7 +212,13 @@ struct PreparedUpdate {
 }
 
 impl PreparedUpdate {
-    fn prepare(root: &Path, version: &str, current: &str, progress: &Progress) -> Result<Self> {
+    fn prepare(
+        root: &Path,
+        version: &str,
+        current: &str,
+        progress: &Progress,
+        canceled: &impl Fn() -> bool,
+    ) -> Result<Self> {
         check_pending_recovery(root)?;
         let build = package::build(root)?;
         let distribution = distribution::Distribution::detect(root)
@@ -199,8 +240,7 @@ impl PreparedUpdate {
             .prefix(distribution::UPDATE_WORK_PREFIX)
             .tempdir_in(parent)?;
         let archive = work.path().join(archive_name);
-        let canceled = || progress.canceled();
-        let mut verified_archive = release::fetch(version, distribution.kind(), &archive, &canceled,
+        let mut verified_archive = release::fetch(version, distribution.kind(), &archive, canceled,
             |stage| progress.show(stage))?;
         let payload = match distribution {
             distribution::Distribution::Inno(scope) => PreparedPayload::Inno {
@@ -214,7 +254,7 @@ impl PreparedUpdate {
                     &work.path().join("new"),
                     version,
                     portable,
-                    &canceled,
+                    canceled,
                 )?;
                 package::check_targets(
                     root,
@@ -317,6 +357,25 @@ fn apply_zip(
 mod lifecycle_tests {
     use super::*;
     use std::fs;
+
+    #[test]
+    fn inline_confirmation_waits_for_approval_and_honors_cancellation_or_exit() {
+        let work = tempfile::tempdir().unwrap();
+        let progress = Progress(Some(work.path().to_path_buf()));
+        let approved = progress.wait_for_approval(|_| {
+            let bytes = fs::read(work.path().join(handoff::STATUS)).unwrap();
+            assert_eq!(serde_json::from_slice::<Stage>(&bytes).unwrap(), Stage::Ready);
+            fs::write(work.path().join(handoff::APPROVAL), b"").unwrap();
+            Ok(false)
+        }).unwrap();
+        assert!(approved);
+
+        let work = tempfile::tempdir().unwrap();
+        let progress = Progress(Some(work.path().to_path_buf()));
+        assert!(!progress.wait_for_approval(|_| Ok(true)).unwrap());
+        handoff::claim_decision(work.path()).unwrap();
+        assert!(!progress.wait_for_approval(|_| panic!("a canceled update must stop waiting")).unwrap());
+    }
 
     #[test]
     fn cancellation_and_confirmation_are_arbitrated_before_showing_the_dialog() {

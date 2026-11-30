@@ -26,7 +26,7 @@ pub(super) struct Context<'a> {
     pub startup: &'a mut crate::startup::Controller,
     pub diagnostics_copied: &'a mut bool,
     pub skill_prompt_copied: &'a mut bool,
-    pub updates: &'a RefCell<crate::updates::Controller>,
+    pub updates: &'a Rc<RefCell<crate::updates::Controller>>,
     pub recording_show_panels: &'a mut bool,
     pub recording_peek: &'a mut bool,
     pub painter: &'a mut Painter,
@@ -308,25 +308,42 @@ pub(super) fn execute(context: Context<'_>, c: &Control) -> bool {
                 Err(error) => window::error_for(hwnd, &error.to_string()),
             }
         }
-        Action::Update | Action::InstallUpdate => {
+        Action::Update => {
             if !context.updates.borrow().busy() {
-                let installing = matches!(c.action, Action::InstallUpdate);
                 if state.borrow().runtime.is_none()
                     && unsafe { SetTimer(hwnd, UPDATE_TIMER, 200, None) } == 0
                 {
-                    window::error_for(hwnd, crate::i18n::text(if installing { "update-install-failed" } else { "update-failed" }));
+                    window::error_for(hwnd, crate::i18n::text("update-failed"));
                 } else {
-                    let result = if installing {
-                        context.updates.borrow_mut().install()
-                    } else {
-                        context.updates.borrow_mut().check()
-                    };
+                    let result = context.updates.borrow_mut().check();
                     if let Err(error) = result {
                         window::error_for(hwnd, &error);
                     }
                     state.borrow().wake.notify();
                 }
                 invalidate = true;
+            }
+        }
+        Action::ViewUpdate => {
+            let updates = Rc::clone(context.updates);
+            let state = Rc::clone(state);
+            if !window::defer_action(move || {
+                if unsafe { IsWindow(hwnd) == 0 || IsWindowEnabled(hwnd) == 0 } { return; }
+                let owner = hwnd as isize;
+                let result = crate::updates::dialog::show(owner, &updates, settings_backdrop(appearance.1, dark).kind()).and_then(|open_download| {
+                    if open_download { crate::updates::dialog::open_release_page(owner) } else { Ok(()) }
+                });
+                if unsafe { IsWindow(hwnd) } == 0 { return; }
+                if let Err(error) = result {
+                    window::error_for(hwnd, &error);
+                }
+                if state.borrow().runtime.is_none() && updates.borrow().busy() {
+                    unsafe { SetTimer(hwnd, UPDATE_TIMER, 200, None); }
+                }
+                state.borrow().wake.notify();
+                refresh_snapshot(hwnd);
+            }) {
+                window::error_for(hwnd, crate::i18n::text("error-operation-title"));
             }
         }
         Action::CancelUpdate => {
@@ -341,7 +358,7 @@ pub(super) fn execute(context: Context<'_>, c: &Control) -> bool {
             let result = state.borrow().store.save_preference("auto_check_updates", &enabled.to_string());
             match result {
                 Ok(()) => {
-                    context.updates.borrow_mut().set_automatic_enabled(*enabled);
+                    context.updates.borrow_mut().set_automatic_enabled(*enabled, std::time::Instant::now());
                     state.borrow().wake.notify();
                 }
                 Err(error) => window::error_for(hwnd, &error.to_string()),

@@ -2,6 +2,7 @@
 mod http;
 mod handoff;
 mod install;
+pub(crate) mod dialog;
 mod distribution;
 pub(crate) mod probe;
 mod signed;
@@ -16,7 +17,7 @@ use std::sync::{
 use std::time::{Duration, Instant};
 
 pub const PAGE: &str = "https://github.com/Yuch3nE/luciddesk/releases/latest";
-const CHECK_INTERVAL: Duration = Duration::from_secs(24 * 60 * 60);
+const CHECK_INTERVAL: Duration = Duration::from_secs(60 * 60);
 const FIRST_CHECK_DELAY: Duration = Duration::from_secs(45);
 const FAILED_CHECK_INTERVAL: Duration = Duration::from_secs(20 * 60);
 
@@ -127,21 +128,22 @@ impl Drop for Work {
 #[derive(Default)]
 pub struct Controller {
     installer: Option<install::Running>,
+    #[cfg(test)]
+    preview: bool,
+    install_failed: bool,
     work: Option<Work>,
     available: Option<AvailableRelease>,
     checked: bool,
     error: Option<String>,
-    first_check: Option<Instant>,
-    last_attempt: Option<Instant>,
-    retry_soon: bool,
+    next_check: Option<Instant>,
+    automatic_enabled: Option<bool>,
     automatic: bool,
 }
 impl Controller {
     /// Poll from the runtime, independently of the settings window's lifetime.
     /// Results only update the status shown in Settings -> About.
     pub fn maintain(&mut self, enabled: bool, now: Instant) {
-        self.first_check.get_or_insert(now + FIRST_CHECK_DELAY);
-        self.set_automatic_enabled(enabled);
+        self.set_automatic_enabled(enabled, now);
         self.poll_at(now);
         if self.automatic_due(enabled, now) {
             let _ = self.check_with_mode(true, now);
@@ -150,16 +152,22 @@ impl Controller {
 
     pub(crate) fn automatic_deadline(&self, enabled: bool) -> Option<Instant> {
         if !enabled || self.busy() { return None; }
-        self.last_attempt.map(|last| last + if self.retry_soon { FAILED_CHECK_INTERVAL } else { CHECK_INTERVAL })
-            .or(self.first_check)
+        self.next_check
     }
 
     fn automatic_due(&self, enabled: bool, now: Instant) -> bool {
         self.automatic_deadline(enabled).is_some_and(|due| due <= now)
     }
 
-    pub fn set_automatic_enabled(&mut self, enabled: bool) {
-        if !enabled && self.automatic {
+    pub fn set_automatic_enabled(&mut self, enabled: bool, now: Instant) {
+        let previous = self.automatic_enabled.replace(enabled);
+        if enabled {
+            if previous == Some(false) {
+                self.next_check = Some(now);
+            } else {
+                self.next_check.get_or_insert(now + FIRST_CHECK_DELAY);
+            }
+        } else if self.automatic {
             self.work = None;
             self.automatic = false;
         }
@@ -183,6 +191,14 @@ impl Controller {
     #[cfg(test)]
     pub(crate) fn with_available_version(version: &str) -> Self {
         Self::with_release(version, true)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn update_preview() -> Self {
+        Self {
+            preview: true,
+            ..Self::with_available_version("0.28.1")
+        }
     }
     #[cfg(test)]
     pub(crate) fn with_release(version: &str, installable: bool) -> Self {
@@ -229,7 +245,12 @@ impl Controller {
     }
     pub fn install(&mut self) -> Result<(), String> {
         if let Some(version) = self.available_version().filter(|_| self.can_install()) {
-            self.installer = Some(install::launch(version)?);
+            #[cfg(test)]
+            let installer = if self.preview { install::launch_preview() } else { install::launch(version) };
+            #[cfg(not(test))]
+            let installer = install::launch(version);
+            self.installer = Some(installer?);
+            self.install_failed = false;
             self.error = None;
         }
         Ok(())
@@ -239,8 +260,31 @@ impl Controller {
         self.installer.is_some()
     }
 
+    fn download_percent(&self) -> Option<u8> {
+        use handoff::Stage;
+        self.installer.as_ref().map(|installer| match installer.stage {
+            Stage::Preparing => 0,
+            Stage::Downloading(percent) => percent,
+            Stage::Verifying | Stage::Extracting | Stage::Confirming | Stage::Ready | Stage::Applying => 100,
+        })
+    }
+
     pub fn can_cancel_install(&self) -> bool {
         self.installer.as_ref().is_some_and(install::Running::can_cancel)
+    }
+
+    fn ready_to_install(&self) -> bool {
+        self.installer.as_ref().is_some_and(|installer|
+            installer.stage == handoff::Stage::Ready && installer.can_cancel())
+    }
+
+    pub(crate) fn install_failed(&self) -> bool {
+        self.install_failed
+    }
+
+    fn approve_install(&mut self) -> Result<(), String> {
+        self.installer.as_mut().ok_or_else(|| "No update is prepared".to_owned())?
+            .approve().map_err(|error| error.to_string())
     }
 
     pub fn cancel_install(&mut self) -> Result<(), String> {
@@ -260,11 +304,15 @@ impl Controller {
                 Stage::Verifying => i18n::text("update-verifying").into(),
                 Stage::Extracting => i18n::text("update-extracting").into(),
                 Stage::Confirming => i18n::text("update-awaiting-confirmation").into(),
+                Stage::Ready => i18n::text("update-ready").into(),
                 Stage::Applying => i18n::text("update-applying").into(),
             };
         }
         if self.busy() {
             return i18n::text("update-checking").into();
+        }
+        if self.install_failed {
+            return i18n::text("update-install-failed").into();
         }
         if let Some(error) = &self.error {
             return format!("{}: {error}", i18n::text("update-failed"));
@@ -292,6 +340,28 @@ impl Controller {
     }
 
     fn check_with_mode(&mut self, automatic: bool, now: Instant) -> Result<(), String> {
+        #[cfg(test)]
+        if self.preview {
+            const PREVIEW_VERSION: &str = "0.28.2";
+            let retry = self.available.as_ref().is_some_and(|release| release.version == PREVIEW_VERSION);
+            return self.start(automatic, now, move |cancel| {
+                // Leave enough time to toggle the preference while the simulated check is running.
+                for _ in 0..12 {
+                    if cancel.load(Ordering::Relaxed) {
+                        return Err("Update canceled".into());
+                    }
+                    std::thread::sleep(Duration::from_millis(250));
+                }
+                Ok(Some(AvailableRelease {
+                    version: PREVIEW_VERSION.into(),
+                    install: if retry {
+                        InstallAvailability::Ready
+                    } else {
+                        InstallAvailability::Failed("模拟签名清单校验失败".into())
+                    },
+                }))
+            });
+        }
         self.start(automatic, now, |cancel| {
             let canceled = || cancel.load(Ordering::Relaxed);
             let current = env!("CARGO_PKG_VERSION");
@@ -329,7 +399,6 @@ impl Controller {
         if self.busy() {
             return Ok(());
         }
-        self.last_attempt = Some(now);
         self.automatic = automatic;
         if !automatic { self.error = None; }
         let (sender, receiver) = mpsc::channel();
@@ -341,7 +410,7 @@ impl Controller {
                 let _ = sender.send(job(worker_cancel));
             })
             .map_err(|e| {
-                self.check_failed(automatic, e.to_string());
+                self.check_failed(automatic, now, e.to_string());
                 self.automatic = false;
                 e.to_string()
             })?;
@@ -356,15 +425,17 @@ impl Controller {
         if let Some(child) = &mut self.installer {
             match child.poll() {
                 Ok(None) => return,
-                Ok(Some(status)) => {
+                Ok(Some(result)) => {
                     self.installer = None;
-                    if !status.success() {
+                    if let Err(error) = result {
+                        self.install_failed = true;
                         luciddesk_diagnostics::emit!(luciddesk_diagnostics::Level::Warn,
-                            "updates", "Updater exited: {status}");
+                            "updates", "Updater failed: {error}");
                     }
                 }
                 Err(error) => {
                     self.installer = None;
+                    self.install_failed = true;
                     luciddesk_diagnostics::emit!(luciddesk_diagnostics::Level::Warn,
                         "updates", "Could not poll the updater: {error}");
                 }
@@ -381,28 +452,26 @@ impl Controller {
             Ok(result) => result,
         };
         self.work = None;
-        self.last_attempt = Some(now);
         let automatic = std::mem::take(&mut self.automatic);
         match result {
-            Ok(mut available) => {
-                self.retry_soon = false;
-                if automatic && let Some(release) = &mut available
+            Ok(available) => {
+                self.next_check = Some(now + CHECK_INTERVAL);
+                if automatic && let Some(release) = &available
                     && let InstallAvailability::Failed(error) = &release.install
                 {
-                    self.check_failed(true, error.clone());
-                    if self.available.is_some() { return; }
-                    release.install = InstallAvailability::Manual;
+                    self.check_failed(true, now, error.clone());
                 }
                 self.available = available;
+                self.install_failed = false;
                 self.checked = true;
                 self.error = None;
             }
-            Err(error) => self.check_failed(automatic, error),
+            Err(error) => self.check_failed(automatic, now, error),
         }
     }
 
-    fn check_failed(&mut self, automatic: bool, error: String) {
-        self.retry_soon = true;
+    fn check_failed(&mut self, automatic: bool, now: Instant, error: String) {
+        self.next_check = Some(now + FAILED_CHECK_INTERVAL);
         if automatic {
             luciddesk_diagnostics::emit!(luciddesk_diagnostics::Level::Warn,
                 "updates", "Automatic update check: {error}");
@@ -420,39 +489,56 @@ mod tests {
         let now = std::time::Instant::now();
         let mut controller = Controller::default();
         assert!(!controller.automatic_due(false, now));
-        controller.maintain(false, now);
+        controller.maintain(true, now);
         assert!(!controller.busy());
         assert!(!controller.automatic_due(true, now));
         assert!(controller.automatic_due(true, now + FIRST_CHECK_DELAY));
-        controller.last_attempt = Some(now);
+        completed(&mut controller, Ok(None), true);
+        controller.poll_at(now);
+        let next_hour = now + Duration::from_secs(60 * 60);
         assert!(!controller.automatic_due(
             true,
-            now + CHECK_INTERVAL - std::time::Duration::from_secs(1)
+            next_hour - Duration::from_secs(1)
         ));
-        assert!(controller.automatic_due(true, now + CHECK_INTERVAL));
+        assert!(controller.automatic_due(true, next_hour));
         let (_sender, receiver) = mpsc::channel();
         controller.work = Some(Work {
             receiver,
             cancel: Arc::new(AtomicBool::new(false)),
         });
-        assert!(!controller.automatic_due(true, now + CHECK_INTERVAL));
+        assert!(!controller.automatic_due(true, next_hour));
         // Disabling automatic checks must leave a user-initiated check running.
-        controller.set_automatic_enabled(false);
+        controller.set_automatic_enabled(false, next_hour);
         assert!(controller.busy());
-        controller.automatic = true;
-        let cancel = controller.work.as_ref().unwrap().cancel.clone();
-        controller.set_automatic_enabled(false);
-        assert!(cancel.load(Ordering::Relaxed));
-        assert!(!controller.busy());
-        controller.maintain(false, now + CHECK_INTERVAL);
     }
 
-    fn completed(
-        controller: &mut Controller,
-        result: CheckResult,
-        automatic: bool,
-        now: std::time::Instant,
-    ) {
+    #[test]
+    fn reenabled_automatic_checks_are_due_immediately_after_canceling() {
+        let now = Instant::now();
+        let mut controller = Controller::default();
+        controller.maintain(true, now);
+        completed(&mut controller, Ok(None), true);
+        controller.poll_at(now);
+
+        let (sender, receiver) = mpsc::channel();
+        let cancel = Arc::new(AtomicBool::new(false));
+        controller.work = Some(Work { receiver, cancel: Arc::clone(&cancel) });
+        controller.automatic = true;
+        let disabled_at = now + Duration::from_secs(5);
+        controller.maintain(false, disabled_at);
+        assert!(cancel.load(Ordering::Relaxed));
+        assert!(!controller.busy());
+        assert!(!controller.automatic_due(false, disabled_at));
+        assert!(sender.send(Err("canceled worker result".into())).is_err());
+
+        let enabled_at = disabled_at + Duration::from_secs(5);
+        controller.set_automatic_enabled(true, enabled_at);
+        assert_eq!(controller.automatic_deadline(true), Some(enabled_at));
+        controller.set_automatic_enabled(true, enabled_at + Duration::from_secs(1));
+        assert!(controller.automatic_due(true, enabled_at));
+    }
+
+    fn completed(controller: &mut Controller, result: CheckResult, automatic: bool) {
         let (sender, receiver) = mpsc::channel();
         sender.send(result).unwrap();
         controller.work = Some(Work {
@@ -460,7 +546,6 @@ mod tests {
             cancel: Arc::new(AtomicBool::new(false)),
         });
         controller.automatic = automatic;
-        controller.last_attempt = Some(now);
     }
 
     #[test]
@@ -480,7 +565,6 @@ mod tests {
                         },
                     })),
                     automatic,
-                    now,
                 );
                 controller.maintain(true, now);
                 assert!(!controller.busy());
@@ -490,13 +574,13 @@ mod tests {
                 assert_eq!(controller.status(), i18n::format("update-available", &[("version", version.into())]));
             }
         }
-        completed(&mut controller, Err("offline".into()), true, now);
+        completed(&mut controller, Err("offline".into()), true);
         controller.maintain(true, now);
         assert!(controller.error.is_none());
         assert_eq!(controller.available_version(), Some("1.1.0"));
         assert!(!controller.automatic_due(true, now + FAILED_CHECK_INTERVAL - Duration::from_secs(1)));
         assert!(controller.automatic_due(true, now + FAILED_CHECK_INTERVAL));
-        completed(&mut controller, Ok(None), true, now);
+        completed(&mut controller, Ok(None), true);
         controller.maintain(true, now);
         assert_eq!(controller.status(), i18n::text("update-current"));
     }
@@ -625,7 +709,6 @@ mod tests {
                 )),
             })),
             false,
-            std::time::Instant::now(),
         );
         controller.poll();
         assert_eq!(controller.available_version(), Some("99.1.2"));
@@ -637,6 +720,34 @@ mod tests {
             InstallAvailability::Manual
         ));
     }
+
+    #[test]
+    fn automatic_manifest_failure_keeps_the_new_version_and_retries() {
+        let now = Instant::now();
+        let mut controller = Controller::with_available_version("99.1.1");
+        completed(&mut controller, Ok(Some(AvailableRelease {
+            version: "99.1.2".into(),
+            install: InstallAvailability::Failed("invalid signature".into()),
+        })), true);
+        controller.maintain(true, now);
+
+        assert_eq!(controller.available_version(), Some("99.1.2"));
+        assert!(controller.status().contains("99.1.2"));
+        assert!(controller.check_needs_retry());
+        assert!(!controller.can_install());
+        let retry_at = now + FAILED_CHECK_INTERVAL;
+        assert_eq!(controller.automatic_deadline(true), Some(retry_at));
+
+        completed(&mut controller, Ok(Some(AvailableRelease {
+            version: "99.1.2".into(),
+            install: InstallAvailability::Ready,
+        })), true);
+        controller.maintain(true, retry_at);
+        assert!(controller.can_install());
+        assert!(!controller.check_needs_retry());
+        assert_eq!(controller.automatic_deadline(true), Some(retry_at + CHECK_INTERVAL));
+    }
+
     #[test]
     #[ignore = "Checks GitHub metadata without downloading packages or opening a browser"]
     fn live_release_check() {

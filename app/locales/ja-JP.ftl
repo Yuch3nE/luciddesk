@@ -1312,7 +1312,16 @@ desktop-gesture-section = デスクトップ操作
 desktop-gesture-title = ダブルクリックでデスクトップを非表示
 desktop-gesture-description = デスクトップの空白をダブルクリックするとすべてのアイコンとパネルを非表示にし、再度ダブルクリックすると元に戻します。
 
-update-install = 更新を適用
+update-view = 更新内容を表示
+update-dialog-version = 現在のバージョンは { $version } です。
+update-dialog-restart = インストール中は LucidDesk が終了し、完了すると自動で再起動します。
+update-notes-loading = リリースノートを読み込み中…
+update-notes-unavailable = リリースノートを読み込めませんでした。
+update-download-package = 更新をダウンロード
+update-retry-download = ダウンロードを再試行
+update-ready = 更新の検証が完了しました。インストールできます。
+update-install-restart = インストールして再起動
+update-later = 後で
 update-preparing = 更新を準備中…
 update-install-failed = 更新に失敗しました。
 update-downloading = 更新をダウンロード中… { $percent }%
