@@ -5,7 +5,7 @@
 For related desktop changes, use a single plan so validation and durable workspace changes form one transaction. Backup operations, settings, startup, folder navigation/refresh and search actions require separate single-operation plans.
 
 1. Query `workspace get --json` for fresh `context`, exact IDs, pane kinds and lock state. Use already-discovered capabilities unless the instance changed.
-2. Serialize UTF-8 JSON without BOM: `protocol_version:1`, `base` equal to the complete returned context, and ordered `operations`. Pass via `--input -` or a file. Use dotted operation names (`pane.update`) in JSON and words (`pane update`) at the CLI.
+2. Build JSON with `protocol_version:1`, `base` equal to the complete returned context, and ordered `operations`. Use dotted operation names (`pane.update`) in JSON and words (`pane update`) at the CLI. `help plan preview --json` includes a complete `stdin_json` example. Use UTF-8 without BOM for stdin or files.
 3. Run `plan preview --input FILE_OR_DASH --json`. Inspect `ok`, `data.diff`, and `data.provisional_refs` against the requested scope. New CLIs add `data.diff_summary`: changed leaf paths and before/after values, limited to 50 entries. Paths are JSON Pointers relative to `diff.before` / `diff.after`; array indices are positions, not IDs. Check `truncated` and every `additional_sections` entry (such as geometry or runtime actions) in the full diff. A zero `change_count` does not mean no runtime/layout effect. Older CLIs may omit the summary; the full diff remains authoritative.
 4. Apply via `data.next_step.args` for `review_then_apply`, or `plan apply --token TOKEN --request-id UNIQUE_ID --json`. Retain the exact token/ID/options. Check original result fields and query postconditions by returned `refs`; use fresh context for subsequent plans.
 
@@ -15,19 +15,24 @@ Shortcut input differs from a plan: operation fields omit `op`; `settings update
 
 ## Next-step decisions
 
-`data.next_step` supplements original state. For `request get`, the hint is on the outer `data`; the original result remains at `data.result`. Older builds may omit hints. Unknown actions require inspecting the original response and help, not guessing a mutation.
+Read `data.cli.phase`, `outcome` and `issue` to identify what happened. `result_path` points to the original response using JSON Pointer. For `request get`, the hint is on the outer `data` and the original result is normally at `/data/result`. `issue.path` points to the underlying problem, including cases where the envelope has `ok:true`. When hints are absent, use the original response and retained arguments.
 
 | Action | Decision |
 | --- | --- |
 | `wait_for_idle` | No operation was submitted. Wait at least `retry_after_ms`, execute the read-only `args`, and test `until` against that response. Stop at a task deadline; once idle, query fresh context and preview again. Never apply an old token. |
 | `review_then_apply` | Review diff, then apply within existing authorization. |
 | `wait_and_preview` | Pure preview is pending; pass `stdin_json` to the returned `args`, keeping the preview request ID and a bounded deadline. No apply occurred. |
+| `retry_preview` | The preview timed out, lost its connection or hit a temporary busy state. Send `stdin_json` as UTF-8 JSON to the supplied args and keep the preview request ID. |
 | `query_receipt` | Query original receipt; poll pending status within a deadline. |
+| `retry_read` / `poll_resource` | Repeat the supplied read with the same filters. Use the delay and stop at the task deadline. Search results must match the intended generation. |
+| `verify_state` | Check the affected resource against the reviewed change. When args are absent, take the resource from the plan. |
 | `refresh_and_preview` | Read fresh state, then build a new plan preserving concurrent changes. |
 | `inspect_state` | Inspect current state; also query folder/search/settings/startup as relevant. Workspace alone may not establish their state. |
+| `resolve_target` / `inspect_lock` / `inspect_capabilities` | Confirm live IDs, the target's lock state, or the app feature and dependencies. |
 | `read_help` | Execute the supplied help args; newer CLIs target the specific command or nearest known group. Fix input before retrying. |
 | `start_matching_app` | Resolve intended GUI/session within authorization. |
 | `check_access_and_cli_setting` | Resolve access without bypassing restrictions. |
+| `check_cli_and_app_versions` / `check_workspace` | Check the intended GUI installation or workspace instance. |
 | `inspect_error` | Handle the original error code; no generic retry is implied. |
 
 Some manual actions omit `args`. In PowerShell, invoke a supplied array with `$nextArgs = [string[]]$result.data.next_step.args; & $cli @nextArgs`, after interpreting its action and scope.

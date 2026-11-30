@@ -93,6 +93,10 @@ fn item_value(item: &Item) -> Value {
     })
 }
 
+pub(super) fn status(s: &PaneApp, id: PanelId) -> Result<Value, String> {
+    snapshot(s, id, false).map(|(data, _)| data)
+}
+
 pub(super) fn query(s: &PaneApp, id: PanelId) -> Result<Value, String> {
     let (mut data, source) = snapshot(s, id, true)?;
     if let Some(source) = source {
@@ -173,6 +177,41 @@ mod tests {
             details: Default::default(),
             image: None,
         }
+    }
+
+    #[test]
+    fn refresh_status_stays_small_when_folder_listing_exceeds_the_wire_limit() {
+        let root = tempfile::tempdir().unwrap();
+        let id = PanelId::new(1);
+        let mut app = crate::pane::tests::test_state();
+        let panel = app.workspace.panel_mut(id).unwrap();
+        panel.set_folder(Some(root.path().into()));
+        panel.set_list_view(true);
+        app.store.save_workspace(&app.workspace).unwrap();
+        folder::ensure(&mut app, id).unwrap();
+        let source = app.folders.get_mut(&id).unwrap();
+        source.loading = false;
+        let mut directory = root.path().to_path_buf();
+        for _ in 0..4 {
+            directory.push("界".repeat(240));
+        }
+        source.items = (0..1600).map(|index| {
+            let name = format!("{index}.txt");
+            item(&name, directory.join(&name))
+        }).collect();
+        let listing = query(&app, id).unwrap();
+        assert!(serde_json::to_vec(&listing).unwrap().len() > MAX_FRAME);
+
+        let state = Rc::new(RefCell::new(app));
+        let result = super::super::transient::execute(
+            &state,
+            luciddesk_api::Operation::FolderRefresh { pane_id: "1".into() },
+        ).unwrap();
+        assert!(serde_json::to_vec(&result).unwrap().len() < MAX_FRAME / 2);
+        assert_eq!(result["current_path"], json!(root.path()));
+        assert_eq!(result["loading"], true);
+        assert!(result["content_revision"].is_string());
+        assert!(result.get("items").is_none());
     }
 
     #[test]

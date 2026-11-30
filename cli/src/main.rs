@@ -1,4 +1,5 @@
 mod diagnostics;
+mod feedback;
 mod preview_summary;
 mod help;
 mod next_step;
@@ -181,33 +182,42 @@ fn call(client: &mut Option<luciddesk_api::transport::Client>, request: &Request
     diagnostics::trace(request, &response, started.elapsed());
     response
 }
-fn offline_output(args: &[OsString]) -> Option<String> {
+fn offline_output(args: &[OsString]) -> Option<Result<String, String>> {
     let json_count = args.iter().filter(|arg| *arg == "--json").count();
     if json_count > 1 {
         return None; // Let the regular parser report duplicate options.
     }
-    let words: Vec<_> = args.iter().filter(|arg| *arg != "--json").collect();
-    if words == [&OsString::from("schema")] {
-        return Some(include_str!("../../crates/luciddesk-api/protocol.schema.json").into());
+    let words: Vec<_> = args.iter().filter(|arg| *arg != "--json").map(|arg| arg.to_str()).collect();
+    if words == [Some("schema")] {
+        return Some(Ok(include_str!("../../crates/luciddesk-api/protocol.schema.json").into()));
     }
-    if words != [&OsString::from("skill"), &OsString::from("show")] {
-        return None;
-    }
-    Some(if json_count == 1 {
-        let response = Response::success(
-            "offline",
-            serde_json::Value::Null,
-            skill::bundle(),
-        );
+    let envelope = |data| {
+        let response = Response::success("offline", serde_json::Value::Null, data);
         serde_json::to_string(&response).expect("skill serialization")
-    } else {
-        skill::ENTRYPOINT.into()
-    })
+    };
+    match words.as_slice() {
+        [Some("skill"), Some("show")] => Some(Ok(if json_count == 1 {
+            envelope(skill::bundle())
+        } else {
+            skill::ENTRYPOINT.into()
+        })),
+        [Some("skill"), Some("show"), Some("--file"), path @ ..] => Some((|| {
+            let [Some(path)] = path else { return Err("--file requires one bundled skill path".into()); };
+            let (_, content) = skill::FILES.iter().find(|(name, _)| name == path)
+                .ok_or_else(|| format!("Unknown bundled skill file '{path}'"))?;
+            Ok(if json_count == 1 {
+                envelope(serde_json::json!({"name":"luciddesk-control","format":"markdown","path":path,"content":content}))
+            } else {
+                (*content).into()
+            })
+        })()),
+        _ => None,
+    }
 }
 fn main() {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
     let error_help = help::error_args(&args);
-    if let Some(output) = help::output(&args) {
+    if let Some(output) = help::output(&args).or_else(|| offline_output(&args)) {
         match output {
             Ok(text) => println!("{text}"),
             Err(message) => {
@@ -228,10 +238,6 @@ fn main() {
             "luciddesk-cli {} protocol {VERSION}",
             env!("CARGO_PKG_VERSION")
         );
-        return;
-    }
-    if let Some(output) = offline_output(&args) {
-        println!("{output}");
         return;
     }
     let wants_json = args.iter().any(|a| a == "--json");
@@ -278,11 +284,11 @@ mod tests {
         for command in ["--json skill show", "skill --json show"] {
             assert_eq!(offline_output(&args(command)).unwrap(), skill);
         }
-        let response: Response = serde_json::from_str(&skill).unwrap();
+        let response: Response = serde_json::from_str(&skill.unwrap()).unwrap();
         assert!(response.ok);
         assert_eq!(
             response.data.unwrap()["content"],
-            offline_output(&args("skill show")).unwrap()
+            offline_output(&args("skill show")).unwrap().unwrap()
         );
         for command in [
             "schema --json --json",
@@ -292,6 +298,24 @@ mod tests {
         ] {
             assert!(offline_output(&args(command)).is_none());
             assert!(parse(args(command)).is_err());
+        }
+    }
+
+    #[test]
+    fn offline_skill_reads_return_only_the_selected_bundled_file() {
+        let bundle = skill::bundle();
+        for (path, expected) in skill::FILES {
+            let command = format!("skill show --file {path}");
+            let text = offline_output(&args(&command)).unwrap().unwrap();
+            assert_eq!(text, *expected);
+            let json = offline_output(&args(&format!("--json {command}"))).unwrap().unwrap();
+            let data = serde_json::from_str::<Response>(&json).unwrap().data.unwrap();
+            assert_eq!(data["path"], *path);
+            assert_eq!(data["content"], bundle["files"][path]);
+            assert!(data.get("files").is_none());
+        }
+        for command in ["skill show --file --json", "skill show --file ../Cargo.toml"] {
+            assert!(offline_output(&args(command)).unwrap().is_err());
         }
     }
     #[test]

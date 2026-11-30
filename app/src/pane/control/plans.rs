@@ -965,21 +965,33 @@ mod tests {
         }
         state.workspace.reconcile_desktop_items(items);
         let mut snapshot = Snapshot::new();
-        let base = snapshot.respond(&mut state, &request("workspace.get")).context.unwrap();
+        // Shortcuts read status before previewing, without an inventory query.
+        let base = snapshot.respond(&mut state, &request("status")).context.unwrap();
         let mut req = request("plan.preview");
         req.plan = Some(serde_json::from_value(json!({"protocol_version":1,"base":base,"operations":[{"op":"pane.sort","pane_id":"1","sort_column":"size"}]})).unwrap());
         let writes = state.store.change_count();
         let original = state.workspace.clone();
         let deadline = Instant::now() + Duration::from_secs(5);
-        loop {
+        let preview = loop {
             let response = snapshot.respond(&mut state, &req);
-            if response.ok { break; }
+            if response.ok { break response.data.unwrap(); }
             assert_eq!(response.error.unwrap().code, "SORT_METADATA_PENDING");
             assert!(Instant::now() < deadline);
             std::thread::sleep(Duration::from_millis(5));
-        }
+        };
         let next = &snapshot.plans.pending.back().unwrap().workspace().next;
         assert_eq!(ordered_desktop_items(next, PanelId::new(1)).iter().map(|i|i.display_name()).collect::<Vec<_>>(), ["Small.txt","Medium.txt","Large.lnk"]);
+        assert_eq!(preview["changed"], true);
+        assert_eq!(preview["diff"]["before"]["placements"].as_object().unwrap().len(), 3);
+        let inventory = snapshot.respond(&mut state, &request("item.list")).data.unwrap();
+        for item in inventory["items"].as_array().unwrap() {
+            let id = item["id"].as_str().unwrap();
+            let before = &preview["diff"]["before"]["placements"][id];
+            let after = &preview["diff"]["after"]["placements"][id];
+            assert_eq!(before["column"], item["placement"]["column"]);
+            assert!(after["column"].is_u64());
+            assert_ne!(before, after, "{item:?}");
+        }
         assert_eq!(state.workspace, original);
         assert_eq!(state.store.change_count(), writes);
     }

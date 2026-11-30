@@ -16,14 +16,16 @@ For per-pane icon-only mode and icon size, use `pane.update` when `capabilities.
 
 ## Page through a large directory
 
-When `capabilities.folder_pagination` is present, use `folder get --id 1 --limit 100 --json`. Check `available`, `loading` and `error` before reading `items`. Pass `data.page.next_cursor` unchanged to `folder get --id 1 --cursor CURSOR --json` until it is null. `--limit` is an upper bound and long paths can lead to shorter pages. Reuse the same pane and workspace. On `CONFLICT`, start a new first page and discard any partial listing from the previous snapshot. File types come from the loaded snapshot and may be empty. Without paging flags the original full snapshot is returned.
+When `capabilities.folder_pagination` is present, use `folder get --id 1 --limit 100 --json`. Check `available`, `loading` and `error` before reading `items`. Use `continue_folder_listing` args to continue, or pass `data.page.next_cursor` unchanged to `folder get --id 1 --cursor CURSOR --json`. A null cursor ends a ready listing. `--limit` is an upper bound and long paths can produce shorter pages. On `CONFLICT`, discard partial results and start again using the `restart_folder_listing` args or a new first-page query. File types come from the loaded snapshot and may be empty.
+
+When a full listing exceeds the response limit, `start_folder_listing` supplies the first paged query. Check the live pagination capability before following it.
 
 ## Refresh or navigate
 
 - Refresh: preview/apply `folder refresh --id 1 --dry-run --json` once, then poll `folder get` within a deadline until ready and error-free at the intended path.
 - Open a directory: `folder navigate --id 1 --path "C:\Projects\Demo" --dry-run --json`. Use `folder back` / `folder home` to return to history or the mapped directory.
 
-Submit each refresh/navigation action separately. They do not persist navigation history or change the saved root. Loaded entries, loading/error and navigation affect plan conflicts. New builds expose `content_revision`: a process-local snapshot marker, not a file count or durable file version. A rename can invalidate a preview without changing the count. Even a ready snapshot can change between preview and apply when another scan completes. After `CONFLICT`, query again and preview from fresh context within a bounded deadline; an exact receipt retry must not trigger another scan. The app snapshot may lag external filesystem changes.
+Submit each refresh/navigation action separately. Read its `runtime_result` for the path, loading state and content revision. Query the folder for its entries, using pagination for large directories. `content_revision` identifies the loaded snapshot within the process. A rename or completed scan can invalidate a preview without changing the item count. After `CONFLICT`, query again and preview from fresh context within a bounded deadline. The app snapshot may lag external filesystem changes.
 
 ## Search, wait for its generation, then page
 

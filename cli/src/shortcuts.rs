@@ -127,30 +127,26 @@ pub(super) fn operation(
 }
 pub(super) fn run(
     options: &Options,
-    call: impl FnMut(&Request, Duration) -> Response,
-) -> Response {
-    let mut response = execute(options, call);
-    crate::next_step::attach(&mut response, &options.request, options.timeout);
-    crate::preview_summary::attach(&mut response);
-    response
-}
-
-fn execute(
-    options: &Options,
     mut call: impl FnMut(&Request, Duration) -> Response,
 ) -> Response {
+    let finish = |request: &Request, mut response: Response| {
+        crate::next_step::attach(&mut response, request, options.timeout, options.operation.as_ref());
+        crate::preview_summary::attach(&mut response);
+        response
+    };
     let Some(operation) = &options.operation else {
-        return if options.request.command == "plan.apply" {
+        let response = if options.request.command == "plan.apply" {
             submit(&options.request, options.timeout, &mut call)
         } else {
             preview_call(&options.request, options.timeout, &mut call)
         };
+        return finish(&options.request, response);
     };
     let mut query = options.request.clone();
     query.request_id = luciddesk_api::request_id();
     let snapshot = call(&query, options.timeout);
     if !snapshot.ok {
-        return snapshot;
+        return finish(&query, snapshot);
     }
     let context: Context = match snapshot
         .context
@@ -158,11 +154,11 @@ fn execute(
     {
         Some(context) => context,
         None => {
-            return Response::failure(
-                &options.request.request_id,
+            return finish(&query, Response::failure(
+                &query.request_id,
                 "PROTOCOL_MISMATCH",
                 "Status response omitted a valid context",
-            );
+            ));
         }
     };
     let mut preview = options.request.clone();
@@ -175,7 +171,7 @@ fn execute(
     });
     let prepared = preview_call(&preview, options.timeout, &mut call);
     if !prepared.ok || options.dry_run {
-        return prepared;
+        return finish(&preview, prepared);
     }
     let Some(token) = prepared
         .data
@@ -183,26 +179,32 @@ fn execute(
         .and_then(|data| data["plan_token"].as_str())
         .map(str::to_owned)
     else {
-        return Response::failure(
-            &options.request.request_id,
+        return finish(&preview, Response::failure(
+            &preview.request_id,
             "PROTOCOL_MISMATCH",
             "Preview response omitted plan token",
-        );
+        ));
     };
     let mut apply = options.request.clone();
     apply.command = "plan.apply".into();
     apply.token = Some(token.clone());
-    submit(&apply, options.timeout, &mut call)
+    let response = submit(&apply, options.timeout, &mut call);
+    finish(&apply, response)
 }
 
-// Direct and shortcut submissions share the same replay contract, even on timeout.
 fn preview_call(request: &Request, timeout: Duration, call: &mut impl FnMut(&Request, Duration) -> Response) -> Response {
+    if request.command != "plan.preview" {
+        return call(request, timeout);
+    }
     let deadline = std::time::Instant::now() + timeout;
+    let mut last_pending = None;
     loop {
         let remaining = deadline.saturating_duration_since(std::time::Instant::now());
         let response = call(request, remaining);
-        if request.command != "plan.preview" || !response.error.as_ref().is_some_and(|e| e.code == "SORT_METADATA_PENDING") {
-            return response;
+        match response.error.as_ref().map(|error| error.code.as_str()) {
+            Some("SORT_METADATA_PENDING") => {}
+            Some("TIMEOUT") => return last_pending.unwrap_or(response),
+            _ => return response,
         }
         // The transport call itself consumes budget. Preserve the last pending
         // response (and its continuation plan) instead of dispatching after expiry.
@@ -210,9 +212,11 @@ fn preview_call(request: &Request, timeout: Duration, call: &mut impl FnMut(&Req
         if remaining <= Duration::from_millis(50) { return response; }
         std::thread::sleep(Duration::from_millis(50));
         if std::time::Instant::now() >= deadline { return response; }
+        last_pending = Some(response);
     }
 }
 
+// Direct and shortcut submissions share the same replay contract, even on timeout.
 fn submit(
     request: &Request,
     timeout: Duration,
@@ -256,6 +260,78 @@ mod tests {
         assert_eq!(calls, 1);
         assert_eq!(response.error.unwrap().code, "SORT_METADATA_PENDING");
         assert_eq!(response.data.unwrap()["pending_preview"]["plan"]["retained"], true);
+    }
+
+    #[test]
+    fn sort_poll_timeout_keeps_the_original_preview_continuation() {
+        let options = parse_words(&["pane", "sort", "--id", "1", "--sort-column", "size"]);
+        let context = json!({"instance_id":"app","state_version":"1","inventory_version":"1","topology_token":"1"});
+        let mut pending = None;
+        let mut polls = 0;
+        let response = run(&options, |request, _| match request.command.as_str() {
+            "status" => Response::success(&request.request_id, context.clone(), json!({})),
+            "plan.preview" => {
+                polls += 1;
+                let continuation = json!({"plan": request.plan, "request_id": request.request_id});
+                if let Some(original) = &pending {
+                    assert_eq!(original, &continuation);
+                    Response::failure(&request.request_id, "TIMEOUT", "injected timeout")
+                } else {
+                    pending = Some(continuation.clone());
+                    let mut response = Response::failure(&request.request_id, "SORT_METADATA_PENDING", "pending");
+                    response.data = Some(json!({"pending_preview": continuation}));
+                    response
+                }
+            }
+            command => panic!("unexpected command {command}"),
+        });
+        assert_eq!(polls, 2);
+        assert_eq!(response.error.unwrap().code, "SORT_METADATA_PENDING");
+        let data = response.data.unwrap();
+        assert_eq!(data["pending_preview"], pending.unwrap());
+        assert_eq!(data["next_step"]["action"], "wait_and_preview");
+        assert_eq!(data["next_step"]["stdin_json"], data["pending_preview"]["plan"]);
+        assert_eq!(data["next_step"]["args"][5], data["pending_preview"]["request_id"]);
+    }
+
+    #[test]
+    fn shortcut_timeouts_identify_the_stage_and_retry_the_exact_preview() {
+        let options = parse_words(&["pane", "create", "--title", "Work Projects"]);
+        for timed_out_command in ["status", "plan.preview", "plan.apply"] {
+            let context = json!({"instance_id":"app","state_version":"1","inventory_version":"1","topology_token":"1"});
+            let mut failed_request = None;
+            let response = run(&options, |request, _| {
+                assert!(failed_request.is_none(), "no calls should follow a timeout");
+                if request.command == timed_out_command {
+                    failed_request = Some(request.clone());
+                    Response::failure(&request.request_id, "TIMEOUT", "injected timeout")
+                } else {
+                    Response::success(&request.request_id, context.clone(), json!({"plan_token":"reviewed"}))
+                }
+            });
+            assert_eq!(response.exit_code(), 8);
+            let request = failed_request.unwrap();
+            assert_eq!(response.request_id, request.request_id);
+            let data = response.data.unwrap();
+            let step = &data["next_step"];
+            match timed_out_command {
+                "status" => {
+                    assert_eq!(data["cli"]["phase"], "preflight");
+                    assert_eq!(step["action"], "retry_read");
+                }
+                "plan.preview" => {
+                    assert_eq!(data["cli"]["phase"], "preview");
+                    assert_eq!(step["action"], "retry_preview");
+                    assert_eq!(step["args"][5], request.request_id);
+                    assert_eq!(step["stdin_json"], json!(request.plan));
+                }
+                _ => {
+                    assert_eq!(data["cli"]["phase"], "apply");
+                    assert_eq!(step["action"], "query_receipt");
+                    assert_eq!(step["args"][3], request.request_id);
+                }
+            }
+        }
     }
     #[test]
     fn icon_display_flags_validate_types_and_enum() {

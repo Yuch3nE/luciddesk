@@ -105,7 +105,7 @@ pub(super) fn execute(
                     folder::navigate(&mut s, id, Some(path.into()))?;
                 }
             }
-            super::folders::query(&state.borrow(), id)
+            super::folders::status(&state.borrow(), id)
         }
         Operation::FolderRefresh { pane_id } => {
             let id=id(&pane_id)?;
@@ -114,7 +114,7 @@ pub(super) fn execute(
             source.loading=true;
             source.status=None;
             source.refresh();
-            super::folders::query(&s,id)
+            super::folders::status(&s, id)
         }
         Operation::FolderBack { pane_id } => {
             let id = id(&pane_id)?;
@@ -123,7 +123,7 @@ pub(super) fn execute(
                 return Err("folder panel is not open".into());
             }
             folder::navigate(&mut s, id, None)?;
-            super::folders::query(&s, id)
+            super::folders::status(&s, id)
         }
         Operation::FolderHome { pane_id } => {
             let id = id(&pane_id)?;
@@ -132,7 +132,7 @@ pub(super) fn execute(
                 return Err("folder panel is not open".into());
             }
             folder::home(&mut s, id)?;
-            super::folders::query(&s, id)
+            super::folders::status(&s, id)
         }
         other => {
             let (pane, action) = match other {
@@ -154,7 +154,9 @@ pub(super) fn execute(
                     .hwnd()
                     .cast()
             };
-            search::control::execute(hwnd, action)
+            let mut result = search::control::execute(hwnd, action)?;
+            result["pane_id"] = json!(id.get().to_string());
+            Ok(result)
         }
     }
 }
@@ -218,6 +220,7 @@ mod tests {
         )
         .unwrap();
         assert_eq!(result["query"], "CLI transient test");
+        assert_eq!(result["pane_id"], "2");
         assert_eq!(result["busy"], true);
         let generation = result["generation"].clone();
         let same = execute(

@@ -29,6 +29,7 @@ function Receipt-Core($Response) {
     $node = [System.Text.Json.Nodes.JsonNode]::Parse(($Response | ConvertTo-Json -Depth 30 -Compress))
     # CLI continuation metadata is not part of the server's retained receipt.
     if ($node['data']) {
+        $null = $node['data'].AsObject().Remove('cli')
         $null = $node['data'].AsObject().Remove('recovery')
         $null = $node['data'].AsObject().Remove('next_step')
     }

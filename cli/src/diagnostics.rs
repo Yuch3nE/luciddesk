@@ -34,6 +34,12 @@ pub(super) fn error_text(response: &Response) -> String {
         text.push_str(&format!("Request ID: {}\n", single_line(&response.request_id)));
     }
     if let Some(data) = &response.data {
+        if let Some(phase) = data.pointer("/cli/phase").and_then(Value::as_str) {
+            text.push_str(&format!("Phase: {}\n", single_line(phase)));
+        }
+        if let Some(outcome) = data.pointer("/cli/outcome").and_then(Value::as_str) {
+            text.push_str(&format!("Outcome: {}\n", single_line(outcome)));
+        }
         for (field, label) in [("busy", "Busy"), ("next_step", "Next step"), ("recovery", "Recovery")] {
             if let Some(value) = data.get(field) {
                 text.push_str(&format!("{label}: {value}\n"));

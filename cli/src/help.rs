@@ -23,7 +23,7 @@ pub(super) fn error_args(args: &[OsString]) -> Value {
             "--json" | "--dry-run" | "--unassigned" | "--release-items" | "--help" | "-h" => {},
             flag if crate::shortcuts::flag(flag).is_some() || matches!(flag,
                 "--id" | "--pane" | "--data-dir" | "--timeout-ms" | "--protocol-version" |
-                "--input" | "--token" | "--request-id" | "--limit" | "--cursor") => { args.next(); },
+                "--input" | "--token" | "--request-id" | "--limit" | "--cursor" | "--file") => { args.next(); },
             flag if flag.starts_with('-') => break,
             word => words.push(word),
         }
@@ -80,6 +80,7 @@ fn document(topic: &str) -> Result<Value, String> {
         "folder.get" => " --id ID [--limit N] [--cursor CURSOR]",
         "pane.get" | "search.get" | "request.get" => " --id ID",
         "item.list" => " [--pane ID | --unassigned]",
+        "skill.show" => " [--file BUNDLED_PATH]",
         _ if mutation => " [--input FILE|-] [FIELD_FLAGS] [--dry-run]",
         _ if !children.is_empty() => " <command>",
         _ => "",
@@ -98,8 +99,35 @@ fn document(topic: &str) -> Result<Value, String> {
             "ok_means": "request_succeeded_not_necessarily_effect_applied",
             "receipt_status_fields": ["commit_status", "presentation_status", "operation_status"],
             "receipt_lookup_result_path": "data.result",
+            "phase_path": "data.cli.phase",
+            "outcome_path": "data.cli.outcome",
+            "result_pointer_path": "data.cli.result_path",
+            "issue_path": "data.cli.issue",
+            "outcomes": {
+                "read": "Read completed",
+                "preview_ready": "Review the diff and the proposed apply arguments",
+                "pending": "Wait using the next step and a deadline",
+                "applied": "Receipt confirms the effect was handled. Verify the target resource",
+                "unchanged": "Receipt confirms a no-op. Verify the intended state",
+                "partial": "Commit succeeded and an effect failed. Inspect before making further changes",
+                "failed": "Read the issue and next step",
+                "unavailable": "The requested resource has no active source",
+                "superseded": "Later state replaced the requested effect",
+                "rolled_back": "An attempted operation failed and rollback completed",
+                "unknown": "Inspect the original result, receipt or affected resource before retrying"
+            },
+            "pointer_format": "JSON Pointer from the response root. The empty string points to the response itself",
+            "phases": {
+                "input": "CLI rejected local input",
+                "read": "Read-only app request",
+                "preflight": "Shortcut stopped while reading context",
+                "preview": "Validation or preview result",
+                "apply": "Reply or transport outcome for a submission attempt",
+                "receipt": "Lookup of an earlier apply request"
+            },
             "next_step_path": "data.next_step",
             "next_step_args": "argument_array_without_executable; absent_when_manual_action_is_required",
+            "stdin_json": "Serialize once as UTF-8 JSON without BOM, send as stdin, and close stdin",
             "retry_rule": "Never repeat an uncertain mutation with a new request ID; inspect the receipt and current state first.",
             "unknown_fields": "ignore_for_forward_compatibility"
         },
@@ -113,23 +141,37 @@ fn document(topic: &str) -> Result<Value, String> {
         "availability": if topic.is_empty() { "mixed; see command help" } else if offline { "offline" } else { "online" },
         "behavior": if mutation { "Preview then apply; add --dry-run to preview only." } else if topic == "plan.apply" { "Applies changes using a previously previewed token." } else if topic == "plan.preview" { "Preview only; does not save changes." } else if group { "Use help RESOURCE COMMAND for parameters and behavior." } else { "Read-only; does not change the workspace." },
         "commands": children,
-        "options": ["--json: machine-readable output", "--data-dir PATH: assert the running app's directory", "--timeout-ms 1..60000: default 10000", "--protocol-version N: protocol compatibility", "--request-id ID: retain for recovery", "help [RESOURCE [COMMAND]], -h, --help: offline help", "--version: CLI and protocol version", "LUCIDDESK_CLI_TRACE=1: opt-in IPC timing/error JSONL on stderr; use --json for separate machine-readable stdout"],
+        "options": ["--json: machine-readable output", "--data-dir PATH: assert the running app's directory", "--timeout-ms 1..60000: budget per IPC phase, default 10000", "--protocol-version N: protocol compatibility", "--request-id ID: set the direct request ID or the shortcut's apply ID", "help [RESOURCE [COMMAND]], -h, --help: offline help", "--version: CLI and protocol version", "LUCIDDESK_CLI_TRACE=1: opt-in IPC timing/error JSONL on stderr; use --json for separate machine-readable stdout"],
         "notes": []
     });
     doc["command_details"] = json!(children.iter().map(|name| json!({
         "command": name, "summary": topics::summary(&name.replace(' ', ".")),
+        "help_args": (["help"].into_iter().chain(name.split(' ')).chain(["--json"]).collect::<Vec<_>>()),
     })).collect::<Vec<_>>());
-    doc["examples"] = json!(if group && !topic.is_empty() {
-        vec![format!("luciddesk-cli help {}", children[0])]
-    } else { topics::examples(topic, mutation) });
-    // These are controlled examples without quoted/space-containing values,
-    // not a shell parser. Agents can pass the arrays as arguments directly.
-    doc["example_args"] = json!(doc["examples"].as_array().unwrap().iter().map(|example|
-        example.as_str().unwrap().split_whitespace().skip(1).collect::<Vec<_>>()
-    ).collect::<Vec<_>>());
+    let examples = if group && !topic.is_empty() {
+        vec![topics::Example::new("Read the first command's help",
+            ["help"].into_iter().chain(children[0].split(' ')).chain(["--json"]))]
+    } else { topics::examples(topic, mutation) };
+    doc["examples"] = json!(examples.iter().map(topics::Example::command_line).collect::<Vec<_>>());
+    doc["example_args"] = json!(examples.iter().map(|example| &example.args).collect::<Vec<_>>());
+    doc["example_details"] = json!(examples.iter().map(|example| {
+        let mut detail = json!({"purpose":example.purpose,"args":example.args});
+        if let Some(input) = &example.stdin_json { detail["stdin_json"] = input.clone(); }
+        detail
+    }).collect::<Vec<_>>());
     if topic.is_empty() {
         let groups: std::collections::BTreeSet<_> = commands.iter().map(|name| name.split('.').next().unwrap()).collect();
-        doc["groups"] = json!(groups.into_iter().map(|name| json!({"command": name, "summary": topics::summary(name)})).collect::<Vec<_>>());
+        doc["groups"] = json!(groups.into_iter().map(|name| json!({
+            "command": name, "summary": topics::summary(name), "help_args":["help",name,"--json"]
+        })).collect::<Vec<_>>());
+        doc["agent_workflow"] = json!({
+            "discover_args": [["status","--json"],["capabilities","--json"]],
+            "find_panes_args": ["pane","list","--json"],
+            "skill_entrypoint_args": ["skill","show","--file","SKILL.md","--json"],
+            "mutation_preview_flags": ["--dry-run","--json"],
+            "submit_when": "Review the full relevant diff before following review_then_apply args",
+            "verify_when": "Check original receipt status fields and query the affected resource"
+        });
     }
     doc["notes"] = json!(if offline {
         vec!["This command does not connect to the app and works when CLI control is disabled."]
@@ -149,23 +191,26 @@ fn document(topic: &str) -> Result<Value, String> {
         "backup.create" | "backup.export" | "backup.restore" => Some("Single-operation plan. BUSY during preview includes operation_submitted:false and wait_for_idle instructions for pending workspace saves or an active backup; query the suggested status within a deadline, then refresh context and preview again. Apply returns an asynchronous receipt: poll request get until operation_status is terminal. Export never overwrites files. Restore preview validates and freezes the source (maximum 64 MiB); apply saves a rollback backup and rejects concurrent configuration changes. Retain rollback_path; rolled_back means restore failed. Never rerun an uncertain restore with a new request ID."),
         "pane.sort" => Some("One-time sort; defaults to name ascending. Specify --descending true for newest-first modified dates. Keeps arrangement mode; repacks using visible columns. Metadata reads run off the UI thread; previews wait up to --timeout-ms and apply the measured order without rereading files."),
         "pane.update" => Some("list_view, icon_only and icon_size (small/medium/large) affect only the named desktop or folder pane, including inactive tabs; list views retain these preferences without changing their appearance. They do not modify defaults for new panes. Desktop panes: auto_compact=true enables aligned compact packing; align_icons_to_grid=false disables compact packing and preserves free positions. Conflicting true/false is rejected. These two fields affect only the named pane, including in a tab group."),
-        "item.position" => Some("Requires an existing member of an unlocked desktop pane with auto_compact=false. Aligned mode: column/row (0..10000), occupied cells rejected. Free mode: x/y (0..1000000), relative to pane content in DIP, overlap allowed. Do not mix coordinate types. Use item.assign first for another pane; other icons stay in place."),
+        "item.position" => Some("Requires an existing member of a desktop pane with auto_compact=false. Use column/row (0..10000) in aligned mode or content-relative x/y DIPs (0..1000000) in free layout. Occupied cells are rejected in aligned mode. Free layout allows overlap. For another pane, use item.assign first."),
+        "item.assign" => Some("Supply item_ids from item list or workspace get. Use exactly one of pane_id and pane_ref. A pane_ref names a pane created earlier in the same batch plan."),
         "settings.update" => Some("For automatic classification, get desktop pane IDs from pane list. Read values[\"desktop.classification\"] with settings get. It is a JSON string containing the global enabled flag and the complete ordered rules array. Preserve unrelated rules and their priority, use numeric target_panel IDs, and pass the serialized object as the value of desktop.classification in a UTF-8 JSON map. Preview with --dry-run --json before applying."),
         "organize.preview" => Some("Check that capabilities lists organize.preview and the desktop is connected. The response includes move_count, groups, skipped_count and stable skip reasons. It uses the app's current desktop snapshot and returns no apply token."),
-        "folder.get" => Some("If capabilities.folder_pagination is present, use --limit 1..500 to start paging. Continue with --cursor from data.page.next_cursor until it is null. The cursor carries the limit, which --limit can override. On CONFLICT, restart with --limit and no cursor. Paged queries return cached file types and do not request type discovery. Check available, loading and error before reading items."),
+        "folder.get" => Some("If capabilities.folder_pagination is present, use --limit 1..500 to start paging. Check available, loading and error before reading items. Follow continue_folder_listing args or pass data.page.next_cursor unchanged until it is null. On CONFLICT, discard earlier pages and start again. Paged queries return cached file types."),
+        "search.get" => Some("When verifying a search action, match data.generation to the receipt's runtime_result.generation. Wait for busy and replacing to be false, check failed, then read entries. Old entries may remain visible while the result is loading."),
+        "startup.set" => Some("Read startup get first and wait for busy:false. Supply its exact status string as expected_status when editable:true. Verify effective_enabled after the operation completes."),
         _ => None,
     };
     if let Some(detail) = detail { doc["notes"].as_array_mut().unwrap().push(json!(detail)); }
     if topic == "settings.update" {
-        doc["classification_input_example"] = json!({
-            "desktop.classification": json!({
-                "enabled":false,
-                "rules":[{"target_panel":1,"item_type":"file","extensions":["pdf"]}]
-            }).to_string()
-        });
+        doc["classification_input_example"] = topics::classification_example();
     }
     if topic == "plan.preview" {
         doc["input"] = json!("--input FILE|- contains a complete plan with protocol_version, base and operations; UTF-8 without BOM. FILE=- reads stdin.");
+    }
+    let output_fields = topics::output_fields(topic, mutation);
+    if !output_fields.is_empty() {
+        doc["output_fields"] = json!(output_fields.iter().map(|(path, meaning)|
+            json!({"path":path,"meaning":meaning})).collect::<Vec<_>>());
     }
     if !mutation {
         let required = match topic {
@@ -177,6 +222,7 @@ fn document(topic: &str) -> Result<Value, String> {
         let names = match topic {
             "item.list" => vec!["pane", "unassigned"],
             "folder.get" => vec!["id", "limit", "cursor"],
+            "skill.show" => vec!["file"],
             _ => required.clone(),
         };
         doc["fields"] = json!(names.iter().map(|name| json!({
@@ -185,6 +231,7 @@ fn document(topic: &str) -> Result<Value, String> {
                 "unassigned" => json!({"type":"boolean"}),
                 "limit" => json!({"type":"integer","minimum":1,"maximum":luciddesk_api::MAX_FOLDER_PAGE_LIMIT}),
                 "cursor" => json!({"type":"string","minLength":1,"maxLength":luciddesk_api::MAX_FOLDER_CURSOR_LENGTH}),
+                "file" => json!({"type":"string","enum":crate::skill::FILES.iter().map(|(path, _)| path).collect::<Vec<_>>()}),
                 _ => json!({"type":"string"}),
             },
             "required": required.contains(name), "input_only": false,
@@ -290,8 +337,9 @@ fn document(topic: &str) -> Result<Value, String> {
 }
 
 pub(super) fn output(args: &[OsString]) -> Option<Result<String, String>> {
+    let command_index = args.iter().position(|arg| arg != "--json");
     let requested = args.is_empty()
-        || args.first().is_some_and(|a| a == "help")
+        || command_index.is_some_and(|index| args[index] == "help")
         || args.iter().any(|a| a == "--help" || a == "-h");
     if !requested {
         return None;
@@ -304,7 +352,7 @@ pub(super) fn output(args: &[OsString]) -> Option<Result<String, String>> {
             let arg = arg.to_str().ok_or("Help arguments must be valid Unicode")?;
             match arg {
                 "--json" if !json => json = true,
-                "help" if index == 0 && !help => help = true,
+                "help" if Some(index) == command_index && !help => help = true,
                 "--help" | "-h" if !help => help = true,
                 option if option.starts_with('-') => {
                     return Err(format!(
@@ -340,13 +388,21 @@ pub(super) fn output(args: &[OsString]) -> Option<Result<String, String>> {
             ("field_flags", "Field flags"),
             ("options", "Options"),
             ("notes", "Notes"),
-            ("examples", "Examples"),
         ] {
             if let Some(values) = doc[key].as_array().filter(|v| !v.is_empty()) {
                 text.push_str(&format!("\n{label}:\n"));
                 for value in values {
                     text.push_str(&format!("  {}\n", value.as_str().unwrap()));
                 }
+            }
+        }
+        text.push_str("\nExamples (PowerShell):\n");
+        for (command, detail) in doc["examples"].as_array().unwrap().iter()
+            .zip(doc["example_details"].as_array().unwrap())
+        {
+            text.push_str(&format!("  {}\n    {}\n", detail["purpose"].as_str().unwrap(), command.as_str().unwrap()));
+            if let Some(input) = detail.get("stdin_json") {
+                text.push_str(&format!("    Send UTF-8 JSON to stdin: {input}\n"));
             }
         }
         if let Some(input) = doc["input"].as_str() {
@@ -406,17 +462,30 @@ mod tests {
     fn examples_use_their_own_command_and_mutations_preview_by_default() {
         for name in commands() {
             let doc = document(name).unwrap();
-            for example in doc["examples"].as_array().unwrap() {
-                let example = example.as_str().unwrap().strip_prefix("luciddesk-cli ").unwrap();
-                assert!(example.starts_with(&name.replace('.', " ")), "{name}: {example}");
+            for example in doc["example_details"].as_array().unwrap() {
+                let mut example_args: Vec<OsString> = example["args"].as_array().unwrap().iter()
+                    .map(|arg| OsString::from(arg.as_str().unwrap())).collect();
+                assert!(example_args.starts_with(&name.split('.').map(OsString::from).collect::<Vec<_>>()));
                 if luciddesk_api::OPERATIONS.contains(&name) {
-                    assert!(example.contains("--dry-run"), "{example}");
+                    assert!(example_args.iter().any(|arg| arg == "--dry-run"), "{example}");
                 }
-                // File examples require user-provided JSON; parse all flag-only
-                // online examples without connecting or executing anything.
-                if !example.contains("--input") && doc["availability"] == "online" {
-                    assert!(crate::parse(args(example)).is_ok(), "{example}");
+                if doc["availability"] == "offline" {
+                    assert!(crate::offline_output(&example_args).unwrap().is_ok(), "{example}");
+                    continue;
                 }
+                let parsed = if let Some(input) = example.get("stdin_json") {
+                    let index = example_args.iter().position(|arg| arg == "--input").unwrap() + 1;
+                    assert_eq!(example_args[index], "-");
+                    let path = std::env::temp_dir().join(format!("luciddesk-help-{}.json", luciddesk_api::request_id()));
+                    std::fs::write(&path, serde_json::to_vec(input).unwrap()).unwrap();
+                    example_args[index] = path.clone().into_os_string();
+                    let parsed = crate::parse(example_args);
+                    std::fs::remove_file(path).unwrap();
+                    parsed
+                } else {
+                    crate::parse(example_args)
+                };
+                assert!(parsed.is_ok(), "{example}: {}", parsed.err().unwrap_or_default());
             }
         }
     }
@@ -459,9 +528,8 @@ mod tests {
             let shortcut = luciddesk_api::OPERATIONS.contains(&name);
             assert_eq!(doc["supports_dry_run"], shortcut);
             assert_eq!(doc["mutates_workspace"], shortcut || name == "plan.apply");
-            for (example, args) in doc["examples"].as_array().unwrap().iter().zip(doc["example_args"].as_array().unwrap()) {
-                let joined = args.as_array().unwrap().iter().map(|v| v.as_str().unwrap()).collect::<Vec<_>>().join(" ");
-                assert_eq!(example, &json!(format!("luciddesk-cli {joined}")));
+            for (example, args) in doc["example_details"].as_array().unwrap().iter().zip(doc["example_args"].as_array().unwrap()) {
+                assert_eq!(&example["args"], args);
             }
         }
         let snap = document("pane.snap").unwrap();
@@ -471,6 +539,9 @@ mod tests {
         assert_eq!(document("pane.create").unwrap()["required_fields"], json!(["title"]));
         assert_eq!(document("request.get").unwrap()["required_fields"], json!(["id"]));
         assert_eq!(document("plan.preview").unwrap()["default_effect"], "preview");
+        let query = document("search.query").unwrap();
+        assert_eq!(query["example_args"][0][5], r#"ext:pdf "quarterly report""#);
+        assert!(query["examples"][0].as_str().unwrap().contains(r#"'ext:pdf "quarterly report"'"#));
     }
     #[test]
     fn help_aliases_are_offline_and_json_is_an_envelope() {
@@ -478,9 +549,9 @@ mod tests {
         for command in ["pane snap --help", "pane snap -h", "--help pane snap"] {
             assert_eq!(output(&args(command)).unwrap().unwrap(), expected);
         }
-        let json: Value =
-            serde_json::from_str(&output(&args("help pane snap --json")).unwrap().unwrap())
-                .unwrap();
+        let json_help = output(&args("help pane snap --json")).unwrap().unwrap();
+        assert_eq!(output(&args("--json help pane snap")).unwrap().unwrap(), json_help);
+        let json: Value = serde_json::from_str(&json_help).unwrap();
         assert_eq!(json["ok"], true);
         assert_eq!(json["data"]["topic"], "pane.snap");
         assert!(output(&args("pane snap --id 1")).is_none());
@@ -491,6 +562,7 @@ mod tests {
             "help nonsense",
             "help pane nonsense",
             "help --json --json",
+            "--json help --json",
             "pane snap --help --input -",
             "help --help",
         ] {

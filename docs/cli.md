@@ -111,6 +111,8 @@ CLI 与主程序继续使用同一发布版本，帮助标题显示 CLI 版本�
 | `default_effect` | `read`、`preview`、`apply`、`preview_then_apply` 或 `group` |
 | `fields`、`required_fields` | 字段名、参数别名、取值 schema、必填项与是否只能通过 JSON 输入；创建命令的 `ref` 默认由 CLI 填充 |
 | `example_args` | 可直接传给可执行文件的参数数组；与 `examples` 文本对应，仍需替换示例 ID 和路径 |
+| `example_details` | 每个示例的 `purpose`、`args` 和可选 `stdin_json`。将后者序列化为无 BOM 的 UTF-8 JSON，再写入并关闭标准输入 |
+| `output_fields`、`agent_workflow` | 重要响应字段的 JSON Pointer，以及总览中的发现、预览和验证入口 |
 | `schema_args` | 获取完整协议的参数；`operation_schema` 与字段中的引用按该协议解析 |
 
 字段只描述当前 CLI 的语法，不保证运行中的应用支持该操作。Agent 应先读取帮助，再查询 `capabilities` 与工作区；修改后核对回执和最终状态。
@@ -123,6 +125,19 @@ CLI 与主程序继续使用同一发布版本，帮助标题显示 CLI 版本�
 
 CLI 主要面向 Agent。调用时应始终显式传 `--json`，按 JSON 字段处理结果，不解析普通提示或错误消息文本。`help --json` 的 `output_contract` 描述输出约定；新增字段应按向前兼容原则处理。
 
+`data.cli.phase` 显示结果来自 `input`（本地输入检查）、`read`（读取）、`preflight`（快捷命令读取上下文）、`preview`（预览）、`apply`（提交尝试）还是 `receipt`（回执查询）。`preflight` 和 `preview` 失败时修改尚未提交。`apply` 超时需要按原 ID 查回执。`receipt` 的原始结果位于 `data.result`。
+
+`data.cli.outcome` 汇总调用结果。通过 `data.cli.result_path` 可以定位原始信封（当前信封用空 JSON Pointer，回执通常用 `/data/result`）。问题会附上 `data.cli.issue.code` 和 `data.cli.issue.path`，后者指向原始错误或状态值。以部分生效的回执为例，外层命令可以返回退出码 0，`outcome` 为 `partial`，详情位于 `issue.path` 指向的展示错误。
+
+| `outcome` | 判断 |
+| --- | --- |
+| `read` / `preview_ready` | 查询完成或已有可审阅的预览 |
+| `pending` | 预览、回执或资源仍在等待，按 `next_step` 有限轮询 |
+| `applied` / `unchanged` | 已处理效果或无变化，核对目标资源。搜索、文件夹刷新后的内容仍可能在加载 |
+| `partial` / `rolled_back` | 已保存但效果失败，或操作失败并完成回滚。查看原始状态 |
+| `failed` / `unavailable` / `superseded` | 失败、资源不可用，或效果已被后续变更覆盖 |
+| `unknown` | 当前证据不足，先用原请求查回执或读取目标状态 |
+
 需要后续操作时，CLI 在 `data.next_step` 提供指引（普通查询或已生效结果可能没有此字段）：
 
 | `action` | 含义 |
@@ -130,11 +145,18 @@ CLI 主要面向 Agent。调用时应始终显式传 `--json`，按 JSON 字段�
 | `wait_for_idle` | 预览未提交操作；按 `args` 只读查询，等待 `until` 条件满足后重新查询上下文并预览，不应用旧 token |
 | `review_then_apply` | 预览未执行；核对 diff 后，可使用 `args` 提交 |
 | `query_receipt` | 提交结果不确定或仍等待生效；使用 `args` 查询原请求回执 |
+| `retry_read` / `poll_resource` | 使用原筛选条件、目录和分页参数重复只读查询。搜索需核对预期查询代次 |
+| `verify_state` | 查询目标并核对预期结果。缺少 `args` 时从已审阅的计划确定查询对象 |
+| `wait_and_preview` / `retry_preview` | 预览仍在等待元数据或预览调用超时；使用 `args` 和 `stdin_json` 继续原预览 |
 | `refresh_and_preview` | 工作区冲突或计划过期；先按 `args` 读取工作区，再重新生成计划 |
 | `inspect_state` | 回执未知、展示失败或已被覆盖；先检查当前工作区，不能直接重复修改 |
+| `resolve_target` / `inspect_lock` / `inspect_capabilities` | 重新读取资源 ID，检查面板锁定或所需功能及依赖 |
 | `read_help` | 参数错误；按 `args` 读取结构化帮助 |
 | `restart_folder_listing` | 文件夹快照已变化；按 `args` 从第一页重新读取 |
+| `start_folder_listing` | 完整文件列表超过响应上限，按 `args` 改用分页查询 |
+| `continue_folder_listing` | 按 `args` 读取同一快照的下一页 |
 | `start_matching_app` / `check_access_and_cli_setting` | 需要启动匹配主程序，或检查访问权限和 CLI 开关 |
+| `check_cli_and_app_versions` / `check_workspace` | 核对 CLI 与主程序的版本，或确认连接到预期工作区 |
 | `inspect_error` | 检查原始错误码及具体条件后决定下一步 |
 
 `args` 是不含可执行文件的参数数组，可直接传给进程调用接口，无需拼接 shell 字符串；在线指引保留数据目录、协议版本和超时设置。没有 `args` 时需要人工或环境处理。`automatic_retry:false` 表示不能仅根据这条指引自动重试原修改；允许执行只读的回执查询。预览的提交参数含新的固定请求 ID，若提交不确定，应保留整组参数，不能再次生成 ID 重复提交。
@@ -314,6 +336,8 @@ $retryArgs = [string[]]$result.data.recovery.retry_args
 
 应用的并发上下文包含当前文件夹导航历史与搜索代次/加载状态；GUI 操作、后台目录扫描或搜索完成都可能在读取上下文后使预览或应用返回明确的 `CONFLICT`。此时重新查询并检查新预览；快捷命令不会自动重试冲突。提交超时或 `RESULT_UNKNOWN` 则应先核对原请求与实际状态，不能当作冲突直接重新提交。重试必须沿用原 request ID，避免返回/刷新/分页重复执行。`runtime_result` 是操作处理后的即时状态，最新结果仍通过查询取得。
 
+文件夹刷新和导航的 `runtime_result` 返回目录路径、加载状态和内容修订号等元数据。要读取文件列表，可用 `folder get --id ID --limit 100 --json` 分页查询。
+
 
 ### 数据库设置
 
@@ -389,7 +413,7 @@ Agent 可以先使用 `--dry-run --json` 查看差异，再按既有用户授权
 
 ## 获取配套 Skill
 
-`luciddesk-cli skill show --json` 离线返回完整技能包：`data.files` 为相对路径到 UTF-8 内容的映射，`bundle_version:1`，入口为 `SKILL.md`。安装时保存全部文件并保留 `references/` 目录，拒绝越出技能目录的路径。兼容字段 `data.content` 和纯文本 `skill show` 仅返回入口。包内提供完整 `skills/luciddesk-control/`，可整体复制到 Agent 配置的技能目录，已有同名文件时请先比较内容。入口按任务链接 references，运行任务时只读取所需文件；不要把安装导出的全部内容每次都加载进上下文。CLI、Skill 和协议 schema 随普通 ZIP、便携包及安装包分发；不自动更改 PATH 或 Agent 设置。
+`luciddesk-cli skill show --json` 离线返回完整技能包，`data.files` 为相对路径到 UTF-8 内容的映射，入口为 `SKILL.md`。安装时可复制发行包内完整的 `skills/luciddesk-control/`，并保留 `references/` 目录。执行任务时，可用 `skill show --file SKILL.md --json` 或 `skill show --file references/plans-and-recovery.md --json` 读取单个文件的 `data.content`。`help skill show --json` 列出可读的内嵌路径。纯文本 `skill show` 返回入口 Markdown。
 
 
 ### 桌面呈现确认与重启恢复

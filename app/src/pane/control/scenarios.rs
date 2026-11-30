@@ -259,6 +259,11 @@ fn skill_folder_defaults_navigation_and_removal_workflow() {
                 .unwrap()
                 .contains(&json!("type"))
         );
+        let refreshed = client.change(json!([{"op":"folder.refresh","pane_id":pane}]));
+        let status = &refreshed.data.as_ref().unwrap()["runtime_result"];
+        assert_eq!(status["current_path"], folder["current_path"]);
+        assert_eq!(status["loading"], true);
+        assert!(status.get("items").is_none());
         client
             .change(json!([{"op":"folder.navigate","pane_id":pane,"path":fixture.join("child")} ]));
         let child = client.query("folder.get", json!({"id":pane})).data.unwrap();

@@ -107,6 +107,9 @@ impl Snapshot {
             request.command.as_str(),
             "plan.preview" | "plan.apply" | "request.get"
         ) {
+            if request.command == "plan.preview" {
+                self.visit_items_with_ids(&state.workspace, |_, _| {});
+            }
             return self.plans.handle(state, &base, &self.item_ids, request, &monitors);
         }
         let data = match request.command.as_str() {
@@ -187,6 +190,24 @@ impl Snapshot {
         Response::success(&request.request_id, context, data)
     }
 
+    fn visit_items_with_ids(
+        &mut self,
+        workspace: &Workspace,
+        mut visit: impl FnMut(&DesktopItem, &str),
+    ) {
+        let mut live = std::collections::HashSet::with_capacity(workspace.desktop_items().len());
+        for item in workspace.desktop_items() {
+            let key = item.identity().persistent_key();
+            live.insert(key.clone());
+            let id = self.item_ids.entry(key).or_insert_with(|| {
+                self.next_item += 1;
+                format!("{}-item-{}", self.instance, self.next_item)
+            });
+            visit(item, id);
+        }
+        self.item_ids.retain(|key, _| live.contains(key));
+    }
+
     fn item_values(
         &mut self,
         workspace: &Workspace,
@@ -195,16 +216,8 @@ impl Snapshot {
     ) -> Vec<serde_json::Value> {
         use luciddesk_core::DesktopPlacement;
 
-        let mut live = std::collections::HashSet::with_capacity(workspace.desktop_items().len());
         let mut values = Vec::new();
-        for item in workspace.desktop_items() {
-            let key = item.identity().persistent_key();
-            live.insert(key.clone());
-            // Allocate IDs in inventory order even for filtered-out items.
-            let id = self.item_ids.entry(key).or_insert_with(|| {
-                self.next_item += 1;
-                format!("{}-item-{}", self.instance, self.next_item)
-            });
+        self.visit_items_with_ids(workspace, |item, id| {
             let placement = match item.placement() {
                 DesktopPlacement::Pane { pane_id, position } if !unassigned && pane.is_none_or(|requested| requested == *pane_id) => json!({
                     "kind": "pane", "pane_id": pane_id.get().to_string(),
@@ -212,12 +225,11 @@ impl Snapshot {
                     "position_dip": item.pane_position().map(|p| json!({"x": p.x, "y": p.y})),
                 }),
                 DesktopPlacement::FreeDesktop { .. } if pane.is_none() => json!({"kind": "desktop"}),
-                _ => continue,
+                _ => return,
             };
             values.push(json!({"id": id, "display_name": item.display_name(),
                 "path": item.identity().file_system_path(), "placement": placement}));
-        }
-        self.item_ids.retain(|key, _| live.contains(key));
+        });
         values
     }
 }
