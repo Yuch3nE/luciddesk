@@ -4,56 +4,50 @@
 
 [简体中文](PRIVACY.md) · English
 
-Last updated: October 24, 2026. Maintainer: Yuchen95.
+Last updated: November 30, 2026 · Maintainer: Yuchen95
 
-This policy describes data handling by the current official installer, standard ZIP and portable editions of LucidDesk. Third-party modified builds may behave differently.
+This Privacy Policy explains how LucidDesk reads, stores, and handles your data. It applies to the official installer, standard ZIP, and portable builds (as well as MSI / MSIX packages built from the official source). Third-party modified builds may behave differently.
 
-## Local data
+## 1. Data stored locally
 
-LucidDesk does not require an account. It currently includes no advertising, usage analytics or automatic crash-report uploads. Desktop organization, folder browsing and layout storage primarily take place on your computer.
+LucidDesk **requires no account, contains no ads or usage analytics, and never uploads crash reports automatically**. Desktop organization, folder browsing, and layout saving all happen locally on your computer.
 
-To provide its features, the application reads or stores:
+To provide its features, the app reads or stores the following information on your device:
 
 | Information | Purpose |
 | --- | --- |
-| Language, appearance, shortcuts and external tool paths | Save preferences |
-| Panel names, positions, layouts, folder paths, desktop item identities and path references | Restore the workspace |
-| File names, properties, icons and content needed for previews | Browse, search and display files |
-| Windows, application and desktop connection diagnostics | Troubleshooting; you choose whether to copy or share them |
-| Configuration and layout backups | Restore settings and layouts; referenced original files are not included |
+| Interface language, theme, materials, shortcuts, and external tool paths | Remember your preferences |
+| Panel names, positions, sizes, folder paths, and desktop icon grouping | Restore your desktop panels and layout |
+| File names, attributes, thumbnails, and icons | Browse, search, and display files |
+| Windows version, app version, and desktop connection diagnostics | Troubleshooting; exported only if you choose to copy or share them |
+| Settings and panel layout backups | Restore configuration and layouts (original files are not included) |
 
-Settings and workspace data normally reside in `%LOCALAPPDATA%\LucidDesk`. Portable builds use `data` next to the program; environment variables can select a different data directory. See the [backup guide](https://luciddesk.bbkingdom365.com/guide/#backup). These files and backups may contain personal file paths. LucidDesk does not automatically upload them to the maintainer.
+- **Where data is stored:** Installed and standard ZIP builds store data in `%LOCALAPPDATA%\LucidDesk` by default. Portable builds store data in the `data` folder beside the app (you can also override the location with the `LUCIDDESK_DATA_DIR` environment variable). See the [user manual](docs/usage.en.md#backup-and-restore) for backup details. These files and backups may contain local file paths, and they are never uploaded automatically to the maintainer.
+- **How files are handled:** Desktop panels and automatic classification store icon grouping references only and never move your original files on disk. Real files are modified only when you explicitly delete, rename, cut, paste, or drop/paste files into a folder panel.
+- **Sign-in startup entries:** When you turn on **Settings → General → Start at sign-in** in the installer or portable build, LucidDesk writes its executable path and startup arguments under `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Run` and removes its entry when turned off. The app reads Windows `StartupApproved\Run` status to detect whether Windows disabled startup, without modifying Windows disable records. Uninstalling the installer build removes its startup entry for the current user; turn off **Start at sign-in** before deleting or moving a portable folder. In MSIX builds, sign-in startup is managed natively by Windows without writing to the `Run` registry key.
 
-Organizing desktop panels stores references without moving original files. Explicit file operations such as delete, rename, cut, paste and folder operations affect actual files.
+## 2. Network access and third-party tools
 
-Enabling login startup in the standard installer or portable edition registers the executable path and startup arguments under `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Run`. Disabling it removes the registration belonging to the current executable. The app only reads Windows `StartupApproved\Run` status and does not change Windows disable records. These details stay on the device. Uninstall removes the current installation's registration for the current user; disable startup before manually deleting or moving a portable copy.
+- **Software updates:** **Automatically check for updates** is on by default and can be turned off anytime in **Settings → About**. When enabled, LucidDesk checks on startup and every 24 hours, or when you click **Check for updates**. Checks read `version.json` from the latest official GitHub release over HTTPS (falling back to the GitHub Releases API if that file is missing), sending a `User-Agent` containing the app name and version. No settings, layouts, search terms, or personal files are sent, and versions are compared locally. When you click **Download and update**, LucidDesk downloads the signed manifest and matching package from GitHub over HTTPS, verifies the signature locally, and asks for confirmation before closing, installing, and restarting.
+- **External links:** Clicking **Open update page** or other web links opens your default browser, which is governed by that website’s and your browser’s privacy settings. See the [GitHub Privacy Statement](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement) for how GitHub processes web requests.
+- **Search and preview tools:** When you enable Everything search or PowerToys Peek / QuickLook preview, LucidDesk sends your search query or selected file path to that local tool, which handles it under its own settings. Windows File Explorer, third-party context-menu extensions, network shares, and cloud-synced folders are likewise governed by their own policies. Installs or updates via Microsoft Store are subject to the [Microsoft Privacy Statement](https://privacy.microsoft.com/privacystatement).
 
-The MSIX edition uses Windows StartupTask to manage login startup for its package, identified by both package identity and the regular `msix` marker beside the executable. State queries and changes stay on the device, do not create an unpackaged Run registration, and are not uploaded. Windows manages the package startup registration and its removal during uninstall.
+## 3. Command line (CLI) and external AI agents
 
-## Network access and third-party features
+- `luciddesk-cli.exe` communicates only locally with the running LucidDesk app to read panels, file names, paths, and settings, or to perform organization and backup actions you request.
+- LucidDesk **does not include any built-in AI model or chat service**. If you connect an external AI agent, that agent may send queried panel names, file names, paths, or layout details to its provider according to the agent’s own configuration and privacy policy. Setting up or exporting the bundled agent skill does not connect to any service or authorize desktop changes.
+- Turning off **Allow CLI and Agent control** in **Settings → General → Automation** blocks any subsequent CLI or agent access immediately, though it cannot undo completed actions or retrieve data already sent to an external agent. Backups created or exported via CLI may include local paths—review them before sharing.
 
-Automatic update checks are enabled by default and can be disabled in **Settings → About**. While enabled, LucidDesk checks at startup and every 24 hours. You can also click **Check for updates** manually. These checks read version.json from the latest GitHub release over HTTPS and fall back to the GitHub Releases API if that file is missing. Its User-Agent includes the application name and version. GitHub and network services may process your IP address, request time and request information. The request does not transmit your workspace, configuration, search terms or personal file contents. Versions are compared locally. Selecting **Download and update** requests the signed manifest and matching package from GitHub over HTTPS. LucidDesk verifies them locally and asks before closing, installing and restarting.
+## 4. Diagnostics and information you share
 
-Opening the update page or another external link uses your browser. The destination website and browser settings govern that visit. See the [GitHub Privacy Statement](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement).
+- Diagnostics and debug logs stay on your device. By default, LucidDesk writes essential local error logs and keeps a bounded history for the current session. Raising the log level or enabling tracing captures more detail, and crash or error logs may include local paths or stack details. **LucidDesk never sends logs or crash reports automatically.**
+- Information you copy with **Settings → About → Copy diagnostics** or post to public GitHub Issues—such as logs, screenshots, or config files—becomes visible to others. **Before sharing publicly, remove your Windows username, personal file paths, sensitive file names, and anything else you want to keep private.**
 
-If you enable Everything search or Peek/QuickLook previews, LucidDesk passes search terms or file paths to the selected local tool, which processes them under its own settings. Windows Shell, third-party menu extensions, network folders and cloud-synced files may also involve their respective services. This policy does not replace their policies. Installation and updates through Microsoft Store are subject to the [Microsoft Privacy Statement](https://privacy.microsoft.com/privacystatement).
+## 5. Retention and deletion
 
-## CLI and external agents
+- You control your local settings, workspace layouts, and backups. Automatic backups keep the latest 10 snapshots by default (adjustable in **Settings → Backup & restore**); manual backups and exported copies remain yours to manage. To delete all local data, exit LucidDesk (back up anything you need first) and delete its data folder.
+- **Uninstalling:** The EXE uninstaller keeps your configuration by default; uncheck **Keep user settings** to remove the current account’s default data folder (`%LOCALAPPDATA%\LucidDesk`). The MSI uninstaller always keeps user settings—delete `%LOCALAPPDATA%\LucidDesk` manually if you want a full cleanup. Custom data folders, portable `data` directories, other user accounts’ data, and manually exported backups must be removed manually. Windows application history, system caches, and data held by third-party services are not removed by the LucidDesk uninstaller.
 
-The CLI communicates locally with the running LucidDesk app. It can read panels, file names, paths and settings, and perform organization tasks you request. LucidDesk does not include an AI chat service. Your external agent may send queried information to its service provider, depending on that agent's settings and privacy policy. Installing the Skill does not automatically connect to a service or authorize desktop changes.
+## 6. Contact and changes
 
-Disabling command-line control rejects subsequent online access, but does not undo submitted operations or retrieve information already shared with an agent. CLI backup, export and restore commands use local backup files. Those files may contain private paths; review them before sharing or uploading them.
-
-## Diagnostics and information you share
-
-Diagnostics and debugging information are handled locally. The app may write local error logs by default and retains a bounded recent history for the current run; higher log levels or explicit tracing capture more detail. Rust panic records may contain source locations, backtraces and personal paths from the original error. LucidDesk does not automatically send these logs to the maintainer. Diagnostics, screenshots, logs or settings that you post to GitHub issues may be public. Remove usernames, personal paths, sensitive file names and other information you do not want to disclose before sharing.
-
-## Retention and deletion
-
-You control local settings and workspace data. Automatic backups retain the latest 10 snapshots by default; you can change this in settings. Manual backups and exported copies remain under your control. After closing LucidDesk, you may delete its data directory to remove local settings. Back up anything you want to keep first.
-
-EXE uninstall keeps settings by default; unchecking **Keep user settings** removes the current account's default data directory. MSI uninstall always preserves user settings. To remove them, delete `%LOCALAPPDATA%\LucidDesk` manually. Custom directories, portable data, other accounts' data and manually exported backups require separate removal. Windows application history, caches and backup records, and data held by third-party services, are not collectively removed by the LucidDesk uninstaller.
-
-## Contact and changes
-
-Contact the maintainer through [project issues](https://github.com/Yuch3nE/luciddesk/issues) with questions about this policy. Do not include sensitive personal information in public discussions. This policy is updated to reflect application changes; the latest text and revision history are maintained in this repository.
+If you have questions about this policy, please open an issue on [GitHub Issues](https://github.com/Yuch3nE/luciddesk/issues)—do not include sensitive personal data in public threads. This policy is updated alongside product changes, with the latest text and revision history maintained in this repository.

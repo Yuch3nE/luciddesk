@@ -2,26 +2,32 @@
 
 [简体中文](CONTRIBUTING.md) · English
 
-Bug reports, feature proposals, translations, and code contributions are welcome. Check existing [issues](https://github.com/Yuch3nE/luciddesk/issues) and [pull requests](https://github.com/Yuch3nE/luciddesk/pulls) before starting. For usage questions, consult the [user guide](docs/usage.md); for code changes, start with the [development documentation](docs/development/README.md). The linked detailed guides are currently in Chinese.
+Contributions to LucidDesk are welcome—whether through bug reports, feature proposals, UI translations, documentation improvements, or pull requests. Please search existing [issues](https://github.com/Yuch3nE/luciddesk/issues) and [pull requests](https://github.com/Yuch3nE/luciddesk/pulls) first to avoid duplicate work. For usage questions, see the [user manual](docs/usage.en.md); for codebase internals, start with the [development documentation](docs/development/README.md) (detailed developer guides are currently in Chinese).
 
-## Reports and proposals
+## 1. Reporting bugs and proposing features
 
-A useful bug report lets another contributor reproduce the problem. Include:
+### Bug reports
+To help maintainers and contributors reproduce the issue quickly, please include:
+- **Environment:** Windows build number (from `winver`), LucidDesk version, and package type (installer, standard ZIP, portable ZIP, or MSIX).
+- **Steps to reproduce:** Minimal reproduction steps, expected vs. actual behavior, and whether the issue occurs consistently.
+- **Evidence:** Complete error messages and screenshots where helpful. For visual issues, include monitor layout, DPI scaling, app theme, and window material.
+- **Related context:** For search, preview, or context-menu issues, list Everything / preview tool versions or third-party Shell extensions; for upgrade issues, include both versions and the installation method.
 
-- **Environment:** Windows build number, LucidDesk version, and distribution type: installer, standard ZIP, portable ZIP, or MSIX.
-- **Steps:** a minimal reproduction, expected and actual behavior, and whether the issue occurs consistently.
-- **Evidence:** complete error messages and relevant screenshots. For visual issues, include monitor layout, DPI, theme, and material.
-- **Related conditions:** external programs or Shell extensions involved in search, preview, or menus. For upgrade issues, include both versions and the installation method.
+Use **Settings → About → Copy diagnostics** to gather environment details. For crash or data issues, share minimal reproducible test data and sanitized logs—**never upload private workspace databases, configs containing personal paths, unredacted crash dumps, sensitive screenshots, or credentials** (see the [Privacy Policy](PRIVACY.en.md)).
 
-**Settings → About → Copy diagnostics** provides environment details; review them before sharing. For data or crash issues, prefer reproducible test data and relevant logs. Do not upload complete private workspace databases, configuration containing personal paths, unredacted dumps, sensitive screenshots, or credentials. See the [privacy policy](PRIVACY.en.md).
+### Feature proposals
+Describe the real-world workflow, what feels difficult today, and the behavior you want. For larger features, architectural changes, or data-compatibility changes, open an issue to discuss scope first. Small bug fixes, translation refinements, and documentation improvements can go straight into a pull request.
 
-For feature requests, describe the use case, the difficulty with the current workflow, and the desired behavior. Discuss larger features, architecture changes, or compatibility changes in an issue first. Small fixes and documentation improvements can go directly into a PR.
+## 2. Translations and documentation
 
-## Prepare the development environment
+- **Interface localization:** UI strings live in `app/locales/` as Fluent `.ftl` files across 7 languages. Before editing or adding strings, review the [localization guide](docs/development/localization.md) (Chinese) and keep message keys, placeholders, and terminology consistent.
+- **Documentation:** User-facing guides live in the repository root and `docs/`; developer notes live in `docs/development/`. When updating docs, verify commands, file paths, and local links against the actual implementation.
 
-Use Windows x64, PowerShell 7, rustup, Visual Studio C++ Build Tools, and the Windows SDK. `rust-toolchain.toml` specifies the Rust version; the repository script selects the Windows build environment. See the [build guide](docs/development/build.md) for full requirements.
+## 3. Setting up a development environment
 
-Clone the repository, then run the build commands from its root:
+Building and testing require **Windows x64**, **PowerShell 7 (`pwsh`)**, `rustup`, Visual Studio C++ Build Tools, and the Windows SDK. `rust-toolchain.toml` pins the Rust version, and the repository script selects the Windows MSVC toolchain and SDK. See the [build guide](docs/development/build.md) for complete setup details.
+
+Clone the repository and build from the root directory:
 
 ```powershell
 git clone https://github.com/Yuch3nE/luciddesk.git
@@ -30,7 +36,7 @@ cd luciddesk
 cargo build -p luciddesk -p luciddesk-explorer --locked
 ```
 
-After a successful build, exit any running LucidDesk instance and start the development build with a separate data directory:
+After a successful build, exit any running LucidDesk instance and launch the development build with an isolated data directory so it does not overwrite your personal desktop layout:
 
 ```powershell
 $previousDataDirectory = $env:LUCIDDESK_DATA_DIR
@@ -42,59 +48,63 @@ try {
 }
 ```
 
-This command waits for the application to exit before restoring the terminal's previous environment variable. A separate data directory isolates configuration, but not Explorer or real file operations. A second launch may still activate the existing instance; data isolation does not enable independent application instances.
+> [!IMPORTANT]
+> - This script waits for the debug app to exit before restoring your terminal’s environment variable. `LUCIDDESK_DATA_DIR` isolates settings and the workspace database only—**it does not isolate Windows Explorer or real file operations**, and launching a second copy still activates the existing instance.
+> - `luciddesk.exe` and `luciddesk_explorer.dll` must come from the same build and sit in the same folder.
+> - Native desktop tests interact with your live Explorer session. Run them in an environment where interruption is safe, back up any layouts or files you care about beforehand, and restore state afterward.
 
-Keep the EXE and `luciddesk_explorer.dll` from the same build in the same directory. Native desktop tests affect the real Explorer session, so use an environment where interruption is acceptable. Check files, layouts, and running instances before testing, then restore any state that needs to be preserved.
+## 4. Finding your way in the codebase
 
-## Find the relevant implementation
-
-| Change | Read first |
+| Area of change | Read first |
 | --- | --- |
-| Module or process coordination | [Architecture](docs/development/architecture.md), [directory structure](docs/development/structure.md) |
-| Native handles, COM, or shutdown | [Rust API and resource lifetimes](docs/development/rust-api-review.md) |
-| Configuration, databases, or recovery | [Configuration and workspace storage](docs/development/storage.md) |
-| Translation, languages, or fonts | [Localization](docs/development/localization.md) |
-| UI, materials, or rendering | [Settings components](docs/development/settings-components.md), [rendering](docs/development/rendering.md) |
+| Module boundaries, IPC, and process lifecycle | [Architecture](docs/development/architecture.md), [directory structure](docs/development/structure.md) |
+| Win32 handles, COM apartments, and shutdown | [Rust API and resource lifetimes](docs/development/rust-api-review.md) |
+| Settings storage, SQLite migrations, and backups | [Configuration and workspace storage](docs/development/storage.md) |
+| Translations, language switching, and fonts | [Localization](docs/development/localization.md) |
+| Settings UI components, materials, and Direct2D rendering | [Settings components](docs/development/settings-components.md), [rendering](docs/development/rendering.md) |
 
-Follow nearby code conventions and the owning module's validation rules. Update generated bindings through their generator rather than editing generated output. Keep diagnostic and production artifacts in their respective output directories to avoid mixing executables, DLLs, and symbols.
+- Match local code style, Clippy rules, and module ownership boundaries.
+- Update generated Win32 bindings via the binding generator rather than editing generated files by hand.
+- Keep diagnostic and release outputs in separate target directories so binaries, DLLs, and PDB symbols never get mixed.
 
-## Validate changes
+## 5. Validating your changes
 
-Choose checks relevant to the change. Documentation edits do not require a full application build. These are common entry points, not a mandatory sequence for every PR:
+Run checks matching what you changed—documentation-only PRs do not need a full Rust build. Common entry points (add `--offline` if dependencies are already cached):
 
 ```powershell
 cargo check --workspace --all-targets --locked
 cargo test -p luciddesk-core -p luciddesk-storage --lib --locked
 python tools/validation/check-locales.py
+python -m unittest discover -s tools/validation -p "test_*.py"
 cargo test -p luciddesk --bin luciddesk i18n::tests --locked
 ```
 
-| Scope | Focus |
+| Scope | What to verify |
 | --- | --- |
-| Documentation | Agreement with implementation, correct commands and paths, valid local links and anchors |
-| Models and storage | Valid and invalid input, state preservation, failed saves, and compatibility boundaries |
-| Translations and settings | Resource keys and arguments, language switching, long text, font fallback, and layout |
-| UI and Explorer | Actual input, cancellation, focus, third-party extensions, and final file operations |
-| Lifecycles | Normal exit, reconnection, recovery after abnormal termination, and DLL file release |
-| Distribution and installation | Package provenance, markers, signing, upgrades, removal, and data retention |
+| Documentation | Matches implementation; valid commands, paths, local links, and anchors |
+| Models and storage | Valid and invalid inputs, state preservation, failed-save handling, and compatibility boundaries |
+| Translations and settings | Matching keys and placeholders, language switching, long text, font fallback, and DPI scaling |
+| UI and Explorer | Real mouse/keyboard input, cancellation, focus, third-party extensions, and actual file results |
+| Lifecycles | Clean exit, Explorer restart reconnection, abnormal recovery, and Explorer DLL unloading |
+| Packaging and installers | Same-build provenance, signed manifests, upgrades, uninstall, and user data retention |
 
-Run native window tests serially or separately as described in the relevant guide. Select ignored interactive tests explicitly. Verify that a test filter actually selects tests: a successful run with zero tests does not validate behavior. CI does not cover all desktop interactions, and the current Build CI does not run automatically for ordinary PRs. An absent failure status is not evidence of passing checks.
+> [!NOTE]
+> - Run native window tests serially or in isolated processes as documented in the [validation guide](docs/development/validation.md); ignored interactive tests must be invoked explicitly.
+> - Always confirm that test filters actually matched and ran tests—a zero-test exit code `0` does not verify behavior.
+> - Build CI does not cover all live desktop interactions and does not run automatically on ordinary pull requests; an absence of CI errors does not mean checks passed.
 
-See the [validation guide](docs/development/validation.md) for the full workflow. Report commands executed, results, and uncovered scenarios; distinguish environment blockers, test failures, and checks not run. Offscreen images cannot replace actual first-frame and input checks, and forcibly terminating the main process does not validate a real crash path.
+When reporting validation results, state the exact commands run, observed outcomes, and uncovered scenarios, separating environment blockers, failures, and skipped checks. Offscreen snapshots do not replace live first-frame and input checks, and killing the main process does not validate a real crash path.
 
-## Submit a pull request
+## 6. Submitting a pull request
 
-Keep each PR focused on one problem and describe the final change:
+Keep each pull request focused on a single problem and describe the final change clearly:
+1. **Context:** The user-facing issue or specific trigger being addressed.
+2. **Behavior & design:** What changed and any notable design tradeoffs.
+3. **Validation:** Commands executed, results, and remaining limitations (include before/after screenshots for UI changes).
+4. **Links & compatibility:** Related issues and any configuration, database, or protocol compatibility impact.
 
-1. Explain the user-facing problem or concrete trigger.
-2. Describe the resulting behavior and relevant design tradeoffs.
-3. List validation performed, results, and remaining limitations; include screenshots for UI changes.
-4. Link related issues and note data compatibility or migration implications.
-
-Exclude unrelated formatting, temporary logs, test artifacts, personal data, certificates, and private keys. Ensure you have permission to contribute code and assets under the project's [MIT License](LICENSE) and applicable third-party licenses.
-
-Follow the localization guide for new strings, resource keys, and placeholders. When adding a language, check registration and test coverage as well. Update user documentation for visible behavior changes and the relevant development guide for implementation constraints. Keep temporary investigation history out of long-term implementation documentation.
-
-Changelog entries should cover application changes and follow the existing Chinese and English structure. Put unreleased changes in the unreleased section; documentation-only cleanup does not need an application release-note entry. Follow the [build guide](docs/development/build.md) for versioning and release rules rather than incrementing the version for each commit.
-
-Conventional Commit types such as `feat`, `fix`, `docs`, `test`, `build`, and `ci` are recommended. Respond to review feedback with reproduction details, explanations, or changes, and update the PR description and validation results accordingly. Keep discussions respectful and focused on the problem and evidence.
+Before opening your PR:
+- **Keep the diff clean:** Exclude unrelated formatting, temporary logs, build/test artifacts, personal data, certificates, and private keys. Make sure you have rights to contribute all code and assets under the [MIT License](LICENSE) and third-party licenses.
+- **Keep docs and locales in sync:** Update both [user manuals](docs/usage.en.md) for user-visible behavior changes and the relevant development guide for engineering constraints (avoid recording temporary debugging trails in long-term docs). Update all 7 locale files and verify placeholders and layouts for UI string changes.
+- **Versioning and changelogs:** Pull requests generally do not need to bump the app version per commit. If adding user-facing release notes, follow the existing structure in [CHANGELOG.md](CHANGELOG.md) and [CHANGELOG.en.md](CHANGELOG.en.md); see the [build guide](docs/development/build.md#版本编号) for versioning rules.
+- **Commits and reviews:** Conventional Commit prefixes (`feat`, `fix`, `docs`, `test`, `build`, `ci`, etc.) are recommended. Address review feedback with clear explanations, reproductions, or updates, and keep the PR summary and test results current. Keep discussions respectful and focused on evidence.
