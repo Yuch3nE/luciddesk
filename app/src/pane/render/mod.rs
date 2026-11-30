@@ -115,14 +115,13 @@ impl TabIndicatorSlide {
         let inv = 1.0 - t;
         let eased = 1.0 - inv * inv * inv;
         let travel = self.target.0 - self.from.0;
-        let stretch = travel.abs().min(48.0) * 0.16 * (eased * std::f32::consts::PI).sin();
-        (
-            (
-                self.from.0 + travel * eased,
-                self.from.1 + (self.target.1 - self.from.1) * eased + stretch,
-            ),
-            true,
-        )
+        let max_stretch = travel.abs().min(48.0) * 0.16;
+        let stretch = max_stretch * (eased * std::f32::consts::PI).sin();
+        // A retarget can start partway through a stretch. Preserve that width
+        // without letting the new stretch accumulate beyond one transition's limit.
+        let max_width = self.from.1.max(self.target.1 + max_stretch);
+        let width = (self.from.1 + (self.target.1 - self.from.1) * eased + stretch).min(max_width);
+        ((self.from.0 + travel * eased, width), true)
     }
 
     fn frame(

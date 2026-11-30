@@ -1458,3 +1458,27 @@ fn tab_indicator_retargets_from_its_displayed_width() {
     assert_eq!(slide.frame((300.0, 22.0), now, true), (before, true));
     assert_eq!(slide.frame((300.0, 22.0), now + ms(150), true), ((300.0, 22.0), false));
 }
+
+#[test]
+fn tab_indicator_stretch_stays_bounded_through_rapid_switches() {
+    let start = std::time::Instant::now();
+    let mut slide = TabIndicatorSlide::default();
+    let left = (60.0, 24.0);
+    let right = (180.0, 24.0);
+    slide.frame(left, start, true);
+
+    let mut now = start;
+    let mut peak: f32 = 0.0;
+    for target in [right, left, right, left, right] {
+        slide.frame(target, now, true);
+        for _ in 0..30 {
+            now += std::time::Duration::from_millis(1);
+            let ((_, width), _) = slide.frame(target, now, true);
+            peak = peak.max(width);
+        }
+    }
+
+    let max_width = right.1 + 48.0 * 0.16;
+    assert!(peak <= max_width + 0.001, "width reached {peak:.2} DIP, above {max_width:.2}");
+    assert_eq!(slide.frame(right, now + TabIndicatorSlide::DURATION, true), (right, false));
+}
