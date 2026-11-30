@@ -2,60 +2,50 @@
 
 [简体中文](CHANGELOG.md) · English
 
-Current version: **0.26.2**. Features and fixes by release.
+Current version: **0.27.0**. Features, improvements, and fixes by release.
 
-Exit the app before upgrading a portable installation and preserve its `data` folder. See the [portable guide](docs/portable.md) (Chinese).
+Exit the app before upgrading a portable installation and keep its `data` folder. See the [portable guide](docs/portable.md) (Chinese).
 
-## 0.26.2 · 2026-11-30
+## 0.27.0 · 2026-11-30
 
-### Desktop organization
-
-- Organize now opens in its own window. The preview groups icons by destination panel and collapses skipped items by default. If the preview fails, you can retry in the same window.
-- Classification rules can match files, folders, or shortcuts. Drag rules or use the keyboard to change their priority. Rule deletion asks for confirmation, and you can undo a series of consecutive deletions together.
-- Fix icon ordering when undoing organization in a panel sorted by name.
-
-### In-app updates
-
-- Settings → About shows download progress and the verification, extraction, and installation stages. You can cancel during download, verification, or extraction and retry an installation after a failure.
-- Automatic checks wait briefly after startup and retry sooner when the network is temporarily unavailable. Proxy settings work with more formats, and download timeouts have their own error message.
-- Updates wait for LucidDesk and System Monitor to exit. ZIP updates remove bundled files dropped from the new release and restore them if the update fails.
-
-### Panel performance and interface
-
-- Folder panels prioritize icons and thumbnails near the visible area and share their cache. Scrolling, moving panels between displays with different DPI, and restoring hidden panels are smoother. Hidden panels use less graphics memory.
-- Reduce repeated preference reads in Settings and text drawing work in panels and search. Upload panel icons in batches to reduce stutter during fast scrolling.
-- Refine the layout and interaction feedback in settings, dialogs, tab bars, and file details lists.
-
-### Windows integration
-
-- Restore Open with in the file menu and keep single-file cut-and-paste working after LucidDesk exits. Improve the reliability of desktop preview, renaming, and file menus.
-
-## 0.26.1 · 2026-11-15
+All updates since the previous official release, **0.25.3**. This release introduces automatic desktop classification and Organize now, signed in-app updates, comprehensive visual, animation, and 7-language copy refinements, and expanded CLI automation.
 
 ### Desktop organization and drag and drop
 
-- Add Automatic classification. Use extensions, keywords, or regular expressions to group new unassigned icons. Choose Organize now to preview and group existing icons. Rules support templates, priority order, individual toggles, and undo for the most recent deletion.
-- Fix automatic classification grouping a new icon again after you quickly drag it into a panel and back to the desktop.
-- Refresh the desktop inventory before applying Organize now. If a rename, deletion, or write to a temporary file changes the result, LucidDesk asks you to preview it again.
-- Skip IDs referenced by classification rules when creating panels and restore panel creation for workspaces affected by invalid rule targets in earlier versions.
-- Drag files from desktop panels into Windows Terminal and other applications. Thanks to @tohsakarat ([PR #7](https://github.com/Yuch3nE/luciddesk/pull/7)).
-- Preserve the drop position when you drag an icon over an external window and back to a panel.
-- Improve panel stacking when Win+D shows or restores the desktop. Fix cases where panels disappear and a flash the first time Show Desktop is used on Windows 10.
-- Locking a panel fixes its position, size, and name while still allowing icon grouping, sorting, and tab switching.
+- Add **Automatic classification** and a dedicated **Organize now** preview window: route unassigned desktop icons by extension, keyword, regex, or icon type, with built-in templates, drag/keyboard priority reordering, per-rule toggles, destination-grouped previews (skipped items collapsed by default, with in-window retry on error), deletion confirmation, batch undo for consecutive deletions, and one-click undo for the last organization.
+- Re-check the desktop inventory before applying **Organize now** and prompt to refresh if renames, deletions, or temporary-file writes changed the preview. Fix newly dragged icons being re-classified immediately after returning to the desktop, icon ordering after undoing organization in name-sorted panels, and panel creation blocked by invalid rule targets.
+- Support dragging files from desktop panels into Windows Terminal and other external applications—thanks to @tohsakarat ([PR #7](https://github.com/Yuch3nE/luciddesk/pull/7)). Preserve drop positions when dragging an icon over an external window and back into a panel.
+- Improve panel stacking when `Win + D` shows or restores the desktop, fixing cases where panels disappear and a first-use flash on Windows 10. Locking a panel fixes its position, size, and name while keeping icon grouping, sorting, and tab switching active.
 
-### Updates and interface
+### Signed in-app updates
 
-- Download signed updates for portable ZIP, standard ZIP, and EXE installations from Settings → About. LucidDesk verifies the matching package and updates in place after you confirm the restart. Interrupted ZIP updates show recovery instructions.
-- Improve native text input visibility on panels, file context menu theming, and Windows 11 menu recovery. Use consistent error and confirmation dialogs.
+- Download and verify signed updates in **Settings → About** for portable ZIP, standard ZIP, and EXE installations, with live download progress plus verification, extraction, and installation stages. Cancel during download, verification, or extraction, retry failed installs directly, and follow clear recovery steps if a ZIP update is interrupted.
+- Delay automatic checks slightly after startup and retry sooner when the network is temporarily unavailable. Expand proxy format compatibility and show a dedicated error message for download timeouts.
+- Wait for LucidDesk and System Monitor to exit before installing; ZIP updates remove bundled files dropped in the new release and restore them on failure.
 
-### CLI
+### Interface, interaction, and motion
 
-- Keep the destination window's position, size, and lock state when a single plan merges tab groups and selects a newly joined tab.
+- Refine visual polish across panels, search, and Settings: add top-lit 1px borders and crisper dividers, decouple inner tab rounding from outer panel corners, update empty-state icon badges, themed rounded marquee selection, softer overlay scrollbars, and tabular numerals, and improve search result rows, Settings cards, and font preview layouts.
+- Add a toggle for colored folder icons next to folder panel titles, improve inline renaming input and interaction on panels, and remove the redundant outline around selected icons.
+- Polish context menus, dropdowns, and tooltips with cohesive Fluent 2 styling, cleaner submenu spacing, and theme-aware rounded tooltips. Fix rapid right-click switching on icon menus and make classic fallback menus follow the Windows light/dark theme.
+- Unify animation easing across panels, menus, and Settings controls, add a sliding tab indicator with smooth rapid-switch handling, keep Windows animation preference syncing active even when only the tray icon remains, and eliminate background timer spin while Settings is minimized.
+- Polish UI copy across all 7 interface languages for clearer, more consistent terminology and fill in missing translations.
 
-### Search and maintenance
+### Performance and rendering
 
-- Reduce temporary allocations when sending Everything search requests and parsing results, especially for pages with many paths.
-- Build with Rust 1.100.0 and update the dependencies used for database storage, signed update packages, and the System Monitor plugin.
+- Prioritize icons and thumbnails near the visible viewport in folder panels and share caches across panels, improving scrolling, cross-DPI display transitions, and hidden-panel restoration while lowering graphics memory usage when hidden.
+- Reduce redundant preference reads in Settings, text rendering work in panels and search, and temporary allocations when parsing large Everything result pages; upload panel icons in batches for smoother fast scrolling.
+
+### CLI and Agent
+
+- Add read-only desktop organization previews and paginated folder queries, with updated CLI help and companion Agent Skill instructions.
+- Build panel and item responses scoped to the requested query and cut redundant panel height measurements for faster automation. Preserve the destination window’s position, size, and lock state when a single plan merges tab groups and selects a newly joined tab.
+
+### Windows integration and maintenance
+
+- Restore **Open with** in the file context menu, keep single-file cut-and-paste working after LucidDesk exits, and improve the reliability of desktop preview, renaming, and context menus.
+- Enable the desktop shortcut option by default in the installer.
+- Migrate Win32 bindings to `windows-bindgen 0.100.0`, build with Rust 1.100.1, and update core dependencies for storage, signed updates, and System Monitor.
 
 ## 0.25.3 · 2026-10-31
 
@@ -158,17 +148,17 @@ Changes from the previous official release, **0.21.2**, to **0.22.2**. Existing 
 
 ### Everyday use
 
-- Group Settings navigation by purpose and make Language easier to find. Dropdowns support keyboard navigation, wheel scrolling and prefix search; cancelling keeps the original value.
+- Group Settings navigation by purpose and make Language easier to find. Dropdowns support keyboard navigation, wheel scrolling, and prefix search; canceling keeps the original value.
 - Make the desktop connection status and buttons clearer in About. Add a build identifier to help identify your version when reporting a problem.
 - Improve prompts in all seven languages and Simplified Chinese interface text. Explain the outcome before showing error details, use consistent error dialogs, and reduce duplicate popups.
 
 ### Reliability and troubleshooting
 
-- Improve connection stability when returning to the desktop or switching panels, reducing freezes, false connection timeouts and repeated error dialogs.
+- Improve connection stability when returning to the desktop or switching panels, reducing freezes, false connection timeouts, and repeated error dialogs.
 - Improve reliability when file previews and context menus overlap, and fix failures that could occur while displaying some error dialogs.
 - Make hiding and restoring the desktop smoother, reducing panel flicker and lingering busy cursors. Restore the previous icon visibility when the app exits.
-- Include more complete error details and recent logs in **Copy diagnostics**. Logs use your computer's local date and time, and recent errors remain available after recovery.
-- Report early startup failures, stop treating cancelled file operations as errors, and make backup information clearer.
+- Include more complete error details and recent logs in **Copy diagnostics**. Logs use your computer’s local date and time, and recent errors remain available after recovery.
+- Report early startup failures, stop treating canceled file operations as errors, and make backup information clearer.
 
 ### Optional system monitor plugin
 
@@ -206,273 +196,272 @@ Changes since official version 0.20.4. Users of official releases can upgrade wi
 
 ## 0.20.4 · 2026-10-10
 
-### feat
+### New features
 
 - Add Align icons to grid: disable it to freely position and overlap icons. Group dragging preserves relative positions, and icon positions are restored after restarting.
-- Disable Auto arrange icons to keep empty cells and swap icons by dragging, without moving other icons when items are added, removed or refreshed.
+- Disable Auto arrange icons to keep empty cells and swap icons by dragging, without moving other icons when items are added, removed, or refreshed.
 - Add Align icons to grid and Auto arrange icons defaults for newly created desktop panels only. Auto arrange enables grid alignment; disabling alignment also disables auto arrange.
-- Support one-time desktop panel sorting by name, type, modified date or size, reversing direction when the same field is selected again. Add horizontal scrolling for manually positioned icons.
-- Extend the CLI and Skill with layout modes, sorting fields and icon positioning workflows, preserving empty cells and free coordinates during layout preview, fitting and application.
+- Support one-time desktop panel sorting by name, type, modified date, or size, reversing direction when the same field is selected again. Add horizontal scrolling for manually positioned icons.
+- Extend the CLI and Skill with layout modes, sorting fields, and icon positioning workflows, preserving empty cells and free coordinates during layout preview, fitting, and application.
 
-### fix
+### Fixes
 
 - Restore the panel context menu when right-clicking the title bar.
 - Fix panel resizing and icon wrapping in manual layouts, and improve positioning and content fitting at different display scaling levels.
 
-### perf
+### Performance
 
-- Reduce computation and memory overhead when scrolling, resizing and sorting panels.
+- Reduce computation and memory overhead when scrolling, resizing, and sorting panels.
 - Reduce the size of the distributed application binaries.
 
 ## 0.20.3 · 2026-10-09
 
-### fix
+### Fixes
 
 - Statically link the VC++ runtime in Windows x64 builds so the installer preflight executable does not require preinstalled VCRUNTIME DLLs or block silent installation with a missing-DLL dialog.
-- Check GUI, CLI and desktop DLL runtime imports before packaging to prevent external VC++ runtime dependencies from reappearing in EXE, MSI, MSIX or ZIP payloads.
+- Check GUI, CLI, and desktop DLL runtime imports before packaging to prevent external VC++ runtime dependencies from reappearing in EXE, MSI, MSIX, or ZIP payloads.
 
 ## 0.20.2 · 2026-10-05
 
-### fix
+### Fixes
 
-- Share sizing calculations between CLI content fitting and manual resizing, using rendered icon order and the last row's label height. Tab groups fit all members and retain whole icon columns.
-- Preserve fitted small panel sizes through window updates, database saves and reloads instead of expanding them to the initial default minimum.
+- Share sizing calculations between CLI content fitting and manual resizing, using rendered icon order and the last row’s label height. Tab groups fit all members and retain whole icon columns.
+- Preserve fitted small panel sizes through window updates, database saves, and reloads instead of expanding them to the initial default minimum.
 - Share edge positioning between CLI and drag snapping, using live window bounds and target-monitor DPI with a fixed 5-physical-pixel gap. Reject stale layout plans when window bounds or collapse state change after preview.
 
-### docs
+### Documentation
 
-- Refine progressive Skill workflows: group and sort first, fit anchors, snap dependent panels, then verify. Clarify the default folder list view, asynchronous loading and conflict recovery.
-- Document shared layout calculations, size persistence, WinGet manifest maintenance and the scope of installation checks.
+- Refine progressive Skill workflows: group and sort first, fit anchors, snap dependent panels, then verify. Clarify the default folder list view, asynchronous loading, and conflict recovery.
+- Document shared layout calculations, size persistence, WinGet manifest maintenance, and the scope of installation checks.
 
-### build
+### Build
 
 - Include the submitted 0.20.1 WinGet manifests and silent installation test records. Future manifests must be updated separately after the official EXE is published.
 
 ## 0.20.1 · 2026-10-04
 
-### fix
+### Fixes
 
-- Unify default solid backgrounds to `#202020` for dark themes and `#F3F3F3` for light themes at 85% opacity. Initial selection, material previews and reset share the same defaults; existing custom colors remain unchanged.
+- Unify default solid backgrounds to `#202020` for dark themes and `#F3F3F3` for light themes at 85% opacity. Initial selection, material previews, and reset share the same defaults; existing custom colors remain unchanged.
 - Point Skill installation prompts directly to the complete packaged directory for the Agent to copy and verify, avoiding PowerShell encoding conversion and truncated JSON output during installation.
 
-### docs
+### Documentation
 
-- Add progressively disclosed workflows for grouping icons, fitting and snapping panes, sorting, tabs, folders, search, settings and startup, including discovery, preview, apply and verification steps.
+- Add progressively disclosed workflows for grouping icons, fitting and snapping panels, sorting, tabs, folders, search, settings, and startup, including discovery, preview, apply, and verification steps.
 
-### build
+### Build
 
-- Validate versions, complete Skill files and hashes in standalone EXE/MSI packaging; add checks for missing references, MSI installation paths and release assets.
-- Keep CI output limited to EXE, regular ZIP, portable ZIP and their SHA256 files. MSI remains available through local packaging, with manifest checks that do not install anything.
+- Validate versions, complete Skill files, and hashes in standalone EXE/MSI packaging; add checks for missing references, MSI installation paths, and release assets.
+- Keep CI output limited to EXE, standard ZIP, portable ZIP, and their SHA256 files. MSI remains available through local packaging, with manifest checks that do not install anything.
 
 ## 0.20.0 · 2026-10-04
 
-### feat
+### New features
 
 - Split the Skill into a compact entrypoint and task-specific references; export the complete multi-file bundle offline and include references in installation prompts and release packages.
 - Add structured next-step hints for Agents: apply arguments after preview, receipt queries for pending or uncertain submissions, and state inspection for conflicts or unknown results. JSON help now describes the output contract.
-- Improve help for users and Agents with command descriptions, relevant preview examples, value ranges and required fields, plus structured behavior flags, field metadata and example argument arrays.
-- Add a CLI control switch in Settings, enabled by default. Disabling it rejects online queries and mutations while offline help, schema discovery and Skill export remain available.
+- Improve help for users and Agents with command descriptions, relevant preview examples, value ranges, and required fields, plus structured behavior flags, field metadata, and example argument arrays.
+- Add a CLI control switch in Settings, enabled by default. Disabling it rejects online queries and mutations while offline help, schema discovery, and Skill export remain available.
 - Add a copyable Skill installation prompt with the CLI path matching the running app and installation steps for an Agent.
 
-### fix
+### Fixes
 
 - Reject missing CLI option values before they consume `--dry-run` or other options and inadvertently apply a change.
 - Unify recovery output for direct and shortcut plan submissions, retaining generated request IDs and complete replay arguments including the data directory.
-- Release failed graphics resources and automatically retry up to three times for desktop panes, folder panes, search and Settings, instead of exiting the entire app or repeatedly using invalid resources.
+- Release failed graphics resources and automatically retry up to three times for desktop panels, folder panels, search, and Settings, instead of exiting the entire app or repeatedly using invalid resources.
 - Fix search submitting an old frame after rendering was deferred, which could cancel a pending redraw.
 
-### perf
+### Performance
 
-- Reuse base brushes in desktop and folder panes, search and Settings; update colors and rebuild resources when the graphics context changes. Cache the Settings app icon texture and release it when leaving the relevant page.
+- Reuse base brushes in desktop and folder panels, search, and Settings; update colors and rebuild resources when the graphics context changes. Cache the Settings app icon texture and release it when leaving the relevant page.
 - Skip selection measurements for items that are neither selected nor hovered; avoid resizing unchanged title layouts and skip emoji analysis for plain text.
-- Reduce repeated sorting, temporary allocations and monitor lookups in pane sorting and layout queries while preserving no-op write avoidance.
+- Reduce repeated sorting, temporary allocations, and monitor lookups in panel sorting and layout queries while preserving no-op write avoidance.
 
-### changed
+### Changes
 
-- Consolidate diagnostics in the independent library and unify application, lower-level module and explicitly enabled rendering trace formats. ERROR remains the default; normal interactions do not add continuous log writes.
-- Group pane module entry points by responsibility, separate folder and rendering tests, and expand CLI/Skill discovery, installation, capability lookup and error recovery guidance.
+- Consolidate diagnostics in the independent library and unify application, lower-level module, and explicitly enabled rendering trace formats. ERROR remains the default; normal interactions do not add continuous log writes.
+- Group panel module entry points by responsibility, separate folder and rendering tests, and expand CLI/Skill discovery, installation, capability lookup, and error recovery guidance.
 
 ## 0.19.1 · 2026-10-04
 
-### changed
+### Changes
 
-- Use an explicit EXE installer payload, omitting general guides, changelogs and maintenance scripts while retaining runtime components, CLI/Agent files, the license and build metadata.
+- Use an explicit EXE installer payload, omitting general guides, changelogs, and maintenance scripts while retaining runtime components, CLI/Agent files, the license, and build metadata.
 
-### docs
+### Documentation
 
-- Update the Chinese and English feature illustrations with AI Agent integration, CLI + Skill, and the inspect, plan, preview and apply workflow.
+- Update the Chinese and English feature illustrations with AI Agent integration, CLI + Skill, and the inspect, plan, preview, and apply workflow.
 
-### ci
+### CI
 
-- Validate the EXE installer file list and installation paths; reject wildcard inclusion, extra documentation and missing CLI/Agent files.
+- Validate the EXE installer file list and installation paths; reject wildcard inclusion, extra documentation, and missing CLI/Agent files.
 
 <a id="v0190"></a>
 
 ## 0.19.0 · 2026-10-04
 
-### feat
+### New features
 
-- Add offline CLI help for the overview, resource groups and individual commands, with `-h`, `--help` and JSON output. Generate mutation field descriptions from the protocol and add actionable error hints.
-- Add `luciddesk-cli` and an Agent skill to query the running app, preview organization plans and apply them. Support JSON output, offline schema and skill discovery, request receipts and timeout recovery. Packaging includes the CLI, schema and skill files.
-- Add content fitting, right-side column arrangement and relative snapping commands. Choose icon columns, a target panel, side and alignment; snapping retains the fixed 5-physical-pixel gap.
-- Add folder panel fitting and explicit refresh. List view preserves its width, supports a visible-row limit and checks folder snapshot readiness.
+- Add offline CLI help for the overview, resource groups, and individual commands, with `-h`, `--help`, and JSON output. Generate mutation field descriptions from the protocol and add actionable error hints.
+- Add `luciddesk-cli` and an Agent skill to query the running app, preview organization plans, and apply them. Support JSON output, offline schema and skill discovery, request receipts, and timeout recovery. Packaging includes the CLI, schema, and skill files.
+- Add content fitting, right-side column arrangement, and relative snapping commands. Choose icon columns, a target panel, side, and alignment; snapping retains the fixed 5-physical-pixel gap.
+- Add folder panel fitting and explicit refresh. List view preserves its width, supports a visible-row limit, and checks folder snapshot readiness.
 - Add ascending and descending name sorting for desktop panels through the CLI and unlocked panel context menus. Reapplying the same order does not write to the database.
 
-### fix
+### Fixes
 
 - Fix an application exit caused by model borrow reentry when sorting from a desktop panel menu.
-- Fix state borrow reentry during failed search-enable saves, settings error dialogs and font editor destruction.
+- Fix state borrow reentry during failed search-enable saves, settings error dialogs, and font editor destruction.
 
-### changed
+### Changes
 
-- Separate settings windows, panel events, native menus, input handling and task scheduling by responsibility.
-- Separate content measurement, fitting, snapping and arrangement algorithms behind a read-only layout context, preserving persistence and rollback in the control layer.
-- Expand CLI/Agent documentation, module boundaries and native window test isolation notes. Real-machine acceptance for multiple monitors, another Windows login session and an installed MSIX remains pending.
+- Separate settings windows, panel events, native menus, input handling, and task scheduling by responsibility.
+- Separate content measurement, fitting, snapping, and arrangement algorithms behind a read-only layout context, preserving persistence and rollback in the control layer.
+- Expand CLI/Agent documentation, module boundaries, and native window test isolation notes. Real-machine acceptance for multiple monitors, another Windows login session, and an installed MSIX remains pending.
 
-### ci
+### CI
 
 - Add CLI command and control protocol tests, with layout plan and task scheduling reentry tests isolated in separate processes. Check GUI/CLI version and lockfile consistency in the metadata job.
 
 ## 0.18.1 · 2026-10-03
 
-### changed
+### Changes
 
 - Improve 16–64 px icons for File Explorer and property dialogs by aligning the three panels and their gaps to whole pixels. Larger icon frames remain unchanged.
-
 - Raise the minimum Rust version to 1.99 and enable raw-pointer borrow checks for FFI. Simplify native interface arguments and string conversion in diagnostic tools.
-- Separate material runtime, brush fallback and window visual-tree code while preserving palettes, strength settings, system policy and fallback behavior.
+- Separate material runtime, brush fallback, and window visual-tree code while preserving palettes, strength settings, system policy, and fallback behavior.
 - Extract shared native menu themes and frames into `luciddesk-menu`, replacing implicit cross-crate source references in production code with explicit dependencies. Separate monitor-layout storage from backup recovery and clarify Shell entry and tunable-material type names.
 - Rename `desktop-hook` to `luciddesk-explorer` and its DLL to `luciddesk_explorer.dll`, updating loading and packaging references. Upgrade checks still detect the old DLL when loaded. Replace the complete app package when upgrading to keep the EXE and DLL from the same build.
 
-### perf
+### Performance
 
 - Declare Windows API features per crate to reduce modules included in individual builds. Reuse unchanged application resources instead of recompiling icons and version resources after documentation edits.
 - Generate only line-table debug information for CI builds and tests to reduce build artifact size. Include build-configuration environment variables in cache keys.
 
 ## 0.18.0 · 2026-10-03
 
-### feat
+### New features
 
-- Support EXE and MSI installers. Releases include EXE, standard ZIP and portable ZIP by default; MSI can be built from source when needed. Uninstall the previous installer edition and keep settings before switching formats.
+- Support EXE and MSI installers. Releases include EXE, standard ZIP, and portable ZIP by default; MSI can be built from source when needed. Uninstall the previous installer edition and keep settings before switching formats.
 
-### changed
+### Changes
 
 - Adjust app icon panel spacing and proportions to form an overall square silhouette while preserving the gradient colors.
 - Upgrade build tools to Rust 1.99.0 and Inno Setup 7.1.0 x64, and update CI components.
 
-### perf
+### Performance
 
 - Use fast compression for EXE installers by default, with higher compression levels available. Reuse MSI installation-check components and compression caches to reduce repeated builds.
-- Build the app once for standard ZIP, portable ZIP and installers. Cache build dependencies and the Inno compiler in CI, and run language-resource and release-note checks in parallel.
+- Build the app once for standard ZIP, portable ZIP, and installers. Cache build dependencies and the Inno compiler in CI, and run language-resource and release-note checks in parallel.
 
 ## 0.17.0 · 2026-10-03
 
-### feat
+### New features
 
-- Add rubber-band selection from empty space in regular panes. Ctrl toggles selection, Shift adds to it, and Esc cancels the current selection gesture.
+- Add rubber-band selection from empty space in desktop panels. Ctrl toggles selection, Shift adds to it, and Esc cancels the current selection gesture.
 - Support color emoji in panel and tab titles, aligning emoji and text by their visible glyph centers.
-- Add a Color icon rendering switch under Text & icons in settings, enabled by default. Turning it off renders title emoji in monochrome. Changes apply immediately and persist.
+- Add a Color icon rendering switch under Text & icons in Settings, enabled by default. Turning it off renders title emoji in monochrome. Changes apply immediately and persist.
 
-### fix
+### Fixes
 
 - Use PNG frames at every app icon size to avoid gray edges from small DIB transparency differences and extra alpha premultiplication. Notify Shell to refresh icons after installation.
 - Fix a settings-window crash when reentrant painting reads shortcut or language preferences during desktop synchronization.
-- Fix files in regular group panes failing to drag into an open File Explorer folder window.
-- Preserve pane icon sizes, file names, and multi-selection layouts when dragging files into File Explorer instead of switching to the default large drag preview.
+- Fix files in desktop panels failing to drag into an open File Explorer folder window.
+- Preserve panel icon sizes, file names, and multi-selection layouts when dragging files into File Explorer instead of switching to the default large drag preview.
 
-### test
+### Testing
 
 - Simplify duplicate tests and shared fixtures while retaining key regression scenarios. Update settings layout and slider interaction tests, and cover reentrant settings-window painting.
 
-### ci
+### CI
 
 - Add selection rules, drag image alpha conversion, WARP color emoji and Canvas offscreen rendering, and workspace documentation example tests.
 
 ## 0.16.2 · 2026-10-01
 
-### fix
+### Fixes
 
-- Fix icons dragged into a pane remaining as placeholders with their desktop originals still visible during background refresh. Resume pending icon loads when the refresh finishes, even if its pixels have not changed.
+- Fix icons dragged into a panel remaining as placeholders with their desktop originals still visible during background refresh. Resume pending icon loads when the refresh finishes, even if its pixels have not changed.
 
-### perf
+### Performance
 
 - Clear previous loading failures after a successful icon refresh to prevent repeated retry wakeups.
 - Suspend ineffective retry timers while a load or refresh is running, resume processing on completion, and respect the icon scan interval when scheduling retries.
 
 ## 0.16.1 · 2026-10-01
 
-### fix
+### Fixes
 
 - Fix collected icons briefly reappearing on the native desktop after login startup: check membership before painting even without change notifications, and observe parent list notifications.
 - Unify redraw protection across filtering entry points to block Shell-reentrant painting while preserving Peek and rename transaction boundaries.
 
-### changed
+### Changes
 
-- Standardize resource names, internal communication identifiers and environment variables on LucidDesk. The default data directory is `%LOCALAPPDATA%\LucidDesk`, with `LUCIDDESK_DATA_DIR` as the only override.
-- Remove compatibility with previous-brand data directories, environment variables and shortcut names. Old settings are not migrated automatically. Exit the old app before upgrading; users of the previous-brand data directory should export a backup and restore it in the new version.
+- Standardize resource names, internal communication identifiers, and environment variables on LucidDesk. The default data directory is `%LOCALAPPDATA%\LucidDesk`, with `LUCIDDESK_DATA_DIR` as the only override.
+- Remove compatibility with previous-brand data directories, environment variables, and shortcut names. Old settings are not migrated automatically. Exit the old app before upgrading; users of the previous-brand data directory should export a backup and restore it in the new version.
 
 ## 0.16.0 · 2026-10-01
 
-### feat
+### New features
 
 - Add a startup toggle in Settings → General and detect when Windows disables startup.
 - Add MSIX packaging and desktop component caching; MSIX startup uses StartupTask and preserves its state across updates.
 
-### fix
+### Fixes
 
-- Remove this installation's startup entry during standard uninstall and let the installer manage Start menu shortcuts.
+- Remove this installation’s startup entry during standard uninstall and let the installer manage Start menu shortcuts.
 - Improve slider and scrollbar colors and contrast in light settings.
 
-### docs
+### Documentation
 
-- Add bilingual contribution guidelines, privacy policies, and usage, installation and development documentation.
+- Add bilingual contribution guidelines, privacy policies, and usage, installation, and development documentation.
 
 ## 0.15.1 · 2026-09-30
 
-### fix
+### Fixes
 
 - Use a consistent Windows application identity for the app and its Start menu and desktop shortcuts, independent of version and installation path. ([ca1e551](https://github.com/Yuch3nE/luciddesk/commit/ca1e551c87a848e1135c428b081ef40881bb9b6b))
-- Remove renamed, copied and legacy-name shortcuts targeting this installation during uninstall, preserving links to other installations and applications. ([ca1e551](https://github.com/Yuch3nE/luciddesk/commit/ca1e551c87a848e1135c428b081ef40881bb9b6b))
+- Remove renamed, copied, and legacy-name shortcuts targeting this installation during uninstall, preserving links to other installations and applications. ([ca1e551](https://github.com/Yuch3nE/luciddesk/commit/ca1e551c87a848e1135c428b081ef40881bb9b6b))
 - Notify Windows to refresh shortcuts and the application list after uninstall. ([ca1e551](https://github.com/Yuch3nE/luciddesk/commit/ca1e551c87a848e1135c428b081ef40881bb9b6b))
 
 ## 0.15.0 · 2026-09-30
 
-### feat
+### New features
 
 - Add an installer with per-user installation or all-users installation in Program Files.
 - Add Check for updates and Open update page in About; release packages are downloaded manually.
 - Offer graceful app exit during installation and uninstall; keep user settings by default with a checkbox in the uninstall confirmation.
 
-### fix
+### Fixes
 
 - Release the desktop DLL on exit so upgrades and uninstall can proceed.
 - Check for old components in Explorer before installation and attachment to prevent crashes from mixed DLL builds.
 - Correct uninstall messages and wait for the app and desktop component to exit before continuing.
 
-### docs
+### Documentation
 
-- Simplify both READMEs and organize screenshots, package choices, upgrades and build instructions.
+- Simplify both READMEs and organize screenshots, package choices, upgrades, and build instructions.
 
-### ci
+### CI
 
-- Publish the installer, standard ZIP, portable ZIP and SHA256 checksums from tag builds.
+- Publish the installer, standard ZIP, portable ZIP, and SHA256 checksums from tag builds.
 
 ## 0.14.0 · 2026-09-30
 
-### feat
+### New features
 
-- Use the current folder's classic Explorer background menu, including native commands and extensions.
+- Use the current folder’s classic Explorer background menu, including native commands and extensions.
 
-### fix
+### Fixes
 
 - Follow the app language for folder type labels.
-- Avoid reloading panes when dismissing file menus.
+- Avoid reloading panels when dismissing file menus.
 
-### docs
+### Documentation
 
 - Complete screenshots in both READMEs and show the illustration expanded and centered.
 
-### ci
+### CI
 
 - Build and publish only on tag pushes; the `v` prefix is optional for version tags.
 
@@ -486,8 +475,8 @@ Changes since official version 0.20.4. Users of official releases can upgrade wi
 - Remove startup DLL copying and load `luciddesk_desktop.dll` directly beside the executable. Extract the complete new package when upgrading to avoid mixing DLL versions.
 - Adopt the MIT License with attribution to Yuchen95, and synchronize license information in About and release packages.
 - Fix language changes incorrectly closing panels, and require an explicit close request before starting the close animation.
-- Refresh language-dependent text and fonts in place, preserving panel items, selection, scroll positions and font search text without explicitly cancelling renames.
-- Stop the font-loading timer when cancelling a previous language's task; retry language-dependent settings renderer refreshes and clear interaction state tied to the old layout.
+- Refresh language-dependent text and fonts in place, preserving panel items, selection, scroll positions, and font search text without canceling active renames.
+- Stop the font-loading timer when canceling a previous language’s task; retry language-dependent settings renderer refreshes and clear interaction state tied to the old layout.
 - Forward the file menu wrapper's site interface to address the null host used while enumerating Open with commands, which caused Explorer crashes. Live compact-menu regression testing remains pending.
 
 ## 0.12.0 · 2026-09-30

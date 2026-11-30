@@ -12,7 +12,7 @@ Desktop panels · Auto-classify · Folder panels · Everything search · Spaceba
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-2EA44F?style=flat-square&labelColor=374151)](LICENSE)
 [![CI status](https://img.shields.io/github/actions/workflow/status/Yuch3nE/luciddesk/build.yml?style=flat-square&label=CI&labelColor=374151)](https://github.com/Yuch3nE/luciddesk/actions/workflows/build.yml)
-[![Version: 0.26.2](https://img.shields.io/badge/Version-0.26.2-8250DF?style=flat-square&labelColor=374151)](CHANGELOG.en.md)
+[![Version: 0.27.0](https://img.shields.io/badge/Version-0.27.0-8250DF?style=flat-square&labelColor=374151)](CHANGELOG.en.md)
 [![Windows: 10 / 11](https://img.shields.io/badge/Windows-10%20%2F%2011-0078D4?style=flat-square&labelColor=374151)](#compatibility)
 [![Arch: x64](https://img.shields.io/badge/Arch-x64-64748B?style=flat-square&labelColor=374151)](docs/portable.md)
 
@@ -20,7 +20,7 @@ Desktop panels · Auto-classify · Folder panels · Everything search · Spaceba
 
 </div>
 
-LucidDesk is a free, open-source native desktop organizer for Windows. Group icons into clean panels, sort clutter automatically with classification rules, map frequently used folders directly onto your desktop, and search or preview files in place. Its bundled CLI and Skill also let external agents inspect and organize your workspace safely.
+LucidDesk is a free, open-source, native desktop organizer for Windows. Group icons into clean panels, sort clutter automatically with classification rules, map frequently used folders directly onto your desktop, and search or preview files in place—or let an external agent inspect and organize your workspace safely via the bundled CLI and Skill.
 
 ![LucidDesk feature illustration: panel tabs, folder browsing, search and Agent integration](docs/images/overview.en.svg)
 
@@ -28,17 +28,17 @@ LucidDesk is a free, open-source native desktop organizer for Windows. Group ico
 
 [Get started](#getting-started) · [Features](#features) · [Screenshots](#screenshots) · [Upgrading](#upgrading-and-backups) · [FAQ](#troubleshooting)
 
-> **What’s new in 0.26.2:** Organize now opens in a dedicated preview window. In-app updates show download progress and let you cancel before installation. Scrolling folder panels and restoring hidden panels are smoother. See the [changelog](CHANGELOG.en.md#0262--2026-11-30).
+> **What’s new in 0.27.0:** Includes all updates since `0.25.3`—automatic desktop classification with a dedicated **Organize now** preview window, signed in-app updates with live progress, comprehensive visual, animation, and 7-language copy refinements, smoother viewport-prioritized folder panels, and new CLI organize preview and folder pagination. See the [changelog](CHANGELOG.en.md#0270--2026-11-30).
 
 <a id="getting-started"></a>
 
 ## 🚀 Get started
 
-[Download from GitHub Releases](https://github.com/Yuch3nE/luciddesk/releases/latest). The **installer** is recommended for everyday use. All three packages include the exact same features and support signed in-app updates:
+[Download from GitHub Releases](https://github.com/Yuch3nE/luciddesk/releases/latest). The **installer** is recommended for everyday use. All three packages include the same features and support signed in-app updates:
 
 | Package | Choose it if you want… | Settings location |
 | --- | --- | --- |
-| Installer (`*-setup.exe`) | Setup wizard, Start menu shortcut, and uninstall entry | `%LOCALAPPDATA%\LucidDesk` |
+| Installer (`*-setup.exe`) | Setup wizard with desktop and Start menu shortcuts plus uninstall entry | `%LOCALAPPDATA%\LucidDesk` |
 | Standard ZIP (without `portable` in its name) | No installation, keeping settings separate from program files | `%LOCALAPPDATA%\LucidDesk` |
 | Portable ZIP (`portable` in its name) | Settings carried inside the app folder for easy portability | The `data` folder beside the app |
 
@@ -46,7 +46,7 @@ LucidDesk is a free, open-source native desktop organizer for Windows. Group ico
 2. Right-click the tray icon, choose **New panel**, and drag desktop icons into it.
 3. Drag the header to move a panel and its edges to resize it. Click **…** in the header (or right-click empty panel space) to adjust view, sorting, and arrangement.
 
-To browse a directory directly on the desktop, choose **New folder panel…** from the tray menu. Closing Settings does not exit the app; choose **Exit LucidDesk** in the tray menu to quit.
+To browse a folder directly on the desktop, choose **New folder panel…** from the tray menu. Closing Settings does not exit the app; choose **Exit LucidDesk** in the tray menu to quit.
 
 See the [user manual](docs/usage.en.md) for everyday workflows and the [online installation guide](https://luciddesk.bbkingdom365.com/installation/) for package and migration details.
 
@@ -57,15 +57,15 @@ See the [user manual](docs/usage.en.md) for everyday workflows and the [online i
 | Feature | What you can do |
 | --- | --- |
 | Desktop panels and tabs | Group icons by project, merge or detach tabs, and switch between filled and left-aligned tab bars |
-| Automatic classification | Route new icons by extension, keyword, regex, or icon type; includes built-in templates, inline condition summaries, preview-first **Organize now**, and undo |
+| Automatic classification | Route new icons by extension, keyword, regex, or icon type; includes built-in templates, inline condition summaries, a dedicated preview window for **Organize now**, and undo |
 | Flexible arrangement | Auto-arrange, align to grid, or position freely; sort by name, modified date, type, or size |
 | Per-panel display | Choose **Icons and names**, **Icons only** (Small / Medium / Large), or **List** view independently for every desktop or folder panel |
-| Folder panels | Browse directories and subfolders directly on the desktop with automatic refresh on file changes |
+| Folder panels | Browse folders and subfolders directly on the desktop, with optional colored title icons and automatic refresh on file changes |
 | Search and preview | Search local files with Everything and press Space to preview any selected file |
-| Appearance and focus | Customize themes, materials (Solid / Acrylic / Mica / Mica Alt), rendering mode, corners, fonts, and snap gap; collapse, auto-collapse, lock, or pin panels on top |
+| Appearance and focus | Customize themes, materials (Solid / Acrylic / Mica / Mica Alt), rendering mode, corner rounding, fonts, and snap gap; collapse, auto-collapse, lock, or pin panels on top |
 | Double-click to hide | Enable in **Settings → General**, then double-click empty desktop space to hide or restore icons and panels |
 | Backup and restore | Back up settings and layouts automatically or manually, export copies, restore snapshots, and undo a restore |
-| Agents and CLI | Let an external agent inspect your workspace, preview and apply changes safely, or script panel and backup workflows |
+| Agents and CLI | Let an external agent inspect your workspace, preview organization or layout changes, and apply them safely—or script panel and backup workflows |
 
 > [!NOTE]
 > **Desktop panels and automatic classification store icon references only—they never move your original files.** Drag icons back to the desktop to remove them; closing a panel never deletes files. File-menu actions such as delete, rename, and cut, as well as dropping or pasting into a folder panel, operate on real files.
@@ -157,7 +157,7 @@ LucidDesk waits for desktop interfaces in the background and connects automatica
 <details>
 <summary>Icons take a long time to update after dragging</summary>
 
-Desktop panels only update icon membership, whereas dropping files into a folder panel copies real files and depends on file size and disk speed. If a regular panel shows an unexpected delay, check connection status in **Settings → About** and report the drag direction, panel type, wait time, and diagnostics.
+Desktop panels only update icon membership, whereas dropping files into a folder panel copies real files and depends on file size and disk speed. If a desktop panel shows an unexpected delay, check connection status in **Settings → About** and report the drag direction, panel type, wait time, and diagnostics.
 
 </details>
 

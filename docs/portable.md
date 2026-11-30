@@ -1,4 +1,4 @@
-<!-- release-doc-version: 0.26.2 -->
+<!-- release-doc-version: 0.27.0 -->
 
 # LucidDesk 便携版
 
