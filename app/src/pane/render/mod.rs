@@ -136,6 +136,8 @@ impl Renderer {
     }
 
     pub(super) fn menu_width(&self, rows: &[super::menu::Entry]) -> f32 {
+        let has_leading_icon = rows.iter().any(|row| row.id != 0 && !row.icon.is_empty());
+        let horizontal_padding = if has_leading_icon { 52.0 } else { 32.0 };
         rows.iter()
             .filter(|row| row.id != 0)
             .fold(216.0_f32, |width, row| {
@@ -144,7 +146,7 @@ impl Renderer {
                     windows_canvas::TextLayout::new(&row.label, &self.menu_label, 4096.0, 64.0)
                         .map(|layout| layout.metrics().width_including_trailing_whitespace)
                         .unwrap_or(166.0);
-                width.max((measured + 54.0 + trailing).ceil())
+                width.max((measured + horizontal_padding + trailing).ceil())
             })
             .min(480.0)
     }
@@ -190,44 +192,53 @@ impl Renderer {
         dark: bool,
     ) -> Result<()> {
         canvas::draw_cached(target, scale, &self.frame_cache, |target| {
-            use luciddesk_window::control_style::{self as style, Palette};
+            use luciddesk_window::control_style::{ElevationGradient, Palette};
             let rgba = |[r, g, b, a]: [f32; 4]| ColorF::new(r, g, b, a);
+            let px = 1.0 / scale;
+            let snap = |v: f32| (v * scale).round() / scale;
             let palette = Palette::for_theme(dark);
             let text = canvas_result(target.cached_solid_brush(rgba(Palette::rgba(palette.ink, 1.0))))?;
+            let muted = canvas_result(target.cached_solid_brush(rgba(Palette::rgba(palette.muted, 1.0))))?;
             let disabled =
                 canvas_result(target.cached_solid_brush(rgba(Palette::rgba(palette.disabled, 1.0))))?;
-            let border =
-                canvas_result(target.cached_solid_brush(rgba(palette.flyout_border())))?;
             let divider =
                 canvas_result(target.cached_solid_brush(rgba(palette.divider())))?;
             target.clear(ColorF::new(0.0, 0.0, 0.0, 0.0));
             let width = width as f32 / scale;
+            let height_dip = height as f32 / scale;
+            let outer = RoundedRect {
+                rect: Rect::from_xywh(0.0, 0.0, width, height_dip),
+                radius_x: super::menu::CORNER_RADIUS,
+                radius_y: super::menu::CORNER_RADIUS,
+            };
             if !native {
                 let background =
                     canvas_result(target.cached_solid_brush(rgba(Palette::rgba(palette.flyout, 1.0))))?;
-                target.fill_rounded_rect(
-                    &RoundedRect {
-                        rect: Rect::from_xywh(0.0, 0.0, width, height as f32 / scale),
-                        radius_x: super::menu::CORNER_RADIUS + 0.5,
-                        radius_y: super::menu::CORNER_RADIUS + 0.5,
-                    },
-                    &*background,
-                );
+                target.fill_rounded_rect(&outer, &*background);
             }
-            target.draw_rounded_rect(
-                &RoundedRect {
-                    rect: Rect::from_xywh(0.5, 0.5, width - 1.0, height as f32 / scale - 1.0),
-                    radius_x: super::menu::CORNER_RADIUS,
-                    radius_y: super::menu::CORNER_RADIUS,
-                },
-                &*border,
-                1.0,
-            );
+            let border_grad = if dark {
+                ElevationGradient {
+                    top: [1.0, 1.0, 1.0, 0.14],
+                    mid: [1.0, 1.0, 1.0, 0.085],
+                    bottom: [1.0, 1.0, 1.0, 0.07],
+                    stop: 0.20,
+                }
+            } else {
+                ElevationGradient {
+                    top: [0.0, 0.0, 0.0, 0.065],
+                    mid: [0.0, 0.0, 0.0, 0.08],
+                    bottom: [0.0, 0.0, 0.0, 0.12],
+                    stop: 0.80,
+                }
+            };
+            target.draw_elevation_border(&outer, border_grad, true, px);
+            let has_leading_icon = rows.iter().any(|row| row.id != 0 && !row.icon.is_empty());
+            let label_left = if has_leading_icon { 36.0 } else { 14.0 };
             for (index, row) in rows.iter().enumerate() {
                 let top = super::menu::row_top(rows, index);
                 if row.id == 0 {
                     target.fill_rect(
-                        &Rect::from_xywh(12.0, top + 4.0, width - 24.0, 1.0),
+                        &Rect::from_xywh(8.0, snap(top + 3.5), (width - 16.0).max(0.0), px),
                         &*divider,
                     );
                     continue;
@@ -241,62 +252,69 @@ impl Renderer {
                         &RoundedRect {
                             rect: Rect::from_xywh(
                                 4.0,
-                                top + 2.0,
-                                width - 8.0,
-                                super::menu::ROW_HEIGHT - 4.0,
+                                top + 1.5,
+                                (width - 8.0).max(0.0),
+                                super::menu::ROW_HEIGHT - 3.0,
                             ),
-                            radius_x: style::RADIUS,
-                            radius_y: style::RADIUS,
+                            radius_x: 5.0,
+                            radius_y: 5.0,
                         },
                         &*hover,
                     );
                 }
-                let text = if row.enabled { &text } else { &disabled };
+                let primary = if row.enabled { &text } else { &disabled };
+                let secondary = if row.enabled { &muted } else { &disabled };
                 let trailing_width = row.trailing_width();
-                for (label, left, available) in [
-                    (row.icon, 12.0, 20.0),
-                    (row.label.as_ref(), 38.0, width - 50.0 - trailing_width),
-                ] {
-                    if label
+                let label_right_pad = if trailing_width > 0.0 { trailing_width + 18.0 } else { 14.0 };
+                if has_leading_icon && !row.icon.is_empty() {
+                    let slot = Rect::from_xywh(12.0, top, 18.0, super::menu::ROW_HEIGHT);
+                    if row
+                        .icon
                         .chars()
                         .next()
                         .is_some_and(|ch| ('\u{e000}'..='\u{f8ff}').contains(&ch))
                     {
-                        target.clipped_icon(
-                            label,
-                            &self.icons,
-                            &Rect::from_xywh(left, top, available, super::menu::ROW_HEIGHT),
-                            &text,
-                        );
-                        continue;
+                        target.clipped_icon(row.icon, &self.icons, &slot, primary);
+                    } else {
+                        target.clipped_cached_text(row.icon, &self.menu_label, &slot, primary);
                     }
-                    target.clipped_cached_text(
-                        label,
-                        &self.menu_label,
-                        &Rect::from_xywh(left, top, available, super::menu::ROW_HEIGHT),
-                        &text,
-                    );
                 }
+                target.clipped_cached_text(
+                    row.label.as_ref(),
+                    &self.menu_label,
+                    &Rect::from_xywh(
+                        label_left,
+                        top,
+                        (width - label_left - label_right_pad).max(0.0),
+                        super::menu::ROW_HEIGHT,
+                    ),
+                    primary,
+                );
                 if !row.children.is_empty() {
                     target.clipped_icon(
                         "\u{e76c}",
-                        &self.icons,
-                        &Rect::from_xywh(width - 28.0, top, 16.0, super::menu::ROW_HEIGHT),
-                        &text,
+                        &self.sort_icons,
+                        &Rect::from_xywh(width - 24.0, top, 14.0, super::menu::ROW_HEIGHT),
+                        secondary,
                     );
                 } else if row.trailing_is_icon() {
                     target.clipped_icon(
                         row.trailing,
-                        &self.icons,
-                        &Rect::from_xywh(width - 28.0, top, 16.0, super::menu::ROW_HEIGHT),
-                        &text,
+                        &self.sort_icons,
+                        &Rect::from_xywh(width - 24.0, top, 14.0, super::menu::ROW_HEIGHT),
+                        secondary,
                     );
                 } else if trailing_width > 0.0 {
                     target.clipped_cached_text(
                         row.trailing,
                         &self.menu_shortcut,
-                        &Rect::from_xywh(width - 76.0, top, 64.0, super::menu::ROW_HEIGHT),
-                        &text,
+                        &Rect::from_xywh(
+                            width - trailing_width - 12.0,
+                            top,
+                            trailing_width,
+                            super::menu::ROW_HEIGHT,
+                        ),
+                        secondary,
                     );
                 }
             }

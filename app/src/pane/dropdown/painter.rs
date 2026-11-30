@@ -40,7 +40,7 @@ impl Painter {
             .iter()
             .map(|layout| layout.metrics().width_including_trailing_whitespace)
             .collect();
-        let width = (widths.iter().copied().fold(176.0_f32, f32::max) + 52.0).min(480.0);
+        let width = (widths.iter().copied().fold(176.0_f32, f32::max) + 56.0).min(480.0);
         Ok(Self {
             width,
             layouts,
@@ -53,7 +53,7 @@ impl Painter {
         })
     }
     pub fn fit(&mut self, width: f32) -> windows::core::Result<()> {
-        self.available = (width - 52.0).max(1.0);
+        self.available = (width - 56.0).max(1.0);
         for layout in &self.layouts {
             let native: windows::Win32::Graphics::DirectWrite::IDWriteTextLayout =
                 native_interface(layout.raw())?;
@@ -79,6 +79,7 @@ impl Painter {
     ) -> windows::core::Result<()> {
         let (native, dark) = appearance;
         canvas::draw(context, scale, |target| {
+            let px = 1.0 / scale;
             let width = (bounds.right - bounds.left) as f32 / scale;
             let height = (bounds.bottom - bounds.top) as f32 / scale;
             let colors = colors(dark);
@@ -87,21 +88,39 @@ impl Painter {
                 background,
                 text,
                 disabled,
-                border,
+                scrollbar,
                 hover,
                 selected,
                 accent_brush,
             ] = canvas_result(self.brushes.get(context, &target, colors))?;
             target.clear(ColorF::new(0.0, 0.0, 0.0, 0.0));
             let outer = RoundedRect {
-                rect: Rect::from_xywh(0.5, 0.5, width - 1.0, height - 1.0),
+                rect: Rect::from_xywh(0.0, 0.0, width, height),
                 radius_x: 8.0,
                 radius_y: 8.0,
             };
             if !native {
                 target.fill_rounded_rect(&outer, background);
             }
-            target.draw_rounded_rect(&outer, border, 1.0);
+            let border_grad = if dark {
+                style::ElevationGradient {
+                    top: [1.0, 1.0, 1.0, 0.14],
+                    mid: [1.0, 1.0, 1.0, 0.085],
+                    bottom: [1.0, 1.0, 1.0, 0.07],
+                    stop: 0.20,
+                }
+            } else {
+                style::ElevationGradient {
+                    top: [0.0, 0.0, 0.0, 0.065],
+                    mid: [0.0, 0.0, 0.0, 0.08],
+                    bottom: [0.0, 0.0, 0.0, 0.12],
+                    stop: 0.80,
+                }
+            };
+            target.draw_elevation_border(&outer, border_grad, true, px);
+            let bar = model.scrollbar(height);
+            let row_right_inset = if bar.is_some() { 10.0 } else { PADDING };
+            let row_width = (width - PADDING - row_right_inset).max(0.0);
             target.push_clip(&Rect::from_xywh(
                 PADDING,
                 PADDING,
@@ -111,9 +130,9 @@ impl Painter {
             for index in model.range() {
                 let top = PADDING + (index - model.first) as f32 * ROW_HEIGHT;
                 let row = RoundedRect {
-                    rect: Rect::from_xywh(PADDING, top, width - 2.0 * PADDING, ROW_HEIGHT),
-                    radius_x: style::RADIUS,
-                    radius_y: style::RADIUS,
+                    rect: Rect::from_xywh(PADDING, top + 1.5, row_width, ROW_HEIGHT - 3.0),
+                    radius_x: 5.0,
+                    radius_y: 5.0,
                 };
                 if model.current == Some(index) {
                     target.fill_rounded_rect(&row, selected);
@@ -127,7 +146,7 @@ impl Painter {
                     );
                     target.clipped_layout(
                         &self.check,
-                        width - 35.0,
+                        width - if bar.is_some() { 34.0 } else { 28.0 },
                         top + self.check_offset,
                         accent_brush,
                     );
@@ -144,20 +163,20 @@ impl Painter {
                 }
                 target.clipped_layout(
                     &self.layouts[index],
-                    12.0,
+                    14.0,
                     top,
                     if self.enabled[index] { text } else { disabled },
                 );
             }
             target.pop_clip();
-            if let Some((y, thumb)) = model.scrollbar(height) {
+            if let Some((y, thumb)) = bar {
                 target.fill_rounded_rect(
                     &RoundedRect {
-                        rect: Rect::from_xywh(width - 3.0, y, 2.0, thumb),
-                        radius_x: 1.0,
-                        radius_y: 1.0,
+                        rect: Rect::from_xywh(width - 6.0, y, 3.0, thumb),
+                        radius_x: 1.5,
+                        radius_y: 1.5,
                     },
-                    border,
+                    scrollbar,
                 );
             }
             target.finish()
@@ -179,7 +198,7 @@ fn colors(dark: bool) -> [ColorF; 7] {
         rgba(palette.flyout, 1.0),
         rgba(palette.ink, 1.0),
         rgba(palette.disabled, 1.0),
-        neutral(if dark { 0.11 } else { 0.10 }),
+        neutral(if dark { 0.28 } else { 0.22 }),
         neutral(if dark { 0.06 } else { 0.04 }),
         neutral(if dark { 0.075 } else { 0.048 }),
         rgba(palette.accent, 1.0),

@@ -74,12 +74,23 @@ impl Entry {
     pub fn trailing_width(&self) -> f32 {
         if !self.children.is_empty() || self.trailing_is_icon() { 24.0 }
         else if self.trailing.is_empty() { 0.0 }
-        else { 72.0 }
+        else if self.trailing.len() > 8 { 96.0 }
+        else { 68.0 }
     }
 }
 
 pub const ROW_HEIGHT: f32 = super::control_style::HEIGHT;
 pub(super) const CORNER_RADIUS: f32 = 8.0;
+const SUBMENU_GAP: f32 = 4.0;
+
+fn submenu_left(row: RECT, child_width: i32, work: RECT, scale: f32) -> i32 {
+    let gap = (SUBMENU_GAP * scale).round() as i32;
+    if row.right + gap + child_width <= work.right {
+        row.right + gap
+    } else {
+        row.left - gap - child_width
+    }
+}
 pub fn row_top(rows: &[Entry], index: usize) -> f32 {
     4.0 + rows[..index]
         .iter()
@@ -434,6 +445,20 @@ fn show_level(
     let pending = Rc::new(Cell::new(None));
     let pending_handler = Rc::clone(&pending);
     let child_rows = if picker.is_none() { rows.clone() } else { Vec::new() };
+    let child_widths: Vec<i32> = child_rows
+        .iter()
+        .map(|row| {
+            if row.children.is_empty() {
+                0
+            } else {
+                (renderer
+                    .as_ref()
+                    .map_or(216.0, |r| r.menu_width(&row.children))
+                    * scale)
+                    .round() as i32
+            }
+        })
+        .collect();
     let mut surface: Option<Surface> = None;
     let mut selected = picker.as_ref().and_then(|popup| popup.model.focus);
     let mut down: Option<usize> = None;
@@ -838,10 +863,14 @@ fn show_level(
                 let row = RECT { left, right: left + width,
                     top: top + (row_top(&child_rows, index) * scale).round() as i32,
                     bottom: top + ((row_top(&child_rows, index) + ROW_HEIGHT) * scale).round() as i32 };
-                let child_width = (216.0 * scale).round() as i32;
-                let child_left = if row.right + child_width <= work.right { row.right } else { row.left - child_width };
+                let child_width = child_widths
+                    .get(index)
+                    .copied()
+                    .filter(|&w| w > 0)
+                    .unwrap_or_else(|| (216.0 * scale).round() as i32);
+                let child_left = submenu_left(row, child_width, work, scale);
                 let resume = Rc::new(Cell::new(false));
-                let result = show_level(hwnd, POINT { x: child_left, y: row.top - (4.0 * scale) as i32 }, false,
+                let result = show_level(hwnd, POINT { x: child_left, y: row.top - (4.0 * scale).round() as i32 }, false,
                     theme, backdrop, child_rows[index].children.clone(), Some(row), Rc::clone(&resume), None);
                 child_active.set(false);
                 if result != 0 { command.set(result); done.set(true); }
@@ -1361,6 +1390,19 @@ fn keyboard_navigation_skips_disabled_rows_and_wraps() {
     for key in [VK_UP, VK_DOWN, VK_HOME, VK_END] {
         assert_eq!(keyboard_selection(&[], Some(0), key), None);
         assert_eq!(keyboard_selection(&rows[2..3], None, key), None);
+    }
+}
+
+#[test]
+fn submenu_placement_leaves_a_scaled_gap_on_both_sides() {
+    let work = RECT { left: 0, top: 0, right: 1000, bottom: 800 };
+    for scale in [1.0, 1.25, 1.5, 2.0] {
+        let gap = (SUBMENU_GAP * scale).round() as i32;
+        let child_width = (240.0 * scale).round() as i32;
+        let left_row = RECT { left: 100, top: 100, right: 320, bottom: 132 };
+        assert_eq!(submenu_left(left_row, child_width, work, scale), left_row.right + gap);
+        let right_row = RECT { left: 760, top: 100, right: 980, bottom: 132 };
+        assert_eq!(submenu_left(right_row, child_width, work, scale), right_row.left - gap - child_width);
     }
 }
 
