@@ -7,7 +7,7 @@
 )]
 use super::GroupModel;
 use luciddesk_core::ShellIdentity;
-use std::{cell::RefCell, rc::Rc};
+use std::{cell::{Cell, RefCell}, rc::Rc};
 use windows_sys::Win32::{
     Foundation::{HWND, POINT, RECT},
     Graphics::Gdi::*,
@@ -23,7 +23,49 @@ use windows_sys::Win32::{
 const PROPERTY: windows_sys::core::PCWSTR = windows_sys::w!("LucidDesk.RenameEdit");
 const SUBCLASS: usize = 0x4c50_524e;
 const FINISH: u32 = WM_APP + 71;
+const INVALID_TIMER: usize = 0x4c50_494e;
 mod emoji;
+
+fn editor_light_text(model: &GroupModel) -> bool {
+    super::theme::panel_contrast(
+        model.backdrop,
+        model.dark,
+        model.options.text,
+        model.native_material,
+    )
+    .light_text
+}
+
+fn title_colors(light_text: bool) -> (u32, u32) {
+    // Avoid pure white (0x00ffffff) as colorkey in light mode because
+    // COLOR_HIGHLIGHTTEXT is also white and would punch holes in selected text.
+    if light_text {
+        (0x00f7_f7f7, 0x0020_2020)
+    } else {
+        (0x001a_1a1a, 0x00f5_f5f5)
+    }
+}
+
+#[derive(Clone, Copy)]
+struct EditAppearance {
+    light_text: bool,
+    background: HBRUSH,
+}
+
+impl EditAppearance {
+    unsafe fn apply(edit: HWND, light_text: bool) -> Option<Self> {
+        let (_, key) = title_colors(light_text);
+        let background = unsafe { CreateSolidBrush(key) };
+        if background.is_null() {
+            return None;
+        }
+        if unsafe { SetLayeredWindowAttributes(edit, key, 255, LWA_COLORKEY) } == 0 {
+            unsafe { DeleteObject(background); }
+            return None;
+        }
+        Some(Self { light_text, background })
+    }
+}
 
 struct Name {
     text: String,
@@ -72,7 +114,7 @@ struct Editor {
     title_target: Option<luciddesk_core::PanelId>,
     title_commit: Option<Box<dyn Fn(String) -> Result<(), String>>>,
     item_commit: Option<Rc<dyn Fn(&ShellIdentity, &str) -> Result<bool, String>>>,
-    background: HBRUSH,
+    appearance: Cell<Option<EditAppearance>>,
     emoji: Option<emoji::Painter>,
 }
 pub(super) fn show_title(
@@ -147,12 +189,18 @@ fn show_editor(
         let title = title_commit.is_some();
         let styled = title || model.borrow().is_list();
         if title && model.borrow().tabs.len() > 1 {
-            // Match the 12 DIP tab label instead of the larger desktop icon font.
+            // Match the 12 DIP tab label (Semibold for active tab, Regular for inactive).
+            let active_edit = title_target.is_none_or(|id| id == model.borrow().active_tab);
             logical_font.lfHeight = -(12.0 * dpi as f32 / 96.0).round() as i32;
-            logical_font.lfWeight = 400;
+            logical_font.lfWeight = if active_edit { 600 } else { 400 };
+            logical_font.lfQuality = ANTIALIASED_QUALITY as u8;
         } else if title {
             logical_font.lfHeight -= (dpi as f32 / 96.0).round() as i32;
-        } else if !title && !model.borrow().is_list() {
+            logical_font.lfWeight = 600;
+            logical_font.lfQuality = ANTIALIASED_QUALITY as u8;
+        } else if styled {
+            logical_font.lfQuality = ANTIALIASED_QUALITY as u8;
+        } else {
             logical_font.lfHeight = (logical_font.lfHeight as f32
                 * if model.borrow().icon_display.icon_only { 1.0 } else { model.borrow().options.grid_scale / 100.0 }).round() as i32;
         }
@@ -163,7 +211,7 @@ fn show_editor(
         let name = Name::new(identity, label);
         let text = wide(&name.text);
         let edit = CreateWindowExW(
-            WS_EX_TOOLWINDOW,
+            WS_EX_TOOLWINDOW | if styled { WS_EX_LAYERED } else { 0 },
             windows_sys::w!("EDIT"),
             text.as_ptr(),
             WS_POPUP
@@ -191,6 +239,17 @@ fn show_editor(
             DeleteObject(font);
             return Err(crate::i18n::text("ui-could-not-create-icon-name-editor").into());
         }
+        let appearance = if styled {
+            let light_text = editor_light_text(&model.borrow());
+            let Some(appearance) = EditAppearance::apply(edit, light_text) else {
+                DestroyWindow(edit);
+                DeleteObject(font);
+                return Err(crate::i18n::text("ui-could-not-create-icon-name-editor").into());
+            };
+            Some(appearance)
+        } else {
+            None
+        };
         let editor = Box::new(Editor {
             owner,
             identity: identity.clone(),
@@ -212,20 +271,14 @@ fn show_editor(
             title_commit,
             title_target,
             item_commit,
-            background: if styled {
-                CreateSolidBrush(if model.borrow().dark {
-                    0x002b2b2b
-                } else {
-                    0x00ffffff
-                })
-            } else {
-                std::ptr::null_mut()
-            },
+            appearance: Cell::new(appearance),
         });
         let selection = editor.name.selection;
         let pointer = Box::into_raw(editor);
         if SetWindowSubclass(edit, Some(edit_proc), SUBCLASS, pointer as usize) == 0 {
-            DeleteObject((*pointer).background);
+            if let Some(appearance) = (*pointer).appearance.get() {
+                DeleteObject(appearance.background);
+            }
             drop(Box::from_raw(pointer));
             DestroyWindow(edit);
             DeleteObject(font);
@@ -237,7 +290,12 @@ fn show_editor(
             DestroyWindow(edit);
             return Err(crate::i18n::text("ui-could-not-attach-group-editing-state").into());
         }
-        if !title {
+        if title {
+            model.borrow_mut().title_editing = Some(super::model::TitleEditing {
+                target: title_target,
+                invalid: false,
+            });
+        } else {
             model.borrow_mut().renaming = Some(identity.clone());
         }
         SendMessageW(edit, WM_SETFONT, font as usize, 0);
@@ -265,6 +323,29 @@ fn wide(value: &str) -> Vec<u16> {
     value.encode_utf16().chain([0]).collect()
 }
 
+unsafe fn sync_appearance(owner: HWND, edit: HWND, pointer: *mut Editor) {
+    let editor = unsafe { &*pointer };
+    let Some(appearance) = editor.appearance.get() else { return; };
+    let Ok(model) = editor.model.try_borrow() else { return; };
+    let light_text = editor_light_text(&model);
+    drop(model);
+    if light_text == appearance.light_text {
+        return;
+    }
+    unsafe {
+        if let Some(next) = EditAppearance::apply(edit, light_text) {
+            if GetPropW(owner, PROPERTY) != edit {
+                DeleteObject(next.background);
+                return;
+            }
+            if let Some(previous) = (*pointer).appearance.replace(Some(next)) {
+                DeleteObject(previous.background);
+            }
+            InvalidateRect(edit, std::ptr::null(), 1);
+        }
+    }
+}
+
 unsafe fn resize(edit: HWND, pointer: *mut Editor) {
     let editor = unsafe { &*pointer };
     let Ok(model) = editor.model.try_borrow() else {
@@ -276,25 +357,18 @@ unsafe fn resize(edit: HWND, pointer: *mut Editor) {
             let mut client = RECT::default();
             GetClientRect(editor.owner, &raw mut client);
             let width = client.right as f32 / scale;
-            let bounds = editor.title_target.and_then(|target| super::tabs::strip(&model, width).into_iter()
-                .find(|(id, _)| *id == target).map(|(_, rect)| rect)).unwrap_or_else(|| title_bounds(&model, width));
+            let bounds = model.title_edit_bounds(width, editor.title_target);
             let mut origin = POINT {
                 x: (bounds.x * scale).round() as i32,
                 y: (bounds.y * scale).round() as i32,
             };
             ClientToScreen(editor.owner, &raw mut origin);
             let width = (bounds.width * scale).round().max(1.0) as i32;
-            let height = (bounds.height * scale).round() as i32;
+            let height = (bounds.height * scale).round().max(1.0) as i32;
             let mut before = RECT::default();
             GetWindowRect(edit, &raw mut before);
             let size_changed =
                 before.right - before.left != width || before.bottom - before.top != height;
-            if size_changed {
-                let region = title_region(width, height, scale, model.options.corner_radius);
-                if !region.is_null() && SetWindowRgn(edit, region, 0) == 0 {
-                    DeleteObject(region);
-                }
-            }
             if size_changed || before.left != origin.x || before.top != origin.y {
                 SetWindowPos(
                     edit,
@@ -312,14 +386,13 @@ unsafe fn resize(edit: HWND, pointer: *mut Editor) {
             GetTextMetricsW(dc, &raw mut metrics);
             SelectObject(dc, old);
             ReleaseDC(edit, dc);
-            let padding = if model.tabs.len() > 1 {
-                (8.0 * scale).min(width as f32 * 0.15).round() as i32
-            } else { (6.0 * scale).round() as i32 };
+            let padding = (8.0 * scale).min(width as f32 * 0.15).round() as i32;
+            let top = ((height - metrics.tmHeight) / 2).max(1);
             let bounds = RECT {
                 left: padding,
-                top: ((height - metrics.tmHeight) / 2).max(1),
+                top,
                 right: (width - padding).max(padding + 1),
-                bottom: height - 1,
+                bottom: (height - 1).max(top + 1),
             };
             SendMessageW(edit, EM_SETRECT, 0, (&raw const bounds) as isize);
         }
@@ -398,12 +471,6 @@ unsafe fn resize(edit: HWND, pointer: *mut Editor) {
             ((center - width as f32 / 2.0).round() as i32).clamp(0, (client.right - width).max(0));
         let mut before = RECT::default();
         GetWindowRect(edit, &raw mut before);
-        if list {
-            if before.right - before.left != width || before.bottom - before.top != height {
-                let region = title_region(width, height, scale, 4.0);
-                if !region.is_null() && SetWindowRgn(edit, region, 0) == 0 { DeleteObject(region); }
-            }
-        }
         // A child EDIT shares the owner's missing GDI redirection bitmap and
         // disappears underneath DirectComposition. An owned popup has its own
         // surface; its position must therefore be expressed in screen pixels.
@@ -428,35 +495,40 @@ unsafe fn resize(edit: HWND, pointer: *mut Editor) {
         }
         if list {
             let padding = (6.0 * scale).round() as i32;
-            let format = RECT { left: padding, top: ((height - metrics.tmHeight) / 2).max(1),
-                right: (width - padding).max(padding + 1), bottom: height - 1 };
+            let top = ((height - metrics.tmHeight) / 2).max(1);
+            let format = RECT {
+                left: padding,
+                top,
+                right: (width - padding).max(padding + 1),
+                bottom: (height - 1).max(top + 1),
+            };
             SendMessageW(edit, EM_SETRECTNP, 0, (&raw const format) as isize);
         }
     }
 }
-fn title_bounds(model: &GroupModel, width: f32) -> luciddesk_core::RectDip {
-    if let Some((_, rect)) = super::tabs::strip(model, width).into_iter().find(|(id, _)| *id == model.active_tab) {
-        return rect;
-    }
-    let (left, width) = super::layout::title_area(width);
-    let inset = super::layout::HEADER_INSET;
-    luciddesk_core::RectDip {
-        x: left - 6.0,
-        y: inset,
-        width: width + 12.0,
-        height: super::layout::HEADER - inset * 2.0,
-    }
-}
 
-fn title_corner_diameter(scale: f32, radius: f32) -> i32 {
-    (radius * 2.0 * scale).round().max(0.0) as i32
-}
-
-unsafe fn title_region(width: i32, height: i32, scale: f32, radius: f32) -> HRGN {
-    let diameter = title_corner_diameter(scale, radius);
-    // The region rasterizer excludes the last right/bottom pixel that RoundRect
-    // paints. Include that pixel so the focus border survives on all four sides.
-    unsafe { CreateRoundRectRgn(0, 0, width + 1, height + 1, diameter, diameter) }
+unsafe fn set_title_invalid(edit: HWND, pointer: *mut Editor, invalid: bool) {
+    let editor = unsafe { &*pointer };
+    if editor.title_commit.is_none() {
+        return;
+    }
+    if let Ok(mut model) = editor.model.try_borrow_mut()
+        && let Some(editing) = model.title_editing.as_mut()
+        && editing.invalid != invalid
+    {
+        editing.invalid = invalid;
+        drop(model);
+        unsafe {
+            InvalidateRect(editor.owner, std::ptr::null(), 0);
+        }
+    }
+    unsafe {
+        if invalid {
+            SetTimer(edit, INVALID_TIMER, 900, None);
+        } else {
+            KillTimer(edit, INVALID_TIMER);
+        }
+    }
 }
 
 unsafe fn finish(edit: HWND, pointer: *mut Editor, commit: bool) {
@@ -477,6 +549,7 @@ unsafe fn finish(edit: HWND, pointer: *mut Editor, commit: bool) {
     if value.trim().is_empty() {
         unsafe {
             (*pointer).finishing = false;
+            set_title_invalid(edit, pointer, true);
             SetFocus(edit);
         }
         return;
@@ -557,38 +630,29 @@ unsafe extern "system" fn edit_proc(
 ) -> isize {
     let pointer = data as *mut Editor;
     match msg {
-        WM_PAINT if unsafe { !(*pointer).background.is_null() } => unsafe {
+        WM_PAINT if unsafe { (*pointer).appearance.get().is_some() } => unsafe {
             let result = DefSubclassProc(edit, msg, wp, lp);
             let dc = GetDC(edit);
-            let mut rect = RECT::default();
-            GetClientRect(edit, &raw mut rect);
-            let dark = (*pointer).model.borrow().dark;
             paint_emoji(edit, pointer, dc);
-            // Outline the actual clipped region. RoundRect and window regions
-            // rasterize corner pixels differently, leaving dark corner seams.
-            let region = CreateRectRgn(0, 0, 0, 0);
-            let client = CreateRectRgn(0, 0, rect.right, rect.bottom);
-            if GetWindowRgn(edit, region) != 0 {
-                CombineRgn(region, region, client, RGN_AND);
-                let border = CreateSolidBrush(if dark { 0x00787878 } else { 0x00909090 });
-                FrameRgn(dc, region, border, 1, 1);
-                DeleteObject(border);
-            }
-            DeleteObject(client);
-            DeleteObject(region);
             ReleaseDC(edit, dc);
             return result;
+        },
+        WM_TIMER if wp == INVALID_TIMER => unsafe {
+            set_title_invalid(edit, pointer, false);
+            return 0;
         },
         WM_PRINTCLIENT if wp != 0 => unsafe {
             let result = DefSubclassProc(edit, msg, wp, lp);
             paint_emoji(edit, pointer, wp as HDC);
             return result;
         },
-        WM_ERASEBKGND if unsafe { !(*pointer).background.is_null() } => unsafe {
-            let mut rect = RECT::default();
-            GetClientRect(edit, &raw mut rect);
-            FillRect(wp as HDC, &rect, (*pointer).background);
-            return 1;
+        WM_ERASEBKGND => unsafe {
+            if let Some(appearance) = (*pointer).appearance.get() {
+                let mut rect = RECT::default();
+                GetClientRect(edit, &raw mut rect);
+                FillRect(wp as HDC, &rect, appearance.background);
+                return 1;
+            }
         },
         WM_IME_STARTCOMPOSITION => unsafe {
             (*pointer).composing = true;
@@ -627,10 +691,14 @@ unsafe extern "system" fn edit_proc(
                 RemovePropW(editor.owner, PROPERTY);
                 if let Ok(mut model) = editor.model.try_borrow_mut() {
                     model.renaming = None;
+                    model.title_editing = None;
                 }
+                KillTimer(edit, INVALID_TIMER);
                 let result = DefSubclassProc(edit, msg, wp, lp);
                 DeleteObject(editor.font);
-                DeleteObject(editor.background);
+                if let Some(appearance) = editor.appearance.get() {
+                    DeleteObject(appearance.background);
+                }
                 InvalidateRect(editor.owner, std::ptr::null(), 0);
                 PostMessageW(editor.owner, super::window::SYNC_POINTER, 0, 0);
                 return result;
@@ -655,10 +723,11 @@ unsafe extern "system" fn edit_proc(
 unsafe fn paint_emoji(edit: HWND, pointer: *mut Editor, dc: HDC) {
     unsafe {
         if super::interface_flags::TITLE_EMOJI.get() && !(*pointer).composing
-            && let Some(painter) = &(*pointer).emoji {
-                let dark = (*pointer).model.borrow().dark;
+            && let Some(painter) = &(*pointer).emoji
+            && let Some(appearance) = (*pointer).appearance.get() {
+                let (_, key) = title_colors(appearance.light_text);
                 HideCaret(edit);
-                if let Err(error) = painter.paint(edit, dc, &text(edit), dark) {
+                if let Err(error) = painter.paint(edit, dc, &text(edit), appearance.light_text, key) {
                     luciddesk_diagnostics::emit!(luciddesk_diagnostics::Level::Warn,
                         "pane.rename.emoji", "Color emoji paint failed: {error}");
                 }
@@ -666,6 +735,18 @@ unsafe fn paint_emoji(edit: HWND, pointer: *mut Editor, dc: HDC) {
         }
     }
 }
+
+unsafe fn point_in_edit(edit: HWND, screen: POINT) -> bool {
+    let mut rect = RECT::default();
+    unsafe {
+        GetWindowRect(edit, &raw mut rect) != 0
+            && screen.x >= rect.left
+            && screen.x < rect.right
+            && screen.y >= rect.top
+            && screen.y < rect.bottom
+    }
+}
+
 unsafe extern "system" fn owner_proc(
     owner: HWND,
     msg: u32,
@@ -675,26 +756,85 @@ unsafe extern "system" fn owner_proc(
     data: usize,
 ) -> isize {
     let edit = unsafe { GetPropW(owner, PROPERTY) };
-    if msg == WM_CTLCOLOREDIT && lp == edit as isize {
-        let editor = unsafe { &*(data as *mut Editor) };
-        if !editor.background.is_null() {
-            let dark = editor.model.borrow().dark;
-            unsafe {
-                SetTextColor(wp as HDC, if dark { 0x00f4f4f4 } else { 0x00202020 });
-                SetBkColor(wp as HDC, if dark { 0x002b2b2b } else { 0x00ffffff });
+    let pointer = data as *mut Editor;
+    let appearance = unsafe { (*pointer).appearance.get() };
+    if let Some(appearance) = appearance.filter(|_| msg == WM_CTLCOLOREDIT && lp == edit as isize) {
+        let (fg, bg) = title_colors(appearance.light_text);
+        unsafe {
+            SetTextColor(wp as HDC, fg);
+            SetBkColor(wp as HDC, bg);
+        }
+        return appearance.background as isize;
+    }
+    if appearance.is_some() && !edit.is_null() {
+        unsafe {
+            match msg {
+                WM_NCHITTEST => {
+                    let screen = POINT {
+                        x: i32::from((lp as u16).cast_signed()),
+                        y: i32::from(((lp >> 16) as u16).cast_signed()),
+                    };
+                    if point_in_edit(edit, screen) {
+                        return HTCLIENT as isize;
+                    }
+                }
+                WM_SETCURSOR => {
+                    let mut cursor = POINT::default();
+                    if GetCursorPos(&raw mut cursor) != 0 && point_in_edit(edit, cursor) {
+                        SetCursor(LoadCursorW(std::ptr::null_mut(), IDC_IBEAM));
+                        return 1;
+                    }
+                }
+                WM_MOUSEACTIVATE => {
+                    let mut cursor = POINT::default();
+                    if GetCursorPos(&raw mut cursor) != 0 && point_in_edit(edit, cursor) {
+                        return MA_NOACTIVATE as isize;
+                    }
+                }
+                WM_LBUTTONDOWN | WM_LBUTTONDBLCLK | WM_RBUTTONDOWN | WM_RBUTTONUP => {
+                    let mut pt = POINT {
+                        x: i32::from((lp as u16).cast_signed()),
+                        y: i32::from(((lp >> 16) as u16).cast_signed()),
+                    };
+                    ClientToScreen(owner, &raw mut pt);
+                    if point_in_edit(edit, pt) {
+                        ScreenToClient(edit, &raw mut pt);
+                        let mapped =
+                            (pt.x as u16 as usize | ((pt.y as u16 as usize) << 16)) as isize;
+                        if msg != WM_RBUTTONUP {
+                            SetFocus(edit);
+                        }
+                        if GetPropW(owner, PROPERTY) == edit {
+                            SendMessageW(edit, msg, wp, mapped);
+                        }
+                        return 0;
+                    }
+                }
+                _ => {}
             }
-            return editor.background as isize;
         }
     }
     let result = unsafe { DefSubclassProc(owner, msg, wp, lp) };
     if edit.is_null() || unsafe { GetPropW(owner, PROPERTY) } != edit {
         return result;
     }
+    if msg == WM_PAINT {
+        // The owner updates its material and contrast during this paint.
+        unsafe { sync_appearance(owner, edit, pointer); }
+        if unsafe { GetPropW(owner, PROPERTY) } != edit {
+            return result;
+        }
+    }
+    if msg == WM_COMMAND && lp == edit as isize && (wp >> 16) == EN_CHANGE as usize {
+        unsafe {
+            set_title_invalid(edit, pointer, false);
+        }
+    }
     if [WM_PAINT, WM_SIZE, WM_MOVE, WM_DPICHANGED, WM_MOUSEWHEEL, WM_MOUSEHWHEEL].contains(&msg)
         || (msg == WM_COMMAND && lp == edit as isize && (wp >> 16) == EN_CHANGE as usize)
     {
         unsafe {
-            resize(edit, data as *mut Editor);
+            resize(edit, pointer);
         }
     }
     result
@@ -703,29 +843,144 @@ unsafe extern "system" fn owner_proc(
 #[cfg(test)]
 mod tests {
     use super::*;
-    #[test]
-    fn title_clip_removes_all_four_background_corners_at_each_dpi() {
+
+    unsafe extern "system" fn record_right_click(
+        edit: HWND, msg: u32, wp: usize, lp: isize, _: usize, data: usize,
+    ) -> isize {
+        if matches!(msg, WM_RBUTTONDOWN | WM_RBUTTONUP) {
+            let events = unsafe { &*(data as *const RefCell<Vec<(u32, isize)>>) };
+            events.borrow_mut().push((msg, lp));
+            // Observe routing without entering the native menu's modal loop.
+            return 0;
+        }
+        unsafe { DefSubclassProc(edit, msg, wp, lp) }
+    }
+
+    unsafe fn assert_styled_editor_appearance(owner: HWND, edit: HWND, light_text: bool) {
         unsafe {
-            for scale in [1.0, 1.25, 1.5, 2.0] {
-                let width = (200.0 * scale) as i32;
-                let height = (28.0 * scale) as i32;
-                let region = title_region(width, height, scale, 6.0);
-                assert!(!region.is_null());
-                for (x, y) in [
-                    (0, 0),
-                    (width - 1, 0),
-                    (0, height - 1),
-                    (width - 1, height - 1),
-                ] {
-                    assert_eq!(PtInRegion(region, x, y), 0);
-                }
-                assert_ne!(PtInRegion(region, width / 2, height / 2), 0);
-                assert_ne!(PtInRegion(region, width / 2, 0), 0);
-                assert_ne!(PtInRegion(region, width / 2, height - 1), 0);
-                assert_ne!(PtInRegion(region, 0, height / 2), 0);
-                assert_ne!(PtInRegion(region, width - 1, height / 2), 0);
-                DeleteObject(region);
-            }
+            let (fg, bg) = title_colors(light_text);
+            let mut key = 0;
+            let mut flags = 0;
+            assert_ne!(GetLayeredWindowAttributes(edit, &raw mut key, std::ptr::null_mut(), &raw mut flags), 0);
+            assert_eq!((key, flags), (bg, LWA_COLORKEY));
+
+            let dc = CreateCompatibleDC(std::ptr::null_mut());
+            assert!(!dc.is_null());
+            let edit_dc = GetDC(edit);
+            let bitmap = CreateCompatibleBitmap(edit_dc, 1, 1);
+            ReleaseDC(edit, edit_dc);
+            assert!(!bitmap.is_null());
+            let previous = SelectObject(dc, bitmap);
+            let brush = SendMessageW(owner, WM_CTLCOLOREDIT, dc as usize, edit as isize) as HBRUSH;
+            assert_eq!(SetTextColor(dc, 0), fg);
+            assert_eq!(GetBkColor(dc), bg);
+            let pixel = RECT { left: 0, top: 0, right: 1, bottom: 1 };
+            assert_ne!(FillRect(dc, &raw const pixel, brush), 0);
+            assert_eq!(GetPixel(dc, 0, 0), bg);
+            SelectObject(dc, previous);
+            DeleteObject(bitmap);
+            DeleteDC(dc);
+        }
+    }
+
+    #[test]
+    fn title_and_list_editors_use_layered_overlay_without_gdi_region_clipping() {
+        let identity = identity("网易云音乐.lnk");
+        let model = Rc::new(RefCell::new(GroupModel {
+            monitor: None,
+            merge_preview: Vec::new(),
+            merge_occluded: false,
+            tabs: Vec::new(),
+            active_tab: luciddesk_core::PanelId::new(0),
+            sort_orders: Default::default(),
+            folder_sort: (0, false),
+            folder_columns: None,
+            folder_visible_columns: 15,
+            folder_navigation: [false; 2],
+            list_view: true,
+            icon_display: Default::default(),
+            fixed_grid: false,
+            free_layout: false,
+            folder: None,
+            folder_status: None,
+            options: luciddesk_core::PaneOptions::default(),
+            theme: luciddesk_core::PanelTheme::System,
+            dark: true,
+            hovered_item: None,
+            hovered_column: None,
+            scrollbar: Default::default(),
+            focused: true,
+            auto_hide: false,
+            locked: false,
+            reveal: 1.0,
+            hovered_tab: None,
+            hovered_button: None,
+            pressed_button: None,
+            backdrop: luciddesk_core::Backdrop::Acrylic,
+            native_material: false,
+            title: "测试".into(),
+            items: vec![super::super::Item {
+                details: Default::default(),
+                identity: identity.clone(),
+                label: "网易云音乐".into(),
+                image: None,
+            }],
+            items_revision: 0,
+            image_revision: 0,
+            icon_size: 48.0,
+            selected: Some(0),
+            selection: [0].into_iter().collect(),
+            selection_anchor: Some(0),
+            renaming: None,
+            title_editing: None,
+            scroll: 0,
+            scroll_x: 0.0,
+            geometry_cache: Default::default(),
+            collapsed: false,
+            loading: false,
+        }));
+        unsafe {
+            let owner = CreateWindowExW(
+                WS_EX_NOREDIRECTIONBITMAP,
+                windows_sys::w!("STATIC"),
+                windows_sys::w!("Layered rename fixture"),
+                WS_POPUP,
+                0,
+                0,
+                400,
+                300,
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                std::ptr::null(),
+            );
+            assert!(!owner.is_null());
+            show(owner, &identity, "网易云音乐", model.clone()).unwrap();
+            let edit = GetPropW(owner, PROPERTY);
+            assert_ne!(GetWindowLongW(edit, GWL_EXSTYLE) as u32 & WS_EX_LAYERED, 0);
+            let region = CreateRectRgn(0, 0, 0, 0);
+            assert_eq!(GetWindowRgn(edit, region), 0, "list rename must not apply aliased GDI region clipping");
+            DeleteObject(region);
+
+            let events = RefCell::new(Vec::<(u32, isize)>::new());
+            assert_ne!(SetWindowSubclass(edit, Some(record_right_click), 1, (&raw const events) as usize), 0);
+            let mut point = POINT { x: 2, y: 2 };
+            ClientToScreen(edit, &raw mut point);
+            ScreenToClient(owner, &raw mut point);
+            let position = (point.x as u16 as usize | ((point.y as u16 as usize) << 16)) as isize;
+            SendMessageW(owner, WM_RBUTTONDOWN, 0, position);
+            SendMessageW(owner, WM_RBUTTONUP, 0, position);
+            RemoveWindowSubclass(edit, Some(record_right_click), 1);
+            let edit_position = (2 << 16) | 2;
+            assert_eq!(events.into_inner(), [(WM_RBUTTONDOWN, edit_position), (WM_RBUTTONUP, edit_position)]);
+
+            assert_styled_editor_appearance(owner, edit, true);
+            model.borrow_mut().dark = false;
+            SendMessageW(owner, WM_PAINT, 0, 0);
+            assert_styled_editor_appearance(owner, edit, false);
+            assert_eq!(text(edit), "网易云音乐");
+            cancel(owner);
+            DestroyWindow(owner);
         }
     }
 
@@ -797,6 +1052,7 @@ mod tests {
             selection: [0].into_iter().collect(),
             selection_anchor: Some(0),
             renaming: None,
+            title_editing: None,
             scroll: 0,
         scroll_x: 0.0,
         geometry_cache: Default::default(),
@@ -909,6 +1165,25 @@ mod tests {
             )
             .unwrap();
             let edit = GetPropW(owner, PROPERTY);
+            assert_ne!(
+                GetWindowLongW(edit, GWL_EXSTYLE) as u32 & WS_EX_LAYERED,
+                0,
+                "title editor uses a layered colorkey overlay over the D2D chrome"
+            );
+            assert_eq!(
+                model.borrow().title_editing,
+                Some(super::super::model::TitleEditing {
+                    target: None,
+                    invalid: false,
+                })
+            );
+            assert_styled_editor_appearance(owner, edit, true);
+            model.borrow_mut().dark = false;
+            SendMessageW(owner, WM_PAINT, 0, 0);
+            assert_styled_editor_appearance(owner, edit, false);
+            model.borrow_mut().dark = true;
+            SendMessageW(owner, WM_PAINT, 0, 0);
+            assert_styled_editor_appearance(owner, edit, true);
             let mut bounds = RECT::default();
             GetWindowRect(edit, &raw mut bounds);
             MapWindowPoints(std::ptr::null_mut(), owner, (&raw mut bounds).cast(), 2);
@@ -918,51 +1193,63 @@ mod tests {
             assert_eq!(bounds.top, (super::super::layout::HEADER_INSET * dpi).round() as i32);
             let mut format = RECT::default();
             SendMessageW(edit, EM_GETRECT, 0, (&raw mut format) as isize);
-            assert_eq!(format.left, (6.0 * dpi).round() as i32);
+            assert_eq!(
+                format.left,
+                (8.0 * dpi).min((bounds.right - bounds.left) as f32 * 0.15).round() as i32
+            );
             assert!(format.top > 0, "title text has vertical padding");
-            UpdateWindow(edit);
-            let border_colors = || {
-                let mut client = RECT::default();
-                GetClientRect(edit, &raw mut client);
-                let dc = GetDC(edit);
-                let colors = [
-                    GetPixel(dc, client.right / 2, 0),
-                    GetPixel(dc, client.right / 2, client.bottom - 1),
-                    GetPixel(dc, 0, client.bottom / 2),
-                    GetPixel(dc, client.right - 1, client.bottom / 2),
-                ];
-                ReleaseDC(edit, dc);
-                colors
-            };
-            let before = border_colors();
-            assert_eq!(
-                before, [0x00787878; 4],
-                "all four focus borders are visible"
-            );
-            SendMessageW(owner, WM_PAINT, 0, 0);
-            assert_eq!(
-                border_colors(),
-                before,
-                "pane repaint must preserve the edit border"
-            );
+            // Empty commit flags invalid state without closing the editor.
+            SetWindowTextW(edit, windows_sys::w!("   "));
+            SendMessageW(edit, FINISH, 1, 0);
+            assert!(active(owner));
+            assert!(model.borrow().title_editing.is_some_and(|e| e.invalid));
             SetWindowTextW(edit, windows_sys::w!("🎮 游戏"));
             SendMessageW(edit, EM_SETSEL, 0, -1);
             UpdateWindow(edit);
-            let dc = GetDC(edit);
-            let mut red_pixels = 0;
             let mut client = RECT::default();
             GetClientRect(edit, &raw mut client);
-            for y in 1..client.bottom - 1 {
-                for x in 1..client.right - 1 {
-                    let pixel = GetPixel(dc, x, y);
-                    let red = pixel & 255;
-                    let blue = (pixel >> 16) & 255;
-                    // A white GDI glyph over the blue selection cannot produce
-                    // the red buttons of the color gamepad glyph.
-                    red_pixels += usize::from(red > blue + 30);
-                }
-            }
-            ReleaseDC(edit, dc);
+            let print_dc = CreateCompatibleDC(std::ptr::null_mut());
+            let info = BITMAPINFO {
+                bmiHeader: BITMAPINFOHEADER {
+                    biSize: size_of::<BITMAPINFOHEADER>() as u32,
+                    biWidth: client.right,
+                    biHeight: -client.bottom,
+                    biPlanes: 1,
+                    biBitCount: 32,
+                    biCompression: BI_RGB,
+                    ..Default::default()
+                },
+                ..Default::default()
+            };
+            let mut bits = std::ptr::null_mut();
+            let bitmap = CreateDIBSection(
+                print_dc,
+                &raw const info,
+                DIB_RGB_COLORS,
+                &raw mut bits,
+                std::ptr::null_mut(),
+                0,
+            );
+            assert!(!bitmap.is_null());
+            let old_bmp = SelectObject(print_dc, bitmap);
+            SendMessageW(edit, WM_PRINTCLIENT, print_dc as usize, PRF_CLIENT as isize);
+            GdiFlush();
+            let pixels = std::slice::from_raw_parts(
+                bits.cast::<u32>(),
+                (client.right * client.bottom) as usize,
+            );
+            let red_pixels = pixels
+                .iter()
+                .filter(|pixel| {
+                    let p = **pixel & 0x00ff_ffff;
+                    let red = (p >> 16) & 255;
+                    let blue = p & 255;
+                    red > blue + 30
+                })
+                .count();
+            SelectObject(print_dc, old_bmp);
+            DeleteObject(bitmap);
+            DeleteDC(print_dc);
             assert!(red_pixels > 1, "selected title emoji must retain its color layers");
             SetWindowTextW(edit, windows_sys::w!("  工作分组  "));
             SendMessageW(edit, WM_IME_STARTCOMPOSITION, 0, 0);
@@ -975,6 +1262,7 @@ mod tests {
             SendMessageW(edit, FINISH, 1, 0);
             assert_eq!(&*committed.borrow(), "工作分组");
             assert!(!active(owner));
+            assert!(model.borrow().title_editing.is_none());
             {
                 let mut m = model.borrow_mut();
                 m.tabs = vec![(luciddesk_core::PanelId::new(1), "工作".into()), (luciddesk_core::PanelId::new(2), "资料".into())];

@@ -54,8 +54,9 @@ pub(super) fn update_pointer(hwnd: HWND, model: &RefCell<GroupModel>, pointer: O
                 None
             } else {
                 (0..4).find(|&col| {
+                    let start = if col == 0 { 0.0 } else { columns[col] };
                     (col == 0 || m.folder_visible_columns & (1 << col) != 0)
-                        && col_x >= columns[col]
+                        && col_x >= start
                         && col_x < columns[col + 1]
                 })
             }

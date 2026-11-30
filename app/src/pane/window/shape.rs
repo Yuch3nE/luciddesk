@@ -25,9 +25,9 @@ impl WindowShape {
         if !legacy {
             return;
         }
-        // Match the composition outline's half-DIP outset. GDI uses a diameter.
+        // Match the composition outer radius. GDI uses a diameter.
         let diameter = if radius > 0.0 {
-            ((radius + 0.5) * scale * 2.0).round() as i32
+            (radius * scale * 2.0).round() as i32
         } else {
             0
         }

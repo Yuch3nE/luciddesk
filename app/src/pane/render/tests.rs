@@ -1153,3 +1153,293 @@ fn unprotected_transparent_labels_add_subtle_shadow_without_touching_background(
     let protected = renderer.pixels(400, 240, 1.0, &model).unwrap();
     assert_ne!(unprotected, protected, "unprotected transparent labels should render shadow contrast");
 }
+
+#[test]
+fn folder_header_navigation_icons_and_divider_stay_aligned_across_scales() {
+    let _sta = crate::pane::test_support::apartment();
+    let mut model = sample_model();
+    model.folder = Some(std::path::PathBuf::from(r"C:\Documents"));
+    model.folder_navigation = [true, true];
+    model.title.clear();
+    model.items.clear();
+    model.native_material = true;
+    model.options.text_protection = false;
+    model.options.border = false;
+
+    // Multi-tab navigation buttons share the same 4-DIP inter-button gap as action buttons.
+    let mut tabbed = model.clone();
+    tabbed.tabs = vec![
+        (luciddesk_core::PanelId::new(1), "A".into()),
+        (luciddesk_core::PanelId::new(2), "B".into()),
+    ];
+    let width = 420.0;
+    let nav_home_right = tabbed.header_button_x(width, 3) + super::super::layout::HEADER_BUTTON_SIZE;
+    if tabbed.show_header_actions() {
+        assert_eq!(tabbed.header_button_x(width, 0) - nav_home_right, 4.0);
+    } else {
+        assert_eq!(width - nav_home_right, super::super::layout::HEADER_INSET);
+    }
+
+    let mut renderer = Renderer::new().unwrap();
+    for scale in [1.0_f32, 1.25, 1.5, 2.0] {
+        let w = (width * scale) as u32;
+        let h = (120.0 * scale) as u32;
+        let pixels = renderer.pixels(w, h, scale, &model).unwrap();
+
+        let centroid = |button: usize| {
+            let x0 = (model.header_button_x(width, button) * scale).floor() as u32;
+            let x1 = ((model.header_button_x(width, button) + super::super::layout::HEADER_BUTTON_SIZE) * scale).ceil() as u32;
+            let y0 = (super::super::layout::HEADER_INSET * scale).floor() as u32;
+            let y1 = ((HEADER - super::super::layout::HEADER_INSET) * scale).ceil() as u32;
+            let (mut sum_a, mut sum_x, mut sum_y) = (0.0_f64, 0.0_f64, 0.0_f64);
+            for y in y0..y1 {
+                for x in x0..x1 {
+                    let a = f64::from(pixels[((y * w + x) * 4 + 3) as usize]);
+                    if a > 0.0 {
+                        sum_a += a;
+                        sum_x += a * (f64::from(x) + 0.5);
+                        sum_y += a * (f64::from(y) + 0.5);
+                    }
+                }
+            }
+            assert!(sum_a > 0.0, "button {button} produced no ink at scale {scale}");
+            (sum_x / sum_a, sum_y / sum_a)
+        };
+
+        let (_, back_y) = centroid(2);
+        let (_, home_y) = centroid(3);
+        let expected_y = f64::from(HEADER * 0.5 * scale);
+        assert!(
+            (back_y - home_y).abs() <= 0.9 * f64::from(scale),
+            "back/home optical centers diverged at scale {scale}: back_y={back_y:.2}, home_y={home_y:.2}"
+        );
+        assert!(
+            (back_y - expected_y).abs() <= 0.75 * f64::from(scale)
+                && (home_y - expected_y).abs() <= 0.85 * f64::from(scale),
+            "navigation icons drifted from header center {expected_y:.2} at scale {scale}: back_y={back_y:.2}, home_y={home_y:.2}"
+        );
+
+        // Divider lands on the bottom pixel row of the header band.
+        if super::super::interface_flags::HEADER_DIVIDER.get() {
+            let divider_row = ((HEADER * scale).round() as u32).saturating_sub(1);
+            let sample_x = w / 2;
+            let divider_alpha = pixels[((divider_row * w + sample_x) * 4 + 3) as usize];
+            assert!(divider_alpha > 0, "header divider missing on bottom header row at scale {scale}");
+            let above_alpha = pixels[(((divider_row - 1) * w + sample_x) * 4 + 3) as usize];
+            assert_eq!(above_alpha, 0, "header divider should be a crisp 1px line at scale {scale}");
+        }
+    }
+}
+
+#[test]
+fn title_editor_chrome_renders_fluent_focus_bar_and_clears_folder_buttons() {
+    let _sta = crate::pane::test_support::apartment();
+    let mut model = sample_model();
+    model.folder = Some(std::path::PathBuf::from(r"C:\Documents"));
+    model.folder_navigation = [true, true];
+    model.title = "工作资料".into();
+
+    // Even on narrow folder panes, the title editor stays strictly between nav and action buttons.
+    for width in [190.0_f32, 260.0, 420.0] {
+        let bounds = model.title_edit_bounds(width, None);
+        let nav_end = model.header_button_x(width, 3) + super::super::layout::HEADER_BUTTON_SIZE;
+        let action_start = model.header_button_x(width, 0);
+        assert!(
+            bounds.x >= nav_end + 4.0 - 0.01,
+            "title editor overlapped folder nav buttons at width {width}: bounds={bounds:?}, nav_end={nav_end}"
+        );
+        assert!(
+            bounds.x + bounds.width <= action_start - 4.0 + 0.01,
+            "title editor overlapped header action buttons at width {width}: bounds={bounds:?}, action_start={action_start}"
+        );
+    }
+
+    let mut renderer = Renderer::new().unwrap();
+    for dark in [true, false] {
+        model.dark = dark;
+        model.title_editing = None;
+        let idle = renderer.pixels(420, 120, 1.0, &model).unwrap();
+
+        model.title_editing = Some(super::super::model::TitleEditing {
+            target: None,
+            invalid: false,
+        });
+        let editing = renderer.pixels(420, 120, 1.0, &model).unwrap();
+        assert_ne!(idle, editing, "title editing must render Fluent 2 input chrome");
+
+        // Normal focused state uses a neutral border without a colored bottom underline.
+        let bounds = model.title_edit_bounds(420.0, None);
+        let mid_x = (bounds.x + bounds.width * 0.5) as usize;
+        let bar_y = (bounds.y + bounds.height - 1.0) as usize;
+        let at = (bar_y * 420 + mid_x) * 4;
+        assert!(
+            editing[at].abs_diff(editing[at + 2]) <= 12,
+            "focused title chrome should keep a neutral border without an accent underline (dark={dark}): bgra={:?}",
+            &editing[at..at + 4]
+        );
+
+        // Panel outer corner radius setting only affects the pane itself, not the input control.
+        let mut square_pane = model.clone();
+        square_pane.options.corner_radius = 0.0;
+        let square_editing = renderer.pixels(420, 120, 1.0, &square_pane).unwrap();
+        let corner_left = (bar_y * 420 + bounds.x as usize) * 4;
+        let inner_fill = ((bounds.y as usize + 8) * 420 + mid_x) * 4;
+        assert_ne!(
+            &square_editing[corner_left..corner_left + 4],
+            &square_editing[inner_fill..inner_fill + 4],
+            "input chrome corners must remain rounded when panel corner radius is 0"
+        );
+
+        // Invalid state flips the border to danger red (R > B).
+        model.title_editing = Some(super::super::model::TitleEditing {
+            target: None,
+            invalid: true,
+        });
+        let invalid = renderer.pixels(420, 120, 1.0, &model).unwrap();
+        assert!(
+            invalid[at + 2] > invalid[at] + 40,
+            "invalid title chrome should draw a red danger border (dark={dark}): bgra={:?}",
+            &invalid[at..at + 4]
+        );
+    }
+
+    // List-row rename also renders the antialiased Fluent 2 input chrome with rounded corners.
+    let mut list_model = sample_model();
+    list_model.list_view = true;
+    let rename_id = list_model.items[0].identity.clone();
+    let list_idle = renderer.pixels(420, 160, 1.0, &list_model).unwrap();
+    list_model.renaming = Some(rename_id);
+    let list_renaming = renderer.pixels(420, 160, 1.0, &list_model).unwrap();
+    assert_ne!(list_idle, list_renaming);
+
+    // Multi-tab editing draws input chrome strictly inside the targeted tab bounds.
+    model.tabs = vec![
+        (luciddesk_core::PanelId::new(1), "工作".into()),
+        (luciddesk_core::PanelId::new(2), "资料".into()),
+    ];
+    model.active_tab = luciddesk_core::PanelId::new(1);
+    model.title_editing = None;
+    let tabs_idle = renderer.pixels(420, 120, 1.0, &model).unwrap();
+    model.title_editing = Some(super::super::model::TitleEditing {
+        target: Some(luciddesk_core::PanelId::new(2)),
+        invalid: false,
+    });
+    let tabs_editing = renderer.pixels(420, 120, 1.0, &model).unwrap();
+    assert_ne!(tabs_idle, tabs_editing);
+}
+
+#[test]
+fn folder_list_visual_hierarchy_and_empty_state_clear_column_header() {
+    let _sta = crate::pane::test_support::apartment();
+    let mut renderer = Renderer::new().unwrap();
+
+    // Empty list-view folder must keep its empty state strictly below the column header.
+    let mut empty = sample_model();
+    empty.folder = Some(std::path::PathBuf::from(r"C:\Documents"));
+    empty.folder_navigation = [true, true];
+    empty.title = "Downloads".into();
+    empty.list_view = true;
+    empty.items.clear();
+    empty.native_material = true;
+    empty.options.text_protection = false;
+    empty.options.border = false;
+
+    let empty_short = renderer.pixels(440, 140, 1.0, &empty).unwrap();
+    let header_only = {
+        let mut loaded = empty.clone();
+        loaded.items = vec![sample_model().items.remove(0)];
+        loaded.items[0].label.clear();
+        renderer.pixels(440, 140, 1.0, &loaded).unwrap()
+    };
+    let header_band = (HEADER + super::super::layout::LIST_HEADER) as usize * 440 * 4;
+    assert_eq!(
+        &empty_short[..header_band],
+        &header_only[..header_band],
+        "empty folder state must not paint into the list column header band"
+    );
+
+    // Column 0 hover covers the full Name column including the icon band above row icons.
+    let mut model = sample_model();
+    model.folder = Some(std::path::PathBuf::from(r"C:\Documents"));
+    model.folder_navigation = [true, true];
+    model.title = "Downloads".into();
+    model.list_view = true;
+    model.folder_sort = (0, false);
+    model.items[0].label = "LucidPane-Release.zip".into();
+    model.items[0].details = super::super::ItemDetails {
+        kind: "压缩文件".into(),
+        modified: "2026/11/30 14:20".into(),
+        size: Some(12_582_912),
+        ..Default::default()
+    };
+    let mut second = model.items[0].clone();
+    second.identity = luciddesk_core::ShellIdentity::Namespace {
+        parsing_name: "folder-item-2".into(),
+    };
+    second.label = "Design Notes".into();
+    second.details = super::super::ItemDetails {
+        folder: true,
+        kind: "文件夹".into(),
+        modified: "2026/11/29 18:05".into(),
+        size: None,
+        ..Default::default()
+    };
+    model.items = vec![second, model.items[0].clone()];
+    model.selected = Some(0);
+    model.selection = [0].into_iter().collect();
+
+    let plain = renderer.pixels(480, 240, 1.0, &model).unwrap();
+    model.hovered_column = Some(0);
+    let hovered = renderer.pixels(480, 240, 1.0, &model).unwrap();
+    let above_icon_slot = ((HEADER as usize + 14) * 480 + (super::super::layout::PADDING as usize + 8)) * 4;
+    assert_ne!(
+        &plain[above_icon_slot..above_icon_slot + 4],
+        &hovered[above_icon_slot..above_icon_slot + 4],
+        "hovering Name column should highlight across the icon band on the left"
+    );
+
+    if std::env::var_os("LUCIDDESK_TEST_EXPORT_SNAPSHOTS").is_some() {
+        model.hovered_column = None;
+        model.native_material = false;
+        for (dark, name) in [(true, "folder-list-dark.bmp"), (false, "folder-list-light.bmp")] {
+            model.dark = dark;
+            let (w, h) = (520u32, 260u32);
+            let pixels = renderer.pixels(w, h, 1.0, &model).unwrap();
+            let mut bmp = vec![0u8; 54];
+            bmp[..2].copy_from_slice(b"BM");
+            bmp[2..6].copy_from_slice(&(54u32 + pixels.len() as u32).to_le_bytes());
+            bmp[10..14].copy_from_slice(&54u32.to_le_bytes());
+            bmp[14..18].copy_from_slice(&40u32.to_le_bytes());
+            bmp[18..22].copy_from_slice(&(w as i32).to_le_bytes());
+            bmp[22..26].copy_from_slice(&(-(h as i32)).to_le_bytes());
+            bmp[26..28].copy_from_slice(&1u16.to_le_bytes());
+            bmp[28..30].copy_from_slice(&32u16.to_le_bytes());
+            bmp.extend_from_slice(&pixels);
+            let out = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../target").join(name);
+            std::fs::write(out, bmp).unwrap();
+        }
+    }
+}
+
+#[test]
+fn tab_indicator_slides_smoothly_between_tabs_and_settles_without_animation() {
+    let start = std::time::Instant::now();
+    let at = |ms| start + std::time::Duration::from_millis(ms);
+    let mut slide = TabIndicatorSlide::default();
+    let (pos, playing) = slide.frame((60.0, 18.0), start, true);
+    assert_eq!(pos, (60.0, 18.0));
+    assert!(!playing, "initial placement should settle immediately");
+    let (pos, playing) = slide.frame((180.0, 24.0), at(10), true);
+    assert_eq!(pos, (60.0, 18.0));
+    assert!(playing, "tab switch should begin smooth slide");
+    let (mid, playing) = slide.frame((180.0, 24.0), at(85), true);
+    assert!(playing);
+    assert!(mid.0 > 60.0 && mid.0 < 180.0, "center should interpolate smoothly: {mid:?}");
+    assert!(mid.1 > 18.0 && mid.1 < 24.0, "width should interpolate smoothly: {mid:?}");
+    let (end, playing) = slide.frame((180.0, 24.0), at(200), true);
+    assert_eq!(end, (180.0, 24.0));
+    assert!(!playing);
+    let (instant, playing) = slide.frame((90.0, 16.0), at(210), false);
+    assert_eq!(instant, (90.0, 16.0));
+    assert!(!playing, "disabled animations must snap immediately");
+}

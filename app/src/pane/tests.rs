@@ -482,6 +482,7 @@ pub(super) fn test_model(title: &str) -> GroupModel {
         selection: Default::default(),
         selection_anchor: None,
         renaming: None,
+        title_editing: None,
         scroll: 0,
         scroll_x: 0.0,
         geometry_cache: Default::default(),

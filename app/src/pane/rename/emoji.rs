@@ -71,7 +71,14 @@ impl Painter {
         }
     }
 
-    pub(super) unsafe fn paint(&self, edit: HWND, dc: HDC, text: &str, dark: bool) -> Result<()> {
+    pub(super) unsafe fn paint(
+        &self,
+        edit: HWND,
+        dc: HDC,
+        text: &str,
+        light_text: bool,
+        background_colorref: u32,
+    ) -> Result<()> {
         if !text.chars().any(super::super::canvas::emoji_character) {
             return Ok(());
         }
@@ -100,11 +107,11 @@ impl Painter {
                 },
             ).ok()?;
             let foreground = self.target.CreateSolidColorBrush(
-                &color(if dark { 0x00f4_f4f4 } else { 0x0020_2020 }),
+                &color(if light_text { 0x00f7_f7f7 } else { 0x001a_1a1a }),
                 None,
             )?;
             let background = self.target.CreateSolidColorBrush(
-                &color(if dark { 0x002b_2b2b } else { 0x00ff_ffff }),
+                &color(background_colorref),
                 None,
             )?;
             let highlight = self
@@ -337,7 +344,7 @@ mod tests {
                             background,
                         );
                         DeleteObject(background);
-                        painter.paint(edit, dc, label, true).unwrap();
+                        painter.paint(edit, dc, label, true, 0x002b_2b2b).unwrap();
                         GdiFlush();
                         let pixels = std::slice::from_raw_parts(bits.cast::<u32>(), 320 * 64);
                         let highlight = GetSysColor(COLOR_HIGHLIGHT);

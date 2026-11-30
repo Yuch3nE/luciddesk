@@ -18,6 +18,54 @@ pub fn ellipsis(format: &c::TextFormat) -> Result<()> {
     ellipsis_delimiter(format, 0)
 }
 
+/// Apply OpenType tabular figures (`tnum`) to a DirectWrite text layout so digits align vertically.
+pub(super) fn create_tabular_typography() -> Result<windows::Win32::Graphics::DirectWrite::IDWriteTypography> {
+    use windows::Win32::Graphics::DirectWrite::*;
+    use windows_core::{HRESULT, Interface};
+    #[repr(C)]
+    #[derive(Clone, Copy)]
+    struct FontFeature {
+        name_tag: u32,
+        parameter: u32,
+    }
+    type AddFontFeatureFn = unsafe extern "system" fn(*mut std::ffi::c_void, FontFeature) -> HRESULT;
+    unsafe {
+        let factory: IDWriteFactory = DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED)?;
+        let typography = factory.CreateTypography()?;
+        let vtable = typography.vtable() as *const IDWriteTypography_Vtbl as *const usize;
+        // COM vtable slots: 0=QueryInterface, 1=AddRef, 2=Release, 3=AddFontFeature
+        let add_feature: AddFontFeatureFn = std::mem::transmute(*vtable.add(3));
+        add_feature(
+            typography.as_raw(),
+            FontFeature {
+                name_tag: u32::from_le_bytes(*b"tnum"),
+                parameter: 1,
+            },
+        )
+        .ok()?;
+        Ok(typography)
+    }
+}
+
+pub(super) fn apply_tabular_figures(
+    layout: &c::TextLayout,
+    typography: &windows::Win32::Graphics::DirectWrite::IDWriteTypography,
+) -> Result<()> {
+    use windows::Win32::Graphics::DirectWrite::{DWRITE_TEXT_RANGE, IDWriteTextLayout};
+    let native: IDWriteTextLayout = native_interface(layout.raw())?;
+    unsafe {
+        native
+            .SetTypography(
+                typography,
+                DWRITE_TEXT_RANGE {
+                    startPosition: 0,
+                    length: u32::MAX,
+                },
+            )
+            .ok()
+    }
+}
+
 /// Center the visible glyphs, rather than the font's asymmetric line box.
 pub fn text_ink_center_offset(layout: &c::TextLayout) -> Result<f32> {
     use windows::Win32::Graphics::DirectWrite::IDWriteTextLayout;
@@ -488,12 +536,24 @@ impl DrawPass<'_> {
     pub(super) fn clipped_cached_text(
         &self, text: &str, format: &c::TextFormat, bounds: &c::Rect, brush: &c::Brush,
     ) {
+        self.clipped_cached_text_inner(text, format, bounds, brush, false);
+    }
+
+    pub(super) fn clipped_tabular_text(
+        &self, text: &str, format: &c::TextFormat, bounds: &c::Rect, brush: &c::Brush,
+    ) {
+        self.clipped_cached_text_inner(text, format, bounds, brush, true);
+    }
+
+    fn clipped_cached_text_inner(
+        &self, text: &str, format: &c::TextFormat, bounds: &c::Rect, brush: &c::Brush, tabular: bool,
+    ) {
         let size = (bounds.width(), bounds.height());
         if text.is_empty() || size.0 <= 0.0 || size.1 <= 0.0 {
             return;
         }
         let layout = self.cache.and_then(|cache| {
-            cache.borrow_mut().text_layout(text, format, size).ok()
+            cache.borrow_mut().text_layout(text, format, size, tabular).ok()
         });
         if let Some(layout) = layout {
             self.push_clip(bounds);

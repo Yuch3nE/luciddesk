@@ -29,6 +29,12 @@ pub(super) enum GridScroll {
     ResetBoth,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TitleEditing {
+    pub target: Option<PanelId>,
+    pub invalid: bool,
+}
+
 #[allow(clippy::struct_excessive_bools)]
 #[derive(Clone)]
 pub struct GroupModel {
@@ -74,6 +80,7 @@ pub struct GroupModel {
     pub selection: std::collections::BTreeSet<usize>,
     pub selection_anchor: Option<usize>,
     pub renaming: Option<ShellIdentity>,
+    pub title_editing: Option<TitleEditing>,
     // Free icons use whole DIPs; grid/list views use rows. Never persisted.
     pub scroll: usize,
     pub scroll_x: f32,
@@ -105,9 +112,12 @@ impl GroupModel {
     }
     pub(super) fn header_button_x(&self, width: f32, button: usize) -> f32 {
         if self.tabs.len() > 1 && button >= 2 {
-            width - layout::HEADER_BUTTONS_WIDTH * if self.show_header_actions() { 2.0 } else { 1.0 }
-                + (button - 2) as f32 * 32.0
-        } else { layout::header_button_x(width, button) }
+            let groups = 1 + usize::from(self.show_header_actions());
+            width - layout::header_right_buttons_width(groups)
+                + (button - 2) as f32 * layout::HEADER_BUTTON_STEP
+        } else {
+            layout::header_button_x(width, button)
+        }
     }
     pub(super) fn header_button_enabled(&self, button: usize) -> bool {
         match button {
@@ -122,9 +132,36 @@ impl GroupModel {
             if self.folder.is_none() || !(layout::HEADER_INSET..layout::HEADER - layout::HEADER_INSET).contains(&y) { return None; }
             (2..4).find(|&button| {
                 let left = self.header_button_x(width, button);
-                (left..left + 28.0).contains(&x)
+                (left..left + layout::HEADER_BUTTON_SIZE).contains(&x)
             })
         })
+    }
+
+    pub(super) fn title_edit_bounds(&self, width: f32, target: Option<PanelId>) -> luciddesk_core::RectDip {
+        if self.tabs.len() > 1 {
+            let target = target
+                .or_else(|| self.title_editing.and_then(|editing| editing.target))
+                .unwrap_or(self.active_tab);
+            if let Some((_, rect)) = super::tabs::strip(self, width)
+                .into_iter()
+                .find(|(id, _)| *id == target)
+            {
+                return rect;
+            }
+        }
+        let (mut left, mut space) = layout::title_area(width);
+        if self.folder.is_some() {
+            let nav_reserve = layout::HEADER_BUTTONS_WIDTH + 4.0;
+            space = (space - (nav_reserve - left).max(0.0)).max(1.0);
+            left = left.max(nav_reserve);
+        }
+        let inset = layout::HEADER_INSET;
+        luciddesk_core::RectDip {
+            x: left,
+            y: inset,
+            width: space,
+            height: layout::HEADER - inset * 2.0,
+        }
     }
 
     pub(super) fn is_list(&self) -> bool {

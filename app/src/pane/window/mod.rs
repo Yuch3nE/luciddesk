@@ -1101,9 +1101,10 @@ where
                             .borrow()
                             .list_columns(grid(hwnd, &model.borrow()).cell_width);
                         let x = p.x as f32 / s - super::layout::PADDING;
-                        if let Some(column) =
-                            (0..4).find(|i| x >= columns[*i] && x < columns[*i + 1])
-                        {
+                        if let Some(column) = (0..4).find(|i| {
+                            let start = if *i == 0 { 0.0 } else { columns[*i] };
+                            x >= start && x < columns[*i + 1]
+                        }) {
                             event(Event::SortFolder(column as u8));
                         }
                         return Some(0);

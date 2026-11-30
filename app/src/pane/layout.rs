@@ -40,7 +40,16 @@ pub fn list_columns(width: f32) -> [f32; 5] {
 // Label top relative to the icon-size baseline, shared by paint and geometry.
 pub const LABEL_OFFSET: f32 = 6.0;
 pub const PADDING: f32 = 12.0;
-pub const HEADER_BUTTONS_WIDTH: f32 = 70.0;
+pub const HEADER_BUTTON_SIZE: f32 = HEADER - HEADER_INSET * 2.0;
+pub const HEADER_BUTTON_STEP: f32 = HEADER_BUTTON_SIZE + 4.0;
+pub const HEADER_BUTTONS_WIDTH: f32 = HEADER_INSET + HEADER_BUTTON_STEP + HEADER_BUTTON_SIZE;
+
+pub fn header_right_buttons_width(groups: usize) -> f32 {
+    match groups {
+        0 => 0.0,
+        count => HEADER_BUTTONS_WIDTH + (count - 1) as f32 * HEADER_BUTTON_STEP * 2.0,
+    }
+}
 
 /// Shared grid metrics for rendering and the first desktop pane.
 pub fn desktop_grid(width: f32, height: f32, icon_size: f32, grid_scale: f32, display: luciddesk_core::IconDisplay) -> Grid {
@@ -70,9 +79,11 @@ pub fn title_area(width: f32) -> (f32, f32) {
 }
 
 pub fn header_button_x(width: f32, button: usize) -> f32 {
-    if button >= 2 { return 6.0 + (button - 2) as f32 * 32.0; }
+    if button >= 2 {
+        return HEADER_INSET + (button - 2) as f32 * HEADER_BUTTON_STEP;
+    }
     // Visual order: collapse, menu.
-    width - HEADER_BUTTONS_WIDTH + button as f32 * 32.0
+    width - HEADER_BUTTONS_WIDTH + button as f32 * HEADER_BUTTON_STEP
 }
 
 pub fn header_button(width: f32, x: f32, y: f32) -> Option<usize> {
@@ -81,7 +92,7 @@ pub fn header_button(width: f32, x: f32, y: f32) -> Option<usize> {
     }
     (0..2).find(|&button| {
         let left = header_button_x(width, button);
-        (left..left + 28.0).contains(&x)
+        (left..left + HEADER_BUTTON_SIZE).contains(&x)
     })
 }
 
@@ -199,6 +210,28 @@ mod tests {
         assert_eq!(narrow.hit(20.0, 20.0, 0, 12), None);
         assert_eq!(narrow.hit(280.0, 60.0, 0, 12), None);
         assert_eq!(narrow.max_scroll(12), 2);
+    }
+
+    #[test]
+    fn header_buttons_keep_symmetric_outer_margins_and_uniform_group_spacing() {
+        let width = 420.0;
+        let back_left = header_button_x(width, 2);
+        let home_left = header_button_x(width, 3);
+        let collapse_left = header_button_x(width, 0);
+        let menu_left = header_button_x(width, 1);
+
+        assert_eq!(back_left, HEADER_INSET);
+        assert_eq!(width - (menu_left + HEADER_BUTTON_SIZE), HEADER_INSET);
+        assert_eq!(home_left - (back_left + HEADER_BUTTON_SIZE), 4.0);
+        assert_eq!(menu_left - (collapse_left + HEADER_BUTTON_SIZE), 4.0);
+
+        let (title_left, title_width) = title_area(width);
+        assert_eq!(title_left, HEADER_BUTTONS_WIDTH + 4.0);
+        assert_eq!(width - (title_left + title_width), HEADER_BUTTONS_WIDTH + 4.0);
+
+        assert_eq!(header_right_buttons_width(0), 0.0);
+        assert_eq!(header_right_buttons_width(1), HEADER_BUTTONS_WIDTH);
+        assert_eq!(header_right_buttons_width(2), HEADER_BUTTONS_WIDTH + HEADER_BUTTON_STEP * 2.0);
     }
 }
 

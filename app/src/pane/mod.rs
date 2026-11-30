@@ -432,6 +432,7 @@ fn create_model(state: &PaneApp, id: PanelId) -> Result<GroupModel, String> {
         selection: Default::default(),
         selection_anchor: None,
         renaming: None,
+        title_editing: None,
         scroll: 0,
         scroll_x: 0.0,
         geometry_cache: Default::default(),

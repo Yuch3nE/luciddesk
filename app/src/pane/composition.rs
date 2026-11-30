@@ -344,14 +344,13 @@ impl Surface {
         if let (Some(hwnd), Some(acrylic)) = (self.rounded_backdrop, &mut self.acrylic) {
             let scale =
                 unsafe { windows_sys::Win32::UI::HiDpi::GetDpiForWindow(hwnd.0) } as f32 / 96.0;
-            // Include the outline's half-DIP outset when clipping the backdrop.
             acrylic.round_corners(
                 width,
                 height,
                 if self.pane_shadow.is_some_and(|(enabled, _, _)| enabled) || self.pane_corner_radius == 0.0 {
                     0.0
                 } else {
-                    (self.pane_corner_radius + 0.5) * scale
+                    self.pane_corner_radius * scale
                 },
             )?;
         }
@@ -585,7 +584,7 @@ pub(super) mod animation_tests {
             surface.resize(240, 160).unwrap();
             let scale = unsafe { windows_sys::Win32::UI::HiDpi::GetDpiForWindow(hwnd.0) } as f32 / 96.0;
             surface.acrylic.as_ref().unwrap().assert_rounded_clip(240, 160,
-                if enabled { 0.0 } else { 24.5 * scale });
+                if enabled { 0.0 } else { 24.0 * scale });
             let mut actual = 0i32;
             unsafe {
                 DwmGetWindowAttribute(hwnd, DWMWA_NCRENDERING_ENABLED as u32,
@@ -676,7 +675,7 @@ pub(super) mod animation_tests {
             surface.resize(240, 160).unwrap();
             let acrylic = surface.acrylic.as_ref().unwrap();
             acrylic.assert_content_visible(true);
-            acrylic.assert_rounded_clip(240, 160, (super::super::menu::CORNER_RADIUS + 0.5) * scale);
+            acrylic.assert_rounded_clip(240, 160, super::super::menu::CORNER_RADIUS * scale);
             for opacity in [0.0, 0.5, 1.0] {
                 surface.opacity(opacity).unwrap();
                 assert_eq!(acrylic.opacity_value().unwrap(), opacity);
@@ -698,7 +697,7 @@ pub(super) mod animation_tests {
         surface.resize(180, 90).unwrap();
         let acrylic = surface.acrylic.as_ref().unwrap();
         let dpi = unsafe { windows_sys::Win32::UI::HiDpi::GetDpiForWindow(hwnd.0) };
-        acrylic.assert_rounded_clip(180, 90, (super::super::menu::CORNER_RADIUS + 0.5) * (dpi as f32 / 96.0));
+        acrylic.assert_rounded_clip(180, 90, super::super::menu::CORNER_RADIUS * (dpi as f32 / 96.0));
         for opacity in [1.0, 0.5, 0.0] {
             surface.opacity(opacity).unwrap();
             assert_eq!(acrylic.opacity_value().unwrap(), opacity);

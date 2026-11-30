@@ -113,6 +113,7 @@ fn select_impl(state: &Rc<RefCell<PaneApp>>, from: PanelId, to: PanelId, persist
         next.hovered_tab = None;
         next.pressed_button = None;
         next.renaming = None;
+        next.title_editing = None;
         next.scrollbar = Default::default();
         decorate(&s.workspace, to, &mut next);
         hybrid::unregister_drop(&mut s, hwnd);
@@ -373,6 +374,7 @@ pub(super) fn restore_cached_model(s: &mut PaneApp, id: PanelId) {
         cached.merge_preview.clear();
         cached.merge_occluded = false;
         cached.renaming = None;
+        cached.title_editing = None;
         cached.hovered_item = None;
         cached.hovered_button = None;
         cached.hovered_tab = None;
@@ -706,8 +708,9 @@ pub(super) fn overflow(model: &GroupModel, width: f32) -> (bool, bool) {
 }
 
 fn strip_window(model: &GroupModel, width: f32, left_aligned: bool) -> (usize, usize) {
-    let right_buttons = layout::HEADER_BUTTONS_WIDTH
-        * (usize::from(model.folder.is_some()) + usize::from(left_aligned)) as f32;
+    let right_buttons = layout::header_right_buttons_width(
+        usize::from(model.folder.is_some()) + usize::from(left_aligned),
+    );
     let inset = layout::HEADER_INSET;
     let available = (width - right_buttons - inset * 2.0).max(if left_aligned { 1.0 } else { 72.0 });
     let count = if left_aligned {
@@ -732,8 +735,9 @@ fn strip_with_alignment(model: &GroupModel, width: f32, left_aligned: bool) -> V
     if model.tabs.len() < 2 {
         return Vec::new();
     }
-    let right_buttons = layout::HEADER_BUTTONS_WIDTH
-        * (usize::from(model.folder.is_some()) + usize::from(left_aligned)) as f32;
+    let right_buttons = layout::header_right_buttons_width(
+        usize::from(model.folder.is_some()) + usize::from(left_aligned),
+    );
     // Use one inset for the top, left and right edges.
     let inset = layout::HEADER_INSET;
     let available = (width - right_buttons - inset * 2.0).max(if left_aligned { 1.0 } else { 72.0 });

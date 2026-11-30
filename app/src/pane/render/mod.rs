@@ -87,6 +87,70 @@ struct TitleLayout {
     prepared: Option<(canvas::ColorLayout, f32)>,
 }
 
+#[derive(Default)]
+struct TabIndicatorSlide {
+    from: (f32, f32),
+    target: (f32, f32),
+    started: Option<std::time::Instant>,
+    initialized: bool,
+}
+
+impl TabIndicatorSlide {
+    const DURATION: std::time::Duration = std::time::Duration::from_millis(150);
+
+    fn reset(&mut self) {
+        self.initialized = false;
+        self.started = None;
+    }
+
+    fn sample(&self, now: std::time::Instant) -> ((f32, f32), bool) {
+        let Some(started) = self.started else {
+            return (self.target, false);
+        };
+        let elapsed = now.saturating_duration_since(started);
+        if elapsed >= Self::DURATION {
+            return (self.target, false);
+        }
+        let t = (elapsed.as_secs_f32() / Self::DURATION.as_secs_f32()).clamp(0.0, 1.0);
+        let inv = 1.0 - t;
+        let eased = 1.0 - inv * inv * inv;
+        (
+            (
+                self.from.0 + (self.target.0 - self.from.0) * eased,
+                self.from.1 + (self.target.1 - self.from.1) * eased,
+            ),
+            true,
+        )
+    }
+
+    fn frame(
+        &mut self,
+        target: (f32, f32),
+        now: std::time::Instant,
+        animate: bool,
+    ) -> ((f32, f32), bool) {
+        if !self.initialized || !animate {
+            self.initialized = true;
+            self.from = target;
+            self.target = target;
+            self.started = None;
+            return (target, false);
+        }
+        let (current, playing) = self.sample(now);
+        if (self.target.0 - target.0).abs() > 0.25 || (self.target.1 - target.1).abs() > 0.25 {
+            self.from = current;
+            self.target = target;
+            self.started = Some(now);
+            (current, true)
+        } else {
+            if !playing {
+                self.started = None;
+            }
+            (current, playing)
+        }
+    }
+}
+
 pub struct Renderer {
     frame_cache: std::cell::RefCell<canvas::FrameCache>,
     monitor: Option<super::monitor::Drawing>,
@@ -122,6 +186,7 @@ pub struct Renderer {
     buttons: Highlights<usize>,
     columns: Highlights<usize>,
     tabs: Highlights<luciddesk_core::PanelId>,
+    tab_indicator: TabIndicatorSlide,
     items: Highlights<luciddesk_core::ShellIdentity>,
 }
 
@@ -346,7 +411,7 @@ impl Renderer {
             .with_paragraph_alignment(ParagraphAlignment::Center)
             .with_word_wrapping(WordWrapping::NoWrap);
         canvas::ellipsis(&tab_title)?;
-        let tab_title_active = canvas_result(TextFormat::with_weight(&family, 12.0, FontWeight(600)))?
+        let tab_title_active = canvas_result(TextFormat::with_weight(&family, 12.0, FontWeight(500)))?
             .with_alignment(TextAlignment::Center)
             .with_paragraph_alignment(ParagraphAlignment::Center)
             .with_word_wrapping(WordWrapping::NoWrap);
@@ -370,10 +435,16 @@ impl Renderer {
             .metrics()
             .width_including_trailing_whitespace;
         }
+        let menu_shortcut = canvas_result(TextFormat::new(&family, 12.0))?
+            .with_alignment(TextAlignment::Trailing)
+            .with_paragraph_alignment(ParagraphAlignment::Center)
+            .with_word_wrapping(WordWrapping::NoWrap);
+        canvas::ellipsis(&menu_shortcut)?;
         Ok(Self {
             buttons: Highlights::default(),
             columns: Highlights::default(),
             tabs: Highlights::default(),
+            tab_indicator: TabIndicatorSlide::default(),
             items: Highlights::default(),
             monitor: None,
             family: family.clone(),
@@ -394,10 +465,7 @@ impl Renderer {
                 .with_alignment(TextAlignment::Center)
                 .with_paragraph_alignment(ParagraphAlignment::Center)
                 .with_word_wrapping(WordWrapping::NoWrap),
-            menu_shortcut: canvas_result(TextFormat::new(&family, 12.0))?
-                .with_alignment(TextAlignment::Trailing)
-                .with_paragraph_alignment(ParagraphAlignment::Center)
-                .with_word_wrapping(WordWrapping::NoWrap),
+            menu_shortcut,
             icons: canvas_result(TextFormat::new(super::fonts::icon_family(), 12.0))?
                 .with_alignment(windows_canvas::TextAlignment::Center)
                 .with_paragraph_alignment(ParagraphAlignment::Center)
@@ -406,7 +474,7 @@ impl Renderer {
                 .with_alignment(TextAlignment::Center)
                 .with_paragraph_alignment(ParagraphAlignment::Center)
                 .with_word_wrapping(WordWrapping::NoWrap),
-            empty_icon: canvas_result(TextFormat::new(super::fonts::icon_family(), 28.0))?
+            empty_icon: canvas_result(TextFormat::new(super::fonts::icon_family(), 18.0))?
                 .with_alignment(TextAlignment::Center)
                 .with_paragraph_alignment(ParagraphAlignment::Center)
                 .with_word_wrapping(WordWrapping::NoWrap),
@@ -664,11 +732,12 @@ impl Renderer {
         let w = width as f32 / scale;
         let (mut title_left, mut title_space) = super::layout::title_area(w);
         if model.folder.is_some() {
-            title_space = (title_space - (74.0 - title_left).max(0.0)).max(1.0);
-            title_left = title_left.max(74.0);
+            let nav_reserve = super::layout::HEADER_BUTTONS_WIDTH + 4.0;
+            title_space = (title_space - (nav_reserve - title_left).max(0.0)).max(1.0);
+            title_left = title_left.max(nav_reserve);
         }
         let show_icon = model.folder.is_some() && title_space >= 42.0;
-        let icon_width = if model.folder.is_some() { 24.0 } else { 0.0 };
+        let icon_width = if show_icon { 22.0 } else { 0.0 };
         let title = self.layout_title(&model.title, (title_space - icon_width).max(1.0), scale)?;
         let prepared_title = if model.tabs.len() < 2 && model.merge_preview.is_empty() {
             let cached = self.title_layout.as_mut().unwrap();
@@ -711,7 +780,7 @@ impl Renderer {
                 let ink = contrast.ink();
                 let [
                     background,
-                    outline,
+                    _outline,
                     white,
                     dim,
                     placeholder_fill,
@@ -795,38 +864,49 @@ impl Renderer {
                     ),
                 )?;
                 target.clear(ColorF::new(0.0, 0.0, 0.0, 0.0));
+                let corner_radius =
+                    crate::pane::interface_flags::pane_corner_radius(model.options.corner_radius);
                 let rounded = RoundedRect {
-                    rect: Rect::from_xywh(0.5, 0.5, w - 1.0, h - 1.0),
-                    radius_x: crate::pane::interface_flags::pane_corner_radius(model.options.corner_radius),
-                    radius_y: crate::pane::interface_flags::pane_corner_radius(model.options.corner_radius),
+                    rect: Rect::from_xywh(0.0, 0.0, w, h),
+                    radius_x: corner_radius,
+                    radius_y: corner_radius,
                 };
                 {
                     target.fill_rounded_rect(&rounded, background);
                     if model.options.border && !crate::pane::interface_flags::PANEL_SHADOW.get() {
-                        // One physical pixel, fully inside the client bounds at every DPI.
-                        let stroke = 1.0 / scale;
-                        let inset = stroke * 0.5;
-                        let radius = (crate::pane::interface_flags::pane_corner_radius(model.options.corner_radius) - inset).max(0.0);
-                        target.draw_rounded_rect(
-                            &RoundedRect {
-                                rect: Rect::from_xywh(inset, inset, w - stroke, h - stroke),
-                                radius_x: radius,
-                                radius_y: radius,
-                            },
-                            outline,
-                            stroke,
+                        // One physical pixel specular rim, fully inside the client bounds at every DPI.
+                        let grad = super::theme::panel_border_gradient(
+                            contrast.light_text,
+                            model.backdrop,
                         );
+                        target.draw_elevation_border(&rounded, grad, true, 1.0 / scale);
                     }
-                    if show_icon && model.tabs.len() < 2 && model.merge_preview.is_empty() {
-                        target.clipped_icon(
-                            "\u{e8b7}",
-                            &self.icons,
-                            &Rect::from_xywh(group_left, 0.0, 18.0, HEADER),
-                            white,
-                        );
-                    }
-                    if let Some((layout, offset)) = prepared_title {
-                        target.draw_color_layout(layout, group_left + icon_width, *offset, white)?;
+                    let editing_single_title = model.title_editing.is_some()
+                        && model.tabs.len() < 2
+                        && model.merge_preview.is_empty();
+                    if editing_single_title {
+                        let editing = model.title_editing.unwrap();
+                        let bounds = model.title_edit_bounds(w, editing.target);
+                        paint_input_chrome(
+                            &target,
+                            bounds,
+                            5.0,
+                            scale,
+                            contrast.light_text,
+                            editing.invalid,
+                        )?;
+                    } else {
+                        if show_icon && model.tabs.len() < 2 && model.merge_preview.is_empty() {
+                            target.clipped_icon(
+                                "\u{e8b7}",
+                                &self.icons,
+                                &Rect::from_xywh(group_left, 0.0, 16.0, HEADER),
+                                dim,
+                            );
+                        }
+                        if let Some((layout, offset)) = prepared_title {
+                            target.draw_color_layout(layout, group_left + icon_width, *offset, white)?;
+                        }
                     }
                     for button in 0..if !model.merge_preview.is_empty() {
                         0
@@ -870,12 +950,21 @@ impl Renderer {
                                 &*fill,
                             );
                         }
-                        let center = x + 14.0;
+                        let center = x + super::layout::HEADER_BUTTON_SIZE * 0.5;
+                        let press_y = 0.5 * feedback.selected;
                         if button >= 2 {
+                            // Nudge the arrow onto the pixel centerline and lift the bottom-heavy
+                            // home glyph so their optical centers align across DPI scales.
+                            let optical_y = if button == 2 { 0.25 } else { -0.75 };
                             target.clipped_icon(
                                 if button == 2 { "\u{e72b}" } else { "\u{e80f}" },
                                 &self.navigation_icons,
-                                &Rect::from_xywh(x, top, 28.0, button_height),
+                                &Rect::from_xywh(
+                                    x,
+                                    top + optical_y + press_y,
+                                    super::layout::HEADER_BUTTON_SIZE,
+                                    button_height,
+                                ),
                                 &*glyph,
                             );
                         } else if button == 0 {
@@ -889,11 +978,11 @@ impl Renderer {
                                 target.draw_line(
                                     Vector2 {
                                         x: center + (pair[0].0 - center) * 1.25,
-                                        y: center_y + (pair[0].1 - 19.0) * 1.25,
+                                        y: center_y + press_y + (pair[0].1 - 19.0) * 1.25,
                                     },
                                     Vector2 {
                                         x: center + (pair[1].0 - center) * 1.25,
-                                        y: center_y + (pair[1].1 - 19.0) * 1.25,
+                                        y: center_y + press_y + (pair[1].1 - 19.0) * 1.25,
                                     },
                                     &*glyph,
                                     1.5,
@@ -905,7 +994,7 @@ impl Renderer {
                                     &Ellipse {
                                         center: Vector2 {
                                             x: center + offset,
-                                            y: center_y,
+                                            y: center_y + press_y,
                                         },
                                         radius_x: 1.1,
                                         radius_y: 1.1,
@@ -922,13 +1011,29 @@ impl Renderer {
                 } else {
                     Vec::new()
                 };
+                let editing_tab = model
+                    .title_editing
+                    .map(|editing| (editing.target.unwrap_or(model.active_tab), editing.invalid));
+                let mut active_indicator: Option<(f32, f32, f32)> = None;
                 for &(id, bounds) in &visible_tabs {
+                    if let Some((target_id, invalid)) = editing_tab
+                        && id == target_id
+                    {
+                        paint_input_chrome(
+                            &target,
+                            bounds,
+                            5.0,
+                            scale,
+                            contrast.light_text,
+                            invalid,
+                        )?;
+                        continue;
+                    }
                     let rect = Rect::from_xywh(bounds.x, bounds.y, bounds.width, bounds.height);
                     let active = id == model.active_tab;
                     let feedback = self.tabs.sample(&id, model.hovered_tab == Some(id), false, active, now, animate);
                     playing |= feedback.playing;
-                    let radius = crate::pane::interface_flags::pane_corner_radius(model.options.corner_radius)
-                        .min(6.0).min(bounds.width * 0.5);
+                    let radius = 5.0_f32.min(bounds.width * 0.5);
                     let shape = RoundedRect { rect, radius_x: radius, radius_y: radius };
                     let hover = feedback.hover * (1.0 - feedback.selected);
                     if hover > 0.0 || feedback.selected > 0.0 {
@@ -944,27 +1049,16 @@ impl Renderer {
                         )))?;
                         target.fill_rounded_rect(&shape, &*fill);
                     }
-                    if feedback.selected > 0.0 {
+                    if active {
                         let indicator_w = (bounds.width * 0.36)
                             .clamp(12.0, 24.0)
                             .min((bounds.width - 8.0).max(0.0));
                         if indicator_w >= 6.0 {
-                            let indicator = canvas_result(target.cached_solid_brush(ColorF::new(
-                                ink,
-                                ink,
-                                ink,
-                                0.65 * feedback.selected,
-                            )))?;
-                            let ix = ((bounds.x + (bounds.width - indicator_w) * 0.5) * scale).round() / scale;
-                            let iy = ((rect.bottom - 3.0) * scale).round() / scale;
-                            target.fill_rounded_rect(
-                                &RoundedRect {
-                                    rect: Rect::from_xywh(ix, iy, indicator_w, 2.0),
-                                    radius_x: 1.0,
-                                    radius_y: 1.0,
-                                },
-                                &*indicator,
-                            );
+                            active_indicator = Some((
+                                bounds.x + bounds.width * 0.5,
+                                indicator_w,
+                                rect.bottom - 3.0,
+                            ));
                         }
                     }
                     let text = model
@@ -994,6 +1088,25 @@ impl Renderer {
                         ),
                         tab_brush.as_deref().unwrap_or(white),
                     )?;
+                }
+                if let Some((cx, target_w, bottom_y)) = active_indicator {
+                    let ((cur_cx, cur_w), sliding) = self.tab_indicator.frame((cx, target_w), now, animate);
+                    playing |= sliding;
+                    let indicator = canvas_result(target.cached_solid_brush(ColorF::new(
+                        ink, ink, ink, 0.65,
+                    )))?;
+                    let ix = ((cur_cx - cur_w * 0.5) * scale).round() / scale;
+                    let iy = (bottom_y * scale).round() / scale;
+                    target.fill_rounded_rect(
+                        &RoundedRect {
+                            rect: Rect::from_xywh(ix, iy, cur_w, 2.0),
+                            radius_x: 1.0,
+                            radius_y: 1.0,
+                        },
+                        &*indicator,
+                    );
+                } else {
+                    self.tab_indicator.reset();
                 }
                 if !visible_tabs.is_empty() {
                     let (overflow_left, overflow_right) = super::tabs::overflow(model, w);
@@ -1029,8 +1142,7 @@ impl Renderer {
                     let inset = stroke * 0.5;
                     let rect = Rect::from_xywh(bounds.x + inset, bounds.y + inset,
                         (bounds.width - stroke).max(1.0), (bounds.height - stroke).max(1.0));
-                    let radius = crate::pane::interface_flags::pane_corner_radius(model.options.corner_radius)
-                        .min(rect.height() * 0.5);
+                    let radius = 5.0_f32.min(rect.height() * 0.5);
                     let shape = RoundedRect { rect, radius_x: radius, radius_y: radius };
                     let fill = canvas_result(target.cached_solid_brush(if incoming {
                         chrome.tab_incoming
@@ -1062,11 +1174,11 @@ impl Renderer {
                     && h > model.content_header() + 1.0
                 {
                     let divider = canvas_result(target.cached_solid_brush(
-                        super::theme::panel_divider(model.dark, model.backdrop),
+                        super::theme::panel_divider(contrast.light_text, model.backdrop),
                     ))?;
                     let inset = super::layout::HEADER_INSET;
                     let divider_y =
-                        ((model.content_header() - inset + 4.0) * scale).round() / scale;
+                        ((model.content_header() * scale).round() - 1.0).max(0.0) / scale;
                     target.fill_rect(
                         &Rect::from_xywh(inset, divider_y, (w - inset * 2.0).max(0.0), 1.0 / scale),
                         &*divider,
@@ -1102,21 +1214,50 @@ impl Renderer {
                     let list_scrollbar = list && super::scrollbar::Bar::for_grid(model, grid, w, h).is_some();
                     let size_right_inset = if list_scrollbar { 16.0 } else { 8.0 };
                     let columns = model.list_columns(grid.cell_width);
+                    let list_meta = if list && model.folder.is_some() {
+                        Some(canvas_result(target.cached_solid_brush(ColorF::new(
+                            ink, ink, ink, 0.64,
+                        )))?)
+                    } else {
+                        None
+                    };
                     if list && model.folder.is_some() {
                         let list_divider = canvas_result(target.cached_solid_brush(
-                            super::theme::panel_divider(model.dark, model.backdrop),
+                            super::theme::panel_divider(contrast.light_text, model.backdrop),
                         ))?;
+                        let mut col_hovers = [0.0_f32; 4];
+                        for column in 0..4 {
+                            if column > 0 && model.folder_visible_columns & (1 << column) == 0 {
+                                continue;
+                            }
+                            let col_feedback = self.columns.sample(
+                                &column,
+                                model.hovered_column == Some(column),
+                                false,
+                                false,
+                                now,
+                                animate,
+                            );
+                            playing |= col_feedback.playing;
+                            col_hovers[column] = col_feedback.hover;
+                        }
                         for column in 1..4 {
                             if model.folder_visible_columns & (1 << column) == 0 {
                                 continue;
                             }
-                            let boundary = columns[column];
+                            let prev_col = (0..column)
+                                .rfind(|&c| c == 0 || model.folder_visible_columns & (1 << c) != 0)
+                                .unwrap_or(0);
+                            if col_hovers[prev_col] > 0.25 || col_hovers[column] > 0.25 {
+                                continue;
+                            }
+                            let boundary = ((super::layout::PADDING + columns[column]) * scale).round() / scale;
                             target.fill_rect(
                                 &Rect::from_xywh(
-                                    super::layout::PADDING + boundary,
-                                    grid.content_top - super::layout::LIST_HEADER + 6.0,
+                                    boundary,
+                                    grid.content_top - super::layout::LIST_HEADER + 7.0,
                                     1.0 / scale,
-                                    super::layout::LIST_HEADER - 12.0,
+                                    super::layout::LIST_HEADER - 14.0,
                                 ),
                                 &*list_divider,
                             );
@@ -1133,27 +1274,26 @@ impl Renderer {
                             if column > 0 && model.folder_visible_columns & (1 << column) == 0 {
                                 continue;
                             }
-                            let col_feedback = self.columns.sample(
-                                &column,
-                                model.hovered_column == Some(column),
-                                false,
-                                false,
-                                now,
-                                animate,
-                            );
-                            playing |= col_feedback.playing;
+                            let col_hover = col_hovers[column];
                             let top = grid.content_top - super::layout::LIST_HEADER;
-                            if col_feedback.hover > 0.0 {
+                            if col_hover > 0.0 {
                                 let col_fill = canvas_result(target.cached_solid_brush(
-                                    ColorF::new(ink, ink, ink, 0.06 * col_feedback.hover),
+                                    ColorF::new(ink, ink, ink, 0.06 * col_hover),
                                 ))?;
+                                let pill_left = if column == 0 {
+                                    super::layout::PADDING
+                                } else {
+                                    super::layout::PADDING + columns[column] + 2.0
+                                };
+                                let pill_right = super::layout::PADDING + columns[column + 1]
+                                    - if column == 3 && list_scrollbar { 4.0 } else { 2.0 };
                                 target.fill_rounded_rect(
                                     &RoundedRect {
                                         rect: Rect::from_xywh(
-                                            super::layout::PADDING + columns[column] + 1.0,
-                                            top + 2.0,
-                                            (columns[column + 1] - columns[column] - 2.0).max(0.0),
-                                            super::layout::LIST_HEADER - 5.0,
+                                            pill_left,
+                                            top + 3.0,
+                                            (pill_right - pill_left).max(0.0),
+                                            super::layout::LIST_HEADER - 6.0,
                                         ),
                                         radius_x: 4.0,
                                         radius_y: 4.0,
@@ -1168,6 +1308,14 @@ impl Renderer {
                                 (columns[column + 1] - columns[column] - inset - right_inset).max(1.0);
                             let sorted =
                                 model.folder_sort.0 as usize == column && available >= 30.0;
+                            let header_alpha = if sorted {
+                                0.90
+                            } else {
+                                0.60 + 0.26 * col_hover
+                            };
+                            let header_brush = canvas_result(target.cached_solid_brush(
+                                ColorF::new(ink, ink, ink, header_alpha),
+                            ))?;
                             let text_width = if sorted { available - 18.0 } else { available };
                             if column == 3 {
                                 let text_left = if sorted { left + 18.0 } else { left };
@@ -1180,7 +1328,7 @@ impl Renderer {
                                         text_width,
                                         super::layout::LIST_HEADER,
                                     ),
-                                    dim,
+                                    &*header_brush,
                                 );
                                 if sorted {
                                     let icon_left = (text_left + text_width
@@ -1200,7 +1348,7 @@ impl Renderer {
                                             14.0,
                                             super::layout::LIST_HEADER,
                                         ),
-                                        dim,
+                                        &*header_brush,
                                     );
                                 }
                             } else {
@@ -1213,7 +1361,7 @@ impl Renderer {
                                         text_width,
                                         super::layout::LIST_HEADER,
                                     ),
-                                    dim,
+                                    &*header_brush,
                                 );
                                 if sorted {
                                     target.clipped_icon(
@@ -1230,16 +1378,19 @@ impl Renderer {
                                             14.0,
                                             super::layout::LIST_HEADER,
                                         ),
-                                        dim,
+                                        &*header_brush,
                                     );
                                 }
                             }
                         }
+                        let inset = super::layout::HEADER_INSET;
+                        let list_divider_y =
+                            ((grid.content_top * scale).round() - 1.0).max(0.0) / scale;
                         target.fill_rect(
                             &Rect::from_xywh(
-                                super::layout::PADDING,
-                                grid.content_top - 1.0 / scale,
-                                grid.cell_width,
+                                inset,
+                                list_divider_y,
+                                (w - inset * 2.0).max(0.0),
                                 1.0 / scale,
                             ),
                             &*list_divider,
@@ -1307,10 +1458,11 @@ impl Renderer {
                         if feedback.hover > 0.0 || feedback.selected > 0.0 || focus_only {
                             let bounds = model.selection_bounds(grid, index, scale);
                             let inset_y = if list { 1.0 } else { 0.0 };
+                            let right_trim = if list && list_scrollbar { 4.0 } else { 0.0 };
                             let rect = Rect::from_xywh(
                                 bounds.x,
                                 bounds.y + inset_y,
-                                bounds.width,
+                                (bounds.width - right_trim).max(1.0),
                                 (bounds.height - inset_y * 2.0).max(1.0),
                             );
                             let width = (bounds.width * scale).round();
@@ -1354,7 +1506,7 @@ impl Renderer {
                         if let Some((bitmap, size)) = bitmap {
                             let (iw, ih) = (size.0 as f32 / scale, size.1 as f32 / scale);
                             let left = ((if list {
-                                x + 4.0
+                                x + 5.0
                             } else {
                                 x + (grid.cell_width - iw) / 2.0
                             }) * scale)
@@ -1374,7 +1526,7 @@ impl Renderer {
                             );
                         } else {
                             let left = if list {
-                                x + 4.0
+                                x + 5.0
                             } else {
                                 x + (grid.cell_width - grid.icon_size) / 2.0
                             };
@@ -1428,26 +1580,46 @@ impl Renderer {
                                     continue;
                                 }
                                 if column == 0 && model.renaming.as_ref() == Some(&item.identity) {
+                                    let edit_bounds = luciddesk_core::RectDip {
+                                        x: x + columns[0],
+                                        y: y + 2.0,
+                                        width: (columns[1] - columns[0] - 8.0).max(24.0),
+                                        height: super::layout::LIST_ROW - 4.0,
+                                    };
+                                    paint_input_chrome(
+                                        &target,
+                                        edit_bounds,
+                                        4.0,
+                                        scale,
+                                        contrast.light_text,
+                                        false,
+                                    )?;
                                     continue;
                                 }
                                 let inset = if column == 0 { 0.0 } else { 8.0 };
                                 let right_inset = if column == 3 { size_right_inset } else { 8.0 };
-                                target.clipped_cached_text(
-                                    text,
-                                    if column == 3 {
-                                        &self.menu_shortcut
-                                    } else {
-                                        &self.details
-                                    },
-                                    &Rect::from_xywh(
-                                        x + columns[column] + inset,
-                                        y,
-                                        (columns[column + 1] - columns[column] - inset - right_inset)
-                                            .max(1.0),
-                                        grid.cell_height,
-                                    ),
-                                    if column == 0 { white } else { dim },
+                                let cell_rect = Rect::from_xywh(
+                                    x + columns[column] + inset,
+                                    y,
+                                    (columns[column + 1] - columns[column] - inset - right_inset)
+                                        .max(1.0),
+                                    grid.cell_height,
                                 );
+                                let cell_format = if column == 3 {
+                                    &self.menu_shortcut
+                                } else {
+                                    &self.details
+                                };
+                                let cell_brush = if column == 0 {
+                                    white
+                                } else {
+                                    list_meta.as_deref().unwrap_or(dim)
+                                };
+                                if matches!(column, 2 | 3) {
+                                    target.clipped_tabular_text(text, cell_format, &cell_rect, cell_brush);
+                                } else {
+                                    target.clipped_cached_text(text, cell_format, &cell_rect, cell_brush);
+                                }
                             }
                             continue;
                         }
@@ -1492,26 +1664,50 @@ impl Renderer {
                         } else {
                             crate::i18n::text("ui-drag-icons-into-this-group")
                         };
-                        let empty_top = model.content_header();
+                        let empty_top = if list && model.folder.is_some() {
+                            grid.content_top
+                        } else {
+                            model.content_header()
+                        };
                         let empty_height = (h - empty_top - 6.0).max(1.0);
                         let muted = canvas_result(target.cached_solid_brush(ColorF::new(
-                            ink, ink, ink, 0.56,
+                            ink, ink, ink, 0.58,
                         )))?;
-                        if empty_height >= 84.0 {
+                        if empty_height >= 88.0 {
+                            let badge_fill = canvas_result(target.cached_solid_brush(ColorF::new(
+                                ink,
+                                ink,
+                                ink,
+                                if contrast.light_text { 0.06 } else { 0.045 },
+                            )))?;
                             let glyph = canvas_result(target.cached_solid_brush(ColorF::new(
-                                ink, ink, ink, 0.26,
+                                ink, ink, ink, 0.50,
                             )))?;
                             let center_y = empty_top + empty_height * 0.5;
+                            let badge = Rect::from_xywh(
+                                ((w - 40.0) * 0.5).max(8.0),
+                                center_y - 34.0,
+                                40.0,
+                                40.0,
+                            );
+                            target.fill_rounded_rect(
+                                &RoundedRect {
+                                    rect: badge,
+                                    radius_x: 20.0,
+                                    radius_y: 20.0,
+                                },
+                                &*badge_fill,
+                            );
                             target.clipped_icon(
                                 if model.folder.is_some() { "\u{e8b7}" } else { "\u{e8f1}" },
                                 &self.empty_icon,
-                                &Rect::from_xywh(20.0, center_y - 34.0, (w - 40.0).max(1.0), 32.0),
+                                &badge,
                                 &*glyph,
                             );
                             target.clipped_text(
                                 text,
                                 &self.labels,
-                                &Rect::from_xywh(20.0, center_y + 2.0, (w - 40.0).max(1.0), 36.0),
+                                &Rect::from_xywh(20.0, center_y + 12.0, (w - 40.0).max(1.0), 28.0),
                                 &*muted,
                             );
                         } else {
@@ -1534,12 +1730,12 @@ impl Renderer {
                         let expansion = model.scrollbar.expansion.clamp(0.0, 1.0);
                         let center = bar.left + super::scrollbar::Bar::WIDTH / 2.0;
                         if expansion > 0.0 {
-                            let track_width = 2.0 + 4.0 * expansion;
+                            let track_width = 3.0 + 4.0 * expansion;
                             let track = canvas_result(target.cached_solid_brush(ColorF::new(
                                 ink,
                                 ink,
                                 ink,
-                                0.07 * expansion,
+                                0.06 * expansion,
                             )))?;
                             target.fill_rounded_rect(
                                 &RoundedRect {
@@ -1558,12 +1754,14 @@ impl Renderer {
                                 &*track,
                             );
                         }
-                        let width = 2.0 + 2.0 * expansion;
+                        let width = 2.5 + 2.5 * expansion;
+                        let rest_alpha = if contrast.light_text { 0.28 } else { 0.22 };
+                        let hover_alpha = if contrast.light_text { 0.56 } else { 0.46 };
                         let thumb = canvas_result(target.cached_solid_brush(ColorF::new(
                             ink,
                             ink,
                             ink,
-                            0.42 + 0.40 * expansion,
+                            rest_alpha + (hover_alpha - rest_alpha) * expansion,
                         )))?;
                         target.fill_rounded_rect(
                             &RoundedRect {
@@ -1584,14 +1782,50 @@ impl Renderer {
                     }
                 }
                 if let Some(rect) = self.marquee.filter(|_| !model.collapsed) {
-                    let bounds = Rect::from_xywh(rect.x, rect.y, rect.width, rect.height);
+                    use luciddesk_window::control_style::Palette;
+                    let palette = Palette::for_theme(contrast.light_text);
+                    let [ar, ag, ab] = Palette::unpack_rgb(palette.accent);
+                    let stroke = 1.0 / scale;
+                    let inset = stroke * 0.5;
+                    let snap = |v: f32| (v * scale).round() / scale;
+                    let left = snap(rect.x);
+                    let top = snap(rect.y);
+                    let right = snap(rect.x + rect.width);
+                    let bottom = snap(rect.y + rect.height);
+                    let mw = (right - left).max(0.0);
+                    let mh = (bottom - top).max(0.0);
+                    let radius = 3.0_f32.min(mw * 0.5).min(mh * 0.5);
                     let fill = canvas_result(
-                        target.cached_solid_brush(ColorF::new(0.2, 0.55, 1.0, 0.18)),
+                        target.cached_solid_brush(ColorF::new(ar, ag, ab, 0.16)),
                     )?;
-                    let border =
-                        canvas_result(target.cached_solid_brush(ColorF::new(0.3, 0.65, 1.0, 0.9)))?;
-                    target.fill_rect(&bounds, &*fill);
-                    target.draw_rect(&bounds, &*border, 1.0 / scale);
+                    let border = canvas_result(
+                        target.cached_solid_brush(ColorF::new(ar, ag, ab, 0.78)),
+                    )?;
+                    target.fill_rounded_rect(
+                        &RoundedRect {
+                            rect: Rect::from_xywh(left, top, mw, mh),
+                            radius_x: radius,
+                            radius_y: radius,
+                        },
+                        &*fill,
+                    );
+                    if mw > stroke && mh > stroke {
+                        let edge_radius = (radius - inset).max(0.0);
+                        target.draw_rounded_rect(
+                            &RoundedRect {
+                                rect: Rect::from_xywh(
+                                    left + inset,
+                                    top + inset,
+                                    mw - stroke,
+                                    mh - stroke,
+                                ),
+                                radius_x: edge_radius,
+                                radius_y: edge_radius,
+                            },
+                            &*border,
+                            stroke,
+                        );
+                    }
                 }
                 // The real-desktop regression samples composition content, not
                 // Acrylic's changing background tint or a separate child HWND.
@@ -1613,6 +1847,59 @@ impl Renderer {
 
 #[cfg(test)]
 mod tests;
+
+fn paint_input_chrome(
+    target: &canvas::DrawPass<'_>,
+    bounds: luciddesk_core::RectDip,
+    control_radius: f32,
+    scale: f32,
+    light_text: bool,
+    invalid: bool,
+) -> Result<()> {
+    use luciddesk_window::control_style::Palette;
+    let rect = Rect::from_xywh(bounds.x, bounds.y, bounds.width, bounds.height);
+    let radius = control_radius
+        .min(bounds.width * 0.5)
+        .min(bounds.height * 0.5);
+    let outer = RoundedRect {
+        rect,
+        radius_x: radius,
+        radius_y: radius,
+    };
+    let fill = canvas_result(target.cached_solid_brush(if light_text {
+        ColorF::new(0.125, 0.125, 0.133, 0.88)
+    } else {
+        ColorF::new(1.0, 1.0, 1.0, 0.94)
+    }))?;
+    target.fill_rounded_rect(&outer, &*fill);
+    let stroke = 1.0 / scale;
+    let inset = stroke * 0.5;
+    let edge_radius = (radius - inset).max(0.0);
+    let edge_color = if invalid {
+        let [r, g, b] = Palette::unpack_rgb(Palette::for_theme(light_text).danger);
+        ColorF::new(r, g, b, 0.88)
+    } else if light_text {
+        ColorF::new(1.0, 1.0, 1.0, 0.22)
+    } else {
+        ColorF::new(0.0, 0.0, 0.0, 0.18)
+    };
+    let edge = canvas_result(target.cached_solid_brush(edge_color))?;
+    target.draw_rounded_rect(
+        &RoundedRect {
+            rect: Rect::from_xywh(
+                rect.left + inset,
+                rect.top + inset,
+                (rect.right - rect.left - stroke).max(0.0),
+                (rect.bottom - rect.top - stroke).max(0.0),
+            ),
+            radius_x: edge_radius,
+            radius_y: edge_radius,
+        },
+        &*edge,
+        stroke,
+    );
+    Ok(())
+}
 
 #[cfg(test)]
 mod bench;

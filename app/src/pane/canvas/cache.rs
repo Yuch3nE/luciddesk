@@ -27,6 +27,7 @@ struct TextKey {
     width: u32,
     height: u32,
     text_hash: u64,
+    tabular: bool,
 }
 
 struct TextEntry {
@@ -194,11 +195,11 @@ mod tests {
         // Fill to exact capacity (4 entries above + TEXT_LIMIT - 4), touch the hot
         // title, then overflow by one to verify LRU keeps the hot entry alive.
         for width in 1..=(TEXT_LIMIT - 4) {
-            cache.text_layout("row", &format, (width as f32, 24.0)).unwrap();
+            cache.text_layout("row", &format, (width as f32, 24.0), false).unwrap();
         }
         assert_eq!(cache.text.len(), TEXT_LIMIT);
         assert!(Rc::ptr_eq(&title, &cache.color_text("📁 Title", &format, (80.0, 28.0)).unwrap()));
-        cache.text_layout("row", &format, ((TEXT_LIMIT + 1) as f32, 24.0)).unwrap();
+        cache.text_layout("row", &format, ((TEXT_LIMIT + 1) as f32, 24.0), false).unwrap();
         assert_eq!(cache.text.len(), TEXT_LIMIT);
         assert!(Rc::ptr_eq(&title, &cache.color_text("📁 Title", &format, (80.0, 28.0)).unwrap()));
         // Advancing past STALE_TEXT_FRAMES prunes idle resize entries while keeping active ones.
@@ -210,6 +211,24 @@ mod tests {
         cache.begin(&surface.target, 1.25);
         assert!(cache.text.is_empty());
         assert_eq!(Rc::strong_count(&title), 1);
+    }
+
+    #[test]
+    fn tabular_figures_equalize_digit_widths() {
+        let _sta = crate::pane::test_support::apartment();
+        let device = c::GpuDevice::new_warp().unwrap();
+        let surface = canvas::Offscreen::new(&device, 4, 4).unwrap();
+        let mut cache = FrameCache::default();
+        cache.begin(&surface.target, 1.0);
+        let format = c::TextFormat::new("Segoe UI", 12.0).unwrap();
+        let narrow = cache.text_layout("1111", &format, (200.0, 24.0), true).unwrap();
+        let wide = cache.text_layout("8888", &format, (200.0, 24.0), true).unwrap();
+        let w1 = narrow.metrics().width_including_trailing_whitespace;
+        let w8 = wide.metrics().width_including_trailing_whitespace;
+        assert!(
+            (w1 - w8).abs() < 0.25,
+            "tabular figures must give equal width to digits (1111={w1}, 8888={w8})"
+        );
     }
 
     #[test]
@@ -316,6 +335,7 @@ pub(crate) struct FrameCache {
     brushes: VecDeque<(c::ColorF, Rc<c::Brush>)>,
     icons: VecDeque<Icon>,
     gradients: VecDeque<(ElevationGradient, ID2D1LinearGradientBrush)>,
+    typography: Option<windows::Win32::Graphics::DirectWrite::IDWriteTypography>,
     text: HashMap<TextKey, TextEntry>,
     text_clock: u64,
     #[cfg(test)]
@@ -345,7 +365,7 @@ impl FrameCache {
         self.text.clear();
     }
 
-    fn text_entry(&mut self, text: &str, format: &c::TextFormat, size: (f32, f32))
+    fn text_entry(&mut self, text: &str, format: &c::TextFormat, size: (f32, f32), tabular: bool)
         -> windows_core::Result<&mut TextEntry>
     {
         use windows_core::Interface as _;
@@ -356,6 +376,7 @@ impl FrameCache {
             width: size.0.to_bits(),
             height: size.1.to_bits(),
             text_hash: hasher.finish(),
+            tabular,
         };
         self.text_clock = self.text_clock.wrapping_add(1);
         let clock = self.text_clock;
@@ -371,6 +392,14 @@ impl FrameCache {
         });
         if !hit {
             let layout = c::TextLayout::new(text, format, size.0, size.1)?;
+            if tabular {
+                if self.typography.is_none() {
+                    self.typography = super::create_tabular_typography().ok();
+                }
+                if let Some(typography) = &self.typography {
+                    let _ = super::apply_tabular_figures(&layout, typography);
+                }
+            }
             if !self.text.contains_key(&key) && self.text.len() >= TEXT_LIMIT {
                 if let Some(oldest) = self
                     .text
@@ -393,17 +422,17 @@ impl FrameCache {
         Ok(self.text.get_mut(&key).unwrap())
     }
 
-    pub fn text_layout(&mut self, text: &str, format: &c::TextFormat, size: (f32, f32))
+    pub fn text_layout(&mut self, text: &str, format: &c::TextFormat, size: (f32, f32), tabular: bool)
         -> windows_core::Result<c::TextLayout>
     {
-        Ok(self.text_entry(text, format, size)?.layout.clone())
+        Ok(self.text_entry(text, format, size, tabular)?.layout.clone())
     }
 
     pub fn color_text(&mut self, text: &str, format: &c::TextFormat, size: (f32, f32))
         -> windows::core::Result<Rc<ColorLayout>>
     {
         let scale = self.scale;
-        let entry = canvas_result(self.text_entry(text, format, size))?;
+        let entry = canvas_result(self.text_entry(text, format, size, false))?;
         if let Some(prepared) = &entry.color {
             return Ok(prepared.clone());
         }
