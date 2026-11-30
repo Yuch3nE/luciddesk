@@ -1453,7 +1453,7 @@ impl ListRow {
         let text_left = bounds.x + style::ROW_INSET;
         let mut text_right = bounds.x + bounds.width;
         if show_selection_indicator {
-            text_right -= 32.0;
+            text_right -= 36.0;
             if select > 0.01 {
                 let bar_h = 6.0 + 10.0 * select;
                 let bar = Bounds::new(

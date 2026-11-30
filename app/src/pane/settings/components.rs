@@ -30,6 +30,7 @@ impl Tokens {
     pub const CONTROL_HEIGHT: f32 = Style::CONTROL_HEIGHT;
     pub const CHECKBOX_INSET: f32 = 40.0;
     pub const ROW_HEIGHT: f32 = 38.0;
+    pub const SEARCH_HEIGHT: f32 = 36.0;
     pub const MAX_WIDTH: f32 = 1000.0;
     pub const VALUE_TEXT: usize = 7;
     pub const CONTROL_TEXT: usize = 9;
@@ -43,6 +44,7 @@ impl Tokens {
     pub const SECONDARY_VALUE: usize = 16;
     pub const GROUP_TITLE: usize = 17;
     pub const FORM_SECTION: usize = 18;
+    pub const FONT_SPECIMEN: usize = 19;
 }
 
 pub(super) struct SettingsForm<'a> {
@@ -649,27 +651,73 @@ impl<'a> SettingsForm<'a> {
             crate::i18n::text("ui-reset-font"), Action::Font(crate::i18n::default_font().into()));
         self.scene.controls.last_mut().unwrap().enabled = selected != crate::i18n::default_font();
         let card = self.scene.cards.last_mut().unwrap();
-        let box_top = card.bottom - 2.0;
+        let box_top = card.bottom - 4.0;
         let inner = self.width - 2.0 * Tokens::INSET;
-        let box_pad_x = 12.0;
-        let box_pad_y = 10.0;
+        let box_pad_x = 14.0;
+        let box_pad_y = 9.0;
         let text_w = (inner - 2.0 * box_pad_x).max(1.0);
         let sample = crate::i18n::text("font-preview");
-        let sample_height = text_height(sample, 20.0, text_w).max(28.0);
         let fallback = format!("{}: {}", crate::i18n::text("font-fallback"), crate::i18n::default_font());
-        let fallback_height = text_height(&fallback, 12.0, text_w).max(18.0);
-        let box_height = sample_height + 4.0 + fallback_height + 2.0 * box_pad_y;
-        card.bottom = box_top + box_height + 14.0;
+        let sample_w = text_width(sample, 18.0).ceil();
+        let fallback_w = text_width(&fallback, 12.0).ceil();
+        let inline = sample_w + 16.0 + fallback_w <= text_w;
+        let sample_height = if inline {
+            26.0
+        } else {
+            text_height(sample, 18.0, text_w).max(26.0)
+        };
+        let fallback_height = if inline {
+            26.0
+        } else {
+            text_height(&fallback, 12.0, text_w).max(18.0)
+        };
+        let box_height = if inline {
+            sample_height + 2.0 * box_pad_y
+        } else {
+            sample_height + 4.0 + fallback_height + 2.0 * box_pad_y
+        };
+        card.bottom = box_top + box_height + 12.0;
         self.y = card.bottom + self.row_gap();
         self.scene.specimen_boxes.push(Rect::from_xywh(self.x + Tokens::INSET, box_top, inner, box_height));
-        self.scene.text(Rect::from_xywh(self.x + Tokens::INSET + box_pad_x, box_top + box_pad_y, text_w, sample_height), sample, 2);
-        self.scene.text(Rect::from_xywh(self.x + Tokens::INSET + box_pad_x, box_top + box_pad_y + sample_height + 4.0, text_w, fallback_height), fallback, 6);
+        let text_left = self.x + Tokens::INSET + box_pad_x;
+        let text_top = box_top + box_pad_y;
+        if inline {
+            let sample_box_w = (text_w - fallback_w - 16.0).max(1.0);
+            self.scene.text(Rect::from_xywh(text_left, text_top, sample_box_w, sample_height), sample, Tokens::FONT_SPECIMEN);
+            self.scene.text(Rect::from_xywh(text_left + text_w - fallback_w, text_top, fallback_w, fallback_height), fallback, Tokens::SECONDARY_VALUE);
+        } else {
+            self.scene.text(Rect::from_xywh(text_left, text_top, text_w, sample_height), sample, Tokens::FONT_SPECIMEN);
+            self.scene.text(Rect::from_xywh(text_left, text_top + sample_height + 4.0, text_w, fallback_height), fallback, 6);
+        }
     }
-    pub fn font_list_hint(&mut self) {
-        let label = crate::i18n::text("font-list-hint");
-        let height = text_height(label, 12.0, self.width).max(18.0);
-        self.scene.text(Rect::from_xywh(self.x, self.y - 4.0, self.width, height), label, 6);
-        self.y += height + 8.0;
+    pub fn font_section(&mut self, title: &str, hint: &str) {
+        if self.y > 100.0 {
+            self.y += 10.0;
+        }
+        let title_w = text_width_with_weight(title, 14.0, windows_canvas::FontWeight(600)).ceil();
+        let hint_w = text_width(hint, 12.0).ceil();
+        if title_w + 16.0 + hint_w <= self.width {
+            self.scene.text(Rect::from_xywh(self.x, self.y, title_w, 22.0), title, Tokens::FORM_SECTION);
+            self.scene.text(
+                Rect::from_xywh(self.x + self.width - hint_w, self.y, hint_w, 22.0),
+                hint,
+                Tokens::SECONDARY_VALUE,
+            );
+            self.y += 28.0;
+        } else {
+            self.scene.text(Rect::from_xywh(self.x, self.y, self.width, 22.0), title, Tokens::FORM_SECTION);
+            self.y += 24.0;
+            let height = text_height(hint, 12.0, self.width).max(18.0);
+            self.scene.text(Rect::from_xywh(self.x, self.y, self.width, height), hint, 6);
+            self.y += height + 8.0;
+        }
+    }
+    pub fn font_search(&mut self, placeholder: &str) {
+        self.scene.row(self.x, self.y, self.width, placeholder, Action::FontSearch);
+        let control = self.scene.controls.last_mut().unwrap();
+        control.selected = false;
+        control.bounds.bottom = self.y + Tokens::SEARCH_HEIGHT;
+        self.y += Tokens::SEARCH_HEIGHT + Tokens::GAP;
     }
     pub fn font_option(&mut self, name: &str, selected: bool) {
         self.option(name, Action::Font(name.into()), selected);
@@ -825,7 +873,7 @@ impl<'a> SettingsForm<'a> {
         let cell = choices
             .iter()
             .map(|(label, _, _)| {
-                text_width_with_weight(label, 14.0, windows_canvas::FontWeight(600)) + 26.0
+                text_width_with_weight(label, 14.0, windows_canvas::FontWeight(500)) + 26.0
             })
             .fold(72.0_f32, f32::max);
         let needed = cell * choices.len() as f32
@@ -1002,6 +1050,9 @@ impl Scene {
             .iter()
             .any(|c| matches!(c.action, Action::FontSearch))
     }
+    pub fn has_fixed_list_rows(&self) -> bool {
+        self.fixed_list() && self.controls.iter().any(Self::list_row)
+    }
     pub fn list_row(c: &Control) -> bool {
         matches!(c.action, Action::Font(_)) && c.kind.is_row()
     }
@@ -1039,6 +1090,13 @@ impl Scene {
     }
     pub fn scroll_to(&mut self, width: f32, height: f32, offset: &mut f32) {
         if self.fixed_list() {
+            if !self.has_fixed_list_rows() {
+                self.viewport = None;
+                self.scroll_max = 0.0;
+                *offset = 0.0;
+                self.scroll_offset = 0.0;
+                return;
+            }
             let pad = 4.0;
             let top = self
                 .controls
@@ -1062,9 +1120,10 @@ impl Scene {
             self.scroll_max = (content_bottom + 2.0 * pad - bottom).max(0.0);
             *offset = offset.clamp(0.0, self.scroll_max);
             self.scroll_offset = *offset;
+            let right_inset = if self.scroll_max > 0.0 { 16.0 } else { 4.0 };
             for c in self.controls.iter_mut().filter(|c| Self::list_row(c)) {
                 c.bounds.left += 4.0;
-                c.bounds.right -= 16.0;
+                c.bounds.right -= right_inset;
                 c.bounds.top += pad - *offset;
                 c.bounds.bottom += pad - *offset;
             }

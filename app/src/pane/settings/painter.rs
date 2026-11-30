@@ -49,6 +49,7 @@ struct WidgetCanvas<'a, 'b> {
     palette: &'a style::Palette,
     selection: f32,
     combo: bool,
+    scale: f32,
 }
 
 impl WidgetCanvas<'_, '_> {
@@ -153,7 +154,7 @@ impl widgets::Canvas for WidgetCanvas<'_, '_> {
             &Self::frame(bounds, radius),
             gradient,
             stable,
-            1.0,
+            1.0 / self.scale,
         );
     }
 
@@ -269,6 +270,7 @@ pub(super) struct Painter {
     selected_button_format: windows_canvas::TextFormat,
     selected_nav_format: windows_canvas::TextFormat,
     new_group_format: windows_canvas::TextFormat,
+    font_preview_formats: RefCell<HashMap<String, windows_canvas::TextFormat>>,
     drag_handle: std::cell::OnceCell<Option<fonts::DragHandleFont>>,
 }
 impl Drop for Painter {
@@ -300,6 +302,7 @@ impl Painter {
             12.0,
             SectionHeader::TITLE_SIZE,
             14.0,
+            18.0,
         ]
         .iter()
         .enumerate()
@@ -344,8 +347,8 @@ impl Painter {
             Ok(format)
         };
         let button_format = control_format(windows_canvas::TextAlignment::Center, FontWeight::NORMAL)?;
-        let selected_button_format = control_format(windows_canvas::TextAlignment::Center, FontWeight(600))?;
-        let selected_nav_format = control_format(windows_canvas::TextAlignment::Leading, FontWeight(600))?;
+        let selected_button_format = control_format(windows_canvas::TextAlignment::Center, FontWeight(500))?;
+        let selected_nav_format = control_format(windows_canvas::TextAlignment::Leading, FontWeight(500))?;
         let new_group_format = control_format(windows_canvas::TextAlignment::Leading, DestinationChange::NEW_GROUP_WEIGHT)?;
         Ok(Self {
             frame_cache: Default::default(),
@@ -359,8 +362,30 @@ impl Painter {
             selected_button_format,
             selected_nav_format,
             new_group_format,
+            font_preview_formats: RefCell::new(HashMap::new()),
             drag_handle: std::cell::OnceCell::new(),
         })
+    }
+    fn font_preview_format(&self, family: &str) -> Option<windows_canvas::TextFormat> {
+        let mut cache = self.font_preview_formats.borrow_mut();
+        if let Some(format) = cache.get(family) {
+            return Some(format.clone());
+        }
+        let format = windows_canvas::TextFormat::with_weight(
+            family,
+            13.0,
+            windows_canvas::FontWeight::NORMAL,
+        )
+        .ok()?
+        .with_paragraph_alignment(windows_canvas::ParagraphAlignment::Center)
+        .with_alignment(windows_canvas::TextAlignment::Trailing)
+        .with_word_wrapping(windows_canvas::WordWrapping::NoWrap);
+        let _ = super::super::canvas::ellipsis(&format);
+        if cache.len() >= 128 {
+            cache.clear();
+        }
+        cache.insert(family.to_owned(), format.clone());
+        Some(format)
     }
     pub(super) fn label_width(&self, text: &str) -> windows::core::Result<f32> {
         let layout = canvas_result(windows_canvas::TextLayout::new(
@@ -402,6 +427,14 @@ impl Painter {
             if s.previews.is_empty() {
                 self.preview.borrow_mut().take();
             }
+            if !s.fixed_list() {
+                self.font_preview_formats.borrow_mut().clear();
+            }
+            let row_font_sample = if s.has_fixed_list_rows() {
+                Some(compact_font_sample(crate::i18n::text("font-preview")))
+            } else {
+                None
+            };
             let mut brushes = self.brushes.borrow_mut();
             canvas::draw_cached(t, scale, &self.frame_cache, |t| {
                 let color = |v: u32| ColorF {
@@ -473,10 +506,25 @@ impl Painter {
                     brush(Tone::Accent), brush(Tone::Surface), brush(Tone::Hover),
                     brush(Tone::Danger), brush(Tone::Success),
                 );
+                let px = 1.0 / scale;
+                let snap = |v: f32| (v * scale).round() / scale;
+                let inset_rr = |rect: Rect, radius: f32, thickness: f32| {
+                    let inset = thickness * 0.5;
+                    RoundedRect {
+                        rect: Rect::from_xywh(
+                            rect.left + inset,
+                            rect.top + inset,
+                            (rect.right - rect.left - thickness).max(0.0),
+                            (rect.bottom - rect.top - thickness).max(0.0),
+                        ),
+                        radius_x: (radius - inset).max(0.0),
+                        radius_y: (radius - inset).max(0.0),
+                    }
+                };
                 let widget_canvas = WidgetCanvas {
                     pass: &t, painter: self, brushes: widget_brushes, leading_text: None,
                     bold_leading: false, motion: ControlMotion::default(), palette: &palette,
-                    selection: 1.0, combo: false,
+                    selection: 1.0, combo: false, scale,
                 };
                 let selected = nav_selected;
                 let hovered = nav_hovered;
@@ -503,32 +551,33 @@ impl Painter {
                 };
                 let page_top = s.content_top.min(height);
                 if s.navigation_viewport.is_some() {
+                    let sheet_rect = Rect::from_xywh(
+                        page_left,
+                        page_top,
+                        width - page_left + Tokens::CARD_RADIUS,
+                        height - page_top + Tokens::CARD_RADIUS,
+                    );
                     let sheet = RoundedRect {
-                        rect: Rect::from_xywh(
-                            page_left,
-                            page_top,
-                            width - page_left + Tokens::CARD_RADIUS,
-                            height - page_top + Tokens::CARD_RADIUS,
-                        ),
+                        rect: sheet_rect,
                         radius_x: Tokens::CARD_RADIUS,
                         radius_y: Tokens::CARD_RADIUS,
                     };
                     t.fill_rounded_rect(&sheet, page_background);
-                    t.draw_rounded_rect(&sheet, page_border, 1.0);
+                    t.draw_rounded_rect(&inset_rr(sheet_rect, Tokens::CARD_RADIUS, px), page_border, px);
                 } else {
                     t.fill_rect(
                         &Rect::from_xywh(0.0, page_top, width, (height - page_top).max(0.0)),
                         page_background,
                     );
-                    t.fill_rect(&Rect::from_xywh(0.0, page_top, width, 1.0), page_border);
+                    t.fill_rect(&Rect::from_xywh(0.0, snap(page_top), width, px), page_border);
                 }
                 if s.footer_height > 0.0 {
                     t.fill_rect(
                         &Rect::from_xywh(
                             s.content_left,
-                            height - s.footer_height,
+                            snap(height - s.footer_height),
                             (width - s.content_left - right_margin).min(Tokens::MAX_WIDTH),
-                            1.0,
+                            px,
                         ),
                         divider,
                     );
@@ -735,11 +784,67 @@ impl Painter {
                                 bounds,
                                 &c.label,
                                 font_row,
-                                default_tag,
+                                if font_row { None } else { default_tag },
                                 state,
                                 select_amount,
                                 hover_amount,
                             );
+                            if font_row && let Action::Font(family) = &c.action {
+                                let trailing_right = bounds.x + bounds.width - 36.0;
+                                let mut leading_end = bounds.x
+                                    + style::ROW_INSET
+                                    + components::text_width(&c.label, 14.0).ceil();
+                                if let Some((tag_label, tag_text_w)) = default_tag {
+                                    let tag_w = tag_text_w + 14.0;
+                                    let tag_x = leading_end + 8.0;
+                                    if tag_x + tag_w <= trailing_right - 8.0 {
+                                        let tag_rect = Rect::from_xywh(
+                                            tag_x,
+                                            bounds.y + (bounds.height - 20.0) * 0.5,
+                                            tag_w,
+                                            20.0,
+                                        );
+                                        let pill = RoundedRect {
+                                            rect: tag_rect,
+                                            radius_x: 10.0,
+                                            radius_y: 10.0,
+                                        };
+                                        t.fill_rounded_rect(&pill, specimen_fill);
+                                        t.draw_rounded_rect(&pill, divider, 1.0);
+                                        t.clipped_cached_text(
+                                            tag_label,
+                                            &self.formats[6],
+                                            &Rect::from_xywh(
+                                                tag_rect.left + 7.0,
+                                                tag_rect.top,
+                                                tag_text_w + 2.0,
+                                                20.0,
+                                            ),
+                                            muted,
+                                        );
+                                        leading_end = tag_x + tag_w;
+                                    }
+                                }
+                                if let Some(sample) = row_font_sample.as_deref() {
+                                    let preview_width = (trailing_right - (leading_end + 16.0)).min(188.0);
+                                    if preview_width >= 88.0
+                                        && let Some(format) = self.font_preview_format(family)
+                                    {
+                                        let preview_rect = Rect::from_xywh(
+                                            trailing_right - preview_width,
+                                            bounds.y,
+                                            preview_width,
+                                            bounds.height,
+                                        );
+                                        let sample_brush = if c.selected || hover == Some(i) {
+                                            ink
+                                        } else {
+                                            muted
+                                        };
+                                        t.clipped_cached_text(sample, &format, &preview_rect, sample_brush);
+                                    }
+                                }
+                            }
                             return Ok(());
                         }
                         _ => {}
@@ -830,10 +935,11 @@ impl Painter {
                             },
                         );
                         if focus == Some(i) || c.selected {
+                            let thickness = if focus == Some(i) { style::FOCUS_STROKE } else { px };
                             t.draw_rounded_rect(
-                                &rr,
+                                &inset_rr(c.bounds, Style::RADIUS, thickness),
                                 accent,
-                                if focus == Some(i) { style::FOCUS_STROKE } else { 1.0 },
+                                thickness,
                             );
                         } else {
                             widgets::Canvas::elevation_border(
@@ -857,7 +963,7 @@ impl Painter {
                     };
                     if let Some(value) = swatch {
                         if c.selected {
-                            t.draw_rounded_rect(&rr, accent, 2.0);
+                            t.draw_rounded_rect(&inset_rr(c.bounds, Style::RADIUS, 2.0), accent, 2.0);
                         }
                         let chip = canvas_result(t.cached_solid_brush(color(value)))?;
                         let inset = if state.enabled {
@@ -865,13 +971,14 @@ impl Painter {
                         } else {
                             4.0
                         };
+                        let chip_bounds = Rect::from_xywh(
+                            c.bounds.left + inset,
+                            c.bounds.top + inset,
+                            (c.bounds.right - c.bounds.left - inset * 2.0).max(1.0),
+                            (c.bounds.bottom - c.bounds.top - inset * 2.0).max(1.0),
+                        );
                         let chip_rect = RoundedRect {
-                            rect: Rect::from_xywh(
-                                c.bounds.left + inset,
-                                c.bounds.top + inset,
-                                (c.bounds.right - c.bounds.left - inset * 2.0).max(1.0),
-                                (c.bounds.bottom - c.bounds.top - inset * 2.0).max(1.0),
-                            ),
+                            rect: chip_bounds,
                             radius_x: 3.5,
                             radius_y: 3.5,
                         };
@@ -879,7 +986,7 @@ impl Painter {
                         let swatch_edge = canvas_result(t.cached_solid_brush(
                             WidgetCanvas::color(palette.neutral(if dark { 0.16 } else { 0.15 })),
                         ))?;
-                        t.draw_rounded_rect(&chip_rect, swatch_edge.as_ref(), 1.0);
+                        t.draw_rounded_rect(&inset_rr(chip_bounds, 3.5, px), swatch_edge.as_ref(), px);
                         if c.selected {
                             let luma = 0.2126 * ((value >> 16) & 255) as f32
                                 + 0.7152 * ((value >> 8) & 255) as f32
@@ -1036,21 +1143,21 @@ impl Painter {
                     }
                     let slider_active = *size == Tokens::VALUE_TEXT
                         && pressed_slider_y.is_some_and(|cy| ((r.top + r.bottom) * 0.5 - cy).abs() < 20.0);
-                    t.clipped_cached_text(
-                        text,
-                        &self.formats[*size],
-                        r,
-                        if slider_active {
-                            brush(Tone::AccentInk)
-                        } else {
-                            match *size {
-                                Tokens::STATUS_GOOD => green,
-                                Tokens::STATUS_ERROR => red,
-                                0 | 6 | 8 | Tokens::SECONDARY_VALUE => muted,
-                                _ => ink,
-                            }
-                        },
-                    );
+                    let text_brush = if slider_active {
+                        brush(Tone::AccentInk)
+                    } else {
+                        match *size {
+                            Tokens::STATUS_GOOD => green,
+                            Tokens::STATUS_ERROR => red,
+                            0 | 6 | 8 | Tokens::SECONDARY_VALUE => muted,
+                            _ => ink,
+                        }
+                    };
+                    if matches!(*size, Tokens::VALUE_TEXT | Tokens::SECONDARY_VALUE) {
+                        t.clipped_tabular_text(text, &self.formats[*size], r, text_brush);
+                    } else {
+                        t.clipped_cached_text(text, &self.formats[*size], r, text_brush);
+                    }
                 };
                 let mut paint_grip = |index: Option<usize>, row: &RuleRow| {
                     let transition = s.rule_transition(row.controls.start, |row| &row.controls);
@@ -1119,7 +1226,7 @@ impl Painter {
                             radius_y: Tokens::CARD_RADIUS,
                         };
                         t.fill_rounded_rect(&rr, card);
-                        t.draw_rounded_rect(&rr, card_border, 1.0);
+                        t.draw_rounded_rect(&inset_rr(*r, Tokens::CARD_RADIUS, px), card_border, px);
                     }
                     if fixed_list && let Some(r) = s.viewport {
                         viewport.clear();
@@ -1137,7 +1244,7 @@ impl Painter {
                             radius_y: Style::RADIUS,
                         };
                         t.fill_rounded_rect(&rr, specimen_fill);
-                        t.draw_rounded_rect(&rr, divider, 1.0);
+                        t.draw_rounded_rect(&inset_rr(*r, Style::RADIUS, px), divider, px);
                     }
                     for (r, good) in &s.status_pills {
                         if !show_item(r) { continue; }
@@ -1185,7 +1292,15 @@ impl Painter {
                         let transition = s.rule_transition(index, |row| &row.separators);
                         let _row_clip = transition.map(row_clip);
                         let _row_opacity = transition.and_then(row_opacity);
-                        t.fill_rect(r, divider);
+                        t.fill_rect(
+                            &Rect::from_xywh(
+                                r.left,
+                                snap(r.top),
+                                (r.right - r.left).max(0.0),
+                                px,
+                            ),
+                            divider,
+                        );
                     }
                     for header in &s.section_headers {
                         if !viewport.show(&header.bounds, true, 0.0) { continue; }
@@ -1253,15 +1368,15 @@ impl Painter {
                             stroke,
                         );
                         let panel = Rect::from_xywh(r.left + 10.0, r.top + 10.0, 180.0, 100.0);
-                        let preview_edge = canvas_result(
-                            t.cached_solid_brush(super::super::theme::panel_border(*material)),
-                        )?;
                         let contrast = super::super::theme::panel_contrast(
                             *material,
                             dark,
                             luciddesk_core::PanelText::Auto,
                             true,
                         );
+                        let preview_divider = canvas_result(t.cached_solid_brush(
+                            super::super::theme::panel_divider(contrast.light_text, *material),
+                        ))?;
                         let preview_ink = canvas_result(t.cached_solid_brush(color(
                             if contrast.light_text { 0xf4f5f7 } else { 0x1b222c },
                         )))?;
@@ -1272,24 +1387,24 @@ impl Painter {
                         let preview_accent = canvas_result(t.cached_solid_brush(color(
                             if contrast.light_text { 0x76b9ed } else { 0x0067c0 },
                         )))?;
-                        t.draw_rounded_rect(
+                        t.draw_elevation_border(
                             &RoundedRect {
-                                rect: Rect::from_xywh(
-                                    panel.left + inset,
-                                    panel.top + inset,
-                                    180.0 - stroke,
-                                    100.0 - stroke,
-                                ),
-                                radius_x: (4.0 - inset).max(0.0),
-                                radius_y: (4.0 - inset).max(0.0),
+                                rect: panel,
+                                radius_x: 4.0,
+                                radius_y: 4.0,
                             },
-                            preview_edge.as_ref(),
+                            super::super::theme::panel_border_gradient(
+                                contrast.light_text,
+                                *material,
+                            ),
+                            true,
                             stroke,
                         );
-                        t.fill_rounded_rect(&RoundedRect {
-                            rect: Rect::from_xywh(panel.left, panel.top + 28.0, 180.0, 0.75),
-                            radius_x: 0.0, radius_y: 0.0,
-                        }, preview_edge.as_ref());
+                        let div_y = ((panel.top + 28.0) * scale).round() / scale;
+                        t.fill_rect(
+                            &Rect::from_xywh(panel.left + 6.0, div_y, 168.0, stroke),
+                            preview_divider.as_ref(),
+                        );
                         t.clipped_cached_text(
                             crate::i18n::text("ui-desktop-panel"),
                             &self.formats[0],
@@ -1342,9 +1457,10 @@ impl Painter {
                     if let (Some(index), Some(row)) = (s.floating_rule, floating)
                         && viewport.show(&row.visual_bounds(), true, 2.0)
                     {
-                        let surface = RoundedRect { rect: row.visual_bounds(), radius_x: Style::RADIUS, radius_y: Style::RADIUS };
+                        let visual = row.visual_bounds();
+                        let surface = RoundedRect { rect: visual, radius_x: Style::RADIUS, radius_y: Style::RADIUS };
                         t.fill_rounded_rect(&surface, brush(Tone::Selection));
-                        t.draw_rounded_rect(&surface, accent, 1.0);
+                        t.draw_rounded_rect(&inset_rr(visual, Style::RADIUS, px), accent, px);
                         for index in row.controls.clone() {
                             paint_control(index, &s.controls[index], true)?;
                         }
@@ -1359,7 +1475,7 @@ impl Painter {
                     }
                     if fixed_list && let Some(r) = s.viewport {
                         viewport.clear();
-                        t.draw_rounded_rect(&RoundedRect { rect: r, radius_x: Tokens::CARD_RADIUS, radius_y: Tokens::CARD_RADIUS }, card_border, 1.0);
+                        t.draw_rounded_rect(&inset_rr(r, Tokens::CARD_RADIUS, px), card_border, px);
                     }
                 }
                 for (index, control) in s.controls.iter().enumerate() {
@@ -1375,7 +1491,7 @@ impl Painter {
                     let growth = widgets::Scrollbar::thumb_growth(hover);
                     thumb.x -= growth;
                     thumb.width += growth;
-                    canvas::with_brush_opacity(brush(Tone::ScrollThumb), 0.36 + 0.32 * hover, || {
+                    canvas::with_brush_opacity(brush(Tone::ScrollThumb), 0.28 + 0.32 * hover, || {
                         widgets::Scrollbar::paint_thumb(&mut WidgetCanvas { ..widget_canvas }, thumb);
                     });
                 };
@@ -1389,6 +1505,18 @@ impl Painter {
             })
         }
     }
+}
+
+fn compact_font_sample(preview: &str) -> String {
+    let trimmed = preview.trim();
+    if let (Some((head, _)), Some((_, tail))) = (trimmed.split_once('·'), trimmed.rsplit_once("  ")) {
+        let head = head.trim();
+        let tail = tail.trim();
+        if !head.is_empty() && !tail.is_empty() {
+            return format!("{head}  {tail}");
+        }
+    }
+    trimmed.to_owned()
 }
 
 #[cfg(test)]

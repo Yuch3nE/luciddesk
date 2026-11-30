@@ -1038,13 +1038,15 @@ pub(super) fn fonts_status(
     let selected = super::super::fonts::family();
     let mut form = SettingsForm::new(s, width, crate::i18n::text("font-description"));
     form.font_summary(&selected);
-    form.option(crate::i18n::text("font-search"), Action::FontSearch, false);
-    form.section(&format!(
-        "{} · {}",
-        crate::i18n::text("ui-available-fonts"),
-        choices.len()
-    ));
-    form.font_list_hint();
+    form.font_section(
+        &format!(
+            "{} · {}",
+            crate::i18n::text("ui-available-fonts"),
+            choices.len()
+        ),
+        crate::i18n::text("font-list-hint"),
+    );
+    form.font_search(crate::i18n::text("font-search"));
     for name in choices {
         form.font_option(name, name == &selected);
     }

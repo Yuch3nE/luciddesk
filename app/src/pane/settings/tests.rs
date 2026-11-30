@@ -2053,6 +2053,41 @@ fn font_list_scroll_keeps_search_and_current_font_fixed() {
 }
 
 #[test]
+fn font_list_handles_empty_and_short_results_without_ghost_viewport() {
+    let build = |names: &[String]| {
+        let mut body = scene(
+            940.0,
+            588.0,
+            11,
+            false,
+            (PanelTheme::Dark, Backdrop::Mica),
+            Default::default(),
+        );
+        layout::fonts(&mut body, 940.0, names, 0);
+        let mut s = with_titlebar(body, 940.0, false);
+        s.scroll_to(940.0, 620.0, &mut 0.0);
+        s
+    };
+
+    // Empty search results omit the scrollable list container so only the empty card shows.
+    let empty = build(&[]);
+    assert!(empty.fixed_list());
+    assert!(!empty.has_fixed_list_rows());
+    assert!(empty.viewport.is_none());
+    assert_eq!(empty.scroll_max, 0.0);
+    assert!(empty.controls.iter().any(|c| matches!(c.action, Action::ClearFontSearch)));
+
+    // Short filtered lists without scrollbars keep symmetric left/right row insets inside the card.
+    let short = build(&["Microsoft YaHei UI".into(), "Segoe UI".into()]);
+    let viewport = short.viewport.expect("non-empty font list should have a viewport");
+    assert_eq!(short.scroll_max, 0.0);
+    for row in short.controls.iter().filter(|c| Scene::list_row(c)) {
+        assert_eq!(row.bounds.left - viewport.left, 4.0);
+        assert_eq!(viewport.right - row.bounds.right, 4.0);
+    }
+}
+
+#[test]
 #[ignore = "Native composition window; run alone to isolate STA graphics lifetime"]
 fn native_font_search_tracks_window_and_handles_clear_and_page_leave() {
     let _sta = crate::pane::test_support::apartment();
