@@ -2,23 +2,11 @@
 
 [简体中文](CHANGELOG.md) · English
 
-Current version is **0.28.1**. Features, improvements, and fixes are grouped by release.
+Current version is **0.28.2**. Features, improvements, and fixes are grouped by release.
 
 Exit the app before upgrading a portable installation and keep its `data` folder. See the [portable guide](docs/portable.md) (Chinese).
 
-## 0.28.1 · 2026-12-01
-
-### In-app updates
-
-- Choose **View update** in **Settings → About** to read release notes organized into headings and lists. The same dialog shows download, verification, and ZIP extraction progress and offers **Install and restart** once the update is verified. The progress area expands below the notes and preserves their wrapping and scroll position.
-- Updates for the installer, standard ZIP, and portable ZIP run in place and reopen the new LucidDesk version automatically. The installer launches Setup with the original installation scope. ZIP updates replace app files and preserve user data, including the portable `data` folder.
-- Automatic checks now run hourly. Turning them back on schedules a check immediately. If the signed manifest cannot be fetched or verified, About still shows the new version and offers a retry and a link to the release page.
-
-### About page
-
-- Reorganize version information, update status, desktop connection, and system details. Group the website, project page, changelog, and issue tracker in a dedicated resources section.
-
-## 0.28.0 · 2026-11-30
+## 0.28.2 · 2026-12-01
 
 All updates since the previous official release, **0.25.3**. This release introduces automatic desktop classification and Organize now, signed in-app updates, comprehensive visual, animation, and 7-language copy refinements, and upgraded CLI automation and recovery guidance.
 
@@ -31,15 +19,17 @@ All updates since the previous official release, **0.25.3**. This release introd
 
 ### Signed in-app updates
 
-- Download and verify signed updates in **Settings → About** for portable ZIP, standard ZIP, and EXE installations, with live download progress plus verification, extraction, and installation stages. Cancel during download, verification, or extraction, retry failed installs directly, and follow clear recovery steps if a ZIP update is interrupted.
-- Delay automatic checks slightly after startup and retry sooner when the network is temporarily unavailable. Expand proxy format compatibility and show a dedicated error message for download timeouts.
-- Wait for LucidDesk and System Monitor to exit before installing; ZIP updates remove bundled files dropped in the new release and restore them on failure.
+- Choose **View update** in **Settings → About** to read release notes organized into headings and lists. The same dialog shows download, verification, and ZIP extraction progress while preserving the notes’ wrapping and scroll position. Cancel during any of those stages, or choose **Install and restart** after signature verification succeeds.
+- Updates for the EXE installer, standard ZIP, and portable ZIP run in place and reopen the new LucidDesk version automatically. The updater waits for LucidDesk and System Monitor to exit. Setup keeps the original installation scope, while ZIP updates preserve user data (including the portable `data` folder) and remove bundled files dropped in the new release. Failed installs can be retried, and ZIP updates roll back on failure and provide recovery instructions if interrupted.
+- Automatic checks start shortly after startup and run hourly. Turning them back on schedules a check immediately. If the signed manifest cannot be fetched or verified, About still shows the new version, with a retry and a link to the release page. Checks retry sooner when temporarily offline, and downloads support more proxy formats and show a dedicated timeout message.
+- The About page reorganizes version information, update status, desktop connection, and system details and groups the website, project page, changelog, and issue tracker in a resources section.
 
 ### Interface, interaction, and motion
 
 - Refine visual polish across panels, search, and Settings: add top-lit 1px borders and crisper dividers, decouple inner tab rounding from outer panel corners, update empty-state icon badges, themed rounded marquee selection, softer overlay scrollbars, and tabular numerals, and improve search result rows, Settings cards, and font preview layouts.
 - Add a toggle for colored folder icons next to folder panel titles and align Back and Home header navigation icons consistently within their button bounds across DPI scales; improve inline renaming input and interaction on panels, and remove the redundant outline around selected icons.
 - Polish context menus, dropdowns, and tooltips with cohesive Fluent 2 styling, cleaner submenu spacing, and theme-aware rounded tooltips. Fix rapid right-click switching on icon menus and make classic fallback menus follow the Windows light/dark theme.
+- Opening a context menu in another panel clears the previous panel’s selection.
 - Unify animation easing across panels, menus, and Settings controls, add a sliding tab indicator with smooth rapid-switch handling, keep Windows animation preference syncing active even when only the tray icon remains, and eliminate background timer spin while Settings is minimized.
 - Polish UI copy across all 7 interface languages for clearer, more consistent terminology, fill in missing translations, and refine the bilingual [user manual](docs/usage.en.md).
 
