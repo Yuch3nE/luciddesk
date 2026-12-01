@@ -2,13 +2,25 @@
 
 [简体中文](CHANGELOG.md) · English
 
-Current version is **0.28.7**. Features, improvements, and fixes are grouped by release.
+Current version is **0.28.8**. Features, improvements, and fixes are grouped by release.
 
 Exit the app before upgrading a portable installation and keep its `data` folder. See the [portable guide](docs/portable.md) (Chinese).
 
-## 0.28.7 · 2026-12-01
+## 0.28.8 · 2026-12-02
 
-Focuses on the MSIX CLI execution alias, leaner Agent help and structured feedback, and aligned companion Skill and documentation.
+Changes since **0.28.6** cover Everything search, file previews, the optional system monitor plugin, and CLI and Agent automation.
+
+### Everything search and file previews
+
+- Search uses a running Everything IPC instance, including named instances in Everything 1.5a. If IPC is unavailable, LucidDesk prompts you to start Everything and enable IPC while preserving the saved search setting.
+- File previews use the selected PowerToys Peek or QuickLook service after you start it. LucidDesk shows recovery instructions when the service is unavailable. Upgrading preserves the search and preview toggles, preview provider, and shortcut. Existing executable path settings are ignored.
+- Fix a QuickLook failure where the app stays running but its preview pipe stops responding. Status checks now avoid connecting to the pipe, and preview requests have a write timeout. Improve how recent versions of PowerToys Peek receive desktop and file preview requests.
+- Settings pauses background status checks while hidden or minimized and refreshes them immediately when restored. Routine checks run less often, and scanning windows costs less when Everything is offline.
+
+### Optional system monitor plugin
+
+- Update CPU, GPU, and memory gauges and network and disk throughput charts. Improve value placement, distinguish read/write and upload/download curves, and handle gaps in sampling.
+- Improve retries for temporarily unavailable Windows performance counters and reduce redundant device list updates.
 
 ### CLI and Agent
 

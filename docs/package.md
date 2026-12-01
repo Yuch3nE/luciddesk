@@ -1,4 +1,4 @@
-<!-- release-doc-version: 0.28.7 -->
+<!-- release-doc-version: 0.28.8 -->
 
 # LucidDesk 免安装版
 
@@ -85,8 +85,8 @@ Get-FileHash -LiteralPath '<下载的 ZIP 完整路径>' -Algorithm SHA256
 | DLL 缺失、过滤接口不支持或 Explorer 暂不可用 | 保留桌面分组配置并尝试重连；文件夹与已配置的搜索功能可独立使用，DLL 缺失时先重新完整解压 |
 | Explorer 重启 | 检测连接失效并尝试重连、重建面板；恢复行为需在对应系统版本验收 |
 | 显示器组合改变 | 等待变化稳定后恢复对应布局，将不可见面板移入可用屏幕；混合 DPI 与热插拔需实机检查 |
-| Everything 不可用 | 先安装并运行 Everything，再在设置中检测或选择程序路径并启用搜索 |
-| Peek 或 QuickLook 不可用 | 不影响基本面板操作；在设置中配置所选预览工具或关闭预览 |
+| Everything 不可用 | 启动 Everything 并启用 IPC，然后在设置中刷新运行状态 |
+| Peek 或 QuickLook 不可用 | 启动所选预览工具，然后在设置中刷新运行状态 |
 
 Windows 10 的用户反馈不等于每个构建均完成验收；ARM64 和远程桌面也不能由 Windows 11 x64 启动成功推断支持。系统更新和第三方 Shell 扩展可能影响菜单或桌面连接，报告问题时附上 Windows 构建号、应用版本、复现步骤与错误信息。
 
