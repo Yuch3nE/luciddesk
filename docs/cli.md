@@ -10,7 +10,7 @@
 
 ## 先确认连接
 
-在程序安装目录打开 PowerShell：
+普通安装或便携版可在程序安装目录使用 PowerShell：
 
 ```powershell
 .\luciddesk-cli.exe status --json
@@ -18,7 +18,9 @@
 .\luciddesk-cli.exe pane list --json
 ```
 
-无法连接时，先启动主程序，并确认“设置 → 通用 → Agent 与 CLI”中的控制开关已开启。安装器不会把 CLI 加入 PATH；在其他目录运行时使用完整路径。
+MSIX 版使用注册的执行别名 `luciddesk-cli.exe`（或打包时指定的名称），例如从任意目录运行 `luciddesk-cli.exe status --json`。普通版的安装器不会把 CLI 加入 PATH，在其他目录运行时可使用完整路径。
+
+无法连接时，先确认主程序已在目标 Windows 用户会话中启动，并检查“设置 → 通用 → 自动化”中的“允许 CLI 与 Agent 控制”开关。Agent 可在创建 CLI 进程时指定无控制台窗口，同时重定向标准输入、输出和错误流。
 
 ## 诊断日志
 
@@ -74,7 +76,7 @@ $result
 
 ## English quick start
 
-Use the `luciddesk-cli.exe` shipped with your running LucidDesk installation. No Rust installation or build is needed. Open PowerShell in the application directory, then run `.\luciddesk-cli.exe status --json`, `capabilities --json` and `help`. If connection fails, check that the app is running and command-line control is enabled in General settings. The installer does not add the CLI to PATH.
+Use the CLI shipped with the intended LucidDesk installation. For MSIX, run `luciddesk-cli.exe status --json` through its registered execution alias, or use the alias selected when packaging. For a regular or portable installation, run `.\luciddesk-cli.exe status --json` from the application directory or use its full path. If connection fails, check that the app is running in the intended Windows session and Allow CLI and Agent control is on in Settings > General > Automation.
 
 Use `--dry-run --json` on a mutation, review its diff, then execute the returned `data.next_step.args` array to apply that exact preview. Without `--dry-run`, mutation shortcuts preview and submit immediately. Keep the returned request ID and use `request get --id ID --json` to check pending or uncertain results before retrying.
 
@@ -106,7 +108,8 @@ CLI 与主程序继续使用同一发布版本，帮助标题显示 CLI 版本�
 | 字段 | 用途 |
 | --- | --- |
 | `help_version`、`cli_version`、`protocol_version` | 帮助格式、CLI 发布版及控制协议版本 |
-| `command_args`、`command_details`、`groups` | 叶命令参数、带说明的命令清单及总览资源组 |
+| `command_args`、`groups`、`command_details` | 叶命令参数；总览返回 `groups` 与全部命令名 `commands`，资源组返回组内 `command_details` |
+| `output_contract`、`overview_help_args` | 总览 `help --json` 返回完整输出契约 `output_contract`；资源组与叶命令通过 `overview_help_args` 指向总览，避免重复输出 |
 | `requires_app`、`mutates_workspace`、`supports_dry_run` | 是否需要主程序、默认是否改变状态、是否支持只预览；资源组前两项为 null，应继续查询叶命令 |
 | `default_effect` | `read`、`preview`、`apply`、`preview_then_apply` 或 `group` |
 | `fields`、`required_fields` | 字段名、参数别名、取值 schema、必填项与是否只能通过 JSON 输入；创建命令的 `ref` 默认由 CLI 填充 |
@@ -203,23 +206,30 @@ Agent 默认使用 `--dry-run --json` 检查差异，再执行返回的 `next_st
 
 `pane.create` 继承“设置 → 面板布局”中的新建普通面板排列默认值。已有面板不受默认值变化影响；需要固定行为的 Agent 应在计划中显式设置 `auto_compact`／`align_icons_to_grid`，覆盖创建时继承的默认值。
 
-所有写入通过 `plan preview` / `plan apply` 执行。计划包含协议版本、查询返回的完整 `context` 和有序操作列表。支持：
+所有写入通过 `plan preview` / `plan apply` 执行。计划包含协议版本、查询返回的完整 `context` 和有序操作列表。下表列出整理、文件夹和备份常用操作。完整字段以 `help RESOURCE COMMAND --json` 返回的协议为准。
 
 | op | 参数 | 行为 |
 | --- | --- | --- |
 | `pane.create` | `ref`, `title` | 创建普通面板，继承外观，使用 GUI 默认尺寸及避让位置 |
-| `pane.update` | `pane_id`；可选 `title`, `locked`, `auto_hide`, `collapsed`, `always_on_top` | 至少提供一个修改字段；窗口选项作用于整个标签组 |
-| `pane.remove` | `pane_id`, 可选 `release_items` | 删除指定内容面板，非空时必须显式释放项目 |
+| `pane.update` | `pane_id`，可选 `title`, `locked`, `auto_hide`, `collapsed`, `always_on_top`, `list_view`, `icon_only`, `icon_size`, `auto_compact`, `align_icons_to_grid` | 至少提供一个修改字段。共享窗口选项作用于标签组，显示和排列设置作用于指定面板 |
+| `pane.remove` | `pane_id`，可选 `release_items` | 删除指定内容面板，非空时必须显式释放项目 |
+| `pane.fit` / `pane.snap` | `pane_id`。适配需 `icon_columns`，吸附需 `target_pane_id` 和 `side`，可选 `align`、`icon_columns` | 按内容适配，或相对目标面板吸附 |
+| `pane.arrange` | `monitor_id`、`columns`、`icon_columns` | 将多组面板向显示器工作区右上排列 |
+| `pane.sort` | `pane_id`，可选 `sort_column`、`descending` | 按名称、修改时间、类型或大小进行一次排序 |
 | `item.release` | `item_ids` | 将项目归还桌面，不移动或删除真实文件 |
 | `item.assign` | `item_ids`，以及二选一的 `pane_id` / `pane_ref` | 收纳项目；保留目标现有顺序，新项目按输入追加 |
-| `item.reorder` | `pane_id`, `item_ids` | 提供该面板全部项目 ID 的完整顺序；空面板允许空列表 |
+| `item.reorder` | `pane_id`、`item_ids` | 提供该面板全部项目 ID 的完整顺序，空面板允许空列表 |
+| `item.position` | `pane_id`、`item_id`，提供 `column`/`row` 或 `x`/`y` | 在关闭自动排列的面板内定位项目 |
+| `folder.update` | `pane_id`，可选 `path`、`list_view`、`sort_column`、`descending`、`column_widths`、`visible_columns` | 更新文件夹映射、视图或排序偏好 |
+| `folder.fit` / `folder.refresh` | `pane_id`。适配可选 `icon_columns`、`max_rows` | 适配已加载内容，或重新扫描当前目录 |
+| `backup.create` / `backup.export` / `backup.restore` | 导出、恢复需 `path`，导出还可选 `source` | 各自单独预览与提交。用只读的 `backup list --json` 查看现有备份 |
 
 `pane_ref` 引用同一计划中此前创建的面板。ID 均为字符串；项目 ID 必须取自当前实例的查询结果。锁定源/目标面板仍允许图标分配、释放和排序；修改分组位置、大小或名称前，使用 `pane.update` 显式设置 `locked:false`。不移动或删除真实文件。标题最多 256 个字符，计划最多 256 个操作，每个项目列表最多 10000 项，输入及 IPC 消息上限 4 MiB。
 
-PowerShell 示例（创建空面板）：
+PowerShell 7 交互示例用于创建空面板。普通版从安装目录运行。MSIX 版将 `$cli` 设为已注册的执行别名，默认是 `luciddesk-cli.exe`。Agent 自动调用时，请使用配套技能中 `references/cli-launch.md` 的无窗口启动方式。
 
 ```powershell
-$cli = '.\target\debug\luciddesk-cli.exe'
+$cli = '.\luciddesk-cli.exe'
 $snapshot = & $cli workspace get --json | ConvertFrom-Json
 if (-not $snapshot.ok) { throw '查询失败' }
 $plan = @{
@@ -386,11 +396,17 @@ $retryArgs = [string[]]$result.data.recovery.retry_args
 | 命令 | 常用参数 |
 | --- | --- |
 | `pane create` | `--title TEXT`，结果 ID 在 `data.refs.created` |
-| `pane update` | `--id ID`，任选 `--title TEXT`、`--locked true/false`、`--auto-hide true/false`、`--collapsed true/false`、`--always-on-top true/false` |
+| `pane update` | `--id ID`，任选 `--title TEXT`、`--locked true/false`、`--auto-hide true/false`、`--collapsed true/false`、`--always-on-top true/false`、`--list-view true/false`、`--icon-only true/false`、`--icon-size SIZE`、`--auto-compact true/false`、`--align-icons-to-grid true/false` |
 | `pane remove` | `--id ID`，非空面板需要 `--release-items` |
 | `pane geometry` | `--id ID --monitor ID --x N --y N --width N --height N` |
+| `pane fit` | `--id ID --icon-columns N` |
+| `pane snap` | `--id ID --target ID --side SIDE`，可加 `--align`、`--icon-columns` |
+| `pane arrange` | `--input FILE` 提供 `monitor_id`、`columns`、`icon_columns` |
+| `pane sort` | `--id ID`，可加 `--sort-column COLUMN`、`--descending true/false` |
 | `folder create` | `--title TEXT --path ABSOLUTE_PATH` |
-| `folder update` | `--id ID`，`--path PATH`、`--list-view true/false` 或 `--input FILE` 提供其他更新字段 |
+| `folder update` | `--id ID`，可加 `--path PATH`、`--list-view true/false`、`--sort-column COLUMN`、`--descending true/false`。列宽和可见列用 `--input FILE` |
+| `folder fit` | `--id ID`，可加 `--max-rows N`。图标视图也可加 `--icon-columns N` |
+| `folder refresh` | `--id ID` |
 | `folder navigate` | `--id ID --path ABSOLUTE_PATH` |
 | `folder back/home` | `--id ID` |
 | `search query` | `--id ID --query TEXT` |
@@ -401,8 +417,12 @@ $retryArgs = [string[]]$result.data.recovery.retry_args
 | `item assign` | `--ids ID,ID --pane ID` |
 | `item release` | `--ids ID,ID` |
 | `item reorder` | `--pane ID --input FILE`，文件内容为完整 ID 数组 |
+| `item position` | `--pane ID --item-id ITEM`，配合 `--column N --row N` 或 `--x N --y N` |
 | `settings update` | `--input FILE`，文件内容直接为字段映射，例如 `{"diagnostics.level":"error"}` |
 | `startup set` | `--enabled true/false --expected-status STATUS` |
+| `backup create` | 无额外参数 |
+| `backup export` | `--path ABSOLUTE_PATH`，可用 `--source ABSOLUTE_PATH` 导出现有备份 |
+| `backup restore` | `--path ABSOLUTE_PATH` 指向待恢复的备份 |
 
 所有单项命令支持 `--input FILE|-` 提供操作字段对象，不含 `op`（settings/reorder 的特殊形式见表）。命令行字段与输入对象中重复的字段、重复 JSON 键、未知字段均会拒绝。输入文件为 UTF-8、无 BOM、最大 4 MiB。ID 保持字符串，不使用标题替代。
 
@@ -470,7 +490,7 @@ luciddesk-cli pane snap --id 7 --target 4 --side bottom --align start --dry-run 
 
 ## CLI 控制开关与 Skill 安装
 
-“设置 → 常规 → Agent 与 CLI”提供“允许 CLI 控制”开关，默认开启，保存为 `config.toml` 的 `[cli].enabled`。关闭后立即拒绝所有在线查询、计划预览和提交，返回 `ACCESS_DENIED`（退出码 9）；管道保留以返回明确的禁用提示。已经提交的操作不会因此回滚。重新启用请使用设置界面；离线 `help`、`schema`、`skill show` 不受影响。
+“设置 → 通用 → 自动化”提供“允许 CLI 与 Agent 控制”开关，默认开启，保存为 `config.toml` 的 `[cli].enabled`。关闭后立即拒绝所有在线查询、计划预览和提交，返回 `ACCESS_DENIED`（退出码 9）；管道保留以返回明确的禁用提示。已经提交的操作不会因此回滚。重新启用请使用设置界面；离线 `help`、`schema`、`skill show` 不受影响。
 
 同一区域可复制 SKILL 安装提示词，包含安装目录中的 `skills/luciddesk-control/` 绝对路径。Agent 根据自身环境确定技能安装位置，直接复制整个目录（含 `SKILL.md` 和 `references/`），核对文件内容后报告路径与数量。不调用 CLI 导出 JSON，不通过文本重定向重新生成文件，从而避免编码和长输出截断问题。源目录缺失时应报告，不自动下载其他版本。复制按钮只复制提示词，不自动安装、不修改桌面。
 

@@ -69,7 +69,7 @@ export const helpPagesEn: HelpPage[] = [
       {
         "id": "verify",
         "title": "Check the connection yourself",
-        "html": "<p>Open PowerShell in the installation directory. These commands read state without changing the workspace:</p><pre><code>.\\luciddesk-cli.exe status --json\n.\\luciddesk-cli.exe workspace get --json</code></pre><p>Read command help locally:</p><pre><code>.\\luciddesk-cli.exe help\n.\\luciddesk-cli.exe help pane</code></pre><p>The CLI does not start the main app. If it cannot connect, check that LucidDesk is running, versions match, and CLI control is enabled. After upgrading or moving the app, point the agent to the new CLI and skill directory.</p>"
+        "html": "<p>For MSIX, use the registered execution alias from any directory. The default is <code>luciddesk-cli.exe</code>. If your package uses a custom alias, use that name. For regular or portable installations, run <code>.\\luciddesk-cli.exe</code> from the installation directory or use its full path.</p><p>The examples use the default MSIX alias. The first two commands read the connection and workspace state:</p><pre><code>luciddesk-cli.exe status --json\nluciddesk-cli.exe workspace get --json\nluciddesk-cli.exe help\nluciddesk-cli.exe help pane</code></pre><p>The CLI connects to the running app. If it cannot connect, check that LucidDesk is running, that the CLI version matches, and that Allow CLI and Agent control is on. Use the bundled skill from the same release after upgrading.</p>"
       },
       {
         "id": "privacy",

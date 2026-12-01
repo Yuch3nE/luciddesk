@@ -58,6 +58,7 @@ MSIX 打包脚本会在 EXE 同目录生成空文件 `msix`；普通安装包和
 | `-Publisher` | 清单发布者；签名时必须与证书 Subject 完全一致 |
 | `-PublisherDisplayName` | 显示的发布者名称，默认 `Yuchen95` |
 | `-PackageVersion` | 覆盖默认映射的四段包版本，不改应用版本 |
+| `-CliAlias` | 注册到 Windows 的 CLI 执行别名，默认 `luciddesk-cli.exe`。并行部署测试包时可指定 `luciddesk-cli-test.exe` |
 | `-CertificateThumbprint` | 当前用户个人证书存储中的证书指纹；不提供时生成未签名包 |
 
 默认生成使用配置身份的 `-unsigned.msix`，不能直接双击安装。脚本不会查询已发布版本；手动指定包版本后，需要自行保持后续发布的版本递增顺序。
@@ -118,6 +119,10 @@ cargo test -p luciddesk --bin luciddesk desktop_component::tests --locked --offl
 
 安装验证必须使用实际部署到 WindowsApps 的可信签名包，检查 Explorer 加载路径、退出释放、运行中更新、损坏缓存修复和卸载清理。仅注册展开目录不能替代安装验证。平台与商店分发的限制见[验证与兼容边界](development/validation.md)。
 
+### CLI 别名实机验收
+
+在支持范围内分别使用 Windows 10 和 Windows 11 的普通用户会话测试实际安装的包。Windows 10 使用受信任签名包。用 `%LOCALAPPDATA%\Microsoft\WindowsApps\<alias>` 直接启动 CLI，在调用器中设置 `CreateNoWindow = true` 并重定向标准输入、输出和错误流。核对正常和错误请求的退出码、中文 UTF-8 JSON 及独立的错误流，并观察从创建进程到退出的整个过程是否出现控制台窗口。用一次 `plan preview --input - --json` 验证标准输入，记录 Windows 构建号、包版本和测试结果。
+
 ## 常见问题
 
 | 现象 | 优先核对 |
@@ -142,6 +147,6 @@ cargo test -p luciddesk --bin luciddesk desktop_component::tests --locked --offl
 
 ## CLI 与 Agent Skill
 
-包内包含同版本的 `luciddesk-cli.exe`、`cli.md`、`protocol.schema.json` 和 `skills/luciddesk-control/SKILL.md`。主程序运行后，在程序目录执行 `./luciddesk-cli.exe status --json` 验证连接。`./luciddesk-cli.exe skill show` 离线显示配套 Skill，Agent 可使用 `skill show --json` 获取结构化结果。
+包内包含同版本的 `luciddesk-cli.exe`、`cli.md`、`protocol.schema.json` 和 `skills/luciddesk-control/SKILL.md`。清单为 CLI 注册单独的执行别名，开始菜单仍使用主程序入口。启动主程序后，从任意目录执行 `luciddesk-cli.exe status --json` 验证连接；如果打包时指定了 `-CliAlias`，使用对应名称。`luciddesk-cli.exe skill show` 可以离线显示配套 Skill。
 
-需要让 Agent 自动发现 Skill 时，将完整 `skills/luciddesk-control` 文件夹复制到该 Agent 配置的技能目录；若已有同名技能，先比较内容，保留本地定制。安装程序不会修改 Agent 的配置、技能目录或系统 PATH。程序移动或升级后，使用新目录中的 CLI 与 Skill。操作命令和恢复规则见 `cli.md`。
+需要让 Agent 自动发现 Skill 时，将完整 `skills/luciddesk-control` 文件夹复制到该 Agent 配置的技能目录；若已有同名技能，先比较内容，保留本地定制。安装程序不会修改 Agent 的配置、技能目录或系统 PATH。MSIX 更新后执行别名保持稳定，Agent 可以用同一名称直接无窗口启动 CLI。调用方式见配套 Skill 的 `references/cli-launch.md`，命令和恢复规则见 `cli.md`。

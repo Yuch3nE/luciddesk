@@ -1,11 +1,13 @@
-﻿[CmdletBinding()]
+[CmdletBinding()]
 param(
     [Parameter(Mandatory = $true)][string]$SourcePath,
     [string]$IdentityName = 'Yuchen95.LucidDesk',
     [string]$Publisher = 'CN=407B0E68-BE57-40C1-908A-6AD24F037975',
     [string]$PublisherDisplayName = 'Yuchen95',
     [string]$PackageVersion,
-    [string]$CertificateThumbprint
+    [string]$CertificateThumbprint,
+    [ValidateLength(5, 255)][ValidatePattern('^[A-Za-z0-9][A-Za-z0-9._-]*\.exe$')]
+    [string]$CliAlias = 'luciddesk-cli.exe'
 )
 $ErrorActionPreference = 'Stop'
 $repoRoot = Split-Path -Parent $PSScriptRoot
@@ -74,13 +76,15 @@ $escape = { param($value) [Security.SecurityElement]::Escape($value) }
 $identityXml = & $escape $IdentityName
 $publisherXml = & $escape $Publisher
 $displayPublisherXml = & $escape $PublisherDisplayName
+$cliAliasXml = & $escape $CliAlias
 $manifest = @"
 <?xml version="1.0" encoding="utf-8"?>
 <Package xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
          xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
+         xmlns:uap5="http://schemas.microsoft.com/appx/manifest/uap/windows10/5"
          xmlns:desktop="http://schemas.microsoft.com/appx/manifest/desktop/windows10"
          xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
-         IgnorableNamespaces="uap desktop rescap">
+         IgnorableNamespaces="uap uap5 desktop rescap">
   <Identity Name="$identityXml" Publisher="$publisherXml" Version="$PackageVersion" ProcessorArchitecture="x64" />
   <Properties>
     <DisplayName>LucidDesk</DisplayName>
@@ -99,6 +103,19 @@ $manifest = @"
         <desktop:Extension Category="windows.startupTask" Executable="luciddesk.exe" EntryPoint="Windows.FullTrustApplication">
           <desktop:StartupTask TaskId="LucidDeskStartup" Enabled="false" DisplayName="LucidDesk" />
         </desktop:Extension>
+      </Extensions>
+    </Application>
+    <Application Id="LucidDeskCli" Executable="luciddesk-cli.exe" EntryPoint="Windows.FullTrustApplication">
+      <uap:VisualElements DisplayName="LucidDesk CLI" Description="LucidDesk command-line client"
+                          Square150x150Logo="Assets\Square150x150Logo.png"
+                          Square44x44Logo="Assets\Square44x44Logo.png" BackgroundColor="transparent"
+                          AppListEntry="none" />
+      <Extensions>
+        <uap5:Extension Category="windows.appExecutionAlias">
+          <uap5:AppExecutionAlias>
+            <uap5:ExecutionAlias Alias="$cliAliasXml" />
+          </uap5:AppExecutionAlias>
+        </uap5:Extension>
       </Extensions>
     </Application>
   </Applications>

@@ -7,4 +7,4 @@ Use this procedure only when installation or an update is requested. The Setting
 3. Copy the entire `luciddesk-control/` directory into that location, preserving file contents and structure. Do not regenerate files through shell text output or copy only `SKILL.md`.
 4. Compare the copied files with the source and report destination, file count and result. Do not load or print the whole bundle merely to install it; read the entrypoint and relevant references when performing a task.
 
-The packaged directory is the installation source. CLI JSON export remains available for discovery/compatibility, but is unnecessary for this workflow.
+The packaged directory is the installation source. After an MSIX update, use its registered CLI alias for operations. The skill files and CLI should come from the same release. CLI JSON export remains available for discovery/compatibility, but is unnecessary for this workflow.

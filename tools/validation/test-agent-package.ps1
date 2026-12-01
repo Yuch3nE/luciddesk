@@ -32,23 +32,51 @@ foreach ($file in $required) {
     if ($hash -ne $entry[0].sha256) { throw "Payload hash mismatch: $file" }
 }
 $cli = Join-Path $Directory 'luciddesk-cli.exe'
-$version = & $cli --version
-if ($LASTEXITCODE -ne 0 -or $version -ne "luciddesk-cli $($build.version) protocol 1") { throw 'Packaged CLI version mismatch' }
-$embedded = (& $cli skill show --json) | ConvertFrom-Json
-if ($LASTEXITCODE -ne 0 -or -not $embedded.ok) { throw 'Offline skill discovery failed' }
-$skill = [IO.File]::ReadAllText((Join-Path $Directory 'skills/luciddesk-control/SKILL.md'))
+$invokeCli = Join-Path $PSScriptRoot 'support/invoke-cli.ps1'
+$version = & $invokeCli -Executable $cli -CliArgs @('--version')
+if ($version.ExitCode -ne 0 -or $version.Stdout.TrimEnd() -ne "luciddesk-cli $($build.version) protocol 1") { throw 'Packaged CLI version mismatch' }
+$skillResult = & $invokeCli -Executable $cli -CliArgs @('skill', 'show', '--json')
+if ($skillResult.ExitCode -ne 0) {
+    $message = "Offline skill discovery failed (exit code $($skillResult.ExitCode))."
+    $stderr = $skillResult.Stderr.Trim()
+    if ($stderr) { $message += " $stderr" }
+    throw $message
+}
+$embedded = $skillResult.Stdout | ConvertFrom-Json -AsHashtable
+if (-not $embedded.ok) { throw 'Offline skill discovery did not report success' }
+$skillPrefix = 'skills/luciddesk-control'
+$skillRoot = Join-Path $Directory $skillPrefix
+$skill = [IO.File]::ReadAllText((Join-Path $skillRoot 'SKILL.md'))
 if ($embedded.data.content -cne $skill) { throw 'Embedded and distributed Skills differ' }
-if ($embedded.data.bundle_version -ne 1 -or -not $embedded.data.files) { throw 'Missing Skill bundle' }
-foreach ($file in $embedded.data.files.PSObject.Properties) {
-    $relative = "skills/luciddesk-control/$($file.Name)"
-    $entry = @($build.files | Where-Object file -eq $relative)
-    if ($entry.Count -ne 1) { throw "Missing or duplicate Skill manifest entry: $relative" }
+$embeddedFiles = $embedded.data.files
+if ($embedded.data.bundle_version -ne 1 -or $embeddedFiles -isnot [Collections.IDictionary] -or $embeddedFiles.Count -eq 0) {
+    throw 'Missing Skill bundle'
+}
+$embeddedPaths = @($embeddedFiles.Keys | ForEach-Object { "$skillPrefix/$_" })
+$manifestEntries = @($build.files | Where-Object file -like "$skillPrefix/*")
+$fileLists = [ordered]@{
+    'packaged directory' = @(Get-ChildItem -LiteralPath $skillRoot -Recurse -File -Force | ForEach-Object {
+        [IO.Path]::GetRelativePath($Directory, $_.FullName).Replace('\', '/')
+    })
+    'build.json' = @($manifestEntries | ForEach-Object file)
+}
+foreach ($fileList in $fileLists.GetEnumerator()) {
+    $difference = @(Compare-Object -ReferenceObject $embeddedPaths -DifferenceObject $fileList.Value -CaseSensitive)
+    if ($difference.Count) {
+        $details = ($difference | ForEach-Object { "$($_.InputObject) ($($_.SideIndicator))" }) -join ', '
+        throw "Skill file list differs between the embedded bundle and $($fileList.Key): $details"
+    }
+}
+foreach ($file in $embeddedFiles.GetEnumerator()) {
+    $relative = "$skillPrefix/$($file.Key)"
+    $entry = $manifestEntries | Where-Object file -CEQ $relative
     $path = Join-Path $Directory $relative
     if ([IO.File]::ReadAllText($path) -cne $file.Value) { throw "Skill bundle content mismatch: $relative" }
-    if ((Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash -ne $entry[0].sha256) { throw "Skill bundle hash mismatch: $relative" }
+    if ((Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash -ne $entry.sha256) { throw "Skill bundle hash mismatch: $relative" }
 }
-$schema = (& $cli schema --json) -join "`n"
-if ($LASTEXITCODE -ne 0) { throw 'Offline schema discovery failed' }
+$schemaResult = & $invokeCli -Executable $cli -CliArgs @('schema', '--json')
+if ($schemaResult.ExitCode -ne 0) { throw 'Offline schema discovery failed' }
+$schema = $schemaResult.Stdout
 $packagedSchema = [IO.File]::ReadAllText((Join-Path $Directory 'protocol.schema.json'))
 if (-not [System.Text.Json.Nodes.JsonNode]::DeepEquals([System.Text.Json.Nodes.JsonNode]::Parse($schema),[System.Text.Json.Nodes.JsonNode]::Parse($packagedSchema))) { throw 'Embedded and distributed schema differ' }
 [ordered]@{ result='passed'; directory=$Directory; version=$build.version; files=$required } | ConvertTo-Json
