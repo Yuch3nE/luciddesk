@@ -1,13 +1,13 @@
-//! Thread-local compositor and effect factory, released before the dispatcher queue.
+//! Thread-local composition resources, released before the dispatcher queue.
 use std::{cell::RefCell, rc::Rc};
 use windows::{
     System::DispatcherQueueController,
-    UI::Composition::Compositor,
+    UI::Composition::{CompositionBrush, Compositor},
     Win32::System::WinRT::{
         CreateDispatcherQueueController, DQTAT_COM_NONE, DQTYPE_THREAD_CURRENT,
         DispatcherQueueOptions,
     },
-    core::Result,
+    core::{Interface, Result},
 };
 
 pub(super) struct Runtime {
@@ -16,6 +16,7 @@ pub(super) struct Runtime {
         RefCell<Option<windows::UI::Composition::CompositionEffectFactory>>,
     pub(super) transition_factory:
         RefCell<Option<windows::UI::Composition::CompositionEffectFactory>>,
+    wallpaper_backdrop: RefCell<Option<CompositionBrush>>,
     pub(super) compositor: Compositor,
     _queue: DispatcherQueueController,
 }
@@ -48,9 +49,20 @@ impl Runtime {
                 _queue: queue,
                 material_factory: RefCell::new(None),
                 transition_factory: RefCell::new(None),
+                wallpaper_backdrop: RefCell::new(None),
             });
             *slot = Some(Rc::clone(&runtime));
             Ok(runtime)
         })
+    }
+
+    pub(super) fn wallpaper_backdrop(&self) -> Result<CompositionBrush> {
+        let mut cached = self.wallpaper_backdrop.borrow_mut();
+        if let Some(brush) = cached.as_ref() {
+            return Ok(brush.clone());
+        }
+        let brush: CompositionBrush = self.compositor.TryCreateBlurredWallpaperBackdropBrush()?.cast()?;
+        *cached = Some(brush.clone());
+        Ok(brush)
     }
 }

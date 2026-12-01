@@ -127,9 +127,7 @@ impl Acrylic {
             // Downlevel systems reject this attribute; wallpaper availability is
             // decided by the brush API, independently of composition setup.
             let _ = unsafe { set_attribute(self.hwnd, DWMWA_USE_HOSTBACKDROPBRUSH, &1i32) };
-            compositor
-                .TryCreateBlurredWallpaperBackdropBrush()?
-                .cast()?
+            self.runtime.wallpaper_backdrop()?
         } else {
             compositor.CreateHostBackdropBrush()?.cast()?
         };

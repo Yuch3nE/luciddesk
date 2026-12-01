@@ -137,6 +137,51 @@ fn missing_wallpaper_uses_acrylic_then_opaque_color_without_hiding_content() {
     acrylic.assert_content_visible(true);
 }
 
+#[test]
+fn wallpaper_source_is_shared_across_windows_with_independent_effects() {
+    use windows::{UI::Composition::CompositionEffectBrush, core::HSTRING};
+
+    let version = windows_version::OsVersion::current();
+    if version.major == 10 && version.build < 22000 {
+        return;
+    }
+    let _sta = crate::pane::test_support::apartment();
+    let window = |title| {
+        windows_window::Window::new(title)
+            .size(96, 64)
+            .style(windows_sys::Win32::UI::WindowsAndMessaging::WS_POPUP)
+            .ex_style(windows_sys::Win32::UI::WindowsAndMessaging::WS_EX_NOREDIRECTIONBITMAP)
+            .create()
+            .unwrap()
+    };
+    let first_window = window("Mica");
+    let second_window = window("Mica Alt");
+    let first = Acrylic::new_with_opacity(HWND(first_window.hwnd().cast()), 1.0).unwrap();
+    let second = Acrylic::new_with_opacity(HWND(second_window.hwnd().cast()), 1.0).unwrap();
+
+    first.material(Backdrop::Mica, false).unwrap();
+    second.material(Backdrop::MicaAlt, true).unwrap();
+    assert!(!first.has_host_backdrop());
+    assert!(!second.has_host_backdrop());
+    let first_effect: CompositionEffectBrush = first.backdrop.Brush().unwrap().cast().unwrap();
+    let second_effect: CompositionEffectBrush = second.backdrop.Brush().unwrap().cast().unwrap();
+    let backdrop = HSTRING::from("Backdrop");
+    assert_eq!(
+        first_effect.GetSourceParameter(&backdrop).unwrap(),
+        second_effect.GetSourceParameter(&backdrop).unwrap(),
+    );
+    let preview = Backdrop::Mica.with_strength(15);
+    first.material(preview, false).unwrap();
+    first.assert_material_colors(preview, false);
+    second.assert_material_colors(Backdrop::MicaAlt, true);
+
+    first.set_effects_enabled_for_test(false);
+    first.material(Backdrop::Mica, false).unwrap();
+    first.assert_solid_color(0xf3f3f3, 1.0);
+    second.assert_material_colors(Backdrop::MicaAlt, true);
+}
+
+
 impl Acrylic {
     #[cfg(test)]
     pub fn assert_solid_color(&self, color: u32, opacity: f32) {
