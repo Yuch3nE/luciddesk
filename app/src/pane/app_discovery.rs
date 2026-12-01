@@ -1,11 +1,13 @@
 //! Find desktop application binaries without relying on the current directory.
 use std::{
+    io,
     os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle},
     path::{Path, PathBuf},
+    sync::OnceLock,
 };
 use windows_registry::{CURRENT_USER, LOCAL_MACHINE};
 use windows_sys::Win32::{
-    Foundation::INVALID_HANDLE_VALUE,
+    Foundation::{ERROR_ACCESS_DENIED, ERROR_NO_MORE_FILES, INVALID_HANDLE_VALUE},
     System::{
         Diagnostics::ToolHelp::*,
         RemoteDesktop::ProcessIdToSessionId,
@@ -82,8 +84,10 @@ pub(super) fn registered(
                 let Ok(display_name) = key.get_string("DisplayName") else {
                     continue;
                 };
-                if is_product(&display_name.to_ascii_lowercase())
-                    && let Ok(location) = key.get_string("InstallLocation")
+                if !is_product(&display_name.to_ascii_lowercase()) {
+                    continue;
+                }
+                if let Ok(location) = key.get_string("InstallLocation")
                     && let Some(file) = in_directories(
                         [PathBuf::from(location.trim().trim_matches('"'))],
                         installed_paths,
@@ -91,108 +95,228 @@ pub(super) fn registered(
                 {
                     return Some(file);
                 }
+                if let Ok(icon) = key.get_string("DisplayIcon") {
+                    let path = Path::new(display_icon_path(&icon));
+                    if executable(path, names) {
+                        return Some(path.to_path_buf());
+                    }
+                    if path
+                        .extension()
+                        .is_some_and(|extension| extension.eq_ignore_ascii_case("exe"))
+                        && let Some(directory) = path.parent()
+                        && let Some(file) =
+                            in_directories([directory.to_path_buf()], installed_paths)
+                    {
+                        return Some(file);
+                    }
+                }
             }
         }
     }
     None
 }
 
+fn display_icon_path(value: &str) -> &str {
+    let value = value.trim();
+    let file = value
+        .rsplit_once(',')
+        .filter(|(_, index)| index.trim().parse::<i32>().is_ok())
+        .map_or(value, |(file, _)| file);
+    file.trim().trim_matches('"')
+}
+
+fn session_of(pid: u32) -> Option<u32> {
+    let mut session = 0;
+    (unsafe { ProcessIdToSessionId(pid, &mut session) } != 0).then_some(session)
+}
+
+fn session_matches(pid: u32) -> Option<bool> {
+    static CURRENT_SESSION: OnceLock<u32> = OnceLock::new();
+    let current = CURRENT_SESSION.get().copied().or_else(|| {
+        session_of(std::process::id()).map(|session| *CURRENT_SESSION.get_or_init(|| session))
+    })?;
+    Some(session_of(pid)? == current)
+}
+
 pub(super) fn same_session(pid: u32) -> bool {
-    let mut current = 0;
-    let mut candidate = 0;
-    unsafe {
-        ProcessIdToSessionId(std::process::id(), &mut current) != 0
-            && ProcessIdToSessionId(pid, &mut candidate) != 0
-            && current == candidate
+    session_matches(pid) == Some(true)
+}
+
+fn process_name_matches(entry: &PROCESSENTRY32W, expected: &str) -> bool {
+    let name = entry
+        .szExeFile
+        .split(|&unit| unit == 0)
+        .next()
+        .unwrap_or_default();
+    if expected.is_ascii() {
+        return name.len() == expected.len()
+            && name.iter().zip(expected.bytes()).all(|(&unit, byte)| {
+                u8::try_from(unit).is_ok_and(|unit| unit.eq_ignore_ascii_case(&byte))
+            });
     }
+    String::from_utf16_lossy(name).eq_ignore_ascii_case(expected)
+}
+
+fn find_process<T>(
+    mut evaluate: impl FnMut(&PROCESSENTRY32W) -> Option<T>,
+) -> io::Result<Option<T>> {
+    let raw = unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) };
+    if raw == INVALID_HANDLE_VALUE {
+        return Err(io::Error::last_os_error());
+    }
+    let snapshot = unsafe { OwnedHandle::from_raw_handle(raw.cast()) };
+    let handle = snapshot.as_raw_handle().cast();
+    let mut entry = PROCESSENTRY32W {
+        dwSize: size_of::<PROCESSENTRY32W>() as u32,
+        ..Default::default()
+    };
+    let mut result = unsafe { Process32FirstW(handle, &mut entry) };
+    while result != 0 {
+        if let Some(found) = evaluate(&entry) {
+            return Ok(Some(found));
+        }
+        result = unsafe { Process32NextW(handle, &mut entry) };
+    }
+    let error = io::Error::last_os_error();
+    if error.raw_os_error() == Some(ERROR_NO_MORE_FILES as i32) {
+        Ok(None)
+    } else {
+        Err(error)
+    }
+}
+
+pub(super) fn process_name_in_session(pid: u32, expected: &str) -> Option<bool> {
+    let matches = find_process(|entry| {
+        (entry.th32ProcessID == pid).then(|| process_name_matches(entry, expected))
+    })
+    .ok()?;
+    match matches {
+        Some(true) => session_matches(pid),
+        _ => Some(false),
+    }
+}
+
+pub(super) enum RunningProcess {
+    Found(PathBuf, OwnedHandle),
+    Missing,
+    Unverified,
 }
 
 pub(super) fn running_executable(
     names: &[&str],
-    accept: impl FnMut(&Path) -> bool,
+    mut accept: impl FnMut(&Path) -> bool,
 ) -> Option<PathBuf> {
-    find_running_executable(names, 0, accept).map(|(path, _)| path)
+    match find_running_executable(names, 0, None, |path, _| accept(path)) {
+        RunningProcess::Found(path, _) => Some(path),
+        RunningProcess::Missing | RunningProcess::Unverified => None,
+    }
 }
 
 pub(super) fn running_process(
     name: &str,
-    accept: impl FnMut(&Path) -> bool,
-) -> Option<OwnedHandle> {
-    find_running_executable(&[name], PROCESS_SYNCHRONIZE, accept).map(|(_, process)| process)
+    excluded_pid: Option<u32>,
+    accept: impl FnMut(&Path, &OwnedHandle) -> bool,
+) -> RunningProcess {
+    find_running_executable(&[name], PROCESS_SYNCHRONIZE, excluded_pid, accept)
 }
 
 fn find_running_executable(
     names: &[&str],
     access: u32,
-    mut accept: impl FnMut(&Path) -> bool,
-) -> Option<(PathBuf, OwnedHandle)> {
-    let snapshot = unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) };
-    if snapshot == INVALID_HANDLE_VALUE {
-        return None;
-    }
-    let snapshot = unsafe { OwnedHandle::from_raw_handle(snapshot.cast()) };
-    let mut entry = PROCESSENTRY32W {
-        dwSize: size_of::<PROCESSENTRY32W>() as u32,
-        ..Default::default()
-    };
-    let mut result = unsafe { Process32FirstW(snapshot.as_raw_handle().cast(), &mut entry) };
+    excluded_pid: Option<u32>,
+    mut accept: impl FnMut(&Path, &OwnedHandle) -> bool,
+) -> RunningProcess {
     let mut image = Vec::new();
-    while result != 0 {
-        let end = entry
-            .szExeFile
+    let mut unverified = false;
+    let found = find_process(|entry| {
+        let pid = entry.th32ProcessID;
+        if Some(pid) == excluded_pid {
+            return None;
+        }
+        if !names
             .iter()
-            .position(|&c| c == 0)
-            .unwrap_or(entry.szExeFile.len());
-        let name = String::from_utf16_lossy(&entry.szExeFile[..end]);
-        if names
-            .iter()
-            .any(|expected| name.eq_ignore_ascii_case(expected))
-            && same_session(entry.th32ProcessID)
+            .any(|expected| process_name_matches(entry, expected))
         {
-            let process = unsafe {
-                OpenProcess(
-                    PROCESS_QUERY_LIMITED_INFORMATION | access,
-                    0,
-                    entry.th32ProcessID,
-                )
-            };
-            if !process.is_null() {
-                let process = unsafe { OwnedHandle::from_raw_handle(process.cast()) };
-                if image.is_empty() {
-                    image.resize(32768, 0u16);
-                }
-                let mut length = image.len() as u32;
-                let ok = unsafe {
-                    QueryFullProcessImageNameW(
-                        process.as_raw_handle().cast(),
-                        0,
-                        image.as_mut_ptr(),
-                        &mut length,
-                    )
-                };
-                if ok != 0 {
-                    use std::os::windows::ffi::OsStringExt;
-                    let path =
-                        PathBuf::from(std::ffi::OsString::from_wide(&image[..length as usize]));
-                    if path.file_name().is_some_and(|name| {
-                        names
-                            .iter()
-                            .any(|expected| name.eq_ignore_ascii_case(expected))
-                    }) && accept(&path)
-                    {
-                        return Some((path, process));
-                    }
-                }
+            return None;
+        }
+        match session_matches(pid) {
+            Some(true) => {}
+            Some(false) => return None,
+            None => {
+                unverified = true;
+                return None;
             }
         }
-        result = unsafe { Process32NextW(snapshot.as_raw_handle().cast(), &mut entry) };
+        let raw = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | access, 0, pid) };
+        if raw.is_null() {
+            unverified |=
+                io::Error::last_os_error().raw_os_error() == Some(ERROR_ACCESS_DENIED as i32);
+            return None;
+        }
+        let process = unsafe { OwnedHandle::from_raw_handle(raw.cast()) };
+        if image.is_empty() {
+            image.resize(32768, 0u16);
+        }
+        let mut length = image.len() as u32;
+        if unsafe {
+            QueryFullProcessImageNameW(process.as_raw_handle(), 0, image.as_mut_ptr(), &mut length)
+        } == 0
+        {
+            unverified |=
+                io::Error::last_os_error().raw_os_error() == Some(ERROR_ACCESS_DENIED as i32);
+            return None;
+        }
+        use std::os::windows::ffi::OsStringExt;
+        let path = PathBuf::from(std::ffi::OsString::from_wide(&image[..length as usize]));
+        let expected = path.file_name().is_some_and(|name| {
+            names
+                .iter()
+                .any(|expected| name.eq_ignore_ascii_case(expected))
+        });
+        (expected && accept(&path, &process)).then_some((path, process))
+    });
+    match found {
+        Ok(Some((path, process))) => RunningProcess::Found(path, process),
+        Ok(None) if !unverified => RunningProcess::Missing,
+        Ok(None) | Err(_) => RunningProcess::Unverified,
     }
-    None
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn process_snapshot_names_match_the_complete_executable_name() {
+        let entry = |name: &str| {
+            let mut entry = PROCESSENTRY32W::default();
+            for (unit, value) in entry.szExeFile.iter_mut().zip(name.encode_utf16()) {
+                *unit = value;
+            }
+            entry
+        };
+        let peek = entry("PowerToys.Peek.UI.exe");
+        assert!(process_name_matches(&peek, "powertoys.peek.ui.EXE"));
+        assert!(!process_name_matches(&peek, "PowerToys.Peek.UI"));
+        assert!(!process_name_matches(&peek, "PowerToys.exe"));
+
+        let unicode = entry("éxample.exe");
+        assert!(process_name_matches(&unicode, "éxample.EXE"));
+        assert!(!process_name_matches(&unicode, "Éxample.exe"));
+        assert!(!process_name_matches(&unicode, "example.exe"));
+    }
+
+    #[test]
+    fn display_icon_strips_only_the_optional_icon_index() {
+        assert_eq!(
+            display_icon_path(r#""C:\One, Two\Everything64.exe",-1"#),
+            r"C:\One, Two\Everything64.exe"
+        );
+        assert_eq!(
+            display_icon_path(r"C:\One, Two\Everything.exe"),
+            r"C:\One, Two\Everything.exe"
+        );
+    }
 
     #[test]
     fn display_path_uses_windows_separators() {

@@ -32,6 +32,7 @@ mod auto_hide;
 mod columns;
 mod drag_drop;
 mod app_discovery;
+mod availability;
 mod executable_picker;
 mod keyboard;
 mod layout;

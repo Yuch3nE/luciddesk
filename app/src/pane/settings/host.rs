@@ -1,6 +1,13 @@
 //! Settings window construction and native message dispatch.
 use super::*;
 
+fn poll_programs(page: usize) -> bool {
+    match page {
+        3 => peek::poll_availability(peek::settings()),
+        _ => false,
+    }
+}
+
 pub(in crate::pane) fn show(state: &Rc<RefCell<PaneApp>>, id: PanelId) -> Result<(), String> { show_at(state, id, 0) }
 pub(in crate::pane) fn show_monitor(state: &Rc<RefCell<PaneApp>>) -> Result<(), String> { show_plugin(state, monitor::PLUGIN_ID) }
 
@@ -86,8 +93,7 @@ pub(super) fn show_at(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: u
     let mut reveal_navigation = true;
     let (dropdown_sender, dropdown_receiver) = std::sync::mpsc::channel::<Control>();
     let mut recording_peek = false;
-    let mut preview_probe = peek::AvailabilityProbe::default();
-    let mut preview_probe_running = false;
+    let mut program_probe_page = None;
     let mut recording_show_panels = false;
     let mut search_visible = false;
     let mut selected = id;
@@ -190,22 +196,30 @@ pub(super) fn show_at(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: u
                 unsafe { InvalidateRect(hwnd, std::ptr::null(), 0); }
                 return Some(0);
             }
-            if page != 3 && preview_probe_running {
-                unsafe { KillTimer(hwnd, PREVIEW_PROBE_TIMER); }
-                preview_probe_running = false;
+            if page != 3 && program_probe_page.take().is_some() {
+                unsafe { KillTimer(hwnd, PROGRAM_PROBE_TIMER); }
             }
-            if msg == WM_TIMER && wp == PREVIEW_PROBE_TIMER {
-                if page == 3 && preview_probe.poll(peek::settings()) {
+            if msg == WM_TIMER && wp == PROGRAM_PROBE_TIMER {
+                if program_probe_page == Some(page) && poll_programs(page) {
                     scene_key = None;
                     unsafe { InvalidateRect(hwnd, std::ptr::null(), 0); }
                 }
                 return Some(0);
             }
-            if page == 3 && !preview_probe_running && msg == WM_PAINT {
-                preview_probe_running = unsafe { SetTimer(hwnd, PREVIEW_PROBE_TIMER, 250, None) } != 0;
-                if preview_probe_running {
-                    preview_probe.refresh();
-                    if preview_probe.poll(peek::settings()) { scene_key = None; }
+            if page == 3 && program_probe_page != Some(page) && msg == WM_PAINT
+                && unsafe { SetTimer(hwnd, PROGRAM_PROBE_TIMER, 250, None) } != 0
+            {
+                program_probe_page = Some(page);
+                peek::refresh_availability(true);
+                if poll_programs(page) { scene_key = None; }
+            }
+            if page == 3 && program_probe_page == Some(page) && msg == WM_ACTIVATE
+                && wp as u16 != WA_INACTIVE as u16
+            {
+                peek::refresh_availability(false);
+                if poll_programs(page) {
+                    scene_key = None;
+                    unsafe { InvalidateRect(hwnd, std::ptr::null(), 0); }
                 }
             }
             if msg == WM_TIMER && wp == FONT_LOAD_TIMER {
@@ -386,7 +400,7 @@ pub(super) fn show_at(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: u
                     KillTimer(hwnd, UPDATE_TIMER);
                     KillTimer(hwnd, STARTUP_TIMER);
                     KillTimer(hwnd, FONT_LOAD_TIMER);
-                    KillTimer(hwnd, PREVIEW_PROBE_TIMER);
+                    KillTimer(hwnd, PROGRAM_PROBE_TIMER);
                     KillTimer(hwnd, REVEAL_TIMER);
                 }
                 return Some(0);
@@ -1177,7 +1191,6 @@ pub(super) fn show_at(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: u
                     updates: &updates,
                     recording_show_panels: &mut recording_show_panels,
                     recording_peek: &mut recording_peek,
-                    preview_probe: &mut preview_probe,
                     painter: &mut painter,
                     font_choices: &mut font_choices,
                     fonts_loaded: &mut fonts_loaded,

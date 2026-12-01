@@ -698,7 +698,7 @@ fn scene_with_mica(
                 crate::i18n::text("ui-enable-file-preview"),
                 crate::i18n::text("ui-available-after-a-compatible-app-is-found"),
                 value.enabled,
-                value.enabled || available.is_some(),
+                value.enabled || matches!(available, peek::Availability::Ready(_)),
                 Action::PeekEnable,
             );
             form.choices(
@@ -715,12 +715,14 @@ fn scene_with_mica(
                     })
                     .collect(),
             );
-            let path = available.unwrap_or_else(|| {
-                    crate::i18n::format(
-                        "ui-not-found-select-the-app",
-                        &[("arg0", format!("{}", value.provider.name()))],
-                    )
-                });
+            let path = match available {
+                peek::Availability::Ready(path) => path,
+                peek::Availability::Detecting => crate::i18n::text("ui-detecting-program").into(),
+                peek::Availability::Missing => crate::i18n::format(
+                    "ui-not-found-select-the-app",
+                    &[("arg0", value.provider.name().into())],
+                ),
+            };
             form.path(
                 if value.active_path().is_empty() {
                     crate::i18n::text("ui-app-path-automatic")

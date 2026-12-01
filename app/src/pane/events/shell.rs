@@ -195,7 +195,7 @@ pub(super) fn preview_selection(
             {
                 return peek::open_path(owner, identity);
             }
-            hybrid::with_desktop_preview(&state, || peek::open(owner, identity))
+            peek::open_desktop(&state, owner, identity)
         })?;
     }
     Ok(false)

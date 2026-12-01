@@ -29,7 +29,6 @@ pub(super) struct Context<'a> {
     pub updates: &'a Rc<RefCell<crate::updates::Controller>>,
     pub recording_show_panels: &'a mut bool,
     pub recording_peek: &'a mut bool,
-    pub preview_probe: &'a mut peek::AvailabilityProbe,
     pub painter: &'a mut Painter,
     pub font_choices: &'a mut Vec<String>,
     pub fonts_loaded: &'a mut bool,
@@ -459,8 +458,8 @@ pub(super) fn execute(context: Context<'_>, c: &Control) -> bool {
                 }
                 peek::save(&state.borrow().store, value)?;
                 if matches!(c.action, Action::PreviewProvider(_) | Action::PeekBrowse | Action::PeekDetect) {
-                    context.preview_probe.refresh();
-                    context.preview_probe.poll(peek::settings());
+                    peek::refresh_availability(true);
+                    peek::poll_availability(peek::settings());
                 }
                 Ok(())
             })();

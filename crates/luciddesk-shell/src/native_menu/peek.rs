@@ -33,6 +33,7 @@ pub enum PeekError {
     ForegroundUnavailable,
     Cancelled,
     TimedOut,
+    Provider(String),
     Shell(Error),
 }
 
@@ -44,6 +45,7 @@ impl std::fmt::Display for PeekError {
             Self::ForegroundUnavailable => formatter.write_str("The desktop could not take foreground focus for Peek"),
             Self::Cancelled => formatter.write_str("The preview was cancelled"),
             Self::TimedOut => formatter.write_str("Peek did not acknowledge the requested desktop item"),
+            Self::Provider(error) => formatter.write_str(error),
             Self::Shell(error) => error.fmt(formatter),
         }
     }
@@ -106,6 +108,17 @@ fn matches_peek_title(title: &str, name: &str, file_name: Option<&str>) -> bool 
 /// # Errors
 /// Fails if Peek is unavailable, the item cannot be resolved, or handoff times out.
 pub fn peek_desktop_item(owner: HWND, identity: &ShellIdentity) -> std::result::Result<(), PeekError> {
+    peek_desktop_item_with_check(owner, identity, || Ok(()))
+}
+
+/// Preview a desktop item after running a caller check immediately before signalling Peek.
+/// # Errors
+/// Returns the check's error or a desktop handoff error.
+pub fn peek_desktop_item_with_check(
+    owner: HWND,
+    identity: &ShellIdentity,
+    before_signal: impl FnOnce() -> std::result::Result<(), PeekError>,
+) -> std::result::Result<(), PeekError> {
     let _active = ActiveMenu::acquire()?;
     unsafe {
         let signal = EventHandle(OpenEventW(
@@ -154,6 +167,7 @@ pub fn peek_desktop_item(owner: HWND, identity: &ShellIdentity) -> std::result::
             return Err(PeekError::ForegroundUnavailable);
         }
         view.UIActivate(SVUIA_ACTIVATE_FOCUS as u32).ok()?;
+        before_signal()?;
         if SetEvent(signal.0) == 0 {
             return Err(crate::error::com_context(Error::from_thread(), "Signal PowerToys Peek").into());
         }

@@ -104,7 +104,7 @@ pub(super) fn runtime(state: &PaneApp) -> serde_json::Value {
 }
 
 pub(super) fn present(state: &Rc<RefCell<PaneApp>>) -> Result<(), String> {
-    let (language_changed, search_enabled) = {
+    let (language_changed, search_enabled, preview_enabled) = {
         let mut s = state.borrow_mut();
         // Read persisted inheritance flags; copy only settings, never replace live inventory/layout.
         let loaded = s.store.load_workspace().map_err(|e| e.to_string())?;
@@ -158,6 +158,7 @@ pub(super) fn present(state: &Rc<RefCell<PaneApp>>) -> Result<(), String> {
         (
             language_changed,
             configured["search.enabled"] == SettingValue::Boolean(true),
+            configured["preview.enabled"] == SettingValue::Boolean(true),
         )
     };
     if language_changed {
@@ -202,6 +203,9 @@ pub(super) fn present(state: &Rc<RefCell<PaneApp>>) -> Result<(), String> {
                 errors.push(error);
             }
         }
+    }
+    if preview_enabled && !peek::provider_available(&peek::settings()) {
+        errors.push("Preview is enabled but its provider is unavailable".to_owned());
     }
     let wake = state.borrow().wake.clone();
     if !wake.refresh_hotkeys() {
@@ -255,6 +259,29 @@ mod tests {
         assert!(preview(&store, &repaired).is_ok());
         save(&store, &repaired).unwrap();
         assert_eq!(store.settings().unwrap()[hybrid::CLASSIFICATION_KEY], repaired[hybrid::CLASSIFICATION_KEY]);
+    }
+
+    #[test]
+    fn missing_preview_provider_reports_presentation_error_without_clearing_the_preference() {
+        let _sta = crate::pane::test_support::apartment();
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("workspace.db");
+        let mut app = super::super::super::tests::test_state();
+        app.store = WorkspaceStore::open(&path).unwrap();
+        app.store.save_workspace(&app.workspace).unwrap();
+        app.runtime = Some(crate::pane::runtime::State::new(path));
+        let state = Rc::new(RefCell::new(app));
+        let _runtime = crate::pane::runtime::supervisor(&state).unwrap();
+        let value = peek::Settings {
+            enabled: true,
+            path: dir.path().join("PowerToys.Peek.UI.exe").to_string_lossy().into_owned(),
+            ..Default::default()
+        };
+        peek::save(&state.borrow().store, value).unwrap();
+        let error = present(&state).unwrap_err();
+        assert!(error.contains("Preview is enabled but its provider is unavailable"), "{error}");
+        assert_eq!(state.borrow().store.settings().unwrap()["preview.enabled"], SettingValue::Boolean(true));
+        assert!(peek::settings().enabled);
     }
 
     #[test]
