@@ -2,9 +2,20 @@
 
 [简体中文](CHANGELOG.md) · English
 
-Current version is **0.28.6**. Features, improvements, and fixes are grouped by release.
+Current version is **0.28.7**. Features, improvements, and fixes are grouped by release.
 
 Exit the app before upgrading a portable installation and keep its `data` folder. See the [portable guide](docs/portable.md) (Chinese).
+
+## 0.28.7 · 2026-12-01
+
+Focuses on the MSIX CLI execution alias, leaner Agent help and structured feedback, and aligned companion Skill and documentation.
+
+### CLI and Agent
+
+- Register a dedicated MSIX app execution alias for `luciddesk-cli.exe` (default `luciddesk-cli.exe`, customizable via `-CliAlias`, hidden from the Start menu) so installed MSIX builds can be invoked from any directory with a stable alias across updates.
+- Trim redundant fields from `help ... --json` and tighten Agent-facing wording: keep `output_contract` on the `help --json` overview (linking back via `overview_help_args` on groups and leaf commands) and emit `command_details` only on resource groups, reducing leaf help size by ~40% on average.
+- Add async feedback (`pending` / `FONT_DISCOVERY_FAILED`) and `next_step` guidance for `font list`, expand `verify_state` targets for `pane.snap`, `item.release`, `pane.arrange`, `tab.*`, and receipt lookups, keep `--json` input error messages clean (with targeted `Help:` lines in plain-text errors), and reject out-of-range `f32` values in geometry, item position, and folder column width payloads.
+- Refine the bundled `luciddesk-control` Skill, add `references/cli-launch.md` (MSIX alias discovery, windowless invocation, and error-code diagnostics) plus minimal plan/receipt JSON skeletons, and align settings paths across the app, CLI, docs, and website to **Settings → General → Automation** (**Allow CLI and Agent control**).
 
 ## 0.28.6 · 2026-12-01
 

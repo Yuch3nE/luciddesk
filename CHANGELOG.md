@@ -2,9 +2,20 @@
 
 简体中文 · [English](CHANGELOG.en.md)
 
-当前版本：**0.28.6**，按正式版本记录新功能、优化与修复。
+当前版本：**0.28.7**，按正式版本记录新功能、优化与修复。
 
 升级便携版前请先退出程序，并保留原有的 `data` 文件夹；详细步骤见[便携版说明](docs/portable.md)。
+
+## 0.28.7 · 2026-12-01
+
+聚焦 MSIX 的 CLI 执行别名、Agent 帮助与反馈体验，以及配套 Skill 与文档一致性。
+
+### CLI 与 Agent
+
+- MSIX 打包清单新增独立的 CLI 执行别名（默认 `luciddesk-cli.exe`，支持通过 `-CliAlias` 自定义，不额外占用开始菜单入口），安装后可在任意目录直接调用且更新后保持稳定。
+- 精简分层 `help ... --json` 输出并优化面向 Agent 的措辞：`output_contract` 仅保留在总览 `help --json`（子命令通过 `overview_help_args` 指向），`command_details` 仅在资源组返回，叶命令帮助平均体积减少约 40%，降低 Agent 上下文开销。
+- 为 `font list` 补充异步状态反馈（`pending` / `FONT_DISCOVERY_FAILED`）与轮询/排查指引，补齐 `pane.snap`、`item.release`、`pane.arrange`、`tab.*` 及回执查询的 `verify_state` 验证目标；统一 `--json` 参数错误信息（纯文本模式附带针对性 `Help:` 提示），并在协议层拒绝面板几何、图标坐标与文件夹列宽的 `f32` 溢出值。
+- 全面优化配套 `luciddesk-control` Skill 结构并新增 `references/cli-launch.md`（覆盖 MSIX 别名发现、无控制台窗口调用与错误码排查）及请求/回执骨架示例；统一 CLI、主程序错误提示、文档与官网中的设置路径为「设置 → 通用 → 自动化」与「允许 CLI 与 Agent 控制」。
 
 ## 0.28.6 · 2026-12-01
 

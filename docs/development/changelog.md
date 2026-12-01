@@ -4,6 +4,16 @@
 
 按目标版本记录相对上一正式 Release 的最终改动；中间未发布版本不单独列为发行记录。已放弃的实验与排查过程通过 Git 历史查询。测试条目说明覆盖范围，不代表所有环境均已验证。
 
+## 0.28.7 · 2026-12-01
+
+### CLI、Skill 与打包校验
+
+- `tools/package-msix.ps1` 在 `AppxManifest.xml` 中新增 `LucidDeskCli` 应用项（`AppListEntry="none"`）与 `uap5:AppExecutionAlias`（参数 `-CliAlias` 默认 `luciddesk-cli.exe`，正则限制扩展名与字符集），`docs/msix.md` 补充 Win10/Win11 无窗口别名实机验收项。
+- `cli/src/help.rs` 收敛帮助 JSON：`output_contract` 仅在总览返回（组与叶命令附 `overview_help_args`），`command_details` 仅在资源组返回，并将 `request.get` 提示与 `--id` 约束精准归属，全部 68 个帮助主题总输出由 340.0 KB 降至 195.2 KB（-42.6%）；`cli/src/shortcuts.rs` 抽取单一 `FLAGS` 表消除与 `help.rs` 的重复维护。
+- `cli/src/feedback.rs` 与 `cli/src/next_step.rs` 补齐 `font.list` 的 `pending` / `FONT_DISCOVERY_FAILED` 状态分类、`pane.snap`/`item.release`/`pane.arrange`/`tab.*` 与回执查询的 `verify_state` 目标、`wait_and_preview` 的 `retry_after_ms` 以及 `wait_for_idle` 对服务端间隔的读取；`cli/src/main.rs` 与 `cli/src/diagnostics.rs` 分离 `--json` 纯净错误消息与纯文本针对性 `Help:` 行。
+- `crates/luciddesk-api/src/plan.rs` 为 `Geometry`、`Position` 与 `FolderUpdate.column_widths` 增加有限 `f32` 反序列化校验；`cli/Cargo.toml` 与 `crates/luciddesk-api/Cargo.toml` 继承 `[workspace.lints]`。
+- 优化 `skills/luciddesk-control/` 全套文档并新增 `references/cli-launch.md`、测试调用器 `tools/validation/support/invoke-cli.ps1`；`cli/src/skill.rs` 单测与 `tools/validation/test-agent-package.ps1`（`Compare-Object -CaseSensitive`）补齐源码、打包目录、`build.json` 与内嵌 Skill 的双向集合校验；同步 `installer/LucidDesk.iss`、`docs/` 与官网帮助页。
+
 ## 0.28.6 · 2026-12-01
 
 汇总自上一正式 Release **0.25.3** 以来的维护变更。

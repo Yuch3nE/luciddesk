@@ -12,7 +12,7 @@
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-2EA44F?style=flat-square&labelColor=374151)](LICENSE)
 [![CI status](https://img.shields.io/github/actions/workflow/status/Yuch3nE/luciddesk/build.yml?style=flat-square&label=CI&labelColor=374151)](https://github.com/Yuch3nE/luciddesk/actions/workflows/build.yml)
-[![Version: 0.28.6](https://img.shields.io/badge/Version-0.28.6-8250DF?style=flat-square&labelColor=374151)](CHANGELOG.md)
+[![Version: 0.28.7](https://img.shields.io/badge/Version-0.28.7-8250DF?style=flat-square&labelColor=374151)](CHANGELOG.md)
 [![Windows: 10 / 11](https://img.shields.io/badge/Windows-10%20%2F%2011-0078D4?style=flat-square&labelColor=374151)](#系统与兼容性)
 [![Arch: x64](https://img.shields.io/badge/Arch-x64-64748B?style=flat-square&labelColor=374151)](docs/portable.md)
 
@@ -28,7 +28,7 @@ LucidDesk 是一款免费、开源的原生 Windows 桌面整理工具。你可�
 
 [开始使用](#开始使用) · [功能](#功能) · [界面截图](#界面截图) · [升级与备份](#升级与备份) · [常见问题](#常见问题)
 
-> **0.28.6** 汇总自 0.25.3 以来的更新，加入桌面自动分类、一键整理、应用内更新、统一错误诊断与独立标题加粗开关，并全面统一面板、弹出框与 Mica / Mica Alt 的细边、圆角及过渡动画。详见[更新记录](CHANGELOG.md#0286--2026-12-01)。
+> **0.28.7** 为 MSIX 新增 CLI 执行别名与无窗口调用指引，精简分层 CLI 帮助输出并完善 `font list` 等结构化反馈，同时优化配套 Agent Skill 与文档。详见[更新记录](CHANGELOG.md#0287--2026-12-01)。
 
 <a id="开始使用"></a>
 
