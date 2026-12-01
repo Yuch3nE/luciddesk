@@ -225,12 +225,6 @@ fn dispatch(context: *mut c_void, r: Request) -> Result<Value, String> {
             let canvas =
                 unsafe { windows_canvas::ID2D1DeviceContext::from_raw_borrowed(&context).unwrap() };
             let target = graphics::DrawPass::new(canvas, native);
-            let text = target
-                .create_solid_brush(windows_canvas::ColorF::new(ink, ink, ink, 1.0))
-                .map_err(|e| e.to_string())?;
-            let dim = target
-                .create_solid_brush(windows_canvas::ColorF::new(ink, ink, ink, 0.85))
-                .map_err(|e| e.to_string())?;
             DRAWINGS.with(|m| {
                 m.borrow_mut()
                     .get_mut(&id)
@@ -239,8 +233,6 @@ fn dispatch(context: *mut c_void, r: Request) -> Result<Value, String> {
                         &target,
                         &options,
                         windows_canvas::Rect::from_xywh(bounds[0], bounds[1], bounds[2], bounds[3]),
-                        &text,
-                        &dim,
                         dark,
                         ink,
                     )

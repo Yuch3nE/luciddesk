@@ -21,18 +21,25 @@ pub fn ellipsis(format: &c::TextFormat) -> Result<()> {
         ).ok()
     }
 }
-/// Renderer-local, bounded solid colors; no resources cross the plugin boundary.
+/// Renderer-local, bounded solid colors and cached stroke styles; no resources cross the plugin boundary.
 #[derive(Default)]
 pub(crate) struct Brushes {
     context: Option<ID2D1DeviceContext>,
     colors: Vec<(c::ColorF, std::rc::Rc<c::Brush>)>,
+    round_stroke: Option<ID2D1StrokeStyle>,
+    dashed_stroke: Option<ID2D1StrokeStyle>,
 }
 impl Brushes {
-    pub fn get(&mut self, target: &DrawPass<'_>, color: c::ColorF) -> windows::core::Result<std::rc::Rc<c::Brush>> {
+    fn sync_context(&mut self, target: &DrawPass<'_>) {
         if self.context.as_ref() != Some(target.native) {
             self.colors.clear();
+            self.round_stroke = None;
+            self.dashed_stroke = None;
             self.context = Some(target.native.clone());
         }
+    }
+    pub fn get(&mut self, target: &DrawPass<'_>, color: c::ColorF) -> windows::core::Result<std::rc::Rc<c::Brush>> {
+        self.sync_context(target);
         if let Some((_, brush)) = self.colors.iter().find(|(cached, _)| *cached == color) {
             return Ok(brush.clone());
         }
@@ -41,6 +48,54 @@ impl Brushes {
         if self.colors.len() == 64 { self.colors.clear(); }
         self.colors.push((color, brush.clone()));
         Ok(brush)
+    }
+    pub fn round_stroke(&mut self, target: &DrawPass<'_>) -> Result<ID2D1StrokeStyle> {
+        const D2D1_CAP_STYLE_ROUND: D2D1_CAP_STYLE = 2;
+        const D2D1_LINE_JOIN_ROUND: D2D1_LINE_JOIN = 2;
+        const D2D1_DASH_STYLE_SOLID: D2D1_DASH_STYLE = 0;
+        self.sync_context(target);
+        if let Some(style) = &self.round_stroke {
+            return Ok(style.clone());
+        }
+        let props = D2D1_STROKE_STYLE_PROPERTIES {
+            startCap: D2D1_CAP_STYLE_ROUND,
+            endCap: D2D1_CAP_STYLE_ROUND,
+            dashCap: D2D1_CAP_STYLE_ROUND,
+            lineJoin: D2D1_LINE_JOIN_ROUND,
+            miterLimit: 1.0,
+            dashStyle: D2D1_DASH_STYLE_SOLID,
+            dashOffset: 0.0,
+        };
+        let style = unsafe { target.native.GetFactory()?.CreateStrokeStyle(&props, None)? };
+        self.round_stroke = Some(style.clone());
+        Ok(style)
+    }
+    pub fn dashed_stroke(&mut self, target: &DrawPass<'_>) -> Result<ID2D1StrokeStyle> {
+        const D2D1_CAP_STYLE_FLAT: D2D1_CAP_STYLE = 0;
+        const D2D1_LINE_JOIN_MITER: D2D1_LINE_JOIN = 0;
+        const D2D1_DASH_STYLE_CUSTOM: D2D1_DASH_STYLE = 5;
+        self.sync_context(target);
+        if let Some(style) = &self.dashed_stroke {
+            return Ok(style.clone());
+        }
+        let props = D2D1_STROKE_STYLE_PROPERTIES {
+            startCap: D2D1_CAP_STYLE_FLAT,
+            endCap: D2D1_CAP_STYLE_FLAT,
+            dashCap: D2D1_CAP_STYLE_FLAT,
+            lineJoin: D2D1_LINE_JOIN_MITER,
+            miterLimit: 1.0,
+            dashStyle: D2D1_DASH_STYLE_CUSTOM,
+            dashOffset: 0.0,
+        };
+        let dashes = [3.0_f32, 4.0_f32];
+        let style = unsafe {
+            target
+                .native
+                .GetFactory()?
+                .CreateStrokeStyle(&props, Some(&dashes))?
+        };
+        self.dashed_stroke = Some(style.clone());
+        Ok(style)
     }
 }
 
@@ -65,6 +120,10 @@ mod tests {
             let blue = cache.get(&target, c::ColorF::new(0.0, 0.0, 1.0, 1.0))?;
             assert!(!std::rc::Rc::ptr_eq(&brush, &blue));
             assert!(std::rc::Rc::ptr_eq(&brush, &cache.get(&target, red)?));
+            let stroke = cache.round_stroke(&target)?;
+            assert_eq!(stroke, cache.round_stroke(&target)?);
+            let dashed = cache.dashed_stroke(&target)?;
+            assert_eq!(dashed, cache.dashed_stroke(&target)?);
             for i in 0..130 {
                 cache.get(&target, c::ColorF::new(0.0, i as f32 / 130.0, 1.0, 1.0))?;
                 assert!(cache.colors.len() <= 64);
@@ -91,6 +150,26 @@ mod tests {
         }).unwrap();
         assert!(second.read_pixels().unwrap().chunks_exact(4).all(|p| p == [0, 0, 255, 255]));
     }
+
+    #[test]
+    fn monotone_beziers_never_overshoot_flat_or_step_transitions() {
+        let points = [
+            c::Vector2::new(0.0, 100.0),
+            c::Vector2::new(20.0, 100.0),
+            c::Vector2::new(40.0, 20.0),
+            c::Vector2::new(60.0, 20.0),
+            c::Vector2::new(80.0, 80.0),
+        ];
+        let beziers = monotone_beziers(&points);
+        assert_eq!(beziers.len(), points.len() - 1);
+        for (pair, [c1, c2, end]) in points.windows(2).zip(beziers) {
+            let lo = pair[0].y.min(pair[1].y) - 0.01;
+            let hi = pair[0].y.max(pair[1].y) + 0.01;
+            assert!((lo..=hi).contains(&c1.y), "control point 1 overshot: {}", c1.y);
+            assert!((lo..=hi).contains(&c2.y), "control point 2 overshot: {}", c2.y);
+            assert_eq!(end, pair[1]);
+        }
+    }
 }
 
 pub struct DrawPass<'a> {
@@ -106,6 +185,200 @@ impl<'a> DrawPass<'a> {
             clips: std::cell::Cell::new(0),
         }
     }
+    fn linear_gradient(
+        &self,
+        start: c::Vector2,
+        end: c::Vector2,
+        stops: &[(f32, c::ColorF)],
+    ) -> Result<ID2D1LinearGradientBrush> {
+        const D2D1_GAMMA_2_2: D2D1_GAMMA = 0;
+        const D2D1_EXTEND_MODE_CLAMP: D2D1_EXTEND_MODE = 0;
+        let native_stops: Vec<Common::D2D1_GRADIENT_STOP> = stops
+            .iter()
+            .map(|&(position, color)| Common::D2D1_GRADIENT_STOP {
+                position,
+                color: Common::D2D1_COLOR_F {
+                    r: color.r,
+                    g: color.g,
+                    b: color.b,
+                    a: color.a,
+                },
+            })
+            .collect();
+        unsafe {
+            let collection = ID2D1RenderTarget::CreateGradientStopCollection(
+                self.native,
+                &native_stops,
+                D2D1_GAMMA_2_2,
+                D2D1_EXTEND_MODE_CLAMP,
+            )?;
+            let props = D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES {
+                startPoint: Common::D2D_POINT_2F {
+                    x: start.x,
+                    y: start.y,
+                },
+                endPoint: Common::D2D_POINT_2F { x: end.x, y: end.y },
+            };
+            self.native
+                .CreateLinearGradientBrush(&props, None, &collection)
+        }
+    }
+    pub fn fill_rounded_rect_gradient(
+        &self,
+        shape: &c::RoundedRect,
+        start: c::Vector2,
+        end: c::Vector2,
+        stops: &[(f32, c::ColorF)],
+    ) -> Result<()> {
+        let brush = self.linear_gradient(start, end, stops)?;
+        let native_shape = D2D1_ROUNDED_RECT {
+            rect: D2D_RECT_F {
+                left: shape.rect.left,
+                top: shape.rect.top,
+                right: shape.rect.right,
+                bottom: shape.rect.bottom,
+            },
+            radiusX: shape.radius_x,
+            radiusY: shape.radius_y,
+        };
+        unsafe {
+            self.native.FillRoundedRectangle(&native_shape, &brush);
+        }
+        Ok(())
+    }
+    pub fn draw_rounded_rect_gradient(
+        &self,
+        shape: &c::RoundedRect,
+        start: c::Vector2,
+        end: c::Vector2,
+        stops: &[(f32, c::ColorF)],
+        width: f32,
+    ) -> Result<()> {
+        let brush = self.linear_gradient(start, end, stops)?;
+        let native_shape = D2D1_ROUNDED_RECT {
+            rect: D2D_RECT_F {
+                left: shape.rect.left,
+                top: shape.rect.top,
+                right: shape.rect.right,
+                bottom: shape.rect.bottom,
+            },
+            radiusX: shape.radius_x,
+            radiusY: shape.radius_y,
+        };
+        unsafe {
+            self.native
+                .DrawRoundedRectangle(&native_shape, &brush, width, None);
+        }
+        Ok(())
+    }
+    pub fn draw_line_styled(
+        &self,
+        p0: c::Vector2,
+        p1: c::Vector2,
+        brush: &c::Brush,
+        width: f32,
+        style: Option<&ID2D1StrokeStyle>,
+    ) {
+        use c::Paint;
+        unsafe {
+            let ptr = brush.as_raw_brush().as_raw();
+            let native_brush = ID2D1Brush::from_raw_borrowed(&ptr).unwrap();
+            self.native.DrawLine(
+                Common::D2D_POINT_2F { x: p0.x, y: p0.y },
+                Common::D2D_POINT_2F { x: p1.x, y: p1.y },
+                native_brush,
+                width,
+                style,
+            );
+        }
+    }
+    /// Fill the area under a smooth monotone cubic spline using a vertical gradient.
+    pub fn fill_smooth_area_gradient(
+        &self,
+        points: &[c::Vector2],
+        baseline: f32,
+        top: f32,
+        stops: &[(f32, c::ColorF)],
+    ) -> Result<()> {
+        if points.len() < 2 {
+            return Ok(());
+        }
+        let beziers = monotone_beziers(points);
+        let brush = self.linear_gradient(
+            c::Vector2::new(points[0].x, top),
+            c::Vector2::new(points[0].x, baseline),
+            stops,
+        )?;
+        unsafe {
+            let geometry = self.native.GetFactory()?.CreatePathGeometry()?;
+            let sink = geometry.Open()?;
+            sink.BeginFigure(
+                Common::D2D_POINT_2F {
+                    x: points[0].x,
+                    y: baseline,
+                },
+                Common::D2D1_FIGURE_BEGIN_FILLED,
+            );
+            sink.AddLine(Common::D2D_POINT_2F {
+                x: points[0].x,
+                y: points[0].y,
+            });
+            for [c1, c2, p3] in beziers {
+                sink.AddBezier(&Common::D2D1_BEZIER_SEGMENT {
+                    point1: Common::D2D_POINT_2F { x: c1.x, y: c1.y },
+                    point2: Common::D2D_POINT_2F { x: c2.x, y: c2.y },
+                    point3: Common::D2D_POINT_2F { x: p3.x, y: p3.y },
+                });
+            }
+            sink.AddLine(Common::D2D_POINT_2F {
+                x: points.last().unwrap().x,
+                y: baseline,
+            });
+            sink.EndFigure(Common::D2D1_FIGURE_END_CLOSED);
+            sink.Close().ok()?;
+            self.native.FillGeometry(&geometry, &brush, None);
+        }
+        Ok(())
+    }
+    /// Stroke a smooth monotone cubic spline with round caps and joins.
+    pub fn stroke_smooth_curve(
+        &self,
+        points: &[c::Vector2],
+        brush: &c::Brush,
+        width: f32,
+        style: Option<&ID2D1StrokeStyle>,
+    ) -> Result<()> {
+        use c::Paint;
+        if points.len() < 2 {
+            return Ok(());
+        }
+        let beziers = monotone_beziers(points);
+        unsafe {
+            let geometry = self.native.GetFactory()?.CreatePathGeometry()?;
+            let sink = geometry.Open()?;
+            sink.BeginFigure(
+                Common::D2D_POINT_2F {
+                    x: points[0].x,
+                    y: points[0].y,
+                },
+                Common::D2D1_FIGURE_BEGIN_HOLLOW,
+            );
+            for [c1, c2, p3] in beziers {
+                sink.AddBezier(&Common::D2D1_BEZIER_SEGMENT {
+                    point1: Common::D2D_POINT_2F { x: c1.x, y: c1.y },
+                    point2: Common::D2D_POINT_2F { x: c2.x, y: c2.y },
+                    point3: Common::D2D_POINT_2F { x: p3.x, y: p3.y },
+                });
+            }
+            sink.EndFigure(Common::D2D1_FIGURE_END_OPEN);
+            sink.Close().ok()?;
+            let ptr = brush.as_raw_brush().as_raw();
+            let native_brush = ID2D1Brush::from_raw_borrowed(&ptr).unwrap();
+            self.native
+                .DrawGeometry(&geometry, native_brush, width, style);
+        }
+        Ok(())
+    }
     /// A single native arc, starting at twelve o'clock; reuse the host factory/device.
     pub fn progress_arc(
         &self,
@@ -114,6 +387,7 @@ impl<'a> DrawPass<'a> {
         fraction: f32,
         brush: &c::Brush,
         width: f32,
+        style: Option<&ID2D1StrokeStyle>,
     ) -> Result<()> {
         use c::Paint;
         if fraction <= 0.0 {
@@ -156,42 +430,7 @@ impl<'a> DrawPass<'a> {
             let ptr = brush.as_raw_brush().as_raw();
             let native_brush = ID2D1Brush::from_raw_borrowed(&ptr).unwrap();
             self.native
-                .DrawGeometry(&geometry, native_brush, width, None);
-        }
-        Ok(())
-    }
-    /// Build chart geometry with the host factory; no separate GPU device is needed.
-    pub fn fill_polygon(
-        &self,
-        points: impl IntoIterator<Item = c::Vector2>,
-        brush: &c::Brush,
-    ) -> Result<()> {
-        use c::Paint;
-        let mut points = points.into_iter();
-        let Some(first) = points.next() else {
-            return Ok(());
-        };
-        unsafe {
-            let geometry = self.native.GetFactory()?.CreatePathGeometry()?;
-            let sink = geometry.Open()?;
-            sink.BeginFigure(
-                Common::D2D_POINT_2F {
-                    x: first.x,
-                    y: first.y,
-                },
-                Common::D2D1_FIGURE_BEGIN_FILLED,
-            );
-            for point in points {
-                sink.AddLine(Common::D2D_POINT_2F {
-                    x: point.x,
-                    y: point.y,
-                });
-            }
-            sink.EndFigure(Common::D2D1_FIGURE_END_CLOSED);
-            sink.Close().ok()?;
-            let ptr = brush.as_raw_brush().as_raw();
-            let brush = ID2D1Brush::from_raw_borrowed(&ptr).unwrap();
-            self.native.FillGeometry(&geometry, brush, None);
+                .DrawGeometry(&geometry, native_brush, width, style);
         }
         Ok(())
     }
@@ -240,4 +479,68 @@ impl Drop for DrawPass<'_> {
             self.pop_clip();
         }
     }
+}
+
+/// Fritsch-Carlson monotone cubic Hermite spline converted to cubic Bezier segments.
+/// Produces smooth organic telemetry curves that never overshoot peaks or dip below zero.
+pub(crate) fn monotone_beziers(points: &[c::Vector2]) -> Vec<[c::Vector2; 3]> {
+    let n = points.len();
+    if n < 2 {
+        return Vec::new();
+    }
+    let mut dx = Vec::with_capacity(n - 1);
+    let mut slopes = Vec::with_capacity(n - 1);
+    for pair in points.windows(2) {
+        let h = pair[1].x - pair[0].x;
+        dx.push(h);
+        if h.abs() > 1e-4 {
+            slopes.push((pair[1].y - pair[0].y) / h);
+        } else {
+            slopes.push(0.0);
+        }
+    }
+    let mut tangents = vec![0.0_f32; n];
+    tangents[0] = slopes[0];
+    tangents[n - 1] = slopes[n - 2];
+    for i in 1..n - 1 {
+        if slopes[i - 1] * slopes[i] <= 0.0 {
+            tangents[i] = 0.0;
+        } else {
+            // Weighted harmonic mean preserves monotonicity across non-uniform sample gaps.
+            let w1 = 2.0 * dx[i] + dx[i - 1];
+            let w2 = dx[i] + 2.0 * dx[i - 1];
+            let denom = w1 / slopes[i - 1] + w2 / slopes[i];
+            tangents[i] = if denom.abs() > 1e-6 {
+                (w1 + w2) / denom
+            } else {
+                0.0
+            };
+        }
+    }
+    for i in 0..n - 1 {
+        let d = slopes[i];
+        if d.abs() <= 1e-6 {
+            tangents[i] = 0.0;
+            tangents[i + 1] = 0.0;
+            continue;
+        }
+        let a = tangents[i] / d;
+        let b = tangents[i + 1] / d;
+        let radius_sq = a * a + b * b;
+        if radius_sq > 9.0 {
+            let scale = 3.0 / radius_sq.sqrt();
+            tangents[i] = scale * a * d;
+            tangents[i + 1] = scale * b * d;
+        }
+    }
+    let mut result = Vec::with_capacity(n - 1);
+    for i in 0..n - 1 {
+        let p0 = points[i];
+        let p1 = points[i + 1];
+        let step = dx[i] / 3.0;
+        let c1 = c::Vector2::new(p0.x + step, p0.y + tangents[i] * step);
+        let c2 = c::Vector2::new(p1.x - step, p1.y - tangents[i + 1] * step);
+        result.push([c1, c2, p1]);
+    }
+    result
 }

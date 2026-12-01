@@ -1200,7 +1200,7 @@ impl Renderer {
                             (w - 12.0).max(1.0),
                             (h - model.content_header() - 12.0).max(1.0),
                         ),
-                        model.dark,
+                        contrast.light_text,
                         ink,
                     )?;
                 } else if h > model.content_header() + 1.0 {

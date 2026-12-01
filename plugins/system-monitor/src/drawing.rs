@@ -3,28 +3,42 @@ use super::{
     sampling::{self, Device, Frame, Snapshot},
 };
 use crate::graphics::{DrawPass, canvas_result};
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
+use windows::Win32::Graphics::Direct2D::ID2D1StrokeStyle;
 use windows_canvas::{
     Brush, ColorF, Ellipse, FontWeight, ParagraphAlignment, Rect, RoundedRect, TextAlignment,
     TextFormat, Vector2, WordWrapping,
 };
 
+static SYSTEM_DRIVE: LazyLock<String> =
+    LazyLock::new(|| std::env::var("SystemDrive").unwrap_or_else(|_| "C:".into()));
+
 struct CompactBrushes<'a> {
     text: &'a Brush,
+    label: &'a Brush,
     secondary: &'a Brush,
+    muted: &'a Brush,
     accent: &'a Brush,
+    glow: &'a Brush,
     track: &'a Brush,
+    divider: &'a Brush,
+    alt_accent: Option<&'a Brush>,
 }
 
 pub(crate) struct Drawing {
     brushes: std::cell::RefCell<crate::graphics::Brushes>,
+    disk_label_width: std::cell::RefCell<Option<(&'static str, &'static str, f32)>>,
     family: String,
     label: TextFormat,
     value: TextFormat,
+    value_unit: TextFormat,
     rate: TextFormat,
+    rate_arrow: TextFormat,
     disk_value: TextFormat,
     axis: TextFormat,
     compact_value: TextFormat,
+    compact_value_small: TextFormat,
+    compact_percent: TextFormat,
     compact_rate: TextFormat,
     compact_label: TextFormat,
     compact_center: TextFormat,
@@ -32,12 +46,45 @@ pub(crate) struct Drawing {
     detail: TextFormat,
     small: TextFormat,
     small_right: TextFormat,
+    empty_hint: TextFormat,
     snapshot: Arc<Snapshot>,
     was_paused: bool,
 }
 impl Drawing {
-    fn brush(&self, target: &DrawPass<'_>, color: ColorF) -> windows::core::Result<std::rc::Rc<Brush>> {
+    fn brush(
+        &self,
+        target: &DrawPass<'_>,
+        color: ColorF,
+    ) -> windows::core::Result<std::rc::Rc<Brush>> {
         self.brushes.borrow_mut().get(target, color)
+    }
+
+    fn round_stroke(&self, target: &DrawPass<'_>) -> windows::core::Result<ID2D1StrokeStyle> {
+        self.brushes.borrow_mut().round_stroke(target)
+    }
+
+    fn dashed_stroke(&self, target: &DrawPass<'_>) -> windows::core::Result<ID2D1StrokeStyle> {
+        self.brushes.borrow_mut().dashed_stroke(target)
+    }
+
+    fn measure_disk_label_width(&self) -> f32 {
+        let read = crate::i18n::text("monitor-read");
+        let write = crate::i18n::text("monitor-write");
+        let mut cached = self.disk_label_width.borrow_mut();
+        if let Some((r, w, width)) = *cached
+            && r == read
+            && w == write
+        {
+            return width;
+        }
+        let measure = |text: &str| {
+            windows_canvas::TextLayout::new(text, &self.small, 200.0, 23.0)
+                .map(|layout| layout.metrics().width_including_trailing_whitespace)
+                .unwrap_or(28.0)
+        };
+        let width = measure(read).max(measure(write)).ceil().clamp(28.0, 56.0);
+        *cached = Some((read, write, width));
+        width
     }
 
     pub(crate) fn new() -> windows::core::Result<Self> {
@@ -52,25 +99,40 @@ impl Drawing {
         let detail = canvas_result(make(11.0, 400))?;
         let small = canvas_result(make(10.0, 400))?;
         let small_right = canvas_result(make(10.0, 400))?.with_alignment(TextAlignment::Trailing);
-        let value = canvas_result(make(18.0, 500))?.with_alignment(TextAlignment::Trailing);
-        let rate = canvas_result(make(17.0, 400))?.with_alignment(TextAlignment::Trailing);
-        let disk_value = canvas_result(make(17.0, 500))?;
+        let value = canvas_result(make(19.0, 600))?;
+        let value_unit = canvas_result(make(11.5, 400))?;
+        let rate = canvas_result(make(17.5, 600))?;
+        let rate_arrow = canvas_result(make(12.5, 600))?;
+        let disk_value = canvas_result(make(17.0, 600))?;
         let axis = canvas_result(make(9.0, 400))?.with_alignment(TextAlignment::Trailing);
-        let compact_value = canvas_result(make(15.0, 500))?.with_alignment(TextAlignment::Center);
-        let compact_rate = canvas_result(make(17.0, 500))?;
+        let compact_value = canvas_result(make(15.5, 600))?;
+        let compact_value_small = canvas_result(make(12.5, 600))?;
+        let compact_percent = canvas_result(make(9.5, 500))?;
+        let compact_rate = canvas_result(make(17.5, 600))?;
         let compact_label = canvas_result(make(11.0, 500))?;
         let compact_center = canvas_result(make(11.0, 500))?.with_alignment(TextAlignment::Center);
-        let compact_unit = canvas_result(make(9.0, 400))?;
+        let compact_unit = canvas_result(make(9.5, 400))?;
+        let empty_hint = canvas_result(
+            TextFormat::with_weight(&family, 11.5, FontWeight(400)).map(|f| {
+                f.with_paragraph_alignment(ParagraphAlignment::Center)
+                    .with_alignment(TextAlignment::Center)
+                    .with_word_wrapping(WordWrapping::Wrap)
+            }),
+        )?;
         for format in [
             &label,
             &detail,
             &small,
             &small_right,
             &value,
+            &value_unit,
             &rate,
+            &rate_arrow,
             &disk_value,
             &axis,
             &compact_value,
+            &compact_value_small,
+            &compact_percent,
             &compact_rate,
             &compact_label,
             &compact_center,
@@ -80,13 +142,18 @@ impl Drawing {
         }
         Ok(Self {
             brushes: Default::default(),
+            disk_label_width: Default::default(),
             family,
             label,
             value,
+            value_unit,
             rate,
+            rate_arrow,
             disk_value,
             axis,
             compact_value,
+            compact_value_small,
+            compact_percent,
             compact_rate,
             compact_label,
             compact_center,
@@ -94,17 +161,232 @@ impl Drawing {
             detail,
             small,
             small_right,
+            empty_hint,
             snapshot: sampling::snapshot(),
             was_paused: false,
         })
+    }
+    fn paint_card(
+        &self,
+        target: &DrawPass<'_>,
+        tile: Rect,
+        dark: bool,
+        ink: f32,
+    ) -> windows::core::Result<()> {
+        let shape = RoundedRect {
+            rect: tile,
+            radius_x: 10.0,
+            radius_y: 10.0,
+        };
+        let top_pt = Vector2::new(tile.left, tile.top);
+        let bot_pt = Vector2::new(tile.left, tile.bottom);
+        let fill_stops = if dark {
+            [
+                (0.0, ColorF::new(ink, ink, ink, 0.068)),
+                (1.0, ColorF::new(ink, ink, ink, 0.036)),
+            ]
+        } else {
+            [
+                (0.0, ColorF::new(ink, ink, ink, 0.018)),
+                (1.0, ColorF::new(ink, ink, ink, 0.044)),
+            ]
+        };
+        target.fill_rounded_rect_gradient(&shape, top_pt, bot_pt, &fill_stops)?;
+        let border_stops = if dark {
+            [
+                (0.0, ColorF::new(ink, ink, ink, 0.145)),
+                (0.35, ColorF::new(ink, ink, ink, 0.068)),
+                (1.0, ColorF::new(ink, ink, ink, 0.042)),
+            ]
+        } else {
+            [
+                (0.0, ColorF::new(ink, ink, ink, 0.052)),
+                (0.5, ColorF::new(ink, ink, ink, 0.072)),
+                (1.0, ColorF::new(ink, ink, ink, 0.105)),
+            ]
+        };
+        target.draw_rounded_rect_gradient(&shape, top_pt, bot_pt, &border_stops, 0.85)?;
+        Ok(())
+    }
+    #[allow(clippy::too_many_arguments)]
+    fn paint_trailing_metric_value(
+        &self,
+        target: &DrawPass<'_>,
+        metric: Metric,
+        device: Option<&Device>,
+        value: &str,
+        rect: Rect,
+        text: &Brush,
+        secondary: &Brush,
+        muted: &Brush,
+        accent: &Brush,
+    ) -> windows::core::Result<()> {
+        let h = rect.bottom - rect.top;
+        if value == "—" {
+            let layout = canvas_result(windows_canvas::TextLayout::new(
+                value,
+                &self.value,
+                4096.0,
+                h,
+            ))?;
+            let w = layout
+                .metrics()
+                .width_including_trailing_whitespace
+                .min(rect.right - rect.left);
+            target.clipped_text(
+                value,
+                &self.value,
+                &Rect::from_xywh(rect.right - w - 1.0, rect.top, w + 1.0, h),
+                muted,
+            );
+            return Ok(());
+        }
+        if metric == Metric::Network {
+            let Some((down, _)) = device.and_then(|d| d.rate) else {
+                return Ok(());
+            };
+            let (number, unit) = rate_parts(down);
+            let arrow_layout =
+                canvas_result(windows_canvas::TextLayout::new("↓", &self.rate_arrow, 200.0, h))?;
+            let num_layout =
+                canvas_result(windows_canvas::TextLayout::new(&number, &self.rate, 4096.0, h))?;
+            let unit_layout =
+                canvas_result(windows_canvas::TextLayout::new(&unit, &self.small, 4096.0, h))?;
+            let arrow_w = arrow_layout.metrics().width_including_trailing_whitespace;
+            let num_w = num_layout.metrics().width_including_trailing_whitespace;
+            let unit_w = unit_layout.metrics().width_including_trailing_whitespace;
+            let total_w = arrow_w + 4.0 + num_w + 3.0 + unit_w;
+            let start_x = (rect.right - total_w).max(rect.left);
+            target.clipped_text(
+                "↓",
+                &self.rate_arrow,
+                &Rect::from_xywh(start_x, rect.top + 1.0, arrow_w + 1.0, h),
+                accent,
+            );
+            let num_x = start_x + arrow_w + 4.0;
+            let avail_num = (rect.right - num_x - unit_w - 3.0).max(0.0);
+            let drawn_num_w = num_w.min(avail_num);
+            target.clipped_text(
+                &number,
+                &self.rate,
+                &Rect::from_xywh(num_x, rect.top, drawn_num_w + 1.0, h),
+                text,
+            );
+            let unit_x = num_x + drawn_num_w + 3.0;
+            target.clipped_text(
+                &unit,
+                &self.small,
+                &Rect::from_xywh(
+                    unit_x,
+                    rect.top + 3.0,
+                    (rect.right - unit_x).max(0.0),
+                    h - 3.0,
+                ),
+                secondary,
+            );
+            return Ok(());
+        }
+        if let Some(number) = value.strip_suffix('%') {
+            let num_layout =
+                canvas_result(windows_canvas::TextLayout::new(number, &self.value, 4096.0, h))?;
+            let pct_layout =
+                canvas_result(windows_canvas::TextLayout::new("%", &self.value_unit, 200.0, h))?;
+            let num_w = num_layout.metrics().width_including_trailing_whitespace;
+            let pct_w = pct_layout.metrics().width_including_trailing_whitespace;
+            let total_w = num_w + 1.5 + pct_w;
+            let start_x = (rect.right - total_w).max(rect.left);
+            target.clipped_text(
+                number,
+                &self.value,
+                &Rect::from_xywh(start_x, rect.top, num_w + 1.0, h),
+                text,
+            );
+            target.clipped_text(
+                "%",
+                &self.value_unit,
+                &Rect::from_xywh(start_x + num_w + 1.5, rect.top + 3.0, pct_w + 1.0, h - 3.0),
+                secondary,
+            );
+            return Ok(());
+        }
+        target.clipped_text(value, &self.value, &rect, text);
+        Ok(())
+    }
+    #[allow(clippy::too_many_arguments)]
+    fn paint_centered_gauge_value(
+        &self,
+        target: &DrawPass<'_>,
+        value: &str,
+        center: Vector2,
+        inner_radius: f32,
+        small_ring: bool,
+        text: &Brush,
+        secondary: &Brush,
+        muted: &Brush,
+    ) -> windows::core::Result<()> {
+        let num_format = if small_ring {
+            &self.compact_value_small
+        } else {
+            &self.compact_value
+        };
+        let h = 24.0;
+        if let Some(number) = value.strip_suffix('%') {
+            let num_layout =
+                canvas_result(windows_canvas::TextLayout::new(number, num_format, 200.0, h))?;
+            let pct_layout = canvas_result(windows_canvas::TextLayout::new(
+                "%",
+                &self.compact_percent,
+                100.0,
+                h,
+            ))?;
+            let num_w = num_layout.metrics().width_including_trailing_whitespace;
+            let pct_w = pct_layout.metrics().width_including_trailing_whitespace;
+            let total_w = num_w + 1.0 + pct_w;
+            let left = (center.x - total_w * 0.5).max(center.x - inner_radius);
+            let max_w = inner_radius * 2.0;
+            target.clipped_text(
+                number,
+                num_format,
+                &Rect::from_xywh(left, center.y - 12.0, num_w.min(max_w) + 1.0, h),
+                text,
+            );
+            let pct_x = left + num_w + 1.0;
+            let pct_avail = (center.x + inner_radius - pct_x).max(0.0);
+            if pct_avail >= 4.0 {
+                target.clipped_text(
+                    "%",
+                    &self.compact_percent,
+                    &Rect::from_xywh(
+                        pct_x,
+                        center.y - 9.5,
+                        pct_w.min(pct_avail) + 1.0,
+                        h - 2.5,
+                    ),
+                    secondary,
+                );
+            }
+        } else {
+            let layout =
+                canvas_result(windows_canvas::TextLayout::new(value, num_format, 200.0, h))?;
+            let w = layout
+                .metrics()
+                .width_including_trailing_whitespace
+                .min(inner_radius * 2.0);
+            let brush = if value == "—" { muted } else { text };
+            target.clipped_text(
+                value,
+                num_format,
+                &Rect::from_xywh(center.x - w * 0.5, center.y - 12.0, w + 1.0, h),
+                brush,
+            );
+        }
+        Ok(())
     }
     pub(crate) fn paint(
         &mut self,
         target: &DrawPass<'_>,
         options: &Preferences,
         bounds: Rect,
-        text: &Brush,
-        dim: &Brush,
         dark: bool,
         ink: f32,
     ) -> windows::core::Result<()> {
@@ -121,184 +403,290 @@ impl Drawing {
         target.push_clip(&bounds);
         let width = (bounds.right - bounds.left - 8.0).max(1.0);
         let height = bounds.bottom - bounds.top;
-        let rows = options.metrics.len().max(1);
-        let gap = 7.0;
-        let tiles = if options.compact {
-            compact_tiles(
-                &options.metrics,
-                Rect::from_xywh(
-                    bounds.left + 4.0,
-                    bounds.top,
-                    width,
-                    (height - 28.0).max(1.0),
-                ),
-            )
-        } else {
-            Vec::new()
-        };
-        let heights = if options.compact {
-            Vec::new()
-        } else {
-            standard_heights(
-                &options.metrics,
-                (height - 28.0 - gap * (rows - 1) as f32).max(1.0),
-            )
-        };
-        let mut standard_top = bounds.top;
-        let card = canvas_result(self.brush(target, ColorF::new(
-            ink,
-            ink,
-            ink,
-            if dark { 0.045 } else { 0.028 },
-        )))?;
-        let edge = canvas_result(self.brush(target, ColorF::new(
-            ink,
-            ink,
-            ink,
-            if dark { 0.055 } else { 0.035 },
-        )))?;
-        let subtle = canvas_result(self.brush(target, ColorF::new(ink, ink, ink, 0.055)))?;
-        let secondary = canvas_result(self.brush(target, ColorF::new(
-            ink,
-            ink,
-            ink,
-            if dark { 0.60 } else { 0.58 },
-        )))?;
-        for (index, metric) in options.metrics.iter().enumerate() {
-            let tile = if options.compact {
-                tiles[index]
-            } else {
-                let tile = Rect::from_xywh(bounds.left + 4.0, standard_top, width, heights[index]);
-                let row_height = heights[index];
-                standard_top += row_height + gap;
-                tile
-            };
-            let left = tile.left;
-            let top = tile.top;
-            let row_height = tile.bottom - tile.top;
-            let card_width = tile.right - tile.left;
-            let shape = RoundedRect {
-                rect: tile,
-                radius_x: 8.0,
-                radius_y: 8.0,
-            };
-            target.fill_rounded_rect(&shape, &*card);
-            target.draw_rounded_rect(&shape, &*edge, 0.6);
-            target.push_clip(&shape.rect);
-            let x = left + 12.0;
-            let y = top + 4.0;
-            let w = (card_width - 24.0).max(1.0);
-            let color = color(*metric, dark);
-            let accent = canvas_result(self.brush(target, color))?;
-            let device = selected_device(&self.snapshot, *metric, options);
-            let (value, detail) = presentation(&self.snapshot, *metric, device);
-            let throughput = matches!(metric, Metric::Network | Metric::Disk);
-            if options.compact {
-                self.paint_compact(
-                    target,
-                    *metric,
-                    device,
-                    &value,
-                    tile,
-                    CompactBrushes {
-                        text,
-                        secondary: &secondary,
-                        accent: &accent,
-                        track: &subtle,
-                    },
-                )?;
-                target.pop_clip();
-                continue;
-            }
-            let area = canvas_result(self.brush(target, ColorF::new(
-                color.r,
-                color.g,
-                color.b,
-                if dark { 0.11 } else { 0.075 },
-            )))?;
-            target.fill_ellipse(
-                &Ellipse::circle(Vector2::new(x + 3.0, y + 10.0), 2.5),
-                &*accent,
+        let text = canvas_result(self.brush(target, ColorF::new(ink, ink, ink, 0.96)))?;
+        let dim = canvas_result(self.brush(target, ColorF::new(ink, ink, ink, 0.86)))?;
+        let compact_title = canvas_result(self.brush(
+            target,
+            ColorF::new(ink, ink, ink, if dark { 0.72 } else { 0.68 }),
+        ))?;
+        let track = canvas_result(self.brush(
+            target,
+            ColorF::new(ink, ink, ink, if dark { 0.115 } else { 0.095 }),
+        ))?;
+        let grid = canvas_result(self.brush(
+            target,
+            ColorF::new(ink, ink, ink, if dark { 0.09 } else { 0.08 }),
+        ))?;
+        let baseline_brush = canvas_result(self.brush(
+            target,
+            ColorF::new(ink, ink, ink, if dark { 0.11 } else { 0.10 }),
+        ))?;
+        let divider = canvas_result(self.brush(
+            target,
+            ColorF::new(ink, ink, ink, if dark { 0.09 } else { 0.085 }),
+        ))?;
+        let secondary = canvas_result(self.brush(
+            target,
+            ColorF::new(ink, ink, ink, if dark { 0.60 } else { 0.56 }),
+        ))?;
+        let axis_label = canvas_result(self.brush(
+            target,
+            ColorF::new(ink, ink, ink, if dark { 0.45 } else { 0.46 }),
+        ))?;
+        let muted = canvas_result(self.brush(
+            target,
+            ColorF::new(ink, ink, ink, if dark { 0.36 } else { 0.34 }),
+        ))?;
+        let specular = canvas_result(self.brush(
+            target,
+            ColorF::new(1.0, 1.0, 1.0, if dark { 0.88 } else { 0.96 }),
+        ))?;
+        let round_stroke = self.round_stroke(target)?;
+        let dashed_stroke = self.dashed_stroke(target)?;
+        if options.metrics.is_empty() {
+            let body = Rect::from_xywh(
+                bounds.left + 16.0,
+                bounds.top + 8.0,
+                (width - 24.0).max(1.0),
+                (height - 36.0).max(1.0),
             );
-            if *metric == Metric::Disk {
-                self.paint_disk(
-                    target,
-                    device,
-                    options.compact,
-                    x,
-                    y,
-                    w,
-                    row_height,
-                    text,
-                    &secondary,
-                    &*accent,
-                    &area,
-                    &subtle,
-                )?;
+            target.clipped_text(
+                crate::i18n::text("monitor-settings-description"),
+                &self.empty_hint,
+                &body,
+                &secondary,
+            );
+        } else {
+            let rows = options.metrics.len();
+            let gap = 7.0;
+            let tiles = if options.compact {
+                compact_tiles(
+                    &options.metrics,
+                    Rect::from_xywh(
+                        bounds.left + 4.0,
+                        bounds.top,
+                        width,
+                        (height - 28.0).max(1.0),
+                    ),
+                )
             } else {
-                target.clipped_text(
-                    metric.label(),
-                    &self.label,
-                    &Rect::from_xywh(x + 10.0, y, w * 0.34, 23.0),
-                    dim,
-                );
-                target.clipped_text(
-                    &value,
-                    if throughput { &self.rate } else { &self.value },
-                    &Rect::from_xywh(x + w * 0.34, y - 1.0, w * 0.66, 25.0),
-                    text,
-                );
-                if *metric == Metric::Memory {
-                    target.clipped_text(
-                        &detail,
-                        &self.detail,
-                        &Rect::from_xywh(x, y + 23.0, w, 17.0),
-                        &secondary,
-                    );
-                    let track = RoundedRect {
-                        rect: Rect::from_xywh(x, y + (row_height - 14.0).max(41.0), w, 4.0),
-                        radius_x: 2.0,
-                        radius_y: 2.0,
-                    };
-                    target.fill_rounded_rect(&track, &*subtle);
-                    if let Some((used, total)) = self.snapshot.memory {
-                        let occupied = w * (used as f64 / total as f64).clamp(0.0, 1.0) as f32;
-                        if occupied > 0.0 {
-                            target.push_clip(&Rect::from_xywh(x, track.rect.top, occupied, 4.0));
-                            target.fill_rounded_rect(&track, &*accent);
-                            target.pop_clip();
-                        }
-                    }
+                Vec::new()
+            };
+            let heights = if options.compact {
+                Vec::new()
+            } else {
+                standard_heights(
+                    &options.metrics,
+                    (height - 28.0 - gap * (rows - 1) as f32).max(1.0),
+                )
+            };
+            let mut standard_top = bounds.top;
+            for (index, metric) in options.metrics.iter().enumerate() {
+                let tile = if options.compact {
+                    tiles[index]
                 } else {
-                    let caption = *metric != Metric::Cpu || self.snapshot.cpu.is_none();
-                    let graph_height = row_height - if caption { 52.0 } else { 38.0 };
-                    if graph_height >= 14.0 {
-                        self.graph(
-                            target,
-                            *metric,
-                            device.map(|d| d.id.as_str()),
-                            Rect::from_xywh(x, y + 28.0, w, graph_height),
-                            &*accent,
-                            &area,
-                            &subtle,
-                            &secondary,
-                        )?;
-                    }
-                    if caption {
+                    let tile =
+                        Rect::from_xywh(bounds.left + 4.0, standard_top, width, heights[index]);
+                    let row_height = heights[index];
+                    standard_top += row_height + gap;
+                    tile
+                };
+                let left = tile.left;
+                let top = tile.top;
+                let row_height = tile.bottom - tile.top;
+                let card_width = tile.right - tile.left;
+                self.paint_card(target, tile, dark, ink)?;
+                target.push_clip(&tile);
+                let x = left + 12.0;
+                let y = top + 5.0;
+                let w = (card_width - 24.0).max(1.0);
+                let color = color(*metric, dark);
+                let accent = canvas_result(self.brush(target, color))?;
+                let device = selected_device(&self.snapshot, *metric, options);
+                if options.compact {
+                    let (value, detail) = presentation(&self.snapshot, *metric, device);
+                    let glow = canvas_result(self.brush(
+                        target,
+                        ColorF::new(
+                            color.r,
+                            color.g,
+                            color.b,
+                            if dark { 0.16 } else { 0.11 },
+                        ),
+                    ))?;
+                    let alt_accent = match metric {
+                        Metric::Disk => Some(canvas_result(self.brush(target, write_color(dark)))?),
+                        Metric::Network => {
+                            Some(canvas_result(self.brush(target, upload_color(dark)))?)
+                        }
+                        _ => None,
+                    };
+                    self.paint_compact(
+                        target,
+                        *metric,
+                        device,
+                        &value,
+                        &detail,
+                        tile,
+                        CompactBrushes {
+                            text: &text,
+                            label: &compact_title,
+                            secondary: &secondary,
+                            muted: &muted,
+                            accent: &accent,
+                            glow: &glow,
+                            track: &track,
+                            divider: &divider,
+                            alt_accent: alt_accent.as_deref(),
+                        },
+                        &round_stroke,
+                    )?;
+                    target.pop_clip();
+                    continue;
+                }
+                let pill_y = if *metric == Metric::Disk {
+                    y + 4.0
+                } else {
+                    y + 6.0
+                };
+                target.fill_rounded_rect(
+                    &RoundedRect {
+                        rect: Rect::from_xywh(x, pill_y, 2.5, 11.0),
+                        radius_x: 1.25,
+                        radius_y: 1.25,
+                    },
+                    &*accent,
+                );
+                if *metric == Metric::Disk {
+                    self.paint_disk(
+                        target,
+                        device,
+                        dark,
+                        x,
+                        top,
+                        y,
+                        w,
+                        row_height,
+                        &text,
+                        &dim,
+                        &secondary,
+                        &muted,
+                        &*accent,
+                        &grid,
+                        &baseline_brush,
+                        &axis_label,
+                        &specular,
+                        &round_stroke,
+                        &dashed_stroke,
+                    )?;
+                } else {
+                    let (value, detail) = presentation(&self.snapshot, *metric, device);
+                    target.clipped_text(
+                        metric.label(),
+                        &self.label,
+                        &Rect::from_xywh(x + 9.0, y, (w * 0.36 - 13.0).max(0.0), 23.0),
+                        &dim,
+                    );
+                    self.paint_trailing_metric_value(
+                        target,
+                        *metric,
+                        device,
+                        &value,
+                        Rect::from_xywh(x + w * 0.36, y - 1.0, w * 0.64, 25.0),
+                        &text,
+                        &secondary,
+                        &muted,
+                        &*accent,
+                    )?;
+                    if *metric == Metric::Memory {
+                        let tight = row_height < 54.0;
+                        let detail_top = if tight { y + 20.0 } else { y + 23.0 };
                         target.clipped_text(
                             &detail,
-                            &self.small,
-                            &Rect::from_xywh(x, y + row_height - 22.0, w, 16.0),
+                            &self.detail,
+                            &Rect::from_xywh(x, detail_top, w, 16.0),
                             &secondary,
                         );
+                        let bar_height = 6.0;
+                        let bar_top = if row_height > 76.0 {
+                            detail_top + 22.0
+                        } else {
+                            (top + row_height - bar_height - 6.0).max(detail_top + 16.0)
+                        };
+                        let bar_rect = RoundedRect {
+                            rect: Rect::from_xywh(x, bar_top, w, bar_height),
+                            radius_x: bar_height * 0.5,
+                            radius_y: bar_height * 0.5,
+                        };
+                        target.fill_rounded_rect(&bar_rect, &*track);
+                        if let Some((used, total)) = self.snapshot.memory {
+                            let occupied =
+                                w * (used as f64 / total.max(1) as f64).clamp(0.0, 1.0) as f32;
+                            if occupied > 0.0 {
+                                let fill_start = ColorF::new(
+                                    (color.r * 0.80).clamp(0.0, 1.0),
+                                    (color.g * 0.80).clamp(0.0, 1.0),
+                                    (color.b * 0.92).clamp(0.0, 1.0),
+                                    1.0,
+                                );
+                                let fill_end = ColorF::new(
+                                    (color.r * 1.10).clamp(0.0, 1.0),
+                                    (color.g * 1.10).clamp(0.0, 1.0),
+                                    (color.b * 1.06).clamp(0.0, 1.0),
+                                    1.0,
+                                );
+                                target.push_clip(&Rect::from_xywh(
+                                    x,
+                                    bar_rect.rect.top,
+                                    occupied,
+                                    bar_height,
+                                ));
+                                target.fill_rounded_rect_gradient(
+                                    &bar_rect,
+                                    Vector2::new(x, bar_top),
+                                    Vector2::new(x + occupied.max(1.0), bar_top),
+                                    &[(0.0, fill_start), (1.0, fill_end)],
+                                )?;
+                                target.pop_clip();
+                            }
+                        }
+                    } else {
+                        let caption = *metric != Metric::Cpu || self.snapshot.cpu.is_none();
+                        let graph_height = row_height - if caption { 58.0 } else { 38.0 };
+                        if graph_height >= 14.0 {
+                            self.graph(
+                                target,
+                                *metric,
+                                device.map(|d| d.id.as_str()),
+                                dark,
+                                Rect::from_xywh(x, y + 29.0, w, graph_height),
+                                color,
+                                &*accent,
+                                &grid,
+                                &baseline_brush,
+                                &axis_label,
+                                &specular,
+                                &round_stroke,
+                                &dashed_stroke,
+                            )?;
+                        }
+                        if caption {
+                            target.clipped_text(
+                                &detail,
+                                &self.small,
+                                &Rect::from_xywh(x, top + row_height - 19.0, w, 15.0),
+                                &secondary,
+                            );
+                        }
                     }
                 }
+                target.pop_clip();
             }
-            target.pop_clip();
         }
+        let idle = options.paused || options.metrics.is_empty();
         let footer = if self.snapshot.unavailable {
             crate::i18n::text("monitor-unavailable").to_string()
-        } else if options.paused {
+        } else if idle {
             crate::i18n::text("monitor-paused").to_string()
         } else {
             format!(
@@ -307,73 +695,134 @@ impl Drawing {
                 options.interval
             )
         };
-        let status = canvas_result(self.brush(target,
-            if options.paused || self.snapshot.unavailable {
-                ColorF::new(0.88, 0.62, 0.24, 1.0)
-            } else {
-                ColorF::new(0.24, 0.72, 0.48, 1.0)
-            },
+        let status_color = if idle || self.snapshot.unavailable {
+            ColorF::new(0.92, 0.66, 0.25, 1.0)
+        } else {
+            ColorF::new(0.24, 0.78, 0.52, 1.0)
+        };
+        let status = canvas_result(self.brush(target, status_color))?;
+        let status_halo = canvas_result(self.brush(
+            target,
+            ColorF::new(status_color.r, status_color.g, status_color.b, 0.22),
         ))?;
         let footer_top = bounds.bottom - 22.0;
-        target.fill_ellipse(
-            &Ellipse::circle(Vector2::new(bounds.left + 12.0, footer_top + 10.0), 2.5),
-            &*status,
-        );
+        let status_center = Vector2::new(bounds.left + 12.0, footer_top + 10.0);
+        target.fill_ellipse(&Ellipse::circle(status_center, 5.0), &*status_halo);
+        target.fill_ellipse(&Ellipse::circle(status_center, 2.4), &*status);
+        let status_width = if options.compact || options.metrics.is_empty() {
+            (width - 23.0).max(0.0)
+        } else {
+            (width * 0.52 - 23.0).max(0.0)
+        };
         target.clipped_text(
             &footer,
             &self.small,
-            &Rect::from_xywh(bounds.left + 21.0, footer_top, width * 0.46, 20.0),
+            &Rect::from_xywh(bounds.left + 23.0, footer_top, status_width, 20.0),
             &secondary,
         );
-        if !options.compact {
+        if !options.compact && !options.metrics.is_empty() {
             target.clipped_text(
                 crate::i18n::text("monitor-history"),
                 &self.small_right,
-                &Rect::from_xywh(bounds.left + width * 0.50, footer_top, width * 0.50, 20.0),
-                &secondary,
+                &Rect::from_xywh(
+                    bounds.left + width * 0.54,
+                    footer_top,
+                    (width * 0.46).max(0.0),
+                    20.0,
+                ),
+                &axis_label,
             );
         }
         target.pop_clip();
         Ok(())
     }
+    #[allow(clippy::too_many_arguments)]
     fn paint_compact(
         &self,
         target: &DrawPass<'_>,
         metric: Metric,
         device: Option<&Device>,
         value: &str,
+        detail: &str,
         bounds: Rect,
         brushes: CompactBrushes<'_>,
+        round_stroke: &ID2D1StrokeStyle,
     ) -> windows::core::Result<()> {
         let CompactBrushes {
             text,
+            label,
             secondary,
+            muted,
             accent,
+            glow,
             track,
+            divider,
+            alt_accent,
         } = brushes;
         let width = bounds.right - bounds.left;
         let height = bounds.bottom - bounds.top;
         if matches!(metric, Metric::Network | Metric::Disk) {
-            let short = height < 58.0;
-            let header_height = if short { 12.0 } else { 14.0 };
+            let short = height < 62.0;
+            let header_height = if short { 14.0 } else { 16.0 };
+            let header_gap = if short { 1.0 } else { 3.0 };
             let number_height = if short { 20.0 } else { 22.0 };
-            let caption_height = if short { 11.0 } else { 13.0 };
-            let x = bounds.left + 10.0;
-            let top = bounds.top + (height - header_height - number_height - caption_height) / 2.0;
-            target.fill_ellipse(
-                &Ellipse::circle(Vector2::new(x + 2.0, top + 7.0), 2.0),
+            let caption_height = if short { 12.0 } else { 14.0 };
+            let x = bounds.left + 11.0;
+            let inner = (width - 22.0).max(1.0);
+            let top = bounds.top
+                + (height - header_height - header_gap - number_height - caption_height) / 2.0;
+            target.fill_rounded_rect(
+                &RoundedRect {
+                    rect: Rect::from_xywh(x, top + (header_height - 9.0) * 0.5, 2.2, 9.0),
+                    radius_x: 1.1,
+                    radius_y: 1.1,
+                },
                 accent,
             );
+            let show_device = width >= 165.0 && device.is_some();
+            let title_width = if show_device {
+                (inner * 0.48 - 9.0).max(0.0)
+            } else {
+                (inner - 9.0).max(0.0)
+            };
             target.clipped_text(
                 metric.label(),
                 &self.compact_label,
-                &Rect::from_xywh(x + 10.0, top, width - 30.0, header_height),
-                secondary,
+                &Rect::from_xywh(x + 9.0, top, title_width, header_height),
+                label,
             );
+            if show_device && let Some(device) = device {
+                let device_name = device.name.trim_end_matches('\\');
+                target.clipped_text(
+                    device_name,
+                    &self.small_right,
+                    &Rect::from_xywh(
+                        x + inner * 0.50,
+                        top,
+                        (inner * 0.50).max(0.0),
+                        header_height,
+                    ),
+                    secondary,
+                );
+            }
             let readings = device.and_then(|d| d.rate);
-            let cell = (width - 20.0) / 2.0;
+            let cell = inner / 2.0;
+            let number_top = top + header_height + header_gap;
+            let caption_top = number_top + number_height;
+            let mid_x = x + cell - 2.0;
+            target.draw_line(
+                Vector2::new(mid_x, number_top + 3.0),
+                Vector2::new(mid_x, caption_top + caption_height - 2.0),
+                divider,
+                0.75,
+            );
             for index in 0..2 {
-                let left = x + index as f32 * cell;
+                let left = if index == 0 { x } else { mid_x + 7.0 };
+                let col_width = if index == 0 {
+                    (mid_x - left - 4.0).max(0.0)
+                } else {
+                    (bounds.right - 11.0 - left).max(0.0)
+                };
                 let direction = if metric == Metric::Network {
                     if index == 0 { "↓" } else { "↑" }
                 } else {
@@ -389,31 +838,74 @@ impl Drawing {
                 target.clipped_text(
                     &number,
                     &self.compact_rate,
-                    &Rect::from_xywh(left, top + header_height, cell - 3.0, number_height),
-                    text,
+                    &Rect::from_xywh(left, number_top, col_width, number_height),
+                    if reading.is_some() { text } else { muted },
                 );
-                target.clipped_text(
-                    &format!("{direction} {unit}"),
-                    &self.compact_unit,
-                    &Rect::from_xywh(
-                        left,
-                        top + header_height + number_height,
-                        cell - 3.0,
-                        caption_height,
-                    ),
-                    secondary,
-                );
+                let marker_brush = if index == 0 {
+                    accent
+                } else {
+                    alt_accent.unwrap_or(accent)
+                };
+                if metric == Metric::Disk {
+                    let caption = if unit.is_empty() {
+                        direction.to_owned()
+                    } else {
+                        format!("{direction} {unit}")
+                    };
+                    target.fill_ellipse(
+                        &Ellipse::circle(
+                            Vector2::new(left + 2.0, caption_top + caption_height * 0.5),
+                            1.8,
+                        ),
+                        marker_brush,
+                    );
+                    target.clipped_text(
+                        &caption,
+                        &self.compact_unit,
+                        &Rect::from_xywh(
+                            left + 7.0,
+                            caption_top,
+                            (col_width - 7.0).max(0.0),
+                            caption_height,
+                        ),
+                        secondary,
+                    );
+                } else {
+                    target.clipped_text(
+                        direction,
+                        &self.compact_unit,
+                        &Rect::from_xywh(left, caption_top, 9.0, caption_height),
+                        marker_brush,
+                    );
+                    if !unit.is_empty() {
+                        target.clipped_text(
+                            &unit,
+                            &self.compact_unit,
+                            &Rect::from_xywh(
+                                left + 9.0,
+                                caption_top,
+                                (col_width - 9.0).max(0.0),
+                                caption_height,
+                            ),
+                            secondary,
+                        );
+                    }
+                }
             }
         } else {
             let horizontal = width >= 110.0 && width > height * 1.6;
             let radius = if horizontal {
-                ((height - 12.0) / 2.0).clamp(16.0, 26.0)
+                ((height - 14.0) / 2.0)
+                    .min((width - 56.0) / 2.0)
+                    .clamp(14.0, 26.0)
             } else {
-                ((height - 30.0) / 2.0).clamp(22.0, 28.0)
+                ((height - 30.0) / 2.0)
+                    .min((width - 18.0) / 2.0)
+                    .clamp(14.0, 28.0)
             };
             let center = Vector2::new(
                 if horizontal {
-                    bounds.left + radius + 10.0
+                    bounds.left + radius + 12.0
                 } else {
                     (bounds.left + bounds.right) / 2.0
                 },
@@ -431,70 +923,107 @@ impl Drawing {
                     .map(|(used, total)| used as f64 / total.max(1) as f64 * 100.0),
                 _ => device.and_then(|d| d.usage),
             };
-            target.draw_ellipse(&Ellipse::circle(center, radius), track, 3.0);
+            let stroke_width = if radius < 19.0 { 3.0 } else { 3.8 };
+            target.draw_ellipse(&Ellipse::circle(center, radius), track, stroke_width);
             if let Some(percent) = percent.filter(|p| p.is_finite()) {
+                let fraction = (percent / 100.0).clamp(0.0, 1.0) as f32;
                 target.progress_arc(
                     center,
                     radius,
-                    (percent / 100.0).clamp(0.0, 1.0) as f32,
+                    fraction,
+                    glow,
+                    stroke_width + 4.0,
+                    Some(round_stroke),
+                )?;
+                target.progress_arc(
+                    center,
+                    radius,
+                    fraction,
                     accent,
-                    3.0,
+                    stroke_width,
+                    Some(round_stroke),
                 )?;
             }
-            target.clipped_text(
+            let inner_radius = (radius - stroke_width * 0.5 - 2.0).max(8.0);
+            self.paint_centered_gauge_value(
+                target,
                 value,
-                &self.compact_value,
-                &Rect::from_xywh(center.x - radius, center.y - 12.0, radius * 2.0, 24.0),
+                center,
+                inner_radius,
+                radius < 22.0,
                 text,
-            );
-            let label = if horizontal {
-                Rect::from_xywh(
-                    center.x + radius + 9.0,
-                    center.y - 9.0,
-                    (bounds.right - center.x - radius - 15.0).max(0.0),
-                    18.0,
-                )
-            } else {
-                Rect::from_xywh(
-                    bounds.left + 4.0,
-                    center.y + radius + 5.0,
-                    width - 8.0,
-                    16.0,
-                )
-            };
-            target.clipped_text(
-                metric.label(),
-                if horizontal {
-                    &self.compact_label
-                } else {
-                    &self.compact_center
-                },
-                &label,
                 secondary,
-            );
+                muted,
+            )?;
+            if horizontal {
+                let label_left = center.x + radius + 11.0;
+                let label_width = (bounds.right - label_left - 10.0).max(0.0);
+                let show_detail = height >= 50.0 && label_width >= 72.0 && !detail.is_empty();
+                if show_detail {
+                    target.clipped_text(
+                        metric.label(),
+                        &self.compact_label,
+                        &Rect::from_xywh(label_left, center.y - 15.0, label_width, 16.0),
+                        text,
+                    );
+                    target.clipped_text(
+                        detail,
+                        &self.compact_unit,
+                        &Rect::from_xywh(label_left, center.y + 2.0, label_width, 14.0),
+                        secondary,
+                    );
+                } else {
+                    target.clipped_text(
+                        metric.label(),
+                        &self.compact_label,
+                        &Rect::from_xywh(label_left, center.y - 9.0, label_width, 18.0),
+                        label,
+                    );
+                }
+            } else {
+                target.clipped_text(
+                    metric.label(),
+                    &self.compact_center,
+                    &Rect::from_xywh(
+                        bounds.left + 4.0,
+                        center.y + radius + 5.0,
+                        (width - 8.0).max(0.0),
+                        16.0,
+                    ),
+                    label,
+                );
+            }
         }
         Ok(())
     }
+    #[allow(clippy::too_many_arguments)]
     fn paint_disk(
         &self,
         target: &DrawPass<'_>,
         device: Option<&Device>,
-        compact: bool,
+        dark: bool,
         x: f32,
+        card_top: f32,
         y: f32,
         width: f32,
         height: f32,
         text: &Brush,
+        dim: &Brush,
         secondary: &Brush,
+        muted: &Brush,
         accent: &Brush,
-        area: &Brush,
         grid: &Brush,
+        baseline_brush: &Brush,
+        axis_label: &Brush,
+        specular: &Brush,
+        round_stroke: &ID2D1StrokeStyle,
+        dashed_stroke: &ID2D1StrokeStyle,
     ) -> windows::core::Result<()> {
         target.clipped_text(
             Metric::Disk.label(),
             &self.label,
-            &Rect::from_xywh(x + 10.0, y, width * 0.5, 19.0),
-            secondary,
+            &Rect::from_xywh(x + 9.0, y, (width * 0.5 - 13.0).max(0.0), 19.0),
+            dim,
         );
         let name = device.map_or(crate::i18n::text("monitor-unavailable"), |d| {
             d.name.trim_end_matches('\\')
@@ -505,9 +1034,10 @@ impl Drawing {
             &Rect::from_xywh(x + width * 0.5, y, width * 0.5, 19.0),
             secondary,
         );
-        let write_color = write_color();
-        let write = canvas_result(self.brush(target, write_color))?;
+        let write_tint = write_color(dark);
+        let write = canvas_result(self.brush(target, write_tint))?;
         let pair = width >= 220.0;
+        let label_width = self.measure_disk_label_width();
         let readings = device.and_then(|d| d.rate);
         for index in 0..2 {
             let left = if pair {
@@ -515,13 +1045,14 @@ impl Drawing {
             } else {
                 x
             };
-            let top = y + 22.0 + if pair { 0.0 } else { index as f32 * 18.0 };
+            let top = y + 22.0 + if pair { 0.0 } else { index as f32 * 22.0 };
             let column = if pair { width / 2.0 - 7.0 } else { width };
             let tint = if index == 0 { accent } else { &write };
             target.fill_ellipse(
-                &Ellipse::circle(Vector2::new(left + 2.0, top + 11.0), 2.0),
+                &Ellipse::circle(Vector2::new(left + 2.0, top + 11.5), 2.0),
                 tint,
             );
+            let value_offset = (7.0 + label_width + 4.0).min((column - 32.0).max(36.0));
             target.clipped_text(
                 crate::i18n::text(if index == 0 {
                     "monitor-read"
@@ -529,27 +1060,41 @@ impl Drawing {
                     "monitor-write"
                 }),
                 &self.small,
-                &Rect::from_xywh(left + 7.0, top, 29.0, 23.0),
+                &Rect::from_xywh(left + 7.0, top, (value_offset - 10.0).max(0.0), 23.0),
                 secondary,
             );
             self.rate_number(
                 target,
                 readings.map(|(a, b)| if index == 0 { a } else { b }),
-                Rect::from_xywh(left + 37.0, top - 1.0, (column - 37.0).max(1.0), 25.0),
+                Rect::from_xywh(
+                    left + value_offset,
+                    top - 1.0,
+                    (column - value_offset).max(1.0),
+                    25.0,
+                ),
                 text,
                 secondary,
+                muted,
             )?;
         }
-        if !compact && height >= 92.0 {
+        let graph_top = if pair { y + 51.0 } else { y + 68.0 };
+        let graph_bottom_reserve = if pair { 26.0 } else { 8.0 };
+        let graph_height = card_top + height - graph_bottom_reserve - graph_top;
+        if graph_height >= 15.0 {
             self.graph(
                 target,
                 Metric::Disk,
                 device.map(|d| d.id.as_str()),
-                Rect::from_xywh(x, y + 51.0, width, height - 77.0),
+                dark,
+                Rect::from_xywh(x, graph_top, width, graph_height),
+                color(Metric::Disk, dark),
                 accent,
-                area,
                 grid,
-                secondary,
+                baseline_brush,
+                axis_label,
+                specular,
+                round_stroke,
+                dashed_stroke,
             )?;
         }
         if pair && height >= 58.0 {
@@ -576,7 +1121,7 @@ impl Drawing {
             target.clipped_text(
                 &caption,
                 &self.small,
-                &Rect::from_xywh(x, y + height - 22.0, width, 16.0),
+                &Rect::from_xywh(x, card_top + height - 19.0, width, 15.0),
                 secondary,
             );
         }
@@ -589,8 +1134,13 @@ impl Drawing {
         rect: Rect,
         text: &Brush,
         secondary: &Brush,
+        muted: &Brush,
     ) -> windows::core::Result<()> {
         let (number, unit) = value.map_or_else(|| ("—".into(), String::new()), rate_parts);
+        if unit.is_empty() {
+            target.clipped_text(&number, &self.disk_value, &rect, muted);
+            return Ok(());
+        }
         let layout = canvas_result(windows_canvas::TextLayout::new(
             &number,
             &self.disk_value,
@@ -607,31 +1157,35 @@ impl Drawing {
             &Rect::from_xywh(rect.left, rect.top, number_width + 1.0, 25.0),
             text,
         );
-        if !unit.is_empty() {
-            target.clipped_text(
-                &unit,
-                &self.small,
-                &Rect::from_xywh(
-                    rect.left + number_width + 3.0,
-                    rect.top + 3.0,
-                    (rect.right - rect.left - number_width - 3.0).max(0.0),
-                    22.0,
-                ),
-                secondary,
-            );
-        }
+        target.clipped_text(
+            &unit,
+            &self.small,
+            &Rect::from_xywh(
+                rect.left + number_width + 3.0,
+                rect.top + 3.0,
+                (rect.right - rect.left - number_width - 3.0).max(0.0),
+                22.0,
+            ),
+            secondary,
+        );
         Ok(())
     }
+    #[allow(clippy::too_many_arguments)]
     fn graph(
         &self,
         target: &DrawPass<'_>,
         metric: Metric,
         id: Option<&str>,
+        dark: bool,
         rect: Rect,
+        accent_color: ColorF,
         accent: &Brush,
-        area: &Brush,
         grid: &Brush,
+        baseline_brush: &Brush,
         label: &Brush,
+        specular: &Brush,
+        round_stroke: &ID2D1StrokeStyle,
+        dashed_stroke: &ID2D1StrokeStyle,
     ) -> windows::core::Result<()> {
         let samples: Vec<_> = self
             .snapshot
@@ -654,20 +1208,37 @@ impl Drawing {
             samples.iter().chain(&writes).filter_map(|(_, v, _)| *v),
         );
         let margin = if percent { 30.0 } else { 51.0 };
+        let plot_height = (rect.bottom - rect.top).max(1.0);
         let plot = Rect::from_xywh(
             rect.left + margin,
             rect.top,
-            (rect.right - rect.left - margin).max(1.0),
-            rect.bottom - rect.top,
+            (rect.right - rect.left - margin - 2.0).max(1.0),
+            plot_height,
         );
         for fraction in [0.0, 0.5, 1.0] {
-            let y = plot.top + (plot.bottom - plot.top) * fraction;
-            target.draw_line(
-                Vector2::new(plot.left, y),
-                Vector2::new(plot.right, y),
-                grid,
-                0.8,
-            );
+            let y = plot.top + plot_height * fraction;
+            if fraction == 1.0 {
+                target.draw_line(
+                    Vector2::new(plot.left, y),
+                    Vector2::new(plot.right, y),
+                    baseline_brush,
+                    0.75,
+                );
+            } else {
+                target.draw_line_styled(
+                    Vector2::new(plot.left, y),
+                    Vector2::new(plot.right, y),
+                    grid,
+                    0.65,
+                    Some(dashed_stroke),
+                );
+            }
+            let show_tick = fraction == 0.0
+                || (fraction == 1.0 && plot_height >= 24.0)
+                || (fraction == 0.5 && plot_height >= 38.0);
+            if !show_tick {
+                continue;
+            }
             let tick = if percent {
                 format!("{:.0}%", maximum * f64::from(1.0 - fraction))
             } else if fraction == 1.0 {
@@ -681,7 +1252,7 @@ impl Drawing {
             } else if fraction == 1.0 {
                 y - 12.0
             } else {
-                y - 6.0
+                y - 7.0
             };
             target.clipped_text(
                 &tick,
@@ -690,12 +1261,39 @@ impl Drawing {
                 label,
             );
         }
-        target.draw_line(
-            Vector2::new(plot.left, plot.top),
-            Vector2::new(plot.left, plot.bottom),
-            grid,
-            0.8,
-        );
+        let halo = canvas_result(self.brush(
+            target,
+            ColorF::new(
+                accent_color.r,
+                accent_color.g,
+                accent_color.b,
+                if dark { 0.28 } else { 0.22 },
+            ),
+        ))?;
+        let area_stops = [
+            (
+                0.0,
+                ColorF::new(
+                    accent_color.r,
+                    accent_color.g,
+                    accent_color.b,
+                    if dark { 0.28 } else { 0.20 },
+                ),
+            ),
+            (
+                0.62,
+                ColorF::new(
+                    accent_color.r,
+                    accent_color.g,
+                    accent_color.b,
+                    if dark { 0.08 } else { 0.055 },
+                ),
+            ),
+            (
+                1.0,
+                ColorF::new(accent_color.r, accent_color.g, accent_color.b, 0.0),
+            ),
+        ];
         graph_series(
             target,
             &samples,
@@ -703,13 +1301,26 @@ impl Drawing {
             plot,
             maximum,
             accent,
-            area,
+            &area_stops,
+            &halo,
+            specular,
+            round_stroke,
         )?;
         if metric == Metric::Disk {
-            let c = write_color();
+            let c = write_color(dark);
             // Write series uses a distinct blue; both directions share one scale.
             let stroke = canvas_result(self.brush(target, c))?;
-            let fill = canvas_result(self.brush(target, ColorF::new(c.r, c.g, c.b, 0.055)))?;
+            let write_halo = canvas_result(self.brush(
+                target,
+                ColorF::new(c.r, c.g, c.b, if dark { 0.28 } else { 0.22 }),
+            ))?;
+            let write_stops = [
+                (
+                    0.0,
+                    ColorF::new(c.r, c.g, c.b, if dark { 0.16 } else { 0.11 }),
+                ),
+                (1.0, ColorF::new(c.r, c.g, c.b, 0.0)),
+            ];
             graph_series(
                 target,
                 &writes,
@@ -717,7 +1328,10 @@ impl Drawing {
                 plot,
                 maximum,
                 &stroke,
-                &fill,
+                &write_stops,
+                &write_halo,
+                specular,
+                round_stroke,
             )?;
         }
         Ok(())
@@ -740,6 +1354,9 @@ fn standard_heights(metrics: &[Metric], available: f32) -> Vec<f32> {
         _ => 1.0,
     };
     let total: f32 = metrics.iter().map(|m| weight(*m)).sum();
+    if total <= 0.0 {
+        return vec![available / metrics.len() as f32; metrics.len()];
+    }
     let rest = (available - if memory { memory_height } else { 0.0 }).max(0.0);
     metrics
         .iter()
@@ -847,8 +1464,19 @@ fn plot_value(frame: &Frame, metric: Metric, id: Option<&str>, writing: bool) ->
     }
     graph_value(frame, metric, id)
 }
-fn write_color() -> ColorF {
-    ColorF::new(0.42, 0.59, 0.83, 1.0)
+fn write_color(dark: bool) -> ColorF {
+    if dark {
+        ColorF::new(0.44, 0.67, 0.96, 1.0)
+    } else {
+        ColorF::new(0.15, 0.46, 0.82, 1.0)
+    }
+}
+fn upload_color(dark: bool) -> ColorF {
+    if dark {
+        ColorF::new(0.42, 0.72, 0.96, 1.0)
+    } else {
+        ColorF::new(0.14, 0.48, 0.78, 1.0)
+    }
 }
 type PlotSample = (std::time::Instant, Option<f64>, bool);
 
@@ -880,6 +1508,7 @@ fn graph_segments(
     segments
 }
 
+#[allow(clippy::too_many_arguments)]
 fn graph_series(
     target: &DrawPass<'_>,
     samples: &[PlotSample],
@@ -887,16 +1516,29 @@ fn graph_series(
     rect: Rect,
     maximum: f64,
     stroke: &Brush,
-    area: &Brush,
+    area_stops: &[(f32, ColorF)],
+    halo: &Brush,
+    specular: &Brush,
+    round_stroke: &ID2D1StrokeStyle,
 ) -> windows::core::Result<()> {
     let segments = graph_segments(samples, at, rect, maximum);
     for segment in &segments {
-        draw_segment(target, segment, rect.bottom, stroke, area)?;
+        draw_segment(
+            target,
+            segment,
+            rect.top,
+            rect.bottom,
+            stroke,
+            area_stops,
+            round_stroke,
+        )?;
     }
     if samples.last().is_some_and(|(_, value, _)| value.is_some())
         && let Some(&point) = segments.last().and_then(|segment| segment.last())
     {
-        target.fill_ellipse(&Ellipse::circle(point, 2.0), stroke);
+        target.fill_ellipse(&Ellipse::circle(point, 4.6), halo);
+        target.fill_ellipse(&Ellipse::circle(point, 2.3), stroke);
+        target.fill_ellipse(&Ellipse::circle(point, 0.95), specular);
     }
     Ok(())
 }
@@ -904,60 +1546,54 @@ fn graph_series(
 fn draw_segment(
     target: &DrawPass<'_>,
     points: &[Vector2],
+    top: f32,
     baseline: f32,
     accent: &Brush,
-    area: &Brush,
+    area_stops: &[(f32, ColorF)],
+    round_stroke: &ID2D1StrokeStyle,
 ) -> windows::core::Result<()> {
     if points.len() < 2 {
         return Ok(());
     }
-    let polygon = std::iter::once(Vector2::new(points[0].x, baseline))
-        .chain(points.iter().copied())
-        .chain(std::iter::once(Vector2::new(
-            points.last().unwrap().x,
-            baseline,
-        )));
-    target.fill_polygon(polygon, area)?;
-    for pair in points.windows(2) {
-        target.draw_line(pair[0], pair[1], accent, 1.6);
-    }
+    target.fill_smooth_area_gradient(points, baseline, top, area_stops)?;
+    target.stroke_smooth_curve(points, accent, 1.85, Some(round_stroke))?;
     Ok(())
 }
 fn color(metric: Metric, dark: bool) -> ColorF {
     let (r, g, b) = match metric {
         Metric::Cpu => {
             if dark {
-                (0.34, 0.66, 0.98)
+                (0.36, 0.69, 1.00)
             } else {
-                (0.12, 0.44, 0.80)
+                (0.09, 0.44, 0.84)
             }
         }
         Metric::Memory => {
             if dark {
-                (0.70, 0.55, 0.96)
+                (0.73, 0.56, 0.99)
             } else {
-                (0.55, 0.34, 0.80)
+                (0.52, 0.30, 0.84)
             }
         }
         Metric::Gpu => {
             if dark {
-                (0.23, 0.75, 0.78)
+                (0.22, 0.80, 0.82)
             } else {
-                (0.04, 0.53, 0.57)
+                (0.03, 0.54, 0.58)
             }
         }
         Metric::Network => {
             if dark {
-                (0.29, 0.76, 0.53)
+                (0.26, 0.80, 0.56)
             } else {
-                (0.08, 0.54, 0.34)
+                (0.06, 0.56, 0.35)
             }
         }
         Metric::Disk => {
             if dark {
-                (0.93, 0.69, 0.34)
+                (0.96, 0.70, 0.32)
             } else {
-                (0.69, 0.42, 0.12)
+                (0.74, 0.43, 0.09)
             }
         }
     };
@@ -991,13 +1627,10 @@ fn selected_device<'a>(
         Metric::Gpu => devices
             .iter()
             .max_by_key(|d| (d.usage.is_some() || d.used.is_some(), d.total)),
-        Metric::Disk => {
-            let drive = std::env::var("SystemDrive").unwrap_or_else(|_| "C:".into());
-            devices
-                .iter()
-                .find(|d| d.id.trim_end_matches('\\').eq_ignore_ascii_case(&drive))
-                .or_else(|| devices.first())
-        }
+        Metric::Disk => devices
+            .iter()
+            .find(|d| d.id.trim_end_matches('\\').eq_ignore_ascii_case(&SYSTEM_DRIVE))
+            .or_else(|| devices.first()),
         _ => None,
     }
 }
@@ -1019,7 +1652,9 @@ fn presentation(frame: &Frame, metric: Metric, device: Option<&Device>) -> (Stri
             || ("—".into(), missing.into()),
             |(used, total)| {
                 (
-                    percent(Some(used as f64 / total as f64 * 100.0)),
+                    percent(Some(
+                        (used as f64 / total.max(1) as f64 * 100.0).clamp(0.0, 100.0),
+                    )),
                     format!("{} / {}", bytes(used as f64), bytes(total as f64)),
                 )
             },
@@ -1228,7 +1863,7 @@ mod tests {
                                 let ink = if dark { 1.0 } else { 0.0 };
                                 let text = target.create_solid_brush(ColorF::new(ink, ink, ink, 1.0)).unwrap();
                                 target.clipped_text("系统监控", &drawing.compact_center, &Rect::from_xywh(0.0, 10.0, width as f32, 30.0), &text);
-                                result = drawing.paint(&target, &options, Rect::from_xywh(6.0, 56.0, (width - 12) as f32, (height - 62) as f32), &text, &text, dark, ink);
+                                result = drawing.paint(&target, &options, Rect::from_xywh(6.0, 56.0, (width - 12) as f32, (height - 62) as f32), dark, ink);
                                 Ok(())
                             }).unwrap();
                             result.unwrap();
@@ -1423,5 +2058,159 @@ mod tests {
                 .id,
             "real"
         );
+    }
+
+    #[test]
+    fn edge_cases_avoid_nan_adapt_write_color_and_render_empty_and_standard_views() {
+        use std::time::{Duration, Instant};
+        use windows::core::Interface;
+        let zero_mem = Frame {
+            memory: Some((0, 0)),
+            ..Default::default()
+        };
+        assert_eq!(presentation(&zero_mem, Metric::Memory, None).0, "0%");
+        assert_ne!(write_color(true), write_color(false));
+        assert_eq!(
+            standard_heights(&[Metric::Memory, Metric::Memory], 100.0),
+            vec![50.0, 50.0]
+        );
+
+        let device = windows_canvas::GpuDevice::new_warp().unwrap();
+        let mut drawing = Drawing::new().unwrap();
+        drawing.was_paused = true;
+        let now = Instant::now();
+        let mut history = std::collections::VecDeque::new();
+        let cpu_wave = [
+            18.0, 24.0, 22.0, 35.0, 48.0, 42.0, 31.0, 28.0, 52.0, 64.0, 58.0, 44.0, 39.0, 33.0,
+            41.0, 36.0,
+        ];
+        let gpu_wave = [
+            8.0, 12.0, 14.0, 26.0, 32.0, 29.0, 22.0, 19.0, 25.0, 38.0, 46.0, 41.0, 34.0, 28.0,
+            31.0, 27.0,
+        ];
+        let net_wave = [
+            120.0, 340.0, 280.0, 620.0, 980.0, 740.0, 410.0, 260.0, 520.0, 860.0, 1180.0, 920.0,
+            640.0, 490.0, 580.0, 430.0,
+        ];
+        let disk_r = [
+            0.4, 1.2, 0.8, 3.6, 5.2, 2.8, 1.1, 0.5, 2.4, 4.8, 6.2, 3.9, 1.8, 1.1, 2.6, 1.9,
+        ];
+        let disk_w = [
+            0.2, 0.5, 1.4, 2.1, 1.6, 0.9, 2.8, 3.4, 1.9, 1.2, 2.5, 4.1, 3.2, 1.7, 1.3, 2.4,
+        ];
+        for step in 0..cpu_wave.len() {
+            let at = now - Duration::from_secs(((cpu_wave.len() - 1 - step) * 4) as u64);
+            history.push_back(Arc::new(Frame {
+                at,
+                break_before: step == 0,
+                cpu: Some(cpu_wave[step]),
+                memory: Some((29 * 1024 * 1024 * 1024, 64 * 1024 * 1024 * 1024)),
+                gpus: vec![Device {
+                    id: "gpu".into(),
+                    name: "NVIDIA GeForce RTX 4080 SUPER".into(),
+                    rate: None,
+                    used: Some(4 * 1024 * 1024 * 1024),
+                    total: 16 * 1024 * 1024 * 1024,
+                    usage: Some(gpu_wave[step]),
+                }],
+                networks: vec![Device {
+                    id: "net".into(),
+                    name: "以太网".into(),
+                    rate: Some((net_wave[step] * 1024.0, 142.0 * 1024.0)),
+                    used: None,
+                    total: 0,
+                    usage: None,
+                }],
+                disks: vec![Device {
+                    id: "C:\\".into(),
+                    name: "C:\\".into(),
+                    rate: Some((disk_r[step] * 1024.0 * 1024.0, disk_w[step] * 1024.0 * 1024.0)),
+                    used: Some(251 * 1024 * 1024 * 1024),
+                    total: 930 * 1024 * 1024 * 1024,
+                    usage: None,
+                }],
+            }));
+        }
+        let latest = history.back().unwrap().clone();
+        drawing.snapshot = Arc::new(Snapshot {
+            sequence: 16,
+            unavailable: false,
+            frame: latest,
+            history,
+        });
+        for (tag, metrics, width, height, dark) in [
+            ("empty", Vec::new(), 320_i32, 280_i32, true),
+            ("min-light", Preferences::default().metrics, 300, 400, false),
+            ("rich-dark", Preferences::default().metrics, 360, 600, true),
+            ("rich-light", Preferences::default().metrics, 360, 600, false),
+            ("mem-only", vec![Metric::Memory], 320, 280, true),
+        ] {
+            let options = Preferences {
+                metrics,
+                compact: false,
+                paused: tag != "rich-dark" && tag != "rich-light",
+                ..Default::default()
+            };
+            drawing.was_paused = true;
+            if tag == "rich-dark" || tag == "rich-light" {
+                // Keep synthetic snapshot while still rendering live status indicator via options.paused=true.
+            }
+            let options = Preferences {
+                paused: true,
+                ..options
+            };
+            let bitmap = device
+                .create_render_target(width as u32, height as u32)
+                .unwrap();
+            let mut result = Ok(());
+            bitmap
+                .draw(|session| {
+                    let ptr = session.raw().as_raw();
+                    let native = unsafe {
+                        windows::Win32::Graphics::Direct2D::ID2D1DeviceContext::from_raw_borrowed(
+                            &ptr,
+                        )
+                        .unwrap()
+                    };
+                    let target = DrawPass::new(session.raw(), native);
+                    let background = if dark { 0.12549 } else { 1.0 };
+                    target.clear(ColorF::new(background, background, background, 1.0));
+                    result = drawing.paint(
+                        &target,
+                        &options,
+                        Rect::from_xywh(6.0, 56.0, (width - 12) as f32, (height - 62) as f32),
+                        dark,
+                        if dark { 1.0 } else { 0.0 },
+                    );
+                    Ok(())
+                })
+                .unwrap();
+            result.unwrap();
+            let pixels = bitmap.read_pixels().unwrap();
+            let bg = if dark {
+                [32_u8, 32, 32, 255]
+            } else {
+                [255_u8, 255, 255, 255]
+            };
+            assert!(pixels.chunks_exact(4).any(|p| p != bg));
+            if std::env::var_os("LUCIDDESK_TEST_EXPORT_SNAPSHOTS").is_some()
+                && (tag == "rich-dark" || tag == "rich-light")
+            {
+                let mut bmp = vec![0_u8; 54];
+                bmp[0..2].copy_from_slice(b"BM");
+                bmp[2..6].copy_from_slice(&(54 + pixels.len() as u32).to_le_bytes());
+                bmp[10..14].copy_from_slice(&54_u32.to_le_bytes());
+                bmp[14..18].copy_from_slice(&40_u32.to_le_bytes());
+                bmp[18..22].copy_from_slice(&width.to_le_bytes());
+                bmp[22..26].copy_from_slice(&(-height).to_le_bytes());
+                bmp[26..28].copy_from_slice(&1_u16.to_le_bytes());
+                bmp[28..30].copy_from_slice(&32_u16.to_le_bytes());
+                bmp.extend_from_slice(&pixels);
+                let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                    .join("../../target")
+                    .join(format!("monitor-standard-{tag}.bmp"));
+                std::fs::write(path, bmp).unwrap();
+            }
+        }
     }
 }

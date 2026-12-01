@@ -543,10 +543,10 @@ fn apply_settings(state: &Rc<RefCell<PaneApp>>, config: &Config) -> Result<(), S
                 SetWindowPos(
                     hwnd,
                     std::ptr::null_mut(),
-                    (rect.x * scale) as i32,
-                    (rect.y * scale) as i32,
-                    (rect.width * scale) as i32,
-                    (rect.height * scale) as i32,
+                    (rect.x * scale).round() as i32,
+                    (rect.y * scale).round() as i32,
+                    (rect.width * scale).round() as i32,
+                    (rect.height * scale).round() as i32,
                     SWP_NOACTIVATE | SWP_NOZORDER,
                 );
             }
