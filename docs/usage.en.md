@@ -1,4 +1,4 @@
-<!-- manual-version: 0.28.3 -->
+<!-- manual-version: 0.28.6 -->
 
 # LucidDesk User Manual
 
@@ -8,7 +8,7 @@ Start with your first panel, then look up any task you need below.
 
 ## Start in five minutes
 
-For LucidDesk 0.28.3. Requires **Windows 10 1809 (build 17763), x64, or later**. Mica and Mica Alt require Windows 11.
+For LucidDesk 0.28.6. Requires **Windows 10 1809 (build 17763), x64, or later**. Mica and Mica Alt require Windows 11.
 
 1. Install or fully extract LucidDesk and launch it. Find its tray icon near the Windows clock (expand hidden icons if needed).
 2. Right-click the tray icon and choose **New panel**.

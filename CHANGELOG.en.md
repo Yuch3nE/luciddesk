@@ -2,13 +2,13 @@
 
 [简体中文](CHANGELOG.md) · English
 
-Current version is **0.28.3**. Features, improvements, and fixes are grouped by release.
+Current version is **0.28.6**. Features, improvements, and fixes are grouped by release.
 
 Exit the app before upgrading a portable installation and keep its `data` folder. See the [portable guide](docs/portable.md) (Chinese).
 
-## 0.28.3 · 2026-12-01
+## 0.28.6 · 2026-12-01
 
-All updates since the previous official release, **0.25.3**. This release introduces automatic desktop classification and Organize now, in-app updates, and unified error diagnostics. It also improves panel visuals and motion, interface text in all seven languages, and CLI automation and recovery guidance.
+All updates since the previous official release, **0.25.3**. This release introduces automatic desktop classification and Organize now, in-app updates, and unified error diagnostics, while unifying panel, dialog, and Mica/Mica Alt visuals and motion, refining interface text across all seven languages, and upgrading CLI automation and recovery guidance.
 
 ### Desktop organization and drag and drop
 
@@ -32,17 +32,19 @@ All updates since the previous official release, **0.25.3**. This release introd
 
 ### Interface, interaction, and motion
 
-- Refine visual polish across panels, search, and Settings: add top-lit 1px borders and crisper dividers, decouple inner tab rounding from outer panel corners, update empty-state icon badges, themed rounded marquee selection, softer overlay scrollbars, and tabular numerals, and improve search result rows, Settings cards, and font preview layouts.
-- Add a toggle for colored folder icons next to folder panel titles and align Back and Home header navigation icons consistently within their button bounds across DPI scales; improve inline renaming input and interaction on panels, and remove the redundant outline around selected icons.
+- Refine visual polish across panels, search, Settings, Organize now, and dialogs: unify top-lit 1px borders, corner rounding, and crisper dividers, decouple inner tab rounding from outer panel corners, update empty-state icon badges, themed rounded marquee selection, softer overlay scrollbars, and tabular numerals, and improve search result rows, Settings cards, and font preview layouts.
+- Unify standard popups, confirmation prompts, update dialogs, and standalone updater dialogs with shared backdrop depth, 1px rims, rounded note cards, and smooth fade-and-slide open/close animations, fixing skipped animation frames on the update dialog.
+- Add independent **Bold titles** toggles for standard panels and folder panels, plus a toggle for colored folder icons next to folder panel titles; align Back and Home header navigation icons consistently within their button bounds across DPI scales, improve inline renaming input and interaction on panels, and remove the redundant outline around selected icons.
 - Polish context menus, dropdowns, and tooltips with cohesive Fluent 2 styling, cleaner submenu spacing, and theme-aware rounded tooltips. Fix rapid right-click switching on icon menus and make classic fallback menus follow the Windows light/dark theme.
 - Opening a context menu in another panel clears the previous panel’s selection.
-- Unify animation easing across panels, menus, and Settings controls, add a sliding tab indicator with smooth rapid-switch handling, keep Windows animation preference syncing active even when only the tray icon remains, and eliminate background timer spin while Settings is minimized.
+- Unify ease-out animation curves across panels, menus, dialogs, and Settings controls, add a sliding tab indicator with smooth rapid-switch handling, keep Windows animation preference syncing active even when only the tray icon remains, and eliminate background timer spin while Settings is minimized.
 - Polish UI copy across all 7 interface languages for clearer, more consistent terminology, fill in missing translations, and refine the bilingual [user manual](docs/usage.en.md).
 
 ### Performance and rendering
 
+- Optimize Windows 11 Mica and Mica Alt rendering: share one blurred wallpaper source brush across windows on the same UI thread, distinguish the light Mica Alt opaque fallback (`#E8E8E8`), let Mica/Mica Alt dialogs render directly over DWM without extra veils, apply 200ms ease-out transitions for discrete switches while updating strength and solid color sliders live without lag, and release unused host-backdrop state cleanly.
 - Prioritize icons and thumbnails near the visible viewport in folder panels and share caches across panels, improving scrolling, cross-DPI display transitions, and hidden-panel restoration while lowering graphics memory usage when hidden.
-- Reduce redundant preference reads in Settings, text rendering work in panels and search, and temporary allocations when parsing large Everything result pages; upload panel icons in batches for smoother fast scrolling.
+- Reduce redundant preference reads in Settings, dialog rounded-card pixel work, text rendering work in panels and search, and temporary allocations when parsing large Everything result pages; upload panel icons in batches for smoother fast scrolling.
 
 ### CLI and Agent
 

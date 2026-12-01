@@ -12,7 +12,7 @@
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-2EA44F?style=flat-square&labelColor=374151)](LICENSE)
 [![CI status](https://img.shields.io/github/actions/workflow/status/Yuch3nE/luciddesk/build.yml?style=flat-square&label=CI&labelColor=374151)](https://github.com/Yuch3nE/luciddesk/actions/workflows/build.yml)
-[![Version: 0.28.3](https://img.shields.io/badge/Version-0.28.3-8250DF?style=flat-square&labelColor=374151)](CHANGELOG.md)
+[![Version: 0.28.6](https://img.shields.io/badge/Version-0.28.6-8250DF?style=flat-square&labelColor=374151)](CHANGELOG.md)
 [![Windows: 10 / 11](https://img.shields.io/badge/Windows-10%20%2F%2011-0078D4?style=flat-square&labelColor=374151)](#系统与兼容性)
 [![Arch: x64](https://img.shields.io/badge/Arch-x64-64748B?style=flat-square&labelColor=374151)](docs/portable.md)
 
@@ -28,7 +28,7 @@ LucidDesk 是一款免费、开源的原生 Windows 桌面整理工具。你可�
 
 [开始使用](#开始使用) · [功能](#功能) · [界面截图](#界面截图) · [升级与备份](#升级与备份) · [常见问题](#常见问题)
 
-> **0.28.3** 汇总自 0.25.3 以来的更新，加入桌面自动分类、一键整理、应用内更新和统一错误诊断，并修复跨面板右键后旧选区残留的问题。详见[更新记录](CHANGELOG.md#0283--2026-12-01)。
+> **0.28.6** 汇总自 0.25.3 以来的更新，加入桌面自动分类、一键整理、应用内更新、统一错误诊断与独立标题加粗开关，并全面统一面板、弹出框与 Mica / Mica Alt 的细边、圆角及过渡动画。详见[更新记录](CHANGELOG.md#0286--2026-12-01)。
 
 <a id="开始使用"></a>
 
@@ -62,7 +62,7 @@ LucidDesk 是一款免费、开源的原生 Windows 桌面整理工具。你可�
 | 多种面板视图 | 每个桌面面板与文件夹面板均可独立选择 **图标与名称**、**仅图标**（小 / 中 / 大）或 **列表** 视图 |
 | 文件夹面板 | 在桌面直接浏览常用文件夹与子目录，支持标题 **彩色文件夹图标** 与文件变更自动刷新 |
 | 搜索与空格预览 | 接入 Everything 快速检索本地文件，选中文件按空格即可预览 |
-| 外观与专注 | 自定义应用主题、窗口材质（纯色 / 亚克力 / Mica / Mica Alt）、圆角、字体与 **边缘吸附**；支持 **收起面板**、**自动收起**、**锁定面板** 与 **始终置顶** |
+| 外观与专注 | 自定义应用主题、窗口材质（纯色 / 亚克力 / Mica / Mica Alt）、圆角、字体、**标题加粗** 与 **边缘吸附**；支持 **收起面板**、**自动收起**、**锁定面板** 与 **始终置顶** |
 | 双击隐藏桌面 | 在 **设置 → 通用 → 桌面操作** 开启后，双击桌面空白处隐藏所有图标与面板，再次双击恢复 |
 | 备份与恢复 | 支持自动或手动备份设置与面板布局，支持导出副本、从历史记录恢复以及 **撤销本次恢复** |
 | Agent 与命令行 | 支持通过内置 CLI 让外部 AI Agent 查看布局、预览整理方案并安全执行，或用脚本自动管理面板与备份 |

@@ -12,7 +12,7 @@ Desktop panels · Automatic classification · Folder panels · Everything search
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-2EA44F?style=flat-square&labelColor=374151)](LICENSE)
 [![CI status](https://img.shields.io/github/actions/workflow/status/Yuch3nE/luciddesk/build.yml?style=flat-square&label=CI&labelColor=374151)](https://github.com/Yuch3nE/luciddesk/actions/workflows/build.yml)
-[![Version: 0.28.3](https://img.shields.io/badge/Version-0.28.3-8250DF?style=flat-square&labelColor=374151)](CHANGELOG.en.md)
+[![Version: 0.28.6](https://img.shields.io/badge/Version-0.28.6-8250DF?style=flat-square&labelColor=374151)](CHANGELOG.en.md)
 [![Windows: 10 / 11](https://img.shields.io/badge/Windows-10%20%2F%2011-0078D4?style=flat-square&labelColor=374151)](#compatibility)
 [![Arch: x64](https://img.shields.io/badge/Arch-x64-64748B?style=flat-square&labelColor=374151)](docs/portable.md)
 
@@ -28,7 +28,7 @@ LucidDesk is a free, open-source, native desktop organizer for Windows. Group de
 
 [Get started](#getting-started) · [Features](#features) · [Screenshots](#screenshots) · [Upgrading](#upgrading-and-backups) · [FAQ](#troubleshooting)
 
-> **0.28.3** brings together changes since 0.25.3, including automatic desktop classification, Organize now, in-app updates, unified error reporting, and a fix for leftover selections when right-clicking another panel. See the [changelog](CHANGELOG.en.md#0283--2026-12-01).
+> **0.28.6** brings together changes since 0.25.3, including automatic desktop classification, Organize now, in-app updates, unified error reporting, independent bold title toggles, and unified borders, corners, Mica/Mica Alt rendering, and animations across panels and dialogs. See the [changelog](CHANGELOG.en.md#0286--2026-12-01).
 
 <a id="getting-started"></a>
 
@@ -62,7 +62,7 @@ See the [user manual](docs/usage.en.md) for everyday workflows, and the [online 
 | Per-panel views | Choose **Icons and names**, **Icons only** (Small / Medium / Large), or **List** view independently for every desktop or folder panel |
 | Folder panels | Browse folders and subfolders directly on the desktop, with optional **Colored folder icon** headers and automatic refresh when files change |
 | Search and preview | Search local files with Everything and press Space to preview any selected file |
-| Appearance and focus | Customize app theme, window material (Solid color / Acrylic / Mica / Mica Alt), corner rounding, fonts, and **Edge snapping**; **Collapse panel**, enable **Auto-collapse**, **Lock panel**, or pin **Always on top** |
+| Appearance and focus | Customize app theme, window material (Solid color / Acrylic / Mica / Mica Alt), corner rounding, fonts, **Bold titles**, and **Edge snapping**; **Collapse panel**, enable **Auto-collapse**, **Lock panel**, or pin **Always on top** |
 | Double-click to hide | Enable under **Settings → General → Desktop gestures**, then double-click empty desktop space to hide or restore icons and panels |
 | Backup and restore | Back up settings and panel layouts automatically or manually, export copies, restore from history, and **Undo this restore** |
 | Agents and CLI | Let an external AI agent inspect your workspace, preview organization or layout changes, and apply them safely—or automate panels and backups from scripts |
