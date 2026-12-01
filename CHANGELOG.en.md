@@ -8,26 +8,25 @@ Exit the app before upgrading a portable installation and keep its `data` folder
 
 ## 0.28.8 · 2026-12-02
 
-Changes since **0.28.6** cover Everything search, file previews, the optional system monitor plugin, and CLI and Agent automation.
+Updates since **0.28.6**, focusing on streamlined Everything search and file preview integration, refined system monitor charts, and improved CLI and Agent automation.
 
 ### Everything search and file previews
 
-- Search uses a running Everything IPC instance, including named instances in Everything 1.5a. If IPC is unavailable, LucidDesk prompts you to start Everything and enable IPC while preserving the saved search setting.
-- File previews use the selected PowerToys Peek or QuickLook service after you start it. LucidDesk shows recovery instructions when the service is unavailable. Upgrading preserves the search and preview toggles, preview provider, and shortcut. Existing executable path settings are ignored.
-- Fix a QuickLook failure where the app stays running but its preview pipe stops responding. Status checks now avoid connecting to the pipe, and preview requests have a write timeout. Improve how recent versions of PowerToys Peek receive desktop and file preview requests.
-- Settings pauses background status checks while hidden or minimized and refreshes them immediately when restored. Routine checks run less often, and scanning windows costs less when Everything is offline.
+- Simplify external integrations to connect directly to running Everything (including Everything 1.5a named instances), PowerToys Peek, and QuickLook services—manual executable path setup is no longer needed. When a service is offline, LucidDesk shows clear recovery guidance while preserving your saved toggles. Upgrading keeps existing search/preview toggles, provider choice, and shortcuts, and safely ignores legacy path settings.
+- Fix hangs when QuickLook is running but its preview pipe stops responding: status checks no longer connect to the pipe, and preview requests now enforce a write timeout. Improve how recent versions of PowerToys Peek handle desktop and file preview requests.
+- Reduce background overhead in Settings: status checks pause automatically while the window is hidden or minimized, refresh immediately upon restore, and poll less frequently with lower overhead when Everything is not running.
 
 ### Optional system monitor plugin
 
-- Update CPU, GPU, and memory gauges and network and disk throughput charts. Improve value placement, distinguish read/write and upload/download curves, and handle gaps in sampling.
-- Improve retries for temporarily unavailable Windows performance counters and reduce redundant device list updates.
+- Refine CPU, GPU, and memory gauges along with network and disk throughput charts for cleaner value layout, clearer read/write and upload/download distinction, and better handling of sampling gaps.
+- Improve retry behavior when Windows performance counters are temporarily unavailable and cut redundant device list updates.
 
 ### CLI and Agent
 
-- Register a dedicated MSIX app execution alias for `luciddesk-cli.exe` (default `luciddesk-cli.exe`, customizable via `-CliAlias`, hidden from the Start menu) so installed MSIX builds can be invoked from any directory with a stable alias across updates.
-- Trim redundant fields from `help ... --json` and tighten Agent-facing wording: keep `output_contract` on the `help --json` overview (linking back via `overview_help_args` on groups and leaf commands) and emit `command_details` only on resource groups, reducing leaf help size by ~40% on average.
-- Add async feedback (`pending` / `FONT_DISCOVERY_FAILED`) and `next_step` guidance for `font list`, expand `verify_state` targets for `pane.snap`, `item.release`, `pane.arrange`, `tab.*`, and receipt lookups, keep `--json` input error messages clean (with targeted `Help:` lines in plain-text errors), and reject out-of-range `f32` values in geometry, item position, and folder column width payloads.
-- Refine the bundled `luciddesk-control` Skill, add `references/cli-launch.md` (MSIX alias discovery, windowless invocation, and error-code diagnostics) plus minimal plan/receipt JSON skeletons, and align settings paths across the app, CLI, docs, and website to **Settings → General → Automation** (**Allow CLI and Agent control**).
+- Register a dedicated MSIX app execution alias (`luciddesk-cli.exe` by default, hidden from the Start menu) so installed MSIX builds can be invoked from any directory and remain stable across updates.
+- Streamline hierarchical `help ... --json` output and tighten Agent-facing wording, reducing leaf-command help size by ~40% on average to lower Agent context overhead.
+- Improve automation feedback and input validation: add async discovery status and retry guidance for `font list`, expand post-action verification targets across panel, tab, and receipt commands, keep `--json` error messages clean (with targeted `Help:` hints in plain text), and reject out-of-range numeric values in geometry, position, and column-width payloads.
+- Reorganize the bundled `luciddesk-control` Skill with MSIX launch, windowless invocation, error-code troubleshooting, and minimal plan/receipt JSON skeletons; align settings paths across the app, CLI, docs, and website to **Settings → General → Automation** (**Allow CLI and Agent control**).
 
 ## 0.28.6 · 2026-12-01
 

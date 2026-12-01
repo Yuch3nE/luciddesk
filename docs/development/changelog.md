@@ -10,22 +10,22 @@
 
 ### 搜索与文件预览
 
-- 设置页使用 `wake::Wake` 接收 `availability::Probe` 异步结果，移除常驻 250 ms 轮询。仅在对应页面可见时保持 10 秒探测间隔，恢复可见时立即刷新。Everything 命名实例探测直接比较窗口类名的 UTF-16 前缀，遍历窗口时无需创建 `String`。
-- Everything 以 IPC 窗口为运行依据。Peek 验证当前会话中的后台服务，桌面预览走 Shell 选区交接，文件夹和搜索结果沿用文件路径预览。移除安装扫描、独立启动入口和三个可执行文件路径配置，旧 TOML 的未知字段继续保留并忽略。CLI 验收和配置回归测试覆盖服务状态、保留开关与预览快捷键。
-- QuickLook 结合会话内互斥量和 `WaitNamedPipeW` 区分进程未运行、服务不可用与管道忙。预览请求校验服务端会话，采用有界重叠写入，并在取消后等待 I/O 完成。测试覆盖管道忙、写入超时与 Shell 虚拟项目的预览消息编码。
+- 设置页改为通过 `wake::Wake` 接收 `availability::Probe` 异步结果，移除常驻 250ms 轮询；仅在对应页面可见时维持 10 秒探测间隔，窗口恢复可见时立即刷新。Everything 命名实例探测直接按 UTF-16 前缀匹配窗口类名，遍历顶层窗口时不再分配 `String`。
+- 搜索与预览收敛为仅依赖后台服务状态：Everything 以 IPC 窗口为准，Peek 验证当前会话后台服务（桌面预览走 Shell 选区交接，文件夹与搜索结果沿用文件路径预览）。移除安装路径扫描、独立启动入口及 3 项可执行文件路径配置，旧 TOML 中的未知字段继续保留并忽略；CLI 验收与配置回归测试覆盖服务状态校验、保留开关与预览快捷键。
+- QuickLook 结合会话内互斥量与 `WaitNamedPipeW` 区分进程未运行、服务不可用与管道忙；预览请求校验服务端会话、采用有界重叠写入并在取消后等待 I/O 完成。单元测试覆盖管道忙、写入超时与 Shell 虚拟项目的预览消息编码。
 
 ### 可选系统监控插件
 
-- 系统监控绘制复用有界画刷及线条样式缓存。吞吐历史使用单调曲线，按采样间断分段绘制，避免平滑曲线在突变处超出数据范围。新增空值、主题配色、仪表及吞吐图表渲染回归。
-- Windows 性能计数器重试仅补齐缺失的计数器，保留可用查询。宿主在初次采样或监控数据变更时同步设备状态。
+- 系统监控绘制复用有界画刷与线条样式缓存；吞吐历史改用单调曲线并按采样间断分段绘制，避免平滑曲线在突变处越界。新增空值、主题配色、仪表与吞吐图表渲染回归测试。
+- Windows 性能计数器重试改为仅补齐缺失计数器，保留既有可用查询；宿主改为仅在初次采样或监控数据变化时同步设备列表。
 
 ### CLI、Skill 与打包校验
 
-- `tools/package-msix.ps1` 在 `AppxManifest.xml` 中新增 `LucidDeskCli` 应用项（`AppListEntry="none"`）与 `uap5:AppExecutionAlias`（参数 `-CliAlias` 默认 `luciddesk-cli.exe`，正则限制扩展名与字符集），`docs/msix.md` 补充 Win10/Win11 无窗口别名实机验收项。
-- `cli/src/help.rs` 收敛帮助 JSON：`output_contract` 仅在总览返回（组与叶命令附 `overview_help_args`），`command_details` 仅在资源组返回，并将 `request.get` 提示与 `--id` 约束精准归属，全部 68 个帮助主题总输出由 340.0 KB 降至 195.2 KB（-42.6%）；`cli/src/shortcuts.rs` 抽取单一 `FLAGS` 表消除与 `help.rs` 的重复维护。
-- `cli/src/feedback.rs` 与 `cli/src/next_step.rs` 补齐 `font.list` 的 `pending` / `FONT_DISCOVERY_FAILED` 状态分类、`pane.snap`/`item.release`/`pane.arrange`/`tab.*` 与回执查询的 `verify_state` 目标、`wait_and_preview` 的 `retry_after_ms` 以及 `wait_for_idle` 对服务端间隔的读取；`cli/src/main.rs` 与 `cli/src/diagnostics.rs` 分离 `--json` 纯净错误消息与纯文本针对性 `Help:` 行。
+- `tools/package-msix.ps1` 在 `AppxManifest.xml` 中新增 `LucidDeskCli` 应用项（`AppListEntry="none"`）与 `uap5:AppExecutionAlias`（参数 `-CliAlias` 默认 `luciddesk-cli.exe`，正则校验扩展名与字符集）；`docs/msix.md` 补充 Win10/Win11 无窗口别名实机验收项。
+- `cli/src/help.rs` 收敛帮助 JSON：`output_contract` 仅在总览返回（组与叶命令通过 `overview_help_args` 指向），`command_details` 仅在资源组返回，并将 `request.get` 提示与 `--id` 约束精准归属，全部 68 个帮助主题总输出由 340.0 KB 降至 195.2 KB（-42.6%）；`cli/src/shortcuts.rs` 抽取单一 `FLAGS` 表消除与 `help.rs` 的重复维护。
+- `cli/src/feedback.rs` 与 `cli/src/next_step.rs` 补齐 `font.list` 的 `pending` / `FONT_DISCOVERY_FAILED` 状态分类、`pane.snap` / `item.release` / `pane.arrange` / `tab.*` 与回执查询的 `verify_state` 目标、`wait_and_preview` 的 `retry_after_ms` 以及 `wait_for_idle` 对服务端间隔的读取；`cli/src/main.rs` 与 `cli/src/diagnostics.rs` 分离 `--json` 纯净错误消息与纯文本针对性 `Help:` 提示。
 - `crates/luciddesk-api/src/plan.rs` 为 `Geometry`、`Position` 与 `FolderUpdate.column_widths` 增加有限 `f32` 反序列化校验；`cli/Cargo.toml` 与 `crates/luciddesk-api/Cargo.toml` 继承 `[workspace.lints]`。
-- 优化 `skills/luciddesk-control/` 全套文档并新增 `references/cli-launch.md`、测试调用器 `tools/validation/support/invoke-cli.ps1`；`cli/src/skill.rs` 单测与 `tools/validation/test-agent-package.ps1`（`Compare-Object -CaseSensitive`）补齐源码、打包目录、`build.json` 与内嵌 Skill 的双向集合校验；同步 `installer/LucidDesk.iss`、`docs/` 与官网帮助页。
+- 优化 `skills/luciddesk-control/` 全套文档并新增 `references/cli-launch.md` 与测试调用器 `tools/validation/support/invoke-cli.ps1`；`cli/src/skill.rs` 单测与 `tools/validation/test-agent-package.ps1`（`Compare-Object -CaseSensitive`）补齐源码、打包目录、`build.json` 与内嵌 Skill 的双向集合校验，并同步更新 `installer/LucidDesk.iss`、`docs/` 与官网帮助页。
 
 ## 0.28.6 · 2026-12-01
 
