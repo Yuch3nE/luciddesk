@@ -6,43 +6,15 @@
 
 ## 0.28.9 · 2026-12-02
 
+汇总自正式版 **0.25.3** 以来的维护变更。
+
 ### 应用内更新与发布
 
 - 应用和独立更新器通过 GitHub Releases API 按版本及包型定位附件，读取同一发行版的 `.sha256`，核对文件名、大小和 SHA-256。API 提供附件摘要时也会核对。保留下载进度、失败重试与安装确认流程。
-- 发布 CI 在上传前逐个检查发行包与对应的 `.sha256`。应用和 CI 移除旧的 RSA 更新签名及 `update.json` 流程。回归覆盖缺失、错误和不匹配的校验文件，并实际下载和校验了 `v0.28.8` 的三种正式附件。详见[应用内更新校验](build.md#应用内更新校验)。
-
-## 0.28.8 · 2026-12-02
-
-汇总自上一正式 Release **0.28.6** 以来的维护变更。
-
-### 搜索与文件预览
-
-- 设置页改为通过 `wake::Wake` 接收 `availability::Probe` 异步结果，移除常驻 250ms 轮询；仅在对应页面可见时维持 10 秒探测间隔，窗口恢复可见时立即刷新。Everything 命名实例探测直接按 UTF-16 前缀匹配窗口类名，遍历顶层窗口时不再分配 `String`。
-- 搜索与预览收敛为仅依赖后台服务状态：Everything 以 IPC 窗口为准，Peek 验证当前会话后台服务（桌面预览走 Shell 选区交接，文件夹与搜索结果沿用文件路径预览）。移除安装路径扫描、独立启动入口及 3 项可执行文件路径配置，旧 TOML 中的未知字段继续保留并忽略；CLI 验收与配置回归测试覆盖服务状态校验、保留开关与预览快捷键。
-- QuickLook 结合会话内互斥量与 `WaitNamedPipeW` 区分进程未运行、服务不可用与管道忙；预览请求校验服务端会话、采用有界重叠写入并在取消后等待 I/O 完成。单元测试覆盖管道忙、写入超时与 Shell 虚拟项目的预览消息编码。
-
-### 可选系统监控插件
-
-- 系统监控绘制复用有界画刷与线条样式缓存；吞吐历史改用单调曲线并按采样间断分段绘制，避免平滑曲线在突变处越界。新增空值、主题配色、仪表与吞吐图表渲染回归测试。
-- Windows 性能计数器重试改为仅补齐缺失计数器，保留既有可用查询；宿主改为仅在初次采样或监控数据变化时同步设备列表。
-
-### CLI、Skill 与打包校验
-
-- `tools/package-msix.ps1` 在 `AppxManifest.xml` 中新增 `LucidDeskCli` 应用项（`AppListEntry="none"`）与 `uap5:AppExecutionAlias`（参数 `-CliAlias` 默认 `luciddesk-cli.exe`，正则校验扩展名与字符集）；`docs/msix.md` 补充 Win10/Win11 无窗口别名实机验收项。
-- `cli/src/help.rs` 收敛帮助 JSON：`output_contract` 仅在总览返回（组与叶命令通过 `overview_help_args` 指向），`command_details` 仅在资源组返回，并将 `request.get` 提示与 `--id` 约束精准归属，全部 68 个帮助主题总输出由 340.0 KB 降至 195.2 KB（-42.6%）；`cli/src/shortcuts.rs` 抽取单一 `FLAGS` 表消除与 `help.rs` 的重复维护。
-- `cli/src/feedback.rs` 与 `cli/src/next_step.rs` 补齐 `font.list` 的 `pending` / `FONT_DISCOVERY_FAILED` 状态分类、`pane.snap` / `item.release` / `pane.arrange` / `tab.*` 与回执查询的 `verify_state` 目标、`wait_and_preview` 的 `retry_after_ms` 以及 `wait_for_idle` 对服务端间隔的读取；`cli/src/main.rs` 与 `cli/src/diagnostics.rs` 分离 `--json` 纯净错误消息与纯文本针对性 `Help:` 提示。
-- `crates/luciddesk-api/src/plan.rs` 为 `Geometry`、`Position` 与 `FolderUpdate.column_widths` 增加有限 `f32` 反序列化校验；`cli/Cargo.toml` 与 `crates/luciddesk-api/Cargo.toml` 继承 `[workspace.lints]`。
-- 优化 `skills/luciddesk-control/` 全套文档并新增 `references/cli-launch.md` 与测试调用器 `tools/validation/support/invoke-cli.ps1`；`cli/src/skill.rs` 单测与 `tools/validation/test-agent-package.ps1`（`Compare-Object -CaseSensitive`）补齐源码、打包目录、`build.json` 与内嵌 Skill 的双向集合校验，并同步更新 `installer/LucidDesk.iss`、`docs/` 与官网帮助页。
-
-## 0.28.6 · 2026-12-01
-
-汇总自上一正式 Release **0.25.3** 以来的维护变更。
-
-### 更新与安装
-
-- 应用内更新验证签名清单和发行包，由独立更新器执行安装。应用通过状态文件和确认文件接收进度并协调取消和安装，状态写入会重试 Windows 文件共享冲突。更新器按进程查找托盘窗口，等待主程序和监控子进程退出，并在安装成功后启动新版主程序。签名配置见[0.28.6 构建说明](https://github.com/Yuch3nE/luciddesk/blob/v0.28.6/docs/development/build.md#应用内更新签名)。
+- 发布 CI 在上传前逐个检查发行包与对应的 `.sha256`。应用和 CI 移除旧的 RSA 更新签名及 `update.json` 流程。回归覆盖缺失、错误和不匹配的校验文件，并在撤下旧发行版前实际下载和校验了 `v0.28.8` 的三种正式附件。详见[应用内更新校验](build.md#应用内更新校验)。
+- 由独立更新器执行安装。应用通过状态文件和确认文件接收进度并协调取消和安装，状态写入会重试 Windows 文件共享冲突。更新器按进程查找托盘窗口，等待主程序和监控子进程退出，并在安装成功后启动新版主程序。
 - ZIP 更新检查归档路径和替换目标，统一旧清单路径分隔符，记录替换进度，并将新版不再随包分发的文件纳入备份和回滚。应用启动时可识别未完成的更新。隔离测试覆盖普通 ZIP、便携 ZIP 和当前用户 Setup，验证了新版启动及测试数据保留。Setup 默认勾选创建桌面快捷方式。
-- 更新控制器区分手动检查和自动检查退避，重新启用自动检查时立即安排检查。签名清单失败时保留检测到的版本和发布页入口，并在 20 分钟后重试。
+- 更新控制器区分手动检查和自动检查退避，重新启用自动检查时立即安排检查。发行包或校验文件检查失败时保留检测到的版本和发布页入口，并在 20 分钟后重试。
 
 ### 错误报告与诊断
 
@@ -59,6 +31,12 @@
 - 右键菜单在延后打开前复用面板选区切换逻辑。回归覆盖跨面板右键时清除旧选区、保留当前面板多选，以及同面板连续右键。
 - 原生对话框、更新对话框、设置控件和弹出菜单共享 `control_style` 配色、圆角（`WINDOW_RADIUS` / `CARD_RADIUS`）与 1px 顶部受光细边（`panel_border_gradient`）；弹窗统一使用 `DWMWCP_ROUND` 与 `motion::DialogMotion` 延迟计时动画（首帧绘制后再启动淡入/淡出），`paint_card` 改为仅对四角与边缘计算 SDF，更新器通过 `Appearance` JSON 同步材质和字体。补齐 Explorer 窗口归属校验、剪贴板操作和菜单回调生命周期，修复经典回退菜单明暗适配和内联重命名交互。
 
+### 搜索与文件预览
+
+- 设置页改为通过 `wake::Wake` 接收 `availability::Probe` 异步结果，移除常驻 250ms 轮询；仅在对应页面可见时维持 10 秒探测间隔，窗口恢复可见时立即刷新。Everything 命名实例探测直接按 UTF-16 前缀匹配窗口类名，遍历顶层窗口时不再分配 `String`。
+- 搜索与预览收敛为仅依赖后台服务状态：Everything 以 IPC 窗口为准，Peek 验证当前会话后台服务（桌面预览走 Shell 选区交接，文件夹与搜索结果沿用文件路径预览）。移除安装路径扫描、独立启动入口及 3 项可执行文件路径配置，旧 TOML 中的未知字段继续保留并忽略；CLI 验收与配置回归测试覆盖服务状态校验、保留开关与预览快捷键。
+- QuickLook 结合会话内互斥量与 `WaitNamedPipeW` 区分进程未运行、服务不可用与管道忙；预览请求校验服务端会话、采用有界重叠写入并在取消后等待 I/O 完成。单元测试覆盖管道忙、写入超时与 Shell 虚拟项目的预览消息编码。
+
 ### 渲染与性能
 
 - 面板、搜索、菜单、一键整理窗口和设置页统一边框、分隔线、圆角收敛、字体及悬停样式，标签页增加滑动指示条并限制连续切换时的宽度跳变。普通面板与文件夹面板新增独立的标题加粗标志（`pane_title_bold` / `folder_title_bold`）并在 `Renderer::layout_title` 按字重缓存布局；文件夹面板新增标题彩色图标开关，移除标题栏导航图标的垂直视觉偏移（`optical_y`），渲染测试按按钮边界与目标离屏画布逐像素比对。
@@ -68,12 +46,22 @@
 - 设置页按需刷新偏好和插件文档，材质特效按系统通知更新缓存。Direct2D 绘制复用画刷与文字布局，选区改用矢量绘制，复用可见项列表并限制每帧图标上传。增加绘制热路径与动画节拍基准。
 - Everything 查询按请求大小预分配缓冲区，结果页内复用 UTF-16 路径缓冲区，错误文案延迟到出错时查找。两组各含 200 条路径的模拟响应中，解析器的分配与重分配次数从 801 降到 602–603 次，解析输出一致。
 
-### CLI、构建与文档
+### 可选系统监控插件
 
+- 系统监控绘制复用有界画刷与线条样式缓存；吞吐历史改用单调曲线并按采样间断分段绘制，避免平滑曲线在突变处越界。新增空值、主题配色、仪表与吞吐图表渲染回归测试。
+- Windows 性能计数器重试改为仅补齐缺失计数器，保留既有可用查询；宿主改为仅在初次采样或监控数据变化时同步设备列表。
+
+### CLI、Skill 与打包校验
+
+- `tools/package-msix.ps1` 在 `AppxManifest.xml` 中新增 `LucidDeskCli` 应用项（`AppListEntry="none"`）与 `uap5:AppExecutionAlias`（参数 `-CliAlias` 默认 `luciddesk-cli.exe`，正则校验扩展名与字符集）；`docs/msix.md` 补充 Win10/Win11 无窗口别名实机验收项。
+- `cli/src/help.rs` 收敛帮助 JSON：`output_contract` 仅在总览返回（组与叶命令通过 `overview_help_args` 指向），`command_details` 仅在资源组返回，并将 `request.get` 提示与 `--id` 约束精准归属，全部 68 个帮助主题总输出由 340.0 KB 降至 195.2 KB（-42.6%）；`cli/src/shortcuts.rs` 抽取单一 `FLAGS` 表消除与 `help.rs` 的重复维护。
+- `cli/src/feedback.rs` 与 `cli/src/next_step.rs` 补齐 `font.list` 的 `pending` / `FONT_DISCOVERY_FAILED` 状态分类、`pane.snap` / `item.release` / `pane.arrange` / `tab.*` 与回执查询的 `verify_state` 目标、`wait_and_preview` 的 `retry_after_ms` 以及 `wait_for_idle` 对服务端间隔的读取；`cli/src/main.rs` 与 `cli/src/diagnostics.rs` 分离 `--json` 纯净错误消息与纯文本针对性 `Help:` 提示。
+- `crates/luciddesk-api/src/plan.rs` 为 `Geometry`、`Position` 与 `FolderUpdate.column_widths` 增加有限 `f32` 反序列化校验；`cli/Cargo.toml` 与 `crates/luciddesk-api/Cargo.toml` 继承 `[workspace.lints]`。
+- 优化 `skills/luciddesk-control/` 全套文档并新增 `references/cli-launch.md` 与测试调用器 `tools/validation/support/invoke-cli.ps1`；`cli/src/skill.rs` 单测与 `tools/validation/test-agent-package.ps1`（`Compare-Object -CaseSensitive`）补齐源码、打包目录、`build.json` 与内嵌 Skill 的双向集合校验，并同步更新 `installer/LucidDesk.iss`、`docs/` 与官网帮助页。
 - CLI 新增只读桌面整理预览与文件夹分页查询，按查询范围构建响应并减少内容高度重复测量。新增结构化反馈（`data.cli.phase`、`outcome` 和 `issue`）及纯文本错误的 `Phase` 和 `Outcome`，并扩展 `help` 结构化示例、`skill show --file` 离线读取和 `next_step` 恢复指引。
 - 修复文件夹导航或刷新时返回完整列表超出 `MAX_FRAME`、首次 `plan.preview` 前未分配 `item_ids` 导致排序差异，以及 `SORT_METADATA_PENDING` 轮询超时丢失原始 `pending_preview` 续查计划的问题。
 - CLI 批量合并标签时保存目标窗口的物理位置和展开尺寸，供同一计划后续切换使用。回归覆盖锁定目标窗口以及同一计划先设置几何再合并的场景。
-- Win32 绑定迁移至 `windows-bindgen 0.100.0`，固定 Rust `1.100.1` 构建工具链并更新数据库、签名更新和系统监控相关依赖。隔离 Windows 测试夹具。系统监控插件在可访问 Windows 性能计数器的环境中通过 31 项测试，包含 GPU 原生计数器和 35 秒采样测试。
+- Win32 绑定迁移至 `windows-bindgen 0.100.0`，固定 Rust `1.100.1` 构建工具链并更新数据库、更新器和系统监控相关依赖。隔离 Windows 测试夹具。系统监控插件在可访问 Windows 性能计数器的环境中通过 31 项测试，包含 GPU 原生计数器和 35 秒采样测试。
 - 润色全部 7 种界面语言并补齐翻译，同步更新中英文用户手册、CLI 文档和内嵌 Agent Skill。
 
 ## 0.25.3 · 2026-10-31

@@ -8,36 +8,15 @@ Exit the app before upgrading a portable installation and keep its `data` folder
 
 ## 0.28.9 · 2026-12-02
 
+This release combines all changes since **0.25.3**, including in-app updates, desktop organization, panel refinements, search and previews, System Monitor, CLI automation, and diagnostics.
+
 ### In-app updates
 
-- EXE, standard ZIP, and portable ZIP builds can now download updates from **Settings → About**. LucidDesk downloads the matching package from the official GitHub release, checks it against the published SHA-256 file, and waits for your confirmation before installing and restarting.
+- Choose **View update** in **Settings → About** to read release notes organized into headings and lists. The same dialog shows download, verification, and ZIP extraction progress while preserving the notes’ wrapping and scroll position. You can cancel during any of these stages. LucidDesk downloads the matching package from the official GitHub release and checks it against the published SHA-256 file. After verification, choose **Install and restart**.
+- Updates for the EXE installer, standard ZIP, and portable ZIP run in place and reopen the new LucidDesk version automatically. The updater waits for LucidDesk and System Monitor to exit. Setup keeps the original installation scope, while ZIP updates preserve user data (including the portable `data` folder) and remove bundled files dropped in the new release. Failed installs can be retried, and ZIP updates roll back on failure and provide recovery instructions if interrupted.
+- Automatic checks start shortly after startup and run hourly. Turning them back on schedules a check immediately. If the release files needed for an update cannot be fetched or verified, About still shows the new version, with a retry and a link to the release page. Checks retry sooner when temporarily offline, and downloads support more proxy formats and show a dedicated timeout message.
+- The About page reorganizes version information, update status, desktop connection, and system details and groups the website, project page, changelog, and issue tracker in a resources section.
 - To upgrade from 0.28.8 or earlier, download the matching package from the release page once. After installing 0.28.9, you can download future updates in the app.
-
-## 0.28.8 · 2026-12-02
-
-Updates since **0.28.6**, focusing on streamlined Everything search and file preview integration, refined system monitor charts, and improved CLI and Agent automation.
-
-### Everything search and file previews
-
-- Simplify external integrations to connect directly to running Everything (including Everything 1.5a named instances), PowerToys Peek, and QuickLook services—manual executable path setup is no longer needed. When a service is offline, LucidDesk shows clear recovery guidance while preserving your saved toggles. Upgrading keeps existing search/preview toggles, provider choice, and shortcuts, and safely ignores legacy path settings.
-- Fix hangs when QuickLook is running but its preview pipe stops responding: status checks no longer connect to the pipe, and preview requests now enforce a write timeout. Improve how recent versions of PowerToys Peek handle desktop and file preview requests.
-- Reduce background overhead in Settings: status checks pause automatically while the window is hidden or minimized, refresh immediately upon restore, and poll less frequently with lower overhead when Everything is not running.
-
-### Optional system monitor plugin
-
-- Refine CPU, GPU, and memory gauges along with network and disk throughput charts for cleaner value layout, clearer read/write and upload/download distinction, and better handling of sampling gaps.
-- Improve retry behavior when Windows performance counters are temporarily unavailable and cut redundant device list updates.
-
-### CLI and Agent
-
-- Register a dedicated MSIX app execution alias (`luciddesk-cli.exe` by default, hidden from the Start menu) so installed MSIX builds can be invoked from any directory and remain stable across updates.
-- Streamline hierarchical `help ... --json` output and tighten Agent-facing wording, reducing leaf-command help size by ~40% on average to lower Agent context overhead.
-- Improve automation feedback and input validation: add async discovery status and retry guidance for `font list`, expand post-action verification targets across panel, tab, and receipt commands, keep `--json` error messages clean (with targeted `Help:` hints in plain text), and reject out-of-range numeric values in geometry, position, and column-width payloads.
-- Reorganize the bundled `luciddesk-control` Skill with MSIX launch, windowless invocation, error-code troubleshooting, and minimal plan/receipt JSON skeletons; align settings paths across the app, CLI, docs, and website to **Settings → General → Automation** (**Allow CLI and Agent control**).
-
-## 0.28.6 · 2026-12-01
-
-All updates since the previous official release, **0.25.3**. This release introduces automatic desktop classification and Organize now, in-app updates, and unified error diagnostics, while unifying panel, dialog, and Mica/Mica Alt visuals and motion, refining interface text across all seven languages, and upgrading CLI automation and recovery guidance.
 
 ### Desktop organization and drag and drop
 
@@ -46,12 +25,11 @@ All updates since the previous official release, **0.25.3**. This release introd
 - Support dragging files from desktop panels into Windows Terminal and other external applications—thanks to @tohsakarat ([PR #7](https://github.com/Yuch3nE/luciddesk/pull/7)). Preserve drop positions when dragging an icon over an external window and back into a panel.
 - Improve panel stacking when `Win + D` shows or restores the desktop, fixing cases where panels disappear and a first-use flash on Windows 10. Locking a panel fixes its position, size, and name while keeping icon grouping, sorting, and tab switching active.
 
-### In-app updates
+### Everything search and file previews
 
-- Choose **View update** in **Settings → About** to read release notes organized into headings and lists. The same dialog shows download, verification, and ZIP extraction progress while preserving the notes’ wrapping and scroll position. You can cancel during any of these stages. Before installation, LucidDesk verifies the update manifest’s signature and checks that the downloaded package matches the manifest. Once both checks pass, you can choose **Install and restart**.
-- Updates for the EXE installer, standard ZIP, and portable ZIP run in place and reopen the new LucidDesk version automatically. The updater waits for LucidDesk and System Monitor to exit. Setup keeps the original installation scope, while ZIP updates preserve user data (including the portable `data` folder) and remove bundled files dropped in the new release. Failed installs can be retried, and ZIP updates roll back on failure and provide recovery instructions if interrupted.
-- Automatic checks start shortly after startup and run hourly. Turning them back on schedules a check immediately. If the signed manifest cannot be fetched or verified, About still shows the new version, with a retry and a link to the release page. Checks retry sooner when temporarily offline, and downloads support more proxy formats and show a dedicated timeout message.
-- The About page reorganizes version information, update status, desktop connection, and system details and groups the website, project page, changelog, and issue tracker in a resources section.
+- Simplify external integrations to connect directly to running Everything (including Everything 1.5a named instances), PowerToys Peek, and QuickLook services—manual executable path setup is no longer needed. When a service is offline, LucidDesk shows clear recovery guidance while preserving your saved toggles. Upgrading keeps existing search/preview toggles, provider choice, and shortcuts, and safely ignores legacy path settings.
+- Fix hangs when QuickLook is running but its preview pipe stops responding: status checks no longer connect to the pipe, and preview requests now enforce a write timeout. Improve how recent versions of PowerToys Peek handle desktop and file preview requests.
+- Reduce background overhead in Settings: status checks pause automatically while the window is hidden or minimized, refresh immediately upon restore, and poll less frequently with lower overhead when Everything is not running.
 
 ### Error reporting and diagnostics
 
@@ -75,17 +53,26 @@ All updates since the previous official release, **0.25.3**. This release introd
 - Prioritize icons and thumbnails near the visible viewport in folder panels and share caches across panels, improving scrolling, cross-DPI display transitions, and hidden-panel restoration while lowering graphics memory usage when hidden.
 - Reduce redundant preference reads in Settings, dialog rounded-card pixel work, text rendering work in panels and search, and temporary allocations when parsing large Everything result pages; upload panel icons in batches for smoother fast scrolling.
 
+### Optional system monitor plugin
+
+- Refine CPU, GPU, and memory gauges along with network and disk throughput charts for cleaner value layout, clearer read/write and upload/download distinction, and better handling of sampling gaps.
+- Improve retry behavior when Windows performance counters are temporarily unavailable and cut redundant device list updates.
+
 ### CLI and Agent
 
 - Add read-only desktop organization previews and paginated folder queries; add structured `data.cli` phase and outcome reporting across previews, submissions, receipts, and read/error responses (with matching phase and outcome lines in plain-text errors), and expand `data.next_step` recovery actions while preserving the original request and continuation plan on timeouts.
 - Add structured command templates in `help RESOURCE COMMAND --json`, support `skill show --file <path>` for reading individual bundled Skill files offline, and update the [CLI guide](docs/cli.md) and companion Agent Skill instructions.
 - Build panel and item responses scoped to the requested query and cut redundant panel height measurements for faster automation. Preserve the destination window’s position, size, and lock state when a single plan merges tab groups and selects a newly joined tab, and fix oversized folder refresh/navigation replies, first-time sort diff mismatches caused by unallocated item IDs, and lost continuation context when polling pending sort metadata times out.
+- Register a dedicated MSIX app execution alias (`luciddesk-cli.exe` by default, hidden from the Start menu) so installed MSIX builds can be invoked from any directory and remain stable across updates.
+- Streamline hierarchical `help ... --json` output and tighten Agent-facing wording, reducing leaf-command help size by ~40% on average to lower Agent context overhead.
+- Improve automation feedback and input validation: add async discovery status and retry guidance for `font list`, expand post-action verification targets across panel, tab, and receipt commands, keep `--json` error messages clean (with targeted `Help:` hints in plain text), and reject out-of-range numeric values in geometry, position, and column-width payloads.
+- Reorganize the bundled `luciddesk-control` Skill with MSIX launch, windowless invocation, error-code troubleshooting, and minimal plan/receipt JSON skeletons; align settings paths across the app, CLI, docs, and website to **Settings → General → Automation** (**Allow CLI and Agent control**).
 
 ### Windows integration and maintenance
 
 - Restore **Open with** in the file context menu, keep single-file cut-and-paste working after LucidDesk exits, and improve the reliability of desktop preview, renaming, and context menus.
 - Enable the desktop shortcut option by default in the installer.
-- Migrate Win32 bindings to `windows-bindgen 0.100.0`, build with Rust 1.100.1, and update core dependencies for storage, signed updates, and System Monitor.
+- Migrate Win32 bindings to `windows-bindgen 0.100.0`, build with Rust 1.100.1, and update core dependencies for storage, in-app updates, and System Monitor.
 
 ## 0.25.3 · 2026-10-31
 
