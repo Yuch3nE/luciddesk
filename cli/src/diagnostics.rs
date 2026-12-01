@@ -45,6 +45,14 @@ pub(super) fn error_text(response: &Response) -> String {
                 text.push_str(&format!("{label}: {value}\n"));
             }
         }
+        if data.pointer("/next_step/action").and_then(Value::as_str) == Some("read_help") {
+            if let Some(help_args) = data.pointer("/next_step/args").and_then(Value::as_array) {
+                let words: Vec<_> = help_args.iter().filter_map(Value::as_str).filter(|arg| *arg != "--json").map(single_line).collect();
+                if !words.is_empty() {
+                    text.push_str(&format!("Help: luciddesk-cli {}\n", words.join(" ")));
+                }
+            }
+        }
     }
     text
 }
@@ -83,5 +91,12 @@ mod tests {
         assert!(!text.contains("query_receipt"));
         assert!(!text.contains('\u{1b}'));
         assert_eq!(text.lines().count(), 3);
+
+        let mut invalid = crate::next_step::invalid_input("unknown option --bad");
+        invalid.data.as_mut().unwrap()["next_step"]["args"] = json!(["help", "pane", "snap", "--json"]);
+        let text = error_text(&invalid);
+        assert!(text.contains("INVALID_REQUEST: unknown option --bad\n"));
+        assert!(text.contains("Help: luciddesk-cli help pane snap\n"));
+        assert!(!invalid.error.unwrap().message.contains("Run 'luciddesk-cli help'"));
     }
 }

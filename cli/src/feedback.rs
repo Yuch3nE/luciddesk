@@ -99,7 +99,10 @@ pub(super) fn summarize(
             "startup.get" if text("error").is_some() => {
                 ("failed", Some(("STARTUP_QUERY_FAILED", "/data/error")))
             }
-            "startup.get" if flag("busy") == Some(true) => ("pending", None),
+            "font.list" if text("error").is_some() => {
+                ("failed", Some(("FONT_DISCOVERY_FAILED", "/data/error")))
+            }
+            "startup.get" | "font.list" if flag("busy") == Some(true) => ("pending", None),
             _ => ("read", None),
         }
     };

@@ -63,7 +63,7 @@ impl Snapshot {
     fn respond(&mut self, state: &mut PaneApp, request: &Request) -> Response {
         let fail = |code, message| Response::failure(&request.request_id, code, message);
         if !enabled(&state.store) {
-            return fail("ACCESS_DENIED", "CLI control is disabled. Enable it in Settings > General > Agent & CLI.");
+            return fail("ACCESS_DENIED", "CLI control is disabled. Open Settings > General > Automation and turn on Allow CLI and Agent control.");
         }
         if request.protocol_version != luciddesk_api::VERSION {
             return fail("PROTOCOL_MISMATCH", "supported protocol version is 1");

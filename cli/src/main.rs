@@ -242,7 +242,7 @@ fn main() {
     }
     let wants_json = args.iter().any(|a| a == "--json");
     let (mut response, json) = match parse(args) {
-        Err(error) => (next_step::invalid_input(format!("{error}. Run 'luciddesk-cli help' or 'luciddesk-cli help RESOURCE COMMAND' for usage.")), wants_json),
+        Err(error) => (next_step::invalid_input(error), wants_json),
         Ok(options) => {
             let mut client = None;
             let response = shortcuts::run(&options, |request, timeout| call(&mut client, request, timeout));
@@ -363,6 +363,23 @@ mod tests {
         ] {
             assert!(parse(args(s)).is_err(), "{s}");
         }
+    }
+
+    #[test]
+    fn geometry_shortcut_rejects_overflow_before_connecting() {
+        let cases = [
+            "pane geometry --id 1 --monitor monitor --x 1e40 --y 0 --width 320 --height 240",
+            "item position --id 1 --item-id item --x 1 --y -1e40",
+        ];
+        for command in cases {
+            let error = parse(args(command)).err().expect("overflow must fail locally");
+            assert!(error.contains("outside the finite f32 range"), "{error}");
+        }
+        let input = br#"{"pane_id":"1","monitor_id":"monitor","x":0,"y":0,"width":1e40,"height":240}"#;
+        let error = shortcuts::operation("pane.geometry", None, None, Default::default(), Some(input.to_vec()))
+            .err()
+            .expect("shortcut JSON must also reject overflow");
+        assert!(error.contains("outside the finite f32 range"), "{error}");
     }
 
     #[test]

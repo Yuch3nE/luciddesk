@@ -55,7 +55,11 @@ fn resource_query(operation: &Operation) -> Option<Vec<&str>> {
         Sort { pane_id, .. } | Position { pane_id, .. } | Reorder { pane_id, .. }
         | Assign { pane_id: Some(pane_id), .. } => vec!["item", "list", "--pane", pane_id],
         Update { pane_id, .. } | Geometry { pane_id, .. } | Fit { pane_id, .. }
-        | FolderFit { pane_id, .. } => vec!["pane", "get", "--id", pane_id],
+        | FolderFit { pane_id, .. } | Snap { pane_id, .. } => vec!["pane", "get", "--id", pane_id],
+        Release { .. } => vec!["item", "list", "--unassigned"],
+        Arrange { .. } | TabMerge { .. } | TabSelect { .. } | TabReorder { .. } | TabDetach { .. } => {
+            vec!["workspace", "get"]
+        }
         FolderUpdate { pane_id, .. } => vec!["folder", "get", "--id", pane_id, "--limit", "1"],
         Remove { .. } => vec!["pane", "list"],
         _ => return None,
@@ -81,10 +85,14 @@ fn verification_query<'a>(data: Option<&'a Value>, operation: Option<&'a Operati
             }
         }
         Some("workspace") => {
-            let refs = data["refs"].as_object()?;
-            if refs.len() != 1 { return None; }
-            let id = refs.values().next()?.as_str()?;
-            Some(vec!["pane", "get", "--id", id])
+            let created_pane = data["refs"].as_object()
+                .filter(|refs| refs.len() == 1)
+                .and_then(|refs| refs.values().next())
+                .and_then(Value::as_str);
+            Some(match created_pane {
+                Some(id) => vec!["pane", "get", "--id", id],
+                None => vec!["workspace", "get"],
+            })
         }
         _ => None,
     }
@@ -137,8 +145,6 @@ pub(super) fn attach(response: &mut Response, request: &Request, timeout: Durati
         let mut step = json!({"action":action,"automatic_retry":false,"note":note});
         if let Some(words) = verification_query(data, operation) {
             step["args"] = args(request, timeout, &words);
-        } else if action == "inspect_state" && data.is_some_and(|value| value["scope"] == "workspace") {
-            step["args"] = args(request, timeout, &["workspace", "get"]);
         }
         step
     };
@@ -155,17 +161,24 @@ pub(super) fn attach(response: &mut Response, request: &Request, timeout: Durati
                     _ => None,
                 };
                 match target {
-                    Some((words, field)) => json!({"action":"wait_for_idle","automatic_retry":false,
-                        "args":args(request, timeout, words),"retry_after_ms":250,
-                        "until":{"path":format!("data.{field}"),"equals":false},
-                        "note":"No operation was submitted. Poll this read-only status within a deadline; once idle, fetch fresh context and preview again. Do not apply an old token."}),
+                    Some((words, field)) => {
+                        let retry_after_ms = data
+                            .and_then(|d| d.pointer("/busy/retry_after_ms"))
+                            .and_then(Value::as_u64)
+                            .filter(|ms| *ms > 0)
+                            .unwrap_or(250);
+                        json!({"action":"wait_for_idle","automatic_retry":false,
+                            "args":args(request, timeout, words),"retry_after_ms":retry_after_ms,
+                            "until":{"path":format!("data.{field}"),"equals":false},
+                            "note":"No operation submitted. Poll args until data field is false within a deadline, then fetch fresh context and preview again; never apply an old token."})
+                    }
                     None => json!({"action":"inspect_error","automatic_retry":false}),
                 }
             }
             "SORT_METADATA_PENDING" => json!({"action":"wait_and_preview", "automatic_retry":false,
-                "args":preview_args(&response.request_id),
+                "args":preview_args(&response.request_id), "retry_after_ms":250,
                 "stdin_json":data.and_then(|d|d.pointer("/pending_preview/plan")),
-                "note":"Preview only; no commit occurred. Retry within a deadline using the same plan and request ID."}),
+                "note":"Preview only (nothing saved). Re-send stdin_json to args with the same preview request ID within a deadline."}),
             "TIMEOUT" | "TRANSPORT_ERROR" | "BUSY" | "RESULT_TOO_LARGE"
                 if request.command == "plan.apply"
                     || (request.command == "request.get" && response.error.is_some() && error != "RESULT_TOO_LARGE") =>
@@ -174,7 +187,7 @@ pub(super) fn attach(response: &mut Response, request: &Request, timeout: Durati
             }
             "REQUEST_ID_REUSED" if request.command == "plan.apply" => json!({
                 "action":"query_receipt", "args":query(), "automatic_retry":false,
-                "note":"This ID identifies a different apply request. Check the original receipt and the intended resource before planning again."
+                "note":"Request ID belongs to a different apply request. Inspect the original receipt and target state before planning again."
             }),
             "TIMEOUT" | "TRANSPORT_ERROR" | "BUSY" if request.command == "plan.preview" && request.plan.is_some() => {
                 json!({"action":"retry_preview", "args":preview_args(&request.request_id), "stdin_json":request.plan,
@@ -196,10 +209,10 @@ pub(super) fn attach(response: &mut Response, request: &Request, timeout: Durati
             }
             "CONFLICT" | "PLAN_EXPIRED" => {
                 json!({"action":"refresh_and_preview", "args":args(request, timeout, &["status"]), "automatic_retry":false,
-                    "note":"Read current context and affected resources before building a new preview."})
+                    "note":"Fetch fresh context and target state, then build and preview a new plan."})
             }
             "RESULT_UNKNOWN" | "PLAN_ALREADY_APPLIED" | "PERSISTENCE_ERROR" => {
-                verify("inspect_state", "Use the reviewed plan to verify the intended effects before submitting any further changes.")
+                verify("inspect_state", "Check target state against the reviewed plan before submitting another change.")
             }
             "NOT_FOUND" => {
                 let words: &[&str] = match operation {
@@ -208,14 +221,14 @@ pub(super) fn attach(response: &mut Response, request: &Request, timeout: Durati
                     _ => &["pane", "list"],
                 };
                 json!({"action":"resolve_target", "args":args(request, timeout, words), "automatic_retry":false,
-                    "note":"Resolve a live ID and confirm the intended resource before retrying."})
+                    "note":"Query live IDs and confirm the target resource before retrying."})
             }
             "PANE_LOCKED" => json!({"action":"inspect_lock", "args":args(request, timeout, &["pane","list"]),
-                "automatic_retry":false,"note":"Check whether the target or a pane in its tab group is locked. Confirm the task permits unlocking before changing the lock."}),
+                "automatic_retry":false,"note":"Check lock state on the target and its tab group; unlock only if authorized by the task."}),
             "CAPABILITY_UNAVAILABLE" => json!({"action":"inspect_capabilities", "args":args(request, timeout, &["capabilities"]),
-                "automatic_retry":false,"note":"Check the app feature and any required backend or desktop connection."}),
+                "automatic_retry":false,"note":"Check capabilities and required backend or desktop connection."}),
             "RESULT_TOO_LARGE" if phase == "receipt" => json!({"action":"inspect_state", "automatic_retry":false,
-                "note":"The receipt exceeds the response limit. Inspect the affected resources from the reviewed plan before taking further action."}),
+                "note":"Receipt exceeded the 4 MiB limit; inspect target resources from the reviewed plan."}),
             "APP_NOT_RUNNING" => json!({"action":"start_matching_app", "automatic_retry":false}),
             "PROTOCOL_MISMATCH" => json!({"action":"check_cli_and_app_versions", "automatic_retry":false}),
             "DATA_DIR_MISMATCH" => json!({"action":"check_workspace", "automatic_retry":false}),
@@ -237,8 +250,11 @@ pub(super) fn attach(response: &mut Response, request: &Request, timeout: Durati
             "search.get" => json!({"action":"inspect_state","automatic_retry":false,
                 "args":args(request, timeout, &["settings", "get"]),
                 "note":"Check Everything availability and the search failure status."}),
-            _ => json!({"action":"inspect_state","automatic_retry":false,
+            "startup.get" => json!({"action":"inspect_state","automatic_retry":false,
                 "note":"Inspect the Windows startup query error and current OS policy."}),
+            "font.list" => json!({"action":"inspect_state","automatic_retry":false,
+                "note":"Inspect the font discovery error before requesting the font catalog again."}),
+            _ => json!({"action":"inspect_state","automatic_retry":false}),
         }
     } else if let Some((id, cursor)) = request.id.as_deref()
         .filter(|_| request.command == "folder.get" && request.folder_page.is_some())
@@ -406,6 +422,99 @@ mod tests {
     }
 
     #[test]
+    fn workspace_verification_targets_shortcuts_and_falls_back_for_receipt_lookup() {
+        let apply = options("plan apply --token ready --timeout-ms 4000");
+        let lookup = options("request get --id original --timeout-ms 4000");
+        let cases: [(Value, &[&str]); 7] = [
+            (json!({"op":"pane.snap","pane_id":"1","target_pane_id":"2","side":"right"}), &["pane", "get", "--id", "1"]),
+            (json!({"op":"item.release","item_ids":["item"]}), &["item", "list", "--unassigned"]),
+            (json!({"op":"tab.merge","pane_id":"1","into_pane_id":"2"}), &["workspace", "get"]),
+            (json!({"op":"tab.select","pane_id":"1"}), &["workspace", "get"]),
+            (json!({"op":"tab.reorder","pane_id":"1","pane_ids":["1","2"]}), &["workspace", "get"]),
+            (json!({"op":"tab.detach","pane_id":"1"}), &["workspace", "get"]),
+            (json!({"op":"pane.arrange","monitor_id":"monitor","columns":[["1","2"]],"icon_columns":4}), &["workspace", "get"]),
+        ];
+        for (operation, words) in cases {
+            let operation = serde_json::from_value(operation).unwrap();
+            let original = Response::success("original", json!({}), json!({
+                "scope":"workspace","commit_status":"committed","presentation_status":"applied",
+                "refs":{}
+            }));
+            let mut direct = original.clone();
+            attach(&mut direct, &apply.request, apply.timeout, Some(&operation));
+            let step = &direct.data.as_ref().unwrap()["next_step"];
+            assert_eq!(step["action"], "verify_state");
+            assert_eq!(step["args"], args(&apply.request, apply.timeout, words));
+
+            let mut retained = Response::success("lookup", json!({}), json!({"result":original}));
+            attach(&mut retained, &lookup.request, lookup.timeout, None);
+            let step = &retained.data.as_ref().unwrap()["next_step"];
+            assert_eq!(step["action"], "verify_state");
+            assert_eq!(step["args"], args(&lookup.request, lookup.timeout, &["workspace", "get"]));
+        }
+    }
+
+    #[test]
+    fn font_catalog_feedback_distinguishes_pending_failure_and_ready_results() {
+        let mut opts = options("font list --timeout-ms 4000");
+        let directory = r"C:\Fixture Space\LucidDesk";
+        opts.request.data_dir = Some(directory.into());
+        let cases = [
+            (json!({"busy":true,"error":null,"families":[]}), "pending"),
+            (
+                json!({"busy":false,"error":"Font discovery worker disconnected","families":[]}),
+                "failed",
+            ),
+            (json!({"busy":false,"error":null,"families":["Segoe UI"]}), "read"),
+        ];
+        for (payload, outcome) in cases {
+            let mut response = Response::success("fonts", json!({}), payload.clone());
+            attach(&mut response, &opts.request, opts.timeout, None);
+
+            assert!(response.ok);
+            assert_eq!(response.exit_code(), 0);
+            let envelope = json!(response);
+            let data = &envelope["data"];
+            for field in ["busy", "error", "families"] {
+                assert_eq!(data[field], payload[field]);
+            }
+            assert_eq!(data["cli"]["phase"], "read");
+            assert_eq!(data["cli"]["outcome"], outcome);
+            let step = &data["next_step"];
+            match outcome {
+                "pending" => {
+                    assert_eq!(step["action"], "poll_resource");
+                    assert_eq!(step["automatic_retry"], false);
+                    assert_eq!(step["retry_after_ms"], 250);
+                    assert_eq!(
+                        step["args"],
+                        json!([
+                            "font", "list", "--json", "--protocol-version", "1",
+                            "--timeout-ms", "4000", "--data-dir", directory
+                        ])
+                    );
+                }
+                "failed" => {
+                    let issue = &data["cli"]["issue"];
+                    assert_eq!(issue["code"], "FONT_DISCOVERY_FAILED");
+                    assert_eq!(issue["path"], "/data/error");
+                    assert_eq!(
+                        envelope.pointer(issue["path"].as_str().unwrap()),
+                        Some(&payload["error"])
+                    );
+                    assert_eq!(step["action"], "inspect_state");
+                    assert_eq!(step["automatic_retry"], false);
+                    assert!(step["note"].as_str().unwrap().contains("font discovery"));
+                }
+                _ => {
+                    assert!(data.get("next_step").is_none());
+                    assert!(data["cli"].get("issue").is_none());
+                }
+            }
+        }
+    }
+
+    #[test]
     fn search_receipts_verify_the_search_pane_and_failed_searches_expose_the_detail() {
         let opts = options("request get --id original");
         let original = Response::success("original", json!({}), json!({
@@ -439,6 +548,7 @@ mod tests {
         attach(&mut response, &options.request, options.timeout, None);
         let step = &response.data.as_ref().unwrap()["next_step"];
         assert_eq!(step["action"], "wait_and_preview");
+        assert_eq!(step["retry_after_ms"], 250);
         assert_eq!(step["stdin_json"], plan);
         let args: Vec<_> = step["args"].as_array().unwrap().iter().map(|v|v.as_str().unwrap()).collect();
         assert!(args.windows(2).any(|p|p == ["--request-id", "metadata-preview"]));
@@ -531,9 +641,12 @@ mod tests {
     #[test]
     fn busy_preview_provides_read_only_wait_instructions_without_submission() {
         let opts = options("backup create --dry-run");
-        for (reason, command, path) in [("workspace_save_pending", "status", "data.workspace_save_pending"), ("backup_task_running", "backup", "data.busy")] {
+        for (reason, command, path, retry_after_ms) in [
+            ("workspace_save_pending", "status", "data.workspace_save_pending", 400),
+            ("backup_task_running", "backup", "data.busy", 250),
+        ] {
             let mut response = Response::failure("preview", "BUSY", "localized message");
-            response.data = Some(json!({"busy":{"reason":reason,"phase":"preview","retry_after_ms":250},"operation_submitted":false}));
+            response.data = Some(json!({"busy":{"reason":reason,"phase":"preview","retry_after_ms":retry_after_ms},"operation_submitted":false}));
             attach(&mut response, &opts.request, opts.timeout, opts.operation.as_ref());
             assert_eq!(response.exit_code(), 6);
             assert!(response.error.as_ref().unwrap().retryable);
@@ -541,6 +654,7 @@ mod tests {
             let step = &data["next_step"];
             assert_eq!(step["action"], "wait_for_idle");
             assert_eq!(step["args"][0], command);
+            assert_eq!(step["retry_after_ms"], retry_after_ms);
             assert_eq!(step["until"]["path"], path);
             assert_eq!(step["automatic_retry"], false);
             assert_eq!(data["operation_submitted"], false);

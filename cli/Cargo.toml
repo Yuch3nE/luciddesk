@@ -8,3 +8,6 @@ license.workspace = true
 [dependencies]
 luciddesk-api = { path = "../crates/luciddesk-api" }
 serde_json = "1"
+
+[lints]
+workspace = true

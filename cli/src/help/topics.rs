@@ -408,6 +408,12 @@ pub(super) fn output_fields(
                 "Workspace settings in a separate update domain",
             ),
         ],
+        "font.list" => &[
+            ("/data/busy", "Wait for discovery to finish before reading families"),
+            ("/data/error", "Inspect the discovery failure when present"),
+            ("/data/families", "Read the discovered font families when ready"),
+            ("/data/generation", "Identify the current font catalog generation"),
+        ],
         "startup.get" => &[
             (
                 "/data/status",

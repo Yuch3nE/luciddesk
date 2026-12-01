@@ -91,7 +91,38 @@ fn document(topic: &str) -> Result<Value, String> {
         "cli_version": env!("CARGO_PKG_VERSION"),
         "protocol_version": luciddesk_api::VERSION,
         "help_version": 1,
-        "output_contract": {
+        "schema_args": ["schema", "--json"],
+        "command_args": if group { Vec::new() } else { topic.split('.').collect::<Vec<_>>() },
+        "requires_app": if group { Value::Null } else { json!(!offline) },
+        "mutates_workspace": if group { Value::Null } else { json!(mutation || topic == "plan.apply") },
+        "supports_dry_run": mutation,
+        "default_effect": if group { "group" } else if mutation { "preview_then_apply" } else if topic == "plan.apply" { "apply" } else if topic == "plan.preview" { "preview" } else { "read" },
+        "summary": topics::summary(topic),
+        "availability": if topic.is_empty() { "mixed; see command help" } else if offline { "offline" } else { "online" },
+        "behavior": if mutation { "Preview then apply; pass --dry-run to preview only." } else if topic == "plan.apply" { "Apply a reviewed preview token." } else if topic == "plan.preview" { "Validate and preview only; never saves." } else if group { "Run help RESOURCE COMMAND --json for fields and examples." } else { "Read-only; never mutates the workspace." },
+        "commands": children,
+        "options": ["--json: single-line JSON response envelope", "--data-dir PATH: assert the connected workspace directory", "--timeout-ms 1..60000: per-IPC-phase timeout (default 10000)", "--protocol-version N: require protocol version", "--request-id ID: set direct request ID or shortcut apply ID", "help [RESOURCE [COMMAND]], -h, --help: offline help", "--version: CLI and protocol version", "LUCIDDESK_CLI_TRACE=1: emit payload-free IPC JSONL diagnostics on stderr"],
+        "notes": []
+    });
+    if group && !topic.is_empty() {
+        doc["command_details"] = json!(children.iter().map(|name| json!({
+            "command": name, "summary": topics::summary(&name.replace(' ', ".")),
+            "help_args": (["help"].into_iter().chain(name.split(' ')).chain(["--json"]).collect::<Vec<_>>()),
+        })).collect::<Vec<_>>());
+    }
+    let examples = if group && !topic.is_empty() {
+        vec![topics::Example::new("Read the first command's help",
+            ["help"].into_iter().chain(children[0].split(' ')).chain(["--json"]))]
+    } else { topics::examples(topic, mutation) };
+    doc["examples"] = json!(examples.iter().map(topics::Example::command_line).collect::<Vec<_>>());
+    doc["example_args"] = json!(examples.iter().map(|example| &example.args).collect::<Vec<_>>());
+    doc["example_details"] = json!(examples.iter().map(|example| {
+        let mut detail = json!({"purpose":example.purpose,"args":example.args});
+        if let Some(input) = &example.stdin_json { detail["stdin_json"] = input.clone(); }
+        detail
+    }).collect::<Vec<_>>());
+    if topic.is_empty() {
+        doc["output_contract"] = json!({
             "recommended_args": ["--json"],
             "format": "single_json_value",
             "stdout": "response", "stderr": "not_for_parsing",
@@ -105,61 +136,32 @@ fn document(topic: &str) -> Result<Value, String> {
             "issue_path": "data.cli.issue",
             "outcomes": {
                 "read": "Read completed",
-                "preview_ready": "Review the diff and the proposed apply arguments",
-                "pending": "Wait using the next step and a deadline",
-                "applied": "Receipt confirms the effect was handled. Verify the target resource",
-                "unchanged": "Receipt confirms a no-op. Verify the intended state",
-                "partial": "Commit succeeded and an effect failed. Inspect before making further changes",
-                "failed": "Read the issue and next step",
-                "unavailable": "The requested resource has no active source",
-                "superseded": "Later state replaced the requested effect",
-                "rolled_back": "An attempted operation failed and rollback completed",
-                "unknown": "Inspect the original result, receipt or affected resource before retrying"
+                "preview_ready": "Review data.diff, then run review_then_apply next_step.args",
+                "pending": "Follow next_step within a bounded deadline",
+                "applied": "Effect handled; run verify_state or query the target resource",
+                "unchanged": "No-op confirmed; verify the intended state",
+                "partial": "Saved, but a later effect failed; inspect issue.path and target state first",
+                "failed": "Read data.cli.issue and data.next_step",
+                "unavailable": "Target resource has no active source",
+                "superseded": "Later state replaced this effect; preserve current state",
+                "rolled_back": "Operation failed and rolled back; inspect before retrying",
+                "unknown": "Do not repeat with a new ID; query original receipt or inspect state first"
             },
-            "pointer_format": "JSON Pointer from the response root. The empty string points to the response itself",
+            "pointer_format": "JSON Pointer from response root; empty string points to response root",
             "phases": {
                 "input": "CLI rejected local input",
                 "read": "Read-only app request",
-                "preflight": "Shortcut stopped while reading context",
+                "preflight": "Shortcut failed while reading context",
                 "preview": "Validation or preview result",
-                "apply": "Reply or transport outcome for a submission attempt",
+                "apply": "Reply or transport outcome for an apply submission",
                 "receipt": "Lookup of an earlier apply request"
             },
             "next_step_path": "data.next_step",
             "next_step_args": "argument_array_without_executable; absent_when_manual_action_is_required",
-            "stdin_json": "Serialize once as UTF-8 JSON without BOM, send as stdin, and close stdin",
-            "retry_rule": "Never repeat an uncertain mutation with a new request ID; inspect the receipt and current state first.",
+            "stdin_json": "Write UTF-8 JSON without BOM to stdin and close stdin",
+            "retry_rule": "Never repeat an uncertain mutation with a new request ID; query the original receipt and inspect state first.",
             "unknown_fields": "ignore_for_forward_compatibility"
-        },
-        "schema_args": ["schema", "--json"],
-        "command_args": if group { Vec::new() } else { topic.split('.').collect::<Vec<_>>() },
-        "requires_app": if group { Value::Null } else { json!(!offline) },
-        "mutates_workspace": if group { Value::Null } else { json!(mutation || topic == "plan.apply") },
-        "supports_dry_run": mutation,
-        "default_effect": if group { "group" } else if mutation { "preview_then_apply" } else if topic == "plan.apply" { "apply" } else if topic == "plan.preview" { "preview" } else { "read" },
-        "summary": topics::summary(topic),
-        "availability": if topic.is_empty() { "mixed; see command help" } else if offline { "offline" } else { "online" },
-        "behavior": if mutation { "Preview then apply; add --dry-run to preview only." } else if topic == "plan.apply" { "Applies changes using a previously previewed token." } else if topic == "plan.preview" { "Preview only; does not save changes." } else if group { "Use help RESOURCE COMMAND for parameters and behavior." } else { "Read-only; does not change the workspace." },
-        "commands": children,
-        "options": ["--json: machine-readable output", "--data-dir PATH: assert the running app's directory", "--timeout-ms 1..60000: budget per IPC phase, default 10000", "--protocol-version N: protocol compatibility", "--request-id ID: set the direct request ID or the shortcut's apply ID", "help [RESOURCE [COMMAND]], -h, --help: offline help", "--version: CLI and protocol version", "LUCIDDESK_CLI_TRACE=1: opt-in IPC timing/error JSONL on stderr; use --json for separate machine-readable stdout"],
-        "notes": []
-    });
-    doc["command_details"] = json!(children.iter().map(|name| json!({
-        "command": name, "summary": topics::summary(&name.replace(' ', ".")),
-        "help_args": (["help"].into_iter().chain(name.split(' ')).chain(["--json"]).collect::<Vec<_>>()),
-    })).collect::<Vec<_>>());
-    let examples = if group && !topic.is_empty() {
-        vec![topics::Example::new("Read the first command's help",
-            ["help"].into_iter().chain(children[0].split(' ')).chain(["--json"]))]
-    } else { topics::examples(topic, mutation) };
-    doc["examples"] = json!(examples.iter().map(topics::Example::command_line).collect::<Vec<_>>());
-    doc["example_args"] = json!(examples.iter().map(|example| &example.args).collect::<Vec<_>>());
-    doc["example_details"] = json!(examples.iter().map(|example| {
-        let mut detail = json!({"purpose":example.purpose,"args":example.args});
-        if let Some(input) = &example.stdin_json { detail["stdin_json"] = input.clone(); }
-        detail
-    }).collect::<Vec<_>>());
-    if topic.is_empty() {
+        });
         let groups: std::collections::BTreeSet<_> = commands.iter().map(|name| name.split('.').next().unwrap()).collect();
         doc["groups"] = json!(groups.into_iter().map(|name| json!({
             "command": name, "summary": topics::summary(name), "help_args":["help",name,"--json"]
@@ -169,35 +171,39 @@ fn document(topic: &str) -> Result<Value, String> {
             "find_panes_args": ["pane","list","--json"],
             "skill_entrypoint_args": ["skill","show","--file","SKILL.md","--json"],
             "mutation_preview_flags": ["--dry-run","--json"],
-            "submit_when": "Review the full relevant diff before following review_then_apply args",
-            "verify_when": "Check original receipt status fields and query the affected resource"
+            "submit_when": "Review relevant data.diff sections (using diff_summary as an index), then run review_then_apply next_step.args",
+            "verify_when": "Check data.cli.outcome and original receipt status fields, then run verify_state"
         });
+    } else {
+        doc["overview_help_args"] = json!(["help", "--json"]);
     }
     doc["notes"] = json!(if offline {
-        vec!["This command does not connect to the app and works when CLI control is disabled."]
+        vec!["Offline command: works without the GUI and when CLI control is disabled."]
     } else {
-        vec!["Online commands require the same-version GUI with CLI control enabled in Settings > General > Agent & CLI.",
-            "Get IDs from live queries; example IDs and paths are placeholders. The CLI never opens the database.",
-            if mutation { "With --dry-run, no change is submitted: retain the preview plan and follow next_step within a deadline. Without --dry-run, an uncertain submission requires querying request get with its original request ID before retrying; never use a new ID to repeat it." }
-            else if topic == "plan.apply" { "After a timeout, query request get with the original request ID before retrying; do not repeat an uncertain change with a new ID." }
-            else if topic == "plan.preview" { "Preview creates no apply receipt. On timeout, retain the plan and preview request ID; follow next_step or retry the pure preview within a deadline. Refresh context on conflict." }
-            else if group { "Recovery depends on the command: reads can be retried within a deadline; previews create no apply receipt; uncertain submissions require querying the original receipt. Read the command help." }
-            else { "Read-only timeouts can be retried within a deadline. A read request creates no apply receipt. For request get, keep querying the original operation ID, not the lookup request ID." }]
+        vec!["Requires same-version GUI with Allow CLI and Agent control on in Settings > General > Automation.",
+            "Substitute live IDs from queries; example IDs and paths are placeholders. CLI never opens the database.",
+            if mutation { "With --dry-run, no change is submitted: review data.diff and run review_then_apply next_step.args. Without --dry-run, query request get with the original request ID on uncertainty; never repeat with a new ID." }
+            else if topic == "plan.apply" { "On timeout or transport error, query request get with the original request ID before retrying; never repeat with a new ID." }
+            else if topic == "plan.preview" { "Preview creates no apply receipt. On timeout, retry the same plan and preview request ID via next_step within a deadline; refresh context on CONFLICT." }
+            else if group { "Recovery depends on command: retry reads within a deadline; previews create no receipt; query the original receipt on uncertain apply. Run leaf command help." }
+            else if topic == "request.get" { "Read-only timeouts can be retried within a deadline (no apply receipt created). Keep querying the original operation ID, not the lookup request ID." }
+            else { "Read-only timeouts can be retried within a deadline; reads create no apply receipt." }]
     });
     if offline {
-        doc["options"] = json!(["--json: machine-readable output", "help, -h, --help: offline help"]);
+        doc["options"] = json!(["--json: single-line JSON response envelope", "help, -h, --help: offline help"]);
     }
     let detail = match topic {
-        "backup.create" | "backup.export" | "backup.restore" => Some("Single-operation plan. BUSY during preview includes operation_submitted:false and wait_for_idle instructions for pending workspace saves or an active backup; query the suggested status within a deadline, then refresh context and preview again. Apply returns an asynchronous receipt: poll request get until operation_status is terminal. Export never overwrites files. Restore preview validates and freezes the source (maximum 64 MiB); apply saves a rollback backup and rejects concurrent configuration changes. Retain rollback_path; rolled_back means restore failed. Never rerun an uncertain restore with a new request ID."),
-        "pane.sort" => Some("One-time sort; defaults to name ascending. Specify --descending true for newest-first modified dates. Keeps arrangement mode; repacks using visible columns. Metadata reads run off the UI thread; previews wait up to --timeout-ms and apply the measured order without rereading files."),
-        "pane.update" => Some("list_view, icon_only and icon_size (small/medium/large) affect only the named desktop or folder pane, including inactive tabs; list views retain these preferences without changing their appearance. They do not modify defaults for new panes. Desktop panes: auto_compact=true enables aligned compact packing; align_icons_to_grid=false disables compact packing and preserves free positions. Conflicting true/false is rejected. These two fields affect only the named pane, including in a tab group."),
-        "item.position" => Some("Requires an existing member of a desktop pane with auto_compact=false. Use column/row (0..10000) in aligned mode or content-relative x/y DIPs (0..1000000) in free layout. Occupied cells are rejected in aligned mode. Free layout allows overlap. For another pane, use item.assign first."),
-        "item.assign" => Some("Supply item_ids from item list or workspace get. Use exactly one of pane_id and pane_ref. A pane_ref names a pane created earlier in the same batch plan."),
-        "settings.update" => Some("For automatic classification, get desktop pane IDs from pane list. Read values[\"desktop.classification\"] with settings get. It is a JSON string containing the global enabled flag and the complete ordered rules array. Preserve unrelated rules and their priority, use numeric target_panel IDs, and pass the serialized object as the value of desktop.classification in a UTF-8 JSON map. Preview with --dry-run --json before applying."),
-        "organize.preview" => Some("Check that capabilities lists organize.preview and the desktop is connected. The response includes move_count, groups, skipped_count and stable skip reasons. It uses the app's current desktop snapshot and returns no apply token."),
-        "folder.get" => Some("If capabilities.folder_pagination is present, use --limit 1..500 to start paging. Check available, loading and error before reading items. Follow continue_folder_listing args or pass data.page.next_cursor unchanged until it is null. On CONFLICT, discard earlier pages and start again. Paged queries return cached file types."),
-        "search.get" => Some("When verifying a search action, match data.generation to the receipt's runtime_result.generation. Wait for busy and replacing to be false, check failed, then read entries. Old entries may remain visible while the result is loading."),
-        "startup.set" => Some("Read startup get first and wait for busy:false. Supply its exact status string as expected_status when editable:true. Verify effective_enabled after the operation completes."),
+        "backup.create" | "backup.export" | "backup.restore" => Some("Single-operation plan. Preview BUSY with operation_submitted:false returns wait_for_idle: poll until idle within a deadline, then fetch fresh context and preview again. Apply is async: poll request get until operation_status is terminal. Export never overwrites. Restore freezes the source at preview (max 64 MiB), saves rollback_path, and rejects concurrent edits; rolled_back means restore failed. Never rerun an uncertain restore with a new request ID."),
+        "pane.sort" => Some("One-time sort (default: name ascending; pass --descending true for newest-first modified). Keeps arrangement mode and repacks using visible columns. Metadata loads off the UI thread during preview; apply uses the measured order without rescanning."),
+        "pane.update" => Some("list_view, icon_only, and icon_size (small|medium|large) affect only the named desktop/folder pane (including inactive tabs) and never change new-pane defaults; list view stores icon prefs for icon mode. Desktop panes: auto_compact=true enables aligned packing; align_icons_to_grid=false disables compact packing for free layout; true+false is rejected; both affect only the named pane."),
+        "item.position" => Some("Requires an existing member of a desktop pane with auto_compact=false (assign cross-pane items first). Pass column/row (0..10000; occupied cells rejected) in grid mode or content-relative DIP x/y (0..1000000; overlap allowed) in free layout."),
+        "item.assign" => Some("Use live item_ids from item list or workspace get, plus exactly one of pane_id or pane_ref (referencing a pane created earlier in the same batch plan)."),
+        "settings.update" => Some("For desktop.classification: get desktop pane IDs via pane list and current values[\"desktop.classification\"] via settings get (a JSON string with enabled and ordered rules). Preserve unrelated rules/order, use numeric target_panel IDs, serialize to string inside the outer UTF-8 map, and preview with --dry-run --json."),
+        "organize.preview" => Some("Requires organize.preview in capabilities and desktop_connected:true. Returns move_count, groups, skipped_count, and machine-readable skip reasons from the live snapshot; read-only with no apply token."),
+        "folder.get" => Some("When capabilities.folder_pagination is present, start with --limit 1..500. Check available, loading, and error before reading items; follow continue_folder_listing or pass data.page.next_cursor unchanged until null. Discard partial pages and restart on CONFLICT. Paged responses return cached file types and null required_height_dip."),
+        "search.get" => Some("Match data.generation to the apply receipt's runtime_result.generation. Wait until busy:false and replacing:false, check failed:false, then read entries (stale entries can stay visible while loading)."),
+        "font.list" => Some("Follow poll_resource within a deadline while busy:true. Read families once busy:false and error:null; compare generation across polls."),
+        "startup.set" => Some("Run startup get first and wait for busy:false. Require editable:true, pass its exact status as expected_status, then verify effective_enabled after completion."),
         _ => None,
     };
     if let Some(detail) = detail { doc["notes"].as_array_mut().unwrap().push(json!(detail)); }
@@ -265,44 +271,11 @@ fn document(topic: &str) -> Result<Value, String> {
             _ =>
                 "--input contains an operation-fields object without op; use UTF-8 without BOM. FILE=- reads stdin. Do not duplicate fields in input and flags. Creation ref defaults to created.",
         });
-        let flags = [
-            "--target",
-            "--descending",
-            "--sort-column",
-            "--auto-compact",
-            "--align-icons-to-grid",
-            "--item-id",
-            "--column",
-            "--row",
-            "--side",
-            "--align",
-            "--max-rows",
-            "--icon-columns",
-            "--title",
-            "--path", "--source",
-            "--query",
-            "--into",
-            "--monitor",
-            "--x",
-            "--y",
-            "--width",
-            "--height",
-            "--locked",
-            "--auto-hide",
-            "--collapsed",
-            "--always-on-top",
-            "--list-view",
-            "--icon-only",
-            "--icon-size",
-            "--enabled",
-            "--expected-status",
-            "--ids",
-        ];
+        let flags = crate::shortcuts::FLAGS;
         let properties = doc["operation_schema"]["properties"].as_object().unwrap();
         let mut supported: Vec<_> = flags
             .iter()
-            .filter_map(|flag| {
-                let field = crate::shortcuts::flag(flag)?;
+            .filter_map(|&(flag, field)| {
                 properties
                     .contains_key(field)
                     .then(|| format!("{flag} {} -> {field}{}", constraint(&properties[field]),
@@ -311,14 +284,16 @@ fn document(topic: &str) -> Result<Value, String> {
             .collect();
         if properties.contains_key("pane_id") {
             let required = doc["operation_schema"]["required"].as_array().unwrap().contains(&json!("pane_id"));
-            supported.push(format!("--id ID (or --pane ID) -> pane_id{}",
+            supported.push(format!("--id (or --pane) {} -> pane_id{}", constraint(&properties["pane_id"]),
                 if required { " (required via flag or input)" } else { "" }));
         }
         if properties.contains_key("release_items") {
             supported.push("--release-items -> release_items:true".into());
         }
         let fields: Vec<_> = properties.iter().filter(|(name, _)| name.as_str() != "op").map(|(name, schema)| {
-            let mut aliases: Vec<_> = flags.iter().filter(|flag| crate::shortcuts::flag(flag) == Some(name.as_str())).copied().collect();
+            let mut aliases: Vec<_> = flags.iter()
+                .filter_map(|&(flag, field)| (field == name.as_str()).then_some(flag))
+                .collect();
             if name == "pane_id" { aliases.extend(["--id", "--pane"]); }
             if name == "release_items" { aliases.push("--release-items"); }
             json!({"name": name, "flags": aliases, "schema": schema,
@@ -377,8 +352,11 @@ pub(super) fn output(args: &[OsString]) -> Option<Result<String, String>> {
             doc["summary"].as_str().unwrap(), doc["usage"].as_str().unwrap(),
             doc["availability"].as_str().unwrap(), doc["behavior"].as_str().unwrap()
         );
-        let entries = doc[if doc["groups"].is_array() { "groups" } else { "command_details" }].as_array().unwrap();
-        if !entries.is_empty() {
+        if let Some(entries) = doc
+            .get(if doc["groups"].is_array() { "groups" } else { "command_details" })
+            .and_then(Value::as_array)
+            .filter(|entries| !entries.is_empty())
+        {
             text.push_str("\nCommands (use help RESOURCE COMMAND for details):\n");
             for entry in entries {
                 text.push_str(&format!("  {:<22} {}\n", entry["command"].as_str().unwrap(), entry["summary"].as_str().unwrap()));
@@ -396,7 +374,7 @@ pub(super) fn output(args: &[OsString]) -> Option<Result<String, String>> {
                 }
             }
         }
-        text.push_str("\nExamples (PowerShell):\n");
+        text.push_str("\nExamples:\n");
         for (command, detail) in doc["examples"].as_array().unwrap().iter()
             .zip(doc["example_details"].as_array().unwrap())
         {
@@ -493,6 +471,10 @@ mod tests {
     fn help_scopes_options_examples_and_reports_required_fields() {
         let overview = document("").unwrap();
         assert_eq!(overview["usage"], "luciddesk-cli <command> [options]");
+        assert!(overview["output_contract"].is_object());
+        assert!(overview.get("overview_help_args").is_none());
+        assert!(overview.get("command_details").is_none());
+        assert!(!overview["commands"].as_array().unwrap().is_empty());
         for entry in overview["groups"].as_array().unwrap() {
             assert!(!entry["summary"].as_str().unwrap().is_empty());
         }
@@ -502,10 +484,16 @@ mod tests {
             assert!(!doc["options"].to_string().contains("--data-dir"));
         }
         let snap = document("pane.snap").unwrap();
+        assert!(snap.get("output_contract").is_none());
+        assert_eq!(snap["overview_help_args"], json!(["help", "--json"]));
+        assert!(snap.get("command_details").is_none());
         assert!(snap["required_fields"].as_array().unwrap().contains(&json!("side")));
         assert!(snap["field_flags"].to_string().contains("left|right|top|bottom"));
         assert!(document("pane.snpa").unwrap_err().contains("help pane"));
         let group = document("folder").unwrap();
+        assert!(group.get("output_contract").is_none());
+        assert_eq!(group["overview_help_args"], json!(["help", "--json"]));
+        assert!(!group["command_details"].as_array().unwrap().is_empty());
         let example = group["examples"][0].as_str().unwrap().strip_prefix("luciddesk-cli ").unwrap();
         assert!(output(&args(example)).unwrap().is_ok());
     }
@@ -513,6 +501,22 @@ mod tests {
     fn recovery_notes_distinguish_reads_previews_and_submissions() {
         let notes = |topic| document(topic).unwrap()["notes"].to_string();
         assert!(notes("status").contains("Read-only timeouts"));
+        assert!(!notes("status").contains("original operation ID"));
+        assert!(notes("request.get").contains("original operation ID"));
+        assert!(notes("font.list").contains("busy:false"));
+        let snap = document("pane.snap").unwrap();
+        assert!(snap["field_flags"].to_string().contains("--id (or --pane) string; pattern=^[1-9][0-9]*$ -> pane_id"));
+        let plain = output(&args("help pane snap")).unwrap().unwrap();
+        assert!(plain.contains("\nExamples:\n"));
+        assert!(!plain.contains("Examples (PowerShell):"));
+        let font = document("font.list").unwrap();
+        let fields: Vec<_> = font["output_fields"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|field| field["path"].as_str().unwrap())
+            .collect();
+        assert_eq!(fields, ["/data/busy", "/data/error", "/data/families", "/data/generation"]);
         assert!(notes("plan.preview").contains("Preview creates no apply receipt"));
         assert!(!notes("plan.preview").contains("query request get"));
         assert!(notes("plan.apply").contains("query request get"));
