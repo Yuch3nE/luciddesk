@@ -3119,6 +3119,7 @@ pub mod Windows {
                 windows_link::link!("user32.dll" "system" fn DestroyWindow(hwnd : super::super::HWND) -> super::super::super::super::BOOL);
                 windows_link::link!("user32.dll" "system" fn DialogBoxIndirectParamW(hinstance : super::super::HINSTANCE, hdialogtemplate : *const DLGTEMPLATE, hwndparent : super::super::HWND, lpdialogfunc : DLGPROC, dwinitparam : super::super::LPARAM) -> isize);
                 windows_link::link!("user32.dll" "system" fn DispatchMessageW(lpmsg : *const MSG) -> super::super::LRESULT);
+                windows_link::link!("user32.dll" "system" fn DrawIconEx(hdc : super::super::HDC, xleft : i32, ytop : i32, hicon : HICON, cxwidth : i32, cywidth : i32, istepifanicur : u32, hbrflickerfreedraw : super::super::HBRUSH, diflags : DI_FLAGS) -> super::super::super::super::BOOL);
                 windows_link::link!("user32.dll" "system" fn EndDialog(hdlg : super::super::HWND, nresult : isize) -> super::super::super::super::BOOL);
                 windows_link::link!("user32.dll" "system" fn EndMenu() -> super::super::super::super::BOOL);
                 windows_link::link!("user32.dll" "system" fn EnumChildWindows(hwndparent : super::super::HWND, lpenumfunc : WNDENUMPROC, lparam : super::super::LPARAM) -> super::super::super::super::BOOL);
@@ -3259,6 +3260,8 @@ pub mod Windows {
                 pub const CS_DBLCLKS: WNDCLASS_STYLES = 8;
                 pub const CW_USEDEFAULT: i32 = -2147483648;
                 pub const DEVICE_NOTIFY_WINDOW_HANDLE: REGISTER_NOTIFICATION_FLAGS = 0;
+                pub type DI_FLAGS = u32;
+                pub const DI_NORMAL: DI_FLAGS = 3;
                 pub const DLGC_WANTALLKEYS: u32 = 4;
                 pub const DLGC_WANTCHARS: u32 = 128;
                 pub type DLGPROC = Option<
@@ -3281,6 +3284,7 @@ pub mod Windows {
                     pub cy: i16,
                 }
                 pub const DM_SETDEFID: u32 = 1025;
+                pub const DWLP_MSGRESULT: u32 = 0;
                 pub const EN_CHANGE: u32 = 768;
                 pub const EN_UPDATE: u32 = 1024;
                 pub const EN_VSCROLL: u32 = 1538;

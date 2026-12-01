@@ -89,12 +89,18 @@ fn run(failed: &mut String, inline_failure: &mut Option<PathBuf>) -> Result<()> 
             }
             Err(_) => {
                 let (confirm, cancel, copy, dark) = serde_json::from_str(json)?;
-                Appearance { confirm, cancel, copy, dark, failed: failed.clone() }
+                Appearance { confirm, cancel, copy, dark, failed: failed.clone(), backdrop: None, font: None }
             }
         };
         *failed = appearance.failed;
         luciddesk_window::set_message_labels(&appearance.confirm, &appearance.cancel, &appearance.copy);
         luciddesk_window::set_message_theme(Some(appearance.dark));
+        if let Some(backdrop) = appearance.backdrop.as_deref().and_then(handoff::parse_backdrop) {
+            luciddesk_window::set_message_backdrop(backdrop);
+        }
+        if let Some(font) = appearance.font.as_deref().filter(|font| !font.is_empty()) {
+            luciddesk_window::set_message_font(font);
+        }
     } else if !appearance.is_empty() {
         return Err("Unexpected updater arguments".into());
     }

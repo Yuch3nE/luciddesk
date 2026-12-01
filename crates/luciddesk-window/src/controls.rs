@@ -300,6 +300,48 @@ impl ButtonKind {
         hover: f32,
         press: f32,
     ) {
+        self.paint_surface(canvas, bounds, label, state, hover, press, 1.0);
+    }
+
+    pub(crate) fn paint_on_material(
+        self,
+        canvas: &mut impl Canvas,
+        bounds: Bounds,
+        label: &str,
+        state: State,
+        hover: f32,
+        press: f32,
+    ) {
+        let opacity = if state.enabled && matches!(self, Self::Primary) { 0.9 } else { 0.35 };
+        self.paint_surface(canvas, bounds, label, state, hover, press, opacity);
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn paint_surface<C: Canvas>(
+        self,
+        canvas: &mut C,
+        bounds: Bounds,
+        label: &str,
+        state: State,
+        hover: f32,
+        press: f32,
+        opacity: f32,
+    ) {
+        let fill = |canvas: &mut C, [r, g, b]: [f32; 3], fallback| {
+            if opacity < 1.0 {
+                canvas.fill_rgba(bounds, style::RADIUS, [r, g, b, opacity]);
+            } else if canvas.fill_rgb(bounds, style::RADIUS, [r, g, b]).is_err() {
+                canvas.fill(bounds, style::RADIUS, fallback);
+            }
+        };
+        let fill_between = |canvas: &mut C, from, to, progress| {
+            if opacity < 1.0 {
+                let rgb = mix_tones(from, to, canvas.palette(), progress);
+                fill(canvas, rgb, from);
+            } else {
+                canvas.fill_between(bounds, style::RADIUS, from, to, progress);
+            }
+        };
         let primary = matches!(self, Self::Primary);
         let selected = state.enabled && matches!(self, Self::Selected);
         let hover = hover.clamp(0.0, 1.0);
@@ -310,11 +352,9 @@ impl ButtonKind {
                 if press > 0.0 {
                     let base = mix_tones(Tone::Accent, Tone::AccentHover, canvas.palette(), effective);
                     let darkened = base.map(|channel| (channel * (1.0 - 0.12 * press)).clamp(0.0, 1.0));
-                    if canvas.fill_rgb(bounds, style::RADIUS, darkened).is_err() {
-                        canvas.fill(bounds, style::RADIUS, Tone::Accent);
-                    }
+                    fill(canvas, darkened, Tone::Accent);
                 } else {
-                    canvas.fill_between(bounds, style::RADIUS, Tone::Accent, Tone::AccentHover, effective);
+                    fill_between(canvas, Tone::Accent, Tone::AccentHover, effective);
                 }
                 Tone::OnAccent
             }
@@ -323,24 +363,22 @@ impl ButtonKind {
                     let hovered = mix_tones(Tone::Surface, Tone::Hover, canvas.palette(), hover.max(0.5));
                     let edge = mix_tones(Tone::Hover, Tone::Border, canvas.palette(), 0.28);
                     let pressed = std::array::from_fn(|i| hovered[i] + (edge[i] - hovered[i]) * press);
-                    if canvas.fill_rgb(bounds, style::RADIUS, pressed).is_err() {
-                        canvas.fill(bounds, style::RADIUS, Tone::Hover);
-                    }
+                    fill(canvas, pressed, Tone::Hover);
                 } else {
-                    canvas.fill_between(bounds, style::RADIUS, Tone::Surface, Tone::Hover, hover);
+                    fill_between(canvas, Tone::Surface, Tone::Hover, hover);
                 }
                 Tone::Ink
             }
             (Self::Selected, true) => {
                 if press > 0.0 {
-                    canvas.fill_between(bounds, style::RADIUS, Tone::Selection, Tone::Accent, 0.10 * press);
+                    fill_between(canvas, Tone::Selection, Tone::Accent, 0.10 * press);
                 } else {
-                    canvas.fill(bounds, style::RADIUS, Tone::Selection);
+                    fill_between(canvas, Tone::Selection, Tone::Selection, 0.0);
                 }
                 Tone::AccentInk
             }
             (_, false) => {
-                canvas.fill(bounds, style::RADIUS, Tone::DisabledSurface);
+                fill_between(canvas, Tone::DisabledSurface, Tone::DisabledSurface, 0.0);
                 Tone::Disabled
             }
         };
@@ -972,14 +1010,19 @@ impl ProgressBar {
     }
 
     pub fn paint_with_tone(canvas: &mut impl Canvas, bounds: Bounds, percent: u8, tone: Tone) {
+        Self::paint_fraction_with_tone(canvas, bounds, f32::from(percent.min(100)) / 100.0, tone);
+    }
+
+    pub fn paint_fraction_with_tone(canvas: &mut impl Canvas, bounds: Bounds, fraction: f32, tone: Tone) {
+        let fraction = fraction.clamp(0.0, 1.0);
         let radius = bounds.height / 2.0;
         let dark = canvas.palette().dark;
         let track = canvas.palette().neutral(if dark { 0.14 } else { 0.10 });
         canvas.fill_rgba(bounds, radius, track);
-        let width = bounds.width * f32::from(percent.min(100)) / 100.0;
+        let width = bounds.width * fraction;
         if width > 0.0 {
             let min_pill = bounds.height.min(bounds.width);
-            let fill_w = width.max(if percent > 0 { min_pill } else { 0.0 }).min(bounds.width);
+            let fill_w = width.max(min_pill).min(bounds.width);
             canvas.fill(Bounds { width: fill_w, ..bounds }, radius.min(fill_w / 2.0), tone);
         }
     }

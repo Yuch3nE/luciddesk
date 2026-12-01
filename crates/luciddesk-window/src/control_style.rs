@@ -2,6 +2,8 @@
 pub const HEIGHT: f32 = 32.0;
 pub const TEXT: f32 = 14.0;
 pub const RADIUS: f32 = 4.0;
+pub const WINDOW_RADIUS: f32 = 8.0;
+pub const CARD_RADIUS: f32 = 8.0;
 pub const FOCUS_STROKE: f32 = 2.0;
 pub const PRIMARY_FOCUS_INSET: f32 = 2.0;
 pub const BUTTON_GAP: f32 = 8.0;
@@ -10,6 +12,9 @@ pub const ICON_SLOT: f32 = 16.0;
 pub const ICON_SIZE: f32 = 12.0;
 pub const ICON_GAP: f32 = 8.0;
 pub const ROW_INSET: f32 = 16.0;
+pub const CAPTION_HEIGHT: f32 = 40.0;
+pub const CAPTION_BUTTON_WIDTH: f32 = 46.0;
+pub const CAPTION_CLOSE_HOVER: u32 = 0xc42b1c;
 pub const CHEVRON_UP: &str = "\u{e70e}";
 pub const CHEVRON_DOWN: &str = "\u{e70d}";
 pub const CHEVRON_RIGHT: &str = "\u{e76c}";
@@ -56,6 +61,26 @@ pub struct ElevationGradient {
     pub mid: [f32; 4],
     pub bottom: [f32; 4],
     pub stop: f32,
+}
+
+/// Top-lit, one-pixel rim shared by panels and dialog windows.
+pub fn panel_border_gradient(dark: bool, opacity: f32) -> ElevationGradient {
+    let opacity = opacity.clamp(0.0, 1.0);
+    if dark {
+        ElevationGradient {
+            top: [1.0, 1.0, 1.0, 0.16 * opacity],
+            mid: [0.78, 0.78, 0.80, 0.11 * opacity],
+            bottom: [0.46, 0.46, 0.48, 0.22 * opacity],
+            stop: 0.18,
+        }
+    } else {
+        ElevationGradient {
+            top: [0.46, 0.46, 0.48, 0.15 * opacity],
+            mid: [0.46, 0.46, 0.48, 0.21 * opacity],
+            bottom: [0.22, 0.22, 0.25, 0.29 * opacity],
+            stop: 0.82,
+        }
+    }
 }
 
 /// Colors are stored as 0xRRGGBB, independent of either renderer.

@@ -15,7 +15,7 @@ const SPI_GETWHEELSCROLLLINES: u32 = 0x0068;
 const WHEEL_DELTA: i32 = 120;
 
 #[derive(Default)]
-pub(super) struct NotesScrollbar {
+pub(super) struct BodyScrollbar {
     line_height: Cell<i32>,
     max_line: Cell<isize>,
     wheel_delta: Cell<i32>,
@@ -24,17 +24,22 @@ pub(super) struct NotesScrollbar {
     motion: RefCell<PointerMotion>,
 }
 
-impl NotesScrollbar {
-    pub fn measure(&self, edit: HWND, line_height: i32) -> bool {
+impl BodyScrollbar {
+    pub fn measure(&self, edit: HWND, line_height: i32, rich_edit: bool) -> bool {
         self.line_height.set(line_height);
-        // Let the edit control account for wrapped lines, headings and paragraph spacing.
-        let max_line = unsafe {
-            let first = SendMessageW(edit, EM_GETFIRSTVISIBLELINE, 0, 0);
-            let lines = SendMessageW(edit, EM_GETLINECOUNT, 0, 0);
-            SendMessageW(edit, EM_LINESCROLL, 0, lines);
-            let bottom = SendMessageW(edit, EM_GETFIRSTVISIBLELINE, 0, 0);
-            SendMessageW(edit, EM_LINESCROLL, 0, first - bottom);
-            bottom
+        let max_line = if rich_edit {
+            // Let RichEdit account for wrapped lines, headings and paragraph spacing.
+            unsafe {
+                let first = SendMessageW(edit, EM_GETFIRSTVISIBLELINE, 0, 0);
+                let lines = SendMessageW(edit, EM_GETLINECOUNT, 0, 0);
+                SendMessageW(edit, EM_LINESCROLL, 0, lines);
+                let bottom = SendMessageW(edit, EM_GETFIRSTVISIBLELINE, 0, 0);
+                SendMessageW(edit, EM_LINESCROLL, 0, first - bottom);
+                bottom
+            }
+        } else {
+            let lines = unsafe { SendMessageW(edit, EM_GETLINECOUNT, 0, 0) };
+            (lines - self.visible_lines(edit) as isize).max(0)
         };
         self.max_line.set(max_line);
         max_line > 0
@@ -46,6 +51,34 @@ impl NotesScrollbar {
             SendMessageW(edit, EM_GETRECT, 0, (&raw mut format) as isize);
         }
         ((format.bottom - format.top) / self.line_height.get().max(1)).max(1)
+    }
+
+    fn scroll_to(&self, bar: HWND, edit: HWND, target: isize) {
+        let clamped = target.clamp(0, self.max_line.get().max(0));
+        unsafe {
+            let first = SendMessageW(edit, EM_GETFIRSTVISIBLELINE, 0, 0);
+            if clamped != first {
+                SendMessageW(edit, EM_LINESCROLL, 0, clamped - first);
+            }
+            InvalidateRect(bar, null(), 0);
+        }
+    }
+
+    pub fn vscroll(&self, bar: HWND, edit: HWND, wp: usize) {
+        const SB_PAGEUP: i32 = 2;
+        let first = unsafe { SendMessageW(edit, EM_GETFIRSTVISIBLELINE, 0, 0) };
+        let page = self.visible_lines(edit) as isize;
+        let max = self.max_line.get().max(0);
+        let target = match (wp & 0xffff) as i32 {
+            SB_LINEUP => first - 1,
+            SB_LINEDOWN => first + 1,
+            SB_PAGEUP => first - page,
+            SB_PAGEDOWN => first + page,
+            SB_TOP => 0,
+            SB_BOTTOM => max,
+            _ => return,
+        };
+        self.scroll_to(bar, edit, target);
     }
 
     fn geometry(&self, bar: HWND, edit: HWND, scale: f32) -> Option<Scrollbar> {
@@ -68,7 +101,7 @@ impl NotesScrollbar {
     }
 
     pub fn wheel(&self, bar: HWND, edit: HWND, wp: usize) {
-        if unsafe { IsWindowVisible(bar) } == 0 {
+        if self.max_line.get() <= 0 || unsafe { GetWindowLongW(bar, GWL_STYLE) as u32 & WS_VISIBLE == 0 } {
             return;
         }
         let delta = self.wheel_delta.get() + (wp >> 16) as i16 as i32;
@@ -85,13 +118,9 @@ impl NotesScrollbar {
             } else {
                 lines.min(i32::MAX as u32) as i32
             };
-            SendMessageW(
-                edit,
-                EM_LINESCROLL,
-                0,
-                ticks.saturating_neg().saturating_mul(lines) as isize,
-            );
-            InvalidateRect(bar, null(), 0);
+            let first = SendMessageW(edit, EM_GETFIRSTVISIBLELINE, 0, 0);
+            let target = first.saturating_add(ticks.saturating_neg().saturating_mul(lines) as isize);
+            self.scroll_to(bar, edit, target);
         }
     }
 
@@ -166,10 +195,7 @@ impl NotesScrollbar {
         if let (Some(grab), Some(geometry)) = (self.grab.get(), self.geometry(bar, edit, scale)) {
             let target = (geometry.drag_to(y, grab) * scale / self.line_height.get().max(1) as f32)
                 .round() as isize;
-            unsafe {
-                let first = SendMessageW(edit, EM_GETFIRSTVISIBLELINE, 0, 0);
-                SendMessageW(edit, EM_LINESCROLL, 0, target - first);
-            }
+            self.scroll_to(bar, edit, target);
         }
     }
 

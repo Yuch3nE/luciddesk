@@ -574,6 +574,7 @@ pub(super) fn show_at(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: u
             luciddesk_window::set_message_theme(match appearance.0 {
                 PanelTheme::System => None, PanelTheme::Dark => Some(true), PanelTheme::Light => Some(false),
             });
+            luciddesk_window::set_message_backdrop(appearance.1.kind());
             let mut bounds = RECT::default();
             unsafe {
                 GetClientRect(hwnd, &raw mut bounds);

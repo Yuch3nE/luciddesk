@@ -76,7 +76,7 @@ fn paint_argb(dc: HDC, rect: RECT, radius: f32, color: u32, stroke: f32) -> bool
     }
 }
 
-pub(super) fn paint_elevation(
+pub(crate) fn paint_elevation(
     dc: HDC,
     rect: RECT,
     radius: f32,
@@ -99,11 +99,11 @@ pub(super) fn paint_elevation(
             let painted = rounded_path(path, rect, radius, stroke) && {
                 let start = PointF {
                     X: rect.left as f32,
-                    Y: rect.top as f32,
+                    Y: rect.top as f32 - 0.5,
                 };
                 let end = PointF {
                     X: rect.left as f32,
-                    Y: rect.bottom as f32,
+                    Y: rect.bottom as f32 + 0.5,
                 };
                 let top = argb(gradient.top);
                 let mid = argb(gradient.mid);
@@ -200,16 +200,19 @@ pub(super) fn paint_circle(
 }
 
 unsafe fn rounded_path(path: *mut GpPath, rect: RECT, radius: f32, stroke: f32) -> bool {
-    // Draw the stroke inside the same outer bounds as the fill.
+    // Draw the stroke concentrically inside the same outer bounds as the fill.
+    let raw_width = (rect.right - rect.left) as f32;
+    let raw_height = (rect.bottom - rect.top) as f32;
     let inset = stroke / 2.0;
     let left = rect.left as f32 + inset;
     let top = rect.top as f32 + inset;
-    let width = (rect.right - rect.left) as f32 - stroke;
-    let height = (rect.bottom - rect.top) as f32 - stroke;
+    let width = raw_width - stroke;
+    let height = raw_height - stroke;
     if width <= 0.0 || height <= 0.0 {
         return false;
     }
-    let diameter = (2.0 * (radius - inset)).clamp(0.0, width.min(height));
+    let clamped_radius = radius.clamp(0.0, (raw_width * 0.5).min(raw_height * 0.5));
+    let diameter = (2.0 * (clamped_radius - inset)).clamp(0.0, width.min(height));
     unsafe {
         if diameter == 0.0 {
             return GdipAddPathRectangle(path, left, top, width, height) == SUCCESS;

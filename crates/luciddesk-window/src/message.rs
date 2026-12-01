@@ -135,7 +135,10 @@ fn confirm(owner: isize, title: &str, message: &str, kind: MessageKind, buttons:
 }
 
 mod dialog;
-pub use dialog::{message_is_dark, set_message_font, set_message_labels, set_message_theme};
+pub use dialog::{
+    message_backdrop, message_is_dark, set_message_backdrop, set_message_font, set_message_labels,
+    set_message_theme,
+};
 
 fn valid_owner(owner: isize) -> isize {
     let mut process = 0;

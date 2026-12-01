@@ -1,8 +1,7 @@
-use super::{Alignment, Bounds, Canvas, Scrollbar, Tone};
+use super::{Alignment, Bounds, Canvas, Tone};
 use super::motion::{PointerMotion, animations_enabled};
 use crate::control_style::{self as style, Palette, colorref};
 use std::{
-    cell::RefCell,
     mem::size_of,
     ptr::{null, null_mut},
     time::Instant,
@@ -10,54 +9,13 @@ use std::{
 use windows_sys::Win32::{
     Foundation::*,
     Graphics::Gdi::*,
-    UI::{
-        Controls::{STATE_SYSTEM_PRESSED, STATE_SYSTEM_UNAVAILABLE},
-        HiDpi::GetDpiForWindow,
-        Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass},
-        WindowsAndMessaging::*,
-    },
+    UI::WindowsAndMessaging::*,
 };
 
 mod shapes;
 pub(crate) use shapes::Antialiasing;
 
 pub(crate) const POINTER_TIMER: usize = 0x4c47;
-
-pub(crate) unsafe fn paint_buffered(dc: HDC, rect: RECT, paint: impl FnOnce(HDC, RECT)) {
-    let width = rect.right - rect.left;
-    let height = rect.bottom - rect.top;
-    if width <= 0 || height <= 0 {
-        return;
-    }
-    unsafe {
-        let mem_dc = CreateCompatibleDC(dc);
-        let bitmap = if !mem_dc.is_null() {
-            CreateCompatibleBitmap(dc, width, height)
-        } else {
-            null_mut()
-        };
-        if !mem_dc.is_null() && !bitmap.is_null() {
-            let old_bitmap = SelectObject(mem_dc, bitmap);
-            let local = RECT {
-                left: 0,
-                top: 0,
-                right: width,
-                bottom: height,
-            };
-            paint(mem_dc, local);
-            BitBlt(dc, rect.left, rect.top, width, height, mem_dc, 0, 0, SRCCOPY);
-            SelectObject(mem_dc, old_bitmap);
-        } else {
-            paint(dc, rect);
-        }
-        if !bitmap.is_null() {
-            DeleteObject(bitmap);
-        }
-        if !mem_dc.is_null() {
-            DeleteDC(mem_dc);
-        }
-    }
-}
 
 /// Offscreen 32-bit DIB paint that stamps `alpha = 255` on every pixel before blitting,
 /// preventing DWM extended-frame glass from additively blending GDI controls (`alpha = 0`).
@@ -353,10 +311,10 @@ impl Canvas for GdiCanvas<'_> {
             self.dc,
             self.rect(bounds),
             radius * self.scale,
-            self.scale,
+            1.0,
             gradient,
         ) {
-            self.stroke(bounds, radius, 1.0, Tone::Border);
+            self.stroke(bounds, radius, 1.0 / self.scale, Tone::Border);
         }
     }
 
@@ -415,200 +373,5 @@ impl Canvas for GdiCanvas<'_> {
             SetTextColor(self.dc, old_color);
             SetBkMode(self.dc, old_mode);
         }
-    }
-}
-
-/// Paint over the edit's native nonclient bar. The static buddy is transparent
-/// to hit testing, so Win32 still owns scrolling, selection and accessibility.
-pub(crate) unsafe fn add_edit_scrollbar(parent: HWND, edit: HWND, id: i32, dark: bool) {
-    unsafe {
-        let bar = CreateWindowExW(
-            WS_EX_TRANSPARENT,
-            windows_sys::w!("STATIC"),
-            null(),
-            WS_CHILD | WS_CLIPSIBLINGS,
-            0,
-            0,
-            0,
-            0,
-            parent,
-            id as usize as _,
-            null_mut(),
-            null(),
-        );
-        if !bar.is_null() {
-            let state = Box::into_raw(Box::new(EditScrollbar {
-                edit,
-                dark,
-                motion: RefCell::default(),
-            }));
-            if SetWindowSubclass(bar, Some(edit_scrollbar_proc), 0, state as usize) == 0 {
-                drop(Box::from_raw(state));
-                DestroyWindow(bar);
-            }
-        }
-    }
-}
-
-fn native_scrollbar(edit: HWND) -> Option<SCROLLBARINFO> {
-    let mut info = SCROLLBARINFO {
-        cbSize: size_of::<SCROLLBARINFO>() as u32,
-        ..Default::default()
-    };
-    (unsafe { GetScrollBarInfo(edit, OBJID_VSCROLL, &raw mut info) } != 0).then_some(info)
-}
-
-pub(crate) unsafe fn position_edit_scrollbar(parent: HWND, edit: HWND, bar: HWND) {
-    if bar.is_null() {
-        return;
-    }
-    let Some(info) = native_scrollbar(edit) else {
-        return;
-    };
-    unsafe {
-        let mut rect = info.rcScrollBar;
-        MapWindowPoints(null_mut(), parent, (&raw mut rect).cast(), 2);
-        SetWindowPos(
-            bar,
-            HWND_TOP,
-            rect.left,
-            rect.top,
-            rect.right - rect.left,
-            rect.bottom - rect.top,
-            SWP_NOACTIVATE | SWP_SHOWWINDOW,
-        );
-    }
-}
-
-struct EditScrollbar {
-    edit: HWND,
-    dark: bool,
-    motion: RefCell<PointerMotion>,
-}
-
-unsafe extern "system" fn edit_scrollbar_proc(
-    hwnd: HWND,
-    message: u32,
-    wp: usize,
-    lp: isize,
-    id: usize,
-    state: usize,
-) -> isize {
-    unsafe {
-        let state = state as *mut EditScrollbar;
-        match message {
-            WM_NCHITTEST => HTTRANSPARENT as isize,
-            WM_ERASEBKGND => 1,
-            WM_TIMER if wp == POINTER_TIMER => {
-                InvalidateRect(hwnd, null(), 0);
-                0
-            }
-            WM_PAINT => {
-                let mut paint = PAINTSTRUCT::default();
-                let dc = BeginPaint(hwnd, &raw mut paint);
-                paint_edit_scrollbar(hwnd, dc, &*state);
-                EndPaint(hwnd, &paint);
-                0
-            }
-            WM_PRINTCLIENT => {
-                paint_edit_scrollbar(hwnd, wp as HDC, &*state);
-                0
-            }
-            WM_NCDESTROY => {
-                KillTimer(hwnd, POINTER_TIMER);
-                RemoveWindowSubclass(hwnd, Some(edit_scrollbar_proc), id);
-                drop(Box::from_raw(state));
-                DefSubclassProc(hwnd, message, wp, lp)
-            }
-            _ => DefSubclassProc(hwnd, message, wp, lp),
-        }
-    }
-}
-
-unsafe fn paint_edit_scrollbar(hwnd: HWND, dc: HDC, state: &EditScrollbar) {
-    unsafe {
-        let palette = Palette::for_theme(state.dark);
-        let mut rect = RECT::default();
-        GetClientRect(hwnd, &raw mut rect);
-        paint_buffered(dc, rect, |dc, rect| {
-            let background = CreateSolidBrush(colorref(palette.page_background));
-            FillRect(dc, &rect, background);
-            DeleteObject(background);
-            let Some(bar) = native_scrollbar(state.edit) else {
-                KillTimer(hwnd, POINTER_TIMER);
-                return;
-            };
-            let mut scroll = SCROLLINFO {
-                cbSize: size_of::<SCROLLINFO>() as u32,
-                fMask: SIF_RANGE | SIF_PAGE | SIF_POS,
-                ..Default::default()
-            };
-            if GetScrollInfo(state.edit, SB_VERT, &raw mut scroll) == 0 {
-                KillTimer(hwnd, POINTER_TIMER);
-                return;
-            }
-            let maximum = i64::from(scroll.nMax) - i64::from(scroll.nPage.saturating_sub(1));
-            if maximum <= i64::from(scroll.nMin) {
-                KillTimer(hwnd, POINTER_TIMER);
-                return;
-            }
-            let scale = GetDpiForWindow(hwnd).max(96) as f32 / 96.0;
-            let center = rect.right / 2;
-            let width = (Scrollbar::THUMB_WIDTH * scale).round() as i32;
-            let mut canvas = GdiCanvas {
-                dc,
-                scale,
-                palette: &palette,
-            };
-            let mut thumb = canvas.bounds(RECT {
-                left: center - width / 2,
-                top: bar.xyThumbTop,
-                right: center - width / 2 + width,
-                bottom: bar.xyThumbBottom,
-            });
-            if thumb.height > 0.0 {
-                let mut point = POINT::default();
-                GetCursorPos(&raw mut point);
-                let active = PtInRect(&bar.rcScrollBar, point) != 0
-                    || bar.rgstate[3] & STATE_SYSTEM_PRESSED != 0;
-                let hover = pointer_feedback(hwnd, &mut state.motion.borrow_mut(), active, false);
-                let growth = Scrollbar::thumb_growth(hover);
-                thumb.x -= growth / 2.0;
-                thumb.width += growth;
-                Scrollbar::paint_thumb(&mut canvas, thumb);
-            } else {
-                KillTimer(hwnd, POINTER_TIMER);
-            }
-            let tones = [
-                (bar.rgstate[1], scroll.nPos > scroll.nMin),
-                (bar.rgstate[5], i64::from(scroll.nPos) < maximum),
-            ]
-            .map(|(native_state, can_scroll)| {
-                if !can_scroll || native_state & STATE_SYSTEM_UNAVAILABLE != 0 {
-                    Tone::Disabled
-                } else if native_state & STATE_SYSTEM_PRESSED != 0 {
-                    Tone::AccentInk
-                } else {
-                    Tone::Ink
-                }
-            });
-            let slots = [
-                RECT {
-                    bottom: bar.dxyLineButton,
-                    ..rect
-                },
-                RECT {
-                    top: rect.bottom - bar.dxyLineButton,
-                    ..rect
-                },
-            ];
-            canvas.icons(
-                style::ICON_SLOT,
-                [
-                    (slots[0], style::CHEVRON_UP, tones[0].rgb(&palette)),
-                    (slots[1], style::CHEVRON_DOWN, tones[1].rgb(&palette)),
-                ],
-            );
-        });
     }
 }

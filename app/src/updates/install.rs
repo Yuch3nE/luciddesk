@@ -204,6 +204,8 @@ fn stage_and_launch(version: &str) -> io::Result<Running> {
     {
         command.env(handoff::DIAGNOSTIC_LOG, path);
     }
+    let mut font = None;
+    crate::pane::with_interface_font(|family| font = Some(family.to_owned()));
     let child = command.arg(handoff::CONFIRM_IN_APP)
         .arg(std::process::id().to_string())
         .arg(version)
@@ -217,6 +219,8 @@ fn stage_and_launch(version: &str) -> io::Result<Running> {
             copy: crate::i18n::text("ui-copy").into(),
             dark: luciddesk_window::message_is_dark(),
             failed: crate::i18n::text("update-install-failed").into(),
+            backdrop: Some(handoff::backdrop_name(luciddesk_window::message_backdrop()).into()),
+            font,
         })?)
         .spawn()?;
     drop(lease);

@@ -192,6 +192,7 @@ pub(super) fn material(state: &Rc<RefCell<PaneApp>>, event: Event) -> Result<boo
         luciddesk_core::PanelTheme::Dark => Some(true),
         luciddesk_core::PanelTheme::Light => Some(false),
     });
+    luciddesk_window::set_message_backdrop(backdrop.kind());
     for view in &s.views {
         {
             let mut model = view.model.borrow_mut();

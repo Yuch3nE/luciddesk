@@ -10,6 +10,8 @@ const DURATION: Duration = Duration::from_millis(100);
 const SELECTION_DURATION: Duration = Duration::from_millis(150);
 const TURN_DURATION: Duration = Duration::from_millis(850);
 pub const ACTIVITY_GLYPH: &str = "\u{e72c}";
+pub const WINDOW_FADE_DURATION: Duration = Duration::from_millis(160);
+pub const WINDOW_FADE_MIDPOINT: (f32, f32) = (0.45, 0.83);
 
 // 0 = uncached, 1 = disabled, 2 = enabled. Refreshed on WM_SETTINGCHANGE.
 static ANIMATIONS_CACHE: AtomicU8 = AtomicU8::new(0);

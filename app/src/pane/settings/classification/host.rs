@@ -760,7 +760,7 @@ impl Organizer {
             &[("position", (index + 1).to_string()), ("group", group)],
         );
         let owner = Rc::downgrade(state);
-        let theme = self.appearance.0;
+        let (theme, backdrop) = self.appearance;
         // The modal dialog pumps the owner's messages after its current callback returns.
         if window::defer_action(move || {
             let still_open = || owner.upgrade().is_some_and(|state| {
@@ -776,6 +776,7 @@ impl Organizer {
                 PanelTheme::Dark => Some(true),
                 PanelTheme::Light => Some(false),
             });
+            luciddesk_window::set_message_backdrop(backdrop.kind());
             let confirmed = crate::error_report::confirm_action(
                 hwnd as isize,
                 t("classification-delete-confirm-title"),

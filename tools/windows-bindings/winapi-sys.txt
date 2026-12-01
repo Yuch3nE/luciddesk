@@ -887,6 +887,9 @@ Windows.Win32.UI.WindowsAndMessaging.DEVICE_NOTIFY_WINDOW_HANDLE
 Windows.Win32.UI.WindowsAndMessaging.DLGC_WANTALLKEYS
 Windows.Win32.UI.WindowsAndMessaging.DLGC_WANTCHARS
 Windows.Win32.UI.WindowsAndMessaging.DLGTEMPLATE
+Windows.Win32.UI.WindowsAndMessaging.DI_NORMAL
+Windows.Win32.UI.WindowsAndMessaging.DWLP_MSGRESULT
+Windows.Win32.UI.WindowsAndMessaging.DrawIconEx
 Windows.Win32.UI.WindowsAndMessaging.DM_SETDEFID
 Windows.Win32.UI.WindowsAndMessaging.DefWindowProcW
 Windows.Win32.UI.WindowsAndMessaging.DestroyIcon
