@@ -1,8 +1,15 @@
 //! Use the resident Peek Shell entry point for files and virtual desktop items.
-use super::keyboard::{self, Modifiers};
+mod quicklook;
+
+use super::{app_discovery, keyboard::{self, Modifiers}};
 use luciddesk_core::ShellIdentity;
 use luciddesk_storage::WorkspaceStore;
-use std::{cell::RefCell, path::PathBuf};
+use std::{
+    cell::RefCell,
+    path::{Path, PathBuf},
+    sync::mpsc,
+    time::{Duration, Instant},
+};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::*;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -96,17 +103,15 @@ fn decode(raw: &str) -> Option<Settings> {
     })
 }
 pub(super) fn load(store: &WorkspaceStore) -> Result<(), String> {
-    let mut value = store
+    let value = store
         .preference("peek")
         .map_err(|e| e.to_string())?
         .and_then(|raw| decode(&raw))
         .unwrap_or_default();
-    value.enabled &= resolved(&value).is_some();
     SETTINGS.with(|s| *s.borrow_mut() = value);
     Ok(())
 }
-pub(super) fn save(store: &WorkspaceStore, mut value: Settings) -> Result<(), String> {
-    value.enabled &= resolved(&value).is_some();
+pub(super) fn save(store: &WorkspaceStore, value: Settings) -> Result<(), String> {
     store
         .save_preference("peek", &encode(&value))
         .map_err(|e| e.to_string())?;
@@ -145,7 +150,6 @@ pub(super) fn matches(key: u16, mods: &Modifiers, repeat: bool) -> bool {
         && !repeat
         && key == s.key
         && modifier_bits(mods) == s.modifiers
-        && resolved(&s).is_some()
 }
 pub(super) fn shortcut_label(s: &Settings) -> String {
     let mut parts = Vec::new();
@@ -165,136 +169,112 @@ pub(super) fn shortcut_label(s: &Settings) -> String {
     });
     parts.join(" + ")
 }
-pub(super) fn detect() -> Option<PathBuf> {
-    for (var, base) in [
+const PEEK_EXE: &str = "PowerToys.Peek.UI.exe";
+const PEEK_PATHS: &[&str] = &[r"WinUI3Apps\PowerToys.Peek.UI.exe", PEEK_EXE];
+
+fn peek_executable(value: &Settings) -> Option<PathBuf> {
+    if !value.path.is_empty() {
+        let path = PathBuf::from(&value.path);
+        return app_discovery::executable(&path, &[PEEK_EXE]).then_some(path);
+    }
+    let directories = [
         ("ProgramFiles", "PowerToys"),
         ("LOCALAPPDATA", "PowerToys"),
-        ("LOCALAPPDATA", "Programs\\PowerToys"),
-    ] {
-        if let Some(root) = std::env::var_os(var) {
-            for relative in ["WinUI3Apps\\PowerToys.Peek.UI.exe", "PowerToys.Peek.UI.exe"] {
-                let path = PathBuf::from(&root).join(base).join(relative);
-                if path.is_file() {
-                    return Some(path);
-                }
-            }
-        }
-    }
-    None
-}
-fn running_quicklook() -> Option<PathBuf> {
-    use windows_sys::Win32::{
-        Foundation::CloseHandle,
-        System::{ProcessStatus::EnumProcesses, Threading::*},
-    };
-    let mut ids = vec![0u32; 65536];
-    let mut bytes = 0;
-    unsafe {
-        if EnumProcesses(ids.as_mut_ptr(), (ids.len() * 4) as u32, &raw mut bytes) == 0 {
-            return None;
-        }
-        for id in &ids[..bytes as usize / 4] {
-            let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, *id);
-            if process.is_null() {
-                continue;
-            }
-            let mut name = [0u16; 32768];
-            let mut length = name.len() as u32;
-            let ok = QueryFullProcessImageNameW(process, 0, name.as_mut_ptr(), &raw mut length);
-            CloseHandle(process);
-            if ok != 0 {
-                let path = PathBuf::from(String::from_utf16_lossy(&name[..length as usize]));
-                if path
-                    .file_name()
-                    .is_some_and(|n| n.eq_ignore_ascii_case("QuickLook.exe"))
-                {
-                    return Some(path);
-                }
-            }
-        }
-    }
-    None
+        ("LOCALAPPDATA", r"Programs\PowerToys"),
+    ].into_iter().filter_map(|(var, base)| std::env::var_os(var).map(|root| PathBuf::from(root).join(base)));
+    app_discovery::in_directories(directories, PEEK_PATHS)
 }
 
-// QuickLook's per-user pipe accepts UTF-8 command|path|options lines.
-fn quicklook_pipe(path: &std::path::Path) -> Result<(), String> {
-    use std::io::Write;
-    use windows_sys::Win32::{
-        Foundation::{CloseHandle, LocalFree},
-        Security::{Authorization::ConvertSidToStringSidW, *},
-        System::Threading::*,
-    };
-    let pipe = unsafe {
-        let mut token = std::ptr::null_mut();
-        if OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &raw mut token) == 0 {
-            return Err(std::io::Error::last_os_error().to_string());
-        }
-        let mut length = 0;
-        GetTokenInformation(token, TokenUser, std::ptr::null_mut(), 0, &raw mut length);
-        let mut buffer = vec![0usize; (length as usize).div_ceil(size_of::<usize>())];
-        let ok = GetTokenInformation(
-            token,
-            TokenUser,
-            buffer.as_mut_ptr().cast(),
-            length,
-            &raw mut length,
-        );
-        CloseHandle(token);
-        if ok == 0 {
-            return Err(std::io::Error::last_os_error().to_string());
-        }
-        let user = &*buffer.as_ptr().cast::<TOKEN_USER>();
-        let mut sid = std::ptr::null_mut();
-        if ConvertSidToStringSidW(user.User.Sid, &raw mut sid) == 0 {
-            return Err(std::io::Error::last_os_error().to_string());
-        }
-        let mut len = 0;
-        while *sid.add(len) != 0 {
-            len += 1;
-        }
-        let name = String::from_utf16_lossy(std::slice::from_raw_parts(sid, len));
-        LocalFree(sid.cast());
-        format!(r"\\.\pipe\QuickLook.App.Pipe.{name}")
-    };
-    let path = path.to_str().ok_or("QuickLook requires a Unicode path")?;
-    if path.contains(['\r', '\n', '|']) {
-        return Err("Invalid QuickLook path".into());
-    }
-    let mut stream = std::fs::OpenOptions::new()
-        .write(true)
-        .open(pipe)
-        .map_err(|e| e.to_string())?;
-    stream
-        .write_all(format!("QuickLook.App.PipeMessages.Toggle|{path}|\n").as_bytes())
-        .map_err(|e| e.to_string())
+type AvailabilityKey = (Provider, String);
+thread_local! {
+    static AVAILABILITY: RefCell<Option<(AvailabilityKey, Option<String>)>> = const { RefCell::new(None) };
 }
 
-pub(super) fn resolved(s: &Settings) -> Option<PathBuf> {
-    if !s.active_path().is_empty() {
-        return Some(PathBuf::from(s.active_path())).filter(|p| {
-            p.is_file()
-                && p.file_name()
-                    .is_some_and(|n| n.eq_ignore_ascii_case(s.provider.executable()))
-        });
+fn availability_key(value: &Settings) -> AvailabilityKey {
+    (value.provider, value.active_path().to_owned())
+}
+
+pub(super) fn availability(value: &Settings) -> Option<String> {
+    AVAILABILITY.with(|slot| {
+        slot.borrow().as_ref().filter(|(key, _)| *key == availability_key(value))
+            .and_then(|(_, label)| label.clone())
+    })
+}
+
+struct PendingAvailability {
+    key: AvailabilityKey,
+    revision: u64,
+    result: mpsc::Receiver<Option<String>>,
+}
+
+#[derive(Default)]
+pub(super) struct AvailabilityProbe {
+    pending: Option<PendingAvailability>,
+    previous: Option<(AvailabilityKey, Instant)>,
+    revision: u64,
+}
+
+impl AvailabilityProbe {
+    pub(super) fn refresh(&mut self) {
+        self.revision = self.revision.wrapping_add(1);
+        self.previous = None;
     }
-    if s.provider == Provider::Peek {
-        return detect();
-    }
-    for (var, relative) in [
-        ("LOCALAPPDATA", "Programs/QuickLook/QuickLook.exe"),
-        ("LOCALAPPDATA", "QuickLook/QuickLook.exe"),
-        ("ProgramFiles", "QuickLook/QuickLook.exe"),
-        ("ProgramFiles(x86)", "QuickLook/QuickLook.exe"),
-    ] {
-        if let Some(root) = std::env::var_os(var) {
-            let path = PathBuf::from(root).join(relative);
-            if path.is_file() {
-                return Some(path);
+
+    // Only the settings window polls. A refresh supersedes pending results
+    // without starting another scan until the current worker has finished.
+    pub(super) fn poll(&mut self, value: Settings) -> bool {
+        use mpsc::TryRecvError;
+
+        let key = availability_key(&value);
+        let mut changed = false;
+        if let Some(pending) = &self.pending {
+            let label = match pending.result.try_recv() {
+                Ok(label) => label,
+                Err(TryRecvError::Empty) => return false,
+                Err(TryRecvError::Disconnected) => None,
+            };
+            if pending.key == key && pending.revision == self.revision {
+                changed = availability(&value) != label;
+                AVAILABILITY.with(|slot| *slot.borrow_mut() = Some((key.clone(), label)));
+                self.previous = Some((key.clone(), Instant::now()));
+            }
+            self.pending = None;
+        }
+        if self.previous.as_ref().is_none_or(|(previous, at)| {
+            *previous != key || at.elapsed() >= Duration::from_secs(3)
+        }) {
+            let (sender, result) = mpsc::channel();
+            if std::thread::Builder::new().name("preview-discovery".into())
+                .spawn(move || { let _ = sender.send(detect_availability(&value)); }).is_ok()
+            {
+                self.pending = Some(PendingAvailability { key, revision: self.revision, result });
+            } else {
+                self.previous = Some((key, Instant::now()));
             }
         }
+        changed
     }
-    running_quicklook()
 }
+
+fn detect_availability(value: &Settings) -> Option<String> {
+    let path = match value.provider {
+        Provider::Peek => peek_executable(value),
+        Provider::QuickLook => {
+            if quicklook::listening() {
+                return Some(crate::i18n::text("ui-quicklook-running").into());
+            }
+            match quicklook::discover(value) {
+                Some(quicklook::Launch::Store(_)) => {
+                    return Some(crate::i18n::text("ui-quicklook-store").into());
+                }
+                Some(quicklook::Launch::Executable(path)) => Some(path),
+                None => None,
+            }
+        }
+    };
+    path.map(|path| app_discovery::display_path(&path))
+}
+
 pub(super) fn browse(owner: isize, provider: Provider) -> Result<Option<String>, String> {
     super::executable_picker::browse(
         owner,
@@ -361,15 +341,14 @@ fn ensure_running(path: &std::path::Path) -> Result<Vec<Signal>, String> {
 }
 
 pub(super) fn open(owner: isize, identity: &ShellIdentity) -> Result<(), String> {
-    let s = settings();
-    if !s.enabled || resolved(&s).is_none() {
+    let value = settings();
+    if !value.enabled {
         return Ok(());
     }
-    if s.provider == Provider::QuickLook {
-        return open_path(identity);
+    if value.provider == Provider::QuickLook {
+        return open_path(owner, identity);
     }
-    let path = resolved(&s)
-        .filter(|path| path.is_file())
+    let path = peek_executable(&value)
         .ok_or(crate::i18n::text("ui-peek-not-found-select-powertoys-peek-ui-exe-in-settings"))?;
     let _signals = ensure_running(&path)?;
     luciddesk_shell::peek_desktop_item(windows::Win32::Foundation::HWND(owner as _), identity)
@@ -392,65 +371,80 @@ fn peek_error_message(error: luciddesk_shell::PeekError) -> String {
     }
 }
 
-pub(super) fn open_path(identity: &ShellIdentity) -> Result<(), String> {
+struct PreviewRequest {
+    owner: isize,
+    timer: usize,
+    result: mpsc::Receiver<Result<(), String>>,
+}
+
+thread_local! {
+    static PREVIEW: RefCell<Option<PreviewRequest>> = const { RefCell::new(None) };
+}
+
+pub(super) fn open_path(owner: isize, identity: &ShellIdentity) -> Result<(), String> {
     let value = settings();
-    if !value.enabled || resolved(&value).is_none() {
+    if !value.enabled || PREVIEW.with_borrow(Option::is_some) {
         return Ok(());
     }
-    let path = if value.provider == Provider::QuickLook {
-        // QuickLook accepts Shell parsing names (such as ::{CLSID}) over its pipe.
-        PathBuf::from(identity.activation_name())
-    } else {
-        identity
-            .file_system_path()
-            .ok_or(crate::i18n::text("ui-this-item-has-no-file-path"))?
-            .to_path_buf()
+    let path = match value.provider {
+        Provider::QuickLook => PathBuf::from(identity.activation_name()),
+        Provider::Peek => identity.file_system_path()
+            .ok_or(crate::i18n::text("ui-this-item-has-no-file-path"))?.to_path_buf(),
     };
-    if value.provider == Provider::QuickLook && quicklook_pipe(&path).is_ok() {
-        return Ok(());
-    }
-    let executable = resolved(&value)
-        .filter(|p| p.is_file())
-        .ok_or_else(|| crate::i18n::format("ui-not-found-select-its-path-in-settings", &[("arg0", format!("{}", value.provider.name()))]))?;
-    if value.provider == Provider::QuickLook {
-        std::process::Command::new(executable)
-            .arg("/autorun")
-            .spawn()
-            .map_err(|e| e.to_string())?;
-        // Startup is asynchronous. Keep UI messages flowing while waiting for the listener.
-        use windows_sys::Win32::UI::WindowsAndMessaging::*;
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
-        loop {
-            if quicklook_pipe(&path).is_ok() {
-                return Ok(());
-            }
-            if std::time::Instant::now() >= deadline {
-                return Err(crate::i18n::text("ui-quicklook-started-but-its-preview-service-is-unavailable").into());
-            }
-            unsafe {
-                let mut message = MSG::default();
-                while PeekMessageW(&raw mut message, std::ptr::null_mut(), 0, 0, PM_REMOVE) != 0 {
-                    if message.message == WM_QUIT {
-                        PostQuitMessage(message.wParam as i32);
-                        return Err(crate::i18n::text("ui-preview-canceled").into());
-                    }
-                    TranslateMessage(&raw const message);
-                    DispatchMessageW(&raw const message);
-                }
-                MsgWaitForMultipleObjectsEx(
-                    0,
-                    std::ptr::null(),
-                    25,
-                    QS_ALLINPUT,
-                    MWMO_INPUTAVAILABLE,
-                );
+    start_path_preview(owner, move || match value.provider {
+        Provider::QuickLook => quicklook::preview(&value, &path),
+        Provider::Peek => {
+            let executable = peek_executable(&value)
+                .ok_or(crate::i18n::text("ui-peek-not-found-select-powertoys-peek-ui-exe-in-settings"))?;
+            std::process::Command::new(executable)
+                .arg(path)
+                .spawn()
+                .map(|_| ())
+                .map_err(|error| error.to_string())
+        }
+    })
+}
+
+fn start_path_preview(
+    owner: isize,
+    work: impl FnOnce() -> Result<(), String> + Send + 'static,
+) -> Result<(), String> {
+    use windows_sys::Win32::{Foundation::HWND, UI::WindowsAndMessaging::*};
+
+    unsafe extern "system" fn complete(_: HWND, _: u32, timer: usize, _: u32) {
+        let finished = PREVIEW.with(|slot| {
+            let mut slot = slot.borrow_mut();
+            let request = slot.as_ref().filter(|request| request.timer == timer)?;
+            let result = match request.result.try_recv() {
+                Ok(result) => result,
+                Err(mpsc::TryRecvError::Empty) => return None,
+                Err(mpsc::TryRecvError::Disconnected) => Err(crate::i18n::text("ui-preview-canceled").into()),
+            };
+            Some((slot.take().unwrap().owner, result))
+        });
+        if let Some((owner, result)) = finished {
+            unsafe { KillTimer(std::ptr::null_mut(), timer); }
+            if let Err(error) = result
+                && unsafe { IsWindow(owner as HWND) } != 0
+            {
+                super::window::error_for(owner as HWND, &error);
             }
         }
     }
-    std::process::Command::new(executable)
-        .arg(path)
-        .spawn()
-        .map_err(|e| e.to_string())?;
+
+    let (sender, result) = mpsc::channel();
+    let timer = unsafe { SetTimer(std::ptr::null_mut(), 0, 25, Some(complete)) };
+    if timer == 0 {
+        return Err(std::io::Error::last_os_error().to_string());
+    }
+    let worker = std::thread::Builder::new().name("file-preview".into()).spawn(move || {
+        let _ = sender.send(work());
+    });
+    if let Err(error) = worker {
+        unsafe { KillTimer(std::ptr::null_mut(), timer); }
+        return Err(error.to_string());
+    }
+    PREVIEW.with_borrow_mut(|slot| *slot = Some(PreviewRequest { owner, timer, result }));
     Ok(())
 }
 
@@ -470,11 +464,11 @@ mod tests {
             path: path.to_string_lossy().into_owned(),
             ..Default::default()
         };
-        assert!(resolved(&value).is_none());
+        assert!(peek_executable(&value).is_none());
         std::fs::write(&path, b"availability fixture").unwrap();
-        assert_eq!(resolved(&value), Some(path.clone()));
+        assert_eq!(peek_executable(&value), Some(path.clone()));
         std::fs::remove_file(&path).unwrap();
-        assert!(resolved(&value).is_none());
+        assert!(peek_executable(&value).is_none());
         std::fs::remove_dir(&dir).unwrap();
     }
 
@@ -505,10 +499,51 @@ mod tests {
         let item = ShellIdentity::Namespace {
             parsing_name: "::{645FF040-5081-101B-9F08-00AA002F954E}".into(),
         };
-        let result = open(0, &item);
+        let result = quicklook::preview(&settings(), Path::new(item.activation_name()));
         save(&store, Default::default()).unwrap();
         result.unwrap();
     }
+    #[test]
+    fn explicit_refresh_restarts_a_probe_with_the_same_automatic_settings() {
+        let value = Settings { provider: Provider::QuickLook, ..Default::default() };
+        let key = availability_key(&value);
+        let (send, result) = mpsc::channel();
+        let mut probe = AvailabilityProbe {
+            pending: Some(PendingAvailability { key: key.clone(), revision: 0, result }),
+            previous: Some((key.clone(), Instant::now())),
+            revision: 0,
+        };
+        probe.refresh();
+        assert!(!probe.poll(value.clone()));
+        assert_eq!(probe.pending.as_ref().unwrap().revision, 0);
+
+        send.send(Some("stale result".into())).unwrap();
+        assert!(!probe.poll(value.clone()));
+        assert_eq!(availability(&value), None);
+        let pending = probe.pending.unwrap();
+        assert_eq!(pending.key, key);
+        assert_eq!(pending.revision, 1);
+    }
+
+    #[test]
+    fn unavailable_provider_does_not_clear_the_enabled_preference() {
+        let store = WorkspaceStore::open_in_memory().unwrap();
+        let mut value = Settings {
+            enabled: true,
+            provider: Provider::QuickLook,
+            quicklook_path: "Z:/missing/QuickLook.exe".into(),
+            ..Default::default()
+        };
+        save(&store, value.clone()).unwrap();
+        load(&store).unwrap();
+        assert_eq!(settings(), value);
+        assert!(matches(VK_SPACE, &Modifiers::default(), false));
+        value.key = 0x50;
+        save(&store, value.clone()).unwrap();
+        load(&store).unwrap();
+        assert_eq!(settings(), value);
+    }
+
     #[test]
     fn preview_preferences_preserve_both_provider_paths() {
         assert!(decode("1\n32\n0\nC:/Peek.exe").is_none());
@@ -523,8 +558,9 @@ mod tests {
     #[ignore = "requires running QuickLook on the interactive desktop"]
     fn live_quicklook_path_preview() {
         let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../README.md");
-        assert!(running_quicklook().is_some());
-        quicklook_pipe(&path.canonicalize().unwrap()).unwrap();
+        assert!(quicklook::listening());
+        let value = Settings { provider: Provider::QuickLook, ..Default::default() };
+        quicklook::preview(&value, &path.canonicalize().unwrap()).unwrap();
     }
     #[test]
     fn preferences_round_trip_and_shortcut_conflicts() {

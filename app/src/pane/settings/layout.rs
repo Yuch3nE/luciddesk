@@ -686,7 +686,7 @@ fn scene_with_mica(
         });
     } else if page == 3 {
         let value = peek::settings();
-        let resolved = peek::resolved(&value);
+        let available = peek::availability(&value);
         let mut form = SettingsForm::new(
             &mut s,
             width,
@@ -697,8 +697,8 @@ fn scene_with_mica(
             form.toggle_enabled(
                 crate::i18n::text("ui-enable-file-preview"),
                 crate::i18n::text("ui-available-after-a-compatible-app-is-found"),
-                value.enabled && resolved.is_some(),
-                resolved.is_some(),
+                value.enabled,
+                value.enabled || available.is_some(),
                 Action::PeekEnable,
             );
             form.choices(
@@ -715,9 +715,7 @@ fn scene_with_mica(
                     })
                     .collect(),
             );
-            let path = resolved
-                .map(|p| p.to_string_lossy().into_owned())
-                .unwrap_or_else(|| {
+            let path = available.unwrap_or_else(|| {
                     crate::i18n::format(
                         "ui-not-found-select-the-app",
                         &[("arg0", format!("{}", value.provider.name()))],

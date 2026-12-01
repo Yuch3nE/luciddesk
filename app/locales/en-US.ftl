@@ -223,6 +223,7 @@ ui-not-found-select-its-path-in-settings = { $arg0 }{ " not found. Select its pa
 
 # QuickLook 启动后未能连接预览服务
 ui-quicklook-started-but-its-preview-service-is-unavailable = { "QuickLook started, but its preview service did not respond. Try again shortly." }
+ui-quicklook-preview-write-timed-out = QuickLook did not read the preview request in time. Try again.
 
 # 预览已取消
 ui-preview-canceled = { "Preview canceled" }
@@ -1507,3 +1508,5 @@ classification-deleted = Rule deleted
 classification-deleted-count = { $count } rules deleted
 classification-undo = Undo deletion
 ui-everything-running = Everything is running
+ui-quicklook-running = QuickLook is running
+ui-quicklook-store = QuickLook (Microsoft Store)

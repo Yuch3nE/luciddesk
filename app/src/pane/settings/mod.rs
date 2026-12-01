@@ -18,6 +18,7 @@ use windows_sys::Win32::{
     UI::{ Input::KeyboardAndMouse::*, WindowsAndMessaging::*},
 };
 const FONT_LOAD_TIMER: usize = 0x4c5046;
+const PREVIEW_PROBE_TIMER: usize = 0x4c5050;
 const UPDATE_TIMER: usize = 0x4c5056;
 const STARTUP_TIMER: usize = 0x4c5354;
 const ORGANIZE_TIMER: usize = 0x4c4f52;

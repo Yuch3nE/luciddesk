@@ -104,7 +104,7 @@ pub(super) fn runtime(state: &PaneApp) -> serde_json::Value {
 }
 
 pub(super) fn present(state: &Rc<RefCell<PaneApp>>) -> Result<(), String> {
-    let (language_changed, search_enabled, preview_enabled) = {
+    let (language_changed, search_enabled) = {
         let mut s = state.borrow_mut();
         // Read persisted inheritance flags; copy only settings, never replace live inventory/layout.
         let loaded = s.store.load_workspace().map_err(|e| e.to_string())?;
@@ -158,7 +158,6 @@ pub(super) fn present(state: &Rc<RefCell<PaneApp>>) -> Result<(), String> {
         (
             language_changed,
             configured["search.enabled"] == SettingValue::Boolean(true),
-            configured["preview.enabled"] == SettingValue::Boolean(true),
         )
     };
     if language_changed {
@@ -203,9 +202,6 @@ pub(super) fn present(state: &Rc<RefCell<PaneApp>>) -> Result<(), String> {
                 errors.push(error);
             }
         }
-    }
-    if preview_enabled && !peek::settings().enabled {
-        errors.push("Preview is enabled but its provider is unavailable".to_owned());
     }
     let wake = state.borrow().wake.clone();
     if !wake.refresh_hotkeys() {

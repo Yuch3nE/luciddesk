@@ -193,7 +193,7 @@ pub(super) fn preview_selection(
                     .panel(id)
                     .is_some_and(|p| p.folder().is_some())
             {
-                return peek::open_path(identity);
+                return peek::open_path(owner, identity);
             }
             hybrid::with_desktop_preview(&state, || peek::open(owner, identity))
         })?;

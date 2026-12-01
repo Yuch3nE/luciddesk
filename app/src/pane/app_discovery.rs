@@ -1,6 +1,20 @@
 //! Find desktop application binaries without relying on the current directory.
-use std::path::{Path, PathBuf};
+use std::{
+    os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle},
+    path::{Path, PathBuf},
+};
 use windows_registry::{CURRENT_USER, LOCAL_MACHINE};
+use windows_sys::Win32::{
+    Foundation::INVALID_HANDLE_VALUE,
+    System::{
+        Diagnostics::ToolHelp::*,
+        RemoteDesktop::ProcessIdToSessionId,
+        Threading::{
+            OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
+            QueryFullProcessImageNameW,
+        },
+    },
+};
 
 pub(super) fn display_path(path: &Path) -> String {
     path.to_string_lossy().replace('/', "\\")
@@ -79,6 +93,84 @@ pub(super) fn registered(
                 }
             }
         }
+    }
+    None
+}
+
+pub(super) fn same_session(pid: u32) -> bool {
+    let mut current = 0;
+    let mut candidate = 0;
+    unsafe {
+        ProcessIdToSessionId(std::process::id(), &mut current) != 0
+            && ProcessIdToSessionId(pid, &mut candidate) != 0
+            && current == candidate
+    }
+}
+
+pub(super) fn running_executable(
+    names: &[&str],
+    mut accept: impl FnMut(&Path) -> bool,
+) -> Option<PathBuf> {
+    let snapshot = unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) };
+    if snapshot == INVALID_HANDLE_VALUE {
+        return None;
+    }
+    let snapshot = unsafe { OwnedHandle::from_raw_handle(snapshot.cast()) };
+    let mut entry = PROCESSENTRY32W {
+        dwSize: size_of::<PROCESSENTRY32W>() as u32,
+        ..Default::default()
+    };
+    let mut result = unsafe { Process32FirstW(snapshot.as_raw_handle().cast(), &mut entry) };
+    let mut image = Vec::new();
+    while result != 0 {
+        let end = entry
+            .szExeFile
+            .iter()
+            .position(|&c| c == 0)
+            .unwrap_or(entry.szExeFile.len());
+        let name = String::from_utf16_lossy(&entry.szExeFile[..end]);
+        if names
+            .iter()
+            .any(|expected| name.eq_ignore_ascii_case(expected))
+            && same_session(entry.th32ProcessID)
+        {
+            let process = unsafe {
+                OpenProcess(
+                    PROCESS_QUERY_LIMITED_INFORMATION,
+                    0,
+                    entry.th32ProcessID,
+                )
+            };
+            if !process.is_null() {
+                let process = unsafe { OwnedHandle::from_raw_handle(process.cast()) };
+                if image.is_empty() {
+                    image.resize(32768, 0u16);
+                }
+                let mut length = image.len() as u32;
+                let ok = unsafe {
+                    QueryFullProcessImageNameW(
+                        process.as_raw_handle().cast(),
+                        0,
+                        image.as_mut_ptr(),
+                        &mut length,
+                    )
+                };
+                if ok != 0 {
+                    use std::os::windows::ffi::OsStringExt;
+                    let path =
+                        PathBuf::from(std::ffi::OsString::from_wide(&image[..length as usize]));
+                    if path.file_name().is_some_and(|name| {
+                        names
+                            .iter()
+                            .any(|expected| name.eq_ignore_ascii_case(expected))
+                    }) && accept(&path)
+                    {
+                        return Some(path);
+                    }
+                }
+            }
+        }
+        result = unsafe { Process32NextW(snapshot.as_raw_handle().cast(), &mut entry) };
     }
     None
 }

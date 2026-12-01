@@ -1612,7 +1612,7 @@ fn action(hwnd: HWND, command: usize, items: Vec<ShellIdentity>) {
         let result = match command {
             OPEN => luciddesk_shell::open_shell_identity(owner, &items[0]).map_err(|e| e.to_string()),
             LOCATION => show_location(&items[0]),
-            PEEK => super::peek::open_path(&items[0]),
+            PEEK => super::peek::open_path(owner, &items[0]),
             COPY_PATH => crate::clipboard::copy(owner, &path_text(&items)).map_err(|e| e.to_string()),
             COPY | CUT | DELETE => luciddesk_shell::invoke_file_commands(
                 windows::Win32::Foundation::HWND(owner as _),
