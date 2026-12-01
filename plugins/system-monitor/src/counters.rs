@@ -3,6 +3,9 @@ use super::gpu;
 use std::ptr;
 use windows_sys::Win32::System::Performance::*;
 
+const PDH_FMT_NOCAP100: u32 = 0x8000;
+const PDH_MORE_DATA: u32 = 0x8000_07D2;
+
 pub(super) struct Counters {
     query: PDH_HQUERY,
     cpu: Option<PDH_HCOUNTER>,
@@ -32,20 +35,28 @@ impl Counters {
             requested: (cpu, gpu),
             primed: false,
         };
+        result.retry_missing();
+        Some(result)
+    }
+    pub(super) fn retry_missing(&mut self) {
+        let query = self.query;
         let add = |path: &str| {
             let path: Vec<u16> = path.encode_utf16().chain(Some(0)).collect();
             let mut counter = ptr::null_mut();
             (unsafe { PdhAddEnglishCounterW(query, path.as_ptr(), 0, &mut counter) } == 0)
                 .then_some(counter)
         };
-        if cpu {
-            result.cpu = add(r"\Processor(_Total)\% Idle Time");
+        if self.requested.0 && self.cpu.is_none() {
+            self.cpu = add(r"\Processor(_Total)\% Idle Time");
         }
-        if gpu {
-            result.engines = add(r"\GPU Engine(*)\Utilization Percentage");
-            result.memory = add(r"\GPU Adapter Memory(*)\Dedicated Usage");
+        if self.requested.1 {
+            if self.engines.is_none() {
+                self.engines = add(r"\GPU Engine(*)\Utilization Percentage");
+            }
+            if self.memory.is_none() {
+                self.memory = add(r"\GPU Adapter Memory(*)\Dedicated Usage");
+            }
         }
-        Some(result)
     }
     pub(super) fn complete(&self) -> bool {
         (!self.requested.0 || self.cpu.is_some())
@@ -90,7 +101,7 @@ impl Counters {
                         .iter()
                         .any(|instance| instance.eq_ignore_ascii_case(id))
                 })
-                .map(|(_, v)| *v as u64)
+                .map(|(_, v)| v.round() as u64)
                 .max();
         }
         self.primed = true;
@@ -103,20 +114,23 @@ fn valid(status: u32) -> bool {
 fn rows(counter: PDH_HCOUNTER) -> Vec<(String, f64)> {
     let mut size = 0;
     let mut count = 0;
-    unsafe {
+    let status = unsafe {
         PdhGetFormattedCounterArrayW(
             counter,
-            PDH_FMT_DOUBLE | 0x8000,
+            PDH_FMT_DOUBLE | PDH_FMT_NOCAP100,
             &mut size,
             &mut count,
             ptr::null_mut(),
-        );
+        )
+    };
+    if status != PDH_MORE_DATA || size == 0 || count == 0 {
+        return Vec::new();
     }
     let mut storage = vec![0u64; (size as usize).div_ceil(8)];
     if unsafe {
         PdhGetFormattedCounterArrayW(
             counter,
-            PDH_FMT_DOUBLE | 0x8000,
+            PDH_FMT_DOUBLE | PDH_FMT_NOCAP100,
             &mut size,
             &mut count,
             storage.as_mut_ptr().cast(),
@@ -134,7 +148,7 @@ fn rows(counter: PDH_HCOUNTER) -> Vec<(String, f64)> {
     items
         .iter()
         .filter_map(|item| {
-            if !valid(item.FmtValue.CStatus) {
+            if !valid(item.FmtValue.CStatus) || item.szName.is_null() {
                 return None;
             }
             let mut n = 0;

@@ -365,7 +365,8 @@ pub(in crate::pane) fn configure(state: &Rc<RefCell<PaneApp>>) -> Result<(), Str
     let mut s = state.borrow_mut();
     let process = s.monitors.process.as_mut().unwrap();
     if process.config != config {
-        write_json(process.input.as_mut().unwrap(), &Update::Configure(Box::new(config.clone())))?;
+        let input = process.input.as_mut().ok_or("Monitor input closed")?;
+        write_json(input, &Update::Configure(Box::new(config.clone())))?;
         process.config = config;
     }
     Ok(())
@@ -437,8 +438,8 @@ pub(in crate::pane) fn poll(state: &Rc<RefCell<PaneApp>>) -> Result<(), String> 
         let mut preferences = Preferences::load()?;
         preferences.enabled = false;
         preferences.save()?;
+        configure(state)?;
     }
-    configure(state)?;
     if show_settings {
         settings::show_monitor(state)?;
     }

@@ -314,7 +314,7 @@ struct Sampler {
     previous: Vec<Metric>,
     network_bytes: HashMap<String, (u64, u64, Instant)>,
     disk_bytes: HashMap<String, (u64, u64, Instant)>,
-    inventory: Instant,
+    inventory: Option<Instant>,
 }
 impl Sampler {
     fn new() -> Result<Self, sysinfo::Error> {
@@ -328,7 +328,7 @@ impl Sampler {
             previous: Vec::new(),
             network_bytes: HashMap::new(),
             disk_bytes: HashMap::new(),
-            inventory: Instant::now() - Duration::from_secs(30),
+            inventory: None,
         })
     }
     fn sample(&mut self, metrics: &[Metric], reset: bool) -> Frame {
@@ -340,7 +340,9 @@ impl Sampler {
             self.counter_retry = Instant::now();
         }
         let mut frame = Frame::default();
-        let inventory = self.inventory.elapsed() >= Duration::from_secs(15);
+        let inventory = self
+            .inventory
+            .is_none_or(|at| at.elapsed() >= Duration::from_secs(15));
         let enabled = (
             metrics.contains(&Metric::Cpu),
             metrics.contains(&Metric::Gpu),
@@ -354,11 +356,13 @@ impl Sampler {
             self.counters = None;
             self.adapters.clear();
         } else {
-            if changed
-                || (Instant::now() >= self.counter_retry
-                    && self.counters.as_ref().is_none_or(|c| !c.complete()))
-            {
+            if changed || (self.counters.is_none() && Instant::now() >= self.counter_retry) {
                 self.counters = Counters::new(enabled.0, enabled.1);
+                self.counter_retry = Instant::now() + Duration::from_secs(30);
+            } else if Instant::now() >= self.counter_retry
+                && let Some(counters) = self.counters.as_mut().filter(|c| !c.complete())
+            {
+                counters.retry_missing();
                 self.counter_retry = Instant::now() + Duration::from_secs(30);
             }
             if !enabled.1 {
@@ -452,7 +456,7 @@ impl Sampler {
             frame.disks.sort_by(|a, b| a.id.cmp(&b.id));
         }
         if inventory {
-            self.inventory = frame.at;
+            self.inventory = Some(frame.at);
         }
         self.previous = metrics.to_vec();
         frame
