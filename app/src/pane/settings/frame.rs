@@ -1,7 +1,9 @@
 //! Settings caption and resize hit testing.
 use super::*;
+use luciddesk_window::control_style;
 
-pub(super) const TITLE_HEIGHT: f32 = 40.0;
+pub(super) const TITLE_HEIGHT: f32 = control_style::CAPTION_HEIGHT;
+const CAPTION_BUTTONS_WIDTH: f32 = 3.0 * control_style::CAPTION_BUTTON_WIDTH;
 pub(super) fn frame_hit(x: f32, y: f32, width: f32, height: f32, maximized: bool) -> u32 {
     if !maximized {
         let (left, right, top, bottom) = (x < 6.0, x >= width - 6.0, y < 6.0, y >= height - 6.0);
@@ -17,7 +19,7 @@ pub(super) fn frame_hit(x: f32, y: f32, width: f32, height: f32, maximized: bool
             _ => {}
         }
     }
-    if y < TITLE_HEIGHT && x < width - 138.0 {
+    if y < TITLE_HEIGHT && x < width - CAPTION_BUTTONS_WIDTH {
         HTCAPTION
     } else {
         HTCLIENT
@@ -30,6 +32,15 @@ pub(super) fn with_titlebar(scene: Scene, width: f32, maximized: bool) -> Scene 
 pub(super) fn with_named_titlebar(
     mut scene: Scene, width: f32, maximized: bool, title: &str, icon_left: f32,
 ) -> Scene {
+    if !maximized {
+        // Windows 11 rounds the composed window. Windows 10 keeps square corners.
+        let os = windows_version::OsVersion::current();
+        scene.window_border_radius = Some(if (os.major, os.build) >= (10, 22000) {
+            control_style::WINDOW_RADIUS
+        } else {
+            0.0
+        });
+    }
     if let Some(viewport) = &mut scene.navigation_viewport {
         viewport.top += TITLE_HEIGHT;
         viewport.bottom += TITLE_HEIGHT;
@@ -75,7 +86,7 @@ pub(super) fn with_named_titlebar(
     let title_left = icon_left + 28.0;
     scene.text(
         // Keep localized titles clear of the caption buttons.
-        Rect::from_xywh(title_left, 0.0, (width - title_left - 138.0 - 16.0).max(1.0), TITLE_HEIGHT),
+        Rect::from_xywh(title_left, 0.0, (width - title_left - CAPTION_BUTTONS_WIDTH - 16.0).max(1.0), TITLE_HEIGHT),
         title,
         Tokens::CAPTION_TEXT,
     );
@@ -96,7 +107,10 @@ pub(super) fn with_named_titlebar(
     {
         scene.control(
             ControlKind::Caption,
-            Rect::from_xywh(width - 138.0 + i as f32 * 46.0, 0.0, 46.0, TITLE_HEIGHT),
+            Rect::from_xywh(
+                width - CAPTION_BUTTONS_WIDTH + i as f32 * control_style::CAPTION_BUTTON_WIDTH,
+                0.0, control_style::CAPTION_BUTTON_WIDTH, TITLE_HEIGHT,
+            ),
             glyph,
             Action::Window(*command),
             false,

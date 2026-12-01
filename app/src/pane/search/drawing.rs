@@ -359,7 +359,9 @@ impl Drawing {
                 ColorF::new(ink, ink, ink, if contrast.light_text { 0.28 } else { 0.22 }),
             ]))?;
             let corner_radius =
-                crate::pane::interface_flags::pane_corner_radius(model.options.corner_radius);
+                crate::pane::interface_flags::pane_corner_radius(model.options.corner_radius)
+                    .min(w * 0.5)
+                    .min(h * 0.5);
             let shape = RoundedRect {
                 rect: Rect::from_xywh(0.0, 0.0, w, h),
                 radius_x: corner_radius,

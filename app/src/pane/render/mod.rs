@@ -259,7 +259,7 @@ impl Renderer {
         dark: bool,
     ) -> Result<()> {
         canvas::draw_cached(target, scale, &self.frame_cache, |target| {
-            use luciddesk_window::control_style::{ElevationGradient, Palette};
+            use luciddesk_window::control_style::{Palette, panel_border_gradient};
             let rgba = |[r, g, b, a]: [f32; 4]| ColorF::new(r, g, b, a);
             let px = 1.0 / scale;
             let snap = |v: f32| (v * scale).round() / scale;
@@ -283,21 +283,7 @@ impl Renderer {
                     canvas_result(target.cached_solid_brush(rgba(Palette::rgba(palette.flyout, 1.0))))?;
                 target.fill_rounded_rect(&outer, &*background);
             }
-            let border_grad = if dark {
-                ElevationGradient {
-                    top: [1.0, 1.0, 1.0, 0.14],
-                    mid: [1.0, 1.0, 1.0, 0.085],
-                    bottom: [1.0, 1.0, 1.0, 0.07],
-                    stop: 0.20,
-                }
-            } else {
-                ElevationGradient {
-                    top: [0.0, 0.0, 0.0, 0.065],
-                    mid: [0.0, 0.0, 0.0, 0.08],
-                    bottom: [0.0, 0.0, 0.0, 0.12],
-                    stop: 0.80,
-                }
-            };
+            let border_grad = panel_border_gradient(dark, 1.0);
             target.draw_elevation_border(&outer, border_grad, true, px);
             let has_leading_icon = rows.iter().any(|row| row.id != 0 && !row.icon.is_empty());
             let label_left = if has_leading_icon { 36.0 } else { 14.0 };
@@ -868,7 +854,9 @@ impl Renderer {
                 )?;
                 target.clear(ColorF::new(0.0, 0.0, 0.0, 0.0));
                 let corner_radius =
-                    crate::pane::interface_flags::pane_corner_radius(model.options.corner_radius);
+                    crate::pane::interface_flags::pane_corner_radius(model.options.corner_radius)
+                        .min(w * 0.5)
+                        .min(h * 0.5);
                 let rounded = RoundedRect {
                     rect: Rect::from_xywh(0.0, 0.0, w, h),
                     radius_x: corner_radius,

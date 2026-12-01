@@ -940,18 +940,25 @@ fn custom_frame_keeps_caption_buttons_and_resize_edges_separate() {
         HTBOTTOMRIGHT
     );
     assert_eq!(frame_hit(80.0, 2.0, 1040.0, 760.0, true), HTCAPTION);
-    let s = with_titlebar(
-        scene(
+    let frame = |maximized| {
+        let body = scene(
             1040.0,
             728.0,
             0,
             false,
             (PanelTheme::Dark, Backdrop::Mica),
             luciddesk_core::PaneOptions::default(),
-        ),
-        1040.0,
-        false,
-    );
+        );
+        with_titlebar(body, 1040.0, maximized)
+    };
+    let s = frame(false);
+    assert!(s.window_border_radius.is_some());
+    assert!(frame(true).window_border_radius.is_none());
+    let named = with_named_titlebar(Scene::empty(Backdrop::Mica, 0.0, 0.0), 900.0, false, "Organizer", 24.0);
+    assert_eq!(named.window_border_radius, s.window_border_radius);
+    assert!(with_named_titlebar(Scene::empty(Backdrop::Mica, 0.0, 0.0), 900.0, true, "Organizer", 24.0)
+        .window_border_radius
+        .is_none());
     assert_eq!(
         s.controls
             .iter()
@@ -1099,6 +1106,12 @@ fn settings_layout_and_rendering_at_multiple_scales() {
                             let pixels = bitmap.pixels().unwrap();
                             assert!(pixels.chunks_exact(4).all(|p| p[3] == 255));
                             assert_eq!(pixels[0] < 128, dark);
+                            let at = |x, y| pixels[((y * width + x) * 4) as usize];
+                            let center = width / 2;
+                            let edge = at(center, 0);
+                            let titlebar = at(center, 1);
+                            assert!(if dark { edge > titlebar } else { edge < titlebar });
+                            assert_eq!(titlebar, at(center, 2), "frame stroke is one physical pixel");
                             if export_snapshots && scale == 1.0 {
                                 // Standalone raster for visual review, independent of the live desktop.
                                 let mut bmp = vec![0u8; 54];
@@ -1170,9 +1183,11 @@ fn settings_layout_and_rendering_at_multiple_scales() {
                                     )
                                     .unwrap();
                                 let overlay = bitmap.pixels().unwrap();
+                                let alpha = |x, y| overlay[((y * width + x) * 4 + 3) as usize];
+                                assert!(alpha(center, 0) > 0, "frame is visible over native material");
                                 assert_eq!(
-                                    overlay[3], 0,
-                                    "the native material must remain visible beneath the sidebar"
+                                    alpha(center, 1), 0,
+                                    "the native material must remain visible beneath the titlebar"
                                 );
                                 let card_at = ((((TITLE_HEIGHT + 158.0) * scale) as u32 * width
                                     + (270.0 * scale) as u32)

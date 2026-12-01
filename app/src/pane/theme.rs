@@ -117,22 +117,7 @@ pub(super) fn panel_border_gradient(
     light_text: bool,
     backdrop: luciddesk_core::Backdrop,
 ) -> luciddesk_window::control_style::ElevationGradient {
-    let opacity = stroke_opacity(backdrop);
-    if light_text {
-        luciddesk_window::control_style::ElevationGradient {
-            top: [1.0, 1.0, 1.0, 0.16 * opacity],
-            mid: [0.78, 0.78, 0.80, 0.11 * opacity],
-            bottom: [0.46, 0.46, 0.48, 0.22 * opacity],
-            stop: 0.18,
-        }
-    } else {
-        luciddesk_window::control_style::ElevationGradient {
-            top: [0.46, 0.46, 0.48, 0.15 * opacity],
-            mid: [0.46, 0.46, 0.48, 0.21 * opacity],
-            bottom: [0.22, 0.22, 0.25, 0.29 * opacity],
-            stop: 0.82,
-        }
-    }
+    luciddesk_window::control_style::panel_border_gradient(light_text, stroke_opacity(backdrop))
 }
 
 pub(super) fn panel_divider(

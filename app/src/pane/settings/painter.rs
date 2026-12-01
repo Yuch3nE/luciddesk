@@ -1109,7 +1109,7 @@ impl Painter {
                             if is_close {
                                 let close_red = canvas_result(t.cached_solid_brush(ColorF {
                                     a: caption_hover,
-                                    ..color(0xc42b1c)
+                                    ..color(style::CAPTION_CLOSE_HOVER)
                                 }))?;
                                 t.fill_rect(&c.bounds, close_red.as_ref());
                             } else {
@@ -1601,6 +1601,18 @@ impl Painter {
                 }
                 if let Some(bar) = s.navigation_scrollbar() {
                     paint_scrollbar(bar, 1);
+                }
+                if let Some(radius) = s.window_border_radius {
+                    let outline = RoundedRect {
+                        rect: Rect::from_xywh(0.0, 0.0, width, height),
+                        radius_x: radius,
+                        radius_y: radius,
+                    };
+                    let gradient = super::super::theme::panel_border_gradient(
+                        dark,
+                        settings_backdrop(s.material, dark),
+                    );
+                    t.draw_elevation_border(&outline, gradient, true, px);
                 }
                 t.finish()
             })

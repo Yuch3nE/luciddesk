@@ -96,27 +96,13 @@ impl Painter {
             target.clear(ColorF::new(0.0, 0.0, 0.0, 0.0));
             let outer = RoundedRect {
                 rect: Rect::from_xywh(0.0, 0.0, width, height),
-                radius_x: 8.0,
-                radius_y: 8.0,
+                radius_x: style::WINDOW_RADIUS,
+                radius_y: style::WINDOW_RADIUS,
             };
             if !native {
                 target.fill_rounded_rect(&outer, background);
             }
-            let border_grad = if dark {
-                style::ElevationGradient {
-                    top: [1.0, 1.0, 1.0, 0.14],
-                    mid: [1.0, 1.0, 1.0, 0.085],
-                    bottom: [1.0, 1.0, 1.0, 0.07],
-                    stop: 0.20,
-                }
-            } else {
-                style::ElevationGradient {
-                    top: [0.0, 0.0, 0.0, 0.065],
-                    mid: [0.0, 0.0, 0.0, 0.08],
-                    bottom: [0.0, 0.0, 0.0, 0.12],
-                    stop: 0.80,
-                }
-            };
+            let border_grad = style::panel_border_gradient(dark, 1.0);
             target.draw_elevation_border(&outer, border_grad, true, px);
             let bar = model.scrollbar(height);
             let row_right_inset = if bar.is_some() { 10.0 } else { PADDING };

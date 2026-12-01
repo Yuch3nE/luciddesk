@@ -26,7 +26,7 @@ impl Tokens {
     pub const NAV_RIGHT_GAP: f32 = Self::MARGIN + Self::NAV_LEFT;
     pub const GAP: f32 = 8.0;
     pub const INSET: f32 = 16.0;
-    pub const CARD_RADIUS: f32 = 8.0;
+    pub const CARD_RADIUS: f32 = luciddesk_window::control_style::CARD_RADIUS;
     pub const CONTROL_HEIGHT: f32 = Style::CONTROL_HEIGHT;
     pub const CHECKBOX_INSET: f32 = 40.0;
     pub const ROW_HEIGHT: f32 = 38.0;

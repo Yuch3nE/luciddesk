@@ -347,13 +347,21 @@ impl DrawPass<'_> {
             None => create_elevation_gradient(&self.native, stops),
         };
         let Ok(gradient) = gradient else { return; };
+        let half_w = (shape.rect.right - shape.rect.left) * 0.5;
+        let half_h = (shape.rect.bottom - shape.rect.top) * 0.5;
+        let (rx, ry) = if (shape.radius_x - shape.radius_y).abs() <= f32::EPSILON {
+            let r = shape.radius_x.clamp(0.0, half_w.min(half_h));
+            (r, r)
+        } else {
+            (shape.radius_x.clamp(0.0, half_w), shape.radius_y.clamp(0.0, half_h))
+        };
         unsafe {
             gradient.SetStartPoint(windows_numerics::Vector2::new(rect.left, rect.top));
             gradient.SetEndPoint(windows_numerics::Vector2::new(rect.left, rect.bottom));
             let rounded = D2D1_ROUNDED_RECT {
                 rect,
-                radiusX: (shape.radius_x - inset).max(0.0),
-                radiusY: (shape.radius_y - inset).max(0.0),
+                radiusX: (rx - inset).max(0.0),
+                radiusY: (ry - inset).max(0.0),
             };
             self.native.DrawRoundedRectangle(&rounded, &*gradient, thickness, None);
         }

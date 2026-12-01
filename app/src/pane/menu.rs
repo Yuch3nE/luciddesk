@@ -85,7 +85,7 @@ impl Entry {
 }
 
 pub const ROW_HEIGHT: f32 = super::control_style::HEIGHT;
-pub(super) const CORNER_RADIUS: f32 = 8.0;
+pub(super) const CORNER_RADIUS: f32 = luciddesk_window::control_style::WINDOW_RADIUS;
 const SUBMENU_GAP: f32 = 4.0;
 
 fn submenu_left(row: RECT, child_width: i32, work: RECT, scale: f32) -> i32 {

@@ -173,6 +173,7 @@ struct Scene {
     previews: Vec<(Rect, Backdrop)>,
     app_icon: Option<Rect>,
     caption_icon: Option<Rect>,
+    window_border_radius: Option<f32>,
 }
 
 struct SegmentTrack {
@@ -217,6 +218,7 @@ impl Scene {
             previews: Vec::new(),
             app_icon: None,
             caption_icon: None,
+            window_border_radius: None,
         }
     }
 
