@@ -195,19 +195,8 @@ ui-target-panel-unavailable = { "Целевая панель не найдена
 # 选中项目已变化，请重新拖动
 ui-selection-changed-drag-again = { "Выделение изменилось. Перетащите элементы ещё раз." }
 
-preview-program-picker-failed = { "Не удалось завершить выбор программы для предпросмотра.\u000A\u000AОшибка окна выбора файла:\u000A" }{ $error }
-
-# 请选择 {}
-ui-select = { "Выберите " }{ $arg0 }
-
 # 无法检查 Peek 进程
 ui-could-not-inspect-peek-process = { "Не удалось определить, запущен ли PowerToys Peek." }
-
-# 无法启动 Peek：{e}
-ui-could-not-start-peek = { "Не удалось запустить Peek: " }{ $e }
-
-# 未找到 Peek，请在设置中选择 PowerToys.Peek.UI.exe
-ui-peek-not-found-select-powertoys-peek-ui-exe-in-settings = { "PowerToys Peek не найден. Укажите PowerToys.Peek.UI.exe в настройках." }
 
 # 无法打开 PowerToys Peek：{error}
 ui-could-not-open-powertoys-peek = { "Не удалось открыть PowerToys Peek: " }{ $error }
@@ -218,11 +207,9 @@ ui-peek-did-not-load-selection = PowerToys Peek не удалось загруз
 # 此项目没有文件路径
 ui-this-item-has-no-file-path = { "Этот элемент не является локальным файлом — предпросмотр недоступен." }
 
-# 未找到 {}，请在设置中选择程序路径
-ui-not-found-select-its-path-in-settings = { "Программа " }{ $arg0 }{ " не найдена. Укажите путь к ней в настройках." }
-
-# QuickLook 启动后未能连接预览服务
-ui-quicklook-started-but-its-preview-service-is-unavailable = { "QuickLook запущен, но пока не отвечает на запросы предпросмотра. Повторите попытку позже." }
+ui-quicklook-service-not-running = Запустите QuickLook для предпросмотра файлов.
+ui-quicklook-preview-service-unavailable = QuickLook запущен, но служба предпросмотра недоступна. Закройте и снова запустите QuickLook.
+ui-quicklook-preview-service-busy = QuickLook занят. Повторите попытку позже.
 ui-quicklook-preview-write-timed-out = QuickLook не успел прочитать запрос на предпросмотр. Повторите попытку.
 
 # 预览已取消
@@ -521,7 +508,6 @@ ui-try-shorter-keywords-or-check-your-filters = { "Попробуйте боле
 ui-retry-f5 = { "Повторить · F5" }
 
 # 启动 Everything
-ui-start-everything = { "Запустить Everything" }
 
 # 数据溢出
 ui-data-overflow = { "Не удалось прочитать результаты поиска Everything: данные выходят за пределы допустимого диапазона." }
@@ -558,17 +544,6 @@ ui-everything-did-not-respond-enable-ipc-in-everything-1-4-or-newer = { "Everyth
 
 # Everything 搜索超时，请稍后刷新。
 ui-everything-search-timed-out-refresh-shortly = { "Превышено время ожидания Everything. Обновите чуть позже." }
-
-# 未找到 Everything，请在设置中选择 Everything.exe
-ui-everything-not-found-select-everything-exe-in-settings = { "Everything не найден. Выберите исполняемый файл Everything в настройках." }
-
-# 无法启动 Everything：{e}
-ui-could-not-start-everything = { "Не удалось запустить Everything: " }{ $e }
-
-search-program-picker-failed = { "Не удалось завершить выбор программы Everything.\u000A\u000AОшибка окна выбора файла:\u000A" }{ $error }
-
-# 请选择 Everything.exe
-ui-select-everything-exe = { "Выберите исполняемый файл Everything" }
 
 # 请使用 Ctrl 或 Alt 搭配字母、数字、空格或功能键，避开现有文件操作和系统快捷键。
 ui-use-ctrl-or-alt-with-a-letter-digit-space-or-function-key-avoid-exis = { "Используйте Ctrl или Alt с буквой, цифрой, пробелом или F-клавишей. Избегайте занятых сочетаний." }
@@ -919,29 +894,11 @@ ui-preview-service = { "Служба предпросмотра" }
 # 启用文件预览
 ui-enable-file-preview = { "Включить предпросмотр" }
 
-# 找到可用程序后即可开启。
-ui-available-after-a-compatible-app-is-found = { "Доступно после обнаружения совместимой программы." }
-
 # 预览程序
 ui-preview-app = { "Программа просмотра" }
 
 # 选择用于打开文件预览的程序。
 ui-choose-the-app-used-for-file-previews = { "Выберите программу предпросмотра файлов." }
-
-# 未找到 {}，请选择程序
-ui-not-found-select-the-app = { "Не найдено: " }{ $arg0 }{ ". Выберите программу" }
-
-# 程序路径 · 自动
-ui-app-path-automatic = { "Путь к программе · Авто" }
-
-# 程序路径
-ui-app-path = { "Путь к программе" }
-
-# 浏览…
-ui-browse = { "Обзор…" }
-
-# 自动检测
-ui-detect-automatically = { "Найти автоматически" }
 
 # 快捷键
 ui-keyboard-shortcut = { "Сочетание клавиш" }
@@ -960,15 +917,6 @@ ui-search-service = { "Служба поиска" }
 
 # 启用搜索面板
 ui-enable-search-panel = { "Включить панель поиска" }
-
-# 找到 Everything 程序后即可开启。
-ui-available-after-everything-is-found = { "Доступно после обнаружения Everything." }
-
-# 未找到 Everything，请选择程序
-ui-everything-not-found-select-the-app = { "Everything не найден. Выберите программу" }
-
-# 启动
-ui-start = { "Запустить" }
 
 # 全局快捷键
 ui-global-shortcut = { "Глобальные клавиши" }
@@ -1510,7 +1458,4 @@ classification-undo = Отменить удаление
 ui-everything-running = Everything запущен
 ui-peek-running = PowerToys Peek запущен
 ui-quicklook-running = QuickLook запущен
-ui-quicklook-store = QuickLook (Microsoft Store)
-ui-detecting-program = Поиск программы…
-ui-peek-different-resident-path = PowerToys Peek запущен из другого пути. Закройте этот экземпляр или выберите его путь в настройках.
-ui-peek-previous-instance-stopping = Предыдущий экземпляр PowerToys Peek ещё завершает работу. Повторите попытку чуть позже.
+ui-checking-program-status = Проверяем, запущено ли приложение…

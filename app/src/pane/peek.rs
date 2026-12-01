@@ -1,15 +1,14 @@
-//! Preview desktop items through Peek, preferring the PowerToys-managed listener.
+//! Preview desktop items through a running PowerToys Peek or QuickLook service.
 mod process_mode;
 mod quicklook;
-mod resident;
 
-use super::{app_discovery, availability::Probe, keyboard::{self, Modifiers}};
+use super::{app_discovery, availability::Probe, keyboard::{self, Modifiers}, wake::Wake};
 use luciddesk_core::ShellIdentity;
 use luciddesk_storage::WorkspaceStore;
 use std::{
     cell::RefCell,
     os::windows::io::{AsRawHandle, OwnedHandle},
-    path::{Path, PathBuf},
+    path::PathBuf,
     rc::Rc,
     sync::mpsc,
     time::Duration,
@@ -28,20 +27,24 @@ impl Provider {
             Self::QuickLook => "QuickLook",
         }
     }
-    fn executable(self) -> &'static str {
+    pub fn start_hint(self) -> &'static str {
         match self {
-            Self::Peek => "PowerToys.Peek.UI.exe",
-            Self::QuickLook => "QuickLook.exe",
+            Self::Peek => crate::i18n::text("ui-peek-service-not-running"),
+            Self::QuickLook => crate::i18n::text("ui-quicklook-service-not-running"),
+        }
+    }
+    pub fn running_label(self) -> &'static str {
+        match self {
+            Self::Peek => crate::i18n::text("ui-peek-running"),
+            Self::QuickLook => crate::i18n::text("ui-quicklook-running"),
         }
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct Settings {
     pub enabled: bool,
     pub provider: Provider,
-    pub quicklook_path: String,
-    pub path: String,
     pub key: u16,
     pub modifiers: u8,
 }
@@ -50,8 +53,6 @@ impl Default for Settings {
         Self {
             enabled: false,
             provider: Provider::Peek,
-            quicklook_path: String::new(),
-            path: String::new(),
             key: VK_SPACE,
             modifiers: 0,
         }
@@ -59,51 +60,42 @@ impl Default for Settings {
 }
 thread_local! { static SETTINGS: RefCell<Settings> = RefCell::new(Settings::default()); }
 pub(super) fn settings() -> Settings {
-    SETTINGS.with(|s| s.borrow().clone())
-}
-impl Settings {
-    pub fn active_path(&self) -> &str {
-        match self.provider {
-            Provider::Peek => &self.path,
-            Provider::QuickLook => &self.quicklook_path,
-        }
-    }
-    pub fn set_path(&mut self, path: String) {
-        match self.provider {
-            Provider::Peek => self.path = path,
-            Provider::QuickLook => self.quicklook_path = path,
-        }
-    }
+    SETTINGS.with(|s| *s.borrow())
 }
 fn encode(s: &Settings) -> String {
     format!(
-        "v2\n{}\n{}\n{}\n{}\n{}\n{}",
+        "v3\n{}\n{}\n{}\n{}",
         u8::from(s.enabled),
         s.key,
         s.modifiers,
         s.provider.name(),
-        s.path,
-        s.quicklook_path
     )
 }
 fn decode(raw: &str) -> Option<Settings> {
-    let fields: Vec<_> = raw.strip_prefix("v2\n")?.splitn(6, '\n').collect();
-    if fields.len() != 6 { return None; }
-    let enabled = match fields[0] { "1" => true, "0" => false, _ => return None };
-    let key = fields[1].parse().ok()?;
-    let modifiers = fields[2].parse().ok()?;
-    let provider = match fields[3] {
-        "Peek" => Provider::Peek, "QuickLook" => Provider::QuickLook, _ => return None,
+    // The final v2 field still contains both retired executable paths.
+    let fields: Vec<_> = raw.splitn(6, '\n').collect();
+    let (enabled, key, modifiers, provider) = match fields.as_slice() {
+        ["v3", enabled @ ("0" | "1"), key, modifiers, provider]
+        | ["v2", enabled @ ("0" | "1"), key, modifiers, provider, _] => {
+            (
+                *enabled == "1",
+                key.parse().ok()?,
+                modifiers.parse().ok()?,
+                *provider,
+            )
+        }
+        _ => return None,
     };
-    let path = fields[4].to_owned();
-    let quicklook_path = fields[5].to_owned();
+    let provider = match provider {
+        "Peek" => Provider::Peek,
+        "QuickLook" => Provider::QuickLook,
+        _ => return None,
+    };
     valid_shortcut(key, modifiers).then_some(Settings {
         enabled,
         key,
         modifiers,
-        path,
         provider,
-        quicklook_path,
     })
 }
 pub(super) fn load(store: &WorkspaceStore) -> Result<(), String> {
@@ -174,127 +166,70 @@ pub(super) fn shortcut_label(s: &Settings) -> String {
     parts.join(" + ")
 }
 const PEEK_EXE: &str = "PowerToys.Peek.UI.exe";
-const PEEK_PATHS: &[&str] = &[r"WinUI3Apps\PowerToys.Peek.UI.exe", PEEK_EXE];
 
-fn peek_executable(value: &Settings) -> Option<PathBuf> {
-    if !value.path.is_empty() {
-        let path = PathBuf::from(&value.path);
-        return app_discovery::executable(&path, &[PEEK_EXE]).then_some(path);
-    }
-    let directories = [
-        ("ProgramFiles", "PowerToys"),
-        ("LOCALAPPDATA", "PowerToys"),
-        ("LOCALAPPDATA", r"Programs\PowerToys"),
-    ].into_iter().filter_map(|(var, base)| std::env::var_os(var).map(|root| PathBuf::from(root).join(base)));
-    app_discovery::in_directories(directories, PEEK_PATHS)
-        .or_else(|| app_discovery::registered(&[PEEK_EXE], PEEK_PATHS, |name| {
-            name == "powertoys" || name.starts_with("powertoys (") || name.starts_with("powertoys ")
-        }))
-        .or_else(|| app_discovery::running_executable(&[PEEK_EXE], |path| app_discovery::executable(path, &[PEEK_EXE])))
-        .or_else(|| {
-            let runner = app_discovery::running_executable(&["PowerToys.exe"], |path| {
-                path.parent().is_some_and(|dir| PEEK_PATHS.iter().any(|name| dir.join(name).is_file()))
-            })?;
-            app_discovery::in_directories([runner.parent()?.to_path_buf()], PEEK_PATHS)
-        })
-}
-
-type AvailabilityKey = (Provider, String);
-
-#[derive(PartialEq)]
-enum Installation {
-    Executable(PathBuf),
-    QuickLookStore,
-}
-
-#[derive(Default)]
-struct AvailabilityProbes {
-    running: Probe<AvailabilityKey, bool>,
-    installed: Probe<AvailabilityKey, Option<Installation>>,
-}
-
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Availability {
-    Detecting,
-    Missing,
-    Ready(String),
+    Ready,
+    NotRunning,
+    ServiceUnavailable,
+}
+
+impl Availability {
+    pub(super) fn message(self, provider: Provider) -> &'static str {
+        match self {
+            Self::Ready => provider.running_label(),
+            Self::NotRunning => provider.start_hint(),
+            Self::ServiceUnavailable => crate::i18n::text("ui-quicklook-preview-service-unavailable"),
+        }
+    }
 }
 
 thread_local! {
-    static AVAILABILITY: RefCell<AvailabilityProbes> = RefCell::new(AvailabilityProbes::default());
+    static AVAILABILITY: RefCell<Probe<Provider, Availability>> = RefCell::default();
 }
 
-fn availability_key(value: &Settings) -> AvailabilityKey {
-    (value.provider, value.active_path().to_owned())
+pub(super) fn cached_availability(provider: Provider) -> Option<Availability> {
+    AVAILABILITY.with_borrow(|probe| probe.result(&provider).copied())
 }
 
-pub(super) fn availability(value: &Settings) -> Availability {
-    let key = availability_key(value);
-    AVAILABILITY.with_borrow(|probes| {
-        if probes.running.result(&key) == Some(&true) {
-            let label = match value.provider {
-                Provider::Peek => "ui-peek-running",
-                Provider::QuickLook => "ui-quicklook-running",
-            };
-            return Availability::Ready(crate::i18n::text(label).into());
-        }
-        match probes.installed.result(&key) {
-            Some(Some(Installation::Executable(path))) => Availability::Ready(app_discovery::display_path(path)),
-            Some(Some(Installation::QuickLookStore)) => Availability::Ready(crate::i18n::text("ui-quicklook-store").into()),
-            Some(None) if probes.running.result(&key).is_some() => Availability::Missing,
-            _ => Availability::Detecting,
-        }
+pub(super) fn refresh_availability() {
+    AVAILABILITY.with_borrow_mut(Probe::refresh);
+}
+
+pub(super) fn stop_availability_worker() {
+    AVAILABILITY.with_borrow_mut(Probe::stop_worker);
+}
+
+pub(super) fn poll_availability(provider: Provider, wake: &Wake) -> (bool, Option<Duration>) {
+    const INTERVAL: Duration = Duration::from_secs(10);
+    AVAILABILITY.with_borrow_mut(|probe| {
+        let changed = probe.poll(provider, INTERVAL, wake, provider_availability);
+        (changed, probe.next_poll_in(INTERVAL))
     })
 }
 
-pub(super) fn refresh_availability(include_installation: bool) {
-    AVAILABILITY.with_borrow_mut(|probes| {
-        probes.running.refresh();
-        if include_installation {
-            probes.installed.refresh();
-        }
-    });
-}
-
-pub(super) fn poll_availability(value: Settings) -> bool {
-    let key = availability_key(&value);
-    let running = value.clone();
-    AVAILABILITY.with_borrow_mut(|probes| {
-        let running_changed = probes.running.poll(key.clone(), Duration::from_secs(10), move |_| detect_running(&running));
-        let installed_changed = probes.installed.poll(key, Duration::from_secs(60), move |_| detect_installation(&value));
-        running_changed || installed_changed
-    })
-}
-
-fn detect_running(value: &Settings) -> bool {
-    match value.provider {
-        Provider::Peek => peek_listening().unwrap_or(false)
-            && runner_status(true, configured_peek_path(value), None) == RunnerStatus::Matching,
-        Provider::QuickLook => quicklook::listening(),
+pub(super) fn provider_availability(provider: Provider) -> Availability {
+    #[cfg(test)]
+    if let Some(availability) = TEST_AVAILABILITY.with(std::cell::Cell::get) {
+        return availability;
+    }
+    match provider {
+        Provider::Peek if peek_listening().is_ok_and(|exists| runner_path(exists).is_ok()) =>
+            Availability::Ready,
+        Provider::Peek => Availability::NotRunning,
+        Provider::QuickLook => quicklook::availability(),
     }
 }
 
-fn detect_installation(value: &Settings) -> Option<Installation> {
-    match value.provider {
-        Provider::Peek => peek_executable(value).map(Installation::Executable),
-        Provider::QuickLook => match quicklook::discover(value)? {
-            quicklook::Launch::Store(_) => Some(Installation::QuickLookStore),
-            quicklook::Launch::Executable(path) => Some(Installation::Executable(path)),
-        },
-    }
+#[cfg(test)]
+thread_local! {
+    static TEST_AVAILABILITY: std::cell::Cell<Option<Availability>> = const { std::cell::Cell::new(None) };
 }
 
-pub(super) fn provider_available(value: &Settings) -> bool {
-    detect_running(value) || detect_installation(value).is_some()
-}
-
-pub(super) fn browse(owner: isize, provider: Provider) -> Result<Option<String>, String> {
-    super::executable_picker::browse(
-        owner,
-        match provider { Provider::Peek => "PowerToys Peek", Provider::QuickLook => "QuickLook" },
-        &[provider.executable()],
-        "preview-program-picker-failed",
-        &crate::i18n::format("ui-select", &[("arg0", provider.executable().into())]),
-    )
+#[cfg(test)]
+pub(super) fn provider_availability_for_test(availability: Availability) -> impl Drop {
+    let previous = TEST_AVAILABILITY.with(|slot| slot.replace(Some(availability)));
+    std::mem::DropGuard::new(previous, |value| TEST_AVAILABILITY.with(|slot| slot.set(value)))
 }
 
 const SHOW_EVENT: windows_sys::core::PCWSTR = windows_sys::w!("Local\\ShowPeekEvent");
@@ -319,15 +254,6 @@ fn peek_listening() -> std::io::Result<bool> {
     }
 }
 
-fn matches_executable(running: &Path, configured: &Path) -> bool {
-    running.as_os_str().eq_ignore_ascii_case(configured.as_os_str())
-        || configured.canonicalize().ok().is_some_and(|path| {
-            running.canonicalize().ok().is_some_and(|actual| {
-                actual.as_os_str().eq_ignore_ascii_case(path.as_os_str())
-            })
-        })
-}
-
 struct RunnerPeek {
     process: OwnedHandle,
     path: PathBuf,
@@ -342,35 +268,25 @@ fn process_is_running(process: &OwnedHandle) -> bool {
     unsafe { WaitForSingleObject(process.as_raw_handle(), 0) == WAIT_TIMEOUT }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum RunnerStatus {
+#[derive(Debug, PartialEq, Eq)]
+enum RunnerUnavailable {
     Missing,
-    Matching,
-    DifferentPath,
     Unverified,
 }
 
-fn configured_peek_path(value: &Settings) -> Option<&Path> {
-    (!value.path.is_empty()).then(|| Path::new(&value.path))
-}
-
-fn runner_status(
-    show_exists: bool,
-    explicit_path: Option<&Path>,
-    excluded_pid: Option<u32>,
-) -> RunnerStatus {
+fn runner_path(show_exists: bool) -> Result<PathBuf, RunnerUnavailable> {
     RUNNER_PEEK.with_borrow_mut(|cached| {
         if cached.as_ref().is_some_and(|peek| !process_is_running(&peek.process)) {
             *cached = None;
         }
         if !show_exists {
-            return RunnerStatus::Missing;
+            return Err(RunnerUnavailable::Missing);
         }
         if let Some(peek) = cached.as_ref() {
-            return runner_path_status(&peek.path, explicit_path);
+            return Ok(peek.path.clone());
         }
         let mut unverified = false;
-        let resident = app_discovery::running_process(PEEK_EXE, excluded_pid, |_, process| {
+        let resident = app_discovery::running_process(PEEK_EXE, |process| {
             if !process_is_running(process) {
                 return false;
             }
@@ -380,22 +296,22 @@ fn runner_status(
         });
         match resident {
             app_discovery::RunningProcess::Found(path, process) => {
-                let status = runner_path_status(&path, explicit_path);
-                *cached = Some(RunnerPeek { process, path });
-                status
+                *cached = Some(RunnerPeek { process, path: path.clone() });
+                Ok(path)
             }
-            app_discovery::RunningProcess::Missing if !unverified => RunnerStatus::Missing,
-            app_discovery::RunningProcess::Missing | app_discovery::RunningProcess::Unverified => RunnerStatus::Unverified,
+            app_discovery::RunningProcess::Missing if !unverified => Err(RunnerUnavailable::Missing),
+            app_discovery::RunningProcess::Missing | app_discovery::RunningProcess::Unverified =>
+                Err(RunnerUnavailable::Unverified),
         }
     })
 }
 
-fn runner_path_status(running: &Path, explicit: Option<&Path>) -> RunnerStatus {
-    if explicit.is_none_or(|path| matches_executable(running, path)) {
-        RunnerStatus::Matching
-    } else {
-        RunnerStatus::DifferentPath
-    }
+fn require_peek() -> Result<PathBuf, String> {
+    let show_exists = peek_listening().map_err(|error| error.to_string())?;
+    runner_path(show_exists).map_err(|error| match error {
+        RunnerUnavailable::Missing => Provider::Peek.start_hint().into(),
+        RunnerUnavailable::Unverified => crate::i18n::text("ui-could-not-inspect-peek-process").into(),
+    })
 }
 
 pub(super) fn open_desktop(
@@ -411,12 +327,12 @@ pub(super) fn open_desktop(
         return open_path(owner, identity);
     }
 
+    require_peek()?;
     super::hybrid::with_desktop_preview(state, || {
-        resident::prepare(&value)?;
         luciddesk_shell::peek_desktop_item_with_check(
             windows::Win32::Foundation::HWND(owner as _),
             identity,
-            || resident::confirm(&value).map_err(luciddesk_shell::PeekError::Provider),
+            || require_peek().map(|_| ()).map_err(luciddesk_shell::PeekError::Provider),
         ).map_err(peek_error_message)
     })
 }
@@ -459,10 +375,9 @@ pub(super) fn open_path(owner: isize, identity: &ShellIdentity) -> Result<(), St
             .ok_or(crate::i18n::text("ui-this-item-has-no-file-path"))?.to_path_buf(),
     };
     start_path_preview(owner, move || match value.provider {
-        Provider::QuickLook => quicklook::preview(&value, &path),
+        Provider::QuickLook => quicklook::preview(&path),
         Provider::Peek => {
-            let executable = peek_executable(&value)
-                .ok_or(crate::i18n::text("ui-peek-not-found-select-powertoys-peek-ui-exe-in-settings"))?;
+            let executable = require_peek()?;
             std::process::Command::new(executable)
                 .arg(path)
                 .spawn()
@@ -522,14 +437,9 @@ mod tests {
     #[test]
     #[ignore = "requires a PowerToys-managed Peek in the current Windows session"]
     fn live_peek_reuses_the_current_process() {
-        let show_exists = peek_listening().unwrap();
-        assert!(show_exists);
-        assert_eq!(runner_status(show_exists, None, None), RunnerStatus::Matching);
-        let before = RUNNER_PEEK.with_borrow(|cached| {
-            cached.as_ref().unwrap().process.as_raw_handle()
-        });
-        resident::prepare(&Settings::default()).unwrap();
-        assert_eq!(runner_status(show_exists, None, None), RunnerStatus::Matching);
+        let path = require_peek().unwrap();
+        let before = RUNNER_PEEK.with_borrow(|cached| cached.as_ref().unwrap().process.as_raw_handle());
+        assert_eq!(require_peek().unwrap(), path);
         RUNNER_PEEK.with_borrow(|cached| {
             let runner = cached.as_ref().unwrap();
             assert_eq!(runner.process.as_raw_handle(), before);
@@ -539,7 +449,7 @@ mod tests {
     }
 
     #[test]
-    fn cached_runner_checks_the_event_and_configured_path() {
+    fn a_cached_peek_process_requires_its_listener() {
         use std::os::windows::io::FromRawHandle;
         use windows_sys::Win32::System::Threading::{OpenProcess, PROCESS_SYNCHRONIZE};
         let process = unsafe { OpenProcess(PROCESS_SYNCHRONIZE, 0, std::process::id()) };
@@ -549,55 +459,11 @@ mod tests {
             process: unsafe { OwnedHandle::from_raw_handle(process) },
             path: path.clone(),
         }));
-        assert_eq!(runner_status(false, Some(&path), None), RunnerStatus::Missing);
-        assert_eq!(runner_status(true, Some(&path), None), RunnerStatus::Matching);
-        assert_eq!(
-            runner_status(true, Some(Path::new(r"D:\PowerToys\PowerToys.Peek.UI.exe")), None),
-            RunnerStatus::DifferentPath,
-        );
+        assert_eq!(runner_path(false), Err(RunnerUnavailable::Missing));
+        assert_eq!(runner_path(true), Ok(path));
         RUNNER_PEEK.with_borrow_mut(|cached| { cached.take(); });
     }
 
-    #[test]
-    fn peek_process_identity_handles_mixed_path_separators() {
-        let fixture = tempfile::tempdir().unwrap();
-        let exe = fixture.path().join(PEEK_EXE);
-        std::fs::write(&exe, []).unwrap();
-        let configured = PathBuf::from(exe.to_string_lossy().replace('\\', "/"));
-        assert!(matches_executable(&exe, &configured));
-    }
-
-    #[test]
-    fn executable_availability_tracks_configured_path() {
-        let dir = std::env::temp_dir().join(format!(
-            "luciddesk-availability-PowerToys.Peek.UI.exe-{}",
-            std::process::id()
-        ));
-        std::fs::create_dir_all(&dir).unwrap();
-        let path = dir.join("PowerToys.Peek.UI.exe");
-        let value = Settings {
-            path: path.to_string_lossy().into_owned(),
-            ..Default::default()
-        };
-        assert!(peek_executable(&value).is_none());
-        std::fs::write(&path, b"availability fixture").unwrap();
-        assert_eq!(peek_executable(&value), Some(path.clone()));
-        std::fs::remove_file(&path).unwrap();
-        assert!(peek_executable(&value).is_none());
-        std::fs::remove_dir(&dir).unwrap();
-    }
-
-    #[test]
-    fn quicklook_keeps_namespace_parsing_names() {
-        let item = ShellIdentity::Namespace {
-            parsing_name: "::{645FF040-5081-101B-9F08-00AA002F954E}".into(),
-        };
-        let path = PathBuf::from(item.activation_name());
-        assert_eq!(
-            path.to_str().unwrap(),
-            "::{645FF040-5081-101B-9F08-00AA002F954E}"
-        );
-    }
     #[test]
     #[ignore = "requires running QuickLook on the interactive desktop"]
     fn live_quicklook_recycle_bin_preview() {
@@ -614,46 +480,49 @@ mod tests {
         let item = ShellIdentity::Namespace {
             parsing_name: "::{645FF040-5081-101B-9F08-00AA002F954E}".into(),
         };
-        let result = quicklook::preview(&settings(), Path::new(item.activation_name()));
+        let result = quicklook::preview(std::path::Path::new(item.activation_name()));
         save(&store, Default::default()).unwrap();
         result.unwrap();
     }
     #[test]
-    fn unavailable_provider_does_not_clear_the_enabled_preference() {
+    fn enabled_preview_preferences_reload_with_updated_shortcut() {
         let store = WorkspaceStore::open_in_memory().unwrap();
         let mut value = Settings {
             enabled: true,
             provider: Provider::QuickLook,
-            quicklook_path: "Z:/missing/QuickLook.exe".into(),
             ..Default::default()
         };
-        save(&store, value.clone()).unwrap();
+        save(&store, value).unwrap();
         load(&store).unwrap();
         assert_eq!(settings(), value);
         assert!(matches(VK_SPACE, &Modifiers::default(), false));
         value.key = 0x50;
-        save(&store, value.clone()).unwrap();
+        save(&store, value).unwrap();
         load(&store).unwrap();
         assert_eq!(settings(), value);
     }
 
     #[test]
-    fn preview_preferences_preserve_both_provider_paths() {
+    fn legacy_preview_preferences_keep_enabled_provider_and_shortcut() {
         assert!(decode("1\n32\n0\nC:/Peek.exe").is_none());
-        let mut value = decode("v2\n1\n32\n0\nPeek\nC:/Peek.exe\n").unwrap();
-        assert_eq!(value.provider, Provider::Peek);
-        value.provider = Provider::QuickLook;
-        value.set_path("C:/QuickLook.exe".into());
-        assert_eq!(value.path, "C:/Peek.exe");
-        assert_eq!(decode(&encode(&value)), Some(value));
+        let value = decode("v2\n1\n80\n3\nQuickLook\nC:/Peek.exe\nC:/QuickLook.exe").unwrap();
+        assert_eq!(
+            value,
+            Settings {
+                enabled: true,
+                provider: Provider::QuickLook,
+                key: 0x50,
+                modifiers: 3,
+            }
+        );
+        assert_eq!(encode(&value), "v3\n1\n80\n3\nQuickLook");
     }
     #[test]
     #[ignore = "requires running QuickLook on the interactive desktop"]
     fn live_quicklook_path_preview() {
         let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../README.md");
-        assert!(quicklook::listening());
-        let value = Settings { provider: Provider::QuickLook, ..Default::default() };
-        quicklook::preview(&value, &path.canonicalize().unwrap()).unwrap();
+        assert_eq!(quicklook::availability(), Availability::Ready);
+        quicklook::preview(&path.canonicalize().unwrap()).unwrap();
     }
     #[test]
     fn preferences_round_trip_and_shortcut_conflicts() {
@@ -661,12 +530,10 @@ mod tests {
         let value = Settings {
             enabled: false,
             provider: Provider::QuickLook,
-            quicklook_path: "C:/QuickLook/QuickLook.exe".into(),
-            path: "C:\\应用\\PowerToys.Peek.UI.exe".into(),
             key: 0x50,
             modifiers: 3,
         };
-        save(&store, value.clone()).unwrap();
+        save(&store, value).unwrap();
         load(&store).unwrap();
         assert_eq!(settings(), value);
         assert!(!matches(
@@ -683,14 +550,10 @@ mod tests {
         assert!(!valid_shortcut(0x43, 1));
         assert!(!valid_shortcut(VK_F4, 4));
         assert!(decode("broken").is_none());
-        let fixture = tempfile::tempdir().unwrap();
-        let executable = fixture.path().join("PowerToys.Peek.UI.exe");
-        std::fs::write(&executable, []).unwrap();
         save(
             &store,
             Settings {
                 enabled: true,
-                path: executable.to_string_lossy().into_owned(),
                 ..Default::default()
             },
         )

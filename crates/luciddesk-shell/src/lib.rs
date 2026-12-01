@@ -31,7 +31,7 @@ pub use native_layout::{
     NativeDesktopError, NativeDesktopReader, NativeDesktopRevision, NativeDesktopSnapshot,
     native_desktop_snapshot,
 };
-pub use native_menu::{MenuInvocation, PeekError, peek_desktop_item, peek_desktop_item_with_check, show_isolated_item_menu};
+pub use native_menu::{MenuInvocation, PeekError, peek_desktop_item_with_check, show_isolated_item_menu};
 #[cfg(feature = "desktop-menu-diagnostics")]
 pub use native_menu::{show_desktop_item_menu, show_desktop_items_menu};
 pub use notification::DesktopChangeSubscription;

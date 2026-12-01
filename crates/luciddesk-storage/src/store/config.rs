@@ -18,7 +18,6 @@ pub(super) const KEYS: &[&str] = &[
     "material_strength_acrylic",
     "material_strength_mica",
     "search_enabled",
-    "everything",
     "show_panels_enabled",
     "show_panels_hotkey",
     "desktop_double_click_hide",
@@ -72,14 +71,11 @@ shortcut = "Ctrl+Shift+D"
 
 [search]
 enabled = false
-everything_path = ""
 
 [preview]
 enabled = false
 provider = "peek"
 shortcut = "Space"
-peek_path = ""
-quicklook_path = ""
 "##;
 
 static DEFAULT_DOCUMENT: LazyLock<DocumentMut> = LazyLock::new(|| DEFAULTS.parse().unwrap());
@@ -223,18 +219,6 @@ pub(super) fn decode(doc: &DocumentMut) -> Result<BTreeMap<String, String>, Stor
     let s = |p: &[&str]| string(doc, defaults, p);
     let b = |p: &[&str]| boolean(doc, defaults, p);
     let n = |p: &[&str], max| number(doc, defaults, p, max);
-    for path in [
-        &["search", "everything_path"][..],
-        &["preview", "peek_path"],
-        &["preview", "quicklook_path"],
-    ] {
-        if s(path)?.contains(['\n', '\r', '\0']) {
-            return Err(error(format!(
-                "{} must be a single-line path",
-                path.join(".")
-            )));
-        }
-    }
     let theme = s(&["appearance", "theme"])?;
     if !["system", "light", "dark"].contains(&theme.as_str()) {
         return Err(error("invalid appearance.theme"));
@@ -315,10 +299,6 @@ pub(super) fn decode(doc: &DocumentMut) -> Result<BTreeMap<String, String>, Stor
         "search_enabled".into(),
         if b(&["search", "enabled"])? { "1" } else { "0" }.into(),
     );
-    map.insert(
-        "everything".into(),
-        s(&["search", "everything_path"])?,
-    );
     map.insert("desktop_double_click_hide".into(), if b(&["desktop", "double_click_hide"])? { "1" } else { "0" }.into());
     map.insert("show_panels_enabled".into(), if b(&["show_panels", "enabled"])? { "1" } else { "0" }.into());
     let (key, bits) = shortcut(&s(&["show_panels", "shortcut"])?, true)?;
@@ -332,10 +312,8 @@ pub(super) fn decode(doc: &DocumentMut) -> Result<BTreeMap<String, String>, Stor
     map.insert(
         "peek".into(),
         format!(
-            "v2\n{}\n{key}\n{bits}\n{provider}\n{}\n{}",
+            "v3\n{}\n{key}\n{bits}\n{provider}",
             u8::from(b(&["preview", "enabled"])?),
-            s(&["preview", "peek_path"])?,
-            s(&["preview", "quicklook_path"])?
         ),
     );
     Ok(map)
@@ -448,7 +426,6 @@ fn update(doc: &mut DocumentMut, key: &str, raw: &str) -> Result<(), StoreError>
         "search_enabled" if ["0", "1"].contains(&raw) => {
             set(doc, &["search", "enabled"], value(raw == "1"));
         }
-        "everything" => set(doc, &["search", "everything_path"], value(raw)),
         "show_panels_hotkey" => {
             let (key, bits) = raw
                 .split_once(':')
@@ -460,31 +437,24 @@ fn update(doc: &mut DocumentMut, key: &str, raw: &str) -> Result<(), StoreError>
             );
         }
         "peek" => {
-            let raw = raw.strip_prefix("v2\n").ok_or_else(|| error("invalid preview settings"))?;
-            let p: Vec<_> = raw.splitn(6, '\n').collect();
-            if p.len() != 6 || !["0", "1"].contains(&p[0]) {
-                return Err(error("invalid preview settings"));
-            }
-            set(doc, &["preview", "enabled"], value(p[0] == "1"));
+            let fields: Vec<_> = raw.splitn(6, '\n').collect();
+            let (enabled, key, bits, provider) = match fields.as_slice() {
+                ["v3", enabled @ ("0" | "1"), key, bits, provider]
+                | ["v2", enabled @ ("0" | "1"), key, bits, provider, _] => {
+                    (*enabled, *key, *bits, *provider)
+                }
+                _ => return Err(error("invalid preview settings")),
+            };
+            set(doc, &["preview", "enabled"], value(enabled == "1"));
             set(
                 doc,
                 &["preview", "shortcut"],
-                value(shortcut_label(p[1], p[2])?),
+                value(shortcut_label(key, bits)?),
             );
             set(
                 doc,
                 &["preview", "provider"],
-                value(p[3].to_ascii_lowercase()),
-            );
-            set(
-                doc,
-                &["preview", "peek_path"],
-                value(p[4]),
-            );
-            set(
-                doc,
-                &["preview", "quicklook_path"],
-                value(p[5]),
+                value(provider.to_ascii_lowercase()),
             );
         }
         _ => return Err(error(format!("invalid configuration value for {key}"))),

@@ -56,17 +56,16 @@ const FOOTER: f32 = 32.0;
 const ROW_INSET: f32 = 4.0;
 const VISIBLE: usize = 8;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-enum Action { Clear, Retry, Launch }
+enum Action { Clear, Retry }
 fn action_rect(action: Action, width: f32) -> Option<RectDip> {
     let rect = match action {
         Action::Clear => RectDip::from_bounds(width - 44.0, 12.0, 32.0, 32.0),
         Action::Retry => RectDip::from_bounds(18.0, TOP + 60.0, 84.0, 28.0),
-        Action::Launch => RectDip::from_bounds(112.0, TOP + 60.0, 128.0, 28.0),
     };
     (rect.x >= 0.0 && rect.x + rect.width <= width - 12.0).then_some(rect)
 }
 fn action_at(state: &Search, width: f32, has_input: bool, x: f32, y: f32) -> Option<Action> {
-    for action in [Action::Clear, Action::Retry, Action::Launch] {
+    for action in [Action::Clear, Action::Retry] {
         let enabled = if action == Action::Clear { has_input } else { state.failed && state.entries.is_empty() };
         if enabled && action_rect(action, width).is_some_and(|r|
             x >= r.x && x < r.x+r.width && y >= r.y && y < r.y+r.height) { return Some(action); }
@@ -1293,22 +1292,6 @@ pub(super) fn create(
                         }
                         return Some(0);
                     }
-                    if hit_action == Some(Action::Launch) {
-                        let owner = hwnd as isize;
-                        super::window::defer_action(move || {
-                            if unsafe { IsWindow(owner as _) } == 0 {
-                                return;
-                            }
-                            if let Err(error) = everything_settings::launch() {
-                                super::window::error_for(owner as _, &error);
-                            } else {
-                                unsafe {
-                                    PostMessageW(owner as _, WM_COMMAND, REFRESH, 0);
-                                }
-                            }
-                        });
-                        return Some(0);
-                    }
                     if let Some((row, button)) = row_action_at(&state, width, x, y) {
                         last_click = None;
                         if !state.selection.contains(&row) { state.select(row, false, false); }
@@ -1665,16 +1648,23 @@ fn show_location(item: &ShellIdentity) -> Result<(), String> {
 }
 
 pub(in crate::pane) fn activate(state: &Rc<RefCell<super::PaneApp>>) {
-    let target = {
+    if !everything_settings::configured_enabled(&state.borrow().store).unwrap_or(false) {
+        return;
+    }
+    let target = || {
         let s = state.borrow();
-        if !everything_settings::enabled(&s.store).unwrap_or(false) {
-            return;
-        }
         s.views
             .iter()
             .find(|v| s.workspace.panel(v.id).is_some_and(luciddesk_core::Panel::is_search))
             .map(|v| v.window.hwnd() as isize)
     };
+    let target = target().or_else(|| {
+        if let Err(error) = super::handle(state, luciddesk_core::PanelId::new(0), Event::EnableSearch) {
+            super::window::error(&error);
+            return None;
+        }
+        target()
+    });
     if let Some(hwnd) = target {
         unsafe {
             ShowWindow(hwnd as _, SW_SHOWNORMAL);

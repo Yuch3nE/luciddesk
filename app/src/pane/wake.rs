@@ -88,6 +88,9 @@ impl Drop for NotifyOnDrop {
 
 impl Wake {
     pub fn on_drop(&self) -> NotifyOnDrop { NotifyOnDrop(self.clone()) }
+    pub fn same_queue(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
     pub fn bind(&self, hwnd: isize) {
         *self.0.lock().unwrap() = (hwnd, false, false);
         self.notify();

@@ -686,7 +686,7 @@ fn scene_with_mica(
         });
     } else if page == 3 {
         let value = peek::settings();
-        let available = peek::availability(&value);
+        let availability = peek::cached_availability(value.provider);
         let mut form = SettingsForm::new(
             &mut s,
             width,
@@ -696,9 +696,9 @@ fn scene_with_mica(
         form.group(|form| {
             form.toggle_enabled(
                 crate::i18n::text("ui-enable-file-preview"),
-                crate::i18n::text("ui-available-after-a-compatible-app-is-found"),
+                "",
                 value.enabled,
-                value.enabled || matches!(available, peek::Availability::Ready(_)),
+                value.enabled || availability == Some(peek::Availability::Ready),
                 Action::PeekEnable,
             );
             form.choices(
@@ -715,29 +715,13 @@ fn scene_with_mica(
                     })
                     .collect(),
             );
-            let path = match available {
-                peek::Availability::Ready(path) => path,
-                peek::Availability::Detecting => crate::i18n::text("ui-detecting-program").into(),
-                peek::Availability::Missing => crate::i18n::format(
-                    "ui-not-found-select-the-app",
-                    &[("arg0", value.provider.name().into())],
-                ),
+            let status = match availability {
+                Some(availability) => availability.message(value.provider),
+                None => crate::i18n::text("ui-checking-program-status"),
             };
-            form.path(
-                if value.active_path().is_empty() {
-                    crate::i18n::text("ui-app-path-automatic")
-                } else {
-                    crate::i18n::text("ui-app-path")
-                },
-                &path,
-                vec![
-                    (crate::i18n::text("ui-browse"), Action::PeekBrowse),
-                    (
-                        crate::i18n::text("ui-detect-automatically"),
-                        Action::PeekDetect,
-                    ),
-                ],
-            );
+            form.stacked_actions(crate::i18n::text("ui-status"), status, vec![
+                (crate::i18n::text("ui-refresh"), Action::RefreshProgramStatus),
+            ]);
         });
         form.section(crate::i18n::text("ui-keyboard-shortcut"));
         form.shortcut(
@@ -748,9 +732,7 @@ fn scene_with_mica(
             Action::PeekReset,
         );
     } else if page == 4 {
-        let value = everything_settings::settings();
-        let detected = everything_settings::cached_availability(&value);
-        let available = detected.as_ref().is_some_and(|state| state.running || state.executable.is_some());
+        let running = everything_settings::cached_availability();
         let mut form = SettingsForm::new(
             &mut s,
             width,
@@ -760,37 +742,19 @@ fn scene_with_mica(
         form.group(|form| {
             form.toggle_enabled(
                 crate::i18n::text("ui-enable-search-panel"),
-                crate::i18n::text("ui-available-after-everything-is-found"),
+                "",
                 search_enabled,
-                search_enabled || available,
+                search_enabled || running == Some(true),
                 Action::Change(Event::ToggleSearch),
             );
-            let path = match detected {
-                None => crate::i18n::text("ui-detecting-program").into(),
-                Some(state) => state.executable.as_deref()
-                    .map(crate::pane::app_discovery::display_path)
-                    .unwrap_or_else(|| crate::i18n::text(if state.running {
-                        "ui-everything-running"
-                    } else {
-                        "ui-everything-not-found-select-the-app"
-                    }).into()),
+            let status = match running {
+                Some(true) => "ui-everything-running",
+                Some(false) => "ui-start-everything-enable-ipc-then-refresh",
+                None => "ui-checking-program-status",
             };
-            form.path(
-                if value.path.is_empty() {
-                    crate::i18n::text("ui-app-path-automatic")
-                } else {
-                    crate::i18n::text("ui-app-path")
-                },
-                &path,
-                vec![
-                    (crate::i18n::text("ui-browse"), Action::EverythingBrowse),
-                    (
-                        crate::i18n::text("ui-detect-automatically"),
-                        Action::EverythingDetect,
-                    ),
-                    (crate::i18n::text("ui-start"), Action::EverythingLaunch),
-                ],
-            );
+            form.stacked_actions(crate::i18n::text("ui-status"), crate::i18n::text(status), vec![
+                (crate::i18n::text("ui-refresh"), Action::RefreshProgramStatus),
+            ]);
         });
     }
 

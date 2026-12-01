@@ -125,7 +125,6 @@ pub(super) fn present(state: &Rc<RefCell<PaneApp>>) -> Result<(), String> {
         }
         load_log_level(&s.store)?;
         peek::load(&s.store)?;
-        everything_settings::load(&s.store)?;
         let language_changed = crate::i18n::initialize(&s.store)?;
         fonts::load(&s.store)?;
         interface_flags::load_for_settings(&s.store)?;
@@ -146,13 +145,7 @@ pub(super) fn present(state: &Rc<RefCell<PaneApp>>) -> Result<(), String> {
             }
         }
         if let Some(settings) = &s.settings {
-            unsafe {
-                windows_sys::Win32::Graphics::Gdi::InvalidateRect(
-                    settings.hwnd().cast(),
-                    std::ptr::null(),
-                    0,
-                );
-            }
+            crate::pane::settings::refresh_snapshot(settings.hwnd().cast());
         }
         let configured = s.store.settings().map_err(|e| e.to_string())?;
         (
@@ -190,8 +183,8 @@ pub(super) fn present(state: &Rc<RefCell<PaneApp>>) -> Result<(), String> {
     };
     let mut errors = Vec::new();
     if search_enabled {
-        if !everything_settings::available(&everything_settings::settings()) {
-            errors.push("Search is enabled but Everything.exe is unavailable".to_owned());
+        if !everything_settings::running() {
+            errors.push(crate::i18n::text("ui-start-everything-enable-ipc-then-refresh").into());
         } else if search_views.is_empty() {
             if let Err(error) = events::handle(state, PanelId::new(0), Event::EnableSearch) {
                 errors.push(error);
@@ -204,8 +197,12 @@ pub(super) fn present(state: &Rc<RefCell<PaneApp>>) -> Result<(), String> {
             }
         }
     }
-    if preview_enabled && !peek::provider_available(&peek::settings()) {
-        errors.push("Preview is enabled but its provider is unavailable".to_owned());
+    if preview_enabled {
+        let provider = peek::settings().provider;
+        let availability = peek::provider_availability(provider);
+        if availability != peek::Availability::Ready {
+            errors.push(availability.message(provider).into());
+        }
     }
     let wake = state.borrow().wake.clone();
     if !wake.refresh_hotkeys() {
@@ -272,16 +269,19 @@ mod tests {
         app.runtime = Some(crate::pane::runtime::State::new(path));
         let state = Rc::new(RefCell::new(app));
         let _runtime = crate::pane::runtime::supervisor(&state).unwrap();
-        let value = peek::Settings {
-            enabled: true,
-            path: dir.path().join("PowerToys.Peek.UI.exe").to_string_lossy().into_owned(),
-            ..Default::default()
-        };
-        peek::save(&state.borrow().store, value).unwrap();
-        let error = present(&state).unwrap_err();
-        assert!(error.contains("Preview is enabled but its provider is unavailable"), "{error}");
-        assert_eq!(state.borrow().store.settings().unwrap()["preview.enabled"], SettingValue::Boolean(true));
-        assert!(peek::settings().enabled);
+        let _offline = peek::provider_availability_for_test(peek::Availability::NotRunning);
+        for provider in [peek::Provider::Peek, peek::Provider::QuickLook] {
+            let value = peek::Settings {
+                enabled: true,
+                provider,
+                ..Default::default()
+            };
+            peek::save(&state.borrow().store, value).unwrap();
+            let error = present(&state).unwrap_err();
+            assert_eq!(error, provider.start_hint());
+            assert_eq!(state.borrow().store.settings().unwrap()["preview.enabled"], SettingValue::Boolean(true));
+            assert_eq!(peek::settings(), value);
+        }
     }
 
     #[test]

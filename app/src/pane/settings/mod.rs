@@ -112,17 +112,13 @@ enum Action {
     StyleInput(bool),
     PeekEnable,
     PreviewProvider(peek::Provider),
-    PeekBrowse,
-    PeekDetect,
+    RefreshProgramStatus,
     PeekShortcut,
     ShowPanelsEnable,
     DesktopDoubleClick(bool),
     ShowPanelsShortcut,
     ShowPanelsReset,
     PeekReset,
-    EverythingBrowse,
-    EverythingDetect,
-    EverythingLaunch,
 }
 mod lifecycle;
 use lifecycle::*;

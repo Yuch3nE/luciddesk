@@ -89,14 +89,14 @@ Contents refresh automatically when files change; press `F5` to refresh manually
 ## Everything search
 
 1. Install and run Everything separately (version 1.4 or newer with IPC enabled).
-2. Open **Settings → Everything search** and enable **Enable search panel**. Browse for `Everything.exe` manually if it is not detected automatically.
+2. Open **Settings → Everything search**. When the status shows that Everything is running, turn on **Enable search panel**. Select **Refresh** to check again after starting Everything.
 3. Type a filename or query and double-click (or press `Enter`) to open a result. Press `Ctrl + Enter` to open the file location, or `Ctrl + Shift + C` to copy the full path.
 
 Everything query syntax is supported—for example, `ext:pdf` for PDFs or `folder:` for folders. If no results appear, confirm Everything is running with IPC enabled and press `F5` to retry.
 
 ## File preview
 
-1. Install PowerToys Peek or QuickLook separately.
+1. Start QuickLook, or start PowerToys and enable Peek.
 2. Open **Settings → File preview**, select your preview app, and turn on **Enable file preview** (defaults to `Space`, customizable).
 3. Select a file in a panel and press `Space` to preview it.
 
@@ -142,7 +142,7 @@ Click **Manage backups** to view, restore, export, or delete history. Before mov
 
 1. Click **Restore from file…** (or pick a snapshot in **Manage backups**) and select a backup file.
 2. Review the integrity check and confirm. LucidDesk automatically saves a **Before restore** snapshot before applying the backup.
-3. Verify your panels, folder paths, and Everything / preview tool paths.
+3. Verify your panels and folder paths. To use search or file preview, make sure the corresponding app is running.
 4. To revert, click **Undo this restore** or restore the **Before restore** snapshot from history.
 
 > **Note:** Restoring replaces current settings and layouts without merging. Backups include settings and panel layouts only—not your original files, individual plugin settings, or external tools.
@@ -216,7 +216,7 @@ Click a panel to focus it first. Common shortcuts:
 | Panels have not connected at startup | LucidDesk retries automatically and defers warnings for 30 seconds; copy diagnostics from **About** if it remains disconnected |
 | Desktop and panel Recycle Bin icons disagree | Report the preceding file action—there is no need to empty the Recycle Bin |
 | Search or folder panel reports worker stopped | Reopen the panel as prompted; if it persists, copy diagnostics instead of repeatedly dropping files |
-| Search or preview unavailable | Confirm the tool is installed, its path is valid, and the feature toggle is enabled |
+| Search or preview unavailable | Confirm the tool is running and the feature toggle is enabled. Everything also needs IPC enabled. |
 | Files do not open after moving computers | Verify that original files were copied and that drive letters or folder paths still match |
 | Restore fails | Keep your current data and backup file, read the error details, and do not delete config files directly |
 

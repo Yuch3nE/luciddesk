@@ -43,6 +43,24 @@ fn enable_search_view_with(
 mod search_lifecycle_tests {
     use super::*;
     #[test]
+    fn search_requires_running_everything_ipc() {
+        let _sta = crate::pane::test_support::apartment();
+        let state = Rc::new(RefCell::new(crate::pane::tests::test_state()));
+
+        let offline = everything_settings::everything_running_for_test(false);
+        let unavailable = handle(&state, PanelId::new(0), Event::EnableSearch).unwrap_err();
+        assert_eq!(unavailable, crate::i18n::text("ui-start-everything-enable-ipc-then-refresh"));
+        assert!(!everything_settings::configured_enabled(&state.borrow().store).unwrap());
+        assert!(state.borrow().views.is_empty());
+        drop(offline);
+
+        let _online = everything_settings::everything_running_for_test(true);
+        handle(&state, PanelId::new(0), Event::EnableSearch).unwrap();
+        assert!(everything_settings::configured_enabled(&state.borrow().store).unwrap());
+        assert_eq!(state.borrow().views.len(), 1);
+    }
+
+    #[test]
     fn failed_enable_save_releases_state_before_removing_window() {
         let _apartment = crate::pane::test_support::apartment();
         let state = Rc::new(RefCell::new(crate::pane::tests::test_state()));
@@ -53,7 +71,7 @@ mod search_lifecycle_tests {
         assert_eq!(result.unwrap_err(), "injected persistence failure");
         assert!(state.borrow().views.is_empty());
         assert!(state.try_borrow_mut().is_ok());
-        assert!(!everything_settings::enabled(&state.borrow().store).unwrap());
+        assert!(!everything_settings::configured_enabled(&state.borrow().store).unwrap());
     }
     #[test]
     fn toggle_search_can_disable_the_preference_without_a_window() {
@@ -82,10 +100,10 @@ mod search_lifecycle_tests {
         });
         assert!(failed.is_err());
         assert!(state.borrow().views.is_empty());
-        assert!(!everything_settings::enabled(&state.borrow().store).unwrap());
+        assert!(!everything_settings::configured_enabled(&state.borrow().store).unwrap());
         handle(&state, id, Event::EnableSearch).unwrap();
         assert_eq!(state.borrow().views[0].id, id);
-        assert!(everything_settings::enabled(&state.borrow().store).unwrap());
+        assert!(everything_settings::configured_enabled(&state.borrow().store).unwrap());
     }
 }
 
@@ -157,8 +175,8 @@ pub(super) fn toggle_search(state: &Rc<RefCell<PaneApp>>, id: PanelId) -> Result
 }
 pub(super) fn create(state: &Rc<RefCell<PaneApp>>, event: Event) -> Result<bool, String> {
     let search = matches!(event, Event::EnableSearch);
-    if search && !everything_settings::available(&everything_settings::settings()) {
-        return Ok(false);
+    if search && !everything_settings::running() {
+        return Err(crate::i18n::text("ui-start-everything-enable-ipc-then-refresh").into());
     }
     if search {
         let existing = state

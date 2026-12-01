@@ -719,7 +719,7 @@ fn search_pane_creation_and_close_preserve_desktop_membership() {
     let saved_panel = state.borrow().workspace.panel(id).unwrap().clone();
     handle(&state, id, Event::ToggleSearch).unwrap();
     assert!(state.borrow().views.is_empty());
-    assert!(!everything_settings::enabled(&state.borrow().store).unwrap());
+    assert!(!everything_settings::configured_enabled(&state.borrow().store).unwrap());
     assert_eq!(
         state.borrow().store.load_workspace().unwrap().panel(id),
         Some(&saved_panel)
@@ -728,10 +728,10 @@ fn search_pane_creation_and_close_preserve_desktop_membership() {
     handle(&state, PanelId::new(0), Event::ToggleSearch).unwrap();
     assert_eq!(state.borrow().views.len(), 1);
     assert_eq!(state.borrow().views[0].id, id);
-    assert!(everything_settings::enabled(&state.borrow().store).unwrap());
+    assert!(everything_settings::configured_enabled(&state.borrow().store).unwrap());
     assert_eq!(state.borrow().workspace.panel(id), Some(&saved_panel));
     handle(&state, id, Event::ClosePane).unwrap();
-    assert!(!everything_settings::enabled(&state.borrow().store).unwrap());
+    assert!(!everything_settings::configured_enabled(&state.borrow().store).unwrap());
     assert_eq!(state.borrow().workspace.panel(id), Some(&saved_panel));
 }
 

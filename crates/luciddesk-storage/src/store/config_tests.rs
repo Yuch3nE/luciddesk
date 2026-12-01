@@ -589,28 +589,49 @@ fn automatic_updates_default_on_and_persist_for_old_and_new_configs() {
 }
 
 #[test]
-fn released_search_and_preview_toml_keep_paths_without_internal_legacy_encodings() {
+fn legacy_program_paths_are_ignored_while_active_settings_survive() {
+    use crate::SettingValue::{Boolean, Text};
+
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("workspace.db");
-    std::fs::write(dir.path().join("config.toml"), r#"
+    let config_path = dir.path().join("config.toml");
+    let legacy = r#"
 config_version = 1
 [search]
+enabled = true
 everything_path = 'D:/工具/Everything.exe'
 [preview]
+enabled = true
 provider = 'quicklook'
-peek_path = 'D:/工具/Peek.exe'
-quicklook_path = 'D:/工具/QuickLook.exe'
-"#).unwrap();
+shortcut = 'Ctrl+Shift+P'
+peek_path = 42
+quicklook_path = "D:/工具/QuickLook.exe\nignored"
+"#;
+    std::fs::write(&config_path, legacy).unwrap();
     let store = WorkspaceStore::open(&path).unwrap();
-    assert_eq!(store.preference("everything").unwrap().as_deref(), Some("D:/工具/Everything.exe"));
-    let preview = store.preference("peek").unwrap().unwrap();
-    assert!(preview.starts_with("v2\n"));
-    store.save_preference("peek", &preview).unwrap();
-    store.save_preference("everything", "E:/Everything.exe").unwrap();
+    assert_eq!(std::fs::read_to_string(&config_path).unwrap(), legacy);
+    assert_eq!(store.preference("search_enabled").unwrap().as_deref(), Some("1"));
+    assert_eq!(store.preference("peek").unwrap().as_deref(), Some("v3\n1\n80\n3\nQuickLook"));
+    let settings = store.settings().unwrap();
+    assert_eq!(settings["search.enabled"], Boolean(true));
+    assert_eq!(settings["preview.enabled"], Boolean(true));
+    assert_eq!(settings["preview.provider"], Text("quicklook".into()));
+    assert_eq!(settings["preview.shortcut"], Text("Ctrl+Shift+P".into()));
+    for key in ["search.everything_path", "preview.peek_path", "preview.quicklook_path"] {
+        assert!(!settings.contains_key(key));
+        let update = [(key.into(), Text(String::new()))].into_iter().collect();
+        assert!(store.preview_settings(&update).is_err());
+        assert!(store.save_settings(&update).is_err());
+    }
+    store.save_preference("peek", "v2\n1\n80\n3\nPeek\nE:/OldPeek.exe\nE:/OldQuickLook.exe").unwrap();
     drop(store);
     let store = WorkspaceStore::open(&path).unwrap();
-    assert_eq!(store.preference("everything").unwrap().as_deref(), Some("E:/Everything.exe"));
-    assert_eq!(store.preference("peek").unwrap().unwrap(), preview);
+    assert_eq!(store.preference("search_enabled").unwrap().as_deref(), Some("1"));
+    assert_eq!(store.preference("peek").unwrap().as_deref(), Some("v3\n1\n80\n3\nPeek"));
+    let saved = std::fs::read_to_string(&config_path).unwrap();
+    assert!(saved.contains("everything_path = 'D:/工具/Everything.exe'"));
+    assert!(saved.contains("peek_path = 42"));
+    assert!(saved.contains(r#"quicklook_path = "D:/工具/QuickLook.exe\nignored""#));
     assert!(store.save_preference("peek", "1\n32\n0\nD:/Peek.exe").is_err());
 }
 

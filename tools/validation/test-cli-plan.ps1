@@ -104,6 +104,9 @@ try {
     $settings = Invoke-Cli @('settings','get')
     if ($settings.data.scope -ne 'application_config' -or $settings.data.values.'diagnostics.level' -ne 'error') { throw 'Settings query returned unexpected defaults' }
     if ($settings.data.values.'search.enabled' -isnot [bool]) { throw 'Settings query lost boolean types' }
+    foreach ($retiredKey in @('search.everything_path','preview.peek_path','preview.quicklook_path')) {
+        if ($retiredKey -in $settings.data.values.PSObject.Properties.Name) { throw "Settings query exposed retired key $retiredKey" }
+    }
     # Earlier pane mutations and startup discovery can still schedule saves.
     # Establish a quiet baseline before attributing disk changes to read-only calls.
     . (Join-Path $PSScriptRoot 'support/cli-idle-state.ps1')
@@ -165,11 +168,20 @@ try {
     $unchanged = Invoke-Plan @(@{op='settings.update';values=@{'diagnostics.level'='debug';'panel_defaults.grid_scale'=125}})
     if ($unchanged.data.commit_status -ne 'unchanged' -or (Get-Item -LiteralPath $configPath).LastWriteTimeUtc -ne $modified) { throw 'No-op settings rewrote configuration' }
     $null = Invoke-Plan @(@{op='settings.update';values=@{'diagnostics.level'='error';'panel_defaults.grid_scale'=100}})
-    $unavailable = Invoke-Plan @(@{op='settings.update';values=@{'preview.enabled'=$true;'preview.provider'='peek';'preview.peek_path'=(Join-Path $root 'missing-peek.exe')}})
-    if ($unavailable.data.commit_status -ne 'committed' -or $unavailable.data.presentation_status -ne 'failed' -or -not $unavailable.data.presentation_error) { throw 'Missing provider did not report saved-but-unavailable state' }
-    $failedSettings = Invoke-Cli @('settings','get')
-    if (-not $failedSettings.data.values.'preview.enabled' -or $failedSettings.data.runtime.preview_enabled) { throw 'Configured and effective preview states were conflated' }
-    $recovered = Invoke-Plan @(@{op='settings.update';values=@{'preview.enabled'=$false;'preview.peek_path'=''}})
+    $enabledPreview = Invoke-Plan @(@{op='settings.update';values=@{'preview.enabled'=$true;'preview.provider'='peek'}})
+    if ($enabledPreview.data.commit_status -ne 'committed') { throw 'Preview preference was not saved' }
+    switch ($enabledPreview.data.presentation_status) {
+        'applied' {
+            if ($enabledPreview.data.presentation_error) { throw 'Running Peek reported a presentation error' }
+        }
+        'failed' {
+            if ($enabledPreview.data.presentation_error -notmatch 'PowerToys.*Peek') { throw ($enabledPreview | ConvertTo-Json -Depth 20) }
+        }
+        default { throw ($enabledPreview | ConvertTo-Json -Depth 20) }
+    }
+    $previewSettings = Invoke-Cli @('settings','get')
+    if ($previewSettings.data.values.'preview.enabled' -ne $true -or $previewSettings.data.values.'preview.provider' -ne 'peek' -or $previewSettings.data.runtime.preview_enabled -ne $true) { throw 'Enabling preview did not retain the selected provider and preference' }
+    $recovered = Invoke-Plan @(@{op='settings.update';values=@{'preview.enabled'=$false}})
     if ($recovered.data.presentation_status -ne 'applied') { throw 'Settings recovery failed' }
     $fixture = Join-Path $root 'folder-fixture'
     [IO.Directory]::CreateDirectory($fixture) | Out-Null
@@ -231,10 +243,8 @@ try {
     } while ($true)
     $null = Invoke-Plan @(@{op='pane.remove';pane_id=$folderId})
     if ([IO.File]::ReadAllText((Join-Path $fixture 'keep.txt')) -ne 'retained fixture') { throw 'Removing a mapping changed real files' }
-    $everythingPath = Join-Path $env:ProgramFiles 'Everything/Everything.exe'
-    if (-not (Test-Path -LiteralPath $everythingPath)) { throw 'Search test requires an existing Everything installation' }
-    $enabledSearch = Invoke-Plan @(@{op='settings.update';values=@{'search.enabled'=$true;'search.everything_path'=$everythingPath}})
-    if ($enabledSearch.data.presentation_status -ne 'applied') { throw 'Search window failed to open' }
+    $enabledSearch = Invoke-Plan @(@{op='settings.update';values=@{'search.enabled'=$true}})
+    if ($enabledSearch.data.presentation_status -ne 'applied') { throw "Search test requires a running Everything instance with available IPC. $($enabledSearch.data.presentation_error)" }
     $searchWorkspace = Invoke-Cli @('workspace','get')
     $searchId = [string]($searchWorkspace.data.panes | Where-Object kind -eq 'search' | Select-Object -First 1).id
     $savedBefore = (Get-SharedHash $dbPath)

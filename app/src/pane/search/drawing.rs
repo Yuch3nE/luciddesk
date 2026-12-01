@@ -78,15 +78,10 @@ mod tests {
     }
 
     #[test]
-    fn footer_hint_aligns_trailing_and_error_actions_pair_cleanly() {
+    fn footer_hint_aligns_trailing() {
         let clear = action_rect(Action::Clear, 480.0).unwrap();
         assert_eq!(clear.width, 32.0);
         assert_eq!(clear.height, 32.0);
-        let retry = action_rect(Action::Retry, 480.0).unwrap();
-        let launch = action_rect(Action::Launch, 480.0).unwrap();
-        assert_eq!(launch.x, retry.x + retry.width + 10.0);
-        assert_eq!(launch.y, retry.y);
-
         let _sta = crate::pane::test_support::apartment();
         let window = windows_window::Window::new("Search footer alignment")
             .size(480, 200)
@@ -478,11 +473,8 @@ impl Drawing {
                             &Rect::from_xywh(18.0, TOP + 35.0, (w - 36.0).max(0.0), 19.0),
                             dim,
                         );
-                        for (action, label) in [
-                            (Action::Retry, crate::i18n::text("ui-retry-f5")),
-                            (Action::Launch, crate::i18n::text("ui-start-everything")),
-                        ] {
-                            let Some(r) = action_rect(action, w) else { continue; };
+                        let action = Action::Retry;
+                        if let Some(r) = action_rect(action, w) {
                             let rect = Rect::from_xywh(r.x, r.y, r.width, r.height);
                             let hot = state.hovered_action == Some(action);
                             let feedback = self.buttons.sample(&action, hot, hot && pointer_down, false, now, animate);
@@ -506,7 +498,7 @@ impl Drawing {
                                 px,
                             );
                             target.clipped_text(
-                                label,
+                                crate::i18n::text("ui-retry-f5"),
                                 &self.button,
                                 &Rect::from_xywh(r.x + 6.0, r.y, (r.width - 12.0).max(0.0), r.height),
                                 text,

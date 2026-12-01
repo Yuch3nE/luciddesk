@@ -97,11 +97,17 @@ fn parse(bytes: &[u8]) -> Result<Page, String> {
     })
 }
 
+fn named_instance_class(class: &[u16]) -> bool {
+    const PREFIX: &[u8] = b"EVERYTHING_TASKBAR_NOTIFICATION_(";
+    class.get(..PREFIX.len()).is_some_and(|start| {
+        start.iter().zip(PREFIX).all(|(&unit, &ascii)| unit == u16::from(ascii))
+    })
+}
+
 unsafe extern "system" fn find_instance(hwnd: HWND, data: LPARAM) -> i32 {
     let mut class = [0u16; 256];
     let n = unsafe { GetClassNameW(hwnd, class.as_mut_ptr(), class.len() as i32) };
-    let name = String::from_utf16_lossy(&class[..n.max(0) as usize]);
-    if name.starts_with("EVERYTHING_TASKBAR_NOTIFICATION_(") {
+    if named_instance_class(&class[..n.max(0) as usize]) {
         unsafe {
             *(data as *mut HWND) = hwnd;
         }
@@ -259,6 +265,16 @@ pub(super) fn query(search: &str, offset: u32) -> Result<Page, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn named_instance_class_matches_the_exact_utf16_prefix() {
+        let matches = |name: &str| named_instance_class(&name.encode_utf16().collect::<Vec<_>>());
+        assert!(matches("EVERYTHING_TASKBAR_NOTIFICATION_(自定义)"));
+        assert!(!matches("EVERYTHING_TASKBAR_NOTIFICATION"));
+        assert!(!matches("Everything_TASKBAR_NOTIFICATION_(1.5a)"));
+        assert!(!matches("other_EVERYTHING_TASKBAR_NOTIFICATION_(1.5a)"));
+    }
+
     #[test]
     fn copydata_reply_owns_paths_without_retaining_the_wire_buffer() {
         let mut bytes = packet("C:\\搜索\\owned-result.txt");

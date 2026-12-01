@@ -195,19 +195,8 @@ ui-target-panel-unavailable = { "Das Zielpanel wurde nicht gefunden." }
 # 选中项目已变化，请重新拖动
 ui-selection-changed-drag-again = { "Die Auswahl hat sich geändert. Bitte erneut ziehen." }
 
-preview-program-picker-failed = { "Die Auswahl des Vorschauprogramms konnte nicht abgeschlossen werden.\u000A\u000AFehler bei der Dateiauswahl:\u000A" }{ $error }
-
-# 请选择 {}
-ui-select = { $arg0 }{ " auswählen" }
-
 # 无法检查 Peek 进程
 ui-could-not-inspect-peek-process = { "Es konnte nicht ermittelt werden, ob PowerToys Peek ausgeführt wird." }
-
-# 无法启动 Peek：{e}
-ui-could-not-start-peek = { "Peek konnte nicht gestartet werden: " }{ $e }
-
-# 未找到 Peek，请在设置中选择 PowerToys.Peek.UI.exe
-ui-peek-not-found-select-powertoys-peek-ui-exe-in-settings = { "PowerToys Peek wurde nicht gefunden. PowerToys.Peek.UI.exe in den Einstellungen auswählen." }
 
 # 无法打开 PowerToys Peek：{error}
 ui-could-not-open-powertoys-peek = { "PowerToys Peek konnte nicht geöffnet werden: " }{ $error }
@@ -218,11 +207,9 @@ ui-peek-did-not-load-selection = PowerToys Peek konnte das ausgewählte Element 
 # 此项目没有文件路径
 ui-this-item-has-no-file-path = { "Dieses Element ist keine lokale Datei und kann nicht in der Vorschau angezeigt werden." }
 
-# 未找到 {}，请在设置中选择程序路径
-ui-not-found-select-its-path-in-settings = { $arg0 }{ " wurde nicht gefunden. Programmpfad in den Einstellungen auswählen." }
-
-# QuickLook 启动后未能连接预览服务
-ui-quicklook-started-but-its-preview-service-is-unavailable = { "QuickLook wurde gestartet, der Vorschaudienst antwortet jedoch nicht. Bitte erneut versuchen." }
+ui-quicklook-service-not-running = Starten Sie QuickLook, um die Dateivorschau zu verwenden.
+ui-quicklook-preview-service-unavailable = QuickLook wird ausgeführt, aber der Vorschaudienst ist nicht verfügbar. Beenden und öffnen Sie QuickLook erneut.
+ui-quicklook-preview-service-busy = QuickLook ist ausgelastet. Versuchen Sie es in Kürze erneut.
 ui-quicklook-preview-write-timed-out = QuickLook hat die Vorschauanforderung nicht rechtzeitig gelesen. Versuchen Sie es erneut.
 
 # 预览已取消
@@ -521,7 +508,6 @@ ui-try-shorter-keywords-or-check-your-filters = { "Kürzere Suchbegriffe verwend
 ui-retry-f5 = { "Erneut versuchen · F5" }
 
 # 启动 Everything
-ui-start-everything = { "Everything starten" }
 
 # 数据溢出
 ui-data-overflow = { "Die Suchergebnisse von Everything können nicht gelesen werden: Die Daten überschreiten den unterstützten Bereich." }
@@ -558,17 +544,6 @@ ui-everything-did-not-respond-enable-ipc-in-everything-1-4-or-newer = { "Everyth
 
 # Everything 搜索超时，请稍后刷新。
 ui-everything-search-timed-out-refresh-shortly = { "Zeitüberschreitung bei der Everything-Suche. Bitte in Kürze aktualisieren." }
-
-# 未找到 Everything，请在设置中选择 Everything.exe
-ui-everything-not-found-select-everything-exe-in-settings = { "Everything wurde nicht gefunden. Wählen Sie in den Einstellungen eine ausführbare Everything-Datei aus." }
-
-# 无法启动 Everything：{e}
-ui-could-not-start-everything = { "Everything konnte nicht gestartet werden: " }{ $e }
-
-search-program-picker-failed = { "Die Auswahl des Everything-Programms konnte nicht abgeschlossen werden.\u000A\u000AFehler bei der Dateiauswahl:\u000A" }{ $error }
-
-# 请选择 Everything.exe
-ui-select-everything-exe = { "Eine ausführbare Everything-Datei auswählen" }
 
 # 请使用 Ctrl 或 Alt 搭配字母、数字、空格或功能键，避开现有文件操作和系统快捷键。
 ui-use-ctrl-or-alt-with-a-letter-digit-space-or-function-key-avoid-exis = { "Strg oder Alt mit Buchstaben, Ziffern, Leertaste oder F-Tasten kombinieren. System- und Dateikürzel vermeiden." }
@@ -919,29 +894,11 @@ ui-preview-service = { "Vorschaudienst" }
 # 启用文件预览
 ui-enable-file-preview = { "Dateivorschau aktivieren" }
 
-# 找到可用程序后即可开启。
-ui-available-after-a-compatible-app-is-found = { "Nach Erkennung einer passenden App verfügbar." }
-
 # 预览程序
 ui-preview-app = { "Vorschau-App" }
 
 # 选择用于打开文件预览的程序。
 ui-choose-the-app-used-for-file-previews = { "App für die Dateivorschau wählen." }
-
-# 未找到 {}，请选择程序
-ui-not-found-select-the-app = { $arg0 }{ " nicht gefunden – App auswählen" }
-
-# 程序路径 · 自动
-ui-app-path-automatic = { "Programmpfad · Automatisch" }
-
-# 程序路径
-ui-app-path = { "Programmpfad" }
-
-# 浏览…
-ui-browse = { "Durchsuchen…" }
-
-# 自动检测
-ui-detect-automatically = { "Automatisch erkennen" }
 
 # 快捷键
 ui-keyboard-shortcut = { "Tastenkürzel" }
@@ -960,15 +917,6 @@ ui-search-service = { "Suchdienst" }
 
 # 启用搜索面板
 ui-enable-search-panel = { "Suchpanel aktivieren" }
-
-# 找到 Everything 程序后即可开启。
-ui-available-after-everything-is-found = { "Nach Erkennung von Everything verfügbar." }
-
-# 未找到 Everything，请选择程序
-ui-everything-not-found-select-the-app = { "Everything nicht gefunden – App auswählen" }
-
-# 启动
-ui-start = { "Starten" }
 
 # 全局快捷键
 ui-global-shortcut = { "Globales Tastenkürzel" }
@@ -1510,7 +1458,4 @@ classification-undo = Löschen rückgängig
 ui-everything-running = Everything wird ausgeführt
 ui-peek-running = PowerToys Peek wird ausgeführt
 ui-quicklook-running = QuickLook wird ausgeführt
-ui-quicklook-store = QuickLook (Microsoft Store)
-ui-detecting-program = Programm wird gesucht…
-ui-peek-different-resident-path = PowerToys Peek wird von einem anderen Pfad ausgeführt. Beenden Sie diese Instanz oder wählen Sie ihren Pfad in den Einstellungen aus.
-ui-peek-previous-instance-stopping = Die vorherige PowerToys Peek-Instanz wird noch beendet. Versuchen Sie es gleich erneut.
+ui-checking-program-status = Es wird geprüft, ob die App ausgeführt wird…

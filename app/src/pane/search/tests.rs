@@ -855,9 +855,7 @@ fn action_hit_regions_exclude_hidden_controls_and_keep_clear_available_while_bus
     }
     state.failed = true;
     assert_eq!(action_at(&state, 260.0, false, 40.0, TOP+72.0), Some(Action::Retry));
-    assert_eq!(action_at(&state, 260.0, false, 160.0, TOP+72.0), Some(Action::Launch));
-    // Narrow windows must not expose a clickable area for an omitted button.
-    assert!(action_rect(Action::Launch, 220.0).is_none());
+    assert_eq!(action_at(&state, 260.0, false, 160.0, TOP+72.0), None);
     assert_eq!(action_at(&state, 220.0, false, 160.0, TOP+72.0), None);
     assert_eq!(action_at(&state, 260.0, false, 106.0, TOP+72.0), None);
 }

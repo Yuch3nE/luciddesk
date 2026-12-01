@@ -284,7 +284,7 @@ pub(super) fn maintain(state: &Rc<RefCell<PaneApp>>, force: bool) -> Result<(), 
                 .panels()
                 .iter()
                 .any(|p| p.is_search() && !s.views.iter().any(|v| v.id == p.id()))
-                && everything_settings::enabled(&s.store)?;
+                && everything_settings::configured_enabled(&s.store)?;
             s.workspace
                 .panels()
                 .iter()
@@ -360,7 +360,6 @@ pub(super) fn reload(state: &Rc<RefCell<PaneApp>>) -> Result<(), String> {
         peek::load(&s.store)?;
         fonts::load(&s.store)?;
         interface_flags::load_for_workspace(&s.store)?;
-        everything_settings::load(&s.store)?;
         s.session.take();
         s.drops.clear();
         s.folders.clear();
@@ -381,7 +380,7 @@ pub(super) fn reload(state: &Rc<RefCell<PaneApp>>) -> Result<(), String> {
     reconnect(state);
     let ids: Vec<_> = {
         let s = state.borrow();
-        let search_enabled = everything_settings::enabled(&s.store)?;
+        let search_enabled = everything_settings::configured_enabled(&s.store)?;
         s.workspace
             .panels()
             .iter()

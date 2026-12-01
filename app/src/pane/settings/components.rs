@@ -773,8 +773,8 @@ impl<'a> SettingsForm<'a> {
         );
         self.y = footer_top + footer_height + self.row_gap();
     }
-    pub fn path(&mut self, title: &str, path: &str, actions: Vec<(&str, Action)>) {
-        self.action_group(title, path, actions, true);
+    pub fn stacked_actions(&mut self, title: &str, description: &str, actions: Vec<(&str, Action)>) {
+        self.action_group(title, description, actions, true);
     }
     fn action_group(
         &mut self,

@@ -195,19 +195,8 @@ ui-target-panel-unavailable = { "找不到目标面板。" }
 # 选中项目已变化，请重新拖动
 ui-selection-changed-drag-again = { "选中项目已变化，请重新拖动" }
 
-preview-program-picker-failed = { "无法完成预览程序的选择。\u000A\u000A文件选择窗口错误：\u000A" }{ $error }
-
-# 请选择 {}
-ui-select = { "请选择 " }{ $arg0 }
-
 # 无法检查 Peek 进程
 ui-could-not-inspect-peek-process = { "无法确认 PowerToys Peek 是否正在运行。" }
-
-# 无法启动 Peek：{e}
-ui-could-not-start-peek = { "无法启动 PowerToys Peek。\u000A\u000A错误详情：\u000A" }{ $e }
-
-# 未找到 Peek，请在设置中选择 PowerToys.Peek.UI.exe
-ui-peek-not-found-select-powertoys-peek-ui-exe-in-settings = { "找不到 PowerToys Peek 程序文件。请在设置中选择 PowerToys.Peek.UI.exe。" }
 
 # 无法打开 PowerToys Peek：{error}
 ui-could-not-open-powertoys-peek = { "无法使用 PowerToys Peek 预览此项目。\u000A\u000A错误详情：\u000A" }{ $error }
@@ -218,11 +207,9 @@ ui-peek-did-not-load-selection = PowerToys Peek 未能加载所选项目。
 # 此项目没有文件路径
 ui-this-item-has-no-file-path = { "此项目不是本地文件，暂不支持预览。" }
 
-# 未找到 {}，请在设置中选择程序路径
-ui-not-found-select-its-path-in-settings = { "找不到 " }{ $arg0 }{ "。请确认程序已安装，并在设置中选择正确的程序路径。" }
-
-# QuickLook 启动后未能连接预览服务
-ui-quicklook-started-but-its-preview-service-is-unavailable = { "QuickLook 已启动，但暂未响应预览请求，请稍后重试。" }
+ui-quicklook-service-not-running = 请先打开 QuickLook，再使用文件预览。
+ui-quicklook-preview-service-unavailable = QuickLook 正在运行，但预览服务不可用。请退出并重新打开 QuickLook。
+ui-quicklook-preview-service-busy = QuickLook 正忙，请稍后重试。
 ui-quicklook-preview-write-timed-out = QuickLook 未及时读取预览请求，请重试。
 
 # 预览已取消
@@ -521,7 +508,6 @@ ui-try-shorter-keywords-or-check-your-filters = { "试试更短的关键词，�
 ui-retry-f5 = { "重试 · F5" }
 
 # 启动 Everything
-ui-start-everything = { "启动 Everything" }
 
 # 数据溢出
 ui-data-overflow = { "无法读取 Everything 的搜索结果：数据超出可处理范围。" }
@@ -558,17 +544,6 @@ ui-everything-did-not-respond-enable-ipc-in-everything-1-4-or-newer = { "Everyth
 
 # Everything 搜索超时，请稍后刷新。
 ui-everything-search-timed-out-refresh-shortly = { "Everything 搜索超时，请稍后刷新。" }
-
-# 未找到 Everything，请在设置中选择 Everything.exe
-ui-everything-not-found-select-everything-exe-in-settings = { "未找到 Everything，请在设置中选择 Everything 的可执行文件。" }
-
-# 无法启动 Everything：{e}
-ui-could-not-start-everything = { "无法启动 Everything。\u000A\u000A错误详情：\u000A" }{ $e }
-
-search-program-picker-failed = { "无法完成 Everything 程序的选择。\u000A\u000A文件选择窗口错误：\u000A" }{ $error }
-
-# 请选择 Everything.exe
-ui-select-everything-exe = { "请选择 Everything 的可执行文件" }
 
 # 请使用 Ctrl 或 Alt 搭配字母、数字、空格或功能键，避开现有文件操作和系统快捷键。
 ui-use-ctrl-or-alt-with-a-letter-digit-space-or-function-key-avoid-exis = { "请使用 Ctrl 或 Alt 搭配字母、数字、空格或功能键，避开现有文件操作和系统快捷键。" }
@@ -919,29 +894,11 @@ ui-preview-service = { "预览服务" }
 # 启用文件预览
 ui-enable-file-preview = { "启用文件预览" }
 
-# 找到可用程序后即可开启。
-ui-available-after-a-compatible-app-is-found = { "检测到可用的预览程序后即可开启。" }
-
 # 预览程序
 ui-preview-app = { "预览程序" }
 
 # 选择用于打开文件预览的程序。
 ui-choose-the-app-used-for-file-previews = { "选择用于打开文件预览的程序。" }
-
-# 未找到 {}，请选择程序
-ui-not-found-select-the-app = { "未找到 " }{ $arg0 }{ "，请选择程序" }
-
-# 程序路径 · 自动
-ui-app-path-automatic = { "程序路径 · 自动检测" }
-
-# 程序路径
-ui-app-path = { "程序路径" }
-
-# 浏览…
-ui-browse = { "浏览…" }
-
-# 自动检测
-ui-detect-automatically = { "自动检测" }
 
 # 快捷键
 ui-keyboard-shortcut = { "快捷键" }
@@ -960,15 +917,6 @@ ui-search-service = { "搜索服务" }
 
 # 启用搜索面板
 ui-enable-search-panel = { "启用搜索面板" }
-
-# 找到 Everything 程序后即可开启。
-ui-available-after-everything-is-found = { "检测到 Everything 后即可开启。" }
-
-# 未找到 Everything，请选择程序
-ui-everything-not-found-select-the-app = { "未找到 Everything，请选择程序" }
-
-# 启动
-ui-start = { "启动" }
 
 # 全局快捷键
 ui-global-shortcut = { "全局快捷键" }
@@ -1510,7 +1458,4 @@ classification-undo = 撤销删除
 ui-everything-running = Everything 正在运行
 ui-peek-running = PowerToys Peek 正在运行
 ui-quicklook-running = QuickLook 正在运行
-ui-quicklook-store = QuickLook（Microsoft Store）
-ui-detecting-program = 正在检测程序…
-ui-peek-different-resident-path = PowerToys Peek 正从其他路径运行。请关闭该实例，或在设置中选择其路径。
-ui-peek-previous-instance-stopping = 上一个 PowerToys Peek 实例正在退出，请稍后重试。
+ui-checking-program-status = 正在检查程序是否运行…

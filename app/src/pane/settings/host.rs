@@ -1,11 +1,77 @@
 //! Settings window construction and native message dispatch.
+use windows_sys::Win32::Foundation::HWND;
+
 use super::*;
 
-fn poll_programs(page: usize) -> bool {
+pub(super) fn refresh_programs(page: usize) {
     match page {
-        3 => peek::poll_availability(peek::settings()),
-        4 => everything_settings::poll_availability(everything_settings::settings()),
-        _ => false,
+        3 => peek::refresh_availability(),
+        4 => everything_settings::refresh_availability(),
+        _ => {}
+    }
+}
+
+#[derive(Default)]
+struct ProgramProbes {
+    page: Option<usize>,
+    wake: wake::Wake,
+}
+
+impl ProgramProbes {
+    fn sync(&mut self, hwnd: HWND, page: usize, visible: Option<bool>) -> bool {
+        let active = matches!(page, 3 | 4) && visible.unwrap_or_else(|| unsafe {
+            IsWindowVisible(hwnd) != 0 && IsIconic(hwnd) == 0
+        });
+        let next_page = active.then_some(page);
+        if self.page == next_page {
+            return false;
+        }
+
+        self.pause(hwnd);
+        if let Some(page) = next_page {
+            self.page = Some(page);
+            refresh_programs(page);
+            // Binding posts READY, so entering or restoring the page probes immediately.
+            self.wake.bind(hwnd as isize);
+        }
+        true
+    }
+
+    fn pause(&mut self, hwnd: HWND) {
+        if self.page.is_some() {
+            unsafe { KillTimer(hwnd, PROGRAM_PROBE_TIMER); }
+            self.stop();
+        }
+    }
+
+    fn stop(&mut self) {
+        self.wake.unbind();
+        match self.page.take() {
+            Some(3) => peek::stop_availability_worker(),
+            Some(4) => everything_settings::stop_availability_worker(),
+            _ => {}
+        }
+    }
+
+    fn poll(&self, hwnd: HWND) -> bool {
+        unsafe { KillTimer(hwnd, PROGRAM_PROBE_TIMER); }
+        let (changed, next_poll) = match self.page {
+            Some(3) => peek::poll_availability(peek::settings().provider, &self.wake),
+            Some(4) => everything_settings::poll_availability(&self.wake),
+            _ => return false,
+        };
+        // Only schedule the next running-state probe. Workers wake us to collect results.
+        if let Some(delay) = next_poll {
+            let millis = delay.as_nanos().div_ceil(1_000_000).max(u128::from(USER_TIMER_MINIMUM));
+            unsafe { SetTimer(hwnd, PROGRAM_PROBE_TIMER, millis as u32, None); }
+        }
+        changed
+    }
+}
+
+impl Drop for ProgramProbes {
+    fn drop(&mut self) {
+        self.stop();
     }
 }
 
@@ -94,7 +160,7 @@ pub(super) fn show_at(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: u
     let mut reveal_navigation = true;
     let (dropdown_sender, dropdown_receiver) = std::sync::mpsc::channel::<Control>();
     let mut recording_peek = false;
-    let mut program_probe_page = None;
+    let mut program_probes = ProgramProbes::default();
     let mut recording_show_panels = false;
     let mut search_enabled = false;
     let mut selected = id;
@@ -157,13 +223,48 @@ pub(super) fn show_at(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: u
                 }
                 return Some(0);
             }
+            if matches!(msg, WM_DESTROY | WM_NCDESTROY) {
+                program_probes.pause(hwnd);
+            }
+            let probe_timer = msg == WM_TIMER && wp == PROGRAM_PROBE_TIMER;
+            if msg == wake::READY {
+                program_probes.wake.received();
+            }
+            if show_prepared.get()
+                && (probe_timer || matches!(msg,
+                    wake::READY | WM_PAINT | WM_ACTIVATE | WM_SIZE | WM_SHOWWINDOW | WM_WINDOWPOSCHANGED
+                ))
+            {
+                let visible = match msg {
+                    // WM_SHOWWINDOW can arrive before the visibility style is committed.
+                    WM_SHOWWINDOW => Some(wp != 0 && unsafe { IsIconic(hwnd) == 0 }),
+                    WM_SIZE if wp == SIZE_MINIMIZED as usize => Some(false),
+                    _ => None,
+                };
+                let page_changed = program_probes.sync(hwnd, page, visible);
+                if !page_changed && program_probes.page.is_some()
+                    && msg == WM_ACTIVATE && wp as u16 != WA_INACTIVE as u16
+                {
+                    refresh_programs(page);
+                    program_probes.wake.notify();
+                }
+            }
+            if msg == wake::READY || probe_timer {
+                if program_probes.poll(hwnd) {
+                    scene_key = None;
+                    unsafe { InvalidateRect(hwnd, std::ptr::null(), 0); }
+                }
+                return Some(0);
+            }
             let Some(state) = weak.upgrade() else {
                 return Some(0);
             };
+            let page_before = page;
             if msg == REFRESH_SNAPSHOT {
                 preference_revision = None;
                 plugin_dirty = true;
                 scene_key = None;
+                program_probes.wake.notify();
                 unsafe { InvalidateRect(hwnd, std::ptr::null(), 0); }
                 return Some(0);
             }
@@ -196,40 +297,6 @@ pub(super) fn show_at(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: u
                 scene_key = None;
                 unsafe { InvalidateRect(hwnd, std::ptr::null(), 0); }
                 return Some(0);
-            }
-            if !matches!(page, 3 | 4) && program_probe_page.take().is_some() {
-                unsafe { KillTimer(hwnd, PROGRAM_PROBE_TIMER); }
-            }
-            if msg == WM_TIMER && wp == PROGRAM_PROBE_TIMER {
-                if program_probe_page == Some(page) && poll_programs(page) {
-                    scene_key = None;
-                    unsafe { InvalidateRect(hwnd, std::ptr::null(), 0); }
-                }
-                return Some(0);
-            }
-            if matches!(page, 3 | 4) && program_probe_page != Some(page) && msg == WM_PAINT
-                && unsafe { SetTimer(hwnd, PROGRAM_PROBE_TIMER, 250, None) } != 0
-            {
-                program_probe_page = Some(page);
-                if page == 3 {
-                    peek::refresh_availability(true);
-                } else {
-                    everything_settings::refresh_availability(true);
-                }
-                if poll_programs(page) { scene_key = None; }
-            }
-            if matches!(page, 3 | 4) && program_probe_page == Some(page) && msg == WM_ACTIVATE
-                && wp as u16 != WA_INACTIVE as u16
-            {
-                if page == 3 {
-                    peek::refresh_availability(false);
-                } else {
-                    everything_settings::refresh_availability(true);
-                }
-                if poll_programs(page) {
-                    scene_key = None;
-                    unsafe { InvalidateRect(hwnd, std::ptr::null(), 0); }
-                }
             }
             if msg == WM_TIMER && wp == FONT_LOAD_TIMER {
                 if let Some(load) = &font_load {
@@ -372,6 +439,7 @@ pub(super) fn show_at(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: u
                 selected_plugin = PLUGIN_SELECTION.with(|pending| pending.borrow_mut().take());
                 plugin_dirty = true;
                 page = 15; scene_key = None; scroll_offset = 0.0; focus = None; reveal_navigation = true;
+                program_probes.sync(hwnd, page, None);
                 recording_peek = false; recording_show_panels = false; style_input = None;
                 unsafe { InvalidateRect(hwnd, std::ptr::null(), 0); }
                 return Some(0);
@@ -379,6 +447,7 @@ pub(super) fn show_at(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: u
             #[cfg(test)]
             if msg == SELECT_TEST_PAGE {
                 page = wp;
+                program_probes.sync(hwnd, page, None);
                 scene_key = None;
                 scroll_offset = 0.0;
                 focus = None;
@@ -397,6 +466,7 @@ pub(super) fn show_at(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: u
             }
             if msg == WM_CLOSE {
                 icon_tip = None;
+                program_probes.pause(hwnd);
                 if !lifecycle::close(&state, hwnd, &mut pending_styles) {
                     unsafe { PostMessageW(hwnd, WM_CLOSE, 0, 0); }
                 }
@@ -409,7 +479,6 @@ pub(super) fn show_at(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: u
                     KillTimer(hwnd, UPDATE_TIMER);
                     KillTimer(hwnd, STARTUP_TIMER);
                     KillTimer(hwnd, FONT_LOAD_TIMER);
-                    KillTimer(hwnd, PROGRAM_PROBE_TIMER);
                     KillTimer(hwnd, REVEAL_TIMER);
                 }
                 return Some(0);
@@ -632,7 +701,6 @@ pub(super) fn show_at(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: u
                 appearance,
                 options,
                 peek::settings(),
-                everything_settings::settings(),
                 (recording_peek,
                     recording_show_panels, show_panels_enabled,
                     show_panels_shortcut, show_hotkey::status()),
@@ -1183,6 +1251,7 @@ pub(super) fn show_at(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: u
                 plugin_dirty |= matches!(c.action, Action::Page(_) | Action::PluginPage(_) | Action::PluginAction(..) | Action::PluginEnabled(..));
                 if actions::execute(actions::Context {
                     dropdown_sender: &dropdown_sender,
+                    program_wake: &program_probes.wake,
                     state: &state, hwnd, selected, appearance, dark, scale, backup_view: &backup_view, font_search: font_editor.hwnd, all_fonts: &all_fonts,
                     page: &mut page,
                     selected_plugin: &mut selected_plugin,
@@ -1207,6 +1276,9 @@ pub(super) fn show_at(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: u
                     toggle_motion: &mut toggle_motion,
                 }, c) { scene_key = None; }
             }
+            if page != page_before {
+                program_probes.sync(hwnd, page, None);
+            }
             if msg != WM_PAINT
                 && (scene_changed
                     || interaction_before != (hover, focus, keyboard_focus, pressed, scroll_hover)
@@ -1225,6 +1297,7 @@ pub(super) fn show_at(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: u
         })
         .create()
         .map_err(|e| e.to_string())?;
+    wake::protect_dispatch(window.hwnd() as isize)?;
     crate::app_icon::apply(window.hwnd().cast())?;
     unsafe {
         if windows_sys::Win32::UI::Shell::SetWindowSubclass(

@@ -186,12 +186,11 @@ pub(super) fn preview_selection(
             let Some(state) = weak.upgrade() else {
                 return Ok(());
             };
-            if peek::settings().provider == peek::Provider::QuickLook
-                || state
-                    .borrow()
-                    .workspace
-                    .panel(id)
-                    .is_some_and(|p| p.folder().is_some())
+            if state
+                .borrow()
+                .workspace
+                .panel(id)
+                .is_some_and(|p| p.folder().is_some())
             {
                 return peek::open_path(owner, identity);
             }

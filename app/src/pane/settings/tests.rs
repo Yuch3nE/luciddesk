@@ -1,6 +1,39 @@
 use super::*;
 
 #[test]
+fn settings_program_probes_resume_after_hide_and_minimize() {
+    let _sta = crate::pane::test_support::apartment();
+    let _graphics = crate::pane::native_graphics::GraphicsLifetime;
+    let state = Rc::new(RefCell::new(super::super::tests::test_state()));
+    host::show_at(&state, PanelId::new(1), 3).unwrap();
+    let hwnd = state.borrow().settings.as_ref().unwrap().hwnd().cast();
+    let ready = wake::READY;
+    let take_wake = || unsafe {
+        let mut message = MSG::default();
+        PeekMessageW(&raw mut message, hwnd, ready, ready, PM_REMOVE) != 0
+    };
+    assert!(take_wake(), "opening the preview page requests a probe");
+    for (pause, resume) in [(SW_HIDE, SW_SHOWNOACTIVATE), (SW_MINIMIZE, SW_RESTORE)] {
+        unsafe {
+            ShowWindow(hwnd, pause);
+            // Windows can deliver a timer message that was queued before KillTimer.
+            SendMessageW(hwnd, WM_TIMER, PROGRAM_PROBE_TIMER, 0);
+        }
+        assert!(!take_wake(), "paused settings must not request another probe");
+        unsafe { ShowWindow(hwnd, resume); }
+        assert!(take_wake(), "restoring settings must immediately request a probe");
+    }
+    unsafe { SendMessageW(hwnd, SELECT_TEST_PAGE, 4, 0); }
+    assert!(take_wake(), "switching to Everything requests its own probe");
+    unsafe {
+        SendMessageW(hwnd, SELECT_TEST_PAGE, 0, 0);
+        SendMessageW(hwnd, WM_TIMER, PROGRAM_PROBE_TIMER, 0);
+    }
+    assert!(!take_wake(), "other pages must not request program probes");
+    unsafe { SendMessageW(hwnd, WM_CLOSE, 0, 0); }
+}
+
+#[test]
 fn settings_snapshot_skips_pointer_animation_and_erase_until_preferences_change() {
     let _sta = crate::pane::test_support::apartment();
     let _graphics = crate::pane::native_graphics::GraphicsLifetime;
@@ -1355,14 +1388,14 @@ fn settings_cards_align_and_long_paths_do_not_overlap_actions() {
             "50%",
             Action::Opacity(50),
         );
-        form.button("按钮", "说明", "浏览", Action::PeekBrowse);
+        form.button("按钮", "说明", "浏览", Action::RefreshProgramStatus);
         form.combo("下拉", "说明", "5 分钟", Action::BackupPolicy(1));
-        form.path(
+        form.stacked_actions(
             "程序路径",
             &path,
             vec![
-                ("浏览", Action::PeekBrowse),
-                ("自动检测", Action::PeekDetect),
+                ("浏览", Action::RefreshProgramStatus),
+                ("自动检测", Action::PeekReset),
             ],
         );
         form.shortcut(

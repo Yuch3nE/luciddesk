@@ -195,19 +195,8 @@ ui-target-panel-unavailable = { "対象のパネルが見つかりません。" 
 # 选中项目已变化，请重新拖动
 ui-selection-changed-drag-again = { "選択内容が変わりました。再度ドラッグしてください。" }
 
-preview-program-picker-failed = { "プレビューアプリの選択を完了できません。\u000A\u000Aファイル選択ウィンドウのエラー：\u000A" }{ $error }
-
-# 请选择 {}
-ui-select = { $arg0 }{ " を選択してください" }
-
 # 无法检查 Peek 进程
 ui-could-not-inspect-peek-process = { "PowerToys Peek が実行中かどうか確認できません。" }
-
-# 无法启动 Peek：{e}
-ui-could-not-start-peek = { "Peek を起動できません：" }{ $e }
-
-# 未找到 Peek，请在设置中选择 PowerToys.Peek.UI.exe
-ui-peek-not-found-select-powertoys-peek-ui-exe-in-settings = { "PowerToys Peek が見つかりません。設定で PowerToys.Peek.UI.exe を選択してください。" }
 
 # 无法打开 PowerToys Peek：{error}
 ui-could-not-open-powertoys-peek = { "PowerToys Peek を開けません：" }{ $error }
@@ -218,11 +207,9 @@ ui-peek-did-not-load-selection = PowerToys Peek が選択した項目を読み�
 # 此项目没有文件路径
 ui-this-item-has-no-file-path = { "この項目はローカルファイルではないため、プレビューできません。" }
 
-# 未找到 {}，请在设置中选择程序路径
-ui-not-found-select-its-path-in-settings = { $arg0 }{ " が見つかりません。設定でプログラムのパスを選択してください。" }
-
-# QuickLook 启动后未能连接预览服务
-ui-quicklook-started-but-its-preview-service-is-unavailable = { "QuickLook を起動しましたが、プレビュー応答がありません。しばらくしてから再試行してください。" }
+ui-quicklook-service-not-running = ファイルをプレビューするには、QuickLook を起動してください。
+ui-quicklook-preview-service-unavailable = QuickLook は実行中ですが、プレビューサービスを利用できません。QuickLook を終了してから開き直してください。
+ui-quicklook-preview-service-busy = QuickLook は処理中です。しばらくしてから再試行してください。
 ui-quicklook-preview-write-timed-out = QuickLook が時間内にプレビュー要求を読み取れませんでした。もう一度お試しください。
 
 # 预览已取消
@@ -521,7 +508,6 @@ ui-try-shorter-keywords-or-check-your-filters = { "短いキーワードにす�
 ui-retry-f5 = { "再試行 · F5" }
 
 # 启动 Everything
-ui-start-everything = { "Everything を起動" }
 
 # 数据溢出
 ui-data-overflow = { "Everything の検索結果を読み取れません。データが処理可能な範囲を超えています。" }
@@ -558,17 +544,6 @@ ui-everything-did-not-respond-enable-ipc-in-everything-1-4-or-newer = { "Everyth
 
 # Everything 搜索超时，请稍后刷新。
 ui-everything-search-timed-out-refresh-shortly = { "Everything の検索がタイムアウトしました。しばらくしてから更新してください。" }
-
-# 未找到 Everything，请在设置中选择 Everything.exe
-ui-everything-not-found-select-everything-exe-in-settings = { "Everything が見つかりません。設定で Everything の実行ファイルを選択してください。" }
-
-# 无法启动 Everything：{e}
-ui-could-not-start-everything = { "Everything を起動できません：" }{ $e }
-
-search-program-picker-failed = { "Everything の選択を完了できません。\u000A\u000Aファイル選択ウィンドウのエラー：\u000A" }{ $error }
-
-# 请选择 Everything.exe
-ui-select-everything-exe = { "Everything の実行ファイルを選択してください" }
 
 # 请使用 Ctrl 或 Alt 搭配字母、数字、空格或功能键，避开现有文件操作和系统快捷键。
 ui-use-ctrl-or-alt-with-a-letter-digit-space-or-function-key-avoid-exis = { "Ctrl または Alt と英数字、スペース、F キーを組み合わせ、既存のショートカットを避けてください。" }
@@ -919,29 +894,11 @@ ui-preview-service = { "プレビューサービス" }
 # 启用文件预览
 ui-enable-file-preview = { "ファイルプレビューを有効にする" }
 
-# 找到可用程序后即可开启。
-ui-available-after-a-compatible-app-is-found = { "対応アプリが見つかると有効にできます。" }
-
 # 预览程序
 ui-preview-app = { "プレビューアプリ" }
 
 # 选择用于打开文件预览的程序。
 ui-choose-the-app-used-for-file-previews = { "ファイルのプレビューに使うアプリを選びます。" }
-
-# 未找到 {}，请选择程序
-ui-not-found-select-the-app = { $arg0 }{ " が見つかりません。アプリを選択してください" }
-
-# 程序路径 · 自动
-ui-app-path-automatic = { "アプリのパス · 自動" }
-
-# 程序路径
-ui-app-path = { "アプリのパス" }
-
-# 浏览…
-ui-browse = { "参照…" }
-
-# 自动检测
-ui-detect-automatically = { "自動検出" }
 
 # 快捷键
 ui-keyboard-shortcut = { "ショートカット" }
@@ -960,15 +917,6 @@ ui-search-service = { "検索サービス" }
 
 # 启用搜索面板
 ui-enable-search-panel = { "検索パネルを有効にする" }
-
-# 找到 Everything 程序后即可开启。
-ui-available-after-everything-is-found = { "Everything が見つかると有効にできます。" }
-
-# 未找到 Everything，请选择程序
-ui-everything-not-found-select-the-app = { "Everything が見つかりません。アプリを選択してください" }
-
-# 启动
-ui-start = { "起動" }
 
 # 全局快捷键
 ui-global-shortcut = { "グローバルショートカット" }
@@ -1510,7 +1458,4 @@ classification-undo = 削除を元に戻す
 ui-everything-running = Everything は実行中です
 ui-peek-running = PowerToys Peek は実行中です
 ui-quicklook-running = QuickLook は実行中です
-ui-quicklook-store = QuickLook（Microsoft Store）
-ui-detecting-program = プログラムを検出しています…
-ui-peek-different-resident-path = PowerToys Peek が別のパスから実行されています。そのインスタンスを終了するか、設定でそのパスを選択してください。
-ui-peek-previous-instance-stopping = 前の PowerToys Peek インスタンスを終了しています。しばらくしてから再試行してください。
+ui-checking-program-status = アプリの実行状態を確認しています…

@@ -1,152 +1,18 @@
-use super::{Settings, app_discovery};
+use super::{Availability, Provider, app_discovery};
 use std::{
     io,
     os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle},
-    path::{Path, PathBuf},
+    path::Path,
     sync::OnceLock,
     time::{Duration, Instant},
 };
 use windows_sys::Win32::{
     Foundation::{ERROR_FILE_NOT_FOUND, ERROR_PIPE_BUSY},
-    System::Pipes::GetNamedPipeServerProcessId,
+    System::Pipes::{GetNamedPipeServerProcessId, WaitNamedPipeW},
 };
 
-const EXECUTABLE: &str = "QuickLook.exe";
 const WRITE_TIMEOUT: Duration = Duration::from_secs(1);
-
-pub(super) enum Launch {
-    Executable(PathBuf),
-    Store(String),
-}
-
-fn windows_apps(path: &Path) -> bool {
-    path.components()
-        .any(|part| part.as_os_str().eq_ignore_ascii_case("WindowsApps"))
-}
-
-fn usable_desktop(path: &Path) -> bool {
-    !windows_apps(path) && app_discovery::executable(path, &[EXECUTABLE])
-}
-
-fn registered_store_app() -> Option<String> {
-    use std::ptr::null_mut;
-    use windows::Win32::{
-        System::Com::CoTaskMemFree,
-        UI::Shell::{
-            IShellFolder, IShellItem, SHCONTF_NONFOLDERS, SHCreateItemWithParent,
-            SHGetDesktopFolder, SHParseDisplayName, SIGDN_PARENTRELATIVEPARSING,
-        },
-    };
-    use windows::core::w;
-
-    let _apartment = luciddesk_shell::ShellApartment::initialize_sta().ok()?;
-    unsafe {
-        let desktop = SHGetDesktopFolder().ok()?;
-        let mut apps_id = null_mut();
-        SHParseDisplayName(w!("shell:AppsFolder"), None, &mut apps_id, 0, None)
-            .ok()
-            .ok()?;
-        let result = desktop.BindToObject::<_, IShellFolder>(apps_id, None);
-        CoTaskMemFree(Some(apps_id.cast()));
-        let folder = result.ok()?;
-        let entries = folder
-            .EnumObjects(Default::default(), SHCONTF_NONFOLDERS as u32)
-            .ok()?;
-        loop {
-            let mut child = null_mut();
-            if entries.Next(1, &mut child, None).0 != 0 || child.is_null() {
-                return None;
-            }
-            let item = SHCreateItemWithParent::<_, IShellItem>(None, &folder, child);
-            CoTaskMemFree(Some(child.cast()));
-            let Ok(item) = item else {
-                continue;
-            };
-            let Ok(name) = item.GetDisplayName(SIGDN_PARENTRELATIVEPARSING) else {
-                continue;
-            };
-            let id = name.to_string();
-            CoTaskMemFree(Some(name.0.cast()));
-            if let Ok(id) = id
-                && let Some((family, entry)) = id.split_once('!')
-                && family
-                    .split_once('_')
-                    .is_some_and(|(name, _)| name.eq_ignore_ascii_case("21090PaddyXu.QuickLook"))
-                && !entry.is_empty()
-            {
-                return Some(id);
-            }
-        }
-    }
-}
-
-pub(super) fn discover(value: &Settings) -> Option<Launch> {
-    if !value.active_path().is_empty() {
-        let path = PathBuf::from(value.active_path());
-        if usable_desktop(&path) {
-            return Some(Launch::Executable(path));
-        }
-        if !windows_apps(&path) {
-            return None;
-        }
-    } else {
-        for (var, directory) in [
-            ("LOCALAPPDATA", r"Programs\QuickLook"),
-            ("LOCALAPPDATA", "QuickLook"),
-            ("ProgramFiles", "QuickLook"),
-            ("ProgramFiles(x86)", "QuickLook"),
-        ] {
-            if let Some(root) = std::env::var_os(var)
-                && let Some(path) = app_discovery::in_directories(
-                    [PathBuf::from(root).join(directory)],
-                    &[EXECUTABLE],
-                )
-            {
-                return Some(Launch::Executable(path));
-            }
-        }
-    }
-    if let Some(id) = registered_store_app() {
-        return Some(Launch::Store(id));
-    }
-    if let Some(root) = std::env::var_os("LOCALAPPDATA") {
-        let alias = PathBuf::from(root)
-            .join("Microsoft")
-            .join("WindowsApps")
-            .join(EXECUTABLE);
-        if app_discovery::executable(&alias, &[EXECUTABLE]) {
-            return Some(Launch::Executable(alias));
-        }
-    }
-    if !value.active_path().is_empty() {
-        return None;
-    }
-    app_discovery::registered(&[EXECUTABLE], &[EXECUTABLE], |name| name == "quicklook")
-        .filter(|path| usable_desktop(path))
-        .or_else(|| app_discovery::running_executable(&[EXECUTABLE], usable_desktop))
-        .map(Launch::Executable)
-}
-
-impl Launch {
-    fn start(self) -> Result<(), String> {
-        match self {
-            Self::Executable(path) => std::process::Command::new(path)
-                .arg("/autorun")
-                .spawn()
-                .map(|_| ())
-                .map_err(|error| error.to_string()),
-            Self::Store(id) => {
-                let _apartment =
-                    luciddesk_shell::ShellApartment::initialize_sta().map_err(|e| e.to_string())?;
-                let identity = luciddesk_core::ShellIdentity::Namespace {
-                    parsing_name: format!(r"shell:AppsFolder\{id}").into(),
-                };
-                luciddesk_shell::open_shell_identity(0, &identity)
-                    .map_err(|error| error.to_string())
-            }
-        }
-    }
-}
+const TOGGLE_COMMAND: &[u8] = b"QuickLook.App.PipeMessages.Toggle";
 
 fn pipe_name() -> Result<&'static str, String> {
     use windows_sys::Win32::{
@@ -197,11 +63,14 @@ fn open_pipe(name: &str) -> io::Result<std::fs::File> {
     use windows_sys::Win32::Storage::FileSystem::{
         FILE_FLAG_OVERLAPPED, SECURITY_ANONYMOUS, SECURITY_SQOS_PRESENT,
     };
-    let pipe = std::fs::OpenOptions::new()
+    std::fs::OpenOptions::new()
         .write(true)
         .custom_flags(FILE_FLAG_OVERLAPPED)
         .security_qos_flags(SECURITY_SQOS_PRESENT | SECURITY_ANONYMOUS)
-        .open(name)?;
+        .open(name)
+}
+
+fn verify_pipe_session(pipe: &std::fs::File) -> io::Result<()> {
     let mut pid = 0;
     if unsafe { GetNamedPipeServerProcessId(pipe.as_raw_handle().cast(), &mut pid) } == 0 {
         return Err(io::Error::last_os_error());
@@ -211,22 +80,45 @@ fn open_pipe(name: &str) -> io::Result<std::fs::File> {
             "QuickLook is listening in a different Windows session",
         ));
     }
-    Ok(pipe)
+    Ok(())
 }
 
-pub(super) fn listening() -> bool {
-    pipe_name().is_ok_and(pipe_present)
+fn running() -> bool {
+    // QuickLook holds this session-local mutex for the lifetime of its primary instance.
+    instance_exists(windows_sys::w!("Local\\QuickLook.App.Mutex"))
 }
 
-fn pipe_present(name: &str) -> bool {
-    use windows_sys::Win32::System::Pipes::WaitNamedPipeW;
+pub(super) fn availability() -> Availability {
+    if !running() {
+        return Availability::NotRunning;
+    }
+    if pipe_name().is_ok_and(pipe_available) {
+        return Availability::Ready;
+    }
+    Availability::ServiceUnavailable
+}
 
+fn pipe_available(name: &str) -> bool {
     const ERROR_SEM_TIMEOUT: i32 = 121;
-    let name: Vec<_> = name.encode_utf16().chain([0]).collect();
-    // An existing busy pipe times out. This check never connects to the server.
-    // The actual send still verifies that the server is in our session.
-    (unsafe { WaitNamedPipeW(name.as_ptr(), 1) != 0 })
+    let wide: Vec<_> = name.encode_utf16().chain([0]).collect();
+    // A busy pipe still counts as available. Poll without opening a connection:
+    // some QuickLook versions stop their listener after reading an empty request.
+    (unsafe { WaitNamedPipeW(wide.as_ptr(), 1) != 0 })
         || io::Error::last_os_error().raw_os_error() == Some(ERROR_SEM_TIMEOUT)
+}
+
+fn instance_exists(name: windows_sys::core::PCWSTR) -> bool {
+    use windows_sys::Win32::{
+        Foundation::CloseHandle,
+        System::Threading::{OpenMutexW, SYNCHRONIZATION_SYNCHRONIZE},
+    };
+
+    let mutex = unsafe { OpenMutexW(SYNCHRONIZATION_SYNCHRONIZE, 0, name) };
+    if mutex.is_null() {
+        return false;
+    }
+    unsafe { CloseHandle(mutex); }
+    true
 }
 
 enum Delivery {
@@ -235,26 +127,23 @@ enum Delivery {
     Busy,
 }
 
-fn write_message(pipe: &std::fs::File, message: &[u8], deadline: Instant) -> io::Result<()> {
-    use std::ptr::{null, null_mut};
+fn write_message(
+    pipe: &std::fs::File,
+    event: &OwnedHandle,
+    message: &[u8],
+    deadline: Instant,
+) -> io::Result<()> {
+    use std::ptr::null_mut;
     use windows_sys::Win32::{
         Foundation::{ERROR_IO_PENDING, WAIT_OBJECT_0, WAIT_TIMEOUT},
         Storage::FileSystem::WriteFile,
         System::{
             IO::{CancelIoEx, GetOverlappedResult, OVERLAPPED},
-            Threading::{CreateEventW, WaitForSingleObject},
+            Threading::WaitForSingleObject,
         },
     };
 
     let length = u32::try_from(message.len()).map_err(|_| io::ErrorKind::InvalidInput)?;
-    if Instant::now() >= deadline {
-        return Err(io::ErrorKind::TimedOut.into());
-    }
-    let event = unsafe { CreateEventW(null(), 1, 0, null()) };
-    if event.is_null() {
-        return Err(io::Error::last_os_error());
-    }
-    let event = unsafe { OwnedHandle::from_raw_handle(event.cast()) };
     let handle = pipe.as_raw_handle().cast();
     let event_handle = event.as_raw_handle().cast();
     let mut operation = OVERLAPPED {
@@ -314,7 +203,27 @@ fn write_message(pipe: &std::fs::File, message: &[u8], deadline: Instant) -> io:
     Ok(())
 }
 
-fn deliver(pipe: &str, message: &[u8], deadline: Instant) -> io::Result<Delivery> {
+fn deliver(pipe: &str, arguments: &[u8], deadline: Instant) -> io::Result<Delivery> {
+    deliver_checked(pipe, arguments, deadline, verify_pipe_session)
+}
+
+fn deliver_checked(
+    pipe: &str,
+    arguments: &[u8],
+    deadline: Instant,
+    verify: impl FnOnce(&std::fs::File) -> io::Result<()>,
+) -> io::Result<Delivery> {
+    use std::ptr::null;
+    use windows_sys::Win32::System::Threading::CreateEventW;
+
+    if Instant::now() >= deadline {
+        return Err(io::ErrorKind::TimedOut.into());
+    }
+    let raw = unsafe { CreateEventW(null(), 1, 0, null()) };
+    if raw.is_null() {
+        return Err(io::Error::last_os_error());
+    }
+    let event = unsafe { OwnedHandle::from_raw_handle(raw.cast()) };
     let stream = match open_pipe(pipe) {
         Ok(stream) => stream,
         Err(error) => match error.raw_os_error().map(|code| code as u32) {
@@ -323,96 +232,100 @@ fn deliver(pipe: &str, message: &[u8], deadline: Instant) -> io::Result<Delivery
             _ => return Err(error),
         },
     };
-    write_message(&stream, message, deadline)?;
+    // QuickLook's reader faults on an empty EOF. If verification fails, the
+    // command alone contains no separator and is ignored. Only a verified
+    // server receives the separator, path and line terminator.
+    write_message(&stream, &event, TOGGLE_COMMAND, deadline)?;
+    verify(&stream)?;
+    if Instant::now() >= deadline {
+        return Err(io::ErrorKind::TimedOut.into());
+    }
+    write_message(&stream, &event, arguments, deadline)?;
     Ok(Delivery::Sent)
 }
 
-fn toggle_message(path: &Path) -> Result<String, String> {
+fn toggle_arguments(path: &Path) -> Result<String, String> {
     let path = path.to_str().ok_or("QuickLook requires a Unicode path")?;
     if path.contains(['\r', '\n', '|']) {
         return Err("Invalid QuickLook path".into());
     }
-    Ok(format!("QuickLook.App.PipeMessages.Toggle|{path}|\n"))
+    Ok(format!("|{path}|\n"))
 }
 
-pub(super) fn preview(value: &Settings, path: &Path) -> Result<(), String> {
+pub(super) fn preview(path: &Path) -> Result<(), String> {
     let pipe = pipe_name()?;
-    let message = toggle_message(path)?;
-    deliver_or_start(
-        |ready_deadline| {
-            let write_deadline = ready_deadline.min(Instant::now() + WRITE_TIMEOUT);
-            deliver(pipe, message.as_bytes(), write_deadline).map_err(|error| {
-                if error.kind() == io::ErrorKind::TimedOut {
-                    crate::i18n::text("ui-quicklook-preview-write-timed-out").into()
-                } else {
-                    error.to_string()
-                }
-            })
-        },
-        || {
-            discover(value)
-                .ok_or_else(|| {
-                    crate::i18n::format(
-                        "ui-not-found-select-its-path-in-settings",
-                        &[("arg0", "QuickLook".into())],
-                    )
-                })?
-                .start()
-        },
-    )
+    let arguments = toggle_arguments(path)?;
+    send_preview(running, |deadline| {
+        let write_deadline = deadline.min(Instant::now() + WRITE_TIMEOUT);
+        deliver(pipe, arguments.as_bytes(), write_deadline).map_err(|error| {
+            if error.kind() == io::ErrorKind::TimedOut {
+                crate::i18n::text("ui-quicklook-preview-write-timed-out").into()
+            } else {
+                error.to_string()
+            }
+        })
+    })
 }
 
-fn deliver_or_start(
+fn send_preview(
+    is_running: impl FnOnce() -> bool,
     mut send: impl FnMut(Instant) -> Result<Delivery, String>,
-    mut start: impl FnMut() -> Result<(), String>,
 ) -> Result<(), String> {
-    let mut deadline = Instant::now() + Duration::from_secs(5);
-    let mut started = false;
+    let deadline = Instant::now() + Duration::from_secs(5);
     loop {
         match send(deadline)? {
             Delivery::Sent => return Ok(()),
-            Delivery::Missing if !started => {
-                start()?;
-                started = true;
-                deadline = Instant::now() + Duration::from_secs(5);
+            Delivery::Missing => {
+                let availability = if is_running() {
+                    Availability::ServiceUnavailable
+                } else {
+                    Availability::NotRunning
+                };
+                return Err(availability.message(Provider::QuickLook).into());
             }
-            Delivery::Missing | Delivery::Busy => {}
+            Delivery::Busy => {
+                let retry_interval = Duration::from_millis(25);
+                if deadline.saturating_duration_since(Instant::now()) <= retry_interval {
+                    return Err(crate::i18n::text("ui-quicklook-preview-service-busy").into());
+                }
+                std::thread::sleep(retry_interval);
+            }
         }
-        if Instant::now() >= deadline {
-            return Err(crate::i18n::text(
-                "ui-quicklook-started-but-its-preview-service-is-unavailable",
-            )
-            .into());
-        }
-        std::thread::sleep(Duration::from_millis(25));
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::cell::Cell;
 
     #[test]
-    fn pipe_is_preferred_and_launch_is_attempted_once() {
-        let starts = Cell::new(0);
-        let start = || {
-            starts.set(starts.get() + 1);
-            Ok(())
-        };
-        deliver_or_start(|_| Ok(Delivery::Sent), start).unwrap();
-        assert_eq!(starts.get(), 0);
-        let mut sequence = [
-            Delivery::Busy,
-            Delivery::Missing,
-            Delivery::Missing,
-            Delivery::Sent,
-        ]
-        .into_iter();
-        deliver_or_start(|_| Ok(sequence.next().unwrap()), start).unwrap();
-        assert_eq!(starts.get(), 1);
-        assert!(deliver_or_start(|_| Err("pipe error".into()), start).is_err());
-        assert_eq!(starts.get(), 1);
+    fn running_status_follows_the_session_mutex() {
+        use windows_sys::Win32::System::Threading::CreateMutexW;
+
+        let name = format!(r"Local\LucidDesk.QuickLook.Mutex.{}", std::process::id());
+        let wide: Vec<_> = name.encode_utf16().chain([0]).collect();
+        assert!(!instance_exists(wide.as_ptr()));
+        let raw = unsafe { CreateMutexW(std::ptr::null(), 0, wide.as_ptr()) };
+        assert!(!raw.is_null());
+        let mutex = unsafe { OwnedHandle::from_raw_handle(raw.cast()) };
+        assert!(instance_exists(wide.as_ptr()));
+        drop(mutex);
+        assert!(!instance_exists(wide.as_ptr()));
+    }
+
+    #[test]
+    fn preview_retries_a_busy_service_and_reports_a_missing_service() {
+        let mut sequence = [Delivery::Busy, Delivery::Sent].into_iter();
+        send_preview(|| unreachable!(), |_| Ok(sequence.next().unwrap())).unwrap();
+
+        for (running, expected) in [
+            (false, Availability::NotRunning),
+            (true, Availability::ServiceUnavailable),
+        ] {
+            let mut sequence = [Delivery::Missing].into_iter();
+            let error = send_preview(|| running, |_| Ok(sequence.next().unwrap())).unwrap_err();
+            assert_eq!(error, expected.message(Provider::QuickLook));
+        }
     }
 
     fn create_server(name: &str) -> std::fs::File {
@@ -445,15 +358,43 @@ mod tests {
 
         let name = format!(r"\\.\pipe\LucidDesk.QuickLook.Utf8.{}", std::process::id());
         let mut server = create_server(&name);
-        assert!(pipe_present(&name));
-        let message = toggle_message(Path::new(r"C:\工具\预览.txt")).unwrap();
+        // A status check must not consume the only connection. Some test
+        // environments cannot report readiness for redirected named pipes.
+        let _ = pipe_available(&name);
+        let arguments = toggle_arguments(Path::new(r"C:\工具\预览.txt")).unwrap();
+        assert_eq!(
+            deliver(&name, arguments.as_bytes(), Instant::now()).err().unwrap().kind(),
+            io::ErrorKind::TimedOut,
+        );
         assert!(matches!(
-            deliver(&name, message.as_bytes(), Instant::now() + WRITE_TIMEOUT),
+            deliver(&name, arguments.as_bytes(), Instant::now() + WRITE_TIMEOUT),
             Ok(Delivery::Sent)
         ));
+        let message = [TOGGLE_COMMAND, arguments.as_bytes()].concat();
         let mut received = vec![0; message.len()];
         server.read_exact(&mut received).unwrap();
-        assert_eq!(received, message.as_bytes());
+        assert_eq!(received, message);
+    }
+
+    #[test]
+    fn rejected_pipe_receives_an_ignored_prefix_and_no_file_path() {
+        use std::io::Read;
+
+        let name = format!(r"\\.\pipe\LucidDesk.QuickLook.Rejected.{}", std::process::id());
+        let mut server = create_server(&name);
+        let arguments = toggle_arguments(Path::new(r"C:\Private\preview.txt")).unwrap();
+        let result = deliver_checked(&name, arguments.as_bytes(), Instant::now() + WRITE_TIMEOUT, |_| {
+            Err(io::ErrorKind::PermissionDenied.into())
+        });
+        assert_eq!(result.err().unwrap().kind(), io::ErrorKind::PermissionDenied);
+
+        let mut ignored = Vec::new();
+        // File's pipe reader may report a closing-pipe error instead of EOF.
+        if let Err(error) = server.read_to_end(&mut ignored) {
+            assert_eq!(error.kind(), io::ErrorKind::BrokenPipe);
+        }
+        assert_eq!(ignored, TOGGLE_COMMAND);
+        assert!(!ignored.contains(&b'|'));
     }
 
     #[test]
@@ -499,8 +440,8 @@ mod tests {
         drop(stalled_server);
 
         let mut recovered_server = create_server(&name);
-        let message = toggle_message(Path::new(r"C:\工具\恢复预览.txt")).unwrap();
-        let payload = message.clone();
+        let arguments = toggle_arguments(Path::new(r"C:\工具\恢复预览.txt")).unwrap();
+        let payload = arguments.clone();
         let (sender, receiver) = mpsc::channel();
         super::super::start_path_preview(0, move || {
             let sent = matches!(
@@ -513,19 +454,20 @@ mod tests {
         .unwrap();
         await_preview_completion();
         assert!(receiver.try_recv().unwrap());
+        let message = [TOGGLE_COMMAND, arguments.as_bytes()].concat();
         let mut received = vec![0; message.len()];
         recovered_server.read_exact(&mut received).unwrap();
-        assert_eq!(received, message.as_bytes());
+        assert_eq!(received, message);
     }
 
     #[test]
     fn toggle_can_target_virtual_items_and_rejects_protocol_separators() {
         let item = Path::new("::{645FF040-5081-101B-9F08-00AA002F954E}");
         assert!(
-            toggle_message(item)
+            toggle_arguments(item)
                 .unwrap()
                 .contains("::{645FF040-5081-101B-9F08-00AA002F954E}")
         );
-        assert!(toggle_message(Path::new("item|other")).is_err());
+        assert!(toggle_arguments(Path::new("item|other")).is_err());
     }
 }

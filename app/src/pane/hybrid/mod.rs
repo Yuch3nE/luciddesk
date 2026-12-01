@@ -130,7 +130,6 @@ pub fn run(path: &Path, title: Option<String>) -> Result<(), String> {
     super::peek::load(&store)?;
     fonts::load(&store)?;
     interface_flags::load_for_workspace(&store)?;
-    everything_settings::load(&store)?;
     let mut workspace = store.load_workspace().map_err(|e| e.to_string())?;
     let (message_theme, message_backdrop) = workspace.appearance()
         .or_else(|| workspace.panels().first().map(|p| (p.theme(), p.backdrop())))
@@ -204,7 +203,7 @@ pub fn run(path: &Path, title: Option<String>) -> Result<(), String> {
             .map_err(|e| e.to_string())?;
     }
     runtime::reconnect(&state);
-    let search_enabled = everything_settings::enabled(&state.borrow().store)?;
+    let search_enabled = everything_settings::configured_enabled(&state.borrow().store)?;
     let ids: Vec<_> = state
         .borrow()
         .workspace
@@ -242,7 +241,7 @@ pub fn run(path: &Path, title: Option<String>) -> Result<(), String> {
                     Some((
                         theme,
                         backdrop,
-                        search::everything_settings::enabled(&s.store).unwrap_or(false),
+                        search::everything_settings::configured_enabled(&s.store).unwrap_or(false),
                     ))
                 })
                 .unwrap_or((

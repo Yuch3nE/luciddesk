@@ -3,6 +3,7 @@ use super::*;
 
 pub(super) struct Context<'a> {
     pub dropdown_sender: &'a std::sync::mpsc::Sender<Control>,
+    pub program_wake: &'a wake::Wake,
     pub state: &'a Rc<RefCell<PaneApp>>,
     pub hwnd: windows_sys::Win32::Foundation::HWND,
     pub selected: PanelId,
@@ -375,34 +376,9 @@ pub(super) fn execute(context: Context<'_>, c: &Control) -> bool {
                 window::error_for(hwnd, &error.to_string());
             }
         }
-        Action::EverythingBrowse | Action::EverythingDetect | Action::EverythingLaunch => {
-            let mut value = everything_settings::settings();
-            let result = (|| -> Result<(), String> {
-                match c.action {
-                    Action::EverythingBrowse => {
-                        let Some(path) = everything_settings::browse(hwnd as isize)? else {
-                            return Ok(());
-                        };
-                        value.path = path;
-                    }
-                    Action::EverythingDetect => value.path.clear(),
-                    Action::EverythingLaunch => {
-                        everything_settings::launch()?;
-                        everything_settings::refresh_availability(false);
-                        everything_settings::poll_availability(value);
-                        return Ok(());
-                    }
-                    _ => unreachable!(),
-                }
-                everything_settings::save(&state.borrow().store, value.clone())?;
-                everything_settings::refresh_availability(true);
-                everything_settings::poll_availability(value);
-                Ok(())
-            })();
-            if let Err(error) = result {
-                window::error_for(hwnd, &error);
-            }
-            invalidate = true;
+        Action::RefreshProgramStatus => {
+            host::refresh_programs(*context.page);
+            context.program_wake.notify();
         }
         Action::DesktopDoubleClick(enabled) => {
             let result = state.borrow().store.save_preference(desktop_toggle::PREFERENCE,
@@ -441,22 +417,21 @@ pub(super) fn execute(context: Context<'_>, c: &Control) -> bool {
         }
         Action::PreviewProvider(_)
         | Action::PeekEnable
-        | Action::PeekBrowse
-        | Action::PeekDetect
         | Action::PeekReset => {
             let mut value = peek::settings();
             let result = (|| -> Result<(), String> {
                 match c.action {
                     Action::PreviewProvider(provider) => value.provider = provider,
-                    Action::PeekEnable => value.enabled = !value.enabled,
-                    Action::PeekBrowse => {
-                        let Some(path) = peek::browse(hwnd as isize, value.provider)? else {
-                            return Ok(());
-                        };
-                        value.set_path(path);
-                    }
-                    Action::PeekDetect => {
-                        value.set_path(String::new());
+                    Action::PeekEnable => {
+                        if !value.enabled {
+                            let availability = peek::provider_availability(value.provider);
+                            if availability != peek::Availability::Ready {
+                                peek::refresh_availability();
+                                context.program_wake.notify();
+                                return Err(availability.message(value.provider).into());
+                            }
+                        }
+                        value.enabled = !value.enabled;
                     }
                     Action::PeekReset => {
                         value.key = VK_SPACE;
@@ -465,9 +440,9 @@ pub(super) fn execute(context: Context<'_>, c: &Control) -> bool {
                     _ => unreachable!(),
                 }
                 peek::save(&state.borrow().store, value)?;
-                if matches!(c.action, Action::PreviewProvider(_) | Action::PeekBrowse | Action::PeekDetect) {
-                    peek::refresh_availability(true);
-                    peek::poll_availability(peek::settings());
+                if matches!(c.action, Action::PreviewProvider(_)) {
+                    peek::refresh_availability();
+                    context.program_wake.notify();
                 }
                 Ok(())
             })();

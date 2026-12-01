@@ -71,9 +71,6 @@ shortcut = "Ctrl+Shift+D"
 [search]
 # 启用 Everything 搜索面板；Everything 需另行安装并运行。
 enabled = false
-# 空字符串使用自动检测。指定路径时填写 Everything.exe，不附加命令行参数。
-# Windows 路径建议使用 TOML 单引号字符串，例如 'C:\Apps\Everything\Everything.exe'。
-everything_path = ""
 
 [preview]
 # 面板内文件预览，默认关闭；不是全局快捷键。
@@ -82,7 +79,4 @@ enabled = false
 provider = "peek"
 # 可不带修饰键，但不能与文件操作或多选快捷键冲突。
 shortcut = "Space"
-# 两种工具分别保存路径；空字符串使用自动检测，路径必须为单行字符串。
-# PowerToys Peek 与 QuickLook 需另行安装，示例不会自动安装或启用它们。
-peek_path = ""
-quicklook_path = ""
+# PowerToys Peek 与 QuickLook 需另行安装并在后台运行。

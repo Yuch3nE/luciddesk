@@ -103,15 +103,8 @@ fn matches_peek_title(title: &str, name: &str, file_name: Option<&str>) -> bool 
         })
 }
 
-/// Preview a desktop namespace member through PowerToys' running Peek service.
-/// Caller must permit temporary hidden desktop selection and release model borrows.
-/// # Errors
-/// Fails if Peek is unavailable, the item cannot be resolved, or handoff times out.
-pub fn peek_desktop_item(owner: HWND, identity: &ShellIdentity) -> std::result::Result<(), PeekError> {
-    peek_desktop_item_with_check(owner, identity, || Ok(()))
-}
-
 /// Preview a desktop item after running a caller check immediately before signalling Peek.
+/// The caller must permit temporary hidden desktop selection and release model borrows.
 /// # Errors
 /// Returns the check's error or a desktop handoff error.
 pub fn peek_desktop_item_with_check(
