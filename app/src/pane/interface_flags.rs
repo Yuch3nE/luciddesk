@@ -3,6 +3,8 @@ use luciddesk_storage::WorkspaceStore;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 pub(super) static TITLE_EMOJI: Flag = Flag::new("pane_title_emoji_color", true);
+static PANE_TITLE_BOLD: Flag = Flag::new("pane_title_bold", true);
+static FOLDER_TITLE_BOLD: Flag = Flag::new("folder_title_bold", true);
 pub(super) static FOLDER_TITLE_ICON_COLOR: Flag = Flag::new("folder_title_icon_color", false);
 pub(super) static COMPACT_MENU: Flag = Flag::new("pane_compact_menu", true);
 // Defaults for newly created panels; rendering reads each panel's IconDisplay.
@@ -11,6 +13,10 @@ pub(super) static TAB_LEFT_ALIGNED: Flag = Flag::new("pane_tab_left_aligned", fa
 pub(super) static HEADER_DIVIDER: Flag = Flag::new("pane_header_divider", true);
 
 pub(super) static PANEL_SHADOW: Flag = Flag::new("pane_shadow", false);
+
+pub(super) fn title_bold(folder: bool) -> &'static Flag {
+    if folder { &FOLDER_TITLE_BOLD } else { &PANE_TITLE_BOLD }
+}
 
 pub(super) fn load_for_workspace(store: &WorkspaceStore) -> Result<(), String> {
     load_layout_preferences(store)?;
@@ -29,6 +35,8 @@ pub(super) fn load_for_settings(store: &WorkspaceStore) -> Result<(), String> {
 fn load_layout_preferences(store: &WorkspaceStore) -> Result<(), String> {
     HEADER_DIVIDER.load(store)?;
     TAB_LEFT_ALIGNED.load(store)?;
+    PANE_TITLE_BOLD.load(store)?;
+    FOLDER_TITLE_BOLD.load(store)?;
     ICON_ONLY.load(store)?;
     load_icon_size(store)?;
     PANEL_SHADOW.load(store)?;
@@ -92,6 +100,8 @@ pub(super) fn save_system_corners(store: &WorkspaceStore, value: SystemCorners) 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct DisplayPreferences {
     title_emoji: bool,
+    pane_title_bold: bool,
+    folder_title_bold: bool,
     folder_title_icon_color: bool,
     compact_menu: bool,
     header_divider: bool,
@@ -104,6 +114,8 @@ pub(super) struct DisplayPreferences {
 pub(super) fn display_preferences() -> DisplayPreferences {
     DisplayPreferences {
         title_emoji: TITLE_EMOJI.get(),
+        pane_title_bold: PANE_TITLE_BOLD.get(),
+        folder_title_bold: FOLDER_TITLE_BOLD.get(),
         folder_title_icon_color: FOLDER_TITLE_ICON_COLOR.get(),
         compact_menu: COMPACT_MENU.get(),
         header_divider: HEADER_DIVIDER.get(),
@@ -254,6 +266,39 @@ mod event_tests {
             assert!(flag.get());
             assert_eq!(state.borrow().store.preference(flag.key).unwrap().as_deref(), Some("true"));
         }
+    }
+
+    #[test]
+    fn panel_and_folder_title_weights_persist_independently() {
+        struct Restore([bool; 2]);
+        impl Drop for Restore {
+            fn drop(&mut self) {
+                for (flag, value) in [&PANE_TITLE_BOLD, &FOLDER_TITLE_BOLD].into_iter().zip(self.0) {
+                    flag.value.store(value, Ordering::Relaxed);
+                }
+            }
+        }
+        let _restore = Restore([PANE_TITLE_BOLD.get(), FOLDER_TITLE_BOLD.get()]);
+        let state = Rc::new(RefCell::new(test_state()));
+        let id = PanelId::new(1);
+        for flag in [title_bold(false), title_bold(true)] {
+            flag.load(&state.borrow().store).unwrap();
+        }
+        assert!(title_bold(false).get() && title_bold(true).get());
+
+        events::handle(&state, id, Event::SetTitleBold { folder: false, bold: false }).unwrap();
+        assert!(!title_bold(false).get() && title_bold(true).get());
+        events::handle(&state, id, Event::SetTitleBold { folder: true, bold: false }).unwrap();
+        assert_eq!(state.borrow().store.preference("pane_title_bold").unwrap().as_deref(), Some("false"));
+        assert_eq!(state.borrow().store.preference("folder_title_bold").unwrap().as_deref(), Some("false"));
+
+        events::handle(&state, id, Event::SetTitleBold { folder: false, bold: true }).unwrap();
+        PANE_TITLE_BOLD.value.store(false, Ordering::Relaxed);
+        FOLDER_TITLE_BOLD.value.store(true, Ordering::Relaxed);
+        for flag in [title_bold(false), title_bold(true)] {
+            flag.load(&state.borrow().store).unwrap();
+        }
+        assert!(title_bold(false).get() && !title_bold(true).get());
     }
 }
 

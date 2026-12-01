@@ -667,6 +667,10 @@ ui-folder-navigation = Navigation
 folder-title-icon-color = Farbiges Ordnersymbol
 folder-title-icon-color-description = Zeigt ein farbiges 📁-Symbol neben Ordnerpanel-Titeln. Änderungen gelten sofort.
 
+pane-title-bold = Fette Titel
+pane-title-bold-description = Titel normaler Panels fett anzeigen.
+folder-title-bold-description = Titel von Ordnerpanels fett anzeigen.
+
 # 子文件夹打开方式
 ui-open-subfolders-in = { "Unterordner öffnen in" }
 

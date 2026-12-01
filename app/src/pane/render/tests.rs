@@ -1,4 +1,21 @@
 #[test]
+fn changing_the_title_weight_rebuilds_the_cached_layout() {
+    use windows::Win32::Graphics::DirectWrite::{
+        DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_WEIGHT_SEMI_BOLD, IDWriteTextLayout,
+    };
+    let _sta = crate::pane::test_support::apartment();
+    let mut renderer = Renderer::new().unwrap();
+    for (bold, expected) in [(true, DWRITE_FONT_WEIGHT_SEMI_BOLD), (false, DWRITE_FONT_WEIGHT_NORMAL), (true, DWRITE_FONT_WEIGHT_SEMI_BOLD)] {
+        let layout = renderer.layout_title("Workspace", 200.0, 1.25, bold).unwrap();
+        let native: IDWriteTextLayout =
+            super::super::native_graphics::native_interface(layout.raw()).unwrap();
+        let mut weight = 0;
+        unsafe { native.GetFontWeight(0, &raw mut weight, None).unwrap(); }
+        assert_eq!(weight, expected);
+    }
+}
+
+#[test]
 fn title_ellipsis_stays_stable_when_width_jitters_at_last_character() {
     use windows::Win32::Graphics::DirectWrite::{DWRITE_LINE_METRICS, IDWriteTextLayout};
     let _sta = crate::pane::test_support::apartment();
@@ -20,7 +37,7 @@ fn title_ellipsis_stays_stable_when_width_jitters_at_last_character() {
             let mut boundary = None;
             for width in (8..=600).rev() {
                 let title = renderer
-                    .layout_title(text, (width as f32 + 0.01) / scale, scale)
+                    .layout_title(text, (width as f32 + 0.01) / scale, scale, true)
                     .unwrap();
                 if trimmed(&title) {
                     boundary = Some(width);
@@ -30,7 +47,7 @@ fn title_ellipsis_stays_stable_when_width_jitters_at_last_character() {
             let boundary = boundary.expect("title must cross its actual trimming boundary");
             for offset in [1, 0, 2, 1, 0, 1, 2, 0] {
                 let title = renderer
-                    .layout_title(text, ((boundary + offset) as f32 + 0.01) / scale, scale)
+                    .layout_title(text, ((boundary + offset) as f32 + 0.01) / scale, scale, true)
                     .unwrap();
                 assert!(
                     trimmed(&title),
@@ -38,7 +55,7 @@ fn title_ellipsis_stays_stable_when_width_jitters_at_last_character() {
                 );
             }
             let title = renderer
-                .layout_title(text, (boundary as f32 + 4.01) / scale, scale)
+                .layout_title(text, (boundary as f32 + 4.01) / scale, scale, true)
                 .unwrap();
             assert!(
                 !trimmed(&title),
@@ -59,7 +76,7 @@ fn title_trimming_does_not_reverse_while_shrinking() {
             let mut previous_end = u32::MAX;
             for width in (8..=600).rev() {
                 let title = renderer
-                    .layout_title(text, width as f32 / scale, scale)
+                    .layout_title(text, width as f32 / scale, scale, true)
                     .unwrap();
                 let native: IDWriteTextLayout =
                     super::super::native_graphics::native_interface(title.raw()).unwrap();

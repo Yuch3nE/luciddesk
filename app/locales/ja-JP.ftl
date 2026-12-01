@@ -667,6 +667,10 @@ ui-folder-navigation = 閲覧方法
 folder-title-icon-color = フォルダーアイコンのカラー表示
 folder-title-icon-color-description = フォルダーパネルのタイトル横にカラーアイコン 📁 を表示します。変更はすぐに反映されます。
 
+pane-title-bold = タイトルを太字にする
+pane-title-bold-description = 通常のパネルのタイトルを太字で表示します。
+folder-title-bold-description = フォルダーパネルのタイトルを太字で表示します。
+
 # 子文件夹打开方式
 ui-open-subfolders-in = { "サブフォルダーの開き方" }
 

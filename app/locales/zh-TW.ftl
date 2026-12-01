@@ -667,6 +667,10 @@ ui-folder-navigation = 瀏覽方式
 folder-title-icon-color = 彩色資料夾圖示
 folder-title-icon-color-description = 在資料夾面板標題旁顯示彩色 📁 圖示，變更立即生效。
 
+pane-title-bold = 標題加粗
+pane-title-bold-description = 將一般面板的標題顯示為粗體。
+folder-title-bold-description = 將資料夾面板的標題顯示為粗體。
+
 # 子文件夹打开方式
 ui-open-subfolders-in = { "子資料夾開啟方式" }
 

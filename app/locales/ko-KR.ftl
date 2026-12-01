@@ -667,6 +667,10 @@ ui-folder-navigation = 탐색 방식
 folder-title-icon-color = 컬러 폴더 아이콘
 folder-title-icon-color-description = 폴더 패널 제목 옆에 컬러 📁 아이콘을 표시합니다. 변경 사항은 즉시 적용됩니다.
 
+pane-title-bold = 제목 굵게 표시
+pane-title-bold-description = 일반 패널의 제목을 굵게 표시합니다.
+folder-title-bold-description = 폴더 패널의 제목을 굵게 표시합니다.
+
 # 子文件夹打开方式
 ui-open-subfolders-in = { "하위 폴더 열기 방식" }
 

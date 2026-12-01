@@ -80,6 +80,7 @@ fn draw_placeholder(
 
 struct TitleLayout {
     text: String,
+    bold: bool,
     natural_width: f32,
     width_pixels: f32,
     scale: f32,
@@ -162,7 +163,7 @@ pub struct Renderer {
     offscreen_device: Option<windows_canvas::GpuDevice>,
     labels: windows_canvas::TextFormat,
     title: windows_canvas::TextFormat,
-    menu_label: windows_canvas::TextFormat,
+    regular_label: windows_canvas::TextFormat,
     title_layout: Option<TitleLayout>,
     pub(super) marquee: Option<luciddesk_core::RectDip>,
     details: windows_canvas::TextFormat,
@@ -210,7 +211,7 @@ impl Renderer {
             .fold(216.0_f32, |width, row| {
                 let trailing = row.trailing_width();
                 let measured =
-                    windows_canvas::TextLayout::new(&row.label, &self.menu_label, 4096.0, 64.0)
+                    windows_canvas::TextLayout::new(&row.label, &self.regular_label, 4096.0, 64.0)
                         .map(|layout| layout.metrics().width_including_trailing_whitespace)
                         .unwrap_or(166.0);
                 width.max((measured + horizontal_padding + trailing).ceil())
@@ -329,12 +330,12 @@ impl Renderer {
                     {
                         target.clipped_icon(row.icon, &self.icons, &slot, primary);
                     } else {
-                        target.clipped_cached_text(row.icon, &self.menu_label, &slot, primary);
+                        target.clipped_cached_text(row.icon, &self.regular_label, &slot, primary);
                     }
                 }
                 target.clipped_cached_text(
                     row.label.as_ref(),
-                    &self.menu_label,
+                    &self.regular_label,
                     &Rect::from_xywh(
                         label_left,
                         top,
@@ -386,10 +387,10 @@ impl Renderer {
             .with_paragraph_alignment(ParagraphAlignment::Center)
             .with_word_wrapping(WordWrapping::NoWrap);
         canvas::ellipsis(&title)?;
-        let menu_label = canvas_result(TextFormat::new(&family, size + 1.0))?
+        let regular_label = canvas_result(TextFormat::new(&family, size + 1.0))?
             .with_paragraph_alignment(ParagraphAlignment::Center)
             .with_word_wrapping(WordWrapping::NoWrap);
-        canvas::ellipsis(&menu_label)?;
+        canvas::ellipsis(&regular_label)?;
         let details = canvas_result(TextFormat::new(&family, 12.0))?
             .with_paragraph_alignment(ParagraphAlignment::Center)
             .with_word_wrapping(WordWrapping::NoWrap);
@@ -442,7 +443,7 @@ impl Renderer {
             offscreen_device: None,
             labels,
             title,
-            menu_label,
+            regular_label,
             title_layout: None,
             marquee: None,
             details,
@@ -637,20 +638,22 @@ impl Renderer {
         text: &str,
         available: f32,
         scale: f32,
+        bold: bool,
     ) -> Result<windows_canvas::TextLayout> {
         if self
             .title_layout
             .as_ref()
-            .is_none_or(|cached| cached.text != text)
+            .is_none_or(|cached| cached.text != text || cached.bold != bold)
         {
             let layout = canvas_result(windows_canvas::TextLayout::new(
                 text,
-                &self.title,
+                if bold { &self.title } else { &self.regular_label },
                 1_000_000.0,
                 HEADER,
             ))?;
             self.title_layout = Some(TitleLayout {
                 text: text.into(),
+                bold,
                 natural_width: layout.metrics().width_including_trailing_whitespace,
                 width_pixels: 0.0,
                 scale,
@@ -705,7 +708,7 @@ impl Renderer {
             self.language = fresh.language;
             self.labels = fresh.labels;
             self.title = fresh.title;
-            self.menu_label = fresh.menu_label;
+            self.regular_label = fresh.regular_label;
             self.tab_title = fresh.tab_title;
             self.tab_title_active = fresh.tab_title_active;
             self.details = fresh.details;
@@ -727,7 +730,8 @@ impl Renderer {
         }
         let show_icon = model.folder.is_some() && title_space >= 42.0;
         let icon_width = if show_icon { 22.0 } else { 0.0 };
-        let title = self.layout_title(&model.title, (title_space - icon_width).max(1.0), scale)?;
+        let bold = model.monitor.is_some() || super::interface_flags::title_bold(model.folder.is_some()).get();
+        let title = self.layout_title(&model.title, (title_space - icon_width).max(1.0), scale, bold)?;
         let prepared_title = if model.tabs.len() < 2 && model.merge_preview.is_empty() {
             let cached = self.title_layout.as_mut().unwrap();
             if cached.prepared.is_none() {

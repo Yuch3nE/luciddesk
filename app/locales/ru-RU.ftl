@@ -667,6 +667,10 @@ ui-folder-navigation = Навигация
 folder-title-icon-color = Цветной значок папки
 folder-title-icon-color-description = Показывает цветной значок 📁 в заголовке панели папки. Изменения применяются сразу.
 
+pane-title-bold = Полужирные заголовки
+pane-title-bold-description = Выделять заголовки обычных панелей полужирным.
+folder-title-bold-description = Выделять заголовки панелей папок полужирным.
+
 # 子文件夹打开方式
 ui-open-subfolders-in = { "Открывать подпапки в" }
 

@@ -90,6 +90,7 @@ pub(super) fn handle(
         s.store
             .save_metadata_preferences(&[
                 ("pane_title_emoji_color", "true"),
+                ("pane_title_bold", "true"),
                 ("pane_compact_menu", "true"),
                 ("pane_header_divider", "true"),
                 ("pane_tab_left_aligned", "false"),
@@ -114,6 +115,19 @@ pub(super) fn handle(
         for view in &s.views {
             unsafe {
                 InvalidateRect(view.window.hwnd().cast(), std::ptr::null(), 0);
+            }
+        }
+        return Ok(false);
+    }
+    if let Event::SetTitleBold { folder, bold } = event {
+        let s = state.borrow();
+        interface_flags::title_bold(folder).save(&s.store, bold)?;
+        for view in &s.views {
+            let matches_kind = s.workspace.panel(view.id).is_some_and(|panel| {
+                !panel.is_monitor() && !panel.is_search() && panel.folder().is_some() == folder
+            });
+            if matches_kind {
+                unsafe { InvalidateRect(view.window.hwnd().cast(), std::ptr::null(), 0); }
             }
         }
         return Ok(false);

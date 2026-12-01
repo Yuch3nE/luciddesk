@@ -667,6 +667,10 @@ ui-folder-navigation = 浏览方式
 folder-title-icon-color = 彩色文件夹图标
 folder-title-icon-color-description = 以彩色 📁 图标显示文件夹面板标题图标，修改立即生效。
 
+pane-title-bold = 标题加粗
+pane-title-bold-description = 加粗普通面板的标题。
+folder-title-bold-description = 加粗文件夹面板的标题。
+
 # 子文件夹打开方式
 ui-open-subfolders-in = { "子文件夹打开方式" }
 

@@ -667,6 +667,10 @@ ui-folder-navigation = Navigation
 folder-title-icon-color = Colored folder icon
 folder-title-icon-color-description = Show a color 📁 icon next to folder panel titles. Changes apply immediately.
 
+pane-title-bold = Bold titles
+pane-title-bold-description = Use a heavier weight for standard panel titles.
+folder-title-bold-description = Use a heavier weight for folder panel titles.
+
 # 子文件夹打开方式
 ui-open-subfolders-in = { "Open subfolders in" }
 
