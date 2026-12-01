@@ -215,10 +215,18 @@ fn open_pipe(name: &str) -> io::Result<std::fs::File> {
 }
 
 pub(super) fn listening() -> bool {
-    pipe_name().is_ok_and(|name| match open_pipe(name) {
-        Ok(_) => true,
-        Err(error) => error.raw_os_error() == Some(ERROR_PIPE_BUSY as i32),
-    })
+    pipe_name().is_ok_and(pipe_present)
+}
+
+fn pipe_present(name: &str) -> bool {
+    use windows_sys::Win32::System::Pipes::WaitNamedPipeW;
+
+    const ERROR_SEM_TIMEOUT: i32 = 121;
+    let name: Vec<_> = name.encode_utf16().chain([0]).collect();
+    // An existing busy pipe times out. This check never connects to the server.
+    // The actual send still verifies that the server is in our session.
+    (unsafe { WaitNamedPipeW(name.as_ptr(), 1) != 0 })
+        || io::Error::last_os_error().raw_os_error() == Some(ERROR_SEM_TIMEOUT)
 }
 
 enum Delivery {
@@ -437,6 +445,7 @@ mod tests {
 
         let name = format!(r"\\.\pipe\LucidDesk.QuickLook.Utf8.{}", std::process::id());
         let mut server = create_server(&name);
+        assert!(pipe_present(&name));
         let message = toggle_message(Path::new(r"C:\工具\预览.txt")).unwrap();
         assert!(matches!(
             deliver(&name, message.as_bytes(), Instant::now() + WRITE_TIMEOUT),
