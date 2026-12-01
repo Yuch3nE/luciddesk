@@ -1,7 +1,9 @@
-use super::{everything, super::app_discovery};
+use super::{everything, super::{app_discovery, availability::Probe}};
 use luciddesk_storage::WorkspaceStore;
 use std::{
+    cell::RefCell,
     path::PathBuf,
+    time::Duration,
     sync::{LazyLock, RwLock},
 };
 
@@ -19,12 +21,11 @@ pub(in crate::pane) fn settings() -> Settings {
 }
 // Missing preferences leave search disabled until the user enables it.
 pub(in crate::pane) fn enabled(store: &WorkspaceStore) -> Result<bool, String> {
-    Ok(store
-        .preference("search_enabled")
-        .map_err(|e| e.to_string())?
-        .as_deref()
-        == Some("1")
-        && available(&settings()))
+    Ok(configured_enabled(store)? && available(&settings()))
+}
+
+pub(in crate::pane) fn configured_enabled(store: &WorkspaceStore) -> Result<bool, String> {
+    Ok(store.preference("search_enabled").map_err(|e| e.to_string())?.as_deref() == Some("1"))
 }
 pub(in crate::pane) fn set_enabled(store: &WorkspaceStore, enabled: bool) -> Result<(), String> {
     store
@@ -92,6 +93,56 @@ pub(in crate::pane) fn running() -> bool {
 
 pub(in crate::pane) fn available(value: &Settings) -> bool {
     running() || resolved(value).is_some()
+}
+
+#[derive(Clone, PartialEq)]
+pub(in crate::pane) struct Availability {
+    pub running: bool,
+    pub executable: Option<PathBuf>,
+}
+
+#[derive(Default)]
+struct AvailabilityProbes {
+    running: Probe<(), bool>,
+    installation: Probe<Settings, Option<PathBuf>>,
+}
+
+thread_local! {
+    static AVAILABILITY: RefCell<AvailabilityProbes> = RefCell::default();
+}
+
+pub(in crate::pane) fn cached_availability(value: &Settings) -> Option<Availability> {
+    AVAILABILITY.with_borrow(|probes| {
+        let running = probes.running.result(&()).copied();
+        let path = probes.installation.result(value);
+        if running == Some(true) || path.is_some_and(Option::is_some)
+            || (running.is_some() && path.is_some())
+        {
+            Some(Availability {
+                running: running == Some(true),
+                executable: path.cloned().flatten(),
+            })
+        } else {
+            None
+        }
+    })
+}
+
+pub(in crate::pane) fn refresh_availability(include_installation: bool) {
+    AVAILABILITY.with_borrow_mut(|probes| {
+        probes.running.refresh();
+        if include_installation {
+            probes.installation.refresh();
+        }
+    });
+}
+
+pub(in crate::pane) fn poll_availability(value: Settings) -> bool {
+    AVAILABILITY.with_borrow_mut(|probes| {
+        let running_changed = probes.running.poll((), Duration::from_secs(2), |_| running());
+        let installation_changed = probes.installation.poll(value, Duration::from_secs(30), |value| resolved(&value));
+        running_changed || installation_changed
+    })
 }
 
 pub(in crate::pane) fn launch() -> Result<(), String> {

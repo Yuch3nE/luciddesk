@@ -4,6 +4,7 @@ use super::*;
 fn poll_programs(page: usize) -> bool {
     match page {
         3 => peek::poll_availability(peek::settings()),
+        4 => everything_settings::poll_availability(everything_settings::settings()),
         _ => false,
     }
 }
@@ -95,7 +96,7 @@ pub(super) fn show_at(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: u
     let mut recording_peek = false;
     let mut program_probe_page = None;
     let mut recording_show_panels = false;
-    let mut search_visible = false;
+    let mut search_enabled = false;
     let mut selected = id;
     let mut hover = None;
     let mut icon_tip: Option<super::super::tooltip::Tooltip> = None;
@@ -196,7 +197,7 @@ pub(super) fn show_at(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: u
                 unsafe { InvalidateRect(hwnd, std::ptr::null(), 0); }
                 return Some(0);
             }
-            if page != 3 && program_probe_page.take().is_some() {
+            if !matches!(page, 3 | 4) && program_probe_page.take().is_some() {
                 unsafe { KillTimer(hwnd, PROGRAM_PROBE_TIMER); }
             }
             if msg == WM_TIMER && wp == PROGRAM_PROBE_TIMER {
@@ -206,17 +207,25 @@ pub(super) fn show_at(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: u
                 }
                 return Some(0);
             }
-            if page == 3 && program_probe_page != Some(page) && msg == WM_PAINT
+            if matches!(page, 3 | 4) && program_probe_page != Some(page) && msg == WM_PAINT
                 && unsafe { SetTimer(hwnd, PROGRAM_PROBE_TIMER, 250, None) } != 0
             {
                 program_probe_page = Some(page);
-                peek::refresh_availability(true);
+                if page == 3 {
+                    peek::refresh_availability(true);
+                } else {
+                    everything_settings::refresh_availability(true);
+                }
                 if poll_programs(page) { scene_key = None; }
             }
-            if page == 3 && program_probe_page == Some(page) && msg == WM_ACTIVATE
+            if matches!(page, 3 | 4) && program_probe_page == Some(page) && msg == WM_ACTIVATE
                 && wp as u16 != WA_INACTIVE as u16
             {
-                peek::refresh_availability(false);
+                if page == 3 {
+                    peek::refresh_availability(false);
+                } else {
+                    everything_settings::refresh_availability(true);
+                }
                 if poll_programs(page) {
                     scene_key = None;
                     unsafe { InvalidateRect(hwnd, std::ptr::null(), 0); }
@@ -536,7 +545,6 @@ pub(super) fn show_at(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: u
                     panels = state.workspace.panels().to_vec();
                     snapshot_changed = true;
                 }
-                search_visible = state.views.iter().any(|v| state.workspace.panel(v.id).is_some_and(Panel::is_search));
                 desktop_connected = state.session.is_some();
                 if matches!(page, 6 | 9 | 10) {
                     let fresh = recovery::view(&state);
@@ -552,6 +560,7 @@ pub(super) fn show_at(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: u
                     let previous = (cli_enabled, auto_check_updates, desktop_double_click, backup_policy,
                         folder_defaults, layout_defaults, folder_entry_mode, show_panels_enabled,
                         show_panels_shortcut);
+                    search_enabled = everything_settings::configured_enabled(&state.store).unwrap_or(search_enabled);
                     cli_enabled = control::enabled(&state.store);
                     auto_check_updates = crate::updates::automatic_enabled(&state.store);
                     desktop_double_click = desktop_toggle::enabled(&state.store);
@@ -628,7 +637,7 @@ pub(super) fn show_at(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: u
                     recording_show_panels, show_panels_enabled,
                     show_panels_shortcut, show_hotkey::status()),
                 unsafe { IsZoomed(hwnd) } != 0,
-                search_visible,
+                search_enabled,
                 (desktop_connected, (interface_flags::display_preferences(), snap::gap(), luciddesk_diagnostics::level()),
                     (page == 5).then(|| updates.borrow().status()), startup.status(), startup.busy(), navigation_offset.to_bits()),
             );
@@ -649,7 +658,7 @@ pub(super) fn show_at(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: u
                         w,
                         h - TITLE_HEIGHT,
                         page,
-                        search_visible,
+                        search_enabled,
                         appearance,
                         options,
                     ) };

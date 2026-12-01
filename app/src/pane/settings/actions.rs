@@ -386,10 +386,18 @@ pub(super) fn execute(context: Context<'_>, c: &Control) -> bool {
                         value.path = path;
                     }
                     Action::EverythingDetect => value.path.clear(),
-                    Action::EverythingLaunch => return everything_settings::launch(),
+                    Action::EverythingLaunch => {
+                        everything_settings::launch()?;
+                        everything_settings::refresh_availability(false);
+                        everything_settings::poll_availability(value);
+                        return Ok(());
+                    }
                     _ => unreachable!(),
                 }
-                everything_settings::save(&state.borrow().store, value)
+                everything_settings::save(&state.borrow().store, value.clone())?;
+                everything_settings::refresh_availability(true);
+                everything_settings::poll_availability(value);
+                Ok(())
             })();
             if let Err(error) = result {
                 window::error_for(hwnd, &error);

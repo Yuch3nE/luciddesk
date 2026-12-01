@@ -56,6 +56,16 @@ mod search_lifecycle_tests {
         assert!(!everything_settings::enabled(&state.borrow().store).unwrap());
     }
     #[test]
+    fn toggle_search_can_disable_the_preference_without_a_window() {
+        let state = Rc::new(RefCell::new(crate::pane::tests::test_state()));
+        everything_settings::set_enabled(&state.borrow().store, true).unwrap();
+        assert!(state.borrow().views.is_empty());
+        toggle_search(&state, PanelId::new(0)).unwrap();
+        assert!(!everything_settings::configured_enabled(&state.borrow().store).unwrap());
+        assert!(state.borrow().views.is_empty());
+    }
+
+    #[test]
     fn failed_search_window_can_be_enabled_again() {
         let _apartment = crate::pane::test_support::apartment();
         let _everything = everything_settings::everything_available_for_test();
@@ -132,9 +142,13 @@ pub(super) fn toggle_search(state: &Rc<RefCell<PaneApp>>, id: PanelId) -> Result
         .filter(|p| p.is_search())
         .map(Panel::id)
         .collect();
-    let visible = state.borrow().views.iter().any(|v| ids.contains(&v.id));
-    if !visible {
+    let configured = everything_settings::configured_enabled(&state.borrow().store)?;
+    if !configured {
         return handle(state, id, Event::EnableSearch);
+    }
+    if !state.borrow().views.iter().any(|view| ids.contains(&view.id)) {
+        everything_settings::set_enabled(&state.borrow().store, false)?;
+        return Ok(false);
     }
     for id in ids {
         handle(state, id, Event::ClosePane)?;
