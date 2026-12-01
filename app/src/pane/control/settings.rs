@@ -190,7 +190,7 @@ pub(super) fn present(state: &Rc<RefCell<PaneApp>>) -> Result<(), String> {
     };
     let mut errors = Vec::new();
     if search_enabled {
-        if everything_settings::resolved(&everything_settings::settings()).is_none() {
+        if !everything_settings::available(&everything_settings::settings()) {
             errors.push("Search is enabled but Everything.exe is unavailable".to_owned());
         } else if search_views.is_empty() {
             if let Err(error) = events::handle(state, PanelId::new(0), Event::EnableSearch) {

@@ -559,7 +559,7 @@ ui-everything-did-not-respond-enable-ipc-in-everything-1-4-or-newer = { "Everyth
 ui-everything-search-timed-out-refresh-shortly = { "Everything 搜索超时，请稍后刷新。" }
 
 # 未找到 Everything，请在设置中选择 Everything.exe
-ui-everything-not-found-select-everything-exe-in-settings = { "未找到 Everything，请在设置中选择 Everything.exe。" }
+ui-everything-not-found-select-everything-exe-in-settings = { "未找到 Everything，请在设置中选择 Everything 的可执行文件。" }
 
 # 无法启动 Everything：{e}
 ui-could-not-start-everything = { "无法启动 Everything。\u000A\u000A错误详情：\u000A" }{ $e }
@@ -567,7 +567,7 @@ ui-could-not-start-everything = { "无法启动 Everything。\u000A\u000A错误�
 search-program-picker-failed = { "无法完成 Everything 程序的选择。\u000A\u000A文件选择窗口错误：\u000A" }{ $error }
 
 # 请选择 Everything.exe
-ui-select-everything-exe = { "请选择 Everything.exe" }
+ui-select-everything-exe = { "请选择 Everything 的可执行文件" }
 
 # 请使用 Ctrl 或 Alt 搭配字母、数字、空格或功能键，避开现有文件操作和系统快捷键。
 ui-use-ctrl-or-alt-with-a-letter-digit-space-or-function-key-avoid-exis = { "请使用 Ctrl 或 Alt 搭配字母、数字、空格或功能键，避开现有文件操作和系统快捷键。" }
@@ -1506,3 +1506,4 @@ classification-delete-confirm-body = 确定删除第 { $position } 条规则（�
 classification-deleted = 规则已删除
 classification-deleted-count = 已删除 { $count } 条规则
 classification-undo = 撤销删除
+ui-everything-running = Everything 正在运行

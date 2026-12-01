@@ -559,7 +559,7 @@ ui-everything-did-not-respond-enable-ipc-in-everything-1-4-or-newer = { "Everyth
 ui-everything-search-timed-out-refresh-shortly = { "Everything search timed out. Refresh shortly." }
 
 # 未找到 Everything，请在设置中选择 Everything.exe
-ui-everything-not-found-select-everything-exe-in-settings = { "Everything not found. Select Everything.exe in Settings." }
+ui-everything-not-found-select-everything-exe-in-settings = { "Everything not found. Select an Everything executable in Settings." }
 
 # 无法启动 Everything：{e}
 ui-could-not-start-everything = { "Could not start Everything: " }{ $e }
@@ -567,7 +567,7 @@ ui-could-not-start-everything = { "Could not start Everything: " }{ $e }
 search-program-picker-failed = { "Could not finish selecting the Everything program.\u000A\u000AFile selection error:\u000A" }{ $error }
 
 # 请选择 Everything.exe
-ui-select-everything-exe = { "Select Everything.exe" }
+ui-select-everything-exe = { "Select an Everything executable" }
 
 # 请使用 Ctrl 或 Alt 搭配字母、数字、空格或功能键，避开现有文件操作和系统快捷键。
 ui-use-ctrl-or-alt-with-a-letter-digit-space-or-function-key-avoid-exis = { "Use Ctrl or Alt with a letter, digit, Space or function key. Avoid existing shortcuts." }
@@ -1506,3 +1506,4 @@ classification-delete-confirm-body = Delete rule { $position } for the target gr
 classification-deleted = Rule deleted
 classification-deleted-count = { $count } rules deleted
 classification-undo = Undo deletion
+ui-everything-running = Everything is running

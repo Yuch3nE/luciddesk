@@ -150,6 +150,10 @@ fn instance() -> HWND {
     target
 }
 
+pub(super) fn running() -> bool {
+    !instance().is_null()
+}
+
 pub(super) fn query(search: &str, offset: u32) -> Result<Page, String> {
     let search_len = search.encode_utf16().take(MAX_QUERY_UNITS + 1).count();
     if search_len > MAX_QUERY_UNITS || search.contains('\0') {

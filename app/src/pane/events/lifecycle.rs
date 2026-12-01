@@ -143,7 +143,7 @@ pub(super) fn toggle_search(state: &Rc<RefCell<PaneApp>>, id: PanelId) -> Result
 }
 pub(super) fn create(state: &Rc<RefCell<PaneApp>>, event: Event) -> Result<bool, String> {
     let search = matches!(event, Event::EnableSearch);
-    if search && everything_settings::resolved(&everything_settings::settings()).is_none() {
+    if search && !everything_settings::available(&everything_settings::settings()) {
         return Ok(false);
     }
     if search {

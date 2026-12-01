@@ -299,7 +299,7 @@ pub(super) fn browse(owner: isize, provider: Provider) -> Result<Option<String>,
     super::executable_picker::browse(
         owner,
         match provider { Provider::Peek => "PowerToys Peek", Provider::QuickLook => "QuickLook" },
-        provider.executable(),
+        &[provider.executable()],
         "preview-program-picker-failed",
         &crate::i18n::format("ui-select", &[("arg0", provider.executable().into())]),
     )

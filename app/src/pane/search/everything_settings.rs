@@ -1,3 +1,4 @@
+use super::{everything, super::app_discovery};
 use luciddesk_storage::WorkspaceStore;
 use std::{
     path::PathBuf,
@@ -23,7 +24,7 @@ pub(in crate::pane) fn enabled(store: &WorkspaceStore) -> Result<bool, String> {
         .map_err(|e| e.to_string())?
         .as_deref()
         == Some("1")
-        && resolved(&settings()).is_some())
+        && available(&settings()))
 }
 pub(in crate::pane) fn set_enabled(store: &WorkspaceStore, enabled: bool) -> Result<(), String> {
     store
@@ -45,36 +46,58 @@ pub(in crate::pane) fn save(store: &WorkspaceStore, value: Settings) -> Result<(
     *SETTINGS.write().unwrap() = value;
     Ok(())
 }
-pub(in crate::pane) fn detect() -> Option<PathBuf> {
-    for (variable, base) in [
-        ("ProgramFiles", "Everything"),
-        ("ProgramFiles(x86)", "Everything"),
-        ("LOCALAPPDATA", "Programs\\Everything"),
-    ] {
-        if let Some(root) = std::env::var_os(variable) {
-            let path = PathBuf::from(root).join(base).join("Everything.exe");
-            if path.is_file() {
-                return Some(path);
-            }
-        }
-    }
-    std::env::current_exe()
-        .ok()
-        .and_then(|p| p.parent().map(|p| p.join("Everything.exe")))
-        .filter(|p| p.is_file())
+const EXECUTABLES: &[&str] = &["Everything64.exe", "Everything.exe", "Everything32.exe"];
+
+fn detect() -> Option<PathBuf> {
+    let roots = ["ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA"]
+        .into_iter().zip(["", "", "Programs"])
+        .filter_map(|(var, prefix)| std::env::var_os(var).map(|root| PathBuf::from(root).join(prefix)));
+    let directories = roots.flat_map(|root| ["Everything", "Everything 1.5a"].map(|folder| root.join(folder)));
+    app_discovery::in_directories(directories, EXECUTABLES)
+        .or_else(|| app_discovery::registered(EXECUTABLES, EXECUTABLES, |name| {
+            name == "everything" || name.starts_with("everything ")
+        }))
+        .or_else(|| {
+            let scoop_roots = ["SCOOP", "SCOOP_GLOBAL"].into_iter().filter_map(std::env::var_os)
+                .map(PathBuf::from)
+                .chain(std::env::var_os("USERPROFILE").map(|home| PathBuf::from(home).join("scoop")))
+                .chain(std::env::var_os("ProgramData").map(|data| PathBuf::from(data).join("scoop")));
+            let scoop_dirs = scoop_roots.flat_map(|root| {
+                [r"apps\everything\current", r"apps\everything-alpha\current"].map(|path| root.join(path))
+            });
+            app_discovery::in_directories(scoop_dirs, EXECUTABLES)
+        })
+        .or_else(|| {
+            let directory = std::env::current_exe().ok()?.parent()?.to_path_buf();
+            app_discovery::in_directories([directory], EXECUTABLES)
+        })
+        .or_else(|| app_discovery::in_directories(
+            std::env::var_os("PATH").iter().flat_map(std::env::split_paths),
+            EXECUTABLES,
+        ))
 }
+
 pub(in crate::pane) fn resolved(value: &Settings) -> Option<PathBuf> {
     if value.path.is_empty() {
         detect()
     } else {
-        Some(PathBuf::from(&value.path)).filter(|p| {
-            p.is_file()
-                && p.file_name()
-                    .is_some_and(|n| n.eq_ignore_ascii_case("Everything.exe"))
-        })
+        let path = PathBuf::from(&value.path);
+        app_discovery::executable(&path, EXECUTABLES).then_some(path)
     }
 }
+
+pub(in crate::pane) fn running() -> bool {
+    everything::running()
+}
+
+pub(in crate::pane) fn available(value: &Settings) -> bool {
+    running() || resolved(value).is_some()
+}
+
 pub(in crate::pane) fn launch() -> Result<(), String> {
+    if running() {
+        return Ok(());
+    }
     let path = resolved(&settings())
         .filter(|p| p.is_file())
         .ok_or(crate::i18n::text("ui-everything-not-found-select-everything-exe-in-settings"))?;
@@ -86,7 +109,7 @@ pub(in crate::pane) fn launch() -> Result<(), String> {
 }
 pub(in crate::pane) fn browse(owner: isize) -> Result<Option<String>, String> {
     super::super::executable_picker::browse(
-        owner, "Everything", "Everything.exe", "search-program-picker-failed",
+        owner, "Everything", EXECUTABLES, "search-program-picker-failed",
         crate::i18n::text("ui-select-everything-exe"),
     )
 }
@@ -148,7 +171,7 @@ mod tests {
             std::process::id()
         ));
         std::fs::create_dir_all(&dir).unwrap();
-        let path = dir.join("Everything.exe");
+        let path = dir.join("Everything64.exe");
         let value = Settings {
             path: path.to_string_lossy().into_owned(),
         };

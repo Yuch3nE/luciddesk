@@ -749,7 +749,9 @@ fn scene_with_mica(
         );
     } else if page == 4 {
         let value = everything_settings::settings();
+        let running = everything_settings::running();
         let resolved = everything_settings::resolved(&value);
+        let available = running || resolved.is_some();
         let mut form = SettingsForm::new(
             &mut s,
             width,
@@ -760,13 +762,17 @@ fn scene_with_mica(
             form.toggle_enabled(
                 crate::i18n::text("ui-enable-search-panel"),
                 crate::i18n::text("ui-available-after-everything-is-found"),
-                search_enabled && resolved.is_some(),
-                resolved.is_some(),
+                search_enabled && available,
+                available,
                 Action::Change(Event::ToggleSearch),
             );
             let path = resolved
-                .map(|p| p.to_string_lossy().into_owned())
-                .unwrap_or_else(|| crate::i18n::text("ui-everything-not-found-select-the-app").into());
+                .map(|path| crate::pane::app_discovery::display_path(&path))
+                .unwrap_or_else(|| crate::i18n::text(if running {
+                    "ui-everything-running"
+                } else {
+                    "ui-everything-not-found-select-the-app"
+                }).into());
             form.path(
                 if value.path.is_empty() {
                     crate::i18n::text("ui-app-path-automatic")
