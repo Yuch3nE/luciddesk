@@ -70,6 +70,7 @@ pub struct GroupModel {
     pub pressed_button: Option<usize>,
     pub backdrop: luciddesk_core::Backdrop,
     pub native_material: bool,
+    pub(super) material_preview: Option<luciddesk_core::Backdrop>,
     pub title: String,
     pub items: Vec<Item>,
     pub(super) items_revision: u64,

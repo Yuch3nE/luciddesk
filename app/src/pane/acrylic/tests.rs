@@ -58,8 +58,15 @@ fn diagnostic_bypass_never_enables_host_or_wallpaper_backdrops() {
             for material in [Backdrop::Acrylic, Backdrop::Mica, Backdrop::MicaAlt] {
                 for strength in [0, 50, 100] {
                     acrylic.material(material.with_strength(strength), dark).unwrap();
-                    acrylic.assert_solid_color(if material == Backdrop::Acrylic { if dark { 0x2c2c2c } else { 0xf9f9f9 } } else if dark { 0x202020 } else { 0xf3f3f3 }, 1.0);
-                    assert!(acrylic.host_backdrop.borrow().is_none());
+                    let color = match (material, dark) {
+                        (Backdrop::Acrylic, true) => 0x2c2c2c,
+                        (Backdrop::Acrylic, false) => 0xf9f9f9,
+                        (Backdrop::MicaAlt, false) => 0xe8e8e8,
+                        (_, true) => 0x202020,
+                        (_, false) => 0xf3f3f3,
+                    };
+                    acrylic.assert_solid_color(color, 1.0);
+                    assert!(!acrylic.has_host_backdrop());
                     assert!(acrylic.material_brush.borrow().is_none());
                     acrylic.assert_content_visible(true);
                 }
@@ -108,17 +115,17 @@ fn missing_wallpaper_uses_acrylic_then_opaque_color_without_hiding_content() {
         acrylic.material(Backdrop::Mica, dark).unwrap();
         acrylic.assert_solid_color(if dark { 0x0020_2020 } else { 0x00f3_f3f3 }, 1.0);
         assert!(acrylic.material_brush.borrow().is_none());
-        assert!(acrylic.host_backdrop.borrow().is_none());
+        assert!(!acrylic.has_host_backdrop());
         acrylic.assert_content_visible(true);
         acrylic.unavailable_backdrops.set((true, false));
     }
     acrylic.material(Backdrop::Mica, true).unwrap();
     let cached = acrylic.material_brush.borrow().as_ref().unwrap().1.clone();
     acrylic.visible(false).unwrap();
-    assert!(acrylic.host_backdrop.borrow().is_none());
+    assert!(!acrylic.has_host_backdrop());
     acrylic.material(Backdrop::Mica, true).unwrap();
     assert_eq!(acrylic.material_brush.borrow().as_ref().unwrap().1, cached);
-    assert!(acrylic.host_backdrop.borrow().is_some());
+    assert!(acrylic.has_host_backdrop());
     acrylic
         .material(
             Backdrop::Solid {
@@ -128,13 +135,102 @@ fn missing_wallpaper_uses_acrylic_then_opaque_color_without_hiding_content() {
             true,
         )
         .unwrap();
-    assert!(acrylic.host_backdrop.borrow().is_none());
+    assert!(!acrylic.has_host_backdrop());
     acrylic.assert_solid_color(0x0012_3456, 0.5);
     acrylic.unavailable_backdrops.set((false, false));
     acrylic.material(Backdrop::Acrylic, true).unwrap();
     acrylic.assert_material_effect();
     acrylic.assert_material_colors(Backdrop::Acrylic, true);
     acrylic.assert_content_visible(true);
+}
+
+#[test]
+#[ignore = "Reads the composed screen on an interactive Windows 11 desktop with a contrasting wallpaper"]
+fn mica_wallpaper_pixels_survive_acrylic_host_release() {
+    use windows_sys::Win32::{
+        Foundation::POINT,
+        Graphics::Gdi::{GetDC, GetPixel, ReleaseDC},
+        UI::{
+            HiDpi::{
+                DPI_AWARENESS_CONTEXT, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2,
+                SetThreadDpiAwarenessContext,
+            },
+            WindowsAndMessaging::*,
+        },
+    };
+    struct RestoreDpi(DPI_AWARENESS_CONTEXT);
+    impl Drop for RestoreDpi {
+        fn drop(&mut self) {
+            if !self.0.is_null() {
+                unsafe { SetThreadDpiAwarenessContext(self.0); }
+            }
+        }
+    }
+
+    let _sta = crate::pane::test_support::apartment();
+    let _dpi = RestoreDpi(unsafe {
+        SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2)
+    });
+    let monitor = luciddesk_window::enumerate_monitors().into_iter()
+        .find(|monitor| monitor.primary).expect("a primary monitor is required");
+    let area = monitor.work_area;
+    let left = area.x + area.width / 4;
+    let right = area.x + area.width * 3 / 4;
+    let y = area.y + area.height / 2;
+    let side = 140;
+    let sample = |hwnd, x, y| {
+        assert_ne!(unsafe { SetWindowPos(hwnd, HWND_TOPMOST, x - side / 2, y - side / 2, side, side, SWP_NOACTIVATE | SWP_SHOWWINDOW) }, 0);
+        let deadline = std::time::Instant::now() + std::time::Duration::from_millis(500);
+        while std::time::Instant::now() < deadline {
+            windows_window::pump();
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        unsafe {
+            windows::Win32::Graphics::Dwm::DwmFlush().unwrap();
+            assert_eq!(WindowFromPoint(POINT { x, y }), hwnd, "test window must be visible at the sample point");
+            let screen = GetDC(std::ptr::null_mut());
+            let pixel = GetPixel(screen, x, y);
+            ReleaseDC(std::ptr::null_mut(), screen);
+            assert_ne!(pixel, 0xffff_ffff);
+            pixel.to_le_bytes()[..3].try_into().unwrap()
+        }
+    };
+    let difference = |a: [u8; 3], b: [u8; 3]| a.into_iter().zip(b).map(|(a, b)| a.abs_diff(b)).max().unwrap();
+    for material in [Backdrop::MicaAlt, Backdrop::Mica.with_strength(15)] {
+        let window = windows_window::Window::new("Mica screen-pixel regression")
+            .size(side, side)
+            .style(WS_POPUP)
+            .ex_style(WS_EX_NOREDIRECTIONBITMAP | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE)
+            .create().unwrap();
+        let hwnd = window.hwnd().cast();
+        let acrylic = Acrylic::new_with_opacity(HWND(hwnd), 1.0).unwrap();
+        acrylic.animations_override.set(Some(true));
+        acrylic.material(material, true).unwrap();
+        assert!(!acrylic.has_host_backdrop());
+        let cold_left = sample(hwnd, left, y);
+        let cold_right = sample(hwnd, right, y);
+        use crate::pane::native_graphics::{DWMWA_USE_HOSTBACKDROPBRUSH, set_attribute};
+        unsafe { set_attribute(HWND(hwnd), DWMWA_USE_HOSTBACKDROPBRUSH, &1i32) }.unwrap();
+        let enabled_reference = sample(hwnd, right, y);
+        unsafe { set_attribute(HWND(hwnd), DWMWA_USE_HOSTBACKDROPBRUSH, &0i32) }.unwrap();
+
+        acrylic.material(Backdrop::Acrylic, true).unwrap();
+        let _ = sample(hwnd, right, y);
+        assert!(acrylic.has_host_backdrop());
+        acrylic.material(material, true).unwrap();
+        assert!(acrylic.has_host_backdrop(), "outgoing Acrylic must remain live during the fade");
+        let settled_right = sample(hwnd, right, y);
+        let settled_left = sample(hwnd, left, y);
+        assert!(!acrylic.has_host_backdrop());
+        eprintln!("{material:?}: cold RGB {cold_left:?} / {cold_right:?}, host flag on {enabled_reference:?}, after Acrylic {settled_left:?} / {settled_right:?}");
+        assert_ne!(enabled_reference, [0; 3], "the reference must show a nonblack backdrop");
+        assert!(difference(cold_right, enabled_reference) <= 6);
+        if material.base() == Backdrop::Mica {
+            assert_ne!(cold_left, cold_right, "the wallpaper must differ at the two sample points");
+        }
+        assert!(difference(cold_left, settled_left) <= 6);
+        assert!(difference(cold_right, settled_right) <= 6);
+    }
 }
 
 #[test]
@@ -181,8 +277,11 @@ fn wallpaper_source_is_shared_across_windows_with_independent_effects() {
     second.assert_material_colors(Backdrop::MicaAlt, true);
 }
 
-
 impl Acrylic {
+    fn material(&self, material: Backdrop, dark: bool) -> Result<()> {
+        self.set_material(material, dark, false)
+    }
+
     #[cfg(test)]
     pub fn assert_solid_color(&self, color: u32, opacity: f32) {
         let brush: windows::UI::Composition::CompositionColorBrush =
@@ -193,9 +292,6 @@ impl Acrylic {
             ((color >> 16) as u8, (color >> 8) as u8, color as u8)
         );
         assert_eq!(actual.A, (opacity * 255.0).round() as u8);
-        let tint: windows::UI::Composition::CompositionColorBrush =
-            self.tint.Brush().unwrap().cast().unwrap();
-        assert_eq!(tint.Color().unwrap().A, 0);
         if let Some(content) = &self.content {
             assert_eq!(content.Opacity().unwrap(), 1.0);
         }
@@ -235,13 +331,6 @@ impl Acrylic {
                 .GetSourceParameter(&windows::core::HSTRING::from(name))
                 .unwrap();
         }
-        let tint: windows::UI::Composition::CompositionColorBrush =
-            self.tint.Brush().unwrap().cast().unwrap();
-        assert_eq!(
-            tint.Color().unwrap().A,
-            0,
-            "Do not overlay the old tint twice"
-        );
     }
 
     #[cfg(test)]
@@ -267,6 +356,63 @@ impl Acrylic {
 }
 
 #[test]
+fn solid_preview_reuses_the_target_brush_and_settles_crossfade() {
+    let _sta = crate::pane::test_support::apartment();
+    let window = windows_window::Window::new("Solid preview reuse")
+        .size(96, 64)
+        .style(windows_sys::Win32::UI::WindowsAndMessaging::WS_POPUP)
+        .ex_style(windows_sys::Win32::UI::WindowsAndMessaging::WS_EX_NOREDIRECTIONBITMAP)
+        .create().unwrap();
+    let acrylic = Acrylic::new_with_opacity(HWND(window.hwnd().cast()), 1.0).unwrap();
+    acrylic.animations_override.set(Some(true));
+    acrylic.material(Backdrop::Acrylic, true).unwrap();
+    acrylic.material(Backdrop::Solid { color: 0x123456, opacity: 1.0 }, true).unwrap();
+    assert!(acrylic.transition.borrow().is_some());
+    let target = acrylic.target_brush.borrow().as_ref().unwrap().brush.clone();
+
+    for (color, opacity) in [(0xcab123, 1.0), (0xcab123, 0.35)] {
+        acrylic.set_material(Backdrop::Solid { color, opacity }, true, true).unwrap();
+        assert_eq!(acrylic.backdrop.Brush().unwrap(), target);
+        acrylic.assert_solid_color(color, opacity);
+        assert!(acrylic.transition.borrow().is_none());
+        assert!(!acrylic.has_host_backdrop());
+    }
+}
+
+#[test]
+fn failed_background_install_keeps_the_previous_fade_live() {
+    let _sta = crate::pane::test_support::apartment();
+    let window = windows_window::Window::new("Material transition failure")
+        .size(96, 64)
+        .style(windows_sys::Win32::UI::WindowsAndMessaging::WS_POPUP)
+        .ex_style(windows_sys::Win32::UI::WindowsAndMessaging::WS_EX_NOREDIRECTIONBITMAP)
+        .create().unwrap();
+    let acrylic = Acrylic::new_with_opacity(HWND(window.hwnd().cast()), 1.0).unwrap();
+    acrylic.animations_override.set(Some(true));
+    acrylic.material(Backdrop::Acrylic, true).unwrap();
+    let solid = Backdrop::Solid { color: 0x123456, opacity: 1.0 };
+    acrylic.material(solid, true).unwrap();
+    let fade = acrylic.backdrop.Brush().unwrap();
+    assert!(acrylic.has_host_backdrop());
+
+    acrylic.fail_brush_installs.set(2);
+    assert!(acrylic.material(Backdrop::Acrylic, true).is_err());
+    assert_eq!(acrylic.backdrop.Brush().unwrap(), fade);
+
+    acrylic.fail_brush_installs.set(1);
+    assert!(acrylic.set_material(solid, true, true).is_err());
+    assert_eq!(acrylic.backdrop.Brush().unwrap(), fade);
+
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+    while acrylic.has_host_backdrop() && std::time::Instant::now() < deadline {
+        windows_window::pump();
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    assert!(!acrylic.has_host_backdrop());
+    acrylic.assert_solid_color(0x123456, 1.0);
+}
+
+#[test]
 fn material_background_transitions_preserve_content() {
     use windows::UI::Composition::CompositionEffectBrush;
     use windows::core::HSTRING;
@@ -285,27 +431,33 @@ fn material_background_transitions_preserve_content() {
     let original = acrylic.backdrop.Brush().unwrap();
     acrylic.material(Backdrop::Acrylic.with_strength(75), false).unwrap();
     assert_eq!(original, acrylic.backdrop.Brush().unwrap(), "strength and theme reuse the graph");
+    let preview = Backdrop::Acrylic.with_strength(25);
+    acrylic.set_material(preview, false, true).unwrap();
+    acrylic.assert_material_colors(preview, false);
+    assert!(acrylic.transition.borrow().is_none());
     for material in [Backdrop::Mica, Backdrop::Acrylic, Backdrop::MicaAlt,
-        Backdrop::Solid { color: 0x123456, opacity: 0.4 }, Backdrop::Acrylic] {
-        let before = acrylic.target_brush.borrow().as_ref().unwrap().clone();
+        Backdrop::Solid { color: 0x123456, opacity: 0.4 }, Backdrop::Acrylic, Backdrop::Mica] {
+        let before = acrylic.target_brush.borrow().as_ref().unwrap().brush.clone();
         acrylic.material(material, true).unwrap();
         assert!(acrylic.transition.borrow().is_some());
         let fade: CompositionEffectBrush = acrylic.backdrop.Brush().unwrap().cast().unwrap();
         assert_eq!(fade.GetSourceParameter(&HSTRING::from("From")).unwrap(), before);
-        let target = acrylic.target_brush.borrow().as_ref().unwrap().clone();
+        let target = acrylic.target_brush.borrow().as_ref().unwrap().brush.clone();
         assert_eq!(fade.GetSourceParameter(&HSTRING::from("To")).unwrap(), target);
         assert_eq!(acrylic.content.as_ref().unwrap().Opacity().unwrap(), 1.0);
         assert_eq!(acrylic.root.Opacity().unwrap(), 1.0);
     }
     // Completing an animation releases the outgoing source rather than retaining
     // an ever-growing chain of sampled backdrops.
-    let target = acrylic.target_brush.borrow().as_ref().unwrap().clone();
+    let target = acrylic.target_brush.borrow().as_ref().unwrap().brush.clone();
+    assert!(acrylic.has_host_backdrop(), "the outgoing Acrylic still samples the host");
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
     while acrylic.backdrop.Brush().unwrap() != target && std::time::Instant::now() < deadline {
         windows_window::pump();
         std::thread::sleep(std::time::Duration::from_millis(10));
     }
     assert_eq!(acrylic.backdrop.Brush().unwrap(), target);
+    assert!(!acrylic.has_host_backdrop(), "Mica alone does not sample the host");
     acrylic.animations_override.set(Some(false));
     acrylic.material(Backdrop::Mica, false).unwrap();
     assert!(acrylic.transition.borrow().is_none());

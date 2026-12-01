@@ -83,7 +83,10 @@ pub(in crate::pane) fn preview_material(state: &mut PaneApp, backdrop: luciddesk
         .map_or(luciddesk_core::PanelTheme::System, |v| v.0);
     state.workspace.set_appearance(theme, backdrop);
     for view in &state.views {
-        view.model.borrow_mut().backdrop = backdrop;
+        let mut model = view.model.borrow_mut();
+        model.backdrop = backdrop;
+        model.material_preview = Some(backdrop);
+        drop(model);
         unsafe {
             InvalidateRect(view.window.hwnd().cast(), std::ptr::null(), 0);
         }
@@ -199,6 +202,7 @@ pub(super) fn material(state: &Rc<RefCell<PaneApp>>, event: Event) -> Result<boo
             model.theme = theme;
             model.dark = self::theme::is_dark(theme);
             model.backdrop = backdrop;
+            model.material_preview = None;
         }
         unsafe {
             InvalidateRect(view.window.hwnd().cast(), std::ptr::null(), 0);

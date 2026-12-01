@@ -7,7 +7,11 @@ mod runtime;
 mod material;
 use runtime::Runtime;
 
-use std::{cell::RefCell, rc::Rc};
+use std::{
+    cell::RefCell,
+    rc::Rc,
+    sync::{Arc, Mutex, Weak},
+};
 use windows::{
     UI::{
         Color,
@@ -51,17 +55,19 @@ pub struct Acrylic {
     effects_queries: std::cell::Cell<usize>,
     disable_backdrop: bool,
     material_brush: RefCell<Option<(bool, windows::UI::Composition::CompositionBrush)>>,
-    host_backdrop: RefCell<Option<host::HostBackdrop>>,
+    // Only an installed background or a running fade owns the HWND policy.
+    host_backdrop: RefCell<Weak<host::HostBackdrop>>,
     #[cfg(test)]
     unavailable_backdrops: std::cell::Cell<(bool, bool)>,
     runtime: Rc<Runtime>,
     target: DesktopWindowTarget,
     root: ContainerVisual,
     backdrop: windows::UI::Composition::SpriteVisual,
-    tint: windows::UI::Composition::SpriteVisual,
     transition: RefCell<Option<transition::Pending>>,
-    transition_generation: std::sync::Arc<std::sync::atomic::AtomicU64>,
-    target_brush: RefCell<Option<windows::UI::Composition::CompositionBrush>>,
+    transition_state: Arc<Mutex<transition::TransitionState>>,
+    #[cfg(test)]
+    fail_brush_installs: std::cell::Cell<u8>,
+    target_brush: RefCell<Option<material::Background>>,
     #[cfg(test)]
     animations_override: std::cell::Cell<Option<bool>>,
     material_initialized: std::cell::Cell<bool>,
@@ -72,13 +78,15 @@ pub struct Acrylic {
 impl Drop for Acrylic {
     fn drop(&mut self) {
         self.effects_notification.take();
+        self.transition_state.lock().unwrap().cancel();
+        self.transition.get_mut().take();
     }
 }
 
 impl Acrylic {
     #[cfg(test)]
     pub(super) fn has_host_backdrop(&self) -> bool {
-        self.host_backdrop.borrow().is_some()
+        self.host_backdrop.borrow().upgrade().is_some()
     }
 
     pub fn new_with_opacity(hwnd: HWND, initial_opacity: f32) -> Result<Self> {
@@ -109,16 +117,7 @@ impl Acrylic {
         let backdrop = compositor.CreateSpriteVisual()?;
         backdrop.SetRelativeSizeAdjustment(Vector2 { x: 1.0, y: 1.0 })?;
         backdrop.SetBrush(&compositor.CreateColorBrush()?)?;
-        let tint = compositor.CreateSpriteVisual()?;
-        tint.SetRelativeSizeAdjustment(Vector2 { x: 1.0, y: 1.0 })?;
-        tint.SetBrush(&compositor.CreateColorBrushWithColor(Color {
-            A: 120,
-            R: 24,
-            G: 27,
-            B: 32,
-        })?)?;
         root.Children()?.InsertAtBottom(&backdrop)?;
-        root.Children()?.InsertAtTop(&tint)?;
         target.SetRoot(&root)?;
         let ui_settings = windows::UI::ViewManagement::UISettings::new().ok();
         let window = hwnd.0 as usize;
@@ -151,7 +150,7 @@ impl Acrylic {
             effects_queries: std::cell::Cell::new(0),
             disable_backdrop: crate::pane::render_debug::disable_backdrop(),
             material_brush: RefCell::new(None),
-            host_backdrop: RefCell::new(None),
+            host_backdrop: RefCell::new(Weak::new()),
             #[cfg(test)]
             unavailable_backdrops: std::cell::Cell::new((false, false)),
             #[cfg(test)]
@@ -160,9 +159,10 @@ impl Acrylic {
             target,
             root,
             backdrop,
-            tint,
             transition: RefCell::new(None),
-            transition_generation: std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0)),
+            transition_state: Arc::default(),
+            #[cfg(test)]
+            fail_brush_installs: std::cell::Cell::new(0),
             target_brush: RefCell::new(None),
             #[cfg(test)]
             animations_override: std::cell::Cell::new(Some(false)),
@@ -173,6 +173,7 @@ impl Acrylic {
     }
 
     pub fn round_corners(&mut self, width: u32, height: u32, radius: f32) -> Result<()> {
+        let radius = radius.clamp(0.0, (width as f32 * 0.5).min(height as f32 * 0.5));
         let bounds = (width, height, radius);
         if self
             .rounded_clip
@@ -241,11 +242,11 @@ impl Acrylic {
         // Content can share this tree; switching to a plain background must
         // hide only the material, never the application's content visual.
         self.backdrop.SetIsVisible(visible)?;
-        self.tint.SetIsVisible(visible)?;
         if !visible {
             self.clear_transition()?;
+            self.backdrop.SetBrush(None::<&windows::UI::Composition::CompositionBrush>)?;
+            self.target_brush.borrow_mut().take();
             self.material_initialized.set(false);
-            self.host_backdrop.borrow_mut().take();
         }
         Ok(())
     }
@@ -292,7 +293,8 @@ impl Acrylic {
         let animation = self.runtime.compositor.CreateScalarKeyFrameAnimation()?;
         animation.InsertKeyFrame(0.0, 0.0)?;
         // Cubic ease-out approximation (fast-out, smooth settle) without extra easing COM handles.
-        animation.InsertKeyFrame(0.45, 0.83)?;
+        let (time, opacity) = luciddesk_window::controls::motion::WINDOW_FADE_MIDPOINT;
+        animation.InsertKeyFrame(time, opacity)?;
         animation.InsertKeyFrame(1.0, 1.0)?;
         animation.SetDuration(windows::Foundation::TimeSpan {
             Duration: (super::animation::SETTINGS_DURATION.as_nanos() / 100) as i64,

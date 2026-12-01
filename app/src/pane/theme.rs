@@ -466,22 +466,20 @@ mod tests {
     }
 }
 
+pub(super) fn mica_fallback_channel(backdrop: luciddesk_core::Backdrop, dark: bool) -> Option<u8> {
+    use luciddesk_core::Backdrop;
+    match (backdrop.base(), dark) {
+        (Backdrop::Mica | Backdrop::MicaAlt, true) => Some(32),
+        (Backdrop::Mica, false) => Some(243),
+        (Backdrop::MicaAlt, false) => Some(232),
+        _ => None,
+    }
+}
+
 pub(super) fn mica_fallback(
     backdrop: luciddesk_core::Backdrop,
     dark: bool,
 ) -> Option<windows_canvas::ColorF> {
-    use luciddesk_core::Backdrop;
-    if !matches!(backdrop.base(), Backdrop::Mica | Backdrop::MicaAlt) {
-        return None;
-    }
-    // Runtime controller fallback values differ from the XAML BaseAlt resource.
-    let channel = if dark {
-        32
-    } else if backdrop.base() == Backdrop::MicaAlt {
-        232
-    } else {
-        243
-    };
-    let c = channel as f32 / 255.0;
+    let c = f32::from(mica_fallback_channel(backdrop, dark)?) / 255.0;
     Some(windows_canvas::ColorF::new(c, c, c, 1.0))
 }

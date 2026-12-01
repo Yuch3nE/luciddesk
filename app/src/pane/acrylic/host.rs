@@ -40,7 +40,7 @@ fn legacy_setter() -> Result<SetAttribute> {
 }
 
 pub(super) struct HostBackdrop {
-    hwnd: HWND,
+    hwnd: usize,
     legacy: Option<SetAttribute>,
 }
 
@@ -49,7 +49,7 @@ impl HostBackdrop {
         match unsafe { set_attribute(hwnd, DWMWA_USE_HOSTBACKDROPBRUSH, &1i32) } {
             Ok(()) => {
                 crate::pane::render_debug::render_trace(format_args!("hwnd={hwnd:?} host_backdrop=public"));
-                Ok(Self { hwnd, legacy: None })
+                Ok(Self { hwnd: hwnd.0 as usize, legacy: None })
             }
             Err(error) if matches!(error.code(), E_INVALIDARG | E_NOTIMPL) => {
                 Self::enable_legacy(hwnd, legacy_setter()?)
@@ -60,7 +60,7 @@ impl HostBackdrop {
 
     fn enable_legacy(hwnd: HWND, set: SetAttribute) -> Result<Self> {
         let policy = Self {
-            hwnd,
+            hwnd: hwnd.0 as usize,
             legacy: Some(set),
         };
         if policy.set_legacy(5) {
@@ -84,15 +84,17 @@ impl HostBackdrop {
             data: std::ptr::from_ref(&policy),
             size: size_of::<AccentPolicy>(),
         };
-        unsafe { self.legacy.unwrap()(self.hwnd.0, std::ptr::from_ref(&data)) != 0 }
+        unsafe { self.legacy.unwrap()(self.hwnd as _, std::ptr::from_ref(&data)) != 0 }
     }
 }
 
 impl Drop for HostBackdrop {
     fn drop(&mut self) {
         if self.legacy.is_some() {
-            // A hidden material must not leave whole-window accent rendering behind.
             let _ = self.set_legacy(0);
+        } else {
+            let hwnd = HWND(self.hwnd as _);
+            let _ = unsafe { set_attribute(hwnd, DWMWA_USE_HOSTBACKDROPBRUSH, &0i32) };
         }
     }
 }

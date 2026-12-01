@@ -956,12 +956,21 @@ where
                             surface
                                 .theme(windows::Win32::Foundation::HWND(hwnd), model.borrow().dark);
                             {
-                                surface.material(
+                                let (backdrop, preview) = {
+                                    let model = model.borrow();
+                                    (model.backdrop, model.material_preview == Some(model.backdrop))
+                                };
+                                surface.set_material(
                                     windows::Win32::Foundation::HWND(hwnd),
-                                    model.borrow().backdrop,
+                                    backdrop,
+                                    preview,
                                 )?;
+                                let mut model = model.borrow_mut();
+                                if model.material_preview == Some(backdrop) {
+                                    model.material_preview = None;
+                                }
+                                model.native_material = surface.native;
                             }
-                            model.borrow_mut().native_material = surface.native;
                             let Some(target) =
                                 surface.try_begin_frame(r.right as u32, r.bottom as u32)?
                             else {

@@ -918,6 +918,7 @@ mod tests {
             pressed_button: None,
             backdrop: luciddesk_core::Backdrop::Acrylic,
             native_material: false,
+            material_preview: None,
             title: "测试".into(),
             items: vec![super::super::Item {
                 details: Default::default(),
@@ -1038,6 +1039,7 @@ mod tests {
             pressed_button: None,
             backdrop: luciddesk_core::Backdrop::Acrylic,
             native_material: false,
+            material_preview: None,
             title: "测试".into(),
             items: vec![super::super::Item {
                 details: Default::default(),

@@ -395,6 +395,7 @@ fn sample_model() -> GroupModel {
         focused: true,
         backdrop: luciddesk_core::Backdrop::Acrylic,
         native_material: true,
+        material_preview: None,
         items: vec![Item {
             details: Default::default(),
             identity: ShellIdentity::Namespace {

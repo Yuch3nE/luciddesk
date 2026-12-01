@@ -192,13 +192,8 @@ pub(super) fn acrylic_palette(dark: bool) -> (Color, Color) {
 }
 
 pub(super) fn fallback_color(material: luciddesk_core::Backdrop, dark: bool) -> Color {
-    let channel = if material.base() == luciddesk_core::Backdrop::Acrylic {
-        if dark { 44 } else { 249 }
-    } else if dark {
-        32
-    } else {
-        243
-    };
+    let channel = super::super::theme::mica_fallback_channel(material, dark)
+        .unwrap_or(if dark { 44 } else { 249 });
     Color {
         A: 255,
         R: channel,
@@ -239,22 +234,27 @@ pub(super) fn update_colors(
     animate: bool,
 ) -> Result<()> {
     let effect: windows::UI::Composition::CompositionEffectBrush = brush.cast()?;
+    let property = HSTRING::from("Color");
     for (name, color) in [("Luminosity", luminosity), ("Tint", tint)] {
         let source: windows::UI::Composition::CompositionColorBrush =
             effect.GetSourceParameter(&HSTRING::from(name))?.cast()?;
-        let before = source.Color()?;
-        if before != color {
+        if !animate {
+            source.StopAnimation(&property)?;
             source.SetColor(color)?;
-            if animate {
-                let animation = source.Compositor()?.CreateColorKeyFrameAnimation()?;
-                animation.InsertKeyFrame(0.0, before)?;
-                animation.InsertKeyFrame(1.0, color)?;
-                animation.SetDuration(super::transition::DURATION)?;
-                source.StartAnimation(&HSTRING::from("Color"), &animation)?;
-            } else {
-                source.StopAnimation(&HSTRING::from("Color"))?;
-            }
+            continue;
         }
+        let before = source.Color()?;
+        if before == color {
+            continue;
+        }
+        let compositor = source.Compositor()?;
+        let animation = compositor.CreateColorKeyFrameAnimation()?;
+        animation.InsertKeyFrame(0.0, before)?;
+        let easing = super::transition::ease_out(&compositor)?;
+        animation.InsertKeyFrameWithEasingFunction(1.0, color, &easing)?;
+        animation.SetDuration(super::transition::DURATION)?;
+        source.SetColor(color)?;
+        source.StartAnimation(&property, &animation)?;
     }
     Ok(())
 }

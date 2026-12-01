@@ -303,8 +303,12 @@ impl Surface {
     }
 
     pub fn material(&mut self, hwnd: HWND, material: Backdrop) -> Result<()> {
+        self.set_material(hwnd, material, false)
+    }
+
+    pub(super) fn set_material(&mut self, hwnd: HWND, material: Backdrop, preview: bool) -> Result<()> {
         let effects_enabled = self.acrylic.as_ref().is_none_or(|acrylic| acrylic.effects_enabled());
-        if self.material == Some(material) && self.effects_enabled == Some(effects_enabled) {
+        if !preview && self.material == Some(material) && self.effects_enabled == Some(effects_enabled) {
             return Ok(());
         }
         // Cache only a completed application. Errors reach the window's bounded
@@ -321,7 +325,7 @@ impl Surface {
                 self.acrylic =
                     Some(super::acrylic::Acrylic::new_with_opacity(hwnd, self.opacity.get())?);
             }
-            self.acrylic.as_ref().unwrap().material(material, self.dark)?;
+            self.acrylic.as_ref().unwrap().set_material(material, self.dark, preview)?;
             self.native = true;
         } else if let Some(acrylic) = &self.acrylic {
             acrylic.visible(false)?;
@@ -550,7 +554,14 @@ pub(super) mod animation_tests {
                 surface.acrylic.as_ref().unwrap().set_effects_enabled_for_test(false);
                 surface.material(hwnd, material).unwrap();
                 let acrylic = surface.acrylic.as_ref().unwrap();
-                acrylic.assert_solid_color(if material == Backdrop::Acrylic { if dark { 0x2c2c2c } else { 0xf9f9f9 } } else if dark { 0x202020 } else { 0xf3f3f3 }, 1.0);
+                let color = match (material, dark) {
+                    (Backdrop::Acrylic, true) => 0x2c2c2c,
+                    (Backdrop::Acrylic, false) => 0xf9f9f9,
+                    (Backdrop::MicaAlt, false) => 0xe8e8e8,
+                    (_, true) => 0x202020,
+                    (_, false) => 0xf3f3f3,
+                };
+                acrylic.assert_solid_color(color, 1.0);
                 acrylic.assert_content_visible(false);
                 acrylic.set_effects_enabled_for_test(true);
                 surface.material(hwnd, material).unwrap();
