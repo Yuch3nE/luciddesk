@@ -169,19 +169,19 @@ const features = [
     navLabel: pick('备份与更新', 'Backup & updates'),
     title: pick('熟悉的布局，随时找回来', 'Keep the layout that works for you'),
     description: pick(
-      '整理好的桌面不必从头再来。自动与手动备份守护设置和布局，升级时还可在应用内验证签名并一键原位更新。',
-      'Save settings and desktop layouts before experimenting, and stay up to date with locally verified signed in-app updates.'
+      '整理好的桌面不必从头再来。自动与手动备份保留设置和布局，应用内更新会在安装前校验 SHA-256。',
+      'Save settings and desktop layouts before experimenting, and stay up to date with in-app updates verified with SHA-256.'
     ),
     items: en
       ? [
           'Export a manual backup or restore anytime in Backup & restore settings; pre-restore snapshots protect current state.',
           'Automatic backups record changes to settings and layouts without duplicating unchanged snapshots.',
-          'Download and verify signed in-app updates directly in Settings → About across Installer, ZIP, and Portable builds.',
+          'Download and verify updates directly in Settings → About across Installer, ZIP, and Portable builds.',
         ]
       : [
           '在「备份与恢复」中随时导出或恢复快照，恢复前自动保存当前状态，变更冲突时自动取消以防误覆盖。',
           '自动备份按需记录设置与布局变化，未变动时不重复占用空间。',
-          '支持签名应用内更新：安装版、普通 ZIP 与便携版均可在「设置 → 关于」本地验签后原位升级。',
+          '支持应用内更新：安装版、普通 ZIP 与便携版均可在「设置 → 关于」本地校验后原位升级。',
         ],
     example: pick('尝试新的桌面布局或升级前保存一份备份，随时一键回到熟悉的工作区。', 'Export a backup before trying a new layout so you can return to your familiar setup anytime.'),
     note: pick('备份包含设置、布局和收纳关系，不包含真实文件内容。', 'Backups contain settings, layouts, and organization references, not the contents of your files.'),

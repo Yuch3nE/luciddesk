@@ -47,7 +47,6 @@ windows-registry = "=0.100.0"
 fluent-bundle = "0.16"
 flate2 = { version = "1.1.11", default-features = false, features = ["zlib-rs"] }
 unic-langid = "0.9"
-base64 = "0.23.1"
 ring = "0.17.14"
 zip = { version = "9.5.1", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 

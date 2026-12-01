@@ -1,6 +1,6 @@
 use crate::{
     Result, handoff::Stage, http,
-    signed::{self, Asset},
+    assets::{self, Asset},
 };
 use ring::digest;
 use std::{
@@ -12,15 +12,15 @@ use std::{
 
 pub fn fetch(version: &str, kind: &str, destination: &Path, canceled: &impl Fn() -> bool,
     mut progress: impl FnMut(Stage)) -> Result<File> {
-    let (base, asset) = signed::find_asset(version, kind, canceled)?
-        .ok_or("Missing signed update feed. Use the release page to update manually.")?;
+    let (path, asset) = assets::find_asset(version, kind, canceled)?
+        .ok_or("Missing official release. Use the release page to update manually.")?;
     {
         let mut file = File::create_new(destination)?;
         let mut percent = 0;
         progress(Stage::Downloading(percent));
         if !http::download(
             "github.com",
-            &format!("{base}/{}", asset.name),
+            &path,
             canceled,
             asset.size,
             &mut file,
@@ -71,10 +71,9 @@ fn verified_file(destination: &Path, asset: &Asset, canceled: &impl Fn() -> bool
 #[cfg(test)]
 mod tests {
     use super::*;
-    use base64::{Engine, engine::general_purpose::STANDARD};
-    use signed::{asset, find_asset_with};
+    use assets::find_asset_with;
     #[test]
-    #[ignore = "Downloads and verifies production release assets; requires a configured public key and published signed release"]
+    #[ignore = "Downloads and verifies production release assets; requires network access to GitHub Releases"]
     fn live_release_packages_verify() {
         let version = std::env::var("LUCIDDESK_TEST_RELEASE")
             .unwrap_or_else(|_| env!("CARGO_PKG_VERSION").to_owned());
@@ -100,52 +99,108 @@ mod tests {
         }
     }
 
-    #[test]
-    fn reads_release_signer_output_and_rejects_tampering() {
-        let dir = tempfile::tempdir().unwrap();
-        let script =
-            Path::new(env!("CARGO_MANIFEST_DIR")).join("../tools/validation/test-self-update.ps1");
-        let status = std::process::Command::new("pwsh")
-            .args(["-NoProfile", "-File"])
-            .arg(script)
-            .arg(dir.path())
-            .status()
-            .unwrap();
-        assert!(status.success());
-        let feed = std::fs::read(dir.path().join("update.json")).unwrap();
-        let key = std::fs::read_to_string(dir.path().join("public.hex")).unwrap();
-        assert!(
-            find_asset_with("99.0.1", "green", &key, |_| Ok(None))
-                .unwrap()
-                .is_none()
-        );
-        let (base, _) = find_asset_with("99.0.1", "green", &key, |path| {
-            Ok((!path.contains("/v99.0.1/")).then(|| feed.clone()))
-        })
-        .unwrap()
-        .unwrap();
-        assert!(base.ends_with("/99.0.1"));
-        assert!(find_asset_with("99.0.1", "msix", &key, |_| Ok(Some(feed.clone()))).is_err());
-        for (kind, suffix) in [
-            ("installed", "setup.exe"),
-            ("green", "120000.zip"),
-            ("portable", "portable.zip"),
-        ] {
-            let package = asset(&feed, &key, "99.0.1", kind).unwrap();
-            assert!(package.name.ends_with(suffix));
-            assert_eq!(package.size, 3);
+    const VERSION: &str = "99.0.1";
+    const GREEN: &str = "LucidDesk-99.0.1-abcdef0-windows-x64-20260101-120000-000.zip";
+    const PORTABLE: &str = "LucidDesk-99.0.1-windows-x64-portable.zip";
+    const EXE: &str = "LucidDesk-99.0.1-windows-x64-setup.exe";
+    const HASH: &str = "039058c6f2c0cb492c533b0a4d14ef77cc0f78abccced5287d84a1a2011cfb81";
+
+    fn release_with_assets(tag: &str) -> serde_json::Value {
+        let mut assets = Vec::new();
+        for name in [GREEN, PORTABLE, EXE] {
+            assets.push(serde_json::json!({
+                "name": name, "size": 3, "state": "uploaded", "digest": format!("sha256:{HASH}")
+            }));
+            assets.push(serde_json::json!({
+                "name": format!("{name}.sha256"), "size": 106, "state": "uploaded"
+            }));
         }
-        let green = asset(&feed, &key, "99.0.1", "green").unwrap();
-        let archive = dir.path().join(&green.name);
+        serde_json::json!({
+            "tag_name": tag, "draft": false, "prerelease": false, "assets": assets
+        })
+    }
+
+    fn with_response(
+        release: &serde_json::Value,
+        hash_file: Option<&str>,
+    ) -> std::result::Result<Option<(String, Asset)>, String> {
+        find_asset_with(VERSION, "green", |host, _| {
+            Ok(if host == "api.github.com" {
+                Some(serde_json::to_vec(release).unwrap())
+            } else {
+                hash_file.map(|text| text.as_bytes().to_vec())
+            })
+        })
+    }
+
+    #[test]
+    fn finds_versioned_asset_and_checksum_for_each_distribution() {
+        for (kind, name) in [("green", GREEN), ("portable", PORTABLE), ("installed", EXE)] {
+            let (path, asset) = find_asset_with(VERSION, kind, |host, path| {
+                match host {
+                    "api.github.com" if path.ends_with("/v99.0.1") => Ok(None),
+                    "api.github.com" => {
+                        assert_eq!(path, "/repos/Yuch3nE/luciddesk/releases/tags/99.0.1");
+                        Ok(Some(serde_json::to_vec(&release_with_assets(VERSION)).unwrap()))
+                    }
+                    "github.com" => {
+                        assert_eq!(path, format!("/Yuch3nE/luciddesk/releases/download/99.0.1/{name}.sha256"));
+                        Ok(Some(format!("{} *{name}\r\n", HASH.to_uppercase()).into_bytes()))
+                    }
+                    _ => panic!("Unexpected HTTP host"),
+                }
+            }).unwrap().unwrap();
+            assert_eq!(path, format!("/Yuch3nE/luciddesk/releases/download/99.0.1/{name}"));
+            assert_eq!(asset.size, 3);
+            assert_eq!(asset.sha256, HASH);
+        }
+        assert!(find_asset_with(VERSION, "green", |_, _| Ok(None)).unwrap().is_none());
+        assert!(find_asset_with("../99.0.1", "green", |_, _| panic!("Invalid URL was requested")).is_err());
+    }
+
+    #[test]
+    fn rejects_incomplete_wrong_release_and_mismatched_checksums() {
+        let checksum = format!("{HASH}  {GREEN}");
+        let release = release_with_assets("v99.0.1");
+        assert!(with_response(&release, None).is_err());
+        for invalid in [
+            format!("{HASH}  {EXE}"),
+            format!("abc  {GREEN}"),
+            format!("{checksum}\n{checksum}"),
+            format!("{}  {GREEN}", "f".repeat(64)),
+        ] {
+            assert!(with_response(&release, Some(&invalid)).is_err());
+        }
+        let mut updated = release.clone();
+        updated["assets"][0].as_object_mut().unwrap().remove("digest");
+        assert!(with_response(&updated, Some(&checksum)).unwrap().is_some());
+        updated["assets"][0]["size"] = serde_json::json!(u64::MAX);
+        assert!(with_response(&updated, Some(&checksum)).is_err());
+        let mut invalid = release.clone();
+        invalid["assets"][1]["state"] = "new".into();
+        assert!(with_response(&invalid, Some(&checksum)).is_err());
+        let mut invalid = release.clone();
+        let duplicate = invalid["assets"][0].clone();
+        invalid["assets"].as_array_mut().unwrap().push(duplicate);
+        assert!(with_response(&invalid, Some(&checksum)).is_err());
+        for (field, value) in [("prerelease", true.into()), ("draft", true.into()), ("tag_name", "v99.0.2".into())] {
+            let mut invalid = release.clone();
+            invalid[field] = value;
+            assert!(with_response(&invalid, Some(&checksum)).is_err());
+        }
+    }
+
+    #[test]
+    fn verified_file_rejects_changes_and_holds_a_read_only_share() {
+        let dir = tempfile::tempdir().unwrap();
+        let archive = dir.path().join(GREEN);
+        std::fs::write(&archive, [1, 2, 3]).unwrap();
+        let (_, green) = with_response(&release_with_assets("v99.0.1"), Some(&format!("{HASH}  {GREEN}")))
+            .unwrap().unwrap();
         let verified = verified_file(&archive, &green, &|| false).unwrap();
         assert!(std::fs::write(&archive, [4, 5, 6]).is_err());
         drop(verified);
         std::fs::write(&archive, [4, 5, 6]).unwrap();
         assert!(verified_file(&archive, &green, &|| false).is_err());
-        assert!(asset(&feed, &key, "99.0.2", "green").is_err());
-        let mut changed: serde_json::Value = serde_json::from_slice(&feed).unwrap();
-        changed["payload"] = STANDARD.encode(b"{}").into();
-        let changed = serde_json::to_vec(&changed).unwrap();
-        assert!(find_asset_with("99.0.1", "green", &key, |_| Ok(Some(changed.clone()))).is_err());
     }
 }

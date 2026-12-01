@@ -59,14 +59,9 @@ def main():
     assert run["head_repository"]["full_name"] == os.environ["GH_REPO"]
     release = json.loads(gh("api", f"repos/{{owner}}/{{repo}}/releases/tags/{tag}"))
     assert not release["draft"], "Expected a published release"
+    if any(asset["name"] == "update.json" for asset in release["assets"]):
+        raise ValueError("Refreshing these packages would invalidate a legacy signed update manifest")
     files = verify_packages(Path("artifacts"), tag, sha)
-    feed = Path("update.json")
-    subprocess.run(["pwsh", "-NoProfile", "-File", str(Path(__file__).with_name("sign-update.ps1")),
-                    "artifacts", tag, str(feed)], check=True)
-    if feed.is_file():
-        files.append(feed)
-    elif any(asset["name"] == feed.name for asset in release["assets"]):
-        raise ValueError("Refreshing signed assets requires the release signing key")
     # Replace matching names first; remove obsolete packages only after upload verification.
     gh("release", "upload", tag, *(str(path) for path in files), "--clobber")
     # A refresh may target an older release than the workspace checkout.

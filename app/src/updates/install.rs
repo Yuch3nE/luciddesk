@@ -149,13 +149,6 @@ pub(crate) fn cleanup_after_start() {
 }
 
 pub(super) fn kind() -> Option<&'static str> {
-    let key = super::signed::MODULUS;
-    if key.len() < 512
-        || !key.len().is_multiple_of(2)
-        || !key.bytes().all(|c| c.is_ascii_hexdigit())
-    {
-        return None;
-    }
     let dir = std::env::current_exe()
         .ok()
         .and_then(|exe| exe.parent().map(PathBuf::from))?;

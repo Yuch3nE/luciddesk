@@ -2,9 +2,16 @@
 
 [简体中文](CHANGELOG.md) · English
 
-Current version is **0.28.8**. Features, improvements, and fixes are grouped by release.
+Current version is **0.28.9**. Features, improvements, and fixes are grouped by release.
 
 Exit the app before upgrading a portable installation and keep its `data` folder. See the [portable guide](docs/portable.md) (Chinese).
+
+## 0.28.9 · 2026-12-02
+
+### In-app updates
+
+- EXE, standard ZIP, and portable ZIP builds can now download updates from **Settings → About**. LucidDesk downloads the matching package from the official GitHub release, checks it against the published SHA-256 file, and waits for your confirmation before installing and restarting.
+- To upgrade from 0.28.8 or earlier, download the matching package from the release page once. After installing 0.28.9, you can download future updates in the app.
 
 ## 0.28.8 · 2026-12-02
 

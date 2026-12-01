@@ -1,11 +1,11 @@
 //! Background release checks and user-initiated package updates.
+mod assets;
 mod http;
 mod handoff;
 mod install;
 pub(crate) mod dialog;
 mod distribution;
 pub(crate) mod probe;
-mod signed;
 use crate::i18n;
 use semver::Version;
 use serde::Deserialize;
@@ -105,11 +105,11 @@ enum InstallAvailability {
 }
 
 impl InstallAvailability {
-    fn from_signed_check<T>(result: signed::Result<Option<T>>) -> Self {
+    fn from_asset_check<T>(result: Result<Option<T>, String>) -> Self {
         match result {
             Ok(Some(_)) => Self::Ready,
             Ok(None) => Self::Manual,
-            Err(error) => Self::Failed(error.to_string()),
+            Err(error) => Self::Failed(error),
         }
     }
 }
@@ -357,7 +357,7 @@ impl Controller {
                     install: if retry {
                         InstallAvailability::Ready
                     } else {
-                        InstallAvailability::Failed("模拟签名清单校验失败".into())
+                        InstallAvailability::Failed("模拟更新包校验失败".into())
                     },
                 }))
             });
@@ -382,7 +382,7 @@ impl Controller {
             };
             Ok(version.map(|version| {
                 let install = install::kind().map_or(InstallAvailability::Manual, |kind| {
-                    InstallAvailability::from_signed_check(signed::find_asset(
+                    InstallAvailability::from_asset_check(assets::find_asset(
                         &version, kind, &canceled,
                     ))
                 });
@@ -700,14 +700,14 @@ mod tests {
     }
 
     #[test]
-    fn failed_signed_manifest_keeps_manual_download_and_reports_the_error() {
+    fn failed_asset_check_keeps_manual_download_and_reports_the_error() {
         let mut controller = Controller::default();
         completed(
             &mut controller,
             Ok(Some(AvailableRelease {
                 version: "99.1.2".into(),
-                install: InstallAvailability::from_signed_check::<()>(Err(
-                    "invalid signature".into()
+                install: InstallAvailability::from_asset_check::<()>(Err(
+                    "invalid checksum".into()
                 )),
             })),
             false,
@@ -715,21 +715,21 @@ mod tests {
         controller.poll();
         assert_eq!(controller.available_version(), Some("99.1.2"));
         assert!(!controller.can_install());
-        assert!(controller.status().contains("invalid signature"));
+        assert!(controller.status().contains("invalid checksum"));
         assert!(controller.check_needs_retry());
         assert!(matches!(
-            InstallAvailability::from_signed_check::<()>(Ok(None)),
+            InstallAvailability::from_asset_check::<()>(Ok(None)),
             InstallAvailability::Manual
         ));
     }
 
     #[test]
-    fn automatic_manifest_failure_keeps_the_new_version_and_retries() {
+    fn automatic_asset_check_failure_keeps_the_new_version_and_retries() {
         let now = Instant::now();
         let mut controller = Controller::with_available_version("99.1.1");
         completed(&mut controller, Ok(Some(AvailableRelease {
             version: "99.1.2".into(),
-            install: InstallAvailability::Failed("invalid signature".into()),
+            install: InstallAvailability::Failed("invalid checksum".into()),
         })), true);
         controller.maintain(true, now);
 

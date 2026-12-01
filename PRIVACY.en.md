@@ -1,4 +1,4 @@
-<!-- release-doc-version: 0.28.8 -->
+<!-- release-doc-version: 0.28.9 -->
 
 # LucidDesk Privacy Policy
 
@@ -28,7 +28,7 @@ To provide its features, the app reads or stores the following information on yo
 
 ## 2. Network access and third-party tools
 
-- **Software updates:** **Automatically check for updates** is on by default and can be turned off anytime in **Settings → About**. When enabled, LucidDesk checks shortly after startup and once an hour thereafter. You can also click **Check for updates**. Checks read `version.json` from the latest official GitHub release over HTTPS (falling back to the GitHub Releases API if that file is missing), sending a `User-Agent` containing the app name and version. No settings, layouts, search terms, or personal files are sent, and versions are compared locally. Selecting **View update** fetches release notes for that version from GitHub. When you click **Download update**, LucidDesk downloads the signed manifest and matching package from GitHub over HTTPS, verifies the signature locally, and asks for confirmation before closing, installing, and restarting.
+- **Software updates:** **Automatically check for updates** is on by default and can be turned off anytime in **Settings → About**. When enabled, LucidDesk checks shortly after startup and once an hour thereafter. You can also click **Check for updates**. Checks read `version.json` from the latest official GitHub release over HTTPS and fall back to the GitHub Releases API if that file is missing. When a new version is available, LucidDesk looks up the matching package and its SHA-256 checksum file. Requests use a `User-Agent` containing the app name and version. No settings, layouts, search terms, or personal files are sent, and versions are compared locally. Selecting **View update** fetches release notes for that version from GitHub. **Download update** downloads the matching package over HTTPS, checks its SHA-256 locally, and asks for confirmation before closing, installing, and restarting.
 - **External links:** Clicking **Open update page** or other web links opens your default browser, which is governed by that website’s and your browser’s privacy settings. See the [GitHub Privacy Statement](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement) for how GitHub processes web requests.
 - **Search and preview tools:** When you enable Everything search or PowerToys Peek / QuickLook preview, LucidDesk sends your search query or selected file path to that local tool, which handles it under its own settings. Windows File Explorer, third-party context-menu extensions, network shares, and cloud-synced folders are likewise governed by their own policies. Installs or updates via Microsoft Store are subject to the [Microsoft Privacy Statement](https://privacy.microsoft.com/privacystatement).
 

@@ -4,8 +4,6 @@ on:
     tags: ['**']
     branches: ['codex/ci-compare-*']
   workflow_dispatch:
-env:
-  UPDATE_RSA_MODULUS: ${{ vars.UPDATE_RSA_MODULUS }}
 permissions:
   contents: read
 concurrency:
@@ -87,7 +85,7 @@ jobs:
         run: ./tools/windows-bindings/fetch-metadata.ps1
       - name: Verify generated Windows bindings
         run: cargo run --manifest-path tools/windows-bindings/Cargo.toml --locked --offline -- --check
-      - name: Test signed updates and ZIP recovery offline
+      - name: Test update checksums and ZIP recovery offline
         shell: pwsh
         run: cargo test -p luciddesk --bin updater --locked --offline
       - name: Test app rules and WARP emoji rendering
@@ -236,7 +234,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           RELEASE_TAG: ${{ github.ref_name }}
-          UPDATE_PRIVATE_KEY: ${{ secrets.UPDATE_PRIVATE_KEY }}
         run: |
           set -euo pipefail
             gh api --paginate --slurp "repos/$GH_REPO/releases" > releases.json
@@ -244,12 +241,16 @@ jobs:
           mapfile -d '' archives < <(find artifacts -type f \( -name '*.zip' -o -name '*-setup.exe' \) -print0)
           mapfile -d '' checksums < <(find artifacts -type f -name '*.sha256' -print0)
           [[ ${#archives[@]} -eq 3 && ${#checksums[@]} -eq 3 ]]
-          for checksum in "${checksums[@]}"; do
-            (cd "$(dirname "$checksum")" && sha256sum -c "$(basename "$checksum")")
+          for archive in "${archives[@]}"; do
+            checksum="$archive.sha256"
+            mapfile -t entries < "$checksum"
+            [[ ${#entries[@]} -eq 1 ]]
+            read -r declared_hash declared_file <<< "${entries[0]%$'\r'}"
+            declared_file="${declared_file#\*}"
+            [[ "$declared_hash" =~ ^[[:xdigit:]]{64}$ && "$declared_file" == "$(basename "$archive")" ]]
+            (cd "$(dirname "$archive")" && printf '%s  %s\n' "$declared_hash" "$declared_file" | sha256sum --strict -c -)
           done
           jq -e --arg version "${RELEASE_TAG#v}" '.version == $version' version.json >/dev/null
-          pwsh -NoProfile -File tools/release/sign-update.ps1 artifacts "$RELEASE_TAG" update.json
-          if [[ -f update.json ]]; then archives+=(update.json); fi
           if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
             gh release edit "$RELEASE_TAG" --notes-file release-notes.md
             gh release upload "$RELEASE_TAG" "${archives[@]}" "${checksums[@]}" --clobber

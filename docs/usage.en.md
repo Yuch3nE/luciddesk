@@ -1,4 +1,4 @@
-<!-- manual-version: 0.28.8 -->
+<!-- manual-version: 0.28.9 -->
 
 # LucidDesk User Manual
 
@@ -8,7 +8,7 @@ Start with your first panel, then look up any task you need below.
 
 ## Start in five minutes
 
-For LucidDesk 0.28.8. Requires **Windows 10 1809 (build 17763), x64, or later**. Mica and Mica Alt require Windows 11.
+For LucidDesk 0.28.9. Requires **Windows 10 1809 (build 17763), x64, or later**. Mica and Mica Alt require Windows 11.
 
 1. Install or fully extract LucidDesk and launch it. Find its tray icon near the Windows clock (expand hidden icons if needed).
 2. Right-click the tray icon and choose **New panel**.
@@ -160,7 +160,7 @@ Under **Settings → Backup & restore → Advanced options**, you can open the c
 
 ### Update LucidDesk
 
-Save or export a backup in **Backup & restore** before updating. When a signed update is available, select **View update** in **Settings → About** to see the version and release notes. Choose **Download update** to see progress through download, verification, and extraction. You can cancel before installation or retry a failed download. When verification finishes, choose **Install and restart** to update in place. This applies to EXE, standard ZIP, and portable ZIP builds. Automatic checks run shortly after startup and once an hour thereafter by default, and can be disabled anytime.
+Save or export a backup in **Backup & restore** before updating. When an update is available, select **View update** in **Settings → About** to see the version and release notes. Choose **Download update** to see progress through download, verification, and extraction. You can cancel before installation or retry a failed download. When the SHA-256 check finishes, choose **Install and restart** to update in place. This applies to EXE, standard ZIP, and portable ZIP builds. Automatic checks run shortly after startup and once an hour thereafter by default, and can be disabled anytime.
 
 For manual updates, choose **Exit LucidDesk** from the tray first and use the same package format. Keep the `data` folder and extensionless `portable` marker when replacing portable files. See [installation and updates](installer.md) for details.
 

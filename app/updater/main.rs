@@ -1,5 +1,7 @@
 #![windows_subsystem = "windows"]
 
+#[path = "../src/updates/assets.rs"]
+mod assets;
 #[path = "../src/updates/distribution.rs"]
 mod distribution;
 #[path = "../src/updates/handoff.rs"]
@@ -11,8 +13,6 @@ mod platform;
 #[path = "../src/updates/probe.rs"]
 mod probe;
 mod release;
-#[path = "../src/updates/signed.rs"]
-mod signed;
 
 use semver::Version;
 use handoff::{Appearance, Stage};

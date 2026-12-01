@@ -12,7 +12,7 @@ Desktop panels · Automatic classification · Folder panels · Everything search
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-2EA44F?style=flat-square&labelColor=374151)](LICENSE)
 [![CI status](https://img.shields.io/github/actions/workflow/status/Yuch3nE/luciddesk/build.yml?style=flat-square&label=CI&labelColor=374151)](https://github.com/Yuch3nE/luciddesk/actions/workflows/build.yml)
-[![Version: 0.28.8](https://img.shields.io/badge/Version-0.28.8-8250DF?style=flat-square&labelColor=374151)](CHANGELOG.en.md)
+[![Version: 0.28.9](https://img.shields.io/badge/Version-0.28.9-8250DF?style=flat-square&labelColor=374151)](CHANGELOG.en.md)
 [![Windows: 10 / 11](https://img.shields.io/badge/Windows-10%20%2F%2011-0078D4?style=flat-square&labelColor=374151)](#compatibility)
 [![Arch: x64](https://img.shields.io/badge/Arch-x64-64748B?style=flat-square&labelColor=374151)](docs/portable.md)
 
@@ -28,7 +28,7 @@ LucidDesk is a free, open-source, native desktop organizer for Windows. Group de
 
 [Get started](#getting-started) · [Features](#features) · [Screenshots](#screenshots) · [Upgrading](#upgrading-and-backups) · [FAQ](#troubleshooting)
 
-> **0.28.8** improves service detection for Everything search and Peek and QuickLook previews, updates gauges and throughput charts in the optional system monitor plugin, and adds an MSIX CLI execution alias. See the [changelog](CHANGELOG.en.md#0288--2026-12-02).
+> **0.28.9** supports in-app downloads and checks each update package against the SHA-256 file published with its GitHub release. See the [changelog](CHANGELOG.en.md#0289--2026-12-02).
 
 <a id="getting-started"></a>
 
