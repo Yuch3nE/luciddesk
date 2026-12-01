@@ -223,6 +223,7 @@ ui-not-found-select-its-path-in-settings = { $arg0 }{ "을(를) 찾을 수 없�
 
 # QuickLook 启动后未能连接预览服务
 ui-quicklook-started-but-its-preview-service-is-unavailable = { "QuickLook이 시작되었지만 미리 보기 요청에 응답하지 않습니다. 잠시 후 다시 시도하세요." }
+ui-quicklook-preview-write-timed-out = QuickLook이 시간 내에 미리 보기 요청을 읽지 못했습니다. 다시 시도하세요.
 
 # 预览已取消
 ui-preview-canceled = { "미리 보기 취소됨" }
@@ -559,7 +560,7 @@ ui-everything-did-not-respond-enable-ipc-in-everything-1-4-or-newer = { "Everyth
 ui-everything-search-timed-out-refresh-shortly = { "Everything 검색 시간이 초과되었습니다. 잠시 후 새로 고침하세요." }
 
 # 未找到 Everything，请在设置中选择 Everything.exe
-ui-everything-not-found-select-everything-exe-in-settings = { "Everything을 찾을 수 없습니다. 설정에서 Everything.exe를 선택하세요." }
+ui-everything-not-found-select-everything-exe-in-settings = { "Everything을 찾을 수 없습니다. 설정에서 Everything 실행 파일을 선택하세요." }
 
 # 无法启动 Everything：{e}
 ui-could-not-start-everything = { "Everything 시작 실패: " }{ $e }
@@ -567,7 +568,7 @@ ui-could-not-start-everything = { "Everything 시작 실패: " }{ $e }
 search-program-picker-failed = { "Everything 선택을 완료할 수 없습니다.\u000A\u000A파일 선택 창 오류:\u000A" }{ $error }
 
 # 请选择 Everything.exe
-ui-select-everything-exe = { "Everything.exe 선택" }
+ui-select-everything-exe = { "Everything 실행 파일 선택" }
 
 # 请使用 Ctrl 或 Alt 搭配字母、数字、空格或功能键，避开现有文件操作和系统快捷键。
 ui-use-ctrl-or-alt-with-a-letter-digit-space-or-function-key-avoid-exis = { "Ctrl 또는 Alt와 문자, 숫자, Space, 기능 키를 사용하고 기존 단축키는 피하세요." }
@@ -1506,3 +1507,10 @@ classification-delete-confirm-body = { $position }번 규칙(대상 그룹: ‘{
 classification-deleted = 규칙을 삭제했습니다
 classification-deleted-count = 규칙 { $count }개를 삭제했습니다
 classification-undo = 삭제 실행 취소
+ui-everything-running = Everything이 실행 중입니다
+ui-peek-running = PowerToys Peek가 실행 중입니다
+ui-quicklook-running = QuickLook이 실행 중입니다
+ui-quicklook-store = QuickLook(Microsoft Store)
+ui-detecting-program = 프로그램 검색 중…
+ui-peek-different-resident-path = PowerToys Peek가 다른 경로에서 실행 중입니다. 해당 인스턴스를 종료하거나 설정에서 해당 경로를 선택하세요.
+ui-peek-previous-instance-stopping = 이전 PowerToys Peek 인스턴스가 아직 종료 중입니다. 잠시 후 다시 시도하세요.

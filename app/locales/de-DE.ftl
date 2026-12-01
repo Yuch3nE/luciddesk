@@ -223,6 +223,7 @@ ui-not-found-select-its-path-in-settings = { $arg0 }{ " wurde nicht gefunden. Pr
 
 # QuickLook 启动后未能连接预览服务
 ui-quicklook-started-but-its-preview-service-is-unavailable = { "QuickLook wurde gestartet, der Vorschaudienst antwortet jedoch nicht. Bitte erneut versuchen." }
+ui-quicklook-preview-write-timed-out = QuickLook hat die Vorschauanforderung nicht rechtzeitig gelesen. Versuchen Sie es erneut.
 
 # 预览已取消
 ui-preview-canceled = { "Vorschau abgebrochen" }
@@ -559,7 +560,7 @@ ui-everything-did-not-respond-enable-ipc-in-everything-1-4-or-newer = { "Everyth
 ui-everything-search-timed-out-refresh-shortly = { "Zeitüberschreitung bei der Everything-Suche. Bitte in Kürze aktualisieren." }
 
 # 未找到 Everything，请在设置中选择 Everything.exe
-ui-everything-not-found-select-everything-exe-in-settings = { "Everything wurde nicht gefunden. Everything.exe in den Einstellungen auswählen." }
+ui-everything-not-found-select-everything-exe-in-settings = { "Everything wurde nicht gefunden. Wählen Sie in den Einstellungen eine ausführbare Everything-Datei aus." }
 
 # 无法启动 Everything：{e}
 ui-could-not-start-everything = { "Everything konnte nicht gestartet werden: " }{ $e }
@@ -567,7 +568,7 @@ ui-could-not-start-everything = { "Everything konnte nicht gestartet werden: " }
 search-program-picker-failed = { "Die Auswahl des Everything-Programms konnte nicht abgeschlossen werden.\u000A\u000AFehler bei der Dateiauswahl:\u000A" }{ $error }
 
 # 请选择 Everything.exe
-ui-select-everything-exe = { "Everything.exe auswählen" }
+ui-select-everything-exe = { "Eine ausführbare Everything-Datei auswählen" }
 
 # 请使用 Ctrl 或 Alt 搭配字母、数字、空格或功能键，避开现有文件操作和系统快捷键。
 ui-use-ctrl-or-alt-with-a-letter-digit-space-or-function-key-avoid-exis = { "Strg oder Alt mit Buchstaben, Ziffern, Leertaste oder F-Tasten kombinieren. System- und Dateikürzel vermeiden." }
@@ -1506,3 +1507,10 @@ classification-delete-confirm-body = Regel { $position } für die Zielgruppe „
 classification-deleted = Regel gelöscht
 classification-deleted-count = { $count } Regeln gelöscht
 classification-undo = Löschen rückgängig
+ui-everything-running = Everything wird ausgeführt
+ui-peek-running = PowerToys Peek wird ausgeführt
+ui-quicklook-running = QuickLook wird ausgeführt
+ui-quicklook-store = QuickLook (Microsoft Store)
+ui-detecting-program = Programm wird gesucht…
+ui-peek-different-resident-path = PowerToys Peek wird von einem anderen Pfad ausgeführt. Beenden Sie diese Instanz oder wählen Sie ihren Pfad in den Einstellungen aus.
+ui-peek-previous-instance-stopping = Die vorherige PowerToys Peek-Instanz wird noch beendet. Versuchen Sie es gleich erneut.

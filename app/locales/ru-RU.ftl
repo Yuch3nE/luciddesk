@@ -223,6 +223,7 @@ ui-not-found-select-its-path-in-settings = { "Программа " }{ $arg0 }{ "
 
 # QuickLook 启动后未能连接预览服务
 ui-quicklook-started-but-its-preview-service-is-unavailable = { "QuickLook запущен, но пока не отвечает на запросы предпросмотра. Повторите попытку позже." }
+ui-quicklook-preview-write-timed-out = QuickLook не успел прочитать запрос на предпросмотр. Повторите попытку.
 
 # 预览已取消
 ui-preview-canceled = { "Предпросмотр отменён" }
@@ -559,7 +560,7 @@ ui-everything-did-not-respond-enable-ipc-in-everything-1-4-or-newer = { "Everyth
 ui-everything-search-timed-out-refresh-shortly = { "Превышено время ожидания Everything. Обновите чуть позже." }
 
 # 未找到 Everything，请在设置中选择 Everything.exe
-ui-everything-not-found-select-everything-exe-in-settings = { "Everything не найден. Укажите Everything.exe в настройках." }
+ui-everything-not-found-select-everything-exe-in-settings = { "Everything не найден. Выберите исполняемый файл Everything в настройках." }
 
 # 无法启动 Everything：{e}
 ui-could-not-start-everything = { "Не удалось запустить Everything: " }{ $e }
@@ -567,7 +568,7 @@ ui-could-not-start-everything = { "Не удалось запустить Everyt
 search-program-picker-failed = { "Не удалось завершить выбор программы Everything.\u000A\u000AОшибка окна выбора файла:\u000A" }{ $error }
 
 # 请选择 Everything.exe
-ui-select-everything-exe = { "Выберите Everything.exe" }
+ui-select-everything-exe = { "Выберите исполняемый файл Everything" }
 
 # 请使用 Ctrl 或 Alt 搭配字母、数字、空格或功能键，避开现有文件操作和系统快捷键。
 ui-use-ctrl-or-alt-with-a-letter-digit-space-or-function-key-avoid-exis = { "Используйте Ctrl или Alt с буквой, цифрой, пробелом или F-клавишей. Избегайте занятых сочетаний." }
@@ -1506,3 +1507,10 @@ classification-delete-confirm-body = Удалить правило № { $posi
 classification-deleted = Правило удалено
 classification-deleted-count = Удалено правил: { $count }
 classification-undo = Отменить удаление
+ui-everything-running = Everything запущен
+ui-peek-running = PowerToys Peek запущен
+ui-quicklook-running = QuickLook запущен
+ui-quicklook-store = QuickLook (Microsoft Store)
+ui-detecting-program = Поиск программы…
+ui-peek-different-resident-path = PowerToys Peek запущен из другого пути. Закройте этот экземпляр или выберите его путь в настройках.
+ui-peek-previous-instance-stopping = Предыдущий экземпляр PowerToys Peek ещё завершает работу. Повторите попытку чуть позже.

@@ -1511,3 +1511,6 @@ ui-everything-running = Everything is running
 ui-peek-running = PowerToys Peek is running
 ui-quicklook-running = QuickLook is running
 ui-quicklook-store = QuickLook (Microsoft Store)
+ui-detecting-program = Detecting program…
+ui-peek-different-resident-path = PowerToys Peek is running from a different path. Close that instance or select its path in Settings.
+ui-peek-previous-instance-stopping = The previous PowerToys Peek instance is still stopping. Try again shortly.

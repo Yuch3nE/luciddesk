@@ -223,6 +223,7 @@ ui-not-found-select-its-path-in-settings = { "找不到 " }{ $arg0 }{ "，請在
 
 # QuickLook 启动后未能连接预览服务
 ui-quicklook-started-but-its-preview-service-is-unavailable = { "QuickLook 已啟動，但暫未回應預覽請求，請稍後再試。" }
+ui-quicklook-preview-write-timed-out = QuickLook 未及時讀取預覽請求，請再試一次。
 
 # 预览已取消
 ui-preview-canceled = { "預覽已取消" }
@@ -559,7 +560,7 @@ ui-everything-did-not-respond-enable-ipc-in-everything-1-4-or-newer = { "Everyth
 ui-everything-search-timed-out-refresh-shortly = { "Everything 搜尋逾時，請稍後重新整理。" }
 
 # 未找到 Everything，请在设置中选择 Everything.exe
-ui-everything-not-found-select-everything-exe-in-settings = { "找不到 Everything，請在設定中選擇 Everything.exe。" }
+ui-everything-not-found-select-everything-exe-in-settings = { "找不到 Everything，請在設定中選擇 Everything 的執行檔。" }
 
 # 无法启动 Everything：{e}
 ui-could-not-start-everything = { "無法啟動 Everything：" }{ $e }
@@ -567,7 +568,7 @@ ui-could-not-start-everything = { "無法啟動 Everything：" }{ $e }
 search-program-picker-failed = { "無法完成 Everything 程式的選擇。\u000A\u000A檔案選擇視窗錯誤：\u000A" }{ $error }
 
 # 请选择 Everything.exe
-ui-select-everything-exe = { "請選擇 Everything.exe" }
+ui-select-everything-exe = { "請選擇 Everything 的執行檔" }
 
 # 请使用 Ctrl 或 Alt 搭配字母、数字、空格或功能键，避开现有文件操作和系统快捷键。
 ui-use-ctrl-or-alt-with-a-letter-digit-space-or-function-key-avoid-exis = { "請使用 Ctrl 或 Alt 搭配字母、數字、空白鍵或功能鍵，避開既有快速鍵。" }
@@ -1506,3 +1507,10 @@ classification-delete-confirm-body = 確定刪除第 { $position } 條規則（�
 classification-deleted = 規則已刪除
 classification-deleted-count = 已刪除 { $count } 條規則
 classification-undo = 復原刪除
+ui-everything-running = Everything 正在執行
+ui-peek-running = PowerToys Peek 正在執行
+ui-quicklook-running = QuickLook 正在執行
+ui-quicklook-store = QuickLook（Microsoft Store）
+ui-detecting-program = 正在偵測程式…
+ui-peek-different-resident-path = PowerToys Peek 正從其他路徑執行。請關閉該執行個體，或在設定中選擇其路徑。
+ui-peek-previous-instance-stopping = 上一個 PowerToys Peek 執行個體正在結束，請稍後再試。

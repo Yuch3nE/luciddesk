@@ -1511,3 +1511,6 @@ ui-everything-running = Everything 正在运行
 ui-peek-running = PowerToys Peek 正在运行
 ui-quicklook-running = QuickLook 正在运行
 ui-quicklook-store = QuickLook（Microsoft Store）
+ui-detecting-program = 正在检测程序…
+ui-peek-different-resident-path = PowerToys Peek 正从其他路径运行。请关闭该实例，或在设置中选择其路径。
+ui-peek-previous-instance-stopping = 上一个 PowerToys Peek 实例正在退出，请稍后重试。

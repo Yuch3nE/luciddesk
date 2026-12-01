@@ -223,6 +223,7 @@ ui-not-found-select-its-path-in-settings = { $arg0 }{ " が見つかりません
 
 # QuickLook 启动后未能连接预览服务
 ui-quicklook-started-but-its-preview-service-is-unavailable = { "QuickLook を起動しましたが、プレビュー応答がありません。しばらくしてから再試行してください。" }
+ui-quicklook-preview-write-timed-out = QuickLook が時間内にプレビュー要求を読み取れませんでした。もう一度お試しください。
 
 # 预览已取消
 ui-preview-canceled = { "プレビューをキャンセルしました" }
@@ -559,7 +560,7 @@ ui-everything-did-not-respond-enable-ipc-in-everything-1-4-or-newer = { "Everyth
 ui-everything-search-timed-out-refresh-shortly = { "Everything の検索がタイムアウトしました。しばらくしてから更新してください。" }
 
 # 未找到 Everything，请在设置中选择 Everything.exe
-ui-everything-not-found-select-everything-exe-in-settings = { "Everything が見つかりません。設定で Everything.exe を選択してください。" }
+ui-everything-not-found-select-everything-exe-in-settings = { "Everything が見つかりません。設定で Everything の実行ファイルを選択してください。" }
 
 # 无法启动 Everything：{e}
 ui-could-not-start-everything = { "Everything を起動できません：" }{ $e }
@@ -567,7 +568,7 @@ ui-could-not-start-everything = { "Everything を起動できません：" }{ $e
 search-program-picker-failed = { "Everything の選択を完了できません。\u000A\u000Aファイル選択ウィンドウのエラー：\u000A" }{ $error }
 
 # 请选择 Everything.exe
-ui-select-everything-exe = { "Everything.exe を選択してください" }
+ui-select-everything-exe = { "Everything の実行ファイルを選択してください" }
 
 # 请使用 Ctrl 或 Alt 搭配字母、数字、空格或功能键，避开现有文件操作和系统快捷键。
 ui-use-ctrl-or-alt-with-a-letter-digit-space-or-function-key-avoid-exis = { "Ctrl または Alt と英数字、スペース、F キーを組み合わせ、既存のショートカットを避けてください。" }
@@ -1506,3 +1507,10 @@ classification-delete-confirm-body = ルール { $position }（移動先グル�
 classification-deleted = ルールを削除しました
 classification-deleted-count = { $count } 件のルールを削除しました
 classification-undo = 削除を元に戻す
+ui-everything-running = Everything は実行中です
+ui-peek-running = PowerToys Peek は実行中です
+ui-quicklook-running = QuickLook は実行中です
+ui-quicklook-store = QuickLook（Microsoft Store）
+ui-detecting-program = プログラムを検出しています…
+ui-peek-different-resident-path = PowerToys Peek が別のパスから実行されています。そのインスタンスを終了するか、設定でそのパスを選択してください。
+ui-peek-previous-instance-stopping = 前の PowerToys Peek インスタンスを終了しています。しばらくしてから再試行してください。
