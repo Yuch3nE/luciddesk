@@ -1508,5 +1508,6 @@ classification-deleted = Rule deleted
 classification-deleted-count = { $count } rules deleted
 classification-undo = Undo deletion
 ui-everything-running = Everything is running
+ui-peek-running = PowerToys Peek is running
 ui-quicklook-running = QuickLook is running
 ui-quicklook-store = QuickLook (Microsoft Store)

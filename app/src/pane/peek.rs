@@ -6,7 +6,9 @@ use luciddesk_core::ShellIdentity;
 use luciddesk_storage::WorkspaceStore;
 use std::{
     cell::RefCell,
+    os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle},
     path::{Path, PathBuf},
+    process::{Child, Command},
     sync::mpsc,
     time::{Duration, Instant},
 };
@@ -183,6 +185,16 @@ fn peek_executable(value: &Settings) -> Option<PathBuf> {
         ("LOCALAPPDATA", r"Programs\PowerToys"),
     ].into_iter().filter_map(|(var, base)| std::env::var_os(var).map(|root| PathBuf::from(root).join(base)));
     app_discovery::in_directories(directories, PEEK_PATHS)
+        .or_else(|| app_discovery::registered(&[PEEK_EXE], PEEK_PATHS, |name| {
+            name == "powertoys" || name.starts_with("powertoys (") || name.starts_with("powertoys ")
+        }))
+        .or_else(|| app_discovery::running_executable(&[PEEK_EXE], |path| app_discovery::executable(path, &[PEEK_EXE])))
+        .or_else(|| {
+            let runner = app_discovery::running_executable(&["PowerToys.exe"], |path| {
+                path.parent().is_some_and(|dir| PEEK_PATHS.iter().any(|name| dir.join(name).is_file()))
+            })?;
+            app_discovery::in_directories([runner.parent()?.to_path_buf()], PEEK_PATHS)
+        })
 }
 
 type AvailabilityKey = (Provider, String);
@@ -258,7 +270,12 @@ impl AvailabilityProbe {
 
 fn detect_availability(value: &Settings) -> Option<String> {
     let path = match value.provider {
-        Provider::Peek => peek_executable(value),
+        Provider::Peek => {
+            if peek_listening().unwrap_or(false) {
+                return Some(crate::i18n::text("ui-peek-running").into());
+            }
+            peek_executable(value)
+        }
         Provider::QuickLook => {
             if quicklook::listening() {
                 return Some(crate::i18n::text("ui-quicklook-running").into());
@@ -293,51 +310,149 @@ impl Drop for Signal {
         }
     }
 }
-fn ensure_running(path: &std::path::Path) -> Result<Vec<Signal>, String> {
+const PEEK_SHOW: windows_sys::core::PCWSTR = windows_sys::w!("Local\\ShowPeekEvent");
+const PEEK_TERMINATE: windows_sys::core::PCWSTR = windows_sys::w!("Local\\TerminatePeekEvent");
+
+fn peek_listening() -> std::io::Result<bool> {
+    event_exists(PEEK_SHOW)
+}
+
+fn event_exists(name: windows_sys::core::PCWSTR) -> std::io::Result<bool> {
     use windows_sys::Win32::{
-        Foundation::CloseHandle,
-        System::{ProcessStatus::EnumProcesses, Threading::*},
+        Foundation::ERROR_FILE_NOT_FOUND,
+        System::Threading::{EVENT_MODIFY_STATE, OpenEventW},
     };
-    let mut ids = vec![0u32; 65536];
-    let mut bytes = 0;
-    if unsafe { EnumProcesses(ids.as_mut_ptr(), (ids.len() * 4) as u32, &raw mut bytes) } == 0 {
-        return Err(crate::i18n::text("ui-could-not-inspect-peek-process").into());
+    let event = unsafe { OpenEventW(EVENT_MODIFY_STATE, 0, name) };
+    if !event.is_null() {
+        drop(Signal(event));
+        return Ok(true);
     }
-    for id in &ids[..bytes as usize / 4] {
-        unsafe {
-            let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, *id);
-            if process.is_null() {
-                continue;
-            }
-            let mut name = [0u16; 32768];
-            let mut length = name.len() as u32;
-            let ok = QueryFullProcessImageNameW(process, 0, name.as_mut_ptr(), &raw mut length);
-            CloseHandle(process);
-            if ok != 0
-                && String::from_utf16_lossy(&name[..length as usize])
-                    .eq_ignore_ascii_case(&path.to_string_lossy())
-            {
-                return Ok(Vec::new());
-            }
+    let error = std::io::Error::last_os_error();
+    if error.raw_os_error() == Some(ERROR_FILE_NOT_FOUND as i32) {
+        Ok(false)
+    } else {
+        Err(error)
+    }
+}
+
+fn matches_executable(running: &Path, configured: &Path, canonical: Option<&Path>) -> bool {
+    running.as_os_str().eq_ignore_ascii_case(configured.as_os_str())
+        || canonical.is_some_and(|path| running.canonicalize().ok().is_some_and(|actual| {
+            actual.as_os_str().eq_ignore_ascii_case(path.as_os_str())
+        }))
+}
+
+struct ResidentPeek {
+    process: OwnedHandle,
+    _job: Option<OwnedHandle>,
+}
+
+thread_local! {
+    static RESIDENT_PEEK: RefCell<Option<ResidentPeek>> = const { RefCell::new(None) };
+}
+
+fn process_is_running(process: &OwnedHandle) -> bool {
+    use windows_sys::Win32::{Foundation::WAIT_TIMEOUT, System::Threading::WaitForSingleObject};
+    unsafe { WaitForSingleObject(process.as_raw_handle(), 0) == WAIT_TIMEOUT }
+}
+
+fn running_peek(explicit_path: Option<&Path>) -> bool {
+    RESIDENT_PEEK.with_borrow_mut(|cached| {
+        if cached.as_ref().is_some_and(|peek| process_is_running(&peek.process)) {
+            return true;
         }
+        let canonical = explicit_path.and_then(|path| path.canonicalize().ok());
+        *cached = app_discovery::running_process(PEEK_EXE, |running| {
+            explicit_path.is_none_or(|path| matches_executable(running, path, canonical.as_deref()))
+        }).map(|process| ResidentPeek { process, _job: None });
+        cached.as_ref().is_some_and(|peek| process_is_running(&peek.process))
+    })
+}
+
+fn own_resident_peek(child: &Child) -> std::io::Result<OwnedHandle> {
+    use std::ptr::null;
+    use windows_sys::Win32::System::JobObjects::{
+        AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+        JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectExtendedLimitInformation,
+        SetInformationJobObject,
+    };
+
+    let raw = unsafe { CreateJobObjectW(null(), null()) };
+    if raw.is_null() {
+        return Err(std::io::Error::last_os_error());
+    }
+    let job = unsafe { OwnedHandle::from_raw_handle(raw) };
+    let mut limits = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
+    limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+    if unsafe {
+        SetInformationJobObject(raw, JobObjectExtendedLimitInformation,
+            (&raw const limits).cast(), size_of_val(&limits) as u32)
+    } == 0 || unsafe { AssignProcessToJobObject(raw, child.as_raw_handle()) } == 0
+    {
+        return Err(std::io::Error::last_os_error());
+    }
+    Ok(job)
+}
+
+fn launch_resident_peek(mut command: Command) -> std::io::Result<()> {
+    let mut child = command.spawn()?;
+    let job = match own_resident_peek(&child) {
+        Ok(job) => job,
+        Err(error) => {
+            let _ = child.kill();
+            return Err(error);
+        }
+    };
+    RESIDENT_PEEK.with_borrow_mut(|cached| {
+        *cached = Some(ResidentPeek { process: child.into(), _job: Some(job) });
+    });
+    Ok(())
+}
+
+fn prepare_peek_listener(
+    events: [windows_sys::core::PCWSTR; 2],
+    process_running: impl FnOnce(bool) -> bool,
+    executable: impl FnOnce() -> Option<PathBuf>,
+    launch: impl FnOnce(Command) -> std::io::Result<()>,
+) -> Result<Vec<Signal>, String> {
+    use windows_sys::Win32::System::Threading::CreateEventW;
+
+    let show_exists = event_exists(events[0]).map_err(|error| error.to_string())?;
+    // The runner can create these events before it starts any Peek process.
+    let running = process_running(show_exists);
+    if show_exists && running {
+        return Ok(Vec::new());
     }
     // Keep auto-reset events alive until the newly started listener consumes the request.
     let mut signals = Vec::new();
-    for name in [
-        windows_sys::w!("Local\\ShowPeekEvent"),
-        windows_sys::w!("Local\\TerminatePeekEvent"),
-    ] {
+    for name in events {
         let handle = unsafe { CreateEventW(std::ptr::null(), 0, 0, name) };
         if handle.is_null() {
             return Err(std::io::Error::last_os_error().to_string());
         }
         signals.push(Signal(handle));
     }
-    std::process::Command::new(path)
-        .arg(std::process::id().to_string())
-        .spawn()
-        .map_err(|e| crate::i18n::format("ui-could-not-start-peek", &[("e", format!("{}", e))]))?;
+    if !running {
+        let path = executable()
+            .ok_or(crate::i18n::text("ui-peek-not-found-select-powertoys-peek-ui-exe-in-settings"))?;
+        // Old and new Peek both wait for ShowPeekEvent when launched with no arguments.
+        // New Peek reserves the runner PID option for PowerToys.exe.
+        launch(Command::new(path))
+            .map_err(|e| crate::i18n::format("ui-could-not-start-peek", &[("e", e.to_string())]))?;
+    }
     Ok(signals)
+}
+
+fn ensure_running(value: &Settings) -> Result<Vec<Signal>, String> {
+    prepare_peek_listener(
+        [PEEK_SHOW, PEEK_TERMINATE],
+        |show_exists| {
+            let explicit = (!show_exists && !value.path.is_empty()).then(|| Path::new(&value.path));
+            running_peek(explicit)
+        },
+        || peek_executable(value),
+        launch_resident_peek,
+    )
 }
 
 pub(super) fn open(owner: isize, identity: &ShellIdentity) -> Result<(), String> {
@@ -348,9 +463,7 @@ pub(super) fn open(owner: isize, identity: &ShellIdentity) -> Result<(), String>
     if value.provider == Provider::QuickLook {
         return open_path(owner, identity);
     }
-    let path = peek_executable(&value)
-        .ok_or(crate::i18n::text("ui-peek-not-found-select-powertoys-peek-ui-exe-in-settings"))?;
-    let _signals = ensure_running(&path)?;
+    let _signals = ensure_running(&value)?;
     luciddesk_shell::peek_desktop_item(windows::Win32::Foundation::HWND(owner as _), identity)
         .map_err(peek_error_message)
 }
@@ -451,6 +564,130 @@ fn start_path_preview(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn fixture_event(prefix: &str, name: &str) -> Vec<u16> {
+        format!(r"Local\LucidDesk.Peek.Test.{prefix}.{name}")
+            .encode_utf16().chain([0]).collect()
+    }
+
+    fn open_fixture_event(name: &[u16], access: u32) -> Signal {
+        use windows_sys::Win32::System::Threading::OpenEventW;
+        let event = unsafe { OpenEventW(access, 0, name.as_ptr()) };
+        assert!(!event.is_null(), "{}", std::io::Error::last_os_error());
+        Signal(event)
+    }
+
+    #[test]
+    #[ignore = "subprocess for the Peek startup and reuse regression test"]
+    fn peek_listener_fixture() {
+        use windows_sys::Win32::{
+            Foundation::WAIT_OBJECT_0,
+            System::Threading::{EVENT_MODIFY_STATE, SetEvent, WaitForSingleObject},
+        };
+        let prefix = std::env::var("LUCIDDESK_TEST_PEEK_EVENT_PREFIX").unwrap();
+        let show = open_fixture_event(&fixture_event(&prefix, "Show"), 0x0010_0000);
+        let ack = open_fixture_event(&fixture_event(&prefix, "Ack"), EVENT_MODIFY_STATE);
+        assert!(event_exists(fixture_event(&prefix, "Terminate").as_ptr()).unwrap());
+
+        for _ in 0..2 {
+            assert_eq!(unsafe { WaitForSingleObject(show.0, 5000) }, WAIT_OBJECT_0);
+            assert_ne!(unsafe { SetEvent(ack.0) }, 0);
+        }
+    }
+
+    #[test]
+    fn cold_peek_launches_without_arguments_and_the_same_process_handles_two_previews() {
+        use std::os::windows::process::CommandExt;
+        use std::process::Stdio;
+        use windows_sys::Win32::{
+            Foundation::WAIT_OBJECT_0,
+            System::Threading::{CREATE_NO_WINDOW, CreateEventW, SetEvent, WaitForSingleObject},
+        };
+
+        let running = || RESIDENT_PEEK.with_borrow(|cached| {
+            cached.as_ref().is_some_and(|peek| process_is_running(&peek.process))
+        });
+        let cached_process = || RESIDENT_PEEK.with_borrow(|cached| {
+            cached.as_ref().unwrap().process.as_raw_handle()
+        });
+        let create = |name: &[u16]| {
+            let handle = unsafe { CreateEventW(std::ptr::null(), 0, 0, name.as_ptr()) };
+            assert!(!handle.is_null(), "{}", std::io::Error::last_os_error());
+            Signal(handle)
+        };
+        for preexisting_event in [false, true] {
+            let prefix = format!("{}.{}", std::process::id(), preexisting_event);
+            let show = fixture_event(&prefix, "Show");
+            let terminate = fixture_event(&prefix, "Terminate");
+            let ack = create(&fixture_event(&prefix, "Ack"));
+            let external_show = preexisting_event.then(|| create(&show));
+            let events = [show.as_ptr(), terminate.as_ptr()];
+            let cold = prepare_peek_listener(
+                events,
+                |exists| {
+                    assert_eq!(exists, preexisting_event);
+                    running()
+                },
+                || std::env::current_exe().ok(),
+                |mut command| {
+                    assert_eq!(command.get_args().len(), 0);
+                    // These arguments select the test fixture, not the production executable.
+                    command.args(["--ignored", "--exact", "pane::peek::tests::peek_listener_fixture"])
+                        .env("LUCIDDESK_TEST_PEEK_EVENT_PREFIX", &prefix)
+                        .stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null())
+                        .creation_flags(CREATE_NO_WINDOW);
+                    launch_resident_peek(command)
+                },
+            ).unwrap();
+            assert_eq!(cold.len(), 2);
+            let signal = || {
+                assert_ne!(unsafe { SetEvent(cold[0].0) }, 0);
+                assert_eq!(unsafe { WaitForSingleObject(ack.0, 5000) }, WAIT_OBJECT_0);
+            };
+            let first_process = cached_process();
+            signal();
+
+            let reused = prepare_peek_listener(
+                events,
+                |exists| exists && running(),
+                || panic!("reuse must not resolve an executable"),
+                |_| panic!("reuse must not spawn another process"),
+            ).unwrap();
+            assert!(reused.is_empty());
+            assert_eq!(cached_process(), first_process);
+            signal();
+            assert_eq!(unsafe { WaitForSingleObject(first_process, 5000) }, WAIT_OBJECT_0);
+            RESIDENT_PEEK.with_borrow_mut(|cached| { cached.take(); });
+            drop(external_show);
+        }
+    }
+
+    #[test]
+    #[ignore = "requires a running PowerToys Peek resident in the current Windows session"]
+    fn live_peek_reuses_the_current_process() {
+        assert!(peek_listening().unwrap());
+        assert!(running_peek(None), "PowerToys Peek must already be running");
+        let before = RESIDENT_PEEK.with_borrow(|cached| {
+            cached.as_ref().unwrap().process.as_raw_handle()
+        });
+        assert!(ensure_running(&Settings::default()).unwrap().is_empty());
+        RESIDENT_PEEK.with_borrow(|cached| {
+            let resident = cached.as_ref().unwrap();
+            assert_eq!(resident.process.as_raw_handle(), before);
+            assert!(resident._job.is_none(), "the resident must remain owned by PowerToys");
+            assert!(process_is_running(&resident.process));
+        });
+    }
+
+    #[test]
+    fn peek_process_identity_handles_mixed_path_separators() {
+        let fixture = tempfile::tempdir().unwrap();
+        let exe = fixture.path().join(PEEK_EXE);
+        std::fs::write(&exe, []).unwrap();
+        let configured = PathBuf::from(exe.to_string_lossy().replace('\\', "/"));
+        let canonical = configured.canonicalize().unwrap();
+        assert!(matches_executable(&exe, &configured, Some(&canonical)));
+    }
 
     #[test]
     fn executable_availability_tracks_configured_path() {

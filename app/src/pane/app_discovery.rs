@@ -10,7 +10,7 @@ use windows_sys::Win32::{
         Diagnostics::ToolHelp::*,
         RemoteDesktop::ProcessIdToSessionId,
         Threading::{
-            OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
+            OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE,
             QueryFullProcessImageNameW,
         },
     },
@@ -109,8 +109,23 @@ pub(super) fn same_session(pid: u32) -> bool {
 
 pub(super) fn running_executable(
     names: &[&str],
-    mut accept: impl FnMut(&Path) -> bool,
+    accept: impl FnMut(&Path) -> bool,
 ) -> Option<PathBuf> {
+    find_running_executable(names, 0, accept).map(|(path, _)| path)
+}
+
+pub(super) fn running_process(
+    name: &str,
+    accept: impl FnMut(&Path) -> bool,
+) -> Option<OwnedHandle> {
+    find_running_executable(&[name], PROCESS_SYNCHRONIZE, accept).map(|(_, process)| process)
+}
+
+fn find_running_executable(
+    names: &[&str],
+    access: u32,
+    mut accept: impl FnMut(&Path) -> bool,
+) -> Option<(PathBuf, OwnedHandle)> {
     let snapshot = unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) };
     if snapshot == INVALID_HANDLE_VALUE {
         return None;
@@ -136,7 +151,7 @@ pub(super) fn running_executable(
         {
             let process = unsafe {
                 OpenProcess(
-                    PROCESS_QUERY_LIMITED_INFORMATION,
+                    PROCESS_QUERY_LIMITED_INFORMATION | access,
                     0,
                     entry.th32ProcessID,
                 )
@@ -165,7 +180,7 @@ pub(super) fn running_executable(
                             .any(|expected| name.eq_ignore_ascii_case(expected))
                     }) && accept(&path)
                     {
-                        return Some(path);
+                        return Some((path, process));
                     }
                 }
             }
