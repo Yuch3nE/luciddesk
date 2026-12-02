@@ -32,6 +32,7 @@ pub(super) fn show(state: &Rc<RefCell<PaneApp>>, tab: Tab) -> Result<(), String>
     let show_prepared = Rc::clone(&prepared);
     let (action_sender, action_receiver) = mpsc::channel();
     let mut organizer = Organizer::new()?;
+    let mut first_frame = None;
     let window = windows_window::Window::new(t("organizer-window-title"))
         .size(DEFAULT_WINDOW_WIDTH as i32, DEFAULT_WINDOW_HEIGHT as i32)
         .style(WS_OVERLAPPEDWINDOW)
@@ -44,6 +45,21 @@ pub(super) fn show(state: &Rc<RefCell<PaneApp>>, tab: Tab) -> Result<(), String>
             let state = weak.upgrade()?;
             let scale = unsafe { GetDpiForWindow(hwnd) }.max(96) as f32 / 96.0;
             match msg {
+                PREPARE_REVEAL => {
+                    first_frame = wait_for_first_frame(hwnd, organizer.surface.as_ref());
+                    if first_frame.is_none() {
+                        show_prepared_window(hwnd, &show_prepared);
+                    }
+                    return Some(0);
+                }
+                WM_TIMER if wp == REVEAL_TIMER => {
+                    if first_frame.as_ref().is_some_and(luciddesk_window::composition::FirstFrame::ready) {
+                        first_frame = None;
+                        unsafe { KillTimer(hwnd, REVEAL_TIMER); }
+                        show_prepared_window(hwnd, &show_prepared);
+                    }
+                    return Some(0);
+                }
                 WM_NCCALCSIZE | WM_NCPAINT | WM_DESTROY => {}
                 WM_NCACTIVATE | WM_ERASEBKGND => return Some(1),
                 WM_NCHITTEST => {
@@ -142,6 +158,7 @@ pub(super) fn show(state: &Rc<RefCell<PaneApp>>, tab: Tab) -> Result<(), String>
                         KillTimer(hwnd, ORGANIZE_TIMER);
                         KillTimer(hwnd, ORGANIZER_MOTION_TIMER);
                         KillTimer(hwnd, SELECT_SETTING_TIMER);
+                        KillTimer(hwnd, REVEAL_TIMER);
                     }
                     drop(closing);
                 }
@@ -298,9 +315,11 @@ pub(super) fn show(state: &Rc<RefCell<PaneApp>>, tab: Tab) -> Result<(), String>
     unsafe {
         SendMessageW(hwnd, SELECT_TAB, tab as usize, 1);
         SendMessageW(hwnd, WM_PAINT, 0, 0);
-        prepared.set(true);
-        ShowWindow(hwnd, SW_SHOW);
-        SetForegroundWindow(hwnd);
+        if !composition::downlevel_transient_windows()
+            || PostMessageW(hwnd, PREPARE_REVEAL, 0, 0) == 0
+        {
+            show_prepared_window(hwnd, &prepared);
+        }
     }
     Ok(())
 }
@@ -722,6 +741,7 @@ impl Organizer {
                     focus,
                     &switch_positions,
                     &motion,
+                    surface.has_composition_clip(),
                 )?;
                 surface.end_frame()?;
                 Ok(true)

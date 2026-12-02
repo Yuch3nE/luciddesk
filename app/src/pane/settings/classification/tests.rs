@@ -71,6 +71,7 @@ fn settings_and_tray_share_one_modeless_organizer_and_select_the_requested_tab()
     let (_directory, state) = test_state();
     super::super::host::show_at(&state, PanelId::new(1), 16).unwrap();
     let settings: HWND = state.borrow().settings.as_ref().unwrap().hwnd().cast();
+    crate::pane::test_support::wait_until_revealed(settings);
     assert!(state.borrow().organizer.is_none());
     unsafe {
         let scale = GetDpiForWindow(settings).max(96) as f32 / 96.0;
@@ -89,6 +90,7 @@ fn settings_and_tray_share_one_modeless_organizer_and_select_the_requested_tab()
         SendMessageW(settings, WM_LBUTTONDOWN, 1, point);
         SendMessageW(settings, WM_LBUTTONUP, 0, point);
         let organizer: HWND = state.borrow().organizer.as_ref().unwrap().hwnd().cast();
+        crate::pane::test_support::wait_until_revealed(organizer);
         assert_ne!(organizer, settings);
         assert_ne!(IsWindowEnabled(settings), 0);
         assert!(GetWindow(organizer, GW_OWNER).is_null());

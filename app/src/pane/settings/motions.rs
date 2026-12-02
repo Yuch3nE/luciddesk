@@ -568,6 +568,7 @@ mod tests {
                     None,
                     &HashMap::new(),
                     &frame,
+                    false,
                 )
                 .unwrap();
             assert!(!target.pixels().unwrap().is_empty());

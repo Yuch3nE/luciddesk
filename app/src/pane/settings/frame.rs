@@ -30,18 +30,7 @@ pub(super) fn with_titlebar(scene: Scene, width: f32, maximized: bool) -> Scene 
 }
 
 pub(super) fn frame_radius(maximized: bool) -> Option<f32> {
-    if maximized {
-        return None;
-    }
-    static RESTORED_RADIUS: std::sync::OnceLock<f32> = std::sync::OnceLock::new();
-    Some(*RESTORED_RADIUS.get_or_init(|| {
-        let os = windows_version::OsVersion::current();
-        if (os.major, os.build) >= (10, 22000) {
-            control_style::WINDOW_RADIUS
-        } else {
-            0.0
-        }
-    }))
+    (!maximized).then_some(control_style::WINDOW_RADIUS)
 }
 
 pub(super) fn with_named_titlebar(

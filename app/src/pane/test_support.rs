@@ -31,6 +31,28 @@ pub(crate) fn apartment() -> Apartment {
     }
 }
 
+pub(super) fn wait_until_revealed(hwnd: windows_sys::Win32::Foundation::HWND) {
+    use windows::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DwmGetWindowAttribute};
+    use windows_sys::Win32::UI::WindowsAndMessaging::*;
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+    loop {
+        let mut cloaked = 0u32;
+        unsafe {
+            DwmGetWindowAttribute(windows::Win32::Foundation::HWND(hwnd), DWMWA_CLOAKED as u32,
+                (&raw mut cloaked).cast(), size_of::<u32>() as u32).unwrap();
+            if IsWindowVisible(hwnd) != 0 && cloaked == 0 { return; }
+            assert!(std::time::Instant::now() < deadline, "window did not reveal its first frame");
+            let mut message = MSG::default();
+            while PeekMessageW(&raw mut message, std::ptr::null_mut(), 0, 0, PM_REMOVE) != 0 {
+                TranslateMessage(&message);
+                DispatchMessageW(&message);
+            }
+        }
+        // Dispatch compositor and window messages while waiting for a visible frame.
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    }
+}
+
 #[test]
 fn winrt_factories_survive_sequential_sta_threads() {
     // Without the process anchor, activation on the second thread raises an

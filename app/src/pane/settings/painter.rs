@@ -408,7 +408,7 @@ impl Painter {
         scale: f32, dark: bool, native: bool, hover: Option<usize>, focus: Option<usize>,
         toggles: &HashMap<usize, f32>,
     ) -> windows::core::Result<()> {
-        self.paint_animated(t, s, width, height, scale, dark, native, hover, focus, toggles, &MotionFrame::default())
+        self.paint_animated(t, s, width, height, scale, dark, native, hover, focus, toggles, &MotionFrame::default(), false)
     }
 
     pub(super) fn paint_animated(
@@ -424,6 +424,7 @@ impl Painter {
         focus: Option<usize>,
         toggles: &std::collections::HashMap<usize, f32>,
         motion: &MotionFrame,
+        composition_clip: bool,
     ) -> windows::core::Result<()> {
         {
             let context = t;
@@ -1612,7 +1613,11 @@ impl Painter {
                         dark,
                         settings_backdrop(s.material, dark),
                     );
-                    t.draw_elevation_border(&outline, gradient, true, px);
+                    if composition_clip && radius > 0.0 {
+                        t.draw_clipped_elevation_border(&outline, gradient, px);
+                    } else {
+                        t.draw_elevation_border(&outline, gradient, true, px);
+                    }
                 }
                 t.finish()
             })

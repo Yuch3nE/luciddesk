@@ -147,6 +147,7 @@ pub(super) fn show_at(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: u
     let mut surface: Option<composition::Surface> = None;
     let mut paint_recovery = composition::PaintRecovery::default();
     let mut reveal: Option<PendingReveal> = None;
+    let mut first_frame = None;
     // Navigation belongs to this window, not the saved workspace or connection state.
     let mut page = initial_page;
     let mut selected_plugin: Option<String> = None;
@@ -193,17 +194,12 @@ pub(super) fn show_at(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: u
     let mut scroll_hover = None;
     let prepared = Rc::new(std::cell::Cell::new(false));
     let show_prepared = Rc::clone(&prepared);
-    let window = windows_window::Window::new(crate::i18n::text("ui-luciddesk-settings"))
-        .size(900, DEFAULT_HEIGHT)
-        .style(WS_OVERLAPPEDWINDOW)
-        .ex_style(WS_EX_APPWINDOW | WS_EX_NOREDIRECTIONBITMAP | WS_EX_NOACTIVATE)
-        .on_message(move |raw, msg, wp, lp| {
-            let hwnd = raw.cast();
+    let window = crate::window_visibility::HiddenWindow::create(
+        crate::i18n::text("ui-luciddesk-settings"), (900, DEFAULT_HEIGHT), WS_OVERLAPPEDWINDOW,
+        WS_EX_APPWINDOW | WS_EX_NOREDIRECTIONBITMAP | WS_EX_NOACTIVATE, std::ptr::null_mut(),
+        move |hwnd, msg, wp, lp| {
             let retry_setting = msg == WM_TIMER && wp == SELECT_SETTING_TIMER;
             let msg = if retry_setting { SELECT_SETTING } else { msg };
-            if unsafe { defer_show(msg, lp, show_prepared.get()) } {
-                return Some(0);
-            }
             if msg == WM_NCCALCSIZE || msg == WM_NCPAINT {
                 return Some(0);
             }
@@ -409,6 +405,13 @@ pub(super) fn show_at(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: u
                 if msg == WM_LBUTTONDOWN { style_input = None; scene_key = None; }
             }
             if msg == PREPARE_REVEAL {
+                if wp != 0 {
+                    first_frame = wait_for_first_frame(hwnd, surface.as_ref());
+                    if first_frame.is_none() {
+                        show_prepared_window(hwnd, &show_prepared);
+                    }
+                    return Some(0);
+                }
                 let ready = surface.as_ref().and_then(|s| s.commit_ready().ok())
                     .unwrap_or_else(|| Box::new(|| true));
                 let mut animations = 1i32;
@@ -428,6 +431,14 @@ pub(super) fn show_at(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: u
                 return Some(0);
             }
             if msg == WM_TIMER && wp == REVEAL_TIMER {
+                if let Some(pending) = &first_frame {
+                    if pending.ready() {
+                        first_frame = None;
+                        unsafe { KillTimer(hwnd, REVEAL_TIMER); }
+                        show_prepared_window(hwnd, &show_prepared);
+                    }
+                    return Some(0);
+                }
                 if let Some(pending) = &mut reveal {
                     let timed_out = pending.started.elapsed().as_secs() >= 1;
                     if !(pending.ready)() && !timed_out { return Some(0); }
@@ -445,7 +456,6 @@ pub(super) fn show_at(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: u
                     reveal = None;
                     unsafe {
                         KillTimer(hwnd, REVEAL_TIMER);
-                        let _ = windows::Win32::Graphics::Dwm::DwmFlush();
                         let _ = cloak(hwnd, false);
                         SetForegroundWindow(hwnd);
                     }
@@ -897,6 +907,7 @@ pub(super) fn show_at(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: u
                                 if keyboard_focus { focus } else { None },
                                 &positions,
                                 &motion,
+                                surface.has_composition_clip(),
                             )?;
                             surface.end_frame()?;
                             Ok(true)
@@ -1320,7 +1331,6 @@ pub(super) fn show_at(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: u
             }
             Some(0)
         })
-        .create()
         .map_err(|e| e.to_string())?;
     wake::protect_dispatch(window.hwnd() as isize)?;
     crate::app_icon::apply(window.hwnd().cast())?;
@@ -1366,14 +1376,16 @@ pub(super) fn show_at(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: u
         SendMessageW(hwnd, WM_PAINT, 0, 0);
         // Cloaking keeps the visible HWND in DWM composition without exposing
         // a partial frame. A hidden HWND cannot prepare host backdrop sampling.
-        if cloak(hwnd, true).is_ok() {
+        if composition::downlevel_transient_windows() {
+            if PostMessageW(hwnd, PREPARE_REVEAL, 1, 0) == 0 {
+                show_prepared_window(hwnd, &prepared);
+            }
+        } else if cloak(hwnd, true).is_ok() {
             prepared.set(true);
             ShowWindow(hwnd, SW_SHOWNOACTIVATE);
             PostMessageW(hwnd, PREPARE_REVEAL, 0, 0);
         } else {
-            prepared.set(true);
-            ShowWindow(hwnd, SW_SHOW);
-            SetForegroundWindow(hwnd);
+            show_prepared_window(hwnd, &prepared);
         }
     }
     state.borrow_mut().settings = Some(window);

@@ -1,12 +1,8 @@
 use super::*;
 
 #[test]
-#[ignore = "Samples composed Settings and Organizer corners on the interactive desktop"]
-fn settings_and_organizer_round_corners_blend_with_the_desktop() {
-    let os = windows_version::OsVersion::current();
-    if (os.major, os.build) < (10, 22000) {
-        return;
-    }
+#[ignore = "Samples composed window corners on the interactive desktop"]
+fn settings_organizer_and_desktop_pane_corners_blend_with_the_desktop() {
     let _sta = crate::pane::test_support::apartment();
     let _graphics = crate::pane::native_graphics::GraphicsLifetime;
     let state = Rc::new(RefCell::new(super::super::tests::test_state()));
@@ -64,16 +60,35 @@ fn settings_and_organizer_round_corners_blend_with_the_desktop() {
         assert_eq!(outside, [0xffffff; 3], "{name} {backdrop:?}: corner background");
         assert_ne!(interior, 0xffffff, "{name} {backdrop:?}: window interior");
         assert!(blended, "{name} {backdrop:?}: missing intermediate edge coverage");
-        SendMessageW(hwnd, WM_CLOSE, 0, 0);
     };
     for backdrop in [Backdrop::Solid { color: 0x202020, opacity: 1.0 }, Backdrop::Mica, Backdrop::Acrylic] {
         state.borrow_mut().workspace.set_appearance(PanelTheme::Dark, backdrop);
         host::show_at(&state, PanelId::new(1), 13).unwrap();
         let settings = state.borrow().settings.as_ref().unwrap().hwnd().cast();
         verify(settings, "Settings", backdrop);
+        unsafe { SendMessageW(settings, WM_CLOSE, 0, 0); }
         classification::show_rules(&state).unwrap();
         let organizer = state.borrow().organizer.as_ref().unwrap().hwnd().cast();
         verify(organizer, "Organizer", backdrop);
+        unsafe { SendMessageW(organizer, WM_CLOSE, 0, 0); }
+
+        let desktop = Rc::new(RefCell::new(super::super::tests::test_state()));
+        {
+            let mut desktop = desktop.borrow_mut();
+            desktop.workspace.set_appearance(PanelTheme::Dark, backdrop);
+            desktop.workspace.set_pane_options(luciddesk_core::PaneOptions {
+                corner_radius: luciddesk_window::control_style::WINDOW_RADIUS,
+                ..Default::default()
+            });
+            desktop.workspace.panel_mut(PanelId::new(1)).unwrap().set_always_on_top(true);
+        }
+        crate::pane::create_view(&desktop, PanelId::new(1)).unwrap();
+        let hwnd = desktop.borrow().views[0].window.hwnd().cast();
+        unsafe {
+            assert_ne!(SetWindowPos(hwnd, HWND_TOPMOST, area.x + 100, area.y + 100,
+                400, 260, SWP_SHOWWINDOW | SWP_NOACTIVATE), 0);
+        }
+        verify(hwnd, "Desktop pane", backdrop);
     }
 }
 

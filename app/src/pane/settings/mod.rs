@@ -53,6 +53,24 @@ struct PendingReveal {
 
 use crate::window_visibility::defer_show;
 
+fn wait_for_first_frame(
+    hwnd: windows_sys::Win32::Foundation::HWND,
+    surface: Option<&super::composition::Surface>,
+) -> Option<luciddesk_window::composition::FirstFrame> {
+    let ready = surface?.commit_ready().ok()?;
+    (unsafe { SetTimer(hwnd, REVEAL_TIMER, USER_TIMER_MINIMUM, None) } != 0)
+        .then(|| luciddesk_window::composition::FirstFrame::new(ready))
+}
+
+fn show_prepared_window(hwnd: windows_sys::Win32::Foundation::HWND, prepared: &std::cell::Cell<bool>) {
+    prepared.set(true);
+    unsafe {
+        ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+        windows_sys::Win32::Graphics::Gdi::InvalidateRect(hwnd, std::ptr::null(), 0);
+        SetForegroundWindow(hwnd);
+    }
+}
+
 unsafe fn cloak(
     hwnd: windows_sys::Win32::Foundation::HWND,
     hidden: bool,
