@@ -20,6 +20,7 @@ pub struct Surface {
     hwnd: HWND,
     present: IDXGISwapChain1,
     rounded_backdrop: Option<HWND>,
+    settings_region: Option<super::window::WindowShape>,
     pane_shadow: Option<(bool, bool, super::interface_flags::SystemCorners)>,
     pub pane_border: bool,
     pub pane_corner_radius: f32,
@@ -68,7 +69,7 @@ impl Surface {
         }
     }
     /// Suppress the DWM non-client frame; forced system rounding can still cast a shadow.
-    pub fn disable_window_shadow(hwnd: HWND) -> Result<()> {
+    fn disable_window_shadow(hwnd: HWND) -> Result<()> {
         let policy = DWMNCRP_DISABLED;
         unsafe { set_attribute(hwnd, DWMWA_NCRENDERING_POLICY, &policy) }
     }
@@ -105,11 +106,24 @@ impl Surface {
 
     pub fn new_settings(hwnd: HWND) -> Result<Self> {
         // Keep native inline text fields above the settings visuals.
-        Self::create(hwnd, 1.0, gpu_device()?, true, false)
+        Self::disable_window_shadow(hwnd)?;
+        let mut surface = Self::create(hwnd, 1.0, gpu_device()?, true, false, DWMWCP_DONOTROUND)?;
+        surface.rounded_backdrop = Some(hwnd);
+        surface.pane_corner_radius = 0.0;
+        if surface.layer.is_some() {
+            surface.settings_region = Some(super::window::WindowShape::custom());
+        } else {
+            // Clear any region left by a previous fallback surface. Clipping
+            // the shared visual preserves fractional edge coverage.
+            unsafe {
+                windows_sys::Win32::Graphics::Gdi::SetWindowRgn(hwnd.0, std::ptr::null_mut(), 0);
+            }
+        }
+        Ok(surface)
     }
 
     pub fn new_flyout(hwnd: HWND, initial_opacity: f32) -> Result<Self> {
-        let mut surface = Self::create(hwnd, initial_opacity, gpu_device()?, true, true)?;
+        let mut surface = Self::create(hwnd, initial_opacity, gpu_device()?, true, true, DWMWCP_ROUND)?;
         surface.rounded_backdrop = Some(hwnd);
         surface.pane_corner_radius = super::menu::CORNER_RADIUS;
         Ok(surface)
@@ -137,7 +151,7 @@ impl Surface {
 
     pub fn new_pane_with_opacity(hwnd: HWND, initial_opacity: f32) -> Result<Self> {
         let mut surface = if crate::pane::render_debug::shared_pane_tree() {
-            Self::create(hwnd, initial_opacity, gpu_device()?, true, true)?
+            Self::create(hwnd, initial_opacity, gpu_device()?, true, true, DWMWCP_ROUND)?
         } else {
             Self::new_with_opacity(hwnd, initial_opacity)?
         };
@@ -201,7 +215,7 @@ impl Surface {
     }
 
     fn new_with_device(hwnd: HWND, initial_opacity: f32, device: GpuDevice) -> Result<Self> {
-        Self::create(hwnd, initial_opacity, device, false, true)
+        Self::create(hwnd, initial_opacity, device, false, true, DWMWCP_ROUND)
     }
 
     fn create(
@@ -210,6 +224,7 @@ impl Surface {
         device: GpuDevice,
         shared_tree: bool,
         above_children: bool,
+        corner: DWM_WINDOW_CORNER_PREFERENCE,
     ) -> Result<Self> {
         unsafe {
             let d3d: ID3D11Device = native_interface(device.d3d_device())?;
@@ -259,13 +274,13 @@ impl Surface {
             let border = 0xffff_fffeu32;
             let _ = set_attribute(hwnd, DWMWA_BORDER_COLOR, &border);
             let _ = set_attribute(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, &dark);
-            let corner = DWMWCP_ROUND;
             let _ = set_attribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, &corner);
             Ok(Self {
                 retry_at: std::cell::Cell::new(None),
                 hwnd,
                 present: native_swap,
                 rounded_backdrop: None,
+                settings_region: None,
                 pane_shadow: None,
                 pane_border: true,
                 pane_corner_radius: luciddesk_core::PaneOptions::DEFAULT.corner_radius,
@@ -409,6 +424,20 @@ impl Surface {
             }
         }
         self.begin_frame(width, height).map(Some)
+    }
+
+    pub(super) fn try_begin_settings_frame(
+        &mut self,
+        width: u32,
+        height: u32,
+        radius: Option<f32>,
+        scale: f32,
+    ) -> Result<Option<ID2D1DeviceContext>> {
+        self.pane_corner_radius = radius.unwrap_or(0.0);
+        if let Some(region) = &mut self.settings_region {
+            region.update(self.hwnd.0, width as i32, height as i32, self.pane_corner_radius, scale);
+        }
+        self.try_begin_frame(width, height)
     }
 
     /// Returns whether DXGI accepted the frame. A busy queue schedules a retry.
@@ -748,6 +777,15 @@ pub(super) mod animation_tests {
                 surface.layer.is_none(),
                 "settings must use one composition target"
             );
+            let scale = unsafe { windows_sys::Win32::UI::HiDpi::GetDpiForWindow(hwnd.0) } as f32 / 96.0;
+            let verify_clip = |surface: &mut Surface, width, height, radius| {
+                surface.try_begin_settings_frame(width, height, radius, scale).unwrap().unwrap();
+                surface.acrylic.as_ref().unwrap()
+                    .assert_rounded_clip(width, height, radius.unwrap_or(0.0) * scale);
+            };
+            verify_clip(&mut surface, 240, 160, Some(8.0));
+            verify_clip(&mut surface, 320, 200, None);
+            verify_clip(&mut surface, 240, 160, Some(8.0));
             for material in [
                 Backdrop::Acrylic,
                 Backdrop::Mica,

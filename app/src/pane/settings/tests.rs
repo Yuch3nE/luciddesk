@@ -1,6 +1,83 @@
 use super::*;
 
 #[test]
+#[ignore = "Samples composed Settings and Organizer corners on the interactive desktop"]
+fn settings_and_organizer_round_corners_blend_with_the_desktop() {
+    let os = windows_version::OsVersion::current();
+    if (os.major, os.build) < (10, 22000) {
+        return;
+    }
+    let _sta = crate::pane::test_support::apartment();
+    let _graphics = crate::pane::native_graphics::GraphicsLifetime;
+    let state = Rc::new(RefCell::new(super::super::tests::test_state()));
+    let area = luciddesk_window::enumerate_monitors().into_iter()
+        .find(|monitor| monitor.primary).unwrap().work_area;
+    let white = windows_window::Window::new("Corner test background")
+        .style(WS_POPUP)
+        .ex_style(WS_EX_TOOLWINDOW)
+        .on_message(|raw, message, _, _| {
+            if message != WM_PAINT {
+                return None;
+            }
+            unsafe {
+                let hwnd = raw.cast();
+                let mut paint = PAINTSTRUCT::default();
+                let dc = BeginPaint(hwnd, &raw mut paint);
+                let brush = CreateSolidBrush(0xffffff);
+                FillRect(dc, &paint.rcPaint, brush);
+                DeleteObject(brush);
+                EndPaint(hwnd, &paint);
+            }
+            Some(0)
+        })
+        .create().unwrap();
+    unsafe {
+        assert_ne!(SetWindowPos(white.hwnd().cast(), HWND_TOPMOST, area.x, area.y,
+            area.width, area.height, SWP_SHOWWINDOW | SWP_NOACTIVATE), 0);
+    }
+    let verify = |hwnd, name: &str, backdrop| unsafe {
+        assert_ne!(SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0,
+            SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE), 0);
+        let deadline = std::time::Instant::now() + std::time::Duration::from_millis(400);
+        while std::time::Instant::now() < deadline {
+            windows_window::pump();
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        windows::Win32::Graphics::Dwm::DwmFlush().unwrap();
+        let mut bounds = windows_sys::Win32::Foundation::RECT::default();
+        assert_ne!(GetWindowRect(hwnd, &raw mut bounds), 0);
+        let dpi = windows_sys::Win32::UI::HiDpi::GetDpiForWindow(hwnd).max(96);
+        let radius = luciddesk_window::control_style::WINDOW_RADIUS * dpi as f32 / 96.0;
+        let cap = radius.ceil() as i32;
+        let screen = GetDC(std::ptr::null_mut());
+        let pixel = |x, y| GetPixel(screen, bounds.left + x, bounds.top + y);
+        let outside = [pixel(-2, -2), pixel(0, 0), pixel(1, 1)];
+        let interior = pixel(cap, cap);
+        let blended = (0..cap).any(|y| (0..cap).any(|x| {
+            let dx = radius - (x as f32 + 0.5);
+            let dy = radius - (y as f32 + 0.5);
+            let distance = dx.max(0.0).hypot(dy.max(0.0)) - radius;
+            (-0.4..0.4).contains(&distance)
+                && pixel(x, y).to_le_bytes()[..3].iter().all(|component| (70..240).contains(component))
+        }));
+        ReleaseDC(std::ptr::null_mut(), screen);
+        assert_eq!(outside, [0xffffff; 3], "{name} {backdrop:?}: corner background");
+        assert_ne!(interior, 0xffffff, "{name} {backdrop:?}: window interior");
+        assert!(blended, "{name} {backdrop:?}: missing intermediate edge coverage");
+        SendMessageW(hwnd, WM_CLOSE, 0, 0);
+    };
+    for backdrop in [Backdrop::Solid { color: 0x202020, opacity: 1.0 }, Backdrop::Mica, Backdrop::Acrylic] {
+        state.borrow_mut().workspace.set_appearance(PanelTheme::Dark, backdrop);
+        host::show_at(&state, PanelId::new(1), 13).unwrap();
+        let settings = state.borrow().settings.as_ref().unwrap().hwnd().cast();
+        verify(settings, "Settings", backdrop);
+        classification::show_rules(&state).unwrap();
+        let organizer = state.borrow().organizer.as_ref().unwrap().hwnd().cast();
+        verify(organizer, "Organizer", backdrop);
+    }
+}
+
+#[test]
 fn settings_program_probes_resume_after_hide_and_minimize() {
     let _sta = crate::pane::test_support::apartment();
     let _graphics = crate::pane::native_graphics::GraphicsLifetime;

@@ -1,16 +1,20 @@
-//! Downlevel HWND clipping also contains the legacy host-backdrop accent.
+//! HWND clipping for custom corners and the legacy host-backdrop accent.
 use windows_sys::Win32::{Foundation::HWND, Graphics::Gdi::*};
 
 #[derive(Default)]
-pub(super) struct WindowShape {
-    legacy: Option<bool>,
+pub(in crate::pane) struct WindowShape {
+    use_region: Option<bool>,
     bounds: Option<(i32, i32, i32)>,
     pub(super) hidden: bool,
 }
 
 impl WindowShape {
-    pub(super) fn update(&mut self, hwnd: HWND, width: i32, height: i32, radius: f32, scale: f32) {
-        let legacy = *self.legacy.get_or_insert_with(|| {
+    pub(in crate::pane) fn custom() -> Self {
+        Self { use_region: Some(true), ..Self::default() }
+    }
+
+    pub(in crate::pane) fn update(&mut self, hwnd: HWND, width: i32, height: i32, radius: f32, scale: f32) {
+        let use_region = *self.use_region.get_or_insert_with(|| {
             let mut preference = 0i32;
             unsafe {
                 windows::Win32::Graphics::Dwm::DwmGetWindowAttribute(
@@ -22,7 +26,7 @@ impl WindowShape {
                 .is_err()
             }
         });
-        if !legacy {
+        if !use_region {
             return;
         }
         // Match the composition outer radius. GDI uses a diameter.
@@ -87,7 +91,7 @@ mod tests {
             .unwrap();
         let hwnd = window.hwnd().cast();
         let mut shape = WindowShape {
-            legacy: Some(true),
+            use_region: Some(true),
             ..Default::default()
         };
         unsafe {

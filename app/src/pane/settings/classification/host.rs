@@ -703,7 +703,10 @@ impl Organizer {
                 surface.theme(raw, dark);
                 surface.material(raw, settings_backdrop(self.appearance.1, dark))?;
                 let Some(target) =
-                    surface.try_begin_frame(bounds.right as u32, bounds.bottom as u32)?
+                    surface.try_begin_settings_frame(
+                        bounds.right as u32, bounds.bottom as u32,
+                        scene.window_border_radius, scale,
+                    )?
                 else {
                     return Ok(false);
                 };

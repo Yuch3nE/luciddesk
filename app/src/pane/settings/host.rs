@@ -711,6 +711,7 @@ pub(super) fn show_at(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: u
                 GetClientRect(hwnd, &raw mut bounds);
             }
             let (w, h) = (bounds.right as f32 / scale, bounds.bottom as f32 / scale);
+            let maximized = unsafe { IsZoomed(hwnd) } != 0;
             let key = (
                 w.to_bits(),
                 h.to_bits(),
@@ -722,7 +723,7 @@ pub(super) fn show_at(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: u
                 (recording_peek,
                     recording_show_panels, show_panels_enabled,
                     show_panels_shortcut, show_hotkey::status()),
-                unsafe { IsZoomed(hwnd) } != 0,
+                maximized,
                 search_enabled,
                 (desktop_connected, (interface_flags::display_preferences(), snap::gap(), luciddesk_diagnostics::level()),
                     (page == 5).then(|| updates.borrow().status()), startup.state(), startup.busy(), navigation_offset.to_bits()),
@@ -772,7 +773,7 @@ pub(super) fn show_at(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: u
                 if page == 5 {
                     layout::about_updates(&mut body, w, desktop_connected, diagnostics_copied, &updates.borrow(), auto_check_updates);
                 }
-                let mut full = with_titlebar(body, w, key.9);
+                let mut full = with_titlebar(body, w, maximized);
                 full.scroll_to(w, h, &mut scroll_offset);
                 if std::mem::take(&mut reveal_navigation) { full.reveal_navigation(&mut navigation_offset); }
                 full.scroll_navigation(&mut navigation_offset);
@@ -873,15 +874,15 @@ pub(super) fn show_at(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: u
                                 *surface = Some(composition::Surface::new_settings(
                                     windows::Win32::Foundation::HWND(hwnd),
                                 )?);
-                                composition::Surface::disable_window_shadow(
-                                    windows::Win32::Foundation::HWND(hwnd),
-                                )?;
                             }
                             let surface = surface.as_mut().unwrap();
                             surface.theme(windows::Win32::Foundation::HWND(hwnd), dark);
                             surface.material(windows::Win32::Foundation::HWND(hwnd), settings_backdrop(appearance.1, dark))?;
                             let Some(target) =
-                                surface.try_begin_frame(bounds.right as u32, bounds.bottom as u32)? else {
+                                surface.try_begin_settings_frame(
+                                    bounds.right as u32, bounds.bottom as u32,
+                                    scene.window_border_radius, scale,
+                                )? else {
                                     return Ok(false);
                                 };
                             painter.paint_animated(

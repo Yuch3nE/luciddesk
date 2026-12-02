@@ -92,6 +92,26 @@ fn settings_and_tray_share_one_modeless_organizer_and_select_the_requested_tab()
         assert_ne!(organizer, settings);
         assert_ne!(IsWindowEnabled(settings), 0);
         assert!(GetWindow(organizer, GW_OWNER).is_null());
+        let os = windows_version::OsVersion::current();
+        if (os.major, os.build) >= (10, 22000) {
+            use windows::Win32::Graphics::Dwm::{
+                DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DONOTROUND, DwmGetWindowAttribute,
+            };
+            let mut preference = 0i32;
+            DwmGetWindowAttribute(
+                windows::Win32::Foundation::HWND(organizer),
+                DWMWA_WINDOW_CORNER_PREFERENCE as u32,
+                (&raw mut preference).cast(),
+                size_of::<i32>() as u32,
+            ).unwrap();
+            assert_eq!(preference, DWMWCP_DONOTROUND);
+        }
+        SendMessageW(organizer, WM_SYSCOMMAND, SC_MAXIMIZE as usize, 0);
+        assert_ne!(IsZoomed(organizer), 0);
+        SendMessageW(organizer, WM_PAINT, 0, 0);
+        SendMessageW(organizer, WM_SYSCOMMAND, SC_RESTORE as usize, 0);
+        assert_eq!(IsZoomed(organizer), 0);
+        SendMessageW(organizer, WM_PAINT, 0, 0);
         assert_eq!(SendMessageW(organizer, host::INSPECT_TAB, 0, 0), Tab::Rules as isize + 1);
         assert_eq!(SendMessageW(organizer, host::INSPECT_TAB, 1, 0), 0);
 

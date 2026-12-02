@@ -2062,10 +2062,26 @@ fn settings_window_applies_clicks_and_closes_without_exiting() {
             client.bottom,
             "no system caption band"
         );
+        let os = windows_version::OsVersion::current();
+        if (os.major, os.build) >= (10, 22000) {
+            use windows::Win32::Graphics::Dwm::{
+                DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DONOTROUND, DwmGetWindowAttribute,
+            };
+            let mut preference = 0i32;
+            DwmGetWindowAttribute(
+                windows::Win32::Foundation::HWND(hwnd),
+                DWMWA_WINDOW_CORNER_PREFERENCE as u32,
+                (&raw mut preference).cast(),
+                size_of::<i32>() as u32,
+            ).unwrap();
+            assert_eq!(preference, DWMWCP_DONOTROUND);
+        }
         SendMessageW(hwnd, WM_SYSCOMMAND, SC_MAXIMIZE as usize, 0);
         assert_ne!(IsZoomed(hwnd), 0);
+        SendMessageW(hwnd, WM_PAINT, 0, 0);
         SendMessageW(hwnd, WM_SYSCOMMAND, SC_RESTORE as usize, 0);
         assert_eq!(IsZoomed(hwnd), 0);
+        SendMessageW(hwnd, WM_PAINT, 0, 0);
         {
             // Explorer/Hook can synchronously send these messages while a
             // desktop update holds the mutable workspace borrow.

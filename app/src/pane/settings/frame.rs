@@ -29,18 +29,25 @@ pub(super) fn with_titlebar(scene: Scene, width: f32, maximized: bool) -> Scene 
     with_named_titlebar(scene, width, maximized, crate::i18n::text("ui-luciddesk-settings"), Tokens::NAV_LEADING)
 }
 
-pub(super) fn with_named_titlebar(
-    mut scene: Scene, width: f32, maximized: bool, title: &str, icon_left: f32,
-) -> Scene {
-    if !maximized {
-        // Windows 11 rounds the composed window. Windows 10 keeps square corners.
+pub(super) fn frame_radius(maximized: bool) -> Option<f32> {
+    if maximized {
+        return None;
+    }
+    static RESTORED_RADIUS: std::sync::OnceLock<f32> = std::sync::OnceLock::new();
+    Some(*RESTORED_RADIUS.get_or_init(|| {
         let os = windows_version::OsVersion::current();
-        scene.window_border_radius = Some(if (os.major, os.build) >= (10, 22000) {
+        if (os.major, os.build) >= (10, 22000) {
             control_style::WINDOW_RADIUS
         } else {
             0.0
-        });
-    }
+        }
+    }))
+}
+
+pub(super) fn with_named_titlebar(
+    mut scene: Scene, width: f32, maximized: bool, title: &str, icon_left: f32,
+) -> Scene {
+    scene.window_border_radius = frame_radius(maximized);
     if let Some(viewport) = &mut scene.navigation_viewport {
         viewport.top += TITLE_HEIGHT;
         viewport.bottom += TITLE_HEIGHT;
