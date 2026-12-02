@@ -5,7 +5,10 @@ use luciddesk_core::{DesktopPlacement, ShellIdentity, Workspace};
 use luciddesk_shell::ShellApartment;
 use std::{
     collections::{HashMap, HashSet},
-    sync::{Arc, mpsc},
+    sync::{
+        Arc, mpsc,
+        atomic::{AtomicBool, Ordering},
+    },
     time::{Duration, Instant},
 };
 
@@ -312,14 +315,116 @@ fn refresh_changed_icons(s: &mut PaneApp) -> bool {
 }
 
 const ICON_BATCH_SIZE: usize = 32;
+const PREWARM_LIMIT: usize = 8;
 
-pub(super) fn queue_pane_icons(s: &mut PaneApp, force: bool) {
+pub(in crate::pane) struct IconPrewarm {
+    size: i32,
+    results: mpsc::Receiver<(ShellIdentity, assets::Pixels)>,
+    cancelled: Arc<AtomicBool>,
+}
+
+impl IconPrewarm {
+    pub(in crate::pane) fn start(s: &PaneApp) -> Option<Self> {
+        let requests: Vec<_> = pane_identities(&s.workspace)
+            .filter(|identity| matches!(identity, ShellIdentity::FileSystem { .. }))
+            .take(PREWARM_LIMIT)
+            .cloned()
+            .collect();
+        if requests.is_empty() {
+            return None;
+        }
+        let size = icon_source_size(s, 96);
+        let (sender, results) = mpsc::channel();
+        let cancelled = Arc::new(AtomicBool::new(false));
+        let worker_cancelled = Arc::clone(&cancelled);
+        std::thread::Builder::new().name("desktop-icon-prewarm".into()).spawn(move || {
+            let Ok(_apartment) = ShellApartment::initialize_sta() else { return; };
+            let started = Instant::now();
+            let count = requests.len();
+            let loaded = prewarm_icons(
+                requests,
+                started + Duration::from_millis(150),
+                &worker_cancelled,
+                &sender,
+                |identity| assets::load(identity, size).ok(),
+            );
+            if luciddesk_diagnostics::enabled(luciddesk_diagnostics::Level::Trace) {
+                luciddesk_diagnostics::emit!(luciddesk_diagnostics::Level::Trace, "pane.icons",
+                    "prewarm requested={count} delivered={loaded} elapsed_ms={}",
+                    started.elapsed().as_millis());
+            }
+        }).ok()?;
+        Some(Self { size, results, cancelled })
+    }
+
+    fn take_ready(&self) -> Vec<(ShellIdentity, assets::Pixels)> {
+        self.cancelled.store(true, Ordering::Relaxed);
+        self.results.try_iter().collect()
+    }
+
+    pub(super) fn apply(self, s: &mut PaneApp) {
+        let h = s.session.as_ref().unwrap();
+        if h.dirty.get() || self.size < icon_source_size(s, h.snapshot.dpi) {
+            return;
+        }
+        let images = self.take_ready();
+        if !images.is_empty() {
+            apply_prewarmed(&s.workspace, &mut s.images, images);
+        }
+    }
+}
+
+impl Drop for IconPrewarm {
+    fn drop(&mut self) {
+        self.cancelled.store(true, Ordering::Relaxed);
+    }
+}
+
+fn prewarm_icons(
+    requests: Vec<ShellIdentity>,
+    deadline: Instant,
+    cancelled: &AtomicBool,
+    sender: &mpsc::Sender<(ShellIdentity, assets::Pixels)>,
+    mut load: impl FnMut(&ShellIdentity) -> Option<assets::Pixels>,
+) -> usize {
+    let mut delivered = 0;
+    for identity in requests {
+        if cancelled.load(Ordering::Relaxed) || Instant::now() >= deadline {
+            break;
+        }
+        if let Some(image) = load(&identity) {
+            if sender.send((identity, image)).is_err() {
+                break;
+            }
+            delivered += 1;
+        }
+    }
+    delivered
+}
+
+fn apply_prewarmed(
+    workspace: &Workspace,
+    cache: &mut HashMap<String, Arc<assets::Pixels>>,
+    loaded: Vec<(ShellIdentity, assets::Pixels)>,
+) {
+    let live: HashSet<_> = pane_identities(workspace).collect();
+    let images = loaded.into_iter()
+        .filter(|(identity, _)| live.contains(identity))
+        .map(|(identity, pixels)| (identity.persistent_key(), pixels))
+        .collect();
+    apply_pane_images(workspace, cache, images);
+}
+
+fn icon_source_size(s: &PaneApp, dpi: u32) -> i32 {
     let scale = s.runtime.as_ref().map_or(1.0, |runtime| runtime.layouts.max_scale());
     let icon_dip = (super::super::layout::DESKTOP_ICON_SIZE * s.workspace.pane_options().grid_scale / 100.0)
         .max(luciddesk_core::IconSize::Large.pixels());
+    assets::icon_resolution(icon_dip * scale.max(dpi as f32 / 96.0)).max(128)
+}
+
+pub(super) fn queue_pane_icons(s: &mut PaneApp, force: bool) {
+    let source_size = icon_source_size(s, s.session.as_ref().unwrap().snapshot.dpi);
     let h = s.session.as_mut().unwrap();
-    let source_size = super::super::assets::icon_resolution(icon_dip * scale.max(h.snapshot.dpi as f32 / 96.0))
-        .max(128);
     if h.icon_source_size != 0 && source_size > h.icon_source_size {
         h.icons_dirty.borrow_mut().add([super::icon_changes::Change::All]);
     }

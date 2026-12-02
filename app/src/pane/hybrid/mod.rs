@@ -16,6 +16,7 @@ use audit::DesktopAudit;
 pub(super) use classification::KEY as CLASSIFICATION_KEY;
 pub(super) use classification::Move as OrganizeMove;
 pub(super) use icons::refresh_icons;
+pub(super) use icons::IconPrewarm;
 use icons::{queue_pane_icons, retain_pane_images};
 use inventory::Inventory;
 use organize::OrganizeRequest;
@@ -201,6 +202,8 @@ pub fn run(path: &Path, title: Option<String>) -> Result<(), String> {
         let PaneApp { store, workspace, .. } = &mut *s;
         store.save_workspace(workspace).map_err(|e| e.to_string())?;
     }
+    let prewarm = IconPrewarm::start(&state.borrow());
+    state.borrow_mut().runtime.as_mut().unwrap().icon_prewarm = prewarm;
     let search_enabled = everything_settings::configured_enabled(&state.borrow().store)?;
     let ids: Vec<_> = state
         .borrow()
@@ -723,6 +726,9 @@ fn managed_identities(s: &PaneApp) -> Vec<ShellIdentity> {
 fn reconcile_inventory(s: &mut PaneApp) -> Result<(), String> {
     update_inventory(s);
     classification::apply(s)?;
+    if let Some(prewarm) = s.runtime.as_mut().and_then(|runtime| runtime.icon_prewarm.take()) {
+        prewarm.apply(s);
+    }
     finish_inventory_update(s);
     Ok(())
 }

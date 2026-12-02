@@ -20,6 +20,7 @@ pub(super) struct State {
     readiness_since: Instant,
     last_maintenance: Instant,
     pub layouts: display_layout::Layouts,
+    pub(super) icon_prewarm: Option<hybrid::IconPrewarm>,
     pub backup: recovery::Manager,
     pub updates: Rc<RefCell<crate::updates::Controller>>,
 }
@@ -39,6 +40,7 @@ impl State {
             readiness_since: Instant::now(),
             last_maintenance: Instant::now(),
             layouts: Default::default(),
+            icon_prewarm: None,
             backup: recovery::Manager::default(),
             updates: Default::default(),
         }
@@ -407,6 +409,7 @@ pub(super) fn reload(state: &Rc<RefCell<PaneApp>>) -> Result<(), String> {
         s.invalidate_organizer();
         let runtime = s.runtime.as_mut().unwrap();
         runtime.layouts = Default::default();
+        runtime.icon_prewarm = None;
         let observer = runtime.invalidate_desktop();
         let layout = display_layout::initialize(&mut s, luciddesk_window::enumerate_monitors());
         (session, observer, registrations, std::mem::take(&mut s.views), layout)

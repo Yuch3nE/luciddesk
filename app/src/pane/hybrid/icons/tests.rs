@@ -3,6 +3,82 @@ use crate::pane::assets::RECYCLE_BIN_PARSING_NAME;
 use luciddesk_core::{DesktopItem, GridPosition, PanelId};
 
 #[test]
+fn prewarm_handoff_uses_ready_icons_and_stops_after_the_in_flight_load() {
+    let (sender, results) = mpsc::channel();
+    let (started, loading) = mpsc::channel();
+    let (resume, wait) = mpsc::channel();
+    let prewarm = IconPrewarm {
+        size: 128,
+        results,
+        cancelled: Arc::new(AtomicBool::new(false)),
+    };
+    let cancelled = Arc::clone(&prewarm.cancelled);
+    let request = |name: &str| ShellIdentity::Namespace { parsing_name: name.into() };
+    let ready = request("ready");
+    let requests = vec![ready.clone(), request("in-flight"), request("cancelled")];
+    let worker = std::thread::spawn(move || {
+        let mut attempted = 0;
+        let delivered = prewarm_icons(
+            requests,
+            Instant::now() + Duration::from_secs(5),
+            &cancelled,
+            &sender,
+            |_| {
+                attempted += 1;
+                if attempted == 1 {
+                    return Some(pixels());
+                }
+                started.send(()).unwrap();
+                wait.recv_timeout(Duration::from_secs(5)).unwrap();
+                None
+            },
+        );
+        (attempted, delivered)
+    });
+
+    loading.recv_timeout(Duration::from_secs(5)).unwrap();
+    let images = prewarm.take_ready();
+    resume.send(()).unwrap();
+    assert_eq!(worker.join().unwrap(), (2, 1));
+    assert_eq!(images.len(), 1);
+    assert_eq!(images[0].0, ready);
+}
+
+#[test]
+fn dropping_prewarm_cancels_remaining_work() {
+    let (_sender, results) = mpsc::channel();
+    let cancelled = Arc::new(AtomicBool::new(false));
+    let prewarm = IconPrewarm { size: 128, results, cancelled: Arc::clone(&cancelled) };
+    drop(prewarm);
+    assert!(cancelled.load(Ordering::Relaxed));
+}
+
+#[test]
+fn prewarm_only_accepts_current_paths_of_managed_items() {
+    let mut s = crate::pane::tests::test_state();
+    let file = |path: &str, file_id| ShellIdentity::FileSystem {
+        path: path.into(), volume_id: Some(1), file_id: Some(file_id),
+    };
+    let old = file("old.ico", 1);
+    let current = file("new.ico", 1);
+    let released = file("released.ico", 2);
+    let key = current.persistent_key();
+    assert_eq!(old.persistent_key(), key);
+    s.workspace.reconcile_desktop_items([
+        DesktopItem::new(current.clone(), "Current"),
+        DesktopItem::new(released.clone(), "Released"),
+    ]);
+    s.workspace.desktop_items_mut()[0].set_placement(DesktopPlacement::Pane {
+        pane_id: PanelId::new(1),
+        position: GridPosition::new(0, 0),
+    });
+    apply_prewarmed(&s.workspace, &mut s.images, vec![(old, pixels()), (released, pixels())]);
+    assert!(s.images.is_empty());
+    apply_prewarmed(&s.workspace, &mut s.images, vec![(current, pixels())]);
+    assert!(s.images.contains_key(&key));
+}
+
+#[test]
 fn interrupted_initial_batch_reports_all_requested_keys_for_retry() {
     let (sender, receiver) = mpsc::channel();
     let result = std::panic::catch_unwind(|| {
