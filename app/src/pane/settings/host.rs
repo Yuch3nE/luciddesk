@@ -285,7 +285,12 @@ pub(super) fn show_at(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: u
             #[cfg(test)]
             if msg == INSPECT_STARTUP {
                 return Some(isize::from(match wp {
-                    1 => startup.state().editable(),
+                    1 => {
+                        let state = startup.state();
+                        state.editable()
+                            || state.can_transfer()
+                            || state.status == crate::startup::Status::Unknown
+                    }
                     2 => reveal.is_some(),
                     _ => startup.busy(),
                 }));

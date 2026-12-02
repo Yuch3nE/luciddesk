@@ -79,6 +79,7 @@ pub(super) fn close(
         KillTimer(hwnd, FONT_LOAD_TIMER);
         KillTimer(hwnd, UPDATE_TIMER);
         KillTimer(hwnd, STARTUP_TIMER);
+        KillTimer(hwnd, SELECT_SETTING_TIMER);
     }
     // Drop outside the PaneApp borrow: native destruction can send
     // focus messages to other panes. The callback's render resources

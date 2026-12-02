@@ -1,10 +1,10 @@
 //! Asynchronous operating-system startup operations with process-local receipts.
 use super::*;
-use crate::startup::{State, Status};
+use crate::startup::{ChangeError, State, Status};
 struct Pending {
     id: Option<String>,
     enabled: Option<bool>,
-    receiver: mpsc::Receiver<Result<(State, State), String>>,
+    receiver: mpsc::Receiver<Result<(State, State), ChangeError>>,
 }
 pub(super) struct Control {
     state: State,
@@ -40,9 +40,9 @@ impl Control {
         let outcome = match pending.receiver.try_recv() {
             Ok(value) => value,
             Err(mpsc::TryRecvError::Empty) => return None,
-            Err(mpsc::TryRecvError::Disconnected) => {
-                Err("Startup worker disconnected; query OS state before retrying".into())
-            }
+            Err(mpsc::TryRecvError::Disconnected) => Err(ChangeError::Failed(
+                "Startup worker disconnected; query OS state before retrying".into(),
+            )),
         };
         let pending = self.pending.take().unwrap();
         self.checked = Some(Instant::now());
@@ -72,7 +72,12 @@ impl Control {
                     Some(before != after),
                 )
             }
-            Err(error) => {
+            Err(ChangeError::Rejected { state, message }) => {
+                self.state = state;
+                self.error = Some(message);
+                ("not_committed", Some(false))
+            }
+            Err(ChangeError::Failed(error)) => {
                 self.state = Status::Unknown.into();
                 self.error = Some(error);
                 ("unknown", None)
@@ -178,26 +183,45 @@ mod tests {
 
     #[test]
     fn startup_completion_distinguishes_pending_noop_limited_and_unknown() {
-        for (outcome, desired, commit, operation) in [
+        for (outcome, desired, commit, operation, expected_status) in [
             (
-                Ok((Status::Off, Status::Off)),
+                Ok((Status::Off.into(), Status::Off.into())),
                 false,
                 "unchanged",
                 "completed",
+                "off",
             ),
             (
-                Ok((Status::Off, Status::Enabled)),
+                Ok((Status::Off.into(), Status::Enabled.into())),
                 true,
                 "committed",
                 "completed",
+                "enabled",
             ),
             (
-                Ok((Status::Off, Status::DisabledByWindows)),
+                Ok((Status::Off.into(), Status::DisabledByWindows.into())),
                 true,
                 "committed",
                 "failed",
+                "disabled_by_windows",
             ),
-            (Err("injected OS failure".into()), true, "unknown", "failed"),
+            (
+                Err(ChangeError::Rejected {
+                    state: Status::Off.into(),
+                    message: "desktop version enabled".into(),
+                }),
+                true,
+                "not_committed",
+                "failed",
+                "off",
+            ),
+            (
+                Err(ChangeError::Failed("injected OS failure".into())),
+                true,
+                "unknown",
+                "failed",
+                "unknown",
+            ),
         ] {
             let mut control = Control::default();
             let (sender, receiver) = mpsc::channel();
@@ -212,13 +236,12 @@ mod tests {
                 control.apply("two", true, "off")["commit_status"],
                 "not_committed"
             );
-            sender
-                .send(outcome.map(|(before, after)| (before.into(), after.into())))
-                .unwrap();
+            sender.send(outcome).unwrap();
             let (id, result) = control.poll().unwrap();
             assert_eq!(id, "one");
             assert_eq!(result["commit_status"], commit);
             assert_eq!(result["operation_status"], operation);
+            assert_eq!(result["startup_status"], expected_status);
             assert!(control.poll().is_none());
             assert_eq!(control.query()["busy"], false);
         }

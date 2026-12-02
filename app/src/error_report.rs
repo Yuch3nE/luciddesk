@@ -37,6 +37,19 @@ pub(crate) fn confirm_action(owner: isize, title: &str, message: &str, action: &
     luciddesk_window::confirm_action(owner, title, message, MessageKind::Warning, action)
 }
 
+pub(crate) fn confirm_details(
+    owner: isize,
+    title: &str,
+    intro: &str,
+    details: &[luciddesk_window::ConfirmDetail<'_>],
+    note: &str,
+    kind: MessageKind,
+    action: &str,
+) -> bool {
+    prepare();
+    luciddesk_window::confirm_details(owner, title, intro, details, note, kind, action)
+}
+
 #[track_caller]
 pub(crate) fn error(owner: isize, message: &str) {
     error_in(owner, "ui.error", message);

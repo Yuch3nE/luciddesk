@@ -300,8 +300,14 @@ pub(super) fn execute(context: Context<'_>, action: &Action, bounds: Option<Rect
             }
             invalidate = true;
         }
-        Action::RefreshStartup => {
-            if let Err(error) = start_login_operation(context.startup, hwnd, crate::startup::Request::Retry) {
+        Action::RefreshStartup(report_error) => {
+            if let Err(error) = start_login_operation(
+                context.startup,
+                hwnd,
+                crate::startup::Request::Retry {
+                    report_error: *report_error,
+                },
+            ) {
                 window::error_for(hwnd, &error);
             }
             invalidate = true;
@@ -313,15 +319,29 @@ pub(super) fn execute(context: Context<'_>, action: &Action, bounds: Option<Rect
                 let transfer = match crate::startup::Transfer::preview() {
                     Ok(transfer) => transfer,
                     Err(error) => {
-                        controls::post_setting_action(hwnd, &sender, Action::RefreshStartup);
+                        controls::post_setting_action(hwnd, &sender, Action::RefreshStartup(false));
                         window::error_for(hwnd, &error);
                         return;
                     }
                 };
-                if crate::error_report::confirm_action(
+                let from = transfer.from().display().to_string();
+                let to = transfer.to().display().to_string();
+                if crate::error_report::confirm_details(
                     hwnd as isize,
-                    crate::i18n::text("startup-transfer-location"),
-                    &transfer.description(),
+                    crate::i18n::text("startup-transfer-title"),
+                    crate::i18n::text("startup-transfer-intro"),
+                    &[
+                        luciddesk_window::ConfirmDetail {
+                            label: crate::i18n::text("startup-transfer-from"),
+                            value: &from,
+                        },
+                        luciddesk_window::ConfirmDetail {
+                            label: crate::i18n::text("startup-transfer-to"),
+                            value: &to,
+                        },
+                    ],
+                    crate::i18n::text("startup-transfer-note"),
+                    luciddesk_window::MessageKind::Information,
                     crate::i18n::text("startup-transfer-action"),
                 ) && unsafe { IsWindow(hwnd) != 0 } {
                     controls::post_setting_action(hwnd, &sender, Action::ApplyStartupTransfer(transfer));

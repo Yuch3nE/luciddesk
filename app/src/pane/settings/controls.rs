@@ -150,6 +150,10 @@ impl Control {
             (Action::Change(a), Action::Change(b)) => std::mem::discriminant(a) == std::mem::discriminant(b),
             (Action::PluginEnabled(a, _), Action::PluginEnabled(b, _)) => a == b,
             (Action::BackupPolicy(a), Action::BackupPolicy(b)) => a == b,
+            (
+                Action::Startup(_) | Action::StartupTransfer,
+                Action::Startup(_) | Action::StartupTransfer,
+            ) => true,
             (a, b) => std::mem::discriminant(a) == std::mem::discriminant(b),
         }
     }
@@ -481,14 +485,14 @@ mod tests {
         let window = windows_window::Window::new("Settings action queue test").create().unwrap();
         let hwnd = window.hwnd().cast();
         let (sender, receiver) = std::sync::mpsc::channel();
-        assert!(sender.send(Action::RefreshStartup).is_ok());
+        assert!(sender.send(Action::RefreshStartup(false)).is_ok());
         assert!(sender.send(Action::Page(13)).is_ok());
 
         assert!(receive_setting_action(hwnd, &receiver, false, false).is_none());
         assert!(receive_setting_action(hwnd, &receiver, false, true).is_none());
         assert!(matches!(
             receive_setting_action(hwnd, &receiver, true, true),
-            Some(Action::RefreshStartup)
+            Some(Action::RefreshStartup(false))
         ));
         assert!(matches!(
             receive_setting_action(hwnd, &receiver, true, true),

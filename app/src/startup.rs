@@ -1,6 +1,7 @@
 //! Current-user login startup; MSIX uses StartupTask, ordinary builds use Run.
 //! StartupApproved is an undocumented, read-only hint.
 use std::{
+    borrow::Cow,
     path::{Path, PathBuf},
     sync::mpsc,
 };
@@ -125,6 +126,36 @@ impl State {
         self.notice.map(Notice::message)
     }
 
+    fn restriction_message(self) -> &'static str {
+        match (self.status, self.notice) {
+            (Status::Off | Status::Enabled | Status::OtherLocation, Some(notice)) => {
+                notice.message()
+            }
+            (status, _) => status.message(),
+        }
+    }
+
+    pub fn description(self) -> Cow<'static, str> {
+        if self.status == Status::EnabledByPolicy
+            && let Some(warning) = self.warning()
+        {
+            return format!("{}\n{warning}", self.status.message()).into();
+        }
+        if matches!(self.status, Status::Off | Status::Enabled) && self.notice.is_none() {
+            crate::i18n::text("startup-toggle-description").into()
+        } else {
+            self.restriction_message().into()
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn with_desktop_startup_enabled(status: Status) -> Self {
+        Self {
+            status,
+            notice: Some(Notice::DesktopEnabled),
+        }
+    }
+
     pub fn editable(self) -> bool {
         self.status.editable() && (self.status.registered() || self.notice.is_none())
     }
@@ -132,6 +163,11 @@ impl State {
     pub fn can_transfer(self) -> bool {
         self.status == Status::OtherLocation && self.notice.is_none()
     }
+}
+
+pub(crate) enum ChangeError {
+    Rejected { state: State, message: String },
+    Failed(String),
 }
 
 fn missing(code: i32) -> bool {
@@ -318,15 +354,18 @@ pub(crate) fn is_package_startup_activation() -> bool {
 fn package_operation(
     enabled: Option<bool>,
     expected: Option<Status>,
-) -> Result<(State, State), String> {
-    let _apartment =
-        WinRtApartment::initialize(RO_INIT_MULTITHREADED).map_err(|error| error.to_string())?;
+) -> Result<(State, State), ChangeError> {
+    let _apartment = WinRtApartment::initialize(RO_INIT_MULTITHREADED)
+        .map_err(|error| ChangeError::Failed(error.to_string()))?;
     let task = StartupTask::GetAsync(&TASK_ID.into())
         .and_then(|operation| operation.join())
-        .map_err(|error| error.to_string())?;
+        .map_err(|error| ChangeError::Failed(error.to_string()))?;
     let notice = desktop_startup_notice(&CURRENT_USER, RUN, APPROVED);
     let before = State {
-        status: task_status(task.State().map_err(|error| error.to_string())?),
+        status: task_status(
+            task.State()
+                .map_err(|error| ChangeError::Failed(error.to_string()))?,
+        ),
         notice,
     };
     let Some(enabled) = requested_change(before, enabled, expected)? else {
@@ -339,43 +378,49 @@ fn package_operation(
         task.Disable().and_then(|()| task.State())
     };
     let after = State {
-        status: task_status(result.map_err(|error| error.to_string())?),
+        status: task_status(result.map_err(|error| ChangeError::Failed(error.to_string()))?),
         notice: desktop_startup_notice(&CURRENT_USER, RUN, APPROVED),
     };
     Ok((before, after))
 }
 
 // Serialize GUI and CLI operations, including transfers.
-fn with_operation_lock<T>(run: impl FnOnce() -> Result<T, String>) -> Result<T, String> {
+fn with_operation_lock<T, E>(
+    lock_error: fn(&'static str) -> E,
+    run: impl FnOnce() -> Result<T, E>,
+) -> Result<T, E> {
     static OPERATION: std::sync::Mutex<()> = std::sync::Mutex::new(());
     let _guard = OPERATION
         .lock()
-        .map_err(|_| "Startup operation lock unavailable")?;
+        .map_err(|_| lock_error("Startup operation lock unavailable"))?;
     run()
 }
 
 pub(crate) fn operation_checked(
     enabled: Option<bool>,
     expected: Option<Status>,
-) -> Result<(State, State), String> {
-    with_operation_lock(|| apply_enabled(enabled, expected))
+) -> Result<(State, State), ChangeError> {
+    with_operation_lock(|error| ChangeError::Failed(error.into()), || {
+        apply_enabled(enabled, expected)
+    })
 }
 
 fn apply_enabled(
     enabled: Option<bool>,
     expected: Option<Status>,
-) -> Result<(State, State), String> {
-    let exe = std::env::current_exe().map_err(|error| error.to_string())?;
-    let has_identity = crate::msix::has_identity().map_err(|error| error.to_string())?;
-    if msix(&exe, has_identity)? {
+) -> Result<(State, State), ChangeError> {
+    let exe = std::env::current_exe().map_err(|error| ChangeError::Failed(error.to_string()))?;
+    let has_identity =
+        crate::msix::has_identity().map_err(|error| ChangeError::Failed(error.to_string()))?;
+    if msix(&exe, has_identity).map_err(ChangeError::Failed)? {
         return package_operation(enabled, expected);
     }
-    let before = query(&CURRENT_USER, RUN, APPROVED, &exe)?;
+    let before = query(&CURRENT_USER, RUN, APPROVED, &exe).map_err(ChangeError::Failed)?;
     let Some(enabled) = requested_change(before, enabled, expected)? else {
         return Ok((before, before));
     };
-    update(&CURRENT_USER, RUN, &exe, enabled)?;
-    let after = query(&CURRENT_USER, RUN, APPROVED, &exe)?;
+    update(&CURRENT_USER, RUN, &exe, enabled).map_err(ChangeError::Failed)?;
+    let after = query(&CURRENT_USER, RUN, APPROVED, &exe).map_err(ChangeError::Failed)?;
     Ok((before, after))
 }
 
@@ -383,8 +428,11 @@ fn requested_change(
     before: State,
     enabled: Option<bool>,
     expected: Option<Status>,
-) -> Result<Option<bool>, String> {
-    validate_change(before, enabled, expected)?;
+) -> Result<Option<bool>, ChangeError> {
+    validate_change(before, enabled, expected).map_err(|message| ChangeError::Rejected {
+        state: before,
+        message,
+    })?;
     Ok(enabled.filter(|enabled| {
         before.status
             != if *enabled {
@@ -403,10 +451,7 @@ fn validate_change(
         return Err("Startup state changed; query and preview again".into());
     }
     if enabled.is_some_and(|enabled| !before.status.editable() || (enabled && !before.editable())) {
-        return Err(before
-            .warning()
-            .unwrap_or_else(|| before.status.message())
-            .into());
+        return Err(before.restriction_message().into());
     }
     Ok(())
 }
@@ -448,14 +493,12 @@ impl Transfer {
         })
     }
 
-    pub(crate) fn description(&self) -> String {
-        crate::i18n::format(
-            "startup-transfer-confirm",
-            &[
-                ("from", self.from.display().to_string()),
-                ("to", self.to.display().to_string()),
-            ],
-        )
+    pub(crate) fn from(&self) -> &Path {
+        &self.from
+    }
+
+    pub(crate) fn to(&self) -> &Path {
+        &self.to
     }
 
     fn apply(&self, root: &Key, run: &str, approved: &str) -> Result<State, String> {
@@ -482,17 +525,21 @@ impl Transfer {
 
 pub(crate) enum Request {
     Refresh,
-    Retry,
+    Retry { report_error: bool },
     SetEnabled(bool),
     Transfer(Transfer),
 }
 
 impl Request {
-    fn run(self) -> Result<State, String> {
-        with_operation_lock(|| match self {
-            Self::Refresh | Self::Retry => apply_enabled(None, None).map(|(_, after)| after),
-            Self::SetEnabled(enabled) => apply_enabled(Some(enabled), None).map(|(_, after)| after),
-            Self::Transfer(transfer) => transfer.apply(&CURRENT_USER, RUN, APPROVED),
+    fn run(self) -> Result<State, ChangeError> {
+        with_operation_lock(|error| ChangeError::Failed(error.into()), || match self {
+            Self::Refresh | Self::Retry { .. } => apply_enabled(None, None).map(|(_, after)| after),
+            Self::SetEnabled(enabled) => {
+                apply_enabled(Some(enabled), None).map(|(_, after)| after)
+            }
+            Self::Transfer(transfer) => transfer
+                .apply(&CURRENT_USER, RUN, APPROVED)
+                .map_err(ChangeError::Failed),
         })
     }
 }
@@ -529,7 +576,7 @@ impl Controller {
                 return Ok(());
             }
             if self.report_error {
-                return if matches!(request, Request::Retry) {
+                return if matches!(request, Request::Retry { report_error: false }) {
                     Ok(())
                 } else {
                     Err(crate::i18n::text("startup-working").into())
@@ -537,16 +584,24 @@ impl Controller {
             }
             // An explicit retry or a confirmed transfer supersedes a background refresh.
         }
-        let report_error = !matches!(request, Request::Refresh | Request::Retry);
+        let report_error = match request {
+            Request::Refresh => false,
+            Request::Retry { report_error } => report_error,
+            Request::SetEnabled(_) | Request::Transfer(_) => true,
+        };
+        let recheck_on_failure = matches!(request, Request::SetEnabled(_) | Request::Transfer(_));
         let (sender, receiver) = mpsc::channel();
         std::thread::Builder::new()
             .name("login-startup".into())
             .spawn(move || {
-                let result = request.run();
-                let completion = match result {
+                let completion = match request.run() {
                     Ok(state) => Completion { state, error: None },
-                    Err(error) => Completion {
-                        state: if report_error {
+                    Err(ChangeError::Rejected { state, message }) => Completion {
+                        state,
+                        error: Some(message),
+                    },
+                    Err(ChangeError::Failed(error)) => Completion {
+                        state: if recheck_on_failure {
                             Request::Refresh
                                 .run()
                                 .unwrap_or_else(|_| Status::Unknown.into())
@@ -657,13 +712,42 @@ mod tests {
             };
             assert!(!off.editable());
             assert!(!off.can_transfer());
-            assert!(validate_change(off, Some(true), Some(Status::Off)).is_err());
+            assert_eq!(off.description(), notice.message());
+            assert_eq!(
+                validate_change(off, Some(true), Some(Status::Off)).unwrap_err(),
+                notice.message()
+            );
             let enabled = State {
                 status: Status::Enabled,
                 ..off
             };
             assert!(enabled.editable());
+            assert_eq!(enabled.description(), notice.message());
             assert!(validate_change(enabled, Some(false), Some(Status::Enabled)).is_ok());
+
+            for locked in [
+                Status::DisabledByUser,
+                Status::DisabledByPolicy,
+                Status::EnabledByPolicy,
+                Status::Unknown,
+            ] {
+                let state = State {
+                    status: locked,
+                    notice: Some(notice),
+                };
+                if locked == Status::EnabledByPolicy {
+                    assert_eq!(
+                        state.description(),
+                        format!("{}\n{}", locked.message(), notice.message())
+                    );
+                } else {
+                    assert_eq!(state.description(), locked.message());
+                }
+                assert_eq!(
+                    validate_change(state, Some(true), Some(locked)).unwrap_err(),
+                    locked.message()
+                );
+            }
         }
     }
 
@@ -863,6 +947,11 @@ mod tests {
             assert!(update(&root, "Run", other, false).is_err());
             assert!(update(&root, "Run", other, true).is_err());
             let move_to_other = Transfer::new(command(exe).unwrap(), other.to_path_buf()).unwrap();
+            assert_eq!(
+                registration(&root, "Run").unwrap(),
+                Some(command(exe).unwrap()),
+                "preparing a transfer must leave the previous startup path registered"
+            );
             assert_eq!(
                 move_to_other
                     .apply(&root, "Run", "Approved")

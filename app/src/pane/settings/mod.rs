@@ -78,7 +78,7 @@ enum Action {
     PluginAction(String, serde_json::Value),
     Startup(bool),
     StartupTransfer,
-    RefreshStartup,
+    RefreshStartup(bool),
     ApplyStartupTransfer(crate::startup::Transfer),
     CliEnabled(bool),
     CopySkillPrompt,

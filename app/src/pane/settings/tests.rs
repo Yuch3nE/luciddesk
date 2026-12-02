@@ -330,7 +330,7 @@ fn native_log_level_dropdown_cancels_and_saves_after_the_popup_returns() {
         900.0,
         (if unsafe { SendMessageW(hwnd, INSPECT_STARTUP, 1, 0) } != 0 {
             crate::startup::Status::Off
-        } else { crate::startup::Status::Unknown }).into(),
+        } else { crate::startup::Status::DisabledByUser }).into(),
         false,
         false,
         false,

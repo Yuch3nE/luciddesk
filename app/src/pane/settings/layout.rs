@@ -10,6 +10,7 @@ pub(super) fn general(
     language: &str,
 ) {
     let status = startup.status;
+    let can_transfer = startup.can_transfer();
     let mut form = SettingsForm::new(s, width, crate::i18n::text("startup-description"));
     form.dropdown(
         crate::i18n::text("language-title"),
@@ -21,35 +22,30 @@ pub(super) fn general(
     );
     form.section(crate::i18n::text("startup-section"));
     form.group(|form| {
+        let description = if busy {
+            crate::i18n::text("startup-working").into()
+        } else if can_transfer {
+            crate::i18n::text("startup-transfer-toggle").into()
+        } else {
+            startup.description()
+        };
         form.toggle_enabled(
             crate::i18n::text("startup-title"),
-            if busy {
-                crate::i18n::text("startup-working")
-            } else if let Some(warning) = startup.warning() {
-                warning
-            } else if matches!(status, crate::startup::Status::Off | crate::startup::Status::Enabled) {
-                crate::i18n::text("startup-toggle-description")
-            } else {
-                status.message()
-            },
+            description.as_ref(),
             status.registered(),
-            startup.editable() && !busy,
-            Action::Startup(!status.registered()),
+            (startup.editable() || can_transfer) && !busy,
+            if can_transfer {
+                Action::StartupTransfer
+            } else {
+                Action::Startup(!status.registered())
+            },
         );
-        if startup.can_transfer() && !busy {
-            form.button(
-                crate::i18n::text("startup-transfer-location"),
-                "",
-                crate::i18n::text("startup-transfer-action"),
-                Action::StartupTransfer,
-            );
-        }
         if status == crate::startup::Status::Unknown && !busy {
             form.button(
-                crate::i18n::text("startup-title"),
+                crate::i18n::text("startup-status"),
                 "",
                 crate::i18n::text("ui-refresh"),
-                Action::RefreshStartup,
+                Action::RefreshStartup(true),
             );
         }
     });
@@ -93,20 +89,73 @@ mod compatibility_tests {
     use super::*;
 
     #[test]
-    fn startup_transfer_is_only_offered_for_another_location() {
+    fn startup_policy_enabled_keeps_the_conflict_guidance_and_windows_link() {
+        use crate::startup::{State, Status};
+        let mut body = Scene::empty(Backdrop::Mica, 212.0, 32.0);
+        let startup = State::with_desktop_startup_enabled(Status::EnabledByPolicy);
+        general(&mut body, 900.0, startup, false, true, false, "system");
+        assert!(body.text.iter().any(|(_, text, _)| {
+            text.contains(crate::i18n::text("startup-policy-enabled"))
+                && text.contains(crate::i18n::text("startup-msix-desktop-enabled"))
+        }));
+        assert!(body.controls.iter().any(|control| {
+            control.selected && !control.enabled && matches!(control.action, Action::Startup(false))
+        }));
+        assert!(body.controls.iter().any(|control| {
+            control.enabled
+                && matches!(control.action, Action::ProjectLink("ms-settings:startupapps"))
+        }));
+    }
+
+    #[test]
+    fn startup_toggle_requests_transfer_before_enabling_another_location() {
         use crate::startup::Status;
-        for (status, busy, visible) in [
-            (Status::OtherLocation, false, true),
-            (Status::OtherLocation, true, false),
-            (Status::Enabled, false, false),
-            (Status::DisabledByWindows, false, false),
+        for (status, busy, transfers, selected, enabled) in [
+            (Status::OtherLocation, false, true, false, true),
+            (Status::OtherLocation, true, true, false, false),
+            (Status::Off, false, false, false, true),
+            (Status::Enabled, false, false, true, true),
+            (Status::DisabledByWindows, false, false, true, true),
         ] {
             let mut body = Scene::empty(Backdrop::Mica, 212.0, 32.0);
             general(&mut body, 900.0, status.into(), busy, true, false, "system");
-            assert_eq!(body.controls.iter().any(|control| {
-                control.enabled && matches!(control.action, Action::StartupTransfer)
-            }), visible);
+            let mut startup_controls = body.controls.iter().filter(|control| {
+                matches!(control.action, Action::Startup(_) | Action::StartupTransfer)
+            });
+            let toggle = startup_controls.next().unwrap();
+            assert!(startup_controls.next().is_none());
+            assert!(matches!(toggle.kind, ControlKind::Toggle));
+            assert_eq!(matches!(toggle.action, Action::StartupTransfer), transfers);
+            assert_eq!(toggle.selected, selected);
+            assert_eq!(toggle.enabled, enabled);
+            if !transfers {
+                assert!(matches!(toggle.action, Action::Startup(value) if value != selected));
+            }
+            assert_eq!(
+                body.text
+                    .iter()
+                    .any(|(_, text, _)| text == crate::i18n::text("startup-transfer-toggle")),
+                transfers && !busy,
+            );
         }
+    }
+
+    #[test]
+    fn startup_unknown_offers_manual_refresh_with_status_title() {
+        let mut body = Scene::empty(Backdrop::Mica, 212.0, 32.0);
+        general(
+            &mut body,
+            900.0,
+            crate::startup::Status::Unknown.into(),
+            false,
+            true,
+            false,
+            "system",
+        );
+        assert!(body.controls.iter().any(|control| {
+            control.enabled && matches!(control.action, Action::RefreshStartup(true))
+        }));
+        assert!(body.text.iter().any(|(_, text, _)| text == crate::i18n::text("startup-status")));
     }
 
     #[test]
