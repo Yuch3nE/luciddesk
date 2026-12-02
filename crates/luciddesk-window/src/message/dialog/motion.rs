@@ -33,6 +33,10 @@ struct Fade {
 pub(super) struct DialogMotion(Cell<Option<Fade>>);
 
 impl DialogMotion {
+    pub(super) fn opacity(&self) -> u8 {
+        self.0.get().map_or(255, |fade| fade.opacity)
+    }
+
     pub(super) fn closing(&self) -> bool {
         self.0.get().is_some_and(|fade| fade.result.is_some())
     }

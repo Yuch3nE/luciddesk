@@ -8,6 +8,7 @@ use crate::controls::{
     motion::{PointerMotion, ScalarMotion, animations_enabled},
 };
 use luciddesk_core::BackdropKind;
+mod corners;
 mod material;
 mod motion;
 mod notes;
@@ -22,7 +23,7 @@ use std::{
 };
 use windows_sys::Win32::{
     Foundation::*,
-    Graphics::{Dwm::*, Gdi::*},
+    Graphics::Gdi::*,
     System::{DataExchange::*, LibraryLoader::GetModuleHandleW, Memory::*, Registry::*},
     UI::{Controls::*, HiDpi::*, Input::KeyboardAndMouse::*, Shell::*, WindowsAndMessaging::*},
 };
@@ -156,11 +157,11 @@ struct Dialog<'a> {
     details: Option<Details>,
     scrollbar: BodyScrollbar,
     window_motion: motion::DialogMotion,
+    corners: RefCell<corners::Corners>,
+    close_fill: Cell<[f32; 4]>,
     background: HBRUSH,
     card_background: HBRUSH,
     footer_background: HBRUSH,
-    glass_background: Cell<HBRUSH>,
-    system_corners: Cell<bool>,
     font: Cell<HFONT>,
     heading_font: Cell<HFONT>,
     subtitle_font: Cell<HFONT>,
@@ -189,11 +190,22 @@ fn button_index(id: i32) -> Option<usize> {
 }
 impl Dialog<'_> {
     fn has_material(&self) -> bool {
-        !self.glass_background.get().is_null()
+        self.material_color().is_some()
+    }
+
+    fn material_color(&self) -> Option<u32> {
+        let palette = Palette::for_theme(self.dark);
+        match self.backdrop {
+            BackdropKind::Acrylic | BackdropKind::Mica => Some(palette.background),
+            BackdropKind::MicaAlt => Some(palette.page_background),
+            BackdropKind::Solid | BackdropKind::Translucent => None,
+        }
     }
 
     fn material_surface(&self) -> [f32; 4] {
-        material::surface_tint(self.backdrop, self.dark)
+        material::opaque_surface(
+            self.material_color().unwrap_or(Palette::for_theme(self.dark).page_background),
+        )
     }
 
     fn surface_or(&self, solid_rgb: u32) -> [f32; 4] {
@@ -238,7 +250,7 @@ impl Dialog<'_> {
     }
 
     fn background_color(&self) -> u32 {
-        colorref(Palette::for_theme(self.dark).page_background)
+        colorref(self.material_color().unwrap_or(Palette::for_theme(self.dark).page_background))
     }
     fn card_background_color(&self) -> u32 {
         colorref(Palette::for_theme(self.dark).card)
@@ -358,9 +370,6 @@ impl Drop for Dialog<'_> {
             DeleteObject(self.background);
             DeleteObject(self.card_background);
             DeleteObject(self.footer_background);
-            if self.has_material() {
-                DeleteObject(self.glass_background.get());
-            }
             DeleteObject(self.font.get());
             DeleteObject(self.heading_font.get());
             DeleteObject(self.subtitle_font.get());
@@ -486,11 +495,11 @@ fn show_dialog(
         details: structured_details,
         scrollbar: BodyScrollbar::default(),
         window_motion: motion::DialogMotion::default(),
+        corners: RefCell::default(),
+        close_fill: Cell::default(),
         background: null_mut(),
         card_background: null_mut(),
         footer_background: null_mut(),
-        glass_background: Cell::new(null_mut()),
-        system_corners: Cell::new(false),
         font: Cell::new(null_mut()),
         heading_font: Cell::new(null_mut()),
         subtitle_font: Cell::new(null_mut()),
@@ -1143,6 +1152,34 @@ unsafe fn work_area(hwnd: HWND) -> RECT {
     monitor.rcWork
 }
 
+fn present_corners(hwnd: HWND, dialog: &Dialog<'_>) {
+    let Ok(mut corners) = dialog.corners.try_borrow_mut() else { return; };
+    if !corners.available() {
+        return;
+    }
+    let mut bounds = RECT::default();
+    if unsafe { IsWindowVisible(hwnd) == 0 || GetWindowRect(hwnd, &raw mut bounds) == 0 } {
+        corners.hide();
+        return;
+    }
+    let palette = Palette::for_theme(dialog.dark);
+    let footer = if dialog.compact { palette.page_background } else { palette.background };
+    let radius = style::WINDOW_RADIUS * dialog.scale.get();
+    if !corners.present(
+        bounds,
+        radius,
+        dialog.window_motion.opacity(),
+        style::panel_border_gradient(dialog.dark, 1.0),
+        [palette.page_background, footer].map(|color| dialog.surface_or(color)),
+        dialog.close_fill.get(),
+    ) {
+        *corners = corners::Corners::default();
+        material::apply_rounded_region(
+            hwnd, bounds.right - bounds.left, bounds.bottom - bounds.top, radius, false,
+        );
+    }
+}
+
 unsafe fn position_dialog(hwnd: HWND, dialog: &Dialog<'_>, width: i32, height: i32, work: RECT, center: bool) {
     unsafe {
         let mut current = RECT::default();
@@ -1168,10 +1205,12 @@ unsafe fn position_dialog(hwnd: HWND, dialog: &Dialog<'_>, width: i32, height: i
             }
             SetWindowPos(hwnd, null_mut(), x, y, width, height, SWP_NOZORDER | SWP_NOACTIVATE);
         }
-        if !dialog.system_corners.get()
-            && (center || (width, height) != (current.right - current.left, current.bottom - current.top))
-        {
-            material::apply_rounded_region(hwnd, width, height, style::WINDOW_RADIUS * dialog.scale.get());
+        if center || (width, height) != (current.right - current.left, current.bottom - current.top) {
+            let antialias = dialog.corners.borrow().available();
+            material::apply_rounded_region(
+                hwnd, width, height, style::WINDOW_RADIUS * dialog.scale.get(), antialias,
+            );
+            present_corners(hwnd, dialog);
         }
         if center || width != current.right - current.left {
             let close = dialog.close_bounds(width);
@@ -1633,6 +1672,7 @@ unsafe extern "system" fn procedure(hwnd: HWND, msg: u32, wp: usize, lp: isize) 
         let dialog = &*pointer;
         if msg == WM_TIMER && wp == motion::TIMER {
             dialog.window_motion.tick(hwnd);
+            present_corners(hwnd, dialog);
             return 1;
         }
         if dialog.window_motion.closing() && matches!(msg, WM_COMMAND | WM_CLOSE | WM_TIMER) {
@@ -1642,17 +1682,7 @@ unsafe extern "system" fn procedure(hwnd: HWND, msg: u32, wp: usize, lp: isize) 
             WM_INITDIALOG => {
                 SetWindowTextW(hwnd, windows_sys::w!("LucidDesk"));
                 material::configure_frame(hwnd, dialog.dark);
-                if material::system_backdrop(dialog.backdrop) != DWMSBT_NONE {
-                    let brush = CreateSolidBrush(0);
-                    if !brush.is_null() {
-                        if material::enable(hwnd, dialog.backdrop) {
-                            dialog.glass_background.set(brush);
-                        } else {
-                            DeleteObject(brush);
-                        }
-                    }
-                }
-                dialog.system_corners.set(material::round_frame(hwnd));
+                *dialog.corners.borrow_mut() = corners::Corners::create(hwnd);
                 let edit_style = WS_TABSTOP | WS_CLIPSIBLINGS | ES_MULTILINE as u32
                     | ES_READONLY as u32 | ES_AUTOVSCROLL as u32;
                 let rich_edit = dialog.progress.as_ref().is_some_and(|progress| {
@@ -1833,12 +1863,22 @@ unsafe extern "system" fn procedure(hwnd: HWND, msg: u32, wp: usize, lp: isize) 
                 layout(hwnd, dialog, (wp & 0xffff) as u32, true);
                 1
             }
+            WM_WINDOWPOSCHANGED => {
+                present_corners(hwnd, dialog);
+                0
+            }
+            WM_SHOWWINDOW if wp == 0 => {
+                if let Ok(mut corners) = dialog.corners.try_borrow_mut() {
+                    corners.hide();
+                }
+                0
+            }
             WM_SETTINGCHANGE => {
                 crate::controls::motion::refresh_animations_enabled();
                 0
             }
             WM_CTLCOLORBTN => if dialog.has_material() {
-                dialog.glass_background.get() as isize
+                dialog.background as isize
             } else {
                 dialog.footer_background as isize
             },
@@ -1869,8 +1909,8 @@ unsafe extern "system" fn procedure(hwnd: HWND, msg: u32, wp: usize, lp: isize) 
                 GetClientRect(hwnd, &raw mut rect);
                 if dialog.has_material() {
                     let surface = dialog.material_surface();
-                    if surface == [0.0; 4] || !material::fill_surface(wp as HDC, rect, surface) {
-                        FillRect(wp as HDC, &rect, dialog.glass_background.get());
+                    if !material::fill_surface(wp as HDC, rect, surface) {
+                        FillRect(wp as HDC, &rect, dialog.background);
                     }
                     return 1;
                 }
@@ -1981,6 +2021,7 @@ unsafe extern "system" fn procedure(hwnd: HWND, msg: u32, wp: usize, lp: isize) 
                     );
                 }
                 paint_frame_border(dc, client, dialog, &palette);
+                present_corners(hwnd, dialog);
                 EndPaint(hwnd, &paint);
                 1
             }
@@ -2042,6 +2083,7 @@ unsafe extern "system" fn procedure(hwnd: HWND, msg: u32, wp: usize, lp: isize) 
                     let opacity = (hover.max(press)).clamp(0.0, 1.0);
                     let rest_ink = if enabled { palette.ink } else { palette.disabled };
                     let ink = mix_rgb(rest_ink, 0xffffff, opacity);
+                    let fill = Palette::rgba(red, opacity);
                     // Map the parent frame into button coordinates so the button fill
                     // clips cleanly to the top-right corner and continues the 1px rim.
                     let mut frame = RECT::default();
@@ -2053,7 +2095,7 @@ unsafe extern "system" fn procedure(hwnd: HWND, msg: u32, wp: usize, lp: isize) 
                         frame,
                         style::WINDOW_RADIUS * scale,
                         1.0,
-                        Palette::rgba(red, opacity),
+                        fill,
                         style::panel_border_gradient(dialog.dark, 1.0),
                         ink,
                         dialog.surface_or(palette.page_background),
@@ -2062,6 +2104,9 @@ unsafe extern "system" fn procedure(hwnd: HWND, msg: u32, wp: usize, lp: isize) 
                                 .icons(style::ICON_SIZE, [(rect, "\u{e8bb}", 0xffffff)]);
                         },
                     );
+                    if dialog.close_fill.replace(fill) != fill {
+                        present_corners(hwnd, dialog);
+                    }
                     return 1;
                 }
                 let kind = if index == 0 { ButtonKind::Primary } else { ButtonKind::Secondary };
@@ -2110,6 +2155,9 @@ unsafe extern "system" fn procedure(hwnd: HWND, msg: u32, wp: usize, lp: isize) 
                 KillTimer(hwnd, COPIED_TIMER);
                 KillTimer(hwnd, PROGRESS_TIMER);
                 SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0);
+                if let Ok(mut corners) = dialog.corners.try_borrow_mut() {
+                    *corners = corners::Corners::default();
+                }
                 0
             }
             _ => 0,
@@ -2120,6 +2168,7 @@ unsafe extern "system" fn procedure(hwnd: HWND, msg: u32, wp: usize, lp: isize) 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use windows_sys::Win32::Graphics::Dwm::*;
 
     #[test]
     fn compact_body_wraps_unbroken_paths() {
@@ -2180,11 +2229,11 @@ mod tests {
             details: Some(details),
             scrollbar: BodyScrollbar::default(),
             window_motion: motion::DialogMotion::default(),
+            corners: RefCell::default(),
+            close_fill: Cell::default(),
             background: null_mut(),
             card_background: null_mut(),
             footer_background: null_mut(),
-            glass_background: Cell::new(null_mut()),
-            system_corners: Cell::new(false),
             font: Cell::new(null_mut()),
             heading_font: Cell::new(null_mut()),
             subtitle_font: Cell::new(null_mut()),
@@ -2433,25 +2482,24 @@ mod tests {
             GetClientRect(hwnd, &raw mut bounds);
             let region = CreateRectRgn(0, 0, 0, 0);
             let mut corners = DWMWCP_DEFAULT;
-            let rounded = if dialog.system_corners.get() {
-                !region.is_null() && GetWindowRgn(hwnd, region) == ERROR
-                    && DwmGetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE as u32,
-                        (&raw mut corners).cast(), size_of::<DWM_WINDOW_CORNER_PREFERENCE>() as u32) >= 0
-                    && corners == DWMWCP_ROUND
-            } else {
-                !region.is_null() && GetWindowRgn(hwnd, region) != ERROR
-                    && PtInRegion(region, 0, 0) == 0 && PtInRegion(region, bounds.right / 2, 0) != 0
-                    && PtInRegion(region, bounds.right - 1, bounds.bottom / 2) != 0
-                    && PtInRegion(region, bounds.right / 2, bounds.bottom - 1) != 0
-            };
+            let rounded = !region.is_null() && GetWindowRgn(hwnd, region) == COMPLEXREGION
+                && PtInRegion(region, 0, 0) == 0 && PtInRegion(region, bounds.right / 2, 0) != 0
+                && PtInRegion(region, bounds.right - 1, bounds.bottom / 2) != 0
+                && PtInRegion(region, bounds.right / 2, bounds.bottom - 1) != 0;
+            let system_rounding_disabled = DwmGetWindowAttribute(
+                hwnd, DWMWA_WINDOW_CORNER_PREFERENCE as u32,
+                (&raw mut corners).cast(), size_of::<DWM_WINDOW_CORNER_PREFERENCE>() as u32,
+            ) < 0 || corners == DWMWCP_DONOTROUND;
+            let mut non_client = 0i32;
+            let non_client_disabled = DwmGetWindowAttribute(
+                hwnd, DWMWA_NCRENDERING_ENABLED as u32,
+                (&raw mut non_client).cast(), size_of::<i32>() as u32,
+            ) < 0 || non_client == 0;
             if !region.is_null() { DeleteObject(region); }
             let mut backdrop = DWMSBT_NONE;
             let supported = DwmGetWindowAttribute(hwnd, DWMWA_SYSTEMBACKDROP_TYPE as u32,
                 (&raw mut backdrop).cast(), size_of::<DWM_SYSTEMBACKDROP_TYPE>() as u32) >= 0;
-            let expected = material::system_backdrop(dialog.backdrop);
-            let material_matches = if supported && expected != DWMSBT_NONE {
-                dialog.has_material() && backdrop == expected
-            } else { !dialog.has_material() };
+            let material_matches = !supported || backdrop == DWMSBT_NONE;
             let mut color = 0u32;
             let border_disabled = DwmGetWindowAttribute(hwnd, DWMWA_BORDER_COLOR as u32,
                 (&raw mut color).cast(), size_of::<u32>() as u32) < 0 || color == 0xffff_fffe;
@@ -2490,10 +2538,12 @@ mod tests {
                     expected_close.top, expected_close.right, expected_close.bottom];
             let custom_frame = GetWindowLongW(hwnd, GWL_STYLE) as u32 & WS_CAPTION == 0
                 && close_laid_out;
-            let correct = rounded && material_matches && border_disabled && custom_frame
+            let correct = rounded && system_rounding_disabled && non_client_disabled
+                && material_matches && border_disabled && custom_frame
                 && label_visible != scrolls && edit_visible == scrolls;
             if !correct {
                 eprintln!("frame rounded={rounded} material={material_matches} border={border_disabled} custom={custom_frame} scrolls={scrolls} label={label_visible} edit={edit_visible}");
+                eprintln!("system rounding disabled={system_rounding_disabled}, non-client rendering disabled={non_client_disabled}");
                 eprintln!("close bounds={:?} expected={:?} continuous border={close_follows_frame}",
                     [close.left, close.top, close.right, close.bottom],
                     [expected_close.left, expected_close.top, expected_close.right, expected_close.bottom]);
@@ -2579,6 +2629,92 @@ mod tests {
         set_message_backdrop(BackdropKind::Mica);
     }
 
+    thread_local! {
+        static CORNER_PIXELS: Cell<Option<([u32; 4], bool)>> = const { Cell::new(None) };
+    }
+
+    unsafe extern "system" fn inspect_corner_pixels(_: HWND, _: u32, timer: usize, _: u32) {
+        unsafe {
+            let hwnd = GetActiveWindow();
+            if GetDlgItem(hwnd, CLOSE).is_null() {
+                return;
+            }
+            KillTimer(null_mut(), timer);
+            DwmFlush();
+            let dialog = &*(GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *const Dialog);
+            let mut bounds = RECT::default();
+            GetWindowRect(hwnd, &raw mut bounds);
+            let local = RECT { left: 0, top: 0, right: bounds.right - bounds.left, bottom: bounds.bottom - bounds.top };
+            let dc = GetDC(null_mut());
+            let sample = |x, y| GetPixel(dc, bounds.left + x, bounds.top + y);
+            let radius = style::WINDOW_RADIUS * dialog.scale.get();
+            let cap = radius.ceil() as i32;
+            let edge = (0..cap).any(|y| (0..cap).any(|x| {
+                let d = material::rounded_sdf(x as f32 + 0.5, y as f32 + 0.5, local, radius);
+                // The mostly uncovered band should blend the dark rim with white.
+                (0.0..0.35).contains(&d) && {
+                    let [red, green, blue, _] = sample(x, y).to_le_bytes();
+                    [blue, green, red].iter().all(|value| (110..245).contains(value))
+                }
+            }));
+            CORNER_PIXELS.set(Some(([sample(-2, -2), sample(0, 0), sample(1, 1), sample(cap, cap)], edge)));
+            ReleaseDC(null_mut(), dc);
+            PostMessageW(hwnd, WM_COMMAND, IDCANCEL as usize, 0);
+        }
+    }
+
+    #[test]
+    #[ignore = "Samples the composed dialog above a white test window on the interactive desktop"]
+    fn dialog_corners_blend_with_the_desktop_without_an_opaque_square() {
+        unsafe {
+            let prior_dpi = SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+            let work = work_area(null_mut());
+            let class = windows_sys::w!("LucidDesk.DialogCornerTestBackground");
+            let module = GetModuleHandleW(null());
+            let brush = CreateSolidBrush(0xffffff);
+            assert!(!brush.is_null());
+            let window_class = WNDCLASSW {
+                lpfnWndProc: Some(DefWindowProcW),
+                hInstance: module,
+                hbrBackground: brush,
+                lpszClassName: class,
+                ..Default::default()
+            };
+            assert_ne!(RegisterClassW(&window_class), 0);
+            let width = (work.right - work.left).min(1400);
+            let height = (work.bottom - work.top).min(1000);
+            let owner = CreateWindowExW(
+                WS_EX_TOOLWINDOW | WS_EX_TOPMOST, class, null(), WS_POPUP,
+                (work.left + work.right - width) / 2, (work.top + work.bottom - height) / 2,
+                width, height, null_mut(), null_mut(), module, null(),
+            );
+            assert!(!owner.is_null());
+            ShowWindow(owner, SW_SHOW);
+            UpdateWindow(owner);
+            let prior_theme = THEME.load(Ordering::Relaxed);
+            set_message_theme(Some(true));
+            for backdrop in [BackdropKind::Solid, BackdropKind::Acrylic, BackdropKind::Mica, BackdropKind::MicaAlt] {
+                set_message_backdrop(backdrop);
+                CORNER_PIXELS.set(None);
+                assert_ne!(SetTimer(null_mut(), 0, 350, Some(inspect_corner_pixels)), 0);
+                assert!(!super::super::confirm_message(
+                    owner as isize, "Dialog corners", "Check the outside of the rounded frame.", MessageKind::Information,
+                ));
+                let ([background, corner, diagonal, interior], edge) = CORNER_PIXELS.take().unwrap();
+                assert_eq!(background, 0xffffff, "white fixture for {backdrop:?}");
+                assert_eq!([corner, diagonal], [background; 2], "transparent corner for {backdrop:?}");
+                assert_ne!(interior, background, "dialog interior for {backdrop:?}");
+                assert!(edge, "intermediate alpha in the corner for {backdrop:?}");
+            }
+            THEME.store(prior_theme, Ordering::Relaxed);
+            set_message_backdrop(BackdropKind::Mica);
+            DestroyWindow(owner);
+            UnregisterClassW(class, module);
+            DeleteObject(brush);
+            SetThreadDpiAwarenessContext(prior_dpi);
+        }
+    }
+
     unsafe extern "system" fn inspect_progress(_: HWND, _: u32, timer: usize, _: u32) {
         const EM_LINEINDEX: u32 = 0x00bb;
         const EM_POSFROMCHAR: u32 = 0x00d6;
@@ -2599,11 +2735,8 @@ mod tests {
                 hwnd, DWMWA_SYSTEMBACKDROP_TYPE as u32,
                 (&raw mut backdrop).cast(), size_of::<DWM_SYSTEMBACKDROP_TYPE>() as u32,
             ) >= 0;
-            let material_matches = if backdrop_supported {
-                dialog.has_material() && backdrop == material::system_backdrop(dialog.backdrop)
-            } else {
-                !dialog.has_material()
-            };
+            let material_matches = dialog.has_material()
+                && (!backdrop_supported || backdrop == DWMSBT_NONE);
             let primary = GetDlgItem(hwnd, IDOK);
             let report = |id| {
                 let mut text = [0u16; 64];

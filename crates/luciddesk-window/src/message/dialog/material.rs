@@ -1,50 +1,23 @@
 use crate::control_style::ElevationGradient;
-use luciddesk_core::BackdropKind;
 use std::{mem::size_of, ptr::null_mut};
 use windows_sys::Win32::{
     Foundation::{HWND, RECT},
     Graphics::{Dwm::*, Gdi::*},
-    UI::Controls::MARGINS,
 };
 
-pub(super) fn system_backdrop(kind: BackdropKind) -> DWM_SYSTEMBACKDROP_TYPE {
-    match kind {
-        BackdropKind::Acrylic => DWMSBT_TRANSIENTWINDOW,
-        BackdropKind::Mica => DWMSBT_MAINWINDOW,
-        BackdropKind::MicaAlt => DWMSBT_TABBEDWINDOW,
-        BackdropKind::Solid | BackdropKind::Translucent => DWMSBT_NONE,
-    }
-}
-
-fn set_window_attribute(hwnd: HWND, attribute: DWMWINDOWATTRIBUTE, value: u32) -> bool {
+fn set_window_attribute(hwnd: HWND, attribute: DWMWINDOWATTRIBUTE, value: u32) {
     unsafe {
-        DwmSetWindowAttribute(hwnd, attribute as u32, (&raw const value).cast(), size_of::<u32>() as u32) >= 0
+        DwmSetWindowAttribute(hwnd, attribute as u32, (&raw const value).cast(), size_of::<u32>() as u32);
     }
 }
 
 pub(super) fn configure_frame(hwnd: HWND, dark: bool) {
+    set_window_attribute(hwnd, DWMWA_NCRENDERING_POLICY, DWMNCRP_DISABLED as u32);
     set_window_attribute(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, u32::from(dark));
     set_window_attribute(hwnd, DWMWA_BORDER_COLOR, 0xffff_fffe);
-}
-
-pub(super) fn round_frame(hwnd: HWND) -> bool {
-    // Match the Settings window: let Windows 11 DWM round the top-level window
-    // (including its system backdrop) with 8dip corners; fall back to an SDF
-    // region only on downlevel Windows where the attribute is unsupported.
-    set_window_attribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND as u32)
-}
-
-/// Premultiplied tint for native Acrylic. Mica uses the DWM surface directly.
-pub(super) fn surface_tint(backdrop: BackdropKind, dark: bool) -> [f32; 4] {
-    let straight = match (backdrop, dark) {
-        // Win11 DWMSBT_TRANSIENTWINDOW (dark Acrylic) renders much brighter (~#414141)
-        // than Settings' WinUI Acrylic (~#1e1e1e); veil it down to match Settings depth.
-        (BackdropKind::Acrylic, true) => [18.0 / 255.0, 18.0 / 255.0, 18.0 / 255.0, 0.72],
-        (BackdropKind::Acrylic, false) => [247.0 / 255.0, 247.0 / 255.0, 247.0 / 255.0, 0.42],
-        _ => return [0.0; 4],
-    };
-    let a = straight[3];
-    [straight[0] * a, straight[1] * a, straight[2] * a, a]
+    set_window_attribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DONOTROUND as u32);
+    // A system backdrop can fill the rectangle outside an applied HWND region.
+    set_window_attribute(hwnd, DWMWA_SYSTEMBACKDROP_TYPE, DWMSBT_NONE as u32);
 }
 
 pub(super) fn opaque_surface(rgb: u32) -> [f32; 4] {
@@ -59,15 +32,16 @@ pub(super) fn fill_surface(dc: HDC, rect: RECT, surface: [f32; 4]) -> bool {
     })
 }
 
-/// Build and apply an exact scanline `HRGN` matching `rounded_sdf` so the
-/// self-drawn 1px rounded rim is never clipped unevenly at the corners.
-pub(super) fn apply_rounded_region(hwnd: HWND, width: i32, height: i32, radius: f32) -> bool {
+/// Keep partially covered pixels outside the main HWND when the corner
+/// surfaces can blend them with the desktop.
+pub(super) fn apply_rounded_region(hwnd: HWND, width: i32, height: i32, radius: f32, antialias: bool) -> bool {
     const RGN_OR: RGN_COMBINE_MODE = 2;
     if width <= 0 || height <= 0 {
         return false;
     }
     let frame = RECT { left: 0, top: 0, right: width, bottom: height };
     let cap = (radius.ceil() as i32).clamp(0, height / 2);
+    let limit = if antialias { -0.5 } else { 0.0 };
     unsafe {
         let region = CreateRectRgn(0, cap, width, (height - cap).max(cap));
         if region.is_null() {
@@ -77,7 +51,7 @@ pub(super) fn apply_rounded_region(hwnd: HWND, width: i32, height: i32, radius: 
         for y in 0..cap {
             let py = y as f32 + 0.5;
             let mut left = 0;
-            while left < max_x && rounded_sdf(left as f32 + 0.5, py, frame, radius) > 0.5 {
+            while left < max_x && rounded_sdf(left as f32 + 0.5, py, frame, radius) > limit {
                 left += 1;
             }
             let right = (width - left).max(left);
@@ -99,37 +73,8 @@ pub(super) fn apply_rounded_region(hwnd: HWND, width: i32, height: i32, radius: 
     }
 }
 
-pub(super) fn enable(hwnd: HWND, kind: BackdropKind) -> bool {
-    let kind = system_backdrop(kind);
-    if kind == DWMSBT_NONE {
-        return false;
-    }
-    let set_kind = |kind: i32| unsafe {
-        DwmSetWindowAttribute(
-            hwnd,
-            DWMWA_SYSTEMBACKDROP_TYPE as u32,
-            (&raw const kind).cast(),
-            size_of::<i32>() as u32,
-        )
-    };
-    if set_kind(kind) < 0 {
-        return false;
-    }
-    let margins = MARGINS {
-        cxLeftWidth: -1,
-        cxRightWidth: -1,
-        cyTopHeight: -1,
-        cyBottomHeight: -1,
-    };
-    if unsafe { DwmExtendFrameIntoClientArea(hwnd, &margins) } < 0 {
-        set_kind(DWMSBT_NONE);
-        return false;
-    }
-    true
-}
-
 /// Draw GDI text or an icon into a premultiplied mask composited over `surface`
-/// so DWM keeps the material depth consistent between glyphs. Uses dark-on-white
+/// so the themed background stays consistent between glyphs. Uses dark-on-white
 /// or light-on-black mask polarity matching `rgb` for ClearType contrast gamma.
 pub(super) fn paint_mask(
     dc: HDC,
@@ -276,7 +221,7 @@ pub(super) fn paint_over_backdrop(
     }
 }
 
-fn source_over(src: [f32; 4], dst: [f32; 4]) -> [f32; 4] {
+pub(super) fn source_over(src: [f32; 4], dst: [f32; 4]) -> [f32; 4] {
     let a = src[3].clamp(0.0, 1.0);
     let inv = 1.0 - a;
     [
@@ -292,7 +237,7 @@ pub(super) fn encode_bgra(premul: [f32; 4]) -> [u8; 4] {
     [to_u8(premul[2]), to_u8(premul[1]), to_u8(premul[0]), to_u8(premul[3])]
 }
 
-fn rounded_sdf(px: f32, py: f32, frame: RECT, radius: f32) -> f32 {
+pub(super) fn rounded_sdf(px: f32, py: f32, frame: RECT, radius: f32) -> f32 {
     let w = (frame.right - frame.left) as f32;
     let h = (frame.bottom - frame.top) as f32;
     let cx = frame.left as f32 + w * 0.5;
@@ -303,7 +248,7 @@ fn rounded_sdf(px: f32, py: f32, frame: RECT, radius: f32) -> f32 {
     qx.max(0.0).hypot(qy.max(0.0)) + qx.max(qy).min(0.0) - r
 }
 
-fn sample_gradient(gradient: ElevationGradient, t: f32) -> [f32; 4] {
+pub(super) fn sample_gradient(gradient: ElevationGradient, t: f32) -> [f32; 4] {
     let t = t.clamp(0.0, 1.0);
     let stop = gradient.stop.clamp(0.01, 0.99);
     let (a, b, local) = if t <= stop {
@@ -325,6 +270,21 @@ fn paint_dib_u32(
     if width <= 0 || height <= 0 {
         return true;
     }
+    with_dib(dc, width, height, |memory, pixels| {
+        if clear {
+            pixels.fill(0);
+        }
+        fill(memory, pixels, width, height);
+        unsafe { BitBlt(dc, rect.left, rect.top, width, height, memory, 0, 0, SRCCOPY) != 0 }
+    })
+}
+
+pub(super) fn with_dib(
+    dc: HDC,
+    width: i32,
+    height: i32,
+    use_dib: impl FnOnce(HDC, &mut [u32]) -> bool,
+) -> bool {
     let info = BITMAPINFO {
         bmiHeader: BITMAPINFOHEADER {
             biSize: size_of::<BITMAPINFOHEADER>() as u32,
@@ -350,11 +310,7 @@ fn paint_dib_u32(
         }
         let previous = SelectObject(memory, bitmap);
         let pixels = std::slice::from_raw_parts_mut(bits.cast::<u32>(), width as usize * height as usize);
-        if clear {
-            pixels.fill(0);
-        }
-        fill(memory, pixels, width, height);
-        let painted = BitBlt(dc, rect.left, rect.top, width, height, memory, 0, 0, SRCCOPY) != 0;
+        let painted = use_dib(memory, pixels);
         SelectObject(memory, previous);
         DeleteObject(bitmap);
         DeleteDC(memory);
@@ -439,7 +395,7 @@ fn fill_card_pixels(
 }
 
 /// Paint an antialiased rounded card with a crisp concentric stroke in exact
-/// 32-bit premultiplied BGRA so corners blend cleanly over both DWM material and solid surfaces.
+/// 32-bit premultiplied BGRA so corners blend cleanly over the supplied surface.
 pub(super) fn paint_card(
     dc: HDC,
     rect: RECT,
@@ -582,17 +538,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn native_backdrop_matches_the_settings_material_kind() {
-        assert_eq!(
-            system_backdrop(BackdropKind::Acrylic),
-            DWMSBT_TRANSIENTWINDOW
-        );
-        assert_eq!(system_backdrop(BackdropKind::Mica), DWMSBT_MAINWINDOW);
-        assert_eq!(system_backdrop(BackdropKind::MicaAlt), DWMSBT_TABBEDWINDOW);
-        assert_eq!(system_backdrop(BackdropKind::Solid), DWMSBT_NONE);
-    }
-
-    #[test]
     fn material_compositing_preserves_opaque_foreground_and_clear_background() {
         let info = BITMAPINFO {
             bmiHeader: BITMAPINFOHEADER {
@@ -673,7 +618,7 @@ mod tests {
             assert_eq!(px(width / 2, 1), [0, 0, 0, 0]);
             assert_ne!(top_edge, px(width / 2, height - 1));
 
-            // Card corners blend smoothly from clear outside to opaque inside over DWM material.
+            // Card corners blend smoothly from clear outside to opaque inside.
             std::ptr::write_bytes(bits.cast::<u8>(), 0, len);
             assert!(paint_card(dc, frame, 8.0, 1.0, [0.18, 0.18, 0.18, 1.0], [1.0, 1.0, 1.0, 0.08], [0.0; 4]));
             GdiFlush();
@@ -698,7 +643,7 @@ mod tests {
     fn fast_card_fill_matches_full_sdf_pixel_for_pixel() {
         let fill = [0.18, 0.18, 0.18, 1.0];
         let border = [1.0, 1.0, 1.0, 0.08];
-        let surface = surface_tint(BackdropKind::Acrylic, true);
+        let surface = opaque_surface(0x202020);
         for (width, height, radius, stroke) in [
             (64, 48, 8.0, 1.0),
             (65, 49, 12.0, 1.0),
