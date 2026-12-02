@@ -19,6 +19,14 @@ static std::wstring property(MSIHANDLE install, const wchar_t* name) {
     return std::wstring(buffer.data(), size);
 }
 
+static std::wstring with_directory_separator(std::wstring folder) {
+    if (!folder.empty()) {
+        if (folder.back() == L'/') folder.back() = L'\\';
+        else if (folder.back() != L'\\') folder += L'\\';
+    }
+    return folder;
+}
+
 static UINT fail(MSIHANDLE install, const wchar_t* message) {
     MSIHANDLE record = MsiCreateRecord(0);
     MsiRecordSetStringW(record, 0, message);
@@ -88,7 +96,7 @@ extern "C" __declspec(dllexport) UINT __stdcall Preflight(MSIHANDLE install) {
          (major == 10 && (build_result != ERROR_SUCCESS || build_end == build_text ||
                           *build_end != L'\0' || build < 17763))))
         return fail(install, L"Requires Windows 10 1809 (build 17763) or later, 64-bit. / 需要 64 位 Windows 10 1809（构建 17763）或更新系统。");
-    const auto folder = property(install, L"INSTALLFOLDER");
+    const auto folder = with_directory_separator(property(install, L"INSTALLFOLDER"));
     if (folder.empty()) return fail(install, L"The installation directory is unavailable.");
     if (exists(folder + L"portable") || exists(folder + L"portable.marker"))
         return fail(install, L"This folder contains a portable installation. Choose another folder. / 此目录包含便携版，请选择其他目录。");
@@ -157,7 +165,7 @@ extern "C" __declspec(dllexport) UINT __stdcall Preflight(MSIHANDLE install) {
 extern "C" __declspec(dllexport) UINT __stdcall CleanupStartup(MSIHANDLE install) {
     // Runs only after a successful final uninstall, in the initiating user's context.
     // Compare the full command so another installation's startup entry survives.
-    const auto folder = property(install, L"CustomActionData");
+    const auto folder = with_directory_separator(property(install, L"CustomActionData"));
     if (folder.empty()) return ERROR_SUCCESS;
     HKEY key;
     if (RegOpenKeyExW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Run",
