@@ -101,6 +101,7 @@ pub struct Item {
 pub struct ItemDetails {
     pub grid_position: Option<GridPosition>,
     pub free_position: Option<luciddesk_core::PointDip>,
+    pub defer_placeholder: bool,
     pub kind: String,
     pub modified: String,
     pub folder: bool,
@@ -167,9 +168,9 @@ struct PaneApp {
     receiver: mpsc::Receiver<Loaded>,
 }
 
-struct Loaded {
-    requested: Vec<String>,
-    images: Vec<(String, assets::Pixels)>,
+enum Loaded {
+    Image(ShellIdentity, assets::Pixels),
+    Finished(Vec<String>),
 }
 
 impl PaneApp {
@@ -324,11 +325,11 @@ fn desktop_items_for(state: &PaneApp, id: PanelId, current: Option<&[Item]>) -> 
         .into_iter()
         .filter(|item| !hybrid::rename_transaction::awaiting_identity(state, item.identity()))
         .map(|item| {
-            (
-                item,
-                details(item),
-                state.images.get(&item.identity().persistent_key()),
-            )
+            let key = item.identity().persistent_key();
+            let image = state.images.get(&key);
+            let mut details = details(item);
+            details.defer_placeholder = image.is_none() && hybrid::drop_icon_pending(state, &key);
+            (item, details, image)
         })
         .collect();
     if current.is_some_and(|current| {

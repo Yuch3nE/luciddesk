@@ -61,6 +61,7 @@ pub(super) struct Session {
     membership_pending: Option<Instant>,
     sender: mpsc::Sender<Loaded>,
     requested: std::collections::HashSet<String>,
+    drop_icons: std::collections::HashSet<String>,
     icon_failures: HashMap<String, (u32, Instant)>,
     image_retention: image_retention::ImageRetention,
     shortcut_retention: shortcut_retention::ShortcutRetention,
@@ -119,6 +120,10 @@ pub(super) fn membership_status(s: &PaneApp) -> &'static str {
 }
 pub(super) fn is_alive(session: &Session) -> bool {
     session.hook.is_alive()
+}
+
+pub(super) fn drop_icon_pending(s: &PaneApp, key: &str) -> bool {
+    s.session.as_ref().is_some_and(|h| h.drop_icons.contains(key))
 }
 pub fn run(path: &Path, title: Option<String>) -> Result<(), String> {
     let _ole = luciddesk_shell::ShellApartment::initialize_sta().map_err(|e| e.to_string())?;
@@ -527,6 +532,7 @@ fn finish_connection(
         membership_pending: None,
         sender,
         requested: Default::default(),
+        drop_icons: Default::default(),
         icon_failures: HashMap::new(),
         image_retention: Default::default(),
         shortcut_retention: Default::default(),
@@ -691,7 +697,7 @@ pub(super) fn register_drop(state: &Rc<RefCell<PaneApp>>, id: PanelId) -> Result
                             .filter(|key| dropped.contains(key)));
                     }
                 }
-                if let Err(error) = save_placement(&mut s) {
+                if let Err(error) = save_placement(&mut s, &keys) {
                     s.workspace = old;
                     let restored = sync(&mut s);
                     crate::pane::render_debug::render_trace(format_args!(
@@ -942,6 +948,7 @@ pub(super) fn sync(s: &mut PaneApp) -> Result<(), String> {
         return Err(error);
     }
     h.icon_failures.retain(|key, _| live.contains(key));
+    h.drop_icons.retain(|key| live.contains(key));
     queue_pane_icons(s, true);
     Ok(())
 }
@@ -1330,17 +1337,28 @@ pub(super) fn next_work(s: &PaneApp) -> Option<u32> {
 
 // Persist drag intent and present it before asking Explorer to update its view.
 // A slow Shell operation must not roll back a successfully saved user action.
-fn save_placement(s: &mut PaneApp) -> Result<(), String> {
+fn save_placement(s: &mut PaneApp, dropped: &[ShellIdentity]) -> Result<(), String> {
     s.workspace.sync_tab_windows();
     s.store
         .save_workspace(&s.workspace)
         .map_err(|error| error.to_string())?;
-    refresh_views(s);
     if let Some(h) = &mut s.session {
+        for identity in dropped {
+            let key = identity.persistent_key();
+            h.image_retention.promote(&key);
+            if !s.images.contains_key(&key) {
+                h.icon_failures.remove(&key);
+                h.drop_icons.insert(key);
+            }
+        }
         h.audit.invalidate_snapshot();
         h.dirty.set(true);
         h.wake.notify();
     }
+    if !dropped.is_empty() && s.session.is_some() {
+        queue_pane_icons(s, true);
+    }
+    refresh_views(s);
     Ok(())
 }
 
@@ -1370,7 +1388,7 @@ pub(super) fn release(
             entry.set_placement(DesktopPlacement::default());
         }
     }
-    if let Err(error) = save_placement(s) {
+    if let Err(error) = save_placement(s, &[]) {
         s.workspace = old;
         return Err(error);
     }
@@ -1421,7 +1439,7 @@ mod tests {
                 .unwrap()
                 .set_placement(DesktopPlacement::default());
         }
-        save_placement(&mut s).unwrap();
+        save_placement(&mut s, &[]).unwrap();
         assert!(
             items_for(&s, id).is_empty(),
             "released items must leave the pane immediately"
@@ -1436,7 +1454,7 @@ mod tests {
                     position: GridPosition::new(index as u32, 0),
                 });
         }
-        save_placement(&mut s).unwrap();
+        save_placement(&mut s, &[]).unwrap();
         assert_eq!(items_for(&s, id).len(), identities.len());
         assert_eq!(s.store.load_workspace().unwrap(), s.workspace);
     }

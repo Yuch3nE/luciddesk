@@ -80,26 +80,37 @@ pub(super) fn tick(s: &mut PaneApp, invalidated: bool) -> bool {
     } else {
         h.image_retention.expire(&mut s.images, Instant::now());
     }
-    let mut changed = false;
-    let mut batch_completed = false;
-    queue_pane_icons(s, false);
-    while let Ok(loaded) = s.receiver.try_recv() {
-        batch_completed = true;
+    let mut images = Vec::new();
+    let mut finished = None;
+    for loaded in s.receiver.try_iter() {
+        match loaded {
+            Loaded::Image(identity, image) => {
+                if s.workspace.desktop_item(&identity).is_some_and(|item| item.identity() == &identity) {
+                    images.push((identity.persistent_key(), image));
+                }
+            }
+            Loaded::Finished(requested) => finished = Some(requested),
+        }
+    }
+    let mut changed = !images.is_empty() && apply_pane_images(&s.workspace, &mut s.images, images);
+    let batch_completed = finished.is_some();
+    if let Some(requested) = finished {
         let live = pane_image_keys(&s.workspace);
         let h = s.session.as_mut().unwrap();
         h.initial_batches = h.initial_batches.saturating_sub(1);
-        let successful: HashSet<_> = loaded.images.iter().map(|(key, _)| key.as_str()).collect();
-        for key in &loaded.requested {
-            h.requested.remove(key);
-            if successful.contains(key.as_str()) || !live.contains(key) {
-                h.icon_failures.remove(key);
+        for key in requested {
+            h.requested.remove(&key);
+            // After the first unsuccessful attempt, allow a placeholder while retrying.
+            changed |= h.drop_icons.remove(&key) && live.contains(&key) && !s.images.contains_key(&key);
+            if s.images.contains_key(&key) || !live.contains(&key) {
+                h.icon_failures.remove(&key);
             } else {
                 let attempts = h
                     .icon_failures
-                    .get(key)
+                    .get(&key)
                     .map_or(1, |(attempts, _)| attempts.saturating_add(1));
                 h.icon_failures.insert(
-                    key.clone(),
+                    key,
                     (
                         attempts,
                         Instant::now() + icon_retry_delay(attempts),
@@ -107,12 +118,10 @@ pub(super) fn tick(s: &mut PaneApp, invalidated: bool) -> bool {
                 );
             }
         }
-        changed |= apply_pane_images(&s.workspace, &mut s.images, loaded.images);
     }
-    if batch_completed {
-        // Continue large collections without waiting for the next heartbeat.
-        queue_pane_icons(s, true);
-    }
+    // Continue large collections without waiting for the next heartbeat.
+    queue_pane_icons(s, batch_completed);
+    s.session.as_mut().unwrap().drop_icons.retain(|key| !s.images.contains_key(key));
     if changed {
         refresh_views(s);
     }
@@ -177,14 +186,10 @@ struct InitialCompletion {
     sender: mpsc::Sender<Loaded>,
     wake: crate::pane::wake::Wake,
     requested: Vec<String>,
-    images: Vec<(String, assets::Pixels)>,
 }
 impl Drop for InitialCompletion {
     fn drop(&mut self) {
-        let _ = self.sender.send(Loaded {
-            requested: std::mem::take(&mut self.requested),
-            images: std::mem::take(&mut self.images),
-        });
+        let _ = self.sender.send(Loaded::Finished(std::mem::take(&mut self.requested)));
         self.wake.notify();
     }
 }
@@ -438,8 +443,9 @@ pub(super) fn queue_pane_icons(s: &mut PaneApp, force: bool) {
         return;
     }
     h.last_icon_scan = Instant::now();
-    let requests =
-        collect_icon_requests(&s.workspace, &s.images, &mut h.requested, &h.icon_failures);
+    let requests = collect_icon_requests(
+        &s.workspace, &s.images, &h.drop_icons, &mut h.requested, &h.icon_failures,
+    );
     if requests.is_empty() {
         return;
     }
@@ -450,17 +456,22 @@ pub(super) fn queue_pane_icons(s: &mut PaneApp, force: bool) {
     std::thread::spawn(move || {
         let count = requests.len();
         let started = Instant::now();
-        let mut completion = InitialCompletion {
+        let completion = InitialCompletion {
             sender,
             wake,
             requested: requests.iter().map(ShellIdentity::persistent_key).collect(),
-            images: Vec::new(),
         };
-        completion.images = load_icon_batch(requests, size);
+        let loaded = load_icon_batch(requests, size, |identity, image| {
+            if completion.sender.send(Loaded::Image(identity, image)).is_err() {
+                return false;
+            }
+            completion.wake.notify();
+            true
+        });
         if luciddesk_diagnostics::enabled(luciddesk_diagnostics::Level::Trace) {
             luciddesk_diagnostics::emit!(luciddesk_diagnostics::Level::Trace, "pane.icons",
                 "startup-icon-batch requested={count} loaded={} elapsed_ms={}",
-                completion.images.len(),
+                loaded,
                 started.elapsed().as_millis()
             );
         }
@@ -470,11 +481,15 @@ pub(super) fn queue_pane_icons(s: &mut PaneApp, force: bool) {
 fn collect_icon_requests(
     workspace: &Workspace,
     images: &HashMap<String, Arc<assets::Pixels>>,
+    dropped: &HashSet<String>,
     requested: &mut HashSet<String>,
     failures: &HashMap<String, (u32, Instant)>,
 ) -> Vec<ShellIdentity> {
     let now = Instant::now();
-    pane_identities(workspace)
+    let priority = pane_identities(workspace)
+        .take_while(|_| !dropped.is_empty())
+        .filter(|identity| dropped.contains(&identity.persistent_key()));
+    priority.chain(pane_identities(workspace))
         .filter_map(|identity| {
             let key = identity.persistent_key();
             (!images.contains_key(&key)
@@ -488,7 +503,11 @@ fn collect_icon_requests(
         .collect()
 }
 
-fn load_icon_batch(requests: Vec<ShellIdentity>, size: i32) -> Vec<(String, assets::Pixels)> {
+fn load_icon_batch(
+    requests: Vec<ShellIdentity>,
+    size: i32,
+    publish: impl Fn(ShellIdentity, assets::Pixels) -> bool + Sync,
+) -> usize {
     let mut batches = [Vec::new(), Vec::new(), Vec::new(), Vec::new()];
     for (index, identity) in requests.into_iter().enumerate() {
         batches[index % 4].push(identity);
@@ -498,27 +517,33 @@ fn load_icon_batch(requests: Vec<ShellIdentity>, size: i32) -> Vec<(String, asse
             .into_iter()
             .filter(|batch| !batch.is_empty())
             .map(|batch| {
+                let publish = &publish;
                 scope.spawn(move || {
                     let Ok(_sta) = ShellApartment::initialize_sta() else {
-                        return Vec::new();
+                        return 0;
                     };
-                    batch
-                        .into_iter()
-                        .filter_map(|identity| match assets::load(&identity, size) {
-                            Ok(image) => Some((identity.persistent_key(), image)),
+                    let mut loaded = 0;
+                    for identity in batch {
+                        match assets::load(&identity, size) {
+                            Ok(image) => {
+                                if !publish(identity, image) {
+                                    break;
+                                }
+                                loaded += 1;
+                            }
                             Err(error) => {
                                 luciddesk_diagnostics::log(luciddesk_diagnostics::Level::Error, "pane.hybrid.icons", &format!("Pane icon load failed: {error}"));
-                                None
                             }
-                        })
-                        .collect::<Vec<_>>()
+                        }
+                    }
+                    loaded
                 })
             })
             .collect();
         workers
             .into_iter()
-            .flat_map(|worker| worker.join().unwrap_or_default())
-            .collect()
+            .map(|worker| worker.join().unwrap_or_default())
+            .sum()
     })
 }
 

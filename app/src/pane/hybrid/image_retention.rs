@@ -15,6 +15,10 @@ pub(super) struct ImageRetention {
 }
 
 impl ImageRetention {
+    pub(super) fn promote(&mut self, key: &str) {
+        self.released.remove(key);
+    }
+
     pub(super) fn deadline(&self) -> Option<Instant> {
         self.released.values().min().map(|time| *time + TTL)
     }
@@ -101,6 +105,9 @@ mod tests {
         let mut images = HashMap::from([("a".into(), pixels.clone())]);
         cache.retain(&HashSet::new(), &mut images, now);
         assert_eq!(cache.deadline(), Some(now + TTL));
+        cache.promote("a");
+        cache.invalidate(&mut images);
+        assert!(Arc::ptr_eq(&pixels, &images["a"]));
         cache.retain(
             &HashSet::from(["a".into()]),
             &mut images,

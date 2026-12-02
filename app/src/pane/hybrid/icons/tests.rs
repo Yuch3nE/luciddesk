@@ -86,14 +86,14 @@ fn interrupted_initial_batch_reports_all_requested_keys_for_retry() {
             sender,
             wake: Default::default(),
             requested: vec!["one".into(), "two".into()],
-            images: Vec::new(),
         };
         panic!("simulated icon worker failure");
     });
     assert!(result.is_err());
-    let loaded = receiver.try_recv().unwrap();
-    assert_eq!(loaded.requested, ["one", "two"]);
-    assert!(loaded.images.is_empty());
+    let Loaded::Finished(requested) = receiver.try_recv().unwrap() else {
+        panic!("expected completion");
+    };
+    assert_eq!(requested, ["one", "two"]);
     assert!(matches!(
         receiver.try_recv(),
         Err(mpsc::TryRecvError::Disconnected)
@@ -179,21 +179,23 @@ fn bounded_batches_skip_cached_pending_failed_and_released_items() {
         (key(2), (5, Instant::now())),
         (key(3), (1, Instant::now() + Duration::from_secs(60))),
     ]);
-    let first = collect_icon_requests(&workspace, &images, &mut pending, &failures);
+    let dropped = HashSet::from([key(98)]);
+    let first = collect_icon_requests(&workspace, &images, &dropped, &mut pending, &failures);
     assert_eq!(first.len(), ICON_BATCH_SIZE);
-    assert_eq!(first[0], workspace.desktop_items()[4].identity().clone());
+    assert_eq!(first[0], *workspace.desktop_items()[98].identity());
+    assert_eq!(first[1], *workspace.desktop_items()[4].identity());
     workspace.desktop_items_mut()[40].set_placement(DesktopPlacement::default());
-    let second = collect_icon_requests(&workspace, &images, &mut pending, &failures);
+    let second = collect_icon_requests(&workspace, &images, &dropped, &mut pending, &failures);
     assert_eq!(second.len(), ICON_BATCH_SIZE);
     assert!(second.iter().all(|identity| !first.contains(identity)));
     assert!(!second.contains(workspace.desktop_items()[40].identity()));
-    let third = collect_icon_requests(&workspace, &images, &mut pending, &failures);
+    let third = collect_icon_requests(&workspace, &images, &dropped, &mut pending, &failures);
     assert_eq!(third.len(), 31);
-    assert!(collect_icon_requests(&workspace, &images, &mut pending, &failures).is_empty());
+    assert!(collect_icon_requests(&workspace, &images, &dropped, &mut pending, &failures).is_empty());
 }
 
 #[test]
-fn initial_batch_loads_all_requested_namespace_icons_together() {
+fn initial_batch_publishes_each_requested_namespace_icon() {
     let identities = [
         RECYCLE_BIN_PARSING_NAME,
         "::{20D04FE0-3AEA-1069-A2D8-08002B30309D}",
@@ -205,11 +207,16 @@ fn initial_batch_loads_all_requested_namespace_icons_together() {
         .iter()
         .map(ShellIdentity::persistent_key)
         .collect();
-    let images = load_icon_batch(identities.to_vec(), 128);
+    let (sender, receiver) = mpsc::channel();
+    let count = load_icon_batch(identities.to_vec(), 128, |identity, image| {
+        sender.send((identity, image)).is_ok()
+    });
+    assert_eq!(count, 2);
+    let images: Vec<_> = receiver.try_iter().collect();
     assert_eq!(
         images
             .iter()
-            .map(|(key, _)| key.clone())
+            .map(|(identity, _)| identity.persistent_key())
             .collect::<std::collections::HashSet<_>>(),
         expected
     );
@@ -347,7 +354,7 @@ fn busy_loader_defers_retry_timer_but_completion_resumes_missing_icons() {
     let mut requested = HashSet::new();
     assert_eq!(retry_deadline(true, last_scan, &s.images, &requested, &failures), None);
     assert_eq!(retry_deadline(false, last_scan, &s.images, &requested, &failures), Some(now));
-    let queued = collect_icon_requests(&s.workspace, &s.images, &mut requested, &failures);
+    let queued = collect_icon_requests(&s.workspace, &s.images, &HashSet::new(), &mut requested, &failures);
     assert!(queued.contains(identity));
     assert_eq!(retry_deadline(false, last_scan, &s.images, &requested, &failures), None);
 }
@@ -385,13 +392,13 @@ fn initial_retry_budget_is_short_and_exhaustion_stops_scheduling() {
         assert_eq!(retry_deadline(false, now, &images, &requested, &failures), Some(due));
         assert_eq!(retry_deadline(true, now, &images, &requested, &failures), None);
         let mut pending = HashSet::new();
-        assert!(!collect_icon_requests(&s.workspace, &images, &mut pending, &failures)
+        assert!(!collect_icon_requests(&s.workspace, &images, &requested, &mut pending, &failures)
             .iter().any(|identity| identity.persistent_key() == key));
     }
     assert_eq!(elapsed, Duration::from_millis(3750));
     let exhausted = HashMap::from([(key.clone(), (INITIAL_MAX_ATTEMPTS, now))]);
     assert_eq!(retry_deadline(false, now, &images, &requested, &exhausted), None);
-    assert!(!collect_icon_requests(&s.workspace, &images, &mut HashSet::new(), &exhausted)
+    assert!(!collect_icon_requests(&s.workspace, &images, &requested, &mut HashSet::new(), &exhausted)
         .iter().any(|identity| identity.persistent_key() == key));
     assert_eq!(icon_retry_delay(u32::MAX), Duration::from_secs(32));
     let mut failures = u32::MAX;

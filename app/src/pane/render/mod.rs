@@ -1526,7 +1526,7 @@ impl Renderer {
                                 &Rect::from_xywh(left, top, iw, ih),
                                 1.0,
                             );
-                        } else {
+                        } else if !item.details.defer_placeholder {
                             let left = if list {
                                 x + 5.0
                             } else {

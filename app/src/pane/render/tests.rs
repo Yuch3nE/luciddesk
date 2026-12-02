@@ -400,8 +400,16 @@ fn placeholders_render_without_textures_then_yield_to_loaded_icons() {
                 std::fs::write(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../target/placeholder-{dark}.bmp")), bmp).unwrap();
             }
         }
+        let placeholder = renderer.pixels(320, 180, 1.0, &model).unwrap();
+        model.items[0].details.defer_placeholder = true;
+        let pending_drop = renderer.pixels(320, 180, 1.0, &model).unwrap();
+        assert_ne!(pending_drop, placeholder);
+        assert!(renderer.images.is_empty());
+        model.items[0].details.defer_placeholder = false;
+        assert_eq!(renderer.pixels(320, 180, 1.0, &model).unwrap(), placeholder);
+        model.items[0].details.defer_placeholder = true;
         model.items[0].image = loaded;
-        renderer.pixels(320, 180, 1.0, &model).unwrap();
+        assert_ne!(renderer.pixels(320, 180, 1.0, &model).unwrap(), pending_drop);
         assert_eq!(renderer.images.len(), 1);
     }
 }
