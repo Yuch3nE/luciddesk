@@ -30,7 +30,7 @@ pub(super) fn show(state: &Rc<RefCell<PaneApp>>, tab: Tab) -> Result<(), String>
     let weak = Rc::downgrade(state);
     let prepared = Rc::new(Cell::new(false));
     let show_prepared = Rc::clone(&prepared);
-    let (dropdown_sender, dropdown_receiver) = mpsc::channel();
+    let (action_sender, action_receiver) = mpsc::channel();
     let mut organizer = Organizer::new()?;
     let window = windows_window::Window::new(t("organizer-window-title"))
         .size(DEFAULT_WINDOW_WIDTH as i32, DEFAULT_WINDOW_HEIGHT as i32)
@@ -141,6 +141,7 @@ pub(super) fn show(state: &Rc<RefCell<PaneApp>>, tab: Tab) -> Result<(), String>
                     unsafe {
                         KillTimer(hwnd, ORGANIZE_TIMER);
                         KillTimer(hwnd, ORGANIZER_MOTION_TIMER);
+                        KillTimer(hwnd, SELECT_SETTING_TIMER);
                     }
                     drop(closing);
                 }
@@ -195,9 +196,12 @@ pub(super) fn show(state: &Rc<RefCell<PaneApp>>, tab: Tab) -> Result<(), String>
                     organizer.pressed = None;
                     redraw(hwnd);
                 }
-                SELECT_SETTING => {
-                    if let Ok(control) = dropdown_receiver.try_recv() {
-                        organizer.invoke(&state, hwnd, &control, scale, &dropdown_sender);
+                SELECT_SETTING | WM_TIMER if msg == SELECT_SETTING || wp == SELECT_SETTING_TIMER => {
+                    let available = state.try_borrow_mut().is_ok();
+                    if let Some(action) = controls::receive_setting_action(
+                        hwnd, &action_receiver, available, msg == WM_TIMER,
+                    ) {
+                        organizer.invoke(&state, hwnd, &action, None, scale, &action_sender);
                     }
                 }
                 WM_MOUSEWHEEL => {
@@ -213,7 +217,7 @@ pub(super) fn show(state: &Rc<RefCell<PaneApp>>, tab: Tab) -> Result<(), String>
                         return Some(0);
                     }
                     if let Some(control) = organizer.pointer(hwnd, msg, point, scale) {
-                        organizer.invoke(&state, hwnd, &control, scale, &dropdown_sender);
+                        organizer.invoke(&state, hwnd, &control.action, Some(control.bounds), scale, &action_sender);
                     }
                 }
                 WM_SETCURSOR if lp as u16 == HTCLIENT as u16 => {
@@ -254,7 +258,7 @@ pub(super) fn show(state: &Rc<RefCell<PaneApp>>, tab: Tab) -> Result<(), String>
                         return Some(0);
                     }
                     organizer.layout(&state, hwnd, client_bounds(hwnd), scale);
-                    if !organizer.key(&state, hwnd, (msg, wp as u16, lp), scale, &dropdown_sender) {
+                    if !organizer.key(&state, hwnd, (msg, wp as u16, lp), scale, &action_sender) {
                         return None;
                     }
                 }
@@ -726,19 +730,22 @@ impl Organizer {
         &mut self,
         state: &Rc<RefCell<PaneApp>>,
         hwnd: HWND,
-        control: &Control,
+        action: &Action,
+        bounds: Option<Rect>,
         scale: f32,
-        sender: &Sender<Control>,
+        sender: &Sender<Action>,
     ) {
-        match control.action {
-            Action::Classification(Command::Delete(index)) => self.request_delete(state, hwnd, index),
-            Action::Classification(command) => self.run_command(state, hwnd, command),
-            Action::OrganizeTab(tab) => self.select(state, hwnd, tab, false),
-            Action::Dropdown(_) => {
-                controls::open_dropdown(hwnd, self.appearance, scale, control, sender.clone())
+        match action {
+            Action::Classification(Command::Delete(index)) => self.request_delete(state, hwnd, *index),
+            Action::Classification(command) => self.run_command(state, hwnd, *command),
+            Action::OrganizeTab(tab) => self.select(state, hwnd, *tab, false),
+            Action::Dropdown(options) => {
+                if let Some(bounds) = bounds {
+                    controls::open_dropdown(hwnd, self.appearance, scale, bounds, options, sender.clone());
+                }
             }
             Action::Window(command) => unsafe {
-                PostMessageW(hwnd, WM_SYSCOMMAND, command as usize, 0);
+                PostMessageW(hwnd, WM_SYSCOMMAND, *command as usize, 0);
             },
             _ => {}
         }
@@ -1177,7 +1184,7 @@ impl Organizer {
         hwnd: HWND,
         message: (u32, u16, isize),
         scale: f32,
-        sender: &Sender<Control>,
+        sender: &Sender<Action>,
     ) -> bool {
         let (msg, key, lp) = message;
         let input = if msg == CLASSIFICATION_KEY {
@@ -1301,7 +1308,7 @@ impl Organizer {
                     .cloned()
                 {
                     self.keyboard_focus = true;
-                    self.invoke(state, hwnd, &control, scale, sender);
+                    self.invoke(state, hwnd, &control.action, Some(control.bounds), scale, sender);
                 }
             }
             _ => return false,
@@ -1505,7 +1512,7 @@ fn organizer_default_size_matches_across_entries_and_mouse_click_hides_focus_rin
     let (sender, _receiver) = mpsc::channel();
     organizer.pointer(hwnd, WM_LBUTTONDOWN, point, 1.0);
     let clicked = organizer.pointer(hwnd, WM_LBUTTONUP, point, 1.0).unwrap();
-    organizer.invoke(&state, hwnd, &clicked, 1.0, &sender);
+    organizer.invoke(&state, hwnd, &clicked.action, Some(clicked.bounds), 1.0, &sender);
     organizer.layout(&state, hwnd, bounds, 1.0);
     assert_eq!(organizer.focus, Some(index));
     assert_eq!(organizer.visible_focus(organizer.scene.as_ref().unwrap()), None);
@@ -1697,7 +1704,7 @@ fn skipped_disclosure_only_shows_focus_after_keyboard_interaction() {
     let (sender, _receiver) = mpsc::channel();
     organizer.pointer(hwnd, WM_LBUTTONDOWN, point, 1.0);
     let clicked = organizer.pointer(hwnd, WM_LBUTTONUP, point, 1.0).unwrap();
-    organizer.invoke(&state, hwnd, &clicked, 1.0, &sender);
+    organizer.invoke(&state, hwnd, &clicked.action, Some(clicked.bounds), 1.0, &sender);
     organizer.layout(&state, hwnd, bounds, 1.0);
     assert_eq!(organizer.focus, Some(index));
     assert_eq!(disclosure(&organizer), (index, heading, true, None));
@@ -1823,7 +1830,7 @@ fn long_preview_enqueue_failure_shows_the_error_and_keeps_the_preview() {
     let (sender, _receiver) = mpsc::channel();
     organizer.pointer(hwnd, WM_LBUTTONDOWN, point, 1.0);
     let clicked = organizer.pointer(hwnd, WM_LBUTTONUP, point, 1.0).unwrap();
-    organizer.invoke(&state, hwnd, &clicked, 1.0, &sender);
+    organizer.invoke(&state, hwnd, &clicked.action, Some(clicked.bounds), 1.0, &sender);
     organizer.layout(&state, hwnd, bounds, 1.0);
 
     let error = t("classification-desktop-unavailable");

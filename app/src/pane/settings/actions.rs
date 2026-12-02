@@ -2,7 +2,7 @@
 use super::*;
 
 pub(super) struct Context<'a> {
-    pub dropdown_sender: &'a std::sync::mpsc::Sender<Control>,
+    pub action_sender: &'a std::sync::mpsc::Sender<Action>,
     pub program_wake: &'a wake::Wake,
     pub state: &'a Rc<RefCell<PaneApp>>,
     pub hwnd: windows_sys::Win32::Foundation::HWND,
@@ -37,7 +37,7 @@ pub(super) struct Context<'a> {
     pub toggle_motion: &'a mut std::collections::HashMap<usize, ToggleMotion>,
 }
 
-pub(super) fn execute(context: Context<'_>, c: &Control) -> bool {
+pub(super) fn execute(context: Context<'_>, action: &Action, bounds: Option<Rect>) -> bool {
     let state = context.state;
     let hwnd = context.hwnd;
     let selected = context.selected;
@@ -48,15 +48,17 @@ pub(super) fn execute(context: Context<'_>, c: &Control) -> bool {
     let font_search = context.font_search;
     let all_fonts = context.all_fonts;
     let mut invalidate = false;
-    match &c.action {
+    match action {
         Action::OpenOrganizer => {
             if let Err(error) = classification::show_rules(state) {
                 window::error_for(hwnd, &error);
             }
         }
         Action::Classification(_) | Action::OrganizeTab(_) => {}
-        Action::Dropdown(_) => {
-            controls::open_dropdown(hwnd, appearance, scale, c, context.dropdown_sender.clone());
+        Action::Dropdown(options) => {
+            if let Some(bounds) = bounds {
+                controls::open_dropdown(hwnd, appearance, scale, bounds, options, context.action_sender.clone());
+            }
         }
         Action::PluginEnabled(id, enabled) => {
             if let Err(error) = plugin_page::set_enabled(state, id, *enabled) { window::error_for(hwnd, &error); }
@@ -102,7 +104,7 @@ pub(super) fn execute(context: Context<'_>, c: &Control) -> bool {
         Action::BackupPolicy(kind) => {
             let state = Rc::clone(&state);
             let kind = *kind;
-            let bounds = c.bounds;
+            let Some(bounds) = bounds else { return false; };
             window::defer_action(move || {
                 let loaded = recovery::Policy::load(&state.borrow().store);
                 let mut policy = match loaded {
@@ -420,8 +422,8 @@ pub(super) fn execute(context: Context<'_>, c: &Control) -> bool {
         | Action::PeekReset => {
             let mut value = peek::settings();
             let result = (|| -> Result<(), String> {
-                match c.action {
-                    Action::PreviewProvider(provider) => value.provider = provider,
+                match action {
+                    Action::PreviewProvider(provider) => value.provider = *provider,
                     Action::PeekEnable => {
                         if !value.enabled {
                             let availability = peek::provider_availability(value.provider);
@@ -440,7 +442,7 @@ pub(super) fn execute(context: Context<'_>, c: &Control) -> bool {
                     _ => unreachable!(),
                 }
                 peek::save(&state.borrow().store, value)?;
-                if matches!(c.action, Action::PreviewProvider(_)) {
+                if matches!(action, Action::PreviewProvider(_)) {
                     peek::refresh_availability();
                     context.program_wake.notify();
                 }
@@ -527,7 +529,7 @@ pub(super) fn execute(context: Context<'_>, c: &Control) -> bool {
     }
     // A settings action must not depend on a future timer or an unrelated
     // snapshot change to display its result.
-    invalidate || matches!(c.action, Action::Change(_))
+    invalidate || matches!(action, Action::Change(_))
 }
 
 /// Destroying a focused editor can synchronously reenter the owning pane.

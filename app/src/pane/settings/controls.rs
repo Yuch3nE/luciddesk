@@ -1,6 +1,8 @@
 //! Shared settings controls. Appearance is independent of the action a page binds.
 use super::components::{text_height_with_weight, text_width, text_width_with_weight};
 use super::{Action, Rect, Scene, Tokens};
+use std::sync::mpsc::{Receiver, Sender};
+use windows_sys::Win32::{Foundation::HWND, UI::WindowsAndMessaging::{KillTimer, PostMessageW, SetTimer}};
 
 thread_local! { static OPEN_DROPDOWN: std::cell::Cell<Option<Rect>> = const { std::cell::Cell::new(None) }; }
 pub(super) fn dropdown_is_open(bounds: Rect) -> bool {
@@ -398,19 +400,16 @@ fn choice_value(options: &[(u64, &'static str)], command: i32) -> Option<u64> {
 
 /// Open after the settings callback returns: the popup runs its own message loop.
 pub(super) fn open_dropdown(
-    hwnd: windows_sys::Win32::Foundation::HWND,
+    hwnd: HWND,
     appearance: (luciddesk_core::PanelTheme, luciddesk_core::Backdrop),
     scale: f32,
-    control: &Control,
-    sender: std::sync::mpsc::Sender<Control>,
+    bounds: Rect,
+    options: &std::sync::Arc<[(String, Action, bool)]>,
+    sender: Sender<Action>,
 ) {
-    use windows_sys::Win32::UI::WindowsAndMessaging::{IsWindow, PostMessageW};
-    let mut control = control.clone();
-    let Action::Dropdown(options) = &control.action else {
-        return;
-    };
+    use windows_sys::Win32::UI::WindowsAndMessaging::IsWindow;
     let options = std::sync::Arc::clone(options);
-    let anchor = screen_anchor(hwnd, control.bounds, scale);
+    let anchor = screen_anchor(hwnd, bounds, scale);
     super::window::defer_action(move || {
         if unsafe { IsWindow(hwnd) } == 0 {
             return;
@@ -427,20 +426,42 @@ pub(super) fn open_dropdown(
                 )
             })
             .collect();
-        let _open = OpenDropdown::new(hwnd, control.bounds);
+        let _open = OpenDropdown::new(hwnd, bounds);
         let current = options.iter().position(|(_, _, selected)| *selected);
         let command = super::super::dropdown::show(hwnd, anchor, appearance, rows, current)
             .and_then(|index| i32::try_from(index + 1).ok())
             .unwrap_or(0);
         if let Some(action) = dropdown_action(&options, command) {
-            control.action = action;
-            if sender.send(control).is_ok() {
-                unsafe {
-                    PostMessageW(hwnd, super::SELECT_SETTING, 0, 0);
-                }
-            }
+            post_setting_action(hwnd, &sender, action);
         }
     });
+}
+
+pub(super) fn post_setting_action(hwnd: HWND, sender: &Sender<Action>, action: Action) {
+    if sender.send(action).is_ok() && unsafe { PostMessageW(hwnd, super::SELECT_SETTING, 0, 0) } == 0 {
+        unsafe { SetTimer(hwnd, super::SELECT_SETTING_TIMER, 50, None); }
+    }
+}
+
+pub(super) fn receive_setting_action(
+    hwnd: HWND,
+    receiver: &Receiver<Action>,
+    available: bool,
+    retry: bool,
+) -> Option<Action> {
+    // A reentrant dispatch may arrive while the workspace is still borrowed.
+    // Leave the action queued and use the timer to drain any missed messages.
+    if !available {
+        if !retry {
+            unsafe { SetTimer(hwnd, super::SELECT_SETTING_TIMER, 50, None); }
+        }
+        return None;
+    }
+    let action = receiver.try_recv().ok();
+    if retry && action.is_none() {
+        unsafe { KillTimer(hwnd, super::SELECT_SETTING_TIMER); }
+    }
+    action
 }
 
 fn dropdown_action(options: &[(String, Action, bool)], command: i32) -> Option<Action> {
@@ -454,6 +475,27 @@ fn dropdown_action(options: &[(String, Action, bool)], command: i32) -> Option<A
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn queued_settings_actions_survive_a_workspace_borrow_in_order() {
+        let window = windows_window::Window::new("Settings action queue test").create().unwrap();
+        let hwnd = window.hwnd().cast();
+        let (sender, receiver) = std::sync::mpsc::channel();
+        assert!(sender.send(Action::Startup(true)).is_ok());
+        assert!(sender.send(Action::Page(13)).is_ok());
+
+        assert!(receive_setting_action(hwnd, &receiver, false, false).is_none());
+        assert!(receive_setting_action(hwnd, &receiver, false, true).is_none());
+        assert!(matches!(
+            receive_setting_action(hwnd, &receiver, true, true),
+            Some(Action::Startup(true))
+        ));
+        assert!(matches!(
+            receive_setting_action(hwnd, &receiver, true, true),
+            Some(Action::Page(13))
+        ));
+        assert!(receive_setting_action(hwnd, &receiver, true, true).is_none());
+    }
 
     #[test]
     fn dropdown_dismissal_and_unknown_commands_do_not_select() {

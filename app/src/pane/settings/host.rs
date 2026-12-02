@@ -158,7 +158,7 @@ pub(super) fn show_at(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: u
     let mut snapshot_reads = 0_isize;
     let mut navigation_offset = 0.0_f32;
     let mut reveal_navigation = true;
-    let (dropdown_sender, dropdown_receiver) = std::sync::mpsc::channel::<Control>();
+    let (action_sender, action_receiver) = std::sync::mpsc::channel::<Action>();
     let mut recording_peek = false;
     let mut program_probes = ProgramProbes::default();
     let mut recording_show_panels = false;
@@ -199,6 +199,8 @@ pub(super) fn show_at(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: u
         .ex_style(WS_EX_APPWINDOW | WS_EX_NOREDIRECTIONBITMAP | WS_EX_NOACTIVATE)
         .on_message(move |raw, msg, wp, lp| {
             let hwnd = raw.cast();
+            let retry_setting = msg == WM_TIMER && wp == SELECT_SETTING_TIMER;
+            let msg = if retry_setting { SELECT_SETTING } else { msg };
             if unsafe { defer_show(msg, lp, show_prepared.get()) } {
                 return Some(0);
             }
@@ -259,6 +261,10 @@ pub(super) fn show_at(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: u
             let Some(state) = weak.upgrade() else {
                 return Some(0);
             };
+            if msg == SELECT_SETTING && state.try_borrow_mut().is_err() {
+                controls::receive_setting_action(hwnd, &action_receiver, false, retry_setting);
+                return Some(0);
+            }
             let page_before = page;
             if msg == REFRESH_SNAPSHOT {
                 preference_revision = None;
@@ -478,6 +484,7 @@ pub(super) fn show_at(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: u
                     KillTimer(hwnd, CONTROL_MOTION_TIMER);
                     KillTimer(hwnd, UPDATE_TIMER);
                     KillTimer(hwnd, STARTUP_TIMER);
+                    KillTimer(hwnd, SELECT_SETTING_TIMER);
                     KillTimer(hwnd, FONT_LOAD_TIMER);
                     KillTimer(hwnd, REVEAL_TIMER);
                 }
@@ -1242,15 +1249,21 @@ pub(super) fn show_at(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: u
                     }
                 }
             }
-            let dropdown_selection = if msg == SELECT_SETTING { dropdown_receiver.try_recv().ok() } else { None };
-            if let Some(c) = dropdown_selection.as_ref()
-                .or_else(|| activate.and_then(|i| scene.controls.get(i)))
+            let queued_action = if msg == SELECT_SETTING {
+                controls::receive_setting_action(
+                    hwnd, &action_receiver, available && state.try_borrow_mut().is_ok(), retry_setting,
+                )
+            } else {
+                None
+            };
+            let clicked = activate.and_then(|i| scene.controls.get(i)).filter(|c| c.enabled);
+            if let Some((action, bounds)) = queued_action.as_ref().map(|action| (action, None))
+                .or_else(|| clicked.map(|c| (&c.action, Some(c.bounds))))
                 .filter(|_| available)
-                .filter(|c| c.enabled)
             {
-                plugin_dirty |= matches!(c.action, Action::Page(_) | Action::PluginPage(_) | Action::PluginAction(..) | Action::PluginEnabled(..));
+                plugin_dirty |= matches!(action, Action::Page(_) | Action::PluginPage(_) | Action::PluginAction(..) | Action::PluginEnabled(..));
                 if actions::execute(actions::Context {
-                    dropdown_sender: &dropdown_sender,
+                    action_sender: &action_sender,
                     program_wake: &program_probes.wake,
                     state: &state, hwnd, selected, appearance, dark, scale, backup_view: &backup_view, font_search: font_editor.hwnd, all_fonts: &all_fonts,
                     page: &mut page,
@@ -1274,7 +1287,7 @@ pub(super) fn show_at(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: u
                     fonts_loaded: &mut fonts_loaded,
                     font_load_failed: &mut font_load_failed,
                     toggle_motion: &mut toggle_motion,
-                }, c) { scene_key = None; }
+                }, action, bounds) { scene_key = None; }
             }
             if page != page_before {
                 program_probes.sync(hwnd, page, None);
@@ -1283,7 +1296,7 @@ pub(super) fn show_at(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: u
                 && (scene_changed
                     || interaction_before != (hover, focus, keyboard_focus, pressed, scroll_hover)
                     || activate.is_some()
-                    || dropdown_selection.is_some()
+                    || queued_action.is_some()
                     || grid_change.is_some()
                     || snap_gap_change.is_some()
                     || radius_change.is_some_and(|radius| radius != options.corner_radius)
