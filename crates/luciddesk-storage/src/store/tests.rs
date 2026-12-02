@@ -368,7 +368,7 @@ fn rejects_incompatible_structure_without_modifying_data() {
 
 #[test]
 fn size_sort_upgrades_existing_databases_and_survives_reopen() {
-    for legacy in [false, true] {
+    for (legacy, has_folder_view) in [(true, false), (false, false), (false, true)] {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("workspace.db");
         let connection = Connection::open(&path).unwrap();
@@ -378,6 +378,9 @@ fn size_sort_upgrades_existing_databases_and_survives_reopen() {
             super::schema::SCHEMA.to_owned()
         };
         connection.execute_batch(&schema).unwrap();
+        if has_folder_view {
+            connection.execute_batch(super::folder_view::SCHEMA).unwrap();
+        }
         // Seed through the old store directly so the upgrade is exercised with
         // real mappings, view options, and pre-existing sort values.
         let mut old = WorkspaceStore { connection, config: None, on_change: None, committed_changes: std::cell::Cell::new(0) };
@@ -391,6 +394,10 @@ fn size_sort_upgrades_existing_databases_and_survives_reopen() {
         drop(old);
         let mut store = WorkspaceStore::open_database(&path).unwrap();
         assert_eq!(store.load_workspace().unwrap(), workspace);
+        assert_eq!(
+            store.folder_preferences(PanelId::new(2)).unwrap().column_widths,
+            Some([0.4, 0.2, 0.3, 0.1]),
+        );
         assert_eq!(store.preference("panel_folder_sort:2").unwrap().as_deref(), Some("2:desc"));
         for value in ["3:asc", "3:desc", "0:asc", "3:desc"] {
             store.save_preference("panel_folder_sort:2", value).unwrap();

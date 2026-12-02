@@ -90,25 +90,50 @@ fn monitor_scale(r: RectDip, monitors: &[MonitorDescriptor]) -> f32 {
         .map_or(1.0, |m| m.dpi as f32 / 96.0)
 }
 
-pub(super) fn initialize(s: &mut PaneApp, monitors: Vec<MonitorDescriptor>) -> Result<(), String> {
-    if monitors.is_empty() {
-        return Ok(());
+#[derive(Default)]
+pub(super) struct LayoutChanges {
+    pub workspace: bool,
+    pub positions: bool,
+    saved: Option<SavedLayout>,
+}
+
+struct SavedLayout {
+    topology: String,
+    positions: HashMap<PanelId, RectDip>,
+}
+
+impl LayoutChanges {
+    fn needs_save(&self, topology: &str, layout: &[(PanelId, RectDip)]) -> bool {
+        self.saved.as_ref().is_none_or(|saved| {
+            saved.topology != topology
+                || saved.positions.len() != layout.len()
+                || layout.iter().any(|(id, bounds)| saved.positions.get(id) != Some(bounds))
+        })
     }
+}
+
+pub(super) fn initialize(
+    s: &mut PaneApp,
+    monitors: Vec<MonitorDescriptor>,
+) -> Result<LayoutChanges, String> {
+    if monitors.is_empty() {
+        return Ok(LayoutChanges::default());
+    }
+    let topology = key(&monitors);
     let saved: HashMap<_, _> = s
         .store
-        .monitor_layout(&key(&monitors))
+        .monitor_layout(&topology)
         .map_err(|e| e.to_string())?
         .into_iter()
         .collect();
     let Some(runtime) = &mut s.runtime else {
-        return Ok(());
+        return Ok(LayoutChanges::default());
     };
     let primary_scale = monitors.first().map_or(1.0, |m| m.dpi as f32 / 96.0);
     let mut positions = HashMap::new();
-    let ids: Vec<_> = s.workspace.panels().iter().map(Panel::id).collect();
-    for id in ids {
+    let original: Vec<_> = s.workspace.panels().iter().map(|p| (p.id(), p.rect())).collect();
+    for &(id, old) in &original {
         let panel = s.workspace.panel_mut(id).unwrap();
-        let old = panel.rect();
         let physical = saved
             .get(&id)
             .or_else(|| runtime.layouts.positions.get(&id))
@@ -135,13 +160,18 @@ pub(super) fn initialize(s: &mut PaneApp, monitors: Vec<MonitorDescriptor>) -> R
         }
     }
     s.workspace.sync_tab_windows();
+    let changes = LayoutChanges {
+        workspace: s.workspace.panels().iter().map(|p| (p.id(), p.rect())).ne(original),
+        positions: positions != saved,
+        saved: Some(SavedLayout { topology, positions: saved }),
+    };
     runtime.layouts = Layouts {
         monitors,
         pending: None,
         next_check: None,
         positions,
     };
-    Ok(())
+    Ok(changes)
 }
 
 pub(super) fn place(s: &PaneApp, id: PanelId) {
@@ -226,8 +256,10 @@ pub(super) fn capture(s: &mut PaneApp) -> Option<(String, Vec<(PanelId, RectDip)
     Some((key(&current), layout))
 }
 
-pub(super) fn record(s: &mut PaneApp) -> Result<(), String> {
-    if let Some((topology, layout)) = capture(s) {
+pub(super) fn record(s: &mut PaneApp, changes: LayoutChanges) -> Result<(), String> {
+    if let Some((topology, layout)) = capture(s)
+        && changes.needs_save(&topology, &layout)
+    {
         s.store.save_monitor_layout(&topology, &layout).map_err(|e| e.to_string())?;
     }
     Ok(())
@@ -247,7 +279,7 @@ pub(super) fn tick(state: &Rc<RefCell<PaneApp>>) -> Result<(), String> {
     if current.is_empty() {
         return Ok(());
     }
-    {
+    let changes = {
         let mut s = state.borrow_mut();
         let Some(runtime) = &mut s.runtime else {
             return Ok(());
@@ -266,13 +298,13 @@ pub(super) fn tick(state: &Rc<RefCell<PaneApp>>) -> Result<(), String> {
                 return Ok(());
             }
         }
-        initialize(&mut s, current)?;
-    }
+        initialize(&mut s, current)?
+    };
     let ids: Vec<_> = state.borrow().views.iter().map(|v| v.id).collect();
     for id in ids {
         place(&state.borrow(), id);
     }
-    record(&mut state.borrow_mut())
+    record(&mut state.borrow_mut(), changes)
 }
 
 #[cfg(test)]
@@ -306,6 +338,57 @@ mod tests {
         let s = state.borrow();
         assert!(s.runtime.as_ref().unwrap().layouts.deadline().is_some());
     }
+
+    #[test]
+    fn startup_distinguishes_changed_geometry_from_a_missing_topology() {
+        let mut app = super::super::tests::test_state();
+        app.runtime = Some(runtime::State::new("unused.db".into()));
+        let screen = luciddesk_window::PixelRect { x: 0, y: 0, width: 1920, height: 1080 };
+        let monitors = vec![MonitorDescriptor {
+            id: luciddesk_core::MonitorId::new("primary"),
+            bounds: screen,
+            work_area: screen,
+            dpi: 96,
+            primary: true,
+        }];
+        let id = PanelId::new(1);
+        let bounds = RectDip::new(120.0, 90.0, 300.0, 200.0);
+        for panel in [id, PanelId::new(2)] {
+            app.workspace.panel_mut(panel).unwrap().set_rect(bounds);
+        }
+        app.store.save_workspace(&app.workspace).unwrap();
+
+        let changes = initialize(&mut app, monitors.clone()).unwrap();
+        assert!(!changes.workspace);
+        assert!(changes.positions);
+        let topology = key(&monitors);
+        let initialized = [(id, bounds), (PanelId::new(2), bounds)];
+        assert!(changes.needs_save(&topology, &initialized));
+
+        let previous = RectDip::new(200.0, bounds.y, bounds.width, bounds.height);
+        let saved = [(id, previous), (PanelId::new(2), bounds)];
+        app.store.save_monitor_layout(&topology, &saved).unwrap();
+        let changes = initialize(&mut app, monitors.clone()).unwrap();
+        assert!(changes.workspace);
+        assert!(!changes.positions);
+        assert_eq!(app.workspace.panel(id).unwrap().rect(), previous);
+        assert!(!changes.needs_save(&topology, &saved));
+        assert!(changes.needs_save(&topology, &initialized));
+        assert!(changes.needs_save(&topology, &saved[..1]));
+        assert!(changes.needs_save("other topology", &saved));
+
+        let changes = initialize(&mut app, monitors.clone()).unwrap();
+        assert!(!changes.workspace);
+        assert!(!changes.positions);
+
+        let offscreen = RectDip::new(-300.0, bounds.y, bounds.width, bounds.height);
+        app.store.save_monitor_layout(&topology, &[(id, offscreen), (PanelId::new(2), bounds)]).unwrap();
+        let changes = initialize(&mut app, monitors).unwrap();
+        let corrected = app.runtime.as_ref().unwrap().layouts.positions[&id];
+        assert_eq!(corrected.x, 0.0);
+        assert!(changes.needs_save(&topology, &[(id, corrected), (PanelId::new(2), bounds)]));
+    }
+
     #[test]
     fn removed_monitor_moves_panes_into_work_area_without_minimum_width() {
         let monitor = MonitorDescriptor {

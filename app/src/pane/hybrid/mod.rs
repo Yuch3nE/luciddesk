@@ -123,7 +123,7 @@ pub fn run(path: &Path, title: Option<String>) -> Result<(), String> {
     let _ole = luciddesk_shell::ShellApartment::initialize_sta().map_err(|e| e.to_string())?;
     let _graphics = super::native_graphics::GraphicsLifetime;
     let first_run = !path.exists();
-    let mut store = WorkspaceStore::open(path).map_err(|e| e.to_string())?;
+    let store = WorkspaceStore::open(path).map_err(|e| e.to_string())?;
     load_log_level(&store)?;
     crate::plugins::initialize(&store)?;
     crate::i18n::initialize(&store)?;
@@ -148,13 +148,9 @@ pub fn run(path: &Path, title: Option<String>) -> Result<(), String> {
         .skip(1)
         .map(Panel::id)
         .collect();
-    if !duplicates.is_empty() {
-        for id in duplicates {
-            remove_panel(&mut workspace, id);
-        }
-        store
-            .save_workspace(&workspace)
-            .map_err(|e| e.to_string())?;
+    let mut workspace_changed = !duplicates.is_empty();
+    for id in duplicates {
+        remove_panel(&mut workspace, id);
     }
     let monitors = luciddesk_window::enumerate_monitors();
     if workspace.panels().is_empty() && first_run {
@@ -168,9 +164,14 @@ pub fn run(path: &Path, title: Option<String>) -> Result<(), String> {
         pane.set_backdrop(luciddesk_core::Backdrop::Acrylic);
         layout_defaults::Mode::load(&store)?.apply(&mut pane);
         workspace.add_panel(pane).map_err(|e| e.to_string())?;
+        workspace_changed = true;
     } else if let Some(title) = title.filter(|_| !workspace.panels().is_empty()) {
         let id = workspace.panels()[0].id();
-        workspace.panel_mut(id).unwrap().set_title(title);
+        let panel = workspace.panel_mut(id).unwrap();
+        if panel.title() != title {
+            panel.set_title(title);
+            workspace_changed = true;
+        }
     }
     let (_, receiver) = mpsc::channel();
     let state = Rc::new(RefCell::new(PaneApp {
@@ -194,13 +195,11 @@ pub fn run(path: &Path, title: Option<String>) -> Result<(), String> {
         images: HashMap::new(),
         receiver,
     }));
-    display_layout::initialize(&mut state.borrow_mut(), monitors)?;
-    {
+    let layout_changes = display_layout::initialize(&mut state.borrow_mut(), monitors)?;
+    if workspace_changed || layout_changes.workspace {
         let mut s = state.borrow_mut();
-        let workspace = s.workspace.clone();
-        s.store
-            .save_workspace(&workspace)
-            .map_err(|e| e.to_string())?;
+        let PaneApp { store, workspace, .. } = &mut *s;
+        store.save_workspace(workspace).map_err(|e| e.to_string())?;
     }
     runtime::reconnect(&state);
     let search_enabled = everything_settings::configured_enabled(&state.borrow().store)?;
@@ -297,7 +296,13 @@ pub fn run(path: &Path, title: Option<String>) -> Result<(), String> {
             }
         },
     )?;
-    display_layout::record(&mut state.borrow_mut())?;
+    {
+        let mut s = state.borrow_mut();
+        // Folder and search windows can adjust their physical bounds after creation.
+        if layout_changes.positions || !s.views.is_empty() {
+            display_layout::record(&mut s, layout_changes)?;
+        }
+    }
     let supervisor = runtime::supervisor(&state)?;
     let control = control::start(&state)?;
     // Settings are opened only by an explicit user action, including offline startup.

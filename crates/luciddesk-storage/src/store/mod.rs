@@ -220,9 +220,23 @@ impl WorkspaceStore {
     /// # Errors
     /// Returns an error for invalid persisted data or a database failure.
     pub fn load_workspace(&self) -> Result<Workspace, StoreError> {
+        let icon_defaults = luciddesk_core::IconDisplay {
+            icon_only: self.preference("pane_icon_only")?.as_deref() == Some("true"),
+            size: self.preference("pane_icon_size")?.as_deref()
+                .and_then(luciddesk_core::IconSize::parse).unwrap_or(luciddesk_core::IconSize::Large),
+        };
         let mut statement = self.connection.prepare(
-            "SELECT id, title, x, y, width, height, \
-             collapsed, locked, backdrop_kind, opacity, color FROM panels ORDER BY id",
+            "SELECT p.id, p.title, p.x, p.y, p.width, p.height, p.collapsed, p.locked,
+                    p.backdrop_kind, p.opacity, p.color, p.theme, p.always_on_top, p.auto_hide,
+                    p.kind, p.inherit_theme, p.inherit_backdrop, f.path, f.view, icons.value,
+                    grid.value, free.value, list.value
+             FROM panels p
+             LEFT JOIN panel_folder_settings f ON p.kind='folder' AND f.panel_id=p.id
+             LEFT JOIN metadata icons ON icons.key='panel_icon_display:' || p.id
+             LEFT JOIN metadata grid ON p.kind='desktop' AND grid.key='panel_fixed_grid:' || p.id
+             LEFT JOIN metadata free ON p.kind='desktop' AND free.key='panel_free_layout:' || p.id
+             LEFT JOIN metadata list ON p.kind='desktop' AND list.key='panel_desktop_list:' || p.id
+             ORDER BY p.id",
         )?;
         let rows = statement.query_map([], |row| {
             let raw_id: i64 = row.get(0)?;
@@ -237,67 +251,50 @@ impl WorkspaceStore {
                 backdrop_kind,
                 opacity,
                 color: row.get(10)?,
+                theme: row.get(11)?,
+                always_on_top: row.get(12)?,
+                auto_hide: row.get(13)?,
+                kind: row.get(14)?,
+                inherit_theme: row.get(15)?,
+                inherit_backdrop: row.get(16)?,
+                folder_path: row.get(17)?,
+                folder_view: row.get(18)?,
+                icon_display: row.get(19)?,
+                fixed_grid: row.get(20)?,
+                free_layout: row.get(21)?,
+                list_view: row.get(22)?,
             })
         })?;
 
         let mut panels = Vec::new();
+        let mut inherited = Vec::new();
+        let mut legacy_icons = Vec::new();
         for row in rows {
-            panels.push(row?.into_panel()?);
+            let row = row?;
+            let inherit = (row.inherit_theme, row.inherit_backdrop);
+            let missing_icons = row.icon_display.is_none();
+            let panel = row.into_panel(icon_defaults)?;
+            if inherit.0 || inherit.1 {
+                inherited.push((panel.id(), inherit));
+            }
+            if missing_icons {
+                legacy_icons.push(panel.id());
+            }
+            panels.push(panel);
         }
         drop(statement);
-        let icon_defaults = luciddesk_core::IconDisplay {
-            icon_only: self.preference("pane_icon_only")?.as_deref() == Some("true"),
-            size: self.preference("pane_icon_size")?.as_deref()
-                .and_then(luciddesk_core::IconSize::parse).unwrap_or(luciddesk_core::IconSize::Large),
-        };
         // Freeze legacy global values before defaults can change.
-        let migration = self.connection.unchecked_transaction()?;
-        for panel in &mut panels {
-            let key = format!("panel_icon_display:{}", panel.id().get());
-            let value = self.preference(&key)?;
-            let display = if let Some(value) = &value {
-                let (only, size) = value.split_once('|').ok_or_else(|| StoreError::InvalidData("invalid icon display".into()))?;
-                luciddesk_core::IconDisplay {
-                    icon_only: only.parse().map_err(|_| StoreError::InvalidData("invalid icon-only flag".into()))?,
-                    size: luciddesk_core::IconSize::parse(size).ok_or_else(|| StoreError::InvalidData("invalid icon size".into()))?,
+        if !legacy_icons.is_empty() {
+            let migration = self.connection.unchecked_transaction()?;
+            let value = format!("{}|{}", icon_defaults.icon_only, icon_defaults.size.name());
+            {
+                let mut insert = migration.prepare("INSERT OR IGNORE INTO metadata(key,value) VALUES (?1,?2)")?;
+                for id in legacy_icons {
+                    insert.execute(params![format!("panel_icon_display:{}", id.get()), &value])?;
                 }
-            } else { icon_defaults };
-            panel.set_icon_display(display);
-            if value.is_none() {
-                migration.execute("INSERT OR IGNORE INTO metadata(key,value) VALUES (?1,?2)",
-                    params![key, format!("{}|{}", display.icon_only, display.size.name())])?;
             }
-            let (theme, top, hide, kind): (String, bool, bool, String) =
-                self.connection.query_row(
-                    "SELECT theme,always_on_top,auto_hide,kind FROM panels WHERE id=?1",
-                    [panel.id().get()],
-                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
-                )?;
-            panel.set_theme(match theme.as_str() {
-                "light" => luciddesk_core::PanelTheme::Light,
-                "dark" => luciddesk_core::PanelTheme::Dark,
-                "system" => luciddesk_core::PanelTheme::System,
-                _ => return Err(StoreError::InvalidData("invalid panel theme".into())),
-            });
-            panel.set_always_on_top(top);
-            panel.set_auto_hide(hide);
-            panel.set_search(kind == "search");
-            if kind == "desktop" {
-                panel.set_fixed_grid(self.preference(&format!("panel_fixed_grid:{}", panel.id().get()))?.as_deref() == Some("1"));
-                panel.set_free_layout(self.preference(&format!("panel_free_layout:{}", panel.id().get()))?.as_deref() == Some("1"));
-                panel.set_list_view(self.preference(&format!("panel_desktop_list:{}", panel.id().get()))?.as_deref() == Some("1"));
-            }
-            if kind == "folder" {
-                let (path, view): (String, String) = self.connection.query_row(
-                    "SELECT path,view FROM panel_folder_settings WHERE panel_id=?1",
-                    [panel.id().get()],
-                    |r| Ok((r.get(0)?, r.get(1)?)),
-                )?;
-                panel.set_folder(Some(PathBuf::from(path)));
-                panel.set_list_view(view == "list");
-            }
+            migration.commit()?;
         }
-        migration.commit()?;
         let mut workspace = Workspace::from_panels(panels)
             .map_err(|error| StoreError::InvalidData(error.to_string()))?;
         workspace.set_icon_defaults(icon_defaults);
@@ -324,13 +321,8 @@ impl WorkspaceStore {
                 .map_err(|_| StoreError::InvalidData("invalid color".into()))?;
             let backdrop = decode_backdrop(parts[1], Some(opacity), color)?;
             workspace.set_appearance_defaults(theme, backdrop);
-            let inherited: Vec<(u64, bool, bool)> = self
-                .connection
-                .prepare("SELECT id,inherit_theme,inherit_backdrop FROM panels")?
-                .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
-                .collect::<Result<_, _>>()?;
-            for (id, inherit_theme, inherit_backdrop) in inherited {
-                if let Some(panel) = workspace.panel_mut(PanelId::new(id)) {
+            for (id, (inherit_theme, inherit_backdrop)) in inherited {
+                if let Some(panel) = workspace.panel_mut(id) {
                     if inherit_theme {
                         panel.set_theme(theme);
                     }
@@ -612,10 +604,22 @@ struct PersistedPanel {
     backdrop_kind: String,
     opacity: Option<f32>,
     color: Option<u32>,
+    theme: String,
+    always_on_top: bool,
+    auto_hide: bool,
+    kind: String,
+    inherit_theme: bool,
+    inherit_backdrop: bool,
+    folder_path: Option<String>,
+    folder_view: Option<String>,
+    icon_display: Option<String>,
+    fixed_grid: Option<String>,
+    free_layout: Option<String>,
+    list_view: Option<String>,
 }
 
 impl PersistedPanel {
-    fn into_panel(self) -> Result<Panel, StoreError> {
+    fn into_panel(self, icon_defaults: luciddesk_core::IconDisplay) -> Result<Panel, StoreError> {
         if ![self.rect.x, self.rect.y, self.rect.width, self.rect.height]
             .into_iter()
             .all(f32::is_finite)
@@ -633,6 +637,42 @@ impl PersistedPanel {
         panel.set_collapsed(self.collapsed);
         panel.set_locked(self.locked);
         panel.set_backdrop(backdrop);
+        let display = if let Some(value) = self.icon_display {
+            let (only, size) = value.split_once('|')
+                .ok_or_else(|| StoreError::InvalidData("invalid icon display".into()))?;
+            luciddesk_core::IconDisplay {
+                icon_only: only.parse().map_err(|_| StoreError::InvalidData("invalid icon-only flag".into()))?,
+                size: luciddesk_core::IconSize::parse(size)
+                    .ok_or_else(|| StoreError::InvalidData("invalid icon size".into()))?,
+            }
+        } else {
+            icon_defaults
+        };
+        panel.set_icon_display(display);
+        panel.set_theme(match self.theme.as_str() {
+            "light" => luciddesk_core::PanelTheme::Light,
+            "dark" => luciddesk_core::PanelTheme::Dark,
+            "system" => luciddesk_core::PanelTheme::System,
+            _ => return Err(StoreError::InvalidData("invalid panel theme".into())),
+        });
+        panel.set_always_on_top(self.always_on_top);
+        panel.set_auto_hide(self.auto_hide);
+        match self.kind.as_str() {
+            "search" => panel.set_search(true),
+            "desktop" => {
+                panel.set_fixed_grid(self.fixed_grid.as_deref() == Some("1"));
+                panel.set_free_layout(self.free_layout.as_deref() == Some("1"));
+                panel.set_list_view(self.list_view.as_deref() == Some("1"));
+            }
+            "folder" => {
+                let (Some(path), Some(view)) = (self.folder_path, self.folder_view) else {
+                    return Err(rusqlite::Error::QueryReturnedNoRows.into());
+                };
+                panel.set_folder(Some(PathBuf::from(path)));
+                panel.set_list_view(view == "list");
+            }
+            _ => {}
+        }
         Ok(panel)
     }
 }
