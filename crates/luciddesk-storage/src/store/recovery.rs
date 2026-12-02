@@ -8,6 +8,29 @@ fn copy_database(source: &Connection, target: &mut Connection) -> Result<(), Sto
     Ok(())
 }
 
+fn copy_restored_database(source: &Connection, target: &mut Connection) -> Result<(), StoreError> {
+    let journal: String = target.pragma_query_value(None, "journal_mode", |row| row.get(0))?;
+    if journal != "wal" {
+        return copy_database(source, target);
+    }
+    let source_size: i64 = source.pragma_query_value(None, "page_size", |row| row.get(0))?;
+    let target_size: i64 = target.pragma_query_value(None, "page_size", |row| row.get(0))?;
+    if source_size == target_size {
+        return copy_database(source, target);
+    }
+
+    // SQLite cannot change the page size of a WAL database during a restore.
+    // Convert the staged copy while keeping the live database open in WAL mode.
+    let staging = tempfile::NamedTempFile::new()
+        .map_err(|e| StoreError::InvalidData(e.to_string()))?;
+    let mut resized = Connection::open(staging.path())?;
+    copy_database(source, &mut resized)?;
+    resized.pragma_update(None, "journal_mode", "DELETE")?;
+    resized.pragma_update(None, "page_size", target_size)?;
+    resized.execute_batch("VACUUM")?;
+    copy_database(&resized, target)
+}
+
 #[cfg(test)]
 pub(super) fn unique_backup_path(path: &Path, label: &str) -> PathBuf {
     let stamp = std::time::SystemTime::now()
@@ -112,6 +135,96 @@ mod tests {
         std::fs::remove_file(path).unwrap();
     }
 
+    #[test]
+    fn file_store_exports_wal_changes_and_restores_a_standalone_backup() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("workspace.db");
+        let backup = dir.path().join("backup.db");
+        let mut store = WorkspaceStore::open(&path).unwrap();
+        let database = &store.connection;
+        let journal: String = database
+            .pragma_query_value(None, "journal_mode", |row| row.get(0))
+            .unwrap();
+        let synchronous: i64 = database
+            .pragma_query_value(None, "synchronous", |row| row.get(0))
+            .unwrap();
+        assert_eq!(journal, "wal");
+        assert_eq!(synchronous, 1); // NORMAL
+
+        store.save_preference("sentinel", "from WAL").unwrap();
+        assert!(path.with_extension("db-wal").exists());
+        store.export_backup(&backup).unwrap();
+        {
+            let exported =
+                Connection::open_with_flags(&backup, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
+                    .unwrap();
+            let journal: String = exported
+                .pragma_query_value(None, "journal_mode", |row| row.get(0))
+                .unwrap();
+            assert_eq!(journal, "delete");
+        }
+        assert!(!backup.with_extension("db-wal").exists());
+        assert!(!backup.with_extension("db-shm").exists());
+        assert_eq!(
+            WorkspaceStore::read_backup(&backup)
+                .unwrap()
+                .preference("sentinel")
+                .unwrap()
+                .as_deref(),
+            Some("from WAL"),
+        );
+
+        let exported = Connection::open(&backup).unwrap();
+        let original_size: i64 = database
+            .pragma_query_value(None, "page_size", |row| row.get(0))
+            .unwrap();
+        let different_size = if original_size == 8192 { 4096 } else { 8192 };
+        exported
+            .pragma_update(None, "page_size", different_size)
+            .unwrap();
+        exported.execute_batch("VACUUM").unwrap();
+        let backup_size: i64 = exported
+            .pragma_query_value(None, "page_size", |row| row.get(0))
+            .unwrap();
+        assert_eq!(backup_size, different_size);
+        drop(exported);
+
+        store.save_preference("sentinel", "modified").unwrap();
+        store.restore_backup(&backup).unwrap();
+        assert_eq!(
+            store.preference("sentinel").unwrap().as_deref(),
+            Some("from WAL"),
+        );
+        let journal: String = store
+            .connection
+            .pragma_query_value(None, "journal_mode", |row| row.get(0))
+            .unwrap();
+        assert_eq!(journal, "wal");
+        let synchronous: i64 = store
+            .connection
+            .pragma_query_value(None, "synchronous", |row| row.get(0))
+            .unwrap();
+        assert_eq!(synchronous, 1);
+    }
+
+    #[test]
+    fn current_version_marker_does_not_bypass_backup_validation() {
+        let dir = tempfile::tempdir().unwrap();
+        let backup = dir.path().join("backup.db");
+        {
+            let db = WorkspaceStore::open_database(&backup).unwrap();
+            db.connection
+                .execute_batch(
+                    "DROP INDEX monitor_layouts_panel;
+                     CREATE INDEX monitor_layouts_panel ON monitor_layouts(topology);",
+                )
+                .unwrap();
+        }
+        let mut live = WorkspaceStore::open_in_memory().unwrap();
+        assert!(WorkspaceStore::read_backup(&backup).is_err());
+        assert!(live.restore_backup(&backup).is_err());
+    }
+
 }
 
 impl WorkspaceStore {
@@ -119,7 +232,7 @@ impl WorkspaceStore {
         let source = Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
         let mut connection = Connection::open_in_memory()?;
         copy_database(&source, &mut connection)?;
-        Self::from_connection(connection)
+        Self::from_connection(connection, SchemaCheck::Full)
     }
     pub fn backup_file_content(path: &Path) -> Result<Vec<u8>, StoreError> {
         Self::read_backup(path)?.backup_content()
@@ -136,7 +249,7 @@ impl WorkspaceStore {
                 [&config.source],
             )?;
         }
-        Self::from_connection(connection)
+        Self::from_connection(connection, SchemaCheck::Version)
     }
 
     /// Compares logical rows rather than database pages or write counters.
@@ -247,14 +360,18 @@ impl WorkspaceStore {
             .map_err(|e| StoreError::InvalidData(e.to_string()))?;
         self.connection
             .backup(rusqlite::MAIN_DB, staging.path(), None::<fn(rusqlite::backup::Progress)>)?;
-        if let Some(config) = &self.config {
-            let config = config.borrow();
-            config.check_disk()?;
+        {
             let snapshot = Connection::open(staging.path())?;
-            snapshot.execute(
-                "INSERT OR REPLACE INTO metadata VALUES ('backup_config',?1)",
-                [&config.source],
-            )?;
+            // Backup copies the source's WAL header. The published file must stand alone.
+            snapshot.pragma_update(None, "journal_mode", "DELETE")?;
+            if let Some(config) = &self.config {
+                let config = config.borrow();
+                config.check_disk()?;
+                snapshot.execute(
+                    "INSERT OR REPLACE INTO metadata VALUES ('backup_config',?1)",
+                    [&config.source],
+                )?;
+            }
         }
         staging.as_file().sync_all().map_err(|e| StoreError::InvalidData(e.to_string()))?;
         staging
@@ -279,7 +396,7 @@ impl WorkspaceStore {
                 return Err(StoreError::InvalidData("backup is busy".into()));
             }
         }
-        let validated = Self::from_connection(copy)?;
+        let validated = Self::from_connection(copy, SchemaCheck::Full)?;
         let restored_config = if let Some(config) = &self.config {
             let config = config.borrow();
             config.check_disk()?;
@@ -329,17 +446,39 @@ impl WorkspaceStore {
         validated
             .connection
             .execute("DELETE FROM metadata WHERE key='backup_config'", [])?;
-        copy_database(&validated.connection, &mut self.connection)?;
-        if let Some(mut config) = restored_config {
-            if let Err(error) = config::atomic_write(&config.path, &config.source) {
-                copy_database(&rollback, &mut self.connection)?;
-                return Err(error);
+        // Keep the recovery marker durable before replacing the separate TOML file.
+        let restore_synchronous = if restored_config.is_some() {
+            let synchronous: i64 = self
+                .connection
+                .pragma_query_value(None, "synchronous", |row| row.get(0))?;
+            if synchronous < 2 {
+                self.connection.pragma_update(None, "synchronous", "FULL")?;
+                Some(synchronous)
+            } else {
+                None
             }
-            config.changes = self.config.as_ref().unwrap().borrow().changes + 1;
-            *self.config.as_ref().unwrap().borrow_mut() = config;
-            self.connection
-                .execute("DELETE FROM metadata WHERE key='pending_config'", [])?;
-        }
+        } else {
+            None
+        };
+        let restored = (|| {
+            copy_restored_database(&validated.connection, &mut self.connection)?;
+            if let Some(mut config) = restored_config {
+                if let Err(error) = config::atomic_write(&config.path, &config.source) {
+                    copy_database(&rollback, &mut self.connection)?;
+                    return Err(error);
+                }
+                config.changes = self.config.as_ref().unwrap().borrow().changes + 1;
+                *self.config.as_ref().unwrap().borrow_mut() = config;
+                self.connection
+                    .execute("DELETE FROM metadata WHERE key='pending_config'", [])?;
+            }
+            Ok(())
+        })();
+        let reset_synchronous = restore_synchronous.map_or(Ok(()), |synchronous| {
+            self.connection.pragma_update(None, "synchronous", synchronous)
+        });
+        restored?;
+        reset_synchronous?;
         self.committed_changes.set(self.committed_changes.get() + 1);
         self.emit_change();
         Ok(())

@@ -349,7 +349,7 @@ fn save_replaces_previous_snapshot() {
 fn rejects_incompatible_structure_without_modifying_data() {
     let connection = Connection::open_in_memory().unwrap();
     connection.execute_batch("CREATE TABLE metadata(key TEXT PRIMARY KEY, value TEXT NOT NULL); INSERT INTO metadata VALUES ('sentinel','keep');").unwrap();
-    assert!(super::initialize_schema(&connection).is_err());
+    assert!(super::initialize_schema(&connection, super::SchemaCheck::Version).is_err());
     let value: String = connection
         .query_row("SELECT value FROM metadata WHERE key='sentinel'", [], |r| {
             r.get(0)
@@ -428,7 +428,7 @@ fn folder_sort_upgrade_does_not_modify_an_incompatible_database() {
         .query_map([], |row| row.get::<_, Option<String>>(0)).unwrap()
         .collect::<Result<Vec<_>, _>>().unwrap();
     let before = snapshot();
-    assert!(super::initialize_schema(&connection).is_err());
+    assert!(super::initialize_schema(&connection, super::SchemaCheck::Version).is_err());
     assert_eq!(snapshot(), before);
 }
 
@@ -472,7 +472,8 @@ fn pane_options_round_trip_without_panels() {
         let mut workspace = Workspace::new();
         workspace.set_pane_options(options);
         store.save_workspace(&workspace).unwrap();
-        let reopened = WorkspaceStore::from_connection(store.connection).unwrap();
+        let reopened =
+            WorkspaceStore::from_connection(store.connection, super::SchemaCheck::Version).unwrap();
         assert_eq!(reopened.load_workspace().unwrap().pane_options(), options);
         store = reopened;
     }
@@ -549,7 +550,8 @@ fn current_database_reopens_without_reinitializing_it() {
     )])
     .unwrap();
     store.save_workspace(&workspace).unwrap();
-    let reopened = WorkspaceStore::from_connection(store.connection).unwrap();
+    let reopened =
+        WorkspaceStore::from_connection(store.connection, super::SchemaCheck::Version).unwrap();
     assert_eq!(reopened.load_workspace().unwrap(), workspace);
 }
 #[test]
@@ -626,7 +628,9 @@ fn legacy_layout_index_is_added_once_without_changing_rows() {
     let rect = RectDip::default();
     let workspace = Workspace::from_panels(vec![Panel::new(id, "Keep", rect)]).unwrap();
     store.save_workspace_with_layout(&workspace, Some(("dual", &[(id, rect)]))).unwrap();
-    store.connection.execute_batch("DROP INDEX monitor_layouts_panel").unwrap();
+    store.connection
+        .execute_batch("DROP INDEX monitor_layouts_panel; PRAGMA user_version = 0;")
+        .unwrap();
     drop(store);
     let store = WorkspaceStore::open_database(&path).unwrap();
     assert_eq!(store.load_workspace().unwrap(), workspace);
@@ -649,6 +653,10 @@ fn missing_layout_index_does_not_partially_upgrade_incompatible_schema() {
     assert!(super::schema::validate_and_upgrade(&connection).is_err());
     let count: i64 = connection.query_row("SELECT count(*) FROM sqlite_schema WHERE name='monitor_layouts_panel'", [], |r| r.get(0)).unwrap();
     assert_eq!(count, 0);
+    let version: i32 = connection
+        .pragma_query_value(None, "user_version", |row| row.get(0))
+        .unwrap();
+    assert_eq!(version, 0);
 }
 
 #[test]
@@ -860,10 +868,31 @@ fn released_schemas_preserve_workspace_and_upgrade_once() {
         assert_eq!(workspace.panels()[0].folder(), Some(std::path::Path::new("C:/Files")));
         assert_eq!(store.preference("keep").unwrap().as_deref(), Some("original"));
         assert_eq!(store.preference("panel_folder_sort:1").unwrap().as_deref(), Some("2:asc"));
+        let version: i32 = store.connection
+            .pragma_query_value(None, "user_version", |row| row.get(0))
+            .unwrap();
+        assert_eq!(version, super::schema::VERSION);
         drop(store);
         let bytes = std::fs::read(&path).unwrap();
         let reopened = WorkspaceStore::open_database(&path).unwrap();
         assert_eq!(reopened.load_workspace().unwrap(), workspace);
         assert_eq!(std::fs::read(&path).unwrap(), bytes);
     }
+}
+
+#[test]
+fn newer_schema_is_rejected_before_writing() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("workspace.db");
+    {
+        let store = WorkspaceStore::open_database(&path).unwrap();
+        store.connection.pragma_update(None, "user_version", super::schema::VERSION + 1).unwrap();
+    }
+    let before = std::fs::read(&path).unwrap();
+    assert!(matches!(
+        WorkspaceStore::open(&path),
+        Err(crate::StoreError::InvalidData(_)),
+    ));
+    assert_eq!(std::fs::read(&path).unwrap(), before);
+    assert!(!path.with_file_name("config.toml").exists());
 }

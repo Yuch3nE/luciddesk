@@ -33,6 +33,12 @@ pub struct WorkspaceStore {
     committed_changes: std::cell::Cell<u64>,
 }
 
+#[derive(PartialEq, Eq)]
+enum SchemaCheck {
+    Version,
+    Full,
+}
+
 impl std::fmt::Debug for WorkspaceStore {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter
@@ -152,14 +158,22 @@ impl WorkspaceStore {
     /// Returns an error when the database cannot be opened or initialized.
     pub fn open(path: &Path) -> Result<Self, StoreError> {
         let connection = Connection::open(path)?;
-        let mut store = Self::from_connection(connection)?;
+        let mut store = Self::from_connection(connection, SchemaCheck::Version)?;
         store.attach_config(&path.with_file_name("config.toml"))?;
+        let journal_mode: String = store.connection.query_row(
+            "PRAGMA journal_mode = WAL",
+            [],
+            |row| row.get(0),
+        )?;
+        if journal_mode.eq_ignore_ascii_case("wal") {
+            store.connection.pragma_update(None, "synchronous", "NORMAL")?;
+        }
         Ok(store)
     }
 
     #[cfg(test)]
     fn open_database(path: &Path) -> Result<Self, StoreError> {
-        Self::from_connection(Connection::open(path)?)
+        Self::from_connection(Connection::open(path)?, SchemaCheck::Version)
     }
 
     /// Creates an in-memory workspace database for tests and temporary sessions.
@@ -169,12 +183,12 @@ impl WorkspaceStore {
     /// Returns an error when the schema cannot be initialized.
     pub fn open_in_memory() -> Result<Self, StoreError> {
         let connection = Connection::open_in_memory()?;
-        Self::from_connection(connection)
+        Self::from_connection(connection, SchemaCheck::Version)
     }
 
-    fn from_connection(connection: Connection) -> Result<Self, StoreError> {
+    fn from_connection(connection: Connection, schema_check: SchemaCheck) -> Result<Self, StoreError> {
         connection.execute_batch("PRAGMA foreign_keys = ON;")?;
-        initialize_schema(&connection)?;
+        initialize_schema(&connection, schema_check)?;
         Ok(Self {
             connection,
             config: None,
@@ -535,7 +549,16 @@ impl WorkspaceStore {
     }
 }
 
-fn initialize_schema(connection: &Connection) -> Result<(), StoreError> {
+fn initialize_schema(connection: &Connection, check: SchemaCheck) -> Result<(), StoreError> {
+    let version: i32 = connection.pragma_query_value(None, "user_version", |row| row.get(0))?;
+    if version == schema::VERSION && check == SchemaCheck::Version {
+        return Ok(());
+    }
+    if !(0..=schema::VERSION).contains(&version) {
+        return Err(StoreError::InvalidData(format!(
+            "数据库版本不兼容（{version}），请使用支持该版本的 LucidDesk。"
+        )));
+    }
     let has_tables: bool = connection.query_row(
         "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%')",
         [], |row| row.get(0),
@@ -546,6 +569,7 @@ fn initialize_schema(connection: &Connection) -> Result<(), StoreError> {
     let transaction = connection.unchecked_transaction()?;
     transaction.execute_batch(schema::SCHEMA)?;
     transaction.execute_batch(folder_view::SCHEMA)?;
+    transaction.pragma_update(None, "user_version", schema::VERSION)?;
     transaction.commit()?;
     Ok(())
 }

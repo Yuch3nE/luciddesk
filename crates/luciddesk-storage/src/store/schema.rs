@@ -2,6 +2,9 @@ use super::StoreError;
 use rusqlite::Connection;
 use std::collections::HashMap;
 
+// Bump after adding a migration for previously validated databases.
+pub(super) const VERSION: i32 = 1;
+
 pub(super) fn validate_and_upgrade(connection: &Connection) -> Result<(), StoreError> {
     let transaction = connection.unchecked_transaction()?;
     let reference = Connection::open_in_memory()?;
@@ -82,6 +85,7 @@ pub(super) fn validate_and_upgrade(connection: &Connection) -> Result<(), StoreE
     }
     // Some workspaces already have the table but still carry legacy column metadata.
     super::folder_view::absorb(&transaction)?;
+    transaction.pragma_update(None, "user_version", VERSION)?;
     transaction.commit()?;
     Ok(())
 }
