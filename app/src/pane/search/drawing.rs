@@ -290,6 +290,7 @@ impl Drawing {
             return Ok(false);
         };
         let native = self.surface.native;
+        let composition_clip = self.surface.has_composition_clip();
         let w = r.right as f32 / s;
         let h = r.bottom as f32 / s;
         let icon_size = (24.0*s).round() as i32;
@@ -362,14 +363,26 @@ impl Drawing {
                 radius_x: corner_radius,
                 radius_y: corner_radius,
             };
-            target.fill_rounded_rect(&shape, background);
+            let clipped = composition_clip && corner_radius > 0.0;
+            if clipped {
+                target.fill_rect(&shape.rect, background);
+            } else {
+                target.fill_rounded_rect(&shape, background);
+            }
             if model.options.border && !crate::pane::interface_flags::PANEL_SHADOW.get() {
                 let grad = crate::pane::theme::panel_border_gradient(
                     contrast.light_text,
                     model.backdrop,
                 );
-                target.draw_elevation_border(&shape, grad, true, px);
+                if clipped {
+                    target.draw_clipped_elevation_border(&shape, grad, px);
+                } else {
+                    target.draw_elevation_border(&shape, grad, true, px);
+                }
             }
+            let _content_clip = (!clipped && corner_radius > 0.0)
+                .then(|| target.rounded_clip_layer(&shape))
+                .flatten();
             let search_icon_rect = Rect::from_xywh(14.0, 0.0, 24.0, TOP);
             let search_icon_brush = canvas_result(target.cached_solid_brush(ColorF::new(
                 ink,
@@ -764,6 +777,7 @@ impl Drawing {
                 let marker = canvas_result(target.cached_solid_brush(ColorF::new(1.0, 0.0, 1.0, 1.0)))?;
                 target.fill_rect(&Rect::from_xywh(8.0, 8.0, 20.0, 20.0), &*marker);
             }
+            drop(_content_clip);
             target.finish()
         })
         .map_err(|e| e.to_string())?;

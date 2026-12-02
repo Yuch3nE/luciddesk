@@ -12,9 +12,22 @@ const MAX_TRACE_LINES: usize = 4000;
 // They never change the stored appearance settings.
 pub fn shared_pane_tree() -> bool {
     static ENABLED: LazyLock<bool> = LazyLock::new(|| {
-        std::env::var("LUCIDDESK_SHARED_PANE_TREE").is_ok_and(|value| value == "1")
+        let override_value = std::env::var("LUCIDDESK_SHARED_PANE_TREE").ok();
+        use_shared_pane_tree(
+            override_value.as_deref(),
+            luciddesk_window::composition::windows_before_11(),
+        )
     });
     *ENABLED
+}
+
+fn use_shared_pane_tree(override_value: Option<&str>, downlevel: bool) -> bool {
+    match override_value {
+        Some("0") => false,
+        Some("1") => true,
+        // Windows 10 can flash the desktop when the shared pane tree is destroyed.
+        _ => !downlevel,
+    }
 }
 
 pub fn disable_backdrop() -> bool {
@@ -30,7 +43,7 @@ static RENDER_TRACE: LazyLock<Option<Mutex<TraceFile>>> = LazyLock::new(|| {
         "{}shared_tree={} disable_backdrop={}",
         report(),
         shared_pane_tree(),
-        disable_backdrop()
+        disable_backdrop(),
     );
     TraceFile::create(
         std::path::Path::new(&path),
@@ -51,4 +64,19 @@ pub fn render_trace(event: Arguments<'_>) {
         return;
     };
     let _ = trace.write("pane.render", event);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::use_shared_pane_tree;
+
+    #[test]
+    fn pane_tree_defaults_to_split_on_windows_10_and_allows_diagnostic_overrides() {
+        assert!(!use_shared_pane_tree(None, true));
+        assert!(use_shared_pane_tree(None, false));
+        for downlevel in [true, false] {
+            assert!(!use_shared_pane_tree(Some("0"), downlevel));
+            assert!(use_shared_pane_tree(Some("1"), downlevel));
+        }
+    }
 }

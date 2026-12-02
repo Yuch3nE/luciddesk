@@ -244,10 +244,12 @@ impl Renderer {
             &highlights,
             native,
             dark,
+            false,
         )?;
         bitmap.as_ref().unwrap().pixels()
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub fn paint_flyout(
         &self,
         target: &ID2D1DeviceContext,
@@ -258,6 +260,7 @@ impl Renderer {
         highlights: &[f32],
         native: bool,
         dark: bool,
+        composition_clip: bool,
     ) -> Result<()> {
         canvas::draw_cached(target, scale, &self.frame_cache, |target| {
             use luciddesk_window::control_style::{Palette, panel_border_gradient};
@@ -282,10 +285,18 @@ impl Renderer {
             if !native {
                 let background =
                     canvas_result(target.cached_solid_brush(rgba(Palette::rgba(palette.flyout, 1.0))))?;
-                target.fill_rounded_rect(&outer, &*background);
+                if composition_clip {
+                    target.fill_rect(&outer.rect, &*background);
+                } else {
+                    target.fill_rounded_rect(&outer, &*background);
+                }
             }
             let border_grad = panel_border_gradient(dark, 1.0);
-            target.draw_elevation_border(&outer, border_grad, true, px);
+            if composition_clip {
+                target.draw_clipped_elevation_border(&outer, border_grad, px);
+            } else {
+                target.draw_elevation_border(&outer, border_grad, true, px);
+            }
             let has_leading_icon = rows.iter().any(|row| row.id != 0 && !row.icon.is_empty());
             let label_left = if has_leading_icon { 36.0 } else { 14.0 };
             for (index, row) in rows.iter().enumerate() {
@@ -513,7 +524,7 @@ impl Renderer {
     ) -> Result<Vec<u8>> {
         self.prepare(width, height, scale)?;
         let grid = self.sync_viewport(width, height, scale, model);
-        self.draw(width, height, scale, model, grid, false, usize::MAX)?;
+        self.draw(width, height, scale, model, grid, false, false, usize::MAX)?;
         self.target.as_ref().unwrap().2.as_ref().unwrap().pixels()
     }
 
@@ -521,7 +532,7 @@ impl Renderer {
     pub fn paint(
         &mut self, target: &ID2D1DeviceContext, width: u32, height: u32, scale: f32, model: &GroupModel,
     ) -> Result<()> {
-        self.paint_to(target, width, height, scale, model, false, usize::MAX).map(|_| ())
+        self.paint_to(target, width, height, scale, model, false, false, usize::MAX).map(|_| ())
     }
 
     pub(super) fn paint_animated(
@@ -532,8 +543,9 @@ impl Renderer {
         scale: f32,
         model: &GroupModel,
         animate: bool,
+        composition_clip: bool,
     ) -> Result<bool> {
-        self.paint_to(target, width, height, scale, model, animate, IMAGE_UPLOADS_PER_FRAME)
+        self.paint_to(target, width, height, scale, model, animate, composition_clip, IMAGE_UPLOADS_PER_FRAME)
     }
 
     fn paint_to(
@@ -544,6 +556,7 @@ impl Renderer {
         scale: f32,
         model: &GroupModel,
         animate: bool,
+        composition_clip: bool,
         upload_budget: usize,
     ) -> Result<bool> {
         if self
@@ -556,7 +569,7 @@ impl Renderer {
         }
         self.target = Some((width, height, None, target.clone()));
         let grid = self.sync_viewport(width, height, scale, model);
-        self.draw(width, height, scale, model, grid, animate, upload_budget)
+        self.draw(width, height, scale, model, grid, animate, composition_clip, upload_budget)
     }
 
     fn sync_viewport(&mut self, width: u32, height: u32, scale: f32, model: &GroupModel) -> super::layout::Grid {
@@ -693,6 +706,7 @@ impl Renderer {
         model: &GroupModel,
         grid: super::layout::Grid,
         animate: bool,
+        composition_clip: bool,
         mut upload_budget: usize,
     ) -> Result<bool> {
         if model.monitor.is_some() && self.monitor.is_none() {
@@ -867,15 +881,27 @@ impl Renderer {
                     radius_y: corner_radius,
                 };
                 {
-                    target.fill_rounded_rect(&rounded, background);
+                    let clipped = composition_clip && corner_radius > 0.0;
+                    if clipped {
+                        target.fill_rect(&rounded.rect, background);
+                    } else {
+                        target.fill_rounded_rect(&rounded, background);
+                    }
                     if model.options.border && !crate::pane::interface_flags::PANEL_SHADOW.get() {
                         // One physical pixel specular rim, fully inside the client bounds at every DPI.
                         let grad = super::theme::panel_border_gradient(
                             contrast.light_text,
                             model.backdrop,
                         );
-                        target.draw_elevation_border(&rounded, grad, true, 1.0 / scale);
+                        if clipped {
+                            target.draw_clipped_elevation_border(&rounded, grad, 1.0 / scale);
+                        } else {
+                            target.draw_elevation_border(&rounded, grad, true, 1.0 / scale);
+                        }
                     }
+                    let _content_clip = (!clipped && corner_radius > 0.0)
+                        .then(|| target.rounded_clip_layer(&rounded))
+                        .flatten();
                     let editing_single_title = model.title_editing.is_some()
                         && model.tabs.len() < 2
                         && model.merge_preview.is_empty();

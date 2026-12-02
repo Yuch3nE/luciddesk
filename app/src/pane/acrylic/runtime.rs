@@ -1,12 +1,7 @@
-//! Thread-local composition resources, released before the dispatcher queue.
+//! Thread-local composition effect factories and wallpaper brush backed by the shared compositor.
 use std::{cell::RefCell, rc::Rc};
 use windows::{
-    System::DispatcherQueueController,
     UI::Composition::{CompositionBrush, Compositor},
-    Win32::System::WinRT::{
-        CreateDispatcherQueueController, DQTAT_COM_NONE, DQTYPE_THREAD_CURRENT,
-        DispatcherQueueOptions,
-    },
     core::{Interface, Result},
 };
 
@@ -14,11 +9,15 @@ pub(super) struct Runtime {
     // Release effects before their compositor and dispatcher queue.
     pub(super) material_factory:
         RefCell<Option<windows::UI::Composition::CompositionEffectFactory>>,
+    pub(super) masked_material_factory:
+        RefCell<Option<windows::UI::Composition::CompositionEffectFactory>>,
     pub(super) transition_factory:
         RefCell<Option<windows::UI::Composition::CompositionEffectFactory>>,
+    pub(super) masked_transition_factory:
+        RefCell<Option<windows::UI::Composition::CompositionEffectFactory>>,
+    opaque_mask: RefCell<Option<CompositionBrush>>,
     wallpaper_backdrop: RefCell<Option<CompositionBrush>>,
     pub(super) compositor: Compositor,
-    _queue: DispatcherQueueController,
 }
 
 thread_local! {
@@ -37,23 +36,36 @@ impl Runtime {
             if let Some(runtime) = slot.as_ref() {
                 return Ok(Rc::clone(runtime));
             }
-            let queue = unsafe {
-                CreateDispatcherQueueController(DispatcherQueueOptions {
-                    dwSize: u32::try_from(size_of::<DispatcherQueueOptions>()).unwrap(),
-                    threadType: DQTYPE_THREAD_CURRENT,
-                    apartmentType: DQTAT_COM_NONE,
-                })?
-            };
             let runtime = Rc::new(Runtime {
-                compositor: Compositor::new()?,
-                _queue: queue,
+                compositor: luciddesk_window::composition::compositor()?,
                 material_factory: RefCell::new(None),
+                masked_material_factory: RefCell::new(None),
                 transition_factory: RefCell::new(None),
+                masked_transition_factory: RefCell::new(None),
+                opaque_mask: RefCell::new(None),
                 wallpaper_backdrop: RefCell::new(None),
             });
             *slot = Some(Rc::clone(&runtime));
             Ok(runtime)
         })
+    }
+
+    pub(super) fn opaque_mask(&self) -> Result<CompositionBrush> {
+        let mut cached = self.opaque_mask.borrow_mut();
+        if let Some(brush) = cached.as_ref() {
+            return Ok(brush.clone());
+        }
+        let brush: CompositionBrush = self
+            .compositor
+            .CreateColorBrushWithColor(windows::UI::Color {
+                A: 255,
+                R: 255,
+                G: 255,
+                B: 255,
+            })?
+            .cast()?;
+        *cached = Some(brush.clone());
+        Ok(brush)
     }
 
     pub(super) fn wallpaper_backdrop(&self) -> Result<CompositionBrush> {

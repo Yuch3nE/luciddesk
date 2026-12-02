@@ -68,6 +68,7 @@ impl Painter {
             .get(index)
             .is_some_and(|width| *width > self.available)
     }
+    #[allow(clippy::too_many_arguments)]
     pub fn paint(
         &mut self,
         context: &windows_canvas::ID2D1DeviceContext,
@@ -76,6 +77,7 @@ impl Painter {
         model: &Model,
         highlights: &[f32],
         appearance: (bool, bool),
+        composition_clip: bool,
     ) -> windows::core::Result<()> {
         let (native, dark) = appearance;
         canvas::draw(context, scale, |target| {
@@ -100,10 +102,18 @@ impl Painter {
                 radius_y: style::WINDOW_RADIUS,
             };
             if !native {
-                target.fill_rounded_rect(&outer, background);
+                if composition_clip {
+                    target.fill_rect(&outer.rect, background);
+                } else {
+                    target.fill_rounded_rect(&outer, background);
+                }
             }
             let border_grad = style::panel_border_gradient(dark, 1.0);
-            target.draw_elevation_border(&outer, border_grad, true, px);
+            if composition_clip {
+                target.draw_clipped_elevation_border(&outer, border_grad, px);
+            } else {
+                target.draw_elevation_border(&outer, border_grad, true, px);
+            }
             let bar = model.scrollbar(height);
             let row_right_inset = if bar.is_some() { 10.0 } else { PADDING };
             let row_width = (width - PADDING - row_right_inset).max(0.0);

@@ -2,9 +2,11 @@
 pub use dwm::{
     DWM_WINDOW_CORNER_PREFERENCE,
     DWMNCRP_DISABLED, DWMSBT_NONE, DWMWA_BORDER_COLOR, DWMWA_NCRENDERING_POLICY,
-    DWMWA_SYSTEMBACKDROP_TYPE, DWMWA_USE_HOSTBACKDROPBRUSH, DWMWA_USE_IMMERSIVE_DARK_MODE,
+    DWMWA_SYSTEMBACKDROP_TYPE, DWMWA_USE_IMMERSIVE_DARK_MODE,
     DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DONOTROUND, DWMWCP_ROUND, MARGINS,
 };
+#[cfg(test)]
+pub use dwm::DWMWA_USE_HOSTBACKDROPBRUSH;
 use windows::Win32::Foundation::HWND;
 use windows::core::{Error, HRESULT, Interface, Result};
 
@@ -32,10 +34,6 @@ mod dwm {
 mod layer;
 pub(super) use layer::Layer;
 
-thread_local! {
-    static DEVICE: std::cell::RefCell<Option<windows_canvas::GpuDevice>> = const { std::cell::RefCell::new(None) };
-}
-
 /// Declare after the COM/OLE apartment and before any windows or renderers.
 /// DXGI may unload helper DLLs on final release; doing that from a Windows TLS
 /// destructor during process shutdown can raise DXGI_ERROR_INVALID_CALL.
@@ -47,39 +45,19 @@ impl Drop for GraphicsLifetime {
         crate::plugins::shutdown();
         super::acrylic::clear_thread_cache();
         layer::clear_thread_cache();
-        let device = DEVICE.with(|slot| slot.borrow_mut().take());
-        drop(device);
+        luciddesk_window::composition::clear_thread_cache();
         crate::pane::render_debug::render_trace(format_args!("shutdown: graphics caches released"));
     }
 }
 
-/// All pane and flyout contexts on the UI thread share one graphics device.
+/// All pane, flyout, settings, and dialog contexts on the UI thread share one graphics device.
 pub fn gpu_device() -> Result<windows_canvas::GpuDevice> {
-    DEVICE.with(|slot| {
-        let mut cached = slot.borrow_mut();
-        if let Some(device) = cached.as_ref() {
-            let native: windows::Win32::Graphics::Direct3D11::ID3D11Device =
-                native_interface(device.d3d_device())?;
-            if unsafe { native.GetDeviceRemovedReason() }.is_ok() {
-                return Ok(device.clone());
-            }
-        }
-        let device = if std::env::var("LUCIDDESK_RENDERER")
-            .is_ok_and(|value| value.eq_ignore_ascii_case("warp"))
-        {
-            canvas_result(windows_canvas::GpuDevice::new_warp())?
-        } else {
-            canvas_result(windows_canvas::GpuDevice::new().or_else(|error| {
-                luciddesk_diagnostics::log(
-                    luciddesk_diagnostics::Level::Warn,
-                    "pane.native_graphics",
-                    &format!("Hardware rendering unavailable, using WARP: {error}"),
-                );
-                windows_canvas::GpuDevice::new_warp()
-            }))?
-        };
-        *cached = Some(device.clone());
-        Ok(device)
+    luciddesk_window::composition::gpu_device_with_fallback_log(|error| {
+        luciddesk_diagnostics::log(
+            luciddesk_diagnostics::Level::Warn,
+            "pane.native_graphics",
+            &format!("Hardware rendering unavailable, using WARP: {error}"),
+        );
     })
 }
 
@@ -151,9 +129,9 @@ mod shutdown_tests {
                 surface.material(hwnd, luciddesk_core::Backdrop::Acrylic).unwrap();
                 surface.present(96, 64, &[255; 96 * 64 * 4]).unwrap();
             }
-            assert!(DEVICE.with(|slot| slot.borrow().is_some()));
+            assert!(luciddesk_window::composition::has_cached_gpu_device());
             drop(graphics);
-            assert!(DEVICE.with(|slot| slot.borrow().is_none()));
+            assert!(!luciddesk_window::composition::has_cached_gpu_device());
             return;
         }
         // Check the actual process exit: an in-process assertion cannot catch

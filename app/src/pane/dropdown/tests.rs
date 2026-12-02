@@ -160,12 +160,12 @@ fn cached_layouts_render_visible_rows_and_selection_at_multiple_scales() {
             let mut highlights = vec![0.0; entries.len()];
             highlights[41] = 1.0;
             popup
-                .paint(&bitmap.target, scale, &highlights, false, dark)
+                .paint(&bitmap.target, scale, &highlights, false, dark, false)
                 .unwrap();
             let first = bitmap.pixels().unwrap();
             // Idle redraws reuse the exact text layouts and palette.
             popup
-                .paint(&bitmap.target, scale, &highlights, false, dark)
+                .paint(&bitmap.target, scale, &highlights, false, dark, false)
                 .unwrap();
             assert_eq!(first, bitmap.pixels().unwrap());
             if std::env::var_os("LUCIDDESK_TEST_EXPORT_SNAPSHOTS").is_some() && scale == 1.0 {

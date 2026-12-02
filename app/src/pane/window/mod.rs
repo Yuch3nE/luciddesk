@@ -51,9 +51,6 @@ pub(super) fn dispatch_sort_menu(
     };
     event(action);
 }
-pub(super) fn round_flyout(hwnd: HWND, width: i32, height: i32, radius: f32, scale: f32) {
-    shape::WindowShape::default().update(hwnd, width, height, radius, scale);
-}
 pub const ANIMATE_FOLD: u32 = WM_APP + 10;
 pub(super) fn update_auto_hide(hwnd: HWND, enabled: bool) {
     unsafe {
@@ -942,13 +939,11 @@ where
                     if r.right > 0 && r.bottom > 0 && (gpu == PaneGpu::Active || drawable(hwnd)) {
                         let s = scale(hwnd);
                         let radius = super::interface_flags::pane_corner_radius(model.borrow().options.corner_radius);
-                        drag_clipped.update(hwnd, r.right, r.bottom, radius, s);
                         paint_recovery.paint(hwnd, &mut surface, "pane.window", |surface| {
                             if surface.is_none() {
-                                *surface = Some(Surface::new_pane_with_opacity(
-                                    windows::Win32::Foundation::HWND(hwnd),
-                                    if gpu == PaneGpu::Active { 1.0 } else { 0.0 },
-                                )?);
+                                let hwnd = windows::Win32::Foundation::HWND(hwnd);
+                                let opacity = if gpu == PaneGpu::Active { 1.0 } else { 0.0 };
+                                *surface = Some(Surface::new_pane_with_opacity(hwnd, opacity)?);
                                 if gpu == PaneGpu::Retired { gpu = PaneGpu::Restoring; }
                             }
                             let surface = surface.as_mut().unwrap();
@@ -977,6 +972,8 @@ where
                             else {
                                 return Ok::<_, windows::core::Error>(false);
                             };
+                            drag_clipped.update(hwnd, r.right, r.bottom,
+                                surface.fallback_corner_radius(radius), s);
                             controls_playing = renderer.paint_animated(
                                 &target,
                                 r.right as u32,
@@ -984,6 +981,7 @@ where
                                 s,
                                 &model.borrow(),
                                 scrollbar_animated,
+                                surface.has_composition_clip(),
                             )?;
                             let presented = surface.end_frame()?;
                             if presented && gpu == PaneGpu::Restoring {

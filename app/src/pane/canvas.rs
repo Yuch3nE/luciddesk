@@ -261,6 +261,46 @@ impl DrawPass<'_> {
         Some(OpacityLayer(&self.native))
     }
 
+    pub(super) fn rounded_clip_layer(&self, shape: &c::RoundedRect) -> Option<OpacityLayer<'_>> {
+        use std::mem::ManuallyDrop;
+        use windows::Win32::Graphics::Direct2D::{
+            D2D1_LAYER_PARAMETERS1, D2D1_ROUNDED_RECT, ID2D1Geometry, ID2D1Layer,
+        };
+        if shape.radius_x <= 0.0 || shape.radius_y <= 0.0 {
+            return None;
+        }
+        let rect = D2D_RECT_F {
+            left: shape.rect.left,
+            top: shape.rect.top,
+            right: shape.rect.right,
+            bottom: shape.rect.bottom,
+        };
+        let rounded = D2D1_ROUNDED_RECT {
+            rect,
+            radiusX: shape.radius_x,
+            radiusY: shape.radius_y,
+        };
+        let factory = unsafe { self.native.GetFactory() }.ok()?;
+        let geometry: ID2D1Geometry =
+            unsafe { factory.CreateRoundedRectangleGeometry(&rounded) }.ok()?.into();
+        let parameters = D2D1_LAYER_PARAMETERS1 {
+            contentBounds: rect,
+            geometricMask: ManuallyDrop::new(Some(geometry)),
+            maskTransform: windows_numerics::Matrix3x2 {
+                m11: 1.0,
+                m22: 1.0,
+                ..Default::default()
+            },
+            opacity: 1.0,
+            ..Default::default()
+        };
+        unsafe {
+            self.native.PushLayer(&parameters, None::<&ID2D1Layer>);
+            ManuallyDrop::into_inner(parameters.geometricMask);
+        }
+        Some(OpacityLayer(&self.native))
+    }
+
     pub(super) fn bitmap_brush(
         &self, pixels: &[u8], width: u32, height: u32,
     ) -> Result<BitmapBrush> {
@@ -331,8 +371,29 @@ impl DrawPass<'_> {
         stable: bool,
         thickness: f32,
     ) {
+        self.stroke_elevation_border(shape, stops, stable, thickness, thickness * 0.5);
+    }
+
+    pub(super) fn draw_clipped_elevation_border(
+        &self,
+        shape: &c::RoundedRect,
+        stops: ElevationGradient,
+        thickness: f32,
+    ) {
+        // The visual clips the outer half. Paint across the clip edge so the
+        // compositor applies outer coverage only once.
+        self.stroke_elevation_border(shape, stops, true, thickness * 2.0, 0.0);
+    }
+
+    fn stroke_elevation_border(
+        &self,
+        shape: &c::RoundedRect,
+        stops: ElevationGradient,
+        stable: bool,
+        thickness: f32,
+        inset: f32,
+    ) {
         use windows::Win32::Graphics::Direct2D::D2D1_ROUNDED_RECT;
-        let inset = thickness * 0.5;
         let rect = D2D_RECT_F {
             left: shape.rect.left + inset,
             top: shape.rect.top + inset,
@@ -929,6 +990,82 @@ impl Offscreen {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn clipped_window_border_keeps_coverage_at_the_round_outline() {
+        let _sta = crate::pane::test_support::apartment();
+        let device = c::GpuDevice::new_warp().unwrap();
+        let color = [1.0; 4];
+        let gradient = ElevationGradient { top: color, mid: color, bottom: color, stop: 0.5 };
+        let outline = c::RoundedRect {
+            rect: c::Rect::from_xywh(0.0, 0.0, 64.0, 48.0),
+            radius_x: 8.0,
+            radius_y: 8.0,
+        };
+        for scale in [1.0, 1.25, 1.5, 2.0] {
+            let width = (64.0 * scale) as usize;
+            let surface = Offscreen::new(&device, width as u32, (48.0 * scale) as u32).unwrap();
+            let paint = |clipped| {
+                draw(&surface.target, scale, |frame| {
+                    frame.clear(c::ColorF::default());
+                    if clipped {
+                        frame.draw_clipped_elevation_border(&outline, gradient, 1.0 / scale);
+                    } else {
+                        frame.draw_elevation_border(&outline, gradient, true, 1.0 / scale);
+                    }
+                    frame.finish()
+                }).unwrap();
+                surface.pixels().unwrap()
+            };
+            let inset = paint(false);
+            let clipped = paint(true);
+            let alpha = |pixels: &[u8], x, y| pixels[(y * width + x) * 4 + 3];
+            let radius = 8.0 * scale;
+            let mut samples = 0;
+            for y in 0..radius.ceil() as usize {
+                for x in 0..radius.ceil() as usize {
+                    let distance = (radius - x as f32 - 0.5).hypot(radius - y as f32 - 0.5) - radius;
+                    if distance.abs() <= 0.15 {
+                        assert!(alpha(&inset, x, y) < 220);
+                        assert!(alpha(&clipped, x, y) >= 240);
+                        samples += 1;
+                    }
+                }
+            }
+            assert!(samples > 0, "missing samples at scale {scale}");
+            assert_eq!(alpha(&clipped, width / 2, 0), 255);
+            assert_eq!(alpha(&clipped, width / 2, 1), 0);
+        }
+    }
+
+    #[test]
+    fn rounded_clip_layer_clips_interior_content_with_antialiased_corners() {
+        let _sta = crate::pane::test_support::apartment();
+        let device = c::GpuDevice::new_warp().unwrap();
+        let surface = Offscreen::new(&device, 64, 48).unwrap();
+        let outline = c::RoundedRect {
+            rect: c::Rect::from_xywh(0.0, 0.0, 64.0, 48.0),
+            radius_x: 12.0,
+            radius_y: 12.0,
+        };
+        draw(&surface.target, 1.0, |frame| {
+            frame.clear(c::ColorF::default());
+            let fill = canvas_result(frame.create_solid_brush(c::ColorF::new(1.0, 1.0, 1.0, 1.0)))?;
+            let _clip = frame.rounded_clip_layer(&outline).expect("rounded clip layer");
+            frame.fill_rect(&outline.rect, &fill);
+            drop(_clip);
+            frame.finish()
+        })
+        .unwrap();
+        let pixels = surface.pixels().unwrap();
+        let alpha = |x: usize, y: usize| pixels[(y * 64 + x) * 4 + 3];
+        assert_eq!(alpha(0, 0), 0);
+        assert_eq!(alpha(63, 0), 0);
+        assert_eq!(alpha(0, 47), 0);
+        assert_eq!(alpha(63, 47), 0);
+        assert_eq!(alpha(32, 24), 255);
+        assert!((1..255).contains(&alpha(3, 3)), "expected anti-aliased corner pixel, got {}", alpha(3, 3));
+    }
 
     #[test]
     fn title_folder_emoji_and_latin_text_have_aligned_visual_centers() {

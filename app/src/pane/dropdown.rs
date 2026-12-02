@@ -316,6 +316,7 @@ impl Popup {
         highlights: &[f32],
         native: bool,
         dark: bool,
+        composition_clip: bool,
     ) -> windows::core::Result<()> {
         self.painter.paint(
             target,
@@ -324,6 +325,7 @@ impl Popup {
             &self.model,
             highlights,
             (native, dark),
+            composition_clip,
         )
     }
 }

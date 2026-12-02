@@ -1,194 +1,50 @@
-//! Shared GPU luminosity/tint graph following the public WinUI 2.8 material recipes.
-//! https://github.com/microsoft/microsoft-ui-xaml/blob/v2.8.0/dev/Materials/Backdrop/SystemBackdropBrushFactory.cpp
-//! https://github.com/microsoft/microsoft-ui-xaml/blob/v2.8.0/dev/Materials/Acrylic/AcrylicBrush.cpp
-use std::cell::RefCell;
+//! Pane material strength and transitions using the shared backdrop effects.
+use luciddesk_window::composition::materials::{graph, mask};
+pub(super) use luciddesk_window::composition::materials::{
+    acrylic_palette, brush, factory, masked_brush, masked_factory, mica_palette,
+};
 use windows::{
-    Foundation::{IPropertyValue, PropertyValue},
-    Graphics::Effects::{
-        IGraphicsEffect, IGraphicsEffect_Impl, IGraphicsEffectSource, IGraphicsEffectSource_Impl,
-    },
-    UI::{
-        Color,
-        Composition::{
-            CompositionBrush, CompositionEffectFactory, CompositionEffectSourceParameter,
-            Compositor,
-        },
-    },
-    Win32::{
-        Foundation::{E_INVALIDARG, E_NOTIMPL},
-        Graphics::Direct2D::{
-            CLSID_D2D1Blend,
-            Common::{D2D1_BLEND_MODE_COLOR, D2D1_BLEND_MODE_LUMINOSITY},
-        },
-        System::WinRT::Graphics::Direct2D::{
-            GRAPHICS_EFFECT_PROPERTY_MAPPING, IGraphicsEffectD2D1Interop,
-            IGraphicsEffectD2D1Interop_Impl,
-        },
-    },
-    core::{GUID, HSTRING, Interface, PCWSTR, Result, implement},
+    Foundation::PropertyValue,
+    UI::{Color, Composition::{CompositionBrush, CompositionEffectFactory, CompositionEffectSourceParameter, Compositor}},
+    core::{HSTRING, Interface, Result},
 };
 
-#[implement(IGraphicsEffect, IGraphicsEffectSource, IGraphicsEffectD2D1Interop)]
-struct Effect {
-    name: RefCell<HSTRING>,
-    id: GUID,
-    properties: Vec<IPropertyValue>,
-    sources: Vec<IGraphicsEffectSource>,
-}
-impl IGraphicsEffectSource_Impl for Effect_Impl {}
-impl IGraphicsEffect_Impl for Effect_Impl {
-    fn Name(&self) -> Result<HSTRING> {
-        Ok(self.name.borrow().clone())
-    }
-    fn SetName(&self, name: &HSTRING) -> Result<()> {
-        *self.name.borrow_mut() = name.clone();
-        Ok(())
-    }
-}
-impl IGraphicsEffectD2D1Interop_Impl for Effect_Impl {
-    fn GetEffectId(&self) -> Result<GUID> {
-        Ok(self.id)
-    }
-    fn GetNamedPropertyMapping(
-        &self,
-        name: &PCWSTR,
-        index: *mut u32,
-        mapping: *mut GRAPHICS_EFFECT_PROPERTY_MAPPING,
-    ) -> Result<()> {
-        if self.id == windows::Win32::Graphics::Direct2D::CLSID_D2D1CrossFade
-            && !index.is_null()
-            && !mapping.is_null()
-            && unsafe { name.to_string()? } == "Weight"
-        {
-            unsafe {
-                *index = 0;
-                *mapping = windows::Win32::System::WinRT::Graphics::Direct2D::GRAPHICS_EFFECT_PROPERTY_MAPPING_DIRECT;
-            }
-            Ok(())
-        } else {
-            Err(E_NOTIMPL.into())
-        }
-    }
-    fn GetPropertyCount(&self) -> Result<u32> {
-        Ok(self.properties.len() as u32)
-    }
-    fn GetProperty(&self, index: u32) -> Result<IPropertyValue> {
-        self.properties
-            .get(index as usize)
-            .cloned()
-            .ok_or_else(|| E_INVALIDARG.into())
-    }
-
-    fn GetSource(&self, index: u32) -> Result<IGraphicsEffectSource> {
-        self.sources
-            .get(index as usize)
-            .cloned()
-            .ok_or_else(|| E_INVALIDARG.into())
-    }
-    fn GetSourceCount(&self) -> Result<u32> {
-        Ok(self.sources.len() as u32)
-    }
-}
-fn blend(
-    mode: u32,
-    background: IGraphicsEffectSource,
-    foreground: IGraphicsEffectSource,
-) -> Result<IGraphicsEffect> {
-    Ok(Effect {
-        name: RefCell::default(),
-        id: CLSID_D2D1Blend,
-        properties: vec![PropertyValue::CreateUInt32(mode)?.cast()?],
-        sources: vec![background, foreground],
-    }
-    .into())
-}
-pub(super) fn factory(compositor: &Compositor) -> Result<CompositionEffectFactory> {
-    let source = |name: &str| -> Result<IGraphicsEffectSource> {
-        CompositionEffectSourceParameter::Create(&HSTRING::from(name))?.cast()
-    };
-    // Preserve the native modes used by WinUI: its implementation explicitly
-    // notes that the Color/Luminosity mode names are swapped in this pipeline.
-    let luminosity = blend(
-        D2D1_BLEND_MODE_COLOR as u32,
-        source("Backdrop")?,
-        source("Luminosity")?,
-    )?;
-    let tint = blend(
-        D2D1_BLEND_MODE_LUMINOSITY as u32,
-        luminosity.cast()?,
-        source("Tint")?,
-    )?;
-    compositor.CreateEffectFactory(&tint)
-}
-
-pub(super) fn transition_factory(compositor: &Compositor) -> Result<CompositionEffectFactory> {
-    let graph: IGraphicsEffect = Effect {
-        name: RefCell::new(HSTRING::from("Fade")),
-        id: windows::Win32::Graphics::Direct2D::CLSID_D2D1CrossFade,
-        properties: vec![PropertyValue::CreateSingle(1.0)?.cast()?],
-        sources: vec![
+fn crossfade_graph() -> Result<windows::Graphics::Effects::IGraphicsEffect> {
+    Ok(graph(
+        HSTRING::from("Fade"),
+        windows::Win32::Graphics::Direct2D::CLSID_D2D1CrossFade,
+        vec![PropertyValue::CreateSingle(1.0)?.cast()?],
+        vec![
             CompositionEffectSourceParameter::Create(&HSTRING::from("From"))?.cast()?,
             CompositionEffectSourceParameter::Create(&HSTRING::from("To"))?.cast()?,
         ],
-    }
-    .into();
+    ))
+}
+
+pub(super) fn transition_factory(compositor: &Compositor) -> Result<CompositionEffectFactory> {
     let properties: windows_collections::IIterable<HSTRING> =
         vec![HSTRING::from("Fade.Weight")].into();
     compositor.CreateEffectFactoryWithProperties(
-        &graph,
+        &crossfade_graph()?,
         &properties.cast::<windows::Foundation::Collections::IIterable<HSTRING>>()?,
     )
 }
 
-pub(super) fn mica_palette(dark: bool, alt: bool) -> (Color, Color) {
-    // Verified against MicaController Base/BaseAlt on Windows App Runtime
-    // 1.6.618 (CBS 6000.900.156.100); see docs/development/mica-materials.md.
-    // Tint colors are not fallback colors. Dark BaseAlt deliberately has no tint.
-    let channel = match (dark, alt) {
-        (true, false) => 32,
-        (false, false) => 243,
-        (true, true) => 10,
-        (false, true) => 218,
-    };
-    let opacity: f32 = match (dark, alt) {
-        (true, false) => 0.8,
-        (false, false) => 0.5,
-        (true, true) => 0.0,
-        (false, true) => 0.5,
-    };
-    let luminosity = Color {
-        A: 255,
-        R: channel,
-        G: channel,
-        B: channel,
-    };
-    (
-        luminosity,
-        Color {
-            A: (opacity * 255.0).round() as u8,
-            ..luminosity
-        },
+pub(super) fn masked_transition_factory(compositor: &Compositor) -> Result<CompositionEffectFactory> {
+    let alpha_mask: windows::Graphics::Effects::IGraphicsEffectSource =
+        CompositionEffectSourceParameter::Create(&HSTRING::from("Mask"))?.cast()?;
+    let masked = mask(crossfade_graph()?.cast()?, alpha_mask)?;
+    let properties: windows_collections::IIterable<HSTRING> =
+        vec![HSTRING::from("Fade.Weight")].into();
+    compositor.CreateEffectFactoryWithProperties(
+        &masked,
+        &properties.cast::<windows::Foundation::Collections::IIterable<HSTRING>>()?,
     )
 }
-// Neutral theme colors keep the public API limited to material strength.
-// WinUI 2.8 AcrylicBrush_19h1_themeresources.xaml and
-// dev/dll/XamlControlsResources.cpp (explicit luminosity 0.96 / 0.85).
-// HostBackdrop already supplies blur, so this graph adds no Gaussian blur.
-pub(super) fn acrylic_palette(dark: bool) -> (Color, Color) {
-    // WinUI AcrylicBackgroundFillColorDefaultBrush, explicit luminosity opacity.
-    // Unlike the implicit recipe, explicit luminosity does not modify tint alpha.
-    let channel = if dark { 44 } else { 252 };
-    let luminosity = Color {
-        A: if dark { 245 } else { 217 },
-        R: channel,
-        G: channel,
-        B: channel,
-    };
-    let tint = Color {
-        A: if dark { 38 } else { 0 },
-        ..luminosity
-    };
-    (luminosity, tint)
+
+pub(super) fn set_mask(brush: &CompositionBrush, alpha_mask: &CompositionBrush) -> Result<()> {
+    let effect: windows::UI::Composition::CompositionEffectBrush = brush.cast()?;
+    effect.SetSourceParameter(&HSTRING::from("Mask"), alpha_mask)
 }
 
 pub(super) fn fallback_color(material: luciddesk_core::Backdrop, dark: bool) -> Color {
@@ -259,42 +115,12 @@ pub(super) fn update_colors(
     Ok(())
 }
 
-pub(super) fn brush(
-    compositor: &Compositor,
-    factory: &CompositionEffectFactory,
-    backdrop: &CompositionBrush,
-    luminosity: Color,
-    tint: Color,
-) -> Result<CompositionBrush> {
-    let effect = factory.CreateBrush()?;
-    effect.SetSourceParameter(&HSTRING::from("Backdrop"), backdrop)?;
-    effect.SetSourceParameter(
-        &HSTRING::from("Luminosity"),
-        &compositor.CreateColorBrushWithColor(luminosity)?,
-    )?;
-    effect.SetSourceParameter(
-        &HSTRING::from("Tint"),
-        &compositor.CreateColorBrushWithColor(tint)?,
-    )?;
-    effect.cast()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
-    fn material_palettes_and_blend_contract() {
-        // windows-rs caches agile WinRT factories for the process lifetime.
-        // libtest tears down a fresh STA after each test; keep COM alive while
-        // those caches remain reachable, just as the real app's UI loop does.
-        static COM_RUNTIME: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
-        COM_RUNTIME.get_or_init(|| unsafe {
-            windows::Win32::System::Com::CoIncrementMTAUsage()
-                .unwrap()
-                .0 as usize
-        });
-        let _sta = crate::pane::test_support::apartment();
+    fn material_palettes_and_strength() {
         for dark in [false, true] {
             let (base, tint) = mica_palette(dark, false);
             let (alt_base, alt) = mica_palette(dark, true);
@@ -332,33 +158,6 @@ mod tests {
                 let after = adjust_strength(luminosity, tint, value);
                 assert!(before.0.A <= after.0.A && before.1.A <= after.1.A);
             }
-        }
-        let background: IGraphicsEffectSource =
-            CompositionEffectSourceParameter::Create(&HSTRING::from("Background"))
-                .unwrap()
-                .cast()
-                .unwrap();
-        let foreground: IGraphicsEffectSource =
-            CompositionEffectSourceParameter::Create(&HSTRING::from("Foreground"))
-                .unwrap()
-                .cast()
-                .unwrap();
-        let graph = blend(
-            D2D1_BLEND_MODE_COLOR as u32,
-            background.clone(),
-            foreground.clone(),
-        )
-        .unwrap();
-        let interop: IGraphicsEffectD2D1Interop = graph.cast().unwrap();
-        unsafe {
-            assert_eq!(interop.GetEffectId().unwrap(), CLSID_D2D1Blend);
-            assert_eq!(interop.GetPropertyCount().unwrap(), 1);
-            assert_eq!(interop.GetProperty(0).unwrap().GetUInt32().unwrap(), 22);
-            assert!(interop.GetProperty(1).is_err());
-            assert_eq!(interop.GetSourceCount().unwrap(), 2);
-            assert_eq!(interop.GetSource(0).unwrap(), background);
-            assert_eq!(interop.GetSource(1).unwrap(), foreground);
-            assert!(interop.GetSource(2).is_err());
         }
     }
 }

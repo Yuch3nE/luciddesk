@@ -748,13 +748,13 @@ fn budgeted_icon_uploads_finish_when_scrolling_stops_and_refresh_replaced_pixels
         ..template.clone()
     }).collect();
 
-    let pending = renderer.paint_animated(&bitmap.target, 720, 520, 1.0, &model, false).unwrap();
+    let pending = renderer.paint_animated(&bitmap.target, 720, 520, 1.0, &model, false, false).unwrap();
     assert!(pending);
     assert_eq!(renderer.image_uploads, super::IMAGE_UPLOADS_PER_FRAME);
     model.scroll = 6;
     let (index, initial_uploads) = loop {
         let before = renderer.image_uploads;
-        let pending = renderer.paint_animated(&bitmap.target, 720, 520, 1.0, &model, false).unwrap();
+        let pending = renderer.paint_animated(&bitmap.target, 720, 520, 1.0, &model, false, false).unwrap();
         assert!(renderer.image_uploads - before <= super::IMAGE_UPLOADS_PER_FRAME);
         if !pending {
             assert!(renderer.visible_items.iter().all(|(index, _, _)| {
@@ -767,7 +767,7 @@ fn budgeted_icon_uploads_finish_when_scrolling_stops_and_refresh_replaced_pixels
     };
     let old = model.items[index].image.replace(Arc::new((**template.image.as_ref().unwrap()).clone())).unwrap();
     model.image_revision = model.image_revision.wrapping_add(1);
-    assert!(!renderer.paint_animated(&bitmap.target, 720, 520, 1.0, &model, false).unwrap());
+    assert!(!renderer.paint_animated(&bitmap.target, 720, 520, 1.0, &model, false, false).unwrap());
     assert!(!renderer.images.contains_key(&(Arc::as_ptr(&old) as usize)));
     assert_eq!(renderer.image_uploads, initial_uploads + 1);
 }

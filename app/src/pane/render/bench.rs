@@ -28,7 +28,7 @@ fn paint_hot_path_latency() {
         renderer.release_device_resources();
         if scenario != "cold_scroll" {
             for _ in 0..32 {
-                renderer.paint_animated(&offscreen.target, 1000, 680, 1.25, &model, false).unwrap();
+                renderer.paint_animated(&offscreen.target, 1000, 680, 1.25, &model, false, false).unwrap();
             }
         }
         let mut times = Vec::with_capacity(count);
@@ -38,7 +38,7 @@ fn paint_hot_path_latency() {
             model.hovered_item = Some(frame % 12);
             let before = renderer.image_uploads;
             let start = Instant::now();
-            renderer.paint_animated(&offscreen.target, 1000, 680, 1.25, &model, false).unwrap();
+            renderer.paint_animated(&offscreen.target, 1000, 680, 1.25, &model, false, false).unwrap();
             times.push(start.elapsed());
             uploads = uploads.max(renderer.image_uploads - before);
         }
@@ -118,7 +118,7 @@ fn animation_timer_cadence() {
                     let mut stats = recording.borrow_mut();
                     stats.paint += 1;
                     if let Some(target) = surface.try_begin_frame(width, height).unwrap() {
-                        renderer.paint_animated(&target, width, height, 1.0, &model, true).unwrap();
+                        renderer.paint_animated(&target, width, height, 1.0, &model, true, false).unwrap();
                         if surface.end_frame().unwrap() {
                             stats.accepted_at.push(Instant::now());
                         } else {
@@ -306,6 +306,7 @@ fn multi_window_render_latency() {
                         .collect::<Vec<_>>(),
                     surface.native,
                     true,
+                    surface.has_composition_clip(),
                 )
                 .unwrap();
             draw.push(start.elapsed().as_micros());

@@ -36,7 +36,7 @@ impl WindowShape {
             0
         }
         .clamp(0, width.min(height).max(0));
-        let bounds = Some((width, height, diameter));
+        let bounds = (diameter > 0).then_some((width, height, diameter));
         if self.bounds == bounds {
             return;
         }
@@ -53,15 +53,14 @@ impl WindowShape {
 
     fn apply(hwnd: HWND, bounds: Option<(i32, i32, i32)>, hidden: bool) -> bool {
         unsafe {
-            let rounded = bounds.is_some_and(|(_, _, diameter)| diameter > 0);
             let region = if hidden {
                 CreateRectRgn(0, 0, 0, 0)
-            } else if let Some((width, height, diameter)) = bounds.filter(|_| rounded) {
+            } else if let Some((width, height, diameter)) = bounds {
                 CreateRoundRectRgn(0, 0, width + 1, height + 1, diameter, diameter)
             } else {
                 std::ptr::null_mut()
             };
-            if (hidden || rounded) && region.is_null() {
+            if (hidden || bounds.is_some()) && region.is_null() {
                 return false;
             }
             if SetWindowRgn(hwnd, region, 1) != 0 {

@@ -9,7 +9,9 @@
     clippy::cast_sign_loss
 )]
 use super::{composition::Surface, render::Renderer};
+use crate::window_visibility::HiddenWindow;
 use luciddesk_core::Backdrop;
+use luciddesk_window::composition::FirstFrame;
 use luciddesk_window::controls::motion::{PointerMotion, ScalarMotion};
 use std::{cell::{Cell, RefCell}, collections::HashMap, rc::Rc, time::{Duration, Instant}};
 use windows_sys::Win32::{
@@ -19,14 +21,15 @@ use windows_sys::Win32::{
 };
 
 const POPUP_OPACITY: u32 = WM_APP + 104;
+const FIRST_FRAME_TIMER: usize = 4;
 const POPUP_DISMISS_DURATION: Duration = Duration::from_millis(85);
 
 thread_local! {
-    static DISMISSING_POPUPS: RefCell<HashMap<usize, (windows_window::Window, ScalarMotion)>> =
+    static DISMISSING_POPUPS: RefCell<HashMap<usize, (HiddenWindow, ScalarMotion)>> =
         RefCell::new(HashMap::new());
 }
 
-fn dismiss_popup(window: windows_window::Window) {
+fn dismiss_popup(window: HiddenWindow) {
     unsafe extern "system" fn tick(_: HWND, _: u32, timer: usize, _: u32) {
         let Some((window, mut motion)) = DISMISSING_POPUPS.with(|popups| popups.borrow_mut().remove(&timer)) else {
             return;
@@ -385,7 +388,7 @@ pub(crate) fn show_entries(
     backdrop: Backdrop,
     rows: Vec<Entry>,
 ) -> i32 {
-    show_level(owner, anchor, anchored, theme, backdrop, rows, None, Rc::new(Cell::new(false)), None)
+    show_level(owner, anchor, anchored, theme, backdrop, rows, None, None)
 }
 
 pub(super) fn show_picker(
@@ -395,21 +398,28 @@ pub(super) fn show_picker(
     options: super::dropdown::Options,
 ) -> i32 {
     let anchor = POINT { x: options.anchor.left, y: options.anchor.bottom };
-    show_level(owner, anchor, false, appearance.0, appearance.1, rows, None, Rc::new(Cell::new(false)), Some(options))
+    show_level(owner, anchor, false, appearance.0, appearance.1, rows, None, Some(options))
+}
+
+struct Submenu<'a> {
+    parent_row: RECT,
+    keyboard_window: HWND,
+    root_done: &'a Cell<bool>,
 }
 
 fn show_level(
     owner: HWND, anchor: POINT, anchored: bool,
     theme: luciddesk_core::PanelTheme, backdrop: Backdrop, rows: Vec<Entry>,
-    parent_row: Option<RECT>,
-    resume_parent: Rc<Cell<bool>>,
+    submenu: Option<Submenu<'_>>,
     picker_options: Option<super::dropdown::Options>,
 ) -> i32 {
+    let parent_row = submenu.as_ref().map(|child| child.parent_row);
     let accepts_text = picker_options.is_some();
     let dark = super::theme::is_dark(theme);
     let backdrop = default_material(backdrop, dark);
     let scale = unsafe { GetDpiForWindow(owner) }.max(96) as f32 / 96.0;
-    let animate = luciddesk_window::controls::motion::animations_enabled();
+    let downlevel = super::composition::downlevel_transient_windows();
+    let animate = !downlevel && luciddesk_window::controls::motion::animations_enabled();
     let renderer = if picker_options.is_none() {
         let Ok(renderer) = Renderer::new() else { return 0; };
         Some(renderer)
@@ -444,7 +454,6 @@ fn show_level(
     let command = Rc::new(Cell::new(0));
     let done_handler = Rc::clone(&done);
     let command_handler = Rc::clone(&command);
-    let resume_handler = Rc::clone(&resume_parent);
     let child_active = Rc::new(Cell::new(false));
     let child_active_handler = Rc::clone(&child_active);
     let pending = Rc::new(Cell::new(None));
@@ -465,6 +474,10 @@ fn show_level(
         })
         .collect();
     let mut surface: Option<Surface> = None;
+    let mut flyout_shape = super::window::WindowShape::default();
+    let first_frame = Rc::new(RefCell::new(None::<FirstFrame>));
+    let pending_frame = Rc::clone(&first_frame);
+    let mut prepare_first_frame = downlevel;
     let mut selected = picker.as_ref().and_then(|popup| popup.model.focus);
     let mut down: Option<usize> = None;
     let mut picker_drag = None;
@@ -488,12 +501,9 @@ fn show_level(
         .collect();
     let mut highlights = vec![0.0; rows.len()];
     let mut hover_timer_running = false;
-    let window = windows_window::Window::new(crate::i18n::text("ui-group-menu"))
-        .style(WS_POPUP)
-        .ex_style(WS_EX_TOOLWINDOW | WS_EX_NOREDIRECTIONBITMAP | WS_EX_TOPMOST | WS_EX_NOACTIVATE)
-        .size(width, height)
-        .on_message(move |raw, message, wparam, lparam| {
-            let hwnd = raw.cast();
+    let window = HiddenWindow::create(crate::i18n::text("ui-group-menu"), (width, height),
+        WS_POPUP, WS_EX_TOOLWINDOW | WS_EX_NOREDIRECTIONBITMAP | WS_EX_TOPMOST | WS_EX_NOACTIVATE,
+        owner, move |hwnd, message, wparam, lparam| {
             if message == POPUP_OPACITY {
                 if wparam == 0 {
                     dismissing = true;
@@ -522,12 +532,13 @@ fn show_level(
                     return Some(isize::from(message == WM_POWERBROADCAST));
                 }
                 WM_ERASEBKGND | WM_NCCALCSIZE => return Some(0),
+                WM_MOUSEACTIVATE if parent_row.is_some() => return Some(MA_NOACTIVATE as isize),
                 WM_DESTROY | WM_CLOSE => {
                     done_handler.set(true);
                     return Some(0);
                 }
                 WM_ACTIVATE if wparam & 0xffff == WA_INACTIVE as usize => {
-                    if !child_active_handler.get() { done_handler.set(true); }
+                    if parent_row.is_none() { done_handler.set(true); }
                     return Some(0);
                 }
                 WM_PAINT => {
@@ -554,6 +565,13 @@ fn show_level(
                         else {
                             return Ok(());
                         };
+                        flyout_shape.update(
+                            hwnd,
+                            width,
+                            height,
+                            value.fallback_corner_radius(CORNER_RADIUS),
+                            scale,
+                        );
                         let now = Instant::now();
                         let mut hovering = false;
                         let visible = picker.as_ref().map_or(0..rows.len(), |popup| popup.model.range());
@@ -576,8 +594,9 @@ fn show_level(
                                 }
                             }
                         }
+                        let clipped = value.has_composition_clip();
                         if let Some(picker) = &mut picker {
-                            picker.paint(&target, scale, &highlights, value.native, dark)?;
+                            picker.paint(&target, scale, &highlights, value.native, dark, clipped)?;
                         } else { renderer.as_ref().unwrap().paint_flyout(
                             &target,
                             width as u32,
@@ -587,8 +606,15 @@ fn show_level(
                             &highlights,
                             value.native,
                             dark,
+                            clipped,
                         )?; }
-                        value.end_frame()?;
+                        if !value.end_frame()? {
+                            return Ok(());
+                        }
+                        if prepare_first_frame {
+                            prepare_first_frame = false;
+                            *pending_frame.borrow_mut() = value.commit_ready().ok().map(FirstFrame::new);
+                        }
                         // Start after the first frame is ready: device creation and
                         // rasterization must not consume the animation's time budget.
                         if !fade_finished && fade.is_none() {
@@ -728,7 +754,6 @@ fn show_level(
                 }
                 WM_KEYDOWN => match wparam as u16 {
                     VK_ESCAPE | VK_LEFT => {
-                        resume_handler.set(parent_row.is_some());
                         done_handler.set(true);
                     }
                     VK_RETURN | VK_SPACE | VK_RIGHT => {
@@ -790,41 +815,56 @@ fn show_level(
             }
 
             Some(0)
-        })
-        .create();
+        });
     let Ok(window) = window else {
         return 0;
     };
     let hwnd = window.hwnd().cast();
-    let mut can_dismiss = animate;
+    let keyboard_window = submenu.as_ref().map_or(hwnd, |child| child.keyboard_window);
+    let root_done = submenu.as_ref().map_or(done.as_ref(), |child| child.root_done);
+    let mut message_loop_available = true;
     unsafe {
-        crate::window_visibility::prepare_canvas(hwnd);
+        if submenu.is_none() {
+            crate::window_visibility::prepare_canvas(hwnd);
+        } else {
+            windows_sys::Win32::UI::Input::Ime::ImmAssociateContextEx(hwnd, std::ptr::null_mut(), 0);
+        }
         // Pickers support type-ahead, including composed characters. Ordinary
         // command menus have no text input and do not need an IME context.
         if accepts_text {
             windows_sys::Win32::UI::Input::Ime::ImmAssociateContextEx(hwnd, std::ptr::null_mut(),
                 windows_sys::Win32::UI::Input::Ime::IACE_DEFAULT);
         }
-        SetWindowLongPtrW(hwnd, GWLP_HWNDPARENT, owner as isize);
         // Prepare the complete first frame while the popup is still hidden.
         // Neither the content target nor the material starts at full opacity.
         SetWindowPos(hwnd, HWND_TOPMOST, left, top, width, height, SWP_NOACTIVATE | SWP_NOOWNERZORDER);
-        super::window::round_flyout(hwnd, width, height, CORNER_RADIUS, scale);
         SendMessageW(hwnd, WM_PAINT, 0, 0);
         if done.get() {
             return 0;
         }
-        SetWindowPos(hwnd, HWND_TOPMOST, left, top, width, height, SWP_SHOWWINDOW | SWP_NOOWNERZORDER);
-        SetForegroundWindow(hwnd);
-        SetFocus(hwnd);
-        if animate {
-            SetTimer(hwnd, 1, 16, None);
-        }
+        let waiting = first_frame.borrow().is_some()
+            && SetTimer(hwnd, FIRST_FRAME_TIMER, USER_TIMER_MINIMUM, None) != 0;
+        let mut shown = false;
         let mut message = MSG::default();
-        while !done.get() {
+        while !done.get() && !root_done.get() {
+            if !shown && (!waiting || first_frame.borrow().as_ref().is_none_or(FirstFrame::ready)) {
+                shown = true;
+                KillTimer(hwnd, FIRST_FRAME_TIMER);
+                // Keep the entire menu tree on the root's foreground HWND.
+                SetWindowPos(hwnd, HWND_TOPMOST, left, top, width, height,
+                    SWP_SHOWWINDOW | SWP_NOOWNERZORDER | SWP_NOACTIVATE);
+                InvalidateRect(hwnd, std::ptr::null(), 0);
+                if submenu.is_none() {
+                    SetForegroundWindow(hwnd);
+                    SetFocus(hwnd);
+                }
+                if animate {
+                    SetTimer(hwnd, 1, 16, None);
+                }
+            }
             let status = GetMessageW(&raw mut message, std::ptr::null_mut(), 0, 0);
             if status <= 0 {
-                can_dismiss = false;
+                message_loop_available = false;
                 if status == 0 {
                     PostQuitMessage(i32::try_from(message.wParam).unwrap_or_default());
                 }
@@ -838,7 +878,6 @@ fn show_level(
                     };
                     ClientToScreen(owner, &raw mut point);
                     if point.x < row.left || point.x >= row.right || point.y < row.top || point.y >= row.bottom {
-                        resume_parent.set(true);
                         DispatchMessageW(&raw const message);
                         break;
                     }
@@ -868,9 +907,12 @@ fn show_level(
                     break;
                 }
             }
+            if submenu.is_some() && message.hwnd == keyboard_window && message.message == WM_KEYDOWN {
+                message.hwnd = hwnd;
+            }
             TranslateMessage(&raw const message);
             DispatchMessageW(&raw const message);
-            if let Some(index) = pending.take() {
+            if !done.get() && !root_done.get() && let Some(index) = pending.take() {
                 child_active.set(true);
                 let row = RECT { left, right: left + width,
                     top: top + (row_top(&child_rows, index) * scale).round() as i32,
@@ -881,20 +923,19 @@ fn show_level(
                     .filter(|&w| w > 0)
                     .unwrap_or_else(|| (216.0 * scale).round() as i32);
                 let child_left = submenu_left(row, child_width, work, scale);
-                let resume = Rc::new(Cell::new(false));
                 let result = show_level(hwnd, POINT { x: child_left, y: row.top - (4.0 * scale).round() as i32 }, false,
-                    theme, backdrop, child_rows[index].children.clone(), Some(row), Rc::clone(&resume), None);
+                    theme, backdrop, child_rows[index].children.clone(),
+                    Some(Submenu { parent_row: row, keyboard_window, root_done }), None);
                 child_active.set(false);
                 if result != 0 { command.set(result); done.set(true); }
-                else if resume.get() || GetForegroundWindow() == hwnd { SetFocus(hwnd); }
-                else { done.set(true); }
             }
         }
         KillTimer(hwnd, 1);
         KillTimer(hwnd, 2);
         KillTimer(hwnd, 3);
-        if (parent_row.is_some() && resume_parent.get())
-            || (GetForegroundWindow() == hwnd && (parent_row.is_some() || command.get() != 0 || can_dismiss))
+        KillTimer(hwnd, FIRST_FRAME_TIMER);
+        if submenu.is_none() && message_loop_available && GetForegroundWindow() == hwnd
+            && IsWindow(owner) != 0
         {
             // A selected root command belongs to the owner. Destroying the
             // active flyout first can activate an unrelated application.
@@ -902,7 +943,9 @@ fn show_level(
             SetFocus(owner);
         }
     }
-    if can_dismiss && unsafe { IsWindow(owner) != 0 && IsWindowVisible(hwnd) != 0 } {
+    if animate && submenu.is_none() && message_loop_available
+        && unsafe { IsWindow(owner) != 0 && IsWindowVisible(hwnd) != 0 }
+    {
         dismiss_popup(window);
         return command.get();
     }
@@ -921,8 +964,8 @@ mod tests {
         let _sta = crate::pane::test_support::apartment();
         let updates = Rc::new(Cell::new(0));
         let samples = Rc::clone(&updates);
-        let window = windows_window::Window::new("Picker dismissal test")
-            .on_message(move |_, message, opacity, _| match message {
+        let window = HiddenWindow::create("Picker dismissal test", (100, 100), WS_POPUP,
+            WS_EX_NOACTIVATE, std::ptr::null_mut(), move |_, message, opacity, _| match message {
                 POPUP_OPACITY if opacity == 0 => Some(1.0f32.to_bits() as isize),
                 POPUP_OPACITY => {
                     assert!(f32::from_bits(opacity as u32) <= 1.0);
@@ -931,8 +974,7 @@ mod tests {
                 }
                 WM_DESTROY => Some(0),
                 _ => None,
-            })
-            .create().unwrap();
+            }).unwrap();
         let hwnd = window.hwnd().cast();
         dismiss_popup(window);
         assert_ne!(unsafe { IsWindow(hwnd) }, 0);
@@ -1122,10 +1164,11 @@ mod tests {
             pair.1
         }
         let _sta = crate::pane::test_support::apartment();
-        for keyboard in [false, true] {
+        for (keyboard, switch_on_hover) in [(false, false), (true, false), (false, true)] {
             let stage = Rc::new(Cell::new(0));
             let observed = Rc::clone(&stage);
             let root_window: Cell<HWND> = Cell::new(std::ptr::null_mut());
+            let mut first_submenu = std::ptr::null_mut();
             let mut ticks = 0;
             let owner = windows_window::Window::new("Submenu fixture")
                 .style(WS_POPUP).size(100, 100)
@@ -1158,14 +1201,29 @@ mod tests {
                             observed.set(1);
                         } else if step == 1 && popup != root {
                             assert!(IsWindowVisible(root) != 0);
-                            PostMessageW(popup, WM_KEYDOWN, VK_LEFT as usize, 0);
+                            assert_eq!(GetFocus(), root, "opening a submenu must preserve root focus");
+                            first_submenu = popup;
+                            if switch_on_hover {
+                                let scale = GetDpiForWindow(root).max(96) as f32 / 96.0;
+                                let x = (16.0 * scale) as isize;
+                                let y = ((16.0 + ROW_HEIGHT) * scale) as isize;
+                                PostMessageW(root, WM_MOUSEMOVE, 0, (y << 16) | x);
+                            } else {
+                                PostMessageW(root, WM_KEYDOWN, VK_LEFT as usize, 0);
+                            }
                             observed.set(2);
-                        } else if step == 2 && popup == root {
+                        } else if step == 2 && switch_on_hover && popup != root && popup != first_submenu {
+                            assert_eq!(GetFocus(), root, "switching submenus must preserve root focus");
+                            assert_eq!(IsWindow(first_submenu), 0, "the old submenu must be destroyed before switching");
+                            PostMessageW(root, WM_KEYDOWN, VK_DOWN as usize, 0);
+                            PostMessageW(root, WM_KEYDOWN, VK_RETURN as usize, 0);
+                            observed.set(4);
+                        } else if step == 2 && !switch_on_hover && popup == root {
                             PostMessageW(root, WM_KEYDOWN, VK_RIGHT as usize, 0);
                             observed.set(3);
                         } else if step == 3 && popup != root {
-                            PostMessageW(popup, WM_KEYDOWN, VK_DOWN as usize, 0);
-                            PostMessageW(popup, WM_KEYDOWN, VK_RETURN as usize, 0);
+                            PostMessageW(root, WM_KEYDOWN, VK_DOWN as usize, 0);
+                            PostMessageW(root, WM_KEYDOWN, VK_RETURN as usize, 0);
                             observed.set(4);
                         }
                     }
@@ -1174,12 +1232,14 @@ mod tests {
             let hwnd = owner.hwnd().cast();
             let mut parent = entry(24, "显示列", "", "");
             parent.children = column_entries(15);
+            let mut other = entry(90, "Other submenu", "", "");
+            other.children.push(entry(91, "Choose this", "", ""));
             unsafe { SetTimer(hwnd, 99, 250, None); }
             let result = show_entries(hwnd, POINT { x: 100, y: 100 }, false,
-                luciddesk_core::PanelTheme::Dark, Backdrop::Acrylic, vec![parent]);
+                luciddesk_core::PanelTheme::Dark, Backdrop::Acrylic, vec![parent, other]);
             unsafe { KillTimer(hwnd, 99); }
             assert_eq!(stage.get(), 4);
-            assert_eq!(result, 31);
+            assert_eq!(result, if switch_on_hover { 91 } else { 31 });
         }
     }
 

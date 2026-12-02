@@ -283,9 +283,19 @@ impl Acrylic {
     }
 
     #[cfg(test)]
+    fn effective_backdrop_brush(&self) -> CompositionBrush {
+        let brush = self.backdrop.Brush().unwrap();
+        if let Ok(mask) = brush.cast::<CompositionMaskBrush>() {
+            mask.Source().unwrap()
+        } else {
+            brush
+        }
+    }
+
+    #[cfg(test)]
     pub fn assert_solid_color(&self, color: u32, opacity: f32) {
         let brush: windows::UI::Composition::CompositionColorBrush =
-            self.backdrop.Brush().unwrap().cast().unwrap();
+            self.effective_backdrop_brush().cast().unwrap();
         let actual = brush.Color().unwrap();
         assert_eq!(
             (actual.R, actual.G, actual.B),
@@ -307,7 +317,7 @@ impl Acrylic {
         let (luminosity, tint) =
             effects::adjust_strength(luminosity, tint, material.strength().unwrap_or(50));
         let effect: windows::UI::Composition::CompositionEffectBrush =
-            self.backdrop.Brush().unwrap().cast().unwrap();
+            self.effective_backdrop_brush().cast().unwrap();
         for (name, expected) in [("Luminosity", luminosity), ("Tint", tint)] {
             let brush: windows::UI::Composition::CompositionColorBrush = effect
                 .GetSourceParameter(&windows::core::HSTRING::from(name))
@@ -321,9 +331,7 @@ impl Acrylic {
     #[cfg(test)]
     pub fn assert_material_effect(&self) {
         let effect: windows::UI::Composition::CompositionEffectBrush = self
-            .backdrop
-            .Brush()
-            .unwrap()
+            .effective_backdrop_brush()
             .cast()
             .expect("Material must use the GPU blend graph, not fallback");
         for name in ["Backdrop", "Luminosity", "Tint"] {
@@ -347,11 +355,35 @@ impl Acrylic {
 
     #[cfg(test)]
     pub fn assert_rounded_clip(&self, width: u32, height: u32, radius: f32) {
-        let (geometry, bounds) = self.rounded_clip.as_ref().unwrap();
-        assert_eq!(*bounds, (width, height, radius));
-        assert!(self.root.Clip().is_ok());
-        assert_eq!(geometry.Size().unwrap(), Vector2 { x: width as f32, y: height as f32 });
-        assert_eq!(geometry.CornerRadius().unwrap(), Vector2 { x: radius, y: radius });
+        assert_eq!(self.root.BorderMode().unwrap(), CompositionBorderMode::Soft);
+        if self.use_rounded_mask {
+            assert_eq!(self.rounded_mask.bounds(), Some((width, height, radius)));
+            let expected_masked = radius > 0.0;
+            assert_eq!(self.rounded_mask.active(), expected_masked);
+            if expected_masked {
+                if self.backdrop.IsVisible().unwrap() {
+                    let brush = self.backdrop.Brush().unwrap();
+                    if self.mask_in_effect
+                        && let Ok(effect) = brush.cast::<windows::UI::Composition::CompositionEffectBrush>()
+                    {
+                        let mask = effect
+                            .GetSourceParameter(&windows::core::HSTRING::from("Mask"))
+                            .unwrap();
+                        assert_eq!(mask, self.rounded_mask.mask_brush().unwrap());
+                    } else {
+                        let mask: CompositionMaskBrush = brush.cast().unwrap();
+                        assert!(mask.Mask().is_ok());
+                    }
+                }
+                if let Some(content) = &self.content {
+                    let content_mask: CompositionMaskBrush = content.Brush().unwrap().cast().unwrap();
+                    assert!(content_mask.Mask().is_ok());
+                }
+            }
+        } else {
+            assert_eq!(self.geometric_clip.bounds(), Some((width, height, radius)));
+            assert!(self.root.Clip().is_ok());
+        }
     }
 }
 
@@ -470,4 +502,86 @@ fn material_background_transitions_preserve_content() {
     acrylic.assert_solid_color(0x2c2c2c, 1.0);
     acrylic.visible(false).unwrap();
     assert!(!acrylic.material_initialized.get());
+}
+
+#[test]
+fn geometric_clip_fallback_rounds_acrylic_without_mask_brush() {
+    let _sta = crate::pane::test_support::apartment();
+    let window = windows_window::Window::new("Geometric clip fallback")
+        .size(160, 100)
+        .style(windows_sys::Win32::UI::WindowsAndMessaging::WS_POPUP)
+        .ex_style(windows_sys::Win32::UI::WindowsAndMessaging::WS_EX_NOREDIRECTIONBITMAP)
+        .create()
+        .unwrap();
+    let device = super::super::native_graphics::gpu_device().unwrap();
+    let swap = device.create_swap_chain(160, 100).unwrap();
+    let native_swap = super::super::native_graphics::native_interface(swap.raw_swap_chain()).unwrap();
+    let mut acrylic = Acrylic::new_with_content(HWND(window.hwnd().cast()), 1.0, &native_swap, true).unwrap();
+    acrylic.use_rounded_mask = false;
+    acrylic.material(Backdrop::Acrylic, true).unwrap();
+    acrylic.round_corners(160, 100, 12.0).unwrap();
+    acrylic.assert_rounded_clip(160, 100, 12.0);
+    assert!(acrylic.backdrop.Brush().unwrap().cast::<CompositionMaskBrush>().is_err());
+    acrylic.round_corners(240, 140, 0.0).unwrap();
+    acrylic.assert_rounded_clip(240, 140, 0.0);
+}
+
+#[test]
+fn effect_graph_mask_rounds_acrylic_and_solid_without_wrapping_effect_in_mask_brush() {
+    use windows::UI::Composition::CompositionEffectBrush;
+    use windows::core::HSTRING;
+    let _sta = crate::pane::test_support::apartment();
+    let window = windows_window::Window::new("Win10 effect graph mask")
+        .size(180, 120)
+        .style(windows_sys::Win32::UI::WindowsAndMessaging::WS_POPUP)
+        .ex_style(windows_sys::Win32::UI::WindowsAndMessaging::WS_EX_NOREDIRECTIONBITMAP)
+        .create()
+        .unwrap();
+    let device = super::super::native_graphics::gpu_device().unwrap();
+    let swap = device.create_swap_chain(180, 120).unwrap();
+    let native_swap = super::super::native_graphics::native_interface(swap.raw_swap_chain()).unwrap();
+    let mut acrylic =
+        Acrylic::new_with_content(HWND(window.hwnd().cast()), 1.0, &native_swap, true).unwrap();
+    acrylic.set_mask_in_effect_for_test(true).unwrap();
+
+    // Acrylic uses Composite(DestinationIn) inside the EffectBrush instead of CompositionMaskBrush.
+    acrylic.material(Backdrop::Acrylic, true).unwrap();
+    acrylic.round_corners(180, 120, 12.0).unwrap();
+    acrylic.assert_rounded_clip(180, 120, 12.0);
+    assert!(acrylic.backdrop.Brush().unwrap().cast::<CompositionMaskBrush>().is_err());
+    acrylic.assert_material_colors(Backdrop::Acrylic, true);
+
+    // Solid color still uses CompositionMaskBrush and updates cleanly.
+    acrylic.animations_override.set(Some(true));
+    let solid = Backdrop::Solid { color: 0x2468ac, opacity: 0.9 };
+    acrylic.material(solid, true).unwrap();
+    let fade: CompositionEffectBrush = acrylic.backdrop.Brush().unwrap().cast().unwrap();
+    assert_eq!(
+        fade.GetSourceParameter(&HSTRING::from("Mask")).unwrap(),
+        acrylic.rounded_mask.mask_brush().unwrap()
+    );
+    acrylic.animations_override.set(Some(false));
+    acrylic.material(Backdrop::Solid { color: 0x334455, opacity: 1.0 }, true).unwrap();
+    acrylic.assert_rounded_clip(180, 120, 12.0);
+    assert!(acrylic.backdrop.Brush().unwrap().cast::<CompositionMaskBrush>().is_ok());
+
+    // Switching back to Acrylic restores EffectBrush masking and updates radius in place.
+    acrylic.material(Backdrop::Acrylic, false).unwrap();
+    acrylic.assert_rounded_clip(180, 120, 12.0);
+    acrylic.round_corners(200, 140, 8.0).unwrap();
+    acrylic.assert_rounded_clip(200, 140, 8.0);
+    acrylic.round_corners(200, 140, 0.0).unwrap();
+    acrylic.assert_rounded_clip(200, 140, 0.0);
+    let effect: CompositionEffectBrush = acrylic.backdrop.Brush().unwrap().cast().unwrap();
+    assert_eq!(
+        effect.GetSourceParameter(&HSTRING::from("Mask")).unwrap(),
+        acrylic.runtime.opaque_mask().unwrap()
+    );
+
+    // If the runtime rejects effect-graph masking later, round_corners degrades cleanly to GeometricClip.
+    acrylic.round_corners(200, 140, 10.0).unwrap();
+    acrylic.transition_state.lock().unwrap().mask_failed = true;
+    acrylic.round_corners(200, 140, 10.0).unwrap();
+    assert!(!acrylic.use_rounded_mask);
+    acrylic.assert_rounded_clip(200, 140, 10.0);
 }

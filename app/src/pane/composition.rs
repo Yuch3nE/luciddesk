@@ -15,12 +15,15 @@ pub(super) use recovery::PaintRecovery;
 pub(super) const SYSTEM_EFFECTS_CHANGED: u32 =
     windows_sys::Win32::UI::WindowsAndMessaging::WM_APP + 205;
 
+pub(super) use luciddesk_window::composition::windows_before_11 as downlevel_transient_windows;
+
 pub struct Surface {
     retry_at: std::cell::Cell<Option<std::time::Instant>>,
     hwnd: HWND,
     present: IDXGISwapChain1,
     rounded_backdrop: Option<HWND>,
     settings_region: Option<super::window::WindowShape>,
+    disable_live_backdrop: bool,
     pane_shadow: Option<(bool, bool, super::interface_flags::SystemCorners)>,
     pub pane_border: bool,
     pub pane_corner_radius: f32,
@@ -106,24 +109,28 @@ impl Surface {
 
     pub fn new_settings(hwnd: HWND) -> Result<Self> {
         // Keep native inline text fields above the settings visuals.
+        luciddesk_window::composition::disable_window_transitions(hwnd.0);
         Self::disable_window_shadow(hwnd)?;
         let mut surface = Self::create(hwnd, 1.0, gpu_device()?, true, false, DWMWCP_DONOTROUND)?;
+        surface.disable_live_backdrop = !luciddesk_window::composition::transient_backdrop_enabled();
         surface.rounded_backdrop = Some(hwnd);
         surface.pane_corner_radius = 0.0;
-        if surface.layer.is_some() {
-            surface.settings_region = Some(super::window::WindowShape::custom());
+        surface.settings_region = Some(if surface.layer.is_some() {
+            super::window::WindowShape::custom()
         } else {
-            // Clear any region left by a previous fallback surface. Clipping
-            // the shared visual preserves fractional edge coverage.
+            // The downlevel region is needed only if the alpha mask fails.
             unsafe {
                 windows_sys::Win32::Graphics::Gdi::SetWindowRgn(hwnd.0, std::ptr::null_mut(), 0);
             }
-        }
+            super::window::WindowShape::default()
+        });
         Ok(surface)
     }
 
     pub fn new_flyout(hwnd: HWND, initial_opacity: f32) -> Result<Self> {
+        luciddesk_window::composition::disable_window_transitions(hwnd.0);
         let mut surface = Self::create(hwnd, initial_opacity, gpu_device()?, true, true, DWMWCP_ROUND)?;
+        surface.disable_live_backdrop = !luciddesk_window::composition::transient_backdrop_enabled();
         surface.rounded_backdrop = Some(hwnd);
         surface.pane_corner_radius = super::menu::CORNER_RADIUS;
         Ok(surface)
@@ -151,7 +158,7 @@ impl Surface {
 
     pub fn new_pane_with_opacity(hwnd: HWND, initial_opacity: f32) -> Result<Self> {
         let mut surface = if crate::pane::render_debug::shared_pane_tree() {
-            Self::create(hwnd, initial_opacity, gpu_device()?, true, true, DWMWCP_ROUND)?
+            Self::create(hwnd, initial_opacity, gpu_device()?, true, true, DWMWCP_DONOTROUND)?
         } else {
             Self::new_with_opacity(hwnd, initial_opacity)?
         };
@@ -281,6 +288,7 @@ impl Surface {
                 present: native_swap,
                 rounded_backdrop: None,
                 settings_region: None,
+                disable_live_backdrop: false,
                 pane_shadow: None,
                 pane_border: true,
                 pane_corner_radius: luciddesk_core::PaneOptions::DEFAULT.corner_radius,
@@ -340,7 +348,13 @@ impl Surface {
                 self.acrylic =
                     Some(super::acrylic::Acrylic::new_with_opacity(hwnd, self.opacity.get())?);
             }
-            self.acrylic.as_ref().unwrap().set_material(material, self.dark, preview)?;
+            let acrylic = self.acrylic.as_mut().unwrap();
+            if self.disable_live_backdrop {
+                // The pre-Win11 host accent can repaint the desktop whenever
+                // a transient window attaches or releases its live backdrop.
+                acrylic.disable_live_backdrop();
+            }
+            acrylic.set_material(material, self.dark, preview)?;
             self.native = true;
         } else if let Some(acrylic) = &self.acrylic {
             acrylic.visible(false)?;
@@ -434,10 +448,28 @@ impl Surface {
         scale: f32,
     ) -> Result<Option<ID2D1DeviceContext>> {
         self.pane_corner_radius = radius.unwrap_or(0.0);
-        if let Some(region) = &mut self.settings_region {
-            region.update(self.hwnd.0, width as i32, height as i32, self.pane_corner_radius, scale);
+        let frame = self.try_begin_frame(width, height)?;
+        if frame.is_some() {
+            let region_radius = self.fallback_corner_radius(self.pane_corner_radius);
+            if let Some(region) = &mut self.settings_region {
+                region.update(self.hwnd.0, width as i32, height as i32, region_radius, scale);
+            }
         }
-        self.try_begin_frame(width, height)
+        Ok(frame)
+    }
+
+    pub(super) fn has_composition_clip(&self) -> bool {
+        self.layer.is_none() && self.acrylic.is_some()
+    }
+
+    pub(super) fn fallback_corner_radius(&self, radius: f32) -> f32 {
+        // Both shared-tree composition surfaces and split-tree D2D+Acrylic
+        // surfaces clip their own anti-aliased corners without GDI regions.
+        if self.has_composition_clip() || self.layer.is_some() {
+            0.0
+        } else {
+            radius
+        }
     }
 
     /// Returns whether DXGI accepted the frame. A busy queue schedules a retry.
@@ -544,6 +576,35 @@ impl Drop for Surface {
 #[cfg(test)]
 pub(super) mod animation_tests {
     use super::*;
+
+    #[test]
+    fn solid_transient_policy_keeps_themed_backdrops_opaque() {
+        use windows_sys::Win32::UI::WindowsAndMessaging::*;
+        let _sta = crate::pane::test_support::apartment();
+        for settings in [true, false] {
+            let window = windows_window::Window::new("Opaque transient backdrop")
+                .size(96, 64)
+                .style(WS_POPUP)
+                .ex_style(WS_EX_NOREDIRECTIONBITMAP)
+                .create()
+                .unwrap();
+            let hwnd = HWND(window.hwnd().cast());
+            let mut surface = if settings {
+                Surface::new_settings(hwnd)
+            } else {
+                Surface::new_menu(hwnd, 1.0)
+            }.unwrap();
+            assert_eq!(surface.disable_live_backdrop, downlevel_transient_windows());
+            surface.disable_live_backdrop = true;
+            surface.theme(hwnd, false);
+            for (material, color) in [(Backdrop::Acrylic, 0xf9f9f9), (Backdrop::Mica, 0xf3f3f3)] {
+                surface.material(hwnd, material).unwrap();
+                assert!(!surface.has_host_backdrop());
+                surface.acrylic.as_ref().unwrap().assert_solid_color(color, 1.0);
+            }
+        }
+    }
+
     #[test]
     fn failed_material_is_not_cached_and_same_request_can_recover() {
         use windows_sys::Win32::UI::WindowsAndMessaging::*;
@@ -575,6 +636,7 @@ pub(super) mod animation_tests {
             .create().unwrap();
         let hwnd = HWND(window.hwnd().cast());
         let mut surface = Surface::new_settings(hwnd).unwrap();
+        surface.disable_live_backdrop = false;
         for dark in [false, true] {
             surface.theme(hwnd, dark);
             for material in [Backdrop::Acrylic, Backdrop::Mica, Backdrop::MicaAlt] {
@@ -609,7 +671,8 @@ pub(super) mod animation_tests {
             .size(240, 160).style(WS_POPUP | WS_THICKFRAME | WS_SYSMENU)
             .ex_style(WS_EX_NOREDIRECTIONBITMAP).create().unwrap();
         let hwnd = HWND(window.hwnd().cast());
-        let mut surface = Surface::new_pane(hwnd).unwrap();
+        let mut surface = Surface::new_pane_with_opacity(hwnd, 1.0).unwrap();
+        assert_eq!(surface.has_composition_clip(), crate::pane::render_debug::shared_pane_tree());
         surface.material(hwnd, Backdrop::Acrylic).unwrap();
         surface.pane_corner_radius = 24.0;
         let store = luciddesk_storage::WorkspaceStore::open_in_memory().unwrap();
@@ -717,6 +780,11 @@ pub(super) mod animation_tests {
             let acrylic = surface.acrylic.as_ref().unwrap();
             acrylic.assert_content_visible(true);
             acrylic.assert_rounded_clip(240, 160, super::super::menu::CORNER_RADIUS * scale);
+            if surface.disable_live_backdrop {
+                assert!(!surface.has_host_backdrop(), "flyouts using the solid fallback must not change the host accent");
+            } else if material == Backdrop::Acrylic {
+                assert!(surface.has_host_backdrop(), "the Acrylic flyout must sample the desktop");
+            }
             for opacity in [0.0, 0.5, 1.0] {
                 surface.opacity(opacity).unwrap();
                 assert_eq!(acrylic.opacity_value().unwrap(), opacity);
@@ -783,6 +851,20 @@ pub(super) mod animation_tests {
                 surface.acrylic.as_ref().unwrap()
                     .assert_rounded_clip(width, height, radius.unwrap_or(0.0) * scale);
             };
+            let verify_material = |surface: &Surface, material, dark| {
+                let acrylic = surface.acrylic.as_ref().unwrap();
+                if surface.disable_live_backdrop {
+                    assert!(!surface.has_host_backdrop(), "settings using the solid fallback must not change the host accent");
+                    let channel = super::super::theme::mica_fallback_channel(material, dark)
+                        .unwrap_or(if dark { 44 } else { 249 });
+                    acrylic.assert_solid_color(u32::from(channel) * 0x010101, 1.0);
+                } else {
+                    acrylic.assert_material_colors(material, dark);
+                    if material.base() == Backdrop::Acrylic {
+                        assert!(surface.has_host_backdrop(), "Acrylic settings must sample the desktop");
+                    }
+                }
+            };
             verify_clip(&mut surface, 240, 160, Some(8.0));
             verify_clip(&mut surface, 320, 200, None);
             verify_clip(&mut surface, 240, 160, Some(8.0));
@@ -815,7 +897,7 @@ pub(super) mod animation_tests {
                     material,
                     Backdrop::Acrylic | Backdrop::Mica | Backdrop::MicaAlt
                 ) {
-                    surface.acrylic.as_ref().unwrap().assert_material_effect();
+                    verify_material(&surface, material, true);
                 }
                 if let Backdrop::Solid { color, opacity } = material {
                     surface
@@ -832,12 +914,7 @@ pub(super) mod animation_tests {
                     for strength in [0, 25, 50, 75, 100] {
                         let tuned = material.with_strength(strength);
                         surface.material(hwnd, tuned).unwrap();
-                        surface.acrylic.as_ref().unwrap().assert_material_effect();
-                        surface
-                            .acrylic
-                            .as_ref()
-                            .unwrap()
-                            .assert_material_colors(tuned, dark);
+                        verify_material(&surface, tuned, dark);
                         surface.acrylic.as_ref().unwrap().assert_content_visible(false);
                     }
                 }

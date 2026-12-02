@@ -125,22 +125,38 @@ impl Acrylic {
             effects::update_colors(brush, luminosity, tint, animate)?;
             return Ok(Background { brush: brush.clone(), host });
         }
-        let mut factory = self.runtime.material_factory.borrow_mut();
-        if factory.is_none() {
-            *factory = Some(effects::factory(compositor)?);
-        }
         let backdrop: CompositionBrush = if wallpaper {
             self.runtime.wallpaper_backdrop()?
         } else {
             compositor.CreateHostBackdropBrush()?.cast()?
         };
-        let brush = effects::brush(
-            compositor,
-            factory.as_ref().unwrap(),
-            &backdrop,
-            luminosity,
-            tint,
-        )?;
+        let brush = if self.mask_in_effect {
+            let mut factory = self.runtime.masked_material_factory.borrow_mut();
+            if factory.is_none() {
+                *factory = Some(effects::masked_factory(compositor)?);
+            }
+            let opaque = self.runtime.opaque_mask()?;
+            effects::masked_brush(
+                compositor,
+                factory.as_ref().unwrap(),
+                &backdrop,
+                luminosity,
+                tint,
+                &opaque,
+            )?
+        } else {
+            let mut factory = self.runtime.material_factory.borrow_mut();
+            if factory.is_none() {
+                *factory = Some(effects::factory(compositor)?);
+            }
+            effects::brush(
+                compositor,
+                factory.as_ref().unwrap(),
+                &backdrop,
+                luminosity,
+                tint,
+            )?
+        };
         *cached = Some((wallpaper, brush.clone()));
         Ok(Background { brush, host })
     }

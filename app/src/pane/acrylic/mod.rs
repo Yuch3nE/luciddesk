@@ -2,7 +2,7 @@
 //! backdrop transparency through accessibility settings and power policy.
 mod effects;
 mod transition;
-mod host;
+use luciddesk_window::composition::host;
 mod runtime;
 mod material;
 use runtime::Runtime;
@@ -16,7 +16,7 @@ use windows::{
     UI::{
         Color,
         Composition::{
-            CompositionRoundedRectangleGeometry, ContainerVisual,
+            CompositionBorderMode, CompositionBrush, CompositionMaskBrush, ContainerVisual,
             Desktop::DesktopWindowTarget,
         },
     },
@@ -71,8 +71,13 @@ pub struct Acrylic {
     #[cfg(test)]
     animations_override: std::cell::Cell<Option<bool>>,
     material_initialized: std::cell::Cell<bool>,
-    rounded_clip: Option<(CompositionRoundedRectangleGeometry, (u32, u32, f32))>,
+    mask_in_effect: bool,
+    use_rounded_mask: bool,
+    rounded_mask: luciddesk_window::composition::RoundedMask,
+    geometric_clip: luciddesk_window::composition::GeometricClip,
     content: Option<windows::UI::Composition::SpriteVisual>,
+    content_brush: Option<CompositionBrush>,
+    content_mask: Option<CompositionMaskBrush>,
 }
 
 impl Drop for Acrylic {
@@ -80,6 +85,7 @@ impl Drop for Acrylic {
         self.effects_notification.take();
         self.transition_state.lock().unwrap().cancel();
         self.transition.get_mut().take();
+        self.rounded_mask.detach();
     }
 }
 
@@ -113,12 +119,25 @@ impl Acrylic {
         let target = unsafe { interop.CreateDesktopWindowTarget(hwnd, topmost)? };
         let root = compositor.CreateContainerVisual()?;
         root.SetOpacity(initial_opacity)?;
+        root.SetBorderMode(CompositionBorderMode::Soft)?;
         root.SetRelativeSizeAdjustment(Vector2 { x: 1.0, y: 1.0 })?;
         let backdrop = compositor.CreateSpriteVisual()?;
         backdrop.SetRelativeSizeAdjustment(Vector2 { x: 1.0, y: 1.0 })?;
-        backdrop.SetBrush(&compositor.CreateColorBrush()?)?;
+        let initial_brush: CompositionBrush = compositor.CreateColorBrush()?.cast()?;
+        backdrop.SetBrush(&initial_brush)?;
         root.Children()?.InsertAtBottom(&backdrop)?;
         target.SetRoot(&root)?;
+        let mask_in_effect = luciddesk_window::composition::windows_before_11();
+        let opaque_mask = if mask_in_effect {
+            Some(runtime.opaque_mask()?)
+        } else {
+            None
+        };
+        let transition_state = Arc::new(Mutex::new(transition::TransitionState::new(
+            initial_brush,
+            mask_in_effect,
+            opaque_mask,
+        )));
         let ui_settings = windows::UI::ViewManagement::UISettings::new().ok();
         let window = hwnd.0 as usize;
         let effects_notification = ui_settings.as_ref().and_then(|settings| {
@@ -160,50 +179,121 @@ impl Acrylic {
             root,
             backdrop,
             transition: RefCell::new(None),
-            transition_state: Arc::default(),
+            transition_state,
             #[cfg(test)]
             fail_brush_installs: std::cell::Cell::new(0),
             target_brush: RefCell::new(None),
             #[cfg(test)]
             animations_override: std::cell::Cell::new(Some(false)),
             material_initialized: std::cell::Cell::new(false),
-            rounded_clip: None,
+            mask_in_effect,
+            use_rounded_mask: true,
+            rounded_mask: luciddesk_window::composition::RoundedMask::default(),
+            geometric_clip: luciddesk_window::composition::GeometricClip::default(),
             content: None,
+            content_brush: None,
+            content_mask: None,
         })
     }
 
     pub fn round_corners(&mut self, width: u32, height: u32, radius: f32) -> Result<()> {
-        let radius = radius.clamp(0.0, (width as f32 * 0.5).min(height as f32 * 0.5));
-        let bounds = (width, height, radius);
-        if self
-            .rounded_clip
-            .as_ref()
-            .is_some_and(|(_, old)| *old == bounds)
+        if self.use_rounded_mask {
+            if self.transition_state.lock().unwrap().mask_failed {
+                crate::pane::render_debug::render_trace(format_args!(
+                    "hwnd={:?} effect mask unavailable, falling back to geometric clip",
+                    self.hwnd
+                ));
+                self.clear_rounded_mask();
+                self.use_rounded_mask = false;
+            } else {
+                match self.apply_rounded_mask(width, height, radius) {
+                    Ok(()) => return Ok(()),
+                    Err(error) => {
+                        crate::pane::render_debug::render_trace(format_args!(
+                            "hwnd={:?} rounded mask unavailable, falling back to geometric clip: {error}",
+                            self.hwnd
+                        ));
+                        self.clear_rounded_mask();
+                        self.use_rounded_mask = false;
+                    }
+                }
+            }
+        }
+        self.geometric_clip
+            .apply(&self.runtime.compositor, &self.root, width, height, radius)
+    }
+
+    #[cfg(test)]
+    pub(super) fn set_mask_in_effect_for_test(&mut self, enabled: bool) -> Result<()> {
+        self.mask_in_effect = enabled;
+        self.material_brush.borrow_mut().take();
+        let opaque = if enabled {
+            Some(self.runtime.opaque_mask()?)
+        } else {
+            None
+        };
+        let mut state = self.transition_state.lock().unwrap();
+        state.mask_in_effect = enabled;
+        state.mask_failed = false;
+        state.opaque_mask = opaque;
+        Ok(())
+    }
+
+    pub(super) fn disable_live_backdrop(&mut self) {
+        self.disable_backdrop = true;
+    }
+
+    fn apply_rounded_mask(&mut self, width: u32, height: u32, radius: f32) -> Result<()> {
+        if !self
+            .rounded_mask
+            .update(&self.runtime.compositor, width, height, radius)?
         {
             return Ok(());
         }
-        let geometry = if let Some((geometry, _)) = &self.rounded_clip {
-            geometry.clone()
-        } else {
-            self.runtime.compositor.CreateRoundedRectangleGeometry()?
-        };
-        geometry.SetSize(Vector2 {
-            x: width as f32,
-            y: height as f32,
-        })?;
-        geometry.SetCornerRadius(Vector2 {
-            x: radius,
-            y: radius,
-        })?;
-        if self.rounded_clip.is_none() {
-            let clip = self
-                .runtime
-                .compositor
-                .CreateGeometricClipWithGeometry(&geometry)?;
-            self.root.SetClip(&clip)?;
+        let mask = self.rounded_mask.mask_brush();
+        {
+            let mut state = self.transition_state.lock().unwrap();
+            state.apply_mask(&self.runtime.compositor, &self.backdrop, mask.clone())?;
         }
-        self.rounded_clip = Some((geometry, bounds));
+        if let Some(content) = &self.content {
+            self.rounded_mask.apply_to_visual(
+                &self.runtime.compositor,
+                content,
+                &mut self.content_mask,
+                self.content_brush.as_ref(),
+            )?;
+            if mask.is_none() {
+                self.content_mask = None;
+            }
+        }
         Ok(())
+    }
+
+    fn clear_rounded_mask(&mut self) {
+        self.rounded_mask.detach();
+        {
+            let mut state = self.transition_state.lock().unwrap();
+            state.active_mask = None;
+            if let Some(mask) = state.backdrop_mask.take() {
+                let _ = mask.SetSource(None::<&CompositionBrush>);
+                let _ = mask.SetMask(None::<&CompositionBrush>);
+            }
+            if let Some(source) = &state.current_source {
+                if state.mask_in_effect
+                    && let Some(opaque) = &state.opaque_mask
+                {
+                    let _ = effects::set_mask(source, opaque);
+                }
+                let _ = self.backdrop.SetBrush(source);
+            }
+        }
+        if let Some(mask) = self.content_mask.take() {
+            let _ = mask.SetSource(None::<&CompositionBrush>);
+            let _ = mask.SetMask(None::<&CompositionBrush>);
+        }
+        if let (Some(content), Some(brush)) = (&self.content, &self.content_brush) {
+            let _ = content.SetBrush(brush);
+        }
     }
 
     pub(super) fn effects_enabled(&self) -> bool {
@@ -244,7 +334,7 @@ impl Acrylic {
         self.backdrop.SetIsVisible(visible)?;
         if !visible {
             self.clear_transition()?;
-            self.backdrop.SetBrush(None::<&windows::UI::Composition::CompositionBrush>)?;
+            self.clear_backdrop_brush()?;
             self.target_brush.borrow_mut().take();
             self.material_initialized.set(false);
         }
@@ -259,27 +349,45 @@ impl Acrylic {
         let compositor = &self.runtime.compositor;
         let interop: ICompositorInterop = compositor.cast()?;
         let surface = unsafe { interop.CreateCompositionSurfaceForSwapChain(swap)? };
-        let brush = compositor.CreateSurfaceBrushWithSurface(&surface)?;
+        let brush: CompositionBrush = compositor.CreateSurfaceBrushWithSurface(&surface)?.cast()?;
         let visual = compositor.CreateSpriteVisual()?;
         visual.SetRelativeSizeAdjustment(Vector2 { x: 1.0, y: 1.0 })?;
-        visual.SetBrush(&brush)?;
+        self.rounded_mask.apply_to_visual(
+            compositor,
+            &visual,
+            &mut self.content_mask,
+            Some(&brush),
+        )?;
         self.root.Children()?.InsertAtTop(&visual)?;
+        self.content_brush = Some(brush);
         self.content = Some(visual);
         Ok(())
     }
 
     pub fn commit_ready(&self) -> Result<Box<dyn Fn() -> bool>> {
-        let commit = self.runtime.compositor.RequestCommitAsync()?;
-        Ok(Box::new(move || {
-            commit.Status().map_or(true, |status| status.0 != 0)
-        }))
+        luciddesk_window::composition::commit_ready(&self.runtime.compositor)
     }
 
     pub(super) fn detach(&self) -> Result<()> {
-        use windows::UI::Composition::{CompositionBrush, Visual};
+        use windows::UI::Composition::Visual;
+        if let Some(mask) = &self.content_mask {
+            let _ = mask.SetSource(None::<&CompositionBrush>);
+            let _ = mask.SetMask(None::<&CompositionBrush>);
+        }
         if let Some(content) = &self.content {
             content.SetBrush(None::<&CompositionBrush>)?;
         }
+        {
+            let mut state = self.transition_state.lock().unwrap();
+            state.active_mask = None;
+            state.opaque_mask = None;
+            if let Some(mask) = state.backdrop_mask.take() {
+                let _ = mask.SetSource(None::<&CompositionBrush>);
+                let _ = mask.SetMask(None::<&CompositionBrush>);
+            }
+            state.current_source = None;
+        }
+        self.backdrop.SetBrush(None::<&CompositionBrush>)?;
         self.target.SetRoot(None::<&Visual>)?;
         self.runtime.compositor.RequestCommitAsync()?;
         Ok(())
