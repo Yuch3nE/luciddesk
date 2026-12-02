@@ -20,10 +20,10 @@ static std::wstring property(MSIHANDLE install, const wchar_t* name) {
 }
 
 static std::wstring with_directory_separator(std::wstring folder) {
-    if (!folder.empty()) {
-        if (folder.back() == L'/') folder.back() = L'\\';
-        else if (folder.back() != L'\\') folder += L'\\';
+    for (auto& ch : folder) {
+        if (ch == L'/') ch = L'\\';
     }
+    if (!folder.empty() && folder.back() != L'\\') folder += L'\\';
     return folder;
 }
 
