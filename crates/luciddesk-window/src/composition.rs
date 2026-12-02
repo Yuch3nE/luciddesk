@@ -1,0 +1,546 @@
+//! Shared Windows.UI.Composition runtime and supersampled rounded masking.
+pub mod materials;
+pub mod host;
+
+use std::{
+    cell::RefCell,
+    collections::HashMap,
+    rc::{Rc, Weak},
+    sync::OnceLock,
+};
+use windows::{
+    System::DispatcherQueueController,
+    UI::Composition::{
+        CompositionBitmapInterpolationMode, CompositionBrush,
+        CompositionMaskBrush, CompositionNineGridBrush, CompositionRoundedRectangleGeometry,
+        CompositionStretch, Compositor, ContainerVisual,
+        SpriteVisual,
+    },
+    Win32::{
+        Foundation::{S_FALSE, S_OK},
+        Graphics::{
+            Direct3D11::{ID3D11Device, ID3D11DeviceContext, ID3D11Texture2D},
+            Dxgi::IDXGISwapChain1,
+        },
+        System::{
+            Com::{COINIT_APARTMENTTHREADED, CoIncrementMTAUsage, CoInitializeEx, CoUninitialize},
+            WinRT::{
+                Composition::ICompositorInterop,
+                CreateDispatcherQueueController, DQTAT_COM_NONE, DQTYPE_THREAD_CURRENT,
+                DispatcherQueueOptions,
+            },
+        },
+    },
+    core::{Error, HRESULT, Interface, Result},
+};
+use windows_numerics::Vector2;
+
+struct CompositorRuntime {
+    compositor: Compositor,
+    _queue: DispatcherQueueController,
+}
+
+thread_local! {
+    static COMPOSITOR: RefCell<Option<Rc<CompositorRuntime>>> = const { RefCell::new(None) };
+    static GPU_DEVICE: RefCell<Option<windows_canvas::GpuDevice>> = const { RefCell::new(None) };
+    static MASK_CACHE: RefCell<HashMap<(u32, u32), Weak<MaskTexture>>> = RefCell::new(HashMap::new());
+}
+
+/// Ensures STA COM is initialized on the calling thread. If this guard initialized COM
+/// (`S_OK`), it clears thread-local composition/GPU caches before calling `CoUninitialize`.
+pub struct ComApartment {
+    owned: bool,
+    uninitialize: bool,
+}
+
+impl ComApartment {
+    #[must_use]
+    pub fn enter() -> Self {
+        // WinRT factories are cached process-wide and can outlast a modal dialog's STA.
+        static PROCESS_COM: OnceLock<Option<usize>> = OnceLock::new();
+        PROCESS_COM.get_or_init(|| unsafe { CoIncrementMTAUsage() }.ok().map(|cookie| cookie.0 as usize));
+        let hr = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED as u32) };
+        Self {
+            owned: hr == S_OK,
+            uninitialize: hr == S_OK || hr == S_FALSE,
+        }
+    }
+}
+
+impl Drop for ComApartment {
+    fn drop(&mut self) {
+        if self.owned {
+            clear_thread_cache();
+        }
+        if self.uninitialize {
+            unsafe { CoUninitialize() };
+        }
+    }
+}
+
+/// Release thread-local composition and GPU caches before COM/STA teardown.
+pub fn clear_thread_cache() {
+    MASK_CACHE.with(|slot| slot.borrow_mut().clear());
+    let compositor = COMPOSITOR.with(|slot| slot.borrow_mut().take());
+    drop(compositor);
+    let device = GPU_DEVICE.with(|slot| slot.borrow_mut().take());
+    drop(device);
+}
+
+#[must_use]
+pub fn has_cached_gpu_device() -> bool {
+    GPU_DEVICE.with(|slot| slot.borrow().is_some())
+}
+
+/// Shared UI-thread `Compositor` backed by a single `DispatcherQueueController`.
+pub fn compositor() -> Result<Compositor> {
+    COMPOSITOR.with(|slot| {
+        let mut slot = slot.borrow_mut();
+        if let Some(runtime) = slot.as_ref() {
+            return Ok(runtime.compositor.clone());
+        }
+        let queue = unsafe {
+            CreateDispatcherQueueController(DispatcherQueueOptions {
+                dwSize: u32::try_from(size_of::<DispatcherQueueOptions>()).unwrap(),
+                threadType: DQTYPE_THREAD_CURRENT,
+                apartmentType: DQTAT_COM_NONE,
+            })?
+        };
+        let compositor = Compositor::new()?;
+        let runtime = Rc::new(CompositorRuntime {
+            compositor: compositor.clone(),
+            _queue: queue,
+        });
+        *slot = Some(runtime);
+        Ok(compositor)
+    })
+}
+
+/// Let a custom-drawn window control its own first visible frame.
+pub fn disable_window_transitions(hwnd: windows_sys::Win32::Foundation::HWND) {
+    use windows_sys::Win32::Graphics::Dwm::{DWMWA_TRANSITIONS_FORCEDISABLED, DwmSetWindowAttribute};
+    let disabled = 1i32;
+    unsafe {
+        DwmSetWindowAttribute(hwnd, DWMWA_TRANSITIONS_FORCEDISABLED as u32,
+            (&raw const disabled).cast(), size_of::<i32>() as u32);
+    }
+}
+
+pub fn windows_before_11() -> bool {
+    static DOWNLEVEL: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| {
+        let os = windows_version::OsVersion::current();
+        windows_version_before_11(os.major, os.build)
+    });
+    *DOWNLEVEL
+}
+
+fn windows_version_before_11(major: u32, build: u32) -> bool {
+    (major, build) < (10, 22000)
+}
+
+/// Transient windows use opaque theme backgrounds on Windows 10.
+pub fn transient_backdrop_enabled() -> bool {
+    !windows_before_11()
+}
+
+pub fn commit_ready(compositor: &Compositor) -> Result<Box<dyn Fn() -> bool>> {
+    let commit = compositor.RequestCommitAsync()?;
+    Ok(Box::new(move || commit.Status().map_or(true, |status| status.0 != 0)))
+}
+
+/// Poll the first commit while the message loop keeps processing composition work.
+pub struct FirstFrame {
+    ready: Box<dyn Fn() -> bool>,
+    started: std::time::Instant,
+}
+
+impl FirstFrame {
+    pub fn new(ready: Box<dyn Fn() -> bool>) -> Self {
+        Self { ready, started: std::time::Instant::now() }
+    }
+
+    pub fn ready(&self) -> bool {
+        (self.ready)() || self.started.elapsed() >= std::time::Duration::from_millis(250)
+    }
+}
+
+/// Shared UI-thread GPU device with automatic WARP fallback.
+pub fn gpu_device_with_fallback_log(
+    mut on_fallback: impl FnMut(&windows_core::Error),
+) -> Result<windows_canvas::GpuDevice> {
+    GPU_DEVICE.with(|slot| {
+        let mut cached = slot.borrow_mut();
+        if let Some(device) = cached.as_ref() {
+            let native: ID3D11Device = device.d3d_device().cast()?;
+            if unsafe { native.GetDeviceRemovedReason() }.is_ok() {
+                return Ok(device.clone());
+            }
+            // Device was removed; invalidate cached mask textures tied to the old device.
+            MASK_CACHE.with(|masks| masks.borrow_mut().clear());
+        }
+        let device = if std::env::var("LUCIDDESK_RENDERER")
+            .is_ok_and(|value| value.eq_ignore_ascii_case("warp"))
+        {
+            canvas_result(windows_canvas::GpuDevice::new_warp())?
+        } else {
+            canvas_result(windows_canvas::GpuDevice::new().or_else(|error| {
+                on_fallback(&error);
+                windows_canvas::GpuDevice::new_warp()
+            }))?
+        };
+        *cached = Some(device.clone());
+        Ok(device)
+    })
+}
+
+pub fn gpu_device() -> Result<windows_canvas::GpuDevice> {
+    gpu_device_with_fallback_log(|_| {})
+}
+
+fn canvas_result<T>(result: windows_core::Result<T>) -> Result<T> {
+    result.map_err(|error| Error::from_hresult(HRESULT(error.code().0)))
+}
+
+/// Generate a `(2*cap + 2) x (2*cap + 2)` premultiplied BGRA alpha mask whose four
+/// `cap x cap` corners have exact 8x8 stratified supersampled circular coverage.
+/// Wrapped in a `CompositionNineGridBrush` with `inset = cap`, the corners map 1:1
+/// to physical pixels at any window size without `dwmcore` polygon tessellation.
+pub(crate) fn supersampled_corner_mask(cap: u32, radius: f32) -> Vec<u32> {
+    let side = (cap * 2 + 2) as usize;
+    let mut pixels = vec![0xffff_ffffu32; side * side];
+    let r2 = radius * radius;
+    let cap_usize = cap as usize;
+    for y in 0..cap_usize {
+        for x in 0..cap_usize {
+            let cx = x as f32 + 0.5;
+            let cy = y as f32 + 0.5;
+            let dx = (radius - cx).max(0.0);
+            let dy = (radius - cy).max(0.0);
+            let d = dx.hypot(dy) - radius;
+            let a = if d <= -0.75 {
+                255u8
+            } else if d >= 0.75 {
+                0u8
+            } else {
+                let mut hits = 0u32;
+                for sy in 0..8 {
+                    let py = y as f32 + (sy as f32 + 0.5) / 8.0;
+                    let qy = (radius - py).max(0.0);
+                    for sx in 0..8 {
+                        let px = x as f32 + (sx as f32 + 0.5) / 8.0;
+                        let qx = (radius - px).max(0.0);
+                        if qx * qx + qy * qy <= r2 {
+                            hits += 1;
+                        }
+                    }
+                }
+                ((hits * 255 + 32) / 64) as u8
+            };
+            let pixel = u32::from_le_bytes([a, a, a, a]);
+            let rx = side - 1 - x;
+            let by = side - 1 - y;
+            pixels[y * side + x] = pixel;
+            pixels[y * side + rx] = pixel;
+            pixels[by * side + x] = pixel;
+            pixels[by * side + rx] = pixel;
+        }
+    }
+    pixels
+}
+
+struct MaskTexture {
+    _swap: windows_canvas::SwapChain,
+    context: ID3D11DeviceContext,
+    nine_grid: CompositionNineGridBrush,
+}
+
+impl MaskTexture {
+    fn shared(compositor: &Compositor, cap: u32, radius: f32) -> Result<Rc<Self>> {
+        let key = (cap, radius.to_bits());
+        MASK_CACHE.with(|cache| {
+            let mut cache = cache.borrow_mut();
+            if let Some(existing) = cache.get(&key).and_then(Weak::upgrade) {
+                return Ok(existing);
+            }
+            let texture = Rc::new(Self::create(compositor, cap, radius)?);
+            cache.retain(|_, weak| weak.strong_count() > 0);
+            cache.insert(key, Rc::downgrade(&texture));
+            Ok(texture)
+        })
+    }
+
+    fn create(compositor: &Compositor, cap: u32, radius: f32) -> Result<Self> {
+        let device = gpu_device()?;
+        let d3d: ID3D11Device = device.d3d_device().cast()?;
+        let context = unsafe { d3d.GetImmediateContext()? };
+        let side = cap * 2 + 2;
+        let swap = canvas_result(device.create_swap_chain(side, side))?;
+        let present: IDXGISwapChain1 = swap.raw_swap_chain().cast()?;
+        let pixels = supersampled_corner_mask(cap, radius);
+        unsafe {
+            let buffer: ID3D11Texture2D = present.GetBuffer(0)?;
+            context.UpdateSubresource(&buffer, 0, None, pixels.as_ptr().cast(), side * 4, 0);
+            present.Present(0, 0).ok()?;
+        }
+        let interop: ICompositorInterop = compositor.cast()?;
+        let surface = unsafe { interop.CreateCompositionSurfaceForSwapChain(&present)? };
+        let surface_brush = compositor.CreateSurfaceBrushWithSurface(&surface)?;
+        surface_brush.SetStretch(CompositionStretch::Fill)?;
+        surface_brush.SetBitmapInterpolationMode(CompositionBitmapInterpolationMode::NearestNeighbor)?;
+        let nine_grid = compositor.CreateNineGridBrush()?;
+        nine_grid.SetSource(&surface_brush)?;
+        nine_grid.SetInsets(cap as f32)?;
+        Ok(Self {
+            _swap: swap,
+            context,
+            nine_grid,
+        })
+    }
+}
+
+impl Drop for MaskTexture {
+    fn drop(&mut self) {
+        let _ = self.nine_grid.SetSource(None::<&CompositionBrush>);
+        unsafe {
+            self.context.ClearState();
+            self.context.Flush();
+        }
+    }
+}
+
+/// Unified exact 8x8 supersampled rounded-corner mask shared across all composition
+/// windows on the UI thread by `(cap, radius)`. Avoids `dwmcore`'s coarse polygon
+/// tessellation on `RectangleClip`/`GeometricClip` while keeping VRAM & SwapChain
+/// overhead constant regardless of how many panes share the same corner radius.
+#[derive(Default)]
+pub struct RoundedMask {
+    texture: Option<Rc<MaskTexture>>,
+    bounds: Option<(u32, u32, f32)>,
+}
+
+impl RoundedMask {
+    /// Update the rounded mask for `(width, height, radius)` in physical pixels.
+    /// Returns `Ok(true)` only when the active mask brush itself changed (radius
+    /// changed or toggled between rounded and square); pure window resizes with
+    /// an unchanged radius reuse the existing NineGrid mask with zero work.
+    pub fn update(
+        &mut self,
+        compositor: &Compositor,
+        width: u32,
+        height: u32,
+        radius: f32,
+    ) -> Result<bool> {
+        let radius = radius.clamp(0.0, (width as f32 * 0.5).min(height as f32 * 0.5));
+        let bounds = (width, height, radius);
+        if self.bounds == Some(bounds) {
+            return Ok(false);
+        }
+        let previous = self.texture.as_ref().map(Rc::as_ptr);
+        let cap = (radius.ceil() as u32).min(width / 2).min(height / 2);
+        if radius > 0.0 && cap > 0 {
+            self.texture = Some(MaskTexture::shared(compositor, cap, radius)?);
+        } else {
+            self.texture = None;
+        }
+        self.bounds = Some(bounds);
+        Ok(self.texture.as_ref().map(Rc::as_ptr) != previous)
+    }
+
+    #[must_use]
+    pub fn active(&self) -> bool {
+        self.texture.is_some()
+    }
+
+    #[must_use]
+    pub fn mask_brush(&self) -> Option<CompositionBrush> {
+        self.texture
+            .as_ref()
+            .and_then(|texture| texture.nine_grid.cast::<CompositionBrush>().ok())
+    }
+
+    /// Wrap `source` in a `CompositionMaskBrush` when rounding is active, or return
+    /// `source` unwrapped when square (`radius == 0`).
+    pub fn apply_to_visual(
+        &self,
+        compositor: &Compositor,
+        visual: &SpriteVisual,
+        mask_slot: &mut Option<CompositionMaskBrush>,
+        source: Option<&CompositionBrush>,
+    ) -> Result<()> {
+        if let Some(mask) = self.mask_brush() {
+            let mask_brush = match mask_slot.as_ref() {
+                Some(existing) => existing.clone(),
+                None => {
+                    let created = compositor.CreateMaskBrush()?;
+                    *mask_slot = Some(created.clone());
+                    created
+                }
+            };
+            mask_brush.SetMask(&mask)?;
+            if let Some(source) = source {
+                mask_brush.SetSource(source)?;
+                visual.SetBrush(&mask_brush)
+            } else {
+                let _ = mask_brush.SetSource(None::<&CompositionBrush>);
+                visual.SetBrush(None::<&CompositionBrush>)
+            }
+        } else {
+            if let Some(mask_brush) = mask_slot.as_ref() {
+                let _ = mask_brush.SetSource(None::<&CompositionBrush>);
+            }
+            match source {
+                Some(source) => visual.SetBrush(source),
+                None => visual.SetBrush(None::<&CompositionBrush>),
+            }
+        }
+    }
+
+    #[must_use]
+    pub fn bounds(&self) -> Option<(u32, u32, f32)> {
+        self.bounds
+    }
+
+    pub fn detach(&mut self) {
+        self.texture = None;
+        self.bounds = None;
+    }
+}
+
+/// Geometric fallback when `CompositionMaskBrush` cannot be used.
+#[derive(Default)]
+pub struct GeometricClip {
+    inner: Option<(CompositionRoundedRectangleGeometry, (u32, u32, f32))>,
+}
+
+impl GeometricClip {
+    pub fn apply(
+        &mut self,
+        compositor: &Compositor,
+        visual: &ContainerVisual,
+        width: u32,
+        height: u32,
+        radius: f32,
+    ) -> Result<()> {
+        let radius = radius.clamp(0.0, (width as f32 * 0.5).min(height as f32 * 0.5));
+        let bounds = (width, height, radius);
+        if self.inner.as_ref().is_some_and(|(_, old)| *old == bounds) {
+            return Ok(());
+        }
+        let geometry = if let Some((geometry, _)) = &self.inner {
+            geometry.clone()
+        } else {
+            compositor.CreateRoundedRectangleGeometry()?
+        };
+        geometry.SetSize(Vector2 {
+            x: width as f32,
+            y: height as f32,
+        })?;
+        geometry.SetCornerRadius(Vector2 {
+            x: radius,
+            y: radius,
+        })?;
+        if self.inner.is_none() {
+            let clip = compositor.CreateGeometricClipWithGeometry(&geometry)?;
+            visual.SetClip(&clip)?;
+        }
+        self.inner = Some((geometry, bounds));
+        Ok(())
+    }
+
+    #[must_use]
+    pub fn bounds(&self) -> Option<(u32, u32, f32)> {
+        self.inner.as_ref().map(|(_, bounds)| *bounds)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn detects_windows_11_by_build_number() {
+        assert!(windows_version_before_11(10, 19045));
+        assert!(!windows_version_before_11(10, 22000));
+    }
+
+
+    #[test]
+    fn supersampled_mask_produces_true_circular_curve_without_flat_chords() {
+        let mask = supersampled_corner_mask(12, 12.0);
+        let side = 26usize;
+        let alpha = |x: usize, y: usize| (mask[y * side + x] >> 24) as u8;
+        // Outside corner is clear, center is opaque.
+        assert_eq!(alpha(0, 0), 0);
+        assert_eq!(alpha(12, 12), 255);
+        // Top row transitions quadratically (true circle), not linearly (polygon chord).
+        let row0: Vec<u8> = (7..=12).map(|x| alpha(x, 0)).collect();
+        let diffs: Vec<i16> = row0.windows(2).map(|w| i16::from(w[1]) - i16::from(w[0])).collect();
+        assert!(diffs[0] > diffs[1] && diffs[1] > diffs[2], "expected true curved arc, got {row0:?}");
+        // Exact 4-corner symmetry.
+        for y in 0..12 {
+            for x in 0..12 {
+                let a = alpha(x, y);
+                assert_eq!(alpha(side - 1 - x, y), a);
+                assert_eq!(alpha(x, side - 1 - y), a);
+                assert_eq!(alpha(side - 1 - x, side - 1 - y), a);
+            }
+        }
+    }
+
+    #[test]
+    fn rounded_mask_applies_and_unwraps_cleanly_on_sprite_visual() {
+        let _com = ComApartment::enter();
+        let compositor = compositor().unwrap();
+        let visual = compositor.CreateSpriteVisual().unwrap();
+        let source: CompositionBrush = compositor.CreateColorBrush().unwrap().cast().unwrap();
+        let mut mask = RoundedMask::default();
+        let mut slot = None;
+        assert!(mask.update(&compositor, 320, 200, 12.0).unwrap());
+        assert!(mask.active());
+        mask.apply_to_visual(&compositor, &visual, &mut slot, Some(&source)).unwrap();
+        let applied: CompositionMaskBrush = visual.Brush().unwrap().cast().unwrap();
+        assert_eq!(applied.Source().unwrap(), source);
+        assert!(applied.Mask().is_ok());
+
+        // Switching to square unwraps the source brush cleanly.
+        assert!(mask.update(&compositor, 320, 200, 0.0).unwrap());
+        assert!(!mask.active());
+        mask.apply_to_visual(&compositor, &visual, &mut slot, Some(&source)).unwrap();
+        assert_eq!(visual.Brush().unwrap(), source);
+        mask.detach();
+    }
+
+    #[test]
+    fn rounded_mask_shares_texture_across_windows_and_releases_when_unused() {
+        let _com = ComApartment::enter();
+        let compositor = compositor().unwrap();
+        let mut first = RoundedMask::default();
+        let mut second = RoundedMask::default();
+        assert!(first.update(&compositor, 320, 200, 12.0).unwrap());
+        assert!(second.update(&compositor, 640, 480, 12.0).unwrap());
+        // Different window sizes with the same radius share one NineGrid/SwapChain.
+        assert_eq!(first.mask_brush().unwrap(), second.mask_brush().unwrap());
+        // Pure window resize with unchanged radius is a no-op (returns false).
+        assert!(!first.update(&compositor, 500, 300, 12.0).unwrap());
+        drop(first);
+        drop(second);
+        let key = (12u32, 12.0f32.to_bits());
+        MASK_CACHE.with(|cache| {
+            assert!(cache.borrow().get(&key).and_then(Weak::upgrade).is_none());
+        });
+    }
+
+    #[test]
+    fn geometric_clip_fallback_applies_and_updates_bounds() {
+        let _com = ComApartment::enter();
+        let compositor = compositor().unwrap();
+        let visual = compositor.CreateContainerVisual().unwrap();
+        let mut clip = GeometricClip::default();
+        clip.apply(&compositor, &visual, 240, 160, 8.0).unwrap();
+        assert_eq!(clip.bounds(), Some((240, 160, 8.0)));
+        assert!(visual.Clip().is_ok());
+        clip.apply(&compositor, &visual, 320, 200, 0.0).unwrap();
+        assert_eq!(clip.bounds(), Some((320, 200, 0.0)));
+    }
+
+}

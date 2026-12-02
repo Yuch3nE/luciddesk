@@ -64,6 +64,7 @@ Windows.UI.Composition.CompositionAnimation
 Windows.UI.Composition.CompositionBackdropBrush
 Windows.UI.Composition.CompositionBatchCompletedEventArgs
 Windows.UI.Composition.CompositionBatchTypes
+Windows.UI.Composition.CompositionBitmapInterpolationMode
 Windows.UI.Composition.CompositionBrush
 Windows.UI.Composition.CompositionClip
 Windows.UI.Composition.CompositionColorBrush
@@ -75,9 +76,12 @@ Windows.UI.Composition.CompositionGeometricClip
 Windows.UI.Composition.CompositionGeometry
 Windows.UI.Composition.CompositionGradientBrush
 Windows.UI.Composition.CompositionLinearGradientBrush
+Windows.UI.Composition.CompositionMaskBrush
+Windows.UI.Composition.CompositionNineGridBrush
 Windows.UI.Composition.CompositionObject
 Windows.UI.Composition.CompositionRoundedRectangleGeometry
 Windows.UI.Composition.CompositionScopedBatch
+Windows.UI.Composition.CompositionStretch
 Windows.UI.Composition.CompositionSurfaceBrush
 Windows.UI.Composition.CompositionTarget
 Windows.UI.Composition.Compositor
@@ -111,6 +115,8 @@ Windows.UI.Composition.ICompositionGeometry
 Windows.UI.Composition.ICompositionGradientBrush
 Windows.UI.Composition.ICompositionGradientBrush2
 Windows.UI.Composition.ICompositionLinearGradientBrush
+Windows.UI.Composition.ICompositionMaskBrush
+Windows.UI.Composition.ICompositionNineGridBrush
 Windows.UI.Composition.ICompositionObject
 Windows.UI.Composition.ICompositionObject2
 Windows.UI.Composition.ICompositionObject3
@@ -238,12 +244,14 @@ Windows.Win32.Foundation.WAIT_OBJECT_0
 Windows.Win32.Foundation.WAIT_TIMEOUT
 Windows.Win32.Foundation.WPARAM
 Windows.Win32.Graphics.Direct2D.CLSID_D2D1Blend
+Windows.Win32.Graphics.Direct2D.CLSID_D2D1Composite
 Windows.Win32.Graphics.Direct2D.CLSID_D2D1CrossFade
 Windows.Win32.Graphics.Direct2D.Common.D2D1_ALPHA_MODE_IGNORE
 Windows.Win32.Graphics.Direct2D.Common.D2D1_ALPHA_MODE_PREMULTIPLIED
 Windows.Win32.Graphics.Direct2D.Common.D2D1_BLEND_MODE_COLOR
 Windows.Win32.Graphics.Direct2D.Common.D2D1_BLEND_MODE_LUMINOSITY
 Windows.Win32.Graphics.Direct2D.Common.D2D1_COLOR_F
+Windows.Win32.Graphics.Direct2D.Common.D2D1_COMPOSITE_MODE_DESTINATION_IN
 Windows.Win32.Graphics.Direct2D.Common.D2D1_FIGURE_BEGIN_FILLED
 Windows.Win32.Graphics.Direct2D.Common.D2D1_FIGURE_BEGIN_HOLLOW
 Windows.Win32.Graphics.Direct2D.Common.D2D1_FIGURE_END_CLOSED

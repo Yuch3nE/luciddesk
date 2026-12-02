@@ -22063,6 +22063,8 @@ pub mod Windows {
             );
             windows_core::imp::required_hierarchy!(
                 CompositionMaskBrush,
+                IAnimationObject,
+                super::super::Foundation::IClosable,
                 CompositionBrush,
                 CompositionObject
             );
@@ -22074,6 +22076,50 @@ pub mod Windows {
                     unsafe {
                         (windows_core::Interface::vtable(this).Close)(
                             windows_core::Interface::as_raw(this),
+                        )
+                        .ok()
+                    }
+                }
+                pub fn Mask(&self) -> windows_core::Result<CompositionBrush> {
+                    unsafe {
+                        let mut result__ = core::mem::zeroed();
+                        (windows_core::Interface::vtable(self).Mask)(
+                            windows_core::Interface::as_raw(self),
+                            &mut result__,
+                        )
+                        .and_then(|| windows_core::imp::Type::from_abi(result__))
+                    }
+                }
+                pub fn SetMask<P0>(&self, value: P0) -> windows_core::Result<()>
+                where
+                    P0: windows_core::Param<CompositionBrush>,
+                {
+                    unsafe {
+                        (windows_core::Interface::vtable(self).SetMask)(
+                            windows_core::Interface::as_raw(self),
+                            value.param().abi(),
+                        )
+                        .ok()
+                    }
+                }
+                pub fn Source(&self) -> windows_core::Result<CompositionBrush> {
+                    unsafe {
+                        let mut result__ = core::mem::zeroed();
+                        (windows_core::Interface::vtable(self).Source)(
+                            windows_core::Interface::as_raw(self),
+                            &mut result__,
+                        )
+                        .and_then(|| windows_core::imp::Type::from_abi(result__))
+                    }
+                }
+                pub fn SetSource<P0>(&self, value: P0) -> windows_core::Result<()>
+                where
+                    P0: windows_core::Param<CompositionBrush>,
+                {
+                    unsafe {
+                        (windows_core::Interface::vtable(self).SetSource)(
+                            windows_core::Interface::as_raw(self),
+                            value.param().abi(),
                         )
                         .ok()
                     }
@@ -22292,6 +22338,8 @@ pub mod Windows {
             );
             windows_core::imp::required_hierarchy!(
                 CompositionNineGridBrush,
+                IAnimationObject,
+                super::super::Foundation::IClosable,
                 CompositionBrush,
                 CompositionObject
             );
@@ -22303,6 +22351,253 @@ pub mod Windows {
                     unsafe {
                         (windows_core::Interface::vtable(this).Close)(
                             windows_core::Interface::as_raw(this),
+                        )
+                        .ok()
+                    }
+                }
+                pub fn BottomInset(&self) -> windows_core::Result<f32> {
+                    unsafe {
+                        let mut result__ = core::mem::zeroed();
+                        (windows_core::Interface::vtable(self).BottomInset)(
+                            windows_core::Interface::as_raw(self),
+                            &mut result__,
+                        )
+                        .map(|| result__)
+                    }
+                }
+                pub fn SetBottomInset(&self, value: f32) -> windows_core::Result<()> {
+                    unsafe {
+                        (windows_core::Interface::vtable(self).SetBottomInset)(
+                            windows_core::Interface::as_raw(self),
+                            value,
+                        )
+                        .ok()
+                    }
+                }
+                pub fn BottomInsetScale(&self) -> windows_core::Result<f32> {
+                    unsafe {
+                        let mut result__ = core::mem::zeroed();
+                        (windows_core::Interface::vtable(self).BottomInsetScale)(
+                            windows_core::Interface::as_raw(self),
+                            &mut result__,
+                        )
+                        .map(|| result__)
+                    }
+                }
+                pub fn SetBottomInsetScale(&self, value: f32) -> windows_core::Result<()> {
+                    unsafe {
+                        (windows_core::Interface::vtable(self).SetBottomInsetScale)(
+                            windows_core::Interface::as_raw(self),
+                            value,
+                        )
+                        .ok()
+                    }
+                }
+                pub fn IsCenterHollow(&self) -> windows_core::Result<bool> {
+                    unsafe {
+                        let mut result__ = core::mem::zeroed();
+                        (windows_core::Interface::vtable(self).IsCenterHollow)(
+                            windows_core::Interface::as_raw(self),
+                            &mut result__,
+                        )
+                        .map(|| result__)
+                    }
+                }
+                pub fn SetIsCenterHollow(&self, value: bool) -> windows_core::Result<()> {
+                    unsafe {
+                        (windows_core::Interface::vtable(self).SetIsCenterHollow)(
+                            windows_core::Interface::as_raw(self),
+                            value,
+                        )
+                        .ok()
+                    }
+                }
+                pub fn LeftInset(&self) -> windows_core::Result<f32> {
+                    unsafe {
+                        let mut result__ = core::mem::zeroed();
+                        (windows_core::Interface::vtable(self).LeftInset)(
+                            windows_core::Interface::as_raw(self),
+                            &mut result__,
+                        )
+                        .map(|| result__)
+                    }
+                }
+                pub fn SetLeftInset(&self, value: f32) -> windows_core::Result<()> {
+                    unsafe {
+                        (windows_core::Interface::vtable(self).SetLeftInset)(
+                            windows_core::Interface::as_raw(self),
+                            value,
+                        )
+                        .ok()
+                    }
+                }
+                pub fn LeftInsetScale(&self) -> windows_core::Result<f32> {
+                    unsafe {
+                        let mut result__ = core::mem::zeroed();
+                        (windows_core::Interface::vtable(self).LeftInsetScale)(
+                            windows_core::Interface::as_raw(self),
+                            &mut result__,
+                        )
+                        .map(|| result__)
+                    }
+                }
+                pub fn SetLeftInsetScale(&self, value: f32) -> windows_core::Result<()> {
+                    unsafe {
+                        (windows_core::Interface::vtable(self).SetLeftInsetScale)(
+                            windows_core::Interface::as_raw(self),
+                            value,
+                        )
+                        .ok()
+                    }
+                }
+                pub fn RightInset(&self) -> windows_core::Result<f32> {
+                    unsafe {
+                        let mut result__ = core::mem::zeroed();
+                        (windows_core::Interface::vtable(self).RightInset)(
+                            windows_core::Interface::as_raw(self),
+                            &mut result__,
+                        )
+                        .map(|| result__)
+                    }
+                }
+                pub fn SetRightInset(&self, value: f32) -> windows_core::Result<()> {
+                    unsafe {
+                        (windows_core::Interface::vtable(self).SetRightInset)(
+                            windows_core::Interface::as_raw(self),
+                            value,
+                        )
+                        .ok()
+                    }
+                }
+                pub fn RightInsetScale(&self) -> windows_core::Result<f32> {
+                    unsafe {
+                        let mut result__ = core::mem::zeroed();
+                        (windows_core::Interface::vtable(self).RightInsetScale)(
+                            windows_core::Interface::as_raw(self),
+                            &mut result__,
+                        )
+                        .map(|| result__)
+                    }
+                }
+                pub fn SetRightInsetScale(&self, value: f32) -> windows_core::Result<()> {
+                    unsafe {
+                        (windows_core::Interface::vtable(self).SetRightInsetScale)(
+                            windows_core::Interface::as_raw(self),
+                            value,
+                        )
+                        .ok()
+                    }
+                }
+                pub fn Source(&self) -> windows_core::Result<CompositionBrush> {
+                    unsafe {
+                        let mut result__ = core::mem::zeroed();
+                        (windows_core::Interface::vtable(self).Source)(
+                            windows_core::Interface::as_raw(self),
+                            &mut result__,
+                        )
+                        .and_then(|| windows_core::imp::Type::from_abi(result__))
+                    }
+                }
+                pub fn SetSource<P0>(&self, value: P0) -> windows_core::Result<()>
+                where
+                    P0: windows_core::Param<CompositionBrush>,
+                {
+                    unsafe {
+                        (windows_core::Interface::vtable(self).SetSource)(
+                            windows_core::Interface::as_raw(self),
+                            value.param().abi(),
+                        )
+                        .ok()
+                    }
+                }
+                pub fn TopInset(&self) -> windows_core::Result<f32> {
+                    unsafe {
+                        let mut result__ = core::mem::zeroed();
+                        (windows_core::Interface::vtable(self).TopInset)(
+                            windows_core::Interface::as_raw(self),
+                            &mut result__,
+                        )
+                        .map(|| result__)
+                    }
+                }
+                pub fn SetTopInset(&self, value: f32) -> windows_core::Result<()> {
+                    unsafe {
+                        (windows_core::Interface::vtable(self).SetTopInset)(
+                            windows_core::Interface::as_raw(self),
+                            value,
+                        )
+                        .ok()
+                    }
+                }
+                pub fn TopInsetScale(&self) -> windows_core::Result<f32> {
+                    unsafe {
+                        let mut result__ = core::mem::zeroed();
+                        (windows_core::Interface::vtable(self).TopInsetScale)(
+                            windows_core::Interface::as_raw(self),
+                            &mut result__,
+                        )
+                        .map(|| result__)
+                    }
+                }
+                pub fn SetTopInsetScale(&self, value: f32) -> windows_core::Result<()> {
+                    unsafe {
+                        (windows_core::Interface::vtable(self).SetTopInsetScale)(
+                            windows_core::Interface::as_raw(self),
+                            value,
+                        )
+                        .ok()
+                    }
+                }
+                pub fn SetInsets(&self, inset: f32) -> windows_core::Result<()> {
+                    unsafe {
+                        (windows_core::Interface::vtable(self).SetInsets)(
+                            windows_core::Interface::as_raw(self),
+                            inset,
+                        )
+                        .ok()
+                    }
+                }
+                pub fn SetInsetsWithValues(
+                    &self,
+                    left: f32,
+                    top: f32,
+                    right: f32,
+                    bottom: f32,
+                ) -> windows_core::Result<()> {
+                    unsafe {
+                        (windows_core::Interface::vtable(self).SetInsetsWithValues)(
+                            windows_core::Interface::as_raw(self),
+                            left,
+                            top,
+                            right,
+                            bottom,
+                        )
+                        .ok()
+                    }
+                }
+                pub fn SetInsetScales(&self, scale: f32) -> windows_core::Result<()> {
+                    unsafe {
+                        (windows_core::Interface::vtable(self).SetInsetScales)(
+                            windows_core::Interface::as_raw(self),
+                            scale,
+                        )
+                        .ok()
+                    }
+                }
+                pub fn SetInsetScalesWithValues(
+                    &self,
+                    left: f32,
+                    top: f32,
+                    right: f32,
+                    bottom: f32,
+                ) -> windows_core::Result<()> {
+                    unsafe {
+                        (windows_core::Interface::vtable(self).SetInsetScalesWithValues)(
+                            windows_core::Interface::as_raw(self),
+                            left,
+                            top,
+                            right,
+                            bottom,
                         )
                         .ok()
                     }
@@ -32208,6 +32503,22 @@ pub mod Windows {
             #[repr(C)]
             pub struct ICompositionMaskBrush_Vtbl {
                 pub base__: windows_core::IInspectable_Vtbl,
+                pub Mask: unsafe extern "system" fn(
+                    *mut core::ffi::c_void,
+                    *mut *mut core::ffi::c_void,
+                ) -> windows_core::HRESULT,
+                pub SetMask: unsafe extern "system" fn(
+                    *mut core::ffi::c_void,
+                    *mut core::ffi::c_void,
+                ) -> windows_core::HRESULT,
+                pub Source: unsafe extern "system" fn(
+                    *mut core::ffi::c_void,
+                    *mut *mut core::ffi::c_void,
+                ) -> windows_core::HRESULT,
+                pub SetSource: unsafe extern "system" fn(
+                    *mut core::ffi::c_void,
+                    *mut core::ffi::c_void,
+                ) -> windows_core::HRESULT,
             }
             windows_core::imp::define_interface!(
                 ICompositionNineGridBrush,
@@ -32225,6 +32536,97 @@ pub mod Windows {
             #[repr(C)]
             pub struct ICompositionNineGridBrush_Vtbl {
                 pub base__: windows_core::IInspectable_Vtbl,
+                pub BottomInset: unsafe extern "system" fn(
+                    *mut core::ffi::c_void,
+                    *mut f32,
+                )
+                    -> windows_core::HRESULT,
+                pub SetBottomInset:
+                    unsafe extern "system" fn(*mut core::ffi::c_void, f32) -> windows_core::HRESULT,
+                pub BottomInsetScale: unsafe extern "system" fn(
+                    *mut core::ffi::c_void,
+                    *mut f32,
+                )
+                    -> windows_core::HRESULT,
+                pub SetBottomInsetScale:
+                    unsafe extern "system" fn(*mut core::ffi::c_void, f32) -> windows_core::HRESULT,
+                pub IsCenterHollow: unsafe extern "system" fn(
+                    *mut core::ffi::c_void,
+                    *mut bool,
+                )
+                    -> windows_core::HRESULT,
+                pub SetIsCenterHollow: unsafe extern "system" fn(
+                    *mut core::ffi::c_void,
+                    bool,
+                )
+                    -> windows_core::HRESULT,
+                pub LeftInset: unsafe extern "system" fn(
+                    *mut core::ffi::c_void,
+                    *mut f32,
+                ) -> windows_core::HRESULT,
+                pub SetLeftInset:
+                    unsafe extern "system" fn(*mut core::ffi::c_void, f32) -> windows_core::HRESULT,
+                pub LeftInsetScale: unsafe extern "system" fn(
+                    *mut core::ffi::c_void,
+                    *mut f32,
+                )
+                    -> windows_core::HRESULT,
+                pub SetLeftInsetScale:
+                    unsafe extern "system" fn(*mut core::ffi::c_void, f32) -> windows_core::HRESULT,
+                pub RightInset: unsafe extern "system" fn(
+                    *mut core::ffi::c_void,
+                    *mut f32,
+                ) -> windows_core::HRESULT,
+                pub SetRightInset:
+                    unsafe extern "system" fn(*mut core::ffi::c_void, f32) -> windows_core::HRESULT,
+                pub RightInsetScale: unsafe extern "system" fn(
+                    *mut core::ffi::c_void,
+                    *mut f32,
+                )
+                    -> windows_core::HRESULT,
+                pub SetRightInsetScale:
+                    unsafe extern "system" fn(*mut core::ffi::c_void, f32) -> windows_core::HRESULT,
+                pub Source: unsafe extern "system" fn(
+                    *mut core::ffi::c_void,
+                    *mut *mut core::ffi::c_void,
+                ) -> windows_core::HRESULT,
+                pub SetSource: unsafe extern "system" fn(
+                    *mut core::ffi::c_void,
+                    *mut core::ffi::c_void,
+                ) -> windows_core::HRESULT,
+                pub TopInset: unsafe extern "system" fn(
+                    *mut core::ffi::c_void,
+                    *mut f32,
+                ) -> windows_core::HRESULT,
+                pub SetTopInset:
+                    unsafe extern "system" fn(*mut core::ffi::c_void, f32) -> windows_core::HRESULT,
+                pub TopInsetScale: unsafe extern "system" fn(
+                    *mut core::ffi::c_void,
+                    *mut f32,
+                )
+                    -> windows_core::HRESULT,
+                pub SetTopInsetScale:
+                    unsafe extern "system" fn(*mut core::ffi::c_void, f32) -> windows_core::HRESULT,
+                pub SetInsets:
+                    unsafe extern "system" fn(*mut core::ffi::c_void, f32) -> windows_core::HRESULT,
+                pub SetInsetsWithValues: unsafe extern "system" fn(
+                    *mut core::ffi::c_void,
+                    f32,
+                    f32,
+                    f32,
+                    f32,
+                )
+                    -> windows_core::HRESULT,
+                pub SetInsetScales:
+                    unsafe extern "system" fn(*mut core::ffi::c_void, f32) -> windows_core::HRESULT,
+                pub SetInsetScalesWithValues: unsafe extern "system" fn(
+                    *mut core::ffi::c_void,
+                    f32,
+                    f32,
+                    f32,
+                    f32,
+                )
+                    -> windows_core::HRESULT,
             }
             windows_core::imp::define_interface!(
                 ICompositionObject,
@@ -51067,6 +51469,8 @@ pub mod Windows {
                 }
                 pub const CLSID_D2D1Blend: windows_core::GUID =
                     windows_core::GUID::from_u128(0x81c5b77b_13f8_4cdd_ad20_c890547ac65d);
+                pub const CLSID_D2D1Composite: windows_core::GUID =
+                    windows_core::GUID::from_u128(0x48fc9f51_f6ac_48f1_8b58_3b28ac46f76d);
                 pub const CLSID_D2D1CrossFade: windows_core::GUID =
                     windows_core::GUID::from_u128(0x12f575e8_4db1_485f_9a84_03a07dd3829f);
                 pub type D2D1_ANTIALIAS_MODE = i32;
@@ -54993,6 +55397,7 @@ pub mod Windows {
                         pub a: f32,
                     }
                     pub type D2D1_COMPOSITE_MODE = i32;
+                    pub const D2D1_COMPOSITE_MODE_DESTINATION_IN: D2D1_COMPOSITE_MODE = 3;
                     pub type D2D1_FIGURE_BEGIN = i32;
                     pub const D2D1_FIGURE_BEGIN_FILLED: D2D1_FIGURE_BEGIN = 0;
                     pub const D2D1_FIGURE_BEGIN_HOLLOW: D2D1_FIGURE_BEGIN = 1;

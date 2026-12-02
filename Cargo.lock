@@ -463,7 +463,12 @@ name = "luciddesk-window"
 version = "0.28.9"
 dependencies = [
  "luciddesk-core",
+ "luciddesk-winapi",
  "luciddesk-winapi-sys",
+ "windows-canvas",
+ "windows-core 0.100.0",
+ "windows-numerics 0.100.0",
+ "windows-version",
 ]
 
 [[package]]

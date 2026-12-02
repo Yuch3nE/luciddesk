@@ -1,4 +1,5 @@
 //! Display enumeration and application error reporting.
+pub mod composition;
 pub mod control_style;
 pub mod controls;
 mod monitors;
