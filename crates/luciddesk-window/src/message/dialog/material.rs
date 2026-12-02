@@ -12,6 +12,7 @@ fn set_window_attribute(hwnd: HWND, attribute: DWMWINDOWATTRIBUTE, value: u32) {
 }
 
 pub(super) fn configure_frame(hwnd: HWND, dark: bool) {
+    crate::composition::disable_window_transitions(hwnd);
     set_window_attribute(hwnd, DWMWA_NCRENDERING_POLICY, DWMNCRP_DISABLED as u32);
     set_window_attribute(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, u32::from(dark));
     set_window_attribute(hwnd, DWMWA_BORDER_COLOR, 0xffff_fffe);

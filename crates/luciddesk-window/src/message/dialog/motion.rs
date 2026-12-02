@@ -27,24 +27,32 @@ struct Fade {
     target_offset: i32,
     last_offset: i32,
     result: Option<isize>,
+    layered: bool,
 }
 
 #[derive(Default)]
-pub(super) struct DialogMotion(Cell<Option<Fade>>);
+pub(super) struct DialogMotion {
+    fade: Cell<Option<Fade>>,
+    preserve_backdrop: Cell<bool>,
+}
 
 impl DialogMotion {
+    pub(super) fn preserve_backdrop(&self) {
+        self.preserve_backdrop.set(true);
+    }
+
     pub(super) fn opacity(&self) -> u8 {
-        self.0.get().map_or(255, |fade| fade.opacity)
+        self.fade.get().map_or(255, |fade| fade.opacity)
     }
 
     pub(super) fn closing(&self) -> bool {
-        self.0.get().is_some_and(|fade| fade.result.is_some())
+        self.fade.get().is_some_and(|fade| fade.result.is_some())
     }
 
     pub(super) fn cancel_slide(&self) {
-        if let Some(mut fade) = self.0.get() {
+        if let Some(mut fade) = self.fade.get() {
             fade.anchor = None;
-            self.0.set(Some(fade));
+            self.fade.set(Some(fade));
         }
     }
 
@@ -64,8 +72,9 @@ impl DialogMotion {
         if !animations_enabled() || result.is_some() && unsafe { IsWindowVisible(hwnd) } == 0 {
             return false;
         }
-        let current = self.0.get();
-        let from = current.map_or(if result.is_some() { 255 } else { 0 }, |fade| fade.opacity);
+        let current = self.fade.get();
+        let layered = !self.preserve_backdrop.get();
+        let from = current.map_or(if result.is_some() || !layered { 255 } else { 0 }, |fade| fade.opacity);
         let duration = if result.is_some() {
             DISMISS_DURATION.mul_f32(f32::from(from) / 255.0)
         } else {
@@ -91,17 +100,21 @@ impl DialogMotion {
         };
         unsafe {
             if current.is_none() {
-                let style = GetWindowLongW(hwnd, GWL_EXSTYLE) as u32;
-                if style & WS_EX_LAYERED != 0 {
-                    return false;
-                }
-                SetWindowLongW(hwnd, GWL_EXSTYLE, (style | WS_EX_LAYERED) as i32);
-                if SetLayeredWindowAttributes(hwnd, 0, from, LWA_ALPHA) == 0 {
-                    restore_style(hwnd);
-                    return false;
+                if layered {
+                    let style = GetWindowLongW(hwnd, GWL_EXSTYLE) as u32;
+                    if style & WS_EX_LAYERED != 0 {
+                        return false;
+                    }
+                    SetWindowLongW(hwnd, GWL_EXSTYLE, (style | WS_EX_LAYERED) as i32);
+                    if SetLayeredWindowAttributes(hwnd, 0, from, LWA_ALPHA) == 0 {
+                        restore_style(hwnd);
+                        return false;
+                    }
                 }
                 if SetTimer(hwnd, TIMER, USER_TIMER_MINIMUM, None) == 0 {
-                    restore_style(hwnd);
+                    if layered {
+                        restore_style(hwnd);
+                    }
                     return false;
                 }
             }
@@ -123,7 +136,7 @@ impl DialogMotion {
         // Defer the animation clock until the first WM_TIMER tick so initial
         // window presentation (ShowWindow / WM_PAINT / RichEdit layout) and
         // layered backing redraws never consume reveal or dismiss frames.
-        self.0.set(Some(Fade {
+        self.fade.set(Some(Fade {
             started: None,
             duration,
             from,
@@ -133,8 +146,9 @@ impl DialogMotion {
             target_offset,
             last_offset: start_offset,
             result,
+            layered,
         }));
-        if result.is_some() && current.is_none() {
+        if layered && result.is_some() && current.is_none() {
             // Switching a visible window to layered rendering can replace its
             // backing bitmap. Populate it before the first fading frame.
             redraw_layered_backing(hwnd);
@@ -143,7 +157,7 @@ impl DialogMotion {
     }
 
     pub(super) fn tick(&self, hwnd: HWND) {
-        let Some(mut fade) = self.0.get() else {
+        let Some(mut fade) = self.fade.get() else {
             return;
         };
         let now = Instant::now();
@@ -157,7 +171,9 @@ impl DialogMotion {
                 fade.target_offset,
                 fade.result.is_some(),
             );
-            fade.opacity = opacity;
+            if fade.layered {
+                fade.opacity = opacity;
+            }
             unsafe {
                 if let Some((ax, ay)) = fade.anchor
                     && offset != fade.last_offset
@@ -173,13 +189,13 @@ impl DialogMotion {
                     );
                     fade.last_offset = offset;
                 }
-                if SetLayeredWindowAttributes(hwnd, 0, fade.opacity, LWA_ALPHA) != 0 {
-                    self.0.set(Some(fade));
+                if !fade.layered || SetLayeredWindowAttributes(hwnd, 0, fade.opacity, LWA_ALPHA) != 0 {
+                    self.fade.set(Some(fade));
                     return;
                 }
             }
         }
-        self.0.set(None);
+        self.fade.set(None);
         unsafe {
             KillTimer(hwnd, TIMER);
             if let Some(result) = fade.result {
@@ -198,8 +214,10 @@ impl DialogMotion {
                         SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
                     );
                 }
-                SetLayeredWindowAttributes(hwnd, 0, 255, LWA_ALPHA);
-                restore_style(hwnd);
+                if fade.layered {
+                    SetLayeredWindowAttributes(hwnd, 0, 255, LWA_ALPHA);
+                    restore_style(hwnd);
+                }
             }
         }
     }
@@ -312,6 +330,7 @@ mod tests {
     fn deferred_clock_starts_on_first_tick_so_initial_paint_never_skips_animation() {
         let created = Instant::now();
         let mut fade = Fade {
+            layered: true,
             started: None,
             duration: WINDOW_FADE_DURATION,
             from: 0,
