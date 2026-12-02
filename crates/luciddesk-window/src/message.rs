@@ -114,6 +114,12 @@ fn show_notice(owner: isize, title: &str, message: &str, kind: MessageKind, deta
     let _ = dialog::show(owner, &title, &message, kind, dialog::Buttons::Dismiss(details));
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct ConfirmDetail<'a> {
+    pub label: &'a str,
+    pub value: &'a str,
+}
+
 /// Confirmation dialogs deliberately focus Cancel; closing never accepts an operation.
 pub fn confirm_message(owner: isize, title: &str, message: &str, kind: MessageKind) -> bool {
     confirm(owner, title, message, kind, dialog::Buttons::Confirm)
@@ -122,6 +128,48 @@ pub fn confirm_message(owner: isize, title: &str, message: &str, kind: MessageKi
 /// Show a compact confirmation with Cancel and a button named for the action.
 pub fn confirm_action(owner: isize, title: &str, message: &str, kind: MessageKind, action: &str) -> bool {
     confirm(owner, title, message, kind, dialog::Buttons::Action(action))
+}
+
+/// Show a confirmation with structured key-value details inside a rounded card.
+pub fn confirm_details(
+    owner: isize,
+    title: &str,
+    intro: &str,
+    details: &[ConfirmDetail<'_>],
+    note: &str,
+    kind: MessageKind,
+    action: &str,
+) -> bool {
+    let owner = valid_owner(owner);
+    let title = normalized(title);
+    let intro = normalized(intro);
+    let note = normalized(note);
+    let rows: Vec<_> = details
+        .iter()
+        .map(|detail| (normalized(detail.label), normalized(detail.value)))
+        .collect();
+    let mut summary = String::new();
+    if !intro.is_empty() {
+        summary.push_str(&intro);
+    }
+    for (label, value) in &rows {
+        if !summary.is_empty() {
+            summary.push_str("\r\n\r\n");
+        }
+        summary.push_str(label);
+        summary.push_str("\r\n");
+        summary.push_str(value);
+    }
+    if !note.is_empty() {
+        if !summary.is_empty() {
+            summary.push_str("\r\n\r\n");
+        }
+        summary.push_str(&note);
+    }
+    let Some(_active) = Active::enter((owner, title.clone(), summary.clone(), kind)) else {
+        return false;
+    };
+    dialog::show_details(owner, &title, &intro, &rows, &note, &summary, kind, action)
 }
 
 fn confirm(owner: isize, title: &str, message: &str, kind: MessageKind, buttons: dialog::Buttons<'_>) -> bool {
