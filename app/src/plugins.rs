@@ -109,6 +109,11 @@ pub fn installed() -> Vec<Manifest> {
     snapshots().into_iter().map(|p| p.manifest).collect()
 }
 
+#[cfg(test)]
+pub(crate) fn discovery_started() -> bool {
+    HOST.with(|host| host.borrow().runtime.is_some())
+}
+
 pub fn snapshots() -> Vec<PluginInfo> {
     with_runtime(|runtime| Ok(runtime.installed()))
         .unwrap_or_else(|_| VIEW.with(|v| v.borrow().clone()))

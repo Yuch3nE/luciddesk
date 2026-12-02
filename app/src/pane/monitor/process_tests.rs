@@ -1,9 +1,205 @@
 use super::*;
 use std::time::{Duration, Instant};
 use windows_sys::Win32::{
-    Foundation::CloseHandle,
+    Foundation::{CloseHandle, WAIT_OBJECT_0, WAIT_TIMEOUT},
     System::{ProcessStatus::*, Threading::*},
 };
+
+fn test_config(s: &PaneApp) -> Config {
+    let mut panel = s.workspace.panels()[0].clone();
+    panel.set_monitor(true);
+    Config {
+        desktop_hidden: false,
+        panel,
+        options: s.workspace.pane_options(),
+        preferences: Preferences::default(),
+        language: "en-US".into(),
+        font: String::new(),
+        flags: [false; 4],
+        system_corners: interface_flags::SystemCorners::Round,
+        snap_gap: 0,
+    }
+}
+
+#[test]
+fn startup_monitor_intent_matches_existing_plugin_config_defaults() {
+    let directory = tempfile::tempdir().unwrap();
+    let host_config = directory.path().join("config.toml");
+    assert!(!startup_requested(&host_config).unwrap());
+
+    let plugin = directory.path().join("plugins").join(super::super::PLUGIN_ID);
+    std::fs::create_dir_all(&plugin).unwrap();
+    let path = plugin.join("config.toml");
+    for (source, enabled) in [
+        ("", false),
+        ("[window]\nx = 20\n", false),
+        ("[options]\ncompact = true\n", true),
+        ("[options]\nenabled = false\n", false),
+        ("[options]\nenabled = true\n", true),
+        ("options = { enabled = false }\n", false),
+        ("options.enabled = true\n", true),
+    ] {
+        std::fs::write(&path, source).unwrap();
+        assert_eq!(startup_requested(&host_config).unwrap(), enabled, "{source}");
+    }
+    for source in ["[options]\nenabled = 'yes'\n", "options = true\n", "[[options]]\nenabled = true\n"] {
+        std::fs::write(&path, source).unwrap();
+        assert!(startup_requested(&host_config).is_err(), "{source}");
+    }
+}
+
+#[test]
+fn disabling_monitor_clears_pending_startup_and_discards_its_launch_result() {
+    let state = Rc::new(RefCell::new(crate::pane::tests::test_state()));
+    let (sender, result) = mpsc::channel();
+    {
+        let mut s = state.borrow_mut();
+        s.monitors.startup_deadline = Some(Instant::now());
+        s.monitors.requested = Some(test_config(&s));
+        s.monitors.launch = Some(Launch {
+            result,
+            control: Default::default(),
+            worker: None,
+        });
+    }
+    desktop_visibility(&state, true).unwrap();
+    assert!(state.borrow().monitors.requested.as_ref().unwrap().desktop_hidden);
+    stop(&state);
+    assert!(state.borrow().monitors.startup_deadline().is_none());
+    assert!(state.borrow().monitors.requested.is_none());
+    assert!(state.borrow().monitors.launch.as_ref().unwrap().control.cancelled());
+    sender.send(Err("obsolete launch".into())).unwrap();
+    poll(&state).unwrap();
+    assert!(state.borrow().monitors.launch.is_none());
+    assert!(state.borrow().monitors.process.is_none());
+}
+
+#[test]
+fn cancelled_launch_failure_keeps_an_enable_requested_during_cleanup() {
+    let state = Rc::new(RefCell::new(crate::pane::tests::test_state()));
+    let (sender, result) = mpsc::channel();
+    let control = Arc::new(LaunchControl::default());
+    state.borrow_mut().monitors.launch = Some(Launch {
+        result,
+        control: Arc::clone(&control),
+        worker: None,
+    });
+    stop(&state);
+    let mut latest = test_config(&state.borrow());
+    latest.desktop_hidden = true;
+    configure_enabled(&state, latest.clone(), true).unwrap();
+    assert!(Arc::ptr_eq(
+        &state.borrow().monitors.launch.as_ref().unwrap().control,
+        &control,
+    ));
+    sender.send(Err("old launch failed after cancellation".into())).unwrap();
+    let mut s = state.borrow_mut();
+    let wake = s.wake.clone();
+    s.monitors.collect_launch(&wake).unwrap();
+    assert!(s.monitors.launch.is_none());
+    assert!(s.monitors.requested.as_ref() == Some(&latest));
+}
+
+#[test]
+fn completed_old_launch_is_drained_before_a_fresh_enable() {
+    let state = Rc::new(RefCell::new(crate::pane::tests::test_state()));
+    let (sender, result) = mpsc::channel();
+    let old = Arc::new(LaunchControl::default());
+    state.borrow_mut().monitors.launch = Some(Launch {
+        result,
+        control: Arc::clone(&old),
+        worker: None,
+    });
+    stop(&state);
+    sender.send(Err("finished obsolete launch".into())).unwrap();
+    let latest = test_config(&state.borrow());
+    configure_enabled(&state, latest.clone(), true).unwrap();
+    let manager = std::mem::take(&mut state.borrow_mut().monitors);
+    assert!(!Arc::ptr_eq(&manager.launch.as_ref().unwrap().control, &old));
+    assert!(manager.requested.as_ref() == Some(&latest));
+    manager.shutdown();
+}
+
+#[test]
+fn cancelled_launch_skips_process_creation() {
+    let state = crate::pane::tests::test_state();
+    let control = LaunchControl::default();
+    control.cancel();
+    assert!(open(test_config(&state), wake::Wake::default(), Some(&control)).unwrap().is_none());
+}
+
+fn renderer_for_test(config: Config, mode: &str) -> Process {
+    let mut child = Command::new(std::env::current_exe().unwrap())
+        .args(["pane::monitor::process::tests::shutdown_fixture_child", "--exact", "--ignored"])
+        .env("LUCIDDESK_SHUTDOWN_FIXTURE", mode)
+        .creation_flags(CREATE_NO_WINDOW)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    let job = own_renderer(&child).unwrap();
+    let input = child.stdin.take();
+    let (_, replies) = mpsc::channel();
+    Process {
+        child: Some(child),
+        job: Some(job),
+        input,
+        reader: None,
+        replies,
+        config,
+        hwnd: 0,
+        devices: Default::default(),
+    }
+}
+
+#[test]
+fn shutdown_reaps_a_renderer_returned_after_the_worker_is_cancelled() {
+    let config = test_config(&crate::pane::tests::test_state());
+    let (started, pid) = mpsc::channel();
+    let launch = Launch::spawn("test-monitor-launch", wake::Wake::default(), move |control, _| {
+        let process = renderer_for_test(config, "eof");
+        started.send(process.child.as_ref().unwrap().id()).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while !control.cancelled() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        assert!(control.cancelled());
+        Ok(Some(process))
+    }).unwrap();
+    let handle = unsafe { OpenProcess(PROCESS_SYNCHRONIZE, 0, pid.recv_timeout(Duration::from_secs(5)).unwrap()) };
+    assert!(!handle.is_null());
+    let handle = unsafe { OwnedHandle::from_raw_handle(handle) };
+    assert_eq!(unsafe { WaitForSingleObject(handle.as_raw_handle(), 0) }, WAIT_TIMEOUT);
+    let mut manager = Manager { launch: Some(launch), ..Default::default() };
+    manager.begin_shutdown();
+    assert!(manager.launch.is_some());
+    manager.shutdown();
+    assert_eq!(unsafe { WaitForSingleObject(handle.as_raw_handle(), 0) }, WAIT_OBJECT_0);
+}
+
+#[test]
+fn shutdown_releases_a_blocked_initial_write_by_closing_the_job() {
+    let config = test_config(&crate::pane::tests::test_state());
+    let (writing, pid) = mpsc::channel();
+    let launch = Launch::spawn("test-monitor-writer", wake::Wake::default(), move |control, _| {
+        // This child stays alive without reading the pipe.
+        let mut process = renderer_for_test(config, "hung");
+        assert!(control.set_writer(&mut process.job));
+        writing.send(process.child.as_ref().unwrap().id()).unwrap();
+        let payload = vec![0; 1024 * 1024];
+        let written = process.input.as_mut().unwrap().write_all(&payload);
+        process.job = control.writing_to.lock().unwrap().take();
+        assert!(written.is_err());
+        Ok(Some(process))
+    }).unwrap();
+    let handle = unsafe { OpenProcess(PROCESS_SYNCHRONIZE, 0, pid.recv_timeout(Duration::from_secs(5)).unwrap()) };
+    assert!(!handle.is_null());
+    let handle = unsafe { OwnedHandle::from_raw_handle(handle) };
+    let manager = Manager { launch: Some(launch), ..Default::default() };
+    manager.shutdown();
+    assert_eq!(unsafe { WaitForSingleObject(handle.as_raw_handle(), 0) }, WAIT_OBJECT_0);
+}
 
 #[test]
 fn renderer_shutdown_waits_for_termination() {
@@ -417,24 +613,23 @@ fn shutdown_fixture_child() {
 
 #[test]
 fn renderer_cleanup_is_async_and_bounds_hung_children() {
+    let config = test_config(&crate::pane::tests::test_state());
+    let wake = wake::Wake::default();
     for mode in ["eof", "hung"] {
-        let mut child = Command::new(std::env::current_exe().unwrap())
-            .args(["pane::monitor::process::tests::shutdown_fixture_child", "--exact", "--ignored"])
-            .env("LUCIDDESK_SHUTDOWN_FIXTURE", mode)
-            .creation_flags(CREATE_NO_WINDOW).stdin(Stdio::piped())
-            .stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap();
-        let job = own_renderer(&child).unwrap();
-        let handle = unsafe { OpenProcess(PROCESS_SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, 0, child.id()) };
+        let process = renderer_for_test(config.clone(), mode);
+        let pid = process.child.as_ref().unwrap().id();
+        let handle = unsafe { OpenProcess(PROCESS_SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) };
         assert!(!handle.is_null());
-        child.stdin.take();
+        let handle = unsafe { OwnedHandle::from_raw_handle(handle) };
+        let mut manager = Manager { process: Some(process), ..Default::default() };
         let started = Instant::now();
-        let worker = reap(child, Some(job), None, Duration::from_millis(500)).unwrap();
+        manager.stop(&wake).unwrap();
         assert!(started.elapsed() < Duration::from_millis(250), "UI thread must not wait for child exit");
-        assert_eq!(unsafe { WaitForSingleObject(handle, 3000) }, 0, "owned renderer must not survive timeout");
+        manager.shutdown();
+        assert_eq!(unsafe { WaitForSingleObject(handle.as_raw_handle(), 0) }, WAIT_OBJECT_0);
         let mut code = 0;
-        unsafe { assert_ne!(GetExitCodeProcess(handle, &raw mut code), 0); CloseHandle(handle); }
+        unsafe { assert_ne!(GetExitCodeProcess(handle.as_raw_handle(), &raw mut code), 0); }
         if mode == "eof" { assert_eq!(code, 0, "normal EOF must remain graceful"); }
         else { assert_ne!(code, 0, "hung renderer must be stopped"); }
-        worker.join().unwrap();
     }
 }

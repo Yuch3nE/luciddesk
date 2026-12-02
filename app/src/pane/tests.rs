@@ -294,6 +294,16 @@ fn retired_minimized_pane_waits_for_a_drawable_restore() {
 }
 
 #[test]
+fn ordinary_panel_creation_keeps_plugin_discovery_lazy() {
+    let _sta = crate::pane::test_support::apartment();
+    let state = Rc::new(RefCell::new(test_state()));
+    assert!(!crate::plugins::discovery_started());
+    create_view(&state, PanelId::new(1)).unwrap();
+    assert_eq!(state.borrow().views.len(), 1);
+    assert!(!crate::plugins::discovery_started());
+}
+
+#[test]
 fn all_pane_types_fade_and_close_after_the_transition() {
     use windows_sys::Win32::UI::WindowsAndMessaging::*;
     let _sta = crate::pane::test_support::apartment();

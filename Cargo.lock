@@ -311,6 +311,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tempfile",
+ "toml_edit",
  "unic-langid",
  "windows-animation",
  "windows-canvas",

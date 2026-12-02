@@ -372,6 +372,7 @@ fn next_work(s: &PaneApp, reveal: &show_hotkey::Registration) -> Option<u32> {
         .chain(reconnect)
         .chain(hybrid::rename_transaction::recovery_deadline(s))
         .chain(runtime.and_then(|r| r.layouts.deadline()))
+        .chain(s.monitors.startup_deadline())
         .chain(recovery::deadline(s))
         .chain(reveal.retry_deadline())
         .min()
@@ -388,7 +389,7 @@ pub(super) fn reload(state: &Rc<RefCell<PaneApp>>) -> Result<(), String> {
     }
     load_log_level(&state.borrow().store)?;
     let children = std::mem::take(&mut state.borrow_mut().monitors);
-    drop(children);
+    children.shutdown();
     crate::plugins::initialize(&state.borrow().store)?;
     let (session, observer, registrations, views, layout) = {
         let mut s = state.borrow_mut();
@@ -594,6 +595,9 @@ pub(super) fn supervisor(state: &Rc<RefCell<PaneApp>>) -> Result<windows_window:
                     let managed = state.borrow().runtime.is_some();
                     if managed && let Err(error) = maintain(&state, false) {
                         luciddesk_diagnostics::log(luciddesk_diagnostics::Level::Error, "pane.runtime", &format!("Runtime recovery: {error}"));
+                    }
+                    if let Err(error) = monitor::process::start_when_due(&state) {
+                        luciddesk_diagnostics::log(luciddesk_diagnostics::Level::Error, "monitor.process", &error);
                     }
                     let s = state.borrow();
                     reveal_hotkey.update(raw as isize, show_hotkey::enabled(&s.store).then(|| show_hotkey::settings(&s.store)));

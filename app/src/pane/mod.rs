@@ -448,28 +448,16 @@ fn create_model(state: &PaneApp, id: PanelId) -> Result<GroupModel, String> {
 }
 
 fn create_view(state: &Rc<RefCell<PaneApp>>, id: PanelId) -> Result<(), String> {
-    if !state.borrow().workspace.tab_visible(id) {
-        return Ok(());
-    }
-    if !monitor::available()
-        && state
-            .borrow()
-            .workspace
-            .panel(id)
-            .is_some_and(Panel::is_monitor)
+    let (is_monitor, monitor_child) = {
+        let s = state.borrow();
+        if !s.workspace.tab_visible(id) {
+            return Ok(());
+        }
+        (s.workspace.panel(id).is_some_and(Panel::is_monitor), s.monitor_child)
+    };
+    if is_monitor
+        && (!monitor_child || !monitor::available() || !monitor::Preferences::load()?.enabled)
     {
-        return Ok(());
-    }
-    if state
-        .borrow()
-        .workspace
-        .panel(id)
-        .is_some_and(Panel::is_monitor)
-        && !monitor::Preferences::load()?.enabled
-    {
-        return Ok(());
-    }
-    if !state.borrow().monitor_child && state.borrow().workspace.panel(id).is_some_and(Panel::is_monitor) {
         return Ok(());
     }
     folder::ensure(&mut state.borrow_mut(), id)?;

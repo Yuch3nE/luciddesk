@@ -8,6 +8,8 @@ use std::io::{BufRead, BufReader, Write};
 use std::os::windows::process::CommandExt;
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 use std::process::{Child, ChildStdin, Command, Stdio};
+use std::sync::{Mutex, atomic::{AtomicBool, Ordering}};
+use std::time::{Duration, Instant};
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
@@ -180,17 +182,34 @@ struct Process {
     hwnd: isize,
     devices: Inventory,
 }
+impl Process {
+    fn configure(&mut self, config: Config) -> Result<(), String> {
+        if self.config != config {
+            let input = self.input.as_mut().ok_or("Monitor input closed")?;
+            write_json(input, &Update::Configure(Box::new(config.clone())))?;
+            self.config = config;
+        }
+        Ok(())
+    }
+
+    fn desktop_visibility(&mut self, hidden: bool) -> Result<(), String> {
+        if self.config.desktop_hidden != hidden {
+            let input = self.input.as_mut().ok_or("Monitor input closed")?;
+            write_json(input, &Update::DesktopVisibility(hidden))?;
+            self.config.desktop_hidden = hidden;
+        }
+        Ok(())
+    }
+}
 impl Drop for Process {
     fn drop(&mut self) {
-        // EOF requests ordinary teardown, but waiting never blocks the UI.
         self.input.take();
-        if let Some(child) = self.child.take() {
-            let job = self.job.take();
-            let reader = self.reader.take();
-            if let Err(error) = reap(child, job, reader, std::time::Duration::from_secs(2)) {
-                luciddesk_diagnostics::emit!(luciddesk_diagnostics::Level::Error,
-                    "monitor.process", "Start cleanup thread: {error}");
-            }
+        if let Some(mut child) = self.child.take() {
+            finish_renderer(&mut child, self.job.take(), Duration::from_secs(2));
+        }
+        // A blocked decoder must not extend the renderer shutdown deadline.
+        if let Some(reader) = self.reader.take() && reader.is_finished() {
+            let _ = reader.join();
         }
     }
 }
@@ -213,18 +232,7 @@ fn own_renderer(child: &Child) -> Result<OwnedHandle, String> {
     }
 }
 
-fn reap(mut child: Child, job: Option<OwnedHandle>, reader: Option<std::thread::JoinHandle<()>>,
-    grace: std::time::Duration) -> std::io::Result<std::thread::JoinHandle<()>> {
-    std::thread::Builder::new().name("monitor-cleanup".into()).spawn(move || {
-        finish_renderer(&mut child, job, grace);
-        if let Some(reader) = reader {
-            // A broken pipe or blocked decoder must not extend the deadline.
-            if reader.is_finished() { let _ = reader.join(); }
-        }
-    })
-}
-
-fn finish_renderer(child: &mut Child, job: Option<OwnedHandle>, grace: std::time::Duration) {
+fn finish_renderer(child: &mut Child, job: Option<OwnedHandle>, grace: Duration) {
     use windows_sys::Win32::{Foundation::WAIT_OBJECT_0, System::Threading::WaitForSingleObject};
     let handle = child.as_raw_handle();
     if unsafe { WaitForSingleObject(handle, grace.as_millis() as u32) } == WAIT_OBJECT_0 {
@@ -244,10 +252,55 @@ fn finish_renderer(child: &mut Child, job: Option<OwnedHandle>, grace: std::time
 }
 #[derive(Default)]
 pub(in crate::pane) struct Manager {
+    startup_deadline: Option<Instant>,
+    launch: Option<Launch>,
     process: Option<Process>,
+    requested: Option<Config>,
 }
+
+struct Launch {
+    result: mpsc::Receiver<Result<Option<Process>, String>>,
+    control: Arc<LaunchControl>,
+    worker: Option<std::thread::JoinHandle<()>>,
+}
+
+#[derive(Default)]
+struct LaunchControl {
+    cancelled: AtomicBool,
+    writing_to: Mutex<Option<OwnedHandle>>,
+}
+
+impl LaunchControl {
+    fn cancelled(&self) -> bool {
+        self.cancelled.load(Ordering::Acquire)
+    }
+
+    fn cancel(&self) {
+        self.cancelled.store(true, Ordering::Release);
+        // A child that has not consumed its startup configuration can keep
+        // the launch worker blocked in a pipe write. End that owned job so
+        // shutdown can join the worker before returning.
+        let job = self.writing_to.lock().unwrap().take();
+        drop(job);
+    }
+
+    fn set_writer(&self, job: &mut Option<OwnedHandle>) -> bool {
+        let mut guard = self.writing_to.lock().unwrap();
+        if self.cancelled() {
+            return false;
+        }
+        *guard = job.take();
+        true
+    }
+}
+
 impl Manager {
     pub(in crate::pane) fn begin_shutdown(&mut self) {
+        self.startup_deadline = None;
+        self.requested = None;
+        if let Some(launch) = &self.launch {
+            launch.cancel();
+        }
         if let Some(process) = &mut self.process {
             process.input.take();
         }
@@ -255,11 +308,13 @@ impl Manager {
 
     pub(in crate::pane) fn shutdown(mut self) {
         self.begin_shutdown();
-        if let Some(mut process) = self.process.take() {
-            if let Some(mut child) = process.child.take() {
-                finish_renderer(&mut child, process.job.take(), std::time::Duration::from_secs(2));
+        if let Some(mut launch) = self.launch.take() {
+            launch.join();
+            if let Ok(Ok(process)) = launch.result.try_recv() {
+                drop(process);
             }
         }
+        drop(self.process.take());
     }
 
     pub(in crate::pane) fn windows(&self) -> Vec<windows_sys::Win32::Foundation::HWND> {
@@ -268,6 +323,70 @@ impl Manager {
             .filter(|p| p.hwnd != 0)
             .map(|p| p.hwnd as _)
             .collect()
+    }
+
+    pub(in crate::pane) fn startup_deadline(&self) -> Option<Instant> {
+        self.startup_deadline
+    }
+
+    fn collect_launch(&mut self, wake: &wake::Wake) -> Result<(), String> {
+        let Some(launch) = self.launch.as_ref() else { return Ok(()); };
+        let result = match launch.result.try_recv() {
+            Ok(result) => result,
+            Err(mpsc::TryRecvError::Empty) => return Ok(()),
+            Err(mpsc::TryRecvError::Disconnected) => Err("Monitor launch worker disconnected".into()),
+        };
+        let mut launch = self.launch.take().unwrap();
+        launch.join();
+        if launch.control.cancelled() {
+            if let Ok(Some(process)) = result {
+                self.launch = Some(Launch::retire(process, wake.clone())?);
+            }
+            return Ok(());
+        }
+        let Some(mut process) = result.inspect_err(|_| self.requested = None)? else {
+            return Ok(());
+        };
+        if let Some(mut config) = self.requested.take() {
+            let hidden = std::mem::replace(&mut config.desktop_hidden, process.config.desktop_hidden);
+            let applied = if process.config == config {
+                process.desktop_visibility(hidden)
+            } else {
+                config.desktop_hidden = hidden;
+                process.configure(config)
+            };
+            if let Err(error) = applied {
+                // Keep ownership while the failed renderer releases its image.
+                self.launch = Some(Launch::retire(process, wake.clone())?);
+                return Err(error);
+            }
+            self.process = Some(process);
+        } else {
+            self.launch = Some(Launch::retire(process, wake.clone())?);
+        }
+        Ok(())
+    }
+
+    fn poll_launch(&mut self, wake: &wake::Wake) -> Result<(), String> {
+        self.collect_launch(wake)?;
+        if self.launch.is_none() && self.process.is_none() && let Some(config) = self.requested.take() {
+            self.start_launch(config, wake.clone())?;
+        }
+        Ok(())
+    }
+
+    fn start_launch(&mut self, config: Config, wake: wake::Wake) -> Result<(), String> {
+        self.launch = Some(Launch::start(config.clone(), wake)?);
+        self.requested = Some(config);
+        Ok(())
+    }
+
+    fn stop(&mut self, wake: &wake::Wake) -> Result<(), String> {
+        self.begin_shutdown();
+        if let Some(process) = self.process.take() {
+            self.launch = Some(Launch::retire(process, wake.clone())?);
+        }
+        Ok(())
     }
     fn publish_inventory(&self) {
         let devices = self
@@ -281,7 +400,61 @@ impl Manager {
         );
     }
 }
-fn open(state: &Rc<RefCell<PaneApp>>, config: Config) -> Result<(), String> {
+
+impl Launch {
+    fn start(config: Config, wake: wake::Wake) -> Result<Self, String> {
+        Self::spawn("monitor-launch", wake, move |cancelled, wake| {
+            open(config, wake, Some(cancelled))
+        })
+    }
+
+    fn retire(process: Process, wake: wake::Wake) -> Result<Self, String> {
+        Self::spawn("monitor-cleanup", wake, move |_, _| {
+            drop(process);
+            Ok(None)
+        })
+    }
+
+    fn spawn(
+        name: &str,
+        wake: wake::Wake,
+        work: impl FnOnce(&LaunchControl, wake::Wake) -> Result<Option<Process>, String> + Send + 'static,
+    ) -> Result<Self, String> {
+        let (sender, result) = mpsc::channel();
+        let control = Arc::new(LaunchControl::default());
+        let worker_control = Arc::clone(&control);
+        let worker = std::thread::Builder::new().name(name.into()).spawn(move || {
+            let _exit = wake.on_drop();
+            let sender = sender;
+            let _ = sender.send(work(&worker_control, wake));
+        }).map_err(|error| format!("Start {name} worker: {error}"))?;
+        Ok(Self { result, control, worker: Some(worker) })
+    }
+
+    fn cancel(&self) {
+        self.control.cancel();
+    }
+
+    fn join(&mut self) {
+        if let Some(worker) = self.worker.take() && worker.join().is_err() {
+            luciddesk_diagnostics::emit!(luciddesk_diagnostics::Level::Error,
+                "monitor.process", "Monitor worker panicked");
+        }
+    }
+}
+
+impl Drop for Launch {
+    fn drop(&mut self) {
+        self.cancel();
+        self.join();
+    }
+}
+
+fn open(
+    config: Config,
+    wake: wake::Wake,
+    control: Option<&LaunchControl>,
+) -> Result<Option<Process>, String> {
     let executable = std::env::current_exe().map_err(|e| e.to_string())?;
     #[cfg(test)]
     let executable = executable
@@ -290,6 +463,9 @@ fn open(state: &Rc<RefCell<PaneApp>>, config: Config) -> Result<(), String> {
         .parent()
         .unwrap()
         .join("luciddesk.exe");
+    if control.is_some_and(LaunchControl::cancelled) {
+        return Ok(None);
+    }
     let mut child = Command::new(executable)
         .arg("--monitor-child")
         .creation_flags(windows_sys::Win32::System::Threading::CREATE_NO_WINDOW)
@@ -301,14 +477,13 @@ fn open(state: &Rc<RefCell<PaneApp>>, config: Config) -> Result<(), String> {
     let job = match own_renderer(&child) {
         Ok(job) => job,
         Err(error) => {
-            let _ = child.kill();
+            finish_renderer(&mut child, None, Duration::ZERO);
             return Err(format!("Track monitor process: {error}"));
         }
     };
     let input = child.stdin.take().unwrap();
     let output = child.stdout.take().unwrap();
     let (sender, replies) = mpsc::channel();
-    let wake = state.borrow().wake.clone();
     let reader = std::thread::spawn(move || {
         let _exit = wake.on_drop();
         let sender = sender;
@@ -340,34 +515,132 @@ fn open(state: &Rc<RefCell<PaneApp>>, config: Config) -> Result<(), String> {
         hwnd: 0,
         devices: Default::default(),
     };
-    write_json(process.input.as_mut().unwrap(), &process.config)?;
-    state.borrow_mut().monitors.process = Some(process);
+    if control.is_some_and(|control| !control.set_writer(&mut process.job)) {
+        return Ok(None);
+    }
+    let written = write_json(process.input.as_mut().unwrap(), &process.config);
+    if let Some(control) = control {
+        process.job = control.writing_to.lock().unwrap().take();
+        if control.cancelled() {
+            return Ok(None);
+        }
+    }
+    written?;
+    Ok(Some(process))
+}
+
+fn startup_requested(config_path: &Path) -> Result<bool, String> {
+    let path = config_path.with_file_name("plugins").join(super::PLUGIN_ID).join("config.toml");
+    let source = match std::fs::read_to_string(&path) {
+        Ok(source) => source,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(false),
+        Err(error) => return Err(format!("{}: {error}", path.display())),
+    };
+    let config = source
+        .parse::<toml_edit::DocumentMut>()
+        .map_err(|error| format!("{}: {error}", path.display()))?;
+    // Match the defaults of the plugin's Config and Preferences.
+    let Some(options) = config.get("options") else {
+        return Ok(false);
+    };
+    let options = options
+        .as_table_like()
+        .ok_or_else(|| format!("{}: options must be a TOML table", path.display()))?;
+    let Some(enabled) = options.get("enabled") else {
+        return Ok(true);
+    };
+    enabled
+        .as_bool()
+        .ok_or_else(|| format!("{}: options.enabled must be a boolean", path.display()))
+}
+
+pub(in crate::pane) fn schedule_startup(s: &mut PaneApp) -> Result<(), String> {
+    if crate::plugins::enabled(super::PLUGIN_ID)
+        && let Some(config_path) = s.store.config_path()
+        && startup_requested(&config_path)?
+    {
+        s.monitors.startup_deadline = Some(Instant::now() + Duration::from_millis(1500));
+    }
     Ok(())
 }
+
+pub(in crate::pane) fn start_when_due(state: &Rc<RefCell<PaneApp>>) -> Result<(), String> {
+    {
+        let mut s = state.borrow_mut();
+        let Some(deadline) = s.monitors.startup_deadline else { return Ok(()); };
+        let now = Instant::now();
+        if now < deadline {
+            let desktop_visible = s.views.iter().any(|view| {
+                s.workspace.panel(view.id).is_some_and(Panel::supports_tabs)
+                    && unsafe {
+                        let hwnd = view.window.hwnd().cast();
+                        IsWindowVisible(hwnd) != 0 && IsIconic(hwnd) == 0
+                    }
+            });
+            if desktop_visible {
+                // Let the message loop present the just-created desktop pane first.
+                s.monitors.startup_deadline = Some(deadline.min(now + Duration::from_millis(25)));
+            }
+            return Ok(());
+        }
+        s.monitors.startup_deadline = None;
+    }
+    configure_inner(state, true)
+}
+
+pub(in crate::pane) fn stop(state: &Rc<RefCell<PaneApp>>) {
+    let mut s = state.borrow_mut();
+    let wake = s.wake.clone();
+    if let Err(error) = s.monitors.stop(&wake) {
+        luciddesk_diagnostics::log(luciddesk_diagnostics::Level::Error, "monitor.process", &error);
+    }
+}
+
 pub(in crate::pane) fn configure(state: &Rc<RefCell<PaneApp>>) -> Result<(), String> {
-    let config = if super::available() {
+    configure_inner(state, false)
+}
+
+fn configure_inner(state: &Rc<RefCell<PaneApp>>, background_launch: bool) -> Result<(), String> {
+    let available = super::available();
+    let config = if available {
         Some(Config::capture(&state.borrow())?)
     } else {
         None
     };
     if config.as_ref().is_none_or(|c| !c.preferences.enabled) {
-        let process = state.borrow_mut().monitors.process.take();
-        drop(process);
-        if super::available() {
+        stop(state);
+        if available {
             state.borrow().monitors.publish_inventory();
         }
         return Ok(());
     }
-    let config = config.unwrap();
-    if state.borrow().monitors.process.is_none() {
-        return open(state, config);
-    }
+    configure_enabled(state, config.unwrap(), background_launch)
+}
+
+fn configure_enabled(
+    state: &Rc<RefCell<PaneApp>>,
+    config: Config,
+    background_launch: bool,
+) -> Result<(), String> {
     let mut s = state.borrow_mut();
-    let process = s.monitors.process.as_mut().unwrap();
-    if process.config != config {
-        let input = process.input.as_mut().ok_or("Monitor input closed")?;
-        write_json(input, &Update::Configure(Box::new(config.clone())))?;
-        process.config = config;
+    let wake = s.wake.clone();
+    s.monitors.startup_deadline = None;
+    if let Err(error) = s.monitors.collect_launch(&wake) {
+        // A fresh enable request may retry a previously failed startup.
+        luciddesk_diagnostics::log(luciddesk_diagnostics::Level::Error, "monitor.process", &error);
+    }
+    if let Some(process) = &mut s.monitors.process {
+        return process.configure(config);
+    }
+    if s.monitors.launch.is_some() {
+        s.monitors.requested = Some(config);
+    } else if background_launch {
+        s.monitors.start_launch(config, wake)?;
+    } else {
+        s.monitors.requested = None;
+        drop(s);
+        let process = open(config, wake, None)?;
+        state.borrow_mut().monitors.process = process;
     }
     Ok(())
 }
@@ -375,17 +648,21 @@ pub(in crate::pane) fn configure(state: &Rc<RefCell<PaneApp>>) -> Result<(), Str
 /// Do not query plugins, launch processes or reconfigure monitoring backends.
 pub(in crate::pane) fn desktop_visibility(state: &Rc<RefCell<PaneApp>>, hidden: bool) -> Result<(), String> {
     let mut s = state.borrow_mut();
-    if let Some(process) = s.monitors.process.as_mut()
-        && process.config.desktop_hidden != hidden
-    {
-        write_json(process.input.as_mut().ok_or("Monitor input closed")?, &Update::DesktopVisibility(hidden))?;
-        process.config.desktop_hidden = hidden;
+    if let Some(config) = &mut s.monitors.requested {
+        config.desktop_hidden = hidden;
+    }
+    if let Some(process) = s.monitors.process.as_mut() {
+        process.desktop_visibility(hidden)?;
     }
     Ok(())
 }
 pub(in crate::pane) fn poll(state: &Rc<RefCell<PaneApp>>) -> Result<(), String> {
-    if state.borrow().monitor_child || state.borrow().monitors.process.is_none() {
-        return Ok(());
+    {
+        let mut s = state.borrow_mut();
+        if s.monitor_child { return Ok(()); }
+        let wake = s.wake.clone();
+        s.monitors.poll_launch(&wake)?;
+        if s.monitors.process.is_none() { return Ok(()); }
     }
     let mut show_settings = false;
     let mut settings_changed = false;
@@ -399,7 +676,11 @@ pub(in crate::pane) fn poll(state: &Rc<RefCell<PaneApp>>) -> Result<(), String> 
                     s.monitors.process.as_mut().unwrap().devices = devices;
                     s.monitors.publish_inventory();
                 }
-                Ok(Reply::Ready(hwnd)) => s.monitors.process.as_mut().unwrap().hwnd = hwnd,
+                Ok(Reply::Ready(hwnd)) => {
+                    s.monitors.process.as_mut().unwrap().hwnd = hwnd;
+                    luciddesk_diagnostics::emit!(luciddesk_diagnostics::Level::Info,
+                        "monitor.process", "renderer ready");
+                }
                 Ok(Reply::Settings) => show_settings = true,
                 Ok(Reply::Panel(panel)) => {
                     crate::plugins::request(
@@ -433,8 +714,7 @@ pub(in crate::pane) fn poll(state: &Rc<RefCell<PaneApp>>) -> Result<(), String> 
         }
     }
     if closed {
-        let process = state.borrow_mut().monitors.process.take();
-        drop(process);
+        stop(state);
         let mut preferences = Preferences::load()?;
         preferences.enabled = false;
         preferences.save()?;

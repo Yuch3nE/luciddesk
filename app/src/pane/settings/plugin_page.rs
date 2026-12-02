@@ -50,8 +50,7 @@ pub(in crate::pane) fn set_enabled(
     if id == monitor::PLUGIN_ID && !enabled {
         // Closing stdin lets children release their windows and sampling normally.
         // Drop outside the application borrow; child exit can deliver window messages.
-        let children = std::mem::take(&mut state.borrow_mut().monitors);
-        drop(children);
+        monitor::process::stop(state);
     }
     let result = crate::plugins::set_enabled(id, enabled).and_then(|()| {
         if id == monitor::PLUGIN_ID && enabled {

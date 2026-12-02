@@ -220,7 +220,6 @@ pub fn run(path: &Path, title: Option<String>) -> Result<(), String> {
     for id in ids {
         create_view(&state, id)?;
     }
-    monitor::process::configure(&state)?;
     let tray_state = Rc::downgrade(&state);
     let appearance_state = Rc::downgrade(&state);
     let tray = crate::tray::Tray::new(
@@ -301,6 +300,9 @@ pub fn run(path: &Path, title: Option<String>) -> Result<(), String> {
     // Start the background snapshot while the rest of startup finishes. The
     // initial supervisor Wake also drains a result sent before it could bind.
     runtime::reconnect(&state);
+    if let Err(error) = monitor::process::schedule_startup(&mut state.borrow_mut()) {
+        luciddesk_diagnostics::log(luciddesk_diagnostics::Level::Error, "monitor.process", &error);
+    }
     {
         let mut s = state.borrow_mut();
         // Folder and search windows can adjust their physical bounds after creation.
