@@ -10,7 +10,7 @@ fn copy_database(source: &Connection, target: &mut Connection) -> Result<(), Sto
 
 fn copy_restored_database(source: &Connection, target: &mut Connection) -> Result<(), StoreError> {
     let journal: String = target.pragma_query_value(None, "journal_mode", |row| row.get(0))?;
-    if journal != "wal" {
+    if !journal.eq_ignore_ascii_case("wal") {
         return copy_database(source, target);
     }
     let source_size: i64 = source.pragma_query_value(None, "page_size", |row| row.get(0))?;
@@ -19,13 +19,18 @@ fn copy_restored_database(source: &Connection, target: &mut Connection) -> Resul
         return copy_database(source, target);
     }
 
-    // SQLite cannot change the page size of a WAL database during a restore.
-    // Convert the staged copy while keeping the live database open in WAL mode.
-    let staging = tempfile::NamedTempFile::new()
+    // VACUUM cannot resize an in-memory database. Stage beside the live database
+    // so the snapshot and its journal stay in the workspace directory.
+    let directory = target
+        .path()
+        .and_then(|path| Path::new(path).parent())
+        .ok_or_else(|| StoreError::InvalidData("无法确定工作区数据库目录。".into()))?;
+    let staging = tempfile::NamedTempFile::new_in(directory)
         .map_err(|e| StoreError::InvalidData(e.to_string()))?;
     let mut resized = Connection::open(staging.path())?;
     copy_database(source, &mut resized)?;
     resized.pragma_update(None, "journal_mode", "DELETE")?;
+    resized.pragma_update(None, "temp_store", "MEMORY")?;
     resized.pragma_update(None, "page_size", target_size)?;
     resized.execute_batch("VACUUM")?;
     copy_database(&resized, target)
@@ -223,6 +228,31 @@ mod tests {
         let mut live = WorkspaceStore::open_in_memory().unwrap();
         assert!(WorkspaceStore::read_backup(&backup).is_err());
         assert!(live.restore_backup(&backup).is_err());
+    }
+
+    #[test]
+    fn backups_without_workspace_tables_are_rejected() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut live = WorkspaceStore::open_in_memory().unwrap();
+        live.save_preference("sentinel", "keep").unwrap();
+        for version in [0, schema::VERSION] {
+            let backup = dir.path().join(format!("empty-{version}.db"));
+            {
+                let db = Connection::open(&backup).unwrap();
+                db.pragma_update(None, "user_version", version).unwrap();
+            }
+            let before = std::fs::read(&backup).unwrap();
+            assert!(matches!(
+                WorkspaceStore::read_backup(&backup),
+                Err(StoreError::InvalidData(_)),
+            ));
+            assert!(matches!(
+                live.restore_backup(&backup),
+                Err(StoreError::InvalidData(_)),
+            ));
+            assert_eq!(std::fs::read(&backup).unwrap(), before);
+            assert_eq!(live.preference("sentinel").unwrap().as_deref(), Some("keep"));
+        }
     }
 
 }

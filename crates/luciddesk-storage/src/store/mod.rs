@@ -566,6 +566,9 @@ fn initialize_schema(connection: &Connection, check: SchemaCheck) -> Result<(), 
     if has_tables {
         return schema::validate_and_upgrade(connection);
     }
+    if check == SchemaCheck::Full {
+        return Err(StoreError::InvalidData("备份数据库缺少工作区表。".into()));
+    }
     let transaction = connection.unchecked_transaction()?;
     transaction.execute_batch(schema::SCHEMA)?;
     transaction.execute_batch(folder_view::SCHEMA)?;
