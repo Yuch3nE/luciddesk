@@ -17,19 +17,14 @@ pub(super) fn report_close_errors(errors: Vec<String>, report: impl FnOnce(&str)
 pub(super) fn start_login_operation(
     controller: &mut crate::startup::Controller,
     hwnd: windows_sys::Win32::Foundation::HWND,
-    enabled: Option<bool>,
+    request: crate::startup::Request,
 ) -> Result<(), String> {
-    if controller.busy() {
-        return Ok(());
-    }
-    if unsafe { SetTimer(hwnd, STARTUP_TIMER, 150, None) } == 0 {
+    let was_busy = controller.busy();
+    if !was_busy && unsafe { SetTimer(hwnd, STARTUP_TIMER, 150, None) } == 0 {
         return Err(std::io::Error::last_os_error().to_string());
     }
-    let result = match enabled {
-        Some(enabled) => controller.set_enabled(enabled),
-        None => controller.refresh(),
-    };
-    if result.is_err() {
+    let result = controller.start(request);
+    if !was_busy && result.is_err() {
         unsafe {
             KillTimer(hwnd, STARTUP_TIMER);
         }

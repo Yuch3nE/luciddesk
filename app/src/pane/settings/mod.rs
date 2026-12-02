@@ -28,6 +28,7 @@ const SELECT_PLUGIN: u32 = WM_APP + 97;
 const SELECT_SETTING: u32 = WM_APP + 98;
 const CLASSIFICATION_KEY: u32 = WM_APP + 99;
 const REFRESH_SNAPSHOT: u32 = WM_APP + 100;
+const REFRESH_STARTUP: u32 = WM_APP + 105;
 #[cfg(test)]
 const INSPECT_STARTUP: u32 = WM_APP + 198;
 #[cfg(test)]
@@ -76,6 +77,9 @@ enum Action {
     PluginPage(String),
     PluginAction(String, serde_json::Value),
     Startup(bool),
+    StartupTransfer,
+    RefreshStartup,
+    ApplyStartupTransfer(crate::startup::Transfer),
     CliEnabled(bool),
     CopySkillPrompt,
     LogLevel(luciddesk_diagnostics::Level),

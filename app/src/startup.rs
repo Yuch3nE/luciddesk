@@ -1,8 +1,17 @@
 //! Current-user login startup; MSIX uses StartupTask, ordinary builds use Run.
 //! StartupApproved is an undocumented, read-only hint.
-use std::{os::windows::fs::MetadataExt, path::Path, sync::mpsc};
-use windows::ApplicationModel::{StartupTask, StartupTaskState};
+use std::{
+    path::{Path, PathBuf},
+    sync::mpsc,
+};
+use windows::ApplicationModel::{
+    Activation::ActivationKind, AppInstance, StartupTask, StartupTaskState,
+};
+use windows::Win32::System::WinRT::{
+    RO_INIT_MULTITHREADED, RO_INIT_SINGLETHREADED, RO_INIT_TYPE, RoInitialize, RoUninitialize,
+};
 use windows_registry::{CURRENT_USER, Key};
+use windows_sys::Win32::Globalization::{CSTR_EQUAL, CompareStringOrdinal};
 
 const RUN: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
 const APPROVED: &str = r"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run";
@@ -24,13 +33,29 @@ pub(crate) enum Status {
 impl Status {
     pub fn code(self) -> &'static str {
         match self {
-            Self::Off => "off", Self::Enabled => "enabled", Self::DisabledByWindows => "disabled_by_windows",
-            Self::Unknown => "unknown", Self::OtherLocation => "other_location", Self::DisabledByUser => "disabled_by_user",
-            Self::DisabledByPolicy => "disabled_by_policy", Self::EnabledByPolicy => "enabled_by_policy",
+            Self::Off => "off",
+            Self::Enabled => "enabled",
+            Self::DisabledByWindows => "disabled_by_windows",
+            Self::Unknown => "unknown",
+            Self::OtherLocation => "other_location",
+            Self::DisabledByUser => "disabled_by_user",
+            Self::DisabledByPolicy => "disabled_by_policy",
+            Self::EnabledByPolicy => "enabled_by_policy",
         }
     }
     pub fn from_code(code: &str) -> Option<Self> {
-        [Self::Off,Self::Enabled,Self::DisabledByWindows,Self::Unknown,Self::OtherLocation,Self::DisabledByUser,Self::DisabledByPolicy,Self::EnabledByPolicy].into_iter().find(|status|status.code()==code)
+        [
+            Self::Off,
+            Self::Enabled,
+            Self::DisabledByWindows,
+            Self::Unknown,
+            Self::OtherLocation,
+            Self::DisabledByUser,
+            Self::DisabledByPolicy,
+            Self::EnabledByPolicy,
+        ]
+        .into_iter()
+        .find(|status| status.code() == code)
     }
 
     pub fn registered(self) -> bool {
@@ -63,8 +88,54 @@ impl Status {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Notice {
+    CustomCommand,
+    DesktopEnabled,
+    DesktopUnconfirmed,
+}
+
+impl Notice {
+    fn message(self) -> &'static str {
+        crate::i18n::text(match self {
+            Self::CustomCommand => "startup-custom-command",
+            Self::DesktopEnabled => "startup-msix-desktop-enabled",
+            Self::DesktopUnconfirmed => "startup-msix-desktop-unconfirmed",
+        })
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct State {
+    pub status: Status,
+    notice: Option<Notice>,
+}
+
+impl From<Status> for State {
+    fn from(status: Status) -> Self {
+        Self {
+            status,
+            notice: None,
+        }
+    }
+}
+
+impl State {
+    pub fn warning(self) -> Option<&'static str> {
+        self.notice.map(Notice::message)
+    }
+
+    pub fn editable(self) -> bool {
+        self.status.editable() && (self.status.registered() || self.notice.is_none())
+    }
+
+    pub fn can_transfer(self) -> bool {
+        self.status == Status::OtherLocation && self.notice.is_none()
+    }
+}
+
 fn missing(code: i32) -> bool {
-    code as u32 == 0x8007_0002
+    matches!(code as u32, 0x8007_0002 | 0x8007_0003)
 }
 
 fn command(exe: &Path) -> Result<String, String> {
@@ -99,59 +170,109 @@ fn approval(bytes: Option<&[u8]>) -> Status {
     if bytes.len() != 12 {
         return Status::Unknown;
     }
+    // Windows Startup Apps can write 0 for On and 1 for Off.
     match u32::from_le_bytes(bytes[..4].try_into().unwrap()) {
-        2 | 6 => Status::Enabled,
-        3 | 7 => Status::DisabledByWindows,
+        0 | 2 | 6 => Status::Enabled,
+        1 | 3 | 7 => Status::DisabledByWindows,
         _ => Status::Unknown,
     }
 }
 
-fn query(root: &Key, run: &str, approved: &str, exe: &Path) -> Result<Status, String> {
-    let Some(value) = registration(root, run).map_err(|e| e.to_string())? else {
-        return Ok(Status::Off);
-    };
-    if !value.eq_ignore_ascii_case(&command(exe)?) {
-        return Ok(Status::OtherLocation);
+fn is_luciddesk_exe(path: &Path) -> bool {
+    path.file_name()
+        .and_then(|name| name.to_str())
+        .is_some_and(|name| name.eq_ignore_ascii_case("luciddesk.exe"))
+}
+
+fn startup_command_path(value: &str) -> Option<&str> {
+    let path = value.strip_prefix('"')?.strip_suffix("\" --startup")?;
+    (!path.is_empty()).then_some(path)
+}
+
+fn same_startup_command(left: &str, right: &str) -> bool {
+    if left == right {
+        return true;
     }
+    let (Some(left), Some(right)) = (startup_command_path(left), startup_command_path(right))
+    else {
+        return false;
+    };
+    let left: Vec<_> = left.encode_utf16().collect();
+    let right: Vec<_> = right.encode_utf16().collect();
+    let (Ok(left_len), Ok(right_len)) = (i32::try_from(left.len()), i32::try_from(right.len()))
+    else {
+        return false;
+    };
+    // The command switch is case-sensitive. Only compare the Windows paths ignoring case.
+    unsafe {
+        CompareStringOrdinal(left.as_ptr(), left_len, right.as_ptr(), right_len, 1) == CSTR_EQUAL
+    }
+}
+
+fn transferable_path(value: &str) -> Option<&Path> {
+    let path = Path::new(startup_command_path(value)?);
+    (is_luciddesk_exe(path) && command(path).is_ok_and(|command| command == value)).then_some(path)
+}
+
+fn startup_executable(value: &str) -> Option<&Path> {
+    let value = value.trim_start();
+    let executable = match value.strip_prefix('"') {
+        Some(quoted) => quoted.split_once('"')?.0,
+        None => value.split_ascii_whitespace().next()?,
+    };
+    Some(Path::new(executable))
+}
+
+fn query(root: &Key, run: &str, approved: &str, exe: &Path) -> Result<State, String> {
+    let Some(value) = registration(root, run).map_err(|e| e.to_string())? else {
+        return Ok(Status::Off.into());
+    };
+    if !same_startup_command(&value, &command(exe)?) {
+        return Ok(State {
+            status: Status::OtherLocation,
+            notice: transferable_path(&value)
+                .is_none()
+                .then_some(Notice::CustomCommand),
+        });
+    }
+    read_approval(root, approved)
+        .map(State::from)
+        .map_err(|error| error.to_string())
+}
+
+fn read_approval(root: &Key, approved: &str) -> windows_registry::Result<Status> {
     let key = match root.open(approved) {
         Ok(key) => key,
         Err(error) if missing(error.code().0) => return Ok(approval(None)),
-        Err(error) => return Err(error.to_string()),
+        Err(error) => return Err(error),
     };
     match key.get_value(NAME) {
         Ok(value) if value.ty() == windows_registry::Type::Bytes => Ok(approval(Some(&value))),
         Ok(_) => Ok(Status::Unknown),
         Err(error) if missing(error.code().0) => Ok(approval(None)),
-        Err(error) => Err(error.to_string()),
+        Err(error) => Err(error),
     }
 }
 
-fn packaged() -> Result<bool, String> {
-    let mut length = 0;
-    let code = unsafe {
-        windows_sys::Win32::Storage::Packaging::Appx::GetCurrentPackageFullName(
-            &mut length,
-            std::ptr::null_mut(),
-        )
+fn desktop_startup_notice(root: &Key, run: &str, approved: &str) -> Option<Notice> {
+    let command = match registration(root, run) {
+        Ok(command) => command?,
+        Err(_) => return Some(Notice::DesktopUnconfirmed),
     };
-    match code as u32 {
-        windows_sys::Win32::Foundation::APPMODEL_ERROR_NO_PACKAGE => Ok(false),
-        windows_sys::Win32::Foundation::ERROR_INSUFFICIENT_BUFFER => Ok(true),
-        _ => Err(std::io::Error::from_raw_os_error(code as i32).to_string()),
+    if !startup_executable(&command).is_some_and(is_luciddesk_exe) {
+        return None;
+    }
+    match read_approval(root, approved) {
+        Ok(Status::Enabled) => Some(Notice::DesktopEnabled),
+        Ok(Status::DisabledByWindows) => None,
+        _ => Some(Notice::DesktopUnconfirmed),
     }
 }
 
 fn msix(exe: &Path, has_identity: bool) -> Result<bool, String> {
-    match std::fs::symlink_metadata(exe.with_file_name("msix")) {
-        Ok(meta)
-            if meta.is_file()
-                && meta.file_attributes()
-                    & windows_sys::Win32::Storage::FileSystem::FILE_ATTRIBUTE_REPARSE_POINT
-                    == 0 =>
-        {
-            Ok(has_identity)
-        }
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound && !has_identity => Ok(false),
+    match exe.parent().map(crate::msix::has_marker) {
+        Some(Ok(true)) => Ok(has_identity),
+        Some(Ok(false)) if !has_identity => Ok(false),
         _ => Err(crate::i18n::text("startup-package-invalid").into()),
     }
 }
@@ -167,125 +288,302 @@ fn task_status(state: StartupTaskState) -> Status {
     }
 }
 
-fn package_operation(enabled: Option<bool>) -> Result<Status, String> {
-    use windows::Win32::System::WinRT::{RO_INIT_MULTITHREADED, RoInitialize, RoUninitialize};
-    unsafe { RoInitialize(RO_INIT_MULTITHREADED) }.ok().map_err(|error| error.to_string())?;
-    struct Apartment;
-    impl Drop for Apartment {
-        fn drop(&mut self) {
-            unsafe {
-                RoUninitialize();
-            }
-        }
+struct WinRtApartment;
+
+impl WinRtApartment {
+    fn initialize(kind: RO_INIT_TYPE) -> windows::core::Result<Self> {
+        unsafe { RoInitialize(kind) }.ok()?;
+        Ok(Self)
     }
-    let _apartment = Apartment;
-    let result = (|| -> windows::core::Result<Status> {
-        let task = StartupTask::GetAsync(&TASK_ID.into())?.join()?;
-        let current = task_status(task.State()?);
-        // Windows owns user/policy disable state. Never try to override it.
-        if !current.editable() || current == Status::Unknown {
-            return Ok(current);
-        }
-        match enabled {
-            Some(true) => Ok(task_status(task.RequestEnableAsync()?.join()?)),
-            Some(false) => {
-                task.Disable()?;
-                Ok(task_status(task.State()?))
-            }
-            None => Ok(current),
-        }
-    })();
-    result.map_err(|error| error.to_string())
 }
 
-// Serialize GUI and CLI workers, then re-check OS state immediately before writing.
-static OPERATION: std::sync::Mutex<()> = std::sync::Mutex::new(());
-fn operation(enabled: Option<bool>) -> Result<Status, String> {
-    operation_checked(enabled, None).map(|(_, after)| after)
+impl Drop for WinRtApartment {
+    fn drop(&mut self) {
+        unsafe { RoUninitialize() };
+    }
 }
-pub(crate) fn operation_checked(enabled: Option<bool>, expected: Option<Status>) -> Result<(Status, Status), String> {
-    let _guard = OPERATION.lock().map_err(|_| "Startup operation lock unavailable")?;
-    let exe = std::env::current_exe().map_err(|error| error.to_string())?;
-    let package = msix(&exe, packaged()?)?;
-    let before = if package { package_operation(None)? } else { query(&CURRENT_USER, RUN, APPROVED, &exe)? };
-    validate_change(before, enabled, expected)?;
-    let Some(enabled) = enabled else {return Ok((before,before));};
-    if (enabled && before == Status::Enabled) || (!enabled && before == Status::Off) {return Ok((before,before));}
-    let after = if package {package_operation(Some(enabled))?} else {
-        update(&CURRENT_USER, RUN, &exe, enabled)?;
-        query(&CURRENT_USER, RUN, APPROVED, &exe)?
+
+pub(crate) fn is_package_startup_activation() -> bool {
+    if !matches!(crate::msix::has_identity(), Ok(true)) {
+        return false;
+    }
+    let Ok(_apartment) = WinRtApartment::initialize(RO_INIT_SINGLETHREADED) else {
+        return false;
     };
-    Ok((before,after))
+    AppInstance::GetActivatedEventArgs()
+        .and_then(|args| args.Kind())
+        .is_ok_and(|kind| kind == ActivationKind::StartupTask)
 }
-fn validate_change(before: Status, enabled: Option<bool>, expected: Option<Status>) -> Result<(),String> {
-    if expected.is_some_and(|expected| expected != before) {return Err("Startup state changed; query and preview again".into());}
-    if enabled.is_some() && !before.editable() {return Err(before.message().into());}
+
+fn package_operation(
+    enabled: Option<bool>,
+    expected: Option<Status>,
+) -> Result<(State, State), String> {
+    let _apartment =
+        WinRtApartment::initialize(RO_INIT_MULTITHREADED).map_err(|error| error.to_string())?;
+    let task = StartupTask::GetAsync(&TASK_ID.into())
+        .and_then(|operation| operation.join())
+        .map_err(|error| error.to_string())?;
+    let notice = desktop_startup_notice(&CURRENT_USER, RUN, APPROVED);
+    let before = State {
+        status: task_status(task.State().map_err(|error| error.to_string())?),
+        notice,
+    };
+    let Some(enabled) = requested_change(before, enabled, expected)? else {
+        return Ok((before, before));
+    };
+    let result = if enabled {
+        task.RequestEnableAsync()
+            .and_then(|operation| operation.join())
+    } else {
+        task.Disable().and_then(|()| task.State())
+    };
+    let after = State {
+        status: task_status(result.map_err(|error| error.to_string())?),
+        notice: desktop_startup_notice(&CURRENT_USER, RUN, APPROVED),
+    };
+    Ok((before, after))
+}
+
+// Serialize GUI and CLI operations, including transfers.
+fn with_operation_lock<T>(run: impl FnOnce() -> Result<T, String>) -> Result<T, String> {
+    static OPERATION: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _guard = OPERATION
+        .lock()
+        .map_err(|_| "Startup operation lock unavailable")?;
+    run()
+}
+
+pub(crate) fn operation_checked(
+    enabled: Option<bool>,
+    expected: Option<Status>,
+) -> Result<(State, State), String> {
+    with_operation_lock(|| apply_enabled(enabled, expected))
+}
+
+fn apply_enabled(
+    enabled: Option<bool>,
+    expected: Option<Status>,
+) -> Result<(State, State), String> {
+    let exe = std::env::current_exe().map_err(|error| error.to_string())?;
+    let has_identity = crate::msix::has_identity().map_err(|error| error.to_string())?;
+    if msix(&exe, has_identity)? {
+        return package_operation(enabled, expected);
+    }
+    let before = query(&CURRENT_USER, RUN, APPROVED, &exe)?;
+    let Some(enabled) = requested_change(before, enabled, expected)? else {
+        return Ok((before, before));
+    };
+    update(&CURRENT_USER, RUN, &exe, enabled)?;
+    let after = query(&CURRENT_USER, RUN, APPROVED, &exe)?;
+    Ok((before, after))
+}
+
+fn requested_change(
+    before: State,
+    enabled: Option<bool>,
+    expected: Option<Status>,
+) -> Result<Option<bool>, String> {
+    validate_change(before, enabled, expected)?;
+    Ok(enabled.filter(|enabled| {
+        before.status
+            != if *enabled {
+                Status::Enabled
+            } else {
+                Status::Off
+            }
+    }))
+}
+fn validate_change(
+    before: State,
+    enabled: Option<bool>,
+    expected: Option<Status>,
+) -> Result<(), String> {
+    if expected.is_some_and(|expected| expected != before.status) {
+        return Err("Startup state changed; query and preview again".into());
+    }
+    if enabled.is_some_and(|enabled| !before.status.editable() || (enabled && !before.editable())) {
+        return Err(before
+            .warning()
+            .unwrap_or_else(|| before.status.message())
+            .into());
+    }
     Ok(())
 }
 
+#[derive(Clone)]
+pub(crate) struct Transfer {
+    previous: String,
+    replacement: String,
+    from: PathBuf,
+    to: PathBuf,
+}
+
+impl Transfer {
+    pub(crate) fn preview() -> Result<Self, String> {
+        let to = std::env::current_exe().map_err(|error| error.to_string())?;
+        let has_identity = crate::msix::has_identity().map_err(|error| error.to_string())?;
+        if msix(&to, has_identity)? {
+            return Err(crate::i18n::text("startup-transfer-unavailable").into());
+        }
+        let previous = registration(&CURRENT_USER, RUN)
+            .map_err(|error| error.to_string())?
+            .ok_or_else(|| crate::i18n::text("startup-transfer-changed").to_string())?;
+        Self::new(previous, to)
+    }
+
+    fn new(previous: String, to: PathBuf) -> Result<Self, String> {
+        let replacement = command(&to)?;
+        if same_startup_command(&previous, &replacement) {
+            return Err(crate::i18n::text("startup-transfer-changed").into());
+        }
+        let from = transferable_path(&previous)
+            .ok_or_else(|| crate::i18n::text("startup-transfer-unavailable").to_string())?
+            .to_path_buf();
+        Ok(Self {
+            previous,
+            replacement,
+            from,
+            to,
+        })
+    }
+
+    pub(crate) fn description(&self) -> String {
+        crate::i18n::format(
+            "startup-transfer-confirm",
+            &[
+                ("from", self.from.display().to_string()),
+                ("to", self.to.display().to_string()),
+            ],
+        )
+    }
+
+    fn apply(&self, root: &Key, run: &str, approved: &str) -> Result<State, String> {
+        let key = root.options().read().write().open(run).map_err(|error| {
+            if missing(error.code().0) {
+                crate::i18n::text("startup-transfer-changed").into()
+            } else {
+                error.to_string()
+            }
+        })?;
+        match key.get_string(NAME) {
+            Ok(value) if value == self.previous => {}
+            Ok(_) => return Err(crate::i18n::text("startup-transfer-changed").into()),
+            Err(error) if missing(error.code().0) => {
+                return Err(crate::i18n::text("startup-transfer-changed").into());
+            }
+            Err(error) => return Err(error.to_string()),
+        }
+        key.set_string(NAME, &self.replacement)
+            .map_err(|error| error.to_string())?;
+        query(root, run, approved, &self.to)
+    }
+}
+
+pub(crate) enum Request {
+    Refresh,
+    Retry,
+    SetEnabled(bool),
+    Transfer(Transfer),
+}
+
+impl Request {
+    fn run(self) -> Result<State, String> {
+        with_operation_lock(|| match self {
+            Self::Refresh | Self::Retry => apply_enabled(None, None).map(|(_, after)| after),
+            Self::SetEnabled(enabled) => apply_enabled(Some(enabled), None).map(|(_, after)| after),
+            Self::Transfer(transfer) => transfer.apply(&CURRENT_USER, RUN, APPROVED),
+        })
+    }
+}
+
+struct Completion {
+    state: State,
+    error: Option<String>,
+}
+
 pub(crate) struct Controller {
-    status: Status,
-    pending: Option<mpsc::Receiver<Result<Status, String>>>,
+    state: State,
+    pending: Option<mpsc::Receiver<Completion>>,
     report_error: bool,
 }
 impl Default for Controller {
     fn default() -> Self {
         Self {
-            status: Status::Unknown,
+            state: Status::Unknown.into(),
             pending: None,
             report_error: false,
         }
     }
 }
 impl Controller {
-    pub fn status(&self) -> Status {
-        self.status
+    pub fn state(&self) -> State {
+        self.state
     }
     pub fn busy(&self) -> bool {
         self.pending.is_some()
     }
-    pub fn refresh(&mut self) -> Result<(), String> {
-        self.start(None)
-    }
-    pub fn set_enabled(&mut self, enabled: bool) -> Result<(), String> {
-        self.start(Some(enabled))
-    }
-    fn start(&mut self, enabled: Option<bool>) -> Result<(), String> {
+    pub(crate) fn start(&mut self, request: Request) -> Result<(), String> {
         if self.busy() {
-            return Ok(());
+            if matches!(request, Request::Refresh | Request::SetEnabled(_)) {
+                return Ok(());
+            }
+            if self.report_error {
+                return if matches!(request, Request::Retry) {
+                    Ok(())
+                } else {
+                    Err(crate::i18n::text("startup-working").into())
+                };
+            }
+            // An explicit retry or a confirmed transfer supersedes a background refresh.
         }
+        let report_error = !matches!(request, Request::Refresh | Request::Retry);
         let (sender, receiver) = mpsc::channel();
         std::thread::Builder::new()
             .name("login-startup".into())
             .spawn(move || {
-                let _ = sender.send(operation(enabled));
+                let result = request.run();
+                let completion = match result {
+                    Ok(state) => Completion { state, error: None },
+                    Err(error) => Completion {
+                        state: if report_error {
+                            Request::Refresh
+                                .run()
+                                .unwrap_or_else(|_| Status::Unknown.into())
+                        } else {
+                            Status::Unknown.into()
+                        },
+                        error: Some(error),
+                    },
+                };
+                let _ = sender.send(completion);
             })
             .map_err(|error| error.to_string())?;
         self.pending = Some(receiver);
-        self.report_error = enabled.is_some();
+        self.report_error = report_error;
         Ok(())
     }
     pub fn poll(&mut self) -> Option<String> {
-        let result = match self.pending.as_ref()?.try_recv() {
-            Ok(result) => result,
+        let completion = match self.pending.as_ref()?.try_recv() {
+            Ok(completion) => completion,
             Err(mpsc::TryRecvError::Empty) => return None,
-            Err(mpsc::TryRecvError::Disconnected) => Err("Startup worker disconnected".into()),
+            Err(mpsc::TryRecvError::Disconnected) => Completion {
+                state: Status::Unknown.into(),
+                error: Some("Startup worker disconnected".into()),
+            },
         };
         self.pending = None;
-        match result {
-            Ok(status) => {
-                self.status = status;
-                None
-            }
-            Err(error) => {
-                self.status = Status::Unknown;
-                if self.report_error {
-                    Some(error)
-                } else {
-                    luciddesk_diagnostics::log(luciddesk_diagnostics::Level::Error, "startup", &format!("Startup status: {error}"));
-                    None
-                }
-            }
+        self.state = completion.state;
+        let error = completion.error?;
+        if self.report_error {
+            Some(error)
+        } else {
+            luciddesk_diagnostics::log(
+                luciddesk_diagnostics::Level::Error,
+                "startup",
+                &format!("Startup status: {error}"),
+            );
+            None
         }
     }
 }
@@ -293,14 +591,17 @@ impl Controller {
 fn update(root: &Key, run: &str, exe: &Path, enabled: bool) -> Result<(), String> {
     let expected = command(exe)?;
     let previous = registration(root, run).map_err(|e| e.to_string())?;
-    if previous
-        .as_ref()
-        .is_some_and(|value| !value.eq_ignore_ascii_case(&expected))
-    {
-        return Err(crate::i18n::text("startup-other-location").into());
-    }
-    if enabled && previous.as_deref() == Some(expected.as_str()) {
-        return Ok(());
+    if let Some(value) = &previous {
+        if !same_startup_command(value, &expected) {
+            return Err(if transferable_path(value).is_some() {
+                Status::OtherLocation.message().into()
+            } else {
+                Notice::CustomCommand.message().into()
+            });
+        }
+        if enabled {
+            return Ok(());
+        }
     }
     if enabled {
         root.create(run)
@@ -323,15 +624,67 @@ mod tests {
     use super::*;
     #[test]
     fn checked_changes_reject_stale_or_protected_state() {
-        for status in [Status::Unknown,Status::OtherLocation,Status::DisabledByUser,Status::DisabledByPolicy,Status::EnabledByPolicy] {
-            assert!(validate_change(status,Some(true),Some(status)).is_err());
-            assert!(validate_change(status,Some(false),Some(status)).is_err());
-            assert!(validate_change(status,None,None).is_ok());
-            assert_eq!(Status::from_code(status.code()),Some(status));
+        for status in [
+            Status::Unknown,
+            Status::OtherLocation,
+            Status::DisabledByUser,
+            Status::DisabledByPolicy,
+            Status::EnabledByPolicy,
+        ] {
+            assert!(validate_change(status.into(), Some(true), Some(status)).is_err());
+            assert!(validate_change(status.into(), Some(false), Some(status)).is_err());
+            assert!(validate_change(status.into(), None, None).is_ok());
+            assert_eq!(Status::from_code(status.code()), Some(status));
         }
-        assert!(validate_change(Status::Enabled,Some(false),Some(Status::Off)).is_err());
-        assert!(validate_change(Status::Off,Some(true),Some(Status::Off)).is_ok());
-        assert!(validate_change(Status::DisabledByWindows,Some(false),Some(Status::DisabledByWindows)).is_ok());
+        assert!(validate_change(Status::Enabled.into(), Some(false), Some(Status::Off)).is_err());
+        assert!(validate_change(Status::Off.into(), Some(true), Some(Status::Off)).is_ok());
+        assert!(
+            validate_change(
+                Status::DisabledByWindows.into(),
+                Some(false),
+                Some(Status::DisabledByWindows)
+            )
+            .is_ok()
+        );
+    }
+
+    #[test]
+    fn desktop_conflict_blocks_enabling_msix_but_allows_disabling_it() {
+        for notice in [Notice::DesktopEnabled, Notice::DesktopUnconfirmed] {
+            let off = State {
+                status: Status::Off,
+                notice: Some(notice),
+            };
+            assert!(!off.editable());
+            assert!(!off.can_transfer());
+            assert!(validate_change(off, Some(true), Some(Status::Off)).is_err());
+            let enabled = State {
+                status: Status::Enabled,
+                ..off
+            };
+            assert!(enabled.editable());
+            assert!(validate_change(enabled, Some(false), Some(Status::Enabled)).is_ok());
+        }
+    }
+
+    #[test]
+    fn startup_poll_keeps_the_rechecked_state_when_a_change_fails() {
+        let (sender, receiver) = mpsc::channel();
+        let mut controller = Controller {
+            state: Status::OtherLocation.into(),
+            pending: Some(receiver),
+            report_error: true,
+        };
+        sender
+            .send(Completion {
+                state: Status::Off.into(),
+                error: Some("registration changed".into()),
+            })
+            .unwrap();
+        assert_eq!(controller.poll().as_deref(), Some("registration changed"));
+        assert!(!controller.busy());
+        assert_eq!(controller.state().status, Status::Off);
+        assert!(controller.state().editable());
     }
     #[test]
     fn msix_requires_a_regular_marker_and_package_identity() {
@@ -384,9 +737,11 @@ mod tests {
     fn approval_handles_disabled_and_unknown_without_guessing() {
         assert_eq!(approval(None), Status::Enabled);
         for (value, expected) in [
-            (2_u32, Status::Enabled),
-            (6, Status::Enabled),
+            (0_u32, Status::Enabled),
+            (1, Status::DisabledByWindows),
+            (2, Status::Enabled),
             (3, Status::DisabledByWindows),
+            (6, Status::Enabled),
             (7, Status::DisabledByWindows),
             (99, Status::Unknown),
         ] {
@@ -411,6 +766,42 @@ mod tests {
             .is_err()
         );
     }
+
+    #[test]
+    fn startup_command_uses_windows_case_matching_for_paths_only() {
+        let path = Path::new(r"C:\Öffentlich\ПРИМЕР\luciddesk.exe");
+        let current = command(path).unwrap();
+        let other_casing = r#""c:\öffentlich\пример\LucidDesk.exe" --startup"#;
+        assert!(same_startup_command(other_casing, &current));
+        assert!(Transfer::new(other_casing.into(), path.to_path_buf()).is_err());
+        assert!(!same_startup_command(
+            &other_casing.replace("--startup", "--STARTUP"),
+            &current
+        ));
+        assert!(!same_startup_command(
+            &other_casing.replace("пример", "папка"),
+            &current
+        ));
+    }
+    #[test]
+    fn transfer_accepts_old_luciddesk_commands_and_rejects_other_commands() {
+        let target = PathBuf::from(r"C:\New Location\luciddesk.exe");
+        assert!(Transfer::new(command(&target).unwrap(), target.clone()).is_err());
+        assert!(
+            Transfer::new(
+                r#""C:\Old Location\luciddesk.exe" --startup"#.into(),
+                target.clone()
+            )
+            .is_ok()
+        );
+        for previous in [
+            r#""C:\Windows\notepad.exe" --startup"#,
+            r#""C:\Old Location\luciddesk.exe" --startup --custom"#,
+            r#""relative\luciddesk.exe" --startup"#,
+        ] {
+            assert!(Transfer::new(previous.into(), target.clone()).is_err());
+        }
+    }
     // Isolated HKCU fixture only; never creates a real Run entry or starts an app.
     #[test]
     fn registry_round_trip_preserves_system_approval_and_other_installations() {
@@ -418,43 +809,114 @@ mod tests {
         let root = CURRENT_USER.create(&path).unwrap();
         let exe = Path::new(r"C:\LucidDesk Test\luciddesk.exe");
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            assert_eq!(query(&root, "Run", "Approved", exe).unwrap(), Status::Off);
+            assert_eq!(
+                query(&root, "Run", "Approved", exe).unwrap().status,
+                Status::Off
+            );
+            assert_eq!(desktop_startup_notice(&root, "Run", "Approved"), None);
             update(&root, "Run", exe, true).unwrap();
             assert_eq!(
-                query(&root, "Run", "Approved", exe).unwrap(),
+                desktop_startup_notice(&root, "Run", "Approved"),
+                Some(Notice::DesktopEnabled)
+            );
+            assert_eq!(
+                query(&root, "Run", "Approved", exe).unwrap().status,
                 Status::Enabled
             );
             let approved = root.create("Approved").unwrap();
             let mut blob = [0; 12];
-            blob[0] = 3;
+            approved
+                .set_bytes(NAME, windows_registry::Type::Bytes, &blob)
+                .unwrap();
+            assert_eq!(
+                query(&root, "Run", "Approved", exe).unwrap().status,
+                Status::Enabled
+            );
+            blob[0] = 1;
             blob[4] = 42;
             approved
                 .set_bytes(NAME, windows_registry::Type::Bytes, &blob)
                 .unwrap();
             assert_eq!(
-                query(&root, "Run", "Approved", exe).unwrap(),
+                query(&root, "Run", "Approved", exe).unwrap().status,
                 Status::DisabledByWindows
             );
+            assert_eq!(desktop_startup_notice(&root, "Run", "Approved"), None);
             update(&root, "Run", exe, true).unwrap();
             assert_eq!(approved.get_bytes(NAME).unwrap(), blob);
             approved.set_string(NAME, "unexpected format").unwrap();
             assert_eq!(
-                query(&root, "Run", "Approved", exe).unwrap(),
+                query(&root, "Run", "Approved", exe).unwrap().status,
                 Status::Unknown
+            );
+            assert_eq!(
+                desktop_startup_notice(&root, "Run", "Approved"),
+                Some(Notice::DesktopUnconfirmed)
             );
             approved
                 .set_bytes(NAME, windows_registry::Type::Bytes, &blob)
                 .unwrap();
             let other = Path::new(r"C:\Other\luciddesk.exe");
-            assert_eq!(
-                query(&root, "Run", "Approved", other).unwrap(),
-                Status::OtherLocation
-            );
+            let state = query(&root, "Run", "Approved", other).unwrap();
+            assert_eq!(state.status, Status::OtherLocation);
+            assert!(state.can_transfer());
             assert!(update(&root, "Run", other, false).is_err());
             assert!(update(&root, "Run", other, true).is_err());
-            update(&root, "Run", exe, false).unwrap();
-            assert_eq!(query(&root, "Run", "Approved", exe).unwrap(), Status::Off);
+            let move_to_other = Transfer::new(command(exe).unwrap(), other.to_path_buf()).unwrap();
+            assert_eq!(
+                move_to_other
+                    .apply(&root, "Run", "Approved")
+                    .unwrap()
+                    .status,
+                Status::DisabledByWindows
+            );
+            assert_eq!(
+                registration(&root, "Run").unwrap(),
+                Some(command(other).unwrap())
+            );
             assert_eq!(approved.get_bytes(NAME).unwrap(), blob);
+            assert!(move_to_other.apply(&root, "Run", "Approved").is_err());
+            assert_eq!(
+                registration(&root, "Run").unwrap(),
+                Some(command(other).unwrap())
+            );
+
+            let move_back = Transfer::new(command(other).unwrap(), exe.to_path_buf()).unwrap();
+            let enabled = [0; 12];
+            approved
+                .set_bytes(NAME, windows_registry::Type::Bytes, &enabled)
+                .unwrap();
+            assert_eq!(
+                move_back.apply(&root, "Run", "Approved").unwrap().status,
+                Status::Enabled
+            );
+            assert_eq!(approved.get_bytes(NAME).unwrap(), enabled);
+            update(&root, "Run", exe, false).unwrap();
+            assert_eq!(
+                query(&root, "Run", "Approved", exe).unwrap().status,
+                Status::Off
+            );
+            assert_eq!(approved.get_bytes(NAME).unwrap(), enabled);
+
+            let run = root.create("Run").unwrap();
+            let custom = format!("{} --title Work", command(exe).unwrap());
+            run.set_string(NAME, &custom).unwrap();
+            let state = query(&root, "Run", "Approved", other).unwrap();
+            assert_eq!(state.status, Status::OtherLocation);
+            assert_eq!(state.notice, Some(Notice::CustomCommand));
+            assert!(!state.can_transfer());
+            assert_eq!(
+                desktop_startup_notice(&root, "Run", "Approved"),
+                Some(Notice::DesktopEnabled)
+            );
+            run.set_string(NAME, r#""C:\Windows\notepad.exe""#).unwrap();
+            assert_eq!(desktop_startup_notice(&root, "Run", "Approved"), None);
+            drop(run);
+            root.remove_tree("Run").unwrap();
+            assert_eq!(
+                move_back.apply(&root, "Run", "Approved").unwrap_err(),
+                crate::i18n::text("startup-transfer-changed")
+            );
         }));
         drop(root);
         CURRENT_USER.remove_tree(&path).unwrap();

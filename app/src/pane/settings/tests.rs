@@ -42,6 +42,8 @@ fn settings_snapshot_skips_pointer_animation_and_erase_until_preferences_change(
     let hwnd = state.borrow().settings.as_ref().unwrap().hwnd().cast();
     let reads = || unsafe { SendMessageW(hwnd, INSPECT_SNAPSHOT_READS, 0, 0) };
     unsafe {
+        assert_ne!(SendMessageW(hwnd, INSPECT_STARTUP, 0, 0), 0,
+            "opening directly on General should start a startup query");
         SendMessageW(hwnd, WM_PAINT, 0, 0);
         let initial = reads();
         assert!(initial > 0);
@@ -326,9 +328,9 @@ fn native_log_level_dropdown_cancels_and_saves_after_the_popup_returns() {
     layout::general(
         &mut body,
         900.0,
-        if unsafe { SendMessageW(hwnd, INSPECT_STARTUP, 1, 0) } != 0 {
+        (if unsafe { SendMessageW(hwnd, INSPECT_STARTUP, 1, 0) } != 0 {
             crate::startup::Status::Off
-        } else { crate::startup::Status::Unknown },
+        } else { crate::startup::Status::Unknown }).into(),
         false,
         false,
         false,
@@ -1091,7 +1093,7 @@ fn settings_layout_and_rendering_at_multiple_scales() {
                             }
                             if page == 13 {
                                 layout::general(&mut body, viewport_width,
-                                    crate::startup::Status::DisabledByWindows, false, true, false, "system");
+                                    crate::startup::Status::DisabledByWindows.into(), false, true, false, "system");
                             }
                             let mut s = with_titlebar(body, viewport_width, false);
                             s.scroll_navigation(&mut if at_bottom { f32::MAX } else { 0.0 });
@@ -1938,7 +1940,7 @@ fn all_languages_layout_and_render_without_control_overflow() {
                     13 => layout::general(
                         &mut body,
                         width,
-                        crate::startup::Status::DisabledByWindows,
+                        crate::startup::Status::DisabledByWindows.into(),
                         false,
                         true,
                         false,
@@ -2065,7 +2067,7 @@ fn desktop_gesture_setting_is_translated_and_appended_below_general_controls() {
         crate::i18n::with_locale(locale, || {
             let mut body = scene(800.0, 700.0, 13, false,
                 (PanelTheme::Light, Backdrop::Acrylic), Default::default());
-            layout::general(&mut body, 800.0, crate::startup::Status::Off, false, true, false, "system");
+            layout::general(&mut body, 800.0, crate::startup::Status::Off.into(), false, true, false, "system");
             let bottom = body.controls.iter().map(|c| c.bounds.bottom).fold(0.0_f32, f32::max);
             layout::desktop_gesture(&mut body, 800.0, false);
             let toggle = body.controls.iter().find(|c| matches!(c.action, Action::DesktopDoubleClick(true))).unwrap();
@@ -3006,7 +3008,7 @@ fn general_language_dropdown_preserves_selected_preference_and_native_names() {
     for &(selected, _) in crate::i18n::LANGUAGES.iter() {
         let mut body = scene(800.0, 560.0, 13, false,
             (PanelTheme::System, Backdrop::Mica), Default::default());
-        layout::general(&mut body, 800.0, crate::startup::Status::Off, false, false, false, selected);
+        layout::general(&mut body, 800.0, crate::startup::Status::Off.into(), false, false, false, selected);
         let control = body.controls.iter().find(|c| matches!(&c.action,
             Action::Dropdown(options) if options.iter().any(|(_, a, _)| matches!(a, Action::Language(_))))).unwrap();
         let Action::Dropdown(options) = &control.action else { unreachable!() };

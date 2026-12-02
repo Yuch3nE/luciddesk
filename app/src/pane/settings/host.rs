@@ -285,7 +285,7 @@ pub(super) fn show_at(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: u
             #[cfg(test)]
             if msg == INSPECT_STARTUP {
                 return Some(isize::from(match wp {
-                    1 => startup.status().editable(),
+                    1 => startup.state().editable(),
                     2 => reveal.is_some(),
                     _ => startup.busy(),
                 }));
@@ -295,6 +295,12 @@ pub(super) fn show_at(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: u
                 if !updates.borrow().busy() { unsafe { KillTimer(hwnd, UPDATE_TIMER); } }
                 scene_key = None;
                 unsafe { InvalidateRect(hwnd, std::ptr::null(), 0); }
+                return Some(0);
+            }
+            if msg == REFRESH_STARTUP {
+                if let Err(error) = start_login_operation(&mut startup, hwnd, crate::startup::Request::Refresh) {
+                    window::error_for(hwnd, &error);
+                }
                 return Some(0);
             }
             if msg == WM_TIMER && wp == STARTUP_TIMER {
@@ -714,7 +720,7 @@ pub(super) fn show_at(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: u
                 unsafe { IsZoomed(hwnd) } != 0,
                 search_enabled,
                 (desktop_connected, (interface_flags::display_preferences(), snap::gap(), luciddesk_diagnostics::level()),
-                    (page == 5).then(|| updates.borrow().status()), startup.status(), startup.busy(), navigation_offset.to_bits()),
+                    (page == 5).then(|| updates.borrow().status()), startup.state(), startup.busy(), navigation_offset.to_bits()),
             );
             if scroll_page != page {
                 scroll_offset = 0.0;
@@ -745,7 +751,7 @@ pub(super) fn show_at(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: u
                     plugin_page::draw(&mut body, w);
                 }
                 if page == 13 {
-                    layout::general(&mut body, w, startup.status(), startup.busy(), cli_enabled, skill_prompt_copied, &chosen_language);
+                    layout::general(&mut body, w, startup.state(), startup.busy(), cli_enabled, skill_prompt_copied, &chosen_language);
                     layout::desktop_gesture(&mut body, w, desktop_double_click);
                 }
                 if page == 1 {
@@ -908,7 +914,7 @@ pub(super) fn show_at(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: u
                     // the application. Only an external application switch needs
                     // to recheck changes made in Windows startup settings.
                     if wp != 0 && page == 13 {
-                        if let Err(error) = start_login_operation(&mut startup, hwnd, None) { window::error_for(hwnd, &error); }
+                        if let Err(error) = start_login_operation(&mut startup, hwnd, crate::startup::Request::Refresh) { window::error_for(hwnd, &error); }
                         scene_key = None;
                     }
                 }
@@ -1346,6 +1352,9 @@ pub(super) fn show_at(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: u
                 height,
                 SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED,
             );
+        }
+        if initial_page == 13 {
+            SendMessageW(hwnd, REFRESH_STARTUP, 0, 0);
         }
         // Prepare material and content at the final size before exposing the HWND.
         SendMessageW(hwnd, WM_PAINT, 0, 0);

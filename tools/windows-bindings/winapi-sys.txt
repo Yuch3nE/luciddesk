@@ -60,6 +60,8 @@ Windows.Win32.Foundation.WAIT_FAILED
 Windows.Win32.Foundation.WAIT_OBJECT_0
 Windows.Win32.Foundation.WAIT_TIMEOUT
 Windows.Win32.Foundation.WPARAM
+Windows.Win32.Globalization.CSTR_EQUAL
+Windows.Win32.Globalization.CompareStringOrdinal
 Windows.Win32.Graphics.Dwm.DWMNCRENDERINGPOLICY
 Windows.Win32.Graphics.Dwm.DWMNCRP_DISABLED
 Windows.Win32.Graphics.Dwm.DWMNCRP_ENABLED

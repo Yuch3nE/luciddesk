@@ -3,12 +3,13 @@ use super::*;
 pub(super) fn general(
     s: &mut Scene,
     width: f32,
-    status: crate::startup::Status,
+    startup: crate::startup::State,
     busy: bool,
     cli_enabled: bool,
     skill_prompt_copied: bool,
     language: &str,
 ) {
+    let status = startup.status;
     let mut form = SettingsForm::new(s, width, crate::i18n::text("startup-description"));
     form.dropdown(
         crate::i18n::text("language-title"),
@@ -19,19 +20,39 @@ pub(super) fn general(
         )).collect(),
     );
     form.section(crate::i18n::text("startup-section"));
-    form.toggle_enabled(
-        crate::i18n::text("startup-title"),
-        if busy {
-            crate::i18n::text("startup-working")
-        } else if matches!(status, crate::startup::Status::Off | crate::startup::Status::Enabled) {
-            crate::i18n::text("startup-toggle-description")
-        } else {
-            status.message()
-        },
-        status.registered(),
-        status.editable() && !busy,
-        Action::Startup(!status.registered()),
-    );
+    form.group(|form| {
+        form.toggle_enabled(
+            crate::i18n::text("startup-title"),
+            if busy {
+                crate::i18n::text("startup-working")
+            } else if let Some(warning) = startup.warning() {
+                warning
+            } else if matches!(status, crate::startup::Status::Off | crate::startup::Status::Enabled) {
+                crate::i18n::text("startup-toggle-description")
+            } else {
+                status.message()
+            },
+            status.registered(),
+            startup.editable() && !busy,
+            Action::Startup(!status.registered()),
+        );
+        if startup.can_transfer() && !busy {
+            form.button(
+                crate::i18n::text("startup-transfer-location"),
+                "",
+                crate::i18n::text("startup-transfer-action"),
+                Action::StartupTransfer,
+            );
+        }
+        if status == crate::startup::Status::Unknown && !busy {
+            form.button(
+                crate::i18n::text("startup-title"),
+                "",
+                crate::i18n::text("ui-refresh"),
+                Action::RefreshStartup,
+            );
+        }
+    });
     form.footer_link(crate::i18n::text("startup-manage"),
         Action::ProjectLink("ms-settings:startupapps"));
     form.section(crate::i18n::text("agent-section"));
@@ -70,6 +91,23 @@ pub(super) fn desktop_gesture(s: &mut Scene, width: f32, enabled: bool) {
 #[cfg(test)]
 mod compatibility_tests {
     use super::*;
+
+    #[test]
+    fn startup_transfer_is_only_offered_for_another_location() {
+        use crate::startup::Status;
+        for (status, busy, visible) in [
+            (Status::OtherLocation, false, true),
+            (Status::OtherLocation, true, false),
+            (Status::Enabled, false, false),
+            (Status::DisabledByWindows, false, false),
+        ] {
+            let mut body = Scene::empty(Backdrop::Mica, 212.0, 32.0);
+            general(&mut body, 900.0, status.into(), busy, true, false, "system");
+            assert_eq!(body.controls.iter().any(|control| {
+                control.enabled && matches!(control.action, Action::StartupTransfer)
+            }), visible);
+        }
+    }
 
     #[test]
     fn windows10_material_page_hides_mica_in_choices_and_preview() {

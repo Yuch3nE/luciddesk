@@ -384,6 +384,8 @@ $retryArgs = [string[]]$result.data.recovery.retry_args
 
 `startup get --json` 异步查询 Windows/MSIX 的开机启动状态，等待 `busy:false` 并检查 `error`。结果按需缓存 5 秒。`status` 是稳定值：`off`、`enabled`、`disabled_by_windows`、`unknown`、`other_location`、`disabled_by_user`、`disabled_by_policy`、`enabled_by_policy`。同时返回 `registered`、`effective_enabled` 和 `editable`，不要把已注册误认为系统允许启动。
 
+查询也会返回 `warning`，用于提示自定义启动命令或 MSIX 与普通版之间的自启冲突。
+
 修改示例：`{"op":"startup.set","enabled":true,"expected_status":"off"}`。必须作为唯一操作预览和提交，并使用刚查询到的 `status`；只允许 off/enabled/disabled_by_windows，系统限制和其他安装位置不能通过此接口绕过。写入前再次核对 OS 状态并串行化 GUI/CLI 操作，同值跳过写入。不读写工作区配置。
 
 应用返回 `scope:system`、`operation_id`（原 request ID）及 `operation_status:pending`，这仅表示后台任务受理。使用 `request get --id ORIGINAL_ID` 有界轮询其 `data.result.data`，直到 completed/failed，再检查 `commit_status`（committed/unchanged/not_committed/unknown）、`startup_status` 和 `error`。Windows 拒绝期望状态时会报告 failed；unknown 表示无法确认最终保存结果，先重新查询系统状态再决定下一步。相同请求重试返回当前回执，不重复执行；异步回执允许从 pending 推进到最终状态。回执仍受进程寿命及 10 分钟保留期约束。主程序退出后应查询实际系统状态，不自动重新提交。

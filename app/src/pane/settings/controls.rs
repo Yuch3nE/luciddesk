@@ -481,14 +481,14 @@ mod tests {
         let window = windows_window::Window::new("Settings action queue test").create().unwrap();
         let hwnd = window.hwnd().cast();
         let (sender, receiver) = std::sync::mpsc::channel();
-        assert!(sender.send(Action::Startup(true)).is_ok());
+        assert!(sender.send(Action::RefreshStartup).is_ok());
         assert!(sender.send(Action::Page(13)).is_ok());
 
         assert!(receive_setting_action(hwnd, &receiver, false, false).is_none());
         assert!(receive_setting_action(hwnd, &receiver, false, true).is_none());
         assert!(matches!(
             receive_setting_action(hwnd, &receiver, true, true),
-            Some(Action::Startup(true))
+            Some(Action::RefreshStartup)
         ));
         assert!(matches!(
             receive_setting_action(hwnd, &receiver, true, true),

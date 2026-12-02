@@ -144,6 +144,10 @@ cargo test -p luciddesk --bin luciddesk desktop_component::tests --locked --offl
 
 验证应区分清单校验和真实部署：MakeAppx 校验通过不能替代受信任签名包安装后对启用、停用、任务管理器禁用、更新保留状态及卸载的测试。
 
+普通版（安装包、ZIP 或便携版）和 MSIX 版都可能出现在 Windows「设置 → 应用 → 启动」。切换前先在那里停用旧版的启动项，或在旧版仍可运行时关闭其「登录时启动」，再启用新版本。MSIX 版会只读核对普通版的启动项，发现已启用或状态无法确认时会提示检查。切回普通版时，请先在 Windows 设置中确认 MSIX 启动项已关闭，普通版无法通过系统的 StartupTask 接口查询另一个包的任务状态。
+
+验证 MSIX 登录启动时，同时覆盖首次启动、已有实例时保持面板隐藏、再次从开始菜单手动打开时唤出面板。请用受信任的签名包在最低支持的 Windows 10 和 Windows 11 上验证。
+
 
 ## CLI 与 Agent Skill
 

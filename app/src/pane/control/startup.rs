@@ -1,13 +1,13 @@
 //! Asynchronous operating-system startup operations with process-local receipts.
 use super::*;
-use crate::startup::Status;
+use crate::startup::{State, Status};
 struct Pending {
     id: Option<String>,
     enabled: Option<bool>,
-    receiver: mpsc::Receiver<Result<(Status, Status), String>>,
+    receiver: mpsc::Receiver<Result<(State, State), String>>,
 }
 pub(super) struct Control {
-    status: Status,
+    state: State,
     error: Option<String>,
     pending: Option<Pending>,
     checked: Option<Instant>,
@@ -15,7 +15,7 @@ pub(super) struct Control {
 impl Default for Control {
     fn default() -> Self {
         Self {
-            status: Status::Unknown,
+            state: Status::Unknown.into(),
             error: None,
             pending: None,
             checked: None,
@@ -48,7 +48,8 @@ impl Control {
         self.checked = Some(Instant::now());
         let (commit, changed) = match outcome {
             Ok((before, after)) => {
-                self.status = after;
+                self.state = after;
+                let (before, after) = (before.status, after.status);
                 self.error = pending.enabled.and_then(|enabled| {
                     let reached = if enabled {
                         matches!(after, Status::Enabled | Status::EnabledByPolicy)
@@ -72,7 +73,7 @@ impl Control {
                 )
             }
             Err(error) => {
-                self.status = Status::Unknown;
+                self.state = Status::Unknown.into();
                 self.error = Some(error);
                 ("unknown", None)
             }
@@ -89,7 +90,7 @@ impl Control {
                     "completed"
                 },
                 commit,
-                self.status,
+                self.state.status,
                 changed,
                 self.error.clone(),
             );
@@ -126,14 +127,16 @@ impl Control {
         enabled: bool,
         expected_status: &str,
     ) -> serde_json::Value {
-        let expected = Status::from_code(expected_status);
-        match self.launch(Some(id.into()), Some(enabled), expected) {
-            Ok(()) => result(id, "pending", "pending", self.status, None, None),
+        let started = Status::from_code(expected_status)
+            .ok_or_else(|| "Invalid expected startup status".to_owned())
+            .and_then(|expected| self.launch(Some(id.into()), Some(enabled), Some(expected)));
+        match started {
+            Ok(()) => result(id, "pending", "pending", self.state.status, None, None),
             Err(error) => result(
                 id,
                 "failed",
                 "not_committed",
-                self.status,
+                self.state.status,
                 Some(false),
                 Some(error),
             ),
@@ -150,9 +153,11 @@ impl Control {
                 self.checked = Some(Instant::now());
             }
         }
-        json!({"status":self.status.code(),"busy":self.pending.is_some(),"error":self.error,
-            "editable":self.status.editable() && self.pending.is_none(),"registered":self.status.registered(),
-            "effective_enabled":matches!(self.status,Status::Enabled|Status::EnabledByPolicy),
+        let status = self.state.status;
+        json!({"status":status.code(),"busy":self.pending.is_some(),"error":self.error,
+            "warning":self.state.warning(),
+            "editable":self.state.editable() && self.pending.is_none(),"registered":status.registered(),
+            "effective_enabled":matches!(status,Status::Enabled|Status::EnabledByPolicy),
             "operation_id":self.pending.as_ref().and_then(|p|p.id.as_deref()),"cache_seconds":5})
     }
 }
@@ -160,27 +165,62 @@ impl Control {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn startup_apply_rejects_unknown_expected_status_without_starting_worker() {
+        let mut control = Control::default();
+        let outcome = control.apply("one", true, "invalid");
+        assert_eq!(outcome["operation_status"], "failed");
+        assert_eq!(outcome["commit_status"], "not_committed");
+        assert_eq!(outcome["changed"], false);
+        assert!(control.pending.is_none());
+    }
+
     #[test]
     fn startup_completion_distinguishes_pending_noop_limited_and_unknown() {
         for (outcome, desired, commit, operation) in [
-            (Ok((Status::Off,Status::Off)),false,"unchanged","completed"),
-            (Ok((Status::Off,Status::Enabled)),true,"committed","completed"),
-            (Ok((Status::Off,Status::DisabledByWindows)),true,"committed","failed"),
-            (Err("injected OS failure".into()),true,"unknown","failed"),
+            (
+                Ok((Status::Off, Status::Off)),
+                false,
+                "unchanged",
+                "completed",
+            ),
+            (
+                Ok((Status::Off, Status::Enabled)),
+                true,
+                "committed",
+                "completed",
+            ),
+            (
+                Ok((Status::Off, Status::DisabledByWindows)),
+                true,
+                "committed",
+                "failed",
+            ),
+            (Err("injected OS failure".into()), true, "unknown", "failed"),
         ] {
-            let mut control=Control::default();
-            let (sender,receiver)=mpsc::channel();
-            control.pending=Some(Pending{id:Some("one".into()),enabled:Some(desired),receiver});
+            let mut control = Control::default();
+            let (sender, receiver) = mpsc::channel();
+            control.pending = Some(Pending {
+                id: Some("one".into()),
+                enabled: Some(desired),
+                receiver,
+            });
             assert!(control.poll().is_none());
-            assert_eq!(control.query()["busy"],true);
-            assert_eq!(control.apply("two",true,"off")["commit_status"],"not_committed");
-            sender.send(outcome).unwrap();
-            let (id,result)=control.poll().unwrap();
-            assert_eq!(id,"one");
-            assert_eq!(result["commit_status"],commit);
-            assert_eq!(result["operation_status"],operation);
+            assert_eq!(control.query()["busy"], true);
+            assert_eq!(
+                control.apply("two", true, "off")["commit_status"],
+                "not_committed"
+            );
+            sender
+                .send(outcome.map(|(before, after)| (before.into(), after.into())))
+                .unwrap();
+            let (id, result) = control.poll().unwrap();
+            assert_eq!(id, "one");
+            assert_eq!(result["commit_status"], commit);
+            assert_eq!(result["operation_status"], operation);
             assert!(control.poll().is_none());
-            assert_eq!(control.query()["busy"],false);
+            assert_eq!(control.query()["busy"], false);
         }
     }
 }

@@ -197,6 +197,11 @@ pub mod Windows {
             pub type WIN32_ERROR = u32;
             pub type WPARAM = usize;
         }
+        pub mod Globalization {
+            windows_link::link!("kernel32.dll" "system" fn CompareStringOrdinal(lpstring1 : super::super::super::PCWSTR, cchcount1 : i32, lpstring2 : super::super::super::PCWSTR, cchcount2 : i32, bignorecase : super::super::super::BOOL) -> COMPARESTRING_RESULT);
+            pub type COMPARESTRING_RESULT = i32;
+            pub const CSTR_EQUAL: COMPARESTRING_RESULT = 2;
+        }
         pub mod Graphics {
             pub mod Dwm {
                 windows_link::link!("dwmapi.dll" "system" fn DwmExtendFrameIntoClientArea(hwnd : super::super::HWND, pmarinset : *const super::super::MARGINS) -> super::super::super::super::HRESULT);

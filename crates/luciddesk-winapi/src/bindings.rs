@@ -2,6 +2,145 @@
 #![allow(non_snake_case, non_upper_case_globals, non_camel_case_types, dead_code, clippy::all)]
 pub mod Windows {
     pub mod ApplicationModel {
+        #[repr(transparent)]
+        #[derive(Clone, Debug, Eq, PartialEq)]
+        pub struct AppInstance(windows_core::IUnknown);
+        windows_core::imp::interface_hierarchy!(
+            AppInstance,
+            windows_core::IUnknown,
+            windows_core::IInspectable
+        );
+        impl AppInstance {
+            pub fn RecommendedInstance() -> windows_core::Result<Self> {
+                Self::IAppInstanceStatics(|this| unsafe {
+                    let mut result__ = core::mem::zeroed();
+                    (windows_core::Interface::vtable(this).RecommendedInstance)(
+                        windows_core::Interface::as_raw(this),
+                        &mut result__,
+                    )
+                    .and_then(|| windows_core::imp::Type::from_abi(result__))
+                })
+            }
+            pub fn GetActivatedEventArgs() -> windows_core::Result<Activation::IActivatedEventArgs>
+            {
+                Self::IAppInstanceStatics(|this| unsafe {
+                    let mut result__ = core::mem::zeroed();
+                    (windows_core::Interface::vtable(this).GetActivatedEventArgs)(
+                        windows_core::Interface::as_raw(this),
+                        &mut result__,
+                    )
+                    .and_then(|| windows_core::imp::Type::from_abi(result__))
+                })
+            }
+            pub fn FindOrRegisterInstanceForKey(
+                key: &windows_core::HSTRING,
+            ) -> windows_core::Result<Self> {
+                Self::IAppInstanceStatics(|this| unsafe {
+                    let mut result__ = core::mem::zeroed();
+                    (windows_core::Interface::vtable(this).FindOrRegisterInstanceForKey)(
+                        windows_core::Interface::as_raw(this),
+                        core::mem::transmute_copy(key),
+                        &mut result__,
+                    )
+                    .and_then(|| windows_core::imp::Type::from_abi(result__))
+                })
+            }
+            pub fn Unregister() -> windows_core::Result<()> {
+                Self::IAppInstanceStatics(|this| unsafe {
+                    (windows_core::Interface::vtable(this).Unregister)(
+                        windows_core::Interface::as_raw(this),
+                    )
+                    .ok()
+                })
+            }
+            pub fn GetInstances() -> windows_core::Result<windows_collections::IVector<Self>> {
+                Self::IAppInstanceStatics(|this| unsafe {
+                    let mut result__ = core::mem::zeroed();
+                    (windows_core::Interface::vtable(this).GetInstances)(
+                        windows_core::Interface::as_raw(this),
+                        &mut result__,
+                    )
+                    .and_then(|| windows_core::imp::Type::from_abi(result__))
+                })
+            }
+            fn IAppInstanceStatics<
+                R,
+                F: FnOnce(&IAppInstanceStatics) -> windows_core::Result<R>,
+            >(
+                callback: F,
+            ) -> windows_core::Result<R> {
+                static SHARED: windows_core::imp::FactoryCache<AppInstance, IAppInstanceStatics> =
+                    windows_core::imp::FactoryCache::new();
+                SHARED.call(callback)
+            }
+        }
+        impl windows_core::RuntimeType for AppInstance {
+            const SIGNATURE: windows_core::imp::ConstBuffer =
+                windows_core::imp::ConstBuffer::for_class::<Self, IAppInstance>();
+        }
+        unsafe impl windows_core::Interface for AppInstance {
+            type Vtable = <IAppInstance as windows_core::Interface>::Vtable;
+            const IID: windows_core::GUID = <IAppInstance as windows_core::Interface>::IID;
+        }
+        impl windows_core::RuntimeName for AppInstance {
+            const NAME: &'static str = "Windows.ApplicationModel.AppInstance";
+        }
+        unsafe impl Send for AppInstance {}
+        unsafe impl Sync for AppInstance {}
+        windows_core::imp::define_interface!(
+            IAppInstance,
+            IAppInstance_Vtbl,
+            0x675f2b47_f25f_4532_9fd6_3633e0634d01
+        );
+        impl windows_core::RuntimeType for IAppInstance {
+            const SIGNATURE: windows_core::imp::ConstBuffer =
+                windows_core::imp::ConstBuffer::for_interface::<Self>();
+            const NAME: windows_core::imp::ConstBuffer = windows_core::imp::ConstBuffer::from_slice(
+                b"Windows.ApplicationModel.IAppInstance",
+            );
+        }
+        #[repr(C)]
+        pub struct IAppInstance_Vtbl {
+            pub base__: windows_core::IInspectable_Vtbl,
+        }
+        windows_core::imp::define_interface!(
+            IAppInstanceStatics,
+            IAppInstanceStatics_Vtbl,
+            0x9d11e77f_9ea6_47af_a6ec_46784c5ba254
+        );
+        impl windows_core::RuntimeType for IAppInstanceStatics {
+            const SIGNATURE: windows_core::imp::ConstBuffer =
+                windows_core::imp::ConstBuffer::for_interface::<Self>();
+            const NAME: windows_core::imp::ConstBuffer = windows_core::imp::ConstBuffer::from_slice(
+                b"Windows.ApplicationModel.IAppInstanceStatics",
+            );
+        }
+        #[repr(C)]
+        pub struct IAppInstanceStatics_Vtbl {
+            pub base__: windows_core::IInspectable_Vtbl,
+            pub RecommendedInstance: unsafe extern "system" fn(
+                *mut core::ffi::c_void,
+                *mut *mut core::ffi::c_void,
+            )
+                -> windows_core::HRESULT,
+            pub GetActivatedEventArgs: unsafe extern "system" fn(
+                *mut core::ffi::c_void,
+                *mut *mut core::ffi::c_void,
+            )
+                -> windows_core::HRESULT,
+            pub FindOrRegisterInstanceForKey: unsafe extern "system" fn(
+                *mut core::ffi::c_void,
+                *mut core::ffi::c_void,
+                *mut *mut core::ffi::c_void,
+            )
+                -> windows_core::HRESULT,
+            pub Unregister:
+                unsafe extern "system" fn(*mut core::ffi::c_void) -> windows_core::HRESULT,
+            pub GetInstances: unsafe extern "system" fn(
+                *mut core::ffi::c_void,
+                *mut *mut core::ffi::c_void,
+            ) -> windows_core::HRESULT,
+        }
         windows_core::imp::define_interface!(
             IStartupTask,
             IStartupTask_Vtbl,
@@ -177,6 +316,200 @@ pub mod Windows {
             const NAME: windows_core::imp::ConstBuffer = windows_core::imp::ConstBuffer::from_slice(
                 b"Windows.ApplicationModel.StartupTaskState",
             );
+        }
+        pub mod Activation {
+            #[repr(transparent)]
+            #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+            pub struct ActivationKind(pub i32);
+            impl ActivationKind {
+                pub const Launch: Self = Self(0);
+                pub const Search: Self = Self(1);
+                pub const ShareTarget: Self = Self(2);
+                pub const File: Self = Self(3);
+                pub const Protocol: Self = Self(4);
+                pub const FileOpenPicker: Self = Self(5);
+                pub const FileSavePicker: Self = Self(6);
+                pub const CachedFileUpdater: Self = Self(7);
+                pub const ContactPicker: Self = Self(8);
+                pub const Device: Self = Self(9);
+                pub const PrintTaskSettings: Self = Self(10);
+                pub const CameraSettings: Self = Self(11);
+                pub const RestrictedLaunch: Self = Self(12);
+                pub const AppointmentsProvider: Self = Self(13);
+                pub const Contact: Self = Self(14);
+                pub const LockScreenCall: Self = Self(15);
+                pub const VoiceCommand: Self = Self(16);
+                pub const LockScreen: Self = Self(17);
+                pub const PickerReturned: Self = Self(1000);
+                pub const WalletAction: Self = Self(1001);
+                pub const PickFileContinuation: Self = Self(1002);
+                pub const PickSaveFileContinuation: Self = Self(1003);
+                pub const PickFolderContinuation: Self = Self(1004);
+                pub const WebAuthenticationBrokerContinuation: Self = Self(1005);
+                pub const WebAccountProvider: Self = Self(1006);
+                pub const ComponentUI: Self = Self(1007);
+                pub const ProtocolForResults: Self = Self(1009);
+                pub const ToastNotification: Self = Self(1010);
+                pub const Print3DWorkflow: Self = Self(1011);
+                pub const DialReceiver: Self = Self(1012);
+                pub const DevicePairing: Self = Self(1013);
+                pub const UserDataAccountsProvider: Self = Self(1014);
+                pub const FilePickerExperience: Self = Self(1015);
+                pub const LockScreenComponent: Self = Self(1016);
+                pub const ContactPanel: Self = Self(1017);
+                pub const PrintWorkflowForegroundTask: Self = Self(1018);
+                pub const GameUIProvider: Self = Self(1019);
+                pub const StartupTask: Self = Self(1020);
+                pub const CommandLineLaunch: Self = Self(1021);
+                pub const BarcodeScannerProvider: Self = Self(1022);
+                pub const PrintSupportJobUI: Self = Self(1023);
+                pub const PrintSupportSettingsUI: Self = Self(1024);
+                pub const PhoneCallActivation: Self = Self(1025);
+                pub const VpnForeground: Self = Self(1026);
+                pub const PrintSupportEnterpriseManagementUI: Self = Self(1027);
+            }
+            impl windows_core::imp::TypeKind for ActivationKind {
+                type TypeKind = windows_core::imp::CopyType;
+            }
+            impl windows_core::RuntimeType for ActivationKind {
+                const SIGNATURE: windows_core::imp::ConstBuffer =
+                    windows_core::imp::ConstBuffer::from_slice(
+                        b"enum(Windows.ApplicationModel.Activation.ActivationKind;i4)",
+                    );
+                const NAME: windows_core::imp::ConstBuffer =
+                    windows_core::imp::ConstBuffer::from_slice(
+                        b"Windows.ApplicationModel.Activation.ActivationKind",
+                    );
+            }
+            #[repr(transparent)]
+            #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+            pub struct ApplicationExecutionState(pub i32);
+            impl ApplicationExecutionState {
+                pub const NotRunning: Self = Self(0);
+                pub const Running: Self = Self(1);
+                pub const Suspended: Self = Self(2);
+                pub const Terminated: Self = Self(3);
+                pub const ClosedByUser: Self = Self(4);
+            }
+            impl windows_core::imp::TypeKind for ApplicationExecutionState {
+                type TypeKind = windows_core::imp::CopyType;
+            }
+            impl windows_core::RuntimeType for ApplicationExecutionState {
+                const SIGNATURE: windows_core::imp::ConstBuffer =
+                    windows_core::imp::ConstBuffer::from_slice(
+                        b"enum(Windows.ApplicationModel.Activation.ApplicationExecutionState;i4)",
+                    );
+                const NAME: windows_core::imp::ConstBuffer =
+                    windows_core::imp::ConstBuffer::from_slice(
+                        b"Windows.ApplicationModel.Activation.ApplicationExecutionState",
+                    );
+            }
+            windows_core::imp::define_interface!(
+                IActivatedEventArgs,
+                IActivatedEventArgs_Vtbl,
+                0xcf651713_cd08_4fd8_b697_a281b6544e2e
+            );
+            impl windows_core::RuntimeType for IActivatedEventArgs {
+                const SIGNATURE: windows_core::imp::ConstBuffer =
+                    windows_core::imp::ConstBuffer::for_interface::<Self>();
+                const NAME: windows_core::imp::ConstBuffer =
+                    windows_core::imp::ConstBuffer::from_slice(
+                        b"Windows.ApplicationModel.Activation.IActivatedEventArgs",
+                    );
+            }
+            windows_core::imp::interface_hierarchy!(
+                IActivatedEventArgs,
+                windows_core::IUnknown,
+                windows_core::IInspectable
+            );
+            impl IActivatedEventArgs {
+                pub fn Kind(&self) -> windows_core::Result<ActivationKind> {
+                    unsafe {
+                        let mut result__ = core::mem::zeroed();
+                        (windows_core::Interface::vtable(self).Kind)(
+                            windows_core::Interface::as_raw(self),
+                            &mut result__,
+                        )
+                        .map(|| result__)
+                    }
+                }
+                pub fn PreviousExecutionState(
+                    &self,
+                ) -> windows_core::Result<ApplicationExecutionState> {
+                    unsafe {
+                        let mut result__ = core::mem::zeroed();
+                        (windows_core::Interface::vtable(self).PreviousExecutionState)(
+                            windows_core::Interface::as_raw(self),
+                            &mut result__,
+                        )
+                        .map(|| result__)
+                    }
+                }
+                pub fn SplashScreen(&self) -> windows_core::Result<SplashScreen> {
+                    unsafe {
+                        let mut result__ = core::mem::zeroed();
+                        (windows_core::Interface::vtable(self).SplashScreen)(
+                            windows_core::Interface::as_raw(self),
+                            &mut result__,
+                        )
+                        .and_then(|| windows_core::imp::Type::from_abi(result__))
+                    }
+                }
+            }
+            #[repr(C)]
+            pub struct IActivatedEventArgs_Vtbl {
+                pub base__: windows_core::IInspectable_Vtbl,
+                pub Kind: unsafe extern "system" fn(
+                    *mut core::ffi::c_void,
+                    *mut ActivationKind,
+                ) -> windows_core::HRESULT,
+                pub PreviousExecutionState: unsafe extern "system" fn(
+                    *mut core::ffi::c_void,
+                    *mut ApplicationExecutionState,
+                )
+                    -> windows_core::HRESULT,
+                pub SplashScreen: unsafe extern "system" fn(
+                    *mut core::ffi::c_void,
+                    *mut *mut core::ffi::c_void,
+                )
+                    -> windows_core::HRESULT,
+            }
+            windows_core::imp::define_interface!(
+                ISplashScreen,
+                ISplashScreen_Vtbl,
+                0xca4d975c_d4d6_43f0_97c0_0833c6391c24
+            );
+            impl windows_core::RuntimeType for ISplashScreen {
+                const SIGNATURE: windows_core::imp::ConstBuffer =
+                    windows_core::imp::ConstBuffer::for_interface::<Self>();
+                const NAME: windows_core::imp::ConstBuffer =
+                    windows_core::imp::ConstBuffer::from_slice(
+                        b"Windows.ApplicationModel.Activation.ISplashScreen",
+                    );
+            }
+            #[repr(C)]
+            pub struct ISplashScreen_Vtbl {
+                pub base__: windows_core::IInspectable_Vtbl,
+            }
+            #[repr(transparent)]
+            #[derive(Clone, Debug, Eq, PartialEq)]
+            pub struct SplashScreen(windows_core::IUnknown);
+            windows_core::imp::interface_hierarchy!(
+                SplashScreen,
+                windows_core::IUnknown,
+                windows_core::IInspectable
+            );
+            impl windows_core::RuntimeType for SplashScreen {
+                const SIGNATURE: windows_core::imp::ConstBuffer =
+                    windows_core::imp::ConstBuffer::for_class::<Self, ISplashScreen>();
+            }
+            unsafe impl windows_core::Interface for SplashScreen {
+                type Vtable = <ISplashScreen as windows_core::Interface>::Vtable;
+                const IID: windows_core::GUID = <ISplashScreen as windows_core::Interface>::IID;
+            }
+            impl windows_core::RuntimeName for SplashScreen {
+                const NAME: &'static str = "Windows.ApplicationModel.Activation.SplashScreen";
+            }
         }
     }
     pub mod Foundation {
@@ -70399,6 +70732,7 @@ pub mod Windows {
                     pub apartmentType: DISPATCHERQUEUE_THREAD_APARTMENTTYPE,
                 }
                 pub const RO_INIT_MULTITHREADED: RO_INIT_TYPE = 1;
+                pub const RO_INIT_SINGLETHREADED: RO_INIT_TYPE = 0;
                 pub type RO_INIT_TYPE = i32;
                 pub mod Composition {
                     windows_core::imp::define_interface!(

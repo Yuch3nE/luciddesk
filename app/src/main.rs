@@ -77,8 +77,13 @@ fn run() -> Result<(), String> {
         unsafe { windows_sys::Win32::Foundation::CloseHandle(update_gate); }
         return Ok(());
     }
-    let startup = arguments.iter().any(|argument| argument == "--startup");
-    let title = parse_options(arguments)?;
+    let package_startup = startup::is_package_startup_activation();
+    let startup = package_startup || arguments.iter().any(|argument| argument == "--startup");
+    let title = if package_startup {
+        None
+    } else {
+        parse_options(arguments)?
+    };
     let Some(_instance) = Instance::acquire(!startup)? else {
         return Ok(());
     };
