@@ -23,7 +23,7 @@ pub(crate) enum Distribution {
 
 impl Distribution {
     pub(crate) fn detect(directory: &Path) -> Option<Self> {
-        if directory.join("msix").exists() {
+        if !matches!(crate::msix::has_marker(directory), Ok(false)) {
             return None;
         }
         if directory.join("installed").exists() {
@@ -68,7 +68,7 @@ pub(crate) fn update_gate_name(directory: &Path) -> io::Result<Vec<u16>> {
 
 
 pub(crate) fn interrupted_update(directory: &std::path::Path) -> io::Result<Option<PathBuf>> {
-    if directory.join("installed").exists() || directory.join("msix").exists() {
+    if directory.join("installed").exists() || !matches!(crate::msix::has_marker(directory), Ok(false)) {
         return Ok(None);
     }
     for entry in fs::read_dir(directory)? {
@@ -124,4 +124,36 @@ pub(crate) fn no_links(path: &std::path::Path) -> std::io::Result<()> {
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn updater_rejects_marked_or_invalid_msix_targets() {
+        let directory = tempfile::tempdir().unwrap();
+        let root = directory.path();
+        let work = root.join(format!("{UPDATE_WORK_PREFIX}fixture"));
+        fs::create_dir_all(work.join(UPDATE_BACKUP)).unwrap();
+        assert_eq!(Distribution::detect(root), Some(Distribution::Green));
+        assert_eq!(interrupted_update(root).unwrap(), Some(work));
+
+        let marker = root.join("msix");
+        fs::write(&marker, []).unwrap();
+        assert_eq!(Distribution::detect(root), None);
+        assert_eq!(interrupted_update(root).unwrap(), None);
+        fs::remove_file(&marker).unwrap();
+
+        fs::create_dir(&marker).unwrap();
+        assert_eq!(Distribution::detect(root), None);
+        assert_eq!(interrupted_update(root).unwrap(), None);
+        fs::remove_dir(&marker).unwrap();
+
+        // Windows may grant developer-mode symlink creation to an ordinary user.
+        if std::os::windows::fs::symlink_file(root.join("missing"), &marker).is_ok() {
+            assert_eq!(Distribution::detect(root), None);
+            assert_eq!(interrupted_update(root).unwrap(), None);
+        }
+    }
 }

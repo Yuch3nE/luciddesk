@@ -7,6 +7,7 @@ mod app_icon;
 mod clipboard;
 mod desktop_component;
 mod i18n;
+mod msix;
 mod pane;
 mod startup;
 mod system_info;

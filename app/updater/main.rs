@@ -8,6 +8,9 @@ mod distribution;
 mod handoff;
 #[path = "../src/updates/http.rs"]
 mod http;
+#[path = "../src/msix.rs"]
+#[allow(dead_code, reason = "The updater only inspects the target directory's MSIX marker")]
+mod msix;
 mod package;
 mod platform;
 #[path = "../src/updates/probe.rs"]

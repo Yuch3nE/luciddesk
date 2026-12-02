@@ -6,12 +6,8 @@ use std::{
     path::{Path, PathBuf},
 };
 use windows_sys::Win32::{
-    Foundation::{APPMODEL_ERROR_NO_PACKAGE, ERROR_INSUFFICIENT_BUFFER},
     Security::Cryptography::{BCRYPT_SHA256_ALG_HANDLE, BCryptHash},
-    Storage::{
-        FileSystem::{FILE_ATTRIBUTE_REPARSE_POINT, FILE_SHARE_READ},
-        Packaging::Appx::GetCurrentPackageFullName,
-    },
+    Storage::FileSystem::{FILE_ATTRIBUTE_REPARSE_POINT, FILE_SHARE_READ},
 };
 
 const DLL: &str = "luciddesk_explorer.dll";
@@ -32,19 +28,19 @@ fn resolve(
     package_data: impl FnOnce() -> Result<Option<PathBuf>, String>,
 ) -> Result<Component, String> {
     let source = exe.with_file_name(DLL);
-    let marker = exe.with_file_name("msix");
-    match fs::symlink_metadata(&marker) {
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-            return Ok(Component {
-                path: source,
-                _file: None,
-            });
+    let directory = exe.parent().ok_or("无法获取应用程序目录")?;
+    let marked = crate::msix::has_marker(directory).map_err(|error| {
+        if error.kind() == std::io::ErrorKind::InvalidData {
+            "msix 必须是普通文件".into()
+        } else {
+            format!("无法读取 MSIX 标记: {error}")
         }
-        Err(e) => return Err(format!("无法读取 MSIX 标记: {e}")),
-        Ok(m) if !m.is_file() || m.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 => {
-            return Err("msix 必须是普通文件".into());
-        }
-        Ok(_) => {}
+    })?;
+    if !marked {
+        return Ok(Component {
+            path: source,
+            _file: None,
+        });
     }
     let Some(data) = package_data()? else {
         return Ok(Component {
@@ -58,13 +54,8 @@ fn resolve(
 }
 
 fn local_state() -> Result<Option<PathBuf>, String> {
-    let mut length = 0;
-    let code = unsafe { GetCurrentPackageFullName(&mut length, std::ptr::null_mut()) };
-    if code == APPMODEL_ERROR_NO_PACKAGE {
+    if !crate::msix::has_identity().map_err(|error| format!("无法查询 MSIX 包身份: {error}"))? {
         return Ok(None);
-    }
-    if code != ERROR_INSUFFICIENT_BUFFER {
-        return Err(format!("无法查询 MSIX 包身份: {code}"));
     }
     let folder = windows::Storage::ApplicationData::Current()
         .and_then(|data| data.LocalFolder())
