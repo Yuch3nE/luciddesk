@@ -6,7 +6,7 @@ mod icon_changes;
 mod icons;
 mod image_retention;
 mod shortcut_retention;
-mod inventory;
+pub(super) mod inventory;
 mod organize;
 pub(in crate::pane) mod rename_transaction;
 use super::assets::RECYCLE_BIN_PARSING_NAME;
@@ -201,7 +201,6 @@ pub fn run(path: &Path, title: Option<String>) -> Result<(), String> {
         let PaneApp { store, workspace, .. } = &mut *s;
         store.save_workspace(workspace).map_err(|e| e.to_string())?;
     }
-    runtime::reconnect(&state);
     let search_enabled = everything_settings::configured_enabled(&state.borrow().store)?;
     let ids: Vec<_> = state
         .borrow()
@@ -296,6 +295,9 @@ pub fn run(path: &Path, title: Option<String>) -> Result<(), String> {
             }
         },
     )?;
+    // Start the background snapshot while the rest of startup finishes. The
+    // initial supervisor Wake also drains a result sent before it could bind.
+    runtime::reconnect(&state);
     {
         let mut s = state.borrow_mut();
         // Folder and search windows can adjust their physical bounds after creation.
@@ -326,19 +328,14 @@ pub fn run(path: &Path, title: Option<String>) -> Result<(), String> {
     Ok(())
 }
 
-pub(super) fn connect(state: &Rc<RefCell<PaneApp>>, _path: &Path) -> Result<(), String> {
+pub(super) fn start_connection(
+    state: &Rc<RefCell<PaneApp>>,
+    generation: u64,
+) -> Result<super::desktop_ready::Probe, String> {
     desktop_toggle::connection_changed();
     use diagnostics::{Operation, failure};
-    if luciddesk_explorer::conflicting_desktop_extension() {
-        let error = crate::i18n::text("ui-close-other-desktop-organizers-first");
-        failure(Operation::Conflict, error);
-        return Err(error.into());
-    }
-    // Hidden icons are a display preference, not evidence of an unusable Shell
-    // view. Validate discovery, enumeration and COM capabilities below.
-    let view = luciddesk_explorer::desktop_view()
-        .inspect_err(|error| failure(Operation::DiscoverView, error))
-        .map_err(|_| crate::i18n::text("ui-desktop-read-failed"))?;
+    let desktop = super::desktop_ready::Desktop::current()?;
+    let view = desktop.view;
     let dirty = Rc::new(Cell::new(false));
     let notify = Rc::clone(&dirty);
     let icons_dirty = Rc::new(RefCell::new(icon_changes::Pending::default()));
@@ -419,34 +416,82 @@ pub(super) fn connect(state: &Rc<RefCell<PaneApp>>, _path: &Path) -> Result<(), 
     )
     .inspect_err(|error| failure(Operation::SubscribeDesktop, error))
     .map_err(|error| error.to_string())?;
-    // Warm and validate the Shell view from the client before injecting work
-    // into Explorer's STA. During startup, the HWND can exist before ShellWindows
-    // is ready; asking Explorer to initialize it from its own callback can stall.
-    // Reuse this snapshot below instead of performing a second enumeration.
-    // End the app borrow before Shell enumeration can dispatch COM callbacks.
+    // A complete snapshot also proves ShellWindows is ready for the hook.
     let managed = managed_identities(&state.borrow());
-    let snapshot = inventory::capture(&managed)
-        .inspect_err(|error| failure(Operation::InitialInventory, error))?;
-    if luciddesk_explorer::desktop_view()
-        .inspect_err(|error| failure(Operation::ValidateView, error))
-        .map_err(|_| crate::i18n::text("ui-desktop-view-changed-while-reading-reconnecting"))?
-        != view
-    {
-        let error = crate::i18n::text("ui-desktop-view-changed-while-reading-reconnecting");
-        failure(Operation::ValidateView, error);
-        return Err(error.into());
-    }
+    let member_keys = inventory::revision_keys(&managed);
+    let observer = DesktopObserver {
+        icon_subscription,
+        controller,
+        icons_dirty,
+        pending_desktop_input,
+        dirty,
+    };
+    super::desktop_ready::Probe::start(
+        state.borrow().wake.clone(),
+        desktop,
+        managed,
+        move |state, snapshot| {
+            desktop.validate()
+                .inspect_err(|error| failure(Operation::ValidateView, error))
+                .map_err(super::desktop_ready::ConnectError::Stale)?;
+            if inventory::revision_keys(&managed_identities(&state.borrow())) != member_keys {
+                return Err(super::desktop_ready::ConnectError::Stale(
+                    crate::i18n::text("ui-desktop-is-changing-group-refresh-deferred").into(),
+                ));
+            }
+            finish_connection(state, view, observer, snapshot, generation)
+                .map_err(super::desktop_ready::ConnectError::Attach)
+        },
+    )
+}
+
+struct DesktopObserver {
+    // Unsubscribe before destroying the owner window.
+    icon_subscription: luciddesk_shell::DesktopChangeSubscription,
+    controller: windows_window::Window,
+    icons_dirty: Rc<RefCell<icon_changes::Pending>>,
+    pending_desktop_input: Rc<Cell<Option<u32>>>,
+    dirty: Rc<Cell<bool>>,
+}
+
+fn finish_connection(
+    state: &Rc<RefCell<PaneApp>>,
+    view: isize,
+    observer: DesktopObserver,
+    snapshot: Inventory,
+    generation: u64,
+) -> Result<(), String> {
+    use diagnostics::{Operation, failure};
+    let DesktopObserver { icon_subscription, controller, icons_dirty, pending_desktop_input, dirty } =
+        observer;
+    let component_started = Instant::now();
     let hook_dll = crate::desktop_component::prepare()
         .inspect_err(|error| failure(Operation::Component, error))
         .map_err(|error| format!("桌面连接准备失败 (Component): {error}"))?;
-    let hook = FilterSession::connect(view, controller.hwnd() as isize, &hook_dll.path)
-        .inspect_err(|error| failure(Operation::AttachHook, error))?;
+    diagnostics::completed(
+        Operation::Component,
+        format_args!("elapsed_ms={}", component_started.elapsed().as_millis()),
+    );
+    let attach_started = Instant::now();
+    let (hook, timings) = FilterSession::connect_checked(view, controller.hwnd() as isize, &hook_dll.path)
+        .map_err(|error| {
+            let (operation, message) = match error {
+                luciddesk_explorer::filter::AttachError::ConflictingExtension =>
+                    (Operation::Conflict, crate::i18n::text("ui-close-other-desktop-organizers-first").into()),
+                luciddesk_explorer::filter::AttachError::Failed(message) => (Operation::AttachHook, message),
+            };
+            failure(operation, &message);
+            message
+        })?;
     diagnostics::completed(
         Operation::AttachHook,
         format_args!(
-            "view=0x{view:x} owner=0x{:x} dll={}",
+            "view=0x{view:x} owner=0x{:x} dll={} elapsed_ms={} module_check_ms={} handshake_ms={}",
             controller.hwnd() as usize,
-            hook_dll.path.display()
+            hook_dll.path.display(),
+            attach_started.elapsed().as_millis(),
+            timings.modules.as_millis(),
+            timings.handshake.as_millis(),
         ),
     );
     let wake = state.borrow().wake.clone();
@@ -491,6 +536,10 @@ pub(super) fn connect(state: &Rc<RefCell<PaneApp>>, _path: &Path) -> Result<(), 
         save_due: None,
     };
     let mut s = state.borrow_mut();
+    if s.runtime.as_ref().is_none_or(|runtime| runtime.desktop_generation != generation) {
+        drop(s);
+        return Ok(());
+    }
     s.receiver = receiver;
     s.session = Some(session);
     // A fresh hook has no desired membership. Cached pane images may produce

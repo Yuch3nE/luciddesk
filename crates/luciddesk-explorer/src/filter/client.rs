@@ -43,6 +43,21 @@ pub struct FilterSession {
     explorer_watch: Option<explorer::ExplorerWatch>,
 }
 
+#[derive(Debug)]
+pub enum AttachError {
+    ConflictingExtension,
+    Failed(String),
+}
+
+pub struct AttachTimings {
+    pub modules: Duration,
+    pub handshake: Duration,
+}
+
+impl From<String> for AttachError {
+    fn from(error: String) -> Self { Self::Failed(error) }
+}
+
 // Both SendMessageTimeout and ACK waits can dispatch callbacks on this STA.
 // The protocol has one ACK slot, so a nested request must not replace it.
 // This is a protocol precondition, not a connection failure or retry mechanism.
@@ -98,19 +113,20 @@ fn wait_for_attach_with(
     mut discover: impl FnMut() -> Option<isize>,
 ) -> Result<(), String> {
     let started = Instant::now();
-    let mut next_discovery = Duration::ZERO;
+    let mut next_discovery = Duration::from_millis(50);
     loop {
         if !target.alive() || unsafe { IsWindow(owner) } == 0 {
             return Err("握手期间桌面或控制窗口已失效，将重新定位".into());
         }
-        if started.elapsed() >= next_discovery {
+        let attached = unsafe { GetPropW(target.view, OWNER) == owner };
+        if attached || started.elapsed() >= next_discovery {
             if !target.current(discover()) {
                 return Err("握手期间桌面视图已被替换，将重新定位".into());
             }
             next_discovery = started.elapsed() + Duration::from_millis(50);
         }
         unsafe {
-            if GetPropW(target.view, OWNER) == owner { return Ok(()); }
+            if attached && GetPropW(target.view, OWNER) == owner { return Ok(()); }
             let error = GetPropW(target.view, ERROR) as usize as u32;
             if error != 0 { return Err(format!("桌面过滤连接失败 (0x{error:08x}); {}", diagnostics::summary(target.view))); }
         }
@@ -144,22 +160,44 @@ impl FilterSession {
     /// # Errors
     /// Fails if Explorer does not expose the required COM interface on its UI thread.
     pub fn connect(view: isize, owner: isize, dll: &Path) -> Result<Self, String> {
+        Self::connect_checked(view, owner, dll)
+            .map(|(session, _)| session)
+            .map_err(|error| match error {
+                AttachError::ConflictingExtension => "Another desktop organizer is active".into(),
+                AttachError::Failed(message) => message,
+            })
+    }
+
+    /// Connects and reports the native module check and handshake timings.
+    /// # Errors
+    /// Returns an error if the desktop is unavailable, guarded, or changed during attachment.
+    pub fn connect_checked(
+        view: isize,
+        owner: isize,
+        dll: &Path,
+    ) -> Result<(Self, AttachTimings), AttachError> {
         unsafe {
             let view = view as HWND;
             let owner = owner as HWND;
             if IsWindow(view) == 0 || IsWindow(owner) == 0 {
-                return Err("桌面或控制窗口无效".into());
+                return Err(AttachError::Failed("桌面或控制窗口无效".into()));
             }
             if !GetPropW(view, OWNER).is_null() {
-                return Err(format!("桌面过滤已有活动连接或恢复尚未完成; {}", diagnostics::summary(view)));
+                return Err(format!("桌面过滤已有活动连接或恢复尚未完成; {}", diagnostics::summary(view)).into());
             }
             let target = AttachTarget::capture(view)?;
             // SetWindowsHookEx translates the entry RVA into Explorer's module.
             // A legacy image with the same name/path can have a different RVA;
             // never inject while that image (or an old session) is still mapped.
-            if !crate::discovery::component_released_in(target.process)? {
-                return Err("Explorer 中的旧桌面组件尚未释放。请稍后重试；若持续出现，请重启资源管理器后再启动 LucidDesk。".into());
+            let started = Instant::now();
+            let modules = crate::discovery::desktop_modules(target.process)?;
+            if modules.conflicting_extension() {
+                return Err(AttachError::ConflictingExtension);
             }
+            if !modules.component_released {
+                return Err(AttachError::Failed("Explorer 中的旧桌面组件尚未释放。请稍后重试；若持续出现，请重启资源管理器后再启动 LucidDesk。".into()));
+            }
+            let modules = started.elapsed();
             let path = std::fs::canonicalize(dll).map_err(|e| format!("桌面组件路径解析失败 ({}): {e}", dll.display()))?;
             let path: Vec<u16> = path
                 .to_string_lossy()
@@ -175,13 +213,13 @@ impl FilterSession {
             );
             if module.is_null() {
                 let error = attach_os_error(view, diagnostics::Stage::LoadLibrary);
-                return Err(error);
+                return Err(error.into());
             }
             diagnostics::stage(view, diagnostics::Stage::Export);
             let Some(proc) = GetProcAddress(module, windows_sys::s!("LucidDeskFilterHook")) else {
                 let error = attach_os_error(view, diagnostics::Stage::Export);
                 FreeLibrary(module);
-                return Err(error);
+                return Err(error.into());
             };
             let callback = std::mem::transmute::<
                 unsafe extern "system" fn() -> isize,
@@ -197,7 +235,7 @@ impl FilterSession {
             if hook.is_null() {
                 let error = attach_os_error(view, diagnostics::Stage::Hook);
                 FreeLibrary(module);
-                return Err(error);
+                return Err(error.into());
             }
             let mut session = Self {
                 view,
@@ -213,12 +251,14 @@ impl FilterSession {
             };
             RemovePropW(view, ERROR);
             diagnostics::stage(view, diagnostics::Stage::PostAttach);
+            let started = Instant::now();
             if PostMessageW(view, message(), owner as usize, MAGIC as isize) == 0 {
-                return Err(attach_os_error(view, diagnostics::Stage::PostAttach));
+                return Err(attach_os_error(view, diagnostics::Stage::PostAttach).into());
             }
             wait_for_attach(&target, owner)?;
+            let handshake = started.elapsed();
             session.explorer_watch = Some(explorer::ExplorerWatch::new(target.process, owner)?);
-            Ok(session)
+            Ok((session, AttachTimings { modules, handshake }))
         }
     }
     #[must_use]
@@ -686,9 +726,10 @@ mod attach_tests {
         let mut discoveries = 0;
         let error = wait_for_attach_with(&target, owner.hwnd, Duration::from_millis(100), || {
             discoveries += 1;
-            (discoveries == 1).then_some(view.hwnd as isize)
+            None
         }).unwrap_err();
         assert!(error.contains("桌面视图已被替换"), "{error}");
+        assert_eq!(discoveries, 1);
         let view = Window::new();
         let owner = Window::new();
         let target = AttachTarget::capture(view.hwnd).unwrap();

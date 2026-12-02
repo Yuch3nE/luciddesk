@@ -12,7 +12,7 @@ mod retry;
 mod recovery;
 mod schedule;
 mod wire;
-pub use client::FilterSession;
+pub use client::{AttachError, AttachTimings, FilterSession};
 
 /// Read the current or most recent native view failure, including pending recovery.
 /// Diagnostics survive a successful detach until the next attachment.

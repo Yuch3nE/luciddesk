@@ -3,7 +3,7 @@ use crate::pane::diagnostics::{self, Operation};
 use luciddesk_core::ShellIdentity;
 use luciddesk_shell::ShellEntry;
 
-pub(super) struct Inventory {
+pub(in crate::pane) struct Inventory {
     pub icon_size: i32,
     pub spacing: (i32, i32),
     pub dpi: u32,
@@ -25,10 +25,17 @@ pub(super) fn revision_keys(managed: &[ShellIdentity]) -> Vec<String> {
 }
 
 pub(super) fn capture(managed: &[ShellIdentity]) -> Result<Inventory, String> {
+    capture_for_view(managed, None)
+}
+
+pub(in crate::pane) fn capture_for_view(
+    managed: &[ShellIdentity],
+    parent: Option<isize>,
+) -> Result<Inventory, String> {
     let native = luciddesk_shell::native_desktop_snapshot()
         .inspect_err(|error| diagnostics::failure(Operation::NativeSnapshot, error))
         .map_err(crate::pane::desktop_ready::desktop_inventory_error)?;
-    if !native.is_complete() {
+    if !native.is_complete() || parent.is_some_and(|parent| native.revision.view_window() != parent) {
         let error = crate::i18n::text("ui-desktop-is-changing-group-refresh-deferred");
         diagnostics::failure(Operation::ValidateSnapshot, error);
         return Err(error.into());

@@ -15,6 +15,7 @@ pub(super) struct State {
     pub(super) reconnect_failures: u8,
     pub(super) reconnecting: bool,
     readiness: Option<desktop_ready::Probe>,
+    pub(super) desktop_generation: u64,
     waiting_for_desktop: bool,
     readiness_since: Instant,
     last_maintenance: Instant,
@@ -29,10 +30,11 @@ impl State {
             path,
             desktop_error: None,
             notice: ConnectionNotice::default(),
-            last_attempt: Instant::now(),
+            last_attempt: Instant::now() - reconnect_delay(0),
             reconnect_failures: 0,
             reconnecting: false,
             readiness: None,
+            desktop_generation: 0,
             waiting_for_desktop: true,
             readiness_since: Instant::now(),
             last_maintenance: Instant::now(),
@@ -131,8 +133,14 @@ pub(super) fn status(s: &PaneApp) -> String {
 }
 
 pub(super) fn reconnect(state: &Rc<RefCell<PaneApp>>) {
-    let wake = state.borrow().wake.clone();
-    let path = {
+    reconnect_with(state, hybrid::start_connection);
+}
+
+fn reconnect_with(
+    state: &Rc<RefCell<PaneApp>>,
+    start: impl FnOnce(&Rc<RefCell<PaneApp>>, u64) -> Result<desktop_ready::Probe, String>,
+) {
+    let (ready, generation) = {
         let mut s = state.borrow_mut();
         if s.session.is_some() {
             return;
@@ -143,37 +151,55 @@ pub(super) fn reconnect(state: &Rc<RefCell<PaneApp>>) {
         if runtime.reconnecting { return; }
         let ready = if let Some(probe) = &runtime.readiness {
             let Some(result) = probe.poll() else { return; };
-            runtime.readiness = None;
-            result
+            let mut probe = runtime.readiness.take().unwrap();
+            probe.take_finish().map(|finish| (finish, result))
         } else {
-            match desktop_ready::Probe::start(wake) {
-                Ok(probe) => {
-                    runtime.readiness = Some(probe);
-                    return;
-                }
-                Err(error) => Err(error),
-            }
+            None
         };
-        if let Err(error) = ready.and_then(desktop_ready::Desktop::validate) {
-            runtime.waiting_for_desktop = true;
-            runtime.last_attempt = Instant::now();
-            runtime.reconnect_failures = runtime.reconnect_failures.saturating_add(1);
-            runtime.desktop_error = Some(error);
-            drop(s);
-            notify_connection(state);
-            return;
-        }
-        runtime.waiting_for_desktop = false;
         runtime.reconnecting = true;
-        runtime.last_attempt = Instant::now();
-        runtime.path.clone()
+        (ready, runtime.desktop_generation)
     };
 
-    let error = hybrid::connect(state, &path).err();
+    use desktop_ready::ConnectError;
+    let result = match ready {
+        Some((finish, result)) => result.map_err(ConnectError::Stale)
+            .and_then(|inventory| finish(state, inventory)),
+        None => match start(state, generation) {
+            Ok(mut probe) => {
+                let stale_observer = {
+                    let mut s = state.borrow_mut();
+                    let runtime = s.runtime.as_mut().unwrap();
+                    let stale_observer = if runtime.desktop_generation != generation {
+                        probe.take_finish()
+                    } else {
+                        None
+                    };
+                    runtime.reconnecting = false;
+                    runtime.readiness = Some(probe);
+                    stale_observer
+                };
+                drop(stale_observer);
+                return;
+            }
+            Err(error) => Err(ConnectError::Stale(error)),
+        },
+    };
+    let (waiting, error) = match result {
+        Ok(()) => (false, None),
+        Err(ConnectError::Stale(error)) => (true, Some(error)),
+        Err(ConnectError::Attach(error)) => (false, Some(error)),
+    };
 
     let mut s = state.borrow_mut();
     if let Some(runtime) = &mut s.runtime {
         runtime.reconnecting = false;
+        if runtime.desktop_generation != generation {
+            // Reload ran inside a native callback. Its replacement should
+            // start on the next Wake once this attempt has unwound.
+            s.wake.notify();
+            return;
+        }
+        runtime.waiting_for_desktop = waiting;
         runtime.last_attempt = Instant::now();
         runtime.reconnect_failures = if error.is_some() {
             runtime.reconnect_failures.saturating_add(1)
@@ -311,6 +337,14 @@ fn reconnect_delay(failures: u8) -> Duration {
 }
 
 impl State {
+    fn invalidate_desktop(&mut self) -> Option<desktop_ready::Finish> {
+        self.desktop_generation = self.desktop_generation.wrapping_add(1);
+        self.reconnect_failures = 0;
+        self.waiting_for_desktop = true;
+        self.last_attempt = Instant::now() - reconnect_delay(0);
+        self.readiness.as_mut().and_then(desktop_ready::Probe::take_finish)
+    }
+
     fn retry_delay(&self) -> Duration {
         let delay = reconnect_delay(self.reconnect_failures);
         if self.waiting_for_desktop { delay.min(Duration::from_secs(2)) } else { delay }
@@ -354,14 +388,14 @@ pub(super) fn reload(state: &Rc<RefCell<PaneApp>>) -> Result<(), String> {
     let children = std::mem::take(&mut state.borrow_mut().monitors);
     drop(children);
     crate::plugins::initialize(&state.borrow().store)?;
-    let views = {
+    let (session, observer, registrations, views, layout) = {
         let mut s = state.borrow_mut();
         let workspace = s.store.load_workspace().map_err(|e| e.to_string())?;
         peek::load(&s.store)?;
         fonts::load(&s.store)?;
         interface_flags::load_for_workspace(&s.store)?;
-        s.session.take();
-        s.drops.clear();
+        let session = s.session.take();
+        let registrations = std::mem::take(&mut s.drops);
         s.folders.clear();
         s.tab_models.clear();
         s.images.clear();
@@ -371,11 +405,18 @@ pub(super) fn reload(state: &Rc<RefCell<PaneApp>>) -> Result<(), String> {
         s.workspace = workspace;
         s.last_organize = None;
         s.invalidate_organizer();
-        s.runtime.as_mut().unwrap().layouts = Default::default();
-        display_layout::initialize(&mut s, luciddesk_window::enumerate_monitors())?;
-        std::mem::take(&mut s.views)
+        let runtime = s.runtime.as_mut().unwrap();
+        runtime.layouts = Default::default();
+        let observer = runtime.invalidate_desktop();
+        let layout = display_layout::initialize(&mut s, luciddesk_window::enumerate_monitors());
+        (session, observer, registrations, std::mem::take(&mut s.views), layout)
     };
+    // Native detach and observer destruction can dispatch window callbacks.
+    drop(session);
+    drop(observer);
+    drop(registrations);
     drop(views);
+    layout?;
     monitor::process::configure(state)?;
     reconnect(state);
     let ids: Vec<_> = {
@@ -727,6 +768,59 @@ mod tests {
         assert_eq!(runtime.desktop_error.as_deref(), Some("Shell not ready"));
         assert!(!runtime.notice.unavailable, "transient startup errors must not open a warning");
         assert!(s.session.is_none());
+    }
+
+    #[test]
+    fn reload_retires_the_observer_and_restarts_after_the_old_worker_finishes() {
+        use std::{cell::Cell, rc::Weak};
+
+        struct Observer {
+            state: Weak<RefCell<PaneApp>>,
+            released: Rc<Cell<bool>>,
+        }
+
+        impl Drop for Observer {
+            fn drop(&mut self) {
+                let state = self.state.upgrade().unwrap();
+                assert!(state.try_borrow().is_ok(), "observer closes outside the app borrow");
+                self.released.set(true);
+            }
+        }
+
+        let _apartment = super::super::test_support::apartment();
+        let mut app = super::super::tests::test_state();
+        app.runtime = Some(State::new("unused.db".into()));
+        let state = Rc::new(RefCell::new(app));
+        let released = Rc::new(Cell::new(false));
+        let observer = Observer { state: Rc::downgrade(&state), released: Rc::clone(&released) };
+        let (old, sender) = desktop_ready::Probe::pending_with(move |_, _| {
+            let _observer = observer;
+            panic!("reload must discard the old inventory");
+        });
+        state.borrow_mut().runtime.as_mut().unwrap().readiness = Some(old);
+
+        reload(&state).unwrap();
+        assert!(released.get());
+        reconnect_with(&state, |_, _| panic!("native collection is still pending"));
+
+        sender.send(Ok(hybrid::inventory::Inventory {
+            icon_size: 48,
+            spacing: (64, 64),
+            dpi: 96,
+            items: Vec::new(),
+        })).unwrap();
+        let (replacement, _replacement_sender) = desktop_ready::Probe::pending();
+        let started = Cell::new(false);
+        reconnect_with(&state, |_, generation| {
+            assert_eq!(generation, 1);
+            started.set(true);
+            Ok(replacement)
+        });
+        assert!(started.get());
+        let s = state.borrow();
+        let runtime = s.runtime.as_ref().unwrap();
+        assert!(runtime.readiness.is_some());
+        assert_eq!(runtime.reconnect_failures, 0);
     }
 
     #[test]

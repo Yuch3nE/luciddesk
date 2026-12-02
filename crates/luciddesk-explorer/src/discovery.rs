@@ -84,7 +84,7 @@ pub fn conflicting_desktop_extension() -> bool {
     unsafe {
         GetWindowThreadProcessId(view as HWND, &raw mut pid);
     }
-    loaded_fences(pid) && fences_running()
+    desktop_modules(pid).is_ok_and(|modules| modules.conflicting_extension())
 }
 
 fn fences_running() -> bool {
@@ -121,41 +121,6 @@ fn fences_running() -> bool {
     }
 }
 
-fn loaded_fences(pid: u32) -> bool {
-    use windows_sys::Win32::Foundation::{CloseHandle, INVALID_HANDLE_VALUE};
-    use windows_sys::Win32::System::Diagnostics::ToolHelp::{
-        CreateToolhelp32Snapshot, MODULEENTRY32W, Module32FirstW, Module32NextW, TH32CS_SNAPMODULE,
-        TH32CS_SNAPMODULE32,
-    };
-    unsafe {
-        let snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPMODULE | TH32CS_SNAPMODULE32, pid);
-        if snapshot == INVALID_HANDLE_VALUE {
-            return false;
-        }
-        let mut entry = MODULEENTRY32W {
-            dwSize: size_of::<MODULEENTRY32W>() as u32,
-            ..std::mem::zeroed()
-        };
-        let mut found = false;
-        let mut available = Module32FirstW(snapshot, &raw mut entry);
-        while available != 0 {
-            let end = entry
-                .szModule
-                .iter()
-                .position(|c| *c == 0)
-                .unwrap_or(entry.szModule.len());
-            let name = String::from_utf16_lossy(&entry.szModule[..end]).to_lowercase();
-            if name == "desktopdock64.dll" {
-                found = true;
-                break;
-            }
-            available = Module32NextW(snapshot, &raw mut entry);
-        }
-        CloseHandle(snapshot);
-        found
-    }
-}
-
 /// Confirm that Explorer no longer has any desktop component mapped, including
 /// legacy pinned images loaded from a different installation or a renamed file.
 /// # Errors
@@ -170,6 +135,21 @@ pub fn desktop_component_released() -> Result<bool, String> {
 }
 
 pub(crate) fn component_released_in(pid: u32) -> Result<bool, String> {
+    desktop_modules(pid).map(|modules| modules.component_released)
+}
+
+pub(crate) struct DesktopModules {
+    pub component_released: bool,
+    fences_loaded: bool,
+}
+
+impl DesktopModules {
+    pub(crate) fn conflicting_extension(&self) -> bool {
+        self.fences_loaded && fences_running()
+    }
+}
+
+pub(crate) fn desktop_modules(pid: u32) -> Result<DesktopModules, String> {
     use windows_sys::Win32::{
         Foundation::{
             CloseHandle, ERROR_BAD_LENGTH, ERROR_NO_MORE_FILES, GetLastError, INVALID_HANDLE_VALUE,
@@ -199,26 +179,27 @@ pub(crate) fn component_released_in(pid: u32) -> Result<bool, String> {
             ..std::mem::zeroed()
         };
         let mut available = Module32FirstW(snapshot, &raw mut entry);
-        let mut released = true;
+        let mut modules = DesktopModules { component_released: true, fences_loaded: false };
         while available != 0 {
             let end = entry
                 .szModule
                 .iter()
                 .position(|c| *c == 0)
                 .unwrap_or(entry.szModule.len());
-            if is_component_module(&String::from_utf16_lossy(&entry.szModule[..end]))
-            {
-                released = false;
+            let name = String::from_utf16_lossy(&entry.szModule[..end]);
+            modules.component_released &= !is_component_module(&name);
+            modules.fences_loaded |= name.eq_ignore_ascii_case("desktopdock64.dll");
+            if !modules.component_released && modules.fences_loaded {
                 break;
             }
             available = Module32NextW(snapshot, &raw mut entry);
         }
         let error = GetLastError();
         CloseHandle(snapshot);
-        if released && error != ERROR_NO_MORE_FILES {
+        if (modules.component_released || !modules.fences_loaded) && error != ERROR_NO_MORE_FILES {
             return Err(format!("无法确认 Explorer 桌面组件已释放 ({error})"));
         }
-        Ok(released)
+        Ok(modules)
     }
 }
 
