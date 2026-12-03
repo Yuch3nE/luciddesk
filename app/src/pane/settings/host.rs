@@ -102,7 +102,20 @@ impl Drop for ProgramProbes {
     }
 }
 
-pub(in crate::pane) fn show(state: &Rc<RefCell<PaneApp>>, id: PanelId) -> Result<(), String> { show_at(state, id, 0) }
+pub(in crate::pane) fn show(state: &Rc<RefCell<PaneApp>>, id: PanelId) -> Result<(), String> {
+    let page = match state.borrow().workspace.panel(id) {
+        Some(panel) if panel.is_search() => EVERYTHING_SEARCH_PAGE,
+        Some(panel) if panel.folder().is_some() => FOLDER_PANELS_PAGE,
+        Some(_) => PANEL_LAYOUT_PAGE,
+        None => GENERAL_PAGE,
+    };
+    show_at(state, id, page)
+}
+
+pub(in crate::pane) fn show_home(state: &Rc<RefCell<PaneApp>>) -> Result<(), String> {
+    show_at(state, PanelId::new(0), GENERAL_PAGE)
+}
+
 pub(in crate::pane) fn show_monitor(state: &Rc<RefCell<PaneApp>>) -> Result<(), String> { show_plugin(state, monitor::PLUGIN_ID) }
 pub(in crate::pane) fn show_updates(state: &Rc<RefCell<PaneApp>>) -> Result<(), String> { show_at(state, PanelId::new(0), 5) }
 
@@ -117,6 +130,7 @@ pub(super) fn show_plugin(state: &Rc<RefCell<PaneApp>>, id: &str) -> Result<(), 
 }
 
 pub(super) fn show_at(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: usize) -> Result<(), String> {
+    PLUGIN_SELECTION.with(|pending| *pending.borrow_mut() = None);
     // Native activation synchronously dispatches messages to other panes. Do not
     // hold a shared-state borrow while showing or activating this window.
     let existing = state.borrow().settings.as_ref().map(|window| window.hwnd());
@@ -461,7 +475,10 @@ pub(super) fn show_at(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: u
                 return Some(0);
             }
             if msg == SELECT_PLUGIN {
-                selected_plugin = PLUGIN_SELECTION.with(|pending| pending.borrow_mut().take());
+                let Some(id) = PLUGIN_SELECTION.with(|pending| pending.borrow_mut().take()) else {
+                    return Some(0);
+                };
+                selected_plugin = Some(id);
                 plugin_dirty = true;
                 page = 15; scene_key = None; scroll_offset = 0.0; focus = None; reveal_navigation = true;
                 program_probes.sync(hwnd, page, None);
@@ -482,9 +499,34 @@ pub(super) fn show_at(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: u
                 unsafe { InvalidateRect(hwnd, std::ptr::null(), 0); }
                 return Some(0);
             }
+            #[cfg(test)]
+            if msg == INSPECT_PAGE {
+                return Some(if selected_plugin.is_some() { -1 } else { page as isize });
+            }
             if msg == SELECT_PANEL {
                 if wp != 0 {
                     selected = PanelId::new(wp as u64);
+                }
+                let target = lp as usize;
+                if page != target || selected_plugin.is_some() {
+                    page = target;
+                    selected_plugin = None;
+                    plugin_document = None;
+                    program_probes.sync(hwnd, page, None);
+                    sync_backup_page(&state, page_before, page, &mut reload_succeeded);
+                    reveal_navigation = true;
+                    scene_key = None;
+                    scroll_offset = 0.0;
+                    focus = None;
+                    hover = None;
+                    recording_peek = false;
+                    recording_show_panels = false;
+                    style_input = None;
+                    if page == GENERAL_PAGE && !startup.busy()
+                        && let Err(error) = start_login_operation(&mut startup, hwnd, crate::startup::Request::Refresh)
+                    {
+                        window::error_for(hwnd, &error);
+                    }
                 }
                 unsafe {
                     InvalidateRect(hwnd, std::ptr::null(), 0);
@@ -1390,7 +1432,7 @@ pub(super) fn show_at(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: u
                 SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED,
             );
         }
-        if initial_page == 13 {
+        if initial_page == GENERAL_PAGE {
             SendMessageW(hwnd, REFRESH_STARTUP, 0, 0);
         }
         // Prepare material and content at the final size before exposing the HWND.

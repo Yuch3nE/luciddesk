@@ -310,7 +310,7 @@ pub fn run(path: &Path, title: Option<String>) -> Result<(), String> {
                     }
                 }
                 crate::tray::Action::Settings => {
-                    if let Err(error) = handle(&state, PanelId::new(0), Event::Settings) {
+                    if let Err(error) = settings::show_home(&state) {
                         window::error(&error);
                     }
                 }

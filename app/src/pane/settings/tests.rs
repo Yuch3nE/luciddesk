@@ -165,6 +165,43 @@ fn settings_program_probes_resume_after_hide_and_minimize() {
 }
 
 #[test]
+fn settings_menu_entries_open_their_pages_in_the_same_window() {
+    let _sta = crate::pane::test_support::apartment();
+    let _graphics = crate::pane::native_graphics::GraphicsLifetime;
+    let state = Rc::new(RefCell::new(super::super::tests::test_state()));
+    let desktop = PanelId::new(1);
+    let folder = PanelId::new(2);
+    let search = PanelId::new(3);
+    {
+        let mut app = state.borrow_mut();
+        app.workspace.panel_mut(folder).unwrap().set_folder(Some("C:/".into()));
+        let mut panel = Panel::new(search, "Search", RectDip::default());
+        panel.set_search(true);
+        app.workspace.add_panel(panel).unwrap();
+    }
+    let window = || state.borrow().settings.as_ref().unwrap().hwnd().cast();
+    let page = |hwnd| unsafe { SendMessageW(hwnd, INSPECT_PAGE, 0, 0) };
+    handle(&state, desktop, Event::Settings).unwrap();
+    let hwnd = window();
+    assert_eq!(page(hwnd), PANEL_LAYOUT_PAGE as isize);
+    for (id, expected) in [(folder, FOLDER_PANELS_PAGE), (search, EVERYTHING_SEARCH_PAGE)] {
+        handle(&state, id, Event::Settings).unwrap();
+        assert_eq!(window(), hwnd);
+        assert_eq!(page(hwnd), expected as isize);
+    }
+    show_home(&state).unwrap();
+    assert_eq!(window(), hwnd);
+    assert_eq!(page(hwnd), GENERAL_PAGE as isize);
+    unsafe {
+        assert_ne!(SendMessageW(hwnd, INSPECT_STARTUP, 0, 0), 0);
+        SendMessageW(hwnd, WM_CLOSE, 0, 0);
+    }
+    show_home(&state).unwrap();
+    assert_eq!(page(window()), GENERAL_PAGE as isize);
+    unsafe { SendMessageW(window(), WM_CLOSE, 0, 0); }
+}
+
+#[test]
 fn settings_snapshot_skips_pointer_animation_and_erase_until_preferences_change() {
     let _sta = crate::pane::test_support::apartment();
     let _graphics = crate::pane::native_graphics::GraphicsLifetime;
@@ -1849,7 +1886,7 @@ fn corner_slider_drags_to_both_limits_and_saves() {
         .borrow_mut()
         .workspace
         .set_appearance(PanelTheme::Dark, Backdrop::Mica);
-    show(&state, PanelId::new(1)).unwrap();
+    host::show_at(&state, PanelId::new(1), 0).unwrap();
     let hwnd = state.borrow().settings.as_ref().unwrap().hwnd().cast();
     let nav = control_position(&state, hwnd, 0, |a| matches!(a, Action::Page(1)), 0.5);
     unsafe {
@@ -1991,7 +2028,7 @@ pub(in crate::pane) fn preference_pages_survive_reentry(
 
 pub(in crate::pane) fn solid_settings_edit_preview_save_and_remember_style() {
     let state = Rc::new(RefCell::new(super::super::tests::test_state()));
-    show(&state, PanelId::new(1)).unwrap();
+    host::show_at(&state, PanelId::new(1), 0).unwrap();
     let hwnd = state.borrow().settings.as_ref().unwrap().hwnd().cast();
     let point =
         |page, predicate, fraction| control_position(&state, hwnd, page, predicate, fraction);
@@ -2505,7 +2542,7 @@ fn font_list_handles_empty_and_short_results_without_ghost_viewport() {
 fn native_font_search_tracks_window_and_handles_clear_and_page_leave() {
     let _sta = crate::pane::test_support::apartment();
     let state = Rc::new(RefCell::new(super::super::tests::test_state()));
-    show(&state, PanelId::new(1)).unwrap();
+    host::show_at(&state, PanelId::new(1), 0).unwrap();
     let hwnd = state.borrow().settings.as_ref().unwrap().hwnd().cast();
     unsafe {
         assert!(windows_sys::Win32::UI::Input::Ime::ImmGetContext(hwnd).is_null(),

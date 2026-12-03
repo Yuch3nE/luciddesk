@@ -416,12 +416,12 @@ pub(super) fn folder_defaults(
 // Page IDs stay stable; display order is independent of routing.
 pub(super) fn pages() -> Vec<(usize, &'static str, &'static str)> {
     let mut pages = vec![
-        (13, crate::i18n::text("startup-general"), "\u{e713}"),
+        (GENERAL_PAGE, crate::i18n::text("startup-general"), "\u{e713}"),
         (11, crate::i18n::text("ui-fonts"), "\u{e8d2}"),
         (0, crate::i18n::text("ui-theme-materials"), "\u{e790}"),
-        (1, crate::i18n::text("ui-panel-layout"), "\u{f0e2}"),
-        (8, crate::i18n::text("ui-folder-panels"), "\u{e8b7}"),
-        (4, crate::i18n::text("ui-everything-search"), "\u{e721}"),
+        (PANEL_LAYOUT_PAGE, crate::i18n::text("ui-panel-layout"), "\u{f0e2}"),
+        (FOLDER_PANELS_PAGE, crate::i18n::text("ui-folder-panels"), "\u{e8b7}"),
+        (EVERYTHING_SEARCH_PAGE, crate::i18n::text("ui-everything-search"), "\u{e721}"),
         (16, crate::i18n::text("classification-title"), "\u{e8fd}"),
         (3, crate::i18n::text("ui-file-preview"), "\u{e890}"),
         (6, crate::i18n::text("ui-backup-restore"), "\u{e81c}"),
@@ -448,9 +448,9 @@ pub(super) fn navigation() -> Vec<Navigation> {
             label: name.into(),
             icon,
             section: match id {
-                13 => Some(crate::i18n::text("settings-nav-basics")),
+                GENERAL_PAGE => Some(crate::i18n::text("settings-nav-basics")),
                 0 => Some(crate::i18n::text("settings-nav-appearance")),
-                4 => Some(crate::i18n::text("settings-nav-files")),
+                EVERYTHING_SEARCH_PAGE => Some(crate::i18n::text("settings-nav-files")),
                 6 => Some(crate::i18n::text("settings-nav-maintenance")),
                 15 => Some(crate::i18n::text("plugins-title")),
                 _ => None,

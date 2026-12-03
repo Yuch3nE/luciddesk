@@ -24,6 +24,10 @@ const UPDATE_TIMER: usize = 0x4c5056;
 const STARTUP_TIMER: usize = 0x4c5354;
 const SELECT_SETTING_TIMER: usize = 0x4c5341;
 const ORGANIZE_TIMER: usize = 0x4c4f52;
+const GENERAL_PAGE: usize = 13;
+const PANEL_LAYOUT_PAGE: usize = 1;
+const FOLDER_PANELS_PAGE: usize = 8;
+const EVERYTHING_SEARCH_PAGE: usize = 4;
 const SELECT_PANEL: u32 = WM_APP + 95;
 const SELECT_PLUGIN: u32 = WM_APP + 97;
 const SELECT_SETTING: u32 = WM_APP + 98;
@@ -36,6 +40,8 @@ const INSPECT_STARTUP: u32 = WM_APP + 198;
 const SELECT_TEST_PAGE: u32 = WM_APP + 199;
 #[cfg(test)]
 const INSPECT_SNAPSHOT_READS: u32 = WM_APP + 200;
+#[cfg(test)]
+const INSPECT_PAGE: u32 = WM_APP + 201;
 
 pub(super) fn refresh_snapshot(hwnd: windows_sys::Win32::Foundation::HWND) {
     unsafe { PostMessageW(hwnd, REFRESH_SNAPSHOT, 0, 0); }
@@ -437,7 +443,7 @@ mod actions;
 mod classification;
 mod agent;
 mod host;
-pub(super) use host::{show, show_monitor, show_updates};
+pub(super) use host::{show, show_home, show_monitor, show_updates};
 pub(super) use classification::show_organize_preview;
 
 #[cfg(test)]
