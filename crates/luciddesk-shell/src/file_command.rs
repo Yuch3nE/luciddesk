@@ -433,14 +433,84 @@ fn canonical_verb(context: &IContextMenu, offset: usize) -> Option<String> {
 // Outside the range assigned to Shell extensions by QueryContextMenu.
 const OPEN_LOCATION: usize = 0x8000;
 
+fn normalize_menu_label(label: &str) -> String {
+    let without_hotkey = label.split('\t').next().unwrap_or(label).replace('&', "");
+    let trimmed = without_hotkey.trim();
+    let stripped = trimmed
+        .strip_suffix(')')
+        .and_then(|rest| rest.rsplit_once('('))
+        .filter(|(_, key)| key.len() == 1 && key.bytes().all(|b| b.is_ascii_alphanumeric()))
+        .map_or(trimmed, |(prefix, _)| prefix.trim_end());
+    stripped.to_lowercase()
+}
+
+fn menu_item_is_separator(menu: HMENU, position: u32) -> bool {
+    let mut item = MENUITEMINFOW {
+        cbSize: size_of::<MENUITEMINFOW>() as u32,
+        fMask: MIIM_FTYPE,
+        ..Default::default()
+    };
+    unsafe { GetMenuItemInfoW(menu, position, true, &raw mut item) }.as_bool()
+        && item.fType & MFT_SEPARATOR != 0
+}
+
+fn menu_has_label(menu: HMENU, label: &str) -> bool {
+    const MIIM_STRING_FLAG: MENU_ITEM_MASK = 0x0000_0040;
+    let count = unsafe { GetMenuItemCount(Some(menu)) };
+    if count <= 0 {
+        return false;
+    }
+    let target = normalize_menu_label(label);
+    for position in 0..count as u32 {
+        let mut item = MENUITEMINFOW {
+            cbSize: size_of::<MENUITEMINFOW>() as u32,
+            fMask: MIIM_FTYPE | MIIM_STRING_FLAG,
+            ..Default::default()
+        };
+        if !unsafe { GetMenuItemInfoW(menu, position, true, &raw mut item) }.as_bool()
+            || item.fType & MFT_SEPARATOR != 0
+            || item.cch == 0
+        {
+            continue;
+        }
+        let mut buffer = vec![0u16; item.cch as usize + 1];
+        item.dwTypeData = windows::core::PWSTR(buffer.as_mut_ptr());
+        item.cch += 1;
+        if unsafe { GetMenuItemInfoW(menu, position, true, &raw mut item) }.as_bool() {
+            let text = String::from_utf16_lossy(&buffer[..item.cch as usize]);
+            if normalize_menu_label(&text) == target {
+                return true;
+            }
+        }
+    }
+    false
+}
+
 fn add_location_command(menu: HMENU, selected: &[ShellIdentity], label: &str) -> Result<()> {
-    if selected.len() == 1
-        && selected[0].file_system_path().and_then(std::path::Path::parent).is_some()
+    if selected.len() != 1 {
+        return Ok(());
+    }
+    let Some(path) = selected[0]
+        .file_system_path()
+        .filter(|path| path.parent().is_some())
+    else {
+        return Ok(());
+    };
+    // Shell shortcuts already provide a native "Open file location" pointing to
+    // the shortcut target; skip injecting a conflicting same-named entry.
+    if path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("lnk"))
+        || menu_has_label(menu, label)
     {
-        unsafe {
-            let label = HSTRING::from(label);
-            InsertMenuW(menu, 1, MF_BYPOSITION | MF_STRING, OPEN_LOCATION, &label).ok()?;
-            InsertMenuW(menu, 2, MF_BYPOSITION | MF_SEPARATOR, 0, None).ok()?;
+        return Ok(());
+    }
+    unsafe {
+        let count = GetMenuItemCount(Some(menu)).max(0) as u32;
+        let insert_at = 1.min(count);
+        let needs_separator = insert_at < count && !menu_item_is_separator(menu, insert_at);
+        let label = HSTRING::from(label);
+        InsertMenuW(menu, insert_at, MF_BYPOSITION | MF_STRING, OPEN_LOCATION, &label).ok()?;
+        if needs_separator {
+            InsertMenuW(menu, insert_at + 1, MF_BYPOSITION | MF_SEPARATOR, 0, None).ok()?;
         }
     }
     Ok(())
@@ -799,18 +869,56 @@ mod tests {
     }
 
     #[test]
-    fn location_command_preserves_shell_ids_and_requires_a_single_filesystem_item() {
+    fn location_command_preserves_shell_ids_and_avoids_duplicates_or_extra_separators() {
         use super::*;
         let item = ShellIdentity::FileSystem {
             path: r"C:\Folder\file.txt".into(), volume_id: None, file_id: None,
         };
+        let shortcut = ShellIdentity::FileSystem {
+            path: r"C:\Folder\app.lnk".into(), volume_id: None, file_id: None,
+        };
         unsafe {
+            // Multiple Shell entries get OPEN_LOCATION followed by a separator.
             let menu = Menu(windows::checked::create_popup_menu().unwrap());
-            AppendMenuW(menu.0, MF_STRING, 1, windows::core::w!("Shell command")).unwrap();
+            AppendMenuW(menu.0, MF_STRING, 1, windows::core::w!("Open")).unwrap();
+            AppendMenuW(menu.0, MF_STRING, 2, windows::core::w!("Properties")).unwrap();
             add_location_command(menu.0, std::slice::from_ref(&item), "Open file location").unwrap();
-            assert_eq!(GetMenuItemCount(Some(menu.0)), 3);
+            assert_eq!(GetMenuItemCount(Some(menu.0)), 4);
             assert_eq!(GetMenuItemID(menu.0, 0), 1);
             assert_eq!(GetMenuItemID(menu.0, 1), OPEN_LOCATION as u32);
+            assert!(menu_item_is_separator(menu.0, 2));
+            assert_eq!(GetMenuItemID(menu.0, 3), 2);
+
+            // A single existing Shell entry does not get a dangling trailing separator.
+            let single = Menu(windows::checked::create_popup_menu().unwrap());
+            AppendMenuW(single.0, MF_STRING, 1, windows::core::w!("Shell command")).unwrap();
+            add_location_command(single.0, std::slice::from_ref(&item), "Open file location").unwrap();
+            assert_eq!(GetMenuItemCount(Some(single.0)), 2);
+            assert_eq!(GetMenuItemID(single.0, 1), OPEN_LOCATION as u32);
+
+            // An existing separator at position 1 is reused rather than doubled.
+            let separated = Menu(windows::checked::create_popup_menu().unwrap());
+            AppendMenuW(separated.0, MF_STRING, 1, windows::core::w!("Open")).unwrap();
+            AppendMenuW(separated.0, MF_SEPARATOR, 0, None).unwrap();
+            AppendMenuW(separated.0, MF_STRING, 2, windows::core::w!("Properties")).unwrap();
+            add_location_command(separated.0, std::slice::from_ref(&item), "Open file location").unwrap();
+            assert_eq!(GetMenuItemCount(Some(separated.0)), 4);
+            assert_eq!(GetMenuItemID(separated.0, 1), OPEN_LOCATION as u32);
+            assert!(menu_item_is_separator(separated.0, 2));
+            assert_eq!(GetMenuItemID(separated.0, 3), 2);
+
+            // Existing native "Open file location" (including CJK access keys) and .lnk shortcuts are skipped.
+            let duplicate = Menu(windows::checked::create_popup_menu().unwrap());
+            AppendMenuW(duplicate.0, MF_STRING, 1, windows::core::w!("打开")).unwrap();
+            AppendMenuW(duplicate.0, MF_STRING, 2, windows::core::w!("打开文件位置(&I)")).unwrap();
+            add_location_command(duplicate.0, std::slice::from_ref(&item), "打开文件位置").unwrap();
+            assert_eq!(GetMenuItemCount(Some(duplicate.0)), 2);
+
+            let link_menu = Menu(windows::checked::create_popup_menu().unwrap());
+            AppendMenuW(link_menu.0, MF_STRING, 1, windows::core::w!("Open")).unwrap();
+            add_location_command(link_menu.0, std::slice::from_ref(&shortcut), "Open file location").unwrap();
+            assert_eq!(GetMenuItemCount(Some(link_menu.0)), 1);
+
             for items in [vec![], vec![item.clone(), item], vec![ShellIdentity::Namespace { parsing_name: "virtual".into() }]] {
                 let menu = Menu(windows::checked::create_popup_menu().unwrap());
                 add_location_command(menu.0, &items, "Open file location").unwrap();
