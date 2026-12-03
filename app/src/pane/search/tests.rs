@@ -887,12 +887,45 @@ fn result_actions_target_visible_rows_and_reject_replacing_results() {
 fn result_menu_and_dispatch_agree_on_multiselection() {
     use super::*;
     for count in [0, 1, 3] {
-        let menu = result_menu(count);
-        for command in [OPEN, LOCATION, PEEK, COPY_PATH, COPY, CUT, DELETE] {
-            assert_eq!(menu.iter().any(|entry| entry.id == command as i32 && entry.enabled), action_enabled(command, count));
+        let disabled = result_menu(count, None, true);
+        assert!(!disabled.iter().any(|entry| entry.id == PEEK as i32));
+        for command in [OPEN, LOCATION, COPY_PATH, COPY, CUT, DELETE] {
+            assert_eq!(
+                disabled.iter().any(|entry| entry.id == command as i32 && entry.enabled),
+                action_enabled(command, count),
+            );
         }
-        if count > 0 { assert_eq!(menu.iter().filter(|entry| entry.id == 0).count(), 3); }
+        assert_eq!(disabled.last().unwrap().id, 202);
+        assert_eq!(disabled[disabled.len() - 2].id, 0);
+
+        let enabled = result_menu(count, Some("Space"), true);
+        for command in [OPEN, LOCATION, PEEK, COPY_PATH, COPY, CUT, DELETE] {
+            assert_eq!(
+                enabled.iter().any(|entry| entry.id == command as i32 && entry.enabled),
+                action_enabled(command, count),
+            );
+        }
+        if count > 0 {
+            assert_eq!(enabled.iter().filter(|entry| entry.id == 0).count(), 4);
+            let peek = enabled.iter().find(|entry| entry.id == PEEK as i32).unwrap();
+            assert_eq!(peek.trailing.as_ref(), "Space");
+
+            let row_only = result_menu(count, Some("Space"), false);
+            assert!(!row_only.iter().any(|entry| matches!(entry.id, 201 | 202)));
+            assert_eq!(row_only.last().unwrap().id, DELETE as i32);
+        }
+        let icons: Vec<&str> = enabled
+            .iter()
+            .filter(|entry| entry.id != 0)
+            .map(|entry| entry.icon)
+            .collect();
+        let unique: std::collections::BTreeSet<&str> = icons.iter().copied().collect();
+        assert_eq!(unique.len(), icons.len(), "search menu icons must be distinct");
+        assert!(icons.iter().all(|icon| !icon.is_empty()));
     }
+    let clamped = keyboard_menu_point(Some(20), 0, RECT { left: 0, top: 0, right: 480, bottom: 260 }, 1.5);
+    assert_eq!(clamped.x, 75);
+    assert_eq!(clamped.y, 260);
     let items = vec![identity("C:/测试/a file.txt".into()), identity("D:/b.txt".into())];
     assert_eq!(path_text(&items), "C:/测试/a file.txt\r\nD:/b.txt");
     assert_eq!(path_text(&[]), "");

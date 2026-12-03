@@ -277,7 +277,6 @@ enum Event {
     },
     Geometry(RectDip),
     Collapse,
-    Exit,
 }
 
 fn items_for(state: &PaneApp, id: PanelId) -> Vec<Item> {

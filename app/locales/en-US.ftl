@@ -1149,8 +1149,11 @@ font-load-failed = Could not load fonts. Reopen this page to retry.
 tray-search = Search files
 tray-refresh-all = Refresh all panels
 tray-open-config = Open configuration folder
+tray-desktop-disconnected = Desktop disconnected · Reconnect
+tray-show-hidden-panels = Show hidden panels
+tray-update-available = Update available (v{ $version })
 
-ui-rename-panel = { "Rename…" }
+ui-rename-panel = { "Rename" }
 
 compact-menu-title = Use Windows 11 context menus
 compact-menu-description = Use compact context menus in desktop panels. Turn off for classic menus (applies next time a menu opens).

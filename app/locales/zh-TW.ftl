@@ -1149,8 +1149,11 @@ font-load-failed = 字型載入失敗，請重新進入此頁面重試。
 tray-search = 搜尋檔案
 tray-refresh-all = 重新整理所有面板
 tray-open-config = 開啟設定資料夾
+tray-desktop-disconnected = 桌面未連線 · 重新連線
+tray-show-hidden-panels = 恢復顯示所有面板
+tray-update-available = 有可用更新 (v{ $version })
 
-ui-rename-panel = { "重新命名…" }
+ui-rename-panel = { "重新命名" }
 
 compact-menu-title = 使用 Windows 11 風格右鍵選單
 compact-menu-description = 在一般面板中使用精簡右鍵選單；關閉後切換為完整選單，下次開啟時生效。

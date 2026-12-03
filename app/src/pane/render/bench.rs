@@ -1,6 +1,6 @@
 //! Interactive, repeatable measurements; no timing thresholds in CI.
 use super::Renderer;
-use crate::pane::{composition::Surface, menu::Entry};
+use crate::pane::{composition::Surface, menu::entry};
 use std::time::{Duration, Instant};
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
@@ -250,14 +250,7 @@ fn multi_window_render_latency() {
     let mut surfaces = Vec::new();
     let renderer = Renderer::new().unwrap();
     let rows: Vec<_> = (1..=10)
-        .map(|id| Entry {
-            enabled: true,
-            id,
-            label: "文件夹面板与菜单".into(),
-            icon: "",
-            trailing: "Ctrl+L",
-            children: Vec::new(),
-        })
+        .map(|id| entry(id, "文件夹面板与菜单", "", "Ctrl+L"))
         .collect();
     for i in 0..4 {
         let window = windows_window::Window::new("LucidDesk GPU benchmark")

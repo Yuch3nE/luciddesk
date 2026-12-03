@@ -1,5 +1,6 @@
 //! Deferred panel, tab and Shell context menus. Never retain a model borrow across dispatch.
 use super::*;
+use crate::pane::{layout, menu::Anchor};
 
 pub(super) fn show<F: FnMut(Event) -> bool>(
     hwnd: HWND,
@@ -14,11 +15,7 @@ pub(super) fn show<F: FnMut(Event) -> bool>(
     let mut anchor = point(lparam);
     let viewport = input::Viewport::read(hwnd);
     if model.borrow().monitor.is_some() {
-        if lparam == -1 {
-            anchor = POINT { x: client(hwnd).right - (10.0 * viewport.scale) as i32, y: ((HEADER + 4.0) * viewport.scale) as i32 };
-            unsafe { ClientToScreen(hwnd, &raw mut anchor); }
-        }
-        crate::pane::monitor::show_menu(hwnd, anchor, lparam == -1, model, |value| { event(value); });
+        crate::pane::monitor::show_menu(hwnd, panel_menu_anchor(hwnd, lparam), model, |value| { event(value); });
         return;
     }
     let mut tab_context = None;
@@ -48,8 +45,7 @@ pub(super) fn show<F: FnMut(Event) -> bool>(
         if let Some((theme, backdrop, visible)) = column_menu {
             let command = crate::pane::menu::show_entries(
                 hwnd,
-                anchor,
-                false,
+                Anchor::Point(anchor),
                 theme,
                 backdrop,
                 crate::pane::menu::column_entries(visible),
@@ -218,7 +214,7 @@ pub(super) fn show<F: FnMut(Event) -> bool>(
             crate::pane::quick_reveal::permanent_topmost(hwnd),
             tab_context.unwrap(),
         );
-        crate::pane::menu::show_entries(hwnd, anchor, false, theme, backdrop, entries)
+        crate::pane::menu::show_entries(hwnd, Anchor::Point(anchor), theme, backdrop, entries)
     } else {
         menu(
             hwnd,
@@ -268,9 +264,6 @@ pub(super) fn show<F: FnMut(Event) -> bool>(
         }
         40 => {
             event(Event::NewTab(false));
-        }
-        41 => {
-            event(Event::NewTab(true));
         }
         42 => {
             let id = tab_context.unwrap_or(model.borrow().active_tab);
@@ -324,9 +317,6 @@ pub(super) fn show<F: FnMut(Event) -> bool>(
         1 => {
             event(Event::New);
         }
-        4 => {
-            event(Event::Exit);
-        }
         7 => {
             event(Event::ToggleAutoHide);
         }
@@ -346,6 +336,18 @@ pub(super) fn show<F: FnMut(Event) -> bool>(
     }
 }
 
+fn panel_menu_anchor(hwnd: HWND, lparam: isize) -> Anchor {
+    if lparam != -1 {
+        return Anchor::Point(point(lparam));
+    }
+    let viewport = input::Viewport::read(hwnd);
+    let bounds = luciddesk_core::RectDip::from_bounds(
+        layout::header_button_x(viewport.width, 1), layout::HEADER_INSET,
+        layout::HEADER_BUTTON_SIZE, layout::HEADER_BUTTON_SIZE,
+    );
+    crate::pane::menu::screen_button(hwnd, bounds, viewport.scale)
+}
+
 fn menu(
     hwnd: HWND,
     lparam: isize,
@@ -362,22 +364,9 @@ fn menu(
     display: luciddesk_core::IconDisplay,
     tab_position: Option<(usize, usize)>,
 ) -> i32 {
-    let anchored = lparam == -1;
-    let mut anchor = point(lparam);
-    if anchored {
-        let dpi = scale(hwnd);
-        anchor = POINT {
-            x: client(hwnd).right - (10.0 * dpi) as i32,
-            y: ((HEADER + 4.0) * dpi) as i32,
-        };
-        unsafe {
-            ClientToScreen(hwnd, &raw mut anchor);
-        }
-    }
     crate::pane::menu::show(
         hwnd,
-        anchor,
-        anchored,
+        panel_menu_anchor(hwnd, lparam),
         auto_hide,
         locked,
         theme,

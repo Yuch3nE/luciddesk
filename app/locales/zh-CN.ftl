@@ -1149,8 +1149,11 @@ font-load-failed = 字体加载失败，请重新进入此页面重试。
 tray-search = 搜索文件
 tray-refresh-all = 刷新所有面板
 tray-open-config = { "打开配置文件夹" }
+tray-desktop-disconnected = 桌面未连接 · 重新连接
+tray-show-hidden-panels = 恢复显示所有面板
+tray-update-available = 有可用更新 (v{ $version })
 
-ui-rename-panel = { "重命名…" }
+ui-rename-panel = { "重命名" }
 
 compact-menu-title = 使用 Windows 11 风格右键菜单
 compact-menu-description = { "在普通面板中使用精简右键菜单；关闭后切换为完整菜单，下次打开时生效。" }

@@ -126,20 +126,28 @@ pub(super) fn execute(context: Context<'_>, action: &Action, bounds: Option<Rect
         Action::BackupRecord(path) => {
             let state = Rc::clone(&state);
             let path = path.clone();
-            let mut point = windows_sys::Win32::Foundation::POINT::default();
-            unsafe {
-                GetCursorPos(&raw mut point);
-            }
+            let anchor = if let Some(bounds) = bounds {
+                crate::pane::menu::Anchor::Button(controls::screen_anchor(hwnd, bounds, scale))
+            } else {
+                let mut point = windows_sys::Win32::Foundation::POINT::default();
+                unsafe {
+                    GetCursorPos(&raw mut point);
+                }
+                crate::pane::menu::Anchor::Point(point)
+            };
             window::defer_action(move || {
+                if unsafe { IsWindow(hwnd) } == 0 {
+                    return;
+                }
                 let rows = vec![
-                    crate::pane::menu::entry(1, crate::i18n::text("ui-restore-06f9"), "", ""),
-                    crate::pane::menu::entry(2, crate::i18n::text("ui-export"), "", ""),
-                    crate::pane::menu::entry(3, crate::i18n::text("ui-delete"), "", ""),
+                    crate::pane::menu::entry(1, crate::i18n::text("ui-restore-06f9"), "\u{e777}", ""),
+                    crate::pane::menu::entry(2, crate::i18n::text("ui-export"), "\u{ede1}", ""),
+                    crate::pane::menu::entry(0, "", "", ""),
+                    crate::pane::menu::entry(3, crate::i18n::text("ui-delete"), "\u{e74d}", ""),
                 ];
                 let result = crate::pane::menu::show_entries(
                     hwnd,
-                    point,
-                    false,
+                    anchor,
                     appearance.0,
                     appearance.1,
                     rows,

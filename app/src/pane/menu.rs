@@ -57,7 +57,7 @@ fn dismiss_popup(window: HiddenWindow) {
     if !playing {
         return;
     }
-    let timer = unsafe { SetTimer(std::ptr::null_mut(), 0, 16, Some(tick)) };
+    let timer = unsafe { SetTimer(std::ptr::null_mut(), 0, USER_TIMER_MINIMUM, Some(tick)) };
     if timer == 0 { return; }
     // The popup is visual only while closing. Return the command immediately
     // and release the window from the thread timer, outside its message handler.
@@ -71,8 +71,10 @@ pub struct Entry {
     pub enabled: bool,
     pub label: std::borrow::Cow<'static, str>,
     pub icon: &'static str,
-    pub trailing: &'static str,
+    pub trailing: std::borrow::Cow<'static, str>,
     pub children: Vec<Entry>,
+    checkable: bool,
+    trailing_icon_slot: bool,
 }
 impl Entry {
     pub fn trailing_is_icon(&self) -> bool {
@@ -80,24 +82,36 @@ impl Entry {
     }
 
     pub fn trailing_width(&self) -> f32 {
-        if !self.children.is_empty() || self.trailing_is_icon() { 24.0 }
+        if !self.children.is_empty() || self.trailing_icon_slot || self.trailing_is_icon() { 24.0 }
         else if self.trailing.is_empty() { 0.0 }
+        else if self.trailing.len() > 14 { 128.0 }
         else if self.trailing.len() > 8 { 96.0 }
         else { 68.0 }
     }
 }
 
+pub(super) fn has_leading_column(rows: &[Entry]) -> bool {
+    rows.iter().any(|row| row.id != 0 && (row.checkable || !row.icon.is_empty()))
+}
+
 pub const ROW_HEIGHT: f32 = super::control_style::HEIGHT;
 pub(super) const CORNER_RADIUS: f32 = luciddesk_window::control_style::WINDOW_RADIUS;
 const SUBMENU_GAP: f32 = 4.0;
+const SUBMENU_DELAY_MS: u32 = 200;
 
 fn submenu_left(row: RECT, child_width: i32, work: RECT, scale: f32) -> i32 {
     let gap = (SUBMENU_GAP * scale).round() as i32;
-    if row.right + gap + child_width <= work.right {
-        row.right + gap
+    let limits = menu_limits((child_width, 0), work, scale);
+    let right_side = row.right + gap;
+    let left_side = row.left - gap - child_width;
+    let left = if right_side <= limits.right {
+        right_side
+    } else if left_side >= limits.left || row.left - work.left >= work.right - row.right {
+        left_side
     } else {
-        row.left - gap - child_width
-    }
+        right_side
+    };
+    left.clamp(limits.left, limits.right)
 }
 pub fn row_top(rows: &[Entry], index: usize) -> f32 {
     4.0 + rows[..index]
@@ -105,20 +119,62 @@ pub fn row_top(rows: &[Entry], index: usize) -> f32 {
         .map(|row| if row.id == 0 { 7.0 } else { ROW_HEIGHT })
         .sum::<f32>()
 }
+
+fn pointer_row(rows: &[Entry], width: f32, x: f32, y: f32) -> Option<usize> {
+    rows.iter().enumerate().find_map(|(index, row)| {
+        let top = row_top(rows, index);
+        (row.enabled && row.id != 0 && x >= 5.0 && x < width - 5.0
+            && y >= top && y < top + ROW_HEIGHT).then_some(index)
+    })
+}
+
+#[derive(Clone, Copy)]
+struct SubmenuHover {
+    row: usize,
+    timer: usize,
+}
+
+fn cancel_submenu_hover(hwnd: HWND, hover: &mut Option<SubmenuHover>) {
+    if let Some(hover) = hover.take() {
+        unsafe { KillTimer(hwnd, hover.timer); }
+    }
+}
+
+impl SubmenuHover {
+    fn target(self, rows: &[Entry], selected: Option<usize>, under_pointer: Option<usize>) -> Option<usize> {
+        (selected == Some(self.row) && under_pointer == Some(self.row)
+            && rows.get(self.row).is_some_and(|row| row.enabled && !row.children.is_empty()))
+            .then_some(self.row)
+    }
+}
+
+fn closes_menu(key: u16, is_submenu: bool) -> bool {
+    key == VK_ESCAPE || key == VK_LEFT && is_submenu
+}
 pub(crate) fn entry(
     id: i32,
     label: impl Into<std::borrow::Cow<'static, str>>,
     icon: &'static str,
-    trailing: &'static str,
+    trailing: impl Into<std::borrow::Cow<'static, str>>,
 ) -> Entry {
     Entry {
         id,
         enabled: true,
         label: label.into(),
         icon,
-        trailing,
+        trailing: trailing.into(),
         children: Vec::new(),
+        checkable: false,
+        trailing_icon_slot: false,
     }
+}
+
+pub(super) fn check_entry(
+    id: i32,
+    label: impl Into<std::borrow::Cow<'static, str>>,
+    checked: bool,
+) -> Entry {
+    Entry { checkable: true, ..entry(id, label, if checked { "\u{e73e}" } else { "" }, "") }
 }
 
 // Skip disabled commands and separators without allocating on every key.
@@ -152,8 +208,7 @@ fn default_material(backdrop: Backdrop, dark: bool) -> Backdrop {
 
 pub fn show(
     owner: HWND,
-    anchor: POINT,
-    anchored: bool,
+    anchor: Anchor,
     auto_hide: bool,
     locked: bool,
     theme: luciddesk_core::PanelTheme,
@@ -171,7 +226,7 @@ pub fn show(
     let mut rows = pane_entries_fixed(folder, visible_columns, auto_hide, locked, topmost, collapsed, fixed_grid, free_layout, tab_position);
     set_sort_entries(&mut rows, sort_order);
     set_icon_entries(&mut rows, folder.1, display);
-    show_entries(owner, anchor, anchored, theme, backdrop, rows)
+    show_entries(owner, anchor, theme, backdrop, rows)
 }
 
 fn set_icon_entries(rows: &mut Vec<Entry>, list_view: bool, display: luciddesk_core::IconDisplay) {
@@ -181,21 +236,23 @@ fn set_icon_entries(rows: &mut Vec<Entry>, list_view: bool, display: luciddesk_c
             (25, "menu-icons-with-names", !list_view && !display.icon_only),
             (70, "menu-icons-only", !list_view && display.icon_only),
             (26, "ui-list", list_view),
-        ].into_iter().map(|(id, key, checked)| entry(id, crate::i18n::text(key), if checked { "\u{e73e}" } else { "" }, "")).collect();
+        ].into_iter().map(|(id, key, checked)| check_entry(id, crate::i18n::text(key), checked)).collect();
+        if !list_view && display.icon_only {
+            view.children.push(entry(0, "", "", ""));
+            view.children.extend(
+                [
+                    (71, "icon-size-small", luciddesk_core::IconSize::Small),
+                    (72, "icon-size-medium", luciddesk_core::IconSize::Medium),
+                    (73, "icon-size-large", luciddesk_core::IconSize::Large),
+                ]
+                .into_iter()
+                .map(|(id, key, size)| check_entry(id, crate::i18n::text(key), display.size == size)),
+            );
+        }
         if !arrangement.is_empty() {
             view.children.push(entry(0, "", "", ""));
             view.children.extend(arrangement);
         }
-    }
-    if !list_view && display.icon_only {
-        let mut sizes = entry(74, crate::i18n::text("icon-size-title"), "", "");
-        sizes.children = [
-            (71, "icon-size-small", luciddesk_core::IconSize::Small),
-            (72, "icon-size-medium", luciddesk_core::IconSize::Medium),
-            (73, "icon-size-large", luciddesk_core::IconSize::Large),
-        ].into_iter().map(|(id, key, size)| entry(id, crate::i18n::text(key), if display.size == size { "\u{e73e}" } else { "" }, "")).collect();
-        let at = rows.iter().position(|r| r.id == 22).map_or(0, |i| i + 1);
-        rows.insert(at, sizes);
     }
 }
 
@@ -206,15 +263,25 @@ fn icon_menu_matches_active_panel_and_preserves_list_mode() {
     for list in [false, true] {
         model.list_view = list;
         let rows = tab_context_entries(&model, false, model.active_tab);
+        assert!(!rows.iter().any(|r| r.id == 74));
         let view = rows.iter().find(|r| r.id == 22).unwrap();
         let only = view.children.iter().find(|r| r.id == 70).unwrap();
         assert!(only.enabled);
         assert_eq!(!only.icon.is_empty(), !list);
         assert_eq!(view.children.iter().filter(|r| matches!(r.id, 25 | 26 | 70) && !r.icon.is_empty()).count(), 1);
-        let sizes = rows.iter().find(|r| r.id == 74);
-        if list { assert!(sizes.is_none()); continue; }
-        let sizes = sizes.unwrap();
-        assert_eq!(sizes.children.iter().filter(|r| !r.icon.is_empty()).map(|r| r.id).collect::<Vec<_>>(), vec![72]);
+        let sizes: Vec<i32> = view.children.iter()
+            .filter(|r| matches!(r.id, 71..=73))
+            .map(|r| r.id)
+            .collect();
+        if list {
+            assert!(sizes.is_empty());
+            continue;
+        }
+        assert_eq!(sizes, vec![71, 72, 73]);
+        assert_eq!(
+            view.children.iter().filter(|r| matches!(r.id, 71..=73) && !r.icon.is_empty()).map(|r| r.id).collect::<Vec<_>>(),
+            vec![72]
+        );
     }
 }
 
@@ -229,21 +296,21 @@ fn pane_entries_fixed(folder: (bool, bool), visible_columns: u8,
     tab_position: Option<(usize, usize)>) -> Vec<Entry> {
     let mut view = entry(22, crate::i18n::text("ui-view"), "", "");
     view.children = vec![
-        entry(25, crate::i18n::text("menu-icons-with-names"), if folder.1 { "" } else { "\u{e73e}" }, ""),
-        entry(26, crate::i18n::text("ui-list"), if folder.1 { "\u{e73e}" } else { "" }, ""),
+        check_entry(25, crate::i18n::text("menu-icons-with-names"), !folder.1),
+        check_entry(26, crate::i18n::text("ui-list"), folder.1),
     ];
     if !folder.0 && !folder.1 {
         view.children.push(entry(0, "", "", ""));
-        view.children.push(entry(55, crate::i18n::text("ui-align-icons-to-grid"), if free_layout { "" } else { "\u{e73e}" }, ""));
-        view.children.push(entry(54, crate::i18n::text("ui-auto-arrange-icons"), if fixed_grid { "" } else { "\u{e73e}" }, ""));
+        view.children.push(check_entry(55, crate::i18n::text("ui-align-icons-to-grid"), !free_layout));
+        view.children.push(check_entry(54, crate::i18n::text("ui-auto-arrange-icons"), !fixed_grid));
     }
     let mut rows = vec![view];
     rows.push(Entry { children: sort_entries(None), ..entry(51, crate::i18n::text("ui-sort-by"), "", "") });
     if folder.0 && folder.1 {
         rows.push(Entry { children: column_entries(visible_columns), ..entry(24, crate::i18n::text("ui-columns"), "", "") });
     }
-    rows.push(entry(0, "", "", ""));
     if folder.0 {
+        rows.push(entry(0, "", "", ""));
         rows.push(entry(20, crate::i18n::text("ui-open-in-file-explorer"), "", ""));
         rows.push(entry(21, crate::i18n::text("ui-change-folder"), "", ""));
     }
@@ -254,16 +321,15 @@ fn pane_entries_fixed(folder: (bool, bool), visible_columns: u8,
     }
     rows.extend([
         entry(48, crate::i18n::text(if collapsed { "ui-expand-panel" } else { "ui-collapse-panel" }), "", ""),
-        entry(0, "", "", ""),
-        entry(7, crate::i18n::text("ui-auto-collapse"), if auto_hide { "\u{e73e}" } else { "" }, ""),
-        entry(10, crate::i18n::text("ui-lock-panel"), if locked { "\u{e73e}" } else { "" }, ""),
-        entry(12, crate::i18n::text("ui-always-on-top"), if topmost { "\u{e73e}" } else { "" }, ""),
+        check_entry(7, crate::i18n::text("ui-auto-collapse"), auto_hide),
+        check_entry(10, crate::i18n::text("ui-lock-panel"), locked),
+        check_entry(12, crate::i18n::text("ui-always-on-top"), topmost),
         entry(0, "", "", ""),
     ]);
     let mut create = entry(50, crate::i18n::text("ui-new-group"), "", "");
     create.children = vec![
-        entry(1, crate::i18n::text("ui-new-group-panel"), "", ""),
-        entry(19, crate::i18n::text("ui-new-folder-panel"), "", ""),
+        entry(1, crate::i18n::text("ui-new-group-panel"), "\u{e710}", ""),
+        entry(19, crate::i18n::text("ui-new-folder-panel"), "\u{e8f4}", ""),
     ];
     rows.push(create);
     if !folder.0 {
@@ -275,8 +341,7 @@ fn pane_entries_fixed(folder: (bool, bool), visible_columns: u8,
         }
     }
     rows.extend([
-        entry(0, "", "", ""),
-        entry(18, crate::i18n::text("ui-settings-9497"), "", ""),
+        entry(18, crate::i18n::text("ui-settings"), "", ""),
         entry(0, "", "", ""),
         entry(11, crate::i18n::text("ui-close-panel"), "", ""),
     ]);
@@ -344,8 +409,19 @@ pub(super) fn tab_context_entries(model: &super::GroupModel, topmost: bool, targ
             // Arrangement commands target the active model, not the clicked tab.
             row.children.retain(|child| !matches!(child.id, 54 | 55));
         } else if row.id == 39 {
-            // These commands already appear in the clicked tab's action group.
-            row.children.retain(|child| !matches!(child.id, 49 | 42));
+            // Direct tab management commands are promoted to the top group.
+            row.children.retain(|child| !matches!(child.id, 40 | 42 | 44 | 45 | 49));
+            if target != model.active_tab {
+                for child in &mut row.children {
+                    if matches!(child.id, 46 | 47) {
+                        child.trailing = "".into();
+                    }
+                }
+            }
+        }
+        row.children.dedup_by(|a, b| a.id == 0 && b.id == 0);
+        while row.children.first().is_some_and(|child| child.id == 0) {
+            row.children.remove(0);
         }
         while row.children.last().is_some_and(|child| child.id == 0) {
             row.children.pop();
@@ -354,20 +430,37 @@ pub(super) fn tab_context_entries(model: &super::GroupModel, topmost: bool, targ
     entries.dedup_by(|a, b| a.id == 0 && b.id == 0);
     if entries.first().is_some_and(|row| row.id == 0) { entries.remove(0); }
     let actions = tab_entries(position, model.locked);
-    let mut tab_actions = vec![actions.iter().find(|row| row.id == 49).unwrap().clone()];
+    let pick = |id| actions.iter().find(|row| row.id == id).unwrap().clone();
+    let mut tab_actions = vec![pick(40)];
     if !model.locked {
         tab_actions.push(entry(43, crate::i18n::text("ui-rename-tab"), "", ""));
     }
-    tab_actions.extend([actions.iter().find(|row| row.id == 42).unwrap().clone(), entry(0, "", "", "")]);
+    let mut close_tab = pick(42);
+    if target != model.active_tab {
+        close_tab.trailing = "".into();
+    }
+    tab_actions.extend([
+        pick(44),
+        pick(45),
+        pick(49),
+        close_tab,
+        entry(0, "", "", ""),
+    ]);
     entries.splice(0..0, tab_actions);
     entries
 }
 
 fn sort_entries(order: Option<(u8, bool)>) -> Vec<Entry> {
     [(0, "ui-name"), (2, "ui-modified"), (1, "ui-type"), (3, "ui-size")].into_iter()
-        .map(|(column, key)| entry(60 + i32::from(column), crate::i18n::text(key),
-            if order.is_some_and(|(selected, _)| selected == column) { "\u{e73e}" } else { "" },
-            match order { Some((selected, descending)) if selected == column => if descending { "\u{e70d}" } else { "\u{e70e}" }, _ => "" }))
+        .map(|(column, key)| {
+            let direction = order.filter(|(selected, _)| *selected == column);
+            let mut row = check_entry(60 + i32::from(column), crate::i18n::text(key), direction.is_some());
+            row.trailing_icon_slot = true;
+            if let Some((_, descending)) = direction {
+                row.trailing = if descending { "\u{e70d}" } else { "\u{e70e}" }.into();
+            }
+            row
+        })
         .collect()
 }
 fn set_sort_entries(rows: &mut [Entry], order: Option<(u8, bool)>) {
@@ -376,19 +469,102 @@ fn set_sort_entries(rows: &mut [Entry], order: Option<(u8, bool)>) {
 
 pub(super) fn column_entries(visible: u8) -> Vec<Entry> {
     [(1, crate::i18n::text("ui-type")), (2, crate::i18n::text("ui-modified")), (3, crate::i18n::text("ui-size"))].into_iter()
-        .map(|(column, label)| entry(30 + column, label, if visible & (1 << column) != 0 { "\u{e73e}" } else { "" }, ""))
+        .map(|(column, label)| check_entry(30 + column, label, visible & (1 << column) != 0))
         .collect()
+}
+
+#[derive(Clone, Copy)]
+pub(crate) enum Anchor {
+    Point(POINT),
+    Button(RECT),
+}
+
+pub(super) fn screen_button(owner: HWND, bounds: luciddesk_core::RectDip, scale: f32) -> Anchor {
+    let mut origin = POINT::default();
+    unsafe { ClientToScreen(owner, &raw mut origin); }
+    Anchor::Button(RECT {
+        left: origin.x + (bounds.x * scale).round() as i32,
+        top: origin.y + (bounds.y * scale).round() as i32,
+        right: origin.x + ((bounds.x + bounds.width) * scale).round() as i32,
+        bottom: origin.y + ((bounds.y + bounds.height) * scale).round() as i32,
+    })
+}
+
+#[derive(Clone, Copy)]
+enum Placement<'a> {
+    Menu(Anchor),
+    Tray(POINT),
+    Submenu(Submenu<'a>),
+}
+
+fn menu_limits((width, height): (i32, i32), work: RECT, scale: f32) -> RECT {
+    let margin = (8.0 * scale).round() as i32;
+    let inset_x = margin.min((work.right - work.left - width).max(0) / 2);
+    let inset_y = margin.min((work.bottom - work.top - height).max(0) / 2);
+    let min_x = work.left + inset_x;
+    let min_y = work.top + inset_y;
+    RECT { left: min_x, top: min_y,
+        right: (work.right - width - inset_x).max(min_x),
+        bottom: (work.bottom - height - inset_y).max(min_y) }
+}
+
+fn standard_menu_origin(anchor: Anchor, (width, height): (i32, i32), work: RECT, scale: f32) -> (i32, i32) {
+    let limits = menu_limits((width, height), work, scale);
+    let gap = (SUBMENU_GAP * scale).round() as i32;
+    let (left, top_edge, bottom_edge) = match anchor {
+        Anchor::Point(point) => (point.x, point.y, point.y),
+        Anchor::Button(rect) => (rect.right - width, rect.top, rect.bottom),
+    };
+    let below = bottom_edge + gap;
+    let above = top_edge - gap - height;
+    let top = if below > limits.bottom
+        && (above >= limits.top || top_edge - work.top > work.bottom - bottom_edge)
+    {
+        above
+    } else {
+        below
+    };
+    (left.clamp(limits.left, limits.right), top.clamp(limits.top, limits.bottom))
+}
+
+fn tray_menu_origin(anchor: POINT, (width, height): (i32, i32), work: RECT, scale: f32) -> (i32, i32) {
+    let gap = (SUBMENU_GAP * scale).round() as i32;
+    let limits = menu_limits((width, height), work, scale);
+    let left = anchor.x.clamp(limits.left, limits.right);
+    let above = anchor.y - gap - height;
+    let top = if above >= limits.top {
+        above.clamp(limits.top, limits.bottom)
+    } else {
+        (anchor.y + gap).clamp(limits.top, limits.bottom)
+    };
+    (left, top)
 }
 
 pub(crate) fn show_entries(
     owner: HWND,
-    anchor: POINT,
-    anchored: bool,
+    anchor: Anchor,
     theme: luciddesk_core::PanelTheme,
     backdrop: Backdrop,
     rows: Vec<Entry>,
 ) -> i32 {
-    show_level(owner, anchor, anchored, theme, backdrop, rows, None, None)
+    show_level(
+        owner,
+        Placement::Menu(anchor),
+        theme,
+        backdrop,
+        rows,
+        None,
+    )
+}
+
+pub(crate) fn show_tray_entries(
+    owner: HWND,
+    anchor: POINT,
+    theme: luciddesk_core::PanelTheme,
+    backdrop: Backdrop,
+    rows: Vec<Entry>,
+) -> i32 {
+    show_level(owner, Placement::Tray(anchor), theme, backdrop, rows, None)
 }
 
 pub(super) fn show_picker(
@@ -398,21 +574,63 @@ pub(super) fn show_picker(
     options: super::dropdown::Options,
 ) -> i32 {
     let anchor = POINT { x: options.anchor.left, y: options.anchor.bottom };
-    show_level(owner, anchor, false, appearance.0, appearance.1, rows, None, Some(options))
+    show_level(
+        owner,
+        Placement::Menu(Anchor::Point(anchor)),
+        appearance.0,
+        appearance.1,
+        rows,
+        Some(options),
+    )
 }
 
+#[derive(Clone, Copy)]
 struct Submenu<'a> {
     parent_row: RECT,
+    work: RECT,
     keyboard_window: HWND,
     root_done: &'a Cell<bool>,
+    root_button: Option<(HWND, RECT)>,
+    initial_focus: bool,
+}
+
+fn initial_menu_selection(rows: &[Entry], keyboard_submenu: bool) -> Option<usize> {
+    keyboard_submenu.then(|| keyboard_selection(rows, None, VK_HOME)).flatten()
+}
+
+fn monitor_work_area(anchor: POINT) -> RECT {
+    let mut monitor = MONITORINFO {
+        cbSize: size_of::<MONITORINFO>() as u32,
+        ..Default::default()
+    };
+    unsafe { GetMonitorInfoW(MonitorFromPoint(anchor, MONITOR_DEFAULTTONEAREST), &raw mut monitor); }
+    monitor.rcWork
+}
+
+fn is_toggle_press(message: &MSG, owner: HWND, button: RECT) -> bool {
+    if message.hwnd != owner || !matches!(message.message, WM_LBUTTONDOWN | WM_LBUTTONDBLCLK) {
+        return false;
+    }
+    let mut point = POINT {
+        x: i32::from((message.lParam as u16).cast_signed()),
+        y: i32::from(((message.lParam >> 16) as u16).cast_signed()),
+    };
+    let translated = unsafe { ClientToScreen(owner, &raw mut point) != 0 };
+    translated && (button.left..button.right).contains(&point.x)
+        && (button.top..button.bottom).contains(&point.y)
 }
 
 fn show_level(
-    owner: HWND, anchor: POINT, anchored: bool,
+    owner: HWND, placement: Placement<'_>,
     theme: luciddesk_core::PanelTheme, backdrop: Backdrop, rows: Vec<Entry>,
-    submenu: Option<Submenu<'_>>,
     picker_options: Option<super::dropdown::Options>,
 ) -> i32 {
+    let submenu = match placement { Placement::Submenu(child) => Some(child), _ => None };
+    let root_button = match placement {
+        Placement::Menu(Anchor::Button(bounds)) => Some((owner, bounds)),
+        Placement::Submenu(child) => child.root_button,
+        _ => None,
+    };
     let parent_row = submenu.as_ref().map(|child| child.parent_row);
     let accepts_text = picker_options.is_some();
     let dark = super::theme::is_dark(theme);
@@ -424,17 +642,14 @@ fn show_level(
         let Ok(renderer) = Renderer::new() else { return 0; };
         Some(renderer)
     } else { None };
-    let mut monitor = MONITORINFO {
-        cbSize: size_of::<MONITORINFO>() as u32,
-        ..Default::default()
+    let work = match placement {
+        Placement::Menu(Anchor::Point(point)) | Placement::Tray(point) => monitor_work_area(point),
+        Placement::Menu(Anchor::Button(bounds)) => monitor_work_area(POINT {
+            x: bounds.left + (bounds.right - bounds.left) / 2,
+            y: bounds.top + (bounds.bottom - bounds.top) / 2,
+        }),
+        Placement::Submenu(child) => child.work,
     };
-    unsafe {
-        GetMonitorInfoW(
-            MonitorFromPoint(anchor, MONITOR_DEFAULTTONEAREST),
-            &raw mut monitor,
-        );
-    }
-    let work = monitor.rcWork;
     let picker_anchor = picker_options.as_ref().map(|options| options.anchor);
     let mut picker = if let Some(options) = picker_options {
         let Ok(popup) = super::dropdown::Popup::new(&rows, options, work, scale) else { return 0; };
@@ -446,8 +661,15 @@ fn show_level(
     } else {
         let width = (renderer.as_ref().unwrap().menu_width(&rows) * scale).round() as i32;
         let height = ((row_top(&rows, rows.len()) + 4.0) * scale).round() as i32;
-        let left = (if anchored { anchor.x - width } else { anchor.x }).clamp(work.left, (work.right - width).max(work.left));
-        let top = anchor.y.clamp(work.top, (work.bottom - height).max(work.top));
+        let (left, top) = match placement {
+            Placement::Tray(point) => tray_menu_origin(point, (width, height), work, scale),
+            Placement::Menu(anchor) => standard_menu_origin(anchor, (width, height), work, scale),
+            Placement::Submenu(child) => {
+                let limits = menu_limits((width, height), work, scale);
+                (submenu_left(child.parent_row, width, work, scale),
+                    (child.parent_row.top - (4.0 * scale).round() as i32).clamp(limits.top, limits.bottom))
+            }
+        };
         (left, top, width, height)
     };
     let done = Rc::new(Cell::new(false));
@@ -459,26 +681,19 @@ fn show_level(
     let pending = Rc::new(Cell::new(None));
     let pending_handler = Rc::clone(&pending);
     let child_rows = if picker.is_none() { rows.clone() } else { Vec::new() };
-    let child_widths: Vec<i32> = child_rows
-        .iter()
-        .map(|row| {
-            if row.children.is_empty() {
-                0
-            } else {
-                (renderer
-                    .as_ref()
-                    .map_or(216.0, |r| r.menu_width(&row.children))
-                    * scale)
-                    .round() as i32
-            }
-        })
-        .collect();
     let mut surface: Option<Surface> = None;
     let mut flyout_shape = super::window::WindowShape::default();
     let first_frame = Rc::new(RefCell::new(None::<FirstFrame>));
     let pending_frame = Rc::clone(&first_frame);
     let mut prepare_first_frame = downlevel;
-    let mut selected = picker.as_ref().and_then(|popup| popup.model.focus);
+    let mut selected = picker
+        .as_ref()
+        .and_then(|popup| popup.model.focus)
+        .or_else(|| initial_menu_selection(&rows, submenu.is_some_and(|child| child.initial_focus)));
+    let mut pointer_selected = false;
+    let mut tracking_pointer = false;
+    let mut submenu_hover: Option<SubmenuHover> = None;
+    let mut next_submenu_timer = FIRST_FRAME_TIMER + 1;
     let mut down: Option<usize> = None;
     let mut picker_drag = None;
     let mut pointer = POINT::default();
@@ -504,6 +719,7 @@ fn show_level(
         owner, move |hwnd, message, wparam, lparam| {
             if message == POPUP_OPACITY {
                 if wparam == 0 {
+                    cancel_submenu_hover(hwnd, &mut submenu_hover);
                     dismissing = true;
                     return Some(opacity.to_bits() as isize);
                 }
@@ -551,11 +767,7 @@ fn show_level(
                     let result = (|| -> windows::core::Result<()> {
                         if surface.is_none() {
                             let hwnd = windows::Win32::Foundation::HWND(hwnd);
-                            let mut value = if accepts_text {
-                                Surface::new_flyout(hwnd, opacity)?
-                            } else {
-                                Surface::new_menu(hwnd, opacity)?
-                            };
+                            let mut value = Surface::new_flyout(hwnd, opacity)?;
                             value.theme(hwnd, dark);
                             surface = Some(value);
                         }
@@ -625,16 +837,19 @@ fn show_level(
                 WM_MOUSEMOVE | WM_LBUTTONDOWN | WM_LBUTTONUP => {
                     let x = f32::from((lparam as u16).cast_signed()) / scale;
                     let y = f32::from(((lparam >> 16) as u16).cast_signed()) / scale;
+                    if message == WM_MOUSEMOVE && !tracking_pointer {
+                        let mut tracking = TRACKMOUSEEVENT {
+                            cbSize: size_of::<TRACKMOUSEEVENT>() as u32,
+                            dwFlags: TME_LEAVE, hwndTrack: hwnd, dwHoverTime: 0,
+                        };
+                        tracking_pointer = unsafe { TrackMouseEvent(&raw mut tracking) } != 0;
+                    }
                     if picker.is_some() && message == WM_MOUSEMOVE {
                         let current = POINT { x: left + (x * scale).round() as i32, y: top + (y * scale).round() as i32 };
                         if current.x == pointer.x && current.y == pointer.y { return Some(0); }
                         pointer = current;
                     }
                     if let Some(popup) = &mut picker {
-                        if message == WM_MOUSEMOVE {
-                            let mut tracking = TRACKMOUSEEVENT { cbSize: size_of::<TRACKMOUSEEVENT>() as u32, dwFlags: TME_LEAVE, hwndTrack: hwnd, dwHoverTime: 0 };
-                            unsafe { TrackMouseEvent(&raw mut tracking); }
-                        }
                         if picker_drag.is_some() || (message == WM_LBUTTONDOWN && x >= width as f32 / scale - 10.0 && rows.len() > popup.model.visible) {
                             if message == WM_LBUTTONDOWN {
                                 let (top, thumb) = popup.model.scrollbar(height as f32 / scale).unwrap();
@@ -651,33 +866,37 @@ fn show_level(
                     }
                     let hit = if let Some(popup) = &picker {
                         popup.model.hit(x, y, width as f32 / scale)
-                    } else { rows.iter().enumerate().find_map(|(index, row)| {
-                        let top = row_top(&rows, index);
-                        (row.enabled && row.id != 0
-                            && x >= 5.0
-                            && x < width as f32 / scale - 5.0
-                            && y >= top
-                            && y < top + ROW_HEIGHT)
-                            .then_some(index)
-                    }) };
+                    } else {
+                        pointer_row(&rows, width as f32 / scale, x, y)
+                    };
                     if let Some(popup) = &mut picker {
                         popup.model.focus = hit;
                         if message == WM_MOUSEMOVE { popup.hover_tip(hwnd, &rows, hit, scale); }
                     }
-                    if selected != hit {
+                    if selected != hit || !pointer_selected && message == WM_MOUSEMOVE {
                         selected = hit;
+                        cancel_submenu_hover(hwnd, &mut submenu_hover);
                         unsafe {
-                            KillTimer(hwnd, 3);
-                            if hit.is_some_and(|i| !rows[i].children.is_empty()) {
-                                SetTimer(hwnd, 3, 200, None);
+                            if message == WM_MOUSEMOVE
+                                && let Some(row) = hit.filter(|&i| !rows[i].children.is_empty())
+                            {
+                                // A previous row's timer message may already be in the queue.
+                                let timer = next_submenu_timer;
+                                next_submenu_timer += 1;
+                                if SetTimer(hwnd, timer, SUBMENU_DELAY_MS, None) != 0 {
+                                    submenu_hover = Some(SubmenuHover { row, timer });
+                                }
                             }
                             InvalidateRect(hwnd, std::ptr::null(), 0);
                         }
                     }
+                    pointer_selected = true;
                     if message == WM_LBUTTONDOWN {
+                        cancel_submenu_hover(hwnd, &mut submenu_hover);
                         down = hit;
                     }
                     if message == WM_LBUTTONUP && down.take() == hit {
+                        cancel_submenu_hover(hwnd, &mut submenu_hover);
                         activate = hit;
                     }
                 }
@@ -689,10 +908,20 @@ fn show_level(
                     }
                 }
                 WM_CAPTURECHANGED if picker.is_some() => { picker_drag = None; down = None; }
-                windows_sys::Win32::UI::Controls::WM_MOUSELEAVE if picker.is_some() => {
-                    picker.as_mut().unwrap().hide_tip();
-                    selected = None;
-                    unsafe { InvalidateRect(hwnd, std::ptr::null(), 0); }
+                windows_sys::Win32::UI::Controls::WM_MOUSELEAVE => {
+                    tracking_pointer = false;
+                    cancel_submenu_hover(hwnd, &mut submenu_hover);
+                    down = None;
+                    if let Some(popup) = &mut picker {
+                        popup.hide_tip();
+                        selected = None;
+                        unsafe { InvalidateRect(hwnd, std::ptr::null(), 0); }
+                    } else if pointer_selected && !child_active_handler.get() {
+                        pointer_selected = false;
+                        if selected.take().is_some() {
+                            unsafe { InvalidateRect(hwnd, std::ptr::null(), 0); }
+                        }
+                    }
                 }
                 WM_CHAR if picker.is_some() => {
                     let popup = picker.as_mut().unwrap();
@@ -726,26 +955,23 @@ fn show_level(
                     selected = popup.model.focus;
                     unsafe { InvalidateRect(hwnd, std::ptr::null(), 0); }
                 }
-                WM_KEYDOWN => match wparam as u16 {
-                    VK_ESCAPE | VK_LEFT => {
+                WM_KEYDOWN => {
+                    let key = wparam as u16;
+                    cancel_submenu_hover(hwnd, &mut submenu_hover);
+                    if closes_menu(key, parent_row.is_some()) {
                         done_handler.set(true);
-                    }
-                    VK_RETURN | VK_SPACE | VK_RIGHT => {
+                    } else if matches!(key, VK_RETURN | VK_SPACE | VK_RIGHT) {
+                        pointer_selected = false;
                         activate = selected;
-                    }
-                    VK_UP | VK_DOWN | VK_HOME | VK_END => {
-                        selected = keyboard_selection(&rows, selected, wparam as u16);
+                    } else if matches!(key, VK_UP | VK_DOWN | VK_HOME | VK_END) {
+                        pointer_selected = false;
+                        selected = keyboard_selection(&rows, selected, key);
                         unsafe { InvalidateRect(hwnd, std::ptr::null(), 0); }
                     }
-                    _ => {}
-                },
+                }
                 WM_TIMER if wparam == 2 => unsafe {
                     InvalidateRect(hwnd, std::ptr::null(), 0);
                 },
-                WM_TIMER if wparam == 3 => {
-                    unsafe { KillTimer(hwnd, 3); }
-                    activate = selected;
-                }
                 WM_TIMER if wparam == 1 => {
                     // The opening timer is armed only after the popup is shown.
                     let (next, playing) = fade.retarget(
@@ -761,6 +987,22 @@ fn show_level(
                         unsafe { KillTimer(hwnd, 1); }
                     }
                 }
+                WM_TIMER => {
+                    let Some(hover) = submenu_hover.filter(|hover| hover.timer == wparam) else {
+                        return None;
+                    };
+                    cancel_submenu_hover(hwnd, &mut submenu_hover);
+                    unsafe {
+                        let mut cursor = POINT::default();
+                        if GetCursorPos(&raw mut cursor) != 0 && WindowFromPoint(cursor) == hwnd
+                            && ScreenToClient(hwnd, &raw mut cursor) != 0
+                        {
+                            let hit = pointer_row(&rows, width as f32 / scale,
+                                cursor.x as f32 / scale, cursor.y as f32 / scale);
+                            activate = hover.target(&rows, selected, hit);
+                        }
+                    }
+                }
                 _ => return None,
             }
             if let Some(index) = activate.filter(|&index| rows[index].enabled) {
@@ -770,7 +1012,7 @@ fn show_level(
                         done_handler.set(true);
                     }
                 } else if !child_active_handler.get() {
-                    pending_handler.set(Some(index));
+                    pending_handler.set(Some((index, message == WM_KEYDOWN)));
                 }
             }
 
@@ -830,6 +1072,13 @@ fn show_level(
                 }
                 break;
             }
+            if let Some((owner, button)) = root_button
+                && is_toggle_press(&message, owner, button)
+            {
+                // Check this before dispatch in every level so the owner cannot reopen the menu.
+                root_done.set(true);
+                break;
+            }
             if let Some(row) = parent_row {
                 if message.hwnd == owner && message.message == WM_MOUSEMOVE {
                     let mut point = POINT {
@@ -854,45 +1103,27 @@ fn show_level(
                     if point.x >= anchor.left && point.x < anchor.right && point.y >= anchor.top && point.y < anchor.bottom { break; }
                 }
             }
-            if anchored && message.hwnd == owner && message.message == WM_LBUTTONDOWN {
-                let mut bounds = RECT::default();
-                GetClientRect(owner, &raw mut bounds);
-                let owner_scale = GetDpiForWindow(owner).max(96) as f32 / 96.0;
-                let x = f32::from((message.lParam as u16).cast_signed()) / owner_scale;
-                let y = f32::from(((message.lParam >> 16) as u16).cast_signed()) / owner_scale;
-                if super::layout::header_button(bounds.right as f32 / owner_scale, x, y) == Some(1)
-                {
-                    // Consume the toggle click before the owner can arm another
-                    // menu open on mouse-up. Other outside clicks still dispatch.
-                    break;
-                }
-            }
             if submenu.is_some() && message.hwnd == keyboard_window && message.message == WM_KEYDOWN {
                 message.hwnd = hwnd;
             }
             TranslateMessage(&raw const message);
             DispatchMessageW(&raw const message);
-            if !done.get() && !root_done.get() && let Some(index) = pending.take() {
+            if !done.get() && !root_done.get() && let Some((index, initial_focus)) = pending.take() {
                 child_active.set(true);
                 let row = RECT { left, right: left + width,
                     top: top + (row_top(&child_rows, index) * scale).round() as i32,
                     bottom: top + ((row_top(&child_rows, index) + ROW_HEIGHT) * scale).round() as i32 };
-                let child_width = child_widths
-                    .get(index)
-                    .copied()
-                    .filter(|&w| w > 0)
-                    .unwrap_or_else(|| (216.0 * scale).round() as i32);
-                let child_left = submenu_left(row, child_width, work, scale);
-                let result = show_level(hwnd, POINT { x: child_left, y: row.top - (4.0 * scale).round() as i32 }, false,
-                    theme, backdrop, child_rows[index].children.clone(),
-                    Some(Submenu { parent_row: row, keyboard_window, root_done }), None);
+                let child = Submenu {
+                    parent_row: row, work, keyboard_window, root_done, root_button, initial_focus,
+                };
+                let result = show_level(hwnd, Placement::Submenu(child), theme, backdrop,
+                    child_rows[index].children.clone(), None);
                 child_active.set(false);
                 if result != 0 { command.set(result); done.set(true); }
             }
         }
         KillTimer(hwnd, 1);
         KillTimer(hwnd, 2);
-        KillTimer(hwnd, 3);
         KillTimer(hwnd, FIRST_FRAME_TIMER);
         if submenu.is_none() && message_loop_available && GetForegroundWindow() == hwnd
             && IsWindow(owner) != 0
@@ -1005,6 +1236,19 @@ mod tests {
                         }
                     }
                     if count > 1 {
+                        let top_group: Vec<i32> = context.iter().take_while(|row| row.id != 0).map(|row| row.id).collect();
+                        let expected_top = if locked { vec![40, 44, 45, 49, 42] } else { vec![40, 43, 44, 45, 49, 42] };
+                        assert_eq!(top_group, expected_top);
+                        let close_row = context.iter().find(|row| row.id == 42).unwrap();
+                        let tabs_sub = context.iter().find(|row| row.id == 39).unwrap();
+                        let active = target == model.active_tab;
+                        assert_eq!(!close_row.trailing.is_empty(), active);
+                        for id in [46, 47] {
+                            assert_eq!(
+                                !tabs_sub.children.iter().find(|row| row.id == id).unwrap().trailing.is_empty(),
+                                active
+                            );
+                        }
                         assert_eq!(super::super::tabs::adjacent_from(&model, target, 1),
                             Some(PanelId::new((index + 1) % count + 1)));
                         assert_eq!(super::super::tabs::adjacent_from(&model, target, -1),
@@ -1066,7 +1310,7 @@ mod tests {
                     false, false, tab_position(&model, target))
             };
             println!("count={count} target={index} locked={locked} context={context} expected={expected}");
-            let actual = show_entries(owner.hwnd().cast(), POINT { x: 100, y: 100 }, false,
+            let actual = show_entries(owner.hwnd().cast(), Anchor::Point(POINT { x: 100, y: 100 }),
                 luciddesk_core::PanelTheme::Dark, Backdrop::Acrylic, rows);
             assert_eq!(actual, expected);
         }
@@ -1086,13 +1330,13 @@ mod tests {
         for (rows, enabled) in [(&open, false), (&locked, true)] {
             assert!(!rows.iter().any(|row| row.id == 4));
             assert_eq!(rows.last().unwrap().id, 11);
+            assert_eq!(rows[rows.len() - 2].id, 0);
             let collapse = rows.iter().position(|row| row.id == 48).unwrap();
-            assert_eq!(rows[collapse + 1].id, 0);
-            assert_eq!(rows[collapse + 2..collapse + 5].iter().map(|row| row.id).collect::<Vec<_>>(), [7, 10, 12]);
+            assert_eq!(rows[collapse + 1..collapse + 4].iter().map(|row| row.id).collect::<Vec<_>>(), [7, 10, 12]);
             for id in [7, 10, 12] {
                 assert_eq!(!rows.iter().find(|row| row.id == id).unwrap().icon.is_empty(), enabled);
             }
-            assert!(!rows.windows(2).any(|pair| pair[0].id == 0 && pair[1].id == 0));
+            assert_clean_separators(rows);
         }
     }
 
@@ -1106,6 +1350,22 @@ mod tests {
     #[test]
     #[ignore = "Opens nested menus on the interactive desktop"]
     fn columns_submenu_opens_on_hover_and_keyboard() {
+        struct CursorRestore(POINT);
+        impl Drop for CursorRestore {
+            fn drop(&mut self) {
+                unsafe { SetCursorPos(self.0.x, self.0.y); }
+            }
+        }
+        fn move_pointer(hwnd: HWND, x: i32, y: i32) {
+            let mut screen = POINT { x, y };
+            unsafe {
+                ClientToScreen(hwnd, &raw mut screen);
+                SetCursorPos(screen.x, screen.y);
+                // Setting the same point twice need not produce another mouse message.
+                PostMessageW(hwnd, WM_MOUSEMOVE, 0,
+                    ((y as u16 as u32) << 16 | x as u16 as u32) as i32 as isize);
+            }
+        }
         unsafe fn owned_popup(owner: HWND) -> HWND {
             unsafe extern "system" fn visit(hwnd: HWND, data: isize) -> i32 {
                 unsafe {
@@ -1124,6 +1384,9 @@ mod tests {
             pair.1
         }
         let _sta = crate::pane::test_support::apartment();
+        let mut cursor = POINT::default();
+        assert_ne!(unsafe { GetCursorPos(&raw mut cursor) }, 0);
+        let _restore_cursor = CursorRestore(cursor);
         for (keyboard, switch_on_hover) in [(false, false), (true, false), (false, true)] {
             let stage = Rc::new(Cell::new(0));
             let observed = Rc::clone(&stage);
@@ -1155,8 +1418,8 @@ mod tests {
                                 PostMessageW(root, WM_KEYDOWN, VK_RIGHT as usize, 0);
                             } else {
                                 let scale = GetDpiForWindow(root).max(96) as f32 / 96.0;
-                                let p = (16.0 * scale) as isize;
-                                PostMessageW(root, WM_MOUSEMOVE, 0, (p << 16) | p);
+                                let p = (16.0 * scale) as i32;
+                                move_pointer(root, p, p);
                             }
                             observed.set(1);
                         } else if step == 1 && popup != root {
@@ -1165,9 +1428,9 @@ mod tests {
                             first_submenu = popup;
                             if switch_on_hover {
                                 let scale = GetDpiForWindow(root).max(96) as f32 / 96.0;
-                                let x = (16.0 * scale) as isize;
-                                let y = ((16.0 + ROW_HEIGHT) * scale) as isize;
-                                PostMessageW(root, WM_MOUSEMOVE, 0, (y << 16) | x);
+                                let x = (16.0 * scale) as i32;
+                                let y = ((16.0 + ROW_HEIGHT) * scale) as i32;
+                                move_pointer(root, x, y);
                             } else {
                                 PostMessageW(root, WM_KEYDOWN, VK_LEFT as usize, 0);
                             }
@@ -1195,7 +1458,7 @@ mod tests {
             let mut other = entry(90, "Other submenu", "", "");
             other.children.push(entry(91, "Choose this", "", ""));
             unsafe { SetTimer(hwnd, 99, 250, None); }
-            let result = show_entries(hwnd, POINT { x: 100, y: 100 }, false,
+            let result = show_entries(hwnd, Anchor::Point(POINT { x: 100, y: 100 }),
                 luciddesk_core::PanelTheme::Dark, Backdrop::Acrylic, vec![parent, other]);
             unsafe { KillTimer(hwnd, 99); }
             assert_eq!(stage.get(), 4);
@@ -1262,14 +1525,21 @@ mod tests {
             .create()
             .unwrap();
         let hwnd = owner.hwnd().cast();
+        let scale = unsafe { GetDpiForWindow(hwnd) }.max(96) as f32 / 96.0;
+        let mut client = RECT::default();
+        unsafe { GetClientRect(hwnd, &raw mut client); }
+        use super::super::layout::{header_button_x, HEADER_INSET, HEADER_BUTTON_SIZE};
+        let bounds = luciddesk_core::RectDip::from_bounds(
+            header_button_x(client.right as f32 / scale, 1), HEADER_INSET,
+            HEADER_BUTTON_SIZE, HEADER_BUTTON_SIZE,
+        );
         unsafe {
             SetTimer(hwnd, 99, 160, None);
         }
         assert_eq!(
             show(
                 hwnd,
-                POINT { x: 40, y: 40 },
-                true,
+                screen_button(hwnd, bounds, scale),
                 false,
                 false,
                 luciddesk_core::PanelTheme::Dark,
@@ -1335,8 +1605,7 @@ mod tests {
                 assert_eq!(
                     show(
                         owner,
-                        POINT { x: 40, y: 40 },
-                        false,
+                        Anchor::Point(POINT { x: 40, y: 40 }),
                         false,
                         false,
                         luciddesk_core::PanelTheme::Dark,
@@ -1426,6 +1695,99 @@ fn keyboard_navigation_skips_disabled_rows_and_wraps() {
 }
 
 #[test]
+fn left_only_dismisses_submenus_and_escape_dismisses_either_level() {
+    assert!(!closes_menu(VK_LEFT, false));
+    assert!(closes_menu(VK_LEFT, true));
+    assert!(closes_menu(VK_ESCAPE, false));
+    assert!(closes_menu(VK_ESCAPE, true));
+}
+
+#[test]
+fn keyboard_opened_submenu_focuses_first_enabled_row() {
+    let mut disabled = entry(1, "disabled", "", "");
+    disabled.enabled = false;
+    let rows = [entry(0, "", "", ""), disabled, entry(2, "first", "", ""), entry(3, "second", "", "")];
+    assert_eq!(initial_menu_selection(&rows, true), Some(2));
+    assert_eq!(initial_menu_selection(&rows, false), None);
+    assert_eq!(initial_menu_selection(&rows[..2], true), None);
+}
+
+#[test]
+fn toggle_press_uses_the_supplied_button_bounds_and_owner() {
+    let window = HiddenWindow::create("Toggle hit test", (320, 240), WS_POPUP, 0,
+        std::ptr::null_mut(), |_, _, _, _| None).unwrap();
+    let owner = window.hwnd().cast();
+    let Anchor::Button(button) = screen_button(
+        owner, luciddesk_core::RectDip::from_bounds(220.0, 150.0, 50.0, 30.0), 1.0,
+    ) else { unreachable!() };
+    let mut message = MSG { hwnd: owner, message: WM_LBUTTONDOWN,
+        lParam: (165 << 16) | 240, ..Default::default() };
+    assert!(is_toggle_press(&message, owner, button));
+    message.message = WM_LBUTTONDBLCLK;
+    assert!(is_toggle_press(&message, owner, button));
+    message.message = WM_LBUTTONUP;
+    assert!(!is_toggle_press(&message, owner, button));
+    message.message = WM_LBUTTONDOWN;
+    message.lParam = (165 << 16) | 270;
+    assert!(!is_toggle_press(&message, owner, button));
+    message.hwnd = std::ptr::null_mut();
+    assert!(!is_toggle_press(&message, owner, button));
+}
+
+#[test]
+fn submenu_hover_cannot_execute_a_leaf_or_open_after_the_pointer_leaves() {
+    let mut parent = entry(1, "Parent", "", "");
+    parent.children.push(entry(2, "Child", "", ""));
+    let rows = [parent, entry(3, "Command", "", "")];
+    let hover = SubmenuHover { row: 0, timer: FIRST_FRAME_TIMER + 1 };
+    assert_eq!(hover.target(&rows, Some(0), Some(0)), Some(0));
+    assert_eq!(hover.target(&rows, Some(0), None), None);
+    assert_eq!(hover.target(&rows, Some(1), Some(1)), None);
+    let leaf = SubmenuHover { row: 1, ..hover };
+    assert_eq!(leaf.target(&rows, Some(1), Some(1)), None);
+}
+
+#[test]
+fn check_column_and_sort_arrow_space_are_reserved_before_any_selection() {
+    let _apartment = crate::pane::test_support::apartment();
+    let renderer = Renderer::new().unwrap();
+    let label = "A long checkbox command that will affect measured menu width";
+    let unchecked = [check_entry(1, label, false)];
+    let checked = [check_entry(1, label, true)];
+    assert!(has_leading_column(&unchecked));
+    assert_eq!(renderer.menu_width(&unchecked), renderer.menu_width(&checked));
+    assert!(!has_leading_column(&[entry(1, label, "", "")]));
+
+    let unsorted = sort_entries(None);
+    let sorted = sort_entries(Some((0, true)));
+    assert_eq!(unsorted[0].trailing_width(), sorted[0].trailing_width());
+    assert_eq!(renderer.menu_width(&unsorted), renderer.menu_width(&sorted));
+}
+
+#[test]
+fn standard_menus_flip_above_the_pointer_or_button_with_work_area_margins() {
+    let work = RECT { left: -1200, top: 20, right: 0, bottom: 780 };
+    let size = (260, 300);
+    let scale = 1.5;
+    let gap = (SUBMENU_GAP * scale).round() as i32;
+    let point = POINT { x: -20, y: 730 };
+    assert_eq!(
+        standard_menu_origin(Anchor::Point(point), size, work, scale),
+        (-272, point.y - size.1 - gap)
+    );
+    let button = RECT { left: -500, top: 712, right: -458, bottom: 754 };
+    assert_eq!(
+        standard_menu_origin(Anchor::Button(button), size, work, scale),
+        (button.right - size.0, button.top - size.1 - gap)
+    );
+    let top_point = POINT { x: -1198, y: 32 };
+    assert_eq!(
+        standard_menu_origin(Anchor::Point(top_point), size, work, scale),
+        (-1188, top_point.y + gap)
+    );
+}
+
+#[test]
 fn submenu_placement_leaves_a_scaled_gap_on_both_sides() {
     let work = RECT { left: 0, top: 0, right: 1000, bottom: 800 };
     for scale in [1.0, 1.25, 1.5, 2.0] {
@@ -1435,6 +1797,42 @@ fn submenu_placement_leaves_a_scaled_gap_on_both_sides() {
         assert_eq!(submenu_left(left_row, child_width, work, scale), left_row.right + gap);
         let right_row = RECT { left: 760, top: 100, right: 980, bottom: 132 };
         assert_eq!(submenu_left(right_row, child_width, work, scale), right_row.left - gap - child_width);
+        let centered_row = RECT { left: 390, top: 100, right: 610, bottom: 132 };
+        if scale == 2.0 {
+            assert_eq!(submenu_left(centered_row, child_width, work, scale), 16);
+            // When neither side fits completely, keep the submenu on the roomier side.
+            let left_leaning = RECT { left: 200, top: 100, right: 420, bottom: 132 };
+            assert_eq!(submenu_left(left_leaning, 600, work, scale), 1000 - 600 - 16);
+        }
+    }
+}
+
+#[test]
+fn tray_menu_opens_above_bottom_taskbar_and_overflow_with_margin() {
+    let bottom_taskbar_work = RECT { left: 0, top: 0, right: 1920, bottom: 1032 };
+    for scale in [1.0f32, 1.25, 1.5, 2.0] {
+        let margin = (8.0 * scale).round() as i32;
+        let gap = (4.0 * scale).round() as i32;
+        let size = ((240.0 * scale).round() as i32, (320.0 * scale).round() as i32);
+
+        // Right-clicking on the bottom taskbar opens upward with breathing margin from both edges.
+        let (left, top) = tray_menu_origin(POINT { x: 1840, y: 1056 }, size, bottom_taskbar_work, scale);
+        assert_eq!(left, bottom_taskbar_work.right - size.0 - margin);
+        assert_eq!(top, bottom_taskbar_work.bottom - size.1 - margin);
+
+        // Clicking an icon inside the overflow tray popup opens upward above the clicked point.
+        let overflow_anchor = POINT { x: 1780, y: 900 };
+        let (_, overflow_top) = tray_menu_origin(overflow_anchor, size, bottom_taskbar_work, scale);
+        assert_eq!(overflow_top, overflow_anchor.y - gap - size.1);
+
+        // Keyboard trigger on the taskbar icon opens upward with bottom margin.
+        let (_, key_top) = tray_menu_origin(POINT { x: 1840, y: 1036 }, size, bottom_taskbar_work, scale);
+        assert_eq!(key_top, bottom_taskbar_work.bottom - size.1 - margin);
+
+        // Top taskbar has no room above, so it falls back below the anchor with top margin.
+        let top_taskbar_work = RECT { left: 0, top: 48, right: 1920, bottom: 1080 };
+        let (_, top_bar_y) = tray_menu_origin(POINT { x: 1840, y: 24 }, size, top_taskbar_work, scale);
+        assert_eq!(top_bar_y, top_taskbar_work.top + margin);
     }
 }
 

@@ -104,6 +104,7 @@ impl Drop for ProgramProbes {
 
 pub(in crate::pane) fn show(state: &Rc<RefCell<PaneApp>>, id: PanelId) -> Result<(), String> { show_at(state, id, 0) }
 pub(in crate::pane) fn show_monitor(state: &Rc<RefCell<PaneApp>>) -> Result<(), String> { show_plugin(state, monitor::PLUGIN_ID) }
+pub(in crate::pane) fn show_updates(state: &Rc<RefCell<PaneApp>>) -> Result<(), String> { show_at(state, PanelId::new(0), 5) }
 
 pub(super) fn show_plugin(state: &Rc<RefCell<PaneApp>>, id: &str) -> Result<(), String> {
     if !crate::plugins::supports(id, luciddesk_plugin_api::SETTINGS_PAGE_CAPABILITY) { return Err(format!("Plugin {id} settings are unavailable")); }

@@ -1149,8 +1149,11 @@ font-load-failed = フォントを読み込めませんでした。このペー�
 tray-search = ファイルを検索
 tray-refresh-all = すべてのパネルを更新
 tray-open-config = 設定フォルダーを開く
+tray-desktop-disconnected = デスクトップ未接続 · 再接続
+tray-show-hidden-panels = 非表示のパネルを表示
+tray-update-available = 利用可能な更新 (v{ $version })
 
-ui-rename-panel = { "名前を変更…" }
+ui-rename-panel = { "名前を変更" }
 
 compact-menu-title = Windows 11 スタイルのメニューを使用
 compact-menu-description = デスクトップパネルの項目にコンパクトメニューを使用します。オフにすると、次回から従来のメニューを表示します。

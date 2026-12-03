@@ -15,7 +15,7 @@ pub(super) fn available() -> bool {
 }
 use serde::{Deserialize, Serialize};
 use std::{cell::RefCell, rc::Rc};
-use windows_sys::Win32::Foundation::{HWND, POINT};
+use windows_sys::Win32::Foundation::HWND;
 
 pub(super) const TIMER: usize = 71;
 
@@ -148,22 +148,14 @@ impl Preferences {
     }
 }
 
-pub(super) fn show_menu(
-    hwnd: HWND,
-    anchor: POINT,
-    anchored: bool,
-    model: &Rc<RefCell<GroupModel>>,
-    mut event: impl FnMut(Event),
-) {
-    use super::menu::{entry, show_entries};
-    let (theme, backdrop, locked, collapsed, hide) = {
-        let m = model.borrow();
-        (m.theme, m.backdrop, m.locked, m.collapsed, m.auto_hide)
-    };
-    let check = |yes| if yes { "\u{e73e}" } else { "" };
-    let rows = vec![
-        entry(18, crate::i18n::text("monitor-settings"), "", ""),
-        entry(0, "", "", ""),
+fn menu_entries(
+    collapsed: bool,
+    auto_hide: bool,
+    locked: bool,
+    topmost: bool,
+) -> Vec<super::menu::Entry> {
+    use super::menu::{check_entry, entry};
+    vec![
         entry(
             48,
             crate::i18n::text(if collapsed {
@@ -174,21 +166,61 @@ pub(super) fn show_menu(
             "",
             "",
         ),
-        entry(7, crate::i18n::text("ui-auto-collapse"), check(hide), ""),
-        entry(10, crate::i18n::text("ui-lock-panel"), check(locked), ""),
-        entry(
-            12,
-            crate::i18n::text("ui-always-on-top"),
-            check(super::quick_reveal::permanent_topmost(hwnd)),
-            "",
-        ),
-    ];
-    match show_entries(hwnd, anchor, anchored, theme, backdrop, rows) {
-        18 => event(Event::Settings),
+        check_entry(7, crate::i18n::text("ui-auto-collapse"), auto_hide),
+        check_entry(10, crate::i18n::text("ui-lock-panel"), locked),
+        check_entry(12, crate::i18n::text("ui-always-on-top"), topmost),
+        entry(0, "", "", ""),
+        entry(18, crate::i18n::text("monitor-settings"), "", ""),
+        entry(0, "", "", ""),
+        entry(11, crate::i18n::text("ui-close-panel"), "", ""),
+    ]
+}
+
+pub(super) fn show_menu(
+    hwnd: HWND,
+    anchor: super::menu::Anchor,
+    model: &Rc<RefCell<GroupModel>>,
+    mut event: impl FnMut(Event),
+) {
+    let (theme, backdrop, locked, collapsed, hide) = {
+        let m = model.borrow();
+        (m.theme, m.backdrop, m.locked, m.collapsed, m.auto_hide)
+    };
+    let rows = menu_entries(
+        collapsed,
+        hide,
+        locked,
+        super::quick_reveal::permanent_topmost(hwnd),
+    );
+    match super::menu::show_entries(hwnd, anchor, theme, backdrop, rows) {
         48 => event(Event::Collapse),
         7 => event(Event::ToggleAutoHide),
         10 => event(Event::ToggleLocked),
         12 => event(Event::ToggleTopmost),
+        18 => event(Event::Settings),
+        11 => event(Event::ClosePane),
         _ => {}
+    }
+}
+
+#[cfg(test)]
+mod menu_tests {
+    use super::*;
+
+    #[test]
+    fn monitor_menu_orders_controls_settings_and_isolated_close() {
+        let unchecked = menu_entries(false, false, false, false);
+        assert!(crate::pane::menu::has_leading_column(&unchecked));
+        assert_eq!(
+            unchecked.iter().map(|row| row.id).collect::<Vec<_>>(),
+            vec![48, 7, 10, 12, 0, 18, 0, 11],
+        );
+        assert_eq!(unchecked[0].label, crate::i18n::text("ui-collapse-panel"));
+
+        let checked = menu_entries(true, true, true, true);
+        assert_eq!(checked[0].label, crate::i18n::text("ui-expand-panel"));
+        for id in [7, 10, 12] {
+            assert!(!checked.iter().find(|row| row.id == id).unwrap().icon.is_empty());
+        }
     }
 }

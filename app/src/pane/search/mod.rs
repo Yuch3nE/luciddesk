@@ -95,32 +95,66 @@ fn path_text(items: &[ShellIdentity]) -> String {
     items.iter().filter_map(ShellIdentity::file_system_path)
         .map(|p| p.to_string_lossy()).collect::<Vec<_>>().join("\r\n")
 }
-fn result_menu(count: usize) -> Vec<super::menu::Entry> {
+fn peek_menu_shortcut() -> Option<String> {
+    let settings = super::peek::settings();
+    settings
+        .enabled
+        .then(|| super::peek::shortcut_label(&settings).replace(" + ", "+"))
+}
+fn result_menu(count: usize, peek_shortcut: Option<&str>, include_panel_actions: bool) -> Vec<super::menu::Entry> {
+    use std::borrow::Cow;
+    let item = |id: usize, key: &'static str, icon: &'static str, shortcut: Cow<'static, str>| {
+        let mut entry = super::menu::entry(id as i32, crate::i18n::text(key), icon, shortcut);
+        entry.enabled = action_enabled(id, count);
+        entry
+    };
     let mut rows = Vec::new();
     if count > 0 {
-        for (id, key, shortcut) in [
-            (OPEN, "ui-open", "Enter"), (LOCATION, "ui-open-file-location", "Ctrl+Enter"),
-            (0, "", ""), (PEEK, "ui-preview", ""), (COPY_PATH, "ui-search-copy-path", "Ctrl+Shift+C"),
-            (0, "", ""), (COPY, "ui-copy", "Ctrl+C"), (CUT, "ui-cut", "Ctrl+X"), (DELETE, "ui-delete-8907", "Del"),
-            (0, "", ""),
-        ] {
-            let mut entry = super::menu::entry(id as i32, if id == 0 { "" } else { crate::i18n::text(key) }, "", shortcut);
-            entry.enabled = action_enabled(id, count);
-            rows.push(entry);
+        rows.push(item(OPEN, "ui-open", "\u{e8e5}", Cow::Borrowed("Enter")));
+        rows.push(item(LOCATION, "ui-open-file-location", "\u{e838}", Cow::Borrowed("Ctrl+Enter")));
+        rows.push(super::menu::entry(0, "", "", ""));
+        if let Some(shortcut) = peek_shortcut {
+            rows.push(item(PEEK, "ui-preview", "\u{e890}", Cow::Owned(shortcut.to_owned())));
         }
+        rows.push(item(COPY_PATH, "ui-search-copy-path", "\u{e71b}", Cow::Borrowed("Ctrl+Shift+C")));
+        rows.push(super::menu::entry(0, "", "", ""));
+        rows.push(item(COPY, "ui-copy", "\u{e8c8}", Cow::Borrowed("Ctrl+C")));
+        rows.push(item(CUT, "ui-cut", "\u{e8c6}", Cow::Borrowed("Ctrl+X")));
+        rows.push(item(DELETE, "ui-delete-8907", "\u{e74d}", Cow::Borrowed("Del")));
     }
-    rows.push(super::menu::entry(201, crate::i18n::text("ui-settings"), "", ""));
-    rows.push(super::menu::entry(202, crate::i18n::text("ui-close-search-panel"), "", ""));
+    if include_panel_actions {
+        if !rows.is_empty() {
+            rows.push(super::menu::entry(0, "", "", ""));
+        }
+        rows.push(super::menu::entry(201, crate::i18n::text("ui-settings"), "\u{e713}", ""));
+        rows.push(super::menu::entry(0, "", "", ""));
+        rows.push(super::menu::entry(202, crate::i18n::text("ui-close-search-panel"), "\u{e8bb}", ""));
+    }
     rows
 }
-fn show_result_menu(hwnd: HWND, point: POINT, items: Vec<ShellIdentity>, model: &GroupModel,
-    event: Rc<RefCell<impl FnMut(Event) -> bool + 'static>>) {
+fn keyboard_menu_point(focused: Option<usize>, scroll: usize, client: RECT, dpi: f32) -> POINT {
+    let x = (50.0 * dpi).round().clamp(0.0, client.right.max(0) as f32) as i32;
+    let offset = focused.unwrap_or(scroll).saturating_sub(scroll) as f32;
+    let y = ((TOP + ROW_INSET + offset * ROW) * dpi)
+        .round()
+        .clamp(0.0, client.bottom.max(0) as f32) as i32;
+    POINT { x, y }
+}
+fn show_result_menu(hwnd: HWND, anchor: super::menu::Anchor, items: Vec<ShellIdentity>, model: &GroupModel,
+    include_panel_actions: bool, event: Rc<RefCell<impl FnMut(Event) -> bool + 'static>>) {
     let (theme, backdrop) = (model.theme, model.backdrop);
+    let peek_shortcut = peek_menu_shortcut();
     let owner = hwnd as isize;
     super::window::defer_action(move || {
         let hwnd = owner as HWND;
         if unsafe { IsWindow(hwnd) } == 0 { return; }
-        let command = super::menu::show_entries(hwnd, point, false, theme, backdrop, result_menu(items.len()));
+        let command = super::menu::show_entries(
+            hwnd,
+            anchor,
+            theme,
+            backdrop,
+            result_menu(items.len(), peek_shortcut.as_deref(), include_panel_actions),
+        );
         match command {
             201 => { (event.borrow_mut())(Event::Settings); }
             202 => unsafe { PostMessageW(hwnd, WM_CLOSE, 0, 0); },
@@ -1275,8 +1309,9 @@ pub(super) fn create(
                     return Some(0);
                 }
                 WM_LBUTTONDOWN | WM_LBUTTONDBLCLK => {
-                    let y = (lp >> 16) as u16 as i16 as f32 / scale(hwnd);
-                    let x = lp as u16 as i16 as f32 / scale(hwnd);
+                    let dpi_scale = scale(hwnd);
+                    let y = (lp >> 16) as u16 as i16 as f32 / dpi_scale;
+                    let x = lp as u16 as i16 as f32 / dpi_scale;
                     let width = client_width(hwnd);
                     let hit_action = action_at(&state, width, unsafe { GetWindowTextLengthW(edit(hwnd)) } > 0, x, y);
                     if hit_action == Some(Action::Clear) {
@@ -1299,10 +1334,11 @@ pub(super) fn create(
                         (callback.borrow_mut())(Event::PaneItemFocus);
                         if button == RowAction::Location {
                             action(hwnd, LOCATION, vec![identity(state.entries[row].path.clone())]);
-                        } else {
-                            let mut point = POINT::default();
-                            unsafe { GetCursorPos(&raw mut point); }
-                            show_result_menu(hwnd, point, state.selected(), &model.borrow(), Rc::clone(&callback));
+                        } else if let Some(bounds) = row_action_rect(
+                            button, width, TOP + ROW_INSET + (row - state.scroll) as f32 * ROW,
+                        ) {
+                            let anchor = super::menu::screen_button(hwnd, bounds, dpi_scale);
+                            show_result_menu(hwnd, anchor, state.selected(), &model.borrow(), false, Rc::clone(&callback));
                         }
                         if let Some(tip) = &mut tooltip { tip.hide(); }
                         invalidate(hwnd);
@@ -1504,13 +1540,16 @@ pub(super) fn create(
                             if !state.selection.contains(&row) { state.select(row, false, false); }
                         } else { state.selection.clear(); }
                     } else {
-                        point = POINT { x: (50.0 * scale(hwnd)) as i32,
-                            y: ((TOP + ROW_INSET + state.focused.unwrap_or(state.scroll).saturating_sub(state.scroll) as f32 * ROW) * scale(hwnd)) as i32 };
-                        unsafe { ClientToScreen(hwnd, &raw mut point); }
+                        let mut rect = RECT::default();
+                        unsafe {
+                            GetClientRect(hwnd, &raw mut rect);
+                            point = keyboard_menu_point(state.focused, state.scroll, rect, scale(hwnd));
+                            ClientToScreen(hwnd, &raw mut point);
+                        }
                     }
                     if let Some(tip) = &mut tooltip { tip.hide(); }
                     invalidate(hwnd);
-                    show_result_menu(hwnd, point, state.selected(), &model.borrow(), Rc::clone(&callback));
+                    show_result_menu(hwnd, super::menu::Anchor::Point(point), state.selected(), &model.borrow(), true, Rc::clone(&callback));
                     return Some(0);
                 }
                 WM_PAINT => {

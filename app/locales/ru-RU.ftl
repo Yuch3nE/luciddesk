@@ -1149,8 +1149,11 @@ font-load-failed = Не удалось загрузить шрифты. Откр
 tray-search = Поиск файлов
 tray-refresh-all = Обновить все панели
 tray-open-config = Открыть папку настроек
+tray-desktop-disconnected = Рабочий стол отключён · Переподключить
+tray-show-hidden-panels = Показать скрытые панели
+tray-update-available = Доступно обновление (v{ $version })
 
-ui-rename-panel = { "Переименовать…" }
+ui-rename-panel = { "Переименовать" }
 
 compact-menu-title = Использовать меню Windows 11
 compact-menu-description = Использовать компактное меню в панелях рабочего стола; при отключении показывается классическое (применится при следующем открытии).

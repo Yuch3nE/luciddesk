@@ -282,14 +282,7 @@ fn icon_pixels_remain_sharp_at_fractional_dpi_and_invalidate_size_cache() {
 fn canvas_flyout_retains_transparency_and_hover_after_resize() {
     let _apartment = crate::pane::test_support::apartment();
     let mut renderer = Renderer::new().unwrap();
-    let entries = [super::super::menu::Entry {
-            enabled: true,
-        id: 1,
-        label: "返回上个文件夹".into(),
-        icon: "",
-        trailing: "Alt + ←",
-        children: Vec::new(),
-    }];
+    let entries = [super::super::menu::entry(1, "返回上个文件夹", "", "Alt + ←")];
     for (width, height, scale) in [
         (240, 48, 1.0),
         (360, 72, 1.5),

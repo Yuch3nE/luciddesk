@@ -138,7 +138,7 @@ impl Renderer {
     }
 
     pub(super) fn menu_width(&self, rows: &[super::menu::Entry]) -> f32 {
-        let has_leading_icon = rows.iter().any(|row| row.id != 0 && !row.icon.is_empty());
+        let has_leading_icon = super::menu::has_leading_column(rows);
         let horizontal_padding = if has_leading_icon { 52.0 } else { 32.0 };
         rows.iter()
             .filter(|row| row.id != 0)
@@ -231,7 +231,7 @@ impl Renderer {
             } else {
                 target.draw_elevation_border(&outer, border_grad, true, px);
             }
-            let has_leading_icon = rows.iter().any(|row| row.id != 0 && !row.icon.is_empty());
+            let has_leading_icon = super::menu::has_leading_column(rows);
             let label_left = if has_leading_icon { 36.0 } else { 14.0 };
             for (index, row) in rows.iter().enumerate() {
                 let top = super::menu::row_top(rows, index);
@@ -298,14 +298,14 @@ impl Renderer {
                     );
                 } else if row.trailing_is_icon() {
                     target.clipped_icon(
-                        row.trailing,
+                        row.trailing.as_ref(),
                         &self.sort_icons,
                         &Rect::from_xywh(width - 24.0, top, 14.0, super::menu::ROW_HEIGHT),
                         secondary,
                     );
-                } else if trailing_width > 0.0 {
+                } else if !row.trailing.is_empty() {
                     target.clipped_cached_text(
-                        row.trailing,
+                        row.trailing.as_ref(),
                         &self.menu_shortcut,
                         &Rect::from_xywh(
                             width - trailing_width - 12.0,

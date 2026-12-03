@@ -436,7 +436,7 @@ mod actions;
 mod classification;
 mod agent;
 mod host;
-pub(super) use host::{show, show_monitor};
+pub(super) use host::{show, show_monitor, show_updates};
 pub(super) use classification::show_organize_preview;
 
 #[cfg(test)]

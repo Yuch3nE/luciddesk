@@ -231,7 +231,7 @@ pub fn run(path: &Path, title: Option<String>) -> Result<(), String> {
         move || {
             appearance_state
                 .upgrade()
-                .and_then(|state| {
+                .map(|state| {
                     let s = state.borrow();
                     let appearance = s.workspace.appearance().or_else(|| {
                         s.workspace
@@ -243,31 +243,53 @@ pub fn run(path: &Path, title: Option<String>) -> Result<(), String> {
                         luciddesk_core::PanelTheme::System,
                         luciddesk_core::Backdrop::Mica,
                     ));
-                    Some((
+                    let show_shortcut = show_hotkey::enabled(&s.store)
+                        .then(|| show_hotkey::label(show_hotkey::settings(&s.store)));
+                    let available_update = s
+                        .runtime
+                        .as_ref()
+                        .and_then(|r| r.updates.borrow().available_version().map(str::to_owned));
+                    crate::tray::MenuState {
                         theme,
                         backdrop,
-                        search::everything_settings::configured_enabled(&s.store).unwrap_or(false),
-                    ))
+                        search_enabled: search::everything_settings::configured_enabled(&s.store)
+                            .unwrap_or(false),
+                        show_shortcut,
+                        desktop_disconnected: s.session.is_none(),
+                        panels_hidden: desktop_toggle::hidden(),
+                        available_update,
+                    }
                 })
-                .unwrap_or((
-                    luciddesk_core::PanelTheme::System,
-                    luciddesk_core::Backdrop::Mica,
-                    false,
-                ))
+                .unwrap_or(crate::tray::MenuState {
+                    theme: luciddesk_core::PanelTheme::System,
+                    backdrop: luciddesk_core::Backdrop::Mica,
+                    search_enabled: false,
+                    show_shortcut: None,
+                    desktop_disconnected: false,
+                    panels_hidden: false,
+                    available_update: None,
+                })
         },
         move |action| {
             let Some(state) = tray_state.upgrade() else {
                 return;
             };
             match action {
+                crate::tray::Action::ReconnectDesktop => {
+                    if let Err(error) = handle(&state, PanelId::new(0), Event::RetryDesktop) {
+                        window::error(&error);
+                    }
+                }
+                crate::tray::Action::Update => {
+                    if let Err(error) = settings::show_updates(&state) {
+                        window::error(&error);
+                    }
+                }
                 crate::tray::Action::Search => search::activate(&state),
                 crate::tray::Action::Organize => {
                     if let Err(error) = settings::show_organize_preview(&state) {
                         window::error(&error);
                     }
-                }
-                crate::tray::Action::OpenConfig => {
-                    recovery::request(&state, &Event::OpenConfigDirectory)
                 }
                 crate::tray::Action::Refresh => {
                     let mut s = state.borrow_mut();

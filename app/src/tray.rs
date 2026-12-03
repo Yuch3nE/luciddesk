@@ -15,15 +15,26 @@ const NIN_KEYSELECT: u32 = NIN_SELECT | 1;
 
 #[derive(Clone, Copy)]
 pub enum Action {
+    ReconnectDesktop,
+    Update,
     Settings,
     Search,
     Organize,
     Refresh,
-    OpenConfig,
     Show,
     New,
     NewFolder,
     Exit,
+}
+
+pub struct MenuState {
+    pub theme: luciddesk_core::PanelTheme,
+    pub backdrop: luciddesk_core::Backdrop,
+    pub search_enabled: bool,
+    pub show_shortcut: Option<String>,
+    pub desktop_disconnected: bool,
+    pub panels_hidden: bool,
+    pub available_update: Option<String>,
 }
 
 pub struct Tray {
@@ -32,8 +43,7 @@ pub struct Tray {
 }
 impl Tray {
     pub fn new(
-        mut appearance: impl FnMut() -> (luciddesk_core::PanelTheme, luciddesk_core::Backdrop, bool)
-        + 'static,
+        mut appearance: impl FnMut() -> MenuState + 'static,
         mut action: impl FnMut(Action) + 'static,
     ) -> Result<Self, String> {
         let icon = Rc::new(make_icon()?);
@@ -75,10 +85,8 @@ impl Tray {
                             WM_CONTEXTMENU => {
                                 // Read fresh settings after the synchronous Shell
                                 // callback has returned, before pumping menu messages.
-                                let (theme, backdrop, search_enabled) = appearance();
-                                if let Some(command) =
-                                    menu(hwnd, anchor, theme, backdrop, search_enabled)
-                                {
+                                let state = appearance();
+                                if let Some(command) = menu(hwnd, anchor, &state) {
                                     action(command);
                                 }
                             }
@@ -156,14 +164,8 @@ fn add(hwnd: HWND, icon: HICON) -> Result<(), String> {
     Ok(())
 }
 
-fn menu(
-    hwnd: HWND,
-    anchor: usize,
-    theme: luciddesk_core::PanelTheme,
-    backdrop: luciddesk_core::Backdrop,
-    search_enabled: bool,
-) -> Option<Action> {
-    use crate::pane::menu::show_entries;
+fn menu(hwnd: HWND, anchor: usize, state: &MenuState) -> Option<Action> {
+    use crate::pane::menu::show_tray_entries;
     use windows_sys::Win32::Foundation::POINT;
 
     // Version 4 packs signed screen coordinates in wParam.
@@ -199,13 +201,12 @@ fn menu(
         );
         SetForegroundWindow(hwnd);
     }
-    let command = show_entries(
+    let command = show_tray_entries(
         hwnd,
         position,
-        false,
-        theme,
-        backdrop,
-        menu_entries(search_enabled),
+        state.theme,
+        state.backdrop,
+        menu_entries(state),
     );
     unsafe {
         PostMessageW(hwnd, WM_NULL, 0, 0);
@@ -227,31 +228,63 @@ fn menu_action(command: i32) -> Option<Action> {
         5 => Some(Action::NewFolder),
         6 => Some(Action::Search),
         7 => Some(Action::Refresh),
-        8 => Some(Action::OpenConfig),
         9 => Some(Action::Organize),
+        10 => Some(Action::ReconnectDesktop),
+        11 => Some(Action::Update),
         _ => None,
     }
 }
-fn menu_entries(search_enabled: bool) -> Vec<crate::pane::menu::Entry> {
+
+fn menu_entries(state: &MenuState) -> Vec<crate::pane::menu::Entry> {
     use crate::pane::menu::entry;
-    let mut rows = vec![entry(
-        1,
-        crate::i18n::text("ui-show-panels"),
-        "\u{e737}",
-        "",
-    )];
-    if search_enabled {
+    use std::borrow::Cow;
+
+    let shortcut: Cow<'static, str> = match state.show_shortcut.as_deref() {
+        Some(value) if !value.is_empty() => Cow::Owned(value.replace(" + ", "+")),
+        _ => Cow::Borrowed(""),
+    };
+    let mut rows = Vec::new();
+    if state.desktop_disconnected {
+        rows.push(entry(
+            10,
+            crate::i18n::text("tray-desktop-disconnected"),
+            "\u{e7ba}",
+            "",
+        ));
+        rows.push(entry(0, "", "", ""));
+    }
+    let (show_label, show_icon) = if state.panels_hidden {
+        (crate::i18n::text("tray-show-hidden-panels"), "\u{e890}")
+    } else {
+        (crate::i18n::text("ui-show-panels"), "\u{e737}")
+    };
+    rows.push(entry(1, show_label, show_icon, shortcut));
+    if state.search_enabled {
         rows.push(entry(6, crate::i18n::text("tray-search"), "\u{e721}", ""));
     }
     rows.extend([
-        entry(9, crate::i18n::text("classification-run"), "\u{e8b7}", ""),
+        entry(9, crate::i18n::text("classification-run"), "\u{e8fd}", ""),
         entry(7, crate::i18n::text("tray-refresh-all"), "\u{e72c}", ""),
         entry(0, "", "", ""),
-        entry(2, crate::i18n::text("ui-new-group"), "\u{e710}", ""),
-        entry(5, crate::i18n::text("ui-new-folder-panel"), "\u{e8b7}", ""),
+        entry(2, crate::i18n::text("ui-new-group-panel"), "\u{e710}", ""),
+        entry(5, crate::i18n::text("ui-new-folder-panel"), "\u{e8f4}", ""),
         entry(0, "", "", ""),
+    ]);
+    if let Some(version) = state
+        .available_update
+        .as_deref()
+        .map(|value| value.trim().trim_start_matches(['v', 'V']))
+        .filter(|value| !value.is_empty())
+    {
+        rows.push(entry(
+            11,
+            crate::i18n::format("tray-update-available", &[("version", version.to_owned())]),
+            "\u{e896}",
+            "",
+        ));
+    }
+    rows.extend([
         entry(4, crate::i18n::text("ui-settings"), "\u{e713}", ""),
-        entry(8, crate::i18n::text("tray-open-config"), "\u{e8b7}", ""),
         entry(0, "", "", ""),
         entry(3, crate::i18n::text("ui-exit-luciddesk"), "\u{e7e8}", ""),
     ]);
@@ -269,19 +302,25 @@ mod tests {
     use super::*;
     use std::cell::Cell;
 
+    fn test_state() -> MenuState {
+        MenuState {
+            theme: luciddesk_core::PanelTheme::System,
+            backdrop: luciddesk_core::Backdrop::Mica,
+            search_enabled: false,
+            show_shortcut: None,
+            desktop_disconnected: false,
+            panels_hidden: false,
+            available_update: None,
+        }
+    }
+
     #[test]
     #[ignore = "Requires the interactive Windows notification area; run alone with --ignored"]
     fn native_close_requests_normal_exit_without_destroying_tray_early() {
         let exits = Rc::new(Cell::new(0));
         let observed = Rc::clone(&exits);
         let tray = Tray::new(
-            || {
-                (
-                    luciddesk_core::PanelTheme::System,
-                    luciddesk_core::Backdrop::Mica,
-                    false,
-                )
-            },
+            test_state,
             move |action| {
                 if matches!(action, Action::Exit) {
                     observed.set(observed.get() + 1);
@@ -304,19 +343,66 @@ mod tests {
     #[test]
     fn common_actions_follow_search_setting_and_exit_is_separate() {
         for enabled in [false, true] {
-            let rows = menu_entries(enabled);
+            let mut state = test_state();
+            state.search_enabled = enabled;
+            state.show_shortcut = Some("Ctrl + Shift + D".into());
+            let rows = menu_entries(&state);
             assert!(rows.iter().any(|row| row.id == 9));
             assert!(matches!(menu_action(9), Some(Action::Organize)));
+            assert!(menu_action(8).is_none());
+            assert_eq!(rows[0].id, 1);
+            assert_eq!(rows[0].trailing.as_ref(), "Ctrl+Shift+D");
             assert_eq!(
                 rows.iter().filter(|r| r.id == 6).count(),
                 usize::from(enabled)
             );
-            for id in [1, 2, 3, 4, 5, 7, 8] {
+            for id in [1, 2, 3, 4, 5, 7, 9] {
                 assert_eq!(rows.iter().filter(|r| r.id == id).count(), 1);
+            }
+            for id in [8, 10, 11] {
+                assert!(!rows.iter().any(|r| r.id == id));
             }
             assert_eq!(rows.last().unwrap().id, 3);
             assert_eq!(rows[rows.len() - 2].id, 0);
+            let icons: Vec<&str> = rows
+                .iter()
+                .filter(|row| row.id != 0)
+                .map(|row| row.icon)
+                .collect();
+            let unique: std::collections::BTreeSet<&str> = icons.iter().copied().collect();
+            assert_eq!(unique.len(), icons.len(), "tray menu icons must be distinct");
         }
+        let without_shortcut = menu_entries(&test_state());
+        assert!(without_shortcut[0].trailing.is_empty());
+    }
+
+    #[test]
+    fn conditional_statuses_appear_only_when_active_with_distinct_icons() {
+        let mut state = test_state();
+        state.search_enabled = true;
+        state.desktop_disconnected = true;
+        state.panels_hidden = true;
+        state.available_update = Some("v0.29.0".into());
+
+        let rows = menu_entries(&state);
+        assert_eq!(rows[0].id, 10);
+        assert_eq!(rows[1].id, 0);
+        assert_eq!(rows[2].id, 1);
+        assert_eq!(rows[2].label, crate::i18n::text("tray-show-hidden-panels"));
+        assert!(matches!(menu_action(10), Some(Action::ReconnectDesktop)));
+        assert!(matches!(menu_action(11), Some(Action::Update)));
+        let update = rows.iter().find(|row| row.id == 11).unwrap();
+        assert!(update.label.contains("v0.29.0"));
+        assert!(!update.label.contains("vv0.29.0"));
+        assert!(!rows.windows(2).any(|pair| pair[0].id == 0 && pair[1].id == 0));
+
+        let icons: Vec<&str> = rows
+            .iter()
+            .filter(|row| row.id != 0)
+            .map(|row| row.icon)
+            .collect();
+        let unique: std::collections::BTreeSet<&str> = icons.iter().copied().collect();
+        assert_eq!(unique.len(), icons.len(), "tray menu icons must be distinct");
     }
 
     #[test]
@@ -325,13 +411,7 @@ mod tests {
         let calls = Rc::new(Cell::new(0));
         let observed = Rc::clone(&calls);
         let tray = Tray::new(
-            || {
-                (
-                    luciddesk_core::PanelTheme::System,
-                    luciddesk_core::Backdrop::Mica,
-                    false,
-                )
-            },
+            test_state,
             move |action| {
                 if matches!(action, Action::Show) {
                     observed.set(observed.get() + 1);
@@ -388,13 +468,7 @@ mod tests {
         let state = Rc::new(std::cell::RefCell::new(0));
         let observed = Rc::clone(&state);
         let tray = Tray::new(
-            || {
-                (
-                    luciddesk_core::PanelTheme::System,
-                    luciddesk_core::Backdrop::Mica,
-                    false,
-                )
-            },
+            test_state,
             move |_| *observed.borrow_mut() += 1,
         )
         .unwrap();

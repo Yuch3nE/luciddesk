@@ -1149,8 +1149,11 @@ font-load-failed = Schriftarten konnten nicht geladen werden. Seite erneut öffn
 tray-search = Dateien suchen
 tray-refresh-all = Alle Panels aktualisieren
 tray-open-config = Konfigurationsordner öffnen
+tray-desktop-disconnected = Desktop getrennt · Neu verbinden
+tray-show-hidden-panels = Ausgeblendete Panels anzeigen
+tray-update-available = Update verfügbar (v{ $version })
 
-ui-rename-panel = { "Umbenennen…" }
+ui-rename-panel = { "Umbenennen" }
 
 compact-menu-title = Windows-11-Kontextmenüs verwenden
 compact-menu-description = Kompakte Kontextmenüs für Desktoppanels verwenden. Ausschalten für klassische Menüs (gilt beim nächsten Öffnen).
