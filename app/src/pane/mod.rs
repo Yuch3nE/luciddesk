@@ -400,7 +400,10 @@ fn create_model(state: &PaneApp, id: PanelId) -> Result<GroupModel, String> {
         tabs: Vec::new(),
         active_tab: id,
         sort_orders: state.sorting.orders.clone(),
-        folder_sort: (0, false),
+        folder_sort: state
+            .folders
+            .get(&id)
+            .map_or((0, false), |source| source.sort),
         folder_columns: folder::saved_columns(&state.store, id)?,
         folder_visible_columns: folder::visible_columns(&state.store, id)?,
         folder_navigation: [false; 2],

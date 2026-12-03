@@ -527,15 +527,58 @@ fn deactivation_discards_type_jobs_and_defers_new_requests() {
 }
 
 #[test]
+fn type_sort_yields_for_thumbnails_but_publishes_one_complete_patch() {
+    let commands = Commands::with_sort((columns::index(FolderColumn::Type), false)).unwrap();
+    let total = TYPE_CHUNK_SIZE + 2;
+    commands.type_jobs.lock().unwrap().items = (0..total).map(|_| patch_item()).collect();
+    let mut completed = Vec::new();
+    let mut reads = 0;
+    let progress = commands.read_type_chunk(&mut completed, |_| {
+        reads += 1;
+        if reads == 1 {
+            commands.replace_images(32, vec![patch_item()]);
+        }
+        "File".into()
+    });
+    assert!(matches!(progress, TypeProgress::Continue));
+    assert_eq!(reads, TYPE_CHUNK_SIZE);
+    let thumbnail = commands.image_request.lock().unwrap().take().unwrap();
+    assert_eq!(thumbnail.items.len(), 1);
+    commands.finish_images(thumbnail.generation);
+
+    let progress = commands.read_type_chunk(&mut completed, |_| "File".into());
+    assert!(matches!(progress, TypeProgress::Ready(Patch::Types(0, items)) if items.len() == total));
+    assert!(completed.is_empty());
+}
+
+#[test]
+fn stopping_mid_type_chunk_discards_results_and_skips_remaining_lookups() {
+    use std::sync::atomic::Ordering;
+    let commands = Commands::with_sort((columns::index(FolderColumn::Type), false)).unwrap();
+    commands.type_jobs.lock().unwrap().items = (0..3).map(|_| patch_item()).collect();
+    let mut completed = vec![patch_item()];
+    let mut reads = 0;
+    let progress = commands.read_type_chunk(&mut completed, |_| {
+        reads += 1;
+        commands.stop.store(true, Ordering::Release);
+        "File".into()
+    });
+    assert!(matches!(progress, TypeProgress::Continue));
+    assert_eq!(reads, 1);
+    assert!(completed.is_empty());
+    assert!(matches!(commands.read_type_chunk(&mut completed, |_| unreachable!()), TypeProgress::Idle));
+}
+
+#[test]
 fn inactive_tab_waits_for_activation_before_rescanning() {
     let root = tempfile::tempdir().unwrap();
     let source = Source::start(root.path().to_path_buf(), Default::default()).unwrap();
-    assert!(source.updates.recv_timeout(Duration::from_secs(5)).unwrap().unwrap().is_empty());
+    assert!(source.updates.recv_timeout(Duration::from_secs(5)).unwrap().unwrap().items.is_empty());
     source.set_active(false);
     std::fs::write(root.path().join("new.txt"), b"new").unwrap();
     assert!(matches!(source.updates.recv_timeout(Duration::from_millis(400)), Err(mpsc::RecvTimeoutError::Timeout)));
     source.set_active(true);
-    let items = source.updates.recv_timeout(Duration::from_secs(5)).unwrap().unwrap();
+    let items = source.updates.recv_timeout(Duration::from_secs(5)).unwrap().unwrap().items;
     assert_eq!(items.len(), 1);
     assert_eq!(items[0].label, "new.txt");
 }
@@ -548,12 +591,12 @@ fn refresh_event_reads_an_unchanged_folder_again() {
     let state = Rc::new(RefCell::new(super::super::tests::test_state()));
     let id = PanelId::new(1);
     state.borrow_mut().folders.insert(id, Source::start(root.clone(), Default::default()).unwrap());
-    assert!(state.borrow().folders[&id].updates.recv_timeout(Duration::from_secs(5)).unwrap().unwrap().is_empty());
+    assert!(state.borrow().folders[&id].updates.recv_timeout(Duration::from_secs(5)).unwrap().unwrap().items.is_empty());
     for _ in 0..2 {
         // No file writes: only the explicit Refresh event can request a new snapshot.
         assert!(matches!(state.borrow().folders[&id].updates.recv_timeout(Duration::from_millis(100)), Err(mpsc::RecvTimeoutError::Timeout)));
         super::super::events::handle(&state, id, Event::Refresh).unwrap();
-        assert!(state.borrow().folders[&id].updates.recv_timeout(Duration::from_secs(5)).unwrap().unwrap().is_empty());
+        assert!(state.borrow().folders[&id].updates.recv_timeout(Duration::from_secs(5)).unwrap().unwrap().items.is_empty());
     }
     drop(state);
     std::fs::remove_dir(root).unwrap();
@@ -616,7 +659,7 @@ fn real_folder_images_survive_parent_child_navigation() {
     let cache: images::SharedCache = Arc::default();
     let started = Instant::now();
     let mut source = Source::start_with(root.clone(), Default::default(), Arc::clone(&cache), (2, true)).unwrap();
-    let first = source.updates.recv_timeout(Duration::from_secs(30)).unwrap().unwrap();
+    let first = source.updates.recv_timeout(Duration::from_secs(30)).unwrap().unwrap().items;
     eprintln!("directory membership: {} entries in {:?}", first.len(), started.elapsed());
     let target = first.len().min(32);
     let viewport = (128, first.iter().take(target).map(|item| item.identity.clone()).collect());
@@ -644,7 +687,7 @@ fn real_folder_images_survive_parent_child_navigation() {
     }
     let started = Instant::now();
     let mut returned = Source::start_with(root, Default::default(), cache, (2, true)).unwrap();
-    let first = returned.updates.recv_timeout(Duration::from_secs(30)).unwrap().unwrap();
+    let first = returned.updates.recv_timeout(Duration::from_secs(30)).unwrap().unwrap().items;
     returned.apply_scan(Ok(first));
     returned.set_viewport(Some(viewport));
     let reused = returned.items.iter().filter(|item| {
@@ -669,7 +712,8 @@ fn real_folder_snapshot_matches_directory_and_sorts_newest_first() {
         .updates
         .recv_timeout(Duration::from_secs(30))
         .unwrap()
-        .unwrap();
+        .unwrap()
+        .items;
     let mut actual: Vec<_> = items
         .iter()
         .map(|item| item.identity.file_system_path().unwrap().to_path_buf())
@@ -727,7 +771,8 @@ fn first_snapshot_includes_hidden_children_before_loading_images() {
         .updates
         .recv_timeout(Duration::from_secs(10))
         .unwrap()
-        .unwrap();
+        .unwrap()
+        .items;
     eprintln!(
         "first folder snapshot: {} entries in {:?}",
         items.len(),
@@ -888,7 +933,8 @@ fn navigation_and_sort_keep_the_mapping_and_back_history() {
         .updates
         .recv_timeout(Duration::from_secs(10))
         .unwrap()
-        .unwrap();
+        .unwrap()
+        .items;
     state.folders.get_mut(&id).unwrap().items = items;
     sort(&mut state, id, 2).unwrap();
     assert_eq!(state.folders[&id].sort, (2, true));
@@ -927,7 +973,7 @@ fn navigation_and_sort_keep_the_mapping_and_back_history() {
             .collect::<Vec<_>>(),
         ["child", "a.txt", "z.txt"]
     );
-    for expected in [["child", "z.txt", "a.txt"], ["a.txt", "z.txt", "child"]] {
+    for expected in [["a.txt", "z.txt", "child"], ["child", "z.txt", "a.txt"]] {
         sort(&mut state, id, 3).unwrap();
         assert_eq!(state.folders[&id].items.iter().map(|item| item.label.as_str()).collect::<Vec<_>>(), expected);
     }
@@ -956,7 +1002,7 @@ fn navigation_and_sort_keep_the_mapping_and_back_history() {
     assert_eq!(state.folders[&id].path, root);
     state.folders.remove(&id);
     ensure(&mut state, id).unwrap();
-    assert_eq!(state.folders[&id].sort, (3, true));
+    assert_eq!(state.folders[&id].sort, (3, false));
     state.folders.clear();
     std::fs::remove_file(root.join("a.txt")).unwrap();
     std::fs::remove_file(root.join("z.txt")).unwrap();
@@ -983,7 +1029,7 @@ fn folder_watch_tracks_children_and_recovers_after_missing_directory() {
             while source.images.try_recv().is_ok() {}
             assert!(Instant::now() < deadline, "folder update timed out");
             let result = match source.updates.recv_timeout(Duration::from_millis(25)) {
-                Ok(result) => result,
+                Ok(result) => result.map(|scan| scan.items),
                 Err(mpsc::RecvTimeoutError::Timeout) => continue,
                 Err(error) => panic!("folder worker disconnected: {error}"),
             };
@@ -1096,7 +1142,7 @@ fn transient_scan_error_keeps_last_snapshot_until_success() {
     let root = tempfile::tempdir().unwrap();
     std::fs::write(root.path().join("kept.txt"), b"data").unwrap();
     let mut source = Source::start(root.path().to_path_buf(), Default::default()).unwrap();
-    let first = source.updates.recv_timeout(Duration::from_secs(5)).unwrap();
+    let first = source.updates.recv_timeout(Duration::from_secs(5)).unwrap().map(|scan| scan.items);
     source.apply_scan(first);
     assert_eq!(source.items.len(), 1);
     source.apply_scan(Err("temporary network error".into()));
@@ -1148,4 +1194,29 @@ fn content_revision_tracks_same_count_scans_and_source_recreation() {
     drop(source);
     let replacement = Source::start(root.path().into(), Default::default()).unwrap();
     assert_ne!(replacement.content_revision, revision);
+}
+
+#[test]
+fn folder_model_loads_saved_sort_immediately_and_worker_tracks_sort_updates() {
+    let root = tempfile::tempdir().unwrap();
+    std::fs::write(root.path().join("small.txt"), b"a").unwrap();
+    std::fs::write(root.path().join("large.txt"), b"aaaaaa").unwrap();
+    let mut app = super::super::tests::test_state();
+    let id = PanelId::new(2);
+    app.workspace.panel_mut(id).unwrap().set_folder(Some(root.path().to_path_buf()));
+    app.store.save_workspace(&app.workspace).unwrap();
+    app.store.save_preference("panel_folder_sort:2", "3:desc").unwrap();
+    ensure(&mut app, id).unwrap();
+    let model = super::super::create_model(&app, id).unwrap();
+    assert_eq!(model.folder_sort, (3, true));
+    let first = app.folders[&id].updates.recv_timeout(Duration::from_secs(5)).unwrap().unwrap();
+    assert_eq!(first.sort, (3, true));
+    assert_eq!(first.items.iter().map(|i| i.label.as_str()).collect::<Vec<_>>(), ["large.txt", "small.txt"]);
+
+    set_sort(&mut app, id, (3, false)).unwrap();
+    assert!(!app.sorting.orders.borrow().contains_key(&id));
+    app.folders[&id].refresh();
+    let rescanned = app.folders[&id].updates.recv_timeout(Duration::from_secs(5)).unwrap().unwrap();
+    assert_eq!(rescanned.sort, (3, false));
+    assert_eq!(rescanned.items.iter().map(|i| i.label.as_str()).collect::<Vec<_>>(), ["small.txt", "large.txt"]);
 }

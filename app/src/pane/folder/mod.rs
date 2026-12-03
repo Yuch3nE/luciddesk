@@ -1,5 +1,6 @@
 //! Live folder sources are separate from Explorer desktop membership.
 use super::*;
+use luciddesk_api::FolderColumn;
 use std::cell::Cell;
 use std::collections::{HashSet, VecDeque};
 use std::path::PathBuf;
@@ -22,6 +23,11 @@ fn next_content_revision() -> u64 {
     NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
 }
 
+struct Scan {
+    items: Vec<Item>,
+    sort: (u8, bool),
+}
+
 pub(super) struct Source {
     pub path: PathBuf,
     root: PathBuf,
@@ -29,7 +35,7 @@ pub(super) struct Source {
     pub sort: (u8, bool),
     request: Arc<Commands>,
     cache: images::SharedCache,
-    updates: mpsc::Receiver<Result<Vec<Item>, String>>,
+    updates: mpsc::Receiver<Result<Scan, String>>,
     images: mpsc::Receiver<Patch>,
     viewport: Option<(i32, HashSet<ShellIdentity>)>,
     loaded_resolutions: HashMap<ShellIdentity, i32>,
@@ -60,6 +66,7 @@ enum Patch {
 impl Source {
     fn set_sort(&mut self, order: (u8, bool)) {
         self.sort = order;
+        self.request.set_sort(order);
         if sort_items(&mut self.items, order) {
             self.content_revision = next_content_revision();
         }
@@ -161,7 +168,10 @@ impl Source {
         }
         let changed = latest.is_some() || self.worker_stopped;
         if let Some(result) = latest {
-            self.apply_scan(result);
+            match result {
+                Ok(scan) => self.apply_scan_with(Ok(scan.items), Some(scan.sort)),
+                Err(error) => self.apply_scan_with(Err(error), None),
+            }
         }
         if self.worker_stopped {
             self.loading = false;
@@ -179,13 +189,19 @@ impl Source {
     }
 
     fn apply_scan(&mut self, result: Result<Vec<Item>, String>) {
+        self.apply_scan_with(result, None);
+    }
+
+    fn apply_scan_with(&mut self, result: Result<Vec<Item>, String>, applied_sort: Option<(u8, bool)>) {
         self.content_revision = next_content_revision();
         self.loading = false;
         match result {
             Ok(items) => {
                 self.cancel_images();
                 self.items = items;
-                sort_items(&mut self.items, self.sort);
+                if applied_sort != Some(self.sort) {
+                    sort_items(&mut self.items, self.sort);
+                }
                 self.status = None;
             }
             Err(error) => {
@@ -196,10 +212,26 @@ impl Source {
     }
 }
 
+fn encode_sort(sort: (u8, bool)) -> u8 {
+    (sort.0.min(3)) | (u8::from(sort.1) << 2)
+}
+
+fn decode_sort(bits: u8) -> (u8, bool) {
+    ((bits & 3).min(3), bits & 4 != 0)
+}
+
 #[derive(Default)]
 struct TypeJobs {
     scan_generation: u64,
     items: VecDeque<Item>,
+}
+
+const TYPE_CHUNK_SIZE: usize = 256;
+
+enum TypeProgress {
+    Idle,
+    Continue,
+    Ready(Patch),
 }
 
 struct Commands {
@@ -207,13 +239,18 @@ struct Commands {
     stop: std::sync::atomic::AtomicBool,
     active: std::sync::atomic::AtomicBool,
     rescan: std::sync::atomic::AtomicBool,
+    sort: std::sync::atomic::AtomicU8,
     images_pending: std::sync::atomic::AtomicBool,
     image_generation: std::sync::atomic::AtomicU64,
     image_request: Mutex<Option<ImageRequest>>,
     type_jobs: Mutex<TypeJobs>,
 }
 impl Commands {
+    #[cfg(test)]
     fn new() -> Result<Self, String> {
+        Self::with_sort((0, false))
+    }
+    fn with_sort(sort: (u8, bool)) -> Result<Self, String> {
         let event = unsafe {
             windows_sys::Win32::System::Threading::CreateEventW(
                 std::ptr::null(),
@@ -230,11 +267,58 @@ impl Commands {
             stop: false.into(),
             active: true.into(),
             rescan: true.into(),
+            sort: encode_sort(sort).into(),
             images_pending: false.into(),
             image_generation: 0.into(),
             image_request: Mutex::new(None),
             type_jobs: Mutex::default(),
         })
+    }
+    fn current_sort(&self) -> (u8, bool) {
+        decode_sort(self.sort.load(std::sync::atomic::Ordering::Acquire))
+    }
+    fn set_sort(&self, sort: (u8, bool)) {
+        self.sort.store(encode_sort(sort), std::sync::atomic::Ordering::Release);
+    }
+    fn read_type_chunk(
+        &self,
+        completed: &mut Vec<Item>,
+        mut read_kind: impl FnMut(&ShellIdentity) -> String,
+    ) -> TypeProgress {
+        use std::sync::atomic::Ordering::Acquire;
+        let active = || !self.stop.load(Acquire) && self.active.load(Acquire);
+        if !active() {
+            completed.clear();
+            return TypeProgress::Idle;
+        }
+        let (scan, mut batch, more) = {
+            let mut jobs = self.type_jobs.lock().unwrap();
+            let count = jobs.items.len().min(TYPE_CHUNK_SIZE);
+            let batch: Vec<_> = jobs.items.drain(..count).collect();
+            (jobs.scan_generation, batch, !jobs.items.is_empty())
+        };
+        if batch.is_empty() {
+            return TypeProgress::Idle;
+        }
+        for item in &mut batch {
+            if !active() {
+                completed.clear();
+                return TypeProgress::Continue;
+            }
+            item.details.kind = read_kind(&item.identity);
+        }
+        if !active() {
+            completed.clear();
+            return TypeProgress::Continue;
+        }
+        completed.extend(batch);
+        // Let the worker service image demand between chunks. A type-sorted
+        // view gets one complete patch so it only reorders once.
+        if more && self.current_sort().0 == columns::index(FolderColumn::Type) {
+            TypeProgress::Continue
+        } else {
+            TypeProgress::Ready(Patch::Types(scan, std::mem::take(completed)))
+        }
     }
     fn signal(&self) {
         unsafe {
@@ -363,7 +447,7 @@ impl Source {
     }
 
     fn start_with(path: PathBuf, wake: wake::Wake, cache: images::SharedCache, sort: (u8, bool)) -> Result<Self, String> {
-        let request = Arc::new(Commands::new()?);
+        let request = Arc::new(Commands::with_sort(sort)?);
         let commands = Arc::clone(&request);
         let (sender, updates) = mpsc::sync_channel(1);
         let (image_sender, image_updates) = mpsc::sync_channel(2);
@@ -386,11 +470,15 @@ impl Source {
                 use std::sync::atomic::Ordering;
                 let mut watch = Watch::new(&root);
                 let cache = worker_cache;
+                let mut types = super::sorting::TypeCache::default();
+                let mut completed_types = Vec::new();
                 let mut scan_failed = false;
-                'worker: loop {
+                loop {
                     if commands.stop.load(Ordering::Acquire) { break; }
                     if commands.active.load(Ordering::Acquire) {
                         if commands.rescan.swap(false, Ordering::AcqRel) {
+                            let applied_sort = commands.current_sort();
+                            types = super::sorting::TypeCache::default();
                             let result = luciddesk_shell::enumerate_folder(&root)
                                 .map(|entries| {
                                     let mut items: Vec<Item> = entries.into_iter().map(|entry| Item {
@@ -407,14 +495,15 @@ impl Source {
                                     }).collect();
                                     let live = items.iter().map(|item| (item.identity.persistent_key(), item)).collect();
                                     cache.lock().unwrap().retain_folder(&root, &live);
-                                    sort_items(&mut items, sort);
-                                    items
+                                    sort_items(&mut items, applied_sort);
+                                    Scan { items, sort: applied_sort }
                                 })
                                 .map_err(|error| {
                                     crate::i18n::format("ui-cannot-read-folder-check-the-path-and-permissions-n", &[("error", error.to_string())])
                                 });
                             scan_failed = result.is_err();
                             if !scan_failed {
+                                completed_types.clear();
                                 let mut jobs = commands.type_jobs.lock().unwrap();
                                 jobs.scan_generation = jobs.scan_generation.wrapping_add(1);
                                 jobs.items.clear();
@@ -430,23 +519,17 @@ impl Source {
                             wake.notify();
                             continue;
                         }
-                        let (scan_generation, mut batch): (_, Vec<_>) = {
-                            let mut jobs = commands.type_jobs.lock().unwrap();
-                            let count = if commands.active.load(Ordering::Acquire) {
-                                jobs.items.len().min(32)
-                            } else { 0 };
-                            (jobs.scan_generation, jobs.items.drain(..count).collect())
-                        };
-                        if !batch.is_empty() {
-                            // Yield between batches so new viewports can load thumbnails first.
-                            for item in &mut batch {
-                                if !commands.active.load(Ordering::Acquire) { continue 'worker; }
-                                item.details.kind = file_type(&item.identity);
+                        match commands.read_type_chunk(&mut completed_types, |identity| file_type_cached(identity, &mut types)) {
+                            TypeProgress::Idle => {}
+                            TypeProgress::Continue => continue,
+                            TypeProgress::Ready(patch) => {
+                                if image_sender.send(patch).is_err() { break; }
+                                wake.notify();
+                                continue;
                             }
-                            if image_sender.send(Patch::Types(scan_generation, batch)).is_err() { break; }
-                            wake.notify();
-                            continue;
                         }
+                    } else {
+                        completed_types.clear();
                     }
                     use windows_sys::Win32::System::Threading::*;
                     let handles = [
@@ -559,7 +642,7 @@ pub(super) fn poll(state: &mut PaneApp) -> Vec<(PanelId, ShellIdentity)> {
         // one when the UI was busy while several scans completed.
         let scanned = source.poll_scan();
         if !source.types_requested.get()
-            && (source.sort.0 == 1 || source.types_queried.get()
+            && (source.sort.0 == columns::index(FolderColumn::Type) || source.types_queried.get()
                 || state.workspace.panel(id).is_some_and(Panel::list_view))
         {
             source.request_types();
@@ -607,7 +690,7 @@ pub(super) fn poll(state: &mut PaneApp) -> Vec<(PanelId, ShellIdentity)> {
             }
             if kind_changed {
                 source.content_revision = next_content_revision();
-                if source.sort.0 == 1 {
+                if source.sort.0 == columns::index(FolderColumn::Type) {
                     reordered = sort_items(&mut source.items, source.sort);
                 }
             }
@@ -810,6 +893,7 @@ fn replace_image(item: &mut Item, image: Arc<assets::Pixels>) -> bool {
 }
 
 pub(super) fn sort_items(items: &mut Vec<Item>, sort: (u8, bool)) -> bool {
+    let column = columns::ORDER.get(usize::from(sort.0)).copied();
     let mut sorted: Vec<_> = std::mem::take(items)
         .into_iter()
         .enumerate()
@@ -819,7 +903,7 @@ pub(super) fn sort_items(items: &mut Vec<Item>, sort: (u8, bool)) -> bool {
             let folder = item.details.folder;
             let modified = item.details.modified_time;
             let name = item.label.encode_utf16().chain(Some(0)).collect::<Vec<_>>();
-            let kind = if sort.0 == 1 {
+            let kind = if column == Some(FolderColumn::Type) {
                 item.details.kind.encode_utf16().chain(Some(0)).collect::<Vec<_>>()
             } else { Vec::new() };
             (folder, name, kind, modified, item, index)
@@ -832,11 +916,11 @@ pub(super) fn sort_items(items: &mut Vec<Item>, sort: (u8, bool)) -> bool {
     // The identity tie-breaker gives deterministic order without stable-sort scratch storage.
     sorted.sort_unstable_by(|(af, an, ak, at, a, _), (bf, bn, bk, bt, b, _)| {
         let name = || text_order(an, bn).then_with(|| an.cmp(bn)).then_with(|| a.identity.persistent_key().cmp(&b.identity.persistent_key()));
-        match sort.0 {
+        match column {
             // Explorer reverses the complete name order, including folder grouping.
-            0 => direction(bf.cmp(af).then_with(name)),
+            Some(FolderColumn::Name) => direction(bf.cmp(af).then_with(name)),
             // Type keeps folders first and names ascending in either direction.
-            1 => bf.cmp(af).then_with(|| {
+            Some(FolderColumn::Type) => bf.cmp(af).then_with(|| {
                 if *af { name() } else {
                     let unknown = |kind: &str| kind.trim().is_empty() || kind == "—";
                     unknown(&a.details.kind).cmp(&unknown(&b.details.kind))
@@ -844,7 +928,7 @@ pub(super) fn sort_items(items: &mut Vec<Item>, sort: (u8, bool)) -> bool {
                 }
             }),
             // Preserve the existing mixed timeline for modified-date sorting.
-            2 => {
+            Some(FolderColumn::Modified) => {
                 if at.is_none() || bt.is_none() {
                     at.is_none().cmp(&bt.is_none()).then_with(name)
                 } else {
@@ -853,13 +937,13 @@ pub(super) fn sort_items(items: &mut Vec<Item>, sort: (u8, bool)) -> bool {
             }
             // Empty sizes precede files ascending and follow them descending;
             // equal sizes (including folders) always use ascending names.
-            3 => direction(bf.cmp(af)).then_with(|| {
+            Some(FolderColumn::Size) => direction(bf.cmp(af)).then_with(|| {
                 if *af { name() } else {
                     a.details.size.is_none().cmp(&b.details.size.is_none())
                         .then_with(|| direction(a.details.size.cmp(&b.details.size))).then_with(name)
                 }
             }),
-            _ => name(),
+            None => name(),
         }
     });
     let reordered = sorted.iter().enumerate().any(|(index, item)| index != item.5);
@@ -907,8 +991,7 @@ pub(super) fn set_sort(state: &mut PaneApp, id: PanelId, order: (u8, bool)) -> R
         )
         .map_err(|e| e.to_string())?;
     source.set_sort(order);
-    state.sorting.orders.borrow_mut().insert(id, order);
-    if order.0 == 1 { source.request_types(); }
+    if order.0 == columns::index(FolderColumn::Type) { source.request_types(); }
     if let Some(view) = state.views.iter().find(|view| view.id == id) {
         view.model.borrow_mut().scroll = 0;
     }
@@ -996,29 +1079,12 @@ pub(super) fn identity(path: PathBuf) -> ShellIdentity {
     }
 }
 
-fn file_type(identity: &ShellIdentity) -> String {
-    use std::os::windows::ffi::OsStrExt;
-    use windows_sys::Win32::UI::Shell::{SHFILEINFOW, SHGFI_TYPENAME, SHGetFileInfoW};
-    let path: Vec<_> = identity
-        .activation_name()
-        .encode_wide()
-        .chain(Some(0))
-        .collect();
-    let mut info = SHFILEINFOW::default();
-    if unsafe {
-        SHGetFileInfoW(
-            path.as_ptr(),
-            0,
-            &raw mut info,
-            size_of::<SHFILEINFOW>() as u32,
-            SHGFI_TYPENAME,
-        )
-    } == 0
-    {
+fn file_type_cached(identity: &ShellIdentity, types: &mut super::sorting::TypeCache) -> String {
+    let Some(path) = identity.file_system_path() else {
         return "—".into();
-    }
-    let name = info.szTypeName;
-    String::from_utf16_lossy(&name[..name.iter().position(|c| *c == 0).unwrap_or(name.len())])
+    };
+    let kind = types.file_type(path);
+    if kind.is_empty() { "—".into() } else { kind }
 }
 
 pub(super) fn size_text(bytes: Option<u64>, folder: bool) -> String {
