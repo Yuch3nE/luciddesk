@@ -33,12 +33,11 @@ struct Fade {
 #[derive(Default)]
 pub(super) struct DialogMotion {
     fade: Cell<Option<Fade>>,
-    preserve_backdrop: Cell<bool>,
 }
 
 impl DialogMotion {
-    pub(super) fn preserve_backdrop(&self) {
-        self.preserve_backdrop.set(true);
+    pub(super) fn active(&self) -> bool {
+        self.fade.get().is_some()
     }
 
     pub(super) fn opacity(&self) -> u8 {
@@ -56,25 +55,25 @@ impl DialogMotion {
         }
     }
 
-    pub(super) fn reveal(&self, hwnd: HWND, scale: f32) {
-        self.start(hwnd, scale, None);
+    pub(super) fn reveal(&self, hwnd: HWND, scale: f32, layered: bool) -> bool {
+        self.start(hwnd, scale, None, layered)
     }
 
-    pub(super) fn dismiss(&self, hwnd: HWND, scale: f32, result: isize) {
-        if !self.closing() && !self.start(hwnd, scale, Some(result)) {
+    pub(super) fn dismiss(&self, hwnd: HWND, scale: f32, result: isize, layered: bool) {
+        if !self.closing() && !self.start(hwnd, scale, Some(result), layered) {
             unsafe {
                 EndDialog(hwnd, result);
             }
         }
     }
 
-    fn start(&self, hwnd: HWND, scale: f32, result: Option<isize>) -> bool {
+    fn start(&self, hwnd: HWND, scale: f32, result: Option<isize>, layered: bool) -> bool {
         if !animations_enabled() || result.is_some() && unsafe { IsWindowVisible(hwnd) } == 0 {
             return false;
         }
         let current = self.fade.get();
-        let layered = !self.preserve_backdrop.get();
-        let from = current.map_or(if result.is_some() || !layered { 255 } else { 0 }, |fade| fade.opacity);
+        let layered = current.map_or(layered, |fade| fade.layered);
+        let from = current.map_or(if result.is_some() { 255 } else { 0 }, |fade| fade.opacity);
         let duration = if result.is_some() {
             DISMISS_DURATION.mul_f32(f32::from(from) / 255.0)
         } else {
@@ -156,9 +155,10 @@ impl DialogMotion {
         true
     }
 
-    pub(super) fn tick(&self, hwnd: HWND) {
+    /// Advances the active fade. Returns `true` when a reveal animation just finished.
+    pub(super) fn tick(&self, hwnd: HWND) -> bool {
         let Some(mut fade) = self.fade.get() else {
-            return;
+            return false;
         };
         let now = Instant::now();
         let elapsed = fade.advance_elapsed(now);
@@ -171,13 +171,16 @@ impl DialogMotion {
                 fade.target_offset,
                 fade.result.is_some(),
             );
-            if fade.layered {
-                fade.opacity = opacity;
+            fade.opacity = opacity;
+            let moved = fade.anchor.filter(|_| offset != fade.last_offset);
+            if moved.is_some() {
+                fade.last_offset = offset;
             }
+            // Store the new opacity before SetWindowPos so WM_WINDOWPOSCHANGED
+            // updates backdrop/corner overlays once at the exact frame opacity.
+            self.fade.set(Some(fade));
             unsafe {
-                if let Some((ax, ay)) = fade.anchor
-                    && offset != fade.last_offset
-                {
+                if let Some((ax, ay)) = moved {
                     SetWindowPos(
                         hwnd,
                         null_mut(),
@@ -187,11 +190,9 @@ impl DialogMotion {
                         0,
                         SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
                     );
-                    fade.last_offset = offset;
                 }
                 if !fade.layered || SetLayeredWindowAttributes(hwnd, 0, fade.opacity, LWA_ALPHA) != 0 {
-                    self.fade.set(Some(fade));
-                    return;
+                    return false;
                 }
             }
         }
@@ -200,6 +201,7 @@ impl DialogMotion {
             KillTimer(hwnd, TIMER);
             if let Some(result) = fade.result {
                 EndDialog(hwnd, result);
+                false
             } else {
                 if let Some((ax, ay)) = fade.anchor
                     && fade.last_offset != fade.target_offset
@@ -218,6 +220,7 @@ impl DialogMotion {
                     SetLayeredWindowAttributes(hwnd, 0, 255, LWA_ALPHA);
                     restore_style(hwnd);
                 }
+                true
             }
         }
     }
@@ -330,7 +333,6 @@ mod tests {
     fn deferred_clock_starts_on_first_tick_so_initial_paint_never_skips_animation() {
         let created = Instant::now();
         let mut fade = Fade {
-            layered: true,
             started: None,
             duration: WINDOW_FADE_DURATION,
             from: 0,
@@ -340,6 +342,7 @@ mod tests {
             target_offset: 0,
             last_offset: 8,
             result: None,
+            layered: true,
         };
         // Even if ShowWindow + initial WM_PAINT took 300ms before the first WM_TIMER,
         // the first tick begins smoothly near the start of the reveal curve.

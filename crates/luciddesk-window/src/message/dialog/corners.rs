@@ -12,16 +12,25 @@ use windows_sys::Win32::{
 #[derive(Default)]
 pub(super) struct Corners {
     windows: Option<[HWND; 4]>,
-    last: Option<Frame>,
+    surface: Option<SurfaceKey>,
+    placement: Option<PlacementKey>,
     visible: bool,
 }
 
-#[derive(Clone, Copy, PartialEq)]
-struct Frame {
-    bounds: [i32; 4],
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct SurfaceKey {
+    width: i32,
+    height: i32,
     radius: f32,
-    opacity: u8,
+    surface: [[f32; 4]; 2],
     close_fill: [f32; 4],
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct PlacementKey {
+    left: i32,
+    top: i32,
+    opacity: u8,
 }
 
 impl Corners {
@@ -83,15 +92,22 @@ impl Corners {
         let Some(windows) = self.windows else {
             return false;
         };
-        let frame = Frame {
-            bounds: [bounds.left, bounds.top, bounds.right, bounds.bottom],
+        let width = bounds.right - bounds.left;
+        let height = bounds.bottom - bounds.top;
+        let surface_key = SurfaceKey {
+            width,
+            height,
             radius,
-            opacity,
+            surface,
             close_fill,
         };
-        if self.last != Some(frame) {
-            let width = bounds.right - bounds.left;
-            let height = bounds.bottom - bounds.top;
+        let placement_key = PlacementKey {
+            left: bounds.left,
+            top: bounds.top,
+            opacity,
+        };
+        let surface_dirty = self.surface != Some(surface_key);
+        if surface_dirty || self.placement != Some(placement_key) {
             let cap = (radius.ceil() as i32).min(width / 2).min(height / 2);
             if cap <= 0 {
                 return false;
@@ -102,24 +118,45 @@ impl Corners {
                 right: width,
                 bottom: height,
             };
+            let blend = BLENDFUNCTION {
+                BlendOp: AC_SRC_OVER as u8,
+                BlendFlags: 0,
+                SourceConstantAlpha: opacity,
+                AlphaFormat: AC_SRC_ALPHA as u8,
+            };
             for (index, hwnd) in windows.into_iter().enumerate() {
                 let bottom = index >= 2;
                 let right = index % 2 != 0;
                 let x = if right { width - cap } else { 0 };
                 let y = if bottom { height - cap } else { 0 };
-                let fill = if index == 1 { close_fill } else { [0.0; 4] };
                 let point = POINT {
                     x: bounds.left + x,
                     y: bounds.top + y,
                 };
+                if !surface_dirty {
+                    // During reveal/dismiss slide and fade, reuse the uploaded corner
+                    // bitmaps and update only window position and constant alpha.
+                    if unsafe {
+                        UpdateLayeredWindow(
+                            hwnd,
+                            null_mut(),
+                            &point,
+                            null(),
+                            null_mut(),
+                            null(),
+                            0,
+                            &blend,
+                            ULW_ALPHA,
+                        )
+                    } == 0
+                    {
+                        return false;
+                    }
+                    continue;
+                }
+                let fill = if index == 1 { close_fill } else { [0.0; 4] };
                 let size = SIZE { cx: cap, cy: cap };
                 let origin = POINT::default();
-                let blend = BLENDFUNCTION {
-                    BlendOp: AC_SRC_OVER as u8,
-                    BlendFlags: 0,
-                    SourceConstantAlpha: opacity,
-                    AlphaFormat: AC_SRC_ALPHA as u8,
-                };
                 if !material::with_dib(null_mut(), cap, cap, |dc, pixels| {
                     for (row, pixels) in pixels.chunks_exact_mut(cap as usize).enumerate() {
                         let py = (y + row as i32) as f32 + 0.5;
@@ -148,7 +185,8 @@ impl Corners {
                     return false;
                 }
             }
-            self.last = Some(frame);
+            self.surface = Some(surface_key);
+            self.placement = Some(placement_key);
         }
         if !self.visible {
             for hwnd in windows {
@@ -198,5 +236,25 @@ mod tests {
         assert_eq!(paint(1.0), 0);
         assert_eq!(paint(0.0).to_le_bytes(), [77, 51, 26, 128]);
         assert!(paint(-0.25) > paint(0.25));
+    }
+
+    #[test]
+    fn surface_cache_invalidates_on_backdrop_change_while_placement_updates_separately() {
+        let opaque = SurfaceKey {
+            width: 320,
+            height: 200,
+            radius: 8.0,
+            surface: [[0.12, 0.12, 0.12, 1.0]; 2],
+            close_fill: [0.0; 4],
+        };
+        let live = SurfaceKey {
+            surface: [[0.0; 4]; 2],
+            ..opaque
+        };
+        assert_ne!(opaque, live);
+        assert_ne!(
+            PlacementKey { left: 10, top: 20, opacity: 128 },
+            PlacementKey { left: 10, top: 18, opacity: 192 },
+        );
     }
 }

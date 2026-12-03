@@ -24,7 +24,7 @@ use std::{
 };
 use windows_sys::Win32::{
     Foundation::*,
-    Graphics::{Dwm::DwmFlush, Gdi::*},
+    Graphics::Gdi::*,
     System::{DataExchange::*, LibraryLoader::GetModuleHandleW, Memory::*, Registry::*},
     UI::{Controls::*, HiDpi::*, Input::KeyboardAndMouse::*, Shell::*, WindowsAndMessaging::*},
 };
@@ -1196,9 +1196,15 @@ fn present_corners(hwnd: HWND, dialog: &Dialog<'_>) {
 
 fn sync_backdrop(hwnd: HWND, dialog: &Dialog<'_>) {
     let Ok(mut surface) = dialog.backdrop_surface.try_borrow_mut() else { return; };
-    if let Some(backdrop) = surface.as_mut()
-        && backdrop.sync(hwnd, style::WINDOW_RADIUS * dialog.scale.get()).is_err()
-    {
+    let Some(backdrop) = surface.as_mut() else { return; };
+    if dialog.window_motion.active() && !backdrop.has_fade_proxy() {
+        return;
+    }
+    let failed = backdrop
+        .sync(hwnd, style::WINDOW_RADIUS * dialog.scale.get())
+        .and_then(|()| backdrop.set_opacity(dialog.window_motion.opacity()))
+        .is_err();
+    if failed {
         surface.take();
         drop(surface);
         dialog.live_backdrop.set(false);
@@ -1207,6 +1213,65 @@ fn sync_backdrop(hwnd: HWND, dialog: &Dialog<'_>) {
             InvalidateRect(hwnd, null(), 1);
             RedrawWindow(hwnd, null(), null_mut(), RDW_INVALIDATE | RDW_ALLCHILDREN);
         }
+    }
+}
+
+fn schedule_backdrop(hwnd: HWND, dialog: &Dialog<'_>) {
+    if dialog.backdrop_surface.borrow().is_some()
+        && unsafe { SetTimer(hwnd, FIRST_FRAME_TIMER, USER_TIMER_MINIMUM, None) } == 0
+    {
+        dialog.backdrop_surface.borrow_mut().take();
+        if dialog.live_backdrop.replace(false) {
+            backdrop::redirect_foreground(hwnd, false);
+        }
+    }
+}
+
+fn dismiss_dialog(hwnd: HWND, dialog: &Dialog<'_>, result: isize) {
+    if dialog.window_motion.closing() {
+        return;
+    }
+    unsafe {
+        KillTimer(hwnd, FIRST_FRAME_TIMER);
+    }
+    let proxy_ready = animations_enabled()
+        && unsafe { IsWindowVisible(hwnd) != 0 }
+        && dialog.live_backdrop.get()
+        && dialog.backdrop_surface.try_borrow_mut().ok().is_some_and(|mut surface| {
+            surface.as_mut().is_some_and(|backdrop| {
+                let opacity = dialog.window_motion.opacity();
+                backdrop
+                    .sync(hwnd, style::WINDOW_RADIUS * dialog.scale.get())
+                    .is_ok()
+                    && backdrop.attach_fade_proxy(hwnd, opacity)
+            })
+        });
+    if proxy_ready {
+        dialog.window_motion.dismiss(hwnd, dialog.scale.get(), result, false);
+        if !dialog.window_motion.closing()
+            && let Ok(mut surface) = dialog.backdrop_surface.try_borrow_mut()
+            && let Some(backdrop) = surface.as_mut()
+        {
+            backdrop.detach_fade_proxy();
+        }
+        return;
+    }
+    if let Ok(mut surface) = dialog.backdrop_surface.try_borrow_mut()
+        && let Some(backdrop) = surface.as_mut()
+    {
+        backdrop.detach_fade_proxy();
+    }
+    if dialog.live_backdrop.replace(false) {
+        backdrop::redirect_foreground(hwnd, false);
+    }
+    dialog.window_motion.dismiss(hwnd, dialog.scale.get(), result, true);
+    if dialog.window_motion.closing() {
+        if let Ok(mut surface) = dialog.backdrop_surface.try_borrow_mut()
+            && let Some(backdrop) = surface.as_mut()
+        {
+            backdrop.hide();
+        }
+        present_corners(hwnd, dialog);
     }
 }
 
@@ -1619,7 +1684,7 @@ unsafe fn refresh_progress(hwnd: HWND, dialog: &Dialog<'_>, event: Option<Progre
             update(event)
         };
         let Some(next) = next else {
-            dialog.window_motion.dismiss(hwnd, dialog.scale.get(), IDCANCEL as isize);
+            dismiss_dialog(hwnd, dialog, IDCANCEL as isize);
             return;
         };
         let mut state = progress.state.borrow_mut();
@@ -1701,23 +1766,22 @@ unsafe extern "system" fn procedure(hwnd: HWND, msg: u32, wp: usize, lp: isize) 
         }
         let dialog = &*pointer;
         if msg == WM_TIMER && wp == FIRST_FRAME_TIMER {
-            if IsWindowVisible(hwnd) != 0 {
+            if !dialog.window_motion.active() && IsWindowVisible(hwnd) != 0 {
                 KillTimer(hwnd, FIRST_FRAME_TIMER);
                 sync_backdrop(hwnd, dialog);
-                if dialog.backdrop_surface.borrow().is_some() {
-                    // The foreground starts opaque while the material HWND gets its first frame.
-                    DwmFlush();
-                    dialog.live_backdrop.set(true);
-                    InvalidateRect(hwnd, null(), 1);
-                    RedrawWindow(hwnd, null(), null_mut(),
-                        RDW_INVALIDATE | RDW_ALLCHILDREN | RDW_UPDATENOW);
-                    present_corners(hwnd, dialog);
-                }
+                present_corners(hwnd, dialog);
             }
             return 1;
         }
         if msg == WM_TIMER && wp == motion::TIMER {
-            dialog.window_motion.tick(hwnd);
+            let reveal_finished = dialog.window_motion.tick(hwnd);
+            sync_backdrop(hwnd, dialog);
+            if reveal_finished
+                && let Ok(mut surface) = dialog.backdrop_surface.try_borrow_mut()
+                && let Some(backdrop) = surface.as_mut()
+            {
+                backdrop.detach_fade_proxy();
+            }
             present_corners(hwnd, dialog);
             return 1;
         }
@@ -1732,6 +1796,7 @@ unsafe extern "system" fn procedure(hwnd: HWND, msg: u32, wp: usize, lp: isize) 
                     && let Ok(background) = backdrop::Backdrop::new(hwnd, dialog.backdrop, dialog.dark)
                     && backdrop::redirect_foreground(hwnd, true)
                 {
+                    dialog.live_backdrop.set(true);
                     *dialog.backdrop_surface.borrow_mut() = Some(background);
                 }
                 *dialog.corners.borrow_mut() = corners::Corners::create(hwnd);
@@ -1821,16 +1886,26 @@ unsafe extern "system" fn procedure(hwnd: HWND, msg: u32, wp: usize, lp: isize) 
                     hwnd,
                     if dialog.confirmation { IDCANCEL } else { IDOK },
                 ));
-                if dialog.backdrop_surface.borrow().is_some()
-                    && SetTimer(hwnd, FIRST_FRAME_TIMER, USER_TIMER_MINIMUM, None) == 0
-                {
-                    dialog.backdrop_surface.borrow_mut().take();
-                    backdrop::redirect_foreground(hwnd, false);
-                }
                 if dialog.backdrop_surface.borrow().is_some() {
-                    dialog.window_motion.preserve_backdrop();
+                    let proxy_ready = animations_enabled()
+                        && dialog
+                            .backdrop_surface
+                            .borrow_mut()
+                            .as_mut()
+                            .is_some_and(|backdrop| backdrop.attach_fade_proxy(hwnd, 0));
+                    if proxy_ready {
+                        if !dialog.window_motion.reveal(hwnd, dialog.scale.get(), false) {
+                            if let Some(backdrop) = dialog.backdrop_surface.borrow_mut().as_mut() {
+                                backdrop.detach_fade_proxy();
+                            }
+                            schedule_backdrop(hwnd, dialog);
+                        }
+                    } else {
+                        schedule_backdrop(hwnd, dialog);
+                    }
+                } else {
+                    dialog.window_motion.reveal(hwnd, dialog.scale.get(), true);
                 }
-                dialog.window_motion.reveal(hwnd, dialog.scale.get());
                 0
             }
             WM_COMMAND => {
@@ -1842,14 +1917,14 @@ unsafe extern "system" fn procedure(hwnd: HWND, msg: u32, wp: usize, lp: isize) 
                         if dialog.progress.is_some() {
                             refresh_progress(hwnd, dialog, Some(ProgressDialogEvent::Primary));
                         } else {
-                            dialog.window_motion.dismiss(hwnd, dialog.scale.get(), IDOK as isize);
+                            dismiss_dialog(hwnd, dialog, IDOK as isize);
                         }
                     }
                     IDCANCEL => {
                         if dialog.progress.is_some() {
                             refresh_progress(hwnd, dialog, Some(ProgressDialogEvent::Cancel));
                         } else {
-                            dialog.window_motion.dismiss(hwnd, dialog.scale.get(), IDCANCEL as isize);
+                            dismiss_dialog(hwnd, dialog, IDCANCEL as isize);
                         }
                     }
                     CLOSE => { SendMessageW(hwnd, WM_CLOSE, 0, 0); }
@@ -1894,7 +1969,7 @@ unsafe extern "system" fn procedure(hwnd: HWND, msg: u32, wp: usize, lp: isize) 
                 if dialog.progress.is_some() {
                     refresh_progress(hwnd, dialog, Some(ProgressDialogEvent::Cancel));
                 } else {
-                    dialog.window_motion.dismiss(hwnd, dialog.scale.get(), IDCANCEL as isize);
+                    dismiss_dialog(hwnd, dialog, IDCANCEL as isize);
                 }
                 1
             }
@@ -1933,6 +2008,7 @@ unsafe extern "system" fn procedure(hwnd: HWND, msg: u32, wp: usize, lp: isize) 
                 if let Ok(mut surface) = dialog.backdrop_surface.try_borrow_mut()
                     && let Some(backdrop) = surface.as_mut()
                 {
+                    backdrop.detach_fade_proxy();
                     backdrop.hide();
                 }
                 if let Ok(mut corners) = dialog.corners.try_borrow_mut() {
@@ -2722,7 +2798,7 @@ mod tests {
                 return;
             }
             KillTimer(null_mut(), timer);
-            DwmFlush();
+            windows_sys::Win32::Graphics::Dwm::DwmFlush();
             let dialog = &*(GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *const Dialog);
             let mut bounds = RECT::default();
             GetWindowRect(hwnd, &raw mut bounds);
