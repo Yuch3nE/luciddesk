@@ -458,8 +458,10 @@ Windows.Win32.System.ProcessStatus.GetProcessMemoryInfo
 Windows.Win32.System.ProcessStatus.LIST_MODULES_ALL
 Windows.Win32.System.ProcessStatus.PROCESS_MEMORY_COUNTERS_EX
 Windows.Win32.System.Registry.HKEY_CURRENT_USER
+Windows.Win32.System.Registry.REG_NOTIFY_CHANGE_LAST_SET
 Windows.Win32.System.Registry.RRF_RT_REG_DWORD
 Windows.Win32.System.Registry.RegGetValueW
+Windows.Win32.System.Registry.RegNotifyChangeKeyValue
 Windows.Win32.System.RemoteDesktop.ProcessIdToSessionId
 Windows.Win32.System.RemoteDesktop.Workspace
 Windows.Win32.System.SystemInformation.GetLocalTime

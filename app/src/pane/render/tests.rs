@@ -431,6 +431,64 @@ fn sample_model() -> GroupModel {
 }
 
 #[test]
+fn folder_hidden_items_have_fainter_icons_placeholders_and_names() {
+    let _sta = crate::pane::test_support::apartment();
+    let mut renderer = Renderer::new().unwrap();
+    let mut model = sample_model();
+    model.folder = Some(std::path::PathBuf::from(r"C:\Documents"));
+    model.options.text_protection = false;
+    let image = model.items[0].image.clone();
+    let (width, height) = (420, 220);
+    let ink = |pixels: &[u8], x: std::ops::Range<usize>, y: std::ops::Range<usize>| -> usize {
+        y.flat_map(|row| x.clone().map(move |col| (row * width as usize + col) * 4 + 3))
+            .map(|alpha| usize::from(pixels[alpha]))
+            .sum()
+    };
+    for list in [false, true] {
+        model.list_view = list;
+        let grid = model.grid(width as f32, height as f32);
+        let (x, y) = model.cell(grid, 0);
+        let (icon_x, icon_y, text_x, text_y) = if list {
+            let columns = super::super::layout::list_columns(grid.cell_width);
+            (
+                x + 5.0,
+                y + (grid.cell_height - grid.icon_size) / 2.0,
+                x + columns[0],
+                y,
+            )
+        } else {
+            (
+                x + (grid.cell_width - grid.icon_size) / 2.0,
+                y + grid.icon_top(),
+                x,
+                y + grid.icon_size + super::super::layout::LABEL_OFFSET,
+            )
+        };
+        let icon_cols = icon_x as usize..(icon_x + grid.icon_size) as usize;
+        let icon_rows = icon_y as usize..(icon_y + grid.icon_size) as usize;
+        let name_cols = text_x as usize..(text_x + 80.0) as usize;
+        let name_rows = text_y as usize..(text_y + if list { grid.cell_height } else { 24.0 }) as usize;
+        for loaded in [false, true] {
+            model.items[0].image = if loaded { image.clone() } else { None };
+            model.items[0].details.hidden = false;
+            let normal = renderer.pixels(width, height, 1.0, &model).unwrap();
+            model.items[0].details.hidden = true;
+            let hidden = renderer.pixels(width, height, 1.0, &model).unwrap();
+            assert!(
+                ink(&hidden, icon_cols.clone(), icon_rows.clone())
+                    < ink(&normal, icon_cols.clone(), icon_rows.clone()),
+                "icon opacity, list={list}, loaded={loaded}",
+            );
+            assert!(
+                ink(&hidden, name_cols.clone(), name_rows.clone())
+                    < ink(&normal, name_cols.clone(), name_rows.clone()),
+                "text opacity, list={list}, loaded={loaded}",
+            );
+        }
+    }
+}
+
+#[test]
 fn pane_border_and_corners_can_be_disabled_independently() {
     let _sta = crate::pane::test_support::apartment();
     let mut renderer = Renderer::new().unwrap();

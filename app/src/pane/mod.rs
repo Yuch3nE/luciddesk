@@ -105,6 +105,7 @@ pub struct ItemDetails {
     pub kind: String,
     pub modified: String,
     pub folder: bool,
+    pub hidden: bool,
     pub modified_time: Option<std::time::SystemTime>,
     pub size: Option<u64>,
 }

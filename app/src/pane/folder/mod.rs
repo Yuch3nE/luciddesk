@@ -5,9 +5,11 @@ use std::cell::Cell;
 use std::collections::{HashSet, VecDeque};
 use std::path::PathBuf;
 use std::sync::Mutex;
+mod display_name;
 pub(super) mod entry_mode;
 mod images;
 mod preferences;
+mod visibility;
 pub(super) use entry_mode::EntryMode;
 pub(super) use preferences::{Defaults, save_columns, saved_columns, toggle_column, visible_columns};
 #[cfg(test)]
@@ -26,6 +28,35 @@ fn next_content_revision() -> u64 {
 struct Scan {
     items: Vec<Item>,
     sort: (u8, bool),
+}
+
+fn scan_folder(
+    root: &Path,
+    visibility: visibility::Visibility,
+) -> Result<Vec<Item>, luciddesk_shell::ShellError> {
+    let mut extensions = display_name::Extensions::default();
+    Ok(luciddesk_shell::enumerate_folder(root)?
+        .into_iter()
+        .filter(|entry| visibility.includes(entry.attributes))
+        .map(|mut entry| {
+            if !entry.attributes.folder && let Some(path) = entry.identity.file_system_path() {
+                extensions.apply(path, &mut entry.display_name);
+            }
+            Item {
+                details: ItemDetails {
+                    modified: modified_text(entry.modified),
+                    folder: entry.attributes.folder,
+                    hidden: entry.attributes.hidden,
+                    modified_time: entry.modified,
+                    size: entry.size,
+                    ..Default::default()
+                },
+                identity: entry.identity,
+                label: entry.display_name,
+                image: None,
+            }
+        })
+        .collect())
 }
 
 pub(super) struct Source {
@@ -469,6 +500,8 @@ impl Source {
                 };
                 use std::sync::atomic::Ordering;
                 let mut watch = Watch::new(&root);
+                let mut settings_watch = visibility::Watch::new();
+                let mut visibility = visibility::Visibility::default();
                 let cache = worker_cache;
                 let mut types = super::sorting::TypeCache::default();
                 let mut completed_types = Vec::new();
@@ -478,21 +511,11 @@ impl Source {
                     if commands.active.load(Ordering::Acquire) {
                         if commands.rescan.swap(false, Ordering::AcqRel) {
                             let applied_sort = commands.current_sort();
+                            visibility = settings_watch.as_ref()
+                                .map_or_else(visibility::Visibility::current, visibility::Watch::read);
                             types = super::sorting::TypeCache::default();
-                            let result = luciddesk_shell::enumerate_folder(&root)
-                                .map(|entries| {
-                                    let mut items: Vec<Item> = entries.into_iter().map(|entry| Item {
-                                        details: ItemDetails {
-                                            modified: modified_text(entry.modified),
-                                            folder: entry.attributes.folder,
-                                            modified_time: entry.modified,
-                                            size: entry.size,
-                                            ..Default::default()
-                                        },
-                                        identity: entry.identity,
-                                        label: entry.display_name,
-                                        image: None,
-                                    }).collect();
+                            let result = scan_folder(&root, visibility)
+                                .map(|mut items| {
                                     let live = items.iter().map(|item| (item.identity.persistent_key(), item)).collect();
                                     cache.lock().unwrap().retain_folder(&root, &live);
                                     sort_items(&mut items, applied_sort);
@@ -532,16 +555,36 @@ impl Source {
                         completed_types.clear();
                     }
                     use windows_sys::Win32::System::Threading::*;
-                    let handles = [
-                        commands.event as _,
-                        watch.as_ref().map_or(std::ptr::null_mut(), |w| w.0),
-                    ];
+                    let mut handles = [commands.event as _, std::ptr::null_mut(), std::ptr::null_mut()];
+                    let settings_index = if let Some(watch) = &watch {
+                        handles[1] = watch.0;
+                        2
+                    } else {
+                        1
+                    };
+                    let mut count = settings_index;
+                    if let Some(settings_watch) = &settings_watch {
+                        handles[count] = settings_watch.event();
+                        count += 1;
+                    }
                     let result = wait_for_change(
-                        &handles[..if watch.is_some() { 2 } else { 1 }],
+                        &handles[..count],
                         if (watch.is_some() && !scan_failed) || !commands.active.load(std::sync::atomic::Ordering::Acquire) { INFINITE } else { 2000 },
                     );
                     if commands.stop.load(std::sync::atomic::Ordering::Acquire) {
                         break;
+                    }
+                    if result as usize == settings_index && let Some(settings) = &settings_watch {
+                        // Arm the next notification before reading the values.
+                        if !settings.arm() {
+                            settings_watch = visibility::Watch::new();
+                        }
+                        let updated = settings_watch.as_ref()
+                            .map_or_else(visibility::Visibility::current, visibility::Watch::read);
+                        if updated != visibility {
+                            commands.rescan.store(true, Ordering::Release);
+                        }
+                        continue;
                     }
                     if result == 1 || result == windows_sys::Win32::Foundation::WAIT_TIMEOUT {
                         commands.rescan.store(true, Ordering::Release);

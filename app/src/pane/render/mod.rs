@@ -113,7 +113,7 @@ pub struct Renderer {
     navigation_icons: windows_canvas::TextFormat,
     empty_icon: windows_canvas::TextFormat,
     target: Option<(u32, u32, Option<canvas::Offscreen>, ID2D1DeviceContext)>,
-    brushes: std::cell::RefCell<canvas::Brushes<14>>,
+    brushes: std::cell::RefCell<canvas::Brushes<17>>,
     images: HashMap<usize, ImageBitmap>,
     viewport: Option<(ViewportKey, super::layout::Grid)>,
     visible_items: Vec<(usize, f32, f32)>,
@@ -718,6 +718,9 @@ impl Renderer {
                     dim,
                     placeholder_fill,
                     placeholder_edge,
+                    hidden_text,
+                    hidden_placeholder_fill,
+                    hidden_placeholder_edge,
                     selection,
                     hover,
                     inactive,
@@ -758,6 +761,9 @@ impl Renderer {
                             ColorF::new(ink, ink, ink, 0.85),
                             ColorF::new(ink, ink, ink, 0.08),
                             ColorF::new(ink, ink, ink, 0.48),
+                            ColorF::new(ink, ink, ink, 0.68),
+                            ColorF::new(ink, ink, ink, 0.04),
+                            ColorF::new(ink, ink, ink, 0.24),
                             ColorF::new(0.55, 0.75, 1.0, 0.25),
                             ColorF::new(0.7, 0.85, 1.0, 0.12),
                             ColorF::new(0.75, 0.8, 0.85, 0.16),
@@ -1418,6 +1424,8 @@ impl Renderer {
                                 target.draw_rounded_rect(&stroke_shape, focus_ring, stroke);
                             }
                         }
+                        let hidden = item.details.hidden;
+                        let item_text = if hidden { hidden_text } else { white };
                         if let Some((bitmap, size)) = bitmap {
                             let (iw, ih) = (size.0 as f32 / scale, size.1 as f32 / scale);
                             let left = ((if list {
@@ -1437,7 +1445,7 @@ impl Renderer {
                             target.draw_bitmap(
                                 bitmap,
                                 &Rect::from_xywh(left, top, iw, ih),
-                                1.0,
+                                if hidden { 0.5 } else { 1.0 },
                             );
                         } else if !item.details.defer_placeholder {
                             let left = if list {
@@ -1459,8 +1467,8 @@ impl Renderer {
                                     grid.icon_size,
                                 ),
                                 item.details.folder,
-                                placeholder_fill,
-                                placeholder_edge,
+                                if hidden { hidden_placeholder_fill } else { placeholder_fill },
+                                if hidden { hidden_placeholder_edge } else { placeholder_edge },
                             );
                         }
 
@@ -1523,8 +1531,8 @@ impl Renderer {
                                 } else {
                                     &self.details
                                 };
-                                let cell_brush = if field == FolderColumn::Name {
-                                    white
+                                let cell_brush = if hidden || field == FolderColumn::Name {
+                                    item_text
                                 } else {
                                     list_meta.as_deref().unwrap_or(dim)
                                 };
@@ -1560,7 +1568,7 @@ impl Renderer {
                             ))?;
                             target.clipped_layout_with_size(&label.layout, label_x, label_y + 1.0 / scale, label.clip_size, &*shadow);
                         }
-                        target.clipped_layout_with_size(&label.layout, label_x, label_y, label.clip_size, white);
+                        target.clipped_layout_with_size(&label.layout, label_x, label_y, label.clip_size, item_text);
                         continue;
                     }
                     if model.items.is_empty() {

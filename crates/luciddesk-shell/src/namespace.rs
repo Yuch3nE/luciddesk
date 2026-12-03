@@ -39,6 +39,7 @@ pub struct ShellAttributes {
     pub file_system: bool,
     pub link: bool,
     pub hidden: bool,
+    pub system: bool,
     pub can_rename: bool,
     pub can_delete: bool,
 }
@@ -195,6 +196,7 @@ pub fn enumerate_folder(path: &Path) -> Result<Vec<ShellEntry>, ShellError> {
                 display_name: name.to_string_lossy().into_owned(),
                 attributes: ShellAttributes {
                     folder, hidden: data.dwFileAttributes & FILE_ATTRIBUTE_HIDDEN != 0,
+                    system: data.dwFileAttributes & FILE_ATTRIBUTE_SYSTEM != 0,
                     filesystem_directory: Some(folder),
                     file_system: true, link: child.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("lnk")),
                     can_rename: true, can_delete: true,
@@ -378,6 +380,8 @@ pub(crate) fn shell_entry_from_attributes(
     path: Option<&Path>,
     raw_attributes: u32,
 ) -> ShellEntry {
+    use std::os::windows::fs::MetadataExt;
+    use windows_sys::Win32::Storage::FileSystem::FILE_ATTRIBUTE_SYSTEM;
     let metadata = path.and_then(|path| fs::metadata(path).ok());
     let path_is_link = path.is_some_and(|path| {
         path.extension()
@@ -390,6 +394,7 @@ pub(crate) fn shell_entry_from_attributes(
         file_system: raw_attributes & SFGAO_FILESYSTEM != 0 || path.is_some(),
         link: raw_attributes & SFGAO_LINK != 0 || path_is_link,
         hidden: raw_attributes & SFGAO_HIDDEN != 0,
+        system: metadata.as_ref().is_some_and(|value| value.file_attributes() & FILE_ATTRIBUTE_SYSTEM != 0),
         can_rename: raw_attributes & SFGAO_CANRENAME != 0,
         can_delete: raw_attributes & SFGAO_CANDELETE != 0,
     };

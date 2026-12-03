@@ -998,6 +998,9 @@ mod tests {
         assert_eq!(name.text, "网易云音乐");
         assert_eq!(name.selection, 5);
         assert_eq!(name.committed("音乐"), "音乐.lnk");
+        let name = Name::new(&identity("报告.终稿.TXT"), "报告.终稿");
+        assert_eq!(name.text, "报告.终稿");
+        assert_eq!(name.committed("报告.签字版"), "报告.签字版.TXT");
         let name = Name::new(&identity("报告.txt"), "报告.txt");
         assert_eq!(name.text, "报告.txt");
         assert_eq!(name.selection, 2);

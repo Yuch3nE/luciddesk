@@ -1645,8 +1645,11 @@ pub mod Windows {
             }
             pub mod Registry {
                 windows_link::link!("advapi32.dll" "system" fn RegGetValueW(hkey : HKEY, lpsubkey : super::super::super::super::PCWSTR, lpvalue : super::super::super::super::PCWSTR, dwflags : REG_ROUTINE_FLAGS, pdwtype : *mut REG_VALUE_TYPE, pvdata : *mut core::ffi::c_void, pcbdata : *mut u32) -> super::super::WIN32_ERROR);
+                windows_link::link!("advapi32.dll" "system" fn RegNotifyChangeKeyValue(hkey : HKEY, bwatchsubtree : super::super::super::super::BOOL, dwnotifyfilter : REG_NOTIFY_FILTER, hevent : super::super::HANDLE, fasynchronous : super::super::super::super::BOOL) -> super::super::WIN32_ERROR);
                 pub type HKEY = *mut core::ffi::c_void;
                 pub const HKEY_CURRENT_USER: HKEY = -2147483647 as _;
+                pub const REG_NOTIFY_CHANGE_LAST_SET: REG_NOTIFY_FILTER = 4;
+                pub type REG_NOTIFY_FILTER = u32;
                 pub type REG_ROUTINE_FLAGS = u32;
                 pub type REG_VALUE_TYPE = u32;
                 pub const RRF_RT_REG_DWORD: REG_ROUTINE_FLAGS = 16;

@@ -580,7 +580,7 @@ fn inactive_tab_waits_for_activation_before_rescanning() {
     source.set_active(true);
     let items = source.updates.recv_timeout(Duration::from_secs(5)).unwrap().unwrap().items;
     assert_eq!(items.len(), 1);
-    assert_eq!(items[0].label, "new.txt");
+    assert_eq!(file_name(&items[0]), "new.txt");
 }
 
 #[test]
@@ -737,11 +737,7 @@ fn real_folder_snapshot_matches_directory_and_sorts_newest_first() {
 }
 
 #[test]
-fn first_snapshot_includes_hidden_children_before_loading_images() {
-    use std::os::windows::ffi::OsStrExt;
-    use windows_sys::Win32::Storage::FileSystem::{
-        FILE_ATTRIBUTE_HIDDEN, FILE_ATTRIBUTE_SYSTEM, SetFileAttributesW,
-    };
+fn first_snapshot_includes_all_visible_children_before_loading_images() {
     let root = std::env::temp_dir().join(format!(
         "luciddesk-complete-{}-{}",
         std::process::id(),
@@ -754,14 +750,6 @@ fn first_snapshot_includes_hidden_children_before_loading_images() {
     for index in 0..256 {
         std::fs::write(root.join(format!("file-{index}.txt")), b"").unwrap();
     }
-    let hidden = root.join("file-0.txt");
-    let wide: Vec<_> = hidden.as_os_str().encode_wide().chain(Some(0)).collect();
-    assert_ne!(
-        unsafe {
-            SetFileAttributesW(wide.as_ptr(), FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_SYSTEM)
-        },
-        0
-    );
     std::fs::create_dir(root.join("child")).unwrap();
     std::fs::write(root.join("child/nested.txt"), b"").unwrap();
     let source = Source::start(root.clone(), Default::default()).unwrap();
@@ -780,11 +768,7 @@ fn first_snapshot_includes_hidden_children_before_loading_images() {
     );
     assert_eq!(items.len(), 257);
     assert!(items.iter().all(|item| item.details.size == if item.details.folder { None } else { Some(0) }));
-    assert!(
-        items
-            .iter()
-            .any(|item| item.identity.file_system_path() == Some(hidden.as_path()))
-    );
+    assert!(items.iter().all(|item| !item.details.hidden));
     assert!(items.iter().all(|item| item.image.is_none()));
     assert!(
         items
@@ -800,6 +784,83 @@ fn first_snapshot_includes_hidden_children_before_loading_images() {
     assert!(request.upgrade().is_none());
     // Only the uniquely created test directory is removed.
     std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn folder_scan_follows_visibility_settings_and_preserves_hidden_style() {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::Storage::FileSystem::{
+        FILE_ATTRIBUTE_HIDDEN, FILE_ATTRIBUTE_SYSTEM, SetFileAttributesW,
+    };
+    let _sta = crate::pane::test_support::apartment();
+    let root = tempfile::tempdir().unwrap();
+    std::fs::write(root.path().join("visible.txt"), b"text").unwrap();
+    std::fs::write(root.path().join("system.txt"), b"text").unwrap();
+    std::fs::write(root.path().join("protected.txt"), b"text").unwrap();
+    std::fs::create_dir(root.path().join("hidden-dir")).unwrap();
+    for (name, flags) in [
+        ("system.txt", FILE_ATTRIBUTE_SYSTEM),
+        ("protected.txt", FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_SYSTEM),
+        ("hidden-dir", FILE_ATTRIBUTE_HIDDEN),
+    ] {
+        let path = root.path().join(name);
+        let wide: Vec<_> = path.as_os_str().encode_wide().chain(Some(0)).collect();
+        assert_ne!(unsafe { SetFileAttributesW(wide.as_ptr(), flags) }, 0);
+    }
+
+    for (hidden, protected) in [(false, false), (true, false), (false, true), (true, true)] {
+        let settings = visibility::Visibility { hidden, protected, ..Default::default() };
+        let items = scan_folder(root.path(), settings).unwrap();
+        assert_eq!(items.len(), 2 + usize::from(hidden) + usize::from(protected));
+        for item in &items {
+            assert!(item.image.is_none());
+            match file_name(item) {
+                "hidden-dir" => assert!(hidden && item.details.hidden && item.details.folder),
+                "protected.txt" => assert!(protected && item.details.hidden && !item.details.folder),
+                "visible.txt" | "system.txt" => assert!(!item.details.hidden),
+                other => panic!("Unexpected item {other}"),
+            }
+        }
+    }
+}
+
+fn file_name(item: &Item) -> &str {
+    item.identity.file_system_path().unwrap().file_name().unwrap().to_str().unwrap()
+}
+
+#[test]
+fn folder_scan_matches_shell_file_names_and_keeps_directory_suffixes() {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::UI::Shell::{SHFILEINFOW, SHGFI_DISPLAYNAME, SHGetFileInfoW};
+
+    let _sta = crate::pane::test_support::apartment();
+    let root = tempfile::tempdir().unwrap();
+    for name in ["report.final.txt", "shortcut.lnk", "keep.luciddesk-unregistered-8313", "LICENSE"] {
+        std::fs::write(root.path().join(name), b"file").unwrap();
+    }
+    std::fs::create_dir(root.path().join("folder.txt")).unwrap();
+    let items = scan_folder(root.path(), visibility::Visibility::current()).unwrap();
+    assert_eq!(items.len(), 5);
+    for item in items {
+        if item.details.folder {
+            assert_eq!(item.label, "folder.txt");
+            continue;
+        }
+        let path = item.identity.file_system_path().unwrap();
+        let wide: Vec<_> = path.as_os_str().encode_wide().chain(Some(0)).collect();
+        let mut info = SHFILEINFOW::default();
+        assert_ne!(unsafe {
+            SHGetFileInfoW(
+                wide.as_ptr(),
+                0,
+                &raw mut info,
+                size_of::<SHFILEINFOW>() as u32,
+                SHGFI_DISPLAYNAME,
+            )
+        }, 0);
+        let end = info.szDisplayName.iter().position(|&c| c == 0).unwrap();
+        assert_eq!(item.label, String::from_utf16_lossy(&info.szDisplayName[..end]), "{path:?}");
+    }
 }
 
 #[test]
@@ -975,7 +1036,7 @@ fn navigation_and_sort_keep_the_mapping_and_back_history() {
     );
     for expected in [["a.txt", "z.txt", "child"], ["child", "z.txt", "a.txt"]] {
         sort(&mut state, id, 3).unwrap();
-        assert_eq!(state.folders[&id].items.iter().map(|item| item.label.as_str()).collect::<Vec<_>>(), expected);
+        assert_eq!(state.folders[&id].items.iter().map(file_name).collect::<Vec<_>>(), expected);
     }
     navigate(&mut state, id, Some(root.join("child"))).unwrap();
     ensure(&mut state, id).unwrap();
@@ -1146,7 +1207,7 @@ fn transient_scan_error_keeps_last_snapshot_until_success() {
     source.apply_scan(first);
     assert_eq!(source.items.len(), 1);
     source.apply_scan(Err("temporary network error".into()));
-    assert_eq!(source.items[0].label, "kept.txt");
+    assert_eq!(file_name(&source.items[0]), "kept.txt");
     assert!(source.status.is_some());
     source.apply_scan(Ok(Vec::new()));
     assert!(source.items.is_empty());
@@ -1211,12 +1272,12 @@ fn folder_model_loads_saved_sort_immediately_and_worker_tracks_sort_updates() {
     assert_eq!(model.folder_sort, (3, true));
     let first = app.folders[&id].updates.recv_timeout(Duration::from_secs(5)).unwrap().unwrap();
     assert_eq!(first.sort, (3, true));
-    assert_eq!(first.items.iter().map(|i| i.label.as_str()).collect::<Vec<_>>(), ["large.txt", "small.txt"]);
+    assert_eq!(first.items.iter().map(file_name).collect::<Vec<_>>(), ["large.txt", "small.txt"]);
 
     set_sort(&mut app, id, (3, false)).unwrap();
     assert!(!app.sorting.orders.borrow().contains_key(&id));
     app.folders[&id].refresh();
     let rescanned = app.folders[&id].updates.recv_timeout(Duration::from_secs(5)).unwrap().unwrap();
     assert_eq!(rescanned.sort, (3, false));
-    assert_eq!(rescanned.items.iter().map(|i| i.label.as_str()).collect::<Vec<_>>(), ["small.txt", "large.txt"]);
+    assert_eq!(rescanned.items.iter().map(file_name).collect::<Vec<_>>(), ["small.txt", "large.txt"]);
 }
