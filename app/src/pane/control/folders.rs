@@ -14,38 +14,32 @@ pub(super) fn path(raw: &str) -> Result<std::path::PathBuf, String> {
     }
     Ok(path)
 }
-pub(super) fn sort(column: FolderColumn) -> u8 {
-    match column {
-        FolderColumn::Name => 0,
-        FolderColumn::Type => 1,
-        FolderColumn::Modified => 2,
-        FolderColumn::Size => 3,
-    }
-}
-pub(super) fn mask(columns: &[FolderColumn]) -> Result<u8, String> {
+pub(super) fn mask(visible: &[FolderColumn]) -> Result<u8, String> {
     let mut bits = 0;
-    for column in columns {
-        let bit = 1
-            << match column {
-                FolderColumn::Name => 0,
-                FolderColumn::Modified => 1,
-                FolderColumn::Type => 2,
-                FolderColumn::Size => 3,
-            };
+    for &column in visible {
+        let bit = columns::bit(column);
         if bits & bit != 0 {
             return Err("duplicate visible column".into());
         }
         bits |= bit;
     }
-    if bits & 1 == 0 {
+    if bits & columns::bit(FolderColumn::Name) == 0 {
         return Err("name column must remain visible".into());
     }
     Ok(bits)
 }
 pub(super) fn preferences(p: &FolderPreferences) -> serde_json::Value {
-    json!({"sort_column":match p.sort_column{0=>"name",1=>"type",2=>"modified",_=>"size"},"descending":p.descending,
-        "column_widths":p.column_widths,"column_order":["name","modified","type","size"],
-        "visible_columns":(["name","modified","type","size"].into_iter().enumerate().filter(|(at,_)|p.visible_columns&(1<<at)!=0).map(|(_,name)|name).collect::<Vec<_>>())})
+    let sort = columns::ORDER.get(usize::from(p.sort_column)).copied().unwrap_or(FolderColumn::Size);
+    let visible: Vec<_> = columns::ORDER.into_iter()
+        .filter(|&column| p.visible_columns & columns::bit(column) != 0)
+        .collect();
+    json!({
+        "sort_column": sort,
+        "descending": p.descending,
+        "column_widths": p.column_widths,
+        "column_order": columns::ORDER,
+        "visible_columns": visible,
+    })
 }
 fn snapshot(s: &PaneApp, id: PanelId, measure_height: bool) -> Result<(Value, Option<&folder::Source>), String> {
     let panel = s

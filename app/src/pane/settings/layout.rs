@@ -393,15 +393,14 @@ pub(super) fn folder_defaults(
             form.title_badge(crate::i18n::text("new-panels-only-tag")).checkboxes(
                 crate::i18n::text("folder-columns-title"),
                 crate::i18n::text("folder-columns-description"),
-                [
-                    (crate::i18n::text("ui-type"), 1),
-                    (crate::i18n::text("ui-modified"), 2),
-                    (crate::i18n::text("ui-size"), 3),
-                ].into_iter().map(|(label, column)| (
-                    label,
-                    Action::FolderDefaults(folder::Defaults { columns: value.columns ^ (1 << column), ..value }),
-                    value.columns & (1 << column) != 0,
-                )).collect(),
+                crate::pane::columns::ORDER.into_iter().skip(1).map(|column| {
+                    let bit = crate::pane::columns::bit(column);
+                    (
+                        crate::pane::columns::label(column),
+                        Action::FolderDefaults(folder::Defaults { columns: value.columns ^ bit, ..value }),
+                        value.columns & bit != 0,
+                    )
+                }).collect(),
             );
         }
         form.title_badge(crate::i18n::text("new-panels-only-tag")).button(

@@ -88,6 +88,11 @@ pub(super) fn absorb(db: &Connection) -> Result<(), StoreError> {
 }
 
 /// Persisted folder view preferences, independent of transient navigation and listing contents.
+///
+/// Column indices (`sort_column`, `column_widths`, and `visible_columns` bits `0..=3`) follow the
+/// UI list order `[name, type, modified, size]`. The SQLite `panel_folder_view` width columns
+/// (`name_width`, `modified_width`, `type_width`, `size_width`) retain their legacy names for
+/// schema compatibility while storing positional slots `0..=3` in that order.
 #[derive(Clone, Debug, PartialEq)]
 pub struct FolderPreferences {
     pub sort_column: u8,

@@ -1,4 +1,30 @@
 //! Column proportions keep a folder list inside its pane at any size or DPI.
+use luciddesk_api::FolderColumn;
+
+pub(super) const ORDER: [FolderColumn; 4] = [
+    FolderColumn::Name,
+    FolderColumn::Type,
+    FolderColumn::Modified,
+    FolderColumn::Size,
+];
+
+pub(super) fn index(column: FolderColumn) -> u8 {
+    ORDER.iter().position(|&entry| entry == column).unwrap() as u8
+}
+
+pub(super) fn bit(column: FolderColumn) -> u8 {
+    1 << index(column)
+}
+
+pub(super) fn label(column: FolderColumn) -> &'static str {
+    crate::i18n::text(match column {
+        FolderColumn::Name => "ui-name",
+        FolderColumn::Type => "ui-type",
+        FolderColumn::Modified => "ui-modified",
+        FolderColumn::Size => "ui-size",
+    })
+}
+
 pub(super) fn valid(widths: [f32; 4]) -> bool {
     widths
         .iter()

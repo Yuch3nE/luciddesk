@@ -793,6 +793,7 @@
                     "type": "boolean"
                   },
                   "column_widths": {
+                    "description": "Width ratios for name, type, modified, and size in that order. The four ratios must sum to 1.",
                     "type": "array",
                     "minItems": 4,
                     "maxItems": 4,

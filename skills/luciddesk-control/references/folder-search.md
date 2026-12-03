@@ -14,7 +14,7 @@ Preview mutations with `--dry-run --json`, apply the reviewed token, then verify
 
 **Folder preferences & options:**
 - Use `pane.update` for per-pane icon-only mode and icon size when `capabilities.pane_display` supports them; see [Change one pane](desktop-layout.md#change-one-pane).
-- `folder.update` changes saved mapping/view/sort preferences. Note the column index orders: `column_widths` is `[name, modified, type, size]` (4 finite positive ratios summing to `1`), whereas `runtime.sort_column_index` uses `name=0, type=1, modified=2, size=3`. `name` stays visible.
+- `folder.update` changes saved mapping, view, and sort preferences. `column_widths`, `folder.get`'s `column_order`, and `runtime.sort_column_index` follow the display order `[name, type, modified, size]`. Supply four finite positive width ratios that sum to `1`. `name` stays visible.
 - Pane options, geometry, and `pane.remove` apply to folder panes; removing a mapping never deletes files on disk.
 
 ## Page through a large directory

@@ -8,6 +8,7 @@ use windows_canvas::{ColorF, Ellipse, Rect, RoundedRect, Vector2};
 
 use super::native_graphics::canvas_result;
 use super::{GroupModel, assets, canvas, layout::HEADER};
+use luciddesk_api::FolderColumn;
 use luciddesk_window::controls::motion::Highlights;
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Weak};
@@ -351,17 +352,9 @@ impl Renderer {
             .with_word_wrapping(WordWrapping::NoWrap);
         canvas::ellipsis(&tab_title_active)?;
         let mut column_label_widths = [0.0; 4];
-        for (index, name) in [
-            crate::i18n::text("ui-name"),
-            crate::i18n::text("ui-type"),
-            crate::i18n::text("ui-modified"),
-            crate::i18n::text("ui-size"),
-        ]
-        .iter()
-        .enumerate()
-        {
+        for (index, column) in super::columns::ORDER.into_iter().enumerate() {
             column_label_widths[index] = canvas_result(windows_canvas::TextLayout::new(
-                name,
+                super::columns::label(column),
                 &details,
                 256.0,
                 super::layout::LIST_HEADER,
@@ -1191,31 +1184,24 @@ impl Renderer {
                                 &*list_divider,
                             );
                         }
-                        for (column, name) in [
-                            crate::i18n::text("ui-name"),
-                            crate::i18n::text("ui-type"),
-                            crate::i18n::text("ui-modified"),
-                            crate::i18n::text("ui-size"),
-                        ]
-                        .iter()
-                        .enumerate()
-                        {
-                            if column > 0 && model.folder_visible_columns & (1 << column) == 0 {
+                        for (column, field) in super::columns::ORDER.into_iter().enumerate() {
+                            if field != FolderColumn::Name && model.folder_visible_columns & (1 << column) == 0 {
                                 continue;
                             }
+                            let name = super::columns::label(field);
                             let col_hover = col_hovers[column];
                             let top = grid.content_top - super::layout::LIST_HEADER;
                             if col_hover > 0.0 {
                                 let col_fill = canvas_result(target.cached_solid_brush(
                                     ColorF::new(ink, ink, ink, 0.06 * col_hover),
                                 ))?;
-                                let pill_left = if column == 0 {
+                                let pill_left = if field == FolderColumn::Name {
                                     super::layout::PADDING
                                 } else {
                                     super::layout::PADDING + columns[column] + 2.0
                                 };
                                 let pill_right = super::layout::PADDING + columns[column + 1]
-                                    - if column == 3 && list_scrollbar { 4.0 } else { 2.0 };
+                                    - if field == FolderColumn::Size && list_scrollbar { 4.0 } else { 2.0 };
                                 target.fill_rounded_rect(
                                     &RoundedRect {
                                         rect: Rect::from_xywh(
@@ -1230,8 +1216,8 @@ impl Renderer {
                                     &*col_fill,
                                 );
                             }
-                            let inset = if column == 0 { 0.0 } else { 8.0 };
-                            let right_inset = if column == 3 { size_right_inset } else { 8.0 };
+                            let inset = if field == FolderColumn::Name { 0.0 } else { 8.0 };
+                            let right_inset = if field == FolderColumn::Size { size_right_inset } else { 8.0 };
                             let left = super::layout::PADDING + columns[column] + inset;
                             let available =
                                 (columns[column + 1] - columns[column] - inset - right_inset).max(1.0);
@@ -1246,7 +1232,7 @@ impl Renderer {
                                 ColorF::new(ink, ink, ink, header_alpha),
                             ))?;
                             let text_width = if sorted { available - 18.0 } else { available };
-                            if column == 3 {
+                            if field == FolderColumn::Size {
                                 let text_left = if sorted { left + 18.0 } else { left };
                                 target.clipped_cached_text(
                                     name,
@@ -1479,7 +1465,7 @@ impl Renderer {
                         }
 
                         if list {
-                            let size = if model.folder.is_none() || model.folder_visible_columns & (1 << 3) == 0
+                            let size = if model.folder.is_none() || model.folder_visible_columns & super::columns::bit(FolderColumn::Size) == 0
                                 || item.details.folder
                             {
                                 ""
@@ -1493,22 +1479,14 @@ impl Renderer {
                             } else {
                                 "—"
                             };
-                            for (column, text) in [
-                                item.label.as_str(),
-                                item.details.kind_text(),
-                                item.details.modified.as_str(),
-                                size,
-                            ]
-                            .iter()
-                            .enumerate()
-                            {
-                                if column > 0 && model.folder.is_none() {
+                            for (column, field) in super::columns::ORDER.into_iter().enumerate() {
+                                if field != FolderColumn::Name && model.folder.is_none() {
                                     continue;
                                 }
-                                if column > 0 && model.folder_visible_columns & (1 << column) == 0 {
+                                if field != FolderColumn::Name && model.folder_visible_columns & (1 << column) == 0 {
                                     continue;
                                 }
-                                if column == 0 && model.renaming.as_ref() == Some(&item.identity) {
+                                if field == FolderColumn::Name && model.renaming.as_ref() == Some(&item.identity) {
                                     let edit_bounds = luciddesk_core::RectDip {
                                         x: x + columns[0],
                                         y: y + 2.0,
@@ -1525,8 +1503,14 @@ impl Renderer {
                                     )?;
                                     continue;
                                 }
-                                let inset = if column == 0 { 0.0 } else { 8.0 };
-                                let right_inset = if column == 3 { size_right_inset } else { 8.0 };
+                                let text = match field {
+                                    FolderColumn::Name => item.label.as_str(),
+                                    FolderColumn::Type => item.details.kind_text(),
+                                    FolderColumn::Modified => item.details.modified.as_str(),
+                                    FolderColumn::Size => size,
+                                };
+                                let inset = if field == FolderColumn::Name { 0.0 } else { 8.0 };
+                                let right_inset = if field == FolderColumn::Size { size_right_inset } else { 8.0 };
                                 let cell_rect = Rect::from_xywh(
                                     x + columns[column] + inset,
                                     y,
@@ -1534,17 +1518,17 @@ impl Renderer {
                                         .max(1.0),
                                     grid.cell_height,
                                 );
-                                let cell_format = if column == 3 {
+                                let cell_format = if field == FolderColumn::Size {
                                     &self.menu_shortcut
                                 } else {
                                     &self.details
                                 };
-                                let cell_brush = if column == 0 {
+                                let cell_brush = if field == FolderColumn::Name {
                                     white
                                 } else {
                                     list_meta.as_deref().unwrap_or(dim)
                                 };
-                                if matches!(column, 2 | 3) {
+                                if matches!(field, FolderColumn::Modified | FolderColumn::Size) {
                                     target.clipped_tabular_text(text, cell_format, &cell_rect, cell_brush);
                                 } else {
                                     target.clipped_cached_text(text, cell_format, &cell_rect, cell_brush);

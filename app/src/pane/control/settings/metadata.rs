@@ -1,5 +1,6 @@
 //! Typed workspace preferences. Conversion is pure; saving is one metadata transaction.
 use super::*;
+use luciddesk_api::FolderColumn;
 use SettingValue::{Boolean, Number, Text};
 const FLAGS: [(&str, &str, bool); 6] = [
     ("interface.title_emoji_color", "pane_title_emoji_color", true),
@@ -9,8 +10,14 @@ const FLAGS: [(&str, &str, bool); 6] = [
     ("interface.tab_left_aligned", "pane_tab_left_aligned", false),
     ("interface.panel_shadow", "pane_shadow", false),
 ];
+const FOLDER_COLUMN_FLAGS: [(FolderColumn, &str); 3] = [
+    (FolderColumn::Type, "folder_defaults.show_type"),
+    (FolderColumn::Modified, "folder_defaults.show_modified"),
+    (FolderColumn::Size, "folder_defaults.show_size"),
+];
 pub(super) fn contains(key: &str) -> bool {
     FLAGS.iter().any(|(name, _, _)| *name == key)
+        || FOLDER_COLUMN_FLAGS.iter().any(|&(_, name)| name == key)
         || matches!(
             key,
             "interface.system_corners"
@@ -18,9 +25,6 @@ pub(super) fn contains(key: &str) -> bool {
                 | "interface.snap_gap"
                 | "font.family"
                 | "folder_defaults.list_view"
-                | "folder_defaults.show_modified"
-                | "folder_defaults.show_type"
-                | "folder_defaults.show_size"
                 | "folder_defaults.entry_mode"
                 | "backup.enabled"
                 | "backup.interval_minutes"
@@ -49,11 +53,8 @@ pub(super) fn read(store: &WorkspaceStore) -> Result<BTreeMap<String, SettingVal
     );
     let defaults = folder::Defaults::load(store)?;
     values.insert("folder_defaults.list_view".into(), Boolean(defaults.list));
-    for (name, bit) in [("modified", 2), ("type", 4), ("size", 8)] {
-        values.insert(
-            format!("folder_defaults.show_{name}"),
-            Boolean(defaults.columns & bit != 0),
-        );
+    for (column, key) in FOLDER_COLUMN_FLAGS {
+        values.insert(key.into(), Boolean(defaults.columns & columns::bit(column) != 0));
     }
     values.insert(
         "folder_defaults.entry_mode".into(),
@@ -133,9 +134,9 @@ fn encode(values: &BTreeMap<String, SettingValue>) -> BTreeMap<String, String> {
     );
     let defaults = folder::Defaults {
         list: flag("folder_defaults.list_view"),
-        columns: (u8::from(flag("folder_defaults.show_modified")) << 1)
-            | (u8::from(flag("folder_defaults.show_type")) << 2)
-            | (u8::from(flag("folder_defaults.show_size")) << 3),
+        columns: FOLDER_COLUMN_FLAGS.into_iter()
+            .filter(|&(_, key)| flag(key))
+            .fold(columns::bit(FolderColumn::Name), |visible, (column, _)| visible | columns::bit(column)),
     };
     result.insert(folder::Defaults::KEY.into(), defaults.encode());
     let policy = recovery::Policy {
@@ -223,7 +224,7 @@ mod tests {
         }
         assert_eq!(notifications.load(std::sync::atomic::Ordering::Relaxed), 1);
         let defaults = folder::Defaults::load(&store).unwrap();
-        assert_eq!(defaults.columns, 11);
+        assert_eq!(defaults.columns, 13);
         assert_eq!(recovery::Policy::load(&store).unwrap().minutes, 30);
     }
 }

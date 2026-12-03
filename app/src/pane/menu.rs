@@ -8,7 +8,7 @@
     clippy::cast_precision_loss,
     clippy::cast_sign_loss
 )]
-use super::{composition::Surface, render::Renderer};
+use super::{columns, composition::Surface, render::Renderer};
 use crate::window_visibility::HiddenWindow;
 use luciddesk_core::Backdrop;
 use luciddesk_window::composition::FirstFrame;
@@ -352,7 +352,7 @@ fn pane_entries_fixed(folder: (bool, bool), visible_columns: u8,
 fn sort_menu_is_available_when_locked() {
     let rows = pane_entries((false,false),15,false,false,false,false);
     let sort = rows.iter().find(|e|e.id==51).unwrap();
-    assert_eq!(sort.children.iter().map(|e|e.id).collect::<Vec<_>>(), vec![60,62,61,63]);
+    assert_eq!(sort.children.iter().map(|e|e.id).collect::<Vec<_>>(), vec![60,61,62,63]);
     for (folder,locked) in [(true,true),(false,true)] {
         assert!(pane_entries((folder,false),15,false,locked,false,false).iter().any(|e|e.id==51));
     }
@@ -451,10 +451,11 @@ pub(super) fn tab_context_entries(model: &super::GroupModel, topmost: bool, targ
 }
 
 fn sort_entries(order: Option<(u8, bool)>) -> Vec<Entry> {
-    [(0, "ui-name"), (2, "ui-modified"), (1, "ui-type"), (3, "ui-size")].into_iter()
-        .map(|(column, key)| {
-            let direction = order.filter(|(selected, _)| *selected == column);
-            let mut row = check_entry(60 + i32::from(column), crate::i18n::text(key), direction.is_some());
+    columns::ORDER.into_iter()
+        .map(|column| {
+            let index = columns::index(column);
+            let direction = order.filter(|(selected, _)| *selected == index);
+            let mut row = check_entry(60 + i32::from(index), columns::label(column), direction.is_some());
             row.trailing_icon_slot = true;
             if let Some((_, descending)) = direction {
                 row.trailing = if descending { "\u{e70d}" } else { "\u{e70e}" }.into();
@@ -468,8 +469,8 @@ fn set_sort_entries(rows: &mut [Entry], order: Option<(u8, bool)>) {
 }
 
 pub(super) fn column_entries(visible: u8) -> Vec<Entry> {
-    [(1, crate::i18n::text("ui-type")), (2, crate::i18n::text("ui-modified")), (3, crate::i18n::text("ui-size"))].into_iter()
-        .map(|(column, label)| check_entry(30 + column, label, visible & (1 << column) != 0))
+    columns::ORDER.into_iter().skip(1)
+        .map(|column| check_entry(30 + i32::from(columns::index(column)), columns::label(column), visible & columns::bit(column) != 0))
         .collect()
 }
 
@@ -1846,6 +1847,6 @@ fn view_contains_grid_alignment_and_auto_arrangement() {
             assert_eq!(!entry.icon.is_empty(), checked);
         }
         let sort = rows.iter().find(|r| r.id == 51).unwrap();
-        assert_eq!(sort.children.iter().map(|r| r.id).collect::<Vec<_>>(), [60, 62, 61, 63]);
+        assert_eq!(sort.children.iter().map(|r| r.id).collect::<Vec<_>>(), [60, 61, 62, 63]);
     }
 }

@@ -294,7 +294,7 @@ fn prepare(
                     folders.insert(target,original);
                 }
                 let settings=folders.get_mut(&target).unwrap();
-                if let Some(column)=sort_column {settings.sort_column=super::folders::sort(*column);}
+                if let Some(column)=sort_column {settings.sort_column=columns::index(*column);}
                 if let Some(value)=descending {settings.descending=*value;}
                 if let Some(widths)=column_widths {settings.column_widths=Some(*widths);}
                 if let Some(columns)=visible_columns {settings.visible_columns=super::folders::mask(columns).map_err(invalid)?;}
@@ -1347,7 +1347,8 @@ mod tests {
         assert!(plan.ok,"{plan:?}");assert_eq!(state.store.change_count(),count);
         let applied=snapshot.respond(&mut state,&apply(&plan));assert!(applied.ok,"{applied:?}");
         let pane=applied.data.unwrap()["refs"]["mapped"].as_str().unwrap().to_owned();
-        let op=json!({"op":"folder.update","pane_id":pane,"sort_column":"modified","descending":true,"list_view":false,"visible_columns":["name","modified"],"column_widths":[0.4,0.2,0.2,0.2]});
+        let widths = [0.5_f32, 0.125, 0.25, 0.125];
+        let op=json!({"op":"folder.update","pane_id":pane,"sort_column":"modified","descending":true,"list_view":false,"visible_columns":["name","modified"],"column_widths":widths});
         let plan=preview(&mut snapshot,&mut state,json!([op.clone()]));
         assert!(snapshot.respond(&mut state,&apply(&plan)).ok);
         let count=state.store.change_count();
@@ -1358,7 +1359,14 @@ mod tests {
         assert!(!bad.ok);assert_eq!(state.workspace.panel(id(&pane).unwrap()).unwrap().title(),"Files");
         let mut query=request("folder.get");query.id=Some(pane.clone());
         let result=snapshot.respond(&mut state,&query);assert!(result.ok);
-        assert_eq!(result.data.unwrap()["preferences"]["sort_column"],"modified");
+        let data=result.data.unwrap();
+        assert_eq!(data["preferences"]["sort_column"],"modified");
+        assert_eq!(data["preferences"]["column_order"],json!(["name","type","modified","size"]));
+        assert_eq!(data["preferences"]["column_widths"], json!(widths));
+        assert_eq!(data["preferences"]["visible_columns"],json!(["name","modified"]));
+        let pane_id = id(&pane).unwrap();
+        assert_eq!(folder::saved_columns(&state.store, pane_id).unwrap(), Some(widths));
+        assert_eq!(state.store.folder_preferences(pane_id).unwrap().visible_columns, 5);
         let removed=preview(&mut snapshot,&mut state,json!([{"op":"pane.remove","pane_id":pane}]));
         assert!(snapshot.respond(&mut state,&apply(&removed)).ok);
         assert_eq!(std::fs::read_to_string(root.path().join("keep.txt")).unwrap(),"keep");

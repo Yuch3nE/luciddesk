@@ -320,7 +320,7 @@ $retryArgs = [string[]]$result.data.recovery.retry_args
 ## 文件夹面板
 
 - `folder.create`：`ref`、`title`、绝对目录 `path`。目录必须存在；继承 GUI 的文件夹视图默认值。预览不启动文件夹工作线程，也不写默认设置。
-- `folder.update`：`pane_id`，以及至少一个 `path`、`list_view`、`sort_column`、`descending`、`column_widths`、`visible_columns`。排序列和可见列使用 `name/modified/type/size`；名称列必须可见。列宽按 `[name, modified, type, size]` 提供四个正比例，总和为 1。字段省略保持原值，null 无效。
+- `folder.update` 接受 `pane_id`，以及至少一个 `path`、`list_view`、`sort_column`、`descending`、`column_widths`、`visible_columns`。排序列和可见列使用 `name`、`type`、`modified`、`size`，名称列必须可见。`column_widths` 按界面顺序 `[name, type, modified, size]` 提供四个正比例，总和为 1。`folder.get` 的 `column_order` 与这个顺序一致。省略的字段保持原值，`null` 无效。v0.28.9 返回的 `column_order` 将中间两列标反，列宽当时已按界面顺序保存。
 - `folder get --id ID --json`：返回根目录、当前浏览路径、保存偏好、窗口实际视图偏好、加载状态及当前文件快照。`loading:true` 表示异步加载尚未完成，文件列表可能仍是上一批结果。查询不强制扫描，也不写入数据库。
 
 如果 `capabilities --json` 返回 `folder_pagination`，大目录可用 `folder get --id ID --limit 100 --json` 分页读取。`data.page` 包含 `offset`、`limit`、`total` 和 `next_cursor`。把 `next_cursor` 原样传给同一面板的 `folder get --id ID --cursor CURSOR --json`，直到它为 `null`。`--limit` 取 1–500，是每页条目上限，长路径可能使一页返回更少条目。不传分页参数时沿用原有全量响应。
