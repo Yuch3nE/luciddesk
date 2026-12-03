@@ -187,6 +187,11 @@ pub(super) fn show(state: &Rc<RefCell<PaneApp>>, tab: Tab) -> Result<(), String>
                 }
                 WM_TIMER if wp == RULE_DRAG_TIMER => organizer.scroll_rule_drag(hwnd),
                 WM_TIMER if wp == ORGANIZER_MOTION_TIMER => {
+                    if unsafe { IsWindowVisible(hwnd) == 0 || IsIconic(hwnd) != 0 } {
+                        organizer.interface_playing = false;
+                        unsafe { KillTimer(hwnd, ORGANIZER_MOTION_TIMER); }
+                        return Some(0);
+                    }
                     let now = Instant::now();
                     organizer.switch_motion.retain(|_, motion| {
                         motion.sample(now).is_ok_and(|value| value != motion.to)
@@ -203,6 +208,7 @@ pub(super) fn show(state: &Rc<RefCell<PaneApp>>, tab: Tab) -> Result<(), String>
                 }
                 WM_PAINT => organizer.paint(&state, hwnd, scale),
                 WM_SETTINGCHANGE => {
+                    luciddesk_window::controls::motion::refresh_animations_enabled();
                     if let Some(surface) = &organizer.surface { surface.effects_changed(); }
                     if !scrollbar::animations_enabled() {
                         organizer.finish_animations(hwnd);
@@ -218,11 +224,15 @@ pub(super) fn show(state: &Rc<RefCell<PaneApp>>, tab: Tab) -> Result<(), String>
                     organizer.clear_hover();
                     redraw(hwnd);
                 }
-                WM_ACTIVATE if wp & 0xffff == WA_INACTIVE as usize => {
-                    let _ = organizer.stop_rule_drag(hwnd);
-                    organizer.clear_hover();
-                    organizer.pressed = None;
-                    redraw(hwnd);
+                WM_ACTIVATE => {
+                    if wp & 0xffff == WA_INACTIVE as usize {
+                        let _ = organizer.stop_rule_drag(hwnd);
+                        organizer.clear_hover();
+                        organizer.pressed = None;
+                        redraw(hwnd);
+                    } else {
+                        organizer.store_revision = None;
+                    }
                 }
                 SELECT_SETTING | WM_TIMER if msg == SELECT_SETTING || wp == SELECT_SETTING_TIMER => {
                     let available = state.try_borrow_mut().is_ok();
@@ -459,6 +469,7 @@ struct Organizer {
     editor: Editor,
     scene: Option<Scene>,
     rules: Option<SettingValue>,
+    store_revision: Option<u64>,
     pending_delete: Option<RuleDeleteRequest>,
     appearance: (PanelTheme, Backdrop),
     painter: Painter,
@@ -476,6 +487,7 @@ struct Organizer {
     rule_motion: RuleReorderMotion,
     pending_switch: Option<Command>,
     switch_motion: HashMap<RuleSwitch, Motion>,
+    switch_positions: HashMap<usize, f32>,
     grip_hover: Option<usize>,
     hover: Option<usize>,
     hovered_destination: Option<(usize, usize)>,
@@ -532,6 +544,7 @@ impl Organizer {
             editor: Editor::default(),
             scene: None,
             rules: None,
+            store_revision: None,
             pending_delete: None,
             appearance: (PanelTheme::System, Backdrop::Mica),
             painter: Painter::new().map_err(|error| error.to_string())?,
@@ -549,6 +562,7 @@ impl Organizer {
             rule_motion: RuleReorderMotion::default(),
             pending_switch: None,
             switch_motion: HashMap::new(),
+            switch_positions: HashMap::new(),
             grip_hover: None,
             hover: None,
             hovered_destination: None,
@@ -595,28 +609,32 @@ impl Organizer {
                     .map(|panel| (panel.theme(), panel.backdrop()))
             });
             self.appearance = appearance.unwrap_or((PanelTheme::System, Backdrop::Mica));
-            let rules = owner
-                .store
-                .settings()
-                .ok()
-                .and_then(|mut values| values.remove(KEY));
-            let pending_switch = self.pending_switch.take();
-            if self.rules != rules {
-                let _ = self.stop_rule_drag(hwnd);
-                if self.rule_motion.release.is_none() {
-                    self.rule_motion = RuleReorderMotion::default();
+            let revision = owner.store.change_count();
+            if self.store_revision != Some(revision) || self.pending_switch.is_some() {
+                self.store_revision = Some(revision);
+                let rules = owner
+                    .store
+                    .settings()
+                    .ok()
+                    .and_then(|mut values| values.remove(KEY));
+                let pending_switch = self.pending_switch.take();
+                if self.rules != rules {
+                    let _ = self.stop_rule_drag(hwnd);
+                    if self.rule_motion.release.is_none() {
+                        self.rule_motion = RuleReorderMotion::default();
+                    }
+                    let switch_toggled = pending_switch.is_some_and(|command| {
+                        RuleSwitch::saved_change(command, self.rules.as_ref(), rules.as_ref()).is_some()
+                    });
+                    if self.update_switch_motion(pending_switch, rules.as_ref(), Instant::now(), scrollbar::animations_enabled()) {
+                        self.schedule_animations(hwnd);
+                    }
+                    self.rules = rules;
+                    if !switch_toggled {
+                        self.editor.collapse_details();
+                    }
+                    self.pressed = None;
                 }
-                let switch_toggled = pending_switch.is_some_and(|command| {
-                    RuleSwitch::saved_change(command, self.rules.as_ref(), rules.as_ref()).is_some()
-                });
-                if self.update_switch_motion(pending_switch, rules.as_ref(), Instant::now(), scrollbar::animations_enabled()) {
-                    self.schedule_animations(hwnd);
-                }
-                self.rules = rules;
-                if !switch_toggled {
-                    self.editor.collapse_details();
-                }
-                self.pressed = None;
             }
             let mut scene = organizer_titlebar(
                 window_scene(
@@ -691,16 +709,16 @@ impl Organizer {
         if self.tab == Tab::Rules {
             self.editor.sync(scene, scale, dark);
         }
-        let mut switch_positions = HashMap::new();
+        let now = Instant::now();
+        self.switch_positions.clear();
         if !self.switch_motion.is_empty() {
-            let now = Instant::now();
             for (index, control) in scene.controls.iter().enumerate() {
                 if let Action::Classification(command) = control.action
                     && let Some(id) = RuleSwitch::for_command(command)
                     && let Some(motion) = self.switch_motion.get(&id)
                     && let Ok(position) = motion.sample(now)
                 {
-                    switch_positions.insert(index, position);
+                    self.switch_positions.insert(index, position);
                 }
             }
         }
@@ -709,13 +727,15 @@ impl Organizer {
             hover: self.hover,
             pressed: self.pressed,
             scrollbar: self.scroll_grab.map(|_| 0).or(self.scroll_hover),
-            now: Instant::now(),
+            now,
             enabled: scrollbar::animations_enabled(),
         });
-        if playing && !self.interface_playing {
+        let should_tick = playing && unsafe { IsWindowVisible(hwnd) != 0 && IsIconic(hwnd) == 0 };
+        if should_tick && !self.interface_playing {
             unsafe { SetTimer(hwnd, ORGANIZER_MOTION_TIMER, USER_TIMER_MINIMUM, None); }
         }
-        self.interface_playing = playing;
+        self.interface_playing = should_tick;
+        let switch_positions = &self.switch_positions;
         self.paint_recovery.paint(
             hwnd,
             &mut self.surface,
@@ -746,8 +766,8 @@ impl Organizer {
                     surface.native,
                     self.hover,
                     focus,
-                    &switch_positions,
-                    &motion,
+                    switch_positions,
+                    motion,
                     surface.has_composition_clip(),
                 )?;
                 surface.end_frame()?;

@@ -219,6 +219,7 @@ pub(super) fn show_at(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: u
     let mut backup_offset = 0usize;
     let mut motion_timer_running = false;
     let mut toggle_motion = std::collections::HashMap::<usize, ToggleMotion>::new();
+    let mut toggle_positions = std::collections::HashMap::<usize, f32>::new();
     let mut interface_motion = motions::InterfaceMotion::default();
     let mut scroll_hover = None;
     let prepared = Rc::new(std::cell::Cell::new(false));
@@ -848,7 +849,7 @@ pub(super) fn show_at(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: u
                 WM_PAINT => {
                     let now = std::time::Instant::now();
                     let enabled = scrollbar::animations_enabled();
-                    let mut positions = std::collections::HashMap::new();
+                    toggle_positions.clear();
                     let mut animating = false;
                     for (i, control) in scene.controls.iter().enumerate().filter(|(_, c)| c.is_toggle())
                     {
@@ -856,7 +857,7 @@ pub(super) fn show_at(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: u
                         let motion = toggle_motion.entry(i).or_insert_with(|| ToggleMotion::settled(to, now));
                         let value = motion.retarget(to, now, enabled);
                         animating |= (value - to).abs() > 0.0001;
-                        positions.insert(i, value);
+                        toggle_positions.insert(i, value);
                     }
                     let (motion, playing) = interface_motion.frame(scene, motions::MotionInput {
                         hover,
@@ -907,8 +908,8 @@ pub(super) fn show_at(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: u
                                 surface.native,
                                 hover,
                                 if keyboard_focus { focus } else { None },
-                                &positions,
-                                &motion,
+                                &toggle_positions,
+                                motion,
                                 surface.has_composition_clip(),
                             )?;
                             surface.end_frame()?;

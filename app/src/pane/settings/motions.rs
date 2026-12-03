@@ -31,6 +31,18 @@ pub(super) struct MotionFrame {
     pub activity: Option<f32>,
 }
 
+impl MotionFrame {
+    fn clear(&mut self) {
+        self.controls.clear();
+        self.nav_indicator = None;
+        self.segment_pills.clear();
+        self.page_enter = None;
+        self.grip = None;
+        self.scrollbars = [0.0; 2];
+        self.activity = None;
+    }
+}
+
 pub(super) struct MotionInput {
     pub hover: Option<usize>,
     pub pressed: Option<usize>,
@@ -91,6 +103,7 @@ impl SlideTrack {
 
 #[derive(Default)]
 pub(super) struct InterfaceMotion {
+    frame: MotionFrame,
     activity: ActivityMotion,
     controls: HashMap<ControlSlot, ControlTrack>,
     nav_indicator: SlideTrack,
@@ -171,9 +184,9 @@ fn track(
 }
 
 impl InterfaceMotion {
-    pub fn frame(&mut self, scene: &Scene, input: MotionInput) -> (MotionFrame, bool) {
+    pub fn frame(&mut self, scene: &Scene, input: MotionInput) -> (&MotionFrame, bool) {
         let mut playing = false;
-        let mut frame = MotionFrame::default();
+        self.frame.clear();
         let mut nav_index = 0;
         for (index, control) in scene.controls.iter().enumerate() {
             let navigation = matches!(
@@ -312,7 +325,7 @@ impl InterfaceMotion {
                 || style.selection.is_some()
                 || style.slider.is_some()
             {
-                frame.controls.insert(index, style);
+                self.frame.controls.insert(index, style);
             }
         }
         self.controls.retain(|slot, state| match *slot {
@@ -337,7 +350,7 @@ impl InterfaceMotion {
                 self.nav_indicator.target.0 -= scroll_delta;
             }
             let center_y = (selected_nav.bounds.top + selected_nav.bounds.bottom) * 0.5;
-            let press = frame.controls.get(&selected_nav_index).map_or(0.0, |m| m.press);
+            let press = self.frame.controls.get(&selected_nav_index).map_or(0.0, |m| m.press);
             let ((y, _), progress, moving) = self.nav_indicator.frame((center_y, 0.0), input.now, input.enabled);
             playing |= moving;
             let travel_stretch = if moving {
@@ -347,7 +360,7 @@ impl InterfaceMotion {
                 0.0
             };
             let height = (16.0 + travel_stretch - 2.0 * press).max(12.0);
-            frame.nav_indicator = Some(Rect::from_xywh(
+            self.frame.nav_indicator = Some(Rect::from_xywh(
                 selected_nav.bounds.left + 3.0,
                 y - height * 0.5,
                 3.0,
@@ -367,8 +380,7 @@ impl InterfaceMotion {
                 .text
                 .iter()
                 .find(|(_, _, style)| *style == 3)
-                .map(|(_, text, _)| text.clone())
-                .unwrap_or_default();
+                .map_or("", |(_, text, _)| text.as_str());
             Some(((active_nav, title), false))
         } else {
             scene
@@ -379,18 +391,20 @@ impl InterfaceMotion {
                     let has_native_inputs = scene.controls.iter().any(|c| {
                         matches!(c.action, Action::Classification(classification::Command::Input(_)))
                     });
-                    ((Some(active_tab), String::new()), has_native_inputs)
+                    ((Some(active_tab), ""), has_native_inputs)
                 })
         };
-        if let Some((signature, has_native_inputs)) = page_signature {
-            if let Some(previous) = &self.page_signature {
-                if *previous != signature {
-                    self.page_signature = Some(signature);
+        if let Some(((active_slot, title), has_native_inputs)) = page_signature {
+            if let Some((prev_slot, prev_title)) = &mut self.page_signature {
+                if *prev_slot != active_slot || prev_title != title {
+                    *prev_slot = active_slot;
+                    prev_title.clear();
+                    prev_title.push_str(title);
                     self.segment_tracks.clear();
                     self.page_enter = (input.enabled && !has_native_inputs).then_some(input.now);
                 }
             } else {
-                self.page_signature = Some(signature);
+                self.page_signature = Some((active_slot, title.to_owned()));
             }
             if has_native_inputs {
                 self.page_enter = None;
@@ -406,7 +420,7 @@ impl InterfaceMotion {
                         let t = (elapsed.as_secs_f32() / PAGE_ENTER_DURATION.as_secs_f32()).clamp(0.0, 1.0);
                         let inv = 1.0 - t;
                         let eased = 1.0 - inv * inv * inv;
-                        frame.page_enter = Some((8.0 * (1.0 - eased), 0.55 + 0.45 * eased));
+                        self.frame.page_enter = Some((8.0 * (1.0 - eased), 0.55 + 0.45 * eased));
                         playing = true;
                     }
                 }
@@ -429,7 +443,7 @@ impl InterfaceMotion {
                 }
                 let ((offset_x, width), _, moving) = entry.1.frame(target, input.now, input.enabled);
                 playing |= moving;
-                frame.segment_pills.insert(
+                self.frame.segment_pills.insert(
                     track_index,
                     Rect::from_xywh(
                         track.bounds.left + offset_x,
@@ -440,7 +454,7 @@ impl InterfaceMotion {
                 );
             }
         }
-        self.segment_tracks.retain(|index, _| frame.segment_pills.contains_key(index));
+        self.segment_tracks.retain(|index, _| self.frame.segment_pills.contains_key(index));
         if let Some(index) = scene.rule_grip_hover
             && self.grip.as_ref().is_none_or(|(old, _)| *old != index)
         {
@@ -455,7 +469,7 @@ impl InterfaceMotion {
             );
             playing |= transitioning;
             if transitioning || hover > 0.0 {
-                frame.grip = Some((*index, hover));
+                self.frame.grip = Some((*index, hover));
             } else {
                 self.grip = None;
             }
@@ -467,14 +481,14 @@ impl InterfaceMotion {
                 input.now,
                 input.enabled,
             );
-            frame.scrollbars[index] = hover;
+            self.frame.scrollbars[index] = hover;
             playing |= transitioning;
         }
-        frame.activity = self
+        self.frame.activity = self
             .activity
             .frame(scene.activity.is_some(), input.now, input.enabled);
-        playing |= frame.activity.is_some() && input.enabled;
-        (frame, playing)
+        playing |= self.frame.activity.is_some() && input.enabled;
+        (&self.frame, playing)
     }
 }
 
