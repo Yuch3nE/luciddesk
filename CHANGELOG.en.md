@@ -2,9 +2,39 @@
 
 [简体中文](CHANGELOG.md) · English
 
-Current version is **0.28.9**. Features, improvements, and fixes are grouped by release.
+Current version is **0.29.0**. Features, improvements, and fixes are grouped by release.
 
 Exit the app before upgrading a portable installation and keep its `data` folder. See the [portable guide](docs/portable.md) (Chinese).
+
+## 0.29.0 · 2026-12-03
+
+This release speeds up cold startup and desktop connection, refreshes the tray menu, context menus, and Settings layout, improves Windows 10 animations and visual consistency, and strengthens cross-edition startup switching and backup validation.
+
+### Startup and performance
+
+- Speed up cold startup and desktop connection: collect the desktop icon inventory asynchronously (with hot-reload fixes), cut redundant workspace reads and layout writes during startup, enable SQLite WAL mode, and skip redundant schema checks.
+- Pre-warm managed desktop icons with incremental handoff, fixing icon flicker when dragging desktop icons into a panel.
+- Defer restoration of the optional System Monitor plugin and clean up monitor subprocesses reliably to avoid startup stalls and orphaned processes.
+
+### Tray, menus, and Settings
+
+- Refresh the tray menu: show contextual entries when relevant (**Desktop disconnected · Reconnect**, **Show hidden panels**, and **Update available**), display the active show-panels shortcut alongside **Show panels**, streamline menu entries, and improve popup placement above the taskbar and overflow tray.
+- Unify popup menus across panels, tabs, search results, and System Monitor: flip above the pointer or button with work-area margins near screen edges, add a hover delay for submenus, support closing with `Esc` / `Left`, reserve check and sort-indicator columns to prevent width shifts, and add **Close panel** to the System Monitor panel menu.
+- Prevent duplicate **Open file location** entries and extra separators in desktop panel file context menus for `.lnk` shortcuts or when Windows Shell already provides the item.
+- Reorganize Settings navigation and sections: rename the navigation group to **Files & organize**, group **Double-click to hide desktop** and the **Show panels** shortcut under **General → Desktop actions**, collect **New panel defaults** in **Panel layout**, show the enabled rule count and direct auto-organize toggle on the classification card, switch backup policy pickers to unified dropdowns with clearer reload feedback, and fix dropped deferred settings actions.
+- Simplify active tab styling to a clean background highlight without the bottom sliding indicator bar.
+
+### Rendering, borders, and Windows 10 animations
+
+- Improve first-frame presentation, rounded-corner masking, and anti-aliased custom borders across desktop panels, popup menus, Settings, the Organize now window, and dialogs—fixing exposed dialog corners, jagged edges, and frame stretching while resizing.
+- Restore smooth fade-in and fade-out animations on Windows 10 for menus, Settings, the Organize now window, and solid-fallback dialogs, and refine dialog backdrop compatibility and close transitions.
+- Keep custom rounded rendering active at runtime on Windows 10 (where system shadow corners are unavailable) without overwriting saved portable profiles for Windows 11.
+
+### Sign-in startup, backups, and reliability
+
+- Improve sign-in startup switching across editions (installer, ZIP, portable, and MSIX): toggling **Start at sign-in** when another installation owns startup now presents a structured confirmation dialog comparing the current and target paths before switching.
+- Strengthen backup and restore validation: reject empty backups, validate embedded `config.toml`, standalone source files, reserved paths, and the 64 MiB limit consistently across preview, export, and restore with localized error messages, adjust the restore staging directory, and reset the automatic classification baseline after restoring a backup so existing icons are not immediately re-classified.
+- Normalize directory path separators and handle forward slashes properly in the MSI installer.
 
 ## 0.28.9 · 2026-12-02
 

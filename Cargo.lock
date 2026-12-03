@@ -290,7 +290,7 @@ checksum = "32a66949e030da00e8c7d4434b251670a91556f4144941d37452769c25d58a53"
 
 [[package]]
 name = "luciddesk"
-version = "0.28.9"
+version = "0.29.0"
 dependencies = [
  "embed-resource",
  "flate2",
@@ -327,7 +327,7 @@ dependencies = [
 
 [[package]]
 name = "luciddesk-api"
-version = "0.28.9"
+version = "0.29.0"
 dependencies = [
  "luciddesk-winapi-sys",
  "serde",
@@ -336,7 +336,7 @@ dependencies = [
 
 [[package]]
 name = "luciddesk-cli"
-version = "0.28.9"
+version = "0.29.0"
 dependencies = [
  "luciddesk-api",
  "serde_json",
@@ -344,7 +344,7 @@ dependencies = [
 
 [[package]]
 name = "luciddesk-core"
-version = "0.28.9"
+version = "0.29.0"
 dependencies = [
  "regex",
  "serde",
@@ -352,7 +352,7 @@ dependencies = [
 
 [[package]]
 name = "luciddesk-diagnostics"
-version = "0.28.9"
+version = "0.29.0"
 dependencies = [
  "libc",
  "luciddesk-winapi-sys",
@@ -361,7 +361,7 @@ dependencies = [
 
 [[package]]
 name = "luciddesk-explorer"
-version = "0.28.9"
+version = "0.29.0"
 dependencies = [
  "luciddesk-menu",
  "luciddesk-winapi",
@@ -372,7 +372,7 @@ dependencies = [
 
 [[package]]
 name = "luciddesk-menu"
-version = "0.28.9"
+version = "0.29.0"
 dependencies = [
  "luciddesk-winapi-sys",
 ]
@@ -394,7 +394,7 @@ dependencies = [
 
 [[package]]
 name = "luciddesk-plugin-api"
-version = "0.28.9"
+version = "0.29.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -402,7 +402,7 @@ dependencies = [
 
 [[package]]
 name = "luciddesk-plugin-host"
-version = "0.28.9"
+version = "0.29.0"
 dependencies = [
  "luciddesk-plugin-api",
  "luciddesk-winapi-sys",
@@ -413,7 +413,7 @@ dependencies = [
 
 [[package]]
 name = "luciddesk-shell"
-version = "0.28.9"
+version = "0.29.0"
 dependencies = [
  "luciddesk-core",
  "luciddesk-diagnostics",
@@ -429,7 +429,7 @@ dependencies = [
 
 [[package]]
 name = "luciddesk-storage"
-version = "0.28.9"
+version = "0.29.0"
 dependencies = [
  "luciddesk-core",
  "rusqlite",
@@ -440,7 +440,7 @@ dependencies = [
 
 [[package]]
 name = "luciddesk-winapi"
-version = "0.28.9"
+version = "0.29.0"
 dependencies = [
  "windows-collections 0.100.0",
  "windows-core 0.100.0",
@@ -452,7 +452,7 @@ dependencies = [
 
 [[package]]
 name = "luciddesk-winapi-sys"
-version = "0.28.9"
+version = "0.29.0"
 dependencies = [
  "windows-link 0.100.0",
  "windows-strings 0.100.0",
@@ -460,7 +460,7 @@ dependencies = [
 
 [[package]]
 name = "luciddesk-window"
-version = "0.28.9"
+version = "0.29.0"
 dependencies = [
  "luciddesk-core",
  "luciddesk-winapi",

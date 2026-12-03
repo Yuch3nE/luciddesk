@@ -4,6 +4,32 @@
 
 按目标版本记录相对上一正式 Release 的最终改动；中间未发布版本不单独列为发行记录。已放弃的实验与排查过程通过 Git 历史查询。测试条目说明覆盖范围，不代表所有环境均已验证。
 
+## 0.29.0 · 2026-12-03
+
+### 启动性能、存储与子进程管理
+
+- 冷启动路径优化：`crates/luciddesk-storage` 启用 SQLite WAL 模式、跳过重复结构校验，并减少首次启动时的工作区读取与多显示器布局写入；`app/src/pane/desktop_ready.rs` 与 `crates/luciddesk-explorer` 改为异步采集桌面清单并修复热重载；`app/src/pane/hybrid/icons.rs` 预热托管图标并支持逐项交接，消除图标拖入面板时的闪烁。
+- 系统监控子进程管理（`app/src/pane/monitor/process.rs`）：启动时延迟恢复监控面板，并通过作业对象与进程回收逻辑保证异常或退出时可靠结束子进程；同步更新 `docs/development/system-monitor.md` 与 `docs/development/hybrid-desktop.md`。
+
+### 共享合成管线、弹窗与 Windows 10 兼容
+
+- 在 `crates/luciddesk-window/src/composition.rs` 提取跨窗口共享的 DirectComposition 运行时、背景材质（`materials.rs`）、宿主背景管理（`host.rs`）与圆角遮罩；同步更新 `crates/luciddesk-winapi` 绑定。
+- 改善桌面面板、弹出菜单、设置与一键整理窗口及弹窗的首帧显示、圆角遮罩和抗锯齿自绘外框；`pane/acrylic` 为交换链表面画刷设置 `CompositionStretch::None` 避免缩放期间拉伸旧帧；`pane/visibility` 统一使用 `ScalarMotion` 驱动显隐过渡；Windows 10 下通过 `effective_panel_shadow()` 运行时回退自绘圆角而不改写便携配置。
+- `crates/luciddesk-window/src/message/dialog` 新增结构化确认弹窗布局，支持纯色回退与实时材质的淡入淡出代理（`attach_fade_proxy`）并恢复 Win10 下弹窗、菜单、设置和整理窗口的淡入淡出动画。
+
+### 托盘、菜单、设置与 Shell 集成
+
+- 重构 `app/src/tray.rs` 菜单状态模型（`MenuState`）：按运行状态动态展示断连重连、恢复隐藏面板、可用更新版本和显示快捷键；`app/src/pane/menu.rs` 统一 `Anchor` 锚定定位（任务栏/溢出区/按钮/鼠标）、200ms 子菜单悬停计时器、键盘导航与勾选/排序列宽预留，并补充单元测试。
+- 优化 `app/src/pane/settings/`：重组通用页、面板布局（新建面板默认设置）与导航分组，将备份策略切换改为统一下拉控件，复用 `InterfaceMotion` 帧缓冲减少动画分配，并修复延迟派发设置动作在窗口切换时丢失的问题。
+- `crates/luciddesk-shell/src/file_command.rs` 检测 `.lnk` 快捷方式及 Shell 既有菜单项文本（规范化快捷键助记符后比对），避免重复注入「打开文件所在位置」及多余分隔线。
+- 移除普通面板标签页底部滑动指示条，同步精简渲染热路径与使用手册描述。
+
+### 登录自启、备份校验与安装器
+
+- `app/src/msix.rs` 统一 MSIX 包标记和身份检测；`app/src/startup.rs` 与设置页完善跨安装版/ZIP/便携版/MSIX 的自启状态检测，并通过结构化确认弹窗在用户切换开关时确认接管既有自启路径。
+- `crates/luciddesk-storage/src/store/recovery.rs`、`app/src/pane/recovery.rs` 与 `app/src/pane/control/backups.rs` 统一 `validate_backup` / `BackupPaths` 校验入口，拒绝空备份并统一缺失 `config.toml`（`StoreError::MissingBackupConfig`）、保留路径、WAL 伴随文件与 64 MiB 大小限制检查，调整恢复中转目录，并将备份状态与错误消息改为结构化多语言文案；恢复备份后重置自动分类基线。
+- `installer/msi-actions.cpp` 统一 MSI 安装目录路径分隔符并兼容正斜杠。
+
 ## 0.28.9 · 2026-12-02
 
 汇总自正式版 **0.25.3** 以来的维护变更。
