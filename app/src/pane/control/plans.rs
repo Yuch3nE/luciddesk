@@ -528,7 +528,7 @@ fn prepare(
                 editable(&next, target)?;
                 let previous = (!next.panel(target).unwrap().fixed_grid()).then(|| ordered(&next, target));
                 if *sort_column == luciddesk_api::FolderColumn::Name {
-                    membership |= super::super::sorting::apply_with_folders(&mut next, target, *descending, Some(folders_set)).map_err(invalid)?;
+                    super::super::sorting::apply_with_folders(&mut next, target, *descending, Some(folders_set)).map_err(invalid)?;
                 } else {
                     let metadata = metadata.ok_or_else(|| invalid("sort metadata is not ready"))?;
                     let mut items: Vec<_> = ordered_desktop_items(&next, target).iter().map(|item| {
@@ -537,7 +537,7 @@ fn prepare(
                     }).collect::<Result<_, (String, String)>>()?;
                     folder::sort_items(&mut items, (columns::index(*sort_column), *descending));
                     let ranks = items.iter().enumerate().map(|(i, item)| (item.identity.persistent_key(), i)).collect();
-                    membership |= super::super::sorting::apply_order(&mut next, target, false, Some(&ranks), None).map_err(invalid)?;
+                    super::super::sorting::apply_order(&mut next, target, false, Some(&ranks), None).map_err(invalid)?;
                 }
                 if let Some(previous) = previous {
                     reordered.extend(sorting::reordered_keys(previous, ordered(&next, target)));
@@ -683,10 +683,14 @@ impl Plans {
             receipt.expires=Instant::now()+Duration::from_secs(600);
         }
     }
+    pub(super) fn awaits_desktop(&self, request_id: &str) -> bool {
+        self.receipts.iter().any(|receipt| receipt.id == request_id && receipt.desktop_membership.is_some())
+    }
+
     pub(super) fn presentation_result(&mut self, response: &mut Response, result: Result<(), String>) {
         let Some(data) = response.data.as_mut() else { return; };
         match result {
-            Ok(()) => data["presentation_status"] = json!(if self.receipts.iter().any(|r|r.id==response.request_id && r.desktop_membership.is_some()) {"pending"} else {"applied"}),
+            Ok(()) => data["presentation_status"] = json!(if self.awaits_desktop(&response.request_id) {"pending"} else {"applied"}),
             Err(error) => {
                 crate::error_report::log("cli.presentation", &format!("request={} cause={error}", response.request_id));
                 data["presentation_status"] = json!("failed");
@@ -806,6 +810,7 @@ impl Plans {
             if self.receipts.len() >= 1024 && self.receipts.iter().all(receipt_pending) {
                 return fail("BUSY", "all retained requests are still awaiting completion");
             }
+            let previous_membership = (membership && changed).then(|| hybrid::desired_membership(state));
             if changed {
                 match &mut plan.action {
                     PreparedAction::Settings { updates, .. } => {
@@ -870,8 +875,12 @@ impl Plans {
                 PreparedAction::Runtime { operation, backup } => (Some(operation), backup),
                 _ => (None, None),
             };
+            let desktop_membership = previous_membership.and_then(|before_membership| {
+                let next_membership = hybrid::desired_membership(state);
+                (next_membership != before_membership).then_some(next_membership)
+            });
             self.receipts.push_back(Receipt {
-                desktop_membership: (membership && changed).then(||hybrid::desired_membership(state)),
+                desktop_membership,
                 runtime_action,
                 backup,
                 id: request.request_id.clone(),
@@ -1527,6 +1536,70 @@ mod tests {
         state.workspace.panel_mut(PanelId::new(1)).unwrap().set_folder(Some(std::env::temp_dir()));
         assert!(!preview(&mut snapshot, &mut state, json!([{"op":"pane.sort","pane_id":"1"}])).ok);
     }
+
+    #[test]
+    fn pure_sort_refreshes_the_pane_and_completes_without_explorer_sync() {
+        let _sta = crate::pane::test_support::apartment();
+        let mut app = super::super::super::tests::test_state();
+        let pane = PanelId::new(1);
+        for (column, item) in app.workspace.desktop_items_mut().iter_mut().enumerate() {
+            item.set_placement(DesktopPlacement::Pane { pane_id: pane, position: GridPosition::new(column as u32, 0) });
+        }
+        app.store.save_workspace(&app.workspace).unwrap();
+        let before = app.workspace.clone();
+        let state = Rc::new(RefCell::new(app));
+        create_view(&state, pane).unwrap();
+        let mut snapshot = Snapshot::new();
+        let mut response = {
+            let mut app = state.borrow_mut();
+            let plan = preview(&mut snapshot, &mut app, json!([{"op":"pane.sort","pane_id":"1","descending":true}]));
+            snapshot.respond(&mut app, &apply(&plan))
+        };
+        assert!(response.ok, "{response:?}");
+        let mut sync_calls = 0;
+        snapshot.present_workspace(&state, &before, &mut response, |_| {
+            sync_calls += 1;
+            Err("Explorer filter disconnected".into())
+        });
+        assert_eq!(sync_calls, 0);
+        let data = response.data.as_ref().unwrap();
+        assert_eq!(data["commit_status"], "committed");
+        assert_eq!(data["presentation_status"], "applied");
+        let mut lookup = request("request.get");
+        lookup.id = Some(response.request_id.clone());
+        let receipt = snapshot.respond(&mut state.borrow_mut(), &lookup);
+        assert_eq!(receipt.data.unwrap()["result"]["data"]["presentation_status"], "applied");
+        let app = state.borrow();
+        let view = app.views.iter().find(|view| view.id == pane).unwrap();
+        let model = view.model.borrow();
+        assert_eq!(model.items.iter().map(|item| item.label.as_str()).collect::<Vec<_>>(), ["C", "B", "A"]);
+    }
+
+    #[test]
+    fn workspace_presentation_reports_explorer_failure_for_membership_receipts() {
+        let _sta = crate::pane::test_support::apartment();
+        let state = Rc::new(RefCell::new(super::super::super::tests::test_state()));
+        let before = state.borrow().workspace.clone();
+        let mut snapshot = Snapshot::new();
+        let mut response = Response::success("membership", json!({}), json!({
+            "commit_status": "committed", "presentation_status": "pending",
+        }));
+        snapshot.plans.receipts.push_back(Receipt {
+            desktop_membership: Some(hybrid::desired_membership(&state.borrow())),
+            runtime_action: None,
+            backup: None,
+            id: response.request_id.clone(),
+            signature: String::new(),
+            response: response.clone(),
+            expires: Instant::now() + TTL,
+        });
+        snapshot.present_workspace(&state, &before, &mut response, |_| Err("Explorer filter disconnected".into()));
+        let data = response.data.unwrap();
+        assert_eq!(data["commit_status"], "committed");
+        assert_eq!(data["presentation_status"], "failed");
+        assert_eq!(data["presentation_error"], "Explorer filter disconnected");
+    }
+
     #[test]
     fn preview_is_pure_commit_is_idempotent_and_receipt_is_queryable() {
         let mut state = super::super::super::tests::test_state();

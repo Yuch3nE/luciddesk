@@ -259,7 +259,7 @@ $requestId = [guid]::NewGuid().ToString()
 
 应用会重新核对实例、工作区、清单与显示器状态。版本是保守的、不透明的进程内 token：当前各字段共用一个版本，任一相关变化均可能导致 `CONFLICT`，需重新查询和预览。临时自动收起不参与版本，也不触发保存。应用响应的 `context` 是本次校验的基础版本；下一次计划前重新 `workspace get`。
 
-主程序在 UI 线程校验全部操作，以一次存储事务提交候选工作区，成功后替换内存状态并刷新界面。没有变化则不调用保存；失败预览和读取请求均不写库。项目收纳/排序发生变化时要求桌面组件已连接。数据库提交与桌面呈现分开：`commit_status:committed` 表示保存成功，`presentation_status:pending` 表示已请求刷新，但尚未确认 Explorer 完成呈现；呈现错误记录诊断日志，不重复提交数据库。
+主程序在 UI 线程校验全部操作，以一次存储事务提交候选工作区，成功后替换内存状态并刷新界面。没有变化则不调用保存；失败预览和读取请求均不写库。收纳、释放等桌面项目操作要求桌面组件已连接。`commit_status:committed` 表示保存成功。计划需要同步 Explorer 时，`presentation_status:pending` 表示仍在等待桌面确认。仅执行 `pane.sort` 的计划无需连接 Explorer，面板刷新成功后返回 `presentation_status:applied`。呈现失败时可查看 `presentation_error`，已提交的变更无需再次提交。
 
 ## 超时和重试
 

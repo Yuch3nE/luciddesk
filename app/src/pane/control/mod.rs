@@ -60,6 +60,24 @@ impl Snapshot {
             backups: backups::Control::default(),
         }
     }
+
+    fn present_workspace(
+        &mut self,
+        state: &Rc<RefCell<PaneApp>>,
+        before: &Workspace,
+        response: &mut Response,
+        sync_desktop: impl FnOnce(&mut PaneApp) -> Result<(), String>,
+    ) {
+        let view_result = present(state, before);
+        let desktop_result = if self.plans.awaits_desktop(&response.request_id) {
+            sync_desktop(&mut state.borrow_mut())
+        } else {
+            Ok(())
+        };
+        let geometry_result = geometry::present(state, before);
+        self.plans.presentation_result(response, view_result.and(desktop_result).and(geometry_result));
+    }
+
     fn respond(&mut self, state: &mut PaneApp, request: &Request) -> Response {
         let fail = |code, message| Response::failure(&request.request_id, code, message);
         if !enabled(&state.store) {
@@ -395,10 +413,7 @@ fn start_at(
                                         let result = settings::present(&state);
                                         snapshot.plans.presentation_result(&mut response, result);
                                     } else {
-                                        let view_result = present(&state, before);
-                                        let geometry_result = geometry::present(&state, before);
-                                        let result = view_result.and(geometry_result);
-                                        snapshot.plans.presentation_result(&mut response, result);
+                                        snapshot.present_workspace(&state, before, &mut response, hybrid::sync);
                                     }
                                 }
                             }
@@ -873,9 +888,6 @@ fn present(state: &Rc<RefCell<PaneApp>>, before: &Workspace) -> Result<(), Strin
         }
     }
     refresh_views(&mut s);
-    if let Err(error) = hybrid::sync(&mut s) {
-        errors.push(error);
-    }
     s.wake.notify();
     if errors.is_empty() { Ok(()) } else { Err(errors.join("; ")) }
 }
