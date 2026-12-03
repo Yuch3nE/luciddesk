@@ -221,6 +221,7 @@ use windows_sys::Win32::UI::Controls::WM_MOUSELEAVE;
 #[derive(Clone)]
 enum Action {
     Classification(classification::Command),
+    ClassificationAuto(bool),
     OrganizeTab(classification::Tab),
     OpenOrganizer,
     Dropdown(std::sync::Arc<[(String, Action, bool)]>),

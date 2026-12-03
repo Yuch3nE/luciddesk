@@ -63,7 +63,7 @@ See the [user manual](docs/usage.en.md) for everyday workflows, and the [online 
 | Folder panels | Browse folders and subfolders directly on the desktop, with optional **Colored folder icon** headers and automatic refresh when files change |
 | Search and preview | Search local files with Everything and press Space to preview any selected file |
 | Appearance and focus | Customize app theme, window material (Solid color / Acrylic / Mica / Mica Alt), corner rounding, fonts, **Bold titles**, and **Edge snapping**; **Collapse panel**, enable **Auto-collapse**, **Lock panel**, or pin **Always on top** |
-| Double-click to hide | Enable under **Settings → General → Desktop gestures**, then double-click empty desktop space to hide or restore icons and panels |
+| Double-click to hide | Enable under **Settings → General → Desktop actions**, then double-click empty desktop space to hide or restore icons and panels |
 | Backup and restore | Back up settings and panel layouts automatically or manually, export copies, restore from history, and **Undo this restore** |
 | Agents and CLI | Let an external AI agent inspect your workspace, preview organization or layout changes, and apply them safely—or automate panels and backups from scripts |
 

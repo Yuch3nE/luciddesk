@@ -1,46 +1,49 @@
 use super::*;
 
-pub(super) fn general(
-    s: &mut Scene,
-    width: f32,
-    startup: crate::startup::State,
-    busy: bool,
-    cli_enabled: bool,
-    skill_prompt_copied: bool,
-    language: &str,
-) {
-    let status = startup.status;
-    let can_transfer = startup.can_transfer();
+pub(super) struct GeneralSettings<'a> {
+    pub startup: crate::startup::State,
+    pub startup_busy: bool,
+    pub desktop_double_click: bool,
+    pub show_panels_enabled: bool,
+    pub show_panels_shortcut: show_hotkey::Shortcut,
+    pub cli_enabled: bool,
+    pub skill_prompt_copied: bool,
+    pub language: &'a str,
+}
+
+pub(super) fn general(s: &mut Scene, width: f32, settings: GeneralSettings<'_>) {
+    let status = settings.startup.status;
+    let can_transfer = settings.startup.can_transfer();
     let mut form = SettingsForm::new(s, width, crate::i18n::text("startup-description"));
     form.dropdown(
         crate::i18n::text("language-title"),
         crate::i18n::text("language-description"),
         crate::i18n::LANGUAGES.iter().map(|&(code, name)| (
             if code == "system" { crate::i18n::text("language-system") } else { name },
-            Action::Language(code), language == code,
+            Action::Language(code), settings.language == code,
         )).collect(),
     );
     form.section(crate::i18n::text("startup-section"));
     form.group(|form| {
-        let description = if busy {
+        let description = if settings.startup_busy {
             crate::i18n::text("startup-working").into()
         } else if can_transfer {
             crate::i18n::text("startup-transfer-toggle").into()
         } else {
-            startup.description()
+            settings.startup.description()
         };
         form.toggle_enabled(
             crate::i18n::text("startup-title"),
             description.as_ref(),
             status.registered(),
-            (startup.editable() || can_transfer) && !busy,
+            (settings.startup.editable() || can_transfer) && !settings.startup_busy,
             if can_transfer {
                 Action::StartupTransfer
             } else {
                 Action::Startup(!status.registered())
             },
         );
-        if status == crate::startup::Status::Unknown && !busy {
+        if status == crate::startup::Status::Unknown && !settings.startup_busy {
             form.button(
                 crate::i18n::text("startup-status"),
                 "",
@@ -51,49 +54,82 @@ pub(super) fn general(
     });
     form.footer_link(crate::i18n::text("startup-manage"),
         Action::ProjectLink("ms-settings:startupapps"));
+    form.section(crate::i18n::text("desktop-gesture-section"));
+    form.group(|form| {
+        form.toggle(
+            crate::i18n::text("desktop-gesture-title"),
+            crate::i18n::text("desktop-gesture-description"),
+            settings.desktop_double_click,
+            Action::DesktopDoubleClick(!settings.desktop_double_click),
+        );
+        form.toggle(
+            crate::i18n::text("show-panels-enable"),
+            crate::i18n::text("show-panels-description"),
+            settings.show_panels_enabled,
+            Action::ShowPanelsEnable,
+        );
+        if settings.show_panels_enabled {
+            let status = show_hotkey::status();
+            form.shortcut(
+                crate::i18n::text("ui-global-shortcut"),
+                if status.is_empty() {
+                    crate::i18n::text("ui-works-globally-esc-cancels-recording")
+                } else {
+                    &status
+                },
+                &show_hotkey::label(settings.show_panels_shortcut),
+                Action::ShowPanelsShortcut,
+                Action::ShowPanelsReset,
+            );
+        }
+    });
     form.section(crate::i18n::text("agent-section"));
     form.group(|form| {
-    form.toggle(
-        crate::i18n::text("agent-cli-title"),
-        crate::i18n::text("agent-cli-description"),
-        cli_enabled,
-        Action::CliEnabled(!cli_enabled),
-    );
-    form.button(
-        crate::i18n::text("agent-skill-title"),
-        crate::i18n::text("agent-skill-description"),
-        crate::i18n::text(if skill_prompt_copied {
-            "ui-copied"
-        } else {
-            "agent-copy-prompt"
-        }),
-        Action::CopySkillPrompt,
-    );
+        form.toggle(
+            crate::i18n::text("agent-cli-title"),
+            crate::i18n::text("agent-cli-description"),
+            settings.cli_enabled,
+            Action::CliEnabled(!settings.cli_enabled),
+        );
+        if settings.cli_enabled {
+            form.button(
+                crate::i18n::text("agent-skill-title"),
+                crate::i18n::text("agent-skill-description"),
+                crate::i18n::text(if settings.skill_prompt_copied {
+                    "ui-copied"
+                } else {
+                    "agent-copy-prompt"
+                }),
+                Action::CopySkillPrompt,
+            );
+        }
     });
     form.diagnostics();
-}
-
-pub(super) fn desktop_gesture(s: &mut Scene, width: f32, enabled: bool) {
-    let bottom = s.cards.iter().map(|r| r.bottom)
-        .chain(s.controls.iter().filter(|c| c.bounds.left >= Tokens::content_x()).map(|c| c.bounds.bottom))
-        .fold(100.0_f32, f32::max);
-    let mut form = SettingsForm::continuation(s, width, bottom + Tokens::GAP);
-    form.section(crate::i18n::text("desktop-gesture-section"));
-    form.toggle(crate::i18n::text("desktop-gesture-title"),
-        crate::i18n::text("desktop-gesture-description"), enabled,
-        Action::DesktopDoubleClick(!enabled));
 }
 
 #[cfg(test)]
 mod compatibility_tests {
     use super::*;
 
+    fn test_general(startup: crate::startup::State, startup_busy: bool) -> GeneralSettings<'static> {
+        GeneralSettings {
+            startup,
+            startup_busy,
+            desktop_double_click: false,
+            show_panels_enabled: false,
+            show_panels_shortcut: show_hotkey::default_shortcut(),
+            cli_enabled: true,
+            skill_prompt_copied: false,
+            language: "system",
+        }
+    }
+
     #[test]
     fn startup_policy_enabled_keeps_the_conflict_guidance_and_windows_link() {
         use crate::startup::{State, Status};
         let mut body = Scene::empty(Backdrop::Mica, 212.0, 32.0);
         let startup = State::with_desktop_startup_enabled(Status::EnabledByPolicy);
-        general(&mut body, 900.0, startup, false, true, false, "system");
+        general(&mut body, 900.0, test_general(startup, false));
         assert!(body.text.iter().any(|(_, text, _)| {
             text.contains(crate::i18n::text("startup-policy-enabled"))
                 && text.contains(crate::i18n::text("startup-msix-desktop-enabled"))
@@ -118,7 +154,7 @@ mod compatibility_tests {
             (Status::DisabledByWindows, false, false, true, true),
         ] {
             let mut body = Scene::empty(Backdrop::Mica, 212.0, 32.0);
-            general(&mut body, 900.0, status.into(), busy, true, false, "system");
+            general(&mut body, 900.0, test_general(status.into(), busy));
             let mut startup_controls = body.controls.iter().filter(|control| {
                 matches!(control.action, Action::Startup(_) | Action::StartupTransfer)
             });
@@ -146,11 +182,7 @@ mod compatibility_tests {
         general(
             &mut body,
             900.0,
-            crate::startup::Status::Unknown.into(),
-            false,
-            true,
-            false,
-            "system",
+            test_general(crate::startup::Status::Unknown.into(), false),
         );
         assert!(body.controls.iter().any(|control| {
             control.enabled && matches!(control.action, Action::RefreshStartup(true))
@@ -357,19 +389,21 @@ pub(super) fn folder_defaults(
             })
             .collect(),
         );
-        form.title_badge(crate::i18n::text("new-panels-only-tag")).checkboxes(
-            crate::i18n::text("folder-columns-title"),
-            crate::i18n::text("folder-columns-description"),
-            [
-                (crate::i18n::text("ui-type"), 1),
-                (crate::i18n::text("ui-modified"), 2),
-                (crate::i18n::text("ui-size"), 3),
-            ].into_iter().map(|(label, column)| (
-                label,
-                Action::FolderDefaults(folder::Defaults { columns: value.columns ^ (1 << column), ..value }),
-                value.columns & (1 << column) != 0,
-            )).collect(),
-        );
+        if value.list {
+            form.title_badge(crate::i18n::text("new-panels-only-tag")).checkboxes(
+                crate::i18n::text("folder-columns-title"),
+                crate::i18n::text("folder-columns-description"),
+                [
+                    (crate::i18n::text("ui-type"), 1),
+                    (crate::i18n::text("ui-modified"), 2),
+                    (crate::i18n::text("ui-size"), 3),
+                ].into_iter().map(|(label, column)| (
+                    label,
+                    Action::FolderDefaults(folder::Defaults { columns: value.columns ^ (1 << column), ..value }),
+                    value.columns & (1 << column) != 0,
+                )).collect(),
+            );
+        }
         form.title_badge(crate::i18n::text("new-panels-only-tag")).button(
             crate::i18n::text("ui-reset-view-defaults"),
             crate::i18n::text("ui-reset-the-view-and-columns-for-new-panels"),
@@ -525,9 +559,7 @@ fn scene_with_mica(
         3,
     );
     if plugin.is_some() { return s; }
-    if page == 16 {
-        classification::settings_entry(&mut s, width);
-    } else if page == 7 {
+    if page == 7 {
         let Backdrop::Solid { color, opacity } = appearance.1 else {
             return s;
         };
@@ -803,27 +835,6 @@ fn scene_with_mica(
                 &format!("{:.0}%", options.grid_scale),
                 Action::GridSize(options.grid_scale),
             );
-            form.title_badge(crate::i18n::text("new-panels-only-tag")).toggle(
-                crate::i18n::text("icon-only-title"),
-                crate::i18n::text("icon-only-description"),
-                interface_flags::ICON_ONLY.get(),
-                Action::Change(Event::ToggleIconOnly),
-            );
-            if interface_flags::ICON_ONLY.get() {
-                form.title_badge(crate::i18n::text("new-panels-only-tag")).choices(
-                    crate::i18n::text("icon-size-title"),
-                    crate::i18n::text("icon-size-description"),
-                    [
-                        ("icon-size-small", interface_flags::IconSize::Small),
-                        ("icon-size-medium", interface_flags::IconSize::Medium),
-                        ("icon-size-large", interface_flags::IconSize::Large),
-                    ].into_iter().map(|(key, size)| (
-                        crate::i18n::text(key),
-                        Action::Change(Event::SetIconSize(size)),
-                        interface_flags::icon_size() == size,
-                    )).collect(),
-                );
-            }
         });
         form.section(crate::i18n::text("panel-snapping-section"));
         form.group(|form| {
@@ -845,51 +856,7 @@ fn scene_with_mica(
         });
     } else if page == 3 {
         let value = peek::settings();
-        let availability = peek::cached_availability(value.provider);
-        let mut form = SettingsForm::new(
-            &mut s,
-            width,
-            crate::i18n::text("ui-connect-a-preview-app-to-preview-files-with-a-shortcut"),
-        );
-        form.section(crate::i18n::text("ui-preview-service"));
-        form.group(|form| {
-            form.toggle_enabled(
-                crate::i18n::text("ui-enable-file-preview"),
-                "",
-                value.enabled,
-                value.enabled || availability == Some(peek::Availability::Ready),
-                Action::PeekEnable,
-            );
-            form.choices(
-                crate::i18n::text("ui-preview-app"),
-                crate::i18n::text("ui-choose-the-app-used-for-file-previews"),
-                [peek::Provider::Peek, peek::Provider::QuickLook]
-                    .into_iter()
-                    .map(|provider| {
-                        (
-                            provider.name(),
-                            Action::PreviewProvider(provider),
-                            value.provider == provider,
-                        )
-                    })
-                    .collect(),
-            );
-            let status = match availability {
-                Some(availability) => availability.message(value.provider),
-                None => crate::i18n::text("ui-checking-program-status"),
-            };
-            form.stacked_actions(crate::i18n::text("ui-status"), status, vec![
-                (crate::i18n::text("ui-refresh"), Action::RefreshProgramStatus),
-            ]);
-        });
-        form.section(crate::i18n::text("ui-keyboard-shortcut"));
-        form.shortcut(
-            crate::i18n::text("ui-preview-shortcut"),
-            crate::i18n::text("ui-works-only-within-panels"),
-            &peek::shortcut_label(&value),
-            Action::PeekShortcut,
-            Action::PeekReset,
-        );
+        file_preview(&mut s, width, value, peek::cached_availability(value.provider));
     } else if page == 4 {
         let running = everything_settings::cached_availability();
         let mut form = SettingsForm::new(
@@ -918,6 +885,60 @@ fn scene_with_mica(
     }
 
     s
+}
+
+pub(super) fn file_preview(
+    s: &mut Scene,
+    width: f32,
+    value: peek::Settings,
+    availability: Option<peek::Availability>,
+) {
+    let mut form = SettingsForm::new(
+        s,
+        width,
+        crate::i18n::text("ui-connect-a-preview-app-to-preview-files-with-a-shortcut"),
+    );
+    form.section(crate::i18n::text("ui-preview-service"));
+    form.group(|form| {
+        form.toggle_enabled(
+            crate::i18n::text("ui-enable-file-preview"),
+            "",
+            value.enabled,
+            value.enabled || availability == Some(peek::Availability::Ready),
+            Action::PeekEnable,
+        );
+        form.choices(
+            crate::i18n::text("ui-preview-app"),
+            crate::i18n::text("ui-choose-the-app-used-for-file-previews"),
+            [peek::Provider::Peek, peek::Provider::QuickLook]
+                .into_iter()
+                .map(|provider| {
+                    (
+                        provider.name(),
+                        Action::PreviewProvider(provider),
+                        value.provider == provider,
+                    )
+                })
+                .collect(),
+        );
+        let status = match availability {
+            Some(availability) => availability.message(value.provider),
+            None => crate::i18n::text("ui-checking-program-status"),
+        };
+        form.stacked_actions(crate::i18n::text("ui-status"), status, vec![
+            (crate::i18n::text("ui-refresh"), Action::RefreshProgramStatus),
+        ]);
+    });
+    if value.enabled {
+        form.section(crate::i18n::text("ui-keyboard-shortcut"));
+        form.shortcut(
+            crate::i18n::text("ui-preview-shortcut"),
+            crate::i18n::text("ui-works-only-within-panels"),
+            &peek::shortcut_label(&value),
+            Action::PeekShortcut,
+            Action::PeekReset,
+        );
+    }
 }
 
 // Shared by the live page and raster tests so status and actions use the same layout.
@@ -1280,8 +1301,29 @@ pub(super) fn desktop_defaults(s: &mut Scene, width: f32, mode: layout_defaults:
         )
         .fold(100.0_f32, f32::max);
     let mut form = SettingsForm::continuation(s, width, bottom + Tokens::GAP);
-    form.section(crate::i18n::text("ui-icon-arrangement"));
+    form.section(crate::i18n::text("panel-new-defaults-section"));
     form.group(|form| {
+        form.title_badge(crate::i18n::text("new-panels-only-tag")).toggle(
+            crate::i18n::text("icon-only-title"),
+            crate::i18n::text("icon-only-description"),
+            interface_flags::ICON_ONLY.get(),
+            Action::Change(Event::ToggleIconOnly),
+        );
+        if interface_flags::ICON_ONLY.get() {
+            form.title_badge(crate::i18n::text("new-panels-only-tag")).choices(
+                crate::i18n::text("icon-size-title"),
+                crate::i18n::text("icon-size-description"),
+                [
+                    ("icon-size-small", interface_flags::IconSize::Small),
+                    ("icon-size-medium", interface_flags::IconSize::Medium),
+                    ("icon-size-large", interface_flags::IconSize::Large),
+                ].into_iter().map(|(key, size)| (
+                    crate::i18n::text(key),
+                    Action::Change(Event::SetIconSize(size)),
+                    interface_flags::icon_size() == size,
+                )).collect(),
+            );
+        }
         form.title_badge(crate::i18n::text("new-panels-only-tag")).toggle(
             crate::i18n::text("ui-align-icons-to-grid"),
             crate::i18n::text("desktop-default-align-description"),
@@ -1293,48 +1335,6 @@ pub(super) fn desktop_defaults(s: &mut Scene, width: f32, mode: layout_defaults:
             crate::i18n::text("desktop-default-arrange-description"),
             mode == layout_defaults::Mode::Compact,
             Action::LayoutDefaults(mode.toggle_auto_arrange()),
-        );
-    });
-}
-
-pub(super) fn show_panels_shortcut(
-    s: &mut Scene,
-    width: f32,
-    enabled: bool,
-    shortcut: show_hotkey::Shortcut,
-) {
-    // Append below the existing panel-layout controls, retaining normal page scrolling.
-    let bottom = s
-        .cards
-        .iter()
-        .map(|r| r.bottom)
-        .chain(
-            s.controls
-                .iter()
-                .filter(|c| c.bounds.left >= Tokens::content_x())
-                .map(|c| c.bounds.bottom),
-        )
-        .fold(100.0_f32, f32::max);
-    let mut form = SettingsForm::continuation(s, width, bottom + Tokens::GAP);
-    form.section(crate::i18n::text("show-panels-hotkey"));
-    form.group(|form| {
-        form.toggle(
-            crate::i18n::text("show-panels-enable"),
-            crate::i18n::text("show-panels-description"),
-            enabled,
-            Action::ShowPanelsEnable,
-        );
-        let status = show_hotkey::status();
-        form.shortcut(
-            crate::i18n::text("ui-global-shortcut"),
-            if status.is_empty() {
-                crate::i18n::text("show-panels-disabled")
-            } else {
-                &status
-            },
-            &show_hotkey::label(shortcut),
-            Action::ShowPanelsShortcut,
-            Action::ShowPanelsReset,
         );
     });
 }

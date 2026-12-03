@@ -1171,7 +1171,7 @@ update-auto-check = 自动检查更新
 
 # Login startup
 startup-general = 通用
-startup-description = 管理启动、自动化控制和诊断日志。
+startup-description = 管理语言、启动、桌面操作、自动化控制和诊断日志。
 startup-section = 启动
 startup-title = 登录时启动
 startup-status = 启动状态
@@ -1289,7 +1289,7 @@ error-open-item = { "无法打开所选项目。\u000A\u000A项目：\u000A" }{ 
 
 settings-nav-basics = 基础设置
 settings-nav-appearance = 面板与外观
-settings-nav-files = 搜索与预览
+settings-nav-files = 文件与整理
 settings-nav-maintenance = 维护与支持
 
 desktop-gesture-section = 桌面操作
@@ -1351,7 +1351,7 @@ panel-icons-section = 图标显示
 
 panel-snapping-section = { "移动与吸附" }
 
-panel-reset-description = { "恢复外形、文字、图标、吸附和排列设置；保留渲染模式与快捷键。" }
+panel-reset-description = { "恢复外形、文字、图标、吸附和新建面板默认设置。" }
 
 menu-icons-with-names = 图标与名称
 menu-icons-only = 仅图标
@@ -1490,3 +1490,5 @@ ui-everything-running = Everything 正在运行
 ui-peek-running = PowerToys Peek 正在运行
 ui-quicklook-running = QuickLook 正在运行
 ui-checking-program-status = 正在检查程序是否运行…
+panel-new-defaults-section = 新建面板默认设置
+classification-rules-summary = 已启用 { $enabled } / { $total } 条分类规则

@@ -1171,7 +1171,7 @@ update-auto-check = Автоматически проверять обновле
 
 # Login startup
 startup-general = Общие
-startup-description = Управление запуском, автоматизацией и диагностическими журналами.
+startup-description = Управление языком, запуском, действиями на рабочем столе, автоматизацией и диагностическими журналами.
 startup-section = Запуск
 startup-title = Запускать при входе
 startup-status = Состояние автозапуска
@@ -1289,7 +1289,7 @@ error-open-item = { "Не удалось открыть выбранный об�
 
 settings-nav-basics = Основные настройки
 settings-nav-appearance = Панели и оформление
-settings-nav-files = Поиск и просмотр
+settings-nav-files = Файлы и порядок
 settings-nav-maintenance = Обслуживание и помощь
 
 desktop-gesture-section = Действия на рабочем столе
@@ -1351,7 +1351,7 @@ panel-icons-section = Отображение значков
 
 panel-snapping-section = { "Перемещение и привязка" }
 
-panel-reset-description = { "Сброс формы, текста, значков, привязки и размещения. Режим отрисовки и сочетание клавиш сохраняются." }
+panel-reset-description = { "Сброс формы, текста, значков, привязки и параметров по умолчанию для новых панелей." }
 
 menu-icons-with-names = Значки и имена
 menu-icons-only = Только значки
@@ -1490,3 +1490,5 @@ ui-everything-running = Everything запущен
 ui-peek-running = PowerToys Peek запущен
 ui-quicklook-running = QuickLook запущен
 ui-checking-program-status = Проверяем, запущено ли приложение…
+panel-new-defaults-section = По умолчанию для новых панелей
+classification-rules-summary = Включено правил классификации: { $enabled } из { $total }

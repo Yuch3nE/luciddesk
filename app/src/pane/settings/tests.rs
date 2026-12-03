@@ -459,13 +459,22 @@ fn native_log_level_dropdown_cancels_and_saves_after_the_popup_returns() {
     layout::general(
         &mut body,
         900.0,
-        (if unsafe { SendMessageW(hwnd, INSPECT_STARTUP, 1, 0) } != 0 {
-            crate::startup::Status::Off
-        } else { crate::startup::Status::DisabledByUser }).into(),
-        false,
-        false,
-        false,
-     "system");
+        layout::GeneralSettings {
+            startup: (if unsafe { SendMessageW(hwnd, INSPECT_STARTUP, 1, 0) } != 0 {
+                crate::startup::Status::Off
+            } else {
+                crate::startup::Status::DisabledByUser
+            })
+            .into(),
+            startup_busy: false,
+            desktop_double_click: desktop_toggle::enabled(&state.borrow().store),
+            show_panels_enabled: show_hotkey::enabled(&state.borrow().store),
+            show_panels_shortcut: show_hotkey::settings(&state.borrow().store),
+            cli_enabled: control::enabled(&state.borrow().store),
+            skill_prompt_copied: false,
+            language: "system",
+        },
+    );
     let body = with_titlebar(body, 900.0, false);
     let index = body
         .controls
@@ -923,6 +932,26 @@ fn folder_modes_fit_minimum_window_and_show_current_choice() {
         let [toggle] = color_toggles.as_slice() else { panic!("folder icon color toggle must appear once") };
         assert!(toggle.enabled);
         assert!(matches!(toggle.action, Action::Change(Event::SetFolderTitleIconColor(color)) if color != toggle.selected));
+        let mut icons_body = scene(
+            800.0,
+            MIN_HEIGHT - TITLE_HEIGHT,
+            8,
+            false,
+            (PanelTheme::System, Backdrop::Mica),
+            luciddesk_core::PaneOptions::default(),
+        );
+        layout::folder_defaults(
+            &mut icons_body,
+            800.0,
+            folder::Defaults { list: false, ..folder::Defaults::default() },
+            mode,
+        );
+        assert!(
+            !icons_body
+                .controls
+                .iter()
+                .any(|c| matches!(c.kind, ControlKind::Checkbox))
+        );
     }
 }
 
@@ -1083,7 +1112,6 @@ fn panel_options_text_fits_default_and_minimum_window() {
                 Default::default(),
             );
                 layout::desktop_defaults(&mut body, width, layout_defaults::Mode::Free);
-                layout::show_panels_shortcut(&mut body, width, false, show_hotkey::default_shortcut());
                 layout::panel_reset(&mut body, width);
                 body
             },
@@ -1243,7 +1271,6 @@ fn settings_layout_and_rendering_at_multiple_scales() {
                             );
                             if page == 1 {
                                 layout::desktop_defaults(&mut body, viewport_width, layout_defaults::Mode::Free);
-                                layout::show_panels_shortcut(&mut body, viewport_width, false, show_hotkey::default_shortcut());
                                 layout::panel_reset(&mut body, viewport_width);
                             }
                             if matches!(page, 6 | 9 | 10) {
@@ -1300,8 +1327,20 @@ fn settings_layout_and_rendering_at_multiple_scales() {
                                 plugin_page::draw(&mut body, viewport_width);
                             }
                             if page == 13 {
-                                layout::general(&mut body, viewport_width,
-                                    crate::startup::Status::DisabledByWindows.into(), false, true, false, "system");
+                                layout::general(
+                                    &mut body,
+                                    viewport_width,
+                                    layout::GeneralSettings {
+                                        startup: crate::startup::Status::DisabledByWindows.into(),
+                                        startup_busy: false,
+                                        desktop_double_click: false,
+                                        show_panels_enabled: true,
+                                        show_panels_shortcut: show_hotkey::default_shortcut(),
+                                        cli_enabled: true,
+                                        skill_prompt_copied: false,
+                                        language: "system",
+                                    },
+                                );
                             }
                             let mut s = with_titlebar(body, viewport_width, false);
                             s.scroll_navigation(&mut if at_bottom { f32::MAX } else { 0.0 });
@@ -2104,7 +2143,7 @@ fn all_languages_layout_and_render_without_control_overflow() {
     for locale in 0..7 {
         crate::i18n::with_locale(locale, || {
             let painter = Painter::new().unwrap();
-            for page in [0, 1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15] {
+            for page in [0, 1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 16] {
                 let width = 800.0;
                 let height = MIN_HEIGHT;
                 let material = if page == 7 {
@@ -2124,12 +2163,10 @@ fn all_languages_layout_and_render_without_control_overflow() {
                     luciddesk_core::PaneOptions::default(),
                 );
                 match page {
-                    1 => layout::show_panels_shortcut(
-                        &mut body,
-                        width,
-                        false,
-                        show_hotkey::default_shortcut(),
-                    ),
+                    1 => {
+                        layout::desktop_defaults(&mut body, width, layout_defaults::Mode::default());
+                        layout::panel_reset(&mut body, width);
+                    }
                     5 => layout::about_status(&mut body, width, true),
                     8 => layout::folder_defaults(
                         &mut body,
@@ -2150,12 +2187,27 @@ fn all_languages_layout_and_render_without_control_overflow() {
                     13 => layout::general(
                         &mut body,
                         width,
-                        crate::startup::Status::DisabledByWindows.into(),
-                        false,
-                        true,
-                        false,
-                     "system"),
+                        layout::GeneralSettings {
+                            startup: crate::startup::Status::DisabledByWindows.into(),
+                            startup_busy: false,
+                            desktop_double_click: false,
+                            show_panels_enabled: true,
+                            show_panels_shortcut: show_hotkey::default_shortcut(),
+                            cli_enabled: true,
+                            skill_prompt_copied: false,
+                            language: "system",
+                        },
+                    ),
                     15 => plugin_page::draw(&mut body, width),
+                    16 => classification::settings_entry(
+                        &mut body,
+                        width,
+                        classification::Summary {
+                            auto_organize: true,
+                            total_rules: 3,
+                            enabled_rules: 2,
+                        },
+                    ),
                     _ => {}
                 }
                 let mut scene = with_titlebar(body, width, false);
@@ -2237,54 +2289,103 @@ fn all_languages_layout_and_render_without_control_overflow() {
 }
 
 #[test]
-fn show_panels_shortcut_is_off_and_accessible_in_every_language() {
+fn show_panels_shortcut_collapses_when_off_and_is_accessible_in_every_language() {
     for locale in 0..7 {
         crate::i18n::with_locale(locale, || {
-            let mut body = scene(
-                800.0,
-                560.0 - TITLE_HEIGHT,
-                1,
-                false,
-                (PanelTheme::Light, Backdrop::Acrylic),
-                Default::default(),
-            );
-            layout::show_panels_shortcut(&mut body, 800.0, false, show_hotkey::default_shortcut());
-            let mut s = with_titlebar(body, 800.0, false);
-            let toggle = s
-                .controls
-                .iter()
-                .find(|c| matches!(c.action, Action::ShowPanelsEnable))
-                .unwrap();
-            assert!(!toggle.selected);
-            let mut offset = toggle.bounds.top - TITLE_HEIGHT - 16.0;
-            s.scroll_to(800.0, 560.0, &mut offset);
-            for c in s.controls.iter().filter(|c| {
-                matches!(
-                    c.action,
-                    Action::ShowPanelsEnable | Action::ShowPanelsShortcut | Action::ShowPanelsReset
-                )
-            }) {
-                assert!(c.bounds.right <= 800.0 && c.bounds.left >= Tokens::content_x());
-                assert!(s.accepts_pointer(c, c.bounds.left + 1.0, c.bounds.top + 1.0));
+            for enabled in [false, true] {
+                let mut body = scene(
+                    800.0,
+                    560.0 - TITLE_HEIGHT,
+                    13,
+                    false,
+                    (PanelTheme::Light, Backdrop::Acrylic),
+                    Default::default(),
+                );
+                layout::general(
+                    &mut body,
+                    800.0,
+                    layout::GeneralSettings {
+                        startup: crate::startup::Status::Off.into(),
+                        startup_busy: false,
+                        desktop_double_click: false,
+                        show_panels_enabled: enabled,
+                        show_panels_shortcut: show_hotkey::default_shortcut(),
+                        cli_enabled: false,
+                        skill_prompt_copied: false,
+                        language: "system",
+                    },
+                );
+                let mut s = with_titlebar(body, 800.0, false);
+                let toggle = s
+                    .controls
+                    .iter()
+                    .find(|c| matches!(c.action, Action::ShowPanelsEnable))
+                    .unwrap();
+                assert_eq!(toggle.selected, enabled);
+                let shortcut_controls: Vec<_> = s
+                    .controls
+                    .iter()
+                    .filter(|c| matches!(c.action, Action::ShowPanelsShortcut | Action::ShowPanelsReset))
+                    .collect();
+                assert_eq!(shortcut_controls.len(), if enabled { 2 } else { 0 });
+                let mut offset = toggle.bounds.top - TITLE_HEIGHT - 16.0;
+                s.scroll_to(800.0, 560.0, &mut offset);
+                for c in s.controls.iter().filter(|c| {
+                    matches!(
+                        c.action,
+                        Action::ShowPanelsEnable | Action::ShowPanelsShortcut | Action::ShowPanelsReset
+                    )
+                }) {
+                    assert!(c.bounds.right <= 800.0 && c.bounds.left >= Tokens::content_x());
+                    assert!(s.accepts_pointer(c, c.bounds.left + 1.0, c.bounds.top + 1.0));
+                }
             }
         });
     }
 }
 
 #[test]
-fn desktop_gesture_setting_is_translated_and_appended_below_general_controls() {
+fn general_page_orders_desktop_actions_before_automation_and_collapses_agent_skill() {
     for locale in 0..7 {
         crate::i18n::with_locale(locale, || {
-            let mut body = scene(800.0, 700.0, 13, false,
-                (PanelTheme::Light, Backdrop::Acrylic), Default::default());
-            layout::general(&mut body, 800.0, crate::startup::Status::Off.into(), false, true, false, "system");
-            let bottom = body.controls.iter().map(|c| c.bounds.bottom).fold(0.0_f32, f32::max);
-            layout::desktop_gesture(&mut body, 800.0, false);
-            let toggle = body.controls.iter().find(|c| matches!(c.action, Action::DesktopDoubleClick(true))).unwrap();
-            assert!(toggle.bounds.top > bottom);
-            assert!(!toggle.selected);
-            assert_ne!(toggle.label, "desktop-gesture-title");
-            assert!(!crate::i18n::text("desktop-gesture-description").starts_with("desktop-gesture-"));
+            for cli_enabled in [false, true] {
+                let mut body = scene(
+                    800.0,
+                    700.0,
+                    13,
+                    false,
+                    (PanelTheme::Light, Backdrop::Acrylic),
+                    Default::default(),
+                );
+                layout::general(
+                    &mut body,
+                    800.0,
+                    layout::GeneralSettings {
+                        startup: crate::startup::Status::Off.into(),
+                        startup_busy: false,
+                        desktop_double_click: false,
+                        show_panels_enabled: false,
+                        show_panels_shortcut: show_hotkey::default_shortcut(),
+                        cli_enabled,
+                        skill_prompt_copied: false,
+                        language: "system",
+                    },
+                );
+                let startup = body.controls.iter().find(|c| matches!(c.action, Action::Startup(_))).unwrap();
+                let gesture = body.controls.iter().find(|c| matches!(c.action, Action::DesktopDoubleClick(true))).unwrap();
+                let show_panels = body.controls.iter().find(|c| matches!(c.action, Action::ShowPanelsEnable)).unwrap();
+                let cli = body.controls.iter().find(|c| matches!(c.action, Action::CliEnabled(_))).unwrap();
+                assert!(gesture.bounds.top > startup.bounds.bottom);
+                assert!(show_panels.bounds.top > gesture.bounds.bottom);
+                assert!(cli.bounds.top > show_panels.bounds.bottom);
+                assert!(!gesture.selected);
+                assert_ne!(gesture.label, "desktop-gesture-title");
+                assert!(!crate::i18n::text("desktop-gesture-description").starts_with("desktop-gesture-"));
+                assert_eq!(
+                    body.controls.iter().any(|c| matches!(c.action, Action::CopySkillPrompt)),
+                    cli_enabled
+                );
+            }
         });
     }
 }
@@ -3177,7 +3278,8 @@ fn icon_defaults_keep_existing_panels_scale_available() {
     let options = luciddesk_core::PaneOptions { grid_scale: 150.0, ..Default::default() };
     for enabled in [false, true, false] {
         interface_flags::ICON_ONLY.save(&store, enabled).unwrap();
-        let s = scene(800.0, 600.0, 1, false, (PanelTheme::Dark, Backdrop::Mica), options);
+        let mut s = scene(800.0, 600.0, 1, false, (PanelTheme::Dark, Backdrop::Mica), options);
+        layout::desktop_defaults(&mut s, 800.0, layout_defaults::Mode::default());
         let size_choices: Vec<_> = s.controls.iter().filter(|c|
             matches!(c.action, Action::Change(Event::SetIconSize(_)))).collect();
         let scales: Vec<_> = s.controls.iter().filter(|c|
@@ -3218,7 +3320,20 @@ fn general_language_dropdown_preserves_selected_preference_and_native_names() {
     for &(selected, _) in crate::i18n::LANGUAGES.iter() {
         let mut body = scene(800.0, 560.0, 13, false,
             (PanelTheme::System, Backdrop::Mica), Default::default());
-        layout::general(&mut body, 800.0, crate::startup::Status::Off.into(), false, false, false, selected);
+        layout::general(
+            &mut body,
+            800.0,
+            layout::GeneralSettings {
+                startup: crate::startup::Status::Off.into(),
+                startup_busy: false,
+                desktop_double_click: false,
+                show_panels_enabled: false,
+                show_panels_shortcut: show_hotkey::default_shortcut(),
+                cli_enabled: false,
+                skill_prompt_copied: false,
+                language: selected,
+            },
+        );
         let control = body.controls.iter().find(|c| matches!(&c.action,
             Action::Dropdown(options) if options.iter().any(|(_, a, _)| matches!(a, Action::Language(_))))).unwrap();
         let Action::Dropdown(options) = &control.action else { unreachable!() };
@@ -3231,6 +3346,98 @@ fn general_language_dropdown_preserves_selected_preference_and_native_names() {
         }
         assert!(!body.controls.iter().any(|c| matches!(c.action, Action::Page(12))));
     }
+}
+
+#[test]
+fn file_preview_page_collapses_shortcut_section_when_disabled() {
+    for enabled in [false, true] {
+        let mut page = Scene::empty(Backdrop::Mica, Tokens::content_x(), TITLE_HEIGHT);
+        layout::file_preview(
+            &mut page,
+            800.0,
+            peek::Settings {
+                enabled,
+                ..peek::Settings::default()
+            },
+            Some(peek::Availability::Ready),
+        );
+        assert_eq!(
+            page.controls.iter().any(|c| matches!(c.action, Action::PeekShortcut)),
+            enabled
+        );
+        assert_eq!(
+            page.controls.iter().any(|c| matches!(c.action, Action::PeekReset)),
+            enabled
+        );
+    }
+}
+
+#[test]
+fn classification_settings_page_displays_rule_summary_and_toggles_auto_organize() {
+    let directory = tempfile::tempdir().unwrap();
+    let state = Rc::new(RefCell::new(super::super::tests::test_state()));
+    state.borrow_mut().store =
+        WorkspaceStore::open(&directory.path().join("workspace.db")).unwrap();
+    let empty_summary = classification::summary(&state.borrow().store);
+    assert_eq!(empty_summary, classification::Summary::default());
+    let mut empty_body = scene(
+        800.0,
+        600.0,
+        16,
+        false,
+        (PanelTheme::Dark, Backdrop::Mica),
+        Default::default(),
+    );
+    classification::settings_entry(&mut empty_body, 800.0, empty_summary);
+    assert!(
+        empty_body
+            .text
+            .iter()
+            .any(|(_, text, _)| text == crate::i18n::text("classification-empty"))
+    );
+
+    classification::set_auto_organize(&state, true).unwrap();
+    let enabled_summary = classification::summary(&state.borrow().store);
+    assert!(enabled_summary.auto_organize);
+    assert_eq!(enabled_summary.total_rules, 0);
+
+    classification::set_auto_organize(&state, false).unwrap();
+    assert!(!classification::summary(&state.borrow().store).auto_organize);
+
+    let mut populated = scene(
+        800.0,
+        600.0,
+        16,
+        false,
+        (PanelTheme::Dark, Backdrop::Mica),
+        Default::default(),
+    );
+    classification::settings_entry(
+        &mut populated,
+        800.0,
+        classification::Summary {
+            auto_organize: true,
+            total_rules: 3,
+            enabled_rules: 2,
+        },
+    );
+    let expected = crate::i18n::format(
+        "classification-rules-summary",
+        &[("enabled", "2".into()), ("total", "3".into())],
+    );
+    assert!(populated.text.iter().any(|(_, text, _)| text == &expected));
+    assert!(
+        populated
+            .controls
+            .iter()
+            .any(|c| matches!(c.action, Action::ClassificationAuto(false)) && c.selected)
+    );
+    assert!(
+        populated
+            .controls
+            .iter()
+            .any(|c| matches!(c.action, Action::OpenOrganizer))
+    );
 }
 
 #[test]

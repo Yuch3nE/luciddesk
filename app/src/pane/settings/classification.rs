@@ -183,7 +183,13 @@ fn save(s: &PaneApp, config: &Classification) -> Result<(), SaveError> {
                 .into_iter()
                 .collect(),
         )
-        .map_err(|e| SaveError::Other(e.to_string()))
+        .map_err(|e| SaveError::Other(e.to_string()))?;
+    if let Some(window) = s.settings.as_ref() {
+        unsafe {
+            InvalidateRect(window.hwnd().cast(), std::ptr::null(), 0);
+        }
+    }
+    Ok(())
 }
 
 fn targets(panels: &[Panel]) -> impl Iterator<Item = &Panel> {
@@ -726,9 +732,71 @@ impl Editor {
     }
 }
 
-pub(super) fn settings_entry(scene: &mut Scene, width: f32) {
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) struct Summary {
+    pub auto_organize: bool,
+    pub total_rules: usize,
+    pub enabled_rules: usize,
+}
+
+pub(super) fn summary(store: &WorkspaceStore) -> Summary {
+    let Ok(values) = store.settings() else { return Summary::default(); };
+    let Ok(config) = decode(values.get(KEY)) else { return Summary::default(); };
+    let enabled_rules = config.rules.iter().filter(|rule| rule.enabled).count();
+    Summary {
+        auto_organize: config.enabled,
+        total_rules: config.rules.len(),
+        enabled_rules,
+    }
+}
+
+pub(super) fn set_auto_organize(state: &Rc<RefCell<PaneApp>>, enabled: bool) -> Result<(), String> {
+    let mut config = {
+        let owner = state.borrow();
+        let values = owner.store.settings().map_err(|e| e.to_string())?;
+        match values.get(KEY) {
+            None => Classification { enabled: false, rules: Vec::new() },
+            value => decode(value)?,
+        }
+    };
+    config.enabled = enabled;
+    save(&state.borrow(), &config).map_err(SaveError::message)?;
+    hybrid::classification_settings_changed(&mut state.borrow_mut());
+    if let Some(window) = state.borrow().organizer.as_ref() {
+        unsafe {
+            InvalidateRect(window.hwnd().cast(), std::ptr::null(), 0);
+        }
+    }
+    Ok(())
+}
+
+pub(super) fn settings_entry(scene: &mut Scene, width: f32, summary: Summary) {
     let mut form = SettingsForm::new(scene, width, t("classification-description"));
-    form.primary_button(t("organizer-window-title"), "", t("organizer-open"), Action::OpenOrganizer);
+    form.group(|form| {
+        form.toggle(
+            t("classification-auto"),
+            t("classification-auto-description"),
+            summary.auto_organize,
+            Action::ClassificationAuto(!summary.auto_organize),
+        );
+        let description = if summary.total_rules == 0 {
+            t("classification-empty").to_owned()
+        } else {
+            crate::i18n::format(
+                "classification-rules-summary",
+                &[
+                    ("enabled", summary.enabled_rules.to_string()),
+                    ("total", summary.total_rules.to_string()),
+                ],
+            )
+        };
+        form.primary_button(
+            t("organizer-window-title"),
+            &description,
+            t("organizer-open"),
+            Action::OpenOrganizer,
+        );
+    });
 }
 
 fn organizer_titlebar(scene: Scene, width: f32, maximized: bool) -> Scene {

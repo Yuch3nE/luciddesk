@@ -1171,7 +1171,7 @@ update-auto-check = 自動檢查更新
 
 # Login startup
 startup-general = 一般
-startup-description = 管理啟動、自動化控制和診斷記錄。
+startup-description = 管理語言、啟動、桌面操作、自動化控制和診斷記錄。
 startup-section = 啟動
 startup-title = 登入時啟動
 startup-status = 啟動狀態
@@ -1289,7 +1289,7 @@ error-open-item = { "無法開啟所選項目。\u000A\u000A項目：\u000A" }{ 
 
 settings-nav-basics = 基本設定
 settings-nav-appearance = 面板與外觀
-settings-nav-files = 搜尋與預覽
+settings-nav-files = 檔案與整理
 settings-nav-maintenance = 維護與支援
 
 desktop-gesture-section = 桌面操作
@@ -1351,7 +1351,7 @@ panel-icons-section = 圖示顯示
 
 panel-snapping-section = { "移動與吸附" }
 
-panel-reset-description = { "還原外形、文字、圖示、吸附與排列設定；保留算繪模式與快速鍵。" }
+panel-reset-description = { "還原外形、文字、圖示、吸附與新建面板預設設定。" }
 
 menu-icons-with-names = 圖示與名稱
 menu-icons-only = 僅圖示
@@ -1490,3 +1490,5 @@ ui-everything-running = Everything 正在執行
 ui-peek-running = PowerToys Peek 正在執行
 ui-quicklook-running = QuickLook 正在執行
 ui-checking-program-status = 正在檢查程式是否執行…
+panel-new-defaults-section = 新建面板預設設定
+classification-rules-summary = 已啟用 { $enabled } / { $total } 條分類規則

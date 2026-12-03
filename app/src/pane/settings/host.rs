@@ -212,6 +212,7 @@ pub(super) fn show_at(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: u
     let updates = state.borrow().runtime.as_ref().map(|r| Rc::clone(&r.updates)).unwrap_or_default();
     let mut auto_check_updates = crate::updates::automatic_enabled(&state.borrow().store);
     let mut desktop_double_click = desktop_toggle::enabled(&state.borrow().store);
+    let mut classification_summary = classification::summary(&state.borrow().store);
     let mut startup = crate::startup::Controller::default();
     let mut backup_view = recovery::View::default();
     let mut reload_succeeded = Rc::new(Cell::new(false));
@@ -655,7 +656,7 @@ pub(super) fn show_at(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: u
                     preference_revision = Some(revision);
                     let previous = (cli_enabled, auto_check_updates, desktop_double_click, backup_policy,
                         folder_defaults, layout_defaults, folder_entry_mode, show_panels_enabled,
-                        show_panels_shortcut);
+                        show_panels_shortcut, classification_summary);
                     search_enabled = everything_settings::configured_enabled(&state.store).unwrap_or(search_enabled);
                     cli_enabled = control::enabled(&state.store);
                     auto_check_updates = crate::updates::automatic_enabled(&state.store);
@@ -666,12 +667,13 @@ pub(super) fn show_at(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: u
                     folder_entry_mode = folder::EntryMode::load(&state.store).unwrap_or_default();
                     show_panels_enabled = show_hotkey::enabled(&state.store);
                     show_panels_shortcut = show_hotkey::settings(&state.store);
+                    classification_summary = classification::summary(&state.store);
                     let language = state.store.preference("language").ok().flatten().unwrap_or_else(|| "system".into());
                     snapshot_changed |= chosen_language != language;
                     chosen_language = language;
                     snapshot_changed |= previous != (cli_enabled, auto_check_updates, desktop_double_click, backup_policy,
                         folder_defaults, layout_defaults, folder_entry_mode, show_panels_enabled,
-                        show_panels_shortcut);
+                        show_panels_shortcut, classification_summary);
                 }
                 options = state.workspace.pane_options();
                 appearance = state
@@ -735,7 +737,8 @@ pub(super) fn show_at(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: u
                 maximized,
                 search_enabled,
                 (desktop_connected, (interface_flags::display_preferences(), snap::gap(), luciddesk_diagnostics::level()),
-                    (page == 5).then(|| updates.borrow().status()), startup.state(), startup.busy(), navigation_offset.to_bits()),
+                    (page == 5).then(|| updates.borrow().status()), startup.state(), startup.busy(),
+                    classification_summary, navigation_offset.to_bits(), reload_succeeded.get()),
             );
             if scroll_page != page {
                 scroll_offset = 0.0;
@@ -766,13 +769,23 @@ pub(super) fn show_at(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: u
                     plugin_page::draw(&mut body, w);
                 }
                 if page == 13 {
-                    layout::general(&mut body, w, startup.state(), startup.busy(), cli_enabled, skill_prompt_copied, &chosen_language);
-                    layout::desktop_gesture(&mut body, w, desktop_double_click);
+                    layout::general(&mut body, w, layout::GeneralSettings {
+                        startup: startup.state(),
+                        startup_busy: startup.busy(),
+                        desktop_double_click,
+                        show_panels_enabled,
+                        show_panels_shortcut,
+                        cli_enabled,
+                        skill_prompt_copied,
+                        language: &chosen_language,
+                    });
                 }
                 if page == 1 {
                     layout::desktop_defaults(&mut body, w, layout_defaults);
-                    layout::show_panels_shortcut(&mut body, w, show_panels_enabled, show_panels_shortcut);
                     layout::panel_reset(&mut body, w);
+                }
+                if page == 16 {
+                    classification::settings_entry(&mut body, w, classification_summary);
                 }
                 if page == 11 { layout::fonts_status(&mut body, w, &font_choices, if !fonts_loaded { Some("font-loading") } else if font_load_failed { Some("font-load-failed") } else { None }); }
                 if page == 8 { layout::folder_defaults(&mut body, w, folder_defaults, folder_entry_mode); }

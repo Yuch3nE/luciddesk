@@ -1171,7 +1171,7 @@ update-auto-check = 更新を自動的に確認
 
 # Login startup
 startup-general = 全般
-startup-description = 起動、自動化制御、診断ログを管理します。
+startup-description = 言語、起動、デスクトップ操作、自動化制御、診断ログを管理します。
 startup-section = 起動
 startup-title = サインイン時に起動
 startup-status = 起動状態
@@ -1289,7 +1289,7 @@ error-open-item = { "選択した項目を開けません。\u000A\u000A項目�
 
 settings-nav-basics = 基本設定
 settings-nav-appearance = パネルと外観
-settings-nav-files = 検索とプレビュー
+settings-nav-files = ファイルと整理
 settings-nav-maintenance = メンテナンスとサポート
 
 desktop-gesture-section = デスクトップ操作
@@ -1351,7 +1351,7 @@ panel-icons-section = アイコン表示
 
 panel-snapping-section = { "移動とスナップ" }
 
-panel-reset-description = { "形状、文字、アイコン、スナップ、配置を既定に戻します。描画モードとショートカットは維持されます。" }
+panel-reset-description = { "形状、文字、アイコン、スナップ、新しいパネルの既定設定を元に戻します。" }
 
 menu-icons-with-names = アイコンと名前
 menu-icons-only = アイコンのみ
@@ -1490,3 +1490,5 @@ ui-everything-running = Everything は実行中です
 ui-peek-running = PowerToys Peek は実行中です
 ui-quicklook-running = QuickLook は実行中です
 ui-checking-program-status = アプリの実行状態を確認しています…
+panel-new-defaults-section = 新しいパネルの既定設定
+classification-rules-summary = { $total } 件中 { $enabled } 件の分類ルールが有効

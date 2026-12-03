@@ -1171,7 +1171,7 @@ update-auto-check = 자동으로 업데이트 확인
 
 # Login startup
 startup-general = 일반
-startup-description = 시작, 자동화 제어 및 진단 로그를 관리합니다.
+startup-description = 언어, 시작, 바탕 화면 동작, 자동화 제어 및 진단 로그를 관리합니다.
 startup-section = 시작
 startup-title = 로그인 시 시작
 startup-status = 시작 상태
@@ -1289,7 +1289,7 @@ error-open-item = { "선택한 항목을 열 수 없습니다.\u000A\u000A항목
 
 settings-nav-basics = 기본 설정
 settings-nav-appearance = 패널 및 모양
-settings-nav-files = 검색 및 미리 보기
+settings-nav-files = 파일 및 정리
 settings-nav-maintenance = 유지 관리 및 지원
 
 desktop-gesture-section = 바탕 화면 동작
@@ -1351,7 +1351,7 @@ panel-icons-section = 아이콘 표시
 
 panel-snapping-section = { "이동 및 맞춤" }
 
-panel-reset-description = { "모양, 텍스트, 아이콘, 맞춤 및 정렬을 초기화합니다. 렌더링 모드와 단축키는 유지됩니다." }
+panel-reset-description = { "모양, 텍스트, 아이콘, 맞춤 및 새 패널 기본 설정을 초기화합니다." }
 
 menu-icons-with-names = 아이콘 및 이름
 menu-icons-only = 아이콘만
@@ -1490,3 +1490,5 @@ ui-everything-running = Everything이 실행 중입니다
 ui-peek-running = PowerToys Peek가 실행 중입니다
 ui-quicklook-running = QuickLook이 실행 중입니다
 ui-checking-program-status = 프로그램이 실행 중인지 확인하는 중…
+panel-new-defaults-section = 새 패널 기본 설정
+classification-rules-summary = 분류 규칙 { $total }개 중 { $enabled }개 사용 중

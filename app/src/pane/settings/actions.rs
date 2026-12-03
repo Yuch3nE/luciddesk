@@ -56,6 +56,12 @@ pub(super) fn execute(context: Context<'_>, action: &Action, bounds: Option<Rect
                 window::error_for(hwnd, &error);
             }
         }
+        Action::ClassificationAuto(enabled) => {
+            if let Err(error) = classification::set_auto_organize(state, *enabled) {
+                window::error_for(hwnd, &error);
+            }
+            invalidate = true;
+        }
         Action::Classification(_) | Action::OrganizeTab(_) => {}
         Action::Dropdown(options) => {
             if let Some(bounds) = bounds {
@@ -435,10 +441,12 @@ pub(super) fn execute(context: Context<'_>, action: &Action, bounds: Option<Rect
                 window::error_for(hwnd, &error.to_string());
             }
             *context.recording_show_panels = false;
+            invalidate = true;
         }
         Action::ShowPanelsShortcut => {
             *context.recording_show_panels = true;
             *context.recording_peek = false;
+            invalidate = true;
         }
         Action::ShowPanelsReset => {
             let saved = show_hotkey::save(&state.borrow().store, show_hotkey::default_shortcut());
@@ -446,10 +454,12 @@ pub(super) fn execute(context: Context<'_>, action: &Action, bounds: Option<Rect
                 window::error_for(hwnd, &error);
             }
             *context.recording_show_panels = false;
+            invalidate = true;
         }
         Action::PeekShortcut => {
             *context.recording_peek = true;
             *context.recording_show_panels = false;
+            invalidate = true;
         }
         Action::PreviewProvider(_)
         | Action::PeekEnable
@@ -468,6 +478,7 @@ pub(super) fn execute(context: Context<'_>, action: &Action, bounds: Option<Rect
                             }
                         }
                         value.enabled = !value.enabled;
+                        *context.recording_peek = false;
                     }
                     Action::PeekReset => {
                         value.key = VK_SPACE;

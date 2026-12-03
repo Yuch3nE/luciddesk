@@ -1171,7 +1171,7 @@ update-auto-check = Automatisch nach Updates suchen
 
 # Login startup
 startup-general = Allgemein
-startup-description = Start, Automatisierung und Diagnoseprotokolle verwalten.
+startup-description = Sprache, Start, Desktop-Aktionen, Automatisierung und Diagnoseprotokolle verwalten.
 startup-section = Start
 startup-title = Bei Anmeldung starten
 startup-status = Autostartstatus
@@ -1289,10 +1289,10 @@ error-open-item = { "Das ausgewählte Element kann nicht geöffnet werden.\u000A
 
 settings-nav-basics = Grundeinstellungen
 settings-nav-appearance = Panels & Darstellung
-settings-nav-files = Suche & Vorschau
+settings-nav-files = Dateien & Ordnung
 settings-nav-maintenance = Wartung & Support
 
-desktop-gesture-section = Desktop-Gesten
+desktop-gesture-section = Desktop-Aktionen
 desktop-gesture-title = Desktop per Doppelklick ausblenden
 desktop-gesture-description = Auf eine freie Desktopfläche doppelklicken, um alle Symbole und Panels auszublenden. Erneut doppelklicken zum Einblenden.
 
@@ -1351,7 +1351,7 @@ panel-icons-section = Symboldarstellung
 
 panel-snapping-section = { "Verschieben und Einrasten" }
 
-panel-reset-description = { "Form, Text, Symbole, Einrasten und Anordnung zurücksetzen. Darstellungsmodus und Tastenkürzel beibehalten." }
+panel-reset-description = { "Form, Text, Symbole, Einrasten und Standardwerte für neue Panels zurücksetzen." }
 
 menu-icons-with-names = Symbole und Namen
 menu-icons-only = Nur Symbole
@@ -1490,3 +1490,5 @@ ui-everything-running = Everything wird ausgeführt
 ui-peek-running = PowerToys Peek wird ausgeführt
 ui-quicklook-running = QuickLook wird ausgeführt
 ui-checking-program-status = Es wird geprüft, ob die App ausgeführt wird…
+panel-new-defaults-section = Standardwerte für neue Panels
+classification-rules-summary = { $enabled } von { $total } Klassifizierungsregeln aktiviert

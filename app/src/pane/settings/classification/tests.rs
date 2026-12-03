@@ -78,10 +78,12 @@ fn settings_and_tray_share_one_modeless_organizer_and_select_the_requested_tab()
         let mut bounds = RECT::default();
         GetClientRect(settings, &raw mut bounds);
         let width = bounds.right as f32 / scale;
-        let body = scene(width, bounds.bottom as f32 / scale - TITLE_HEIGHT, 16, false,
+        let mut body = scene(width, bounds.bottom as f32 / scale - TITLE_HEIGHT, 16, false,
             (PanelTheme::System, Backdrop::Mica), Default::default());
+        settings_entry(&mut body, width, summary(&state.borrow().store));
         let scene = with_titlebar(body, width, false);
         assert!(!scene.controls.iter().any(|control| matches!(control.action, Action::Classification(_))));
+        assert!(scene.controls.iter().any(|control| matches!(control.action, Action::ClassificationAuto(true))));
         let action = scene.controls.iter().find(|control| matches!(control.action, Action::OpenOrganizer)).unwrap();
         let x = ((action.bounds.left + action.bounds.right) * 0.5 * scale) as u16;
         let y = ((action.bounds.top + action.bounds.bottom) * 0.5 * scale) as u16;

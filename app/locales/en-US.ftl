@@ -1171,7 +1171,7 @@ update-auto-check = Automatically check for updates
 
 # Login startup
 startup-general = General
-startup-description = Manage startup, automation, and diagnostic logging.
+startup-description = Manage language, startup, desktop actions, automation, and diagnostic logging.
 startup-section = Startup
 startup-title = Start at sign-in
 startup-status = Startup status
@@ -1289,10 +1289,10 @@ error-open-item = { "Unable to open the selected item.\u000A\u000AItem:\u000A" }
 
 settings-nav-basics = Basics
 settings-nav-appearance = Panels & appearance
-settings-nav-files = Search & preview
+settings-nav-files = Files & organize
 settings-nav-maintenance = Maintenance & support
 
-desktop-gesture-section = Desktop gestures
+desktop-gesture-section = Desktop actions
 desktop-gesture-title = Double-click to hide desktop
 desktop-gesture-description = Double-click an empty desktop area to hide all icons and panels; double-click again to restore.
 
@@ -1351,7 +1351,7 @@ panel-icons-section = Icon display
 
 panel-snapping-section = { "Moving and snapping" }
 
-panel-reset-description = { "Reset shape, text, icons, snapping, and arrangement; keeps rendering mode and shortcut." }
+panel-reset-description = { "Reset shape, text, icons, snapping, and new-panel defaults." }
 
 menu-icons-with-names = Icons and names
 menu-icons-only = Icons only
@@ -1490,3 +1490,5 @@ ui-everything-running = Everything is running
 ui-peek-running = PowerToys Peek is running
 ui-quicklook-running = QuickLook is running
 ui-checking-program-status = Checking whether the app is running…
+panel-new-defaults-section = New panel defaults
+classification-rules-summary = { $enabled } of { $total } classification rules enabled
