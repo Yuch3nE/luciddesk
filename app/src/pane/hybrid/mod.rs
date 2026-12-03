@@ -82,6 +82,21 @@ pub(super) fn visibility_hook(s: &PaneApp) -> Option<(Rc<FilterSession>, bool)> 
         h.membership_pending.is_none() && !h.menu_active.get() && is_alive(h)))
 }
 
+pub(super) fn folder_keys(s: &PaneApp) -> std::collections::HashSet<String> {
+    s.session
+        .as_ref()
+        .map(|session| {
+            session
+                .snapshot
+                .items
+                .iter()
+                .filter(|entry| entry.attributes.filesystem_directory == Some(true))
+                .map(|entry| entry.identity.persistent_key())
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
 /// Desired Explorer-hidden names, independent of image loading and submitted IPC.
 pub(super) fn desired_membership(s: &PaneApp) -> Vec<String> {
     let mut names: Vec<_> = s

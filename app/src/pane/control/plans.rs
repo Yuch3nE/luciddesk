@@ -193,6 +193,7 @@ fn prepare(
     folder_content: &super::content_layout::FolderSnapshots,
     observed: &super::geometry::LayoutObservation,
     metadata: Option<&HashMap<String, ItemDetails>>,
+    folders_set: &HashSet<String>,
 ) -> Result<Prepared, (String, String)> {
     if plan.protocol_version != 1 {
         return Err(("PROTOCOL_MISMATCH".into(), "plan protocol must be 1".into()));
@@ -527,17 +528,16 @@ fn prepare(
                 editable(&next, target)?;
                 let previous = (!next.panel(target).unwrap().fixed_grid()).then(|| ordered(&next, target));
                 if *sort_column == luciddesk_api::FolderColumn::Name {
-                    membership |= super::super::sorting::apply(&mut next, target, *descending).map_err(invalid)?;
+                    membership |= super::super::sorting::apply_with_folders(&mut next, target, *descending, Some(folders_set)).map_err(invalid)?;
                 } else {
                     let metadata = metadata.ok_or_else(|| invalid("sort metadata is not ready"))?;
                     let mut items: Vec<_> = ordered_desktop_items(&next, target).iter().map(|item| {
                         let details = metadata.get(&item.identity().persistent_key()).cloned().ok_or_else(|| invalid("sort metadata missing for an item"))?;
                         Ok(Item { identity: item.identity().clone(), label: item.display_name().to_owned(), image: None, details })
                     }).collect::<Result<_, (String, String)>>()?;
-                    let column = match sort_column { luciddesk_api::FolderColumn::Type => 1, luciddesk_api::FolderColumn::Modified => 2, _ => 3 };
-                    folder::sort_items(&mut items, (column, *descending));
+                    folder::sort_items(&mut items, (columns::index(*sort_column), *descending));
                     let ranks = items.iter().enumerate().map(|(i, item)| (item.identity.persistent_key(), i)).collect();
-                    membership |= super::super::sorting::apply_order(&mut next, target, false, Some(&ranks)).map_err(invalid)?;
+                    membership |= super::super::sorting::apply_order(&mut next, target, false, Some(&ranks), None).map_err(invalid)?;
                 }
                 if let Some(previous) = previous {
                     reordered.extend(sorting::reordered_keys(previous, ordered(&next, target)));
@@ -731,7 +731,8 @@ impl Plans {
                     return response;
                 }
             };
-            let prepared = prepare(&state.workspace, &state.store, plan, ids, monitors, &super::content_layout::snapshots(state), &super::geometry::observe_layout(state), metadata);
+            let folder_keys = hybrid::folder_keys(state);
+            let prepared = prepare(&state.workspace, &state.store, plan, ids, monitors, &super::content_layout::snapshots(state), &super::geometry::observe_layout(state), metadata, &folder_keys);
             self.metadata.remove(&request.request_id);
             match prepared {
                 Err((code, message)) => fail(&code, &message),
@@ -1019,7 +1020,7 @@ mod tests {
                     "operations":[{"op":"pane.sort","pane_id":"1","sort_column":column,"descending":descending}]})).unwrap();
                 let prepared = prepare(&state.workspace, &state.store, &plan, &snapshot.item_ids,
                     &luciddesk_window::enumerate_monitors(), &super::content_layout::snapshots(&state),
-                    &super::geometry::observe_layout(&state), Some(&metadata)).unwrap();
+                    &super::geometry::observe_layout(&state), Some(&metadata), &HashSet::new()).unwrap();
                 let actual: Vec<_> = ordered_desktop_items(&prepared.workspace().next, PanelId::new(1)).iter().map(|i| i.display_name().to_owned()).collect();
                 assert_eq!(actual, if descending { ["A","C","B"] } else { ["B","C","A"] }, "{column}, descending={descending}");
             }
@@ -1924,7 +1925,7 @@ mod tests {
         let data = snapshot.respond(&mut state, &request("workspace.get"));
         let items = &data.data.as_ref().unwrap()["items"];
         let plan:Plan=serde_json::from_value(json!({"protocol_version":1,"base":data.context,"operations":[{"op":"pane.create","ref":"new","title":"new"},{"op":"item.assign","pane_ref":"new","item_ids":[items[0]["id"]]}]})).unwrap();
-        let prepared = prepare(&state.workspace, &state.store, &plan, &snapshot.item_ids, &luciddesk_window::enumerate_monitors(), &super::content_layout::snapshots(&state), &super::geometry::observe_layout(&state), None).unwrap();
+        let prepared = prepare(&state.workspace, &state.store, &plan, &snapshot.item_ids, &luciddesk_window::enumerate_monitors(), &super::content_layout::snapshots(&state), &super::geometry::observe_layout(&state), None, &HashSet::new()).unwrap();
         assert_eq!(
             prepared.workspace().next.desktop_items()[2],
             original.desktop_items()[2]

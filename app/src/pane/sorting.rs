@@ -1,38 +1,62 @@
 //! Explicit ordinary pane sorting with asynchronous file metadata reads.
 use super::*;
+use luciddesk_api::FolderColumn;
+use std::collections::HashSet;
 
 pub(super) fn apply(workspace: &mut Workspace, id: PanelId, descending: bool) -> Result<bool, String> {
-    apply_order(workspace, id, descending, None)
+    apply_with_folders(workspace, id, descending, None)
 }
 
-pub(super) fn apply_order(workspace: &mut Workspace, id: PanelId, descending: bool, ranks: Option<&HashMap<String, usize>>) -> Result<bool, String> {
+pub(super) fn apply_with_folders(
+    workspace: &mut Workspace,
+    id: PanelId,
+    descending: bool,
+    folders: Option<&HashSet<String>>,
+) -> Result<bool, String> {
+    apply_order(workspace, id, descending, None, folders)
+}
+
+pub(super) fn apply_order(
+    workspace: &mut Workspace,
+    id: PanelId,
+    descending: bool,
+    ranks: Option<&HashMap<String, usize>>,
+    folders: Option<&HashSet<String>>,
+) -> Result<bool, String> {
     let panel = workspace.panel(id).ok_or("panel does not exist")?;
-    if !panel.supports_tabs() { return Err("only desktop panels support name sorting".into()); }
+    if !panel.supports_tabs() { return Err("only desktop panels support sorting".into()); }
 
     struct Entry {
         index: usize,
+        folder: bool,
         name: Vec<u16>,
         key: String,
         position: (u32, u32),
     }
     let mut entries: Vec<_> = workspace.desktop_items().iter().enumerate()
         .filter_map(|(index, item)| match item.placement() {
-            DesktopPlacement::Pane { pane_id, position } if *pane_id == id => Some(Entry {
-                index,
-                name: item.display_name().encode_utf16().chain(Some(0)).collect(),
-                key: item.identity().persistent_key(),
-                position: (position.row, position.column),
-            }),
+            DesktopPlacement::Pane { pane_id, position } if *pane_id == id => {
+                let key = item.identity().persistent_key();
+                let folder = folders.is_some_and(|set| set.contains(&key));
+                Some(Entry {
+                    index,
+                    folder,
+                    name: item.display_name().encode_utf16().chain(Some(0)).collect(),
+                    key,
+                    position: (position.row, position.column),
+                })
+            }
             _ => None,
         }).collect();
     entries.sort_unstable_by(|a, b| {
         if let Some(ranks) = ranks { return ranks[&a.key].cmp(&ranks[&b.key]); }
-        let cmp = unsafe { windows_sys::Win32::UI::Shell::StrCmpLogicalW(a.name.as_ptr(), b.name.as_ptr()) }.cmp(&0)
+        let cmp = b.folder.cmp(&a.folder)
+            .then_with(|| unsafe { windows_sys::Win32::UI::Shell::StrCmpLogicalW(a.name.as_ptr(), b.name.as_ptr()) }.cmp(&0))
             .then_with(|| a.name.cmp(&b.name)).then_with(|| a.key.cmp(&b.key));
         if descending { cmp.reverse() } else { cmp }
     });
-    // The desired order is unchanged exactly when it is also ordered by the
-    // existing grid positions (identity breaks ties). Preserve sparse grids on no-op.
+    // Compact grids are unchanged when already ordered by existing positions (identity breaks ties).
+    // Fixed and free grids are only no-ops when every item already sits on its compact sorted slot.
     let fixed = panel.fixed_grid();
     let columns = fixed_grid::visible_columns(workspace, id);
     let free = workspace.panel(id).is_some_and(Panel::free_layout);
@@ -59,25 +83,30 @@ pub(super) fn apply_order(workspace: &mut Workspace, id: PanelId, descending: bo
 pub(super) struct State {
     pub orders: Rc<RefCell<HashMap<PanelId, (u8, bool)>>>,
     pending: HashMap<PanelId, Pending>,
+    workers: HashMap<PanelId, Worker>,
     observed: HashMap<PanelId, Arc<HashMap<ShellIdentity, luciddesk_core::DesktopItem>>>,
     checked_revision: Option<u64>,
 }
 struct Pending {
     before: Arc<HashMap<ShellIdentity, luciddesk_core::DesktopItem>>,
-    cancelled: Arc<std::sync::atomic::AtomicBool>,
     panel: Panel,
-    receiver: mpsc::Receiver<Vec<Item>>,
     order: (u8, bool),
+    previous_order: Option<(u8, bool)>,
 }
 
-impl Drop for Pending {
+struct Worker {
+    cancelled: Arc<std::sync::atomic::AtomicBool>,
+    receiver: mpsc::Receiver<Vec<Item>>,
+}
+
+impl Drop for Worker {
     fn drop(&mut self) { self.cancelled.store(true, std::sync::atomic::Ordering::Relaxed); }
 }
 
 pub(super) fn next_order(previous: Option<(u8, bool)>, column: u8) -> (u8, bool) {
     (column, match previous {
         Some((old, descending)) if old == column => !descending,
-        _ => column == 2,
+        _ => matches!(columns::ORDER.get(usize::from(column)), Some(FolderColumn::Modified | FolderColumn::Size)),
     })
 }
 
@@ -88,14 +117,27 @@ pub(super) fn request(state: &mut PaneApp, id: PanelId, column: u8) -> Result<()
     let previous = state.sorting.pending.get(&id).map(|p| p.order)
         .or_else(|| state.sorting.orders.borrow().get(&id).copied());
     let order = next_order(previous, column);
+    if column == columns::index(FolderColumn::Name) {
+        cancel_pending(&mut state.sorting, id);
+        return sort_by_name(state, id, order);
+    }
     // Reuse a metadata request for repeated clicks; stale inventory is still
     // rejected by poll before any result is applied.
     if let Some(pending) = state.sorting.pending.get_mut(&id) {
         pending.order = order;
         pending.panel = state.workspace.panel(id).unwrap().clone();
+        state.sorting.orders.borrow_mut().insert(id, order);
         return Ok(());
     }
-    start(state, id, order)
+    let panel = panel.clone();
+    let before = observe(state, id);
+    state.sorting.pending.insert(id, Pending { before, panel, order, previous_order: previous });
+    if let Err(error) = start_worker(state, id) {
+        cancel_pending(&mut state.sorting, id);
+        return Err(error);
+    }
+    state.sorting.orders.borrow_mut().insert(id, order);
+    Ok(())
 }
 
 fn observe(state: &mut PaneApp, id: PanelId) -> Arc<HashMap<ShellIdentity, luciddesk_core::DesktopItem>> {
@@ -107,22 +149,27 @@ fn observe(state: &mut PaneApp, id: PanelId) -> Arc<HashMap<ShellIdentity, lucid
     items
 }
 
-fn start(state: &mut PaneApp, id: PanelId, order: (u8, bool)) -> Result<(), String> {
-    if order.0 == 0 {
-        let before = state.workspace.clone();
-        if apply(&mut state.workspace, id, order.1)? {
-            if let Err(error) = save_sort(state, id, &before) {
-                state.workspace = before;
-                return Err(error);
-            }
+fn sort_by_name(state: &mut PaneApp, id: PanelId, order: (u8, bool)) -> Result<(), String> {
+    let before = state.workspace.clone();
+    let folders = hybrid::folder_keys(state);
+    if apply_with_folders(&mut state.workspace, id, order.1, Some(&folders))? {
+        if let Err(error) = save_sort(state, id, &before) {
+            state.workspace = before;
+            return Err(error);
         }
-        state.sorting.orders.borrow_mut().insert(id, order);
-        observe(state, id);
+    }
+    state.sorting.orders.borrow_mut().insert(id, order);
+    observe(state, id);
+    Ok(())
+}
+
+fn start_worker(state: &mut PaneApp, id: PanelId) -> Result<(), String> {
+    // A cancelled request can still be blocked inside Shell or filesystem IO.
+    // Keep its slot until it exits, with only the newest request waiting.
+    if state.sorting.workers.contains_key(&id) {
         return Ok(());
     }
-    let panel = state.workspace.panel(id).ok_or("panel does not exist")?.clone();
-    let before = observe(state, id);
-    let inventory = Arc::clone(&before);
+    let inventory = Arc::clone(&state.sorting.pending[&id].before);
     let cancelled = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let cancel = Arc::clone(&cancelled);
     let wake = state.wake.clone();
@@ -132,23 +179,17 @@ fn start(state: &mut PaneApp, id: PanelId, order: (u8, bool)) -> Result<(), Stri
         .spawn(move || {
             let _exit = wake.on_drop();
             let sender = sender;
-            let _sta = luciddesk_shell::ShellApartment::initialize_sta().ok();
-            let Some(items) = read_items(&inventory, &cancel, file_details) else {
-                return;
+            let items = {
+                let _sta = luciddesk_shell::ShellApartment::initialize_sta().ok();
+                let mut types = TypeCache::default();
+                read_items(&inventory, &cancel, |identity| file_details_cached(identity, &mut types))
             };
-            let _ = sender.send(items);
+            if let Some(items) = items {
+                let _ = sender.send(items);
+            }
         })
         .map_err(|e| e.to_string())?;
-    state.sorting.pending.insert(
-        id,
-        Pending {
-            before,
-            panel,
-            receiver,
-            order,
-            cancelled,
-        },
-    );
+    state.sorting.workers.insert(id, Worker { receiver, cancelled });
     Ok(())
 }
 
@@ -167,8 +208,9 @@ fn read_items(inventory: &HashMap<ShellIdentity, luciddesk_core::DesktopItem>, c
 /// Called by refresh after a committed change, not on every runtime wake.
 pub(super) fn maintain(state: &mut PaneApp) {
     let revision = state.store.change_count();
-    if state.sorting.checked_revision == Some(revision) { return; }
-    state.sorting.checked_revision = Some(revision);
+    let pending_save = hybrid::workspace_save_pending(state);
+    if !pending_save && state.sorting.checked_revision == Some(revision) { return; }
+    state.sorting.checked_revision = (!pending_save).then_some(revision);
     let expired: Vec<_> = state.sorting.pending.iter().filter_map(|(&id, pending)|
         (!panel_matches(state.workspace.panel(id), &pending.panel) || !snapshot_matches(&state.workspace, id, &pending.before)).then_some(id)).collect();
     for id in expired { invalidate(&mut state.sorting, id); }
@@ -180,12 +222,12 @@ pub(super) fn maintain(state: &mut PaneApp) {
     });
 }
 
-// Locking window geometry does not invalidate an in-flight content sort.
+// Geometry, collapse, lock, title and theme updates do not invalidate an in-flight content sort.
 fn panel_matches(current: Option<&Panel>, original: &Panel) -> bool {
     current.is_some_and(|panel| {
-        let mut normalized = panel.clone();
-        normalized.set_locked(original.locked());
-        &normalized == original
+        panel.supports_tabs()
+            && panel.fixed_grid() == original.fixed_grid()
+            && panel.free_layout() == original.free_layout()
     })
 }
 
@@ -195,8 +237,26 @@ fn snapshot_matches(workspace: &Workspace, id: PanelId, snapshot: &HashMap<Shell
         .all(|item| { count += 1; snapshot.get(item.identity()) == Some(item) }) && count == snapshot.len()
 }
 
+fn restore_order(state: &State, id: PanelId, order: Option<(u8, bool)>) {
+    let mut orders = state.orders.borrow_mut();
+    if let Some(order) = order {
+        orders.insert(id, order);
+    } else {
+        orders.remove(&id);
+    }
+}
+
+fn cancel_pending(state: &mut State, id: PanelId) {
+    if let Some(pending) = state.pending.remove(&id) {
+        restore_order(state, id, pending.previous_order);
+        if let Some(worker) = state.workers.get(&id) {
+            worker.cancelled.store(true, std::sync::atomic::Ordering::Relaxed);
+        }
+    }
+}
+
 fn invalidate(state: &mut State, id: PanelId) {
-    state.pending.remove(&id);
+    cancel_pending(state, id);
     state.orders.borrow_mut().remove(&id);
     state.observed.remove(&id);
 }
@@ -233,45 +293,103 @@ fn save_sort(state: &mut PaneApp, id: PanelId, before: &Workspace) -> Result<(),
     Ok(())
 }
 
-pub(super) fn file_details(identity: &ShellIdentity) -> ItemDetails {
-    let ShellIdentity::FileSystem { path, .. } = identity else { return ItemDetails::default(); };
-    let Ok(metadata) = std::fs::symlink_metadata(path) else { return ItemDetails::default(); };
-    let mut details = ItemDetails {
-        folder: metadata.is_dir(), modified_time: metadata.modified().ok(),
-        size: (!metadata.is_dir()).then_some(metadata.len()), ..Default::default()
-    };
-    // Ask for the file's own registered type; never resolve shortcut targets.
-    use windows_sys::Win32::{Storage::FileSystem::*, UI::Shell::*};
+#[derive(Default)]
+pub(super) struct TypeCache {
+    by_extension: HashMap<Option<Vec<u16>>, String>,
+}
+
+impl TypeCache {
+    pub(super) fn file_type(&mut self, path: &Path) -> String {
+        use std::os::windows::ffi::OsStrExt;
+        let key = path.extension().map(|ext| {
+            ext.encode_wide()
+                .map(|c| if c < 128 { u16::from((c as u8).to_ascii_lowercase()) } else { c })
+                .collect::<Vec<_>>()
+        });
+        if let Some(cached) = self.by_extension.get(&key) {
+            return cached.clone();
+        }
+        let kind = query_file_type(path);
+        self.by_extension.insert(key, kind.clone());
+        kind
+    }
+}
+
+/// Ask for the file's own registered type via attributes; never touches disk or resolves shortcuts.
+fn query_file_type(path: &Path) -> String {
     use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::{Storage::FileSystem::FILE_ATTRIBUTE_NORMAL, UI::Shell::*};
     let wide: Vec<_> = path.as_os_str().encode_wide().chain(Some(0)).collect();
     let mut info = SHFILEINFOW::default();
-    let attributes = if details.folder { FILE_ATTRIBUTE_DIRECTORY } else { FILE_ATTRIBUTE_NORMAL };
-    if unsafe { SHGetFileInfoW(wide.as_ptr(), attributes, &raw mut info, size_of::<SHFILEINFOW>() as u32,
-        SHGFI_TYPENAME | SHGFI_USEFILEATTRIBUTES) } != 0 {
+    if unsafe {
+        SHGetFileInfoW(
+            wide.as_ptr(),
+            FILE_ATTRIBUTE_NORMAL,
+            &raw mut info,
+            size_of::<SHFILEINFOW>() as u32,
+            SHGFI_TYPENAME | SHGFI_USEFILEATTRIBUTES,
+        )
+    } != 0
+    {
         let end = info.szTypeName.iter().position(|c| *c == 0).unwrap_or(info.szTypeName.len());
-        details.kind = String::from_utf16_lossy(&info.szTypeName[..end]);
+        String::from_utf16_lossy(&info.szTypeName[..end])
+    } else {
+        String::new()
     }
-    details
+}
+
+pub(super) fn file_details_cached(identity: &ShellIdentity, types: &mut TypeCache) -> ItemDetails {
+    let ShellIdentity::FileSystem { path, .. } = identity else { return ItemDetails::default(); };
+    let Ok(metadata) = std::fs::symlink_metadata(path) else { return ItemDetails::default(); };
+    let folder = metadata.is_dir();
+    ItemDetails {
+        folder,
+        modified_time: metadata.modified().ok(),
+        size: (!folder).then_some(metadata.len()),
+        // Folder sorting ignores `kind`, so skip the Shell registry lookup for directories.
+        kind: if folder { String::new() } else { types.file_type(path) },
+        ..Default::default()
+    }
+}
+
+#[cfg(test)]
+pub(super) fn file_details(identity: &ShellIdentity) -> ItemDetails {
+    file_details_cached(identity, &mut TypeCache::default())
 }
 
 pub(super) fn poll(state: &mut PaneApp) {
-    let ready: Vec<_> = state.sorting.pending.iter().filter_map(|(&id, pending)| {
-        match pending.receiver.try_recv() {
+    let ready: Vec<_> = state.sorting.workers.iter().filter_map(|(&id, worker)| {
+        match worker.receiver.try_recv() {
             Ok(items) => Some((id, Some(items))),
             Err(mpsc::TryRecvError::Disconnected) => Some((id, None)),
             Err(mpsc::TryRecvError::Empty) => None,
         }
     }).collect();
     for (id, items) in ready {
+        let worker = state.sorting.workers.remove(&id).unwrap();
+        let Some(pending) = state.sorting.pending.get(&id) else { continue; };
+        if !panel_matches(state.workspace.panel(id), &pending.panel)
+            || !snapshot_matches(&state.workspace, id, &pending.before)
+        {
+            invalidate(&mut state.sorting, id);
+            continue;
+        }
+        if worker.cancelled.load(std::sync::atomic::Ordering::Relaxed) {
+            if let Err(error) = start_worker(state, id) {
+                cancel_pending(&mut state.sorting, id);
+                report_error(error);
+            }
+            continue;
+        }
         let pending = state.sorting.pending.remove(&id).unwrap();
-        let Some(mut items) = items else { invalidate(&mut state.sorting, id); continue; };
-        if !panel_matches(state.workspace.panel(id), &pending.panel) { invalidate(&mut state.sorting, id); continue; }
-        if !snapshot_matches(&state.workspace, id, &pending.before) { invalidate(&mut state.sorting, id); continue; }
+        let Some(mut items) = items else {
+            restore_order(&state.sorting, id, pending.previous_order);
+            continue;
+        };
         folder::sort_items(&mut items, pending.order);
         let ranks = items.iter().enumerate().map(|(i, item)| (item.identity.persistent_key(), i)).collect();
         let previous = state.workspace.clone();
-        let applied = if pending.order.0 == 0 { apply(&mut state.workspace, id, pending.order.1) }
-            else { apply_order(&mut state.workspace, id, false, Some(&ranks)) };
+        let applied = apply_order(&mut state.workspace, id, false, Some(&ranks), None);
         let result = applied.and_then(|changed| {
             if changed {
                 save_sort(state, id, &previous)?;
@@ -280,10 +398,15 @@ pub(super) fn poll(state: &mut PaneApp) {
         });
         if let Err(error) = result {
             state.workspace = previous;
-            luciddesk_diagnostics::log(luciddesk_diagnostics::Level::Error, "pane.sort", &error);
-            window::defer_action(move || window::error(&error));
+            restore_order(&state.sorting, id, pending.previous_order);
+            report_error(error);
         } else { state.sorting.orders.borrow_mut().insert(id, pending.order); observe(state, id); }
     }
+}
+
+fn report_error(error: String) {
+    luciddesk_diagnostics::log(luciddesk_diagnostics::Level::Error, "pane.sort", &error);
+    window::defer_action(move || window::error(&error));
 }
 
 #[cfg(test)]
@@ -299,6 +422,21 @@ mod tests {
     }
     fn names(state: &PaneApp) -> Vec<String> {
         ordered_desktop_items(&state.workspace, PanelId::new(1)).iter().map(|i| i.display_name().to_owned()).collect()
+    }
+    fn pending_worker(
+        state: &mut PaneApp,
+        id: PanelId,
+        order: (u8, bool),
+    ) -> (mpsc::Sender<Vec<Item>>, Arc<std::sync::atomic::AtomicBool>) {
+        let before = observe(state, id);
+        let previous_order = state.sorting.orders.borrow_mut().insert(id, order);
+        let cancelled = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let (sender, receiver) = mpsc::channel();
+        state.sorting.pending.insert(id, Pending {
+            before, panel: state.workspace.panel(id).unwrap().clone(), order, previous_order,
+        });
+        state.sorting.workers.insert(id, Worker { receiver, cancelled: Arc::clone(&cancelled) });
+        (sender, cancelled)
     }
     #[test]
     fn cancellation_stops_before_reading_another_file() {
@@ -342,32 +480,64 @@ mod tests {
 
     #[test]
     fn committed_change_cancels_pending_work_without_waiting_for_a_result() {
-        for change_panel in [false, true] {
+        for change_layout in [false, true] {
             let mut state = super::super::tests::test_state();
             let id = PanelId::new(1);
-            let before = observe(&mut state, id);
-            let cancel = Arc::new(std::sync::atomic::AtomicBool::new(false));
-            let (sender, receiver) = mpsc::channel();
-            state.sorting.orders.borrow_mut().insert(id, (3, false));
-            state.sorting.pending.insert(id, Pending { before, panel: state.workspace.panel(id).unwrap().clone(),
-                receiver, order: (3, false), cancelled: Arc::clone(&cancel) });
+            let (sender, cancel) = pending_worker(&mut state, id, (3, true));
             maintain(&mut state);
             assert!(!cancel.load(std::sync::atomic::Ordering::Relaxed));
-            if change_panel { state.workspace.panel_mut(id).unwrap().set_title("Changed"); }
+            // Cosmetic panel changes must not cancel an in-flight sort.
+            {
+                let panel = state.workspace.panel_mut(id).unwrap();
+                panel.set_title("Renamed");
+                panel.set_collapsed(true);
+                panel.set_locked(true);
+            }
+            save(&mut state).unwrap();
+            maintain(&mut state);
+            assert!(!cancel.load(std::sync::atomic::Ordering::Relaxed));
+            assert!(state.sorting.pending.contains_key(&id));
+            if change_layout { state.workspace.panel_mut(id).unwrap().set_fixed_grid(true); }
             else { state.workspace.desktop_items_mut()[0].set_display_name("Changed"); }
             save(&mut state).unwrap();
             let writes = state.store.change_count();
             let items = state.workspace.desktop_items().to_vec();
             maintain(&mut state);
             assert!(cancel.load(std::sync::atomic::Ordering::Relaxed));
-            assert!(sender.send(Vec::new()).is_err(), "stale result channel must be released");
             assert!(state.sorting.pending.is_empty());
             assert!(state.sorting.observed.is_empty());
             assert!(state.sorting.orders.borrow().is_empty());
+            assert!(state.sorting.workers.contains_key(&id));
+            sender.send(Vec::new()).unwrap();
+            drop(sender);
             poll(&mut state);
+            assert!(state.sorting.workers.is_empty());
             assert_eq!(state.store.change_count(), writes);
             assert_eq!(state.workspace.desktop_items(), items);
         }
+    }
+
+    #[test]
+    fn name_sort_cancels_pending_metadata_worker_and_groups_folders() {
+        let mut state = super::super::tests::test_state();
+        let id = PanelId::new(1);
+        let (_sender, cancel) = pending_worker(&mut state, id, (3, true));
+        request(&mut state, id, 0).unwrap();
+        assert!(cancel.load(std::sync::atomic::Ordering::Relaxed));
+        assert!(state.sorting.pending.is_empty());
+        assert_eq!(state.sorting.orders.borrow().get(&id), Some(&(0, false)));
+
+        let folder_key = state.workspace.desktop_items()
+            .iter()
+            .find(|item| item.display_name() == "C")
+            .unwrap()
+            .identity()
+            .persistent_key();
+        let folders = HashSet::from([folder_key]);
+        apply_with_folders(&mut state.workspace, id, false, Some(&folders)).unwrap();
+        assert_eq!(names(&state), ["C", "A", "B"]);
+        apply_with_folders(&mut state.workspace, id, true, Some(&folders)).unwrap();
+        assert_eq!(names(&state), ["B", "A", "C"]);
     }
 
     #[test]
@@ -389,9 +559,7 @@ mod tests {
         let mut state = super::super::tests::test_state();
         let id = PanelId::new(1);
         request(&mut state, id, 0).unwrap();
-        let (sender, receiver) = mpsc::channel();
-        let before = observe(&mut state, id);
-        state.sorting.pending.insert(id, Pending { before, panel: state.workspace.panel(id).unwrap().clone(), receiver, order: (3, false), cancelled: Arc::new(std::sync::atomic::AtomicBool::new(false)) });
+        let (sender, _) = pending_worker(&mut state, id, (3, false));
         state.workspace.desktop_items_mut()[0].set_display_name("Renamed during sorting");
         sender.send(Vec::new()).unwrap();
         poll(&mut state);
@@ -407,6 +575,46 @@ mod tests {
         state.store.save_workspace(&state.workspace).unwrap();
         super::super::refresh_views(&mut state);
         assert!(!state.sorting.orders.borrow().contains_key(&id));
+    }
+
+    #[test]
+    fn cancelled_worker_keeps_its_slot_and_only_the_latest_sort_waits() {
+        let mut state = super::super::tests::test_state();
+        let id = PanelId::new(1);
+        let (blocked, cancel) = pending_worker(&mut state, id, (3, true));
+        for column in [3, 1, 2] {
+            request(&mut state, id, 0).unwrap();
+            request(&mut state, id, column).unwrap();
+            poll(&mut state);
+            assert_eq!(state.sorting.workers.len(), 1);
+            assert!(Arc::ptr_eq(&state.sorting.workers[&id].cancelled, &cancel));
+            assert_eq!(state.sorting.pending[&id].order.0, column);
+        }
+        drop(blocked);
+        poll(&mut state);
+        assert!(!Arc::ptr_eq(&state.sorting.workers[&id].cancelled, &cancel));
+        finish(&mut state);
+        assert_eq!(state.sorting.orders.borrow().get(&id), Some(&(2, true)));
+    }
+
+    #[test]
+    fn failed_name_save_restores_applied_order_after_cancelling_metadata() {
+        let mut state = super::super::tests::test_state();
+        let id = PanelId::new(1);
+        request(&mut state, id, 0).unwrap();
+        request(&mut state, id, 0).unwrap();
+        let original = names(&state);
+        assert_eq!(original, ["C", "B", "A"]);
+        let (blocked, _) = pending_worker(&mut state, id, (3, true));
+        // A panel ID outside SQLite's integer range forces a real save error.
+        state.workspace.add_panel(Panel::new(PanelId::new(u64::MAX), "Invalid", RectDip::default())).unwrap();
+        assert!(request(&mut state, id, 0).is_err());
+        assert_eq!(names(&state), original);
+        assert_eq!(state.sorting.orders.borrow().get(&id), Some(&(0, true)));
+        assert!(state.sorting.pending.is_empty());
+        drop(blocked);
+        poll(&mut state);
+        assert!(state.sorting.workers.is_empty());
     }
 
     #[test]
@@ -438,10 +646,11 @@ mod tests {
     #[test]
     fn clicks_toggle_only_the_same_field_and_remain_one_shot() {
         for column in 0..4 {
-            assert_eq!(next_order(None, column), (column, column == 2));
+            let default_desc = matches!(column, 2 | 3);
+            assert_eq!(next_order(None, column), (column, default_desc));
             assert_eq!(next_order(Some((column, false)), column), (column, true));
             assert_eq!(next_order(Some((column, true)), column), (column, false));
-            assert_eq!(next_order(Some(((column + 1) % 4, true)), column), (column, column == 2));
+            assert_eq!(next_order(Some(((column + 1) % 4, true)), column), (column, default_desc));
         }
         let mut state = super::super::tests::test_state();
         let id = PanelId::new(1);
@@ -467,18 +676,25 @@ mod tests {
             item.set_placement(DesktopPlacement::Pane { pane_id: id, position: GridPosition::new(index as u32, 0) });
             items.push(item);
         }
+        let dir_path = root.path().join("Folder");
+        std::fs::create_dir(&dir_path).unwrap();
+        let dir_details = file_details(&ShellIdentity::FileSystem { path: dir_path, volume_id: None, file_id: None });
+        assert!(dir_details.folder && dir_details.kind.is_empty() && dir_details.size.is_none());
+
         state.workspace.reconcile_desktop_items(items);
         request(&mut state, id, 3).unwrap();
-        finish(&mut state);
-        assert_eq!(names(&state), ["Small.txt", "Medium.txt", "Large.lnk"]);
-        request(&mut state, id, 3).unwrap();
+        assert_eq!(state.sorting.orders.borrow().get(&id), Some(&(3, true)));
         finish(&mut state);
         assert_eq!(names(&state), ["Large.lnk", "Medium.txt", "Small.txt"]);
+        request(&mut state, id, 3).unwrap();
+        assert_eq!(state.sorting.orders.borrow().get(&id), Some(&(3, false)));
+        finish(&mut state);
+        assert_eq!(names(&state), ["Small.txt", "Medium.txt", "Large.lnk"]);
         std::fs::write(root.path().join("Small.txt"), vec![0; 200]).unwrap();
         let writes = state.store.change_count();
         for _ in 0..20 { maintain(&mut state); poll(&mut state); }
         assert_eq!(state.store.change_count(), writes);
-        assert_eq!(names(&state), ["Large.lnk", "Medium.txt", "Small.txt"]);
+        assert_eq!(names(&state), ["Small.txt", "Medium.txt", "Large.lnk"]);
         request(&mut state, id, 2).unwrap();
         state.workspace.panel_mut(id).unwrap().set_locked(true);
         finish(&mut state);
