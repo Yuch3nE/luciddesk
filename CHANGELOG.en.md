@@ -2,39 +2,44 @@
 
 [简体中文](CHANGELOG.md) · English
 
-Current version is **0.29.0**. Features, improvements, and fixes are grouped by release.
+Current version is **0.29.1**. Features, improvements, and fixes are grouped by release.
 
 Exit the app before upgrading a portable installation and keep its `data` folder. See the [portable guide](docs/portable.md) (Chinese).
 
-## 0.29.0 · 2026-12-03
+## 0.29.1 · 2026-12-04
 
-This release speeds up cold startup and desktop connection, refreshes the tray menu, context menus, and Settings layout, improves Windows 10 animations and visual consistency, and strengthens cross-edition startup switching and backup validation.
+This release brings together all improvements since **0.28.9**: faster startup and desktop loading, accurate drop placement when dragging icons back to the desktop, folder panels that follow Windows File Explorer's display settings, and polished tray menus, context menus, Settings pages, and Windows 10 animations.
 
-### Startup and performance
+### Desktop drag, drop, and sorting
 
-- Speed up cold startup and desktop connection: collect the desktop icon inventory asynchronously (with hot-reload fixes), cut redundant workspace reads and layout writes during startup, enable SQLite WAL mode, and skip redundant schema checks.
-- Pre-warm managed desktop icons with incremental handoff, fixing icon flicker when dragging desktop icons into a panel.
-- Defer restoration of the optional System Monitor plugin and clean up monitor subprocesses reliably to avoid startup stalls and orphaned processes.
+- **Drop icons back right where you release them:** When Windows auto-arrange is off, dragging one or more icons from a panel back to the desktop places them where you drop them—keeping their relative layout while avoiding existing icons and screen edges. Batch releases respond faster, and previewing the desktop or exiting preserves your newly placed icons while returning still-grouped items to their free original spots.
+- **More natural desktop panel sorting:** Sorting by name now lists folders ahead of files, matching File Explorer, and sorting by **Modified** or **Size** starts in descending order (newest or largest first). Resizing, collapsing, locking, or renaming a panel no longer interrupts an in-progress sort.
+- **Smoother dragging into panels:** Fixed brief icon flicker when dragging desktop icons into a panel.
+
+### Folder panels
+
+- **Follow Windows File Explorer visibility settings:** Folder panels now stay in sync with File Explorer in real time for hidden items, protected system files, and hiding extensions for known file types. Hidden items appear dimmed for easy recognition, and renaming files while extensions are hidden safely preserves their original extension.
+- **Faster browsing in large folders:** Improved background directory scanning, sorting, and file-type loading so folders with many files open and scroll more smoothly.
+- **Consistent list column order:** Aligned folder list columns across the interface and CLI to **Name / Type / Modified / Size**, fixing the swapped middle columns previously returned by CLI queries.
 
 ### Tray, menus, and Settings
 
-- Refresh the tray menu: show contextual entries when relevant (**Desktop disconnected · Reconnect**, **Show hidden panels**, and **Update available**), display the active show-panels shortcut alongside **Show panels**, streamline menu entries, and improve popup placement above the taskbar and overflow tray.
-- Unify popup menus across panels, tabs, search results, and System Monitor: flip above the pointer or button with work-area margins near screen edges, add a hover delay for submenus, support closing with `Esc` / `Left`, reserve check and sort-indicator columns to prevent width shifts, and add **Close panel** to the System Monitor panel menu.
-- Prevent duplicate **Open file location** entries and extra separators in desktop panel file context menus for `.lnk` shortcuts or when Windows Shell already provides the item.
-- Reorganize Settings navigation and sections: rename the navigation group to **Files & organize**, group **Double-click to hide desktop** and the **Show panels** shortcut under **General → Desktop actions**, collect **New panel defaults** in **Panel layout**, show the enabled rule count and direct auto-organize toggle on the classification card, switch backup policy pickers to unified dropdowns with clearer reload feedback, and fix dropped deferred settings actions.
-- Simplify active tab styling to a clean background highlight without the bottom sliding indicator bar.
+- **Context-aware tray menu:** Shows **Desktop disconnected · Reconnect**, **Show hidden panels**, and **Update available** only when relevant, displays your active shortcut beside **Show panels**, and positions the menu cleanly above the taskbar and overflow tray.
+- **Unified, responsive context menus:** Aligned popup menus across panels, tabs, search results, and System Monitor—flipping cleanly with margins near screen edges, adding hover delay for submenus, supporting `Esc` and `←` to step back, and preventing menu width shifts. Added **Close panel** to System Monitor's menu and fixed duplicate **Open file location** entries on files and shortcuts.
+- **Faster access and clearer Settings layout:** Opening Settings from a panel now jumps straight to that panel's page (**Panel layout**, **Folder panels**, or **Everything search**). Renamed the navigation group to **Files & organize**, gathered desktop actions under **General → Desktop actions**, grouped **New panel defaults** in **Panel layout**, added an enabled-rule count and quick toggle to the automatic classification card, and unified backup pickers with clearer feedback.
+- **Cleaner active tabs:** Simplified the active tab indicator to a clean background highlight without the bottom sliding bar.
 
-### Rendering, borders, and Windows 10 animations
+### Startup speed, visuals, and Windows 10 animations
 
-- Improve first-frame presentation, rounded-corner masking, and anti-aliased custom borders across desktop panels, popup menus, Settings, the Organize now window, and dialogs—fixing exposed dialog corners, jagged edges, and frame stretching while resizing.
-- Restore smooth fade-in and fade-out animations on Windows 10 for menus, Settings, the Organize now window, and solid-fallback dialogs, and refine dialog backdrop compatibility and close transitions.
-- Keep custom rounded rendering active at runtime on Windows 10 (where system shadow corners are unavailable) without overwriting saved portable profiles for Windows 11.
+- **Faster cold startup and desktop connection:** Streamlined startup reads and writes, moved desktop icon loading into the background, and deferred the optional System Monitor plugin so panels are ready sooner and monitor processes exit cleanly.
+- **Crisper rounded corners and smooth resizing:** Refined first-frame presentation and rounded borders across panels, menus, Settings, Organize now, and dialogs—fixing exposed dialog corners, jagged edges, and brief frame stretching while resizing.
+- **Restored Windows 10 animations:** Brought back smooth fade-in and fade-out animations on Windows 10 for menus, Settings, Organize now, and dialogs, and kept rounded corners looking clean automatically without overwriting portable profiles saved on Windows 11.
 
-### Sign-in startup, backups, and reliability
+### Startup, backups, and automation
 
-- Improve sign-in startup switching across editions (installer, ZIP, portable, and MSIX): toggling **Start at sign-in** when another installation owns startup now presents a structured confirmation dialog comparing the current and target paths before switching.
-- Strengthen backup and restore validation: reject empty backups, validate embedded `config.toml`, standalone source files, reserved paths, and the 64 MiB limit consistently across preview, export, and restore with localized error messages, adjust the restore staging directory, and reset the automatic classification baseline after restoring a backup so existing icons are not immediately re-classified.
-- Normalize directory path separators and handle forward slashes properly in the MSI installer.
+- **Clearer sign-in startup switching across editions:** When toggling **Start at sign-in** would take over startup from another installation (installer, ZIP, portable, or MSIX), a confirmation dialog now compares the current and target paths before switching.
+- **Safer backups and restores:** Strengthened file checks across preview, export, and restore—blocking empty or invalid backups with clearer localized messages—and ensured existing desktop icons are not immediately re-classified after restoring a backup.
+- **CLI automation and MSI installer fixes:** Sort-only CLI plans now complete as soon as the panel updates without waiting on Explorer sync, with smoother handling for back-to-back sort previews; fixed MSI installation when the target directory path contains forward slashes.
 
 ## 0.28.9 · 2026-12-02
 

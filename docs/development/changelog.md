@@ -4,7 +4,14 @@
 
 按目标版本记录相对上一正式 Release 的最终改动；中间未发布版本不单独列为发行记录。已放弃的实验与排查过程通过 Git 历史查询。测试条目说明覆盖范围，不代表所有环境均已验证。
 
-## 0.29.0 · 2026-12-03
+## 0.29.1 · 2026-12-04
+
+### 桌面拖回落点、排序与文件夹同步
+
+- 拖回桌面落点恢复与批处理：`crates/luciddesk-storage` 批量事务写入移出项目；`app/src/pane/hybrid/mod.rs` 传递松手屏幕坐标与组内偏移并优先同步；`crates/luciddesk-explorer/src/filter/items.rs` 与 `wire.rs` 支持在关闭自动排列时按锚点与桌面间距寻找整组空位、矩形空位或边缘分散空位并避让已有图标与工作区边界，预览暂停与退出时保留已手动拖回图标的位置并将仍被收纳图标恢复到空闲原位；同步更新 `docs/development/hybrid-desktop.md`。
+- 文件夹面板同步资源管理器可见性与性能：`app/src/pane/folder/visibility.rs` 与 `display_name.rs` 通过注册表事件监听 `Explorer\Advanced`（`Hidden` / `ShowSuperHidden` / `HideFileExt`）与 `SHGetFileInfoW` 实时同步隐藏项、受保护系统文件及扩展名显示，渲染层以半透明样式区分隐藏项并保证隐藏扩展名时内联重命名保留原扩展名；`app/src/pane/folder/mod.rs` 将目录排序移至后台扫描线程并按 256 项分块异步加载文件类型。
+- 文件夹列定义与桌面面板排序：`app/src/pane/columns.rs` 统一 GUI 与 CLI 的列顺序 `[Name, Type, Modified, Size]`（修复 `folder.get` 中 `column_order` 中间两列反转），同步更新 `crates/luciddesk-api/protocol.schema.json`、`docs/cli.md` 与 `skills/luciddesk-control/references/folder-search.md`；`app/src/pane/sorting.rs` 支持名称排序时文件夹优先、修改日期/大小默认倒序、类型查询缓存及独立工作线程槽位管理，避免几何/折叠/锁定/标题/主题更新使在途排序失效。
+- CLI 排序元数据与纯排序回执：`app/src/pane/control/sort_metadata.rs` 区分并发工作线程上限（4）与已完成缓存上限（16）并在满额时回收已完成或断开的废弃预览任务；`app/src/pane/control/plans.rs` 将仅执行 `pane.sort` 的计划与 Explorer 同步解耦，面板刷新后直接返回 `presentation_status: applied`。
 
 ### 启动性能、存储与子进程管理
 
@@ -20,7 +27,7 @@
 ### 托盘、菜单、设置与 Shell 集成
 
 - 重构 `app/src/tray.rs` 菜单状态模型（`MenuState`）：按运行状态动态展示断连重连、恢复隐藏面板、可用更新版本和显示快捷键；`app/src/pane/menu.rs` 统一 `Anchor` 锚定定位（任务栏/溢出区/按钮/鼠标）、200ms 子菜单悬停计时器、键盘导航与勾选/排序列宽预留，并补充单元测试。
-- 优化 `app/src/pane/settings/`：重组通用页、面板布局（新建面板默认设置）与导航分组，将备份策略切换改为统一下拉控件，复用 `InterfaceMotion` 帧缓冲减少动画分配，并修复延迟派发设置动作在窗口切换时丢失的问题。
+- 优化 `app/src/pane/settings/`：按来源面板类型打开对应设置页（桌面面板 → 面板布局、文件夹面板 → 文件夹面板、搜索面板 → Everything 搜索、托盘 → 通用），重组通用页、面板布局（新建面板默认设置）与导航分组，将备份策略切换改为统一下拉控件，复用 `InterfaceMotion` 帧缓冲减少动画分配，并修复延迟派发设置动作在窗口切换时丢失的问题。
 - `crates/luciddesk-shell/src/file_command.rs` 检测 `.lnk` 快捷方式及 Shell 既有菜单项文本（规范化快捷键助记符后比对），避免重复注入「打开文件所在位置」及多余分隔线。
 - 移除普通面板标签页底部滑动指示条，同步精简渲染热路径与使用手册描述。
 

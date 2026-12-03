@@ -12,7 +12,7 @@
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-2EA44F?style=flat-square&labelColor=374151)](LICENSE)
 [![CI status](https://img.shields.io/github/actions/workflow/status/Yuch3nE/luciddesk/build.yml?style=flat-square&label=CI&labelColor=374151)](https://github.com/Yuch3nE/luciddesk/actions/workflows/build.yml)
-[![Version: 0.29.0](https://img.shields.io/badge/Version-0.29.0-8250DF?style=flat-square&labelColor=374151)](CHANGELOG.md)
+[![Version: 0.29.1](https://img.shields.io/badge/Version-0.29.1-8250DF?style=flat-square&labelColor=374151)](CHANGELOG.md)
 [![Windows: 10 / 11](https://img.shields.io/badge/Windows-10%20%2F%2011-0078D4?style=flat-square&labelColor=374151)](#系统与兼容性)
 [![Arch: x64](https://img.shields.io/badge/Arch-x64-64748B?style=flat-square&labelColor=374151)](docs/portable.md)
 
@@ -28,7 +28,7 @@ LucidDesk 是一款免费、开源的原生 Windows 桌面整理工具。你可�
 
 [开始使用](#开始使用) · [功能](#功能) · [界面截图](#界面截图) · [升级与备份](#升级与备份) · [常见问题](#常见问题)
 
-> **0.29.0** 显著提升冷启动与桌面连接速度，焕新托盘菜单、右键菜单与设置页布局，恢复 Windows 10 下的平滑动画并完善跨版本登录自启与备份校验。详见[更新记录](CHANGELOG.md#0290--2026-12-03)。
+> **0.29.1** 大幅加快启动与桌面加载速度，支持图标拖回桌面按松手位置落位，让文件夹面板同步资源管理器的隐藏项与扩展名设置，并焕新托盘菜单、右键菜单、设置页与 Windows 10 动画体验。详见[更新记录](CHANGELOG.md#0291--2026-12-04)。
 
 <a id="开始使用"></a>
 
@@ -60,7 +60,7 @@ LucidDesk 是一款免费、开源的原生 Windows 桌面整理工具。你可�
 | 自动分类与一键整理 | 按扩展名、关键字、正则表达式或图标类型自动归类新图标；内置规则模板，支持独立窗口预览「一键整理」并随时 **撤销上次整理** |
 | 图标排列与排序 | 支持 **自动排列图标**、**对齐到网格** 或自由摆放，可按文件名、修改时间、类型或大小排序 |
 | 多种面板视图 | 每个桌面面板与文件夹面板均可独立选择 **图标与名称**、**仅图标**（小 / 中 / 大）或 **列表** 视图 |
-| 文件夹面板 | 在桌面直接浏览常用文件夹与子目录，支持标题 **彩色文件夹图标** 与文件变更自动刷新 |
+| 文件夹面板 | 在桌面直接浏览常用文件夹与子目录，同步资源管理器隐藏项与扩展名设置，支持标题 **彩色文件夹图标** 与自动刷新 |
 | 搜索与空格预览 | 接入 Everything 快速检索本地文件，选中文件按空格即可预览 |
 | 外观与专注 | 自定义应用主题、窗口材质（纯色 / 亚克力 / Mica / Mica Alt）、圆角、字体、**标题加粗** 与 **边缘吸附**；支持 **收起面板**、**自动收起**、**锁定面板** 与 **始终置顶** |
 | 双击隐藏桌面 | 在 **设置 → 通用 → 桌面操作** 开启后，双击桌面空白处隐藏所有图标与面板，再次双击恢复 |
