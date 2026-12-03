@@ -88,71 +88,6 @@ struct TitleLayout {
     prepared: Option<(canvas::ColorLayout, f32)>,
 }
 
-#[derive(Default)]
-struct TabIndicatorSlide {
-    from: (f32, f32),
-    target: (f32, f32),
-    started: Option<std::time::Instant>,
-    initialized: bool,
-}
-
-impl TabIndicatorSlide {
-    const DURATION: std::time::Duration = std::time::Duration::from_millis(150);
-
-    fn reset(&mut self) {
-        self.initialized = false;
-        self.started = None;
-    }
-
-    fn sample(&self, now: std::time::Instant) -> ((f32, f32), bool) {
-        let Some(started) = self.started else {
-            return (self.target, false);
-        };
-        let elapsed = now.saturating_duration_since(started);
-        if elapsed >= Self::DURATION {
-            return (self.target, false);
-        }
-        let t = (elapsed.as_secs_f32() / Self::DURATION.as_secs_f32()).clamp(0.0, 1.0);
-        let inv = 1.0 - t;
-        let eased = 1.0 - inv * inv * inv;
-        let travel = self.target.0 - self.from.0;
-        let max_stretch = travel.abs().min(48.0) * 0.16;
-        let stretch = max_stretch * (eased * std::f32::consts::PI).sin();
-        // A retarget can start partway through a stretch. Preserve that width
-        // without letting the new stretch accumulate beyond one transition's limit.
-        let max_width = self.from.1.max(self.target.1 + max_stretch);
-        let width = (self.from.1 + (self.target.1 - self.from.1) * eased + stretch).min(max_width);
-        ((self.from.0 + travel * eased, width), true)
-    }
-
-    fn frame(
-        &mut self,
-        target: (f32, f32),
-        now: std::time::Instant,
-        animate: bool,
-    ) -> ((f32, f32), bool) {
-        if !self.initialized || !animate {
-            self.initialized = true;
-            self.from = target;
-            self.target = target;
-            self.started = None;
-            return (target, false);
-        }
-        let (current, playing) = self.sample(now);
-        if (self.target.0 - target.0).abs() > 0.25 || (self.target.1 - target.1).abs() > 0.25 {
-            self.from = current;
-            self.target = target;
-            self.started = Some(now);
-            (current, true)
-        } else {
-            if !playing {
-                self.started = None;
-            }
-            (current, playing)
-        }
-    }
-}
-
 pub struct Renderer {
     frame_cache: std::cell::RefCell<canvas::FrameCache>,
     monitor: Option<super::monitor::Drawing>,
@@ -189,7 +124,6 @@ pub struct Renderer {
     buttons: Highlights<usize>,
     columns: Highlights<usize>,
     tabs: Highlights<luciddesk_core::PanelId>,
-    tab_indicator: TabIndicatorSlide,
     items: Highlights<luciddesk_core::ShellIdentity>,
 }
 
@@ -444,7 +378,6 @@ impl Renderer {
             buttons: Highlights::default(),
             columns: Highlights::default(),
             tabs: Highlights::default(),
-            tab_indicator: TabIndicatorSlide::default(),
             items: Highlights::default(),
             monitor: None,
             family: family.clone(),
@@ -1042,7 +975,6 @@ impl Renderer {
                 let editing_tab = model
                     .title_editing
                     .map(|editing| (editing.target.unwrap_or(model.active_tab), editing.invalid));
-                let mut active_indicator: Option<(f32, f32, f32)> = None;
                 for &(id, bounds) in &visible_tabs {
                     if let Some((target_id, invalid)) = editing_tab
                         && id == target_id
@@ -1077,18 +1009,6 @@ impl Renderer {
                         )))?;
                         target.fill_rounded_rect(&shape, &*fill);
                     }
-                    if active {
-                        let indicator_w = (bounds.width * 0.36)
-                            .clamp(12.0, 24.0)
-                            .min((bounds.width - 8.0).max(0.0));
-                        if indicator_w >= 6.0 {
-                            active_indicator = Some((
-                                bounds.x + bounds.width * 0.5,
-                                indicator_w,
-                                rect.bottom - 3.0,
-                            ));
-                        }
-                    }
                     let text = model
                         .tabs
                         .iter()
@@ -1116,25 +1036,6 @@ impl Renderer {
                         ),
                         tab_brush.as_deref().unwrap_or(white),
                     )?;
-                }
-                if let Some((cx, target_w, bottom_y)) = active_indicator {
-                    let ((cur_cx, cur_w), sliding) = self.tab_indicator.frame((cx, target_w), now, animate);
-                    playing |= sliding;
-                    let indicator = canvas_result(target.cached_solid_brush(ColorF::new(
-                        ink, ink, ink, 0.65,
-                    )))?;
-                    let ix = ((cur_cx - cur_w * 0.5) * scale).round() / scale;
-                    let iy = (bottom_y * scale).round() / scale;
-                    target.fill_rounded_rect(
-                        &RoundedRect {
-                            rect: Rect::from_xywh(ix, iy, cur_w, 2.0),
-                            radius_x: 1.0,
-                            radius_y: 1.0,
-                        },
-                        &*indicator,
-                    );
-                } else {
-                    self.tab_indicator.reset();
                 }
                 if !visible_tabs.is_empty() {
                     let (overflow_left, overflow_right) = super::tabs::overflow(model, w);

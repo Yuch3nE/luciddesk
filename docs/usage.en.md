@@ -74,7 +74,7 @@ Under **Settings → Panel layout → Tab alignment**, choose **Fill** (default)
 
 > Only desktop panels support tabs; folder and search panels cannot merge. Closing a tab does not delete files, and closing the window closes all tabs inside it.
 
-Selected tabs use a borderless highlight with a sliding active indicator: solid backdrops adapt contrast to the chosen background color, while other materials follow the light or dark theme. The default light solid color is `#E9EDF2` (`#202020` in dark mode, `85%` opacity by default); upgrades preserve saved custom colors.
+Selected tabs use a background highlight. With a solid backdrop, the highlight adapts to the background color for contrast. With other materials, it follows the light or dark theme. The default light solid color is `#E9EDF2` (`#202020` in dark mode, `85%` opacity by default). Upgrades preserve saved custom colors.
 
 ## Folder panels
 
