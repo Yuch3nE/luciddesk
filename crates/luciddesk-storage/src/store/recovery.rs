@@ -24,7 +24,7 @@ fn copy_restored_database(source: &Connection, target: &mut Connection) -> Resul
     let directory = target
         .path()
         .and_then(|path| Path::new(path).parent())
-        .ok_or_else(|| StoreError::InvalidData("无法确定工作区数据库目录。".into()))?;
+        .ok_or_else(|| StoreError::InvalidData("workspace database directory unavailable".into()))?;
     let staging = tempfile::NamedTempFile::new_in(directory)
         .map_err(|e| StoreError::InvalidData(e.to_string()))?;
     let mut resized = Connection::open(staging.path())?;
@@ -231,6 +231,18 @@ mod tests {
     }
 
     #[test]
+    fn missing_embedded_config_is_reported_consistently_in_preview_and_restore() {
+        let dir = tempfile::tempdir().unwrap();
+        let backup = dir.path().join("without-config.db");
+        WorkspaceStore::open_in_memory().unwrap().export_backup(&backup).unwrap();
+        let mut live = WorkspaceStore::open(&dir.path().join("workspace.db")).unwrap();
+        live.save_preference("sentinel", "keep").unwrap();
+        assert!(matches!(WorkspaceStore::inspect_backup(&backup), Err(StoreError::MissingBackupConfig)));
+        assert!(matches!(live.restore_backup(&backup), Err(StoreError::MissingBackupConfig)));
+        assert_eq!(live.preference("sentinel").unwrap().as_deref(), Some("keep"));
+    }
+
+    #[test]
     fn backups_without_workspace_tables_are_rejected() {
         let dir = tempfile::tempdir().unwrap();
         let mut live = WorkspaceStore::open_in_memory().unwrap();
@@ -333,16 +345,16 @@ impl WorkspaceStore {
 
     /// Validates a portable backup without modifying the live store.
     pub fn inspect_backup(path: &Path) -> Result<usize, StoreError> {
-        let source = Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
-        let config: String = source.query_row(
-            "SELECT value FROM metadata WHERE key='backup_config'",
-            [],
-            |r| r.get(0),
-        )?;
+        let (_, workspace) = Self::validate_backup(path)?;
+        Ok(workspace.panels().len())
+    }
+
+    /// Validates a portable backup and returns its isolated store and workspace for preview.
+    pub fn validate_backup(path: &Path) -> Result<(Self, Workspace), StoreError> {
+        let (validated, workspace) = Self::validate_backup_database(path)?;
+        let config = validated.backup_config()?;
         config::ConfigFile::parse(path.with_extension("toml"), config)?;
-        let mut scratch = Self::open_in_memory()?;
-        scratch.restore_backup(path)?;
-        Ok(scratch.load_workspace()?.panels().len())
+        Ok((validated, workspace))
     }
 
     /// Atomically replaces an explicitly approved export destination.
@@ -410,10 +422,11 @@ impl WorkspaceStore {
         Ok(())
     }
 
-    /// Validates a backup in isolation before replacing the live database atomically.
-    /// # Errors
-    /// Invalid databases, unsupported schemas and failed restores leave the live data intact.
-    pub fn restore_backup(&mut self, path: &Path) -> Result<(), StoreError> {
+    fn backup_config(&self) -> Result<String, StoreError> {
+        self.preference("backup_config")?.ok_or(StoreError::MissingBackupConfig)
+    }
+
+    fn validate_backup_database(path: &Path) -> Result<(Self, Workspace), StoreError> {
         let source = Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
         let integrity: String = source.query_row("PRAGMA integrity_check", [], |r| r.get(0))?;
         if integrity != "ok" {
@@ -427,17 +440,7 @@ impl WorkspaceStore {
             }
         }
         let validated = Self::from_connection(copy, SchemaCheck::Full)?;
-        let restored_config = if let Some(config) = &self.config {
-            let config = config.borrow();
-            config.check_disk()?;
-            let source = validated.preference("backup_config")?.ok_or_else(|| {
-                StoreError::InvalidData("备份缺少 config.toml，不能恢复全局设置。".into())
-            })?;
-            Some(config::ConfigFile::parse(config.path.clone(), source)?)
-        } else {
-            None
-        };
-        validated.load_workspace()?;
+        let workspace = validated.load_workspace()?;
         for table in ["panel_folder_settings", "monitor_layouts"] {
             let cascades: i64 = validated.connection.query_row(
                 "SELECT count(*) FROM pragma_foreign_key_list(?1) WHERE \"table\"='panels' AND on_delete='CASCADE'",
@@ -464,6 +467,21 @@ impl WorkspaceStore {
         if violations != 0 {
             return Err(StoreError::InvalidData("invalid backup references".into()));
         }
+        Ok((validated, workspace))
+    }
+
+    /// Validates a backup in isolation before replacing the live database atomically.
+    /// # Errors
+    /// Invalid databases, unsupported schemas and failed restores leave the live data intact.
+    pub fn restore_backup(&mut self, path: &Path) -> Result<(), StoreError> {
+        let (validated, _) = Self::validate_backup_database(path)?;
+        let restored_config = if let Some(config) = &self.config {
+            let config = config.borrow();
+            config.check_disk()?;
+            Some(config::ConfigFile::parse(config.path.clone(), validated.backup_config()?)?)
+        } else {
+            None
+        };
         let mut rollback = Connection::open_in_memory()?;
         copy_database(&self.connection, &mut rollback)?;
         // The pending document is committed with the DB and replayed after an interrupted restore.

@@ -733,6 +733,7 @@ fn managed_identities(s: &PaneApp) -> Vec<ShellIdentity> {
 // Apply the captured inventory without another synchronous Shell enumeration.
 fn reconcile_inventory(s: &mut PaneApp) -> Result<(), String> {
     update_inventory(s);
+    // The first inventory after a restore applies the reloaded rules before publishing membership.
     classification::apply(s)?;
     if let Some(prewarm) = s.runtime.as_mut().and_then(|runtime| runtime.icon_prewarm.take()) {
         prewarm.apply(s);

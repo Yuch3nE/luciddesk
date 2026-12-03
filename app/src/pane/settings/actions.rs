@@ -11,6 +11,7 @@ pub(super) struct Context<'a> {
     pub dark: bool,
     pub scale: f32,
     pub backup_view: &'a recovery::View,
+    pub reload_succeeded: &'a Rc<std::cell::Cell<bool>>,
     pub font_search: windows_sys::Win32::Foundation::HWND,
     pub all_fonts: &'a [String],
 
@@ -18,6 +19,7 @@ pub(super) struct Context<'a> {
     pub selected_plugin: &'a mut Option<String>,
     pub focus: &'a mut Option<usize>,
     pub hover: &'a mut Option<usize>,
+    pub backup_policy: &'a mut recovery::Policy,
     pub backup_offset: &'a mut usize,
     pub scroll_offset: &'a mut f32,
     pub folder_entry_mode: &'a mut folder::EntryMode,
@@ -82,7 +84,17 @@ pub(super) fn execute(context: Context<'_>, action: &Action, bounds: Option<Rect
         Action::BackupStatus => {
             let message = backup_view.status.clone();
             window::defer_action(move || {
-                crate::error_report::show(hwnd as isize, "settings.plugin", crate::i18n::text("ui-view-details"), &message, luciddesk_window::MessageKind::Information);
+                crate::error_report::show(hwnd as isize, "settings.backup", crate::i18n::text("ui-view-details"), &message.render(), luciddesk_window::MessageKind::Information);
+            });
+        }
+        Action::Change(Event::ReloadConfig) => {
+            context.reload_succeeded.set(false);
+            let feedback = Rc::downgrade(context.reload_succeeded);
+            recovery::request_with_success(state, &Event::ReloadConfig, move || {
+                if let Some(feedback) = feedback.upgrade() {
+                    feedback.set(true);
+                    unsafe { InvalidateRect(hwnd, std::ptr::null(), 0); }
+                }
             });
         }
         Action::BackupAdvanced => {
@@ -101,57 +113,15 @@ pub(super) fn execute(context: Context<'_>, action: &Action, bounds: Option<Rect
             *context.scroll_offset = 0.0;
             *context.focus = None;
         }
-        Action::BackupPolicy(kind) => {
-            let state = Rc::clone(&state);
-            let kind = *kind;
-            let Some(bounds) = bounds else { return false; };
-            window::defer_action(move || {
-                let loaded = recovery::Policy::load(&state.borrow().store);
-                let mut policy = match loaded {
-                    Ok(policy) => policy,
-                    Err(error) => {
-                        window::error_for(hwnd, &error);
-                        return;
-                    }
-                };
-                if kind == 0 {
-                    policy.enabled = !policy.enabled;
-                } else {
-                    let options: &[(u64, &'static str)] = if kind == 1 {
-                        &[
-                            (5, crate::i18n::text("ui-5-minutes")),
-                            (15, crate::i18n::text("ui-15-minutes")),
-                            (30, crate::i18n::text("ui-30-minutes")),
-                            (60, crate::i18n::text("ui-60-minutes")),
-                        ]
-                    } else {
-                        &[
-                            (10, crate::i18n::text("ui-last-10")),
-                            (20, crate::i18n::text("ui-last-20")),
-                            (50, crate::i18n::text("ui-last-50")),
-                        ]
-                    };
-                    let selected = if kind == 1 {
-                        policy.minutes
-                    } else {
-                        policy.keep as u64
-                    };
-                    let Some(value) = controls::choose(hwnd, bounds, appearance, options, selected)
-                        .filter(|value| *value != selected) else { return; };
-                    if kind == 1 {
-                        policy.minutes = value;
-                    } else {
-                        policy.keep = value as usize;
-                    }
+        Action::BackupPolicy(value) => {
+            let saved = value.save(&state.borrow().store);
+            match saved {
+                Ok(()) => {
+                    *context.backup_policy = *value;
+                    invalidate = true;
                 }
-                let saved = policy.save(&state.borrow().store);
-                if let Err(e) = saved {
-                    window::error_for(hwnd, &e);
-                }
-                unsafe {
-                    InvalidateRect(hwnd, std::ptr::null(), 0);
-                }
-            });
+                Err(error) => window::error_for(hwnd, &error),
+            }
         }
         Action::BackupRecord(path) => {
             let state = Rc::clone(&state);

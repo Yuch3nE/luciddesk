@@ -149,7 +149,6 @@ impl Control {
             (Action::Classification(a), Action::Classification(b)) => a == b,
             (Action::Change(a), Action::Change(b)) => std::mem::discriminant(a) == std::mem::discriminant(b),
             (Action::PluginEnabled(a, _), Action::PluginEnabled(b, _)) => a == b,
-            (Action::BackupPolicy(a), Action::BackupPolicy(b)) => a == b,
             (
                 Action::Startup(_) | Action::StartupTransfer,
                 Action::Startup(_) | Action::StartupTransfer,
@@ -364,44 +363,6 @@ pub(super) fn centered_icon_left(bounds: Rect, label_width: f32) -> f32 {
     ((bounds.left + bounds.right - width) / 2.0).max(bounds.left + Style::ICON_GAP)
 }
 
-/// Uses the shared popup for all value selectors; dismissal never becomes a value.
-pub(super) fn choose(
-    hwnd: windows_sys::Win32::Foundation::HWND,
-    bounds: Rect,
-    appearance: (luciddesk_core::PanelTheme, luciddesk_core::Backdrop),
-    options: &[(u64, &'static str)],
-    selected: u64,
-) -> Option<u64> {
-    let rows = options
-        .iter()
-        .enumerate()
-        .map(|(index, (value, label))| {
-            super::super::menu::entry(
-                index as i32 + 1,
-                *label,
-                if *value == selected { super::super::control_style::CHECK_MARK } else { "" },
-                "",
-            )
-        })
-        .collect();
-    let scale =
-        unsafe { windows_sys::Win32::UI::HiDpi::GetDpiForWindow(hwnd) }.max(96) as f32 / 96.0;
-    let anchor = screen_anchor(hwnd, bounds, scale);
-    let _open = OpenDropdown::new(hwnd, bounds);
-    let current = options.iter().position(|(value, _)| *value == selected);
-    let command = super::super::dropdown::show(hwnd, anchor, appearance, rows, current)
-        .and_then(|index| i32::try_from(index + 1).ok())
-        .unwrap_or(0);
-    choice_value(options, command)
-}
-
-fn choice_value(options: &[(u64, &'static str)], command: i32) -> Option<u64> {
-    usize::try_from(command.checked_sub(1)?)
-        .ok()
-        .and_then(|index| options.get(index))
-        .map(|(value, _)| *value)
-}
-
 /// Open after the settings callback returns: the popup runs its own message loop.
 pub(super) fn open_dropdown(
     hwnd: HWND,
@@ -499,15 +460,6 @@ mod tests {
             Some(Action::Page(13))
         ));
         assert!(receive_setting_action(hwnd, &receiver, true, true).is_none());
-    }
-
-    #[test]
-    fn dropdown_dismissal_and_unknown_commands_do_not_select() {
-        let options = [(5, "five"), (15, "fifteen")];
-        assert_eq!(choice_value(&options, 0), None);
-        assert_eq!(choice_value(&options, -1), None);
-        assert_eq!(choice_value(&options, 3), None);
-        assert_eq!(choice_value(&options, 2), Some(15));
     }
 
     #[test]

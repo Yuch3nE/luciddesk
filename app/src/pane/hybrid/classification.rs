@@ -487,6 +487,29 @@ mod tests {
     }
 
     #[test]
+    fn restored_automatic_classification_establishes_a_fresh_baseline() {
+        let root = tempfile::tempdir().unwrap();
+        let mut store = WorkspaceStore::open(&root.path().join("workspace.db")).unwrap();
+        let configure = |store: &WorkspaceStore, enabled| {
+            let raw = serde_json::to_string(&Classification { enabled, rules: Vec::new() }).unwrap();
+            store.save_settings(&[(KEY.into(), SettingValue::Text(raw))].into()).unwrap();
+        };
+        configure(&store, true);
+        let backup = root.path().join("backup.db");
+        store.export_backup(&backup).unwrap();
+        configure(&store, false);
+        store.restore_backup(&backup).unwrap();
+        let (_, restored) = load(&store).unwrap();
+        assert!(restored.enabled);
+        let mut reconnected = Automatic::default();
+        reconnected.set_enabled(restored.enabled);
+        let existing = item("existing.pdf", 1);
+        assert!(settled_candidates(&mut reconnected, std::slice::from_ref(&existing)).is_empty());
+        let items = [existing, item("new.pdf", 2)];
+        assert_eq!(settled_candidates(&mut reconnected, &items), [&items[1]]);
+    }
+
+    #[test]
     fn a_download_can_complete_under_the_same_identity() {
         let mut automatic = Automatic::default();
         automatic.set_enabled(true);

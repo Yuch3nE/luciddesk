@@ -1,7 +1,34 @@
 //! Settings window construction and native message dispatch.
+use std::cell::Cell;
 use windows_sys::Win32::Foundation::HWND;
 
 use super::*;
+
+pub(super) fn clamp_backup_offset(offset: usize, total: usize) -> usize {
+    const PAGE_SIZE: usize = 6;
+    if offset < total {
+        offset
+    } else {
+        total.saturating_sub(1) / PAGE_SIZE * PAGE_SIZE
+    }
+}
+
+pub(super) fn sync_backup_page(
+    state: &Rc<RefCell<PaneApp>>,
+    previous: usize,
+    page: usize,
+    reload_succeeded: &mut Rc<Cell<bool>>,
+) {
+    if previous == page {
+        return;
+    }
+    if previous == 10 || page == 10 {
+        *reload_succeeded = Rc::default();
+    }
+    if matches!(page, 6 | 9) {
+        recovery::refresh_history(state);
+    }
+}
 
 pub(super) fn refresh_programs(page: usize) {
     match page {
@@ -186,6 +213,7 @@ pub(super) fn show_at(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: u
     let mut desktop_double_click = desktop_toggle::enabled(&state.borrow().store);
     let mut startup = crate::startup::Controller::default();
     let mut backup_view = recovery::View::default();
+    let mut reload_succeeded = Rc::new(Cell::new(false));
     let mut backup_policy = recovery::Policy::default();
     let mut backup_offset = 0usize;
     let mut motion_timer_running = false;
@@ -434,6 +462,7 @@ pub(super) fn show_at(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: u
                 plugin_dirty = true;
                 page = 15; scene_key = None; scroll_offset = 0.0; focus = None; reveal_navigation = true;
                 program_probes.sync(hwnd, page, None);
+                sync_backup_page(&state, page_before, page, &mut reload_succeeded);
                 recording_peek = false; recording_show_panels = false; style_input = None;
                 unsafe { InvalidateRect(hwnd, std::ptr::null(), 0); }
                 return Some(0);
@@ -442,6 +471,7 @@ pub(super) fn show_at(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: u
             if msg == SELECT_TEST_PAGE {
                 page = wp;
                 program_probes.sync(hwnd, page, None);
+                sync_backup_page(&state, page_before, page, &mut reload_succeeded);
                 scene_key = None;
                 scroll_offset = 0.0;
                 focus = None;
@@ -614,7 +644,7 @@ pub(super) fn show_at(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: u
                     let fresh = recovery::view(&state);
                     snapshot_changed |= fresh != backup_view;
                     backup_view = fresh;
-                    if backup_offset >= backup_view.records.len() { backup_offset = 0; }
+                    backup_offset = clamp_backup_offset(backup_offset, backup_view.records.len());
                 }
                 let revision = state.store.change_count();
                 if preference_revision != Some(revision) {
@@ -745,7 +775,11 @@ pub(super) fn show_at(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: u
                 if page == 11 { layout::fonts_status(&mut body, w, &font_choices, if !fonts_loaded { Some("font-loading") } else if font_load_failed { Some("font-load-failed") } else { None }); }
                 if page == 8 { layout::folder_defaults(&mut body, w, folder_defaults, folder_entry_mode); }
                 if matches!(page,6|9|10) {
-                    if page==9 {layout::backup_history(&mut body,w,&backup_view,backup_offset);} else {layout::backup_page(&mut body,w,&backup_view,backup_policy,page==10);}
+                    if page == 9 {
+                        layout::backup_history(&mut body, w, &backup_view, backup_offset);
+                    } else {
+                        layout::backup_page(&mut body, w, &backup_view, backup_policy, page == 10, reload_succeeded.get());
+                    }
                 }
                 if page == 5 {
                     layout::about_updates(&mut body, w, desktop_connected, diagnostics_copied, &updates.borrow(), auto_check_updates);
@@ -1256,10 +1290,12 @@ pub(super) fn show_at(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: u
                     action_sender: &action_sender,
                     program_wake: &program_probes.wake,
                     state: &state, hwnd, selected, appearance, dark, scale, backup_view: &backup_view, font_search: font_editor.hwnd, all_fonts: &all_fonts,
+                    reload_succeeded: &reload_succeeded,
                     page: &mut page,
                     selected_plugin: &mut selected_plugin,
                     focus: &mut focus,
                     hover: &mut hover,
+                    backup_policy: &mut backup_policy,
                     backup_offset: &mut backup_offset,
                     scroll_offset: &mut scroll_offset,
                     folder_entry_mode: &mut folder_entry_mode,
@@ -1281,6 +1317,9 @@ pub(super) fn show_at(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: u
             }
             if page != page_before {
                 program_probes.sync(hwnd, page, None);
+                sync_backup_page(&state, page_before, page, &mut reload_succeeded);
+            } else if matches!(page, 6 | 9) && msg == WM_ACTIVATEAPP && wp != 0 {
+                recovery::refresh_history(&state);
             }
             if msg != WM_PAINT
                 && (scene_changed
@@ -1344,5 +1383,8 @@ pub(super) fn show_at(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: u
         reveal_settings_window(hwnd, &prepared);
     }
     state.borrow_mut().settings = Some(window);
+    if matches!(initial_page, 6 | 9) {
+        recovery::refresh_history(state);
+    }
     Ok(())
 }

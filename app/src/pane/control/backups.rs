@@ -1,9 +1,9 @@
 //! CLI backup jobs share the GUI busy gate and storage's validated restore.
 use super::*;
+use recovery::{Message, Status};
 use luciddesk_api::Operation;
 use std::path::PathBuf;
 
-const MAX_BACKUP_BYTES: u64 = 64 * 1024 * 1024;
 pub(super) struct Prepared {
     pub summary: serde_json::Value,
     destination: Option<PathBuf>,
@@ -17,78 +17,6 @@ pub(super) fn supported(op: &Operation) -> bool {
             | Operation::BackupExport { .. }
             | Operation::BackupRestore { .. }
     )
-}
-fn absolute(raw: &str) -> Result<PathBuf, String> {
-    let path = PathBuf::from(raw);
-    if !path.is_absolute() || raw.contains(['\0', '\r', '\n']) {
-        return Err("backup path must be absolute and contain no control characters".into());
-    }
-    if path.components().any(|part| matches!(part, std::path::Component::Normal(name) if name.to_string_lossy().contains(':'))) {
-        return Err("alternate data stream paths are not supported".into());
-    }
-    Ok(path)
-}
-fn reserved(state: &PaneApp, path: &Path) -> bool {
-    let name = path
-        .file_name()
-        .unwrap_or_default()
-        .to_string_lossy()
-        .to_ascii_lowercase();
-    if matches!(
-        name.as_str(),
-        "workspace.db" | "workspace.db-wal" | "workspace.db-shm" | "config.toml"
-    ) {
-        return true;
-    }
-    let resolved = path.canonicalize().ok();
-    [
-        state.runtime.as_ref().map(|r| r.path.as_path()),
-        state.store.config_path().as_deref(),
-    ]
-    .into_iter()
-    .flatten()
-    .any(|live| {
-        live == path
-            || resolved
-                .as_ref()
-                .is_some_and(|p| live.canonicalize().ok().as_ref() == Some(p))
-    })
-}
-fn stage(state: &PaneApp, raw: &str) -> Result<(tempfile::TempDir, usize), String> {
-    use std::io::{Read, Write};
-    let path = absolute(raw)?.canonicalize().map_err(|e| e.to_string())?;
-    if reserved(state, &path) {
-        return Err("select a standalone backup, not live application data".into());
-    }
-    if !path.is_file()
-        || path
-            .with_file_name(format!(
-                "{}-wal",
-                path.file_name().unwrap().to_string_lossy()
-            ))
-            .exists()
-    {
-        return Err("source must be a standalone backup without a WAL file".into());
-    }
-    let input = std::fs::File::open(&path).map_err(|e| e.to_string())?;
-    if input.metadata().map_err(|e| e.to_string())?.len() > MAX_BACKUP_BYTES {
-        return Err("backup exceeds 64 MiB preview limit".into());
-    }
-    let mut bytes = Vec::new();
-    input
-        .take(MAX_BACKUP_BYTES + 1)
-        .read_to_end(&mut bytes)
-        .map_err(|e| e.to_string())?;
-    if bytes.len() as u64 > MAX_BACKUP_BYTES {
-        return Err("backup exceeds 64 MiB preview limit".into());
-    }
-    let temporary = tempfile::tempdir().map_err(|e| e.to_string())?;
-    let staged = temporary.path().join("restore.db");
-    std::fs::File::create(&staged)
-        .and_then(|mut f| f.write_all(&bytes))
-        .map_err(|e| e.to_string())?;
-    let count = WorkspaceStore::inspect_backup(&staged).map_err(|e| e.to_string())?;
-    Ok((temporary, count))
 }
 #[derive(Debug)]
 pub(super) enum PrepareError {
@@ -118,8 +46,10 @@ pub(super) fn prepare(state: &PaneApp, op: &Operation) -> Result<Prepared, Prepa
     if recovery::view(state).busy {
         return Err(PrepareError::BackupTaskRunning);
     }
-    recovery::directory(state)?;
-    if hybrid::workspace_save_pending(state) {
+    recovery::directory(state).map_err(|error| error.render())?;
+    if !matches!(op, Operation::BackupExport { source: Some(_), .. })
+        && hybrid::workspace_save_pending(state)
+    {
         return Err(PrepareError::WorkspaceSavePending);
     }
     let mut prepared = Prepared {
@@ -128,34 +58,39 @@ pub(super) fn prepare(state: &PaneApp, op: &Operation) -> Result<Prepared, Prepa
         source: None,
         restore: false,
     };
+    let paths = recovery::BackupPaths::new(state);
     match op {
         Operation::BackupCreate {} => {}
         Operation::BackupExport { path, source } => {
-            let path = absolute(path)?;
+            let path = PathBuf::from(path);
+            recovery::validate_backup_path(&path).map_err(|error| error.render())?;
             let parent = path
                 .parent()
                 .ok_or("invalid destination")?
                 .canonicalize()
                 .map_err(|e| e.to_string())?;
             let path = parent.join(path.file_name().ok_or("invalid destination filename")?);
-            if reserved(state, &path) || path.try_exists().map_err(|e| e.to_string())? {
+            if paths.reserved(&path) || path.try_exists().map_err(|e| e.to_string())? {
                 return Err(
                     "destination is reserved or already exists; choose a new filename".into(),
                 );
             }
             prepared.destination = Some(path);
             if let Some(source) = source {
-                prepared.source = Some(stage(state, source)?.0);
+                let source = paths.stage(Path::new(source)).map_err(|error| error.render())?;
+                WorkspaceStore::inspect_backup(&source.path().join(recovery::STAGED_BACKUP))
+                    .map_err(|e| e.to_string())?;
+                prepared.source = Some(source);
             }
         }
         Operation::BackupRestore { path } => {
-            let (source, count) = stage(state, path)?;
-            prepared.summary["panel_count"] = json!(count);
+            let source = paths.stage(Path::new(path)).map_err(|error| error.render())?;
+            let (backup, workspace) = WorkspaceStore::validate_backup(&source.path().join(recovery::STAGED_BACKUP))
+                .map_err(|e| e.to_string())?;
+            prepared.summary["panel_count"] = json!(workspace.panels().len());
             prepared.summary["replaces_current_configuration"] = json!(true);
             prepared.summary["source_is_frozen"] = json!(true);
-            let staged = WorkspaceStore::read_backup(&source.path().join("restore.db"))
-                .map_err(|e| e.to_string())?;
-            prepared.summary["restored_cli_enabled"] = json!(enabled(&staged));
+            prepared.summary["restored_cli_enabled"] = json!(enabled(&backup));
             prepared.source = Some(source);
             prepared.restore = true;
         }
@@ -164,15 +99,10 @@ pub(super) fn prepare(state: &PaneApp, op: &Operation) -> Result<Prepared, Prepa
     Ok(prepared)
 }
 pub(super) fn query(state: &PaneApp) -> Result<serde_json::Value, String> {
-    let directory = recovery::directory(state)?;
-    match std::fs::read_dir(&directory) {
-        Ok(_) => {}
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-        Err(error) => return Err(error.to_string()),
-    }
-    let records = recovery::records(&directory);
+    let directory = recovery::directory(state).map_err(|error| error.render())?;
+    let records = recovery::records(&directory).map_err(|error| error.to_string())?;
     Ok(
-        json!({"directory":directory,"busy":recovery::view(state).busy,"backups":records.iter().map(|r|json!({"path":r.path,"date":r.date,"kind":r.kind,"bytes":r.bytes})).collect::<Vec<_>>()}),
+        json!({"directory":directory,"busy":recovery::view(state).busy,"backups":records.iter().map(|r|json!({"path":r.path,"date":r.date,"kind":r.kind.label(),"bytes":r.bytes})).collect::<Vec<_>>()}),
     )
 }
 struct PendingJob {
@@ -193,6 +123,29 @@ fn result(id: &str, status: &str, commit: &str, error: Option<String>) -> serde_
     json!({"scope":"backup","operation_id":id,"operation_status":status,"commit_status":commit,
         "presentation_status":if status=="pending"{"pending"}else if error.is_some(){"failed"}else{"applied"},"error":error})
 }
+
+fn settings_status(data: &serde_json::Value) -> Status {
+    if let Some(error) = data["error"].as_str() {
+        let error = Message::Text(error.into());
+        let message = if let (Some(rollback), Some(path)) =
+            (data["rollback_error"].as_str(), data["rollback_path"].as_str())
+        {
+            Message::format("ui-restore-failed-rollback-failed-previous-backup", [
+                ("error", error), ("e", Message::Text(rollback.into())), ("arg0", Message::Text(path.into())),
+            ])
+        } else if data["commit_status"] == "rolled_back" {
+            Message::format("ui-restore-failed-rolled-back", [("error", error)])
+        } else {
+            Message::format("backup-task-failed", [("error", error)])
+        };
+        return Status::Failed(message);
+    }
+    Status::Info(Message::key(if data["rollback_path"].is_string() {
+        "ui-restored-you-can-undo-this-restore"
+    } else {
+        "backup-cli-completed"
+    }))
+}
 impl Control {
     pub(super) fn busy(&self) -> bool {
         self.pending.is_some()
@@ -208,13 +161,21 @@ impl Control {
             if self.busy() || recovery::view(&s).busy {
                 return Err("a backup task is running".into());
             }
-            if hybrid::workspace_save_pending(&s) {
+            let needs_snapshot = prepared.restore || prepared.source.is_none();
+            if needs_snapshot && hybrid::workspace_save_pending(&s) {
                 return Err("workspace save is pending".into());
             }
-            let directory = recovery::directory(&s)?;
+            let directory = recovery::directory(&s).map_err(|error| error.render())?;
             let revision = s.store.change_count();
             let workspace = s.workspace.clone();
-            let snapshot = s.store.backup_snapshot().map_err(|e| e.to_string())?;
+            let snapshot = needs_snapshot.then(|| recovery::snapshot(&s.store)).transpose()?;
+            let label = if prepared.restore {
+                "ui-backing-up-current-state"
+            } else if prepared.destination.is_some() {
+                "ui-exporting"
+            } else {
+                "ui-creating-backup"
+            };
             let (tx, receiver) = mpsc::channel();
             std::thread::Builder::new()
                 .name("cli-backup".into())
@@ -225,17 +186,18 @@ impl Control {
                             // Do not prune rollback snapshots as part of restoring.
                             let path = directory
                                 .join(format!("before-restore-{}.db", luciddesk_api::request_id()));
-                            snapshot.export_backup(&path).map_err(|e| e.to_string())?;
+                            snapshot.expect("restore requires a rollback snapshot")
+                                .export_backup(&path).map_err(|e| e.to_string())?;
                             return Ok(CompletedJob {
                                 path,
                                 source: prepared.source,
                             });
                         }
                         let source = if let Some(source) = &prepared.source {
-                            WorkspaceStore::read_backup(&source.path().join("restore.db"))
+                            WorkspaceStore::read_backup(&source.path().join(recovery::STAGED_BACKUP))
                                 .map_err(|e| e.to_string())?
                         } else {
-                            snapshot
+                            snapshot.expect("current workspace export requires a snapshot")
                         };
                         let path = if let Some(path) = prepared.destination {
                             path
@@ -249,7 +211,7 @@ impl Control {
                     let _ = tx.send(run());
                 })
                 .map_err(|e| e.to_string())?;
-            s.runtime.as_mut().unwrap().backup.view.busy = true;
+            recovery::start_status(&mut s, label);
             self.pending = Some(PendingJob {
                 id: id.into(),
                 revision,
@@ -300,7 +262,7 @@ impl Control {
                         state
                             .borrow_mut()
                             .store
-                            .restore_backup(&source.path().join("restore.db"))
+                            .restore_backup(&source.path().join(recovery::STAGED_BACKUP))
                             .map_err(|e| e.to_string())
                     } else {
                         Err("configuration changed while preparing restore; preview again".into())
@@ -340,17 +302,7 @@ impl Control {
                 }
             }
         }
-        let mut s = state.borrow_mut();
-        let directory = recovery::directory(&s).ok();
-        let view = &mut s.runtime.as_mut().unwrap().backup.view;
-        view.busy = false;
-        view.status = data["error"]
-            .as_str()
-            .unwrap_or("CLI backup operation completed")
-            .into();
-        if let Some(directory) = directory {
-            view.records = recovery::records(&directory).into();
-        }
+        recovery::finish_cli(state, settings_status(&data));
         Some((job.id, data))
     }
 }
@@ -490,6 +442,16 @@ mod tests {
         let done = finish(&mut c, &s, reload);
         assert_eq!(done["operation_status"], "completed");
         let source = done["path"].as_str().unwrap();
+        assert_eq!(recovery::view(&s.borrow()).status, Status::Info(Message::key("backup-cli-completed")));
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while recovery::view(&s.borrow()).records.is_empty() {
+            assert!(Instant::now() < deadline, "CLI history refresh timed out");
+            recovery::maintain(&s);
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!(recovery::view(&s.borrow()).records[0].path, Path::new(source));
+        assert_eq!(WorkspaceStore::read_backup(Path::new(source)).unwrap()
+            .preference("backup_manifest_version").unwrap().as_deref(), Some(env!("CARGO_PKG_VERSION")));
         let dest = root.path().join("export.db");
         let op = Operation::BackupExport {
             path: dest.display().to_string(),
@@ -502,6 +464,14 @@ mod tests {
             WorkspaceStore::backup_file_content(Path::new(source)).unwrap(),
             WorkspaceStore::backup_file_content(&dest).unwrap()
         );
+        let live = root.path().join("current-workspace.db");
+        let prepared = prepare(&s.borrow(), &Operation::BackupExport {
+            path: live.display().to_string(), source: None,
+        }).unwrap();
+        c.apply(&s, "export-current", prepared);
+        assert_eq!(finish(&mut c, &s, reload)["operation_status"], "completed");
+        assert_eq!(WorkspaceStore::read_backup(&live).unwrap()
+            .preference("backup_manifest_version").unwrap().as_deref(), Some(env!("CARGO_PKG_VERSION")));
         let dest = root.path().join("race.db");
         let prepared = prepare(
             &s.borrow(),
@@ -514,6 +484,7 @@ mod tests {
         std::fs::write(&dest, b"do not replace").unwrap();
         c.apply(&s, "race", prepared);
         assert_eq!(finish(&mut c, &s, reload)["operation_status"], "failed");
+        assert!(matches!(recovery::view(&s.borrow()).status, Status::Failed(_)));
         assert_eq!(std::fs::read(dest).unwrap(), b"do not replace");
     }
     #[test]

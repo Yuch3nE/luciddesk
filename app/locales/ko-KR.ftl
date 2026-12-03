@@ -242,6 +242,14 @@ ui-configuration-unchanged-no-new-backup-needed = { "설정이 변경되지 않�
 
 backup-task-failed = { "백업 작업에 실패했습니다.\u000A\u000A오류 세부 정보:\u000A" }{ $error }
 
+backup-policy-unavailable = 백업 정책을 읽을 수 없습니다. { $error }
+backup-history-unavailable = 백업 기록을 읽을 수 없습니다.
+backup-config-missing = 백업에 config.toml이 없어 전역 설정을 복원할 수 없습니다.
+backup-cli-completed = CLI 백업 작업이 완료되었습니다.
+
+backup-request-not-scheduled = 설정 또는 백업 작업을 예약할 수 없습니다. 다시 시도하세요.
+backup-export-source-is-destination = 내보내기 대상이 원본 백업을 가리킵니다. 다른 파일을 선택하세요.
+
 # 读取备份记录…
 ui-loading-backup-history = { "백업 기록 불러오는 중…" }
 
@@ -320,6 +328,13 @@ ui-deleting = { "삭제 중…" }
 ui-backup-deleted = { "백업 삭제됨" }
 
 backup-export-path-reserved = { "이 위치에 저장하거나 이 파일 이름을 사용할 수 없습니다. 다른 위치나 이름을 선택하세요.\u000A\u000A내보내기 제한:\u000A현재 데이터베이스를 덮어쓸 수 없으며, 파일 이름으로 workspace.db 또는 config.toml을 사용할 수 없습니다." }
+
+backup-workspace-save-pending = 저장 대기 중인 작업 공간 변경 사항이 있습니다. 잠시 후 다시 시도하세요.
+backup-source-path-invalid = 절대 경로로 백업 파일을 선택하세요. 제어 문자나 대체 데이터 스트림은 사용할 수 없습니다.
+backup-source-path-reserved = 독립된 백업 파일을 선택하세요. 현재 데이터베이스와 설정 파일은 사용할 수 없습니다.
+backup-source-not-standalone = 함께 있는 WAL 파일(-wal)이 없는 독립된 백업 파일을 선택하세요.
+backup-source-size-limit = 백업 파일이 64 MiB 제한을 초과합니다.
+configuration-reloaded = 설정을 다시 불러와 적용했습니다.
 
 # 正在导出…
 ui-exporting = { "내보내는 중…" }

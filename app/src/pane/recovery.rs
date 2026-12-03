@@ -50,39 +50,118 @@ impl Policy {
             .map_err(|e| e.to_string())
     }
 }
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum BackupKind {
+    Automatic,
+    Manual,
+    BeforeRestore,
+}
+
+impl BackupKind {
+    fn key(self) -> &'static str {
+        match self {
+            Self::Automatic => "ui-automatic",
+            Self::Manual => "ui-manual",
+            Self::BeforeRestore => "ui-before-restore",
+        }
+    }
+
+    pub(super) fn label(self) -> &'static str {
+        crate::i18n::text(self.key())
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) enum Message {
+    Text(String),
+    Localized(&'static str, Vec<(&'static str, Message)>),
+}
+
+impl Message {
+    pub(super) fn key(key: &'static str) -> Self {
+        Self::Localized(key, Vec::new())
+    }
+
+    pub(super) fn format(key: &'static str, args: impl Into<Vec<(&'static str, Self)>>) -> Self {
+        Self::Localized(key, args.into())
+    }
+
+    pub(super) fn render(&self) -> String {
+        match self {
+            Self::Text(text) => text.clone(),
+            Self::Localized(key, args) if args.is_empty() => crate::i18n::text(key).into(),
+            Self::Localized(key, args) => {
+                let args: Vec<_> = args.iter().map(|(name, value)| (*name, value.render())).collect();
+                crate::i18n::format(key, &args)
+            }
+        }
+    }
+}
+
+impl From<String> for Message {
+    fn from(text: String) -> Self { Self::Text(text) }
+}
+
+impl From<luciddesk_storage::StoreError> for Message {
+    fn from(error: luciddesk_storage::StoreError) -> Self {
+        match error {
+            luciddesk_storage::StoreError::MissingBackupConfig => Self::key("backup-config-missing"),
+            other => other.to_string().into(),
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(super) enum Status {
+    #[default]
+    Pending,
+    Info(Message),
+    Failed(Message),
+}
+
+impl Status {
+    pub(super) fn render(&self) -> String {
+        match self {
+            Self::Pending => crate::i18n::text("backup-status-pending").into(),
+            Self::Info(message) | Self::Failed(message) => message.render(),
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct Record {
     pub path: PathBuf,
     pub date: String,
-    pub kind: &'static str,
+    pub kind: BackupKind,
     pub bytes: u64,
 }
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(super) struct View {
     pub records: Arc<[Record]>,
-    pub status: String,
+    pub status: Status,
     pub busy: bool,
     pub undo: Option<PathBuf>,
 }
 struct Completed {
-    result: Result<Outcome, String>,
-    records: Arc<[Record]>,
+    result: Result<Outcome, Message>,
+    records: Option<Arc<[Record]>>,
 }
 struct RestoreInput {
     original: PathBuf,
     temporary: tempfile::TempDir,
     count: usize,
-    version: String,
+    version: Option<String>,
     missing: Vec<String>,
 }
 impl RestoreInput {
     fn path(&self) -> PathBuf {
-        self.temporary.path().join("restore.db")
+        self.temporary.path().join(STAGED_BACKUP)
     }
 }
 enum Outcome {
-    Saved(String),
-    BackupSaved(String, u64),
+    Saved(Message),
+    HistoryLoaded,
+    BackupSaved(Message, u64),
     Unchanged(u64),
     Inspect(RestoreInput),
     ReadyRestore(RestoreInput, PathBuf, u64),
@@ -90,6 +169,8 @@ enum Outcome {
 pub(super) struct Manager {
     pub view: View,
     receiver: Option<mpsc::Receiver<Completed>>,
+    history: Option<mpsc::Receiver<Vec<Record>>>,
+    history_again: bool,
     observed: u64,
     checked: Option<u64>,
     changed: Instant,
@@ -101,6 +182,8 @@ impl Default for Manager {
         Self {
             view: View::default(),
             receiver: None,
+            history: None,
+            history_again: false,
             observed: 0,
             checked: None,
             changed: Instant::now(),
@@ -109,14 +192,120 @@ impl Default for Manager {
         }
     }
 }
-pub(super) fn directory(s: &PaneApp) -> Result<PathBuf, String> {
+pub(super) fn directory(s: &PaneApp) -> Result<PathBuf, Message> {
     let runtime = s.runtime
         .as_ref()
-        .ok_or(crate::i18n::text("backup-runtime-state-missing"))?;
+        .ok_or_else(|| Message::key("backup-runtime-state-missing"))?;
     runtime.path.parent()
         .map(|p| p.join("backups"))
-        .ok_or_else(|| crate::i18n::text("configuration-directory-path-unavailable").into())
+        .ok_or_else(|| Message::key("configuration-directory-path-unavailable"))
 }
+
+const MAX_BACKUP_BYTES: u64 = 64 * 1024 * 1024;
+pub(super) const STAGED_BACKUP: &str = "restore.db";
+
+pub(super) fn validate_backup_path(path: &Path) -> Result<(), Message> {
+    if !path.is_absolute() || path.to_string_lossy().contains(['\0', '\r', '\n'])
+        || path.components().any(|part| matches!(part, std::path::Component::Normal(name) if name.to_string_lossy().contains(':')))
+    {
+        return Err(Message::key("backup-source-path-invalid"));
+    }
+    Ok(())
+}
+
+pub(super) struct BackupPaths {
+    workspace: Option<PathBuf>,
+    config: Option<PathBuf>,
+}
+
+impl BackupPaths {
+    pub(super) fn new(state: &PaneApp) -> Self {
+        Self {
+            workspace: state.runtime.as_ref().map(|runtime| runtime.path.clone()),
+            config: state.store.config_path(),
+        }
+    }
+
+    fn reserved_name(path: &Path) -> bool {
+        let name = path.file_name().map(|name| name.to_string_lossy().to_ascii_lowercase());
+        name.as_deref().is_some_and(|name| {
+            matches!(name, "workspace.db" | "workspace.db-wal" | "workspace.db-shm" | "config.toml")
+        })
+    }
+
+    fn live_path(&self, path: &Path, resolved: Option<&Path>) -> bool {
+        [self.workspace.as_deref(), self.config.as_deref()].into_iter().flatten().any(|live| {
+            live == path
+                || resolved.is_some_and(|target| live.canonicalize().ok().as_deref() == Some(target))
+        })
+    }
+
+    pub(super) fn reserved(&self, path: &Path) -> bool {
+        if Self::reserved_name(path) {
+            return true;
+        }
+        let resolved = path.canonicalize().ok();
+        self.live_path(path, resolved.as_deref())
+            || resolved.as_deref().is_some_and(Self::reserved_name)
+    }
+
+    pub(super) fn stage(&self, path: &Path) -> Result<tempfile::TempDir, Message> {
+        self.stage_with_source(path).map(|(temporary, _)| temporary)
+    }
+
+    fn stage_with_source(&self, path: &Path) -> Result<(tempfile::TempDir, std::fs::File), Message> {
+        use std::{io::Read, os::windows::fs::OpenOptionsExt};
+        use windows_sys::Win32::Storage::FileSystem::FILE_SHARE_READ;
+
+        validate_backup_path(path)?;
+        if Self::reserved_name(path) {
+            return Err(Message::key("backup-source-path-reserved"));
+        }
+        let resolved = path.canonicalize().map_err(|error| error.to_string())?;
+        if Self::reserved_name(&resolved) || self.live_path(path, Some(&resolved)) {
+            return Err(Message::key("backup-source-path-reserved"));
+        }
+        // Hold a read-only share while copying the source. An open writer or a
+        // replacement at this path must not race with the frozen snapshot.
+        let mut input = std::fs::OpenOptions::new().read(true).share_mode(FILE_SHARE_READ)
+            .open(&resolved).map_err(|error| error.to_string())?;
+        let metadata = input.metadata().map_err(|error| error.to_string())?;
+        let mut wal = resolved.into_os_string();
+        wal.push("-wal");
+        if !metadata.is_file() || Path::new(&wal).try_exists().map_err(|error| error.to_string())? {
+            return Err(Message::key("backup-source-not-standalone"));
+        }
+        if metadata.len() > MAX_BACKUP_BYTES {
+            return Err(Message::key("backup-source-size-limit"));
+        }
+        let temporary = tempfile::tempdir().map_err(|error| error.to_string())?;
+        let mut output = std::fs::File::create(temporary.path().join(STAGED_BACKUP))
+            .map_err(|error| error.to_string())?;
+        let copied = std::io::copy(&mut (&mut input).take(MAX_BACKUP_BYTES + 1), &mut output)
+            .map_err(|error| error.to_string())?;
+        if copied > MAX_BACKUP_BYTES {
+            return Err(Message::key("backup-source-size-limit"));
+        }
+        Ok((temporary, input))
+    }
+}
+
+const MANIFEST_VERSION: &str = "backup_manifest_version";
+
+pub(super) fn snapshot(store: &WorkspaceStore) -> Result<WorkspaceStore, String> {
+    let snapshot = store.backup_snapshot().map_err(|error| error.to_string())?;
+    snapshot.save_preference(MANIFEST_VERSION, env!("CARGO_PKG_VERSION"))
+        .map_err(|error| error.to_string())?;
+    Ok(snapshot)
+}
+
+fn require_saved_workspace(state: &PaneApp) -> Result<(), Message> {
+    if hybrid::workspace_save_pending(state) {
+        return Err(Message::key("backup-workspace-save-pending"));
+    }
+    Ok(())
+}
+
 fn name(label: &str) -> String {
     let mut time = windows_sys::Win32::Foundation::SYSTEMTIME::default();
     unsafe {
@@ -133,46 +322,50 @@ fn name(label: &str) -> String {
         time.wMilliseconds
     )
 }
-pub(super) fn records(directory: &Path) -> Vec<Record> {
-    let mut result: Vec<_> = std::fs::read_dir(directory)
-        .into_iter()
-        .flatten()
-        .filter_map(Result::ok)
-        .filter_map(|entry| {
-            let path = entry.path();
-            if path.extension().is_none_or(|e| e != "db") {
-                return None;
-            }
-            let metadata = entry.metadata().ok()?;
-            if !metadata.is_file() {
-                return None;
-            }
-            let name = entry.file_name().to_string_lossy().into_owned();
-            let kind = if name.starts_with("auto-") {
-                crate::i18n::text("ui-automatic")
-            } else if name.starts_with("before-restore-") {
-                crate::i18n::text("ui-before-restore")
-            } else {
-                crate::i18n::text("ui-manual")
-            };
-            Some((
-                metadata.modified().unwrap_or(SystemTime::UNIX_EPOCH),
-                Record {
-                    path,
-                    date: folder::modified_text(metadata.modified().ok()),
-                    kind,
-                    bytes: metadata.len(),
-
-                },
-            ))
-        })
-        .collect();
+pub(super) fn records(directory: &Path) -> std::io::Result<Vec<Record>> {
+    let entries = match std::fs::read_dir(directory) {
+        Ok(entries) => entries,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(error) => return Err(error),
+    };
+    let mut result = Vec::new();
+    for entry in entries {
+        let entry = entry?;
+        let path = entry.path();
+        if path.extension().is_none_or(|e| e != "db") {
+            continue;
+        }
+        let metadata = match entry.metadata() {
+            Ok(metadata) => metadata,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(error) => return Err(error),
+        };
+        if !metadata.is_file() {
+            continue;
+        }
+        let name = entry.file_name();
+        let name = name.to_string_lossy();
+        let kind = if name.starts_with("auto-") {
+            BackupKind::Automatic
+        } else if name.starts_with("before-restore-") {
+            BackupKind::BeforeRestore
+        } else {
+            BackupKind::Manual
+        };
+        let modified = metadata.modified().ok();
+        result.push((modified.unwrap_or(SystemTime::UNIX_EPOCH), Record {
+            path,
+            date: folder::modified_text(modified),
+            kind,
+            bytes: metadata.len(),
+        }));
+    }
     result.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| b.1.path.cmp(&a.1.path)));
-    result.into_iter().map(|(_, r)| r).collect()
+    Ok(result.into_iter().map(|(_, r)| r).collect())
 }
-fn cleanup(directory: &Path, prefix: &str, keep: usize) -> Option<String> {
+fn cleanup(directory: &Path, prefix: &str, keep: usize) -> Option<Message> {
     let mut failed = 0;
-    for record in records(directory)
+    for record in records(directory).unwrap_or_default()
         .into_iter()
         .filter(|r| r.path.file_name().is_some_and(|name| name.to_string_lossy().starts_with(prefix)))
         .skip(keep)
@@ -181,14 +374,14 @@ fn cleanup(directory: &Path, prefix: &str, keep: usize) -> Option<String> {
             failed += 1;
         }
     }
-    (failed > 0).then(|| crate::i18n::format("ui-old-backups-not-removed", &[("failed", format!("{}", failed))]))
+    (failed > 0).then(|| Message::format("ui-old-backups-not-removed", [("failed", failed.to_string().into())]))
 }
 fn save_snapshot(
     store: &WorkspaceStore,
     directory: &Path,
     label: &str,
     keep: usize,
-) -> Result<(PathBuf, String), String> {
+) -> Result<(PathBuf, Option<Message>), String> {
     std::fs::create_dir_all(directory).map_err(|e| e.to_string())?;
     let mut path = directory.join(name(label));
     // Never overwrite another snapshot, even when the clock moves backwards.
@@ -201,29 +394,25 @@ fn save_snapshot(
                 .as_nanos()
         ));
     }
-    store
-        .save_preference("backup_manifest_version", env!("CARGO_PKG_VERSION"))
-        .map_err(|e| e.to_string())?;
     store.export_backup(&path).map_err(|e| e.to_string())?;
     let warning = match label {
         "auto" => cleanup(directory, "auto-", keep),
         "before-restore" => cleanup(directory, "before-restore-", 5),
         _ => None,
-    }
-    .unwrap_or_default();
+    };
     Ok((path, warning))
 }
 fn begin(
     state: &Rc<RefCell<PaneApp>>,
-    label: &str,
-    work: impl FnOnce(PathBuf) -> Result<Outcome, String> + Send + 'static,
-) -> Result<(), String> {
+    label: &'static str,
+    work: impl FnOnce(PathBuf) -> Result<Outcome, Message> + Send + 'static,
+) -> Result<(), Message> {
     let mut s = state.borrow_mut();
     let directory = directory(&s)?;
     let wake = s.wake.clone();
-    let manager = &mut s.runtime.as_mut().ok_or(crate::i18n::text("backup-runtime-state-missing"))?.backup;
+    let manager = &mut s.runtime.as_mut().unwrap().backup;
     if manager.view.busy {
-        return Err(crate::i18n::text("ui-a-backup-task-is-running-please-wait").into());
+        return Err(Message::key("ui-a-backup-task-is-running-please-wait"));
     }
     let (tx, rx) = mpsc::channel();
     std::thread::Builder::new()
@@ -232,23 +421,13 @@ fn begin(
             let result = work(directory.clone());
             let _ = tx.send(Completed {
                 result,
-                records: records(&directory).into(),
+                records: records(&directory).ok().map(Into::into),
             });
             wake.notify();
         })
         .map_err(|e| e.to_string())?;
     manager.receiver = Some(rx);
-    manager.view.busy = true;
-    manager.view.status = label.into();
-    if let Some(settings) = &s.settings {
-        unsafe {
-            windows_sys::Win32::Graphics::Gdi::InvalidateRect(
-                settings.hwnd().cast(),
-                std::ptr::null(),
-                0,
-            );
-        }
-    }
+    start_status(&mut s, label);
     Ok(())
 }
 pub(super) fn view(state: &PaneApp) -> View {
@@ -258,7 +437,92 @@ pub(super) fn view(state: &PaneApp) -> View {
         .map(|r| r.backup.view.clone())
         .unwrap_or_default()
 }
+
+fn repaint_settings(state: &PaneApp) {
+    if let Some(settings) = &state.settings {
+        unsafe { windows_sys::Win32::Graphics::Gdi::InvalidateRect(settings.hwnd().cast(), std::ptr::null(), 0); }
+    }
+}
+
+pub(super) fn start_status(state: &mut PaneApp, label: &'static str) {
+    let manager = &mut state.runtime.as_mut().unwrap().backup;
+    // A scan started before this operation may have missed files it changes.
+    manager.history = None;
+    manager.history_again = false;
+    manager.initialized = true;
+    manager.view.busy = true;
+    manager.view.status = Status::Info(Message::key(label));
+    repaint_settings(state);
+}
+
+pub(super) fn refresh_history(state: &Rc<RefCell<PaneApp>>) {
+    let Ok(mut state) = state.try_borrow_mut() else { return; };
+    let Ok(directory) = directory(&state) else { return; };
+    let wake = state.wake.clone();
+    let manager = &mut state.runtime.as_mut().unwrap().backup;
+    if manager.view.busy {
+        return;
+    }
+    if manager.history.is_some() {
+        manager.history_again = true;
+        return;
+    }
+    let (sender, receiver) = mpsc::channel();
+    if std::thread::Builder::new().name("backup-history".into()).spawn(move || {
+        if let Ok(records) = records(&directory) {
+            let _ = sender.send(records);
+        }
+        drop(sender);
+        wake.notify();
+    }).is_ok() {
+        manager.history = Some(receiver);
+    }
+}
+
+fn replace_records(view: &mut View, records: Arc<[Record]>) -> bool {
+    let mut changed = view.records != records;
+    if changed {
+        view.records = records;
+    }
+    if view.undo.as_ref().is_some_and(|path| !view.records.iter().any(|record| &record.path == path)) {
+        view.undo = None;
+        changed = true;
+    }
+    changed
+}
+
+fn poll_history(state: &Rc<RefCell<PaneApp>>) {
+    let again = {
+        let mut state = state.borrow_mut();
+        let Some(runtime) = &mut state.runtime else { return; };
+        let manager = &mut runtime.backup;
+        let Some(receiver) = &manager.history else { return; };
+        let result = receiver.try_recv();
+        if matches!(result, Err(mpsc::TryRecvError::Empty)) {
+            return;
+        }
+        manager.history = None;
+        let again = std::mem::take(&mut manager.history_again);
+        if let Ok(records) = result
+            && replace_records(&mut manager.view, records.into())
+        {
+            repaint_settings(&state);
+        }
+        again
+    };
+    if again {
+        refresh_history(state);
+    }
+}
+
+pub(super) fn finish_cli(state: &Rc<RefCell<PaneApp>>, status: Status) {
+    state.borrow_mut().runtime.as_mut().unwrap().backup.view.busy = false;
+    set_status(state, status);
+    refresh_history(state);
+}
+
 pub(super) fn maintain(state: &Rc<RefCell<PaneApp>>) {
+    poll_history(state);
     let completed = {
         let mut s = state.borrow_mut();
         let Some(runtime) = s.runtime.as_mut() else {
@@ -271,70 +535,53 @@ pub(super) fn maintain(state: &Rc<RefCell<PaneApp>>) {
             .and_then(|rx| match rx.try_recv() {
                 Ok(v) => Some(v),
                 Err(mpsc::TryRecvError::Disconnected) => Some(Completed {
-                    result: Err(crate::i18n::text("ui-backup-task-ended-unexpectedly-try-again").into()),
-                    records: runtime.backup.view.records.clone(),
+                    result: Err(Message::key("ui-backup-task-ended-unexpectedly-try-again")),
+                    records: None,
                 }),
                 _ => None,
             })
     };
     if let Some(completed) = completed {
+        let history_loaded = completed.records.is_some();
         {
             let mut s = state.borrow_mut();
             let m = &mut s.runtime.as_mut().unwrap().backup;
             m.receiver = None;
             m.view.busy = false;
-            m.view.records = completed.records;
-            if m.view
-                .undo
-                .as_ref()
-                .is_some_and(|path| !m.view.records.iter().any(|r| &r.path == path))
-            {
-                m.view.undo = None;
+            if let Some(records) = completed.records {
+                replace_records(&mut m.view, records);
             }
         }
         match completed.result {
-            Ok(Outcome::Saved(message)) => set_status(state, &message),
+            Ok(Outcome::Saved(message)) => set_status(state, Status::Info(message)),
+            Ok(Outcome::HistoryLoaded) if history_loaded => {
+                let current = view(&state.borrow());
+                let message = current.records.first().map_or_else(
+                    || Message::key("ui-no-backup-history"),
+                    |record| Message::format("ui-last-backup", [("arg0", record.date.clone().into())]),
+                );
+                set_status(state, Status::Info(message));
+            }
+            Ok(Outcome::HistoryLoaded) => {
+                set_status(state, Status::Failed(Message::key("backup-history-unavailable")));
+            }
             Ok(Outcome::BackupSaved(message, revision)) => {
                 state.borrow_mut().runtime.as_mut().unwrap().backup.checked = Some(revision);
-                set_status(state, &message);
+                set_status(state, Status::Info(message));
             }
             Ok(Outcome::Unchanged(revision)) => {
                 state.borrow_mut().runtime.as_mut().unwrap().backup.checked = Some(revision);
-                set_status(state, crate::i18n::text("ui-configuration-unchanged-no-new-backup-needed"));
+                set_status(state, Status::Info(Message::key("ui-configuration-unchanged-no-new-backup-needed")));
             }
             Ok(Outcome::Inspect(input)) => {
-                state
-                    .borrow_mut()
-                    .runtime
-                    .as_mut()
-                    .unwrap()
-                    .backup
-                    .view
-                    .busy = true;
-                let weak = Rc::downgrade(state);
-                window::defer_action(move || {
-                    if let Some(state) = weak.upgrade() {
-                        confirm_restore(&state, input);
-                    }
-                });
+                defer_restore(state, move |state| confirm_restore(state, input));
             }
             Ok(Outcome::ReadyRestore(input, rollback, revision)) => {
-                state
-                    .borrow_mut()
-                    .runtime
-                    .as_mut()
-                    .unwrap()
-                    .backup
-                    .view
-                    .busy = true;
-                let weak = Rc::downgrade(state);
-                window::defer_action(move || {
-                    if let Some(state) = weak.upgrade() {
-                        apply_restore(&state, input, rollback, revision);
-                    }
+                defer_restore(state, move |state| {
+                    apply_restore(state, input, rollback, revision);
                 });
             }
-            Err(error) => set_status(state, &crate::i18n::format("backup-task-failed", &[("error", format!("{}", error))])),
+            Err(error) => set_status(state, Status::Failed(Message::format("backup-task-failed", [("error", error)]))),
         }
         return;
     }
@@ -344,11 +591,12 @@ pub(super) fn maintain(state: &Rc<RefCell<PaneApp>>) {
             Ok(policy) => policy,
             Err(error) => {
                 drop(s);
-                set_status(state, &format!("Backup policy unavailable: {error}"));
+                set_status(state, Status::Failed(Message::format("backup-policy-unavailable", [("error", error.into())])));
                 return;
             }
         };
         let changes = s.store.change_count();
+        let workspace_save_pending = hybrid::workspace_save_pending(&s);
         let Some(r) = s.runtime.as_mut() else {
             return;
         };
@@ -362,15 +610,11 @@ pub(super) fn maintain(state: &Rc<RefCell<PaneApp>>) {
         } else if !m.initialized {
             m.initialized = true;
             drop(s);
-            let _ = begin(state, crate::i18n::text("ui-loading-backup-history"), |directory| {
-                Ok(Outcome::Saved(records(&directory).first().map_or_else(
-                    || crate::i18n::text("ui-no-backup-history").into(),
-                    |r| crate::i18n::format("ui-last-backup", &[("arg0", format!("{}", r.date))]),
-                )))
-            });
+            let _ = begin(state, "ui-loading-backup-history", |_| Ok(Outcome::HistoryLoaded));
             return;
         } else {
             policy.enabled
+                && !workspace_save_pending
                 && m.checked != Some(changes)
                 && m.changed.elapsed() >= Duration::from_secs(10)
                 && m.attempted.elapsed() >= Duration::from_secs(policy.minutes * 60)
@@ -381,8 +625,28 @@ pub(super) fn maintain(state: &Rc<RefCell<PaneApp>>) {
             r.backup.attempted = Instant::now();
         }
         if let Err(error) = create(state, true) {
-            set_status(state, &crate::i18n::format("ui-automatic-backup-failed", &[("error", format!("{}", error))]));
+            set_status(state, Status::Failed(Message::format("ui-automatic-backup-failed", [("error", error)])));
         }
+    }
+}
+
+fn defer_restore(
+    state: &Rc<RefCell<PaneApp>>,
+    action: impl FnOnce(&Rc<RefCell<PaneApp>>) + 'static,
+) {
+    let weak = Rc::downgrade(state);
+    let queued = window::defer_action(move || {
+        if let Some(state) = weak.upgrade() {
+            action(&state);
+        }
+    });
+    restore_dispatch_result(state, queued);
+}
+
+fn restore_dispatch_result(state: &Rc<RefCell<PaneApp>>, queued: bool) {
+    state.borrow_mut().runtime.as_mut().unwrap().backup.view.busy = queued;
+    if !queued {
+        set_status(state, Status::Failed(Message::key("backup-request-not-scheduled")));
     }
 }
 pub(super) fn deadline(s: &PaneApp) -> Option<Instant> {
@@ -394,41 +658,37 @@ pub(super) fn deadline(s: &PaneApp) -> Option<Instant> {
     if !manager.initialized {
         return Some(Instant::now());
     }
+    if hybrid::workspace_save_pending(s) {
+        return None;
+    }
     (policy.enabled && manager.checked != Some(s.store.change_count())).then(|| {
         (manager.changed + Duration::from_secs(10))
             .max(manager.attempted + Duration::from_secs(policy.minutes * 60))
     })
 }
-fn set_status(state: &Rc<RefCell<PaneApp>>, message: &str) {
+fn set_status(state: &Rc<RefCell<PaneApp>>, status: Status) {
     let mut state = state.borrow_mut();
     if let Some(r) = state.runtime.as_mut() {
-        r.backup.view.status = message.into();
+        r.backup.view.status = status;
     }
-    if let Some(settings) = &state.settings {
-        unsafe {
-            windows_sys::Win32::Graphics::Gdi::InvalidateRect(
-                settings.hwnd().cast(),
-                std::ptr::null(),
-                0,
-            );
-        }
-    }
+    repaint_settings(&state);
 }
-pub(super) fn create(state: &Rc<RefCell<PaneApp>>, automatic: bool) -> Result<(), String> {
+fn create(state: &Rc<RefCell<PaneApp>>, automatic: bool) -> Result<(), Message> {
     if view(&state.borrow()).busy {
-        return Err(crate::i18n::text("ui-a-backup-task-is-running-please-wait").into());
+        return Err(Message::key("ui-a-backup-task-is-running-please-wait"));
     }
     let (snapshot, policy, revision) = {
         let s = state.borrow();
+        require_saved_workspace(&s)?;
         (
-            s.store.backup_snapshot().map_err(|e| e.to_string())?,
+            snapshot(&s.store)?,
             Policy::load(&s.store)?,
             s.store.change_count(),
         )
     };
-    begin(state, crate::i18n::text("ui-creating-backup"), move |directory| {
+    begin(state, "ui-creating-backup", move |directory| {
         if automatic {
-            if let Some(previous) = records(&directory).first() {
+            if let Some(previous) = records(&directory).unwrap_or_default().first() {
                 if WorkspaceStore::backup_file_content(&previous.path)
                     .ok()
                     .as_ref()
@@ -444,7 +704,12 @@ pub(super) fn create(state: &Rc<RefCell<PaneApp>>, automatic: bool) -> Result<()
             if automatic { "auto" } else { "manual" },
             policy.keep,
         )?;
-        Ok(Outcome::BackupSaved(crate::i18n::format("ui-backup-completed", &[("arg0", format!("{}", if automatic { crate::i18n::text("ui-automatic") } else { crate::i18n::text("ui-manual") })), ("warning", format!("{}", warning))]), revision))
+        let kind = if automatic { BackupKind::Automatic } else { BackupKind::Manual };
+        let message = Message::format("ui-backup-completed", [
+            ("arg0", Message::key(kind.key())),
+            ("warning", warning.unwrap_or_else(|| String::new().into())),
+        ]);
+        Ok(Outcome::BackupSaved(message, revision))
     })
 }
 fn choose(owner: isize, export: bool) -> Result<Option<PathBuf>, String> {
@@ -520,7 +785,8 @@ fn confirm_restore(state: &Rc<RefCell<PaneApp>>, input: RestoreInput) {
     } else {
         crate::i18n::format("ui-nthese-folders-are-currently-unavailable-their-mappings-will-be-kept", &[("arg0", format!("{}", input.missing.join("\n")))])
     };
-    let text = crate::i18n::format("ui-integrity-and-compatibility-checks-passed-npanels-app-version-n-nres", &[("arg0", format!("{}", input.count)), ("arg1", format!("{}", input.version)), ("arg2", format!("{}", input.original.display())), ("missing", format!("{}", missing))]);
+    let version = input.version.as_deref().unwrap_or_else(|| crate::i18n::text("ui-legacy-backup"));
+    let text = crate::i18n::format("ui-integrity-and-compatibility-checks-passed-npanels-app-version-n-nres", &[("arg0", input.count.to_string()), ("arg1", version.into()), ("arg2", input.original.display().to_string()), ("missing", missing)]);
     if !crate::error_report::confirm(owner, crate::i18n::text("ui-restore-backup"), &text)
     {
         state
@@ -531,7 +797,7 @@ fn confirm_restore(state: &Rc<RefCell<PaneApp>>, input: RestoreInput) {
             .backup
             .view
             .busy = false;
-        set_status(state, crate::i18n::text("ui-restore-canceled"));
+        set_status(state, Status::Info(Message::key("ui-restore-canceled")));
         return;
     }
     state
@@ -545,21 +811,22 @@ fn confirm_restore(state: &Rc<RefCell<PaneApp>>, input: RestoreInput) {
     let result = (|| {
         let (snapshot, revision) = {
             let s = state.borrow();
-            (s.store.backup_snapshot().map_err(|e| e.to_string())?, s.store.change_count())
+            require_saved_workspace(&s)?;
+            (snapshot(&s.store)?, s.store.change_count())
         };
-        begin(state, crate::i18n::text("ui-backing-up-current-state"), move |directory| {
+        begin(state, "ui-backing-up-current-state", move |directory| {
             let (rollback, _) = save_snapshot(&snapshot, &directory, "before-restore", 5)?;
             Ok(Outcome::ReadyRestore(input, rollback, revision))
         })
     })();
     if let Err(e) = result {
-        set_status(state, &crate::i18n::format("ui-restore-not-performed", &[("e", format!("{}", e))]));
+        set_status(state, Status::Failed(Message::format("ui-restore-not-performed", [("e", e)])));
     }
 }
 fn apply_restore(state: &Rc<RefCell<PaneApp>>, input: RestoreInput, rollback: PathBuf, revision: u64) {
     if state.borrow().store.change_count() != revision || hybrid::workspace_save_pending(&state.borrow()) {
         state.borrow_mut().runtime.as_mut().unwrap().backup.view.busy = false;
-        set_status(state, crate::i18n::text("backup-restore-state-changed"));
+        set_status(state, Status::Failed(Message::key("backup-restore-state-changed")));
         return;
     }
     apply_restore_with(state, input, rollback, runtime::reload);
@@ -573,13 +840,12 @@ fn apply_restore_with(
     let result = state
         .borrow_mut()
         .store
-        .restore_backup(&input.path())
-        .map_err(|e| e.to_string());
+        .restore_backup(&input.path());
     if let Err(error) = result {
         // Storage validates before replacement and rolls back failed writes.
         // Do not overwrite newer live data with an older rollback snapshot.
         state.borrow_mut().runtime.as_mut().unwrap().backup.view.busy = false;
-        set_status(state, &crate::i18n::format("ui-restore-not-performed", &[("e", error)]));
+        set_status(state, Status::Failed(Message::format("ui-restore-not-performed", [("e", error.into())])));
         return;
     }
     let result = reload(state);
@@ -601,40 +867,56 @@ fn apply_restore_with(
                 .backup
                 .view
                 .undo = Some(rollback);
-            set_status(state, crate::i18n::text("ui-restored-you-can-undo-this-restore"));
+            set_status(state, Status::Info(Message::key("ui-restored-you-can-undo-this-restore")));
         }
         Err(error) => {
             let rollback_result = state
                 .borrow_mut()
                 .store
                 .restore_backup(&rollback)
-                .map_err(|e| e.to_string());
-            let rollback_result = rollback_result.and_then(|_| reload(state));
+                .map_err(Message::from);
+            let rollback_result = rollback_result.and_then(|_| reload(state).map_err(Message::from));
             set_status(
                 state,
-                &match rollback_result {
-                    Ok(()) => crate::i18n::format("ui-restore-failed-rolled-back", &[("error", format!("{}", error))]),
-                    Err(e) => crate::i18n::format("ui-restore-failed-rollback-failed-previous-backup", &[("error", format!("{}", error)), ("e", format!("{}", e)), ("arg0", format!("{}", rollback.display()))]),
-                },
+                Status::Failed(match rollback_result {
+                    Ok(()) => Message::format("ui-restore-failed-rolled-back", [("error", error.into())]),
+                    Err(e) => Message::format("ui-restore-failed-rollback-failed-previous-backup", [
+                        ("error", error.into()), ("e", e), ("arg0", rollback.display().to_string().into()),
+                    ]),
+                }),
             );
         }
     }
 }
 pub(super) fn request(state: &Rc<RefCell<PaneApp>>, event: &Event) {
+    request_with_success(state, event, || {});
+}
+
+pub(super) fn request_with_success(
+    state: &Rc<RefCell<PaneApp>>,
+    event: &Event,
+    on_success: impl FnOnce() + 'static,
+) {
     let event = event.clone();
     let weak = Rc::downgrade(state);
-    window::defer_action(move || {
+    if !window::defer_action(move || {
         if let Some(state) = weak.upgrade() {
-            if let Err(e) = execute(&state, &event) {
-                set_status(&state, &crate::i18n::format("configuration-operation-failed", &[("e", format!("{}", e))]));
-                window::error(&e);
+            match execute(&state, &event) {
+                Ok(()) => on_success(),
+                Err(e) => {
+                    let detail = e.render();
+                    set_status(&state, Status::Failed(Message::format("configuration-operation-failed", [("e", e)])));
+                    window::error(&detail);
+                }
             }
         }
-    });
+    }) {
+        set_status(state, Status::Failed(Message::key("backup-request-not-scheduled")));
+    }
 }
-fn execute(state: &Rc<RefCell<PaneApp>>, event: &Event) -> Result<(), String> {
+fn execute(state: &Rc<RefCell<PaneApp>>, event: &Event) -> Result<(), Message> {
     if view(&state.borrow()).busy {
-        return Err(crate::i18n::text("ui-a-backup-task-is-running-please-wait").into());
+        return Err(Message::key("ui-a-backup-task-is-running-please-wait"));
     }
     let owner = state
         .borrow()
@@ -642,12 +924,15 @@ fn execute(state: &Rc<RefCell<PaneApp>>, event: &Event) -> Result<(), String> {
         .as_ref()
         .map_or(0, |w| w.hwnd() as isize);
     if matches!(event, Event::ReloadConfig) {
+        require_saved_workspace(&state.borrow())?;
         state
             .borrow()
             .store
             .reload_config()
             .map_err(|e| e.to_string())?;
-        return runtime::reload(state);
+        runtime::reload(state)?;
+        set_status(state, Status::Info(Message::key("configuration-reloaded")));
+        return Ok(());
     }
     if matches!(event, Event::OpenConfigDirectory | Event::OpenBackups) {
         let path = if matches!(event, Event::OpenBackups) {
@@ -658,14 +943,15 @@ fn execute(state: &Rc<RefCell<PaneApp>>, event: &Event) -> Result<(), String> {
                 .store
                 .config_path()
                 .and_then(|p| p.parent().map(Path::to_path_buf))
-                .ok_or(crate::i18n::text("configuration-directory-path-unavailable"))?
+                .ok_or_else(|| Message::key("configuration-directory-path-unavailable"))?
         };
         std::fs::create_dir_all(&path).map_err(|e| e.to_string())?;
-        return open_shell_identity(owner, &folder::identity(path)).map_err(|e| e.to_string());
+        return open_shell_identity(owner, &folder::identity(path)).map_err(|e| e.to_string().into());
     }
     match event {
         Event::CreateBackup => create(state, false),
         Event::RestoreBackup | Event::RestoreBackupPath(_) => {
+            require_saved_workspace(&state.borrow())?;
             let path = if let Event::RestoreBackupPath(path) = event {
                 path.clone()
             } else {
@@ -674,20 +960,16 @@ fn execute(state: &Rc<RefCell<PaneApp>>, event: &Event) -> Result<(), String> {
                 };
                 path
             };
-            begin(state, crate::i18n::text("ui-validating-backup"), move |_| {
-                let temporary = tempfile::tempdir().map_err(|e| e.to_string())?;
-                let staged = temporary.path().join("restore.db");
-                std::fs::copy(&path, &staged).map_err(|e| e.to_string())?;
-                let count = WorkspaceStore::inspect_backup(&staged).map_err(|e| e.to_string())?;
-                let version = WorkspaceStore::read_backup(&staged)
-                    .map_err(|e| e.to_string())?
-                    .preference("backup_manifest_version")
-                    .map_err(|e| e.to_string())?
-                    .unwrap_or_else(|| crate::i18n::text("ui-legacy-backup").into());
-                let workspace = WorkspaceStore::read_backup(&staged)
-                    .map_err(|e| e.to_string())?
-                    .load_workspace()
-                    .map_err(|e| e.to_string())?;
+            let paths = {
+                let state = state.borrow();
+                require_saved_workspace(&state)?;
+                BackupPaths::new(&state)
+            };
+            begin(state, "ui-validating-backup", move |_| {
+                let temporary = paths.stage(&path)?;
+                let (backup, workspace) = WorkspaceStore::validate_backup(&temporary.path().join(STAGED_BACKUP))?;
+                let version = backup.preference(MANIFEST_VERSION)?;
+                let count = workspace.panels().len();
                 let missing = workspace
                     .panels()
                     .iter()
@@ -711,7 +993,7 @@ fn execute(state: &Rc<RefCell<PaneApp>>, event: &Event) -> Result<(), String> {
                 .map_err(|e| e.to_string())?;
             let path = path.canonicalize().map_err(|e| e.to_string())?;
             if path.parent() != Some(root.as_path()) || path.extension().is_none_or(|e| e != "db") {
-                return Err(crate::i18n::text("ui-only-records-in-the-backup-folder-can-be-deleted").into());
+                return Err(Message::key("ui-only-records-in-the-backup-folder-can-be-deleted"));
             }
             if !crate::error_report::confirm(owner,
                 crate::i18n::text("ui-delete-backup"),
@@ -719,46 +1001,95 @@ fn execute(state: &Rc<RefCell<PaneApp>>, event: &Event) -> Result<(), String> {
             {
                 return Ok(());
             }
-            begin(state, crate::i18n::text("ui-deleting"), move |_| {
+            begin(state, "ui-deleting", move |_| {
                 std::fs::remove_file(path).map_err(|e| e.to_string())?;
-                Ok(Outcome::Saved(crate::i18n::text("ui-backup-deleted").into()))
+                Ok(Outcome::Saved(Message::key("ui-backup-deleted")))
             })
         }
         Event::ExportBackup | Event::ExportBackupPath(_) => {
+            if matches!(event, Event::ExportBackup) {
+                require_saved_workspace(&state.borrow())?;
+            }
             let Some(path) = choose(owner, true)? else {
                 return Ok(());
             };
-            let s = state.borrow();
-            if reserved_export_path(&s, &path) {
-                return Err(crate::i18n::text("backup-export-path-reserved").into());
-            }
-            let snapshot = if let Event::ExportBackupPath(source) = event {
-                WorkspaceStore::read_backup(source).map_err(|e| e.to_string())?
-            } else {
-                s.store.backup_snapshot().map_err(|e| e.to_string())?
-            };
-            drop(s);
-            begin(state, crate::i18n::text("ui-exporting"), move |_| {
-                snapshot
-                    .export_backup_replace(&path)
-                    .map_err(|e| e.to_string())?;
-                Ok(Outcome::Saved(crate::i18n::format("ui-exported", &[("arg0", format!("{}", path.display()))])))
-            })
+            let source = if let Event::ExportBackupPath(source) = event { Some(source.as_path()) } else { None };
+            export(state, source, path)
         }
         _ => Ok(()),
     }
 }
 
-fn reserved_export_path(state: &PaneApp, path: &Path) -> bool {
-    let name = path.file_name().map(|name| name.to_string_lossy().to_ascii_lowercase());
-    if name.as_deref().is_some_and(|name| ["workspace.db", "workspace.db-wal", "workspace.db-shm", "config.toml"].contains(&name)) {
-        return true;
+enum BackupExport {
+    History(PathBuf),
+    Snapshot(WorkspaceStore),
+}
+
+fn export(state: &Rc<RefCell<PaneApp>>, source: Option<&Path>, path: PathBuf) -> Result<(), Message> {
+    let paths = BackupPaths::new(&state.borrow());
+    let source = if let Some(source) = source {
+        BackupExport::History(source.to_owned())
+    } else {
+        let state = state.borrow();
+        require_saved_workspace(&state)?;
+        BackupExport::Snapshot(snapshot(&state.store)?)
+    };
+    begin(state, "ui-exporting", move |_| {
+        validate_backup_path(&path)?;
+        if paths.reserved(&path) {
+            return Err(Message::key("backup-export-path-reserved"));
+        }
+        let (snapshot, _source_lock) = match source {
+            BackupExport::History(source) => {
+                let (staged, source_file) = paths.stage_with_source(&source)?;
+                ensure_distinct_backup_destination(&source, &source_file, &path)?;
+                let (snapshot, _) = WorkspaceStore::validate_backup(&staged.path().join(STAGED_BACKUP))?;
+                (snapshot, Some(source_file))
+            }
+            BackupExport::Snapshot(snapshot) => (snapshot, None),
+        };
+        snapshot.export_backup_replace(&path)?;
+        Ok(Outcome::Saved(Message::format("ui-exported", [("arg0", path.display().to_string().into())])))
+    })
+}
+
+fn ensure_distinct_backup_destination(
+    source_path: &Path,
+    source: &std::fs::File,
+    destination: &Path,
+) -> Result<(), Message> {
+    use std::{io, os::windows::{fs::OpenOptionsExt, io::AsRawHandle}};
+    use windows_sys::Win32::Storage::FileSystem::{BY_HANDLE_FILE_INFORMATION, GetFileInformationByHandle};
+
+    fn identity(file: &std::fs::File) -> io::Result<Option<(u32, u32, u32)>> {
+        let mut info = BY_HANDLE_FILE_INFORMATION::default();
+        if unsafe { GetFileInformationByHandle(file.as_raw_handle(), &raw mut info) } == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        // Some virtual filesystems report a zero file index for every entry.
+        Ok((info.nFileIndexHigh != 0 || info.nFileIndexLow != 0)
+            .then_some((info.dwVolumeSerialNumber, info.nFileIndexHigh, info.nFileIndexLow)))
     }
-    let destination = path.canonicalize().ok();
-    state.runtime.as_ref().is_some_and(|runtime| runtime.path == path
-        || destination.as_ref().is_some_and(|target| runtime.path.canonicalize().ok().as_ref() == Some(target)))
-        || state.store.config_path().is_some_and(|config| config == path
-            || destination.as_ref().is_some_and(|target| config.canonicalize().ok().as_ref() == Some(target)))
+
+    let destination_file = match std::fs::OpenOptions::new().access_mode(0).open(destination) {
+        Ok(file) => file,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
+        Err(error) => return Err(error.to_string().into()),
+    };
+    let same = match (
+        identity(source).map_err(|error| error.to_string())?,
+        identity(&destination_file).map_err(|error| error.to_string())?,
+    ) {
+        (Some(source_id), Some(destination_id)) => source_id == destination_id,
+        _ => match (source_path.canonicalize(), destination.canonicalize()) {
+            (Ok(source_canonical), Ok(destination_canonical)) => source_canonical == destination_canonical,
+            _ => false,
+        },
+    };
+    if same {
+        return Err(Message::key("backup-export-source-is-destination"));
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -767,13 +1098,13 @@ mod tests {
     fn backup_task_reports_missing_runtime_before_resolving_directory() {
         let app = Rc::new(RefCell::new(super::super::tests::test_state()));
         assert!(app.borrow().runtime.is_none());
-        let missing = crate::i18n::text("backup-runtime-state-missing");
+        let missing = Message::key("backup-runtime-state-missing");
         assert_eq!(directory(&app.borrow()).unwrap_err(), missing);
         assert_eq!(begin(&app, "unused", |_| panic!("must not start a worker without runtime state")).unwrap_err(), missing);
 
         // A missing parent is a path derivation error, not a permission error.
         app.borrow_mut().runtime = Some(runtime::State::new(PathBuf::from(r"C:\")));
-        let missing_path = crate::i18n::text("configuration-directory-path-unavailable");
+        let missing_path = Message::key("configuration-directory-path-unavailable");
         assert_eq!(begin(&app, "unused", |_| panic!("must not start a worker without a directory path")).unwrap_err(), missing_path);
         let app = app.borrow();
         let manager = &app.runtime.as_ref().unwrap().backup;
@@ -812,7 +1143,9 @@ mod tests {
         Policy { enabled: false, ..Default::default() }.save(&state.borrow().store).unwrap();
         state.borrow_mut().runtime.as_mut().unwrap().backup.initialized = true;
         let supervisor = runtime::supervisor(&state).unwrap();
-        begin(&state, "waiting", |_| Ok(Outcome::Saved("event delivered".into()))).unwrap();
+        begin(&state, "ui-loading-backup-history", |_| {
+            Ok(Outcome::Saved(Message::Text("event delivered".into())))
+        }).unwrap();
         let deadline = Instant::now() + Duration::from_secs(5);
         while view(&state.borrow()).busy && Instant::now() < deadline {
             unsafe {
@@ -824,7 +1157,7 @@ mod tests {
             std::thread::sleep(Duration::from_millis(1));
         }
         assert!(!view(&state.borrow()).busy);
-        assert_eq!(view(&state.borrow()).status, "event delivered");
+        assert_eq!(view(&state.borrow()).status.render(), "event delivered");
     }
 
     #[test]
@@ -832,7 +1165,7 @@ mod tests {
         let mut current = super::View {
             records: (0..1000).map(|index| super::Record {
                 path: std::path::PathBuf::from(format!("backup-{index}.db")),
-                date: "2026-09-14".into(), kind: "manual", bytes: 1024,
+                date: "2026-09-14".into(), kind: super::BackupKind::Manual, bytes: 1024,
             }).collect(), ..Default::default()
         };
         let previous = current.clone();
@@ -841,12 +1174,49 @@ mod tests {
         assert_eq!(previous.records.len(), 1000);
     }
 
+    #[test]
+    fn refreshing_history_applies_external_changes_and_keeps_records_on_scan_error() {
+        let root = tempfile::tempdir().unwrap();
+        let state = state(root.path());
+        let directory = directory(&state.borrow()).unwrap();
+        std::fs::create_dir(&directory).unwrap();
+        let undo = directory.join("before-restore-1.db");
+        std::fs::write(&undo, b"previous").unwrap();
+        state.borrow_mut().runtime.as_mut().unwrap().backup.view.undo = Some(undo.clone());
+        let wait = || {
+            let deadline = Instant::now() + Duration::from_secs(5);
+            while state.borrow().runtime.as_ref().unwrap().backup.history.is_some() {
+                assert!(Instant::now() < deadline, "history refresh timed out");
+                poll_history(&state);
+                std::thread::sleep(Duration::from_millis(2));
+            }
+        };
+        refresh_history(&state);
+        wait();
+        assert_eq!(view(&state.borrow()).records[0].kind, BackupKind::BeforeRestore);
+        assert!(!view(&state.borrow()).busy);
+
+        std::fs::remove_file(undo).unwrap();
+        std::fs::write(directory.join("manual-1.db"), b"saved").unwrap();
+        refresh_history(&state);
+        wait();
+        let refreshed = view(&state.borrow());
+        assert_eq!(refreshed.records[0].kind, BackupKind::Manual);
+        assert!(refreshed.undo.is_none());
+
+        std::fs::rename(&directory, root.path().join("renamed-backups")).unwrap();
+        std::fs::write(&directory, b"not a directory").unwrap();
+        refresh_history(&state);
+        wait();
+        assert_eq!(view(&state.borrow()).records, refreshed.records);
+    }
+
     use super::*;
     fn staged_input(bytes: &[u8]) -> RestoreInput {
         let temporary = tempfile::tempdir().unwrap();
         let original = temporary.path().join("restore.db");
         std::fs::write(&original, bytes).unwrap();
-        RestoreInput { original, temporary, count: 0, version: "test".into(), missing: vec![] }
+        RestoreInput { original, temporary, count: 0, version: Some("test".into()), missing: vec![] }
     }
 
     #[test]
@@ -875,18 +1245,106 @@ mod tests {
         state.borrow_mut().runtime.as_mut().unwrap().backup.view.busy = true;
         apply_restore(&state, input, rollback, revision);
         assert_eq!(state.borrow().store.preference("sentinel").unwrap().as_deref(), Some("new"));
-        assert_eq!(view(&state.borrow()).status, crate::i18n::text("backup-restore-state-changed"));
+        assert_eq!(view(&state.borrow()).status, Status::Failed(Message::key("backup-restore-state-changed")));
         assert!(!view(&state.borrow()).busy);
     }
 
     #[test]
-    fn export_rejects_case_variants_and_live_database_sidecars() {
+    fn backup_paths_reject_live_data_wal_and_oversized_files() {
         let root = tempfile::tempdir().unwrap();
         let state = state(root.path());
+        let paths = BackupPaths::new(&state.borrow());
         for name in ["WORKSPACE.DB", "Config.Toml", "workspace.db-wal", "WORKSPACE.DB-SHM"] {
-            assert!(reserved_export_path(&state.borrow(), &root.path().join(name)));
+            let path = root.path().join(name);
+            assert!(paths.reserved(&path));
+            assert_eq!(paths.stage(&path).unwrap_err(), Message::key("backup-source-path-reserved"));
         }
-        assert!(!reserved_export_path(&state.borrow(), &root.path().join("export.db")));
+        let backup = root.path().join("export.db");
+        assert!(!paths.reserved(&backup));
+        snapshot(&state.borrow().store).unwrap().export_backup(&backup).unwrap();
+        let wal = root.path().join("export.db-wal");
+        std::fs::write(&wal, b"wal").unwrap();
+        assert_eq!(paths.stage(&backup).unwrap_err(), Message::key("backup-source-not-standalone"));
+        std::fs::remove_file(wal).unwrap();
+        let staged = paths.stage(&backup).unwrap();
+        assert_eq!(WorkspaceStore::inspect_backup(&staged.path().join(STAGED_BACKUP)).unwrap(), 2);
+        let large = root.path().join("large.db");
+        std::fs::File::create(&large).unwrap().set_len(MAX_BACKUP_BYTES + 1).unwrap();
+        assert_eq!(paths.stage(&large).unwrap_err(), Message::key("backup-source-size-limit"));
+    }
+
+    #[test]
+    fn exports_stamp_current_snapshots_and_keep_history_versions() {
+        let root = tempfile::tempdir().unwrap();
+        let state = state(root.path());
+        let current = root.path().join("current.db");
+        export(&state, None, current.clone()).unwrap();
+        finish(&state);
+        let (snapshot, workspace) = WorkspaceStore::validate_backup(&current).unwrap();
+        assert_eq!(workspace.panels().len(), 2);
+        assert_eq!(snapshot.preference(MANIFEST_VERSION).unwrap().as_deref(), Some(env!("CARGO_PKG_VERSION")));
+        assert_eq!(state.borrow().store.preference(MANIFEST_VERSION).unwrap(), None);
+
+        let historical = root.path().join("historical.db");
+        snapshot.save_preference(MANIFEST_VERSION, "0.1.0").unwrap();
+        snapshot.export_backup(&historical).unwrap();
+        let copy = root.path().join("copy.db");
+        export(&state, Some(&historical), copy.clone()).unwrap();
+        finish(&state);
+        assert_eq!(WorkspaceStore::read_backup(&copy).unwrap().preference(MANIFEST_VERSION).unwrap().as_deref(), Some("0.1.0"));
+
+        let corrupt = root.path().join("corrupt-history.db");
+        std::fs::write(&corrupt, b"not a backup").unwrap();
+        let output = root.path().join("invalid-copy.db");
+        export(&state, Some(&corrupt), output.clone()).unwrap();
+        finish(&state);
+        assert!(!output.exists());
+        assert!(matches!(view(&state.borrow()).status, Status::Failed(_)));
+    }
+
+    #[test]
+    fn history_export_rejects_the_source_file_aliases_and_wal_backups() {
+        let root = tempfile::tempdir().unwrap();
+        let state = state(root.path());
+        let source = root.path().join("historical.db");
+        snapshot(&state.borrow().store).unwrap().export_backup(&source).unwrap();
+        let contents = std::fs::read(&source).unwrap();
+        let mut destinations = vec![source.clone()];
+        let alias = root.path().join("same-file.db");
+        if std::fs::hard_link(&source, &alias).is_ok() {
+            destinations.push(alias);
+        }
+        let failed = |key| Status::Failed(Message::format("backup-task-failed", [
+            ("error", Message::key(key)),
+        ]));
+        for destination in &destinations {
+            export(&state, Some(&source), destination.clone()).unwrap();
+            finish(&state);
+            assert_eq!(view(&state.borrow()).status, failed("backup-export-source-is-destination"));
+            assert_eq!(std::fs::read(destination).unwrap(), contents);
+        }
+
+        std::fs::write(root.path().join("historical.db-wal"), b"wal").unwrap();
+        let copy = root.path().join("copy.db");
+        export(&state, Some(&source), copy.clone()).unwrap();
+        finish(&state);
+        assert_eq!(view(&state.borrow()).status, failed("backup-source-not-standalone"));
+        assert!(!copy.exists());
+    }
+
+    #[test]
+    fn failed_restore_dispatch_releases_busy_and_preserves_the_rollback_file() {
+        let root = tempfile::tempdir().unwrap();
+        let state = state(root.path());
+        let rollback = root.path().join("before-restore.db");
+        std::fs::write(&rollback, b"rollback").unwrap();
+        restore_dispatch_result(&state, true);
+        assert!(view(&state.borrow()).busy);
+        restore_dispatch_result(&state, false);
+        let view = view(&state.borrow());
+        assert!(!view.busy);
+        assert_eq!(view.status, Status::Failed(Message::key("backup-request-not-scheduled")));
+        assert_eq!(std::fs::read(rollback).unwrap(), b"rollback");
     }
 
     fn state(root: &Path) -> Rc<RefCell<PaneApp>> {
@@ -937,7 +1395,7 @@ mod tests {
         create(&state, true).unwrap();
         finish(&state);
         assert_eq!(view(&state.borrow()).records.len(), 1);
-        assert_eq!(view(&state.borrow()).status, crate::i18n::text("ui-configuration-unchanged-no-new-backup-needed"));
+        assert_eq!(view(&state.borrow()).status, Status::Info(Message::key("ui-configuration-unchanged-no-new-backup-needed")));
         state
             .borrow()
             .store
@@ -950,7 +1408,7 @@ mod tests {
         std::fs::write(&corrupt, b"not sqlite").unwrap();
         execute(&state, &Event::RestoreBackupPath(corrupt)).unwrap();
         finish(&state);
-        assert!(view(&state.borrow()).status.contains("失败"));
+        assert!(matches!(view(&state.borrow()).status, Status::Failed(_)));
         assert_eq!(
             state
                 .borrow()
@@ -977,11 +1435,11 @@ mod tests {
         for _ in 0..3 {
             save_snapshot(&store, root.path(), "manual", 10).unwrap();
         }
-        let rows = records(root.path());
-        assert_eq!(rows.iter().filter(|r| r.kind == "自动").count(), 10);
-        assert_eq!(rows.iter().filter(|r| r.kind == "恢复前").count(), 5);
-        assert_eq!(rows.iter().filter(|r| r.kind == "手动").count(), 3);
-        let path = rows.iter().find(|r| r.kind == "自动").unwrap().path.clone();
+        let rows = records(root.path()).unwrap();
+        assert_eq!(rows.iter().filter(|r| r.kind == BackupKind::Automatic).count(), 10);
+        assert_eq!(rows.iter().filter(|r| r.kind == BackupKind::BeforeRestore).count(), 5);
+        assert_eq!(rows.iter().filter(|r| r.kind == BackupKind::Manual).count(), 3);
+        let path = rows.iter().find(|r| r.kind == BackupKind::Automatic).unwrap().path.clone();
         use std::os::windows::fs::OpenOptionsExt;
         let held = std::fs::OpenOptions::new()
             .read(true)
@@ -991,6 +1449,7 @@ mod tests {
         assert!(
             cleanup(root.path(), "auto-", 0)
                 .unwrap()
+                .render()
                 .contains("清理失败")
         );
         drop(held);
@@ -1019,7 +1478,7 @@ mod tests {
             original: staged,
             temporary,
             count: 3,
-            version: "test".into(),
+            version: Some("test".into()),
             missing: vec![],
         };
         let mut attempts = 0;
@@ -1042,6 +1501,8 @@ mod tests {
                 .as_deref(),
             Some("0")
         );
-        assert!(view(&state.borrow()).status.contains("已还原为恢复前的配置"));
+        let status = view(&state.borrow()).status;
+        assert!(matches!(status, Status::Failed(_)));
+        assert!(status.render().contains("已还原为恢复前的配置"));
     }
 }

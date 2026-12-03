@@ -242,6 +242,14 @@ ui-configuration-unchanged-no-new-backup-needed = { "Keine Änderungen an der Ko
 
 backup-task-failed = { "Fehlgeschlagen: Der Sicherungsvorgang konnte nicht abgeschlossen werden.\u000A\u000AFehlerdetails:\u000A" }{ $error }
 
+backup-policy-unavailable = Die Sicherungsrichtlinie konnte nicht gelesen werden. { $error }
+backup-history-unavailable = Der Sicherungsverlauf konnte nicht gelesen werden.
+backup-config-missing = In der Sicherung fehlt config.toml. Die globalen Einstellungen können nicht wiederhergestellt werden.
+backup-cli-completed = Der CLI-Sicherungsvorgang wurde abgeschlossen.
+
+backup-request-not-scheduled = Der Konfigurations- oder Sicherungsvorgang konnte nicht eingeplant werden. Bitte erneut versuchen.
+backup-export-source-is-destination = Das Exportziel verweist auf die ursprüngliche Sicherung. Bitte eine andere Datei auswählen.
+
 # 读取备份记录…
 ui-loading-backup-history = { "Sicherungsverlauf wird geladen…" }
 
@@ -320,6 +328,13 @@ ui-deleting = { "Wird gelöscht…" }
 ui-backup-deleted = { "Sicherung gelöscht" }
 
 backup-export-path-reserved = { "Dieser Speicherort oder Dateiname kann nicht verwendet werden. Bitte einen anderen Ort oder Namen wählen.\u000A\u000AExportbeschränkungen:\u000ADie aktuelle Datenbank darf nicht überschrieben werden. Die Dateinamen workspace.db und config.toml sind nicht zulässig." }
+
+backup-workspace-save-pending = Änderungen am Arbeitsbereich müssen noch gespeichert werden. Bitte gleich erneut versuchen.
+backup-source-path-invalid = Bitte eine Sicherungsdatei mit absolutem Pfad auswählen. Steuerzeichen und alternative Datenströme werden nicht unterstützt.
+backup-source-path-reserved = Bitte eine eigenständige Sicherungsdatei auswählen. Die aktuelle Datenbank und Konfigurationsdatei sind reserviert.
+backup-source-not-standalone = Bitte eine eigenständige Sicherungsdatei ohne zugehörige WAL-Datei (-wal) auswählen.
+backup-source-size-limit = Die Sicherungsdatei überschreitet das Limit von 64 MiB.
+configuration-reloaded = Die Konfiguration wurde neu geladen und angewendet.
 
 # 正在导出…
 ui-exporting = { "Wird exportiert…" }

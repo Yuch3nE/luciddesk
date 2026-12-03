@@ -738,23 +738,27 @@ fn backup_in_progress_preserves_policy_controls_and_prevents_duplicate_jobs() {
                 ..Default::default()
             },
             false,
+            false,
         );
         assert!(body.activity.is_some());
         let toggle = body
             .controls
             .iter()
-            .find(|c| matches!(c.action, Action::BackupPolicy(0)))
+            .find(|c| matches!(c.action, Action::BackupPolicy(_)))
             .unwrap();
         assert!(toggle.enabled);
         assert_eq!(toggle.selected, enabled);
-        assert_eq!(body.controls.iter().filter(|c|
-            matches!(c.action, Action::BackupPolicy(_))).count(), if enabled { 3 } else { 1 });
-        assert!(
-            body.controls
-                .iter()
-                .filter(|c| matches!(c.action, Action::BackupPolicy(_)))
-                .all(|c| c.enabled)
-        );
+        let policy_dropdowns: Vec<_> = body
+            .controls
+            .iter()
+            .filter(|c| matches!(
+                &c.action,
+                Action::Dropdown(options)
+                    if options.iter().any(|(_, action, _)| matches!(action, Action::BackupPolicy(_)))
+            ))
+            .collect();
+        assert_eq!(policy_dropdowns.len(), if enabled { 2 } else { 0 });
+        assert!(policy_dropdowns.iter().all(|c| c.enabled));
         assert!(
             !body
                 .controls
@@ -775,11 +779,20 @@ fn backup_page_groups_policy_before_manual_actions_in_every_language() {
                     (PanelTheme::Dark, Backdrop::Mica), Default::default());
                 let undo = std::path::PathBuf::from("before-restore.db");
                 let view = recovery::View { busy, undo: Some(undo.clone()), ..Default::default() };
-                layout::backup_page(&mut body, 800.0, &view, Default::default(), false);
+                layout::backup_page(&mut body, 800.0, &view, Default::default(), false, false);
                 let find = |predicate: fn(&Action) -> bool| {
                     body.controls.iter().find(|c| predicate(&c.action)).unwrap()
                 };
-                let policy = find(|a| matches!(a, Action::BackupPolicy(2)));
+                let policy = body
+                    .controls
+                    .iter()
+                    .rev()
+                    .find(|c| matches!(
+                        &c.action,
+                        Action::Dropdown(options)
+                            if options.iter().any(|(_, action, _)| matches!(action, Action::BackupPolicy(_)))
+                    ))
+                    .unwrap();
                 let create = find(|a| matches!(a, Action::Change(Event::CreateBackup)));
                 let restore = find(|a| matches!(a, Action::Change(Event::RestoreBackup)));
                 let rollback = find(|a| matches!(a, Action::Change(Event::RestoreBackupPath(_))));
@@ -795,6 +808,69 @@ fn backup_page_groups_policy_before_manual_actions_in_every_language() {
                 assert!(body.text.iter().any(|(_, text, _)| text ==
                     crate::i18n::text("ui-backups-contain-settings-and-layouts-not-your-actual-files")));
             }
+        });
+    }
+}
+
+#[test]
+fn backup_offset_steps_back_to_last_valid_page_when_tail_records_are_removed() {
+    assert_eq!(host::clamp_backup_offset(0, 0), 0);
+    assert_eq!(host::clamp_backup_offset(6, 0), 0);
+    assert_eq!(host::clamp_backup_offset(6, 6), 0);
+    assert_eq!(host::clamp_backup_offset(12, 12), 6);
+    assert_eq!(host::clamp_backup_offset(18, 7), 6);
+    assert_eq!(host::clamp_backup_offset(6, 8), 6);
+}
+
+#[test]
+fn advanced_backup_page_shows_reload_success_on_the_reload_row() {
+    let message = crate::i18n::text("configuration-reloaded");
+    for reload_succeeded in [false, true] {
+        let mut body = scene(800.0, 560.0, 10, false,
+            (PanelTheme::Dark, Backdrop::Mica), Default::default());
+        let view = recovery::View::default();
+        layout::backup_page(&mut body, 800.0, &view, Default::default(), true, reload_succeeded);
+        assert_eq!(body.text.iter().any(|(_, text, _)| text == message), reload_succeeded);
+    }
+}
+
+#[test]
+fn advanced_backup_reload_feedback_is_scoped_to_one_page_visit() {
+    let state = Rc::new(RefCell::new(super::super::tests::test_state()));
+    let mut feedback = Rc::new(Cell::new(true));
+    let previous = Rc::downgrade(&feedback);
+    host::sync_backup_page(&state, 10, 6, &mut feedback);
+    assert!(previous.upgrade().is_none());
+    host::sync_backup_page(&state, 6, 10, &mut feedback);
+    assert!(!feedback.get());
+}
+
+#[test]
+fn backup_status_and_history_use_the_current_language() {
+    let view = recovery::View {
+        status: recovery::Status::Failed(recovery::Message::key("backup-restore-state-changed")),
+        records: vec![recovery::Record {
+            path: "auto-1.db".into(),
+            date: "2026/12/03 12:00".into(),
+            kind: recovery::BackupKind::Automatic,
+            bytes: 4096,
+        }].into(),
+        ..Default::default()
+    };
+    let english = crate::i18n::with_locale(2, || view.status.render());
+    for locale in [0, 2] {
+        crate::i18n::with_locale(locale, || {
+            let mut body = scene(800.0, 560.0, 6, false,
+                (PanelTheme::Dark, Backdrop::Mica), Default::default());
+            layout::backup_page(&mut body, 800.0, &view, Default::default(), false, false);
+            assert!(body.controls.iter().any(|c| matches!(c.action, Action::BackupStatus)));
+            assert_eq!(view.status.render() == english, locale == 2);
+
+            let mut history = scene(800.0, 560.0, 9, false,
+                (PanelTheme::Dark, Backdrop::Mica), Default::default());
+            layout::backup_history(&mut history, 800.0, &view, 0);
+            assert!(history.controls.iter().any(|c| matches!(c.action, Action::BackupStatus)));
+            assert!(history.text.iter().any(|(_, text, _)| text.starts_with(crate::i18n::text("ui-automatic"))));
         });
     }
 }
@@ -1172,14 +1248,14 @@ fn settings_layout_and_rendering_at_multiple_scales() {
                             }
                             if matches!(page, 6 | 9 | 10) {
                                 let view = recovery::View {
-                                    status: "手动备份成功 · 上次备份：今天 14:32".into(),
+                                    status: recovery::Status::Info(recovery::Message::Text("手动备份成功 · 上次备份：今天 14:32".into())),
                                     records: (0..5)
                                         .map(|i| recovery::Record {
                                             path: std::path::PathBuf::from(format!(
                                                 "backup-{i}.db"
                                             )),
                                             date: "2026/09/14 14:32".into(),
-                                            kind: if i == 0 { "手动" } else { "自动" },
+                                            kind: if i == 0 { recovery::BackupKind::Manual } else { recovery::BackupKind::Automatic },
                                             bytes: 131072,
                                         })
                                         .collect(),
@@ -1194,6 +1270,7 @@ fn settings_layout_and_rendering_at_multiple_scales() {
                                         &view,
                                         recovery::Policy::default(),
                                         page == 10,
+                                        false,
                                     );
                                 }
                             }
@@ -1432,7 +1509,7 @@ fn setting_cards_scroll_without_moving_navigation_or_hitting_caption() {
                         .map(|i| recovery::Record {
                             path: std::path::PathBuf::from(format!("backup-{i}.db")),
                             date: "2026/09/27 14:32".into(),
-                            kind: "手动",
+                            kind: recovery::BackupKind::Manual,
                             bytes: 131072,
                         })
                         .collect(),
@@ -1447,6 +1524,7 @@ fn setting_cards_scroll_without_moving_navigation_or_hitting_caption() {
                         &view,
                         recovery::Policy::default(),
                         page == 10,
+                        false,
                     ),
                     8 => layout::folder_defaults(
                         &mut body,
@@ -1522,7 +1600,7 @@ fn settings_cards_align_and_long_paths_do_not_overlap_actions() {
             Action::Opacity(50),
         );
         form.button("按钮", "说明", "浏览", Action::RefreshProgramStatus);
-        form.combo("下拉", "说明", "5 分钟", Action::BackupPolicy(1));
+        form.combo("下拉", "说明", "5 分钟", Action::BackupPolicy(recovery::Policy::default()));
         form.stacked_actions(
             "程序路径",
             &path,
@@ -2066,6 +2144,7 @@ fn all_languages_layout_and_render_without_control_overflow() {
                         &recovery::View::default(),
                         recovery::Policy::default(),
                         page == 10,
+                        false,
                     ),
                     11 => layout::fonts(&mut body, width, &fonts::installed(), 0),
                     13 => layout::general(

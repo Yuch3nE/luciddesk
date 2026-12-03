@@ -242,6 +242,14 @@ ui-configuration-unchanged-no-new-backup-needed = { "Configuration unchanged; no
 
 backup-task-failed = { "Failed to complete the backup operation.\u000A\u000AError details:\u000A" }{ $error }
 
+backup-policy-unavailable = Unable to read the backup policy. { $error }
+backup-history-unavailable = Unable to read backup history.
+backup-config-missing = The backup is missing config.toml. Global settings cannot be restored.
+backup-cli-completed = The CLI backup operation completed.
+
+backup-request-not-scheduled = Unable to schedule the configuration or backup operation. Try again.
+backup-export-source-is-destination = The export destination points to the source backup. Choose another file.
+
 # 读取备份记录…
 ui-loading-backup-history = { "Loading backup history…" }
 
@@ -320,6 +328,13 @@ ui-deleting = { "Deleting…" }
 ui-backup-deleted = { "Backup deleted" }
 
 backup-export-path-reserved = { "Cannot save to this location or use this file name. Choose another location or name.\u000A\u000AExport restrictions:\u000AThe current database cannot be overwritten, and the file name cannot be workspace.db or config.toml." }
+
+backup-workspace-save-pending = Workspace changes are waiting to be saved. Please try again shortly.
+backup-source-path-invalid = Choose a backup file with an absolute path. Control characters and alternate data streams are unsupported.
+backup-source-path-reserved = Choose a standalone backup file. The current database and configuration files are reserved.
+backup-source-not-standalone = Choose a standalone backup file without a companion WAL file (-wal).
+backup-source-size-limit = The backup exceeds the 64 MiB limit.
+configuration-reloaded = Configuration reloaded and applied.
 
 # 正在导出…
 ui-exporting = { "Exporting…" }

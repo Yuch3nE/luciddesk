@@ -242,6 +242,14 @@ ui-configuration-unchanged-no-new-backup-needed = { "設定未變更，無須重
 
 backup-task-failed = { "備份相關操作失敗。\u000A\u000A錯誤詳細資料：\u000A" }{ $error }
 
+backup-policy-unavailable = 無法讀取備份原則。 { $error }
+backup-history-unavailable = 無法讀取備份記錄。
+backup-config-missing = 備份缺少 config.toml，無法還原全域設定。
+backup-cli-completed = CLI 備份操作已完成。
+
+backup-request-not-scheduled = 無法排程設定或備份操作，請重試。
+backup-export-source-is-destination = 匯出目標指向原備份，請選擇其他檔案。
+
 # 读取备份记录…
 ui-loading-backup-history = { "讀取備份記錄…" }
 
@@ -320,6 +328,13 @@ ui-deleting = { "正在刪除…" }
 ui-backup-deleted = { "備份已刪除" }
 
 backup-export-path-reserved = { "無法儲存到此位置或使用此檔案名稱，請選擇其他位置或名稱。\u000A\u000A匯出限制：\u000A不能覆寫目前的資料庫，也不能使用 workspace.db 或 config.toml 作為檔案名稱。" }
+
+backup-workspace-save-pending = 工作區仍有變更等待儲存，請稍後再試。
+backup-source-path-invalid = 請選擇使用絕對路徑的備份檔案。路徑不能包含控制字元或替代資料流。
+backup-source-path-reserved = 請選擇獨立的備份檔案。無法使用目前的資料庫或設定檔。
+backup-source-not-standalone = 請選擇獨立的備份檔案。檔案不能附帶 WAL 記錄檔（-wal）。
+backup-source-size-limit = 備份檔案超過 64 MiB 上限。
+configuration-reloaded = 已重新載入並套用設定。
 
 # 正在导出…
 ui-exporting = { "正在匯出…" }

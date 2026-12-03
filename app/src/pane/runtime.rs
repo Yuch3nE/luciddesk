@@ -379,7 +379,7 @@ fn next_work(s: &PaneApp, reveal: &show_hotkey::Registration) -> Option<u32> {
         .map(|due| due.saturating_duration_since(now).as_millis().clamp(25, u32::MAX as u128) as u32)
 }
 
-pub(super) fn backup_status(s: &PaneApp) -> String {
+pub(super) fn backup_status(s: &PaneApp) -> recovery::Status {
     s.runtime.as_ref().map(|runtime| runtime.backup.view.status.clone()).unwrap_or_default()
 }
 
@@ -442,7 +442,14 @@ pub(super) fn reload(state: &Rc<RefCell<PaneApp>>) -> Result<(), String> {
     for id in ids {
         create_view(state, id)?;
     }
-    if let Some(settings) = &state.borrow().settings {
+    let s = state.borrow();
+    if let Some(runtime) = &s.runtime {
+        runtime.updates.borrow_mut().set_automatic_enabled(
+            crate::updates::automatic_enabled(&s.store), Instant::now(),
+        );
+        s.wake.notify();
+    }
+    if let Some(settings) = &s.settings {
         super::settings::refresh_snapshot(settings.hwnd().cast());
     }
     Ok(())
@@ -797,6 +804,8 @@ mod tests {
         let _apartment = super::super::test_support::apartment();
         let mut app = super::super::tests::test_state();
         app.runtime = Some(State::new("unused.db".into()));
+        app.runtime.as_ref().unwrap().updates.borrow_mut().set_automatic_enabled(false, Instant::now());
+        app.store.save_preference("auto_check_updates", "true").unwrap();
         let state = Rc::new(RefCell::new(app));
         let released = Rc::new(Cell::new(false));
         let observer = Observer { state: Rc::downgrade(&state), released: Rc::clone(&released) };
@@ -808,6 +817,8 @@ mod tests {
 
         reload(&state).unwrap();
         assert!(released.get());
+        let deadline = state.borrow().runtime.as_ref().unwrap().updates.borrow().automatic_deadline(true);
+        assert!(deadline.is_some_and(|deadline| deadline <= Instant::now()));
         reconnect_with(&state, |_, _| panic!("native collection is still pending"));
 
         sender.send(Ok(hybrid::inventory::Inventory {

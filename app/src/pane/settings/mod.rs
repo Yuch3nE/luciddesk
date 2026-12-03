@@ -240,7 +240,7 @@ enum Action {
     FolderDefaults(folder::Defaults),
     LayoutDefaults(layout_defaults::Mode),
     FolderEntryMode(folder::EntryMode),
-    BackupPolicy(u8),
+    BackupPolicy(recovery::Policy),
     BackupRecord(std::path::PathBuf),
     BackupPage(isize),
     BackupAdvanced,
