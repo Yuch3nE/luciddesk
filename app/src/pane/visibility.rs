@@ -1,5 +1,6 @@
 //! Short, event-driven opacity transitions shared by every pane type.
-use super::{animation::{Fade, PANE_SHOW_DURATION}, composition::Surface};
+use super::{animation::PANE_SHOW_DURATION, composition::Surface};
+use luciddesk_window::controls::motion::ScalarMotion;
 use std::time::Instant;
 use windows_sys::Win32::{Foundation::HWND, UI::WindowsAndMessaging::*};
 
@@ -43,7 +44,7 @@ pub(super) struct Transition {
     hiding: bool,
     from: f32,
     opacity: Option<f32>,
-    track: Option<(Instant, Fade)>,
+    track: Option<ScalarMotion>,
 }
 
 impl Transition {
@@ -106,15 +107,16 @@ impl Transition {
         if !self.pending && self.track.is_none() { return true; }
         if self.pending {
             self.pending = false;
-            self.track = Fade::new(PANE_SHOW_DURATION).ok().map(|fade| (Instant::now(), fade));
+            self.track = Some(ScalarMotion::settled(self.from));
         }
-        let progress = self.track.as_ref().map_or(1.0, |(start, fade)|
-            fade.sample(start.elapsed()).unwrap_or(1.0));
-        let opacity = if self.closing || self.hiding { self.from * (1.0 - progress) } else { self.from + (1.0 - self.from) * progress };
+        let target = if self.closing || self.hiding { 0.0 } else { 1.0 };
+        let (opacity, playing) = self.track.as_mut().map_or((target, false), |motion| {
+            motion.retarget(target, Instant::now(), true, PANE_SHOW_DURATION)
+        });
         self.opacity = Some(opacity);
         companion(opacity);
         let applied = surface.is_some_and(|surface| surface.opacity(opacity).is_ok());
-        if progress >= 1.0 || !applied { self.complete(hwnd, surface, &mut companion); }
+        if !playing || !applied { self.complete(hwnd, surface, &mut companion); }
         true
     }
 

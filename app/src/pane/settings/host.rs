@@ -412,22 +412,7 @@ pub(super) fn show_at(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: u
                     }
                     return Some(0);
                 }
-                let ready = surface.as_ref().and_then(|s| s.commit_ready().ok())
-                    .unwrap_or_else(|| Box::new(|| true));
-                let mut animations = 1i32;
-                unsafe {
-                    SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, (&raw mut animations).cast(), 0);
-                }
-                reveal = Some(PendingReveal {
-                    started: std::time::Instant::now(), ready, fade: animations != 0,
-                });
-                unsafe {
-                    if SetTimer(hwnd, REVEAL_TIMER, USER_TIMER_MINIMUM, None) == 0 {
-                        reveal = None;
-                        let _ = cloak(hwnd, false);
-                        SetForegroundWindow(hwnd);
-                    }
-                }
+                reveal = PendingReveal::start(hwnd, surface.as_ref());
                 return Some(0);
             }
             if msg == WM_TIMER && wp == REVEAL_TIMER {
@@ -437,26 +422,10 @@ pub(super) fn show_at(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: u
                     }
                     return Some(0);
                 }
-                if let Some(pending) = &mut reveal {
-                    let timed_out = pending.started.elapsed().as_secs() >= 1;
-                    if !(pending.ready)() && !timed_out { return Some(0); }
-                    if pending.fade && !timed_out {
-                        pending.fade = false;
-                        // Commit the initial animation frame while still cloaked,
-                        // so uncloaking cannot briefly expose full-opacity content.
-                        if let Some(surface) = &surface
-                            && let Ok(ready) = surface.fade_in().and_then(|()| surface.commit_ready())
-                        {
-                            pending.ready = ready;
-                            return Some(0);
-                        }
-                    }
+                if let Some(pending) = &mut reveal
+                    && !pending.tick(hwnd, surface.as_ref())
+                {
                     reveal = None;
-                    unsafe {
-                        KillTimer(hwnd, REVEAL_TIMER);
-                        let _ = cloak(hwnd, false);
-                        SetForegroundWindow(hwnd);
-                    }
                 }
                 return Some(0);
             }
@@ -1251,7 +1220,7 @@ pub(super) fn show_at(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: u
                     window::error_for(hwnd, &error);
                 }
             }
-            if let Some(radius) = radius_change.filter(|_| available && !interface_flags::PANEL_SHADOW.get()) {
+            if let Some(radius) = radius_change.filter(|_| available && !interface_flags::effective_panel_shadow()) {
                 if msg == WM_KEYDOWN {
                     if let Err(error) = handle(&state, selected, Event::SetCornerRadius(radius)) {
                         window::error_for(hwnd, &error);
@@ -1372,19 +1341,7 @@ pub(super) fn show_at(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: u
         }
         // Prepare material and content at the final size before exposing the HWND.
         SendMessageW(hwnd, WM_PAINT, 0, 0);
-        // Cloaking keeps the visible HWND in DWM composition without exposing
-        // a partial frame. A hidden HWND cannot prepare host backdrop sampling.
-        if composition::downlevel_transient_windows() {
-            if PostMessageW(hwnd, PREPARE_REVEAL, 1, 0) == 0 {
-                show_prepared_window(hwnd, &prepared);
-            }
-        } else if cloak(hwnd, true).is_ok() {
-            prepared.set(true);
-            ShowWindow(hwnd, SW_SHOWNOACTIVATE);
-            PostMessageW(hwnd, PREPARE_REVEAL, 0, 0);
-        } else {
-            show_prepared_window(hwnd, &prepared);
-        }
+        reveal_settings_window(hwnd, &prepared);
     }
     state.borrow_mut().settings = Some(window);
     Ok(())

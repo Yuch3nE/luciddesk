@@ -33,6 +33,10 @@ fn prepared_window_stays_hidden_until_its_transparent_first_frame_is_ready() {
     assert!(prepared.get());
     assert_ne!(unsafe { IsWindowVisible(hwnd) }, 0);
     assert_eq!(surface.current_opacity(), 0.0);
+
+    // Starting the compositor fade from a committed 0-opacity frame updates the tracked target opacity.
+    surface.fade_in().unwrap();
+    assert_eq!(surface.current_opacity(), 1.0);
 }
 
 #[test]

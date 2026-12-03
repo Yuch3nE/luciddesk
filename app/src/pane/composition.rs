@@ -109,7 +109,6 @@ impl Surface {
 
     pub fn new_settings(hwnd: HWND) -> Result<Self> {
         // Keep native inline text fields above the settings visuals.
-        luciddesk_window::composition::disable_window_transitions(hwnd.0);
         Self::disable_window_shadow(hwnd)?;
         let mut surface = Self::create(hwnd, 1.0, gpu_device()?, true, false, DWMWCP_DONOTROUND)?;
         surface.disable_live_backdrop = !luciddesk_window::composition::transient_backdrop_enabled();
@@ -129,7 +128,8 @@ impl Surface {
 
     pub fn new_flyout(hwnd: HWND, initial_opacity: f32) -> Result<Self> {
         luciddesk_window::composition::disable_window_transitions(hwnd.0);
-        let mut surface = Self::create(hwnd, initial_opacity, gpu_device()?, true, true, DWMWCP_ROUND)?;
+        let mut surface = Self::create(hwnd, initial_opacity, gpu_device()?, true, true, DWMWCP_DONOTROUND)?;
+        Self::disable_system_frame(hwnd)?;
         surface.disable_live_backdrop = !luciddesk_window::composition::transient_backdrop_enabled();
         surface.rounded_backdrop = Some(hwnd);
         surface.pane_corner_radius = super::menu::CORNER_RADIUS;
@@ -137,9 +137,7 @@ impl Surface {
     }
 
     pub fn new_menu(hwnd: HWND, initial_opacity: f32) -> Result<Self> {
-        let surface = Self::new_flyout(hwnd, initial_opacity)?;
-        Self::disable_system_frame(hwnd)?;
-        Ok(surface)
+        Self::new_flyout(hwnd, initial_opacity)
     }
 
     pub fn fade_in(&self) -> Result<()> {
@@ -148,6 +146,7 @@ impl Surface {
             && let Some(acrylic) = &self.acrylic
         {
             acrylic.fade_in()?;
+            self.opacity.set(1.0);
         }
         Ok(())
     }
@@ -186,7 +185,7 @@ impl Surface {
     }
 
     fn update_pane_shadow(&mut self) -> Result<()> {
-        self.set_pane_shadow(super::interface_flags::PANEL_SHADOW.get())
+        self.set_pane_shadow(super::interface_flags::effective_panel_shadow())
     }
 
     fn set_pane_shadow(&mut self, enabled: bool) -> Result<()> {
@@ -797,35 +796,37 @@ pub(super) mod animation_tests {
         use windows::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_NCRENDERING_ENABLED};
         use windows_sys::Win32::UI::WindowsAndMessaging::*;
         let _sta = crate::pane::test_support::apartment();
-        let window = windows_window::Window::new("Shadowless menu regression")
-            .size(180, 90).style(WS_POPUP).ex_style(WS_EX_NOREDIRECTIONBITMAP)
-            .create().unwrap();
-        let hwnd = HWND(window.hwnd().cast());
-        let mut surface = Surface::new_menu(hwnd, 0.0).unwrap();
-        surface.material(hwnd, Backdrop::Acrylic).unwrap();
-        surface.resize(180, 90).unwrap();
-        let acrylic = surface.acrylic.as_ref().unwrap();
-        let dpi = unsafe { windows_sys::Win32::UI::HiDpi::GetDpiForWindow(hwnd.0) };
-        acrylic.assert_rounded_clip(180, 90, super::super::menu::CORNER_RADIUS * (dpi as f32 / 96.0));
-        for opacity in [1.0, 0.5, 0.0] {
-            surface.opacity(opacity).unwrap();
-            assert_eq!(acrylic.opacity_value().unwrap(), opacity);
-            let mut native_rendering = 1i32;
-            unsafe {
-                DwmGetWindowAttribute(hwnd, DWMWA_NCRENDERING_ENABLED as u32,
-                    (&raw mut native_rendering).cast(), size_of::<i32>() as u32).unwrap();
+        for create in [Surface::new_flyout, Surface::new_menu] {
+            let window = windows_window::Window::new("Shadowless menu regression")
+                .size(180, 90).style(WS_POPUP).ex_style(WS_EX_NOREDIRECTIONBITMAP)
+                .create().unwrap();
+            let hwnd = HWND(window.hwnd().cast());
+            let mut surface = create(hwnd, 0.0).unwrap();
+            surface.material(hwnd, Backdrop::Acrylic).unwrap();
+            surface.resize(180, 90).unwrap();
+            let acrylic = surface.acrylic.as_ref().unwrap();
+            let dpi = unsafe { windows_sys::Win32::UI::HiDpi::GetDpiForWindow(hwnd.0) };
+            acrylic.assert_rounded_clip(180, 90, super::super::menu::CORNER_RADIUS * (dpi as f32 / 96.0));
+            for opacity in [1.0, 0.5, 0.0] {
+                surface.opacity(opacity).unwrap();
+                assert_eq!(acrylic.opacity_value().unwrap(), opacity);
+                let mut native_rendering = 1i32;
+                unsafe {
+                    DwmGetWindowAttribute(hwnd, DWMWA_NCRENDERING_ENABLED as u32,
+                        (&raw mut native_rendering).cast(), size_of::<i32>() as u32).unwrap();
+                }
+                assert_eq!(native_rendering, 0);
             }
-            assert_eq!(native_rendering, 0);
-        }
-        let mut corner = 0;
-        let result = unsafe {
-            DwmGetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE as u32,
-                (&raw mut corner).cast(), size_of::<i32>() as u32)
-        };
-        if result.is_ok() {
-            assert_eq!(corner, DWMWCP_DONOTROUND);
-        } else {
-            assert_eq!(result, windows::Win32::Foundation::E_INVALIDARG);
+            let mut corner = 0;
+            let result = unsafe {
+                DwmGetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE as u32,
+                    (&raw mut corner).cast(), size_of::<i32>() as u32)
+            };
+            if result.is_ok() {
+                assert_eq!(corner, DWMWCP_DONOTROUND);
+            } else {
+                assert_eq!(result, windows::Win32::Foundation::E_INVALIDARG);
+            }
         }
     }
 

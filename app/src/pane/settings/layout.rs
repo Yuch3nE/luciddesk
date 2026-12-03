@@ -210,6 +210,77 @@ mod compatibility_tests {
             }
         }
     }
+
+    #[test]
+    fn windows10_hides_rendering_mode_and_system_corner_style_without_overwriting_flag() {
+        let store = luciddesk_storage::WorkspaceStore::open_in_memory().unwrap();
+        struct Restore(bool);
+        impl Drop for Restore {
+            fn drop(&mut self) {
+                interface_flags::PANEL_SHADOW
+                    .save(&luciddesk_storage::WorkspaceStore::open_in_memory().unwrap(), self.0)
+                    .unwrap();
+            }
+        }
+        let _restore = Restore(interface_flags::PANEL_SHADOW.get());
+        interface_flags::PANEL_SHADOW.save(&store, true).unwrap();
+
+        let appearance = scene_with_mica(
+            900.0,
+            700.0,
+            0,
+            false,
+            (PanelTheme::Dark, Backdrop::Acrylic),
+            luciddesk_core::PaneOptions::default(),
+            false,
+            None,
+        );
+        assert!(
+            !appearance
+                .controls
+                .iter()
+                .any(|c| matches!(c.action, Action::Change(Event::SetSystemRendering(_))))
+        );
+
+        let panel_layout = scene_with_mica(
+            900.0,
+            700.0,
+            1,
+            false,
+            (PanelTheme::Dark, Backdrop::Acrylic),
+            luciddesk_core::PaneOptions {
+                corner_radius: 14.0,
+                ..Default::default()
+            },
+            false,
+            None,
+        );
+        assert!(!panel_layout.controls.iter().any(|c| matches!(
+            &c.action,
+            Action::Dropdown(choices)
+                if choices.iter().any(|(_, action, _)| matches!(action, Action::Change(Event::SetSystemCorners(_))))
+        )));
+        assert!(
+            panel_layout
+                .controls
+                .iter()
+                .any(|c| matches!(c.action, Action::Radius(14.0)))
+        );
+        assert!(
+            panel_layout
+                .controls
+                .iter()
+                .any(|c| matches!(c.action, Action::Change(Event::ToggleBorder)))
+        );
+        assert!(
+            !panel_layout
+                .controls
+                .iter()
+                .any(|c| matches!(c.action, Action::Change(Event::ToggleCompactMenu)))
+        );
+        // Saved Windows 11 preference stays intact for portable profiles.
+        assert!(interface_flags::PANEL_SHADOW.get());
+    }
 }
 
 fn title_weight_toggle(form: &mut SettingsForm<'_>, folder: bool) {
@@ -522,14 +593,16 @@ fn scene_with_mica(
                 "ui-adjust-the-theme-material-and-transparency-changes-apply-immediately",
             ),
         );
-        form.choices(
-            crate::i18n::text("ui-rendering-mode"),
-            crate::i18n::text("ui-rendering-mode-description"),
-            vec![
-                (crate::i18n::text("ui-custom-rendering"), Action::Change(Event::SetSystemRendering(false)), !interface_flags::PANEL_SHADOW.get()),
-                (crate::i18n::text("ui-system-rendering"), Action::Change(Event::SetSystemRendering(true)), interface_flags::PANEL_SHADOW.get()),
-            ],
-        );
+        if show_mica {
+            form.choices(
+                crate::i18n::text("ui-rendering-mode"),
+                crate::i18n::text("ui-rendering-mode-description"),
+                vec![
+                    (crate::i18n::text("ui-custom-rendering"), Action::Change(Event::SetSystemRendering(false)), !interface_flags::PANEL_SHADOW.get()),
+                    (crate::i18n::text("ui-system-rendering"), Action::Change(Event::SetSystemRendering(true)), interface_flags::PANEL_SHADOW.get()),
+                ],
+            );
+        }
         form.section(crate::i18n::text("ui-appearance"));
         form.group(|form| {
         form.choices(
@@ -618,6 +691,7 @@ fn scene_with_mica(
         }
         });
     } else if page == 1 {
+        let system_rendering = show_mica && interface_flags::PANEL_SHADOW.get();
         let mut form = SettingsForm::new(
             &mut s,
             width,
@@ -627,7 +701,7 @@ fn scene_with_mica(
         );
         form.section(crate::i18n::text("ui-panel-shape"));
         form.group(|form| {
-            if interface_flags::PANEL_SHADOW.get() {
+            if system_rendering {
                 form.dropdown(
                     crate::i18n::text("ui-corner-style"),
                     crate::i18n::text("ui-system-corner-style-description"),
@@ -645,8 +719,6 @@ fn scene_with_mica(
                     &format!("{:.1}", options.corner_radius),
                     Action::Radius(options.corner_radius),
                 );
-            }
-            if !interface_flags::PANEL_SHADOW.get() {
                 form.toggle(
                     crate::i18n::text("ui-show-border"),
                     crate::i18n::text("ui-separate-panels-from-the-desktop-with-a-thin-border"),

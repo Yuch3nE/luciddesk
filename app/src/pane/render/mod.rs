@@ -887,7 +887,7 @@ impl Renderer {
                     } else {
                         target.fill_rounded_rect(&rounded, background);
                     }
-                    if model.options.border && !crate::pane::interface_flags::PANEL_SHADOW.get() {
+                    if model.options.border && !crate::pane::interface_flags::effective_panel_shadow() {
                         // One physical pixel specular rim, fully inside the client bounds at every DPI.
                         let grad = super::theme::panel_border_gradient(
                             contrast.light_text,

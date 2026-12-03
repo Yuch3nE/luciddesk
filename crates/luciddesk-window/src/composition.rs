@@ -116,14 +116,19 @@ pub fn compositor() -> Result<Compositor> {
     })
 }
 
-/// Let a custom-drawn window control its own first visible frame.
-pub fn disable_window_transitions(hwnd: windows_sys::Win32::Foundation::HWND) {
+/// Control whether DWM plays native show/close/minimize transitions for a window.
+pub fn set_window_transitions(hwnd: windows_sys::Win32::Foundation::HWND, enabled: bool) {
     use windows_sys::Win32::Graphics::Dwm::{DWMWA_TRANSITIONS_FORCEDISABLED, DwmSetWindowAttribute};
-    let disabled = 1i32;
+    let disabled = i32::from(!enabled);
     unsafe {
         DwmSetWindowAttribute(hwnd, DWMWA_TRANSITIONS_FORCEDISABLED as u32,
             (&raw const disabled).cast(), size_of::<i32>() as u32);
     }
+}
+
+/// Let a custom-drawn window control its own first visible frame.
+pub fn disable_window_transitions(hwnd: windows_sys::Win32::Foundation::HWND) {
+    set_window_transitions(hwnd, false);
 }
 
 pub fn windows_before_11() -> bool {

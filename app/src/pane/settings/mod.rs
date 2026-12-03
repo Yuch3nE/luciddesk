@@ -52,6 +52,83 @@ struct PendingReveal {
     fade: bool,
 }
 
+impl PendingReveal {
+    fn start(
+        hwnd: windows_sys::Win32::Foundation::HWND,
+        surface: Option<&super::composition::Surface>,
+    ) -> Option<Self> {
+        let fade = scrollbar::animations_enabled()
+            && surface.is_some_and(|s| s.opacity(0.0).is_ok());
+        let ready = surface
+            .and_then(|s| s.commit_ready().ok())
+            .unwrap_or_else(|| Box::new(|| true));
+        if unsafe { SetTimer(hwnd, REVEAL_TIMER, USER_TIMER_MINIMUM, None) } != 0 {
+            return Some(Self {
+                started: std::time::Instant::now(),
+                ready,
+                fade,
+            });
+        }
+        if let Some(surface) = surface {
+            let _ = surface.opacity(1.0);
+        }
+        unsafe {
+            let _ = cloak(hwnd, false);
+            SetForegroundWindow(hwnd);
+        }
+        None
+    }
+
+    fn tick(
+        &mut self,
+        hwnd: windows_sys::Win32::Foundation::HWND,
+        surface: Option<&super::composition::Surface>,
+    ) -> bool {
+        let timed_out = self.started.elapsed().as_secs() >= 1;
+        if !(self.ready)() && !timed_out {
+            return true;
+        }
+        let fade = self.fade && !timed_out;
+        unsafe {
+            KillTimer(hwnd, REVEAL_TIMER);
+            let _ = cloak(hwnd, false);
+            SetForegroundWindow(hwnd);
+        }
+        // Start the fade after uncloaking the committed 0-opacity frame so
+        // waiting for backdrop sampling and commit does not consume the animation.
+        if let Some(surface) = surface
+            && (!fade || surface.fade_in().is_err())
+        {
+            let _ = surface.opacity(1.0);
+        }
+        false
+    }
+}
+
+unsafe fn reveal_settings_window(
+    hwnd: windows_sys::Win32::Foundation::HWND,
+    prepared: &std::cell::Cell<bool>,
+) {
+    unsafe {
+        // Cloaking keeps the visible HWND in DWM composition without exposing
+        // a partial frame. A hidden HWND cannot prepare host backdrop sampling.
+        if composition::downlevel_transient_windows() {
+            if PostMessageW(hwnd, PREPARE_REVEAL, 1, 0) == 0 {
+                show_prepared_window(hwnd, prepared);
+            }
+        } else if cloak(hwnd, true).is_ok() {
+            prepared.set(true);
+            ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+            if PostMessageW(hwnd, PREPARE_REVEAL, 0, 0) == 0 {
+                let _ = cloak(hwnd, false);
+                SetForegroundWindow(hwnd);
+            }
+        } else {
+            show_prepared_window(hwnd, prepared);
+        }
+    }
+}
+
 use crate::window_visibility::defer_show;
 
 struct PreparedReveal {
@@ -67,10 +144,16 @@ impl PreparedReveal {
         let surface = surface?;
         let fade = (scrollbar::animations_enabled() && surface.opacity(0.0).is_ok())
             .then(|| ScalarMotion::settled(0.0));
+        if fade.is_some() {
+            luciddesk_window::composition::set_window_transitions(hwnd, false);
+        }
         if let Ok(ready) = surface.commit_ready()
             && unsafe { SetTimer(hwnd, REVEAL_TIMER, USER_TIMER_MINIMUM, None) } != 0
         {
             return Some(Self { first_frame: Some(FirstFrame::new(ready)), fade });
+        }
+        if fade.is_some() {
+            luciddesk_window::composition::set_window_transitions(hwnd, true);
         }
         let _ = surface.opacity(1.0);
         None
@@ -88,6 +171,9 @@ impl PreparedReveal {
             }
             self.first_frame = None;
             show_prepared_window(hwnd, prepared);
+            // Restore native transitions right after the initial show so closing
+            // and minimizing keep their OS animations even if closed mid-fade.
+            luciddesk_window::composition::set_window_transitions(hwnd, true);
             // Start the fade on the next tick so precomposing and showing the
             // window cannot use up the animation time.
             if self.fade.is_some() {

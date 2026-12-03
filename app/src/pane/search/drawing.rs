@@ -369,7 +369,7 @@ impl Drawing {
             } else {
                 target.fill_rounded_rect(&shape, background);
             }
-            if model.options.border && !crate::pane::interface_flags::PANEL_SHADOW.get() {
+            if model.options.border && !crate::pane::interface_flags::effective_panel_shadow() {
                 let grad = crate::pane::theme::panel_border_gradient(
                     contrast.light_text,
                     model.backdrop,

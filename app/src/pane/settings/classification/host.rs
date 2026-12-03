@@ -32,6 +32,7 @@ pub(super) fn show(state: &Rc<RefCell<PaneApp>>, tab: Tab) -> Result<(), String>
     let show_prepared = Rc::clone(&prepared);
     let (action_sender, action_receiver) = mpsc::channel();
     let mut organizer = Organizer::new()?;
+    let mut reveal: Option<PendingReveal> = None;
     let mut prepared_reveal = None;
     let window = windows_window::Window::new(t("organizer-window-title"))
         .size(DEFAULT_WINDOW_WIDTH as i32, DEFAULT_WINDOW_HEIGHT as i32)
@@ -46,17 +47,27 @@ pub(super) fn show(state: &Rc<RefCell<PaneApp>>, tab: Tab) -> Result<(), String>
             let scale = unsafe { GetDpiForWindow(hwnd) }.max(96) as f32 / 96.0;
             match msg {
                 PREPARE_REVEAL => {
-                    prepared_reveal = PreparedReveal::start(hwnd, organizer.surface.as_ref());
-                    if prepared_reveal.is_none() {
-                        show_prepared_window(hwnd, &show_prepared);
+                    if wp != 0 {
+                        prepared_reveal = PreparedReveal::start(hwnd, organizer.surface.as_ref());
+                        if prepared_reveal.is_none() {
+                            show_prepared_window(hwnd, &show_prepared);
+                        }
+                    } else {
+                        reveal = PendingReveal::start(hwnd, organizer.surface.as_ref());
                     }
                     return Some(0);
                 }
                 WM_TIMER if wp == REVEAL_TIMER => {
-                    if let Some(pending) = &mut prepared_reveal
-                        && !pending.tick(hwnd, &show_prepared, organizer.surface.as_ref())
+                    if let Some(pending) = &mut prepared_reveal {
+                        if !pending.tick(hwnd, &show_prepared, organizer.surface.as_ref()) {
+                            prepared_reveal = None;
+                        }
+                        return Some(0);
+                    }
+                    if let Some(pending) = &mut reveal
+                        && !pending.tick(hwnd, organizer.surface.as_ref())
                     {
-                        prepared_reveal = None;
+                        reveal = None;
                     }
                     return Some(0);
                 }
@@ -315,11 +326,7 @@ pub(super) fn show(state: &Rc<RefCell<PaneApp>>, tab: Tab) -> Result<(), String>
     unsafe {
         SendMessageW(hwnd, SELECT_TAB, tab as usize, 1);
         SendMessageW(hwnd, WM_PAINT, 0, 0);
-        if !composition::downlevel_transient_windows()
-            || PostMessageW(hwnd, PREPARE_REVEAL, 0, 0) == 0
-        {
-            show_prepared_window(hwnd, &prepared);
-        }
+        reveal_settings_window(hwnd, &prepared);
     }
     Ok(())
 }

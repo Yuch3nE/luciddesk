@@ -127,10 +127,16 @@ pub(super) fn display_preferences() -> DisplayPreferences {
     }
 }
 
+// Windows 10 lacks DWM corner preferences and border colors; keep custom
+// rendering active at runtime without rewriting a portable Windows 11 profile.
+pub(super) fn effective_panel_shadow() -> bool {
+    !luciddesk_window::composition::windows_before_11() && PANEL_SHADOW.get()
+}
+
 // In shadow mode DWM clips the whole HWND; fill rectangular content underneath
 // so a saved custom radius cannot leave holes inside the system's rounded edge.
 pub(super) fn pane_corner_radius(custom: f32) -> f32 {
-    if PANEL_SHADOW.get() { 0.0 } else { custom }
+    if effective_panel_shadow() { 0.0 } else { custom }
 }
 
 pub(super) struct Flag { key: &'static str, default: bool, value: AtomicBool }
