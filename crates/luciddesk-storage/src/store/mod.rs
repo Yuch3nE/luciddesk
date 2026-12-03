@@ -16,7 +16,7 @@ mod schema;
 mod tabs;
 
 use crate::StoreError;
-use luciddesk_core::{Backdrop, Panel, PanelId, RectDip, Workspace};
+use luciddesk_core::{Backdrop, DesktopItem, Panel, PanelId, RectDip, Workspace};
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use std::{collections::HashSet, path::{Path, PathBuf}};
 
@@ -416,6 +416,19 @@ impl WorkspaceStore {
     /// Returns an error when serialization or commit fails.
     pub fn save_workspace(&mut self, workspace: &Workspace) -> Result<(), StoreError> {
         self.save_workspace_with_layout(workspace, None)
+    }
+
+    /// Saves only the supplied desktop items in one transaction.
+    ///
+    /// # Errors
+    /// Returns an error if an item is invalid or the transaction cannot commit.
+    pub fn save_desktop_items(&mut self, items: &[DesktopItem]) -> Result<(), StoreError> {
+        let previous = self.raw_change_count();
+        let transaction = self.connection.transaction()?;
+        insert_desktop_items(&transaction, items)?;
+        transaction.commit()?;
+        self.notify_change(previous);
+        Ok(())
     }
 
     /// Saves workspace rows and optional display geometry in one SQLite transaction.

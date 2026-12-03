@@ -245,6 +245,47 @@ use luciddesk_core::{
 use rusqlite::Connection;
 
 #[test]
+fn saving_released_desktop_items_updates_only_those_rows_and_rolls_back_on_error() {
+    let mut store = WorkspaceStore::open_in_memory().unwrap();
+    let pane_id = PanelId::new(1);
+    let mut workspace = Workspace::from_panels(vec![
+        Panel::new(pane_id, "Group", RectDip::default()),
+    ]).unwrap();
+    let make_item = |name: &str, column| {
+        let mut item = DesktopItem::new(ShellIdentity::Namespace {
+            parsing_name: format!("test:{name}"),
+        }, name);
+        item.set_placement(DesktopPlacement::Pane { pane_id, position: GridPosition::new(column, 0) });
+        item
+    };
+    let grouped = make_item("Release", 0);
+    let retained = make_item("Keep", 1);
+    workspace.reconcile_desktop_items([grouped.clone(), retained.clone()]);
+    store.save_workspace(&workspace).unwrap();
+    let before = store.change_count();
+
+    let mut released = grouped.clone();
+    released.set_placement(DesktopPlacement::default());
+    store.save_desktop_items(std::slice::from_ref(&released)).unwrap();
+    assert_eq!(store.change_count(), before + 1);
+    let saved = store.load_workspace().unwrap();
+    assert_eq!(saved.panels(), workspace.panels());
+    assert_eq!(saved.desktop_item(released.identity()), Some(&released));
+    assert_eq!(saved.desktop_item(retained.identity()), Some(&retained));
+
+    let mut invalid = retained.clone();
+    invalid.set_placement(DesktopPlacement::Pane {
+        pane_id: PanelId::new(u64::MAX),
+        position: GridPosition::new(1, 0),
+    });
+    assert!(store.save_desktop_items(&[grouped, invalid]).is_err());
+    let saved = store.load_workspace().unwrap();
+    assert_eq!(saved.desktop_item(released.identity()), Some(&released));
+    assert_eq!(saved.desktop_item(retained.identity()), Some(&retained));
+    assert_eq!(store.change_count(), before + 1);
+}
+
+#[test]
 fn missing_shortcuts_are_not_persisted_or_restored_after_reopen() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("workspace.db");
