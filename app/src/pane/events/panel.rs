@@ -434,8 +434,8 @@ fn drop_items(
             view.model.borrow_mut().clear_selection();
         }
         refresh_views(s);
-    } else if location.pane.is_none() && hybrid::release(s, id, indices, location.point)? {
-        refresh_views(s);
+    } else if location.pane.is_none() {
+        hybrid::release(s, id, index, indices, location.point)?;
     }
     Ok(())
 }

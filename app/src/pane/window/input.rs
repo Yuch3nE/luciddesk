@@ -279,7 +279,7 @@ impl Viewport {
     }
 }
 
-pub(super) fn grid(hwnd: HWND, model: &GroupModel) -> Grid {
+pub(in crate::pane) fn grid(hwnd: HWND, model: &GroupModel) -> Grid {
     Viewport::read(hwnd).grid(model)
 }
 

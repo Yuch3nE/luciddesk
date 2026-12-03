@@ -25,7 +25,7 @@ pub(super) use organize::{
     preview_organize, undo_organize,
 };
 use luciddesk_explorer::{
-    filter::FilterSession,
+    filter::{DesktopDrop, DesktopDropItem, FilterSession},
     notifications::{DESKTOP_EXIT_MESSAGE, DESKTOP_INPUT_MESSAGE},
 };
 pub(super) use rename_transaction::commit as rename_item;
@@ -59,6 +59,7 @@ pub(super) struct Session {
     last_icon_scan: Instant,
     published: RefCell<Option<Vec<String>>>,
     membership_pending: Option<Instant>,
+    desktop_drops: Vec<DesktopDrop>,
     sender: mpsc::Sender<Loaded>,
     requested: std::collections::HashSet<String>,
     drop_icons: std::collections::HashSet<String>,
@@ -552,6 +553,7 @@ fn finish_connection(
         last_icon_scan: Instant::now() - Duration::from_secs(1),
         published: RefCell::new(Some(Vec::new())),
         membership_pending: None,
+        desktop_drops: Vec::new(),
         sender,
         requested: Default::default(),
         drop_icons: Default::default(),
@@ -951,9 +953,23 @@ pub(super) fn sync(s: &mut PaneApp) -> Result<(), String> {
         Instant::now(),
     );
     let names = hidden_names(s);
+    let assigned = (!s.session.as_ref().unwrap().desktop_drops.is_empty())
+        .then(|| desired_membership(s));
     let h = s.session.as_mut().unwrap();
+    if let Some(assigned) = assigned {
+        h.desktop_drops.retain_mut(|drop| {
+            drop.items.retain(|item| assigned.binary_search(&item.name).is_err());
+            !drop.items.is_empty()
+        });
+        if !h.desktop_drops.is_empty() {
+            // A pane item can still be visible in Explorer while its hiding
+            // update is pending. Its drop must be sent even if names did not change.
+            h.published.replace(None);
+        }
+    }
     if let Err(error) = publish_membership(&h.published, names, |names| {
-        h.hook.submit_hidden(names)?;
+        h.hook.submit_hidden_with_drops(names, &h.desktop_drops)?;
+        h.desktop_drops.clear();
         h.audit.invalidate_snapshot();
         h.membership_pending = Some(Instant::now());
         crate::pane::render_debug::render_trace(format_args!(
@@ -1128,14 +1144,16 @@ pub(super) fn workspace_save_pending(s: &PaneApp) -> bool {
 }
 
 fn tick_once(s: &mut PaneApp) -> Result<(), String> {
-    s.session
-        .as_mut()
-        .unwrap()
-        .shortcut_retention
-        .expire(&s.workspace, Instant::now());
-    if s.session.as_ref().unwrap().menu_active.get() {
+    let h = s.session.as_mut().unwrap();
+    if h.menu_active.get() {
         return Ok(());
     }
+    if !h.desktop_drops.is_empty() && !h.pending_workspace_save {
+        // A committed drop can reach Explorer on this wake without waiting
+        // for the maintenance throttle, inventory, or icon refresh work.
+        return sync(s);
+    }
+    h.shortcut_retention.expire(&s.workspace, Instant::now());
     {
         let h = s.session.as_mut().unwrap();
         let owner = h._controller.hwnd() as isize;
@@ -1388,35 +1406,79 @@ fn save_placement(s: &mut PaneApp, dropped: &[ShellIdentity]) -> Result<(), Stri
 pub(super) fn release(
     s: &mut PaneApp,
     id: PanelId,
+    grabbed: usize,
     indices: &[usize],
     point: POINT,
-) -> Result<bool, String> {
+) -> Result<(), String> {
     let Some(h) = &s.session else {
-        return Ok(false);
+        return Ok(());
     };
     let surface = unsafe { WindowFromPoint(point) };
     if surface != h.view as _ && surface != unsafe { GetParent(h.view as _) } {
-        return Ok(false);
+        return Ok(());
     }
-    let items = items_for(s, id);
-    if indices.is_empty() || indices.iter().any(|index| *index >= items.len()) {
-        return Ok(false);
-    }
+    let Some(view) = s.views.iter().find(|view| view.id == id) else {
+        return Ok(());
+    };
     let old = s.workspace.clone();
-    for index in indices {
-        let Some(item) = items.get(*index) else {
-            return Ok(false);
-        };
-        if let Some(entry) = s.workspace.desktop_item_mut(&item.identity) {
-            entry.set_placement(DesktopPlacement::default());
+    let (items, rows) = {
+        let model = view.model.borrow();
+        if !indices.contains(&grabbed) || indices.iter().any(|&index| index >= model.items.len()) {
+            return Ok(());
         }
+        let grid = window::grid(view.window.hwnd().cast(), &model);
+        let (anchor_x, anchor_y) = model.cell(grid, grabbed);
+        let order = std::iter::once(grabbed)
+            .chain(indices.iter().copied().filter(|&index| index != grabbed));
+        let mut items = Vec::new();
+        let mut rows = Vec::new();
+        for index in order {
+            let item = &model.items[index];
+            let Some(entry) = s.workspace.desktop_item_mut(&item.identity) else { continue; };
+            if matches!(entry.placement(), DesktopPlacement::Pane { pane_id, .. } if *pane_id == id) {
+                let (x, y) = model.cell(grid, index);
+                entry.set_placement(DesktopPlacement::default());
+                rows.push(entry.clone());
+                items.push(DesktopDropItem {
+                    name: item.identity.activation_name().to_string_lossy().into_owned(),
+                    offset: [(x - anchor_x) / grid.cell_width, (y - anchor_y) / grid.cell_height],
+                });
+            }
+        }
+        (items, rows)
+    };
+    if items.is_empty() {
+        return Ok(());
     }
-    if let Err(error) = save_placement(s, &[]) {
+    let full_save = workspace_save_pending(s);
+    let save = if full_save {
+        s.workspace.sync_tab_windows();
+        s.store.save_workspace(&s.workspace)
+    } else {
+        s.store.save_desktop_items(&rows)
+    };
+    if let Err(error) = save {
         s.workspace = old;
-        return Err(error);
+        return Err(error.to_string());
+    }
+    if let Some(h) = &mut s.session {
+        if full_save {
+            h.pending_workspace_save = false;
+            h.save_due = None;
+        }
+        let released: std::collections::HashSet<_> = items.iter().map(|item| item.name.as_str()).collect();
+        h.desktop_drops.retain_mut(|drop| {
+            drop.items.retain(|item| !released.contains(item.name.as_str()));
+            !drop.items.is_empty()
+        });
+        h.desktop_drops.push(DesktopDrop { x: point.x, y: point.y, items });
+        h.audit.invalidate_snapshot();
+        h.dirty.set(true);
+        h.wake.notify();
     }
     record_released_items(s, &old);
-    Ok(true)
+    refresh_views(s);
+    Ok(())
 }
 
 #[cfg(test)]

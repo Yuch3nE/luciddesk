@@ -36,6 +36,7 @@ pub(super) use desktop_diagnostics::start as start_desktop_diagnostics;
 pub(super) use desktop_owner::{DesktopPane, attach as attach_desktop, start as start_desktop};
 pub(super) use scheduling::{post_action, defer_action};
 pub(super) use shape::WindowShape;
+pub(super) use input::grid;
 use input::*;
 pub(super) fn dispatch_sort_menu(
     model: &RefCell<GroupModel>,
