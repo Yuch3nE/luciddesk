@@ -158,50 +158,148 @@ struct DropArea {
     step: POINT,
 }
 
+#[derive(Clone, Copy)]
+struct AnchorBounds {
+    left: i64,
+    top: i64,
+    right: i64,
+    bottom: i64,
+}
+
+impl AnchorBounds {
+    fn intersect(self, other: Self) -> Option<Self> {
+        let intersection = Self {
+            left: self.left.max(other.left),
+            top: self.top.max(other.top),
+            right: self.right.min(other.right),
+            bottom: self.bottom.min(other.bottom),
+        };
+        (intersection.left <= intersection.right && intersection.top <= intersection.bottom)
+            .then_some(intersection)
+    }
+
+    fn shifted(self, x: i64, y: i64) -> Self {
+        Self {
+            left: self.left + x,
+            top: self.top + y,
+            right: self.right + x,
+            bottom: self.bottom + y,
+        }
+    }
+}
+
 impl DropArea {
+    fn place(&self, icon_size: u32, offsets: &[POINT], stationary: &[POINT]) -> Option<Vec<POINT>> {
+        let half = (icon_size / 2) as i32;
+        let preferred = POINT {
+            x: self.cursor.x.saturating_sub(half),
+            y: self.cursor.y.saturating_sub(half),
+        };
+        // Translation preserves a valid formation, but cannot separate icons
+        // that already overlap in a free-layout pane.
+        if offsets.iter().enumerate().all(|(i, &offset)| {
+            offsets[..i].iter().all(|&other| slots_separate(other, offset, icon_size))
+        }) && let Some(anchor) = self.nearest_free(preferred, icon_size, offsets, stationary)
+        {
+            return Some(offsets.iter().map(|&offset| offset_point(anchor, offset)).collect());
+        }
+
+        // A fragmented desktop may still fit the selection one icon at a time.
+        // Build the complete placement before issuing any Explorer writes.
+        let mut occupied = stationary.to_vec();
+        offsets.iter().map(|offset| {
+            let preferred = POINT {
+                x: preferred.x.saturating_add(offset.x),
+                y: preferred.y.saturating_add(offset.y),
+            };
+            let target = self.nearest_free(preferred, icon_size, &[POINT::default()], &occupied)?;
+            occupied.push(target);
+            Some(target)
+        }).collect()
+    }
+
     fn nearest_free(
         &self,
+        preferred: POINT,
         icon_size: u32,
-        offsets: impl Iterator<Item = POINT>,
-        mut free: impl FnMut(POINT) -> bool,
+        offsets: &[POINT],
+        stationary: &[POINT],
     ) -> Option<POINT> {
-        let size = icon_size as i32;
-        let monitor_left = i64::from(self.bounds.left);
-        let monitor_top = i64::from(self.bounds.top);
-        let monitor_right = i64::from(self.bounds.right) - i64::from(size);
-        let monitor_bottom = i64::from(self.bounds.bottom) - i64::from(size);
-        let (mut left, mut top, mut right, mut bottom) = (monitor_left, monitor_top, monitor_right, monitor_bottom);
-        for offset in offsets {
-            left = left.max(monitor_left - i64::from(offset.x));
-            top = top.max(monitor_top - i64::from(offset.y));
-            right = right.min(monitor_right - i64::from(offset.x));
-            bottom = bottom.min(monitor_bottom - i64::from(offset.y));
+        let size = i64::from(icon_size);
+        let monitor = AnchorBounds {
+            left: i64::from(self.bounds.left),
+            top: i64::from(self.bounds.top),
+            right: i64::from(self.bounds.right) - size,
+            bottom: i64::from(self.bounds.bottom) - size,
+        };
+        let bounds = offsets.iter().try_fold(monitor, |bounds, offset| {
+            bounds.intersect(monitor.shifted(-i64::from(offset.x), -i64::from(offset.y)))
+        })?;
+        let preferred_x = i64::from(preferred.x);
+        let preferred_y = i64::from(preferred.y);
+        let nearest = POINT {
+            x: preferred_x.clamp(bounds.left, bounds.right) as i32,
+            y: preferred_y.clamp(bounds.top, bounds.bottom) as i32,
+        };
+        if offsets.iter().all(|&offset| {
+            let target = offset_point(nearest, offset);
+            stationary.iter().all(|&point| slots_separate(point, target, icon_size))
+        }) {
+            return Some(nearest);
         }
-        if left > right || top > bottom {
-            return None;
-        }
-        let (left, top, right, bottom) = (left as i32, top as i32, right as i32, bottom as i32);
-        let x = self.cursor.x.saturating_sub(size / 2).clamp(left, right);
-        let y = self.cursor.y.saturating_sub(size / 2).clamp(top, bottom);
-        // Search with the entire selection at each candidate anchor.
-        for distance in 0_i32..=8 {
-            for dx in -distance..=distance {
-                let dy = distance - dx.abs();
-                for dy in [dy, -dy] {
-                    let point = POINT {
-                        x: x.saturating_add(self.step.x.saturating_mul(dx)),
-                        y: y.saturating_add(self.step.y.saturating_mul(dy)),
-                    };
-                    if (left..=right).contains(&point.x)
-                        && (top..=bottom).contains(&point.y)
-                        && free(point)
-                    {
-                        return Some(point);
-                    }
+
+        // Each occupied icon excludes a rectangle of anchors for each offset.
+        // The nearest anchor is on the preferred row or just outside a blocked
+        // rectangle: otherwise a step toward the preferred row is still free.
+        let radius = size - 1;
+        let mut blocked = Vec::new();
+        let mut rows = BTreeSet::from([i64::from(nearest.y)]);
+        for &point in stationary {
+            for &offset in offsets {
+                let x = i64::from(point.x) - i64::from(offset.x);
+                let y = i64::from(point.y) - i64::from(offset.y);
+                let obstacle = AnchorBounds {
+                    left: x - radius,
+                    top: y - radius,
+                    right: x + radius,
+                    bottom: y + radius,
+                };
+                if let Some(obstacle) = bounds.intersect(obstacle) {
+                    rows.insert((obstacle.top - 1).max(bounds.top));
+                    rows.insert((obstacle.bottom + 1).min(bounds.bottom));
+                    blocked.push(obstacle);
                 }
             }
         }
-        None
+        blocked.sort_unstable_by_key(|rect| rect.left);
+        let mut rows: Vec<_> = rows.into_iter().collect();
+        rows.sort_unstable_by_key(|&y| (y.abs_diff(preferred_y), y));
+
+        let mut best = None;
+        for y in rows {
+            let dy = i128::from(y - preferred_y).pow(2);
+            if best.is_some_and(|(distance, _)| dy >= distance) {
+                break;
+            }
+            let mut next = bounds.left;
+            let x = blocked.iter()
+                .filter(|rect| (rect.top..=rect.bottom).contains(&y))
+                .map(|rect| (rect.left, rect.right))
+                .chain(std::iter::once((bounds.right + 1, bounds.right + 1)))
+                .filter_map(|(left, right)| {
+                    let free = (next < left).then(|| preferred_x.clamp(next, left - 1));
+                    next = next.max(right + 1);
+                    free
+                })
+                .min_by_key(|&x| x.abs_diff(preferred_x));
+            if let Some(x) = x {
+                let distance = dy + i128::from(x - preferred_x).pow(2);
+                if best.is_none_or(|(previous, _)| distance < previous) {
+                    best = Some((distance, POINT { x: x as i32, y: y as i32 }));
+                }
+            }
+        }
+        best.map(|(_, point)| point)
     }
 }
 
@@ -439,17 +537,11 @@ impl Membership {
             let moving: BTreeSet<_> = items.iter().map(|&(index, _)| index).collect();
             let stationary: Vec<_> = occupied.iter().enumerate()
                 .filter_map(|(index, &point)| (!moving.contains(&index)).then_some(point)).collect();
-            let offsets = items.iter().map(|&(_, offset)| offset);
-            let Some(anchor) = area.nearest_free(icon_size, offsets, |anchor| {
-                items.iter().all(|&(_, offset)| {
-                    let target = offset_point(anchor, offset);
-                    stationary.iter().all(|&point| slots_separate(point, target, icon_size))
-                })
-            }) else {
+            let offsets: Vec<_> = items.iter().map(|&(_, offset)| offset).collect();
+            let Some(targets) = area.place(icon_size, &offsets, &stationary) else {
                 continue;
             };
-            for (index, offset) in items {
-                let target = offset_point(anchor, offset);
+            for ((index, _), target) in items.into_iter().zip(targets) {
                 let here = occupied[index];
                 if here.x != target.x || here.y != target.y {
                     occupied[index] = target;
@@ -606,6 +698,14 @@ impl Membership {
         // after AddObject. A layout read or write failure leaves them visible
         // at the positions chosen by Explorer.
         if let Some(icon_size) = icon_size {
+            // A completed manual drop is a user layout edit, just like dragging
+            // an icon within Explorer. Replaying the old desktop could move it
+            // back or place a still-hidden icon into its new slot.
+            if self.desktop_drops.iter().flat_map(|drop| &drop.items)
+                .any(|item| present.contains(&item.name))
+            {
+                self.user_changed_layout();
+            }
             let rows = if added { recent.as_deref() } else { Some(current.as_slice()) };
             if let Some(rows) = rows {
                 let positions = self.released_positions(rows, &release, icon_size, |drop| {
@@ -1175,9 +1275,94 @@ mod tests {
             ..Default::default()
         };
         membership.apply_view(&mut view, false, || {}).unwrap();
-        assert_eq!(view.position_batches, [vec![(236, 200), (300, 200)]]);
+        assert_eq!(view.position_batches, [vec![(268, 200), (332, 200)]]);
         membership.apply_view(&mut view, false, || {}).unwrap();
         assert_eq!(view.position_batches.len(), 1, "positions apply only once");
+    }
+    #[test]
+    fn manual_drop_survives_preview_and_exit_while_another_item_stays_hidden() {
+        for preview in [false, true] {
+            let mut membership = hidden();
+            membership.hidden.insert("b".into(), row("b"));
+            let original = POINT { x: 100, y: 0 };
+            let landing = POINT { x: 300, y: 200 };
+            membership.hidden.get_mut("a").unwrap().position = original;
+            membership.hidden.get_mut("b").unwrap().position = landing;
+            membership.baseline = [("a".into(), original), ("b".into(), landing)].into();
+            membership.baseline_order = vec!["a".into(), "b".into()];
+            membership.set_desired(&["b".into()], vec![desktop_drop(316, 216, &[("a", [0.0, 0.0])])]);
+            let mut view = FaultView {
+                manual_icon_size: Some(32),
+                positions: [("a".into(), POINT { x: 400, y: 0 }), ("b".into(), POINT { x: 500, y: 0 })].into(),
+                ..Default::default()
+            };
+            membership.apply_view(&mut view, false, || {}).unwrap();
+            assert_eq!(view.position_batches, [vec![(300, 200)]]);
+            // Reflect the successful position write before the next snapshot.
+            view.positions.insert("a".into(), landing);
+            if preview {
+                membership.apply_view(&mut view, true, || {}).unwrap();
+                assert!(view.visible.contains("b"));
+                membership.apply_view(&mut view, false, || {}).unwrap();
+                assert!(!view.visible.contains("b"));
+            }
+            membership.restore_view(&mut view).unwrap();
+            assert!(view.visible.contains("b"));
+            assert_eq!(view.position_batches, [vec![(300, 200)]]);
+        }
+    }
+    #[test]
+    fn overlapping_source_icons_get_distinct_unoccupied_desktop_slots() {
+        let mut membership = Membership::default();
+        membership.set_desired(&[], vec![desktop_drop(316, 216, &[
+            ("a", [0.0, 0.0]), ("b", [0.0, 0.0]), ("c", [0.25, 0.0]),
+        ])]);
+        let other = POINT { x: 350, y: 200 };
+        let mut view = FaultView {
+            visible: ["a".into(), "b".into(), "c".into(), "other".into()].into(),
+            positions: [("other".into(), other)].into(),
+            manual_icon_size: Some(32),
+            ..Default::default()
+        };
+        membership.apply_view(&mut view, false, || {}).unwrap();
+        let [batch] = view.position_batches.as_slice() else { panic!("expected one position batch"); };
+        assert_eq!(batch.len(), 3);
+        assert_eq!(batch[0], (300, 200));
+        for (index, &(x, y)) in batch.iter().enumerate() {
+            let target = POINT { x, y };
+            assert!(slots_separate(other, target, 32));
+            assert!(batch[..index].iter().all(|&(x, y)| slots_separate(POINT { x, y }, target, 32)));
+        }
+    }
+    #[test]
+    fn drop_search_uses_slots_between_grid_steps_and_beyond_the_old_search_radius() {
+        let mut area = DropArea {
+            cursor: POINT { x: 116, y: 116 },
+            bounds: RECT { left: 100, top: 100, right: 228, bottom: 132 },
+            step: POINT { x: 64, y: 64 },
+        };
+        let occupied = [POINT { x: 100, y: 100 }, POINT { x: 164, y: 100 }];
+        let nearest = area.place(32, &[POINT::default()], &occupied).unwrap()[0];
+        assert_eq!((nearest.x, nearest.y), (132, 100));
+
+        area.cursor = POINT { x: 32, y: 32 };
+        area.bounds = RECT { left: 0, top: 0, right: 1536, bottom: 64 };
+        let occupied: Vec<_> = (0..21).map(|column| POINT { x: column * 64, y: 0 }).collect();
+        let nearest = area.place(64, &[POINT::default()], &occupied).unwrap()[0];
+        assert_eq!((nearest.x, nearest.y), (21 * 64, 0));
+    }
+    #[test]
+    fn fragmented_desktop_splits_a_group_only_if_all_icons_fit() {
+        let area = DropArea {
+            cursor: POINT { x: 16, y: 16 },
+            bounds: RECT { left: 0, top: 0, right: 96, bottom: 32 },
+            step: POINT { x: 32, y: 32 },
+        };
+        let occupied = [POINT { x: 32, y: 0 }];
+        let offsets = [POINT::default(), POINT { x: 32, y: 0 }, POINT { x: 64, y: 0 }];
+        let targets = area.place(32, &offsets[..2], &occupied).unwrap();
+        assert_eq!(targets.iter().map(|point| (point.x, point.y)).collect::<Vec<_>>(), [(0, 0), (64, 0)]);
+        assert!(area.place(32, &offsets, &occupied).is_none());
     }
     #[test]
     fn manual_drop_preserves_five_columns_and_a_wrapped_row_from_an_interior_anchor() {
