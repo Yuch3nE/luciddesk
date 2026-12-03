@@ -391,6 +391,43 @@ fn slots_separate(point: POINT, target: POINT, icon_size: u32) -> bool {
 fn slot_free(occupied: &[POINT], index: usize, target: POINT, icon_size: u32) -> bool {
     occupied.iter().enumerate().all(|(other, &point)| other == index || slots_separate(point, target, icon_size))
 }
+
+fn append_free_slots(
+    current: &[Item],
+    occupied: &mut [POINT],
+    mut pending: Vec<(usize, POINT)>,
+    icon_size: u32,
+    positions: &mut Vec<(*const ITEMIDLIST, POINT)>,
+) {
+    // A returned icon may temporarily occupy another's original slot.
+    // Revisit blocked targets after moving icons whose targets are free.
+    loop {
+        let remaining = pending.len();
+        pending.retain(|&(index, origin)| {
+            if !slot_free(occupied, index, origin, icon_size) {
+                return true;
+            }
+            occupied[index] = origin;
+            positions.push((current[index].pidl.cast_const(), origin));
+            false
+        });
+        if pending.is_empty() || pending.len() == remaining {
+            return;
+        }
+    }
+}
+
+fn restore_free_slots(current: &[Item], slots: &BTreeMap<String, POINT>, icon_size: u32) -> Vec<(*const ITEMIDLIST, POINT)> {
+    let mut occupied: Vec<_> = current.iter().map(|row| row.position).collect();
+    let pending = current.iter().enumerate().filter_map(|(index, row)| {
+        let origin = *slots.get(&row.name)?;
+        (origin.x != row.position.x || origin.y != row.position.y).then_some((index, origin))
+    }).collect();
+    let mut positions = Vec::new();
+    append_free_slots(current, &mut occupied, pending, icon_size, &mut positions);
+    positions
+}
+
 impl From<windows::core::HRESULT> for ApplyError {
     fn from(error: windows::core::HRESULT) -> Self {
         windows::core::Error::from_hresult(error).into()
@@ -542,6 +579,9 @@ pub struct Membership {
     baseline: BTreeMap<String, POINT>,
     baseline_order: Vec<String>,
     user_layout_changed: bool,
+    // After a manual drop, only still-managed icons may be restored. Keep
+    // their original slots even across a preview and partial exit recovery.
+    manual_restore_slots: Option<BTreeMap<String, POINT>>,
 }
 impl Membership {
     pub fn set_desired(&mut self, names: &[String], mut drops: Vec<DesktopDrop>) {
@@ -628,7 +668,7 @@ impl Membership {
         }
         let dropped: BTreeSet<_> = self.desktop_drops.iter().flat_map(|drop| &drop.items)
             .map(|item| item.name.as_str()).collect();
-        let mut pending: Vec<_> = release
+        let pending = release
             .iter()
             .filter(|name| !dropped.contains(name.as_str()))
             .filter_map(|name| {
@@ -638,22 +678,8 @@ impl Membership {
                 (here.x != origin.x || here.y != origin.y).then_some((index, origin))
             })
             .collect();
-        // A returned icon may temporarily occupy another's original slot.
-        // Revisit blocked targets after moving icons whose targets are free.
-        loop {
-            let remaining = pending.len();
-            pending.retain(|&(index, origin)| {
-                if !slot_free(&occupied, index, origin, icon_size) {
-                    return true;
-                }
-                occupied[index] = origin;
-                positions.push((current[index].pidl.cast_const(), origin));
-                false
-            });
-            if pending.is_empty() || pending.len() == remaining {
-                return positions;
-            }
-        }
+        append_free_slots(current, &mut occupied, pending, icon_size, &mut positions);
+        positions
     }
 
     pub fn replace_identity(&mut self, old: &str, new: &str) -> Result<()> {
@@ -673,10 +699,13 @@ impl Membership {
                 None,
             ).ok()?;
         }
-        let position = self
-            .baseline
-            .get(&old)
-            .copied()
+        let manual_slot = self.manual_restore_slots.as_mut().and_then(|slots| {
+            let position = slots.remove(&old)?;
+            slots.insert(new.clone(), position);
+            Some(position)
+        });
+        let position = manual_slot
+            .or_else(|| self.baseline.get(&old).copied())
             .or_else(|| self.hidden.get(&old).map(|row| row.position))
             .unwrap_or_default();
         self.hidden.remove(&old);
@@ -746,7 +775,12 @@ impl Membership {
                 added = true;
             }
         }
-        let icon_size = if !paused && (!self.desktop_drops.is_empty() || !release.is_empty()) {
+        let check_release_layout = if paused {
+            !release.is_empty() && self.manual_restore_slots.is_some()
+        } else {
+            !self.desktop_drops.is_empty() || !release.is_empty()
+        };
+        let icon_size = if check_release_layout {
             view.manual_icon_size()
         } else {
             None
@@ -770,32 +804,46 @@ impl Membership {
                 return Err(ApplyError::at(changed_snapshot(), Stage::VerifyAdd));
             }
         }
-        // Regular releases keep the desktop's current layout. In manual mode
-        // recover only the released icons' free slots, using live occupancy
-        // after AddObject. A layout read or write failure leaves them visible
-        // at the positions chosen by Explorer.
+        // Check live occupancy after AddObject before restoring any positions.
         if let Some(icon_size) = icon_size {
-            // A completed manual drop is a user layout edit, just like dragging
-            // an icon within Explorer. Replaying the old desktop could move it
-            // back or place a still-hidden icon into its new slot.
-            if self.desktop_drops.iter().flat_map(|drop| &drop.items)
-                .any(|item| present.contains(&item.name))
+            if !paused
+                && self.manual_restore_slots.is_none()
+                && self.desktop_drops.iter().flat_map(|drop| &drop.items)
+                    .any(|item| present.contains(&item.name))
             {
-                self.user_changed_layout();
+                self.manual_restore_slots = Some(self.hidden.iter()
+                    .map(|(name, row)| (name.clone(), row.position)).collect());
             }
-            let rows = if added { recent.as_deref() } else { Some(current.as_slice()) };
+            let rows = match recent.as_deref() {
+                Some(rows) => Some(rows),
+                None if !added => Some(current.as_slice()),
+                None if paused => {
+                    current = view.snapshot().map_err(|error| ApplyError::at(error, Stage::Position))?;
+                    Some(current.as_slice())
+                }
+                None => None,
+            };
             if let Some(rows) = rows {
-                let positions = self.released_positions(rows, &release, icon_size, |drop| {
-                    view.drop_area(drop, icon_size)
-                });
+                let positions = if paused {
+                    self.manual_restore_slots.as_ref()
+                        .map_or_else(Vec::new, |slots| restore_free_slots(rows, slots, icon_size))
+                } else {
+                    self.released_positions(rows, &release, icon_size, |drop| view.drop_area(drop, icon_size))
+                };
                 if !positions.is_empty() {
                     before_write();
-                    let _ = view.position(&positions);
+                    let result = view.position(&positions);
+                    if paused {
+                        result.map_err(|error| ApplyError::at(error, Stage::Position))?;
+                    }
                 }
             }
         }
         if !paused {
             self.desktop_drops.clear();
+            if let Some(slots) = &mut self.manual_restore_slots {
+                slots.retain(|name, _| self.desired.contains(name));
+            }
         }
         for name in release {
             self.hidden.remove(&name);
@@ -805,6 +853,7 @@ impl Membership {
         if paused
             && self.hidden.is_empty()
             && !self.baseline.is_empty()
+            && self.manual_restore_slots.is_none()
             && !self.user_layout_changed
             && self.needs_position_restore(&current, added)
         {
@@ -841,6 +890,9 @@ impl Membership {
                 let name = row.name.clone();
                 let mut row = row;
                 if let Some(previous) = self.hidden.get(&name) { row.position = previous.position; }
+                if let Some(slots) = &mut self.manual_restore_slots {
+                    row.position = *slots.entry(name.clone()).or_insert(row.position);
+                }
                 self.hidden.insert(name.clone(), row);
                 view.remove(&self.hidden[&name]).map_err(|e| ApplyError::at(e, Stage::Remove))?;
                 removed.insert(name);
@@ -857,6 +909,7 @@ impl Membership {
             self.baseline.clear();
             self.baseline_order.clear();
             self.user_layout_changed = false;
+            self.manual_restore_slots = None;
         }
         Ok(())
     }
@@ -900,6 +953,14 @@ impl Membership {
         // Layout is best effort once visibility has been verified. The recovery
         // coordinator records Position as a warning and completes without refresh.
         let layout = (|| -> Result<()> {
+            if let Some(slots) = &self.manual_restore_slots {
+                if let Some(icon_size) = view.manual_icon_size() {
+                    let current = view.snapshot()?;
+                    let positions = restore_free_slots(&current, slots, icon_size);
+                    if !positions.is_empty() { view.position(&positions)?; }
+                }
+                return Ok(());
+            }
             if self.baseline.is_empty() || self.user_layout_changed { return Ok(()); }
             let current = view.snapshot()?;
             if !self.needs_position_restore(&current, added) { return Ok(()); }
@@ -913,6 +974,7 @@ impl Membership {
         self.baseline.clear();
         self.baseline_order.clear();
         self.user_layout_changed = false;
+        self.manual_restore_slots = None;
         layout.map_err(|e| ApplyError::at(e, Stage::Position))
     }
 
@@ -1357,15 +1419,16 @@ mod tests {
         assert_eq!(view.position_batches.len(), 1, "positions apply only once");
     }
     #[test]
-    fn manual_drop_survives_preview_and_exit_while_another_item_stays_hidden() {
-        for preview in [false, true] {
+    fn preview_and_exit_keep_drop_and_restore_only_unoccupied_original_slots() {
+        for (preview, occupied) in [(false, false), (true, false), (false, true), (true, true)] {
             let mut membership = hidden();
             membership.hidden.insert("b".into(), row("b"));
             let original = POINT { x: 100, y: 0 };
             let landing = POINT { x: 300, y: 200 };
+            let other_origin = if occupied { landing } else { POINT { x: 200, y: 0 } };
             membership.hidden.get_mut("a").unwrap().position = original;
-            membership.hidden.get_mut("b").unwrap().position = landing;
-            membership.baseline = [("a".into(), original), ("b".into(), landing)].into();
+            membership.hidden.get_mut("b").unwrap().position = other_origin;
+            membership.baseline = [("a".into(), original), ("b".into(), other_origin)].into();
             membership.baseline_order = vec!["a".into(), "b".into()];
             membership.set_desired(&["b".into()], vec![desktop_drop(316, 216, &[("a", [0.0, 0.0])])]);
             let mut view = FaultView {
@@ -1377,16 +1440,53 @@ mod tests {
             assert_eq!(view.position_batches, [vec![(300, 200)]]);
             // Reflect the successful position write before the next snapshot.
             view.positions.insert("a".into(), landing);
+            let mut expected = vec![vec![(300, 200)]];
             if preview {
+                view.fail_layout = !occupied;
                 membership.apply_view(&mut view, true, || {}).unwrap();
                 assert!(view.visible.contains("b"));
+                if !occupied {
+                    expected.push(vec![(200, 0)]);
+                    view.positions.insert("b".into(), other_origin);
+                }
+                assert_eq!(view.position_batches, expected);
                 membership.apply_view(&mut view, false, || {}).unwrap();
                 assert!(!view.visible.contains("b"));
+                let saved = membership.hidden["b"].position;
+                assert_eq!((saved.x, saved.y), (other_origin.x, other_origin.y));
+                // Explorer can pick a temporary slot when the item is next added.
+                view.positions.insert("b".into(), POINT { x: 500, y: 0 });
             }
             membership.restore_view(&mut view).unwrap();
             assert!(view.visible.contains("b"));
-            assert_eq!(view.position_batches, [vec![(300, 200)]]);
+            if !occupied {
+                expected.push(vec![(200, 0)]);
+            }
+            assert_eq!(view.position_batches, expected);
         }
+    }
+    #[test]
+    fn exit_retry_preserves_original_slots_after_partial_visibility_recovery() {
+        let mut membership = hidden();
+        for (name, x) in [("b", 200), ("c", 300)] {
+            let mut item = row(name);
+            item.position = POINT { x, y: 0 };
+            membership.hidden.insert(name.into(), item);
+        }
+        membership.set_desired(&["b".into(), "c".into()], vec![desktop_drop(416, 216, &[("a", [0.0, 0.0])])]);
+        let mut view = FaultView { manual_icon_size: Some(32), ..Default::default() };
+        membership.apply_view(&mut view, false, || {}).unwrap();
+        view.positions.insert("a".into(), POINT { x: 400, y: 200 });
+        view.positions.insert("b".into(), POINT { x: 500, y: 0 });
+        view.positions.insert("c".into(), POINT { x: 600, y: 0 });
+
+        view.failed_add_names.insert("c".into());
+        assert_eq!(membership.restore_view(&mut view).unwrap_err().stage, Stage::Add);
+        assert_eq!(view.visible, ["a".into(), "b".into()].into());
+        view.failed_add_names.clear();
+        membership.restore_view(&mut view).unwrap();
+        assert_eq!(view.visible, ["a".into(), "b".into(), "c".into()].into());
+        assert_eq!(view.position_batches, [vec![(400, 200)], vec![(200, 0), (300, 0)]]);
     }
     #[test]
     fn overlapping_source_icons_get_distinct_unoccupied_desktop_slots() {
