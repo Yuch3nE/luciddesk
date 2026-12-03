@@ -5,6 +5,7 @@ use std::collections::HashSet;
 use std::sync::atomic::AtomicUsize;
 
 const MAX_WORKERS: usize = 4;
+const MAX_CACHED_JOBS: usize = 16;
 
 struct WorkerPermit(Arc<AtomicUsize>);
 impl Drop for WorkerPermit {
@@ -52,10 +53,11 @@ impl Cache {
                 // Release after COM cleanup or unwinding; failed spawn drops it too.
                 let _permit = permit;
                 let _sta = luciddesk_shell::ShellApartment::initialize_sta().ok();
+                let mut types = super::super::sorting::TypeCache::default();
                 let mut result = HashMap::new();
                 for identity in inventory {
                     if worker_cancel.load(Ordering::Relaxed) { return; }
-                    let details = super::super::sorting::file_details(&identity);
+                    let details = super::super::sorting::file_details_cached(&identity, &mut types);
                     if worker_cancel.load(Ordering::Relaxed) { return; }
                     result.insert(identity.persistent_key(), details);
                 }
@@ -74,16 +76,43 @@ impl Cache {
         Ok(job.result.as_ref())
     }
     fn reserve(&mut self, request_id: &str, signature: &str) -> Result<Option<WorkerPermit>, (&'static str, String)> {
-        self.jobs.retain(|_, job| job.expires > Instant::now());
-        if self.jobs.get(request_id).is_some_and(|job| job.signature != signature) {
-            self.jobs.remove(request_id);
+        let now = Instant::now();
+        self.jobs.retain(|_, job| job.expires > now);
+        if self.jobs.get(request_id).is_some_and(|job| job.signature == signature) {
+            return Ok(None);
         }
-        if self.jobs.contains_key(request_id) { return Ok(None); }
-        if self.jobs.len() >= MAX_WORKERS || self.active.try_update(Ordering::AcqRel, Ordering::Acquire,
-            |n| (n < MAX_WORKERS).then_some(n + 1)).is_err() {
+        if self.active.try_update(Ordering::AcqRel, Ordering::Acquire,
+            |n| (n < MAX_WORKERS).then_some(n + 1)).is_err()
+        {
             return Err(("BUSY", "sort metadata workers are busy; retry preview later".into()));
         }
-        Ok(Some(WorkerPermit(Arc::clone(&self.active))))
+        let permit = WorkerPermit(Arc::clone(&self.active));
+        self.jobs.remove(request_id);
+        if self.jobs.len() >= MAX_CACHED_JOBS {
+            // Reclaim completed or disconnected abandoned jobs before rejecting new previews.
+            let mut evictable: Vec<(Instant, String)> = Vec::new();
+            for (id, job) in &mut self.jobs {
+                if job.result.is_none() {
+                    match job.receiver.try_recv() {
+                        Ok(result) => job.result = Some(result),
+                        Err(mpsc::TryRecvError::Disconnected) => evictable.push((job.expires, id.clone())),
+                        Err(mpsc::TryRecvError::Empty) => {}
+                    }
+                }
+                if job.result.is_some() {
+                    evictable.push((job.expires, id.clone()));
+                }
+            }
+            evictable.sort_by_key(|(expires, _)| *expires);
+            for (_, id) in evictable {
+                if self.jobs.len() < MAX_CACHED_JOBS { break; }
+                self.jobs.remove(&id);
+            }
+        }
+        if self.jobs.len() >= MAX_CACHED_JOBS {
+            return Err(("BUSY", "sort metadata workers are busy; retry preview later".into()));
+        }
+        Ok(Some(permit))
     }
     pub(super) fn remove(&mut self, id: &str) { self.jobs.remove(id); }
 }
@@ -138,5 +167,61 @@ mod tests {
         cache.remove("request");
         assert!(cancel.load(Ordering::Relaxed));
         assert!(sender.send(HashMap::new()).is_err());
+    }
+
+    #[test]
+    fn abandoned_completed_previews_do_not_block_subsequent_requests() {
+        let mut cache = Cache::default();
+        for i in 0..(MAX_CACHED_JOBS + 4) {
+            let id = format!("abandoned-{i}");
+            let permit = cache.reserve(&id, &id).unwrap().unwrap();
+            let (sender, receiver) = mpsc::channel();
+            sender.send(HashMap::new()).unwrap();
+            drop(permit);
+            cache.jobs.insert(id.clone(), Job {
+                signature: id,
+                expires: Instant::now() + Duration::from_secs(30),
+                cancel: Arc::new(AtomicBool::new(false)),
+                receiver,
+                result: None,
+            });
+        }
+        assert!(cache.jobs.len() <= MAX_CACHED_JOBS);
+        assert_eq!(cache.active.load(Ordering::Acquire), 0);
+        let permit = cache.reserve("fresh", "fresh").unwrap().unwrap();
+        drop(permit);
+    }
+
+    #[test]
+    fn busy_workers_do_not_evict_completed_results() {
+        let mut cache = Cache::default();
+        let mut running = Vec::new();
+        for i in 0..MAX_CACHED_JOBS {
+            let id = format!("preview-{i}");
+            let permit = cache.reserve(&id, &id).unwrap().unwrap();
+            let (sender, receiver) = mpsc::channel();
+            if i < MAX_CACHED_JOBS - MAX_WORKERS {
+                sender.send(HashMap::new()).unwrap();
+                drop(permit);
+            } else {
+                running.push((permit, sender));
+            }
+            cache.jobs.insert(id.clone(), Job {
+                signature: id,
+                expires: Instant::now() + Duration::from_secs(30 + i as u64),
+                cancel: Arc::default(),
+                receiver,
+                result: None,
+            });
+        }
+        assert_eq!(cache.reserve("new", "new").err().unwrap().0, "BUSY");
+        assert_eq!(cache.jobs.len(), MAX_CACHED_JOBS);
+        assert!(cache.reserve("preview-0", "preview-0").unwrap().is_none());
+
+        drop(running.pop());
+        let permit = cache.reserve("new", "new").unwrap().unwrap();
+        assert!(!cache.jobs.contains_key("preview-0"));
+        assert_eq!(cache.jobs.len(), MAX_CACHED_JOBS - 1);
+        drop(permit);
     }
 }
