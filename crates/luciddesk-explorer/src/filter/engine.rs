@@ -241,6 +241,7 @@ impl State {
             self.paused || self.updating,
         );
         self.membership.apply_before_write(
+            self.hwnd,
             &self.folder,
             &self.object_view,
             self.paused,
@@ -254,7 +255,7 @@ impl State {
         self.updating = false;
         let report = self.recovery.attempt(std::time::Instant::now(),
             || {
-                let members = self.membership.restore(&self.folder, &self.object_view);
+                let members = self.membership.restore(self.hwnd, &self.folder, &self.object_view);
                 // Icon visibility must be released even when restoring a
                 // particular membership fails and requires another retry.
                 let icons = self.desktop_visibility.restore_from_shell(self.hwnd, &self.folder).map_err(Into::into);
@@ -371,9 +372,8 @@ impl State {
                 }
                 return Ok(());
             }
-            wire::SET => {
-                self.membership.desired =
-                    request.names.iter().map(|name| items::key(name)).collect();
+            wire::SET | wire::SET_WITH_DROPS => {
+                self.membership.set_desired(&request.names, request.drops.clone());
             }
             wire::CLEAR_SELECTION => {
                 unsafe {

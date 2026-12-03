@@ -1,8 +1,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 use super::diagnostics::{Stage, Sample, Metric};
+use super::wire::DesktopDrop;
 use windows::{
     Win32::{
-        Foundation::POINT,
+        Foundation::{POINT, RECT, S_FALSE, S_OK},
         System::Com::CoTaskMemFree,
         UI::Shell::{Common::ITEMIDLIST, *},
     },
@@ -40,15 +41,33 @@ impl From<windows::core::Error> for ApplyError {
 // view in tests. No test-only branch changes the recovery decisions.
 trait View {
     fn snapshot(&mut self) -> Result<Vec<Item>>;
+    fn release_layout(&mut self, current: &[Item], released: &[&Item]) -> Result<Vec<Item>>;
     fn present(&mut self, targets: &[&Item]) -> Result<BTreeSet<String>>;
     fn exists(&mut self, name: &str) -> Result<bool>;
     fn add(&mut self, row: &Item) -> Result<()>;
     fn remove(&mut self, row: &Item) -> Result<()>;
     fn position(&mut self, rows: &[(*const ITEMIDLIST, POINT)]) -> Result<()>;
+    fn manual_icon_size(&mut self) -> Option<u32>;
+    fn drop_area(&mut self, drop: &DesktopDrop, icon_size: u32) -> Option<DropArea>;
 }
-struct ShellView<'a> { folder: &'a IFolderView2, objects: &'a IShellFolderView }
+struct ShellView<'a> {
+    hwnd: windows_sys::Win32::Foundation::HWND,
+    folder: &'a IFolderView2,
+    objects: &'a IShellFolderView,
+}
 impl View for ShellView<'_> {
     fn snapshot(&mut self) -> Result<Vec<Item>> { snapshot(self.folder) }
+    fn release_layout(&mut self, current: &[Item], released: &[&Item]) -> Result<Vec<Item>> {
+        let _sample = Sample::phase(Metric::Snapshot);
+        let names = current.iter().chain(released.iter().copied())
+            .map(|row| Ok((pidl_data(row)?, row.name.as_str())))
+            .collect::<Result<BTreeMap<_, _>>>()?;
+        // Rows that appeared during AddObject still take up space, but their
+        // names are only needed if the preceding snapshot knew the PIDL.
+        read_rows(self.folder, true, |_, id| {
+            Ok(names.get(id).copied().unwrap_or_default().to_owned())
+        })
+    }
     fn present(&mut self, targets: &[&Item]) -> Result<BTreeSet<String>> {
         let _sample = Sample::phase(Metric::Present);
         // Verify identities without invoking unrelated metadata or layout reads.
@@ -75,6 +94,127 @@ impl View for ShellView<'_> {
         let points: Vec<_> = rows.iter().map(|(_, point)| *point).collect();
         unsafe { self.folder.SelectAndPositionItems(ids.len() as u32, ids.as_ptr(), Some(points.as_ptr()), SVSI_POSITIONITEM as u32).ok() }
     }
+    fn manual_icon_size(&mut self) -> Option<u32> {
+        unsafe {
+            let manual = match self.folder.GetAutoArrange() {
+                S_FALSE => true,
+                S_OK => false,
+                _ => self.folder.GetCurrentFolderFlags().ok()? & FWF_AUTOARRANGE as u32 == 0,
+            };
+            if !manual {
+                return None;
+            }
+            let mut size = 0;
+            let mut mode = FOLDERVIEWMODE::default();
+            if self.folder.GetViewModeAndIconSize(&raw mut mode, &raw mut size).is_err() {
+                return None;
+            }
+            u32::try_from(size).ok().filter(|&size| size > 0)
+        }
+    }
+    fn drop_area(&mut self, drop: &DesktopDrop, icon_size: u32) -> Option<DropArea> {
+        use windows_sys::Win32::{
+            Foundation::POINT as WinPoint,
+            Graphics::Gdi::{GetMonitorInfoW, MONITORINFO, MONITOR_DEFAULTTONULL, MonitorFromPoint, ScreenToClient},
+            UI::WindowsAndMessaging::SendMessageW,
+        };
+        // LVM_GETORIGIN is LVM_FIRST + 41. The pointer stays on Explorer's STA.
+        const LVM_GETORIGIN: u32 = 0x1029;
+        unsafe {
+            let screen = WinPoint { x: drop.x, y: drop.y };
+            let monitor = MonitorFromPoint(screen, MONITOR_DEFAULTTONULL);
+            let mut info = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
+            let mut origin = WinPoint::default();
+            if monitor.is_null() || GetMonitorInfoW(monitor, &raw mut info) == 0 {
+                return None;
+            }
+            if SendMessageW(self.hwnd, LVM_GETORIGIN, 0, (&raw mut origin) as isize) == 0 {
+                origin = WinPoint::default();
+            }
+            let to_view = |mut point: WinPoint| {
+                (ScreenToClient(self.hwnd, &raw mut point) != 0).then(|| POINT {
+                    x: point.x.saturating_sub(origin.x),
+                    y: point.y.saturating_sub(origin.y),
+                })
+            };
+            let top_left = to_view(WinPoint { x: info.rcWork.left, y: info.rcWork.top })?;
+            let bottom_right = to_view(WinPoint { x: info.rcWork.right, y: info.rcWork.bottom })?;
+            let mut spacing = POINT::default();
+            if self.folder.GetSpacing(&raw mut spacing).is_err() {
+                spacing = POINT::default();
+            }
+            Some(DropArea {
+                cursor: to_view(screen)?,
+                bounds: RECT { left: top_left.x, top: top_left.y, right: bottom_right.x, bottom: bottom_right.y },
+                step: POINT { x: spacing.x.max(icon_size as i32), y: spacing.y.max(icon_size as i32) },
+            })
+        }
+    }
+}
+
+struct DropArea {
+    cursor: POINT,
+    bounds: RECT,
+    step: POINT,
+}
+
+impl DropArea {
+    fn nearest_free(
+        &self,
+        icon_size: u32,
+        offsets: impl Iterator<Item = POINT>,
+        mut free: impl FnMut(POINT) -> bool,
+    ) -> Option<POINT> {
+        let size = icon_size as i32;
+        let monitor_left = i64::from(self.bounds.left);
+        let monitor_top = i64::from(self.bounds.top);
+        let monitor_right = i64::from(self.bounds.right) - i64::from(size);
+        let monitor_bottom = i64::from(self.bounds.bottom) - i64::from(size);
+        let (mut left, mut top, mut right, mut bottom) = (monitor_left, monitor_top, monitor_right, monitor_bottom);
+        for offset in offsets {
+            left = left.max(monitor_left - i64::from(offset.x));
+            top = top.max(monitor_top - i64::from(offset.y));
+            right = right.min(monitor_right - i64::from(offset.x));
+            bottom = bottom.min(monitor_bottom - i64::from(offset.y));
+        }
+        if left > right || top > bottom {
+            return None;
+        }
+        let (left, top, right, bottom) = (left as i32, top as i32, right as i32, bottom as i32);
+        let x = self.cursor.x.saturating_sub(size / 2).clamp(left, right);
+        let y = self.cursor.y.saturating_sub(size / 2).clamp(top, bottom);
+        // Search with the entire selection at each candidate anchor.
+        for distance in 0_i32..=8 {
+            for dx in -distance..=distance {
+                let dy = distance - dx.abs();
+                for dy in [dy, -dy] {
+                    let point = POINT {
+                        x: x.saturating_add(self.step.x.saturating_mul(dx)),
+                        y: y.saturating_add(self.step.y.saturating_mul(dy)),
+                    };
+                    if (left..=right).contains(&point.x)
+                        && (top..=bottom).contains(&point.y)
+                        && free(point)
+                    {
+                        return Some(point);
+                    }
+                }
+            }
+        }
+        None
+    }
+}
+
+fn offset_point(origin: POINT, offset: POINT) -> POINT {
+    POINT { x: origin.x + offset.x, y: origin.y + offset.y }
+}
+
+fn slots_separate(point: POINT, target: POINT, icon_size: u32) -> bool {
+    target.x.abs_diff(point.x) >= icon_size || target.y.abs_diff(point.y) >= icon_size
+}
+
+fn slot_free(occupied: &[POINT], index: usize, target: POINT, icon_size: u32) -> bool {
+    occupied.iter().enumerate().all(|(other, &point)| other == index || slots_separate(point, target, icon_size))
 }
 impl From<windows::core::HRESULT> for ApplyError {
     fn from(error: windows::core::HRESULT) -> Self {
@@ -111,19 +251,22 @@ fn changed_snapshot() -> windows::core::Error {
     )
 }
 
-fn row_revision(row: &Item) -> Result<RowRevision> {
+fn pidl_data(row: &Item) -> Result<&[u8]> {
     if row.pidl.is_null() {
         return Err(changed_snapshot());
     }
-    let bytes = unsafe {
+    unsafe {
         let size = ILGetSize(Some(row.pidl)) as usize;
         if size <= 2 {
             return Err(changed_snapshot());
         }
-        std::slice::from_raw_parts(row.pidl.cast::<u8>(), size).to_vec()
-    };
+        Ok(std::slice::from_raw_parts(row.pidl.cast::<u8>(), size))
+    }
+}
+
+fn row_revision(row: &Item) -> Result<RowRevision> {
     Ok(RowRevision {
-        id: bytes,
+        id: pidl_data(row)?.to_vec(),
         position: (row.position.x, row.position.y),
     })
 }
@@ -144,42 +287,60 @@ pub fn snapshot(folder: &IFolderView2) -> Result<Vec<Item>> {
 // Full snapshots still verify both identities and positions before any write.
 fn read_snapshot(folder: &IFolderView2, positions: bool) -> Result<Vec<Item>> {
     let _sample = Sample::phase(Metric::Snapshot);
-    unsafe {
-        let parent: IShellFolder = {
-            let _sample = Sample::phase(Metric::Folder);
-            folder.GetFolder()?
-        };
-        let mut result = Vec::new();
-        for index in 0..folder.ItemCount(SVGIO_ALLVIEW as u32)? {
-            let read_sample = Sample::phase(Metric::Read);
-            let mut row = Item {
-                pidl: folder.Item(index)?,
-                name: String::new(),
-                position: POINT::default(),
-            };
-            if row.pidl.is_null() {
-                return Err(changed_snapshot());
-            }
-            if positions { row.position = folder.GetItemPosition(row.pidl)?; }
-            drop(read_sample);
-            let _name_sample = Sample::phase(Metric::Names);
-            let item: IShellItem = SHCreateItemWithParent(None, &parent, row.pidl)?;
+    let parent: IShellFolder = {
+        let _sample = Sample::phase(Metric::Folder);
+        unsafe { folder.GetFolder()? }
+    };
+    read_rows(folder, positions, |pidl, _| {
+        let _sample = Sample::phase(Metric::Names);
+        unsafe {
+            let item: IShellItem = SHCreateItemWithParent(None, &parent, pidl)?;
             let raw = item.GetDisplayName(SIGDN_DESKTOPABSOLUTEPARSING)?;
             let name = raw.to_string();
             CoTaskMemFree(Some(raw.0.cast()));
-            row.name = key(&name?);
+            Ok(key(&name?))
+        }
+    })
+}
+
+fn read_item(folder: &IFolderView2, index: i32, positions: bool) -> Result<Item> {
+    unsafe {
+        let mut row = Item {
+            pidl: folder.Item(index)?,
+            name: String::new(),
+            position: POINT::default(),
+        };
+        if row.pidl.is_null() { return Err(changed_snapshot()); }
+        if positions { row.position = folder.GetItemPosition(row.pidl)?; }
+        Ok(row)
+    }
+}
+
+fn read_rows(
+    folder: &IFolderView2,
+    positions: bool,
+    mut name: impl FnMut(*const ITEMIDLIST, &[u8]) -> Result<String>,
+) -> Result<Vec<Item>> {
+    unsafe {
+        let mut result = Vec::new();
+        let mut before = Vec::new();
+        for index in 0..folder.ItemCount(SVGIO_ALLVIEW as u32)? {
+            let (mut row, revision) = {
+                let _sample = Sample::phase(Metric::Read);
+                let row = read_item(folder, index, positions)?;
+                let revision = row_revision(&row)?;
+                (row, revision)
+            };
+            row.name = name(row.pidl, &revision.id)?;
             result.push(row);
+            before.push(revision);
         }
         // Names may invoke Shell extensions and reenter Explorer. Verify the
         // ordered PIDLs and positions again before using rows as a write plan
         // or restoration baseline. These reads never freeze or mutate the view.
         let _validate_sample = Sample::phase(Metric::Validate);
-        let before = result
-            .iter()
-            .map(row_revision)
-            .collect::<Result<Vec<_>>>()?;
-        let names: BTreeSet<_> = result.iter().map(|row| &row.name).collect();
-        if names.len() != result.len() {
+        let mut names = BTreeSet::new();
+        if result.iter().any(|row| !row.name.is_empty() && !names.insert(row.name.as_str())) {
             return Err(changed_snapshot());
         }
         let count = folder.ItemCount(SVGIO_ALLVIEW as u32)?;
@@ -188,16 +349,7 @@ fn read_snapshot(folder: &IFolderView2, positions: bool) -> Result<Vec<Item>> {
         }
         let mut after = Vec::with_capacity(result.len());
         for index in 0..count {
-            let mut row = Item {
-                pidl: folder.Item(index)?,
-                name: String::new(),
-                position: POINT::default(),
-            };
-            if row.pidl.is_null() {
-                return Err(changed_snapshot());
-            }
-            if positions { row.position = folder.GetItemPosition(row.pidl)?; }
-            after.push(row_revision(&row)?);
+            after.push(row_revision(&read_item(folder, index, positions)?)?);
         }
         if folder.ItemCount(SVGIO_ALLVIEW as u32)? != count {
             return Err(changed_snapshot());
@@ -210,12 +362,31 @@ fn read_snapshot(folder: &IFolderView2, positions: bool) -> Result<Vec<Item>> {
 #[derive(Default)]
 pub struct Membership {
     pub desired: BTreeSet<String>,
+    desktop_drops: Vec<DesktopDrop>,
     hidden: BTreeMap<String, Item>,
     baseline: BTreeMap<String, POINT>,
     baseline_order: Vec<String>,
     user_layout_changed: bool,
 }
 impl Membership {
+    pub fn set_desired(&mut self, names: &[String], mut drops: Vec<DesktopDrop>) {
+        self.desired = names.iter().map(|name| key(name)).collect();
+        let mut seen = BTreeSet::new();
+        // A newer drop takes precedence for an item. Keep the other offsets
+        // relative to their original cursor, even if the original anchor moved.
+        for drop in drops.iter_mut().rev() {
+            drop.items.retain_mut(|item| {
+                item.name = key(&item.name);
+                !self.desired.contains(&item.name) && seen.insert(item.name.clone())
+            });
+        }
+        self.desktop_drops.retain_mut(|drop| {
+            drop.items.retain(|item| !self.desired.contains(&item.name) && !seen.contains(&item.name));
+            !drop.items.is_empty()
+        });
+        self.desktop_drops.extend(drops.into_iter().filter(|drop| !drop.items.is_empty()));
+    }
+
     pub fn paint_is_clean(&self, folder: &IFolderView2) -> std::result::Result<bool, ApplyError> {
         self.check_paint(|| read_snapshot(folder, false))
     }
@@ -223,7 +394,8 @@ impl Membership {
         // Never bypass baseline capture or a pending restoration. Reappearing
         // hidden items (including silent Shell refreshes) require a full write
         // transaction, not a mutation based on this identity-only snapshot.
-        if self.desired.is_empty() || self.baseline.is_empty() || self.hidden.keys().any(|name| !self.desired.contains(name)) {
+        if self.desired.is_empty() || !self.desktop_drops.is_empty()
+            || self.baseline.is_empty() || self.hidden.keys().any(|name| !self.desired.contains(name)) {
             return Ok(false);
         }
         let current = read().map_err(|error| ApplyError { error, before_write: true, stage: Stage::Snapshot })?;
@@ -239,6 +411,82 @@ impl Membership {
                     .is_some_and(|point| point.x != row.position.x || point.y != row.position.y)
             })
     }
+
+    fn released_positions(
+        &self,
+        current: &[Item],
+        release: &[String],
+        icon_size: u32,
+        mut area: impl FnMut(&DesktopDrop) -> Option<DropArea>,
+    ) -> Vec<(*const ITEMIDLIST, POINT)> {
+        let indices: BTreeMap<_, _> = current.iter().enumerate()
+            .map(|(index, row)| (row.name.as_str(), index)).collect();
+        let mut occupied: Vec<_> = current.iter().map(|row| row.position).collect();
+        let mut positions = Vec::new();
+        for drop in &self.desktop_drops {
+            let Some(area) = area(drop) else { continue; };
+            let items: Vec<_> = drop.items.iter().filter_map(|item| {
+                let index = *indices.get(item.name.as_str())?;
+                let offset = POINT {
+                    x: (item.offset[0] * area.step.x as f32).round() as i32,
+                    y: (item.offset[1] * area.step.y as f32).round() as i32,
+                };
+                Some((index, offset))
+            }).collect();
+            if items.is_empty() {
+                continue;
+            }
+            let moving: BTreeSet<_> = items.iter().map(|&(index, _)| index).collect();
+            let stationary: Vec<_> = occupied.iter().enumerate()
+                .filter_map(|(index, &point)| (!moving.contains(&index)).then_some(point)).collect();
+            let offsets = items.iter().map(|&(_, offset)| offset);
+            let Some(anchor) = area.nearest_free(icon_size, offsets, |anchor| {
+                items.iter().all(|&(_, offset)| {
+                    let target = offset_point(anchor, offset);
+                    stationary.iter().all(|&point| slots_separate(point, target, icon_size))
+                })
+            }) else {
+                continue;
+            };
+            for (index, offset) in items {
+                let target = offset_point(anchor, offset);
+                let here = occupied[index];
+                if here.x != target.x || here.y != target.y {
+                    occupied[index] = target;
+                    positions.push((current[index].pidl.cast_const(), target));
+                }
+            }
+        }
+        let dropped: BTreeSet<_> = self.desktop_drops.iter().flat_map(|drop| &drop.items)
+            .map(|item| item.name.as_str()).collect();
+        let mut pending: Vec<_> = release
+            .iter()
+            .filter(|name| !dropped.contains(name.as_str()))
+            .filter_map(|name| {
+                let index = *indices.get(name.as_str())?;
+                let origin = self.hidden[name].position;
+                let here = occupied[index];
+                (here.x != origin.x || here.y != origin.y).then_some((index, origin))
+            })
+            .collect();
+        // A returned icon may temporarily occupy another's original slot.
+        // Revisit blocked targets after moving icons whose targets are free.
+        loop {
+            let remaining = pending.len();
+            pending.retain(|&(index, origin)| {
+                if !slot_free(&occupied, index, origin, icon_size) {
+                    return true;
+                }
+                occupied[index] = origin;
+                positions.push((current[index].pidl.cast_const(), origin));
+                false
+            });
+            if pending.is_empty() || pending.len() == remaining {
+                return positions;
+            }
+        }
+    }
+
     pub fn replace_identity(&mut self, old: &str, new: &str) -> Result<()> {
         let old = key(old);
         let new = key(new);
@@ -285,12 +533,13 @@ impl Membership {
     }
     pub fn apply_before_write(
         &mut self,
+        hwnd: windows_sys::Win32::Foundation::HWND,
         folder: &IFolderView2,
         object_view: &IShellFolderView,
         paused: bool,
         before_write: impl FnMut(),
     ) -> std::result::Result<(), ApplyError> {
-        self.apply_view(&mut ShellView { folder, objects: object_view }, paused, before_write)
+        self.apply_view(&mut ShellView { hwnd, folder, objects: object_view }, paused, before_write)
     }
     fn apply_view(
         &mut self,
@@ -298,7 +547,7 @@ impl Membership {
         paused: bool,
         mut before_write: impl FnMut(),
     ) -> std::result::Result<(), ApplyError> {
-        if self.desired.is_empty() && self.hidden.is_empty() && self.baseline.is_empty() {
+        if self.desired.is_empty() && self.hidden.is_empty() && self.baseline.is_empty() && self.desktop_drops.is_empty() {
             return Ok(());
         }
         let mut current = view.snapshot().map_err(|error| ApplyError {
@@ -328,11 +577,21 @@ impl Membership {
                 added = true;
             }
         }
-        let present = if added {
-            let targets: Vec<_> = release.iter().map(|name| &self.hidden[name]).collect();
-            view.present(&targets).map_err(|e| ApplyError::at(e, Stage::VerifyAdd))?
+        let icon_size = if !paused && (!self.desktop_drops.is_empty() || !release.is_empty()) {
+            view.manual_icon_size()
         } else {
-            current.iter().map(|row| row.name.clone()).collect()
+            None
+        };
+        let (recent, present) = if added {
+            let targets: Vec<_> = release.iter().map(|name| &self.hidden[name]).collect();
+            let recent = icon_size.and_then(|_| view.release_layout(&current, &targets).ok());
+            let present = match &recent {
+                Some(rows) => rows.iter().map(|row| row.name.clone()).collect(),
+                None => view.present(&targets).map_err(|e| ApplyError::at(e, Stage::VerifyAdd))?,
+            };
+            (recent, present)
+        } else {
+            (None, current.iter().map(|row| row.name.clone()).collect())
         };
         // Do not discard recovery PIDLs merely because AddObject returned S_OK.
         // Keep the entire release set until all surviving targets are observed.
@@ -342,13 +601,32 @@ impl Membership {
                 return Err(ApplyError::at(changed_snapshot(), Stage::VerifyAdd));
             }
         }
+        // Regular releases keep the desktop's current layout. In manual mode
+        // recover only the released icons' free slots, using live occupancy
+        // after AddObject. A layout read or write failure leaves them visible
+        // at the positions chosen by Explorer.
+        if let Some(icon_size) = icon_size {
+            let rows = if added { recent.as_deref() } else { Some(current.as_slice()) };
+            if let Some(rows) = rows {
+                let positions = self.released_positions(rows, &release, icon_size, |drop| {
+                    view.drop_area(drop, icon_size)
+                });
+                if !positions.is_empty() {
+                    before_write();
+                    let _ = view.position(&positions);
+                }
+            }
+        }
+        if !paused {
+            self.desktop_drops.clear();
+        }
         for name in release {
             self.hidden.remove(&name);
         }
-        // Restore the initial layout only while the user has not moved/sorted it.
-        // Native changes during the session take precedence over our old baseline.
-        if self.hidden.is_empty()
-            && (paused || self.desired.is_empty())
+        // A temporary pause (e.g. for Peek) keeps the existing restoration rule.
+        // Regular releases must not replay the entire original desktop layout.
+        if paused
+            && self.hidden.is_empty()
             && !self.baseline.is_empty()
             && !self.user_layout_changed
             && self.needs_position_restore(&current, added)
@@ -405,11 +683,12 @@ impl Membership {
         }
         Ok(())
     }
-    pub fn restore(&mut self, folder: &IFolderView2, object_view: &IShellFolderView) -> std::result::Result<(), ApplyError> {
-        self.restore_view(&mut ShellView { folder, objects: object_view })
+    pub fn restore(&mut self, hwnd: windows_sys::Win32::Foundation::HWND, folder: &IFolderView2, object_view: &IShellFolderView) -> std::result::Result<(), ApplyError> {
+        self.restore_view(&mut ShellView { hwnd, folder, objects: object_view })
     }
     fn restore_view(&mut self, view: &mut impl View) -> std::result::Result<(), ApplyError> {
         self.desired.clear();
+        self.desktop_drops.clear();
         // Verify the batch once, but release each completed identity independently.
         let targets: Vec<_> = self.hidden.values().collect();
         let mut added = false;
@@ -513,9 +792,23 @@ mod tests {
         verify_reads: usize,
         fail_verify_at: Option<usize>,
         fail_position: bool,
+        layout_reads: usize,
+        fail_layout: bool,
+        manual_icon_size: Option<u32>,
+        positions: BTreeMap<String, POINT>,
+        position_batches: Vec<Vec<(i32, i32)>>,
     }
     fn row(name: &str) -> Item {
         Item { name: name.into(), pidl: std::ptr::null_mut(), position: POINT::default() }
+    }
+    impl FaultView {
+        fn rows(&self) -> impl Iterator<Item = Item> + '_ {
+            self.visible.iter().map(|name| {
+                let mut item = row(name);
+                item.position = self.positions.get(name).copied().unwrap_or_default();
+                item
+            })
+        }
     }
     impl View for FaultView {
         fn present(&mut self, targets: &[&Item]) -> Result<BTreeSet<String>> {
@@ -526,7 +819,19 @@ mod tests {
         fn snapshot(&mut self) -> Result<Vec<Item>> {
             self.reads += 1;
             if self.fail_read == Some(self.reads) { return Err(windows::Win32::Foundation::E_FAIL.into()); }
-            Ok(self.visible.iter().map(|name| row(name)).collect())
+            Ok(self.rows().collect())
+        }
+        fn release_layout(&mut self, current: &[Item], released: &[&Item]) -> Result<Vec<Item>> {
+            self.layout_reads += 1;
+            if self.fail_layout { return Err(windows::Win32::Foundation::E_FAIL.into()); }
+            let known: BTreeSet<_> = current.iter().chain(released.iter().copied())
+                .map(|item| item.name.as_str()).collect();
+            Ok(self.rows().map(|mut item| {
+                if !known.contains(item.name.as_str()) {
+                    item.name.clear();
+                }
+                item
+            }).collect())
         }
         fn exists(&mut self, name: &str) -> Result<bool> {
             if self.unknown || self.unknown_names.contains(name) { return Err(windows::Win32::Foundation::E_ACCESSDENIED.into()); }
@@ -542,15 +847,33 @@ mod tests {
             if self.remove_error_after_write { return Err(windows::Win32::Foundation::E_FAIL.into()); }
             Ok(())
         }
-        fn position(&mut self, _: &[(*const ITEMIDLIST, POINT)]) -> Result<()> {
+        fn position(&mut self, rows: &[(*const ITEMIDLIST, POINT)]) -> Result<()> {
             if self.fail_position { return Err(windows::Win32::Foundation::E_FAIL.into()); }
+            self.position_batches.push(rows.iter().map(|(_, point)| (point.x, point.y)).collect());
             Ok(())
+        }
+        fn manual_icon_size(&mut self) -> Option<u32> { self.manual_icon_size }
+        fn drop_area(&mut self, drop: &DesktopDrop, _: u32) -> Option<DropArea> {
+            Some(DropArea {
+                cursor: POINT { x: drop.x, y: drop.y },
+                bounds: RECT { left: -800, top: 0, right: 800, bottom: 600 },
+                step: POINT { x: 64, y: 64 },
+            })
         }
     }
     fn hidden() -> Membership {
         let mut membership = Membership::default();
         membership.hidden.insert("a".into(), row("a"));
         membership
+    }
+    fn desktop_drop(x: i32, y: i32, items: &[(&str, [f32; 2])]) -> DesktopDrop {
+        DesktopDrop {
+            x,
+            y,
+            items: items.iter().map(|&(name, offset)| super::super::wire::DesktopDropItem {
+                name: name.into(), offset,
+            }).collect(),
+        }
     }
     #[test]
     fn paint_check_only_skips_transactions_with_no_membership_work() {
@@ -752,6 +1075,144 @@ mod tests {
         assert!(!membership.hidden.contains_key("a"));
         assert!(membership.hidden.contains_key("b"));
         assert_eq!(view.visible, ["a".into(), "unrelated".into()].into());
+    }
+    #[test]
+    fn manual_release_restores_the_original_slot_without_replaying_the_desktop() {
+        for keep_hidden in [false, true] {
+            let mut membership = hidden();
+            let original = POINT { x: 100, y: 0 };
+            membership.hidden.get_mut("a").unwrap().position = original;
+            membership.baseline = [("a".into(), original), ("other".into(), POINT { x: 200, y: 0 })].into();
+            membership.baseline_order = vec!["a".into(), "other".into()];
+            if keep_hidden {
+                membership.hidden.insert("b".into(), row("b"));
+                membership.desired.insert("b".into());
+            }
+            let mut view = FaultView {
+                visible: ["other".into()].into(),
+                positions: [("a".into(), POINT { x: 400, y: 0 })].into(),
+                manual_icon_size: Some(32),
+                ..Default::default()
+            };
+            membership.apply_view(&mut view, false, || {}).unwrap();
+            assert_eq!(view.position_batches, [vec![(100, 0)]]);
+            assert_eq!(view.reads, 1, "only the initial read resolves Shell names");
+            assert_eq!(view.layout_reads, 1);
+            assert_eq!(view.verify_reads, 0, "the layout also confirms added PIDLs");
+            assert!(view.visible.contains("a"));
+            assert!(!membership.hidden.contains_key("a"));
+            assert_eq!(membership.hidden.contains_key("b"), keep_hidden);
+        }
+    }
+    #[test]
+    fn manual_release_reuses_freed_slots_without_moving_occupied_ones() {
+        let mut membership = hidden();
+        membership.hidden.get_mut("a").unwrap().position = POINT { x: 200, y: 0 };
+        for (name, x) in [("b", 100), ("c", 20)] {
+            let mut item = row(name);
+            item.position = POINT { x, y: 0 };
+            membership.hidden.insert(name.into(), item);
+        }
+        let mut view = FaultView {
+            visible: ["other".into()].into(),
+            positions: [
+                ("a".into(), POINT { x: 300, y: 0 }),
+                ("b".into(), POINT { x: 200, y: 0 }),
+                ("c".into(), POINT { x: 400, y: 0 }),
+            ].into(),
+            manual_icon_size: Some(32),
+            ..Default::default()
+        };
+        membership.apply_view(&mut view, false, || {}).unwrap();
+        assert_eq!(view.position_batches, [vec![(100, 0), (200, 0)]]);
+        assert_eq!(view.visible.len(), 4);
+        assert!(membership.hidden.is_empty());
+    }
+    #[test]
+    fn release_in_auto_arrange_leaves_positioning_to_explorer() {
+        let mut membership = hidden();
+        membership.baseline = [
+            ("a".into(), POINT { x: 100, y: 0 }),
+            ("other".into(), POINT { x: 200, y: 0 }),
+        ].into();
+        membership.baseline_order = vec!["a".into(), "other".into()];
+        membership.set_desired(&[], vec![desktop_drop(316, 216, &[("a", [0.0, 0.0])])]);
+        let mut view = FaultView { visible: ["other".into()].into(), ..Default::default() };
+        membership.apply_view(&mut view, false, || {}).unwrap();
+        assert_eq!(view.reads, 1, "auto arrange only reads the initial snapshot");
+        assert!(view.position_batches.is_empty());
+        assert!(membership.desktop_drops.is_empty());
+        assert!(view.visible.contains("a"));
+    }
+    #[test]
+    fn manual_drop_uses_the_cursor_instead_of_the_old_position() {
+        let mut membership = hidden();
+        membership.hidden.get_mut("a").unwrap().position = POINT { x: 100, y: 0 };
+        membership.set_desired(&[], vec![desktop_drop(-320, 216, &[("A", [0.0, 0.0])])]);
+        let mut view = FaultView {
+            manual_icon_size: Some(32),
+            fail_verify_at: Some(1),
+            fail_layout: true,
+            ..Default::default()
+        };
+        assert_eq!(membership.apply_view(&mut view, false, || {}).unwrap_err().stage, Stage::VerifyAdd);
+        // A plain SET retry can arrive after AddObject succeeded and before verification did.
+        membership.set_desired(&[], Vec::new());
+        membership.apply_view(&mut view, false, || {}).unwrap();
+        assert_eq!(view.position_batches, [vec![(-336, 200)]]);
+        assert!(membership.desktop_drops.is_empty());
+    }
+    #[test]
+    fn manual_drop_moves_the_whole_group_to_avoid_an_occupied_slot() {
+        let mut membership = Membership::default();
+        membership.set_desired(&[], vec![desktop_drop(316, 216, &[
+            ("a", [0.0, 0.0]), ("b", [1.0, 0.0]),
+        ])]);
+        let mut view = FaultView {
+            visible: ["a".into(), "b".into(), "other".into()].into(),
+            positions: [("other".into(), POINT { x: 364, y: 200 })].into(),
+            manual_icon_size: Some(32),
+            ..Default::default()
+        };
+        membership.apply_view(&mut view, false, || {}).unwrap();
+        assert_eq!(view.position_batches, [vec![(236, 200), (300, 200)]]);
+        membership.apply_view(&mut view, false, || {}).unwrap();
+        assert_eq!(view.position_batches.len(), 1, "positions apply only once");
+    }
+    #[test]
+    fn manual_drop_preserves_five_columns_and_a_wrapped_row_from_an_interior_anchor() {
+        let mut membership = Membership::default();
+        let items = [
+            ("c", [0.0, 0.0]), ("a", [-2.0, 0.0]), ("b", [-1.0, 0.0]),
+            ("d", [1.0, 0.0]), ("e", [2.0, 0.0]), ("f", [-2.0, 1.0]),
+        ];
+        for (name, _) in items {
+            membership.hidden.insert(name.into(), row(name));
+        }
+        membership.set_desired(&[], vec![desktop_drop(-750, 570, &items)]);
+        let mut view = FaultView { manual_icon_size: Some(32), ..Default::default() };
+        membership.apply_view(&mut view, false, || {}).unwrap();
+        assert_eq!(view.visible.len(), 6);
+        assert_eq!(view.position_batches, [vec![
+            (-672, 504), (-800, 504), (-736, 504), (-608, 504), (-544, 504), (-800, 568),
+        ]]);
+    }
+    #[test]
+    fn failed_manual_positioning_keeps_verified_icons_on_the_desktop() {
+        for fail_layout in [false, true] {
+            let mut membership = hidden();
+            membership.hidden.get_mut("a").unwrap().position = POINT { x: 100, y: 0 };
+            let mut view = FaultView {
+                fail_layout,
+                fail_position: true,
+                manual_icon_size: Some(32),
+                ..Default::default()
+            };
+            membership.apply_view(&mut view, false, || {}).unwrap();
+            assert!(view.visible.contains("a"));
+            assert!(membership.hidden.is_empty());
+            assert_eq!(view.verify_reads, usize::from(fail_layout));
+        }
     }
     #[test]
     fn unchanged_layout_does_not_reposition_but_insertions_keep_original_order() {

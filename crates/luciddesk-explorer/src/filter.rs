@@ -13,6 +13,7 @@ mod recovery;
 mod schedule;
 mod wire;
 pub use client::{AttachError, AttachTimings, FilterSession};
+pub use wire::{DesktopDrop, DesktopDropItem};
 
 /// Read the current or most recent native view failure, including pending recovery.
 /// Diagnostics survive a successful detach until the next attachment.

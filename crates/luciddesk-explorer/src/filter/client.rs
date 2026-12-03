@@ -279,6 +279,10 @@ impl FilterSession {
     /// Submit membership without waiting for Shell enumeration and updates.
     /// Call poll_hidden until complete before submitting another transaction.
     pub fn submit_hidden(&self, names: &[String]) -> Result<(), String> {
+        self.submit_hidden_with_drops(names, &[])
+    }
+    /// Submit membership and the screen locations of explicitly dropped items together.
+    pub fn submit_hidden_with_drops(&self, names: &[String], drops: &[wire::DesktopDrop]) -> Result<(), String> {
         let _request = self.enter_request()?;
         if self.retired.get() {
             return Err("桌面过滤连接已超时，等待重新连接".into());
@@ -287,8 +291,18 @@ impl FilterSession {
             return Err("桌面分组同步尚未完成".into());
         }
         let sequence = self.next_sequence();
-        let bytes = wire::encode(wire::SET, sequence, names)?;
-        self.transmit(&bytes)?;
+        let positioned = if drops.is_empty() {
+            false
+        } else if let Ok(bytes) = wire::encode_membership(sequence, names, drops) {
+            self.try_transmit(&bytes)?
+        } else {
+            false
+        };
+        if !positioned {
+            // An older loaded DLL may reject the extended frame. A plain SET
+            // still returns the icons to Explorer without custom positioning.
+            self.transmit(&wire::encode(wire::SET, sequence, names)?)?;
+        }
         self.pending_hidden.set(Some(PendingHidden { sequence, started: Instant::now() }));
         Ok(())
     }
@@ -475,6 +489,14 @@ impl FilterSession {
         Ok(RequestGuard(&self.in_flight))
     }
     fn transmit(&self, bytes: &[u8]) -> Result<(), String> {
+        if self.try_transmit(bytes)? {
+            Ok(())
+        } else {
+            Err("Explorer 拒绝桌面过滤请求".into())
+        }
+    }
+    /// A false result means the receiver explicitly declined to queue the frame.
+    fn try_transmit(&self, bytes: &[u8]) -> Result<bool, String> {
         unsafe {
             if GetPropW(self.view, OWNER) != self.owner {
                 return Err("桌面过滤连接已断开".into());
@@ -502,11 +524,8 @@ impl FilterSession {
                 self.retired.set(true);
                 return Err(format!("桌面过滤请求发送失败，执行结果不确定: {error}"));
             }
-            if accepted != MAGIC {
-                return Err("Explorer 拒绝桌面过滤请求".into());
-            }
+            Ok(accepted == MAGIC)
         }
-        Ok(())
     }
     fn ack_result(&self, op: u32) -> Result<(), String> {
         unsafe {
@@ -907,8 +926,20 @@ mod update_tests {
     #[test]
     fn asynchronous_membership_waits_without_blocking_or_overwriting_ack() {
         unsafe extern "system" fn accept(hwnd: HWND, msg: u32, wp: usize, lp: isize) -> isize {
-            if msg == WM_COPYDATA { MAGIC as isize }
-            else { unsafe { DefWindowProcW(hwnd, msg, wp, lp) } }
+            if msg != WM_COPYDATA {
+                return unsafe { DefWindowProcW(hwnd, msg, wp, lp) };
+            }
+            let request = unsafe { received_request(lp) };
+            if request.op == wire::SET_WITH_DROPS {
+                let Some(drop) = request.drops.first() else { return 0; };
+                if request.names.len() != 100 || (drop.x, drop.y) != (-420, 151)
+                    || !matches!(drop.items.as_slice(), [item] if item.name == "test:released" && item.offset == [0.0, 0.0])
+                {
+                    return 0;
+                }
+                unsafe { SetWindowLongPtrW(hwnd, GWLP_USERDATA, request.sequence as isize); }
+            }
+            MAGIC as isize
         }
         unsafe {
             let window = Window::with_proc(windows_sys::w!("LucidDeskAsyncMembershipTest"), Some(accept));
@@ -916,8 +947,13 @@ mod update_tests {
             window.owner(hwnd);
             let session = std::mem::ManuallyDrop::new(test_session(hwnd, hwnd, 0));
             let names: Vec<_> = (0..100).map(|i| format!("test:{i}")).collect();
-            session.submit_hidden(&names).unwrap();
+            session.submit_hidden_with_drops(&names, &[wire::DesktopDrop {
+                x: -420,
+                y: 151,
+                items: vec![wire::DesktopDropItem { name: "test:released".into(), offset: [0.0, 0.0] }],
+            }]).unwrap();
             let sequence = session.pending_hidden.get().unwrap().sequence;
+            assert_eq!(GetWindowLongPtrW(hwnd, GWLP_USERDATA), sequence as isize);
             for _ in 0..100 { assert!(!session.poll_hidden().unwrap()); }
             assert!(session.submit_hidden(&[]).is_err());
             assert!(session.clear_selection().is_err(), "must preserve outstanding ACK");
@@ -952,6 +988,44 @@ mod update_tests {
             SetPropW(hwnd, ACK, sequence as usize as _);
             assert!(!session.is_alive(), "late ACK cannot revive a timed-out session");
             assert!(session.submit_hidden(&names).is_err());
+        }
+    }
+
+    #[test]
+    fn rejected_drop_positions_fall_back_to_releasing_icons_with_plain_membership() {
+        unsafe extern "system" fn legacy_receiver(hwnd: HWND, msg: u32, wp: usize, lp: isize) -> isize {
+            if msg != WM_COPYDATA {
+                return unsafe { DefWindowProcW(hwnd, msg, wp, lp) };
+            }
+            let request = unsafe { received_request(lp) };
+            match request.op {
+                wire::SET_WITH_DROPS => {
+                    unsafe { SetWindowLongPtrW(hwnd, GWLP_USERDATA, request.sequence as isize); }
+                    0
+                }
+                wire::SET if request.names == ["test:kept"] => unsafe {
+                    if GetWindowLongPtrW(hwnd, GWLP_USERDATA) != request.sequence as isize {
+                        return 0;
+                    }
+                    SetPropW(hwnd, ACK, request.sequence as usize as _);
+                    MAGIC as isize
+                },
+                _ => 0,
+            }
+        }
+        unsafe {
+            let window = Window::with_proc(windows_sys::w!("LucidDeskLegacyDropTest"), Some(legacy_receiver));
+            let hwnd = window.hwnd;
+            window.owner(hwnd);
+            let session = std::mem::ManuallyDrop::new(test_session(hwnd, hwnd, 0));
+            let drop = wire::DesktopDrop {
+                x: 100,
+                y: 200,
+                items: vec![wire::DesktopDropItem { name: "test:released".into(), offset: [0.0, 0.0] }],
+            };
+            session.submit_hidden_with_drops(&["test:kept".into()], &[drop]).unwrap();
+            assert_eq!(session.poll_hidden(), Ok(true));
+            assert!(session.is_alive());
         }
     }
 
