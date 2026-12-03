@@ -1728,9 +1728,6 @@ unsafe extern "system" fn procedure(hwnd: HWND, msg: u32, wp: usize, lp: isize) 
             WM_INITDIALOG => {
                 SetWindowTextW(hwnd, windows_sys::w!("LucidDesk"));
                 material::configure_frame(hwnd, dialog.dark);
-                if dialog.has_material() {
-                    dialog.window_motion.preserve_backdrop();
-                }
                 if backdrop::Backdrop::requested(dialog.backdrop)
                     && let Ok(background) = backdrop::Backdrop::new(hwnd, dialog.backdrop, dialog.dark)
                     && backdrop::redirect_foreground(hwnd, true)
@@ -1829,6 +1826,9 @@ unsafe extern "system" fn procedure(hwnd: HWND, msg: u32, wp: usize, lp: isize) 
                 {
                     dialog.backdrop_surface.borrow_mut().take();
                     backdrop::redirect_foreground(hwnd, false);
+                }
+                if dialog.backdrop_surface.borrow().is_some() {
+                    dialog.window_motion.preserve_backdrop();
                 }
                 dialog.window_motion.reveal(hwnd, dialog.scale.get());
                 0
