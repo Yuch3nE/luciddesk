@@ -419,7 +419,7 @@ fn show_level(
     let backdrop = default_material(backdrop, dark);
     let scale = unsafe { GetDpiForWindow(owner) }.max(96) as f32 / 96.0;
     let downlevel = super::composition::downlevel_transient_windows();
-    let animate = !downlevel && luciddesk_window::controls::motion::animations_enabled();
+    let animate = luciddesk_window::controls::motion::animations_enabled();
     let renderer = if picker_options.is_none() {
         let Ok(renderer) = Renderer::new() else { return 0; };
         Some(renderer)
@@ -483,10 +483,8 @@ fn show_level(
     let mut picker_drag = None;
     let mut pointer = POINT::default();
     unsafe { GetCursorPos(&raw mut pointer); }
-    let mut fade_started: Option<Instant> = None;
-    let mut fade: Option<super::animation::Fade> = None;
-    let mut fade_finished = !animate;
-    let mut opacity = 0.0f32;
+    let mut opacity = if animate { 0.0f32 } else { 1.0 };
+    let mut fade = ScalarMotion::settled(opacity);
     let mut dismissing = false;
     let mut hover_motion: Vec<_> = rows
         .iter()
@@ -512,6 +510,9 @@ fn show_level(
                 let applied = surface.as_mut().is_some_and(|surface| {
                     surface.opacity(f32::from_bits(wparam as u32)).is_ok()
                 });
+                if applied {
+                    opacity = f32::from_bits(wparam as u32);
+                }
                 return Some(isize::from(applied));
             }
             if dismissing {
@@ -550,7 +551,6 @@ fn show_level(
                     let result = (|| -> windows::core::Result<()> {
                         if surface.is_none() {
                             let hwnd = windows::Win32::Foundation::HWND(hwnd);
-                            let opacity = if fade_finished { 1.0 } else { 0.0 };
                             let mut value = if accepts_text {
                                 Surface::new_flyout(hwnd, opacity)?
                             } else {
@@ -615,33 +615,7 @@ fn show_level(
                             prepare_first_frame = false;
                             *pending_frame.borrow_mut() = value.commit_ready().ok().map(FirstFrame::new);
                         }
-                        // Start after the first frame is ready: device creation and
-                        // rasterization must not consume the animation's time budget.
-                        if !fade_finished && fade.is_none() {
-                            match super::animation::Fade::new(super::animation::MENU_DURATION) {
-                                Ok(animation) => {
-                                    fade = Some(animation);
-                                }
-                                Err(error) => {
-                                    luciddesk_diagnostics::log(luciddesk_diagnostics::Level::Warn, "pane.menu", &format!("Menu animation unavailable: {error}"));
-                                    fade_finished = true;
-                                }
-                            }
-                        }
-                        let started = *fade_started.get_or_insert_with(Instant::now);
-                        opacity = if fade_finished {
-                            1.0
-                        } else {
-                            match fade.as_ref().unwrap().sample(started.elapsed()) {
-                                Ok(opacity) => opacity,
-                                Err(error) => {
-                                    luciddesk_diagnostics::log(luciddesk_diagnostics::Level::Error, "pane.menu", &format!("Menu animation failed: {error}"));
-                                    fade_finished = true;
-                                    1.0
-                                }
-                            }
-                        };
-                        value.opacity(opacity)
+                        Ok(())
                     })();
                     if result.is_err() {
                         done_handler.set(true);
@@ -773,32 +747,18 @@ fn show_level(
                     activate = selected;
                 }
                 WM_TIMER if wparam == 1 => {
-                    if fade_finished {
-                        unsafe {
-                            KillTimer(hwnd, 1);
-                        }
-                    } else {
-                        if let (Some(started), Some(value)) = (fade_started, surface.as_mut()) {
-                            opacity = match fade.as_ref().unwrap().sample(started.elapsed()) {
-                                Ok(opacity) => opacity,
-                                Err(error) => {
-                                    luciddesk_diagnostics::log(luciddesk_diagnostics::Level::Error, "pane.menu", &format!("Menu animation failed: {error}"));
-                                    1.0
-                                }
-                            };
-                            // Commit the final opacity even if a busy UI thread skips
-                            // every tick in the fade interval. No pixel readback/redraw.
-                            if value.opacity(opacity).is_err() {
-                                done_handler.set(true);
-                            }
-                            if opacity >= 1.0 {
-                                fade_finished = true;
-                                fade = None;
-                                unsafe {
-                                    KillTimer(hwnd, 1);
-                                }
-                            }
-                        }
+                    // The opening timer is armed only after the popup is shown.
+                    let (next, playing) = fade.retarget(
+                        1.0, Instant::now(), luciddesk_window::controls::motion::animations_enabled(),
+                        super::animation::MENU_DURATION,
+                    );
+                    opacity = next;
+                    let failed = surface.as_ref().is_some_and(|surface| surface.opacity(opacity).is_err());
+                    if failed {
+                        done_handler.set(true);
+                    }
+                    if !playing || failed {
+                        unsafe { KillTimer(hwnd, 1); }
                     }
                 }
                 _ => return None,
@@ -858,8 +818,8 @@ fn show_level(
                     SetForegroundWindow(hwnd);
                     SetFocus(hwnd);
                 }
-                if animate {
-                    SetTimer(hwnd, 1, 16, None);
+                if animate && SetTimer(hwnd, 1, USER_TIMER_MINIMUM, None) == 0 {
+                    SendMessageW(hwnd, POPUP_OPACITY, 1.0f32.to_bits() as usize, 0);
                 }
             }
             let status = GetMessageW(&raw mut message, std::ptr::null_mut(), 0, 0);
