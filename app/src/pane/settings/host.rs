@@ -147,7 +147,7 @@ pub(super) fn show_at(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: u
     let mut surface: Option<composition::Surface> = None;
     let mut paint_recovery = composition::PaintRecovery::default();
     let mut reveal: Option<PendingReveal> = None;
-    let mut first_frame = None;
+    let mut prepared_reveal = None;
     // Navigation belongs to this window, not the saved workspace or connection state.
     let mut page = initial_page;
     let mut selected_plugin: Option<String> = None;
@@ -406,8 +406,8 @@ pub(super) fn show_at(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: u
             }
             if msg == PREPARE_REVEAL {
                 if wp != 0 {
-                    first_frame = wait_for_first_frame(hwnd, surface.as_ref());
-                    if first_frame.is_none() {
+                    prepared_reveal = PreparedReveal::start(hwnd, surface.as_ref());
+                    if prepared_reveal.is_none() {
                         show_prepared_window(hwnd, &show_prepared);
                     }
                     return Some(0);
@@ -431,11 +431,9 @@ pub(super) fn show_at(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: u
                 return Some(0);
             }
             if msg == WM_TIMER && wp == REVEAL_TIMER {
-                if let Some(pending) = &first_frame {
-                    if pending.ready() {
-                        first_frame = None;
-                        unsafe { KillTimer(hwnd, REVEAL_TIMER); }
-                        show_prepared_window(hwnd, &show_prepared);
+                if let Some(pending) = &mut prepared_reveal {
+                    if !pending.tick(hwnd, &show_prepared, surface.as_ref()) {
+                        prepared_reveal = None;
                     }
                     return Some(0);
                 }

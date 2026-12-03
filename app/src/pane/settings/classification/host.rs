@@ -32,7 +32,7 @@ pub(super) fn show(state: &Rc<RefCell<PaneApp>>, tab: Tab) -> Result<(), String>
     let show_prepared = Rc::clone(&prepared);
     let (action_sender, action_receiver) = mpsc::channel();
     let mut organizer = Organizer::new()?;
-    let mut first_frame = None;
+    let mut prepared_reveal = None;
     let window = windows_window::Window::new(t("organizer-window-title"))
         .size(DEFAULT_WINDOW_WIDTH as i32, DEFAULT_WINDOW_HEIGHT as i32)
         .style(WS_OVERLAPPEDWINDOW)
@@ -46,17 +46,17 @@ pub(super) fn show(state: &Rc<RefCell<PaneApp>>, tab: Tab) -> Result<(), String>
             let scale = unsafe { GetDpiForWindow(hwnd) }.max(96) as f32 / 96.0;
             match msg {
                 PREPARE_REVEAL => {
-                    first_frame = wait_for_first_frame(hwnd, organizer.surface.as_ref());
-                    if first_frame.is_none() {
+                    prepared_reveal = PreparedReveal::start(hwnd, organizer.surface.as_ref());
+                    if prepared_reveal.is_none() {
                         show_prepared_window(hwnd, &show_prepared);
                     }
                     return Some(0);
                 }
                 WM_TIMER if wp == REVEAL_TIMER => {
-                    if first_frame.as_ref().is_some_and(luciddesk_window::composition::FirstFrame::ready) {
-                        first_frame = None;
-                        unsafe { KillTimer(hwnd, REVEAL_TIMER); }
-                        show_prepared_window(hwnd, &show_prepared);
+                    if let Some(pending) = &mut prepared_reveal
+                        && !pending.tick(hwnd, &show_prepared, organizer.surface.as_ref())
+                    {
+                        prepared_reveal = None;
                     }
                     return Some(0);
                 }

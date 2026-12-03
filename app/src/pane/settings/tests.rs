@@ -1,4 +1,39 @@
 use super::*;
+use std::cell::Cell;
+
+#[test]
+fn prepared_window_stays_hidden_until_its_transparent_first_frame_is_ready() {
+    let _sta = crate::pane::test_support::apartment();
+    let _graphics = crate::pane::native_graphics::GraphicsLifetime;
+    let window = crate::window_visibility::HiddenWindow::create(
+        "Prepared settings reveal",
+        (96, 64),
+        WS_POPUP,
+        WS_EX_TOOLWINDOW | WS_EX_NOREDIRECTIONBITMAP,
+        std::ptr::null_mut(),
+        |_, _, _, _| None,
+    )
+    .unwrap();
+    let hwnd = window.hwnd().cast();
+    let surface = composition::Surface::new_settings(windows::Win32::Foundation::HWND(hwnd))
+        .unwrap();
+    surface.opacity(0.0).unwrap();
+    let committed = Rc::new(Cell::new(false));
+    let ready = Rc::clone(&committed);
+    let prepared = Cell::new(false);
+    let mut reveal = PreparedReveal {
+        first_frame: Some(FirstFrame::new(Box::new(move || ready.get()))),
+        fade: Some(ScalarMotion::settled(0.0)),
+    };
+
+    assert!(reveal.tick(hwnd, &prepared, Some(&surface)));
+    assert_eq!(unsafe { IsWindowVisible(hwnd) }, 0);
+    committed.set(true);
+    assert!(reveal.tick(hwnd, &prepared, Some(&surface)));
+    assert!(prepared.get());
+    assert_ne!(unsafe { IsWindowVisible(hwnd) }, 0);
+    assert_eq!(surface.current_opacity(), 0.0);
+}
 
 #[test]
 #[ignore = "Samples composed window corners on the interactive desktop"]

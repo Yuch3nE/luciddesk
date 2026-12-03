@@ -11,6 +11,7 @@ use super::native_graphics::canvas_result;
 use super::search::everything_settings;
 use super::*;
 use luciddesk_core::{Backdrop, PanelTheme};
+use luciddesk_window::{composition::FirstFrame, controls::motion::ScalarMotion};
 use luciddesk_window::controls::NavigationItem;
 use windows_canvas::ID2D1DeviceContext;
 use windows_sys::Win32::{
@@ -53,13 +54,59 @@ struct PendingReveal {
 
 use crate::window_visibility::defer_show;
 
-fn wait_for_first_frame(
-    hwnd: windows_sys::Win32::Foundation::HWND,
-    surface: Option<&super::composition::Surface>,
-) -> Option<luciddesk_window::composition::FirstFrame> {
-    let ready = surface?.commit_ready().ok()?;
-    (unsafe { SetTimer(hwnd, REVEAL_TIMER, USER_TIMER_MINIMUM, None) } != 0)
-        .then(|| luciddesk_window::composition::FirstFrame::new(ready))
+struct PreparedReveal {
+    first_frame: Option<FirstFrame>,
+    fade: Option<ScalarMotion>,
+}
+
+impl PreparedReveal {
+    fn start(
+        hwnd: windows_sys::Win32::Foundation::HWND,
+        surface: Option<&super::composition::Surface>,
+    ) -> Option<Self> {
+        let surface = surface?;
+        let fade = (scrollbar::animations_enabled() && surface.opacity(0.0).is_ok())
+            .then(|| ScalarMotion::settled(0.0));
+        if let Ok(ready) = surface.commit_ready()
+            && unsafe { SetTimer(hwnd, REVEAL_TIMER, USER_TIMER_MINIMUM, None) } != 0
+        {
+            return Some(Self { first_frame: Some(FirstFrame::new(ready)), fade });
+        }
+        let _ = surface.opacity(1.0);
+        None
+    }
+
+    fn tick(
+        &mut self,
+        hwnd: windows_sys::Win32::Foundation::HWND,
+        prepared: &std::cell::Cell<bool>,
+        surface: Option<&super::composition::Surface>,
+    ) -> bool {
+        if let Some(frame) = &self.first_frame {
+            if !frame.ready() {
+                return true;
+            }
+            self.first_frame = None;
+            show_prepared_window(hwnd, prepared);
+            // Start the fade on the next tick so precomposing and showing the
+            // window cannot use up the animation time.
+            if self.fade.is_some() {
+                return true;
+            }
+        }
+        if let (Some(fade), Some(surface)) = (&mut self.fade, surface) {
+            let (opacity, playing) = fade.retarget(
+                1.0, std::time::Instant::now(), scrollbar::animations_enabled(),
+                super::animation::SETTINGS_DURATION,
+            );
+            if surface.opacity(opacity).is_ok() && playing {
+                return true;
+            }
+            let _ = surface.opacity(1.0);
+        }
+        unsafe { KillTimer(hwnd, REVEAL_TIMER); }
+        false
+    }
 }
 
 fn show_prepared_window(hwnd: windows_sys::Win32::Foundation::HWND, prepared: &std::cell::Cell<bool>) {
