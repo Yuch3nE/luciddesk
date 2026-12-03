@@ -345,11 +345,18 @@ impl Acrylic {
         &mut self,
         swap: &windows::Win32::Graphics::Dxgi::IDXGISwapChain1,
     ) -> Result<()> {
+        use windows::UI::Composition::CompositionStretch;
         use windows::Win32::System::WinRT::Composition::ICompositorInterop;
         let compositor = &self.runtime.compositor;
         let interop: ICompositorInterop = compositor.cast()?;
         let surface = unsafe { interop.CreateCompositionSurfaceForSwapChain(swap)? };
-        let brush: CompositionBrush = compositor.CreateSurfaceBrushWithSurface(&surface)?.cast()?;
+        let surface_brush = compositor.CreateSurfaceBrushWithSurface(&surface)?;
+        // The window can resize before the next frame arrives. Keep the previous
+        // buffer at its original pixel size and client origin until it is replaced.
+        surface_brush.SetStretch(CompositionStretch::None)?;
+        surface_brush.SetHorizontalAlignmentRatio(0.0)?;
+        surface_brush.SetVerticalAlignmentRatio(0.0)?;
+        let brush: CompositionBrush = surface_brush.cast()?;
         let visual = compositor.CreateSpriteVisual()?;
         visual.SetRelativeSizeAdjustment(Vector2 { x: 1.0, y: 1.0 })?;
         self.rounded_mask.apply_to_visual(

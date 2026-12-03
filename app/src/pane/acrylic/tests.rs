@@ -2,6 +2,29 @@ use super::*;
 use luciddesk_core::Backdrop;
 
 #[test]
+fn content_stays_at_native_size_and_origin_while_the_window_resizes() {
+    use windows::UI::Composition::{CompositionStretch, CompositionSurfaceBrush};
+    use windows_sys::Win32::UI::WindowsAndMessaging::{WS_EX_NOREDIRECTIONBITMAP, WS_POPUP};
+
+    let _sta = crate::pane::test_support::apartment();
+    let window = windows_window::Window::new("Content resize regression")
+        .size(120, 80)
+        .style(WS_POPUP)
+        .ex_style(WS_EX_NOREDIRECTIONBITMAP)
+        .create()
+        .unwrap();
+    // The compositor can still be displaying a smaller buffer after the HWND resizes.
+    let device = super::super::native_graphics::gpu_device().unwrap();
+    let swap = device.create_swap_chain(96, 64).unwrap();
+    let native_swap = super::super::native_graphics::native_interface(swap.raw_swap_chain()).unwrap();
+    let acrylic = Acrylic::new_with_content(HWND(window.hwnd().cast()), 1.0, &native_swap, true).unwrap();
+    let brush: CompositionSurfaceBrush = acrylic.content_brush.as_ref().unwrap().cast().unwrap();
+    assert_eq!(brush.Stretch().unwrap(), CompositionStretch::None);
+    assert_eq!(brush.HorizontalAlignmentRatio().unwrap(), 0.0);
+    assert_eq!(brush.VerticalAlignmentRatio().unwrap(), 0.0);
+}
+
+#[test]
 fn effects_policy_is_queried_once_until_invalidated() {
     let _sta = crate::pane::test_support::apartment();
     let window = windows_window::Window::new("System effects policy")
