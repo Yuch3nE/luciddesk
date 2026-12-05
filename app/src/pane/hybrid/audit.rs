@@ -6,15 +6,108 @@ use super::{
 use crate::pane::diagnostics::{self, Operation};
 use crate::pane::wake;
 use luciddesk_core::ShellIdentity;
+use luciddesk_diagnostics::Level;
 use luciddesk_shell::ShellApartment;
-use std::{sync::mpsc, time::Duration};
+use std::{
+    fmt,
+    sync::mpsc,
+    time::{Duration, Instant},
+};
+use windows_sys::Win32::Foundation::{FILETIME, HANDLE};
+
+windows_link::link!("kernel32.dll" "system" fn GetCurrentThread() -> HANDLE);
+windows_link::link!("kernel32.dll" "system" fn GetThreadTimes(
+    thread: HANDLE, creation: *mut FILETIME, exit: *mut FILETIME,
+    kernel: *mut FILETIME, user: *mut FILETIME,
+) -> i32);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum AuditTrigger {
+    Deadline,
+    Invalidated,
+    Urgent,
+}
+
+impl AuditTrigger {
+    fn label(self) -> &'static str {
+        match self {
+            Self::Deadline => "deadline",
+            Self::Invalidated => "invalidated",
+            Self::Urgent => "urgent",
+        }
+    }
+}
+
+type AuditRequest = (Vec<ShellIdentity>, AuditTrigger);
+
+#[derive(Default)]
+struct AuditTimings {
+    view: StageTiming,
+    source: StageTiming,
+    snapshot: StageTiming,
+}
+
+#[derive(Default)]
+struct StageTiming(Option<(Duration, Option<u64>)>);
+
+impl StageTiming {
+    fn measure<T>(&mut self, enabled: bool, read: impl FnOnce() -> T) -> T {
+        if !enabled {
+            return read();
+        }
+        let cpu_start = thread_cpu_ticks();
+        let started = Instant::now();
+        let result = read();
+        let elapsed = started.elapsed();
+        let cpu_us = cpu_start
+            .zip(thread_cpu_ticks())
+            .and_then(|(start, end)| end.checked_sub(start))
+            .map(|ticks| ticks / 10);
+        self.0 = Some((elapsed, cpu_us));
+        result
+    }
+}
+
+impl fmt::Display for StageTiming {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self.0 {
+            Some((elapsed, Some(cpu_us))) => write!(f, "{}/{}", elapsed.as_micros(), cpu_us),
+            Some((elapsed, None)) => write!(f, "{}/unavailable", elapsed.as_micros()),
+            None => f.write_str("skipped"),
+        }
+    }
+}
+
+// GetThreadTimes reports 100 ns units. Summing kernel and user time excludes waits.
+fn thread_cpu_ticks() -> Option<u64> {
+    let [mut creation, mut exit, mut kernel, mut user] = [FILETIME::default(); 4];
+    let success = unsafe {
+        GetThreadTimes(
+            GetCurrentThread(),
+            &raw mut creation,
+            &raw mut exit,
+            &raw mut kernel,
+            &raw mut user,
+        )
+    };
+    let ticks = |time: FILETIME| (u64::from(time.dwHighDateTime) << 32) | u64::from(time.dwLowDateTime);
+    (success != 0).then(|| ticks(kernel) + ticks(user))
+}
+
+fn read_source_revision(
+    managed: &[ShellIdentity],
+    read: impl FnOnce() -> Result<Vec<Vec<u8>>, String>,
+) -> Result<Option<Vec<Vec<u8>>>, String> {
+    // The independent source only contributes items already in managed membership.
+    (!managed.is_empty()).then(read).transpose()
+}
 
 pub(super) struct AuditResult {
     pub(super) member_keys: Vec<String>,
     pub(super) inventory: Result<Option<Inventory>, String>,
 }
 pub(super) struct DesktopAudit {
-    requests: mpsc::Sender<(Vec<ShellIdentity>, bool)>,
+    requests: mpsc::Sender<AuditRequest>,
     results: mpsc::Receiver<AuditResult>,
     pending: bool,
     discard_pending: bool,
@@ -24,7 +117,7 @@ pub(super) struct DesktopAudit {
 }
 impl DesktopAudit {
     pub(super) fn start(wake: wake::Wake) -> Result<Self, String> {
-        let (requests, receiver) = mpsc::channel::<(Vec<ShellIdentity>, bool)>();
+        let (requests, receiver) = mpsc::channel::<AuditRequest>();
         let (sender, results) = mpsc::channel();
         let exit_wake = wake.clone();
         std::thread::Builder::new()
@@ -38,38 +131,53 @@ impl DesktopAudit {
                     .inspect_err(|error| diagnostics::failure(Operation::StartAudit, error));
                 let mut reader = luciddesk_shell::NativeDesktopReader::default();
                 let mut previous = None;
-                while let Ok((managed, force)) = receiver.recv() {
-                    let started = std::time::Instant::now();
+                while let Ok((managed, trigger)) = receiver.recv() {
+                    let profile = luciddesk_diagnostics::enabled(Level::Info);
+                    let started = profile.then(Instant::now);
+                    let mut timings = AuditTimings::default();
+                    let mut capture_reason = "unchanged";
                     let keys = inventory::revision_keys(&managed);
                     let result = match &apartment {
                         Ok(_) => (|| -> Result<Option<Inventory>, String> {
-                            let revision = (
-                                reader.revision().inspect_err(|error| {
-                                    diagnostics::failure(Operation::NativeSnapshot, error)
-                                }).map_err(crate::pane::desktop_ready::desktop_inventory_error)?,
-                                luciddesk_shell::desktop_source_revision()
-                                    .inspect_err(|error| {
-                                        diagnostics::failure(Operation::EnumerateSource, error)
-                                    })
-                                    .map_err(|_| crate::i18n::text("ui-desktop-read-failed"))?,
-                                keys.clone(),
-                            );
-                            if !force && previous.as_ref() == Some(&revision) {
-                                return Ok(None);
-                            }
-                            let snapshot = inventory::capture(&managed)?;
-                            previous = Some(revision);
+                            let source = read_source_revision(&managed, || {
+                                timings.source.measure(profile, luciddesk_shell::desktop_source_revision)
+                                    .inspect_err(|error| diagnostics::failure(Operation::EnumerateSource, error))
+                                    .map_err(|_| crate::i18n::text("ui-desktop-read-failed").to_owned())
+                            })?;
+                            capture_reason = match &previous {
+                                _ if trigger != AuditTrigger::Deadline => "forced",
+                                None => "initial",
+                                Some((_, _, old_keys)) if old_keys != &keys => "membership",
+                                Some((_, old_source, _)) if old_source != &source => "source",
+                                Some((old_view, _, _)) => {
+                                    let view = timings.view.measure(profile, || reader.revision())
+                                        .inspect_err(|error| diagnostics::failure(Operation::NativeSnapshot, error))
+                                        .map_err(crate::pane::desktop_ready::desktop_inventory_error)?;
+                                    if old_view == &view {
+                                        return Ok(None);
+                                    }
+                                    "view"
+                                }
+                            };
+                            // The full capture already validates the view revision against a second read.
+                            let (snapshot, view) = timings.snapshot.measure(profile, || inventory::capture(&managed))?;
+                            previous = Some((view, source, keys.clone()));
                             Ok(Some(snapshot))
                         })(),
                         Err(error) => Err(error.to_string()),
                     };
-                    if result.is_ok() {
+                    if let Some(started) = started && result.is_ok() {
                         diagnostics::completed(
                             Operation::ReadAudit,
                             format_args!(
-                                "elapsed_us={} managed_count={}",
+                                "elapsed_us={} managed_count={} trigger={} capture_reason={} view_elapsed_cpu_us={} source_elapsed_cpu_us={} snapshot_elapsed_cpu_us={}",
                                 started.elapsed().as_micros(),
-                                keys.len()
+                                keys.len(),
+                                trigger.label(),
+                                capture_reason,
+                                timings.view,
+                                timings.source,
+                                timings.snapshot,
                             ),
                         );
                     }
@@ -137,8 +245,14 @@ impl DesktopAudit {
             fresh.invalidate();
             *self = fresh;
         }
-        let force = self.schedule.start();
-        if self.requests.send((managed, force || urgent)).is_err() {
+        let trigger = if self.schedule.start() {
+            AuditTrigger::Invalidated
+        } else if urgent {
+            AuditTrigger::Urgent
+        } else {
+            AuditTrigger::Deadline
+        };
+        if self.requests.send((managed, trigger)).is_err() {
             return Err(self.disconnected());
         }
         self.pending = true;
@@ -182,7 +296,7 @@ mod tests {
 
     fn fixture() -> (
         DesktopAudit,
-        mpsc::Receiver<(Vec<ShellIdentity>, bool)>,
+        mpsc::Receiver<AuditRequest>,
         mpsc::Sender<AuditResult>,
     ) {
         let (requests, receive) = mpsc::channel();
@@ -203,6 +317,94 @@ mod tests {
     }
 
     #[test]
+    fn source_revision_is_only_required_for_managed_members() {
+        assert_eq!(
+            read_source_revision(&[], || panic!("unmanaged source was read")),
+            Ok(None),
+        );
+        let member = ShellIdentity::FileSystem {
+            path: "member.lnk".into(),
+            volume_id: None,
+            file_id: None,
+        };
+        assert_eq!(
+            read_source_revision(std::slice::from_ref(&member), || Ok(Vec::new())),
+            Ok(Some(Vec::new())),
+            "a successfully read empty source can indicate deletion",
+        );
+        assert_eq!(
+            read_source_revision(&[member], || Err("source unavailable".into())),
+            Err("source unavailable".into()),
+        );
+    }
+
+    #[test]
+    #[ignore = "reads the current interactive Explorer desktop"]
+    fn live_audit_profiles_empty_and_managed_membership() {
+        fn poll_capture(audit: &mut DesktopAudit, managed: Vec<ShellIdentity>) -> bool {
+            audit.submit(managed, false).unwrap();
+            let deadline = Instant::now() + Duration::from_secs(10);
+            loop {
+                if let Some(result) = audit.poll().unwrap() {
+                    let captured = result.inventory.unwrap().is_some();
+                    audit.complete(false);
+                    return captured;
+                }
+                assert!(Instant::now() < deadline, "desktop audit timed out");
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        }
+
+        let directory = tempfile::tempdir().unwrap();
+        let log = directory.path().join("desktop-audit.log");
+        luciddesk_diagnostics::initialize_file(&log, "test", "audit-profile", String::new);
+        luciddesk_diagnostics::set_level(Level::Info);
+
+        let mut empty_audit = DesktopAudit::start(wake::Wake::default()).unwrap();
+        let mut managed_audit = DesktopAudit::start(wake::Wake::default()).unwrap();
+        let managed = vec![ShellIdentity::FileSystem {
+            path: directory.path().join("missing.lnk"),
+            volume_id: None,
+            file_id: None,
+        }];
+        assert!(poll_capture(&mut empty_audit, Vec::new()));
+        assert!(poll_capture(&mut managed_audit, managed.clone()));
+        for _ in 0..20 {
+            poll_capture(&mut empty_audit, Vec::new());
+            poll_capture(&mut managed_audit, managed.clone());
+        }
+        empty_audit.invalidate();
+        assert!(poll_capture(&mut empty_audit, Vec::new()));
+
+        let contents = std::fs::read_to_string(log).unwrap();
+        let mut empty_samples = 0;
+        let mut managed_samples = 0;
+        let mut initial_samples = 0;
+        let mut forced_samples = 0;
+        for row in contents.lines().filter(|row| row.contains("desktop.audit.read_result")) {
+            println!("{row}");
+            let initial = row.contains("capture_reason=initial");
+            let forced = row.contains("capture_reason=forced");
+            if initial || forced || row.contains("capture_reason=source") {
+                assert!(row.contains("view_elapsed_cpu_us=skipped"));
+                assert!(!row.contains("snapshot_elapsed_cpu_us=skipped"));
+            }
+            initial_samples += usize::from(initial);
+            forced_samples += usize::from(forced);
+            if row.contains("managed_count=0") {
+                assert!(row.contains("source_elapsed_cpu_us=skipped"));
+                empty_samples += 1;
+            } else if row.contains("managed_count=1") {
+                assert!(!row.contains("source_elapsed_cpu_us=skipped"));
+                managed_samples += 1;
+            }
+        }
+        assert!(empty_samples > 1 && managed_samples > 1);
+        assert_eq!(initial_samples, 2);
+        assert_eq!(forced_samples, 1);
+    }
+
+    #[test]
     fn membership_round_trip_discards_old_result_even_when_keys_match() {
         let (mut audit, requests, results) = fixture();
         audit.submit(Vec::new(), false).unwrap();
@@ -213,13 +415,13 @@ mod tests {
         assert!(audit.poll().unwrap().is_none(), "same keys do not make a pre-drag snapshot current");
         assert!(audit.due(Duration::ZERO));
         audit.submit(Vec::new(), false).unwrap();
-        assert!(requests.recv().unwrap().1, "replacement capture must be forced");
+        assert_eq!(requests.recv().unwrap().1, AuditTrigger::Invalidated);
         results.send(AuditResult { member_keys: Vec::new(), inventory: Ok(None) }).unwrap();
         assert!(audit.poll().unwrap().is_some());
         // With no snapshot in flight, invalidation must not discard the next one.
         audit.invalidate_snapshot();
         audit.submit(Vec::new(), false).unwrap();
-        assert!(requests.recv().unwrap().1);
+        assert_eq!(requests.recv().unwrap().1, AuditTrigger::Invalidated);
         results.send(AuditResult { member_keys: Vec::new(), inventory: Ok(None) }).unwrap();
         assert!(audit.poll().unwrap().is_some());
     }
@@ -238,14 +440,14 @@ mod tests {
         assert!(audit.poll().unwrap().is_none());
         assert!(audit.due(Duration::ZERO));
         audit.submit(Vec::new(), false).unwrap();
-        assert!(requests.recv().unwrap().1);
+        assert_eq!(requests.recv().unwrap().1, AuditTrigger::Invalidated);
     }
 
     #[test]
     fn disconnected_in_flight_worker_restarts_with_a_forced_capture() {
         let (mut audit, requests, results) = fixture();
         audit.submit(Vec::new(), false).unwrap();
-        assert!(!requests.recv().unwrap().1);
+        assert_eq!(requests.recv().unwrap().1, AuditTrigger::Deadline);
         drop(results);
         assert!(audit.poll().is_err());
         assert!(!audit.pending);
@@ -259,7 +461,7 @@ mod tests {
         assert!(audit.restart_needed);
         let (fresh, requests, results) = fixture();
         audit.submit_with(Vec::new(), false, |_| Ok(fresh)).unwrap();
-        assert!(requests.recv().unwrap().1);
+        assert_eq!(requests.recv().unwrap().1, AuditTrigger::Invalidated);
         results
             .send(AuditResult {
                 member_keys: Vec::new(),

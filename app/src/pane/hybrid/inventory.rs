@@ -1,7 +1,7 @@
 //! Source membership is independent of the reduced Explorer view.
 use crate::pane::diagnostics::{self, Operation};
 use luciddesk_core::ShellIdentity;
-use luciddesk_shell::ShellEntry;
+use luciddesk_shell::{NativeDesktopRevision, ShellEntry};
 
 pub(in crate::pane) struct Inventory {
     pub icon_size: i32,
@@ -24,14 +24,23 @@ pub(super) fn revision_keys(managed: &[ShellIdentity]) -> Vec<String> {
         .collect()
 }
 
-pub(super) fn capture(managed: &[ShellIdentity]) -> Result<Inventory, String> {
-    capture_for_view(managed, None)
+pub(super) fn capture(
+    managed: &[ShellIdentity],
+) -> Result<(Inventory, NativeDesktopRevision), String> {
+    capture_with_revision(managed, None)
 }
 
 pub(in crate::pane) fn capture_for_view(
     managed: &[ShellIdentity],
     parent: Option<isize>,
 ) -> Result<Inventory, String> {
+    capture_with_revision(managed, parent).map(|(inventory, _)| inventory)
+}
+
+fn capture_with_revision(
+    managed: &[ShellIdentity],
+    parent: Option<isize>,
+) -> Result<(Inventory, NativeDesktopRevision), String> {
     let native = luciddesk_shell::native_desktop_snapshot()
         .inspect_err(|error| diagnostics::failure(Operation::NativeSnapshot, error))
         .map_err(crate::pane::desktop_ready::desktop_inventory_error)?;
@@ -57,12 +66,15 @@ pub(in crate::pane) fn capture_for_view(
         diagnostics::failure(Operation::ValidateIdentities, error);
         return Err(error.into());
     }
-    Ok(Inventory {
-        icon_size: native.icon_size,
-        spacing: native.spacing,
-        dpi: native.dpi,
-        items,
-    })
+    Ok((
+        Inventory {
+            icon_size: native.icon_size,
+            spacing: native.spacing,
+            dpi: native.dpi,
+            items,
+        },
+        native.revision,
+    ))
 }
 
 fn merge_managed(
