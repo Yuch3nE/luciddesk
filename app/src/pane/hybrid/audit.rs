@@ -94,14 +94,6 @@ fn thread_cpu_ticks() -> Option<u64> {
     (success != 0).then(|| ticks(kernel) + ticks(user))
 }
 
-fn read_source_revision(
-    managed: &[ShellIdentity],
-    read: impl FnOnce() -> Result<Vec<Vec<u8>>, String>,
-) -> Result<Option<Vec<Vec<u8>>>, String> {
-    // The independent source only contributes items already in managed membership.
-    (!managed.is_empty()).then(read).transpose()
-}
-
 pub(super) struct AuditResult {
     pub(super) member_keys: Vec<String>,
     pub(super) inventory: Result<Option<Inventory>, String>,
@@ -139,28 +131,35 @@ impl DesktopAudit {
                     let keys = inventory::revision_keys(&managed);
                     let result = match &apartment {
                         Ok(_) => (|| -> Result<Option<Inventory>, String> {
-                            let source = read_source_revision(&managed, || {
-                                timings.source.measure(profile, luciddesk_shell::desktop_source_revision)
-                                    .inspect_err(|error| diagnostics::failure(Operation::EnumerateSource, error))
-                                    .map_err(|_| crate::i18n::text("ui-desktop-read-failed").to_owned())
-                            })?;
                             capture_reason = match &previous {
                                 _ if trigger != AuditTrigger::Deadline => "forced",
                                 None => "initial",
                                 Some((_, _, old_keys)) if old_keys != &keys => "membership",
-                                Some((_, old_source, _)) if old_source != &source => "source",
-                                Some((old_view, _, _)) => {
-                                    let view = timings.view.measure(profile, || reader.revision())
-                                        .inspect_err(|error| diagnostics::failure(Operation::NativeSnapshot, error))
-                                        .map_err(crate::pane::desktop_ready::desktop_inventory_error)?;
-                                    if old_view == &view {
-                                        return Ok(None);
+                                Some((old_view, old_source, _)) => {
+                                    // Shell PIDL bytes can change without affecting any managed item.
+                                    // Compare the entries the source can actually add to the inventory.
+                                    let source_changed = !managed.is_empty()
+                                        && old_source != &timings.source.measure(profile, || {
+                                            inventory::managed_source(&managed)
+                                        })?;
+                                    if source_changed {
+                                        "source"
+                                    } else {
+                                        let view = timings.view.measure(profile, || reader.revision())
+                                            .inspect_err(|error| diagnostics::failure(Operation::NativeSnapshot, error))
+                                            .map_err(crate::pane::desktop_ready::desktop_inventory_error)?;
+                                        if old_view == &view {
+                                            return Ok(None);
+                                        }
+                                        "view"
                                     }
-                                    "view"
                                 }
                             };
-                            // The full capture already validates the view revision against a second read.
-                            let (snapshot, view) = timings.snapshot.measure(profile, || inventory::capture(&managed))?;
+                            // Capture the source after validating the native view so a change
+                            // during that check cannot publish the earlier source entries.
+                            let (snapshot, view, source) = timings.snapshot.measure(profile, || {
+                                inventory::capture(&managed)
+                            })?;
                             previous = Some((view, source, keys.clone()));
                             Ok(Some(snapshot))
                         })(),
@@ -316,45 +315,22 @@ mod tests {
         )
     }
 
-    #[test]
-    fn source_revision_is_only_required_for_managed_members() {
-        assert_eq!(
-            read_source_revision(&[], || panic!("unmanaged source was read")),
-            Ok(None),
-        );
-        let member = ShellIdentity::FileSystem {
-            path: "member.lnk".into(),
-            volume_id: None,
-            file_id: None,
-        };
-        assert_eq!(
-            read_source_revision(std::slice::from_ref(&member), || Ok(Vec::new())),
-            Ok(Some(Vec::new())),
-            "a successfully read empty source can indicate deletion",
-        );
-        assert_eq!(
-            read_source_revision(&[member], || Err("source unavailable".into())),
-            Err("source unavailable".into()),
-        );
+    fn audit_once(audit: &mut DesktopAudit, managed: &[ShellIdentity]) -> Option<Inventory> {
+        audit.submit(managed.to_vec(), false).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(10);
+        loop {
+            if let Some(result) = audit.poll().unwrap() {
+                audit.complete(false);
+                return result.inventory.unwrap();
+            }
+            assert!(Instant::now() < deadline, "desktop audit timed out");
+            std::thread::sleep(Duration::from_millis(5));
+        }
     }
 
     #[test]
     #[ignore = "reads the current interactive Explorer desktop"]
     fn live_audit_profiles_empty_and_managed_membership() {
-        fn poll_capture(audit: &mut DesktopAudit, managed: Vec<ShellIdentity>) -> bool {
-            audit.submit(managed, false).unwrap();
-            let deadline = Instant::now() + Duration::from_secs(10);
-            loop {
-                if let Some(result) = audit.poll().unwrap() {
-                    let captured = result.inventory.unwrap().is_some();
-                    audit.complete(false);
-                    return captured;
-                }
-                assert!(Instant::now() < deadline, "desktop audit timed out");
-                std::thread::sleep(Duration::from_millis(5));
-            }
-        }
-
         let directory = tempfile::tempdir().unwrap();
         let log = directory.path().join("desktop-audit.log");
         luciddesk_diagnostics::initialize_file(&log, "test", "audit-profile", String::new);
@@ -367,14 +343,14 @@ mod tests {
             volume_id: None,
             file_id: None,
         }];
-        assert!(poll_capture(&mut empty_audit, Vec::new()));
-        assert!(poll_capture(&mut managed_audit, managed.clone()));
+        assert!(audit_once(&mut empty_audit, &[]).is_some());
+        assert!(audit_once(&mut managed_audit, &managed).is_some());
         for _ in 0..20 {
-            poll_capture(&mut empty_audit, Vec::new());
-            poll_capture(&mut managed_audit, managed.clone());
+            audit_once(&mut empty_audit, &[]);
+            audit_once(&mut managed_audit, &managed);
         }
         empty_audit.invalidate();
-        assert!(poll_capture(&mut empty_audit, Vec::new()));
+        assert!(audit_once(&mut empty_audit, &[]).is_some());
 
         let contents = std::fs::read_to_string(log).unwrap();
         let mut empty_samples = 0;
@@ -395,13 +371,99 @@ mod tests {
                 assert!(row.contains("source_elapsed_cpu_us=skipped"));
                 empty_samples += 1;
             } else if row.contains("managed_count=1") {
-                assert!(!row.contains("source_elapsed_cpu_us=skipped"));
+                assert_eq!(row.contains("source_elapsed_cpu_us=skipped"), initial);
+                assert!(
+                    !row.contains("capture_reason=source"),
+                    "an absent managed item leaves the source unchanged: {row}",
+                );
                 managed_samples += 1;
             }
         }
         assert!(empty_samples > 1 && managed_samples > 1);
         assert_eq!(initial_samples, 2);
         assert_eq!(forced_samples, 1);
+    }
+
+    #[test]
+    #[ignore = "creates and removes a temporary hidden file on the interactive Explorer desktop"]
+    fn live_deadline_audit_tracks_hidden_member_rename_write_and_deletion() {
+        use std::{
+            fs::{self, FileTimes},
+            os::windows::ffi::{OsStrExt, OsStringExt},
+            path::{Path, PathBuf},
+            time::SystemTime,
+        };
+        use windows::Win32::{
+            System::Com::CoTaskMemFree,
+            UI::Shell::{FOLDERID_Desktop, SHGetKnownFolderPath},
+        };
+        use windows_sys::Win32::Storage::FileSystem::{
+            FILE_ATTRIBUTE_HIDDEN, FILE_ATTRIBUTE_SYSTEM, SetFileAttributesW,
+        };
+
+        let _apartment = ShellApartment::initialize_sta().unwrap();
+        let desktop = unsafe {
+            let path = SHGetKnownFolderPath(&FOLDERID_Desktop, 0, None).unwrap();
+            let owned = PathBuf::from(std::ffi::OsString::from_wide(path.as_wide()));
+            CoTaskMemFree(Some(path.0.cast()));
+            owned
+        };
+        let fixture = || {
+            tempfile::Builder::new()
+                .prefix("luciddesk-audit-fixture-")
+                .suffix(".txt")
+                .tempfile_in(&desktop)
+                .unwrap()
+                .into_temp_path()
+        };
+        let original = fixture();
+        let wide: Vec<_> = original.as_os_str().encode_wide().chain(Some(0)).collect();
+        assert_ne!(
+            unsafe { SetFileAttributesW(wide.as_ptr(), FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_SYSTEM) },
+            0,
+        );
+        let original_path: &Path = original.as_ref();
+        let legacy_identity = ShellIdentity::FileSystem {
+            path: original_path.to_owned(),
+            volume_id: None,
+            file_id: None,
+        };
+        let source = inventory::managed_source(&[legacy_identity]).unwrap();
+        assert_eq!(source.len(), 1);
+        let identity = source[0].identity.clone();
+        assert!(matches!(identity, ShellIdentity::FileSystem { file_id: Some(_), .. }));
+        assert!(
+            luciddesk_shell::native_desktop_snapshot().unwrap().items.iter()
+                .all(|(entry, _, _)| !entry.identity.equivalent_to(&identity)),
+            "the fixture must be filtered from the Explorer view",
+        );
+
+        let managed = [identity];
+        let mut audit = DesktopAudit::start(wake::Wake::default()).unwrap();
+        let initial = audit_once(&mut audit, &managed).unwrap();
+        assert!(initial.items.iter().any(|item| item.identity == managed[0]));
+
+        let renamed = fixture();
+        fs::rename(&original, &renamed).unwrap();
+        let renamed_path: &Path = renamed.as_ref();
+        let after_rename = audit_once(&mut audit, &managed).expect("hidden rename must trigger capture");
+        let renamed_item = after_rename.items.iter().find(|item| {
+            item.identity.equivalent_to(&managed[0])
+        }).unwrap();
+        assert_eq!(renamed_item.identity.file_system_path(), Some(renamed_path));
+
+        let modified = SystemTime::now() + Duration::from_secs(5);
+        fs::OpenOptions::new().write(true).open(renamed_path).unwrap()
+            .set_times(FileTimes::new().set_modified(modified)).unwrap();
+        let after_write = audit_once(&mut audit, &managed).expect("hidden timestamp change must trigger capture");
+        let written = after_write.items.iter().find(|item| {
+            item.identity.equivalent_to(&managed[0])
+        }).unwrap();
+        assert_ne!(written.modified, renamed_item.modified);
+
+        fs::remove_file(renamed_path).unwrap();
+        let after_delete = audit_once(&mut audit, &managed).expect("hidden deletion must trigger capture");
+        assert!(after_delete.items.iter().all(|item| !item.identity.equivalent_to(&managed[0])));
     }
 
     #[test]

@@ -108,7 +108,7 @@ impl Drop for TaskMemWide {
 /// Returns a COM or Shell error when the Desktop Folder cannot be enumerated.
 pub fn enumerate_desktop_namespace(owner: isize) -> Result<Vec<ShellEntry>, ShellError> {
     let desktop = unsafe { SHGetDesktopFolder() }?;
-    enumerate_shell_folder(&desktop, owner, false)
+    enumerate_shell_folder(&desktop, owner, false, None)
 }
 
 /// Reads the source independently of the filtered Explorer view, including hidden
@@ -117,7 +117,21 @@ pub fn enumerate_desktop_namespace(owner: isize) -> Result<Vec<ShellEntry>, Shel
 /// Any unresolved item aborts the capture so it cannot look like a deletion.
 pub fn enumerate_desktop_source() -> Result<Vec<ShellEntry>, ShellError> {
     let desktop = unsafe { SHGetDesktopFolder() }?;
-    enumerate_shell_folder(&desktop, 0, true)
+    enumerate_shell_folder(&desktop, 0, true, None)
+}
+
+/// Reads only source entries that match managed desktop identities, including hidden items.
+///
+/// # Errors
+/// Fails if the source cannot be enumerated or a candidate cannot be identified.
+pub fn enumerate_managed_desktop_source(
+    managed: &[ShellIdentity],
+) -> Result<Vec<ShellEntry>, ShellError> {
+    if managed.is_empty() {
+        return Ok(Vec::new());
+    }
+    let desktop = unsafe { SHGetDesktopFolder() }?;
+    enumerate_shell_folder(&desktop, 0, true, Some(managed))
 }
 
 /// Lightweight source revision, independent of view filtering. No per-item file
@@ -241,6 +255,7 @@ fn enumerate_shell_folder(
     desktop: &IShellFolder,
     owner: isize,
     complete_source: bool,
+    managed: Option<&[ShellIdentity]>,
 ) -> Result<Vec<ShellEntry>, ShellError> {
     let flags = (SHCONTF_FOLDERS
         | SHCONTF_NONFOLDERS
@@ -266,17 +281,31 @@ fn enumerate_shell_folder(
             }
             break;
         }
-        let resolved = (|| -> Result<ShellEntry, ShellError> {
+        let resolved = (|| -> Result<Option<ShellEntry>, ShellError> {
             let child = unsafe { Pidl::new(child[0]) }?;
             let shell_item: IShellItem =
                 unsafe { SHCreateItemWithParent(None, desktop, child.as_ptr()) }?;
             let parsing = shell_item_name(&shell_item, SIGDN_DESKTOPABSOLUTEPARSING)?;
-            shell_entry_with_parsing_name(&shell_item, None, Ok(parsing))
+            if let Some(managed) = managed {
+                let path = shell_item_path(&shell_item);
+                let identity = shell_item_identity(Ok(parsing), path.as_deref())?;
+                if !managed.iter().any(|member| member.equivalent_to(&identity)) {
+                    return Ok(None);
+                }
+                let display_name = shell_item_name(&shell_item, SIGDN_NORMALDISPLAY)?;
+                return Ok(Some(shell_entry_with_identity(
+                    &shell_item,
+                    identity,
+                    display_name.to_string_lossy().into_owned(),
+                    path.as_deref(),
+                )));
+            }
+            shell_entry_with_parsing_name(&shell_item, None, Ok(parsing)).map(Some)
         })();
         match resolved {
-            Ok(item) => items.push(item),
+            Ok(Some(item)) => items.push(item),
             Err(error) if complete_source => return Err(error),
-            Err(_) => {}
+            _ => {}
         }
     }
 
@@ -314,7 +343,15 @@ fn shell_entry_with_parsing_name(
         .map(|name| name.to_string_lossy().into_owned())
         .or_else(|error| fallback.map(str::to_owned).ok_or(error))?;
     let path = shell_item_path(item);
-    let mut identity = shell_identity_from_names(parsing_name, || path.clone())?;
+    let identity = shell_item_identity(parsing_name, path.as_deref())?;
+    Ok(shell_entry_with_identity(item, identity, display_name, path.as_deref()))
+}
+
+fn shell_item_identity(
+    parsing_name: Result<OsString, ShellError>,
+    path: Option<&Path>,
+) -> Result<ShellIdentity, ShellError> {
+    let mut identity = shell_identity_from_names(parsing_name, || path.map(Path::to_owned))?;
     if let ShellIdentity::FileSystem {
         path,
         volume_id,
@@ -325,6 +362,15 @@ fn shell_entry_with_parsing_name(
         *volume_id = Some(volume);
         *file_id = Some(file);
     }
+    Ok(identity)
+}
+
+fn shell_entry_with_identity(
+    item: &IShellItem,
+    identity: ShellIdentity,
+    display_name: String,
+    path: Option<&Path>,
+) -> ShellEntry {
     let attribute_mask = SFGAO_FOLDER
         | SFGAO_FILESYSTEM
         | SFGAO_LINK
@@ -333,12 +379,7 @@ fn shell_entry_with_parsing_name(
         | SFGAO_CANDELETE;
     let raw_attributes =
         unsafe { item.GetAttributes(attribute_mask) }.map_or(0, |attributes| attributes);
-    Ok(shell_entry_from_attributes(
-        identity,
-        display_name,
-        path.as_deref(),
-        raw_attributes,
-    ))
+    shell_entry_from_attributes(identity, display_name, path, raw_attributes)
 }
 
 pub(crate) fn shell_item_path(item: &IShellItem) -> Option<PathBuf> {

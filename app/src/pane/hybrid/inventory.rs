@@ -24,9 +24,15 @@ pub(super) fn revision_keys(managed: &[ShellIdentity]) -> Vec<String> {
         .collect()
 }
 
+pub(super) fn managed_source(managed: &[ShellIdentity]) -> Result<Vec<ShellEntry>, String> {
+    luciddesk_shell::enumerate_managed_desktop_source(managed)
+        .inspect_err(|error| diagnostics::failure(Operation::EnumerateSource, error))
+        .map_err(|_| crate::i18n::text("ui-desktop-read-failed").to_owned())
+}
+
 pub(super) fn capture(
     managed: &[ShellIdentity],
-) -> Result<(Inventory, NativeDesktopRevision), String> {
+) -> Result<(Inventory, NativeDesktopRevision, Vec<ShellEntry>), String> {
     capture_with_revision(managed, None)
 }
 
@@ -34,13 +40,13 @@ pub(in crate::pane) fn capture_for_view(
     managed: &[ShellIdentity],
     parent: Option<isize>,
 ) -> Result<Inventory, String> {
-    capture_with_revision(managed, parent).map(|(inventory, _)| inventory)
+    capture_with_revision(managed, parent).map(|(inventory, _, _)| inventory)
 }
 
 fn capture_with_revision(
     managed: &[ShellIdentity],
     parent: Option<isize>,
-) -> Result<(Inventory, NativeDesktopRevision), String> {
+) -> Result<(Inventory, NativeDesktopRevision, Vec<ShellEntry>), String> {
     let native = luciddesk_shell::native_desktop_snapshot()
         .inspect_err(|error| diagnostics::failure(Operation::NativeSnapshot, error))
         .map_err(crate::pane::desktop_ready::desktop_inventory_error)?;
@@ -50,12 +56,8 @@ fn capture_with_revision(
         return Err(error.into());
     }
     let mut items: Vec<_> = native.items.into_iter().map(|(item, _, _)| item).collect();
-    if !managed.is_empty() {
-        let source = luciddesk_shell::enumerate_desktop_source()
-            .inspect_err(|error| diagnostics::failure(Operation::EnumerateSource, error))
-            .map_err(|_| crate::i18n::text("ui-desktop-read-failed"))?;
-        merge_managed(&mut items, source, managed);
-    }
+    let source = managed_source(managed)?;
+    merge_managed(&mut items, &source);
     items.sort_by_cached_key(|item| item.identity.persistent_key());
     let mut seen = std::collections::HashSet::new();
     if !items
@@ -74,23 +76,17 @@ fn capture_with_revision(
             items,
         },
         native.revision,
+        source,
     ))
 }
 
-fn merge_managed(
-    visible: &mut Vec<ShellEntry>,
-    source: Vec<ShellEntry>,
-    managed: &[ShellIdentity],
-) {
+fn merge_managed(visible: &mut Vec<ShellEntry>, source: &[ShellEntry]) {
     for item in source {
-        if managed
+        if !visible
             .iter()
-            .any(|identity| identity.equivalent_to(&item.identity))
-            && !visible
-                .iter()
-                .any(|existing| existing.identity.equivalent_to(&item.identity))
+            .any(|existing| existing.identity.equivalent_to(&item.identity))
         {
-            visible.push(item);
+            visible.push(item.clone());
         }
     }
 }
@@ -152,23 +148,13 @@ mod tests {
         assert!(!same(&capture(original), &capture(shortcut)));
     }
     #[test]
-    fn filtered_members_survive_and_rename_while_deleted_members_do_not() {
-        let old = item("old.lnk", 1);
+    fn managed_source_adds_filtered_members_and_keeps_the_native_entry_for_visible_members() {
         let renamed = item("renamed.lnk", 1);
-        let deleted = item("deleted.lnk", 2);
         let visible = item("visible.lnk", 3);
-        let unrelated = item("desktop.ini", 4);
         let mut combined = vec![visible.clone()];
-        merge_managed(
-            &mut combined,
-            vec![renamed.clone(), visible, unrelated],
-            &[old.identity, deleted.identity],
-        );
-        assert_eq!(combined.len(), 2);
-        assert!(
-            combined
-                .iter()
-                .any(|entry| entry.identity == renamed.identity)
-        );
+        let mut visible_source = visible.clone();
+        visible_source.display_name = "Source label".into();
+        merge_managed(&mut combined, &[renamed.clone(), visible_source]);
+        assert_eq!(combined, [visible, renamed]);
     }
 }
