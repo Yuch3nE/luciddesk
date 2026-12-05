@@ -785,25 +785,30 @@ fn clearing_search_releases_large_result_buffer_and_rejects_stale_pages() {
 }
 
 #[test]
-fn refresh_restores_later_page_selection_and_anchor_atomically() {
+fn refresh_uses_one_bounded_request_and_restores_selection_in_that_range() {
     let mut state = populated_search();
     let (sender, requests) = mpsc::channel();
+    let (responses, receiver) = mpsc::channel();
     state.sender = sender;
-    state.entries = (0..400).map(|i| Entry { path: format!("C:/result-{i}").into(), folder: false }).collect();
-    state.total = 800;
+    state.receiver = receiver;
+    state.entries = (0..1600).map(|i| Entry { path: format!("C:/result-{i}").into(), folder: false }).collect();
+    state.total = 2000;
     state.select(250, false, false);
     state.select(260, false, true);
     let old_scroll = state.scroll;
-    let original = state.entries.clone();
+    let refreshed = state.entries[..everything::MAX_REFRESH_RESULTS as usize].to_vec();
     state.change("x".into());
-    state.due = None;
-    state.accept(state.generation, Ok(Page { total: 800, offset: 0, entries: original[..200].to_vec() }));
+    state.due = Some(Instant::now());
+    state.tick();
+    let request = requests.try_recv().unwrap();
+    assert_eq!(request.offset, 0);
+    assert_eq!(request.limit, everything::MAX_REFRESH_RESULTS);
     assert!(state.replacing && state.busy);
-    assert_eq!(state.entries.len(), 400);
+    assert_eq!(state.entries.len(), 1600);
     assert_eq!(state.scroll, old_scroll);
     assert!(state.selected().is_empty());
-    assert_eq!(requests.try_recv().unwrap().offset, 200);
-    state.accept(state.generation, Ok(Page { total: 800, offset: 200, entries: original[200..].to_vec() }));
+    responses.send((state.generation, Ok(Page { total: 2000, offset: 0, entries: refreshed }))).unwrap();
+    assert!(state.tick());
     assert!(!state.replacing && !state.busy);
     assert_eq!(state.selection, (250..=260).collect());
     assert_eq!(state.focused, Some(260));
@@ -823,11 +828,12 @@ fn refresh_stops_on_shrinking_results_and_discards_cancelled_pages() {
     assert!(!state.replacing);
     assert!(state.selection.is_empty());
     assert!(requests.try_recv().is_err());
-    state.refresh_entries = state.entries.clone();
     let stale = state.generation;
+    state.request(0);
+    let request = requests.try_recv().unwrap();
+    assert!(!request.cancel.is_cancelled());
     state.change("different".into());
-    assert!(state.refresh_entries.is_empty());
-    assert_eq!(state.refresh_limit, 0);
+    assert!(request.cancel.is_cancelled());
     assert!(!state.accept(stale, Ok(Page { total: 0, offset: 200, entries: vec![] })));
 }
 
@@ -938,11 +944,11 @@ fn stalled_ui_bounds_completed_pages_and_closing_releases_the_worker() {
     let (responses, receive) = mpsc::sync_channel(1);
     let (started, observed) = mpsc::channel();
     let worker = std::thread::spawn(move || {
-        run_queries(requests, responses, Default::default(), |query, offset| {
-            started.send(query.to_owned()).unwrap();
+        run_queries(requests, responses, Default::default(), |request| {
+            started.send(request.query.clone()).unwrap();
             Ok(Page {
                 total: 200,
-                offset,
+                offset: request.offset,
                 entries: (0..200)
                     .map(|i| Entry {
                         path: format!("C:/memory/{i}/{}", "x".repeat(4000)).into(),
@@ -956,6 +962,8 @@ fn stalled_ui_bounds_completed_pages_and_closing_releases_the_worker() {
         generation: 1,
         query: "first".into(),
         offset: 0,
+        limit: everything::PAGE_SIZE,
+        cancel: everything::Cancellation::new().unwrap(),
     })
     .unwrap();
     assert_eq!(
@@ -966,6 +974,8 @@ fn stalled_ui_bounds_completed_pages_and_closing_releases_the_worker() {
         generation: 2,
         query: "second".into(),
         offset: 0,
+        limit: everything::PAGE_SIZE,
+        cancel: everything::Cancellation::new().unwrap(),
     })
     .unwrap();
     assert_eq!(
@@ -976,6 +986,8 @@ fn stalled_ui_bounds_completed_pages_and_closing_releases_the_worker() {
         generation: 3,
         query: "third".into(),
         offset: 0,
+        limit: everything::PAGE_SIZE,
+        cancel: everything::Cancellation::new().unwrap(),
     })
     .unwrap();
     // One queued page and one producer page is the bound, irrespective of how

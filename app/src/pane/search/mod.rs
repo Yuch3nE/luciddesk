@@ -199,12 +199,14 @@ struct Request {
     generation: u64,
     query: String,
     offset: u32,
+    limit: u32,
+    cancel: everything::Cancellation,
 }
 fn run_queries(
     requests: mpsc::Receiver<Request>,
     responses: mpsc::SyncSender<(u64, Result<Page, String>)>,
     ready: super::wake::Wake,
-    mut query: impl FnMut(&str, u32) -> Result<Page, String>,
+    mut query: impl FnMut(&Request) -> Result<Page, String>,
 ) {
     let _exit = ready.on_drop();
     let responses = responses;
@@ -212,7 +214,13 @@ fn run_queries(
         for next in requests.try_iter() {
             request = next;
         }
-        let result = query(&request.query, request.offset);
+        if request.cancel.is_cancelled() {
+            continue;
+        }
+        let result = query(&request);
+        if request.cancel.is_cancelled() {
+            continue;
+        }
         if responses.send((request.generation, result)).is_err() {
             break;
         }
@@ -224,6 +232,7 @@ struct Search {
     wake: super::wake::Wake,
     sender: mpsc::Sender<Request>,
     receiver: mpsc::Receiver<(u64, Result<Page, String>)>,
+    active_query: Option<everything::Cancellation>,
     generation: u64,
     query: String,
     due: Option<Instant>,
@@ -238,8 +247,6 @@ struct Search {
     status: Option<String>,
     replacing: bool,
     preserve_selection: bool,
-    refresh_limit: usize,
-    refresh_entries: Vec<Entry>,
     failed: bool,
     hovered: Option<usize>,
     hovered_action: Option<Action>,
@@ -254,11 +261,17 @@ impl Search {
         // The UI may be busy in a Shell menu/modal loop. Keep at most one
         // completed page queued; dropping Search releases a blocked sender.
         let (responses, receiver) = mpsc::sync_channel(1);
-        std::thread::spawn(move || run_queries(requests, responses, ready, everything::query));
+        std::thread::spawn(move || {
+            let mut client = everything::Client::default();
+            run_queries(requests, responses, ready, |request| {
+                client.query(&request.query, request.offset, request.limit, &request.cancel)
+            });
+        });
         Self {
             wake,
             sender,
             receiver,
+            active_query: None,
             generation: 0,
             query: String::new(),
             due: None,
@@ -273,8 +286,6 @@ impl Search {
             status: None,
             replacing: false,
             preserve_selection: false,
-            refresh_limit: 0,
-            refresh_entries: Vec::new(),
             failed: false,
             hovered: None,
             hovered_action: None,
@@ -283,11 +294,10 @@ impl Search {
         }
     }
     fn change(&mut self, value: String) {
+        self.cancel_query();
         self.wake.notify();
         self.generation += 1;
         self.preserve_selection = value.trim() == self.query;
-        self.refresh_limit = if self.preserve_selection { self.entries.len() } else { 0 };
-        self.refresh_entries = Vec::new();
         self.query = value.trim().into();
         if !self.preserve_selection || self.query.is_empty() {
             self.selection.clear();
@@ -308,13 +318,32 @@ impl Search {
             .busy
             .then(|| Instant::now() + Duration::from_millis(250));
     }
+    fn cancel_query(&mut self) {
+        if let Some(cancel) = self.active_query.take() {
+            cancel.cancel();
+        }
+    }
     fn request(&mut self, offset: u32) {
+        let cancel = match everything::Cancellation::new() {
+            Ok(cancel) => cancel,
+            Err(error) => {
+                self.accept(self.generation, Err(error.to_string()));
+                return;
+            }
+        };
+        let limit = if offset == 0 && self.preserve_selection {
+            self.entries.len().clamp(everything::PAGE_SIZE as usize, everything::MAX_REFRESH_RESULTS as usize) as u32
+        } else {
+            everything::PAGE_SIZE
+        };
         if self
             .sender
             .send(Request {
                 generation: self.generation,
                 query: self.query.clone(),
                 offset,
+                limit,
+                cancel: cancel.clone(),
             })
             .is_err()
         {
@@ -323,6 +352,7 @@ impl Search {
                 Err(crate::i18n::text("ui-search-thread-stopped-reopen-the-panel").into()),
             );
         } else {
+            self.active_query = Some(cancel);
             self.busy = true;
         }
     }
@@ -330,22 +360,10 @@ impl Search {
         if generation != self.generation || self.query.is_empty() {
             return false;
         }
+        self.active_query = None;
         self.busy = false;
         match result {
-            Ok(mut page) => {
-                // Refresh the already loaded range before replacing the visible snapshot.
-                // Bound this work by the previous result count, never the entire index.
-                if self.replacing && self.refresh_limit > 0 {
-                    let progress = !page.entries.is_empty();
-                    self.refresh_entries.append(&mut page.entries);
-                    if progress && self.refresh_entries.len() < self.refresh_limit.min(page.total as usize) {
-                        self.request(self.refresh_entries.len() as u32);
-                        return true;
-                    }
-                    page.offset = 0;
-                    page.entries = std::mem::take(&mut self.refresh_entries);
-                    self.refresh_limit = 0;
-                }
+            Ok(page) => {
                 self.total = page.total;
                 if page.offset == 0 {
                     let selected: BTreeSet<_> = if self.preserve_selection {
@@ -397,8 +415,6 @@ impl Search {
             }
             Err(error) => {
                 crate::error_report::log("search.query", &error);
-                self.refresh_entries = Vec::new();
-                self.refresh_limit = 0;
                 self.failed = true;
                 if self.replacing {
                     self.entries = Vec::new();
@@ -532,6 +548,12 @@ impl Search {
         } else {
             crate::i18n::format("ui-results-selected", &[("arg0", format!("{}", self.total)), ("arg1", format!("{}", self.selection.len()))])
         }
+    }
+}
+
+impl Drop for Search {
+    fn drop(&mut self) {
+        self.cancel_query();
     }
 }
 fn client_width(hwnd: HWND) -> f32 {
@@ -1041,6 +1063,7 @@ pub(super) fn create(
                 WM_DESTROY => {
                     control::remove(hwnd);
                     tooltip = None;
+                    state.cancel_query();
                     state.wake.unbind();
                     unsafe {
                         KillTimer(hwnd, POLL);

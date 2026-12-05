@@ -339,7 +339,7 @@ $retryArgs = [string[]]$result.data.recovery.retry_args
 | `folder.back` | `pane_id` | 返回上一目录，没有历史时不操作 |
 | `folder.home` | `pane_id` | 回到映射根目录并清空导航历史 |
 | `search.query` | `pane_id`, `query` | 设置输入；空字符串清空结果，同值不重发查询 |
-| `search.refresh` | `pane_id` | 刷新当前查询并推进查询代次 |
+| `search.refresh` | `pane_id` | 刷新当前查询并推进查询代次，一次重新加载至多 400 条。其余结果可通过 `search.more` 继续加载 |
 | `search.more` | `pane_id` | 加载下一页；忙碌时报告失败，没有更多时不操作 |
 
 `search get --id ID --json` 返回 `query`、`generation`、`busy`、`failed`、`replacing`、`total`、`loaded_count`、`has_more` 和已加载 `entries`。执行成功只说明输入/分页请求已经处理，不能据此认定异步查询完成。以返回的代次查询，等待 `busy:false`，再检查 `failed`；加载替换期间旧结果仍可能存在。Everything 必须可用，关闭的搜索面板需先通过设置启用。查询最长 32767 UTF-16 单元，不接受 NUL。
