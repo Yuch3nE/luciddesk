@@ -337,13 +337,9 @@ impl GroupModel {
 
     pub(super) fn grid(&self, width: f32, height: f32) -> layout::Grid {
         if self.is_list() {
-            let mut grid = layout::Grid::list(width, height);
-            if self.folder.is_none() {
-                grid.content_top = layout::HEADER + layout::PADDING;
-                grid.visible_rows = ((height - grid.content_top - layout::PADDING)
-                    / layout::LIST_ROW).floor().max(1.0) as usize;
-            }
-            return grid;
+            let top = layout::HEADER
+                + if self.folder.is_some() { layout::LIST_HEADER } else { layout::PADDING };
+            return layout::Grid::list(width, height, top);
         }
         let height = height - self.horizontal_inset(width);
         let mut grid = self.icon_grid(width, height);
@@ -387,7 +383,7 @@ impl GroupModel {
                     grid.content_top + (p.row as f32 - self.scroll as f32) * grid.cell_height);
             }
         }
-        grid.cell(index, self.scroll)
+        grid.cell(index, self.scroll, self.items.len())
     }
     pub(super) fn content_rows(&self, grid: layout::Grid) -> usize {
         if self.free_layout && !self.is_list() { return (self.free_height() / grid.cell_height).ceil() as usize; }

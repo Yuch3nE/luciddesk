@@ -542,9 +542,10 @@ impl Renderer {
         // pre-upload hidden icons; cap the spare cache even for overlapping items
         // in free layouts, while never evicting a currently visible texture.
         const MAX_BUFFERED_IMAGES: usize = 64;
-        for index in model.visible_indices(grid, HEADER, height_dip) {
+        let visible_top = if list { grid.content_top } else { HEADER };
+        for index in model.visible_indices(grid, visible_top, height_dip) {
             let (x, y) = model.cell(grid, index);
-            if (!list || y >= grid.content_top) && y + grid.cell_height > HEADER && y < height_dip
+            if y + grid.cell_height > visible_top && y < height_dip
                 && x + grid.cell_width > 6.0 && x < width_dip - 6.0
             {
                 self.visible_items.push((index, x, y));
@@ -1137,12 +1138,12 @@ impl Renderer {
                         )
                     });
                     let list = model.is_list();
-                    let list_scrollbar = list && super::scrollbar::Bar::for_grid(model, grid, w, h).is_some();
                     let list_icon_inset = if model.folder.is_some() {
                         super::layout::FOLDER_LIST_ICON_INSET
                     } else {
                         5.0
                     };
+                    let list_scrollbar = list && super::scrollbar::Bar::for_grid(model, grid, w, h).is_some();
                     let size_right_inset = if list_scrollbar { 16.0 } else { 8.0 };
                     let columns = model.list_columns(grid.cell_width);
                     let list_meta = if list && model.folder.is_some() {
@@ -1319,6 +1320,11 @@ impl Renderer {
                             ),
                             &*list_divider,
                         );
+                    }
+                    if list {
+                        target.push_clip(&Rect::from_xywh(
+                            0.0, grid.content_top, w, (h - grid.content_top - 6.0).max(0.0),
+                        ));
                     }
                     for &(index, x, y) in &self.visible_items {
                         let item = &model.items[index];
@@ -1559,6 +1565,9 @@ impl Renderer {
                         }
                         target.clipped_layout_with_size(&label.layout, label_x, label_y, label.clip_size, item_text);
                         continue;
+                    }
+                    if list {
+                        target.pop_clip();
                     }
                     if model.items.is_empty() {
                         let text = if let Some(status) = &model.folder_status {

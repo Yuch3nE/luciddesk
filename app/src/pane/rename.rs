@@ -174,6 +174,18 @@ fn show_editor(
             return Ok(());
         }
         let dpi = GetDpiForWindow(owner).max(96);
+        if title_commit.is_none() {
+            let mut pane = model.borrow_mut();
+            if pane.is_list() && let Some(index) = pane.items.iter().position(|item| &item.identity == identity) {
+                let grid = super::window::grid(owner, &pane);
+                let (_, y) = pane.cell(grid, index);
+                // The owned editor is outside the pane's clip. Scroll a
+                // partially visible first row down before placing the editor.
+                if y < grid.content_top && y + grid.cell_height > grid.content_top {
+                    pane.ensure_visible(grid, index, dpi as f32 / 96.0);
+                }
+            }
+        }
         let mut logical_font = LOGFONTW::default();
         if SystemParametersInfoForDpi(
             SPI_GETICONTITLELOGFONT,

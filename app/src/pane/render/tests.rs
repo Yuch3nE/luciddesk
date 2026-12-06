@@ -181,6 +181,33 @@ fn list_view_columns_render_and_share_scrolled_hit_geometry() {
     }
 }
 #[test]
+fn folder_list_scroll_end_fills_the_viewport_and_clips_the_partial_row_below_the_header() {
+    let _sta = crate::pane::test_support::apartment();
+    let mut model = sample_model();
+    model.folder = Some(r"C:\Documents".into());
+    model.list_view = true;
+    model.items = vec![model.items[0].clone(); 12];
+    let mut renderer = Renderer::new().unwrap();
+    for scale in [1.0, 1.25, 1.5, 2.0] {
+        let width = (420.0 * scale) as u32;
+        let height = (236.0 * scale) as u32;
+        let grid = model.grid(420.0, 236.0);
+        model.scroll = 0;
+        let start = renderer.pixels(width, height, scale, &model).unwrap();
+        model.scroll = grid.max_scroll(model.items.len());
+        let end = renderer.pixels(width, height, scale, &model).unwrap();
+        let header_bytes = ((grid.content_top * scale) as u32 * width * 4) as usize;
+        assert_eq!(&start[..header_bytes], &end[..header_bytes]);
+        let &(first, _, first_top) = renderer.visible_items.first().unwrap();
+        assert_eq!(first, model.scroll - 1);
+        assert!(first_top < grid.content_top && first_top + grid.cell_height > grid.content_top);
+        let &(last, _, last_top) = renderer.visible_items.last().unwrap();
+        assert_eq!(last, model.items.len() - 1);
+        assert_eq!(last_top + grid.cell_height, 236.0 - super::super::layout::PADDING);
+    }
+}
+
+#[test]
 fn desktop_list_renders_full_width_names_and_row_drag_preview() {
     let _sta = crate::pane::test_support::apartment();
     let mut model = sample_model();
@@ -309,35 +336,6 @@ fn canvas_flyout_retains_transparency_and_hover_after_resize() {
         }
     }
 }
-use crate::pane::{Item, assets::Pixels};
-use luciddesk_core::ShellIdentity;
-use std::sync::Arc;
-
-#[test]
-fn tab_strip_renders_at_supported_dpi_and_widths() {
-    let _sta = crate::pane::test_support::apartment();
-    let mut model = sample_model();
-    model.tabs = ["工作", "项目资料", "下载与归档"].into_iter().enumerate()
-        .map(|(at, title)| (luciddesk_core::PanelId::new(at as u64 + 1), title.into())).collect();
-    model.active_tab = luciddesk_core::PanelId::new(2);
-    let mut renderer = Renderer::new().unwrap();
-    for scale in [1.0, 1.5, 2.0] {
-        for width in [260, 420, 800] {
-            for dark in [false, true] {
-                model.dark = dark;
-                let w = (width as f32 * scale) as u32;
-                let h = (300.0 * scale) as u32;
-                let pixels = renderer.pixels(w, h, scale, &model).unwrap();
-                assert_eq!(pixels.len(), (w * h * 4) as usize);
-                if let Some((id, _)) = super::super::tabs::strip(&model, width as f32).into_iter().find(|(id, _)| *id != model.active_tab) {
-                    let mut hovered = model.clone();
-                    hovered.hovered_tab = Some(id);
-                    let hover_pixels = renderer.pixels(w, h, scale, &hovered).unwrap();
-                    assert_ne!(pixels, hover_pixels);
-                    let body = ((HEADER * scale).ceil() as u32 * w * 4) as usize;
-                    assert_eq!(&pixels[body..], &hover_pixels[body..], "tab hover must not change the material or pane body");
-                }
-                let mut title_changed = model.clone();
 #[test]
 fn flyout_close_icon_uses_a_smaller_optical_size() {
     use crate::pane::menu;
@@ -372,6 +370,35 @@ fn flyout_close_icon_uses_a_smaller_optical_size() {
     }
 }
 
+use crate::pane::{Item, assets::Pixels};
+use luciddesk_core::ShellIdentity;
+use std::sync::Arc;
+
+#[test]
+fn tab_strip_renders_at_supported_dpi_and_widths() {
+    let _sta = crate::pane::test_support::apartment();
+    let mut model = sample_model();
+    model.tabs = ["工作", "项目资料", "下载与归档"].into_iter().enumerate()
+        .map(|(at, title)| (luciddesk_core::PanelId::new(at as u64 + 1), title.into())).collect();
+    model.active_tab = luciddesk_core::PanelId::new(2);
+    let mut renderer = Renderer::new().unwrap();
+    for scale in [1.0, 1.5, 2.0] {
+        for width in [260, 420, 800] {
+            for dark in [false, true] {
+                model.dark = dark;
+                let w = (width as f32 * scale) as u32;
+                let h = (300.0 * scale) as u32;
+                let pixels = renderer.pixels(w, h, scale, &model).unwrap();
+                assert_eq!(pixels.len(), (w * h * 4) as usize);
+                if let Some((id, _)) = super::super::tabs::strip(&model, width as f32).into_iter().find(|(id, _)| *id != model.active_tab) {
+                    let mut hovered = model.clone();
+                    hovered.hovered_tab = Some(id);
+                    let hover_pixels = renderer.pixels(w, h, scale, &hovered).unwrap();
+                    assert_ne!(pixels, hover_pixels);
+                    let body = ((HEADER * scale).ceil() as u32 * w * 4) as usize;
+                    assert_eq!(&pixels[body..], &hover_pixels[body..], "tab hover must not change the material or pane body");
+                }
+                let mut title_changed = model.clone();
                 title_changed.title = "这个旧标题不应绘制".into();
                 assert_eq!(pixels, renderer.pixels(w, h, scale, &title_changed).unwrap());
                 let mut blank = model.clone();
@@ -556,7 +583,7 @@ fn item_hit_stops_at_visible_highlight_across_dpi_and_scroll() {
             for text in ["Termius", "A longer name that wraps onto two lines"] {
                 model.items[scroll].label = text.into();
                 let grid = model.grid(112.0, 250.0);
-                let (x, y) = grid.cell(scroll, scroll);
+                let (x, y) = model.cell(grid, scroll);
                 let label = super::super::label::raster(
                     text,
                     (grid.cell_width * scale).round() as u32,
@@ -1072,7 +1099,7 @@ fn gpu_frames_preserve_colors_alpha_and_cached_images_across_resize() {
             assert_eq!(gpu.images.len(), 1);
             let pixels = surface.readback().unwrap();
             let grid = model.grid(width as f32, height as f32);
-            let (x, y) = grid.cell(0, 0);
+            let (x, y) = model.cell(grid, 0);
             let at =
                 (((y + 20.0) as u32 * width + (x + grid.cell_width / 2.0) as u32) * 4) as usize;
             assert_eq!(&pixels[at..at + 4], &[80, 100, 200, 255]);
@@ -1098,7 +1125,7 @@ fn gpu_frames_preserve_colors_alpha_and_cached_images_across_resize() {
             gpu.paint(&target, 400, 240, 1.0, &updated).unwrap();
             let pixels = surface.readback().unwrap();
             let grid = updated.grid(400.0, 240.0);
-            let (x, y) = grid.cell(0, 0);
+            let (x, y) = updated.cell(grid, 0);
             let at =
                 (((y + 20.0) as u32 * 400 + (x + grid.cell_width / 2.0) as u32) * 4) as usize;
             assert_eq!(&pixels[at..at + 4], &color);

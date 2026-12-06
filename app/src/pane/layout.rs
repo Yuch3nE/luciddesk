@@ -12,6 +12,7 @@ pub struct Grid {
     pub icon_only: bool,
     pub visible_rows: usize,
     pub scroll_limit: Option<usize>,
+    list_end_offset: f32,
 }
 
 pub const DESKTOP_ICON_SIZE: f32 = 48.0;
@@ -21,8 +22,8 @@ pub const HEADER_INSET: f32 = 6.0;
 pub const LIST_HEADER: f32 = 28.0;
 pub const LIST_ROW: f32 = 32.0;
 pub const LIST_CELL_WIDTH: f32 = 396.0;
-
 pub(super) const FOLDER_LIST_ICON_INSET: f32 = 1.0;
+
 /// Relative boundaries for name, type, modified date, size, and the right edge.
 pub fn list_columns(width: f32) -> [f32; 5] {
     let icon = 26.0_f32.min(width * 0.2);
@@ -105,8 +106,9 @@ impl Grid {
         } else { 2.0 }
     }
 
-    pub fn list(width: f32, height: f32) -> Self {
-        let top = HEADER + LIST_HEADER;
+    pub fn list(width: f32, height: f32, top: f32) -> Self {
+        let available = (height - top - PADDING).max(0.0);
+        let visible_rows = (available / LIST_ROW).floor().max(1.0) as usize;
         Self {
             viewport_width: width,
             horizontal_limit: 0.0,
@@ -117,8 +119,9 @@ impl Grid {
             icon_size: 20.0,
             text_scale: 1.0,
             icon_only: false,
-            visible_rows: ((height - top - PADDING) / LIST_ROW).floor().max(1.0) as usize,
+            visible_rows,
             scroll_limit: None,
+            list_end_offset: (available - visible_rows as f32 * LIST_ROW).max(0.0),
         }
     }
     pub fn system(width: f32, height: f32, icon_size: f32, spacing: (f32, f32)) -> Self {
@@ -129,6 +132,7 @@ impl Grid {
             horizontal_limit: 0.0,
             content_top: HEADER + PADDING,
             scroll_limit: None,
+            list_end_offset: 0.0,
             columns: ((width - PADDING * 2.0) / cell_width).floor().max(1.0) as usize,
             cell_width,
             cell_height,
@@ -140,11 +144,21 @@ impl Grid {
                 .max(1.0) as usize,
         }
     }
+    fn row_origin(self, scroll: usize, count: usize) -> f32 {
+        // At the end, expose part of the preceding row instead of leaving
+        // the unused fraction of the viewport below the last item.
+        if self.list_end_offset > 0.0 && scroll != 0 && scroll == self.max_scroll(count) {
+            self.content_top + self.list_end_offset
+        } else {
+            self.content_top
+        }
+    }
+
     #[allow(clippy::cast_precision_loss)]
-    pub fn cell(self, index: usize, scroll: usize) -> (f32, f32) {
+    pub fn cell(self, index: usize, scroll: usize, count: usize) -> (f32, f32) {
         (
             PADDING + (index % self.columns) as f32 * self.cell_width,
-            self.content_top + ((index / self.columns) as f32 - scroll as f32) * self.cell_height,
+            self.row_origin(scroll, count) + ((index / self.columns) as f32 - scroll as f32) * self.cell_height,
         )
     }
 
@@ -157,15 +171,21 @@ impl Grid {
         if column >= self.columns {
             return None;
         }
-        let row = ((y - self.content_top) / self.cell_height).floor() as usize + scroll;
+        let origin = self.row_origin(scroll, count);
+        let row = if y < origin {
+            scroll.checked_sub(1)?
+        } else {
+            ((y - origin) / self.cell_height).floor() as usize + scroll
+        };
         let index = row * self.columns + column;
         (index < count).then_some(index)
     }
 
     /// Candidate cells intersecting a vertical viewport; callers retain exact clipping.
     pub fn visible_indices(self, scroll: usize, top: f32, bottom: f32, count: usize) -> std::ops::Range<usize> {
-        let first = ((top - self.content_top) / self.cell_height + scroll as f32).floor().max(0.0) as usize;
-        let end = ((bottom - self.content_top) / self.cell_height + scroll as f32).ceil().max(0.0) as usize;
+        let origin = self.row_origin(scroll, count);
+        let first = ((top - origin) / self.cell_height + scroll as f32).floor().max(0.0) as usize;
+        let end = ((bottom - origin) / self.cell_height + scroll as f32).ceil().max(0.0) as usize;
         let start = first.saturating_mul(self.columns).min(count);
         start..end.saturating_mul(self.columns).min(count).max(start)
     }
@@ -206,11 +226,31 @@ mod tests {
         let narrow = Grid::system(290.0, 260.0, 48.0, (88.0, 96.0));
         assert_eq!(wide.columns, 5);
         assert_eq!(narrow.columns, 3);
-        let (x, y) = narrow.cell(7, 1);
+        let (x, y) = narrow.cell(7, 1, 12);
         assert_eq!(narrow.hit(x + 20.0, y + 20.0, 1, 12), Some(7));
         assert_eq!(narrow.hit(20.0, 20.0, 0, 12), None);
         assert_eq!(narrow.hit(280.0, 60.0, 0, 12), None);
         assert_eq!(narrow.max_scroll(12), 2);
+    }
+
+    #[test]
+    fn list_scroll_end_uses_partial_row_space_above_the_last_row() {
+        let top = HEADER + LIST_HEADER;
+        let count = 11;
+        for height in [208.0, 214.0, 236.0] {
+            let grid = Grid::list(420.0, height, top);
+            let end = grid.max_scroll(count);
+            let last_bottom = grid.cell(count - 1, end, count).1 + LIST_ROW;
+            assert_eq!(last_bottom, height - PADDING);
+            assert_eq!(grid.hit(20.0, last_bottom - 1.0, end, count), Some(count - 1));
+            assert_eq!(grid.hit(20.0, last_bottom, end, count), None);
+            assert_eq!(grid.hit(20.0, top - 1.0, end, count), None);
+            let first = if height == 208.0 { end } else { end - 1 };
+            assert_eq!(grid.hit(20.0, top, end, count), Some(first));
+            assert_eq!(grid.visible_indices(end, top, last_bottom, count), first..count);
+            assert_eq!(grid.cell(end - 1, end - 1, count).1, top);
+            assert_eq!(grid.cell(0, grid.max_scroll(3), 3).1, top);
+        }
     }
 
     #[test]
