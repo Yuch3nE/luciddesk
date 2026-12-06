@@ -1138,6 +1138,11 @@ impl Renderer {
                     });
                     let list = model.is_list();
                     let list_scrollbar = list && super::scrollbar::Bar::for_grid(model, grid, w, h).is_some();
+                    let list_icon_inset = if model.folder.is_some() {
+                        super::layout::FOLDER_LIST_ICON_INSET
+                    } else {
+                        5.0
+                    };
                     let size_right_inset = if list_scrollbar { 16.0 } else { 8.0 };
                     let columns = model.list_columns(grid.cell_width);
                     let list_meta = if list && model.folder.is_some() {
@@ -1413,7 +1418,7 @@ impl Renderer {
                         if let Some((bitmap, size)) = bitmap {
                             let (iw, ih) = (size.0 as f32 / scale, size.1 as f32 / scale);
                             let left = ((if list {
-                                x + 5.0
+                                x + list_icon_inset
                             } else {
                                 x + (grid.cell_width - iw) / 2.0
                             }) * scale)
@@ -1433,7 +1438,7 @@ impl Renderer {
                             );
                         } else if !item.details.defer_placeholder {
                             let left = if list {
-                                x + 5.0
+                                x + list_icon_inset
                             } else {
                                 x + (grid.cell_width - grid.icon_size) / 2.0
                             };

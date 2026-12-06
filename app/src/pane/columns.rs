@@ -115,7 +115,7 @@ mod tests {
                 assert!((resized[divider] - bounds[divider] - 10.0).abs() < 0.001);
             }
         }
-        assert_eq!(visible_bounds(600.0, Some(proportions), 0), [30.0, 600.0, 600.0, 600.0, 600.0]);
+        assert_eq!(visible_bounds(600.0, Some(proportions), 0), [26.0, 600.0, 600.0, 600.0, 600.0]);
     }
     #[test]
     fn resizing_changes_only_neighbors_and_survives_resizing_and_persistence() {

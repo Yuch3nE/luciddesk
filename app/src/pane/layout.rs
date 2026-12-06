@@ -22,9 +22,10 @@ pub const LIST_HEADER: f32 = 28.0;
 pub const LIST_ROW: f32 = 32.0;
 pub const LIST_CELL_WIDTH: f32 = 396.0;
 
+pub(super) const FOLDER_LIST_ICON_INSET: f32 = 1.0;
 /// Relative boundaries for name, type, modified date, size, and the right edge.
 pub fn list_columns(width: f32) -> [f32; 5] {
-    let icon = 30.0_f32.min(width * 0.2);
+    let icon = 26.0_f32.min(width * 0.2);
     let content = (width - icon).max(0.0);
     let modified = (content * 0.33).clamp(90.0, 150.0).min(content * 0.34);
     let kind = (content * 0.20).clamp(60.0, 120.0).min(content * 0.22);

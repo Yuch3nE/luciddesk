@@ -200,7 +200,9 @@ fn desktop_list_renders_full_width_names_and_row_drag_preview() {
         let empty = renderer.pixels((480.0 * scale) as u32, (300.0 * scale) as u32, scale, &blank).unwrap();
         assert_ne!(pixels, empty);
         let icon = assets::Pixels { width: 1, height: 1, data: vec![255; 4] };
-        let preview = super::super::drag_drop::image::list_item_pixels(&icon, &model.items[0].label, grid, scale).unwrap();
+        let preview = super::super::drag_drop::image::list_item_pixels(
+            &icon, &model.items[0].label, grid, scale, 4.0, model.list_columns(grid.cell_width)[0],
+        ).unwrap();
         assert_eq!(preview.height, (grid.cell_height * scale).round() as u32);
         assert!(preview.data.chunks_exact(4).any(|p| p[3] > 0));
     }
@@ -485,7 +487,7 @@ fn folder_hidden_items_have_fainter_icons_placeholders_and_names() {
         let (icon_x, icon_y, text_x, text_y) = if list {
             let columns = super::super::layout::list_columns(grid.cell_width);
             (
-                x + 5.0,
+                x + super::super::layout::FOLDER_LIST_ICON_INSET,
                 y + (grid.cell_height - grid.icon_size) / 2.0,
                 x + columns[0],
                 y,

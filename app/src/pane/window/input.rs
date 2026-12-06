@@ -205,21 +205,26 @@ pub(super) fn drag_preview(
         height: 1,
         data: vec![0; 4],
     };
+    let list_offsets = m.is_list().then(|| {
+        let icon_left = if m.folder.is_some() {
+            crate::pane::layout::FOLDER_LIST_ICON_INSET
+        } else {
+            4.0
+        };
+        (icon_left, m.list_columns(grid.cell_width)[0])
+    });
     let cells = selected
         .into_iter()
         .filter_map(|index| {
             let item = m.items.get(index)?;
-            let render = if m.is_list() {
-                crate::pane::drag_drop::image::list_item_pixels
+            let image = item.image.as_deref().unwrap_or(&placeholder);
+            let pixels = if let Some((icon_left, name_left)) = list_offsets {
+                crate::pane::drag_drop::image::list_item_pixels(
+                    image, &item.label, grid, s, icon_left, name_left,
+                )
             } else {
-                crate::pane::drag_drop::image::item_pixels
-            };
-            let pixels = render(
-                item.image.as_deref().unwrap_or(&placeholder),
-                &item.label,
-                grid,
-                s,
-            )?;
+                crate::pane::drag_drop::image::item_pixels(image, &item.label, grid, s)
+            }?;
             let (x, y) = m.cell(grid, index);
             Some((
                 pixels,
