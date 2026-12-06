@@ -276,8 +276,7 @@ pub(super) fn apply(
 
 pub(in crate::pane) fn drop_from_ole(
     state: &mut PaneApp,
-    target: PanelId,
-    hwnd: windows_sys::Win32::Foundation::HWND,
+    target: Option<(PanelId, windows_sys::Win32::Foundation::HWND)>,
     drag: &drag_drop::PaneDrag,
     point: POINT,
 ) -> Result<(), String> {
@@ -291,8 +290,12 @@ pub(in crate::pane) fn drop_from_ole(
     if indices.len() != drag.items.len() || !indices.contains(&index) {
         return Ok(());
     }
-    let location = DropLocation { point, offset: drag.offset, window: hwnd, pane: Some(target) };
-    drop_items(state, drag.source, &source, index, &indices, location)
+    if let Some((target, hwnd)) = target {
+        let location = DropLocation { point, offset: drag.offset, window: hwnd, pane: Some(target) };
+        drop_items(state, drag.source, &source, index, &indices, location)
+    } else {
+        hybrid::release(state, drag.source, index, &indices, point)
+    }
 }
 
 struct DropLocation {

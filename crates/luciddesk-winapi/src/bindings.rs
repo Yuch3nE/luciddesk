@@ -51302,6 +51302,12 @@ pub mod Windows {
                 pub Lo32: u32,
                 pub Mid32: u32,
             }
+            pub const DRAGDROP_S_CANCEL: windows_core::HRESULT =
+                windows_core::HRESULT(0x40101_u32 as _);
+            pub const DRAGDROP_S_DROP: windows_core::HRESULT =
+                windows_core::HRESULT(0x40100_u32 as _);
+            pub const DRAGDROP_S_USEDEFAULTCURSORS: windows_core::HRESULT =
+                windows_core::HRESULT(0x40102_u32 as _);
             pub type DUPLICATE_HANDLE_OPTIONS = u32;
             pub const DUPLICATE_SAME_ACCESS: DUPLICATE_HANDLE_OPTIONS = 2;
             pub const ERROR_ACCESS_DENIED: WIN32_ERROR = 5;
@@ -70015,12 +70021,102 @@ pub mod Windows {
                     0x00000121_0000_0000_c000_000000000046
                 );
                 windows_core::imp::interface_hierarchy!(IDropSource, windows_core::IUnknown);
+                impl IDropSource {
+                    pub unsafe fn QueryContinueDrag(
+                        &self,
+                        fescapepressed: bool,
+                        grfkeystate: super::super::MODIFIERKEYS_FLAGS,
+                    ) -> windows_core::HRESULT {
+                        unsafe {
+                            (windows_core::Interface::vtable(self).QueryContinueDrag)(
+                                windows_core::Interface::as_raw(self),
+                                fescapepressed.into(),
+                                grfkeystate,
+                            )
+                        }
+                    }
+                    pub unsafe fn GiveFeedback(
+                        &self,
+                        dweffect: DROPEFFECT,
+                    ) -> windows_core::HRESULT {
+                        unsafe {
+                            (windows_core::Interface::vtable(self).GiveFeedback)(
+                                windows_core::Interface::as_raw(self),
+                                dweffect,
+                            )
+                        }
+                    }
+                }
                 #[repr(C)]
                 pub struct IDropSource_Vtbl {
                     pub base__: windows_core::IUnknown_Vtbl,
-                    QueryContinueDrag: usize,
-                    GiveFeedback: usize,
+                    pub QueryContinueDrag: unsafe extern "system" fn(
+                        *mut core::ffi::c_void,
+                        windows_core::BOOL,
+                        super::super::MODIFIERKEYS_FLAGS,
+                    )
+                        -> windows_core::HRESULT,
+                    pub GiveFeedback: unsafe extern "system" fn(
+                        *mut core::ffi::c_void,
+                        DROPEFFECT,
+                    )
+                        -> windows_core::HRESULT,
                 }
+                pub trait IDropSource_Impl: windows_core::IUnknownImpl {
+                    fn QueryContinueDrag(
+                        &self,
+                        fescapepressed: windows_core::BOOL,
+                        grfkeystate: super::super::MODIFIERKEYS_FLAGS,
+                    ) -> windows_core::HRESULT;
+                    fn GiveFeedback(&self, dweffect: DROPEFFECT) -> windows_core::HRESULT;
+                }
+                impl IDropSource_Vtbl {
+                    pub const fn new<Identity: IDropSource_Impl, const OFFSET: isize>() -> Self {
+                        unsafe extern "system" fn QueryContinueDrag<
+                            Identity: IDropSource_Impl,
+                            const OFFSET: isize,
+                        >(
+                            this: *mut core::ffi::c_void,
+                            fescapepressed: windows_core::BOOL,
+                            grfkeystate: super::super::MODIFIERKEYS_FLAGS,
+                        ) -> windows_core::HRESULT {
+                            unsafe {
+                                let this: &Identity = &*((this as *const *const ()).offset(OFFSET)
+                                    as *const Identity);
+                                IDropSource_Impl::QueryContinueDrag(
+                                    this,
+                                    core::mem::transmute_copy(&fescapepressed),
+                                    core::mem::transmute_copy(&grfkeystate),
+                                )
+                            }
+                        }
+                        unsafe extern "system" fn GiveFeedback<
+                            Identity: IDropSource_Impl,
+                            const OFFSET: isize,
+                        >(
+                            this: *mut core::ffi::c_void,
+                            dweffect: DROPEFFECT,
+                        ) -> windows_core::HRESULT {
+                            unsafe {
+                                let this: &Identity = &*((this as *const *const ()).offset(OFFSET)
+                                    as *const Identity);
+                                IDropSource_Impl::GiveFeedback(
+                                    this,
+                                    core::mem::transmute_copy(&dweffect),
+                                )
+                            }
+                        }
+                        Self {
+                            base__: windows_core::IUnknown_Vtbl::new::<Identity, OFFSET>(),
+                            QueryContinueDrag: QueryContinueDrag::<Identity, OFFSET>,
+                            GiveFeedback: GiveFeedback::<Identity, OFFSET>,
+                        }
+                    }
+                    pub fn matches(iid: &windows_core::GUID) -> bool {
+                        iid == &<IDropSource as windows_core::Interface>::IID
+                    }
+                }
+                impl windows_core::RuntimeName for IDropSource {}
                 windows_core::imp::define_interface!(
                     IDropTarget,
                     IDropTarget_Vtbl,

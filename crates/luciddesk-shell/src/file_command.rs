@@ -165,6 +165,18 @@ impl FileDrag {
     /// # Errors
     /// Returns an error if the Shell cannot run the drag.
     pub fn run(&self, owner: HWND, image: Option<&crate::FileDragImage>) -> Result<()> {
+        self.run_with_source(owner, image, None)
+    }
+
+    /// Runs the Shell file drag with an optional caller-provided drop source.
+    /// # Errors
+    /// Returns an error if the Shell cannot run the drag.
+    pub fn run_with_source(
+        &self,
+        owner: HWND,
+        image: Option<&crate::FileDragImage>,
+        source: Option<&windows::Win32::System::Ole::IDropSource>,
+    ) -> Result<()> {
         use windows::Win32::System::Ole::*;
         // A preview failure must not prevent the underlying file operation.
         let _image_helper = image.and_then(|image| image.initialize(self.data()).ok());
@@ -172,7 +184,7 @@ impl FileDrag {
             SHDoDragDrop(
                 Some(owner),
                 self.data(),
-                None,
+                source,
                 DROPEFFECT_COPY | DROPEFFECT_MOVE | DROPEFFECT_LINK,
             )?;
         }

@@ -40,6 +40,7 @@ fn main() {
             "Windows.Graphics.Effects.IGraphicsEffect",
             "Windows.Graphics.Effects.IGraphicsEffectSource",
             "Windows.Win32.System.Com.IServiceProvider",
+            "Windows.Win32.System.Ole.IDropSource",
             "Windows.Win32.System.Ole.IDropTarget",
             "Windows.Win32.System.Ole.IObjectWithSite",
             "Windows.Win32.System.WinRT.Graphics.Direct2D.IGraphicsEffectD2D1Interop",
@@ -57,6 +58,7 @@ fn main() {
     prepend_generated_header(&mut generated);
     restore_win32_type_paths(&mut generated, &imports);
     adapt_context_menu(&mut generated);
+    preserve_drop_source_results(&mut generated);
     adapt_filter_strings(&mut generated);
     alias_d2d_layout(
         &mut generated,
@@ -118,6 +120,17 @@ fn restore_win32_type_paths(generated: &mut String, imports: &str) {
     }
     assert!(generated.contains(module));
     *generated = generated.replacen(module, &header, 1);
+}
+
+fn preserve_drop_source_results(generated: &mut String) {
+    // OLE distinguishes successful HRESULTs such as DRAGDROP_S_CANCEL from S_OK.
+    let start = generated.find("pub trait IDropSource_Impl").unwrap();
+    let end = generated.find("impl windows_core::RuntimeName for IDropSource {}").unwrap();
+    let implementation = &generated[start..end];
+    let adapted = implementation
+        .replace("-> windows_core::Result<()>;", "-> windows_core::HRESULT;")
+        .replace("\n                                .into()", "");
+    generated.replace_range(start..end, &adapted);
 }
 
 fn restore_raw_input_pointers(generated: &mut String) {

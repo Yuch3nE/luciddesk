@@ -70,14 +70,25 @@ pub(super) fn drag_files(
         })
     };
     if let Some((owner, items, is_folder)) = target.filter(|(_, items, _)| !items.is_empty()) {
+        let state = Rc::downgrade(state);
         window::post_action(owner as _, move || {
             let hwnd = windows::Win32::Foundation::HWND(owner as _);
             let result = if is_folder {
                 luciddesk_shell::drag_file_items(hwnd, &items, image.as_ref())
             } else {
+                let Some(state) = state.upgrade() else { return; };
+                let desktop_view = state.borrow().session.as_ref().map(|session| session.view);
                 luciddesk_shell::FileDrag::new(&items).and_then(|data| {
                     let drag = drag_drop::PaneDrag { source: id, grabbed, items, offset };
-                    drag_drop::with_pane_drag(data.data(), drag, || data.run(hwnd, image.as_ref()))
+                    if let Some(point) = drag_drop::run_pane_drag(
+                        &data, drag.clone(), hwnd, image.as_ref(), desktop_view,
+                    )? {
+                        let result = super::drop_from_ole(&mut state.borrow_mut(), None, &drag, point);
+                        if let Err(error) = result {
+                            window::error_for(owner as _, &error);
+                        }
+                    }
+                    Ok(())
                 })
             };
             if let Err(error) = result {

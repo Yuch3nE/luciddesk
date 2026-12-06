@@ -48,7 +48,7 @@ pub(super) struct Session {
     icon_source_size: i32,
     icon_reload: Option<icons::RefreshJob>,
     icon_refresh_failures: u32,
-    view: isize,
+    pub(super) view: isize,
     snapshot: Inventory,
     last_reconcile: Instant,
     classification: classification::Automatic,
@@ -676,7 +676,7 @@ pub(super) fn register_drop(state: &Rc<RefCell<PaneApp>>, id: PanelId) -> Result
                 drop(s);
                 return window::post_action(hwnd.cast(), move || {
                     let point = POINT { x: point.x, y: point.y };
-                    if let Err(error) = events::drop_from_ole(&mut state.borrow_mut(), id, hwnd.cast(), &drag, point) {
+                    if let Err(error) = events::drop_from_ole(&mut state.borrow_mut(), Some((id, hwnd.cast())), &drag, point) {
                         window::defer_error(hwnd as isize, "desktop.operation", error);
                     }
                 });
@@ -1434,8 +1434,7 @@ pub(super) fn release(
     let Some(h) = &s.session else {
         return Ok(());
     };
-    let surface = unsafe { WindowFromPoint(point) };
-    if surface != h.view as _ && surface != unsafe { GetParent(h.view as _) } {
+    if !drag_drop::is_desktop_drop(h.view, point) {
         return Ok(());
     }
     let Some(view) = s.views.iter().find(|view| view.id == id) else {

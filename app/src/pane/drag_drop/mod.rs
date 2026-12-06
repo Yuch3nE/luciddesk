@@ -1,7 +1,10 @@
 //! OLE drop registration, drag previews, and temporary drop descriptions.
 mod description;
 pub(super) mod image;
+mod source;
 pub(super) mod target;
+
+pub(super) use source::run_pane_drag;
 
 use luciddesk_core::{PanelId, PointDip, ShellIdentity};
 use std::{cell::RefCell, mem::DropGuard, rc::Rc};
@@ -48,6 +51,18 @@ fn pane_drag(data: &IDataObject) -> Option<Rc<PaneDrag>> {
     let (source, drag) = ACTIVE_DRAG.with(|slot| slot.borrow().clone())?;
     let identity = data.cast::<IUnknown>().ok()?;
     (source.as_raw() == identity.as_raw()).then_some(drag)
+}
+
+pub(super) fn is_desktop_drop(view: isize, point: windows_sys::Win32::Foundation::POINT) -> bool {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        GA_ROOT, GetAncestor, GetParent, WindowFromPoint,
+    };
+    unsafe {
+        let desktop = view as windows_sys::Win32::Foundation::HWND;
+        let hit = WindowFromPoint(point);
+        !desktop.is_null() && !hit.is_null()
+            && (hit == desktop || hit == GetParent(desktop) || hit == GetAncestor(desktop, GA_ROOT))
+    }
 }
 
 /// Pane sorting and desktop membership use internal drag handling; other

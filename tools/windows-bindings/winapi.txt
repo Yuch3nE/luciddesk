@@ -237,6 +237,9 @@ Windows.Win32.Foundation.SIZE
 Windows.Win32.Foundation.SUCCESS
 Windows.Win32.Foundation.SYSTEMTIME
 Windows.Win32.Foundation.S_FALSE
+Windows.Win32.Foundation.DRAGDROP_S_CANCEL
+Windows.Win32.Foundation.DRAGDROP_S_DROP
+Windows.Win32.Foundation.DRAGDROP_S_USEDEFAULTCURSORS
 Windows.Win32.Foundation.S_OK
 Windows.Win32.Foundation.SetLastError
 Windows.Win32.Foundation.WAIT_FAILED
@@ -647,6 +650,7 @@ Windows.Win32.System.Ole.DROPEFFECT_COPY
 Windows.Win32.System.Ole.DROPEFFECT_LINK
 Windows.Win32.System.Ole.DROPEFFECT_MOVE
 Windows.Win32.System.Ole.DROPEFFECT_NONE
+Windows.Win32.System.Ole.IDropSource
 Windows.Win32.System.Ole.IDropTarget
 Windows.Win32.System.Ole.IObjectWithSite
 Windows.Win32.System.Ole.IOleWindow
