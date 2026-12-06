@@ -4,10 +4,8 @@
 ui-could-not-load-app-icon = { "无法加载 LucidDesk 图标。\u000A\u000A错误详情：\u000A" }{ $arg0 }
 
 # 缺少原生 Hook DLL {}。请构建整个 workspace 后启动：{e}
-ui-missing-hook-dll-build-the-entire-workspace = { "缺少原生 Hook DLL " }{ $arg0 }{ "。请构建整个 workspace 后启动：" }{ $e }
 
 # 配置路径无效
-ui-invalid-configuration-path = { "配置路径无效" }
 
 # 无法注册托盘恢复消息
 ui-could-not-register-tray-recovery-message = { "无法完成托盘图标设置。\u000A\u000A错误详情：\u000A无法接收 Windows 任务栏重建通知。" }
@@ -72,7 +70,6 @@ ui-select-a-folder-to-display = { "选择要显示的文件夹" }
 ui-could-not-open-folder-picker = { "无法打开文件夹选择窗口。" }
 
 # 该字体未安装，或不支持所需的中英文字符
-ui-font-not-installed-or-missing-required-chinese-latin-glyphs = { "该字体未安装，或不支持所需的中英文字符" }
 
 # 请先退出其他桌面整理软件
 ui-close-other-desktop-organizers-first = { "请先退出其他桌面整理软件" }
@@ -80,7 +77,6 @@ ui-close-other-desktop-organizers-first = { "请先退出其他桌面整理软�
 # 请先退出旧的全桌面接管版本，恢复桌面图标显示
 
 # 读取清单期间桌面视图已替换，将重新定位
-ui-desktop-view-changed-while-reading-reconnecting = { "桌面发生变化，本次连接未完成。" }
 
 # Explorer 视图过滤连接已断开
 ui-explorer-view-filter-disconnected = { "与 Windows 资源管理器的桌面连接已断开。" }
@@ -116,7 +112,6 @@ ui-list = { "列表" }
 ui-columns = { "显示列" }
 
 # 展开 / 收起面板
-ui-expand-collapse-panel = { "展开 / 收起面板" }
 
 # 锁定面板
 ui-lock-panel = { "锁定面板" }
@@ -134,7 +129,6 @@ ui-new-group-panel = { "新建普通面板" }
 ui-tabs = { "标签页" }
 
 # 设置…
-ui-settings-9497 = { "设置…" }
 
 # 关闭面板
 ui-close-panel = { "关闭面板" }
@@ -463,7 +457,6 @@ ui-unlock-the-panel-first = { "请先解锁面板" }
 tab-id-overflow = { "无法添加新标签页。\u000A\u000A错误详情：\u000A无法分配新的标签页编号，编号已超出可用范围。" }
 
 # 文件夹面板不支持标签，请新建独立文件夹面板
-ui-folder-panels-do-not-support-tabs-create-a-separate-panel = { "文件夹面板不支持标签页，请新建独立的文件夹面板" }
 
 # 请选择未锁定的普通面板
 ui-select-an-unlocked-group-panel = { "请选择未锁定的普通面板" }
@@ -480,7 +473,6 @@ ui-tabs-a81a = { "+ " }{ $remaining }{ " 个标签页" }
 ui-could-not-register-panel-notifications = { "无法完成应用准备。\u000A\u000A错误详情：\u000A无法接收后台任务的完成通知。" }
 
 # 面板渲染失败：{error}
-ui-group-rendering-failed = { "面板渲染失败：" }{ $error }
 
 # 菜单准备未完成
 ui-menu-is-not-ready = { "菜单尚未就绪，请稍后再试。" }
@@ -684,7 +676,6 @@ ui-default-view = { "默认视图" }
 ui-applies-to-new-panels-existing-panels-keep-their-settings = 为新建文件夹面板选择默认的图标或列表视图。
 
 # 列表视图中显示此列；名称始终显示。
-ui-show-this-column-in-list-view-name-is-always-shown = { "在列表视图中显示此列（文件名列始终显示）。" }
 
 # 恢复视图默认值
 ui-reset-view-defaults = { "恢复默认视图" }
@@ -765,7 +756,6 @@ ui-appearance = { "外观" }
 ui-app-theme = { "应用主题" }
 
 # 选择浅色、深色或跟随系统。
-ui-choose-light-dark-or-system-default = { "选择浅色、深色或跟随系统。" }
 
 # 跟随系统
 ui-system-default = { "跟随系统" }
@@ -780,7 +770,6 @@ ui-dark = { "深色" }
 ui-window-material = { "窗口材质" }
 
 # 选择面板背景的质感。
-ui-choose-the-panel-background-material = { "选择面板背景的材质质感。" }
 
 # 亚克力
 ui-acrylic = { "亚克力" }
@@ -807,7 +796,6 @@ ui-acrylic-frosted-glass = { "亚克力 · 磨砂玻璃" }
 ui-background-color = { "背景配色" }
 
 # 当前颜色 #{color:06X}
-ui-current-color = { "当前颜色 #" }{ $color }
 
 # 编辑配色
 ui-edit-colors = { "编辑配色" }
@@ -831,7 +819,6 @@ ui-default = { "默认" }
 ui-reset-material = { "恢复默认强度" }
 
 # 将效果强度还原到默认值。
-ui-reset-effect-strength-to-its-default = { "将当前材质的效果强度恢复为默认值。" }
 
 # 调整面板外形、文字和图标布局，修改即时生效。
 ui-adjust-panel-shape-text-and-icon-layout-changes-apply-immediately = { "调整面板外观、文字和图标排列，修改立即生效。" }
@@ -898,7 +885,6 @@ ui-adjust-icon-size-and-spacing-together = 同时缩放图标大小与排列间�
 ui-reset-panel-layout = { "恢复布局默认值" }
 
 # 将本页设置还原到默认值。
-ui-reset-this-page-to-its-defaults = { "将本页设置恢复为默认值。" }
 
 # 连接预览程序，在面板内使用快捷键预览文件。
 ui-connect-a-preview-app-to-preview-files-with-a-shortcut = { "选择预览程序后，可在面板中通过快捷键预览文件。" }
@@ -968,7 +954,6 @@ ui-copy-diagnostics = { "复制诊断信息" }
 ui-backups-contain-settings-and-layouts-not-your-actual-files = { "仅保存设置与面板布局，不包含实际文件或插件独立配置。" }
 
 # 返回备份与恢复
-ui-back-to-backup-restore = { "返回备份与恢复" }
 
 # 配置维护
 ui-configuration-maintenance = { "配置维护" }
@@ -1021,7 +1006,6 @@ ui-backup-interval = { "最短备份间隔" }
 ui-how-often-automatic-backups-run = { "控制两次自动备份的最短间隔；无改动时不会重复创建。" }
 
 # {} 分钟
-ui-minutes = { $arg0 }{ " 分钟" }
 
 # 保留自动备份
 ui-keep-automatic-backups = { "自动备份保留数量" }
@@ -1030,7 +1014,6 @@ ui-keep-automatic-backups = { "自动备份保留数量" }
 ui-older-automatic-backups-beyond-this-limit-are-removed = { "超出上限时自动清理较早的自动备份，手动备份不受影响。" }
 
 # 最近 {} 份
-ui-last-backups = { "最近 " }{ $arg0 }{ " 份" }
 
 # 手动操作
 ui-manual-actions = { "手动操作" }
@@ -1057,7 +1040,6 @@ ui-return-to-the-configuration-before-this-restore = { "还原为本次恢复前
 ui-undo-restore = { "撤销恢复…" }
 
 # 管理配置目录、重新加载或导出配置。
-ui-manage-the-configuration-folder-reload-or-export-settings = { "打开配置文件夹、重新加载配置或导出副本。" }
 
 # 最新备份在前；手动备份不会自动清理。
 ui-newest-first-manual-backups-are-not-automatically-removed = { "按时间从新到旧排列，手动备份不会自动清理。" }
@@ -1084,7 +1066,6 @@ ui-your-backups-will-appear-here-after-the-first-one-is-created = { "创建第�
 ui-total = { $arg0 }{ " / " }{ $arg1 }{ " · 共 " }{ $arg2 }{ " 份" }
 
 # 仅列出普通字重、非斜体且支持常用中英文的字体。
-ui-lists-regular-non-italic-fonts-with-common-chinese-and-latin-glyphs = { "仅列出普通字重、非斜体且支持常用中英文的字体。" }
 
 # 当前字体
 ui-current-font = { "当前字体" }
@@ -1096,16 +1077,13 @@ ui-available-fonts = { "可用字体" }
 ui-no-fonts-available = { "暂无可用字体" }
 
 # 可恢复默认字体继续使用。
-ui-reset-to-the-default-font-to-continue = { "可恢复默认字体继续使用。" }
 
 # {} / {} · {} 种字体
-ui-fonts-7446 = { $arg0 }{ " / " }{ $arg1 }{ " · " }{ $arg2 }{ " 种字体" }
 
 # 恢复默认字体
 ui-reset-font = { "恢复默认字体" }
 
 # 使用应用内置的默认字体。
-ui-use-the-app-s-default-font = { "使用当前界面语言对应的默认字体。" }
 
 # 桌面面板
 ui-desktop-panel = { "桌面面板" }
@@ -1132,7 +1110,6 @@ ui-changelog-url = { "https://github.com/Yuch3nE/luciddesk/blob/main/CHANGELOG.m
 font-fallback = { "备用字体" }
 font-preview = 桌面面板 · 文件预览  Aa 0123
 
-show-panels-hotkey = 显示所有面板
 
 show-panels-enable = 启用全局快捷键
 
@@ -1148,7 +1125,6 @@ font-load-failed = 字体加载失败，请重新进入此页面重试。
 
 tray-search = 搜索文件
 tray-refresh-all = 刷新所有面板
-tray-open-config = { "打开配置文件夹" }
 tray-desktop-disconnected = 桌面未连接 · 重新连接
 tray-show-hidden-panels = 恢复显示所有面板
 tray-update-available = 有可用更新 (v{ $version })
@@ -1193,8 +1169,6 @@ startup-transfer-action = 切换到当前版本
 startup-transfer-unavailable = 仅支持切换由 LucidDesk 创建的启动项。
 startup-transfer-changed = 启动项已变更，请确认后重试。
 startup-manage = 管理 Windows 启动应用
-startup-manage-description = { "在 Windows 设置中管理启动应用及其启用状态。" }
-startup-open-settings = 打开设置
 startup-invalid-path = 程序路径无效，或启动命令超过 260 个字符。
 startup-user-disabled = 已在 Windows 启动应用中禁用，请前往系统设置重新启用。
 startup-policy-disabled = 已由系统策略禁用。
@@ -1212,9 +1186,6 @@ ui-desktop-log-failed = { "未能写入诊断日志，请复制此提示以便�
 diagnostics-section = 诊断日志
 diagnostics-level = 日志等级
 
-ui-sort-by-name = 按名称排序
-ui-sort-ascending = 升序
-ui-sort-descending = 降序
 
 # Agent integration
 agent-section = 自动化
@@ -1232,19 +1203,15 @@ ui-sort-by = 排序方式
 
 desktop-default-align-description = 关闭后可自由放置图标，同时关闭自动排列。
 desktop-default-arrange-description = 紧凑排列图标，同时开启网格对齐。
-ui-icon-arrangement = 图标排列
 monitor-title = 系统监控
-monitor-new = 新建系统监控面板
 monitor-cpu = CPU
 monitor-memory = 内存
 monitor-gpu = GPU
 monitor-network = 网络
 monitor-disk = 磁盘
 monitor-compact = 紧凑布局
-monitor-resume = { "继续监控" }
 monitor-pause = { "暂停监控" }
 monitor-metrics = 显示指标
-monitor-first = 移到首位
 monitor-interval = 刷新间隔
 monitor-one-second = 1 秒
 monitor-two-seconds = 2 秒
@@ -1252,7 +1219,6 @@ monitor-five-seconds = 5 秒
 monitor-select-network = 选择网卡…
 monitor-select-disk = 选择磁盘…
 monitor-select-gpu = 选择显卡…
-monitor-task-manager = 打开任务管理器
 monitor-auto = 自动选择
 monitor-unavailable = 暂不可用
 monitor-collecting = { "正在采集…" }
@@ -1283,7 +1249,6 @@ error-operation-title = 操作未完成
 error-startup-title = 无法启动
 error-connection-title = { "桌面连接不可用" }
 error-unknown = { "未提供错误详情。" }
-error-copy-hint = 按 Ctrl+C 可复制此提示的完整内容。
 
 error-open-item = { "无法打开所选项目。\u000A\u000A项目：\u000A" }{ $path }{ "\u000A\u000A错误详情：\u000A" }{ $error }
 
@@ -1449,8 +1414,6 @@ classification-item-type-shortcut = 快捷方式
 classification-extensions = 扩展名
 classification-keyword = 关键字
 classification-regex = 使用正则表达式
-classification-expand-details = 展开规则条件
-classification-collapse-details = 收起规则条件
 classification-pattern = 正则表达式
 classification-enabled = 启用
 classification-edit = 编辑规则

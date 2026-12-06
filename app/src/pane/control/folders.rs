@@ -29,7 +29,7 @@ pub(super) fn mask(visible: &[FolderColumn]) -> Result<u8, String> {
     Ok(bits)
 }
 pub(super) fn preferences(p: &FolderPreferences) -> serde_json::Value {
-    let sort = columns::ORDER.get(usize::from(p.sort_column)).copied().unwrap_or(FolderColumn::Size);
+    let sort = columns::ORDER[usize::from(p.sort_column)];
     let visible: Vec<_> = columns::ORDER.into_iter()
         .filter(|&column| p.visible_columns & columns::bit(column) != 0)
         .collect();

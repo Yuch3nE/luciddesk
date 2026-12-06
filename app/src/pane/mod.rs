@@ -185,7 +185,7 @@ impl PaneApp {
 #[derive(Clone)]
 enum Event {
     FolderViewport,
-    NewTab(bool),
+    NewTab,
     SelectTab(PanelId),
     CloseTab,
     CloseTabId(PanelId),
@@ -405,8 +405,16 @@ fn create_model(state: &PaneApp, id: PanelId) -> Result<GroupModel, String> {
             .folders
             .get(&id)
             .map_or((0, false), |source| source.sort),
-        folder_columns: folder::saved_columns(&state.store, id)?,
-        folder_visible_columns: folder::visible_columns(&state.store, id)?,
+        folder_columns: if panel.folder().is_some() {
+            folder::saved_columns(&state.store, id)?
+        } else {
+            None
+        },
+        folder_visible_columns: if panel.folder().is_some() {
+            folder::visible_columns(&state.store, id)?
+        } else {
+            15
+        },
         folder_navigation: [false; 2],
         list_view: panel.list_view(),
         fixed_grid: panel.fixed_grid(),

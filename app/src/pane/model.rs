@@ -300,7 +300,7 @@ impl GroupModel {
         }
         self.geometry_cache.borrow()
     }
-    fn free_height(&self, _grid: layout::Grid) -> f32 { self.geometry().height }
+    fn free_height(&self) -> f32 { self.geometry().height }
     fn row_content(&self, grid: layout::Grid, row: usize) -> f32 {
         if self.fixed_grid && !self.is_list() {
             let first = self.items.partition_point(|i| i.details.grid_position.map_or(0, |p| p.row as usize) < row);
@@ -353,7 +353,7 @@ impl GroupModel {
         }
         if self.free_layout {
             let available = (height - grid.content_top - layout::PADDING).max(1.0);
-            grid.scroll_limit = Some((self.free_height(grid) - available).ceil().max(0.0) as usize);
+            grid.scroll_limit = Some((self.free_height() - available).ceil().max(0.0) as usize);
             grid.visible_rows = available.floor().max(1.0) as usize;
             return grid;
         }
@@ -390,7 +390,7 @@ impl GroupModel {
         grid.cell(index, self.scroll)
     }
     pub(super) fn content_rows(&self, grid: layout::Grid) -> usize {
-        if self.free_layout && !self.is_list() { return (self.free_height(grid) / grid.cell_height).ceil() as usize; }
+        if self.free_layout && !self.is_list() { return (self.free_height() / grid.cell_height).ceil() as usize; }
         if self.fixed_grid && !self.is_list() {
             self.items.last().and_then(|i| i.details.grid_position).map_or(0, |p| p.row as usize + 1)
         } else { self.items.len().div_ceil(grid.columns) }

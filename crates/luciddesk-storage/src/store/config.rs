@@ -130,7 +130,7 @@ fn number(
     let n = item
         .as_float()
         .or_else(|| item.as_integer().map(|n| n as f64));
-    n.filter(|n| n.is_finite() && (0.0..=max).contains(n))
+    n.filter(|n| (0.0..=max).contains(n))
         .ok_or_else(|| error(format!("{} must be between 0 and {max}", path.join("."))))
 }
 fn shortcut(raw: &str, search: bool) -> Result<(u16, u8), StoreError> {

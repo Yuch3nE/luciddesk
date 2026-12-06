@@ -24,9 +24,8 @@ pub use file_command::{
 };
 pub use folder_menu::{FolderMenuResult, show_folder_menu};
 pub use namespace::{
-    ShellAttributes, ShellEntry, desktop_source_revision, enumerate_desktop_namespace,
-    enumerate_desktop_source, enumerate_folder, enumerate_managed_desktop_source,
-    local_app_data_path,
+    ShellAttributes, ShellEntry, enumerate_desktop_source, enumerate_folder,
+    enumerate_managed_desktop_source, local_app_data_path,
 };
 pub use native_layout::{
     NativeDesktopError, NativeDesktopReader, NativeDesktopRevision, NativeDesktopSnapshot,
@@ -36,9 +35,7 @@ pub use native_menu::{MenuInvocation, PeekError, peek_desktop_item_with_check, s
 #[cfg(feature = "desktop-menu-diagnostics")]
 pub use native_menu::{show_desktop_item_menu, show_desktop_items_menu};
 pub use notification::DesktopChangeSubscription;
-pub use rename::{
-    CommittedRename, RenameError, commit_shell_rename, rename_shell_identity, rename_shell_item,
-};
+pub use rename::{CommittedRename, RenameError, commit_shell_rename, rename_shell_identity};
 
 #[cfg(test)]
 mod tests;

@@ -127,7 +127,7 @@ pub(super) fn present(state: &Rc<RefCell<PaneApp>>) -> Result<(), String> {
         peek::load(&s.store)?;
         let language_changed = crate::i18n::initialize(&s.store)?;
         fonts::load(&s.store)?;
-        interface_flags::load_for_settings(&s.store)?;
+        interface_flags::load(&s.store)?;
         for view in &s.views {
             if let Some(panel) = s.workspace.panel(view.id) {
                 let mut model = view.model.borrow_mut();

@@ -749,7 +749,7 @@ impl Painter {
                             let progress = toggles.get(&i).copied().filter(|_| state.enabled)
                                 .unwrap_or(if selected { 1.0 } else { 0.0 });
                             widgets::Toggle { selected, progress }.paint_animated(
-                                &mut widget_canvas, bounds, state, dark, &palette, hover_amount, animation.press,
+                                &mut widget_canvas, bounds, state, &palette, hover_amount, animation.press,
                             )?;
                             return Ok(());
                         }

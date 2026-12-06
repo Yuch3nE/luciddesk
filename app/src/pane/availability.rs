@@ -127,8 +127,14 @@ where
                 .spawn(move || {
                     for job in jobs {
                         // Preserve the worker when a detection drops its result
-                        // channel during a panic.
-                        let _ = catch_unwind(AssertUnwindSafe(job));
+                        // channel during a panic, without hiding the failure.
+                        if catch_unwind(AssertUnwindSafe(job)).is_err() {
+                            luciddesk_diagnostics::emit!(
+                                luciddesk_diagnostics::Level::Error,
+                                "pane.availability",
+                                "program discovery worker panicked"
+                            );
+                        }
                     }
                 })
                 .is_err()

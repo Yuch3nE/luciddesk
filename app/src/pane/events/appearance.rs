@@ -110,19 +110,34 @@ pub(in crate::pane) fn commit_material(
     Ok(())
 }
 
-pub(super) fn options(state: &Rc<RefCell<PaneApp>>, event: Event) -> Result<bool, String> {
+pub(super) enum OptionChange {
+    CornerRadius(f32),
+    IconGrid(f32),
+    PanelText(luciddesk_core::PanelText),
+    ToggleTextProtection,
+    ToggleBorder,
+    ToggleSnap,
+    Reset,
+}
+
+pub(super) enum MaterialChange {
+    Theme(luciddesk_core::PanelTheme),
+    Material(luciddesk_core::Backdrop),
+}
+
+pub(super) fn options(state: &Rc<RefCell<PaneApp>>, change: OptionChange) -> Result<bool, String> {
     let mut s = state.borrow_mut();
     let old = s.workspace.pane_options();
     let mut options = old;
-    match event {
-        Event::SetCornerRadius(radius) => {
+    match change {
+        OptionChange::CornerRadius(radius) => {
             if !radius.is_finite() {
                 return Ok(false);
             }
             options.corner_radius =
                 radius.clamp(0.0, luciddesk_core::PaneOptions::MAX_CORNER_RADIUS)
         }
-        Event::SetIconGrid(value) => {
+        OptionChange::IconGrid(value) => {
             if !value.is_finite() {
                 return Ok(false);
             }
@@ -130,12 +145,11 @@ pub(super) fn options(state: &Rc<RefCell<PaneApp>>, event: Event) -> Result<bool
             let value = value.round().clamp(range.0, range.1);
             options.grid_scale = value;
         }
-        Event::ToggleBorder => options.border = !options.border,
-        Event::SetPanelText(text) => options.text = text,
-        Event::ToggleTextProtection => options.text_protection = !options.text_protection,
-        Event::ToggleSnap => options.snap = !options.snap,
-        Event::ResetPaneOptions => options = luciddesk_core::PaneOptions::default(),
-        _ => unreachable!(),
+        OptionChange::ToggleBorder => options.border = !options.border,
+        OptionChange::PanelText(text) => options.text = text,
+        OptionChange::ToggleTextProtection => options.text_protection = !options.text_protection,
+        OptionChange::ToggleSnap => options.snap = !options.snap,
+        OptionChange::Reset => options = luciddesk_core::PaneOptions::default(),
     }
     s.workspace.set_pane_options(options);
     if options == old {
@@ -164,7 +178,7 @@ pub(super) fn options(state: &Rc<RefCell<PaneApp>>, event: Event) -> Result<bool
     }
     return Ok(false);
 }
-pub(super) fn material(state: &Rc<RefCell<PaneApp>>, event: Event) -> Result<bool, String> {
+pub(super) fn material(state: &Rc<RefCell<PaneApp>>, change: MaterialChange) -> Result<bool, String> {
     let mut s = state.borrow_mut();
     let old = s.workspace.clone();
     let (mut theme, mut backdrop) = s
@@ -180,10 +194,9 @@ pub(super) fn material(state: &Rc<RefCell<PaneApp>>, event: Event) -> Result<boo
             luciddesk_core::PanelTheme::System,
             luciddesk_core::Backdrop::Mica,
         ));
-    match event {
-        Event::Theme(value) => theme = value,
-        Event::Material(value) => backdrop = value,
-        _ => unreachable!(),
+    match change {
+        MaterialChange::Theme(value) => theme = value,
+        MaterialChange::Material(value) => backdrop = value,
     }
     s.workspace.set_appearance(theme, backdrop);
     if let Err(error) = save(&mut s) {

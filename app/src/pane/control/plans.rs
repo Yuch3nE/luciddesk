@@ -554,7 +554,7 @@ fn prepare(
                 let identity = item.identity().clone();
                 if panel.free_layout() {
                     let (Some(x), Some(y), None, None) = (x, y, column, row) else { return Err(invalid("free layout requires x/y only, in content-relative DIP")); };
-                    if !x.is_finite() || !y.is_finite() || !(0.0..=1_000_000.0).contains(x) || !(0.0..=1_000_000.0).contains(y) { return Err(invalid("coordinates must be finite and within 0..1000000 DIP")); }
+                    if !(0.0..=1_000_000.0).contains(x) || !(0.0..=1_000_000.0).contains(y) { return Err(invalid("coordinates must be finite and within 0..1000000 DIP")); }
                     next.desktop_item_mut(&identity).unwrap().set_pane_position(Some(luciddesk_core::PointDip::new(*x, *y)));
                 } else {
                     let (Some(column), Some(row), None, None) = (column, row, x, y) else { return Err(invalid("grid layout requires column/row only")); };

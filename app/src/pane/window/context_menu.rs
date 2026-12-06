@@ -263,7 +263,7 @@ pub(super) fn show<F: FnMut(Event) -> bool>(
             event(Event::Collapse);
         }
         40 => {
-            event(Event::NewTab(false));
+            event(Event::NewTab);
         }
         42 => {
             let id = tab_context.unwrap_or(model.borrow().active_tab);

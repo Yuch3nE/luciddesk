@@ -908,7 +908,7 @@ impl<'a> SettingsForm<'a> {
         }
         self.y += height + Tokens::GAP;
     }
-    pub fn back(&mut self, _label: &str, action: Action) {
+    pub fn back(&mut self, action: Action) {
         let label = crate::i18n::text("ui-back");
         let width = (text_width(label, 14.0).ceil() + Style::ICON_SLOT + Style::ICON_GAP + 28.0)
             .max(88.0)

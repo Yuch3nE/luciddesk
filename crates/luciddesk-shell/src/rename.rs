@@ -60,19 +60,6 @@ pub fn rename_shell_identity(
     Ok(commit_shell_rename(owner, identity, name)?.is_some())
 }
 
-/// Return the actual Shell result so the caller can replace its identity before
-/// releasing a desktop presentation transaction. None means user cancellation.
-pub fn rename_shell_item(
-    owner: HWND,
-    identity: &ShellIdentity,
-    name: &str,
-) -> std::result::Result<Option<crate::ShellEntry>, RenameError> {
-    commit_shell_rename(owner, identity, name)?
-        .map(|renamed| renamed.entry(identity))
-        .transpose()
-        .map_err(Into::into)
-}
-
 /// The Shell confirmed the rename. The returned object can be queried again
 /// on the same STA if its new identity cannot be read immediately.
 #[derive(Clone)]
@@ -403,13 +390,17 @@ mod tests {
             DestroyMenu(menu).unwrap();
             assert!(found, "Shell menu did not expose the native rename verb");
         }
-        let renamed = rename_shell_item(HWND::default(), &identity, "新名字.txt")
+        let renamed = commit_shell_rename(HWND::default(), &identity, "新名字.txt")
             .unwrap()
+            .unwrap()
+            .entry(&identity)
             .unwrap();
         assert_destination(&renamed.identity, &after);
         assert!(renamed.identity.equivalent_to(&identity));
-        let again = rename_shell_item(HWND::default(), &renamed.identity, "再次改名.txt")
+        let again = commit_shell_rename(HWND::default(), &renamed.identity, "再次改名.txt")
             .unwrap()
+            .unwrap()
+            .entry(&renamed.identity)
             .unwrap();
         let final_path = root.join("再次改名.txt");
         assert_destination(&again.identity, &final_path);

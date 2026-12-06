@@ -18,21 +18,7 @@ pub(super) fn title_bold(folder: bool) -> &'static Flag {
     if folder { &FOLDER_TITLE_BOLD } else { &PANE_TITLE_BOLD }
 }
 
-pub(super) fn load_for_workspace(store: &WorkspaceStore) -> Result<(), String> {
-    load_layout_preferences(store)?;
-    COMPACT_MENU.load(store)?;
-    TITLE_EMOJI.load(store)?;
-    FOLDER_TITLE_ICON_COLOR.load(store)
-}
-
-pub(super) fn load_for_settings(store: &WorkspaceStore) -> Result<(), String> {
-    TITLE_EMOJI.load(store)?;
-    FOLDER_TITLE_ICON_COLOR.load(store)?;
-    COMPACT_MENU.load(store)?;
-    load_layout_preferences(store)
-}
-
-fn load_layout_preferences(store: &WorkspaceStore) -> Result<(), String> {
+pub(super) fn load(store: &WorkspaceStore) -> Result<(), String> {
     HEADER_DIVIDER.load(store)?;
     TAB_LEFT_ALIGNED.load(store)?;
     PANE_TITLE_BOLD.load(store)?;
@@ -41,7 +27,10 @@ fn load_layout_preferences(store: &WorkspaceStore) -> Result<(), String> {
     load_icon_size(store)?;
     PANEL_SHADOW.load(store)?;
     load_system_corners(store)?;
-    super::snap::load_gap(store)
+    super::snap::load_gap(store)?;
+    COMPACT_MENU.load(store)?;
+    TITLE_EMOJI.load(store)?;
+    FOLDER_TITLE_ICON_COLOR.load(store)
 }
 
 pub(super) use luciddesk_core::IconSize;
@@ -78,13 +67,12 @@ pub(super) fn system_corners() -> SystemCorners {
     match SYSTEM_CORNERS.load(Ordering::Relaxed) { 0 => SystemCorners::Square, 2 => SystemCorners::Small, _ => SystemCorners::Round }
 }
 pub(super) fn read_system_corners(store: &WorkspaceStore) -> Result<SystemCorners, String> {
-    if let Some(value) = store.preference("pane_system_corners").map_err(|e| e.to_string())? {
-        return Ok(SystemCorners::parse(&value).unwrap_or(SystemCorners::Round));
-    }
-    // Preserve the previous two-choice preference in existing development profiles.
-    Ok(if store.preference("pane_small_corners").map_err(|e| e.to_string())?.as_deref() == Some("true") {
-        SystemCorners::Small
-    } else { SystemCorners::Round })
+    Ok(store
+        .preference("pane_system_corners")
+        .map_err(|e| e.to_string())?
+        .as_deref()
+        .and_then(SystemCorners::parse)
+        .unwrap_or(SystemCorners::Round))
 }
 pub(super) fn load_system_corners(store: &WorkspaceStore) -> Result<(), String> {
     SYSTEM_CORNERS.store(read_system_corners(store)? as u8, Ordering::Relaxed);

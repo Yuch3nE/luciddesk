@@ -98,7 +98,7 @@ pub(super) fn patch(
                 matches!(mode.as_str(), "inline" | "explorer")
             }
             ("backup.interval_minutes", Number(n)) => [5.0, 15.0, 30.0, 60.0].contains(n),
-            ("interface.snap_gap", Number(n)) => n.is_finite() && n.fract() == 0.0 && (0.0..=snap::MAX_GAP as f64).contains(n),
+            ("interface.snap_gap", Number(n)) => n.fract() == 0.0 && (0.0..=snap::MAX_GAP as f64).contains(n),
             ("backup.keep", Number(n)) => [10.0, 20.0, 50.0].contains(n),
             (_, Boolean(_)) => true,
             _ => false,

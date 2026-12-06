@@ -106,7 +106,8 @@ impl Drop for TaskMemWide {
 /// # Errors
 ///
 /// Returns a COM or Shell error when the Desktop Folder cannot be enumerated.
-pub fn enumerate_desktop_namespace(owner: isize) -> Result<Vec<ShellEntry>, ShellError> {
+#[cfg(test)]
+pub(crate) fn enumerate_desktop_namespace(owner: isize) -> Result<Vec<ShellEntry>, ShellError> {
     let desktop = unsafe { SHGetDesktopFolder() }?;
     enumerate_shell_folder(&desktop, owner, false, None)
 }
@@ -132,39 +133,6 @@ pub fn enumerate_managed_desktop_source(
     }
     let desktop = unsafe { SHGetDesktopFolder() }?;
     enumerate_shell_folder(&desktop, 0, true, Some(managed))
-}
-
-/// Lightweight source revision, independent of view filtering. No per-item file
-/// identity or icon loading is performed.
-/// # Errors
-/// Fails if source enumeration cannot be completed.
-pub fn desktop_source_revision() -> Result<Vec<Vec<u8>>, ShellError> {
-    unsafe {
-        let desktop = SHGetDesktopFolder()?;
-        let enumerator = enum_objects(
-                &desktop,
-                WindowsHwnd::default(),
-                (SHCONTF_FOLDERS
-                    | SHCONTF_NONFOLDERS
-                    | windows::Win32::UI::Shell::SHCONTF_INCLUDEHIDDEN
-                    | windows::Win32::UI::Shell::SHCONTF_INCLUDESUPERHIDDEN)
-                    as u32,
-            )?;
-        let mut ids = Vec::new();
-        if let Some(enumerator) = enumerator {
-            loop {
-                let mut child = [ptr::null_mut()];
-                let mut fetched = 0;
-                enumerator.Next(1, child.as_mut_ptr(), Some(&raw mut fetched)).ok()?;
-                if fetched == 0 {
-                    break;
-                }
-                ids.push(Pidl::new(child[0])?.bytes()?);
-            }
-        }
-        ids.sort();
-        Ok(ids)
-    }
 }
 
 /// Enumerates every direct filesystem child, including hidden and system entries.
@@ -463,13 +431,20 @@ pub(crate) fn stable_file_identity(path: &Path) -> Option<(u64, u128)> {
         .custom_flags(FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT)
         .open(path)
         .ok()?;
+    const FILE_ID_INFO_SIZE: u32 = {
+        assert!(size_of::<FILE_ID_INFO>() <= u32::MAX as usize);
+        #[allow(clippy::cast_possible_truncation)]
+        {
+            size_of::<FILE_ID_INFO>() as u32
+        }
+    };
     let mut info = FILE_ID_INFO::default();
     let succeeded = unsafe {
         GetFileInformationByHandleEx(
             file.as_raw_handle(),
             FileIdInfo,
             (&raw mut info).cast(),
-            u32::try_from(size_of::<FILE_ID_INFO>()).ok()?,
+            FILE_ID_INFO_SIZE,
         )
     };
     (succeeded != 0).then(|| {

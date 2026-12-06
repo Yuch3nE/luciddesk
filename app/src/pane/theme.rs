@@ -106,11 +106,6 @@ fn stroke_opacity(backdrop: luciddesk_core::Backdrop) -> f32 {
     }
 }
 
-pub(super) fn panel_border(backdrop: luciddesk_core::Backdrop) -> windows_canvas::ColorF {
-    // SurfaceStrokeColorDefault is identical in Light and Default (dark).
-    stroke_color(0x66757575, stroke_opacity(backdrop))
-}
-
 /// Top-lit Fluent 2 specular rim for outer desktop panes.
 /// Scales cleanly with backdrop strength/opacity down to zero.
 pub(super) fn panel_border_gradient(
@@ -363,26 +358,32 @@ mod tests {
     #[test]
     fn border_follows_background_opacity_and_material_strength() {
         use luciddesk_core::Backdrop;
-        let full = panel_border(Backdrop::Solid {
-            color: 0x123456,
-            opacity: 1.0,
-        });
-        for opacity in [0.0, 0.25, 0.5, 1.0] {
-            let border = panel_border(Backdrop::Solid {
+        let full = panel_border_gradient(
+            true,
+            Backdrop::Solid {
                 color: 0x123456,
-                opacity,
-            });
-            assert!((border.a - full.a * opacity).abs() < 0.00001);
-            assert_eq!((border.r, border.g, border.b), (full.r, full.g, full.b));
+                opacity: 1.0,
+            },
+        );
+        for opacity in [0.0, 0.25, 0.5, 1.0] {
+            let border = panel_border_gradient(
+                true,
+                Backdrop::Solid {
+                    color: 0x123456,
+                    opacity,
+                },
+            );
+            assert!((border.top[3] - full.top[3] * opacity).abs() < 0.00001);
+            assert_eq!(&border.top[..3], &full.top[..3]);
         }
         for material in [Backdrop::Acrylic, Backdrop::Mica] {
             let alphas: Vec<_> = (0..=100)
-                .map(|strength| panel_border(material.with_strength(strength)).a)
+                .map(|strength| panel_border_gradient(true, material.with_strength(strength)).top[3])
                 .collect();
             assert!(alphas.iter().all(|alpha| (0.0..=1.0).contains(alpha)));
             assert!(alphas.is_sorted());
             assert_eq!(alphas[0], 0.0);
-            assert_eq!(alphas[50], panel_border(material).a);
+            assert_eq!(alphas[50], panel_border_gradient(true, material).top[3]);
         }
     }
 

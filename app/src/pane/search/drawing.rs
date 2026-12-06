@@ -4,7 +4,7 @@ use luciddesk_window::controls::motion::{self, ActivityMotion, Highlights};
 
 pub(super) struct Drawing {
     frame_cache: std::cell::RefCell<crate::pane::canvas::FrameCache>,
-    brushes: crate::pane::canvas::Brushes<14>,
+    brushes: crate::pane::canvas::Brushes<13>,
     file_icons: icons::Icons,
     family: String,
     language: &'static str,
@@ -325,7 +325,6 @@ impl Drawing {
                 dim,
                 subtle,
                 line,
-                _outline,
                 selected,
                 hovered,
                 accent,
@@ -340,7 +339,6 @@ impl Drawing {
                 ColorF::new(ink, ink, ink, if contrast.light_text { 0.60 } else { 0.56 }),
                 ColorF::new(ink, ink, ink, if contrast.light_text { 0.46 } else { 0.44 }),
                 crate::pane::theme::panel_divider(contrast.light_text, model.backdrop),
-                crate::pane::theme::panel_border(model.backdrop),
                 ColorF::new(ink, ink, ink, if contrast.light_text { 0.11 } else { 0.08 }),
                 ColorF::new(ink, ink, ink, if contrast.light_text { 0.065 } else { 0.05 }),
                 ColorF::new(ar, ag, ab, 1.0),

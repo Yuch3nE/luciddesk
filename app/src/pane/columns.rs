@@ -28,7 +28,7 @@ pub(super) fn label(column: FolderColumn) -> &'static str {
 pub(super) fn valid(widths: [f32; 4]) -> bool {
     widths
         .iter()
-        .all(|value| value.is_finite() && *value > 0.0 && *value < 1.0)
+        .all(|value| *value > 0.0 && *value < 1.0)
         && (widths.iter().sum::<f32>() - 1.0).abs() < 0.001
 }
 

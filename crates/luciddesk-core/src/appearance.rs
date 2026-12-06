@@ -127,11 +127,6 @@ impl Backdrop {
     }
 
     #[must_use]
-    pub const fn translucent() -> Self {
-        Self::Translucent { opacity: 0.86 }
-    }
-
-    #[must_use]
     pub const fn kind(self) -> BackdropKind {
         match self {
             Self::Tuned { .. } => self.base().kind(),

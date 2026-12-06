@@ -396,7 +396,7 @@ pub(super) fn reload(state: &Rc<RefCell<PaneApp>>) -> Result<(), String> {
         let workspace = s.store.load_workspace().map_err(|e| e.to_string())?;
         peek::load(&s.store)?;
         fonts::load(&s.store)?;
-        interface_flags::load_for_workspace(&s.store)?;
+        interface_flags::load(&s.store)?;
         let session = s.session.take();
         let registrations = std::mem::take(&mut s.drops);
         s.folders.clear();

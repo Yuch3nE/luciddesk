@@ -72,21 +72,6 @@ fn list_view_under(hwnd: HWND, process: u32) -> Option<HWND> {
     (window_process(view) == Some(process)).then_some(view)
 }
 
-/// Detect another active desktop organizer before allowing work-area changes.
-#[must_use]
-pub fn conflicting_desktop_extension() -> bool {
-    // Detection is intentionally limited to known loaded Explorer modules, not window titles.
-    // The app may also use this to display a concrete conflict instead of fighting its layout.
-    let Ok(view) = desktop_view() else {
-        return false;
-    };
-    let mut pid = 0;
-    unsafe {
-        GetWindowThreadProcessId(view as HWND, &raw mut pid);
-    }
-    desktop_modules(pid).is_ok_and(|modules| modules.conflicting_extension())
-}
-
 fn fences_running() -> bool {
     use windows_sys::Win32::Foundation::{CloseHandle, INVALID_HANDLE_VALUE};
     use windows_sys::Win32::System::Diagnostics::ToolHelp::{

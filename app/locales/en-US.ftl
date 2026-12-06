@@ -4,10 +4,8 @@
 ui-could-not-load-app-icon = { "Could not load app icon: " }{ $arg0 }
 
 # 缺少原生 Hook DLL {}。请构建整个 workspace 后启动：{e}
-ui-missing-hook-dll-build-the-entire-workspace = { "Missing Hook DLL " }{ $arg0 }{ ". Build the entire workspace: " }{ $e }
 
 # 配置路径无效
-ui-invalid-configuration-path = { "Invalid configuration path" }
 
 # 无法注册托盘恢复消息
 ui-could-not-register-tray-recovery-message = { "Could not finish setting up the tray icon.\u000A\u000AError details:\u000ACould not receive notifications when Windows recreates the taskbar." }
@@ -72,7 +70,6 @@ ui-select-a-folder-to-display = { "Select a folder to display" }
 ui-could-not-open-folder-picker = { "Could not open the folder picker." }
 
 # 该字体未安装，或不支持所需的中英文字符
-ui-font-not-installed-or-missing-required-chinese-latin-glyphs = { "Font not installed or missing required Chinese/Latin glyphs" }
 
 # 请先退出其他桌面整理软件
 ui-close-other-desktop-organizers-first = { "Close other desktop organizers first" }
@@ -80,7 +77,6 @@ ui-close-other-desktop-organizers-first = { "Close other desktop organizers firs
 # 请先退出旧的全桌面接管版本，恢复桌面图标显示
 
 # 读取清单期间桌面视图已替换，将重新定位
-ui-desktop-view-changed-while-reading-reconnecting = { "The desktop changed before the connection could be completed." }
 
 # Explorer 视图过滤连接已断开
 ui-explorer-view-filter-disconnected = { "Explorer view filter disconnected" }
@@ -116,7 +112,6 @@ ui-list = { "List" }
 ui-columns = { "Columns" }
 
 # 展开 / 收起面板
-ui-expand-collapse-panel = { "Expand / collapse panel" }
 
 # 锁定面板
 ui-lock-panel = { "Lock panel" }
@@ -134,7 +129,6 @@ ui-new-group-panel = { "New desktop panel" }
 ui-tabs = { "Tabs" }
 
 # 设置…
-ui-settings-9497 = { "Settings…" }
 
 # 关闭面板
 ui-close-panel = { "Close panel" }
@@ -463,7 +457,6 @@ ui-unlock-the-panel-first = { "Unlock the panel first" }
 tab-id-overflow = { "Could not add a new tab.\u000A\u000AError details:\u000AA new tab ID could not be assigned because the ID range has been exceeded." }
 
 # 文件夹面板不支持标签，请新建独立文件夹面板
-ui-folder-panels-do-not-support-tabs-create-a-separate-panel = { "Folder panels do not support tabs. Create a separate panel." }
 
 # 请选择未锁定的普通面板
 ui-select-an-unlocked-group-panel = { "Select an unlocked desktop panel" }
@@ -480,7 +473,6 @@ ui-tabs-a81a = { "+ " }{ $remaining }{ " tabs" }
 ui-could-not-register-panel-notifications = { "Could not finish preparing the application.\u000A\u000AError details:\u000ACould not receive background task completion notifications." }
 
 # 面板渲染失败：{error}
-ui-group-rendering-failed = { "Panel rendering failed: " }{ $error }
 
 # 菜单准备未完成
 ui-menu-is-not-ready = { "Menu is not ready yet. Try again shortly." }
@@ -684,7 +676,6 @@ ui-default-view = { "Default view" }
 ui-applies-to-new-panels-existing-panels-keep-their-settings = Choose icon or list view.
 
 # 列表视图中显示此列；名称始终显示。
-ui-show-this-column-in-list-view-name-is-always-shown = { "Show this column in list view. Name is always shown." }
 
 # 恢复视图默认值
 ui-reset-view-defaults = { "Reset view defaults" }
@@ -765,7 +756,6 @@ ui-appearance = { "Appearance" }
 ui-app-theme = { "App theme" }
 
 # 选择浅色、深色或跟随系统。
-ui-choose-light-dark-or-system-default = { "Choose light, dark, or system default." }
 
 # 跟随系统
 ui-system-default = { "System default" }
@@ -780,7 +770,6 @@ ui-dark = { "Dark" }
 ui-window-material = { "Window material" }
 
 # 选择面板背景的质感。
-ui-choose-the-panel-background-material = { "Choose the panel background material." }
 
 # 亚克力
 ui-acrylic = { "Acrylic" }
@@ -807,7 +796,6 @@ ui-acrylic-frosted-glass = { "Acrylic · Frosted glass" }
 ui-background-color = { "Background color" }
 
 # 当前颜色 #{color:06X}
-ui-current-color = { "Current color #" }{ $color }
 
 # 编辑配色
 ui-edit-colors = { "Edit colors" }
@@ -831,7 +819,6 @@ ui-default = { "Default" }
 ui-reset-material = { "Reset material" }
 
 # 将效果强度还原到默认值。
-ui-reset-effect-strength-to-its-default = { "Reset effect strength to its default." }
 
 # 调整面板外形、文字和图标布局，修改即时生效。
 ui-adjust-panel-shape-text-and-icon-layout-changes-apply-immediately = { "Adjust panel shape, text, and icon layout. Changes apply immediately." }
@@ -898,7 +885,6 @@ ui-adjust-icon-size-and-spacing-together = Scale icons and spacing in panels sho
 ui-reset-panel-layout = { "Reset layout defaults" }
 
 # 将本页设置还原到默认值。
-ui-reset-this-page-to-its-defaults = { "Reset this page to its defaults." }
 
 # 连接预览程序，在面板内使用快捷键预览文件。
 ui-connect-a-preview-app-to-preview-files-with-a-shortcut = { "Connect a preview app to preview files with a shortcut." }
@@ -968,7 +954,6 @@ ui-copy-diagnostics = { "Copy diagnostics" }
 ui-backups-contain-settings-and-layouts-not-your-actual-files = { "Backups include settings and panel layouts only—not your files or individual plugin settings." }
 
 # 返回备份与恢复
-ui-back-to-backup-restore = { "Back to backup & restore" }
 
 # 配置维护
 ui-configuration-maintenance = { "Configuration maintenance" }
@@ -1021,7 +1006,6 @@ ui-backup-interval = { "Minimum backup interval" }
 ui-how-often-automatic-backups-run = { "Minimum interval between automatic backups. Skipped when nothing has changed." }
 
 # {} 分钟
-ui-minutes = { "Minutes: " }{ $arg0 }
 
 # 保留自动备份
 ui-keep-automatic-backups = { "Keep automatic backups" }
@@ -1030,7 +1014,6 @@ ui-keep-automatic-backups = { "Keep automatic backups" }
 ui-older-automatic-backups-beyond-this-limit-are-removed = { "Older automatic backups beyond this limit are removed automatically. Manual backups are kept." }
 
 # 最近 {} 份
-ui-last-backups = { "Last " }{ $arg0 }{ " backups" }
 
 # 手动操作
 ui-manual-actions = { "Manual actions" }
@@ -1057,7 +1040,6 @@ ui-return-to-the-configuration-before-this-restore = { "Return to the settings a
 ui-undo-restore = { "Undo restore…" }
 
 # 管理配置目录、重新加载或导出配置。
-ui-manage-the-configuration-folder-reload-or-export-settings = { "Open the configuration folder, reload settings, or export a copy." }
 
 # 最新备份在前；手动备份不会自动清理。
 ui-newest-first-manual-backups-are-not-automatically-removed = { "Newest first. Manual backups are not automatically removed." }
@@ -1084,7 +1066,6 @@ ui-your-backups-will-appear-here-after-the-first-one-is-created = { "Your backup
 ui-total = { $arg0 }{ " / " }{ $arg1 }{ " · Total: " }{ $arg2 }
 
 # 仅列出普通字重、非斜体且支持常用中英文的字体。
-ui-lists-regular-non-italic-fonts-with-common-chinese-and-latin-glyphs = { "Lists regular, non-italic fonts with common Chinese and Latin glyphs." }
 
 # 当前字体
 ui-current-font = { "Current font" }
@@ -1096,16 +1077,13 @@ ui-available-fonts = { "Available fonts" }
 ui-no-fonts-available = { "No fonts available" }
 
 # 可恢复默认字体继续使用。
-ui-reset-to-the-default-font-to-continue = { "Reset to the default font to continue." }
 
 # {} / {} · {} 种字体
-ui-fonts-7446 = { $arg0 }{ " / " }{ $arg1 }{ " · Fonts: " }{ $arg2 }
 
 # 恢复默认字体
 ui-reset-font = { "Reset font" }
 
 # 使用应用内置的默认字体。
-ui-use-the-app-s-default-font = { "Use the app's default font." }
 
 # 桌面面板
 ui-desktop-panel = { "Desktop panel" }
@@ -1132,7 +1110,6 @@ ui-changelog-url = { "https://github.com/Yuch3nE/luciddesk/blob/main/CHANGELOG.e
 font-fallback = { "Fallback font" }
 font-preview = Desktop panels · File preview  Aa 0123
 
-show-panels-hotkey = Show all panels
 
 show-panels-enable = Enable global shortcut
 
@@ -1148,7 +1125,6 @@ font-load-failed = Could not load fonts. Reopen this page to retry.
 
 tray-search = Search files
 tray-refresh-all = Refresh all panels
-tray-open-config = Open configuration folder
 tray-desktop-disconnected = Desktop disconnected · Reconnect
 tray-show-hidden-panels = Show hidden panels
 tray-update-available = Update available (v{ $version })
@@ -1193,8 +1169,6 @@ startup-transfer-action = Switch to this version
 startup-transfer-unavailable = Only startup entries created by LucidDesk can be switched.
 startup-transfer-changed = The startup entry changed. Check the status and try again.
 startup-manage = Manage Windows startup apps
-startup-manage-description = Manage startup apps and their status in Windows Settings.
-startup-open-settings = Open settings
 startup-invalid-path = The app path is invalid, or the startup command exceeds 260 characters.
 startup-user-disabled = Disabled in Windows Startup apps. Re-enable it in Windows Settings.
 startup-policy-disabled = Disabled by system policy.
@@ -1212,9 +1186,6 @@ ui-desktop-log-failed = { "The diagnostic log could not be written. Copy this me
 diagnostics-section = Diagnostic logging
 diagnostics-level = Log level
 
-ui-sort-by-name = Sort by name
-ui-sort-ascending = Ascending
-ui-sort-descending = Descending
 
 # Agent integration
 agent-section = Automation
@@ -1232,19 +1203,15 @@ ui-sort-by = Sort by
 
 desktop-default-align-description = Turn off to place icons freely and disable auto arrange.
 desktop-default-arrange-description = Pack icons without gaps and enable grid alignment.
-ui-icon-arrangement = Icon arrangement
 monitor-title = System monitor
-monitor-new = New system monitor panel
 monitor-cpu = CPU
 monitor-memory = Memory
 monitor-gpu = GPU
 monitor-network = Network
 monitor-disk = Disk
 monitor-compact = Compact layout
-monitor-resume = Resume sampling
 monitor-pause = Pause sampling
 monitor-metrics = Visible metrics
-monitor-first = Move to first
 monitor-interval = Refresh interval
 monitor-one-second = 1 second
 monitor-two-seconds = 2 seconds
@@ -1252,7 +1219,6 @@ monitor-five-seconds = 5 seconds
 monitor-select-network = Select network…
 monitor-select-disk = Select disk…
 monitor-select-gpu = Select GPU…
-monitor-task-manager = Open Task Manager
 monitor-auto = Automatic
 monitor-unavailable = Unavailable
 monitor-collecting = Collecting
@@ -1283,7 +1249,6 @@ error-operation-title = Operation could not be completed
 error-startup-title = Unable to start
 error-connection-title = { "Desktop connection unavailable" }
 error-unknown = { "No error details were provided." }
-error-copy-hint = Press Ctrl+C to copy this entire message.
 
 error-open-item = { "Unable to open the selected item.\u000A\u000AItem:\u000A" }{ $path }{ "\u000A\u000AError details:\u000A" }{ $error }
 
@@ -1449,8 +1414,6 @@ classification-item-type-shortcut = Shortcut
 classification-extensions = Extensions
 classification-keyword = Keyword
 classification-regex = Use regular expression
-classification-expand-details = Expand rule conditions
-classification-collapse-details = Collapse rule conditions
 classification-pattern = Regular expression
 classification-enabled = Enabled
 classification-edit = Edit rule

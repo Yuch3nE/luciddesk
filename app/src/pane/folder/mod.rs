@@ -803,17 +803,6 @@ pub(super) fn update_viewport(state: &mut PaneApp, id: PanelId) {
     }
 }
 
-pub(super) fn deactivate(state: &mut PaneApp, id: PanelId) {
-    if let Some(source) = state.folders.get_mut(&id) {
-        source.set_active(false);
-        source.set_viewport(None);
-        if let Some(model) = state.tab_models.get_mut(&id) {
-            for item in &mut model.items { item.image = None; }
-            model.image_revision = model.image_revision.wrapping_add(1);
-        }
-    }
-}
-
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) struct ViewportKey {
     tab: PanelId,

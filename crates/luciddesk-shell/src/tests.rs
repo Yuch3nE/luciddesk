@@ -1,4 +1,4 @@
-use crate::{ShellApartment, enumerate_desktop_namespace};
+use crate::{ShellApartment, namespace::enumerate_desktop_namespace};
 use std::collections::HashSet;
 
 #[test]

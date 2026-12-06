@@ -135,7 +135,7 @@ fn new_panes_and_tabs_copy_layout_defaults_without_changing_existing_panes() {
     let new_id = state.borrow().workspace.panels().last().unwrap().id();
     assert!(state.borrow().workspace.panel(new_id).unwrap().free_layout());
     layout_defaults::Mode::Grid.save(&state.borrow().store).unwrap();
-    tabs::add(&state, new_id, None).unwrap();
+    tabs::add(&state, new_id).unwrap();
     let owner = state.borrow();
     let tab = owner.workspace.panels().last().unwrap();
     assert!(tab.fixed_grid());

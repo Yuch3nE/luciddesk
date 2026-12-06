@@ -4,10 +4,8 @@
 ui-could-not-load-app-icon = { "Не удалось загрузить значок приложения: " }{ $arg0 }
 
 # 缺少原生 Hook DLL {}。请构建整个 workspace 后启动：{e}
-ui-missing-hook-dll-build-the-entire-workspace = { "Отсутствует Hook DLL " }{ $arg0 }{ ". Соберите весь workspace: " }{ $e }
 
 # 配置路径无效
-ui-invalid-configuration-path = { "Недопустимый путь к настройкам" }
 
 # 无法注册托盘恢复消息
 ui-could-not-register-tray-recovery-message = { "Не удалось завершить настройку значка в области уведомлений.\u000A\u000AСведения об ошибке:\u000AНе удалось настроить получение уведомлений о повторном создании панели задач Windows." }
@@ -72,7 +70,6 @@ ui-select-a-folder-to-display = { "Выберите папку для отобр
 ui-could-not-open-folder-picker = { "Не удалось открыть окно выбора папки." }
 
 # 该字体未安装，或不支持所需的中英文字符
-ui-font-not-installed-or-missing-required-chinese-latin-glyphs = { "Шрифт не установлен или не поддерживает нужные китайские и латинские символы." }
 
 # 请先退出其他桌面整理软件
 ui-close-other-desktop-organizers-first = { "Сначала закройте другие программы для организации рабочего стола." }
@@ -80,7 +77,6 @@ ui-close-other-desktop-organizers-first = { "Сначала закройте д�
 # 请先退出旧的全桌面接管版本，恢复桌面图标显示
 
 # 读取清单期间桌面视图已替换，将重新定位
-ui-desktop-view-changed-while-reading-reconnecting = { "Рабочий стол изменился до завершения подключения." }
 
 # Explorer 视图过滤连接已断开
 ui-explorer-view-filter-disconnected = { "Фильтр представления Проводника отключён" }
@@ -116,7 +112,6 @@ ui-list = { "Список" }
 ui-columns = { "Столбцы" }
 
 # 展开 / 收起面板
-ui-expand-collapse-panel = { "Развернуть / свернуть панель" }
 
 # 锁定面板
 ui-lock-panel = { "Закрепить панель" }
@@ -134,7 +129,6 @@ ui-new-group-panel = { "Новая панель рабочего стола" }
 ui-tabs = { "Вкладки" }
 
 # 设置…
-ui-settings-9497 = { "Настройки…" }
 
 # 关闭面板
 ui-close-panel = { "Закрыть панель" }
@@ -463,7 +457,6 @@ ui-unlock-the-panel-first = { "Сначала открепите панель." 
 tab-id-overflow = { "Не удалось добавить новую вкладку.\u000A\u000AСведения об ошибке:\u000AНе удалось назначить идентификатор новой вкладке: превышен допустимый диапазон номеров." }
 
 # 文件夹面板不支持标签，请新建独立文件夹面板
-ui-folder-panels-do-not-support-tabs-create-a-separate-panel = { "Панели папок не поддерживают вкладки. Создайте отдельную панель папки." }
 
 # 请选择未锁定的普通面板
 ui-select-an-unlocked-group-panel = { "Выберите незакреплённую панель рабочего стола." }
@@ -480,7 +473,6 @@ ui-tabs-a81a = { "+ вкладок: " }{ $remaining }
 ui-could-not-register-panel-notifications = { "Не удалось завершить подготовку приложения.\u000A\u000AСведения об ошибке:\u000AНе удалось настроить получение уведомлений о завершении фоновых задач." }
 
 # 面板渲染失败：{error}
-ui-group-rendering-failed = { "Ошибка отрисовки панели: " }{ $error }
 
 # 菜单准备未完成
 ui-menu-is-not-ready = { "Меню ещё не готово. Повторите попытку чуть позже." }
@@ -684,7 +676,6 @@ ui-default-view = { "Вид по умолчанию" }
 ui-applies-to-new-panels-existing-panels-keep-their-settings = Вид по умолчанию (значки или список) для новых панелей папок.
 
 # 列表视图中显示此列；名称始终显示。
-ui-show-this-column-in-list-view-name-is-always-shown = { "Показывать этот столбец в списке (столбец «Имя» отображается всегда)." }
 
 # 恢复视图默认值
 ui-reset-view-defaults = { "Сбросить вид" }
@@ -765,7 +756,6 @@ ui-appearance = { "Внешний вид" }
 ui-app-theme = { "Тема приложения" }
 
 # 选择浅色、深色或跟随系统。
-ui-choose-light-dark-or-system-default = { "Выберите светлую, тёмную или системную тему." }
 
 # 跟随系统
 ui-system-default = { "Как в системе" }
@@ -780,7 +770,6 @@ ui-dark = { "Тёмная" }
 ui-window-material = { "Материал окна" }
 
 # 选择面板背景的质感。
-ui-choose-the-panel-background-material = { "Выберите материал фона панели." }
 
 # 亚克力
 ui-acrylic = { "Акрил" }
@@ -807,7 +796,6 @@ ui-acrylic-frosted-glass = { "Акрил · Матовое стекло" }
 ui-background-color = { "Цвет фона" }
 
 # 当前颜色 #{color:06X}
-ui-current-color = { "Текущий цвет #" }{ $color }
 
 # 编辑配色
 ui-edit-colors = { "Изменить цвета" }
@@ -831,7 +819,6 @@ ui-default = { "По умолчанию" }
 ui-reset-material = { "Сбросить материал" }
 
 # 将效果强度还原到默认值。
-ui-reset-effect-strength-to-its-default = { "Сбросить силу эффекта к значению по умолчанию." }
 
 # 调整面板外形、文字和图标布局，修改即时生效。
 ui-adjust-panel-shape-text-and-icon-layout-changes-apply-immediately = { "Настройте форму панели, текст и значки. Изменения применяются сразу." }
@@ -898,7 +885,6 @@ ui-adjust-icon-size-and-spacing-together = Одновременно масшта
 ui-reset-panel-layout = { "Сбросить макет" }
 
 # 将本页设置还原到默认值。
-ui-reset-this-page-to-its-defaults = { "Сбросить настройки этой страницы." }
 
 # 连接预览程序，在面板内使用快捷键预览文件。
 ui-connect-a-preview-app-to-preview-files-with-a-shortcut = { "Подключите программу для просмотра файлов по сочетанию клавиш." }
@@ -968,7 +954,6 @@ ui-copy-diagnostics = { "Копировать диагностику" }
 ui-backups-contain-settings-and-layouts-not-your-actual-files = { "Сохраняются только настройки и расположение панелей — без ваших файлов и настроек плагинов." }
 
 # 返回备份与恢复
-ui-back-to-backup-restore = { "Назад к резервному копированию" }
 
 # 配置维护
 ui-configuration-maintenance = { "Обслуживание настроек" }
@@ -1021,7 +1006,6 @@ ui-backup-interval = { "Минимальный интервал" }
 ui-how-often-automatic-backups-run = { "Минимальный интервал между автокопиями; при отсутствии изменений новая копия не создаётся." }
 
 # {} 分钟
-ui-minutes = { "Минут: " }{ $arg0 }
 
 # 保留自动备份
 ui-keep-automatic-backups = { "Хранить автоматические копии" }
@@ -1030,7 +1014,6 @@ ui-keep-automatic-backups = { "Хранить автоматические ко�
 ui-older-automatic-backups-beyond-this-limit-are-removed = { "Старые автокопии сверх лимита удаляются автоматически. Ручные копии не затрагиваются." }
 
 # 最近 {} 份
-ui-last-backups = { "Последних копий: " }{ $arg0 }
 
 # 手动操作
 ui-manual-actions = { "Ручные действия" }
@@ -1057,7 +1040,6 @@ ui-return-to-the-configuration-before-this-restore = { "Вернуться к н
 ui-undo-restore = { "Отменить восстановление…" }
 
 # 管理配置目录、重新加载或导出配置。
-ui-manage-the-configuration-folder-reload-or-export-settings = { "Управляйте папкой настроек, перезагружайте или экспортируйте настройки." }
 
 # 最新备份在前；手动备份不会自动清理。
 ui-newest-first-manual-backups-are-not-automatically-removed = { "Сначала новые. Ручные копии не удаляются автоматически." }
@@ -1084,7 +1066,6 @@ ui-your-backups-will-appear-here-after-the-first-one-is-created = { "После 
 ui-total = { $arg0 }{ " / " }{ $arg1 }{ " · Всего: " }{ $arg2 }
 
 # 仅列出普通字重、非斜体且支持常用中英文的字体。
-ui-lists-regular-non-italic-fonts-with-common-chinese-and-latin-glyphs = { "Показаны обычные прямые шрифты с китайскими и латинскими символами." }
 
 # 当前字体
 ui-current-font = { "Текущий шрифт" }
@@ -1096,16 +1077,13 @@ ui-available-fonts = { "Доступные шрифты" }
 ui-no-fonts-available = { "Нет доступных шрифтов" }
 
 # 可恢复默认字体继续使用。
-ui-reset-to-the-default-font-to-continue = { "Для продолжения восстановите шрифт по умолчанию." }
 
 # {} / {} · {} 种字体
-ui-fonts-7446 = { $arg0 }{ " / " }{ $arg1 }{ " · Шрифтов: " }{ $arg2 }
 
 # 恢复默认字体
 ui-reset-font = { "Сбросить шрифт" }
 
 # 使用应用内置的默认字体。
-ui-use-the-app-s-default-font = { "Использовать шрифт приложения по умолчанию." }
 
 # 桌面面板
 ui-desktop-panel = { "Панель рабочего стола" }
@@ -1132,7 +1110,6 @@ ui-changelog-url = { "https://github.com/Yuch3nE/luciddesk/blob/main/CHANGELOG.e
 font-fallback = { "Запасной шрифт" }
 font-preview = Панели · Просмотр файлов  Ёё 0123
 
-show-panels-hotkey = Показать все панели
 
 show-panels-enable = Включить глобальное сочетание
 
@@ -1148,7 +1125,6 @@ font-load-failed = Не удалось загрузить шрифты. Откр
 
 tray-search = Поиск файлов
 tray-refresh-all = Обновить все панели
-tray-open-config = Открыть папку настроек
 tray-desktop-disconnected = Рабочий стол отключён · Переподключить
 tray-show-hidden-panels = Показать скрытые панели
 tray-update-available = Доступно обновление (v{ $version })
@@ -1193,8 +1169,6 @@ startup-transfer-action = Переключить на эту версию
 startup-transfer-unavailable = Переключить можно только запись автозапуска, созданную LucidDesk.
 startup-transfer-changed = Запись автозапуска изменилась. Проверьте состояние и повторите попытку.
 startup-manage = Управление автозагрузкой Windows
-startup-manage-description = Управление автозапуском приложений в параметрах Windows.
-startup-open-settings = Открыть настройки
 startup-invalid-path = Недопустимый путь к приложению или команда запуска длиннее 260 символов.
 startup-user-disabled = Отключено в автозагрузке Windows. Включите снова в параметрах Windows.
 startup-policy-disabled = Отключено системной политикой.
@@ -1212,9 +1186,6 @@ ui-desktop-log-failed = { "Не удалось записать журнал д�
 diagnostics-section = Диагностические журналы
 diagnostics-level = Уровень журналирования
 
-ui-sort-by-name = Сортировка по имени
-ui-sort-ascending = По возрастанию
-ui-sort-descending = По убыванию
 
 # Agent integration
 agent-section = Автоматизация
@@ -1232,19 +1203,15 @@ ui-sort-by = Сортировать по
 
 desktop-default-align-description = Отключение разрешает свободное размещение и отключает авторасстановку.
 desktop-default-arrange-description = Расставлять значки без промежутков и выравнивать по сетке.
-ui-icon-arrangement = Расположение значков
 monitor-title = Системный монитор
-monitor-new = Новая панель мониторинга
 monitor-cpu = ЦП
 monitor-memory = Память
 monitor-gpu = GPU
 monitor-network = Сеть
 monitor-disk = Диск
 monitor-compact = Компактный вид
-monitor-resume = Продолжить измерение
 monitor-pause = Приостановить измерение
 monitor-metrics = Показатели
-monitor-first = Переместить в начало
 monitor-interval = Интервал обновления
 monitor-one-second = 1 секунда
 monitor-two-seconds = 2 секунды
@@ -1252,7 +1219,6 @@ monitor-five-seconds = 5 секунд
 monitor-select-network = Выбрать сеть…
 monitor-select-disk = Выбрать диск…
 monitor-select-gpu = Выбрать GPU…
-monitor-task-manager = Открыть Диспетчер задач
 monitor-auto = Автоматически
 monitor-unavailable = Недоступно
 monitor-collecting = Сбор данных
@@ -1283,7 +1249,6 @@ error-operation-title = Не удалось завершить операцию
 error-startup-title = Не удалось запустить
 error-connection-title = { "Подключение к рабочему столу недоступно" }
 error-unknown = { "Сведения об ошибке отсутствуют." }
-error-copy-hint = Нажмите Ctrl+C, чтобы скопировать сообщение целиком.
 
 error-open-item = { "Не удалось открыть выбранный объект.\u000A\u000AОбъект:\u000A" }{ $path }{ "\u000A\u000AСведения об ошибке:\u000A" }{ $error }
 
@@ -1449,8 +1414,6 @@ classification-item-type-shortcut = Ярлык
 classification-extensions = Расширения
 classification-keyword = Ключевое слово
 classification-regex = Регулярное выражение
-classification-expand-details = Показать условия правила
-classification-collapse-details = Скрыть условия правила
 classification-pattern = Регулярное выражение
 classification-enabled = Включено
 classification-edit = Изменить правило

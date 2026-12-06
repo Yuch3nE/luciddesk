@@ -531,7 +531,7 @@ where
                             let next = super::tabs::adjacent(&model.borrow(), step);
                             if let Some(next) = next { event(Event::SelectTab(next)); }
                         }
-                        0x54 => { if model.borrow().folder.is_none() { event(Event::NewTab(false)); } }
+                        0x54 => { if model.borrow().folder.is_none() { event(Event::NewTab); } }
                         _ => { event(Event::CloseTab); }
                     }
                     Some(0)

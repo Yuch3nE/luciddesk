@@ -557,10 +557,6 @@ impl NavigationItem<'_> {
         self.paint_insets(canvas, bounds, label, state, [18.0, Self::LABEL_INSET], true);
     }
 
-    pub fn paint_sidebar(self, canvas: &mut impl Canvas, bounds: Bounds, label: &str, state: State) {
-        self.paint_insets(canvas, bounds, label, state, [Self::SIDEBAR_ICON_INSET, Self::SIDEBAR_LABEL_INSET], true);
-    }
-
     pub fn paint_sidebar_with_indicator(
         self,
         canvas: &mut impl Canvas,
@@ -859,31 +855,11 @@ impl Toggle {
         )
     }
 
-    pub fn paint<C: Canvas>(
-        self,
-        canvas: &mut C,
-        bounds: Bounds,
-        state: State,
-        dark: bool,
-        palette: &Palette,
-    ) -> Result<(), C::Error> {
-        self.paint_animated(
-            canvas,
-            bounds,
-            state,
-            dark,
-            palette,
-            f32::from(u8::from(state.active)),
-            0.0,
-        )
-    }
-
     pub fn paint_animated<C: Canvas>(
         self,
         canvas: &mut C,
         bounds: Bounds,
         state: State,
-        _dark: bool,
         palette: &Palette,
         hover: f32,
         press: f32,
@@ -1860,7 +1836,7 @@ mod tests {
         assert!(navigation.labels.iter().all(|(_, tone)| *tone == Tone::AccentInk));
 
         let mut sidebar = RecordingCanvas::default();
-        NavigationItem { icon: "icon", selected: true }.paint_sidebar(&mut sidebar, bounds, "Rules", active);
+        NavigationItem { icon: "icon", selected: true }.paint_sidebar_with_indicator(&mut sidebar, bounds, "Rules", active, true);
         assert_eq!(sidebar.fills, navigation.fills);
         assert_eq!(sidebar.labels[0].0.x, bounds.x + NavigationItem::SIDEBAR_ICON_INSET);
         assert_eq!(sidebar.labels[1].0.x, bounds.x + NavigationItem::SIDEBAR_LABEL_INSET);

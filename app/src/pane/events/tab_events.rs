@@ -60,12 +60,8 @@ pub(super) fn route(
             }
             return Ok(Some(false));
         }
-        Event::NewTab(false) => {
-            tabs::add(state, id, None)?;
-            return Ok(Some(false));
-        }
-        Event::NewTab(true) => {
-            tabs::choose_folder(state, id)?;
+        Event::NewTab => {
+            tabs::add(state, id)?;
             return Ok(Some(false));
         }
         Event::SelectTab(to) => {

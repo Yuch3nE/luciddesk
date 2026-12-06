@@ -99,9 +99,16 @@ pub fn compositor() -> Result<Compositor> {
         if let Some(runtime) = slot.as_ref() {
             return Ok(runtime.compositor.clone());
         }
+        const DISPATCHER_QUEUE_OPTIONS_SIZE: u32 = {
+            assert!(size_of::<DispatcherQueueOptions>() <= u32::MAX as usize);
+            #[allow(clippy::cast_possible_truncation)]
+            {
+                size_of::<DispatcherQueueOptions>() as u32
+            }
+        };
         let queue = unsafe {
             CreateDispatcherQueueController(DispatcherQueueOptions {
-                dwSize: u32::try_from(size_of::<DispatcherQueueOptions>()).unwrap(),
+                dwSize: DISPATCHER_QUEUE_OPTIONS_SIZE,
                 threadType: DQTYPE_THREAD_CURRENT,
                 apartmentType: DQTAT_COM_NONE,
             })?

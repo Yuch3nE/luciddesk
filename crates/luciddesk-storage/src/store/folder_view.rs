@@ -61,9 +61,7 @@ pub(super) fn write(db: &Connection, key_name: &str, value: &str) -> Result<bool
             .collect::<Result<_, _>>()
             .map_err(|_| invalid())?;
         if values.len() != 4
-            || values
-                .iter()
-                .any(|v| !v.is_finite() || *v <= 0.0 || *v >= 1.0)
+            || values.iter().any(|v| !(*v > 0.0 && *v < 1.0))
             || (values.iter().sum::<f64>() - 1.0).abs() >= 0.001
         {
             return Err(invalid());
@@ -109,7 +107,7 @@ impl FolderPreferences {
     /// Rejects invalid sort columns, visibility masks and column proportions.
     pub fn validate(&self) -> Result<(),StoreError> {
         if self.sort_column>3 || self.visible_columns>15 || self.visible_columns&1==0
-            || self.column_widths.is_some_and(|v|v.iter().any(|x|!x.is_finite()||*x<=0.0||*x>=1.0)||(v.iter().sum::<f32>()-1.0).abs()>=0.001) {
+            || self.column_widths.is_some_and(|v|v.iter().any(|x|!(*x>0.0&&*x<1.0))||(v.iter().sum::<f32>()-1.0).abs()>=0.001) {
             return Err(StoreError::InvalidData("invalid folder view preferences".into()));
         }
         Ok(())

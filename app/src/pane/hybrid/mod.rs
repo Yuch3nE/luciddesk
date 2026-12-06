@@ -151,7 +151,7 @@ pub fn run(path: &Path, title: Option<String>) -> Result<(), String> {
     crate::i18n::initialize(&store)?;
     super::peek::load(&store)?;
     fonts::load(&store)?;
-    interface_flags::load_for_workspace(&store)?;
+    interface_flags::load(&store)?;
     let mut workspace = store.load_workspace().map_err(|e| e.to_string())?;
     let (message_theme, message_backdrop) = workspace.appearance()
         .or_else(|| workspace.panels().first().map(|p| (p.theme(), p.backdrop())))
@@ -983,7 +983,13 @@ pub(super) fn sync(s: &mut PaneApp) -> Result<(), String> {
         }
     }
     if let Err(error) = publish_membership(&h.published, names, |names| {
-        h.hook.submit_hidden_with_drops(names, &h.desktop_drops)?;
+        if let Some(reason) = h.hook.submit_hidden_with_drops(names, &h.desktop_drops)? {
+            luciddesk_diagnostics::emit!(
+                luciddesk_diagnostics::Level::Warn,
+                "pane.hybrid",
+                "Sent desktop membership without drop positions: {reason}"
+            );
+        }
         h.desktop_drops.clear();
         h.audit.invalidate_snapshot();
         h.membership_pending = Some(Instant::now());

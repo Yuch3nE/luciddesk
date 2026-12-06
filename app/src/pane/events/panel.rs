@@ -1,65 +1,34 @@
 //! Single-panel state changes, geometry and item transfers.
 use super::*;
 
+pub(super) enum PanelAction {
+    SetTitle(String),
+    ToggleLocked,
+    ToggleTopmost,
+    Refresh,
+    Moving(*mut RECT),
+    Sizing(*mut RECT, RECT, u32),
+    ToggleGridAlignment,
+    ToggleFixedGrid,
+    ToggleAutoHide,
+    Geometry(RectDip),
+    AutoHideCollapsed(bool),
+    Collapse,
+    Drop {
+        index: usize,
+        point: POINT,
+        offset: luciddesk_core::PointDip,
+    },
+}
+
 pub(super) fn apply(
     state: &Rc<RefCell<PaneApp>>,
     id: PanelId,
-    event: Event,
+    action: PanelAction,
 ) -> Result<bool, String> {
     let mut s = state.borrow_mut();
-    match event {
-        Event::DetachTab(_)
-        | Event::PreviewPaneMove
-        | Event::FinishPaneMove(_)
-        | Event::RenameTab(_)
-        | Event::MoveTabId(..)
-        | Event::SetSystemRendering(_)
-        | Event::SetSystemCorners(_)
-        | Event::ToggleHeaderDivider
-        | Event::SetTabLeftAligned(_)
-        | Event::SetPanelIconDisplay(..)
-        | Event::ToggleIconOnly
-        | Event::SetIconSize(_)
-        | Event::ToggleCompactMenu
-        | Event::SetTitleEmojiColor(_)
-        | Event::SetTitleBold { .. }
-        | Event::SetFolderTitleIconColor(_)
-        | Event::NewTab(_)
-        | Event::SelectTab(_)
-        | Event::CloseTab
-        | Event::CloseTabId(_)
-        | Event::MoveTab(_) => unreachable!("Tabs handled before borrowing PaneApp"),
-        Event::SortPaneColumn(..)
-        | Event::SortFolder(_)
-        | Event::FolderItemCreated(_)
-        | Event::SetFolderColumns(_)
-        | Event::ToggleFolderColumn(_)
-        | Event::FolderBack
-        | Event::FolderHome
-        | Event::ExportBackup
-        | Event::CreateBackup
-        | Event::RestoreBackupPath(_)
-        | Event::ExportBackupPath(_)
-        | Event::DeleteBackup(_)
-        | Event::RestoreBackup
-        | Event::OpenBackups
-        | Event::OpenConfigDirectory
-        | Event::ReloadConfig
-        | Event::RetryDesktop
-        | Event::ToggleListView
-        | Event::ToggleSearch
-        | Event::EnableSearch
-        | Event::MonitorOptions(_)
-        | Event::FileDrag { .. }
-        | Event::NewFolder
-        | Event::MapFolder(_)
-        | Event::ChangeFolder
-        | Event::SetFolder(_)
-        | Event::OpenFolder => unreachable!("Handled before borrowing PaneApp"),
-        Event::RenameTitle | Event::ClosePane | Event::Settings => {
-            unreachable!("Handled before borrowing PaneApp")
-        }
-        Event::SetTitle(title) => {
+    match action {
+        PanelAction::SetTitle(title) => {
             let old = s.workspace.clone();
             s.workspace
                 .panel_mut(id)
@@ -77,22 +46,7 @@ pub(super) fn apply(
             }
             refresh_changed_views(&mut s, true);
         }
-        Event::PaneItemFocus
-        | Event::BeginItemMenu(_)
-        | Event::EndItemMenu
-        | Event::RenameItem(_) => unreachable!("Handled before borrowing PaneApp"),
-        Event::Theme(_)
-        | Event::Material(_)
-        | Event::SetCornerRadius(_)
-        | Event::SetIconGrid(_)
-        | Event::SetPanelText(_)
-        | Event::ToggleTextProtection
-        | Event::ToggleBorder
-        | Event::ToggleSnap
-        | Event::ResetPaneOptions => {
-            unreachable!("Handled before borrowing PaneApp")
-        }
-        Event::ToggleLocked => {
+        PanelAction::ToggleLocked => {
             let panel = s
                 .workspace
                 .panel_mut(id)
@@ -110,7 +64,7 @@ pub(super) fn apply(
                 }
             }
         }
-        Event::ToggleTopmost => {
+        PanelAction::ToggleTopmost => {
             let panel = s
                 .workspace
                 .panel_mut(id)
@@ -128,15 +82,15 @@ pub(super) fn apply(
                 window::set_layer(view.window.hwnd().cast(), enabled);
             }
         }
-        Event::Refresh => {
+        PanelAction::Refresh => {
             if let Some(source) = s.folders.get(&id) {
                 source.refresh();
             } else {
                 hybrid::refresh_icons(&mut s);
             }
         }
-        Event::Moving(rect) | Event::Sizing(rect, _, _) => {
-            if matches!(event, Event::Moving(_)) && tabs::preview_merge(&s, id) {
+        PanelAction::Moving(rect) | PanelAction::Sizing(rect, _, _) => {
+            if matches!(action, PanelAction::Moving(_)) && tabs::preview_merge(&s, id) {
                 return Ok(false);
             }
             if !s.workspace.pane_options().snap {
@@ -160,7 +114,7 @@ pub(super) fn apply(
             if let Some(view) = s.views.iter().find(|view| view.id == id) {
                 let scale =
                     unsafe { GetDpiForWindow(view.window.hwnd().cast()) }.max(96) as f32 / 96.0;
-                if let Event::Sizing(_, proposal, edge) = event {
+                if let PanelAction::Sizing(_, proposal, edge) = action {
                     unsafe {
                         snap::resize(
                             &mut *rect,
@@ -194,19 +148,19 @@ pub(super) fn apply(
                 }
             }
         }
-        Event::ToggleGridAlignment => {
+        PanelAction::ToggleGridAlignment => {
             let previous = s.workspace.clone();
             free_layout::toggle(&mut s.workspace, id)?;
             if let Err(error) = save(&mut s) { s.workspace = previous; return Err(error); }
             refresh_views(&mut s);
         }
-        Event::ToggleFixedGrid => {
+        PanelAction::ToggleFixedGrid => {
             let previous = s.workspace.clone();
             fixed_grid::toggle(&mut s.workspace, id)?;
             if let Err(error) = save(&mut s) { s.workspace = previous; return Err(error); }
             refresh_views(&mut s);
         }
-        Event::ToggleAutoHide => {
+        PanelAction::ToggleAutoHide => {
             if s.workspace.panel(id).is_none() {
                 return Ok(false);
             }
@@ -226,10 +180,7 @@ pub(super) fn apply(
                 show_collapsed(&s, id, s.workspace.panel(id).unwrap().collapsed());
             }
         }
-        Event::Activate(_) | Event::ActivateSelection | Event::Peek | Event::FileCommand(_) => {
-            unreachable!("Handled before borrowing PaneApp")
-        }
-        Event::Geometry(rect) => {
+        PanelAction::Geometry(rect) => {
             if s.workspace.panel(id).is_none() {
                 return Ok(false);
             }
@@ -270,13 +221,13 @@ pub(super) fn apply(
                 return Err(error.to_string());
             }
         }
-        Event::AutoHideCollapsed(collapsed) => {
+        PanelAction::AutoHideCollapsed(collapsed) => {
             // Hover state belongs to the live window, never to the persisted panel.
             if s.workspace.panel(id).is_some_and(Panel::auto_hide) {
                 show_collapsed(&s, id, collapsed);
             }
         }
-        Event::Collapse => {
+        PanelAction::Collapse => {
             let Some(panel) = s.workspace.panel(id) else {
                 return Ok(false);
             };
@@ -293,7 +244,7 @@ pub(super) fn apply(
             }
             show_collapsed(&s, id, collapsed);
         }
-        Event::Drop { index, point, offset } => {
+        PanelAction::Drop { index, point, offset } => {
             let source = items_for(&s, id);
             let Some(_) = source.get(index) else {
                 return Ok(false);
@@ -319,7 +270,6 @@ pub(super) fn apply(
             };
             drop_items(&mut s, id, &source, index, &indices, location)?;
         }
-        Event::New | Event::FolderViewport => unreachable!(),
     }
     Ok(false)
 }

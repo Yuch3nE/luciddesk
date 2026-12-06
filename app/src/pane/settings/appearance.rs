@@ -34,7 +34,7 @@ pub(super) fn solid_style(store: &luciddesk_storage::WorkspaceStore, dark: bool)
     if let Ok(Some(value)) = store.preference("solid_style") {
         if let Some((color, opacity)) = value.split_once('|') {
             if let (Ok(color), Ok(opacity)) = (color.parse::<u32>(), opacity.parse::<f32>()) {
-                if color <= 0xffffff && opacity.is_finite() && (0.0..=1.0).contains(&opacity) {
+                if color <= 0xffffff && (0.0..=1.0).contains(&opacity) {
                     return Backdrop::Solid { color, opacity };
                 }
             }

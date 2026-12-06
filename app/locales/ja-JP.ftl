@@ -4,10 +4,8 @@
 ui-could-not-load-app-icon = { "アプリアイコンを読み込めません：" }{ $arg0 }
 
 # 缺少原生 Hook DLL {}。请构建整个 workspace 后启动：{e}
-ui-missing-hook-dll-build-the-entire-workspace = { "Hook DLL " }{ $arg0 }{ " が見つかりません。ワークスペース全体をビルドしてから起動してください：" }{ $e }
 
 # 配置路径无效
-ui-invalid-configuration-path = { "設定パスが無効です" }
 
 # 无法注册托盘恢复消息
 ui-could-not-register-tray-recovery-message = { "通知領域アイコンの設定を完了できません。\u000A\u000Aエラーの詳細：\u000AWindows タスクバーの再起動通知を受信できません。" }
@@ -72,7 +70,6 @@ ui-select-a-folder-to-display = { "表示するフォルダーを選択" }
 ui-could-not-open-folder-picker = { "フォルダー選択ウィンドウを開けません。" }
 
 # 该字体未安装，或不支持所需的中英文字符
-ui-font-not-installed-or-missing-required-chinese-latin-glyphs = { "このフォントは未インストールか、必要な中国語・英数字に対応していません。" }
 
 # 请先退出其他桌面整理软件
 ui-close-other-desktop-organizers-first = { "先に他のデスクトップ整理ソフトを終了してください。" }
@@ -80,7 +77,6 @@ ui-close-other-desktop-organizers-first = { "先に他のデスクトップ整�
 # 请先退出旧的全桌面接管版本，恢复桌面图标显示
 
 # 读取清单期间桌面视图已替换，将重新定位
-ui-desktop-view-changed-while-reading-reconnecting = { "デスクトップの状態が変わったため、接続を完了できませんでした。" }
 
 # Explorer 视图过滤连接已断开
 ui-explorer-view-filter-disconnected = { "エクスプローラーの表示フィルターとの接続が切断されました。" }
@@ -116,7 +112,6 @@ ui-list = { "一覧" }
 ui-columns = { "列" }
 
 # 展开 / 收起面板
-ui-expand-collapse-panel = { "パネルを展開 / 折りたたむ" }
 
 # 锁定面板
 ui-lock-panel = { "パネルを固定" }
@@ -134,7 +129,6 @@ ui-new-group-panel = { "新しいデスクトップパネル" }
 ui-tabs = { "タブ" }
 
 # 设置…
-ui-settings-9497 = { "設定…" }
 
 # 关闭面板
 ui-close-panel = { "パネルを閉じる" }
@@ -463,7 +457,6 @@ ui-unlock-the-panel-first = { "先にパネルの固定を解除してくださ�
 tab-id-overflow = { "新しいタブを追加できません。\u000A\u000Aエラーの詳細：\u000A新しいタブの識別番号を割り当てられません。番号が使用可能な範囲を超えています。" }
 
 # 文件夹面板不支持标签，请新建独立文件夹面板
-ui-folder-panels-do-not-support-tabs-create-a-separate-panel = { "フォルダーパネルはタブに対応していません。独立したフォルダーパネルを作成してください。" }
 
 # 请选择未锁定的普通面板
 ui-select-an-unlocked-group-panel = { "固定されていないデスクトップパネルを選択してください。" }
@@ -480,7 +473,6 @@ ui-tabs-a81a = { "+ " }{ $remaining }{ " タブ" }
 ui-could-not-register-panel-notifications = { "アプリの準備を完了できません。\u000A\u000Aエラーの詳細：\u000Aバックグラウンドタスクの完了通知を受信できません。" }
 
 # 面板渲染失败：{error}
-ui-group-rendering-failed = { "パネルの描画に失敗しました：" }{ $error }
 
 # 菜单准备未完成
 ui-menu-is-not-ready = { "メニューの準備ができていません。しばらくしてから再試行してください。" }
@@ -684,7 +676,6 @@ ui-default-view = { "既定の表示" }
 ui-applies-to-new-panels-existing-panels-keep-their-settings = 新規フォルダーパネルの既定表示（アイコンまたは一覧）を選択します。
 
 # 列表视图中显示此列；名称始终显示。
-ui-show-this-column-in-list-view-name-is-always-shown = { "一覧表示にこの列を表示します（名前は常に表示されます）。" }
 
 # 恢复视图默认值
 ui-reset-view-defaults = { "表示の既定値を復元" }
@@ -765,7 +756,6 @@ ui-appearance = { "外観" }
 ui-app-theme = { "アプリのテーマ" }
 
 # 选择浅色、深色或跟随系统。
-ui-choose-light-dark-or-system-default = { "ライト、ダーク、システム設定から選択します。" }
 
 # 跟随系统
 ui-system-default = { "システムに従う" }
@@ -780,7 +770,6 @@ ui-dark = { "ダーク" }
 ui-window-material = { "ウィンドウの背景" }
 
 # 选择面板背景的质感。
-ui-choose-the-panel-background-material = { "パネル背景の質感を選択します。" }
 
 # 亚克力
 ui-acrylic = { "アクリル" }
@@ -807,7 +796,6 @@ ui-acrylic-frosted-glass = { "アクリル · すりガラス" }
 ui-background-color = { "背景色" }
 
 # 当前颜色 #{color:06X}
-ui-current-color = { "現在の色 #" }{ $color }
 
 # 编辑配色
 ui-edit-colors = { "配色を編集" }
@@ -831,7 +819,6 @@ ui-default = { "既定" }
 ui-reset-material = { "背景効果をリセット" }
 
 # 将效果强度还原到默认值。
-ui-reset-effect-strength-to-its-default = { "効果の強さを既定に戻します。" }
 
 # 调整面板外形、文字和图标布局，修改即时生效。
 ui-adjust-panel-shape-text-and-icon-layout-changes-apply-immediately = { "パネルの形状、文字、アイコン配置を調整します。すぐに反映されます。" }
@@ -898,7 +885,6 @@ ui-adjust-icon-size-and-spacing-together = アイコンのサイズと間隔を�
 ui-reset-panel-layout = { "レイアウトをリセット" }
 
 # 将本页设置还原到默认值。
-ui-reset-this-page-to-its-defaults = { "このページの設定を既定に戻します。" }
 
 # 连接预览程序，在面板内使用快捷键预览文件。
 ui-connect-a-preview-app-to-preview-files-with-a-shortcut = { "プレビューアプリに接続し、ショートカットでファイルを表示します。" }
@@ -968,7 +954,6 @@ ui-copy-diagnostics = { "診断情報をコピー" }
 ui-backups-contain-settings-and-layouts-not-your-actual-files = { "設定とパネルレイアウトのみを保存します。実際のファイルやプラグイン個別の設定は含まれません。" }
 
 # 返回备份与恢复
-ui-back-to-backup-restore = { "バックアップと復元に戻る" }
 
 # 配置维护
 ui-configuration-maintenance = { "設定の管理" }
@@ -1021,7 +1006,6 @@ ui-backup-interval = { "最短バックアップ間隔" }
 ui-how-often-automatic-backups-run = { "自動バックアップの最短間隔を設定します。変更がない場合は重複作成しません。" }
 
 # {} 分钟
-ui-minutes = { $arg0 }{ " 分" }
 
 # 保留自动备份
 ui-keep-automatic-backups = { "自動バックアップの保持数" }
@@ -1030,7 +1014,6 @@ ui-keep-automatic-backups = { "自動バックアップの保持数" }
 ui-older-automatic-backups-beyond-this-limit-are-removed = { "上限を超えた古い自動バックアップを自動削除します。手動バックアップは削除されません。" }
 
 # 最近 {} 份
-ui-last-backups = { "最新 " }{ $arg0 }{ " 件" }
 
 # 手动操作
 ui-manual-actions = { "手動操作" }
@@ -1057,7 +1040,6 @@ ui-return-to-the-configuration-before-this-restore = { "今回の復元前の設
 ui-undo-restore = { "復元を元に戻す…" }
 
 # 管理配置目录、重新加载或导出配置。
-ui-manage-the-configuration-folder-reload-or-export-settings = { "設定フォルダーの管理、再読み込み、エクスポートを行います。" }
 
 # 最新备份在前；手动备份不会自动清理。
 ui-newest-first-manual-backups-are-not-automatically-removed = { "新しい順に表示します。手動バックアップは自動削除されません。" }
@@ -1084,7 +1066,6 @@ ui-your-backups-will-appear-here-after-the-first-one-is-created = { "最初の�
 ui-total = { $arg0 }{ " / " }{ $arg1 }{ " · 合計 " }{ $arg2 }{ " 件" }
 
 # 仅列出普通字重、非斜体且支持常用中英文的字体。
-ui-lists-regular-non-italic-fonts-with-common-chinese-and-latin-glyphs = { "標準ウェイト・非斜体で、中国語と英数字に対応するフォントを表示します。" }
 
 # 当前字体
 ui-current-font = { "現在のフォント" }
@@ -1096,16 +1077,13 @@ ui-available-fonts = { "利用可能なフォント" }
 ui-no-fonts-available = { "利用可能なフォントがありません" }
 
 # 可恢复默认字体继续使用。
-ui-reset-to-the-default-font-to-continue = { "既定のフォントに戻すと使用できます。" }
 
 # {} / {} · {} 种字体
-ui-fonts-7446 = { $arg0 }{ " / " }{ $arg1 }{ " · " }{ $arg2 }{ " フォント" }
 
 # 恢复默认字体
 ui-reset-font = { "フォントをリセット" }
 
 # 使用应用内置的默认字体。
-ui-use-the-app-s-default-font = { "アプリの既定フォントを使用します。" }
 
 # 桌面面板
 ui-desktop-panel = { "デスクトップパネル" }
@@ -1132,7 +1110,6 @@ ui-changelog-url = { "https://github.com/Yuch3nE/luciddesk/blob/main/CHANGELOG.e
 font-fallback = { "代替フォント" }
 font-preview = デスクトップ · ファイル  Aa 0123
 
-show-panels-hotkey = すべてのパネルを表示
 
 show-panels-enable = グローバルショートカットを有効にする
 
@@ -1148,7 +1125,6 @@ font-load-failed = フォントを読み込めませんでした。このペー�
 
 tray-search = ファイルを検索
 tray-refresh-all = すべてのパネルを更新
-tray-open-config = 設定フォルダーを開く
 tray-desktop-disconnected = デスクトップ未接続 · 再接続
 tray-show-hidden-panels = 非表示のパネルを表示
 tray-update-available = 利用可能な更新 (v{ $version })
@@ -1193,8 +1169,6 @@ startup-transfer-action = このバージョンに切り替え
 startup-transfer-unavailable = LucidDesk が作成したスタートアップ項目のみ切り替えられます。
 startup-transfer-changed = スタートアップ項目が変更されました。状態を確認してから再試行してください。
 startup-manage = Windows のスタートアップを管理
-startup-manage-description = Windows の設定でスタートアップアプリの有効・無効を管理します。
-startup-open-settings = 設定を開く
 startup-invalid-path = アプリのパスが無効か、起動コマンドが 260 文字を超えています。
 startup-user-disabled = Windows のスタートアップ アプリで無効になっています。Windows 設定で再度有効にしてください。
 startup-policy-disabled = システムポリシーにより無効になっています。
@@ -1212,9 +1186,6 @@ ui-desktop-log-failed = { "診断ログを書き込めませんでした。調�
 diagnostics-section = 診断ログ
 diagnostics-level = ログレベル
 
-ui-sort-by-name = 名前で並べ替え
-ui-sort-ascending = 昇順
-ui-sort-descending = 降順
 
 # Agent integration
 agent-section = 自動化
@@ -1232,19 +1203,15 @@ ui-sort-by = 並べ替え
 
 desktop-default-align-description = オフにすると自由に配置でき、自動整列もオフになります。
 desktop-default-arrange-description = アイコンを隙間なく並べ、グリッドに合わせます。
-ui-icon-arrangement = アイコンの配置
 monitor-title = システムモニター
-monitor-new = システムモニターパネルを作成
 monitor-cpu = CPU
 monitor-memory = メモリ
 monitor-gpu = GPU
 monitor-network = ネットワーク
 monitor-disk = ディスク
 monitor-compact = コンパクト表示
-monitor-resume = 計測を再開
 monitor-pause = 計測を一時停止
 monitor-metrics = 表示する項目
-monitor-first = 先頭に移動
 monitor-interval = 更新間隔
 monitor-one-second = 1 秒
 monitor-two-seconds = 2 秒
@@ -1252,7 +1219,6 @@ monitor-five-seconds = 5 秒
 monitor-select-network = ネットワークを選択…
 monitor-select-disk = ディスクを選択…
 monitor-select-gpu = GPU を選択…
-monitor-task-manager = タスクマネージャーを開く
 monitor-auto = 自動選択
 monitor-unavailable = 取得できません
 monitor-collecting = 計測中
@@ -1283,7 +1249,6 @@ error-operation-title = 操作を完了できませんでした
 error-startup-title = 起動できません
 error-connection-title = { "デスクトップ接続を利用できません" }
 error-unknown = { "エラーの詳細は提供されていません。" }
-error-copy-hint = Ctrl+C でこのメッセージ全体をコピーできます。
 
 error-open-item = { "選択した項目を開けません。\u000A\u000A項目：\u000A" }{ $path }{ "\u000A\u000Aエラーの詳細：\u000A" }{ $error }
 
@@ -1449,8 +1414,6 @@ classification-item-type-shortcut = ショートカット
 classification-extensions = 拡張子
 classification-keyword = キーワード
 classification-regex = 正規表現を使用
-classification-expand-details = ルールの条件を展開
-classification-collapse-details = ルールの条件を折りたたむ
 classification-pattern = 正規表現
 classification-enabled = 有効
 classification-edit = ルールを編集

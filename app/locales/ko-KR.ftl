@@ -4,10 +4,8 @@
 ui-could-not-load-app-icon = { "앱 아이콘을 불러올 수 없습니다: " }{ $arg0 }
 
 # 缺少原生 Hook DLL {}。请构建整个 workspace 后启动：{e}
-ui-missing-hook-dll-build-the-entire-workspace = { "Hook DLL " }{ $arg0 }{ " 파일이 없습니다. 전체 워크스페이스를 빌드한 후 실행하세요: " }{ $e }
 
 # 配置路径无效
-ui-invalid-configuration-path = { "잘못된 설정 경로" }
 
 # 无法注册托盘恢复消息
 ui-could-not-register-tray-recovery-message = { "알림 영역 아이콘 설정을 완료할 수 없습니다.\u000A\u000A오류 세부 정보:\u000AWindows 작업 표시줄 다시 시작 알림을 받을 수 없습니다." }
@@ -72,7 +70,6 @@ ui-select-a-folder-to-display = { "표시할 폴더 선택" }
 ui-could-not-open-folder-picker = { "폴더 선택 창을 열 수 없습니다." }
 
 # 该字体未安装，或不支持所需的中英文字符
-ui-font-not-installed-or-missing-required-chinese-latin-glyphs = { "글꼴이 설치되지 않았거나 필요한 중국어 및 영문자를 지원하지 않습니다." }
 
 # 请先退出其他桌面整理软件
 ui-close-other-desktop-organizers-first = { "다른 바탕 화면 정리 프로그램을 먼저 종료하세요." }
@@ -80,7 +77,6 @@ ui-close-other-desktop-organizers-first = { "다른 바탕 화면 정리 프로�
 # 请先退出旧的全桌面接管版本，恢复桌面图标显示
 
 # 读取清单期间桌面视图已替换，将重新定位
-ui-desktop-view-changed-while-reading-reconnecting = { "바탕 화면이 변경되어 이번 연결을 완료하지 못했습니다." }
 
 # Explorer 视图过滤连接已断开
 ui-explorer-view-filter-disconnected = { "파일 탐색기 보기 필터와의 연결이 끊어졌습니다." }
@@ -116,7 +112,6 @@ ui-list = { "목록" }
 ui-columns = { "열" }
 
 # 展开 / 收起面板
-ui-expand-collapse-panel = { "패널 펼치기 / 접기" }
 
 # 锁定面板
 ui-lock-panel = { "패널 잠금" }
@@ -134,7 +129,6 @@ ui-new-group-panel = { "새 바탕 화면 패널" }
 ui-tabs = { "탭" }
 
 # 设置…
-ui-settings-9497 = { "설정…" }
 
 # 关闭面板
 ui-close-panel = { "패널 닫기" }
@@ -463,7 +457,6 @@ ui-unlock-the-panel-first = { "먼저 패널 잠금을 해제하세요." }
 tab-id-overflow = { "새 탭을 추가할 수 없습니다.\u000A\u000A오류 세부 정보:\u000A새 탭의 식별 번호를 할당할 수 없습니다. 번호가 사용 가능한 범위를 벗어났습니다." }
 
 # 文件夹面板不支持标签，请新建独立文件夹面板
-ui-folder-panels-do-not-support-tabs-create-a-separate-panel = { "폴더 패널은 탭을 지원하지 않습니다. 별도의 폴더 패널을 만드세요." }
 
 # 请选择未锁定的普通面板
 ui-select-an-unlocked-group-panel = { "잠겨 있지 않은 바탕 화면 패널을 선택하세요." }
@@ -480,7 +473,6 @@ ui-tabs-a81a = { "+ " }{ $remaining }{ "개 탭" }
 ui-could-not-register-panel-notifications = { "앱 준비를 완료할 수 없습니다.\u000A\u000A오류 세부 정보:\u000A백그라운드 작업 완료 알림을 받을 수 없습니다." }
 
 # 面板渲染失败：{error}
-ui-group-rendering-failed = { "패널 렌더링 실패: " }{ $error }
 
 # 菜单准备未完成
 ui-menu-is-not-ready = { "메뉴가 아직 준비되지 않았습니다. 잠시 후 다시 시도하세요." }
@@ -684,7 +676,6 @@ ui-default-view = { "기본 보기" }
 ui-applies-to-new-panels-existing-panels-keep-their-settings = 새 폴더 패널의 기본 보기(아이콘 또는 목록)를 선택합니다.
 
 # 列表视图中显示此列；名称始终显示。
-ui-show-this-column-in-list-view-name-is-always-shown = { "목록 보기에 이 열을 표시합니다(이름 열은 항상 표시됩니다)." }
 
 # 恢复视图默认值
 ui-reset-view-defaults = { "기본 보기 복원" }
@@ -765,7 +756,6 @@ ui-appearance = { "모양" }
 ui-app-theme = { "앱 테마" }
 
 # 选择浅色、深色或跟随系统。
-ui-choose-light-dark-or-system-default = { "밝게, 어둡게 또는 시스템 설정을 선택합니다." }
 
 # 跟随系统
 ui-system-default = { "시스템 설정 사용" }
@@ -780,7 +770,6 @@ ui-dark = { "어둡게" }
 ui-window-material = { "창 재질" }
 
 # 选择面板背景的质感。
-ui-choose-the-panel-background-material = { "패널 배경 재질을 선택합니다." }
 
 # 亚克力
 ui-acrylic = { "아크릴" }
@@ -807,7 +796,6 @@ ui-acrylic-frosted-glass = { "아크릴 · 반투명 유리" }
 ui-background-color = { "배경색" }
 
 # 当前颜色 #{color:06X}
-ui-current-color = { "현재 색상 #" }{ $color }
 
 # 编辑配色
 ui-edit-colors = { "색상 편집" }
@@ -831,7 +819,6 @@ ui-default = { "기본값" }
 ui-reset-material = { "재질 효과 복원" }
 
 # 将效果强度还原到默认值。
-ui-reset-effect-strength-to-its-default = { "효과 강도를 기본값으로 복원합니다." }
 
 # 调整面板外形、文字和图标布局，修改即时生效。
 ui-adjust-panel-shape-text-and-icon-layout-changes-apply-immediately = { "패널 모양, 텍스트, 아이콘 배치를 조정하면 즉시 적용됩니다." }
@@ -898,7 +885,6 @@ ui-adjust-icon-size-and-spacing-together = 아이콘 크기와 간격을 함께 
 ui-reset-panel-layout = { "레이아웃 초기화" }
 
 # 将本页设置还原到默认值。
-ui-reset-this-page-to-its-defaults = { "이 페이지의 설정을 기본값으로 복원합니다." }
 
 # 连接预览程序，在面板内使用快捷键预览文件。
 ui-connect-a-preview-app-to-preview-files-with-a-shortcut = { "미리 보기 앱을 연결해 단축키로 파일을 미리 봅니다." }
@@ -968,7 +954,6 @@ ui-copy-diagnostics = { "진단 정보 복사" }
 ui-backups-contain-settings-and-layouts-not-your-actual-files = { "설정과 패널 레이아웃만 저장하며, 실제 파일이나 플러그인별 설정은 포함되지 않습니다." }
 
 # 返回备份与恢复
-ui-back-to-backup-restore = { "백업 및 복원으로 돌아가기" }
 
 # 配置维护
 ui-configuration-maintenance = { "설정 관리" }
@@ -1021,7 +1006,6 @@ ui-backup-interval = { "최소 백업 간격" }
 ui-how-often-automatic-backups-run = { "자동 백업의 최소 간격을 설정합니다. 변경 사항이 없으면 중복 생성하지 않습니다." }
 
 # {} 分钟
-ui-minutes = { $arg0 }{ "분" }
 
 # 保留自动备份
 ui-keep-automatic-backups = { "자동 백업 보관" }
@@ -1030,7 +1014,6 @@ ui-keep-automatic-backups = { "자동 백업 보관" }
 ui-older-automatic-backups-beyond-this-limit-are-removed = { "한도를 초과한 오래된 자동 백업을 자동으로 정리합니다. 수동 백업은 유지됩니다." }
 
 # 最近 {} 份
-ui-last-backups = { "최근 " }{ $arg0 }{ "개" }
 
 # 手动操作
 ui-manual-actions = { "수동 작업" }
@@ -1057,7 +1040,6 @@ ui-return-to-the-configuration-before-this-restore = { "이번 복원 이전의 
 ui-undo-restore = { "복원 실행 취소…" }
 
 # 管理配置目录、重新加载或导出配置。
-ui-manage-the-configuration-folder-reload-or-export-settings = { "설정 폴더를 관리하고 설정을 다시 불러오거나 내보냅니다." }
 
 # 最新备份在前；手动备份不会自动清理。
 ui-newest-first-manual-backups-are-not-automatically-removed = { "최신순입니다. 수동 백업은 자동 삭제되지 않습니다." }
@@ -1084,7 +1066,6 @@ ui-your-backups-will-appear-here-after-the-first-one-is-created = { "첫 백업�
 ui-total = { $arg0 }{ " / " }{ $arg1 }{ " · 총 " }{ $arg2 }{ "개" }
 
 # 仅列出普通字重、非斜体且支持常用中英文的字体。
-ui-lists-regular-non-italic-fonts-with-common-chinese-and-latin-glyphs = { "일반 굵기, 비기울임꼴이며 중국어와 영문자를 지원하는 글꼴만 표시합니다." }
 
 # 当前字体
 ui-current-font = { "현재 글꼴" }
@@ -1096,16 +1077,13 @@ ui-available-fonts = { "사용 가능한 글꼴" }
 ui-no-fonts-available = { "사용 가능한 글꼴 없음" }
 
 # 可恢复默认字体继续使用。
-ui-reset-to-the-default-font-to-continue = { "기본 글꼴로 복원하여 계속 사용할 수 있습니다." }
 
 # {} / {} · {} 种字体
-ui-fonts-7446 = { $arg0 }{ " / " }{ $arg1 }{ " · 글꼴 " }{ $arg2 }{ "개" }
 
 # 恢复默认字体
 ui-reset-font = { "기본 글꼴 복원" }
 
 # 使用应用内置的默认字体。
-ui-use-the-app-s-default-font = { "앱의 기본 글꼴을 사용합니다." }
 
 # 桌面面板
 ui-desktop-panel = { "바탕 화면 패널" }
@@ -1132,7 +1110,6 @@ ui-changelog-url = { "https://github.com/Yuch3nE/luciddesk/blob/main/CHANGELOG.e
 font-fallback = { "대체 글꼴" }
 font-preview = 바탕 화면 · 파일 미리 보기  Aa 0123
 
-show-panels-hotkey = 모든 패널 표시
 
 show-panels-enable = 전역 단축키 사용
 
@@ -1148,7 +1125,6 @@ font-load-failed = 글꼴을 불러오지 못했습니다. 이 페이지를 다�
 
 tray-search = 파일 검색
 tray-refresh-all = 모든 패널 새로 고침
-tray-open-config = 설정 폴더 열기
 tray-desktop-disconnected = 바탕 화면 연결 끊김 · 다시 연결
 tray-show-hidden-panels = 숨겨진 패널 표시
 tray-update-available = 업데이트 가능 (v{ $version })
@@ -1193,8 +1169,6 @@ startup-transfer-action = 현재 버전으로 전환
 startup-transfer-unavailable = LucidDesk에서 만든 시작 항목만 전환할 수 있습니다.
 startup-transfer-changed = 시작 항목이 변경되었습니다. 상태를 확인한 후 다시 시도하세요.
 startup-manage = Windows 시작 앱 관리
-startup-manage-description = Windows 설정에서 시작 앱과 활성화 상태를 관리합니다.
-startup-open-settings = 설정 열기
 startup-invalid-path = 앱 경로가 잘못되었거나 시작 명령이 260자를 초과합니다.
 startup-user-disabled = Windows 시작 앱에서 비활성화되었습니다. Windows 설정에서 다시 활성화하세요.
 startup-policy-disabled = 시스템 정책에 의해 비활성화되었습니다.
@@ -1212,9 +1186,6 @@ ui-desktop-log-failed = { "진단 로그를 기록하지 못했습니다. 문제
 diagnostics-section = 진단 로그
 diagnostics-level = 로그 수준
 
-ui-sort-by-name = 이름순 정렬
-ui-sort-ascending = 오름차순
-ui-sort-descending = 내림차순
 
 # Agent integration
 agent-section = 자동화
@@ -1232,19 +1203,15 @@ ui-sort-by = 정렬 기준
 
 desktop-default-align-description = 끄면 자유롭게 배치할 수 있으며 자동 정렬도 꺼집니다.
 desktop-default-arrange-description = 아이콘을 빈틈없이 배치하고 격자에 맞춥니다.
-ui-icon-arrangement = 아이콘 배치
 monitor-title = 시스템 모니터
-monitor-new = 새 시스템 모니터 패널
 monitor-cpu = CPU
 monitor-memory = 메모리
 monitor-gpu = GPU
 monitor-network = 네트워크
 monitor-disk = 디스크
 monitor-compact = 간결한 레이아웃
-monitor-resume = 측정 재개
 monitor-pause = 측정 일시 중지
 monitor-metrics = 표시할 지표
-monitor-first = 맨 앞으로 이동
 monitor-interval = 새로 고침 간격
 monitor-one-second = 1초
 monitor-two-seconds = 2초
@@ -1252,7 +1219,6 @@ monitor-five-seconds = 5초
 monitor-select-network = 네트워크 선택…
 monitor-select-disk = 디스크 선택…
 monitor-select-gpu = GPU 선택…
-monitor-task-manager = 작업 관리자 열기
 monitor-auto = 자동 선택
 monitor-unavailable = 사용할 수 없음
 monitor-collecting = 측정 중
@@ -1283,7 +1249,6 @@ error-operation-title = 작업을 완료하지 못했습니다
 error-startup-title = 시작할 수 없습니다
 error-connection-title = { "바탕 화면 연결 사용 불가" }
 error-unknown = { "오류 세부 정보가 제공되지 않았습니다." }
-error-copy-hint = Ctrl+C를 눌러 이 메시지 전체를 복사할 수 있습니다.
 
 error-open-item = { "선택한 항목을 열 수 없습니다.\u000A\u000A항목:\u000A" }{ $path }{ "\u000A\u000A오류 세부 정보:\u000A" }{ $error }
 
@@ -1449,8 +1414,6 @@ classification-item-type-shortcut = 바로 가기
 classification-extensions = 확장자
 classification-keyword = 키워드
 classification-regex = 정규식 사용
-classification-expand-details = 규칙 조건 펼치기
-classification-collapse-details = 규칙 조건 접기
 classification-pattern = 정규 표현식
 classification-enabled = 사용
 classification-edit = 규칙 편집

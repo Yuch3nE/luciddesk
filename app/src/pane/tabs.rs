@@ -3,17 +3,11 @@ use super::*;
 use luciddesk_core::PaneTabs;
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
-/// A mixed group remains available when Explorer reconnects.
+/// Non-tabbed panels (folder, search, monitor) remain available when Explorer reconnects.
 pub(super) fn independent(workspace: &Workspace, id: PanelId) -> bool {
     workspace
         .panel(id)
         .is_some_and(|p| !p.supports_tabs())
-        || workspace.tab_group(id).is_some_and(|group| {
-            group
-                .members
-                .iter()
-                .any(|id| workspace.panel(*id).is_some_and(|p| p.folder().is_some()))
-        })
 }
 
 pub(super) fn decorate(workspace: &Workspace, id: PanelId, model: &mut GroupModel) {
@@ -68,12 +62,6 @@ fn select_impl(state: &Rc<RefCell<PaneApp>>, from: PanelId, to: PanelId, persist
             Some(model) => model.clone(),
             None => create_model(&s, to)?,
         };
-        next.folder_columns = folder::saved_columns(&s.store, to)?;
-        next.folder_visible_columns = folder::visible_columns(&s.store, to)?;
-        folder::ensure(&mut s, to)?;
-        if let Some(source) = s.folders.get(&to) {
-            source.set_active(false);
-        }
         if persist {
             s.workspace.sync_tab_windows();
             let mut groups = s.workspace.tab_groups().to_vec();
@@ -124,10 +112,6 @@ fn select_impl(state: &Rc<RefCell<PaneApp>>, from: PanelId, to: PanelId, persist
         view.id = to;
         view.target.set(to);
         s.tab_models.insert(from, old);
-        folder::deactivate(&mut s, from);
-        if let Some(source) = s.folders.get(&to) {
-            source.set_active(true);
-        }
         if let Some(runtime) = &mut s.runtime {
             if let Some(position) = runtime.layouts.positions.get(&from).copied() {
                 runtime.layouts.positions.insert(to, position);
@@ -136,15 +120,7 @@ fn select_impl(state: &Rc<RefCell<PaneApp>>, from: PanelId, to: PanelId, persist
         refresh_changed_views(&mut s, true);
         s.wake.notify();
     }
-    let register = state.borrow().session.is_some()
-        || state
-            .borrow()
-            .workspace
-            .panel(to)
-            .unwrap()
-            .folder()
-            .is_some();
-    if register {
+    if state.borrow().session.is_some() {
         hybrid::register_drop(state, to)?;
     }
     unsafe {
@@ -157,27 +133,16 @@ fn select_impl(state: &Rc<RefCell<PaneApp>>, from: PanelId, to: PanelId, persist
 pub(super) fn add(
     state: &Rc<RefCell<PaneApp>>,
     id: PanelId,
-    folder: Option<std::path::PathBuf>,
 ) -> Result<(), String> {
     let next = {
         let mut s = state.borrow_mut();
         let source = s.workspace.panel(id).ok_or(crate::i18n::text("ui-panel-closed"))?.clone();
-        if !source.supports_tabs() || folder.is_some() {
+        if !source.supports_tabs() {
             return Err(crate::i18n::text("ui-only-group-panels-support-tabs").into());
         }
         let next = next_panel_id(&s)?;
-        let title = folder
-            .as_ref()
-            .and_then(|p| p.file_name())
-            .map(|s| s.to_string_lossy().into_owned())
-            .unwrap_or_else(|| crate::i18n::text("ui-new-group").into());
-        let mut panel = Panel::new(next, title, source.rect());
-        panel.set_folder(folder);
-        if panel.folder().is_some() {
-            folder::Defaults::load(&s.store)?.apply(&s.store, &mut panel)?;
-        } else {
-            layout_defaults::Mode::load(&s.store)?.apply(&mut panel);
-        }
+        let mut panel = Panel::new(next, crate::i18n::text("ui-new-group"), source.rect());
+        layout_defaults::Mode::load(&s.store)?.apply(&mut panel);
         let previous = s.workspace.clone();
         s.workspace.add_panel(panel).map_err(|e| e.to_string())?;
         let mut groups = s.workspace.tab_groups().to_vec();
@@ -200,10 +165,6 @@ pub(super) fn add(
         next
     };
     select(state, id, next)
-}
-
-pub(super) fn choose_folder(_state: &Rc<RefCell<PaneApp>>, _id: PanelId) -> Result<(), String> {
-    Err(crate::i18n::text("ui-folder-panels-do-not-support-tabs-create-a-separate-panel").into())
 }
 
 pub(super) fn close(state: &Rc<RefCell<PaneApp>>, id: PanelId) -> Result<(), String> {
@@ -234,7 +195,6 @@ pub(super) fn close(state: &Rc<RefCell<PaneApp>>, id: PanelId) -> Result<(), Str
         return Err(error);
     }
     hybrid::record_released_items(&mut s, &previous);
-    s.folders.remove(&id);
     s.tab_models.remove(&id);
     refresh_changed_views(&mut s, true);
     Ok(())
@@ -276,7 +236,7 @@ pub(super) fn reorder(
     Ok(())
 }
 
-/// Split one content ID out without changing its desktop membership or folder source.
+/// Split one content ID out without changing its desktop membership.
 pub(super) fn detach(state: &Rc<RefCell<PaneApp>>, id: PanelId) -> Result<(), String> {
     let group = {
         let s = state.borrow();
@@ -334,7 +294,6 @@ pub(super) fn detach(state: &Rc<RefCell<PaneApp>>, id: PanelId) -> Result<(), St
             if let (Some(runtime), Some(position)) = (&mut s.runtime, previous_position) {
                 runtime.layouts.positions.insert(id, position);
             }
-            folder::deactivate(&mut s, id);
             take_view(&mut s, id)
         };
         drop(view);
@@ -342,9 +301,6 @@ pub(super) fn detach(state: &Rc<RefCell<PaneApp>>, id: PanelId) -> Result<(), St
     }
     let mut s = state.borrow_mut();
     restore_cached_model(&mut s, id);
-    if let Some(source) = s.folders.get(&id) {
-        source.set_active(true);
-    }
     refresh_changed_views(&mut s, true);
     s.wake.notify();
     Ok(())
@@ -437,9 +393,6 @@ fn merge(state: &Rc<RefCell<PaneApp>>, from: PanelId, to: PanelId) -> Result<(),
         }
         let view = take_view(&mut s, from).unwrap();
         s.tab_models.insert(from, view.model.borrow().clone());
-        for id in source {
-            folder::deactivate(&mut s, id);
-        }
         refresh_changed_views(&mut s, true);
         s.wake.notify();
         view
@@ -846,7 +799,7 @@ mod tests {
             crate::i18n::with_locale(locale, || {
                 let expected = crate::i18n::text("tab-id-overflow");
                 assert_ne!(expected, "tab-id-overflow");
-                assert_eq!(add(&state, PanelId::new(1), None).unwrap_err(), expected);
+                assert_eq!(add(&state, PanelId::new(1)).unwrap_err(), expected);
                 assert_eq!(state.borrow().workspace, before);
             });
         }
@@ -868,7 +821,7 @@ mod tests {
             .borrow_mut()
             .select_item(1, false, false);
         let original = state.borrow().workspace.desktop_items().to_vec();
-        add(&state, first, None).unwrap();
+        add(&state, first).unwrap();
         let second = state.borrow().views[0].id;
         assert_ne!(first, second);
         assert_eq!(state.borrow().views.len(), 1);
@@ -879,7 +832,7 @@ mod tests {
         select(&state, second, first).unwrap();
         assert_eq!(state.borrow().views[0].model.borrow().selected, Some(1));
         assert_eq!(state.borrow().views[0].model.borrow().tabs[1].1, "资料");
-        add(&state, first, None).unwrap();
+        add(&state, first).unwrap();
         let third = state.borrow().views[0].id;
         select(&state, third, first).unwrap();
         handle(&state, first, Event::CloseTabId(third)).unwrap();
@@ -957,12 +910,12 @@ mod tests {
             .set_appearance(luciddesk_core::PanelTheme::Dark, luciddesk_core::Backdrop::Mica);
         let first = PanelId::new(1);
         create_view(&state, first).unwrap();
-        add(&state, first, None).unwrap();
+        add(&state, first).unwrap();
         let second = state.borrow().views[0].id;
         detach(&state, second).unwrap();
-        add(&state, first, None).unwrap();
+        add(&state, first).unwrap();
         let left = state.borrow().workspace.tab_group(first).unwrap().clone();
-        add(&state, second, None).unwrap();
+        add(&state, second).unwrap();
         let right = state.borrow().workspace.tab_group(second).unwrap().clone();
         state
             .borrow_mut()
@@ -1046,8 +999,7 @@ mod tests {
         create_view(&state, first).unwrap();
         create_view(&state, folder).unwrap();
         let before = state.borrow().workspace.clone();
-        assert!(add(&state, first, Some(root.path().to_path_buf())).is_err());
-        assert!(add(&state, folder, None).is_err());
+        assert!(add(&state, folder).is_err());
         assert!(merge(&state, folder, first).is_err());
         assert!(merge(&state, first, folder).is_err());
         assert_eq!(merge_target(&state.borrow(), folder), None);

@@ -567,7 +567,7 @@ fn scene_with_mica(
             width,
             crate::i18n::text("ui-choose-a-preset-or-adjust-rgb-changes-apply-immediately"),
         );
-        form.back(crate::i18n::text("ui-back"), Action::Page(0));
+        form.back(Action::Page(0));
         form.preview(
             &crate::i18n::format(
                 "ui-panel-preview",
@@ -1059,10 +1059,7 @@ pub(super) fn backup_page(
         crate::i18n::text("ui-backups-contain-settings-and-layouts-not-your-actual-files"),
     );
     if advanced {
-        form.back(
-            crate::i18n::text("ui-back-to-backup-restore"),
-            Action::Page(6),
-        );
+        form.back(Action::Page(6));
         backup_failure(&mut form, view);
         form.section(crate::i18n::text("ui-configuration-maintenance"));
         form.group(|form| {
@@ -1194,10 +1191,7 @@ pub(super) fn backup_history(s: &mut Scene, width: f32, view: &recovery::View, o
         width,
         crate::i18n::text("ui-newest-first-manual-backups-are-not-automatically-removed"),
     );
-    form.back(
-        crate::i18n::text("ui-back-to-backup-restore"),
-        Action::Page(6),
-    );
+    form.back(Action::Page(6));
     backup_failure(&mut form, view);
     form.button(
         crate::i18n::text("ui-backup-folder"),

@@ -365,9 +365,7 @@ impl WorkspaceStore {
                 "false" => 0.0,
                 value => value.parse::<f32>().map_err(|_| invalid())?,
             };
-            if !corner_radius.is_finite()
-                || !(0.0..=luciddesk_core::PaneOptions::MAX_CORNER_RADIUS).contains(&corner_radius)
-            {
+            if !(0.0..=luciddesk_core::PaneOptions::MAX_CORNER_RADIUS).contains(&corner_radius) {
                 return Err(invalid());
             }
             workspace.set_pane_options(luciddesk_core::PaneOptions {

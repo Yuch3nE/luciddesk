@@ -113,7 +113,7 @@ pub struct Renderer {
     navigation_icons: windows_canvas::TextFormat,
     empty_icon: windows_canvas::TextFormat,
     target: Option<(u32, u32, Option<canvas::Offscreen>, ID2D1DeviceContext)>,
-    brushes: std::cell::RefCell<canvas::Brushes<17>>,
+    brushes: std::cell::RefCell<canvas::Brushes<13>>,
     images: HashMap<usize, ImageBitmap>,
     viewport: Option<(ViewportKey, super::layout::Grid)>,
     visible_items: Vec<(usize, f32, f32)>,
@@ -713,7 +713,6 @@ impl Renderer {
                 let ink = contrast.ink();
                 let [
                     background,
-                    _outline,
                     white,
                     dim,
                     placeholder_fill,
@@ -721,9 +720,6 @@ impl Renderer {
                     hidden_text,
                     hidden_placeholder_fill,
                     hidden_placeholder_edge,
-                    selection,
-                    hover,
-                    inactive,
                     item_hover,
                     item_selected,
                     item_inactive,
@@ -756,7 +752,6 @@ impl Renderer {
                                     ColorF::new(base, base, base, opacity)
                                 }
                             }),
-                            super::theme::panel_border(model.backdrop),
                             ColorF::new(ink, ink, ink, 1.0),
                             ColorF::new(ink, ink, ink, 0.85),
                             ColorF::new(ink, ink, ink, 0.08),
@@ -764,9 +759,6 @@ impl Renderer {
                             ColorF::new(ink, ink, ink, 0.68),
                             ColorF::new(ink, ink, ink, 0.04),
                             ColorF::new(ink, ink, ink, 0.24),
-                            ColorF::new(0.55, 0.75, 1.0, 0.25),
-                            ColorF::new(0.7, 0.85, 1.0, 0.12),
-                            ColorF::new(0.75, 0.8, 0.85, 0.16),
                             // Adapt item highlight tint to light/dark contrast while keeping
                             // the established neutral dark-mode alpha steps intact.
                             ColorF::new(
@@ -1386,29 +1378,15 @@ impl Renderer {
                                 (bounds.width - right_trim).max(1.0),
                                 (bounds.height - inset_y * 2.0).max(1.0),
                             );
-                            let width = (bounds.width * scale).round();
-                            let height = (bounds.height * scale).round();
-                            // Preserve the old square fallback for very large selections.
-                            let fallback = !(1.0..=4096.0).contains(&width) || !(1.0..=4096.0).contains(&height);
-                            let radius = if fallback {
-                                0.0
-                            } else {
-                                (if list { 4.0_f32 } else { 5.0_f32 }).min(rect.height() * 0.5)
-                            };
+                            let radius = (if list { 4.0_f32 } else { 5.0_f32 }).min(rect.height() * 0.5);
                             let shape = RoundedRect { rect, radius_x: radius, radius_y: radius };
                             let hot = if model.focused { feedback.hover } else { 0.0 };
-                            let (normal, hot_brush) = if fallback {
-                                let brush = if model.focused { selection } else { inactive };
-                                (brush, brush)
-                            } else {
-                                let normal = if model.focused { item_selected } else { item_inactive };
-                                (normal, item_hot_selected)
-                            };
-                            target.fill_highlight(&shape, if fallback { hover } else { item_hover },
+                            let normal = if model.focused { item_selected } else { item_inactive };
+                            target.fill_highlight(&shape, item_hover,
                                 feedback.hover * (1.0 - feedback.selected));
                             target.fill_highlight(&shape, normal, feedback.selected * (1.0 - hot));
-                            target.fill_highlight(&shape, hot_brush, feedback.selected * hot);
-                            if !fallback && focus_only {
+                            target.fill_highlight(&shape, item_hot_selected, feedback.selected * hot);
+                            if focus_only {
                                 let stroke = 1.0 / scale;
                                 let inset = stroke * 0.5;
                                 let stroke_shape = RoundedRect {

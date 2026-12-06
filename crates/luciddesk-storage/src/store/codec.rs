@@ -31,8 +31,8 @@ pub(super) fn workspace_preferences(
             luciddesk_core::PanelTheme::Light => "light",
             luciddesk_core::PanelTheme::Dark => "dark",
         };
+        validate_backdrop(backdrop)?;
         let (kind, opacity, color) = encode_backdrop(backdrop);
-        decode_backdrop(kind, opacity, color)?;
         if let (Some(key), Some(strength)) = (backdrop.strength_key(), backdrop.strength()) {
             values.push((key, strength.to_string()));
         }
@@ -74,13 +74,28 @@ pub(super) fn encode_backdrop(backdrop: Backdrop) -> (&'static str, Option<f32>,
     }
 }
 
+fn validate_backdrop(backdrop: Backdrop) -> Result<(), StoreError> {
+    match backdrop {
+        Backdrop::Translucent { opacity } if !(0.0..=1.0).contains(&opacity) => {
+            Err(StoreError::InvalidData("invalid backdrop opacity".into()))
+        }
+        Backdrop::Solid { opacity, .. } if !(0.0..=1.0).contains(&opacity) => {
+            Err(StoreError::InvalidData("invalid backdrop opacity".into()))
+        }
+        Backdrop::Solid { color, .. } if color > 0xffffff => {
+            Err(StoreError::InvalidData("invalid solid color".into()))
+        }
+        _ => Ok(()),
+    }
+}
+
 pub(super) fn decode_backdrop(
     kind: &str,
     opacity: Option<f32>,
     color: Option<u32>,
 ) -> Result<Backdrop, StoreError> {
     let opacity = opacity.unwrap_or(0.86);
-    if !opacity.is_finite() || !(0.0..=1.0).contains(&opacity) {
+    if !(0.0..=1.0).contains(&opacity) {
         return Err(StoreError::InvalidData("invalid backdrop opacity".into()));
     }
     Ok(match kind {

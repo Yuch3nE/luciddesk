@@ -30,6 +30,14 @@ struct ThemeApi {
     flush: Refresh,
 }
 
+const fn struct_size<T>() -> u32 {
+    assert!(size_of::<T>() <= u32::MAX as usize);
+    #[allow(clippy::cast_possible_truncation)]
+    {
+        size_of::<T>() as u32
+    }
+}
+
 fn api() -> Option<&'static ThemeApi> {
     static API: OnceLock<Option<ThemeApi>> = OnceLock::new();
     API.get_or_init(|| unsafe {
@@ -38,7 +46,7 @@ fn api() -> Option<&'static ThemeApi> {
         let version_proc: unsafe extern "system" fn(*mut OSVERSIONINFOW) -> i32 =
             std::mem::transmute(version_proc);
         let mut version = OSVERSIONINFOW {
-            dwOSVersionInfoSize: u32::try_from(size_of::<OSVERSIONINFOW>()).ok()?,
+            dwOSVersionInfoSize: struct_size::<OSVERSIONINFOW>(),
             ..Default::default()
         };
         if version_proc(&raw mut version) < 0
@@ -108,7 +116,7 @@ fn configure(owner: HWND) -> Option<(bool, i32)> {
     let api = api()?;
     unsafe {
         let mut contrast = HIGHCONTRASTW {
-            cbSize: u32::try_from(size_of::<HIGHCONTRASTW>()).ok()?,
+            cbSize: struct_size::<HIGHCONTRASTW>(),
             ..Default::default()
         };
         if SystemParametersInfoW(

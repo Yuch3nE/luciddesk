@@ -278,11 +278,17 @@ impl FilterSession {
     }
     /// Submit membership without waiting for Shell enumeration and updates.
     /// Call poll_hidden until complete before submitting another transaction.
-    pub fn submit_hidden(&self, names: &[String]) -> Result<(), String> {
-        self.submit_hidden_with_drops(names, &[])
+    #[cfg(test)]
+    pub(crate) fn submit_hidden(&self, names: &[String]) -> Result<(), String> {
+        self.submit_hidden_with_drops(names, &[]).map(|_| ())
     }
     /// Submit membership and the screen locations of explicitly dropped items together.
-    pub fn submit_hidden_with_drops(&self, names: &[String], drops: &[wire::DesktopDrop]) -> Result<(), String> {
+    /// Returns the encoding error when membership was sent without drop positions.
+    pub fn submit_hidden_with_drops(
+        &self,
+        names: &[String],
+        drops: &[wire::DesktopDrop],
+    ) -> Result<Option<String>, String> {
         let _request = self.enter_request()?;
         if self.retired.get() {
             return Err("桌面过滤连接已超时，等待重新连接".into());
@@ -291,20 +297,16 @@ impl FilterSession {
             return Err("桌面分组同步尚未完成".into());
         }
         let sequence = self.next_sequence();
-        let positioned = if drops.is_empty() {
-            false
-        } else if let Ok(bytes) = wire::encode_membership(sequence, names, drops) {
-            self.try_transmit(&bytes)?
-        } else {
-            false
+        let (bytes, fallback) = match wire::encode_membership(sequence, names, drops) {
+            Ok(bytes) => (bytes, None),
+            Err(error) if !drops.is_empty() => {
+                (wire::encode(wire::SET, sequence, names)?, Some(error))
+            }
+            Err(error) => return Err(error),
         };
-        if !positioned {
-            // An older loaded DLL may reject the extended frame. A plain SET
-            // still returns the icons to Explorer without custom positioning.
-            self.transmit(&wire::encode(wire::SET, sequence, names)?)?;
-        }
+        self.transmit(&bytes)?;
         self.pending_hidden.set(Some(PendingHidden { sequence, started: Instant::now() }));
-        Ok(())
+        Ok(fallback)
     }
 
     /// Returns false while Explorer is still processing the submitted set.
@@ -489,14 +491,6 @@ impl FilterSession {
         Ok(RequestGuard(&self.in_flight))
     }
     fn transmit(&self, bytes: &[u8]) -> Result<(), String> {
-        if self.try_transmit(bytes)? {
-            Ok(())
-        } else {
-            Err("Explorer 拒绝桌面过滤请求".into())
-        }
-    }
-    /// A false result means the receiver explicitly declined to queue the frame.
-    fn try_transmit(&self, bytes: &[u8]) -> Result<bool, String> {
         unsafe {
             if GetPropW(self.view, OWNER) != self.owner {
                 return Err("桌面过滤连接已断开".into());
@@ -524,7 +518,10 @@ impl FilterSession {
                 self.retired.set(true);
                 return Err(format!("桌面过滤请求发送失败，执行结果不确定: {error}"));
             }
-            Ok(accepted == MAGIC)
+            if accepted != MAGIC {
+                return Err("Explorer 拒绝桌面过滤请求".into());
+            }
+            Ok(())
         }
     }
     fn ack_result(&self, op: u32) -> Result<(), String> {
@@ -947,11 +944,12 @@ mod update_tests {
             window.owner(hwnd);
             let session = std::mem::ManuallyDrop::new(test_session(hwnd, hwnd, 0));
             let names: Vec<_> = (0..100).map(|i| format!("test:{i}")).collect();
-            session.submit_hidden_with_drops(&names, &[wire::DesktopDrop {
+            let fallback = session.submit_hidden_with_drops(&names, &[wire::DesktopDrop {
                 x: -420,
                 y: 151,
                 items: vec![wire::DesktopDropItem { name: "test:released".into(), offset: [0.0, 0.0] }],
             }]).unwrap();
+            assert!(fallback.is_none());
             let sequence = session.pending_hidden.get().unwrap().sequence;
             assert_eq!(GetWindowLongPtrW(hwnd, GWLP_USERDATA), sequence as isize);
             for _ in 0..100 { assert!(!session.poll_hidden().unwrap()); }
@@ -992,41 +990,44 @@ mod update_tests {
     }
 
     #[test]
-    fn rejected_drop_positions_fall_back_to_releasing_icons_with_plain_membership() {
-        unsafe extern "system" fn legacy_receiver(hwnd: HWND, msg: u32, wp: usize, lp: isize) -> isize {
+    fn only_drop_encoding_failure_falls_back_to_plain_membership() {
+        const KEPT_COUNT: usize = 2048;
+        unsafe extern "system" fn accept_plain(hwnd: HWND, msg: u32, wp: usize, lp: isize) -> isize {
             if msg != WM_COPYDATA {
                 return unsafe { DefWindowProcW(hwnd, msg, wp, lp) };
             }
             let request = unsafe { received_request(lp) };
-            match request.op {
-                wire::SET_WITH_DROPS => {
-                    unsafe { SetWindowLongPtrW(hwnd, GWLP_USERDATA, request.sequence as isize); }
-                    0
-                }
-                wire::SET if request.names == ["test:kept"] => unsafe {
-                    if GetWindowLongPtrW(hwnd, GWLP_USERDATA) != request.sequence as isize {
-                        return 0;
-                    }
-                    SetPropW(hwnd, ACK, request.sequence as usize as _);
-                    MAGIC as isize
-                },
-                _ => 0,
+            if request.op != wire::SET || request.names.len() != KEPT_COUNT {
+                return 0;
             }
+            unsafe { SetPropW(hwnd, ACK, request.sequence as usize as _); }
+            MAGIC as isize
         }
-        unsafe {
-            let window = Window::with_proc(windows_sys::w!("LucidDeskLegacyDropTest"), Some(legacy_receiver));
-            let hwnd = window.hwnd;
-            window.owner(hwnd);
-            let session = std::mem::ManuallyDrop::new(test_session(hwnd, hwnd, 0));
-            let drop = wire::DesktopDrop {
-                x: 100,
-                y: 200,
-                items: vec![wire::DesktopDropItem { name: "test:released".into(), offset: [0.0, 0.0] }],
-            };
-            session.submit_hidden_with_drops(&["test:kept".into()], &[drop]).unwrap();
-            assert_eq!(session.poll_hidden(), Ok(true));
-            assert!(session.is_alive());
-        }
+
+        let window = Window::with_proc(windows_sys::w!("LucidDeskDropEncodingTest"), Some(accept_plain));
+        let hwnd = window.hwnd;
+        window.owner(hwnd);
+        let session = std::mem::ManuallyDrop::new(test_session(hwnd, hwnd, 0));
+        let suffix = "x".repeat(240);
+        let names: Vec<_> = (0..KEPT_COUNT).map(|i| format!("test:{i:04}-{suffix}")).collect();
+        let mut drop = wire::DesktopDrop {
+            x: 100,
+            y: 200,
+            items: vec![wire::DesktopDropItem { name: "test:released".into(), offset: [0.0, 0.0] }],
+        };
+        let error = session.submit_hidden_with_drops(&names, std::slice::from_ref(&drop)).unwrap_err();
+        assert_eq!(error, "Explorer 拒绝桌面过滤请求");
+        assert!(session.pending_hidden.get().is_none());
+        assert!(session.is_alive());
+
+        drop.items = (KEPT_COUNT..KEPT_COUNT + 64)
+            .map(|i| wire::DesktopDropItem { name: format!("test:{i:04}-{suffix}"), offset: [0.0, 0.0] })
+            .collect();
+        let fallback = session.submit_hidden_with_drops(&names, &[drop]).unwrap();
+        assert_eq!(fallback.as_deref(), Some("桌面过滤请求过大"));
+        assert!(session.pending_hidden.get().is_some());
+        assert_eq!(session.poll_hidden(), Ok(true));
+        assert!(session.is_alive());
     }
 
     #[test]

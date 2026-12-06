@@ -223,20 +223,12 @@ impl Palette {
         }
     }
 
-    pub fn flyout_border(&self) -> [f32; 4] {
-        self.neutral(if self.dark { 0.09 } else { 0.08 })
-    }
-
     pub fn flyout_hover(&self, progress: f32) -> [f32; 4] {
         self.neutral((if self.dark { 0.075 } else { 0.045 }) * progress.clamp(0.0, 1.0))
     }
 
     pub fn subtle_hover(&self, progress: f32) -> [f32; 4] {
         self.neutral((if self.dark { 0.05 } else { 0.032 }) * progress.clamp(0.0, 1.0))
-    }
-
-    pub fn subtle_selection(&self, progress: f32) -> [f32; 4] {
-        self.neutral((if self.dark { 0.07 } else { 0.045 }) * progress.clamp(0.0, 1.0))
     }
 
     pub fn elevation_gradient(

@@ -43,8 +43,15 @@ pub fn enumerate_monitors() -> Vec<MonitorDescriptor> {
         data: LPARAM,
     ) -> i32 {
         let monitors = unsafe { &mut *(data as *mut Vec<MonitorDescriptor>) };
+        const MONITOR_INFO_SIZE: u32 = {
+            assert!(size_of::<MONITORINFOEXW>() <= u32::MAX as usize);
+            #[allow(clippy::cast_possible_truncation)]
+            {
+                size_of::<MONITORINFOEXW>() as u32
+            }
+        };
         let mut info = MONITORINFOEXW::default();
-        info.monitorInfo.cbSize = u32::try_from(size_of::<MONITORINFOEXW>()).unwrap_or(u32::MAX);
+        info.monitorInfo.cbSize = MONITOR_INFO_SIZE;
         if unsafe { GetMonitorInfoW(monitor, (&raw mut info).cast()) } == 0 {
             return 1;
         }

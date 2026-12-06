@@ -11,7 +11,3 @@ pub use message::{
     set_message_font, set_message_labels, set_message_theme, show_message, show_message_with_details,
     show_progress_dialog,
 };
-
-pub fn show_error(error: &str) {
-    show_message(0, "LucidDesk", error, MessageKind::Error);
-}

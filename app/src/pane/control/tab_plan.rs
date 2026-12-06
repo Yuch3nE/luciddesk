@@ -46,8 +46,10 @@ pub(super) fn apply(next: &mut Workspace, op: &Operation) -> Result<Option<Panel
                 members: vec![target],
                 active: target,
             });
-            for id in source_members.iter().chain(destination.members.iter()) {
-                editable(next, *id, source_members.contains(id))?;
+            for &id in &source_members {
+                if id != source {
+                    editable(next, id, true)?;
+                }
             }
             destination_active = Some(destination.active);
             destination.members.extend(source_members);
@@ -80,9 +82,6 @@ pub(super) fn apply(next: &mut Workspace, op: &Operation) -> Result<Option<Panel
                 || group.members.iter().any(|id| !unique.contains(id))
             {
                 return Err("reorder requires every member exactly once".into());
-            }
-            for id in &members {
-                editable(next, *id, false)?;
             }
             group.members = members;
         }

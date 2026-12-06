@@ -4,10 +4,8 @@
 ui-could-not-load-app-icon = { "App-Symbol konnte nicht geladen werden: " }{ $arg0 }
 
 # 缺少原生 Hook DLL {}。请构建整个 workspace 后启动：{e}
-ui-missing-hook-dll-build-the-entire-workspace = { "Hook-DLL " }{ $arg0 }{ " fehlt. Gesamten Workspace erstellen: " }{ $e }
 
 # 配置路径无效
-ui-invalid-configuration-path = { "Ungültiger Konfigurationspfad" }
 
 # 无法注册托盘恢复消息
 ui-could-not-register-tray-recovery-message = { "Das Symbol im Infobereich konnte nicht vollständig eingerichtet werden.\u000A\u000AFehlerdetails:\u000ABenachrichtigungen über die Neuerstellung der Windows-Taskleiste können nicht empfangen werden." }
@@ -72,7 +70,6 @@ ui-select-a-folder-to-display = { "Anzuzeigenden Ordner auswählen" }
 ui-could-not-open-folder-picker = { "Die Ordnerauswahl konnte nicht geöffnet werden." }
 
 # 该字体未安装，或不支持所需的中英文字符
-ui-font-not-installed-or-missing-required-chinese-latin-glyphs = { "Schriftart nicht installiert oder ohne erforderliche chinesische/lateinische Zeichen." }
 
 # 请先退出其他桌面整理软件
 ui-close-other-desktop-organizers-first = { "Bitte zuerst andere Desktop-Organizer beenden." }
@@ -80,7 +77,6 @@ ui-close-other-desktop-organizers-first = { "Bitte zuerst andere Desktop-Organiz
 # 请先退出旧的全桌面接管版本，恢复桌面图标显示
 
 # 读取清单期间桌面视图已替换，将重新定位
-ui-desktop-view-changed-while-reading-reconnecting = { "Der Desktop hat sich geändert, bevor die Verbindung hergestellt werden konnte." }
 
 # Explorer 视图过滤连接已断开
 ui-explorer-view-filter-disconnected = { "Explorer-Ansichtsfilter getrennt" }
@@ -116,7 +112,6 @@ ui-list = { "Liste" }
 ui-columns = { "Spalten" }
 
 # 展开 / 收起面板
-ui-expand-collapse-panel = { "Panel aus-/einklappen" }
 
 # 锁定面板
 ui-lock-panel = { "Panel sperren" }
@@ -134,7 +129,6 @@ ui-new-group-panel = { "Neues Desktoppanel" }
 ui-tabs = { "Tabs" }
 
 # 设置…
-ui-settings-9497 = { "Einstellungen…" }
 
 # 关闭面板
 ui-close-panel = { "Panel schließen" }
@@ -463,7 +457,6 @@ ui-unlock-the-panel-first = { "Bitte zuerst das Panel entsperren." }
 tab-id-overflow = { "Ein neuer Tab konnte nicht hinzugefügt werden.\u000A\u000AFehlerdetails:\u000AEs konnte keine neue Tab-ID vergeben werden, da der zulässige Zahlenbereich überschritten wurde." }
 
 # 文件夹面板不支持标签，请新建独立文件夹面板
-ui-folder-panels-do-not-support-tabs-create-a-separate-panel = { "Ordnerpanels unterstützen keine Tabs. Bitte ein eigenes Ordnerpanel erstellen." }
 
 # 请选择未锁定的普通面板
 ui-select-an-unlocked-group-panel = { "Bitte ein entsperrtes Desktoppanel auswählen." }
@@ -480,7 +473,6 @@ ui-tabs-a81a = { "+ " }{ $remaining }{ " Tabs" }
 ui-could-not-register-panel-notifications = { "Die Anwendung konnte nicht vollständig vorbereitet werden.\u000A\u000AFehlerdetails:\u000ABenachrichtigungen über abgeschlossene Hintergrundaufgaben können nicht empfangen werden." }
 
 # 面板渲染失败：{error}
-ui-group-rendering-failed = { "Paneldarstellung fehlgeschlagen: " }{ $error }
 
 # 菜单准备未完成
 ui-menu-is-not-ready = { "Das Menü ist noch nicht bereit. Bitte kurz warten und erneut versuchen." }
@@ -684,7 +676,6 @@ ui-default-view = { "Standardansicht" }
 ui-applies-to-new-panels-existing-panels-keep-their-settings = Standardmäßige Symbol- oder Listenansicht für neue Ordnerpanels wählen.
 
 # 列表视图中显示此列；名称始终显示。
-ui-show-this-column-in-list-view-name-is-always-shown = { "Diese Spalte in der Listenansicht anzeigen (Name bleibt immer sichtbar)." }
 
 # 恢复视图默认值
 ui-reset-view-defaults = { "Ansicht zurücksetzen" }
@@ -765,7 +756,6 @@ ui-appearance = { "Darstellung" }
 ui-app-theme = { "App-Design" }
 
 # 选择浅色、深色或跟随系统。
-ui-choose-light-dark-or-system-default = { "Hell, Dunkel oder Systemeinstellung wählen." }
 
 # 跟随系统
 ui-system-default = { "Systemeinstellung" }
@@ -780,7 +770,6 @@ ui-dark = { "Dunkel" }
 ui-window-material = { "Fenstermaterial" }
 
 # 选择面板背景的质感。
-ui-choose-the-panel-background-material = { "Hintergrundmaterial der Panels wählen." }
 
 # 亚克力
 ui-acrylic = { "Acryl" }
@@ -807,7 +796,6 @@ ui-acrylic-frosted-glass = { "Acryl · Milchglas" }
 ui-background-color = { "Hintergrundfarbe" }
 
 # 当前颜色 #{color:06X}
-ui-current-color = { "Aktuelle Farbe #" }{ $color }
 
 # 编辑配色
 ui-edit-colors = { "Farben bearbeiten" }
@@ -831,7 +819,6 @@ ui-default = { "Standard" }
 ui-reset-material = { "Material zurücksetzen" }
 
 # 将效果强度还原到默认值。
-ui-reset-effect-strength-to-its-default = { "Effektstärke auf Standard zurücksetzen." }
 
 # 调整面板外形、文字和图标布局，修改即时生效。
 ui-adjust-panel-shape-text-and-icon-layout-changes-apply-immediately = { "Panelform, Text und Symbolraster anpassen. Änderungen gelten sofort." }
@@ -898,7 +885,6 @@ ui-adjust-icon-size-and-spacing-together = Symbolgröße und Abstände gemeinsam
 ui-reset-panel-layout = { "Layout zurücksetzen" }
 
 # 将本页设置还原到默认值。
-ui-reset-this-page-to-its-defaults = { "Diese Seite auf Standard zurücksetzen." }
 
 # 连接预览程序，在面板内使用快捷键预览文件。
 ui-connect-a-preview-app-to-preview-files-with-a-shortcut = { "Vorschau-App verbinden, um Dateien per Tastenkürzel anzusehen." }
@@ -968,7 +954,6 @@ ui-copy-diagnostics = { "Diagnose kopieren" }
 ui-backups-contain-settings-and-layouts-not-your-actual-files = { "Sicherungen enthalten nur Einstellungen und Panel-Layouts – keine Dateien oder Plugin-Konfigurationen." }
 
 # 返回备份与恢复
-ui-back-to-backup-restore = { "Zurück zu Sicherungen" }
 
 # 配置维护
 ui-configuration-maintenance = { "Konfiguration verwalten" }
@@ -1021,7 +1006,6 @@ ui-backup-interval = { "Mindestintervall" }
 ui-how-often-automatic-backups-run = { "Mindestabstand zwischen automatischen Sicherungen. Ohne Änderungen wird keine neue Sicherung erstellt." }
 
 # {} 分钟
-ui-minutes = { "Minuten: " }{ $arg0 }
 
 # 保留自动备份
 ui-keep-automatic-backups = { "Automatische Kopien behalten" }
@@ -1030,7 +1014,6 @@ ui-keep-automatic-backups = { "Automatische Kopien behalten" }
 ui-older-automatic-backups-beyond-this-limit-are-removed = { "Ältere automatische Sicherungen oberhalb dieses Limits werden gelöscht. Manuelle Sicherungen bleiben erhalten." }
 
 # 最近 {} 份
-ui-last-backups = { "Letzte " }{ $arg0 }{ " Sicherungen" }
 
 # 手动操作
 ui-manual-actions = { "Manuelle Aktionen" }
@@ -1057,7 +1040,6 @@ ui-return-to-the-configuration-before-this-restore = { "Zu den Einstellungen und
 ui-undo-restore = { "Wiederherstellung rückgängig…" }
 
 # 管理配置目录、重新加载或导出配置。
-ui-manage-the-configuration-folder-reload-or-export-settings = { "Konfigurationsordner verwalten, Einstellungen neu laden oder exportieren." }
 
 # 最新备份在前；手动备份不会自动清理。
 ui-newest-first-manual-backups-are-not-automatically-removed = { "Neueste zuerst. Manuelle Sicherungen werden nicht automatisch gelöscht." }
@@ -1084,7 +1066,6 @@ ui-your-backups-will-appear-here-after-the-first-one-is-created = { "Nach der er
 ui-total = { $arg0 }{ " / " }{ $arg1 }{ " · Gesamt: " }{ $arg2 }
 
 # 仅列出普通字重、非斜体且支持常用中英文的字体。
-ui-lists-regular-non-italic-fonts-with-common-chinese-and-latin-glyphs = { "Zeigt reguläre, nicht kursive Schriften mit chinesischen und lateinischen Zeichen." }
 
 # 当前字体
 ui-current-font = { "Aktuelle Schrift" }
@@ -1096,16 +1077,13 @@ ui-available-fonts = { "Verfügbare Schriften" }
 ui-no-fonts-available = { "Keine Schriften verfügbar" }
 
 # 可恢复默认字体继续使用。
-ui-reset-to-the-default-font-to-continue = { "Zum Fortfahren Standardschrift wiederherstellen." }
 
 # {} / {} · {} 种字体
-ui-fonts-7446 = { $arg0 }{ " / " }{ $arg1 }{ " · Schriften: " }{ $arg2 }
 
 # 恢复默认字体
 ui-reset-font = { "Schrift zurücksetzen" }
 
 # 使用应用内置的默认字体。
-ui-use-the-app-s-default-font = { "Standardschrift der App verwenden." }
 
 # 桌面面板
 ui-desktop-panel = { "Desktoppanel" }
@@ -1132,7 +1110,6 @@ ui-changelog-url = { "https://github.com/Yuch3nE/luciddesk/blob/main/CHANGELOG.e
 font-fallback = { "Ersatzschriftart" }
 font-preview = Desktoppanels · Dateivorschau  ÄÖÜ 0123
 
-show-panels-hotkey = Alle Panels anzeigen
 
 show-panels-enable = Globales Tastenkürzel aktivieren
 
@@ -1148,7 +1125,6 @@ font-load-failed = Schriftarten konnten nicht geladen werden. Seite erneut öffn
 
 tray-search = Dateien suchen
 tray-refresh-all = Alle Panels aktualisieren
-tray-open-config = Konfigurationsordner öffnen
 tray-desktop-disconnected = Desktop getrennt · Neu verbinden
 tray-show-hidden-panels = Ausgeblendete Panels anzeigen
 tray-update-available = Update verfügbar (v{ $version })
@@ -1193,8 +1169,6 @@ startup-transfer-action = Zu dieser Version wechseln
 startup-transfer-unavailable = Nur von LucidDesk erstellte Autostarteinträge können umgestellt werden.
 startup-transfer-changed = Der Autostarteintrag wurde geändert. Prüfen Sie den Status und versuchen Sie es erneut.
 startup-manage = Windows-Autostart verwalten
-startup-manage-description = Windows bestimmt, ob registrierte Apps gestartet werden dürfen.
-startup-open-settings = Einstellungen öffnen
 startup-invalid-path = Ungültiger App-Pfad oder Startbefehl mit mehr als 260 Zeichen.
 startup-user-disabled = In den Windows-Autostart-Apps deaktiviert. Aktivieren Sie es dort erneut.
 startup-policy-disabled = Durch Systemrichtlinie deaktiviert.
@@ -1212,9 +1186,6 @@ ui-desktop-log-failed = { "Das Diagnoseprotokoll konnte nicht geschrieben werden
 diagnostics-section = Diagnoseprotokolle
 diagnostics-level = Protokollstufe
 
-ui-sort-by-name = Nach Namen sortieren
-ui-sort-ascending = Aufsteigend
-ui-sort-descending = Absteigend
 
 # Agent integration
 agent-section = Automatisierung
@@ -1232,19 +1203,15 @@ ui-sort-by = Sortieren nach
 
 desktop-default-align-description = Ausschalten erlaubt freie Symbolpositionen und deaktiviert die automatische Anordnung.
 desktop-default-arrange-description = Symbole lückenlos anordnen und am Raster ausrichten.
-ui-icon-arrangement = Symbolanordnung
 monitor-title = Systemmonitor
-monitor-new = Neues Systemmonitor-Panel
 monitor-cpu = CPU
 monitor-memory = Arbeitsspeicher
 monitor-gpu = GPU
 monitor-network = Netzwerk
 monitor-disk = Datenträger
 monitor-compact = Kompaktes Layout
-monitor-resume = Messung fortsetzen
 monitor-pause = Messung pausieren
 monitor-metrics = Sichtbare Messwerte
-monitor-first = An erste Stelle
 monitor-interval = Aktualisierungsintervall
 monitor-one-second = 1 Sekunde
 monitor-two-seconds = 2 Sekunden
@@ -1252,7 +1219,6 @@ monitor-five-seconds = 5 Sekunden
 monitor-select-network = Netzwerk auswählen…
 monitor-select-disk = Datenträger auswählen…
 monitor-select-gpu = GPU auswählen…
-monitor-task-manager = Task-Manager öffnen
 monitor-auto = Automatisch
 monitor-unavailable = Nicht verfügbar
 monitor-collecting = Wird erfasst
@@ -1283,7 +1249,6 @@ error-operation-title = Vorgang konnte nicht abgeschlossen werden
 error-startup-title = Start nicht möglich
 error-connection-title = { "Desktopverbindung nicht verfügbar" }
 error-unknown = { "Es wurden keine Fehlerdetails angegeben." }
-error-copy-hint = Strg+C drücken, um die gesamte Meldung zu kopieren.
 
 error-open-item = { "Das ausgewählte Element kann nicht geöffnet werden.\u000A\u000AElement:\u000A" }{ $path }{ "\u000A\u000AFehlerdetails:\u000A" }{ $error }
 
@@ -1449,8 +1414,6 @@ classification-item-type-shortcut = Verknüpfung
 classification-extensions = Dateiendungen
 classification-keyword = Schlüsselwort
 classification-regex = Regulären Ausdruck verwenden
-classification-expand-details = Regelbedingungen einblenden
-classification-collapse-details = Regelbedingungen ausblenden
 classification-pattern = Regulärer Ausdruck
 classification-enabled = Aktiv
 classification-edit = Regel bearbeiten

@@ -496,10 +496,6 @@ mod tests {
         measure("identity", || { std::hint::black_box(identity(std::process::id()).unwrap()); });
         measure("serialize", || { std::hint::black_box(encode_frame(&request).unwrap()); });
         let bytes = serde_json::to_vec(&request).unwrap();
-        measure("validate_decode", || {
-            crate::validate_json(&bytes).unwrap();
-            std::hint::black_box(serde_json::from_slice::<Request>(&bytes).unwrap());
-        });
         measure("single_parse_decode", || { std::hint::black_box(crate::decode_json::<Request>(&bytes).unwrap()); });
         let name = format!("{}-timing-{}", endpoint().unwrap(), crate::request_id());
         let _server = Server::start_at(&name, |r| Response::success(
