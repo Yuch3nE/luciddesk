@@ -336,6 +336,40 @@ fn tab_strip_renders_at_supported_dpi_and_widths() {
                     assert_eq!(&pixels[body..], &hover_pixels[body..], "tab hover must not change the material or pane body");
                 }
                 let mut title_changed = model.clone();
+#[test]
+fn flyout_close_icon_uses_a_smaller_optical_size() {
+    use crate::pane::menu;
+    let _apartment = crate::pane::test_support::apartment();
+    let mut renderer = Renderer::new().unwrap();
+    let rows = [
+        menu::entry(201, "设置", "\u{e713}", ""),
+        menu::entry(0, "", "", ""),
+        menu::entry(202, "关闭搜索面板", menu::CLOSE_ICON, ""),
+    ];
+    for scale in [1.0_f32, 1.5, 2.0] {
+        let width = (216.0 * scale) as u32;
+        let height = (menu::row_top(&rows, rows.len()) * scale).ceil() as u32 + 8;
+        let pixels = renderer
+            .flyout(width, height, scale, &rows, None, true, true)
+            .unwrap();
+        let icon_height = |row| {
+            let top = (menu::row_top(&rows, row) * scale).ceil() as u32;
+            let bottom = top + (menu::ROW_HEIGHT * scale).floor() as u32;
+            (top..bottom)
+                .filter(|y| {
+                    ((12.0 * scale).ceil() as u32..(30.0 * scale).floor() as u32)
+                        .any(|x| pixels[((y * width + x) * 4 + 3) as usize] > 127)
+                })
+                .count()
+        };
+        let (settings, close) = (icon_height(0), icon_height(2));
+        assert!(
+            close < settings && close * 4 >= settings * 3,
+            "DPI {scale}: settings {settings}px, close {close}px",
+        );
+    }
+}
+
                 title_changed.title = "这个旧标题不应绘制".into();
                 assert_eq!(pixels, renderer.pixels(w, h, scale, &title_changed).unwrap());
                 let mut blank = model.clone();

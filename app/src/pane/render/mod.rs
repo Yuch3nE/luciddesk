@@ -274,7 +274,13 @@ impl Renderer {
                         .next()
                         .is_some_and(|ch| ('\u{e000}'..='\u{f8ff}').contains(&ch))
                     {
-                        target.clipped_icon(row.icon, &self.icons, &slot, primary);
+                        // The close glyph uses the full em square, all the way to the corners.
+                        let format = if row.icon == super::menu::CLOSE_ICON {
+                            &self.sort_icons
+                        } else {
+                            &self.icons
+                        };
+                        target.clipped_icon(row.icon, format, &slot, primary);
                     } else {
                         target.clipped_cached_text(row.icon, &self.regular_label, &slot, primary);
                     }

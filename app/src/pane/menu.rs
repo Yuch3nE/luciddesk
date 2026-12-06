@@ -95,6 +95,7 @@ pub(super) fn has_leading_column(rows: &[Entry]) -> bool {
 }
 
 pub const ROW_HEIGHT: f32 = super::control_style::HEIGHT;
+pub(super) const CLOSE_ICON: &str = "\u{e8bb}";
 pub(super) const CORNER_RADIUS: f32 = luciddesk_window::control_style::WINDOW_RADIUS;
 const SUBMENU_GAP: f32 = 4.0;
 const SUBMENU_DELAY_MS: u32 = 200;

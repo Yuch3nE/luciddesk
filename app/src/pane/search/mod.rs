@@ -128,7 +128,7 @@ fn result_menu(count: usize, peek_shortcut: Option<&str>, include_panel_actions:
         }
         rows.push(super::menu::entry(201, crate::i18n::text("ui-settings"), "\u{e713}", ""));
         rows.push(super::menu::entry(0, "", "", ""));
-        rows.push(super::menu::entry(202, crate::i18n::text("ui-close-search-panel"), "\u{e8bb}", ""));
+        rows.push(super::menu::entry(202, crate::i18n::text("ui-close-search-panel"), super::menu::CLOSE_ICON, ""));
     }
     rows
 }
