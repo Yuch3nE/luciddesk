@@ -207,63 +207,50 @@ fn default_material(backdrop: Backdrop, dark: bool) -> Backdrop {
     }
 }
 
-pub fn show(
-    owner: HWND,
-    anchor: Anchor,
-    auto_hide: bool,
-    locked: bool,
-    theme: luciddesk_core::PanelTheme,
-    backdrop: Backdrop,
-    folder: (bool, bool),
-    visible_columns: u8,
-    collapsed: bool,
-    fixed_grid: bool,
-    free_layout: bool,
-    sort_order: Option<(u8, bool)>,
-    display: luciddesk_core::IconDisplay,
-    tab_position: Option<(usize, usize)>,
-) -> i32 {
-    let topmost = super::quick_reveal::permanent_topmost(owner);
-    let mut rows = pane_entries_fixed(folder, visible_columns, auto_hide, locked, topmost, collapsed, fixed_grid, free_layout, tab_position);
-    set_sort_entries(&mut rows, sort_order);
-    set_icon_entries(&mut rows, folder.1, display);
-    show_entries(owner, anchor, theme, backdrop, rows)
-}
-
-fn set_icon_entries(rows: &mut Vec<Entry>, list_view: bool, display: luciddesk_core::IconDisplay) {
-    if let Some(view) = rows.iter_mut().find(|row| row.id == 22) {
-        let arrangement: Vec<_> = view.children.drain(..).filter(|row| matches!(row.id, 54 | 55)).collect();
-        view.children = [
-            (25, "menu-icons-with-names", !list_view && !display.icon_only),
-            (70, "menu-icons-only", !list_view && display.icon_only),
-            (26, "ui-list", list_view),
-        ].into_iter().map(|(id, key, checked)| check_entry(id, crate::i18n::text(key), checked)).collect();
-        if !list_view && display.icon_only {
-            view.children.push(entry(0, "", "", ""));
-            view.children.extend(
-                [
-                    (71, "icon-size-small", luciddesk_core::IconSize::Small),
-                    (72, "icon-size-medium", luciddesk_core::IconSize::Medium),
-                    (73, "icon-size-large", luciddesk_core::IconSize::Large),
-                ]
-                .into_iter()
-                .map(|(id, key, size)| check_entry(id, crate::i18n::text(key), display.size == size)),
-            );
-        }
-        if !arrangement.is_empty() {
-            view.children.push(entry(0, "", "", ""));
-            view.children.extend(arrangement);
-        }
+fn view_entries(model: &super::GroupModel, show_arrangement: bool) -> Vec<Entry> {
+    let list_view = model.is_list();
+    let display = model.icon_display;
+    let mut rows: Vec<_> = [
+        (25, "menu-icons-with-names", !list_view && !display.icon_only),
+        (70, "menu-icons-only", !list_view && display.icon_only),
+        (26, "ui-list", list_view),
+    ]
+    .into_iter()
+    .map(|(id, key, checked)| check_entry(id, crate::i18n::text(key), checked))
+    .collect();
+    if !list_view && display.icon_only {
+        rows.push(entry(0, "", "", ""));
+        rows.extend(
+            [
+                (71, "icon-size-small", luciddesk_core::IconSize::Small),
+                (72, "icon-size-medium", luciddesk_core::IconSize::Medium),
+                (73, "icon-size-large", luciddesk_core::IconSize::Large),
+            ]
+            .into_iter()
+            .map(|(id, key, size)| check_entry(id, crate::i18n::text(key), display.size == size)),
+        );
     }
+    if show_arrangement && !list_view && model.folder.is_none() {
+        rows.extend([
+            entry(0, "", "", ""),
+            check_entry(55, crate::i18n::text("ui-align-icons-to-grid"), !model.free_layout),
+            check_entry(54, crate::i18n::text("ui-auto-arrange-icons"), !model.fixed_grid),
+        ]);
+    }
+    rows
 }
 
 #[test]
 fn icon_menu_matches_active_panel_and_preserves_list_mode() {
     let mut model = super::tests::test_model("Icons");
+    model.tabs = vec![
+        (model.active_tab, "First".into()),
+        (luciddesk_core::PanelId::new(1), "Second".into()),
+    ];
     model.icon_display = luciddesk_core::IconDisplay { icon_only: true, size: luciddesk_core::IconSize::Medium };
     for list in [false, true] {
         model.list_view = list;
-        let rows = tab_context_entries(&model, false, model.active_tab);
+        let rows = pane_entries(&model, false, Some(model.active_tab));
         assert!(!rows.iter().any(|r| r.id == 74));
         let view = rows.iter().find(|r| r.id == 22).unwrap();
         let only = view.children.iter().find(|r| r.id == 70).unwrap();
@@ -286,61 +273,71 @@ fn icon_menu_matches_active_panel_and_preserves_list_mode() {
     }
 }
 
-#[cfg(test)]
-fn pane_entries(folder: (bool, bool), visible_columns: u8,
-    auto_hide: bool, locked: bool, topmost: bool, collapsed: bool) -> Vec<Entry> {
-    pane_entries_fixed(folder, visible_columns, auto_hide, locked, topmost, collapsed, false, false, None)
-}
-#[allow(clippy::too_many_arguments)]
-fn pane_entries_fixed(folder: (bool, bool), visible_columns: u8,
-    auto_hide: bool, locked: bool, topmost: bool, collapsed: bool, fixed_grid: bool, free_layout: bool,
-    tab_position: Option<(usize, usize)>) -> Vec<Entry> {
-    let mut view = entry(22, crate::i18n::text("ui-view"), "", "");
-    view.children = vec![
-        check_entry(25, crate::i18n::text("menu-icons-with-names"), !folder.1),
-        check_entry(26, crate::i18n::text("ui-list"), folder.1),
-    ];
-    if !folder.0 && !folder.1 {
-        view.children.push(entry(0, "", "", ""));
-        view.children.push(check_entry(55, crate::i18n::text("ui-align-icons-to-grid"), !free_layout));
-        view.children.push(check_entry(54, crate::i18n::text("ui-auto-arrange-icons"), !fixed_grid));
+pub(super) fn pane_entries(
+    model: &super::GroupModel,
+    topmost: bool,
+    tab_context: Option<luciddesk_core::PanelId>,
+) -> Vec<Entry> {
+    let target = tab_context.unwrap_or(model.active_tab);
+    let active = target == model.active_tab;
+    let position = model
+        .tabs
+        .iter()
+        .position(|(id, _)| *id == target)
+        .filter(|_| model.tabs.len() > 1)
+        .map(|index| (index, model.tabs.len()));
+    let tab_menu = tab_context.is_some() && position.is_some();
+    let folder = model.folder.is_some();
+    let mut rows = Vec::new();
+    let tabs = (!folder).then(|| tab_entries(&mut rows, position, model.locked, tab_menu, active));
+
+    if !tab_menu || active {
+        rows.push(Entry {
+            children: view_entries(model, !tab_menu),
+            ..entry(22, crate::i18n::text("ui-view"), "", "")
+        });
     }
-    let mut rows = vec![view];
-    rows.push(Entry { children: sort_entries(None), ..entry(51, crate::i18n::text("ui-sort-by"), "", "") });
-    if folder.0 && folder.1 {
-        rows.push(Entry { children: column_entries(visible_columns), ..entry(24, crate::i18n::text("ui-columns"), "", "") });
+    let sort = if folder {
+        Some(model.folder_sort)
+    } else {
+        model.sort_orders.borrow().get(&target).copied()
+    };
+    rows.push(Entry {
+        children: sort_entries(sort),
+        ..entry(51, crate::i18n::text("ui-sort-by"), "", "")
+    });
+    if folder {
+        if model.is_list() {
+            rows.push(Entry {
+                children: column_entries(model.folder_visible_columns),
+                ..entry(24, crate::i18n::text("ui-columns"), "", "")
+            });
+        }
+        rows.extend([
+            entry(0, "", "", ""),
+            entry(20, crate::i18n::text("ui-open-in-file-explorer"), "", ""),
+            entry(21, crate::i18n::text("ui-change-folder"), "", ""),
+        ]);
     }
-    if folder.0 {
-        rows.push(entry(0, "", "", ""));
-        rows.push(entry(20, crate::i18n::text("ui-open-in-file-explorer"), "", ""));
-        rows.push(entry(21, crate::i18n::text("ui-change-folder"), "", ""));
-    }
-    rows.push(entry(9, crate::i18n::text("ui-refresh"), "", "F5"));
-    rows.push(entry(0, "", "", ""));
-    if !locked {
+    rows.extend([entry(9, crate::i18n::text("ui-refresh"), "", "F5"), entry(0, "", "", "")]);
+    if !model.locked && !tab_menu {
         rows.push(entry(43, crate::i18n::text("ui-rename-panel"), "", ""));
     }
     rows.extend([
-        entry(48, crate::i18n::text(if collapsed { "ui-expand-panel" } else { "ui-collapse-panel" }), "", ""),
-        check_entry(7, crate::i18n::text("ui-auto-collapse"), auto_hide),
-        check_entry(10, crate::i18n::text("ui-lock-panel"), locked),
+        entry(48, crate::i18n::text(if model.collapsed { "ui-expand-panel" } else { "ui-collapse-panel" }), "", ""),
+        check_entry(7, crate::i18n::text("ui-auto-collapse"), model.auto_hide),
+        check_entry(10, crate::i18n::text("ui-lock-panel"), model.locked),
         check_entry(12, crate::i18n::text("ui-always-on-top"), topmost),
         entry(0, "", "", ""),
+        Entry {
+            children: vec![
+                entry(1, crate::i18n::text("ui-new-group-panel"), "\u{e710}", ""),
+                entry(19, crate::i18n::text("ui-new-folder-panel"), "\u{e8f4}", ""),
+            ],
+            ..entry(50, crate::i18n::text("ui-new-group"), "", "")
+        },
     ]);
-    let mut create = entry(50, crate::i18n::text("ui-new-group"), "", "");
-    create.children = vec![
-        entry(1, crate::i18n::text("ui-new-group-panel"), "\u{e710}", ""),
-        entry(19, crate::i18n::text("ui-new-folder-panel"), "\u{e8f4}", ""),
-    ];
-    rows.push(create);
-    if !folder.0 {
-        let mut children = tab_entries(tab_position, locked);
-        if children.len() == 1 {
-            rows.push(children.remove(0));
-        } else {
-            rows.push(Entry { children, ..entry(39, crate::i18n::text("ui-tabs"), "", "") });
-        }
-    }
+    rows.extend(tabs);
     rows.extend([
         entry(18, crate::i18n::text("ui-settings"), "", ""),
         entry(0, "", "", ""),
@@ -351,104 +348,53 @@ fn pane_entries_fixed(folder: (bool, bool), visible_columns: u8,
 
 #[test]
 fn sort_menu_is_available_when_locked() {
-    let rows = pane_entries((false,false),15,false,false,false,false);
-    let sort = rows.iter().find(|e|e.id==51).unwrap();
-    assert_eq!(sort.children.iter().map(|e|e.id).collect::<Vec<_>>(), vec![60,61,62,63]);
-    for (folder,locked) in [(true,true),(false,true)] {
-        assert!(pane_entries((folder,false),15,false,locked,false,false).iter().any(|e|e.id==51));
+    let mut model = super::tests::test_model("Sort");
+    for folder in [None, Some(std::path::PathBuf::from(r"C:\Data"))] {
+        model.folder = folder;
+        model.locked = true;
+        let rows = pane_entries(&model, false, None);
+        let sort = rows.iter().find(|row| row.id == 51).unwrap();
+        assert_eq!(sort.children.iter().map(|row| row.id).collect::<Vec<_>>(), [60, 61, 62, 63]);
     }
 }
 
-pub(super) fn tab_position(model: &super::GroupModel, target: luciddesk_core::PanelId) -> Option<(usize, usize)> {
-    model.tabs.iter().position(|(id, _)| *id == target).map(|index| (index, model.tabs.len()))
-}
-
-fn tab_entries(position: Option<(usize, usize)>, locked: bool) -> Vec<Entry> {
+fn tab_entries(
+    rows: &mut Vec<Entry>,
+    position: Option<(usize, usize)>,
+    locked: bool,
+    tab_menu: bool,
+    active: bool,
+) -> Entry {
     let create = entry(40, crate::i18n::text("ui-new-group-tab"), "", "");
-    let Some((index, count)) = position.filter(|(index, count)| *count > 1 && index < count) else {
-        return vec![create];
+    let Some((index, count)) = position else {
+        return create;
     };
-    let mut rows = vec![
-        create,
-        entry(0, "", "", ""),
-        entry(46, crate::i18n::text("ui-previous-tab"), "", "Ctrl+Shift+Tab"),
-        entry(47, crate::i18n::text("ui-next-tab"), "", "Ctrl+Tab"),
-        entry(44, crate::i18n::text("ui-move-left"), "", ""),
-        entry(45, crate::i18n::text("ui-move-right"), "", ""),
-        entry(49, crate::i18n::text("ui-detach-as-panel"), "", ""),
-        entry(0, "", "", ""),
-        entry(42, crate::i18n::text("ui-close-tab"), "", "Ctrl+W"),
+    let navigation = [
+        entry(46, crate::i18n::text("ui-previous-tab"), "", if active { "Ctrl+Shift+Tab" } else { "" }),
+        entry(47, crate::i18n::text("ui-next-tab"), "", if active { "Ctrl+Tab" } else { "" }),
     ];
-    for row in &mut rows {
-        row.enabled = match row.id {
-            44 => index > 0,
-            45 => index + 1 < count,
-            49 => !locked,
-            _ => row.enabled,
-        };
-    }
-    rows
-}
-
-pub(super) fn tab_context_entries(model: &super::GroupModel, topmost: bool, target: luciddesk_core::PanelId) -> Vec<Entry> {
-    // Keep every ordinary pane command directly accessible from a tab.
-    let position = tab_position(model, target);
-    let mut entries = pane_entries_fixed((model.folder.is_some(), model.is_list()),
-        model.folder_visible_columns, model.auto_hide, model.locked, topmost, model.collapsed,
-        model.fixed_grid, model.free_layout, position);
-    let order = if model.folder.is_some() && target == model.active_tab { Some(model.folder_sort) }
-        else { model.sort_orders.borrow().get(&target).copied() };
-    set_sort_entries(&mut entries, order);
-    if target == model.active_tab { set_icon_entries(&mut entries, model.is_list(), model.icon_display); }
-    if position.is_none_or(|(_, count)| count <= 1) {
-        return entries;
-    }
-    entries.retain(|row| row.id != 43);
-    if target != model.active_tab { entries.retain(|row| !matches!(row.id, 22 | 24)); }
-    for row in &mut entries {
-        if row.id == 22 {
-            // Arrangement commands target the active model, not the clicked tab.
-            row.children.retain(|child| !matches!(child.id, 54 | 55));
-        } else if row.id == 39 {
-            // Direct tab management commands are promoted to the top group.
-            row.children.retain(|child| !matches!(child.id, 40 | 42 | 44 | 45 | 49));
-            if target != model.active_tab {
-                for child in &mut row.children {
-                    if matches!(child.id, 46 | 47) {
-                        child.trailing = "".into();
-                    }
-                }
-            }
+    let management = [
+        Entry { enabled: index > 0, ..entry(44, crate::i18n::text("ui-move-left"), "", "") },
+        Entry { enabled: index + 1 < count, ..entry(45, crate::i18n::text("ui-move-right"), "", "") },
+        Entry { enabled: !locked, ..entry(49, crate::i18n::text("ui-detach-as-panel"), "", "") },
+    ];
+    let close = entry(42, crate::i18n::text("ui-close-tab"), "", if active { "Ctrl+W" } else { "" });
+    let children = if tab_menu {
+        rows.push(create);
+        if !locked {
+            rows.push(entry(43, crate::i18n::text("ui-rename-tab"), "", ""));
         }
-        row.children.dedup_by(|a, b| a.id == 0 && b.id == 0);
-        while row.children.first().is_some_and(|child| child.id == 0) {
-            row.children.remove(0);
-        }
-        while row.children.last().is_some_and(|child| child.id == 0) {
-            row.children.pop();
-        }
-    }
-    entries.dedup_by(|a, b| a.id == 0 && b.id == 0);
-    if entries.first().is_some_and(|row| row.id == 0) { entries.remove(0); }
-    let actions = tab_entries(position, model.locked);
-    let pick = |id| actions.iter().find(|row| row.id == id).unwrap().clone();
-    let mut tab_actions = vec![pick(40)];
-    if !model.locked {
-        tab_actions.push(entry(43, crate::i18n::text("ui-rename-tab"), "", ""));
-    }
-    let mut close_tab = pick(42);
-    if target != model.active_tab {
-        close_tab.trailing = "".into();
-    }
-    tab_actions.extend([
-        pick(44),
-        pick(45),
-        pick(49),
-        close_tab,
-        entry(0, "", "", ""),
-    ]);
-    entries.splice(0..0, tab_actions);
-    entries
+        rows.extend(management);
+        rows.extend([close, entry(0, "", "", "")]);
+        Vec::from(navigation)
+    } else {
+        let mut children = vec![create, entry(0, "", "", "")];
+        children.extend(navigation);
+        children.extend(management);
+        children.extend([entry(0, "", "", ""), close]);
+        children
+    };
+    Entry { children, ..entry(39, crate::i18n::text("ui-tabs"), "", "") }
 }
 
 fn sort_entries(order: Option<(u8, bool)>) -> Vec<Entry> {
@@ -465,10 +411,6 @@ fn sort_entries(order: Option<(u8, bool)>) -> Vec<Entry> {
         })
         .collect()
 }
-fn set_sort_entries(rows: &mut [Entry], order: Option<(u8, bool)>) {
-    if let Some(sort) = rows.iter_mut().find(|row| row.id == 51) { sort.children = sort_entries(order); }
-}
-
 pub(super) fn column_entries(visible: u8) -> Vec<Entry> {
     columns::ORDER.into_iter().skip(1)
         .map(|column| check_entry(30 + i32::from(columns::index(column)), columns::label(column), visible & columns::bit(column) != 0))
@@ -1216,9 +1158,11 @@ mod tests {
                     model.active_tab = PanelId::new(1);
                     model.locked = locked;
                     let target = PanelId::new(index + 1);
-                    let position = tab_position(&model, target);
-                    let pane = pane_entries_fixed((false, false), 15, false, locked, false, false, false, false, position);
-                    let context = tab_context_entries(&model, false, target);
+                    let context = pane_entries(&model, false, Some(target));
+                    let active_tab = model.active_tab;
+                    model.active_tab = target;
+                    let pane = pane_entries(&model, false, None);
+                    model.active_tab = active_tab;
                     assert_eq!(tab_commands(&pane), tab_commands(&context));
                     for rows in [&pane, &context] {
                         assert_clean_separators(rows);
@@ -1305,12 +1249,7 @@ mod tests {
             model.active_tab = luciddesk_core::PanelId::new(1);
             model.locked = locked;
             let target = luciddesk_core::PanelId::new(index + 1);
-            let rows = if context {
-                tab_context_entries(&model, false, target)
-            } else {
-                pane_entries_fixed((false, false), 15, false, locked, false, false,
-                    false, false, tab_position(&model, target))
-            };
+            let rows = pane_entries(&model, false, context.then_some(target));
             println!("count={count} target={index} locked={locked} context={context} expected={expected}");
             let actual = show_entries(owner.hwnd().cast(), Anchor::Point(POINT { x: 100, y: 100 }),
                 luciddesk_core::PanelTheme::Dark, Backdrop::Acrylic, rows);
@@ -1320,8 +1259,12 @@ mod tests {
 
     #[test]
     fn pane_actions_follow_state_and_keep_exit_in_tray() {
-        let open = pane_entries((false, false), 7, false, false, false, false);
-        let locked = pane_entries((false, false), 7, true, true, true, true);
+        let mut model = super::super::tests::test_model("Pane actions");
+        let open = pane_entries(&model, false, None);
+        model.auto_hide = true;
+        model.locked = true;
+        model.collapsed = true;
+        let locked = pane_entries(&model, true, None);
         assert!(open.iter().any(|row| row.id == 9));
         assert!(open.iter().any(|row| row.id == 43));
         assert!(!locked.iter().any(|row| row.id == 43));
@@ -1344,9 +1287,17 @@ mod tests {
 
     #[test]
     fn folder_menus_exclude_tabs_and_ordinary_tabs_exclude_folders() {
-        assert!(!pane_entries((true, false), 7, false, false, false, false).iter().any(|r| r.id == 39));
-        assert!(pane_entries((false, false), 7, false, false, false, false).iter().any(|r| r.id == 40));
-        assert!(!tab_entries(Some((0, 2)), false).iter().any(|r| r.id == 41));
+        let mut model = super::super::tests::test_model("Pane kinds");
+        assert!(pane_entries(&model, false, None).iter().any(|row| row.id == 40));
+        model.tabs = vec![(model.active_tab, "First".into()), (luciddesk_core::PanelId::new(2), "Second".into())];
+        let ordinary = pane_entries(&model, false, Some(model.active_tab));
+        assert!(ordinary.iter().any(|row| row.id == 39));
+        assert!(!ordinary.iter().any(|row| matches!(row.id, 20 | 21 | 24)));
+        model.tabs.clear();
+        model.folder = Some(std::path::PathBuf::from(r"C:\Data"));
+        let folder = pane_entries(&model, false, None);
+        assert!(folder.iter().any(|row| row.id == 20));
+        assert!(!folder.iter().any(|row| matches!(row.id, 39 | 40)));
     }
 
     #[test]
@@ -1447,7 +1398,7 @@ mod tests {
                             PostMessageW(root, WM_KEYDOWN, VK_RIGHT as usize, 0);
                             observed.set(3);
                         } else if step == 3 && popup != root {
-                            PostMessageW(root, WM_KEYDOWN, VK_DOWN as usize, 0);
+                            // Keyboard opening already selects the first enabled column.
                             PostMessageW(root, WM_KEYDOWN, VK_RETURN as usize, 0);
                             observed.set(4);
                         }
@@ -1455,8 +1406,10 @@ mod tests {
                     Some(0)
                 }).create().unwrap();
             let hwnd = owner.hwnd().cast();
-            let mut parent = entry(24, "显示列", "", "");
-            parent.children = column_entries(15);
+            let mut model = super::super::tests::test_model("Folder columns");
+            model.folder = Some(std::env::temp_dir());
+            model.list_view = true;
+            let parent = pane_entries(&model, false, None).into_iter().find(|entry| entry.id == 24).unwrap();
             let mut other = entry(90, "Other submenu", "", "");
             other.children.push(entry(91, "Choose this", "", ""));
             unsafe { SetTimer(hwnd, 99, 250, None); }
@@ -1538,15 +1491,14 @@ mod tests {
         unsafe {
             SetTimer(hwnd, 99, 160, None);
         }
+        let model = super::super::tests::test_model("Menu button");
         assert_eq!(
-            show(
+            show_entries(
                 hwnd,
                 screen_button(hwnd, bounds, scale),
-                false,
-                false,
                 luciddesk_core::PanelTheme::Dark,
                 Backdrop::Acrylic,
-                (false, false), 15, false, false, false, None, Default::default(), None
+                pane_entries(&model, false, None),
             ),
             0
         );
@@ -1592,6 +1544,7 @@ mod tests {
             assert_ne!(SetTimer(owner, 99, 160, Some(tick)), 0);
         }
         let mut samples = Vec::new();
+        let model = super::super::tests::test_model("Menu resources");
         let picker = std::env::var("LUCIDDESK_MENU_PROBE").is_ok_and(|value| value == "picker");
         for batch in 0..6 {
             let started = Instant::now();
@@ -1605,14 +1558,12 @@ mod tests {
                     continue;
                 }
                 assert_eq!(
-                    show(
+                    show_entries(
                         owner,
                         Anchor::Point(POINT { x: 40, y: 40 }),
-                        false,
-                        false,
                         luciddesk_core::PanelTheme::Dark,
                         Backdrop::Mica,
-                        (false, false), 15, false, false, false, None, Default::default(), None
+                        pane_entries(&model, false, None),
                     ),
                     0
                 );
@@ -1841,7 +1792,10 @@ fn tray_menu_opens_above_bottom_taskbar_and_overflow_with_margin() {
 #[test]
 fn view_contains_grid_alignment_and_auto_arrangement() {
     for (fixed, free) in [(false, false), (true, false), (true, true)] {
-        let rows = pane_entries_fixed((false, false), 7, false, false, false, false, fixed, free, None);
+        let mut model = super::tests::test_model("Grid");
+        model.fixed_grid = fixed;
+        model.free_layout = free;
+        let rows = pane_entries(&model, false, None);
         for (id, checked) in [(54, !fixed), (55, !free)] {
             let entry = rows.iter().find(|r| r.id == 22).unwrap().children.iter().find(|r| r.id == id).unwrap();
             assert!(entry.enabled);

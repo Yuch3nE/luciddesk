@@ -12,71 +12,58 @@ pub(super) fn show<F: FnMut(Event) -> bool>(
     let event = |value| (events.borrow_mut())(value);
     // The deferred menu handoff can run without a native focus change.
     event(Event::PaneItemFocus);
-    let mut anchor = point(lparam);
+    let keyboard = lparam == -1;
+    let keyboard_item_menu = keyboard && wparam != 0;
+    let screen = (!keyboard).then(|| point(lparam));
+    let mut anchor = screen.unwrap_or_default();
     let viewport = input::Viewport::read(hwnd);
+    let pane_anchor = || screen.map_or_else(|| header_menu_anchor(hwnd, viewport), Anchor::Point);
     if model.borrow().monitor.is_some() {
-        crate::pane::monitor::show_menu(hwnd, panel_menu_anchor(hwnd, lparam), model, |value| { event(value); });
+        crate::pane::monitor::show_menu(hwnd, pane_anchor(), model, |value| { event(value); });
         return;
     }
-    let mut tab_context = None;
-    if lparam != -1 {
-        let mut p = anchor;
+    let local = screen.map(|mut point| {
         unsafe {
-            windows_sys::Win32::Graphics::Gdi::ScreenToClient(hwnd, &raw mut p);
+            windows_sys::Win32::Graphics::Gdi::ScreenToClient(hwnd, &raw mut point);
         }
-        let tab = crate::pane::tabs::hit(
-            &model.borrow(),
-            viewport.width,
-            p.x as f32 / viewport.scale,
-            p.y as f32 / viewport.scale,
-        );
-        if let Some(tab) = tab {
-            tab_context = Some(tab);
-        }
-        let column_menu = {
-            let m = model.borrow();
-            (m.folder.is_some()
-                && m.is_list()
-                && !m.collapsed
-                && (m.content_header()..m.content_header() + crate::pane::layout::LIST_HEADER)
-                    .contains(&(p.y as f32 / viewport.scale)))
-            .then_some((m.theme, m.backdrop, m.folder_visible_columns))
-        };
-        if let Some((theme, backdrop, visible)) = column_menu {
-            let command = crate::pane::menu::show_entries(
-                hwnd,
-                Anchor::Point(anchor),
-                theme,
-                backdrop,
-                crate::pane::menu::column_entries(visible),
-            );
-            if (31..=33).contains(&command) {
-                event(Event::ToggleFolderColumn((command - 30) as u8));
-            }
-            return;
-        }
-    }
-    let index = if lparam == -1 {
-        if wparam != 0 {
-            let m = model.borrow();
-            m.selected
-                .filter(|i| m.selection.contains(i))
-                .or_else(|| m.selection.first().copied())
-        } else {
-            None
-        }
-    } else {
-        let mut p = anchor;
-        unsafe {
-            windows_sys::Win32::Graphics::Gdi::ScreenToClient(hwnd, &raw mut p);
-        }
+        viewport.point(point)
+    });
+    let column_menu = local.and_then(|(_, y)| {
         let m = model.borrow();
-        m.hit(
-            viewport.grid(&m),
-            p.x as f32 / viewport.scale,
-            p.y as f32 / viewport.scale,
-            viewport.scale,
-        )
+        (m.folder.is_some()
+            && m.is_list()
+            && !m.collapsed
+            && (m.content_header()..m.content_header() + layout::LIST_HEADER).contains(&y))
+        .then_some((m.theme, m.backdrop, m.folder_visible_columns))
+    });
+    if let Some((theme, backdrop, visible)) = column_menu {
+        let command = crate::pane::menu::show_entries(
+            hwnd,
+            Anchor::Point(anchor),
+            theme,
+            backdrop,
+            crate::pane::menu::column_entries(visible),
+        );
+        dispatch_command(command, None, model, event);
+        return;
+    }
+    let (tab_context, index) = {
+        let m = model.borrow();
+        if let Some((x, y)) = local {
+            (
+                crate::pane::tabs::hit(&m, viewport.width, x, y),
+                m.hit(viewport.grid(&m), x, y, viewport.scale),
+            )
+        } else {
+            let selected = if keyboard_item_menu {
+                m.selected
+                    .filter(|i| m.selection.contains(i))
+                    .or_else(|| m.selection.first().copied())
+            } else {
+                None
+            };
+            (None, selected)
+        }
     };
     if let Some(index) = index {
         let (identity, identities) = {
@@ -87,7 +74,7 @@ pub(super) fn show<F: FnMut(Event) -> bool>(
             m.selected = Some(index);
             (m.items[index].identity.clone(), m.selected_identities())
         };
-        if lparam == -1 {
+        if keyboard {
             let m = model.borrow();
             let g = viewport.grid(&m);
             let (x, y) = m.cell(g, index);
@@ -142,7 +129,7 @@ pub(super) fn show<F: FnMut(Event) -> bool>(
             }
         };
         let result =
-            crate::pane::shell_menu::show_many(hwnd, &hook, &identities, anchor, lparam == -1);
+            crate::pane::shell_menu::show_many(hwnd, &hook, &identities, anchor, keyboard);
         event(Event::EndItemMenu);
         match result {
             Ok(true) => {
@@ -155,24 +142,16 @@ pub(super) fn show<F: FnMut(Event) -> bool>(
         // discard every image and trigger a visible reload.
         return;
     }
-    let background = {
-        let m = model.borrow();
-        let y = if lparam == -1 {
-            None
-        } else {
-            let mut p = anchor;
-            unsafe {
-                windows_sys::Win32::Graphics::Gdi::ScreenToClient(hwnd, &raw mut p);
-            }
-            Some(p.y as f32 / viewport.scale)
-        };
-        crate::pane::folder_context::is_content_background(&m, y, wparam != 0)
-    };
+    let background = crate::pane::folder_context::is_content_background(
+        &model.borrow(),
+        local.map(|(_, y)| y),
+        keyboard_item_menu,
+    );
     if background && tab_context.is_none() {
         model.borrow_mut().clear_selection();
         update_pointer(hwnd, &model, None);
         invalidate(hwnd);
-        if lparam == -1 {
+        if keyboard {
             anchor = POINT {
                 x: (16.0 * viewport.scale) as i32,
                 y: ((model.borrow().content_header() + 48.0) * viewport.scale) as i32,
@@ -190,51 +169,25 @@ pub(super) fn show<F: FnMut(Event) -> bool>(
         invalidate(hwnd);
         return;
     }
-    let (auto_hide, locked, theme, backdrop, collapsed) = {
+    update_pointer(hwnd, model, None);
+    invalidate(hwnd);
+    let (theme, backdrop, entries) = {
+        let topmost = crate::pane::quick_reveal::permanent_topmost(hwnd);
         let m = model.borrow();
-        (m.auto_hide, m.locked, m.theme, m.backdrop, m.collapsed)
+        (m.theme, m.backdrop, crate::pane::menu::pane_entries(&m, topmost, tab_context))
     };
-    update_pointer(hwnd, &model, None);
+    let command = crate::pane::menu::show_entries(hwnd, pane_anchor(), theme, backdrop, entries);
+    update_pointer(hwnd, model, None);
     invalidate(hwnd);
-    let is_folder = {
-        let model = model.borrow();
-        (model.folder.is_some(), model.is_list())
-    };
-    let visible_columns = model.borrow().folder_visible_columns;
-    let display = model.borrow().icon_display;
-    let fixed_grid = model.borrow().fixed_grid;
-    let free_layout = model.borrow().free_layout;
-    let tab_position = {
-        let model = model.borrow();
-        crate::pane::menu::tab_position(&model, model.active_tab)
-    };
-    let command = if tab_context.is_some() {
-        let entries = crate::pane::menu::tab_context_entries(
-            &model.borrow(),
-            crate::pane::quick_reveal::permanent_topmost(hwnd),
-            tab_context.unwrap(),
-        );
-        crate::pane::menu::show_entries(hwnd, Anchor::Point(anchor), theme, backdrop, entries)
-    } else {
-        menu(
-            hwnd,
-            lparam,
-            auto_hide,
-            locked,
-            theme,
-            backdrop,
-            is_folder,
-            visible_columns,
-            collapsed,
-            fixed_grid,
-            free_layout,
-            { let m = model.borrow(); if m.folder.is_some() { Some(m.folder_sort) } else { m.sort_orders.borrow().get(&m.active_tab).copied() } },
-            display,
-            tab_position,
-        )
-    };
-    update_pointer(hwnd, &model, None);
-    invalidate(hwnd);
+    dispatch_command(command, tab_context, model, event);
+}
+
+fn dispatch_command(
+    command: i32,
+    tab_context: Option<luciddesk_core::PanelId>,
+    model: &RefCell<GroupModel>,
+    event: impl Fn(Event) -> bool,
+) {
     match command {
         25 | 70..=73 => {
             let (target, mut display) = { let m = model.borrow(); (m.active_tab, m.icon_display) };
@@ -253,7 +206,7 @@ pub(super) fn show<F: FnMut(Event) -> bool>(
         54 => { event(Event::ToggleFixedGrid); },
         55 => { event(Event::ToggleGridAlignment); },
         60..=63 => {
-            super::dispatch_sort_menu(&model, tab_context, (command - 60) as u8, |action| { event(action); });
+            super::dispatch_sort_menu(model, tab_context, (command - 60) as u8, |action| { event(action); });
         },
         49 => {
             let id = tab_context.unwrap_or(model.borrow().active_tab);
@@ -278,11 +231,8 @@ pub(super) fn show<F: FnMut(Event) -> bool>(
         }
         44 | 45 => {
             let step = if command == 44 { -1 } else { 1 };
-            if let Some(id) = tab_context {
-                event(Event::MoveTabId(id, step));
-            } else {
-                event(Event::MoveTab(step));
-            }
+            let target = tab_context.unwrap_or_else(|| model.borrow().active_tab);
+            event(Event::MoveTabId(target, step));
         }
         46 | 47 => {
             let next = {
@@ -301,7 +251,7 @@ pub(super) fn show<F: FnMut(Event) -> bool>(
             event(Event::ToggleLocked);
         }
         26 => {
-            if model.borrow().is_list() != (command == 26) {
+            if !model.borrow().is_list() {
                 event(Event::ToggleListView);
             }
         }
@@ -336,50 +286,12 @@ pub(super) fn show<F: FnMut(Event) -> bool>(
     }
 }
 
-fn panel_menu_anchor(hwnd: HWND, lparam: isize) -> Anchor {
-    if lparam != -1 {
-        return Anchor::Point(point(lparam));
-    }
-    let viewport = input::Viewport::read(hwnd);
+fn header_menu_anchor(hwnd: HWND, viewport: input::Viewport) -> Anchor {
     let bounds = luciddesk_core::RectDip::from_bounds(
         layout::header_button_x(viewport.width, 1), layout::HEADER_INSET,
         layout::HEADER_BUTTON_SIZE, layout::HEADER_BUTTON_SIZE,
     );
     crate::pane::menu::screen_button(hwnd, bounds, viewport.scale)
-}
-
-fn menu(
-    hwnd: HWND,
-    lparam: isize,
-    auto_hide: bool,
-    locked: bool,
-    theme: luciddesk_core::PanelTheme,
-    backdrop: luciddesk_core::Backdrop,
-    folder: (bool, bool),
-    visible_columns: u8,
-    collapsed: bool,
-    fixed_grid: bool,
-    free_layout: bool,
-    sort_order: Option<(u8, bool)>,
-    display: luciddesk_core::IconDisplay,
-    tab_position: Option<(usize, usize)>,
-) -> i32 {
-    crate::pane::menu::show(
-        hwnd,
-        panel_menu_anchor(hwnd, lparam),
-        auto_hide,
-        locked,
-        theme,
-        backdrop,
-        folder,
-        visible_columns,
-        collapsed,
-        fixed_grid,
-        free_layout,
-        sort_order,
-        display,
-        tab_position,
-    )
 }
 
 #[cfg(test)]
@@ -388,6 +300,37 @@ mod tests {
     use crate::pane::{Item, create_view, events::handle, tests::test_state};
     use luciddesk_core::{PanelId, ShellIdentity};
     use windows_sys::Win32::System::Threading::GetCurrentThreadId;
+
+    #[test]
+    fn menu_commands_move_the_active_or_clicked_tab_and_toggle_folder_columns() {
+        let active = PanelId::new(1);
+        let clicked = PanelId::new(2);
+        let mut data = crate::pane::tests::test_model("Menu commands");
+        data.active_tab = active;
+        let model = RefCell::new(data);
+        for (command, context, expected, direction) in [
+            (45, None, active, 1),
+            (44, Some(clicked), clicked, -1),
+        ] {
+            let called = std::cell::Cell::new(false);
+            dispatch_command(command, context, &model, |event| {
+                assert!(matches!(event, Event::MoveTabId(id, step) if id == expected && step == direction));
+                assert!(model.try_borrow_mut().is_ok());
+                assert!(!called.replace(true));
+                false
+            });
+            assert!(called.get());
+        }
+        for column in 1..=3 {
+            let called = std::cell::Cell::new(false);
+            dispatch_command(30 + i32::from(column), None, &model, |event| {
+                assert!(matches!(event, Event::ToggleFolderColumn(id) if id == column));
+                assert!(!called.replace(true));
+                false
+            });
+            assert!(called.get());
+        }
+    }
 
     unsafe extern "system" fn close_owned_menu(popup: HWND, owner: isize) -> i32 {
         unsafe {

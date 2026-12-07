@@ -6,6 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 
 [dependencies]
+windows.workspace = true
 windows-sys.workspace = true
 
 [lints]

@@ -189,7 +189,6 @@ enum Event {
     SelectTab(PanelId),
     CloseTab,
     CloseTabId(PanelId),
-    MoveTab(i8),
     MoveTabId(PanelId, i8),
     RenameTab(PanelId),
     DetachTab(PanelId),

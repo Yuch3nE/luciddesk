@@ -284,8 +284,6 @@ unsafe extern "system" fn menu_messages(
     _id: usize,
     data: usize,
 ) -> isize {
-    use windows::Win32::Foundation::{LPARAM, WPARAM};
-    use windows::core::Interface;
     unsafe {
         let registered = data as *const MenuMessageState;
         Rc::increment_strong_count(registered);
@@ -293,26 +291,8 @@ unsafe extern "system" fn menu_messages(
         if msg == WM_NCDESTROY {
             detach_menu_messages(hwnd, registered);
         }
-        let owner_draw = matches!(msg, WM_DRAWITEM | WM_MEASUREITEM);
-        if matches!(
-            msg,
-            WM_INITMENUPOPUP | WM_DRAWITEM | WM_MEASUREITEM | WM_MENUCHAR
-        ) && (!owner_draw || (wp == 0 && lp != 0))
-        {
-            if let Ok(context) = state.context.cast::<IContextMenu3>() {
-                let mut result = windows::Win32::Foundation::LRESULT::default();
-                if context
-                    .HandleMenuMsg2(msg, WPARAM(wp), LPARAM(lp), Some(&raw mut result))
-                    .is_ok()
-                {
-                    return if owner_draw { 1 } else { result.0 };
-                }
-            } else if msg != WM_MENUCHAR
-                && let Ok(context) = state.context.cast::<IContextMenu2>()
-                && context.HandleMenuMsg(msg, WPARAM(wp), LPARAM(lp)).is_ok()
-            {
-                return isize::from(owner_draw);
-            }
+        if let Some(result) = luciddesk_menu::dispatch_shell_menu_message(&state.context, msg, wp, lp) {
+            return result;
         }
         windows_sys::Win32::UI::Shell::DefSubclassProc(hwnd, msg, wp, lp)
     }

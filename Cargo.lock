@@ -374,6 +374,7 @@ dependencies = [
 name = "luciddesk-menu"
 version = "0.29.1"
 dependencies = [
+ "luciddesk-winapi",
  "luciddesk-winapi-sys",
 ]
 

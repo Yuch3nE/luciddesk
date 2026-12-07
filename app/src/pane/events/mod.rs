@@ -28,8 +28,7 @@ pub(super) fn handle(
         | Event::NewTab
         | Event::SelectTab(_)
         | Event::CloseTabId(_)
-        | Event::CloseTab
-        | Event::MoveTab(_) => Ok(false),
+        | Event::CloseTab => Ok(false),
         Event::FolderViewport => {
             folder::update_viewport(&mut state.borrow_mut(), id);
             Ok(false)

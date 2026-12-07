@@ -76,17 +76,6 @@ pub(super) fn route(
             tabs::close(state, id)?;
             return Ok(Some(false));
         }
-        Event::MoveTab(step) => {
-            let destination = state.borrow().workspace.tab_group(id).and_then(|group| {
-                let at = group.members.iter().position(|member| *member == id)?;
-                let next = at.checked_add_signed(step as isize)?;
-                group.members.get(next).copied()
-            });
-            if let Some(to) = destination {
-                tabs::reorder(state, id, id, to)?;
-            }
-            return Ok(Some(false));
-        }
         _ => {}
     }
     Ok(None)

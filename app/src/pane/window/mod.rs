@@ -676,18 +676,6 @@ where
                     }
                     Some(0)
                 }
-                WM_KEYDOWN
-                    if wparam == 0x5d
-                        || (wparam == 0x79
-                            && unsafe {
-                                windows_sys::Win32::UI::Input::KeyboardAndMouse::GetKeyState(0x10)
-                            } < 0) =>
-                {
-                    unsafe {
-                        PostMessageW(hwnd, WM_CONTEXTMENU, hwnd as usize, -1);
-                    }
-                    Some(0)
-                }
                 WM_MOVING => {
                     pane_moved |= unsafe {
                         windows_sys::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState(0x01)
@@ -1532,12 +1520,12 @@ where
                 WM_KEYDOWN | WM_SYSKEYDOWN => {
                     use super::keyboard::{self, Command, Modifiers};
                     use windows_sys::Win32::UI::Input::KeyboardAndMouse::VK_LEFT;
-                    let navigation_mods = Modifiers::current();
+                    let modifiers = Modifiers::current();
                     if model.borrow().folder.is_some()
                         && model.borrow().renaming.is_none()
-                        && navigation_mods.alt
-                        && !navigation_mods.ctrl
-                        && !navigation_mods.shift
+                        && modifiers.alt
+                        && !modifiers.ctrl
+                        && !modifiers.shift
                         && wparam as u16 == VK_LEFT
                     {
                         event(Event::FolderBack);
@@ -1546,7 +1534,6 @@ where
                     if model.borrow().renaming.is_some() {
                         return None;
                     }
-                    let modifiers = Modifiers::current();
                     let repeated = lparam & (1 << 30) != 0;
                     let Some(command) = u16::try_from(wparam).ok().and_then(|key| {
                         if super::peek::matches(key, &modifiers, repeated) {

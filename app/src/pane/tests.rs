@@ -2176,6 +2176,43 @@ fn header_right_click_routes_client_and_caption_messages_to_one_context_menu() {
 }
 
 #[test]
+fn pane_menu_keys_post_once_and_respect_modifiers_and_rename() {
+    use windows_sys::Win32::UI::{Input::KeyboardAndMouse::*, WindowsAndMessaging::*};
+
+    let _apartment = crate::pane::test_support::apartment();
+    let model = Rc::new(RefCell::new(test_model("Keyboard menu")));
+    let pane = window::create(RectDip::new(40.0, 40.0, 300.0, 200.0), model.clone(), |_| false).unwrap();
+    let hwnd = pane.hwnd().cast();
+    let mut saved = [0; 256];
+    assert_ne!(unsafe { GetKeyboardState(saved.as_mut_ptr()) }, 0);
+    for (key, shift, ctrl, editing, count) in [
+        (VK_APPS, false, false, false, 1),
+        (VK_F10, true, false, false, 1),
+        (VK_F10, false, false, false, 0),
+        (VK_F10, true, true, false, 0),
+        (VK_APPS, false, false, true, 0),
+    ] {
+        model.borrow_mut().renaming = editing.then(|| ShellIdentity::Namespace { parsing_name: "fixture".into() });
+        let mut state = [0; 256];
+        state[usize::from(VK_SHIFT)] = if shift { 0x80 } else { 0 };
+        state[usize::from(VK_CONTROL)] = if ctrl { 0x80 } else { 0 };
+        unsafe {
+            assert_ne!(SetKeyboardState(state.as_ptr()), 0);
+            SendMessageW(hwnd, WM_KEYDOWN, usize::from(key), 0);
+            SendMessageW(hwnd, WM_KEYDOWN, usize::from(key), 1 << 30);
+            assert_ne!(SetKeyboardState(saved.as_ptr()), 0);
+            let mut requests = 0;
+            let mut message = MSG::default();
+            while PeekMessageW(&raw mut message, hwnd, WM_CONTEXTMENU, WM_CONTEXTMENU, PM_REMOVE) != 0 {
+                assert_eq!((message.wParam, message.lParam), (hwnd as usize, -1));
+                requests += 1;
+            }
+            assert_eq!(requests, count, "key={key} shift={shift} ctrl={ctrl} editing={editing}");
+        }
+    }
+}
+
+#[test]
 fn multiselection_preserves_anchor_toggle_and_file_identity_on_refresh() {
     let mut model = test_model("Sizing test");
     model.items = (0..8)

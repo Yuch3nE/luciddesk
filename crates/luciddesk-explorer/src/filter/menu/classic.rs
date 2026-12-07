@@ -3,10 +3,10 @@ use super::{MenuContext, lifecycle::Invocation};
 use std::cell::RefCell;
 use windows::{
     Win32::{
-        Foundation::{HWND, LPARAM, LRESULT, WPARAM},
+        Foundation::HWND,
         UI::{Shell::*, WindowsAndMessaging::*},
     },
-    core::{Interface, PCSTR, Result},
+    core::{PCSTR, Result},
 };
 
 struct Popup(HMENU);
@@ -67,31 +67,5 @@ pub(super) fn show(
             }).ok()?;
         }
         Ok(())
-    }
-}
-pub(super) fn message(menu: &IContextMenu, msg: u32, wp: usize, lp: isize) -> Option<isize> {
-    let owner_draw = matches!(msg, WM_DRAWITEM | WM_MEASUREITEM);
-    if !matches!(
-        msg,
-        WM_INITMENUPOPUP | WM_MENUCHAR | WM_DRAWITEM | WM_MEASUREITEM
-    ) || (owner_draw && (wp != 0 || lp == 0))
-    {
-        return None;
-    }
-    unsafe {
-        if let Ok(menu) = menu.cast::<IContextMenu3>() {
-            let mut result = LRESULT::default();
-            menu.HandleMenuMsg2(msg, WPARAM(wp), LPARAM(lp), Some(&raw mut result))
-                .ok().ok()?;
-            Some(if owner_draw { 1 } else { result.0 })
-        } else if msg != WM_MENUCHAR {
-            menu.cast::<IContextMenu2>()
-                .ok()?
-                .HandleMenuMsg(msg, WPARAM(wp), LPARAM(lp))
-                .ok().ok()?;
-            Some(isize::from(owner_draw))
-        } else {
-            None
-        }
     }
 }

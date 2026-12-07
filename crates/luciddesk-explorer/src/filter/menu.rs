@@ -488,10 +488,11 @@ unsafe extern "system" fn menu_messages(
             }
             return 0;
         }
-        if let Some(menu) = callbacks.classic.borrow().clone() {
-            if let Some(result) = classic::message(&menu, msg, wp, lp) {
-                return result;
-            }
+        let classic_menu = callbacks.classic.borrow().clone();
+        if let Some(menu) = classic_menu
+            && let Some(result) = luciddesk_menu::dispatch_shell_menu_message(&menu, msg, wp, lp)
+        {
+            return result;
         }
         if msg == WM_NOTIFY && lp != 0 {
             let header = &*(lp as *const NMHDR);
