@@ -13,6 +13,8 @@ use windows::{
     },
     core::{GUID, HRESULT, IUnknown, IUnknown_Vtbl, Interface, Result},
 };
+use luciddesk_menu::session;
+use super::lifecycle::{Invocation, Ticket};
 const IID: GUID = GUID::from_u128(0x9a19ddcf_9ed4_4a18_89de_c3b4dd1d7ae3);
 #[repr(C)]
 struct Vtable {
@@ -28,9 +30,8 @@ struct Callback {
     refs: AtomicU32,
     inner: IUnknown,
     host: HWND,
-    desktop: HWND,
     first: Rc<Cell<Option<u32>>>,
-    cancelled: Rc<dyn Fn() -> bool>,
+    invocation: Invocation,
 }
 impl Callback {
     unsafe fn inner_vtable(&self) -> &Vtable {
@@ -51,9 +52,8 @@ static VTABLE: Vtable = Vtable {
 pub fn create(
     view: &windows::Win32::UI::Shell::IShellView,
     host: HWND,
-    desktop: HWND,
     first: Rc<Cell<Option<u32>>>,
-    cancelled: Rc<dyn Fn() -> bool>,
+    invocation: Invocation,
 ) -> Result<IUnknown> {
     unsafe {
         let unknown: IUnknown = view.cast()?;
@@ -64,9 +64,8 @@ pub fn create(
             refs: AtomicU32::new(1),
             inner: IUnknown::from_raw(raw),
             host,
-            desktop,
             first,
-            cancelled,
+            invocation,
         });
         Ok(IUnknown::from_raw(Box::into_raw(value).cast()))
     }
@@ -123,22 +122,27 @@ unsafe extern "system" fn invoke(
 ) {
     unsafe {
         let value = &*(this as *const Callback);
-        if (value.cancelled)() {
+        let invocation = value.invocation.ticket(value.host.0);
+        if !invocation.active() {
             return;
         }
+        let routing = invocation.route();
         let rename = IContextMenu::from_raw_borrowed(&menu).is_some_and(|menu| {
             super::commands::is_rename_command(menu, value.first.get(), command)
         });
+        if !invocation.active() {
+            return;
+        }
         if rename {
+            if let Err(error) = invocation.rename() {
+                invocation.set(session::OPEN_ERROR, error.code().0 as u32 as usize);
+            }
+            drop(routing);
             // Complete the native view's menu session without starting an editor
             // inside the clipped Shell view. Pane owns the visible rename UI.
             (value.inner_vtable().dismiss)(value.inner.as_raw());
-            windows_sys::Win32::UI::WindowsAndMessaging::SetPropW(
-                value.desktop.0,
-                super::super::RENAME,
-                1usize as _,
-            );
         } else {
+            drop(routing);
             (value.inner_vtable().invoke)(value.inner.as_raw(), menu, items, hmenu, command, point);
         }
     }
@@ -146,24 +150,24 @@ unsafe extern "system" fn invoke(
 unsafe extern "system" fn dismiss(this: *mut c_void) {
     unsafe {
         let value = &*(this as *const Callback);
+        let invocation = value.invocation.ticket(value.host.0);
         (value.inner_vtable().dismiss)(value.inner.as_raw());
-        if !(value.cancelled)() {
-            super::mark_popup_closed(value.host.0);
-        }
+        invocation.set(session::CLOSED, 1);
     }
 }
 
-struct Expansion<'a>(&'a Callback);
+pub(super) struct Expansion<'a>(&'a Ticket);
+impl<'a> Expansion<'a> {
+    pub fn begin(hwnd: HWND, invocation: &'a Ticket) -> Option<Self> {
+        use windows_sys::Win32::UI::WindowsAndMessaging::GetPropW;
+        (unsafe { GetPropW(hwnd.0, session::EXPANDING) }.is_null()
+            && invocation.set(session::EXPANDING, 1)).then(|| Self(invocation))
+    }
+}
 impl Drop for Expansion<'_> {
     fn drop(&mut self) {
-        unsafe {
-            // Explorer can post the follow-up popup after this call returns.
-            if !(self.0.cancelled)() {
-                windows_sys::Win32::UI::WindowsAndMessaging::SetPropW(
-                    self.0.host.0, super::MENU_EXPANDING, 2usize as _,
-                );
-            }
-        }
+        // Explorer can post the follow-up popup after this call returns.
+        self.0.set(session::EXPANDING, 2);
     }
 }
 
@@ -177,14 +181,13 @@ unsafe extern "system" fn expanded(
 ) {
     unsafe {
         let value = &*(this as *const Callback);
-        if (value.cancelled)() {
+        let invocation = value.invocation.ticket(value.host.0);
+        if !invocation.active() {
             return;
         }
-        use windows_sys::Win32::UI::WindowsAndMessaging::{GetPropW, SetPropW};
         // Building the classic menu can outlast the gap between its popups.
-        let _expansion = (GetPropW(value.host.0, super::MENU_EXPANDING).is_null()
-            && SetPropW(value.host.0, super::MENU_EXPANDING, 1usize as _) != 0)
-            .then(|| Expansion(value));
+        let _expansion = Expansion::begin(value.host, &invocation);
+        invocation.finish_routing();
         (value.inner_vtable().expanded)(
             value.inner.as_raw(),
             point,

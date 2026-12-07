@@ -6,9 +6,12 @@ mod cursor;
 mod lifecycle;
 mod presenter;
 mod selection;
+#[cfg(test)]
+mod recovery_tests;
 
 pub mod worker;
-use super::{RENAME, wire::MenuContext};
+use super::wire::MenuContext;
+use luciddesk_menu::session::{self, CLOSED as MENU_CLOSED, INVOCATION as MENU_INVOCATION};
 use selection::ResolvedTargets;
 use std::{
     cell::{Cell, RefCell},
@@ -33,13 +36,20 @@ use windows_sys::Win32::UI::{
     WindowsAndMessaging::*,
 };
 const SUBCLASS: usize = 0x4c504d48;
-const MENU_INVOCATION: *const u16 = windows_sys::w!("LucidDesk.Menu.Invocation.v1");
 static NEXT_INVOCATION: AtomicUsize = AtomicUsize::new(1);
 
 fn publish_invocation(hwnd: windows_sys::Win32::Foundation::HWND) -> Result<()> {
-    let id = NEXT_INVOCATION.fetch_add(1, Ordering::Relaxed);
-    if unsafe { SetPropW(hwnd, MENU_INVOCATION, id as _) } == 0 {
-        return Err(windows::core::Error::from_thread());
+    let id = NEXT_INVOCATION.try_update(Ordering::Relaxed, Ordering::Relaxed, |id| {
+        Some(id.wrapping_add(1).max(1))
+    }).unwrap();
+    unsafe {
+        for property in [MENU_CLOSED, session::EXPANDING, session::OPEN_ERROR, session::DISMISS_REQUESTED,
+            session::ROUTING_COMMAND, session::COMMAND_STARTED, session::RENAME] {
+            RemovePropW(hwnd, property);
+        }
+        if SetPropW(hwnd, MENU_INVOCATION, id as _) == 0 {
+            return Err(windows::core::Error::from_thread());
+        }
     }
     Ok(())
 }
@@ -68,31 +78,86 @@ struct MenuCallbacks {
     dismiss_message: u32,
     busy: Cell<bool>,
     view: IShellView,
-    desktop: windows_sys::Win32::Foundation::HWND,
     context: Cell<MenuContext>,
     presenter: Option<presenter::NativePresenter>,
     invocation: lifecycle::Invocation,
     retired: Cell<bool>,
     classic: RefCell<Option<IContextMenu>>,
     native_popup: RefCell<Option<luciddesk_menu::MenuFrame>>,
+    #[cfg(test)]
+    previous_test_command: RefCell<Option<lifecycle::Ticket>>,
 }
 impl MenuCallbacks {
     fn release_native_popup(&self) {
         let frame = self.native_popup.borrow_mut().take();
         drop(frame);
     }
+
+    fn show_popup(
+        &self,
+        hwnd: windows_sys::Win32::Foundation::HWND,
+        menu: &IContextMenu,
+        context: MenuContext,
+    ) -> Result<()> {
+        let invocation = self.invocation.ticket(hwnd);
+        if let Some(presenter) = &self.presenter {
+            let error = match self.view.cast::<IContextMenuSite>() {
+                Ok(site) => {
+                    // CDefView can open a classic popup directly, including
+                    // after the original call returns for Show more options.
+                    let frame = luciddesk_menu::MenuFrame::follow_system_theme(hwnd);
+                    *self.native_popup.borrow_mut() = frame;
+                    let shown = unsafe {
+                        #[cfg(test)]
+                        let force_failure = !RemovePropW(hwnd, recovery_tests::FORCE_OPEN_ERROR).is_null();
+                        #[cfg(not(test))]
+                        let force_failure = false;
+                        if force_failure {
+                            Err(windows::Win32::Foundation::E_NOINTERFACE.into())
+                        } else {
+                            site.DoContextMenuPopup(menu, CMF_ITEMMENU | CMF_CANRENAME,
+                                windows::Win32::Foundation::POINT { x: context.x, y: context.y }).ok()
+                        }
+                    };
+                    let Err(error) = shown else { return Ok(()); };
+                    let no_classic = self.native_popup.borrow().as_ref().is_some_and(|frame| !frame.saw_popup());
+                    self.release_native_popup();
+                    let interacted = [MENU_CLOSED, session::EXPANDING, session::COMMAND_STARTED]
+                        .into_iter().any(|property| unsafe { !GetPropW(hwnd, property).is_null() });
+                    if presenter.attempted_show() || !no_classic || interacted {
+                        return Err(error);
+                    }
+                    error
+                }
+                Err(error) => error,
+            };
+            // No popup or command has started. Close the failed presenter before
+            // retrying with the same validated selection and the public API.
+            if !invocation.active() {
+                return Err(error);
+            }
+            invocation.set(session::EXPANDING, 1);
+            if presenter.close().is_err() {
+                return Err(error);
+            }
+            self.retired.set(true);
+            invocation.set(windows_sys::w!("LucidDesk.Menu.PresenterError"), error.code().0 as u32 as usize);
+            invocation.set(windows_sys::w!("LucidDesk.Menu.Presenter"), 2);
+        }
+        let result = classic::show(hwnd, menu, context, &self.classic, &self.invocation);
+        unsafe { RemovePropW(hwnd, session::EXPANDING) };
+        result
+    }
 }
 impl MenuHost {
     fn create(
-        desktop: windows_sys::Win32::Foundation::HWND,
         targets: &ResolvedTargets,
         context: MenuContext,
         cancelled: Arc<AtomicBool>,
     ) -> Result<Self> {
-        Self::create_impl(desktop, targets, context, cancelled, compact_available(context.owner as _))
+        Self::create_impl(targets, context, cancelled, compact_available(context.owner as _))
     }
     fn create_impl(
-        desktop: windows_sys::Win32::Foundation::HWND,
         targets: &ResolvedTargets,
         context: MenuContext,
         cancelled: Arc<AtomicBool>,
@@ -104,8 +169,8 @@ impl MenuHost {
             if names.is_empty() || IsWindow(context.owner as _) == 0 {
                 return Err(E_INVALIDARG.into());
             }
-            let open_message = RegisterWindowMessageW(windows_sys::w!("LucidDesk.IsolatedMenu.Open.v1"));
-            let dismiss_message = RegisterWindowMessageW(windows_sys::w!("LucidDesk.IsolatedMenu.Dismiss.v1"));
+            let open_message = RegisterWindowMessageW(session::OPEN);
+            let dismiss_message = RegisterWindowMessageW(session::DISMISS);
             if open_message == 0 || dismiss_message == 0 {
                 return Err(windows::core::Error::from_thread());
             }
@@ -202,9 +267,6 @@ impl MenuHost {
             // items. Validate identities before any menu can invoke a command.
             selection::select_all(&folder, items.len())?;
             let selected: IShellItemArray = folder.Items(SVGIO_SELECTION as u32)?;
-            if selected.GetCount()? as usize != items.len() {
-                return Err(windows::core::Error::new(E_FAIL, "独立视图选择数不匹配"));
-            }
             if !selection::contains_all(&selected, items)? {
                 return Err(windows::core::Error::new(E_FAIL, "独立菜单目标校验失败"));
             }
@@ -216,9 +278,8 @@ impl MenuHost {
                 presenter::NativePresenter::create(
                     &view,
                     HWND(hwnd),
-                    HWND(desktop),
                     first.clone(),
-                    invocation.check_fn(),
+                    &invocation,
                 )
                 .and_then(|presenter| {
                     let site: IObjectWithSite = host.browser.cast()?;
@@ -247,13 +308,14 @@ impl MenuHost {
                 dismiss_message,
                 busy: Cell::new(false),
                 view: view.clone(),
-                desktop,
                 context: Cell::new(context),
                 presenter,
                 invocation,
                 retired: Cell::new(false),
                 classic: RefCell::new(None),
                 native_popup: RefCell::new(None),
+                #[cfg(test)]
+                previous_test_command: RefCell::new(None),
             });
             let registered = Rc::into_raw(Rc::clone(&callbacks));
             if SetWindowSubclass(
@@ -310,16 +372,15 @@ impl MenuHost {
                 for item in items { results.AddItem(item).ok().map_err(|e| windows::core::Error::new(e.code(), format!("更新菜单集合失败：{e}")))?; }
                 selection::wait_for_targets(&folder, items).map_err(|e| windows::core::Error::new(e.code(), format!("等待替换菜单集合失败：{e}")))?;
             }
-            let live: IShellItemArray = folder.Items(SVGIO_ALLVIEW as u32)?;
-            if live.GetCount()? as usize != items.len() {
-                return Ok(false);
-            }
-            if !selection::contains_all(&live, items)? {
-                return Ok(false);
+            else {
+                let live: IShellItemArray = folder.Items(SVGIO_ALLVIEW as u32)?;
+                if !selection::contains_all(&live, items)? {
+                    return Ok(false);
+                }
             }
             selection::select_all(&folder, items.len()).map_err(|e| windows::core::Error::new(e.code(), format!("选中新菜单集合失败：{e}")))?;
             let selected: IShellItemArray = folder.Items(SVGIO_SELECTION as u32).map_err(|e| windows::core::Error::new(e.code(), format!("读取新菜单选择失败：{e}")))?;
-            if selected.GetCount()? as usize != items.len() || !selection::contains_all(&selected, items)? {
+            if !selection::contains_all(&selected, items)? {
                 return Err(windows::core::Error::new(E_FAIL, "切换菜单后选择目标不一致"));
             }
             let view_hwnd = self.view_hwnd()? as _;
@@ -328,8 +389,6 @@ impl MenuHost {
             callbacks.retired.set(false);
             callbacks.context.set(context);
             callbacks.invocation.reset(cancelled);
-            RemovePropW(view_hwnd, MENU_CLOSED);
-            RemovePropW(view_hwnd, MENU_EXPANDING);
             SetWindowPos(
                 self.hwnd,
                 null_mut(),
@@ -344,6 +403,7 @@ impl MenuHost {
     }
     pub fn finish(&self, cancel: bool) -> Result<()> {
         if let Some(callbacks) = &self.callbacks {
+            callbacks.invocation.cancel();
             let result = if cancel {
                 callbacks.retired.set(true);
                 callbacks.presenter.as_ref().map_or(Ok(()), presenter::NativePresenter::close)
@@ -355,6 +415,12 @@ impl MenuHost {
             callbacks.busy.set(false);
         }
         Ok(())
+    }
+    fn invalidate(&self) {
+        if let Some(callbacks) = &self.callbacks {
+            callbacks.retired.set(true);
+            callbacks.invocation.cancel();
+        }
     }
     pub fn has_owned_windows(&self) -> bool {
         struct Search {
@@ -390,9 +456,6 @@ impl MenuHost {
         unsafe { Ok(self.view.as_ref().ok_or(E_FAIL)?.GetWindow()?.0 as isize) }
     }
 }
-
-const MENU_CLOSED: *const u16 = windows_sys::w!("LucidDesk.Menu.Closed.v1");
-const MENU_EXPANDING: *const u16 = windows_sys::w!("LucidDesk.Menu.Expanding.v1");
 
 fn mark_popup_closed(hwnd: windows_sys::Win32::Foundation::HWND) {
     unsafe { SetPropW(hwnd, MENU_CLOSED, 1usize as _) };
@@ -465,11 +528,20 @@ unsafe extern "system" fn menu_messages(
         if msg == WM_NCDESTROY {
             detach_menu_messages(hwnd, pointer);
         }
-        if callbacks
-            .presenter
-            .as_ref()
-            .is_some_and(|p| p.handle_command_message(msg, wp))
+        #[cfg(test)]
+        if recovery_tests::simulate(hwnd, msg, wp, &callbacks) {
+            return 0;
+        }
+        if let Some(presenter) = &callbacks.presenter
+            && presenter.is_command_message(msg)
         {
+            let invocation = callbacks.invocation.ticket(hwnd);
+            if callbacks.busy.get() && !callbacks.retired.get()
+                && presenter.attempted_show() && invocation.active()
+            {
+                let _routing = invocation.route();
+                presenter.invoke(wp);
+            }
             return 0;
         }
         let dismiss = msg == callbacks.dismiss_message;
@@ -483,7 +555,7 @@ unsafe extern "system" fn menu_messages(
             }
             EndMenu();
             if dismiss {
-                RemovePropW(hwnd, MENU_EXPANDING);
+                RemovePropW(hwnd, session::EXPANDING);
                 mark_popup_closed(hwnd);
             }
             return 0;
@@ -499,8 +571,13 @@ unsafe extern "system" fn menu_messages(
             if matches!(header.code, LVN_BEGINLABELEDITA | LVN_BEGINLABELEDITW)
                 && GetParent(header.hwndFrom) == hwnd
             {
-                if !callbacks.invocation.cancelled() {
-                    SetPropW(callbacks.desktop, RENAME, 1usize as _);
+                let command_started = !GetPropW(hwnd, session::COMMAND_STARTED).is_null()
+                    || !GetPropW(hwnd, session::EXPANDING).is_null();
+                if callbacks.busy.get() && command_started {
+                    let invocation = callbacks.invocation.ticket(hwnd);
+                    if invocation.active() && let Err(error) = invocation.rename() {
+                        invocation.set(session::OPEN_ERROR, error.code().0 as u32 as usize);
+                    }
                 }
                 return 1;
             }
@@ -508,12 +585,15 @@ unsafe extern "system" fn menu_messages(
         // UI activation must happen on the Shell STA, after the app has installed
         // its popup observer and handed foreground permission to Explorer.
         if msg == callbacks.open_message {
-            if callbacks.invocation.cancelled() || callbacks.retired.get() {
+            if wp == 0 || GetPropW(hwnd, MENU_INVOCATION) as usize != wp
+                || callbacks.invocation.cancelled() || callbacks.retired.get()
+            {
                 return 0;
             }
             if callbacks.busy.replace(true) {
                 return 0;
             }
+            let invocation = callbacks.invocation.ticket(hwnd);
             #[cfg(any(debug_assertions, feature = "menu-diagnostics"))]
             let started = std::time::Instant::now();
             let result = (|| -> Result<()> {
@@ -522,14 +602,16 @@ unsafe extern "system" fn menu_messages(
                 let style = GetWindowLongPtrW(root, GWL_EXSTYLE);
                 SetWindowLongPtrW(root, GWL_EXSTYLE, style & !(WS_EX_NOACTIVATE as isize));
                 ShowWindow(root, SW_SHOWNOACTIVATE);
-                if SetForegroundWindow(root) == 0 {
-                    return Err(windows::core::Error::new(E_FAIL, "无法激活独立菜单宿主"));
+                if GetForegroundWindow() != root && SetForegroundWindow(root) == 0
+                    && GetForegroundWindow() != root
+                {
+                    return Err(windows::core::Error::new(windows::Win32::Foundation::E_ACCESSDENIED, "无法激活独立菜单宿主"));
                 }
                 callbacks.view.UIActivate(SVUIA_ACTIVATE_FOCUS as u32).ok()?;
                 cursor::normal_pointer();
                 {
                     if let Some(presenter) = &callbacks.presenter {
-                        presenter.set_keyboard_invocation(wp != 0, hwnd as isize);
+                        presenter.set_keyboard_invocation(lp != 0, hwnd as isize);
                         #[cfg(any(debug_assertions, feature = "menu-diagnostics"))]
                         for name in [windows_sys::w!("LucidDesk.Menu.PrepareCalled"), windows_sys::w!("LucidDesk.Menu.PrepareResult"), windows_sys::w!("LucidDesk.Menu.ReadyCalled"), windows_sys::w!("LucidDesk.Menu.ReadyResult"), windows_sys::w!("LucidDesk.Menu.ShowCalled")] { RemovePropW(hwnd, name); }
                     }
@@ -545,32 +627,10 @@ unsafe extern "system" fn menu_messages(
                     callbacks.invocation.check()?;
                     let menu = commands::wrap_cancellable(
                         menu,
-                        HWND(callbacks.desktop),
                         callbacks.first.clone(),
-                        callbacks.invocation.check_current_fn(),
+                        callbacks.invocation.ticket(hwnd),
                     );
-                    if callbacks.presenter.is_none() {
-                        return classic::show(
-                            hwnd,
-                            &menu,
-                            context,
-                            &callbacks.classic,
-                            &callbacks.invocation,
-                        );
-                    }
-                    let site: IContextMenuSite = callbacks.view.cast()?;
-                    // The Shell can create a classic popup itself, including
-                    // after returning from this call for Show more options.
-                    let frame = luciddesk_menu::MenuFrame::follow_system_theme(hwnd);
-                    *callbacks.native_popup.borrow_mut() = frame;
-                    site.DoContextMenuPopup(
-                        &menu,
-                        CMF_ITEMMENU | CMF_CANRENAME,
-                        windows::Win32::Foundation::POINT {
-                            x: context.x,
-                            y: context.y,
-                        },
-                    ).ok()
+                    callbacks.show_popup(hwnd, &menu, context)
                 }
             })();
             cursor::normal_pointer();
@@ -583,9 +643,7 @@ unsafe extern "system" fn menu_messages(
             if let Err(error) = result {
                 callbacks.release_native_popup();
                 callbacks.busy.set(false);
-                if !callbacks.invocation.cancelled() {
-                    SetPropW(callbacks.desktop, super::MENU_ERROR, error.code().0 as u32 as usize as _);
-                }
+                invocation.set(session::OPEN_ERROR, error.code().0 as u32 as usize);
             }
             return 0;
         }
@@ -643,18 +701,28 @@ mod fallback_tests {
     }
     thread_local! {
         static POPUP_COLOR: Cell<Option<u32>> = const { Cell::new(None) };
+        static POPUP_EDGE: Cell<Option<[u32; 6]>> = const { Cell::new(None) };
     }
 
     unsafe extern "system" fn inspect_popup(hwnd: windows_sys::Win32::Foundation::HWND, _: isize) -> i32 {
         unsafe {
             if GetClassLongPtrW(hwnd, GCW_ATOM) == 32768 && IsWindowVisible(hwnd) != 0 {
+                use windows_sys::Win32::Graphics::Gdi::{GetDC, GetPixel, ReleaseDC};
                 let mut rect = windows_sys::Win32::Foundation::RECT::default();
                 GetClientRect(hwnd, &raw mut rect);
-                let dc = windows_sys::Win32::Graphics::Gdi::GetDC(hwnd);
+                let dc = GetDC(hwnd);
                 if !dc.is_null() {
-                    let color = windows_sys::Win32::Graphics::Gdi::GetPixel(dc, (rect.right - 20).max(1), (rect.bottom / 2).max(1));
-                    windows_sys::Win32::Graphics::Gdi::ReleaseDC(hwnd, dc);
+                    let color = GetPixel(dc, (rect.right - 20).max(1), (rect.bottom / 2).max(1));
+                    ReleaseDC(hwnd, dc);
                     if color != u32::MAX { POPUP_COLOR.set(Some(color)); }
+                }
+                if GetWindowRect(hwnd, &raw mut rect) != 0 {
+                    let screen = GetDC(null_mut());
+                    if !screen.is_null() {
+                        let center_y = i32::midpoint(rect.top, rect.bottom);
+                        POPUP_EDGE.set(Some(std::array::from_fn(|i| GetPixel(screen, rect.left + i as i32, center_y))));
+                        ReleaseDC(null_mut(), screen);
+                    }
                 }
             }
         }
@@ -672,7 +740,9 @@ mod fallback_tests {
     #[test]
     #[ignore = "opens and automatically cancels a real fallback menu; requires an interactive desktop"]
     fn fallback_popup_matches_current_windows_theme() {
+        use windows_sys::Win32::UI::HiDpi::{DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetThreadDpiAwarenessContext};
         unsafe {
+            let previous_dpi = SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
             // Opt-in only: ordinal 135 has a different ABI before Windows 10 1903.
             let prior = std::env::var("LUCIDDESK_TEST_PRIOR_THEME").ok().map(|value| {
                 let mode: i32 = value.parse().expect("expected ForceDark=2 or ForceLight=3");
@@ -689,7 +759,7 @@ mod fallback_tests {
             let observed = {
                 let targets = ResolvedTargets::resolve(&[path.to_string_lossy().into_owned()]).unwrap();
                 let context = MenuContext { owner: owner as u64, x: 250, y: 250 };
-                let host = MenuHost::create_impl(owner, &targets, context, Arc::new(AtomicBool::new(false)), false).unwrap();
+                let host = MenuHost::create_impl(&targets, context, Arc::new(AtomicBool::new(false)), false).unwrap();
                 let callbacks = host.callbacks.as_ref().unwrap();
                 let hwnd = host.view_hwnd().unwrap() as windows_sys::Win32::Foundation::HWND;
                 ShowWindow(owner, SW_SHOW);
@@ -709,6 +779,7 @@ mod fallback_tests {
                     assert!(!popup.is_null());
                     assert_ne!(AppendMenuW(popup, MF_STRING, 1, windows_sys::w!("Native classic menu fixture")), 0);
                     POPUP_COLOR.set(None);
+                    POPUP_EDGE.set(None);
                     assert_ne!(SetTimer(hwnd, 0x4c505443, 500, Some(inspect_and_cancel)), 0);
                     TrackPopupMenuEx(popup, TPM_RETURNCMD, context.x, context.y, hwnd, std::ptr::null());
                     KillTimer(hwnd, 0x4c505443);
@@ -719,6 +790,16 @@ mod fallback_tests {
                 println!("native_popup_without_theme_rgb=#{:02X}{:02X}{:02X}", before & 255, (before >> 8) & 255, (before >> 16) & 255);
                 let theme_hook = luciddesk_menu::MenuFrame::follow_system_theme(hwnd).unwrap();
                 let native = sample();
+                // Explorer may discard one popup before creating the final
+                // classic menu. Both belong to the same presentation scope.
+                let replacement = sample();
+                assert_eq!(replacement, native, "the replaced popup must also inherit the Shell menu theme");
+                if std::env::var("LUCIDDESK_TEST_EXPECT_DARK").as_deref() == Ok("1") {
+                    let edge = POPUP_EDGE.get().expect("the replacement popup edge must be visible");
+                    assert!(edge.into_iter().all(|pixel| pixel != u32::MAX && (pixel & 0xff) < 128),
+                        "the replacement popup must keep a dark edge: {edge:06x?}");
+                    println!("replacement_popup_edge={edge:06x?}");
+                }
                 if let Some((theme, mode)) = &process_theme {
                     assert_eq!((theme.set)(*mode), *mode, "destroying the popup must restore the process theme");
                 }
@@ -728,6 +809,7 @@ mod fallback_tests {
             DestroyWindow(owner);
             std::fs::remove_file(path).unwrap();
             windows::Win32::System::Ole::OleUninitialize();
+            if !previous_dpi.is_null() { SetThreadDpiAwarenessContext(previous_dpi); }
             for (source, color) in ["fallback", "native"].into_iter().zip(observed) {
                 println!("{source}_popup_background_rgb=#{:02X}{:02X}{:02X}", color & 255, (color >> 8) & 255, (color >> 16) & 255);
                 if let Ok(expected) = std::env::var("LUCIDDESK_TEST_EXPECT_DARK") {
@@ -771,7 +853,6 @@ mod fallback_tests {
                 let targets =
                     ResolvedTargets::resolve(&[path.to_string_lossy().into_owned()]).unwrap();
                 let mut host = MenuHost::create_impl(
-                    owner,
                     &targets,
                     MenuContext {
                         owner: owner as u64,
@@ -826,7 +907,7 @@ mod fallback_tests {
                 let callbacks = host.callbacks.as_ref().unwrap();
                 assert!(callbacks.presenter.is_none());
                 let menu: IContextMenu = callbacks.view.GetItemObject(SVGIO_SELECTION as u32).unwrap();
-                let menu = commands::wrap(menu, HWND(owner), callbacks.first.clone());
+                let menu = commands::wrap(menu, callbacks.first.clone());
                 // Exercise the real Shell menu's site contract through the
                 // rename wrapper, as CDefView does before compact enumeration.
                 let menu_site: IObjectWithSite = menu.cast().unwrap();

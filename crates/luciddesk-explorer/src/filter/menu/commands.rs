@@ -1,7 +1,8 @@
 //! Keep rename in the Pane editor while forwarding Shell commands unchanged.
+use super::lifecycle::Ticket;
 use windows::{
     Win32::{
-        Foundation::{E_POINTER, HWND, LPARAM, LRESULT, WPARAM},
+        Foundation::{E_POINTER, LPARAM, LRESULT, WPARAM},
         System::Ole::{IObjectWithSite, IObjectWithSite_Impl},
         UI::{Shell::*, WindowsAndMessaging::HMENU},
     },
@@ -10,9 +11,8 @@ use windows::{
 #[implement(IContextMenu3, IObjectWithSite)]
 struct Menu {
     inner: IContextMenu,
-    desktop: HWND,
+    invocation: Ticket,
     first: std::rc::Rc<std::cell::Cell<Option<u32>>>,
-    cancelled: std::rc::Rc<dyn Fn() -> bool>,
 }
 // CDefView sites the menu before the presenter enumerates Explorer commands.
 // Losing this interface leaves Open With's command without its host; shell32
@@ -38,22 +38,19 @@ impl IObjectWithSite_Impl for Menu_Impl {
 #[cfg(test)]
 pub fn wrap(
     inner: IContextMenu,
-    desktop: HWND,
     first: std::rc::Rc<std::cell::Cell<Option<u32>>>,
 ) -> IContextMenu {
-    wrap_cancellable(inner, desktop, first, std::rc::Rc::new(|| false))
+    wrap_cancellable(inner, first, Ticket::detached(std::rc::Rc::new(|| false)))
 }
 pub fn wrap_cancellable(
     inner: IContextMenu,
-    desktop: HWND,
     first: std::rc::Rc<std::cell::Cell<Option<u32>>>,
-    cancelled: std::rc::Rc<dyn Fn() -> bool>,
+    invocation: Ticket,
 ) -> IContextMenu {
     let menu: IContextMenu3 = Menu {
         inner,
-        desktop,
         first,
-        cancelled,
+        invocation,
     }
     .into();
     menu.into()
@@ -89,13 +86,13 @@ impl IContextMenu_Impl for Menu_Impl {
         last: u32,
         flags: u32,
     ) -> HRESULT {
-        if (self.cancelled)() {
+        if !self.invocation.active() {
             return windows::Win32::Foundation::E_ABORT;
         }
         self.first.set(None);
         super::cursor::normal_pointer();
         let result = unsafe { self.inner.QueryContextMenu(menu, index, first, last, flags) };
-        if (self.cancelled)() {
+        if !self.invocation.active() {
             return windows::Win32::Foundation::E_ABORT;
         }
         super::cursor::normal_pointer();
@@ -105,30 +102,29 @@ impl IContextMenu_Impl for Menu_Impl {
         result
     }
     fn InvokeCommand(&self, info: *const CMINVOKECOMMANDINFO) -> Result<()> {
-        if (self.cancelled)() {
+        if !self.invocation.active() {
             return Err(windows::Win32::Foundation::E_ABORT.into());
         }
         unsafe {
             if info.is_null() {
                 return Err(E_POINTER.into());
             }
+            let routing = self.invocation.route();
             let value = (*info).lpVerb.as_ptr() as usize;
             let rename = if value <= 0xffff {
                 is_rename(&self.inner, value)
             } else {
                 (*info).lpVerb.as_bytes().eq_ignore_ascii_case(b"rename")
             };
-            if (self.cancelled)() {
+            if !self.invocation.active() {
                 return Err(windows::Win32::Foundation::E_ABORT.into());
             }
             if rename {
-                windows_sys::Win32::UI::WindowsAndMessaging::SetPropW(
-                    self.desktop.0,
-                    super::super::RENAME,
-                    1usize as _,
-                );
-                return Ok(());
+                return self.invocation.rename();
             }
+            // The routing outcome is known before invoking a command that may
+            // open a modal Shell window and keep this STA occupied.
+            drop(routing);
             self.inner.InvokeCommand(info).ok()
         }
     }
@@ -140,7 +136,7 @@ impl IContextMenu_Impl for Menu_Impl {
         text: PSTR,
         max: u32,
     ) -> Result<()> {
-        if (self.cancelled)() {
+        if !self.invocation.active() {
             return Err(windows::Win32::Foundation::E_ABORT.into());
         }
         unsafe {
@@ -208,7 +204,7 @@ mod tests {
             fail: Rc::new(Cell::new(false)),
         }.into();
         let native_site: IObjectWithSite = inner.cast().unwrap();
-        let menu = wrap(inner, HWND::default(), Rc::new(Cell::new(None)));
+        let menu = wrap(inner, Rc::new(Cell::new(None)));
         let forwarded: IObjectWithSite = menu.cast().unwrap();
         unsafe {
             assert!(forwarded.GetSite::<IUnknown>().is_err());
@@ -270,7 +266,7 @@ mod tests {
         }
         .into();
         let first = Rc::new(Cell::new(None));
-        let menu = wrap(inner, HWND::default(), first.clone());
+        let menu = wrap(inner, first.clone());
         for base in [1, 350, 0x7901] {
             unsafe {
                 menu.QueryContextMenu(HMENU::default(), 0, base, base + 10, 0)
@@ -300,7 +296,7 @@ mod tests {
             fail: Rc::new(Cell::new(false)),
         }
         .into();
-        let menu = wrap(inner, HWND::default(), Rc::new(Cell::new(None)));
+        let menu = wrap(inner, Rc::new(Cell::new(None)));
         unsafe {
             let mut info = CMINVOKECOMMANDINFO {
                 cbSize: size_of::<CMINVOKECOMMANDINFO>() as u32,
@@ -332,9 +328,8 @@ mod tests {
                 fail: Rc::new(Cell::new(false)),
             }
             .into(),
-            HWND::default(),
             first.clone(),
-            Rc::new(move || token.get()),
+            Ticket::detached(Rc::new(move || token.get())),
         );
         unsafe {
             menu.QueryContextMenu(HMENU::default(), 0, 1, 10, 0)

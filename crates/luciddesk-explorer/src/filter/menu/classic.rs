@@ -55,6 +55,7 @@ pub(super) fn show(
         .0;
         drop(frame);
         drop(theme);
+        windows_sys::Win32::UI::WindowsAndMessaging::RemovePropW(hwnd, luciddesk_menu::session::EXPANDING);
         super::mark_popup_closed(hwnd);
         invocation.check()?;
         if command != 0 {

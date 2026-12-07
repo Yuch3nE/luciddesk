@@ -10,6 +10,7 @@ macro_rules! trace {
 use std::cell::{Cell, RefCell};
 use std::ffi::c_void;
 use std::time::{Duration, Instant};
+use luciddesk_menu::session;
 use windows_sys::Win32::Foundation::{HWND, RECT};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     EVENT_OBJECT_DESTROY, EVENT_OBJECT_HIDE, EVENT_OBJECT_SHOW, EVENT_SYSTEM_MENUPOPUPSTART,
@@ -42,6 +43,19 @@ unsafe extern "system" {
 struct CloseBarrier {
     seen: bool,
     quiet_since: Option<Instant>,
+}
+
+#[derive(Default)]
+struct TransitionDeadline(Option<Instant>);
+impl TransitionDeadline {
+    fn expired(&mut self, now: Instant, waiting: bool) -> bool {
+        if waiting {
+            now.duration_since(*self.0.get_or_insert(now)) >= OPEN_TIMEOUT
+        } else {
+            self.0 = None;
+            false
+        }
+    }
 }
 
 impl CloseBarrier {
@@ -81,7 +95,7 @@ impl Observer {
                     Some(on_event),
                     process,
                     thread,
-                    2,
+                    0, // Out of context. The process and thread filters already scope the hook.
                 )
             };
             if hook.is_null() {
@@ -97,7 +111,7 @@ impl Observer {
         FIRST_VISIBLE.get()
     }
 
-    pub fn wait_for_close(&self, host: Option<HWND>) -> windows::core::Result<()> {
+    pub fn wait_for_close(&self, host: Option<(HWND, usize)>) -> windows::core::Result<()> {
         debug_assert_eq!(
             self.hooks.len(),
             2,
@@ -105,7 +119,7 @@ impl Observer {
         );
         let start = Instant::now();
         let mut close = CloseBarrier::default();
-        let mut awaiting_classic_since = None;
+        let mut transition = TransitionDeadline::default();
         loop {
             if !pump_messages() {
                 return Err(windows::core::Error::from_hresult(
@@ -116,20 +130,33 @@ impl Observer {
                 let popups = popups.borrow();
                 popups.iter().any(|&hwnd| self.is_live_popup(hwnd))
             });
-            let observed = FIRST_VISIBLE.get().is_some() || host.is_some_and(|hwnd| unsafe {
-                !GetPropW(hwnd, windows_sys::w!("LucidDesk.Menu.Closed.v1")).is_null()
-            });
+            let (host_closed, awaiting_transition) = if let Some((hwnd, invocation)) = host {
+                let read = |property| unsafe { GetPropW(hwnd, property) as usize };
+                if read(session::INVOCATION) != invocation {
+                    return Err(windows::Win32::Foundation::E_ABORT.into());
+                }
+                let error = read(session::OPEN_ERROR) as u32;
+                if error != 0 {
+                    return Err(windows::core::HRESULT(error as i32).into());
+                }
+                let expanding = read(session::EXPANDING) != 0 && !CLASSIC_SEEN.get();
+                (read(session::CLOSED) != 0, expanding
+                    || (read(session::ROUTING_COMMAND) == invocation && !(visible && CLASSIC_SEEN.get()))
+                    || (visible && read(session::DISMISS_REQUESTED) == invocation))
+            } else {
+                (false, false)
+            };
+            let observed = FIRST_VISIBLE.get().is_some() || host_closed;
             if (visible || observed) && !close.seen {
                 trace!("native_popup_visible_after_ms={}", start.elapsed().as_millis());
             }
             let now = Instant::now();
-            let expansion = host.map_or(0, |hwnd| unsafe {
-                GetPropW(hwnd, windows_sys::w!("LucidDesk.Menu.Expanding.v1")) as usize
-            });
-            let awaiting_classic = expansion == 1
-                || (expansion == 2 && !CLASSIC_SEEN.get()
-                    && now.duration_since(*awaiting_classic_since.get_or_insert(now)) < OPEN_TIMEOUT);
-            let menu_active = awaiting_classic || (!visible && self.in_native_menu_loop());
+            let hidden_native_loop = !visible && self.in_native_menu_loop();
+            let menu_active = awaiting_transition || hidden_native_loop;
+            if transition.expired(now, awaiting_transition || (host.is_some() && close.seen && hidden_native_loop)) {
+                trace!("native_popup_transition_timed_out=true");
+                return Err(windows::core::WIN32_ERROR(windows::Win32::Foundation::ERROR_TIMEOUT).to_hresult().into());
+            }
             if close.closed(now, observed, visible, menu_active) {
                 trace!("native_popup_closed_after_ms={}", start.elapsed().as_millis());
                 return Ok(());
@@ -280,6 +307,41 @@ unsafe extern "system" fn on_event(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn transition_deadline_resets_when_a_popup_is_available_again() {
+        let start = Instant::now();
+        let mut deadline = TransitionDeadline::default();
+        assert!(!deadline.expired(start, true));
+        assert!(!deadline.expired(start + OPEN_TIMEOUT / 2, true));
+        assert!(deadline.expired(start + OPEN_TIMEOUT, true));
+        let later = start + OPEN_TIMEOUT * 10;
+        assert!(!deadline.expired(later, false));
+        assert!(!deadline.expired(later, true));
+        assert!(deadline.expired(later + OPEN_TIMEOUT, true));
+    }
+
+    #[test]
+    fn open_failure_returns_the_original_hresult_without_waiting_for_a_popup() {
+        use windows_sys::Win32::UI::WindowsAndMessaging::*;
+        unsafe {
+            let host = CreateWindowExW(0, windows_sys::w!("STATIC"), windows_sys::w!(""),
+                WS_POPUP, 0, 0, 1, 1, std::ptr::null_mut(), std::ptr::null_mut(),
+                std::ptr::null_mut(), std::ptr::null_mut());
+            assert!(!host.is_null());
+            let mut process = 0;
+            let thread = GetWindowThreadProcessId(host, &raw mut process);
+            let observer = Observer::new(process, thread).unwrap();
+            let expected = windows::Win32::Foundation::E_NOINTERFACE;
+            assert_ne!(SetPropW(host, session::INVOCATION, 1usize as _), 0);
+            assert_ne!(SetPropW(host, session::OPEN_ERROR, expected.0 as u32 as usize as _), 0);
+            let started = Instant::now();
+            let result = observer.wait_for_close(Some((host, 1)));
+            DestroyWindow(host);
+            assert_eq!(result.unwrap_err().code(), expected);
+            assert!(started.elapsed() < OPEN_TIMEOUT);
+        }
+    }
 
     #[test]
     fn close_barrier_observes_fast_dismissal_and_waits_through_expansion() {

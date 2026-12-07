@@ -336,14 +336,13 @@ impl State {
                     if requested_pid == 0 || requested_pid != owner_pid || self.menu_prepared {
                         return Err(windows::Win32::Foundation::E_INVALIDARG.into());
                     }
-                    RemovePropW(self.hwnd, RENAME);
                     RemovePropW(self.hwnd, MENU_HOST);
                     if !self
                         .menu_host
                         .as_ref()
                         .is_some_and(menu::worker::Worker::is_alive)
                     {
-                        self.menu_host = Some(menu::worker::Worker::create(self.hwnd)?);
+                        self.menu_host = Some(menu::worker::Worker::create()?);
                     }
                     let hwnd = self
                         .menu_host
@@ -726,7 +725,9 @@ unsafe extern "system" fn subclass(
                                 }
                             }
                             unsafe {
-                                SetPropW(hwnd, ACK, request.sequence as usize as _);
+                                if SetPropW(hwnd, ACK, request.sequence as usize as _) != 0 {
+                                    PostMessageW(state.owner, WM_NULL, 0, 0);
+                                }
                             }
                             // A menu error must never restore desktop membership.
                             return Some(0);

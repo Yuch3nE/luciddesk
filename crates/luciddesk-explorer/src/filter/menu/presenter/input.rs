@@ -66,6 +66,7 @@ struct Adapter {
     inner: IUnknown,
     keyboard: Rc<Cell<bool>>,
     cancelled: Rc<dyn Fn() -> bool>,
+    attempted: Rc<Cell<bool>>,
     // Optional telemetry interface shares the primary adapter's COM identity.
     owner: Option<IUnknown>,
 }
@@ -83,12 +84,13 @@ impl Adapter {
 }
 #[allow(dead_code)] // Also used by the standalone native-interface diagnostic.
 pub(super) fn wrap(inner: IUnknown, keyboard: Rc<Cell<bool>>) -> Result<IUnknown> {
-    wrap_cancellable(inner, keyboard, Rc::new(|| false))
+    wrap_cancellable(inner, keyboard, Rc::new(|| false), Rc::new(Cell::new(false)))
 }
 pub(super) fn wrap_cancellable(
     inner: IUnknown,
     keyboard: Rc<Cell<bool>>,
     cancelled: Rc<dyn Fn() -> bool>,
+    attempted: Rc<Cell<bool>>,
 ) -> Result<IUnknown> {
     // IUnknown identity may have an entirely different vtable (IInspectable on
     // the native WinRT presenter). Always acquire the exact interface whose
@@ -96,7 +98,7 @@ pub(super) fn wrap_cancellable(
     unsafe {
         let mut raw = std::ptr::null_mut();
         (inner.vtable().QueryInterface)(inner.as_raw(), &PRESENTER, &raw mut raw).ok()?;
-        Ok(allocate(IUnknown::from_raw(raw), keyboard, None, cancelled))
+        Ok(allocate(IUnknown::from_raw(raw), keyboard, None, cancelled, attempted))
     }
 }
 fn allocate(
@@ -104,6 +106,7 @@ fn allocate(
     keyboard: Rc<Cell<bool>>,
     owner: Option<IUnknown>,
     cancelled: Rc<dyn Fn() -> bool>,
+    attempted: Rc<Cell<bool>>,
 ) -> IUnknown {
     let vtable = if owner.is_some() {
         (&raw const TIP_VTABLE).cast()
@@ -116,6 +119,7 @@ fn allocate(
         inner,
         keyboard,
         cancelled,
+        attempted,
         owner,
     });
     unsafe { IUnknown::from_raw(Box::into_raw(value).cast()) }
@@ -167,6 +171,7 @@ unsafe extern "system" fn query(
                 value.keyboard.clone(),
                 Some(owner),
                 value.cancelled.clone(),
+                value.attempted.clone(),
             )
             .into_raw();
         }
@@ -236,6 +241,7 @@ unsafe extern "system" fn show(this: *mut c_void, menu: HMENU, flags: u32, test:
         if (value.cancelled)() {
             return;
         }
+        value.attempted.set(true);
         #[cfg(any(debug_assertions, feature = "menu-diagnostics"))]
         trace(windows_sys::w!("LucidDesk.Menu.ShowCalled"), 1);
         (value.native().show)(value.inner.as_raw(), menu, value.flags(flags), test);
@@ -254,6 +260,7 @@ unsafe extern "system" fn show_tip(
         if (value.cancelled)() {
             return;
         }
+        value.attempted.set(true);
         let native = &**(value.inner.as_raw() as *const *const TipVtable);
         #[cfg(any(debug_assertions, feature = "menu-diagnostics"))]
         trace(windows_sys::w!("LucidDesk.Menu.ShowCalled"), 2);
@@ -532,6 +539,7 @@ mod tests {
             fixture(calls.clone(), false),
             Rc::new(Cell::new(false)),
             Rc::new(move || token.load(std::sync::atomic::Ordering::Acquire)),
+            Rc::new(Cell::new(false)),
         )
         .unwrap();
         unsafe {

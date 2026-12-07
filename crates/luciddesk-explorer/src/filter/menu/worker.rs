@@ -12,11 +12,33 @@ use std::{
 };
 use windows::{Win32::Foundation::E_FAIL, core::Result};
 use windows_sys::Win32::{
+    Foundation::{WAIT_FAILED, WAIT_OBJECT_0},
     System::{Com::*, LibraryLoader::*, Threading::*},
     UI::WindowsAndMessaging::*,
 };
 
-type Reply<T> = mpsc::SyncSender<std::result::Result<T, i32>>;
+type ReplyResult<T> = std::result::Result<T, i32>;
+
+struct Reply<T> {
+    sender: Option<mpsc::SyncSender<ReplyResult<T>>>,
+    ready: Arc<RequestSignal>,
+}
+
+impl<T> Reply<T> {
+    fn send(self, result: ReplyResult<T>) {
+        if let Some(sender) = &self.sender {
+            let _ = sender.send(result);
+        }
+    }
+}
+
+impl<T> Drop for Reply<T> {
+    fn drop(&mut self) {
+        // Publish the result or disconnection before waking the desktop STA.
+        drop(self.sender.take());
+        self.ready.notify();
+    }
+}
 enum Request {
     Prepare {
         names: Vec<String>,
@@ -71,8 +93,7 @@ impl ActiveInvocation {
     }
 }
 impl Worker {
-    pub fn create(desktop: windows_sys::Win32::Foundation::HWND) -> Result<Self> {
-        let desktop = desktop as isize;
+    pub fn create() -> Result<Self> {
         let (requests, receiver) = mpsc::channel();
         let signal = RequestSignal::new()?;
         let worker_signal = signal.clone();
@@ -99,7 +120,6 @@ impl Worker {
                                     continue;
                                 }
                                 let result = prepare_host(
-                                    desktop as _,
                                     &mut current,
                                     &mut retired,
                                     &names,
@@ -113,7 +133,7 @@ impl Worker {
                                     }
                                     continue;
                                 }
-                                let _ = reply.send(result);
+                                reply.send(result);
                             }
                             Ok(Request::Finish) => {
                                 if let Some(host) = &current {
@@ -123,7 +143,7 @@ impl Worker {
                             Ok(Request::Cancel { reply }) => {
                                 let result =
                                     current.as_ref().map_or(Ok(()), |host| host.finish(true));
-                                let _ = reply.send(result.map_err(|e| e.code().0));
+                                reply.send(result.map_err(|e| e.code().0));
                             }
                             Ok(Request::Shutdown) => break 'worker,
                             Err(mpsc::TryRecvError::Disconnected) => break 'worker,
@@ -174,36 +194,32 @@ impl Worker {
         Ok(())
     }
     pub fn prepare(&self, names: &[String], context: MenuContext) -> Result<isize> {
-        let (reply, result) = mpsc::sync_channel(1);
         let cancelled = Arc::new(AtomicBool::new(false));
         *self.active.borrow_mut() = Some(ActiveInvocation {
             cancelled: cancelled.clone(),
             hwnd: 0,
         });
-        self.send(Request::Prepare {
+        let result = self.request_reply(
+            Duration::from_secs(3),
+            "原生菜单准备超时",
+            |reply| Request::Prepare {
                 names: names.to_vec(),
                 context,
                 reply,
                 cancelled: cancelled.clone(),
-            })?;
-        let deadline = Instant::now() + Duration::from_secs(3);
-        loop {
-            match result.try_recv() {
-                Ok(Ok(hwnd)) => {
-                    if let Some(active) = self.active.borrow_mut().as_mut() {
-                        active.hwnd = hwnd;
-                    }
-                    return Ok(hwnd);
+            },
+        );
+        match result {
+            Ok(hwnd) => {
+                if let Some(active) = self.active.borrow_mut().as_mut() {
+                    active.hwnd = hwnd;
                 }
-                Ok(Err(code)) => return Err(windows::core::HRESULT(code).into()),
-                Err(mpsc::TryRecvError::Disconnected) => return Err(E_FAIL.into()),
-                Err(mpsc::TryRecvError::Empty) => {}
+                Ok(hwnd)
             }
-            if Instant::now() >= deadline {
+            Err(error) => {
                 cancelled.store(true, Ordering::Release);
-                return Err(windows::core::Error::new(E_FAIL, "原生菜单准备超时"));
+                Err(error)
             }
-            wait_for_shell_reply();
         }
     }
     pub fn finish(&self, cancel: bool) -> Result<()> {
@@ -215,26 +231,66 @@ impl Worker {
         if let Some(active) = self.active.borrow().as_ref() {
             active.cancel();
         }
-        let (reply, result) = mpsc::sync_channel(1);
-        self.send(Request::Cancel { reply })?;
         // Return only after the menu STA has dismissed/closed the presenter.
         // If an extension stalls, its atomic token still prevents later display
         // and command invocation; never forcibly terminate Explorer's thread.
-        let start = Instant::now();
+        self.request_reply(
+            Duration::from_secs(2),
+            "菜单取消等待超时，已保留取消标记",
+            |reply| Request::Cancel { reply },
+        )
+    }
+
+    fn request_reply<T>(
+        &self,
+        timeout: Duration,
+        timeout_message: &str,
+        request: impl FnOnce(Reply<T>) -> Request,
+    ) -> Result<T> {
+        let (sender, result) = mpsc::sync_channel(1);
+        let ready = RequestSignal::new()?;
+        self.send(request(Reply {
+            sender: Some(sender),
+            ready: ready.clone(),
+        }))?;
+        let deadline = Instant::now() + timeout;
+        let handles = [ready.0 as _];
         loop {
             match result.try_recv() {
-                Ok(Ok(())) => return Ok(()),
+                Ok(Ok(value)) => return Ok(value),
                 Ok(Err(code)) => return Err(windows::core::HRESULT(code).into()),
                 Err(mpsc::TryRecvError::Disconnected) => return Err(E_FAIL.into()),
-                _ => {}
+                Err(mpsc::TryRecvError::Empty) => {}
             }
-            if start.elapsed() >= Duration::from_secs(2) {
-                return Err(windows::core::Error::new(
-                    E_FAIL,
-                    "菜单取消等待超时，已保留取消标记",
-                ));
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            if remaining.is_zero() {
+                return Err(windows::core::Error::new(E_FAIL, timeout_message));
             }
-            wait_for_shell_reply();
+            // Service synchronous COM calls while the desktop filter borrows
+            // its state. Queued requests must wait until that borrow ends.
+            let milliseconds = remaining.as_millis().clamp(1, u128::from(u32::MAX - 1)) as u32;
+            unsafe {
+                let wake = MsgWaitForMultipleObjectsEx(
+                    1,
+                    handles.as_ptr(),
+                    milliseconds,
+                    QS_SENDMESSAGE,
+                    MWMO_INPUTAVAILABLE,
+                );
+                if wake == WAIT_FAILED {
+                    return Err(windows::core::Error::from_thread());
+                }
+                if wake == WAIT_OBJECT_0 + 1 {
+                    let mut message = MSG::default();
+                    PeekMessageW(
+                        &raw mut message,
+                        std::ptr::null_mut(),
+                        WM_NULL,
+                        WM_NULL,
+                        PM_NOREMOVE | PM_QS_SENDMESSAGE,
+                    );
+                }
+            }
         }
     }
 }
@@ -250,7 +306,6 @@ impl Drop for Worker {
 /// Runs only on the menu STA; resolve before replacing a useful host and keep
 /// hosts with outstanding command dialogs alive until the periodic cleanup.
 fn prepare_host(
-    desktop: windows_sys::Win32::Foundation::HWND,
     current: &mut Option<MenuHost>,
     retired: &mut Vec<MenuHost>,
     names: &[String],
@@ -267,9 +322,20 @@ fn prepare_host(
         // A transient presenter failure must not pin the session to classic
         // menus forever. Keep the fallback for this invocation, then retry
         // creation on the next request. Healthy compact hosts remain cached.
-        if host.presenter.is_some() && host.reprepare(&targets, context, cancelled.clone())? {
-            return host.view_hwnd();
+        if host.presenter.is_some() {
+            match host.reprepare(&targets, context, cancelled.clone()) {
+                Ok(true) => return host.view_hwnd(),
+                Ok(false) => {},
+                Err(_) => {
+                    // Refreshing the cached Shell view can fail after changing
+                    // the collection. Do not reuse any of its partial state.
+                    host.invalidate();
+                }
+            }
         }
+    }
+    if cancelled.load(Ordering::Acquire) {
+        return Err(windows::Win32::Foundation::E_ABORT.into());
     }
     // Tear down an idle presenter before initializing its replacement.
     if let Some(previous) = current.take() {
@@ -277,26 +343,10 @@ fn prepare_host(
             retired.push(previous);
         }
     }
-    let next = MenuHost::create(desktop, &targets, context, cancelled.clone())?;
+    let next = MenuHost::create(&targets, context, cancelled.clone())?;
     let hwnd = next.view_hwnd()?;
     *current = Some(next);
     Ok(hwnd)
-}
-
-/// Wait on the desktop thread while filter state is borrowed. Service only
-/// synchronous COM calls; dispatching posted filter requests would reenter it.
-fn wait_for_shell_reply() {
-    unsafe {
-        let mut msg = MSG::default();
-        PeekMessageW(
-            &raw mut msg,
-            std::ptr::null_mut(),
-            WM_NULL,
-            WM_NULL,
-            PM_NOREMOVE,
-        );
-        MsgWaitForMultipleObjectsEx(0, std::ptr::null(), 5, QS_SENDMESSAGE, MWMO_INPUTAVAILABLE);
-    }
 }
 
 // Runs on the independent menu STA, where WinUI and posted input must dispatch.
@@ -355,7 +405,7 @@ mod tests {
                 hwnd
             });
             let dir = tempfile::tempdir().unwrap();
-            let worker = Worker::create(owners[0]).unwrap();
+            let worker = Worker::create().unwrap();
             let dismiss = RegisterWindowMessageW(windows_sys::w!("LucidDesk.IsolatedMenu.Dismiss.v1"));
             assert_ne!(dismiss, 0);
             let mut first_host = None;
@@ -396,12 +446,12 @@ mod tests {
                 let targets = ResolvedTargets::resolve(&names).unwrap();
                 let context = MenuContext { owner: owner as u64, x: 20, y: 20 };
                 let cancelled = Arc::new(AtomicBool::new(false));
-                let fallback = MenuHost::create_impl(owner, &targets, context, cancelled.clone(), false).unwrap();
+                let fallback = MenuHost::create_impl(&targets, context, cancelled.clone(), false).unwrap();
                 let marker = windows_sys::w!("LucidDesk.Test.FallbackHost");
                 assert_ne!(SetPropW(fallback.view_hwnd().unwrap() as _, marker, 1usize as _), 0);
                 let mut current = Some(fallback);
                 let mut retired = Vec::new();
-                let hwnd = prepare_host(owner, &mut current, &mut retired, &names, context, &cancelled).unwrap();
+                let hwnd = prepare_host(&mut current, &mut retired, &names, context, &cancelled).unwrap();
                 assert!(GetPropW(hwnd as _, marker).is_null(), "a fallback host must not remain cached");
                 assert!(retired.is_empty());
                 assert_eq!(current.as_ref().unwrap().names, names);
@@ -414,7 +464,7 @@ mod tests {
 
     #[test]
     fn idle_worker_wakes_for_requests_and_shutdown() {
-        let worker = Worker::create(std::ptr::null_mut()).unwrap();
+        let worker = Worker::create().unwrap();
         worker.finish(true).unwrap();
         worker.send(Request::Shutdown).unwrap();
         let deadline = Instant::now() + Duration::from_secs(3);
@@ -451,9 +501,7 @@ mod tests {
             let Request::Cancel { reply } = receiver.recv().unwrap() else {
                 panic!("Expected a cancellation acknowledgement request");
             };
-            reply
-                .send(Err(windows::Win32::Foundation::E_ACCESSDENIED.0))
-                .unwrap();
+            reply.send(Err(windows::Win32::Foundation::E_ACCESSDENIED.0));
         });
         let worker = Worker {
             requests,

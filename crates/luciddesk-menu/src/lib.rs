@@ -1,5 +1,7 @@
 //! Shared native popup support for application and Explorer menu hosts.
+mod edge;
 mod frame;
+pub mod session;
 mod shell;
 mod theme;
 

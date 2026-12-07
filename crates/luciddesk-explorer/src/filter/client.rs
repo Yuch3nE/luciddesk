@@ -463,8 +463,13 @@ impl FilterSession {
     /// # Errors
     /// Fails when Explorer does not acknowledge cleanup. Pumps caller UI messages.
     pub fn finish_menu(&self) -> Result<bool, String> {
+        use luciddesk_menu::session;
+        let (host, invocation) = unsafe {
+            let host = GetPropW(self.view, MENU_HOST);
+            (host, GetPropW(host, session::INVOCATION) as usize)
+        };
         self.request(wire::MENU_FINISH, &[])?;
-        Ok(unsafe { !GetPropW(self.view, RENAME).is_null() })
+        Ok(session::rename_requested(host, invocation))
     }
     pub fn cancel_menu(&self) -> Result<(), String> {
         self.request(wire::MENU_CANCEL, &[])
@@ -564,6 +569,11 @@ impl FilterSession {
                     if message.message == WM_QUIT {
                         PostQuitMessage(message.wParam as i32);
                         return Err("菜单操作被退出请求中断".into());
+                    }
+                    if message.message == WM_NULL {
+                        // The desktop publishes the acknowledgement before
+                        // posting this wake. Recheck it before sleeping.
+                        return Ok(());
                     }
                     TranslateMessage(&message);
                     DispatchMessageW(&message);

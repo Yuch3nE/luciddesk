@@ -3,7 +3,7 @@ use luciddesk_core::ShellIdentity;
 use luciddesk_explorer::filter::FilterSession;
 use std::cell::RefCell;
 use windows_sys::Win32::Foundation::{HWND, POINT};
-use windows_sys::Win32::UI::WindowsAndMessaging::{GetPropW, PostMessageW, RegisterWindowMessageW};
+use windows_sys::Win32::UI::WindowsAndMessaging::GetPropW;
 
 type MenuAction = Box<dyn FnOnce()>;
 
@@ -35,12 +35,7 @@ pub(super) fn dispatch(action: impl FnOnce() + 'static) {
     });
     drop(replaced);
     if let Some((host, invocation)) = dismiss {
-        unsafe {
-            let message = RegisterWindowMessageW(windows_sys::w!("LucidDesk.IsolatedMenu.Dismiss.v1"));
-            if message != 0 {
-                PostMessageW(host as _, message, invocation, 0);
-            }
-        }
+        luciddesk_shell::request_isolated_menu_dismiss(windows::Win32::Foundation::HWND(host as _), invocation);
     }
     while let Some(run) = action {
         run();
@@ -141,7 +136,7 @@ fn record_presenter(host: isize) {
         luciddesk_diagnostics::log(
             luciddesk_diagnostics::Level::Warn,
             "shell.menu",
-            &format!("compact_menu_unavailable initialization_hresult=0x{error:08X}; using classic menu; retry on next invocation"),
+            &format!("compact_menu_unavailable presenter_hresult=0x{error:08X}; using classic menu; retry on next invocation"),
         );
     }
     if luciddesk_diagnostics::level() < luciddesk_diagnostics::Level::Debug {
@@ -167,7 +162,7 @@ fn record_presenter(host: isize) {
         luciddesk_diagnostics::Level::Debug,
         "shell.menu",
         &format!(
-            "host={host:x} presenter={mode} initialization_hresult=0x{error:08X} prepare_called={} prepare_hresult=0x{:08X} ready_called={} ready={} show={}",
+            "host={host:x} presenter={mode} presenter_hresult=0x{error:08X} prepare_called={} prepare_hresult=0x{:08X} ready_called={} ready={} show={}",
             values[0], values[1], values[2], values[3], values[4]
         ),
     );
@@ -177,7 +172,7 @@ fn record_presenter(host: isize) {
 mod tests {
     use super::*;
     use std::{cell::Cell, rc::Rc};
-    use windows_sys::Win32::UI::WindowsAndMessaging::{MSG, PM_REMOVE, PeekMessageW, WS_POPUP};
+    use windows_sys::Win32::UI::WindowsAndMessaging::{MSG, PM_REMOVE, PeekMessageW, RegisterWindowMessageW, SetPropW, WS_POPUP};
 
     #[test]
     fn next_pane_menu_waits_for_cleanup_and_replaces_an_older_pending_click() {
@@ -185,6 +180,7 @@ mod tests {
             .style(WS_POPUP)
             .create().unwrap();
         let hwnd = window.hwnd().cast();
+        unsafe { assert_ne!(SetPropW(hwnd, windows_sys::w!("LucidDesk.Menu.Invocation.v1"), 73usize as _), 0); }
         let phase = Rc::new(Cell::new(0));
         let observed = phase.clone();
 

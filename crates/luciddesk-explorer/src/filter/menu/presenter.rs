@@ -2,6 +2,7 @@
 //! this ABI; no module offsets, code patches or object-layout fields are used.
 //! This still requires compatibility testing when Windows changes the contract.
 use std::{cell::Cell, ffi::c_void};
+use super::lifecycle::Invocation;
 use windows::{
     Win32::{
         Foundation::{E_NOINTERFACE, E_POINTER, HWND},
@@ -37,10 +38,10 @@ struct Site {
     keyboard: std::rc::Rc<Cell<bool>>,
     // The native presenter stores a borrowed callback. Retain it through Close.
     _callback: IUnknown,
-    closed: Cell<bool>,
+    closed: std::rc::Rc<Cell<bool>>,
+    attempted: std::rc::Rc<Cell<bool>>,
     close_complete: Cell<bool>,
     invoke_message: u32,
-    cancelled: std::rc::Rc<dyn Fn() -> bool>,
 }
 impl IServiceProvider_Impl for Site_Impl {
     fn QueryService(
@@ -87,9 +88,8 @@ impl NativePresenter {
     pub fn create(
         view: &IShellView,
         hwnd: HWND,
-        desktop: HWND,
         first: std::rc::Rc<Cell<Option<u32>>>,
-        cancelled: std::rc::Rc<dyn Fn() -> bool>,
+        invocation: &Invocation,
     ) -> Result<Self> {
         unsafe {
             let invoke_message =
@@ -104,19 +104,26 @@ impl NativePresenter {
                 None,
                 CLSCTX_INPROC_SERVER,
             )?;
-            let callback = super::callback::create(view, view.GetWindow()?, desktop, first, cancelled.clone())?;
+            let callback = super::callback::create(view, view.GetWindow()?, first, invocation.clone())?;
             let keyboard = std::rc::Rc::new(Cell::new(false));
-            let input =
-                input::wrap_cancellable(presenter.cast()?, keyboard.clone(), cancelled.clone())?;
+            let attempted = std::rc::Rc::new(Cell::new(false));
+            let closed = std::rc::Rc::new(Cell::new(false));
+            let cancelled = invocation.check_fn();
+            let closed_input = closed.clone();
+            let input = input::wrap_cancellable(
+                presenter.cast()?, keyboard.clone(),
+                std::rc::Rc::new(move || closed_input.get() || cancelled()),
+                attempted.clone(),
+            )?;
             let site = Site {
                 presenter,
                 input,
                 keyboard,
                 _callback: callback,
-                closed: Cell::new(false),
+                closed,
+                attempted,
                 close_complete: Cell::new(false),
                 invoke_message,
-                cancelled,
             }
             .into_object();
             (site.presenter.vtable().initialize)(
@@ -137,6 +144,10 @@ impl NativePresenter {
         #[cfg(any(debug_assertions, feature = "menu-diagnostics"))]
         input::trace_host(_hwnd);
         self.site.keyboard.set(keyboard);
+        self.site.attempted.set(false);
+    }
+    pub fn attempted_show(&self) -> bool {
+        self.site.attempted.get()
     }
     pub fn close(&self) -> Result<()> {
         self.site.close()
@@ -148,11 +159,11 @@ impl NativePresenter {
             }
         }
     }
-    pub fn handle_command_message(&self, message: u32, command: usize) -> bool {
-        if message != self.site.invoke_message {
-            return false;
-        }
-        if !self.site.closed.get() && !(self.site.cancelled)() {
+    pub fn is_command_message(&self, message: u32) -> bool {
+        message == self.site.invoke_message
+    }
+    pub fn invoke(&self, command: usize) {
+        if !self.site.closed.get() {
             // XAML posts a command ID to the view. A full Explorer browser
             // forwards it to its presenter; IExplorerBrowser does not. Perform
             // that missing host step for this isolated view only. Invoke also
@@ -162,6 +173,5 @@ impl NativePresenter {
                 (presenter.vtable().invoke)(presenter.as_raw(), command as u32);
             }
         }
-        true
     }
 }

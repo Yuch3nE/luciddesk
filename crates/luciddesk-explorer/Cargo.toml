@@ -20,6 +20,7 @@ windows-core = "=0.100.0"
 windows-sys.workspace = true
 
 [dev-dependencies]
+luciddesk-shell.workspace = true
 tempfile = "3"
 
 [lints]

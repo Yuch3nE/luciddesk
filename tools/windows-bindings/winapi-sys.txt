@@ -167,6 +167,7 @@ Windows.Win32.Graphics.Gdi.GetStockObject
 Windows.Win32.Graphics.Gdi.GetSysColor
 Windows.Win32.Graphics.Gdi.GetTextMetricsW
 Windows.Win32.Graphics.Gdi.GetUpdateRect
+Windows.Win32.Graphics.Gdi.GetWindowDC
 Windows.Win32.Graphics.Gdi.GetWindowRgn
 Windows.Win32.Graphics.Gdi.HBITMAP
 Windows.Win32.Graphics.Gdi.HBRUSH
@@ -192,6 +193,7 @@ Windows.Win32.Graphics.Gdi.NULLREGION
 Windows.Win32.Graphics.Gdi.NULL_PEN
 Windows.Win32.Graphics.Gdi.PAINTSTRUCT
 Windows.Win32.Graphics.Gdi.PS_INSIDEFRAME
+Windows.Win32.Graphics.Gdi.OBJ_MEMDC
 Windows.Win32.Graphics.Gdi.PtInRect
 Windows.Win32.Graphics.Gdi.PtInRegion
 Windows.Win32.Graphics.Gdi.RDW_ALLCHILDREN
@@ -1067,7 +1069,9 @@ Windows.Win32.UI.WindowsAndMessaging.OBJID_WINDOW
 Windows.Win32.UI.WindowsAndMessaging.PM_NOREMOVE
 Windows.Win32.UI.WindowsAndMessaging.PM_QS_SENDMESSAGE
 Windows.Win32.UI.WindowsAndMessaging.PM_REMOVE
+Windows.Win32.UI.WindowsAndMessaging.PRF_CHECKVISIBLE
 Windows.Win32.UI.WindowsAndMessaging.PRF_CLIENT
+Windows.Win32.UI.WindowsAndMessaging.PRF_NONCLIENT
 Windows.Win32.UI.WindowsAndMessaging.PeekMessageW
 Windows.Win32.UI.WindowsAndMessaging.PostMessageW
 Windows.Win32.UI.WindowsAndMessaging.PostQuitMessage
@@ -1238,6 +1242,7 @@ Windows.Win32.UI.WindowsAndMessaging.WM_PASTE
 Windows.Win32.UI.WindowsAndMessaging.WM_POINTERDOWN
 Windows.Win32.UI.WindowsAndMessaging.WM_POINTERUP
 Windows.Win32.UI.WindowsAndMessaging.WM_POWERBROADCAST
+Windows.Win32.UI.WindowsAndMessaging.WM_PRINT
 Windows.Win32.UI.WindowsAndMessaging.WM_PRINTCLIENT
 Windows.Win32.UI.WindowsAndMessaging.WM_QUIT
 Windows.Win32.UI.WindowsAndMessaging.WM_RBUTTONDOWN

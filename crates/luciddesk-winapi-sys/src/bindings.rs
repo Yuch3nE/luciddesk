@@ -293,6 +293,7 @@ pub mod Windows {
                 windows_link::link!("user32.dll" "system" fn GetSysColor(nindex : SYS_COLOR_INDEX) -> u32);
                 windows_link::link!("gdi32.dll" "system" fn GetTextMetricsW(hdc : HDC, lptm : *mut TEXTMETRICW) -> super::super::super::super::BOOL);
                 windows_link::link!("user32.dll" "system" fn GetUpdateRect(hwnd : super::super::HWND, lprect : *mut super::super::RECT, berase : super::super::super::super::BOOL) -> super::super::super::super::BOOL);
+                windows_link::link!("user32.dll" "system" fn GetWindowDC(hwnd : super::super::HWND) -> HDC);
                 windows_link::link!("user32.dll" "system" fn GetWindowRgn(hwnd : super::super::HWND, hrgn : HRGN) -> GDI_REGION_TYPE);
                 windows_link::link!("user32.dll" "system" fn InvalidateRect(hwnd : super::super::HWND, lprect : *const super::super::RECT, berase : super::super::super::super::BOOL) -> super::super::super::super::BOOL);
                 windows_link::link!("user32.dll" "system" fn MapWindowPoints(hwndfrom : super::super::HWND, hwndto : super::super::HWND, lppoints : *mut super::super::POINT, cpoints : u32) -> i32);
@@ -523,6 +524,7 @@ pub mod Windows {
                 pub type MONITOR_FROM_FLAGS = u32;
                 pub const NULLREGION: GDI_REGION_TYPE = 1;
                 pub const NULL_PEN: GET_STOCK_OBJECT_FLAGS = 8;
+                pub const OBJ_MEMDC: OBJ_TYPE = 10;
                 pub type OBJ_TYPE = i32;
                 #[repr(C)]
                 #[derive(Clone, Copy)]
@@ -3516,7 +3518,9 @@ pub mod Windows {
                 pub const PM_NOREMOVE: PEEK_MESSAGE_REMOVE_TYPE = 0;
                 pub const PM_QS_SENDMESSAGE: PEEK_MESSAGE_REMOVE_TYPE = 4194304;
                 pub const PM_REMOVE: PEEK_MESSAGE_REMOVE_TYPE = 1;
+                pub const PRF_CHECKVISIBLE: i32 = 1;
                 pub const PRF_CLIENT: i32 = 4;
+                pub const PRF_NONCLIENT: i32 = 2;
                 pub const QS_ALLINPUT: QUEUE_STATUS_FLAGS = 1279;
                 pub const QS_SENDMESSAGE: QUEUE_STATUS_FLAGS = 64;
                 pub type QUEUE_STATUS_FLAGS = u32;
@@ -3725,6 +3729,7 @@ pub mod Windows {
                 pub const WM_POINTERDOWN: u32 = 582;
                 pub const WM_POINTERUP: u32 = 583;
                 pub const WM_POWERBROADCAST: u32 = 536;
+                pub const WM_PRINT: u32 = 791;
                 pub const WM_PRINTCLIENT: u32 = 792;
                 pub const WM_QUIT: u32 = 18;
                 pub const WM_RBUTTONDOWN: u32 = 516;

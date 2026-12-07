@@ -364,6 +364,7 @@ name = "luciddesk-explorer"
 version = "0.29.1"
 dependencies = [
  "luciddesk-menu",
+ "luciddesk-shell",
  "luciddesk-winapi",
  "luciddesk-winapi-sys",
  "tempfile",

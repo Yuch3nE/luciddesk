@@ -113,8 +113,9 @@ fn focus_trace(stage: &str, owner: HWND, desktop: HWND, accepted: Option<i32>) {
 pub fn show_isolated_item_menu(owner: HWND, host: HWND, invocation: MenuInvocation) -> Result<()> {
     let _active = ActiveMenu::acquire()?;
     unsafe {
-        use windows_sys::Win32::UI::WindowsAndMessaging::{PostMessageW, RegisterWindowMessageW};
-        let open_message = RegisterWindowMessageW(windows_sys::w!("LucidDesk.IsolatedMenu.Open.v1"));
+        use luciddesk_menu::session;
+        use windows_sys::Win32::UI::WindowsAndMessaging::{GetPropW, PostMessageW, RegisterWindowMessageW};
+        let open_message = RegisterWindowMessageW(session::OPEN);
         if open_message == 0 {
             return Err(windows::core::Error::from_thread());
         }
@@ -122,6 +123,10 @@ pub fn show_isolated_item_menu(owner: HWND, host: HWND, invocation: MenuInvocati
         let thread = GetWindowThreadProcessId(host.0, &raw mut pid);
         if pid == 0 || thread == 0 {
             return Err(windows::core::Error::from_thread());
+        }
+        let id = GetPropW(host.0, session::INVOCATION) as usize;
+        if id == 0 {
+            return Err(windows::Win32::Foundation::E_ABORT.into());
         }
         let observer = lifetime::Observer::new(pid, thread)?;
         let _focus = ReturnFocus {
@@ -134,15 +139,14 @@ pub fn show_isolated_item_menu(owner: HWND, host: HWND, invocation: MenuInvocati
         if PostMessageW(
             host.0,
             open_message,
-            usize::from(invocation == MenuInvocation::Keyboard),
-            0,
+            id,
+            isize::from(invocation == MenuInvocation::Keyboard),
         ) == 0
         {
             return Err(windows::core::Error::from_thread());
         }
-        let result = observer.wait_for_close(Some(host.0));
+        let result = observer.wait_for_close(Some((host.0, id)));
         {
-            use windows_sys::Win32::UI::WindowsAndMessaging::GetPropW;
             luciddesk_diagnostics::emit!(
                 luciddesk_diagnostics::Level::Debug,
                 "shell.menu",
@@ -158,5 +162,18 @@ pub fn show_isolated_item_menu(owner: HWND, host: HWND, invocation: MenuInvocati
             );
         }
         result
+    }
+}
+
+/// Requests dismissal and starts the observer's close deadline if the Shell STA stalls.
+pub fn request_isolated_menu_dismiss(host: HWND, invocation: usize) {
+    use luciddesk_menu::session;
+    use windows_sys::Win32::UI::WindowsAndMessaging::{GetPropW, PostMessageW, RegisterWindowMessageW, SetPropW};
+    unsafe {
+        let message = RegisterWindowMessageW(session::DISMISS);
+        if message != 0 && invocation != 0 && GetPropW(host.0, session::INVOCATION) as usize == invocation {
+            SetPropW(host.0, session::DISMISS_REQUESTED, invocation as _);
+            PostMessageW(host.0, message, invocation, 0);
+        }
     }
 }

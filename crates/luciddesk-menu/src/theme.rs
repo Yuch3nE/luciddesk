@@ -94,11 +94,39 @@ pub fn apply(owner: HWND) -> Option<bool> {
 // its popup loop rather than leaving our preference in the host process.
 pub struct ScopedTheme {
     preferred: i32,
+    dark: bool,
 }
 
 pub fn apply_scoped(owner: HWND) -> Option<ScopedTheme> {
-    let (_, preferred) = configure(owner)?;
-    Some(ScopedTheme { preferred })
+    let (dark, preferred) = configure(owner)?;
+    Some(ScopedTheme { preferred, dark })
+}
+
+pub(super) fn set_popup_theme(popup: HWND, dark: bool) {
+    if let Some(api) = api() {
+        unsafe { (api.allow_window)(popup, dark) };
+    }
+}
+
+impl ScopedTheme {
+    pub(super) fn is_dark(&self) -> bool {
+        self.dark
+    }
+}
+
+// Shell extensions run in the same process and can change the preferred app
+// mode while the menu is open. Keep native frame and background paints dark.
+pub(super) fn dark_popup_paint(popup: HWND) -> Option<ScopedTheme> {
+    let api = api()?;
+    unsafe {
+        let preferred = (api.preferred)(2);
+        if preferred == 2 {
+            return None;
+        }
+        (api.allow_window)(popup, true);
+        (api.flush)();
+        Some(ScopedTheme { preferred, dark: true })
+    }
 }
 
 impl Drop for ScopedTheme {
@@ -158,7 +186,7 @@ mod tests {
     fn scoped_theme_reads_system_preference_and_restores_previous_process_mode() {
         let Some(api) = api() else { return };
         unsafe {
-            let _restore = ScopedTheme { preferred: (api.preferred)(1) };
+            let _restore = ScopedTheme { preferred: (api.preferred)(1), dark: false };
             let mut contrast = HIGHCONTRASTW {
                 cbSize: size_of::<HIGHCONTRASTW>() as u32,
                 ..Default::default()
@@ -172,7 +200,7 @@ mod tests {
                 let (dark, previous) = configure(std::ptr::null_mut()).unwrap();
                 assert_eq!(dark, expected, "process mode {prior} must not override Windows preference");
                 assert_eq!(previous, prior);
-                drop(ScopedTheme { preferred: previous });
+                drop(ScopedTheme { preferred: previous, dark });
                 assert_eq!((api.preferred)(1), prior, "popup cleanup must restore the original process mode");
             }
         }

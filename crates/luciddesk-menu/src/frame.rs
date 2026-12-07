@@ -2,11 +2,13 @@
 use std::{
     cell::{Cell, RefCell},
     ptr::null_mut,
-    rc::Rc,
+    rc::{Rc, Weak},
 };
 use windows_sys::Win32::{
     Foundation::{HWND, POINT, RECT},
-    Graphics::Gdi::{GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromPoint},
+    Graphics::Gdi::{
+        GetMonitorInfoW, HDC, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromPoint,
+    },
     System::Threading::GetCurrentThreadId,
     UI::{
         HiDpi::GetDpiForWindow,
@@ -20,18 +22,38 @@ thread_local! { static ACTIVE: Cell<*const FrameState> = const { Cell::new(std::
 
 struct Popup {
     hwnd: HWND,
+    frame: Weak<FrameState>,
     work: Option<RECT>,
     padding: Cell<i32>,
     adjusted_height: Cell<i32>,
-    theme: RefCell<Option<super::ScopedTheme>>,
+    first_paint: super::edge::FirstPaint,
 }
 
 struct FrameState {
     padding: i32,
     work: Option<RECT>,
-    theme_owner: Option<HWND>,
-    // Keep subclass data stable for the lifetime of the native popup loop.
-    popup: RefCell<Option<Rc<Popup>>>,
+    theme_owner: HWND,
+    repair_edge: bool,
+    saw_popup: Cell<bool>,
+    // Explorer can replace a popup or show several during one invocation.
+    popups: RefCell<Vec<Rc<Popup>>>,
+    theme: RefCell<Option<super::ScopedTheme>>,
+}
+
+impl FrameState {
+    fn dark(&self) -> Option<bool> {
+        self.theme
+            .borrow()
+            .as_ref()
+            .map(super::ScopedTheme::is_dark)
+    }
+
+    fn release_theme_if_idle(&self) {
+        if self.popups.borrow().is_empty() {
+            let theme = self.theme.borrow_mut().take();
+            drop(theme);
+        }
+    }
 }
 
 pub struct MenuFrame {
@@ -57,8 +79,11 @@ impl MenuFrame {
         Self::install_hook(FrameState {
             work: Some(monitor.rcWork),
             padding: unsafe { ((3 * GetDpiForWindow(owner).max(96) + 48) / 96) as i32 },
-            theme_owner: None,
-            popup: RefCell::new(None),
+            theme_owner: owner,
+            repair_edge: false,
+            saw_popup: Cell::new(false),
+            popups: RefCell::new(Vec::new()),
+            theme: RefCell::new(None),
         })
     }
 
@@ -67,9 +92,17 @@ impl MenuFrame {
         Self::install_hook(FrameState {
             work: None,
             padding: 0,
-            theme_owner: Some(owner),
-            popup: RefCell::new(None),
+            theme_owner: owner,
+            repair_edge: true,
+            saw_popup: Cell::new(false),
+            popups: RefCell::new(Vec::new()),
+            theme: RefCell::new(None),
         })
+    }
+
+    /// Whether a native classic popup was created during this hook's lifetime.
+    pub fn saw_popup(&self) -> bool {
+        unsafe { (*self.state).saw_popup.get() }
     }
 
     fn install_hook(state: FrameState) -> Option<Self> {
@@ -96,33 +129,31 @@ unsafe extern "system" fn created(code: i32, wp: usize, lp: isize) -> isize {
             if GetClassLongPtrW(hwnd, GCW_ATOM) == 32768 {
                 Rc::increment_strong_count(pointer);
                 let state = Rc::from_raw(pointer);
-                // Only the root menu needs this adjustment. Shell extensions
-                // retain control over any submenus they create or reposition.
-                if state.popup.borrow().is_some() {
-                    return CallNextHookEx(null_mut(), code, wp, lp);
-                }
+                state.saw_popup.set(true);
+                // Theme every popup, while only the root receives extra spacing.
+                let root = state.popups.borrow().is_empty();
                 let popup = Rc::new(Popup {
                     hwnd,
-                    work: state.work,
-                    padding: Cell::new(state.padding),
+                    frame: Rc::downgrade(&state),
+                    work: if root { state.work } else { None },
+                    padding: Cell::new(if root { state.padding } else { 0 }),
                     adjusted_height: Cell::new(0),
-                    theme: RefCell::new(None),
+                    first_paint: super::edge::FirstPaint::default(),
                 });
                 // Keep a separate reference owned by the subclass registration.
                 let registered = Rc::into_raw(Rc::clone(&popup));
-                *state.popup.borrow_mut() = Some(Rc::clone(&popup));
                 if SetWindowSubclass(hwnd, Some(frame), SUBCLASS, registered as usize) == 0 {
                     drop(Rc::from_raw(registered));
-                    state.popup.borrow_mut().take();
-                } else if let Some(owner) = state.theme_owner {
-                    // Set the theme before the Shell paints the popup, leaving
-                    // the process untouched if the Win11 flyout opens instead.
-                    let theme = super::apply_scoped_theme(owner);
-                    let mut data = 0;
-                    if GetWindowSubclass(hwnd, Some(frame), SUBCLASS, &raw mut data) != 0
-                        && data == registered as usize
-                    {
-                        *popup.theme.borrow_mut() = theme;
+                } else {
+                    state.popups.borrow_mut().push(popup);
+                    if root && state.theme.borrow().is_none() {
+                        let theme = super::apply_scoped_theme(state.theme_owner);
+                        if !state.popups.borrow().is_empty() {
+                            *state.theme.borrow_mut() = theme;
+                        }
+                    }
+                    if let Some(dark) = state.dark() {
+                        super::theme::set_popup_theme(hwnd, dark);
                     }
                 }
             }
@@ -145,12 +176,23 @@ unsafe extern "system" fn frame(
         let popup = Rc::from_raw(registered);
         if msg == WM_NCDESTROY {
             detach_popup(hwnd, registered);
-            let theme = popup.theme.borrow_mut().take();
+            let state = popup.frame.upgrade();
+            if let Some(state) = &state {
+                state
+                    .popups
+                    .borrow_mut()
+                    .retain(|entry| !Rc::ptr_eq(entry, &popup));
+            }
             let result = DefSubclassProc(hwnd, msg, wp, lp);
-            drop(theme);
+            if let Some(state) = state {
+                state.release_theme_if_idle();
+            }
             return result;
         }
-        if msg == WM_WINDOWPOSCHANGING && lp != 0 && let Some(work) = popup.work {
+        if msg == WM_WINDOWPOSCHANGING
+            && lp != 0
+            && let Some(work) = popup.work
+        {
             let pos = &mut *(lp as *mut WINDOWPOS);
             let pad = popup.padding.get();
             if pos.flags & SWP_NOSIZE == 0 && pos.cy > 0 && pos.cy != popup.adjusted_height.get() {
@@ -176,6 +218,32 @@ unsafe extern "system" fn frame(
                 }
             }
         }
+        let state = popup.frame.upgrade();
+        let dark = state
+            .as_ref()
+            .is_some_and(|state| state.dark() == Some(true));
+        let repair_edge = dark && state.is_some_and(|state| state.repair_edge);
+        if repair_edge {
+            if msg == WM_TIMER && wp == super::edge::REVEAL_TIMER {
+                popup.first_paint.check(hwnd);
+                return 0;
+            }
+            if (msg == WM_SHOWWINDOW && wp != 0)
+                || (msg == WM_WINDOWPOSCHANGING
+                    && lp != 0
+                    && (*(lp as *const WINDOWPOS)).flags & SWP_SHOWWINDOW != 0)
+            {
+                popup.first_paint.begin(hwnd);
+            }
+        }
+        let dark_paint = dark
+            && matches!(
+                msg,
+                WM_NCPAINT | WM_NCACTIVATE | WM_ERASEBKGND | WM_PAINT | WM_PRINT | WM_PRINTCLIENT
+            );
+        let _paint_theme = dark_paint
+            .then(|| super::theme::dark_popup_paint(hwnd))
+            .flatten();
         let result = DefSubclassProc(hwnd, msg, wp, lp);
         if msg == WM_NCCALCSIZE && lp != 0 {
             // RECT is also the first field of NCCALCSIZE_PARAMS (wParam != 0).
@@ -186,6 +254,25 @@ unsafe extern "system" fn frame(
                 rect.bottom -= pad;
             }
         }
+        if repair_edge {
+            const WHOLE_WINDOW: isize = (PRF_CLIENT | PRF_NONCLIENT) as isize;
+            // The opening animation can consume the WM_PRINT buffer before
+            // any queued work runs. Finish the edge in the surface just drawn.
+            if msg == WM_PRINT && lp & WHOLE_WINDOW == WHOLE_WINDOW {
+                if lp & PRF_CHECKVISIBLE as isize == 0 || IsWindowVisible(hwnd) != 0 {
+                    super::edge::repaint_buffer(hwnd, wp as HDC);
+                }
+            } else if matches!(msg, WM_NCPAINT | WM_NCACTIVATE | WM_PAINT)
+                || (msg == WM_WINDOWPOSCHANGED
+                    && lp != 0
+                    && (*(lp as *const WINDOWPOS)).flags & SWP_SHOWWINDOW != 0)
+            {
+                let ready = super::edge::repaint_window(hwnd);
+                if msg == WM_PAINT {
+                    popup.first_paint.after_paint(hwnd, ready);
+                }
+            }
+        }
         result
     }
 }
@@ -193,6 +280,7 @@ unsafe extern "system" fn frame(
 unsafe fn detach_popup(hwnd: HWND, registered: *const Popup) {
     unsafe {
         if RemoveWindowSubclass(hwnd, Some(frame), SUBCLASS) != 0 {
+            (*registered).first_paint.release(hwnd);
             drop(Rc::from_raw(registered));
         }
     }
@@ -204,8 +292,8 @@ impl Drop for MenuFrame {
             ACTIVE.set(std::ptr::null());
             UnhookWindowsHookEx(self.hook);
             let state = Rc::from_raw(self.state);
-            let popup = state.popup.borrow_mut().take();
-            if let Some(popup) = popup {
+            let popups = std::mem::take(&mut *state.popups.borrow_mut());
+            for popup in popups {
                 let registered = Rc::as_ptr(&popup);
                 let mut data = 0;
                 if GetWindowSubclass(popup.hwnd, Some(frame), SUBCLASS, &raw mut data) != 0
@@ -214,6 +302,7 @@ impl Drop for MenuFrame {
                     detach_popup(popup.hwnd, data as *const Popup);
                 }
             }
+            state.release_theme_if_idle();
         }
     }
 }

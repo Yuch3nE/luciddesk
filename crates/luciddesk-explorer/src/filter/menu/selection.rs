@@ -48,17 +48,25 @@ pub(super) fn select_all(folder: &IFolderView2, count: usize) -> Result<()> {
 /// never display labels, so equal-named items cannot substitute for one another.
 pub(super) fn contains_all(array: &IShellItemArray, items: &[IShellItem]) -> Result<bool> {
     unsafe {
+        let count = array.GetCount()?;
+        if count as usize != items.len() {
+            return Ok(false);
+        }
+        let mut remaining = (0..count)
+            .map(|index| array.GetItemAt(index))
+            .collect::<Result<Vec<_>>>()?;
         for item in items {
-            let mut found = false;
-            for index in 0..array.GetCount()? {
-                found |= item.Compare(
-                    &array.GetItemAt(index)?,
-                    (SICHINT_CANONICAL | SICHINT_TEST_FILESYSPATH_IF_NOT_EQUAL) as u32,
-                )? == 0;
+            let mut found = None;
+            for (index, candidate) in remaining.iter().enumerate() {
+                if item.Compare(candidate, (SICHINT_CANONICAL | SICHINT_TEST_FILESYSPATH_IF_NOT_EQUAL) as u32)? == 0 {
+                    found = Some(index);
+                    break;
+                }
             }
-            if !found {
+            let Some(index) = found else {
                 return Ok(false);
-            }
+            };
+            remaining.swap_remove(index);
         }
         Ok(true)
     }
@@ -75,7 +83,7 @@ pub(super) fn wait_for_targets(folder: &IFolderView2, items: &[IShellItem]) -> R
             let matches = (|| -> Result<bool> {
                 if folder.ItemCount(SVGIO_ALLVIEW as u32)? as usize != items.len() { return Ok(false); }
                 let live: IShellItemArray = folder.Items(SVGIO_ALLVIEW as u32)?;
-                Ok(live.GetCount()? as usize == items.len() && contains_all(&live, items)?)
+                contains_all(&live, items)
             })();
             match matches {
                 Ok(true) => return Ok(()),
