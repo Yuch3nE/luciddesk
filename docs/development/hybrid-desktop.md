@@ -71,6 +71,8 @@
 
 `IShellFolderView` 仍是需要兼容性验证的旧接口；使用它不代表获得跨 Windows 版本保证。所有增删与恢复都在 Explorer 桌面 STA 执行，不创建替代桌面视图。
 
+在目标 Windows 版本上排查接口时，使用 `desktop_filter_probe` 的 `--in-process` 模式核对 Explorer 内部的查询结果。跨进程查询返回 `E_NOINTERFACE` 时，还需确认 Explorer 进程内是否提供该接口。
+
 - 文件存在性检查只把 `ERROR_FILE_NOT_FOUND`、`ERROR_PATH_NOT_FOUND` 视为确认不存在。权限、网络及其他错误保留恢复记录并中止本批写入。
 - `RemoveObject` 前保存恢复 PIDL，避免调用发生部分副作用后返回错误时丢失记录。刷新后再次隐藏时使用新快照中的 PIDL。
 - `AddObject` 返回成功后仍需在视图中观察到项目；整个释放集合验证通过才删除恢复记录。移除批次同样检查目标确实消失。无关项目的增删不作为这两个目标集合校验的失败条件；底层快照仍要求读取一致。

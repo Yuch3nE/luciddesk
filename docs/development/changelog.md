@@ -195,7 +195,7 @@
 - 设置页应用图标按需解码，纹理上传后释放 CPU 像素副本。
 - 文件夹刷新失败时保留已有快照、缓存和有效监听，使用 Windows 枚举属性；备份策略读取失败或无效时停止自动清理。
 
-相关边界见[CLI 设计](cli-agent.md)、[图标内存管理](memory-optimization.md)和[兼容性审计](compatibility-audit.md)。
+相关边界见[CLI 设计](cli-agent.md)、[图标内存管理](memory-optimization.md)和[存储兼容性与限定升级](storage.md#兼容性与限定升级)。
 
 ### 插件与监控（开发中）
 

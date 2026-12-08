@@ -81,7 +81,9 @@ CLI 几何 schema 仅要求宽高为正数，实际最小尺寸由主程序根�
 
 打开已有数据库时，`schema::validate_and_upgrade` 将必需表和索引的 SQL 定义与当前结构比较，忽略空白和大小写。它不是通用迁移框架，也不是任意旧结构的兼容承诺。
 
-当前允许将 `panel_folder_settings.sort_column` 的已知 `0..2` 约束升级为 `0..3`，以支持大小排序。先校验所有必需结构，再在同一事务内重建该表并保留路径、视图和排序设置；其他不匹配结构报告错误，不通过重建空数据库恢复运行。
+已知升级包括将 `panel_folder_settings.sort_column` 的 `0..2` 约束扩展到 `0..3`、补齐 `desktop_items` 的自由坐标约束，以及补建缺失的 `monitor_layouts_panel` 索引和 `panel_folder_view` 表。所有必需结构通过校验后，在同一事务中保留既有数据并吸收旧列设置。其他不匹配结构报告错误。
+
+`released_schemas_preserve_workspace_and_upgrade_once` 使用 v0.8.1、v0.19.1 和 v0.20.4 的结构创建 SQLite 数据库，核对升级后保留的工作区数据，以及再次打开时没有重复写入。安装器的旧版兼容规则见[安装版说明](../installer.md)。
 
 标签组另由 `metadata.pane_tabs_v1` 保存并执行成员校验，缺少该键表示独立面板。其读取约束见[普通面板标签页](pane-tabs.md)。配置的 `config_version` 与数据库结构校验是不同机制，不能以修改 TOML 版本号代替数据库升级。
 
@@ -246,8 +248,6 @@ cargo test -p luciddesk --bin luciddesk --locked --offline normal_interactions_d
 备份 `Policy::load` 区分未配置与读取失败/无效配置：仅未配置使用默认值。错误阻止自动备份和清理，设置界面保留已有显示值；不得将失败转换成默认保留数量后执行删除。
 
 插件配置由各插件自行保存到数据目录的 `plugins/<plugin-id>/`。系统监控使用 `plugins/system-monitor/config.toml`，不创建工作区面板记录。主 `config.toml` 只记录插件激活状态；工作区 `.db` 备份不含插件配置，需另行复制该目录。
-
-兼容分支的版本依据及已删除的实验格式见[兼容逻辑清理记录](compatibility-audit.md)。
 
 ## 0.22.2 的配置变化
 

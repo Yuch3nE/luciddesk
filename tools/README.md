@@ -13,7 +13,7 @@
 | `validation/` | CI 检查、脚本单元测试、安装与桌面交互验收 |
 | `release/` | 生成双语发布说明、更新远端 Release 附件 |
 | `assets/` | 应用图标生成、校验与图标缓存刷新 |
-| `analysis/` | Hook 测量与 Explorer 符号分析 |
+| `analysis/` | Explorer 公开符号分析 |
 | `render-diagnostics/` | 随诊断包分发的渲染与崩溃采集工具 |
 | `windows-bindings/` | Windows API 绑定生成工具 |
 
@@ -32,6 +32,8 @@ python tools/validation/test-control-ci.py --offline
 CLI Schema 校验依赖见 `validation/requirements-ci.txt`。安装、桌面交互和性能实验脚本应按需单独执行；它们不属于上述 Python 单元测试发现范围。`release/refresh-release.py` 会修改远端发布附件，执行前核对目标仓库与标签。
 
 `validation/test-desktop-sync.ps1` 只执行文件夹监听重复回归，使用 `-LiveDesktop` 时额外运行两项只读桌面探针；每项必须实际执行一个测试。全量检查使用构建指南中的命令。
+
+`validation/measure-hook-performance.ps1` 采集 Explorer 过滤各阶段的耗时，见[过滤性能验证](../docs/development/explorer-filter-performance.md)。
 
 `validation/support/cli-idle.ps1` 和 `cli-desktop-items.ps1` 是 CLI 验收的内部步骤，依赖主脚本的进程、数据目录和函数。通过 `validation/test-cli-plan.ps1 -IdleSeconds N` 或 `-LiveDesktopItems` 调用，不独立执行。
 
