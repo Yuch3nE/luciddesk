@@ -5,13 +5,19 @@ use super::{
 use crate::graphics::{DrawPass, canvas_result};
 use std::sync::{Arc, LazyLock};
 use windows::Win32::Graphics::Direct2D::ID2D1StrokeStyle;
-use windows::canvas::{
-    Brush, ColorF, Ellipse, FontWeight, ParagraphAlignment, Rect, RoundedRect, TextAlignment,
-    TextFormat, Vector2, WordWrapping,
+use windows::canvas::{Brush, ColorF, Ellipse, Rect, RoundedRect, Vector2};
+use windows_text::{
+    FontWeight, ParagraphAlignment, TextAlignment, TextFormat, TextLayout, Trimming, WordWrapping,
 };
 
 static SYSTEM_DRIVE: LazyLock<String> =
     LazyLock::new(|| std::env::var("SystemDrive").unwrap_or_else(|_| "C:".into()));
+
+fn text_width(text: &str, format: &TextFormat, width: f32, height: f32) -> f32 {
+    TextLayout::new(text, format, width, height)
+        .metrics()
+        .width_including_trailing_whitespace
+}
 
 struct CompactBrushes<'a> {
     text: &'a Brush,
@@ -77,70 +83,46 @@ impl Drawing {
         {
             return width;
         }
-        let measure = |text: &str| {
-            windows::canvas::TextLayout::new(text, &self.small, 200.0, 23.0)
-                .map(|layout| layout.metrics().width_including_trailing_whitespace)
-                .unwrap_or(28.0)
-        };
+        let measure = |text| text_width(text, &self.small, 200.0, 23.0);
         let width = measure(read).max(measure(write)).ceil().clamp(28.0, 56.0);
         *cached = Some((read, write, width));
         width
     }
 
-    pub(crate) fn new() -> windows::core::Result<Self> {
+    pub(crate) fn new() -> Self {
         let family = crate::font();
-        let make = |size, weight| {
-            TextFormat::with_weight(&family, size, FontWeight(weight)).map(|f| {
-                f.with_paragraph_alignment(ParagraphAlignment::Center)
-                    .with_word_wrapping(WordWrapping::NoWrap)
-            })
+        let format = |size, weight| {
+            TextFormat::new(&family, size)
+                .with_locale("en-us")
+                .with_weight(FontWeight(weight))
+                .with_paragraph_alignment(ParagraphAlignment::Center)
         };
-        let label = canvas_result(make(12.0, 600))?;
-        let detail = canvas_result(make(11.0, 400))?;
-        let small = canvas_result(make(10.0, 400))?;
-        let small_right = canvas_result(make(10.0, 400))?.with_alignment(TextAlignment::Trailing);
-        let value = canvas_result(make(19.0, 600))?;
-        let value_unit = canvas_result(make(11.5, 400))?;
-        let rate = canvas_result(make(17.5, 600))?;
-        let rate_arrow = canvas_result(make(12.5, 600))?;
-        let disk_value = canvas_result(make(17.0, 600))?;
-        let axis = canvas_result(make(9.0, 400))?.with_alignment(TextAlignment::Trailing);
-        let compact_value = canvas_result(make(15.5, 600))?;
-        let compact_value_small = canvas_result(make(12.5, 600))?;
-        let compact_percent = canvas_result(make(9.5, 500))?;
-        let compact_rate = canvas_result(make(17.5, 600))?;
-        let compact_label = canvas_result(make(11.0, 500))?;
-        let compact_center = canvas_result(make(11.0, 500))?.with_alignment(TextAlignment::Center);
-        let compact_unit = canvas_result(make(9.5, 400))?;
-        let empty_hint = canvas_result(
-            TextFormat::with_weight(&family, 11.5, FontWeight(400)).map(|f| {
-                f.with_paragraph_alignment(ParagraphAlignment::Center)
-                    .with_alignment(TextAlignment::Center)
-                    .with_word_wrapping(WordWrapping::Wrap)
-            }),
-        )?;
-        for format in [
-            &label,
-            &detail,
-            &small,
-            &small_right,
-            &value,
-            &value_unit,
-            &rate,
-            &rate_arrow,
-            &disk_value,
-            &axis,
-            &compact_value,
-            &compact_value_small,
-            &compact_percent,
-            &compact_rate,
-            &compact_label,
-            &compact_center,
-            &compact_unit,
-        ] {
-            crate::graphics::ellipsis(format)?;
-        }
-        Ok(Self {
+        let make = |size, weight| {
+            format(size, weight)
+                .with_word_wrapping(WordWrapping::NoWrap)
+                .with_trimming(Trimming::Character)
+        };
+        let label = make(12.0, 600);
+        let detail = make(11.0, 400);
+        let small = make(10.0, 400);
+        let small_right = make(10.0, 400).with_alignment(TextAlignment::Trailing);
+        let value = make(19.0, 600);
+        let value_unit = make(11.5, 400);
+        let rate = make(17.5, 600);
+        let rate_arrow = make(12.5, 600);
+        let disk_value = make(17.0, 600);
+        let axis = make(9.0, 400).with_alignment(TextAlignment::Trailing);
+        let compact_value = make(15.5, 600);
+        let compact_value_small = make(12.5, 600);
+        let compact_percent = make(9.5, 500);
+        let compact_rate = make(17.5, 600);
+        let compact_label = make(11.0, 500);
+        let compact_center = make(11.0, 500).with_alignment(TextAlignment::Center);
+        let compact_unit = make(9.5, 400);
+        let empty_hint = format(11.5, 400)
+            .with_alignment(TextAlignment::Center)
+            .with_word_wrapping(WordWrapping::Wrap);
+        Self {
             brushes: Default::default(),
             disk_label_width: Default::default(),
             family,
@@ -164,7 +146,7 @@ impl Drawing {
             empty_hint,
             snapshot: sampling::snapshot(),
             was_paused: false,
-        })
+        }
     }
     fn paint_card(
         &self,
@@ -220,41 +202,26 @@ impl Drawing {
         secondary: &Brush,
         muted: &Brush,
         accent: &Brush,
-    ) -> windows::core::Result<()> {
+    ) {
         let h = rect.bottom - rect.top;
         if value == "—" {
-            let layout = canvas_result(windows::canvas::TextLayout::new(
-                value,
-                &self.value,
-                4096.0,
-                h,
-            ))?;
-            let w = layout
-                .metrics()
-                .width_including_trailing_whitespace
-                .min(rect.right - rect.left);
+            let w = text_width(value, &self.value, 4096.0, h).min(rect.right - rect.left);
             target.clipped_text(
                 value,
                 &self.value,
                 &Rect::from_xywh(rect.right - w - 1.0, rect.top, w + 1.0, h),
                 muted,
             );
-            return Ok(());
+            return;
         }
         if metric == Metric::Network {
             let Some((down, _)) = device.and_then(|d| d.rate) else {
-                return Ok(());
+                return;
             };
             let (number, unit) = rate_parts(down);
-            let arrow_layout =
-                canvas_result(windows::canvas::TextLayout::new("↓", &self.rate_arrow, 200.0, h))?;
-            let num_layout =
-                canvas_result(windows::canvas::TextLayout::new(&number, &self.rate, 4096.0, h))?;
-            let unit_layout =
-                canvas_result(windows::canvas::TextLayout::new(&unit, &self.small, 4096.0, h))?;
-            let arrow_w = arrow_layout.metrics().width_including_trailing_whitespace;
-            let num_w = num_layout.metrics().width_including_trailing_whitespace;
-            let unit_w = unit_layout.metrics().width_including_trailing_whitespace;
+            let arrow_w = text_width("↓", &self.rate_arrow, 200.0, h);
+            let num_w = text_width(&number, &self.rate, 4096.0, h);
+            let unit_w = text_width(&unit, &self.small, 4096.0, h);
             let total_w = arrow_w + 4.0 + num_w + 3.0 + unit_w;
             let start_x = (rect.right - total_w).max(rect.left);
             target.clipped_text(
@@ -284,15 +251,11 @@ impl Drawing {
                 ),
                 secondary,
             );
-            return Ok(());
+            return;
         }
         if let Some(number) = value.strip_suffix('%') {
-            let num_layout =
-                canvas_result(windows::canvas::TextLayout::new(number, &self.value, 4096.0, h))?;
-            let pct_layout =
-                canvas_result(windows::canvas::TextLayout::new("%", &self.value_unit, 200.0, h))?;
-            let num_w = num_layout.metrics().width_including_trailing_whitespace;
-            let pct_w = pct_layout.metrics().width_including_trailing_whitespace;
+            let num_w = text_width(number, &self.value, 4096.0, h);
+            let pct_w = text_width("%", &self.value_unit, 200.0, h);
             let total_w = num_w + 1.5 + pct_w;
             let start_x = (rect.right - total_w).max(rect.left);
             target.clipped_text(
@@ -307,10 +270,9 @@ impl Drawing {
                 &Rect::from_xywh(start_x + num_w + 1.5, rect.top + 3.0, pct_w + 1.0, h - 3.0),
                 secondary,
             );
-            return Ok(());
+            return;
         }
         target.clipped_text(value, &self.value, &rect, text);
-        Ok(())
     }
     #[allow(clippy::too_many_arguments)]
     fn paint_centered_gauge_value(
@@ -323,7 +285,7 @@ impl Drawing {
         text: &Brush,
         secondary: &Brush,
         muted: &Brush,
-    ) -> windows::core::Result<()> {
+    ) {
         let num_format = if small_ring {
             &self.compact_value_small
         } else {
@@ -331,16 +293,8 @@ impl Drawing {
         };
         let h = 24.0;
         if let Some(number) = value.strip_suffix('%') {
-            let num_layout =
-                canvas_result(windows::canvas::TextLayout::new(number, num_format, 200.0, h))?;
-            let pct_layout = canvas_result(windows::canvas::TextLayout::new(
-                "%",
-                &self.compact_percent,
-                100.0,
-                h,
-            ))?;
-            let num_w = num_layout.metrics().width_including_trailing_whitespace;
-            let pct_w = pct_layout.metrics().width_including_trailing_whitespace;
+            let num_w = text_width(number, num_format, 200.0, h);
+            let pct_w = text_width("%", &self.compact_percent, 100.0, h);
             let total_w = num_w + 1.0 + pct_w;
             let left = (center.x - total_w * 0.5).max(center.x - inner_radius);
             let max_w = inner_radius * 2.0;
@@ -366,12 +320,7 @@ impl Drawing {
                 );
             }
         } else {
-            let layout =
-                canvas_result(windows::canvas::TextLayout::new(value, num_format, 200.0, h))?;
-            let w = layout
-                .metrics()
-                .width_including_trailing_whitespace
-                .min(inner_radius * 2.0);
+            let w = text_width(value, num_format, 200.0, h).min(inner_radius * 2.0);
             let brush = if value == "—" { muted } else { text };
             target.clipped_text(
                 value,
@@ -380,7 +329,6 @@ impl Drawing {
                 brush,
             );
         }
-        Ok(())
     }
     pub(crate) fn paint(
         &mut self,
@@ -391,7 +339,7 @@ impl Drawing {
         ink: f32,
     ) -> windows::core::Result<()> {
         if self.family != crate::font() {
-            let mut replacement = Self::new()?;
+            let mut replacement = Self::new();
             replacement.snapshot = self.snapshot.clone();
             replacement.was_paused = self.was_paused;
             *self = replacement;
@@ -597,7 +545,7 @@ impl Drawing {
                         &secondary,
                         &muted,
                         &*accent,
-                    )?;
+                    );
                     if *metric == Metric::Memory {
                         let tight = row_height < 54.0;
                         let detail_top = if tight { y + 20.0 } else { y + 23.0 };
@@ -954,7 +902,7 @@ impl Drawing {
                 text,
                 secondary,
                 muted,
-            )?;
+            );
             if horizontal {
                 let label_left = center.x + radius + 11.0;
                 let label_width = (bounds.right - label_left - 10.0).max(0.0);
@@ -1075,7 +1023,7 @@ impl Drawing {
                 text,
                 secondary,
                 muted,
-            )?;
+            );
         }
         let graph_top = if pair { y + 51.0 } else { y + 68.0 };
         let graph_bottom_reserve = if pair { 26.0 } else { 8.0 };
@@ -1135,22 +1083,14 @@ impl Drawing {
         text: &Brush,
         secondary: &Brush,
         muted: &Brush,
-    ) -> windows::core::Result<()> {
+    ) {
         let (number, unit) = value.map_or_else(|| ("—".into(), String::new()), rate_parts);
         if unit.is_empty() {
             target.clipped_text(&number, &self.disk_value, &rect, muted);
-            return Ok(());
+            return;
         }
-        let layout = canvas_result(windows::canvas::TextLayout::new(
-            &number,
-            &self.disk_value,
-            4096.0,
-            25.0,
-        ))?;
-        let number_width = layout
-            .metrics()
-            .width_including_trailing_whitespace
-            .min(rect.right - rect.left);
+        let number_width =
+            text_width(&number, &self.disk_value, 4096.0, 25.0).min(rect.right - rect.left);
         target.clipped_text(
             &number,
             &self.disk_value,
@@ -1168,7 +1108,6 @@ impl Drawing {
             ),
             secondary,
         );
-        Ok(())
     }
     #[allow(clippy::too_many_arguments)]
     fn graph(
@@ -1792,7 +1731,7 @@ mod tests {
     fn compact_dashboard_renders_sample_values_and_limits_at_native_scales() {
         use windows::core::Interface;
         let device = windows::canvas::GpuDevice::new_warp().unwrap();
-        let mut drawing = Drawing::new().unwrap();
+        let mut drawing = Drawing::new();
         drawing.was_paused = true;
         let device_reading = |id: &str, rate, usage| Device {
             id: id.into(),
@@ -2076,7 +2015,7 @@ mod tests {
         );
 
         let device = windows::canvas::GpuDevice::new_warp().unwrap();
-        let mut drawing = Drawing::new().unwrap();
+        let mut drawing = Drawing::new();
         drawing.was_paused = true;
         let now = Instant::now();
         let mut history = std::collections::VecDeque::new();

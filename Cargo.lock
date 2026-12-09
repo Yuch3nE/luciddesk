@@ -392,6 +392,7 @@ dependencies = [
  "tempfile",
  "toml",
  "windows-canvas",
+ "windows-text",
 ]
 
 [[package]]

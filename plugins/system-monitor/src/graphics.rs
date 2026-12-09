@@ -1,25 +1,13 @@
 //! Borrow a host draw pass; the host owns BeginDraw/EndDraw and the composition surface.
-use windows::Win32::Graphics::{Direct2D::Common::D2D_RECT_F, Direct2D::*, DirectWrite::*};
+use windows::Win32::Graphics::{
+    Direct2D::{Common::D2D_RECT_F, *},
+    DirectWrite::{DWRITE_MEASURING_MODE_NATURAL, IDWriteTextFormat1},
+};
 use windows::core::{Interface, Result};
 use windows::canvas as c;
 
 pub fn canvas_result<T>(r: windows::core::Result<T>) -> Result<T> {
     r.map_err(|e| windows::core::Error::from_hresult(windows::core::HRESULT(e.code().0)))
-}
-pub fn ellipsis(format: &c::TextFormat) -> Result<()> {
-    unsafe {
-        let ptr = format.raw().as_raw();
-        let native = IDWriteTextFormat::from_raw_borrowed(&ptr).unwrap();
-        let factory: IDWriteFactory = DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED)?;
-        let sign = factory.CreateEllipsisTrimmingSign(native)?;
-        native.SetTrimming(
-            &DWRITE_TRIMMING {
-                granularity: DWRITE_TRIMMING_GRANULARITY_CHARACTER,
-                ..Default::default()
-            },
-            &sign,
-        )
-    }
 }
 /// Renderer-local, bounded solid colors and cached stroke styles; no resources cross the plugin boundary.
 #[derive(Default)]
@@ -454,12 +442,31 @@ impl<'a> DrawPass<'a> {
     pub fn clipped_text(
         &self,
         text: &str,
-        format: &c::TextFormat,
+        format: &windows_text::TextFormat,
         rect: &c::Rect,
         brush: &c::Brush,
     ) {
+        use c::Paint;
+
+        let wide: Vec<_> = text.encode_utf16().collect();
+        let native_format = format.as_interface::<IDWriteTextFormat1>();
+        let bounds = D2D_RECT_F {
+            left: rect.left,
+            top: rect.top,
+            right: rect.right,
+            bottom: rect.bottom,
+        };
         self.push_clip(rect);
-        c::draw_text(&self.session, text, format, rect, brush);
+        unsafe {
+            self.native.DrawText(
+                &wide,
+                native_format,
+                &bounds,
+                brush.as_raw_brush().as_interface::<ID2D1Brush>(),
+                D2D1_DRAW_TEXT_OPTIONS_NONE,
+                DWRITE_MEASURING_MODE_NATURAL,
+            );
+        }
         self.pop_clip();
     }
 }

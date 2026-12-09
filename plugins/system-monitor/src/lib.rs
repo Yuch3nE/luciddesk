@@ -198,7 +198,7 @@ fn dispatch(context: *mut c_void, r: Request) -> Result<Value, String> {
         }),
         Command::DrawingNew => {
             let id = next_id();
-            let d = drawing::Drawing::new().map_err(|e| e.to_string())?;
+            let d = drawing::Drawing::new();
             DRAWINGS.with(|m| m.borrow_mut().insert(id, d));
             Ok(json!(id))
         }
