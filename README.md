@@ -12,7 +12,7 @@
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-2EA44F?style=flat-square&labelColor=374151)](LICENSE)
 [![CI status](https://img.shields.io/github/actions/workflow/status/Yuch3nE/luciddesk/build.yml?style=flat-square&label=CI&labelColor=374151)](https://github.com/Yuch3nE/luciddesk/actions/workflows/build.yml)
-[![Version: 0.29.1](https://img.shields.io/badge/Version-0.29.1-8250DF?style=flat-square&labelColor=374151)](CHANGELOG.md)
+[![Version: 0.29.2](https://img.shields.io/badge/Version-0.29.2-8250DF?style=flat-square&labelColor=374151)](CHANGELOG.md)
 [![Windows: 10 / 11](https://img.shields.io/badge/Windows-10%20%2F%2011-0078D4?style=flat-square&labelColor=374151)](#系统与兼容性)
 [![Arch: x64](https://img.shields.io/badge/Arch-x64-64748B?style=flat-square&labelColor=374151)](docs/portable.md)
 
@@ -28,7 +28,7 @@ LucidDesk 是一款免费、开源的原生 Windows 桌面整理工具。你可�
 
 [开始使用](#开始使用) · [功能](#功能) · [界面截图](#界面截图) · [升级与备份](#升级与备份) · [常见问题](#常见问题)
 
-> **0.29.1** 大幅加快启动与桌面加载速度，支持图标拖回桌面按松手位置落位，让文件夹面板同步资源管理器的隐藏项与扩展名设置，并焕新托盘菜单、右键菜单、设置页与 Windows 10 动画体验。详见[更新记录](CHANGELOG.md#0291--2026-12-04)。
+> **0.29.2** 修复 Windows 11「显示更多选项」卡住与深色经典菜单白闪，分别适配 Everything 1.4 和 1.5。图标拖回桌面时按松手位置落位，文件夹面板会跟随资源管理器的隐藏项和扩展名设置。详见[更新记录](CHANGELOG.md#0292--2026-12-09)。
 
 <a id="开始使用"></a>
 

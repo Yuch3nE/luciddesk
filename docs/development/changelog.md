@@ -4,13 +4,20 @@
 
 按目标版本记录相对上一正式 Release 的最终改动；中间未发布版本不单独列为发行记录。已放弃的实验与排查过程通过 Git 历史查询。测试条目说明覆盖范围，不代表所有环境均已验证。
 
-## 0.29.1 · 2026-12-04
+## 0.29.2 · 2026-12-09
+
+### Win11 菜单、Everything 搜索与桌面审计
+
+- Win11 菜单在「显示更多选项」转换超时后取消当前调用，后续右键可重新建立菜单 STA。重命名结果按调用编号关联，菜单准备和确认使用显式唤醒；深色经典菜单在首帧就绪后再显示，保留经典菜单回退。[菜单命令路由](../win11-compact-menu-command-routing.md)
+- Everything 1.4.1 使用 IPC2，1.5 优先使用 IPC3 并在端点缺失或命令不受支持时回退到 IPC2。在途查询可取消，过期结果依据查询代次丢弃。[事件驱动运行时](event-driven-runtime.md)
+- 桌面审计先核对原生视图修订和独立来源，再决定是否读取完整快照。Shell 通知仍会使审计标记失效。[桌面同步](hybrid-desktop.md#通知后台审计与过时结果)
 
 ### 桌面拖回落点、排序与文件夹同步
 
 - 拖回桌面落点恢复与批处理：`crates/luciddesk-storage` 批量事务写入移出项目；`app/src/pane/hybrid/mod.rs` 传递松手屏幕坐标与组内偏移并优先同步；`crates/luciddesk-explorer/src/filter/items.rs` 与 `wire.rs` 支持在关闭自动排列时按锚点与桌面间距寻找整组空位、矩形空位或边缘分散空位并避让已有图标与工作区边界，预览暂停与退出时保留已手动拖回图标的位置并将仍被收纳图标恢复到空闲原位；同步更新 `docs/development/hybrid-desktop.md`。
 - 文件夹面板同步资源管理器可见性与性能：`app/src/pane/folder/visibility.rs` 与 `display_name.rs` 通过注册表事件监听 `Explorer\Advanced`（`Hidden` / `ShowSuperHidden` / `HideFileExt`）与 `SHGetFileInfoW` 实时同步隐藏项、受保护系统文件及扩展名显示，渲染层以半透明样式区分隐藏项并保证隐藏扩展名时内联重命名保留原扩展名；`app/src/pane/folder/mod.rs` 将目录排序移至后台扫描线程并按 256 项分块异步加载文件类型。
 - 文件夹列定义与桌面面板排序：`app/src/pane/columns.rs` 统一 GUI 与 CLI 的列顺序 `[Name, Type, Modified, Size]`（修复 `folder.get` 中 `column_order` 中间两列反转），同步更新 `crates/luciddesk-api/protocol.schema.json`、`docs/cli.md` 与 `skills/luciddesk-control/references/folder-search.md`；`app/src/pane/sorting.rs` 支持名称排序时文件夹优先、修改日期/大小默认倒序、类型查询缓存及独立工作线程槽位管理，避免几何/折叠/锁定/标题/主题更新使在途排序失效。
+- OLE 拖出后在原生桌面松手时，由 `app/src/pane/drag_drop/source.rs` 取消 Shell 投放，将落点交回应用恢复图标，避免同一个桌面文件被再次投放。[桌面同步](hybrid-desktop.md)
 - CLI 排序元数据与纯排序回执：`app/src/pane/control/sort_metadata.rs` 区分并发工作线程上限（4）与已完成缓存上限（16）并在满额时回收已完成或断开的废弃预览任务；`app/src/pane/control/plans.rs` 将仅执行 `pane.sort` 的计划与 Explorer 同步解耦，面板刷新后直接返回 `presentation_status: applied`。
 
 ### 启动性能、存储与子进程管理

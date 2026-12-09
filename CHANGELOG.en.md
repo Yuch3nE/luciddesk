@@ -2,17 +2,24 @@
 
 [简体中文](CHANGELOG.md) · English
 
-Current version is **0.29.1**. Features, improvements, and fixes are grouped by release.
+Current version is **0.29.2**. Features, improvements, and fixes are grouped by release.
 
 Exit the app before upgrading a portable installation and keep its `data` folder. See the [portable guide](docs/portable.md) (Chinese).
 
-## 0.29.1 · 2026-12-04
+## 0.29.2 · 2026-12-09
 
-This release brings together all improvements since **0.28.9**: faster startup and desktop loading, accurate drop placement when dragging icons back to the desktop, folder panels that follow Windows File Explorer's display settings, and polished tray menus, context menus, Settings pages, and Windows 10 animations.
+This release brings together the changes since **0.28.9**, including Windows 11 context-menu fixes, improved Everything search compatibility, and refinements to desktop loading, drag and drop, and folder panels.
+
+### Windows 11 context menus and Everything search
+
+- **Menu recovery and responsiveness.** If **Show more options** stalls, you can open a fresh menu with another right-click. The classic menu remains available as a fallback. Fixed cases where a rename from an earlier menu targeted another item after successive right-clicks. Reduced delays when opening and expanding menus, and fixed the white border and brief white flash on dark classic menus.
+- **Separate support for Everything 1.4 and 1.5.** Version 1.4 uses window messages. Version 1.5 prefers a named pipe and can use the earlier interface if the pipe is unavailable. Typing a new query cancels stale requests so earlier results cannot overwrite newer ones. Waiting for a response has a timeout.
+- **Consistent search menu icons.** Matched the visual size of the **Close search** icon to **Settings**.
 
 ### Desktop drag, drop, and sorting
 
 - **Drop icons back right where you release them:** When Windows auto-arrange is off, dragging one or more icons from a panel back to the desktop places them where you drop them—keeping their relative layout while avoiding existing icons and screen edges. Batch releases respond faster, and previewing the desktop or exiting preserves your newly placed icons while returning still-grouped items to their free original spots.
+- **Fixed the same-filename error when returning icons to the desktop.** Releasing a panel icon over the native desktop restores it to the desktop view without triggering Explorer's same-filename error.
 - **More natural desktop panel sorting:** Sorting by name now lists folders ahead of files, matching File Explorer, and sorting by **Modified** or **Size** starts in descending order (newest or largest first). Resizing, collapsing, locking, or renaming a panel no longer interrupts an in-progress sort.
 - **Smoother dragging into panels:** Fixed brief icon flicker when dragging desktop icons into a panel.
 
@@ -21,6 +28,7 @@ This release brings together all improvements since **0.28.9**: faster startup a
 - **Follow Windows File Explorer visibility settings:** Folder panels now stay in sync with File Explorer in real time for hidden items, protected system files, and hiding extensions for known file types. Hidden items appear dimmed for easy recognition, and renaming files while extensions are hidden safely preserves their original extension.
 - **Faster browsing in large folders:** Improved background directory scanning, sorting, and file-type loading so folders with many files open and scroll more smoothly.
 - **Consistent list column order:** Aligned folder list columns across the interface and CLI to **Name / Type / Modified / Size**, fixing the swapped middle columns previously returned by CLI queries.
+- **Tighter list spacing.** Reduced the left inset of folder-list icons and the empty space at the bottom of scrolling lists.
 
 ### Tray, menus, and Settings
 
@@ -32,6 +40,7 @@ This release brings together all improvements since **0.28.9**: faster startup a
 ### Startup speed, visuals, and Windows 10 animations
 
 - **Faster cold startup and desktop connection:** Streamlined startup reads and writes, moved desktop icon loading into the background, and deferred the optional System Monitor plugin so panels are ready sooner and monitor processes exit cleanly.
+- **Fewer redundant desktop reads.** Desktop auditing reuses valid inventory and skips unnecessary full snapshots when membership stays the same.
 - **Crisper rounded corners and smooth resizing:** Refined first-frame presentation and rounded borders across panels, menus, Settings, Organize now, and dialogs—fixing exposed dialog corners, jagged edges, and brief frame stretching while resizing.
 - **Restored Windows 10 animations:** Brought back smooth fade-in and fade-out animations on Windows 10 for menus, Settings, Organize now, and dialogs, and kept rounded corners looking clean automatically without overwriting portable profiles saved on Windows 11.
 

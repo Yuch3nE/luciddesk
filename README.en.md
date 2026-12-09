@@ -12,7 +12,7 @@ Desktop panels · Automatic classification · Folder panels · Everything search
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-2EA44F?style=flat-square&labelColor=374151)](LICENSE)
 [![CI status](https://img.shields.io/github/actions/workflow/status/Yuch3nE/luciddesk/build.yml?style=flat-square&label=CI&labelColor=374151)](https://github.com/Yuch3nE/luciddesk/actions/workflows/build.yml)
-[![Version: 0.29.1](https://img.shields.io/badge/Version-0.29.1-8250DF?style=flat-square&labelColor=374151)](CHANGELOG.en.md)
+[![Version: 0.29.2](https://img.shields.io/badge/Version-0.29.2-8250DF?style=flat-square&labelColor=374151)](CHANGELOG.en.md)
 [![Windows: 10 / 11](https://img.shields.io/badge/Windows-10%20%2F%2011-0078D4?style=flat-square&labelColor=374151)](#compatibility)
 [![Arch: x64](https://img.shields.io/badge/Arch-x64-64748B?style=flat-square&labelColor=374151)](docs/portable.md)
 
@@ -28,7 +28,7 @@ LucidDesk is a free, open-source, native desktop organizer for Windows. Group de
 
 [Get started](#getting-started) · [Features](#features) · [Screenshots](#screenshots) · [Upgrading](#upgrading-and-backups) · [FAQ](#troubleshooting)
 
-> **0.29.1** speeds up startup and desktop loading, places icons right where you drop them back on the desktop, syncs folder panels with File Explorer's hidden-item and extension settings, and polishes the tray, context menus, Settings, and Windows 10 animations. See the [changelog](CHANGELOG.en.md#0291--2026-12-04).
+> **0.29.2** fixes stalls in Windows 11's **Show more options** and white flashes in dark classic menus, with separate support for Everything 1.4 and 1.5. Icons return to the desktop where you drop them, and folder panels follow File Explorer's hidden-item and extension settings. See the [changelog](CHANGELOG.en.md#0292--2026-12-09).
 
 <a id="getting-started"></a>
 
