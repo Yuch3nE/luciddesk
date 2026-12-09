@@ -32,6 +32,25 @@ mod tests {
     use super::*;
 
     #[test]
+    fn search_trimming_preserves_extension_and_final_path_component() {
+        use windows::Win32::Graphics::DirectWrite::{
+            DWRITE_TRIMMING, DWRITE_TRIMMING_GRANULARITY_CHARACTER,
+        };
+
+        let _sta = crate::pane::test_support::apartment();
+        let (name, _, path, ..) = build_text_formats(&crate::pane::fonts::family()).unwrap();
+        for (format, delimiter) in [(name, '.'), (path, '\\')] {
+            let mut trimming = DWRITE_TRIMMING::default();
+            let mut sign = None;
+            unsafe { format.raw().GetTrimming(&mut trimming, &mut sign).unwrap() };
+            assert_eq!(trimming.granularity, DWRITE_TRIMMING_GRANULARITY_CHARACTER);
+            assert_eq!(trimming.delimiter, delimiter as u32);
+            assert_eq!(trimming.delimiterCount, 1);
+            assert!(sign.is_some());
+        }
+    }
+
+    #[test]
     fn icon_repaints_reuse_gpu_bitmap_and_clearing_releases_resources() {
         let _sta=crate::pane::test_support::apartment();
         let window=windows_window::Window::new("Search icon lifetime").size(320,220)
@@ -183,15 +202,9 @@ fn build_text_formats(
 }
 
 fn build_icon_format(size: f32) -> Result<windows::canvas::TextFormat, String> {
-    use windows::canvas::{ParagraphAlignment, TextAlignment, TextFormat, WordWrapping};
-    TextFormat::new(crate::pane::fonts::icon_family(), size)
-        .map(|format| {
-            format
-                .with_alignment(TextAlignment::Center)
-                .with_paragraph_alignment(ParagraphAlignment::Center)
-                .with_word_wrapping(WordWrapping::NoWrap)
-        })
-        .map_err(|e| e.to_string())
+    crate::pane::canvas::glyph_format(
+        crate::pane::fonts::icon_family(), size, windows::canvas::TextAlignment::Center,
+    ).map_err(|e| e.to_string())
 }
 
 impl Drawing {

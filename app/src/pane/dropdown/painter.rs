@@ -5,7 +5,8 @@ use crate::pane::{
     native_graphics::{canvas_result, native_interface},
 };
 use windows::canvas::{
-    ColorF, FontWeight, ParagraphAlignment, Rect, RoundedRect, TextFormat, TextLayout, WordWrapping,
+    ColorF, FontWeight, ParagraphAlignment, Rect, RoundedRect, TextAlignment, TextFormat,
+    TextLayout, WordWrapping,
 };
 
 pub(super) struct Painter {
@@ -28,9 +29,10 @@ impl Painter {
         .with_paragraph_alignment(ParagraphAlignment::Center)
         .with_word_wrapping(WordWrapping::NoWrap);
         canvas::ellipsis(&format)?;
-        let icons = canvas_result(TextFormat::new(crate::pane::fonts::icon_family(), style::ICON_SIZE))?
-            .with_paragraph_alignment(ParagraphAlignment::Center);
-        let check = canvas_result(TextLayout::new(style::CHECK_MARK, &icons, style::ICON_SLOT, ROW_HEIGHT))?;
+        let icons = canvas::glyph_format(
+            crate::pane::fonts::icon_family(), style::ICON_SIZE, TextAlignment::Leading,
+        )?;
+        let check = TextLayout::new(style::CHECK_MARK, &icons, style::ICON_SLOT, ROW_HEIGHT)?;
         let check_offset = canvas::text_ink_center_offset(&check)?;
         let layouts: Vec<_> = rows
             .iter()

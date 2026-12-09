@@ -320,6 +320,7 @@ dependencies = [
  "windows-link 0.101.0",
  "windows-numerics 0.101.0",
  "windows-registry",
+ "windows-text",
  "windows-version",
  "windows-window",
  "zip",

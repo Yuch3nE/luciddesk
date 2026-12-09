@@ -110,7 +110,6 @@ pub struct Renderer {
     menu_shortcut: windows::canvas::TextFormat,
     icons: windows::canvas::TextFormat,
     folder_title_emoji: std::cell::OnceCell<Option<windows::canvas::TextFormat>>,
-    navigation_icons: windows::canvas::TextFormat,
     empty_icon: windows::canvas::TextFormat,
     target: Option<(u32, u32, Option<canvas::Offscreen>, ID2D1DeviceContext)>,
     brushes: std::cell::RefCell<canvas::Brushes<13>>,
@@ -373,6 +372,8 @@ impl Renderer {
             .with_paragraph_alignment(ParagraphAlignment::Center)
             .with_word_wrapping(WordWrapping::NoWrap);
         canvas::ellipsis(&menu_shortcut)?;
+        let icon_family = super::fonts::icon_family();
+        let glyph_format = |size| canvas::glyph_format(icon_family, size, TextAlignment::Center);
         Ok(Self {
             buttons: Highlights::default(),
             columns: Highlights::default(),
@@ -393,24 +394,11 @@ impl Renderer {
             tab_title,
             tab_title_active,
             column_label_widths,
-            sort_icons: canvas_result(TextFormat::new(super::fonts::icon_family(), 10.0))?
-                .with_alignment(TextAlignment::Center)
-                .with_paragraph_alignment(ParagraphAlignment::Center)
-                .with_word_wrapping(WordWrapping::NoWrap),
+            sort_icons: glyph_format(10.0)?,
             menu_shortcut,
-            icons: canvas_result(TextFormat::new(super::fonts::icon_family(), 12.0))?
-                .with_alignment(windows::canvas::TextAlignment::Center)
-                .with_paragraph_alignment(ParagraphAlignment::Center)
-                .with_word_wrapping(WordWrapping::NoWrap),
+            icons: glyph_format(12.0)?,
             folder_title_emoji: std::cell::OnceCell::new(),
-            navigation_icons: canvas_result(TextFormat::new(super::fonts::icon_family(), 12.0))?
-                .with_alignment(TextAlignment::Center)
-                .with_paragraph_alignment(ParagraphAlignment::Center)
-                .with_word_wrapping(WordWrapping::NoWrap),
-            empty_icon: canvas_result(TextFormat::new(super::fonts::icon_family(), 18.0))?
-                .with_alignment(TextAlignment::Center)
-                .with_paragraph_alignment(ParagraphAlignment::Center)
-                .with_word_wrapping(WordWrapping::NoWrap),
+            empty_icon: glyph_format(18.0)?,
             target: None,
             frame_cache: Default::default(),
             brushes: Default::default(),
@@ -853,10 +841,12 @@ impl Renderer {
                             let colored = super::interface_flags::FOLDER_TITLE_ICON_COLOR.get()
                                 && self.folder_title_emoji
                                     .get_or_init(|| {
-                                        let format = windows::canvas::TextFormat::new("Segoe UI Emoji", 14.0).ok()?;
-                                        Some(format.with_alignment(windows::canvas::TextAlignment::Center)
-                                            .with_paragraph_alignment(windows::canvas::ParagraphAlignment::Center)
-                                            .with_word_wrapping(windows::canvas::WordWrapping::NoWrap))
+                                        std::panic::catch_unwind(|| {
+                                            canvas::windows_text_glyph_format(
+                                                "Segoe UI Emoji", 14.0, windows::canvas::TextAlignment::Center,
+                                            )
+                                        })
+                                        .ok()
                                     })
                                     .as_ref()
                                     .is_some_and(|format| {
@@ -917,7 +907,7 @@ impl Renderer {
                         if button >= 2 {
                             target.clipped_icon(
                                 if button == 2 { "\u{e72b}" } else { "\u{e80f}" },
-                                &self.navigation_icons,
+                                &self.icons,
                                 &Rect::from_xywh(
                                     x,
                                     top + press_y,

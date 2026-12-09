@@ -74,7 +74,7 @@ UI 线程复用 D3D/D2D 设备，同一 DXGI 设备还复用 DirectComposition �
 
 ## 绑定互操作
 
-应用的本地类型化绑定、Canvas 和 DComp 共享 `windows-core` 0.101.0。DWM 使用生成的原始 Win32 声明。主程序通过 `luciddesk-winapi::canvas` 创建可返回 HRESULT 错误的 DirectWrite 文本格式和布局，保留分隔符省略号、按字符范围配置的字体回退及 UTF-16 命中索引。系统监控使用 `windows-text` 排版和测量，绘制通过 Direct2D 使用宿主的画布和裁剪。
+应用的本地类型化绑定、Canvas 和 DComp 共享 `windows-core` 0.101.0。DWM 使用生成的原始 Win32 声明。面板、搜索和下拉勾选图标共用 `windows-text` 格式创建入口，生成的格式交给现有 DirectWrite 布局。格式创建发生 panic 时重试 DirectWrite 以保留 HRESULT 错误，彩色文件夹图标失败时沿用单色图标。分隔符省略号、按字符范围配置的字体回退及 UTF-16 命中索引继续使用 DirectWrite。系统监控使用 `windows-text` 排版和测量，绘制通过 Direct2D 使用宿主的画布和裁剪。
 
 `native_graphics` 模块集中处理以下转换。
 

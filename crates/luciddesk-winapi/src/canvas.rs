@@ -56,6 +56,12 @@ fn factory() -> Result<&'static IDWriteFactory> {
 #[derive(Clone)]
 pub struct TextFormat(IDWriteTextFormat);
 
+impl From<IDWriteTextFormat> for TextFormat {
+    fn from(format: IDWriteTextFormat) -> Self {
+        Self(format)
+    }
+}
+
 impl TextFormat {
     pub fn new(family: &str, size: f32) -> Result<Self> {
         Self::with_weight(family, size, FontWeight::NORMAL)

@@ -93,6 +93,37 @@ pub fn ellipsis_delimiter(format: &c::TextFormat, delimiter: u32) -> Result<()> 
     }
 }
 
+pub(super) fn glyph_format(family: &str, size: f32, alignment: c::TextAlignment) -> Result<c::TextFormat> {
+    // windows-text 0.101 can panic during creation. DirectWrite keeps the
+    // constructor fallible and supplies the HRESULT if the retry fails.
+    match std::panic::catch_unwind(|| windows_text_glyph_format(family, size, alignment)) {
+        Ok(format) => Ok(format),
+        Err(_) => Ok(c::TextFormat::new(family, size)?
+            .with_alignment(alignment)
+            .with_paragraph_alignment(c::ParagraphAlignment::Center)
+            .with_word_wrapping(c::WordWrapping::NoWrap)),
+    }
+}
+
+pub(super) fn windows_text_glyph_format(
+    family: &str, size: f32, alignment: c::TextAlignment,
+) -> c::TextFormat {
+    use windows::Win32::Graphics::DirectWrite::{IDWriteTextFormat, IDWriteTextFormat1};
+    use windows_text::{ParagraphAlignment, TextAlignment, TextFormat, WordWrapping};
+
+    let format = TextFormat::new(family, size)
+        .with_locale("en-us")
+        .with_alignment(match alignment {
+            c::TextAlignment::Leading => TextAlignment::Leading,
+            c::TextAlignment::Center => TextAlignment::Center,
+            c::TextAlignment::Trailing => TextAlignment::Trailing,
+        })
+        .with_paragraph_alignment(ParagraphAlignment::Center)
+        .with_word_wrapping(WordWrapping::NoWrap);
+    let native: &IDWriteTextFormat = format.as_interface::<IDWriteTextFormat1>();
+    native.clone().into()
+}
+
 /// Prefer the language default for missing text glyphs, then Windows fallback.
 /// The format owns the mapping; no COM objects survive in thread-local caches.
 pub fn apply_fallback(format: &c::TextFormat) -> Result<()> {
@@ -990,6 +1021,13 @@ mod tests {
     use super::*;
 
     #[test]
+    fn windows_text_failure_preserves_the_directwrite_error() {
+        let native = c::TextFormat::new("Segoe UI", -1.0).err().unwrap();
+        let error = glyph_format("Segoe UI", -1.0, c::TextAlignment::Center).err().unwrap();
+        assert_eq!(error.code(), native.code());
+    }
+
+    #[test]
     fn clipped_window_border_keeps_coverage_at_the_round_outline() {
         let _sta = crate::pane::test_support::apartment();
         let device = c::GpuDevice::new_warp().unwrap();
@@ -1170,10 +1208,12 @@ mod tests {
     fn icon_ink_stays_centered_for_mdl2_and_fluent_at_multiple_scales() {
         let device = c::GpuDevice::new_warp().unwrap();
         for family in ["Segoe MDL2 Assets", super::super::fonts::icon_family()] {
-            let format = c::TextFormat::new(family, 20.0)
+            let native = c::TextFormat::new(family, 20.0)
                 .unwrap()
                 .with_alignment(c::TextAlignment::Center)
-                .with_paragraph_alignment(c::ParagraphAlignment::Center);
+                .with_paragraph_alignment(c::ParagraphAlignment::Center)
+                .with_word_wrapping(c::WordWrapping::NoWrap);
+            let format = glyph_format(family, 20.0, c::TextAlignment::Center).unwrap();
             for scale in [1.0, 1.5, 2.0] {
                 let size = (64.0 * scale) as u32;
                 let surface = Offscreen::new(&device, size, size).unwrap();
@@ -1182,14 +1222,17 @@ mod tests {
                     "\u{e8bb}", "\u{e713}", "\u{f2b7}", "\u{e8d2}", "\u{e8b7}",
                     "\u{e890}", "\u{e81c}", "\u{e946}", "\u{e9d9}",
                 ] {
-                    draw(&surface.target, scale, |frame| {
-                        frame.clear(c::ColorF::new(0.0, 0.0, 0.0, 0.0));
-                        let ink = canvas_result(frame.create_solid_brush(WHITE))?;
-                        frame.clipped_icon(glyph, &format, &bounds(8.0, 8.0, 48.0, 48.0), &ink);
-                        frame.finish()
-                    })
-                    .unwrap();
-                    let pixels = surface.pixels().unwrap();
+                    let paint = |format| {
+                        draw(&surface.target, scale, |frame| {
+                            frame.clear(c::ColorF::new(0.0, 0.0, 0.0, 0.0));
+                            let ink = canvas_result(frame.create_solid_brush(WHITE))?;
+                            frame.clipped_icon(glyph, format, &bounds(8.0, 8.0, 48.0, 48.0), &ink);
+                            frame.finish()
+                        }).unwrap();
+                        surface.pixels().unwrap()
+                    };
+                    let pixels = paint(&format);
+                    assert_eq!(pixels, paint(&native), "{family} {glyph} scale={scale}");
                     let rows: Vec<_> = (0..size as usize)
                         .filter(|y| {
                             pixels[y * size as usize * 4..(y + 1) * size as usize * 4]

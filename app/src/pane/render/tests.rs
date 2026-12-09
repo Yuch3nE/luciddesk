@@ -1340,7 +1340,7 @@ fn folder_header_navigation_icons_use_button_bounds_across_scales() {
                     HEADER_BUTTON_SIZE,
                     HEADER_BUTTON_SIZE,
                 );
-                target.clipped_icon(icon, &renderer.navigation_icons, &bounds, &brush);
+                target.clipped_icon(icon, &renderer.icons, &bounds, &brush);
             }
             target.finish()
         })
