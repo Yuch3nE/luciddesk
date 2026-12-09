@@ -104,11 +104,11 @@ fn settings_and_tray_share_one_modeless_organizer_and_select_the_requested_tab()
             let mut preference = 0i32;
             DwmGetWindowAttribute(
                 windows::Win32::Foundation::HWND(organizer),
-                DWMWA_WINDOW_CORNER_PREFERENCE as u32,
+                DWMWA_WINDOW_CORNER_PREFERENCE,
                 (&raw mut preference).cast(),
                 size_of::<i32>() as u32,
             ).unwrap();
-            assert_eq!(preference, DWMWCP_DONOTROUND);
+            assert_eq!(preference, DWMWCP_DONOTROUND.0);
         }
         SendMessageW(organizer, WM_SYSCOMMAND, SC_MAXIMIZE as usize, 0);
         assert_ne!(IsZoomed(organizer), 0);

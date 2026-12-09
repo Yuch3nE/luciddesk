@@ -217,14 +217,12 @@ fn dispatch(context: *mut c_void, r: Request) -> Result<Value, String> {
             if context.is_null() {
                 return Err("Missing paint context".into());
             }
-            // Both bindings borrow the same COM interface. Neither takes host ownership.
+            // The drawing session borrows the host's COM interface for this callback.
             let native = unsafe {
                 windows::Win32::Graphics::Direct2D::ID2D1DeviceContext::from_raw_borrowed(&context)
                     .unwrap()
             };
-            let canvas =
-                unsafe { windows_canvas::ID2D1DeviceContext::from_raw_borrowed(&context).unwrap() };
-            let target = graphics::DrawPass::new(canvas, native);
+            let target = graphics::DrawPass::new(native);
             DRAWINGS.with(|m| {
                 m.borrow_mut()
                     .get_mut(&id)

@@ -1,5 +1,7 @@
 //! Project-generated COM, WinRT and Win32 bindings.
 mod bindings;
+pub mod apartment;
+pub mod canvas;
 pub mod checked;
 mod variant;
 

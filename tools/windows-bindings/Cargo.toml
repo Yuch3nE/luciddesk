@@ -7,4 +7,5 @@ publish = false
 [workspace]
 
 [dependencies]
-windows-bindgen = "=0.100.0"
+tempfile = "3"
+windows-bindgen = "=0.101.0"

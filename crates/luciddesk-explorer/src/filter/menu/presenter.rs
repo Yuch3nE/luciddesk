@@ -31,8 +31,10 @@ pub struct PresenterVtbl {
     _is_open: usize,
     invoke: unsafe extern "system" fn(*mut c_void, u32),
 }
-#[implement(IServiceProvider)]
-struct Site {
+#[implement(IServiceProvider, Agile = false)]
+struct Site(windows::apartment::ApartmentState<SiteState>);
+
+struct SiteState {
     presenter: Presenter,
     input: IUnknown,
     keyboard: std::rc::Rc<Cell<bool>>,
@@ -58,11 +60,12 @@ impl IServiceProvider_Impl for Site_Impl {
             if *service != SERVICE {
                 return Err(E_NOINTERFACE.into());
             }
-            (self.input.vtable().QueryInterface)(self.input.as_raw(), iid, out).ok()
+            let state = self.0.get()?;
+            (state.input.vtable().QueryInterface)(state.input.as_raw(), iid, out).ok()
         }
     }
 }
-impl Site {
+impl SiteState {
     fn close(&self) -> Result<()> {
         self.closed.set(true);
         if !self.close_complete.get() {
@@ -74,7 +77,7 @@ impl Site {
         Ok(())
     }
 }
-impl Drop for Site {
+impl Drop for SiteState {
     fn drop(&mut self) {
         let _ = self.close();
     }
@@ -83,6 +86,7 @@ impl Drop for Site {
 #[derive(Clone)]
 pub struct NativePresenter {
     site: windows::core::ComObject<Site>,
+    state: std::rc::Rc<SiteState>,
 }
 impl NativePresenter {
     pub fn create(
@@ -115,7 +119,7 @@ impl NativePresenter {
                 std::rc::Rc::new(move || closed_input.get() || cancelled()),
                 attempted.clone(),
             )?;
-            let site = Site {
+            let site = Site(windows::apartment::ApartmentState::new(SiteState {
                 presenter,
                 input,
                 keyboard,
@@ -124,17 +128,18 @@ impl NativePresenter {
                 attempted,
                 close_complete: Cell::new(false),
                 invoke_message,
-            }
+            }))
             .into_object();
-            (site.presenter.vtable().initialize)(
-                site.presenter.as_raw(),
+            let state = site.0.get()?;
+            (state.presenter.vtable().initialize)(
+                state.presenter.as_raw(),
                 1,
-                site._callback.as_raw(),
+                state._callback.as_raw(),
                 hwnd,
                 0,
             )
             .ok()?;
-            Ok(Self { site })
+            Ok(Self { site, state })
         }
     }
     pub fn service(&self) -> IServiceProvider {
@@ -143,32 +148,32 @@ impl NativePresenter {
     pub fn set_keyboard_invocation(&self, keyboard: bool, _hwnd: isize) {
         #[cfg(any(debug_assertions, feature = "menu-diagnostics"))]
         input::trace_host(_hwnd);
-        self.site.keyboard.set(keyboard);
-        self.site.attempted.set(false);
+        self.state.keyboard.set(keyboard);
+        self.state.attempted.set(false);
     }
     pub fn attempted_show(&self) -> bool {
-        self.site.attempted.get()
+        self.state.attempted.get()
     }
     pub fn close(&self) -> Result<()> {
-        self.site.close()
+        self.state.close()
     }
     pub fn dismiss(&self) {
-        if !self.site.closed.get() {
+        if !self.state.closed.get() {
             unsafe {
-                (self.site.presenter.vtable().dismiss)(self.site.presenter.as_raw(), windows_sys::w!("LucidDesk.Cancel"));
+                (self.state.presenter.vtable().dismiss)(self.state.presenter.as_raw(), windows_sys::w!("LucidDesk.Cancel"));
             }
         }
     }
     pub fn is_command_message(&self, message: u32) -> bool {
-        message == self.site.invoke_message
+        message == self.state.invoke_message
     }
     pub fn invoke(&self, command: usize) {
-        if !self.site.closed.get() {
+        if !self.state.closed.get() {
             // XAML posts a command ID to the view. A full Explorer browser
             // forwards it to its presenter; IExplorerBrowser does not. Perform
             // that missing host step for this isolated view only. Invoke also
             // closes the flyout before calling the view's native command target.
-            let presenter = self.site.presenter.clone();
+            let presenter = self.state.presenter.clone();
             unsafe {
                 (presenter.vtable().invoke)(presenter.as_raw(), command as u32);
             }

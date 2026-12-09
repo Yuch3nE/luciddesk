@@ -7,7 +7,8 @@ use windows::Win32::Foundation::HWND;
 use windows::Win32::Graphics::Direct3D11::*;
 use windows::Win32::Graphics::Dxgi::*;
 use windows::core::{Error, Interface, Result};
-use windows_canvas::{GpuDevice, ID2D1DeviceContext, SwapChain};
+use windows_canvas::{GpuDevice, SwapChain};
+use windows::Win32::Graphics::Direct2D::ID2D1DeviceContext;
 
 mod recovery;
 pub(super) use recovery::PaintRecovery;
@@ -192,7 +193,7 @@ impl Surface {
         let corners = super::interface_flags::system_corners();
         if self.pane_shadow.is_some_and(|old| old != (enabled, self.pane_border, corners)) {
             let policy = if enabled {
-                windows::Win32::Graphics::Dwm::DWMNCRP_ENABLED
+                windows::Win32::Graphics::Dwm::DWMNCRP_ENABLED.0
             } else {
                 DWMNCRP_DISABLED
             };
@@ -203,7 +204,7 @@ impl Surface {
                 match corners {
                     super::interface_flags::SystemCorners::Square => DWMWCP_DONOTROUND,
                     super::interface_flags::SystemCorners::Round => DWMWCP_ROUND,
-                    super::interface_flags::SystemCorners::Small => windows::Win32::Graphics::Dwm::DWMWCP_ROUNDSMALL,
+                    super::interface_flags::SystemCorners::Small => windows::Win32::Graphics::Dwm::DWMWCP_ROUNDSMALL.0,
                 }
             };
             if let Err(error) = unsafe { set_attribute(self.hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, &corner) } {
@@ -246,9 +247,9 @@ impl Surface {
             // renderer's explicit BeginDraw/EndDraw so all drawing errors propagate.
             let drawing: ID2D1DeviceContext = {
                 let session = canvas_result(swap.begin_draw())?;
-                session.raw().clone()
+                session.as_interface::<ID2D1DeviceContext>().clone()
             };
-            let native_swap: IDXGISwapChain1 = native_interface(swap.raw_swap_chain())?;
+            let native_swap: IDXGISwapChain1 = swap.to_interface()?;
             let acrylic = if shared_tree {
                 match super::acrylic::Acrylic::new_with_content(hwnd, initial_opacity, &native_swap, above_children)
                 {
@@ -401,7 +402,7 @@ impl Surface {
         }
         self.resize(width, height)?;
         unsafe {
-            let swap: IDXGISwapChain1 = native_interface(self.swap.raw_swap_chain())?;
+            let swap: IDXGISwapChain1 = self.swap.to_interface()?;
             let buffer: ID3D11Texture2D = swap.GetBuffer(0)?;
             self.context
                 .UpdateSubresource(&buffer, 0, None, pixels.as_ptr().cast(), width * 4, 0);
@@ -514,25 +515,25 @@ impl Surface {
     #[cfg(test)]
     pub fn readback(&self) -> Result<Vec<u8>> {
         unsafe {
-            let swap: IDXGISwapChain1 = native_interface(self.swap.raw_swap_chain())?;
+            let swap: IDXGISwapChain1 = self.swap.to_interface()?;
             let source: ID3D11Texture2D = swap.GetBuffer(0)?;
             let mut desc = D3D11_TEXTURE2D_DESC::default();
             source.GetDesc(&raw mut desc);
             desc.Usage = D3D11_USAGE_STAGING;
             desc.BindFlags = 0;
-            desc.CPUAccessFlags = D3D11_CPU_ACCESS_READ as u32;
+            desc.CPUAccessFlags = D3D11_CPU_ACCESS_READ.0 as u32;
             desc.MiscFlags = 0;
             let mut staging = None;
             self.context.GetDevice()?.CreateTexture2D(
                 &raw const desc,
                 None,
                 Some(&raw mut staging),
-            ).ok()?;
+            )?;
             let staging = staging.unwrap();
             self.context.CopyResource(&staging, &source);
             let mut mapped = D3D11_MAPPED_SUBRESOURCE::default();
             self.context
-                .Map(&staging, 0, D3D11_MAP_READ, 0, Some(&raw mut mapped)).ok()?;
+                .Map(&staging, 0, D3D11_MAP_READ, 0, Some(&raw mut mapped))?;
             let mut pixels = vec![0; (desc.Width * desc.Height * 4) as usize];
             for y in 0..desc.Height as usize {
                 let row = std::slice::from_raw_parts(
@@ -690,18 +691,18 @@ pub(super) mod animation_tests {
                 if enabled { 0.0 } else { 24.0 * scale });
             let mut actual = 0i32;
             unsafe {
-                DwmGetWindowAttribute(hwnd, DWMWA_NCRENDERING_ENABLED as u32,
+                DwmGetWindowAttribute(hwnd, DWMWA_NCRENDERING_ENABLED,
                     (&raw mut actual).cast(), size_of::<i32>() as u32).unwrap();
             }
             assert_eq!(actual != 0, enabled);
             let mut corner = 0i32;
             let result = unsafe {
                 DwmGetWindowAttribute(hwnd,
-                    windows::Win32::Graphics::Dwm::DWMWA_WINDOW_CORNER_PREFERENCE as u32,
+                    windows::Win32::Graphics::Dwm::DWMWA_WINDOW_CORNER_PREFERENCE,
                     (&raw mut corner).cast(), size_of::<i32>() as u32)
             };
-            if result.is_ok() { assert_eq!(corner, if !enabled || corners == SystemCorners::Square { DWMWCP_DONOTROUND } else if corners == SystemCorners::Small { windows::Win32::Graphics::Dwm::DWMWCP_ROUNDSMALL } else { DWMWCP_ROUND }); }
-            else { assert_eq!(result.ok().unwrap_err().code(), windows::Win32::Foundation::E_INVALIDARG); }
+            if result.is_ok() { assert_eq!(corner, if !enabled || corners == SystemCorners::Square { DWMWCP_DONOTROUND } else if corners == SystemCorners::Small { windows::Win32::Graphics::Dwm::DWMWCP_ROUNDSMALL.0 } else { DWMWCP_ROUND }); }
+            else { assert_eq!(result.unwrap_err().code(), windows::Win32::Foundation::E_INVALIDARG); }
         }
         // Border and material changes must remain live while DWM owns the outline.
         for enabled in [true, false, true] {
@@ -710,13 +711,13 @@ pub(super) mod animation_tests {
                 surface.set_pane_shadow(enabled).unwrap();
                 let mut actual = 0u32;
                 let result = unsafe {
-                    DwmGetWindowAttribute(hwnd, windows::Win32::Graphics::Dwm::DWMWA_BORDER_COLOR as u32,
+                    DwmGetWindowAttribute(hwnd, windows::Win32::Graphics::Dwm::DWMWA_BORDER_COLOR,
                         (&raw mut actual).cast(), size_of::<u32>() as u32)
                 };
                 if result.is_ok() {
                     assert_eq!(actual, if enabled && border { 0xffff_ffff } else { 0xffff_fffe });
                 } else {
-                    assert_eq!(result.ok().unwrap_err().code(), windows::Win32::Foundation::E_INVALIDARG);
+                    assert_eq!(result.unwrap_err().code(), windows::Win32::Foundation::E_INVALIDARG);
                 }
             }
             for dark in [true, false] {
@@ -812,20 +813,20 @@ pub(super) mod animation_tests {
                 assert_eq!(acrylic.opacity_value().unwrap(), opacity);
                 let mut native_rendering = 1i32;
                 unsafe {
-                    DwmGetWindowAttribute(hwnd, DWMWA_NCRENDERING_ENABLED as u32,
+                    DwmGetWindowAttribute(hwnd, DWMWA_NCRENDERING_ENABLED,
                         (&raw mut native_rendering).cast(), size_of::<i32>() as u32).unwrap();
                 }
                 assert_eq!(native_rendering, 0);
             }
             let mut corner = 0;
             let result = unsafe {
-                DwmGetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE as u32,
+                DwmGetWindowAttribute(hwnd, windows::Win32::Graphics::Dwm::DWMWA_WINDOW_CORNER_PREFERENCE,
                     (&raw mut corner).cast(), size_of::<i32>() as u32)
             };
             if result.is_ok() {
                 assert_eq!(corner, DWMWCP_DONOTROUND);
             } else {
-                assert_eq!(result, windows::Win32::Foundation::E_INVALIDARG);
+                assert_eq!(result.unwrap_err().code(), windows::Win32::Foundation::E_INVALIDARG);
             }
         }
     }

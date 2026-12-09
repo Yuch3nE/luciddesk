@@ -311,7 +311,7 @@ impl Popup {
     }
     pub fn paint(
         &mut self,
-        target: &windows_canvas::ID2D1DeviceContext,
+        target: &windows::Win32::Graphics::Direct2D::ID2D1DeviceContext,
         scale: f32,
         highlights: &[f32],
         native: bool,

@@ -59,7 +59,7 @@ impl ComApartment {
         // WinRT factories are cached process-wide and can outlast a modal dialog's STA.
         static PROCESS_COM: OnceLock<Option<usize>> = OnceLock::new();
         PROCESS_COM.get_or_init(|| unsafe { CoIncrementMTAUsage() }.ok().map(|cookie| cookie.0 as usize));
-        let hr = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED as u32) };
+        let hr = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
         Self {
             owned: hr == S_OK,
             uninitialize: hr == S_OK || hr == S_FALSE,
@@ -287,12 +287,12 @@ impl MaskTexture {
         let context = unsafe { d3d.GetImmediateContext()? };
         let side = cap * 2 + 2;
         let swap = canvas_result(device.create_swap_chain(side, side))?;
-        let present: IDXGISwapChain1 = swap.raw_swap_chain().cast()?;
+        let present: IDXGISwapChain1 = swap.to_interface()?;
         let pixels = supersampled_corner_mask(cap, radius);
         unsafe {
             let buffer: ID3D11Texture2D = present.GetBuffer(0)?;
             context.UpdateSubresource(&buffer, 0, None, pixels.as_ptr().cast(), side * 4, 0);
-            present.Present(0, 0).ok()?;
+            present.Present(0, Default::default()).ok()?;
         }
         let interop: ICompositorInterop = compositor.cast()?;
         let surface = unsafe { interop.CreateCompositionSurfaceForSwapChain(&present)? };

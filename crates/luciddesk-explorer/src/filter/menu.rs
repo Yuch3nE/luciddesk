@@ -116,7 +116,7 @@ impl MenuCallbacks {
                             Err(windows::Win32::Foundation::E_NOINTERFACE.into())
                         } else {
                             site.DoContextMenuPopup(menu, CMF_ITEMMENU | CMF_CANRENAME,
-                                windows::Win32::Foundation::POINT { x: context.x, y: context.y }).ok()
+                                windows::Win32::Foundation::POINT { x: context.x, y: context.y })
                         }
                     };
                     let Err(error) = shown else { return Ok(()); };
@@ -239,18 +239,18 @@ impl MenuHost {
                         bottom: 480,
                     },
                     Some(&FOLDERSETTINGS {
-                        ViewMode: FVM_ICON as u32,
-                        fFlags: FWF_AUTOARRANGE as u32,
+                        ViewMode: FVM_ICON.0 as u32,
+                        fFlags: FWF_AUTOARRANGE.0 as u32,
                     }),
                 )
-                .ok().map_err(|e| {
+                .map_err(|e| {
                     windows::core::Error::new(e.code(), format!("独立视图初始化失败：{e}"))
                 })?;
             host.browser
-                .SetOptions(EBO_NAVIGATEONCE | EBO_NOTRAVELLOG).ok()?;
+                .SetOptions(EBO_NAVIGATEONCE | EBO_NOTRAVELLOG)?;
             host.browser
                 .FillFromObject(None::<&IUnknown>, EBF_NODROPTARGET)
-                .ok().map_err(|e| {
+                .map_err(|e| {
                     windows::core::Error::new(e.code(), format!("独立集合初始化失败：{e}"))
                 })?;
             let folder: IFolderView2 = host.browser.GetCurrentView().map_err(|e| {
@@ -260,13 +260,13 @@ impl MenuHost {
                 windows::core::Error::new(e.code(), format!("获取独立集合失败：{e}"))
             })?;
             for item in items {
-                results.AddItem(item).ok()?;
+                results.AddItem(item)?;
             }
             selection::wait_for_targets(&folder, items)?;
             // Select the isolated result set, including mixed folders and namespace
             // items. Validate identities before any menu can invoke a command.
             selection::select_all(&folder, items.len())?;
-            let selected: IShellItemArray = folder.Items(SVGIO_SELECTION as u32)?;
+            let selected: IShellItemArray = folder.Items(SVGIO_SELECTION)?;
             if !selection::contains_all(&selected, items)? {
                 return Err(windows::core::Error::new(E_FAIL, "独立菜单目标校验失败"));
             }
@@ -283,7 +283,7 @@ impl MenuHost {
                 )
                 .and_then(|presenter| {
                     let site: IObjectWithSite = host.browser.cast()?;
-                    site.SetSite(&presenter.service()).ok()?;
+                    site.SetSite(&presenter.service())?;
                     Ok(presenter)
                 })
                 .inspect_err(|_error| {
@@ -368,18 +368,18 @@ impl MenuHost {
                 // A partially updated collection must never be used for commands.
                 callbacks.retired.set(true);
                 let results: IResultsFolder = folder.GetFolder()?;
-                results.RemoveAll().ok().map_err(|e| windows::core::Error::new(e.code(), format!("清空菜单集合失败：{e}")))?;
-                for item in items { results.AddItem(item).ok().map_err(|e| windows::core::Error::new(e.code(), format!("更新菜单集合失败：{e}")))?; }
+                results.RemoveAll().map_err(|e| windows::core::Error::new(e.code(), format!("清空菜单集合失败：{e}")))?;
+                for item in items { results.AddItem(item).map_err(|e| windows::core::Error::new(e.code(), format!("更新菜单集合失败：{e}")))?; }
                 selection::wait_for_targets(&folder, items).map_err(|e| windows::core::Error::new(e.code(), format!("等待替换菜单集合失败：{e}")))?;
             }
             else {
-                let live: IShellItemArray = folder.Items(SVGIO_ALLVIEW as u32)?;
+                let live: IShellItemArray = folder.Items(SVGIO_ALLVIEW)?;
                 if !selection::contains_all(&live, items)? {
                     return Ok(false);
                 }
             }
             selection::select_all(&folder, items.len()).map_err(|e| windows::core::Error::new(e.code(), format!("选中新菜单集合失败：{e}")))?;
-            let selected: IShellItemArray = folder.Items(SVGIO_SELECTION as u32).map_err(|e| windows::core::Error::new(e.code(), format!("读取新菜单选择失败：{e}")))?;
+            let selected: IShellItemArray = folder.Items(SVGIO_SELECTION).map_err(|e| windows::core::Error::new(e.code(), format!("读取新菜单选择失败：{e}")))?;
             if !selection::contains_all(&selected, items)? {
                 return Err(windows::core::Error::new(E_FAIL, "切换菜单后选择目标不一致"));
             }
@@ -607,7 +607,7 @@ unsafe extern "system" fn menu_messages(
                 {
                     return Err(windows::core::Error::new(windows::Win32::Foundation::E_ACCESSDENIED, "无法激活独立菜单宿主"));
                 }
-                callbacks.view.UIActivate(SVUIA_ACTIVATE_FOCUS as u32).ok()?;
+                callbacks.view.UIActivate(SVUIA_ACTIVATE_FOCUS.0 as u32)?;
                 cursor::normal_pointer();
                 {
                     if let Some(presenter) = &callbacks.presenter {
@@ -616,7 +616,7 @@ unsafe extern "system" fn menu_messages(
                         for name in [windows_sys::w!("LucidDesk.Menu.PrepareCalled"), windows_sys::w!("LucidDesk.Menu.PrepareResult"), windows_sys::w!("LucidDesk.Menu.ReadyCalled"), windows_sys::w!("LucidDesk.Menu.ReadyResult"), windows_sys::w!("LucidDesk.Menu.ShowCalled")] { RemovePropW(hwnd, name); }
                     }
                     callbacks.first.set(None);
-                    let menu: IContextMenu = callbacks.view.GetItemObject(SVGIO_SELECTION as u32)?;
+                    let menu: IContextMenu = callbacks.view.GetItemObject(SVGIO_SELECTION)?;
                     cursor::normal_pointer();
                     #[cfg(any(debug_assertions, feature = "menu-diagnostics"))]
                     SetPropW(
@@ -764,7 +764,7 @@ mod fallback_tests {
                 let hwnd = host.view_hwnd().unwrap() as windows_sys::Win32::Foundation::HWND;
                 ShowWindow(owner, SW_SHOW);
                 SetForegroundWindow(owner);
-                let menu: IContextMenu = callbacks.view.GetItemObject(SVGIO_SELECTION as u32).unwrap();
+                let menu: IContextMenu = callbacks.view.GetItemObject(SVGIO_SELECTION).unwrap();
                 POPUP_COLOR.set(None);
                 assert_ne!(SetTimer(hwnd, 0x4c505443, 1500, Some(inspect_and_cancel)), 0);
                 let result = classic::show(hwnd, &menu, context, &callbacks.classic, &callbacks.invocation);
@@ -899,14 +899,14 @@ mod fallback_tests {
                     assert!(!host.callbacks.as_ref().unwrap().invocation.cancelled());
                     assert!(GetPropW(view, MENU_CLOSED).is_null());
                     let folder: IFolderView2 = host.view.as_ref().unwrap().cast().unwrap();
-                    let selected: IShellItemArray = folder.Items(SVGIO_SELECTION as u32).unwrap();
+                    let selected: IShellItemArray = folder.Items(SVGIO_SELECTION).unwrap();
                     assert_eq!(selected.GetCount().unwrap(), 1);
                     assert!(selection::contains_all(&selected, &next.items).unwrap());
                 }
                 std::fs::remove_file(other_path).unwrap();
                 let callbacks = host.callbacks.as_ref().unwrap();
                 assert!(callbacks.presenter.is_none());
-                let menu: IContextMenu = callbacks.view.GetItemObject(SVGIO_SELECTION as u32).unwrap();
+                let menu: IContextMenu = callbacks.view.GetItemObject(SVGIO_SELECTION).unwrap();
                 let menu = commands::wrap(menu, callbacks.first.clone());
                 // Exercise the real Shell menu's site contract through the
                 // rename wrapper, as CDefView does before compact enumeration.

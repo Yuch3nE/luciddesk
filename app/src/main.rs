@@ -62,7 +62,7 @@ fn run() -> Result<(), String> {
             "Yuchen95.LucidDesk"
         ))
     }
-    .ok().map_err(|error| format!("failed to set application identity: {error}"))?;
+    .map_err(|error| format!("failed to set application identity: {error}"))?;
     if arguments == [OsString::from("--monitor-child")] {
         return pane::run_monitor_child();
     }

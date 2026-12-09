@@ -4,7 +4,7 @@
     clippy::cast_possible_truncation,
     clippy::cast_sign_loss
 )]
-use windows_canvas::{ColorF, Ellipse, Rect, RoundedRect, Vector2};
+use windows::canvas::{ColorF, Ellipse, Rect, RoundedRect, Vector2};
 
 use super::native_graphics::canvas_result;
 use super::{GroupModel, assets, canvas, layout::HEADER};
@@ -13,10 +13,10 @@ use luciddesk_window::controls::motion::Highlights;
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Weak};
 
-use windows_canvas::ID2D1DeviceContext;
+use windows::Win32::Graphics::Direct2D::ID2D1DeviceContext;
 
 use windows::core::Result;
-type ImageBitmap = (Weak<assets::Pixels>, windows_canvas::Bitmap, (u32, u32));
+type ImageBitmap = (Weak<assets::Pixels>, windows::canvas::Bitmap, (u32, u32));
 const IMAGE_UPLOADS_PER_FRAME: usize = 8;
 
 #[derive(PartialEq)]
@@ -45,8 +45,8 @@ fn draw_placeholder(
     target: &canvas::DrawPass<'_>,
     slot: Rect,
     folder: bool,
-    fill: &windows_canvas::Brush,
-    edge: &windows_canvas::Brush,
+    fill: &windows::canvas::Brush,
+    edge: &windows::canvas::Brush,
 ) {
     let size = slot.right - slot.left;
     let x = slot.left;
@@ -85,7 +85,7 @@ struct TitleLayout {
     natural_width: f32,
     width_pixels: f32,
     scale: f32,
-    layout: windows_canvas::TextLayout,
+    layout: windows::canvas::TextLayout,
     prepared: Option<(canvas::ColorLayout, f32)>,
 }
 
@@ -96,22 +96,22 @@ pub struct Renderer {
     font_revision: u64,
     language: &'static str,
     #[cfg(test)]
-    offscreen_device: Option<windows_canvas::GpuDevice>,
-    labels: windows_canvas::TextFormat,
-    title: windows_canvas::TextFormat,
-    regular_label: windows_canvas::TextFormat,
+    offscreen_device: Option<windows::canvas::GpuDevice>,
+    labels: windows::canvas::TextFormat,
+    title: windows::canvas::TextFormat,
+    regular_label: windows::canvas::TextFormat,
     title_layout: Option<TitleLayout>,
     pub(super) marquee: Option<luciddesk_core::RectDip>,
-    details: windows_canvas::TextFormat,
-    tab_title: windows_canvas::TextFormat,
-    tab_title_active: windows_canvas::TextFormat,
+    details: windows::canvas::TextFormat,
+    tab_title: windows::canvas::TextFormat,
+    tab_title_active: windows::canvas::TextFormat,
     column_label_widths: [f32; 4],
-    sort_icons: windows_canvas::TextFormat,
-    menu_shortcut: windows_canvas::TextFormat,
-    icons: windows_canvas::TextFormat,
-    folder_title_emoji: std::cell::OnceCell<Option<windows_canvas::TextFormat>>,
-    navigation_icons: windows_canvas::TextFormat,
-    empty_icon: windows_canvas::TextFormat,
+    sort_icons: windows::canvas::TextFormat,
+    menu_shortcut: windows::canvas::TextFormat,
+    icons: windows::canvas::TextFormat,
+    folder_title_emoji: std::cell::OnceCell<Option<windows::canvas::TextFormat>>,
+    navigation_icons: windows::canvas::TextFormat,
+    empty_icon: windows::canvas::TextFormat,
     target: Option<(u32, u32, Option<canvas::Offscreen>, ID2D1DeviceContext)>,
     brushes: std::cell::RefCell<canvas::Brushes<13>>,
     images: HashMap<usize, ImageBitmap>,
@@ -146,7 +146,7 @@ impl Renderer {
             .fold(216.0_f32, |width, row| {
                 let trailing = row.trailing_width();
                 let measured =
-                    windows_canvas::TextLayout::new(&row.label, &self.regular_label, 4096.0, 64.0)
+                    windows::canvas::TextLayout::new(&row.label, &self.regular_label, 4096.0, 64.0)
                         .map(|layout| layout.metrics().width_including_trailing_whitespace)
                         .unwrap_or(166.0);
                 width.max((measured + horizontal_padding + trailing).ceil())
@@ -328,7 +328,7 @@ impl Renderer {
         })
     }
     pub fn new() -> Result<Self> {
-        use windows_canvas::{FontWeight, ParagraphAlignment, TextAlignment, TextFormat, WordWrapping};
+        use windows::canvas::{FontWeight, ParagraphAlignment, TextAlignment, TextFormat, WordWrapping};
         let (family, size) = assets::font();
         let labels = canvas_result(TextFormat::new(&family, size))?
             .with_alignment(TextAlignment::Center)
@@ -359,7 +359,7 @@ impl Renderer {
         canvas::ellipsis(&tab_title_active)?;
         let mut column_label_widths = [0.0; 4];
         for (index, column) in super::columns::ORDER.into_iter().enumerate() {
-            column_label_widths[index] = canvas_result(windows_canvas::TextLayout::new(
+            column_label_widths[index] = canvas_result(windows::canvas::TextLayout::new(
                 super::columns::label(column),
                 &details,
                 256.0,
@@ -399,7 +399,7 @@ impl Renderer {
                 .with_word_wrapping(WordWrapping::NoWrap),
             menu_shortcut,
             icons: canvas_result(TextFormat::new(super::fonts::icon_family(), 12.0))?
-                .with_alignment(windows_canvas::TextAlignment::Center)
+                .with_alignment(windows::canvas::TextAlignment::Center)
                 .with_paragraph_alignment(ParagraphAlignment::Center)
                 .with_word_wrapping(WordWrapping::NoWrap),
             folder_title_emoji: std::cell::OnceCell::new(),
@@ -585,13 +585,13 @@ impl Renderer {
         available: f32,
         scale: f32,
         bold: bool,
-    ) -> Result<windows_canvas::TextLayout> {
+    ) -> Result<windows::canvas::TextLayout> {
         if self
             .title_layout
             .as_ref()
             .is_none_or(|cached| cached.text != text || cached.bold != bold)
         {
-            let layout = canvas_result(windows_canvas::TextLayout::new(
+            let layout = canvas_result(windows::canvas::TextLayout::new(
                 text,
                 if bold { &self.title } else { &self.regular_label },
                 1_000_000.0,
@@ -853,10 +853,10 @@ impl Renderer {
                             let colored = super::interface_flags::FOLDER_TITLE_ICON_COLOR.get()
                                 && self.folder_title_emoji
                                     .get_or_init(|| {
-                                        let format = windows_canvas::TextFormat::new("Segoe UI Emoji", 14.0).ok()?;
-                                        Some(format.with_alignment(windows_canvas::TextAlignment::Center)
-                                            .with_paragraph_alignment(windows_canvas::ParagraphAlignment::Center)
-                                            .with_word_wrapping(windows_canvas::WordWrapping::NoWrap))
+                                        let format = windows::canvas::TextFormat::new("Segoe UI Emoji", 14.0).ok()?;
+                                        Some(format.with_alignment(windows::canvas::TextAlignment::Center)
+                                            .with_paragraph_alignment(windows::canvas::ParagraphAlignment::Center)
+                                            .with_word_wrapping(windows::canvas::WordWrapping::NoWrap))
                                     })
                                     .as_ref()
                                     .is_some_and(|format| {

@@ -39,7 +39,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             run_in_process(list)?;
             return Ok(());
         }
-        println!("shell_count={}", folder.ItemCount(SVGIO_ALLVIEW as u32)?);
+        println!("shell_count={}", folder.ItemCount(SVGIO_ALLVIEW)?);
         println!(
             "list_count={}",
             windows_sys::Win32::UI::WindowsAndMessaging::SendMessageW(

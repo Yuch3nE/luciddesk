@@ -354,6 +354,7 @@ where
     let prepared = Rc::new(std::cell::Cell::new(false));
     let show_prepared = Rc::clone(&prepared);
     let window = Window::new(&window_title)
+        .quit_on_close(false)
         .size(bounds.width as i32, bounds.height as i32)
         .style(WS_POPUP | WS_THICKFRAME | WS_SYSMENU)
         .ex_style(WS_EX_NOREDIRECTIONBITMAP | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE)

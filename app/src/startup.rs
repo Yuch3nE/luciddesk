@@ -328,7 +328,7 @@ struct WinRtApartment;
 
 impl WinRtApartment {
     fn initialize(kind: RO_INIT_TYPE) -> windows::core::Result<Self> {
-        unsafe { RoInitialize(kind) }.ok()?;
+        unsafe { RoInitialize(kind) }?;
         Ok(Self)
     }
 }

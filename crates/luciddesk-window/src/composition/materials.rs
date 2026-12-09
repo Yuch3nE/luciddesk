@@ -1,7 +1,7 @@
 //! Shared GPU luminosity/tint graph following the public WinUI 2.8 material recipes.
 //! https://github.com/microsoft/microsoft-ui-xaml/blob/v2.8.0/dev/Materials/Backdrop/SystemBackdropBrushFactory.cpp
 //! https://github.com/microsoft/microsoft-ui-xaml/blob/v2.8.0/dev/Materials/Acrylic/AcrylicBrush.cpp
-use std::cell::RefCell;
+use std::sync::{Mutex, PoisonError};
 use windows::{
     Foundation::{IPropertyValue, PropertyValue},
     Graphics::Effects::{
@@ -28,23 +28,23 @@ use windows::{
             IGraphicsEffectD2D1Interop_Impl,
         },
     },
-    core::{GUID, HSTRING, Interface, PCWSTR, Result, implement},
+    core::{AgileReference, GUID, HSTRING, Interface, PCWSTR, Result, implement},
 };
 
 #[implement(IGraphicsEffect, IGraphicsEffectSource, IGraphicsEffectD2D1Interop)]
 struct Effect {
-    name: RefCell<HSTRING>,
+    name: Mutex<HSTRING>,
     id: GUID,
-    properties: Vec<IPropertyValue>,
-    sources: Vec<IGraphicsEffectSource>,
+    properties: Vec<AgileReference<IPropertyValue>>,
+    sources: Vec<AgileReference<IGraphicsEffectSource>>,
 }
 impl IGraphicsEffectSource_Impl for Effect_Impl {}
 impl IGraphicsEffect_Impl for Effect_Impl {
     fn Name(&self) -> Result<HSTRING> {
-        Ok(self.name.borrow().clone())
+        Ok(self.name.lock().unwrap_or_else(PoisonError::into_inner).clone())
     }
     fn SetName(&self, name: &HSTRING) -> Result<()> {
-        *self.name.borrow_mut() = name.clone();
+        *self.name.lock().unwrap_or_else(PoisonError::into_inner) = name.clone();
         Ok(())
     }
 }
@@ -78,15 +78,15 @@ impl IGraphicsEffectD2D1Interop_Impl for Effect_Impl {
     fn GetProperty(&self, index: u32) -> Result<IPropertyValue> {
         self.properties
             .get(index as usize)
-            .cloned()
-            .ok_or_else(|| E_INVALIDARG.into())
+            .ok_or(E_INVALIDARG)?
+            .resolve()
     }
 
     fn GetSource(&self, index: u32) -> Result<IGraphicsEffectSource> {
         self.sources
             .get(index as usize)
-            .cloned()
-            .ok_or_else(|| E_INVALIDARG.into())
+            .ok_or(E_INVALIDARG)?
+            .resolve()
     }
     fn GetSourceCount(&self) -> Result<u32> {
         Ok(self.sources.len() as u32)
@@ -98,14 +98,14 @@ pub fn graph(
     id: GUID,
     properties: Vec<IPropertyValue>,
     sources: Vec<IGraphicsEffectSource>,
-) -> IGraphicsEffect {
-    Effect {
-        name: RefCell::new(name),
+) -> Result<IGraphicsEffect> {
+    Ok(Effect {
+        name: Mutex::new(name),
         id,
-        properties,
-        sources,
+        properties: properties.iter().map(AgileReference::new).collect::<Result<_>>()?,
+        sources: sources.iter().map(AgileReference::new).collect::<Result<_>>()?,
     }
-    .into()
+    .into())
 }
 
 fn blend(
@@ -113,27 +113,25 @@ fn blend(
     background: IGraphicsEffectSource,
     foreground: IGraphicsEffectSource,
 ) -> Result<IGraphicsEffect> {
-    Ok(Effect {
-        name: RefCell::default(),
-        id: CLSID_D2D1Blend,
-        properties: vec![PropertyValue::CreateUInt32(mode)?.cast()?],
-        sources: vec![background, foreground],
-    }
-    .into())
+    graph(
+        HSTRING::new(),
+        CLSID_D2D1Blend,
+        vec![PropertyValue::CreateUInt32(mode)?.cast()?],
+        vec![background, foreground],
+    )
 }
 pub fn mask(
     source: IGraphicsEffectSource,
     alpha_mask: IGraphicsEffectSource,
 ) -> Result<IGraphicsEffect> {
-    Ok(Effect {
-        name: RefCell::default(),
-        id: CLSID_D2D1Composite,
-        properties: vec![
-            PropertyValue::CreateUInt32(D2D1_COMPOSITE_MODE_DESTINATION_IN as u32)?.cast()?,
+    graph(
+        HSTRING::new(),
+        CLSID_D2D1Composite,
+        vec![
+            PropertyValue::CreateUInt32(D2D1_COMPOSITE_MODE_DESTINATION_IN.0 as u32)?.cast()?,
         ],
-        sources: vec![source, alpha_mask],
-    }
-    .into())
+        vec![source, alpha_mask],
+    )
 }
 
 fn material_graph() -> Result<IGraphicsEffect> {
@@ -143,12 +141,12 @@ fn material_graph() -> Result<IGraphicsEffect> {
     // Preserve the native modes used by WinUI: its implementation explicitly
     // notes that the Color/Luminosity mode names are swapped in this pipeline.
     let luminosity = blend(
-        D2D1_BLEND_MODE_COLOR as u32,
+        D2D1_BLEND_MODE_COLOR.0 as u32,
         source("Backdrop")?,
         source("Luminosity")?,
     )?;
     blend(
-        D2D1_BLEND_MODE_LUMINOSITY as u32,
+        D2D1_BLEND_MODE_LUMINOSITY.0 as u32,
         luminosity.cast()?,
         source("Tint")?,
     )
@@ -279,7 +277,7 @@ mod tests {
                 .cast()
                 .unwrap();
         let graph = blend(
-            D2D1_BLEND_MODE_COLOR as u32,
+            D2D1_BLEND_MODE_COLOR.0 as u32,
             background.clone(),
             foreground.clone(),
         )

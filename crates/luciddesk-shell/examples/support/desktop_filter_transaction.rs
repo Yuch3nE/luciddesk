@@ -24,7 +24,7 @@ fn snapshot(folder: &IFolderView2) -> Result<Vec<Row>> {
     unsafe {
         let mut rows = Vec::new();
         let focused = folder.GetFocusedItem().unwrap_or(-1);
-        for index in 0..folder.ItemCount(SVGIO_ALLVIEW as u32)? {
+        for index in 0..folder.ItemCount(SVGIO_ALLVIEW)? {
             let mut row = Row {
                 pidl: folder.Item(index)?,
                 position: POINT::default(),

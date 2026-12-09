@@ -145,10 +145,10 @@ pub fn peek_desktop_item_with_check(
         };
         folder.SelectItem(
             index,
-            (SVSI_SELECT | SVSI_FOCUSED | SVSI_DESELECTOTHERS) as u32,
-        ).ok()?;
+            (SVSI_SELECT.0 | SVSI_FOCUSED.0 | SVSI_DESELECTOTHERS.0).cast_unsigned(),
+        )?;
         // Refuse to wake Peek with a stale/different desktop selection.
-        let selected: windows::Win32::UI::Shell::IShellItemArray = folder.Items(SVGIO_SELECTION as u32)?;
+        let selected: windows::Win32::UI::Shell::IShellItemArray = folder.Items(SVGIO_SELECTION)?;
         if selected.GetCount()? != 1 || !selection::matches(&selected.GetItemAt(0)?, &item)? {
             return Err(PeekError::SelectionMismatch);
         }
@@ -159,7 +159,7 @@ pub fn peek_desktop_item_with_check(
         {
             return Err(PeekError::ForegroundUnavailable);
         }
-        view.UIActivate(SVUIA_ACTIVATE_FOCUS as u32).ok()?;
+        view.UIActivate(SVUIA_ACTIVATE_FOCUS.0 as u32)?;
         before_signal()?;
         if SetEvent(signal.0) == 0 {
             return Err(crate::error::com_context(Error::from_thread(), "Signal PowerToys Peek").into());

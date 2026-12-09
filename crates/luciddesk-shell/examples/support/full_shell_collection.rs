@@ -25,14 +25,14 @@ pub fn open_results(browser: &IShellBrowser, fixture: &Path) -> Result<IShellVie
         use windows_sys::Win32::UI::WindowsAndMessaging::*;
         let hwnd = CreateWindowExW(0, windows_sys::w!("STATIC"), windows_sys::w!("Results identity seed"), WS_POPUP,0,0,100,100,std::ptr::null_mut(),std::ptr::null_mut(),std::ptr::null_mut(),std::ptr::null());
         let seed:IExplorerBrowser = CoCreateInstance(&ExplorerBrowser,None,CLSCTX_INPROC_SERVER)?;
-        seed.Initialize(windows::Win32::Foundation::HWND(hwnd),&windows::Win32::Foundation::RECT{left:0,top:0,right:100,bottom:100},None).ok()?;
-        seed.FillFromObject(None::<&windows::core::IUnknown>,EBF_NODROPTARGET).ok()?;
+        seed.Initialize(windows::Win32::Foundation::HWND(hwnd),&windows::Win32::Foundation::RECT{left:0,top:0,right:100,bottom:100},None)?;
+        seed.FillFromObject(None::<&windows::core::IUnknown>,EBF_NODROPTARGET)?;
         let source:IFolderView2=seed.GetCurrentView()?;
         let persist:IPersistFolder2=source.GetFolder()?;
         let pidl=persist.GetCurFolder()?;
         let result=browser.BrowseObject(pidl,SBSP_SAMEBROWSER|SBSP_ABSOLUTE);
         CoTaskMemFree(Some(pidl.cast()));
-        result.ok()?;
+        result?;
         println!("results_navigation_requested=true");
         let deadline=Instant::now()+Duration::from_secs(12);
         let (view,folder,results)=loop {
@@ -44,21 +44,21 @@ pub fn open_results(browser: &IShellBrowser, fixture: &Path) -> Result<IShellVie
             if Instant::now()>=deadline {return Err("Full Explorer cannot expose writable results collection".into());}
             pump();std::thread::sleep(Duration::from_millis(50));
         };
-        seed.Destroy().ok()?;DestroyWindow(hwnd);
+        seed.Destroy()?;DestroyWindow(hwnd);
         println!("results_interface=true");
         for (subfolder,name) in [("Source A","Pane alpha.txt"),("Source B","Pane beta.txt")] {
             let parent=fixture.join(subfolder);std::fs::create_dir_all(&parent)?;
             let path=parent.join(name);std::fs::write(&path,b"Disposable writable Shell collection.\r\n")?;
             let item:IShellItem=SHCreateItemFromParsingName(&HSTRING::from(path.to_string_lossy().as_ref()),None)?;
-            results.AddItem(&item).ok()?;
+            results.AddItem(&item)?;
             println!("results_add={}",path.display());
         }
         let deadline=Instant::now()+Duration::from_secs(8);
-        while folder.ItemCount(SVGIO_ALLVIEW as u32)?!=2 {
+        while folder.ItemCount(SVGIO_ALLVIEW)?!=2 {
             if Instant::now()>=deadline {return Err("Results collection did not populate".into());}
             pump();std::thread::sleep(Duration::from_millis(50));
         }
-        folder.SetViewModeAndIconSize(FVM_ICON,48).ok()?;
+        folder.SetViewModeAndIconSize(FVM_ICON,48)?;
         println!("results_ready=true count=2");
         Ok(view)
     }
@@ -87,21 +87,21 @@ pub fn open(browser: &IShellBrowser, fixture: &Path) -> Result<IShellView, Box<d
         let scope = scope?;
         let condition: ICondition = conditions.CreateCompoundFromArray(CT_OR_CONDITION, &leaves, CONDITION_CREATION_DEFAULT)?;
         let factory: ISearchFolderItemFactory = CoCreateInstance(&SearchFolderItemFactory, None, CLSCTX_INPROC_SERVER)?;
-        factory.SetDisplayName(windows::core::w!("LucidDesk collection probe")).ok()?;
-        factory.SetScope(&scope).ok()?;
-        factory.SetCondition(&condition).ok()?;
-        factory.SetFolderLogicalViewMode(FLVM_ICONS).ok()?;
-        factory.SetIconSize(48).ok()?;
+        factory.SetDisplayName(windows::core::w!("LucidDesk collection probe"))?;
+        factory.SetScope(&scope)?;
+        factory.SetCondition(&condition)?;
+        factory.SetFolderLogicalViewMode(FLVM_ICONS)?;
+        factory.SetIconSize(48)?;
         let pidl = factory.GetIDList()?;
         let result = browser.BrowseObject(pidl, SBSP_SAMEBROWSER | SBSP_ABSOLUTE);
         CoTaskMemFree(Some(pidl.cast()));
-        result.ok()?;
+        result?;
         println!("collection_navigation_requested=true");
         let deadline = Instant::now() + Duration::from_secs(12);
         let (view, folder) = loop {
             if let Ok(view) = browser.QueryActiveShellView() {
                 if let Ok(folder) = view.cast::<IFolderView2>() {
-                    if folder.ItemCount(SVGIO_ALLVIEW as u32).unwrap_or(-1) == 2 {
+                    if folder.ItemCount(SVGIO_ALLVIEW).unwrap_or(-1) == 2 {
                         break (view, folder);
                     }
                 }
@@ -111,7 +111,7 @@ pub fn open(browser: &IShellBrowser, fixture: &Path) -> Result<IShellView, Box<d
             std::thread::sleep(Duration::from_millis(50));
         };
         println!("collection_results_interface={:?}", folder.GetFolder::<IResultsFolder>().map(|_| ()));
-        folder.SetViewModeAndIconSize(FVM_ICON, 48).ok()?;
+        folder.SetViewModeAndIconSize(FVM_ICON, 48)?;
         println!("collection_ready=true count=2 source_directories=2");
         Ok(view)
     }

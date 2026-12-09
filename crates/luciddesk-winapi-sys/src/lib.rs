@@ -5,7 +5,24 @@ mod bindings;
 pub use bindings::Windows::*;
 
 pub mod core {
-    pub use crate::bindings::{GUID, PCWSTR};
+    pub use crate::w;
+
+    pub type BOOL = i32;
+    pub type HRESULT = i32;
+    pub type NTSTATUS = i32;
+    pub type PCSTR = *const u8;
+    pub type PCWSTR = *const u16;
+    pub type PSTR = *mut u8;
+    pub type PWSTR = *mut u16;
+
+    #[repr(C)]
+    #[derive(Clone, Copy, Default)]
+    pub struct GUID {
+        pub data1: u32,
+        pub data2: u16,
+        pub data3: u16,
+        pub data4: [u8; 8],
+    }
 }
 
 #[doc(hidden)]
@@ -25,7 +42,7 @@ macro_rules! s {
     };
 }
 
-impl bindings::GUID {
+impl core::GUID {
     pub const fn from_u128(uuid: u128) -> Self {
         Self {
             data1: (uuid >> 96) as u32,

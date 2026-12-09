@@ -1,7 +1,7 @@
 //! Borrow a host draw pass; the host owns BeginDraw/EndDraw and the composition surface.
 use windows::Win32::Graphics::{Direct2D::Common::D2D_RECT_F, Direct2D::*, DirectWrite::*};
 use windows::core::{Interface, Result};
-use windows_canvas as c;
+use windows::canvas as c;
 
 pub fn canvas_result<T>(r: windows::core::Result<T>) -> Result<T> {
     r.map_err(|e| windows::core::Error::from_hresult(windows::core::HRESULT(e.code().0)))
@@ -18,7 +18,7 @@ pub fn ellipsis(format: &c::TextFormat) -> Result<()> {
                 ..Default::default()
             },
             &sign,
-        ).ok()
+        )
     }
 }
 /// Renderer-local, bounded solid colors and cached stroke styles; no resources cross the plugin boundary.
@@ -50,9 +50,9 @@ impl Brushes {
         Ok(brush)
     }
     pub fn round_stroke(&mut self, target: &DrawPass<'_>) -> Result<ID2D1StrokeStyle> {
-        const D2D1_CAP_STYLE_ROUND: D2D1_CAP_STYLE = 2;
-        const D2D1_LINE_JOIN_ROUND: D2D1_LINE_JOIN = 2;
-        const D2D1_DASH_STYLE_SOLID: D2D1_DASH_STYLE = 0;
+        const D2D1_CAP_STYLE_ROUND: D2D1_CAP_STYLE = D2D1_CAP_STYLE(2);
+        const D2D1_LINE_JOIN_ROUND: D2D1_LINE_JOIN = D2D1_LINE_JOIN(2);
+        const D2D1_DASH_STYLE_SOLID: D2D1_DASH_STYLE = D2D1_DASH_STYLE(0);
         self.sync_context(target);
         if let Some(style) = &self.round_stroke {
             return Ok(style.clone());
@@ -71,9 +71,9 @@ impl Brushes {
         Ok(style)
     }
     pub fn dashed_stroke(&mut self, target: &DrawPass<'_>) -> Result<ID2D1StrokeStyle> {
-        const D2D1_CAP_STYLE_FLAT: D2D1_CAP_STYLE = 0;
-        const D2D1_LINE_JOIN_MITER: D2D1_LINE_JOIN = 0;
-        const D2D1_DASH_STYLE_CUSTOM: D2D1_DASH_STYLE = 5;
+        const D2D1_CAP_STYLE_FLAT: D2D1_CAP_STYLE = D2D1_CAP_STYLE(0);
+        const D2D1_LINE_JOIN_MITER: D2D1_LINE_JOIN = D2D1_LINE_JOIN(0);
+        const D2D1_DASH_STYLE_CUSTOM: D2D1_DASH_STYLE = D2D1_DASH_STYLE(5);
         self.sync_context(target);
         if let Some(style) = &self.dashed_stroke {
             return Ok(style.clone());
@@ -112,9 +112,7 @@ mod tests {
         let red = c::ColorF::new(1.0, 0.0, 0.0, 1.0);
         let mut saved = None;
         first.draw(|session| {
-            let ptr = session.raw().as_raw();
-            let native = unsafe { ID2D1DeviceContext::from_raw_borrowed(&ptr).unwrap() };
-            let target = DrawPass::new(session.raw(), native);
+            let target = DrawPass::new(session.as_interface());
             let brush = cache.get(&target, red)?;
             assert!(std::rc::Rc::ptr_eq(&brush, &cache.get(&target, red)?));
             let blue = cache.get(&target, c::ColorF::new(0.0, 0.0, 1.0, 1.0))?;
@@ -139,9 +137,7 @@ mod tests {
             assert!(row[8..].chunks_exact(4).all(|p| p == [255, 0, 0, 255]));
         }
         second.draw(|session| {
-            let ptr = session.raw().as_raw();
-            let native = unsafe { ID2D1DeviceContext::from_raw_borrowed(&ptr).unwrap() };
-            let target = DrawPass::new(session.raw(), native);
+            let target = DrawPass::new(session.as_interface());
             let brush = cache.get(&target, red)?;
             assert!(!std::rc::Rc::ptr_eq(saved.as_ref().unwrap(), &brush));
             assert_eq!(cache.colors.len(), 1);
@@ -178,9 +174,9 @@ pub struct DrawPass<'a> {
     clips: std::cell::Cell<usize>,
 }
 impl<'a> DrawPass<'a> {
-    pub fn new(context: &'a c::ID2D1DeviceContext, native: &'a ID2D1DeviceContext) -> Self {
+    pub fn new(native: &'a ID2D1DeviceContext) -> Self {
         Self {
-            session: c::DrawingSession::from_borrowed_context(context, c::Matrix3x2::identity()),
+            session: c::DrawingSession::from_borrowed_context(native, c::Matrix3x2::identity()),
             native,
             clips: std::cell::Cell::new(0),
         }
@@ -191,8 +187,8 @@ impl<'a> DrawPass<'a> {
         end: c::Vector2,
         stops: &[(f32, c::ColorF)],
     ) -> Result<ID2D1LinearGradientBrush> {
-        const D2D1_GAMMA_2_2: D2D1_GAMMA = 0;
-        const D2D1_EXTEND_MODE_CLAMP: D2D1_EXTEND_MODE = 0;
+        const D2D1_GAMMA_2_2: D2D1_GAMMA = D2D1_GAMMA(0);
+        const D2D1_EXTEND_MODE_CLAMP: D2D1_EXTEND_MODE = D2D1_EXTEND_MODE(0);
         let native_stops: Vec<Common::D2D1_GRADIENT_STOP> = stops
             .iter()
             .map(|&(position, color)| Common::D2D1_GRADIENT_STOP {
@@ -213,11 +209,11 @@ impl<'a> DrawPass<'a> {
                 D2D1_EXTEND_MODE_CLAMP,
             )?;
             let props = D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES {
-                startPoint: Common::D2D_POINT_2F {
+                startPoint: c::Vector2 {
                     x: start.x,
                     y: start.y,
                 },
-                endPoint: Common::D2D_POINT_2F { x: end.x, y: end.y },
+                endPoint: c::Vector2 { x: end.x, y: end.y },
             };
             self.native
                 .CreateLinearGradientBrush(&props, None, &collection)
@@ -284,8 +280,8 @@ impl<'a> DrawPass<'a> {
             let ptr = brush.as_raw_brush().as_raw();
             let native_brush = ID2D1Brush::from_raw_borrowed(&ptr).unwrap();
             self.native.DrawLine(
-                Common::D2D_POINT_2F { x: p0.x, y: p0.y },
-                Common::D2D_POINT_2F { x: p1.x, y: p1.y },
+                c::Vector2 { x: p0.x, y: p0.y },
+                c::Vector2 { x: p1.x, y: p1.y },
                 native_brush,
                 width,
                 style,
@@ -313,29 +309,29 @@ impl<'a> DrawPass<'a> {
             let geometry = self.native.GetFactory()?.CreatePathGeometry()?;
             let sink = geometry.Open()?;
             sink.BeginFigure(
-                Common::D2D_POINT_2F {
+                c::Vector2 {
                     x: points[0].x,
                     y: baseline,
                 },
                 Common::D2D1_FIGURE_BEGIN_FILLED,
             );
-            sink.AddLine(Common::D2D_POINT_2F {
+            sink.AddLine(c::Vector2 {
                 x: points[0].x,
                 y: points[0].y,
             });
             for [c1, c2, p3] in beziers {
                 sink.AddBezier(&Common::D2D1_BEZIER_SEGMENT {
-                    point1: Common::D2D_POINT_2F { x: c1.x, y: c1.y },
-                    point2: Common::D2D_POINT_2F { x: c2.x, y: c2.y },
-                    point3: Common::D2D_POINT_2F { x: p3.x, y: p3.y },
+                    point1: c::Vector2 { x: c1.x, y: c1.y },
+                    point2: c::Vector2 { x: c2.x, y: c2.y },
+                    point3: c::Vector2 { x: p3.x, y: p3.y },
                 });
             }
-            sink.AddLine(Common::D2D_POINT_2F {
+            sink.AddLine(c::Vector2 {
                 x: points.last().unwrap().x,
                 y: baseline,
             });
             sink.EndFigure(Common::D2D1_FIGURE_END_CLOSED);
-            sink.Close().ok()?;
+            sink.Close()?;
             self.native.FillGeometry(&geometry, &brush, None);
         }
         Ok(())
@@ -357,7 +353,7 @@ impl<'a> DrawPass<'a> {
             let geometry = self.native.GetFactory()?.CreatePathGeometry()?;
             let sink = geometry.Open()?;
             sink.BeginFigure(
-                Common::D2D_POINT_2F {
+                c::Vector2 {
                     x: points[0].x,
                     y: points[0].y,
                 },
@@ -365,13 +361,13 @@ impl<'a> DrawPass<'a> {
             );
             for [c1, c2, p3] in beziers {
                 sink.AddBezier(&Common::D2D1_BEZIER_SEGMENT {
-                    point1: Common::D2D_POINT_2F { x: c1.x, y: c1.y },
-                    point2: Common::D2D_POINT_2F { x: c2.x, y: c2.y },
-                    point3: Common::D2D_POINT_2F { x: p3.x, y: p3.y },
+                    point1: c::Vector2 { x: c1.x, y: c1.y },
+                    point2: c::Vector2 { x: c2.x, y: c2.y },
+                    point3: c::Vector2 { x: p3.x, y: p3.y },
                 });
             }
             sink.EndFigure(Common::D2D1_FIGURE_END_OPEN);
-            sink.Close().ok()?;
+            sink.Close()?;
             let ptr = brush.as_raw_brush().as_raw();
             let native_brush = ID2D1Brush::from_raw_borrowed(&ptr).unwrap();
             self.native
@@ -402,14 +398,14 @@ impl<'a> DrawPass<'a> {
             let geometry = self.native.GetFactory()?.CreatePathGeometry()?;
             let sink = geometry.Open()?;
             sink.BeginFigure(
-                Common::D2D_POINT_2F {
+                c::Vector2 {
                     x: center.x,
                     y: center.y - radius,
                 },
                 Common::D2D1_FIGURE_BEGIN_HOLLOW,
             );
             sink.AddArc(&D2D1_ARC_SEGMENT {
-                point: Common::D2D_POINT_2F {
+                point: c::Vector2 {
                     x: center.x + radius * angle.sin(),
                     y: center.y - radius * angle.cos(),
                 },
@@ -426,7 +422,7 @@ impl<'a> DrawPass<'a> {
                 },
             });
             sink.EndFigure(Common::D2D1_FIGURE_END_OPEN);
-            sink.Close().ok()?;
+            sink.Close()?;
             let ptr = brush.as_raw_brush().as_raw();
             let native_brush = ID2D1Brush::from_raw_borrowed(&ptr).unwrap();
             self.native
@@ -463,7 +459,7 @@ impl<'a> DrawPass<'a> {
         brush: &c::Brush,
     ) {
         self.push_clip(rect);
-        self.session.draw_text(text, format, rect, brush);
+        c::draw_text(&self.session, text, format, rect, brush);
         self.pop_clip();
     }
 }

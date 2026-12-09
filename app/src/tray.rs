@@ -54,6 +54,7 @@ impl Tray {
         }
         let mut pending = None;
         let window = Window::new("LucidDesk Tray")
+            .quit_on_close(false)
             .size(1, 1)
             .style(WS_POPUP)
             .ex_style(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE)

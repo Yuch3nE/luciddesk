@@ -72,33 +72,33 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 bottom: 300,
             },
             Some(&FOLDERSETTINGS {
-                ViewMode: FVM_ICON as u32,
-                fFlags: FWF_AUTOARRANGE as u32,
+                ViewMode: FVM_ICON.0 as u32,
+                fFlags: FWF_AUTOARRANGE.0 as u32,
             }),
-        ).ok()?;
+        )?;
         println!("browser_initialized=true");
-        browser.0.SetOptions(EBO_NAVIGATEONCE | EBO_NOTRAVELLOG).ok()?;
+        browser.0.SetOptions(EBO_NAVIGATEONCE | EBO_NOTRAVELLOG)?;
         browser
             .0
-            .FillFromObject(None::<&IUnknown>, EBF_NODROPTARGET).ok()?;
+            .FillFromObject(None::<&IUnknown>, EBF_NODROPTARGET)?;
         println!("results_folder_created=true");
         let view: IFolderView2 = browser.0.GetCurrentView()?;
         let results: IResultsFolder = view.GetFolder()?;
         for name in &names {
             let text: Vec<_> = name.encode_utf16().chain(Some(0)).collect();
             let item: IShellItem = SHCreateItemFromParsingName(PCWSTR(text.as_ptr()), None)?;
-            results.AddItem(&item).ok()?;
+            results.AddItem(&item)?;
         }
         pump_results_notifications();
-        let count = view.ItemCount(SVGIO_ALLVIEW as u32)?;
+        let count = view.ItemCount(SVGIO_ALLVIEW)?;
         println!("results_count={count}, requested={}", names.len());
         if usize::try_from(count)? != names.len() {
             return Err("Results count mismatch".into());
         }
         view.SelectItem(
             0,
-            (SVSI_SELECT | SVSI_FOCUSED | SVSI_DESELECTOTHERS).cast_unsigned(),
-        ).ok()?;
+            (SVSI_SELECT.0 | SVSI_FOCUSED.0 | SVSI_DESELECTOTHERS.0).cast_unsigned(),
+        )?;
         println!("selection_requested=true");
         let pidl = view.Item(0)?;
         let selection = view.GetSelectionState(pidl);
@@ -106,13 +106,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let selection = selection?;
         println!(
             "selected_count={}, selected_flags=0x{selection:x}",
-            view.ItemCount(SVGIO_SELECTION as u32)?
+            view.ItemCount(SVGIO_SELECTION)?
         );
-        if selection & SVSI_SELECT.cast_unsigned() == 0 {
+        if selection & SVSI_SELECT.0.cast_unsigned() == 0 {
             return Err("Selection did not stick".into());
         }
         let shell_view: IShellView = view.cast()?;
-        let menu: IContextMenu = shell_view.GetItemObject(SVGIO_SELECTION as u32)?;
+        let menu: IContextMenu = shell_view.GetItemObject(SVGIO_SELECTION)?;
         println!(
             "selection_IContextMenu_available={}",
             !menu.as_raw().is_null()

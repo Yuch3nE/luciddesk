@@ -1,5 +1,10 @@
-windows_core::link!("dcomp.dll" "system" fn DCompositionCreateDevice(dxgidevice : *mut core::ffi::c_void, iid : *const windows_core::GUID, dcompositiondevice : *mut *mut core::ffi::c_void) -> windows_core::HRESULT);
-pub type HWND = *mut core::ffi::c_void;
+windows_core::link!("dcomp.dll" "system" fn DCompositionCreateDevice(dxgidevice : *mut core::ffi::c_void, iid : *const IID, dcompositiondevice : *mut *mut core::ffi::c_void) -> windows_core::HRESULT);
+pub type HWND = *mut HWND__;
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct HWND__ {
+    pub unused: i32,
+}
 windows_core::imp::define_interface!(
     IDCompositionAnimation,
     IDCompositionAnimation_Vtbl,
@@ -16,7 +21,6 @@ pub struct IDCompositionAnimation_Vtbl {
     AddRepeat: usize,
     End: usize,
 }
-impl windows_core::RuntimeName for IDCompositionAnimation {}
 windows_core::imp::define_interface!(
     IDCompositionDevice,
     IDCompositionDevice_Vtbl,
@@ -42,7 +46,7 @@ impl IDCompositionDevice {
                 topmost.into(),
                 &mut result__,
             )
-            .and_then(|| windows_core::imp::Type::from_abi(result__))
+            .and_then(|| windows_core::imp::from_abi(result__))
         }
     }
     pub unsafe fn CreateVisual(&self) -> windows_core::Result<IDCompositionVisual> {
@@ -52,7 +56,7 @@ impl IDCompositionDevice {
                 windows_core::Interface::as_raw(self),
                 &mut result__,
             )
-            .and_then(|| windows_core::imp::Type::from_abi(result__))
+            .and_then(|| windows_core::imp::from_abi(result__))
         }
     }
     pub unsafe fn CreateEffectGroup(&self) -> windows_core::Result<IDCompositionEffectGroup> {
@@ -62,7 +66,7 @@ impl IDCompositionDevice {
                 windows_core::Interface::as_raw(self),
                 &mut result__,
             )
-            .and_then(|| windows_core::imp::Type::from_abi(result__))
+            .and_then(|| windows_core::imp::from_abi(result__))
         }
     }
 }
@@ -105,7 +109,6 @@ pub struct IDCompositionDevice_Vtbl {
     CreateAnimation: usize,
     CheckDeviceState: usize,
 }
-impl windows_core::RuntimeName for IDCompositionDevice {}
 windows_core::imp::define_interface!(
     IDCompositionEffect,
     IDCompositionEffect_Vtbl,
@@ -116,18 +119,6 @@ windows_core::imp::interface_hierarchy!(IDCompositionEffect, windows_core::IUnkn
 pub struct IDCompositionEffect_Vtbl {
     pub base__: windows_core::IUnknown_Vtbl,
 }
-pub trait IDCompositionEffect_Impl: windows_core::IUnknownImpl {}
-impl IDCompositionEffect_Vtbl {
-    pub const fn new<Identity: IDCompositionEffect_Impl, const OFFSET: isize>() -> Self {
-        Self {
-            base__: windows_core::IUnknown_Vtbl::new::<Identity, OFFSET>(),
-        }
-    }
-    pub fn matches(iid: &windows_core::GUID) -> bool {
-        iid == &<IDCompositionEffect as windows_core::Interface>::IID
-    }
-}
-impl windows_core::RuntimeName for IDCompositionEffect {}
 windows_core::imp::define_interface!(
     IDCompositionEffectGroup,
     IDCompositionEffectGroup_Vtbl,
@@ -176,7 +167,6 @@ pub struct IDCompositionEffectGroup_Vtbl {
         unsafe extern "system" fn(*mut core::ffi::c_void, f32) -> windows_core::HRESULT,
     SetTransform3D: usize,
 }
-impl windows_core::RuntimeName for IDCompositionEffectGroup {}
 windows_core::imp::define_interface!(
     IDCompositionTarget,
     IDCompositionTarget_Vtbl,
@@ -204,34 +194,6 @@ pub struct IDCompositionTarget_Vtbl {
         *mut core::ffi::c_void,
     ) -> windows_core::HRESULT,
 }
-pub trait IDCompositionTarget_Impl: windows_core::IUnknownImpl {
-    fn SetRoot(&self, visual: windows_core::Ref<IDCompositionVisual>) -> windows_core::Result<()>;
-}
-impl IDCompositionTarget_Vtbl {
-    pub const fn new<Identity: IDCompositionTarget_Impl, const OFFSET: isize>() -> Self {
-        unsafe extern "system" fn SetRoot<
-            Identity: IDCompositionTarget_Impl,
-            const OFFSET: isize,
-        >(
-            this: *mut core::ffi::c_void,
-            visual: *mut core::ffi::c_void,
-        ) -> windows_core::HRESULT {
-            unsafe {
-                let this: &Identity =
-                    &*((this as *const *const ()).offset(OFFSET) as *const Identity);
-                IDCompositionTarget_Impl::SetRoot(this, core::mem::transmute_copy(&visual)).into()
-            }
-        }
-        Self {
-            base__: windows_core::IUnknown_Vtbl::new::<Identity, OFFSET>(),
-            SetRoot: SetRoot::<Identity, OFFSET>,
-        }
-    }
-    pub fn matches(iid: &windows_core::GUID) -> bool {
-        iid == &<IDCompositionTarget as windows_core::Interface>::IID
-    }
-}
-impl windows_core::RuntimeName for IDCompositionTarget {}
 windows_core::imp::define_interface!(
     IDCompositionVisual,
     IDCompositionVisual_Vtbl,
@@ -289,7 +251,6 @@ pub struct IDCompositionVisual_Vtbl {
     RemoveAllVisuals: usize,
     SetCompositeMode: usize,
 }
-impl windows_core::RuntimeName for IDCompositionVisual {}
 windows_core::imp::define_interface!(
     IDXGIDevice,
     IDXGIDevice_Vtbl,
@@ -311,7 +272,6 @@ pub struct IDXGIDevice_Vtbl {
     SetGPUThreadPriority: usize,
     GetGPUThreadPriority: usize,
 }
-impl windows_core::RuntimeName for IDXGIDevice {}
 windows_core::imp::define_interface!(
     IDXGIObject,
     IDXGIObject_Vtbl,
@@ -326,4 +286,4 @@ pub struct IDXGIObject_Vtbl {
     GetPrivateData: usize,
     GetParent: usize,
 }
-impl windows_core::RuntimeName for IDXGIObject {}
+pub type IID = windows_core::GUID;

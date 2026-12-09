@@ -13,7 +13,7 @@ use super::*;
 use luciddesk_core::{Backdrop, PanelTheme};
 use luciddesk_window::{composition::FirstFrame, controls::motion::ScalarMotion};
 use luciddesk_window::controls::NavigationItem;
-use windows_canvas::ID2D1DeviceContext;
+use windows::Win32::Graphics::Direct2D::ID2D1DeviceContext;
 use windows_sys::Win32::{
     Graphics::Gdi::*,
     UI::{ Input::KeyboardAndMouse::*, WindowsAndMessaging::*},
@@ -217,7 +217,7 @@ unsafe fn cloak(
     unsafe {
         super::native_graphics::set_attribute(
             windows::Win32::Foundation::HWND(hwnd),
-            windows::Win32::Graphics::Dwm::DWMWA_CLOAK,
+            windows::Win32::Graphics::Dwm::DWMWA_CLOAK.0,
             &i32::from(hidden),
         )
     }

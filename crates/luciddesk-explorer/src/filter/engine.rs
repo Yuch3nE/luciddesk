@@ -136,7 +136,7 @@ fn attach_inner(hwnd: HWND, owner: HWND) -> Result<()> {
             diagnostics::stage(hwnd, diagnostics::Stage::ObjectCount);
             let objects = object_view.GetObjectCount()?;
             diagnostics::stage(hwnd, diagnostics::Stage::FolderCount);
-            let items = folder.ItemCount(SVGIO_ALLVIEW as u32)?;
+            let items = folder.ItemCount(SVGIO_ALLVIEW)?;
             diagnostics::stage(hwnd, diagnostics::Stage::CountMatch);
             diagnostics::counts(hwnd, objects, items);
             Ok((objects, items))
@@ -264,7 +264,7 @@ impl State {
                     e
                 })
             },
-            || unsafe { self.view.Refresh().ok() });
+            || unsafe { self.view.Refresh() });
         diagnostics::recovery(self.hwnd, if report.complete { 2 } else { 1 }, report.restore_error, report.refresh_error);
         if !report.complete {
             unsafe {

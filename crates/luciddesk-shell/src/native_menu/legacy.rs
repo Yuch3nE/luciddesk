@@ -101,7 +101,7 @@ pub fn show_desktop_items_menu(
         let result = match invocation {
             MenuInvocation::Mouse => legacy_input::open_mouse(HWND(hwnd), point),
             MenuInvocation::Keyboard => {
-                let menu: IContextMenu = view.GetItemObject(SVGIO_SELECTION as u32)?;
+                let menu: IContextMenu = view.GetItemObject(SVGIO_SELECTION)?;
                 site.DoContextMenuPopup(&menu, CMF_ITEMMENU | CMF_CANRENAME, point).ok()
             }
         }

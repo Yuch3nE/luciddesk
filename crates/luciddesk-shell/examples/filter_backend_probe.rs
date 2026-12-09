@@ -283,7 +283,7 @@ fn refresh() -> windows::core::Result<()> {
         )?;
         let provider: IServiceProvider = dispatch.cast()?;
         let browser: IShellBrowser = provider.QueryService(&SID_STopLevelBrowser)?;
-        browser.QueryActiveShellView()?.Refresh().ok()
+        browser.QueryActiveShellView()?.Refresh()
     }
 }
 
@@ -356,7 +356,7 @@ fn restore_saved_baseline() -> Result<(), Box<dyn std::error::Error>> {
             named_positions.insert(name, *point);
         }
         let mut restored = Vec::new();
-        for index in 0..folder.ItemCount(SVGIO_ALLVIEW as u32)? {
+        for index in 0..folder.ItemCount(SVGIO_ALLVIEW)? {
             let id = folder.Item(index)?;
             let item: IShellItem = SHCreateItemWithParent(None, &parent, id)?;
             let raw = item.GetDisplayName(SIGDN_DESKTOPABSOLUTEPARSING)?;
@@ -377,14 +377,14 @@ fn restore_saved_baseline() -> Result<(), Box<dyn std::error::Error>> {
         let ids: Vec<_> = restored.iter().map(|(_, id, _)| *id).collect();
         let points: Vec<_> = restored.iter().map(|(_, _, point)| *point).collect();
         let result = if ids.len() == positions.len()
-            && ids.len() == folder.ItemCount(SVGIO_ALLVIEW as u32)? as usize
+            && ids.len() == folder.ItemCount(SVGIO_ALLVIEW)? as usize
         {
             folder.SelectAndPositionItems(
                 ids.len() as u32,
                 ids.as_ptr(),
                 Some(points.as_ptr()),
-                SVSI_POSITIONITEM as u32,
-            ).ok()
+                SVSI_POSITIONITEM.0.cast_unsigned(),
+            )
         } else {
             Err(windows::core::Error::new(
                 windows::Win32::Foundation::E_FAIL,

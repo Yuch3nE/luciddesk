@@ -353,6 +353,7 @@ fn start_at(
     let weak = Rc::downgrade(state);
     let mut snapshot = Snapshot::new();
     let window = windows_window::Window::new("LucidDesk Control")
+        .quit_on_close(false)
         .size(1, 1)
         .style(WS_POPUP)
         .ex_style(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE)

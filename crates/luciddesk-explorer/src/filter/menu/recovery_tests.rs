@@ -70,7 +70,7 @@ pub(super) unsafe fn simulate(
                 SetPropW(hwnd, FORCE_OPEN_ERROR, 1usize as _);
                 let result = callbacks
                     .view
-                    .GetItemObject(SVGIO_SELECTION as u32)
+                    .GetItemObject(SVGIO_SELECTION)
                     .and_then(|menu| {
                         let menu = commands::wrap_cancellable(
                             menu,

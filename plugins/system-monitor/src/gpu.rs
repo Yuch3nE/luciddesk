@@ -43,7 +43,7 @@ pub(super) fn adapters() -> Vec<Adapter> {
         let Ok(desc) = (unsafe { adapter.GetDesc1() }) else {
             continue;
         };
-        if desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE as u32 != 0 {
+        if desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE.0 as u32 != 0 {
             continue;
         }
         let length = desc

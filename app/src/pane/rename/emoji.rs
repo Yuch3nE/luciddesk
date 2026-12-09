@@ -44,13 +44,13 @@ impl Painter {
             let format = factory.CreateTextFormat(
                 windows::core::w!("Segoe UI Emoji"),
                 None,
-                font.lfWeight as DWRITE_FONT_WEIGHT,
+                DWRITE_FONT_WEIGHT(font.lfWeight),
                 DWRITE_FONT_STYLE_NORMAL,
                 DWRITE_FONT_STRETCH_NORMAL,
                 font.lfHeight.unsigned_abs() as f32,
                 windows::core::w!(""),
             )?;
-            format.SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP).ok()?;
+            format.SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP)?;
             let d2d: ID2D1Factory = D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, None)?;
             let target = d2d.CreateDCRenderTarget(&D2D1_RENDER_TARGET_PROPERTIES {
                 r#type: D2D1_RENDER_TARGET_TYPE_SOFTWARE,
@@ -105,7 +105,7 @@ impl Painter {
                     right: client.right,
                     bottom: client.bottom,
                 },
-            ).ok()?;
+            )?;
             let foreground = self.target.CreateSolidColorBrush(
                 &color(if light_text { 0x00f7_f7f7 } else { 0x001a_1a1a }),
                 None,
@@ -179,7 +179,7 @@ impl Painter {
                 self.target.PopAxisAlignedClip();
             }
             self.target.PopAxisAlignedClip();
-            self.target.EndDraw(None, None).ok()
+            self.target.EndDraw(None, None)
         }
     }
     unsafe fn cells(
@@ -195,7 +195,7 @@ impl Painter {
                 .CreateTextLayout(wide, &self.format, 100_000.0, 4096.0)?;
             let mut clusters = vec![DWRITE_CLUSTER_METRICS::default(); wide.len()];
             let mut count = 0;
-            layout.GetClusterMetrics(Some(clusters.as_mut_ptr()), clusters.len() as u32, &raw mut count).ok()?;
+            layout.GetClusterMetrics(Some(&mut clusters), &raw mut count)?;
             let mut cells = Vec::new();
             let mut at = 0;
             for cluster in &clusters[..count as usize] {
@@ -212,7 +212,7 @@ impl Painter {
                             4096.0,
                         )?;
                         let mut metrics = DWRITE_TEXT_METRICS::default();
-                        probe.GetMetrics(&raw mut metrics).ok()?;
+                        probe.GetMetrics(&raw mut metrics)?;
                         let (right, next_y) = point(following);
                         let width = if following != -1 && y == next_y && right > x {
                             (right - x) as f32

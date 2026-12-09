@@ -66,7 +66,7 @@ pub fn gpu_device() -> Result<windows_canvas::GpuDevice> {
 pub unsafe fn set_attribute<T>(hwnd: HWND, attribute: i32, value: &T) -> Result<()> {
     HRESULT(unsafe {
         dwm::DwmSetWindowAttribute(
-            hwnd.0,
+            hwnd.0.cast(),
             attribute as u32,
             std::ptr::from_ref(value).cast(),
             size_of::<T>() as u32,
@@ -78,7 +78,7 @@ pub unsafe fn set_attribute<T>(hwnd: HWND, attribute: i32, value: &T) -> Result<
 /// # Safety
 /// The HWND must belong to a live window.
 pub unsafe fn extend_frame(hwnd: HWND, margins: &MARGINS) -> Result<()> {
-    HRESULT(unsafe { dwm::DwmExtendFrameIntoClientArea(hwnd.0, margins) }).ok()
+    HRESULT(unsafe { dwm::DwmExtendFrameIntoClientArea(hwnd.0.cast(), margins) }).ok()
 }
 
 pub(super) fn create_layer(

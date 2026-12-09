@@ -46,7 +46,7 @@ pub(super) fn show(
         });
         let command = TrackPopupMenuEx(
             popup.0,
-            TPM_RETURNCMD | TPM_RIGHTBUTTON,
+            (TPM_RETURNCMD | TPM_RIGHTBUTTON).0,
             context.x,
             context.y,
             HWND(hwnd),
@@ -63,9 +63,9 @@ pub(super) fn show(
                 cbSize: size_of::<CMINVOKECOMMANDINFO>() as u32,
                 hwnd: HWND(hwnd),
                 lpVerb: PCSTR((command as usize - 1) as _),
-                nShow: SW_SHOWNORMAL,
+                nShow: SW_SHOWNORMAL.0,
                 ..Default::default()
-            }).ok()?;
+            })?;
         }
         Ok(())
     }

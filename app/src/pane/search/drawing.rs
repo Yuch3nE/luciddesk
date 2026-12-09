@@ -9,17 +9,17 @@ pub(super) struct Drawing {
     family: String,
     language: &'static str,
     pub(super) surface: crate::pane::composition::Surface,
-    name: windows_canvas::TextFormat,
-    status_title: windows_canvas::TextFormat,
-    path: windows_canvas::TextFormat,
-    footer: windows_canvas::TextFormat,
-    footer_hint: windows_canvas::TextFormat,
-    button: windows_canvas::TextFormat,
-    search_icon: windows_canvas::TextFormat,
-    clear_icon: windows_canvas::TextFormat,
-    action_icon: windows_canvas::TextFormat,
-    fallback_icon: windows_canvas::TextFormat,
-    placeholder: windows_canvas::TextFormat,
+    name: windows::canvas::TextFormat,
+    status_title: windows::canvas::TextFormat,
+    path: windows::canvas::TextFormat,
+    footer: windows::canvas::TextFormat,
+    footer_hint: windows::canvas::TextFormat,
+    button: windows::canvas::TextFormat,
+    search_icon: windows::canvas::TextFormat,
+    clear_icon: windows::canvas::TextFormat,
+    action_icon: windows::canvas::TextFormat,
+    fallback_icon: windows::canvas::TextFormat,
+    placeholder: windows::canvas::TextFormat,
     rows: Highlights<std::path::PathBuf>,
     buttons: Highlights<Action>,
     row_buttons: [Highlights<std::path::PathBuf>; 2],
@@ -140,17 +140,17 @@ fn build_text_formats(
     family: &str,
 ) -> Result<
     (
-        windows_canvas::TextFormat,
-        windows_canvas::TextFormat,
-        windows_canvas::TextFormat,
-        windows_canvas::TextFormat,
-        windows_canvas::TextFormat,
-        windows_canvas::TextFormat,
-        windows_canvas::TextFormat,
+        windows::canvas::TextFormat,
+        windows::canvas::TextFormat,
+        windows::canvas::TextFormat,
+        windows::canvas::TextFormat,
+        windows::canvas::TextFormat,
+        windows::canvas::TextFormat,
+        windows::canvas::TextFormat,
     ),
     String,
 > {
-    use windows_canvas::{FontWeight, ParagraphAlignment, TextAlignment, TextFormat, WordWrapping};
+    use windows::canvas::{FontWeight, ParagraphAlignment, TextAlignment, TextFormat, WordWrapping};
     let make = |size, weight, alignment| {
         TextFormat::with_weight(family, size, weight)
             .map(|format| {
@@ -182,8 +182,8 @@ fn build_text_formats(
     Ok((name, status_title, path, footer, footer_hint, button, placeholder))
 }
 
-fn build_icon_format(size: f32) -> Result<windows_canvas::TextFormat, String> {
-    use windows_canvas::{ParagraphAlignment, TextAlignment, TextFormat, WordWrapping};
+fn build_icon_format(size: f32) -> Result<windows::canvas::TextFormat, String> {
+    use windows::canvas::{ParagraphAlignment, TextAlignment, TextFormat, WordWrapping};
     TextFormat::new(crate::pane::fonts::icon_family(), size)
         .map(|format| {
             format
@@ -268,7 +268,7 @@ impl Drawing {
             self.frame_cache.borrow_mut().clear_text();
         }
 
-        use windows_canvas::{ColorF, Rect, RoundedRect};
+        use windows::canvas::{ColorF, Rect, RoundedRect};
         let s = scale(hwnd);
         let px = 1.0 / s;
         let snap = |v: f32| (v * s).round() / s;

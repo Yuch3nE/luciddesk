@@ -1,5 +1,6 @@
 //! Fixed per-renderer palettes: reuse GPU brushes and recolor only changed slots.
-use windows_canvas::{Brush, ColorF, DrawingSession, ID2D1DeviceContext};
+use windows_canvas::{Brush, ColorF, DrawingSession};
+use windows::Win32::Graphics::Direct2D::ID2D1DeviceContext;
 
 pub(crate) struct Brushes<const N: usize> {
     cached: Option<(ID2D1DeviceContext, [ColorF; N], [Brush; N])>,

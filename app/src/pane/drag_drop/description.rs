@@ -21,9 +21,9 @@ fn format() -> Result<FORMATETC> {
     }
     Ok(FORMATETC {
         cfFormat: id as u16,
-        dwAspect: DVASPECT_CONTENT,
+        dwAspect: DVASPECT_CONTENT.0 as u32,
         lindex: -1,
-        tymed: TYMED_HGLOBAL as u32,
+        tymed: TYMED_HGLOBAL.0 as u32,
         ..Default::default()
     })
 }
@@ -31,7 +31,7 @@ fn format() -> Result<FORMATETC> {
 fn read(data: &IDataObject) -> Option<DROPDESCRIPTION> {
     unsafe {
         let mut medium = data.GetData(&format().ok()?).ok()?;
-        let description = if medium.tymed == TYMED_HGLOBAL as u32
+        let description = if medium.tymed == TYMED_HGLOBAL.0 as u32
             && GlobalSize(medium.u.hGlobal) >= size_of::<DROPDESCRIPTION>()
         {
             let pointer = GlobalLock(medium.u.hGlobal).cast::<DROPDESCRIPTION>();
@@ -55,7 +55,7 @@ fn write(data: &IDataObject, description: DROPDESCRIPTION) -> Result<()> {
     unsafe {
         let memory = windows::checked::movable_global_alloc(size_of::<DROPDESCRIPTION>())?;
         let mut medium = STGMEDIUM {
-            tymed: TYMED_HGLOBAL as u32,
+            tymed: TYMED_HGLOBAL.0 as u32,
             u: STGMEDIUM_0 { hGlobal: memory },
             ..Default::default()
         };
@@ -67,7 +67,7 @@ fn write(data: &IDataObject, description: DROPDESCRIPTION) -> Result<()> {
         }
         pointer.write(description);
         let _ = GlobalUnlock(memory);
-        if let Err(error) = data.SetData(&format, &medium, true).ok() {
+        if let Err(error) = data.SetData(&format, &medium, true) {
             ReleaseStgMedium(&mut medium);
             return Err(error);
         }

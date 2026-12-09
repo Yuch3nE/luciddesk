@@ -73,9 +73,9 @@ pub fn run(desktop: &IFolderView2, mode: isize, log: &mut String) -> Result<()> 
         let item: IShellItem = SHCreateItemFromParsingName(&HSTRING::from(target.identity.activation_name().to_string_lossy().as_ref()), None)?;
         results.AddItem(&item).ok()?;
         let deadline = Instant::now() + Duration::from_secs(3);
-        while folder.ItemCount(SVGIO_ALLVIEW as u32)? != 1 && Instant::now() < deadline { pump(); std::thread::sleep(Duration::from_millis(10)); }
+        while folder.ItemCount(SVGIO_ALLVIEW)? != 1 && Instant::now() < deadline { pump(); std::thread::sleep(Duration::from_millis(10)); }
         folder.SelectItem(0, (SVSI_SELECT | SVSI_FOCUSED | SVSI_DESELECTOTHERS) as u32).ok()?;
-        writeln!(log, "isolated_count={} selected={}", folder.ItemCount(SVGIO_ALLVIEW as u32)?, folder.ItemCount(SVGIO_SELECTION as u32)?).ok();
+        writeln!(log, "isolated_count={} selected={}", folder.ItemCount(SVGIO_ALLVIEW)?, folder.ItemCount(SVGIO_SELECTION)?).ok();
         let view: IShellView = folder.cast()?;
         if mode == 5 {
             let presenter = isolated_presenter::create(&view, HWND(hwnd))?;
@@ -89,7 +89,7 @@ pub fn run(desktop: &IFolderView2, mode: isize, log: &mut String) -> Result<()> 
         let old_focus = GetForegroundWindow();
         writeln!(log, "foreground={}", SetForegroundWindow(GetAncestor(popup_view.GetWindow()?.0, GA_ROOT))).ok();
         popup_view.UIActivate(SVUIA_ACTIVATE_FOCUS as u32).ok()?;
-        let menu: IContextMenu = view.GetItemObject(SVGIO_SELECTION as u32)?;
+        let menu: IContextMenu = view.GetItemObject(SVGIO_SELECTION)?;
         OBSERVED.with(|seen| seen.borrow_mut().clear());
         STARTED.set(Some(Instant::now()));
         SetTimer(hwnd, 0x4c504d50, 50, Some(cancel));
@@ -121,7 +121,7 @@ pub fn run(desktop: &IFolderView2, mode: isize, log: &mut String) -> Result<()> 
         SendMessageW(view.GetWindow()?.0, WM_CANCELMODE, 0, 0);
         SetForegroundWindow(old_focus);
         pump();
-        writeln!(log, "desktop_count_after={}", desktop.ItemCount(SVGIO_ALLVIEW as u32)?).ok();
+        writeln!(log, "desktop_count_after={}", desktop.ItemCount(SVGIO_ALLVIEW)?).ok();
         let after = luciddesk_shell::native_desktop_snapshot().map_err(|e| windows::core::Error::new(windows::Win32::Foundation::E_FAIL, e.to_string()))?;
         let unchanged = before.items.len() == after.items.len() && before.items.iter().all(|(old,x,y)| after.items.iter().any(|(new,nx,ny)| old.identity.equivalent_to(&new.identity) && x==nx && y==ny));
         writeln!(log,"desktop_members_and_positions_unchanged={unchanged}").ok();

@@ -38,7 +38,7 @@ pub(super) fn wait_until_revealed(hwnd: windows_sys::Win32::Foundation::HWND) {
     loop {
         let mut cloaked = 0u32;
         unsafe {
-            DwmGetWindowAttribute(windows::Win32::Foundation::HWND(hwnd), DWMWA_CLOAKED as u32,
+            DwmGetWindowAttribute(windows::Win32::Foundation::HWND(hwnd), DWMWA_CLOAKED,
                 (&raw mut cloaked).cast(), size_of::<u32>() as u32).unwrap();
             if IsWindowVisible(hwnd) != 0 && cloaked == 0 { return; }
             assert!(std::time::Instant::now() < deadline, "window did not reveal its first frame");

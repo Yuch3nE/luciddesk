@@ -31,19 +31,19 @@ impl DragHandleFont {
         unsafe {
             let factory: IDWriteFactory5 = DWriteCreateFactory(DWRITE_FACTORY_TYPE_ISOLATED)?;
             let loader = factory.CreateInMemoryFontFileLoader()?;
-            factory.RegisterFontFileLoader(&loader).ok()?;
+            factory.RegisterFontFileLoader(&loader)?;
             let file = loader.CreateInMemoryFontFileReference(
                 &factory, DATA.as_ptr().cast(), DATA.len() as u32, None::<&IUnknown>,
             )?;
             let builder = factory.CreateFontSetBuilder()?;
-            builder.AddFontFile(&file).ok()?;
+            builder.AddFontFile(&file)?;
             let collection = factory.CreateFontCollectionFromFontSet(&builder.CreateFontSet()?)?;
             let format = factory.CreateTextFormat(
                 w!("FluentSystemIcons-Regular"), &collection, DWRITE_FONT_WEIGHT_NORMAL,
                 DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, size, w!("en-us"),
             )?;
-            format.SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER).ok()?;
-            format.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER).ok()?;
+            format.SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER)?;
+            format.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER)?;
             let glyph = [DRAG_HANDLE_ICON.encode_utf16().next().unwrap()];
             let extent = luciddesk_window::control_style::HEIGHT;
             let layout = factory.CreateTextLayout(&glyph, &format, extent, extent)?;
@@ -79,18 +79,18 @@ fn icon_coverage(name: &str) -> windows::core::Result<bool> {
     unsafe {
         let factory: IDWriteFactory = DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED)?;
         let mut collection = None;
-        factory.GetSystemFontCollection(&raw mut collection, false).ok()?;
+        factory.GetSystemFontCollection(&raw mut collection, false)?;
         let collection = collection.unwrap();
         let mut index = 0;
         let mut exists = windows::core::BOOL(0);
-        collection.FindFamilyName(&windows::core::HSTRING::from(name), &raw mut index, &raw mut exists).ok()?;
+        collection.FindFamilyName(&windows::core::HSTRING::from(name), &raw mut index, &raw mut exists)?;
         if !exists.as_bool() { return Ok(false); }
         let font = collection.GetFontFamily(index)?.GetFirstMatchingFont(
             DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_STRETCH_NORMAL, DWRITE_FONT_STYLE_NORMAL,
         )?;
         let face = font.CreateFontFace()?;
         let mut glyphs = vec![0u16; ICON_GLYPHS.len()];
-        face.GetGlyphIndices(ICON_GLYPHS.as_ptr(), ICON_GLYPHS.len() as u32, glyphs.as_mut_ptr()).ok()?;
+        face.GetGlyphIndices(ICON_GLYPHS.as_ptr(), ICON_GLYPHS.len() as u32, glyphs.as_mut_ptr())?;
         Ok(glyphs.iter().all(|glyph| *glyph != 0))
     }
 }

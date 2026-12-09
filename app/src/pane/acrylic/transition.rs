@@ -5,12 +5,12 @@ use std::sync::{
     atomic::{AtomicBool, Ordering},
 };
 use windows::{
-    Foundation::TimeSpan,
+    Foundation::{TimeSpan, TypedEventHandler},
     UI::Composition::{
         CompositionBatchTypes, CompositionBrush, CompositionMaskBrush, CompositionScopedBatch,
         Compositor, CubicBezierEasingFunction,
     },
-    core::{EventRevoker, HSTRING, Interface, Result},
+    core::{HSTRING, Interface, Result},
 };
 use windows_numerics::Vector2;
 
@@ -26,10 +26,16 @@ pub(super) fn ease_out(compositor: &Compositor) -> Result<CubicBezierEasingFunct
 }
 
 pub(super) struct Pending {
-    _subscription: EventRevoker,
-    _batch: CompositionScopedBatch,
+    subscription: i64,
+    batch: CompositionScopedBatch,
     id: u64,
     completed: Arc<AtomicBool>,
+}
+
+impl Drop for Pending {
+    fn drop(&mut self) {
+        let _ = self.batch.RemoveCompleted(self.subscription);
+    }
 }
 
 #[derive(Default)]
@@ -311,7 +317,7 @@ impl Acrylic {
         let completed = Arc::new(AtomicBool::new(false));
         let completion = completed.clone();
         let batch = compositor.CreateScopedBatch(CompositionBatchTypes::Animation)?;
-        let registered = batch.Completed(move |_, _| {
+        let registered = batch.Completed(&TypedEventHandler::new(move |_, _| {
             let mut state = transition_state.lock().unwrap();
             completion.store(true, Ordering::Relaxed);
             if state.active == Some(id)
@@ -324,7 +330,8 @@ impl Acrylic {
                 // Release the outgoing backdrop as soon as the animation finishes.
                 drop(outgoing_host.lock().unwrap().take());
             }
-        });
+            Ok(())
+        }));
         let token = match registered {
             Ok(token) => token,
             Err(error) => {
@@ -332,15 +339,18 @@ impl Acrylic {
                 return Err(error);
             }
         };
+        let pending = Pending {
+            subscription: token,
+            batch,
+            id,
+            completed,
+        };
         // Prepare and end the batch before exposing its brush to the visual.
         let started = fade.StartAnimation(&HSTRING::from("Fade.Weight"), &animation);
-        let ended = batch.End();
+        let ended = pending.batch.End();
         started?;
         ended?;
-        Ok((
-            fade.cast()?,
-            Pending { _subscription: token, _batch: batch, id, completed },
-        ))
+        Ok((fade.cast()?, pending))
     }
 
     pub(super) fn clear_transition(&self) -> Result<()> {

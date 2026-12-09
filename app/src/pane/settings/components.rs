@@ -11,7 +11,7 @@ pub(super) fn widget_bounds(rect: Rect) -> Bounds {
 pub(super) struct Tokens;
 impl Tokens {
     pub fn content_x() -> f32 {
-        let weight = windows_canvas::FontWeight(600);
+        let weight = windows::canvas::FontWeight(600);
         super::layout::navigation()
             .iter()
             .map(|entry| (text_width_with_weight(&entry.label, Style::TEXT_SIZE, weight) + Self::NAV_LEFT + Self::NAV_RIGHT_GAP
@@ -407,7 +407,7 @@ impl<'a> SettingsForm<'a> {
             text_width(label, 14.0) + 32.0
         }).fold(112.0_f32, f32::max).min(inner);
         let action_width = actions.len() as f32 * (cell + Tokens::GAP) - Tokens::GAP;
-        let summary_text_width = text_width_with_weight(summary, 14.0, windows_canvas::FontWeight(600)).ceil();
+        let summary_text_width = text_width_with_weight(summary, 14.0, windows::canvas::FontWeight(600)).ceil();
         let pill_pad_left = 22.0;
         let pill_pad_right = 11.0;
         let pill_width = summary_text_width + pill_pad_left + pill_pad_right;
@@ -495,7 +495,7 @@ impl<'a> SettingsForm<'a> {
         let right_edge = left + inner;
         let title_w = text_width(title, 14.0).ceil() + 2.0;
         let os_w = text_width(os_summary, 12.0).ceil() + 2.0;
-        let arch_text_w = text_width_with_weight(arch, 11.0, windows_canvas::FontWeight(500)).ceil() + 2.0;
+        let arch_text_w = text_width_with_weight(arch, 11.0, windows::canvas::FontWeight(500)).ceil() + 2.0;
         let arch_pill_w = arch_text_w + 14.0;
         let value_w = os_w + 8.0 + arch_pill_w;
         if badge_advance + title_w + 16.0 + value_w <= inner {
@@ -976,7 +976,7 @@ impl<'a> SettingsForm<'a> {
         if self.y > 100.0 {
             self.y += 10.0;
         }
-        let title_w = text_width_with_weight(title, 14.0, windows_canvas::FontWeight(600)).ceil();
+        let title_w = text_width_with_weight(title, 14.0, windows::canvas::FontWeight(600)).ceil();
         let hint_w = text_width(hint, 12.0).ceil();
         if title_w + 16.0 + hint_w <= self.width {
             self.scene.text(Rect::from_xywh(self.x, self.y, title_w, 22.0), title, Tokens::FORM_SECTION);
@@ -1029,15 +1029,15 @@ impl<'a> SettingsForm<'a> {
         let text_left = self.x + Tokens::INSET + tile_size + 14.0;
         let text_w = (self.x + self.width - Tokens::INSET - text_left).max(1.0);
         let title = "LucidDesk";
-        let title_w = text_width_with_weight(title, 20.0, windows_canvas::FontWeight(600)).ceil() + 2.0;
+        let title_w = text_width_with_weight(title, 20.0, windows::canvas::FontWeight(600)).ceil() + 2.0;
         let version = concat!("v", env!("CARGO_PKG_VERSION"), " (", env!("LUCIDDESK_BUILD_REVISION"), ")");
-        let version_text_w = text_width_with_weight(version, 12.0, windows_canvas::FontWeight(500)).ceil() + 2.0;
+        let version_text_w = text_width_with_weight(version, 12.0, windows::canvas::FontWeight(500)).ceil() + 2.0;
         let version_pill_w = (version_text_w + 18.0).min(text_w);
         let version_inline = title_w + 10.0 + version_pill_w <= text_w;
         let author = env!("CARGO_PKG_AUTHORS");
         let author_w = text_width(author, 12.0).ceil() + 2.0;
         let license = env!("CARGO_PKG_LICENSE");
-        let license_text_w = text_width_with_weight(license, 11.0, windows_canvas::FontWeight(500)).ceil() + 2.0;
+        let license_text_w = text_width_with_weight(license, 11.0, windows::canvas::FontWeight(500)).ceil() + 2.0;
         let license_pill_w = (license_text_w + 14.0).min(text_w);
         let height = if version_inline { 80.0 } else { 104.0 };
         let card = Rect::from_xywh(self.x, self.y, self.width, height);
@@ -1214,7 +1214,7 @@ impl<'a> SettingsForm<'a> {
         let cell = choices
             .iter()
             .map(|(label, _, _)| {
-                text_width_with_weight(label, 14.0, windows_canvas::FontWeight(500)) + 26.0
+                text_width_with_weight(label, 14.0, windows::canvas::FontWeight(500)) + 26.0
             })
             .fold(72.0_f32, f32::max);
         let needed = cell * choices.len() as f32
@@ -1334,7 +1334,7 @@ impl<'a> SettingsForm<'a> {
             name,
             14.0,
             text_width,
-            windows_canvas::FontWeight(600),
+            windows::canvas::FontWeight(600),
         )
         .max(22.0);
         let desc_h = text_height(description, 12.0, text_width).max(18.0);
@@ -1560,15 +1560,15 @@ impl Drop for ContentClip<'_, '_> {
 }
 
 pub(super) fn text_width(text: &str, size: f32) -> f32 {
-    text_width_with_weight(text, size, windows_canvas::FontWeight::NORMAL)
+    text_width_with_weight(text, size, windows::canvas::FontWeight::NORMAL)
 }
-pub(super) fn text_width_with_weight(text: &str, size: f32, weight: windows_canvas::FontWeight) -> f32 {
+pub(super) fn text_width_with_weight(text: &str, size: f32, weight: windows::canvas::FontWeight) -> f32 {
     measured_text(text, size, 10000.0, weight).0
 }
 pub(super) fn text_height(text: &str, size: f32, width: f32) -> f32 {
-    text_height_with_weight(text, size, width, windows_canvas::FontWeight::NORMAL)
+    text_height_with_weight(text, size, width, windows::canvas::FontWeight::NORMAL)
 }
-pub(super) fn text_height_with_weight(text: &str, size: f32, width: f32, weight: windows_canvas::FontWeight) -> f32 {
+pub(super) fn text_height_with_weight(text: &str, size: f32, width: f32, weight: windows::canvas::FontWeight) -> f32 {
     measured_text(text, size, width, weight).1.ceil()
 }
 type MetricsKey = (String, String, String, u32, u32, i32);
@@ -1579,7 +1579,7 @@ pub(super) fn release_text_metrics() {
     let _ = METRICS.try_with(|cache| *cache.borrow_mut() = std::collections::HashMap::new());
 }
 
-fn measured_text(text: &str, size: f32, width: f32, weight: windows_canvas::FontWeight) -> (f32, f32) {
+fn measured_text(text: &str, size: f32, width: f32, weight: windows::canvas::FontWeight) -> (f32, f32) {
     let family = super::super::fonts::family();
     let key = (
         family.clone(),
@@ -1592,12 +1592,12 @@ fn measured_text(text: &str, size: f32, width: f32, weight: windows_canvas::Font
     if let Some(metrics) = METRICS.with(|cache| cache.borrow().get(&key).copied()) {
         return metrics;
     }
-    let Ok(format) = windows_canvas::TextFormat::with_weight(&family, size, weight) else {
+    let Ok(format) = windows::canvas::TextFormat::with_weight(&family, size, weight) else {
         return (text.chars().count() as f32 * size, size * 2.0);
     };
     let _ = super::super::canvas::apply_fallback(&format);
-    let format = format.with_word_wrapping(windows_canvas::WordWrapping::Wrap);
-    let Ok(layout) = windows_canvas::TextLayout::new(text, &format, width.max(1.0), 10000.0) else {
+    let format = format.with_word_wrapping(windows::canvas::WordWrapping::Wrap);
+    let Ok(layout) = windows::canvas::TextLayout::new(text, &format, width.max(1.0), 10000.0) else {
         return (text.chars().count() as f32 * size, size * 2.0);
     };
     let metrics = layout.metrics();

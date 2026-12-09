@@ -1,4 +1,4 @@
-//! Canvas draw-pass lifetime, clipping and the few native operations absent from Canvas 0.100.
+//! Canvas draw-pass lifetime, clipping and the few native operations absent from Canvas.
 use super::native_graphics::{canvas_result, native_interface};
 use luciddesk_window::control_style::ElevationGradient;
 use windows::Win32::Graphics::Direct2D::{
@@ -6,7 +6,7 @@ use windows::Win32::Graphics::Direct2D::{
     ID2D1DeviceContext, ID2D1Image,
 };
 use windows::core::Result;
-use windows_canvas as c;
+use windows::canvas as c;
 
 mod brushes;
 pub(super) use brushes::Brushes;
@@ -62,7 +62,6 @@ pub(super) fn apply_tabular_figures(
                     length: u32::MAX,
                 },
             )
-            .ok()
     }
 }
 
@@ -90,7 +89,7 @@ pub fn ellipsis_delimiter(format: &c::TextFormat, delimiter: u32) -> Result<()> 
                 ..Default::default()
             },
             &sign,
-        ).ok()
+        )
     }
 }
 
@@ -123,10 +122,10 @@ pub fn apply_fallback(format: &c::TextFormat) -> Result<()> {
             PCWSTR::null(),
             PCWSTR::null(),
             1.0,
-        ).ok()?;
-        builder.AddMappings(&factory.GetSystemFontFallback()?).ok()?;
+        )?;
+        builder.AddMappings(&factory.GetSystemFontFallback()?)?;
         let native: IDWriteTextFormat1 = native_interface(format.raw())?;
-        native.SetFontFallback(&builder.CreateFontFallback()?).ok()
+        native.SetFontFallback(&builder.CreateFontFallback()?)
     }
 }
 
@@ -194,7 +193,7 @@ impl Drop for OpacityLayer<'_> {
 }
 
 pub fn draw<T>(
-    target: &c::ID2D1DeviceContext,
+    target: &ID2D1DeviceContext,
     scale: f32,
     paint: impl FnOnce(DrawPass<'_>) -> Result<T>,
 ) -> Result<T> {
@@ -202,7 +201,7 @@ pub fn draw<T>(
 }
 
 pub(super) fn draw_cached<T>(
-    target: &c::ID2D1DeviceContext,
+    target: &ID2D1DeviceContext,
     scale: f32,
     cache: &std::cell::RefCell<FrameCache>,
     paint: impl FnOnce(DrawPass<'_>) -> Result<T>,
@@ -212,7 +211,7 @@ pub(super) fn draw_cached<T>(
 }
 
 fn draw_inner<T>(
-    target: &c::ID2D1DeviceContext,
+    target: &ID2D1DeviceContext,
     scale: f32,
     cache: Option<&std::cell::RefCell<FrameCache>>,
     paint: impl FnOnce(DrawPass<'_>) -> Result<T>,
@@ -626,7 +625,8 @@ impl DrawPass<'_> {
             }
         } else {
             self.push_clip(bounds);
-            self.session.draw_text_layout(
+            c::draw_text_layout(
+                &self.session,
                 c::Vector2::new(bounds.left, bounds.top + offset),
                 &layout,
                 brush,
@@ -666,7 +666,7 @@ impl DrawPass<'_> {
         brush: &c::Brush,
     ) {
         self.push_clip(bounds);
-        self.session.draw_text(text, format, bounds, brush);
+        c::draw_text(&self.session, text, format, bounds, brush);
         self.pop_clip();
     }
 
@@ -694,7 +694,7 @@ impl DrawPass<'_> {
         });
         if let Some(layout) = layout {
             self.push_clip(bounds);
-            self.session.draw_text_layout(c::Vector2::new(bounds.left, bounds.top), &layout, brush);
+            c::draw_text_layout(&self.session, c::Vector2::new(bounds.left, bounds.top), &layout, brush);
             self.pop_clip();
         } else {
             self.clipped_text(text, format, bounds, brush);
@@ -708,8 +708,7 @@ impl DrawPass<'_> {
         &self, layout: &c::TextLayout, x: f32, y: f32, size: (f32, f32), brush: &c::Brush,
     ) {
         self.push_clip(&c::Rect::from_xywh(x, y, size.0, size.1));
-        self.session
-            .draw_text_layout(c::Vector2::new(x, y), layout, brush);
+        c::draw_text_layout(&self.session, c::Vector2::new(x, y), layout, brush);
         self.pop_clip();
     }
     pub fn push_clip(&self, r: &c::Rect) {
@@ -736,7 +735,7 @@ impl DrawPass<'_> {
             self.pop_clip();
         }
         self.active = false;
-        unsafe { self.native.EndDraw(None, None).ok() }
+        unsafe { self.native.EndDraw(None, None) }
     }
 }
 
@@ -769,7 +768,7 @@ impl ColorLayout {
             let wide: Vec<_> = text.encode_utf16().collect();
             let mut clusters = vec![DWRITE_CLUSTER_METRICS::default(); wide.len()];
             let mut count = 0;
-            native_layout.GetClusterMetrics(Some(clusters.as_mut_ptr()), clusters.len() as u32, &raw mut count).ok()?;
+            native_layout.GetClusterMetrics(Some(&mut clusters), &raw mut count)?;
             let mut plain = Vec::new();
             let mut at = 0;
             let mut has_emoji = false;
@@ -786,7 +785,7 @@ impl ColorLayout {
             let factory: IDWriteFactory = DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED)?;
             let mut line = [DWRITE_LINE_METRICS::default(); 1];
             let mut lines = 0;
-            native_layout.GetLineMetrics(Some(line.as_mut_ptr()), line.len() as u32, &raw mut lines).ok()?;
+            native_layout.GetLineMetrics(Some(&mut line), &raw mut lines)?;
             let ink_center = |text: &[u16]| -> Result<f32> {
                 let probe = factory.CreateTextLayout(
                     text,
@@ -799,7 +798,7 @@ impl ColorLayout {
                     DWRITE_LINE_SPACING_METHOD_UNIFORM,
                     line[0].height,
                     line[0].baseline,
-                ).ok()?;
+                )?;
                 let ink = probe.GetOverhangMetrics()?;
                 Ok((height + ink.bottom - ink.top) * 0.5)
             };
@@ -823,10 +822,9 @@ impl ColorLayout {
                         u32::from(cluster.length),
                         0.0,
                         0.0,
-                        Some(hit.as_mut_ptr()),
-                        hit.len() as u32,
+                        Some(&mut hit),
                         &raw mut hits,
-                    ).ok()?;
+                    )?;
                     for bounds in &hit[..hits as usize] {
                         if bounds.isText.as_bool() && bounds.width > 0.0 {
                             let left = bounds.left.clamp(0.0, width);
@@ -949,7 +947,7 @@ pub struct Offscreen {
     canvas: c::RenderTarget,
     context: ID2D1DeviceContext,
     image: ID2D1Image,
-    pub target: c::ID2D1DeviceContext,
+    pub target: ID2D1DeviceContext,
 }
 impl Offscreen {
     pub fn new(device: &c::GpuDevice, width: u32, height: u32) -> Result<Self> {
@@ -957,9 +955,9 @@ impl Offscreen {
         let mut captured = None;
         canvas_result(canvas.draw(|session| {
             captured = Some((|| -> Result<_> {
-                let context: ID2D1DeviceContext = native_interface(session.raw())?;
+                let context: ID2D1DeviceContext = session.as_interface::<ID2D1DeviceContext>().clone();
                 let image = unsafe { context.GetTarget()? };
-                Ok((context, image, session.raw().clone()))
+                Ok((context, image, session.as_interface::<ID2D1DeviceContext>().clone()))
             })());
             Ok(())
         }))?;
@@ -1122,7 +1120,7 @@ mod tests {
 
     #[test]
     fn text_uses_grayscale_on_both_opaque_and_transparent_surfaces() {
-        let device = windows_canvas::GpuDevice::new().unwrap();
+        let device = windows::canvas::GpuDevice::new().unwrap();
         let target = Offscreen::new(&device, 220, 50).unwrap();
         let format = c::TextFormat::new(super::super::assets::UI_FONT, 17.0).unwrap();
         for alpha in [0.0, 1.0] {

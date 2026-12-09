@@ -3,7 +3,7 @@ use super::*;
 use components::{text_height, text_height_with_weight, text_width, text_width_with_weight};
 use std::borrow::Cow;
 
-const SEMIBOLD: windows_canvas::FontWeight = windows_canvas::FontWeight(600);
+const SEMIBOLD: windows::canvas::FontWeight = windows::canvas::FontWeight(600);
 
 const CONTROL: f32 = Tokens::CONTROL_HEIGHT;
 const GAP: f32 = Tokens::GAP;

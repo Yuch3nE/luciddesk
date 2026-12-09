@@ -17,10 +17,10 @@ fn main()->windows::core::Result<()> {
         let folder:IFolderView2=view.cast()?;
         let before=folder.GetCurrentFolderFlags()?;
         if std::env::args().any(|a|a=="--restore-auto-arrange") {
-            folder.SetCurrentFolderFlags(FWF_AUTOARRANGE as u32,FWF_AUTOARRANGE as u32).ok()?;
+            folder.SetCurrentFolderFlags(FWF_AUTOARRANGE.0 as u32,FWF_AUTOARRANGE.0 as u32)?;
             let after=folder.GetCurrentFolderFlags()?;
             println!("Restored requested auto-arrange: before={before:08x}, after={after:08x}");
-            assert!(after & FWF_AUTOARRANGE as u32 != 0);
+            assert!(after & FWF_AUTOARRANGE.0 as u32 != 0);
         }
         let iid=GUID::from_u128(0x44c09d56_8d3b_419d_a462_7b956b105b47);
         let mut callback=std::ptr::null_mut();

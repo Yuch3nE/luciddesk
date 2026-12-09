@@ -33,8 +33,10 @@ pub fn log(args: std::fmt::Arguments<'_>) {
 macro_rules! println { ($($arg:tt)*) => { log(format_args!($($arg)*)) }; }
 
 const SERVICE: GUID = GUID::from_u128(0xb306c5b1_b4f2_473c_b6ff_701b246ce2d2);
-#[implement(IServiceProvider)]
-struct Site {
+#[implement(IServiceProvider, Agile = false)]
+struct Site(windows::apartment::ApartmentState<SiteState>);
+
+struct SiteState {
     presenter: IUnknown,
     input_adapter: Option<IUnknown>,
     _callback: IUnknown,
@@ -56,7 +58,8 @@ impl IServiceProvider_Impl for Site_Impl {
             if *service != SERVICE {
                 return Err(E_NOINTERFACE.into());
             }
-            let source = self.input_adapter.as_ref().unwrap_or(&self.presenter);
+            let state = self.0.get()?;
+            let source = state.input_adapter.as_ref().unwrap_or(&state.presenter);
             let result = (source.vtable().QueryInterface)(source.as_raw(), iid, out);
             println!(
                 "compact_service_requested=true iid={:?} result={result:?}",
@@ -66,7 +69,7 @@ impl IServiceProvider_Impl for Site_Impl {
         }
     }
 }
-impl Site {
+impl SiteState {
     fn close(&self) {
         if !self.closed.replace(true) {
             self.route.borrow_mut().take();
@@ -76,12 +79,12 @@ impl Site {
         }
     }
 }
-impl Drop for Site {
+impl Drop for SiteState {
     fn drop(&mut self) {
         self.close();
     }
 }
-pub struct PresenterSite(windows_core::ComObject<Site>);
+pub struct PresenterSite(windows_core::ComObject<Site>, std::rc::Rc<SiteState>);
 impl PresenterSite {
     pub fn inspect_input(&self, hwnd: HWND) {
         unsafe {
@@ -94,7 +97,7 @@ impl PresenterSite {
         }
     }
     pub fn close(&self) {
-        self.0.close();
+        self.1.close();
     }
     pub fn service(&self) -> IServiceProvider {
         self.0.to_interface()
@@ -142,7 +145,7 @@ impl PresenterSite {
             )
             .ok()?;
             let callback = IUnknown::from_raw(raw);
-            let site = Site {
+            let site = Site(windows::apartment::ApartmentState::new(SiteState {
                 input_adapter: if std::env::args().any(|arg| arg == "--input-adapter") {
                     Some(input_adapter::wrap(presenter.clone(), std::rc::Rc::new(Cell::new(false)))?)
                 } else { None },
@@ -150,25 +153,26 @@ impl PresenterSite {
                 _callback: callback,
                 closed: Cell::new(false),
                 route: std::cell::RefCell::new(None),
-            }
+            }))
             .into_object();
+            let state = site.0.get()?;
             type Initialize =
                 unsafe extern "system" fn(*mut c_void, i32, *mut c_void, HWND, i32) -> HRESULT;
-            let table = *site.presenter.as_raw().cast::<*const usize>();
+            let table = *state.presenter.as_raw().cast::<*const usize>();
             let initialize: Initialize = std::mem::transmute(*table.add(3));
             initialize(
-                site.presenter.as_raw(),
+                state.presenter.as_raw(),
                 1,
-                site._callback.as_raw(),
+                state._callback.as_raw(),
                 hwnd,
                 host_kind,
             )
             .ok()?;
-            *site.route.borrow_mut() = Some(command_route::CommandRoute::attach(
+            *state.route.borrow_mut() = Some(command_route::CommandRoute::attach(
                 view.GetWindow()?.0,
-                &site.presenter,
+                &state.presenter,
             )?);
-            Ok(Self(site))
+            Ok(Self(site, state))
         }
     }
 }

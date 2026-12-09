@@ -329,7 +329,7 @@ mod tests {
 
 #[derive(Default)]
 pub(crate) struct FrameCache {
-    context: Option<c::ID2D1DeviceContext>,
+    context: Option<windows::Win32::Graphics::Direct2D::ID2D1DeviceContext>,
     scale: f32,
     frame: u64,
     brushes: VecDeque<(c::ColorF, Rc<c::Brush>)>,
@@ -343,7 +343,7 @@ pub(crate) struct FrameCache {
 }
 
 impl FrameCache {
-    pub fn begin(&mut self, context: &c::ID2D1DeviceContext, scale: f32) {
+    pub fn begin(&mut self, context: &windows::Win32::Graphics::Direct2D::ID2D1DeviceContext, scale: f32) {
         self.frame = self.frame.wrapping_add(1);
         let context_changed = self.context.as_ref() != Some(context);
         if context_changed {

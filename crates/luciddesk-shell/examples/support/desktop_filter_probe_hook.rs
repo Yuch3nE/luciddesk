@@ -122,7 +122,7 @@ fn inspect(command: isize) -> windows::core::Result<String> {
             windows_sys::Win32::System::Threading::GetCurrentProcessId(),
             windows_sys::Win32::System::Threading::GetCurrentThreadId()
         );
-        let _ = writeln!(log, "shell_count={}", folder.ItemCount(SVGIO_ALLVIEW as u32)?);
+        let _ = writeln!(log, "shell_count={}", folder.ItemCount(SVGIO_ALLVIEW)?);
         let _ = writeln!(
             log,
             "desktop_folder_IResultsFolder={:?}",

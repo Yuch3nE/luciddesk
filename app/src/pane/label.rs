@@ -1,10 +1,10 @@
 //! Shared DirectWrite layout for labels, selection geometry and drag previews.
 use super::native_graphics::canvas_result;
 use super::{assets::Pixels, canvas};
-use windows_canvas::ColorF;
+use windows::canvas::ColorF;
 
 use windows::core::Result;
-use windows_canvas::{TextAlignment, TextFormat, TextLayout, WordWrapping};
+use windows::canvas::{TextAlignment, TextFormat, TextLayout, WordWrapping};
 
 struct LayoutCache<K, V> {
     entries: std::collections::HashMap<K, (V, u64)>,

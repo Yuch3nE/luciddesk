@@ -9,7 +9,7 @@ fn changing_the_title_weight_rebuilds_the_cached_layout() {
         let layout = renderer.layout_title("Workspace", 200.0, 1.25, bold).unwrap();
         let native: IDWriteTextLayout =
             super::super::native_graphics::native_interface(layout.raw()).unwrap();
-        let mut weight = 0;
+        let mut weight = Default::default();
         unsafe { native.GetFontWeight(0, &raw mut weight, None).unwrap(); }
         assert_eq!(weight, expected);
     }
@@ -19,14 +19,14 @@ fn changing_the_title_weight_rebuilds_the_cached_layout() {
 fn title_ellipsis_stays_stable_when_width_jitters_at_last_character() {
     use windows::Win32::Graphics::DirectWrite::{DWRITE_LINE_METRICS, IDWriteTextLayout};
     let _sta = crate::pane::test_support::apartment();
-    let trimmed = |title: &windows_canvas::TextLayout| {
+    let trimmed = |title: &windows::canvas::TextLayout| {
         let native: IDWriteTextLayout =
             super::super::native_graphics::native_interface(title.raw()).unwrap();
         let mut lines = [DWRITE_LINE_METRICS::default(); 1];
         let mut count = 0;
         unsafe {
             native
-                .GetLineMetrics(Some(lines.as_mut_ptr()), lines.len() as u32, &raw mut count)
+                .GetLineMetrics(Some(&mut lines), &raw mut count)
                 .unwrap();
         }
         lines[0].isTrimmed.as_bool()
@@ -84,7 +84,7 @@ fn title_trimming_does_not_reverse_while_shrinking() {
                 let mut count = 0;
                 unsafe {
                     native
-                        .GetLineMetrics(Some(lines.as_mut_ptr()), lines.len() as u32, &raw mut count)
+                        .GetLineMetrics(Some(&mut lines), &raw mut count)
                         .unwrap();
                 }
                 let trimmed = lines[0].isTrimmed.as_bool();
@@ -751,7 +751,7 @@ fn vector_selection_keeps_neutral_state_colors_through_resize_and_dpi_changes() 
     let _sta = crate::pane::test_support::apartment();
     let mut model = sample_model();
     model.list_view = true;
-    let device = windows_canvas::GpuDevice::new_warp().unwrap();
+    let device = windows::canvas::GpuDevice::new_warp().unwrap();
     let mut renderer = Renderer::new().unwrap();
     let bitmap = canvas::Offscreen::new(&device, 960, 480).unwrap();
     for (width, scale) in [(320, 1.0), (480, 1.25), (960, 2.0), (400, 1.0)] {
@@ -801,7 +801,7 @@ fn same_size_upload_borrows_original_pixel_buffer() {
 fn appearance_updates_preserve_uploaded_icons_and_refresh_text() {
     let _sta = crate::pane::test_support::apartment();
     let mut model = sample_model();
-    let device = windows_canvas::GpuDevice::new_warp().unwrap();
+    let device = windows::canvas::GpuDevice::new_warp().unwrap();
     let bitmap = canvas::Offscreen::new(&device, 600, 400).unwrap();
     let mut renderer = Renderer::new().unwrap();
     renderer.paint(&bitmap.target, 600, 400, 1.0, &model).unwrap();
@@ -832,7 +832,7 @@ fn identical_visible_icons_share_one_gpu_upload_and_changed_pixels_replace_it() 
         identity: ShellIdentity::Namespace { parsing_name: format!("shared:{index}") },
         ..template.clone()
     }).collect();
-    let device = windows_canvas::GpuDevice::new_warp().unwrap();
+    let device = windows::canvas::GpuDevice::new_warp().unwrap();
     let mut renderer = Renderer::new().unwrap();
     for scale in [1.0, 1.5, 2.0] {
         let bitmap = canvas::Offscreen::new(&device, (600.0 * scale) as u32, (400.0 * scale) as u32).unwrap();
@@ -851,7 +851,7 @@ fn identical_visible_icons_share_one_gpu_upload_and_changed_pixels_replace_it() 
 #[test]
 fn budgeted_icon_uploads_finish_when_scrolling_stops_and_refresh_replaced_pixels() {
     let _sta = crate::pane::test_support::apartment();
-    let device = windows_canvas::GpuDevice::new_warp().unwrap();
+    let device = windows::canvas::GpuDevice::new_warp().unwrap();
     let bitmap = canvas::Offscreen::new(&device, 720, 520).unwrap();
     let mut renderer = Renderer::new().unwrap();
     let mut model = sample_model();
@@ -901,7 +901,7 @@ fn scrolling_releases_offscreen_icon_textures() {
             details: Default::default(),
         })
         .collect();
-    let device = windows_canvas::GpuDevice::new().unwrap();
+    let device = windows::canvas::GpuDevice::new().unwrap();
     let bitmap = canvas::Offscreen::new(&device, 400, 240).unwrap();
     let mut renderer = Renderer::new().unwrap();
     for row in (0..150).step_by(5) {
@@ -940,7 +940,7 @@ fn horizontal_icon_fixture(free: bool, column: u32) -> GroupModel {
 #[test]
 fn horizontal_texture_lifecycle_preserves_pixels_and_bounds_uploads() {
     let _sta = crate::pane::test_support::apartment();
-    let device = windows_canvas::GpuDevice::new_warp().unwrap();
+    let device = windows::canvas::GpuDevice::new_warp().unwrap();
     for free in [false, true] {
         for scale in [1.0, 1.25, 1.5, 2.0] {
             let mut model = horizontal_icon_fixture(free, 0);
@@ -1002,7 +1002,7 @@ fn horizontal_texture_lifecycle_preserves_pixels_and_bounds_uploads() {
 #[test]
 fn overlapping_icons_cannot_exceed_spare_cache_limit() {
     let _sta = crate::pane::test_support::apartment();
-    let device = windows_canvas::GpuDevice::new_warp().unwrap();
+    let device = windows::canvas::GpuDevice::new_warp().unwrap();
     let mut model = sample_model();
     model.fixed_grid = true;
     model.free_layout = true;
@@ -1033,7 +1033,7 @@ fn overlapping_icons_cannot_exceed_spare_cache_limit() {
 #[test]
 fn horizontal_scroll_bounds_gpu_cache_for_wide_rows() {
     let _sta = crate::pane::test_support::apartment();
-    let device = windows_canvas::GpuDevice::new_warp().unwrap();
+    let device = windows::canvas::GpuDevice::new_warp().unwrap();
     for free in [false, true] {
         let mut model = sample_model();
         model.fixed_grid = true;

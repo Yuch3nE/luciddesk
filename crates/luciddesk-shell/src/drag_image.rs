@@ -36,7 +36,7 @@ impl FileDragImage {
         unsafe {
             let helper: IDragSourceHelper2 =
                 CoCreateInstance(&CLSID_DragDropHelper, None, CLSCTX_INPROC_SERVER)?;
-            helper.SetFlags(DSH_ALLOWDROPDESCRIPTIONTEXT as u32).ok()?;
+            helper.SetFlags(DSH_ALLOWDROPDESCRIPTIONTEXT.0 as u32)?;
             let info = BITMAPINFO {
                 bmiHeader: BITMAPINFOHEADER {
                     biSize: size_of::<BITMAPINFOHEADER>() as u32,
@@ -74,7 +74,7 @@ impl FileDragImage {
                 hbmpDragImage: HBITMAP(bitmap),
                 crColorKey: COLORREF(u32::MAX),
             };
-            if let Err(error) = helper.InitializeFromBitmap(&raw const image, data).ok() {
+            if let Err(error) = helper.InitializeFromBitmap(&raw const image, data) {
                 DeleteObject(bitmap);
                 return Err(error);
             }
@@ -100,14 +100,14 @@ fn set_boolean(data: &IDataObject, name: windows::core::PCWSTR, value: bool) -> 
         }
         let format = FORMATETC {
             cfFormat: format_id as u16,
-            dwAspect: DVASPECT_CONTENT,
+            dwAspect: DVASPECT_CONTENT.0 as u32,
             lindex: -1,
-            tymed: TYMED_HGLOBAL as u32,
+            tymed: TYMED_HGLOBAL.0 as u32,
             ..Default::default()
         };
         let memory = windows::checked::movable_global_alloc(size_of::<i32>())?;
         let mut medium = STGMEDIUM {
-            tymed: TYMED_HGLOBAL as u32,
+            tymed: TYMED_HGLOBAL.0 as u32,
             u: STGMEDIUM_0 { hGlobal: memory },
             ..Default::default()
         };
@@ -119,7 +119,7 @@ fn set_boolean(data: &IDataObject, name: windows::core::PCWSTR, value: bool) -> 
         }
         pointer.write(i32::from(value));
         let _ = GlobalUnlock(memory);
-        if let Err(error) = data.SetData(&format, &medium, true).ok() {
+        if let Err(error) = data.SetData(&format, &medium, true) {
             ReleaseStgMedium(&mut medium);
             return Err(error);
         }
@@ -173,9 +173,9 @@ mod tests {
             let helper = image.initialize(&data).unwrap();
             let format = FORMATETC {
                 cfFormat: RegisterClipboardFormatW(windows::core::w!("DragImageBits")) as u16,
-                dwAspect: DVASPECT_CONTENT,
+                dwAspect: DVASPECT_CONTENT.0 as u32,
                 lindex: -1,
-                tymed: TYMED_HGLOBAL as u32,
+                tymed: TYMED_HGLOBAL.0 as u32,
                 ..Default::default()
             };
             let mut medium = data

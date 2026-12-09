@@ -393,6 +393,7 @@ pub(super) fn start_connection(
     let pending_input = Rc::clone(&pending_desktop_input);
     let work_ready = state.borrow().wake.clone();
     let controller = windows_window::Window::new("LucidDesk Hybrid Controller")
+        .quit_on_close(false)
         .size(1, 1)
         .style(WS_POPUP)
         .ex_style(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE)
@@ -418,7 +419,7 @@ pub(super) fn start_connection(
                 }
                 icon_notify
                     .borrow_mut()
-                    .add(unsafe { icon_changes::capture(wparam, lparam as u32) });
+                    .add(unsafe { icon_changes::capture(wparam, windows::Win32::UI::Shell::SHCNE_ID(lparam as u32)) });
                 Some(0)
             } else if message == RECYCLE_CHANGE_MESSAGE {
                 work_ready.notify();

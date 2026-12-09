@@ -155,7 +155,7 @@ impl Observer {
             let menu_active = awaiting_transition || hidden_native_loop;
             if transition.expired(now, awaiting_transition || (host.is_some() && close.seen && hidden_native_loop)) {
                 trace!("native_popup_transition_timed_out=true");
-                return Err(windows::core::WIN32_ERROR(windows::Win32::Foundation::ERROR_TIMEOUT).to_hresult().into());
+                return Err(windows::Win32::Foundation::ERROR_TIMEOUT.to_hresult().into());
             }
             if close.closed(now, observed, visible, menu_active) {
                 trace!("native_popup_closed_after_ms={}", start.elapsed().as_millis());

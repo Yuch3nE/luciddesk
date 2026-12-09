@@ -1575,7 +1575,7 @@ fn pane_layer_switch_and_wallpaper_material_initialize() {
     unsafe {
         windows::Win32::Graphics::Dwm::DwmGetWindowAttribute(
             windows::Win32::Foundation::HWND(hwnd),
-            windows::Win32::Graphics::Dwm::DWMWA_NCRENDERING_ENABLED as u32,
+            windows::Win32::Graphics::Dwm::DWMWA_NCRENDERING_ENABLED,
             (&raw mut frame_enabled).cast(),
             4,
         )
@@ -2041,11 +2041,11 @@ fn settings_window_applies_clicks_and_closes_without_exiting() {
             let mut preference = 0i32;
             DwmGetWindowAttribute(
                 windows::Win32::Foundation::HWND(hwnd),
-                DWMWA_WINDOW_CORNER_PREFERENCE as u32,
+                DWMWA_WINDOW_CORNER_PREFERENCE,
                 (&raw mut preference).cast(),
                 size_of::<i32>() as u32,
             ).unwrap();
-            assert_eq!(preference, DWMWCP_DONOTROUND);
+            assert_eq!(preference, DWMWCP_DONOTROUND.0);
         }
         SendMessageW(hwnd, WM_SYSCOMMAND, SC_MAXIMIZE as usize, 0);
         assert_ne!(IsZoomed(hwnd), 0);

@@ -61,7 +61,7 @@ impl Layer {
     ) -> Result<Self> {
         unsafe {
             let device = composition_device(dxgi)?;
-            let target = device.CreateTargetForHwnd(hwnd, above_children)?;
+            let target = device.CreateTargetForHwnd(hwnd.cast(), above_children)?;
             let visual = device.CreateVisual()?;
             let opacity = device.CreateEffectGroup()?;
             opacity.SetOpacity2(initial_opacity).ok()?;

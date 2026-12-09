@@ -138,16 +138,16 @@ pub fn commit_shell_rename(
         let item: IShellItem = SHCreateItemFromParsingName(&parsing_name, None)?;
         let operation: IFileOperation =
             CoCreateInstance(&FileOperation, None, CLSCTX_INPROC_SERVER)?;
-        operation.SetOwnerWindow(owner).ok()?;
+        operation.SetOwnerWindow(owner)?;
         let outcome = Rc::new(RefCell::new(None));
-        let sink: IFileOperationProgressSink = RenameResult(outcome.clone()).into();
-        operation.RenameItem(&item, &HSTRING::from(name), &sink).ok()?;
+        let sink: IFileOperationProgressSink = RenameResult::new(outcome.clone()).into();
+        operation.RenameItem(&item, &HSTRING::from(name), &sink)?;
         let performed = operation.PerformOperations();
         let reported = outcome.borrow_mut().take();
         if let Some(Ok(Some(renamed))) = reported {
             return Ok(Some(renamed));
         }
-        if !crate::file_command::command_completed(performed.ok())? {
+        if !crate::file_command::command_completed(performed)? {
             return Ok(None);
         }
         if operation.GetAnyOperationsAborted()?.as_bool() {
@@ -157,8 +157,16 @@ pub fn commit_shell_rename(
     }
 }
 
-#[implement(IFileOperationProgressSink)]
-struct RenameResult(Rc<RefCell<Option<Result<Option<CommittedRename>>>>>);
+type RenameOutcome = Rc<RefCell<Option<Result<Option<CommittedRename>>>>>;
+
+#[implement(IFileOperationProgressSink, Agile = false)]
+struct RenameResult(windows::apartment::ApartmentState<RenameOutcome>);
+
+impl RenameResult {
+    fn new(outcome: RenameOutcome) -> Self {
+        Self(windows::apartment::ApartmentState::new(outcome))
+    }
+}
 impl IFileOperationProgressSink_Impl for RenameResult_Impl {
     fn PostRenameItem(
         &self,
@@ -168,6 +176,7 @@ impl IFileOperationProgressSink_Impl for RenameResult_Impl {
         result: HRESULT,
         item: Ref<IShellItem>,
     ) -> Result<()> {
+        let state = self.0.get()?;
         let outcome = crate::file_command::command_completed(result.ok()).map(|completed| {
             let committed = completed
                 && (item.as_ref().is_some()
@@ -179,7 +188,7 @@ impl IFileOperationProgressSink_Impl for RenameResult_Impl {
                     .filter(|name| !name.is_empty()),
             })
         });
-        *self.0.borrow_mut() = Some(outcome);
+        *state.borrow_mut() = Some(outcome);
         Ok(())
     }
     fn StartOperations(&self) -> Result<()> {
@@ -289,7 +298,7 @@ mod tests {
     #[test]
     fn rename_callback_reports_explicit_cancellation() {
         let outcome = Rc::new(RefCell::new(None));
-        let sink: IFileOperationProgressSink = RenameResult(outcome.clone()).into();
+        let sink: IFileOperationProgressSink = RenameResult::new(outcome.clone()).into();
         unsafe {
             sink.PostRenameItem(
                 0,
@@ -315,7 +324,7 @@ mod tests {
         let (volume, file) = crate::namespace::stable_file_identity(&before).unwrap();
         let old = ShellIdentity::FileSystem { path: before.clone(), volume_id: Some(volume), file_id: Some(file) };
         let outcome = Rc::new(RefCell::new(None));
-        let sink: IFileOperationProgressSink = RenameResult(outcome.clone()).into();
+        let sink: IFileOperationProgressSink = RenameResult::new(outcome.clone()).into();
         unsafe { sink.PostRenameItem(0, None::<&IShellItem>, windows::core::w!("reported.txt"), S_OK, None::<&IShellItem>) }.unwrap();
         let committed = outcome.borrow_mut().take().unwrap().unwrap().unwrap();
         std::fs::write(&after, b"unrelated file").unwrap();

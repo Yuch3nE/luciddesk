@@ -42,7 +42,7 @@ impl PaintViewport<'_, '_> {
 struct WidgetCanvas<'a, 'b> {
     pass: &'a canvas::DrawPass<'b>,
     painter: &'a Painter,
-    brushes: [&'a windows_canvas::Brush; WIDGET_BRUSH_COUNT],
+    brushes: [&'a windows::canvas::Brush; WIDGET_BRUSH_COUNT],
     leading_text: Option<(usize, f32)>,
     bold_leading: bool,
     motion: ControlMotion,
@@ -262,15 +262,15 @@ pub(super) struct Painter {
     frame_cache: RefCell<canvas::FrameCache>,
     preview: RefCell<Option<CachedPreview>>,
     brushes: RefCell<super::super::canvas::Brushes<{ WINDOW_BRUSH_COUNT + WIDGET_BRUSH_COUNT }>>,
-    icon_bitmap: RefCell<Option<(ID2D1DeviceContext, windows_canvas::Bitmap)>>,
+    icon_bitmap: RefCell<Option<(ID2D1DeviceContext, windows::canvas::Bitmap)>>,
     #[cfg(test)]
     icon_uploads: std::cell::Cell<usize>,
-    formats: Vec<windows_canvas::TextFormat>,
-    button_format: windows_canvas::TextFormat,
-    selected_button_format: windows_canvas::TextFormat,
-    selected_nav_format: windows_canvas::TextFormat,
-    new_group_format: windows_canvas::TextFormat,
-    font_preview_formats: RefCell<HashMap<String, windows_canvas::TextFormat>>,
+    formats: Vec<windows::canvas::TextFormat>,
+    button_format: windows::canvas::TextFormat,
+    selected_button_format: windows::canvas::TextFormat,
+    selected_nav_format: windows::canvas::TextFormat,
+    new_group_format: windows::canvas::TextFormat,
+    font_preview_formats: RefCell<HashMap<String, windows::canvas::TextFormat>>,
     drag_handle: std::cell::OnceCell<Option<fonts::DragHandleFont>>,
 }
 impl Drop for Painter {
@@ -279,7 +279,7 @@ impl Drop for Painter {
 
 impl Painter {
     pub(super) fn new() -> windows::core::Result<Self> {
-        use windows_canvas::{FontWeight, ParagraphAlignment, TextFormat, WordWrapping};
+        use windows::canvas::{FontWeight, ParagraphAlignment, TextFormat, WordWrapping};
         let family = super::super::fonts::family();
         let mut formats = vec![];
         for (i, size) in [
@@ -333,11 +333,11 @@ impl Painter {
                 WordWrapping::NoWrap
             });
             let format = if matches!(i, 4 | 5 | Tokens::CAPTION_ICON | Tokens::MONO_BADGE | Tokens::NEUTRAL_BADGE) {
-                format.with_alignment(windows_canvas::TextAlignment::Center)
+                format.with_alignment(windows::canvas::TextAlignment::Center)
             } else if i == Tokens::CONTROL_TEXT {
-                format.with_alignment(windows_canvas::TextAlignment::Leading)
+                format.with_alignment(windows::canvas::TextAlignment::Leading)
             } else if matches!(i, Tokens::VALUE_TEXT | Tokens::SECONDARY_VALUE) {
-                format.with_alignment(windows_canvas::TextAlignment::Trailing)
+                format.with_alignment(windows::canvas::TextAlignment::Trailing)
             } else {
                 format
             };
@@ -352,10 +352,10 @@ impl Painter {
             super::super::canvas::ellipsis(&format)?;
             Ok(format)
         };
-        let button_format = control_format(windows_canvas::TextAlignment::Center, FontWeight::NORMAL)?;
-        let selected_button_format = control_format(windows_canvas::TextAlignment::Center, FontWeight(500))?;
-        let selected_nav_format = control_format(windows_canvas::TextAlignment::Leading, FontWeight(500))?;
-        let new_group_format = control_format(windows_canvas::TextAlignment::Leading, DestinationChange::NEW_GROUP_WEIGHT)?;
+        let button_format = control_format(windows::canvas::TextAlignment::Center, FontWeight::NORMAL)?;
+        let selected_button_format = control_format(windows::canvas::TextAlignment::Center, FontWeight(500))?;
+        let selected_nav_format = control_format(windows::canvas::TextAlignment::Leading, FontWeight(500))?;
+        let new_group_format = control_format(windows::canvas::TextAlignment::Leading, DestinationChange::NEW_GROUP_WEIGHT)?;
         Ok(Self {
             frame_cache: Default::default(),
             preview: RefCell::new(None),
@@ -372,20 +372,20 @@ impl Painter {
             drag_handle: std::cell::OnceCell::new(),
         })
     }
-    fn font_preview_format(&self, family: &str) -> Option<windows_canvas::TextFormat> {
+    fn font_preview_format(&self, family: &str) -> Option<windows::canvas::TextFormat> {
         let mut cache = self.font_preview_formats.borrow_mut();
         if let Some(format) = cache.get(family) {
             return Some(format.clone());
         }
-        let format = windows_canvas::TextFormat::with_weight(
+        let format = windows::canvas::TextFormat::with_weight(
             family,
             13.0,
-            windows_canvas::FontWeight::NORMAL,
+            windows::canvas::FontWeight::NORMAL,
         )
         .ok()?
-        .with_paragraph_alignment(windows_canvas::ParagraphAlignment::Center)
-        .with_alignment(windows_canvas::TextAlignment::Trailing)
-        .with_word_wrapping(windows_canvas::WordWrapping::NoWrap);
+        .with_paragraph_alignment(windows::canvas::ParagraphAlignment::Center)
+        .with_alignment(windows::canvas::TextAlignment::Trailing)
+        .with_word_wrapping(windows::canvas::WordWrapping::NoWrap);
         let _ = super::super::canvas::ellipsis(&format);
         if cache.len() >= 128 {
             cache.clear();
@@ -394,7 +394,7 @@ impl Painter {
         Some(format)
     }
     pub(super) fn label_width(&self, text: &str) -> windows::core::Result<f32> {
-        let layout = canvas_result(windows_canvas::TextLayout::new(
+        let layout = canvas_result(windows::canvas::TextLayout::new(
             text,
             &self.formats[1],
             4096.0,
@@ -1644,7 +1644,7 @@ mod tests {
     #[test]
     fn settings_icon_upload_is_reused_and_released_when_not_visible() {
         let _sta = crate::pane::test_support::apartment();
-        let device = windows_canvas::GpuDevice::new_warp().unwrap();
+        let device = windows::canvas::GpuDevice::new_warp().unwrap();
         let first = super::super::super::canvas::Offscreen::new(&device, 800, 600).unwrap();
         let second = super::super::super::canvas::Offscreen::new(&device, 800, 600).unwrap();
         let painter = Painter::new().unwrap();

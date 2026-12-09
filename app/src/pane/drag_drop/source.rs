@@ -1,7 +1,7 @@
 //! Keep a pane icon's return to the desktop inside LucidDesk after OLE starts.
 use super::{PaneDrag, is_desktop_drop, with_pane_drag};
 use luciddesk_shell::{FileDrag, FileDragImage};
-use std::{cell::Cell, rc::Rc};
+use std::sync::{Arc, Mutex, PoisonError};
 use windows::{
     Win32::{
         Foundation::{DRAGDROP_S_CANCEL, DRAGDROP_S_DROP, DRAGDROP_S_USEDEFAULTCURSORS, HWND, S_OK},
@@ -21,18 +21,18 @@ pub(in crate::pane) fn run_pane_drag(
     image: Option<&FileDragImage>,
     desktop_view: Option<isize>,
 ) -> Result<Option<POINT>> {
-    let desktop_drop = Rc::new(Cell::new(None));
+    let desktop_drop = Arc::new(Mutex::new(None));
     let source = desktop_view.map(|view| -> IDropSource {
-        PaneDropSource { view, desktop_drop: Rc::clone(&desktop_drop) }.into()
+        PaneDropSource { view, desktop_drop: desktop_drop.clone() }.into()
     });
     with_pane_drag(data.data(), drag, || data.run_with_source(owner, image, source.as_ref()))?;
-    Ok(desktop_drop.take())
+    Ok(desktop_drop.lock().unwrap_or_else(PoisonError::into_inner).take())
 }
 
-#[implement(IDropSource)]
+#[implement(IDropSource, Agile = false)]
 struct PaneDropSource {
     view: isize,
-    desktop_drop: Rc<Cell<Option<POINT>>>,
+    desktop_drop: Arc<Mutex<Option<POINT>>>,
 }
 
 impl PaneDropSource {
@@ -45,13 +45,13 @@ impl PaneDropSource {
         if escape_pressed {
             return DRAGDROP_S_CANCEL;
         }
-        if keys & MK_LBUTTON != 0 {
+        if (keys & MK_LBUTTON).0 != 0 {
             return S_OK;
         }
         // The file already lives on the desktop. Abort the Shell drop and let
         // the pane release its membership once the OLE loop is finished.
         if let Some(point) = desktop_at_cursor() {
-            self.desktop_drop.set(Some(point));
+            *self.desktop_drop.lock().unwrap_or_else(PoisonError::into_inner) = Some(point);
             return DRAGDROP_S_CANCEL;
         }
         DRAGDROP_S_DROP
@@ -78,31 +78,31 @@ mod tests {
 
     #[test]
     fn drop_source_preserves_the_ole_status_codes() {
-        let source: IDropSource = PaneDropSource { view: 0, desktop_drop: Rc::new(Cell::new(None)) }.into();
+        let source: IDropSource = PaneDropSource { view: 0, desktop_drop: Arc::new(Mutex::new(None)) }.into();
         unsafe {
             assert_eq!(source.QueryContinueDrag(false, MK_LBUTTON), S_OK);
-            assert_eq!(source.QueryContinueDrag(true, 0), DRAGDROP_S_CANCEL);
-            assert_eq!(source.QueryContinueDrag(false, 0), DRAGDROP_S_DROP);
-            assert_eq!(source.GiveFeedback(0), DRAGDROP_S_USEDEFAULTCURSORS);
+            assert_eq!(source.QueryContinueDrag(true, Default::default()), DRAGDROP_S_CANCEL);
+            assert_eq!(source.QueryContinueDrag(false, Default::default()), DRAGDROP_S_DROP);
+            assert_eq!(source.GiveFeedback(Default::default()), DRAGDROP_S_USEDEFAULTCURSORS);
         }
     }
 
     #[test]
     fn releasing_on_the_desktop_cancels_the_shell_drop_and_keeps_the_drop_point() {
-        let source = PaneDropSource { view: 0, desktop_drop: Rc::new(Cell::new(None)) };
+        let source = PaneDropSource { view: 0, desktop_drop: Arc::new(Mutex::new(None)) };
         let point = POINT { x: -460, y: 140 };
-        assert_eq!(source.continue_drag(false, 0, || Some(point)), DRAGDROP_S_CANCEL);
-        let returned = source.desktop_drop.take().unwrap();
+        assert_eq!(source.continue_drag(false, Default::default(), || Some(point)), DRAGDROP_S_CANCEL);
+        let returned = source.desktop_drop.lock().unwrap().take().unwrap();
         assert_eq!((returned.x, returned.y), (point.x, point.y));
     }
 
     #[test]
     fn holding_the_button_escape_and_external_drops_keep_their_ole_behavior() {
-        let source = PaneDropSource { view: 0, desktop_drop: Rc::new(Cell::new(None)) };
+        let source = PaneDropSource { view: 0, desktop_drop: Arc::new(Mutex::new(None)) };
         assert_eq!(source.continue_drag(false, MK_LBUTTON, || panic!("button still pressed")), S_OK);
-        assert_eq!(source.continue_drag(true, 0, || panic!("drag cancelled")), DRAGDROP_S_CANCEL);
-        assert_eq!(source.continue_drag(false, 0, || None), DRAGDROP_S_DROP);
-        assert!(source.desktop_drop.get().is_none());
+        assert_eq!(source.continue_drag(true, Default::default(), || panic!("drag cancelled")), DRAGDROP_S_CANCEL);
+        assert_eq!(source.continue_drag(false, Default::default(), || None), DRAGDROP_S_DROP);
+        assert!(source.desktop_drop.lock().unwrap().is_none());
     }
 
     #[test]

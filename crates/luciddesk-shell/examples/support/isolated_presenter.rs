@@ -5,19 +5,22 @@ use windows::{core::{implement, Interface, IUnknown, GUID, HRESULT, Result}, Win
     Foundation::{HWND, E_NOINTERFACE}, System::Com::{IServiceProvider, IServiceProvider_Impl, CoCreateInstance, CLSCTX_INPROC_SERVER}, UI::Shell::IShellView,
 }};
 
-#[implement(IServiceProvider)]
-pub struct Site { presenter: IUnknown, _callback: IUnknown }
+#[implement(IServiceProvider, Agile = false)]
+struct Site(windows::apartment::ApartmentState<SiteState>);
+
+struct SiteState { presenter: IUnknown, _callback: IUnknown }
 impl IServiceProvider_Impl for Site_Impl {
     fn QueryService(&self, service: *const GUID, iid: *const GUID, out: *mut *mut c_void) -> Result<()> {
         unsafe {
             *out = std::ptr::null_mut();
             if *service != GUID::from_u128(0xb306c5b1_b4f2_473c_b6ff_701b246ce2d2) { return Err(E_NOINTERFACE.into()); }
             let _ = std::fs::write(concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/isolated-presenter-query.log"), format!("presenter_service_requested iid={:?}", *iid));
-            (self.presenter.vtable().QueryInterface)(self.presenter.as_raw(), iid, out).ok()
+            let state = self.0.get()?;
+            (state.presenter.vtable().QueryInterface)(state.presenter.as_raw(), iid, out).ok()
         }
     }
 }
-impl Drop for Site {
+impl Drop for SiteState {
     fn drop(&mut self) {
         if let Ok(closable) = self.presenter.cast::<windows::Foundation::IClosable>() { let _ = closable.Close(); }
     }
@@ -39,6 +42,6 @@ pub fn create(view: &IShellView, hwnd: HWND) -> Result<IServiceProvider> {
         let initialize: Initialize = std::mem::transmute(*table.add(3));
         initialize(presenter.as_raw(), 1, callback.as_raw(), hwnd, 1).ok()?;
         let _ = std::fs::write(concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/isolated-presenter-init.log"), format!("initialized=true hwnd={hwnd:?}"));
-        Ok(Site { presenter, _callback: callback }.into())
+        Ok(Site(windows::apartment::ApartmentState::new(SiteState { presenter, _callback: callback })).into())
     }
 }

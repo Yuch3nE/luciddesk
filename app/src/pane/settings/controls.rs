@@ -169,7 +169,7 @@ pub(super) struct SectionHeader {
 impl SectionHeader {
     pub const TITLE_INSET: f32 = Style::ICON_SLOT + Style::ICON_GAP;
     pub const TITLE_SIZE: f32 = Style::TEXT_SIZE;
-    pub const TITLE_WEIGHT: windows_canvas::FontWeight = windows_canvas::FontWeight(600);
+    pub const TITLE_WEIGHT: windows::canvas::FontWeight = windows::canvas::FontWeight(600);
 
     pub fn measure_summary(summary: &str, width: f32) -> f32 {
         (text_width(summary, 12.0).ceil() + 1.0).min(width / 3.0)
@@ -211,7 +211,7 @@ pub(super) struct Destination {
 }
 
 impl Destination {
-    fn new((group, rule): (&str, String), weight: windows_canvas::FontWeight) -> Self {
+    fn new((group, rule): (&str, String), weight: windows::canvas::FontWeight) -> Self {
         Self {
             group: group.into(),
             group_width: text_width_with_weight(group, Style::TEXT_SIZE, weight).ceil() + 1.0,
@@ -243,10 +243,10 @@ pub(super) struct DestinationChange {
 impl DestinationChange {
     pub const HEIGHT: f32 = 28.0;
     const ARROW_WIDTH: f32 = 20.0;
-    pub const NEW_GROUP_WEIGHT: windows_canvas::FontWeight = windows_canvas::FontWeight::BOLD;
+    pub const NEW_GROUP_WEIGHT: windows::canvas::FontWeight = windows::canvas::FontWeight::BOLD;
 
     pub fn new(mut bounds: Rect, before: (&str, String), after: (&str, String)) -> Self {
-        let mut before = Destination::new(before, windows_canvas::FontWeight::NORMAL);
+        let mut before = Destination::new(before, windows::canvas::FontWeight::NORMAL);
         let mut after = Destination::new(after, Self::NEW_GROUP_WEIGHT);
         let spacing = Self::ARROW_WIDTH + 2.0 * Tokens::GAP;
         let reserved = before.rule_width + after.rule_width + spacing;

@@ -5,7 +5,7 @@ use super::{
 use crate::graphics::{DrawPass, canvas_result};
 use std::sync::{Arc, LazyLock};
 use windows::Win32::Graphics::Direct2D::ID2D1StrokeStyle;
-use windows_canvas::{
+use windows::canvas::{
     Brush, ColorF, Ellipse, FontWeight, ParagraphAlignment, Rect, RoundedRect, TextAlignment,
     TextFormat, Vector2, WordWrapping,
 };
@@ -78,7 +78,7 @@ impl Drawing {
             return width;
         }
         let measure = |text: &str| {
-            windows_canvas::TextLayout::new(text, &self.small, 200.0, 23.0)
+            windows::canvas::TextLayout::new(text, &self.small, 200.0, 23.0)
                 .map(|layout| layout.metrics().width_including_trailing_whitespace)
                 .unwrap_or(28.0)
         };
@@ -223,7 +223,7 @@ impl Drawing {
     ) -> windows::core::Result<()> {
         let h = rect.bottom - rect.top;
         if value == "—" {
-            let layout = canvas_result(windows_canvas::TextLayout::new(
+            let layout = canvas_result(windows::canvas::TextLayout::new(
                 value,
                 &self.value,
                 4096.0,
@@ -247,11 +247,11 @@ impl Drawing {
             };
             let (number, unit) = rate_parts(down);
             let arrow_layout =
-                canvas_result(windows_canvas::TextLayout::new("↓", &self.rate_arrow, 200.0, h))?;
+                canvas_result(windows::canvas::TextLayout::new("↓", &self.rate_arrow, 200.0, h))?;
             let num_layout =
-                canvas_result(windows_canvas::TextLayout::new(&number, &self.rate, 4096.0, h))?;
+                canvas_result(windows::canvas::TextLayout::new(&number, &self.rate, 4096.0, h))?;
             let unit_layout =
-                canvas_result(windows_canvas::TextLayout::new(&unit, &self.small, 4096.0, h))?;
+                canvas_result(windows::canvas::TextLayout::new(&unit, &self.small, 4096.0, h))?;
             let arrow_w = arrow_layout.metrics().width_including_trailing_whitespace;
             let num_w = num_layout.metrics().width_including_trailing_whitespace;
             let unit_w = unit_layout.metrics().width_including_trailing_whitespace;
@@ -288,9 +288,9 @@ impl Drawing {
         }
         if let Some(number) = value.strip_suffix('%') {
             let num_layout =
-                canvas_result(windows_canvas::TextLayout::new(number, &self.value, 4096.0, h))?;
+                canvas_result(windows::canvas::TextLayout::new(number, &self.value, 4096.0, h))?;
             let pct_layout =
-                canvas_result(windows_canvas::TextLayout::new("%", &self.value_unit, 200.0, h))?;
+                canvas_result(windows::canvas::TextLayout::new("%", &self.value_unit, 200.0, h))?;
             let num_w = num_layout.metrics().width_including_trailing_whitespace;
             let pct_w = pct_layout.metrics().width_including_trailing_whitespace;
             let total_w = num_w + 1.5 + pct_w;
@@ -332,8 +332,8 @@ impl Drawing {
         let h = 24.0;
         if let Some(number) = value.strip_suffix('%') {
             let num_layout =
-                canvas_result(windows_canvas::TextLayout::new(number, num_format, 200.0, h))?;
-            let pct_layout = canvas_result(windows_canvas::TextLayout::new(
+                canvas_result(windows::canvas::TextLayout::new(number, num_format, 200.0, h))?;
+            let pct_layout = canvas_result(windows::canvas::TextLayout::new(
                 "%",
                 &self.compact_percent,
                 100.0,
@@ -367,7 +367,7 @@ impl Drawing {
             }
         } else {
             let layout =
-                canvas_result(windows_canvas::TextLayout::new(value, num_format, 200.0, h))?;
+                canvas_result(windows::canvas::TextLayout::new(value, num_format, 200.0, h))?;
             let w = layout
                 .metrics()
                 .width_including_trailing_whitespace
@@ -1141,7 +1141,7 @@ impl Drawing {
             target.clipped_text(&number, &self.disk_value, &rect, muted);
             return Ok(());
         }
-        let layout = canvas_result(windows_canvas::TextLayout::new(
+        let layout = canvas_result(windows::canvas::TextLayout::new(
             &number,
             &self.disk_value,
             4096.0,
@@ -1791,7 +1791,7 @@ mod tests {
     #[test]
     fn compact_dashboard_renders_sample_values_and_limits_at_native_scales() {
         use windows::core::Interface;
-        let device = windows_canvas::GpuDevice::new_warp().unwrap();
+        let device = windows::canvas::GpuDevice::new_warp().unwrap();
         let mut drawing = Drawing::new().unwrap();
         drawing.was_paused = true;
         let device_reading = |id: &str, rate, usage| Device {
@@ -1854,10 +1854,10 @@ mod tests {
                                 .unwrap();
                             let mut result = Ok(());
                             bitmap.draw(|session| {
-                                let ptr = session.raw().as_raw();
+                                let ptr = session.as_interface::<windows::Win32::Graphics::Direct2D::ID2D1DeviceContext>().as_raw();
                                 let native = unsafe { windows::Win32::Graphics::Direct2D::ID2D1DeviceContext::from_raw_borrowed(&ptr).unwrap() };
                                 unsafe { native.SetDpi(96.0 * scale, 96.0 * scale); }
-                                let target = DrawPass::new(session.raw(), native);
+                                let target = DrawPass::new(native);
                                 let background = if dark { 0.12549 } else { 1.0 };
                                 target.clear(ColorF::new(background, background, background, 1.0));
                                 let ink = if dark { 1.0 } else { 0.0 };
@@ -2075,7 +2075,7 @@ mod tests {
             vec![50.0, 50.0]
         );
 
-        let device = windows_canvas::GpuDevice::new_warp().unwrap();
+        let device = windows::canvas::GpuDevice::new_warp().unwrap();
         let mut drawing = Drawing::new().unwrap();
         drawing.was_paused = true;
         let now = Instant::now();
@@ -2165,14 +2165,14 @@ mod tests {
             let mut result = Ok(());
             bitmap
                 .draw(|session| {
-                    let ptr = session.raw().as_raw();
+                    let ptr = session.as_interface::<windows::Win32::Graphics::Direct2D::ID2D1DeviceContext>().as_raw();
                     let native = unsafe {
                         windows::Win32::Graphics::Direct2D::ID2D1DeviceContext::from_raw_borrowed(
                             &ptr,
                         )
                         .unwrap()
                     };
-                    let target = DrawPass::new(session.raw(), native);
+                    let target = DrawPass::new(native);
                     let background = if dark { 0.12549 } else { 1.0 };
                     target.clear(ColorF::new(background, background, background, 1.0));
                     result = drawing.paint(

@@ -7,12 +7,14 @@ license.workspace = true
 publish = false
 
 [dependencies]
-windows-core = "=0.100.0"
-windows-collections = "=0.100.0"
-windows-future = "=0.100.0"
-windows-time = "=0.100.0"
+windows-canvas = { version = "=0.101.0", default-features = false }
+windows-core = "=0.101.0"
+windows-collections = "=0.101.0"
+windows-future = "=0.101.0"
+windows-time = "=0.101.0"
 windows-numerics.workspace = true
-windows-link = "=0.100.0"
+windows-link = "=0.101.0"
+windows-reference = "=0.101.0"
 
 [lints]
 workspace = true

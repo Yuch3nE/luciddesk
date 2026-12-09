@@ -225,11 +225,11 @@ fn enumerate_shell_folder(
     complete_source: bool,
     managed: Option<&[ShellIdentity]>,
 ) -> Result<Vec<ShellEntry>, ShellError> {
-    let flags = (SHCONTF_FOLDERS
-        | SHCONTF_NONFOLDERS
+    let flags = (SHCONTF_FOLDERS.0
+        | SHCONTF_NONFOLDERS.0
         | if complete_source {
-            windows::Win32::UI::Shell::SHCONTF_INCLUDEHIDDEN
-                | windows::Win32::UI::Shell::SHCONTF_INCLUDESUPERHIDDEN
+            windows::Win32::UI::Shell::SHCONTF_INCLUDEHIDDEN.0
+                | windows::Win32::UI::Shell::SHCONTF_INCLUDESUPERHIDDEN.0
         } else {
             0
         }) as u32;
@@ -242,7 +242,7 @@ fn enumerate_shell_folder(
     loop {
         let mut child = [ptr::null_mut()];
         let mut fetched = 0_u32;
-        let result = unsafe { enumerator.Next(1, child.as_mut_ptr(), Some(&raw mut fetched)) };
+        let result = unsafe { enumerator.Next(&mut child, Some(&raw mut fetched)) };
         if fetched == 0 {
             if result.is_err() {
                 return Err(windows::core::Error::from(result).into());
@@ -346,7 +346,7 @@ fn shell_entry_with_identity(
         | SFGAO_CANRENAME
         | SFGAO_CANDELETE;
     let raw_attributes =
-        unsafe { item.GetAttributes(attribute_mask) }.map_or(0, |attributes| attributes);
+        unsafe { item.GetAttributes(attribute_mask) }.map_or(0, |attributes| attributes.0);
     shell_entry_from_attributes(identity, display_name, path, raw_attributes)
 }
 
@@ -397,15 +397,15 @@ pub(crate) fn shell_entry_from_attributes(
             .is_some_and(|extension| extension.eq_ignore_ascii_case("lnk"))
     });
     let attributes = ShellAttributes {
-        folder: raw_attributes & SFGAO_FOLDER != 0
+        folder: raw_attributes & SFGAO_FOLDER.0 != 0
             || metadata.as_ref().is_some_and(fs::Metadata::is_dir),
         filesystem_directory: metadata.as_ref().map(fs::Metadata::is_dir),
-        file_system: raw_attributes & SFGAO_FILESYSTEM != 0 || path.is_some(),
-        link: raw_attributes & SFGAO_LINK != 0 || path_is_link,
-        hidden: raw_attributes & SFGAO_HIDDEN != 0,
+        file_system: raw_attributes & SFGAO_FILESYSTEM.0 != 0 || path.is_some(),
+        link: raw_attributes & SFGAO_LINK.0 != 0 || path_is_link,
+        hidden: raw_attributes & SFGAO_HIDDEN.0 != 0,
         system: metadata.as_ref().is_some_and(|value| value.file_attributes() & FILE_ATTRIBUTE_SYSTEM != 0),
-        can_rename: raw_attributes & SFGAO_CANRENAME != 0,
-        can_delete: raw_attributes & SFGAO_CANDELETE != 0,
+        can_rename: raw_attributes & SFGAO_CANRENAME.0 != 0,
+        can_delete: raw_attributes & SFGAO_CANDELETE.0 != 0,
     };
     let size = metadata
         .as_ref()

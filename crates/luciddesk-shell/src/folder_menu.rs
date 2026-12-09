@@ -25,18 +25,19 @@ pub enum FolderMenuResult {
     Invoked { created: Option<PathBuf> },
 }
 
-#[implement(INewMenuClient, IServiceProvider)]
-struct NewClient(Rc<RefCell<Option<PathBuf>>>);
+#[implement(INewMenuClient, IServiceProvider, Agile = false)]
+struct NewClient(windows::apartment::ApartmentState<Rc<RefCell<Option<PathBuf>>>>);
 impl INewMenuClient_Impl for NewClient_Impl {
     fn IncludeItems(&self) -> Result<i32> {
-        Ok(NMCII_ITEMS | NMCII_FOLDERS)
+        Ok(NMCII_ITEMS.0 | NMCII_FOLDERS.0)
     }
     fn SelectAndEditItem(&self, pidl: *const Common::ITEMIDLIST, _: i32) -> Result<()> {
+        let created = self.0.get()?;
         unsafe {
             let item: IShellItem = SHCreateItemFromIDList(pidl)?;
             let name = item.GetDisplayName(SIGDN_FILESYSPATH)?;
             use std::os::windows::ffi::OsStringExt;
-            *self.0.borrow_mut() =
+            *created.borrow_mut() =
                 Some(PathBuf::from(std::ffi::OsString::from_wide(name.as_wide())));
             CoTaskMemFree(Some(name.0.cast()));
         }
@@ -89,9 +90,9 @@ pub fn show_folder_menu(owner: HWND, path: &Path, point: POINT) -> Result<Folder
     let _active = crate::native_menu::ActiveMenu::acquire()?;
     let context = background_context(owner, path)?;
     let created = Rc::new(RefCell::new(None));
-    let site: INewMenuClient = NewClient(Rc::clone(&created)).into();
+    let site: INewMenuClient = NewClient(windows::apartment::ApartmentState::new(created.clone())).into();
     let site_binding = context.cast::<IObjectWithSite>().ok().and_then(|with_site| {
-        unsafe { with_site.SetSite(&site) }.ok().ok()?;
+        unsafe { with_site.SetSite(&site) }.ok()?;
         Some(MenuSite(with_site))
     });
     let theme = luciddesk_menu::apply_scoped_theme(owner.0);
@@ -116,7 +117,7 @@ pub fn show_folder_menu(owner: HWND, path: &Path, point: POINT) -> Result<Folder
         );
         let chosen = TrackPopupMenuEx(
             menu.0,
-            TPM_RETURNCMD | TPM_RIGHTBUTTON,
+            (TPM_RETURNCMD | TPM_RIGHTBUTTON).0,
             point.x,
             point.y,
             owner,
@@ -134,7 +135,7 @@ pub fn show_folder_menu(owner: HWND, path: &Path, point: POINT) -> Result<Folder
         let directory = HSTRING::from(path.as_os_str());
         command.lpDirectoryW = PCWSTR(directory.as_ptr());
         let invoked = context.InvokeCommand((&raw const command).cast());
-        if !crate::file_command::command_completed(invoked.ok())? {
+        if !crate::file_command::command_completed(invoked)? {
             return Ok(FolderMenuResult::Cancelled);
         }
         drop(site_binding);
@@ -149,12 +150,12 @@ mod tests {
     use super::*;
     use windows::{Win32::System::Ole::IObjectWithSite_Impl, core::Ref};
 
-    #[implement(IObjectWithSite)]
-    struct SiteRecorder(Rc<RefCell<Vec<bool>>>);
+    #[implement(IObjectWithSite, Agile = false)]
+    struct SiteRecorder(windows::apartment::ApartmentState<Rc<RefCell<Vec<bool>>>>);
 
     impl IObjectWithSite_Impl for SiteRecorder_Impl {
         fn SetSite(&self, site: Ref<IUnknown>) -> Result<()> {
-            self.0.borrow_mut().push(site.as_ref().is_some());
+            self.0.get()?.borrow_mut().push(site.as_ref().is_some());
             Ok(())
         }
 
@@ -166,8 +167,8 @@ mod tests {
     #[test]
     fn menu_site_is_detached_when_the_guard_exits() {
         let calls = Rc::new(RefCell::new(Vec::new()));
-        let context: IObjectWithSite = SiteRecorder(Rc::clone(&calls)).into();
-        let client: INewMenuClient = NewClient(Rc::new(RefCell::new(None))).into();
+        let context: IObjectWithSite = SiteRecorder(windows::apartment::ApartmentState::new(calls.clone())).into();
+        let client: INewMenuClient = NewClient(windows::apartment::ApartmentState::new(Rc::new(RefCell::new(None)))).into();
         unsafe { context.SetSite(&client) }.unwrap();
         let site = MenuSite(context);
         assert_eq!(*calls.borrow(), [true]);

@@ -712,10 +712,10 @@ fn title_width(title: &str) -> f32 {
         return width;
     }
     let measured = (|| {
-        let format = windows_canvas::TextFormat::new(&family, 12.0).ok()?
-            .with_word_wrapping(windows_canvas::WordWrapping::NoWrap);
+        let format = windows::canvas::TextFormat::new(&family, 12.0).ok()?
+            .with_word_wrapping(windows::canvas::WordWrapping::NoWrap);
         canvas::apply_fallback(&format).ok()?;
-        let text = windows_canvas::TextLayout::new(title, &format, 10000.0, 100.0).ok()?;
+        let text = windows::canvas::TextLayout::new(title, &format, 10000.0, 100.0).ok()?;
         Some(text.metrics().width)
     })();
     // Do not cache a transient DirectWrite failure; a later paint can retry.

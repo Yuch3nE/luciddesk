@@ -403,7 +403,7 @@ mod tests {
 
         let _apartment = ShellApartment::initialize_sta().unwrap();
         let desktop = unsafe {
-            let path = SHGetKnownFolderPath(&FOLDERID_Desktop, 0, None).unwrap();
+            let path = SHGetKnownFolderPath(&FOLDERID_Desktop, Default::default(), None).unwrap();
             let owned = PathBuf::from(std::ffi::OsString::from_wide(path.as_wide()));
             CoTaskMemFree(Some(path.0.cast()));
             owned

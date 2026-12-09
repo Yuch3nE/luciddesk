@@ -47,7 +47,7 @@ pub struct Acrylic {
     hwnd: HWND,
     _power_notification: PowerNotification,
     ui_settings: Option<windows::UI::ViewManagement::UISettings>,
-    effects_notification: Option<windows::core::EventRevoker>,
+    effects_notification: Option<i64>,
     effects_cache: std::cell::Cell<Option<bool>>,
     #[cfg(test)]
     effects_override: std::cell::Cell<Option<bool>>,
@@ -82,7 +82,11 @@ pub struct Acrylic {
 
 impl Drop for Acrylic {
     fn drop(&mut self) {
-        self.effects_notification.take();
+        if let Some(settings) = self.ui_settings.as_ref()
+            && let Some(token) = self.effects_notification.take()
+        {
+            let _ = settings.RemoveAdvancedEffectsEnabledChanged(token);
+        }
         self.transition_state.lock().unwrap().cancel();
         self.transition.get_mut().take();
         self.rounded_mask.detach();
@@ -141,13 +145,18 @@ impl Acrylic {
         let ui_settings = windows::UI::ViewManagement::UISettings::new().ok();
         let window = hwnd.0 as usize;
         let effects_notification = ui_settings.as_ref().and_then(|settings| {
-            settings
-                .AdvancedEffectsEnabledChanged(move |_, _| unsafe {
+            let handler = windows::Foundation::TypedEventHandler::new(move |_, _| {
+                unsafe {
                     windows_sys::Win32::UI::WindowsAndMessaging::PostMessageW(
-                        window as _, super::composition::SYSTEM_EFFECTS_CHANGED, 0, 0,
+                        window as _,
+                        super::composition::SYSTEM_EFFECTS_CHANGED,
+                        0,
+                        0,
                     );
-                })
-                .ok()
+                }
+                Ok(())
+            });
+            settings.AdvancedEffectsEnabledChanged(&handler).ok()
         });
         Ok(Self {
             hwnd,

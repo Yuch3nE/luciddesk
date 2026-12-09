@@ -17,7 +17,7 @@ toml = "1.1.8"
 tempfile = "3"
 luciddesk-plugin-api = { path = "../../crates/luciddesk-plugin-api" }
 sysinfo = { version = "0.40.0", default-features = false, features = ["system", "network", "disk"] }
-windows-canvas = { version = "=0.100.0", default-features = false }
+windows-canvas = { version = "=0.101.0", default-features = false }
 windows.workspace = true
 windows-sys.workspace = true
 

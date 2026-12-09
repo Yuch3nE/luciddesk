@@ -30,7 +30,7 @@ fn owner_is_dark(owner: HWND) -> bool {
     let queried = unsafe {
         DwmGetWindowAttribute(
             windows::Win32::Foundation::HWND(owner),
-            DWMWA_USE_IMMERSIVE_DARK_MODE as u32,
+            DWMWA_USE_IMMERSIVE_DARK_MODE,
             (&raw mut dark).cast(),
             size_of::<i32>() as u32,
         )
@@ -76,7 +76,7 @@ impl Tooltip {
             let corner = DWMWCP_ROUNDSMALL;
             let _ = DwmSetWindowAttribute(
                 windows::Win32::Foundation::HWND(hwnd),
-                DWMWA_WINDOW_CORNER_PREFERENCE as u32,
+                DWMWA_WINDOW_CORNER_PREFERENCE,
                 (&raw const corner).cast(),
                 size_of_val(&corner) as u32,
             );
@@ -113,7 +113,7 @@ impl Tooltip {
                 let dark_flag = i32::from(dark);
                 let _ = DwmSetWindowAttribute(
                     windows::Win32::Foundation::HWND(self.hwnd),
-                    DWMWA_USE_IMMERSIVE_DARK_MODE as u32,
+                    DWMWA_USE_IMMERSIVE_DARK_MODE,
                     (&raw const dark_flag).cast(),
                     size_of_val(&dark_flag) as u32,
                 );

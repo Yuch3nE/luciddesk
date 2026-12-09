@@ -3,13 +3,13 @@ use windows_core::Interface as CanvasInterface;
 use windows::Win32::Graphics::Direct2D::{D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE, ID2D1DeviceContext};
 use windows::Win32::Graphics::Dxgi::Common::DXGI_ALPHA_MODE_PREMULTIPLIED;
 use windows::Win32::Graphics::Dxgi::IDXGISwapChain1;
-use windows_canvas::*;
+use windows::canvas::*;
 
 // The two crates generate the same COM ABI with different Rust types. Clone the
 // borrowed interface (AddRef); never take ownership of Canvas's reference.
 fn native(session: &DrawingSession<'_>) -> ID2D1DeviceContext {
     unsafe {
-        ID2D1DeviceContext::from_raw_borrowed(&session.raw().as_raw())
+        ID2D1DeviceContext::from_raw_borrowed(&session.as_interface::<ID2D1DeviceContext>().as_raw())
             .unwrap()
             .clone()
     }
@@ -79,7 +79,7 @@ fn chinese_labels_have_grayscale_alpha_and_wrap() -> Result<()> {
         unsafe { native(session).SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE) };
         session.clear(ColorF::default());
         let white = session.create_solid_brush(ColorF::rgb(1.0, 1.0, 1.0))?;
-        session.draw_text_layout(Vector2 { x: 0.0, y: 0.0 }, &layout, &white);
+        draw_text_layout(session, Vector2 { x: 0.0, y: 0.0 }, &layout, &white);
         Ok(())
     })?;
     let pixels = target.read_pixels()?;
@@ -109,7 +109,7 @@ fn composition_swap_chain_preserves_alpha_and_dpi_after_resize() -> Result<()> {
     for (width, height) in [(128, 96), (240, 160), (64, 64)] {
         swap.resize(width, height)?;
         // Verify compatibility with the project's existing DirectComposition API.
-        let raw = swap.raw_swap_chain().as_raw();
+        let raw = swap.as_interface::<IDXGISwapChain1>().as_raw();
         let native_swap = unsafe { IDXGISwapChain1::from_raw_borrowed(&raw).unwrap() };
         let desc = unsafe { native_swap.GetDesc1().unwrap() };
         assert_eq!((desc.Width, desc.Height), (width, height));

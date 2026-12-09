@@ -74,7 +74,7 @@ UI 线程复用 D3D/D2D 设备，同一 DXGI 设备还复用 DirectComposition �
 
 ## 绑定互操作
 
-应用的本地类型化绑定、Canvas 和 DComp 共享 `windows-core` 0.100.0。DWM 使用生成的原始 Win32 声明。
+应用的本地类型化绑定、Canvas 和 DComp 共享 `windows-core` 0.101.0。DWM 使用生成的原始 Win32 声明。主程序和系统监控通过 `luciddesk-winapi::canvas` 创建可返回 HRESULT 错误的 DirectWrite 文本格式和布局，保留分隔符省略号、字体回退和 UTF-16 命中索引。
 
 `native_graphics` 模块集中处理以下转换。
 
@@ -91,7 +91,7 @@ UI 线程复用 D3D/D2D 设备，同一 DXGI 设备还复用 DirectComposition �
 
 `tools/windows-bindings` 是独立工具。`winapi.txt` 和 `winapi-sys.txt` 分别筛选带类型的 Win32、COM、WinRT API 和原始 Win32 API。输出位于 `crates/luciddesk-winapi` 与 `crates/luciddesk-winapi-sys`，工作区分别以 `windows`、`windows-sys` 为依赖别名。第三方 crate 仍使用自己声明的依赖版本。
 
-四套绑定均使用 `windows-bindgen` 0.100.0。通用绑定使用固定版本的 Windows 元数据生成，保持已有的 Win32 命名空间和 SDK 声明。`winapi-imports.txt` 和 `winapi-sys-imports.txt` 为生成代码补齐跨命名空间的类型引用。`dwm.txt` 与 `dcomp.txt` 的输出位于 `app/src/pane/native_graphics/bindings/`。WIC 和 DirectWrite 调用显式传入缓冲区容量。Shell 菜单保留成功 HRESULT 中的命令数量。
+四套绑定均使用 `windows-bindgen` 0.101.0。Win32 通用绑定读取固定版本的 Windows 元数据，使用上游的包式兼容投影，再把过滤出的命名空间合并为独立的 Rust 文件。DWM 与 DComp 保持精简输出，位于 `app/src/pane/native_graphics/bindings/`。WIC 和 DirectWrite 的缓冲区通过切片传入，Shell 菜单和 OLE 拖放保留带状态的成功 HRESULT。
 
 不要手工修改生成结果。变更 API 清单后重新生成并运行 `--check`；命令见[构建与验证](build.md)。生成器不参与每次应用构建，API 清单、工具锁文件和生成源码应保持一致。
 

@@ -4,7 +4,7 @@ use crate::pane::{
     control_style as style,
     native_graphics::{canvas_result, native_interface},
 };
-use windows_canvas::{
+use windows::canvas::{
     ColorF, FontWeight, ParagraphAlignment, Rect, RoundedRect, TextFormat, TextLayout, WordWrapping,
 };
 
@@ -58,7 +58,7 @@ impl Painter {
             let native: windows::Win32::Graphics::DirectWrite::IDWriteTextLayout =
                 native_interface(layout.raw())?;
             unsafe {
-                native.SetMaxWidth(self.available).ok()?;
+                native.SetMaxWidth(self.available)?;
             }
         }
         Ok(())
@@ -71,7 +71,7 @@ impl Painter {
     #[allow(clippy::too_many_arguments)]
     pub fn paint(
         &mut self,
-        context: &windows_canvas::ID2D1DeviceContext,
+        context: &windows::Win32::Graphics::Direct2D::ID2D1DeviceContext,
         bounds: RECT,
         scale: f32,
         model: &Model,

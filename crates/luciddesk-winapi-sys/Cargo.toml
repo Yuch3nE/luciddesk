@@ -7,8 +7,8 @@ license.workspace = true
 publish = false
 
 [dependencies]
-windows-link = "=0.100.0"
-windows-strings = { version = "=0.100.0", default-features = false }
+windows-link = "=0.101.0"
+windows-strings = { version = "=0.101.0", default-features = false }
 
 [lints]
 workspace = true

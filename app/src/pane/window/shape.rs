@@ -19,7 +19,7 @@ impl WindowShape {
             unsafe {
                 windows::Win32::Graphics::Dwm::DwmGetWindowAttribute(
                     windows::Win32::Foundation::HWND(hwnd),
-                    windows::Win32::Graphics::Dwm::DWMWA_WINDOW_CORNER_PREFERENCE as u32,
+                    windows::Win32::Graphics::Dwm::DWMWA_WINDOW_CORNER_PREFERENCE,
                     (&raw mut preference).cast(),
                     size_of::<i32>() as u32,
                 )

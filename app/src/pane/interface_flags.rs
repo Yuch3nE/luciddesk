@@ -304,7 +304,7 @@ mod title_emoji_tests {
     #[test]
     fn title_emoji_mode_persists_and_changes_rendered_pixels() {
         use crate::pane::{canvas, native_graphics::canvas_result};
-        use windows_canvas::{ColorF, GpuDevice, ParagraphAlignment, TextFormat, TextLayout};
+        use windows::canvas::{ColorF, GpuDevice, ParagraphAlignment, TextFormat, TextLayout};
         struct Restore(bool);
         impl Drop for Restore {
             fn drop(&mut self) {

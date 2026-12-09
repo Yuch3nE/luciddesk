@@ -16,8 +16,8 @@ pub(super) enum Change {
 
 // DesktopChangeSubscription uses legacy delivery: wParam points to two PIDLs
 // owned by Shell for the duration of this callback. Never retain their pointers.
-pub(super) unsafe fn capture(wparam: usize, event: u32) -> Vec<Change> {
-    if event & SHCNE_ASSOCCHANGED != 0 {
+pub(super) unsafe fn capture(wparam: usize, event: SHCNE_ID) -> Vec<Change> {
+    if (event & SHCNE_ASSOCCHANGED).0 != 0 {
         return vec![Change::All];
     }
     let item_events = SHCNE_UPDATEITEM
@@ -35,14 +35,14 @@ pub(super) unsafe fn capture(wparam: usize, event: u32) -> Vec<Change> {
         | SHCNE_MEDIAREMOVED;
     if wparam == 0 {
         // Missing invalidation payload is uncertainty, not proof that no icon changed.
-        return if event & (item_events | SHCNE_UPDATEIMAGE) != 0 {
+        return if (event & (item_events | SHCNE_UPDATEIMAGE)).0 != 0 {
             vec![Change::All]
         } else {
             Vec::new()
         };
     }
     let pair = wparam as *const *const Common::ITEMIDLIST;
-    if event & SHCNE_UPDATEIMAGE != 0 {
+    if (event & SHCNE_UPDATEIMAGE).0 != 0 {
         let extra = unsafe { *pair.add(1) };
         let index = if !extra.is_null() {
             unsafe { SHHandleUpdateImage(extra) }
@@ -62,10 +62,10 @@ pub(super) unsafe fn capture(wparam: usize, event: u32) -> Vec<Change> {
             Change::All
         }];
     }
-    if event & item_events == 0 {
+    if (event & item_events).0 == 0 {
         return Vec::new();
     }
-    let count = if event & (SHCNE_RENAMEITEM | SHCNE_RENAMEFOLDER) != 0 {
+    let count = if (event & (SHCNE_RENAMEITEM | SHCNE_RENAMEFOLDER)).0 != 0 {
         2
     } else {
         1
@@ -181,7 +181,7 @@ impl Pending {
                     };
                     let ok = SHGetFileInfoW(
                         PCWSTR(pidl.cast()),
-                        0,
+                        Default::default(),
                         Some(&raw mut info),
                         std::mem::size_of::<SHFILEINFOW>() as u32,
                         SHGFI_PIDL | SHGFI_SYSICONINDEX,
@@ -209,13 +209,13 @@ mod tests {
         let window = windows_window::Window::new("LucidDesk icon notification test")
             .size(1, 1).style(WS_POPUP).ex_style(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE)
             .on_message(move |_, message, wp, lp| {
-                if message == MESSAGE && lp as u32 & SHCNE_UPDATEIMAGE != 0 {
-                    output.borrow_mut().extend(unsafe { capture(wp, lp as u32) });
+                if message == MESSAGE && lp as u32 & SHCNE_UPDATEIMAGE.0 != 0 {
+                    output.borrow_mut().extend(unsafe { capture(wp, SHCNE_ID(lp as u32)) });
                     Some(0)
                 } else { None }
             }).create().unwrap();
         let _subscription = luciddesk_shell::DesktopChangeSubscription::register(window.hwnd() as isize, MESSAGE).unwrap();
-        unsafe { SHChangeNotify(SHCNE_UPDATEIMAGE as i32, SHCNF_DWORD | SHCNF_FLUSHNOWAIT, None, Some(27usize as *const _)); }
+        unsafe { SHChangeNotify(SHCNE_UPDATEIMAGE, SHCNF_DWORD | SHCNF_FLUSHNOWAIT, None, Some(27usize as *const _)); }
         let deadline = Instant::now() + Duration::from_secs(3);
         while received.borrow().is_empty() && Instant::now() < deadline {
             unsafe {

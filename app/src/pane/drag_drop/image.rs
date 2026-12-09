@@ -28,7 +28,7 @@ pub fn list_item_pixels(
     name_left: f32,
 ) -> Option<Pixels> {
     use crate::pane::{canvas, native_graphics::{canvas_result, gpu_device}};
-    use windows_canvas::{ColorF, Rect, TextFormat, ParagraphAlignment, WordWrapping};
+    use windows::canvas::{ColorF, Rect, TextFormat, ParagraphAlignment, WordWrapping};
     let width = (grid.cell_width * scale).round().max(1.0) as u32;
     let height = (grid.cell_height * scale).round().max(1.0) as u32;
     let device = gpu_device().ok()?;

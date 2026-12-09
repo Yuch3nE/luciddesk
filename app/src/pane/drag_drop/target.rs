@@ -31,7 +31,30 @@ impl DraggedItems {
         }
     }
 }
-#[implement(IDropTarget)]
+#[implement(IDropTarget, Agile = false)]
+struct ComTarget(windows::apartment::ApartmentState<Target>);
+
+impl From<Target> for IDropTarget {
+    fn from(target: Target) -> Self {
+        ComTarget(windows::apartment::ApartmentState::new(target)).into()
+    }
+}
+
+impl IDropTarget_Impl for ComTarget_Impl {
+    fn DragEnter(&self, data: Ref<IDataObject>, keys: MODIFIERKEYS_FLAGS, point: &POINTL, effect: *mut DROPEFFECT) -> Result<()> {
+        self.0.get()?.drag_enter(data, keys, point, effect)
+    }
+    fn DragOver(&self, keys: MODIFIERKEYS_FLAGS, point: &POINTL, effect: *mut DROPEFFECT) -> Result<()> {
+        self.0.get()?.drag_over(keys, point, effect)
+    }
+    fn DragLeave(&self) -> Result<()> {
+        self.0.get()?.drag_leave()
+    }
+    fn Drop(&self, data: Ref<IDataObject>, keys: MODIFIERKEYS_FLAGS, point: &POINTL, effect: *mut DROPEFFECT) -> Result<()> {
+        self.0.get()?.drop_items(data, keys, point, effect)
+    }
+}
+
 struct Target {
     effect: DROPEFFECT,
     hwnd: HWND,
@@ -40,8 +63,8 @@ struct Target {
     items: RefCell<Option<Rc<DraggedItems>>>,
     description: RefCell<Option<Rc<super::description::QuietDescription>>>,
 }
-impl IDropTarget_Impl for Target_Impl {
-    fn DragEnter(
+impl Target {
+    fn drag_enter(
         &self,
         data: Ref<IDataObject>,
         _: MODIFIERKEYS_FLAGS,
@@ -94,7 +117,7 @@ impl IDropTarget_Impl for Target_Impl {
         }
         Ok(())
     }
-    fn DragOver(
+    fn drag_over(
         &self,
         _: MODIFIERKEYS_FLAGS,
         point: &POINTL,
@@ -120,7 +143,7 @@ impl IDropTarget_Impl for Target_Impl {
         }
         Ok(())
     }
-    fn DragLeave(&self) -> Result<()> {
+    fn drag_leave(&self) -> Result<()> {
         let _ = self.items.take();
         if let Some(helper) = &self.helper {
             unsafe {
@@ -130,7 +153,7 @@ impl IDropTarget_Impl for Target_Impl {
         drop(self.description.take());
         Ok(())
     }
-    fn Drop(
+    fn drop_items(
         &self,
         data: Ref<IDataObject>,
         _: MODIFIERKEYS_FLAGS,
@@ -171,7 +194,7 @@ impl IDropTarget_Impl for Target_Impl {
         Ok(())
     }
 }
-impl Target_Impl {
+impl Target {
     fn update_effect(&self, effect: *mut DROPEFFECT) {
         let items = self.items.borrow().clone();
         unsafe {
@@ -210,7 +233,7 @@ impl Registration {
         }
         .into();
         unsafe {
-            RegisterDragDrop(hwnd, &target).ok()?;
+            RegisterDragDrop(hwnd, &target)?;
         }
         Ok(Self {
             hwnd,
@@ -229,8 +252,10 @@ mod tests {
     use super::*;
     use windows::Win32::UI::Shell::{IDropTargetHelper_Impl, SHCreateDataObject};
 
-    #[implement(IDropTargetHelper)]
-    struct Helper(Rc<RefCell<Vec<(&'static str, i32, i32)>>>);
+    type HelperEvents = Rc<RefCell<Vec<(&'static str, i32, i32)>>>;
+
+    #[implement(IDropTargetHelper, Agile = false)]
+    struct Helper(windows::apartment::ApartmentState<HelperEvents>);
     impl IDropTargetHelper_Impl for Helper_Impl {
         fn DragEnter(
             &self,
@@ -240,21 +265,21 @@ mod tests {
             _: DROPEFFECT,
         ) -> Result<()> {
             let p = unsafe { *p };
-            self.0.borrow_mut().push(("enter", p.x, p.y));
+            self.0.get()?.borrow_mut().push(("enter", p.x, p.y));
             Ok(())
         }
         fn DragOver(&self, p: *const POINT, _: DROPEFFECT) -> Result<()> {
             let p = unsafe { *p };
-            self.0.borrow_mut().push(("over", p.x, p.y));
+            self.0.get()?.borrow_mut().push(("over", p.x, p.y));
             Ok(())
         }
         fn DragLeave(&self) -> Result<()> {
-            self.0.borrow_mut().push(("leave", 0, 0));
+            self.0.get()?.borrow_mut().push(("leave", 0, 0));
             Ok(())
         }
         fn Drop(&self, _: Ref<IDataObject>, p: *const POINT, _: DROPEFFECT) -> Result<()> {
             let p = unsafe { *p };
-            self.0.borrow_mut().push(("drop", p.x, p.y));
+            self.0.get()?.borrow_mut().push(("drop", p.x, p.y));
             Ok(())
         }
         fn Show(&self, _: windows::core::BOOL) -> Result<()> {
@@ -320,13 +345,13 @@ mod tests {
         super::super::with_pane_drag(file_drag.data(), drag, || {
             unsafe {
                 let mut effect = DROPEFFECT_LINK;
-                target.DragEnter(file_drag.data(), 0, point, &raw mut effect).ok()?;
+                target.DragEnter(file_drag.data(), Default::default(), point, &raw mut effect)?;
                 // OLE sends DragLeave when the pointer crosses into another window.
-                target.DragLeave().ok()?;
+                target.DragLeave()?;
                 effect = DROPEFFECT_LINK;
-                target.DragEnter(file_drag.data(), 0, point, &raw mut effect).ok()?;
+                target.DragEnter(file_drag.data(), Default::default(), point, &raw mut effect)?;
                 assert_eq!(effect, DROPEFFECT_LINK);
-                target.Drop(file_drag.data(), 0, point, &raw mut effect).ok()?;
+                target.Drop(file_drag.data(), Default::default(), point, &raw mut effect)?;
                 assert_eq!(effect, DROPEFFECT_LINK);
             }
             Ok(())
@@ -354,7 +379,7 @@ mod tests {
             let target: IDropTarget = Target {
                 effect: DROPEFFECT_LINK,
                 hwnd: HWND::default(),
-                helper: Some(Helper(events.clone()).into()),
+                helper: Some(Helper(windows::apartment::ApartmentState::new(events.clone())).into()),
                 accept: Rc::new(move |_, _, drop_point| {
                     if let Some(point) = drop_point {
                         observed.borrow_mut().push(("commit", point.x, point.y));
@@ -369,7 +394,7 @@ mod tests {
             unsafe {
                 let data: IDataObject = SHCreateDataObject(None, None, None).unwrap();
                 let mut effect = DROPEFFECT_LINK;
-                target.Drop(&data, 0, POINTL { x: 10, y: 20 }, &raw mut effect).unwrap();
+                target.Drop(&data, Default::default(), POINTL { x: 10, y: 20 }, &raw mut effect).unwrap();
                 assert_eq!(effect, if accepted { DROPEFFECT_LINK } else { DROPEFFECT_NONE });
             }
             assert_eq!(*events.borrow(), [("drop", 10, 20), ("commit", 10, 20)]);
@@ -383,7 +408,7 @@ mod tests {
         let target: IDropTarget = Target {
             effect: DROPEFFECT_LINK,
             hwnd: HWND::default(),
-            helper: Some(Helper(events.clone()).into()),
+            helper: Some(Helper(windows::apartment::ApartmentState::new(events.clone())).into()),
             accept: Rc::new(|_, _, _| false),
             items: RefCell::new(None),
             description: RefCell::new(None),
@@ -394,21 +419,21 @@ mod tests {
             let mut effect = DROPEFFECT_LINK;
             let point = POINTL { x: -640, y: 230 };
             target
-                .DragEnter(&data, 0, point, &raw mut effect)
+                .DragEnter(&data, Default::default(), point, &raw mut effect)
                 .unwrap();
             target
                 .DragOver(
-                    0,
+                    Default::default(),
                     POINTL { x: -620, y: 240 },
                     &raw mut effect,
                 )
                 .unwrap();
             target.DragLeave().unwrap();
             target
-                .DragEnter(&data, 0, point, &raw mut effect)
+                .DragEnter(&data, Default::default(), point, &raw mut effect)
                 .unwrap();
             target
-                .Drop(&data, 0, point, &raw mut effect)
+                .Drop(&data, Default::default(), point, &raw mut effect)
                 .unwrap();
         }
         assert_eq!(

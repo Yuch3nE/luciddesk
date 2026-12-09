@@ -34,14 +34,12 @@ pub unsafe fn dispatch_shell_menu_message(
         if let Ok(menu) = menu.cast::<IContextMenu3>() {
             let mut result = LRESULT::default();
             menu.HandleMenuMsg2(message, wparam, lparam, Some(&raw mut result))
-                .ok()
                 .ok()?;
             Some(if owner_draw { 1 } else { result.0 })
         } else if message != WM_MENUCHAR {
             menu.cast::<IContextMenu2>()
                 .ok()?
                 .HandleMenuMsg(message, wparam, lparam)
-                .ok()
                 .ok()?;
             Some(isize::from(owner_draw))
         } else {

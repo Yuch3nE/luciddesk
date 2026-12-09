@@ -31,13 +31,13 @@ pub(super) fn select_all(folder: &IFolderView2, count: usize) -> Result<()> {
         unsafe {
             folder.SelectItem(
                 index as i32,
-                (SVSI_SELECT
+                (SVSI_SELECT.0
                     | if index == 0 {
-                        SVSI_DESELECTOTHERS | SVSI_FOCUSED
+                        SVSI_DESELECTOTHERS.0 | SVSI_FOCUSED.0
                     } else {
                         0
-                    }) as u32,
-            ).ok()?;
+                    }).cast_unsigned(),
+            )?;
         }
     }
     Ok(())
@@ -58,7 +58,7 @@ pub(super) fn contains_all(array: &IShellItemArray, items: &[IShellItem]) -> Res
         for item in items {
             let mut found = None;
             for (index, candidate) in remaining.iter().enumerate() {
-                if item.Compare(candidate, (SICHINT_CANONICAL | SICHINT_TEST_FILESYSPATH_IF_NOT_EQUAL) as u32)? == 0 {
+                if item.Compare(candidate, (SICHINT_CANONICAL.0 | SICHINT_TEST_FILESYSPATH_IF_NOT_EQUAL.0).cast_unsigned())? == 0 {
                     found = Some(index);
                     break;
                 }
@@ -81,8 +81,8 @@ pub(super) fn wait_for_targets(folder: &IFolderView2, items: &[IShellItem]) -> R
     unsafe {
         loop {
             let matches = (|| -> Result<bool> {
-                if folder.ItemCount(SVGIO_ALLVIEW as u32)? as usize != items.len() { return Ok(false); }
-                let live: IShellItemArray = folder.Items(SVGIO_ALLVIEW as u32)?;
+                if folder.ItemCount(SVGIO_ALLVIEW)? as usize != items.len() { return Ok(false); }
+                let live: IShellItemArray = folder.Items(SVGIO_ALLVIEW)?;
                 contains_all(&live, items)
             })();
             match matches {

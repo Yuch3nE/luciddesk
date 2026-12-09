@@ -8,8 +8,10 @@ use windows::{
     },
     core::{GUID, HRESULT, IUnknown, Interface, PSTR, Ref, Result, implement},
 };
-#[implement(IContextMenu3, IObjectWithSite)]
-struct Menu {
+#[implement(IContextMenu3, IObjectWithSite, Agile = false)]
+struct Menu(windows::apartment::ApartmentState<MenuState>);
+
+struct MenuState {
     inner: IContextMenu,
     invocation: Ticket,
     first: std::rc::Rc<std::cell::Cell<Option<u32>>>,
@@ -19,7 +21,8 @@ struct Menu {
 // dereferences that null site in COpenWithExplorerCommand::EnumSubCommands.
 impl IObjectWithSite_Impl for Menu_Impl {
     fn SetSite(&self, site: Ref<IUnknown>) -> Result<()> {
-        unsafe { self.inner.cast::<IObjectWithSite>()?.SetSite(site.as_ref()).ok() }
+        let state = self.0.get()?;
+        unsafe { state.inner.cast::<IObjectWithSite>()?.SetSite(site.as_ref()) }
     }
     fn GetSite(&self, iid: *const GUID, out: *mut *mut std::ffi::c_void) -> Result<()> {
         unsafe {
@@ -30,7 +33,8 @@ impl IObjectWithSite_Impl for Menu_Impl {
             if iid.is_null() {
                 return Err(E_POINTER.into());
             }
-            let inner = self.inner.cast::<IObjectWithSite>()?;
+            let state = self.0.get()?;
+            let inner = state.inner.cast::<IObjectWithSite>()?;
             (inner.vtable().GetSite)(inner.as_raw(), iid, out).ok()
         }
     }
@@ -47,11 +51,11 @@ pub fn wrap_cancellable(
     first: std::rc::Rc<std::cell::Cell<Option<u32>>>,
     invocation: Ticket,
 ) -> IContextMenu {
-    let menu: IContextMenu3 = Menu {
+    let menu: IContextMenu3 = Menu(windows::apartment::ApartmentState::new(MenuState {
         inner,
         first,
         invocation,
-    }
+    }))
     .into();
     menu.into()
 }
@@ -86,46 +90,51 @@ impl IContextMenu_Impl for Menu_Impl {
         last: u32,
         flags: u32,
     ) -> HRESULT {
-        if !self.invocation.active() {
+        let state = match self.0.get() {
+            Ok(state) => state,
+            Err(error) => return error.code(),
+        };
+        if !state.invocation.active() {
             return windows::Win32::Foundation::E_ABORT;
         }
-        self.first.set(None);
+        state.first.set(None);
         super::cursor::normal_pointer();
-        let result = unsafe { self.inner.QueryContextMenu(menu, index, first, last, flags) };
-        if !self.invocation.active() {
+        let result = unsafe { state.inner.QueryContextMenu(menu, index, first, last, flags) };
+        if !state.invocation.active() {
             return windows::Win32::Foundation::E_ABORT;
         }
         super::cursor::normal_pointer();
         if result.is_ok() {
-            self.first.set(Some(first));
+            state.first.set(Some(first));
         }
         result
     }
     fn InvokeCommand(&self, info: *const CMINVOKECOMMANDINFO) -> Result<()> {
-        if !self.invocation.active() {
+        let state = self.0.get()?;
+        if !state.invocation.active() {
             return Err(windows::Win32::Foundation::E_ABORT.into());
         }
         unsafe {
             if info.is_null() {
                 return Err(E_POINTER.into());
             }
-            let routing = self.invocation.route();
+            let routing = state.invocation.route();
             let value = (*info).lpVerb.as_ptr() as usize;
             let rename = if value <= 0xffff {
-                is_rename(&self.inner, value)
+                is_rename(&state.inner, value)
             } else {
                 (*info).lpVerb.as_bytes().eq_ignore_ascii_case(b"rename")
             };
-            if !self.invocation.active() {
+            if !state.invocation.active() {
                 return Err(windows::Win32::Foundation::E_ABORT.into());
             }
             if rename {
-                return self.invocation.rename();
+                return state.invocation.rename();
             }
             // The routing outcome is known before invoking a command that may
             // open a modal Shell window and keep this STA occupied.
             drop(routing);
-            self.inner.InvokeCommand(info).ok()
+            state.inner.InvokeCommand(info)
         }
     }
     fn GetCommandString(
@@ -136,38 +145,41 @@ impl IContextMenu_Impl for Menu_Impl {
         text: PSTR,
         max: u32,
     ) -> Result<()> {
-        if !self.invocation.active() {
+        let state = self.0.get()?;
+        if !state.invocation.active() {
             return Err(windows::Win32::Foundation::E_ABORT.into());
         }
         unsafe {
-            self.inner
-                .GetCommandString(id, kind, Some(reserved), text, max).ok()
+            state.inner
+                .GetCommandString(id, kind, Some(reserved), text, max)
         }
     }
 }
 impl IContextMenu2_Impl for Menu_Impl {
     fn HandleMenuMsg(&self, msg: u32, wp: WPARAM, lp: LPARAM) -> Result<()> {
+        let state = self.0.get()?;
         unsafe {
-            self.inner
+            state.inner
                 .cast::<IContextMenu2>()?
-                .HandleMenuMsg(msg, wp, lp).ok()
+                .HandleMenuMsg(msg, wp, lp)
         }
     }
 }
 impl IContextMenu3_Impl for Menu_Impl {
     fn HandleMenuMsg2(&self, msg: u32, wp: WPARAM, lp: LPARAM, result: *mut LRESULT) -> Result<()> {
+        let state = self.0.get()?;
         unsafe {
-            if let Ok(menu) = self.inner.cast::<IContextMenu3>() {
-                menu.HandleMenuMsg2(msg, wp, lp, Some(result)).ok()
+            if let Ok(menu) = state.inner.cast::<IContextMenu3>() {
+                menu.HandleMenuMsg2(msg, wp, lp, Some(result))
             } else if msg == windows::Win32::UI::WindowsAndMessaging::WM_MENUCHAR {
                 Err(windows::Win32::Foundation::E_NOTIMPL.into())
             } else {
                 if let Some(result) = result.as_mut() {
                     *result = LRESULT(0);
                 }
-                self.inner
+                state.inner
                     .cast::<IContextMenu2>()?
-                    .HandleMenuMsg(msg, wp, lp).ok()
+                    .HandleMenuMsg(msg, wp, lp)
             }
         }
     }
@@ -179,26 +191,35 @@ mod tests {
     use std::{cell::Cell, rc::Rc};
     use windows::core::PCSTR;
 
-    #[implement(IContextMenu, IObjectWithSite)]
-    struct Fixture {
+    #[implement(IContextMenu, IObjectWithSite, Agile = false)]
+    struct Fixture(windows::apartment::ApartmentState<FixtureState>);
+
+    impl From<FixtureState> for IContextMenu {
+        fn from(state: FixtureState) -> Self {
+            Fixture(windows::apartment::ApartmentState::new(state)).into()
+        }
+    }
+
+    struct FixtureState {
         site: std::cell::RefCell<Option<IUnknown>>,
         invoked: Rc<Cell<usize>>,
         fail: Rc<Cell<bool>>,
     }
     impl IObjectWithSite_Impl for Fixture_Impl {
         fn SetSite(&self, site: Ref<IUnknown>) -> Result<()> {
-            *self.site.borrow_mut() = site.as_ref().cloned();
+            *self.0.get()?.site.borrow_mut() = site.as_ref().cloned();
             Ok(())
         }
         fn GetSite(&self, iid: *const GUID, out: *mut *mut std::ffi::c_void) -> Result<()> {
-            let site = self.site.borrow();
+            let state = self.0.get()?;
+            let site = state.site.borrow();
             let site = site.as_ref().ok_or(windows::Win32::Foundation::E_FAIL)?;
             unsafe { (site.vtable().QueryInterface)(site.as_raw(), iid, out).ok() }
         }
     }
     #[test]
     fn wrapper_preserves_site_identity_replacement_and_release() {
-        let inner: IContextMenu = Fixture {
+        let inner: IContextMenu = FixtureState {
             site: Default::default(),
             invoked: Rc::new(Cell::new(0)),
             fail: Rc::new(Cell::new(false)),
@@ -209,7 +230,7 @@ mod tests {
         unsafe {
             assert!(forwarded.GetSite::<IUnknown>().is_err());
             for _ in 0..2 {
-                let host: IContextMenu = Fixture {
+                let host: IContextMenu = FixtureState {
                     site: Default::default(),
                     invoked: Rc::new(Cell::new(0)),
                     fail: Rc::new(Cell::new(false)),
@@ -226,14 +247,19 @@ mod tests {
     }
     impl IContextMenu_Impl for Fixture_Impl {
         fn QueryContextMenu(&self, _: HMENU, _: u32, _: u32, _: u32, _: u32) -> HRESULT {
-            if self.fail.get() {
+            let state = match self.0.get() {
+                Ok(state) => state,
+                Err(error) => return error.code(),
+            };
+            if state.fail.get() {
                 windows::Win32::Foundation::E_FAIL
             } else {
                 HRESULT(4)
             }
         }
         fn InvokeCommand(&self, _: *const CMINVOKECOMMANDINFO) -> Result<()> {
-            self.invoked.set(self.invoked.get() + 1);
+            let state = self.0.get()?;
+            state.invoked.set(state.invoked.get() + 1);
             Ok(())
         }
         fn GetCommandString(
@@ -259,7 +285,7 @@ mod tests {
     #[test]
     fn rename_tracks_each_menu_id_range_and_rejects_missing_or_failed_ranges() {
         let fail = Rc::new(Cell::new(false));
-        let inner: IContextMenu = Fixture {
+        let inner: IContextMenu = FixtureState {
             site: Default::default(),
             invoked: Rc::new(Cell::new(0)),
             fail: fail.clone(),
@@ -290,7 +316,7 @@ mod tests {
     #[test]
     fn wrapper_forwards_other_commands_and_intercepts_canonical_rename() {
         let invoked = Rc::new(Cell::new(0));
-        let inner: IContextMenu = Fixture {
+        let inner: IContextMenu = FixtureState {
             site: Default::default(),
             invoked: invoked.clone(),
             fail: Rc::new(Cell::new(false)),
@@ -322,7 +348,7 @@ mod tests {
         let token = cancelled.clone();
         let first = Rc::new(Cell::new(None));
         let menu = wrap_cancellable(
-            Fixture {
+            FixtureState {
                 site: Default::default(),
                 invoked: invoked.clone(),
                 fail: Rc::new(Cell::new(false)),
@@ -347,7 +373,7 @@ mod tests {
                     ..Default::default()
                 };
                 assert_eq!(
-                    menu.InvokeCommand(&info).ok().unwrap_err().code(),
+                    menu.InvokeCommand(&info).unwrap_err().code(),
                     windows::Win32::Foundation::E_ABORT
                 );
             }

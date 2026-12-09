@@ -44,11 +44,10 @@ unsafe fn set_public_policy(hwnd: HWND, enabled: bool) -> Result<()> {
     unsafe {
         DwmSetWindowAttribute(
             hwnd,
-            DWMWA_USE_HOSTBACKDROPBRUSH as u32,
+            DWMWA_USE_HOSTBACKDROPBRUSH,
             (&raw const value).cast(),
             size_of::<i32>() as u32,
         )
-        .ok()
     }
 }
 

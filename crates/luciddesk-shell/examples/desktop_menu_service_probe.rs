@@ -40,7 +40,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         if std::env::args().any(|arg| arg == "--benchmark-resolve") {
             use windows::Win32::UI::Shell::{IFolderView2, SVGIO_ALLVIEW, SIGDN_DESKTOPABSOLUTEPARSING};
             let folder: IFolderView2 = view.cast()?;
-            let count = folder.ItemCount(SVGIO_ALLVIEW as u32)?;
+            let count = folder.ItemCount(SVGIO_ALLVIEW)?;
             for expected in [0, count / 2, count - 1].into_iter().filter(|i| *i >= 0 && *i < count) {
                 let item = menu_selection::item_at(&folder, expected)?;
                 let name = item.GetDisplayName(SIGDN_DESKTOPABSOLUTEPARSING)?;
@@ -138,13 +138,13 @@ fn inspect_target(
     use windows::Win32::System::Com::CoTaskMemFree;
     use windows::Win32::UI::Shell::{SIGDN_DESKTOPABSOLUTEPARSING, SVGIO_ALLVIEW};
     unsafe {
-        println!("desktop_view_count={}", folder.ItemCount(SVGIO_ALLVIEW as u32)?);
+        println!("desktop_view_count={}", folder.ItemCount(SVGIO_ALLVIEW)?);
         let expected = std::path::Path::new(name)
             .file_name()
             .unwrap_or_default()
             .to_string_lossy();
         let mut matches = 0;
-        for index in 0..folder.ItemCount(SVGIO_ALLVIEW as u32)? {
+        for index in 0..folder.ItemCount(SVGIO_ALLVIEW)? {
             let item = menu_selection::item_at(folder, index)?;
             let raw = item.GetDisplayName(SIGDN_DESKTOPABSOLUTEPARSING)?;
             let parsing = raw.to_string();
@@ -215,7 +215,7 @@ fn show_at(
             index,
             (SVSI_SELECT | SVSI_FOCUSED | SVSI_DESELECTOTHERS).cast_unsigned(),
         ).ok()?;
-        let menu: IContextMenu = view.GetItemObject(SVGIO_SELECTION as u32)?;
+        let menu: IContextMenu = view.GetItemObject(SVGIO_SELECTION)?;
         let site: IContextMenuSite = view.cast()?;
         println!("calling_Explorer_menu_site=true (cancel without executing a command)");
         let flags = CMF_ITEMMENU
