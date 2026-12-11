@@ -132,7 +132,7 @@ def verify_payload(directory):
 
 
 def tray(process):
-    window = user.FindWindowW("windows-window.Window", "LucidDesk Tray")
+    window = user.FindWindowW(None, "LucidDesk Tray")
     pid = wintypes.DWORD()
     if window:
         user.GetWindowThreadProcessId(window, ctypes.byref(pid))
@@ -225,7 +225,7 @@ def main():
     parser.add_argument("--probe", type=Path)
     parser.add_argument("--portable-zip", type=Path)
     args = parser.parse_args()
-    assert not user.FindWindowW("windows-window.Window", "LucidDesk Tray"), "Exit existing LucidDesk before testing"
+    assert not user.FindWindowW(None, "LucidDesk Tray"), "Exit existing LucidDesk before testing"
     root = ROOT / "target/package-lifecycle" / (args.mode + "-" + str(uuid.uuid4()))
     root.mkdir(parents=True)
     protected = [Path(os.environ["LOCALAPPDATA"]) / "LucidDesk", Path(os.environ["LOCALAPPDATA"]) / "LucidDesk"]

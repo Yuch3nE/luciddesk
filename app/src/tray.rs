@@ -1,11 +1,11 @@
 //! Notification-area entry, owned by the same UI thread as the panes.
 use crate::app_icon::Icon;
+use crate::window_visibility::HiddenWindow;
 use std::{ptr::null_mut, rc::Rc};
 use windows_sys::Win32::{
     Foundation::HWND,
     UI::{Shell::*, WindowsAndMessaging::*},
 };
-use windows_window::Window;
 
 const CALLBACK: u32 = WM_APP + 80;
 const DISPATCH: u32 = WM_APP + 81;
@@ -38,7 +38,7 @@ pub struct MenuState {
 }
 
 pub struct Tray {
-    window: Window,
+    window: HiddenWindow,
     _icon: Rc<Icon>,
 }
 impl Tray {
@@ -53,16 +53,14 @@ impl Tray {
             return Err(crate::i18n::text("ui-could-not-register-tray-recovery-message").into());
         }
         let mut pending = None;
-        let window = Window::new("LucidDesk Tray")
-            .quit_on_close(false)
-            .size(1, 1)
-            .style(WS_POPUP)
-            .ex_style(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE)
-            .on_message(move |raw, message, wp, lp| {
-                if unsafe { crate::window_visibility::defer_show(message, lp, false) } {
-                    return Some(0);
-                }
-                let hwnd = raw.cast();
+        // The installers find this top-level window by its class and title.
+        let window = HiddenWindow::create(
+            "LucidDesk Tray",
+            (1, 1),
+            WS_POPUP,
+            WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
+            null_mut(),
+            move |hwnd, message, wp, lp| {
                 if message == WM_CLOSE {
                     action(Action::Exit);
                     return Some(0);
@@ -113,10 +111,10 @@ impl Tray {
                     pending = Some((event, wp));
                 }
                 Some(0)
-            })
-            .create()
-            .map_err(|e| e.to_string())?;
-        add(window.hwnd().cast(), icon.0)?;
+            },
+        )
+        .map_err(|e| e.to_string())?;
+        add(window.hwnd(), icon.0)?;
         Ok(Self {
             window,
             _icon: icon,
@@ -126,7 +124,7 @@ impl Tray {
 impl Drop for Tray {
     fn drop(&mut self) {
         unsafe {
-            Shell_NotifyIconW(NIM_DELETE, &data(self.window.hwnd().cast(), self._icon.0));
+            Shell_NotifyIconW(NIM_DELETE, &data(self.window.hwnd(), self._icon.0));
         }
     }
 }
@@ -329,8 +327,16 @@ mod tests {
             },
         )
         .unwrap();
-        let hwnd = tray.window.hwnd().cast();
+        let hwnd = tray.window.hwnd();
         unsafe {
+            assert_eq!(
+                FindWindowW(
+                    windows_sys::w!("LucidDesk.HiddenWindow"),
+                    windows_sys::w!("LucidDesk Tray"),
+                ),
+                hwnd
+            );
+            assert_eq!(IsWindowVisible(hwnd), 0);
             SendMessageW(hwnd, WM_CLOSE, 0, 0);
         }
         assert_eq!(exits.get(), 1);
@@ -420,7 +426,7 @@ mod tests {
             },
         )
         .unwrap();
-        let hwnd = tray.window.hwnd().cast();
+        let hwnd = tray.window.hwnd();
         let id = NOTIFYICONIDENTIFIER {
             cbSize: size_of::<NOTIFYICONIDENTIFIER>() as u32,
             hWnd: hwnd,
@@ -473,7 +479,7 @@ mod tests {
             move |_| *observed.borrow_mut() += 1,
         )
         .unwrap();
-        let hwnd = tray.window.hwnd().cast();
+        let hwnd = tray.window.hwnd();
         for _ in 0..10 {
             // Model a Shell callback delivered while synchronous Hook IPC
             // has the application's state borrowed on the same UI thread.
