@@ -8,12 +8,19 @@
 #ifndef AppMutexName
   #define AppMutexName "Local\LucidDesk.DesktopSession"
 #endif
+#ifndef LegacyAppMutexName
+  #define LegacyAppMutexName "Local\LucidPane.DesktopSession"
+#endif
 #ifndef AppWindowClass
-  #define AppWindowClass "windows-window.Window"
+  #define AppWindowClass "LucidDesk.HiddenWindow"
 #endif
 #ifndef AppWindowName
   #define AppWindowName "LucidDesk Tray"
 #endif
+#ifndef LegacyAppWindowName
+  #define LegacyAppWindowName "LucidPane Tray"
+#endif
+#define LegacyAppWindowClass "windows-window.Window"
 #ifndef ShutdownTimeout
   #define ShutdownTimeout 20000
 #endif
@@ -436,6 +443,11 @@ begin
     end;
 end;
 
+function AppSessionExists: Boolean;
+begin
+  Result := CheckForMutexes('{#AppMutexName},{#LegacyAppMutexName}');
+end;
+
 function CloseRunningApp(Uninstalling: Boolean; var Declined: Boolean): String;
 var
   Wnd: HWND;
@@ -444,11 +456,15 @@ var
 begin
   Result := '';
   Declined := False;
-  if not CheckForMutexes('{#AppMutexName}') then Exit;
+  if not AppSessionExists then Exit;
   Result := OperationMessage('AppRunning', Uninstalling);
   if not AutoCloseAllowed then Exit;
   Wnd := FindAppWindow('{#AppWindowClass}', '{#AppWindowName}');
-  // Older builds or an app still starting may not expose this window. Ask for manual exit.
+  if Wnd = 0 then
+    Wnd := FindAppWindow('{#LegacyAppWindowClass}', '{#AppWindowName}');
+  if (Wnd = 0) and CheckForMutexes('{#LegacyAppMutexName}') then
+    Wnd := FindAppWindow('{#LegacyAppWindowClass}', '{#LegacyAppWindowName}');
+  // If the tray window is unavailable, ask for manual exit.
   if Wnd = 0 then Exit;
   ProcessId := 0;
   AppWindowProcess(Wnd, ProcessId);
@@ -477,7 +493,7 @@ begin
       Exit;
     end;
     // Another instance may have started while the old one was closing.
-    if not CheckForMutexes('{#AppMutexName}') then begin
+    if not AppSessionExists then begin
       Log('LucidDesk process exited; application files may be changed.');
       Result := '';
     end;
