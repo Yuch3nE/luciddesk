@@ -100,14 +100,15 @@ pub(super) fn apply(
                 .views
                 .iter()
                 .filter(|view| view.id != id)
-                .filter(|view| unsafe {
-                    windows_sys::Win32::UI::WindowsAndMessaging::IsWindowVisible(
-                        view.window.hwnd().cast(),
-                    ) != 0
+                .map(|view| view.window.hwnd().cast())
+                .chain(s.monitors.snap_peers())
+                .filter(|&hwnd| unsafe {
+                    use windows_sys::Win32::UI::WindowsAndMessaging::{IsIconic, IsWindowVisible};
+                    IsWindowVisible(hwnd) != 0 && IsIconic(hwnd) == 0
                 })
-                .filter_map(|view| {
+                .filter_map(|hwnd| {
                     let mut bounds = RECT::default();
-                    (unsafe { GetWindowRect(view.window.hwnd().cast(), &raw mut bounds) } != 0)
+                    (unsafe { GetWindowRect(hwnd, &raw mut bounds) } != 0)
                         .then_some(bounds)
                 })
                 .collect();

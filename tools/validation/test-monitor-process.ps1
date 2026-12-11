@@ -26,6 +26,8 @@ try {
     }
     $env:LUCIDDESK_MEMORY_CYCLES = "$Cycles"
     $env:LUCIDDESK_MEMORY_FIRST_MS = "$FirstSampleMilliseconds"
+    & $test.executable 'pane::monitor::process::tests::monitor_and_host_snap_to_each_others_live_windows' --ignored --exact --test-threads=1 2>&1 | Out-Host
+    if ($LASTEXITCODE -ne 0) { throw 'Monitor snapping validation failed.' }
     & $test.executable 'pane::monitor::process::tests::isolated_monitor_closes_process_and_keeps_host_sampling_empty' --ignored --exact --nocapture --test-threads=1 2>&1 |
         Tee-Object (Join-Path $TargetDirectory 'monitor-process-memory.log')
     if ($LASTEXITCODE -ne 0) { throw 'Monitor process lifecycle/memory validation failed.' }

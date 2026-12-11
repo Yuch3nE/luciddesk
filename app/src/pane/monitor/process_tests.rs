@@ -17,7 +17,7 @@ fn test_config(s: &PaneApp) -> Config {
         font: String::new(),
         flags: [false; 4],
         system_corners: interface_flags::SystemCorners::Round,
-        snap_gap: 0,
+        snapping: Snapping::capture(s),
     }
 }
 
@@ -362,6 +362,97 @@ fn pump(state: &Rc<RefCell<PaneApp>>, ms: u64) {
         std::thread::sleep(Duration::from_millis(10));
     }
 }
+
+#[test]
+#[ignore = "Requires built luciddesk.exe, monitor plugin and an interactive desktop"]
+fn monitor_and_host_snap_to_each_others_live_windows() {
+    use windows_sys::Win32::Graphics::Gdi::{
+        GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow,
+    };
+
+    fn bounds(hwnd: HWND) -> RECT {
+        let mut r = RECT::default();
+        assert_ne!(unsafe { GetWindowRect(hwnd, &raw mut r) }, 0);
+        r
+    }
+    fn propose(hwnd: HWND, message: u32, edge: usize, rect: &mut RECT) {
+        let mut handled = 0;
+        assert_ne!(unsafe {
+            SendMessageTimeoutW(hwnd, message, edge, (&raw mut *rect) as isize,
+                SMTO_ABORTIFHUNG, 3000, &raw mut handled)
+        }, 0);
+        assert_eq!(handled, 1);
+    }
+    fn move_near(source: HWND, target: HWND, gap: i32) -> i32 {
+        let peer = bounds(target);
+        let x = peer.right + gap + 3;
+        let y = peer.top + 40;
+        let mut r = RECT { left: x, right: x + 100, top: y, bottom: y + 80 };
+        propose(source, WM_MOVING, 0, &mut r);
+        assert_eq!(r.right - r.left, 100);
+        r.left - peer.right
+    }
+    fn wait_for(state: &Rc<RefCell<PaneApp>>, mut ready: impl FnMut() -> bool) {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while !ready() {
+            assert!(Instant::now() < deadline, "monitor update timed out");
+            pump(state, 20);
+        }
+    }
+
+    let _sta = crate::pane::test_support::apartment();
+    let state = Rc::new(RefCell::new(crate::pane::tests::test_state()));
+    let mut config = test_config(&state.borrow());
+    config.panel.set_rect(RectDip::from_bounds(140.0, 140.0, 320.0, 280.0));
+    configure_enabled(&state, config, false).unwrap();
+    wait_for(&state, || !state.borrow().monitors.windows().is_empty());
+    let monitor = state.borrow().monitors.windows()[0];
+    // The host panel appears after child startup and has the same logical ID.
+    let id = PanelId::new(1);
+    state.borrow_mut().workspace.panel_mut(id).unwrap()
+        .set_rect(RectDip::from_bounds(120.0, 120.0, 240.0, 200.0));
+    create_view(&state, id).unwrap();
+    let host = state.borrow().views[0].window.hwnd().cast();
+    let gap = snap::gap_px();
+    let mut info = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
+    assert_ne!(unsafe {
+        GetMonitorInfoW(MonitorFromWindow(monitor, MONITOR_DEFAULTTONEAREST), &raw mut info)
+    }, 0);
+    let x = info.rcWork.left + gap;
+    let y = info.rcWork.top + gap;
+    let mut corner = RECT { left: x + 3, right: x + 103, top: y + 3, bottom: y + 83 };
+    propose(monitor, WM_MOVING, 0, &mut corner);
+    assert_eq!((corner.left, corner.top), (x, y));
+    wait_for(&state, || move_near(monitor, host, gap) == gap);
+    assert_eq!(move_near(host, monitor, gap), gap);
+    for (source, target) in [(monitor, host), (host, monitor)] {
+        let peer = bounds(target);
+        let mut r = RECT {
+            left: peer.right + gap, right: peer.right + gap + 160,
+            top: peer.top + 3, bottom: peer.bottom,
+        };
+        propose(source, WM_SIZING, WMSZ_TOP as usize, &mut r);
+        assert_eq!((r.top, r.bottom), (peer.top, peer.bottom));
+    }
+
+    // A move or hide must take effect without resending peer geometry.
+    unsafe { SetWindowPos(host, std::ptr::null_mut(), 160, 160, 0, 0,
+        SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE); }
+    assert_eq!(move_near(monitor, host, gap), gap);
+    unsafe { ShowWindow(host, SW_HIDE); }
+    assert_eq!(move_near(monitor, host, gap), gap + 3);
+    unsafe { ShowWindow(host, SW_SHOWNOACTIVATE); }
+
+    let original = snap::gap();
+    let changed = if original == 23 { 8 } else { 23 };
+    snap::save_gap(&state.borrow().store, changed).unwrap();
+    wait_for(&state, || move_near(monitor, host, changed as i32) == changed as i32);
+    handle(&state, id, Event::ToggleSnap).unwrap();
+    wait_for(&state, || move_near(monitor, host, changed as i32) == changed as i32 + 3);
+    assert_eq!(move_near(host, monitor, changed as i32), changed as i32 + 3);
+    snap::save_gap(&state.borrow().store, original).unwrap();
+}
+
 fn measure(cycle: usize, phase: &str, process: windows_sys::Win32::Foundation::HANDLE) {
     unsafe {
         let mut memory = PROCESS_MEMORY_COUNTERS_EX::default();

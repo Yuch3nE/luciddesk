@@ -1,5 +1,5 @@
 //! Private same-build IPC. The parent plugin persists configuration; child EOF closes the UI.
-//! Startup sends Config; subsequent messages are typed updates, including visibility-only updates.
+//! Startup sends Config; presentation and snap peers can change without reconfiguring the renderer.
 use super::super::*;
 use super::Preferences;
 use luciddesk_core::{Backdrop, PanelTheme};
@@ -10,6 +10,7 @@ use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::{Mutex, atomic::{AtomicBool, Ordering}};
 use std::time::{Duration, Instant};
+use windows_sys::Win32::Foundation::HWND;
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
@@ -23,12 +24,31 @@ struct Config {
     font: String,
     flags: [bool; 4],
     system_corners: interface_flags::SystemCorners,
-    snap_gap: u32,
+    snapping: Snapping,
+}
+/// Handles let the renderer query current bounds even if a peer moves, folds or hides.
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
+struct Snapping {
+    host_pid: u32,
+    panes: Vec<isize>,
+    enabled: bool,
+    gap: u32,
+}
+impl Snapping {
+    fn capture(s: &PaneApp) -> Self {
+        Self {
+            host_pid: std::process::id(),
+            panes: s.views.iter().map(|v| v.window.hwnd() as isize).collect(),
+            enabled: s.workspace.pane_options().snap,
+            gap: snap::gap(),
+        }
+    }
 }
 #[derive(Serialize, Deserialize)]
 enum Update {
     Configure(Box<Config>),
     DesktopVisibility(bool),
+    Snapping(Snapping),
 }
 #[derive(Clone, Serialize, Deserialize)]
 struct WindowOptions {
@@ -87,7 +107,7 @@ impl Config {
             options: s.workspace.pane_options(),
             language: crate::i18n::language().into(),
             font: fonts::family(),
-            snap_gap: snap::gap(),
+            snapping: Snapping::capture(s),
             system_corners: interface_flags::system_corners(),
             flags: [
                 interface_flags::PANEL_SHADOW.get(),
@@ -252,6 +272,8 @@ fn finish_renderer(child: &mut Child, job: Option<OwnedHandle>, grace: Duration)
 }
 #[derive(Default)]
 pub(in crate::pane) struct Manager {
+    /// Present only in the child renderer.
+    host_snapping: Option<Snapping>,
     startup_deadline: Option<Instant>,
     launch: Option<Launch>,
     process: Option<Process>,
@@ -295,6 +317,18 @@ impl LaunchControl {
 }
 
 impl Manager {
+    pub(in crate::pane) fn snap_peers(&self) -> impl Iterator<Item = HWND> + '_ {
+        let host = self.host_snapping.iter()
+            .flat_map(|s| s.panes.iter().map(|&hwnd| (hwnd, s.host_pid)));
+        let monitor = self.process.iter().filter_map(|p| Some((p.hwnd, p.child.as_ref()?.id())));
+        host.chain(monitor).filter_map(|(handle, owner)| {
+            let hwnd = handle as HWND;
+            let mut pid = 0;
+            (!hwnd.is_null() && unsafe { GetWindowThreadProcessId(hwnd, &raw mut pid) } != 0
+                && pid == owner).then_some(hwnd)
+        })
+    }
+
     pub(in crate::pane) fn begin_shutdown(&mut self) {
         self.startup_deadline = None;
         self.requested = None;
@@ -457,11 +491,10 @@ fn open(
 ) -> Result<Option<Process>, String> {
     let executable = std::env::current_exe().map_err(|e| e.to_string())?;
     #[cfg(test)]
-    let executable = executable
-        .parent()
-        .unwrap()
-        .parent()
-        .unwrap()
+    let executable = executable.ancestors()
+        .find(|dir| matches!(dir.file_name().and_then(|name| name.to_str()), Some("deps" | "build")))
+        .and_then(Path::parent)
+        .ok_or("Cannot locate the Cargo profile directory for monitor process tests")?
         .join("luciddesk.exe");
     if control.is_some_and(LaunchControl::cancelled) {
         return Ok(None);
@@ -719,6 +752,15 @@ pub(in crate::pane) fn poll(state: &Rc<RefCell<PaneApp>>) -> Result<(), String> 
         preferences.enabled = false;
         preferences.save()?;
         configure(state)?;
+    } else {
+        let mut s = state.borrow_mut();
+        let snapping = Snapping::capture(&s);
+        let process = s.monitors.process.as_mut().unwrap();
+        if process.config.snapping != snapping {
+            write_json(process.input.as_mut().ok_or("Monitor input closed")?, &Update::Snapping(snapping.clone()))?;
+            process.config.options.snap = snapping.enabled;
+            process.config.snapping = snapping;
+        }
     }
     if show_settings {
         settings::show_monitor(state)?;
@@ -743,7 +785,19 @@ fn apply_update(state: &Rc<RefCell<PaneApp>>, update: Update) -> Result<(), Stri
             apply_visibility(state, hidden);
             Ok(())
         }
+        Update::Snapping(snapping) => apply_snapping(&mut state.borrow_mut(), snapping),
     }
+}
+
+fn apply_snapping(s: &mut PaneApp, snapping: Snapping) -> Result<(), String> {
+    if snap::gap() != snapping.gap {
+        snap::save_gap(&s.store, snapping.gap)?;
+    }
+    let mut options = s.workspace.pane_options();
+    options.snap = snapping.enabled;
+    s.workspace.set_pane_options(options);
+    s.monitors.host_snapping = Some(snapping);
+    Ok(())
 }
 
 fn apply_settings(state: &Rc<RefCell<PaneApp>>, config: &Config) -> Result<(), String> {
@@ -775,9 +829,9 @@ fn apply_settings(state: &Rc<RefCell<PaneApp>>, config: &Config) -> Result<(), S
         {
             flag.save(&s.store, value)?;
         }
-        snap::save_gap(&s.store, config.snap_gap)?;
         interface_flags::save_system_corners(&s.store, config.system_corners)?;
         s.workspace.set_pane_options(config.options);
+        apply_snapping(&mut s, config.snapping.clone())?;
         if let Some(panel) = s.workspace.panel_mut(id) {
             *panel = config.panel.clone();
         } else {

@@ -567,6 +567,8 @@ fn create_view(state: &Rc<RefCell<PaneApp>>, id: PanelId) -> Result<(), String> 
         window,
         model,
     });
+    // Publish newly created snap peers even when this view was created during a runtime poll.
+    state.borrow().wake.notify();
     display_layout::place(&state.borrow(), id);
     if !panel.is_monitor() && (state.borrow().session.is_some() || panel.folder().is_some()) {
         hybrid::register_drop(state, id)?;
