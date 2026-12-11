@@ -1,7 +1,8 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][string]$SourcePath,
-    [switch]$AllUsers
+    [switch]$AllUsers,
+    [ValidateSet('Current', 'LegacyDesk', 'LegacyPane')][string]$TrayProtocol = 'Current'
 )
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
@@ -56,7 +57,9 @@ try {
     & $csc /nologo /target:winexe "/out:$root\probe.exe" (Join-Path $repo 'tools\validation\installer-close-probe.cs')
     if ($LASTEXITCODE -ne 0) { throw 'Probe compilation failed.' }
     $hash = (Get-FileHash "$installed/luciddesk.exe").Hash
-    $args = @("Local\LucidDesk.Test.$id", 'windows-window.Window', "`"$name`"", "`"$root/ready`"", "`"$root/closed`"", "`"$installed/luciddesk.exe`"", $hash, 'close')
+    $trayClass = if ($TrayProtocol -eq 'Current') { 'LucidDesk.HiddenWindow' } else { 'windows-window.Window' }
+    $trayTitle = if ($TrayProtocol -eq 'LegacyPane') { "$name Legacy Tray" } else { $name }
+    $args = @("Local\LucidDesk.Test.$id", $trayClass, "`"$trayTitle`"", "`"$root/ready`"", "`"$root/closed`"", "`"$installed/luciddesk.exe`"", $hash, 'close')
     $probe = Start-Process "$root/probe.exe" -ArgumentList $args -WindowStyle Hidden -PassThru
     $deadline = [DateTime]::UtcNow.AddSeconds(10)
     while (-not (Test-Path "$root/ready") -and [DateTime]::UtcNow -lt $deadline) { Start-Sleep -Milliseconds 100 }

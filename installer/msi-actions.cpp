@@ -53,6 +53,14 @@ static bool legacy_install() {
     return false;
 }
 
+static HWND find_app_window(const wchar_t* window_name, const wchar_t* legacy_window_name) {
+    constexpr wchar_t legacy_class[] = L"windows-window.Window";
+    HWND window = FindWindowW(L"LucidDesk.HiddenWindow", window_name);
+    if (!window) window = FindWindowW(legacy_class, window_name);
+    if (!window) window = FindWindowW(legacy_class, legacy_window_name);
+    return window;
+}
+
 // 0 = released, 1 = mapped, 2 = inspection failed. Keep mapped files intact.
 static int mapped_component(DWORD pid) {
     HANDLE snapshot = INVALID_HANDLE_VALUE;
@@ -104,11 +112,14 @@ extern "C" __declspec(dllexport) UINT __stdcall Preflight(MSIHANDLE install) {
     if (property(install, L"Installed").empty() && legacy_install())
         return fail(install, L"Uninstall the previous EXE/Inno edition first and keep your settings, then install this MSI. / 请先卸载旧 EXE 安装版并保留配置，再安装 MSI。");
     const wchar_t* window_name = L"LucidDesk Tray";
+    const wchar_t* legacy_window_name = L"LucidPane Tray";
 #else
     const auto fixture_name = property(install, L"ProductName");
+    const auto legacy_fixture_name = fixture_name + L" Legacy Tray";
     const wchar_t* window_name = fixture_name.c_str();
+    const wchar_t* legacy_window_name = legacy_fixture_name.c_str();
 #endif
-    HWND window = FindWindowW(L"windows-window.Window", window_name);
+    HWND window = find_app_window(window_name, legacy_window_name);
     if (window) {
         if (property(install, L"CLOSEAPP") == L"0")
             return fail(install, L"Exit LucidDesk before continuing. / 请先退出 LucidDesk。");
@@ -121,14 +132,15 @@ extern "C" __declspec(dllexport) UINT __stdcall Preflight(MSIHANDLE install) {
         BOOL sent = current_pid == pid && PostMessageW(window, WM_CLOSE, 0, 0);
         DWORD waited = sent ? WaitForSingleObject(process, 20000) : WAIT_FAILED;
         CloseHandle(process);
-        if (waited != WAIT_OBJECT_0 || FindWindowW(L"windows-window.Window", window_name))
+        if (waited != WAIT_OBJECT_0 || find_app_window(window_name, legacy_window_name))
             return fail(install, L"LucidDesk has not exited. No application files were changed. / LucidDesk 尚未退出，未修改程序文件。");
     }
 #ifndef LUCIDDESK_INSTALLER_FIXTURE
-    HANDLE mutex = OpenMutexW(SYNCHRONIZE, FALSE, L"Local\\LucidDesk.DesktopSession");
-    if (mutex) {
-        CloseHandle(mutex);
-        return fail(install, L"LucidDesk is still starting or exiting. Retry after it has exited. / LucidDesk 尚未退出，请稍后重试。");
+    for (const wchar_t* name : {L"Local\\LucidDesk.DesktopSession", L"Local\\LucidPane.DesktopSession"}) {
+        if (HANDLE mutex = OpenMutexW(SYNCHRONIZE, FALSE, name)) {
+            CloseHandle(mutex);
+            return fail(install, L"LucidDesk is still starting or exiting. Retry after it has exited. / LucidDesk 尚未退出，请稍后重试。");
+        }
     }
     HANDLE processes = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
     if (processes == INVALID_HANDLE_VALUE) return fail(install, L"Cannot inspect Explorer. / 无法检查资源管理器。");
