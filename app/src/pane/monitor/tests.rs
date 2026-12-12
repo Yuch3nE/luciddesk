@@ -92,6 +92,49 @@ fn plugin_content_draws_through_host_context_and_preserves_the_header() {
 }
 
 #[test]
+fn monitor_polling_stops_when_inactive_and_resumes_on_show_or_repaint() {
+    use windows_sys::Win32::UI::WindowsAndMessaging::*;
+    let _sta = crate::pane::test_support::apartment();
+    if !available() { return; }
+    let state = Rc::new(RefCell::new(crate::pane::tests::test_state()));
+    state.borrow_mut().monitor_child = true;
+    open_monitor_fixture(&state);
+    let (hwnd, model) = {
+        let s = state.borrow();
+        let view = s.views.last().unwrap();
+        (view.window.hwnd().cast(), Rc::clone(&view.model))
+    };
+    // Probe the real HWND timer and restore it immediately if present.
+    let polling = || unsafe {
+        if KillTimer(hwnd, TIMER) == 0 { return false; }
+        assert_ne!(SetTimer(hwnd, TIMER, 250, None), 0);
+        true
+    };
+    let repaint = || unsafe { SendMessageW(hwnd, WM_PAINT, 0, 0); };
+    repaint();
+    assert!(polling());
+    unsafe { ShowWindow(hwnd, SW_HIDE); }
+    assert!(!polling());
+    unsafe { SendMessageW(hwnd, WM_TIMER, TIMER, 0); }
+    assert!(!polling(), "a stale tick must not restart hidden panels");
+    unsafe { ShowWindow(hwnd, SW_SHOWNOACTIVATE); }
+    repaint();
+    assert!(polling());
+    model.borrow_mut().collapsed = true;
+    repaint();
+    assert!(!polling());
+    model.borrow_mut().collapsed = false;
+    repaint();
+    assert!(polling());
+    model.borrow_mut().monitor.as_mut().unwrap().paused = true;
+    repaint();
+    assert!(!polling());
+    model.borrow_mut().monitor.as_mut().unwrap().paused = false;
+    repaint();
+    assert!(polling());
+}
+
+#[test]
 fn monitor_window_reuses_native_panel_lifecycle_without_registering_shell_drop() {
     let _sta = crate::pane::test_support::apartment();
     let state = Rc::new(RefCell::new(crate::pane::tests::test_state()));

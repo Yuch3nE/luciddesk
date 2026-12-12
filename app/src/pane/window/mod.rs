@@ -373,6 +373,12 @@ where
                     WM_SIZE if wparam == SIZE_MINIMIZED as usize => false,
                     _ => drawable(hwnd),
                 };
+                if let Some(client) = &mut monitor
+                    && let Ok(m) = model.try_borrow()
+                    && client.sync(hwnd, visible, &m, false)
+                {
+                    invalidate(hwnd);
+                }
                 if visible {
                     if gpu_idle_at.take().is_some() { unsafe { KillTimer(hwnd, HIDDEN_GPU_TIMER); } }
                     if gpu != PaneGpu::Active { invalidate(hwnd); }
@@ -704,12 +710,10 @@ where
                     Some(0)
                 }
                 WM_TIMER if wparam == super::monitor::TIMER => {
-                    if let Some(client) = &mut monitor {
-                        let m = model.borrow();
-                        if let Some(options) = &m.monitor {
-                            let visible = unsafe { IsWindowVisible(hwnd) != 0 && IsIconic(hwnd) == 0 } && !m.collapsed;
-                            if client.tick(visible, options) { invalidate(hwnd); }
-                        }
+                    if let Some(client) = &mut monitor
+                        && client.sync(hwnd, drawable(hwnd), &model.borrow(), true)
+                    {
+                        invalidate(hwnd);
                     }
                     Some(0)
                 }
@@ -905,6 +909,9 @@ where
                     Some(1)
                 }
                 WM_PAINT => {
+                    if let Some(client) = &mut monitor {
+                        client.sync(hwnd, drawable(hwnd), &model.borrow(), false);
+                    }
                     update_scrollbar_animation(
                         hwnd,
                         &model,
@@ -1669,9 +1676,6 @@ where
         .map_err(|e| e.to_string())?;
     let hwnd = window.hwnd().cast();
     unsafe { crate::window_visibility::prepare_canvas(hwnd); }
-    if model_init.borrow().monitor.is_some() {
-        unsafe { SetTimer(hwnd, super::monitor::TIMER, 250, None); }
-    }
     crate::app_icon::apply(hwnd)?;
     let s = scale(hwnd);
     unsafe {
