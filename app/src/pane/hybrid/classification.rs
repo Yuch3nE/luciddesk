@@ -1,24 +1,12 @@
 //! Desktop classification over accepted inventories and explicit manual previews.
 use super::*;
-use luciddesk_core::{Classification, ClassificationItemType, CompiledClassificationRule};
-use luciddesk_storage::SettingValue;
+use luciddesk_core::{ClassificationItemType, CompiledClassificationRule};
 use std::collections::HashSet;
 use std::time::SystemTime;
 
 pub(in crate::pane) const KEY: &str = "desktop.classification";
 const NAME_SETTLE: Duration = Duration::from_secs(1);
 const TMP_SETTLE: Duration = Duration::from_secs(60);
-
-pub(super) fn load(store: &WorkspaceStore) -> Result<(String, Classification), String> {
-    let mut settings = store.settings().map_err(|error| error.to_string())?;
-    match settings.remove(KEY) {
-        Some(SettingValue::Text(raw)) => {
-            let config = serde_json::from_str(&raw).map_err(|error| error.to_string())?;
-            Ok((raw, config))
-        }
-        _ => Ok((String::new(), Classification::default())),
-    }
-}
 
 struct PendingName {
     name: std::ffi::OsString,
@@ -103,31 +91,32 @@ impl Automatic {
         };
         let finished_rename = std::mem::replace(&mut self.renaming, renaming) && !renaming;
         let mut next_seen = HashSet::with_capacity(items.len());
-        let mut present = HashSet::with_capacity(items.len());
+        // Only carry pending names that are still present and unassigned.
+        let mut previous = std::mem::take(&mut self.pending);
         let mut candidates = Vec::new();
         for item in items {
             let key = item.identity().persistent_key();
-            present.insert(key.clone());
             if seen.contains(&key) || !unassigned(item) {
-                self.pending.remove(&key);
                 next_seen.insert(key);
                 continue;
             }
-            let name = item.identity().activation_name().to_owned();
+            let name = item.identity().activation_name();
             let pending = self
                 .pending
-                .entry(key.clone())
-                .or_insert_with(|| PendingName {
-                    name: name.clone(),
+                .entry(key)
+                .or_insert_with_key(|key| previous.remove(key).unwrap_or_else(|| PendingName {
+                    name: name.to_owned(),
                     label: item.display_name().into(),
                     stable_at: now + NAME_SETTLE,
                     evaluated: false,
-                });
+                }));
             let name_changed = pending.name != name || pending.label != item.display_name();
-            if name_changed { pending.evaluated = false; }
+            if name_changed {
+                pending.evaluated = false;
+                name.clone_into(&mut pending.name);
+                item.display_name().clone_into(&mut pending.label);
+            }
             if name_changed || renaming || finished_rename {
-                pending.name = name;
-                pending.label = item.display_name().into();
                 pending.stable_at = now + NAME_SETTLE;
             }
             if pending.evaluated { continue; }
@@ -152,7 +141,6 @@ impl Automatic {
             // A new partial file stays eligible for a later inventory. Its final
             // name can arrive with the same file ID when the download renames it.
         }
-        self.pending.retain(|key, _| present.contains(key));
         *seen = next_seen;
         candidates
     }
@@ -416,11 +404,14 @@ fn desktop_renaming(view: isize) -> bool {
 }
 
 pub(super) fn apply(s: &mut PaneApp) -> Result<bool, String> {
-    let (_, config) = load(&s.store)?;
+    let (_, config) = s.store.classification().map_err(|error| error.to_string())?;
     let session = s.session.as_mut().unwrap();
-    let metadata = InventoryMetadata::new(&session.snapshot.items, SystemTime::now());
     let automatic = &mut session.classification;
     automatic.set_enabled(config.enabled);
+    if !config.enabled {
+        return Ok(false);
+    }
+    let metadata = InventoryMetadata::new(&session.snapshot.items, SystemTime::now());
     let candidates = automatic.candidates(
         s.workspace.desktop_items(),
         &metadata,
@@ -443,6 +434,8 @@ pub(super) fn apply(s: &mut PaneApp) -> Result<bool, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use luciddesk_core::Classification;
+    use luciddesk_storage::SettingValue;
 
     fn item(file: &str, id: u128) -> DesktopItem {
         DesktopItem::new(
@@ -464,6 +457,26 @@ mod tests {
         let mut result = automatic.candidates(items, &times, now, false);
         result.extend(automatic.candidates(items, &times, now + NAME_SETTLE, false));
         result
+    }
+
+    #[test]
+    fn pending_batch_keeps_independent_deadlines_after_rename_removal_and_reorder() {
+        let mut auto = Automatic::default();
+        auto.set_enabled(true);
+        let times = InventoryMetadata::new(&[], SystemTime::now());
+        let now = Instant::now();
+        auto.candidates(&[], &times, now, false);
+        let initial = [item("a.pdf", 1), item("b.pdf", 2), item("c.pdf", 3)];
+        assert!(auto.candidates(&initial, &times, now, false).is_empty());
+        let changed = [item("renamed.pdf", 3), item("a.pdf", 1)];
+        let renamed_at = now + NAME_SETTLE / 2;
+        assert!(auto.candidates(&changed, &times, renamed_at, false).is_empty());
+        assert_eq!(auto.deadline(), Some(now + NAME_SETTLE));
+        assert_eq!(auto.candidates(&changed, &times, now + NAME_SETTLE, false), [&changed[1]]);
+        assert_eq!(auto.deadline(), Some(renamed_at + NAME_SETTLE));
+        assert_eq!(auto.candidates(&changed, &times, renamed_at + NAME_SETTLE, false), [&changed[0]]);
+        assert_eq!(auto.deadline(), None);
+        assert!(auto.candidates(&changed, &times, now + NAME_SETTLE * 2, false).is_empty());
     }
 
     #[test]
@@ -499,7 +512,7 @@ mod tests {
         store.export_backup(&backup).unwrap();
         configure(&store, false);
         store.restore_backup(&backup).unwrap();
-        let (_, restored) = load(&store).unwrap();
+        let (_, restored) = store.classification().unwrap();
         assert!(restored.enabled);
         let mut reconnected = Automatic::default();
         reconnected.set_enabled(restored.enabled);
@@ -871,7 +884,7 @@ mod tests {
         ]}"#;
         store.save_settings(&[(KEY.into(), SettingValue::Text(rules_json.into()))].into())
             .unwrap();
-        let (_, config) = load(&store).unwrap();
+        let (_, config) = store.classification().unwrap();
         let rules = config.compile().unwrap();
         let mut workspace = Workspace::from_panels(vec![
             Panel::new(PanelId::new(1), "Documents", RectDip::default()),

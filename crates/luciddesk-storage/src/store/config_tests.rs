@@ -11,6 +11,10 @@ fn classification_settings_validate_and_round_trip() {
     assert!(serde_json::to_value(&config).unwrap()["rules"][0].get("item_type").is_none());
     let valid = SettingValue::Text(valid.into());
     store.save_settings(&[(key.into(), valid.clone())].into_iter().collect()).unwrap();
+    let (raw, loaded) = store.classification().unwrap();
+    assert_eq!(SettingValue::Text(raw), valid);
+    assert_eq!(loaded.rules, config.rules);
+    assert!(loaded.enabled);
     for invalid in [
         "{",
         r#"{"rules":[{"target_panel":1}]}"#,
@@ -54,6 +58,9 @@ fn omitted_and_inline_desktop_sections_remain_editable() {
         let (dir, store) = open();
         std::fs::write(dir.path().join("config.toml"), source).unwrap();
         store.reload_config().unwrap();
+        let (raw, defaults) = store.classification().unwrap();
+        assert_eq!(store.settings().unwrap()["desktop.classification"], SettingValue::Text(raw));
+        assert!(!defaults.enabled && defaults.rules.is_empty());
         for key in ["desktop.double_click_hide", "show_panels.enabled"] {
             store.save_settings(&[(key.into(), SettingValue::Boolean(true))].into_iter().collect()).unwrap();
             assert_eq!(store.settings().unwrap()[key], SettingValue::Boolean(true));

@@ -109,7 +109,7 @@ pub(in crate::pane) fn preview_organize(s: &PaneApp) -> Result<OrganizePreview, 
         .as_ref()
         .filter(|session| is_alive(session) && !session.menu_active.get())
         .ok_or_else(|| crate::i18n::text("classification-desktop-unavailable"))?;
-    let (raw, config) = classification::load(&s.store)?;
+    let (raw, config) = s.store.classification().map_err(|error| error.to_string())?;
     let rules = config.compile().map_err(|error| error.to_string())?;
     let metadata = InventoryMetadata::new(&session.snapshot.items, SystemTime::now());
     Ok(OrganizePreview {

@@ -218,16 +218,11 @@ impl WorkspaceStore {
     /// # Errors
     /// Returns an error for malformed rule settings.
     pub fn classification_panel_ids(&self) -> Result<HashSet<u64>, StoreError> {
-        let classification = if self.config.is_some() {
-            self.settings()?.remove("desktop.classification")
-        } else { None };
-        if let Some(SettingValue::Text(raw)) = classification {
-            let config: luciddesk_core::Classification = serde_json::from_str(&raw)
-                .map_err(|e| StoreError::InvalidData(e.to_string()))?;
-            Ok(config.rules.into_iter().map(|rule| rule.target_panel).collect())
-        } else {
-            Ok(HashSet::new())
+        if self.config.is_none() {
+            return Ok(HashSet::new());
         }
+        let (_, config) = self.classification()?;
+        Ok(config.rules.into_iter().map(|rule| rule.target_panel).collect())
     }
 
     /// Loads the complete workspace.

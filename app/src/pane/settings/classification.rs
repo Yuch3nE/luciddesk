@@ -133,8 +133,7 @@ impl Command {
 }
 
 fn load(s: &PaneApp) -> Result<Classification, String> {
-    let values = s.store.settings().map_err(|e| e.to_string())?;
-    decode(values.get(KEY))
+    s.store.classification().map(|(_, rules)| rules).map_err(|e| e.to_string())
 }
 
 fn decode(value: Option<&SettingValue>) -> Result<Classification, String> {
@@ -436,12 +435,11 @@ impl Editor {
 
     fn drop_rule(&mut self, state: &PaneApp, from: usize, to: usize, expected: &SettingValue) -> bool {
         self.error = (|| {
-            let settings = state.store.settings().map_err(|error| error.to_string())?;
-            let current = settings.get(KEY);
-            if current != Some(expected) {
+            let (raw, mut config) = state.store.classification().map_err(|error| error.to_string())?;
+            if &SettingValue::Text(raw) != expected {
                 return Err(t("classification-conflict").into());
             }
-            self.move_rule(state, &mut decode(current)?, from, to)
+            self.move_rule(state, &mut config, from, to)
         })().inspect_err(|error| crate::error_report::log("settings.classification.reorder", error)).err();
         self.error.is_none()
     }
@@ -740,8 +738,7 @@ pub(super) struct Summary {
 }
 
 pub(super) fn summary(store: &WorkspaceStore) -> Summary {
-    let Ok(values) = store.settings() else { return Summary::default(); };
-    let Ok(config) = decode(values.get(KEY)) else { return Summary::default(); };
+    let Ok((_, config)) = store.classification() else { return Summary::default(); };
     let enabled_rules = config.rules.iter().filter(|rule| rule.enabled).count();
     Summary {
         auto_organize: config.enabled,
@@ -751,14 +748,7 @@ pub(super) fn summary(store: &WorkspaceStore) -> Summary {
 }
 
 pub(super) fn set_auto_organize(state: &Rc<RefCell<PaneApp>>, enabled: bool) -> Result<(), String> {
-    let mut config = {
-        let owner = state.borrow();
-        let values = owner.store.settings().map_err(|e| e.to_string())?;
-        match values.get(KEY) {
-            None => Classification { enabled: false, rules: Vec::new() },
-            value => decode(value)?,
-        }
-    };
+    let mut config = load(&state.borrow())?;
     config.enabled = enabled;
     save(&state.borrow(), &config).map_err(SaveError::message)?;
     hybrid::classification_settings_changed(&mut state.borrow_mut());

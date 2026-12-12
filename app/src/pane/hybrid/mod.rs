@@ -826,7 +826,7 @@ pub(super) fn classification_settings_changed(s: &mut PaneApp) {
     let Some(session) = s.session.as_mut() else {
         return;
     };
-    if let Ok((_, config)) = classification::load(&s.store)
+    if let Ok((_, config)) = s.store.classification()
         && session.classification.set_enabled(config.enabled)
         && config.enabled
     {

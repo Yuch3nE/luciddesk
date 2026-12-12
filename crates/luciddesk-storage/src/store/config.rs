@@ -191,6 +191,12 @@ fn shortcut_label(key: &str, bits: &str) -> Result<String, StoreError> {
     Ok(parts.join("+"))
 }
 
+fn classification(doc: &DocumentMut) -> Result<(String, luciddesk_core::Classification), StoreError> {
+    let raw = string(doc, &DEFAULT_DOCUMENT, &["desktop", "classification"])?;
+    let rules = serde_json::from_str(&raw).map_err(io)?;
+    Ok((raw, rules))
+}
+
 pub(super) fn decode(doc: &DocumentMut) -> Result<BTreeMap<String, String>, StoreError> {
     let defaults = &*DEFAULT_DOCUMENT;
     if get(doc, &["config_version"]).and_then(Item::as_integer) != Some(1) {
@@ -228,8 +234,7 @@ pub(super) fn decode(doc: &DocumentMut) -> Result<BTreeMap<String, String>, Stor
         return Err(error("invalid panel_defaults.text"));
     }
     let mut map = BTreeMap::new();
-    let classification = s(&["desktop", "classification"])?;
-    let rules: luciddesk_core::Classification = serde_json::from_str(&classification).map_err(io)?;
+    let (_, rules) = classification(doc)?;
     rules.validate().map_err(error)?;
     let language = s(&["language"])?;
     validate_language(&language)?;
@@ -600,6 +605,14 @@ pub(super) fn atomic_write(path: &Path, source: &str) -> Result<(), StoreError> 
 }
 
 impl WorkspaceStore {
+    /// Reads only the effective classification rules and their original text for conflict checks.
+    /// # Errors
+    /// Returns an error if the configuration is unavailable or the rules are malformed.
+    pub fn classification(&self) -> Result<(String, luciddesk_core::Classification), StoreError> {
+        let config = self.config.as_ref().ok_or_else(|| error("application configuration unavailable"))?;
+        classification(&config.borrow().doc)
+    }
+
     /// Reads effective named settings without disk access. Unknown TOML fields are not exposed.
     /// # Errors
     /// Returns an error for stores without an attached application configuration.
