@@ -158,6 +158,7 @@ try {
             builtAt = $builtAt; architecture = 'windows-x64'
             buildEnvironment = $buildEnvironment
             completeFileList = $true
+            signalsReady = $true
             files = $tracked + $extraFiles
         } | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath (Join-Path $stage 'build.json') -Encoding UTF8
         $null = & (Join-Path $PSScriptRoot 'validation/test-agent-package.ps1') -Directory $stage -NoPlugins:$NoPlugins

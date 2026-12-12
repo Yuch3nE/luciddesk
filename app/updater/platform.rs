@@ -120,6 +120,12 @@ pub fn available_space(root: &Path) -> io::Result<u64> {
     Ok(bytes)
 }
 
+pub fn tray_responds(pid: u32) -> bool {
+    let hwnd = tray_window(pid);
+    !hwnd.is_null()
+        && unsafe { SendMessageTimeoutW(hwnd, WM_NULL, 0, 0, SMTO_ABORTIFHUNG, 200, null_mut()) } != 0
+}
+
 fn tray_window(pid: u32) -> HWND {
     // Keep the same current and legacy tray classes as the EXE and MSI installers.
     for class in [windows_sys::w!("LucidDesk.HiddenWindow"), windows_sys::w!("windows-window.Window")] {

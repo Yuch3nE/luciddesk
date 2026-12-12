@@ -355,6 +355,8 @@ pub fn run(path: &Path, title: Option<String>) -> Result<(), String> {
     }
     let supervisor = runtime::supervisor(&state)?;
     let control = control::start(&state)?;
+    // Confirm readiness only after loading the workspace and starting the desktop services.
+    crate::updates::notify_ready();
     // Settings are opened only by an explicit user action, including offline startup.
     windows_window::run();
     if let Err(error) = desktop_toggle::restore(&state) {

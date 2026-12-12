@@ -53,7 +53,7 @@ foreach ($helper in $helpers) {
 Write-Output "Workspace count $($work.Count)"
 foreach ($folder in $work) {
     Write-Output "Workspace $($folder.Name)"
-    foreach ($phase in @('new','backup-preparing','backup','backup-files','backup-completed')) {
+    foreach ($phase in @('new','backup-preparing','backup','backup-files','backup-completed','cleanup-ready')) {
         $path = Join-Path $folder.FullName $phase
         if (Test-Path -LiteralPath $path -PathType Container) {
             $files = @(Get-ChildItem -LiteralPath $path -File -Force -ErrorAction SilentlyContinue)

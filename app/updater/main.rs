@@ -2,6 +2,8 @@
 
 #[path = "../src/updates/assets.rs"]
 mod assets;
+#[path = "../src/updates/cleanup.rs"]
+mod cleanup;
 #[path = "../src/updates/distribution.rs"]
 mod distribution;
 #[path = "../src/updates/handoff.rs"]
@@ -16,6 +18,7 @@ mod platform;
 #[path = "../src/updates/probe.rs"]
 mod probe;
 mod release;
+mod restart;
 
 use distribution::Distribution;
 use semver::Version;
@@ -347,6 +350,7 @@ impl PreparedUpdate {
             build,
             ..
         } = self;
+        let zip = matches!(payload, PreparedPayload::Zip(_));
         let outcome = match payload {
             PreparedPayload::Inno { setup, scope } => {
                 platform::setup(&setup, root, scope).map_err(ApplyFailure::Restartable)
@@ -367,21 +371,51 @@ impl PreparedUpdate {
         // make a successful restart depend on deleting the old files.
         drop(gates);
         log_apply("Restarting application");
-        let restart = restart(Command::new(exe).current_dir(root));
-        match &restart {
-            Ok(child) => log(Level::Info, "update.apply", &format!("Application started, pid={}", child.id())),
-            Err(error) => log(Level::Error, "update.restart", &error.to_string()),
-        }
-        if let Err(error) = bounded("update-cleanup", Duration::from_secs(5), move || {
-            work.close().map_err(|error| error.to_string())
-        }) {
-            log(Level::Warn, "update.cleanup", &error);
-        } else {
-            log(Level::Info, "update.cleanup", "Temporary files removed");
-        }
-        result?;
-        Ok(restart?)
+        let launched = restart::launch(exe, root, restart);
+        finish_restart(work, zip, result, launched)
     }
+}
+
+fn finish_restart(
+    work: tempfile::TempDir,
+    zip: bool,
+    result: Result<()>,
+    launched: io::Result<std::process::Child>,
+) -> Result<std::process::Child> {
+    let child = match launched {
+        Ok(child) => child,
+        Err(error) => {
+            let mut message = format!("Application restart failed: {error}");
+            if let Err(apply) = result {
+                message = format!("{apply}. {message}");
+            }
+            if zip {
+                // The new application may already have migrated user data. Never
+                // downgrade it automatically or block a manual retry on timeout.
+                let recovery = work.keep();
+                message = format!("{message}. Recovery folder: {}", recovery.display());
+            }
+            log(Level::Error, "update.restart", &message);
+            return Err(message.into());
+        }
+    };
+    if let Err(error) = bounded("update-cleanup", Duration::from_secs(5), move || {
+        if zip && work.path().join("backup-completed").is_file() {
+            let path = work.keep();
+            let mark = File::create_new(path.join(cleanup::READY))
+                .and_then(|mut file| file.write_all(cleanup::TOKEN));
+            mark.and_then(|()| cleanup::remove(&path))
+                .map_err(|error| format!("{}: {error}", path.display()))
+        } else {
+            work.close().map_err(|error| error.to_string())
+        }
+    }) {
+        log(Level::Warn, "update.cleanup", &error);
+    } else {
+        log(Level::Info, "update.cleanup", "Temporary files removed");
+    }
+    result?;
+    Ok(child)
 }
 
 // Only for read-only inspection or disposable files. The worker can outlive
@@ -437,6 +471,25 @@ fn apply_zip(
 mod lifecycle_tests {
     use super::*;
     use std::fs;
+
+    #[test]
+    fn failed_restart_keeps_original_without_blocking_manual_retry() {
+        for kind in [io::ErrorKind::PermissionDenied, io::ErrorKind::TimedOut] {
+            let root = tempfile::tempdir().unwrap();
+            let work = tempfile::Builder::new()
+                .prefix(distribution::UPDATE_WORK_PREFIX)
+                .tempdir_in(root.path()).unwrap();
+            let path = work.path().to_path_buf();
+            fs::create_dir(path.join("backup-files")).unwrap();
+            fs::write(path.join("backup-files/luciddesk.exe"), b"original").unwrap();
+            fs::write(path.join("backup-completed"), []).unwrap();
+            let error = finish_restart(work, true, Ok(()), Err(kind.into())).unwrap_err();
+            assert!(error.to_string().contains(&path.display().to_string()));
+            assert!(distribution::interrupted_update(root.path()).unwrap().is_none());
+            cleanup::remove(&path).unwrap();
+            assert_eq!(fs::read(path.join("backup-files/luciddesk.exe")).unwrap(), b"original");
+        }
+    }
 
     #[test]
     fn a_stalled_probe_or_cleanup_cannot_block_the_updater() {

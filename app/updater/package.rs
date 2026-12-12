@@ -26,6 +26,8 @@ pub struct Build {
     pub files: Vec<OwnedFile>,
     #[serde(default, rename = "completeFileList")]
     complete_file_list: bool,
+    #[serde(default, rename = "signalsReady")]
+    pub signals_ready: bool,
 }
 #[derive(Deserialize, PartialEq, Eq)]
 pub struct OwnedFile {

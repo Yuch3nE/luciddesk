@@ -1,5 +1,6 @@
 //! Background release checks and user-initiated package updates.
 mod assets;
+mod cleanup;
 mod http;
 mod handoff;
 mod install;
@@ -22,6 +23,23 @@ const FIRST_CHECK_DELAY: Duration = Duration::from_secs(45);
 const FAILED_CHECK_INTERVAL: Duration = Duration::from_secs(20 * 60);
 
 pub(crate) use install::cleanup_after_start;
+
+pub(crate) fn notify_ready() {
+    use windows_sys::Win32::{
+        Foundation::CloseHandle,
+        System::Threading::{EVENT_MODIFY_STATE, OpenEventW, SetEvent},
+    };
+    let Some(pid) = std::env::var(handoff::READY_PARENT).ok().and_then(|s| s.parse().ok()) else {
+        return;
+    };
+    unsafe {
+        let event = OpenEventW(EVENT_MODIFY_STATE, 0, handoff::ready_event(pid).as_ptr());
+        if !event.is_null() {
+            SetEvent(event);
+            CloseHandle(event);
+        }
+    }
+}
 
 pub(crate) fn check_recovery(root: &std::path::Path) -> Result<(), String> {
     if let Some(work) = distribution::interrupted_update(root).map_err(|error| error.to_string())? {

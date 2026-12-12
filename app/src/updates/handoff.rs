@@ -2,6 +2,12 @@
 use serde::{Deserialize, Serialize};
 use std::{fs::OpenOptions, io, path::Path};
 
+pub(super) const READY_PARENT: &str = "LUCIDDESK_UPDATE_PARENT_PID";
+
+pub(super) fn ready_event(pid: u32) -> Vec<u16> {
+    format!(r"Local\LucidDesk.UpdateReady.{pid}").encode_utf16().chain(Some(0)).collect()
+}
+
 pub(super) const STATUS: &str = "status.json";
 pub(super) const NEXT_STATUS: &str = "status.next";
 pub(super) const STATUS_WARNING: &str = "status.warning";

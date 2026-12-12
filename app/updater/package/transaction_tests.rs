@@ -16,6 +16,7 @@ fn old_build() -> Build {
         portable: false,
         files: vec![],
         complete_file_list: false,
+        signals_ready: false,
     }
 }
 

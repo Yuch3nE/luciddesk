@@ -142,12 +142,28 @@ fn cleanup(cache: &Path) -> bool {
     pending
 }
 
+fn cleanup_released_updates(root: &Path) -> bool {
+    let Ok(entries) = fs::read_dir(root) else { return false };
+    let mut retry = false;
+    for entry in entries.flatten() {
+        if entry.file_name().to_string_lossy().starts_with(distribution::UPDATE_WORK_PREFIX)
+            && entry.file_type().is_ok_and(|kind| kind.is_dir())
+            && super::cleanup::remove(&entry.path()).is_err()
+        {
+            retry = true;
+        }
+    }
+    retry
+}
+
 pub(crate) fn cleanup_after_start() {
     let cache = cache();
     let _ = std::thread::Builder::new().name("updater-cleanup".into()).spawn(move || {
+        let root = std::env::current_exe().ok();
         for delay in [0, 2, 8, 50] {
             std::thread::sleep(std::time::Duration::from_secs(delay));
-            if !cleanup(&cache) { break; }
+            let pending = root.as_deref().and_then(Path::parent).is_some_and(cleanup_released_updates);
+            if !cleanup(&cache) && !pending { break; }
         }
     });
 }
