@@ -26,7 +26,7 @@ mod workspace;
 
 pub use appearance::{Backdrop, BackdropKind, PaneOptions, PanelText, PanelTheme, TunableMaterial};
 pub use geometry::{GridPosition, PointDip, RectDip};
-pub use identity::{MonitorId, PanelId, ShellIdentity};
+pub use identity::{MonitorId, PanelId, ShellIdentity, ShellIdentityIndex};
 pub use item::{DesktopItem, DesktopPlacement};
 pub use panel::{Panel, IconDisplay, IconSize};
 pub use workspace::{PaneTabs, Workspace, WorkspaceError};

@@ -1,6 +1,6 @@
 //! Source membership is independent of the reduced Explorer view.
 use crate::pane::diagnostics::{self, Operation};
-use luciddesk_core::ShellIdentity;
+use luciddesk_core::{ShellIdentity, ShellIdentityIndex};
 use luciddesk_shell::{NativeDesktopRevision, ShellEntry};
 
 pub(in crate::pane) struct Inventory {
@@ -81,11 +81,13 @@ fn capture_with_revision(
 }
 
 fn merge_managed(visible: &mut Vec<ShellEntry>, source: &[ShellEntry]) {
+    if source.is_empty() {
+        return;
+    }
+    let mut index: ShellIdentityIndex = visible.iter().map(|item| &item.identity).collect();
     for item in source {
-        if !visible
-            .iter()
-            .any(|existing| existing.identity.equivalent_to(&item.identity))
-        {
+        if index.position(&item.identity).is_none() {
+            index.push(&item.identity);
             visible.push(item.clone());
         }
     }
@@ -147,6 +149,20 @@ mod tests {
         shortcut.attributes.link = true;
         assert!(!same(&capture(original), &capture(shortcut)));
     }
+    #[test]
+    fn skipped_aliases_do_not_hide_later_source_entries() {
+        let visible = item("visible.lnk", 1);
+        let replacement = item("renamed.lnk", 2);
+        let mut combined = vec![visible.clone()];
+        merge_managed(&mut combined, &[
+            item("renamed.lnk", 1),
+            replacement.clone(),
+            item("RENAMED.lnk", 3),
+            item("alias.lnk", 2),
+        ]);
+        assert_eq!(combined, [visible, replacement]);
+    }
+
     #[test]
     fn managed_source_adds_filtered_members_and_keeps_the_native_entry_for_visible_members() {
         let renamed = item("renamed.lnk", 1);

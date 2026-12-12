@@ -1,5 +1,7 @@
 //! Workspace membership and appearance defaults.
-use crate::{Backdrop, DesktopItem, PaneOptions, Panel, PanelId, PanelTheme, ShellIdentity};
+use crate::{
+    Backdrop, DesktopItem, PaneOptions, Panel, PanelId, PanelTheme, ShellIdentity, ShellIdentityIndex,
+};
 use std::collections::HashSet;
 use std::fmt;
 
@@ -101,16 +103,23 @@ impl Workspace {
 
     /// Reconciles a fresh Shell inventory while preserving placement for surviving identities.
     pub fn reconcile_desktop_items(&mut self, inventory: impl IntoIterator<Item = DesktopItem>) {
-        let previous = std::mem::take(&mut self.desktop_items);
+        let previous = &self.desktop_items;
+        if previous.is_empty() {
+            self.desktop_items = inventory.into_iter().collect();
+            return;
+        }
+        // A short scan is cheaper than building two hash tables for a tiny desktop.
+        let index = (previous.len() > 8)
+            .then(|| previous.iter().map(DesktopItem::identity).collect::<ShellIdentityIndex>());
         self.desktop_items = inventory
             .into_iter()
             .map(|mut incoming| {
-                if let Some(existing) = previous
-                    .iter()
-                    .find(|existing| existing.identity().equivalent_to(incoming.identity()))
-                {
-                    incoming.set_placement(existing.placement().clone());
-                    incoming.set_pane_position(existing.pane_position());
+                let existing = match &index {
+                    Some(index) => index.position(incoming.identity()).map(|at| &previous[at]),
+                    None => self.desktop_item(incoming.identity()),
+                };
+                if let Some(item) = existing {
+                    incoming.copy_placement_from(item);
                 }
                 incoming
             })

@@ -1,4 +1,5 @@
 //! Stable panel, monitor, and Shell identifiers.
+use std::collections::HashMap;
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 
@@ -30,18 +31,23 @@ pub enum ShellIdentity {
 }
 
 impl ShellIdentity {
+    fn stable_id(&self) -> Option<(u64, u128)> {
+        match self {
+            Self::FileSystem { volume_id: Some(volume), file_id: Some(file), .. } => {
+                Some((*volume, *file))
+            }
+            _ => None,
+        }
+    }
+
     #[must_use]
     pub fn persistent_key(&self) -> String {
         match self {
-            Self::FileSystem {
-                path,
-                volume_id,
-                file_id,
-            } => match (volume_id, file_id) {
-                (Some(volume_id), Some(file_id)) => {
+            Self::FileSystem { path, .. } => match self.stable_id() {
+                Some((volume_id, file_id)) => {
                     format!("fsid:{volume_id:016x}:{file_id:032x}")
                 }
-                _ => format!("fs:{}", path.as_os_str().to_string_lossy().to_lowercase()),
+                None => format!("fs:{}", path_key(path)),
             },
             Self::Namespace { parsing_name } => {
                 format!("shell:{}", parsing_name.to_lowercase())
@@ -54,25 +60,9 @@ impl ShellIdentity {
     #[must_use]
     pub fn equivalent_to(&self, other: &Self) -> bool {
         match (self, other) {
-            (
-                Self::FileSystem {
-                    path: left_path,
-                    volume_id: left_volume,
-                    file_id: left_file,
-                },
-                Self::FileSystem {
-                    path: right_path,
-                    volume_id: right_volume,
-                    file_id: right_file,
-                },
-            ) => {
-                let stable_match = match (left_volume, left_file, right_volume, right_file) {
-                    (Some(left_volume), Some(left_file), Some(right_volume), Some(right_file)) => {
-                        left_volume == right_volume && left_file == right_file
-                    }
-                    _ => false,
-                };
-                stable_match || paths_equal(left_path, right_path)
+            (Self::FileSystem { path: left, .. }, Self::FileSystem { path: right, .. }) => {
+                self.stable_id().is_some_and(|id| other.stable_id() == Some(id))
+                    || paths_equal(left, right)
             }
             (
                 Self::Namespace { parsing_name: left },
@@ -97,6 +87,68 @@ impl ShellIdentity {
         match self {
             Self::FileSystem { path, .. } => path.as_os_str(),
             Self::Namespace { parsing_name } => OsStr::new(parsing_name),
+        }
+    }
+}
+
+fn path_key(path: &Path) -> String {
+    path.as_os_str().to_string_lossy().to_lowercase()
+}
+
+/// Batch lookup with the same first-match semantics as [`ShellIdentity::equivalent_to`].
+/// Positions refer to insertion order. Rebuild after changing identities or reordering.
+#[derive(Default)]
+pub struct ShellIdentityIndex {
+    files: HashMap<(u64, u128), usize>,
+    paths: HashMap<String, usize>,
+    namespaces: HashMap<String, usize>,
+    len: usize,
+}
+
+impl<'a> FromIterator<&'a ShellIdentity> for ShellIdentityIndex {
+    fn from_iter<T: IntoIterator<Item = &'a ShellIdentity>>(iter: T) -> Self {
+        let iter = iter.into_iter();
+        let capacity = iter.size_hint().0;
+        let mut index = Self {
+            files: HashMap::with_capacity(capacity),
+            paths: HashMap::with_capacity(capacity),
+            ..Self::default()
+        };
+        for identity in iter {
+            index.push(identity);
+        }
+        index
+    }
+}
+
+impl ShellIdentityIndex {
+    pub fn push(&mut self, identity: &ShellIdentity) {
+        if let Some(id) = identity.stable_id() {
+            self.files.entry(id).or_insert(self.len);
+        }
+        match identity {
+            ShellIdentity::FileSystem { path, .. } => {
+                self.paths.entry(path_key(path)).or_insert(self.len);
+            }
+            ShellIdentity::Namespace { parsing_name } => {
+                self.namespaces.entry(parsing_name.to_ascii_lowercase()).or_insert(self.len);
+            }
+        }
+        self.len += 1;
+    }
+
+    #[must_use]
+    pub fn position(&self, identity: &ShellIdentity) -> Option<usize> {
+        match identity {
+            ShellIdentity::FileSystem { path, .. } => {
+                // A rename and a replacement can match different old entries.
+                let by_id = identity.stable_id().and_then(|id| self.files.get(&id));
+                let by_path = self.paths.get(&path_key(path));
+                by_id.into_iter().chain(by_path).min().copied()
+            }
+            ShellIdentity::Namespace { parsing_name } => {
+                self.namespaces.get(&parsing_name.to_ascii_lowercase()).copied()
+            }
         }
     }
 }
@@ -178,6 +230,38 @@ impl Default for MonitorId {
 #[cfg(test)]
 mod path_comparison_tests {
     use super::*;
+
+    #[test]
+    fn index_matches_linear_search_even_when_id_and_path_disagree() {
+        let file = |name: &str, volume_id, file_id| ShellIdentity::FileSystem {
+            path: name.into(),
+            volume_id,
+            file_id,
+        };
+        let namespace = |name: &str| ShellIdentity::Namespace { parsing_name: name.into() };
+        let identities = [
+            file("Ä.txt", Some(1), Some(1)),
+            file("Other", Some(1), Some(2)),
+            file("ä.TXT", Some(1), Some(2)),
+            file("Other", Some(1), Some(1)),
+            file("Renamed", Some(1), Some(1)),
+            file("DifferentVolume", Some(2), Some(1)),
+            file("NoVolume", None, Some(1)),
+            file("NoFile", Some(1), None),
+            file("Ä.txt", None, None),
+            namespace("Ä.txt"),
+            namespace("Ä.TXT"),
+            namespace("ä.txt"),
+        ];
+        let mut index = ShellIdentityIndex::default();
+        for (at, identity) in identities.iter().enumerate() {
+            index.push(identity);
+            for query in &identities {
+                let expected = identities[..=at].iter().position(|old| old.equivalent_to(query));
+                assert_eq!(index.position(query), expected, "{query:?} at {at}");
+            }
+        }
+    }
 
     #[test]
     fn fast_paths_preserve_unicode_and_ascii_comparison() {

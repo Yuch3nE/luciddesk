@@ -71,4 +71,9 @@ impl DesktopItem {
         self.placement = placement;
         self.pane_position = None;
     }
+
+    pub fn copy_placement_from(&mut self, source: &Self) {
+        self.placement.clone_from(&source.placement);
+        self.pane_position = source.pane_position;
+    }
 }

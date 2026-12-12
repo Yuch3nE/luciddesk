@@ -1,10 +1,11 @@
 //! Briefly preserve placement while an updater replaces a managed shortcut.
 use super::*;
+use luciddesk_core::ShellIdentityIndex;
 const TTL: Duration = Duration::from_secs(300);
 
 #[derive(Default)]
 pub(super) struct ShortcutRetention {
-    missing: Vec<(DesktopItem, Instant)>,
+    missing: HashMap<String, (DesktopItem, Instant)>,
 }
 
 impl ShortcutRetention {
@@ -16,12 +17,12 @@ impl ShortcutRetention {
     }
 
     pub(super) fn deadline(&self) -> Option<Instant> {
-        self.missing.iter().map(|(_, expires)| *expires).min()
+        self.missing.values().map(|(_, expires)| *expires).min()
     }
 
     pub(super) fn expire(&mut self, workspace: &Workspace, now: Instant) {
-        self.missing.retain(|(item, expires)| *expires > now && Self::eligible(workspace, item));
-        if self.missing.is_empty() { self.missing = Vec::new(); }
+        self.missing.retain(|_, (item, expires)| *expires > now && Self::eligible(workspace, item));
+        if self.missing.is_empty() { self.missing = HashMap::new(); }
     }
 
     pub(super) fn reconcile(
@@ -30,31 +31,32 @@ impl ShortcutRetention {
     ) {
         self.expire(workspace, now);
         let mut incoming: Vec<_> = inventory.into_iter().collect();
-        for item in workspace.desktop_items() {
-            if Self::eligible(workspace, item)
-                && !incoming.iter().any(|next| item.identity().equivalent_to(next.identity()))
-            {
-                // A recreated file has a new file ID. Remember only its path.
-                let path = item.identity().file_system_path().unwrap().to_owned();
-                let identity = ShellIdentity::FileSystem { path, volume_id: None, file_id: None };
-                self.missing.retain(|(old, _)| !old.identity().equivalent_to(&identity));
-                let mut remembered = DesktopItem::new(identity, item.display_name());
-                remembered.set_placement(item.placement().clone());
-                remembered.set_pane_position(item.pane_position());
-                self.missing.push((remembered, now + TTL));
-            }
+        let mut managed = workspace.desktop_items().iter()
+            .filter(|item| Self::eligible(workspace, item)).peekable();
+        if managed.peek().is_none() && self.missing.is_empty() {
+            workspace.reconcile_desktop_items(incoming);
+            return;
         }
-        for item in &mut incoming {
-            if let Some(index) = self.missing.iter().position(|(old, _)|
-                old.identity().equivalent_to(item.identity()))
-            {
-                let (old, _) = self.missing.remove(index);
-                item.set_placement(old.placement().clone());
-                item.set_pane_position(old.pane_position());
+        let index: ShellIdentityIndex = incoming.iter().map(DesktopItem::identity).collect();
+        self.missing.retain(|_, (old, _)| {
+            let Some(at) = index.position(old.identity()) else { return true };
+            incoming[at].copy_placement_from(old);
+            false
+        });
+        for item in managed {
+            if index.position(item.identity()).is_some() {
+                continue;
             }
+            // A recreated file has a new file ID. Remember only its path.
+            let path = item.identity().file_system_path().unwrap().to_owned();
+            let identity = ShellIdentity::FileSystem { path, volume_id: None, file_id: None };
+            let key = identity.persistent_key();
+            let mut remembered = DesktopItem::new(identity, item.display_name());
+            remembered.copy_placement_from(item);
+            self.missing.insert(key, (remembered, now + TTL));
         }
         workspace.reconcile_desktop_items(incoming);
-        if self.missing.is_empty() { self.missing = Vec::new(); }
+        if self.missing.is_empty() { self.missing = HashMap::new(); }
     }
 }
 
@@ -106,6 +108,29 @@ mod tests {
         cache.reconcile(&mut workspace, [], now);
         assert_eq!(cache.deadline(), None);
     }
+    #[test]
+    fn replacements_restore_only_the_shortcuts_that_have_not_expired() {
+        let mut workspace = workspace();
+        let music = workspace.desktop_items()[0].clone();
+        let mut editor = item("Editor.LNK", 2);
+        editor.set_placement(DesktopPlacement::Pane {
+            pane_id: PanelId::new(1), position: GridPosition::new(5, 1),
+        });
+        editor.set_pane_position(Some(luciddesk_core::PointDip::new(101.5, 40.0)));
+        workspace.reconcile_desktop_items([music, editor.clone()]);
+        let mut cache = ShortcutRetention::default();
+        let now = Instant::now();
+        cache.reconcile(&mut workspace, [editor.clone()], now);
+        cache.reconcile(&mut workspace, [], now + Duration::from_secs(10));
+        assert_eq!(cache.deadline(), Some(now + TTL));
+        cache.reconcile(&mut workspace, [item("editor.lnk", 12), item("Music.lnk", 11)], now + TTL);
+        let restored = workspace.desktop_items();
+        assert_eq!(restored[0].placement(), editor.placement());
+        assert_eq!(restored[0].pane_position(), editor.pane_position());
+        assert_eq!(restored[1].placement(), &DesktopPlacement::default());
+        assert_eq!(cache.deadline(), None);
+    }
+
     #[test]
     fn expiry_session_restart_and_panel_removal_forget_missing_shortcuts() {
         for scenario in 0..4 {

@@ -1,6 +1,6 @@
 use super::{
     DesktopItem, DesktopPlacement, GridPosition, Panel, PanelId, RectDip, ShellIdentity, Workspace,
-    WorkspaceError, PaneTabs,
+    WorkspaceError, PaneTabs, PointDip,
 };
 use std::path::PathBuf;
 
@@ -105,6 +105,59 @@ fn desktop_reconciliation_preserves_membership_without_moving_files() {
         Some(PathBuf::from(r"C:\Users\Test\Desktop\Editor.lnk").as_path())
     );
     assert_eq!(workspace.desktop_items().len(), 2);
+}
+
+#[test]
+fn reconciliation_preserves_placements_across_the_index_threshold() {
+    let mut workspace = Workspace::new();
+    let file = |i: u32| DesktopItem::new(ShellIdentity::FileSystem {
+        path: format!("文件{i}.txt").into(), volume_id: Some(7), file_id: Some(i.into()),
+    }, format!("文件{i}"));
+    workspace.reconcile_desktop_items((0..8).map(|i| {
+        let mut item = file(i);
+        item.set_placement(DesktopPlacement::Pane {
+            pane_id: PanelId::new(1), position: GridPosition::new(i, 3),
+        });
+        item.set_pane_position(Some(PointDip::new(i as f32 + 0.5, 25.0)));
+        item
+    }));
+    let original = workspace.desktop_items().to_vec();
+    for count in [9, 8, 512, 8] {
+        workspace.reconcile_desktop_items((0..count).rev().map(file));
+        assert_eq!(workspace.desktop_items().len(), count as usize);
+        for (i, actual) in (0..count).rev().zip(workspace.desktop_items()) {
+            if i < 8 {
+                assert_eq!(actual, &original[i as usize]);
+            } else {
+                assert_eq!(actual, &file(i));
+            }
+        }
+    }
+}
+
+#[test]
+fn inventory_reordering_keeps_the_first_matching_placement_and_free_coordinates() {
+    let file = |id: u16, name: &str| DesktopItem::new(ShellIdentity::FileSystem {
+        path: name.into(), volume_id: Some(1), file_id: Some(u128::from(id)),
+    }, name);
+    let mut workspace = Workspace::new();
+    workspace.reconcile_desktop_items((0..32).map(|i| {
+        let mut item = file(i, &format!("File{i}"));
+        item.set_placement(DesktopPlacement::Pane {
+            pane_id: PanelId::new(1), position: GridPosition::new(u32::from(i), 0),
+        });
+        item.set_pane_position(Some(PointDip::new(f32::from(i), 10.0)));
+        item
+    }));
+    let first = workspace.desktop_items()[5].clone();
+    workspace.reconcile_desktop_items([
+        file(19, "FILE5"), file(5, "File19"), file(50, "File50"),
+    ]);
+    for item in &workspace.desktop_items()[..2] {
+        assert_eq!(item.placement(), first.placement());
+        assert_eq!(item.pane_position(), first.pane_position());
+    }
+    assert_eq!(workspace.desktop_items()[2].placement(), &DesktopPlacement::default());
 }
 
 #[test]

@@ -1,5 +1,6 @@
 //! Shell namespace enumeration, display names, and stable file identity.
 use crate::{ShellError, ShellIdentity};
+use luciddesk_core::ShellIdentityIndex;
 use std::os::windows::{ffi::{OsStrExt, OsStringExt}, fs::OpenOptionsExt, io::AsRawHandle};
 use std::{
     ffi::{OsString, c_void},
@@ -132,7 +133,8 @@ pub fn enumerate_managed_desktop_source(
         return Ok(Vec::new());
     }
     let desktop = unsafe { SHGetDesktopFolder() }?;
-    enumerate_shell_folder(&desktop, 0, true, Some(managed))
+    let index = managed.iter().collect();
+    enumerate_shell_folder(&desktop, 0, true, Some(&index))
 }
 
 /// Enumerates every direct filesystem child, including hidden and system entries.
@@ -223,7 +225,7 @@ fn enumerate_shell_folder(
     desktop: &IShellFolder,
     owner: isize,
     complete_source: bool,
-    managed: Option<&[ShellIdentity]>,
+    managed: Option<&ShellIdentityIndex>,
 ) -> Result<Vec<ShellEntry>, ShellError> {
     let flags = (SHCONTF_FOLDERS.0
         | SHCONTF_NONFOLDERS.0
@@ -257,7 +259,7 @@ fn enumerate_shell_folder(
             if let Some(managed) = managed {
                 let path = shell_item_path(&shell_item);
                 let identity = shell_item_identity(Ok(parsing), path.as_deref())?;
-                if !managed.iter().any(|member| member.equivalent_to(&identity)) {
+                if managed.position(&identity).is_none() {
                     return Ok(None);
                 }
                 let display_name = shell_item_name(&shell_item, SIGDN_NORMALDISPLAY)?;
