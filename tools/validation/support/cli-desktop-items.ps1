@@ -5,6 +5,16 @@ if (-not (Test-Path -LiteralPath $probe)) { throw 'Build luciddesk-shell --examp
 $desktop = [IO.Path]::GetFullPath([Environment]::GetFolderPath('DesktopDirectory'))
 $fixtureTag = 'LucidDesk-CLI-test-' + [guid]::NewGuid().ToString('N')
 $fixtures = @{}
+if (-not ('CliFixtureNotify' -as [type])) {
+    Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+public static class CliFixtureNotify {
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
+    public static extern void SHChangeNotify(int change, uint flags, string path, IntPtr other);
+}
+'@
+}
 $ownedPane = $null
 $layoutPane = $null
 function Native-Items {
@@ -35,6 +45,7 @@ try {
             $stream.Write($bytes,0,$bytes.Length)
             $fixtures[$path] = $content
         } finally { $stream.Dispose() }
+        [CliFixtureNotify]::SHChangeNotify(2, 0x1005, $path, [IntPtr]::Zero)
     }
     $deadline = [DateTime]::UtcNow.AddSeconds(20)
     do {
@@ -60,7 +71,13 @@ try {
     if ($ordered[0].id -ne $ids[1] -or $ordered[1].id -ne $ids[0]) { throw 'Explicit item order was not applied' }
     Expect-Failure @('pane','remove','--id',$ownedPane) 'INVALID_REQUEST'
     $null = Invoke-Plan @(@{op='pane.update';pane_id=$ownedPane;locked=$true})
-    Expect-Failure @('item','release','--ids',$ids[0]) 'PANE_LOCKED'
+    Expect-Failure @('pane','update','--id',$ownedPane,'--title','blocked','--dry-run') 'PANE_LOCKED'
+    $null = Invoke-Plan @(@{op='item.release';item_ids=@($ids[0])})
+    if (-not ((Native-Items) | Where-Object { Same-Path $_.path $items[0].path })) { throw 'Locked pane did not release the fixture' }
+    $null = Invoke-Plan @(@{op='item.assign';pane_id=$ownedPane;item_ids=@($ids[0])})
+    if ((Native-Items) | Where-Object { Same-Path $_.path $items[0].path }) { throw 'Locked pane did not reclaim the fixture' }
+    $lockedPane = (Invoke-Cli @('pane','get','--id',$ownedPane)).data
+    if (-not $lockedPane.locked -or $lockedPane.title -ne $fixtureTag) { throw 'Content changes modified the pane lock or title' }
     $null = Invoke-Plan @(@{op='pane.update';pane_id=$ownedPane;locked=$false})
     $stale = Invoke-Cli @('pane','update','--id',$ownedPane,'--title','stale','--dry-run')
     $null = Invoke-Plan @(@{op='pane.update';pane_id=$ownedPane;title='concurrent preserved'})
@@ -110,7 +127,13 @@ try {
         # Exact owned leaf files only; preserve any file edited by someone else during testing.
         if ([IO.Path]::GetDirectoryName([IO.Path]::GetFullPath($path)) -ne $desktop -or -not [IO.Path]::GetFileName($path).StartsWith($fixtureTag)) { throw 'Invalid fixture cleanup target' }
         if (Test-Path -LiteralPath $path -PathType Leaf) {
-            if ([IO.File]::ReadAllText($path) -ceq $fixtures[$path]) { Remove-Item -LiteralPath $path }
+            if ([IO.File]::ReadAllText($path) -ceq $fixtures[$path]) {
+                Remove-Item -LiteralPath $path
+                # Explorer can retain a stale row when the app exits immediately after cleanup.
+                if (-not (Test-Path -LiteralPath $path)) {
+                    [CliFixtureNotify]::SHChangeNotify(4, 0x1005, $path, [IntPtr]::Zero)
+                }
+            }
             else { Write-Warning "Preserving changed fixture: $path" }
         }
     }
