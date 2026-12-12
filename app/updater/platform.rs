@@ -107,6 +107,19 @@ impl Original {
     }
 }
 
+pub fn available_space(root: &Path) -> io::Result<u64> {
+    let directory = wide(root.canonicalize()?);
+    let mut bytes = 0;
+    if unsafe {
+        windows_sys::Win32::Storage::FileSystem::GetDiskFreeSpaceExW(
+            directory.as_ptr(), &raw mut bytes, null_mut(), null_mut(),
+        )
+    } == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(bytes)
+}
+
 fn tray_window(pid: u32) -> HWND {
     // Keep the same current and legacy tray classes as the EXE and MSI installers.
     for class in [windows_sys::w!("LucidDesk.HiddenWindow"), windows_sys::w!("windows-window.Window")] {

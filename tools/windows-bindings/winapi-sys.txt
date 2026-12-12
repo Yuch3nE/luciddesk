@@ -328,6 +328,7 @@ Windows.Win32.Storage.FileSystem.FindFirstChangeNotificationW
 Windows.Win32.Storage.FileSystem.FindFirstFileW
 Windows.Win32.Storage.FileSystem.FindNextChangeNotification
 Windows.Win32.Storage.FileSystem.FindNextFileW
+Windows.Win32.Storage.FileSystem.GetDiskFreeSpaceExW
 Windows.Win32.Storage.FileSystem.GetFileAttributesW
 Windows.Win32.Storage.FileSystem.GetFileInformationByHandle
 Windows.Win32.Storage.FileSystem.GetFileInformationByHandleEx

@@ -911,6 +911,7 @@ pub mod Windows {
                 windows_link::link!("kernel32.dll" "system" fn FindFirstFileW(lpfilename : crate::core::PCWSTR, lpfindfiledata : *mut WIN32_FIND_DATAW) -> super::super::Foundation::HANDLE);
                 windows_link::link!("kernel32.dll" "system" fn FindNextChangeNotification(hchangehandle : super::super::Foundation::HANDLE) -> crate::core::BOOL);
                 windows_link::link!("kernel32.dll" "system" fn FindNextFileW(hfindfile : super::super::Foundation::HANDLE, lpfindfiledata : *mut WIN32_FIND_DATAW) -> crate::core::BOOL);
+                windows_link::link!("kernel32.dll" "system" fn GetDiskFreeSpaceExW(lpdirectoryname : crate::core::PCWSTR, lpfreebytesavailabletocaller : *mut u64, lptotalnumberofbytes : *mut u64, lptotalnumberoffreebytes : *mut u64) -> crate::core::BOOL);
                 windows_link::link!("kernel32.dll" "system" fn GetFileAttributesW(lpfilename : crate::core::PCWSTR) -> u32);
                 windows_link::link!("kernel32.dll" "system" fn GetFileInformationByHandle(hfile : super::super::Foundation::HANDLE, lpfileinformation : *mut BY_HANDLE_FILE_INFORMATION) -> crate::core::BOOL);
                 windows_link::link!("kernel32.dll" "system" fn GetFileInformationByHandleEx(hfile : super::super::Foundation::HANDLE, fileinformationclass : FILE_INFO_BY_HANDLE_CLASS, lpfileinformation : *mut core::ffi::c_void, dwbuffersize : u32) -> crate::core::BOOL);

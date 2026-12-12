@@ -1,4 +1,4 @@
-//! Validate ZIP contents and installation targets before shutdown.
+//! Validate ZIP contents, installation targets and free space before shutdown.
 mod transaction;
 
 pub use transaction::replace;
@@ -241,6 +241,22 @@ pub fn check_targets(root: &Path, files: &mut [StagedFile], build: &Build) -> Re
         }
         file.existed = exists;
     }
+    check_space(root, files)
+}
+
+pub fn check_space(root: &Path, files: &[StagedFile]) -> Result<()> {
+    // The archive and staged files already occupy disk space. Only EXE/DLL
+    // copies require another full allocation on the installation volume.
+    let required = files.iter().filter(|f| f.is_binary()).map(|f| f.size).sum();
+    ensure_space(required, crate::platform::available_space(root)?)
+}
+
+fn ensure_space(required: u64, available: u64) -> Result<()> {
+    if available < required {
+        return Err(format!(
+            "Insufficient disk space for the update: {required} bytes required, {available} available"
+        ).into());
+    }
     Ok(())
 }
 
@@ -310,6 +326,13 @@ mod tests {
             );
         }
     }
+    #[test]
+    fn disk_check_rejects_insufficient_space_before_shutdown() {
+        assert!(ensure_space(1024, 1023).is_err());
+        assert!(ensure_space(1024, 1024).is_ok());
+        assert!(ensure_space(0, 0).is_ok());
+    }
+
     #[test]
     fn refuses_non_distribution_paths() {
         for name in [

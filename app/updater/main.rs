@@ -325,6 +325,9 @@ impl PreparedUpdate {
                     .into(),
             );
         }
+        if let PreparedPayload::Zip(files) = &self.payload {
+            package::check_space(root, files)?;
+        }
         log_apply("Closing application");
         original.close()?;
         Ok((session_gate, install_gate))
