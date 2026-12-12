@@ -1,3 +1,4 @@
+use super::distribution::{self, Distribution};
 use super::handoff::{self, Appearance, Stage};
 use std::{fs, io, os::windows::fs::OpenOptionsExt, path::{Path, PathBuf}, process::{Child, Command}};
 
@@ -9,20 +10,38 @@ impl Stage {
     }
 }
 
+enum Process {
+    Starting(std::sync::mpsc::Receiver<io::Result<Option<Child>>>),
+    Started(Child),
+}
+
 pub(super) struct Running {
-    child: Child,
+    process: Process,
     directory: PathBuf,
     pub stage: Stage,
     pub canceled: bool,
 }
 
 impl Running {
+    #[cfg(test)]
     pub(super) fn new(child: Child, directory: PathBuf) -> Self {
-        Self { child, directory, stage: Stage::Preparing, canceled: false }
+        Self { process: Process::Started(child), directory, stage: Stage::Preparing, canceled: false }
     }
 
     pub fn poll(&mut self) -> io::Result<Option<Result<(), String>>> {
-        if let Some(status) = self.child.try_wait()? {
+        if let Process::Starting(receiver) = &self.process {
+            use std::sync::mpsc::TryRecvError;
+            match receiver.try_recv() {
+                Err(TryRecvError::Empty) => return Ok(None),
+                Err(TryRecvError::Disconnected) => return Err(io::Error::other("Updater launcher stopped")),
+                Ok(Ok(Some(child))) => self.process = Process::Started(child),
+                Ok(Ok(None)) => return Ok(Some(Ok(()))),
+                Ok(Err(error)) => return Err(error),
+            }
+        }
+        if let Process::Started(child) = &mut self.process
+            && let Some(status) = child.try_wait()?
+        {
             let outcome = if status.success() || self.canceled {
                 Ok(())
             } else {
@@ -53,14 +72,16 @@ impl Running {
         if self.stage != Stage::Ready || self.canceled {
             return Err(io::Error::other("The update is not awaiting approval"));
         }
-        fs::OpenOptions::new().write(true).create_new(true)
-            .open(self.directory.join(handoff::APPROVAL))?;
+        fs::File::create_new(self.directory.join(handoff::APPROVAL))?;
         self.stage = Stage::Applying;
         Ok(())
     }
 
     fn refresh_stage(&mut self) {
-        if let Ok(bytes) = read_status(&self.directory.join(handoff::STATUS))
+        if self.canceled || self.stage == Stage::Applying {
+            return;
+        }
+        if let Ok(bytes) = fs::read(self.directory.join(handoff::STATUS))
             && let Ok(stage) = serde_json::from_slice::<Stage>(&bytes)
             && (self.stage.allows_cancel() || !stage.allows_cancel())
         {
@@ -73,29 +94,12 @@ impl Running {
     }
 }
 
-fn open_status(path: &Path) -> io::Result<fs::File> {
-    use windows_sys::Win32::Storage::FileSystem::{
-        FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE,
-    };
-    fs::OpenOptions::new()
-        .read(true)
-        .share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE)
-        .open(path)
-}
-
-fn read_status(path: &Path) -> io::Result<Vec<u8>> {
-    use io::Read as _;
-    let mut bytes = Vec::new();
-    open_status(path)?.read_to_end(&mut bytes)?;
-    Ok(bytes)
-}
-
 fn cache() -> PathBuf {
     std::env::temp_dir().join("LucidDesk-Updaters")
 }
 
 fn cleanup_run(directory: &Path) {
-    if super::distribution::no_links(directory).is_err() { return; }
+    if distribution::no_links(directory).is_err() { return; }
     let lease_path = directory.join(LEASE);
     let lease = match fs::OpenOptions::new().read(true).write(true).share_mode(0).open(&lease_path) {
         Ok(handle) => Some(handle),
@@ -124,7 +128,7 @@ fn cleanup_run(directory: &Path) {
 }
 
 fn cleanup(cache: &Path) -> bool {
-    if super::distribution::no_links(cache).is_err() { return false; }
+    if distribution::no_links(cache).is_err() { return false; }
     let Ok(entries) = fs::read_dir(cache) else { return false; };
     let mut pending = false;
     for entry in entries.flatten() {
@@ -155,7 +159,7 @@ pub(super) fn kind() -> Option<&'static str> {
     if !dir.join("build.json").is_file() || !dir.join("updater.exe").is_file() {
         return None;
     }
-    super::distribution::Distribution::detect(&dir).map(|distribution| distribution.kind())
+    Distribution::detect(&dir).map(Distribution::kind)
 }
 
 pub(super) fn launch(version: &str) -> Result<Running, String> {
@@ -183,14 +187,12 @@ fn stage_and_launch(version: &str) -> io::Result<Running> {
     let exe = std::env::current_exe()?;
     let updater = exe.with_file_name("updater.exe");
     let cache = cache();
-    super::distribution::no_links(&cache)?;
+    distribution::no_links(&cache)?;
     std::fs::create_dir_all(&cache)?;
-    cleanup(&cache);
     let work = tempfile::Builder::new().prefix("run-").tempdir_in(&cache)?;
     let lease = fs::OpenOptions::new().write(true).create_new(true).share_mode(0)
         .open(work.path().join(LEASE))?;
     let image = work.path().join("updater.exe");
-    std::fs::copy(updater, &image)?;
     let mut command = Command::new(&image);
     if let Some(path) = luciddesk_diagnostics::path()
         && let Ok(path) = std::path::absolute(path.with_file_name("updater.log"))
@@ -199,7 +201,7 @@ fn stage_and_launch(version: &str) -> io::Result<Running> {
     }
     let mut font = None;
     crate::pane::with_interface_font(|family| font = Some(family.to_owned()));
-    let child = command.arg(handoff::CONFIRM_IN_APP)
+    command.arg(handoff::CONFIRM_IN_APP)
         .arg(std::process::id().to_string())
         .arg(version)
         .arg(crate::i18n::format(
@@ -214,10 +216,34 @@ fn stage_and_launch(version: &str) -> io::Result<Running> {
             failed: crate::i18n::text("update-install-failed").into(),
             backdrop: Some(handoff::backdrop_name(luciddesk_window::message_backdrop()).into()),
             font,
-        })?)
-        .spawn()?;
-    drop(lease);
-    Ok(Running::new(child, work.keep()))
+        })?);
+    let directory = work.path().to_path_buf();
+    // Resolve thread-local UI settings above. File copies and process startup
+    // can stall on slow media and must not block the dialog event loop.
+    let (sender, receiver) = std::sync::mpsc::channel();
+    std::thread::Builder::new().name("updater-launch".into()).spawn(move || {
+        let result = (|| {
+            let _lease = lease;
+            let decision = work.path().join(handoff::DECISION);
+            if decision.try_exists()? {
+                return Ok(None);
+            }
+            fs::copy(updater, image)?;
+            if decision.try_exists()? {
+                return Ok(None);
+            }
+            let child = command.spawn()?;
+            let _ = work.keep();
+            Ok(Some(child))
+        })();
+        let _ = sender.send(result);
+    })?;
+    Ok(Running {
+        process: Process::Starting(receiver),
+        directory,
+        stage: Stage::Preparing,
+        canceled: false,
+    })
 }
 
 #[cfg(test)]
@@ -258,6 +284,28 @@ mod tests {
     }
 
     #[test]
+    fn preparing_can_be_canceled_without_waiting_for_the_launcher() {
+        let directory = tempfile::tempdir().unwrap();
+        let (sender, receiver) = std::sync::mpsc::channel();
+        let mut running = Running {
+            process: Process::Starting(receiver),
+            directory: directory.path().to_owned(),
+            stage: Stage::Preparing,
+            canceled: false,
+        };
+        assert!(running.poll().unwrap().is_none());
+        assert!(running.approve().is_err());
+        running.cancel().unwrap();
+        assert!(directory.path().join(handoff::DECISION).exists());
+        assert!(!running.can_cancel());
+        fs::write(directory.path().join(handoff::STATUS), br#""Ready""#).unwrap();
+        running.refresh_stage();
+        assert_eq!(running.stage, Stage::Preparing);
+        sender.send(Ok(None)).unwrap();
+        assert_eq!(running.poll().unwrap(), Some(Ok(())));
+    }
+
+    #[test]
     fn approval_is_available_only_after_verification_and_disables_cancellation() {
         use std::process::Stdio;
         let directory = tempfile::tempdir().unwrap();
@@ -273,11 +321,13 @@ mod tests {
         assert!(running.can_cancel());
         running.approve().unwrap();
         assert!(approval.is_file());
+        fs::write(directory.path().join(handoff::STATUS), br#""Confirming""#).unwrap();
         running.refresh_stage();
         assert_eq!(running.stage, Stage::Applying);
         assert!(!running.can_cancel());
         drop(input);
-        running.child.wait().unwrap();
+        let Process::Started(mut child) = running.process else { panic!("expected test child") };
+        child.wait().unwrap();
     }
 
     #[test]
@@ -309,7 +359,8 @@ mod tests {
         let next = run.path().join(handoff::NEXT_STATUS);
         fs::write(&status, serde_json::to_vec(&Stage::Extracting).unwrap()).unwrap();
 
-        let mut reader = open_status(&status).unwrap();
+        // fs::read uses this same default Windows sharing mode, including FILE_SHARE_DELETE.
+        let mut reader = fs::File::open(&status).unwrap();
         fs::write(&next, serde_json::to_vec(&Stage::Confirming).unwrap()).unwrap();
         fs::rename(&next, &status).unwrap();
 
@@ -317,7 +368,7 @@ mod tests {
         reader.read_to_end(&mut previous).unwrap();
         assert_eq!(serde_json::from_slice::<Stage>(&previous).unwrap(), Stage::Extracting);
         assert_eq!(
-            serde_json::from_slice::<Stage>(&read_status(&status).unwrap()).unwrap(),
+            serde_json::from_slice::<Stage>(&fs::read(&status).unwrap()).unwrap(),
             Stage::Confirming
         );
     }

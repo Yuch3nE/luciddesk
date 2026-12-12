@@ -45,6 +45,13 @@ enum ApplyFailure {
 
 type ApplyResult = std::result::Result<(), ApplyFailure>;
 
+fn sharing_conflict(error: &io::Error) -> bool {
+    matches!(
+        error.raw_os_error().map(i32::cast_unsigned),
+        Some(ERROR_SHARING_VIOLATION | ERROR_LOCK_VIOLATION)
+    )
+}
+
 fn main() {
     if let Some(path) = env::var_os(handoff::DIAGNOSTIC_LOG).map(PathBuf::from)
         && path.is_absolute()
@@ -63,7 +70,8 @@ fn main() {
         let handed_off = match inline_failure.map(|path| fs::write(path, &cause)) {
             Some(Ok(())) => true,
             Some(Err(error)) => {
-                cause.push_str(&format!("\nCould not write the failure result: {}", luciddesk_diagnostics::error_chain(&error)));
+                cause.push_str("\nCould not write the failure result: ");
+                cause.push_str(&luciddesk_diagnostics::error_chain(&error));
                 false
             }
             None => false,
@@ -89,15 +97,12 @@ fn run(failed: &mut String, inline_failure: &mut Option<PathBuf>) -> Result<()> 
     let mut progress = Progress(None);
     if let [appearance] = appearance {
         let json = appearance.to_str().ok_or("Invalid dialog settings")?;
-        let appearance = match serde_json::from_str::<Appearance>(json) {
-            Ok(appearance) => {
-                progress = Progress::staged();
-                appearance
-            }
-            Err(_) => {
-                let (confirm, cancel, copy, dark) = serde_json::from_str(json)?;
-                Appearance { confirm, cancel, copy, dark, failed: failed.clone(), backdrop: None, font: None }
-            }
+        let appearance = if let Ok(appearance) = serde_json::from_str::<Appearance>(json) {
+            progress = Progress::staged();
+            appearance
+        } else {
+            let (confirm, cancel, copy, dark) = serde_json::from_str(json)?;
+            Appearance { confirm, cancel, copy, dark, failed: failed.clone(), backdrop: None, font: None }
         };
         *failed = appearance.failed;
         luciddesk_window::set_message_labels(&appearance.confirm, &appearance.cancel, &appearance.copy);
@@ -198,17 +203,18 @@ impl Progress {
 
     fn wait_for_approval(&self, mut original_exited: impl FnMut(u32) -> io::Result<bool>) -> io::Result<bool> {
         let directory = self.0.as_ref().ok_or_else(|| io::Error::other("Missing updater session directory"))?;
+        let approval = directory.join(handoff::APPROVAL);
         publish_stage(directory, Stage::Ready)?;
         loop {
             if self.canceled() {
                 return Ok(false);
             }
-            if directory.join(handoff::APPROVAL).try_exists()? {
+            if approval.try_exists()? {
                 return Ok(true);
             }
             if original_exited(100)? {
                 // Approval can arrive while the original is closing.
-                return directory.join(handoff::APPROVAL).try_exists();
+                return approval.try_exists();
             }
         }
     }
@@ -219,21 +225,16 @@ fn publish_stage(directory: &Path, stage: Stage) -> io::Result<()> {
     let next = directory.join(handoff::NEXT_STATUS);
     let target = directory.join(handoff::STATUS);
     let publish = || fs::write(&next, &bytes).and_then(|()| fs::rename(&next, &target));
-    let mut result = publish();
-    if !matches!(stage, Stage::Downloading(_)) {
-        for _ in 0..3 {
-            if !result.as_ref().is_err_and(|error| {
-                error.raw_os_error().is_some_and(|code| {
-                    matches!(code as u32, ERROR_ACCESS_DENIED | ERROR_SHARING_VIOLATION | ERROR_LOCK_VIOLATION)
-                })
-            }) {
-                break;
+    let retries = if matches!(stage, Stage::Downloading(_)) { 0 } else { 3 };
+    for _ in 0..retries {
+        match publish() {
+            Err(e) if sharing_conflict(&e) || e.raw_os_error() == Some(ERROR_ACCESS_DENIED.cast_signed()) => {
+                std::thread::sleep(Duration::from_millis(10));
             }
-            std::thread::sleep(std::time::Duration::from_millis(10));
-            result = publish();
+            result => return result,
         }
     }
-    result
+    publish()
 }
 
 enum PreparedPayload {
