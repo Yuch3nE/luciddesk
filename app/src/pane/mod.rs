@@ -51,6 +51,7 @@ mod render;
 pub(crate) use render::debug as render_debug;
 mod acrylic;
 mod animation;
+mod frame_clock;
 mod assets;
 mod canvas;
 mod composition;

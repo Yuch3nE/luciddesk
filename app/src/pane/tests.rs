@@ -1516,7 +1516,7 @@ fn fold_finishes_while_a_context_menu_is_open() {
                         std::ptr::null_mut(),
                         popup,
                         std::ptr::null(),
-                        windows_sys::w!("\u{5206}\u{7ec4}\u{83dc}\u{5355}"),
+                        crate::i18n::wide("ui-group-menu"),
                     );
                     if popup.is_null() || GetWindow(popup, GW_OWNER) == hwnd {
                         break;

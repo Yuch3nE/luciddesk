@@ -332,7 +332,8 @@ where
     let mut column_drag: Option<ColumnDrag> = None;
     let mut scrollbar_drag: Option<(bool, f32)> = None;
     let mut scrollbar_motion = super::animation::Motion::settled(0.0, std::time::Instant::now());
-    let mut scrollbar_timer = false;
+    let mut scrollbar_timer = super::frame_clock::FrameTimer::<4>::default();
+    let mut fold_timer = super::frame_clock::FrameTimer::<2>::default();
     let mut scrollbar_animated = super::scrollbar::animations_enabled();
     let mut control_redraw = super::canvas::ControlRedraw::default();
     let mut fold: Option<super::animation::Fold> = None;
@@ -720,11 +721,10 @@ where
                     }
                     Some(0)
                 }
-                WM_TIMER if wparam == super::canvas::ControlRedraw::TIMER => {
-                    control_redraw.tick(hwnd);
+                _ if control_redraw.tick(hwnd, message, wparam, lparam) => {
                     Some(0)
                 }
-                WM_TIMER if wparam == 4 => {
+                _ if scrollbar_timer.tick(hwnd, message, wparam, lparam) => {
                     let prev = model.borrow().scrollbar.expansion;
                     update_scrollbar_animation(
                         hwnd,
@@ -743,13 +743,13 @@ where
                     let enabled = super::scrollbar::animations_enabled();
                     let target_height = lparam as f32;
                     let target_reveal = if model.borrow().collapsed { 0.0 } else { 1.0 };
-                    if !enabled {
+                    if !enabled || !fold_timer.start(hwnd) {
+                        fold_timer.stop(hwnd);
                         fold = None;
                         model.borrow_mut().reveal = target_reveal;
                         let bounds = client(hwnd);
                         let height = (target_height * scale(hwnd)).round() as i32;
                         unsafe {
-                            KillTimer(hwnd, 2);
                             if height != bounds.bottom {
                                 SetWindowPos(
                                     hwnd,
@@ -774,13 +774,9 @@ where
                         std::time::Instant::now(),
                         super::animation::FOLD_DURATION,
                     ));
-                    unsafe {
-                        SetTimer(hwnd, 2, USER_TIMER_MINIMUM, None);
-                        PostMessageW(hwnd, WM_TIMER, 2, 0);
-                    }
                     Some(0)
                 }
-                WM_TIMER if wparam == 2 => {
+                _ if fold_timer.tick(hwnd, message, wparam, lparam) => {
                     if let Some(animation) = &fold {
                         let (height, reveal, done) = animation.sample(std::time::Instant::now());
                         let prev_reveal = {
@@ -810,23 +806,20 @@ where
                         }
                         if done {
                             fold = None;
-                            unsafe {
-                                KillTimer(hwnd, 2);
-                            }
+                            fold_timer.stop(hwnd);
                         }
                     } else {
-                        unsafe { KillTimer(hwnd, 2); }
+                        fold_timer.stop(hwnd);
                     }
                     Some(0)
                 }
                 WM_DESTROY => {
                     control_redraw.sync(hwnd, false);
-                    scrollbar_timer = false;
+                    scrollbar_timer.stop(hwnd);
+                    fold_timer.stop(hwnd);
                     fold = None;
                     unsafe {
-                        KillTimer(hwnd, 2);
                         KillTimer(hwnd, 3);
-                        KillTimer(hwnd, 4);
                         KillTimer(hwnd, 5);
                         KillTimer(hwnd, HIDDEN_GPU_TIMER);
                     }
@@ -1042,8 +1035,8 @@ where
                     // cannot replace the persisted expanded size.
                     if let Some(animation) = fold.take() {
                         model.borrow_mut().reveal = animation.to_reveal;
+                        fold_timer.stop(hwnd);
                         unsafe {
-                            KillTimer(hwnd, 2);
                             SetWindowPos(
                                 hwnd,
                                 std::ptr::null_mut(),

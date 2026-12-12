@@ -1077,8 +1077,7 @@ pub(super) fn create(
                     invalidate(hwnd);
                     return Some(0);
                 }
-                WM_TIMER if wp == super::canvas::ControlRedraw::TIMER => {
-                    control_redraw.tick(hwnd);
+                _ if control_redraw.tick(hwnd, msg, wp, lp) => {
                     return Some(0);
                 }
                 WM_TIMER if wp == FEEDBACK => {

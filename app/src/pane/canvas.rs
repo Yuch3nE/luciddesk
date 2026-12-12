@@ -190,29 +190,24 @@ impl Drop for TransformGuard<'_> {
 
 /// Schedule control repainting only while the last visible frame was moving.
 #[derive(Default)]
-pub(super) struct ControlRedraw(bool);
+pub(super) struct ControlRedraw(super::frame_clock::FrameTimer<0x4c46>);
 
 impl ControlRedraw {
-    pub const TIMER: usize = 0x4c46;
-
-    pub fn tick(&mut self, hwnd: windows_sys::Win32::Foundation::HWND) {
-        self.sync(hwnd, self.0);
-        if self.0 {
+    pub fn tick(&mut self, hwnd: windows_sys::Win32::Foundation::HWND, msg: u32, wp: usize, lp: isize) -> bool {
+        if !self.0.tick(hwnd, msg, wp, lp) { return false; }
+        self.sync(hwnd, true);
+        if self.0.active() {
             unsafe { windows_sys::Win32::Graphics::Gdi::InvalidateRect(hwnd, std::ptr::null(), 0); }
         }
+        true
     }
 
     pub fn sync(&mut self, hwnd: windows_sys::Win32::Foundation::HWND, playing: bool) {
-        use windows_sys::Win32::UI::WindowsAndMessaging::{IsIconic, IsWindowVisible, KillTimer, SetTimer, USER_TIMER_MINIMUM};
-        let playing = playing && unsafe { IsWindowVisible(hwnd) != 0 && IsIconic(hwnd) == 0 };
-        if playing == self.0 { return; }
-        unsafe {
-            if playing {
-                self.0 = SetTimer(hwnd, Self::TIMER, USER_TIMER_MINIMUM, None) != 0;
-            } else {
-                KillTimer(hwnd, Self::TIMER);
-                self.0 = false;
-            }
+        use windows_sys::Win32::UI::WindowsAndMessaging::{IsIconic, IsWindowVisible};
+        if playing && unsafe { IsWindowVisible(hwnd) != 0 && IsIconic(hwnd) == 0 } {
+            self.0.start(hwnd);
+        } else {
+            self.0.stop(hwnd);
         }
     }
 }

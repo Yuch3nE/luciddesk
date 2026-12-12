@@ -39,6 +39,7 @@ fn finish_close(hwnd: HWND) {
 
 #[derive(Default)]
 pub(super) struct Transition {
+    timer: super::frame_clock::FrameTimer<TIMER>,
     pending: bool,
     closing: bool,
     hiding: bool,
@@ -54,7 +55,8 @@ impl Transition {
     pub fn reveal_after_present(&mut self, hwnd: HWND, surface: &Surface, animated: bool) -> windows::core::Result<()> {
         self.from = 0.0;
         self.track = None;
-        self.pending = animated && unsafe { SetTimer(hwnd, TIMER, USER_TIMER_MINIMUM, None) } != 0;
+        self.timer.stop(hwnd);
+        self.pending = animated && self.timer.start(hwnd);
         let opacity = if self.pending { 0.0 } else { 1.0 };
         surface.opacity(opacity)?;
         self.opacity = Some(opacity);
@@ -76,7 +78,7 @@ impl Transition {
         if msg == WM_DESTROY || flags & SWP_HIDEWINDOW != 0 {
             self.pending = false;
             self.track = None;
-            unsafe { KillTimer(hwnd, TIMER); }
+            self.timer.stop(hwnd);
         }
         // Activation/z-order changes may repeat SHOWWINDOW for an already
         // visible HWND. Only a real hidden-to-visible transition starts a fade.
@@ -98,12 +100,12 @@ impl Transition {
                 self.opacity = Some(self.from);
                 companion(self.from);
                 self.pending = surface.unwrap().opacity(self.from).is_ok()
-                    && unsafe { SetTimer(hwnd, TIMER, USER_TIMER_MINIMUM, None) } != 0;
+                    && self.timer.start(hwnd);
             }
             if !self.pending { self.complete(hwnd, surface, &mut companion); }
             return matches!(msg, CLOSE | DESKTOP_HIDE | DESKTOP_SHOW);
         }
-        if msg != WM_TIMER || wp != TIMER { return false; }
+        if !self.timer.tick(hwnd, msg, wp, lp) { return false; }
         if !self.pending && self.track.is_none() { return true; }
         if self.pending {
             self.pending = false;
@@ -123,7 +125,7 @@ impl Transition {
     fn complete(&mut self, hwnd: HWND, surface: Option<&Surface>, companion: &mut impl FnMut(f32)) {
         self.pending = false;
         self.track = None;
-        unsafe { KillTimer(hwnd, TIMER); }
+        self.timer.stop(hwnd);
         let opacity = if self.closing || self.hiding { 0.0 } else { 1.0 };
         self.opacity = Some(opacity);
         companion(opacity);

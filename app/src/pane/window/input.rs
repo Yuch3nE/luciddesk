@@ -317,20 +317,17 @@ pub(super) fn update_scrollbar_animation(
     model: &RefCell<GroupModel>,
     motion: &mut crate::pane::animation::Motion,
     enabled: bool,
-    timer_running: &mut bool,
+    timer: &mut crate::pane::frame_clock::FrameTimer<4>,
 ) {
     let mut m = model.borrow_mut();
     let visible = scrollbar(hwnd, &m).is_some() || scrollbar_axis(hwnd, &m, true).is_some();
     let animating = m
         .scrollbar
         .animate(motion, std::time::Instant::now(), enabled, visible);
-    if animating != *timer_running {
-        unsafe {
-            *timer_running = animating && SetTimer(hwnd, 4, USER_TIMER_MINIMUM, None) != 0;
-            if !*timer_running {
-                KillTimer(hwnd, 4);
-            }
-        }
+    if animating {
+        timer.start(hwnd);
+    } else {
+        timer.stop(hwnd);
     }
 }
 

@@ -88,17 +88,19 @@ fn animation_timer_cadence() {
     }).collect();
     let stats = Rc::new(RefCell::new(Samples::default()));
     let recording = Rc::clone(&stats);
+    let clock = Rc::new(RefCell::new(crate::pane::frame_clock::FrameTimer::<2>::default()));
+    let frames = Rc::clone(&clock);
     let motion_clock = Instant::now();
     let mut surface = None;
     let window = windows_window::Window::new("LucidDesk animation benchmark")
         .size(width as i32, height as i32)
         .style(WS_POPUP)
         .ex_style(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_NOREDIRECTIONBITMAP)
-        .on_message(move |raw, message, timer, _| {
+        .on_message(move |raw, message, timer, lp| {
             let hwnd = raw.cast();
             match message {
                 WM_ERASEBKGND => Some(1),
-                WM_TIMER if timer == 1 => {
+                _ if (message == WM_TIMER && timer == 1) || frames.borrow_mut().tick(hwnd, message, timer, lp) => {
                     let mut stats = recording.borrow_mut();
                     stats.ticks += 1;
                     model.hovered_item = Some((motion_clock.elapsed().as_millis() / 75 % 24) as usize);
@@ -156,16 +158,25 @@ fn animation_timer_cadence() {
         assert_ne!(IsWindowVisible(hwnd), 0);
     }
     pump(Duration::from_millis(280));
-    for interval in [10, 16, 16, 10, 10, 16] {
+    for interval in [10, 0, 16, 0, 10, 16, 0] {
         *stats.borrow_mut() = Samples::default();
-        assert_ne!(unsafe { SetTimer(hwnd, 1, interval, None) }, 0);
+        if interval == 0 {
+            assert!(clock.borrow_mut().start(hwnd));
+        } else {
+            assert_ne!(unsafe { SetTimer(hwnd, 1, interval, None) }, 0);
+        }
         let start = Instant::now();
         pump(Duration::from_millis(1000));
-        unsafe { KillTimer(hwnd, 1); }
+        if interval == 0 {
+            clock.borrow_mut().stop(hwnd);
+        } else {
+            unsafe { KillTimer(hwnd, 1); }
+        }
         let samples = stats.borrow();
         let mut gaps: Vec<_> = samples.accepted_at.windows(2).map(|p| p[1] - p[0]).collect();
         assert!(!gaps.is_empty(), "no frames reached DXGI at {interval} ms");
-        println!("timer_ms={interval} wall_ms={} ticks={} paints={} accepted={} busy={} deferred={} draw_us={}",
+        let source = if interval == 0 { "frame_clock" } else { "timer" };
+        println!("source={source} timer_ms={interval} wall_ms={} ticks={} paints={} accepted={} busy={} deferred={} draw_us={}",
             start.elapsed().as_millis(), samples.ticks, samples.paint, samples.accepted_at.len(),
             samples.busy, samples.deferred, samples.draw.as_micros());
         report("present_gap", &mut gaps);
