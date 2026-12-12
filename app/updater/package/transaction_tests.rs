@@ -118,6 +118,58 @@ fn binary_copy_rewinds_source_and_does_not_overwrite_an_intervening_file() {
 }
 
 #[test]
+fn only_identical_documents_skip_replacement_even_when_a_later_file_fails() {
+    for fail in [false, true] {
+        let root = tempfile::tempdir().unwrap();
+        let work = tempfile::tempdir_in(root.path()).unwrap();
+        let stage = work.path().join("new");
+        fs::create_dir(&stage).unwrap();
+        let paths = ["README.md", "portable", "LICENSE", "updater.exe", "cli.md"];
+        let data = vec![7; 70_000];
+        let mut changed = data.clone();
+        *changed.last_mut().unwrap() = 8;
+        for name in paths {
+            let bytes = if name == "portable" {
+                &[][..]
+            } else {
+                &data[..]
+            };
+            fs::write(root.path().join(name), bytes).unwrap();
+            fs::write(
+                stage.join(name),
+                if name == "LICENSE" { &changed } else { bytes },
+            )
+            .unwrap();
+        }
+        let mut files = staged(work.path(), &paths);
+        let build = old_build();
+        check_targets(root.path(), &mut files, &build).unwrap();
+        let lock = fail.then(|| protected_file(&root.path().join("cli.md"), false).unwrap());
+        let result = replace(root.path(), work.path(), &files, &build);
+        drop(lock);
+        drop(files);
+        let backup = work.path().join(BACKUP_FILES);
+        for name in ["README.md", "portable"] {
+            assert!(!backup.join(name).exists());
+            assert_eq!(
+                fs::read(stage.join(name)).unwrap(),
+                fs::read(root.path().join(name)).unwrap()
+            );
+        }
+        let license = fs::read(root.path().join("LICENSE")).unwrap();
+        if fail {
+            assert!(matches!(result, Err(ApplyFailure::Restartable(_))));
+            assert_eq!(license, data);
+        } else {
+            result.unwrap();
+            assert_eq!(license, changed);
+            assert_eq!(fs::read(backup.join("LICENSE")).unwrap(), data);
+            assert_eq!(fs::read(backup.join("updater.exe")).unwrap(), data);
+        }
+    }
+}
+
+#[test]
 fn retired_managed_files_follow_the_replacement_transaction() {
     const DIGEST: &str = "cba06b5736faf67e54b07b561eae94395e774c517a7d910a54369e1263ccfbd4";
     for fail in [true, false] {

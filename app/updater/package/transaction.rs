@@ -85,6 +85,7 @@ fn move_protected(file: &File, target: &Path, operation: &str) -> io::Result<()>
 }
 
 enum Installed<'a> {
+    Kept(File),
     Moved(&'a File),
     Copied(File),
 }
@@ -93,7 +94,7 @@ impl Installed<'_> {
     fn handle(&self) -> &File {
         match self {
             Self::Moved(file) => file,
-            Self::Copied(file) => file,
+            Self::Kept(file) | Self::Copied(file) => file,
         }
     }
 }
@@ -189,6 +190,7 @@ impl<'a> Applied<'a> {
         if let Some(installed) = &self.installed {
             let file = installed.handle();
             let target = match installed {
+                Installed::Kept(_) => return Ok(()),
                 Installed::Moved(_) => stage.join(self.relative),
                 Installed::Copied(_) => stage.join(format!("{}.rollback", self.relative)),
             };
@@ -301,10 +303,15 @@ pub fn replace(root: &Path, work: &Path, files: &[StagedFile], build: &Build) ->
             let target = root.join(rel);
             no_links(&target)?;
             let entry = applied.push_mut(Applied::new(rel));
-            // Only preflight-approved paths may be replaced.
+            // Only preflight-approved paths may be replaced. Keep identical documents
+            // locked through finalization without moving or flushing either copy.
             if file.existed
                 && let Some(previous) = open_previous(&target, rel)?
             {
+                if !binary && file.matches(&previous, &mut buffer)? {
+                    entry.installed = Some(Installed::Kept(previous));
+                    continue;
+                }
                 entry.backup(previous, &backup, "backup")?;
             } else if rel.contains('/') {
                 fs::create_dir_all(target.parent().unwrap())?;
