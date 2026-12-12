@@ -137,10 +137,6 @@ impl Surface {
         Ok(surface)
     }
 
-    pub fn new_menu(hwnd: HWND, initial_opacity: f32) -> Result<Self> {
-        Self::new_flyout(hwnd, initial_opacity)
-    }
-
     pub fn fade_in(&self) -> Result<()> {
         // Only a shared tree can animate content and material atomically.
         if self.layer.is_none()
@@ -592,7 +588,7 @@ pub(super) mod animation_tests {
             let mut surface = if settings {
                 Surface::new_settings(hwnd)
             } else {
-                Surface::new_menu(hwnd, 1.0)
+                Surface::new_flyout(hwnd, 1.0)
             }.unwrap();
             assert_eq!(surface.disable_live_backdrop, downlevel_transient_windows());
             surface.disable_live_backdrop = true;
@@ -797,12 +793,13 @@ pub(super) mod animation_tests {
         use windows::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_NCRENDERING_ENABLED};
         use windows_sys::Win32::UI::WindowsAndMessaging::*;
         let _sta = crate::pane::test_support::apartment();
-        for create in [Surface::new_flyout, Surface::new_menu] {
+        for initial_opacity in [0.0, 1.0] {
             let window = windows_window::Window::new("Shadowless menu regression")
                 .size(180, 90).style(WS_POPUP).ex_style(WS_EX_NOREDIRECTIONBITMAP)
                 .create().unwrap();
             let hwnd = HWND(window.hwnd().cast());
-            let mut surface = create(hwnd, 0.0).unwrap();
+            let mut surface = Surface::new_flyout(hwnd, initial_opacity).unwrap();
+            assert_eq!(surface.current_opacity(), initial_opacity);
             surface.material(hwnd, Backdrop::Acrylic).unwrap();
             surface.resize(180, 90).unwrap();
             let acrylic = surface.acrylic.as_ref().unwrap();

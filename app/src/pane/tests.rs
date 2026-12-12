@@ -254,6 +254,24 @@ fn language_switch_preserves_panel_items_selection_and_scroll() {
     });
 }
 
+fn wait_for_pane(
+    hwnd: windows_sys::Win32::Foundation::HWND,
+    timeout_secs: u64,
+    done: impl Fn() -> bool,
+) {
+    use windows_sys::Win32::UI::WindowsAndMessaging::*;
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(timeout_secs);
+    while !done() {
+        assert!(std::time::Instant::now() < deadline, "pane GPU state did not settle");
+        let mut message = MSG::default();
+        if unsafe { PeekMessageW(&raw mut message, hwnd, 0, 0, PM_REMOVE) } != 0 {
+            unsafe { DispatchMessageW(&raw const message); }
+        } else {
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+    }
+}
+
 #[test]
 fn retired_minimized_pane_waits_for_a_drawable_restore() {
     use windows_sys::Win32::UI::WindowsAndMessaging::*;
@@ -262,25 +280,12 @@ fn retired_minimized_pane_waits_for_a_drawable_restore() {
     create_view(&state, PanelId::new(1)).unwrap();
     let hwnd = state.borrow().views[0].window.hwnd().cast();
     let opacity = || unsafe { SendMessageW(hwnd, window::TEST_SURFACE_OPACITY, 0, 0) };
-    let wait = |done: &dyn Fn() -> bool, duration: std::time::Duration| {
-        let deadline = std::time::Instant::now() + duration;
-        while !done() {
-            assert!(std::time::Instant::now() < deadline, "pane GPU state did not settle");
-            unsafe {
-                let mut message = MSG::default();
-                while PeekMessageW(&raw mut message, hwnd, 0, 0, PM_REMOVE) != 0 {
-                    DispatchMessageW(&raw const message);
-                }
-            }
-            std::thread::sleep(std::time::Duration::from_millis(5));
-        }
-    };
-    wait(&|| opacity() == 1000, std::time::Duration::from_secs(5));
+    wait_for_pane(hwnd, 5, || opacity() == 1000);
     unsafe { ShowWindow(hwnd, SW_SHOWMINNOACTIVE); }
     assert_ne!(unsafe { IsIconic(hwnd) }, 0);
     desktop_toggle::child_visibility(true, &[hwnd]);
     let retired = || opacity() == -1;
-    wait(&retired, std::time::Duration::from_secs(8));
+    wait_for_pane(hwnd, 8, retired);
     desktop_toggle::child_visibility(false, &[hwnd]);
     assert_ne!(unsafe { IsWindowVisible(hwnd) }, 0);
     assert_ne!(unsafe { IsIconic(hwnd) }, 0);
@@ -290,7 +295,7 @@ fn retired_minimized_pane_waits_for_a_drawable_restore() {
     unsafe { ShowWindow(hwnd, SW_SHOWNOACTIVATE); }
     assert_eq!(unsafe { IsIconic(hwnd) }, 0);
     assert!(retired(), "a cold surface must wait for a paint");
-    wait(&|| opacity() == 1000, std::time::Duration::from_secs(5));
+    wait_for_pane(hwnd, 5, || opacity() == 1000);
 }
 
 #[test]
@@ -1133,18 +1138,15 @@ fn unrelated_keys_do_not_select_first_icon_or_emit_pane_focus() {
     let hwnd = pane.hwnd().cast();
     focus_hwnd.set(hwnd as isize);
     if scrollbar::animations_enabled() {
-        use windows_sys::Win32::UI::WindowsAndMessaging::WM_TIMER;
         // Delayed startup must not consume the fade before the UI loop runs.
         let opacity = || unsafe { SendMessageW(hwnd, window::TEST_SURFACE_OPACITY, 0, 0) };
         assert_eq!(opacity(), 0);
         std::thread::sleep(std::time::Duration::from_millis(200));
-        unsafe { SendMessageW(hwnd, WM_TIMER, 0x4c5056, 0); }
         assert!(opacity() < 100);
-        std::thread::sleep(std::time::Duration::from_millis(70));
-        unsafe { SendMessageW(hwnd, WM_TIMER, 0x4c5056, 0); }
+        // Dispatch actual compositor frames or the native timer fallback.
+        wait_for_pane(hwnd, 5, || opacity() >= 100);
         assert!((100..1000).contains(&opacity()));
-        std::thread::sleep(std::time::Duration::from_millis(200));
-        unsafe { SendMessageW(hwnd, WM_TIMER, 0x4c5056, 0); }
+        wait_for_pane(hwnd, 5, || opacity() == 1000);
         assert_eq!(opacity(), 1000);
     }
     for selected in [None, Some(3)] {

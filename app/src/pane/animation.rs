@@ -136,9 +136,11 @@ impl Motion {
     }
 }
 
+#[cfg(test)]
 pub struct Fade {
     motion: Motion,
 }
+#[cfg(test)]
 impl Fade {
     pub fn new(duration: Duration) -> windows_core::Result<Self> {
         Ok(Self {
