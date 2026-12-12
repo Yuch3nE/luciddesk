@@ -24,23 +24,22 @@ struct Config {
     font: String,
     flags: [bool; 4],
     system_corners: interface_flags::SystemCorners,
-    snapping: Snapping,
+    snap_gap: u32,
+    snap_peers: SnapPeers,
 }
 /// Handles let the renderer query current bounds even if a peer moves, folds or hides.
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
-struct Snapping {
+struct SnapPeers {
     host_pid: u32,
     panes: Vec<isize>,
-    enabled: bool,
-    gap: u32,
 }
-impl Snapping {
-    fn capture(s: &PaneApp) -> Self {
+impl SnapPeers {
+    fn capture(views: &[View]) -> Self {
+        #[cfg(test)]
+        tests::PEER_CAPTURES.update(|count| count + 1);
         Self {
             host_pid: std::process::id(),
-            panes: s.views.iter().map(|v| v.window.hwnd() as isize).collect(),
-            enabled: s.workspace.pane_options().snap,
-            gap: snap::gap(),
+            panes: views.iter().map(|v| v.window.hwnd() as isize).collect(),
         }
     }
 }
@@ -48,7 +47,8 @@ impl Snapping {
 enum Update {
     Configure(Box<Config>),
     DesktopVisibility(bool),
-    Snapping(Snapping),
+    SnapPeers(SnapPeers),
+    SnapSettings { enabled: bool, gap: u32 },
 }
 #[derive(Clone, Serialize, Deserialize)]
 struct WindowOptions {
@@ -107,7 +107,8 @@ impl Config {
             options: s.workspace.pane_options(),
             language: crate::i18n::language().into(),
             font: fonts::family(),
-            snapping: Snapping::capture(s),
+            snap_gap: snap::gap(),
+            snap_peers: SnapPeers::capture(&s.views),
             system_corners: interface_flags::system_corners(),
             flags: [
                 interface_flags::PANEL_SHADOW.get(),
@@ -275,7 +276,8 @@ fn finish_renderer(child: &mut Child, job: Option<OwnedHandle>, grace: Duration)
 #[derive(Default)]
 pub(in crate::pane) struct Manager {
     /// Present only in the child renderer.
-    host_snapping: Option<Snapping>,
+    host_peers: Option<SnapPeers>,
+    peers_dirty: bool,
     startup_deadline: Option<Instant>,
     launch: Option<Launch>,
     process: Option<Process>,
@@ -319,8 +321,37 @@ impl LaunchControl {
 }
 
 impl Manager {
+    pub(in crate::pane) fn pane_created(&mut self) {
+        // A close and a create can coalesce into one wake with the same view count.
+        self.peers_dirty = self.process.is_some() || self.requested.is_some();
+    }
+
+    fn sync_snapping(&mut self, views: &[View], enabled: bool, gap: u32) -> Result<(), String> {
+        let Some(process) = &mut self.process else {
+            return Ok(());
+        };
+        let config = &mut process.config;
+        // Destruction already wakes the supervisor. A removal alone changes the count.
+        if self.peers_dirty || config.snap_peers.panes.len() != views.len() {
+            let peers = SnapPeers::capture(views);
+            if peers != config.snap_peers {
+                let input = process.input.as_mut().ok_or("Monitor input closed")?;
+                write_json(input, &Update::SnapPeers(peers.clone()))?;
+                config.snap_peers = peers;
+            }
+            self.peers_dirty = false;
+        }
+        if config.options.snap != enabled || config.snap_gap != gap {
+            let input = process.input.as_mut().ok_or("Monitor input closed")?;
+            write_json(input, &Update::SnapSettings { enabled, gap })?;
+            config.options.snap = enabled;
+            config.snap_gap = gap;
+        }
+        Ok(())
+    }
+
     pub(in crate::pane) fn snap_peers(&self) -> impl Iterator<Item = HWND> + '_ {
-        let host = self.host_snapping.iter()
+        let host = self.host_peers.iter()
             .flat_map(|s| s.panes.iter().map(|&hwnd| (hwnd, s.host_pid)));
         let monitor = self.process.iter().filter_map(|p| Some((p.hwnd, p.child.as_ref()?.id())));
         host.chain(monitor).filter_map(|(handle, owner)| {
@@ -756,13 +787,8 @@ pub(in crate::pane) fn poll(state: &Rc<RefCell<PaneApp>>) -> Result<(), String> 
         configure(state)?;
     } else {
         let mut s = state.borrow_mut();
-        let snapping = Snapping::capture(&s);
-        let process = s.monitors.process.as_mut().unwrap();
-        if process.config.snapping != snapping {
-            write_json(process.input.as_mut().ok_or("Monitor input closed")?, &Update::Snapping(snapping.clone()))?;
-            process.config.options.snap = snapping.enabled;
-            process.config.snapping = snapping;
-        }
+        let PaneApp { monitors, views, workspace, .. } = &mut *s;
+        monitors.sync_snapping(views, workspace.pane_options().snap, snap::gap())?;
     }
     if show_settings {
         settings::show_monitor(state)?;
@@ -787,19 +813,21 @@ fn apply_update(state: &Rc<RefCell<PaneApp>>, update: Update) -> Result<(), Stri
             apply_visibility(state, hidden);
             Ok(())
         }
-        Update::Snapping(snapping) => apply_snapping(&mut state.borrow_mut(), snapping),
+        Update::SnapPeers(peers) => {
+            state.borrow_mut().monitors.host_peers = Some(peers);
+            Ok(())
+        }
+        Update::SnapSettings { enabled, gap } => {
+            let mut s = state.borrow_mut();
+            if snap::gap() != gap {
+                snap::save_gap(&s.store, gap)?;
+            }
+            let mut options = s.workspace.pane_options();
+            options.snap = enabled;
+            s.workspace.set_pane_options(options);
+            Ok(())
+        }
     }
-}
-
-fn apply_snapping(s: &mut PaneApp, snapping: Snapping) -> Result<(), String> {
-    if snap::gap() != snapping.gap {
-        snap::save_gap(&s.store, snapping.gap)?;
-    }
-    let mut options = s.workspace.pane_options();
-    options.snap = snapping.enabled;
-    s.workspace.set_pane_options(options);
-    s.monitors.host_snapping = Some(snapping);
-    Ok(())
 }
 
 fn apply_settings(state: &Rc<RefCell<PaneApp>>, config: &Config) -> Result<(), String> {
@@ -833,7 +861,10 @@ fn apply_settings(state: &Rc<RefCell<PaneApp>>, config: &Config) -> Result<(), S
         }
         interface_flags::save_system_corners(&s.store, config.system_corners)?;
         s.workspace.set_pane_options(config.options);
-        apply_snapping(&mut s, config.snapping.clone())?;
+        if snap::gap() != config.snap_gap {
+            snap::save_gap(&s.store, config.snap_gap)?;
+        }
+        s.monitors.host_peers = Some(config.snap_peers.clone());
         if let Some(panel) = s.workspace.panel_mut(id) {
             *panel = config.panel.clone();
         } else {

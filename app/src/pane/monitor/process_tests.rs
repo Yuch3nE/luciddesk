@@ -5,6 +5,10 @@ use windows_sys::Win32::{
     System::{ProcessStatus::*, Threading::*},
 };
 
+thread_local! {
+    pub(super) static PEER_CAPTURES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 fn test_config(s: &PaneApp) -> Config {
     let mut panel = s.workspace.panels()[0].clone();
     panel.set_monitor(true);
@@ -17,7 +21,8 @@ fn test_config(s: &PaneApp) -> Config {
         font: String::new(),
         flags: [false; 4],
         system_corners: interface_flags::SystemCorners::Round,
-        snapping: Snapping::capture(s),
+        snap_gap: snap::gap(),
+        snap_peers: SnapPeers::capture(&s.views),
     }
 }
 
@@ -40,11 +45,9 @@ fn monitor_ipc_writes_and_flushes_one_complete_line() {
         }
     }
 
-    let update = Update::Snapping(Snapping {
+    let update = Update::SnapPeers(SnapPeers {
         host_pid: 1234,
         panes: (1..=256).collect(),
-        enabled: true,
-        gap: 5,
     });
     let mut pipe = Pipe::default();
     write_json(&mut pipe, &update).unwrap();
@@ -458,6 +461,11 @@ fn monitor_and_host_snap_to_each_others_live_windows() {
     assert_eq!((corner.left, corner.top), (x, y));
     wait_for(&state, || move_near(monitor, host, gap) == gap);
     assert_eq!(move_near(host, monitor, gap), gap);
+    let captures = PEER_CAPTURES.get();
+    for _ in 0..1000 {
+        poll(&state).unwrap();
+    }
+    assert_eq!(PEER_CAPTURES.get(), captures, "idle polls rebuilt the peer list");
     for (source, target) in [(monitor, host), (host, monitor)] {
         let peer = bounds(target);
         let mut r = RECT {
@@ -483,7 +491,28 @@ fn monitor_and_host_snap_to_each_others_live_windows() {
     handle(&state, id, Event::ToggleSnap).unwrap();
     wait_for(&state, || move_near(monitor, host, changed as i32) == changed as i32 + 3);
     assert_eq!(move_near(host, monitor, changed as i32), changed as i32 + 3);
+    assert_eq!(PEER_CAPTURES.get(), captures, "settings rebuilt the peer list");
     snap::save_gap(&state.borrow().store, original).unwrap();
+    handle(&state, id, Event::ToggleSnap).unwrap();
+
+    // Replace the host between polls. The count stays the same but the HWND changes.
+    let old = state.borrow_mut().views.remove(0);
+    window::prepare_close(host);
+    let replacement = PanelId::new(2);
+    state.borrow_mut().workspace.panel_mut(replacement).unwrap()
+        .set_rect(RectDip::from_bounds(220.0, 180.0, 280.0, 220.0));
+    create_view(&state, replacement).unwrap();
+    let new_host = state.borrow().views[0].window.hwnd().cast();
+    drop(old);
+    wait_for(&state, || move_near(monitor, new_host, gap) == gap);
+    assert_eq!(PEER_CAPTURES.get(), captures + 1);
+
+    let removed = state.borrow_mut().views.remove(0);
+    window::prepare_close(new_host);
+    drop(removed);
+    poll(&state).unwrap();
+    assert!(state.borrow().monitors.process.as_ref().unwrap().config.snap_peers.panes.is_empty());
+    assert_eq!(PEER_CAPTURES.get(), captures + 2);
 }
 
 fn measure(cycle: usize, phase: &str, process: windows_sys::Win32::Foundation::HANDLE) {

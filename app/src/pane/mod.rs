@@ -561,14 +561,12 @@ fn create_view(state: &Rc<RefCell<PaneApp>>, id: PanelId) -> Result<(), String> 
     };
     window::set_layer(window.hwnd().cast(), panel.always_on_top());
     state.borrow().wake.watch_window(window.hwnd() as isize)?;
-    state.borrow_mut().views.push(View {
-        id,
-        target,
-        window,
-        model,
-    });
-    // Publish newly created snap peers even when this view was created during a runtime poll.
-    state.borrow().wake.notify();
+    {
+        let mut s = state.borrow_mut();
+        s.views.push(View { id, target, window, model });
+        s.monitors.pane_created();
+        s.wake.notify();
+    }
     display_layout::place(&state.borrow(), id);
     if !panel.is_monitor() && (state.borrow().session.is_some() || panel.folder().is_some()) {
         hybrid::register_drop(state, id)?;
