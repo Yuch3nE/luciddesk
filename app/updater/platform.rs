@@ -216,9 +216,21 @@ pub fn setup(path: &Path, root: &Path, scope: &str) -> Result<()> {
         }
         let process = handle(info.hProcess)?;
         let mut code = 0;
-        if WaitForSingleObject(process.as_raw_handle(), INFINITE) != WAIT_OBJECT_0
-            || GetExitCodeProcess(process.as_raw_handle(), &mut code) == 0
-        {
+        // A slow installer still owns its files. Report progress without
+        // killing it or restarting the app while changes are in flight.
+        let started = std::time::Instant::now();
+        loop {
+            match WaitForSingleObject(process.as_raw_handle(), 60_000) {
+                WAIT_OBJECT_0 => break,
+                WAIT_TIMEOUT => luciddesk_diagnostics::log(
+                    luciddesk_diagnostics::Level::Warn,
+                    "update.setup",
+                    &format!("Waiting for installer after {} s", started.elapsed().as_secs()),
+                ),
+                _ => return Err(io::Error::last_os_error().into()),
+            }
+        }
+        if GetExitCodeProcess(process.as_raw_handle(), &mut code) == 0 {
             return Err(io::Error::last_os_error().into());
         }
         if code != 0 {
