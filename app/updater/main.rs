@@ -45,6 +45,11 @@ enum ApplyFailure {
 
 type ApplyResult = std::result::Result<(), ApplyFailure>;
 
+#[track_caller]
+fn log_apply(message: &str) {
+    log(Level::Info, "update.apply", message);
+}
+
 fn sharing_conflict(error: &io::Error) -> bool {
     matches!(
         error.raw_os_error().map(i32::cast_unsigned),
@@ -149,7 +154,7 @@ fn run(failed: &mut String, inline_failure: &mut Option<PathBuf>) -> Result<()> 
         return Ok(());
     }
     luciddesk_diagnostics::set_level(Level::Info);
-    log(Level::Info, "update.apply", &format!("Approved {} update to {version}", update.distribution.kind()));
+    log_apply(&format!("Approved {} update to {version}", update.distribution.kind()));
     progress.show(Stage::Applying);
     let gates = update.stop_application(root, &original);
     if gates.is_ok() || original.exited(0).unwrap_or(true) {
@@ -158,7 +163,7 @@ fn run(failed: &mut String, inline_failure: &mut Option<PathBuf>) -> Result<()> 
     let gates = gates?;
     // Release the exited process handle before replacing its executable.
     let exe = original.into_executable();
-    log(Level::Info, "update.apply", "Application exited");
+    log_apply("Application exited");
     update.install(&exe, gates, Command::spawn).map(drop)
 }
 
@@ -327,7 +332,7 @@ impl PreparedUpdate {
                     .into(),
             );
         }
-        log(Level::Info, "update.apply", "Closing application");
+        log_apply("Closing application");
         original.close()?;
         Ok((session_gate, install_gate))
     }
@@ -365,7 +370,7 @@ impl PreparedUpdate {
         // The recovery marker has been retired, or no files were changed. Never
         // make a successful restart depend on deleting the old files.
         drop(gates);
-        log(Level::Info, "update.apply", "Restarting application");
+        log_apply("Restarting application");
         let restart = restart(Command::new(exe).current_dir(root));
         match &restart {
             Ok(child) => log(Level::Info, "update.apply", &format!("Application started, pid={}", child.id())),
@@ -416,10 +421,10 @@ fn apply_zip(
 ) -> ApplyResult {
     let _instance =
         platform::gate(r"Local\LucidDesk.DesktopSession").map_err(ApplyFailure::Restartable)?;
-    log(Level::Info, "update.apply", "Waiting for Explorer to release the desktop component");
+    log_apply("Waiting for Explorer to release the desktop component");
     match bounded("desktop-probe", Duration::from_secs(15), probe::wait) {
         Ok(true) => {
-            log(Level::Info, "update.apply", "Replacing ZIP files");
+            log_apply("Replacing ZIP files");
             package::replace(root, work, files, build)
         }
         Ok(false) => Err(ApplyFailure::Restartable(

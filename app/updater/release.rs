@@ -45,27 +45,38 @@ fn verified_file(destination: &Path, asset: &Asset, canceled: &impl Fn() -> bool
         .read(true)
         .share_mode(1)
         .open(destination)?;
+    if file.metadata()?.len() != asset.size
+        || !matches_digest(&file, &asset.sha256, &mut vec![0; 64 * 1024], canceled)?
+    {
+        return Err("Release asset checksum mismatch".into());
+    }
+    file.rewind()?;
+    Ok(file)
+}
+
+pub(super) fn matches_digest(
+    mut file: &File,
+    expected: &str,
+    buffer: &mut [u8],
+    canceled: &impl Fn() -> bool,
+) -> Result<bool> {
+    use std::fmt::Write as _;
     let mut hash = digest::Context::new(&digest::SHA256);
-    let mut buffer = [0; 65536];
     loop {
-        if canceled() { return Err("Update canceled".into()); }
-        let count = file.read(&mut buffer)?;
+        if canceled() {
+            return Err("Update canceled".into());
+        }
+        let count = file.read(buffer)?;
         if count == 0 {
             break;
         }
         hash.update(&buffer[..count]);
     }
-    let actual: String = hash
-        .finish()
-        .as_ref()
-        .iter()
-        .map(|b| format!("{b:02x}"))
-        .collect();
-    if file.metadata()?.len() != asset.size || !actual.eq_ignore_ascii_case(&asset.sha256) {
-        return Err("Release asset checksum mismatch".into());
+    let mut actual = String::with_capacity(64);
+    for byte in hash.finish().as_ref() {
+        write!(actual, "{byte:02x}")?;
     }
-    file.rewind()?;
-    Ok(file)
+    Ok(actual.eq_ignore_ascii_case(expected))
 }
 
 #[cfg(test)]
