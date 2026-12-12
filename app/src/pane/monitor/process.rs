@@ -990,6 +990,8 @@ pub(crate) fn run() -> Result<(), String> {
 fn run_inner() -> Result<(), String> {
     CHILD.store(true, std::sync::atomic::Ordering::Relaxed);
     let _graphics = native_graphics::GraphicsLifetime;
+    // This process draws one low-frequency chart. Avoid a second hardware driver heap.
+    luciddesk_window::composition::prefer_warp_for_thread();
     let mut input = BufReader::new(std::io::stdin());
     let mut line = String::new();
     if input.read_line(&mut line).map_err(|e| e.to_string())? == 0 {

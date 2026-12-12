@@ -43,6 +43,7 @@ struct CompositorRuntime {
 thread_local! {
     static COMPOSITOR: RefCell<Option<Rc<CompositorRuntime>>> = const { RefCell::new(None) };
     static GPU_DEVICE: RefCell<Option<windows_canvas::GpuDevice>> = const { RefCell::new(None) };
+    static PREFER_WARP: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     static MASK_CACHE: RefCell<HashMap<(u32, u32), Weak<MaskTexture>>> = RefCell::new(HashMap::new());
 }
 
@@ -80,6 +81,7 @@ impl Drop for ComApartment {
 
 /// Release thread-local composition and GPU caches before COM/STA teardown.
 pub fn clear_thread_cache() {
+    PREFER_WARP.set(false);
     MASK_CACHE.with(|slot| slot.borrow_mut().clear());
     let compositor = COMPOSITOR.with(|slot| slot.borrow_mut().take());
     drop(compositor);
@@ -176,6 +178,12 @@ impl FirstFrame {
     }
 }
 
+/// Set the default before creating any UI on a dedicated, low-refresh renderer thread.
+/// Explicit renderer overrides take precedence. Device recreation keeps the preference.
+pub fn prefer_warp_for_thread() {
+    PREFER_WARP.set(true);
+}
+
 /// Shared UI-thread GPU device with automatic WARP fallback.
 pub fn gpu_device_with_fallback_log(
     mut on_fallback: impl FnMut(&windows_core::Error),
@@ -190,10 +198,14 @@ pub fn gpu_device_with_fallback_log(
             // Device was removed; invalidate cached mask textures tied to the old device.
             MASK_CACHE.with(|masks| masks.borrow_mut().clear());
         }
-        let device = if std::env::var("LUCIDDESK_RENDERER")
-            .is_ok_and(|value| value.eq_ignore_ascii_case("warp"))
+        let renderer = std::env::var_os("LUCIDDESK_RENDERER");
+        let device = if renderer.as_deref().and_then(std::ffi::OsStr::to_str)
+            .is_some_and(|value| value.eq_ignore_ascii_case("warp"))
         {
             canvas_result(windows_canvas::GpuDevice::new_warp())?
+        } else if renderer.is_none() && PREFER_WARP.get() {
+            canvas_result(windows_canvas::GpuDevice::new_warp()
+                .or_else(|_| windows_canvas::GpuDevice::new()))?
         } else {
             canvas_result(windows_canvas::GpuDevice::new().or_else(|error| {
                 on_fallback(&error);
@@ -468,6 +480,15 @@ impl GeometricClip {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn warp_preference_is_thread_local_and_cleared_with_graphics() {
+        prefer_warp_for_thread();
+        assert!(PREFER_WARP.get());
+        assert!(!std::thread::spawn(|| PREFER_WARP.get()).join().unwrap());
+        clear_thread_cache();
+        assert!(!PREFER_WARP.get());
+    }
 
     #[test]
     fn detects_windows_11_by_build_number() {
