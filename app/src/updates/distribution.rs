@@ -12,7 +12,8 @@ use windows_sys::Win32::Storage::FileSystem::{
 };
 
 pub(crate) const UPDATE_WORK_PREFIX: &str = ".luciddesk-update-";
-pub(crate) const UPDATE_BACKUP: &str = "backup";
+// Earlier updaters used a directory here. Both forms require recovery on startup.
+pub(crate) const UPDATE_PENDING_MARKER: &str = "backup";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Distribution {
@@ -82,7 +83,7 @@ pub(crate) fn interrupted_update(directory: &std::path::Path) -> io::Result<Opti
             continue;
         }
         let work = entry.path();
-        if work.join(UPDATE_BACKUP).try_exists()? {
+        if work.join(UPDATE_PENDING_MARKER).try_exists()? {
             return Ok(Some(work));
         }
     }
@@ -135,7 +136,7 @@ mod tests {
         let directory = tempfile::tempdir().unwrap();
         let root = directory.path();
         let work = root.join(format!("{UPDATE_WORK_PREFIX}fixture"));
-        fs::create_dir_all(work.join(UPDATE_BACKUP)).unwrap();
+        fs::create_dir_all(work.join(UPDATE_PENDING_MARKER)).unwrap();
         assert_eq!(Distribution::detect(root), Some(Distribution::Green));
         assert_eq!(interrupted_update(root).unwrap(), Some(work));
 

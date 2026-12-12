@@ -46,6 +46,10 @@ pub struct Original {
     pub exe: PathBuf,
 }
 impl Original {
+    pub fn into_executable(self) -> PathBuf {
+        self.exe
+    }
+
     pub fn exited(&self, timeout_ms: u32) -> io::Result<bool> {
         match unsafe { WaitForSingleObject(self.process.as_raw_handle(), timeout_ms) } {
             WAIT_OBJECT_0 => Ok(true),
@@ -104,17 +108,19 @@ impl Original {
 }
 
 fn tray_window(pid: u32) -> HWND {
-    let mut hwnd = null_mut();
-    loop {
-        hwnd = unsafe {
-            FindWindowExW(null_mut(), hwnd, windows_sys::w!("windows-window.Window"),
-                windows_sys::w!("LucidDesk Tray"))
-        };
-        if hwnd.is_null() { return hwnd; }
-        let mut owner = 0;
-        unsafe { GetWindowThreadProcessId(hwnd, &raw mut owner); }
-        if owner == pid { return hwnd; }
+    // Keep the same current and legacy tray classes as the EXE and MSI installers.
+    for class in [windows_sys::w!("LucidDesk.HiddenWindow"), windows_sys::w!("windows-window.Window")] {
+        let mut hwnd = null_mut();
+        loop {
+            hwnd = unsafe { FindWindowExW(null_mut(), hwnd, class, windows_sys::w!("LucidDesk Tray")) };
+            if hwnd.is_null() { break; }
+            let mut owner = 0;
+            if unsafe { GetWindowThreadProcessId(hwnd, &raw mut owner) } != 0 && owner == pid {
+                return hwnd;
+            }
+        }
     }
+    null_mut()
 }
 pub fn gate(name: &str) -> Result<OwnedHandle> {
     unsafe {
@@ -206,6 +212,34 @@ pub fn setup(path: &Path, root: &Path, scope: &str) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn finds_current_and_legacy_trays_only_in_the_requested_process() {
+        use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
+        let instance = unsafe { GetModuleHandleW(null()) };
+        for class in [windows_sys::w!("LucidDesk.HiddenWindow"), windows_sys::w!("windows-window.Window")] {
+            let definition = WNDCLASSW {
+                lpfnWndProc: Some(DefWindowProcW),
+                hInstance: instance,
+                lpszClassName: class,
+                ..Default::default()
+            };
+            unsafe {
+                assert_ne!(RegisterClassW(&definition), 0);
+                let window = CreateWindowExW(
+                    0, class, windows_sys::w!("LucidDesk Tray"), WS_POPUP,
+                    0, 0, 1, 1, null_mut(), null_mut(), instance, null(),
+                );
+                assert!(!window.is_null());
+                let found = tray_window(std::process::id());
+                let unrelated = tray_window(0);
+                DestroyWindow(window);
+                UnregisterClassW(class, instance);
+                assert_eq!(found, window);
+                assert!(unrelated.is_null());
+            }
+        }
+    }
 
     #[test]
     fn an_application_that_exits_before_close_is_already_closed() {

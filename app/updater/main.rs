@@ -19,12 +19,16 @@ mod release;
 
 use semver::Version;
 use handoff::{Appearance, Stage};
+use luciddesk_diagnostics::{Level, log};
 use std::{
     env,
     fs::{self, File, OpenOptions},
     io::{self, Write},
+    os::windows::io::OwnedHandle,
     path::{Path, PathBuf},
     process::Command,
+    sync::mpsc,
+    time::Duration,
 };
 use windows_sys::Win32::Foundation::{ERROR_ACCESS_DENIED, ERROR_LOCK_VIOLATION, ERROR_SHARING_VIOLATION};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
@@ -139,12 +143,18 @@ fn run(failed: &mut String, inline_failure: &mut Option<PathBuf>) -> Result<()> 
     if !approved {
         return Ok(());
     }
+    luciddesk_diagnostics::set_level(Level::Info);
+    log(Level::Info, "update.apply", &format!("Approved {} update to {version}", update.distribution.kind()));
     progress.show(Stage::Applying);
-    let result = update.install(root, &original);
-    if inline && result.is_err() && original.exited(0).unwrap_or(true) {
+    let gates = update.stop_application(root, &original);
+    if gates.is_ok() || original.exited(0).unwrap_or(true) {
         *inline_failure = None;
     }
-    result
+    let gates = gates?;
+    // Release the exited process handle before replacing its executable.
+    let exe = original.into_executable();
+    log(Level::Info, "update.apply", "Application exited");
+    update.install(&exe, gates, Command::spawn).map(drop)
 }
 
 struct Progress(Option<PathBuf>);
@@ -303,7 +313,7 @@ impl PreparedUpdate {
         })
     }
 
-    fn install(self, root: &Path, original: &platform::Original) -> Result<()> {
+    fn stop_application(&self, root: &Path, original: &platform::Original) -> Result<(OwnedHandle, OwnedHandle)> {
         let install_gate = platform::installation_gate(root)?;
         let session_gate = platform::gate(r"Local\LucidDesk.UpdateApplying")?;
         check_pending_recovery(root)?;
@@ -316,8 +326,18 @@ impl PreparedUpdate {
                     .into(),
             );
         }
+        log(Level::Info, "update.apply", "Closing application");
         original.close()?;
+        Ok((session_gate, install_gate))
+    }
 
+    fn install(
+        self,
+        exe: &Path,
+        gates: (OwnedHandle, OwnedHandle),
+        restart: impl FnOnce(&mut Command) -> io::Result<std::process::Child>,
+    ) -> Result<std::process::Child> {
+        let root = exe.parent().ok_or("Missing installation directory")?;
         let Self {
             payload,
             verified_archive,
@@ -341,14 +361,39 @@ impl PreparedUpdate {
                 return Err(error);
             }
         };
-        drop(work);
-        drop(session_gate);
-        drop(install_gate);
-        let restart = Command::new(&original.exe).spawn();
+        // The recovery marker has been retired, or no files were changed. Never
+        // make a successful restart depend on deleting the old files.
+        drop(gates);
+        log(Level::Info, "update.apply", "Restarting application");
+        let restart = restart(Command::new(exe).current_dir(root));
+        match &restart {
+            Ok(child) => log(Level::Info, "update.apply", &format!("Application started, pid={}", child.id())),
+            Err(error) => log(Level::Error, "update.restart", &error.to_string()),
+        }
+        if let Err(error) = bounded("update-cleanup", Duration::from_secs(5), move || {
+            work.close().map_err(|error| error.to_string())
+        }) {
+            log(Level::Warn, "update.cleanup", &error);
+        } else {
+            log(Level::Info, "update.cleanup", "Temporary files removed");
+        }
         result?;
-        restart?;
-        Ok(())
+        Ok(restart?)
     }
+}
+
+// Only for read-only inspection or disposable files. The worker can outlive
+// the wait. File replacement, rollback and recovery must always finish first.
+fn bounded<T: Send + 'static>(
+    name: &'static str,
+    timeout: Duration,
+    task: impl FnOnce() -> std::result::Result<T, String> + Send + 'static,
+) -> std::result::Result<T, String> {
+    let (send, receive) = mpsc::sync_channel(1);
+    std::thread::Builder::new().name(name.into()).spawn(move || {
+        let _ = send.send(task());
+    }).map_err(|error| format!("{name}: {error}"))?;
+    receive.recv_timeout(timeout).map_err(|error| format!("{name}: {error}"))?
 }
 
 fn check_pending_recovery(root: &Path) -> Result<()> {
@@ -370,8 +415,12 @@ fn apply_zip(
 ) -> ApplyResult {
     let _instance =
         platform::gate(r"Local\LucidDesk.DesktopSession").map_err(ApplyFailure::Restartable)?;
-    match probe::wait() {
-        Ok(true) => package::replace(root, work, files, build),
+    log(Level::Info, "update.apply", "Waiting for Explorer to release the desktop component");
+    match bounded("desktop-probe", Duration::from_secs(15), probe::wait) {
+        Ok(true) => {
+            log(Level::Info, "update.apply", "Replacing ZIP files");
+            package::replace(root, work, files, build)
+        }
         Ok(false) => Err(ApplyFailure::Restartable(
             "Explorer has not released the desktop component".into(),
         )),
@@ -386,6 +435,25 @@ fn apply_zip(
 mod lifecycle_tests {
     use super::*;
     use std::fs;
+
+    #[test]
+    fn a_stalled_probe_or_cleanup_cannot_block_the_updater() {
+        let (release, wait) = mpsc::channel();
+        let (finished, done) = mpsc::channel();
+        let result = bounded("test-probe", Duration::from_millis(50), move || {
+            let _ = wait.recv_timeout(Duration::from_secs(3));
+            let _ = finished.send(());
+            Ok(true)
+        });
+        assert!(result.unwrap_err().contains("test-probe"));
+        release.send(()).unwrap();
+        done.recv_timeout(Duration::from_secs(3)).unwrap();
+        assert_eq!(bounded("test-probe", Duration::from_secs(3), || Ok(false)), Ok(false));
+        assert_eq!(
+            bounded::<()>("test-cleanup", Duration::from_secs(3), || Err("locked".into())),
+            Err("locked".into()),
+        );
+    }
 
     #[test]
     fn inline_confirmation_waits_for_approval_and_honors_cancellation_or_exit() {
@@ -504,8 +572,12 @@ mod lifecycle_tests {
         let root = sandbox.path().join("app");
         let version = env!("CARGO_PKG_VERSION");
         let portable = env::var("LUCIDDESK_TEST_PORTABLE").unwrap() == "true";
-        let mut archive = fs::File::open(&zip).unwrap();
-        package::extract(&mut archive, &root, version, portable, &|| false).unwrap();
+        let (source, source_version) = match env::var_os("LUCIDDESK_TEST_OLD_ZIP") {
+            Some(path) => (path, env::var("LUCIDDESK_TEST_OLD_VERSION").unwrap()),
+            None => (zip.clone(), version.to_owned()),
+        };
+        let mut archive = fs::File::open(source).unwrap();
+        package::extract(&mut archive, &root, &source_version, portable, &|| false).unwrap();
         let data = if portable {
             root.join("data")
         } else {
@@ -532,11 +604,6 @@ mod lifecycle_tests {
         // Startup may create the database before the tray window is ready.
         std::thread::sleep(std::time::Duration::from_secs(2));
         let original = platform::Original::open(old.0.id()).unwrap();
-        let gate = platform::gate(r"Local\LucidDesk.UpdateApplying").unwrap();
-        original.close().unwrap();
-        old.0.wait().unwrap();
-        let before_config = fs::read(data.join("config.toml")).unwrap();
-        let before_database = fs::read(data.join("workspace.db")).unwrap();
         fs::write(data.join("user-note.txt"), b"preserve").unwrap();
         fs::create_dir_all(root.join("plugins")).unwrap();
         fs::write(root.join("plugins/user-notes.txt"), b"custom").unwrap();
@@ -554,24 +621,37 @@ mod lifecycle_tests {
             &build,
         )
         .unwrap();
-        apply_zip(&root, work.path(), &files, &build).unwrap();
-        drop(files);
-        assert_eq!(fs::read(data.join("config.toml")).unwrap(), before_config);
-        assert_eq!(
-            fs::read(data.join("workspace.db")).unwrap(),
-            before_database
-        );
+        let work_path = work.path().to_owned();
+        let update = PreparedUpdate {
+            payload: PreparedPayload::Zip(files),
+            verified_archive: archive,
+            work,
+            distribution: distribution::Distribution::detect(&root).unwrap(),
+            build,
+        };
+        let gates = update.stop_application(&root, &original).unwrap();
+        old.0.wait().unwrap();
+        drop(old);
+        let exe = original.into_executable();
+        let before_config = fs::read(data.join("config.toml")).unwrap();
+        let before_database = fs::read(data.join("workspace.db")).unwrap();
+        let mut new = Running(update.install(&exe, gates, |command| {
+            assert!(work_path.is_dir(), "restart must precede cleanup");
+            assert!(distribution::interrupted_update(&root).unwrap().is_none());
+            assert_eq!(package::build(&root).unwrap().version, version);
+            for name in package::REQUIRED_BINARIES {
+                let staged = fs::read(work_path.join("new").join(name)).unwrap();
+                assert!(fs::read(root.join(name)).unwrap() == staged, "mismatch in {name}");
+            }
+            assert_eq!(fs::read(data.join("config.toml")).unwrap(), before_config);
+            assert_eq!(fs::read(data.join("workspace.db")).unwrap(), before_database);
+            command.env("LUCIDDESK_DATA_DIR", &data).spawn()
+        }).unwrap());
+        assert!(!work_path.exists());
         assert_eq!(fs::read(data.join("user-note.txt")).unwrap(), b"preserve");
         assert_eq!(
             fs::read(root.join("plugins/user-notes.txt")).unwrap(),
             b"custom"
-        );
-        drop(gate);
-        let mut new = Running(
-            Command::new(root.join("luciddesk.exe"))
-                .env("LUCIDDESK_DATA_DIR", &data)
-                .spawn()
-                .unwrap(),
         );
         std::thread::sleep(std::time::Duration::from_secs(3));
         assert!(new.0.try_wait().unwrap().is_none());

@@ -29,6 +29,24 @@ level = "error"
 
 Rust panic 会记录异常位置、原始载荷和堆栈，并继续执行原有 panic hook 与展开/终止策略。入口由主程序显式安装，依赖库和注入 Explorer 的 DLL 不会自行替换宿主 hook。日志无法保证捕获访问冲突、断电、强制终止或进程已经无法写入的故障；此类原生崩溃仍使用现有转储工具。
 
+## 便携版更新停在「安装并重启」
+
+`diagnostic.log` 中的 `update.check.automatic` 来自主程序检查新版的请求。排查安装阶段时，先看便携版默认数据目录下的 `data/logs/updater.log`。用户确认安装后，更新器会独立记录主程序退出、等待桌面组件释放、替换文件、重新启动和清理临时文件等步骤，不改变主程序的日志级别。旧版更新器可能只在出错时生成日志。
+
+比较两次更新的安装耗时，可计算同一进程内 `Approved portable update` 到 `Application started` 的 `elapsed_ms` 差值。这段时间不含下载、等待确认和启动后的清理。`Application started` 只表示新版进程已创建，临时文件清理成功会另记 `Temporary files removed`。
+
+对 ZIP 中的 EXE 和 DLL，`Installing … by copy` 记录备份耗时，`Verified copy of` 分别记录创建、写入、刷盘和逐字节比对的耗时。如果只看到了 `Preparing backup of`，该文件的备份步骤还没有记录完成。
+
+如果只剩 `updater.exe`，可在进程仍运行时用[只读检查脚本](../../tools/validation/inspect-portable-update.ps1)查看更新状态。将脚本放在便携目录运行，或在仓库根目录指定目标目录。
+
+```powershell
+.\tools\validation\inspect-portable-update.ps1 -Directory 'D:\LucidDesk'
+```
+
+脚本列出当前用户临时目录下正在运行的 LucidDesk 更新器，以及指定目录中的版本和备份状态。旧版把原文件存放在 `.luciddesk-update-*/backup` 目录中。新版用空文件 `backup` 标记尚未完成的替换，原文件保存在同级 `backup-files` 目录中。文件替换或回滚全部完成后，更新器只将标记改名为 `backup-completed`。仅看到 `backup-files` 不能判断更新中断。
+
+只要 `backup` 仍存在，就应保留整个工作目录。更新器运行期间避免强制结束进程或覆盖文件。若更新已中断，参照[便携版恢复说明](../portable.md#更新)处理。遇到 `Slow file move` 时，可分别查看路径检查、路径准备和系统重命名的耗时。
+
 ## Win+D 面板消失诊断
 
 将诊断日志级别设为 `info` 并退出重启应用后，每个面板每 500 ms 只读采样一次，仅在状态变化时记录 `pane.desktop_state`；默认 `error` 级别不创建采样计时器、不查询窗口状态。采样不调用激活、显示、层级调整或桌面切换 API。销毁面板或降低日志级别时清理计时器和缓存；重新开启采样需再次重启应用。

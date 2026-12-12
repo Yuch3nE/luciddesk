@@ -1,7 +1,8 @@
 use crate::{
     ApplyFailure, ApplyResult, Result,
-    distribution::{UPDATE_BACKUP, no_links},
+    distribution::{UPDATE_PENDING_MARKER, no_links},
 };
+use luciddesk_diagnostics::{Level, log};
 use serde::Deserialize;
 use std::{
     collections::HashSet,
@@ -13,6 +14,7 @@ use std::{
         io::AsRawHandle,
     },
     path::Path,
+    time::Instant,
 };
 use windows_sys::Win32::{
     Foundation::{ERROR_LOCK_VIOLATION, ERROR_SHARING_VIOLATION, GENERIC_READ, GENERIC_WRITE},
@@ -90,14 +92,21 @@ fn named_file(name: &str, suffix: &str) -> bool {
                 && stem.as_bytes()[3].is_ascii_digit())
     })
 }
+
+pub(crate) const REQUIRED_BINARIES: [&str; 4] = [
+    "luciddesk.exe",
+    "luciddesk-cli.exe",
+    "updater.exe",
+    "luciddesk_explorer.dll",
+];
+
 fn allowed(name: &str) -> bool {
+    if REQUIRED_BINARIES.contains(&name) {
+        return true;
+    }
     matches!(
         name,
-        "luciddesk.exe"
-            | "updater.exe"
-            | "luciddesk-cli.exe"
-            | "luciddesk_explorer.dll"
-            | "build.json"
+        "build.json"
             | "portable"
             | "LICENSE"
             | "protocol.schema.json"
@@ -186,12 +195,7 @@ pub fn extract(
             handle: out,
         });
     }
-    for required in [
-        "luciddesk.exe",
-        "luciddesk-cli.exe",
-        "updater.exe",
-        "luciddesk_explorer.dll",
-    ] {
+    for required in REQUIRED_BINARIES {
         if !files.iter().any(|file| file.relative == required) {
             return Err(format!("Missing {required}").into());
         }
@@ -250,8 +254,10 @@ fn move_marker(from: &Path, to: &Path) -> io::Result<()> {
     Ok(())
 }
 
-fn move_protected(file: &File, target: &Path) -> io::Result<()> {
+fn move_protected(file: &File, target: &Path, operation: &str) -> io::Result<()> {
+    let start = Instant::now();
     no_links(target)?;
+    let checked = Instant::now();
     let name = wide_path(target)?;
     let name_offset = std::mem::offset_of!(FILE_RENAME_INFO, FileName);
     let size = (name_offset + name.len() * size_of::<u16>()).max(size_of::<FILE_RENAME_INFO>());
@@ -266,33 +272,124 @@ fn move_protected(file: &File, target: &Path) -> io::Result<()> {
             .add(name_offset)
             .cast::<u16>();
         std::ptr::copy_nonoverlapping(name.as_ptr(), destination, name.len());
-        if SetFileInformationByHandle(
+    }
+    let renaming = Instant::now();
+    let renamed = unsafe {
+        SetFileInformationByHandle(
             file.as_raw_handle(),
             FileRenameInfo,
             info.cast(),
             size as u32,
-        ) == 0
-        {
-            return Err(io::Error::last_os_error());
+        )
+    };
+    let error = (renamed == 0).then(io::Error::last_os_error);
+    let finished = Instant::now();
+    if (finished - start).as_millis() >= 250 {
+        log(Level::Warn, "update.apply", &format!(
+            "Slow file move for {} ({operation}): path check {} ms, path preparation {} ms, rename {} ms",
+            target.file_name().unwrap().to_string_lossy(),
+            (checked - start).as_millis(),
+            (renaming - checked).as_millis(),
+            (finished - renaming).as_millis(),
+        ));
+    }
+    error.map_or(Ok(()), Err)
+}
+
+enum Installed<'a> {
+    Moved(&'a File),
+    Copied(File),
+}
+
+impl Installed<'_> {
+    fn handle(&self) -> &File {
+        match self {
+            Self::Moved(file) => file,
+            Self::Copied(file) => file,
         }
     }
-    Ok(())
+}
+
+// Use the protected handles throughout so verification never reopens a path.
+fn verify_copy(mut source: &File, mut output: &File, expected: u64) -> io::Result<()> {
+    if output.metadata()?.len() != expected {
+        return Err(io::Error::other("Unexpected installed binary size"));
+    }
+    output.rewind()?;
+    source.rewind()?;
+    let mut original = vec![0u8; 32 * 1024];
+    let mut installed = vec![0u8; 32 * 1024];
+    loop {
+        let n = source.read(&mut original)?;
+        if n == 0 {
+            return Ok(());
+        }
+        output.read_exact(&mut installed[..n])?;
+        if original[..n] != installed[..n] {
+            return Err(io::Error::other("Installed binary mismatch"));
+        }
+    }
 }
 
 struct Applied<'a> {
     relative: &'a str,
     previous: Option<File>,
-    installed: Option<&'a StagedFile>,
+    installed: Option<Installed<'a>>,
 }
 
 impl Applied<'_> {
+    fn copy_image(&mut self, mut source: &File, target: &Path) -> io::Result<()> {
+        let start = Instant::now();
+        source.rewind()?;
+        let expected = source.metadata()?.len();
+        no_links(target)?;
+        // Never open an existing path for writing. Keep the new file exclusive
+        // and record its handle before writing so partial copies can roll back.
+        let output = retry_application_file(self.relative, || {
+            OpenOptions::new()
+                .write(true)
+                .access_mode(GENERIC_READ | GENERIC_WRITE | DELETE)
+                .share_mode(0)
+                .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
+                .create_new(true)
+                .open(target)
+        })?;
+        let mut out = self.installed.insert(Installed::Copied(output)).handle();
+        let opened = Instant::now();
+        if io::copy(&mut source, &mut out)? != expected {
+            return Err(io::Error::other("Incomplete binary copy"));
+        }
+        let written = Instant::now();
+        out.sync_all()?;
+        let synced = Instant::now();
+        verify_copy(source, out, expected)?;
+        log(
+            Level::Info,
+            "update.apply",
+            &format!(
+                "Verified copy of {}: create {} ms, write {} ms, flush {} ms, compare {} ms",
+                self.relative,
+                (opened - start).as_millis(),
+                (written - opened).as_millis(),
+                (synced - written).as_millis(),
+                synced.elapsed().as_millis(),
+            ),
+        );
+        Ok(())
+    }
+
     fn restore(&self, root: &Path, stage: &Path) -> io::Result<()> {
-        if let Some(file) = self.installed {
-            move_protected(&file.handle, &stage.join(self.relative))?;
-            file.handle.sync_all()?;
+        if let Some(installed) = &self.installed {
+            let file = installed.handle();
+            let target = match installed {
+                Installed::Moved(_) => stage.join(self.relative),
+                Installed::Copied(_) => stage.join(format!("{}.rollback", self.relative)),
+            };
+            move_protected(file, &target, "rollback new")?;
+            file.sync_all()?;
         }
         if let Some(previous) = &self.previous {
-            move_protected(previous, &root.join(self.relative))?;
+            move_protected(previous, &root.join(self.relative), "restore backup")?;
             previous.sync_all()?;
         }
         Ok(())
@@ -329,14 +426,41 @@ fn matches_digest(mut file: &File, expected: &str) -> io::Result<bool> {
     Ok(actual.eq_ignore_ascii_case(expected))
 }
 
-pub fn replace(root: &Path, work: &Path, files: &[StagedFile], build: &Build) -> ApplyResult {
-    let backup = work.join(UPDATE_BACKUP);
-    let stage = work.join("new");
+const BACKUP_FILES: &str = "backup-files";
+
+fn begin_replacement(work: &Path) -> io::Result<()> {
+    // Publish the same path that older clients check, but never rename a tree
+    // containing recently loaded binaries to mark the transaction complete.
+    fs::create_dir(work.join(BACKUP_FILES))?;
     let pending = work.join("backup-preparing");
-    // Publish the recovery directory before touching any installed file.
-    fs::create_dir(&pending)
-        .and_then(|()| move_marker(&pending, &backup))
-        .map_err(|error| ApplyFailure::Restartable(error.into()))?;
+    File::create_new(&pending)?.sync_all()?;
+    move_marker(&pending, &work.join(UPDATE_PENDING_MARKER))
+}
+
+fn finish_replacement(work: &Path) -> io::Result<()> {
+    move_marker(&work.join(UPDATE_PENDING_MARKER), &work.join("backup-completed"))
+}
+
+fn backup_target(target: &Path, backup: &Path, rel: &str, build: &Build) -> Result<Option<File>> {
+    if !owns_target(rel, build) {
+        return Ok(None);
+    }
+    let previous = match retry_application_file(rel, || protected_file(target, false)) {
+        Ok(file) => file,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(format!("Could not open {}: {error}", target.display()).into()),
+    };
+    let saved = backup.join(rel);
+    fs::create_dir_all(saved.parent().unwrap())?;
+    retry_application_file(rel, || move_protected(&previous, &saved, "backup"))?;
+    // The caller records the handle for rollback before flushing the backup.
+    Ok(Some(previous))
+}
+
+pub fn replace(root: &Path, work: &Path, files: &[StagedFile], build: &Build) -> ApplyResult {
+    let backup = work.join(BACKUP_FILES);
+    let stage = work.join("new");
+    begin_replacement(work).map_err(|error| ApplyFailure::Restartable(error.into()))?;
     let mut applied = Vec::new();
     let mut install = || -> Result<()> {
         let incoming: HashSet<_> = files.iter().map(|file| file.relative.to_ascii_lowercase()).collect();
@@ -354,43 +478,45 @@ pub fn replace(root: &Path, work: &Path, files: &[StagedFile], build: &Build) ->
             if !matches_digest(&previous, digest)? { continue; }
             let saved = backup.join(rel);
             fs::create_dir_all(saved.parent().unwrap())?;
-            move_protected(&previous, &saved)?;
+            move_protected(&previous, &saved, "retire")?;
             applied.push(Applied { relative: rel, previous: Some(previous), installed: None });
             applied.last().unwrap().previous.as_ref().unwrap().sync_all()?;
         }
         for file in files {
             let rel = &file.relative;
+            let binary = rel.rsplit_once('.').is_some_and(|(_, ext)| {
+                ext.eq_ignore_ascii_case("exe") || ext.eq_ignore_ascii_case("dll")
+            });
+            let preparing = Instant::now();
+            if binary {
+                log(Level::Info, "update.apply", &format!("Preparing backup of {rel}"));
+            }
             let target = root.join(rel);
             no_links(&target)?;
             fs::create_dir_all(target.parent().unwrap())?;
-            let previous = if owns_target(rel, build) {
-                match retry_application_file(rel, || protected_file(&target, false)) {
-                    Ok(previous) => {
-                        let saved = backup.join(rel);
-                        fs::create_dir_all(saved.parent().unwrap())?;
-                        retry_application_file(rel, || move_protected(&previous, &saved))?;
-                        Some(previous)
-                    }
-                    Err(error) if error.kind() == io::ErrorKind::NotFound => None,
-                    Err(error) => {
-                        return Err(format!("Could not open {}: {error}", target.display()).into());
-                    }
-                }
-            } else {
-                None
-            };
             applied.push(Applied {
                 relative: rel,
-                previous,
+                previous: backup_target(&target, &backup, rel, build)?,
                 installed: None,
             });
             let entry = applied.last_mut().unwrap();
             if let Some(previous) = &entry.previous {
                 previous.sync_all()?;
             }
-            retry_application_file(rel, || move_protected(&file.handle, &target))
+            if binary {
+                // Renaming a staged EXE or DLL into place can stall on Windows 10.
+                log(
+                    Level::Info,
+                    "update.apply",
+                    &format!("Installing {rel} by copy, backup took {} ms", preparing.elapsed().as_millis()),
+                );
+                entry.copy_image(&file.handle, &target)
+                    .map_err(|error| format!("Could not copy {}: {error}", target.display()))?;
+                continue;
+            }
+            move_protected(&file.handle, &target, "install")
                 .map_err(|error| format!("Could not update {}: {error}", target.display()))?;
-            entry.installed = Some(file);
+            entry.installed = Some(Installed::Moved(&file.handle));
             file.handle.sync_all()?;
         }
         Ok(())
@@ -413,8 +539,9 @@ pub fn replace(root: &Path, work: &Path, files: &[StagedFile], build: &Build) ->
             ));
         }
     }
-    drop(applied);
-    if let Err(error) = move_marker(&backup, &work.join("backup-completed")) {
+    // Keep the copied binaries and their backups protected until the marker is retired.
+    log(Level::Info, "update.apply", "Finalizing ZIP recovery marker");
+    if let Err(error) = finish_replacement(work) {
         return Err(ApplyFailure::RecoveryRequired(
             format!(
                 "Could not finalize the update: {error}. Recovery folder: {}",
@@ -423,6 +550,7 @@ pub fn replace(root: &Path, work: &Path, files: &[StagedFile], build: &Build) ->
             .into(),
         ));
     }
+    log(Level::Info, "update.apply", "ZIP recovery marker retired");
     result.map_err(ApplyFailure::Restartable)
 }
 
@@ -479,7 +607,11 @@ mod tests {
                     .unwrap()
                     .is_none()
             );
-            assert_eq!(fs::read(&updater).unwrap(), b"new");
+            for name in REQUIRED_BINARIES {
+                assert_eq!(fs::read(root.path().join(name)).unwrap(), b"new");
+                assert_eq!(fs::read(stage.join(name)).unwrap(), b"new");
+            }
+            assert!(!stage.join("build.json").exists());
             assert_eq!(root.path().join("portable").exists(), portable);
             assert_eq!(
                 fs::read(root.path().join("data/workspace.db")).unwrap(),
@@ -525,6 +657,65 @@ mod failure_tests {
                 handle: protected_file(&work.join("new").join(relative), false).unwrap(),
             })
             .collect()
+    }
+
+    #[test]
+    fn binary_verification_rejects_modified_truncated_or_extended_copies() {
+        let mut source = tempfile::tempfile().unwrap();
+        source.write_all(b"abc").unwrap();
+        for bytes in [b"abd".as_slice(), b"ab", b"abcd"] {
+            let mut output = tempfile::tempfile().unwrap();
+            output.write_all(bytes).unwrap();
+            assert!(verify_copy(&source, &output, 3).is_err());
+        }
+    }
+
+    #[test]
+    fn binary_copy_rolls_back_an_incomplete_installation_through_the_held_handle() {
+        let root = tempfile::tempdir().unwrap();
+        let stage = root.path().join("new");
+        fs::create_dir(&stage).unwrap();
+        let name = "updater.exe";
+        let target = root.path().join(name);
+        fs::write(&target, b"original executable").unwrap();
+        let previous = protected_file(&target, false).unwrap();
+        move_protected(&previous, &root.path().join("backup.exe"), "backup").unwrap();
+        let mut entry = Applied { relative: name, previous: Some(previous), installed: None };
+        let source = stage.join(name);
+        fs::write(&source, b"incoming").unwrap();
+        // The write-only source fails on its first read after the target is created.
+        let unreadable = OpenOptions::new().write(true).open(&source).unwrap();
+        assert!(entry.copy_image(&unreadable, &target).is_err());
+        let Some(Installed::Copied(handle)) = &mut entry.installed else {
+            panic!("missing output handle")
+        };
+        handle.write_all(b"partial").unwrap();
+        assert!(fs::read(&target).is_err());
+        assert!(fs::write(&target, b"concurrent write").is_err());
+        entry.restore(root.path(), &stage).unwrap();
+        drop(entry);
+        assert_eq!(fs::read(&target).unwrap(), b"original executable");
+        assert_eq!(fs::read(stage.join("updater.exe.rollback")).unwrap(), b"partial");
+        assert_eq!(fs::read(&source).unwrap(), b"incoming");
+    }
+
+    #[test]
+    fn binary_copy_rewinds_source_and_does_not_overwrite_an_intervening_file() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("updater.exe");
+        let mut source = tempfile::tempfile().unwrap();
+        let content: Vec<u8> = (0u8..=250).cycle().take(90_001).collect();
+        source.write_all(&content).unwrap();
+        let mut entry = Applied { relative: "updater.exe", previous: None, installed: None };
+        let other = root.path().join("user.exe");
+        fs::write(&other, b"user").unwrap();
+        assert!(entry.copy_image(&source, &other).is_err());
+        assert!(entry.installed.is_none());
+        assert_eq!(fs::read(&other).unwrap(), b"user");
+        entry.copy_image(&source, &path).unwrap();
+        assert!(fs::read(&path).is_err());
+        drop(entry);
+        assert_eq!(fs::read(&path).unwrap(), content);
     }
 
     #[test]
@@ -658,6 +849,35 @@ mod failure_tests {
     }
 
     #[test]
+    fn busy_backup_directory_does_not_block_finalization() {
+        use windows_sys::Win32::Storage::FileSystem::FILE_FLAG_BACKUP_SEMANTICS;
+        let root = tempfile::tempdir().unwrap();
+        let work = tempfile::Builder::new()
+            .prefix(crate::distribution::UPDATE_WORK_PREFIX)
+            .tempdir_in(root.path())
+            .unwrap();
+        let work = work.path();
+        begin_replacement(work).unwrap();
+        assert!(work.join(UPDATE_PENDING_MARKER).is_file());
+        assert_eq!(crate::distribution::interrupted_update(root.path()).unwrap().as_deref(), Some(work));
+
+        let backup = work.join(BACKUP_FILES);
+        let old = backup.join("luciddesk.exe");
+        fs::write(&old, b"previous executable").unwrap();
+        let _lock = OpenOptions::new()
+            .read(true)
+            .custom_flags(FILE_FLAG_BACKUP_SEMANTICS)
+            .share_mode(FILE_SHARE_READ)
+            .open(&backup)
+            .unwrap();
+        assert!(move_marker(&backup, &work.join("backup-completed")).is_err());
+        finish_replacement(work).unwrap();
+        assert!(work.join("backup-completed").is_file());
+        assert!(crate::distribution::interrupted_update(root.path()).unwrap().is_none());
+        assert_eq!(fs::read(old).unwrap(), b"previous executable");
+    }
+
+    #[test]
     fn failed_finalization_requires_recovery_and_keeps_the_backup() {
         let root = tempfile::tempdir().unwrap();
         let work = tempfile::Builder::new()
@@ -681,7 +901,7 @@ mod failure_tests {
             Some(work.path())
         );
         assert_eq!(
-            fs::read(work.path().join(UPDATE_BACKUP).join("updater.exe")).unwrap(),
+            fs::read(work.path().join(BACKUP_FILES).join("updater.exe")).unwrap(),
             b"old"
         );
     }
@@ -698,8 +918,8 @@ mod failure_tests {
         fs::write(stage.join("updater.exe"), b"update").unwrap();
         let files = staged(work.path(), &["updater.exe"]);
         let previous = protected_file(&target, false).unwrap();
-        move_protected(&previous, &backup).unwrap();
-        move_protected(&files[0].handle, &target).unwrap();
+        move_protected(&previous, &backup, "backup").unwrap();
+        move_protected(&files[0].handle, &target, "install").unwrap();
 
         let external = root.path().join("external.exe");
         fs::write(&external, b"user").unwrap();
@@ -707,9 +927,9 @@ mod failure_tests {
         let mut entry = Applied {
             relative: &files[0].relative,
             previous: Some(previous),
-            installed: Some(&files[0]),
+            installed: Some(Installed::Moved(&files[0].handle)),
         };
-        move_protected(&files[0].handle, &stage.join("updater.exe")).unwrap();
+        move_protected(&files[0].handle, &stage.join("updater.exe"), "rollback new").unwrap();
         entry.installed = None;
         fs::rename(&external, &target).unwrap();
         assert!(entry.restore(root.path(), &stage).is_err());

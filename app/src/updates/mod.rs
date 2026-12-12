@@ -697,6 +697,12 @@ mod tests {
         }
         std::fs::rename(&backup, work.join("backup-completed")).unwrap();
         check_recovery(root.path()).unwrap();
+        // The new updater keeps the payload separate from the marker.
+        std::fs::create_dir(work.join("backup-files")).unwrap();
+        std::fs::write(&backup, []).unwrap();
+        assert!(check_recovery(root.path()).is_err());
+        std::fs::remove_file(&backup).unwrap();
+        check_recovery(root.path()).unwrap();
     }
 
     #[test]

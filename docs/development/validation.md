@@ -131,6 +131,18 @@ cargo test -p luciddesk --locked --offline --bin luciddesk -- --test-threads=1
 
 `tools/validation/test-package-lifecycle.py` 支持 `portable`、`unload` 模式，会启动应用并操作桌面组件，运行前应退出现有 LucidDesk。`tools/validation/test-desktop-sync.ps1` 执行文件夹监听重复回归，并可选运行两项只读桌面探针；每项必须实际执行一个测试，启用真实桌面检查前先阅读脚本的影响范围。这些工具不是纯文档检查的默认步骤。
 
+### 便携版跨版本更新
+
+退出正在运行的 LucidDesk，在交互桌面使用两份已校验的便携 ZIP。目标包版本须与当前源码版本相同。测试从临时目录启动旧版，使用当前源码中的更新逻辑验证退出、替换、重启和清理。新版首次启动前，测试会逐字节比对四个必需的 EXE 和 DLL 与解压文件，并检查配置和工作区数据库是否保持原样。下载、用户确认和旧版随包更新器仍需单独验证。
+
+```powershell
+$env:LUCIDDESK_TEST_PORTABLE = 'true'
+$env:LUCIDDESK_TEST_OLD_ZIP = 'D:\packages\old.zip'
+$env:LUCIDDESK_TEST_OLD_VERSION = '0.28.9'
+$env:LUCIDDESK_TEST_ZIP = 'D:\packages\current.zip'
+cargo test -p luciddesk --bin updater --locked --offline -- lifecycle_tests::real_zip_upgrade_preserves_workspace --ignored --exact --test-threads=1
+```
+
 ### MSIX 的必要前提
 
 从普通生产包生成 MSIX，不使用便携包作为输入。安装测试使用受信任签名、实际部署到 WindowsApps 的包；未签名产物只适合相应打包检查，展开目录注册不能代替 WindowsApps 安装验证。构建、身份与签名方法见 [MSIX 打包与运行](../msix.md)。
