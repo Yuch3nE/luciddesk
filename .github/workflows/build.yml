@@ -103,6 +103,10 @@ jobs:
       - name: Test layout, desktop organization, sorting, caches and frame scheduling
         timeout-minutes: 15
         run: python tools/validation/test-control-ci.py --offline
+      - name: Test update notes with a localized font in RichEdit
+        run: >-
+          cargo test -p luciddesk-window --lib --locked --offline --
+          message::dialog::notes::tests::localized_font_names_stay_out_of_release_notes --exact
       - name: Test drag image alpha conversion
         run: cargo test -p luciddesk-shell --lib drag_image::tests::alpha_conversion_preserves_transparency_and_edge_colors --locked --offline -- --exact
       - name: Test Canvas compatibility with WARP

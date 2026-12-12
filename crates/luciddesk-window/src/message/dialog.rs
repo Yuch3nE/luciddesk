@@ -1395,6 +1395,9 @@ unsafe fn layout_progress_footer(hwnd: HWND, dialog: &Dialog<'_>, width: i32, wo
                 SWP_NOZORDER | SWP_NOACTIVATE | SWP_SHOWWINDOW);
         }
         layout_buttons(hwnd, dialog, width, button_top);
+        // Windows can copy the old bottom rim into the footer when the progress bar appears.
+        let footer = RECT { left: 0, top: footer_top, right: width, bottom: height };
+        InvalidateRect(hwnd, &footer, 1);
     }
 }
 
@@ -2927,8 +2930,6 @@ mod tests {
     unsafe extern "system" fn inspect_progress(_: HWND, _: u32, timer: usize, _: u32) {
         const EM_LINEINDEX: u32 = 0x00bb;
         const EM_POSFROMCHAR: u32 = 0x00d6;
-        const EM_GETCHARFORMAT: u32 = 0x0400 + 58;
-        const SCF_SELECTION: usize = 1;
         const CFE_BOLD: u32 = 1;
         unsafe {
             let hwnd = GetActiveWindow();
@@ -2961,27 +2962,8 @@ mod tests {
                 SendMessageW(edit, EM_POSFROMCHAR, (&raw mut point) as usize, index);
                 point
             };
-            #[repr(C)]
-            #[derive(Default)]
-            struct CharacterFormat {
-                size: u32,
-                mask: u32,
-                effects: u32,
-                height: i32,
-                offset: i32,
-                color: u32,
-                charset: u8,
-                pitch_and_family: u8,
-                face: [u16; 32],
-            }
-            let char_format = |index: usize| {
-                let mut format = CharacterFormat { size: size_of::<CharacterFormat>() as u32, ..Default::default() };
-                SendMessageW(edit, EM_SETSEL, index, (index + 1) as isize);
-                SendMessageW(edit, EM_GETCHARFORMAT, SCF_SELECTION, (&raw mut format) as isize);
-                format
-            };
-            let heading_format = char_format(0);
-            let bullet_format = char_format((bullet + 2).max(0) as usize);
+            let heading_format = notes::format_at(edit, 0);
+            let bullet_format = notes::format_at(edit, (bullet + 2).max(0) as usize);
             SendMessageW(edit, EM_SETSEL, 0, 0);
             let (marker, text, continuation) = (char_position(bullet), char_position(bullet + 2), char_position(wrapped));
             let notes_formatted = progress.rich_edit.get()
@@ -3068,7 +3050,14 @@ mod tests {
             let notes_layout = || (child_bounds(edit), child_bounds(bar), first_line(),
                 SendMessageW(edit, EM_GETLINECOUNT, 0, 0), SendMessageW(edit, EM_LINEINDEX, 1, 0));
             let initial_notes = notes_layout();
+            RedrawWindow(hwnd, null(), null_mut(), RDW_UPDATENOW | RDW_ALLCHILDREN);
             SendMessageW(hwnd, WM_COMMAND, IDOK as usize, 0);
+            RedrawWindow(hwnd, null(), null_mut(), RDW_UPDATENOW | RDW_ALLCHILDREN);
+            let dc = GetDC(hwnd);
+            let footer_sample = |offset| GetPixel(dc, dialog.px(80), initial_height + offset);
+            let old_edge = [footer_sample(-2), footer_sample(-1), footer_sample(0)];
+            ReleaseDC(hwnd, dc);
+            let footer_repainted = old_edge[0] != u32::MAX && old_edge == [old_edge[0]; 3];
             let downloading = child_is_shown(status) && IsWindowEnabled(primary) == 0
                 && report(status) == "Downloading… 42%";
             let downloading_height = client_height();
@@ -3100,9 +3089,9 @@ mod tests {
             let progress_matches = initial && gutter_is_themed && surfaces_match
                 && scrolling_works && downloading && ready && percent_drawn && material_matches
                 && footer_compact && footer_expands && label_drawn && layout_stable && notes_formatted
-                && shared_header;
+                && shared_header && footer_repainted;
             if !progress_matches {
-                eprintln!("progress initial={initial} gutter={gutter_is_themed} surfaces={surfaces_match} scroll={scrolling_works} downloading={downloading} ready={ready} track={percent_drawn} material={material_matches} compact={footer_compact} expands={footer_expands} label={label_drawn} stable={layout_stable} formatted={notes_formatted} header={shared_header}");
+                eprintln!("progress initial={initial} gutter={gutter_is_themed} surfaces={surfaces_match} scroll={scrolling_works} downloading={downloading} ready={ready} track={percent_drawn} material={material_matches} compact={footer_compact} expands={footer_expands} footer_edge={old_edge:x?} label={label_drawn} stable={layout_stable} formatted={notes_formatted} header={shared_header}");
             }
             OBSERVED.set(progress_matches);
             PostMessageW(hwnd, WM_COMMAND, IDOK as usize, 0);
@@ -3114,6 +3103,7 @@ mod tests {
     fn progress_dialog_updates_the_same_window_and_guards_disabled_actions() {
         let prior_theme = THEME.load(Ordering::Relaxed);
         for (dark, backdrop) in [(false, BackdropKind::Acrylic), (true, BackdropKind::Mica), (false, BackdropKind::MicaAlt)] {
+            set_message_font(if dark { "苹方-简" } else { "Segoe UI" });
             set_message_theme(Some(dark));
             OBSERVED.with(|value| value.set(false));
             let mut phase = 0;

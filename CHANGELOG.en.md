@@ -45,6 +45,7 @@ This release brings together the changes since **0.28.9**. Icons return to the d
 - Desktop icons load in the background at startup with fewer repeated reads and writes. LucidDesk reuses valid desktop inventories when panel membership stays the same.
 - Panel fades and search window animations follow the Windows desktop compositor’s frame timing. They fall back to a timer if frame signals are unavailable.
 - Improved how rounded corners and borders appear when panels, menus, Settings, Organize now, and dialogs first open. Fixed exposed dialog corners, jagged edges, and brief stretching during resizing.
+- Fixed an issue where the update dialog could show a Chinese font name at the start of the release notes and use the wrong font for the text. The download progress bar no longer leaves a stray line across the buttons when it appears.
 - Restored fades on Windows 10 for menus, Settings, Organize now, and dialogs. Using the portable edition across Windows 10 and Windows 11 preserves appearance settings saved on Windows 11.
 
 ### Installation, startup at sign-in, backups, and automation
