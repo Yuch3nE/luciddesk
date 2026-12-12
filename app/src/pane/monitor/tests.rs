@@ -11,15 +11,18 @@ fn open_monitor_fixture(state: &Rc<RefCell<PaneApp>>) {
     handle(state, id, Event::MonitorOptions(options)).unwrap();
 }
 
+fn monitor_plugin_available() -> bool {
+    let loaded = available();
+    if let Ok(expected) = std::env::var("LUCIDDESK_TEST_MONITOR_PLUGIN") {
+        assert_eq!(loaded, expected == "1");
+    }
+    loaded
+}
+
 #[test]
 fn plugin_content_draws_through_host_context_and_preserves_the_header() {
     let _sta = crate::pane::test_support::apartment();
-    if let Ok(expected) = std::env::var("LUCIDDESK_TEST_MONITOR_PLUGIN") {
-        assert_eq!(available(), expected == "1");
-    }
-    if !available() {
-        return;
-    }
+    if !monitor_plugin_available() { return; }
     let mut client = Client::new().unwrap();
     // Populate real history so the full layout exercises chart geometry, not only placeholders.
     for _ in 0..10 {
@@ -95,7 +98,7 @@ fn plugin_content_draws_through_host_context_and_preserves_the_header() {
 fn monitor_polling_stops_when_inactive_and_resumes_on_show_or_repaint() {
     use windows_sys::Win32::UI::WindowsAndMessaging::*;
     let _sta = crate::pane::test_support::apartment();
-    if !available() { return; }
+    if !monitor_plugin_available() { return; }
     let state = Rc::new(RefCell::new(crate::pane::tests::test_state()));
     state.borrow_mut().monitor_child = true;
     open_monitor_fixture(&state);
@@ -130,6 +133,18 @@ fn monitor_polling_stops_when_inactive_and_resumes_on_show_or_repaint() {
     repaint();
     assert!(!polling());
     model.borrow_mut().monitor.as_mut().unwrap().paused = false;
+    repaint();
+    assert!(polling());
+    let metrics = std::mem::take(&mut model.borrow_mut().monitor.as_mut().unwrap().metrics);
+    repaint();
+    assert!(!polling());
+    model.borrow_mut().monitor.as_mut().unwrap().metrics = metrics;
+    repaint();
+    assert!(polling());
+    model.borrow_mut().monitor.as_mut().unwrap().enabled = false;
+    repaint();
+    assert!(!polling());
+    model.borrow_mut().monitor.as_mut().unwrap().enabled = true;
     repaint();
     assert!(polling());
 }
