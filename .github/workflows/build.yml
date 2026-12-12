@@ -15,7 +15,7 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7.0.1
-      - name: Test bilingual release notes
+      - name: Test release versions and bilingual notes
         run: python3 -m unittest discover -s tools/validation -p "test_release_notes.py"
       - name: Check EXE installer payload and languages
         run: python3 -m unittest discover -s tools/validation -p "test_installer_*.py"
@@ -60,14 +60,8 @@ jobs:
           }
           $compiler
           cargo -V
-      - name: Validate release tag
-        if: startsWith(github.ref, 'refs/tags/')
-        shell: pwsh
-        run: |
-          $metadata = cargo metadata --no-deps --format-version 1 --locked | ConvertFrom-Json
-          if ($LASTEXITCODE -ne 0) { throw 'Could not read package version.' }
-          $version = ($metadata.packages | Where-Object name -eq 'luciddesk').version
-          if (@($version, "v$version") -cnotcontains $env:GITHUB_REF_NAME) { throw 'Tag must match the app version: <version> or v<version>.' }
+      - name: Validate update manifest and release tag
+        run: ./tools/validation/check-release-version.ps1
       - name: Cache Cargo dependencies and build outputs
         uses: Swatinem/rust-cache@v2.9.3
         with:
@@ -106,7 +100,7 @@ jobs:
         run: >-
           cargo test -p luciddesk-cli -p luciddesk-api -p luciddesk-core -p luciddesk-storage -p luciddesk-diagnostics
           --lib --bins --tests --locked --offline -- --test-threads=1
-      - name: Test layout defaults, sorting, caches and deferred task reentry
+      - name: Test layout, desktop organization, sorting, caches and frame scheduling
         timeout-minutes: 15
         run: python tools/validation/test-control-ci.py --offline
       - name: Test drag image alpha conversion
@@ -157,14 +151,8 @@ jobs:
           }
           $compiler
           cargo -V
-      - name: Validate release tag
-        if: startsWith(github.ref, 'refs/tags/')
-        shell: pwsh
-        run: |
-          $metadata = cargo metadata --no-deps --format-version 1 --locked | ConvertFrom-Json
-          if ($LASTEXITCODE -ne 0) { throw 'Could not read package version.' }
-          $version = ($metadata.packages | Where-Object name -eq 'luciddesk').version
-          if (@($version, "v$version") -cnotcontains $env:GITHUB_REF_NAME) { throw 'Tag must match the app version: <version> or v<version>.' }
+      - name: Validate update manifest and release tag
+        run: ./tools/validation/check-release-version.ps1
       - name: Cache Cargo dependencies and build outputs
         uses: Swatinem/rust-cache@v2.9.3
         with:

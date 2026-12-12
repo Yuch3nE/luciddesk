@@ -1,5 +1,6 @@
 """Regression checks for version-specific bilingual Release notes."""
 import importlib.util
+import json
 from pathlib import Path
 import re
 import tomllib
@@ -75,6 +76,8 @@ class ReleaseNotesTests(unittest.TestCase):
         self.assertEqual(versions(zh), versions(en))
         version = tomllib.loads((ROOT / "Cargo.toml").read_text())["workspace"]["package"]["version"]
         self.assertEqual(versions(zh)[0], version)
+        manifest = json.loads((ROOT / "version.json").read_text(encoding="utf-8"))
+        self.assertEqual(manifest["version"], version, "version.json must match the Cargo.toml workspace version")
         lock = tomllib.loads((ROOT / "Cargo.lock").read_text())
         self.assertEqual(next(p["version"] for p in lock["package"] if p["name"] == "luciddesk"), version)
         self.assertEqual(next(p["version"] for p in lock["package"] if p["name"] == "luciddesk-cli"), version)

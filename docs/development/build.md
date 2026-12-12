@@ -279,9 +279,9 @@ Windows 依赖版本在工作区统一管理，API 特性由各 crate 按需声�
 
 ## CLI 与布局 CI 回归
 
-CI 运行 `cargo test -p luciddesk-cli -p luciddesk-api --locked -- --test-threads=1`，覆盖 CLI 参数、离线技能与协议，以及通信契约。版本检查同时校验 GUI、CLI、内部 crates 的继承关系和锁文件版本，以及插件的独立版本声明。
+CI 运行 `cargo test -p luciddesk-cli -p luciddesk-api --locked -- --test-threads=1`，覆盖 CLI 参数、离线技能与协议，以及通信契约。元数据任务核对 `version.json` 与 Cargo 工作区版本，检查 GUI、CLI、内部 crates 的版本继承关系、锁文件版本和插件的独立版本声明。Windows 构建和打包任务在编译前分别运行 `tools/validation/check-release-version.ps1`，核对 `version.json` 与应用版本。标签构建还会检查标签是否与版本一致。
 
-布局计划、内容适配、显示器几何和任务调度测试通过 `python tools/validation/test-control-ci.py` 执行。脚本先构建测试程序，将显示器几何换算、任务队列调度和标签缓存测试用精确名称合并到一个串行进程；其余测试仍每项启动独立进程，隔离原生窗口状态。每项保留 60 秒预算，批次按项数累加；检查实际通过数必须与选中项数一致，忽略、崩溃、失败和零项匹配均不能通过。本地可加 `--offline --target-dir target/cli-layout-build`，CI 沿用 `CARGO_TARGET_DIR` 缓存目录。该检查不启动真实用户的主程序，不替代多显示器和 MSIX 实机验收。
+`python tools/validation/test-control-ci.py` 覆盖布局计划、内容适配、显示器几何、排序、缓存和任务调度，也检查桌面项目清单、快捷方式保留、分类、整理和帧调度。脚本先构建测试程序，按精确名称将适合批量运行的测试合并到一个串行进程。其余测试每项启动独立进程，隔离原生窗口状态。每项保留 60 秒预算，批次按项数累加。实际通过数必须与选中项数一致，忽略、崩溃、失败和零项匹配均不能通过。本地可加 `--offline --target-dir target/cli-layout-build`，CI 沿用 `CARGO_TARGET_DIR` 缓存目录。该检查不启动真实用户的主程序，不替代多显示器和 MSIX 实机验收。
 
 发布包中的 CLI、协议与 Skill 一致性继续由打包脚本调用 `test-agent-package.ps1` 校验。元数据任务运行 `test_installer_payload.py`，检查 EXE 安装清单的必需文件、源路径和安装位置，拒绝通配符、递归收录及额外文档；这是脚本清单检查，不替代实际安装验收。
 
