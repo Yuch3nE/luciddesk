@@ -4,13 +4,16 @@
 
 按目标版本记录相对上一正式 Release 的最终改动；中间未发布版本不单独列为发行记录。已放弃的实验与排查过程通过 Git 历史查询。测试条目说明覆盖范围，不代表所有环境均已验证。
 
-## 0.29.2 · 2026-12-09
+## 0.29.3 · 2026-12-12
+
+汇总自 **0.28.9** 以来的实现、构建和测试变更。
 
 ### Win11 菜单、Everything 搜索与桌面审计
 
 - Win11 菜单在「显示更多选项」转换超时后取消当前调用，后续右键可重新建立菜单 STA。重命名结果按调用编号关联，菜单准备和确认使用显式唤醒；深色经典菜单在首帧就绪后再显示，保留经典菜单回退。[菜单命令路由](../win11-compact-menu-command-routing.md)
 - Everything 1.4.1 使用 IPC2，1.5 优先使用 IPC3 并在端点缺失或命令不受支持时回退到 IPC2。在途查询可取消，过期结果依据查询代次丢弃。[事件驱动运行时](event-driven-runtime.md)
 - 桌面审计先核对原生视图修订和独立来源，再决定是否读取完整快照。Shell 通知仍会使审计标记失效。[桌面同步](hybrid-desktop.md#通知后台审计与过时结果)
+- 核心库、Shell 枚举和桌面清单合并共用 `ShellIdentityIndex`。文件 ID 与路径命中不同条目时保留最先匹配项。工作区旧清单不超过 8 项时仍顺序查找。快捷方式替换复用位置复制逻辑，缺失记录只保留在内存中。
 
 ### 桌面拖回落点、排序与文件夹同步
 
@@ -19,17 +22,21 @@
 - 文件夹列定义与桌面面板排序：`app/src/pane/columns.rs` 统一 GUI 与 CLI 的列顺序 `[Name, Type, Modified, Size]`（修复 `folder.get` 中 `column_order` 中间两列反转），同步更新 `crates/luciddesk-api/protocol.schema.json`、`docs/cli.md` 与 `skills/luciddesk-control/references/folder-search.md`；`app/src/pane/sorting.rs` 支持名称排序时文件夹优先、修改日期/大小默认倒序、类型查询缓存及独立工作线程槽位管理，避免几何/折叠/锁定/标题/主题更新使在途排序失效。
 - OLE 拖出后在原生桌面松手时，由 `app/src/pane/drag_drop/source.rs` 取消 Shell 投放，将落点交回应用恢复图标，避免同一个桌面文件被再次投放。[桌面同步](hybrid-desktop.md)
 - CLI 排序元数据与纯排序回执：`app/src/pane/control/sort_metadata.rs` 区分并发工作线程上限（4）与已完成缓存上限（16）并在满额时回收已完成或断开的废弃预览任务；`app/src/pane/control/plans.rs` 将仅执行 `pane.sort` 的计划与 Explorer 同步解耦，面板刷新后直接返回 `presentation_status: applied`。
+- 固定网格、自由布局及排序按条目索引更新位置，减少重复生成标识和扫描。自动分类按文件保留待处理名称与截止时间，设置、预览和自动整理共用分类配置读取入口。
 
 ### 启动性能、存储与子进程管理
 
 - 冷启动路径优化：`crates/luciddesk-storage` 启用 SQLite WAL 模式、跳过重复结构校验，并减少首次启动时的工作区读取与多显示器布局写入；`app/src/pane/desktop_ready.rs` 与 `crates/luciddesk-explorer` 改为异步采集桌面清单并修复热重载；`app/src/pane/hybrid/icons.rs` 预热托管图标并支持逐项交接，消除图标拖入面板时的闪烁。
+- 桌面条目写入区分局部更新和完整快照，仅完整快照清理过期记录。面板保存复用预编译语句，未改变数据库格式。
 - 系统监控子进程管理（`app/src/pane/monitor/process.rs`）：启动时延迟恢复监控面板，并通过作业对象与进程回收逻辑保证异常或退出时可靠结束子进程；同步更新 `docs/development/system-monitor.md` 与 `docs/development/hybrid-desktop.md`。
+- 监控子进程优先使用 WARP，合并每条 IPC 消息的写入，按需更新吸附窗口列表并单独同步吸附设置。监控窗口按可见性、折叠状态及采样选项启停轮询。测试覆盖双向吸附、插件加载、轮询恢复和重复开关。[系统监控](system-monitor.md)
 
 ### 共享合成管线、弹窗与 Windows 10 兼容
 
 - 在 `crates/luciddesk-window/src/composition.rs` 提取跨窗口共享的 DirectComposition 运行时、背景材质（`materials.rs`）、宿主背景管理（`host.rs`）与圆角遮罩；同步更新 `crates/luciddesk-winapi` 绑定。
 - 改善桌面面板、弹出菜单、设置与一键整理窗口及弹窗的首帧显示、圆角遮罩和抗锯齿自绘外框；`pane/acrylic` 为交换链表面画刷设置 `CompositionStretch::None` 避免缩放期间拉伸旧帧；`pane/visibility` 统一使用 `ScalarMotion` 驱动显隐过渡；Windows 10 下通过 `effective_panel_shadow()` 运行时回退自绘圆角而不改写便携配置。
 - `crates/luciddesk-window/src/message/dialog` 新增结构化确认弹窗布局，支持纯色回退与实时材质的淡入淡出代理（`attach_fade_proxy`）并恢复 Win10 下弹窗、菜单、设置和整理窗口的淡入淡出动画。
+- 面板与搜索窗口共用桌面合成时钟，处理帧超时、迟到回调和定时器回退。淡入测试改为分发实际窗口消息。[渲染说明](rendering.md)
 
 ### 托盘、菜单、设置与 Shell 集成
 
@@ -43,6 +50,12 @@
 - `app/src/msix.rs` 统一 MSIX 包标记和身份检测；`app/src/startup.rs` 与设置页完善跨安装版/ZIP/便携版/MSIX 的自启状态检测，并通过结构化确认弹窗在用户切换开关时确认接管既有自启路径。
 - `crates/luciddesk-storage/src/store/recovery.rs`、`app/src/pane/recovery.rs` 与 `app/src/pane/control/backups.rs` 统一 `validate_backup` / `BackupPaths` 校验入口，拒绝空备份并统一缺失 `config.toml`（`StoreError::MissingBackupConfig`）、保留路径、WAL 伴随文件与 64 MiB 大小限制检查，调整恢复中转目录，并将备份状态与错误消息改为结构化多语言文案；恢复备份后重置自动分类基线。
 - `installer/msi-actions.cpp` 统一 MSI 安装目录路径分隔符并兼容正斜杠。
+- 托盘使用固定窗口类 `LucidDesk.HiddenWindow`。Inno Setup 和 MSI 同时识别旧窗口类及 LucidPane 会话，便携版升级测试同步适配。
+
+### 依赖与回归测试
+
+- 更新 Rust 和官网依赖，Windows 绑定生成工具迁移至 0.101.0，主程序与监控插件统一使用 `windows-text` 处理文字排版和测量。
+- 新增索引切换边界、拖动目标失效、批量改名、快捷方式分别到期及混合写入回归测试。CLI 验收覆盖锁定面板允许整理图标但禁止改名，并显式通知 Shell 测试文件的创建和删除。
 
 ## 0.28.9 · 2026-12-02
 

@@ -2,53 +2,57 @@
 
 [简体中文](CHANGELOG.md) · English
 
-Current version is **0.29.2**. Features, improvements, and fixes are grouped by release.
+Current version is **0.29.3**. Features, improvements, and fixes are grouped by release.
 
 Exit the app before upgrading a portable installation and keep its `data` folder. See the [portable guide](docs/portable.md) (Chinese).
 
-## 0.29.2 · 2026-12-09
+## 0.29.3 · 2026-12-12
 
-This release brings together the changes since **0.28.9**, including Windows 11 context-menu fixes, improved Everything search compatibility, and refinements to desktop loading, drag and drop, and folder panels.
+This release brings together the changes since **0.28.9**. Icons return to the desktop where you drop them, and folder panels follow File Explorer’s display settings. It also fixes Windows 11 context menu stalls, improves Everything search compatibility, and reduces repeated reads and writes during startup and large desktop updates.
 
-### Windows 11 context menus and Everything search
+### Desktop drag and drop, sorting, and automatic classification
 
-- **Menu recovery and responsiveness.** If **Show more options** stalls, you can open a fresh menu with another right-click. The classic menu remains available as a fallback. Fixed cases where a rename from an earlier menu targeted another item after successive right-clicks. Reduced delays when opening and expanding menus, and fixed the white border and brief white flash on dark classic menus.
-- **Separate support for Everything 1.4 and 1.5.** Version 1.4 uses window messages. Version 1.5 prefers a named pipe and can use the earlier interface if the pipe is unavailable. Typing a new query cancels stale requests so earlier results cannot overwrite newer ones. Waiting for a response has a timeout.
-- **Consistent search menu icons.** Matched the visual size of the **Close search** icon to **Settings**.
-
-### Desktop drag, drop, and sorting
-
-- **Drop icons back right where you release them:** When Windows auto-arrange is off, dragging one or more icons from a panel back to the desktop places them where you drop them—keeping their relative layout while avoiding existing icons and screen edges. Batch releases respond faster, and previewing the desktop or exiting preserves your newly placed icons while returning still-grouped items to their free original spots.
-- **Fixed the same-filename error when returning icons to the desktop.** Releasing a panel icon over the native desktop restores it to the desktop view without triggering Explorer's same-filename error.
-- **More natural desktop panel sorting:** Sorting by name now lists folders ahead of files, matching File Explorer, and sorting by **Modified** or **Size** starts in descending order (newest or largest first). Resizing, collapsing, locking, or renaming a panel no longer interrupts an in-progress sort.
-- **Smoother dragging into panels:** Fixed brief icon flicker when dragging desktop icons into a panel.
+- With Windows **Auto arrange icons** off, icons return to the desktop where you drop them. LucidDesk keeps groups together where space allows and avoids existing icons and screen edges. When you preview the desktop or exit, icons you moved stay in place. Icons still in panels return to their original positions when those spots are free.
+- Fixed File Explorer’s same-filename error when dragging icons back to the desktop and occasional flicker when dragging them into panels.
+- Sorting by name puts folders first. Sorting by **Modified** or **Size** starts with the newest or largest files first. Resizing, collapsing, locking, or renaming a panel no longer interrupts a sort.
+- Moving groups of icons, switching layouts, and sorting require fewer lookups. Automatic classification tracks renames separately for each new file, and layout saves skip unchanged records.
+- LucidDesk matches icons to their previous positions more efficiently when the desktop refreshes. If an app update briefly removes a shortcut and recreates it at the same path, the shortcut can return to its original panel and position.
 
 ### Folder panels
 
-- **Follow Windows File Explorer visibility settings:** Folder panels now stay in sync with File Explorer in real time for hidden items, protected system files, and hiding extensions for known file types. Hidden items appear dimmed for easy recognition, and renaming files while extensions are hidden safely preserves their original extension.
-- **Faster browsing in large folders:** Improved background directory scanning, sorting, and file-type loading so folders with many files open and scroll more smoothly.
-- **Consistent list column order:** Aligned folder list columns across the interface and CLI to **Name / Type / Modified / Size**, fixing the swapped middle columns previously returned by CLI queries.
-- **Tighter list spacing.** Reduced the left inset of folder-list icons and the empty space at the bottom of scrolling lists.
+- Folder panels follow File Explorer’s settings for hidden items, protected system files, and known file extensions in real time. Hidden items appear dimmed, and renaming a file preserves its hidden extension.
+- Directory scanning, sorting, and file type loading run in the background to reduce delays when opening and scrolling through large folders.
+- The interface and CLI now use the same column order of **Name / Type / Modified / Size**. The CLI previously returned the middle two columns in reverse order.
+- Reduced the left margin beside list icons and the empty space at the bottom of lists.
+
+### Windows 11 context menus and Everything search
+
+- If **Show more options** stalls, right-click again to open a fresh menu. The classic menu remains available as a fallback. Fixed a case where renaming one item could affect the next item you right-clicked.
+- Reduced delays when opening menus and submenus. Fixed white borders and brief white flashes in dark classic menus.
+- Everything 1.4 uses window messages. Version 1.5 prefers named pipes and falls back to the earlier interface when needed. Typing a new query cancels the previous one so older results cannot overwrite newer ones. Requests also time out if the service stops responding.
+- Matched the visual size of the **Close search** icon to **Settings**.
 
 ### Tray, menus, and Settings
 
-- **Context-aware tray menu:** Shows **Desktop disconnected · Reconnect**, **Show hidden panels**, and **Update available** only when relevant, displays your active shortcut beside **Show panels**, and positions the menu cleanly above the taskbar and overflow tray.
-- **Unified, responsive context menus:** Aligned popup menus across panels, tabs, search results, and System Monitor—flipping cleanly with margins near screen edges, adding hover delay for submenus, supporting `Esc` and `←` to step back, and preventing menu width shifts. Added **Close panel** to System Monitor's menu and fixed duplicate **Open file location** entries on files and shortcuts.
-- **Faster access and clearer Settings layout:** Opening Settings from a panel now jumps straight to that panel's page (**Panel layout**, **Folder panels**, or **Everything search**). Renamed the navigation group to **Files & organize**, gathered desktop actions under **General → Desktop actions**, grouped **New panel defaults** in **Panel layout**, added an enabled-rule count and quick toggle to the automatic classification card, and unified backup pickers with clearer feedback.
-- **Cleaner active tabs:** Simplified the active tab indicator to a clean background highlight without the bottom sliding bar.
+- The tray menu shows **Desktop disconnected · Reconnect**, **Show hidden panels**, and **Update available** only when relevant. It displays the current shortcut beside **Show panels** and opens in a better position near the taskbar and tray overflow area.
+- Menus for panels, tabs, and search results change direction near screen edges. A short hover delay helps prevent accidental submenu openings. Press `Esc` or `←` to go back. Fixed menu width shifts and duplicate **Open file location** entries.
+- Opening Settings from a panel takes you directly to **Panel layout**, **Folder panels**, or **Everything search**. The navigation group is now **Files & organize**. Desktop actions are grouped under **General → Desktop actions**, and **Panel layout** has a separate **New panel defaults** section.
+- The automatic classification card shows the number of enabled rules and a master switch. Backup options use consistent dropdown controls. Switching windows no longer loses pending settings changes.
+- Active tabs now use a background highlight without the sliding bar underneath.
 
-### Startup speed, visuals, and Windows 10 animations
+### Startup, appearance, and animations
 
-- **Faster cold startup and desktop connection:** Streamlined startup reads and writes, moved desktop icon loading into the background, and deferred the optional System Monitor plugin so panels are ready sooner and monitor processes exit cleanly.
-- **Fewer redundant desktop reads.** Desktop auditing reuses valid inventory and skips unnecessary full snapshots when membership stays the same.
-- **Crisper rounded corners and smooth resizing:** Refined first-frame presentation and rounded borders across panels, menus, Settings, Organize now, and dialogs—fixing exposed dialog corners, jagged edges, and brief frame stretching while resizing.
-- **Restored Windows 10 animations:** Brought back smooth fade-in and fade-out animations on Windows 10 for menus, Settings, Organize now, and dialogs, and kept rounded corners looking clean automatically without overwriting portable profiles saved on Windows 11.
+- Desktop icons load in the background at startup with fewer repeated reads and writes. LucidDesk reuses valid desktop inventories when panel membership stays the same.
+- Panel fades and search window animations follow the Windows desktop compositor’s frame timing. They fall back to a timer if frame signals are unavailable.
+- Improved how rounded corners and borders appear when panels, menus, Settings, Organize now, and dialogs first open. Fixed exposed dialog corners, jagged edges, and brief stretching during resizing.
+- Restored fades on Windows 10 for menus, Settings, Organize now, and dialogs. Using the portable edition across Windows 10 and Windows 11 preserves appearance settings saved on Windows 11.
 
-### Startup, backups, and automation
+### Installation, startup at sign-in, backups, and automation
 
-- **Clearer sign-in startup switching across editions:** When toggling **Start at sign-in** would take over startup from another installation (installer, ZIP, portable, or MSIX), a confirmation dialog now compares the current and target paths before switching.
-- **Safer backups and restores:** Strengthened file checks across preview, export, and restore—blocking empty or invalid backups with clearer localized messages—and ensured existing desktop icons are not immediately re-classified after restoring a backup.
-- **CLI automation and MSI installer fixes:** Sort-only CLI plans now complete as soon as the panel updates without waiting on Explorer sync, with smoother handling for back-to-back sort previews; fixed MSI installation when the target directory path contains forward slashes.
+- The installer now recognizes running copies of older LucidDesk and LucidPane versions. It requests a normal exit before upgrading and prompts you to close the app manually if needed. Fixed MSI installation paths containing forward slashes.
+- When **Start at sign-in** would take over from another installation, a confirmation dialog compares both paths. This applies across the installer, standard ZIP, portable, and MSIX editions.
+- Backup checks before preview, export, and restore reject empty or damaged files with localized messages. Restoring a backup no longer immediately reclassifies icons already on the desktop.
+- Sort-only CLI plans finish as soon as the panel updates, without waiting for File Explorer to sync. Consecutive sort previews spend less time in the queue and avoid repeated reads.
 
 ## 0.28.9 · 2026-12-02
 
