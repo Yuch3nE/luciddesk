@@ -1,4 +1,4 @@
-use super::super::{check_targets, extract, parse_build};
+use super::super::{OwnedFile, check_targets, extract, parse_build};
 use super::*;
 use std::fs::OpenOptions;
 use std::io::{Seek, Write};
@@ -15,14 +15,16 @@ fn old_build() -> Build {
         architecture: "windows-x64".into(),
         portable: false,
         files: vec![],
+        complete_file_list: false,
     }
 }
 
-fn fixture(relative: &str, handle: File) -> StagedFile {
+fn fixture(relative: &str, handle: File, existed: bool) -> StagedFile {
     StagedFile {
         relative: relative.to_owned(),
         size: handle.metadata().unwrap().len(),
         handle,
+        existed,
     }
 }
 
@@ -33,6 +35,7 @@ fn staged(work: &Path, paths: &[&str]) -> Vec<StagedFile> {
             fixture(
                 relative,
                 protected_file(&work.join("new").join(relative), false).unwrap(),
+                work.parent().unwrap().join(relative).exists(),
             )
         })
         .collect()
@@ -42,7 +45,7 @@ fn staged(work: &Path, paths: &[&str]) -> Vec<StagedFile> {
 fn binary_verification_rejects_modified_truncated_or_extended_copies() {
     let mut source = tempfile::tempfile().unwrap();
     source.write_all(b"abc").unwrap();
-    let source = fixture("updater.exe", source);
+    let source = fixture("updater.exe", source, false);
     for bytes in [b"abd".as_slice(), b"ab", b"abcd"] {
         let mut output = tempfile::tempfile().unwrap();
         output.write_all(bytes).unwrap();
@@ -71,6 +74,7 @@ fn binary_copy_rolls_back_an_incomplete_installation_through_the_held_handle() {
     let unreadable = fixture(
         name,
         OpenOptions::new().write(true).open(&source).unwrap(),
+        true,
     );
     assert!(
         entry
@@ -100,7 +104,7 @@ fn binary_copy_rewinds_source_and_does_not_overwrite_an_intervening_file() {
     let mut source = tempfile::tempfile().unwrap();
     let content: Vec<u8> = (0u8..=250).cycle().take(90_001).collect();
     source.write_all(&content).unwrap();
-    let source = fixture("updater.exe", source);
+    let source = fixture("updater.exe", source, false);
     let mut entry = Applied::new("updater.exe");
     let other = root.path().join("user.exe");
     fs::write(&other, b"user").unwrap();
@@ -227,10 +231,15 @@ fn custom_plugins_are_protected_and_owned_plugins_are_updatable() {
     let root = tempfile::tempdir().unwrap();
     fs::create_dir(root.path().join("plugins")).unwrap();
     fs::write(root.path().join("plugins/custom.dll"), b"user").unwrap();
-    let paths = ["plugins/custom.dll"];
-    assert!(check_targets(root.path(), paths, &old_build()).is_err());
-    let build = parse_build(br#"{"version":"1.0.0","architecture":"windows-x64","portable":false,"files":[{"file":"plugins\\custom.dll"}]}"#).unwrap();
-    assert!(check_targets(root.path(), paths, &build).is_ok());
+    let mut files = [fixture(
+        "plugins/custom.dll",
+        tempfile::tempfile().unwrap(),
+        false,
+    )];
+    assert!(check_targets(root.path(), &mut files, &old_build()).is_err());
+    let build = parse_build(br#"{"version":"1.0.0","architecture":"windows-x64","portable":false,"files":[{"file":"Plugins\\CUSTOM.dll"}]}"#).unwrap();
+    check_targets(root.path(), &mut files, &build).unwrap();
+    assert!(files[0].existed);
 }
 
 #[test]
@@ -247,17 +256,46 @@ fn file_created_after_preflight_is_never_overwritten() {
     let updater = root.path().join(paths[0]);
     fs::write(&updater, b"old updater").unwrap();
     let build = old_build();
-    check_targets(root.path(), paths, &build).unwrap();
+    let mut files = staged(work.path(), &paths);
+    check_targets(root.path(), &mut files, &build).unwrap();
     let user_file = root.path().join(paths[1]);
     fs::write(&user_file, b"user").unwrap();
-
-    let files = staged(work.path(), &paths);
     assert!(matches!(
         replace(root.path(), work.path(), &files, &build),
         Err(ApplyFailure::Restartable(_))
     ));
     assert_eq!(fs::read(&user_file).unwrap(), b"user");
     assert_eq!(fs::read(&updater).unwrap(), b"old updater");
+}
+
+#[test]
+fn top_level_file_created_after_preflight_is_preserved() {
+    let root = tempfile::tempdir().unwrap();
+    let work = tempfile::tempdir_in(root.path()).unwrap();
+    let name = "README.md";
+    fs::create_dir(work.path().join("new")).unwrap();
+    fs::write(work.path().join("new").join(name), b"incoming").unwrap();
+    let mut files = staged(work.path(), &[name]);
+    let mut build = old_build();
+    check_targets(root.path(), &mut files, &build).unwrap();
+    let user = root.path().join(name);
+    fs::write(&user, b"user").unwrap();
+    assert!(matches!(
+        replace(root.path(), work.path(), &files, &build),
+        Err(ApplyFailure::Restartable(_))
+    ));
+    assert_eq!(fs::read(&user).unwrap(), b"user");
+    // A legacy manifest omitted manuals. A complete one must claim them explicitly.
+    check_targets(root.path(), &mut files, &build).unwrap();
+    assert!(files[0].existed);
+    build.complete_file_list = true;
+    assert!(check_targets(root.path(), &mut files, &build).is_err());
+    build.files.push(OwnedFile {
+        file: name.into(),
+        sha256: None,
+    });
+    check_targets(root.path(), &mut files, &build).unwrap();
+    assert!(files[0].existed);
 }
 
 #[test]

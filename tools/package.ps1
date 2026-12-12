@@ -141,6 +141,14 @@ try {
         foreach ($changelog in @('CHANGELOG.md', 'CHANGELOG.en.md')) {
             Copy-Item -LiteralPath (Join-Path $repoRoot $changelog) -Destination (Join-Path $stage $changelog)
         }
+        # Older manifests omitted the top-level guides. Record every shipped
+        # file except the manifest itself, including the portable marker.
+        $tracked = @($files) + @($agentFiles) + @($pluginFiles)
+        $extraFiles = @(Get-ChildItem -LiteralPath $stage -File | Sort-Object Name | ForEach-Object {
+            if ($_.Name -notin $tracked.file) {
+                [ordered]@{ file = $_.Name; sha256 = (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant() }
+            }
+        })
         [ordered]@{
             version = $version; channel = 'release'; revision = $revision; uncommittedChanges = $dirty
             portable = [bool]$isPortable
@@ -149,7 +157,8 @@ try {
             renderingDiagnostics = [bool]$RenderDiagnostics
             builtAt = $builtAt; architecture = 'windows-x64'
             buildEnvironment = $buildEnvironment
-            files = @($files) + @($agentFiles) + @($pluginFiles)
+            completeFileList = $true
+            files = $tracked + $extraFiles
         } | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath (Join-Path $stage 'build.json') -Encoding UTF8
         $null = & (Join-Path $PSScriptRoot 'validation/test-agent-package.ps1') -Directory $stage -NoPlugins:$NoPlugins
         $archive = Join-Path $outRoot "$name.zip"

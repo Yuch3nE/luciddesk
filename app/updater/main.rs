@@ -17,6 +17,7 @@ mod platform;
 mod probe;
 mod release;
 
+use distribution::Distribution;
 use semver::Version;
 use handoff::{Appearance, Stage};
 use luciddesk_diagnostics::{Level, log};
@@ -252,7 +253,7 @@ struct PreparedUpdate {
     payload: PreparedPayload,
     verified_archive: File,
     work: tempfile::TempDir,
-    distribution: distribution::Distribution,
+    distribution: Distribution,
     build: package::Build,
 }
 
@@ -266,9 +267,9 @@ impl PreparedUpdate {
     ) -> Result<Self> {
         check_pending_recovery(root)?;
         let build = package::build(root)?;
-        let distribution = distribution::Distribution::detect(root)
+        let distribution = Distribution::detect(root)
             .ok_or("Use the original installer to update this installation")?;
-        let portable = distribution == distribution::Distribution::Portable;
+        let portable = distribution == Distribution::Portable;
         if build.version != current
             || build.architecture != "windows-x64"
             || build.portable != portable
@@ -277,7 +278,7 @@ impl PreparedUpdate {
         }
 
         let (parent, archive_name) = match distribution {
-            distribution::Distribution::Inno(_) => (env::temp_dir(), "setup.exe"),
+            Distribution::Inno(_) => (env::temp_dir(), "setup.exe"),
             _ => (root.to_path_buf(), "update.zip"),
         };
         distribution::no_links(&parent)?;
@@ -287,27 +288,19 @@ impl PreparedUpdate {
         let archive = work.path().join(archive_name);
         let mut verified_archive = release::fetch(version, distribution.kind(), &archive, canceled,
             |stage| progress.show(stage))?;
-        let payload = match distribution {
-            distribution::Distribution::Inno(scope) => PreparedPayload::Inno {
-                setup: archive,
-                scope,
-            },
-            _ => {
-                progress.show(Stage::Extracting);
-                let files = package::extract(
-                    &mut verified_archive,
-                    &work.path().join("new"),
-                    version,
-                    portable,
-                    canceled,
-                )?;
-                package::check_targets(
-                    root,
-                    files.iter().map(|file| file.relative.as_str()),
-                    &build,
-                )?;
-                PreparedPayload::Zip(files)
-            }
+        let payload = if let Distribution::Inno(scope) = distribution {
+            PreparedPayload::Inno { setup: archive, scope }
+        } else {
+            progress.show(Stage::Extracting);
+            let mut files = package::extract(
+                &mut verified_archive,
+                &work.path().join("new"),
+                version,
+                portable,
+                canceled,
+            )?;
+            package::check_targets(root, &mut files, &build)?;
+            PreparedPayload::Zip(files)
         };
 
         Ok(Self {
@@ -325,7 +318,7 @@ impl PreparedUpdate {
         check_pending_recovery(root)?;
         // Another session may have completed an update while we waited for confirmation.
         if package::build(root)? != self.build
-            || distribution::Distribution::detect(root) != Some(self.distribution)
+            || Distribution::detect(root) != Some(self.distribution)
         {
             return Err(
                 "The installation changed while preparing the update. Check for updates again."
@@ -618,21 +611,16 @@ mod lifecycle_tests {
             .tempdir_in(&root)
             .unwrap();
         let mut archive = fs::File::open(zip).unwrap();
-        let files =
+        let mut files =
             package::extract(&mut archive, &work.path().join("new"), version, portable, &|| false).unwrap();
         let build = package::build(&root).unwrap();
-        package::check_targets(
-            &root,
-            files.iter().map(|file| file.relative.as_str()),
-            &build,
-        )
-        .unwrap();
+        package::check_targets(&root, &mut files, &build).unwrap();
         let work_path = work.path().to_owned();
         let update = PreparedUpdate {
             payload: PreparedPayload::Zip(files),
             verified_archive: archive,
             work,
-            distribution: distribution::Distribution::detect(&root).unwrap(),
+            distribution: Distribution::detect(&root).unwrap(),
             build,
         };
         let gates = update.stop_application(&root, &original).unwrap();

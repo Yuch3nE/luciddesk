@@ -5,6 +5,7 @@ pub use transaction::replace;
 use crate::{Result, distribution::no_links};
 use serde::Deserialize;
 use std::{
+    collections::HashSet,
     fs::{self, File, OpenOptions},
     io::{self, Read, Seek, Write},
     os::windows::fs::{MetadataExt, OpenOptionsExt},
@@ -23,6 +24,8 @@ pub struct Build {
     pub architecture: String,
     pub portable: bool,
     pub files: Vec<OwnedFile>,
+    #[serde(default, rename = "completeFileList")]
+    complete_file_list: bool,
 }
 #[derive(Deserialize, PartialEq, Eq)]
 pub struct OwnedFile {
@@ -45,9 +48,11 @@ fn parse_build(bytes: &[u8]) -> Result<Build> {
 }
 
 pub struct StagedFile {
-    pub relative: String,
+    relative: String,
     size: u64,
     handle: File,
+    // A path missing at preflight may only be created, never backed up and replaced.
+    existed: bool,
 }
 
 impl StagedFile {
@@ -201,6 +206,7 @@ pub fn extract(
             relative: rel.to_owned(),
             size,
             handle: out,
+            existed: false,
         });
     }
     for required in REQUIRED_BINARIES {
@@ -219,25 +225,21 @@ pub fn extract(
     Ok(files)
 }
 
-fn owns_target(rel: &str, build: &Build) -> bool {
-    !rel.contains('/')
-        || build
-            .files
-            .iter()
-            .any(|file| file.file.eq_ignore_ascii_case(rel))
-}
-
-pub fn check_targets<'a>(
-    root: &Path,
-    files: impl IntoIterator<Item = &'a str>,
-    build: &Build,
-) -> Result<()> {
-    for rel in files {
+pub fn check_targets(root: &Path, files: &mut [StagedFile], build: &Build) -> Result<()> {
+    let owned: HashSet<_> = build.files.iter()
+        .map(|file| file.file.to_ascii_lowercase())
+        .collect();
+    for file in files.iter_mut() {
+        let rel = &file.relative;
         let target = root.join(rel);
         no_links(&target)?;
-        if !owns_target(rel, build) && target.try_exists()? {
+        let exists = target.try_exists()?;
+        // Releases before completeFileList omitted the top-level manuals.
+        let legacy = !build.complete_file_list && !rel.contains('/');
+        if exists && !legacy && rel != "build.json" && !owned.contains(&rel.to_ascii_lowercase()) {
             return Err(format!("Existing user file: {}", target.display()).into());
         }
+        file.existed = exists;
     }
     Ok(())
 }
@@ -280,7 +282,7 @@ mod tests {
             }
             zip.finish().unwrap();
             file.rewind().unwrap();
-            let paths = extract(&mut file, &stage, "99.0.1", portable, &|| false).unwrap();
+            let mut paths = extract(&mut file, &stage, "99.0.1", portable, &|| false).unwrap();
             fs::create_dir(root.path().join("data")).unwrap();
             fs::write(root.path().join("data/workspace.db"), b"layout").unwrap();
             let updater = root.path().join("updater.exe");
@@ -288,6 +290,7 @@ mod tests {
             let build = build(&stage).unwrap();
             assert!(fs::write(stage.join("updater.exe"), b"changed").is_err());
             assert!(fs::rename(stage.join("updater.exe"), stage.join("renamed.exe")).is_err());
+            check_targets(root.path(), &mut paths, &build).unwrap();
             replace(root.path(), work.path(), &paths, &build).unwrap();
             drop(paths);
             assert!(

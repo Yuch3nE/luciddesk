@@ -301,7 +301,8 @@ pub fn replace(root: &Path, work: &Path, files: &[StagedFile], build: &Build) ->
             let target = root.join(rel);
             no_links(&target)?;
             let entry = applied.push_mut(Applied::new(rel));
-            if super::owns_target(rel, build)
+            // Only preflight-approved paths may be replaced.
+            if file.existed
                 && let Some(previous) = open_previous(&target, rel)?
             {
                 entry.backup(previous, &backup, "backup")?;
