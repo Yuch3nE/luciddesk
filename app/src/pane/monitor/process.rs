@@ -135,9 +135,11 @@ enum Reply {
     Error(String),
 }
 fn write_json(output: &mut impl Write, value: &impl Serialize) -> Result<(), String> {
-    serde_json::to_writer(&mut *output, value).map_err(|e| e.to_string())?;
+    // ChildStdin is unbuffered. Send the whole line together, including its delimiter.
+    let mut line = serde_json::to_vec(value).map_err(|e| e.to_string())?;
+    line.push(b'\n');
     output
-        .write_all(b"\n")
+        .write_all(&line)
         .and_then(|_| output.flush())
         .map_err(|e| e.to_string())
 }

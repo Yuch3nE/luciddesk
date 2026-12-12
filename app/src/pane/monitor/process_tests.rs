@@ -22,6 +22,39 @@ fn test_config(s: &PaneApp) -> Config {
 }
 
 #[test]
+fn monitor_ipc_writes_and_flushes_one_complete_line() {
+    #[derive(Default)]
+    struct Pipe {
+        writes: Vec<Vec<u8>>,
+        flushes: usize,
+    }
+    impl Write for Pipe {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            self.writes.push(bytes.to_vec());
+            Ok(bytes.len())
+        }
+
+        fn flush(&mut self) -> std::io::Result<()> {
+            self.flushes += 1;
+            Ok(())
+        }
+    }
+
+    let update = Update::Snapping(Snapping {
+        host_pid: 1234,
+        panes: (1..=256).collect(),
+        enabled: true,
+        gap: 5,
+    });
+    let mut pipe = Pipe::default();
+    write_json(&mut pipe, &update).unwrap();
+    assert_eq!(pipe.writes.len(), 1);
+    assert_eq!(pipe.flushes, 1);
+    let expected = format!("{}\n", serde_json::to_string(&update).unwrap());
+    assert_eq!(pipe.writes[0], expected.as_bytes());
+}
+
+#[test]
 fn startup_monitor_intent_matches_existing_plugin_config_defaults() {
     let directory = tempfile::tempdir().unwrap();
     let host_config = directory.path().join("config.toml");
