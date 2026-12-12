@@ -23,7 +23,7 @@ use std::{collections::HashSet, path::{Path, PathBuf}};
 use codec::{
     decode_backdrop, encode_backdrop, encode_panel_text, equivalent_backdrop, workspace_preferences,
 };
-use desktop_items::{insert_desktop_items, load_desktop_items};
+use desktop_items::{DesktopWrite, load_desktop_items, write_desktop_items};
 
 /// Stores workspace state and, for file-backed stores, application preferences.
 pub struct WorkspaceStore {
@@ -418,7 +418,7 @@ impl WorkspaceStore {
     pub fn save_desktop_items(&mut self, items: &[DesktopItem]) -> Result<(), StoreError> {
         let previous = self.raw_change_count();
         let transaction = self.connection.transaction()?;
-        insert_desktop_items(&transaction, items)?;
+        write_desktop_items(&transaction, items, DesktopWrite::Patch)?;
         transaction.commit()?;
         self.notify_change(previous);
         Ok(())
@@ -460,57 +460,11 @@ impl WorkspaceStore {
                 transaction.prepare_cached("INSERT INTO metadata(key,value) VALUES (?1,?2) ON CONFLICT(key) DO UPDATE SET value=excluded.value WHERE metadata.value IS NOT excluded.value")?.execute(params![key,value])?;
             }
         }
-        let live_items: std::collections::HashSet<_> = workspace
-            .desktop_items()
-            .iter()
-            .map(|i| i.identity().persistent_key())
-            .collect();
-        let old_items: Vec<String> = transaction
-            .prepare("SELECT identity_key FROM desktop_items")?
-            .query_map([], |r| r.get(0))?
-            .collect::<Result<_, _>>()?;
-        for key in old_items {
-            if !live_items.contains(&key) {
-                transaction.prepare_cached("DELETE FROM desktop_items WHERE identity_key=?1")?.execute( [key])?;
-            }
-        }
-
-        let defaults = workspace.icon_defaults();
-        for (key, value) in [("pane_icon_only", defaults.icon_only.to_string()), ("pane_icon_size", defaults.size.name().into())] {
-            transaction.execute(
-                "INSERT INTO metadata(key,value) VALUES (?1,?2) ON CONFLICT(key) DO UPDATE SET value=excluded.value WHERE value != excluded.value",
-                params![key, value],
-            )?;
-        }
-        for panel in workspace.panels() {
-            transaction.execute(
-                "INSERT INTO metadata(key,value) VALUES (?1,?2) ON CONFLICT(key) DO UPDATE SET value=excluded.value WHERE value != excluded.value",
-                params![format!("panel_icon_display:{}", panel.id().get()), format!("{}|{}", panel.icon_display().icon_only, panel.icon_display().size.name())],
-            )?;
-            let key = format!("panel_desktop_list:{}", panel.id().get());
-            if panel.supports_tabs() && panel.list_view() {
-                transaction.prepare_cached("INSERT INTO metadata(key,value) VALUES (?1,'1') ON CONFLICT(key) DO UPDATE SET value='1' WHERE value != '1'")?.execute( [&key])?;
-            } else {
-                transaction.prepare_cached("DELETE FROM metadata WHERE key=?1")?.execute( [&key])?;
-            }
-            let key = format!("panel_fixed_grid:{}", panel.id().get());
-            if panel.fixed_grid() {
-                transaction.prepare_cached("INSERT INTO metadata(key,value) VALUES (?1,'1') ON CONFLICT(key) DO UPDATE SET value='1' WHERE value != '1'")?.execute([&key])?;
-            } else {
-                transaction.prepare_cached("DELETE FROM metadata WHERE key=?1")?.execute([&key])?;
-            }
-            let key = format!("panel_free_layout:{}", panel.id().get());
-            if panel.free_layout() {
-                transaction.prepare_cached("INSERT INTO metadata(key,value) VALUES (?1,'1') ON CONFLICT(key) DO UPDATE SET value='1' WHERE value != '1'")?.execute([&key])?;
-            } else {
-                transaction.prepare_cached("DELETE FROM metadata WHERE key=?1")?.execute([&key])?;
-            }
-            insert_panel(&transaction, panel, workspace.appearance())?;
-        }
+        save_panels(&transaction, workspace)?;
         folder_view::absorb(&transaction)?;
         for (id, preferences) in folders { folder_view::save_preferences(&transaction, *id, preferences)?; }
-        insert_desktop_items(&transaction, workspace.desktop_items())?;
-        let live_panels: std::collections::HashSet<_> =
+        write_desktop_items(&transaction, workspace.desktop_items(), DesktopWrite::Snapshot)?;
+        let live_panels: HashSet<_> =
             workspace.panels().iter().map(|p| p.id().get()).collect();
         let old_panels: Vec<u64> = transaction
             .prepare("SELECT id FROM panels")?
@@ -580,6 +534,39 @@ fn initialize_schema(connection: &Connection, check: SchemaCheck) -> Result<(), 
     transaction.execute_batch(folder_view::SCHEMA)?;
     transaction.pragma_update(None, "user_version", schema::VERSION)?;
     transaction.commit()?;
+    Ok(())
+}
+
+fn save_panels(transaction: &Transaction<'_>, workspace: &Workspace) -> Result<(), StoreError> {
+    let mut set = transaction.prepare_cached(
+        "INSERT INTO metadata(key,value) VALUES (?1,?2)
+         ON CONFLICT(key) DO UPDATE SET value=excluded.value WHERE value != excluded.value",
+    )?;
+    let mut clear = transaction.prepare_cached("DELETE FROM metadata WHERE key=?1")?;
+    let defaults = workspace.icon_defaults();
+    set.execute(["pane_icon_only", &defaults.icon_only.to_string()])?;
+    set.execute(["pane_icon_size", defaults.size.name()])?;
+    for panel in workspace.panels() {
+        let id = panel.id();
+        let icons = panel.icon_display();
+        set.execute([
+            format!("panel_icon_display:{id}"),
+            format!("{}|{}", icons.icon_only, icons.size.name()),
+        ])?;
+        for (prefix, enabled) in [
+            ("panel_desktop_list", panel.supports_tabs() && panel.list_view()),
+            ("panel_fixed_grid", panel.fixed_grid()),
+            ("panel_free_layout", panel.free_layout()),
+        ] {
+            let key = format!("{prefix}:{id}");
+            if enabled {
+                set.execute([key.as_str(), "1"])?;
+            } else {
+                clear.execute([key])?;
+            }
+        }
+        insert_panel(transaction, panel, workspace.appearance())?;
+    }
     Ok(())
 }
 

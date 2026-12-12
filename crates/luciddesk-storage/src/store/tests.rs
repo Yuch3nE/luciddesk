@@ -286,6 +286,38 @@ fn saving_released_desktop_items_updates_only_those_rows_and_rolls_back_on_error
 }
 
 #[test]
+fn snapshot_removes_only_obsolete_keys_after_a_patch_and_same_path_replacement() {
+    let mut store = WorkspaceStore::open_in_memory().unwrap();
+    let id = PanelId::new(1);
+    let mut workspace = Workspace::from_panels(vec![Panel::new(id, "Group", RectDip::default())]).unwrap();
+    let file = |name: &str, file_id| DesktopItem::new(ShellIdentity::FileSystem {
+        path: name.into(), volume_id: Some(1), file_id: Some(file_id),
+    }, name);
+    let mut old = file("Editor.lnk", 1);
+    old.set_placement(DesktopPlacement::Pane { pane_id: id, position: GridPosition::new(3, 2) });
+    let retained = file("Keep.txt", 2);
+    workspace.reconcile_desktop_items([old, retained.clone(), file("Deleted.txt", 3)]);
+    store.save_workspace(&workspace).unwrap();
+    let mut renamed = retained;
+    renamed.set_display_name("Keep");
+    store.save_desktop_items(std::slice::from_ref(&renamed)).unwrap();
+    let mut patched = store.load_workspace().unwrap();
+    assert_eq!(patched.desktop_items().len(), 3);
+    patched.reconcile_desktop_items([renamed.clone(), file("Editor.lnk", 4), file("New.txt", 5)]);
+    let before = store.change_count();
+    store.save_workspace(&patched).unwrap();
+    assert_eq!(store.change_count(), before + 4); // Two new keys and two obsolete keys.
+    let saved = store.load_workspace().unwrap();
+    assert_eq!(saved.desktop_items().len(), 3);
+    for item in patched.desktop_items() {
+        assert_eq!(saved.desktop_item(item.identity()), Some(item));
+    }
+    assert_eq!(saved.desktop_item(renamed.identity()), Some(&renamed));
+    store.save_workspace(&patched).unwrap();
+    assert_eq!(store.change_count(), before + 4);
+}
+
+#[test]
 fn missing_shortcuts_are_not_persisted_or_restored_after_reopen() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("workspace.db");

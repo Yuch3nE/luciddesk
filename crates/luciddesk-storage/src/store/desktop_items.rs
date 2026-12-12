@@ -4,7 +4,7 @@ use luciddesk_core::{
     DesktopItem, DesktopPlacement, GridPosition, MonitorId, PanelId, PointDip, ShellIdentity,
 };
 use rusqlite::{Connection, Transaction, params};
-use std::path::PathBuf;
+use std::{collections::HashSet, path::PathBuf};
 
 pub(super) fn load_desktop_items(connection: &Connection) -> Result<Vec<DesktopItem>, StoreError> {
     let mut statement = connection.prepare(
@@ -35,15 +35,33 @@ pub(super) fn load_desktop_items(connection: &Connection) -> Result<Vec<DesktopI
     .collect()
 }
 
-pub(super) fn insert_desktop_items(
+#[derive(Clone, Copy)]
+pub(super) enum DesktopWrite {
+    Patch,
+    Snapshot,
+}
+
+pub(super) fn write_desktop_items(
     transaction: &Transaction<'_>,
     items: &[DesktopItem],
+    mode: DesktopWrite,
 ) -> Result<(), StoreError> {
+    // Only a full snapshot may remove rows. Consume old keys as we upsert so
+    // each incoming identity is formatted once, including for unchanged rows.
+    let mut obsolete: HashSet<String> = match mode {
+        DesktopWrite::Patch => HashSet::new(),
+        DesktopWrite::Snapshot => transaction
+            .prepare_cached("SELECT identity_key FROM desktop_items")?
+            .query_map([], |row| row.get(0))?
+            .collect::<Result<_, _>>()?,
+    };
     let mut statement = transaction.prepare_cached("INSERT INTO desktop_items(
                  identity_key, identity_kind, identity_value, volume_id, file_id, display_name,
                  placement_kind, monitor_id, x, y, pane_id, grid_column, grid_row
              ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13) ON CONFLICT(identity_key) DO UPDATE SET identity_kind=excluded.identity_kind,identity_value=excluded.identity_value,volume_id=excluded.volume_id,file_id=excluded.file_id,display_name=excluded.display_name,placement_kind=excluded.placement_kind,monitor_id=excluded.monitor_id,x=excluded.x,y=excluded.y,pane_id=excluded.pane_id,grid_column=excluded.grid_column,grid_row=excluded.grid_row WHERE (identity_kind,identity_value,volume_id,file_id,display_name,placement_kind,monitor_id,x,y,pane_id,grid_column,grid_row) IS NOT (excluded.identity_kind,excluded.identity_value,excluded.volume_id,excluded.file_id,excluded.display_name,excluded.placement_kind,excluded.monitor_id,excluded.x,excluded.y,excluded.pane_id,excluded.grid_column,excluded.grid_row)")?;
     for item in items {
+        let key = item.identity().persistent_key();
+        obsolete.remove(&key);
         let (identity_kind, identity_value, volume_id, file_id) = match item.identity() {
             ShellIdentity::FileSystem {
                 path,
@@ -84,7 +102,7 @@ pub(super) fn insert_desktop_items(
             };
         statement.execute(
             params![
-                item.identity().persistent_key(),
+                key,
                 identity_kind,
                 identity_value,
                 volume_id,
@@ -99,6 +117,12 @@ pub(super) fn insert_desktop_items(
                 grid_row,
             ],
         )?;
+    }
+    if !obsolete.is_empty() {
+        let mut delete = transaction.prepare_cached("DELETE FROM desktop_items WHERE identity_key=?1")?;
+        for key in obsolete {
+            delete.execute([key])?;
+        }
     }
     Ok(())
 }
