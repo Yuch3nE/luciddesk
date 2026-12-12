@@ -45,35 +45,32 @@ pub(super) fn toggle(w: &mut Workspace, id: PanelId) -> Result<(), String> {
     let enable = !panel.free_layout();
     if !panel.fixed_grid() { fixed_grid::toggle(w, id)?; }
     let g = grid(w, id);
-    let positions: Vec<_> = ordered_desktop_items(w, id)
-        .iter()
-        .map(|i| (i.identity().clone(), point(i, g)))
-        .collect();
     w.panel_mut(id).unwrap().set_free_layout(enable);
     if enable {
-        for (identity, point) in positions {
-            w.desktop_item_mut(&identity)
-                .unwrap()
-                .set_pane_position(Some(point));
+        for item in w.desktop_items_mut() {
+            if matches!(item.placement(), DesktopPlacement::Pane { pane_id, .. } if *pane_id == id) {
+                item.set_pane_position(Some(point(item, g)));
+            }
         }
     } else {
+        let positions: Vec<_> = ordered_desktop_indices(w, id)
+            .map(|index| (index, point(&w.desktop_items()[index], g)))
+            .collect();
         // Round in the unbounded content grid before choosing a stride. The
         // viewport must not clamp icons in horizontally scrolled content.
         let columns = positions.iter().map(|(_, p)| (p.x / g.cell_width).round() as usize + 1)
             .max().unwrap_or(1).max(fixed_grid::visible_columns(w, id));
         let mut used = std::collections::HashSet::new();
-        for (identity, p) in positions {
+        for (index, p) in positions {
             let mut slot = (p.y / g.cell_height).round() as usize * columns
                 + (p.x / g.cell_width).round() as usize;
             while !used.insert(slot) {
                 slot += 1;
             }
-            w.desktop_item_mut(&identity)
-                .unwrap()
-                .set_placement(DesktopPlacement::Pane {
-                    pane_id: id,
-                    position: fixed_grid::position(slot, columns),
-                });
+            w.desktop_items_mut()[index].set_placement(DesktopPlacement::Pane {
+                pane_id: id,
+                position: fixed_grid::position(slot, columns),
+            });
         }
     }
     Ok(())
@@ -90,25 +87,28 @@ pub(super) fn move_items(
 ) -> Result<(), String> {
     let g = grid(w, source);
     let columns = fixed_grid::columns(w, source);
-    let positions: Vec<_> = ordered_desktop_items(w, source)
-        .iter()
+    let fixed = w.panel(source).is_some_and(Panel::fixed_grid);
+    let selected: std::collections::HashSet<_> = keys.iter().map(String::as_str).collect();
+    let mut origin = None;
+    let positions: Vec<_> = ordered_desktop_indices(w, source)
         .enumerate()
-        .filter(|(_, i)| keys.contains(&i.identity().persistent_key()))
-        .map(|(index, i)| {
-            let p = if w.panel(source).is_some_and(Panel::fixed_grid) {
-                point(i, g)
+        .filter_map(|(slot, index)| {
+            let item = &w.desktop_items()[index];
+            let key = item.identity().persistent_key();
+            if !selected.contains(key.as_str()) { return None; }
+            let p = if fixed {
+                point(item, g)
             } else {
                 PointDip::new(
-                    (index % columns) as f32 * g.cell_width,
-                    (index / columns) as f32 * g.cell_height,
+                    (slot % columns) as f32 * g.cell_width,
+                    (slot / columns) as f32 * g.cell_height,
                 )
             };
-            (i.identity().clone(), p)
+            if key == anchor { origin = Some(p); }
+            Some((index, p))
         })
         .collect();
-    let Some((_, origin)) = positions.iter().find(|(i, _)| i.persistent_key() == anchor) else {
-        return Err("dragged item is no longer available".into());
-    };
+    let origin = origin.ok_or("dragged item is no longer available")?;
     let min_x = positions
         .iter()
         .map(|(_, p)| p.x)
@@ -121,9 +121,9 @@ pub(super) fn move_items(
     let target_grid = grid(w, target);
     let dx = (destination.x - origin.x).max(-min_x);
     let dy = (destination.y - origin.y).max(-min_y);
-    for (identity, p) in positions {
+    for (index, p) in positions {
         let p = PointDip::new(p.x + dx, p.y + dy);
-        let item = w.desktop_item_mut(&identity).unwrap();
+        let item = &mut w.desktop_items_mut()[index];
         item.set_placement(DesktopPlacement::Pane {
             pane_id: target,
             position: GridPosition::new((p.x / target_grid.cell_width) as u32, (p.y / target_grid.cell_height) as u32),
@@ -158,6 +158,19 @@ mod tests {
         toggle(&mut s.workspace, id).unwrap();
         s
     }
+    #[test]
+    fn stale_drag_anchor_or_missing_destination_leaves_the_whole_selection_in_place() {
+        let mut s = fixture();
+        let id = PanelId::new(1);
+        let keys: Vec<_> = ordered_desktop_items(&s.workspace, id).iter()
+            .map(|item| item.identity().persistent_key()).collect();
+        let before = s.workspace.desktop_items().to_vec();
+        for (target, anchor) in [(id, "no-longer-present"), (PanelId::new(999), keys[1].as_str())] {
+            assert!(move_items(&mut s.workspace, id, target, &keys, anchor, PointDip::new(95.0, 45.0)).is_err());
+            assert_eq!(s.workspace.desktop_items(), before);
+        }
+    }
+
     #[test]
     fn cross_panel_drag_uses_destination_icon_grid() {
         let mut s = fixture();

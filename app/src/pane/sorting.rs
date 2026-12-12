@@ -3,6 +3,7 @@ use super::*;
 use luciddesk_api::FolderColumn;
 use std::collections::HashSet;
 
+#[cfg(test)]
 pub(super) fn apply(workspace: &mut Workspace, id: PanelId, descending: bool) -> Result<bool, String> {
     apply_with_folders(workspace, id, descending, None)
 }
@@ -37,29 +38,34 @@ pub(super) fn apply_order(
         .filter_map(|(index, item)| match item.placement() {
             DesktopPlacement::Pane { pane_id, position } if *pane_id == id => {
                 let key = item.identity().persistent_key();
-                let folder = folders.is_some_and(|set| set.contains(&key));
                 Some(Entry {
                     index,
-                    folder,
-                    name: item.display_name().encode_utf16().chain(Some(0)).collect(),
+                    folder: folders.is_some_and(|set| set.contains(&key)),
+                    name: if ranks.is_some() { Vec::new() } else {
+                        item.display_name().encode_utf16().chain(Some(0)).collect()
+                    },
                     key,
                     position: (position.row, position.column),
                 })
             }
             _ => None,
         }).collect();
-    entries.sort_unstable_by(|a, b| {
-        if let Some(ranks) = ranks { return ranks[&a.key].cmp(&ranks[&b.key]); }
-        let cmp = b.folder.cmp(&a.folder)
-            .then_with(|| unsafe { windows_sys::Win32::UI::Shell::StrCmpLogicalW(a.name.as_ptr(), b.name.as_ptr()) }.cmp(&0))
-            .then_with(|| a.name.cmp(&b.name)).then_with(|| a.key.cmp(&b.key));
-        if descending { cmp.reverse() } else { cmp }
-    });
+    if let Some(ranks) = ranks {
+        entries.sort_by_cached_key(|entry| ranks[&entry.key]);
+    } else {
+        entries.sort_unstable_by(|a, b| {
+            let cmp = b.folder.cmp(&a.folder)
+                .then_with(|| unsafe { windows_sys::Win32::UI::Shell::StrCmpLogicalW(a.name.as_ptr(), b.name.as_ptr()) }.cmp(&0))
+                .then_with(|| a.name.cmp(&b.name))
+                .then_with(|| a.key.cmp(&b.key));
+            if descending { cmp.reverse() } else { cmp }
+        });
+    }
     // Compact grids are unchanged when already ordered by existing positions (identity breaks ties).
     // Fixed and free grids are only no-ops when every item already sits on its compact sorted slot.
     let fixed = panel.fixed_grid();
     let columns = fixed_grid::visible_columns(workspace, id);
-    let free = workspace.panel(id).is_some_and(Panel::free_layout);
+    let free = panel.free_layout();
     let metrics = free_layout::grid(workspace, id);
     if (!fixed || entries.iter().enumerate().all(|(at, e)| {
         let p = fixed_grid::position(at, columns);

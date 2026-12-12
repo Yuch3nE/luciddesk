@@ -41,54 +41,69 @@ pub(super) fn toggle(w: &mut Workspace, id: PanelId) -> Result<(), String> {
     if !panel.supports_tabs() { return Err("only desktop panels support fixed positions".into()); }
     let enabled = !panel.fixed_grid();
     let columns = visible_columns(w, id);
-    let keys: Vec<_> = ordered_desktop_items(w, id).into_iter().map(|i| i.identity().clone()).collect();
-    for (index, identity) in keys.iter().enumerate() {
-        w.desktop_item_mut(identity).unwrap().set_placement(DesktopPlacement::Pane {
-            pane_id: id, position: if enabled { position(index, columns) } else { GridPosition::new(index as u32, 0) },
+    for (slot, index) in ordered_desktop_indices(w, id).enumerate() {
+        w.desktop_items_mut()[index].set_placement(DesktopPlacement::Pane {
+            pane_id: id, position: if enabled { position(slot, columns) } else { GridPosition::new(slot as u32, 0) },
         });
     }
-    w.panel_mut(id).unwrap().set_free_layout(false);
-    w.panel_mut(id).unwrap().set_fixed_grid(enabled);
+    let panel = w.panel_mut(id).unwrap();
+    panel.set_free_layout(false);
+    panel.set_fixed_grid(enabled);
     Ok(())
 }
 
 /// Fill empty cells without compacting other icons. Dropping one existing icon
 /// on another swaps the two; a multi-item drop fills available cells from there.
 pub(super) fn place(w: &mut Workspace, id: PanelId, keys: &[String], start: GridPosition) {
+    if keys.is_empty() { return; }
     let columns = columns(w, id).max(start.column as usize + 1);
-    let mut occupied: HashSet<_> = w.desktop_items().iter().filter_map(|item| match item.placement() {
-        DesktopPlacement::Pane { pane_id, position } if *pane_id == id && !keys.contains(&item.identity().persistent_key()) => Some((position.column, position.row)),
-        _ => None,
-    }).collect();
     let free = w.panel(id).is_some_and(Panel::free_layout);
-    let g = free_layout::grid(w, id);
-    if free {
-        for item in ordered_desktop_items(w, id).into_iter().filter(|i| !keys.contains(&i.identity().persistent_key())) {
-            let p = free_layout::point(item, g);
-            for row in (p.y / g.cell_height).floor() as u32..((p.y + layout::icon_row_height(g, [item.display_name()].into_iter())) / g.cell_height).ceil() as u32 {
-                for col in (p.x / g.cell_width).floor() as u32..((p.x + g.cell_width) / g.cell_width).ceil() as u32 { occupied.insert((col, row)); }
+    let grid = free_layout::grid(w, id);
+    let mut selected: HashMap<_, Option<usize>> = keys.iter().map(|key| (key.as_str(), None)).collect();
+    let mut occupied = HashSet::new();
+    let mut swap = None;
+    for (index, item) in w.desktop_items().iter().enumerate() {
+        if let Some(at) = selected.get_mut(item.identity().persistent_key().as_str()) {
+            at.get_or_insert(index);
+            continue;
+        }
+        let DesktopPlacement::Pane { pane_id, position } = item.placement() else { continue };
+        if *pane_id != id { continue; }
+        occupied.insert((position.column, position.row));
+        if free {
+            let p = free_layout::point(item, grid);
+            let height = layout::icon_row_height(grid, [item.display_name()].into_iter());
+            let rows = (p.y / grid.cell_height).floor() as u32..((p.y + height) / grid.cell_height).ceil() as u32;
+            let cols = (p.x / grid.cell_width).floor() as u32..((p.x + grid.cell_width) / grid.cell_width).ceil() as u32;
+            for row in rows {
+                occupied.extend(cols.clone().map(|col| (col, row)));
             }
+        } else if *position == start {
+            swap.get_or_insert(index);
         }
     }
-    if !free && keys.len() == 1 {
-        let old = w.desktop_items().iter().find(|i| i.identity().persistent_key() == keys[0]).and_then(|i| match i.placement() {
-            DesktopPlacement::Pane { pane_id, position } if *pane_id == id => Some(*position), _ => None,
-        });
-        if let Some(old) = old {
-            if let Some(other) = w.desktop_items_mut().iter_mut().find(|i| matches!(i.placement(), DesktopPlacement::Pane { pane_id, position } if *pane_id == id && *position == start) && i.identity().persistent_key() != keys[0]) {
-                other.set_placement(DesktopPlacement::Pane { pane_id: id, position: old });
-                occupied.remove(&(start.column, start.row));
-                occupied.insert((old.column, old.row));
-            }
-        }
+
+    let items = w.desktop_items_mut();
+    if let [key] = keys
+        && let Some(other) = swap
+        && let Some(index) = selected[key.as_str()]
+        && let DesktopPlacement::Pane { pane_id, position: old } = *items[index].placement()
+        && pane_id == id
+    {
+        items[other].set_placement(DesktopPlacement::Pane { pane_id: id, position: old });
+        occupied.remove(&(start.column, start.row));
+        occupied.insert((old.column, old.row));
     }
+
     let mut slot = start.row as usize * columns + start.column as usize;
     for key in keys {
         let mut cell = position(slot, columns);
-        while occupied.contains(&(cell.column, cell.row)) { slot += 1; cell = position(slot, columns); }
-        if let Some(item) = w.desktop_items_mut().iter_mut().find(|i| i.identity().persistent_key() == *key) {
-            item.set_placement(DesktopPlacement::Pane { pane_id: id, position: cell });
-            if free { item.set_pane_position(Some(luciddesk_core::PointDip::new(cell.column as f32 * g.cell_width, cell.row as f32 * g.cell_height))); }
+        while occupied.contains(&(cell.column, cell.row)) {
+            slot += 1;
+            cell = position(slot, columns);
+        }
+        if let Some(index) = selected[key.as_str()] {
+            set_position(&mut items[index], id, cell, free, grid);
             occupied.insert((cell.column, cell.row));
         }
         slot += 1;
@@ -163,6 +178,20 @@ mod tests {
         assert_eq!(cell(&s.workspace, &keys[0]), GridPosition::new(0, 3));
         assert_eq!(cell(&s.workspace, &keys[1]), a);
         assert_eq!(cell(&s.workspace, &identity.persistent_key()), b);
+    }
+    #[test]
+    fn multi_drop_follows_selection_order_and_skips_occupied_cells() {
+        let mut s = fixture();
+        let id = PanelId::new(1);
+        let keys: Vec<_> = ordered_desktop_items(&s.workspace, id).iter()
+            .map(|item| item.identity().persistent_key()).collect();
+        let first = cell(&s.workspace, &keys[0]);
+        let middle = cell(&s.workspace, &keys[1]);
+        let last = cell(&s.workspace, &keys[2]);
+        place(&mut s.workspace, id, &[keys[2].clone(), keys[0].clone()], first);
+        assert_eq!(cell(&s.workspace, &keys[2]), first);
+        assert_eq!(cell(&s.workspace, &keys[1]), middle);
+        assert_eq!(cell(&s.workspace, &keys[0]), last);
     }
     #[test]
     fn disabling_fixed_mode_compacts_and_folder_panels_reject_it() {

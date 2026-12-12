@@ -364,25 +364,32 @@ fn desktop_items_for(state: &PaneApp, id: PanelId, current: Option<&[Item]>) -> 
 }
 
 fn ordered_desktop_items(workspace: &Workspace, id: PanelId) -> Vec<&luciddesk_core::DesktopItem> {
-    let mut items: Vec<_> = workspace
-        .desktop_items()
+    ordered_desktop_indices(workspace, id)
+        .map(|index| &workspace.desktop_items()[index])
+        .collect()
+}
+
+/// Placement edits leave the item slice in place, so callers can reuse these indices.
+fn ordered_desktop_indices(workspace: &Workspace, id: PanelId) -> impl Iterator<Item = usize> + use<> {
+    let desktop = workspace.desktop_items();
+    let mut items: Vec<_> = desktop
         .iter()
-        .filter_map(|item| {
-            if let DesktopPlacement::Pane { pane_id, position } = item.placement() {
-                (*pane_id == id).then_some(((position.row, position.column), item))
-            } else {
-                None
+        .enumerate()
+        .filter_map(|(index, item)| match item.placement() {
+            DesktopPlacement::Pane { pane_id, position } if *pane_id == id => {
+                Some(((position.row, position.column), index))
             }
+            _ => None,
         })
         .collect();
     items.sort_by(|(a, left), (b, right)| {
         a.cmp(b).then_with(|| {
-            left.identity()
+            desktop[*left].identity()
                 .persistent_key()
-                .cmp(&right.identity().persistent_key())
+                .cmp(&desktop[*right].identity().persistent_key())
         })
     });
-    items.into_iter().map(|(_, item)| item).collect()
+    items.into_iter().map(|(_, index)| index)
 }
 
 fn create_model(state: &PaneApp, id: PanelId) -> Result<GroupModel, String> {
