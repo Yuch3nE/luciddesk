@@ -101,6 +101,8 @@
 2. 打开 **设置 → Everything 搜索**。运行状态显示 Everything 正在运行后，开启 **启用搜索面板**。刚启动 Everything 时，可以点击 **刷新** 立即检查。
 3. 输入文件名或查询条件，双击（或按 `Enter`）打开结果；按 `Ctrl + Enter` 打开文件所在位置，按 `Ctrl + Shift + C` 复制完整路径。
 
+多个 Everything 实例同时运行时，优先选择支持 IPC3 的实例，同协议下优先默认实例。设置页可查看版本、协议和实例名。Everything 1.5 支持结果变化通知时，搜索面板会自动刷新。使用 Everything 1.4.1 或兼容的 IPC2 通道时，可按 `F5` 刷新。
+
 支持 Everything 查询语法，例如 `ext:pdf` 筛选 PDF、`folder:` 查找文件夹。若无结果，请确认 Everything 正在运行且已启用 IPC，再按 `F5` 重试。
 
 ## 文件预览

@@ -3,17 +3,20 @@ mod ipc2;
 mod ipc3;
 
 use std::{
-    cell::Cell,
     io,
     os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle},
     path::PathBuf,
     ptr,
     sync::Arc,
+    time::{Duration, Instant},
 };
 use windows_sys::Win32::{
     Foundation::{HANDLE, HWND, LPARAM},
     System::Threading::{CreateEventW, SetEvent, WaitForSingleObject},
-    UI::WindowsAndMessaging::{EnumWindows, FindWindowW, GetClassNameW, GetWindowThreadProcessId},
+    UI::WindowsAndMessaging::{
+        EnumWindows, FindWindowW, GetClassNameW, GetWindowThreadProcessId, SMTO_ABORTIFHUNG,
+        SMTO_ERRORONEXIT, SendMessageTimeoutW,
+    },
 };
 
 pub(super) const PAGE_SIZE: u32 = 200;
@@ -64,6 +67,7 @@ impl Cancellation {
     }
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
 struct Instance {
     window: HWND,
     name: String,
@@ -99,84 +103,304 @@ fn from_window(window: HWND) -> Option<Instance> {
     Some(Instance { window, name, pid })
 }
 
-fn instance() -> Option<Instance> {
-    // Prefer the unnamed instance when Everything 1.4 and 1.5 run side by side.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Protocol {
+    Ipc2,
+    Ipc3,
+}
+
+#[derive(Clone)]
+struct Route {
+    instance: Instance,
+    protocol: Protocol,
+    detected: Instant,
+}
+
+impl Instance {
+    fn current(&self) -> bool {
+        from_window(self.window).as_ref() == Some(self)
+    }
+
+    // Everything IPC2 version messages are also supported by 1.5. Only
+    // the background settings probe makes these time-bounded calls.
+    fn version(&self) -> Option<String> {
+        let mut parts = [0usize; 4];
+        for (command, part) in parts.iter_mut().enumerate() {
+            let ok = unsafe {
+                SendMessageTimeoutW(
+                    self.window,
+                    0x0400,
+                    command,
+                    0,
+                    SMTO_ABORTIFHUNG | SMTO_ERRORONEXIT,
+                    120,
+                    part,
+                )
+            };
+            if ok == 0 || (command == 0 && *part == 0) {
+                return None;
+            }
+        }
+        let [major, minor, revision, build] = parts;
+        Some(format!("{major}.{minor}.{revision}.{build}"))
+    }
+}
+
+fn instances() -> Vec<Instance> {
+    unsafe extern "system" fn collect(window: HWND, data: LPARAM) -> i32 {
+        if let Some(instance) = from_window(window) {
+            unsafe { &mut *(data as *mut Vec<Instance>) }.push(instance);
+        }
+        1
+    }
+    let mut found: Vec<Instance> = Vec::new();
+    unsafe {
+        EnumWindows(Some(collect), (&raw mut found) as LPARAM);
+    }
+    found
+}
+
+pub(super) fn running() -> bool {
     let default = unsafe {
         FindWindowW(
             windows_sys::w!("EVERYTHING_TASKBAR_NOTIFICATION"),
             ptr::null(),
         )
     };
-    if let Some(instance) = from_window(default) {
-        return Some(instance);
-    }
-
-    unsafe extern "system" fn find_named(window: HWND, data: LPARAM) -> i32 {
-        if let Some(instance) = from_window(window) {
-            unsafe { &*(data as *const Cell<Option<Instance>>) }.set(Some(instance));
-            return 0;
-        }
-        1
-    }
-
-    let found = Cell::new(None);
-    unsafe {
-        EnumWindows(Some(find_named), (&raw const found) as LPARAM);
-    }
-    found.into_inner()
+    !default.is_null() || !instances().is_empty()
 }
 
-pub(super) fn running() -> bool {
-    instance().is_some()
+fn discover(cancel: &Cancellation) -> Result<(Route, Option<ipc3::Client>), String> {
+    choose_instance(instances(), cancel, ipc3::Client::connect)
+}
+
+fn choose_instance<T>(
+    mut candidates: Vec<Instance>,
+    cancel: &Cancellation,
+    connect: impl Fn(&Instance, &Cancellation) -> io::Result<Option<T>>,
+) -> Result<(Route, Option<T>), String> {
+    // Prefer IPC3. Within a protocol prefer the default, then a stable name.
+    candidates.sort_by(|a, b| a.name.cmp(&b.name).then(a.pid.cmp(&b.pid)));
+    let mut legacy = None;
+    let mut failure = None;
+    for instance in candidates {
+        match connect(&instance, cancel) {
+            Ok(Some(pipe)) => {
+                return Ok((
+                    Route {
+                        instance,
+                        protocol: Protocol::Ipc3,
+                        detected: Instant::now(),
+                    },
+                    Some(pipe),
+                ));
+            }
+            Ok(None) => {
+                legacy.get_or_insert(instance);
+            }
+            Err(error) if cancel.is_cancelled() => return Err(pipe_error(error)),
+            Err(error) => {
+                failure.get_or_insert(error);
+            }
+        }
+    }
+    if let Some(instance) = legacy {
+        return Ok((
+            Route {
+                instance,
+                protocol: Protocol::Ipc2,
+                detected: Instant::now(),
+            },
+            None,
+        ));
+    }
+    Err(failure
+        .map(pipe_error)
+        .unwrap_or_else(|| crate::i18n::text("ui-start-everything-enable-ipc-then-refresh").into()))
+}
+
+// A weak reference lets settings report the actual route without retaining
+// the panel, the cancellation event or an idle connection after the query ends.
+struct Active {
+    hwnd: isize,
+    pid: u32,
+    protocol: Protocol,
+    lifetime: std::sync::Weak<OwnedHandle>,
+}
+static ACTIVE: std::sync::Mutex<Option<Active>> = std::sync::Mutex::new(None);
+
+fn active_route() -> Option<(Instance, Protocol)> {
+    let guard = ACTIVE.lock().ok()?;
+    let active = guard.as_ref()?;
+    let cancel = Cancellation(active.lifetime.upgrade()?);
+    let instance = from_window(active.hwnd as HWND)?;
+    (instance.pid == active.pid && !cancel.is_cancelled()).then_some((instance, active.protocol))
+}
+
+pub(super) fn connection_status() -> Option<String> {
+    let (instance, protocol) = active_route().or_else(|| {
+        let (route, _) = discover(&Cancellation::new().ok()?).ok()?;
+        Some((route.instance, route.protocol))
+    })?;
+    let mut parts = Vec::new();
+    if let Some(version) = instance.version() {
+        parts.push(version);
+    }
+    parts.push(
+        match protocol {
+            Protocol::Ipc2 => "IPC2",
+            Protocol::Ipc3 => "IPC3",
+        }
+        .into(),
+    );
+    if !instance.name.is_empty() {
+        parts.push(instance.name);
+    }
+    Some(parts.join(" · "))
+}
+
+pub(super) struct Monitor(ipc3::Client);
+
+impl Monitor {
+    pub(super) fn changed(self, cancel: &Cancellation) -> bool {
+        match self.0.wait_for_change(cancel) {
+            Ok(changed) => changed,
+            Err(error) => matches!(
+                error.kind(),
+                io::ErrorKind::BrokenPipe
+                    | io::ErrorKind::UnexpectedEof
+                    | io::ErrorKind::NotConnected
+            ),
+        }
+    }
+}
+
+pub(super) enum Query {
+    Results(Page, Option<Monitor>),
+    Reload,
 }
 
 #[derive(Default)]
 pub(super) struct Client {
     legacy: Option<ipc2::Client>,
+    route: Option<Route>,
 }
 
 impl Client {
+    fn connect(
+        &mut self,
+        offset: u32,
+        cancel: &Cancellation,
+    ) -> Result<Option<(Route, Option<ipc3::Client>)>, String> {
+        // Only a fresh search can change providers. Recheck cached capabilities
+        // periodically so a newly started IPC3 instance can take priority.
+        if let Some(route) = &self.route
+            && (offset != 0 || route.detected.elapsed() < Duration::from_secs(10))
+            && route.instance.current()
+        {
+            if route.protocol == Protocol::Ipc2 {
+                return Ok(Some((route.clone(), None)));
+            }
+            match ipc3::Client::connect(&route.instance, cancel) {
+                Ok(Some(pipe)) => return Ok(Some((route.clone(), Some(pipe)))),
+                Err(error) if cancel.is_cancelled() => return Err(pipe_error(error)),
+                _ => {}
+            }
+        }
+        if offset != 0 {
+            // The pending refresh will rediscover the server, never append
+            // a page from a newly selected instance.
+            return Ok(None);
+        }
+        // Allow a previously connected application a short restart window.
+        // Cold starts fail immediately. Input and shutdown interrupt the wait.
+        let reconnect = self
+            .route
+            .take()
+            .is_some_and(|route| !route.instance.current());
+        if reconnect {
+            for delay in [250, 500, 1000, 2000] {
+                if running() {
+                    break;
+                }
+                if unsafe { WaitForSingleObject(cancel.handle(), delay) }
+                    != windows_sys::Win32::Foundation::WAIT_TIMEOUT
+                {
+                    return Err(pipe_error(io::ErrorKind::Interrupted.into()));
+                }
+            }
+        }
+        discover(cancel).map(Some)
+    }
+
     pub(super) fn query(
         &mut self,
         search: &str,
         offset: u32,
         limit: u32,
         cancel: &Cancellation,
-    ) -> Result<Page, String> {
+    ) -> Result<Query, String> {
         if search.encode_utf16().take(MAX_QUERY_UNITS + 1).count() > MAX_QUERY_UNITS
             || search.contains('\0')
         {
             return Err(crate::i18n::text("ui-search-query-is-too-long-or-invalid").into());
         }
-        let instance = instance()
-            .ok_or_else(|| crate::i18n::text("ui-start-everything-enable-ipc-then-refresh"))?;
-        self.query_instance(&instance, search, offset, limit, cancel)
+        let Some((route, pipe)) = self.connect(offset, cancel)? else {
+            return Ok(Query::Reload);
+        };
+        let result = self.query_instance(route, pipe, search, offset, limit, cancel);
+        if result.is_err() && !cancel.is_cancelled() {
+            if offset != 0 && self.route.as_ref().is_some_and(|r| !r.instance.current()) {
+                return Ok(Query::Reload);
+            }
+            self.route = None;
+        }
+        result
     }
 
     fn query_instance(
         &mut self,
-        instance: &Instance,
+        mut route: Route,
+        pipe: Option<ipc3::Client>,
         search: &str,
         offset: u32,
         limit: u32,
         cancel: &Cancellation,
-    ) -> Result<Page, String> {
-        // IPC3 availability is the capability check. Older 1.5 builds can
-        // still expose a compatible IPC2 window, just like Everything 1.4.
-        if let Some(pipe) = ipc3::Client::connect(instance, cancel).map_err(pipe_error)?
+    ) -> Result<Query, String> {
+        let results = if let Some(pipe) = pipe
             && let Some(page) = pipe
                 .query(search, offset, limit, cancel)
                 .map_err(pipe_error)?
         {
-            return Ok(page);
+            self.legacy = None;
+            Query::Results(page, Some(Monitor(pipe)))
+        } else {
+            if route.protocol == Protocol::Ipc3 && offset > 0 {
+                return Ok(Query::Reload);
+            }
+            route.protocol = Protocol::Ipc2;
+            if self.legacy.is_none() {
+                self.legacy = Some(ipc2::Client::new()?);
+            }
+            let page = self.legacy.as_mut().unwrap().query(
+                route.instance.window,
+                search,
+                offset,
+                limit,
+                cancel,
+            )?;
+            Query::Results(page, None)
+        };
+        if let Ok(mut active) = ACTIVE.lock() {
+            *active = Some(Active {
+                hwnd: route.instance.window as isize,
+                pid: route.instance.pid,
+                protocol: route.protocol,
+                lifetime: Arc::downgrade(&cancel.0),
+            });
         }
-        if self.legacy.is_none() {
-            self.legacy = Some(ipc2::Client::new()?);
-        }
-        self.legacy
-            .as_mut()
-            .unwrap()
-            .query(instance.window, search, offset, limit, cancel)
+        self.route = Some(route);
+        Ok(results)
     }
 }
 
@@ -194,6 +418,79 @@ fn timeout_message() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ipc3_precedes_the_default_legacy_instance_and_ties_prefer_default() {
+        let cancel = Cancellation::new().unwrap();
+        let candidates = || {
+            ["work", "", "1.5a"]
+                .into_iter()
+                .map(|name| Instance {
+                    name: name.into(),
+                    window: ptr::null_mut(),
+                    pid: 42,
+                })
+                .collect()
+        };
+        for (ipc3, expected, protocol) in [
+            (vec!["1.5a", "work"], "1.5a", Protocol::Ipc3),
+            (vec!["work", ""], "", Protocol::Ipc3),
+            (vec![], "", Protocol::Ipc2),
+        ] {
+            let (route, _) = choose_instance(candidates(), &cancel, |instance, _| {
+                Ok(ipc3.contains(&instance.name.as_str()).then_some(()))
+            })
+            .unwrap();
+            assert_eq!(route.instance.name, expected);
+            assert_eq!(route.protocol, protocol);
+        }
+    }
+
+    #[test]
+    fn lost_instance_never_appends_a_page_from_another_process() {
+        let mut client = Client {
+            route: Some(Route {
+                instance: Instance {
+                    window: ptr::null_mut(),
+                    name: String::new(),
+                    pid: 42,
+                },
+                protocol: Protocol::Ipc2,
+                detected: Instant::now(),
+            }),
+            ..Default::default()
+        };
+        let cancel = Cancellation::new().unwrap();
+        assert!(matches!(
+            client.query("x", 199, PAGE_SIZE + 1, &cancel),
+            Ok(Query::Reload)
+        ));
+        assert!(!client.route.unwrap().instance.current());
+    }
+
+    #[test]
+    #[ignore = "Requires a live Everything IPC2 or compatible 1.5 window"]
+    fn live_legacy_window_queries() {
+        let cancel = Cancellation::new().unwrap();
+        let (mut route, _) = discover(&cancel).unwrap();
+        route.protocol = Protocol::Ipc2;
+        let mut client = Client {
+            route: Some(route),
+            ..Default::default()
+        };
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .unwrap();
+        let search = format!("file: path:\"{}\" Cargo.toml", root.display());
+        let Query::Results(first, None) = client.query(&search, 0, 2, &cancel).unwrap() else {
+            panic!("expected IPC2")
+        };
+        let Query::Results(next, None) = client.query(&search, 1, 2, &cancel).unwrap() else {
+            panic!("expected IPC2 continuation")
+        };
+        assert_eq!(first.entries[1], next.entries[0]);
+        assert!(connection_status().unwrap().contains("IPC2"));
+    }
 
     #[test]
     fn identifies_default_and_named_instances() {
@@ -230,7 +527,7 @@ mod tests {
                 .collect();
             from_window(unsafe { FindWindowW(class.as_ptr(), ptr::null()) }).unwrap()
         } else {
-            instance().unwrap()
+            discover(&Cancellation::new().unwrap()).unwrap().0.instance
         };
         let cancel = Cancellation::new().unwrap();
         let has_ipc3 = ipc3::Client::connect(&instance, &cancel).unwrap().is_some();
@@ -239,9 +536,27 @@ mod tests {
         }
         let mut client = Client::default();
         let mut query = |text, offset| {
-            client
-                .query_instance(&instance, text, offset, 1, &cancel)
+            let pipe = ipc3::Client::connect(&instance, &cancel).unwrap();
+            let protocol = if pipe.is_some() {
+                Protocol::Ipc3
+            } else {
+                Protocol::Ipc2
+            };
+            let route = Route {
+                instance: instance.clone(),
+                protocol,
+                detected: Instant::now(),
+            };
+            let Query::Results(page, monitor) = client
+                .query_instance(route, pipe, text, offset, 1, &cancel)
                 .unwrap()
+            else {
+                panic!("unexpected instance change")
+            };
+            if std::env::var_os("LUCIDDESK_EVERYTHING_TEST_IPC").is_some() {
+                assert_eq!(has_ipc3, monitor.is_some());
+            }
+            page
         };
         let files = format!("file: path:\"{}\" Cargo.toml", root.display());
         let first = query(&files, 0);

@@ -202,14 +202,18 @@ struct Request {
     limit: u32,
     cancel: everything::Cancellation,
 }
+enum Response {
+    Page(u64, Result<Page, String>),
+    Refresh(u64, everything::Cancellation),
+}
+
 fn run_queries(
     requests: mpsc::Receiver<Request>,
-    responses: mpsc::SyncSender<(u64, Result<Page, String>)>,
+    responses: mpsc::SyncSender<Response>,
     ready: super::wake::Wake,
-    mut query: impl FnMut(&Request) -> Result<Page, String>,
+    mut query: impl FnMut(&Request) -> Result<everything::Query, String>,
 ) {
     let _exit = ready.on_drop();
-    let responses = responses;
     while let Ok(mut request) = requests.recv() {
         for next in requests.try_iter() {
             request = next;
@@ -221,17 +225,39 @@ fn run_queries(
         if request.cancel.is_cancelled() {
             continue;
         }
-        if responses.send((request.generation, result)).is_err() {
+        let (result, monitor) = match result {
+            Ok(everything::Query::Results(page, monitor)) => (Ok(page), monitor),
+            Ok(everything::Query::Reload) => {
+                if responses.send(Response::Refresh(request.generation, request.cancel)).is_err() {
+                    break;
+                }
+                ready.notify();
+                continue;
+            }
+            Err(error) => (Err(error), None),
+        };
+        if responses.send(Response::Page(request.generation, result)).is_err() {
             break;
         }
         ready.notify();
+        // The UI cancels this wait before enqueueing any newer request,
+        // including a continuation of the same generation.
+        if let Some(monitor) = monitor
+            && monitor.changed(&request.cancel)
+            && !request.cancel.is_cancelled()
+        {
+            if responses.send(Response::Refresh(request.generation, request.cancel)).is_err() {
+                break;
+            }
+            ready.notify();
+        }
     }
 }
 
 struct Search {
     wake: super::wake::Wake,
     sender: mpsc::Sender<Request>,
-    receiver: mpsc::Receiver<(u64, Result<Page, String>)>,
+    receiver: mpsc::Receiver<Response>,
     active_query: Option<everything::Cancellation>,
     generation: u64,
     query: String,
@@ -327,6 +353,7 @@ impl Search {
         }
     }
     fn request(&mut self, offset: u32) {
+        self.cancel_query();
         let cancel = match everything::Cancellation::new() {
             Ok(cancel) => cancel,
             Err(error) => {
@@ -399,7 +426,6 @@ impl Search {
         if generation != self.generation || self.query.is_empty() {
             return false;
         }
-        self.active_query = None;
         self.busy = false;
         match result {
             Ok(page) => {
@@ -456,7 +482,13 @@ impl Search {
         }
         loop {
             match self.receiver.try_recv() {
-                Ok((generation, result)) => changed |= self.accept(generation, result),
+                Ok(Response::Page(generation, result)) => changed |= self.accept(generation, result),
+                Ok(Response::Refresh(generation, cancel)) => {
+                    if generation == self.generation && !cancel.is_cancelled() && !self.query.is_empty() {
+                        self.change(self.query.clone());
+                        changed = true;
+                    }
+                }
                 Err(mpsc::TryRecvError::Empty) => break,
                 Err(mpsc::TryRecvError::Disconnected) => {
                     if self.busy {

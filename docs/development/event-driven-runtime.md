@@ -68,9 +68,11 @@
 
 ## Everything 搜索
 
-搜索优先连接默认实例。Everything 1.4.1 使用 IPC2 窗口消息。每个搜索工作线程复用一个回复窗口，并用不同的回复 ID 区分查询。取消或超时时，通过同一窗口提交空结果查询，尽力替换在途请求。回复回调只复制当前请求的有界消息，路径解析在回调返回后执行。[Everything IPC2 取消约定](https://www.voidtools.com/forum/viewtopic.php?t=14938) · [WM_COPYDATA](https://learn.microsoft.com/en-us/windows/win32/dataxchg/wm-copydata)
+搜索工作线程优先选择可用的 IPC3 实例，同协议下优先默认实例，再按实例名排序。新查询最多复用 10 秒内探测到的协议，翻页则固定使用原实例。每次复用前核对窗口、进程 ID 和实例名。原实例消失后从首屏重新查询，已连接过的程序退出时最多等待 3.75 秒让它重启，等待可取消。设置页的后台探测优先显示活动查询使用的版本、协议及实例名。
 
-Everything 1.5 优先使用 IPC3 命名管道。按实例先尝试带 Windows 会话 ID 的名称，再尝试旧名称，并确认管道与选定窗口属于同一进程。缺少可用的 IPC3 端点，或服务明确表示不支持查询命令时，使用兼容的 IPC2 窗口。IPC3 的读取和写入有超时且可取消，单次查询结束即关闭连接。[Everything SDK3](https://www.voidtools.com/forum/viewtopic.php?t=15853) · [SDK3 源码](https://github.com/voidtools/everything_sdk3/tree/4b4393519f79249e781cf40d1306d20519330c58)
+Everything 1.4.1 使用 IPC2 窗口消息。每个搜索工作线程复用一个回复窗口，并用不同的回复 ID 区分查询。取消或超时时，通过同一窗口提交空结果查询，尽力替换在途请求。回复回调只复制当前请求的有界消息，路径解析在回调返回后执行。[Everything IPC2 取消约定](https://www.voidtools.com/forum/viewtopic.php?t=14938) · [WM_COPYDATA](https://learn.microsoft.com/en-us/windows/win32/dataxchg/wm-copydata)
+
+Everything 1.5 优先使用 IPC3 命名管道。按实例先尝试带 Windows 会话 ID 的名称，再尝试旧名称，并确认管道与选定窗口属于同一进程。缺少可用的 IPC3 端点，或服务明确表示不支持查询命令时，使用兼容的 IPC2 窗口。IPC3 查询读写有超时且可取消。结果交给 UI 后，工作线程在同一管道上等待结果变化，收到通知后复用 250 毫秒输入延迟合并变化。改词、翻页、清空及关闭窗口都会取消等待，旧通知不能覆盖新请求。不支持通知时可按 F5 刷新。[Everything SDK3](https://www.voidtools.com/forum/viewtopic.php?t=15853) · [SDK3 源码](https://github.com/voidtools/everything_sdk3/tree/4b4393519f79249e781cf40d1306d20519330c58)
 
 查询工作线程合并待处理请求，仅执行最新的有效请求。改词、清空和关闭窗口都会取消在途查询。完成结果通道容量为 1，接收端销毁会解除阻塞发送。普通分页每次最多追加 200 条，额外读取上一页末行校验边界。刷新通过一次请求重建结果前缀，最多返回 400 条，保留该范围内的选择并将滚动位置限制在已加载范围内。更后的条目按需分页。
 

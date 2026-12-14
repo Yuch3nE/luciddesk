@@ -27,7 +27,7 @@ fn worker_exit_after_delivering_page_preserves_successful_results() {
     let (sender, receiver) = mpsc::channel();
     state.receiver = receiver;
     sender
-        .send((
+        .send(Response::Page(
             state.generation,
             Ok(Page {
                 offset: 0,
@@ -813,7 +813,7 @@ fn refresh_uses_one_bounded_request_and_restores_selection_in_that_range() {
     assert_eq!(state.entries.len(), 1600);
     assert_eq!(state.scroll, old_scroll);
     assert!(state.selected().is_empty());
-    responses.send((state.generation, Ok(Page { total: 2000, offset: 0, entries: refreshed }))).unwrap();
+    responses.send(Response::Page(state.generation, Ok(Page { total: 2000, offset: 0, entries: refreshed }))).unwrap();
     assert!(state.tick());
     assert!(!state.replacing && !state.busy);
     assert_eq!(state.selection, (250..=260).collect());
@@ -952,7 +952,7 @@ fn stalled_ui_bounds_completed_pages_and_closing_releases_the_worker() {
     let worker = std::thread::spawn(move || {
         run_queries(requests, responses, Default::default(), |request| {
             started.send(request.query.clone()).unwrap();
-            Ok(Page {
+            Ok(everything::Query::Results(Page {
                 total: 200,
                 offset: request.offset,
                 entries: (0..200)
@@ -961,7 +961,7 @@ fn stalled_ui_bounds_completed_pages_and_closing_releases_the_worker() {
                         folder: false,
                     })
                     .collect(),
-            })
+            }, None))
         })
     });
     send.send(Request {
@@ -1073,4 +1073,68 @@ fn shifted_boundary_or_stalled_page_reloads_once_before_enabling_actions() {
         assert_eq!(state.entries, result_page(0, 3, 1..4).entries);
         assert!(state.selection.is_empty() && requests.try_recv().is_err());
     }
+}
+
+#[test]
+fn late_change_notification_cannot_cancel_pagination_or_replace_new_input() {
+    let mut state = populated_search();
+    state.due = None;
+    let (events, receiver) = mpsc::channel();
+    state.receiver = receiver;
+    let (sender, requests) = mpsc::channel();
+    state.sender = sender;
+    let previous = everything::Cancellation::new().unwrap();
+    state.active_query = Some(previous.clone());
+    let generation = state.generation;
+    state.request(30);
+    assert!(previous.is_cancelled());
+    let current = requests.recv().unwrap();
+    events.send(Response::Refresh(generation, previous)).unwrap();
+    assert!(!state.tick());
+    assert!(!current.cancel.is_cancelled());
+    events.send(Response::Refresh(generation, current.cancel.clone())).unwrap();
+    assert!(state.tick());
+    assert!(state.busy && state.replacing && state.due.is_some());
+    assert!(current.cancel.is_cancelled());
+    state.change(String::new());
+    events.send(Response::Refresh(generation, current.cancel)).unwrap();
+    assert!(!state.tick());
+    assert!(state.due.is_none() && state.entries.is_empty());
+}
+
+#[test]
+#[ignore = "Requires Everything IPC3 and an indexed repository directory"]
+fn live_ipc3_change_notifications() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+    let dir = tempfile::Builder::new().prefix("luciddesk-watch-").tempdir_in(root).unwrap();
+    let path = dir.path().join("first.txt");
+    let renamed = dir.path().join("second.txt");
+    let mut search = Search::new();
+    search.change(format!("file: path:\"{}\"", dir.path().display()));
+    let wait = |search: &mut Search, expected: Option<&std::path::Path>| {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        loop {
+            search.tick();
+            assert!(!search.failed, "{:?}", search.status);
+            if !search.busy && search.entries.len() == usize::from(expected.is_some())
+                && search.entries.first().map(|e| e.path.as_path()) == expected {
+                return;
+            }
+            assert!(Instant::now() < deadline, "expected {expected:?}, got {:?}", search.entries);
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    };
+    wait(&mut search, None);
+    let details = everything::connection_status().unwrap();
+    assert!(details.contains("IPC3"), "{details}");
+    eprintln!("Watching via {details}");
+    std::fs::write(&path, b"fixture").unwrap();
+    wait(&mut search, Some(&path));
+    std::fs::rename(&path, &renamed).unwrap();
+    wait(&mut search, Some(&renamed));
+    std::fs::remove_file(&renamed).unwrap();
+    wait(&mut search, None);
+    let monitor = search.active_query.clone().unwrap();
+    search.change(String::new());
+    assert!(monitor.is_cancelled());
 }

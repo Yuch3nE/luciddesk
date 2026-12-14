@@ -28,6 +28,7 @@ use windows_sys::Win32::{
 };
 
 const SEARCH: u32 = 7;
+const WAIT_FOR_RESULT_CHANGE: u32 = 24;
 const MORE_DATA: u32 = 100;
 const OK: u32 = 200;
 const CANCELLED: u32 = 401;
@@ -81,17 +82,46 @@ impl Client {
     }
 
     pub(super) fn query(
-        self,
+        &self,
         search: &str,
         offset: u32,
         limit: u32,
         cancel: &Cancellation,
     ) -> io::Result<Option<Page>> {
-        let deadline = Instant::now() + SEARCH_TIMEOUT;
         let request = encode_search(search, offset, limit);
-        let mut pending = request.as_slice();
+        self.exchange(
+            &request,
+            MAX_RESPONSE,
+            Some(Instant::now() + SEARCH_TIMEOUT),
+            cancel,
+        )?
+        .map(|body| parse(&body, offset, limit))
+        .transpose()
+    }
+
+    // SDK3 waits on the connection that issued SEARCH. The pending read is
+    // cancelled by the next input, page request or window teardown.
+    pub(super) fn wait_for_change(&self, cancel: &Cancellation) -> io::Result<bool> {
+        let mut request = [0; 8];
+        request[..4].copy_from_slice(&WAIT_FOR_RESULT_CHANGE.to_le_bytes());
+        let Some(body) = self.exchange(&request, 4, None, cancel)? else {
+            return Ok(false); // older server, manual refresh remains available
+        };
+        let bytes = body.try_into().map_err(|_| invalid_data())?;
+        Ok(u32::from_le_bytes(bytes) != 0)
+    }
+
+    fn exchange(
+        &self,
+        request: &[u8],
+        max: usize,
+        deadline: Option<Instant>,
+        cancel: &Cancellation,
+    ) -> io::Result<Option<Vec<u8>>> {
+        let mut pending = request;
+        let write_deadline = deadline.or_else(|| Some(Instant::now() + SEARCH_TIMEOUT));
         while !pending.is_empty() {
-            let count = self.transfer(deadline, cancel, |pipe, ov| unsafe {
+            let count = self.transfer(write_deadline, cancel, |pipe, ov| unsafe {
                 WriteFile(
                     pipe,
                     pending.as_ptr(),
@@ -118,17 +148,15 @@ impl Client {
                 INVALID_COMMAND if body.is_empty() => return Ok(None),
                 _ => return Err(io::Error::other(format!("Everything IPC3 response {code}"))),
             }
-            if size > MAX_RESPONSE - body.len() || (code == MORE_DATA && size == 0) {
+            if size > max - body.len() || (code == MORE_DATA && size == 0) {
                 return Err(invalid_data());
             }
             let start = body.len();
             body.resize(start + size, 0);
-            self.read_exact(&mut body[start..], deadline, cancel)?;
+            let body_deadline = deadline.or_else(|| Some(Instant::now() + SEARCH_TIMEOUT));
+            self.read_exact(&mut body[start..], body_deadline, cancel)?;
             if code == OK {
-                // Always close the connection. Everything uses its lifetime
-                // for result monitoring and to cancel an unfinished search.
-                drop(self);
-                return parse(&body, offset, limit).map(Some);
+                return Ok(Some(body));
             }
         }
     }
@@ -136,7 +164,7 @@ impl Client {
     fn read_exact(
         &self,
         mut bytes: &mut [u8],
-        deadline: Instant,
+        deadline: Option<Instant>,
         cancel: &Cancellation,
     ) -> io::Result<()> {
         while !bytes.is_empty() {
@@ -154,17 +182,23 @@ impl Client {
 
     fn transfer(
         &self,
-        deadline: Instant,
+        deadline: Option<Instant>,
         cancel: &Cancellation,
         start: impl FnOnce(HANDLE, *mut OVERLAPPED) -> i32,
     ) -> io::Result<usize> {
         if cancel.is_cancelled() {
             return Err(ErrorKind::Interrupted.into());
         }
-        let wait = deadline.saturating_duration_since(Instant::now());
-        if wait.is_zero() {
-            return Err(ErrorKind::TimedOut.into());
-        }
+        let timeout = match deadline {
+            None => u32::MAX,
+            Some(deadline) => {
+                let wait = deadline.saturating_duration_since(Instant::now());
+                if wait.is_zero() {
+                    return Err(ErrorKind::TimedOut.into());
+                }
+                wait.as_millis().max(1) as u32
+            }
+        };
         let pipe = self.pipe.as_raw_handle();
         let event = self.event.as_raw_handle();
         if unsafe { ResetEvent(event) } == 0 {
@@ -182,9 +216,7 @@ impl Client {
                 return Err(error);
             }
             let handles = [event, cancel.handle()];
-            let waited = unsafe {
-                WaitForMultipleObjects(2, handles.as_ptr(), 0, wait.as_millis().max(1) as u32)
-            };
+            let waited = unsafe { WaitForMultipleObjects(2, handles.as_ptr(), 0, timeout) };
             if waited != WAIT_OBJECT_0 {
                 let error = match waited {
                     WAIT_TIMEOUT => ErrorKind::TimedOut.into(),
@@ -546,6 +578,7 @@ mod tests {
             client.query("test", 0, 1, &cancel).unwrap_err().kind(),
             ErrorKind::Interrupted
         );
+        drop(client);
         canceller.join().unwrap();
         receiver.join().unwrap();
     }

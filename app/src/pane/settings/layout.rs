@@ -877,7 +877,11 @@ fn scene_with_mica(
                 Some(false) => "ui-start-everything-enable-ipc-then-refresh",
                 None => "ui-checking-program-status",
             };
-            form.stacked_actions(crate::i18n::text("ui-status"), crate::i18n::text(status), vec![
+            let mut status = crate::i18n::text(status).to_owned();
+            if let Some(details) = everything_settings::connection_details().filter(|s| !s.is_empty()) {
+                status = format!("{status} · {details}");
+            }
+            form.stacked_actions(crate::i18n::text("ui-status"), &status, vec![
                 (crate::i18n::text("ui-refresh"), Action::RefreshProgramStatus),
             ]);
         });

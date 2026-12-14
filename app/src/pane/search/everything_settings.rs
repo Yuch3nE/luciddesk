@@ -1,9 +1,16 @@
-use super::{everything, super::{availability::Probe, wake::Wake}};
+use super::{
+    super::{availability::Probe, wake::Wake},
+    everything,
+};
 use luciddesk_storage::WorkspaceStore;
 use std::{cell::RefCell, time::Duration};
 
 pub(in crate::pane) fn configured_enabled(store: &WorkspaceStore) -> Result<bool, String> {
-    Ok(store.preference("search_enabled").map_err(|e| e.to_string())?.as_deref() == Some("1"))
+    Ok(store
+        .preference("search_enabled")
+        .map_err(|e| e.to_string())?
+        .as_deref()
+        == Some("1"))
 }
 
 pub(in crate::pane) fn set_enabled(store: &WorkspaceStore, enabled: bool) -> Result<(), String> {
@@ -21,11 +28,15 @@ pub(in crate::pane) fn running() -> bool {
 }
 
 thread_local! {
-    static AVAILABILITY: RefCell<Probe<(), bool>> = RefCell::default();
+    static AVAILABILITY: RefCell<Probe<(), Option<String>>> = RefCell::default();
 }
 
 pub(in crate::pane) fn cached_availability() -> Option<bool> {
-    AVAILABILITY.with_borrow(|probe| probe.result(&()).copied())
+    AVAILABILITY.with_borrow(|probe| probe.result(&()).map(Option::is_some))
+}
+
+pub(in crate::pane) fn connection_details() -> Option<String> {
+    AVAILABILITY.with_borrow(|probe| probe.result(&()).cloned().flatten())
 }
 
 pub(in crate::pane) fn refresh_availability() {
@@ -43,15 +54,19 @@ pub(in crate::pane) fn poll_availability(wake: &Wake) -> (bool, Option<Duration>
     AVAILABILITY.with_borrow_mut(|probe| {
         let changed = probe.poll((), INTERVAL, wake, move |_| {
             #[cfg(test)]
-            if let Some(running) = override_running { return running; }
-            everything::running()
+            if let Some(running) = override_running {
+                return running.then(String::new);
+            }
+            everything::connection_status()
         });
         (changed, probe.next_poll_in(INTERVAL))
     })
 }
 
 #[cfg(test)]
-pub(in crate::pane) use test_availability::{everything_available_for_test, everything_running_for_test};
+pub(in crate::pane) use test_availability::{
+    everything_available_for_test, everything_running_for_test,
+};
 
 #[cfg(test)]
 mod test_availability {
