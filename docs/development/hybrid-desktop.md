@@ -31,7 +31,7 @@
 | 注入与握手 | UI：`FilterSession::connect → wait_for_attach`；Explorer：Hook 安装 Subclass | 验证窗口、PID、线程及旧 DLL 释放状态。握手泵送 UI 消息并检查视图是否替换；这一步不持有应用状态借用。 |
 | 首次发布 | UI：`reconcile_inventory → sync → submit_hidden` | 安装会话后提交完整名单。初始化失败时先从应用取出会话、释放借用，再销毁会话，避免 DETACH 回调重入被借用的应用。 |
 | 请求与确认 | UI：`transmit/send`；Explorer：`WM_COPYDATA → pending → work_message → apply_request → ACK` | 接收只复制请求，实际 Shell 操作排队执行。单个会话只有一个 ACK 槽；发送及同步等待全程持有请求保护，回调中的嵌套请求在分配序号、创建更新令牌或发送前被拒绝。异步提交返回后由 `pending_hidden` 接续保护，直到 `poll_hidden` 消费确认。 |
-| 选择与预览 | UI：焦点 `post_action → PaneItemFocus → clear_selection`；预览 `activate_with → PAUSE → Peek → RESUME` | 焦点同步必须先返回 Explorer 的同步通知；代次校验丢弃旧任务。普通 ACK 等待只服务 sent messages，不分派排队应用动作。预览在排队动作实际执行时检查会话的菜单/预览占用；占用中直接跳过，不发送 PAUSE/RESUME，也不释放他人的占用。暂停与恢复期间仍可能接收同步窗口回调。 |
+| 选择与预览 | UI：焦点 `post_action → PaneItemFocus → clear_selection`；虚拟桌面项目的 Peek 预览 `activate_with → PAUSE → Peek → RESUME` | 焦点同步必须先返回 Explorer 的同步通知；代次校验丢弃旧任务。普通 ACK 等待只服务 sent messages，不分派排队应用动作。预览在排队动作实际执行时检查会话的菜单/预览占用；占用中直接跳过，不发送 PAUSE/RESUME，也不释放他人的占用。暂停与恢复期间仍可能接收同步窗口回调。 |
 | 文件菜单与重命名 | UI：`BeginItemMenu → shell_menu::show_many`；Explorer 桌面 STA → 独立菜单 STA | 菜单请求等待会泵送 UI 消息，调用前释放应用、模型和事件借用，单独持有 Hook。菜单准备失败也取消；桌面 STA 等菜单线程时只服务同步回调。重命名先保存实际文件操作结果，再同步身份与完整名单，最后释放带序号的更新令牌。 |
 | OLE 拖放 | Explorer → `drag_drop::target::Drop → hybrid::register_drop` | 完成拖动辅助对象和描述清理后才排队成员变化；Drop 返回前不等待 Explorer 的过滤工作。拖出和文件夹复制也在释放借用后执行 Shell 操作。 |
 | 审计、断开与恢复 | 后台 STA：`DesktopAudit`；UI：`hybrid::tick → runtime::maintain/suspend/reconnect` | 后台结果通过通道回传，带成员身份版本校验。异常会话取出后在借用外销毁；正常退出及初始化回滚遵守同一规则。Explorer 恢复验证完成前保留组件引用；菜单线程退出及 DLL 释放由独立生命周期机制处理，不在桌面 STA 上 join。 |
@@ -46,7 +46,7 @@
 
 这是基于生产代码和真实消息分派规则识别的可达路径，尚未实机捕获菜单准备 ACK 被嵌套请求覆盖的历史故障时序。`in_flight` 在客户端拒绝第二次提交。若移除它，Explorer 正忙时可能拒绝请求；若外层菜单 ACK 已写入、客户端尚未消费，嵌套 PAUSE/RESUME 被接受并完成后可能覆盖共享 ACK，令外层等待到超时。Explorer 的 PAUSE 分支也没有拒绝 `menu_prepared` 状态，不能假设服务端菜单互斥会兜底。不能将这些条件性后果描述为每次快速右键加预览都会发生。
 
-应用层在 `with_desktop_preview` 检查并取得会话占用。检查位于 `activate_with` 的排队动作内。实际提交暂停后，即使暂停或打开预览失败，也会尝试恢复同一会话。恢复失败会将该会话标为失效、清除其占用并唤醒现有重连流程。QuickLook 和文件夹的按路径预览继续走原路径。
+桌面预览先检查会话是否正被菜单占用。普通文件和目录通过 [Peek 的路径参数](https://github.com/microsoft/PowerToys/blob/main/src/modules/peek/Peek.UI/PeekXAML/App.xaml.cs) 预览，跳过 Explorer 选中和前台切换。只有没有文件系统路径的桌面 Shell 项目使用 `with_desktop_preview` 再次检查并取得会话占用。检查位于 `activate_with` 的排队动作内。实际提交暂停后，即使暂停或打开预览失败，也会尝试恢复同一会话。恢复失败会将该会话标为失效、清除其占用并唤醒现有重连流程。QuickLook 和文件夹的按路径预览继续走原路径。
 
 实机回归脚本 `tools/validation/test-preview-menu.py` 使用独立数据目录中两个各有一个文本文件的桌面分组；先配置 Peek 和 Space 快捷键，并确认默认网格的首个图标可点击。参数为 `--pid <测试进程> --cli <CLI路径> --data-dir <隔离目录> --panes <分组A名称> <分组B名称> --fixtures <文件A名称> <文件B名称> --report <报告路径>`。脚本真实点击打开 Explorer 菜单，通过窗口键盘消息进入 `Event::Peek → post_action`，检查两组的排队预览未改变 ACK、未打开 Peek、未释放菜单占用；随后关闭菜单，逐组验证 Peek 正常打开并恢复同步。菜单宿主会缓存，结束判定使用会话状态，不能仅检查宿主可见性。
 

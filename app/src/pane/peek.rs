@@ -1,5 +1,6 @@
 //! Preview desktop items through a running PowerToys Peek or QuickLook service.
 mod process_mode;
+pub(super) mod worker;
 mod quicklook;
 
 use super::{app_discovery, availability::Probe, keyboard::{self, Modifiers}, wake::Wake};
@@ -10,7 +11,7 @@ use std::{
     os::windows::io::{AsRawHandle, OwnedHandle},
     path::PathBuf,
     rc::Rc,
-    sync::mpsc,
+    sync::atomic::Ordering,
     time::Duration,
 };
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::*;
@@ -104,14 +105,21 @@ pub(super) fn load(store: &WorkspaceStore) -> Result<(), String> {
         .map_err(|e| e.to_string())?
         .and_then(|raw| decode(&raw))
         .unwrap_or_default();
-    SETTINGS.with(|s| *s.borrow_mut() = value);
+    apply(value);
     Ok(())
+}
+
+fn apply(value: Settings) {
+    let previous = SETTINGS.with_borrow_mut(|s| std::mem::replace(s, value));
+    if !value.enabled || previous.provider != value.provider {
+        worker::cancel();
+    }
 }
 pub(super) fn save(store: &WorkspaceStore, value: Settings) -> Result<(), String> {
     store
         .save_preference("peek", &encode(&value))
         .map_err(|e| e.to_string())?;
-    SETTINGS.with(|s| *s.borrow_mut() = value);
+    apply(value);
     Ok(())
 }
 pub(super) fn modifier_bits(m: &Modifiers) -> u8 {
@@ -323,10 +331,15 @@ pub(super) fn open_desktop(
     if !value.enabled {
         return Ok(());
     }
-    if value.provider == Provider::QuickLook {
+    if super::hybrid::desktop_preview_busy(&state.borrow()) {
+        return Ok(());
+    }
+    if value.provider == Provider::QuickLook || identity.file_system_path().is_some() {
         return open_path(owner, identity);
     }
 
+    // Only virtual Shell items need Explorer selection and foreground handoff.
+    worker::cancel();
     require_peek()?;
     super::hybrid::with_desktop_preview(state, || {
         luciddesk_shell::peek_desktop_item_with_check(
@@ -354,19 +367,9 @@ fn peek_error_message(error: luciddesk_shell::PeekError) -> String {
     }
 }
 
-struct PreviewRequest {
-    owner: isize,
-    timer: usize,
-    result: mpsc::Receiver<Result<(), String>>,
-}
-
-thread_local! {
-    static PREVIEW: RefCell<Option<PreviewRequest>> = const { RefCell::new(None) };
-}
-
 pub(super) fn open_path(owner: isize, identity: &ShellIdentity) -> Result<(), String> {
     let value = settings();
-    if !value.enabled || PREVIEW.with_borrow(Option::is_some) {
+    if !value.enabled {
         return Ok(());
     }
     let path = match value.provider {
@@ -374,10 +377,11 @@ pub(super) fn open_path(owner: isize, identity: &ShellIdentity) -> Result<(), St
         Provider::Peek => identity.file_system_path()
             .ok_or(crate::i18n::text("ui-this-item-has-no-file-path"))?.to_path_buf(),
     };
-    start_path_preview(owner, move || match value.provider {
-        Provider::QuickLook => quicklook::preview(&path),
+    worker::start(owner, move |cancelled| match value.provider {
+        Provider::QuickLook => quicklook::preview(&path, cancelled),
         Provider::Peek => {
             let executable = require_peek()?;
+            if cancelled.load(Ordering::Acquire) { return Ok(()); }
             std::process::Command::new(executable)
                 .arg(path)
                 .spawn()
@@ -385,49 +389,6 @@ pub(super) fn open_path(owner: isize, identity: &ShellIdentity) -> Result<(), St
                 .map_err(|error| error.to_string())
         }
     })
-}
-
-fn start_path_preview(
-    owner: isize,
-    work: impl FnOnce() -> Result<(), String> + Send + 'static,
-) -> Result<(), String> {
-    use windows_sys::Win32::{Foundation::HWND, UI::WindowsAndMessaging::*};
-
-    unsafe extern "system" fn complete(_: HWND, _: u32, timer: usize, _: u32) {
-        let finished = PREVIEW.with(|slot| {
-            let mut slot = slot.borrow_mut();
-            let request = slot.as_ref().filter(|request| request.timer == timer)?;
-            let result = match request.result.try_recv() {
-                Ok(result) => result,
-                Err(mpsc::TryRecvError::Empty) => return None,
-                Err(mpsc::TryRecvError::Disconnected) => Err(crate::i18n::text("ui-preview-canceled").into()),
-            };
-            Some((slot.take().unwrap().owner, result))
-        });
-        if let Some((owner, result)) = finished {
-            unsafe { KillTimer(std::ptr::null_mut(), timer); }
-            if let Err(error) = result
-                && unsafe { IsWindow(owner as HWND) } != 0
-            {
-                super::window::error_for(owner as HWND, &error);
-            }
-        }
-    }
-
-    let (sender, result) = mpsc::channel();
-    let timer = unsafe { SetTimer(std::ptr::null_mut(), 0, 25, Some(complete)) };
-    if timer == 0 {
-        return Err(std::io::Error::last_os_error().to_string());
-    }
-    let worker = std::thread::Builder::new().name("file-preview".into()).spawn(move || {
-        let _ = sender.send(work());
-    });
-    if let Err(error) = worker {
-        unsafe { KillTimer(std::ptr::null_mut(), timer); }
-        return Err(error.to_string());
-    }
-    PREVIEW.with_borrow_mut(|slot| *slot = Some(PreviewRequest { owner, timer, result }));
-    Ok(())
 }
 
 #[cfg(test)]
@@ -480,7 +441,7 @@ mod tests {
         let item = ShellIdentity::Namespace {
             parsing_name: "::{645FF040-5081-101B-9F08-00AA002F954E}".into(),
         };
-        let result = quicklook::preview(std::path::Path::new(item.activation_name()));
+        let result = quicklook::preview(std::path::Path::new(item.activation_name()), &Default::default());
         save(&store, Default::default()).unwrap();
         result.unwrap();
     }
@@ -522,7 +483,7 @@ mod tests {
     fn live_quicklook_path_preview() {
         let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../README.md");
         assert_eq!(quicklook::availability(), Availability::Ready);
-        quicklook::preview(&path.canonicalize().unwrap()).unwrap();
+        quicklook::preview(&path.canonicalize().unwrap(), &Default::default()).unwrap();
     }
     #[test]
     fn preferences_round_trip_and_shortcut_conflicts() {

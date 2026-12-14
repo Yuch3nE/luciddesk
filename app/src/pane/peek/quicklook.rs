@@ -3,7 +3,7 @@ use std::{
     io,
     os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle},
     path::Path,
-    sync::OnceLock,
+    sync::{OnceLock, atomic::{AtomicBool, Ordering}},
     time::{Duration, Instant},
 };
 use windows_sys::Win32::{
@@ -203,6 +203,7 @@ fn write_message(
     Ok(())
 }
 
+#[cfg(test)]
 fn deliver(pipe: &str, arguments: &[u8], deadline: Instant) -> io::Result<Delivery> {
     deliver_checked(pipe, arguments, deadline, verify_pipe_session)
 }
@@ -252,12 +253,19 @@ fn toggle_arguments(path: &Path) -> Result<String, String> {
     Ok(format!("|{path}|\n"))
 }
 
-pub(super) fn preview(path: &Path) -> Result<(), String> {
+pub(super) fn preview(path: &Path, cancelled: &AtomicBool) -> Result<(), String> {
     let pipe = pipe_name()?;
     let arguments = toggle_arguments(path)?;
     send_preview(running, |deadline| {
+        if cancelled.load(Ordering::Acquire) { return Err(crate::i18n::text("ui-preview-canceled").into()); }
         let write_deadline = deadline.min(Instant::now() + WRITE_TIMEOUT);
-        deliver(pipe, arguments.as_bytes(), write_deadline).map_err(|error| {
+        deliver_checked(pipe, arguments.as_bytes(), write_deadline, |stream| {
+            verify_pipe_session(stream)?;
+            if cancelled.load(Ordering::Acquire) {
+                return Err(io::ErrorKind::Interrupted.into());
+            }
+            Ok(())
+        }).map_err(|error| {
             if error.kind() == io::ErrorKind::TimedOut {
                 crate::i18n::text("ui-quicklook-preview-write-timed-out").into()
             } else {
@@ -399,24 +407,7 @@ mod tests {
 
     #[test]
     fn stalled_pipe_times_out_and_the_next_preview_can_send() {
-        use std::{io::Read, ptr::null_mut, sync::mpsc};
-        use windows_sys::Win32::UI::WindowsAndMessaging::{
-            DispatchMessageW, MSG, PM_REMOVE, PeekMessageW, WM_TIMER,
-        };
-
-        fn await_preview_completion() {
-            let deadline = Instant::now() + Duration::from_secs(4);
-            let mut message = MSG::default();
-            while super::super::PREVIEW.with_borrow(Option::is_some) {
-                assert!(Instant::now() < deadline, "preview slot was not released");
-                unsafe {
-                    if PeekMessageW(&mut message, null_mut(), WM_TIMER, WM_TIMER, PM_REMOVE) != 0 {
-                        DispatchMessageW(&message);
-                    }
-                }
-                std::thread::sleep(Duration::from_millis(5));
-            }
-        }
+        use std::{io::Read, sync::mpsc};
 
         let name = format!(
             r"\\.\pipe\LucidDesk.QuickLook.Stalled.{}",
@@ -426,7 +417,7 @@ mod tests {
         let stalled_server = create_server(&name);
         let (sender, receiver) = mpsc::channel();
         let target = name.clone();
-        super::super::start_path_preview(0, move || {
+        super::super::worker::start(0, move |_| {
             let deadline = Instant::now() + Duration::from_millis(100);
             let outcome = deliver(&target, &vec![b'x'; 1024 * 1024], deadline);
             let failure = outcome.err();
@@ -434,16 +425,14 @@ mod tests {
             failure.map_or(Ok(()), |error| Err(error.to_string()))
         })
         .unwrap();
-        assert!(super::super::PREVIEW.with_borrow(Option::is_some));
-        await_preview_completion();
-        assert_eq!(receiver.try_recv().unwrap(), Some(io::ErrorKind::TimedOut));
+        assert_eq!(receiver.recv_timeout(Duration::from_secs(4)).unwrap(), Some(io::ErrorKind::TimedOut));
         drop(stalled_server);
 
         let mut recovered_server = create_server(&name);
         let arguments = toggle_arguments(Path::new(r"C:\工具\恢复预览.txt")).unwrap();
         let payload = arguments.clone();
         let (sender, receiver) = mpsc::channel();
-        super::super::start_path_preview(0, move || {
+        super::super::worker::start(0, move |_| {
             let sent = matches!(
                 deliver(&name, payload.as_bytes(), Instant::now() + WRITE_TIMEOUT),
                 Ok(Delivery::Sent)
@@ -452,8 +441,7 @@ mod tests {
             Ok(())
         })
         .unwrap();
-        await_preview_completion();
-        assert!(receiver.try_recv().unwrap());
+        assert!(receiver.recv_timeout(Duration::from_secs(4)).unwrap());
         let message = [TOGGLE_COMMAND, arguments.as_bytes()].concat();
         let mut received = vec![0; message.len()];
         recovered_server.read_exact(&mut received).unwrap();

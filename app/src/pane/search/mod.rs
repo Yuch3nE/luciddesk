@@ -1101,6 +1101,7 @@ pub(super) fn create(
                 }
                 WM_NCCALCSIZE | WM_ERASEBKGND => return Some(0),
                 WM_DESTROY => {
+                    super::peek::worker::owner_closed(hwnd as isize);
                     control::remove(hwnd);
                     tooltip = None;
                     state.cancel_query();

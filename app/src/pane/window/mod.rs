@@ -341,6 +341,7 @@ pub(super) unsafe extern "system" fn borderless_proc(
     if message == WM_NCDESTROY {
         desktop_owner::detach(hwnd);
         desktop_diagnostics::stop(hwnd);
+        super::peek::worker::owner_closed(hwnd as isize);
         scheduling::cancel(hwnd);
     }
     if message == WM_DESTROY && unsafe { !GetPropW(hwnd, CLOSING_PANE).is_null() } {

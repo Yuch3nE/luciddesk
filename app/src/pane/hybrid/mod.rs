@@ -1069,13 +1069,17 @@ fn clear_pane_selection_on_desktop_input(s: &PaneApp) {
     }
 }
 
+pub(super) fn desktop_preview_busy(state: &PaneApp) -> bool {
+    state.session.as_ref().is_some_and(|session| session.menu_active.get())
+}
+
 pub(super) fn with_desktop_preview(
     state: &Rc<RefCell<PaneApp>>,
     open: impl FnOnce() -> Result<(), String>,
 ) -> Result<(), String> {
     let hook = {
         let s = state.borrow();
-        if s.session.as_ref().is_some_and(|h| h.menu_active.get()) {
+        if desktop_preview_busy(&s) {
             return Ok(());
         }
         s.session.as_ref().map(|_| begin_item_menu(&s)).transpose()?

@@ -486,6 +486,7 @@ pub(super) fn supervisor(state: &Rc<RefCell<PaneApp>>) -> Result<windows_window:
                 return Some(isize::from(reveal_hotkey.ready()));
             }
             if msg == WM_DESTROY {
+                peek::worker::shutdown();
                 received.unbind();
                 reveal_hotkey.update(raw as isize, None);
                 return Some(0);
@@ -535,6 +536,7 @@ pub(super) fn supervisor(state: &Rc<RefCell<PaneApp>>) -> Result<windows_window:
             }
             if msg == super::wake::READY {
                 layout_dirty |= received.received();
+                peek::worker::report_error();
             }
             if let Some(state) = weak.upgrade() {
                 if state.try_borrow_mut().is_ok() {
@@ -635,6 +637,7 @@ pub(super) fn supervisor(state: &Rc<RefCell<PaneApp>>) -> Result<windows_window:
         .create()
         .map_err(|e| e.to_string())?;
     super::wake::protect_dispatch(window.hwnd() as isize)?;
+    peek::worker::bind(wake.clone());
     wake.bind(window.hwnd() as isize);
     Ok(window)
 }
