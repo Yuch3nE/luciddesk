@@ -21,6 +21,7 @@ impl Snapshot {
             },
             hybrid::membership_status(s)
         );
+        writeln!(state, "{}", folder::cache_report(s)).unwrap();
         let log = if let Some(runtime) = &s.runtime {
             writeln!(state, "Reconnecting: {}\nConsecutive reconnect failures: {}\nLast connection attempt elapsed (ms): {}\n\nCurrent desktop connection error:\n{}",
                 runtime.reconnecting, runtime.reconnect_failures, runtime.last_attempt.elapsed().as_millis(),
@@ -100,6 +101,8 @@ mod tests {
             .join()
             .unwrap();
         let report = Snapshot::capture(&app).report();
+        assert!(report.contains("Folder thumbnail cache: files=0 variants=0 bytes=0"));
+        assert!(report.contains("Folder thumbnail totals: hits=0 loads=0"));
         assert!(report.contains("category=hook-ipc"));
         assert!(report.contains("location=app"));
         assert!(report.contains("HRESULT=0x80070005"));

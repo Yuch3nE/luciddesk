@@ -51,6 +51,7 @@ fn pump(state: &Rc<RefCell<PaneApp>>, done: impl Fn(&PaneApp) -> bool, timeout: 
 }
 
 fn sample(phase: &str, state: &PaneApp, adapter: Option<&IDXGIAdapter3>) {
+    println!("memory_fixture phase={phase} {}", cache_report(state));
     let mut ram = PROCESS_MEMORY_COUNTERS_EX::default();
     ram.cb = size_of::<PROCESS_MEMORY_COUNTERS_EX>() as u32;
     assert_ne!(unsafe { GetProcessMemoryInfo(GetCurrentProcess(), (&raw mut ram).cast(), ram.cb) }, 0);
@@ -144,4 +145,11 @@ fn large_folder_panel_memory() {
     sample("restored", &state.borrow(), adapter.as_ref());
     assert!(windows.iter().all(|&hwnd| unsafe { SendMessageW(hwnd, window::TEST_SURFACE_OPACITY, 0, 0) == 1000 }),
         "restored panes should have fully visible surfaces");
+
+    for index in 0..count {
+        handle(&state, PanelId::new(10 + index as u64), Event::ClosePane).unwrap();
+    }
+    pump(&state, |_| false, Duration::from_millis(300));
+    sample("closed", &state.borrow(), adapter.as_ref());
+    assert!(cache_report(&state.borrow()).contains("files=0 variants=0 bytes=0"));
 }

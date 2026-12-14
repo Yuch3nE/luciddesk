@@ -86,6 +86,10 @@ Contents refresh automatically when files change; press `F5` to refresh manually
 
 > **File operation notice:** Dropping files in copies them to the current directory. Delete, cut, rename, and paste modify real files. Closing a folder panel does not delete the directory.
 
+Folder panels share a 32 MiB thumbnail cache. Collapsing a panel keeps frequently used thumbnails available. Closing the last folder panel clears the cache. When Windows reports low memory, LucidDesk releases thumbnails outside the current views first.
+
+Copy diagnostics from **Settings → About** and look for `Folder thumbnail cache`. The `bytes` field counts each image size against the budget, `unique_bytes` counts shared pixel buffers once, and `cold_bytes` counts bytes awaiting eviction. `Folder thumbnail totals` tracks hits, loads and evictions by reason for the current session.
+
 ## Everything search
 
 1. Install and run Everything separately (version 1.4 or newer with IPC enabled).
