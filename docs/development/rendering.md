@@ -38,11 +38,13 @@
 1. 状态变化使窗口失效，窗口消息处理读取当前模型并请求绘制。
 2. `Surface::try_begin_frame` 检查呈现重试期限；允许绘制时调整交换链尺寸并返回绘制上下文，等待期间返回 `None`。
 3. `canvas::draw` 按 DPI 设置上下文，调用 `BeginDraw`，绘制内容并通过 `DrawPass::finish` 结束绘制。
-4. 只有本次实际绘制成功，才调用 `Surface::end_frame` 提交交换链，由 Windows 合成显示；`try_begin_frame` 返回 `None` 时不可调用它，否则可能取消尚待执行的刷新。搜索窗口的 `Drawing::paint` 内部完成提交，并用布尔值区分已绘制和暂缓绘制。
+4. 绘制成功后调用 `Surface::end_frame` 或 `Surface::end_pane_frame` 提交交换链，由 Windows 合成显示。`try_begin_frame` 返回 `None` 时跳过提交，保留待执行的刷新。搜索窗口的 `Drawing::paint` 内部完成提交，并用布尔值区分已绘制和暂缓绘制。
 
 `finish` 会清空裁剪栈并传播 `EndDraw` 错误。绘制中途返回错误时，`Drop` 同样清理裁剪和结束绘制，但析构中的 `EndDraw` 错误不会再次返回。因此，正常路径应显式调用 `finish`；结束绘制与成功呈现是两个不同步骤。
 
-呈现使用 `Present(0, DXGI_PRESENT_DO_NOT_WAIT)`。仅当返回 `DXGI_ERROR_WAS_STILL_DRAWING` 时安排单个 16 ms HWND 重试定时器，当前调用返回成功以保留后续刷新机会；这不表示该帧已经显示。重试读取最新状态，不保留过时帧队列。其他呈现结果会清除重试状态，错误正常传播；Surface 销毁也会取消定时器。
+普通和文件夹面板通过 `render/redraw.rs` 记录刷新范围。仅悬停项目变化时，窗口请求刷新新旧单元格的外接矩形。绘制时把 `WM_PAINT` 的更新区域与上一帧仍在渐变的项目范围合并，按物理像素向外取整并裁到客户区。滚动、缩放、切换视口、标题控件动画和后续图标上传会触发完整绘制。
+
+完整帧使用 `Present`。局部帧先在 Direct2D 设置裁剪，再清空并重画矩形内的背景、交叠项目和滚动条，最后用同一矩形调用 `Present1`。交换链会轮换缓冲区，因此矩形内每个像素都要重新绘制。两种提交都使用 `DXGI_PRESENT_DO_NOT_WAIT`。队列繁忙时返回 `Ok(false)` 并安排单个 16 ms HWND 定时器，按最新状态重画完整帧。局部提交遇到其他错误时，当前 Surface 停用局部提交并请求整帧重画。完整提交继续失败时交给 `PaintRecovery` 处理。
 
 等待重试期间，`try_begin_frame` 跳过光栅化。定时器提前到达时会按剩余时间重新安排，避免丢失最后一次刷新。16 ms 是队列繁忙后的等待间隔，不是固定 60 FPS 限制，也不是实际显示延迟保证。
 
@@ -124,6 +126,13 @@ UI 线程复用 D3D/D2D 设备，同一 DXGI 设备还复用 DirectComposition �
 以下测试分开启动进程，避免 HWND/COM 生命周期跨测试干扰。扩展检查时先用 `-- --list` 核对名称，再逐项执行；整组串行通过不能由单项通过推断。
 
 ```powershell
+# 悬停范围、交叠图标及多种 DPI 下局部与整帧像素一致性
+cargo test -p luciddesk --bin luciddesk pointer_requests_only_changed_cells --locked --offline -- --test-threads=1
+cargo test -p luciddesk --bin luciddesk item_redraw_matches_full_frames --locked --offline -- --test-threads=1
+
+# 同一离屏场景比较整帧与局部绘制耗时，不含窗口提交和显示延迟
+cargo test -p luciddesk --bin luciddesk pane::render::bench::paint_hot_path_latency --locked --offline -- --ignored --nocapture --test-threads=1
+
 # 画刷复用、变色像素和上下文切换
 cargo test -p luciddesk --bin luciddesk palette_reuses_brushes_recolors_pixels_and_rebuilds_for_a_new_context --locked --offline -- --test-threads=1
 

@@ -16,6 +16,9 @@ use std::sync::{Arc, Weak};
 use windows::Win32::Graphics::Direct2D::ID2D1DeviceContext;
 
 use windows::core::Result;
+use windows_sys::Win32::Foundation::RECT;
+mod redraw;
+pub(super) use redraw::Redraw;
 type ImageBitmap = (Weak<assets::Pixels>, windows::canvas::Bitmap, (u32, u32));
 const IMAGE_UPLOADS_PER_FRAME: usize = 8;
 
@@ -443,8 +446,8 @@ impl Renderer {
         model: &GroupModel,
     ) -> Result<Vec<u8>> {
         self.prepare(width, height, scale)?;
-        let grid = self.sync_viewport(width, height, scale, model);
-        self.draw(width, height, scale, model, grid, false, false, usize::MAX)?;
+        let (grid, _) = self.sync_viewport(width, height, scale, model);
+        self.draw(width, height, scale, model, grid, false, false, usize::MAX, None)?;
         self.target.as_ref().unwrap().2.as_ref().unwrap().pixels()
     }
 
@@ -452,9 +455,10 @@ impl Renderer {
     pub fn paint(
         &mut self, target: &ID2D1DeviceContext, width: u32, height: u32, scale: f32, model: &GroupModel,
     ) -> Result<()> {
-        self.paint_to(target, width, height, scale, model, false, false, usize::MAX).map(|_| ())
+        self.paint_to(target, width, height, scale, model, false, false, usize::MAX, None).map(|_| ())
     }
 
+    #[cfg(test)]
     pub(super) fn paint_animated(
         &mut self,
         target: &ID2D1DeviceContext,
@@ -465,7 +469,15 @@ impl Renderer {
         animate: bool,
         composition_clip: bool,
     ) -> Result<bool> {
-        self.paint_to(target, width, height, scale, model, animate, composition_clip, IMAGE_UPLOADS_PER_FRAME)
+        self.paint_window(target, width, height, scale, model, animate, composition_clip, None)
+            .map(|(next, _)| !matches!(next, Redraw::Idle))
+    }
+
+    pub(super) fn paint_window(
+        &mut self, target: &ID2D1DeviceContext, width: u32, height: u32, scale: f32,
+        model: &GroupModel, animate: bool, composition_clip: bool, dirty: Option<RECT>,
+    ) -> Result<(Redraw, Option<RECT>)> {
+        self.paint_to(target, width, height, scale, model, animate, composition_clip, IMAGE_UPLOADS_PER_FRAME, dirty)
     }
 
     fn paint_to(
@@ -478,7 +490,8 @@ impl Renderer {
         animate: bool,
         composition_clip: bool,
         upload_budget: usize,
-    ) -> Result<bool> {
+        dirty: Option<RECT>,
+    ) -> Result<(Redraw, Option<RECT>)> {
         if self
             .target
             .as_ref()
@@ -488,11 +501,15 @@ impl Renderer {
             self.viewport = None;
         }
         self.target = Some((width, height, None, target.clone()));
-        let grid = self.sync_viewport(width, height, scale, model);
-        self.draw(width, height, scale, model, grid, animate, composition_clip, upload_budget)
+        let (grid, unchanged) = self.sync_viewport(width, height, scale, model);
+        let dirty = dirty.filter(|r| unchanged && model.monitor.is_none() && !model.collapsed
+            && self.marquee.is_none() && model.merge_preview.is_empty()
+            && r.top >= (model.content_header() * scale).ceil() as i32);
+        let next = self.draw(width, height, scale, model, grid, animate, composition_clip, upload_budget, dirty)?;
+        Ok((next, dirty))
     }
 
-    fn sync_viewport(&mut self, width: u32, height: u32, scale: f32, model: &GroupModel) -> super::layout::Grid {
+    fn sync_viewport(&mut self, width: u32, height: u32, scale: f32, model: &GroupModel) -> (super::layout::Grid, bool) {
         let list = model.is_list();
         let key = ViewportKey {
             width,
@@ -513,7 +530,7 @@ impl Renderer {
             font: (super::fonts::revision(), assets::font_revision(), crate::i18n::default_font()),
         };
         if let Some((previous, grid)) = &self.viewport && *previous == key {
-            return *grid;
+            return (*grid, true);
         }
         let width_dip = width as f32 / scale;
         let height_dip = height as f32 / scale;
@@ -524,7 +541,7 @@ impl Renderer {
         self.buffered_images.clear();
         if height_dip <= HEADER + 1.0 {
             self.images.clear();
-            return grid;
+            return (grid, false);
         }
         // Retain already-uploaded textures one cell beyond the viewport. Do not
         // pre-upload hidden icons; cap the spare cache even for overlapping items
@@ -564,7 +581,7 @@ impl Renderer {
             if self.live_images.insert(key) { retained += 1; }
         }
         self.images.retain(|key, _| self.live_images.contains(key));
-        grid
+        (grid, false)
     }
 
     fn layout_title(
@@ -629,7 +646,8 @@ impl Renderer {
         animate: bool,
         composition_clip: bool,
         mut upload_budget: usize,
-    ) -> Result<bool> {
+        dirty: Option<RECT>,
+    ) -> Result<Redraw> {
         if model.monitor.is_some() && self.monitor.is_none() {
             self.monitor = Some(super::monitor::Drawing::new()?);
         }
@@ -656,18 +674,24 @@ impl Renderer {
 
         let now = std::time::Instant::now();
         let mut playing = false;
+        let mut next = Redraw::Idle;
+        let clip = dirty.map(|r| Rect {
+            left: r.left as f32 / scale, top: r.top as f32 / scale,
+            right: r.right as f32 / scale, bottom: r.bottom as f32 / scale,
+        });
         let w = width as f32 / scale;
-        let (mut title_left, mut title_space) = super::layout::title_area(w);
-        if model.folder.is_some() {
-            let nav_reserve = super::layout::HEADER_BUTTONS_WIDTH + 4.0;
-            title_space = (title_space - (nav_reserve - title_left).max(0.0)).max(1.0);
-            title_left = title_left.max(nav_reserve);
-        }
-        let show_icon = model.folder.is_some() && title_space >= 42.0;
-        let icon_width = if show_icon { 22.0 } else { 0.0 };
-        let bold = model.monitor.is_some() || super::interface_flags::title_bold(model.folder.is_some()).get();
-        let title = self.layout_title(&model.title, (title_space - icon_width).max(1.0), scale, bold)?;
-        let prepared_title = if model.tabs.len() < 2 && model.merge_preview.is_empty() {
+        let single_title = clip.is_none() && model.tabs.len() < 2 && model.merge_preview.is_empty();
+        let prepared_title = if single_title && model.title_editing.is_none() {
+            let (mut left, mut space) = super::layout::title_area(w);
+            if model.folder.is_some() {
+                let reserve = super::layout::HEADER_BUTTONS_WIDTH + 4.0;
+                space = (space - (reserve - left).max(0.0)).max(1.0);
+                left = left.max(reserve);
+            }
+            let icon_width = if model.folder.is_some() && space >= 42.0 { 22.0 } else { 0.0 };
+            let bold = model.monitor.is_some() || super::interface_flags::title_bold(model.folder.is_some()).get();
+            let title = self.layout_title(&model.title, (space - icon_width).max(1.0), scale, bold)?;
+            let group_left = ((left + (space - title.max_size().0 - icon_width).max(0.0) * 0.5) * scale).floor() / scale;
             let cached = self.title_layout.as_mut().unwrap();
             if cached.prepared.is_none() {
                 cached.prepared = Some((
@@ -675,14 +699,10 @@ impl Renderer {
                     canvas::text_ink_center_offset(&cached.layout)?,
                 ));
             }
-            cached.prepared.as_ref()
+            cached.prepared.as_ref().map(|(layout, offset)| (layout, *offset, group_left, icon_width))
         } else {
             None
         };
-        let group_left =
-            ((title_left + (title_space - title.max_size().0 - icon_width).max(0.0) / 2.0) * scale)
-                .floor()
-                / scale;
         {
             let (_, _, _, target) = self.target.as_ref().unwrap();
             let context = target;
@@ -789,6 +809,11 @@ impl Renderer {
                         ],
                     ),
                 )?;
+                // Clear and redraw every pixel submitted to Present1, including
+                // transparent background. Back buffers rotate between frames.
+                if let Some(rect) = &clip {
+                    target.push_clip(rect);
+                }
                 target.clear(ColorF::new(0.0, 0.0, 0.0, 0.0));
                 let corner_radius =
                     crate::pane::interface_flags::pane_corner_radius(model.options.corner_radius)
@@ -821,11 +846,7 @@ impl Renderer {
                     let _content_clip = (!clipped && corner_radius > 0.0)
                         .then(|| target.rounded_clip_layer(&rounded))
                         .flatten();
-                    let editing_single_title = model.title_editing.is_some()
-                        && model.tabs.len() < 2
-                        && model.merge_preview.is_empty();
-                    if editing_single_title {
-                        let editing = model.title_editing.unwrap();
+                    if let Some(editing) = model.title_editing.filter(|_| single_title) {
                         let bounds = model.title_edit_bounds(w, editing.target);
                         paint_input_chrome(
                             &target,
@@ -835,8 +856,8 @@ impl Renderer {
                             contrast.light_text,
                             editing.invalid,
                         )?;
-                    } else {
-                        if show_icon && model.tabs.len() < 2 && model.merge_preview.is_empty() {
+                    } else if let Some((layout, offset, group_left, icon_width)) = prepared_title {
+                        if icon_width > 0.0 {
                             let bounds = Rect::from_xywh(group_left, 0.0, 16.0, HEADER);
                             let colored = super::interface_flags::FOLDER_TITLE_ICON_COLOR.get()
                                 && self.folder_title_emoji
@@ -856,11 +877,9 @@ impl Renderer {
                                 target.clipped_icon(super::control_style::FOLDER, &self.icons, &bounds, dim);
                             }
                         }
-                        if let Some((layout, offset)) = prepared_title {
-                            target.draw_color_layout(layout, group_left + icon_width, *offset, white)?;
-                        }
+                        target.draw_color_layout(layout, group_left + icon_width, offset, white)?;
                     }
-                    for button in 0..if !model.merge_preview.is_empty() {
+                    for button in 0..if clip.is_some() || !model.merge_preview.is_empty() {
                         0
                     } else if model.folder.is_some() {
                         4
@@ -955,7 +974,7 @@ impl Renderer {
                     }
                 }
                 let chrome = super::theme::material_chrome(model.backdrop, model.dark);
-                let visible_tabs = if model.merge_preview.is_empty() {
+                let visible_tabs = if clip.is_none() && model.merge_preview.is_empty() {
                     super::tabs::strip(model, w)
                 } else {
                     Vec::new()
@@ -1143,7 +1162,8 @@ impl Renderer {
                     } else {
                         None
                     };
-                    if list && model.folder.is_some() {
+                    let draw_columns = clip.is_none_or(|r| r.top <= grid.content_top);
+                    if list && model.folder.is_some() && draw_columns {
                         let list_divider = canvas_result(target.cached_solid_brush(
                             super::theme::panel_divider(contrast.light_text, model.backdrop),
                         ))?;
@@ -1318,6 +1338,23 @@ impl Renderer {
                     }
                     for &(index, x, y) in &self.visible_items {
                         let item = &model.items[index];
+                        // Advance every track, even outside the clip, so a fast
+                        // pointer cannot leave a stale highlight in another row.
+                        let selected = model.selection.contains(&index);
+                        let feedback = self.items.sample(&item.identity, model.hovered_item == Some(index), false,
+                            selected, now, animate && self.marquee.is_none());
+                        if feedback.playing {
+                            next.include(grid, x, y, scale);
+                        }
+                        if let Some(r) = &clip {
+                            // Include adjacent ink, pixel snapping and label shadows.
+                            let pad = 3.0 / scale;
+                            if x > r.right + pad || x + grid.cell_width < r.left - pad
+                                || y > r.bottom + pad || y + grid.cell_height < r.top - pad
+                            {
+                                continue;
+                            }
+                        }
                         let bitmap = if let Some(image) = &item.image {
                             let key = Arc::as_ptr(image) as usize;
                             let ratio =
@@ -1370,10 +1407,6 @@ impl Renderer {
                         } else {
                             None
                         };
-                        let selected = model.selection.contains(&index);
-                        let feedback = self.items.sample(&item.identity, model.hovered_item == Some(index), false,
-                            selected, now, animate && self.marquee.is_none());
-                        playing |= feedback.playing;
                         let focus_only = model.focused && model.selected == Some(index) && !selected;
                         if feedback.hover > 0.0 || feedback.selected > 0.0 || focus_only {
                             let bounds = model.selection_bounds(grid, index, scale);
@@ -1746,11 +1779,15 @@ impl Renderer {
                 target.finish()
             })?;
         }
-        self.buttons.finish_frame();
-        self.columns.finish_frame();
-        self.tabs.finish_frame();
+        if clip.is_none() {
+            self.buttons.finish_frame();
+            self.tabs.finish_frame();
+        }
+        if clip.is_none_or(|r| r.top <= grid.content_top) {
+            self.columns.finish_frame();
+        }
         self.items.finish_frame();
-        Ok(playing)
+        Ok(if playing { Redraw::Full } else { next })
     }
 }
 

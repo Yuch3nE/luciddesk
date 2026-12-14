@@ -494,6 +494,71 @@ fn sample_model() -> GroupModel {
 }
 
 #[test]
+fn item_redraw_matches_full_frames_at_fractional_dpi() {
+    let _sta = crate::pane::test_support::apartment();
+    let device = windows::canvas::GpuDevice::new_warp().unwrap();
+    let (w, h) = (777, 481);
+    let bitmap = canvas::Offscreen::new(&device, w, h).unwrap();
+    let mut renderer = Renderer::new().unwrap();
+    let mut model = sample_model();
+    model.folder = Some(std::path::PathBuf::from(r"C:\Documents"));
+    model.options.text_protection = false;
+    let template = model.items[0].clone();
+    model.items = (0..120).map(|i| Item {
+        identity: ShellIdentity::Namespace { parsing_name: format!("hover:{i}") },
+        label: format!("Project {i} · 文件名测试"),
+        ..template.clone()
+    }).collect();
+    model.selection.insert(1);
+    for (list, scale, clipped, free) in [
+        (false, 1.0, false, false), (false, 1.25, true, false),
+        (true, 1.5, false, false), (true, 1.25, true, false),
+        (false, 1.75, true, true),
+    ] {
+        model.list_view = list;
+        model.free_layout = free;
+        model.fixed_grid = free;
+        if free {
+            // Partially overlapping cells must keep their normal draw order.
+            for (i, item) in model.items.iter_mut().enumerate() {
+                item.details.free_position = Some(luciddesk_core::PointDip::new(
+                    (i % 5) as f32 * 56.25, (i / 5) as f32 * 84.5,
+                ));
+            }
+            model.items_revision += 1;
+        }
+        model.scroll = 0;
+        model.hovered_item = None;
+        let grid = model.grid(w as f32 / scale, h as f32 / scale);
+        renderer.paint_window(&bitmap.target, w, h, scale, &model, false, clipped, None).unwrap();
+        for hover in [Some(0), Some(1), Some(6), None] {
+            let damage = Redraw::hover(&model, grid, scale, hover);
+            let update = Redraw::Idle.update(*damage.region().unwrap(), w as i32, h as i32);
+            model.hovered_item = hover;
+            let (_, dirty) = renderer.paint_window(&bitmap.target, w, h, scale, &model, false, clipped, update).unwrap();
+            assert!(dirty.is_some());
+            let partial = bitmap.pixels().unwrap();
+            renderer.paint_window(&bitmap.target, w, h, scale, &model, false, clipped, None).unwrap();
+            let full = bitmap.pixels().unwrap();
+            if let Some(i) = partial.iter().zip(&full).position(|(a, b)| a != b) {
+                let p = i as u32 / 4;
+                panic!("list={list} scale={scale} hover={hover:?} pixel=({}, {}) partial={} full={}",
+                    p % w, p / w, partial[i], full[i]);
+            }
+        }
+        model.hovered_item = Some(1);
+        let (next, _) = renderer.paint_window(&bitmap.target, w, h, scale, &model, true, clipped, None).unwrap();
+        let pending = *next.region().expect("only the hovered cell should animate");
+        let (x, y) = model.cell(grid, 1);
+        assert_eq!((pending.left, pending.top), ((x * scale).floor() as i32, (y * scale).floor() as i32));
+        model.scroll = 1;
+        let update = RECT { left: 12, top: 120, right: 140, bottom: 220 };
+        let (_, dirty) = renderer.paint_window(&bitmap.target, w, h, scale, &model, false, clipped, Some(update)).unwrap();
+        assert!(dirty.is_none(), "scrolling must invalidate the entire viewport");
+    }
+}
+
+#[test]
 fn folder_hidden_items_have_fainter_icons_placeholders_and_names() {
     let _sta = crate::pane::test_support::apartment();
     let mut renderer = Renderer::new().unwrap();

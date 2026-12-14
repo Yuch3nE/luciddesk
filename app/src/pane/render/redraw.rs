@@ -1,0 +1,75 @@
+use super::super::{GroupModel, layout::Grid};
+use windows_sys::Win32::Foundation::RECT;
+
+/// A single pixel-aligned bounding box includes both the entering and fading
+/// highlights. All other changes can still request a full frame.
+#[derive(Clone, Copy)]
+pub(in crate::pane) enum Redraw {
+    Idle,
+    Items(RECT),
+    Full,
+}
+
+impl Redraw {
+    pub(in crate::pane) fn hover(model: &GroupModel, grid: Grid, scale: f32, new: Option<usize>) -> Self {
+        let mut redraw = Self::Idle;
+        for index in [model.hovered_item, new].into_iter().flatten() {
+            if index >= model.items.len() {
+                return Self::Full;
+            }
+            let (x, y) = model.cell(grid, index);
+            redraw.include(grid, x, y, scale);
+        }
+        redraw
+    }
+
+    pub(super) fn include(&mut self, grid: Grid, x: f32, y: f32, scale: f32) {
+        let rect = RECT {
+            left: (x * scale).floor() as i32,
+            top: (y * scale).floor() as i32,
+            right: ((x + grid.cell_width) * scale).ceil() as i32,
+            bottom: ((y + grid.cell_height) * scale).ceil() as i32,
+        };
+        match self {
+            Self::Idle => *self = Self::Items(rect),
+            Self::Items(previous) => *previous = union(*previous, rect),
+            Self::Full => {}
+        }
+    }
+
+    pub(in crate::pane) fn region(&self) -> Option<&RECT> {
+        if let Self::Items(rect) = self { Some(rect) } else { None }
+    }
+
+    // Pointer input may arrive before the next animation tick. Include every
+    // unfinished fade even when the pointer has already moved to another row.
+    pub(in crate::pane) fn update(self, paint: RECT, width: i32, height: i32) -> Option<RECT> {
+        if paint.left >= paint.right || paint.top >= paint.bottom {
+            return None;
+        }
+        let mut r = match self {
+            Self::Idle => paint,
+            Self::Items(previous) => union(paint, previous),
+            Self::Full => return None,
+        };
+        r.left = r.left.max(0);
+        r.top = r.top.max(0);
+        r.right = r.right.min(width);
+        r.bottom = r.bottom.min(height);
+        if r.left >= r.right || r.top >= r.bottom
+            || (r.left == 0 && r.top == 0 && r.right == width && r.bottom == height)
+        {
+            return None;
+        }
+        Some(r)
+    }
+}
+
+fn union(a: RECT, b: RECT) -> RECT {
+    RECT {
+        left: a.left.min(b.left),
+        top: a.top.min(b.top),
+        right: a.right.max(b.right),
+        bottom: a.bottom.max(b.bottom),
+    }
+}

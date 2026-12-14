@@ -194,10 +194,17 @@ pub(super) struct ControlRedraw(super::frame_clock::FrameTimer<0x4c46>);
 
 impl ControlRedraw {
     pub fn tick(&mut self, hwnd: windows_sys::Win32::Foundation::HWND, msg: u32, wp: usize, lp: isize) -> bool {
+        self.tick_region(hwnd, msg, wp, lp, None)
+    }
+
+    pub fn tick_region(
+        &mut self, hwnd: windows_sys::Win32::Foundation::HWND, msg: u32, wp: usize, lp: isize,
+        region: Option<&windows_sys::Win32::Foundation::RECT>,
+    ) -> bool {
         if !self.0.tick(hwnd, msg, wp, lp) { return false; }
         self.sync(hwnd, true);
         if self.0.active() {
-            unsafe { windows_sys::Win32::Graphics::Gdi::InvalidateRect(hwnd, std::ptr::null(), 0); }
+            unsafe { windows_sys::Win32::Graphics::Gdi::InvalidateRect(hwnd, region.map_or(std::ptr::null(), std::ptr::from_ref), 0); }
         }
         true
     }

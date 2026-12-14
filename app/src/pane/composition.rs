@@ -22,6 +22,7 @@ pub struct Surface {
     retry_at: std::cell::Cell<Option<std::time::Instant>>,
     hwnd: HWND,
     present: IDXGISwapChain1,
+    partial_present: std::cell::Cell<bool>,
     rounded_backdrop: Option<HWND>,
     settings_region: Option<super::window::WindowShape>,
     disable_live_backdrop: bool,
@@ -282,6 +283,7 @@ impl Surface {
                 retry_at: std::cell::Cell::new(None),
                 hwnd,
                 present: native_swap,
+                partial_present: std::cell::Cell::new(true),
                 rounded_backdrop: None,
                 settings_region: None,
                 disable_live_backdrop: false,
@@ -470,11 +472,36 @@ impl Surface {
 
     /// Returns whether DXGI accepted the frame. A busy queue schedules a retry.
     pub fn end_frame(&self) -> Result<bool> {
+        self.end_pane_frame(None)
+    }
+
+    pub(super) fn partial_present(&self) -> bool {
+        self.partial_present.get() && self.retry_at.get().is_none()
+    }
+
+    pub(super) fn end_pane_frame(&self, dirty: Option<windows_sys::Win32::Foundation::RECT>) -> Result<bool> {
         // DWM owns display synchronization. Never make the common UI thread wait
         // for every pane's vertical blank; a full queue retries the latest state.
-        let result = unsafe { self.present.Present(0, DXGI_PRESENT_DO_NOT_WAIT) };
+        let result = if let Some(r) = dirty {
+            let mut rect = windows::Win32::Foundation::RECT {
+                left: r.left, top: r.top, right: r.right, bottom: r.bottom,
+            };
+            let params = DXGI_PRESENT_PARAMETERS {
+                DirtyRectsCount: 1, pDirtyRects: &raw mut rect, ..Default::default()
+            };
+            unsafe { self.present.Present1(0, DXGI_PRESENT_DO_NOT_WAIT, &params) }
+        } else {
+            unsafe { self.present.Present(0, DXGI_PRESENT_DO_NOT_WAIT) }
+        };
         if result.is_err() {
             crate::pane::render_debug::render_trace(format_args!("hwnd={:?} Present={result:?}", self.hwnd));
+        }
+        if dirty.is_some() && result.is_err() && result != DXGI_ERROR_WAS_STILL_DRAWING {
+            // Retry from a fully drawn back buffer. A persistent device error
+            // then follows normal surface recovery on the full presentation.
+            self.partial_present.set(false);
+            self.schedule_retry(1)?;
+            return Ok(false);
         }
         if result == DXGI_ERROR_WAS_STILL_DRAWING {
             self.schedule_retry(16)?;
@@ -981,6 +1008,17 @@ pub(super) mod animation_tests {
             surface.end_frame().unwrap();
             surface.retry_at.set(None);
         }
+        // Exercise the flip-sequential dirty-rectangle path on a real swap chain.
+        let target = surface.begin_frame(96, 64).unwrap();
+        super::super::canvas::draw(&target, 1.0, |frame| {
+            frame.push_clip(&windows_canvas::Rect::from_xywh(8.0, 42.0, 40.0, 16.0));
+            frame.clear(windows_canvas::ColorF::new(0.0, 1.0, 0.0, 1.0));
+            frame.finish()
+        }).unwrap();
+        let dirty = windows_sys::Win32::Foundation::RECT { left: 8, top: 42, right: 48, bottom: 58 };
+        let accepted = surface.end_pane_frame(Some(dirty)).unwrap();
+        assert!(surface.partial_present.get(), "dirty present was rejected by the swap chain");
+        assert!(accepted || surface.retry_at.get().is_some());
         // Destruction must cancel even a still-pending queue retry.
         surface.schedule_retry(16).unwrap();
         drop(surface);

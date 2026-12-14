@@ -35,10 +35,10 @@ pub(super) fn track_client_leave(hwnd: HWND) {
 
 pub(super) fn update_pointer(hwnd: HWND, model: &RefCell<GroupModel>, pointer: Option<POINT>) {
     let mut m = model.borrow_mut();
+    let viewport = Viewport::read(hwnd);
+    let grid = viewport.grid(&m);
     let (button, item, column, hovered, tab) = if let Some(p) = pointer {
-        let viewport = Viewport::read(hwnd);
         let (x, y) = viewport.point(p);
-        let grid = viewport.grid(&m);
         let hovered = crate::pane::scrollbar::Bar::for_grid(&m, grid, viewport.width, viewport.height)
             .is_some_and(|bar| bar.contains(x, y))
             || crate::pane::scrollbar::Bar::horizontal(&m, viewport.width, viewport.height).is_some_and(|bar| bar.contains(x, y));
@@ -73,21 +73,21 @@ pub(super) fn update_pointer(hwnd: HWND, model: &RefCell<GroupModel>, pointer: O
     } else {
         (None, None, None, false, None)
     };
-    if (
-        m.hovered_button,
-        m.hovered_item,
-        m.hovered_column,
-        m.scrollbar.hovered,
-        m.hovered_tab,
-    ) != (button, item, column, hovered, tab)
-    {
+    let chrome_changed = (m.hovered_button, m.hovered_column, m.scrollbar.hovered, m.hovered_tab)
+        != (button, column, hovered, tab);
+    if chrome_changed || m.hovered_item != item {
+        let redraw = if chrome_changed {
+            Redraw::Full
+        } else {
+            Redraw::hover(&m, grid, viewport.scale, item)
+        };
         m.hovered_tab = tab;
         m.hovered_button = button;
         m.hovered_item = item;
         m.hovered_column = column;
         m.scrollbar.hovered = hovered;
         drop(m);
-        invalidate(hwnd);
+        unsafe { InvalidateRect(hwnd, redraw.region().map_or(std::ptr::null(), std::ptr::from_ref), 0); }
     }
 }
 
@@ -358,6 +358,49 @@ pub(super) fn invalidate(hwnd: HWND) {
 #[cfg(test)]
 mod dpi_tests {
     use super::*;
+
+    #[test]
+    fn pointer_requests_only_changed_cells_and_keeps_pending_fades() {
+        use windows_sys::Win32::Graphics::Gdi::{GetUpdateRect, ValidateRect};
+        let _sta = crate::pane::test_support::apartment();
+        let state = crate::pane::tests::test_state();
+        let mut model = crate::pane::create_model(&state, luciddesk_core::PanelId::new(1)).unwrap();
+        model.list_view = true;
+        model.items.resize(4, model.items[0].clone());
+        let model = RefCell::new(model);
+        let window = Window::new("Pointer redraw test").style(WS_POPUP)
+            .ex_style(WS_EX_NOREDIRECTIONBITMAP).size(640, 480).create().unwrap();
+        let hwnd = window.hwnd().cast();
+        let viewport = Viewport::read(hwnd);
+        let grid = viewport.grid(&model.borrow());
+        let point = |index| {
+            let (x, y) = model.borrow().cell(grid, index);
+            POINT { x: ((x + 20.0) * viewport.scale) as i32, y: ((y + 10.0) * viewport.scale) as i32 }
+        };
+        let dirty = || unsafe {
+            let mut r = RECT::default();
+            let changed = GetUpdateRect(hwnd, &raw mut r, 0) != 0;
+            ValidateRect(hwnd, std::ptr::null());
+            changed.then_some(r)
+        };
+        dirty();
+        update_pointer(hwnd, &model, Some(point(0)));
+        let first = dirty().unwrap();
+        assert!(first.top > 0 && first.bottom < point(1).y);
+        update_pointer(hwnd, &model, Some(point(0)));
+        assert!(dirty().is_none());
+        update_pointer(hwnd, &model, Some(point(1)));
+        let second = dirty().unwrap();
+        assert_eq!(second.top, first.top);
+        assert!(second.bottom > point(1).y && second.bottom < point(2).y);
+        update_pointer(hwnd, &model, Some(point(2)));
+        let third = dirty().unwrap();
+        let bounds = client(hwnd);
+        let area = Redraw::Items(second).update(third, bounds.right, bounds.bottom).unwrap();
+        assert_eq!((area.top, area.bottom), (first.top, third.bottom));
+        assert!(Redraw::Items(second).update(bounds, bounds.right, bounds.bottom).is_none());
+        assert!(Redraw::Full.update(third, bounds.right, bounds.bottom).is_none());
+    }
 
     #[test]
     fn fractional_dpi_preserves_free_icon_hit_and_scrollbar_geometry() {

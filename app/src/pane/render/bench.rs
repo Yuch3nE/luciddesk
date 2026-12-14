@@ -22,9 +22,12 @@ fn paint_hot_path_latency() {
             width: 128, height: 128, data: [60, 100, i as u8, 255].repeat(128 * 128),
         })),
     }).collect();
-    for (scenario, count) in [("cold_scroll", 24), ("grid_hover", 240), ("details_hover", 240)] {
-        model.list_view = scenario == "details_hover";
+    for (scenario, count) in [("cold_scroll", 24), ("grid_hover", 240), ("grid_partial", 240),
+        ("details_hover", 240), ("details_partial", 240)] {
+        model.list_view = scenario.starts_with("details");
         model.scroll = 0;
+        model.hovered_item = None;
+        let grid = model.grid(800.0, 544.0);
         renderer.release_device_resources();
         if scenario != "cold_scroll" {
             for _ in 0..32 {
@@ -35,11 +38,19 @@ fn paint_hot_path_latency() {
         let mut uploads = 0;
         for frame in 0..count {
             if scenario == "cold_scroll" { model.scroll = 6 * frame; }
-            model.hovered_item = Some(frame % 12);
+            let hover = Some(frame % 12);
+            let damage = if scenario.ends_with("_partial") {
+                super::Redraw::hover(&model, grid, 1.25, hover)
+            } else {
+                super::Redraw::Full
+            };
+            model.hovered_item = hover;
             let before = renderer.image_uploads;
             let start = Instant::now();
-            renderer.paint_animated(&offscreen.target, 1000, 680, 1.25, &model, false, false).unwrap();
+            let (_, dirty) = renderer.paint_window(&offscreen.target, 1000, 680, 1.25, &model,
+                false, false, damage.region().copied()).unwrap();
             times.push(start.elapsed());
+            assert_eq!(dirty.is_some(), scenario.ends_with("_partial"));
             uploads = uploads.max(renderer.image_uploads - before);
         }
         println!("{scenario} max_uploads_per_frame={uploads}");

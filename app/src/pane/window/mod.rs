@@ -7,7 +7,7 @@ use super::{
     Event, GroupModel,
     composition::Surface,
     layout::{Grid, HEADER},
-    render::Renderer,
+    render::{Redraw, Renderer},
 };
 use luciddesk_core::RectDip;
 use std::{cell::RefCell, rc::Rc};
@@ -430,6 +430,7 @@ where
     let mut fold_timer = super::frame_clock::FrameTimer::<2>::default();
     let mut scrollbar_animated = super::scrollbar::animations_enabled();
     let mut control_redraw = super::canvas::ControlRedraw::default();
+    let mut next_frame = Redraw::Full;
     let mut fold: Option<super::animation::Fold> = None;
     let mut pane_moved = false;
     let mut drag_clipped = shape::WindowShape::default();
@@ -819,7 +820,7 @@ where
                     }
                     Some(0)
                 }
-                _ if control_redraw.tick(hwnd, message, wparam, lparam) => {
+                _ if control_redraw.tick_region(hwnd, message, wparam, lparam, next_frame.region()) => {
                     Some(0)
                 }
                 _ if scrollbar_timer.tick(hwnd, message, wparam, lparam) => {
@@ -1019,6 +1020,9 @@ where
                         EndPaint(hwnd, &raw const ps);
                     }
                     let r = client(hwnd);
+                    let update = next_frame.update(ps.rcPaint, r.right, r.bottom);
+                    // A skipped or failed presentation must retry with a complete frame.
+                    next_frame = Redraw::Full;
                     let mut controls_playing = false;
                     if r.right > 0 && r.bottom > 0 && (gpu == PaneGpu::Active || drawable(hwnd)) {
                         let s = scale(hwnd);
@@ -1058,7 +1062,7 @@ where
                             };
                             drag_clipped.update(hwnd, r.right, r.bottom,
                                 surface.fallback_corner_radius(radius), s);
-                            controls_playing = renderer.paint_animated(
+                            let (next, dirty) = renderer.paint_window(
                                 &target,
                                 r.right as u32,
                                 r.bottom as u32,
@@ -1066,8 +1070,13 @@ where
                                 &model.borrow(),
                                 scrollbar_animated,
                                 surface.has_composition_clip(),
+                                update.filter(|_| gpu == PaneGpu::Active && surface.partial_present()),
                             )?;
-                            let presented = surface.end_frame()?;
+                            let presented = surface.end_pane_frame(dirty)?;
+                            if presented {
+                                next_frame = next;
+                                controls_playing = !matches!(next, Redraw::Idle);
+                            }
                             if presented && gpu == PaneGpu::Restoring {
                                 visibility.reveal_after_present(hwnd, surface, scrollbar_animated)?;
                                 gpu = PaneGpu::Active;
