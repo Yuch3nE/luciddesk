@@ -133,6 +133,12 @@ pub(super) fn prepare_close(hwnd: HWND) {
     }
 }
 
+// Inserting behind a topmost HWND can promote an ordinary pane. HWND_TOP
+// keeps it on the normal side of the boundary.
+fn desktop_anchor(previous: HWND) -> HWND {
+    if previous.is_null() || native_topmost(previous) { HWND_TOP } else { previous }
+}
+
 /// Raise within the desktop-pane band, without jumping above ordinary application windows.
 fn desktop_insert_after(hwnd: HWND) -> Option<HWND> {
     unsafe {
@@ -148,7 +154,8 @@ fn desktop_insert_after(hwnd: HWND) -> Option<HWND> {
             // would instead pull it behind any apps separating it from a peer.
             if peer == hwnd && !placing { return None; }
             if peer != hwnd && GetWindowThreadProcessId(peer, std::ptr::null_mut()) == thread
-                && is_desktop_layer(peer) && !(placing && desktop_owner::is_revealed(peer))
+                && is_desktop_layer(peer) && !native_topmost(peer)
+                && !(placing && desktop_owner::is_revealed(peer))
                 && GetPropW(peer, CLOSING_PANE).is_null() && IsWindowVisible(peer) != 0 {
                 // Peers can straddle an application after a one-shot reveal or
                 // external activation. Never cross that application on a click.
@@ -166,14 +173,12 @@ fn desktop_insert_after(hwnd: HWND) -> Option<HWND> {
                     }
                     above = GetWindow(above, GW_HWNDPREV);
                 }
-                if above == peer && boundary.is_some() { return boundary; }
+                if above == peer && let Some(app) = boundary {
+                    return Some(desktop_anchor(app));
+                }
                 let mut previous = GetWindow(peer, GW_HWNDPREV);
                 if previous == hwnd { previous = GetWindow(hwnd, GW_HWNDPREV); }
-                // HWND_TOP preserves the non-topmost band; inserting after a topmost HWND would not.
-                if previous.is_null() || GetWindowLongW(previous, GWL_EXSTYLE) as u32 & WS_EX_TOPMOST != 0 {
-                    return Some(HWND_TOP);
-                }
-                return Some(previous);
+                return Some(desktop_anchor(previous));
             }
             peer = GetWindow(peer, GW_HWNDNEXT);
         }

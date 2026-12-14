@@ -499,20 +499,27 @@ pub(super) fn repair_pinned_peers(changed: HWND) {
     }
 }
 
+pub(super) fn managed_pane(hwnd: HWND) -> bool {
+    unsafe { !GetPropW(hwnd, MANAGED).is_null() }
+}
+
 fn desktop_boundary(order: &WindowOrder, end: usize, panes: &[usize]) -> Option<usize> {
     let first = panes.iter().map(|&pane| pane as HWND)
         .filter(|&hwnd| is_desktop_layer(hwnd))
         .filter_map(|hwnd| order.rank(hwnd))
         .min()?;
     // Don't let independent monitor processes push each other down.
-    (first + 1..end).rev().find(|&i| unsafe {
-        GetPropW(order.windows[i], MANAGED).is_null() && application_boundary(order.windows[i])
+    (first + 1..end).rev().find(|&i| {
+        let hwnd = order.windows[i];
+        !managed_pane(hwnd) && application_boundary(hwnd) && !native_topmost(hwnd)
     })
 }
 
 // Temporarily suspend the pane's activation constraints for a deliberate move.
 fn place_after(hwnd: HWND, host: HWND, after: HWND) -> bool {
     unsafe {
+        // The predecessor can enter the topmost band after the snapshot.
+        let after = if after == HWND_NOTOPMOST { after } else { desktop_anchor(after) };
         let desktop = RemovePropW(hwnd, DESKTOP_LAYER);
         let moved = SetWindowPos(hwnd, after, 0, 0, 0, 0, REORDER_WITHOUT_ACTIVATION);
         let error = if moved == 0 { windows_sys::Win32::Foundation::GetLastError() } else { 0 };
@@ -608,11 +615,7 @@ fn repair_in_order(hwnd: HWND, owner: HWND, order: &WindowOrder, showing_desktop
             return;
         }
         let previous = GetWindow(owner, GW_HWNDPREV);
-        let after = if previous.is_null()
-            || GetWindowLongW(previous, GWL_EXSTYLE) as u32 & WS_EX_TOPMOST != 0 {
-            HWND_TOP
-        } else { previous };
-        if place_after(hwnd, owner, after) && showing_desktop {
+        if place_after(hwnd, owner, previous) && showing_desktop {
             SetPropW(hwnd, RETURN_TO_HOST, 1usize as _);
         }
     }
@@ -794,6 +797,22 @@ mod tests {
             synchronize_with_foreground(host, current);
             assert!(above(other, hwnd) && above(hwnd, host));
             assert!(GetPropW(hwnd, REVEALED).is_null());
+        }
+    }
+
+    #[test]
+    fn desktop_placement_does_not_follow_a_topmost_anchor_into_the_topmost_band() {
+        let desktop = fixture();
+        let pane = fixture();
+        let anchor = fixture();
+        let pinned = fixture();
+        let hwnd = pane.hwnd().cast();
+        unsafe {
+            position(pinned.hwnd().cast(), HWND_TOPMOST);
+            position(anchor.hwnd().cast(), HWND_TOPMOST);
+            SetPropW(hwnd, DESKTOP_LAYER, 1usize as _);
+            assert!(place_after(hwnd, desktop.hwnd().cast(), anchor.hwnd().cast()));
+            assert!(layer_matches(hwnd, false) && above(pinned.hwnd().cast(), hwnd));
         }
     }
 
