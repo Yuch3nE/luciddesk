@@ -1,10 +1,48 @@
+fn attach_worker(state: &mut Search) -> (mpsc::Receiver<Request>, mpsc::Sender<Response>) {
+    let (sender, requests) = mpsc::channel();
+    let (events, receiver) = mpsc::channel();
+    state.worker = Some(QueryWorker { sender, receiver });
+    (requests, events)
+}
+
+#[test]
+fn empty_search_is_lazy_and_retyping_cancels_idle_retirement() {
+    let mut state = Search::new();
+    state.change("ab".into());
+    state.change(String::new());
+    assert!(!state.tick());
+    assert!(state.worker.is_none() && state.due.is_none());
+
+    let (requests, events) = attach_worker(&mut state);
+    state.change("first".into());
+    state.due = Some(Instant::now());
+    assert!(state.tick());
+    let first = requests.try_recv().unwrap();
+    assert!(state.due.is_none());
+    state.change(String::new());
+    assert!(first.cancel.is_cancelled());
+    assert!(state.due.is_some());
+    assert!(!state.tick());
+    state.change("second".into());
+    state.due = Some(Instant::now());
+    assert!(state.tick());
+    assert_eq!(requests.try_recv().unwrap().query, "second");
+    assert!(state.due.is_none());
+
+    state.change(String::new());
+    state.due = Some(Instant::now());
+    assert!(!state.tick());
+    assert!(state.worker.is_none() && state.due.is_none());
+    assert!(matches!(requests.try_recv(), Err(mpsc::TryRecvError::Disconnected)));
+    assert!(events.send(Response::Page(0, Err("stale".into()))).is_err());
+}
+
 #[test]
 fn disconnected_worker_finishes_pending_search_without_polling_forever() {
     use super::*;
     let mut state = Search::new();
     state.change("example".into());
-    let (sender, receiver) = mpsc::channel();
-    state.receiver = receiver;
+    let (_, sender) = attach_worker(&mut state);
     drop(sender);
     assert!(state.tick());
     assert!(!state.busy);
@@ -24,8 +62,7 @@ fn worker_exit_after_delivering_page_preserves_successful_results() {
     let mut state = Search::new();
     state.change("example".into());
     state.due = None;
-    let (sender, receiver) = mpsc::channel();
-    state.receiver = receiver;
+    let (_, sender) = attach_worker(&mut state);
     sender
         .send(Response::Page(
             state.generation,
@@ -793,10 +830,7 @@ fn clearing_search_releases_large_result_buffer_and_rejects_stale_pages() {
 #[test]
 fn refresh_uses_one_bounded_request_and_restores_selection_in_that_range() {
     let mut state = populated_search();
-    let (sender, requests) = mpsc::channel();
-    let (responses, receiver) = mpsc::channel();
-    state.sender = sender;
-    state.receiver = receiver;
+    let (requests, responses) = attach_worker(&mut state);
     state.entries = (0..1600).map(|i| Entry { path: format!("C:/result-{i}").into(), folder: false }).collect();
     state.total = 2000;
     state.select(250, false, false);
@@ -826,8 +860,7 @@ fn refresh_uses_one_bounded_request_and_restores_selection_in_that_range() {
 #[test]
 fn refresh_stops_on_shrinking_results_and_discards_cancelled_pages() {
     let mut state = populated_search();
-    let (sender, requests) = mpsc::channel();
-    state.sender = sender;
+    let (requests, _responses) = attach_worker(&mut state);
     state.select(20, false, false);
     state.change("x".into());
     state.accept(state.generation, Ok(Page { total: 1, offset: 0, entries: vec![state.entries[0].clone()] }));
@@ -1016,8 +1049,7 @@ fn result_page(offset: u32, total: u32, rows: std::ops::Range<u32>) -> Page {
 
 fn paging_search() -> (Search, mpsc::Receiver<Request>) {
     let mut state = Search::new();
-    let (sender, requests) = mpsc::channel();
-    state.sender = sender;
+    let (requests, _responses) = attach_worker(&mut state);
     state.change("x".into());
     state.due = None;
     state.accept(state.generation, Ok(result_page(0, 201, 0..200)));
@@ -1079,10 +1111,7 @@ fn shifted_boundary_or_stalled_page_reloads_once_before_enabling_actions() {
 fn late_change_notification_cannot_cancel_pagination_or_replace_new_input() {
     let mut state = populated_search();
     state.due = None;
-    let (events, receiver) = mpsc::channel();
-    state.receiver = receiver;
-    let (sender, requests) = mpsc::channel();
-    state.sender = sender;
+    let (requests, events) = attach_worker(&mut state);
     let previous = everything::Cancellation::new().unwrap();
     state.active_query = Some(previous.clone());
     let generation = state.generation;
@@ -1099,7 +1128,7 @@ fn late_change_notification_cannot_cancel_pagination_or_replace_new_input() {
     state.change(String::new());
     events.send(Response::Refresh(generation, current.cancel)).unwrap();
     assert!(!state.tick());
-    assert!(state.due.is_none() && state.entries.is_empty());
+    assert!(state.due.is_some() && state.entries.is_empty() && !state.busy);
 }
 
 #[test]
@@ -1137,4 +1166,12 @@ fn live_ipc3_change_notifications() {
     let monitor = search.active_query.clone().unwrap();
     search.change(String::new());
     assert!(monitor.is_cancelled());
+    assert!(search.worker.is_some());
+    search.due = Some(Instant::now());
+    assert!(!search.tick());
+    assert!(search.worker.is_none());
+    search.change(format!("file: path:\"{}\"", dir.path().display()));
+    wait(&mut search, None);
+    std::fs::write(&path, b"after idle").unwrap();
+    wait(&mut search, Some(&path));
 }

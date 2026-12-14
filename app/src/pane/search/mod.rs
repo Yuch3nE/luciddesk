@@ -213,7 +213,6 @@ fn run_queries(
     ready: super::wake::Wake,
     mut query: impl FnMut(&Request) -> Result<everything::Query, String>,
 ) {
-    let _exit = ready.on_drop();
     while let Ok(mut request) = requests.recv() {
         for next in requests.try_iter() {
             request = next;
@@ -254,10 +253,38 @@ fn run_queries(
     }
 }
 
-struct Search {
-    wake: super::wake::Wake,
+struct QueryWorker {
     sender: mpsc::Sender<Request>,
     receiver: mpsc::Receiver<Response>,
+}
+
+impl QueryWorker {
+    fn start(ready: super::wake::Wake) -> std::io::Result<Self> {
+        let (sender, requests) = mpsc::channel();
+        // Keep at most one completed page queued while a Shell menu blocks the UI.
+        let (responses, receiver) = mpsc::sync_channel(1);
+        std::thread::Builder::new()
+            .name("everything-query".into())
+            .spawn(move || {
+                // Normal retirement needs no redraw. On panic, wake the UI
+                // after run_queries has disconnected the response channel.
+                let _exit = std::mem::DropGuard::new(ready.clone(), |wake| {
+                    if std::thread::panicking() {
+                        wake.notify();
+                    }
+                });
+                let mut client = everything::Client::default();
+                run_queries(requests, responses, ready, |request| {
+                    client.query(&request.query, request.offset, request.limit, &request.cancel)
+                });
+            })?;
+        Ok(Self { sender, receiver })
+    }
+}
+
+struct Search {
+    wake: super::wake::Wake,
+    worker: Option<QueryWorker>,
     active_query: Option<everything::Cancellation>,
     generation: u64,
     query: String,
@@ -282,22 +309,9 @@ struct Search {
 }
 impl Search {
     fn new() -> Self {
-        let wake = super::wake::Wake::default();
-        let ready = wake.clone();
-        let (sender, requests) = mpsc::channel::<Request>();
-        // The UI may be busy in a Shell menu/modal loop. Keep at most one
-        // completed page queued; dropping Search releases a blocked sender.
-        let (responses, receiver) = mpsc::sync_channel(1);
-        std::thread::spawn(move || {
-            let mut client = everything::Client::default();
-            run_queries(requests, responses, ready, |request| {
-                client.query(&request.query, request.offset, request.limit, &request.cancel)
-            });
-        });
         Self {
-            wake,
-            sender,
-            receiver,
+            wake: Default::default(),
+            worker: None,
             active_query: None,
             generation: 0,
             query: String::new(),
@@ -343,9 +357,13 @@ impl Search {
         self.replacing = !self.query.is_empty();
         self.busy = !self.query.is_empty();
         self.status = self.busy.then(|| crate::i18n::text("ui-searching").into());
-        self.due = self
-            .busy
-            .then(|| Instant::now() + Duration::from_millis(250));
+        // The same one-shot timer debounces input or releases an idle client.
+        // Never retire a nonempty query: IPC3 may be watching it for changes.
+        self.due = if self.busy {
+            Some(Instant::now() + Duration::from_millis(250))
+        } else {
+            self.worker.as_ref().map(|_| Instant::now() + Duration::from_secs(60))
+        };
     }
     fn cancel_query(&mut self) {
         if let Some(cancel) = self.active_query.take() {
@@ -370,8 +388,17 @@ impl Search {
         } else {
             (0, everything::PAGE_SIZE)
         };
-        if self
-            .sender
+        let worker = match &mut self.worker {
+            Some(worker) => worker,
+            None => match QueryWorker::start(self.wake.clone()) {
+                Ok(worker) => self.worker.insert(worker),
+                Err(error) => {
+                    self.accept(self.generation, Err(error.to_string()));
+                    return;
+                }
+            },
+        };
+        if worker.sender
             .send(Request {
                 generation: self.generation,
                 query: self.query.clone(),
@@ -381,6 +408,7 @@ impl Search {
             })
             .is_err()
         {
+            self.worker = None;
             self.accept(
                 self.generation,
                 Err(crate::i18n::text("ui-search-thread-stopped-reopen-the-panel").into()),
@@ -477,11 +505,15 @@ impl Search {
         let mut changed = false;
         if self.due.is_some_and(|t| Instant::now() >= t) {
             self.due = None;
+            if self.query.is_empty() {
+                self.worker = None;
+                return false;
+            }
             self.request(0);
             changed = true;
         }
-        loop {
-            match self.receiver.try_recv() {
+        while let Some(worker) = &self.worker {
+            match worker.receiver.try_recv() {
                 Ok(Response::Page(generation, result)) => changed |= self.accept(generation, result),
                 Ok(Response::Refresh(generation, cancel)) => {
                     if generation == self.generation && !cancel.is_cancelled() && !self.query.is_empty() {
@@ -491,6 +523,7 @@ impl Search {
                 }
                 Err(mpsc::TryRecvError::Empty) => break,
                 Err(mpsc::TryRecvError::Disconnected) => {
+                    self.worker = None;
                     if self.busy {
                         self.due = None;
                         changed |= self.accept(
@@ -1303,7 +1336,6 @@ pub(super) fn create(
                 }
                 message if message == super::wake::READY || (message == WM_TIMER && wp == POLL) => {
                     state.wake.received();
-                    invalidate(hwnd);
                     unsafe {
                         KillTimer(hwnd, POLL);
                     }
@@ -1317,12 +1349,16 @@ pub(super) fn create(
                     if let Some(due) = state.due {
                         let delay = due
                             .saturating_duration_since(Instant::now())
-                            .as_millis()
-                            .clamp(1, 1000) as u32;
+                            .as_nanos().div_ceil(1_000_000)
+                            .clamp(1, 60_000) as u32;
                         unsafe {
                             SetTimer(hwnd, POLL, delay, None);
                         }
                     }
+                    if message == WM_TIMER && state.query.is_empty() {
+                        return Some(0);
+                    }
+                    invalidate(hwnd);
                     if let Some(input) = input.borrow_mut().as_mut() {
                         let m = model.borrow();
                         input.appearance(
