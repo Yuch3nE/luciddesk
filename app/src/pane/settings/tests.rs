@@ -2435,13 +2435,25 @@ fn font_search_uses_owned_surface_and_accepts_unicode_text() {
         .on_message(|_, message, _, _| (message == WM_DESTROY).then_some(0))
         .create()
         .unwrap();
-    let hwnd = super::create_font_search(owner.hwnd().cast());
+    let mut body = scene(940.0, 588.0, 11, false, (PanelTheme::Dark, Backdrop::Mica), Default::default());
+    layout::fonts(&mut body, 940.0, &[], 0);
+    let mut editor = font_search::Editor::default();
+    let parent = owner.hwnd().cast();
+    assert!(editor.sync(parent, 11, &body, 1.0, true));
+    let hwnd = editor.hwnd;
     assert!(!hwnd.is_null());
     unsafe {
         assert_eq!(GetWindow(hwnd, GW_OWNER), owner.hwnd().cast());
         assert_eq!(GetWindowLongW(hwnd, GWL_STYLE) as u32 & WS_CHILD, 0);
         assert_ne!(GetWindowLongW(hwnd, GWL_STYLE) as u32 & WS_POPUP, 0);
         SetWindowTextW(hwnd, windows_sys::w!("微软雅黑 UI"));
+        crate::pane::test_support::assert_editor_stable(hwnd, || {
+            assert!(editor.sync(parent, 11, &body, 1.0, true));
+        });
+        assert!(editor.sync(parent, 11, &body, 1.0, false));
+        let mut key = 0;
+        assert_ne!(GetLayeredWindowAttributes(hwnd, &raw mut key, std::ptr::null_mut(), std::ptr::null_mut()), 0);
+        assert_eq!(key, 0xf5f5f5);
         let mut text = [0u16; 64];
         let length = GetWindowTextW(hwnd, text.as_mut_ptr(), text.len() as i32);
         assert_eq!(
@@ -2591,6 +2603,13 @@ fn native_font_search_tracks_window_and_handles_clear_and_page_leave() {
         assert_ne!(IsWindowVisible(editor), 0);
         SetWindowTextW(editor, windows_sys::w!("微软雅黑"));
         assert_eq!(GetWindowTextLengthW(editor), 4);
+        SendMessageW(hwnd, WM_PAINT, 0, 0);
+        crate::pane::test_support::assert_editor_stable(editor, || {
+            for x in [40, 320, 440] {
+                SendMessageW(hwnd, WM_MOUSEMOVE, 0, (200 << 16) | x);
+                SendMessageW(hwnd, WM_PAINT, 0, 0);
+            }
+        });
         crate::i18n::with_locale(2, || {
             SendMessageW(hwnd, crate::i18n::CHANGED, 0, 0);
             SendMessageW(hwnd, WM_PAINT, 0, 0);

@@ -196,6 +196,7 @@ pub(super) struct Editor {
     pub hwnd: windows_sys::Win32::Foundation::HWND,
     font: SearchFontOwner,
     style: (String, u32),
+    dark: Option<bool>,
 }
 impl Default for Editor {
     fn default() -> Self {
@@ -203,6 +204,7 @@ impl Default for Editor {
             hwnd: std::ptr::null_mut(),
             font: Rc::new(RefCell::new(None)),
             style: (String::new(), 0),
+            dark: None,
         }
     }
 }
@@ -215,104 +217,95 @@ impl Editor {
         scale: f32,
         dark: bool,
     ) -> bool {
-        if page == 11 {
-            if let Some(control) = scene
+        if page == 11
+            && let Some(control) = scene
                 .controls
                 .iter()
                 .find(|c| matches!(c.action, Action::FontSearch))
-            {
-                let r = control.bounds;
-                unsafe {
+        {
+            let r = control.bounds;
+            unsafe {
+                if self.hwnd.is_null() {
+                    self.hwnd = create_font_search(hwnd);
                     if self.hwnd.is_null() {
-                        self.hwnd = create_font_search(hwnd);
-                        if self.hwnd.is_null() {
-                            return false;
-                        }
-                        windows_sys::Win32::UI::Input::Ime::ImmAssociateContextEx(
-                            self.hwnd, std::ptr::null_mut(), 0);
-                        SetPropW(hwnd, windows_sys::w!("LucidDesk.FontSearch"), self.hwnd);
-                        windows_sys::Win32::UI::Shell::SetWindowSubclass(
-                            hwnd,
-                            Some(font_search_colors),
-                            0x4c46,
-                            0,
-                        );
-                        if !attach_search_lifetime(self.hwnd, &self.font) {
-                            RemovePropW(hwnd, windows_sys::w!("LucidDesk.FontSearch"));
-                            DestroyWindow(self.hwnd);
-                            self.hwnd = std::ptr::null_mut();
-                            return false;
-                        }
-                        SendMessageW(
-                            self.hwnd,
-                            windows_sys::Win32::UI::Controls::EM_SETLIMITTEXT,
-                            128,
-                            0,
-                        );
+                        return false;
                     }
-                    let font_style = (fonts::family(), (scale * 96.0).round() as u32);
-                    if self.style != font_style {
-                        let face: Vec<u16> = font_style.0.encode_utf16().chain(Some(0)).collect();
-                        let font = CreateFontW(
-                            -(Style::TEXT_SIZE * scale).round() as i32,
-                            0,
-                            0,
-                            0,
-                            FW_NORMAL as i32,
-                            0,
-                            0,
-                            0,
-                            DEFAULT_CHARSET as u32,
-                            0,
-                            0,
-                            ANTIALIASED_QUALITY as u32,
-                            0,
-                            face.as_ptr(),
-                        );
-                        if !font.is_null() {
-                            SendMessageW(self.hwnd, WM_SETFONT, font as usize, 1);
-                            *self.font.borrow_mut() = Some(SearchFont(font));
-                            self.style = font_style;
-                        }
-                    }
-                    SetLayeredWindowAttributes(
-                        self.hwnd,
-                        if dark { 0x202020 } else { 0xf5f5f5 },
-                        255,
-                        LWA_COLORKEY,
+                    windows_sys::Win32::UI::Input::Ime::ImmAssociateContextEx(
+                        self.hwnd, std::ptr::null_mut(), 0);
+                    SetPropW(hwnd, windows_sys::w!("LucidDesk.FontSearch"), self.hwnd);
+                    windows_sys::Win32::UI::Shell::SetWindowSubclass(
+                        hwnd,
+                        Some(font_search_colors),
+                        0x4c46,
+                        0,
                     );
+                    if !attach_search_lifetime(self.hwnd, &self.font) {
+                        RemovePropW(hwnd, windows_sys::w!("LucidDesk.FontSearch"));
+                        DestroyWindow(self.hwnd);
+                        self.hwnd = std::ptr::null_mut();
+                        return false;
+                    }
                     SendMessageW(
                         self.hwnd,
-                        windows_sys::Win32::UI::Controls::EM_SETCUEBANNER,
+                        windows_sys::Win32::UI::Controls::EM_SETLIMITTEXT,
+                        128,
                         0,
-                        windows_sys::w!("") as isize,
                     );
-                    let vertical_inset = ((r.bottom - r.top - 20.0) * 0.5).max(4.0);
-                    let mut origin = windows_sys::Win32::Foundation::POINT {
-                        x: ((r.left + 40.0) * scale) as i32,
-                        y: ((r.top + vertical_inset) * scale) as i32,
-                    };
-                    ClientToScreen(hwnd, &raw mut origin);
-                    SetWindowPos(
-                        self.hwnd,
-                        std::ptr::null_mut(),
-                        origin.x,
-                        origin.y,
-                        ((r.right - r.left - 80.0) * scale) as i32,
-                        ((r.bottom - r.top - vertical_inset * 2.0).max(16.0) * scale) as i32,
-                        SWP_NOACTIVATE | SWP_NOZORDER | SWP_NOOWNERZORDER,
+                }
+                let font_style = (fonts::family(), (scale * 96.0).round() as u32);
+                if self.style != font_style {
+                    let face: Vec<u16> = font_style.0.encode_utf16().chain(Some(0)).collect();
+                    let font = CreateFontW(
+                        -(Style::TEXT_SIZE * scale).round() as i32,
+                        0,
+                        0,
+                        0,
+                        FW_NORMAL as i32,
+                        0,
+                        0,
+                        0,
+                        DEFAULT_CHARSET as u32,
+                        0,
+                        0,
+                        ANTIALIASED_QUALITY as u32,
+                        0,
+                        face.as_ptr(),
                     );
-                    let visible = IsWindowVisible(hwnd) != 0
-                        && IsIconic(hwnd) == 0
-                        && (scene.fixed_list()
-                            || scene
-                                .viewport
-                                .as_ref()
-                                .is_none_or(|v| r.top >= v.top && r.bottom <= v.bottom));
+                    if !font.is_null() {
+                        SendMessageW(self.hwnd, WM_SETFONT, font as usize, 1);
+                        *self.font.borrow_mut() = Some(SearchFont(font));
+                        self.style = font_style;
+                    }
+                }
+                if self.dark != Some(dark) && SetLayeredWindowAttributes(
+                    self.hwnd, if dark { 0x202020 } else { 0xf5f5f5 }, 255, LWA_COLORKEY,
+                ) != 0 {
+                    self.dark = Some(dark);
+                    InvalidateRect(self.hwnd, std::ptr::null(), 1);
+                }
+                let vertical_inset = ((r.bottom - r.top - 20.0) * 0.5).max(4.0);
+                let origin = windows_sys::Win32::Foundation::POINT {
+                    x: ((r.left + 40.0) * scale) as i32,
+                    y: ((r.top + vertical_inset) * scale) as i32,
+                };
+                crate::pane::window::position_editor(
+                    hwnd, self.hwnd, origin,
+                    ((r.right - r.left - 80.0) * scale) as i32,
+                    ((r.bottom - r.top - vertical_inset * 2.0).max(16.0) * scale) as i32,
+                    SWP_NOZORDER | SWP_NOOWNERZORDER,
+                );
+                let visible = IsWindowVisible(hwnd) != 0
+                    && IsIconic(hwnd) == 0
+                    && (scene.fixed_list()
+                        || scene
+                            .viewport
+                            .as_ref()
+                            .is_none_or(|v| r.top >= v.top && r.bottom <= v.bottom));
+                if visible != (IsWindowVisible(self.hwnd) != 0) {
                     ShowWindow(self.hwnd, if visible { SW_SHOWNOACTIVATE } else { SW_HIDE });
                 }
             }
-        } else if !self.hwnd.is_null() {
+        } else if !self.hwnd.is_null() && unsafe { IsWindowVisible(self.hwnd) } != 0 {
             unsafe {
                 ShowWindow(self.hwnd, SW_HIDE);
             }

@@ -678,33 +678,13 @@ impl Editor {
 fn position_editor(owner: HWND, editor: HWND, line_height: i32) {
     let s = scale(owner);
     let mut r = RECT::default();
-    let mut p = POINT {
+    unsafe { GetClientRect(owner, &raw mut r); }
+    let origin = POINT {
         x: (44.0 * s) as i32,
         y: (((TOP * s).round() as i32 - line_height) / 2).max(0),
     };
-    unsafe {
-        GetClientRect(owner, &raw mut r);
-        ClientToScreen(owner, &raw mut p);
-        let mut before = RECT::default();
-        GetWindowRect(editor, &raw mut before);
-        let width = (r.right - (90.0 * s) as i32).max(1);
-        let height = line_height;
-        if before.left != p.x
-            || before.top != p.y
-            || before.right - before.left != width
-            || before.bottom - before.top != height
-        {
-            SetWindowPos(
-                editor,
-                std::ptr::null_mut(),
-                p.x,
-                p.y,
-                width,
-                height,
-                SWP_NOACTIVATE | SWP_NOZORDER,
-            );
-        }
-    }
+    let width = (r.right - (90.0 * s) as i32).max(1);
+    super::window::position_editor(owner, editor, origin, width, line_height, SWP_NOZORDER);
 }
 impl Drop for Editor {
     fn drop(&mut self) {

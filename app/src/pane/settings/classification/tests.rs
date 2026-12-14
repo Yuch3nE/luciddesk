@@ -1486,6 +1486,9 @@ fn partially_visible_native_input_uses_a_region_and_restores_full_text_area() {
     unsafe {
         let input = GetDlgItem(hwnd, Field::Extensions.id());
         assert_ne!(IsWindowVisible(input), 0);
+        crate::pane::test_support::assert_editor_stable(input, || {
+            inputs.sync(&body, 1.0, false, false);
+        });
         let region = CreateRectRgn(0, 0, 0, 0);
         assert_ne!(GetWindowRgn(input, region), 0);
         let mut bounds = RECT::default();

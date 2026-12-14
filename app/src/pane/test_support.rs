@@ -31,6 +31,40 @@ pub(crate) fn apartment() -> Apartment {
     }
 }
 
+/// Owner-only updates should leave a native editor's surface and selection alone.
+pub(super) fn assert_editor_stable(edit: windows_sys::Win32::Foundation::HWND, update: impl FnOnce()) {
+    use windows_sys::Win32::{
+        Foundation::HWND,
+        Graphics::Gdi::UpdateWindow,
+        UI::{Controls::*, Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass}, WindowsAndMessaging::*},
+    };
+    thread_local! {
+        static MESSAGES: std::cell::RefCell<Vec<u32>> = const { std::cell::RefCell::new(Vec::new()) };
+    }
+    unsafe extern "system" fn observe(
+        edit: HWND, msg: u32, wp: usize, lp: isize, _: usize, _: usize,
+    ) -> isize {
+        if matches!(msg, EM_SETRECT | EM_SETRECTNP | EM_SETCUEBANNER | WM_SETFONT
+            | WM_WINDOWPOSCHANGING | WM_SHOWWINDOW | WM_ERASEBKGND | WM_PAINT)
+        {
+            MESSAGES.with_borrow_mut(|messages| messages.push(msg));
+        }
+        unsafe { DefSubclassProc(edit, msg, wp, lp) }
+    }
+    unsafe {
+        UpdateWindow(edit);
+        let selection = SendMessageW(edit, EM_GETSEL, 0, 0);
+        MESSAGES.with_borrow_mut(Vec::clear);
+        assert_ne!(SetWindowSubclass(edit, Some(observe), 2, 0), 0);
+        update();
+        UpdateWindow(edit);
+        RemoveWindowSubclass(edit, Some(observe), 2);
+        let messages = MESSAGES.take();
+        assert!(messages.is_empty(), "unexpected editor messages: {messages:#x?}");
+        assert_eq!(SendMessageW(edit, EM_GETSEL, 0, 0), selection);
+    }
+}
+
 pub(super) fn wait_until_revealed(hwnd: windows_sys::Win32::Foundation::HWND) {
     use windows::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DwmGetWindowAttribute};
     use windows_sys::Win32::UI::WindowsAndMessaging::*;

@@ -56,6 +56,32 @@ impl MenuOwner {
 pub(super) use context_menu::dispatch_sort_menu;
 
 pub const ANIMATE_FOLD: u32 = WM_APP + 10;
+
+/// Native EDIT popups have their own surface above the composition canvas.
+/// Return whether the text area needs reformatting after a resize.
+pub(super) fn position_editor(
+    owner: HWND,
+    edit: HWND,
+    mut origin: POINT,
+    width: i32,
+    height: i32,
+    flags: SET_WINDOW_POS_FLAGS,
+) -> bool {
+    unsafe {
+        if ClientToScreen(owner, &raw mut origin) == 0 {
+            return false;
+        }
+        let mut before = RECT::default();
+        GetWindowRect(edit, &raw mut before);
+        let resized = before.right - before.left != width || before.bottom - before.top != height;
+        if !resized && before.left == origin.x && before.top == origin.y {
+            return false;
+        }
+        SetWindowPos(edit, HWND_TOP, origin.x, origin.y, width, height, SWP_NOACTIVATE | flags) != 0
+            && resized
+    }
+}
+
 pub(super) fn update_auto_hide(hwnd: HWND, enabled: bool) {
     unsafe {
         if !enabled {

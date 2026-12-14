@@ -360,91 +360,82 @@ unsafe fn sync_appearance(owner: HWND, edit: HWND, pointer: *mut Editor) {
 
 unsafe fn resize(edit: HWND, pointer: *mut Editor) {
     let editor = unsafe { &*pointer };
-    let Ok(model) = editor.model.try_borrow() else {
-        return;
-    };
-    if editor.title_commit.is_some() {
-        unsafe {
-            let scale = GetDpiForWindow(editor.owner).max(96) as f32 / 96.0;
-            let mut client = RECT::default();
-            GetClientRect(editor.owner, &raw mut client);
-            let width = client.right as f32 / scale;
-            let bounds = model.title_edit_bounds(width, editor.title_target);
-            let mut origin = POINT {
-                x: (bounds.x * scale).round() as i32,
-                y: (bounds.y * scale).round() as i32,
-            };
-            ClientToScreen(editor.owner, &raw mut origin);
-            let width = (bounds.width * scale).round().max(1.0) as i32;
-            let height = (bounds.height * scale).round().max(1.0) as i32;
-            let mut before = RECT::default();
-            GetWindowRect(edit, &raw mut before);
-            let size_changed =
-                before.right - before.left != width || before.bottom - before.top != height;
-            if size_changed || before.left != origin.x || before.top != origin.y {
-                SetWindowPos(
-                    edit,
-                    HWND_TOP,
-                    origin.x,
-                    origin.y,
-                    width,
-                    height,
-                    SWP_NOACTIVATE,
-                );
-            }
-            let dc = GetDC(edit);
-            let old = SelectObject(dc, editor.font);
-            let mut metrics = TEXTMETRICW::default();
-            GetTextMetricsW(dc, &raw mut metrics);
-            SelectObject(dc, old);
-            ReleaseDC(edit, dc);
-            let padding = (8.0 * scale).min(width as f32 * 0.15).round() as i32;
-            let top = ((height - metrics.tmHeight) / 2).max(1);
-            let bounds = RECT {
-                left: padding,
-                top,
-                right: (width - padding).max(padding + 1),
-                bottom: (height - 1).max(top + 1),
-            };
-            SendMessageW(edit, EM_SETRECT, 0, (&raw const bounds) as isize);
-        }
-        return;
-    }
-    let Some(index) = model
-        .items
-        .iter()
-        .position(|item| item.identity == editor.identity)
-    else {
-        unsafe {
-            PostMessageW(edit, FINISH, 0, 0);
-        }
-        return;
-    };
+    let Ok(model) = editor.model.try_borrow() else { return; };
     let mut client = RECT::default();
-    unsafe {
-        GetClientRect(editor.owner, &raw mut client);
-    }
+    unsafe { GetClientRect(editor.owner, &raw mut client); }
     let scale = unsafe { GetDpiForWindow(editor.owner) }.max(96) as f32 / 96.0;
-    let grid = model.grid(client.right as f32 / scale, client.bottom as f32 / scale);
-    let (x, y) = model.cell(grid, index);
+    let title = editor.title_commit.is_some();
     let list = model.is_list();
-    let columns = model.list_columns(grid.cell_width);
-    let (left, available, top) = if list {
-        (x + columns[0], columns[1] - columns[0] - 8.0, y + 2.0)
+    let (owner, font) = (editor.owner, editor.font);
+    let (origin, width, height) = if title {
+        let bounds = model.title_edit_bounds(client.right as f32 / scale, editor.title_target);
+        drop(model);
+        let origin = POINT {
+            x: (bounds.x * scale).round() as i32,
+            y: (bounds.y * scale).round() as i32,
+        };
+        let width = (bounds.width * scale).round().max(1.0) as i32;
+        let height = (bounds.height * scale).round().max(1.0) as i32;
+        (origin, width, height)
     } else {
-        (
-            x,
-            grid.cell_width,
-            y + grid.icon_top() + grid.icon_size + super::layout::LABEL_OFFSET - 2.0 - 2.0 / scale,
-        )
+        let Some(index) = model.items.iter().position(|item| item.identity == editor.identity) else {
+            unsafe { PostMessageW(edit, FINISH, 0, 0); }
+            return;
+        };
+        let grid = model.grid(client.right as f32 / scale, client.bottom as f32 / scale);
+        let (x, y) = model.cell(grid, index);
+        let (left, available, top) = if list {
+            let columns = model.list_columns(grid.cell_width);
+            (x + columns[0], columns[1] - columns[0] - 8.0, y + 2.0)
+        } else {
+            (x, grid.cell_width,
+                y + grid.icon_top() + grid.icon_size + super::layout::LABEL_OFFSET - 2.0 - 2.0 / scale)
+        };
+        drop(model);
+        let center = (left + available / 2.0) * scale;
+        let maximum = (available * scale).round() as i32;
+        let (width, height) = if list {
+            (maximum.max(24), ((super::layout::LIST_ROW - 4.0) * scale).round() as i32)
+        } else {
+            unsafe { icon_editor_size(edit, font, maximum) }
+        };
+        let origin = POINT {
+            x: ((center - width as f32 / 2.0).round() as i32).clamp(0, (client.right - width).max(0)),
+            y: (top * scale).round() as i32,
+        };
+        (origin, width, height)
     };
-    let center = (left + available / 2.0) * scale;
-    let top = (top * scale).round() as i32;
-    let maximum = (available * scale).round() as i32;
-    drop(model);
+    // Reapplying EM_SETRECT erases the layered EDIT even when nothing moved.
+    let resized = super::window::position_editor(owner, edit, origin, width, height, 0);
+    if !resized || !(title || list) {
+        return;
+    }
     unsafe {
         let dc = GetDC(edit);
-        let old = SelectObject(dc, editor.font);
+        let old = SelectObject(dc, font);
+        let mut metrics = TEXTMETRICW::default();
+        GetTextMetricsW(dc, &raw mut metrics);
+        SelectObject(dc, old);
+        ReleaseDC(edit, dc);
+        let padding = if title { (8.0 * scale).min(width as f32 * 0.15) } else { 6.0 * scale };
+        let padding = padding.round() as i32;
+        let top = ((height - metrics.tmHeight) / 2).max(1);
+        let format = RECT {
+            left: padding,
+            top,
+            right: (width - padding).max(padding + 1),
+            bottom: (height - 1).max(top + 1),
+        };
+        let message = if title { EM_SETRECT } else { EM_SETRECTNP };
+        SendMessageW(edit, message, 0, (&raw const format) as isize);
+    }
+}
+
+// Only icon labels wrap and grow with the text entered by the user.
+unsafe fn icon_editor_size(edit: HWND, font: HFONT, maximum: i32) -> (i32, i32) {
+    unsafe {
+        let dc = GetDC(edit);
+        let old = SelectObject(dc, font);
         let mut metrics = TEXTMETRICW::default();
         GetTextMetricsW(dc, &raw mut metrics);
         let mut value = wide(&text(edit));
@@ -458,64 +449,16 @@ unsafe fn resize(edit: HWND, pointer: *mut Editor) {
             value.as_mut_ptr(),
             -1,
             &raw mut bounds,
-            DT_CALCRECT
-                | (if list { DT_SINGLELINE } else { DT_WORDBREAK })
-                | DT_EDITCONTROL
-                | DT_NOPREFIX,
+            DT_CALCRECT | DT_WORDBREAK | DT_EDITCONTROL | DT_NOPREFIX,
         );
         SelectObject(dc, old);
         ReleaseDC(edit, dc);
-        let width = if list {
-            maximum.max(24)
-        } else {
-            (bounds.right - bounds.left + 8).clamp(24, maximum.max(24))
-        };
+        let width = (bounds.right - bounds.left + 8).clamp(24, maximum.max(24));
         let height = (bounds.bottom - bounds.top)
             .max(metrics.tmHeight)
             .min(metrics.tmHeight.max(1) * 6)
             + 4;
-        let height = if list {
-            ((super::layout::LIST_ROW - 4.0) * scale).round() as i32
-        } else {
-            height
-        };
-        let left =
-            ((center - width as f32 / 2.0).round() as i32).clamp(0, (client.right - width).max(0));
-        let mut before = RECT::default();
-        GetWindowRect(edit, &raw mut before);
-        // A child EDIT shares the owner's missing GDI redirection bitmap and
-        // disappears underneath DirectComposition. An owned popup has its own
-        // surface; its position must therefore be expressed in screen pixels.
-        let mut origin = POINT { x: left, y: top };
-        ClientToScreen(editor.owner, &raw mut origin);
-        if (
-            before.left,
-            before.top,
-            before.right - before.left,
-            before.bottom - before.top,
-        ) != (origin.x, origin.y, width, height)
-        {
-            SetWindowPos(
-                edit,
-                HWND_TOP,
-                origin.x,
-                origin.y,
-                width,
-                height,
-                SWP_NOACTIVATE,
-            );
-        }
-        if list {
-            let padding = (6.0 * scale).round() as i32;
-            let top = ((height - metrics.tmHeight) / 2).max(1);
-            let format = RECT {
-                left: padding,
-                top,
-                right: (width - padding).max(padding + 1),
-                bottom: (height - 1).max(top + 1),
-            };
-            SendMessageW(edit, EM_SETRECTNP, 0, (&raw const format) as isize);
-        }
+        (width, height)
     }
 }
 
@@ -856,6 +799,32 @@ unsafe extern "system" fn owner_proc(
 mod tests {
     use super::*;
 
+    unsafe fn assert_hover_preserves_editor(owner: HWND, edit: HWND, model: &RefCell<GroupModel>) {
+        unsafe {
+            SendMessageW(edit, EM_SETSEL, 0, 1);
+            crate::pane::test_support::assert_editor_stable(edit, || {
+                for item in [Some(0), None, Some(0), None] {
+                    model.borrow_mut().hovered_item = item;
+                    SendMessageW(owner, WM_PAINT, 0, 0);
+                    UpdateWindow(edit);
+                }
+            });
+        }
+    }
+
+    unsafe fn assert_format_tracks_width(owner: HWND, edit: HWND) {
+        unsafe {
+            let flags = SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE;
+            let mut format = RECT::default();
+            SendMessageW(edit, EM_GETRECT, 0, (&raw mut format) as isize);
+            SetWindowPos(owner, HWND_TOP, 0, 0, 520, 300, flags);
+            let mut wider = RECT::default();
+            SendMessageW(edit, EM_GETRECT, 0, (&raw mut wider) as isize);
+            assert!(wider.right > format.right, "a wider pane must expand the text area");
+            SetWindowPos(owner, HWND_TOP, 0, 0, 400, 300, flags);
+        }
+    }
+
     unsafe extern "system" fn record_right_click(
         edit: HWND, msg: u32, wp: usize, lp: isize, _: usize, data: usize,
     ) -> isize {
@@ -974,6 +943,8 @@ mod tests {
             let region = CreateRectRgn(0, 0, 0, 0);
             assert_eq!(GetWindowRgn(edit, region), 0, "list rename must not apply aliased GDI region clipping");
             DeleteObject(region);
+            assert_hover_preserves_editor(owner, edit, &model);
+            assert_format_tracks_width(owner, edit);
 
             let events = RefCell::new(Vec::<(u32, isize)>::new());
             assert_ne!(SetWindowSubclass(edit, Some(record_right_click), 1, (&raw const events) as usize), 0);
@@ -1126,6 +1097,7 @@ mod tests {
                 (&raw mut end) as isize,
             );
             assert_eq!((start, end), (0, 5));
+            assert_hover_preserves_editor(owner, edit, &model);
             let mut original = RECT::default();
             GetWindowRect(edit, &raw mut original);
             SetWindowPos(
@@ -1215,6 +1187,8 @@ mod tests {
                 (8.0 * dpi).min((bounds.right - bounds.left) as f32 * 0.15).round() as i32
             );
             assert!(format.top > 0, "title text has vertical padding");
+            assert_hover_preserves_editor(owner, edit, &model);
+            assert_format_tracks_width(owner, edit);
             // Empty commit flags invalid state without closing the editor.
             SetWindowTextW(edit, windows_sys::w!("   "));
             SendMessageW(edit, FINISH, 1, 0);
@@ -1303,6 +1277,7 @@ mod tests {
             SendMessageW(edit, EM_GETRECT, 0, (&raw mut format) as isize);
             assert_eq!(format.left, (8.0 * dpi).min((bounds.right - bounds.left) as f32 * 0.15).round() as i32);
             assert_ne!(GetWindowLongW(edit, GWL_STYLE) as u32 & ES_CENTER as u32, 0);
+            assert_hover_preserves_editor(owner, edit, &model);
             SendMessageW(GetPropW(owner, PROPERTY), FINISH, 0, 0);
             assert!(!active(owner));
             show(owner, &identity, "网易云音乐", model.clone()).unwrap();

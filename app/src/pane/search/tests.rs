@@ -290,6 +290,12 @@ fn clear_button_keeps_fixed_input_and_ime_escape_is_not_intercepted() {
         assert!(bounds.bottom as f32 / scale(hwnd) > TOP);
         let x = bounds.right - (28.0 * scale(hwnd)) as i32;
         let y = (28.0 * scale(hwnd)) as i32;
+        crate::pane::test_support::assert_editor_stable(edit(hwnd), || {
+            for px in [x, 4, x] {
+                SendMessageW(hwnd, WM_MOUSEMOVE, 0, ((y << 16) | px) as isize);
+                SendMessageW(hwnd, WM_PAINT, 0, 0);
+            }
+        });
         SendMessageW(
             hwnd,
             WM_LBUTTONDOWN,
