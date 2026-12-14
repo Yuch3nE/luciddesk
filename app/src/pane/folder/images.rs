@@ -2,6 +2,7 @@
 use super::*;
 use std::{
     collections::{BTreeMap, VecDeque},
+    os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle},
     sync::Mutex,
     time::{Duration, Instant},
 };
@@ -10,6 +11,20 @@ pub(in crate::pane) type SharedCache = Arc<Mutex<Cache>>;
 const IMAGE_BYTES: usize = 32 * 1024 * 1024;
 const MAX_ENTRIES: usize = 4096;
 const WORKERS: usize = 3;
+const CHECK_INTERVAL: Duration = Duration::from_secs(30);
+const COLD_AFTER: Duration = Duration::from_secs(120);
+
+windows_link::link!("kernel32.dll" "system" fn CreateMemoryResourceNotification(kind: i32) -> windows_sys::Win32::Foundation::HANDLE);
+windows_link::link!("kernel32.dll" "system" fn QueryMemoryResourceNotification(handle: windows_sys::Win32::Foundation::HANDLE, signaled: *mut i32) -> i32);
+
+fn low_memory() -> bool {
+    const LOW_MEMORY_RESOURCE_NOTIFICATION: i32 = 0;
+    let handle = unsafe { CreateMemoryResourceNotification(LOW_MEMORY_RESOURCE_NOTIFICATION) };
+    if handle.is_null() { return false; }
+    let notification = unsafe { OwnedHandle::from_raw_handle(handle) };
+    let mut signaled = 0;
+    unsafe { QueryMemoryResourceNotification(notification.as_raw_handle(), &mut signaled) != 0 && signaled != 0 }
+}
 
 struct Entry {
     identity: ShellIdentity,
@@ -23,7 +38,20 @@ struct Variant {
     image: Arc<assets::Pixels>,
     resolution: i32,
     used: u64,
+    cold_since: Option<Instant>,
     bytes: usize,
+}
+
+#[derive(Default)]
+struct Stats {
+    peak_bytes: usize,
+    hits: u64,
+    loads: u64,
+    invalidated: u64,
+    evicted: u64,
+    expired: u64,
+    pressure: u64,
+    released: u64,
 }
 
 impl Entry {
@@ -43,6 +71,8 @@ pub(in crate::pane) struct Cache {
     clock: u64,
     bytes: usize,
     limit: usize,
+    next_check: Option<Instant>,
+    stats: Stats,
 }
 
 impl Default for Cache {
@@ -53,11 +83,85 @@ impl Default for Cache {
             clock: 0,
             bytes: 0,
             limit: IMAGE_BYTES,
+            next_check: None,
+            stats: Stats::default(),
         }
     }
 }
 
 impl Cache {
+    fn trim(
+        &mut self,
+        now: Instant,
+        pressure: bool,
+        directories: &HashSet<&Path>,
+        visible: &HashSet<(&ShellIdentity, i32)>,
+    ) {
+        self.entries.retain(|_, entry| {
+            let current = entry.identity.file_system_path().and_then(Path::parent)
+                .is_some_and(|path| directories.contains(path));
+            let in_use = |v: &Variant| visible.contains(&(&entry.identity, v.resolution));
+            // Keep one warm size in a current directory, even while collapsed.
+            // Multiple panels at different DPIs can also be using several sizes at once.
+            let warm = if current && !pressure && !entry.variants.iter().any(in_use) {
+                entry.variants.iter().map(|v| v.used).max()
+            } else {
+                None
+            };
+            entry.variants.retain_mut(|variant| {
+                if in_use(variant) || warm == Some(variant.used) {
+                    variant.cold_since = None;
+                    return true;
+                }
+                if !pressure && now.duration_since(*variant.cold_since.get_or_insert(now)) < COLD_AFTER {
+                    return true;
+                }
+                if pressure {
+                    self.stats.pressure += 1;
+                } else {
+                    self.stats.expired += 1;
+                }
+                self.bytes -= variant.bytes;
+                self.order.remove(&variant.used);
+                false
+            });
+            !entry.variants.is_empty()
+        });
+        self.next_check = (!self.entries.is_empty()).then_some(now + CHECK_INTERVAL);
+    }
+
+    fn clear(&mut self) {
+        self.stats.released += self.order.len() as u64;
+        self.entries = HashMap::new();
+        self.order.clear();
+        self.bytes = 0;
+        self.clock = 0;
+        self.next_check = None;
+    }
+
+    fn report(&self) -> String {
+        // Interned pixels may back several paths. The budget charges each variant,
+        // whereas unique_bytes counts each allocation once within this cache.
+        let mut unique = HashSet::new();
+        let mut unique_bytes = 0;
+        let mut cold_bytes = 0;
+        for variant in self.entries.values().flat_map(|entry| &entry.variants) {
+            if unique.insert(Arc::as_ptr(&variant.image)) {
+                unique_bytes += variant.bytes;
+            }
+            if variant.cold_since.is_some() {
+                cold_bytes += variant.bytes;
+            }
+        }
+        let stats = &self.stats;
+        format!(
+            "Folder thumbnail cache: files={} variants={} bytes={} unique_bytes={} cold_bytes={} peak_bytes={} limit_bytes={}\n\
+             Folder thumbnail totals: hits={} loads={} invalidated={} evicted={} expired={} pressure={} released={}",
+            self.entries.len(), self.order.len(), self.bytes, unique_bytes, cold_bytes, stats.peak_bytes, self.limit,
+            stats.hits, stats.loads, stats.invalidated, stats.evicted, stats.expired, stats.pressure, stats.released,
+        )
+    }
+
     pub(super) fn touch(&mut self, keys: &[String], resolution: i32) {
         for key in keys {
             if let Some(entry) = self.entries.get_mut(key)
@@ -66,6 +170,7 @@ impl Cache {
                 self.order.remove(&entry.used);
                 self.clock += 1;
                 entry.used = self.clock;
+                entry.cold_since = None;
                 self.order.insert(entry.used, (key.clone(), resolution));
             }
         }
@@ -85,6 +190,7 @@ impl Cache {
 
     fn remove_path(&mut self, key: &str) {
         if let Some(entry) = self.entries.remove(key) {
+            self.stats.invalidated += entry.variants.len() as u64;
             for variant in entry.variants {
                 self.bytes -= variant.bytes;
                 self.order.remove(&variant.used);
@@ -105,8 +211,10 @@ impl Cache {
         self.order.remove(&variant.used);
         self.clock += 1;
         variant.used = self.clock;
+        variant.cold_since = None;
         self.order.insert(variant.used, (key, resolution));
         item.image = Some(Arc::clone(&variant.image));
+        self.stats.hits += 1;
         true
     }
 
@@ -130,9 +238,14 @@ impl Cache {
                 break;
             };
             self.remove(&key.clone(), *size);
+            self.stats.evicted += 1;
         }
         self.clock += 1;
         self.bytes += bytes;
+        self.stats.peak_bytes = self.stats.peak_bytes.max(self.bytes);
+        if self.next_check.is_none() {
+            self.next_check = Some(Instant::now() + CHECK_INTERVAL);
+        }
         self.order.insert(self.clock, (key.clone(), resolution));
         let entry = self.entries.entry(key).or_insert_with(|| Entry {
             identity: item.identity.clone(),
@@ -145,6 +258,7 @@ impl Cache {
             image: Arc::clone(image),
             resolution,
             used: self.clock,
+            cold_since: None,
             bytes,
         });
     }
@@ -167,6 +281,30 @@ impl Cache {
             self.remove_path(&key);
         }
     }
+}
+
+pub(in crate::pane) fn cache_report(state: &PaneApp) -> String {
+    match state.folder_images.try_lock() {
+        Ok(cache) => cache.report(),
+        Err(_) => "Folder thumbnail cache: unavailable".into(),
+    }
+}
+
+pub(in crate::pane) fn release_unused(state: &PaneApp) {
+    if state.folders.is_empty() {
+        state.folder_images.lock().unwrap().clear();
+    }
+}
+
+pub(super) fn maintain(state: &PaneApp) {
+    if state.folders.is_empty() { return; }
+    let Ok(mut cache) = state.folder_images.try_lock() else { return; };
+    let now = Instant::now();
+    if cache.next_check.is_none_or(|due| now < due) { return; }
+    let directories = state.folders.values().map(|s| s.path.as_path()).collect();
+    let visible = state.folders.values().filter_map(|s| s.viewport.as_ref())
+        .flat_map(|(size, items)| items.iter().map(move |id| (id, *size))).collect();
+    cache.trim(now, low_memory(), &directories, &visible);
 }
 
 /// Shell objects stay inside their worker's STA. Only pixel Arcs cross threads.
@@ -214,15 +352,23 @@ fn load_jobs(
                 let Ok(_apartment) = ShellApartment::initialize_sta() else { return; };
                 while current() {
                     let Some(mut item) = queue.lock().unwrap().pop_front() else { break; };
-                    let restored = cache.lock().unwrap().restore(&mut item, resolution);
+                    let restored = {
+                        let mut cache = cache.lock().unwrap();
+                        if !current() { break; }
+                        let hit = cache.restore(&mut item, resolution);
+                        // A UI miss is rechecked here. Count just the actual extraction.
+                        if !hit { cache.stats.loads += 1; }
+                        hit
+                    };
                     if !restored {
                         load(&mut item);
                         if let Some(image) = item.image.take() {
                             item.image = Some(super::super::image_pool::intern(image));
                         }
-                        if current() {
-                            cache.lock().unwrap().insert(&item, resolution);
-                        }
+                        let mut cache = cache.lock().unwrap();
+                        // Serialize the cancellation check with last-panel cleanup.
+                        if !current() { break; }
+                        cache.insert(&item, resolution);
                     }
                     if !current() || sender.send(item).is_err() { break; }
                 }
@@ -292,6 +438,74 @@ mod tests {
             height: 1,
             data: vec![0; 8],
         }));
+    }
+
+    #[test]
+    fn cold_directories_and_obsolete_sizes_expire_without_disturbing_other_panels() {
+        let mut cache = Cache::default();
+        let mut photo = item("visible.jpg");
+        let mut old = item(r"previous\old.jpg");
+        let mut collapsed = item("collapsed.jpg");
+        for entry in [&mut photo, &mut old, &mut collapsed] {
+            load(entry);
+            cache.insert(entry, 64);
+        }
+        cache.insert(&photo, 128);
+        cache.insert(&photo, 192);
+        let dirs = HashSet::from([Path::new(r"C:\test")]);
+        let visible = HashSet::from([(&photo.identity, 64), (&photo.identity, 128)]);
+        let now = Instant::now();
+        cache.trim(now, false, &dirs, &visible);
+        cache.trim(now + COLD_AFTER - Duration::from_millis(1), false, &dirs, &visible);
+        assert_eq!(cache.order.len(), 5);
+        assert!(cache.report().contains("cold_bytes=16"));
+        cache.trim(now + COLD_AFTER, false, &dirs, &visible);
+        assert_eq!((cache.bytes, cache.order.len(), cache.stats.expired), (24, 3, 2));
+        assert!(cache.restore(&mut item("collapsed.jpg"), 64));
+        assert!(cache.restore(&mut item("visible.jpg"), 64));
+        assert!(cache.restore(&mut item("visible.jpg"), 128));
+        assert!(!cache.restore(&mut item("visible.jpg"), 192));
+        assert!(!cache.restore(&mut item(r"previous\old.jpg"), 64));
+        cache.trim(now + COLD_AFTER, true, &dirs, &visible);
+        assert_eq!((cache.bytes, cache.order.len(), cache.stats.pressure), (16, 2, 1));
+        assert_eq!(cache.stats.hits, 3);
+        assert_eq!(cache.stats.peak_bytes, 40);
+    }
+
+    #[test]
+    fn revisiting_a_directory_restarts_its_grace_period() {
+        let mut cache = Cache::default();
+        let mut photo = item("photo.jpg");
+        load(&mut photo);
+        cache.insert(&photo, 64);
+        let now = Instant::now();
+        let empty = HashSet::new();
+        cache.trim(now, false, &empty, &HashSet::new());
+        assert!(cache.restore(&mut item("photo.jpg"), 64));
+        cache.trim(now + COLD_AFTER, false, &empty, &HashSet::new());
+        assert_eq!(cache.bytes, 8);
+        cache.trim(now + COLD_AFTER * 2, false, &empty, &HashSet::new());
+        assert!(cache.entries.is_empty() && cache.order.is_empty());
+        assert_eq!(cache.bytes, 0);
+        assert!(cache.next_check.is_none());
+    }
+
+    #[test]
+    fn diagnostics_deduplicate_pixels_and_keep_counts_without_paths() {
+        let mut cache = Cache::default();
+        let mut first = item("private-document.txt");
+        load(&mut first);
+        let mut second = item("another.txt");
+        second.image = first.image.clone();
+        cache.insert(&first, 64);
+        cache.insert(&second, 64);
+        let report = cache.report();
+        assert!(report.contains("files=2 variants=2 bytes=16 unique_bytes=8"));
+        assert!(!report.contains("private-document") && !report.contains(r"C:\test"));
+        cache.clear();
+        let report = cache.report();
+        assert!(report.contains("variants=0 bytes=0 unique_bytes=0"));
+        assert!(report.contains("peak_bytes=16") && report.contains("released=2"));
     }
 
     #[test]
@@ -451,6 +665,7 @@ mod tests {
         load(&mut value);
         cache.insert(&value, 128);
         assert_eq!(cache.bytes, 16);
+        assert_eq!(cache.stats.evicted, 1);
         assert!(cache.restore(&mut item("a"), 128));
         assert!(!cache.restore(&mut item("b"), 128));
         assert!(cache.restore(&mut item("c"), 128));
@@ -461,6 +676,7 @@ mod tests {
         assert!(!cache.restore(&mut item("failure"), 128));
         cache.retain_folder(Path::new(r"C:\test"), &HashMap::new());
         assert_eq!(cache.bytes, 0);
+        assert_eq!(cache.stats.invalidated, 2);
         assert!(cache.entries.is_empty());
     }
 
@@ -541,5 +757,8 @@ mod tests {
             &mut items,
         );
         assert!((1..=WORKERS).contains(&calls.load(Ordering::SeqCst)));
+        let cache = cache.lock().unwrap();
+        assert_eq!(cache.stats.loads, calls.load(Ordering::SeqCst) as u64);
+        assert!(cache.entries.is_empty(), "cancelled loads must not repopulate a retired cache");
     }
 }

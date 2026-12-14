@@ -136,6 +136,7 @@ pub(super) fn close(state: &Rc<RefCell<PaneApp>>, id: PanelId) -> Result<bool, S
         s.folders.remove(&member);
         s.tab_models.remove(&member);
     }
+    folder::release_unused(&s);
     let view = s
         .views
         .iter()

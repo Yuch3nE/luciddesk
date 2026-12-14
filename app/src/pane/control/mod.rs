@@ -889,6 +889,7 @@ fn present(state: &Rc<RefCell<PaneApp>>, before: &Workspace) -> Result<(), Strin
         let live: std::collections::HashSet<_> = s.workspace.panels().iter().map(Panel::id).collect();
         s.tab_models.retain(|id,_| live.contains(id));
         s.folders.retain(|id,_| live.contains(id));
+        folder::release_unused(&s);
         removed
     };
     drop(removed);

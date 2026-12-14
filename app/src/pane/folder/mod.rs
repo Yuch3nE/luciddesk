@@ -8,6 +8,7 @@ use std::sync::Mutex;
 mod display_name;
 pub(super) mod entry_mode;
 mod images;
+pub(super) use images::{cache_report, release_unused};
 mod preferences;
 mod visibility;
 pub(super) use entry_mode::EntryMode;
@@ -517,7 +518,11 @@ impl Source {
                             let result = scan_folder(&root, visibility)
                                 .map(|mut items| {
                                     let live = items.iter().map(|item| (item.identity.persistent_key(), item)).collect();
-                                    cache.lock().unwrap().retain_folder(&root, &live);
+                                    let mut cache = cache.lock().unwrap();
+                                    if !commands.stop.load(Ordering::Acquire) {
+                                        cache.retain_folder(&root, &live);
+                                    }
+                                    drop(cache);
                                     sort_items(&mut items, applied_sort);
                                     Scan { items, sort: applied_sort }
                                 })
@@ -665,8 +670,8 @@ pub(super) fn ensure(state: &mut PaneApp, id: PanelId) -> Result<(), String> {
             let source = Source::start_with(path, state.wake.clone(), Arc::clone(&state.folder_images), sort)?;
             state.folders.insert(id, source);
         }
-    } else {
-        state.folders.remove(&id);
+    } else if state.folders.remove(&id).is_some() {
+        release_unused(state);
     }
     Ok(())
 }
@@ -678,6 +683,7 @@ struct ItemPatch {
 }
 
 pub(super) fn poll(state: &mut PaneApp) -> Vec<(PanelId, ShellIdentity)> {
+    images::maintain(state);
     let mut refresh = HashMap::new();
     let mut repaint = HashMap::<PanelId, HashMap<ShellIdentity, ItemPatch>>::new();
     for (&id, source) in &mut state.folders {

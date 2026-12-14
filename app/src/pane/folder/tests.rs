@@ -111,8 +111,13 @@ fn viewport_keeps_only_requested_pixels_and_reuses_them_from_the_shared_budget()
     assert!(Arc::ptr_eq(source.items[0].image.as_ref().unwrap(), &first_pixels.upgrade().unwrap()));
     assert!(source.set_viewport(None));
     assert!(source.items.iter().all(|item| item.image.is_none()));
-    *app.folder_images.lock().unwrap() = Default::default();
+    let state = Rc::new(RefCell::new(app));
+    handle(&state, ids[0], Event::ClosePane).unwrap();
+    assert!(first_pixels.upgrade().is_some(), "the other panel still shares this cache");
+    handle(&state, ids[1], Event::ClosePane).unwrap();
     assert!(first_pixels.upgrade().is_none());
+    let report = cache_report(&state.borrow());
+    assert!(report.contains("files=0 variants=0 bytes=0") && report.contains("released=2"), "{report}");
 }
 
 #[test]

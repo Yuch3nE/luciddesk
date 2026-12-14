@@ -400,6 +400,7 @@ pub(super) fn reload(state: &Rc<RefCell<PaneApp>>) -> Result<(), String> {
         let session = s.session.take();
         let registrations = std::mem::take(&mut s.drops);
         s.folders.clear();
+        folder::release_unused(&s);
         s.tab_models.clear();
         s.images.clear();
         for v in &s.views {
