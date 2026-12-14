@@ -40,18 +40,19 @@ pub(super) fn refresh_programs(page: usize) {
 
 #[derive(Default)]
 struct ProgramProbes {
+    active: bool,
     page: Option<usize>,
     wake: wake::Wake,
 }
 
 impl ProgramProbes {
-    fn sync(&mut self, hwnd: HWND, page: usize, visible: Option<bool>) -> bool {
-        let active = matches!(page, 3 | 4) && visible.unwrap_or_else(|| unsafe {
+    fn sync(&mut self, hwnd: HWND, page: usize, visible: Option<bool>) {
+        let active = self.active && matches!(page, 3 | 4) && visible.unwrap_or_else(|| unsafe {
             IsWindowVisible(hwnd) != 0 && IsIconic(hwnd) == 0
         });
         let next_page = active.then_some(page);
         if self.page == next_page {
-            return false;
+            return;
         }
 
         self.pause(hwnd);
@@ -61,7 +62,6 @@ impl ProgramProbes {
             // Binding posts READY, so entering or restoring the page probes immediately.
             self.wake.bind(hwnd as isize);
         }
-        true
     }
 
     fn pause(&mut self, hwnd: HWND) {
@@ -267,7 +267,13 @@ pub(super) fn show_at(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: u
                 return Some(0);
             }
             if matches!(msg, WM_DESTROY | WM_NCDESTROY) {
+                program_probes.active = false;
                 program_probes.pause(hwnd);
+            }
+            // Visibility alone stays true while another application is in front.
+            // Keep activation state across paints, queued timers and worker replies.
+            if msg == WM_ACTIVATE {
+                program_probes.active = wp as u16 != WA_INACTIVE as u16;
             }
             let probe_timer = msg == WM_TIMER && wp == PROGRAM_PROBE_TIMER;
             if msg == wake::READY {
@@ -284,13 +290,7 @@ pub(super) fn show_at(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: u
                     WM_SIZE if wp == SIZE_MINIMIZED as usize => Some(false),
                     _ => None,
                 };
-                let page_changed = program_probes.sync(hwnd, page, visible);
-                if !page_changed && program_probes.page.is_some()
-                    && msg == WM_ACTIVATE && wp as u16 != WA_INACTIVE as u16
-                {
-                    refresh_programs(page);
-                    program_probes.wake.notify();
-                }
+                program_probes.sync(hwnd, page, visible);
             }
             if msg == wake::READY || probe_timer {
                 if program_probes.poll(hwnd) {

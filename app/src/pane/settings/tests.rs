@@ -132,7 +132,7 @@ fn settings_organizer_and_desktop_pane_corners_blend_with_the_desktop() {
 }
 
 #[test]
-fn settings_program_probes_resume_after_hide_and_minimize() {
+fn settings_program_probes_resume_after_activation_hide_and_minimize() {
     let _sta = crate::pane::test_support::apartment();
     let _graphics = crate::pane::native_graphics::GraphicsLifetime;
     let state = Rc::new(RefCell::new(super::super::tests::test_state()));
@@ -143,7 +143,19 @@ fn settings_program_probes_resume_after_hide_and_minimize() {
         let mut message = MSG::default();
         PeekMessageW(&raw mut message, hwnd, ready, ready, PM_REMOVE) != 0
     };
-    assert!(take_wake(), "opening the preview page requests a probe");
+    // Settings is first prepared with SW_SHOWNOACTIVATE, then activated.
+    unsafe { SendMessageW(hwnd, WM_ACTIVATE, WA_ACTIVE as usize, 0); }
+    assert!(take_wake(), "activating the preview page requests a probe");
+    unsafe {
+        SendMessageW(hwnd, WM_ACTIVATE, WA_INACTIVE as usize, 0);
+        SendMessageW(hwnd, WM_TIMER, PROGRAM_PROBE_TIMER, 0);
+        SendMessageW(hwnd, WM_PAINT, 0, 0);
+        SendMessageW(hwnd, SELECT_TEST_PAGE, 4, 0);
+        SendMessageW(hwnd, SELECT_TEST_PAGE, 3, 0);
+    }
+    assert!(!take_wake(), "stale timers, paints and page changes must not restart inactive probes");
+    unsafe { SendMessageW(hwnd, WM_ACTIVATE, WA_ACTIVE as usize, 0); }
+    assert!(take_wake(), "reactivation requests a fresh probe immediately");
     for (pause, resume) in [(SW_HIDE, SW_SHOWNOACTIVATE), (SW_MINIMIZE, SW_RESTORE)] {
         unsafe {
             ShowWindow(hwnd, pause);
@@ -151,7 +163,10 @@ fn settings_program_probes_resume_after_hide_and_minimize() {
             SendMessageW(hwnd, WM_TIMER, PROGRAM_PROBE_TIMER, 0);
         }
         assert!(!take_wake(), "paused settings must not request another probe");
-        unsafe { ShowWindow(hwnd, resume); }
+        unsafe {
+            ShowWindow(hwnd, resume);
+            SendMessageW(hwnd, WM_ACTIVATE, WA_ACTIVE as usize, 0);
+        }
         assert!(take_wake(), "restoring settings must immediately request a probe");
     }
     unsafe { SendMessageW(hwnd, SELECT_TEST_PAGE, 4, 0); }

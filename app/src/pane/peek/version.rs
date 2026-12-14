@@ -1,24 +1,43 @@
 //! Read the running provider's numeric product version on the settings worker.
-use super::{Provider, app_discovery, require_peek};
-use std::{ffi::c_void, os::windows::ffi::OsStrExt, path::Path, ptr};
+use super::{Provider, RUNNER_PEEK, app_discovery, process_is_running};
+use std::{
+    cell::RefCell, ffi::c_void, os::windows::{ffi::OsStrExt, io::OwnedHandle}, path::Path, ptr,
+};
 
 windows_link::link!("version.dll" "system" fn GetFileVersionInfoSizeW(name: *const u16, handle: *mut u32) -> u32);
 windows_link::link!("version.dll" "system" fn GetFileVersionInfoW(name: *const u16, handle: u32, size: u32, data: *mut c_void) -> i32);
 windows_link::link!("version.dll" "system" fn VerQueryValueW(data: *const c_void, key: *const u16, value: *mut *mut c_void, size: *mut u32) -> i32);
 
 pub(super) fn running(provider: Provider) -> Option<String> {
-    let path = match provider {
-        Provider::Peek => require_peek().ok()?,
-        Provider::QuickLook => {
-            let app_discovery::RunningProcess::Found(path, _) =
-                app_discovery::running_process("QuickLook.exe", |_| true)
+    thread_local! {
+        static QUICKLOOK: RefCell<Option<(OwnedHandle, String)>> = const { RefCell::new(None) };
+    }
+    match provider {
+        // The availability check already validated the listener and runner on this thread.
+        Provider::Peek => RUNNER_PEEK.with_borrow_mut(|cached| {
+            let runner = cached.as_mut()?;
+            if runner.version.is_none() {
+                runner.version = product_version(&runner.path);
+            }
+            runner.version.clone()
+        }),
+        Provider::QuickLook => QUICKLOOK.with_borrow_mut(|cached| {
+            if let Some((process, version)) = cached.as_ref()
+                && process_is_running(process)
+            {
+                return Some(version.clone());
+            }
+            *cached = None;
+            let app_discovery::RunningProcess::Found(path, process) =
+                app_discovery::running_process("QuickLook.exe", process_is_running)
             else {
                 return None;
             };
-            path
-        }
-    };
-    product_version(&path)
+            let version = product_version(&path)?;
+            *cached = Some((process, version.clone()));
+            Some(version)
+        }),
+    }
 }
 
 fn product_version(path: &Path) -> Option<String> {

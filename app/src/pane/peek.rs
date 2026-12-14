@@ -317,6 +317,7 @@ fn peek_listening() -> std::io::Result<bool> {
 struct RunnerPeek {
     process: OwnedHandle,
     path: PathBuf,
+    version: Option<String>,
 }
 
 thread_local! {
@@ -356,7 +357,7 @@ fn runner_path(show_exists: bool) -> Result<PathBuf, RunnerUnavailable> {
         });
         match resident {
             app_discovery::RunningProcess::Found(path, process) => {
-                *cached = Some(RunnerPeek { process, path: path.clone() });
+                *cached = Some(RunnerPeek { process, path: path.clone(), version: None });
                 Ok(path)
             }
             app_discovery::RunningProcess::Missing if !unverified => Err(RunnerUnavailable::Missing),
@@ -471,6 +472,7 @@ mod tests {
         RUNNER_PEEK.with_borrow_mut(|cached| *cached = Some(RunnerPeek {
             process: unsafe { OwnedHandle::from_raw_handle(process) },
             path: path.clone(),
+            version: None,
         }));
         assert_eq!(runner_path(false), Err(RunnerUnavailable::Missing));
         assert_eq!(runner_path(true), Ok(path));

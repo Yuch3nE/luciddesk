@@ -237,13 +237,33 @@ fn active_route() -> Option<(Instance, Protocol)> {
     (instance.pid == active.pid && !cancel.is_cancelled()).then_some((instance, active.protocol))
 }
 
+// Only the settings worker owns the cache. Revalidate the route each poll,
+// but avoid sending four synchronous version messages to an unchanged instance.
+thread_local! {
+    static VERSION: std::cell::RefCell<Option<(Instance, String)>> = const { std::cell::RefCell::new(None) };
+}
+
+fn cached_version(instance: &Instance, read: impl FnOnce() -> Option<String>) -> Option<String> {
+    if let Some(version) = VERSION.with_borrow(|cached| {
+        cached.as_ref().filter(|(key, _)| key == instance).map(|(_, version)| version.clone())
+    }) {
+        return Some(version);
+    }
+    let version = read();
+    VERSION.set(version.as_ref().map(|value| (instance.clone(), value.clone())));
+    version
+}
+
 pub(super) fn connection_status() -> Option<String> {
-    let (instance, protocol) = active_route().or_else(|| {
+    let Some((instance, protocol)) = active_route().or_else(|| {
         let (route, _) = discover(&Cancellation::new().ok()?).ok()?;
         Some((route.instance, route.protocol))
-    })?;
+    }) else {
+        VERSION.set(None);
+        return None;
+    };
     let mut parts = Vec::new();
-    if let Some(version) = instance.version() {
+    if let Some(version) = cached_version(&instance, || instance.version()) {
         parts.push(version);
     }
     parts.push(
@@ -418,6 +438,18 @@ fn timeout_message() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn settings_version_cache_tracks_the_instance_and_retries_failures() {
+        let mut instance = Instance { window: ptr::null_mut(), name: String::new(), pid: 42 };
+        assert_eq!(cached_version(&instance, || Some("1.4".into())).as_deref(), Some("1.4"));
+        assert_eq!(cached_version(&instance, || panic!("redundant version IPC")).as_deref(), Some("1.4"));
+        instance.pid += 1;
+        assert_eq!(cached_version(&instance, || None), None);
+        assert_eq!(cached_version(&instance, || Some("1.5".into())).as_deref(), Some("1.5"));
+        instance.name = "other".into();
+        assert_eq!(cached_version(&instance, || None), None);
+    }
 
     #[test]
     fn ipc3_precedes_the_default_legacy_instance_and_ties_prefer_default() {
