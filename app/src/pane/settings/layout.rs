@@ -928,7 +928,10 @@ pub(super) fn file_preview(
             Some(availability) => availability.message(value.provider),
             None => crate::i18n::text("ui-checking-program-status"),
         };
-        form.stacked_actions(crate::i18n::text("ui-status"), status, vec![
+        let label = peek::cached_version(value.provider)
+            .filter(|_| availability == Some(peek::Availability::Ready))
+            .map(|version| format!("{status} · {version}"));
+        form.stacked_actions(crate::i18n::text("ui-status"), label.as_deref().unwrap_or(status), vec![
             (crate::i18n::text("ui-refresh"), Action::RefreshProgramStatus),
         ]);
     });

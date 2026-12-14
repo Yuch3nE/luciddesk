@@ -2,6 +2,7 @@
 mod process_mode;
 pub(super) mod worker;
 mod quicklook;
+mod version;
 
 use super::{app_discovery, availability::Probe, keyboard::{self, Modifiers}, wake::Wake};
 use luciddesk_core::ShellIdentity;
@@ -180,6 +181,7 @@ pub(super) enum Availability {
     Ready,
     NotRunning,
     ServiceUnavailable,
+    Unverified,
 }
 
 impl Availability {
@@ -187,17 +189,22 @@ impl Availability {
         match self {
             Self::Ready => provider.running_label(),
             Self::NotRunning => provider.start_hint(),
+            Self::Unverified => crate::i18n::text("ui-could-not-inspect-peek-process"),
             Self::ServiceUnavailable => crate::i18n::text("ui-quicklook-preview-service-unavailable"),
         }
     }
 }
 
 thread_local! {
-    static AVAILABILITY: RefCell<Probe<Provider, Availability>> = RefCell::default();
+    static AVAILABILITY: RefCell<Probe<Provider, (Availability, Option<String>)>> = RefCell::default();
 }
 
 pub(super) fn cached_availability(provider: Provider) -> Option<Availability> {
-    AVAILABILITY.with_borrow(|probe| probe.result(&provider).copied())
+    AVAILABILITY.with_borrow(|probe| probe.result(&provider).map(|(status, _)| *status))
+}
+
+pub(super) fn cached_version(provider: Provider) -> Option<String> {
+    AVAILABILITY.with_borrow(|probe| probe.result(&provider).and_then(|(_, version)| version.clone()))
 }
 
 pub(super) fn refresh_availability() {
@@ -211,9 +218,24 @@ pub(super) fn stop_availability_worker() {
 pub(super) fn poll_availability(provider: Provider, wake: &Wake) -> (bool, Option<Duration>) {
     const INTERVAL: Duration = Duration::from_secs(10);
     AVAILABILITY.with_borrow_mut(|probe| {
-        let changed = probe.poll(provider, INTERVAL, wake, provider_availability);
+        let changed = probe.poll(provider, INTERVAL, wake, |provider| {
+            let status = provider_availability(provider);
+            let version = if status == Availability::Ready { version::running(provider) } else { None };
+            (status, version)
+        });
         (changed, probe.next_poll_in(INTERVAL))
     })
+}
+
+pub(super) fn check_provider(next: Settings) -> Result<(), String> {
+    let previous = settings();
+    if next.enabled && (!previous.enabled || previous.provider != next.provider) {
+        let status = provider_availability(next.provider);
+        if status != Availability::Ready {
+            return Err(status.message(next.provider).into());
+        }
+    }
+    Ok(())
 }
 
 pub(super) fn provider_availability(provider: Provider) -> Availability {
@@ -222,9 +244,11 @@ pub(super) fn provider_availability(provider: Provider) -> Availability {
         return availability;
     }
     match provider {
-        Provider::Peek if peek_listening().is_ok_and(|exists| runner_path(exists).is_ok()) =>
-            Availability::Ready,
-        Provider::Peek => Availability::NotRunning,
+        Provider::Peek => match peek_listening().map(runner_path) {
+            Ok(Ok(_)) => Availability::Ready,
+            Ok(Err(RunnerUnavailable::Missing)) => Availability::NotRunning,
+            _ => Availability::Unverified,
+        },
         Provider::QuickLook => quicklook::availability(),
     }
 }
@@ -484,6 +508,17 @@ mod tests {
         let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../README.md");
         assert_eq!(quicklook::availability(), Availability::Ready);
         quicklook::preview(&path.canonicalize().unwrap(), &Default::default()).unwrap();
+    }
+    #[test]
+    fn unavailable_provider_does_not_replace_an_enabled_provider() {
+        let current = Settings { enabled: true, provider: Provider::QuickLook, ..Default::default() };
+        apply(current);
+        let _offline = provider_availability_for_test(Availability::NotRunning);
+        let next = Settings { provider: Provider::Peek, ..current };
+        assert!(check_provider(next).is_err());
+        assert_eq!(settings(), current);
+        assert!(check_provider(Settings { enabled: false, ..next }).is_ok());
+        assert!(check_provider(current).is_ok());
     }
     #[test]
     fn preferences_round_trip_and_shortcut_conflicts() {

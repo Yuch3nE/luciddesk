@@ -100,6 +100,8 @@ Everything query syntax is supported—for example, `ext:pdf` for PDFs or `folde
 2. Open **Settings → File preview**, select your preview app, and turn on **Enable file preview** (defaults to `Space`, customizable).
 3. Select a file in a panel and press `Space` to preview it.
 
+With preview enabled, LucidDesk checks the new provider before switching and keeps the current one if the new service is unavailable. Settings shows the version when available.
+
 > Everything and preview tools are not bundled with LucidDesk and are off by default. Check each tool’s own OS requirements (such as [PowerToys](https://learn.microsoft.com/windows/powertoys/install)), as LucidDesk’s Windows 10 1809 minimum does not guarantee third-party compatibility.
 
 ## Theme, materials and appearance

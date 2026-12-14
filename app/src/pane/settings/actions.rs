@@ -469,14 +469,6 @@ pub(super) fn execute(context: Context<'_>, action: &Action, bounds: Option<Rect
                 match action {
                     Action::PreviewProvider(provider) => value.provider = *provider,
                     Action::PeekEnable => {
-                        if !value.enabled {
-                            let availability = peek::provider_availability(value.provider);
-                            if availability != peek::Availability::Ready {
-                                peek::refresh_availability();
-                                context.program_wake.notify();
-                                return Err(availability.message(value.provider).into());
-                            }
-                        }
                         value.enabled = !value.enabled;
                         *context.recording_peek = false;
                     }
@@ -485,6 +477,11 @@ pub(super) fn execute(context: Context<'_>, action: &Action, bounds: Option<Rect
                         value.modifiers = 0;
                     }
                     _ => unreachable!(),
+                }
+                if let Err(error) = peek::check_provider(value) {
+                    peek::refresh_availability();
+                    context.program_wake.notify();
+                    return Err(error);
                 }
                 peek::save(&state.borrow().store, value)?;
                 if matches!(action, Action::PreviewProvider(_)) {
