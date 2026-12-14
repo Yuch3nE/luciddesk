@@ -195,25 +195,19 @@ pub(super) fn apply(
                 s.workspace = old;
                 return Err(error);
             }
-            if let Some(view) = s.views.iter().find(|view| view.id == id) {
-                view.model.borrow_mut().auto_hide = enabled;
-                window::update_auto_hide(view.window.hwnd().cast(), enabled);
-            }
-            if !enabled {
-                show_collapsed(&s, id, s.workspace.panel(id).unwrap().collapsed());
-            }
+            sync_fold(&s, id, FoldChange::AutoHide);
         }
         PanelAction::Geometry(rect) => {
             if s.workspace.panel(id).is_none() {
                 return Ok(false);
             }
             let previous = s.workspace.clone();
-            let collapsed = s.views.iter().find(|v| v.id == id).map_or_else(
+            let temporary_height = s.views.iter().find(|v| v.id == id).map_or_else(
                 || s.workspace.panel(id).unwrap().collapsed(),
-                |v| v.model.borrow().collapsed,
+                |v| v.model.borrow().has_transient_height(),
             );
             if let Some(panel) = s.workspace.panel_mut(id) {
-                panel.set_rect(if collapsed {
+                panel.set_rect(if temporary_height {
                     RectDip {
                         height: panel.rect().height,
                         ..rect
@@ -260,7 +254,7 @@ pub(super) fn apply(
                 s.workspace = previous;
                 return Err(error);
             }
-            show_collapsed(&s, id, collapsed);
+            sync_fold(&s, id, FoldChange::Manual);
         }
         PanelAction::Drop { index, point, offset } => {
             let source = items_for(&s, id);

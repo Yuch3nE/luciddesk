@@ -91,6 +91,12 @@ pub struct GroupModel {
 }
 
 impl GroupModel {
+    // The logical state changes before the first expansion frame is posted.
+    // Until the last frame the HWND still reports a temporary height.
+    pub(super) fn has_transient_height(&self) -> bool {
+        self.collapsed || self.reveal < 1.0
+    }
+
     pub(super) fn apply_options(
         &mut self,
         options: luciddesk_core::PaneOptions,

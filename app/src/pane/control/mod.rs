@@ -650,6 +650,66 @@ mod tests {
 #[cfg(test)]
 mod integration_tests {
     use super::*;
+
+    #[test]
+    fn enabling_auto_hide_from_control_arms_the_idle_window_without_mouse_input() {
+        let _sta = crate::pane::test_support::apartment();
+        let mut app = super::super::tests::test_state();
+        let id = PanelId::new(1);
+        app.workspace.remove_panel(PanelId::new(2));
+        let outside = unsafe { GetSystemMetrics(SM_XVIRTUALSCREEN) } as f32 - 2000.0;
+        app.workspace.panel_mut(id).unwrap().set_rect(RectDip::new(outside, 0.0, 390.0, 280.0));
+        let state = Rc::new(RefCell::new(app));
+        create_view(&state, id).unwrap();
+        let hwnd = state.borrow().views[0].window.hwnd().cast();
+        let set_auto_hide = |enabled| {
+            let before = state.borrow().workspace.clone();
+            state.borrow_mut().workspace.panel_mut(id).unwrap().set_auto_hide(enabled);
+            present(&state, &before).unwrap();
+        };
+        set_auto_hide(true);
+        let mut msg = MSG::default();
+        unsafe {
+            // Only dispatch pointer sync and timers. Other window events could
+            // accidentally start a missing dwell and mask a broken update.
+            let sync = window::SYNC_POINTER;
+            assert_ne!(PeekMessageW(&mut msg, hwnd, sync, sync, PM_REMOVE), 0);
+            DispatchMessageW(&msg);
+            let deadline = Instant::now() + Duration::from_secs(3);
+            while !state.borrow().views[0].model.borrow().collapsed {
+                assert!(Instant::now() < deadline, "idle pane never collapsed");
+                if PeekMessageW(&mut msg, hwnd, WM_TIMER, WM_TIMER, PM_REMOVE) != 0 {
+                    DispatchMessageW(&msg);
+                }
+                std::thread::sleep(Duration::from_millis(3));
+            }
+        }
+        assert!(!state.borrow().workspace.panel(id).unwrap().collapsed());
+        set_auto_hide(false);
+        assert!(!state.borrow().views[0].model.borrow().collapsed);
+    }
+
+    #[test]
+    fn layout_plan_uses_expanded_height_before_the_first_frame() {
+        let _sta = crate::pane::test_support::apartment();
+        let id = PanelId::new(1);
+        let mut app = super::super::tests::test_state();
+        let panel = app.workspace.panel_mut(id).unwrap();
+        panel.set_rect(RectDip::new(50.0, 50.0, 380.0, 310.0));
+        panel.set_collapsed(true);
+        let state = Rc::new(RefCell::new(app));
+        create_view(&state, id).unwrap();
+        handle(&state, id, Event::SetCollapsed(false)).unwrap();
+        let app = state.borrow();
+        let panel = app.workspace.panel(id).unwrap();
+        let hwnd = app.views[0].window.hwnd().cast();
+        let dpi = unsafe { windows_sys::Win32::UI::HiDpi::GetDpiForWindow(hwnd) }.max(96);
+        let expected = (panel.rect().height * dpi as f32 / 96.0).round();
+        let observed = geometry::observe_layout(&app);
+        assert!(!observed.collapsed.contains(&id));
+        assert_eq!(observed.expanded_bounds(panel).unwrap().height, expected);
+    }
+
     #[test]
     fn display_changes_refresh_existing_window_without_recreating_it() {
         let _sta = crate::pane::test_support::apartment();
@@ -858,7 +918,6 @@ fn present(state: &Rc<RefCell<PaneApp>>, before: &Workspace) -> Result<(), Strin
                 let mut model = view.model.borrow_mut();
                 model.title = panel.title().to_owned();
                 model.locked = panel.locked();
-                model.auto_hide = panel.auto_hide();
                 if model.list_view != panel.list_view() || model.icon_display != panel.icon_display() {
                     model.list_view = panel.list_view();
                     model.icon_display = panel.icon_display();
@@ -868,10 +927,8 @@ fn present(state: &Rc<RefCell<PaneApp>>, before: &Workspace) -> Result<(), Strin
                     unsafe { PostMessageW(view.window.hwnd().cast(), window::SYNC_POINTER, 0, 0); }
                 }
             }
-            if before.panel(view.id).is_none_or(|old| {
-                old.collapsed() != panel.collapsed() || old.auto_hide() != panel.auto_hide()
-            }) {
-                events::show_collapsed(&s, view.id, panel.collapsed());
+            if let Some(change) = before.panel(view.id).and_then(|old| events::FoldChange::between(old, panel)) {
+                events::sync_fold(&s, view.id, change);
             }
             if before
                 .panel(view.id)

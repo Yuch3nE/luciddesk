@@ -1535,7 +1535,7 @@ fn fold_finishes_while_a_context_menu_is_open() {
             }
         }
         model.borrow_mut().collapsed = false;
-        SendMessageW(hwnd, window::ANIMATE_FOLD, 0, 300);
+        SendMessageW(hwnd, window::ANIMATE_FOLD, 0, 300f32.to_bits() as isize);
         SetTimer(hwnd, 98, 500, Some(check_fold));
         SendMessageW(hwnd, WM_CONTEXTMENU, 0, -1);
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);

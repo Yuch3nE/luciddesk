@@ -66,12 +66,21 @@ pub(super) fn observe_layout(state: &PaneApp) -> LayoutObservation {
         let hwnd = view.window.hwnd().cast();
         let mut r = RECT::default();
         if unsafe { IsWindowVisible(hwnd) == 0 || GetWindowRect(hwnd, &raw mut r) == 0 } { continue; }
-        let bounds = RectDip::from_bounds(r.left as f32, r.top as f32,
-            (r.right - r.left) as f32, (r.bottom - r.top) as f32);
+        let model = view.model.borrow();
+        // Layout plans can outlive the expansion animation. Never use an
+        // intermediate frame as the destination height of a merged group.
+        let mut height = (r.bottom - r.top) as f32;
+        if !model.collapsed && model.has_transient_height()
+            && let Some(panel) = state.workspace.panel(view.id)
+        {
+            let dpi = unsafe { windows_sys::Win32::UI::HiDpi::GetDpiForWindow(hwnd) }.max(96);
+            height = (panel.rect().height * dpi as f32 / 96.0).round();
+        }
+        let bounds = RectDip::from_bounds(r.left as f32, r.top as f32, (r.right - r.left) as f32, height);
         let members = state.workspace.tab_group(view.id).map_or_else(|| vec![view.id], |g| g.members.clone());
         for id in members {
             observed.positions.insert(id, bounds);
-            if view.model.borrow().collapsed { observed.collapsed.insert(id); }
+            if model.collapsed { observed.collapsed.insert(id); }
         }
     }
     observed

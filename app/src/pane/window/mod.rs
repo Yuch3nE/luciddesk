@@ -82,13 +82,11 @@ pub(super) fn position_editor(
     }
 }
 
-pub(super) fn update_auto_hide(hwnd: HWND, enabled: bool) {
-    unsafe {
-        if !enabled {
-            KillTimer(hwnd, 3);
-        }
-        PostMessageW(hwnd, SYNC_POINTER, 1, 0);
-    }
+const RESET_HOVER: usize = 1;
+const MANUAL_COLLAPSE: usize = 2;
+pub(super) fn update_auto_hide(hwnd: HWND, manual_collapse: bool) {
+    let mode = if manual_collapse { MANUAL_COLLAPSE } else { RESET_HOVER };
+    unsafe { PostMessageW(hwnd, SYNC_POINTER, mode, 0); }
 }
 pub(super) const SYNC_POINTER: u32 = WM_APP + 11;
 pub(super) const RUN_POSTED_ACTION: u32 = WM_APP + 12;
@@ -449,6 +447,7 @@ where
     let mut drag_clipped = shape::WindowShape::default();
     let mut move_origin: Option<super::snap::DragOrigin> = None;
     let mut auto_hide = super::auto_hide::AutoHide::default();
+    let mut moving_or_sizing = false;
     let mut tab_press: Option<(luciddesk_core::PanelId, POINT)> = None;
     let menu_requests = Rc::new(std::cell::Cell::new(0));
     let mut paint_recovery = super::composition::PaintRecovery::default();
@@ -581,35 +580,31 @@ where
             }
             let event = |value| (events.borrow_mut())(value);
             if message == SYNC_POINTER && wparam != 0 {
-                auto_hide.reset();
+                auto_hide.reset(hwnd, wparam == MANUAL_COLLAPSE);
             }
+            if message == WM_ENTERSIZEMOVE {
+                moving_or_sizing = true;
+                auto_hide.cancel(hwnd);
+            } else if matches!(message, WM_EXITSIZEMOVE | WM_CANCELMODE) {
+                moving_or_sizing = false;
+            }
+            let hover_tick = message == WM_TIMER && wparam == super::auto_hide::TIMER;
             if matches!(message, WM_MOUSEMOVE | WM_MOUSELEAVE | WM_NCMOUSEMOVE
                 | WM_NCMOUSELEAVE
                 | WM_ACTIVATE | WM_WINDOWPOSCHANGED | WM_EXITSIZEMOVE | SYNC_POINTER)
-                || (message == WM_TIMER && wparam == 3)
+                || hover_tick
             {
-                unsafe { KillTimer(hwnd, 3); }
                 let (enabled, collapsed) = {
                     let m = model.borrow();
                     (m.auto_hide, m.collapsed)
                 };
-                let suspended = menu_requests.get() != 0 || super::rename::active(hwnd)
+                if !enabled || moving_or_sizing || menu_requests.get() != 0 || super::rename::active(hwnd)
                     || item_drag.press.is_some()
-                    || unsafe { windows_sys::Win32::UI::Input::KeyboardAndMouse::GetCapture() } == hwnd;
-                let mut cursor = POINT::default();
-                let hovered = unsafe { GetCursorPos(&raw mut cursor) != 0 && WindowFromPoint(cursor) == hwnd };
-                let (delay, collapse) = auto_hide.update(enabled, suspended, collapsed, hovered, std::time::Instant::now());
-                if let Some(delay) = delay {
-                    unsafe { SetTimer(hwnd, 3, delay.as_millis().max(1) as u32, None); }
-                }
-                if let Some(collapse) = collapse {
-                    if message == WM_TIMER {
-                        event(Event::AutoHideCollapsed(collapse));
-                    } else {
-                        // Position/activation messages can arrive synchronously
-                        // while the owner holds PaneApp. Commit on a later tick.
-                        unsafe { SetTimer(hwnd, 3, 1, None); }
-                    }
+                    || unsafe { windows_sys::Win32::UI::Input::KeyboardAndMouse::GetCapture() } == hwnd
+                {
+                    auto_hide.cancel(hwnd);
+                } else if let Some(collapse) = auto_hide.sync(hwnd, collapsed, hover_tick) {
+                    event(Event::AutoHideCollapsed(collapse));
                 }
                 if enabled && message == WM_NCMOUSEMOVE {
                     use windows_sys::Win32::UI::Input::KeyboardAndMouse::*;
@@ -850,11 +845,14 @@ where
                     }
                     Some(0)
                 }
-                WM_TIMER if wparam == 3 => Some(0),
+                WM_TIMER if hover_tick => Some(0),
                 ANIMATE_FOLD => {
+                    // A newer request may already have reversed this transition.
+                    let collapsed = wparam != 0;
+                    if collapsed != model.borrow().collapsed { return Some(0); }
                     let enabled = super::scrollbar::animations_enabled();
-                    let target_height = lparam as f32;
-                    let target_reveal = if model.borrow().collapsed { 0.0 } else { 1.0 };
+                    let target_height = f32::from_bits(lparam as u32);
+                    let target_reveal = if collapsed { 0.0 } else { 1.0 };
                     if !enabled || !fold_timer.start(hwnd) {
                         fold_timer.stop(hwnd);
                         fold = None;
@@ -931,7 +929,7 @@ where
                     fold_timer.stop(hwnd);
                     fold = None;
                     unsafe {
-                        KillTimer(hwnd, 3);
+                        auto_hide.cancel(hwnd);
                         KillTimer(hwnd, 5);
                         KillTimer(hwnd, HIDDEN_GPU_TIMER);
                     }
@@ -1760,7 +1758,7 @@ where
                         return Some(0);
                     }
                     let activity = MenuActivity::begin(Rc::clone(&menu_requests), hwnd);
-                    auto_hide.reset();
+                    auto_hide.cancel(hwnd);
                     let model = Rc::clone(&model);
                     let events = Rc::clone(&events);
                     let owner = MenuOwner::capture(hwnd);

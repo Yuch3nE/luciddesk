@@ -834,12 +834,12 @@ fn apply_settings(state: &Rc<RefCell<PaneApp>>, config: &Config) -> Result<(), S
     let id = config.panel.id();
     let initial = state.borrow().views.is_empty();
     let rect_changed;
+    let fold_change;
     {
         let mut s = state.borrow_mut();
-        rect_changed = s
-            .workspace
-            .panel(id)
-            .is_none_or(|p| p.rect() != config.panel.rect());
+        let old = s.workspace.panel(id);
+        rect_changed = old.is_none_or(|p| p.rect() != config.panel.rect());
+        fold_change = old.and_then(|p| events::FoldChange::between(p, &config.panel));
         s.store
             .save_preference("language", &config.language)
             .map_err(|e| e.to_string())?;
@@ -879,8 +879,11 @@ fn apply_settings(state: &Rc<RefCell<PaneApp>>, config: &Config) -> Result<(), S
     } else {
         handle(state, id, Event::MonitorOptions(config.preferences.clone()))?;
     }
-    let hwnd = {
+    let window = {
         let s = state.borrow();
+        if !initial && let Some(change) = fold_change {
+            events::sync_fold(&s, id, change);
+        }
         s.views.first().map(|view| {
             let mut model = view.model.borrow_mut();
             model.title = config.panel.title().into();
@@ -889,23 +892,19 @@ fn apply_settings(state: &Rc<RefCell<PaneApp>>, config: &Config) -> Result<(), S
             model.backdrop = config.panel.backdrop();
             model.options = config.options;
             model.locked = config.panel.locked();
-            model.auto_hide = config.panel.auto_hide();
-            view.window.hwnd().cast()
+            (view.window.hwnd().cast(), model.collapsed)
         })
     };
     // Native window updates may reenter callbacks; all state/model borrows end above.
-    if let Some(hwnd) = hwnd {
+    if let Some((hwnd, collapsed)) = window {
         window::set_layer(hwnd, config.panel.always_on_top());
-        window::update_auto_hide(hwnd, config.panel.auto_hide());
         unsafe {
             InvalidateRect(hwnd, std::ptr::null(), 0);
         }
-    }
-    events::show_collapsed(&state.borrow(), id, config.panel.collapsed());
-    if rect_changed && !initial {
-        if let Some(hwnd) = hwnd {
+        if rect_changed && !initial {
             let scale = unsafe { GetDpiForWindow(hwnd) }.max(96) as f32 / 96.0;
             let rect = config.panel.rect();
+            let height = if collapsed { layout::HEADER } else { rect.height };
             unsafe {
                 SetWindowPos(
                     hwnd,
@@ -913,7 +912,7 @@ fn apply_settings(state: &Rc<RefCell<PaneApp>>, config: &Config) -> Result<(), S
                     (rect.x * scale).round() as i32,
                     (rect.y * scale).round() as i32,
                     (rect.width * scale).round() as i32,
-                    (rect.height * scale).round() as i32,
+                    (height * scale).round() as i32,
                     SWP_NOACTIVATE | SWP_NOZORDER,
                 );
             }

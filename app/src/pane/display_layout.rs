@@ -230,7 +230,7 @@ pub(super) fn capture(s: &mut PaneApp) -> Option<(String, Vec<(PanelId, RectDip)
                 r.left as f32,
                 r.top as f32,
                 (r.right - r.left) as f32,
-                if view.model.borrow().collapsed || panel.is_search() {
+                if view.model.borrow().has_transient_height() || panel.is_search() {
                     panel.rect().height * scale
                 } else {
                     (r.bottom - r.top) as f32
@@ -310,6 +310,46 @@ pub(super) fn tick(state: &Rc<RefCell<PaneApp>>) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn saving_another_pane_during_expansion_preserves_the_expanded_height_on_reload() {
+        let _sta = crate::pane::test_support::apartment();
+        let mut app = super::super::tests::test_state();
+        let a = PanelId::new(1);
+        let b = PanelId::new(2);
+        let panel = app.workspace.panel_mut(a).unwrap();
+        panel.set_rect(RectDip::new(50.0, 50.0, 380.0, 310.0));
+        panel.set_collapsed(true);
+        app.runtime = Some(runtime::State::new("unused.db".into()));
+        let screens = luciddesk_window::enumerate_monitors();
+        initialize(&mut app, screens.clone()).unwrap();
+        let expected = app.workspace.panel(a).unwrap().rect().height;
+        app.store.save_workspace(&app.workspace).unwrap();
+        let state = Rc::new(RefCell::new(app));
+        create_view(&state, a).unwrap();
+        handle(&state, a, Event::SetCollapsed(false)).unwrap();
+        let hwnd = state.borrow().views[0].window.hwnd().cast();
+        // Sample before the first frame and with a partially expanded HWND.
+        for reveal in [0.0, 0.5] {
+            if reveal > 0.0 {
+                state.borrow().views[0].model.borrow_mut().reveal = reveal;
+                let mut r = RECT::default();
+                unsafe {
+                    GetWindowRect(hwnd, &mut r);
+                    assert_ne!(SetWindowPos(hwnd, std::ptr::null_mut(), 0, 0, r.right - r.left, 181,
+                        SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE), 0);
+                }
+            }
+            handle(&state, b, Event::Geometry(RectDip::new(470.0, 50.0, 340.0, 210.0))).unwrap();
+            let mut s = state.borrow_mut();
+            s.workspace = s.store.load_workspace().unwrap();
+            initialize(&mut s, screens.clone()).unwrap();
+            let restored = s.workspace.panel(a).unwrap();
+            assert!(!restored.collapsed());
+            assert!((restored.rect().height - expected).abs() < 1.0);
+        }
+    }
+
     #[test]
     fn new_panels_share_default_bounds_and_cascade_only_at_occupied_origins() {
         let mut workspace = Workspace::new();

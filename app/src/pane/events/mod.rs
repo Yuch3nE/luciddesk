@@ -506,8 +506,43 @@ fn handle_monitor_options(
     Ok(false)
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum FoldChange {
+    Manual,
+    AutoHide,
+}
+
+impl FoldChange {
+    pub(super) fn between(old: &Panel, new: &Panel) -> Option<Self> {
+        if old.collapsed() != new.collapsed() {
+            Some(Self::Manual)
+        } else if old.auto_hide() != new.auto_hide() {
+            Some(Self::AutoHide)
+        } else {
+            None
+        }
+    }
+}
+
+/// Apply a saved preference change to the shared window. Enabling hover
+/// starts a fresh dwell, disabling it restores the last manual choice.
+pub(super) fn sync_fold(state: &PaneApp, id: PanelId, change: FoldChange) {
+    let Some(panel) = state.workspace.panel(id) else { return; };
+    let Some(view) = state.views.iter().find(|v| v.id == id) else { return; };
+    let enabled = panel.auto_hide();
+    let manual = change == FoldChange::Manual;
+    let was_enabled = view.model.borrow().auto_hide;
+    view.model.borrow_mut().auto_hide = enabled;
+    if enabled || was_enabled {
+        window::update_auto_hide(view.window.hwnd().cast(), enabled && manual && panel.collapsed());
+    }
+    if manual || !enabled {
+        show_collapsed(state, id, panel.collapsed());
+    }
+}
+
 /// Animate effective visibility without changing saved window preferences.
-pub(super) fn show_collapsed(state: &PaneApp, id: PanelId, collapsed: bool) {
+fn show_collapsed(state: &PaneApp, id: PanelId, collapsed: bool) {
     let Some(panel) = state.workspace.panel(id) else {
         return;
     };
@@ -527,8 +562,8 @@ pub(super) fn show_collapsed(state: &PaneApp, id: PanelId, collapsed: bool) {
         PostMessageW(
             view.window.hwnd().cast(),
             window::ANIMATE_FOLD,
-            0,
-            height.round() as isize,
+            usize::from(collapsed),
+            height.to_bits() as isize,
         );
     }
 }
