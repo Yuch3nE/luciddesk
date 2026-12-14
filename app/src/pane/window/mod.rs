@@ -252,7 +252,8 @@ pub fn set_layer(hwnd: HWND, always_on_top: bool) -> bool {
         let layer = if always_on_top { PINNED_LAYER } else { DESKTOP_LAYER };
         let marked = SetPropW(hwnd, layer, 1usize as _) != 0;
         if was_pinned && !always_on_top {
-            desktop_owner::repair_pinned_peers(hwnd);
+            desktop_owner::unpinned();
+        } else if always_on_top && !was_pinned {
             desktop_owner::check_order();
         }
         let applied = marked && layer_matches(hwnd, always_on_top);
@@ -319,18 +320,21 @@ pub(super) unsafe extern "system" fn borderless_proc(
         scheduling::run(hwnd, wparam);
         return 0;
     }
-    if message == WM_WINDOWPOSCHANGED && layer_mismatch(hwnd).is_some() {
-        // Finish the owner's reorder first. A menu action may have changed
-        // the preference again before the posted work runs.
-        post_action(hwnd, move || {
-            if let Some(pinned) = layer_mismatch(hwnd) {
-                set_layer(hwnd, pinned);
+    if message == WM_WINDOWPOSCHANGED {
+        let reordered = lparam != 0 && unsafe { (*(lparam as *const WINDOWPOS)).flags & SWP_NOZORDER == 0 };
+        if desktop_owner::managed_pane(hwnd) {
+            // A pinned window can be the only sibling notified during an
+            // owner reorder, even when its own flag is still correct.
+            if reordered || layer_mismatch(hwnd).is_some() {
+                desktop_owner::check_order();
             }
-        });
-    } else if message == WM_WINDOWPOSCHANGED && lparam != 0 && is_desktop_layer(hwnd)
-        && unsafe { (*(lparam as *const WINDOWPOS)).flags & SWP_NOZORDER == 0 }
-    {
-        desktop_owner::check_order();
+        } else if layer_mismatch(hwnd).is_some() {
+            post_action(hwnd, move || {
+                if let Some(pinned) = layer_mismatch(hwnd) {
+                    set_layer(hwnd, pinned);
+                }
+            });
+        }
     }
     if message == WM_NCDESTROY {
         desktop_owner::detach(hwnd);
@@ -1760,6 +1764,7 @@ where
                     if !defer_action(move || super::shell_menu::dispatch(move || {
                         let _activity = activity;
                         context_menu::show(owner, lparam, wparam, &model, &events, target);
+                        desktop_owner::check_after_menu();
                     })) {
                         error("Could not schedule the pane menu");
                     }

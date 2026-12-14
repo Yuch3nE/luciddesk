@@ -124,6 +124,18 @@ pub(super) fn check_order() {
     }
 }
 
+fn layers_differ(panes: &[usize]) -> bool {
+    panes.iter().any(|&pane| layer_mismatch(pane as HWND).is_some())
+}
+
+// Destroying an owned topmost popup can finish without a pane receiving
+// WM_WINDOWPOSCHANGED. Avoid a full desktop scan when all flags still match.
+pub(super) fn check_after_menu() {
+    if WATCH.with(|watch| layers_differ(&watch.borrow().panes)) {
+        check_order();
+    }
+}
+
 pub(super) fn request_sync() {
     queue_sync(true);
 }
@@ -303,16 +315,21 @@ fn synchronize_with_foreground(view: HWND, foreground: HWND) {
     let _reset = Reset;
     // Do not fall back to Progman during a temporary discovery failure.
     let owner = host(view, std::ptr::null_mut());
-    if owner.is_null() { return; }
+    let mut panes = WATCH.with(|watch| watch.borrow().panes.clone());
+    let Some(mut order) = window_order() else { return; };
     let showing_desktop = unsafe { GetAncestor(foreground, GA_ROOT) == owner };
     let returning = !showing_desktop && application_boundary(foreground);
+    if repair_native_layers(&mut panes, owner, &order) {
+        // Moving one owned popup can change the ranks of its siblings too.
+        let Some(updated) = window_order() else { return; };
+        order = updated;
+    }
+    if owner.is_null() { return; }
     // The Shell can keep focus after handing back the minimized applications.
     let restored = WATCH.with(|watch| {
         watch.borrow().restored.iter().any(|&hwnd| application_boundary(hwnd as HWND))
     });
     let desktop_is_exposed = showing_desktop && !restored;
-    let mut panes = WATCH.with(|watch| watch.borrow().panes.clone());
-    let Some(order) = window_order() else { return; };
     // A normal (non-topmost) window can still be above applications. Check
     // the band once per snapshot, including when Explorer's host didn't move.
     let Some(host_rank) = order.rank(owner) else { return; };
@@ -487,20 +504,39 @@ fn is_visible_unpinned(hwnd: HWND) -> bool {
     }
 }
 
-// Unpinning a popup can reorder the shared owner group. Do not depend on
-// each sibling receiving a separate position notification before returning.
-pub(super) fn repair_pinned_peers(changed: HWND) {
-    let panes = WATCH.with(|watch| watch.borrow().panes.clone());
-    for pane in panes {
+pub(super) fn managed_pane(hwnd: HWND) -> bool {
+    unsafe { !GetPropW(hwnd, MANAGED).is_null() }
+}
+
+// Owner reorders need not notify every sibling. Correct native flags before
+// filtering out topmost windows, without clearing a legitimate one-shot reveal.
+fn repair_native_layers(panes: &mut [usize], owner: HWND, order: &WindowOrder) -> bool {
+    if !layers_differ(panes) { return false; }
+    panes.sort_by_cached_key(|&pane| std::cmp::Reverse(order.rank(pane as HWND)));
+    for &pane in panes.iter() {
         let hwnd = pane as HWND;
-        if hwnd != changed && is_pinned(hwnd) && !native_topmost(hwnd) {
+        if managed_pane(hwnd) && layer_mismatch(hwnd) == Some(false) {
+            place_after(hwnd, owner, HWND_NOTOPMOST);
+        }
+    }
+    // Demotion can also drop a sibling's real pin. Check these last.
+    repair_pinned_peers(panes);
+    true
+}
+
+fn repair_pinned_peers(panes: &[usize]) {
+    for &pane in panes {
+        let hwnd = pane as HWND;
+        if managed_pane(hwnd) && is_pinned(hwnd) && !native_topmost(hwnd) {
             set_layer(hwnd, true);
         }
     }
 }
 
-pub(super) fn managed_pane(hwnd: HWND) -> bool {
-    unsafe { !GetPropW(hwnd, MANAGED).is_null() }
+pub(super) fn unpinned() {
+    let panes = WATCH.with(|watch| watch.borrow().panes.clone());
+    repair_pinned_peers(&panes);
+    check_order();
 }
 
 fn desktop_boundary(order: &WindowOrder, end: usize, panes: &[usize]) -> Option<usize> {
@@ -797,6 +833,80 @@ mod tests {
             synchronize_with_foreground(host, current);
             assert!(above(other, hwnd) && above(hwnd, host));
             assert!(GetPropW(hwnd, REVEALED).is_null());
+        }
+    }
+
+    #[test]
+    fn pinned_reorders_and_menu_close_detect_a_silently_promoted_sibling() {
+        let desktop = fixture();
+        let host = desktop.hwnd().cast();
+        let (pin, _) = managed(host);
+        let (pane, _) = managed(host);
+        let pin = pin.hwnd().cast();
+        let pane = pane.hwnd().cast();
+        unsafe {
+            assert!(set_layer(pin, true));
+            assert!(set_layer(pane, false));
+            WATCH.with(|watch| watch.borrow_mut().pending = None);
+            check_after_menu();
+            assert!(WATCH.with(|watch| watch.borrow().pending.is_none()));
+            RemovePropW(pane, DESKTOP_LAYER);
+            position(pane, HWND_TOPMOST);
+            SetPropW(pane, DESKTOP_LAYER, 1usize as _);
+            WATCH.with(|watch| watch.borrow_mut().pending = None);
+            check_after_menu();
+            assert!(WATCH.with(|watch| watch.borrow_mut().pending.take().is_some()));
+            position(pin, HWND_TOPMOST);
+            assert!(above(pin, pane) && layer_matches(pin, true));
+            assert!(WATCH.with(|watch| watch.borrow().pending.is_some()));
+        }
+    }
+
+    #[test]
+    fn sync_repairs_a_silently_promoted_group_without_changing_preferences() {
+        let desktop = fixture();
+        let app = fixture();
+        let host = desktop.hwnd().cast();
+        let app = app.hwnd().cast();
+        let (first, _) = managed(host);
+        let (second, _) = managed(host);
+        let (pinned, _) = managed(host);
+        let a = first.hwnd().cast();
+        let b = second.hwnd().cast();
+        let pin = pinned.hwnd().cast();
+        unsafe {
+            for hwnd in [a, b, pin] {
+                SetWindowLongPtrW(hwnd, GWLP_HWNDPARENT, host as isize);
+                SetPropW(hwnd, SHELL_OWNED, 1usize as _);
+            }
+            for window in [host, app, a, b, pin] { ShowWindow(window, SW_SHOWNOACTIVATE); }
+            assert!(set_layer(pin, true));
+            for (front, back) in [(a, b), (b, a)] {
+                // Model a group reorder without individual mismatch notifications.
+                for hwnd in [back, front] {
+                    RemovePropW(hwnd, DESKTOP_LAYER);
+                    position(hwnd, HWND_TOPMOST);
+                    SetPropW(hwnd, DESKTOP_LAYER, 1usize as _);
+                }
+                position(app, HWND_TOP);
+                assert!(native_topmost(front) && native_topmost(back) && above(front, back));
+                let foreground = GetForegroundWindow();
+                synchronize_with_foreground(host, app);
+                assert!(layer_matches(front, false) && layer_matches(back, false));
+                assert!(layer_matches(pin, true) && above(pin, app));
+                assert!(above(app, front) && above(front, back) && above(back, host));
+                assert_eq!(GetForegroundWindow(), foreground);
+            }
+            // A lost pin and a temporary reveal can coexist with a bad group reorder.
+            position(pin, HWND_NOTOPMOST);
+            assert_eq!(layer_mismatch(pin), Some(true));
+            RemovePropW(a, DESKTOP_LAYER);
+            position(a, HWND_TOPMOST);
+            SetPropW(a, DESKTOP_LAYER, 1usize as _);
+            SetPropW(a, REVEALED, app);
+            synchronize_with_foreground(host, app);
+            assert!(layer_matches(pin, true) && layer_matches(a, false));
+            assert!(is_revealed(a) && above(a, app) && above(app, b));
         }
     }
 
