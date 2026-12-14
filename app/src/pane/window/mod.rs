@@ -235,9 +235,13 @@ pub(super) fn raise_once(hwnd: HWND) {
         InvalidateRect(hwnd, std::ptr::null(), 0);
     }
     desktop_diagnostics::sample(hwnd, "reveal-after", true);
+    desktop_owner::check_order();
 }
 
 pub fn set_layer(hwnd: HWND, always_on_top: bool) -> bool {
+    // Settings refreshes (including the monitor renderer) can repeat the
+    // current preference. Leave a one-shot reveal and peer order intact.
+    if layer_matches(hwnd, always_on_top) { return true; }
     unsafe {
         // Suspend both policies while SetWindowPos dispatches synchronous messages.
         RemovePropW(hwnd, DESKTOP_LAYER);

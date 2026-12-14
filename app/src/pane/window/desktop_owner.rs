@@ -287,10 +287,21 @@ pub(super) fn clear_reveal(hwnd: HWND) {
     unsafe { RemovePropW(hwnd, REVEALED); }
 }
 
-fn keep_reveal(hwnd: HWND, foreground: HWND, app_above: bool, reset: bool) -> bool {
+// Treat "Show all" as one interaction. Switching apps can split the group.
+// Check before repair, since HWND_NOTOPMOST moves a pane above normal apps.
+fn reveal_interrupted(panes: &[usize], order: &WindowOrder, foreground: HWND) -> bool {
+    let Some(app) = order.rank(foreground) else { return false; };
+    panes.iter().any(|&pane| {
+        let hwnd = pane as HWND;
+        is_revealed(hwnd) && visible_pane(hwnd)
+            && (native_topmost(hwnd) || order.rank(hwnd).is_some_and(|rank| app < rank))
+    })
+}
+
+fn keep_reveal(hwnd: HWND, foreground: HWND, interrupted: bool, reset: bool) -> bool {
     let original = unsafe { GetPropW(hwnd, REVEALED) };
     if original.is_null() { return false; }
-    if reset || (app_above && original != foreground) {
+    if reset || (interrupted && original != foreground) {
         clear_reveal(hwnd);
         return false;
     }
@@ -319,6 +330,7 @@ fn synchronize_with_foreground(view: HWND, foreground: HWND) {
     let Some(mut order) = window_order() else { return; };
     let showing_desktop = unsafe { GetAncestor(foreground, GA_ROOT) == owner };
     let returning = !showing_desktop && application_boundary(foreground);
+    let interrupted = returning && reveal_interrupted(&panes, &order, foreground);
     if repair_native_layers(&mut panes, owner, &order) {
         // Moving one owned popup can change the ranks of its siblings too.
         let Some(updated) = window_order() else { return; };
@@ -337,7 +349,6 @@ fn synchronize_with_foreground(view: HWND, foreground: HWND) {
     // Start closest to the host. Lowering after a fixed app reverses
     // insertion order, while raising just above the host preserves it.
     panes.sort_by_cached_key(|&pane| order.rank(pane as HWND).map(|r| r.abs_diff(host_rank)));
-    let foreground_rank = if returning { order.rank(foreground) } else { None };
     for pane in panes {
         let hwnd = pane as HWND;
         if unsafe { IsWindow(hwnd) == 0 || GetPropW(hwnd, MANAGED).is_null() } {
@@ -349,8 +360,7 @@ fn synchronize_with_foreground(view: HWND, foreground: HWND) {
         let restore_band = (returning || (restored && owned_by_shell))
             && unsafe { !GetPropW(hwnd, RETURN_TO_HOST).is_null() };
         let Some(rank) = order.rank(hwnd) else { continue; };
-        let app_above = foreground_rank.is_some_and(|app| app < rank);
-        let revealed = keep_reveal(hwnd, foreground, app_above, restore_band || changed);
+        let revealed = keep_reveal(hwnd, foreground, interrupted, restore_band || changed);
         if !is_visible_unpinned(hwnd) { continue; }
         if rank > host_rank {
             repair_in_order(hwnd, owner, &order, desktop_is_exposed);
@@ -495,13 +505,12 @@ fn update_host(hwnd: HWND, view: HWND, owner: HWND) -> bool {
     }
 }
 
+fn visible_pane(hwnd: HWND) -> bool {
+    unsafe { IsWindowVisible(hwnd) != 0 && IsIconic(hwnd) == 0 }
+}
+
 fn is_visible_unpinned(hwnd: HWND) -> bool {
-    unsafe {
-        IsWindowVisible(hwnd) != 0
-            && IsIconic(hwnd) == 0
-            && !is_pinned(hwnd)
-            && !native_topmost(hwnd)
-    }
+    visible_pane(hwnd) && !is_pinned(hwnd) && !native_topmost(hwnd)
 }
 
 pub(super) fn managed_pane(hwnd: HWND) -> bool {
@@ -837,6 +846,43 @@ mod tests {
     }
 
     #[test]
+    fn switching_apps_ends_reveal_for_the_whole_group_even_after_native_promotion() {
+        let desktop = fixture();
+        let original = fixture();
+        let current = fixture();
+        let host = desktop.hwnd().cast();
+        let original = original.hwnd().cast();
+        let current = current.hwnd().cast();
+        let (front, _) = managed(host);
+        let (back, _) = managed(host);
+        let front = front.hwnd().cast();
+        let back = back.hwnd().cast();
+        unsafe {
+            for hwnd in [host, original, current, front, back] { ShowWindow(hwnd, SW_SHOWNOACTIVATE); }
+            for promoted in 0..=2 {
+                RemovePropW(front, DESKTOP_LAYER);
+                RemovePropW(back, DESKTOP_LAYER);
+                position(current, HWND_TOP);
+                position(back, current);
+                position(original, back);
+                position(host, original);
+                if promoted == 2 { position(back, HWND_TOPMOST); }
+                position(front, if promoted > 0 { HWND_TOPMOST } else { HWND_TOP });
+                for hwnd in [front, back] {
+                    SetPropW(hwnd, DESKTOP_LAYER, 1usize as _);
+                    SetPropW(hwnd, REVEALED, original);
+                }
+                assert!(above(front, current) && above(front, back));
+                assert_eq!(above(back, current), promoted == 2);
+                synchronize_with_foreground(host, current);
+                assert!(layer_matches(front, false) && layer_matches(back, false));
+                assert!(!is_revealed(front) && !is_revealed(back));
+                assert!(above(current, original) && above(original, front) && above(front, back) && above(back, host));
+            }
+        }
+    }
+
+    #[test]
     fn pinned_reorders_and_menu_close_detect_a_silently_promoted_sibling() {
         let desktop = fixture();
         let host = desktop.hwnd().cast();
@@ -860,6 +906,20 @@ mod tests {
             assert!(above(pin, pane) && layer_matches(pin, true));
             assert!(WATCH.with(|watch| watch.borrow().pending.is_some()));
         }
+    }
+
+    #[test]
+    fn reapplying_unchanged_layer_preserves_the_current_reveal() {
+        let desktop = fixture();
+        let (pane, positions) = managed(desktop.hwnd().cast());
+        let hwnd = pane.hwnd().cast();
+        assert!(set_layer(hwnd, false));
+        raise_once(hwnd);
+        assert!(is_revealed(hwnd));
+        positions.set(0);
+        assert!(set_layer(hwnd, false));
+        assert!(is_revealed(hwnd));
+        assert_eq!(positions.get(), 0);
     }
 
     #[test]
