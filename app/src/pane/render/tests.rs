@@ -617,6 +617,37 @@ fn folder_hidden_items_have_fainter_icons_placeholders_and_names() {
 }
 
 #[test]
+fn pane_rim_is_one_pixel_and_even_across_stacked_edges() {
+    let _sta = crate::pane::test_support::apartment();
+    let mut renderer = Renderer::new().unwrap();
+    let mut model = sample_model();
+    model.options.border = true;
+    model.options.text_protection = false;
+    for dark in [true, false] {
+        model.dark = dark;
+        for scale in [1.0, 1.25, 1.5, 1.75, 2.0] {
+            let w = (320.0 * scale) as usize;
+            let h = (160.0 * scale) as usize;
+            let pixels = renderer.pixels(w as u32, h as u32, scale, &model).unwrap();
+            let pixel = |x: usize, y: usize| {
+                let i = (y * w + x) * 4;
+                &pixels[i..i + 4]
+            };
+            let (top, bottom) = if dark { (31, 23) } else { (23, 31) };
+            for (edge, inside, alpha) in [(0, 1, top), (h - 1, h - 2, bottom)] {
+                for x in [w / 8, w / 2, w * 7 / 8] {
+                    let bgra = pixel(x, edge);
+                    assert_eq!(bgra, pixel(w / 2, edge));
+                    assert!(bgra[3].abs_diff(alpha) <= 1, "dark={dark} scale={scale} edge={edge} {bgra:?}");
+                    assert_eq!(&bgra[..3], &[if dark { bgra[3] } else { 0 }; 3]);
+                    assert_eq!(pixel(x, inside)[3], 0, "border must stay one physical pixel");
+                }
+            }
+        }
+    }
+}
+
+#[test]
 fn pane_border_and_corners_can_be_disabled_independently() {
     let _sta = crate::pane::test_support::apartment();
     let mut renderer = Renderer::new().unwrap();

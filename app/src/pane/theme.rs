@@ -106,13 +106,32 @@ fn stroke_opacity(backdrop: luciddesk_core::Backdrop) -> f32 {
     }
 }
 
-/// Top-lit Fluent 2 specular rim for outer desktop panes.
-/// Scales cleanly with backdrop strength/opacity down to zero.
+/// Keep adjacent pane edges close in contrast. Only the stroke opacity
+/// varies vertically, with a slightly lighter top in both themes.
 pub(super) fn panel_border_gradient(
     light_text: bool,
     backdrop: luciddesk_core::Backdrop,
 ) -> luciddesk_window::control_style::ElevationGradient {
-    luciddesk_window::control_style::panel_border_gradient(light_text, stroke_opacity(backdrop))
+    let opacity = stroke_opacity(backdrop);
+    let (ink, top, bottom) = if light_text {
+        (1.0, 0.12, 0.09)
+    } else {
+        (0.0, 0.09, 0.12)
+    };
+    let stroke = |alpha: f32| [ink, ink, ink, alpha * opacity];
+    luciddesk_window::control_style::ElevationGradient {
+        top: stroke(top),
+        mid: stroke(0.10),
+        bottom: stroke(bottom),
+        stop: 0.5,
+    }
+}
+
+pub(super) fn settings_border_gradient(
+    dark: bool,
+    backdrop: luciddesk_core::Backdrop,
+) -> luciddesk_window::control_style::ElevationGradient {
+    luciddesk_window::control_style::panel_border_gradient(dark, stroke_opacity(backdrop))
 }
 
 pub(super) fn panel_divider(

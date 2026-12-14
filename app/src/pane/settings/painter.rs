@@ -1609,7 +1609,7 @@ impl Painter {
                         radius_x: radius,
                         radius_y: radius,
                     };
-                    let gradient = super::super::theme::panel_border_gradient(
+                    let gradient = super::super::theme::settings_border_gradient(
                         dark,
                         settings_backdrop(s.material, dark),
                     );
