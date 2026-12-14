@@ -137,7 +137,10 @@ impl Snapshot {
             "monitor.list" => geometry::monitors(&monitors),
             "search.get" => {
                 let id=PanelId::new(request.id.as_ref().unwrap().parse().unwrap());
-                match transient::search_snapshot(state,id,true) {Ok(value)=>value,Err(error)=>return Response::failure(&request.request_id,"CAPABILITY_UNAVAILABLE",error)}
+                match transient::search_snapshot(state, id, request.search_page.as_ref()) {
+                    Ok(value) => value,
+                    Err((code, error)) => return fail(code, &error),
+                }
             }
 
             "folder.get" => {
@@ -172,7 +175,7 @@ impl Snapshot {
                 json!({"application_version":env!("CARGO_PKG_VERSION"), "data_dir":directory, "desktop_connected":state.session.as_ref().is_some_and(hybrid::is_alive), "desktop_sync_status":hybrid::membership_status(state), "workspace_save_pending":hybrid::workspace_save_pending(state), "desktop_diagnostic":luciddesk_explorer::filter::desktop_filter_diagnostics(), "read_only":false})
             }
             "capabilities" => {
-                json!({"commands":luciddesk_api::COMMANDS,"protocol_version":1,"max_frame_bytes":luciddesk_api::MAX_FRAME,"writes":true,"plans":true,"concurrency_tokens":true,"plan_operations":luciddesk_api::OPERATIONS,"backup":{"operations":["create","export","restore"],"overwrite":false,"max_source_bytes":67108864,"restore_source":"frozen_at_preview"},"pane_geometry":true,"pane_sort_columns":columns::ORDER,"pane_arrangement":true,"pane_display":{"kinds":["desktop","folder"],"fields":["list_view","icon_only","icon_size"],"icon_sizes":["small","medium","large"],"scope":"pane"},"item_position":true,"content_layout":{"kinds":["desktop","folder"],"arrange_anchor":"top_right","gap_px":snap::gap_px(),"icon_columns_min":1,"icon_columns_max":64},"folder_pagination":{"max_limit":luciddesk_api::MAX_FOLDER_PAGE_LIMIT},"item_ids":"opaque-instance-scoped","schema_version":1})
+                json!({"commands":luciddesk_api::COMMANDS,"protocol_version":1,"max_frame_bytes":luciddesk_api::MAX_FRAME,"writes":true,"plans":true,"concurrency_tokens":true,"plan_operations":luciddesk_api::OPERATIONS,"backup":{"operations":["create","export","restore"],"overwrite":false,"max_source_bytes":67108864,"restore_source":"frozen_at_preview"},"pane_geometry":true,"pane_sort_columns":columns::ORDER,"pane_arrangement":true,"pane_display":{"kinds":["desktop","folder"],"fields":["list_view","icon_only","icon_size"],"icon_sizes":["small","medium","large"],"scope":"pane"},"item_position":true,"content_layout":{"kinds":["desktop","folder"],"arrange_anchor":"top_right","gap_px":snap::gap_px(),"icon_columns_min":1,"icon_columns_max":64},"folder_pagination":{"max_limit":luciddesk_api::MAX_FOLDER_PAGE_LIMIT},"search_pagination":{"max_limit":luciddesk_api::MAX_PAGE_LIMIT,"status_limit":0},"item_ids":"opaque-instance-scoped","schema_version":1})
             }
             "pane.get" => {
                 let Some(panel) = panel_by_wire_id(&state.workspace, request.id.as_deref().unwrap()) else {
@@ -612,6 +615,7 @@ mod tests {
             plan: None,
             token: None,
             folder_page: None,
+            search_page: None,
         };
         for command in luciddesk_api::COMMANDS
             .iter()
@@ -808,6 +812,7 @@ mod integration_tests {
                 plan: None,
                 token: None,
                 folder_page: None,
+                search_page: None,
             };
             let mut client = luciddesk_api::transport::Client::at(&name);
             for _ in 0..2 {

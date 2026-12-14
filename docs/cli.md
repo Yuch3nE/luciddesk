@@ -342,6 +342,8 @@ $retryArgs = [string[]]$result.data.recovery.retry_args
 | `search.refresh` | `pane_id` | 刷新当前查询并推进查询代次，一次重新加载至多 400 条。其余结果可通过 `search.more` 继续加载 |
 | `search.more` | `pane_id` | 加载下一页；忙碌时报告失败，没有更多时不操作 |
 
+启用 `capabilities.search_pagination` 后，`search get --id ID --limit 0 --json` 只读状态，`entries` 为 `null`。用 `--limit 1..500` 分页读取已加载结果，原样传回 `--cursor CURSOR`，直到 `page.next_cursor` 为 `null`。单页也受响应字节上限约束。遇到 `CONFLICT` 时丢弃已读分页，从第一页重新读取。`page.total` 只统计已加载结果，`has_more` 表示 Everything 还有结果可通过 `search.more` 加载。若 Windows 路径含无法表示为 Unicode 的字符，条目的 `path` 为 `null`，`path_utf16` 保留原始 UTF-16 码元。
+
 `search get --id ID --json` 返回 `query`、`generation`、`busy`、`failed`、`replacing`、`total`、`loaded_count`、`has_more` 和已加载 `entries`。执行成功只说明输入/分页请求已经处理，不能据此认定异步查询完成。以返回的代次查询，等待 `busy:false`，再检查 `failed`；加载替换期间旧结果仍可能存在。Everything 必须可用，关闭的搜索面板需先通过设置启用。查询最长 32767 UTF-16 单元，不接受 NUL。
 
 应用的并发上下文包含当前文件夹导航历史与搜索代次/加载状态；GUI 操作、后台目录扫描或搜索完成都可能在读取上下文后使预览或应用返回明确的 `CONFLICT`。此时重新查询并检查新预览；快捷命令不会自动重试冲突。提交超时或 `RESULT_UNKNOWN` 则应先核对原请求与实际状态，不能当作冲突直接重新提交。重试必须沿用原 request ID，避免返回/刷新/分页重复执行。`runtime_result` 是操作处理后的即时状态，最新结果仍通过查询取得。

@@ -312,6 +312,14 @@ fn skill_search_real_backend_query_page_and_clear() {
                 first["has_more"], true,
                 "fixture needs more than one result page"
             );
+            let read = |page| client.query("search.get", json!({"id":"2","search_page":page})).data.unwrap();
+            let status = read(json!({"limit":0}));
+            assert!(status["entries"].is_null());
+            assert_eq!(status["loaded_count"], first["loaded_count"]);
+            let part = read(json!({"limit":2}));
+            assert_eq!(part["entries"][0], first["entries"][0]);
+            let tail = read(json!({"cursor":part["page"]["next_cursor"]}));
+            assert_eq!(tail["entries"][0], first["entries"][2]);
             let page = client.change(json!([{"op":"search.more","pane_id":"2"}]));
             let next = wait(&page.data.unwrap()["runtime_result"]["generation"]);
             assert!(

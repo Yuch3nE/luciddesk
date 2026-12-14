@@ -8,8 +8,10 @@ pub mod transport;
 pub use plan::{IconSize, SnapSide, SnapAlign, Context, Operation, Plan, SettingValue, FolderColumn};
 pub const VERSION: u32 = 1;
 pub const MAX_FRAME: usize = 4 * 1024 * 1024;
-pub const MAX_FOLDER_PAGE_LIMIT: u16 = 500;
-pub const MAX_FOLDER_CURSOR_LENGTH: usize = 128;
+pub const MAX_PAGE_LIMIT: u16 = 500;
+pub const MAX_CURSOR_LENGTH: usize = 128;
+pub const MAX_FOLDER_PAGE_LIMIT: u16 = MAX_PAGE_LIMIT;
+pub const MAX_FOLDER_CURSOR_LENGTH: usize = MAX_CURSOR_LENGTH;
 pub const COMMANDS: &[&str] = &[
     "status",
     "capabilities",
@@ -67,12 +69,13 @@ pub const OPERATIONS: &[&str] = &[
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct FolderPage {
+pub struct PageRequest {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub limit: Option<u16>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cursor: Option<String>,
 }
+pub type FolderPage = PageRequest;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -94,6 +97,8 @@ pub struct Request {
     pub token: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub folder_page: Option<FolderPage>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub search_page: Option<PageRequest>,
 }
 impl Request {
     pub fn validate(&self) -> Result<(), &'static str> {
@@ -102,6 +107,18 @@ impl Request {
         }
         if !COMMANDS.contains(&self.command.as_str()) {
             return Err("unsupported command");
+        }
+        if let Some(page) = &self.search_page {
+            if self.command != "search.get" || (page.limit.is_none() && page.cursor.is_none()) {
+                return Err("search pagination requires search get and --limit or --cursor");
+            }
+            if page.limit.is_some_and(|limit| limit > MAX_PAGE_LIMIT) {
+                return Err("search page limit must be 0..500");
+            }
+            if page.cursor.as_ref().is_some_and(|cursor| cursor.is_empty()
+                || cursor.len() > MAX_CURSOR_LENGTH || page.limit == Some(0)) {
+                return Err("invalid search page cursor");
+            }
         }
         if let Some(page) = &self.folder_page {
             if self.command != "folder.get" || (page.limit.is_none() && page.cursor.is_none()) {

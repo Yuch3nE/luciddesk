@@ -1060,6 +1060,7 @@ fn shifted_boundary_or_stalled_page_reloads_once_before_enabling_actions() {
     ] {
         let (mut state, requests) = paging_search();
         let generation = state.generation;
+        let old_id = state.snapshot_id.clone();
         state.accept(generation, Ok(page));
         assert!(state.busy && state.replacing && state.selected().is_empty());
         assert!(state.row_at(TOP + ROW_INSET + 1.0).is_none());
@@ -1067,6 +1068,7 @@ fn shifted_boundary_or_stalled_page_reloads_once_before_enabling_actions() {
         let refresh = requests.try_recv().unwrap();
         assert_eq!((refresh.generation, refresh.offset), (generation, 0));
         state.accept(generation, Ok(result_page(0, 3, 1..4)));
+        assert_ne!(state.snapshot_id, old_id);
         assert!(!state.busy && !state.replacing);
         assert_eq!(state.entries, result_page(0, 3, 1..4).entries);
         assert!(state.selection.is_empty() && requests.try_recv().is_err());

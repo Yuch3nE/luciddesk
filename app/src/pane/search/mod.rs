@@ -238,6 +238,7 @@ struct Search {
     due: Option<Instant>,
     busy: bool,
     total: u32,
+    snapshot_id: String,
     entries: Vec<Entry>,
     selection: BTreeSet<usize>,
     focused: Option<usize>,
@@ -277,6 +278,7 @@ impl Search {
             due: None,
             busy: false,
             total: 0,
+            snapshot_id: String::new(),
             entries: Vec::new(),
             selection: BTreeSet::new(),
             focused: None,
@@ -297,6 +299,7 @@ impl Search {
         self.cancel_query();
         self.wake.notify();
         self.generation += 1;
+        self.snapshot_id.clear();
         self.preserve_selection = value.trim() == self.query;
         self.query = value.trim().into();
         if !self.preserve_selection || self.query.is_empty() {
@@ -366,6 +369,7 @@ impl Search {
         });
         let old = std::mem::replace(&mut self.entries, page.entries);
         self.total = page.total;
+        self.snapshot_id = luciddesk_api::request_id();
         if self.preserve_selection {
             // Borrow the old paths only for this bounded refresh.
             let selected: BTreeSet<_> = self.selection.iter()
@@ -410,6 +414,7 @@ impl Search {
                 } else {
                     // The index changed between pages. Block old actions and
                     // cursors, then reload once under the same query generation.
+                    self.snapshot_id.clear();
                     self.replacing = true;
                     self.preserve_selection = true;
                     self.hovered = None;

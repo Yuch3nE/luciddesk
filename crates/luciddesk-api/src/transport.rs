@@ -643,6 +643,7 @@ mod tests {
                 plan: None,
                 token: None,
                 folder_page: None,
+                search_page: None,
             };
             let response = call_at(&name, &request, Duration::from_secs(2)).unwrap();
             assert_eq!(response.data.unwrap()["title"], "中文");
@@ -670,6 +671,7 @@ mod fault_tests {
             plan: None,
             token: None,
             folder_page: None,
+            search_page: None,
         }
     }
     #[test]

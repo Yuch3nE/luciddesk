@@ -398,7 +398,8 @@ pub(super) fn output_fields(
                 "/data/generation",
                 "Compare to the search action's runtime_result.generation",
             ),
-            ("/data/entries", "Search results for the ready generation"),
+            ("/data/entries", "Loaded results, or null for status only. Non-Unicode paths use path_utf16 with path:null."),
+            ("/data/page/next_cursor", "Continue through already loaded entries until null"),
             ("/data/has_more", "Check before previewing search more"),
         ],
         "settings.get" => &[

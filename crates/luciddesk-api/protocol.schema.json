@@ -81,6 +81,23 @@
           "minLength": 1,
           "maxLength": 128
         },
+        "search_page": {
+          "type": ["object", "null"],
+          "description": "For search.get, limit 0 reads only status. A positive limit pages loaded entries.",
+          "additionalProperties": false,
+          "properties": {
+            "limit": {"type": ["integer", "null"], "minimum": 0, "maximum": 500},
+            "cursor": {"type": ["string", "null"], "minLength": 1, "maxLength": 128}
+          },
+          "if": {"type": "object"},
+          "then": {
+            "anyOf": [
+              {"required": ["limit"], "properties": {"limit": {"type": "integer"}}},
+              {"required": ["cursor"], "properties": {"cursor": {"type": "string"}}}
+            ],
+            "not": {"required": ["limit", "cursor"], "properties": {"limit": {"const": 0}, "cursor": {"type": "string"}}}
+          }
+        },
         "folder_page": {
           "type": ["object", "null"],
           "description": "Omit for the original unpaged folder.get response. Supply limit to start paging or cursor to continue.",
@@ -109,6 +126,10 @@
         }
       },
       "allOf": [
+        {
+          "if": {"properties": {"command": {"const": "search.get"}}},
+          "else": {"properties": {"search_page": {"type": "null"}}}
+        },
         {
           "if": {"properties": {"command": {"const": "folder.get"}}},
           "else": {"properties": {"folder_page": {"type": "null"}}}

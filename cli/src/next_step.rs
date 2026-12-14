@@ -32,9 +32,10 @@ fn read_args(request: &Request, timeout: Duration) -> Value {
     if let Some(id) = request.id.as_deref() { words.extend(["--id", id]); }
     if let Some(pane) = request.pane.as_deref() { words.extend(["--pane", pane]); }
     if request.unassigned { words.push("--unassigned"); }
-    let limit = request.folder_page.as_ref().and_then(|page| page.limit).map(|limit| limit.to_string());
+    let page = request.folder_page.as_ref().or(request.search_page.as_ref());
+    let limit = page.and_then(|page| page.limit).map(|limit| limit.to_string());
     if let Some(limit) = limit.as_deref() { words.extend(["--limit", limit]); }
-    if let Some(cursor) = request.folder_page.as_ref().and_then(|page| page.cursor.as_deref()) {
+    if let Some(cursor) = page.and_then(|page| page.cursor.as_deref()) {
         words.extend(["--cursor", cursor]);
     }
     args(request, timeout, &words)
@@ -196,16 +197,20 @@ pub(super) fn attach(response: &mut Response, request: &Request, timeout: Durati
             "TIMEOUT" | "TRANSPORT_ERROR" | "BUSY" if matches!(phase, "read" | "preflight") => json!({
                 "action":"retry_read", "args":read_args(request, timeout), "automatic_retry":false,"retry_after_ms":250
             }),
-            "CONFLICT" if request.command == "folder.get" && request.folder_page.is_some() => {
+            "CONFLICT" if request.folder_page.is_some() || request.search_page.is_some() => {
                 let id = request.id.as_deref().unwrap();
-                let limit = request.folder_page.as_ref().and_then(|page| page.limit).unwrap_or(100).to_string();
-                json!({"action":"restart_folder_listing", "automatic_retry":false,
-                    "args":args(request, timeout, &["folder", "get", "--id", id, "--limit", &limit])})
+                let kind = if request.search_page.is_some() { "search" } else { "folder" };
+                let page = request.folder_page.as_ref().or(request.search_page.as_ref());
+                let limit = page.and_then(|page| page.limit).unwrap_or(100).to_string();
+                json!({"action":format!("restart_{kind}_listing"), "automatic_retry":false,
+                    "args":args(request, timeout, &[kind, "get", "--id", id, "--limit", &limit])})
             }
-            "RESULT_TOO_LARGE" if request.command == "folder.get" && request.folder_page.is_none() => {
+            "RESULT_TOO_LARGE" if matches!(request.command.as_str(), "folder.get" | "search.get")
+                && request.folder_page.is_none() && request.search_page.is_none() => {
                 let id = request.id.as_deref().unwrap();
-                json!({"action":"start_folder_listing", "automatic_retry":false,
-                    "args":args(request, timeout, &["folder", "get", "--id", id, "--limit", "100"])})
+                let kind = if request.command == "search.get" { "search" } else { "folder" };
+                json!({"action":format!("start_{kind}_listing"), "automatic_retry":false,
+                    "args":args(request, timeout, &[kind, "get", "--id", id, "--limit", "100"])})
             }
             "CONFLICT" | "PLAN_EXPIRED" => {
                 json!({"action":"refresh_and_preview", "args":args(request, timeout, &["status"]), "automatic_retry":false,
@@ -257,11 +262,12 @@ pub(super) fn attach(response: &mut Response, request: &Request, timeout: Durati
             _ => json!({"action":"inspect_state","automatic_retry":false}),
         }
     } else if let Some((id, cursor)) = request.id.as_deref()
-        .filter(|_| request.command == "folder.get" && request.folder_page.is_some())
+        .filter(|_| request.folder_page.is_some() || request.search_page.is_some())
         .zip(data.and_then(|data| data.pointer("/page/next_cursor")).and_then(Value::as_str))
     {
-        json!({"action":"continue_folder_listing", "automatic_retry":false,
-            "args":args(request, timeout, &["folder", "get", "--id", id, "--cursor", cursor])})
+        let kind = if request.search_page.is_some() { "search" } else { "folder" };
+        json!({"action":format!("continue_{kind}_listing"), "automatic_retry":false,
+            "args":args(request, timeout, &[kind, "get", "--id", id, "--cursor", cursor])})
     } else if let Some(token) = data.and_then(|data| data["plan_token"].as_str())
         .filter(|token| phase == "preview" && !token.is_empty())
     {
@@ -303,6 +309,20 @@ mod tests {
 
     fn options(command: &str) -> crate::Options {
         crate::parse(command.split_whitespace().map(OsString::from).collect()).unwrap()
+    }
+
+    #[test]
+    fn search_paging_hints_keep_the_search_command_and_restart_on_conflict() {
+        let opts = options("search get --id 7 --limit 25");
+        let mut response = Response::success("search", json!({}), json!({"page":{"next_cursor":"next"}}));
+        attach(&mut response, &opts.request, opts.timeout, None);
+        let step = &response.data.unwrap()["next_step"];
+        assert_eq!(step["action"], "continue_search_listing");
+        assert_eq!(step["args"][0], "search");
+        assert_eq!(step["args"][5], "next");
+        let mut stale = Response::failure("search", "CONFLICT", "stale cursor");
+        attach(&mut stale, &opts.request, opts.timeout, None);
+        assert_eq!(stale.data.unwrap()["next_step"]["action"], "restart_search_listing");
     }
 
     #[test]

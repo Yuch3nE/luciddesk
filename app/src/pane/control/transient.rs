@@ -58,17 +58,17 @@ pub(super) fn prepare(workspace: &Workspace, op: &Operation) -> Result<Operation
 pub(super) fn search_snapshot(
     s: &PaneApp,
     id: PanelId,
-    entries: bool,
-) -> Result<serde_json::Value, String> {
+    page: Option<&luciddesk_api::PageRequest>,
+) -> Result<serde_json::Value, search::control::SnapshotError> {
     if !s.workspace.panel(id).is_some_and(Panel::is_search) {
-        return Err("search panel does not exist".into());
+        return Err(("CAPABILITY_UNAVAILABLE", "search panel does not exist".into()));
     }
     let view = s
         .views
         .iter()
         .find(|v| v.id == id)
-        .ok_or("search panel is not open; enable search in settings")?;
-    search::control::snapshot(view.window.hwnd().cast(), entries)
+        .ok_or_else(|| ("CAPABILITY_UNAVAILABLE", "search panel is not open; enable search in settings".into()))?;
+    search::control::snapshot(view.window.hwnd().cast(), page)
 }
 #[derive(Debug, PartialEq)]
 pub(super) struct Fingerprint {
@@ -82,12 +82,13 @@ pub(super) fn fingerprint(s: &PaneApp) -> Fingerprint {
         .map(|(id, source)| (id.get(), source.navigation_context(), source.content_revision, source.items.len(), source.loading, source.status.clone()))
         .collect();
     folders.sort();
+    let status = luciddesk_api::PageRequest { limit: Some(0), cursor: None };
     let searches: Vec<_> = s
         .workspace
         .panels()
         .iter()
         .filter(|p| p.is_search())
-        .map(|p| (p.id().get(), search_snapshot(s, p.id(), false).ok()))
+        .map(|p| (p.id().get(), search_snapshot(s, p.id(), Some(&status)).ok()))
         .collect();
     Fingerprint { folders, searches }
 }

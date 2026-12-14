@@ -36,6 +36,7 @@ fn parse(args: Vec<OsString>) -> Result<Options, String> {
         plan: None,
         token: None,
         folder_page: None,
+        search_page: None,
     };
     let mut json = false;
     let mut timeout = 10000;
@@ -68,7 +69,7 @@ fn parse(args: Vec<OsString>) -> Result<Options, String> {
             "--unassigned" => request.unassigned = true,
             "--limit" => {
                 let value = option_value(&mut args, &arg)?;
-                page_limit = Some(value.parse().map_err(|_| "invalid folder page limit")?);
+                page_limit = Some(value.parse().map_err(|_| "invalid page limit")?);
             }
             "--cursor" => page_cursor = Some(option_value(&mut args, &arg)?),
             "--id" | "--pane" | "--data-dir" | "--timeout-ms" | "--protocol-version"
@@ -104,10 +105,12 @@ fn parse(args: Vec<OsString>) -> Result<Options, String> {
     }
     request.command = words.join(".");
     if page_limit.is_some() || page_cursor.is_some() {
-        if request.command != "folder.get" {
-            return Err("--limit and --cursor require folder get".into());
+        let page = Some(luciddesk_api::PageRequest { limit: page_limit, cursor: page_cursor });
+        match request.command.as_str() {
+            "folder.get" => request.folder_page = page,
+            "search.get" => request.search_page = page,
+            _ => return Err("--limit and --cursor require folder get or search get".into()),
         }
-        request.folder_page = Some(luciddesk_api::FolderPage { limit: page_limit, cursor: page_cursor });
     }
     let operation = if shortcuts::supported(&request.command) {
         if request.token.is_some() || request.unassigned {
@@ -349,6 +352,10 @@ mod tests {
         assert!(parse(args("font list --json")).is_ok());
         assert!(parse(args("folder get --id 1 --json")).is_ok());
         assert!(parse(args("search get --id 1 --json")).is_ok());
+        for limit in [0, 25, 500] {
+            let options = parse(args(&format!("search get --id 1 --limit {limit}"))).unwrap();
+            assert_eq!(options.request.search_page.unwrap().limit, Some(limit));
+        }
         for s in [
             "pane get",
             "status --id 1",
@@ -394,7 +401,8 @@ mod tests {
         assert_eq!(next.request.folder_page.unwrap().cursor.as_deref(), Some("app:1:2:25:25"));
         assert!(parse(args("organize preview --json")).unwrap().operation.is_none());
         for command in ["folder get --id 1 --limit 0", "folder get --id 1 --limit 501",
-                        "folder get --id 1 --cursor --json", "search get --id 1 --limit 25",
+                        "folder get --id 1 --cursor --json", "search get --id 1 --limit 501",
+                        "search get --id 1 --limit 0 --cursor next",
                         "organize preview --cursor token", "organize preview --dry-run"] {
             assert!(parse(args(command)).is_err(), "{command}");
         }

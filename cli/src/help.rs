@@ -77,8 +77,8 @@ fn document(topic: &str) -> Result<Value, String> {
     let arguments = match topic {
         "plan.preview" => " --input FILE|-",
         "plan.apply" => " --token TOKEN [--request-id ID]",
-        "folder.get" => " --id ID [--limit N] [--cursor CURSOR]",
-        "pane.get" | "search.get" | "request.get" => " --id ID",
+        "folder.get" | "search.get" => " --id ID [--limit N] [--cursor CURSOR]",
+        "pane.get" | "request.get" => " --id ID",
         "item.list" => " [--pane ID | --unassigned]",
         "skill.show" => " [--file BUNDLED_PATH]",
         _ if mutation => " [--input FILE|-] [FIELD_FLAGS] [--dry-run]",
@@ -201,7 +201,7 @@ fn document(topic: &str) -> Result<Value, String> {
         "settings.update" => Some("For desktop.classification: get desktop pane IDs via pane list and current values[\"desktop.classification\"] via settings get (a JSON string with enabled and ordered rules). Preserve unrelated rules/order, use numeric target_panel IDs, serialize to string inside the outer UTF-8 map, and preview with --dry-run --json."),
         "organize.preview" => Some("Requires organize.preview in capabilities and desktop_connected:true. Returns move_count, groups, skipped_count, and machine-readable skip reasons from the live snapshot; read-only with no apply token."),
         "folder.get" => Some("When capabilities.folder_pagination is present, start with --limit 1..500. Check available, loading, and error before reading items; follow continue_folder_listing or pass data.page.next_cursor unchanged until null. Discard partial pages and restart on CONFLICT. Paged responses return cached file types and null required_height_dip."),
-        "search.get" => Some("Match data.generation to the apply receipt's runtime_result.generation. Wait until busy:false and replacing:false, check failed:false, then read entries (stale entries can stay visible while loading)."),
+        "search.get" => Some("With capabilities.search_pagination, use --limit 0 for status or --limit 1..500 to page loaded entries. Pass data.page.next_cursor unchanged until null. Restart on CONFLICT. Use search.more to fetch more from Everything. Match data.generation to the apply receipt's runtime_result.generation. Wait until busy:false and replacing:false, check failed:false, then read entries (stale entries can stay visible while loading)."),
         "font.list" => Some("Follow poll_resource within a deadline while busy:true. Read families once busy:false and error:null; compare generation across polls."),
         "startup.set" => Some("Run startup get first and wait for busy:false. Require editable:true, pass its exact status as expected_status, then verify effective_enabled after completion."),
         _ => None,
@@ -227,7 +227,7 @@ fn document(topic: &str) -> Result<Value, String> {
         };
         let names = match topic {
             "item.list" => vec!["pane", "unassigned"],
-            "folder.get" => vec!["id", "limit", "cursor"],
+            "folder.get" | "search.get" => vec!["id", "limit", "cursor"],
             "skill.show" => vec!["file"],
             _ => required.clone(),
         };
@@ -235,8 +235,8 @@ fn document(topic: &str) -> Result<Value, String> {
             "name": name, "flags": [format!("--{name}")],
             "schema": match *name {
                 "unassigned" => json!({"type":"boolean"}),
-                "limit" => json!({"type":"integer","minimum":1,"maximum":luciddesk_api::MAX_FOLDER_PAGE_LIMIT}),
-                "cursor" => json!({"type":"string","minLength":1,"maxLength":luciddesk_api::MAX_FOLDER_CURSOR_LENGTH}),
+                "limit" => json!({"type":"integer","minimum":if topic == "search.get" {0} else {1},"maximum":luciddesk_api::MAX_PAGE_LIMIT}),
+                "cursor" => json!({"type":"string","minLength":1,"maxLength":luciddesk_api::MAX_CURSOR_LENGTH}),
                 "file" => json!({"type":"string","enum":crate::skill::FILES.iter().map(|(path, _)| path).collect::<Vec<_>>()}),
                 _ => json!({"type":"string"}),
             },
