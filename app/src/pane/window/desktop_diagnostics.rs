@@ -60,7 +60,7 @@ fn capture(hwnd: HWND) -> String {
         let mut ranks = [None; 4];
         let mut above = Vec::new();
         let mut seen_pane = false;
-        for (rank, &current) in order.iter().flatten().enumerate() {
+        for (rank, &current) in order.iter().flat_map(|order| &order.windows).enumerate() {
             for (index, target) in [hwnd, host, shell, owner].iter().enumerate() {
                 if current == *target { ranks[index] = Some(rank); }
             }
@@ -73,7 +73,7 @@ fn capture(hwnd: HWND) -> String {
         format!("pane=[{}] content={content:?} parent=[{}] owner=[{}] icon_view={view:?} icon_host=[{}] shell=[{}] foreground=[{}] \
             ranks(pane,host,shell,owner)={ranks:?} window_count={} enumeration_ok={} app_desktop_hidden={} above={above:?}",
             facts(hwnd), facts(GetParent(hwnd)), facts(owner), facts(host), facts(shell), facts(GetForegroundWindow()),
-            order.as_ref().map_or(0, Vec::len), order.is_some(), super::super::desktop_toggle::hidden())
+            order.as_ref().map_or(0, |order| order.windows.len()), order.is_some(), super::super::desktop_toggle::hidden())
     }
 }
 

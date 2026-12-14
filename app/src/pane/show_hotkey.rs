@@ -37,6 +37,7 @@ mod tests {
             let mut panel = Panel::new(id, format!("Panel {n}"), RectDip::default());
             if n == 11 { panel.set_folder(Some(std::env::temp_dir())); }
             if n == 12 { panel.set_search(true); }
+            panel.set_always_on_top(n == 11);
             app.workspace.add_panel(panel).unwrap();
             let model = Rc::new(RefCell::new(create_model(&app, id).unwrap()));
             let window = windows_window::Window::new("Reveal shortcut test")
@@ -64,7 +65,8 @@ mod tests {
             "show all must preserve foreground instead of activating a desktop pane");
         for (i, view) in state.borrow().views.iter().enumerate() {
             assert_ne!(unsafe { IsWindowVisible(view.window.hwnd().cast()) }, 0);
-            assert_eq!(quick_reveal::permanent_topmost(view.window.hwnd().cast()), i == 1);
+            assert_eq!(window::native_topmost(view.window.hwnd().cast()), i == 1);
+            assert_eq!(window::is_pinned(view.window.hwnd().cast()), i == 1);
         }
     }
 }

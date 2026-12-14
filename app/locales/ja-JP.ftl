@@ -121,6 +121,7 @@ ui-auto-collapse = { "自動で折りたたむ" }
 
 # 始终置顶
 ui-always-on-top = { "常に手前に表示" }
+ui-panel-layer-failed = このパネルの最前面表示を変更できませんでした。もう一度お試しください。
 
 # 新建普通面板
 ui-new-group-panel = { "新しいデスクトップパネル" }

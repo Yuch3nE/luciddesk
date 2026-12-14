@@ -3,17 +3,17 @@ use super::*;
 
 pub(super) enum PanelAction {
     SetTitle(String),
-    ToggleLocked,
-    ToggleTopmost,
+    SetLocked(bool),
+    SetTopmost(bool),
     Refresh,
     Moving(*mut RECT),
     Sizing(*mut RECT, RECT, u32),
     ToggleGridAlignment,
     ToggleFixedGrid,
-    ToggleAutoHide,
+    SetAutoHide(bool),
     Geometry(RectDip),
     AutoHideCollapsed(bool),
-    Collapse,
+    SetCollapsed(bool),
     Drop {
         index: usize,
         point: POINT,
@@ -46,15 +46,16 @@ pub(super) fn apply(
             }
             refresh_changed_views(&mut s, true);
         }
-        PanelAction::ToggleLocked => {
+        PanelAction::SetLocked(enabled) => {
             let panel = s
                 .workspace
                 .panel_mut(id)
                 .ok_or(crate::i18n::text("ui-group-not-found"))?;
-            let enabled = !panel.locked();
+            if panel.locked() == enabled { return Ok(false); }
             panel.set_locked(enabled);
             if let Err(error) = save(&mut s) {
                 s.workspace.panel_mut(id).unwrap().set_locked(!enabled);
+                s.workspace.sync_tab_windows();
                 return Err(error);
             }
             if let Some(view) = s.views.iter().find(|v| v.id == id) {
@@ -64,22 +65,44 @@ pub(super) fn apply(
                 }
             }
         }
-        PanelAction::ToggleTopmost => {
-            let panel = s
+        PanelAction::SetTopmost(enabled) => {
+            if !s.workspace.tab_visible(id) { return Ok(false); }
+            let mut id = id;
+            let previous = s
                 .workspace
-                .panel_mut(id)
-                .ok_or(crate::i18n::text("ui-group-not-found"))?;
-            let enabled = !panel.always_on_top();
-            panel.set_always_on_top(enabled);
-            if let Err(error) = save(&mut s) {
-                s.workspace
-                    .panel_mut(id)
-                    .unwrap()
-                    .set_always_on_top(!enabled);
-                return Err(error);
+                .panel(id)
+                .ok_or(crate::i18n::text("ui-group-not-found"))?
+                .always_on_top();
+            let original = s.views.iter().find(|v| v.id == id)
+                .map(|v| (v.window.hwnd().cast(), Rc::clone(&v.target)));
+            if let Some((hwnd, ref target)) = original && !window::layer_matches(hwnd, enabled) {
+                drop(s);
+                let applied = window::set_layer(hwnd, enabled);
+                s = state.borrow_mut();
+                // Native dispatch can switch tabs or recycle a destroyed HWND.
+                // Verify the view before committing or rolling back either way.
+                let Some(view) = s.views.iter().find(|v| Rc::ptr_eq(&v.target, target)) else {
+                    return Ok(false);
+                };
+                if !applied {
+                    drop(s);
+                    window::set_layer(hwnd, previous);
+                    return Err(crate::i18n::text("ui-panel-layer-failed").into());
+                }
+                id = view.id;
             }
-            if let Some(view) = s.views.iter().find(|v| v.id == id) {
-                window::set_layer(view.window.hwnd().cast(), enabled);
+            if previous == enabled { return Ok(false); }
+            s.workspace.panel_mut(id)
+                .ok_or(crate::i18n::text("ui-group-not-found"))?
+                .set_always_on_top(enabled);
+            if let Err(error) = save(&mut s) {
+                s.workspace.panel_mut(id).unwrap().set_always_on_top(previous);
+                s.workspace.sync_tab_windows();
+                drop(s);
+                if let Some((hwnd, _)) = original {
+                    window::set_layer(hwnd, previous);
+                }
+                return Err(error);
             }
         }
         PanelAction::Refresh => {
@@ -161,13 +184,12 @@ pub(super) fn apply(
             if let Err(error) = save(&mut s) { s.workspace = previous; return Err(error); }
             refresh_views(&mut s);
         }
-        PanelAction::ToggleAutoHide => {
-            if s.workspace.panel(id).is_none() {
+        PanelAction::SetAutoHide(enabled) => {
+            if s.workspace.panel(id).is_none_or(|panel| panel.auto_hide() == enabled) {
                 return Ok(false);
             }
             let old = s.workspace.clone();
             let panel = s.workspace.panel_mut(id).unwrap();
-            let enabled = !panel.auto_hide();
             panel.set_auto_hide(enabled);
             if let Err(error) = save(&mut s) {
                 s.workspace = old;
@@ -228,15 +250,10 @@ pub(super) fn apply(
                 show_collapsed(&s, id, collapsed);
             }
         }
-        PanelAction::Collapse => {
-            let Some(panel) = s.workspace.panel(id) else {
+        PanelAction::SetCollapsed(collapsed) => {
+            if s.workspace.panel(id).is_none() {
                 return Ok(false);
-            };
-            let collapsed = !s
-                .views
-                .iter()
-                .find(|v| v.id == id)
-                .map_or(panel.collapsed(), |v| v.model.borrow().collapsed);
+            }
             let previous = s.workspace.clone();
             s.workspace.panel_mut(id).unwrap().set_collapsed(collapsed);
             if let Err(error) = save(&mut s) {

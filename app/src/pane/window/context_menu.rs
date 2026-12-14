@@ -1,15 +1,68 @@
 //! Deferred panel, tab and Shell context menus. Never retain a model borrow across dispatch.
 use super::*;
-use crate::pane::{layout, menu::Anchor};
+use crate::pane::{ViewMode, layout, menu::Anchor};
+use luciddesk_core::PanelId;
+
+pub(super) struct Target {
+    active: PanelId,
+    tabs: Vec<PanelId>,
+    folder: Option<std::path::PathBuf>,
+}
+
+impl Target {
+    pub(super) fn capture(model: &GroupModel) -> Self {
+        Self {
+            active: model.active_tab,
+            tabs: model.tabs.iter().map(|t| t.0).collect(),
+            folder: model.folder.clone(),
+        }
+    }
+
+    pub(super) fn matches(&self, model: &GroupModel) -> bool {
+        self.active == model.active_tab && self.folder == model.folder
+            && self.tabs.iter().copied().eq(model.tabs.iter().map(|t| t.0))
+    }
+}
+
+// A popup pumps native messages. Apply the choice shown when it opened,
+// even if another action already changed a checkmark in the meantime.
+#[derive(Clone, Copy)]
+struct Checks {
+    pinned: bool,
+    locked: bool,
+    auto_hide: bool,
+    collapsed: bool,
+    fixed_grid: bool,
+    free_layout: bool,
+    columns: u8,
+}
+
+impl Checks {
+    fn capture(model: &RefCell<GroupModel>, pinned: bool) -> Self {
+        let m = model.borrow();
+        Self {
+            pinned, locked: m.locked, auto_hide: m.auto_hide, collapsed: m.collapsed,
+            fixed_grid: m.fixed_grid, free_layout: m.free_layout, columns: m.folder_visible_columns,
+        }
+    }
+}
 
 pub(super) fn show<F: FnMut(Event) -> bool>(
-    hwnd: HWND,
+    owner: MenuOwner,
     lparam: isize,
     wparam: usize,
     model: &Rc<RefCell<GroupModel>>,
     events: &Rc<RefCell<F>>,
+    target: Target,
 ) {
-    let event = |value| (events.borrow_mut())(value);
+    let hwnd = owner.0;
+    let current = || owner.is_current() && target.matches(&model.borrow());
+    if !current() { return; }
+    let event = |value| {
+        // Always release the Shell hook, even if the pane was replaced.
+        if !matches!(value, Event::EndItemMenu) && !current() { return false; }
+        (events.borrow_mut())(value)
+    };
     // The deferred menu handoff can run without a native focus change.
     event(Event::PaneItemFocus);
     let keyboard = lparam == -1;
@@ -18,8 +71,14 @@ pub(super) fn show<F: FnMut(Event) -> bool>(
     let mut anchor = screen.unwrap_or_default();
     let viewport = input::Viewport::read(hwnd);
     let pane_anchor = || screen.map_or_else(|| header_menu_anchor(hwnd, viewport), Anchor::Point);
+    let checks = Checks::capture(model, is_pinned(hwnd));
     if model.borrow().monitor.is_some() {
-        crate::pane::monitor::show_menu(hwnd, pane_anchor(), model, |value| { event(value); });
+        let (theme, backdrop) = { let m = model.borrow(); (m.theme, m.backdrop) };
+        let rows = crate::pane::monitor::menu_entries(
+            checks.collapsed, checks.auto_hide, checks.locked, checks.pinned,
+        );
+        let command = crate::pane::menu::show_entries(hwnd, pane_anchor(), theme, backdrop, rows);
+        if current() { dispatch_command(command, None, checks, model, event); }
         return;
     }
     let local = screen.map(|mut point| {
@@ -44,7 +103,7 @@ pub(super) fn show<F: FnMut(Event) -> bool>(
             backdrop,
             crate::pane::menu::column_entries(visible),
         );
-        dispatch_command(command, None, model, event);
+        if current() { dispatch_command(command, None, checks, model, event); }
         return;
     }
     let (tab_context, index) = {
@@ -165,6 +224,7 @@ pub(super) fn show<F: FnMut(Event) -> bool>(
         }) {
             crate::error_report::error_in(0, "folder.menu", &message);
         }
+        if !current() { return; }
         update_pointer(hwnd, &model, None);
         invalidate(hwnd);
         return;
@@ -172,118 +232,91 @@ pub(super) fn show<F: FnMut(Event) -> bool>(
     update_pointer(hwnd, model, None);
     invalidate(hwnd);
     let (theme, backdrop, entries) = {
-        let topmost = crate::pane::quick_reveal::permanent_topmost(hwnd);
         let m = model.borrow();
-        (m.theme, m.backdrop, crate::pane::menu::pane_entries(&m, topmost, tab_context))
+        (m.theme, m.backdrop, crate::pane::menu::pane_entries(&m, checks.pinned, tab_context))
     };
     let command = crate::pane::menu::show_entries(hwnd, pane_anchor(), theme, backdrop, entries);
+    if !current() { return; }
     update_pointer(hwnd, model, None);
     invalidate(hwnd);
-    dispatch_command(command, tab_context, model, event);
+    dispatch_command(command, tab_context, checks, model, event);
+}
+
+#[cfg(test)]
+pub(in crate::pane) fn dispatch_sort_menu(
+    model: &RefCell<GroupModel>,
+    tab_context: Option<PanelId>,
+    column: u8,
+    event: impl FnOnce(Event),
+) {
+    dispatch_command(60 + i32::from(column), tab_context, Checks::capture(model, false), model, |action| {
+        event(action);
+        false
+    });
 }
 
 fn dispatch_command(
     command: i32,
-    tab_context: Option<luciddesk_core::PanelId>,
+    tab_context: Option<PanelId>,
+    checks: Checks,
     model: &RefCell<GroupModel>,
-    event: impl Fn(Event) -> bool,
+    event: impl FnOnce(Event) -> bool,
 ) {
-    match command {
+    let m = model.borrow();
+    let target = tab_context.unwrap_or(m.active_tab);
+    let action = match command {
+        1 => Event::New,
+        7 => Event::SetAutoHide(!checks.auto_hide),
+        9 => Event::Refresh,
+        10 => Event::SetLocked(!checks.locked),
+        11 => Event::ClosePane,
+        12 => Event::SetTopmost(!checks.pinned),
+        18 => Event::Settings,
+        19 => Event::NewFolder,
+        20 => Event::OpenFolder,
+        21 => Event::ChangeFolder,
+        25 | 70 if m.is_list() => Event::SetViewMode(ViewMode::Icons { icon_only: command == 70 }),
+        26 if !m.is_list() => Event::SetViewMode(ViewMode::List),
         25 | 70..=73 => {
-            let (target, mut display) = { let m = model.borrow(); (m.active_tab, m.icon_display) };
-            let previous = display;
+            let mut display = m.icon_display;
             match command {
-                25 => display.icon_only = false,
-                70 => display.icon_only = true,
+                25 | 70 => display.icon_only = command == 70,
                 71 => display.size = luciddesk_core::IconSize::Small,
                 72 => display.size = luciddesk_core::IconSize::Medium,
                 _ => display.size = luciddesk_core::IconSize::Large,
             }
-            if display != previous { event(Event::SetPanelIconDisplay(target, display)); }
-            let is_list = model.borrow().is_list();
-            if matches!(command, 25 | 70) && is_list { event(Event::ToggleListView); }
-        },
-        54 => { event(Event::ToggleFixedGrid); },
-        55 => { event(Event::ToggleGridAlignment); },
-        60..=63 => {
-            super::dispatch_sort_menu(model, tab_context, (command - 60) as u8, |action| { event(action); });
-        },
-        49 => {
-            let id = tab_context.unwrap_or(model.borrow().active_tab);
-            event(Event::DetachTab(id));
-        }
-        48 => {
-            event(Event::Collapse);
-        }
-        40 => {
-            event(Event::NewTab);
-        }
-        42 => {
-            let id = tab_context.unwrap_or(model.borrow().active_tab);
-            event(Event::CloseTabId(id));
-        }
-        43 => {
-            if let Some(id) = tab_context {
-                event(Event::RenameTab(id));
-            } else {
-                event(Event::RenameTitle);
-            }
-        }
-        44 | 45 => {
-            let step = if command == 44 { -1 } else { 1 };
-            let target = tab_context.unwrap_or_else(|| model.borrow().active_tab);
-            event(Event::MoveTabId(target, step));
-        }
-        46 | 47 => {
-            let next = {
-                let model = model.borrow();
-                crate::pane::tabs::adjacent_from(
-                    &model, tab_context.unwrap_or(model.active_tab), if command == 46 { -1 } else { 1 })
-            };
-            if let Some(next) = next {
-                event(Event::SelectTab(next));
-            }
+            if display == m.icon_display { return; }
+            Event::SetPanelIconDisplay(m.active_tab, display)
         }
         31..=33 => {
-            event(Event::ToggleFolderColumn((command - 30) as u8));
+            let column = (command - 30) as u8;
+            if (m.folder_visible_columns ^ checks.columns) & (1 << column) != 0 { return; }
+            Event::ToggleFolderColumn(column)
         }
-        10 => {
-            event(Event::ToggleLocked);
+        40 => Event::NewTab,
+        42 => Event::CloseTabId(target),
+        43 => tab_context.map_or(Event::RenameTitle, Event::RenameTab),
+        44 => Event::MoveTabId(target, -1),
+        45 => Event::MoveTabId(target, 1),
+        46 | 47 => {
+            let step = if command == 46 { -1 } else { 1 };
+            let Some(next) = crate::pane::tabs::adjacent_from(&m, target, step) else { return; };
+            Event::SelectTab(next)
         }
-        26 => {
-            if !model.borrow().is_list() {
-                event(Event::ToggleListView);
-            }
-        }
-        19 => {
-            event(Event::NewFolder);
-        }
-        20 => {
-            event(Event::OpenFolder);
-        }
-        21 => {
-            event(Event::ChangeFolder);
-        }
-        1 => {
-            event(Event::New);
-        }
-        7 => {
-            event(Event::ToggleAutoHide);
-        }
-        12 => {
-            event(Event::ToggleTopmost);
-        }
-        9 => {
-            event(Event::Refresh);
-        }
-        11 => {
-            event(Event::ClosePane);
-        }
-        18 => {
-            event(Event::Settings);
-        }
-        _ => {}
-    }
+        48 => Event::SetCollapsed(!checks.collapsed),
+        49 => Event::DetachTab(target),
+        // Both operations can change both layout flags. Discard a stale
+        // choice before it can rearrange the user's newly positioned icons.
+        54 | 55 if (m.fixed_grid, m.free_layout) != (checks.fixed_grid, checks.free_layout) => return,
+        54 => Event::ToggleFixedGrid,
+        55 => Event::ToggleGridAlignment,
+        60..=63 if m.folder.is_some() => Event::SortFolder((command - 60) as u8),
+        60..=63 => Event::SortPaneColumn(target, (command - 60) as u8),
+        _ => return,
+    };
+    // Several actions synchronously refresh this very model.
+    drop(m);
+    event(action);
 }
 
 fn header_menu_anchor(hwnd: HWND, viewport: input::Viewport) -> Anchor {
@@ -302,6 +335,250 @@ mod tests {
     use windows_sys::Win32::System::Threading::GetCurrentThreadId;
 
     #[test]
+    fn topmost_menu_and_reveal_hotkey_preserve_independent_windows_and_shared_tabs() {
+        use crate::pane::{menu, show_hotkey, tabs};
+        use luciddesk_core::Panel;
+
+        let _apartment = crate::pane::test_support::apartment();
+        let state = Rc::new(RefCell::new(test_state()));
+        let first = PanelId::new(1);
+        let second = PanelId::new(2);
+        create_view(&state, first).unwrap();
+        create_view(&state, second).unwrap();
+        tabs::add(&state, first).unwrap();
+        let (active, hwnd, peer, model) = {
+            let s = state.borrow();
+            let view = &s.views[0];
+            (view.id, view.window.hwnd().cast(), s.views[1].window.hwnd().cast(), view.model.clone())
+        };
+        let check = |expected| {
+            let s = state.borrow();
+            let stored = s.store.load_workspace().unwrap();
+            for workspace in [&s.workspace, &stored] {
+                assert_eq!(workspace.panel(first).unwrap().always_on_top(), expected);
+                assert_eq!(workspace.panel(active).unwrap().always_on_top(), expected);
+                assert!(!workspace.panel(second).unwrap().always_on_top());
+            }
+            assert_eq!(native_topmost(hwnd), expected);
+            assert!(!native_topmost(peer) && !is_pinned(peer));
+            let rows = menu::pane_entries(&model.borrow(), is_pinned(hwnd), None);
+            let pin = rows.iter().find(|row| row.id == 12).unwrap();
+            assert_eq!(!pin.icon.is_empty(), expected);
+            assert!(pin.trailing.is_empty());
+        };
+        dispatch_command(12, Some(first), Checks::capture(&model, false), &model, |event| handle(&state, active, event).unwrap());
+        check(true);
+        tabs::select(&state, active, first).unwrap();
+        check(true);
+        state.borrow().store.save_preference("show_panels_enabled", "1").unwrap();
+        for _ in 0..3 {
+            show_hotkey::activate(&state);
+            check(true);
+        }
+        // The first-created window was raised most recently. A reveal must
+        // not swap overlapping panes back into creation order.
+        handle(&state, second, Event::SetTopmost(true)).unwrap();
+        raise_once(hwnd);
+        let first_above = || {
+            let order = window_order().unwrap();
+            order.rank(hwnd).unwrap() < order.rank(peer).unwrap()
+        };
+        assert!(first_above());
+        show_hotkey::activate(&state);
+        assert!(first_above(), "reveal reordered the two pinned panes");
+        // A native reorder may demote the other pane before its queued
+        // WM_WINDOWPOSCHANGED repair gets a turn.
+        unsafe {
+            assert_ne!(SetWindowPos(hwnd, HWND_NOTOPMOST, 0, 0, 0, 0, REORDER_WITHOUT_ACTIVATION), 0);
+        }
+        assert!(!native_topmost(hwnd) && is_pinned(hwnd));
+        handle(&state, second, Event::SetTopmost(false)).unwrap();
+        check(true);
+        // A command from a checked menu must never invert an intervening unpin.
+        handle(&state, first, Event::SetTopmost(false)).unwrap();
+        check(false);
+        // Even when the stored preference is already off, honor the menu
+        // if its live window still has the pin.
+        assert!(set_layer(hwnd, true));
+        dispatch_command(12, None, Checks::capture(&model, true), &model, |event| handle(&state, first, event).unwrap());
+        check(false);
+        raise_once(hwnd);
+        assert!(first_above());
+        show_hotkey::activate(&state);
+        assert!(first_above(), "reveal reordered the two ordinary panes");
+        check(false);
+        // Force a SQLite integer conversion error after synchronizing the tabs.
+        state.borrow_mut().workspace.add_panel(
+            Panel::new(PanelId::new(u64::MAX), "Invalid", RectDip::default())
+        ).unwrap();
+        assert!(handle(&state, first, Event::SetTopmost(true)).is_err());
+        check(false);
+    }
+
+    #[test]
+    fn enabled_menu_items_route_to_their_window_or_clicked_tab() {
+        use crate::pane::{menu, monitor};
+
+        let active = PanelId::new(1);
+        let other = PanelId::new(2);
+        let model = RefCell::new(crate::pane::tests::test_model("Menu"));
+        model.borrow_mut().active_tab = active;
+        let check = |rows: Vec<menu::Entry>, tab: Option<PanelId>| {
+            let target = tab.unwrap_or(active);
+            let checks = Checks::capture(&model, false);
+            let mut pending = rows;
+            while let Some(row) = pending.pop() {
+                if row.id == 0 || !row.enabled { continue; }
+                if !row.children.is_empty() {
+                    pending.extend(row.children);
+                    continue;
+                }
+                let events = RefCell::new(Vec::new());
+                dispatch_command(row.id, tab, checks, &model, |event| {
+                    assert!(model.try_borrow_mut().is_ok());
+                    events.borrow_mut().push(event);
+                    false
+                });
+                let mut calls = events.into_inner();
+                if !row.icon.is_empty() && matches!(row.id, 25 | 26 | 70..=73) {
+                    assert!(calls.is_empty());
+                    continue;
+                }
+                assert_eq!(calls.len(), 1, "command {}", row.id);
+                let routed = match (row.id, calls.pop().unwrap()) {
+                    (1, Event::New) | (7, Event::SetAutoHide(_)) | (9, Event::Refresh)
+                    | (10, Event::SetLocked(_)) | (11, Event::ClosePane) | (12, Event::SetTopmost(true))
+                    | (18, Event::Settings) | (19, Event::NewFolder) | (20, Event::OpenFolder)
+                    | (21, Event::ChangeFolder) | (26, Event::SetViewMode(ViewMode::List))
+                    | (40, Event::NewTab) | (48, Event::SetCollapsed(_))
+                    | (54, Event::ToggleFixedGrid) | (55, Event::ToggleGridAlignment) => true,
+                    (25 | 70, Event::SetViewMode(ViewMode::Icons { icon_only })) => icon_only == (row.id == 70),
+                    (25 | 70..=73, Event::SetPanelIconDisplay(id, _)) => id == active,
+                    (31..=33, Event::ToggleFolderColumn(c)) => i32::from(c) == row.id - 30,
+                    (42, Event::CloseTabId(id)) | (49, Event::DetachTab(id)) => id == target,
+                    (43, Event::RenameTitle) => tab.is_none(),
+                    (43, Event::RenameTab(id)) => tab == Some(id),
+                    (44 | 45, Event::MoveTabId(id, _)) => id == target,
+                    (46 | 47, Event::SelectTab(id)) => id != target,
+                    (60..=63, Event::SortFolder(c)) => model.borrow().folder.is_some() && i32::from(c) == row.id - 60,
+                    (60..=63, Event::SortPaneColumn(id, c)) => id == target && i32::from(c) == row.id - 60,
+                    _ => false,
+                };
+                assert!(routed, "command {} for tab {tab:?}", row.id);
+            }
+        };
+        let pane = |tab| {
+            let rows = menu::pane_entries(&model.borrow(), false, tab);
+            check(rows, tab);
+        };
+        pane(None);
+        model.borrow_mut().tabs = vec![(active, "A".into()), (other, "B".into())];
+        pane(None);
+        pane(Some(active));
+        pane(Some(other));
+        model.borrow_mut().tabs.clear();
+        model.borrow_mut().folder = Some("Folder".into());
+        model.borrow_mut().icon_display.icon_only = true;
+        pane(None);
+        model.borrow_mut().list_view = true;
+        pane(None);
+        check(monitor::menu_entries(false, false, false, false), None);
+    }
+
+    #[test]
+    fn menu_target_expires_when_the_window_changes_contents() {
+        let mut m = crate::pane::tests::test_model("Menu");
+        let other = PanelId::new(2);
+        m.tabs = vec![(m.active_tab, "A".into()), (other, "B".into())];
+        let target = Target::capture(&m);
+        m.tabs[1].1 = "Renamed".into();
+        assert!(target.matches(&m));
+        m.active_tab = other;
+        assert!(!target.matches(&m));
+        m.active_tab = m.tabs[0].0;
+        m.tabs.clear();
+        assert!(!target.matches(&m));
+        m.folder = Some("A".into());
+        let target = Target::capture(&m);
+        m.folder = Some("B".into());
+        assert!(!target.matches(&m));
+    }
+
+    #[test]
+    fn menu_choices_do_not_reverse_an_intervening_change() {
+        let model = RefCell::new(crate::pane::tests::test_model("Menu"));
+        let checks = Checks::capture(&model, true);
+        {
+            let mut m = model.borrow_mut();
+            m.locked = !checks.locked;
+            m.auto_hide = !checks.auto_hide;
+            m.collapsed = !checks.collapsed;
+            m.free_layout = !checks.free_layout;
+            m.fixed_grid = !checks.fixed_grid;
+            m.folder_visible_columns ^= 1 << 2;
+        }
+        for command in [54, 55, 32] {
+            dispatch_command(command, None, checks, &model, |_| panic!("repeated {command}"));
+        }
+        model.borrow_mut().fixed_grid = checks.fixed_grid;
+        dispatch_command(54, None, checks, &model, |_| panic!("overwrote free layout"));
+        for command in [7, 10, 12, 48] {
+            let called = std::cell::Cell::new(false);
+            dispatch_command(command, None, checks, &model, |event| {
+                let m = model.borrow_mut();
+                assert!(match (command, event) {
+                    (7, Event::SetAutoHide(value)) => value == m.auto_hide,
+                    (10, Event::SetLocked(value)) => value == m.locked,
+                    (12, Event::SetTopmost(false)) => true,
+                    (48, Event::SetCollapsed(value)) => value == m.collapsed,
+                    _ => false,
+                });
+                assert!(!called.replace(true));
+                false
+            });
+            assert!(called.get());
+        }
+    }
+
+    #[test]
+    fn list_to_icons_menu_commits_display_and_layout_together() {
+        let _sta = crate::pane::test_support::apartment();
+        let state = Rc::new(RefCell::new(test_state()));
+        let id = PanelId::new(1);
+        create_view(&state, id).unwrap();
+        let model = state.borrow().views[0].model.clone();
+        let choose = |command, fails| {
+            let called = std::cell::Cell::new(false);
+            dispatch_command(command, None, Checks::capture(&model, false), &model, |event| {
+                assert!(!called.replace(true));
+                assert_eq!(handle(&state, id, event).is_err(), fails);
+                false
+            });
+            assert!(called.get());
+        };
+        let check = |list, icon_only| {
+            let s = state.borrow();
+            let saved = s.store.load_workspace().unwrap();
+            for w in [&s.workspace, &saved] {
+                let panel = w.panel(id).unwrap();
+                assert_eq!((panel.list_view(), panel.icon_display().icon_only), (list, icon_only));
+            }
+            let m = model.borrow();
+            assert_eq!((m.is_list(), m.icon_display.icon_only), (list, icon_only));
+        };
+        choose(26, false);
+        choose(70, false);
+        check(false, true);
+        choose(26, false);
+        check(true, true);
+        state.borrow_mut().workspace.add_panel(luciddesk_core::Panel::new(
+            PanelId::new(u64::MAX), "Invalid", RectDip::default(),
+        )).unwrap();
+        choose(25, true);
+        check(true, true);
+    }
+
+    #[test]
     fn menu_commands_move_the_active_or_clicked_tab_and_toggle_folder_columns() {
         let active = PanelId::new(1);
         let clicked = PanelId::new(2);
@@ -313,7 +590,7 @@ mod tests {
             (44, Some(clicked), clicked, -1),
         ] {
             let called = std::cell::Cell::new(false);
-            dispatch_command(command, context, &model, |event| {
+            dispatch_command(command, context, Checks::capture(&model, false), &model, |event| {
                 assert!(matches!(event, Event::MoveTabId(id, step) if id == expected && step == direction));
                 assert!(model.try_borrow_mut().is_ok());
                 assert!(!called.replace(true));
@@ -323,7 +600,7 @@ mod tests {
         }
         for column in 1..=3 {
             let called = std::cell::Cell::new(false);
-            dispatch_command(30 + i32::from(column), None, &model, |event| {
+            dispatch_command(30 + i32::from(column), None, Checks::capture(&model, false), &model, |event| {
                 assert!(matches!(event, Event::ToggleFolderColumn(id) if id == column));
                 assert!(!called.replace(true));
                 false
@@ -343,6 +620,103 @@ mod tests {
 
     unsafe extern "system" fn dismiss_menu(owner: HWND, _: u32, _: usize, _: u32) {
         unsafe { EnumThreadWindows(GetCurrentThreadId(), Some(close_owned_menu), owner as isize); }
+    }
+
+    #[test]
+    #[ignore = "Opens real pane menus; run alone in an interactive desktop session"]
+    fn unpinning_from_the_real_menu_only_changes_its_own_window() {
+        use crate::pane::menu;
+        use std::time::{Duration, Instant};
+        use windows_sys::Win32::UI::Input::KeyboardAndMouse::IsWindowEnabled;
+
+        unsafe extern "system" fn click(popup: HWND, data: isize) -> i32 {
+            unsafe {
+                let (owner, y) = *(data as *const (HWND, usize));
+                if GetWindow(popup, GW_OWNER) != owner || IsWindowVisible(popup) == 0
+                    || IsWindowEnabled(popup) == 0 { return 1; }
+                let mut title = [0u16; 64];
+                let len = GetWindowTextW(popup, title.as_mut_ptr(), 64);
+                if String::from_utf16_lossy(&title[..len as usize]) != crate::i18n::text("ui-group-menu") {
+                    return 1;
+                }
+                KillTimer(owner, y);
+                let point = ((y << 16) | 30) as isize;
+                PostMessageW(popup, WM_LBUTTONDOWN, 1, point);
+                PostMessageW(popup, WM_LBUTTONUP, 0, point);
+                0
+            }
+        }
+        unsafe extern "system" fn choose(owner: HWND, _: u32, y: usize, _: u32) {
+            let data = (owner, y);
+            unsafe { EnumThreadWindows(GetCurrentThreadId(), Some(click), (&raw const data) as isize); }
+        }
+        let _sta = crate::pane::test_support::apartment();
+        let state = Rc::new(RefCell::new(test_state()));
+        for i in 0..2 {
+            let id = PanelId::new(i + 1);
+            state.borrow_mut().workspace.panel_mut(id).unwrap()
+                .set_rect(RectDip::new(40.0 + 350.0 * i as f32, 50.0, 300.0, 200.0));
+            create_view(&state, id).unwrap();
+        }
+        let folder = tempfile::tempdir().unwrap();
+        handle(&state, PanelId::new(1), Event::MapFolder(folder.path().to_owned())).unwrap();
+        assert!(state.borrow().views[2].model.borrow().folder.is_some());
+        let mut pinned = [false; 3];
+        let mut locked = [false; 3];
+        let mut auto_hide = [false; 3];
+        for (index, command) in [
+            (0, 12), (1, 12), (0, 12), (0, 12), (1, 12), (1, 12), (1, 12), (0, 12),
+            (2, 12), (0, 12), (2, 10), (1, 10), (2, 12), (1, 10), (2, 10),
+            (0, 7), (2, 7), (0, 7), (2, 7), (0, 12),
+        ] {
+            let (hwnd, y) = {
+                let s = state.borrow();
+                let view = &s.views[index];
+                let hwnd = view.window.hwnd().cast();
+                let rows = menu::pane_entries(&view.model.borrow(), is_pinned(hwnd), None);
+                let row = rows.iter().position(|r| r.id == command).unwrap();
+                let y = (menu::row_top(&rows, row) + menu::ROW_HEIGHT / 2.0) * scale(hwnd);
+                (hwnd, y.round() as usize)
+            };
+            unsafe {
+                SetForegroundWindow(hwnd);
+                SendMessageW(hwnd, WM_CONTEXTMENU, 0, -1);
+                assert_ne!(SetTimer(hwnd, y, 90, Some(choose)), 0);
+                assert_ne!(SetTimer(hwnd, 0xACE, 2000, Some(dismiss_menu)), 0);
+                let deadline = Instant::now() + Duration::from_millis(350);
+                while Instant::now() < deadline {
+                    let mut message = MSG::default();
+                    while PeekMessageW(&raw mut message, std::ptr::null_mut(), 0, 0, PM_REMOVE) != 0 {
+                        DispatchMessageW(&message);
+                    }
+                    std::thread::sleep(Duration::from_millis(4));
+                }
+                KillTimer(hwnd, y);
+                KillTimer(hwnd, 0xACE);
+            }
+            let setting = match command {
+                12 => &mut pinned,
+                10 => &mut locked,
+                7 => &mut auto_hide,
+                _ => unreachable!(),
+            };
+            setting[index] = !setting[index];
+            let s = state.borrow();
+            let stored = s.store.load_workspace().unwrap();
+            for (i, view) in s.views.iter().enumerate() {
+                let h = view.window.hwnd().cast();
+                let rows = menu::pane_entries(&view.model.borrow(), is_pinned(h), None);
+                let checked = |id| !rows.iter().find(|r| r.id == id).unwrap().icon.is_empty();
+                let expected = [pinned[i], locked[i], auto_hide[i]];
+                assert_eq!([checked(12), checked(10), checked(7)], expected,
+                    "clicked {command} on pane {index}, checking menu {i}");
+                assert_eq!(native_topmost(h), pinned[i], "native layer of pane {i}");
+                for workspace in [&s.workspace, &stored] {
+                    let panel = workspace.panel(view.id).unwrap();
+                    assert_eq!([panel.always_on_top(), panel.locked(), panel.auto_hide()], expected);
+                }
+            }
+        }
     }
 
     #[test]
@@ -378,7 +752,8 @@ mod tests {
             assert_ne!(SetTimer(hwnd, 98, 50, Some(dismiss_menu)), 0);
         }
         let point = (usize::from(anchor.x as u16) | (usize::from(anchor.y as u16) << 16)).cast_signed();
-        show(hwnd, point, hwnd as usize, &current, &events);
+        let target = Target::capture(&current.borrow());
+        show(MenuOwner::capture(hwnd), point, hwnd as usize, &current, &events, target);
         unsafe { KillTimer(hwnd, 98); }
         assert!(previous.borrow().selection.is_empty());
         assert_eq!(previous.borrow().selected, None);

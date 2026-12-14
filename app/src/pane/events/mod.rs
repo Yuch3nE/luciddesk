@@ -182,6 +182,11 @@ pub(super) fn handle(
             Ok(false)
         }
         Event::SortPaneColumn(target, column) => {
+            if target != id && !state.borrow().workspace.tab_group(id)
+                .is_some_and(|g| g.active == id && g.members.contains(&target))
+            {
+                return Ok(false);
+            }
             sorting::request(&mut state.borrow_mut(), target, column)?;
             Ok(false)
         }
@@ -234,7 +239,7 @@ pub(super) fn handle(
             }
             Ok(false)
         }
-        Event::ToggleListView => {
+        Event::SetViewMode(mode) => {
             let mut s = state.borrow_mut();
             let old = s.workspace.clone();
             let panel = s
@@ -244,7 +249,16 @@ pub(super) fn handle(
             if panel.is_search() || panel.is_monitor() {
                 return Ok(false);
             }
-            let enabled = !panel.list_view();
+            let enabled = matches!(mode, ViewMode::List);
+            let mut display = panel.icon_display();
+            if let ViewMode::Icons { icon_only } = mode {
+                display.icon_only = icon_only;
+            }
+            if panel.list_view() == enabled && panel.icon_display() == display {
+                return Ok(false);
+            }
+            // Leaving list mode and choosing an icon style is one menu action.
+            panel.set_icon_display(display);
             panel.set_list_view(enabled);
             if let Err(error) = save(&mut s) {
                 s.workspace = old;
@@ -253,7 +267,9 @@ pub(super) fn handle(
             if let Some(view) = s.views.iter().find(|v| v.id == id) {
                 let mut model = view.model.borrow_mut();
                 model.list_view = enabled;
+                model.icon_display = display;
                 model.scroll = 0;
+                model.scroll_x = 0.0;
                 model.hovered_item = None;
             }
             refresh_changed_views(&mut s, true);
@@ -397,8 +413,8 @@ pub(super) fn handle(
             lifecycle::create(state, Event::New)
         }
         event @ (Event::EnableSearch | Event::MapFolder(_)) => lifecycle::create(state, event),
-        Event::ToggleLocked => panel::apply(state, id, panel::PanelAction::ToggleLocked),
-        Event::ToggleTopmost => panel::apply(state, id, panel::PanelAction::ToggleTopmost),
+        Event::SetLocked(value) => panel::apply(state, id, panel::PanelAction::SetLocked(value)),
+        Event::SetTopmost(enabled) => panel::apply(state, id, panel::PanelAction::SetTopmost(enabled)),
         Event::Refresh => panel::apply(state, id, panel::PanelAction::Refresh),
         Event::Moving(rect) => panel::apply(state, id, panel::PanelAction::Moving(rect)),
         Event::Sizing(rect, proposal, edge) => {
@@ -408,12 +424,12 @@ pub(super) fn handle(
             panel::apply(state, id, panel::PanelAction::ToggleGridAlignment)
         }
         Event::ToggleFixedGrid => panel::apply(state, id, panel::PanelAction::ToggleFixedGrid),
-        Event::ToggleAutoHide => panel::apply(state, id, panel::PanelAction::ToggleAutoHide),
+        Event::SetAutoHide(value) => panel::apply(state, id, panel::PanelAction::SetAutoHide(value)),
         Event::Geometry(rect) => panel::apply(state, id, panel::PanelAction::Geometry(rect)),
         Event::AutoHideCollapsed(collapsed) => {
             panel::apply(state, id, panel::PanelAction::AutoHideCollapsed(collapsed))
         }
-        Event::Collapse => panel::apply(state, id, panel::PanelAction::Collapse),
+        Event::SetCollapsed(value) => panel::apply(state, id, panel::PanelAction::SetCollapsed(value)),
         Event::Drop { index, point, offset } => {
             panel::apply(state, id, panel::PanelAction::Drop { index, point, offset })
         }

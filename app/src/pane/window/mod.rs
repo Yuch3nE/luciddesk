@@ -33,25 +33,28 @@ mod desktop_diagnostics;
 #[cfg(test)]
 mod error_tests;
 pub(super) use desktop_diagnostics::start as start_desktop_diagnostics;
-pub(super) use desktop_owner::{DesktopPane, attach as attach_desktop, start as start_desktop};
+pub(super) use desktop_owner::{DesktopPane, attach as attach_desktop, start as start_desktop, window_order};
 pub(super) use scheduling::{post_action, defer_action};
 pub(super) use shape::WindowShape;
 pub(super) use input::grid;
 use input::*;
-pub(super) fn dispatch_sort_menu(
-    model: &RefCell<GroupModel>,
-    tab_context: Option<luciddesk_core::PanelId>,
-    column: u8,
-    event: impl FnOnce(Event),
-) {
-    // End the read before dispatch: sorting refreshes this same model synchronously.
-    let action = {
-        let model = model.borrow();
-        if model.folder.is_some() { Event::SortFolder(column) }
-        else { Event::SortPaneColumn(tab_context.unwrap_or(model.active_tab), column) }
-    };
-    event(action);
+
+// A deferred popup and its nested message loop can outlive the owning window.
+pub(super) struct MenuOwner(HWND, isize);
+
+impl MenuOwner {
+    pub(super) fn capture(hwnd: HWND) -> Self {
+        Self(hwnd, unsafe { GetWindowLongPtrW(hwnd, GWLP_USERDATA) })
+    }
+
+    pub(super) fn is_current(&self) -> bool {
+        unsafe { IsWindow(self.0) != 0 && GetWindowLongPtrW(self.0, GWLP_USERDATA) == self.1 }
+    }
 }
+
+#[cfg(test)]
+pub(super) use context_menu::dispatch_sort_menu;
+
 pub const ANIMATE_FOLD: u32 = WM_APP + 10;
 pub(super) fn update_auto_hide(hwnd: HWND, enabled: bool) {
     unsafe {
@@ -66,6 +69,7 @@ pub(super) const RUN_POSTED_ACTION: u32 = WM_APP + 12;
 pub(super) const TAB_CHANGED: u32 = WM_APP + 13;
 pub(super) const RESTORE_MERGE: u32 = WM_APP + 14;
 const DESKTOP_LAYER: windows_sys::core::PCWSTR = windows_sys::w!("LucidDesk.DesktopLayer");
+const PINNED_LAYER: windows_sys::core::PCWSTR = windows_sys::w!("LucidDesk.PinnedLayer");
 const CLOSING_PANE: windows_sys::core::PCWSTR = windows_sys::w!("LucidDesk.ClosingPane");
 const REORDER_WITHOUT_ACTIVATION: u32 =
     SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER;
@@ -77,6 +81,20 @@ pub(super) const TEST_SURFACE_OPACITY: u32 = WM_APP + 199;
 
 pub(super) fn is_desktop_layer(hwnd: HWND) -> bool {
     unsafe { !GetPropW(hwnd, DESKTOP_LAYER).is_null() }
+}
+
+// The preference belongs to the pane HWND (shared by all its tabs). Windows
+// can change WS_EX_TOPMOST during an owner reorder or a one-shot reveal.
+pub(super) fn is_pinned(hwnd: HWND) -> bool {
+    unsafe { !GetPropW(hwnd, PINNED_LAYER).is_null() }
+}
+
+pub(super) fn native_topmost(hwnd: HWND) -> bool {
+    unsafe { GetWindowLongW(hwnd, GWL_EXSTYLE) as u32 & WS_EX_TOPMOST != 0 }
+}
+
+pub(super) fn layer_matches(hwnd: HWND, pinned: bool) -> bool {
+    is_pinned(hwnd) == pinned && is_desktop_layer(hwnd) == !pinned && native_topmost(hwnd) == pinned
 }
 
 fn clip_drag(hwnd: HWND, hidden: bool, shape: &mut shape::WindowShape) {
@@ -95,10 +113,16 @@ fn desktop_insert_after(hwnd: HWND) -> Option<HWND> {
         // A property name is desktop-wide: another instance (or another UI
         // thread) may use it too. Only our window's UI thread owns its peers.
         let thread = GetWindowThreadProcessId(hwnd, std::ptr::null_mut());
+        // A newly created or unpinned window has no desktop marker yet.
+        // Its initial position must not follow a temporarily revealed peer.
+        let placing = !is_desktop_layer(hwnd);
         let mut peer = GetTopWindow(std::ptr::null_mut());
         while !peer.is_null() {
+            // A click can only raise a pane. Searching below the first pane
+            // would instead pull it behind any apps separating it from a peer.
+            if peer == hwnd && !placing { return None; }
             if peer != hwnd && GetWindowThreadProcessId(peer, std::ptr::null_mut()) == thread
-                && !GetPropW(peer, DESKTOP_LAYER).is_null()
+                && is_desktop_layer(peer) && !(placing && desktop_owner::is_revealed(peer))
                 && GetPropW(peer, CLOSING_PANE).is_null() && IsWindowVisible(peer) != 0 {
                 // Peers can straddle an application after a one-shot reveal or
                 // external activation. Never cross that application on a click.
@@ -159,15 +183,22 @@ pub(super) fn raise_once(hwnd: HWND) {
     unsafe {
         let desktop = RemovePropW(hwnd, DESKTOP_LAYER);
         let was_visible = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
-        let positioned = if !desktop.is_null() && desktop_owner::shell_owned(hwnd) {
+        let positioned = if is_pinned(hwnd) {
+            SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, REORDER_WITHOUT_ACTIVATION)
+        } else if !desktop.is_null() && desktop_owner::shell_owned(hwnd) {
             desktop_owner::raise_owned(hwnd)
+        } else if !desktop.is_null() && native_topmost(hwnd) {
+            SetWindowPos(hwnd, HWND_NOTOPMOST, 0, 0, 0, 0, REORDER_WITHOUT_ACTIVATION)
         } else {
             SetWindowPos(hwnd, HWND_TOP, 0, 0, 0, 0, REORDER_WITHOUT_ACTIVATION)
         };
         let error = if positioned == 0 { windows_sys::Win32::Foundation::GetLastError() } else { 0 };
         luciddesk_diagnostics::emit!(luciddesk_diagnostics::Level::Info, "pane.desktop_state",
             "reveal native calls; hwnd={hwnd:?} show_previously_visible={was_visible} set_window_pos={positioned} error={error}");
-        if !desktop.is_null() { SetPropW(hwnd, DESKTOP_LAYER, desktop); }
+        if !desktop.is_null() {
+            if positioned != 0 { desktop_owner::mark_revealed(hwnd); }
+            SetPropW(hwnd, DESKTOP_LAYER, desktop);
+        }
         // An already-visible composition window may have no invalid region
         // after a Shell transition. Explicit reveal also requests fresh content.
         InvalidateRect(hwnd, std::ptr::null(), 0);
@@ -175,17 +206,40 @@ pub(super) fn raise_once(hwnd: HWND) {
     desktop_diagnostics::sample(hwnd, "reveal-after", true);
 }
 
-pub fn set_layer(hwnd: HWND, always_on_top: bool) {
+pub fn set_layer(hwnd: HWND, always_on_top: bool) -> bool {
     unsafe {
-        // Let Windows change the actual topmost bit before applying desktop-band constraints.
+        // Suspend both policies while SetWindowPos dispatches synchronous messages.
         RemovePropW(hwnd, DESKTOP_LAYER);
-        SetWindowPos(hwnd, if always_on_top { HWND_TOPMOST } else { HWND_NOTOPMOST },
-            0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER);
+        desktop_owner::clear_reveal(hwnd);
+        let was_pinned = !RemovePropW(hwnd, PINNED_LAYER).is_null();
+        let after = if always_on_top { HWND_TOPMOST } else { HWND_NOTOPMOST };
+        let moved = SetWindowPos(hwnd, after, 0, 0, 0, 0, REORDER_WITHOUT_ACTIVATION);
         if !always_on_top {
-            SetPropW(hwnd, DESKTOP_LAYER, 1usize as _);
             SetWindowPos(hwnd, desktop_insert_after(hwnd).unwrap_or(HWND_BOTTOM), 0, 0, 0, 0,
-                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER);
+                REORDER_WITHOUT_ACTIVATION);
         }
+        let layer = if always_on_top { PINNED_LAYER } else { DESKTOP_LAYER };
+        let marked = SetPropW(hwnd, layer, 1usize as _) != 0;
+        if was_pinned && !always_on_top {
+            desktop_owner::repair_pinned_peers(hwnd);
+            desktop_owner::check_order();
+        }
+        let applied = marked && layer_matches(hwnd, always_on_top);
+        if !applied {
+            luciddesk_diagnostics::emit!(luciddesk_diagnostics::Level::Warn, "pane.layer",
+                "pane={hwnd:?} pinned={always_on_top} moved={moved} marked={marked} native_topmost={}", native_topmost(hwnd));
+        }
+        applied
+    }
+}
+
+fn layer_mismatch(hwnd: HWND) -> Option<bool> {
+    if is_pinned(hwnd) {
+        (!native_topmost(hwnd)).then_some(true)
+    } else if is_desktop_layer(hwnd) && native_topmost(hwnd) {
+        Some(false)
+    } else {
+        None
     }
 }
 
@@ -233,6 +287,19 @@ pub(super) unsafe extern "system" fn borderless_proc(
     if message == RUN_POSTED_ACTION {
         scheduling::run(hwnd, wparam);
         return 0;
+    }
+    if message == WM_WINDOWPOSCHANGED && layer_mismatch(hwnd).is_some() {
+        // Finish the owner's reorder first. A menu action may have changed
+        // the preference again before the posted work runs.
+        post_action(hwnd, move || {
+            if let Some(pinned) = layer_mismatch(hwnd) {
+                set_layer(hwnd, pinned);
+            }
+        });
+    } else if message == WM_WINDOWPOSCHANGED && lparam != 0 && is_desktop_layer(hwnd)
+        && unsafe { (*(lparam as *const WINDOWPOS)).flags & SWP_NOZORDER == 0 }
+    {
+        desktop_owner::check_order();
     }
     if message == WM_NCDESTROY {
         desktop_owner::detach(hwnd);
@@ -292,6 +359,7 @@ pub(super) unsafe extern "system" fn borderless_proc(
         }
         if message == WM_NCDESTROY {
             RemovePropW(hwnd, DESKTOP_LAYER);
+            RemovePropW(hwnd, PINNED_LAYER);
             windows_sys::Win32::UI::Shell::RemoveWindowSubclass(hwnd, Some(borderless_proc), id);
         }
         windows_sys::Win32::UI::Shell::DefSubclassProc(hwnd, message, wparam, lparam)
@@ -1395,7 +1463,8 @@ where
                         {
                             match button {
                                 0 => {
-                                    event(Event::Collapse);
+                                    let collapsed = !model.borrow().collapsed;
+                                    event(Event::SetCollapsed(collapsed));
                                 }
                                 1 => unsafe {
                                     PostMessageW(hwnd, WM_CONTEXTMENU, 0, -1);
@@ -1646,15 +1715,11 @@ where
                     auto_hide.reset();
                     let model = Rc::clone(&model);
                     let events = Rc::clone(&events);
-                    let window_state = unsafe { GetWindowLongPtrW(hwnd, GWLP_USERDATA) };
+                    let owner = MenuOwner::capture(hwnd);
+                    let target = context_menu::Target::capture(&model.borrow());
                     if !defer_action(move || super::shell_menu::dispatch(move || {
                         let _activity = activity;
-                        if unsafe { IsWindow(hwnd) } == 0
-                            || unsafe { GetWindowLongPtrW(hwnd, GWLP_USERDATA) } != window_state
-                        {
-                            return;
-                        }
-                        context_menu::show(hwnd, lparam, wparam, &model, &events);
+                        context_menu::show(owner, lparam, wparam, &model, &events, target);
                     })) {
                         error("Could not schedule the pane menu");
                     }

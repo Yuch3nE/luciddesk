@@ -6,6 +6,15 @@ pub(super) fn route(
     id: PanelId,
     event: &Event,
 ) -> Result<Option<bool>, String> {
+    // A popup may outlive its tab group. In particular, tabs::close falls
+    // back to closing the entire window for an independent panel.
+    if let Event::CloseTabId(target) | Event::DetachTab(target) | Event::RenameTab(target)
+        | Event::MoveTabId(target, _) = event
+        && !state.borrow().workspace.tab_group(id)
+            .is_some_and(|group| group.active == id && group.members.contains(target))
+    {
+        return Ok(Some(false));
+    }
     match *event {
         Event::DetachTab(target) => {
             tabs::detach(state, target)?;
@@ -23,13 +32,6 @@ pub(super) fn route(
             let (owner, model) = {
                 let s = state.borrow();
                 if s.workspace.panel(target).is_none_or(Panel::locked) {
-                    return Ok(Some(false));
-                }
-                if !s
-                    .workspace
-                    .tab_group(id)
-                    .is_some_and(|g| g.members.contains(&target))
-                {
                     return Ok(Some(false));
                 }
                 let view = s

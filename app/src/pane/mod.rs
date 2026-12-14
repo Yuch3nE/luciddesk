@@ -183,6 +183,12 @@ impl PaneApp {
     }
 }
 
+#[derive(Clone, Copy)]
+enum ViewMode {
+    List,
+    Icons { icon_only: bool },
+}
+
 #[derive(Clone)]
 enum Event {
     FolderViewport,
@@ -227,9 +233,9 @@ enum Event {
     OpenBackups,
     OpenConfigDirectory,
     ReloadConfig,
-    ToggleAutoHide,
-    ToggleTopmost,
-    ToggleLocked,
+    SetAutoHide(bool),
+    SetTopmost(bool),
+    SetLocked(bool),
     SetCornerRadius(f32),
     SetIconGrid(f32),
     SetPanelText(luciddesk_core::PanelText),
@@ -270,14 +276,14 @@ enum Event {
         offset: luciddesk_core::PointDip,
         image: Option<luciddesk_shell::FileDragImage>,
     },
-    ToggleListView,
+    SetViewMode(ViewMode),
     Drop {
         index: usize,
         point: POINT,
         offset: luciddesk_core::PointDip,
     },
     Geometry(RectDip),
-    Collapse,
+    SetCollapsed(bool),
 }
 
 fn items_for(state: &PaneApp, id: PanelId) -> Vec<Item> {
@@ -491,6 +497,15 @@ fn create_view(state: &Rc<RefCell<PaneApp>>, id: PanelId) -> Result<(), String> 
         let Some(state) = weak.upgrade() else {
             return false;
         };
+        // A flyout pumps messages. The panel ID can outlive its window or
+        // move to a different one before the command returns.
+        if matches!(event, Event::SetTopmost(_))
+            && !state.borrow().views.iter().any(|v| {
+                v.id == event_target.get() && Rc::ptr_eq(&v.target, &event_target)
+            })
+        {
+            return false;
+        }
         if matches!(event, Event::ClosePane) {
             let (hwnd, settings) = {
                 let state = state.borrow();

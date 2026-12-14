@@ -1201,7 +1201,7 @@ mod tests {
         let state = Rc::new(RefCell::new(super::super::super::tests::test_state()));
         let id = PanelId::new(1);
         create_view(&state, id).unwrap();
-        handle(&state, id, Event::ToggleAutoHide).unwrap();
+        handle(&state, id, Event::SetAutoHide(true)).unwrap();
         let mut snapshot = Snapshot::new();
         let p = preview(&mut snapshot, &mut state.borrow_mut(), json!([
             {"op":"pane.update","pane_id":"1","title":"after hovering"}

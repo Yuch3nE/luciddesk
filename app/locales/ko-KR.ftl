@@ -121,6 +121,7 @@ ui-auto-collapse = { "자동 접기" }
 
 # 始终置顶
 ui-always-on-top = { "항상 위에 표시" }
+ui-panel-layer-failed = 이 패널의 항상 위에 표시 설정을 변경할 수 없습니다. 다시 시도하세요.
 
 # 新建普通面板
 ui-new-group-panel = { "새 바탕 화면 패널" }

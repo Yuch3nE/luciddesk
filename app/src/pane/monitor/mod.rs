@@ -4,7 +4,9 @@ mod drawing;
 mod sampling;
 #[cfg(test)]
 mod tests;
-use super::{Event, GroupModel};
+use super::GroupModel;
+#[cfg(test)]
+use super::Event;
 pub(super) use drawing::Drawing;
 #[cfg(test)]
 use luciddesk_core::PanelId;
@@ -14,6 +16,7 @@ pub(super) fn available() -> bool {
     crate::plugins::supports(PLUGIN_ID, "system-monitor.v1")
 }
 use serde::{Deserialize, Serialize};
+#[cfg(test)]
 use std::{cell::RefCell, rc::Rc};
 use windows_sys::Win32::Foundation::HWND;
 
@@ -148,7 +151,7 @@ impl Preferences {
     }
 }
 
-fn menu_entries(
+pub(super) fn menu_entries(
     collapsed: bool,
     auto_hide: bool,
     locked: bool,
@@ -174,33 +177,6 @@ fn menu_entries(
         entry(0, "", "", ""),
         entry(11, crate::i18n::text("ui-close-panel"), "", ""),
     ]
-}
-
-pub(super) fn show_menu(
-    hwnd: HWND,
-    anchor: super::menu::Anchor,
-    model: &Rc<RefCell<GroupModel>>,
-    mut event: impl FnMut(Event),
-) {
-    let (theme, backdrop, locked, collapsed, hide) = {
-        let m = model.borrow();
-        (m.theme, m.backdrop, m.locked, m.collapsed, m.auto_hide)
-    };
-    let rows = menu_entries(
-        collapsed,
-        hide,
-        locked,
-        super::quick_reveal::permanent_topmost(hwnd),
-    );
-    match super::menu::show_entries(hwnd, anchor, theme, backdrop, rows) {
-        48 => event(Event::Collapse),
-        7 => event(Event::ToggleAutoHide),
-        10 => event(Event::ToggleLocked),
-        12 => event(Event::ToggleTopmost),
-        18 => event(Event::Settings),
-        11 => event(Event::ClosePane),
-        _ => {}
-    }
 }
 
 #[cfg(test)]

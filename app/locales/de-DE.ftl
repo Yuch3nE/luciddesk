@@ -121,6 +121,7 @@ ui-auto-collapse = { "Automatisch einklappen" }
 
 # 始终置顶
 ui-always-on-top = { "Immer im Vordergrund" }
+ui-panel-layer-failed = Die Einstellung „Immer im Vordergrund“ konnte für dieses Panel nicht geändert werden. Bitte erneut versuchen.
 
 # 新建普通面板
 ui-new-group-panel = { "Neues Desktoppanel" }

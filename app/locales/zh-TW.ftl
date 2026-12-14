@@ -121,6 +121,7 @@ ui-auto-collapse = { "自動收合" }
 
 # 始终置顶
 ui-always-on-top = { "一律置頂" }
+ui-panel-layer-failed = 無法變更此面板的置頂狀態，請再試一次。
 
 # 新建普通面板
 ui-new-group-panel = { "新增一般面板" }

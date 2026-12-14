@@ -144,10 +144,9 @@ fn show_result_menu(hwnd: HWND, anchor: super::menu::Anchor, items: Vec<ShellIde
     include_panel_actions: bool, event: Rc<RefCell<impl FnMut(Event) -> bool + 'static>>) {
     let (theme, backdrop) = (model.theme, model.backdrop);
     let peek_shortcut = peek_menu_shortcut();
-    let owner = hwnd as isize;
-    super::window::defer_action(move || {
-        let hwnd = owner as HWND;
-        if unsafe { IsWindow(hwnd) } == 0 { return; }
+    let owner = super::window::MenuOwner::capture(hwnd);
+    super::window::defer_action(move || super::shell_menu::dispatch(move || {
+        if !owner.is_current() { return; }
         let command = super::menu::show_entries(
             hwnd,
             anchor,
@@ -155,12 +154,13 @@ fn show_result_menu(hwnd: HWND, anchor: super::menu::Anchor, items: Vec<ShellIde
             backdrop,
             result_menu(items.len(), peek_shortcut.as_deref(), include_panel_actions),
         );
+        if !owner.is_current() { return; }
         match command {
             201 => { (event.borrow_mut())(Event::Settings); }
             202 => unsafe { PostMessageW(hwnd, WM_CLOSE, 0, 0); },
             _ => action(hwnd, command as usize, items),
         }
-    });
+    }));
 }
 const EDIT_PROPERTY: windows_sys::core::PCWSTR = windows_sys::w!("LucidDesk.SearchInput");
 #[cfg(test)]
@@ -1648,11 +1648,12 @@ fn action(hwnd: HWND, command: usize, items: Vec<ShellIdentity>) {
     if !action_enabled(command, items.len()) {
         return;
     }
-    let owner = hwnd as isize;
+    let window = super::window::MenuOwner::capture(hwnd);
     super::window::defer_action(move || {
-        if unsafe { IsWindow(owner as HWND) } == 0 {
+        if !window.is_current() {
             return;
         }
+        let owner = hwnd as isize;
         let result = match command {
             OPEN => luciddesk_shell::open_shell_identity(owner, &items[0]).map_err(|e| e.to_string()),
             LOCATION => show_location(&items[0]),
@@ -1671,6 +1672,7 @@ fn action(hwnd: HWND, command: usize, items: Vec<ShellIdentity>) {
             .map_err(|e| e.to_string()),
             _ => Ok(()),
         };
+        if !window.is_current() { return; }
         if result.is_ok() && command == COPY_PATH {
             unsafe { PostMessageW(owner as HWND, COPIED, 0, 0); }
         }

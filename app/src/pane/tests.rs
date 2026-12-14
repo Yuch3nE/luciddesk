@@ -174,10 +174,12 @@ fn menu_sort_saves_once_and_preserves_other_panes() {
     assert!(matches!(state.borrow().workspace.desktop_items()[2].placement(), DesktopPlacement::Pane { pane_id, position } if pane_id.get()==2 && position.column==2));
     assert!(!sorting::apply(&mut state.borrow_mut().workspace, PanelId::new(1), false).unwrap());
     assert_eq!(state.borrow().store.change_count(),count);
-    model.borrow_mut().active_tab = PanelId::new(2);
+    tabs::add(&state, PanelId::new(1)).unwrap();
+    let active = model.borrow().active_tab;
+    assert_ne!(active, PanelId::new(1));
     window::dispatch_sort_menu(&model, Some(PanelId::new(1)), 0, |event| {
         assert!(model.try_borrow_mut().is_ok());
-        handle(&state, PanelId::new(2), event).unwrap();
+        handle(&state, active, event).unwrap();
     });
     let s = state.borrow();
     let saved = s.store.load_workspace().unwrap();
@@ -602,7 +604,7 @@ fn desktop_list_toggle_preserves_membership_and_restores_view() {
     create_view(&state, id).unwrap();
     let before = state.borrow().workspace.desktop_items().to_vec();
     assert!(!state.borrow().views[0].model.borrow().is_list());
-    handle(&state, id, Event::ToggleListView).unwrap();
+    handle(&state, id, Event::SetViewMode(ViewMode::List)).unwrap();
     {
         let app = state.borrow();
         assert_eq!(app.workspace.desktop_items(), before);
@@ -613,7 +615,7 @@ fn desktop_list_toggle_preserves_membership_and_restores_view() {
         assert_eq!(grid.content_top, layout::HEADER + layout::PADDING);
         assert!(app.store.load_workspace().unwrap().panel(id).unwrap().list_view());
     }
-    handle(&state, id, Event::ToggleListView).unwrap();
+    handle(&state, id, Event::SetViewMode(ViewMode::Icons { icon_only: false })).unwrap();
     assert!(!state.borrow().views[0].model.borrow().is_list());
     assert!(!state.borrow().store.load_workspace().unwrap().panel(id).unwrap().list_view());
 }
@@ -639,7 +641,7 @@ fn custom_icon_grid_previews_reflows_and_keeps_list_geometry() {
     }
     events::commit_grid(&mut state.borrow_mut(), original.grid_scale).unwrap();
     assert_eq!(state.borrow().store.load_workspace().unwrap().pane_options().grid_scale, 150.0);
-    handle(&state, id, Event::ToggleListView).unwrap();
+    handle(&state, id, Event::SetViewMode(ViewMode::List)).unwrap();
     let before = state.borrow().views[0].model.borrow().grid(440.0, 300.0);
     handle(&state, id, Event::SetIconGrid(180.0)).unwrap();
     let after = state.borrow().views[0].model.borrow().grid(440.0, 300.0);
@@ -730,7 +732,7 @@ fn search_pane_creation_and_close_preserve_desktop_membership() {
         Event::Geometry(RectDip::new(420.0, 320.0, 520.0, 200.0)),
     )
     .unwrap();
-    handle(&state, id, Event::ToggleTopmost).unwrap();
+    handle(&state, id, Event::SetTopmost(true)).unwrap();
     let saved_panel = state.borrow().workspace.panel(id).unwrap().clone();
     handle(&state, id, Event::ToggleSearch).unwrap();
     assert!(state.borrow().views.is_empty());
@@ -793,7 +795,7 @@ fn folder_pane_creation_switch_and_close_preserve_real_files() {
         .model
         .borrow_mut()
         .select_item(0, false, false);
-    handle(&state, id, Event::ToggleListView).unwrap();
+    handle(&state, id, Event::SetViewMode(ViewMode::Icons { icon_only: false })).unwrap();
     assert!(!state.borrow().views[0].model.borrow().is_list());
     assert!(
         !state
@@ -806,7 +808,7 @@ fn folder_pane_creation_switch_and_close_preserve_real_files() {
             .list_view()
     );
     assert_eq!(state.borrow().views[0].model.borrow().selected, Some(0));
-    handle(&state, id, Event::ToggleListView).unwrap();
+    handle(&state, id, Event::SetViewMode(ViewMode::List)).unwrap();
     assert!(
         state
             .borrow()
@@ -1886,7 +1888,7 @@ fn locked_panel_rejects_title_changes_until_unlocked() {
         .unwrap()
         .title()
         .to_string();
-    handle(&state, id, Event::ToggleLocked).unwrap();
+    handle(&state, id, Event::SetLocked(true)).unwrap();
     handle(&state, id, Event::RenameTitle).unwrap();
     handle(&state, id, Event::SetTitle("Blocked".into())).unwrap();
     assert_eq!(
@@ -1904,7 +1906,7 @@ fn locked_panel_rejects_title_changes_until_unlocked() {
             .title(),
         original
     );
-    handle(&state, id, Event::ToggleLocked).unwrap();
+    handle(&state, id, Event::SetLocked(false)).unwrap();
     handle(&state, id, Event::SetTitle("Renamed".into())).unwrap();
     assert_eq!(
         state
@@ -1933,9 +1935,9 @@ fn appearance_is_global_while_behavior_remains_per_group() {
     for event in [
         Event::Theme(luciddesk_core::PanelTheme::Dark),
         Event::Material(luciddesk_core::Backdrop::Acrylic),
-        Event::ToggleAutoHide,
-        Event::ToggleTopmost,
-        Event::ToggleLocked,
+        Event::SetAutoHide(true),
+        Event::SetTopmost(!before.always_on_top()),
+        Event::SetLocked(true),
     ] {
         handle(&state, id, event).unwrap();
     }
@@ -2287,6 +2289,33 @@ fn multiselection_preserves_anchor_toggle_and_file_identity_on_refresh() {
 }
 
 #[test]
+fn stale_tab_menu_cannot_close_an_independent_panel() {
+    let state = Rc::new(RefCell::new(test_state()));
+    let first = PanelId::new(1);
+    let second = PanelId::new(2);
+    handle(&state, first, Event::CloseTabId(second)).unwrap();
+    assert!(state.borrow().workspace.panel(second).is_some());
+}
+
+#[test]
+fn failed_menu_lock_rolls_back_every_tab() {
+    let mut initial = test_state();
+    let first = PanelId::new(1);
+    let second = PanelId::new(2);
+    initial.workspace.set_tab_groups(vec![luciddesk_core::PaneTabs {
+        members: vec![first, second], active: first,
+    }]).unwrap();
+    initial.workspace.add_panel(
+        Panel::new(PanelId::new(u64::MAX), "Invalid", RectDip::default()),
+    ).unwrap();
+    let state = Rc::new(RefCell::new(initial));
+    assert!(handle(&state, first, Event::SetLocked(true)).is_err());
+    for id in [first, second] {
+        assert!(!state.borrow().workspace.panel(id).unwrap().locked());
+    }
+}
+
+#[test]
 fn auto_hide_is_transient_across_saves_tabs_and_manual_fold() {
     let _sta = crate::pane::test_support::apartment();
     let dir = tempfile::tempdir().unwrap();
@@ -2302,7 +2331,7 @@ fn auto_hide_is_transient_across_saves_tabs_and_manual_fold() {
     let first = PanelId::new(1);
     let second = PanelId::new(2);
     create_view(&state, first).unwrap();
-    handle(&state, first, Event::ToggleAutoHide).unwrap();
+    handle(&state, first, Event::SetAutoHide(true)).unwrap();
     let revision = state.borrow().store.change_count();
     let bytes = std::fs::read(&path).unwrap();
     let modified = std::fs::metadata(&path).unwrap().modified().unwrap();
@@ -2330,19 +2359,19 @@ fn auto_hide_is_transient_across_saves_tabs_and_manual_fold() {
     assert_eq!(state.borrow().store.load_workspace().unwrap().panel(second).unwrap().rect().height, height);
 
     // Disabling hover restores the saved manual state, not the last mouse position.
-    handle(&state, second, Event::ToggleAutoHide).unwrap();
+    handle(&state, second, Event::SetAutoHide(false)).unwrap();
     assert!(!state.borrow().views[0].model.borrow().collapsed);
     handle(&state, second, Event::AutoHideCollapsed(true)).unwrap();
     assert!(!state.borrow().views[0].model.borrow().collapsed);
-    handle(&state, second, Event::Collapse).unwrap();
+    handle(&state, second, Event::SetCollapsed(true)).unwrap();
     assert!(state.borrow().store.load_workspace().unwrap().panel(second).unwrap().collapsed());
-    handle(&state, second, Event::ToggleAutoHide).unwrap();
+    handle(&state, second, Event::SetAutoHide(true)).unwrap();
     let revision = state.borrow().store.change_count();
     handle(&state, second, Event::AutoHideCollapsed(false)).unwrap();
     assert!(!state.borrow().views[0].model.borrow().collapsed);
     assert_eq!(state.borrow().store.change_count(), revision);
     assert!(WorkspaceStore::open(&path).unwrap().load_workspace().unwrap().panel(second).unwrap().collapsed());
-    handle(&state, second, Event::ToggleAutoHide).unwrap();
+    handle(&state, second, Event::SetAutoHide(false)).unwrap();
     assert!(state.borrow().views[0].model.borrow().collapsed);
 }
 
@@ -2363,7 +2392,7 @@ fn normal_interactions_do_not_write_diagnostic_log() {
     let state = Rc::new(RefCell::new(app));
     let id = PanelId::new(1);
     create_view(&state,id).unwrap();
-    handle(&state,id,Event::ToggleAutoHide).unwrap();
+    handle(&state,id,Event::SetAutoHide(true)).unwrap();
     settings::show(&state,id).unwrap();
     luciddesk_diagnostics::log(luciddesk_diagnostics::Level::Error,"measurement","baseline marker before measurement");
     let log = dir.path().join("logs/diagnostic.log");
