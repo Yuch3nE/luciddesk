@@ -93,7 +93,7 @@ fn decode(raw: &str) -> Option<Settings> {
         "QuickLook" => Provider::QuickLook,
         _ => return None,
     };
-    valid_shortcut(key, modifiers).then_some(Settings {
+    base_shortcut(key, modifiers).then_some(Settings {
         enabled,
         key,
         modifiers,
@@ -101,11 +101,17 @@ fn decode(raw: &str) -> Option<Settings> {
     })
 }
 pub(super) fn load(store: &WorkspaceStore) -> Result<(), String> {
-    let value = store
+    let mut value = store
         .preference("peek")
         .map_err(|e| e.to_string())?
         .and_then(|raw| decode(&raw))
         .unwrap_or_default();
+    // Legacy settings allowed shortcuts reserved by search or global reveal.
+    // Keep the provider and avoid modifying the user's file during startup.
+    if !available_shortcut(store, value) {
+        value.key = VK_SPACE;
+        value.modifiers = 0;
+    }
     apply(value);
     Ok(())
 }
@@ -116,7 +122,22 @@ fn apply(value: Settings) {
         worker::cancel();
     }
 }
+
+fn available_shortcut(store: &WorkspaceStore, value: Settings) -> bool {
+    valid_shortcut(value.key, value.modifiers) && !(super::show_hotkey::enabled(store)
+        && super::show_hotkey::settings(store) == super::show_hotkey::Shortcut {
+            key: value.key, modifiers: value.modifiers,
+        })
+}
+
+pub(super) fn conflict_error() -> String {
+    crate::i18n::text("ui-shortcut-conflicts-or-is-unsupported-use-letters-digits-function-key").into()
+}
+
 pub(super) fn save(store: &WorkspaceStore, value: Settings) -> Result<(), String> {
+    if value.enabled && !available_shortcut(store, value) {
+        return Err(conflict_error());
+    }
     store
         .save_preference("peek", &encode(&value))
         .map_err(|e| e.to_string())?;
@@ -130,6 +151,13 @@ pub(super) fn modifier_bits(m: &Modifiers) -> u8 {
         | (u8::from(m.windows) << 3)
 }
 pub(super) fn valid_shortcut(key: u16, bits: u8) -> bool {
+    // Both pane types own F5. The result list additionally owns Ctrl+L,
+    // Ctrl+A, copy (including copy path) and cut.
+    base_shortcut(key, bits) && key != VK_F5
+        && !(bits & 1 != 0 && matches!(key, 0x4c | 0x41 | 0x43 | 0x58))
+}
+
+pub(super) fn base_shortcut(key: u16, bits: u8) -> bool {
     if bits > 7
         || !(key == VK_SPACE
             || (0x30..=0x39).contains(&key)
@@ -520,6 +548,38 @@ mod tests {
         assert!(check_provider(Settings { enabled: false, ..next }).is_ok());
         assert!(check_provider(current).is_ok());
     }
+
+    #[test]
+    fn preview_and_reveal_shortcuts_are_checked_in_both_directions() {
+        use super::super::show_hotkey;
+        let store = WorkspaceStore::open_in_memory().unwrap();
+        let reveal = show_hotkey::default_shortcut();
+        let preview = Settings {
+            enabled: true, provider: Provider::QuickLook, key: reveal.key, modifiers: reveal.modifiers
+        };
+        save(&store, preview).unwrap();
+        assert!(show_hotkey::set_enabled(&store, true).is_err());
+        assert!(!show_hotkey::enabled(&store));
+        assert!(show_hotkey::save(&store, reveal).is_err());
+        save(&store, Settings { key: VK_SPACE, modifiers: 0, ..preview }).unwrap();
+        show_hotkey::set_enabled(&store, true).unwrap();
+        assert!(save(&store, preview).is_err());
+        assert_eq!(settings().key, VK_SPACE);
+        store.save_preference("peek", &encode(&preview)).unwrap();
+        load(&store).unwrap();
+        assert_eq!(settings().key, VK_SPACE);
+        assert_eq!(settings().provider, Provider::QuickLook);
+        assert_eq!(store.preference("peek").unwrap(), Some(encode(&preview)));
+    }
+
+    #[test]
+    fn search_commands_remain_available_with_preview_enabled() {
+        assert!(valid_shortcut(0x50, 4));
+        for (key, bits) in [(0x4c, 1), (0x43, 3), (0x41, 3), (0x58, 3), (VK_F5, 1)] {
+            assert!(!valid_shortcut(key, bits));
+        }
+    }
+
     #[test]
     fn preferences_round_trip_and_shortcut_conflicts() {
         let store = WorkspaceStore::open_in_memory().unwrap();

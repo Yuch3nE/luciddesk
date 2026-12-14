@@ -1444,6 +1444,10 @@ pub(super) fn create(
                     invalidate(hwnd);
                     return Some(0);
                 }
+                WM_SYSKEYDOWN if super::peek::matches(wp as u16, &super::keyboard::Modifiers::current(), lp & (1 << 30) != 0) => {
+                    action(hwnd, PEEK, state.selected());
+                    return Some(0);
+                }
                 NAVIGATE | WM_KEYDOWN => {
                     let mods = super::keyboard::Modifiers::current();
                     let key = wp as u16;

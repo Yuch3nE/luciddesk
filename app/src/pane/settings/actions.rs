@@ -434,8 +434,7 @@ pub(super) fn execute(context: Context<'_>, action: &Action, bounds: Option<Rect
             let saved = {
                 let s = state.borrow();
                 let enabled = !show_hotkey::enabled(&s.store);
-                s.store
-                    .save_preference("show_panels_enabled", if enabled { "1" } else { "0" })
+                show_hotkey::set_enabled(&s.store, enabled)
             };
             if let Err(error) = saved {
                 window::error_for(hwnd, &error.to_string());

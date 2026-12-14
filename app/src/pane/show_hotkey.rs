@@ -12,10 +12,27 @@ pub(super) fn settings(store: &WorkspaceStore) -> Shortcut {
     store.preference("show_panels_hotkey").ok().flatten()
         .and_then(|raw| decode(&raw)).unwrap_or_else(default_shortcut)
 }
+fn check_preview_conflict(value: Shortcut) -> Result<(), String> {
+    let preview = peek::settings();
+    if preview.enabled && value.key == preview.key && value.modifiers == preview.modifiers {
+        return Err(peek::conflict_error());
+    }
+    Ok(())
+}
+
+pub(super) fn set_enabled(store: &WorkspaceStore, enabled: bool) -> Result<(), String> {
+    if enabled {
+        check_preview_conflict(settings(store))?;
+    }
+    store.save_preference("show_panels_enabled", if enabled { "1" } else { "0" })
+        .map_err(|e| e.to_string())
+}
+
 pub(super) fn save(store: &WorkspaceStore, value: Shortcut) -> Result<(), String> {
     if !valid(value) {
         return Err(crate::i18n::text("ui-use-ctrl-or-alt-with-a-letter-digit-space-or-function-key-avoid-exis").into());
     }
+    check_preview_conflict(value)?;
     store.save_preference("show_panels_hotkey", &format!("{}:{}", value.key, value.modifiers))
         .map_err(|e| e.to_string())
 }
@@ -81,7 +98,7 @@ pub(in crate::pane) fn valid(value: Shortcut) -> bool {
     value.modifiers <= 7
         && value.modifiers & 5 != 0
         && value.key != VK_F12
-        && peek::valid_shortcut(value.key, value.modifiers)
+        && peek::base_shortcut(value.key, value.modifiers)
 }
 pub(in crate::pane) fn decode(raw: &str) -> Option<Shortcut> {
     let (key, modifiers) = raw.split_once(':')?;
