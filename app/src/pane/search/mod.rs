@@ -331,10 +331,14 @@ impl Search {
                 return;
             }
         };
-        let limit = if offset == 0 && self.preserve_selection {
-            self.entries.len().clamp(everything::PAGE_SIZE as usize, everything::MAX_REFRESH_RESULTS as usize) as u32
+        // Everything executes a fresh query per page. Overlap the last row
+        // so a shifted boundary cannot silently duplicate or skip that row.
+        let (offset, limit) = if offset > 0 {
+            (offset - 1, everything::PAGE_SIZE + 1)
+        } else if self.preserve_selection {
+            (0, self.entries.len().clamp(everything::PAGE_SIZE as usize, everything::MAX_REFRESH_RESULTS as usize) as u32)
         } else {
-            everything::PAGE_SIZE
+            (0, everything::PAGE_SIZE)
         };
         if self
             .sender
@@ -356,6 +360,37 @@ impl Search {
             self.busy = true;
         }
     }
+    fn replace_results(&mut self, page: Page) {
+        let focus_was_visible = self.focused.is_some_and(|index| {
+            (self.scroll..self.scroll + self.visible_rows).contains(&index)
+        });
+        let old = std::mem::replace(&mut self.entries, page.entries);
+        self.total = page.total;
+        if self.preserve_selection {
+            // Borrow the old paths only for this bounded refresh.
+            let selected: BTreeSet<_> = self.selection.iter()
+                .filter_map(|&i| old.get(i).map(|entry| &entry.path))
+                .collect();
+            self.selection = self.entries.iter().enumerate()
+                .filter_map(|(i, entry)| selected.contains(&entry.path).then_some(i))
+                .collect();
+            let find = |i| {
+                let entry: &Entry = old.get(i)?;
+                self.entries.iter().position(|e| e.path == entry.path)
+            };
+            self.focused = self.focused.and_then(find);
+            self.anchor = self.anchor.and_then(find);
+        } else {
+            self.selection.clear();
+            self.focused = None;
+            self.anchor = None;
+        }
+        self.scroll = self.scroll.min(self.entries.len().saturating_sub(self.visible_rows));
+        if focus_was_visible && let Some(index) = self.focused {
+            self.reveal(index);
+        }
+    }
+
     fn accept(&mut self, generation: u64, result: Result<Page, String>) -> bool {
         if generation != self.generation || self.query.is_empty() {
             return false;
@@ -364,49 +399,27 @@ impl Search {
         self.busy = false;
         match result {
             Ok(page) => {
-                self.total = page.total;
-                if page.offset == 0 {
-                    let selected: BTreeSet<_> = if self.preserve_selection {
-                        self.selection
-                            .iter()
-                            .filter_map(|i| self.entries.get(*i))
-                            .map(|e| e.path.clone())
-                            .collect()
-                    } else {
-                        BTreeSet::new()
-                    };
-                    let focused = self
-                        .focused
-                        .and_then(|i| self.entries.get(i))
-                        .map(|e| e.path.clone());
-                    let anchor = self.anchor.and_then(|i| self.entries.get(i)).map(|e| e.path.clone());
-                    self.entries = page.entries;
-                    self.selection = self
-                        .entries
-                        .iter()
-                        .enumerate()
-                        .filter(|(_, e)| selected.contains(&e.path))
-                        .map(|(i, _)| i)
-                        .collect();
-                    self.focused =
-                        focused.and_then(|path| self.entries.iter().position(|e| e.path == path));
-                    self.anchor = anchor.and_then(|path| self.entries.iter().position(|e| e.path == path));
+                if page.offset == 0 || page.total == 0 {
+                    self.replace_results(page);
+                } else if page.total == self.total
+                    && page.offset as usize == self.entries.len().saturating_sub(1)
+                    && page.entries.len() > 1
+                    && page.entries.first() == self.entries.last()
+                {
+                    self.entries.extend(page.entries.into_iter().skip(1));
                 } else {
-                    self.entries.extend(page.entries);
+                    // The index changed between pages. Block old actions and
+                    // cursors, then reload once under the same query generation.
+                    self.replacing = true;
+                    self.preserve_selection = true;
+                    self.hovered = None;
+                    self.status = Some(crate::i18n::text("ui-searching").into());
+                    self.request(0);
+                    return true;
                 }
                 self.replacing = false;
                 self.failed = false;
                 self.hovered = None;
-                self.scroll = self
-                    .scroll
-                    .min(self.entries.len().saturating_sub(self.visible_rows));
-                if let Some(index) = self.focused {
-                    if index < self.scroll {
-                        self.scroll = index;
-                    } else if index >= self.scroll + self.visible_rows {
-                        self.scroll = index + 1 - self.visible_rows;
-                    }
-                }
                 self.status = if self.entries.is_empty() {
                     Some(crate::i18n::text("ui-no-matching-files-found").into())
                 } else {
@@ -457,13 +470,21 @@ impl Search {
         }
         changed
     }
-    fn more(&mut self) {
-        if !self.busy
-            && self.status.is_none()
-            && self.entries.len() < self.total as usize
-            && self.scroll + self.visible_rows >= self.entries.len()
-        {
+    fn load_more(&mut self) -> Result<(), &'static str> {
+        if self.busy {
+            return Err("search is busy");
+        }
+        if self.failed {
+            return Err("search failed; refresh before loading more");
+        }
+        if !self.query.is_empty() && self.entries.len() < self.total as usize {
             self.request(self.entries.len() as u32);
+        }
+        Ok(())
+    }
+    fn more(&mut self) {
+        if self.scroll + self.visible_rows >= self.entries.len() {
+            let _ = self.load_more();
         }
     }
     fn height(&self) -> f32 {
@@ -497,6 +518,9 @@ impl Search {
             self.anchor = Some(index);
         }
         self.focused = Some(index);
+        self.reveal(index);
+    }
+    fn reveal(&mut self, index: usize) {
         if index < self.scroll {
             self.scroll = index;
         } else if index >= self.scroll + self.visible_rows {
@@ -514,10 +538,14 @@ impl Search {
             .collect()
     }
     fn move_focus(&mut self, index: usize, ctrl: bool, shift: bool) {
-        let selected = self.selection.clone();
-        self.select(index, ctrl && shift, shift);
         if ctrl && !shift {
-            self.selection = selected;
+            if index < self.entries.len() {
+                self.focused = Some(index);
+                self.anchor = Some(index);
+                self.reveal(index);
+            }
+        } else {
+            self.select(index, ctrl, shift);
         }
     }
 
@@ -889,12 +917,7 @@ fn fit_search(work: RECT, current: RECT, scale: f32, state: &mut Search) -> RECT
         .focused
         .filter(|_| previous_rows != state.visible_rows)
     {
-        if focused < state.scroll {
-            state.scroll = focused;
-        }
-        if focused >= state.scroll + state.visible_rows {
-            state.scroll = focused + 1 - state.visible_rows;
-        }
+        state.reveal(focused);
     }
     let height = ((state.height() * scale).round() as i32)
         .min(work.bottom - work.top)

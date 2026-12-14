@@ -22,7 +22,7 @@ const MAX_QUERY_UNITS: usize = 32_767;
 const CLASS: &str = "EVERYTHING_TASKBAR_NOTIFICATION";
 const INSTANCE_PREFIX: &str = "EVERYTHING_TASKBAR_NOTIFICATION_(";
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct Entry {
     pub path: PathBuf,
     pub folder: bool,

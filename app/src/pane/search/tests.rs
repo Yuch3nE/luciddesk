@@ -1005,3 +1005,70 @@ fn stalled_ui_bounds_completed_pages_and_closing_releases_the_worker() {
         Err(mpsc::TryRecvError::Disconnected)
     ));
 }
+
+fn result_page(offset: u32, total: u32, rows: std::ops::Range<u32>) -> Page {
+    Page {
+        offset,
+        total,
+        entries: rows.map(|i| Entry { path: format!("C:\\x{i:05}").into(), folder: false }).collect(),
+    }
+}
+
+fn paging_search() -> (Search, mpsc::Receiver<Request>) {
+    let mut state = Search::new();
+    let (sender, requests) = mpsc::channel();
+    state.sender = sender;
+    state.change("x".into());
+    state.due = None;
+    state.accept(state.generation, Ok(result_page(0, 201, 0..200)));
+    state.select(0, false, false);
+    state.scroll = 200 - state.visible_rows;
+    state.more();
+    let request = requests.try_recv().unwrap();
+    assert_eq!((request.offset, request.limit), (199, 201));
+    (state, requests)
+}
+
+#[test]
+fn appending_skips_overlap_and_keeps_the_mouse_viewport() {
+    let (mut state, requests) = paging_search();
+    let scroll = state.scroll;
+    state.accept(state.generation, Ok(result_page(199, 201, 199..201)));
+    assert_eq!(state.scroll, scroll);
+    assert_eq!(state.focused, Some(0));
+    assert_eq!(state.entries, result_page(0, 201, 0..201).entries);
+    state.load_more().unwrap();
+    assert!(requests.try_recv().is_err());
+}
+
+#[test]
+fn emptied_index_drops_stale_selection_and_rows() {
+    let (mut state, requests) = paging_search();
+    state.accept(state.generation, Ok(result_page(199, 0, 0..0)));
+    assert!(state.entries.is_empty() && state.selected().is_empty());
+    assert_eq!((state.total, state.scroll, state.focused, state.anchor), (0, 0, None, None));
+    assert!(requests.try_recv().is_err());
+}
+
+#[test]
+fn shifted_boundary_or_stalled_page_reloads_once_before_enabling_actions() {
+    for page in [
+        result_page(199, 202, 199..202),
+        result_page(199, 150, 0..0),
+        result_page(199, 201, 198..200),
+        result_page(199, 201, 199..200),
+    ] {
+        let (mut state, requests) = paging_search();
+        let generation = state.generation;
+        state.accept(generation, Ok(page));
+        assert!(state.busy && state.replacing && state.selected().is_empty());
+        assert!(state.row_at(TOP + ROW_INSET + 1.0).is_none());
+        assert!(state.load_more().is_err());
+        let refresh = requests.try_recv().unwrap();
+        assert_eq!((refresh.generation, refresh.offset), (generation, 0));
+        state.accept(generation, Ok(result_page(0, 3, 1..4)));
+        assert!(!state.busy && !state.replacing);
+        assert_eq!(state.entries, result_page(0, 3, 1..4).entries);
+        assert!(state.selection.is_empty() && requests.try_recv().is_err());
+    }
+}
