@@ -3,46 +3,73 @@ use super::{super::window, Wake};
 use std::{
     cell::RefCell,
     sync::{
-        Arc, Mutex,
+        Arc, Condvar, Mutex,
         atomic::{AtomicBool, Ordering},
         mpsc,
     },
+    time::Duration,
 };
 
 type Job = Box<dyn FnOnce() + Send>;
 
+#[derive(Default)]
+struct Queue {
+    pending: Option<Job>,
+    running: bool,
+    closed: bool,
+}
+
+#[derive(Default)]
+struct Shared {
+    queue: Mutex<Queue>,
+    ready: Condvar,
+}
+
+#[derive(Default)]
 struct Worker {
-    pending: Arc<Mutex<Option<Job>>>,
-    signal: mpsc::SyncSender<()>,
+    shared: Arc<Shared>,
 }
 
 impl Worker {
-    fn new() -> Result<Self, String> {
-        let pending = Arc::new(Mutex::new(None::<Job>));
-        let jobs = pending.clone();
-        let (signal, receive) = mpsc::sync_channel(1);
+    fn submit(&self, job: Job, idle: Duration) -> Result<(), String> {
+        let mut queue = self.shared.queue.lock().unwrap();
+        if queue.running {
+            queue.pending = Some(job);
+            self.shared.ready.notify_one();
+            return Ok(());
+        }
+        let shared = self.shared.clone();
         std::thread::Builder::new()
             .name("file-preview".into())
             .spawn(move || {
-                while receive.recv().is_ok() {
-                    let job = jobs.lock().unwrap().take();
-                    if let Some(job) = job {
-                        job();
-                    }
+                loop {
+                    let (mut queue, _) = shared.ready
+                        .wait_timeout_while(shared.queue.lock().unwrap(), idle, |q| {
+                            !q.closed && q.pending.is_none()
+                        })
+                        .unwrap();
+                    // Retire under the same lock as submit so a racing job always has a worker.
+                    let Some(job) = queue.pending.take() else {
+                        queue.running = false;
+                        return;
+                    };
+                    drop(queue);
+                    job();
                 }
             })
             .map_err(|error| error.to_string())?;
-        Ok(Self { pending, signal })
+        queue.running = true;
+        queue.pending = Some(job);
+        Ok(())
     }
+}
 
-    fn submit(&self, job: Job) -> Result<(), String> {
-        *self.pending.lock().unwrap() = Some(job);
-        match self.signal.try_send(()) {
-            Ok(()) | Err(mpsc::TrySendError::Full(())) => Ok(()),
-            Err(mpsc::TrySendError::Disconnected(())) => {
-                Err(crate::i18n::text("ui-preview-canceled").into())
-            }
-        }
+impl Drop for Worker {
+    fn drop(&mut self) {
+        let mut queue = self.shared.queue.lock().unwrap();
+        queue.closed = true;
+        queue.pending = None;
+        self.shared.ready.notify_one();
     }
 }
 
@@ -60,7 +87,7 @@ impl Drop for Request {
 }
 
 thread_local! {
-    static WORKER: RefCell<Option<Worker>> = const { RefCell::new(None) };
+    static WORKER: RefCell<Worker> = RefCell::default();
     static CURRENT: RefCell<Option<Request>> = const { RefCell::new(None) };
     static NOTIFY: RefCell<Wake> = RefCell::default();
 }
@@ -71,7 +98,7 @@ pub(in crate::pane) fn bind(wake: Wake) {
 
 pub(in crate::pane) fn shutdown() {
     cancel();
-    WORKER.with_borrow_mut(|worker| worker.take());
+    WORKER.with_borrow_mut(|worker| *worker = Worker::default());
     NOTIFY.with_borrow_mut(|notify| *notify = Wake::default());
 }
 
@@ -134,23 +161,37 @@ pub(super) fn start(
         }
     });
     cancel();
-    WORKER.with_borrow_mut(|slot| {
-        if slot.is_none() {
-            *slot = Some(Worker::new()?);
-        }
-        if let Err(error) = slot.as_ref().unwrap().submit(job) {
-            *slot = None;
-            return Err(error);
-        }
-        CURRENT.with_borrow_mut(|slot| *slot = Some(request));
-        Ok(())
-    })
+    WORKER.with_borrow(|worker| worker.submit(job, Duration::from_secs(60)))?;
+    CURRENT.with_borrow_mut(|slot| *slot = Some(request));
+    Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::{thread, time::Duration};
+
+    #[test]
+    fn idle_exit_and_resubmission_never_lose_the_next_preview() {
+        let worker = Worker::default();
+        let (send, ran) = mpsc::channel();
+        let submit = || {
+            let send = send.clone();
+            worker.submit(Box::new(move || send.send(thread::current().id()).unwrap()), Duration::ZERO).unwrap();
+            ran.recv_timeout(Duration::from_secs(3)).unwrap()
+        };
+        let first = submit();
+        let deadline = std::time::Instant::now() + Duration::from_secs(3);
+        while worker.shared.queue.lock().unwrap().running {
+            assert!(std::time::Instant::now() < deadline);
+            thread::yield_now();
+        }
+        assert_ne!(first, submit());
+        // Resubmit immediately while the previous job is returning or retiring.
+        for _ in 0..20 {
+            submit();
+        }
+    }
 
     #[test]
     fn rapid_switches_cancel_old_work_keep_only_latest_and_reuse_thread() {
