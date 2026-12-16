@@ -131,7 +131,9 @@ EXE 由 `tools/packaging/build-exe.ps1` 编译，MSI 由 `tools/packaging/build-
 
 CI 的 `test_installer_payload.py` 将 EXE 清单与技能源目录比较，新增参考文件时缺项即失败；Windows 上 `test_msi_payload.py` 生成 WiX 清单并验证所有 Skill 文件的安装位置和内容，无需安装到系统。`test_refresh_release.py` 覆盖带/不带 MSI 的附件校验及损坏 MSI 的拒绝。
 
-EXE 默认采用 `lzma2/fast` 固实压缩，以较小的体积增量缩短打包时间。需要更小的安装包时使用 `-ExeCompression Max`，也可选择 `Normal`。CI 按准备脚本版本缓存 Inno 编译器。 Build CI 将 Windows 测试与发布打包放在两个独立 runner 上并行执行，分别使用 `target/ci-tests` 和 `target/production` 缓存；需要原生状态隔离的测试仍单独运行。发布任务必须等待 metadata、build 和 package 全部成功，手动替换 Release 仍要求整个源工作流成功。并行打包可能在测试失败时产生供排查的构建附件，但不会因此发布。
+本地 EXE 默认采用 `lzma2/fast` 固实压缩以缩短打包时间。CI 发布打包使用 `-ExeCompression Max`，只影响安装包压缩，不改变程序的编译参数。本地也可选择 `Normal` 或 `Max`。
+
+CI 按准备脚本版本缓存 Inno 编译器。Build CI 将 Windows 测试与发布打包放在两个独立 runner 上并行执行，分别使用 `target/ci-tests` 和 `target/production` 缓存。需要原生状态隔离的测试仍单独运行。发布任务必须等待 metadata、build 和 package 全部成功，手动替换 Release 仍要求整个源工作流成功。并行打包可能在测试失败时产生供排查的构建附件，但不会因此发布。
 
 拆分主要缩短总等待时间，不保证减少 runner 总分钟数；冷缓存时两个任务需要各自准备依赖。首次运行会建立新的测试/发布缓存。优化前最近成功运行（40012158503）总耗时约 12 分 44 秒，其中发布构建与打包约 4 分 08 秒；实际收益应比较后续同等缓存状态的 Actions 步骤耗时，不能以本地打包速度代替。
 

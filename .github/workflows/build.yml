@@ -181,7 +181,7 @@ jobs:
       - name: Package EXE and ZIPs and verify static VC runtime imports
         shell: pwsh
         timeout-minutes: 30
-        run: ./tools/package.ps1 -All -InstallerFormat Exe -Offline -NoPlugins
+        run: ./tools/package.ps1 -All -InstallerFormat Exe -ExeCompression Max -Offline -NoPlugins
       - name: Summarize release binary sizes
         run: |
           $lines = @('### Release binaries', '', '| File | Bytes | MiB |', '| --- | ---: | ---: |')

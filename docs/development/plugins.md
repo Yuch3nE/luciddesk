@@ -230,7 +230,7 @@ try {
 
 出现问题先查看 `plugins` 诊断类别，记录 DLL 路径、插件 ID、版本、ABI/协议版本和完整错误。入口缺失通常是导出符号或文件错误；无法加载通常涉及位数或依赖；清单缺少字段则需要按当前 SDK 重新构建。不要通过忽略版本或吞掉错误把不兼容插件强行加载。
 
-CI 正式发行使用 `tools/package.ps1 -All -InstallerFormat Exe -Offline -NoPlugins`。该参数禁止同时选择插件，并在生成 ZIP 和安装包前检查暂存清单与 DLL；插件测试产物不进入正式发行包。本地仍可显式使用 `-Plugins system-monitor` 构建开发预览包。
+CI 正式发行使用 `tools/package.ps1 -All -InstallerFormat Exe -ExeCompression Max -Offline -NoPlugins`。`-NoPlugins` 禁止同时选择插件，并在生成 ZIP 和安装包前检查暂存清单与 DLL。插件测试产物不进入正式发行包。本地仍可显式使用 `-Plugins system-monitor` 构建开发预览包。
 
 ## 插件列表与启停
 
