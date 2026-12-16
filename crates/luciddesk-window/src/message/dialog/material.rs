@@ -28,9 +28,7 @@ pub(super) fn opaque_surface(rgb: u32) -> [f32; 4] {
 
 pub(super) fn fill_surface(dc: HDC, rect: RECT, surface: [f32; 4]) -> bool {
     let pixel = u32::from_le_bytes(encode_bgra(surface));
-    paint_dib_u32(dc, rect, false, |_, pixels, _, _| {
-        pixels.fill(pixel);
-    })
+    paint_dib(dc, rect, |dib, _, _| dib.pixels().fill(pixel))
 }
 
 /// Keep partially covered pixels outside the main HWND when the corner
@@ -84,71 +82,27 @@ pub(super) fn paint_mask(
     surface: [f32; 4],
     draw: impl FnOnce(HDC, RECT, u32),
 ) -> bool {
-    let width = rect.right - rect.left;
-    let height = rect.bottom - rect.top;
-    if width <= 0 || height <= 0 {
-        return true;
-    }
-    let info = BITMAPINFO {
-        bmiHeader: BITMAPINFOHEADER {
-            biSize: size_of::<BITMAPINFOHEADER>() as u32,
-            biWidth: width,
-            biHeight: -height,
-            biPlanes: 1,
-            biBitCount: 32,
-            biCompression: BI_RGB,
-            ..Default::default()
-        },
-        ..Default::default()
-    };
     let [blue, green, red, _] = rgb.to_le_bytes();
     let fg = [f32::from(red) / 255.0, f32::from(green) / 255.0, f32::from(blue) / 255.0];
     let dark_ink = (u16::from(red) * 77 + u16::from(green) * 150 + u16::from(blue) * 29) < 128 * 256;
-    unsafe {
-        let memory = CreateCompatibleDC(dc);
-        if memory.is_null() {
-            return false;
-        }
-        let mut bits = null_mut();
-        let bitmap = CreateDIBSection(memory, &info, DIB_RGB_COLORS, &raw mut bits, null_mut(), 0);
-        if bitmap.is_null() {
-            DeleteDC(memory);
-            return false;
-        }
-        let previous = SelectObject(memory, bitmap);
-        let length = width as usize * height as usize * 4;
-        std::ptr::write_bytes(bits.cast::<u8>(), if dark_ink { 0xff } else { 0 }, length);
-        draw(
-            memory,
-            RECT {
-                left: 0,
-                top: 0,
-                right: width,
-                bottom: height,
-            },
-            if dark_ink { 0x000000 } else { 0xffffff },
-        );
-        GdiFlush();
-        for pixel in std::slice::from_raw_parts_mut(bits.cast::<u8>(), length).chunks_exact_mut(4) {
+    paint_dib(dc, rect, |dib, width, height| {
+        dib.pixels().fill(if dark_ink { u32::MAX } else { 0 });
+        let local = RECT { right: width, bottom: height, ..RECT::default() };
+        dib.draw(|memory| draw(memory, local, if dark_ink { 0x000000 } else { 0xffffff }));
+        for pixel in dib.pixels() {
+            let [b, g, r, _] = pixel.to_le_bytes();
             // Luminance extracts smooth grayscale coverage from ClearType RGB subpixels
             // while remaining exact for grayscale icon masks (where r == g == b).
-            let luma = ((u16::from(pixel[2]) * 77
-                + u16::from(pixel[1]) * 150
-                + u16::from(pixel[0]) * 29
+            let luma = ((u16::from(r) * 77
+                + u16::from(g) * 150
+                + u16::from(b) * 29
                 + 128)
                 >> 8) as u8;
             let alpha = f32::from(if dark_ink { 255 - luma } else { luma }) / 255.0;
             let out = source_over([fg[0], fg[1], fg[2], alpha], surface);
-            pixel.copy_from_slice(&encode_bgra(out));
+            *pixel = u32::from_le_bytes(encode_bgra(out));
         }
-        let painted = BitBlt(
-            dc, rect.left, rect.top, width, height, memory, 0, 0, SRCCOPY,
-        ) != 0;
-        SelectObject(memory, previous);
-        DeleteObject(bitmap);
-        DeleteDC(memory);
-        painted
-    }
+    })
 }
 
 /// Recover coverage for native controls painted over black and white, then
@@ -159,67 +113,31 @@ pub(super) fn paint_over_backdrop(
     surface: [f32; 4],
     draw: impl Fn(HDC, RECT),
 ) -> bool {
-    let width = rect.right - rect.left;
-    let height = rect.bottom - rect.top;
-    if width <= 0 || height <= 0 {
-        return true;
-    }
-    let info = BITMAPINFO {
-        bmiHeader: BITMAPINFOHEADER {
-            biSize: size_of::<BITMAPINFOHEADER>() as u32,
-            biWidth: width,
-            biHeight: -height,
-            biPlanes: 1,
-            biBitCount: 32,
-            biCompression: BI_RGB,
-            ..Default::default()
-        },
-        ..Default::default()
-    };
-    unsafe {
-        let memory = CreateCompatibleDC(dc);
-        if memory.is_null() {
-            return false;
-        }
-        let mut bits = null_mut();
-        let bitmap = CreateDIBSection(memory, &info, DIB_RGB_COLORS, &raw mut bits, null_mut(), 0);
-        if bitmap.is_null() {
-            DeleteDC(memory);
-            return false;
-        }
-        let previous = SelectObject(memory, bitmap);
-        let length = width as usize * height as usize * 4;
-        let bits = bits.cast::<u8>();
+    paint_dib(dc, rect, |dib, width, height| {
         let local = RECT { right: width, bottom: height, ..RECT::default() };
-        std::slice::from_raw_parts_mut(bits.cast::<u32>(), length / 4).fill(0xff00_0000);
-        draw(memory, local);
-        GdiFlush();
-        let on_black = std::slice::from_raw_parts(bits, length).to_vec();
-        std::ptr::write_bytes(bits, 0xff, length);
-        draw(memory, local);
-        GdiFlush();
-        let on_white = std::slice::from_raw_parts_mut(bits, length);
+        dib.pixels().fill(0xff00_0000);
+        dib.draw(|memory| draw(memory, local));
+        let on_black = dib.pixels().to_vec();
+        dib.pixels().fill(u32::MAX);
+        dib.draw(|memory| draw(memory, local));
         let [sb, sg, sr, sa] = encode_bgra(surface);
-        for (dark, light) in on_black.chunks_exact(4).zip(on_white.chunks_exact_mut(4)) {
+        for (dark, pixel) in on_black.into_iter().zip(dib.pixels()) {
+            let dark = dark.to_le_bytes();
+            let light = pixel.to_le_bytes();
             let missing = light[0].saturating_sub(dark[0])
                 .min(light[1].saturating_sub(dark[1]))
                 .min(light[2].saturating_sub(dark[2]));
             let alpha = (255 - missing).max(dark[0]).max(dark[1]).max(dark[2]);
             let inv = u16::from(255 - alpha);
             let blend = |fg: u8, bg: u8| fg.saturating_add(((u16::from(bg) * inv + 127) / 255) as u8);
-            light.copy_from_slice(&[
+            *pixel = u32::from_le_bytes([
                 blend(dark[0], sb),
                 blend(dark[1], sg),
                 blend(dark[2], sr),
                 blend(alpha, sa),
             ]);
         }
-        let painted = BitBlt(dc, rect.left, rect.top, width, height, memory, 0, 0, SRCCOPY) != 0;
-        SelectObject(memory, previous);
-        DeleteObject(bitmap);
-        DeleteDC(memory);
-        painted
-    }
+    })
 }
 
 pub(super) fn source_over(src: [f32; 4], dst: [f32; 4]) -> [f32; 4] {
@@ -260,23 +178,33 @@ pub(super) fn sample_gradient(gradient: ElevationGradient, t: f32) -> [f32; 4] {
     std::array::from_fn(|i| a[i] + (b[i] - a[i]) * local)
 }
 
-fn paint_dib_u32(
-    dc: HDC,
-    rect: RECT,
-    clear: bool,
-    fill: impl FnOnce(HDC, &mut [u32], i32, i32),
-) -> bool {
+// GDI writes through the DC. Never hold an exclusive pixel slice across a draw.
+pub(super) struct Dib {
+    pub(super) dc: HDC,
+    bits: *mut [u32],
+}
+
+impl Dib {
+    pub(super) fn pixels(&mut self) -> &mut [u32] {
+        // The selected bitmap lives for the entire with_dib callback.
+        unsafe { &mut *self.bits }
+    }
+
+    fn draw(&mut self, draw: impl FnOnce(HDC)) {
+        draw(self.dc);
+        unsafe { GdiFlush(); }
+    }
+}
+
+fn paint_dib(dc: HDC, rect: RECT, fill: impl FnOnce(&mut Dib, i32, i32)) -> bool {
     let width = rect.right - rect.left;
     let height = rect.bottom - rect.top;
     if width <= 0 || height <= 0 {
         return true;
     }
-    with_dib(dc, width, height, |memory, pixels| {
-        if clear {
-            pixels.fill(0);
-        }
-        fill(memory, pixels, width, height);
-        unsafe { BitBlt(dc, rect.left, rect.top, width, height, memory, 0, 0, SRCCOPY) != 0 }
+    with_dib(dc, width, height, |dib| {
+        fill(dib, width, height);
+        unsafe { BitBlt(dc, rect.left, rect.top, width, height, dib.dc, 0, 0, SRCCOPY) != 0 }
     })
 }
 
@@ -284,7 +212,7 @@ pub(super) fn with_dib(
     dc: HDC,
     width: i32,
     height: i32,
-    use_dib: impl FnOnce(HDC, &mut [u32]) -> bool,
+    use_dib: impl FnOnce(&mut Dib) -> bool,
 ) -> bool {
     let info = BITMAPINFO {
         bmiHeader: BITMAPINFOHEADER {
@@ -310,22 +238,13 @@ pub(super) fn with_dib(
             return false;
         }
         let previous = SelectObject(memory, bitmap);
-        let pixels = std::slice::from_raw_parts_mut(bits.cast::<u32>(), width as usize * height as usize);
-        let painted = use_dib(memory, pixels);
+        let bits = std::ptr::slice_from_raw_parts_mut(bits.cast::<u32>(), width as usize * height as usize);
+        let painted = use_dib(&mut Dib { dc: memory, bits });
         SelectObject(memory, previous);
         DeleteObject(bitmap);
         DeleteDC(memory);
         painted
     }
-}
-
-fn paint_dib(dc: HDC, rect: RECT, fill: impl FnOnce(HDC, &mut [u8], i32, i32)) -> bool {
-    paint_dib_u32(dc, rect, true, |memory, pixels, width, height| {
-        let bytes = unsafe {
-            std::slice::from_raw_parts_mut(pixels.as_mut_ptr().cast::<u8>(), pixels.len() * 4)
-        };
-        fill(memory, bytes, width, height);
-    })
 }
 
 fn fill_card_pixels(
@@ -406,8 +325,8 @@ pub(super) fn paint_card(
     border: [f32; 4],
     surface: [f32; 4],
 ) -> bool {
-    paint_dib_u32(dc, rect, false, |_, pixels, width, height| {
-        fill_card_pixels(pixels, width, height, radius, stroke, fill, border, surface);
+    paint_dib(dc, rect, |dib, width, height| {
+        fill_card_pixels(dib.pixels(), width, height, radius, stroke, fill, border, surface);
     })
 }
 
@@ -419,9 +338,7 @@ pub(super) fn paint_divider(
     surface: [f32; 4],
 ) -> bool {
     let pixel = u32::from_le_bytes(encode_bgra(source_over(color, surface)));
-    paint_dib_u32(dc, rect, false, |_, pixels, _, _| {
-        pixels.fill(pixel);
-    })
+    paint_dib(dc, rect, |dib, _, _| dib.pixels().fill(pixel))
 }
 
 /// Paint only the outer 1px top-lit rounded frame rim in four small corner patches
@@ -459,7 +376,8 @@ pub(super) fn paint_frame_rim(
         if band.right <= band.left || band.bottom <= band.top {
             continue;
         }
-        ok &= paint_dib(dc, band, |_, pixels, bw, bh| {
+        ok &= paint_dib(dc, band, |dib, bw, bh| {
+            let pixels = dib.pixels();
             for ly in 0..bh as usize {
                 let y = band.top + ly as i32;
                 let py = y as f32 + 0.5;
@@ -476,8 +394,7 @@ pub(super) fn paint_frame_rim(
                     if border_cov > 0.0 {
                         dst = source_over([rim[0], rim[1], rim[2], rim[3] * border_cov], dst);
                     }
-                    let idx = (ly * bw as usize + lx) * 4;
-                    pixels[idx..idx + 4].copy_from_slice(&encode_bgra(dst));
+                    pixels[ly * bw as usize + lx] = u32::from_le_bytes(encode_bgra(dst));
                 }
             }
         });
@@ -503,16 +420,18 @@ pub(super) fn paint_close_button(
     let [ib, ig, ir, _] = icon_rgb.to_le_bytes();
     let icon = [f32::from(ir) / 255.0, f32::from(ig) / 255.0, f32::from(ib) / 255.0];
     let frame_h = (frame.bottom - frame.top).max(1) as f32;
-    paint_dib(dc, rect, |memory, pixels, width, height| {
-        draw_icon(memory, RECT { left: 0, top: 0, right: width, bottom: height });
-        unsafe { GdiFlush(); }
+    paint_dib(dc, rect, |dib, width, height| {
+        dib.pixels().fill(0);
+        dib.draw(|memory| draw_icon(memory, RECT { left: 0, top: 0, right: width, bottom: height }));
+        let pixels = dib.pixels();
         for y in 0..height as usize {
             let py = (rect.top + y as i32) as f32 + 0.5;
             let t = (py - frame.top as f32) / frame_h;
             let rim = sample_gradient(border, t);
             for x in 0..width as usize {
-                let idx = (y * width as usize + x) * 4;
-                let mask_a = f32::from(*pixels[idx..idx + 3].iter().max().unwrap()) / 255.0;
+                let idx = y * width as usize + x;
+                let [b, g, r, _] = pixels[idx].to_le_bytes();
+                let mask_a = f32::from(b.max(g).max(r)) / 255.0;
                 let px = (rect.left + x as i32) as f32 + 0.5;
                 let d = rounded_sdf(px, py, frame, radius);
                 let fill_cov = (0.5 - d).clamp(0.0, 1.0);
@@ -528,7 +447,7 @@ pub(super) fn paint_close_button(
                 if border_cov > 0.0 {
                     dst = source_over([rim[0], rim[1], rim[2], rim[3] * border_cov], dst);
                 }
-                pixels[idx..idx + 4].copy_from_slice(&encode_bgra(dst));
+                pixels[idx] = u32::from_le_bytes(encode_bgra(dst));
             }
         }
     })
@@ -537,6 +456,24 @@ pub(super) fn paint_close_button(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn mask_preserves_dark_and_light_ink_and_transparent_background() {
+        assert!(with_dib(null_mut(), 2, 1, |dib| {
+            let bounds = RECT { right: 2, bottom: 1, ..RECT::default() };
+            for rgb in [0x123456, 0xabcdef] {
+                let ok = paint_mask(dib.dc, bounds, rgb, [0.0; 4], |target, local, ink| unsafe {
+                    let brush = CreateSolidBrush(ink);
+                    FillRect(target, &RECT { right: 1, ..local }, brush);
+                    DeleteObject(brush);
+                });
+                unsafe { GdiFlush(); }
+                assert!(ok);
+                assert_eq!(dib.pixels(), &[0xff00_0000 | rgb, 0]);
+            }
+            true
+        }));
+    }
 
     #[test]
     fn material_compositing_preserves_opaque_foreground_and_clear_background() {

@@ -157,8 +157,8 @@ impl Corners {
                 let fill = if index == 1 { close_fill } else { [0.0; 4] };
                 let size = SIZE { cx: cap, cy: cap };
                 let origin = POINT::default();
-                if !material::with_dib(null_mut(), cap, cap, |dc, pixels| {
-                    for (row, pixels) in pixels.chunks_exact_mut(cap as usize).enumerate() {
+                if !material::with_dib(null_mut(), cap, cap, |dib| {
+                    for (row, pixels) in dib.pixels().chunks_exact_mut(cap as usize).enumerate() {
                         let py = (y + row as i32) as f32 + 0.5;
                         let rim = material::sample_gradient(gradient, py / height as f32);
                         for (column, pixel) in pixels.iter_mut().enumerate() {
@@ -174,7 +174,7 @@ impl Corners {
                             null_mut(),
                             &point,
                             &size,
-                            dc,
+                            dib.dc,
                             &origin,
                             0,
                             &blend,
