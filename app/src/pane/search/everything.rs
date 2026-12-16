@@ -242,7 +242,7 @@ fn cached_version(instance: &Instance, read: impl FnOnce() -> Option<String>) ->
     version
 }
 
-pub(super) fn connection_status() -> Option<String> {
+pub(super) fn connection_status(ready: impl FnOnce()) -> Option<String> {
     let Some((instance, protocol)) = active_route().or_else(|| {
         let (route, _) = discover(&Cancellation::new().ok()?).ok()?;
         Some((route.instance, route.protocol))
@@ -250,21 +250,20 @@ pub(super) fn connection_status() -> Option<String> {
         VERSION.set(None);
         return None;
     };
-    let mut parts = Vec::new();
-    if let Some(version) = cached_version(&instance, || instance.version()) {
-        parts.push(version);
+    ready();
+    let mut status = cached_version(&instance, || instance.version()).unwrap_or_default();
+    if !status.is_empty() {
+        status.push_str(" · ");
     }
-    parts.push(
-        match protocol {
-            Protocol::Ipc2 => "IPC2",
-            Protocol::Ipc3 => "IPC3",
-        }
-        .into(),
-    );
+    status.push_str(match protocol {
+        Protocol::Ipc2 => "IPC2",
+        Protocol::Ipc3 => "IPC3",
+    });
     if !instance.name.is_empty() {
-        parts.push(instance.name);
+        status.push_str(" · ");
+        status.push_str(&instance.name);
     }
-    Some(parts.join(" · "))
+    Some(status)
 }
 
 pub(super) struct Monitor(ipc3::Client);
@@ -504,7 +503,9 @@ mod tests {
             panic!("expected IPC2 continuation")
         };
         assert_eq!(first.entries[1], next.entries[0]);
-        assert!(connection_status().unwrap().contains("IPC2"));
+        let mut ready = false;
+        assert!(connection_status(|| ready = true).unwrap().contains("IPC2"));
+        assert!(ready);
     }
 
     #[test]

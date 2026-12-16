@@ -138,44 +138,85 @@ fn settings_program_probes_resume_after_activation_hide_and_minimize() {
     let state = Rc::new(RefCell::new(super::super::tests::test_state()));
     host::show_at(&state, PanelId::new(1), 3).unwrap();
     let hwnd = state.borrow().settings.as_ref().unwrap().hwnd().cast();
-    let ready = wake::READY;
+    let send = |msg, wp| unsafe { SendMessageW(hwnd, msg, wp, 0) };
     let take_wake = || unsafe {
         let mut message = MSG::default();
-        PeekMessageW(&raw mut message, hwnd, ready, ready, PM_REMOVE) != 0
+        PeekMessageW(&raw mut message, hwnd, wake::READY, wake::READY, PM_REMOVE) != 0
     };
-    // Settings is first prepared with SW_SHOWNOACTIVATE, then activated.
-    unsafe { SendMessageW(hwnd, WM_ACTIVATE, WA_ACTIVE as usize, 0); }
-    assert!(take_wake(), "activating the preview page requests a probe");
-    unsafe {
-        SendMessageW(hwnd, WM_ACTIVATE, WA_INACTIVE as usize, 0);
-        SendMessageW(hwnd, WM_TIMER, PROGRAM_PROBE_TIMER, 0);
-        SendMessageW(hwnd, WM_PAINT, 0, 0);
-        SendMessageW(hwnd, SELECT_TEST_PAGE, 4, 0);
-        SendMessageW(hwnd, SELECT_TEST_PAGE, 3, 0);
-    }
-    assert!(!take_wake(), "stale timers, paints and page changes must not restart inactive probes");
-    unsafe { SendMessageW(hwnd, WM_ACTIVATE, WA_ACTIVE as usize, 0); }
-    assert!(take_wake(), "reactivation requests a fresh probe immediately");
+    // SW_SHOWNOACTIVATE may be followed by a nested activation we never see.
+    unsafe { ShowWindow(hwnd, SW_SHOWNOACTIVATE); }
+    assert!(take_wake(), "visible preview must start before activation");
+    send(WM_ACTIVATE, WA_ACTIVE as usize);
     for (pause, resume) in [(SW_HIDE, SW_SHOWNOACTIVATE), (SW_MINIMIZE, SW_RESTORE)] {
-        unsafe {
-            ShowWindow(hwnd, pause);
-            // Windows can deliver a timer message that was queued before KillTimer.
-            SendMessageW(hwnd, WM_TIMER, PROGRAM_PROBE_TIMER, 0);
-        }
+        unsafe { ShowWindow(hwnd, pause); }
+        send(WM_TIMER, PROGRAM_PROBE_TIMER);
         assert!(!take_wake(), "paused settings must not request another probe");
-        unsafe {
-            ShowWindow(hwnd, resume);
-            SendMessageW(hwnd, WM_ACTIVATE, WA_ACTIVE as usize, 0);
-        }
+        unsafe { ShowWindow(hwnd, resume); }
+        send(WM_ACTIVATE, WA_ACTIVE as usize);
         assert!(take_wake(), "restoring settings must immediately request a probe");
     }
-    unsafe { SendMessageW(hwnd, SELECT_TEST_PAGE, 4, 0); }
+    send(SELECT_TEST_PAGE, 4);
     assert!(take_wake(), "switching to Everything requests its own probe");
-    unsafe {
-        SendMessageW(hwnd, SELECT_TEST_PAGE, 0, 0);
-        SendMessageW(hwnd, WM_TIMER, PROGRAM_PROBE_TIMER, 0);
-    }
+    send(SELECT_TEST_PAGE, 0);
+    send(WM_TIMER, PROGRAM_PROBE_TIMER);
     assert!(!take_wake(), "other pages must not request program probes");
+
+    send(WM_ACTIVATE, WA_INACTIVE as usize);
+    send(SELECT_TEST_PAGE, 4);
+    assert!(take_wake(), "Everything can check while inactive");
+    send(SELECT_TEST_PAGE, 3);
+    assert!(take_wake(), "preview can check while inactive");
+    send(WM_PAINT, 0);
+    assert!(!take_wake(), "painting must not request a duplicate check");
+    send(wake::READY, 0);
+    assert!(peek::has_availability_worker());
+    send(WM_ACTIVATE, WA_INACTIVE as usize);
+    assert!(peek::has_availability_worker());
+    send(WM_ACTIVATE, WA_ACTIVE as usize);
+    assert!(peek::has_availability_worker());
+    send(WM_ACTIVATE, WA_INACTIVE as usize);
+    send(SELECT_TEST_PAGE, 4);
+    assert!(!peek::has_availability_worker());
+    send(SELECT_TEST_PAGE, 3);
+    send(wake::READY, 0);
+    send(WM_TIMER, PROGRAM_PROBE_TIMER);
+    assert!(peek::has_availability_worker());
+    send(SELECT_TEST_PAGE, 0);
+    assert!(!peek::has_availability_worker());
+    send(WM_CLOSE, 0);
+}
+
+#[test]
+fn visible_settings_collects_results_and_refreshes_without_activation() {
+    use std::time::{Duration, Instant};
+
+    let _sta = crate::pane::test_support::apartment();
+    let _graphics = crate::pane::native_graphics::GraphicsLifetime;
+    let state = Rc::new(RefCell::new(super::super::tests::test_state()));
+    let _stopped = everything_settings::everything_running_for_test(false);
+    host::show_at(&state, PanelId::new(1), EVERYTHING_SEARCH_PAGE).unwrap();
+    let hwnd = state.borrow().settings.as_ref().unwrap().hwnd().cast();
+    let dispatch_ready = || unsafe {
+        let deadline = Instant::now() + Duration::from_secs(2);
+        let mut message = MSG::default();
+        while PeekMessageW(&raw mut message, hwnd, wake::READY, wake::READY, PM_REMOVE) == 0 {
+            assert!(Instant::now() < deadline, "missing program status notification");
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        DispatchMessageW(&raw const message);
+    };
+    unsafe { ShowWindow(hwnd, SW_SHOWNOACTIVATE); }
+    dispatch_ready();
+    unsafe { SendMessageW(hwnd, WM_ACTIVATE, WA_INACTIVE as usize, 0); }
+    dispatch_ready();
+    assert_eq!(everything_settings::cached_availability(), Some(false));
+
+    let _running = everything_settings::everything_available_for_test();
+    host::refresh_programs(EVERYTHING_SEARCH_PAGE);
+    unsafe { SendMessageW(hwnd, REFRESH_SNAPSHOT, 0, 0); }
+    dispatch_ready();
+    dispatch_ready();
+    assert_eq!(everything_settings::cached_availability(), Some(true));
     unsafe { SendMessageW(hwnd, WM_CLOSE, 0, 0); }
 }
 

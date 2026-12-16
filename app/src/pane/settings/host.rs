@@ -46,33 +46,41 @@ struct ProgramProbes {
 }
 
 impl ProgramProbes {
-    fn sync(&mut self, hwnd: HWND, page: usize, visible: Option<bool>) {
-        let active = self.active && matches!(page, 3 | 4) && visible.unwrap_or_else(|| unsafe {
-            IsWindowVisible(hwnd) != 0 && IsIconic(hwnd) == 0
-        });
-        let next_page = active.then_some(page);
-        if self.page == next_page {
-            return;
-        }
+    fn sync(&mut self, hwnd: HWND, page: usize, msg: u32, wp: usize) {
+        let visible = matches!(page, 3 | 4) && match msg {
+            WM_CLOSE | WM_DESTROY | WM_NCDESTROY => false,
+            // WM_SHOWWINDOW can precede the visibility style change.
+            WM_SHOWWINDOW => wp != 0 && unsafe { IsIconic(hwnd) == 0 },
+            WM_SIZE if wp == SIZE_MINIMIZED as usize => false,
+            _ => unsafe { IsWindowVisible(hwnd) != 0 && IsIconic(hwnd) == 0 },
+        };
+        let next = visible.then_some(page);
+        // Foreground activation during reveal can occur inside the window callback.
+        let active = visible && match msg {
+            WM_ACTIVATE => wp as u16 != WA_INACTIVE as u16,
+            _ => unsafe { GetForegroundWindow() == hwnd },
+        };
+        if self.page == next && self.active == active { return; }
 
-        self.pause(hwnd);
-        if let Some(page) = next_page {
-            self.page = Some(page);
-            refresh_programs(page);
-            // Binding posts READY, so entering or restoring the page probes immediately.
-            self.wake.bind(hwnd as isize);
-        }
-    }
-
-    fn pause(&mut self, hwnd: HWND) {
-        if self.page.is_some() {
+        if self.active {
             unsafe { KillTimer(hwnd, PROGRAM_PROBE_TIMER); }
-            self.stop();
         }
+        // Keep the result queue bound across focus changes, including manual refreshes.
+        if self.page != next {
+            self.wake.unbind();
+            self.release_worker();
+            self.page = next;
+            if let Some(page) = next {
+                refresh_programs(page);
+                self.wake.bind(hwnd as isize);
+            }
+        } else if active {
+            self.wake.notify();
+        }
+        self.active = active;
     }
 
-    fn stop(&mut self) {
-        self.wake.unbind();
+    fn release_worker(&mut self) {
         match self.page.take() {
             Some(3) => peek::stop_availability_worker(),
             Some(4) => everything_settings::stop_availability_worker(),
@@ -82,13 +90,14 @@ impl ProgramProbes {
 
     fn poll(&self, hwnd: HWND) -> bool {
         unsafe { KillTimer(hwnd, PROGRAM_PROBE_TIMER); }
+        let interval = if self.active { std::time::Duration::from_secs(10) } else { std::time::Duration::MAX };
         let (changed, next_poll) = match self.page {
-            Some(3) => peek::poll_availability(peek::settings().provider, &self.wake),
-            Some(4) => everything_settings::poll_availability(&self.wake),
+            Some(3) => peek::poll_availability(peek::settings().provider, &self.wake, interval),
+            Some(4) => everything_settings::poll_availability(&self.wake, interval),
             _ => return false,
         };
         // Only schedule the next running-state probe. Workers wake us to collect results.
-        if let Some(delay) = next_poll {
+        if self.active && let Some(delay) = next_poll {
             let millis = delay.as_nanos().div_ceil(1_000_000).max(u128::from(USER_TIMER_MINIMUM));
             unsafe { SetTimer(hwnd, PROGRAM_PROBE_TIMER, millis as u32, None); }
         }
@@ -98,7 +107,8 @@ impl ProgramProbes {
 
 impl Drop for ProgramProbes {
     fn drop(&mut self) {
-        self.stop();
+        self.wake.unbind();
+        self.release_worker();
     }
 }
 
@@ -266,31 +276,16 @@ pub(super) fn show_at(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: u
                 }
                 return Some(0);
             }
-            if matches!(msg, WM_DESTROY | WM_NCDESTROY) {
-                program_probes.active = false;
-                program_probes.pause(hwnd);
-            }
-            // Visibility alone stays true while another application is in front.
-            // Keep activation state across paints, queued timers and worker replies.
-            if msg == WM_ACTIVATE {
-                program_probes.active = wp as u16 != WA_INACTIVE as u16;
-            }
             let probe_timer = msg == WM_TIMER && wp == PROGRAM_PROBE_TIMER;
             if msg == wake::READY {
                 program_probes.wake.received();
             }
-            if show_prepared.get()
-                && (probe_timer || matches!(msg,
-                    wake::READY | WM_PAINT | WM_ACTIVATE | WM_SIZE | WM_SHOWWINDOW | WM_WINDOWPOSCHANGED
+            if matches!(msg, WM_ACTIVATE | WM_CLOSE | WM_DESTROY | WM_NCDESTROY)
+                || show_prepared.get() && (probe_timer || matches!(msg,
+                    wake::READY | WM_PAINT | WM_SIZE | WM_SHOWWINDOW | WM_WINDOWPOSCHANGED
                 ))
             {
-                let visible = match msg {
-                    // WM_SHOWWINDOW can arrive before the visibility style is committed.
-                    WM_SHOWWINDOW => Some(wp != 0 && unsafe { IsIconic(hwnd) == 0 }),
-                    WM_SIZE if wp == SIZE_MINIMIZED as usize => Some(false),
-                    _ => None,
-                };
-                program_probes.sync(hwnd, page, visible);
+                program_probes.sync(hwnd, page, msg, wp);
             }
             if msg == wake::READY || probe_timer {
                 if program_probes.poll(hwnd) {
@@ -455,9 +450,10 @@ pub(super) fn show_at(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: u
                     if prepared_reveal.is_none() {
                         show_prepared_window(hwnd, &show_prepared);
                     }
-                    return Some(0);
+                } else {
+                    reveal = PendingReveal::start(hwnd, surface.as_ref());
                 }
-                reveal = PendingReveal::start(hwnd, surface.as_ref());
+                program_probes.sync(hwnd, page, msg, wp);
                 return Some(0);
             }
             if msg == WM_TIMER && wp == REVEAL_TIMER {
@@ -465,77 +461,64 @@ pub(super) fn show_at(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: u
                     if !pending.tick(hwnd, &show_prepared, surface.as_ref()) {
                         prepared_reveal = None;
                     }
-                    return Some(0);
-                }
-                if let Some(pending) = &mut reveal
+                } else if let Some(pending) = &mut reveal
                     && !pending.tick(hwnd, surface.as_ref())
                 {
                     reveal = None;
                 }
+                program_probes.sync(hwnd, page, msg, wp);
                 return Some(0);
             }
-            if msg == SELECT_PLUGIN {
-                let Some(id) = PLUGIN_SELECTION.with(|pending| pending.borrow_mut().take()) else {
-                    return Some(0);
-                };
-                selected_plugin = Some(id);
-                plugin_dirty = true;
-                page = 15; scene_key = None; scroll_offset = 0.0; focus = None; reveal_navigation = true;
-                program_probes.sync(hwnd, page, None);
-                sync_backup_page(&state, page_before, page, &mut reload_succeeded);
-                recording_peek = false; recording_show_panels = false; style_input = None;
-                unsafe { InvalidateRect(hwnd, std::ptr::null(), 0); }
-                return Some(0);
-            }
-            #[cfg(test)]
-            if msg == SELECT_TEST_PAGE {
-                page = wp;
-                program_probes.sync(hwnd, page, None);
-                sync_backup_page(&state, page_before, page, &mut reload_succeeded);
-                scene_key = None;
-                scroll_offset = 0.0;
-                focus = None;
-                hover = None;
-                unsafe { InvalidateRect(hwnd, std::ptr::null(), 0); }
-                return Some(0);
-            }
-            #[cfg(test)]
-            if msg == INSPECT_PAGE {
-                return Some(if selected_plugin.is_some() { -1 } else { page as isize });
-            }
-            if msg == SELECT_PANEL {
-                if wp != 0 {
-                    selected = PanelId::new(wp as u64);
+            let requested_page = match msg {
+                SELECT_PLUGIN => {
+                    let Some(id) = PLUGIN_SELECTION.with(|pending| pending.borrow_mut().take()) else {
+                        return Some(0);
+                    };
+                    selected_plugin = Some(id);
+                    plugin_dirty = true;
+                    Some(15)
                 }
-                let target = lp as usize;
-                if page != target || selected_plugin.is_some() {
+                SELECT_PANEL => {
+                    if wp != 0 { selected = PanelId::new(wp as u64); }
+                    Some(lp as usize)
+                }
+                #[cfg(test)]
+                SELECT_TEST_PAGE => Some(wp),
+                #[cfg(test)]
+                INSPECT_PAGE => return Some(if selected_plugin.is_some() { -1 } else { page as isize }),
+                _ => None,
+            };
+            if let Some(target) = requested_page {
+                // Selecting another panel on the same page preserves its scroll and editor.
+                if msg != SELECT_PANEL || page != target || selected_plugin.is_some() {
+                    if msg == SELECT_PANEL {
+                        selected_plugin = None;
+                        plugin_document = None;
+                    }
                     page = target;
-                    selected_plugin = None;
-                    plugin_document = None;
-                    program_probes.sync(hwnd, page, None);
+                    program_probes.sync(hwnd, page, msg, wp);
                     sync_backup_page(&state, page_before, page, &mut reload_succeeded);
-                    reveal_navigation = true;
                     scene_key = None;
                     scroll_offset = 0.0;
                     focus = None;
-                    hover = None;
-                    recording_peek = false;
-                    recording_show_panels = false;
-                    style_input = None;
-                    if page == GENERAL_PAGE && !startup.busy()
+                    if msg != SELECT_PLUGIN { hover = None; }
+                    if matches!(msg, SELECT_PANEL | SELECT_PLUGIN) {
+                        reveal_navigation = true;
+                        recording_peek = false;
+                        recording_show_panels = false;
+                        style_input = None;
+                    }
+                    if msg == SELECT_PANEL && page == GENERAL_PAGE && !startup.busy()
                         && let Err(error) = start_login_operation(&mut startup, hwnd, crate::startup::Request::Refresh)
                     {
                         window::error_for(hwnd, &error);
                     }
                 }
-                unsafe {
-                    InvalidateRect(hwnd, std::ptr::null(), 0);
-                }
+                unsafe { InvalidateRect(hwnd, std::ptr::null(), 0); }
                 return Some(0);
             }
             if msg == WM_CLOSE {
                 icon_tip = None;
-                program_probes.pause(hwnd);
                 if !lifecycle::close(&state, hwnd, &mut pending_styles) {
                     unsafe { PostMessageW(hwnd, WM_CLOSE, 0, 0); }
                 }
@@ -1373,7 +1356,7 @@ pub(super) fn show_at(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: u
                 }, action, bounds) { scene_key = None; }
             }
             if page != page_before {
-                program_probes.sync(hwnd, page, None);
+                program_probes.sync(hwnd, page, msg, wp);
                 sync_backup_page(&state, page_before, page, &mut reload_succeeded);
             } else if matches!(page, 6 | 9) && msg == WM_ACTIVATEAPP && wp != 0 {
                 recovery::refresh_history(&state);

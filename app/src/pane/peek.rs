@@ -239,19 +239,26 @@ pub(super) fn refresh_availability() {
     AVAILABILITY.with_borrow_mut(Probe::refresh);
 }
 
+#[cfg(test)]
+pub(super) fn has_availability_worker() -> bool {
+    AVAILABILITY.with_borrow(Probe::has_worker)
+}
+
 pub(super) fn stop_availability_worker() {
     AVAILABILITY.with_borrow_mut(Probe::stop_worker);
 }
 
-pub(super) fn poll_availability(provider: Provider, wake: &Wake) -> (bool, Option<Duration>) {
-    const INTERVAL: Duration = Duration::from_secs(10);
+pub(super) fn poll_availability(provider: Provider, wake: &Wake, interval: Duration) -> (bool, Option<Duration>) {
     AVAILABILITY.with_borrow_mut(|probe| {
-        let changed = probe.poll(provider, INTERVAL, wake, |provider| {
+        let ready = matches!(probe.result(&provider), Some((Availability::Ready, _)));
+        let changed = probe.poll(provider, interval, wake, move |provider, publish| {
             let status = provider_availability(provider);
-            let version = if status == Availability::Ready { version::running(provider) } else { None };
-            (status, version)
+            if status != Availability::Ready { return (status, None); }
+            // Keep the current version visible during a routine recheck.
+            if !ready { publish((status, None)); }
+            (status, version::running(provider))
         });
-        (changed, probe.next_poll_in(INTERVAL))
+        (changed, probe.next_poll_in(interval))
     })
 }
 

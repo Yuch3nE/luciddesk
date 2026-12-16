@@ -1154,7 +1154,7 @@ fn live_ipc3_change_notifications() {
         }
     };
     wait(&mut search, None);
-    let details = everything::connection_status().unwrap();
+    let details = everything::connection_status(|| {}).unwrap();
     assert!(details.contains("IPC3"), "{details}");
     eprintln!("Watching via {details}");
     std::fs::write(&path, b"fixture").unwrap();

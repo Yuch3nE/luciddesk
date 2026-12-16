@@ -40,9 +40,16 @@ where
     K: Clone + Eq + Send + 'static,
     V: PartialEq + Send + 'static,
 {
+    #[cfg(test)]
+    pub(super) fn has_worker(&self) -> bool {
+        self.worker.is_some()
+    }
+
     pub(super) fn stop_worker(&mut self) {
         // A running detection may finish, but the UI never waits for it.
         self.worker = None;
+        self.pending = None;
+        self.previous = None;
     }
 
     pub(super) fn refresh(&mut self) {
@@ -71,7 +78,7 @@ where
         key: K,
         interval: Duration,
         wake: &Wake,
-        detect: impl FnOnce(K) -> V + Send + 'static,
+        detect: impl FnOnce(K, &dyn Fn(V)) -> V + Send + 'static,
     ) -> bool {
         let mut changed = false;
         // A closed settings window can leave work in flight. A new window
@@ -80,16 +87,21 @@ where
             self.pending = None;
         }
         if let Some(pending) = &self.pending {
-            let result = match pending.result.try_recv() {
-                Ok(result) => Some(result),
-                Err(mpsc::TryRecvError::Empty) => return false,
-                Err(mpsc::TryRecvError::Disconnected) => None,
-            };
-            if pending.key == key && pending.revision == self.revision {
-                if let Some(result) = result {
-                    changed = self.result(&key) != Some(&result);
-                    self.result = Some((key.clone(), result));
+            let current = pending.key == key && pending.revision == self.revision;
+            // READY messages coalesce. Drain both the status and the optional
+            // version update before deciding whether the worker has finished.
+            loop {
+                match pending.result.try_recv() {
+                    Ok(value) if current => {
+                        changed |= self.result(&key) != Some(&value);
+                        self.result = Some((key.clone(), value));
+                    }
+                    Ok(_) => {}
+                    Err(mpsc::TryRecvError::Empty) => return changed,
+                    Err(mpsc::TryRecvError::Disconnected) => break,
                 }
+            }
+            if current {
                 self.previous = Some((key.clone(), Instant::now()));
             }
             self.pending = None;
@@ -104,7 +116,12 @@ where
                 // Close the channel before posting READY even if detection panics.
                 let _finished = worker_wake.on_drop();
                 let result_sender = sender;
-                let _ = result_sender.send(detect(input));
+                let publish = |value| {
+                    if result_sender.send(value).is_ok() {
+                        worker_wake.notify();
+                    }
+                };
+                let _ = result_sender.send(detect(input, &publish));
             })) {
                 self.pending = Some(Pending {
                     key,
@@ -182,7 +199,7 @@ mod tests {
 
         for fail in [false, true] {
             probe.refresh();
-            assert!(!probe.poll((), interval, &wake, move |_| {
+            assert!(!probe.poll((), interval, &wake, move |_, _| {
                 assert!(!fail, "injected discovery failure");
                 true
             }));
@@ -193,7 +210,7 @@ mod tests {
                 std::thread::sleep(Duration::from_millis(5));
             }
             wake.received();
-            assert_eq!(probe.poll((), interval, &wake, |_| unreachable!()), !fail);
+            assert_eq!(probe.poll((), interval, &wake, |_, _| unreachable!()), !fail);
             assert_eq!(probe.result(&()), Some(&true));
             assert!(probe.next_poll_in(interval).is_some_and(|delay| !delay.is_zero()));
         }
@@ -205,7 +222,7 @@ mod tests {
         key: &'static str,
         wake: &Wake,
     ) -> std::thread::ThreadId {
-        probe.poll(key, Duration::MAX, wake, |_| std::thread::current().id());
+        probe.poll(key, Duration::MAX, wake, |_, _| std::thread::current().id());
         let deadline = Instant::now() + Duration::from_secs(2);
         loop {
             if let Some(id) = probe.result(&key) {
@@ -213,7 +230,7 @@ mod tests {
             }
             assert!(Instant::now() < deadline, "probe did not finish");
             std::thread::sleep(Duration::from_millis(5));
-            probe.poll(key, Duration::MAX, wake, |_| std::thread::current().id());
+            probe.poll(key, Duration::MAX, wake, |_, _| std::thread::current().id());
         }
     }
 
@@ -238,11 +255,11 @@ mod tests {
             .unwrap_or_else(Instant::now);
         probe.previous = Some(("auto", old));
 
-        assert!(!probe.poll("auto", Duration::MAX, &wake, |_| panic!("probe repeated before its interval")));
+        assert!(!probe.poll("auto", Duration::MAX, &wake, |_, _| panic!("probe repeated before its interval")));
         assert!(probe.pending.is_none());
 
         probe.refresh();
-        assert!(!probe.poll("auto", Duration::MAX, &wake, |_| std::thread::current().id()));
+        assert!(!probe.poll("auto", Duration::MAX, &wake, |_, _| std::thread::current().id()));
         assert!(probe.pending.is_some());
         assert_eq!(worker_for(&mut probe, "manual", &wake), first);
     }
@@ -254,7 +271,7 @@ mod tests {
         let (started, active) = mpsc::channel();
         let (release, blocked) = mpsc::channel::<()>();
 
-        blocked_probe.poll((), Duration::MAX, &Wake::default(), move |_| {
+        blocked_probe.poll((), Duration::MAX, &Wake::default(), move |_, _| {
             let _ = started.send(());
             blocked.recv_timeout(Duration::from_secs(5)).is_ok()
         });
@@ -263,6 +280,33 @@ mod tests {
         worker_for(&mut status, "running", &Wake::default());
         blocked_probe.stop_worker();
         release.send(()).unwrap();
+    }
+
+    #[test]
+    fn running_status_arrives_while_version_is_blocked() {
+        let mut probe = Probe::default();
+        let wake = Wake::default();
+        let (started, published) = mpsc::channel();
+        let (release, wait) = mpsc::channel();
+        let timeout = Duration::from_secs(2);
+        probe.poll((), Duration::MAX, &wake, move |_, publish| {
+            publish("running");
+            started.send(()).unwrap();
+            wait.recv_timeout(timeout).unwrap();
+            "running v1"
+        });
+        published.recv_timeout(timeout).unwrap();
+        assert!(probe.poll((), Duration::MAX, &wake, |_, _| unreachable!()));
+        assert_eq!(probe.result(&()), Some(&"running"));
+        assert_eq!(probe.next_poll_in(Duration::MAX), None);
+        release.send(()).unwrap();
+        let deadline = Instant::now() + timeout;
+        while probe.pending.is_some() {
+            assert!(Instant::now() < deadline);
+            std::thread::sleep(Duration::from_millis(1));
+            probe.poll((), Duration::MAX, &wake, |_, _| unreachable!());
+        }
+        assert_eq!(probe.result(&()), Some(&"running v1"));
     }
 
     #[test]
@@ -281,10 +325,12 @@ mod tests {
         };
         probe.refresh();
         let age = Duration::from_secs(60);
-        assert!(!probe.poll("auto", age, &wake, |_| "new"));
+        assert!(!probe.poll("auto", age, &wake, |_, _| "new"));
         assert_eq!(probe.pending.as_ref().unwrap().revision, 0);
-        send.send("stale").unwrap();
-        assert!(!probe.poll("auto", age, &wake, |_| "new"));
+        send.send("stale status").unwrap();
+        send.send("stale version").unwrap();
+        drop(send);
+        assert!(!probe.poll("auto", age, &wake, |_, _| "new"));
         assert_eq!(probe.result(&"auto"), None);
         assert_eq!(probe.pending.as_ref().unwrap().revision, 1);
     }
