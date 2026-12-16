@@ -30,8 +30,7 @@ thread_local! {
 }
 
 fn watch(hwnd: HWND) {
-    WATCH.with(|watch| {
-        let mut watch = watch.borrow_mut();
+    WATCH.with_borrow_mut(|watch| {
         if !watch.panes.contains(&(hwnd as usize)) { watch.panes.push(hwnd as usize); }
     });
     ensure_hooks();
@@ -39,13 +38,13 @@ fn watch(hwnd: HWND) {
 }
 
 fn ensure_hooks() {
-    if WATCH.with(|watch| !watch.borrow().hooks.is_empty() || watch.borrow().panes.is_empty()) { return; }
+    if WATCH.with_borrow(|watch| !watch.hooks.is_empty() || watch.panes.is_empty()) { return; }
     let hooks = register_hooks(WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS);
     if hooks.is_empty() {
         luciddesk_diagnostics::emit!(luciddesk_diagnostics::Level::Warn, "pane.desktop_owner",
             "WinEvent registration failed; retry with 5-second fallback");
     }
-    WATCH.with(|watch| watch.borrow_mut().hooks = hooks);
+    WATCH.with_borrow_mut(|watch| watch.hooks = hooks);
 }
 
 fn register_hooks(flags: u32) -> Vec<HWINEVENTHOOK> {
@@ -79,9 +78,9 @@ fn relevant(event: u32, hwnd: HWND, object: i32, child: i32) -> bool {
             | EVENT_OBJECT_PARENTCHANGE | EVENT_SYSTEM_FOREGROUND) {
         return false;
     }
-    if WATCH.with(|watch| watch.borrow().desktop.contains(&(hwnd as usize))) { return true; }
+    if WATCH.with_borrow(|watch| watch.desktop.contains(&(hwnd as usize))) { return true; }
     if event == EVENT_SYSTEM_FOREGROUND
-        && WATCH.with(|watch| watch.borrow().panes.iter()
+        && WATCH.with_borrow(|watch| watch.panes.iter()
             .any(|&pane| unsafe { !GetPropW(pane as HWND, RETURN_TO_HOST).is_null() })) {
         return true;
     }
@@ -94,10 +93,9 @@ fn relevant(event: u32, hwnd: HWND, object: i32, child: i32) -> bool {
 
 unsafe extern "system" fn changed(hook: HWINEVENTHOOK, event: u32, hwnd: HWND,
     object: i32, child: i32, _: u32, _: u32) {
-    if !WATCH.with(|watch| watch.borrow().hooks.contains(&hook)) { return; }
+    if !WATCH.with_borrow(|watch| watch.hooks.contains(&hook)) { return; }
     if event == EVENT_SYSTEM_MINIMIZEEND && object == OBJID_WINDOW && child == 0 {
-        let pending = WATCH.with(|watch| {
-            let mut watch = watch.borrow_mut();
+        let pending = WATCH.with_borrow_mut(|watch| {
             if !watch.panes.iter().any(|&pane| unsafe {
                 shell_owned(pane as HWND) && !GetPropW(pane as HWND, RETURN_TO_HOST).is_null()
             }) { return false; }
@@ -131,7 +129,7 @@ fn layers_differ(panes: &[usize]) -> bool {
 // Destroying an owned topmost popup can finish without a pane receiving
 // WM_WINDOWPOSCHANGED. Avoid a full desktop scan when all flags still match.
 pub(super) fn check_after_menu() {
-    if WATCH.with(|watch| layers_differ(&watch.borrow().panes)) {
+    if WATCH.with_borrow(|watch| watch.pending.is_none() && layers_differ(&watch.panes)) {
         check_order();
     }
 }
@@ -141,8 +139,7 @@ pub(super) fn request_sync() {
 }
 
 fn queue_sync(retry: bool) {
-    let request = WATCH.with(|watch| {
-        let mut watch = watch.borrow_mut();
+    let request = WATCH.with_borrow_mut(|watch| {
         let &pane = watch.panes.first()?;
         if retry {
             watch.retries = 2;
@@ -157,22 +154,19 @@ fn queue_sync(retry: bool) {
             token
         });
         watch.pending = Some((pane, token));
-        Some((pane, token))
+        watch.pending
     });
     let Some((pane, token)) = request else { return; };
     // Fresh Shell events must not wait behind 250/1000 ms settle timers.
     // Posted work runs outside the hook callback and is coalesced without
     // delaying it until the event stream becomes quiet.
     if !post_action(pane as HWND, move || {
-        let active = WATCH.with(|watch| {
-            let mut watch = watch.borrow_mut();
-            if watch.pending != Some((pane, token)) { return false; }
-            watch.pending = None;
-            true
+        let active = WATCH.with_borrow_mut(|watch| {
+            watch.pending.take_if(|request| *request == (pane, token)).is_some()
         });
         if active { run_sync(); }
     }) {
-        WATCH.with(|watch| watch.borrow_mut().pending = None);
+        WATCH.with_borrow_mut(|watch| watch.pending = None);
         schedule(USER_TIMER_MINIMUM);
         luciddesk_diagnostics::emit!(luciddesk_diagnostics::Level::Warn, "pane.desktop_owner",
             "could not post immediate host synchronization; using timer fallback");
@@ -180,8 +174,7 @@ fn queue_sync(retry: bool) {
 }
 
 fn schedule(delay: u32) {
-    WATCH.with(|watch| {
-        let mut watch = watch.borrow_mut();
+    WATCH.with_borrow_mut(|watch| {
         if watch.panes.is_empty() || watch.pending.is_some() || watch.timer != 0 { return; }
         watch.timer = unsafe { SetTimer(std::ptr::null_mut(), 0, delay, Some(dispatch)) };
         if watch.timer == 0 {
@@ -192,8 +185,7 @@ fn schedule(delay: u32) {
 }
 
 unsafe extern "system" fn dispatch(_: HWND, _: u32, timer: usize, _: u32) {
-    let active = WATCH.with(|watch| {
-        let mut watch = watch.borrow_mut();
+    let active = WATCH.with_borrow_mut(|watch| {
         if watch.timer != timer || timer == 0 { return false; }
         watch.timer = 0;
         true
@@ -207,12 +199,11 @@ fn run_sync() {
     let view = luciddesk_explorer::desktop_view().unwrap_or_default() as HWND;
     if !view.is_null() {
         let desktop = unsafe { [view, GetParent(view), host(view, std::ptr::null_mut()), GetShellWindow()] };
-        WATCH.with(|watch| watch.borrow_mut().desktop = desktop.map(|hwnd| hwnd as usize));
+        WATCH.with_borrow_mut(|watch| watch.desktop = desktop.map(|hwnd| hwnd as usize));
     }
     synchronize(view);
     ensure_hooks();
-    let next = WATCH.with(|watch| {
-        let mut watch = watch.borrow_mut();
+    let next = WATCH.with_borrow_mut(|watch| {
         if watch.panes.is_empty() || watch.pending.is_some() || watch.timer != 0 { return None; }
         if watch.hooks.is_empty() { return Some(5_000); }
         if watch.retries == 0 { return None; }
@@ -227,29 +218,24 @@ fn run_sync() {
         // an early successful placement follows a still-raised host only once.
         let foreground = unsafe { GetForegroundWindow() };
         let owner = host(view, std::ptr::null_mut());
-        let settled = WATCH.with(|watch| {
-            let watch = watch.borrow();
-            watch.pending.is_none() && watch.timer == 0 && watch.retries == 0
-        });
-        let restored = settled && WATCH.with(|watch| {
-            let restored = std::mem::take(&mut watch.borrow_mut().restored);
-            restored.into_iter().any(|hwnd| application_boundary(hwnd as HWND))
-        });
-        if settled && !owner.is_null() && (restored || (unsafe { GetAncestor(foreground, GA_ROOT) != owner }
+        let Some(restored) = WATCH.with_borrow_mut(|watch| {
+            (watch.pending.is_none() && watch.timer == 0 && watch.retries == 0)
+                .then(|| std::mem::take(&mut watch.restored))
+        }) else { return; };
+        let restored = restored.into_iter().any(|hwnd| application_boundary(hwnd as HWND));
+        if !owner.is_null() && (restored || (unsafe { GetAncestor(foreground, GA_ROOT) != owner }
             && application_boundary(foreground))) {
-            let panes = WATCH.with(|watch| watch.borrow().panes.clone());
+            let panes = WATCH.with_borrow(|watch| watch.panes.clone());
             for pane in panes { unsafe { RemovePropW(pane as HWND, RETURN_TO_HOST); } }
         }
     }
 }
 
 pub(super) fn detach(hwnd: HWND) {
-    let (stopped, repost) = WATCH.with(|watch| {
-        let mut watch = watch.borrow_mut();
+    let (stopped, repost) = WATCH.with_borrow_mut(|watch| {
         watch.panes.retain(|&pane| pane != hwnd as usize);
-        let repost = watch.pending.is_some_and(|(pane, _)| pane == hwnd as usize);
-        if repost { watch.pending = None; }
-        (watch.panes.is_empty().then(|| std::mem::take(&mut *watch)), repost)
+        let repost = watch.pending.take_if(|(pane, _)| *pane == hwnd as usize).is_some();
+        (watch.panes.is_empty().then(|| std::mem::take(watch)), repost)
     });
     if let Some(watch) = stopped {
         if watch.timer != 0 { unsafe { KillTimer(std::ptr::null_mut(), watch.timer); } }
@@ -326,7 +312,7 @@ fn synchronize_with_foreground(view: HWND, foreground: HWND) {
     let _reset = Reset;
     // Do not fall back to Progman during a temporary discovery failure.
     let owner = host(view, std::ptr::null_mut());
-    let mut panes = WATCH.with(|watch| watch.borrow().panes.clone());
+    let mut panes = WATCH.with_borrow(|watch| watch.panes.clone());
     let Some(mut order) = window_order() else { return; };
     let showing_desktop = unsafe { GetAncestor(foreground, GA_ROOT) == owner };
     let returning = !showing_desktop && application_boundary(foreground);
@@ -338,8 +324,8 @@ fn synchronize_with_foreground(view: HWND, foreground: HWND) {
     }
     if owner.is_null() { return; }
     // The Shell can keep focus after handing back the minimized applications.
-    let restored = WATCH.with(|watch| {
-        watch.borrow().restored.iter().any(|&hwnd| application_boundary(hwnd as HWND))
+    let restored = WATCH.with_borrow(|watch| {
+        watch.restored.iter().any(|&hwnd| application_boundary(hwnd as HWND))
     });
     let desktop_is_exposed = showing_desktop && !restored;
     // A normal (non-topmost) window can still be above applications. Check
@@ -454,7 +440,7 @@ unsafe extern "system" fn shortcut(code: i32, wp: usize, lp: isize) -> isize {
             let pane = if shell_owned(foreground) { foreground } else { GetWindow(foreground, GW_OWNER) };
             let shell = GetShellWindow();
             if !shell.is_null() && shell_owned(pane) && GetWindow(pane, GW_OWNER) == shell
-                && WATCH.with(|watch| watch.borrow().panes.contains(&(pane as usize))) {
+                && WATCH.with_borrow(|watch| watch.panes.contains(&(pane as usize))) {
                 // Explorer must get focus before it saves which apps to
                 // restore. Continue passing the shortcut to the Shell.
                 SetForegroundWindow(shell);
@@ -543,7 +529,7 @@ fn repair_pinned_peers(panes: &[usize]) {
 }
 
 pub(super) fn unpinned() {
-    let panes = WATCH.with(|watch| watch.borrow().panes.clone());
+    let panes = WATCH.with_borrow(|watch| watch.panes.clone());
     repair_pinned_peers(&panes);
     check_order();
 }
