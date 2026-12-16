@@ -181,20 +181,15 @@ fn choose_instance<T>(
 ) -> Result<(Route, Option<T>), String> {
     // Prefer IPC3. Within a protocol prefer the default, then a stable name.
     candidates.sort_by(|a, b| a.name.cmp(&b.name).then(a.pid.cmp(&b.pid)));
+    let route = |instance, pipe: Option<T>| {
+        let protocol = if pipe.is_some() { Protocol::Ipc3 } else { Protocol::Ipc2 };
+        (Route { instance, protocol, detected: Instant::now() }, pipe)
+    };
     let mut legacy = None;
     let mut failure = None;
     for instance in candidates {
         match connect(&instance, cancel) {
-            Ok(Some(pipe)) => {
-                return Ok((
-                    Route {
-                        instance,
-                        protocol: Protocol::Ipc3,
-                        detected: Instant::now(),
-                    },
-                    Some(pipe),
-                ));
-            }
+            Ok(Some(pipe)) => return Ok(route(instance, Some(pipe))),
             Ok(None) => {
                 legacy.get_or_insert(instance);
             }
@@ -205,14 +200,7 @@ fn choose_instance<T>(
         }
     }
     if let Some(instance) = legacy {
-        return Ok((
-            Route {
-                instance,
-                protocol: Protocol::Ipc2,
-                detected: Instant::now(),
-            },
-            None,
-        ));
+        return Ok(route(instance, None));
     }
     Err(failure
         .map(pipe_error)
@@ -399,16 +387,11 @@ impl Client {
                 return Ok(Query::Reload);
             }
             route.protocol = Protocol::Ipc2;
-            if self.legacy.is_none() {
-                self.legacy = Some(ipc2::Client::new()?);
-            }
-            let page = self.legacy.as_mut().unwrap().query(
-                route.instance.window,
-                search,
-                offset,
-                limit,
-                cancel,
-            )?;
+            let client = match &mut self.legacy {
+                Some(client) => client,
+                None => self.legacy.insert(ipc2::Client::new()?),
+            };
+            let page = client.query(route.instance.window, search, offset, limit, cancel)?;
             Query::Results(page, None)
         };
         if let Ok(mut active) = ACTIVE.lock() {
