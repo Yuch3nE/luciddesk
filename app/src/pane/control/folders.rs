@@ -127,17 +127,9 @@ fn page_values(items: &[Item], snapshot: Option<&str>, request: &FolderPage) -> 
         None => (0, request.limit.expect("validated first page limit")),
     };
 
-    let mut page_items = Vec::new();
-    let mut bytes = 0;
-    for item in items[offset..].iter().take(usize::from(limit)) {
-        let value = item_value(item);
-        bytes += serde_json::to_vec(&value).expect("serialize folder item").len() + 1;
-        // Leave room for the envelope, directory paths and pane metadata.
-        if bytes > MAX_FRAME / 2 {
-            break;
-        }
-        page_items.push(value);
-    }
+    // Leave room for the envelope, directory paths and pane metadata.
+    let values = items[offset..].iter().take(usize::from(limit)).map(item_value);
+    let page_items = bounded_page(values, MAX_FRAME / 2);
     if page_items.is_empty() && offset < items.len() {
         return Err(("RESULT_TOO_LARGE", "folder item exceeds the page byte limit".into()));
     }

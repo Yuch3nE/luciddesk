@@ -137,26 +137,17 @@ fn read_results(
         }
         None => (0, state.entries.len()),
     };
-    let mut entries = Vec::new();
     // Reserve space for the response envelope and stop building the JSON tree
     // before an unpaged request could monopolize the UI thread.
-    let mut remaining = (MAX_FRAME - 64 * 1024).saturating_sub(data.to_string().len());
-    let mut buffer = Vec::new();
-    for entry in state.entries[offset..].iter().take(limit) {
-        let value = entry_value(entry);
-        buffer.clear();
-        serde_json::to_writer(&mut buffer, &value).expect("JSON value serializes to bytes");
-        if buffer.len() + 1 > remaining {
-            if page.is_none() || entries.is_empty() {
-                return Err((
-                    "RESULT_TOO_LARGE",
-                    "use search get with --limit to read results in pages".into(),
-                ));
-            }
-            break;
-        }
-        remaining -= buffer.len() + 1;
-        entries.push(value);
+    let budget = (MAX_FRAME - 64 * 1024).saturating_sub(data.to_string().len());
+    let values = state.entries[offset..].iter().take(limit).map(entry_value);
+    let requested = values.len();
+    let entries = crate::pane::control::bounded_page(values, budget);
+    if entries.len() < requested && (page.is_none() || entries.is_empty()) {
+        return Err((
+            "RESULT_TOO_LARGE",
+            "use search get with --limit to read results in pages".into(),
+        ));
     }
     if page.is_some() {
         let next = offset + entries.len();

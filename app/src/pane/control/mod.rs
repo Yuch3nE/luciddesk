@@ -15,7 +15,7 @@ mod font_catalog;
 mod startup;
 use super::*;
 use luciddesk_api::{Request, Response};
-use serde_json::json;
+use serde_json::{Value, json};
 use std::{
     sync::{
         Mutex,
@@ -30,6 +30,19 @@ pub(super) fn enabled(store: &WorkspaceStore) -> bool {
 }
 
 const READY: u32 = WM_APP + 0x4c3;
+
+// Count encoded bytes including a separator, reusing one buffer for the page.
+pub(super) fn bounded_page(values: impl Iterator<Item = Value>, budget: usize) -> Vec<Value> {
+    let mut buffer = Vec::new();
+    let mut bytes = 0;
+    values.take_while(|value| {
+        buffer.clear();
+        serde_json::to_writer(&mut buffer, value).expect("JSON value serializes to bytes");
+        bytes += buffer.len() + 1;
+        bytes <= budget
+    }).collect()
+}
+
 struct Pending {
     request: Request,
     reply: mpsc::SyncSender<Response>,
@@ -454,6 +467,15 @@ fn start_at(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn page_budget_counts_escaped_utf8_and_stops_at_first_overflow() {
+        let value = json!("界\n");
+        let bytes = value.to_string().len() + 1;
+        let values = [value.clone(), value.clone(), json!(0)];
+        assert_eq!(bounded_page(values.into_iter(), 2 * bytes - 1), [value.clone()]);
+        assert_eq!(bounded_page(std::iter::once(value.clone()), bytes), [value]);
+    }
 
     #[test]
     fn projected_queries_keep_pane_fields_and_item_ids() {
