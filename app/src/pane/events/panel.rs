@@ -38,13 +38,18 @@ pub(super) fn apply(
                 s.workspace = old;
                 return Err(error);
             }
-            if let Some(view) = s.views.iter().find(|view| view.id == id) {
-                view.model.borrow_mut().title = title;
+            // An inactive tab shares its visible sibling's header.
+            let active = s.workspace.tab_group(id).map_or(id, |group| group.active);
+            if let Some(view) = s.views.iter().find(|view| view.id == active) {
+                let mut model = view.model.borrow_mut();
+                if active == id { model.title = title; }
+                tabs::decorate(&s.workspace, active, &mut model);
+                drop(model);
                 unsafe {
                     InvalidateRect(view.window.hwnd().cast(), std::ptr::null(), 0);
                 }
             }
-            refresh_changed_views(&mut s, true);
+            s.invalidate_organizer();
         }
         PanelAction::SetLocked(enabled) => {
             let panel = s

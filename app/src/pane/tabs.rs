@@ -832,6 +832,14 @@ mod tests {
         select(&state, second, first).unwrap();
         assert_eq!(state.borrow().views[0].model.borrow().selected, Some(1));
         assert_eq!(state.borrow().views[0].model.borrow().tabs[1].1, "资料");
+        let active = state.borrow().views[0].model.clone();
+        let revision = active.borrow().items_revision;
+        active.borrow_mut().hovered_item = Some(1);
+        handle(&state, second, Event::SetTitle("资料库".into())).unwrap();
+        assert_eq!(active.borrow().tabs[1].1, "资料库");
+        assert_eq!(active.borrow().title, state.borrow().workspace.panel(first).unwrap().title());
+        assert_eq!(active.borrow().items_revision, revision);
+        assert_eq!(active.borrow().hovered_item, Some(1));
         add(&state, first).unwrap();
         let third = state.borrow().views[0].id;
         select(&state, third, first).unwrap();
