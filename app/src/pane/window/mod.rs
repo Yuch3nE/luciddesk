@@ -47,6 +47,10 @@ impl MenuOwner {
         Self(hwnd, unsafe { GetWindowLongPtrW(hwnd, GWLP_USERDATA) })
     }
 
+    pub(super) fn hwnd(&self) -> HWND {
+        self.0
+    }
+
     pub(super) fn is_current(&self) -> bool {
         unsafe { IsWindow(self.0) != 0 && GetWindowLongPtrW(self.0, GWLP_USERDATA) == self.1 }
     }

@@ -3,79 +3,52 @@ use super::{super::window, Wake};
 use std::{
     cell::RefCell,
     sync::{
-        Arc, Condvar, Mutex,
+        Arc, Mutex,
         atomic::{AtomicBool, Ordering},
         mpsc,
     },
-    time::Duration,
 };
 
 type Job = Box<dyn FnOnce() + Send>;
 
-#[derive(Default)]
-struct Queue {
-    pending: Option<Job>,
-    running: bool,
-    closed: bool,
-}
-
-#[derive(Default)]
-struct Shared {
-    queue: Mutex<Queue>,
-    ready: Condvar,
-}
-
-#[derive(Default)]
 struct Worker {
-    shared: Arc<Shared>,
+    pending: Arc<Mutex<Option<Job>>>,
+    signal: mpsc::SyncSender<()>,
 }
 
 impl Worker {
-    fn submit(&self, job: Job, idle: Duration) -> Result<(), String> {
-        let mut queue = self.shared.queue.lock().unwrap();
-        if queue.running {
-            queue.pending = Some(job);
-            self.shared.ready.notify_one();
-            return Ok(());
-        }
-        let shared = self.shared.clone();
+    fn new() -> Result<Self, String> {
+        let pending = Arc::new(Mutex::new(None::<Job>));
+        let jobs = pending.clone();
+        let (signal, receive) = mpsc::sync_channel(1);
         std::thread::Builder::new()
             .name("file-preview".into())
             .spawn(move || {
-                loop {
-                    let (mut queue, _) = shared.ready
-                        .wait_timeout_while(shared.queue.lock().unwrap(), idle, |q| {
-                            !q.closed && q.pending.is_none()
-                        })
-                        .unwrap();
-                    // Retire under the same lock as submit so a racing job always has a worker.
-                    let Some(job) = queue.pending.take() else {
-                        queue.running = false;
-                        return;
-                    };
-                    drop(queue);
-                    job();
+                while receive.recv().is_ok() {
+                    let job = jobs.lock().unwrap().take();
+                    if let Some(job) = job {
+                        job();
+                    }
                 }
             })
             .map_err(|error| error.to_string())?;
-        queue.running = true;
-        queue.pending = Some(job);
-        Ok(())
+        Ok(Self { pending, signal })
     }
-}
 
-impl Drop for Worker {
-    fn drop(&mut self) {
-        let mut queue = self.shared.queue.lock().unwrap();
-        queue.closed = true;
-        queue.pending = None;
-        self.shared.ready.notify_one();
+    fn submit(&self, job: Job) -> Result<(), String> {
+        *self.pending.lock().unwrap() = Some(job);
+        // One queued wake is enough to pick up the newest request.
+        match self.signal.try_send(()) {
+            Ok(()) | Err(mpsc::TrySendError::Full(())) => Ok(()),
+            Err(mpsc::TrySendError::Disconnected(())) => {
+                Err(crate::i18n::text("ui-preview-canceled").into())
+            }
+        }
     }
 }
 
 struct Request {
-    owner: isize,
-    window: window::MenuOwner,
+    owner: window::MenuOwner,
     cancelled: Arc<AtomicBool>,
     errors: mpsc::Receiver<String>,
 }
@@ -87,7 +60,7 @@ impl Drop for Request {
 }
 
 thread_local! {
-    static WORKER: RefCell<Worker> = RefCell::default();
+    static WORKER: RefCell<Option<Worker>> = const { RefCell::new(None) };
     static CURRENT: RefCell<Option<Request>> = const { RefCell::new(None) };
     static NOTIFY: RefCell<Wake> = RefCell::default();
 }
@@ -98,37 +71,28 @@ pub(in crate::pane) fn bind(wake: Wake) {
 
 pub(in crate::pane) fn shutdown() {
     cancel();
-    WORKER.with_borrow_mut(|worker| *worker = Worker::default());
+    WORKER.with_borrow_mut(Option::take);
     NOTIFY.with_borrow_mut(|notify| *notify = Wake::default());
 }
 
 pub(super) fn cancel() {
-    CURRENT.with_borrow_mut(|slot| slot.take());
+    CURRENT.take();
 }
 
 pub(in crate::pane) fn owner_closed(owner: isize) {
-    CURRENT.with_borrow_mut(|slot| {
-        if slot.as_ref().is_some_and(|request| request.owner == owner) {
-            slot.take();
-        }
-    });
+    CURRENT.with_borrow_mut(|slot| slot.take_if(|request| request.owner.hwnd() == owner as _));
 }
 
 pub(in crate::pane) fn report_error() {
     let failure = CURRENT.with_borrow(|slot| {
         let request = slot.as_ref()?;
         let error = request.errors.try_recv().ok()?;
-        Some((
-            request.owner,
-            request.window.is_current(),
-            request.cancelled.clone(),
-            error,
-        ))
+        request.owner.is_current().then(|| (request.owner.hwnd(), request.cancelled.clone(), error))
     });
-    if let Some((owner, true, cancelled, error)) = failure {
+    if let Some((owner, cancelled, error)) = failure {
         window::defer_action(move || {
             if !cancelled.load(Ordering::Acquire) {
-                window::error_for(owner as _, &error);
+                window::error_for(owner, &error);
             }
         });
     }
@@ -141,8 +105,7 @@ pub(super) fn start(
     let cancelled = Arc::new(AtomicBool::new(false));
     let (sender, errors) = mpsc::channel();
     let request = Request {
-        owner,
-        window: window::MenuOwner::capture(owner as _),
+        owner: window::MenuOwner::capture(owner as _),
         cancelled: cancelled.clone(),
         errors,
     };
@@ -161,7 +124,13 @@ pub(super) fn start(
         }
     });
     cancel();
-    WORKER.with_borrow(|worker| worker.submit(job, Duration::from_secs(60)))?;
+    WORKER.with_borrow_mut(|slot| {
+        let worker = match slot {
+            Some(worker) => worker,
+            None => slot.insert(Worker::new()?),
+        };
+        worker.submit(job).inspect_err(|_| *slot = None)
+    })?;
     CURRENT.with_borrow_mut(|slot| *slot = Some(request));
     Ok(())
 }
@@ -172,25 +141,23 @@ mod tests {
     use std::{thread, time::Duration};
 
     #[test]
-    fn idle_exit_and_resubmission_never_lose_the_next_preview() {
-        let worker = Worker::default();
+    fn preview_worker_is_lazy_and_reused_until_shutdown() {
+        assert!(WORKER.with_borrow(Option::is_none));
         let (send, ran) = mpsc::channel();
         let submit = || {
             let send = send.clone();
-            worker.submit(Box::new(move || send.send(thread::current().id()).unwrap()), Duration::ZERO).unwrap();
+            start(0, move |_| {
+                send.send(thread::current().id()).unwrap();
+                Ok(())
+            }).unwrap();
             ran.recv_timeout(Duration::from_secs(3)).unwrap()
         };
         let first = submit();
-        let deadline = std::time::Instant::now() + Duration::from_secs(3);
-        while worker.shared.queue.lock().unwrap().running {
-            assert!(std::time::Instant::now() < deadline);
-            thread::yield_now();
-        }
+        assert_eq!(first, submit());
+        shutdown();
+        assert!(WORKER.with_borrow(Option::is_none));
         assert_ne!(first, submit());
-        // Resubmit immediately while the previous job is returning or retiring.
-        for _ in 0..20 {
-            submit();
-        }
+        shutdown();
     }
 
     #[test]
