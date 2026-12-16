@@ -96,18 +96,19 @@ pub(super) fn execute(
     state: &Rc<RefCell<PaneApp>>,
     op: Operation,
 ) -> Result<serde_json::Value, String> {
-    match op {
-        Operation::FolderNavigate { pane_id, path } => {
-            let id = id(&pane_id)?;
-            {
-                let mut s = state.borrow_mut();
-                let source = s.folders.get(&id).ok_or("folder panel is not open")?;
-                if source.path != Path::new(&path) {
-                    folder::navigate(&mut s, id, Some(path.into()))?;
-                }
-            }
-            super::folders::status(&state.borrow(), id)
+    let navigate = |pane: &str, target| {
+        let id = id(pane)?;
+        let mut s = state.borrow_mut();
+        let source = s.folders.get(&id).ok_or("folder panel is not open")?;
+        if !matches!(&target, folder::Navigation::Open(path) if path == &source.path) {
+            folder::navigate(&mut s, id, target)?;
         }
+        super::folders::status(&s, id)
+    };
+    match op {
+        Operation::FolderNavigate { pane_id, path } => navigate(&pane_id, folder::Navigation::Open(path.into())),
+        Operation::FolderBack { pane_id } => navigate(&pane_id, folder::Navigation::Back),
+        Operation::FolderHome { pane_id } => navigate(&pane_id, folder::Navigation::Home),
         Operation::FolderRefresh { pane_id } => {
             let id=id(&pane_id)?;
             let mut s=state.borrow_mut();
@@ -115,24 +116,6 @@ pub(super) fn execute(
             source.loading=true;
             source.status=None;
             source.refresh();
-            super::folders::status(&s, id)
-        }
-        Operation::FolderBack { pane_id } => {
-            let id = id(&pane_id)?;
-            let mut s = state.borrow_mut();
-            if !s.folders.contains_key(&id) {
-                return Err("folder panel is not open".into());
-            }
-            folder::navigate(&mut s, id, None)?;
-            super::folders::status(&s, id)
-        }
-        Operation::FolderHome { pane_id } => {
-            let id = id(&pane_id)?;
-            let mut s = state.borrow_mut();
-            if !s.folders.contains_key(&id) {
-                return Err("folder panel is not open".into());
-            }
-            folder::home(&mut s, id)?;
             super::folders::status(&s, id)
         }
         other => {

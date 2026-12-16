@@ -45,7 +45,7 @@ pub(in crate::pane) fn activate_item_with(
 ) -> Result<(), String> {
     let target = folder::entry_mode::navigation_target(&state.borrow(), id, index)?;
     if let Some(path) = target {
-        folder::navigate(&mut state.borrow_mut(), id, Some(path))
+        folder::navigate(&mut state.borrow_mut(), id, folder::Navigation::Open(path))
     } else {
         activate_with(state, id, index, open)
     }
@@ -129,7 +129,7 @@ pub(super) fn set_folder(
         return Err(error);
     }
     folder::ensure(&mut s, id)?;
-    folder::home(&mut s, id)?;
+    folder::navigate(&mut s, id, folder::Navigation::Home)?;
     if let Some(view) = s.views.iter().find(|v| v.id == id) {
         let mut model = view.model.borrow_mut();
         model.folder = Some(path);

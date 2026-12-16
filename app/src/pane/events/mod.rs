@@ -207,11 +207,11 @@ pub(super) fn handle(
             Ok(false)
         }
         Event::FolderBack => {
-            folder::navigate(&mut state.borrow_mut(), id, None)?;
+            folder::navigate(&mut state.borrow_mut(), id, folder::Navigation::Back)?;
             Ok(false)
         }
         Event::FolderHome => {
-            folder::home(&mut state.borrow_mut(), id)?;
+            folder::navigate(&mut state.borrow_mut(), id, folder::Navigation::Home)?;
             Ok(false)
         }
         Event::Activate(index) => {

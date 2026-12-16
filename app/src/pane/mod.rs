@@ -618,36 +618,25 @@ fn refresh_view(state: &PaneApp, view: &View, force: bool) {
     }
     let mut model = view.model.borrow_mut();
     tabs::decorate(&state.workspace, view.id, &mut model);
+    let source = state.folders.get(&view.id);
     if model.folder.is_some() {
-        model.folder_sort = state
-            .folders
-            .get(&view.id)
-            .map_or((0, false), |source| source.sort);
-        let navigation = state
-            .folders
-            .get(&view.id)
-            .map_or([false; 2], folder::Source::navigation);
-        let status = state
-            .folders
-            .get(&view.id)
-            .and_then(|source| source.status.clone());
-        let loading = state
-            .folders
-            .get(&view.id)
-            .is_none_or(|source| source.loading);
-        if model.folder_status != status
+        model.folder_sort = source.map_or((0, false), |source| source.sort);
+        let navigation = source.map_or([false; 2], folder::Source::navigation);
+        let status = source.and_then(|source| source.status.as_ref());
+        let loading = source.is_none_or(|source| source.loading);
+        if model.folder_status.as_ref() != status
             || model.loading != loading
             || model.folder_navigation != navigation
         {
             model.folder_navigation = navigation;
-            model.folder_status = status;
+            model.folder_status = status.cloned();
             model.loading = loading;
             unsafe {
                 InvalidateRect(view.window.hwnd().cast(), std::ptr::null(), 0);
             }
         }
     }
-    let items = if let Some(source) = state.folders.get(&view.id) {
+    let items = if let Some(source) = source {
         // Compare the borrowed snapshot before cloning names, metadata and pixel Arcs.
         if !force && same_items(&model.items, &source.items) && !model.loading {
             return;

@@ -372,13 +372,25 @@ fn reordered_types_do_not_replace_another_panes_items_or_hover() {
 
     assert_eq!(state.views[0].model.borrow().items[1].identity, first.identity);
     assert_eq!(state.views[0].model.borrow().selected, Some(1));
-    let model = model.borrow();
-    assert_eq!(model.items_revision, items_revision);
-    assert_eq!(model.hovered_item, Some(0));
-    assert_eq!(model.selected, Some(0));
-    assert_eq!(model.items[0].details.kind, "Updated");
-    assert_eq!(model.items[0].image.as_ref().unwrap().data, [255; 4]);
+    let check_sibling = || {
+        let model = model.borrow();
+        assert_eq!(model.items_revision, items_revision);
+        assert_eq!(model.hovered_item, Some(0));
+        assert_eq!(model.selected, Some(0));
+        assert_eq!(model.items[0].details.kind, "Updated");
+        assert_eq!(model.items[0].image.as_ref().unwrap().data, [255; 4]);
+    };
+    check_sibling();
     assert_ne!(state.folders[&ids[1]].content_revision, revision);
+    sort(&mut state, ids[0], 0).unwrap();
+    check_sibling();
+    let child = root.path().join("child");
+    std::fs::create_dir(&child).unwrap();
+    navigate(&mut state, ids[0], Navigation::Open(child)).unwrap();
+    assert_eq!(state.views[0].model.borrow().folder_navigation, [true, true]);
+    navigate(&mut state, ids[0], Navigation::Home).unwrap();
+    assert_eq!(state.views[0].model.borrow().folder_navigation, [false, false]);
+    check_sibling();
 }
 
 #[test]
@@ -963,7 +975,7 @@ fn reselecting_mapped_root_leaves_child_and_persists_title() {
     let id = PanelId::new(2);
     state.workspace.panel_mut(id).unwrap().set_folder(Some(root.path().to_path_buf()));
     ensure(&mut state, id).unwrap();
-    navigate(&mut state, id, Some(child)).unwrap();
+    navigate(&mut state, id, Navigation::Open(child)).unwrap();
     let state = Rc::new(RefCell::new(state));
     super::super::events::handle(&state, id, Event::SetFolder(root.path().to_path_buf())).unwrap();
     let state = state.borrow();
@@ -1043,7 +1055,7 @@ fn navigation_and_sort_keep_the_mapping_and_back_history() {
         sort(&mut state, id, 3).unwrap();
         assert_eq!(state.folders[&id].items.iter().map(file_name).collect::<Vec<_>>(), expected);
     }
-    navigate(&mut state, id, Some(root.join("child"))).unwrap();
+    navigate(&mut state, id, Navigation::Open(root.join("child"))).unwrap();
     ensure(&mut state, id).unwrap();
     assert_eq!(state.folders[&id].path, root.join("child"));
     assert_eq!(state.folders[&id].navigation(), [true, true]);
@@ -1057,14 +1069,14 @@ fn navigation_and_sort_keep_the_mapping_and_back_history() {
             .folder(),
         Some(root.as_path())
     );
-    navigate(&mut state, id, None).unwrap();
+    navigate(&mut state, id, Navigation::Back).unwrap();
     assert_eq!(state.folders[&id].path, root);
-    navigate(&mut state, id, Some(root.join("child"))).unwrap();
-    home(&mut state, id).unwrap();
+    navigate(&mut state, id, Navigation::Open(root.join("child"))).unwrap();
+    navigate(&mut state, id, Navigation::Home).unwrap();
     assert_eq!(state.folders[&id].path, root);
     assert!(state.folders[&id].history.is_empty());
     assert_eq!(state.folders[&id].navigation(), [false, false]);
-    navigate(&mut state, id, None).unwrap();
+    navigate(&mut state, id, Navigation::Back).unwrap();
     assert_eq!(state.folders[&id].path, root);
     state.folders.remove(&id);
     ensure(&mut state, id).unwrap();

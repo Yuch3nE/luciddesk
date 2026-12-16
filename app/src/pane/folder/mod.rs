@@ -1035,32 +1035,37 @@ pub(super) fn set_sort(state: &mut PaneApp, id: PanelId, order: (u8, bool)) -> R
     if order.0 == columns::index(FolderColumn::Type) { source.request_types(); }
     if let Some(view) = state.views.iter().find(|view| view.id == id) {
         view.model.borrow_mut().scroll = 0;
+        refresh_view(state, view, true);
     }
-    refresh_changed_views(state, true);
+    state.invalidate_organizer();
     Ok(())
 }
 
-pub(super) fn navigate(
-    state: &mut PaneApp,
-    id: PanelId,
-    path: Option<PathBuf>,
-) -> Result<(), String> {
-    let Some(old) = state.folders.get(&id) else {
-        return Ok(());
-    };
-    let mut history = old.history.clone();
-    let path = if let Some(path) = path {
-        if !path.is_dir() {
-            return Err(crate::i18n::text("ui-folder-inaccessible").into());
+pub(super) enum Navigation {
+    Open(PathBuf),
+    Back,
+    Home,
+}
+
+pub(super) fn navigate(state: &mut PaneApp, id: PanelId, target: Navigation) -> Result<(), String> {
+    let Some(old) = state.folders.get(&id) else { return Ok(()); };
+    let going_back = matches!(target, Navigation::Back);
+    let (path, history) = match target {
+        Navigation::Back => {
+            let Some((last, rest)) = old.history.split_last() else { return Ok(()); };
+            (last.clone(), rest.to_vec())
         }
-        history.push(old.path.clone());
-        path
-    } else {
-        let Some(path) = history.pop() else {
-            return Ok(());
-        };
-        path
+        Navigation::Home if old.path == old.root => return Ok(()),
+        Navigation::Home => (old.root.clone(), Vec::new()),
+        Navigation::Open(path) => {
+            let mut history = old.history.clone();
+            history.push(old.path.clone());
+            (path, history)
+        }
     };
+    if !going_back && !path.is_dir() {
+        return Err(crate::i18n::text("ui-folder-inaccessible").into());
+    }
     let mut source = Source::start_with(path.clone(), state.wake.clone(), Arc::clone(&old.cache), old.sort)?;
     source.root = old.root.clone();
     source.history = history;
@@ -1070,18 +1075,10 @@ pub(super) fn navigate(
         model.folder = Some(path);
         model.clear_selection();
         model.scroll = 0;
+        drop(model);
+        refresh_view(state, view, true);
     }
-    refresh_changed_views(state, true);
-    Ok(())
-}
-
-pub(super) fn home(state: &mut PaneApp, id: PanelId) -> Result<(), String> {
-    let Some(source) = state.folders.get(&id) else { return Ok(()); };
-    if source.path == source.root { return Ok(()); }
-    let root = source.root.clone();
-    navigate(state, id, Some(root))?;
-    state.folders.get_mut(&id).unwrap().history.clear();
-    refresh_changed_views(state, true);
+    state.invalidate_organizer();
     Ok(())
 }
 
