@@ -177,12 +177,24 @@ fn release(workspace: &mut Workspace, moving: &[String]) -> Result<(), (String, 
     }
     Ok(())
 }
-fn summary(workspace: &Workspace) -> serde_json::Value {
-    json!({"tabs":workspace.tab_groups().iter().map(|g|json!({"active":g.active.get().to_string(),"members":g.members.iter().map(|id|id.get().to_string()).collect::<Vec<_>>()})).collect::<Vec<_>>(),"panes":workspace.panels().iter().map(|p|json!({"id":p.id().get().to_string(),"title":p.title(),"locked":p.locked(),"auto_hide":p.auto_hide(),"manual_collapsed":p.collapsed(),"always_on_top":p.always_on_top(),"folder_path":p.folder(),"list_view":p.list_view(),"icon_only":p.icon_display().icon_only,"icon_size":p.icon_display().size.name(),"auto_compact":!p.fixed_grid(),"align_icons_to_grid":!p.free_layout()})).collect::<Vec<_>>(),
-        "placements":workspace.desktop_items().iter().map(|item|{
-            let placement=match item.placement(){DesktopPlacement::Pane{pane_id,position}=>json!({"pane_id":pane_id.get().to_string(),"column":position.column,"row":position.row,"position_dip":item.pane_position().map(|p|json!({"x":p.x,"y":p.y}))}),_=>serde_json::Value::Null};
-            (item.identity().persistent_key(),placement)
-        }).collect::<std::collections::BTreeMap<_,_>>()})
+fn summary(workspace: &Workspace, ids: &HashMap<String, String>) -> serde_json::Value {
+    // Only publish items with a wire token. Shell identity keys stay local.
+    let placements = workspace.desktop_items().iter().filter_map(|item| {
+        let token = ids.get(&item.identity().persistent_key())?;
+        let placement = match item.placement() {
+            DesktopPlacement::Pane { pane_id, position } => json!({
+                "pane_id": pane_id.get().to_string(), "column": position.column, "row": position.row,
+                "position_dip": item.pane_position().map(|p| json!({"x": p.x, "y": p.y})),
+            }),
+            _ => serde_json::Value::Null,
+        };
+        Some((token.clone(), placement))
+    }).collect::<serde_json::Map<_, _>>();
+    json!({
+        "tabs": tab_values(workspace),
+        "panes": workspace.panels().iter().map(pane_fields).collect::<Vec<_>>(),
+        "placements": placements,
+    })
 }
 fn prepare(
     workspace: &Workspace,
@@ -590,18 +602,6 @@ fn prepare(
         }
     }
     refs.retain(|_, raw| id(raw).is_ok_and(|id| next.panel(id).is_some()));
-    let mut before = summary(workspace);
-    let mut after = summary(&next);
-    // Never expose internal Shell identity encoding in the wire diff.
-    for value in [&mut before, &mut after] {
-        let map = value["placements"].as_object_mut().unwrap();
-        let old = std::mem::take(map);
-        for (key, value) in old {
-            if let Some(token) = ids.get(&key) {
-                map.insert(token.clone(), value);
-            }
-        }
-    }
     if next.tab_groups() != workspace.tab_groups() {
         let saved = saved_positions()?;
         for group in next.tab_groups() {
@@ -610,7 +610,7 @@ fn prepare(
             for id in &group.members {geometry.insert(*id,physical);}
         }
     }
-    let mut diff = json!({"before":before,"after":after});
+    let mut diff = json!({"before": summary(workspace, ids), "after": summary(&next, ids)});
     folders.retain(|id,_| next.panel(*id).is_some());
     let folders_after: serde_json::Map<_,_> = folders.iter().map(|(id,p)|(id.get().to_string(),super::folders::preferences(p))).collect();
     let folders_changed = folders_before != folders_after;

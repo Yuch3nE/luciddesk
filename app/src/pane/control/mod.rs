@@ -210,15 +210,11 @@ impl Snapshot {
                 json!({"items": self.item_values(&state.workspace, pane, request.unassigned),
                     "inventory_source": "current_app_snapshot"})
             }
-            "workspace.get" => {
-                let tabs: Vec<_> = state.workspace.tab_groups().iter().map(|group| json!({
-                    "active": group.active.get().to_string(),
-                    "members": group.members.iter().map(|id| id.get().to_string()).collect::<Vec<_>>(),
-                })).collect();
-                json!({"panes": pane_values(state, &monitors),
-                    "items": self.item_values(&state.workspace, None, false), "tabs": tabs,
-                    "inventory_source": "current_app_snapshot"})
-            }
+            "workspace.get" => json!({
+                "panes": pane_values(state, &monitors), "tabs": tab_values(&state.workspace),
+                "items": self.item_values(&state.workspace, None, false),
+                "inventory_source": "current_app_snapshot",
+            }),
             _ => return fail("INVALID_REQUEST", "unsupported command"),
         };
         Response::success(&request.request_id, context, data)
@@ -276,6 +272,25 @@ fn panel_by_wire_id<'a>(workspace: &'a Workspace, id: &str) -> Option<&'a Panel>
     workspace.panel(PanelId::new(number))
 }
 
+fn tab_values(workspace: &Workspace) -> Vec<serde_json::Value> {
+    workspace.tab_groups().iter().map(|group| json!({
+        "active": group.active.get().to_string(),
+        "members": group.members.iter().map(|id| id.get().to_string()).collect::<Vec<_>>(),
+    })).collect()
+}
+
+// Plan previews contain only persisted fields, never live window state.
+fn pane_fields(panel: &Panel) -> serde_json::Value {
+    json!({
+        "id": panel.id().get().to_string(), "title": panel.title(), "folder_path": panel.folder(),
+        "locked": panel.locked(), "auto_hide": panel.auto_hide(),
+        "manual_collapsed": panel.collapsed(), "always_on_top": panel.always_on_top(),
+        "list_view": panel.list_view(), "icon_only": panel.icon_display().icon_only,
+        "icon_size": panel.icon_display().size.name(),
+        "auto_compact": !panel.fixed_grid(), "align_icons_to_grid": !panel.free_layout(),
+    })
+}
+
 fn pane_values(state: &PaneApp, monitors: &[luciddesk_window::MonitorDescriptor]) -> Vec<serde_json::Value> {
     state.workspace.panels().iter()
         .map(|panel| pane_value(state, panel, monitors))
@@ -298,18 +313,14 @@ fn pane_value(state: &PaneApp, panel: &Panel, monitors: &[luciddesk_window::Moni
     } else {
         "desktop"
     };
-    json!({
-        "id": id.get().to_string(), "title": panel.title(), "kind": kind,
-        "content_layout": content_layout::live_query(state, id, true),
-        "geometry": geometry::query(state, panel, monitors),
-        "window_bounds_px": geometry::window_bounds(state, id), "folder_path": panel.folder(),
-        "locked": panel.locked(), "auto_hide": panel.auto_hide(),
-        "manual_collapsed": panel.collapsed(), "effective_collapsed": effective,
-        "list_view": panel.list_view(), "icon_only": panel.icon_display().icon_only,
-        "icon_size": panel.icon_display().size.name(), "fixed_icon_positions": panel.fixed_grid(),
-        "auto_compact": !panel.fixed_grid(), "align_icons_to_grid": !panel.free_layout(),
-        "always_on_top": panel.always_on_top(),
-    })
+    let mut value = pane_fields(panel);
+    value["kind"] = json!(kind);
+    value["content_layout"] = content_layout::live_query(state, id, true);
+    value["geometry"] = geometry::query(state, panel, monitors);
+    value["window_bounds_px"] = geometry::window_bounds(state, id);
+    value["effective_collapsed"] = json!(effective);
+    value["fixed_icon_positions"] = json!(panel.fixed_grid());
+    value
 }
 
 pub(super) fn start(state: &Rc<RefCell<PaneApp>>) -> Result<windows_window::Window, String> {
