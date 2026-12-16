@@ -99,18 +99,20 @@ pub(super) fn folder_keys(s: &PaneApp) -> std::collections::HashSet<String> {
 
 /// Desired Explorer-hidden names, independent of image loading and submitted IPC.
 pub(super) fn desired_membership(s: &PaneApp) -> Vec<String> {
-    let mut names: Vec<_> = s
-        .workspace
-        .desktop_items()
-        .iter()
+    pane_names(s, |_| true)
+}
+
+/// Explorer may hide an item only once the pane can draw its image.
+fn hidden_names(s: &PaneApp) -> Vec<String> {
+    pane_names(s, |identity| s.images.contains_key(&identity.persistent_key()))
+}
+
+fn pane_names(s: &PaneApp, include: impl Fn(&ShellIdentity) -> bool) -> Vec<String> {
+    let mut names: Vec<_> = s.workspace.desktop_items().iter()
         .filter(|item| matches!(item.placement(), DesktopPlacement::Pane { .. }))
-        .filter(|item| !rename_transaction::awaiting_identity(s, item.identity()))
-        .map(|item| {
-            item.identity()
-                .activation_name()
-                .to_string_lossy()
-                .into_owned()
-        })
+        .map(|item| item.identity())
+        .filter(|id| include(id) && !rename_transaction::awaiting_identity(s, id))
+        .map(|id| id.activation_name().to_string_lossy().into_owned())
         .collect();
     names.sort();
     names.dedup();
@@ -883,30 +885,6 @@ fn persist_workspace(s: &mut PaneApp) -> Result<bool, String> {
         },
     )
 }
-/// Hide a managed item only after its Pane image is available. Both normal
-/// synchronization and committed renames must publish the same complete set.
-fn hidden_names(s: &PaneApp) -> Vec<String> {
-    let mut names: Vec<_> = s
-        .workspace
-        .desktop_items()
-        .iter()
-        .filter(|item| {
-            matches!(item.placement(), DesktopPlacement::Pane { .. })
-                && s.images.contains_key(&item.identity().persistent_key())
-                && !rename_transaction::awaiting_identity(s, item.identity())
-        })
-        .map(|item| {
-            item.identity()
-                .activation_name()
-                .to_string_lossy()
-                .into_owned()
-        })
-        .collect();
-    names.sort();
-    names.dedup();
-    names
-}
-
 // An IPC error does not cancel a request already accepted by Explorer.
 // Invalidate before sending so even a rollback to the previous (possibly empty)
 // set must be published again after a timeout or partial native update.
@@ -1617,6 +1595,7 @@ mod tests {
         let mut s = crate::pane::tests::test_state();
         s.images.clear();
         assert!(hidden_names(&s).is_empty());
+        let desired = desired_membership(&s);
         let identities: Vec<_> = s
             .workspace
             .desktop_items()
@@ -1625,6 +1604,7 @@ mod tests {
             .map(|item| item.identity().clone())
             .collect();
         assert!(identities.len() > 1);
+        assert_eq!(desired.len(), identities.len());
         let image = Arc::new(assets::Pixels {
             width: 1,
             height: 1,
@@ -1645,6 +1625,7 @@ mod tests {
             s.images.insert(identity.persistent_key(), image.clone());
         }
         assert_eq!(hidden_names(&s).len(), identities.len());
+        assert_eq!(hidden_names(&s), desired);
         s.workspace
             .desktop_item_mut(&identities[0])
             .unwrap()
