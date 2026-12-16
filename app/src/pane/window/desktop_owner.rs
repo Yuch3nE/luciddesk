@@ -84,9 +84,13 @@ fn relevant(event: u32, hwnd: HWND, object: i32, child: i32) -> bool {
             .any(|&pane| unsafe { !GetPropW(pane as HWND, RETURN_TO_HOST).is_null() })) {
         return true;
     }
+    has_class(hwnd, &["Progman", "WorkerW", "SHELLDLL_DefView"])
+}
+
+fn has_class(hwnd: HWND, names: &[&str]) -> bool {
     let mut class = [0u16; 128];
     let len = unsafe { GetClassNameW(hwnd, class.as_mut_ptr(), class.len() as i32) }.max(0) as usize;
-    ["Progman", "WorkerW", "SHELLDLL_DefView"].into_iter().any(|name| {
+    names.iter().any(|name| {
         class[..len].iter().copied().eq(name.encode_utf16())
     })
 }
@@ -354,7 +358,7 @@ fn synchronize_with_foreground(view: HWND, foreground: HWND) {
             // Win10 follows the host itself when Show Desktop ends.
             let previous = unsafe { GetWindow(owner, GW_HWNDPREV) };
             if !previous.is_null() && previous != hwnd {
-                place_after(hwnd, owner, previous);
+                place_after(hwnd, owner, desktop_anchor(previous));
             }
         } else if !revealed && is_desktop_layer(hwnd) && (!desktop_is_exposed || (changed && owned_by_shell))
             && let Some(app) = boundary.filter(|&app| rank < app)
@@ -542,15 +546,20 @@ fn desktop_boundary(order: &WindowOrder, end: usize, panes: &[usize]) -> Option<
     // Don't let independent monitor processes push each other down.
     (first + 1..end).rev().find(|&i| {
         let hwnd = order.windows[i];
-        !managed_pane(hwnd) && application_boundary(hwnd) && !native_topmost(hwnd)
+        // Closing a capture overlay can briefly put the taskbar immediately
+        // above the desktop before Explorer restores it to the topmost band.
+        !managed_pane(hwnd) && !native_topmost(hwnd) && application_boundary(hwnd)
+            && !has_class(hwnd, &["Shell_TrayWnd", "Shell_SecondaryTrayWnd"])
     })
 }
 
 // Temporarily suspend the pane's activation constraints for a deliberate move.
 fn place_after(hwnd: HWND, host: HWND, after: HWND) -> bool {
     unsafe {
-        // The predecessor can enter the topmost band after the snapshot.
-        let after = if after == HWND_NOTOPMOST { after } else { desktop_anchor(after) };
+        // A stale application boundary must never turn a demotion into HWND_TOP.
+        if after != HWND_NOTOPMOST && !after.is_null() && native_topmost(after) {
+            return false;
+        }
         let desktop = RemovePropW(hwnd, DESKTOP_LAYER);
         let moved = SetWindowPos(hwnd, after, 0, 0, 0, 0, REORDER_WITHOUT_ACTIVATION);
         let error = if moved == 0 { windows_sys::Win32::Foundation::GetLastError() } else { 0 };
@@ -646,7 +655,7 @@ fn repair_in_order(hwnd: HWND, owner: HWND, order: &WindowOrder, showing_desktop
             return;
         }
         let previous = GetWindow(owner, GW_HWNDPREV);
-        if place_after(hwnd, owner, previous) && showing_desktop {
+        if place_after(hwnd, owner, desktop_anchor(previous)) && showing_desktop {
             SetPropW(hwnd, RETURN_TO_HOST, 1usize as _);
         }
     }
@@ -957,18 +966,21 @@ mod tests {
     }
 
     #[test]
-    fn desktop_placement_does_not_follow_a_topmost_anchor_into_the_topmost_band() {
+    fn stale_topmost_boundary_cannot_raise_a_pane_above_normal_apps() {
         let desktop = fixture();
         let pane = fixture();
         let anchor = fixture();
-        let pinned = fixture();
+        let app = fixture();
         let hwnd = pane.hwnd().cast();
         unsafe {
-            position(pinned.hwnd().cast(), HWND_TOPMOST);
+            position(app.hwnd().cast(), HWND_TOP);
+            position(hwnd, app.hwnd().cast());
+            position(anchor.hwnd().cast(), hwnd);
+            position(desktop.hwnd().cast(), anchor.hwnd().cast());
             position(anchor.hwnd().cast(), HWND_TOPMOST);
             SetPropW(hwnd, DESKTOP_LAYER, 1usize as _);
-            assert!(place_after(hwnd, desktop.hwnd().cast(), anchor.hwnd().cast()));
-            assert!(layer_matches(hwnd, false) && above(pinned.hwnd().cast(), hwnd));
+            assert!(!place_after(hwnd, desktop.hwnd().cast(), anchor.hwnd().cast()));
+            assert!(layer_matches(hwnd, false) && above(app.hwnd().cast(), hwnd));
         }
     }
 
