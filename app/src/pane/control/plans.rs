@@ -1576,6 +1576,31 @@ mod tests {
     }
 
     #[test]
+    fn layer_failure_reports_failed_presentation_without_undoing_the_commit() {
+        let _sta = crate::pane::test_support::apartment();
+        let state = Rc::new(RefCell::new(super::super::super::tests::test_state()));
+        let id = PanelId::new(1);
+        create_view(&state, id).unwrap();
+        let mut snapshot = Snapshot::new();
+        let p = preview(&mut snapshot, &mut state.borrow_mut(),
+            json!([{"op":"pane.update","pane_id":"1","always_on_top":true}]));
+        let request = apply(&p);
+        let mut response = snapshot.respond(&mut state.borrow_mut(), &request);
+        let result = present_layer(&state, id, |hwnd, pinned| {
+            assert_eq!(state.borrow_mut().views[0].window.hwnd().cast(), hwnd);
+            assert!(pinned);
+            false
+        });
+        snapshot.plans.presentation_result(&mut response, result);
+        let data = response.data.unwrap();
+        assert_eq!(data["commit_status"], "committed");
+        assert_eq!(data["presentation_status"], "failed");
+        assert!(data["presentation_error"].as_str().unwrap().contains("pane 1"));
+        assert!(state.borrow().store.load_workspace().unwrap().panel(id).unwrap().always_on_top());
+        assert_eq!(snapshot.respond(&mut state.borrow_mut(), &request).data.unwrap()["presentation_status"], "failed");
+    }
+
+    #[test]
     fn workspace_presentation_reports_explorer_failure_for_membership_receipts() {
         let _sta = crate::pane::test_support::apartment();
         let state = Rc::new(RefCell::new(super::super::super::tests::test_state()));

@@ -951,6 +951,7 @@ fn present(state: &Rc<RefCell<PaneApp>>, before: &Workspace) -> Result<(), Strin
     for id in folder_ids {
         if let Err(error)=folder::apply_saved_preferences(&mut s,id) {errors.push(error);}
     }
+    let mut layers = Vec::new();
     for view in &s.views {
         if let Some(panel) = s.workspace.panel(view.id) {
             {
@@ -966,14 +967,12 @@ fn present(state: &Rc<RefCell<PaneApp>>, before: &Workspace) -> Result<(), Strin
                     unsafe { PostMessageW(view.window.hwnd().cast(), window::SYNC_POINTER, 0, 0); }
                 }
             }
-            if let Some(change) = before.panel(view.id).and_then(|old| events::FoldChange::between(old, panel)) {
+            let old = before.panel(view.id);
+            if let Some(change) = old.and_then(|old| events::FoldChange::between(old, panel)) {
                 events::sync_fold(&s, view.id, change);
             }
-            if before
-                .panel(view.id)
-                .is_none_or(|old| old.always_on_top() != panel.always_on_top())
-            {
-                window::set_layer(view.window.hwnd().cast(), panel.always_on_top());
+            if old.is_none_or(|old| old.always_on_top() != panel.always_on_top()) {
+                layers.push(view.id);
             }
             unsafe {
                 windows_sys::Win32::Graphics::Gdi::InvalidateRect(
@@ -986,5 +985,26 @@ fn present(state: &Rc<RefCell<PaneApp>>, before: &Workspace) -> Result<(), Strin
     }
     refresh_views(&mut s);
     s.wake.notify();
+    drop(s);
+    // SetWindowPos can dispatch callbacks. Resolve each HWND immediately before use.
+    for id in layers {
+        if let Err(error) = present_layer(state, id, window::set_layer) { errors.push(error); }
+    }
     if errors.is_empty() { Ok(()) } else { Err(errors.join("; ")) }
+}
+
+fn present_layer(
+    state: &Rc<RefCell<PaneApp>>,
+    id: PanelId,
+    set: impl FnOnce(windows_sys::Win32::Foundation::HWND, bool) -> bool,
+) -> Result<(), String> {
+    let failed = || format!("pane {}: {}", id.get(), crate::i18n::text("ui-panel-layer-failed"));
+    let (hwnd, pinned) = {
+        let s = state.borrow();
+        let active = s.workspace.tab_group(id).map_or(id, |group| group.active);
+        let view = s.views.iter().find(|v| v.id == active).ok_or_else(failed)?;
+        let panel = s.workspace.panel(active).ok_or_else(failed)?;
+        (view.window.hwnd().cast(), panel.always_on_top())
+    };
+    set(hwnd, pinned).then_some(()).ok_or_else(failed)
 }
