@@ -39,7 +39,6 @@ struct Variant {
     resolution: i32,
     used: u64,
     cold_since: Option<Instant>,
-    bytes: usize,
 }
 
 #[derive(Default)]
@@ -55,6 +54,10 @@ struct Stats {
 }
 
 impl Entry {
+    fn directory(&self) -> Option<&Path> {
+        self.identity.file_system_path().and_then(Path::parent)
+    }
+
     fn matches(&self, item: &Item) -> bool {
         // Unknown timestamps cannot prove that a file still has the same content.
         item.details.modified_time.is_some()
@@ -97,31 +100,29 @@ impl Cache {
         directories: &HashSet<&Path>,
         visible: &HashSet<(&ShellIdentity, i32)>,
     ) {
+        let removed = if pressure { &mut self.stats.pressure } else { &mut self.stats.expired };
         self.entries.retain(|_, entry| {
-            let current = entry.identity.file_system_path().and_then(Path::parent)
-                .is_some_and(|path| directories.contains(path));
             let in_use = |v: &Variant| visible.contains(&(&entry.identity, v.resolution));
-            // Keep one warm size in a current directory, even while collapsed.
-            // Multiple panels at different DPIs can also be using several sizes at once.
-            let warm = if current && !pressure && !entry.variants.iter().any(in_use) {
+            // Keep the newest size if no panel is using this file. A single
+            // size in a current directory needs no visibility lookup.
+            let warm = if !pressure
+                && entry.directory().is_some_and(|path| directories.contains(path))
+                && (entry.variants.len() == 1 || !entry.variants.iter().any(in_use))
+            {
                 entry.variants.iter().map(|v| v.used).max()
             } else {
                 None
             };
             entry.variants.retain_mut(|variant| {
-                if in_use(variant) || warm == Some(variant.used) {
+                if warm == Some(variant.used) || in_use(variant) {
                     variant.cold_since = None;
                     return true;
                 }
                 if !pressure && now.duration_since(*variant.cold_since.get_or_insert(now)) < COLD_AFTER {
                     return true;
                 }
-                if pressure {
-                    self.stats.pressure += 1;
-                } else {
-                    self.stats.expired += 1;
-                }
-                self.bytes -= variant.bytes;
+                *removed += 1;
+                self.bytes -= variant.image.data.capacity();
                 self.order.remove(&variant.used);
                 false
             });
@@ -132,11 +133,8 @@ impl Cache {
 
     fn clear(&mut self) {
         self.stats.released += self.order.len() as u64;
-        self.entries = HashMap::new();
-        self.order.clear();
-        self.bytes = 0;
-        self.clock = 0;
-        self.next_check = None;
+        let stats = std::mem::take(&mut self.stats);
+        *self = Self { stats, limit: self.limit, ..Self::default() };
     }
 
     fn report(&self) -> String {
@@ -146,11 +144,12 @@ impl Cache {
         let mut unique_bytes = 0;
         let mut cold_bytes = 0;
         for variant in self.entries.values().flat_map(|entry| &entry.variants) {
+            let bytes = variant.image.data.capacity();
             if unique.insert(Arc::as_ptr(&variant.image)) {
-                unique_bytes += variant.bytes;
+                unique_bytes += bytes;
             }
             if variant.cold_since.is_some() {
-                cold_bytes += variant.bytes;
+                cold_bytes += bytes;
             }
         }
         let stats = &self.stats;
@@ -162,58 +161,49 @@ impl Cache {
         )
     }
 
-    pub(super) fn touch(&mut self, keys: &[String], resolution: i32) {
-        for key in keys {
-            if let Some(entry) = self.entries.get_mut(key)
-                .and_then(|entry| entry.variants.iter_mut().find(|variant| variant.resolution == resolution))
-            {
-                self.order.remove(&entry.used);
-                self.clock += 1;
-                entry.used = self.clock;
-                entry.cold_since = None;
-                self.order.insert(entry.used, (key.clone(), resolution));
-            }
-        }
+    pub(super) fn touch(&mut self, key: String, resolution: i32) -> Option<&Arc<assets::Pixels>> {
+        let entry = self.entries.get_mut(&key)?;
+        let variant = entry.variants.iter_mut().find(|v| v.resolution == resolution)?;
+        self.order.remove(&variant.used);
+        self.clock += 1;
+        variant.used = self.clock;
+        variant.cold_since = None;
+        self.order.insert(variant.used, (key, resolution));
+        Some(&variant.image)
     }
 
-    fn remove(&mut self, key: &str, resolution: i32) {
-        let Some(entry) = self.entries.get_mut(key) else { return; };
-        if let Some(index) = entry.variants.iter().position(|variant| variant.resolution == resolution) {
-            let variant = entry.variants.swap_remove(index);
-            self.bytes -= variant.bytes;
-            self.order.remove(&variant.used);
-            if entry.variants.is_empty() {
-                self.entries.remove(key);
-            }
-        }
+    // The caller either removes this timestamp or already popped it from the LRU.
+    fn remove_variant(&mut self, key: &str, resolution: i32) -> Option<u64> {
+        let entry = self.entries.get_mut(key)?;
+        let index = entry.variants.iter().position(|v| v.resolution == resolution)?;
+        let variant = entry.variants.swap_remove(index);
+        self.bytes -= variant.image.data.capacity();
+        if entry.variants.is_empty() { self.entries.remove(key); }
+        Some(variant.used)
     }
 
     fn remove_path(&mut self, key: &str) {
         if let Some(entry) = self.entries.remove(key) {
             self.stats.invalidated += entry.variants.len() as u64;
             for variant in entry.variants {
-                self.bytes -= variant.bytes;
+                self.bytes -= variant.image.data.capacity();
                 self.order.remove(&variant.used);
             }
         }
     }
 
+    fn validate(&mut self, key: &str, item: &Item) -> bool {
+        let Some(entry) = self.entries.get(key) else { return false; };
+        if entry.matches(item) { return true; }
+        self.remove_path(key);
+        false
+    }
+
     pub(super) fn restore(&mut self, item: &mut Item, resolution: i32) -> bool {
         let key = item.identity.persistent_key();
-        let Some(entry) = self.entries.get_mut(&key) else { return false; };
-        if !entry.matches(item) {
-            self.remove_path(&key);
-            return false;
-        }
-        let Some(variant) = entry.variants.iter_mut().find(|variant| variant.resolution == resolution) else {
-            return false;
-        };
-        self.order.remove(&variant.used);
-        self.clock += 1;
-        variant.used = self.clock;
-        variant.cold_since = None;
-        self.order.insert(variant.used, (key, resolution));
-        item.image = Some(Arc::clone(&variant.image));
+        if !self.validate(&key, item) { return false; }
+        let Some(image) = self.touch(key, resolution) else { return false; };
+        item.image = Some(Arc::clone(image));
         self.stats.hits += 1;
         true
     }
@@ -224,20 +214,16 @@ impl Cache {
         }
         let Some(image) = &item.image else { return; };
         let key = item.identity.persistent_key();
-        if self.entries.get(&key).is_some_and(|entry| !entry.matches(item)) {
-            self.remove_path(&key);
-        } else {
-            self.remove(&key, resolution);
+        if self.validate(&key, item) && let Some(used) = self.remove_variant(&key, resolution) {
+            self.order.remove(&used);
         }
         let bytes = image.data.capacity();
         if bytes > self.limit {
             return;
         }
         while self.bytes + bytes > self.limit || self.order.len() >= MAX_ENTRIES {
-            let Some((_, (key, size))) = self.order.first_key_value() else {
-                break;
-            };
-            self.remove(&key.clone(), *size);
+            let Some((_, (key, size))) = self.order.pop_first() else { break; };
+            self.remove_variant(&key, size);
             self.stats.evicted += 1;
         }
         self.clock += 1;
@@ -259,22 +245,13 @@ impl Cache {
             resolution,
             used: self.clock,
             cold_since: None,
-            bytes,
         });
     }
 
     pub(super) fn retain_folder(&mut self, root: &Path, live: &HashMap<String, &Item>) {
-        let removed: Vec<_> = self
-            .entries
-            .iter()
-            .filter(|(key, entry)| {
-                entry
-                    .identity
-                    .file_system_path()
-                    .and_then(Path::parent)
-                    == Some(root)
-                    && !live.get(*key).is_some_and(|item| entry.matches(item))
-            })
+        let removed: Vec<_> = self.entries.iter()
+            .filter(|(key, entry)| entry.directory() == Some(root)
+                && !live.get(*key).is_some_and(|item| entry.matches(item)))
             .map(|(key, _)| key.clone())
             .collect();
         for key in removed {
@@ -362,9 +339,7 @@ fn load_jobs(
                     };
                     if !restored {
                         load(&mut item);
-                        if let Some(image) = item.image.take() {
-                            item.image = Some(super::super::image_pool::intern(image));
-                        }
+                        item.image = item.image.map(super::super::image_pool::intern);
                         let mut cache = cache.lock().unwrap();
                         // Serialize the cancellation check with last-panel cleanup.
                         if !current() { break; }
@@ -455,12 +430,15 @@ mod tests {
         let dirs = HashSet::from([Path::new(r"C:\test")]);
         let visible = HashSet::from([(&photo.identity, 64), (&photo.identity, 128)]);
         let now = Instant::now();
-        cache.trim(now, false, &dirs, &visible);
+        // Return to the directory while its single-size photo is still collapsed.
+        cache.trim(now, false, &HashSet::new(), &visible);
+        assert!(cache.report().contains("cold_bytes=24"));
         cache.trim(now + COLD_AFTER - Duration::from_millis(1), false, &dirs, &visible);
         assert_eq!(cache.order.len(), 5);
         assert!(cache.report().contains("cold_bytes=16"));
         cache.trim(now + COLD_AFTER, false, &dirs, &visible);
         assert_eq!((cache.bytes, cache.order.len(), cache.stats.expired), (24, 3, 2));
+        assert!(cache.report().contains("cold_bytes=0"));
         assert!(cache.restore(&mut item("collapsed.jpg"), 64));
         assert!(cache.restore(&mut item("visible.jpg"), 64));
         assert!(cache.restore(&mut item("visible.jpg"), 128));
@@ -660,7 +638,7 @@ mod tests {
             load(&mut value);
             cache.insert(&value, 128);
         }
-        cache.touch(&[item("a").identity.persistent_key()], 128);
+        cache.touch(item("a").identity.persistent_key(), 128);
         let mut value = item("c");
         load(&mut value);
         cache.insert(&value, 128);

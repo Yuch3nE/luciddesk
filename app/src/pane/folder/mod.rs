@@ -167,7 +167,10 @@ impl Source {
             }
         }
         if let Some((size, _)) = &viewport && !used.is_empty() {
-            self.cache.lock().unwrap().touch(&used, *size);
+            let mut cache = self.cache.lock().unwrap();
+            for key in used {
+                cache.touch(key, *size);
+            }
         }
         self.request.replace_images(viewport.as_ref().map_or(0, |(size, _)| *size), jobs);
         self.viewport = viewport;
