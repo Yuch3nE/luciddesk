@@ -12,6 +12,10 @@ def gh(*args):
     return subprocess.check_output(["gh", *args], text=True)
 
 
+def standard_zip_pattern(version):
+    return rf"LucidDesk-{re.escape(version)}-(?:windows-x64-standard|[0-9a-f]{{7,40}}-windows-x64-[0-9-]+)\.zip"
+
+
 def verify_packages(root, tag, sha):
     version = tag.removeprefix("v")
     files = sorted(path for path in root.rglob("*") if path.is_file())
@@ -19,7 +23,7 @@ def verify_packages(root, tag, sha):
     # CI contains two ZIPs and EXE; optionally accept builds that also include MSI.
     assert len(archives) in (3, 4) and len(files) == 2 * len(archives), "Expected packages and matching checksums"
     expected_names = [
-        rf"LucidDesk-{re.escape(version)}-[0-9a-f]{{7,40}}-windows-x64-[0-9-]+\.zip",
+        standard_zip_pattern(version),
         rf"LucidDesk-{re.escape(version)}-windows-x64-portable\.zip",
         rf"LucidDesk-{re.escape(version)}-windows-x64-setup\.exe",
     ]
@@ -82,7 +86,7 @@ def main():
     body = re.sub(r"\n*<!-- refreshed-build -->.*?<!-- /refreshed-build -->", "", release["body"] or "", flags=re.S)
     Path("release-notes.md").write_text(body.rstrip() + "\n\n" + note + "\n", encoding="utf-8")
     gh("release", "edit", tag, "--notes-file", "release-notes.md")
-    old_pattern = rf"LucidDesk-{re.escape(tag.removeprefix('v'))}-[0-9a-f]{{7,40}}-windows-x64-[0-9-]+\.zip(?:\.sha256)?"
+    old_pattern = standard_zip_pattern(tag.removeprefix("v")) + r"(?:\.sha256)?"
     for asset in release["assets"]:
         if asset["name"] not in {path.name for path in files} and re.fullmatch(old_pattern, asset["name"]):
             gh("release", "delete-asset", tag, asset["name"], "--yes")

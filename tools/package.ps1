@@ -95,10 +95,10 @@ try {
     $packageModes = if ($All) { @($false, $true) } else { @([bool]$Portable) }
     foreach ($isPortable in $packageModes) {
         $stamp = Get-Date -Format 'yyyyMMdd-HHmmss-fff'
-        $name = "LucidDesk-$version-$revisionLabel-windows-x64-$stamp"
-        if ($isPortable) { $name = "LucidDesk-$version-windows-x64-portable" }
+        $edition = if ($isPortable) { 'portable' } else { 'standard' }
+        $name = "LucidDesk-$version-windows-x64-$edition"
         if ($RenderDiagnostics) { $name += '-render-test' }
-        $outRoot = Join-Path $repoRoot $(if ($isPortable) { "target\portable\$stamp" } else { 'target\packages' })
+        $outRoot = Join-Path $repoRoot $(if ($isPortable) { "target\portable\$stamp" } else { "target\packages\$version-$revisionLabel-$stamp" })
         $stage = Join-Path $outRoot $name
         New-Item -ItemType Directory -Path $stage | Out-Null
         foreach ($file in $binaryFiles) {

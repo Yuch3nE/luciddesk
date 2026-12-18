@@ -27,6 +27,17 @@ const fixture = () => ({tag_name:'v0.23.0', draft:false, prerelease:false, publi
   assets:['LucidDesk-0.23.0-windows-x64-setup.exe','LucidDesk-0.23.0-windows-x64-portable.zip','LucidDesk-0.23.0-3f8928e-windows-x64-20261024-010000.zip']
     .flatMap(name => [name, name+'.sha256']).map(name => ({name, size:123, state:'uploaded'}))});
 test('accept complete latest stable release', () => assert.equal(validateRelease(repo, fixture(), 'v0.23.0').version, 'v0.23.0'));
+test('accept a standard ZIP with its checksum and reject ambiguous ZIPs', () => {
+  const release = fixture();
+  const legacy = release.assets.splice(-2);
+  const standard = 'LucidDesk-0.23.0-windows-x64-standard.zip';
+  release.assets.push({...legacy[0], name:standard});
+  assert.throws(() => validateRelease(repo, release), /checksum/);
+  release.assets.push({...legacy[1], name:standard+'.sha256'});
+  assert.equal(validateRelease(repo, release).version, release.tag_name);
+  release.assets.push(...legacy);
+  assert.throws(() => validateRelease(repo, release), /one ordinary ZIP/);
+});
 test('reject old deployment and malformed tags', () => {
   assert.throws(() => validateRelease(repo, fixture(), 'v0.22.2'));
   assert.throws(() => validateRelease(repo, {...fixture(), tag_name:'main'}));

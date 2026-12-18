@@ -9,7 +9,8 @@ export function validateRelease(repo, release, requested = '') {
   const assets = release.assets ?? [];
   const names = new Set(assets.filter(a => a.state === 'uploaded' && a.size > 0).map(a => a.name));
   const required = [`LucidDesk-${version}-windows-x64-setup.exe`, `LucidDesk-${version}-windows-x64-portable.zip`];
-  const ordinary = [...names].filter(n => new RegExp(`^LucidDesk-${version.replaceAll('.', '\\.')}-[0-9a-f]{7,40}-windows-x64-[0-9-]+\\.zip$`).test(n));
+  const legacy = new RegExp(`^LucidDesk-${version.replaceAll('.', '\\.')}-[0-9a-f]{7,40}-windows-x64-[0-9-]+\\.zip$`);
+  const ordinary = [...names].filter(n => n === `LucidDesk-${version}-windows-x64-standard.zip` || legacy.test(n));
   if (ordinary.length !== 1) throw new Error('Expected one ordinary ZIP');
   for (const name of [...required, ...ordinary]) {
     if (!names.has(name) || !names.has(`${name}.sha256`)) throw new Error(`Missing release asset or checksum: ${name}`);

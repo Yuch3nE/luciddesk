@@ -39,8 +39,8 @@ LucidDesk 是一款免费、开源的原生 Windows 桌面整理工具。你可�
 | 发布包 | 适合场景 | 配置保存位置 |
 | --- | --- | --- |
 | 安装版（`*-setup.exe`） | 提供安装向导、桌面与开始菜单快捷方式及卸载入口 | `%LOCALAPPDATA%\LucidDesk` |
-| 普通 ZIP（名称不含 `portable`） | 免安装解压即用，程序与配置分开存放 | `%LOCALAPPDATA%\LucidDesk` |
-| 便携 ZIP（名称含 `portable`） | 配置随程序目录携带，方便拷走或整包迁移 | 程序目录中的 `data` |
+| 普通 ZIP（`*-standard.zip`） | 免安装解压即用，程序与配置分开存放 | `%LOCALAPPDATA%\LucidDesk` |
+| 便携 ZIP（`*-portable.zip`） | 配置随程序目录携带，方便拷走或整包迁移 | 程序目录中的 `data` |
 
 1. 运行安装程序，或将 ZIP 压缩包完整解压到独立文件夹后启动 `luciddesk.exe`（不要直接在压缩包内运行，也不要只复制单个文件）。
 2. 右键任务栏右下角的 LucidDesk 托盘图标，选择 **新建面板**，再把桌面图标拖入面板即可开始收纳。

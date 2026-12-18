@@ -197,8 +197,8 @@ jobs:
           compression-level: 0
           retention-days: 14
           path: |
-            target/packages/*.zip
-            target/packages/*.sha256
+            target/packages/**/*-standard.zip
+            target/packages/**/*-standard.zip.sha256
             target/portable/**/*.zip
             target/portable/**/*.sha256
             target/installers/**/*-setup.exe

@@ -39,8 +39,8 @@ LucidDesk is a free, open-source, native desktop organizer for Windows. Group de
 | Package | Best for | Settings location |
 | --- | --- | --- |
 | Installer (`*-setup.exe`) | Guided setup with desktop and Start menu shortcuts plus an uninstall entry | `%LOCALAPPDATA%\LucidDesk` |
-| Standard ZIP (without `portable` in its name) | No installation, keeping settings separate from program files | `%LOCALAPPDATA%\LucidDesk` |
-| Portable ZIP (`portable` in its name) | Carrying settings inside the app folder for easy portability | The `data` folder beside the app |
+| Standard ZIP (`*-standard.zip`) | No installation, keeping settings separate from program files | `%LOCALAPPDATA%\LucidDesk` |
+| Portable ZIP (`*-portable.zip`) | Carrying settings inside the app folder for easy portability | The `data` folder beside the app |
 
 1. Run the installer—or extract all files from a ZIP archive into a folder and launch `luciddesk.exe` (keep all bundled files together and do not run directly inside a ZIP archive).
 2. Right-click the LucidDesk icon in the Windows notification area, choose **New panel**, and drag desktop icons into it.
