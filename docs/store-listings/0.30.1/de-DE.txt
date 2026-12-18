@@ -1,0 +1,39 @@
+LucidDesk   /   Deutsch   /   de-DE
+
+【简短介绍 · Short description】
+
+Ordnen Sie Windows-Desktopsymbole in übersichtlichen Panels, öffnen Sie häufig genutzte Ordner direkt auf dem Desktop und sortieren Sie neue Symbole automatisch – ohne Dateien zu verschieben.
+
+【完整介绍 · Description】
+
+Verwandeln Sie einen vollen Windows-Desktop in einen aufgeräumten Arbeitsbereich. Ziehen Sie mit LucidDesk Ihre wichtigsten Programme in ein Panel und aktuelle Projektunterlagen in ein anderes. Fassen Sie zusammengehörige Panels als Tabs zusammen, um mit einem Klick zwischen Ihren Aufgaben zu wechseln.
+
+Ist Ihr Desktop bereits überfüllt? Legen Sie Sortierregeln nach Dateiendung, Stichwort im Dateinamen oder Symboltyp fest. Vor dem Ausführen von „Jetzt sortieren“ sehen Sie in der Vorschau genau, wo jedes Symbol landet. Die letzte Sortierung lässt sich jederzeit rückgängig machen, und neue Symbole werden auf Wunsch automatisch einsortiert.
+
+Desktoppanels organisieren lediglich die Anzeige Ihrer Symbole – Ihre Originaldateien bleiben unverändert an ihrem Speicherort. Für den direkten Zugriff auf lokale Verzeichnisse fügen Sie ein Ordnerpanel hinzu: Blättern Sie direkt auf dem Desktop durch Unterordner und sortieren Sie nach Änderungsdatum, um zuletzt bearbeitete Dokumente sofort wiederzufinden. Verschieben, Umbenennen oder Löschen in einem Ordnerpanel wirkt sich direkt auf die jeweiligen Dateien auf dem Datenträger aus.
+
+Passen Sie LucidDesk mit hellem oder dunklem Design, verschiedenen Fenstermaterialien, Schriftarten, abgerundeten Ecken sowie einer eigenen Ansicht je Panel an Ihren Stil an. Wenn Sie freie Sicht brauchen, klappen Sie Panels ein oder blenden auf Wunsch per Doppelklick auf eine freie Desktopfläche alle Symbole und Panels aus und wieder ein.
+
+Layout und Einstellungen werden lokal auf Ihrem PC gespeichert – ganz ohne Konto – und lassen sich automatisch oder manuell sichern und wiederherstellen. Optionale Erweiterungen sind standardmäßig deaktiviert und können in den Einstellungen aktiviert werden: Für die lokale Dateisuche muss Everything installiert sein und ausgeführt werden; für die Vorschau per Leertaste benötigen Sie QuickLook oder aktiviertes Peek in PowerToys.
+
+【产品功能 · Product features】
+
+Desktopsymbole per Drag & Drop nach Projekten oder Aufgaben in Panels ordnen
+Zusammengehörige Panels als Tabs bündeln oder jederzeit wieder einzeln lösen
+Neue Symbole automatisch nach Dateiendung, Stichwort oder Symboltyp einsortieren
+Sortierergebnis vorab in der Vorschau prüfen und den letzten Vorgang rückgängig machen
+Ordner und Unterordner über Ordnerpanels direkt auf dem Desktop durchsuchen
+Für jedes Panel einzeln zwischen Symbol-, Nur-Symbole- und Listenansicht wählen
+Helles oder dunkles Design, Schriftart, Eckenrundung und Fenstermaterial anpassen
+Auf Wunsch Symbole und Panels per Doppelklick auf eine freie Desktopfläche ein- und ausblenden
+Layout und Einstellungen automatisch oder manuell sichern und aus dem Verlauf wiederherstellen
+
+【搜索关键词 · Keywords】
+
+Desktop aufräumen
+Desktopsymbole gruppieren
+Ordner auf Desktop
+Verknüpfungen verwalten
+Symbole automatisch sortieren
+Desktop anpassen
+Desktopsymbole ausblenden

@@ -1,0 +1,170 @@
+{
+  "zh-CN": {
+    "short": "用分区面板整理 Windows 桌面图标，在桌面直接浏览常用文件夹。支持按规则自动归类新图标，只分组显示、不移动原文件。",
+    "description": "用 LucidDesk 把杂乱的 Windows 桌面整理成清晰顺手的工作区。将常用应用拖进「工具」面板，把进行中的文档放进「项目」面板，再把相关面板合并为标签页——切换任务时，轻点标签即可直达所需图标。\n\n桌面早已堆满文件？按文件扩展名、文件名关键词或图标类型定制分类规则，执行「一键整理」前可先预览归类结果，整理后也能随时撤销；开启自动分类后，此后新增的桌面图标会自动归入对应面板。\n\n桌面面板仅管理图标的显示分组，不会移动或改动磁盘上的原始文件。如需直接访问本地目录，可创建文件夹面板，在桌面逐层浏览子文件夹，并按修改时间快速找到近期编辑的文档。请注意，在文件夹面板中移动、重命名或删除文件会直接作用于磁盘上的真实文件。\n\n界面贴合 Windows 原生观感，支持明暗主题、多种窗口材质，以及字体、圆角与分面板视图自定义。需要专注时，可收起面板，或在设置中开启双击桌面空白处一键隐藏或恢复所有图标与面板。\n\n所有布局与设置均保存在本机，无需注册账号，并支持自动与手动备份恢复。如需更高效的本地检索与预览，可在设置中按需开启扩展联动（默认关闭）：本地文件搜索需另行安装并运行 Everything，按空格键预览文件需安装 QuickLook 或启用 PowerToys 中的 Peek。",
+    "features": [
+      "自由拖放桌面图标，按项目或用途分区收纳",
+      "将多个面板合并为标签页，或随时拆分为独立面板",
+      "按扩展名、关键词或图标类型自动归类新增图标",
+      "一键整理前预览分组结果，整理后支持撤销",
+      "创建文件夹面板，在桌面直接浏览目录与子文件夹",
+      "为每个面板独立选择图标、仅图标或列表视图",
+      "切换明暗主题，自定义字体、圆角与窗口材质",
+      "可选双击桌面空白处，快速隐藏或恢复图标与面板",
+      "自动或手动备份布局与设置，随时从历史记录恢复"
+    ],
+    "keywords": [
+      "桌面整理",
+      "图标分组",
+      "桌面美化",
+      "文件夹面板",
+      "快捷方式管理",
+      "自动分类",
+      "隐藏桌面图标"
+    ]
+  },
+  "zh-TW": {
+    "short": "用分區面板整理 Windows 桌面圖示，在桌面直接瀏覽常用資料夾。支援依規則自動分類新圖示，僅分組顯示、不移動原始檔案。",
+    "description": "用 LucidDesk 將雜亂的 Windows 桌面整理成清晰順手的工作區。把常用程式拖進「工具」面板，把進行中的文件放進「專案」面板，再將相關面板合併為分頁；切換工作時，點選分頁就能快速找到需要的圖示。\n\n桌面早已堆滿檔案嗎？依副檔名、檔名關鍵字或圖示類型設定分類規則，執行「一鍵整理」前可先預覽分組結果，整理後也能隨時復原；開啟自動分類後，新增的桌面圖示還會自動歸入對應面板。\n\n桌面面板只會管理圖示的顯示分組，不會移動或變動磁碟上的原始檔案。若想直接開啟本機目錄，可新增資料夾面板，在桌面逐層瀏覽子資料夾，並依修改日期快速找出最近編輯的文件。請注意，在資料夾面板中移動、重新命名或刪除檔案，會直接變更磁碟上的真實檔案。\n\n介面貼合 Windows 原生風格，支援淺色與深色佈景主題、多種視窗材質，並可自訂字型、圓角與各面板檢視方式。需要專注時，可收合面板，或在設定中開啟按兩下桌面空白處來隱藏或顯示所有圖示與面板。\n\n所有版面配置與設定皆儲存在本機，無須註冊帳號，並支援自動與手動備份還原。如需更便利的本機搜尋與預覽，可在設定中依需求開啟延伸整合（預設關閉）：本機檔案搜尋需另行安裝並執行 Everything，按空白鍵預覽檔案需安裝 QuickLook 或啟用 PowerToys 的 Peek。",
+    "features": [
+      "自由拖放桌面圖示，依專案或用途分區收納",
+      "將多個面板合併為分頁，或隨時拆分為獨立面板",
+      "依副檔名、關鍵字或圖示類型自動分類新增圖示",
+      "一鍵整理前先預覽分組結果，整理後可隨時復原",
+      "新增資料夾面板，在桌面直接瀏覽目錄與子資料夾",
+      "為每個面板獨立選擇圖示、僅圖示或清單檢視",
+      "切換淺色與深色佈景主題，自訂字型、圓角與視窗材質",
+      "可設定按兩下桌面空白處，快速隱藏或顯示圖示與面板",
+      "自動或手動備份版面配置與設定，隨時從歷史記錄還原"
+    ],
+    "keywords": [
+      "桌面整理",
+      "圖示分組",
+      "桌面美化",
+      "資料夾面板",
+      "捷徑管理",
+      "自動分類",
+      "隱藏桌面圖示"
+    ]
+  },
+  "en-US": {
+    "short": "Organize Windows desktop icons into clean panels, browse favorite folders right on your desktop, and auto-sort new icons with rules—without moving your files.",
+    "description": "Turn a cluttered Windows desktop into a calm, structured workspace. With LucidDesk, drag desktop icons into dedicated panels—keep everyday apps in one panel and active project files in another—and combine related panels into tabs to switch contexts with a single click.\n\nAlready dealing with a crowded desktop? Create sorting rules by file extension, filename keyword, or icon type. Preview where every icon will go before running Organize now, undo the last cleanup anytime, and let LucidDesk automatically sort new icons as they appear.\n\nDesktop panels only organize how icons are displayed—your original files stay right where they are on disk. When you want direct access to local directories, add a folder panel to browse subfolders on your desktop and sort by date modified to jump straight to recent documents. Moving, renaming, or deleting items in a folder panel acts directly on the actual files.\n\nMatch your desktop style with light and dark themes, custom fonts, corner rounding, window materials, and per-panel icon or list views. Collapse panels when you want to focus, or enable double-click on empty desktop space to hide and restore icons and panels in an instant.\n\nYour layouts and settings are stored locally with no account required, supported by automatic and manual backups. Optional integrations are off by default and can be enabled in Settings: local file search requires Everything to be installed and running, and spacebar preview requires QuickLook or PowerToys Peek.",
+    "features": [
+      "Drag and drop desktop icons into panels organized by project or workflow",
+      "Combine related panels into tabs, or detach them into standalone panels anytime",
+      "Automatically sort new icons by file extension, filename keyword, or icon type",
+      "Preview grouping changes before organizing, with undo for the last cleanup",
+      "Add folder panels to browse directories and subfolders directly on your desktop",
+      "Choose icon, icons-only, or list views independently for each panel",
+      "Customize light and dark themes, fonts, corner rounding, and window materials",
+      "Optionally double-click empty desktop space to hide or show icons and panels",
+      "Back up and restore layouts and settings manually or automatically"
+    ],
+    "keywords": [
+      "desktop organizer",
+      "group desktop icons",
+      "folder panels",
+      "shortcut manager",
+      "auto sort icons",
+      "desktop customization",
+      "hide desktop icons"
+    ]
+  },
+  "ja-JP": {
+    "short": "Windows デスクトップのアイコンをパネルで整理し、よく使うフォルダーをデスクトップから直接開けます。ファイルの保存場所はそのままで、新しいアイコンも自動で振り分けられます。",
+    "description": "散らかりがちな Windows デスクトップを、見やすく使いやすいワークスペースへ。LucidDesk なら、毎日使うアプリを「ツール」パネルに、作業中の資料を「プロジェクト」パネルにドラッグしてすっきり整理できます。関連するパネルをタブにまとめれば、作業に合わせてワンクリックで切り替えられます。\n\nすでにアイコンが増えているデスクトップも安心です。拡張子やファイル名のキーワード、アイコンの種類でルールを作成し、「今すぐ整理」の前に振り分け先をプレビューできます。整理後も直前の状態へ元に戻せるほか、新しく追加されたアイコンを自動で振り分けることも可能です。\n\nデスクトップパネルはアイコンの表示グループだけを管理するため、元のファイルの保存場所は変わりません。フォルダーの内容を直接扱いたいときは、フォルダーパネルを追加してデスクトップからサブフォルダーを開いたり、更新日時順に並べて最近編集した資料をすぐに見つけたりできます。なお、フォルダーパネル上での移動、名前の変更、削除は実際のファイルに反映されます。\n\nライト・ダークテーマやウィンドウの背景をはじめ、フォント、角の丸み、パネルごとの表示形式を好みに合わせてカスタマイズできます。作業に集中したいときは、パネルの折りたたみ機能や、デスクトップの空白部分をダブルクリックしてアイコンとパネルをまとめて非表示・再表示する機能も便利です。\n\nレイアウトと設定はすべてパソコン内に保存され、アカウント登録は不要です。自動・手動バックアップからの復元にも対応しています。ローカルファイルの検索には別途 Everything のインストールと起動、スペースキーでのプレビューには QuickLook のインストールまたは PowerToys の Peek の有効化が必要です。どちらの連携機能も初期設定ではオフになっており、設定から必要に応じて有効にできます。",
+    "features": [
+      "デスクトップのアイコンをドラッグ＆ドロップでプロジェクトや用途別に整理",
+      "関連するパネルをタブにまとめたり、個別のパネルへ切り離したり可能",
+      "拡張子・キーワード・アイコンの種類による新着アイコンの自動振り分け",
+      "整理前のプレビュー確認と、直前の整理を元に戻す機能",
+      "フォルダーパネルでデスクトップからフォルダーやサブフォルダーを直接閲覧",
+      "パネルごとにアイコン・アイコンのみ・一覧表示を個別に選択",
+      "ライト・ダークテーマ、フォント、角の丸み、ウィンドウの背景を自在に調整",
+      "デスクトップの空白部分のダブルクリックでアイコンとパネルを一括表示・非表示（設定で有効化）",
+      "レイアウトと設定の自動・手動バックアップおよび履歴からの復元"
+    ],
+    "keywords": [
+      "デスクトップ整理",
+      "アイコン整理",
+      "フォルダーパネル",
+      "ショートカット管理",
+      "自動仕分け",
+      "デスクトップカスタマイズ",
+      "アイコン非表示"
+    ]
+  },
+  "ko-KR": {
+    "short": "Windows 바탕 화면 아이콘을 패널로 깔끔하게 정리하고, 자주 쓰는 폴더를 바탕 화면에서 바로 열어 보세요. 원본 파일은 그대로 둔 채 새 아이콘을 규칙에 따라 자동 분류합니다.",
+    "description": "복잡한 Windows 바탕 화면을 한눈에 들어오는 작업 공간으로 바꿔 보세요. LucidDesk에서는 매일 쓰는 앱을 ‘도구’ 패널에, 진행 중인 문서를 ‘프로젝트’ 패널에 끌어다 놓기만 하면 됩니다. 관련 패널을 탭으로 묶어 두면 클릭 한 번으로 작업 환경을 빠르게 전환할 수 있습니다.\n\n이미 바탕 화면에 아이콘이 가득하다면 파일 확장자, 파일 이름 키워드 또는 아이콘 종류로 분류 규칙을 만들어 보세요. ‘지금 정리’를 실행하기 전에 각 아이콘이 들어갈 위치를 미리 확인할 수 있고, 정리 후에도 이전 정리를 실행 취소할 수 있습니다. 자동 분류를 켜 두면 새로 추가되는 아이콘도 알아서 제자리에 정리됩니다.\n\n바탕 화면 패널은 아이콘의 표시 그룹만 관리하므로 원본 파일의 저장 위치는 바뀌지 않습니다. 로컬 폴더를 직접 다루고 싶다면 폴더 패널을 추가해 바탕 화면에서 하위 폴더를 탐색하고, 수정한 날짜순으로 정렬해 방금 편집한 문서를 바로 찾아보세요. 폴더 패널에서 파일을 이동하거나 이름을 바꾸거나 삭제하면 실제 디스크의 파일에도 그대로 반영됩니다.\n\n밝은 테마와 어두운 테마, 다양한 창 재질은 물론 글꼴, 모서리 둥글기, 패널별 보기 방식까지 취향에 맞게 꾸밀 수 있습니다. 집중이 필요할 때는 패널을 접어 두거나, 바탕 화면 빈 곳을 두 번 클릭해 아이콘과 패널을 한 번에 숨기고 다시 표시할 수 있습니다.\n\n모든 레이아웃과 설정은 이 PC에 로컬로 저장되며 회원 가입이 필요하지 않습니다. 자동 및 수동 백업으로 언제든 이전 상태를 복원할 수 있습니다. 로컬 파일 검색을 사용하려면 Everything을 별도로 설치해 실행해야 하며, 스페이스바 파일 미리 보기를 사용하려면 QuickLook을 설치하거나 PowerToys에서 Peek를 켜야 합니다. 두 연동 기능은 기본적으로 꺼져 있으며 설정에서 필요할 때 켤 수 있습니다.",
+    "features": [
+      "바탕 화면 아이콘을 끌어다 놓아 프로젝트나 용도별로 깔끔하게 분류",
+      "여러 패널을 탭으로 묶거나 필요할 때 개별 패널로 자유롭게 분리",
+      "파일 확장자, 키워드, 아이콘 종류 규칙으로 새 아이콘 자동 분류",
+      "정리 전 결과 미리 보기 및 이전 정리 실행 취소 지원",
+      "폴더 패널로 바탕 화면에서 폴더와 하위 폴더를 바로 탐색",
+      "패널마다 아이콘, 아이콘만 또는 목록 보기를 개별 선택",
+      "밝은·어두운 테마 전환 및 글꼴, 모서리, 창 재질 맞춤 설정",
+      "바탕 화면 빈 곳을 두 번 클릭해 아이콘과 패널을 빠르게 숨기거나 표시(설정 선택)",
+      "레이아웃과 설정의 자동·수동 백업 및 기록에서 간편 복원"
+    ],
+    "keywords": [
+      "바탕 화면 정리",
+      "아이콘 그룹화",
+      "폴더 패널",
+      "바로 가기 관리",
+      "자동 분류",
+      "바탕 화면 꾸미기",
+      "아이콘 숨기기"
+    ]
+  },
+  "de-DE": {
+    "short": "Ordnen Sie Windows-Desktopsymbole in übersichtlichen Panels, öffnen Sie häufig genutzte Ordner direkt auf dem Desktop und sortieren Sie neue Symbole automatisch – ohne Dateien zu verschieben.",
+    "description": "Verwandeln Sie einen vollen Windows-Desktop in einen aufgeräumten Arbeitsbereich. Ziehen Sie mit LucidDesk Ihre wichtigsten Programme in ein Panel und aktuelle Projektunterlagen in ein anderes. Fassen Sie zusammengehörige Panels als Tabs zusammen, um mit einem Klick zwischen Ihren Aufgaben zu wechseln.\n\nIst Ihr Desktop bereits überfüllt? Legen Sie Sortierregeln nach Dateiendung, Stichwort im Dateinamen oder Symboltyp fest. Vor dem Ausführen von „Jetzt sortieren“ sehen Sie in der Vorschau genau, wo jedes Symbol landet. Die letzte Sortierung lässt sich jederzeit rückgängig machen, und neue Symbole werden auf Wunsch automatisch einsortiert.\n\nDesktoppanels organisieren lediglich die Anzeige Ihrer Symbole – Ihre Originaldateien bleiben unverändert an ihrem Speicherort. Für den direkten Zugriff auf lokale Verzeichnisse fügen Sie ein Ordnerpanel hinzu: Blättern Sie direkt auf dem Desktop durch Unterordner und sortieren Sie nach Änderungsdatum, um zuletzt bearbeitete Dokumente sofort wiederzufinden. Verschieben, Umbenennen oder Löschen in einem Ordnerpanel wirkt sich direkt auf die jeweiligen Dateien auf dem Datenträger aus.\n\nPassen Sie LucidDesk mit hellem oder dunklem Design, verschiedenen Fenstermaterialien, Schriftarten, abgerundeten Ecken sowie einer eigenen Ansicht je Panel an Ihren Stil an. Wenn Sie freie Sicht brauchen, klappen Sie Panels ein oder blenden auf Wunsch per Doppelklick auf eine freie Desktopfläche alle Symbole und Panels aus und wieder ein.\n\nLayout und Einstellungen werden lokal auf Ihrem PC gespeichert – ganz ohne Konto – und lassen sich automatisch oder manuell sichern und wiederherstellen. Optionale Erweiterungen sind standardmäßig deaktiviert und können in den Einstellungen aktiviert werden: Für die lokale Dateisuche muss Everything installiert sein und ausgeführt werden; für die Vorschau per Leertaste benötigen Sie QuickLook oder aktiviertes Peek in PowerToys.",
+    "features": [
+      "Desktopsymbole per Drag & Drop nach Projekten oder Aufgaben in Panels ordnen",
+      "Zusammengehörige Panels als Tabs bündeln oder jederzeit wieder einzeln lösen",
+      "Neue Symbole automatisch nach Dateiendung, Stichwort oder Symboltyp einsortieren",
+      "Sortierergebnis vorab in der Vorschau prüfen und den letzten Vorgang rückgängig machen",
+      "Ordner und Unterordner über Ordnerpanels direkt auf dem Desktop durchsuchen",
+      "Für jedes Panel einzeln zwischen Symbol-, Nur-Symbole- und Listenansicht wählen",
+      "Helles oder dunkles Design, Schriftart, Eckenrundung und Fenstermaterial anpassen",
+      "Auf Wunsch Symbole und Panels per Doppelklick auf eine freie Desktopfläche ein- und ausblenden",
+      "Layout und Einstellungen automatisch oder manuell sichern und aus dem Verlauf wiederherstellen"
+    ],
+    "keywords": [
+      "Desktop aufräumen",
+      "Desktopsymbole gruppieren",
+      "Ordner auf Desktop",
+      "Verknüpfungen verwalten",
+      "Symbole automatisch sortieren",
+      "Desktop anpassen",
+      "Desktopsymbole ausblenden"
+    ]
+  },
+  "ru-RU": {
+    "short": "Наведите порядок на рабочем столе Windows с помощью панелей, открывайте нужные папки прямо с рабочего стола и автоматически распределяйте новые значки — без перемещения исходных файлов.",
+    "description": "Превратите загромождённый рабочий стол Windows в аккуратное и удобное рабочее пространство. В LucidDesk достаточно перетащить нужные программы на панель «Инструменты», а рабочие документы — на панель «Проект». Связанные панели можно объединить во вкладки, чтобы переключаться между задачами одним щелчком.\n\nНа рабочем столе уже накопилось слишком много значков? Настройте правила сортировки по расширению файла, ключевым словам в имени или типу значка. Перед запуском сортировки вы увидите наглядный предпросмотр, при необходимости сможете отменить последнюю сортировку, а для новых значков — включить автоматическое распределение.\n\nОбычные панели управляют только отображением значков и не переносят исходные файлы на диске. Если нужен прямой доступ к локальным каталогам, добавьте панель папки: открывайте вложенные папки прямо на рабочем столе и сортируйте файлы по дате изменения, чтобы быстро находить недавно отредактированные документы. Обратите внимание: перемещение, переименование и удаление в панели папки выполняются непосредственно с самими файлами на диске.\n\nНастройте внешний вид под свой стиль: светлая и тёмная темы, разные материалы окна, шрифты, скругление углов и отдельный вид отображения для каждой панели. Когда нужно сосредоточиться, панели можно свернуть, а при желании включить скрытие и показ всех значков и панелей двойным щелчком по пустому месту рабочего стола.\n\nВсе настройки и расположение панелей хранятся локально на вашем компьютере — учётная запись не требуется, а встроенное резервное копирование помогает сохранить и восстановить конфигурацию. Дополнительные интеграции по умолчанию отключены и настраиваются в параметрах: для локального поиска файлов нужно установить и запустить Everything, а для предпросмотра по пробелу — установить QuickLook или включить Peek в PowerToys.",
+    "features": [
+      "Удобная группировка значков рабочего стола по проектам и задачам перетаскиванием",
+      "Объединение связанных панелей во вкладки и разделение обратно на отдельные панели",
+      "Автоматическое распределение новых значков по расширению, ключевым словам или типу",
+      "Предварительный просмотр перед сортировкой и отмена последней сортировки",
+      "Панели папок для просмотра каталогов и вложенных папок прямо на рабочем столе",
+      "Выбор вида для каждой панели: значки с именами, только значки или список",
+      "Светлая и тёмная темы, настройка шрифта, скругления углов и материала окна",
+      "Скрытие и показ значков и панелей двойным щелчком по свободному месту рабочего стола",
+      "Автоматическое и ручное резервное копирование настроек и расположения панелей с восстановлением"
+    ],
+    "keywords": [
+      "организация рабочего стола",
+      "группировка значков",
+      "панели папок",
+      "управление ярлыками",
+      "автоматическая сортировка",
+      "настройка рабочего стола",
+      "скрыть значки"
+    ]
+  }
+}

@@ -34,6 +34,7 @@
 ## 版本与数据
 
 - [中文更新记录](../CHANGELOG.md) · [English changelog](../CHANGELOG.en.md)
+- [Microsoft Store 七语言文案](store-listings/0.30.1/)包含各语言的简短介绍、完整介绍、产品功能和搜索关键词。用浏览器打开目录中的 `index.html` 即可预览和复制。
 - [隐私说明](../PRIVACY.md) · [Privacy policy](../PRIVACY.en.md)
 - [配置示例](config.example.toml)：适合需要手动编辑的用户；先备份，编辑后重新加载或重启。它不是完整布局备份。
 

@@ -1,0 +1,39 @@
+LucidDesk   /   English   /   en-US
+
+【简短介绍 · Short description】
+
+Organize Windows desktop icons into clean panels, browse favorite folders right on your desktop, and auto-sort new icons with rules—without moving your files.
+
+【完整介绍 · Description】
+
+Turn a cluttered Windows desktop into a calm, structured workspace. With LucidDesk, drag desktop icons into dedicated panels—keep everyday apps in one panel and active project files in another—and combine related panels into tabs to switch contexts with a single click.
+
+Already dealing with a crowded desktop? Create sorting rules by file extension, filename keyword, or icon type. Preview where every icon will go before running Organize now, undo the last cleanup anytime, and let LucidDesk automatically sort new icons as they appear.
+
+Desktop panels only organize how icons are displayed—your original files stay right where they are on disk. When you want direct access to local directories, add a folder panel to browse subfolders on your desktop and sort by date modified to jump straight to recent documents. Moving, renaming, or deleting items in a folder panel acts directly on the actual files.
+
+Match your desktop style with light and dark themes, custom fonts, corner rounding, window materials, and per-panel icon or list views. Collapse panels when you want to focus, or enable double-click on empty desktop space to hide and restore icons and panels in an instant.
+
+Your layouts and settings are stored locally with no account required, supported by automatic and manual backups. Optional integrations are off by default and can be enabled in Settings: local file search requires Everything to be installed and running, and spacebar preview requires QuickLook or PowerToys Peek.
+
+【产品功能 · Product features】
+
+Drag and drop desktop icons into panels organized by project or workflow
+Combine related panels into tabs, or detach them into standalone panels anytime
+Automatically sort new icons by file extension, filename keyword, or icon type
+Preview grouping changes before organizing, with undo for the last cleanup
+Add folder panels to browse directories and subfolders directly on your desktop
+Choose icon, icons-only, or list views independently for each panel
+Customize light and dark themes, fonts, corner rounding, and window materials
+Optionally double-click empty desktop space to hide or show icons and panels
+Back up and restore layouts and settings manually or automatically
+
+【搜索关键词 · Keywords】
+
+desktop organizer
+group desktop icons
+folder panels
+shortcut manager
+auto sort icons
+desktop customization
+hide desktop icons
