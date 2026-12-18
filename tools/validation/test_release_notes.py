@@ -21,6 +21,11 @@ class ReleaseNotesTests(unittest.TestCase):
                                            ("v1.9.1", False, True), ("v1.10.0", False, False),
                                            ("v1.11.0", False, False), ("v1.9.2", True, False)]]
         result = notes.release_range(text, text, "v1.10.0", "owner/repo", releases)
+        for suffix in ("setup.exe", "standard.zip", "portable.zip"):
+            self.assertEqual(result.count(f"LucidDesk-1.10.0-windows-x64-{suffix}"), 1)
+        self.assertNotIn("LucidDesk-1.9.1-", result)
+        for label in ("*.sha256", "version.json", "Source code"):
+            self.assertIn(label, result)
         self.assertIn("1.9.0 → v1.10.0", result)
         self.assertIn("compare/1.9.0...v1.10.0", result)
         self.assertEqual(re.findall(r"^## (.+)$", result, re.M), ["1.10.0", "1.9.1"])

@@ -42,6 +42,22 @@ def version_key(tag):
     return tuple(map(int, tag.removeprefix("v").split(".")))
 
 
+def download_guide(tag):
+    prefix = f"LucidDesk-{tag.removeprefix('v')}-windows-x64"
+    return f"""### 下载文件 / Downloads
+
+| 文件 / File | 用途 | When to use it |
+| --- | --- | --- |
+| `{prefix}-setup.exe` | 推荐安装版，提供开始菜单和卸载入口 | Recommended installer with Start menu and uninstall entries |
+| `{prefix}-standard.zip` | 解压即用，配置默认保存在 `%LOCALAPPDATA%\\LucidDesk` | Extract and run. Settings stay in your Windows user profile. |
+| `{prefix}-portable.zip` | 便携版，配置默认保存在程序旁的 `data` 文件夹 | Keep settings in the `data` folder beside the app. |
+| `*.sha256` | 用于核对同名下载包的 SHA-256 | Verify the matching download. |
+| `version.json` | 供应用检查更新，无需手动下载 | Used by the update checker. No manual download needed. |
+| Source code (zip / tar.gz) | GitHub 自动生成的源代码，未编译 | Source files for developers, without compiled binaries. |
+
+"""
+
+
 def release_range(chinese, english, tag, repository, releases):
     current = version_key(tag)
     # Ignore drafts, prereleases, the current release on retries, and newer releases.
@@ -69,7 +85,7 @@ def release_range(chinese, english, tag, repository, releases):
     header = (f"更新范围 / Changes: {previous} → {tag}\n\n"
               f"[完整差异 / Full diff](https://github.com/{repository}/compare/{previous}...{tag})\n\n"
               if previous else "")
-    return header + "\n".join(sections)
+    return download_guide(tag) + header + "\n".join(sections)
 
 
 if __name__ == "__main__":
@@ -88,5 +104,5 @@ if __name__ == "__main__":
         releases = [release for page in pages for release in page]
         notes = release_range(*inputs, releases)
     else:
-        notes = bilingual(*inputs)
+        notes = download_guide(args.tag) + bilingual(*inputs)
     args.output.write_text(notes, encoding="utf-8")
