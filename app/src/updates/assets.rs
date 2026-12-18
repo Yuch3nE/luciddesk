@@ -33,6 +33,8 @@ fn package_name_matches(name: &str, prefix: &str, kind: &str) -> bool {
     match kind {
         "installed" => suffix == "windows-x64-setup.exe",
         "portable" => suffix == "windows-x64-portable.zip",
+        "green" if suffix == "windows-x64-standard.zip" => true,
+        // Older standard ZIP names included the build revision and timestamp.
         "green" => {
             let Some((revision, stamp)) = suffix
                 .strip_suffix(".zip")

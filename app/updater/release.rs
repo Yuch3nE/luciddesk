@@ -111,7 +111,7 @@ mod tests {
     }
 
     const VERSION: &str = "99.0.1";
-    const GREEN: &str = "LucidDesk-99.0.1-abcdef0-windows-x64-20260101-120000-000.zip";
+    const GREEN: &str = "LucidDesk-99.0.1-windows-x64-standard.zip";
     const PORTABLE: &str = "LucidDesk-99.0.1-windows-x64-portable.zip";
     const EXE: &str = "LucidDesk-99.0.1-windows-x64-setup.exe";
     const HASH: &str = "039058c6f2c0cb492c533b0a4d14ef77cc0f78abccced5287d84a1a2011cfb81";
@@ -167,6 +167,19 @@ mod tests {
         }
         assert!(find_asset_with(VERSION, "green", |_, _| Ok(None)).unwrap().is_none());
         assert!(find_asset_with("../99.0.1", "green", |_, _| panic!("Invalid URL was requested")).is_err());
+    }
+
+    #[test]
+    fn accepts_legacy_standard_zip_but_rejects_two_standard_packages() {
+        let legacy = "LucidDesk-99.0.1-abcdef0-windows-x64-20260101-120000-000.zip";
+        let mut release = release_with_assets("v99.0.1");
+        let standard = release["assets"][0].clone();
+        release["assets"][0]["name"] = legacy.into();
+        release["assets"][1]["name"] = format!("{legacy}.sha256").into();
+        let checksum = format!("{HASH}  {legacy}");
+        assert!(with_response(&release, Some(&checksum)).unwrap().is_some());
+        release["assets"].as_array_mut().unwrap().push(standard);
+        assert!(with_response(&release, Some(&checksum)).is_err());
     }
 
     #[test]
