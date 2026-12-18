@@ -2,11 +2,11 @@
 
 [简体中文](CHANGELOG.md) · English
 
-Current version is **0.30.0**. Features, improvements, and fixes are grouped by release.
+Current version is **0.30.1**. Features, improvements, and fixes are grouped by release.
 
 Exit the app before upgrading a portable installation and keep its `data` folder. See the [portable guide](docs/portable.md) (Chinese).
 
-## 0.30.0 · 2026-12-17
+## 0.30.1 · 2026-12-19
 
 ### Upgrading from 0.29.3
 

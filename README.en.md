@@ -12,7 +12,7 @@ Desktop panels · Automatic classification · Folder panels · Everything search
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-2EA44F?style=flat-square&labelColor=374151)](LICENSE)
 [![CI status](https://img.shields.io/github/actions/workflow/status/Yuch3nE/luciddesk/build.yml?style=flat-square&label=CI&labelColor=374151)](https://github.com/Yuch3nE/luciddesk/actions/workflows/build.yml)
-[![Version: 0.30.0](https://img.shields.io/badge/Version-0.30.0-8250DF?style=flat-square&labelColor=374151)](CHANGELOG.en.md)
+[![Version: 0.30.1](https://img.shields.io/badge/Version-0.30.1-8250DF?style=flat-square&labelColor=374151)](CHANGELOG.en.md)
 [![Windows: 10 / 11](https://img.shields.io/badge/Windows-10%20%2F%2011-0078D4?style=flat-square&labelColor=374151)](#compatibility)
 [![Arch: x64](https://img.shields.io/badge/Arch-x64-64748B?style=flat-square&labelColor=374151)](docs/portable.md)
 
@@ -28,7 +28,7 @@ LucidDesk is a free, open-source, native desktop organizer for Windows. Group de
 
 [Get started](#getting-started) · [Features](#features) · [Screenshots](#screenshots) · [Upgrading](#upgrading-and-backups) · [FAQ](#troubleshooting)
 
-> **0.30.0** fixes panels jumping in front of other windows after a screenshot and flicker while renaming. Search results refresh automatically with Everything 1.5 instances that support change notifications. ZIP updates recheck free space before closing LucidDesk. See the [changelog](CHANGELOG.en.md#0300--2026-12-17).
+> **0.30.1** fixes panels jumping in front of other windows after a screenshot and flicker while renaming. Search results refresh automatically with Everything 1.5 instances that support change notifications. ZIP updates recheck free space before closing LucidDesk. See the [changelog](CHANGELOG.en.md#0301--2026-12-19).
 
 <a id="getting-started"></a>
 
