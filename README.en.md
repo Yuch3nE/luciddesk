@@ -28,7 +28,7 @@ LucidDesk is a free, open-source, native desktop organizer for Windows. Group de
 
 [Get started](#getting-started) · [Features](#features) · [Screenshots](#screenshots) · [Upgrading](#upgrading-and-backups) · [FAQ](#troubleshooting)
 
-> **0.30.1** fixes panels jumping in front of other windows after a screenshot and flicker while renaming. Search results refresh automatically with Everything 1.5 instances that support change notifications. ZIP updates recheck free space before closing LucidDesk. See the [changelog](CHANGELOG.en.md#0301--2026-12-19).
+> **0.29.3 → 0.30.1** fixes menu commands affecting the wrong panel, panels jumping to the front after a screenshot, and flicker while renaming. Search results refresh automatically with Everything 1.5 instances that support change notifications. The updater now recognizes the tray window, and standard ZIP filenames end in `-standard.zip`. See the [changelog](CHANGELOG.en.md#0301--2026-12-19).
 
 <a id="getting-started"></a>
 

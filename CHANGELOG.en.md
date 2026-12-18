@@ -8,10 +8,10 @@ Exit the app before upgrading a portable installation and keep its `data` folder
 
 ## 0.30.1 · 2026-12-19
 
-### Upgrading from 0.29.3
+### Upgrading from 0.29.3 to 0.30.1
 
-- The 0.29.3 updater may report “LucidDesk could not be closed safely”. Exit LucidDesk from the system tray and update manually once. This release fixes the issue for future updates.
-- For an installed copy, run `-setup.exe` over the existing installation. No uninstall is needed. Older clients may miss the renamed standard ZIP (`-standard.zip`). For portable copies, choose `-portable.zip`. Extract the matching ZIP and replace the program files in the existing folder, keeping `data` and your own files.
+- **Exit LucidDesk from the system tray and update manually once.** The 0.29.3 updater may report “LucidDesk could not be closed safely” or fail to find the renamed standard ZIP.
+- For an installed copy, run the installer ending in `-setup.exe` over the existing installation. No uninstall is needed. Choose `-standard.zip` for standard ZIP copies or `-portable.zip` for portable copies. Extract the matching ZIP and replace the program files in the existing folder, keeping `data` and your own files.
 
 ### Panel stacking and interaction
 
@@ -29,6 +29,7 @@ Exit the app before upgrading a portable installation and keep its `data` folder
 
 ### Updates and recovery
 
+- The updater now recognizes both current and legacy tray windows so it can close LucidDesk before updating. GitHub Releases now explain each download in Chinese and English. Standard ZIP filenames end in `-standard.zip`, and the updater still accepts the previous naming format.
 - Fixed long delays when installing portable updates on Windows 10. The updater starts in the background and you can cancel during preparation.
 - Standard and portable ZIP updates recheck free space before closing LucidDesk, use the installed file list to protect user files, and skip identical nonbinary files. If startup cannot be confirmed, the updater keeps the recovery folder. See [installation and updates](docs/installer.md) (Chinese).
 
