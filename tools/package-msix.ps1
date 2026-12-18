@@ -92,7 +92,15 @@ $manifest = @"
     <Logo>Assets\StoreLogo.png</Logo>
     <Description>Windows desktop organizer with desktop panels and file search.</Description>
   </Properties>
-  <Resources><Resource Language="en-us" /><Resource Language="zh-cn" /></Resources>
+  <Resources>
+    <Resource Language="en-us" />
+    <Resource Language="zh-cn" />
+    <Resource Language="zh-tw" />
+    <Resource Language="de-de" />
+    <Resource Language="ja-jp" />
+    <Resource Language="ko-kr" />
+    <Resource Language="ru-ru" />
+  </Resources>
   <Dependencies><TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.17763.0" MaxVersionTested="10.0.26100.0" /></Dependencies>
   <Applications>
     <Application Id="LucidDesk" Executable="luciddesk.exe" EntryPoint="Windows.FullTrustApplication">
@@ -103,15 +111,7 @@ $manifest = @"
         <desktop:Extension Category="windows.startupTask" Executable="luciddesk.exe" EntryPoint="Windows.FullTrustApplication">
           <desktop:StartupTask TaskId="LucidDeskStartup" Enabled="false" DisplayName="LucidDesk" />
         </desktop:Extension>
-      </Extensions>
-    </Application>
-    <Application Id="LucidDeskCli" Executable="luciddesk-cli.exe" EntryPoint="Windows.FullTrustApplication">
-      <uap:VisualElements DisplayName="LucidDesk CLI" Description="LucidDesk command-line client"
-                          Square150x150Logo="Assets\Square150x150Logo.png"
-                          Square44x44Logo="Assets\Square44x44Logo.png" BackgroundColor="transparent"
-                          AppListEntry="none" />
-      <Extensions>
-        <uap5:Extension Category="windows.appExecutionAlias">
+        <uap5:Extension Category="windows.appExecutionAlias" Executable="luciddesk-cli.exe" EntryPoint="Windows.FullTrustApplication">
           <uap5:AppExecutionAlias>
             <uap5:ExecutionAlias Alias="$cliAliasXml" />
           </uap5:AppExecutionAlias>

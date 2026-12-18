@@ -123,6 +123,8 @@ cargo test -p luciddesk --bin luciddesk desktop_component::tests --locked --offl
 
 ### CLI 别名实机验收
 
+清单仅注册一个可见的 LucidDesk 应用。命令行别名通过该应用的 `windows.appExecutionAlias` 扩展指向 `luciddesk-cli.exe`。单独注册隐藏的 CLI 应用会触发商店的 HeadlessAppBypass 豁免要求。
+
 在支持范围内分别使用 Windows 10 和 Windows 11 的普通用户会话测试实际安装的包。Windows 10 使用受信任签名包。用 `%LOCALAPPDATA%\Microsoft\WindowsApps\<alias>` 直接启动 CLI，在调用器中设置 `CreateNoWindow = true` 并重定向标准输入、输出和错误流。核对正常和错误请求的退出码、中文 UTF-8 JSON 及独立的错误流，并观察从创建进程到退出的整个过程是否出现控制台窗口。用一次 `plan preview --input - --json` 验证标准输入，记录 Windows 构建号、包版本和测试结果。
 
 ## 常见问题
