@@ -3046,6 +3046,35 @@ fn about_shows_the_embedded_build_commit_in_all_languages() {
 }
 
 #[test]
+fn msix_about_only_offers_the_store_link_for_store_installs() {
+    use crate::updates::{Channel, Controller, PAGE, STORE_PAGE};
+    for locale in 0..7 {
+        crate::i18n::with_locale(locale, || {
+            for channel in [Channel::Store, Channel::Managed] {
+                let updates = Controller::with_channel(channel);
+                let mut body = layout::scene(800.0, 568.0, 5, false,
+                    (PanelTheme::Dark, Backdrop::Mica), Default::default());
+                layout::about_updates(&mut body, 800.0, true, false, &updates, true);
+                let message = updates.status();
+                assert!(body.text.iter().any(|(_, text, _)| text == &message));
+                assert!(!body.controls.iter().any(|c| matches!(c.action,
+                    Action::Update | Action::ViewUpdate | Action::AutoCheckUpdates(_)
+                    | Action::ProjectLink(PAGE))));
+                let mut links = body.controls.iter().filter(|c| matches!(c.action,
+                    Action::ProjectLink(STORE_PAGE)));
+                if channel == Channel::Store {
+                    let button = links.next().unwrap();
+                    assert_eq!(button.label, crate::i18n::text("update-open-store"));
+                    assert!(button.enabled && button.bounds.right <= 800.0);
+                    assert!(message.contains("Microsoft Store"));
+                }
+                assert!(links.next().is_none());
+            }
+        });
+    }
+}
+
+#[test]
 fn available_update_keeps_the_title_and_emphasizes_view_in_all_languages() {
     for locale in 0..7 {
         crate::i18n::with_locale(locale, || {

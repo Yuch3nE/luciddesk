@@ -968,11 +968,42 @@ pub(super) fn about_updates(
     updates: &crate::updates::Controller,
     auto_check: bool,
 ) {
+    let mut form = SettingsForm::continuation(s, width, 64.0);
+    form.brand();
+    let title = crate::i18n::text("update-title");
+    match updates.channel() {
+        crate::updates::Channel::Store => form.primary_button(
+            title,
+            &updates.status(),
+            crate::i18n::text("update-open-store"),
+            Action::ProjectLink(crate::updates::STORE_PAGE),
+        ),
+        crate::updates::Channel::Managed => form.info(title, &updates.status()),
+        crate::updates::Channel::GitHub => github_update_card(&mut form, updates, auto_check),
+    }
+    form.about_section(crate::i18n::text("ui-status"));
+    form.group(|form| {
+        form.desktop_connection(connected, copied);
+        form.system_info_row(
+            crate::i18n::text("ui-operating-system"),
+            &crate::system_info::system().summary(),
+            std::env::consts::ARCH,
+        );
+    });
+    form.about_section(crate::i18n::text("ui-project-resources"));
+    use luciddesk_window::control_style as icon;
+    form.resource_grid(vec![
+        (icon::GLOBE_ICON, crate::i18n::text("ui-homepage"), Action::ProjectLink("https://luciddesk.bbkingdom365.com/")),
+        (icon::CODE_ICON, crate::i18n::text("ui-project-website"), Action::ProjectLink("https://github.com/Yuch3nE/luciddesk")),
+        (icon::HISTORY_ICON, crate::i18n::text("ui-release-history"), Action::ProjectLink(crate::i18n::text("ui-changelog-url"))),
+        (icon::FEEDBACK_ICON, crate::i18n::text("ui-report-an-issue"), Action::ProjectLink("https://github.com/Yuch3nE/luciddesk/issues")),
+    ]);
+}
+
+fn github_update_card(form: &mut SettingsForm<'_>, updates: &crate::updates::Controller, auto_check: bool) {
     use luciddesk_window::control_style as icon;
     use luciddesk_window::controls::BadgeTone;
 
-    let mut form = SettingsForm::continuation(s, width, 64.0);
-    form.brand();
     let status = updates.status();
     let download = (
         crate::i18n::text("update-open-page"),
@@ -1022,22 +1053,6 @@ pub(super) fn about_updates(
         !installing,
         primary_enabled,
     );
-    form.about_section(crate::i18n::text("ui-status"));
-    form.group(|form| {
-        form.desktop_connection(connected, copied);
-        form.system_info_row(
-            crate::i18n::text("ui-operating-system"),
-            &crate::system_info::system().summary(),
-            std::env::consts::ARCH,
-        );
-    });
-    form.about_section(crate::i18n::text("ui-project-resources"));
-    form.resource_grid(vec![
-        (icon::GLOBE_ICON, crate::i18n::text("ui-homepage"), Action::ProjectLink("https://luciddesk.bbkingdom365.com/")),
-        (icon::CODE_ICON, crate::i18n::text("ui-project-website"), Action::ProjectLink("https://github.com/Yuch3nE/luciddesk")),
-        (icon::HISTORY_ICON, crate::i18n::text("ui-release-history"), Action::ProjectLink(crate::i18n::text("ui-changelog-url"))),
-        (icon::FEEDBACK_ICON, crate::i18n::text("ui-report-an-issue"), Action::ProjectLink("https://github.com/Yuch3nE/luciddesk/issues")),
-    ]);
 }
 
 fn backup_failure(form: &mut SettingsForm<'_>, view: &recovery::View) -> bool {

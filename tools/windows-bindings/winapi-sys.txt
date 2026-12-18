@@ -345,6 +345,8 @@ Windows.Win32.Storage.FileSystem.SetFileInformationByHandle
 Windows.Win32.Storage.FileSystem.WIN32_FIND_DATAW
 Windows.Win32.Storage.FileSystem.WriteFile
 Windows.Win32.Storage.Packaging.Appx.GetCurrentPackageFullName
+Windows.Win32.Storage.Packaging.Appx.GetStagedPackageOrigin
+Windows.Win32.Storage.Packaging.Appx.PackageOrigin_Store
 Windows.Win32.System.Com.APTTYPE
 Windows.Win32.System.Com.APTTYPEQUALIFIER
 Windows.Win32.System.Com.APTTYPE_MAINSTA

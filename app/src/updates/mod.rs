@@ -10,6 +10,7 @@ pub(crate) mod probe;
 use crate::i18n;
 use semver::Version;
 use serde::Deserialize;
+use std::io;
 use std::sync::{
     Arc,
     atomic::{AtomicBool, Ordering},
@@ -18,11 +19,51 @@ use std::sync::{
 use std::time::{Duration, Instant};
 
 pub const PAGE: &str = "https://github.com/Yuch3nE/luciddesk/releases/latest";
+pub(crate) const STORE_PAGE: &str = "ms-windows-store://pdp/?productid=9P8KDKPVHG9J";
+pub(crate) const STORE_WEB_PAGE: &str = "https://apps.microsoft.com/detail/9P8KDKPVHG9J";
 const CHECK_INTERVAL: Duration = Duration::from_secs(60 * 60);
 const FIRST_CHECK_DELAY: Duration = Duration::from_secs(45);
 const FAILED_CHECK_INTERVAL: Duration = Duration::from_secs(20 * 60);
 
-pub(crate) use install::cleanup_after_start;
+pub(crate) fn cleanup_after_start() {
+    if Channel::current() == Channel::GitHub {
+        install::cleanup_after_start();
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Channel {
+    GitHub,
+    Store,
+    Managed,
+}
+
+impl Channel {
+    fn resolve(marker: io::Result<bool>, from_store: impl FnOnce() -> io::Result<bool>) -> Self {
+        match marker {
+            Ok(false) => Self::GitHub,
+            Ok(true) if matches!(from_store(), Ok(true)) => Self::Store,
+            // Never fall back to the standalone updater on an ambiguous package.
+            _ => Self::Managed,
+        }
+    }
+
+    fn current() -> Self {
+        static CHANNEL: std::sync::OnceLock<Channel> = std::sync::OnceLock::new();
+        *CHANNEL.get_or_init(|| {
+            let marker = std::env::current_exe().and_then(|exe| {
+                crate::msix::has_marker(exe.parent().ok_or(io::ErrorKind::InvalidInput)?)
+            });
+            Self::resolve(marker, crate::msix::from_store)
+        })
+    }
+}
+
+impl Default for Channel {
+    fn default() -> Self {
+        Self::current()
+    }
+}
 
 pub(crate) fn notify_ready() {
     use windows_sys::Win32::{
@@ -73,6 +114,9 @@ pub(crate) fn applying(root: &std::path::Path) -> Result<bool, String> {
 }
 
 pub fn automatic_enabled(store: &luciddesk_storage::WorkspaceStore) -> bool {
+    if Channel::current() != Channel::GitHub {
+        return false;
+    }
     store
         .preference("auto_check_updates")
         .ok()
@@ -145,6 +189,7 @@ impl Drop for Work {
 
 #[derive(Default)]
 pub struct Controller {
+    channel: Channel,
     installer: Option<install::Running>,
     #[cfg(test)]
     preview: bool,
@@ -158,6 +203,15 @@ pub struct Controller {
     automatic: bool,
 }
 impl Controller {
+    pub(crate) fn channel(&self) -> Channel {
+        self.channel
+    }
+
+    #[cfg(test)]
+    pub(crate) fn with_channel(channel: Channel) -> Self {
+        Self { channel, ..Self::default() }
+    }
+
     /// Poll from the runtime, independently of the settings window's lifetime.
     /// Results only update the status shown in Settings -> About.
     pub fn maintain(&mut self, enabled: bool, now: Instant) {
@@ -178,6 +232,9 @@ impl Controller {
     }
 
     pub fn set_automatic_enabled(&mut self, enabled: bool, now: Instant) {
+        if self.channel != Channel::GitHub {
+            return;
+        }
         let previous = self.automatic_enabled.replace(enabled);
         if enabled {
             if previous == Some(false) {
@@ -252,7 +309,7 @@ impl Controller {
         controller
     }
     pub fn can_install(&self) -> bool {
-        self.available
+        self.channel == Channel::GitHub && self.available
             .as_ref()
             .is_some_and(|release| matches!(release.install, InstallAvailability::Ready))
     }
@@ -313,6 +370,11 @@ impl Controller {
     }
 
     pub fn status(&self) -> String {
+        match self.channel {
+            Channel::Store => return i18n::text("update-store-managed").into(),
+            Channel::Managed => return i18n::text("update-package-managed").into(),
+            Channel::GitHub => {}
+        }
         if let Some(installer) = &self.installer {
             use handoff::Stage;
             if installer.canceled { return i18n::text("update-canceling").into(); }
@@ -358,6 +420,9 @@ impl Controller {
     }
 
     fn check_with_mode(&mut self, automatic: bool, now: Instant) -> Result<(), String> {
+        if self.channel != Channel::GitHub {
+            return Err(self.status());
+        }
         #[cfg(test)]
         if self.preview {
             const PREVIEW_VERSION: &str = "0.28.2";
@@ -504,6 +569,32 @@ impl Controller {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn update_channel_requires_confirmed_store_origin() {
+        assert_eq!(Channel::resolve(Ok(false), || panic!()), Channel::GitHub);
+        assert_eq!(Channel::resolve(Ok(true), || Ok(true)), Channel::Store);
+        assert_eq!(Channel::resolve(Ok(true), || Ok(false)), Channel::Managed);
+        let invalid = || Err(io::Error::from(io::ErrorKind::InvalidData));
+        assert_eq!(Channel::resolve(Ok(true), invalid), Channel::Managed);
+        assert_eq!(Channel::resolve(invalid(), || panic!()), Channel::Managed);
+    }
+
+    #[test]
+    fn msix_never_schedules_or_starts_github_checks() {
+        for channel in [Channel::Store, Channel::Managed] {
+            let mut controller = Controller::with_channel(channel);
+            let now = Instant::now();
+            controller.maintain(true, now);
+            controller.maintain(true, now + CHECK_INTERVAL);
+            assert_eq!(controller.automatic_deadline(true), None);
+            assert_eq!(controller.check(), Err(controller.status()));
+            assert!(!controller.busy());
+            assert!(!controller.can_install());
+            assert!(controller.available_version().is_none());
+        }
+    }
+
     #[test]
     fn automatic_checks_obey_switch_interval_and_busy_work() {
         let now = std::time::Instant::now();

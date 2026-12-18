@@ -6,6 +6,10 @@ Current version is **0.30.1**. Features, improvements, and fixes are grouped by 
 
 Exit the app before upgrading a portable installation and keep its `data` folder. See the [portable guide](docs/portable.md) (Chinese).
 
+## Unreleased
+
+- MSIX builds no longer check GitHub for updates. Store installations link to LucidDesk in Microsoft Store from Settings → About. Sideloaded builds direct users to the original installation source.
+
 ## 0.30.1 · 2026-12-19
 
 ### Upgrading from 0.29.3 to 0.30.1

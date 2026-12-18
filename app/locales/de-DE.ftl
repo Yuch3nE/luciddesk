@@ -1136,6 +1136,9 @@ compact-menu-title = Windows-11-Kontextmenüs verwenden
 compact-menu-description = Kompakte Kontextmenüs für Desktoppanels verwenden. Ausschalten für klassische Menüs (gilt beim nächsten Öffnen).
 # Manuelle Updates
 update-title = Softwareupdates
+update-store-managed = Der Microsoft Store verwaltet Updates für diese Version.
+update-open-store = Im Microsoft Store anzeigen
+update-package-managed = Verwenden Sie für Updates die ursprüngliche Installationsquelle.
 update-check = Updates suchen
 update-open-page = Zur Download-Seite
 update-retry-check = Erneut prüfen

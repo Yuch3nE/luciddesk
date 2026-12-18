@@ -1136,6 +1136,9 @@ compact-menu-title = Использовать меню Windows 11
 compact-menu-description = Использовать компактное меню в панелях рабочего стола; при отключении показывается классическое (применится при следующем открытии).
 # Обновление вручную
 update-title = Обновление программы
+update-store-managed = Обновлениями этой версии управляет Microsoft Store.
+update-open-store = Открыть в Microsoft Store
+update-package-managed = Получайте обновления из того же источника, откуда установили приложение.
 update-check = Проверить обновления
 update-open-page = Перейти к загрузке
 update-retry-check = Проверить снова

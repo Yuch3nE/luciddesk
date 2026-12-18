@@ -1064,6 +1064,9 @@ pub mod Windows {
             pub mod Packaging {
                 pub mod Appx {
                     windows_link::link!("kernel32.dll" "system" fn GetCurrentPackageFullName(packagefullnamelength : *mut u32, packagefullname : crate::core::PWSTR) -> super::super::super::Foundation::WIN32_ERROR);
+                    windows_link::link!("api-ms-win-appmodel-runtime-l1-1-1.dll" "system" fn GetStagedPackageOrigin(packagefullname : crate::core::PCWSTR, origin : *mut PackageOrigin) -> super::super::super::Foundation::WIN32_ERROR);
+                    pub type PackageOrigin = i32;
+                    pub const PackageOrigin_Store: PackageOrigin = 3;
                 }
             }
         }

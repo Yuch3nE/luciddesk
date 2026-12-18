@@ -1136,6 +1136,9 @@ compact-menu-title = 使用 Windows 11 風格右鍵選單
 compact-menu-description = 在一般面板中使用精簡右鍵選單；關閉後切換為完整選單，下次開啟時生效。
 # 手動更新
 update-title = 軟體更新
+update-store-managed = 此版本由 Microsoft Store 管理更新。
+update-open-store = 在 Microsoft Store 中檢視
+update-package-managed = 請透過原安裝來源更新此版本。
 update-check = 檢查更新
 update-open-page = 前往下載
 update-retry-check = 重試檢查

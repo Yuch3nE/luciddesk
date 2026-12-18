@@ -1136,6 +1136,9 @@ compact-menu-title = Windows 11 스타일 메뉴 사용
 compact-menu-description = 바탕 화면 패널 항목에 간소화된 메뉴를 사용합니다. 끄면 다음부터 전체 메뉴가 표시됩니다.
 # 수동 업데이트
 update-title = 소프트웨어 업데이트
+update-store-managed = 이 버전의 업데이트는 Microsoft Store에서 관리합니다.
+update-open-store = Microsoft Store에서 보기
+update-package-managed = 처음 설치한 경로에서 업데이트를 받으세요.
 update-check = 업데이트 확인
 update-open-page = 다운로드 페이지 열기
 update-retry-check = 다시 확인

@@ -409,12 +409,17 @@ pub(super) fn execute(context: Context<'_>, action: &Action, bounds: Option<Rect
             invalidate = true;
         }
         Action::ProjectLink(url) => {
-            if let Err(error) = luciddesk_shell::open_shell_identity(
+            let open = |url: &str| luciddesk_shell::open_shell_identity(
                 hwnd as isize,
                 &luciddesk_core::ShellIdentity::Namespace {
-                    parsing_name: (*url).into(),
+                    parsing_name: url.into(),
                 },
-            ) {
+            );
+            let result = match open(url) {
+                Err(_) if *url == crate::updates::STORE_PAGE => open(crate::updates::STORE_WEB_PAGE),
+                result => result,
+            };
+            if let Err(error) = result {
                 window::error_for(hwnd, &error.to_string());
             }
         }

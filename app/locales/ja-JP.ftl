@@ -1136,6 +1136,9 @@ compact-menu-title = Windows 11 スタイルのメニューを使用
 compact-menu-description = デスクトップパネルの項目にコンパクトメニューを使用します。オフにすると、次回から従来のメニューを表示します。
 # 手動更新
 update-title = ソフトウェアの更新
+update-store-managed = このバージョンの更新は Microsoft Store が管理します。
+update-open-store = Microsoft Store で表示
+update-package-managed = インストール元からこのバージョンを更新してください。
 update-check = 更新を確認
 update-open-page = ダウンロードページへ
 update-retry-check = 再確認

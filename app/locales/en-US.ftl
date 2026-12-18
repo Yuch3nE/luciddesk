@@ -1136,6 +1136,9 @@ compact-menu-title = Use Windows 11 context menus
 compact-menu-description = Use compact context menus in desktop panels. Turn off for classic menus (applies next time a menu opens).
 # Software updates
 update-title = Software updates
+update-store-managed = Microsoft Store manages updates for this version.
+update-open-store = View in Microsoft Store
+update-package-managed = Use the original installation source to update this version.
 update-check = Check for updates
 update-open-page = Go to downloads
 update-retry-check = Retry check

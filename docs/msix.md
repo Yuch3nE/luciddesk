@@ -89,6 +89,8 @@ Get-AppxPackage -Name 'Yuchen95.LucidDesk' |
 
 ## 更新与卸载
 
+带 `msix` 标记的应用不通过 GitHub 自动或手动检查更新，也不启动独立更新器。仅当 Windows 通过 `GetStagedPackageOrigin` 确认当前包来自 Microsoft Store 时，“设置 → 关于”才显示商店按钮。点击后打开 `ms-windows-store://pdp/?productid=9P8KDKPVHG9J`，无法启动协议时尝试[网页详情](https://apps.microsoft.com/detail/9P8KDKPVHG9J)。按钮不表示已检查更新或已有新版。侧载包或无法确认来源时，页面提示通过原安装来源更新。各渠道共用配置时，MSIX 不修改普通版的自动检查偏好。
+
 更新由 Windows 的包部署机制处理。旧主程序退出并释放 Explorer 中的桌面组件后，新版启动时根据包内 DLL 的哈希准备匹配副本；相同内容复用同一目录，不覆盖正在使用的不同版本。主程序保留旧组件占用检查，组件尚未释放时等待重连。
 
 使用 PowerShell 侧载更新时，普通 `Add-AppxPackage -Path <新版包>` 在应用占用包资源时可能返回 `0x80073D02`。`-ForceTargetApplicationShutdown` 可关闭目标应用后更新；此命令不负责重新启动 LucidDesk。App Installer 和 Microsoft Store 的更新交互应分别验收。
