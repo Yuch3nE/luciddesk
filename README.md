@@ -12,7 +12,7 @@
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-2EA44F?style=flat-square&labelColor=374151)](LICENSE)
 [![CI status](https://img.shields.io/github/actions/workflow/status/Yuch3nE/luciddesk/build.yml?style=flat-square&label=CI&labelColor=374151)](https://github.com/Yuch3nE/luciddesk/actions/workflows/build.yml)
-[![Version: 0.29.3](https://img.shields.io/badge/Version-0.29.3-8250DF?style=flat-square&labelColor=374151)](CHANGELOG.md)
+[![Version: 0.30.0](https://img.shields.io/badge/Version-0.30.0-8250DF?style=flat-square&labelColor=374151)](CHANGELOG.md)
 [![Windows: 10 / 11](https://img.shields.io/badge/Windows-10%20%2F%2011-0078D4?style=flat-square&labelColor=374151)](#系统与兼容性)
 [![Arch: x64](https://img.shields.io/badge/Arch-x64-64748B?style=flat-square&labelColor=374151)](docs/portable.md)
 
@@ -28,7 +28,7 @@ LucidDesk 是一款免费、开源的原生 Windows 桌面整理工具。你可�
 
 [开始使用](#开始使用) · [功能](#功能) · [界面截图](#界面截图) · [升级与备份](#升级与备份) · [常见问题](#常见问题)
 
-> **0.29.3** 汇总自 **0.28.9** 以来的更新。关闭 Windows 自动排列后，图标拖回桌面时会按松手位置摆放。文件夹面板跟随资源管理器的显示设置，Windows 11 右键菜单和 Everything 搜索也有多项修复。详见[更新记录](CHANGELOG.md#0293--2026-12-12)。
+> **0.30.0** 修复了退出系统截图时面板突然盖住其他窗口、移动鼠标时重命名输入框闪烁的问题。支持变化通知的 Everything 1.5 实例可自动刷新搜索结果。ZIP 更新会在关闭程序前复查可用空间。详见[更新记录](CHANGELOG.md#0300--2026-12-17)。
 
 <a id="开始使用"></a>
 
@@ -61,7 +61,7 @@ LucidDesk 是一款免费、开源的原生 Windows 桌面整理工具。你可�
 | 图标排列与排序 | 支持 **自动排列图标**、**对齐到网格** 或自由摆放，可按文件名、修改时间、类型或大小排序 |
 | 多种面板视图 | 每个桌面面板与文件夹面板均可独立选择 **图标与名称**、**仅图标**（小 / 中 / 大）或 **列表** 视图 |
 | 文件夹面板 | 在桌面直接浏览常用文件夹与子目录，同步资源管理器隐藏项与扩展名设置，支持标题 **彩色文件夹图标** 与自动刷新 |
-| 搜索与空格预览 | 接入 Everything 快速检索本地文件，选中文件按空格即可预览 |
+| 搜索与空格预览 | 用 Everything 搜索本地文件，选中文件后按空格调用 QuickLook 或 PowerToys Peek |
 | 外观与专注 | 自定义应用主题、窗口材质（纯色 / 亚克力 / Mica / Mica Alt）、圆角、字体、**标题加粗** 与 **边缘吸附**；支持 **收起面板**、**自动收起**、**锁定面板** 与 **始终置顶** |
 | 双击隐藏桌面 | 在 **设置 → 通用 → 桌面操作** 开启后，双击桌面空白处隐藏所有图标与面板，再次双击恢复 |
 | 备份与恢复 | 支持自动或手动备份设置与面板布局，支持导出副本、从历史记录恢复以及 **撤销本次恢复** |
@@ -77,7 +77,7 @@ LucidDesk 是一款免费、开源的原生 Windows 桌面整理工具。你可�
 | 功能 | 准备与启用方式 |
 | --- | --- |
 | 文件搜索 | 安装并运行 Everything（1.4 及以上版本并启用 IPC），在 **设置 → Everything 搜索** 中启用 |
-| 空格预览 | 安装 PowerToys Peek 或 QuickLook，在 **设置 → 文件预览** 中选择预览程序并启用 |
+| 空格预览 | 启动 QuickLook，或在 PowerToys 中启用 Peek，再到 **设置 → 文件预览** 选择并启用预览程序 |
 
 这些工具不包含在 LucidDesk 发布包内，各自有独立的系统版本要求（例如新版 [PowerToys](https://learn.microsoft.com/windows/powertoys/install) 需要 Windows 10 2004 及以上；即使 LucidDesk 本身支持 1809，Peek 也无法在旧版系统中使用）。
 

@@ -16,6 +16,12 @@ CLI 和主程序保持相同发布版本；控制协议版本另行维护。CLI 
 
 `settings/agent.rs` 生成指向当前 EXE 所在目录下 `skills/luciddesk-control/` 的安装提示词，由通用剪贴板模块复制。Agent 根据自身环境确定安装位置，复制完整目录并验证文件；不依赖 CLI JSON 导出、编码转换或输出预览。复制按钮不启动 CLI、不安装 Skill。
 
+## 搜索分页与层级呈现
+
+文件夹和搜索查询通过 `control::bounded_page` 按实际 JSON 编码字节和分隔符计费。`search/control.rs` 先预留响应封装和状态字段的空间。请求 `--limit 0` 或在结果替换期间请求分页首屏时，只返回状态。游标绑定结果快照，快照已变或偏移越界时返回 `CONFLICT`。无分页请求超出预算或单条结果无法放入一页时返回 `RESULT_TOO_LARGE`。读取已加载条目不会触发 Everything 查询。
+
+`pane_fields` 和 `tab_values` 在工作区查询与计划预览之间共享持久字段。预览中的项目位置只使用已分配的对外 token。提交后，`present` 先收集需要改层级的面板，再释放工作区借用。`present_layer` 在调用 `SetWindowPos` 前按活动标签重新解析窗口，避免同步回调重入借用。若回执同时包含 `commit_status: committed` 和 `presentation_status: failed`，应检查 `presentation_error` 并重新查询，避免重复提交。
+
 ## 队列通知与并发预览
 
 CLI 窗口使用 `wake::protect_message_dispatch` 保护无参数队列通知，嵌套消息处理结束后再消费请求。合并的是唤醒消息，不是请求；请求 ID、截止时间和回执仍由控制队列处理，不能通过重投递用户命令规避超时或去重规则。

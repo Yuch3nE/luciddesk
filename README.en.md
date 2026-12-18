@@ -12,7 +12,7 @@ Desktop panels · Automatic classification · Folder panels · Everything search
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-2EA44F?style=flat-square&labelColor=374151)](LICENSE)
 [![CI status](https://img.shields.io/github/actions/workflow/status/Yuch3nE/luciddesk/build.yml?style=flat-square&label=CI&labelColor=374151)](https://github.com/Yuch3nE/luciddesk/actions/workflows/build.yml)
-[![Version: 0.29.3](https://img.shields.io/badge/Version-0.29.3-8250DF?style=flat-square&labelColor=374151)](CHANGELOG.en.md)
+[![Version: 0.30.0](https://img.shields.io/badge/Version-0.30.0-8250DF?style=flat-square&labelColor=374151)](CHANGELOG.en.md)
 [![Windows: 10 / 11](https://img.shields.io/badge/Windows-10%20%2F%2011-0078D4?style=flat-square&labelColor=374151)](#compatibility)
 [![Arch: x64](https://img.shields.io/badge/Arch-x64-64748B?style=flat-square&labelColor=374151)](docs/portable.md)
 
@@ -28,7 +28,7 @@ LucidDesk is a free, open-source, native desktop organizer for Windows. Group de
 
 [Get started](#getting-started) · [Features](#features) · [Screenshots](#screenshots) · [Upgrading](#upgrading-and-backups) · [FAQ](#troubleshooting)
 
-> **0.29.3** brings together the changes since **0.28.9**. With Windows auto-arrange off, icons return to the desktop where you drop them. Folder panels follow File Explorer’s display settings. This update also fixes Windows 11 context menu issues and improves Everything search compatibility. See the [changelog](CHANGELOG.en.md#0293--2026-12-12).
+> **0.30.0** fixes panels jumping in front of other windows after a screenshot and flicker while renaming. Search results refresh automatically with Everything 1.5 instances that support change notifications. ZIP updates recheck free space before closing LucidDesk. See the [changelog](CHANGELOG.en.md#0300--2026-12-17).
 
 <a id="getting-started"></a>
 
@@ -61,7 +61,7 @@ See the [user manual](docs/usage.en.md) for everyday workflows, and the [online 
 | Arrangement and sorting | Use **Auto arrange icons**, **Align to grid**, or free placement; sort by name, modified date, type, or size |
 | Per-panel views | Choose **Icons and names**, **Icons only** (Small / Medium / Large), or **List** view independently for every desktop or folder panel |
 | Folder panels | Browse folders and subfolders directly on the desktop, syncing File Explorer's hidden-item and extension settings, with optional **Colored folder icon** headers and automatic refresh |
-| Search and preview | Search local files with Everything and press Space to preview any selected file |
+| Search and preview | Find local files with Everything and press Space to preview a selection with QuickLook or PowerToys Peek |
 | Appearance and focus | Customize app theme, window material (Solid color / Acrylic / Mica / Mica Alt), corner rounding, fonts, **Bold titles**, and **Edge snapping**; **Collapse panel**, enable **Auto-collapse**, **Lock panel**, or pin **Always on top** |
 | Double-click to hide | Enable under **Settings → General → Desktop actions**, then double-click empty desktop space to hide or restore icons and panels |
 | Backup and restore | Back up settings and panel layouts automatically or manually, export copies, restore from history, and **Undo this restore** |
@@ -77,7 +77,7 @@ Both features are off by default and rely on separately installed tools:
 | Feature | Setup |
 | --- | --- |
 | File search | Install and run Everything (version 1.4 or newer with IPC enabled), then turn it on in **Settings → Everything search** |
-| Spacebar preview | Install PowerToys Peek or QuickLook, then select it and turn it on in **Settings → File preview** |
+| Spacebar preview | Start QuickLook or enable Peek in PowerToys, then choose your app and enable preview under **Settings → File preview** |
 
 These tools are not bundled with LucidDesk and may have higher Windows version requirements (for example, current [PowerToys](https://learn.microsoft.com/windows/powertoys/install) requires Windows 10 2004 or later, even though LucidDesk itself runs on 1809).
 

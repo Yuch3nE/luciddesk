@@ -1,4 +1,4 @@
-<!-- release-doc-version: 0.29.3 -->
+<!-- release-doc-version: 0.30.0 -->
 
 # CLI 使用
 
@@ -6,7 +6,7 @@
 
 使用安装目录中的 `luciddesk-cli.exe` 控制正在运行的 LucidDesk。无需安装 Rust，也无需编译。主程序、CLI 和 Skill 应来自同一套发布包；命令不会替你启动主程序。
 
-适用于 LucidDesk 0.29.3。使用前可通过 `capabilities --json` 确认正在运行的程序支持哪些操作。
+适用于 LucidDesk 0.30.0。使用前可通过 `capabilities --json` 确认正在运行的程序支持哪些操作。
 
 ## 先确认连接
 
@@ -342,7 +342,21 @@ $retryArgs = [string[]]$result.data.recovery.retry_args
 | `search.refresh` | `pane_id` | 刷新当前查询并推进查询代次，一次重新加载至多 400 条。其余结果可通过 `search.more` 继续加载 |
 | `search.more` | `pane_id` | 加载下一页；忙碌时报告失败，没有更多时不操作 |
 
-启用 `capabilities.search_pagination` 后，`search get --id ID --limit 0 --json` 只读状态，`entries` 为 `null`。用 `--limit 1..500` 分页读取已加载结果，原样传回 `--cursor CURSOR`，直到 `page.next_cursor` 为 `null`。单页也受响应字节上限约束。遇到 `CONFLICT` 时丢弃已读分页，从第一页重新读取。`page.total` 只统计已加载结果，`has_more` 表示 Everything 还有结果可通过 `search.more` 加载。若 Windows 路径含无法表示为 Unicode 的字符，条目的 `path` 为 `null`，`path_utf16` 保留原始 UTF-16 码元。
+#### 分页读取搜索结果
+
+确认 `capabilities --json` 返回 `search_pagination` 后，将下面的 `ID` 换成 `pane list --json` 返回的搜索面板 ID。
+
+```powershell
+.\luciddesk-cli.exe search get --id ID --limit 0 --json
+.\luciddesk-cli.exe search get --id ID --limit 100 --json
+.\luciddesk-cli.exe search get --id ID --cursor CURSOR --json
+```
+
+1. 用 `--limit 0` 检查状态。此时 `entries` 为 `null`。等目标查询的 `busy` 和 `replacing` 都为 `false`、`failed` 为 `false` 后再读第一页。
+2. `--limit` 可选 1 到 500。响应还有字节上限，即使返回条数少于请求值，也要以 `data.page.next_cursor` 为准。仅在它非空时执行第三条命令，将 `CURSOR` 换成原值。若返回 `CONFLICT`，丢弃已读分页并重新开始。
+3. `page.total` 只统计面板已加载的结果。游标读完后若 `has_more` 仍为 `true`，可用 `search.more` 让面板继续从 Everything 加载，完成后重新获取快照。
+
+若 Windows 路径含无法表示为 Unicode 的字符，条目的 `path` 为 `null`，`path_utf16` 保留原始 UTF-16 码元。
 
 `search get --id ID --json` 返回 `query`、`generation`、`busy`、`failed`、`replacing`、`total`、`loaded_count`、`has_more` 和已加载 `entries`。执行成功只说明输入/分页请求已经处理，不能据此认定异步查询完成。以返回的代次查询，等待 `busy:false`，再检查 `failed`；加载替换期间旧结果仍可能存在。Everything 必须可用，关闭的搜索面板需先通过设置启用。查询最长 32767 UTF-16 单元，不接受 NUL。
 

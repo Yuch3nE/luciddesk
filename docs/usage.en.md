@@ -1,4 +1,4 @@
-<!-- manual-version: 0.29.3 -->
+<!-- manual-version: 0.30.0 -->
 
 # LucidDesk User Manual
 
@@ -8,7 +8,7 @@ Start with your first panel, then look up any task you need below.
 
 ## Start in five minutes
 
-For LucidDesk 0.29.3. Requires **Windows 10 1809 (build 17763), x64, or later**. Mica and Mica Alt require Windows 11.
+For LucidDesk 0.30.0. Requires **Windows 10 1809 (build 17763), x64, or later**. Mica and Mica Alt require Windows 11.
 
 1. Install or fully extract LucidDesk and launch it. Find its tray icon near the Windows clock (expand hidden icons if needed).
 2. Right-click the tray icon and choose **New panel**.
@@ -30,6 +30,8 @@ Click **…** in the panel header or right-click empty panel space to open the p
 | Temporarily hide panel contents | Choose **Collapse panel** (or enable **Auto-collapse**) |
 | Fix the panel’s position, size, and name | Enable **Lock panel** (you can still organize icons, sort, or switch tabs) |
 | Keep a panel above other windows | Enable **Always on top** |
+
+With **Auto-collapse** enabled, the panel collapses about 600 ms after the pointer leaves and expands after about 120 ms over the title bar. If you collapse it manually with the pointer still on the title bar, move away and back to expand it. Turning off auto-collapse restores your last manual choice.
 
 You can drag files directly from a desktop panel into Windows Terminal and other apps (for example, to insert file paths). If you drag an icon over another window and return to a panel, it lands where you release it.
 
@@ -57,6 +59,7 @@ Use the **Desktop organization** window to automatically sort newly added icons 
 ### Find or hide panels
 
 - **Show all panels:** Click the tray icon or right-click and choose **Show panels**. You can also enable a global shortcut under **Settings → Panel layout → Show all panels** (preset: `Ctrl + Shift + D`).
+  This brings panels forward temporarily. When you switch apps, ordinary panels return to the desktop. To keep a panel above other windows, toggle **Always on top** in that panel’s **…** menu. Tabs in the same window share this setting. Turning it off leaves other windows unchanged. Exiting the Windows snipping overlay (`Win + Shift + S`) also leaves the setting intact.
 - **Double-click to hide desktop:** Enable under **Settings → General → Desktop gestures**. Double-click empty desktop space to hide all icons and panels; double-click again or click the tray icon to restore them.
 
 ## Tabs
@@ -96,7 +99,12 @@ Copy diagnostics from **Settings → About** and look for `Folder thumbnail cach
 2. Open **Settings → Everything search**. When the status shows that Everything is running, turn on **Enable search panel**. Select **Refresh** to check again after starting Everything.
 3. Type a filename or query and double-click (or press `Enter`) to open a result. Press `Ctrl + Enter` to open the file location, or `Ctrl + Shift + C` to copy the full path.
 
-Everything query syntax is supported—for example, `ext:pdf` for PDFs or `folder:` for folders. If no results appear, confirm Everything is running with IPC enabled and press `F5` to retry.
+Settings checks the service as soon as you open the page. The version, protocol, and instance name may appear a moment later. With multiple instances running, LucidDesk prefers IPC3 and then the default instance within the same protocol.
+
+- Everything 1.5 over IPC3 refreshes results automatically when the instance supports change notifications. With Everything 1.4.1 over IPC2 or an instance without notifications, press `F5` to refresh.
+- Scroll down to load more results without losing your place. If a refresh shortens the list, the scroll position stays within the loaded results.
+
+Try `ext:pdf` for PDFs or `folder:` for folders. If no results appear, confirm Everything is running with IPC enabled and press `F5` to retry.
 
 ## File preview
 
@@ -104,7 +112,9 @@ Everything query syntax is supported—for example, `ext:pdf` for PDFs or `folde
 2. Open **Settings → File preview**, select your preview app, and turn on **Enable file preview** (defaults to `Space`, customizable).
 3. Select a file in a panel and press `Space` to preview it.
 
-With preview enabled, LucidDesk checks the new provider before switching and keeps the current one if the new service is unavailable. Settings shows the version when available. Choose a shortcut that does not conflict with Show panels, file commands or search commands. If a saved shortcut conflicts, LucidDesk uses `Space` for the session and leaves the configuration file unchanged at startup.
+If you just started the preview app, select **Refresh**. You can use it as soon as the status says it is running. Version details may appear later. With preview enabled, LucidDesk keeps your current selection if the new app is unavailable.
+
+Choose a shortcut that does not conflict with Show all panels, file commands, or search commands. If a saved shortcut conflicts, LucidDesk uses `Space` for the session and leaves the configuration file unchanged at startup.
 
 > Everything and preview tools are not bundled with LucidDesk and are off by default. Check each tool’s own OS requirements (such as [PowerToys](https://learn.microsoft.com/windows/powertoys/install)), as LucidDesk’s Windows 10 1809 minimum does not guarantee third-party compatibility.
 
@@ -168,6 +178,8 @@ Under **Settings → Backup & restore → Advanced options**, you can open the c
 
 Save or export a backup in **Backup & restore** before updating. When an update is available, select **View update** in **Settings → About** to see the version and release notes. Choose **Download update** to see progress through download, verification, and extraction. You can cancel before installation or retry a failed download. When the SHA-256 check finishes, choose **Install and restart** to update in place. This applies to EXE, standard ZIP, and portable ZIP builds. Automatic checks run shortly after startup and once an hour thereafter by default, and can be disabled anytime.
 
+Standard and portable ZIP updates recheck free space before closing the app. If space is low, free up space on the installation drive and retry. If the updater reports a file conflict, back up the named file and move it outside the program folder. If startup cannot be confirmed, keep the recovery folder while you check whether the new version starts.
+
 For manual updates, choose **Exit LucidDesk** from the tray first and use the same package format. Keep the `data` folder and extensionless `portable` marker when replacing portable files. See [installation and updates](installer.md) for details.
 
 ## Agents and the command line
@@ -179,7 +191,7 @@ To let an external agent help organize your workspace:
 3. Have the agent inspect your current layout and preview its plan before applying changes.
 
 Good practices:
-- **Review diffs:** Preview summaries let you review changes quickly; if a summary is truncated or mentions additional changes, ask the agent to inspect the full diff before confirming. The CLI also supports read-only desktop organization previews and paginated folder queries.
+- **Review diffs:** If a preview summary is truncated or mentions additional changes, ask the agent to inspect the full diff before confirming. The CLI also supports read-only organization previews, search status checks, and paginated reads of folders and search results.
 - **Concurrency & timeouts:** If a preview reports waiting for a save or another backup task, wait per the returned guidance and preview again. If a submission times out, check its receipt before retrying to avoid duplicate actions.
 - **Backup commands:** The CLI can list, create, export, and restore backups (exports never overwrite existing files; restores save a pre-restore snapshot first). See the [CLI guide](cli.md#english-quick-start), or use **Backup & restore** directly.
 - **Privacy:** External agents may receive queried filenames, paths, and layout details—choose a provider matching your privacy needs. Turning off **Allow CLI and Agent control** blocks future connections without undoing submitted changes.

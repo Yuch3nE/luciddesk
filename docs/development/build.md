@@ -145,6 +145,14 @@ CI 按准备脚本版本缓存 Inno 编译器。Build CI 将 Windows 测试与�
 
 关于页支持自动与手动检查新版本及打开 Release 页面。`config.toml` 的 `[updates].auto_check` 默认为 `true`，启动后执行首次检查，此后每小时检查一次；关闭开关会取消当前自动检查，手动检查仍可使用。运行时共享检查结果，关闭设置窗口后后台检查继续；每次运行对同一新版只自动提示一次版本号，后台失败不弹窗。发布时同步维护仓库根目录的 `version.json` 与 Cargo 工作区版本。标签发布会核对版本并将文件作为 Release 附件上传。客户端通过固定路径 `releases/latest/download/version.json` 检查版本，旧版缺少附件（HTTP 404）时再请求 GitHub Releases API。请求使用后台 WinHTTP，支持 Windows 代理和显式 `HTTPS_PROXY` HTTP 代理，并比较稳定版本号（标签可有 `v` 前缀）。支持的发行版可在关于页下载并校验 SHA-256，或打开发行页手动下载。
 
+### ZIP 更新事务与重启
+
+`app/src/updates/install.rs` 在后台准备更新器，准备阶段允许取消。普通和便携 ZIP 由 `app/updater/package.rs` 按已安装的 `build.json` 校验目标路径。`completeFileList` 为真时，除清单自身外，已有同名文件必须属于安装清单。早期清单可能缺少顶层手册，对旧包保留兼容处理。预检完成后和请求原程序退出前，分别在安装卷核对复制 EXE、DLL 所需的额外空间。
+
+`package/transaction.rs` 通过受保护的文件句柄备份和替换，跳过内容相同的非二进制文件。替换失败时逆序回滚。重启阶段单独处理，`restart.rs` 最多等待 30 秒。支持 `signalsReady` 的版本优先使用就绪事件，否则检查新进程的托盘窗口。未确认启动时保留 ZIP 恢复目录，避免自动降级已经迁移的数据。排查步骤见[更新器日志](logging.md)。
+
+### 安装器验证
+
 验证命令（MSI 安装器测试使用随机测试产品名称和 UpgradeCode、快捷方式名称和工作区临时目录，安装与卸载自己的测试注册项）：
 
 ```powershell

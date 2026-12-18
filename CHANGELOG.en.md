@@ -2,9 +2,30 @@
 
 [简体中文](CHANGELOG.md) · English
 
-Current version is **0.29.3**. Features, improvements, and fixes are grouped by release.
+Current version is **0.30.0**. Features, improvements, and fixes are grouped by release.
 
 Exit the app before upgrading a portable installation and keep its `data` folder. See the [portable guide](docs/portable.md) (Chinese).
+
+## 0.30.0 · 2026-12-17
+
+### Panel stacking and interaction
+
+- Fixed menu commands occasionally affecting a different panel. Turning off **Always on top** for one panel preserves the setting on the others.
+- Fixed desktop panels briefly covering applications when exiting `Win + Shift + S`. Panels brought forward with **Show all panels** now return to the desktop together when you switch apps.
+- Panels retain their expanded size across manual and automatic collapse. Renaming an inactive tab updates the tab bar immediately.
+- Fixed flicker in rename and font search fields when moving the pointer. Icon and list views repaint only the affected hover areas. Top and bottom panel borders now have more consistent brightness.
+
+### Search, preview, and folders
+
+- File preview and Everything settings check service status when you open the page and fill in version details as they arrive. With preview enabled, switching to an unavailable app leaves your current selection in place. Shortcut checks cover Show all panels, file actions, and search commands.
+- LucidDesk prefers IPC3 when multiple Everything instances are running. Everything 1.5 instances that support change notifications can refresh results automatically. Loading more results checks for gaps between pages and preserves your scroll position.
+- Sorting or navigating a folder refreshes only that panel. LucidDesk releases idle thumbnails over time and clears the cache when you close the last folder panel. Diagnostics copied from **About** include cache usage and hits.
+- The CLI can read search status alone with `search get --id ID --limit 0 --json` or page through loaded results. See the [CLI guide](docs/cli.md) (Chinese).
+
+### Updates and recovery
+
+- Fixed long delays when installing portable updates on Windows 10. The updater starts in the background and you can cancel during preparation.
+- Standard and portable ZIP updates recheck free space before closing LucidDesk, use the installed file list to protect user files, and skip identical nonbinary files. If startup cannot be confirmed, the updater keeps the recovery folder. See [installation and updates](docs/installer.md) (Chinese).
 
 ## 0.29.3 · 2026-12-12
 
