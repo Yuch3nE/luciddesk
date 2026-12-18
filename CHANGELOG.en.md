@@ -8,6 +8,11 @@ Exit the app before upgrading a portable installation and keep its `data` folder
 
 ## 0.30.0 · 2026-12-17
 
+### Upgrading from 0.29.3
+
+- The 0.29.3 updater may report “LucidDesk could not be closed safely”. Exit LucidDesk from the system tray and update manually once. This release fixes the issue for future updates.
+- For an installed copy, run `-setup.exe` over the existing installation. No uninstall is needed. Older clients may miss the renamed standard ZIP (`-standard.zip`). For portable copies, choose `-portable.zip`. Extract the matching ZIP and replace the program files in the existing folder, keeping `data` and your own files.
+
 ### Panel stacking and interaction
 
 - Fixed menu commands occasionally affecting a different panel. Turning off **Always on top** for one panel preserves the setting on the others.

@@ -66,6 +66,17 @@ const perks = en
             </li>
           ))}
         </ul>
+        <aside class="mt-5 rounded-xl border border-line bg-page/75 p-4 text-sm leading-6 text-heading">
+          <strong>{en ? 'Upgrading from 0.29.3?' : '从 0.29.3 升级？'}</strong>
+          <p class="mt-1">
+            {en
+              ? 'The old updater may fail to close LucidDesk. Exit from the system tray and update manually once using the same edition. Keep the data folder for portable copies.'
+              : '旧更新器可能无法关闭 LucidDesk。请从系统托盘退出，下载与当前版本同类型的包，手动升级一次。便携版请保留 data 文件夹。'}
+          </p>
+          <a class="mt-2 inline-block font-medium text-primary underline underline-offset-4 dark:text-blue-300" href={localizedPath('/installation/#updates', lang)}>
+            {en ? 'Manual update instructions' : '查看手动升级步骤'}
+          </a>
+        </aside>
         <div class="mt-7 flex flex-wrap items-center gap-3">
           <Button variant="primary" text={t("前往 GitHub 下载")} icon="download" href="https://github.com/Yuch3nE/luciddesk/releases/latest"/>
           <Button variant="secondary" text={en ? 'Installation guide' : '安装与更新指南'} href={localizedPath("/installation/", lang)}/>
