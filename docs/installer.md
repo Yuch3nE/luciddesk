@@ -4,11 +4,11 @@
 
 最低系统要求：**Windows 10 1809（Build 17763）x64**，或 Windows 11 x64。安装版会拒绝低于此版本的系统；ZIP 版也遵循相同要求。
 
-下载请到 [GitHub Releases](https://github.com/Yuch3nE/luciddesk/releases)，选择对应版本的附件。安装后从[使用手册](https://luciddesk.bbkingdom365.com/guide/)开始。
+推荐从 **[Microsoft Store 安装 LucidDesk](https://apps.microsoft.com/detail/9P8KDKPVHG9J)**。商店负责安装和更新，在「设置 → 关于」中选择「在 Microsoft Store 中查看」可打开商店详情页。安装后从[使用手册](https://luciddesk.bbkingdom365.com/guide/)开始。
 
-默认发布 EXE 安装包，另支持从源码构建 MSI。日常使用推荐 EXE，可在向导中选择当前用户或所有用户；MSI 适合使用 Windows Installer 部署的场景。
+如需自选目录或为所有用户安装，请从 [GitHub Releases](https://github.com/Yuch3nE/luciddesk/releases/latest) 下载 EXE 安装包。使用 Windows Installer 部署时，也可从源码构建 MSI。
 
-## 更新
+## 更新独立安装版
 
 **从 0.29.3 升级**时，旧更新器可能提示「LucidDesk could not be closed safely」。请从系统托盘退出 LucidDesk，运行新版 `-setup.exe` 覆盖安装一次，保留原安装范围和目录，无需卸载。
 

@@ -1,5 +1,6 @@
 ---
 import { localeOf, translator, localizedPath } from '~/lib/i18n';
+import { releasesUrl, storeUrl } from '~/lib/downloads';
 import RepositoryLink from "~/components/RepositoryLink";
 const lang = localeOf(Astro.url.pathname);
 const en = lang === 'en';
@@ -26,7 +27,8 @@ const t = translator(lang);
         <h3 class="text-xs font-semibold tracking-wider text-heading">{en ? 'PRODUCT' : '产品'}</h3>
         <ul class="mt-3.5 space-y-2.5 text-sm text-muted">
           <li><a class="hover:text-primary transition-colors" href={localizedPath("/features/", lang)}>{en ? 'Features' : '探索功能'}</a></li>
-          <li><a class="hover:text-primary transition-colors" href={localizedPath("/#download", lang)}>{en ? 'Download' : '下载 Windows 版'}</a></li>
+          <li><a class="hover:text-primary transition-colors" href={storeUrl}>Microsoft Store</a></li>
+          <li><a class="hover:text-primary transition-colors" href={localizedPath("/#download", lang)}>{en ? 'Other downloads' : '其他下载方式'}</a></li>
           <li><a class="hover:text-primary transition-colors" href={localizedPath("/changelog/", lang)}>{en ? 'Changelog' : '更新日志'}</a></li>
         </ul>
       </nav>
@@ -45,7 +47,7 @@ const t = translator(lang);
         <h3 class="text-xs font-semibold tracking-wider text-heading">{en ? 'COMMUNITY' : '开源与反馈'}</h3>
         <ul class="mt-3.5 space-y-2.5 text-sm text-muted">
           <li><RepositoryLink lang={lang} className="-ml-2 h-8 px-2" /></li>
-          <li><a class="hover:text-primary transition-colors" href="https://github.com/Yuch3nE/luciddesk/releases/latest">{en ? 'GitHub Releases' : 'GitHub 发布页'}</a></li>
+          <li><a class="hover:text-primary transition-colors" href={releasesUrl}>{en ? 'GitHub Releases' : 'GitHub 发布页'}</a></li>
           <li><a class="hover:text-primary transition-colors" href="https://github.com/Yuch3nE/luciddesk/issues">{t("反馈问题")}</a></li>
         </ul>
       </nav>

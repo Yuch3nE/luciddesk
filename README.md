@@ -16,7 +16,9 @@
 [![Windows: 10 / 11](https://img.shields.io/badge/Windows-10%20%2F%2011-0078D4?style=flat-square&labelColor=374151)](#系统与兼容性)
 [![Arch: x64](https://img.shields.io/badge/Arch-x64-64748B?style=flat-square&labelColor=374151)](docs/portable.md)
 
-[🌐 官网](https://luciddesk.bbkingdom365.com/) · [⬇️ 下载](https://github.com/Yuch3nE/luciddesk/releases/latest) · [✨ 探索功能](https://luciddesk.bbkingdom365.com/features/) · [📖 使用指南](https://luciddesk.bbkingdom365.com/guide/) · [📋 更新记录](CHANGELOG.md)
+**[从 Microsoft Store 免费获取（推荐）](https://apps.microsoft.com/detail/9P8KDKPVHG9J)** · [其他下载方式](https://github.com/Yuch3nE/luciddesk/releases/latest)
+
+[🌐 官网](https://luciddesk.bbkingdom365.com/) · [✨ 探索功能](https://luciddesk.bbkingdom365.com/features/) · [📖 使用指南](https://luciddesk.bbkingdom365.com/guide/) · [📋 更新记录](CHANGELOG.md)
 
 </div>
 
@@ -34,7 +36,9 @@ LucidDesk 是一款免费、开源的原生 Windows 桌面整理工具。你可�
 
 ## 🚀 开始使用
 
-前往 [GitHub Releases 下载](https://github.com/Yuch3nE/luciddesk/releases/latest)，日常使用推荐 **安装版**。三种发布包功能完全一致，均支持在应用内自动校验并更新：
+推荐从 **[Microsoft Store 安装 LucidDesk](https://apps.microsoft.com/detail/9P8KDKPVHG9J)**。商店会管理安装和后续更新。
+
+如果需要自选安装目录、免安装运行或随身携带配置，可从 [GitHub Releases](https://github.com/Yuch3nE/luciddesk/releases/latest) 下载以下版本。
 
 | 发布包 | 适合场景 | 配置保存位置 |
 | --- | --- | --- |
@@ -44,7 +48,7 @@ LucidDesk 是一款免费、开源的原生 Windows 桌面整理工具。你可�
 
 **从 0.29.3 升级时**，旧更新器可能无法关闭程序。请先从托盘退出，下载对应类型的包手动更新一次。安装版无需卸载，便携版请保留 `data` 文件夹。
 
-1. 运行安装程序，或将 ZIP 压缩包完整解压到独立文件夹后启动 `luciddesk.exe`（不要直接在压缩包内运行，也不要只复制单个文件）。
+1. 商店版从开始菜单启动。使用 GitHub 版本时，运行安装程序，或完整解压 ZIP 后启动 `luciddesk.exe`。
 2. 右键任务栏右下角的 LucidDesk 托盘图标，选择 **新建面板**，再把桌面图标拖入面板即可开始收纳。
 3. 拖动面板标题栏可移动位置，拖动边缘可调整大小；点击标题栏右侧 **…** 或右键面板空白处，可调整视图、排序与图标排列方式。
 
@@ -125,7 +129,11 @@ LucidDesk 是一款免费、开源的原生 Windows 桌面整理工具。你可�
 
 ## 🔄 升级与备份
 
-可在 **设置 → 关于** 手动或自动检查更新。检测到可用新版本时，点击 **查看更新** 阅读更新说明。选择 **下载更新**，校验完成后点击 **安装并重启**。升级前建议先在 **设置 → 备份与恢复** 创建一份备份。
+升级前建议先在 **设置 → 备份与恢复** 创建一份备份。
+
+**商店版**由 Microsoft Store 管理更新。打开 **设置 → 关于 → 在 Microsoft Store 中查看** 可直达商店详情页。
+
+**GitHub 版本**可在 **设置 → 关于** 手动或自动检查更新。点击 **查看更新** 阅读说明，选择 **下载更新**，校验完成后点击 **安装并重启**。如需手动升级，请按当前版本选择对应方式。
 
 - **安装版**：退出程序后运行新版安装程序，沿用原安装范围与目录即可。
 - **普通 ZIP**：退出程序后替换程序文件，用户配置目录会自动保留。

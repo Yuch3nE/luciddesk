@@ -16,7 +16,9 @@ Desktop panels · Automatic classification · Folder panels · Everything search
 [![Windows: 10 / 11](https://img.shields.io/badge/Windows-10%20%2F%2011-0078D4?style=flat-square&labelColor=374151)](#compatibility)
 [![Arch: x64](https://img.shields.io/badge/Arch-x64-64748B?style=flat-square&labelColor=374151)](docs/portable.md)
 
-[🌐 Website](https://luciddesk.bbkingdom365.com/) · [⬇️ Download](https://github.com/Yuch3nE/luciddesk/releases/latest) · [✨ Explore](https://luciddesk.bbkingdom365.com/features/) · [📖 User guide](https://luciddesk.bbkingdom365.com/guide/) · [📋 Changelog](CHANGELOG.en.md)
+**[Get it free from Microsoft Store (recommended)](https://apps.microsoft.com/detail/9P8KDKPVHG9J)** · [Other downloads](https://github.com/Yuch3nE/luciddesk/releases/latest)
+
+[🌐 Website](https://luciddesk.bbkingdom365.com/) · [✨ Explore](https://luciddesk.bbkingdom365.com/features/) · [📖 User guide](https://luciddesk.bbkingdom365.com/guide/) · [📋 Changelog](CHANGELOG.en.md)
 
 </div>
 
@@ -34,7 +36,9 @@ LucidDesk is a free, open-source, native desktop organizer for Windows. Group de
 
 ## 🚀 Get started
 
-[Download from GitHub Releases](https://github.com/Yuch3nE/luciddesk/releases/latest). The **installer** is recommended for everyday use. All three packages include the same features and support verified in-app updates:
+We recommend **[installing LucidDesk from Microsoft Store](https://apps.microsoft.com/detail/9P8KDKPVHG9J)**. The Store handles installation and updates.
+
+To choose an installation folder, run without installing, or take your settings with you, download one of these packages from [GitHub Releases](https://github.com/Yuch3nE/luciddesk/releases/latest).
 
 | Package | Best for | Settings location |
 | --- | --- | --- |
@@ -44,7 +48,7 @@ LucidDesk is a free, open-source, native desktop organizer for Windows. Group de
 
 **Upgrading from 0.29.3?** The old updater may fail to close the app. Exit from the system tray and manually update once using the matching package. No uninstall is needed. Keep `data` for portable copies.
 
-1. Run the installer—or extract all files from a ZIP archive into a folder and launch `luciddesk.exe` (keep all bundled files together and do not run directly inside a ZIP archive).
+1. Open the Store edition from the Start menu. For GitHub downloads, run the installer or extract the entire ZIP and launch `luciddesk.exe`.
 2. Right-click the LucidDesk icon in the Windows notification area, choose **New panel**, and drag desktop icons into it.
 3. Drag the header to move a panel and its edges to resize it. Click **…** in the header (or right-click empty panel space) to adjust view, sorting, and icon arrangement.
 
@@ -125,7 +129,11 @@ Click any screenshot to view it full size. Screenshots show dark Acrylic; the lo
 
 ## 🔄 Upgrading and backups
 
-Check for updates manually or automatically in **Settings → About**. Select **View update** to read the release notes, then choose **Download update**. Once LucidDesk verifies the package, choose **Install and restart**. We recommend saving a backup in **Settings → Backup & restore** before upgrading.
+Before upgrading, save a backup in **Settings → Backup & restore**.
+
+**Microsoft Store** manages updates for the Store edition. Select **Settings → About → View in Microsoft Store** to open the listing.
+
+**GitHub editions** support manual and automatic update checks in **Settings → About**. Select **View update** to read the release notes, then choose **Download update**. Once LucidDesk verifies the package, choose **Install and restart**. To upgrade manually, follow the steps for your package below.
 
 - **Installer:** Exit the app and run the new installer using the same install scope and folder.
 - **Standard ZIP:** Exit the app and replace all program files; your settings directory stays intact.

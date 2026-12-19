@@ -8,7 +8,9 @@ import {
   Check, FileText, Folder, ArrowRight, GripVertical, ChevronRight
 } from 'lucide-react';
 import { localeOf } from '~/lib/i18n';
-const en = localeOf(Astro.url.pathname) === 'en';
+import { storeLabel, storeUrl } from '~/lib/downloads';
+const lang = localeOf(Astro.url.pathname);
+const en = lang === 'en';
 const pick = (zh: string, english: string) => en ? english : zh;
 
 const features = [
@@ -169,19 +171,19 @@ const features = [
     navLabel: pick('备份与更新', 'Backup & updates'),
     title: pick('熟悉的布局，随时找回来', 'Keep the layout that works for you'),
     description: pick(
-      '整理好的桌面不必从头再来。自动与手动备份保留设置和布局，应用内更新会在安装前校验 SHA-256。',
-      'Save settings and desktop layouts before experimenting, and stay up to date with in-app updates verified with SHA-256.'
+      '自动与手动备份保留设置和布局。商店版由 Microsoft Store 管理更新。',
+      'Keep your settings and layouts with automatic or manual backups. Microsoft Store manages updates for the Store edition.'
     ),
     items: en
       ? [
           'Export a manual backup or restore anytime in Backup & restore settings; pre-restore snapshots protect current state.',
           'Automatic backups record changes to settings and layouts without duplicating unchanged snapshots.',
-          'Download and verify updates directly in Settings → About across Installer, ZIP, and Portable builds.',
+          'GitHub editions can download updates in Settings → About and verify them with SHA-256 before installation.',
         ]
       : [
           '在「备份与恢复」中随时导出或恢复快照，恢复前自动保存当前状态，变更冲突时自动取消以防误覆盖。',
           '自动备份按需记录设置与布局变化，未变动时不重复占用空间。',
-          '支持应用内更新：安装版、普通 ZIP 与便携版均可在「设置 → 关于」本地校验后原位升级。',
+          'GitHub 版本可在「设置 → 关于」下载更新，安装前会在本机校验 SHA-256。',
         ],
     example: pick('尝试新的桌面布局或升级前保存一份备份，随时一键回到熟悉的工作区。', 'Export a backup before trying a new layout so you can return to your familiar setup anytime.'),
     note: pick('备份包含设置、布局和收纳关系，不包含真实文件内容。', 'Backups contain settings, layouts, and organization references, not the contents of your files.'),
@@ -209,7 +211,7 @@ const description = pick(
       <h1 class="text-balance font-heading text-3xl font-bold leading-snug tracking-tight text-heading sm:text-5xl">{title}</h1>
       <p class="mx-auto mt-5 max-w-2xl text-base leading-8 text-muted">{description}</p>
       <div class="mt-7 flex flex-wrap justify-center gap-3">
-        <Button href="/#download" variant="primary" icon="download" text={pick('下载 LucidDesk', 'Download LucidDesk')}/>
+        <Button href={storeUrl} variant="primary" icon="store" text={storeLabel[lang]}/>
         <Button href="/guide/" variant="secondary" icon="book-open" text={pick('阅读使用指南', 'Read the user guide')}/>
       </div>
     </header>

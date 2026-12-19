@@ -1,5 +1,6 @@
 ---
 import { localeOf, translator } from '~/lib/i18n';
+import { storeLabel, storeUrl } from '~/lib/downloads';
 const lang = localeOf(Astro.url.pathname);
 const en = lang === 'en';
 const t = translator(lang);
@@ -28,8 +29,8 @@ const highlights = [
   },
   {
     Icon: RefreshCw,
-    title: en ? 'In-app updates' : '应用内更新',
-    detail: en ? 'Verified locally, updated in place' : '本地校验，确认后原位升级',
+    title: en ? 'Store updates' : '商店更新',
+    detail: en ? 'Microsoft Store keeps LucidDesk up to date' : '商店版由 Microsoft Store 管理更新',
   },
   {
     Icon: Globe,
@@ -54,8 +55,8 @@ const faqs = [
     description: t("需要。搜索依赖 Everything；空格预览可使用 PowerToys Peek 或 QuickLook。这些工具不包含在安装包中，需要单独安装，并在 LucidDesk 设置中启用。")
   },
   {
-    title: t("安装版、ZIP 和便携版该怎么选？"),
-    description: t("日常使用推荐 setup.exe 安装版。普通 ZIP 免安装，配置保存在本地应用数据目录；便携版将配置保存在程序目录的 data 文件夹中。三种发布包功能相同。")
+    title: t("该选择哪个版本？"),
+    description: t("推荐从 Microsoft Store 安装，后续更新由商店管理。如果需要自选安装目录，可用 EXE 安装版。普通 ZIP 免安装，便携版则把配置保存在程序旁的 data 文件夹。")
   },
   {
     title: en ? 'Which Windows versions and languages are supported?' : '支持哪些 Windows 版本和界面语言？',
@@ -65,13 +66,13 @@ const faqs = [
   },
   {
     title: t("需要账号吗？桌面数据存在哪里？"),
-    description: t("LucidDesk 无需注册账号，设置和布局主要保存在本机。应用默认通过 GitHub 检查更新，可在设置中关闭。外部 Agent 和第三方工具的数据处理遵循其各自设置。<a href=\"/privacy/\">查看应用隐私说明</a>")
+    description: t("LucidDesk 无需注册账号，设置和布局保存在本机。外部 Agent 和第三方工具的数据处理遵循其各自设置。<a href=\"/privacy/\">查看应用隐私说明</a>")
   }
 ];
 ---
 <Layout>
   <HomeHero tagline={t("开源 · 免费 · 为 Windows 打造")} actions={[
-    { text: t("下载 Windows 版"), href: '#download', variant: 'primary', icon: 'download' },
+    { text: storeLabel[lang], href: storeUrl, variant: 'primary', icon: 'store' },
     { text: t("探索功能"), href: '#features', icon: 'arrow-right' }
   ]}>
     <Fragment slot="title">
@@ -86,6 +87,7 @@ const faqs = [
         </Badge>
       </a>
       <span>{en ? 'Windows 10 1809+ / Windows 11 · x64' : 'Windows 10 1809 及以上 / Windows 11 · x64'}</span>
+      <a href="#download" class="font-medium text-primary underline underline-offset-4 dark:text-blue-300">{en ? 'Other downloads' : '其他下载方式'}</a>
     </div>
     <figure slot="image" class="mx-auto max-w-5xl"><WorkspaceIllustration/></figure>
 
