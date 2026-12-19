@@ -5,8 +5,24 @@ import {
 } from 'lucide-react';
 import type { Locale } from '~/lib/i18n';
 
-type Shots = Record<'desktop' | 'folder' | 'search' | 'theme' | 'views', { light: string; dark: string }>;
+type Shot = { original: string; avif: string; webp: string; fallback: string };
+type Shots = Record<'desktop' | 'folder' | 'search' | 'theme' | 'views', { light: Shot; dark: Shot }>;
 type Props = { lang: Locale; shots: Shots };
+
+function Photo({ shot, alt, zoom = false }: { shot: Shot; alt: string; zoom?: boolean }) {
+  // The desktop layout reserves 19rem for the menu and 2rem for the gap.
+  const sizes = zoom
+    ? 'min(96vw, calc(160vh - 14.22rem))'
+    : 'auto, (min-width: 72rem) 47rem, (min-width: 64rem) calc(100vw - 25rem), (min-width: 40rem) calc(100vw - 4rem), calc(100vw - 2.5rem)';
+  return (
+    <picture className="block w-full">
+      <source type="image/avif" srcSet={shot.avif} sizes={sizes}/>
+      <img src={shot.fallback} srcSet={shot.webp} sizes={sizes} alt={alt} width="1920" height="1080"
+        loading={zoom ? 'eager' : 'lazy'} decoding="async"
+        className={zoom ? 'mx-auto block max-h-[calc(90dvh-8rem)] w-full object-contain' : 'block w-full'}/>
+    </picture>
+  );
+}
 
 // Language changes replace the page body. Keep the selection in this tab until a reload.
 let lastIndex = 0;
@@ -32,8 +48,10 @@ export default function ScreenshotGallery({ lang, shots }: Props) {
   const [dark, setDark] = useState(false);
   const dialog = useRef<HTMLDialogElement>(null);
   const item = items[index];
-  const src = dark ? item.shot.dark : item.shot.light;
+  const shot = dark ? item.shot.dark : item.shot.light;
   const alt = `${item.title} · ${item.detail}`;
+  // Freeze the covered preview while the user pages through the viewer.
+  const [covered, setCovered] = useState<{ shot: Shot; alt: string } | null>(null);
   function select(i: number) {
     lastIndex = i;
     setIndex(i);
@@ -76,9 +94,9 @@ export default function ScreenshotGallery({ lang, shots }: Props) {
       </div>
       <div className="grid items-center gap-5 lg:grid-cols-[minmax(0,1fr)_19rem] lg:gap-8">
         <button type="button" aria-haspopup="dialog" aria-label={pick('放大查看', 'Enlarge') + ' ' + alt}
-          onClick={() => dialog.current?.showModal()}
+          onClick={() => { setCovered({ shot, alt }); dialog.current?.showModal(); }}
           className="group relative aspect-video w-full cursor-zoom-in overflow-hidden rounded-2xl bg-surface shadow-xl shadow-slate-900/10 ring-1 ring-line">
-          <img src={src} width="1920" height="1080" loading="lazy" decoding="async" alt={alt} className="block size-full"/>
+          <Photo {...(covered ?? { shot, alt })}/>
           <span className="absolute bottom-3 right-3 grid size-9 place-items-center rounded-xl bg-slate-950/65 text-white ring-1 ring-white/20 backdrop-blur-sm group-hover:bg-slate-950/90">
             <Expand size={18} aria-hidden="true"/>
           </span>
@@ -99,6 +117,7 @@ export default function ScreenshotGallery({ lang, shots }: Props) {
       </div>
       <p aria-live="polite" className="mt-4 text-center text-sm text-muted lg:sr-only">{alt}</p>
       <dialog ref={dialog} aria-label={pick('放大截图', 'Screenshot viewer')}
+        onClose={() => setCovered(null)}
         className="fixed inset-0 m-auto w-[96vw] max-w-[1920px] overflow-auto rounded-2xl bg-elevated text-heading shadow-2xl backdrop:bg-black/80"
         onClick={event => { if (event.target === event.currentTarget) dialog.current?.close(); }}
         onKeyDown={event => {
@@ -110,11 +129,11 @@ export default function ScreenshotGallery({ lang, shots }: Props) {
         <div className="flex items-center justify-between gap-2 p-2 sm:px-4">
           {themeSwitch}
           <div className="flex items-center">
-            <a href={src} target="_blank" rel="noopener noreferrer" className={control} aria-label={pick('打开原图', 'Open original')} title={pick('打开原图', 'Open original')}><ExternalLink size={19}/></a>
+            <a href={shot.original} target="_blank" rel="noopener noreferrer" className={control} aria-label={pick('打开原图', 'Open original')} title={pick('打开原图', 'Open original')}><ExternalLink size={19}/></a>
             <button type="button" className={control} aria-label={pick('关闭', 'Close')} onClick={() => dialog.current?.close()}><X size={22}/></button>
           </div>
         </div>
-        <img src={src} alt={alt} width="1920" height="1080" loading="lazy" className="mx-auto block max-h-[calc(90dvh-8rem)] w-full object-contain"/>
+        {covered && <Photo shot={shot} alt={alt} zoom/>}
         <div className="flex items-center justify-center gap-2 p-2 sm:gap-5">
           <button type="button" className={control} aria-label={pick('上一张', 'Previous screenshot')} onClick={() => step(-1)}><ChevronLeft/></button>
           <span aria-live="polite" className="text-center text-sm font-medium sm:min-w-64">

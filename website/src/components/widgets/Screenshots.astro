@@ -1,23 +1,35 @@
 ---
+import { getImage } from 'astro:assets';
+import type { ImageMetadata } from 'astro';
 import { localeOf } from '~/lib/i18n';
 import Section from '~/components/ui/Section.astro';
 import ScreenshotGallery from '~/components/ScreenshotGallery';
 
 const lang = localeOf(Astro.url.pathname);
 // Share the original PNGs with the README. Unsuffixed files are dark.
-const images = import.meta.glob<string>('../../../../screenshot/{zh,en}/{pane,folder,search,setting}*.png', {
-  query: '?url', import: 'default', eager: true,
+const images = import.meta.glob<ImageMetadata>('../../../../screenshot/{zh,en}/{pane,folder,search,setting}*.png', {
+  import: 'default', eager: true,
 });
-function pair(name: string) {
+
+async function optimize(src: ImageMetadata) {
+  const options = { src, width: 800, widths: [480, 800, 1152, 1536, 1920] };
+  const [avif, webp] = await Promise.all([
+    getImage({ ...options, format: 'avif', quality: 78 }),
+    getImage({ ...options, format: 'webp', quality: 88 }),
+  ]);
+  return { original: src.src, avif: avif.srcSet.attribute, webp: webp.srcSet.attribute, fallback: webp.src };
+}
+
+async function pair(name: string) {
   const path = `../../../../screenshot/${lang}/${name}`;
   const dark = images[`${path}.png`];
   const light = images[`${path}-light.png`];
   if (!dark || !light) throw new Error(`Missing screenshot pair: ${path}`);
-  return { dark, light };
+  return { dark: await optimize(dark), light: await optimize(light) };
 }
 const shots = {
-  desktop: pair('pane'), folder: pair('folder'), search: pair('search'),
-  theme: pair('setting'), views: pair('folder-settings'),
+  desktop: await pair('pane'), folder: await pair('folder'), search: await pair('search'),
+  theme: await pair('setting'), views: await pair('folder-settings'),
 };
 ---
 <Section id="screenshots">

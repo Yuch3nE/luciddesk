@@ -3,6 +3,8 @@ import { localeOf, translator, localizedPath } from '~/lib/i18n';
 import LanguageLink from '~/components/LanguageLink';
 import ThemeToggle from '~/components/ThemeToggle';
 import RepositoryLink from '~/components/RepositoryLink';
+interface Props { icon: string }
+const { icon } = Astro.props;
 const lang = localeOf(Astro.url.pathname);
 const t = translator(lang);
 const pathname = Astro.url.pathname.replace(/^\/en(?=\/|$)/, '') || '/';
@@ -18,7 +20,7 @@ const links = [
 <header class="site-header sticky top-0 z-30 border-b">
   <div class="site-header-inner">
     <a href={localizedPath('/', lang)} class="site-brand" aria-label={t('LucidDesk 首页')}>
-      <img src="/assets/app-icon.png" width="32" height="32" alt=""/>LucidDesk
+      <img src={icon} width="32" height="32" alt=""/>LucidDesk
     </a>
     <nav class="site-nav" aria-label={t('主导航')}>
       <ul>{links.map(link => <li><a href={localizedPath(link.href, lang)} data-page={link.page} aria-current={link.page && pathname.startsWith(link.page) ? 'page' : undefined}>{link.label}</a></li>)}</ul>
