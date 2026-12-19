@@ -91,6 +91,18 @@ pub struct GroupModel {
 }
 
 impl GroupModel {
+    /// A committed appearance supersedes any pending slider preview.
+    pub(super) fn apply_appearance(&mut self, mode: luciddesk_core::PanelTheme, backdrop: luciddesk_core::Backdrop) {
+        self.theme = mode;
+        self.refresh_theme();
+        self.backdrop = backdrop;
+        self.material_preview = None;
+    }
+
+    pub(super) fn refresh_theme(&mut self) {
+        self.dark = theme::is_dark(self.theme);
+    }
+
     // The logical state changes before the first expansion frame is posted.
     // Until the last frame the HWND still reports a temporary height.
     pub(super) fn has_transient_height(&self) -> bool {

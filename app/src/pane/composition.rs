@@ -306,6 +306,25 @@ impl Surface {
         }
     }
 
+    /// Apply the same material, preview and frame policy to every pane. Release
+    /// the model borrow before calling DWM, which can dispatch window messages.
+    pub(super) fn apply_pane(&mut self, hwnd: HWND, model: &std::cell::RefCell<super::GroupModel>) -> Result<()> {
+        let (dark, backdrop, preview) = {
+            let m = model.borrow();
+            self.pane_corner_radius = super::interface_flags::pane_corner_radius(m.options.corner_radius);
+            self.pane_border = m.options.border;
+            (m.dark, m.backdrop, m.material_preview == Some(m.backdrop))
+        };
+        self.theme(hwnd, dark);
+        self.set_material(hwnd, backdrop, preview)?;
+        let mut m = model.borrow_mut();
+        if preview && m.material_preview == Some(backdrop) {
+            m.material_preview = None;
+        }
+        m.native_material = self.native;
+        Ok(())
+    }
+
     pub fn theme(&mut self, hwnd: HWND, dark: bool) {
         if self.dark != dark {
             self.dark = dark;
@@ -373,8 +392,7 @@ impl Surface {
             canvas_result(self.swap.resize(width, height))?;
         }
         if let (Some(hwnd), Some(acrylic)) = (self.rounded_backdrop, &mut self.acrylic) {
-            let scale =
-                unsafe { windows_sys::Win32::UI::HiDpi::GetDpiForWindow(hwnd.0) } as f32 / 96.0;
+            let scale = super::window::common::scale(hwnd.0);
             acrylic.round_corners(
                 width,
                 height,

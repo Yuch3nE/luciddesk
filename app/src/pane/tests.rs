@@ -256,7 +256,7 @@ fn language_switch_preserves_panel_items_selection_and_scroll() {
     });
 }
 
-fn wait_for_pane(
+pub(super) fn wait_for_pane(
     hwnd: windows_sys::Win32::Foundation::HWND,
     timeout_secs: u64,
     done: impl Fn() -> bool,
@@ -308,6 +308,53 @@ fn ordinary_panel_creation_keeps_plugin_discovery_lazy() {
     create_view(&state, PanelId::new(1)).unwrap();
     assert_eq!(state.borrow().views.len(), 1);
     assert!(!crate::plugins::discovery_started());
+}
+
+#[test]
+fn desktop_folder_and_search_windows_follow_theme_notifications() {
+    let _sta = test_support::apartment();
+    let state = Rc::new(RefCell::new(test_state()));
+    let folder = tempfile::tempdir().unwrap();
+    let desktop_id = PanelId::new(1);
+    let folder_id = PanelId::new(2);
+    let search_id = PanelId::new(3);
+    {
+        let mut app = state.borrow_mut();
+        app.workspace.panel_mut(folder_id).unwrap().set_folder(Some(folder.path().into()));
+        let mut search = Panel::new(search_id, "Search", RectDip::default());
+        search.set_search(true);
+        app.workspace.add_panel(search).unwrap();
+    }
+    for id in [desktop_id, folder_id, search_id] {
+        create_view(&state, id).unwrap();
+        let app = state.borrow();
+        assert_theme_notifications(app.views.iter().find(|v| v.id == id).unwrap());
+    }
+}
+
+pub(super) fn assert_theme_notifications(view: &View) {
+    use luciddesk_core::PanelTheme;
+    use windows_sys::Win32::Graphics::Gdi::{GetUpdateRect, ValidateRect};
+    use windows_sys::Win32::UI::WindowsAndMessaging::{SendMessageW, WM_SETTINGCHANGE, WM_THEMECHANGED};
+
+    let hwnd = view.window.hwnd().cast();
+    for msg in [WM_SETTINGCHANGE, WM_THEMECHANGED] {
+        for mode in [PanelTheme::System, PanelTheme::Light, PanelTheme::Dark] {
+            let dark = theme::is_dark(mode);
+            {
+                let mut m = view.model.borrow_mut();
+                m.theme = mode;
+                // Simulate a system switch without changing the desktop's settings.
+                m.dark = if mode == PanelTheme::System { !dark } else { dark };
+            }
+            unsafe {
+                ValidateRect(hwnd, std::ptr::null());
+                SendMessageW(hwnd, msg, 0, 0);
+                assert_ne!(GetUpdateRect(hwnd, std::ptr::null_mut(), 0), 0);
+            }
+            assert_eq!(view.model.borrow().dark, dark, "{:?} {mode:?} {msg}", view.id);
+        }
+    }
 }
 
 #[test]

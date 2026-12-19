@@ -257,6 +257,56 @@ pub fn panel_contrast(
     }
 }
 
+/// Both pane hosts keep the resolved theme in the model between paints.
+pub(super) fn handle_pane_message(
+    hwnd: windows_sys::Win32::Foundation::HWND,
+    message: u32,
+    surface: Option<&super::composition::Surface>,
+    model: &std::cell::RefCell<super::GroupModel>,
+) -> Option<isize> {
+    handle_system_message(hwnd, message, surface, || {
+        super::assets::invalidate_font();
+        model.borrow_mut().refresh_theme();
+    })
+}
+
+pub(super) fn handle_system_message(
+    hwnd: windows_sys::Win32::Foundation::HWND,
+    message: u32,
+    surface: Option<&super::composition::Surface>,
+    refresh_theme: impl FnOnce(),
+) -> Option<isize> {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        WM_FONTCHANGE, WM_POWERBROADCAST, WM_SETTINGCHANGE, WM_THEMECHANGED,
+    };
+
+    match message {
+        WM_SETTINGCHANGE | WM_THEMECHANGED | WM_FONTCHANGE => {
+            if message == WM_SETTINGCHANGE {
+                luciddesk_window::controls::motion::refresh_animations_enabled();
+            }
+            refresh_theme();
+        }
+        WM_POWERBROADCAST | super::composition::SYSTEM_EFFECTS_CHANGED => {}
+        _ => return None,
+    }
+    if let Some(surface) = surface {
+        surface.effects_changed();
+    }
+    super::window::common::invalidate(hwnd);
+    Some(isize::from(message == WM_POWERBROADCAST))
+}
+
+pub(super) fn set_message_appearance(theme: luciddesk_core::PanelTheme, backdrop: luciddesk_core::Backdrop) {
+    use luciddesk_core::PanelTheme;
+    luciddesk_window::set_message_theme(match theme {
+        PanelTheme::System => None,
+        PanelTheme::Dark => Some(true),
+        PanelTheme::Light => Some(false),
+    });
+    luciddesk_window::set_message_backdrop(backdrop.kind());
+}
+
 pub fn is_dark(theme: luciddesk_core::PanelTheme) -> bool {
     match theme {
         luciddesk_core::PanelTheme::Dark => true,

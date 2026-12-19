@@ -170,23 +170,6 @@ pub(super) fn frame_hit(r: RECT, p: POINT, scale: f32, collapsed: bool, locked: 
     }
 }
 
-pub(super) fn point(value: isize) -> POINT {
-    POINT {
-        x: (value as u16).cast_signed().into(),
-        y: ((value >> 16) as u16).cast_signed().into(),
-    }
-}
-pub(super) fn scale(hwnd: HWND) -> f32 {
-    unsafe { GetDpiForWindow(hwnd) }.max(96) as f32 / 96.0
-}
-pub(super) fn client(hwnd: HWND) -> RECT {
-    let mut r = RECT::default();
-    unsafe {
-        GetClientRect(hwnd, &raw mut r);
-    }
-    r
-}
-
 pub(super) fn drag_preview(
     hwnd: HWND,
     m: &GroupModel,
@@ -349,12 +332,6 @@ pub(super) fn column_divider(hwnd: HWND, model: &GroupModel, point: POINT) -> Op
         model.folder_visible_columns & (1 << divider) != 0 && (x - columns[divider]).abs() <= 4.0
     })
 }
-pub(super) fn invalidate(hwnd: HWND) {
-    unsafe {
-        InvalidateRect(hwnd, std::ptr::null(), 0);
-    }
-}
-
 #[cfg(test)]
 mod dpi_tests {
     use super::*;

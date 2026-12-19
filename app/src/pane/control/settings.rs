@@ -114,6 +114,7 @@ pub(super) fn present(state: &Rc<RefCell<PaneApp>>) -> Result<(), String> {
         s.workspace.set_icon_defaults(loaded.icon_defaults());
         if let Some((theme, backdrop)) = loaded.appearance() {
             s.workspace.set_appearance_defaults(theme, backdrop);
+            theme::set_message_appearance(theme, backdrop);
         }
         let ids: Vec<_> = s.workspace.panels().iter().map(Panel::id).collect();
         for id in ids {
@@ -132,17 +133,9 @@ pub(super) fn present(state: &Rc<RefCell<PaneApp>>) -> Result<(), String> {
             if let Some(panel) = s.workspace.panel(view.id) {
                 let mut model = view.model.borrow_mut();
                 model.apply_options(options, old_options, model::GridScroll::ResetBoth);
-                model.theme = panel.theme();
-                model.dark = theme::is_dark(panel.theme());
-                model.backdrop = panel.backdrop();
+                model.apply_appearance(panel.theme(), panel.backdrop());
             }
-            unsafe {
-                windows_sys::Win32::Graphics::Gdi::InvalidateRect(
-                    view.window.hwnd().cast(),
-                    std::ptr::null(),
-                    0,
-                );
-            }
+            window::common::invalidate(view.window.hwnd().cast());
         }
         if let Some(settings) = &s.settings {
             crate::pane::settings::refresh_snapshot(settings.hwnd().cast());

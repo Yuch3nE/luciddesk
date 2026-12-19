@@ -3,7 +3,7 @@ use super::*;
 use crate::pane::tooltip::Tooltip;
 use std::cell::Cell;
 use std::sync::mpsc::{self, Sender};
-use windows_sys::Win32::UI::HiDpi::GetDpiForWindow;
+use crate::pane::window::common::{self, client as client_bounds, invalidate as redraw, point as client_point};
 
 pub(super) const SELECT_TAB: u32 = WM_APP + 100;
 const RULE_DELETE_RESULT: u32 = WM_APP + 103;
@@ -44,7 +44,13 @@ pub(super) fn show(state: &Rc<RefCell<PaneApp>>, tab: Tab) -> Result<(), String>
                 return Some(0);
             }
             let state = weak.upgrade()?;
-            let scale = unsafe { GetDpiForWindow(hwnd) }.max(96) as f32 / 96.0;
+            if let Some(result) = theme::handle_system_message(hwnd, msg, organizer.surface.as_ref(), || {}) {
+                if msg == WM_SETTINGCHANGE && !scrollbar::animations_enabled() {
+                    organizer.finish_animations(hwnd);
+                }
+                return Some(result);
+            }
+            let scale = common::scale(hwnd);
             match msg {
                 PREPARE_REVEAL => {
                     if wp != 0 {
@@ -99,7 +105,7 @@ pub(super) fn show(state: &Rc<RefCell<PaneApp>>, tab: Tab) -> Result<(), String>
                     info.ptMaxSize.y = work.bottom - work.top;
                 }
                 WM_DPICHANGED => {
-                    position(hwnd, unsafe { &*(lp as *const RECT) });
+                    if lp != 0 { position(hwnd, unsafe { &*(lp as *const RECT) }); }
                     let _ = crate::app_icon::apply(hwnd);
                     redraw(hwnd);
                 }
@@ -207,19 +213,6 @@ pub(super) fn show(state: &Rc<RefCell<PaneApp>>, tab: Tab) -> Result<(), String>
                     redraw(hwnd);
                 }
                 WM_PAINT => organizer.paint(&state, hwnd, scale),
-                WM_SETTINGCHANGE => {
-                    luciddesk_window::controls::motion::refresh_animations_enabled();
-                    if let Some(surface) = &organizer.surface { surface.effects_changed(); }
-                    if !scrollbar::animations_enabled() {
-                        organizer.finish_animations(hwnd);
-                    }
-                    redraw(hwnd);
-                }
-                WM_THEMECHANGED | WM_POWERBROADCAST | composition::SYSTEM_EFFECTS_CHANGED => {
-                    if let Some(surface) = &organizer.surface { surface.effects_changed(); }
-                    redraw(hwnd);
-                    if msg == WM_POWERBROADCAST { return Some(1); }
-                }
                 WM_SIZE => {
                     organizer.clear_hover();
                     redraw(hwnd);
@@ -316,7 +309,7 @@ pub(super) fn show(state: &Rc<RefCell<PaneApp>>, tab: Tab) -> Result<(), String>
             return Err(std::io::Error::last_os_error().to_string());
         }
         crate::window_visibility::prepare_canvas(hwnd);
-        let scale = GetDpiForWindow(hwnd).max(96) as f32 / 96.0;
+        let scale = common::scale(hwnd);
         let work = monitor_info(hwnd).rcWork;
         let width = ((DEFAULT_WINDOW_WIDTH * scale).round() as i32).min(work.right - work.left);
         let height = ((DEFAULT_WINDOW_HEIGHT * scale).round() as i32).min(work.bottom - work.top);
@@ -828,12 +821,7 @@ impl Organizer {
             if !still_open() {
                 return;
             }
-            luciddesk_window::set_message_theme(match theme {
-                PanelTheme::System => None,
-                PanelTheme::Dark => Some(true),
-                PanelTheme::Light => Some(false),
-            });
-            luciddesk_window::set_message_backdrop(backdrop.kind());
+            theme::set_message_appearance(theme, backdrop);
             let confirmed = crate::error_report::confirm_action(
                 hwnd as isize,
                 t("classification-delete-confirm-title"),
@@ -1436,27 +1424,6 @@ fn destination_tooltip(scene: &Scene, x: f32, y: f32) -> Option<((usize, usize),
     })
 }
 
-fn redraw(hwnd: HWND) {
-    unsafe {
-        InvalidateRect(hwnd, std::ptr::null(), 0);
-    }
-}
-
-fn client_bounds(hwnd: HWND) -> RECT {
-    let mut bounds = RECT::default();
-    unsafe {
-        GetClientRect(hwnd, &raw mut bounds);
-    }
-    bounds
-}
-
-fn client_point(lp: isize) -> POINT {
-    POINT {
-        x: (lp as u16 as i16).into(),
-        y: ((lp >> 16) as u16 as i16).into(),
-    }
-}
-
 fn monitor_info(hwnd: HWND) -> MONITORINFO {
     let mut monitor = MONITORINFO {
         cbSize: size_of::<MONITORINFO>() as u32,
@@ -1482,17 +1449,7 @@ fn monitor_info(hwnd: HWND) -> MONITORINFO {
 }
 
 fn position(hwnd: HWND, bounds: &RECT) {
-    unsafe {
-        SetWindowPos(
-            hwnd,
-            std::ptr::null_mut(),
-            bounds.left,
-            bounds.top,
-            bounds.right - bounds.left,
-            bounds.bottom - bounds.top,
-            SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED,
-        );
-    }
+    common::position(hwnd, bounds, SWP_FRAMECHANGED);
 }
 
 #[test]

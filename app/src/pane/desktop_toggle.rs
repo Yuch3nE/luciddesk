@@ -17,6 +17,7 @@ pub(super) const PREFERENCE: &str = "desktop_double_click_hide";
 // This is a direct gesture, not a command to replay after a busy desktop recovers.
 const REQUEST_LIFETIME_MS: u32 = 1_000;
 thread_local! {
+    static EXPLICIT_SHOW: Cell<HWND> = const { Cell::new(std::ptr::null_mut()) };
     static HIDDEN: Cell<bool> = const { Cell::new(false) };
     static REQUESTED: Cell<Option<u32>> = const { Cell::new(None) };
     static CONFIGURED: Cell<Option<(usize, bool)>> = const { Cell::new(None) };
@@ -95,9 +96,26 @@ fn expire_request(now: u32) {
     }
 }
 
+/// An explicit search request can reveal its own HWND without unhiding other panes.
+pub(super) fn show_explicitly(hwnd: HWND) {
+    let previous = EXPLICIT_SHOW.replace(hwnd);
+    unsafe {
+        if hidden() && !GetPropW(hwnd, HIDDEN_WINDOW).is_null() && IsWindowVisible(hwnd) != 0 {
+            // A direct request during the outgoing animation must reverse it.
+            SendMessageW(hwnd, super::visibility::DESKTOP_SHOW, 0, 0);
+        }
+        ShowWindow(hwnd, windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL);
+    }
+    EXPLICIT_SHOW.set(previous);
+}
+
+pub(super) fn blocks_show(hwnd: HWND) -> bool {
+    hidden() && EXPLICIT_SHOW.get() != hwnd
+}
+
 /// Gate every pane's native show path, including newly created/rebuilt windows.
 pub(super) unsafe fn gate(hwnd: HWND, msg: u32, lp: isize) {
-    if msg == WM_WINDOWPOSCHANGING && hidden() {
+    if msg == WM_WINDOWPOSCHANGING && blocks_show(hwnd) {
         unsafe {
             let position = &mut *(lp as *mut WINDOWPOS);
             if position.flags & SWP_SHOWWINDOW != 0 {

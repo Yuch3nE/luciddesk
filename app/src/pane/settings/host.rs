@@ -1,5 +1,7 @@
 //! Settings window construction and native message dispatch.
 use std::cell::Cell;
+use crate::pane::native_editor;
+use crate::pane::window::common;
 use windows_sys::Win32::Foundation::HWND;
 
 use super::*;
@@ -269,7 +271,7 @@ pub(super) fn show_at(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: u
                 let visible = motion_timer_running
                     && unsafe { IsWindowVisible(hwnd) != 0 && IsIconic(hwnd) == 0 };
                 if visible {
-                    unsafe { InvalidateRect(hwnd, std::ptr::null(), 0); }
+                    common::invalidate(hwnd);
                 } else if motion_timer_running {
                     motion_timer_running = false;
                     unsafe { KillTimer(hwnd, CONTROL_MOTION_TIMER); }
@@ -290,7 +292,7 @@ pub(super) fn show_at(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: u
             if msg == wake::READY || probe_timer {
                 if program_probes.poll(hwnd) {
                     scene_key = None;
-                    unsafe { InvalidateRect(hwnd, std::ptr::null(), 0); }
+                    common::invalidate(hwnd);
                 }
                 return Some(0);
             }
@@ -307,7 +309,7 @@ pub(super) fn show_at(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: u
                 plugin_dirty = true;
                 scene_key = None;
                 program_probes.wake.notify();
-                unsafe { InvalidateRect(hwnd, std::ptr::null(), 0); }
+                common::invalidate(hwnd);
                 return Some(0);
             }
             if matches!(
@@ -335,7 +337,7 @@ pub(super) fn show_at(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: u
                 if state.borrow().runtime.is_none() { updates.borrow_mut().poll(); }
                 if !updates.borrow().busy() { unsafe { KillTimer(hwnd, UPDATE_TIMER); } }
                 scene_key = None;
-                unsafe { InvalidateRect(hwnd, std::ptr::null(), 0); }
+                common::invalidate(hwnd);
                 return Some(0);
             }
             if msg == REFRESH_STARTUP {
@@ -348,7 +350,7 @@ pub(super) fn show_at(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: u
                 if let Some(error) = startup.poll() { window::error_for(hwnd, &error); }
                 if !startup.busy() { unsafe { KillTimer(hwnd, STARTUP_TIMER); } }
                 scene_key = None;
-                unsafe { InvalidateRect(hwnd, std::ptr::null(), 0); }
+                common::invalidate(hwnd);
                 return Some(0);
             }
             if msg == WM_TIMER && wp == FONT_LOAD_TIMER {
@@ -358,14 +360,13 @@ pub(super) fn show_at(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: u
                         result => {
                             font_load_failed = result.is_err();
                             all_fonts = result.unwrap_or_default();
-                            let mut query = vec![0u16; if font_editor.hwnd.is_null() { 1 } else { unsafe { GetWindowTextLengthW(font_editor.hwnd) }.max(0) as usize + 1 }];
-                            let len = if font_editor.hwnd.is_null() { 0 } else { unsafe { GetWindowTextW(font_editor.hwnd, query.as_mut_ptr(), query.len() as i32) }.max(0) as usize };
-                            font_choices = filter_fonts(&all_fonts, &String::from_utf16_lossy(&query[..len]));
+                            font_choices = filter_fonts(&all_fonts, &native_editor::text(font_editor.hwnd));
                             fonts_loaded = true; font_load = None; scene_key = None;
                         }
                     }
                 }
-                unsafe { KillTimer(hwnd, FONT_LOAD_TIMER); InvalidateRect(hwnd, std::ptr::null(), 0); }
+                unsafe { KillTimer(hwnd, FONT_LOAD_TIMER); }
+                common::invalidate(hwnd);
                 return Some(0);
             }
             if page == 11 && !fonts_loaded && font_load.is_none() && msg == WM_PAINT {
@@ -378,18 +379,22 @@ pub(super) fn show_at(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: u
                 }
                 scene_key = None;
             }
-            if msg == WM_FONTCHANGE {
-                font_load = None; fonts_loaded = false; font_load_failed = false;
-                all_fonts.clear();
-                let query = if font_editor.hwnd.is_null() { String::new() } else {
-                    let mut text = vec![0u16; unsafe { GetWindowTextLengthW(font_editor.hwnd) }.max(0) as usize + 1];
-                    let len = unsafe { GetWindowTextW(font_editor.hwnd, text.as_mut_ptr(), text.len() as i32) };
-                    String::from_utf16_lossy(&text[..len.max(0) as usize])
-                };
-                font_choices = filter_fonts(&all_fonts, &query);
-                scroll_offset = 0.0; focus = None; scene_key = None;
-                unsafe { InvalidateRect(hwnd, std::ptr::null(), 0); }
-                return Some(0);
+            if let Some(result) = theme::handle_system_message(hwnd, msg, surface.as_ref(), || {
+                resolved_theme = None;
+                scene_key = None;
+            }) {
+                if msg == WM_FONTCHANGE {
+                    font_load = None;
+                    fonts_loaded = false;
+                    font_load_failed = false;
+                    all_fonts.clear();
+                    font_choices = filter_fonts(&all_fonts, &native_editor::text(font_editor.hwnd));
+                    scroll_offset = 0.0;
+                    focus = None;
+                    return Some(result);
+                }
+                // Preserve default processing of native settings and power messages.
+                if msg == composition::SYSTEM_EFFECTS_CHANGED { return Some(result); }
             }
             if msg == crate::i18n::CHANGED {
                 scene_key = None;
@@ -406,18 +411,16 @@ pub(super) fn show_at(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: u
                 toggle_motion.clear();
                 unsafe {
                     SetWindowTextW(hwnd, crate::i18n::wide("ui-luciddesk-settings"));
-                    InvalidateRect(hwnd, std::ptr::null(), 0);
+                    common::invalidate(hwnd);
                 }
                 return Some(0);
             }
             if msg == WM_COMMAND && !font_editor.hwnd.is_null() && lp == font_editor.hwnd as isize
                 && (wp >> 16) as u32 == EN_CHANGE {
-                let mut text = vec![0u16; unsafe { GetWindowTextLengthW(font_editor.hwnd) }.max(0) as usize + 1];
-                let len = unsafe { GetWindowTextW(font_editor.hwnd, text.as_mut_ptr(), text.len() as i32) };
-                let query = String::from_utf16_lossy(&text[..len.max(0) as usize]);
+                let query = native_editor::text(font_editor.hwnd);
                 font_choices = filter_fonts(&all_fonts, &query);
                  scroll_offset = 0.0; scene_key = None;
-                unsafe { InvalidateRect(hwnd, std::ptr::null(), 0); }
+                common::invalidate(hwnd);
                 return Some(0);
             }
             if let Some((percentage, text)) = &mut style_input {
@@ -427,7 +430,7 @@ pub(super) fn show_at(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: u
                         if (c.is_ascii_hexdigit() || c == '#' || c == '%') && text.len() < 8 { text.push(c); }
                     }
                     scene_key = None;
-                    unsafe { InvalidateRect(hwnd, std::ptr::null(), 0); }
+                    common::invalidate(hwnd);
                     return Some(0);
                 }
                 if msg == WM_KEYDOWN {
@@ -439,7 +442,7 @@ pub(super) fn show_at(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: u
                         } else { window::error_for(hwnd, crate::i18n::text("ui-enter-a-six-digit-hex-color-or-a-percentage-from-0-to-100")); }
                     } else { return Some(0); }
                     scene_key = None;
-                    unsafe { InvalidateRect(hwnd, std::ptr::null(), 0); }
+                    common::invalidate(hwnd);
                     return Some(0);
                 }
                 if msg == WM_LBUTTONDOWN { style_input = None; scene_key = None; }
@@ -514,7 +517,7 @@ pub(super) fn show_at(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: u
                         window::error_for(hwnd, &error);
                     }
                 }
-                unsafe { InvalidateRect(hwnd, std::ptr::null(), 0); }
+                common::invalidate(hwnd);
                 return Some(0);
             }
             if msg == WM_CLOSE {
@@ -536,17 +539,11 @@ pub(super) fn show_at(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: u
                 }
                 return Some(0);
             }
-            let scale = unsafe { GetDpiForWindow(hwnd) }.max(96) as f32 / 96.0;
+            let scale = common::scale(hwnd);
             if msg == WM_NCHITTEST {
-                let mut point = windows_sys::Win32::Foundation::POINT {
-                    x: (lp as u16 as i16).into(),
-                    y: ((lp >> 16) as u16 as i16).into(),
-                };
-                let mut bounds = RECT::default();
-                unsafe {
-                    ScreenToClient(hwnd, &raw mut point);
-                    GetClientRect(hwnd, &raw mut bounds);
-                }
+                let mut point = common::point(lp);
+                let bounds = common::client(hwnd);
+                unsafe { ScreenToClient(hwnd, &raw mut point); }
                 return Some(frame_hit(
                     point.x as f32 / scale,
                     point.y as f32 / scale,
@@ -582,32 +579,9 @@ pub(super) fn show_at(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: u
                 }
                 return Some(0);
             }
-            if matches!(msg, WM_SETTINGCHANGE | WM_THEMECHANGED | WM_POWERBROADCAST | composition::SYSTEM_EFFECTS_CHANGED) {
-                if let Some(surface) = &surface { surface.effects_changed(); }
-                if matches!(msg, WM_SETTINGCHANGE | WM_THEMECHANGED) {
-                    if msg == WM_SETTINGCHANGE {
-                        luciddesk_window::controls::motion::refresh_animations_enabled();
-                    }
-                    resolved_theme = None;
-                    scene_key = None;
-                }
-                unsafe { InvalidateRect(hwnd, std::ptr::null(), 0); }
-                if msg == composition::SYSTEM_EFFECTS_CHANGED { return Some(0); }
-            }
             if msg == WM_DPICHANGED {
                 let _ = crate::app_icon::apply(hwnd);
-                unsafe {
-                    let r = &*(lp as *const RECT);
-                    SetWindowPos(
-                        hwnd,
-                        std::ptr::null_mut(),
-                        r.left,
-                        r.top,
-                        r.right - r.left,
-                        r.bottom - r.top,
-                        SWP_NOZORDER | SWP_NOACTIVATE,
-                    );
-                }
+                if lp != 0 { common::position(hwnd, unsafe { &*(lp as *const RECT) }, 0); }
                 return Some(0);
             }
             if msg == WM_SETCURSOR && (lp as u16) as u32 == HTCLIENT && page == 11 {
@@ -738,14 +712,8 @@ pub(super) fn show_at(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: u
                     dark
                 }
             };
-            luciddesk_window::set_message_theme(match appearance.0 {
-                PanelTheme::System => None, PanelTheme::Dark => Some(true), PanelTheme::Light => Some(false),
-            });
-            luciddesk_window::set_message_backdrop(appearance.1.kind());
-            let mut bounds = RECT::default();
-            unsafe {
-                GetClientRect(hwnd, &raw mut bounds);
-            }
+            theme::set_message_appearance(appearance.0, appearance.1);
+            let bounds = common::client(hwnd);
             let (w, h) = (bounds.right as f32 / scale, bounds.bottom as f32 / scale);
             let maximized = unsafe { IsZoomed(hwnd) } != 0;
             let key = (
@@ -870,18 +838,18 @@ pub(super) fn show_at(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: u
             match msg {
                 SELECT_SETTING => {}
                 WM_MOUSEWHEEL if scene.viewport.is_some() => {
-                    let mut pointer = windows_sys::Win32::Foundation::POINT { x: lp as u16 as i16 as i32, y: (lp >> 16) as u16 as i16 as i32 };
+                    let mut pointer = common::point(lp);
                     unsafe { ScreenToClient(hwnd, &raw mut pointer); }
                     let delta = ((wp >> 16) as u16 as i16) as f32 / 120.0;
                     if pointer.x as f32 / scale < Tokens::content_x() {
                         navigation_offset = (navigation_offset - delta * 64.0).clamp(0.0, scene.navigation_max);
                         scene_key = None; hover = None; pressed = None;
-                        unsafe { InvalidateRect(hwnd, std::ptr::null(), 0); }
+                        common::invalidate(hwnd);
                         return Some(0);
                     }
                     scroll_offset = (scroll_offset - delta * 64.0).clamp(0.0, scene.scroll_max);
                     scene_key = None; hover = None; pressed = None;
-                    unsafe { InvalidateRect(hwnd, std::ptr::null(), 0); }
+                    common::invalidate(hwnd);
                     return Some(0);
                 }
                 WM_PAINT => {
@@ -992,22 +960,21 @@ pub(super) fn show_at(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: u
                             TrackMouseEvent(&raw mut tracking);
                         }
                     }
-                    let x = (lp as u16 as i16) as f32 / scale;
-                    let y = ((lp >> 16) as u16 as i16) as f32 / scale;
+                    let point = common::point(lp);
+                    let x = point.x as f32 / scale;
+                    let y = point.y as f32 / scale;
                     scroll_hover = motions::scrollbar_at(scene, x, y);
                     if msg == WM_LBUTTONDOWN && !font_editor.hwnd.is_null() && font_search_hit(scene, x, y) {
                         if scene.controls.iter().any(|c| matches!(c.action, Action::FontSearch) && c.selected && x >= c.bounds.right - 40.0) {
                             unsafe { SetWindowTextW(font_editor.hwnd, windows_sys::w!("")); SetFocus(font_editor.hwnd); }
                             font_choices = all_fonts.clone(); scroll_offset = 0.0; scene_key = None;
-                            unsafe { InvalidateRect(hwnd, std::ptr::null(), 0); }
+                            common::invalidate(hwnd);
                             return Some(0);
                         }
                         // Color-keyed EDIT pixels hit the owner; forward the click so
                         // the native editor can position the caret and capture dragging.
                         focus = scene.controls.iter().position(|c| matches!(c.action, Action::FontSearch));
-                        let mut point = windows_sys::Win32::Foundation::POINT {
-                            x: lp as u16 as i16 as i32, y: (lp >> 16) as u16 as i16 as i32,
-                        };
+                        let mut point = common::point(lp);
                         unsafe {
                             MapWindowPoints(hwnd, font_editor.hwnd, &raw mut point, 1);
                             SetFocus(font_editor.hwnd);
@@ -1030,7 +997,7 @@ pub(super) fn show_at(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: u
                                 if navigation { navigation_offset = offset; } else { scroll_offset = offset; }
                                 if msg == WM_LBUTTONUP { scroll_drag = None; unsafe { ReleaseCapture(); } }
                                 scene_key = None; hover = None; pressed = None;
-                                unsafe { InvalidateRect(hwnd, std::ptr::null(), 0); }
+                                common::invalidate(hwnd);
                                 return Some(0);
                             }
                         }
@@ -1115,7 +1082,7 @@ pub(super) fn show_at(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: u
                             if let Err(error) = result { window::error_for(hwnd, &error); return Some(0); }
                         }
                         recording_show_panels = false;
-                        unsafe { InvalidateRect(hwnd, std::ptr::null(), 0); }
+                        common::invalidate(hwnd);
                         return Some(0);
                     }
                     if recording_peek {
@@ -1133,7 +1100,7 @@ pub(super) fn show_at(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: u
                             if let Err(error) = saved { window::error_for(hwnd, &error); }
                         }
                         recording_peek = false;
-                        unsafe { InvalidateRect(hwnd, std::ptr::null(), 0); }
+                        common::invalidate(hwnd);
                         return Some(0);
                     }
                     let open_combo = focus.and_then(|i| scene.controls.get(i))
@@ -1143,7 +1110,7 @@ pub(super) fn show_at(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: u
                     if wp == VK_ESCAPE as usize {
                         if page == 7 {
                             page = 0; scene_key = None; focus = None;
-                            unsafe { InvalidateRect(hwnd, std::ptr::null(), 0); }
+                            common::invalidate(hwnd);
                             return Some(0);
                         }
                         unsafe {
@@ -1199,7 +1166,7 @@ pub(super) fn show_at(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: u
                         let step = scene.viewport.unwrap().bottom - scene.viewport.unwrap().top - 16.0;
                         scroll_offset = (scroll_offset + if wp == VK_NEXT as usize { step } else { -step }).clamp(0.0, scene.scroll_max);
                         scene_key = None;
-                        unsafe { InvalidateRect(hwnd, std::ptr::null(), 0); }
+                        common::invalidate(hwnd);
                     } else if !open_combo && (wp == VK_TAB as usize || wp == VK_DOWN as usize || wp == VK_UP as usize) {
                         keyboard_focus = true;
                         let n = scene.controls.len();
@@ -1371,9 +1338,7 @@ pub(super) fn show_at(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: u
                     || radius_change.is_some_and(|radius| radius != options.corner_radius)
                     || matches!(msg, WM_SIZE | WM_ACTIVATE | WM_ACTIVATEAPP | WM_TIMER))
             {
-                unsafe {
-                    InvalidateRect(hwnd, std::ptr::null(), 0);
-                }
+                common::invalidate(hwnd);
             }
             Some(0)
         })
@@ -1392,7 +1357,7 @@ pub(super) fn show_at(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: u
         }
         let hwnd = window.hwnd().cast();
         crate::window_visibility::prepare_canvas(hwnd);
-        let dpi = GetDpiForWindow(hwnd).max(96) as f32 / 96.0;
+        let dpi = common::scale(hwnd);
         let mut monitor = MONITORINFO {
             cbSize: size_of::<MONITORINFO>() as u32,
             ..Default::default()

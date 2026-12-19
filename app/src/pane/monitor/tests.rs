@@ -150,6 +150,18 @@ fn monitor_polling_stops_when_inactive_and_resumes_on_show_or_repaint() {
 }
 
 #[test]
+fn monitor_window_follows_theme_notifications() {
+    let _sta = crate::pane::test_support::apartment();
+    if !monitor_plugin_available() { return; }
+    let state = Rc::new(RefCell::new(crate::pane::tests::test_state()));
+    state.borrow_mut().monitor_child = true;
+    open_monitor_fixture(&state);
+    let app = state.borrow();
+    let view = app.views.iter().find(|v| v.model.borrow().monitor.is_some()).unwrap();
+    crate::pane::tests::assert_theme_notifications(view);
+}
+
+#[test]
 fn monitor_window_reuses_native_panel_lifecycle_without_registering_shell_drop() {
     let _sta = crate::pane::test_support::apartment();
     let state = Rc::new(RefCell::new(crate::pane::tests::test_state()));

@@ -6,6 +6,7 @@
     clippy::cast_precision_loss
 )]
 use super::GroupModel;
+use super::native_editor::{self, wide};
 use luciddesk_core::ShellIdentity;
 use std::{cell::{Cell, RefCell}, rc::Rc};
 use windows_sys::Win32::{
@@ -14,7 +15,7 @@ use windows_sys::Win32::{
     System::SystemServices::MK_LBUTTON,
     UI::{
         Controls::*,
-        HiDpi::{GetDpiForWindow, SystemParametersInfoForDpi},
+        HiDpi::SystemParametersInfoForDpi,
         Input::KeyboardAndMouse::{SetFocus, VK_ESCAPE, VK_RETURN},
         Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass},
         WindowsAndMessaging::*,
@@ -37,13 +38,8 @@ fn editor_light_text(model: &GroupModel) -> bool {
 }
 
 fn title_colors(light_text: bool) -> (u32, u32) {
-    // Avoid pure white (0x00ffffff) as colorkey in light mode because
-    // COLOR_HIGHLIGHTTEXT is also white and would punch holes in selected text.
-    if light_text {
-        (0x00f7_f7f7, 0x0020_2020)
-    } else {
-        (0x001a_1a1a, 0x00f5_f5f5)
-    }
+    let ink = if light_text { 0x00f7_f7f7 } else { 0x001a_1a1a };
+    (ink, native_editor::color_key(light_text))
 }
 
 #[derive(Clone, Copy)]
@@ -59,7 +55,7 @@ impl EditAppearance {
         if background.is_null() {
             return None;
         }
-        if unsafe { SetLayeredWindowAttributes(edit, key, 255, LWA_COLORKEY) } == 0 {
+        if !native_editor::set_key(edit, light_text, None) {
             unsafe { DeleteObject(background); }
             return None;
         }
@@ -173,7 +169,7 @@ fn show_editor(
             SetFocus(GetPropW(owner, PROPERTY));
             return Ok(());
         }
-        let dpi = GetDpiForWindow(owner).max(96);
+        let dpi = crate::pane::window::common::dpi(owner);
         if title_commit.is_none() {
             let mut pane = model.borrow_mut();
             if pane.is_list() && let Some(index) = pane.items.iter().position(|item| &item.identity == identity) {
@@ -327,12 +323,7 @@ fn show_editor(
     }
 }
 fn text(edit: HWND) -> String {
-    let mut value = [0u16; 256];
-    let len = unsafe { GetWindowTextW(edit, value.as_mut_ptr(), 256) };
-    String::from_utf16_lossy(&value[..len.max(0) as usize])
-}
-fn wide(value: &str) -> Vec<u16> {
-    value.encode_utf16().chain([0]).collect()
+    native_editor::read_text(edit, &mut [0; 256])
 }
 
 unsafe fn sync_appearance(owner: HWND, edit: HWND, pointer: *mut Editor) {
@@ -363,7 +354,7 @@ unsafe fn resize(edit: HWND, pointer: *mut Editor) {
     let Ok(model) = editor.model.try_borrow() else { return; };
     let mut client = RECT::default();
     unsafe { GetClientRect(editor.owner, &raw mut client); }
-    let scale = unsafe { GetDpiForWindow(editor.owner) }.max(96) as f32 / 96.0;
+    let scale = super::window::common::scale(editor.owner);
     let title = editor.title_commit.is_some();
     let list = model.is_list();
     let (owner, font) = (editor.owner, editor.font);
@@ -1077,7 +1068,7 @@ mod tests {
             let mut bounds = RECT::default();
             GetWindowRect(edit, &raw mut bounds);
             MapWindowPoints(std::ptr::null_mut(), owner, (&raw mut bounds).cast(), 2);
-            let dpi = GetDpiForWindow(owner).max(96) as f32 / 96.0;
+            let dpi = crate::pane::window::common::scale(owner);
             assert_eq!(
                 bounds.top,
                 ((super::super::layout::HEADER

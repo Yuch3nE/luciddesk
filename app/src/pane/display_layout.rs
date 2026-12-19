@@ -222,7 +222,7 @@ pub(super) fn capture(s: &mut PaneApp) -> Option<(String, Vec<(PanelId, RectDip)
         if unsafe { GetWindowRect(view.window.hwnd().cast(), &raw mut r) } == 0 {
             continue;
         }
-        let scale = unsafe { GetDpiForWindow(view.window.hwnd().cast()) }.max(96) as f32 / 96.0;
+        let scale = crate::pane::window::common::scale(view.window.hwnd().cast());
         let panel = s.workspace.panel(view.id).unwrap();
         runtime.layouts.positions.insert(
             view.id,

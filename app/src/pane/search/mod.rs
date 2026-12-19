@@ -8,6 +8,8 @@ use drawing::Drawing;
 mod everything;
 pub(super) mod everything_settings;
 
+use super::native_editor::{self, EditFont, text};
+use super::window::common::{self, invalidate, scale};
 use super::{Event, GroupModel};
 use luciddesk_core::{RectDip, ShellIdentity};
 use everything::{Entry, Page};
@@ -23,7 +25,6 @@ use windows_sys::Win32::{
     Graphics::Gdi::*,
     UI::{
         Controls::*,
-        HiDpi::GetDpiForWindow,
         Input::KeyboardAndMouse::*,
         Shell::{DefSubclassProc, SetWindowSubclass},
         WindowsAndMessaging::*,
@@ -164,24 +165,9 @@ fn show_result_menu(hwnd: HWND, anchor: super::menu::Anchor, items: Vec<ShellIde
 }
 const EDIT_PROPERTY: windows_sys::core::PCWSTR = windows_sys::w!("LucidDesk.SearchInput");
 #[cfg(test)]
-fn wide(s: &str) -> Vec<u16> {
-    s.encode_utf16().chain(Some(0)).collect()
-}
+use super::native_editor::wide;
 fn edit(hwnd: HWND) -> HWND {
     unsafe { GetPropW(hwnd, EDIT_PROPERTY) }
-}
-fn text(hwnd: HWND) -> String {
-    let mut buf = vec![0; unsafe { GetWindowTextLengthW(hwnd) }.max(0) as usize + 1];
-    let n = unsafe { GetWindowTextW(hwnd, buf.as_mut_ptr(), buf.len() as i32) };
-    String::from_utf16_lossy(&buf[..n.max(0) as usize])
-}
-fn invalidate(hwnd: HWND) {
-    unsafe {
-        InvalidateRect(hwnd, std::ptr::null(), 0);
-    }
-}
-fn scale(hwnd: HWND) -> f32 {
-    unsafe { GetDpiForWindow(hwnd) }.max(96) as f32 / 96.0
 }
 fn identity(path: std::path::PathBuf) -> ShellIdentity {
     ShellIdentity::FileSystem {
@@ -655,18 +641,14 @@ impl Drop for Search {
     }
 }
 fn client_width(hwnd: HWND) -> f32 {
-    let mut bounds = RECT::default();
-    unsafe {
-        GetClientRect(hwnd, &raw mut bounds);
-    }
-    bounds.right as f32 / scale(hwnd)
+    common::client(hwnd).right as f32 / scale(hwnd)
 }
 
 // A color-keyed EDIT exposes the pane backdrop while retaining native IME,
 // caret and selection. The owner forwards clicks through transparent pixels.
 struct Editor {
     hwnd: HWND,
-    font: HFONT,
+    font: Option<EditFont>,
     font_family: String,
     dark: bool,
     dpi: u32,
@@ -702,7 +684,7 @@ impl Editor {
         }
         Ok(Self {
             hwnd,
-            font: std::ptr::null_mut(),
+            font: None,
             font_family: String::new(),
             dark: false,
             dpi: 0,
@@ -711,47 +693,22 @@ impl Editor {
         })
     }
     fn appearance(&mut self, owner: HWND, dark: bool) {
-        let dpi = unsafe { GetDpiForWindow(owner) }.max(96);
+        let dpi = common::dpi(owner);
         let family = crate::pane::fonts::family();
         if self.dpi == dpi && self.dark == dark && self.font_family == family {
             return;
         }
-        let face: Vec<u16> = family.encode_utf16().chain([0]).collect();
-        let font = unsafe {
-            CreateFontW(
-                -((14 * dpi / 96) as i32),
-                0,
-                0,
-                0,
-                FW_NORMAL as i32,
-                0,
-                0,
-                0,
-                DEFAULT_CHARSET as u32,
-                0,
-                0,
-                ANTIALIASED_QUALITY as u32,
-                0,
-                face.as_ptr(),
-            )
-        };
-        if !font.is_null() {
-            unsafe {
-                SendMessageW(self.hwnd, WM_SETFONT, font as usize, 0);
-                DeleteObject(self.font);
-            }
-            self.font = font;
+        if let Some(font) = EditFont::new(&family, (14 * dpi / 96).cast_signed()) {
+            font.apply(self.hwnd, false);
+            self.font = Some(font);
             self.font_family = family;
         }
-        unsafe {
-            let background = if dark { 0x202020 } else { 0xf5f5f5 };
-            SetLayeredWindowAttributes(self.hwnd, background, self.alpha, LWA_COLORKEY | LWA_ALPHA);
-        }
+        native_editor::set_key(self.hwnd, dark, Some(self.alpha));
         self.dark = dark;
         self.dpi = dpi;
         unsafe {
             let dc = GetDC(self.hwnd);
-            let old = SelectObject(dc, self.font);
+            let old = SelectObject(dc, self.font.as_ref().map_or(std::ptr::null_mut(), EditFont::handle));
             let mut metrics = TEXTMETRICW::default();
             if GetTextMetricsW(dc, &raw mut metrics) != 0 {
                 self.line_height = metrics.tmHeight.max(1);
@@ -764,10 +721,7 @@ impl Editor {
     }
     fn opacity(&mut self, opacity: f32) {
         self.alpha = (opacity.clamp(0.0, 1.0) * 255.0).round() as u8;
-        unsafe {
-            SetLayeredWindowAttributes(self.hwnd, if self.dark { 0x202020 } else { 0xf5f5f5 },
-                self.alpha, LWA_COLORKEY | LWA_ALPHA);
-        }
+        native_editor::set_key(self.hwnd, self.dark, Some(self.alpha));
     }
     fn position(&self, owner: HWND) {
         position_editor(owner, self.hwnd, self.line_height);
@@ -775,8 +729,7 @@ impl Editor {
 }
 fn position_editor(owner: HWND, editor: HWND, line_height: i32) {
     let s = scale(owner);
-    let mut r = RECT::default();
-    unsafe { GetClientRect(owner, &raw mut r); }
+    let r = common::client(owner);
     let origin = POINT {
         x: (44.0 * s) as i32,
         y: (((TOP * s).round() as i32 - line_height) / 2).max(0),
@@ -788,7 +741,6 @@ impl Drop for Editor {
     fn drop(&mut self) {
         unsafe {
             DestroyWindow(self.hwnd);
-            DeleteObject(self.font);
         }
     }
 }
@@ -834,19 +786,7 @@ unsafe extern "system" fn input_color_proc(
 }
 
 unsafe fn input_background(hwnd: HWND, dc: HDC) -> HBRUSH {
-    let mut key = 0x202020;
-    unsafe {
-        GetLayeredWindowAttributes(
-            hwnd,
-            &raw mut key,
-            std::ptr::null_mut(),
-            std::ptr::null_mut(),
-        );
-        SetTextColor(dc, if key == 0x202020 { 0xf0f0f0 } else { 0x202020 });
-        SetBkColor(dc, key);
-        SetDCBrushColor(dc, key);
-        GetStockObject(DC_BRUSH) as HBRUSH
-    }
+    native_editor::keyed_colors(hwnd, dc, true, |dark| if dark { 0x00f0_f0f0 } else { 0x0020_2020 })
 }
 
 unsafe extern "system" fn input_proc(
@@ -1025,15 +965,7 @@ fn resize(hwnd: HWND, state: &mut Search) {
             current
         };
         let bounds = fit_search(work, current, scale(hwnd), state);
-        SetWindowPos(
-            hwnd,
-            std::ptr::null_mut(),
-            bounds.left,
-            bounds.top,
-            bounds.right - bounds.left,
-            bounds.bottom - bounds.top,
-            SWP_NOZORDER | SWP_NOACTIVATE,
-        );
+        common::position(hwnd, &bounds, 0);
     }
     // SetWindowPos can reenter a busy owner callback, so do not depend on
     // WM_WINDOWPOSCHANGED to move the owned native editor with the pane.
@@ -1065,20 +997,29 @@ fn search_frame_hit(bounds: RECT, point: POINT, scale: f32, locked: bool) -> u32
     }
 }
 
+fn editor_light_text(model: &GroupModel) -> bool {
+    super::theme::panel_contrast(model.backdrop, model.dark, model.options.text, true).light_text
+}
+
+fn sync_editor(input: &RefCell<Option<Editor>>, hwnd: HWND, model: &RefCell<GroupModel>) {
+    if let Some(input) = input.borrow_mut().as_mut() {
+        let light_text = editor_light_text(&model.borrow());
+        input.appearance(hwnd, light_text);
+    }
+}
+
 pub(super) fn create(
     rect: RectDip,
     model: Rc<RefCell<GroupModel>>,
     event: impl FnMut(Event) -> bool + 'static,
 ) -> Result<windows_window::Window, String> {
-    let initial_dark = {
-        let m = model.borrow();
-        super::theme::panel_contrast(m.backdrop, m.dark, m.options.text, true).light_text
-    };
+    let initial_dark = editor_light_text(&model.borrow());
     let event = Rc::new(RefCell::new(event));
     let callback = Rc::clone(&event);
     let editor: Rc<RefCell<Option<Editor>>> = Rc::new(RefCell::new(None));
     let input = Rc::clone(&editor);
     let mut drawing: Option<Drawing> = None;
+    let mut gpu = super::gpu_lifecycle::PaneGpu::default();
     let mut control_redraw = super::canvas::ControlRedraw::default();
     let mut paint_recovery = super::composition::PaintRecovery::default();
     let mut visibility = super::visibility::Transition::default();
@@ -1097,10 +1038,23 @@ pub(super) fn create(
         .ex_style(WS_EX_TOOLWINDOW | WS_EX_NOREDIRECTIONBITMAP | WS_EX_NOACTIVATE)
         .size(rect.width.max(1.0) as i32, TOP as i32)
         .on_message(move |raw, msg, wp, lp| {
-            if unsafe { crate::window_visibility::defer_show(msg, lp, show_prepared.get()) } {
+            let hwnd = raw.cast();
+            if unsafe { common::defer_pane_show(hwnd, msg, lp, show_prepared.get()) } {
                 return Some(0);
             }
-            let hwnd = raw.cast();
+            if let Some(visible) = super::gpu_lifecycle::visibility_change(hwnd, msg, wp) {
+                gpu.visibility_changed(hwnd, visible, show_prepared.get());
+                if msg == super::visibility::RECHECK_VISIBILITY && !visible && !edit(hwnd).is_null() {
+                    unsafe { ShowWindow(edit(hwnd), SW_HIDE); }
+                }
+            }
+            if gpu.message(hwnd, msg, wp, || {
+                control_redraw.sync(hwnd, false);
+                paint_recovery.cancel(hwnd);
+                if let Some(drawing) = drawing.take() {
+                    drawing.retire();
+                }
+            }) { return Some(0); }
             if msg == crate::i18n::CHANGED {
                 unsafe { SetWindowTextW(hwnd, crate::i18n::wide("ui-everything-search")); }
                 if state.busy { state.status = Some(crate::i18n::text("ui-searching").into()); }
@@ -1119,19 +1073,17 @@ pub(super) fn create(
                 control_redraw.sync(hwnd, false);
                 if let Some(drawing) = drawing.as_mut() {drawing.clear_icons();}
             }
-            if visibility.message(hwnd, msg, wp, lp, drawing.as_ref().map(|d| &d.surface), |opacity| {
-                if let Some(editor) = input.borrow_mut().as_mut() { editor.opacity(opacity); }
+            let surface = drawing.as_ref().map(|d| &d.surface);
+            if visibility.message(hwnd, msg, wp, lp, surface.filter(|_| gpu.active()), |opacity| {
+                if let Some(editor) = input.borrow_mut().as_mut() {
+                    editor.opacity(if gpu.active() { opacity } else { 0.0 });
+                }
             }) { return Some(0); }
+            if let Some(result) = super::theme::handle_pane_message(hwnd, msg, surface, &model) {
+                return Some(result);
+            }
             if msg == control::MESSAGE {control::receive(hwnd,&mut state,&control_mailbox);return Some(0);}
             match msg {
-                WM_SETTINGCHANGE | WM_THEMECHANGED | WM_POWERBROADCAST | super::composition::SYSTEM_EFFECTS_CHANGED => {
-                    if msg == WM_SETTINGCHANGE {
-                        luciddesk_window::controls::motion::refresh_animations_enabled();
-                    }
-                    if let Some(drawing) = &drawing { drawing.surface.effects_changed(); }
-                    invalidate(hwnd);
-                    return Some(isize::from(msg == WM_POWERBROADCAST));
-                }
                 WM_NCCALCSIZE | WM_ERASEBKGND => return Some(0),
                 WM_DESTROY => {
                     super::peek::worker::owner_closed(hwnd as isize);
@@ -1168,10 +1120,7 @@ pub(super) fn create(
                     return Some(0);
                 }
                 WM_NCHITTEST => {
-                    let mut p = POINT {
-                        x: lp as u16 as i16 as i32,
-                        y: (lp >> 16) as u16 as i16 as i32,
-                    };
+                    let mut p = common::point(lp);
                     let mut r = RECT::default();
                     unsafe {
                         ScreenToClient(hwnd, &raw mut p);
@@ -1248,13 +1197,10 @@ pub(super) fn create(
                     }
                 }
                 WM_SHOWWINDOW => {
-                    if !edit(hwnd).is_null() {
-                        unsafe {
-                            ShowWindow(
-                                edit(hwnd),
-                                if wp == 0 { SW_HIDE } else { SW_SHOWNOACTIVATE },
-                            );
-                        }
+                    let editor = edit(hwnd);
+                    if !editor.is_null() {
+                        let show = wp != 0 && !super::desktop_toggle::blocks_show(hwnd);
+                        unsafe { ShowWindow(editor, if show { SW_SHOWNOACTIVATE } else { SW_HIDE }); }
                     }
                 }
                 FOCUS_INPUT => {
@@ -1288,27 +1234,11 @@ pub(super) fn create(
                     )));
                 }
                 WM_DPICHANGED => {
-                    if let Some(input) = input.borrow_mut().as_mut() {
-                        let m = model.borrow();
-                        input.appearance(
-                            hwnd,
-                            super::theme::panel_contrast(m.backdrop, m.dark, m.options.text, true)
-                                .light_text,
-                        );
-                    }
+                    sync_editor(&input, hwnd, &model);
                     if lp != 0 {
-                        let r = unsafe { &*(lp as *const RECT) };
-                        unsafe {
-                            SetWindowPos(
-                                hwnd,
-                                std::ptr::null_mut(),
-                                r.left,
-                                r.top,
-                                r.right - r.left,
-                                (state.height() * scale(hwnd)) as i32,
-                                SWP_NOZORDER | SWP_NOACTIVATE,
-                            );
-                        }
+                        let mut bounds = unsafe { *(lp as *const RECT) };
+                        bounds.bottom = bounds.top + (state.height() * scale(hwnd)) as i32;
+                        common::position(hwnd, &bounds, 0);
                     }
                     resize(hwnd, &mut state);
                 }
@@ -1359,14 +1289,7 @@ pub(super) fn create(
                         return Some(0);
                     }
                     invalidate(hwnd);
-                    if let Some(input) = input.borrow_mut().as_mut() {
-                        let m = model.borrow();
-                        input.appearance(
-                            hwnd,
-                            super::theme::panel_contrast(m.backdrop, m.dark, m.options.text, true)
-                                .light_text,
-                        );
-                    }
+                    sync_editor(&input, hwnd, &model);
                     return Some(0);
                 }
                 CLEAR_SELECTION => {
@@ -1394,7 +1317,7 @@ pub(super) fn create(
                     return Some(0);
                 }
                 WM_RBUTTONDOWN => {
-                    let y = (lp >> 16) as u16 as i16 as f32 / scale(hwnd);
+                    let y = common::point(lp).y as f32 / scale(hwnd);
                     if let Some(row) = state.row_at(y) {
                         unsafe {
                             SetFocus(hwnd);
@@ -1409,8 +1332,9 @@ pub(super) fn create(
                 }
                 WM_LBUTTONDOWN | WM_LBUTTONDBLCLK => {
                     let dpi_scale = scale(hwnd);
-                    let y = (lp >> 16) as u16 as i16 as f32 / dpi_scale;
-                    let x = lp as u16 as i16 as f32 / dpi_scale;
+                    let point = common::point(lp);
+                    let x = point.x as f32 / dpi_scale;
+                    let y = point.y as f32 / dpi_scale;
                     let width = client_width(hwnd);
                     let hit_action = action_at(&state, width, unsafe { GetWindowTextLengthW(edit(hwnd)) } > 0, x, y);
                     if hit_action == Some(Action::Clear) {
@@ -1445,10 +1369,7 @@ pub(super) fn create(
                     }
                     if y < TOP {
                         let editor = edit(hwnd);
-                        let mut point = POINT {
-                            x: lp as u16 as i16 as i32,
-                            y: (lp >> 16) as u16 as i16 as i32,
-                        };
+                        let mut point = common::point(lp);
                         unsafe {
                             MapWindowPoints(hwnd, editor, &raw mut point, 1);
                             if GetFocus() != editor {
@@ -1585,8 +1506,10 @@ pub(super) fn create(
                     invalidate(hwnd);
                 }
                 WM_MOUSEMOVE => {
-                    let y = (lp >> 16) as u16 as i16 as f32 / scale(hwnd);
-                    let x = lp as u16 as i16 as f32 / scale(hwnd);
+                    let point = common::point(lp);
+                    let s = scale(hwnd);
+                    let x = point.x as f32 / s;
+                    let y = point.y as f32 / s;
                     let action = action_at(&state, client_width(hwnd), unsafe { GetWindowTextLengthW(edit(hwnd)) } > 0, x, y);
                     if action != state.hovered_action { state.hovered_action = action; invalidate(hwnd); }
                     let row_action = row_action_at(&state, client_width(hwnd), x, y);
@@ -1635,7 +1558,7 @@ pub(super) fn create(
                     }
                 }
                 WM_CONTEXTMENU => {
-                    let mut point = POINT { x: lp as u16 as i16 as i32, y: (lp >> 16) as u16 as i16 as i32 };
+                    let mut point = common::point(lp);
                     if lp != -1 {
                         let mut local = point;
                         unsafe { ScreenToClient(hwnd, &raw mut local); }
@@ -1656,24 +1579,27 @@ pub(super) fn create(
                     return Some(0);
                 }
                 WM_PAINT => {
-                    if let Some(input) = input.borrow_mut().as_mut() {
-                        let m = model.borrow();
-                        input.appearance(
-                            hwnd,
-                            super::theme::panel_contrast(m.backdrop, m.dark, m.options.text, true)
-                                .light_text,
-                        );
-                    }
+                    sync_editor(&input, hwnd, &model);
                     let mut ps = PAINTSTRUCT::default();
                     unsafe {
                         BeginPaint(hwnd, &raw mut ps);
                         EndPaint(hwnd, &ps);
                     }
+                    if !gpu.can_paint(hwnd) { return Some(0); }
                     paint_recovery.paint(hwnd, &mut drawing, "pane.search", |drawing| {
                         if drawing.is_none() {
-                            *drawing = Some(Drawing::new(hwnd)?);
+                            *drawing = Some(Drawing::create(hwnd, &mut gpu)?);
                         }
-                        drawing.as_mut().unwrap().paint(hwnd, &model.borrow(), &state)
+                        let drawing = drawing.as_mut().unwrap();
+                        let presented = drawing.paint(hwnd, &model, &state)?;
+                        if presented && !gpu.active() {
+                            gpu.presented(hwnd, &drawing.surface, &mut visibility, super::scrollbar::animations_enabled())
+                                .map_err(|e| e.to_string())?;
+                            if let Some(editor) = input.borrow_mut().as_mut() {
+                                editor.opacity(visibility.opacity());
+                            }
+                        }
+                        Ok::<_, String>(presented)
                     });
                     control_redraw.sync(hwnd, drawing.as_ref().is_some_and(|drawing| drawing.controls_playing));
                     return Some(0);
@@ -1716,7 +1642,7 @@ pub(super) fn create(
         super::window::start_desktop_diagnostics(hwnd);
         prepared.set(true);
         ShowWindow(hwnd, SW_SHOWNOACTIVATE);
-        ShowWindow(edit(hwnd), SW_SHOWNOACTIVATE);
+        if IsWindowVisible(hwnd) != 0 { ShowWindow(edit(hwnd), SW_SHOWNOACTIVATE); }
     }
     control::register(window.hwnd().cast(),&mailbox);
     wake.bind(hwnd as isize);
@@ -1811,7 +1737,7 @@ pub(in crate::pane) fn activate(state: &Rc<RefCell<super::PaneApp>>) {
     });
     if let Some(hwnd) = target {
         unsafe {
-            ShowWindow(hwnd as _, SW_SHOWNORMAL);
+            super::desktop_toggle::show_explicitly(hwnd as _);
             SetForegroundWindow(hwnd as _);
             PostMessageW(hwnd as _, FOCUS_INPUT, 0, 0);
         }

@@ -7,6 +7,7 @@ use windows_sys::Win32::{Foundation::HWND, UI::WindowsAndMessaging::*};
 const CLOSE: u32 = WM_APP + 198;
 pub(super) const DESKTOP_HIDE: u32 = WM_APP + 203;
 pub(super) const DESKTOP_SHOW: u32 = WM_APP + 204;
+pub(super) const RECHECK_VISIBILITY: u32 = WM_APP + 206;
 pub(super) const RESTORE: u32 = WM_APP + 196;
 pub(super) const CLOSED: u32 = WM_APP + 197;
 const TIMER: usize = 0x4c5056;
@@ -132,7 +133,12 @@ impl Transition {
         if let Some(surface) = surface { let _ = surface.opacity(opacity); }
         if self.hiding {
             self.hiding = false;
-            unsafe { ShowWindow(hwnd, SW_HIDE); }
+            unsafe {
+                ShowWindow(hwnd, SW_HIDE);
+                // The owner callback is busy during ShowWindow. Recheck actual
+                // visibility after dispatch so a quick restore wins over a stale hide.
+                PostMessageW(hwnd, RECHECK_VISIBILITY, 0, 0);
+            }
         }
         if self.closing {
             // Keep the window recoverable if persistence rejects the close.

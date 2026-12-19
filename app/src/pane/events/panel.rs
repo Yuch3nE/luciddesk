@@ -142,7 +142,7 @@ pub(super) fn apply(
                 .collect();
             if let Some(view) = s.views.iter().find(|view| view.id == id) {
                 let scale =
-                    unsafe { GetDpiForWindow(view.window.hwnd().cast()) }.max(96) as f32 / 96.0;
+                    crate::pane::window::common::scale(view.window.hwnd().cast());
                 if let PanelAction::Sizing(_, proposal, edge) = action {
                     unsafe {
                         snap::resize(
@@ -351,7 +351,7 @@ fn drop_items(
         }
         if local.x < bounds.left || local.x >= bounds.right
             || local.y < bounds.top || local.y >= bounds.bottom { return None; }
-        let scale = unsafe { GetDpiForWindow(hwnd) }.max(96) as f32 / 96.0;
+        let scale = crate::pane::window::common::scale(hwnd);
         let (x, y) = (local.x as f32 / scale, local.y as f32 / scale);
         let grid = model.grid(
             (bounds.right - bounds.left) as f32 / scale,

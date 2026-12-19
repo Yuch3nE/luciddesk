@@ -82,9 +82,7 @@ fn select_impl(state: &Rc<RefCell<PaneApp>>, from: PanelId, to: PanelId, persist
         let panel = s.workspace.panel(to).unwrap();
         next.title = panel.title().to_owned();
         next.options = s.workspace.pane_options();
-        next.theme = panel.theme();
-        next.dark = theme::is_dark(panel.theme());
-        next.backdrop = panel.backdrop();
+        next.apply_appearance(panel.theme(), panel.backdrop());
         // A tab switch reuses the same window and its transient hover state.
         let live = s.views.iter().find(|v| v.id == from).unwrap().model.borrow();
         next.collapsed = live.collapsed;
@@ -316,9 +314,7 @@ pub(super) fn restore_cached_model(s: &mut PaneApp, id: PanelId) {
         cached.icon_display = fresh.icon_display;
         cached.fixed_grid = fresh.fixed_grid;
         cached.free_layout = fresh.free_layout;
-        cached.theme = fresh.theme;
-        cached.dark = fresh.dark;
-        cached.backdrop = fresh.backdrop;
+        cached.apply_appearance(fresh.theme, fresh.backdrop);
         cached.collapsed = fresh.collapsed;
         cached.locked = fresh.locked;
         cached.auto_hide = fresh.auto_hide;
@@ -430,7 +426,7 @@ fn merge_target(s: &PaneApp, from: PanelId) -> Option<PanelId> {
     if let Some(view) = s.views.iter().find(|v| Some(v.id) == retained) {
         let hwnd = view.window.hwnd().cast();
         let mut bounds = RECT::default();
-        let dpi = unsafe { GetDpiForWindow(hwnd) }.max(96);
+        let dpi = crate::pane::window::common::dpi(hwnd);
         let margin = (6.0 * dpi as f32 / 96.0).round() as i32;
         if s.workspace
             .panel(view.id)
@@ -469,7 +465,7 @@ fn merge_target(s: &PaneApp, from: PanelId) -> Option<PanelId> {
                     .workspace
                     .panel(view.id)
                     .is_some_and(|p| p.supports_tabs())
-                    && header_contains(bounds, unsafe { GetDpiForWindow(hwnd) }, pointer))
+                    && header_contains(bounds, crate::pane::window::common::dpi(hwnd), pointer))
                 .then_some(view.id);
             }
         }

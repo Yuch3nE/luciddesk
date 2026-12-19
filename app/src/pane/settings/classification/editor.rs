@@ -1,5 +1,6 @@
 //! Native text inputs hosted by the settings window, positioned by its scene.
 use super::*;
+use crate::pane::native_editor::{self, EditFont, wide};
 use windows_sys::Win32::UI::{
     Controls::{EM_SETCUEBANNER, EM_SETSEL},
     Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass},
@@ -75,7 +76,7 @@ pub(super) struct Inputs {
     positions: [Option<[i32; 4]>; 2],
     clips: [Option<[i32; 4]>; 2],
     requested_focus: Option<Field>,
-    font: Option<font_search::SearchFont>,
+    font: Option<EditFont>,
     font_style: (String, i32),
     cue_context: (&'static str, bool),
 }
@@ -146,10 +147,7 @@ impl Inputs {
     }
 
     fn text(&self, field: Field) -> String {
-        let hwnd = self.handles[field as usize];
-        let mut text = vec![0; unsafe { GetWindowTextLengthW(hwnd) }.max(0) as usize + 1];
-        let len = unsafe { GetWindowTextW(hwnd, text.as_mut_ptr(), text.len() as i32) };
-        String::from_utf16_lossy(&text[..len.max(0) as usize])
+        native_editor::text(self.handles[field as usize])
     }
 
     pub fn focus(&mut self, field: Field) {
@@ -180,33 +178,10 @@ impl Inputs {
             self.cue_context = context;
         }
         let style = (fonts::family(), (Style::TEXT_SIZE * scale).round() as i32);
-        if self.font_style != style {
-            let family = wide(&style.0);
-            unsafe {
-                let font = CreateFontW(
-                    -style.1,
-                    0,
-                    0,
-                    0,
-                    FW_NORMAL as i32,
-                    0,
-                    0,
-                    0,
-                    DEFAULT_CHARSET as u32,
-                    0,
-                    0,
-                    ANTIALIASED_QUALITY as u32,
-                    0,
-                    family.as_ptr(),
-                );
-                if !font.is_null() {
-                    for hwnd in self.handles {
-                        SendMessageW(hwnd, WM_SETFONT, font as usize, 1);
-                    }
-                    self.font = Some(font_search::SearchFont(font));
-                    self.font_style = style;
-                }
-            }
+        if self.font_style != style && let Some(font) = EditFont::new(&style.0, style.1) {
+            for hwnd in self.handles { font.apply(hwnd, true); }
+            self.font = Some(font);
+            self.font_style = style;
         }
         for field in Field::ALL {
             let index = field as usize;
@@ -309,20 +284,13 @@ impl Drop for Inputs {
     }
 }
 
-fn wide(value: &str) -> Vec<u16> {
-    value.encode_utf16().chain(Some(0)).collect()
-}
-
 pub(in crate::pane::settings) fn input_colors(dc: HDC, hwnd: HWND) -> Option<isize> {
     unsafe {
         Field::from_id(GetDlgCtrlID(hwnd))?;
         let dark = GetWindowLongPtrW(hwnd, GWLP_USERDATA) & DARK != 0;
         let palette = components::Palette::for_theme(dark);
         let colorref = luciddesk_window::control_style::colorref;
-        SetTextColor(dc, colorref(palette.ink));
-        SetBkColor(dc, colorref(palette.button));
-        SetDCBrushColor(dc, colorref(palette.button));
-        Some(GetStockObject(DC_BRUSH) as isize)
+        Some(native_editor::colors(dc, colorref(palette.ink), colorref(palette.button)) as isize)
     }
 }
 

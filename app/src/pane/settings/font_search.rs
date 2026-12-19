@@ -1,14 +1,7 @@
 //! Native font search editor lifetime and font filtering.
 use super::*;
 
-pub(super) struct SearchFont(pub(super) HFONT);
-impl Drop for SearchFont {
-    fn drop(&mut self) {
-        unsafe {
-            DeleteObject(self.0);
-        }
-    }
-}
+use crate::pane::native_editor::{self, EditFont as SearchFont};
 pub(super) type SearchFontOwner = Rc<RefCell<Option<SearchFont>>>;
 
 pub(super) fn attach_search_lifetime(
@@ -71,19 +64,9 @@ pub(super) unsafe extern "system" fn font_search_colors(
             && !editor.is_null()
             && lp == editor as isize
         {
-            let mut key = 0;
-            GetLayeredWindowAttributes(
-                editor,
-                &raw mut key,
-                std::ptr::null_mut(),
-                std::ptr::null_mut(),
-            );
-            let dc = wp as HDC;
-            let palette = components::Palette::for_theme(key == 0x202020);
-            SetTextColor(dc, luciddesk_window::control_style::colorref(palette.ink));
-            SetBkColor(dc, key);
-            SetDCBrushColor(dc, key);
-            return GetStockObject(DC_BRUSH) as isize;
+            return native_editor::keyed_colors(editor, wp as HDC, false, |dark| {
+                luciddesk_window::control_style::colorref(components::Palette::for_theme(dark).ink)
+            }) as isize;
         }
         DefSubclassProc(hwnd, msg, wp, lp)
     }
@@ -253,33 +236,14 @@ impl Editor {
                     );
                 }
                 let font_style = (fonts::family(), (scale * 96.0).round() as u32);
-                if self.style != font_style {
-                    let face: Vec<u16> = font_style.0.encode_utf16().chain(Some(0)).collect();
-                    let font = CreateFontW(
-                        -(Style::TEXT_SIZE * scale).round() as i32,
-                        0,
-                        0,
-                        0,
-                        FW_NORMAL as i32,
-                        0,
-                        0,
-                        0,
-                        DEFAULT_CHARSET as u32,
-                        0,
-                        0,
-                        ANTIALIASED_QUALITY as u32,
-                        0,
-                        face.as_ptr(),
-                    );
-                    if !font.is_null() {
-                        SendMessageW(self.hwnd, WM_SETFONT, font as usize, 1);
-                        *self.font.borrow_mut() = Some(SearchFont(font));
-                        self.style = font_style;
-                    }
+                if self.style != font_style
+                    && let Some(font) = SearchFont::new(&font_style.0, (Style::TEXT_SIZE * scale).round() as i32)
+                {
+                    font.apply(self.hwnd, true);
+                    *self.font.borrow_mut() = Some(font);
+                    self.style = font_style;
                 }
-                if self.dark != Some(dark) && SetLayeredWindowAttributes(
-                    self.hwnd, if dark { 0x202020 } else { 0xf5f5f5 }, 255, LWA_COLORKEY,
-                ) != 0 {
+                if self.dark != Some(dark) && native_editor::set_key(self.hwnd, dark, None) {
                     self.dark = Some(dark);
                     InvalidateRect(self.hwnd, std::ptr::null(), 1);
                 }

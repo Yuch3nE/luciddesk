@@ -58,7 +58,7 @@ mod tests {
             .on_message(|_,msg,_,_|(msg==WM_DESTROY).then_some(0)).create().unwrap();
         let hwnd=window.hwnd().cast();
         let mut drawing=Drawing::new(hwnd).unwrap();
-        let model=crate::pane::tests::test_model("Search");
+        let model = RefCell::new(crate::pane::tests::test_model("Search"));
         let mut state=Search::new();
         assert_eq!(drawing.file_icons.resources(),(0,0,false));
         for cycle in 1..=5 {
@@ -87,7 +87,7 @@ mod tests {
             .style(WS_POPUP).ex_style(WS_EX_NOREDIRECTIONBITMAP).create().unwrap();
         let hwnd = window.hwnd().cast();
         let mut drawing = Drawing::new(hwnd).unwrap();
-        let model = crate::pane::tests::test_model("Search");
+        let model = RefCell::new(crate::pane::tests::test_model("Search"));
         let search = Search::new();
         drawing.surface.defer_frame_for_test(Duration::from_secs(5));
         assert!(!drawing.paint(hwnd, &model, &search).unwrap());
@@ -137,6 +137,7 @@ mod tests {
         }
         resize(hwnd, &mut state);
         let mut drawing = Drawing::new(hwnd).unwrap();
+        let model = RefCell::new(model);
         assert!(drawing.draw_frame(hwnd, &model, &state).unwrap());
         let pixels = drawing.surface.readback().unwrap();
         let mut r = RECT::default();
@@ -208,11 +209,23 @@ fn build_icon_format(size: f32) -> Result<windows::canvas::TextFormat, String> {
 }
 
 impl Drawing {
+    pub(super) fn retire(self) {
+        drop(self.file_icons);
+        drop(self.brushes);
+        drop(self.frame_cache);
+        self.surface.retire();
+    }
+
     pub(super) fn clear_icons(&mut self) {
         self.file_icons.clear();
         self.frame_cache.borrow_mut().clear_text();
     }
+    #[cfg(test)]
     pub(super) fn new(hwnd: HWND) -> Result<Self, String> {
+        Self::create(hwnd, &mut crate::pane::gpu_lifecycle::PaneGpu::default())
+    }
+
+    pub(super) fn create(hwnd: HWND, gpu: &mut crate::pane::gpu_lifecycle::PaneGpu) -> Result<Self, String> {
         let family = crate::pane::fonts::family();
         let (name, status_title, path, footer, footer_hint, button, placeholder) =
             build_text_formats(&family)?;
@@ -227,10 +240,7 @@ impl Drawing {
             file_icons: icons::Icons::new(hwnd),
             family,
             language: crate::i18n::language(),
-            surface: crate::pane::composition::Surface::new_pane(windows::Win32::Foundation::HWND(
-                hwnd,
-            ))
-            .map_err(|e| e.to_string())?,
+            surface: gpu.new_surface(hwnd).map_err(|e| e.to_string())?,
             name,
             status_title,
             path,
@@ -247,12 +257,11 @@ impl Drawing {
     pub(super) fn paint(
         &mut self,
         hwnd: HWND,
-        model: &GroupModel,
+        model: &RefCell<GroupModel>,
         state: &Search,
     ) -> Result<bool, String> {
         if !self.draw_frame(hwnd, model, state)? { return Ok(false); }
-        self.surface.end_frame().map_err(|e| e.to_string())?;
-        Ok(true)
+        self.surface.end_frame().map_err(|e| e.to_string())
     }
 
     /// Rasterize without presenting so pixel tests can inspect the completed
@@ -260,7 +269,7 @@ impl Drawing {
     pub(super) fn draw_frame(
         &mut self,
         hwnd: HWND,
-        model: &GroupModel,
+        model: &RefCell<GroupModel>,
         state: &Search,
     ) -> Result<bool, String> {
         use crate::pane::native_graphics::canvas_result;
@@ -285,16 +294,10 @@ impl Drawing {
         let s = scale(hwnd);
         let px = 1.0 / s;
         let snap = |v: f32| (v * s).round() / s;
-        let mut r = RECT::default();
-        unsafe {
-            GetClientRect(hwnd, &raw mut r);
-        }
-        self.surface
-            .theme(windows::Win32::Foundation::HWND(hwnd), model.dark);
-        self.surface
-            .material(windows::Win32::Foundation::HWND(hwnd), model.backdrop).map_err(|e| e.to_string())?;
-        self.surface.pane_border = model.options.border;
-        self.surface.pane_corner_radius = crate::pane::interface_flags::pane_corner_radius(model.options.corner_radius);
+        let r = common::client(hwnd);
+        self.surface.apply_pane(windows::Win32::Foundation::HWND(hwnd), model)
+            .map_err(|e| e.to_string())?;
+        let model = model.borrow();
         let Some(target) = self
             .surface
             .try_begin_frame(r.right.max(1) as u32, r.bottom.max(1) as u32)

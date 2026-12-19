@@ -887,9 +887,7 @@ fn apply_settings(state: &Rc<RefCell<PaneApp>>, config: &Config) -> Result<(), S
         s.views.first().map(|view| {
             let mut model = view.model.borrow_mut();
             model.title = config.panel.title().into();
-            model.theme = config.panel.theme();
-            model.dark = theme::is_dark(model.theme);
-            model.backdrop = config.panel.backdrop();
+            model.apply_appearance(config.panel.theme(), config.panel.backdrop());
             model.options = config.options;
             model.locked = config.panel.locked();
             (view.window.hwnd().cast(), model.collapsed)
@@ -902,7 +900,7 @@ fn apply_settings(state: &Rc<RefCell<PaneApp>>, config: &Config) -> Result<(), S
             InvalidateRect(hwnd, std::ptr::null(), 0);
         }
         if rect_changed && !initial {
-            let scale = unsafe { GetDpiForWindow(hwnd) }.max(96) as f32 / 96.0;
+            let scale = crate::pane::window::common::scale(hwnd);
             let rect = config.panel.rect();
             let height = if collapsed { layout::HEADER } else { rect.height };
             unsafe {

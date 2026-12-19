@@ -363,6 +363,66 @@ fn create_fixture_view(app: &Rc<RefCell<super::super::PaneApp>>) {
     super::super::create_view(app, id).unwrap();
 }
 
+#[test]
+fn hidden_desktop_gates_new_search_and_editor_until_explicit_reveal() {
+    use crate::pane::desktop_toggle;
+    let _sta = crate::pane::test_support::apartment();
+    let app = Rc::new(RefCell::new(super::super::tests::test_state()));
+    desktop_toggle::child_visibility(true, &[]);
+    create_fixture_view(&app);
+    let hwnd = app.borrow().views[0].window.hwnd().cast();
+    unsafe {
+        assert_eq!(IsWindowVisible(hwnd), 0);
+        assert_eq!(IsWindowVisible(edit(hwnd)), 0);
+        desktop_toggle::show_explicitly(hwnd);
+        assert_ne!(IsWindowVisible(hwnd), 0);
+        assert_ne!(IsWindowVisible(edit(hwnd)), 0);
+    }
+    assert!(desktop_toggle::hidden());
+    desktop_toggle::child_visibility(false, &[hwnd]);
+}
+
+#[test]
+fn retired_search_preserves_editor_and_applies_pending_material_on_restore() {
+    use crate::pane::{desktop_toggle, events, tests::wait_for_pane, window::TEST_SURFACE_OPACITY};
+    let _sta = crate::pane::test_support::apartment();
+    let app = Rc::new(RefCell::new(super::super::tests::test_state()));
+    create_fixture_view(&app);
+    let hwnd = app.borrow().views[0].window.hwnd().cast();
+    let editor = edit(hwnd);
+    let model = Rc::clone(&app.borrow().views[0].model);
+    let opacity = || unsafe { SendMessageW(hwnd, TEST_SURFACE_OPACITY, 0, 0) };
+    wait_for_pane(hwnd, 5, || opacity() == 1000);
+    unsafe {
+        SetWindowTextW(editor, wide("搜索 test").as_ptr());
+        SendMessageW(editor, EM_SETSEL, 1, 3);
+    }
+    desktop_toggle::child_visibility(true, &[hwnd]);
+    wait_for_pane(hwnd, 3, || unsafe { IsWindowVisible(hwnd) == 0 });
+    wait_for_pane(hwnd, 8, || opacity() == -1);
+    assert_eq!(unsafe { IsWindowVisible(editor) }, 0);
+    let backdrop = luciddesk_core::Backdrop::Solid { color: 0xeeeeee, opacity: 0.85 };
+    events::preview_material(&mut app.borrow_mut(), backdrop);
+    unsafe {
+        SendMessageW(hwnd, WM_PAINT, 0, 0);
+        assert_eq!(opacity(), -1);
+        assert_eq!(model.borrow().material_preview, Some(backdrop));
+    }
+    desktop_toggle::child_visibility(false, &[hwnd]);
+    wait_for_pane(hwnd, 5, || opacity() == 1000);
+    assert_eq!(model.borrow().material_preview, None);
+    assert!(model.borrow().native_material);
+    assert_eq!(edit(hwnd), editor);
+    assert_eq!(text(editor), "搜索 test");
+    unsafe {
+        assert_ne!(IsWindowVisible(editor), 0);
+        assert_eq!(SendMessageW(editor, EM_GETSEL, 0, 0), 1 | (3 << 16));
+        let mut alpha = 0;
+        assert_ne!(GetLayeredWindowAttributes(editor, std::ptr::null_mut(), &raw mut alpha, std::ptr::null_mut()), 0);
+        assert_eq!(alpha, 255);
+    }
+}
+
 fn populated_search() -> Search {
     let mut state = Search::new();
     state.change("x".into());
@@ -420,6 +480,35 @@ fn keyboard_range_extension_keeps_disjoint_selection_and_ctrl_only_focus() {
     state.move_focus(16, false, true);
     assert_eq!(state.selection, BTreeSet::from([15, 16]));
 }
+#[test]
+fn system_theme_change_recolors_the_native_search_editor() {
+    use luciddesk_core::PanelTheme;
+
+    let _apartment = crate::pane::test_support::apartment();
+    let app = Rc::new(RefCell::new(super::super::tests::test_state()));
+    create_fixture_view(&app);
+    let hwnd = app.borrow().views[0].window.hwnd().cast();
+    let model = Rc::clone(&app.borrow().views[0].model);
+    let dark = crate::pane::theme::is_dark(PanelTheme::System);
+    {
+        let mut m = model.borrow_mut();
+        m.theme = PanelTheme::System;
+        m.dark = !dark;
+        m.backdrop = luciddesk_core::Backdrop::Mica;
+        m.options.text = luciddesk_core::PanelText::Auto;
+    }
+    unsafe {
+        SendMessageW(hwnd, WM_PAINT, 0, 0);
+        SendMessageW(hwnd, WM_SETTINGCHANGE, 0, 0);
+        UpdateWindow(hwnd);
+        let mut key = 0;
+        assert_ne!(GetLayeredWindowAttributes(
+            edit(hwnd), &raw mut key, std::ptr::null_mut(), std::ptr::null_mut(),
+        ), 0);
+        assert_eq!(key, if dark { 0x202020 } else { 0xf5f5f5 });
+    }
+}
+
 #[test]
 fn input_colors_survive_owner_callback_reentry() {
     let _apartment = crate::pane::test_support::apartment();
@@ -613,6 +702,7 @@ fn compact_render_keeps_rows_and_border_inside_the_pane() {
     }
     resize(hwnd, &mut state);
     let mut drawing = Drawing::new(hwnd).unwrap();
+    let model = RefCell::new(model);
     // Present rotates this flip-model swap chain. Capture after rasterization,
     // before submitting it; buffer zero after Present belongs to the next frame.
     assert!(drawing.draw_frame(hwnd, &model, &state).unwrap());
@@ -653,7 +743,7 @@ fn compact_render_keeps_rows_and_border_inside_the_pane() {
     // Native EDIT draws separately from the composition surface; validate its
     // contents directly, and export the pane layer for visual review.
     for dark in [false, true] {
-        model.dark = dark;
+        model.borrow_mut().dark = dark;
         editor.appearance(hwnd, dark);
         for width in [280.0, 480.0] {
             for scenario in ["results", "empty", "error"] {
@@ -719,7 +809,7 @@ fn native_unselected_keyboard_target_has_focus_outline_only_while_focused() {
     let _apartment = crate::pane::test_support::apartment();
     let app = Rc::new(RefCell::new(super::super::tests::test_state()));
     create_fixture_view(&app);
-    let model = app.borrow().views[0].model.borrow().clone();
+    let model = RefCell::new(app.borrow().views[0].model.borrow().clone());
     let fixture = windows_window::Window::new("Search keyboard focus regression")
         .style(WS_POPUP).size(480, 180)
         .on_message(|_, message, _, _| if message == WM_DESTROY { Some(0) } else { None })

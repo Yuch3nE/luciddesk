@@ -43,6 +43,7 @@ mod rename;
 mod scrollbar;
 mod show_hotkey;
 mod snap;
+mod gpu_lifecycle;
 mod visibility;
 mod window;
 
@@ -59,6 +60,7 @@ mod fonts;
 mod image_pool;
 mod interface_flags;
 mod label;
+mod native_editor;
 mod native_graphics;
 mod scaled_icons;
 mod shell_menu;
@@ -85,6 +87,7 @@ use std::rc::Rc;
 use std::sync::{Arc, mpsc};
 use windows_sys::Win32::Foundation::{POINT, RECT};
 use windows_sys::Win32::Graphics::Gdi::{InvalidateRect, ScreenToClient};
+#[cfg(test)]
 use windows_sys::Win32::UI::HiDpi::GetDpiForWindow;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     GetWindowRect, IsWindow, PostMessageW, WindowFromPoint,
@@ -656,7 +659,7 @@ fn refresh_view(state: &PaneApp, view: &View, force: bool) {
     unsafe {
         GetWindowRect(hwnd, &raw mut bounds);
     }
-    let scale = unsafe { GetDpiForWindow(hwnd) }.max(96) as f32 / 96.0;
+    let scale = crate::pane::window::common::scale(hwnd);
     model.scroll_x = model.horizontal_offset((bounds.right - bounds.left) as f32 / scale);
     model.scroll = model.scroll.min(
         model

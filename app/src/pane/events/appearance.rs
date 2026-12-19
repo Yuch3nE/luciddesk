@@ -203,23 +203,10 @@ pub(super) fn material(state: &Rc<RefCell<PaneApp>>, change: MaterialChange) -> 
         s.workspace = old;
         return Err(error);
     }
-    luciddesk_window::set_message_theme(match theme {
-        luciddesk_core::PanelTheme::System => None,
-        luciddesk_core::PanelTheme::Dark => Some(true),
-        luciddesk_core::PanelTheme::Light => Some(false),
-    });
-    luciddesk_window::set_message_backdrop(backdrop.kind());
+    theme::set_message_appearance(theme, backdrop);
     for view in &s.views {
-        {
-            let mut model = view.model.borrow_mut();
-            model.theme = theme;
-            model.dark = self::theme::is_dark(theme);
-            model.backdrop = backdrop;
-            model.material_preview = None;
-        }
-        unsafe {
-            InvalidateRect(view.window.hwnd().cast(), std::ptr::null(), 0);
-        }
+        view.model.borrow_mut().apply_appearance(theme, backdrop);
+        window::common::invalidate(view.window.hwnd().cast());
     }
     if let Some(window) = &s.settings {
         unsafe {

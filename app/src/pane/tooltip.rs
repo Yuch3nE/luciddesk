@@ -13,7 +13,6 @@ use windows_sys::Win32::{
             TOOLTIPS_CLASSW, TTF_SUBCLASS, TTM_ACTIVATE, TTM_ADDTOOLW, TTM_NEWTOOLRECTW, TTM_POP,
             TTM_SETMAXTIPWIDTH, TTM_UPDATETIPTEXTW, TTS_ALWAYSTIP, TTS_NOPREFIX, TTTOOLINFOW,
         },
-        HiDpi::GetDpiForWindow,
         WindowsAndMessaging::{
             CreateWindowExW, DestroyWindow, SendMessageW, WM_SETFONT, WS_EX_NOACTIVATE,
             WS_EX_TOPMOST, WS_POPUP,
@@ -106,7 +105,7 @@ impl Tooltip {
     }
     fn sync_appearance(&mut self) {
         let dark = owner_is_dark(self.owner);
-        let dpi = unsafe { GetDpiForWindow(self.owner) }.max(96);
+        let dpi = crate::pane::window::common::dpi(self.owner);
         let family = super::fonts::family();
         if self.dark != Some(dark) {
             unsafe {

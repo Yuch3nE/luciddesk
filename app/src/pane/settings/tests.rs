@@ -2791,28 +2791,12 @@ fn search_font_lifetime_survives_detached_callback_and_releases_on_close() {
                 windows_sys::Win32::UI::Shell::SetWindowSubclass(owner, Some(frame_proc), 1, 0);
                 let editor = create_font_search(owner);
                 assert!(!editor.is_null());
-                let font = CreateFontW(
-                    -14,
-                    0,
-                    0,
-                    0,
-                    FW_NORMAL as i32,
-                    0,
-                    0,
-                    0,
-                    DEFAULT_CHARSET as u32,
-                    0,
-                    0,
-                    ANTIALIASED_QUALITY as u32,
-                    0,
-                    windows_sys::w!("Segoe UI"),
-                );
-                assert!(!font.is_null());
-                let resources: SearchFontOwner = Rc::new(RefCell::new(Some(SearchFont(font))));
+                let font = crate::pane::native_editor::EditFont::new("Segoe UI", 14).unwrap();
+                let resources: SearchFontOwner = Rc::new(RefCell::new(Some(font)));
                 let weak = Rc::downgrade(&resources);
                 assert!(attach_search_lifetime(editor, &resources));
                 SetPropW(owner, windows_sys::w!("LucidDesk.FontSearch"), editor);
-                SendMessageW(editor, WM_SETFONT, font as usize, 0);
+                resources.borrow().as_ref().unwrap().apply(editor, false);
                 assert!(
                     GetGuiResources(process, 0) > before,
                     "probe must allocate GDI resources"

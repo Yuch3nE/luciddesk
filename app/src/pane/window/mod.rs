@@ -16,6 +16,7 @@ use windows_sys::Win32::Graphics::Gdi::{
     BeginPaint, ClientToScreen, EndPaint, InvalidateRect, PAINTSTRUCT,
 };
 use windows_sys::Win32::UI::Controls::WM_MOUSELEAVE;
+#[cfg(test)]
 use windows_sys::Win32::UI::HiDpi::GetDpiForWindow;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     ReleaseCapture, SetCapture, SetFocus, VK_APPS,
@@ -23,6 +24,9 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
 #[allow(clippy::wildcard_imports)]
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 use windows_window::Window;
+pub(super) mod common;
+use common::{client, invalidate, point, scale};
+use super::gpu_lifecycle::{PaneGpu, drawable, visibility_change};
 mod shape;
 mod context_menu;
 mod input;
@@ -408,20 +412,6 @@ pub(super) unsafe extern "system" fn borderless_proc(
     }
 }
 
-const HIDDEN_GPU_TIMER: usize = 0x4c50_4748;
-const HIDDEN_GPU_DELAY_MS: u32 = 5_000;
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum PaneGpu {
-    Active,
-    Retired,
-    Restoring,
-}
-
-fn drawable(hwnd: HWND) -> bool {
-    unsafe { IsWindowVisible(hwnd) != 0 && IsIconic(hwnd) == 0 }
-}
-
 #[allow(clippy::too_many_lines)]
 pub fn create<F>(
     bounds: RectDip,
@@ -458,8 +448,7 @@ where
     let mut paint_recovery = super::composition::PaintRecovery::default();
     let folder_viewport_pending = Rc::new(std::cell::Cell::new(false));
     let folder_viewport = Rc::new(std::cell::Cell::new(None));
-    let mut gpu_idle_at = None::<std::time::Instant>;
-    let mut gpu = PaneGpu::Active;
+    let mut gpu = PaneGpu::default();
     let model_init = Rc::clone(&model);
     let mut monitor = model.borrow().monitor.as_ref().map(|_| super::monitor::Client::new()).transpose()?;
     let inspect = std::env::var_os("LUCIDDESK_INSPECT").is_some();
@@ -472,53 +461,25 @@ where
         .style(WS_POPUP | WS_THICKFRAME | WS_SYSMENU)
         .ex_style(WS_EX_NOREDIRECTIONBITMAP | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE)
         .on_message(move |raw, message, wparam, lparam| {
-            if unsafe { crate::window_visibility::defer_show(message, lparam, show_prepared.get()) } {
+            let hwnd: HWND = raw.cast();
+            if unsafe { common::defer_pane_show(hwnd, message, lparam, show_prepared.get()) } {
                 return Some(0);
             }
-            unsafe { super::desktop_toggle::gate(raw.cast(), message, lparam); }
-            let hwnd: HWND = raw.cast();
-            if message == WM_DESTROY {
-                unsafe { KillTimer(hwnd, HIDDEN_GPU_TIMER); }
-            } else if matches!(message, WM_SHOWWINDOW | WM_WINDOWPOSCHANGED | WM_SIZE) {
-                let visible = match message {
-                    WM_SHOWWINDOW => wparam != 0 && unsafe { IsIconic(hwnd) == 0 },
-                    WM_SIZE if wparam == SIZE_MINIMIZED as usize => false,
-                    _ => drawable(hwnd),
-                };
+            if let Some(visible) = visibility_change(hwnd, message, wparam) {
                 if let Some(client) = &mut monitor
                     && let Ok(m) = model.try_borrow()
                     && client.sync(hwnd, visible, &m, false)
                 {
                     invalidate(hwnd);
                 }
-                if visible {
-                    if gpu_idle_at.take().is_some() { unsafe { KillTimer(hwnd, HIDDEN_GPU_TIMER); } }
-                    if gpu != PaneGpu::Active { invalidate(hwnd); }
-                } else if show_prepared.get() && gpu != PaneGpu::Retired && gpu_idle_at.is_none()
-                    && unsafe { SetTimer(hwnd, HIDDEN_GPU_TIMER, HIDDEN_GPU_DELAY_MS, None) } != 0
-                {
-                    gpu_idle_at = Some(std::time::Instant::now() + std::time::Duration::from_millis(u64::from(HIDDEN_GPU_DELAY_MS)));
-                }
-            } else if message == WM_TIMER && wparam == HIDDEN_GPU_TIMER {
-                if let Some(at) = gpu_idle_at {
-                    if drawable(hwnd) || std::time::Instant::now() >= at {
-                        unsafe { KillTimer(hwnd, HIDDEN_GPU_TIMER); }
-                        gpu_idle_at = None;
-                        if !drawable(hwnd) {
-                            control_redraw.sync(hwnd, false);
-                            paint_recovery.cancel(hwnd);
-                            renderer.release_device_resources();
-                            if let Some(surface) = surface.take() { surface.retire(); }
-                            gpu = PaneGpu::Retired;
-                        }
-                    } else {
-                        let remaining = (at.saturating_duration_since(std::time::Instant::now()).as_millis() as u32 + 1)
-                            .max(USER_TIMER_MINIMUM);
-                        unsafe { SetTimer(hwnd, HIDDEN_GPU_TIMER, remaining, None); }
-                    }
-                }
-                return Some(0);
+                gpu.visibility_changed(hwnd, visible, show_prepared.get());
             }
+            if gpu.message(hwnd, message, wparam, || {
+                control_redraw.sync(hwnd, false);
+                paint_recovery.cancel(hwnd);
+                renderer.release_device_resources();
+                if let Some(surface) = surface.take() { surface.retire(); }
+            }) { return Some(0); }
             if message == WM_DESTROY || (message == WM_SHOWWINDOW && wparam == 0) {
                 control_redraw.sync(hwnd, false);
             }
@@ -569,7 +530,7 @@ where
                 return Some(surface.as_ref().is_some_and(Surface::has_host_backdrop) as isize);
             }
             // A cold restore owns its entrance fade once a frame has been submitted.
-            let visible_surface = surface.as_ref().filter(|_| gpu == PaneGpu::Active);
+            let visible_surface = surface.as_ref().filter(|_| gpu.active());
             let visibility_handled = visibility.message(hwnd, message, wparam, lparam, visible_surface, |_| {});
             if message != WM_DESTROY && message != WM_NCDESTROY {
                 desktop_diagnostics::content(hwnd, message,
@@ -577,6 +538,10 @@ where
             }
             if visibility_handled {
                 return Some(0);
+            }
+            if let Some(result) = super::theme::handle_pane_message(hwnd, message, surface.as_ref(), &model) {
+                scrollbar_animated = super::scrollbar::animations_enabled();
+                return Some(result);
             }
             if message == super::visibility::CLOSED {
                 let events = Rc::clone(&events);
@@ -707,27 +672,6 @@ where
                         PostMessageW(hwnd, SYNC_POINTER, 0, 0);
                     }
                     None
-                }
-                WM_POWERBROADCAST | super::composition::SYSTEM_EFFECTS_CHANGED => {
-                    if let Some(surface) = &surface { surface.effects_changed(); }
-                    invalidate(hwnd);
-                    Some(1)
-                }
-                WM_SETTINGCHANGE | WM_THEMECHANGED | WM_FONTCHANGE => {
-                    if message == WM_SETTINGCHANGE {
-                        luciddesk_window::controls::motion::refresh_animations_enabled();
-                    }
-                    if let Some(surface) = &surface { surface.effects_changed(); }
-                    super::assets::invalidate_font();
-                    scrollbar_animated = super::scrollbar::animations_enabled();
-                    {
-                        let mut m = model.borrow_mut();
-                        m.dark = super::theme::is_dark(m.theme);
-                    }
-                    // Refresh text formats lazily on the next paint. Theme colors
-                    // are read from the model; neither change invalidates GPU icons.
-                    invalidate(hwnd);
-                    Some(0)
                 }
                 WM_KEYDOWN if wparam == 0x1b && scrollbar_drag.is_some() => {
                     scrollbar_drag = None;
@@ -936,7 +880,6 @@ where
                     unsafe {
                         auto_hide.cancel(hwnd);
                         KillTimer(hwnd, 5);
-                        KillTimer(hwnd, HIDDEN_GPU_TIMER);
                     }
                     if pane_moved { event(Event::FinishPaneMove(false)); }
                     // The supervisor can recreate a surface destroyed with Explorer.
@@ -1040,37 +983,15 @@ where
                     // A skipped or failed presentation must retry with a complete frame.
                     next_frame = Redraw::Full;
                     let mut controls_playing = false;
-                    if r.right > 0 && r.bottom > 0 && (gpu == PaneGpu::Active || drawable(hwnd)) {
+                    if r.right > 0 && r.bottom > 0 && gpu.can_paint(hwnd) {
                         let s = scale(hwnd);
                         let radius = super::interface_flags::pane_corner_radius(model.borrow().options.corner_radius);
                         paint_recovery.paint(hwnd, &mut surface, "pane.window", |surface| {
                             if surface.is_none() {
-                                let hwnd = windows::Win32::Foundation::HWND(hwnd);
-                                let opacity = if gpu == PaneGpu::Active { 1.0 } else { 0.0 };
-                                *surface = Some(Surface::new_pane_with_opacity(hwnd, opacity)?);
-                                if gpu == PaneGpu::Retired { gpu = PaneGpu::Restoring; }
+                                *surface = Some(gpu.new_surface(hwnd)?);
                             }
                             let surface = surface.as_mut().unwrap();
-                            surface.pane_corner_radius = model.borrow().options.corner_radius;
-                            surface.pane_border = model.borrow().options.border;
-                            surface
-                                .theme(windows::Win32::Foundation::HWND(hwnd), model.borrow().dark);
-                            {
-                                let (backdrop, preview) = {
-                                    let model = model.borrow();
-                                    (model.backdrop, model.material_preview == Some(model.backdrop))
-                                };
-                                surface.set_material(
-                                    windows::Win32::Foundation::HWND(hwnd),
-                                    backdrop,
-                                    preview,
-                                )?;
-                                let mut model = model.borrow_mut();
-                                if model.material_preview == Some(backdrop) {
-                                    model.material_preview = None;
-                                }
-                                model.native_material = surface.native;
-                            }
+                            surface.apply_pane(windows::Win32::Foundation::HWND(hwnd), &model)?;
                             let Some(target) =
                                 surface.try_begin_frame(r.right as u32, r.bottom as u32)?
                             else {
@@ -1086,16 +1007,13 @@ where
                                 &model.borrow(),
                                 scrollbar_animated,
                                 surface.has_composition_clip(),
-                                update.filter(|_| gpu == PaneGpu::Active && surface.partial_present()),
+                                update.filter(|_| gpu.active() && surface.partial_present()),
                             )?;
                             let presented = surface.end_pane_frame(dirty)?;
                             if presented {
                                 next_frame = next;
                                 controls_playing = !matches!(next, Redraw::Idle);
-                            }
-                            if presented && gpu == PaneGpu::Restoring {
-                                visibility.reveal_after_present(hwnd, surface, scrollbar_animated)?;
-                                gpu = PaneGpu::Active;
+                                gpu.presented(hwnd, surface, &mut visibility, scrollbar_animated)?;
                             }
                             Ok(presented)
                         });
@@ -1115,17 +1033,8 @@ where
                 }
                 WM_DPICHANGED => {
                     let _ = crate::app_icon::apply(hwnd);
-                    let r = unsafe { &*(lparam as *const RECT) };
-                    unsafe {
-                        SetWindowPos(
-                            hwnd,
-                            std::ptr::null_mut(),
-                            r.left,
-                            r.top,
-                            r.right - r.left,
-                            r.bottom - r.top,
-                            SWP_NOZORDER | SWP_NOACTIVATE,
-                        );
+                    if lparam != 0 {
+                        common::position(hwnd, unsafe { &*(lparam as *const RECT) }, 0);
                     }
                     invalidate(hwnd);
                     Some(0)
@@ -1326,7 +1235,7 @@ where
                 WM_MOUSEMOVE => {
                     if let Some(selection) = &mut marquee {
                         let current = point(lparam);
-                        let dpi = unsafe { GetDpiForWindow(hwnd) }.max(96);
+                        let dpi = common::dpi(hwnd);
                         if selection.rect.is_some() || tab_drag_threshold(selection.start, current, dpi) {
                             update_marquee(hwnd, &mut model.borrow_mut(), selection, current);
                             renderer.marquee = selection.rect;
@@ -1336,7 +1245,7 @@ where
                     }
                     if let Some((_, origin)) = tab_press {
                         let current = point(lparam);
-                        let dpi = unsafe { GetDpiForWindow(hwnd) }.max(96);
+                        let dpi = common::dpi(hwnd);
                         let crossed = tab_drag_threshold(origin, current, dpi);
                         if crossed && !model.borrow().locked && wparam as u32 & 1 != 0 {
                             // Clear the pending click before handing off to the native move loop.

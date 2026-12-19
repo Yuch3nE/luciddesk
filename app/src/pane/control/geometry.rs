@@ -73,7 +73,7 @@ pub(super) fn observe_layout(state: &PaneApp) -> LayoutObservation {
         if !model.collapsed && model.has_transient_height()
             && let Some(panel) = state.workspace.panel(view.id)
         {
-            let dpi = unsafe { windows_sys::Win32::UI::HiDpi::GetDpiForWindow(hwnd) }.max(96);
+            let dpi = crate::pane::window::common::dpi(hwnd);
             height = (panel.rect().height * dpi as f32 / 96.0).round();
         }
         let bounds = RectDip::from_bounds(r.left as f32, r.top as f32, (r.right - r.left) as f32, height);

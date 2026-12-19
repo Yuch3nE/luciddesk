@@ -787,7 +787,7 @@ pub(super) fn poll(state: &mut PaneApp) -> Vec<(PanelId, ShellIdentity)> {
             model.select_item(index, false, false);
             let mut bounds = RECT::default();
             unsafe { windows_sys::Win32::UI::WindowsAndMessaging::GetClientRect(view.window.hwnd().cast(), &raw mut bounds); }
-            let scale = unsafe { windows_sys::Win32::UI::HiDpi::GetDpiForWindow(view.window.hwnd().cast()) }.max(96) as f32 / 96.0;
+            let scale = crate::pane::window::common::scale(view.window.hwnd().cast());
             let grid = model.grid(bounds.right as f32 / scale, bounds.bottom as f32 / scale);
             model.scroll = (index / grid.columns.max(1)).min(grid.max_scroll(model.items.len()));
             source.pending_rename = None;
@@ -849,7 +849,7 @@ impl ViewportKey {
             visible: visible.then(|| VisibleViewport {
                 width: bounds.right,
                 height: bounds.bottom,
-                dpi: unsafe { GetDpiForWindow(hwnd) }.max(96),
+                dpi: crate::pane::window::common::dpi(hwnd),
                 items_revision: model.items_revision,
                 scroll: model.scroll,
                 scroll_x: model.scroll_x.to_bits(),

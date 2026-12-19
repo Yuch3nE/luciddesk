@@ -9,6 +9,7 @@
     clippy::cast_sign_loss
 )]
 use super::{columns, composition::Surface, render::Renderer};
+use super::window::common;
 use crate::window_visibility::HiddenWindow;
 use luciddesk_core::Backdrop;
 use luciddesk_window::composition::FirstFrame;
@@ -17,7 +18,7 @@ use std::{cell::{Cell, RefCell}, collections::HashMap, rc::Rc, time::{Duration, 
 use windows_sys::Win32::{
     Foundation::{HWND, POINT, RECT},
     Graphics::Gdi::*,
-    UI::{HiDpi::GetDpiForWindow, Input::KeyboardAndMouse::*, WindowsAndMessaging::*},
+    UI::{Input::KeyboardAndMouse::*, WindowsAndMessaging::*},
 };
 
 const POPUP_OPACITY: u32 = WM_APP + 104;
@@ -577,9 +578,8 @@ fn show_level(
     };
     let parent_row = submenu.as_ref().map(|child| child.parent_row);
     let accepts_text = picker_options.is_some();
-    let dark = super::theme::is_dark(theme);
-    let backdrop = default_material(backdrop, dark);
-    let scale = unsafe { GetDpiForWindow(owner) }.max(96) as f32 / 96.0;
+    let mut dark = super::theme::is_dark(theme);
+    let scale = common::scale(owner);
     let downlevel = super::composition::downlevel_transient_windows();
     let animate = luciddesk_window::controls::motion::animations_enabled();
     let renderer = if picker_options.is_none() {
@@ -682,16 +682,13 @@ fn show_level(
                     _ => None,
                 };
             }
+            if let Some(result) = super::theme::handle_system_message(hwnd, message, surface.as_ref(), || {
+                dark = super::theme::is_dark(theme);
+            }) {
+                return Some(result);
+            }
             let mut activate = None;
             match message {
-                WM_SETTINGCHANGE | WM_THEMECHANGED | WM_POWERBROADCAST | super::composition::SYSTEM_EFFECTS_CHANGED => {
-                    if message == WM_SETTINGCHANGE {
-                        luciddesk_window::controls::motion::refresh_animations_enabled();
-                    }
-                    if let Some(surface) = &surface { surface.effects_changed(); }
-                    unsafe { InvalidateRect(hwnd, std::ptr::null(), 0); }
-                    return Some(isize::from(message == WM_POWERBROADCAST));
-                }
                 WM_ERASEBKGND | WM_NCCALCSIZE => return Some(0),
                 WM_MOUSEACTIVATE if parent_row.is_some() => return Some(MA_NOACTIVATE as isize),
                 WM_DESTROY | WM_CLOSE => {
@@ -711,12 +708,11 @@ fn show_level(
                     let result = (|| -> windows::core::Result<()> {
                         if surface.is_none() {
                             let hwnd = windows::Win32::Foundation::HWND(hwnd);
-                            let mut value = Surface::new_flyout(hwnd, opacity)?;
-                            value.theme(hwnd, dark);
-                            surface = Some(value);
+                            surface = Some(Surface::new_flyout(hwnd, opacity)?);
                         }
                         let value = surface.as_mut().unwrap();
-                        value.material(windows::Win32::Foundation::HWND(hwnd), backdrop)?;
+                        value.theme(windows::Win32::Foundation::HWND(hwnd), dark);
+                        value.material(windows::Win32::Foundation::HWND(hwnd), default_material(backdrop, dark))?;
                         let Some(target) = value.try_begin_frame(width as u32, height as u32)?
                         else {
                             return Ok(());
@@ -804,7 +800,7 @@ fn show_level(
                             popup.hide_tip();
                             down = None; selected = None; popup.model.focus = None;
                             if message == WM_LBUTTONUP { picker_drag = None; unsafe { ReleaseCapture(); } }
-                            unsafe { InvalidateRect(hwnd, std::ptr::null(), 0); }
+                            common::invalidate(hwnd);
                             return Some(0);
                         }
                     }
@@ -831,7 +827,7 @@ fn show_level(
                                     submenu_hover = Some(SubmenuHover { row, timer });
                                 }
                             }
-                            InvalidateRect(hwnd, std::ptr::null(), 0);
+                            common::invalidate(hwnd);
                         }
                     }
                     pointer_selected = true;
@@ -848,7 +844,7 @@ fn show_level(
                     let popup = picker.as_mut().unwrap();
                     if popup.model.wheel(i32::from(((wparam >> 16) as u16).cast_signed())) {
                         popup.hide_tip(); down = None; selected = None; popup.model.focus = None;
-                        unsafe { InvalidateRect(hwnd, std::ptr::null(), 0); }
+                        common::invalidate(hwnd);
                     }
                 }
                 WM_CAPTURECHANGED if picker.is_some() => { picker_drag = None; down = None; }
@@ -859,11 +855,11 @@ fn show_level(
                     if let Some(popup) = &mut picker {
                         popup.hide_tip();
                         selected = None;
-                        unsafe { InvalidateRect(hwnd, std::ptr::null(), 0); }
+                        common::invalidate(hwnd);
                     } else if pointer_selected && !child_active_handler.get() {
                         pointer_selected = false;
                         if selected.take().is_some() {
-                            unsafe { InvalidateRect(hwnd, std::ptr::null(), 0); }
+                            common::invalidate(hwnd);
                         }
                     }
                 }
@@ -873,7 +869,7 @@ fn show_level(
                         popup.model.type_char(ch, Instant::now());
                         selected = popup.model.focus;
                         popup.hide_tip();
-                        unsafe { InvalidateRect(hwnd, std::ptr::null(), 0); }
+                        common::invalidate(hwnd);
                     }
                 }
                 WM_SYSKEYDOWN if picker.is_some() && matches!(wparam as u16, VK_UP | VK_DOWN) => { done_handler.set(true); }
@@ -897,7 +893,7 @@ fn show_level(
                         _ => {}
                     }
                     selected = popup.model.focus;
-                    unsafe { InvalidateRect(hwnd, std::ptr::null(), 0); }
+                    common::invalidate(hwnd);
                 }
                 WM_KEYDOWN => {
                     let key = wparam as u16;
@@ -910,12 +906,10 @@ fn show_level(
                     } else if matches!(key, VK_UP | VK_DOWN | VK_HOME | VK_END) {
                         pointer_selected = false;
                         selected = keyboard_selection(&rows, selected, key);
-                        unsafe { InvalidateRect(hwnd, std::ptr::null(), 0); }
+                        common::invalidate(hwnd);
                     }
                 }
-                WM_TIMER if wparam == 2 => unsafe {
-                    InvalidateRect(hwnd, std::ptr::null(), 0);
-                },
+                WM_TIMER if wparam == 2 => common::invalidate(hwnd),
                 WM_TIMER if wparam == 1 => {
                     // The opening timer is armed only after the popup is shown.
                     let (next, playing) = fade.retarget(
@@ -999,7 +993,7 @@ fn show_level(
                 // Keep the entire menu tree on the root's foreground HWND.
                 SetWindowPos(hwnd, HWND_TOPMOST, left, top, width, height,
                     SWP_SHOWWINDOW | SWP_NOOWNERZORDER | SWP_NOACTIVATE);
-                InvalidateRect(hwnd, std::ptr::null(), 0);
+                common::invalidate(hwnd);
                 if submenu.is_none() {
                     SetForegroundWindow(hwnd);
                     SetFocus(hwnd);
@@ -1370,7 +1364,7 @@ mod tests {
                                 PostMessageW(root, WM_KEYDOWN, VK_DOWN as usize, 0);
                                 PostMessageW(root, WM_KEYDOWN, VK_RIGHT as usize, 0);
                             } else {
-                                let scale = GetDpiForWindow(root).max(96) as f32 / 96.0;
+                                let scale = common::scale(root);
                                 let p = (16.0 * scale) as i32;
                                 move_pointer(root, p, p);
                             }
@@ -1380,7 +1374,7 @@ mod tests {
                             assert_eq!(GetFocus(), root, "opening a submenu must preserve root focus");
                             first_submenu = popup;
                             if switch_on_hover {
-                                let scale = GetDpiForWindow(root).max(96) as f32 / 96.0;
+                                let scale = common::scale(root);
                                 let x = (16.0 * scale) as i32;
                                 let y = ((16.0 + ROW_HEIGHT) * scale) as i32;
                                 move_pointer(root, x, y);
@@ -1457,7 +1451,7 @@ mod tests {
                                 );
                                 let mut bounds = RECT::default();
                                 GetClientRect(hwnd, &raw mut bounds);
-                                let scale = GetDpiForWindow(hwnd).max(96) as f32 / 96.0;
+                                let scale = common::scale(hwnd);
                                 let x = ((super::super::layout::header_button_x(
                                     bounds.right as f32 / scale,
                                     1,
@@ -1480,7 +1474,7 @@ mod tests {
             .create()
             .unwrap();
         let hwnd = owner.hwnd().cast();
-        let scale = unsafe { GetDpiForWindow(hwnd) }.max(96) as f32 / 96.0;
+        let scale = common::scale(hwnd);
         let mut client = RECT::default();
         unsafe { GetClientRect(hwnd, &raw mut client); }
         use super::super::layout::{header_button_x, HEADER_INSET, HEADER_BUTTON_SIZE};

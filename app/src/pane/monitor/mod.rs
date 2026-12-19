@@ -30,7 +30,6 @@ pub(super) fn resize_layout(hwnd: HWND, compact: bool) -> Option<luciddesk_core:
             GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow,
         },
         UI::{
-            HiDpi::GetDpiForWindow,
             WindowsAndMessaging::{
                 GetWindowRect, IsWindow, SWP_NOACTIVATE, SWP_NOZORDER, SetWindowPos,
             },
@@ -53,7 +52,7 @@ pub(super) fn resize_layout(hwnd: HWND, compact: bool) -> Option<luciddesk_core:
         {
             return None;
         }
-        let scale = GetDpiForWindow(hwnd).max(96) as f32 / 96.0;
+        let scale = crate::pane::window::common::scale(hwnd);
         let (width, height) = if compact {
             (320.0, 280.0)
         } else {
