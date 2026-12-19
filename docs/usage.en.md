@@ -178,6 +178,8 @@ Under **Settings → Backup & restore → Advanced options**, you can open the c
 
 ### Update LucidDesk
 
+For Microsoft Store installations, go to **Settings → About → View in Microsoft Store** to update the app. For sideloaded MSIX installations, get updates from the original installation source. Neither build checks GitHub for updates.
+
 Save or export a backup in **Backup & restore** before updating. When an update is available, select **View update** in **Settings → About** to see the version and release notes. Choose **Download update** to see progress through download, verification, and extraction. You can cancel before installation or retry a failed download. When the SHA-256 check finishes, choose **Install and restart** to update in place. This applies to EXE, standard ZIP, and portable ZIP builds. Automatic checks run shortly after startup and once an hour thereafter by default, and can be disabled anytime.
 
 Standard and portable ZIP updates recheck free space before closing the app. If space is low, free up space on the installation drive and retry. If the updater reports a file conflict, back up the named file and move it outside the program folder. If startup cannot be confirmed, keep the recovery folder while you check whether the new version starts.

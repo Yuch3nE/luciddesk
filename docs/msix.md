@@ -6,13 +6,15 @@
 
 在 Windows 上使用 `tools/package-msix.ps1`，输入由 `tools/package.ps1` 生成的普通生产包解压目录。脚本读取 `build.json`，拒绝便携包和渲染诊断包，并核对 `luciddesk.exe`、`luciddesk_explorer.dll` 与构建记录中的 SHA256；校验失败时先修复输入，不要手动修改哈希绕过检查。
 
-脚本通过 `tools/use-windows-toolchain.ps1` 定位 Windows SDK，使用 MakeAppx 打包；签名时还使用 SignTool。不会重新编译 EXE 或 DLL。
+脚本通过 `tools/use-windows-toolchain.ps1` 定位 Windows SDK，使用 MakePri 生成资源索引，再用 MakeAppx 打包。签名时还使用 SignTool。不会重新编译 EXE 或 DLL。
+
+任务栏图标沿用 `app/assets/luciddesk.ico` 的透明背景。脚本为深色和浅色任务栏生成 `altform-unplated` 和 `altform-lightunplated` 图标，并检查 `resources.pri` 是否将每个尺寸关联到清单中的 `Assets\Square44x44Logo.png`。验收时在深色和浅色任务栏上分别检查图标四角与三块图形之间的空隙，确认能透出任务栏背景。
 
 产物位于仓库 `target/msix/<时间戳>/`：
 
 | 产物 | 用途 |
 | --- | --- |
-| `stage/` | EXE、DLL、构建信息、LICENSE、`msix` 标记、图标及生成清单 |
+| `stage/` | EXE、DLL、构建信息、LICENSE、`msix` 标记、图标、`resources.pri` 及生成清单 |
 | `LucidDesk-<包版本>-windows-x64-unsigned.msix` | 未指定证书时的包 |
 | `LucidDesk-<包版本>-windows-x64.msix` | 指定证书并完成签名的包 |
 | 对应 `.sha256` | 最终包文件的 SHA256 |

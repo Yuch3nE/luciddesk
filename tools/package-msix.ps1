@@ -35,8 +35,10 @@ foreach ($file in @('luciddesk.exe', 'luciddesk_explorer.dll', 'luciddesk-cli.ex
 & (Join-Path $PSScriptRoot 'use-windows-toolchain.ps1')
 $sdkBin = Join-Path $env:WindowsSdkDir "bin/$($env:WindowsSDKVersion.TrimEnd('\'))/x64"
 $makeAppx = Join-Path $sdkBin 'makeappx.exe'
+$makePri = Join-Path $sdkBin 'makepri.exe'
 $signTool = Join-Path $sdkBin 'signtool.exe'
 if (-not (Test-Path -LiteralPath $makeAppx)) { throw 'Windows SDK MakeAppx.exe is missing.' }
+if (-not (Test-Path -LiteralPath $makePri)) { throw 'Windows SDK MakePri.exe is missing.' }
 $stamp = Get-Date -Format 'yyyyMMdd-HHmmss-fff'
 $outRoot = Join-Path $repoRoot "target/msix/$stamp"
 $stage = Join-Path $outRoot 'stage'
@@ -51,7 +53,8 @@ $null = & (Join-Path $PSScriptRoot 'validation/test-agent-package.ps1') -Directo
 
 # Generate package logos from the application's existing icon.
 Add-Type -AssemblyName System.Drawing
-$stream = [IO.File]::OpenRead((Join-Path $repoRoot 'app/assets/luciddesk.ico'))
+$ico = [IO.File]::ReadAllBytes((Join-Path $repoRoot 'app/assets/luciddesk.ico'))
+$stream = [IO.MemoryStream]::new($ico)
 try {
     $icon = [Drawing.Icon]::new($stream, 256, 256)
     try {
@@ -71,6 +74,25 @@ try {
         } finally { $bitmap.Dispose() }
     } finally { $icon.Dispose() }
 } finally { $stream.Dispose() }
+
+# The taskbar needs unplated variants even with a transparent manifest background.
+# generate-app-icon.ps1 stores each size as a PNG, including hand-aligned small icons.
+$frames = @{ 44 = [IO.File]::ReadAllBytes((Join-Path $assets 'Square44x44Logo.png')) }
+for ($i = 0; $i -lt [BitConverter]::ToUInt16($ico, 4); $i++) {
+    $entry = 6 + 16 * $i
+    $size = if ($ico[$entry]) { [int]$ico[$entry] } else { 256 }
+    $length = [BitConverter]::ToUInt32($ico, $entry + 8)
+    $offset = [BitConverter]::ToUInt32($ico, $entry + 12)
+    if ([BitConverter]::ToUInt32($ico, $offset) -ne 0x474E5089) { throw "Expected a PNG icon at size $size." }
+    $frames[$size] = [byte[]]::new($length)
+    [Array]::Copy($ico, $offset, $frames[$size], 0, $length)
+}
+foreach ($size in $frames.Keys) {
+    foreach ($form in 'unplated', 'lightunplated') {
+        $name = "Square44x44Logo.targetsize-${size}_altform-$form.png"
+        [IO.File]::WriteAllBytes((Join-Path $assets $name), $frames[$size])
+    }
+}
 
 $escape = { param($value) [Security.SecurityElement]::Escape($value) }
 $identityXml = & $escape $IdentityName
@@ -123,6 +145,32 @@ $manifest = @"
 </Package>
 "@
 $manifest | Set-Content -LiteralPath (Join-Path $stage 'AppxManifest.xml') -Encoding utf8
+
+# Bind the qualified files to the manifest logo so Windows can select by size and theme.
+$priConfig = Join-Path $outRoot 'priconfig.xml'
+$pri = Join-Path $stage 'resources.pri'
+$priDump = Join-Path $outRoot 'resources.xml'
+& $makePri createconfig /cf $priConfig /dq en-US /pv 10.0.0 /o
+if ($LASTEXITCODE -ne 0) { throw 'MSIX resource configuration failed.' }
+& $makePri new /pr $stage /cf $priConfig /of $pri /o
+if ($LASTEXITCODE -ne 0) { throw 'MSIX logo resource indexing failed.' }
+& $makePri dump /if $pri /of $priDump /o
+if ($LASTEXITCODE -ne 0) { throw 'Could not inspect the MSIX resource index.' }
+$index = [xml]::new()
+$index.Load($priDump)
+$logoUri = "ms-resource://$IdentityName/Files/Assets/Square44x44Logo.png"
+$variants = $index.SelectNodes("//NamedResource[@uri='$logoUri']/Candidate")
+foreach ($size in $frames.Keys) {
+    foreach ($form in 'unplated', 'lightunplated') {
+        $match = $variants | Where-Object {
+            $_.Value -eq "Assets\Square44x44Logo.targetsize-${size}_altform-$form.png" -and
+            ($_.qualifiers -split ',\s*') -contains "AlternateForm-$form" -and
+            ($_.qualifiers -split ',\s*') -contains "TargetSize-$size"
+        }
+        if (-not $match) { throw "Missing indexed taskbar logo: $size px, $form." }
+    }
+}
+
 $suffix = if ($CertificateThumbprint) { '' } else { '-unsigned' }
 $package = Join-Path $outRoot "LucidDesk-$PackageVersion-windows-x64$suffix.msix"
 # Keep MakeAppx's full semantic validation enabled.
