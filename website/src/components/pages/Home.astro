@@ -12,6 +12,7 @@ import { ShieldCheck, Globe, RefreshCw, Cpu } from 'lucide-react';
 import repository from '~/data/repository.json';
 import HomeHero from '~/components/widgets/HomeHero.astro';
 import HomeFeatures from '~/components/widgets/HomeFeatures.astro';
+import Screenshots from '~/components/widgets/Screenshots.astro';
 import FAQs from '~/components/widgets/FAQs.astro';
 import Agent from '~/components/widgets/Agent.astro';
 import Downloads from '~/components/widgets/Downloads.astro';
@@ -109,6 +110,7 @@ const faqs = [
   </HomeHero>
 
   <HomeFeatures/>
+  <Screenshots/>
   <Agent/>
   <Downloads/>
   <FAQs id="faq" title={t("还有一些小细节。")} items={faqs}/>

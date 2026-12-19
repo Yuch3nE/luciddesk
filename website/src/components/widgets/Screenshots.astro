@@ -1,0 +1,29 @@
+---
+import { localeOf } from '~/lib/i18n';
+import Section from '~/components/ui/Section.astro';
+import ScreenshotGallery from '~/components/ScreenshotGallery';
+
+const lang = localeOf(Astro.url.pathname);
+// Share the original PNGs with the README. Unsuffixed files are dark.
+const images = import.meta.glob<string>('../../../../screenshot/{zh,en}/{pane,folder,search,setting}*.png', {
+  query: '?url', import: 'default', eager: true,
+});
+function pair(name: string) {
+  const path = `../../../../screenshot/${lang}/${name}`;
+  const dark = images[`${path}.png`];
+  const light = images[`${path}-light.png`];
+  if (!dark || !light) throw new Error(`Missing screenshot pair: ${path}`);
+  return { dark, light };
+}
+const shots = {
+  desktop: pair('pane'), folder: pair('folder'), search: pair('search'),
+  theme: pair('setting'), views: pair('folder-settings'),
+};
+---
+<Section id="screenshots">
+  <ScreenshotGallery client:load lang={lang} shots={shots}/>
+</Section>
+
+<style>
+  :global(html:has(#screenshots dialog[open])) { overflow: hidden; }
+</style>

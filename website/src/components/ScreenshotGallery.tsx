@@ -1,0 +1,128 @@
+import { useEffect, useRef, useState } from 'react';
+import {
+  ChevronLeft, ChevronRight, Expand, ExternalLink, FolderOpen, LayoutGrid,
+  Moon, Palette, Search, SlidersHorizontal, Sun, X,
+} from 'lucide-react';
+import type { Locale } from '~/lib/i18n';
+
+type Shots = Record<'desktop' | 'folder' | 'search' | 'theme' | 'views', { light: string; dark: string }>;
+type Props = { lang: Locale; shots: Shots };
+
+// Language changes replace the page body. Keep the selection in this tab until a reload.
+let lastIndex = 0;
+let previewDark: boolean | undefined;
+let siteTheme: string | undefined;
+
+export default function ScreenshotGallery({ lang, shots }: Props) {
+  const en = lang === 'en';
+  const pick = (zh: string, english: string) => en ? english : zh;
+  const items = [
+    { shot: shots.desktop, Icon: LayoutGrid, short: pick('桌面', 'Desktop'), title: pick('桌面全景', 'Desktop overview'),
+      detail: pick('常用工具、文件夹与搜索框', 'Apps, folders and search in one place') },
+    { shot: shots.folder, Icon: FolderOpen, short: pick('文件夹', 'Folders'), title: pick('文件夹面板', 'Folder panels'),
+      detail: pick('并排浏览图标与列表视图', 'Icon and list views side by side') },
+    { shot: shots.search, Icon: Search, short: pick('搜索', 'Search'), title: pick('Everything 搜索', 'Everything search'),
+      detail: pick('从桌面查找本地文件', 'Find local files from the desktop') },
+    { shot: shots.theme, Icon: Palette, short: pick('外观', 'Theme'), title: pick('主题与材质', 'Theme & materials'),
+      detail: pick('调整窗口材质与模糊强度', 'Window materials and blur strength') },
+    { shot: shots.views, Icon: SlidersHorizontal, short: pick('视图', 'Views'), title: pick('文件夹面板设置', 'Folder panel settings'),
+      detail: pick('选择打开方式和要显示的列', 'Navigation and visible columns') },
+  ];
+  const [index, setIndex] = useState(0);
+  const [dark, setDark] = useState(false);
+  const dialog = useRef<HTMLDialogElement>(null);
+  const item = items[index];
+  const src = dark ? item.shot.dark : item.shot.light;
+  const alt = `${item.title} · ${item.detail}`;
+  function select(i: number) {
+    lastIndex = i;
+    setIndex(i);
+  }
+  const step = (by: number) => select((index + by + items.length) % items.length);
+
+  useEffect(() => {
+    setIndex(lastIndex);
+    const sync = () => {
+      // Language swaps also broadcast theme-updated, without changing the theme.
+      const theme = document.documentElement.dataset.theme;
+      if (theme !== siteTheme) previewDark = undefined;
+      siteTheme = theme;
+      setDark(previewDark ?? theme === 'dark');
+    };
+    sync();
+    document.addEventListener('luciddesk:theme-updated', sync);
+    return () => document.removeEventListener('luciddesk:theme-updated', sync);
+  }, []);
+
+  const themeSwitch = (
+    <div role="group" aria-label={pick('截图主题', 'Screenshot theme')} className="inline-flex rounded-xl border border-line bg-surface p-1 text-sm">
+      {[false, true].map(value => {
+        const Icon = value ? Moon : Sun;
+        return (
+          <button key={String(value)} type="button" aria-pressed={value === dark} onClick={() => { previewDark = value; setDark(value); }}
+            className="flex min-h-9 items-center gap-1.5 rounded-lg px-2.5 font-medium text-muted hover:text-heading aria-pressed:bg-elevated aria-pressed:text-heading aria-pressed:shadow-sm sm:px-4">
+            <Icon size={16} aria-hidden="true"/>{value ? pick('深色', 'Dark') : pick('浅色', 'Light')}
+          </button>
+        );
+      })}
+    </div>
+  );
+  const control = 'inline-flex size-10 shrink-0 items-center justify-center rounded-xl text-default hover:bg-surface hover:text-heading';
+  return (
+    <>
+      <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
+        <h2 className="font-heading text-2xl font-bold tracking-tight text-heading sm:text-3xl md:text-4xl">{pick('界面截图', 'Screenshots')}</h2>
+        {themeSwitch}
+      </div>
+      <div className="grid items-center gap-5 lg:grid-cols-[minmax(0,1fr)_19rem] lg:gap-8">
+        <button type="button" aria-haspopup="dialog" aria-label={pick('放大查看', 'Enlarge') + ' ' + alt}
+          onClick={() => dialog.current?.showModal()}
+          className="group relative aspect-video w-full cursor-zoom-in overflow-hidden rounded-2xl bg-surface shadow-xl shadow-slate-900/10 ring-1 ring-line">
+          <img src={src} width="1920" height="1080" loading="lazy" decoding="async" alt={alt} className="block size-full"/>
+          <span className="absolute bottom-3 right-3 grid size-9 place-items-center rounded-xl bg-slate-950/65 text-white ring-1 ring-white/20 backdrop-blur-sm group-hover:bg-slate-950/90">
+            <Expand size={18} aria-hidden="true"/>
+          </span>
+        </button>
+        <div className="grid grid-cols-5 gap-1 lg:grid-cols-1 lg:gap-2" role="group" aria-label={pick('选择截图', 'Choose a screenshot')}>
+          {items.map(({ Icon, title, detail, short }, i) => (
+            <button key={title} type="button" aria-label={title} aria-pressed={i === index} onClick={() => select(i)}
+              className="group flex min-w-0 flex-col items-center gap-2 rounded-xl border border-transparent py-3 font-medium text-muted hover:bg-surface aria-pressed:border-blue-500/25 aria-pressed:bg-blue-500/10 aria-pressed:text-primary lg:flex-row lg:gap-3 lg:px-4 lg:text-left dark:aria-pressed:text-blue-300">
+              <Icon size={21} className="shrink-0" aria-hidden="true"/>
+              <span className="text-[11px] sm:text-sm lg:hidden">{short}</span>
+              <span className="hidden lg:block">
+                <span className="block font-semibold text-heading group-aria-pressed:text-inherit">{title}</span>
+                <span className="mt-1 block text-[13px] font-normal leading-5 text-muted">{detail}</span>
+              </span>
+            </button>
+          ))}
+        </div>
+      </div>
+      <p aria-live="polite" className="mt-4 text-center text-sm text-muted lg:sr-only">{alt}</p>
+      <dialog ref={dialog} aria-label={pick('放大截图', 'Screenshot viewer')}
+        className="fixed inset-0 m-auto w-[96vw] max-w-[1920px] overflow-auto rounded-2xl bg-elevated text-heading shadow-2xl backdrop:bg-black/80"
+        onClick={event => { if (event.target === event.currentTarget) dialog.current?.close(); }}
+        onKeyDown={event => {
+          if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+            event.preventDefault();
+            step(event.key === 'ArrowLeft' ? -1 : 1);
+          }
+        }}>
+        <div className="flex items-center justify-between gap-2 p-2 sm:px-4">
+          {themeSwitch}
+          <div className="flex items-center">
+            <a href={src} target="_blank" rel="noopener noreferrer" className={control} aria-label={pick('打开原图', 'Open original')} title={pick('打开原图', 'Open original')}><ExternalLink size={19}/></a>
+            <button type="button" className={control} aria-label={pick('关闭', 'Close')} onClick={() => dialog.current?.close()}><X size={22}/></button>
+          </div>
+        </div>
+        <img src={src} alt={alt} width="1920" height="1080" loading="lazy" className="mx-auto block max-h-[calc(90dvh-8rem)] w-full object-contain"/>
+        <div className="flex items-center justify-center gap-2 p-2 sm:gap-5">
+          <button type="button" className={control} aria-label={pick('上一张', 'Previous screenshot')} onClick={() => step(-1)}><ChevronLeft/></button>
+          <span aria-live="polite" className="text-center text-sm font-medium sm:min-w-64">
+            {item.title} <span className="ml-1 tabular-nums text-muted">{index + 1} / {items.length}</span>
+          </span>
+          <button type="button" className={control} aria-label={pick('下一张', 'Next screenshot')} onClick={() => step(1)}><ChevronRight/></button>
+        </div>
+      </dialog>
+    </>
+  );
+}

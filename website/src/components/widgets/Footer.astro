@@ -29,6 +29,7 @@ const t = translator(lang);
         <h3 class="text-xs font-semibold tracking-wider text-heading">{en ? 'PRODUCT' : '产品'}</h3>
         <ul class="mt-3.5 space-y-2.5 text-sm text-muted">
           <li><a class="hover:text-primary transition-colors" href={localizedPath("/features/", lang)}>{en ? 'Features' : '探索功能'}</a></li>
+          <li><a class="hover:text-primary transition-colors" href={localizedPath("/#screenshots", lang)}>{en ? 'Screenshots' : '界面截图'}</a></li>
           <li><a class="hover:text-primary transition-colors" href={localizedPath("/#download", lang)}>{en ? 'Other downloads' : '其他下载方式'}</a></li>
           <li><a class="hover:text-primary transition-colors" href={localizedPath("/changelog/", lang)}>{en ? 'Changelog' : '更新日志'}</a></li>
         </ul>
