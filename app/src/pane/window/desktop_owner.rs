@@ -667,11 +667,14 @@ mod tests {
     use windows_sys::Win32::Graphics::Gdi::{GetUpdateRect, ValidateRect};
     use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetActiveWindow, SetActiveWindow};
 
-    fn fixture() -> Window {
+    fn fixture_builder() -> windows_window::WindowBuilder {
         Window::new("Desktop owner regression").size(100, 80).style(WS_POPUP)
             .ex_style(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE)
             .on_message(|_, msg, _, _| (msg == WM_DESTROY).then_some(0))
-            .create().unwrap()
+    }
+
+    fn fixture() -> Window {
+        fixture_builder().create().unwrap()
     }
 
     fn managed(owner: HWND) -> (Window, Rc<std::cell::Cell<u32>>) {
@@ -1655,7 +1658,11 @@ mod tests {
     fn crowded_desktop_recovers_and_lowers_without_crossing_apps() {
         let host = fixture();
         let app = fixture();
-        let helpers: Vec<_> = (0..520).map(|_| fixture()).collect();
+        // Create helpers hidden so Windows cannot insert visible ghost windows
+        // into the gap while this thread is busy creating the remaining helpers.
+        let helpers: Vec<_> = (0..520)
+            .map(|_| fixture_builder().visible(false).create().unwrap())
+            .collect();
         let (pane, _) = managed(host.hwnd().cast());
         let hwnd = pane.hwnd().cast();
         unsafe {
@@ -1666,7 +1673,6 @@ mod tests {
             position(host.hwnd().cast(), app.hwnd().cast());
             let mut previous = host.hwnd().cast();
             for helper in &helpers {
-                ShowWindow(helper.hwnd().cast(), SW_HIDE);
                 position(helper.hwnd().cast(), previous);
                 previous = helper.hwnd().cast();
             }
