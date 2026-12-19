@@ -3,7 +3,7 @@
   Referrer-Policy: strict-origin-when-cross-origin
   X-Frame-Options: DENY
   Permissions-Policy: camera=(), microphone=(), geolocation=()
-  Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'
+  Content-Security-Policy: default-src 'self'; script-src 'self' https://get.microsoft.com/badge/ms-store-badge.bundled.js; style-src 'self'; img-src 'self' https://get.microsoft.com/images/; frame-src 'self' https://get.microsoft.com/iframe.html; object-src 'none'; base-uri 'self'; frame-ancestors 'none'
 
 /_languages/*
   X-Robots-Tag: noindex

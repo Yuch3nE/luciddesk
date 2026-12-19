@@ -1,12 +1,37 @@
 ---
-import { storeLabel, storeUrl } from '~/lib/downloads';
+import { storeLabel, storeProductId, storeUrl } from '~/lib/downloads';
 import { localeOf } from '~/lib/i18n';
 
 const lang = localeOf(Astro.url.pathname);
-// Original SVGs from https://get.microsoft.com/images/{locale}%20{theme}.svg
-const prefix = `/assets/ms-store-${lang === 'zh' ? 'zh-cn' : 'en-us'}`;
+const language = lang === 'zh' ? 'zh-cn' : 'en-us';
+const prefix = `/assets/ms-store-${language}`;
 ---
-<a href={storeUrl} class="inline-block max-w-full rounded-md align-middle outline-offset-4">
-  <img src={`${prefix}-dark.svg`} alt={storeLabel[lang]} width="161" height="44" class="block dark:hidden" />
-  <img src={`${prefix}-light.svg`} alt={storeLabel[lang]} width="161" height="44" class="hidden dark:block" />
-</a>
+<ms-store-badge
+  productid={storeProductId}
+  window-mode="full"
+  theme="auto"
+  size="large"
+  language={language}
+  animation="on"
+>
+  <!-- The official component replaces this offline fallback with its shadow DOM. -->
+  <a href={`${storeUrl}?referrer=appbadge&mode=full`} target="_blank" rel="noopener noreferrer" class="block rounded-md outline-offset-4">
+    <img src={`${prefix}-dark.svg`} alt={storeLabel[lang]} width="200" height="55" class="block dark:hidden" />
+    <img src={`${prefix}-light.svg`} alt={storeLabel[lang]} width="200" height="55" class="hidden dark:block" />
+  </a>
+</ms-store-badge>
+
+<style>
+  ms-store-badge {
+    display: inline-block;
+    vertical-align: middle;
+    width: 200px;
+    max-width: 100%;
+    aspect-ratio: 161 / 44;
+  }
+
+  ms-store-badge::part(img) {
+    width: 100%;
+    height: auto;
+  }
+</style>
