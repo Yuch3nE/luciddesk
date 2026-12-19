@@ -16,8 +16,8 @@ const prefix = `/assets/ms-store-${language}`;
 >
   <!-- The official component replaces this offline fallback with its shadow DOM. -->
   <a href={`${storeUrl}?referrer=appbadge&mode=full`} target="_blank" rel="noopener noreferrer" class="block rounded-md outline-offset-4">
-    <img src={`${prefix}-dark.svg`} alt={storeLabel[lang]} width="200" height="55" class="block dark:hidden" />
-    <img src={`${prefix}-light.svg`} alt={storeLabel[lang]} width="200" height="55" class="hidden dark:block" />
+    <img src={`${prefix}-dark.svg`} alt={storeLabel[lang]} width="161" height="44" class="block dark:hidden" />
+    <img src={`${prefix}-light.svg`} alt={storeLabel[lang]} width="161" height="44" class="hidden dark:block" />
   </a>
 </ms-store-badge>
 
@@ -25,7 +25,7 @@ const prefix = `/assets/ms-store-${language}`;
   ms-store-badge {
     display: inline-block;
     vertical-align: middle;
-    width: 200px;
+    width: 161px;
     max-width: 100%;
     aspect-ratio: 161 / 44;
   }
