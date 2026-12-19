@@ -122,15 +122,51 @@ LucidDesk 是一款免费、开源的原生 Windows 桌面整理工具。你可�
 
 ## 📸 界面截图
 
-| 桌面面板 | 主题与材质 |
-| :---: | :---: |
-| <a href="screenshot/zh/pane.png"><img src="screenshot/zh/pane.png" height="220" alt="中文桌面面板" /></a> | <a href="screenshot/zh/setting.png"><img src="screenshot/zh/setting.png" height="220" alt="中文主题与材质设置" /></a> |
-| 拖入图标，按需收起与整理 | 调整应用主题与窗口材质 |
-| **文件夹面板** | **关于与运行状态** |
-| <a href="screenshot/zh/folder.png"><img src="screenshot/zh/folder.png" height="220" alt="中文文件夹面板列表视图" /></a> | <a href="screenshot/zh/about.png"><img src="screenshot/zh/about.png" height="220" alt="中文关于页面与运行状态" /></a> |
-| 浏览常用文件夹，查看类型、修改时间与大小 | 查看版本、项目资源与桌面连接状态 |
+点击「浅色」或「深色」可查看 1920 × 1080 原图。
 
-点击任意截图可查看原图。以上展示为深色亚克力效果，实际观感会随壁纸与系统设置变化；Mica 与 Mica Alt 材质需 Windows 11。
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="screenshot/zh/pane.png" />
+  <img src="screenshot/zh/pane-light.png" width="100%" alt="桌面上的工具、常用文件夹、搜索框和项目资料面板" />
+</picture>
+
+<p align="center"><strong>桌面全景</strong> · <a href="screenshot/zh/pane-light.png">浅色</a> · <a href="screenshot/zh/pane.png">深色</a></p>
+
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="screenshot/zh/folder.png" />
+        <img src="screenshot/zh/folder-light.png" width="100%" alt="项目文件夹的图标视图与列表视图" />
+      </picture><br />
+      <strong>文件夹面板</strong> · <a href="screenshot/zh/folder-light.png">浅色</a> · <a href="screenshot/zh/folder.png">深色</a>
+    </td>
+    <td width="50%" align="center">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="screenshot/zh/search.png" />
+        <img src="screenshot/zh/search-light.png" width="100%" alt="搜索“设计”时的本地文件和文件夹结果" />
+      </picture><br />
+      <strong>Everything 搜索</strong> · <a href="screenshot/zh/search-light.png">浅色</a> · <a href="screenshot/zh/search.png">深色</a>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="screenshot/zh/setting.png" />
+        <img src="screenshot/zh/setting-light.png" width="100%" alt="应用主题、窗口材质和模糊强度设置" />
+      </picture><br />
+      <strong>主题与材质</strong> · <a href="screenshot/zh/setting-light.png">浅色</a> · <a href="screenshot/zh/setting.png">深色</a>
+    </td>
+    <td width="50%" align="center">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="screenshot/zh/folder-settings.png" />
+        <img src="screenshot/zh/folder-settings-light.png" width="100%" alt="文件夹导航方式、视图和列表列设置" />
+      </picture><br />
+      <strong>文件夹面板设置</strong> · <a href="screenshot/zh/folder-settings-light.png">浅色</a> · <a href="screenshot/zh/folder-settings.png">深色</a>
+    </td>
+  </tr>
+</table>
+
+<sub>实际效果随壁纸和系统设置变化，Mica 与 Mica Alt 需 Windows 11。</sub>
 
 <a id="升级与备份"></a>
 

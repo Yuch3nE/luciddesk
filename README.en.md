@@ -122,15 +122,51 @@ Preview changes before applying them. For example, this previews creating a new 
 
 ## 📸 Screenshots
 
-| Desktop panel | Theme & materials |
-| :---: | :---: |
-| <a href="screenshot/en/pane.png"><img src="screenshot/en/pane.png" height="220" alt="Desktop panel in English" /></a> | <a href="screenshot/en/setting.png"><img src="screenshot/en/setting.png" height="220" alt="Theme and material settings in English" /></a> |
-| Drag in icons to organize your desktop | Customize the app theme and window material |
-| **Folder panel** | **About & status** |
-| <a href="screenshot/en/folder.png"><img src="screenshot/en/folder.png" height="220" alt="Folder panel list view in English" /></a> | <a href="screenshot/en/about.png"><img src="screenshot/en/about.png" height="220" alt="About page and desktop connection status in English" /></a> |
-| Browse folders with type, modified date, and size columns | View version, project resources, and desktop connection status |
+Select **Light** or **Dark** to open the full-size screenshot (1920 × 1080).
 
-Click any screenshot to view it full size. Screenshots show dark Acrylic; the look adapts to your wallpaper and Windows settings. Mica and Mica Alt require Windows 11.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="screenshot/en/pane.png" />
+  <img src="screenshot/en/pane-light.png" width="100%" alt="Desktop panels with tools, quick access, local search and project files" />
+</picture>
+
+<p align="center"><strong>Desktop overview</strong> · <a href="screenshot/en/pane-light.png">Light</a> · <a href="screenshot/en/pane.png">Dark</a></p>
+
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="screenshot/en/folder.png" />
+        <img src="screenshot/en/folder-light.png" width="100%" alt="Project folders in icon and list views" />
+      </picture><br />
+      <strong>Folder panels</strong> · <a href="screenshot/en/folder-light.png">Light</a> · <a href="screenshot/en/folder.png">Dark</a>
+    </td>
+    <td width="50%" align="center">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="screenshot/en/search.png" />
+        <img src="screenshot/en/search-light.png" width="100%" alt="Local file search results for Design" />
+      </picture><br />
+      <strong>Everything search</strong> · <a href="screenshot/en/search-light.png">Light</a> · <a href="screenshot/en/search.png">Dark</a>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="screenshot/en/setting.png" />
+        <img src="screenshot/en/setting-light.png" width="100%" alt="Theme, window material and blur strength settings" />
+      </picture><br />
+      <strong>Theme &amp; materials</strong> · <a href="screenshot/en/setting-light.png">Light</a> · <a href="screenshot/en/setting.png">Dark</a>
+    </td>
+    <td width="50%" align="center">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="screenshot/en/folder-settings.png" />
+        <img src="screenshot/en/folder-settings-light.png" width="100%" alt="Folder navigation, views and list columns" />
+      </picture><br />
+      <strong>Folder panel settings</strong> · <a href="screenshot/en/folder-settings-light.png">Light</a> · <a href="screenshot/en/folder-settings.png">Dark</a>
+    </td>
+  </tr>
+</table>
+
+<sub>Appearance varies with your wallpaper and Windows settings. Mica and Mica Alt require Windows 11.</sub>
 
 <a id="upgrading-and-backups"></a>
 
