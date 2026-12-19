@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type CSSProperties, type PointerEvent } from 'react';
 import {
   ChevronLeft, ChevronRight, Expand, ExternalLink, FolderOpen, LayoutGrid,
   Moon, Palette, Search, SlidersHorizontal, Sun, X,
@@ -8,6 +8,34 @@ import type { Locale } from '~/lib/i18n';
 type Shot = { original: string; avif: string; webp: string; fallback: string };
 type Shots = Record<'desktop' | 'folder' | 'search' | 'theme' | 'views', { light: Shot; dark: Shot }>;
 type Props = { lang: Locale; shots: Shots };
+
+function useSwipe(step: (by: number) => void) {
+  const start = useRef<{ id: number; x: number; y: number } | null>(null);
+  const dragged = useRef(false);
+  return {
+    onPointerDown(event: PointerEvent<HTMLElement>) {
+      dragged.current = !event.isPrimary;
+      start.current = null;
+      if (!event.isPrimary || event.pointerType !== 'touch') return;
+      event.currentTarget.setPointerCapture(event.pointerId);
+      start.current = { id: event.pointerId, x: event.clientX, y: event.clientY };
+    },
+    onPointerCancel() {
+      start.current = null;
+    },
+    onPointerUp(event: PointerEvent<HTMLElement>) {
+      const origin = start.current;
+      if (!origin || origin.id !== event.pointerId) return;
+      start.current = null;
+      const dx = event.clientX - origin.x;
+      const dy = event.clientY - origin.y;
+      // A short drag should neither open the viewer nor change the screenshot.
+      dragged.current = Math.hypot(dx, dy) > 12;
+      if (Math.abs(dx) >= 40 && Math.abs(dx) > Math.abs(dy) * 1.4) step(dx < 0 ? 1 : -1);
+    },
+    dragged,
+  };
+}
 
 function Photo({ shot, alt, zoom = false }: { shot: Shot; alt: string; zoom?: boolean }) {
   const [shown, setShown] = useState(shot);
@@ -86,6 +114,7 @@ export default function ScreenshotGallery({ lang, shots }: Props) {
     setIndex(i);
   }
   const step = (by: number) => select((index + by + items.length) % items.length);
+  const { dragged, ...swipe } = useSwipe(step);
 
   useEffect(() => {
     setIndex(lastIndex);
@@ -102,12 +131,13 @@ export default function ScreenshotGallery({ lang, shots }: Props) {
   }, []);
 
   const themeSwitch = (
-    <div role="group" aria-label={pick('截图主题', 'Screenshot theme')} className="inline-flex rounded-xl border border-line bg-surface p-1 text-sm">
+    <div role="group" aria-label={pick('截图主题', 'Screenshot theme')} className="relative inline-grid grid-cols-2 rounded-xl border border-line bg-surface p-1 text-sm">
+      <span aria-hidden="true" className={`pointer-events-none absolute inset-0 col-start-1 col-end-2 row-start-1 row-end-2 rounded-lg bg-elevated shadow-sm transition-transform duration-200 ease-out ${dark ? 'translate-x-full' : ''}`}/>
       {[false, true].map(value => {
         const Icon = value ? Moon : Sun;
         return (
           <button key={String(value)} type="button" aria-pressed={value === (dark ?? false)} onClick={() => { previewDark = value; setDark(value); }}
-            className="flex min-h-9 items-center gap-1.5 rounded-lg px-2.5 font-medium text-muted hover:text-heading aria-pressed:bg-elevated aria-pressed:text-heading aria-pressed:shadow-sm sm:px-4">
+            className="relative flex min-h-9 items-center justify-center gap-1.5 rounded-lg px-2.5 font-medium text-muted transition-colors duration-200 hover:text-heading aria-pressed:text-heading sm:px-4">
             <Icon size={16} aria-hidden="true"/>{value ? pick('深色', 'Dark') : pick('浅色', 'Light')}
           </button>
         );
@@ -123,8 +153,13 @@ export default function ScreenshotGallery({ lang, shots }: Props) {
       </div>
       <div className="grid items-center gap-5 lg:grid-cols-[minmax(0,1fr)_19rem] lg:gap-8">
         <button type="button" aria-haspopup="dialog" aria-label={pick('放大查看', 'Enlarge') + ' ' + alt}
-          onClick={() => { setCovered({ shot, alt }); dialog.current?.showModal(); }}
-          className="group relative aspect-video w-full cursor-zoom-in overflow-hidden rounded-2xl bg-surface shadow-xl shadow-slate-900/10 ring-1 ring-line">
+          {...swipe}
+          onClick={event => {
+            if (event.detail && dragged.current) return;
+            setCovered({ shot, alt });
+            dialog.current?.showModal();
+          }}
+          className="group relative aspect-video w-full cursor-zoom-in touch-pan-y touch-pinch-zoom overflow-hidden rounded-2xl bg-surface shadow-xl shadow-slate-900/10 ring-1 ring-line">
           {dark === undefined
             ? <noscript><Photo shot={shot} alt={alt}/></noscript>
             : <Photo {...(covered ?? { shot, alt })}/>}
@@ -132,14 +167,16 @@ export default function ScreenshotGallery({ lang, shots }: Props) {
             <Expand size={18} aria-hidden="true"/>
           </span>
         </button>
-        <div className="grid grid-cols-5 gap-1 lg:grid-cols-1 lg:gap-2" role="group" aria-label={pick('选择截图', 'Choose a screenshot')}>
+        <div className="relative grid grid-cols-5 gap-1 lg:auto-rows-fr lg:grid-cols-1 lg:gap-2" role="group" aria-label={pick('选择截图', 'Choose a screenshot')}>
+          <span aria-hidden="true" style={{ '--index': index } as CSSProperties}
+            className="pointer-events-none absolute inset-0 col-start-1 col-end-2 row-start-1 row-end-2 translate-x-[calc(var(--index)*(100%+0.25rem))] rounded-xl border border-blue-500/25 bg-blue-500/10 transition-transform duration-300 ease-out lg:translate-x-0 lg:translate-y-[calc(var(--index)*(100%+0.5rem))]"/>
           {items.map(({ Icon, title, detail, short }, i) => (
             <button key={title} type="button" aria-label={title} aria-pressed={i === index} onClick={() => select(i)}
-              className="group flex min-w-0 flex-col items-center gap-2 rounded-xl border border-transparent py-3 font-medium text-muted hover:bg-surface aria-pressed:border-blue-500/25 aria-pressed:bg-blue-500/10 aria-pressed:text-primary lg:flex-row lg:gap-3 lg:px-4 lg:text-left dark:aria-pressed:text-blue-300">
-              <Icon size={21} className="shrink-0" aria-hidden="true"/>
+              className="group relative flex min-w-0 flex-col items-center gap-2 rounded-xl border border-transparent py-3 font-medium text-muted transition-colors duration-200 hover:aria-[pressed=false]:bg-surface aria-pressed:text-primary lg:flex-row lg:gap-3 lg:px-4 lg:text-left dark:aria-pressed:text-blue-300">
+              <Icon size={21} className="shrink-0 transition-transform duration-200 group-aria-pressed:scale-110" aria-hidden="true"/>
               <span className="text-[11px] sm:text-sm lg:hidden">{short}</span>
               <span className="hidden lg:block">
-                <span className="block font-semibold text-heading group-aria-pressed:text-inherit">{title}</span>
+                <span className="block font-semibold text-heading transition-colors duration-200 group-aria-pressed:text-inherit">{title}</span>
                 <span className="mt-1 block text-[13px] font-normal leading-5 text-muted">{detail}</span>
               </span>
             </button>
@@ -164,7 +201,7 @@ export default function ScreenshotGallery({ lang, shots }: Props) {
             <button type="button" className={control} aria-label={pick('关闭', 'Close')} onClick={() => dialog.current?.close()}><X size={22}/></button>
           </div>
         </div>
-        {covered && <Photo shot={shot} alt={alt} zoom/>}
+        {covered && <div {...swipe} className="touch-pan-y touch-pinch-zoom"><Photo shot={shot} alt={alt} zoom/></div>}
         <div className="flex items-center justify-center gap-2 p-2 sm:gap-5">
           <button type="button" className={control} aria-label={pick('上一张', 'Previous screenshot')} onClick={() => step(-1)}><ChevronLeft/></button>
           <span aria-live="polite" className="text-center text-sm font-medium sm:min-w-64">
