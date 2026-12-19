@@ -1,87 +1,85 @@
 ---
 import { localeOf } from '~/lib/i18n';
-import { ChevronDown, Ellipsis, ArrowLeft, House, Folder, FileText, Sparkles, Search } from 'lucide-react';
+import { ChevronDown, Ellipsis, ArrowLeft, House, Sparkles, Search } from 'lucide-react';
+import WorkspaceIcon from './WorkspaceIcon.astro';
+
 const en = localeOf(Astro.url.pathname) === 'en';
 const pick = (zh: string, english: string) => en ? english : zh;
+const projectFolder = pick('项目资料', 'Library');
 const files = [
-  pick('设计素材', 'Design'),
-  pick('项目资料', 'Projects'),
-  pick('工作计划', 'Work plan'),
-  pick('参考图片', 'References'),
-  pick('会议记录', 'Notes'),
-  pick('已归档', 'Archive'),
-];
-const folderRows = [
-  { name: pick('品牌素材', 'Brand assets'), type: pick('文件夹', 'Folder'), folder: true },
-  { name: pick('产品文档', 'Product docs'), type: pick('文件夹', 'Folder'), folder: true },
-  { name: pick('版本计划.pdf', 'Roadmap.pdf'), type: 'PDF', folder: false },
-];
+  { kind: 'document', name: pick('工作计划', 'Work plan') },
+  { kind: 'sheet', name: pick('项目预算', 'Budget') },
+  { kind: 'image', name: pick('封面设计', 'Cover art') },
+  { kind: 'folder', name: projectFolder },
+] as const;
+const contents = [
+  { kind: 'folder', name: pick('品牌素材', 'Brand assets') },
+  { kind: 'folder', name: pick('产品文档', 'Product docs') },
+  { kind: 'pdf', name: pick('版本计划.pdf', 'Roadmap.pdf') },
+] as const;
 ---
-<div class="desktop-scene" role="img" aria-label={pick('桌面面板界面示意：包含多标签桌面面板、文件夹面板和自动分类提示。并非实际截图。', 'Desktop workspace illustration with a tabbed desktop panel, folder panel, and auto-classify badge. Not a screenshot.')}>
-  <div class="scene-topbar">
-    <span class="scene-status-pill">
-      <Sparkles size={13} aria-hidden="true" />
-      <span>{pick('自动分类规则已就绪', 'Auto-classify ready')}</span>
-    </span>
-    <span class="scene-search-pill">
-      <Search size={12} aria-hidden="true" />
-      <span>Everything</span>
-    </span>
-  </div>
+<div class="desktop-scene" role="img" aria-label={pick('桌面示意图，工作项目面板中选中了项目资料文件夹，下方面板展示其内容。', 'Desktop illustration showing the Library folder selected in a tabbed panel and its contents below.')}>
+  <svg class="wallpaper" viewBox="0 0 600 440" preserveAspectRatio="none" aria-hidden="true">
+    <defs>
+      <linearGradient id="scene-wave" x1="0" y1="1" x2="1" y2="0">
+        <stop stop-color="#4345bc"/>
+        <stop offset=".55" stop-color="#3580f5"/>
+        <stop offset="1" stop-color="#64dbfa"/>
+      </linearGradient>
+      <linearGradient id="scene-edge" x1="0" y1="0" x2=".35" y2=".85">
+        <stop stop-color="#b9f4ff"/>
+        <stop offset=".65" stop-color="#5685ff"/>
+        <stop offset="1" stop-color="#3636a4" stop-opacity="0"/>
+      </linearGradient>
+    </defs>
+    <path fill="url(#scene-wave)" d="M0 375C160 187 326 377 468 154Q542 38 640 43V460H0Z"/>
+    <path fill="url(#scene-edge)" d="M0 302C173 354 196 97 374 169S522 122 600 77V440H0Z"/>
+    <path fill="url(#scene-wave)" d="M0 418C125 223 325 447 487 235Q553 148 600 145V440H0Z"/>
+  </svg>
+  <div class="workspace">
+    <div class="scene-topbar">
+      <span class="scene-status"><Sparkles aria-hidden="true"/>{pick('自动分类已开启', 'Auto-classify on')}</span>
+      <span class="scene-search"><Search aria-hidden="true"/>Everything</span>
+    </div>
 
-  <div class="scene-panel main-panel">
-    <div class="panel-heading panel-tab-heading">
-      <div class="panel-tabs">
-        <span class="panel-tab active">{pick('工作项目', 'Projects')}</span>
-        <span class="panel-tab">{pick('常用工具', 'Tools')}</span>
-        <span class="panel-tab">{pick('归档', 'Archive')}</span>
+    <div class="scene-panel main-panel">
+      <div class="panel-heading">
+        <div class="panel-tabs">
+          <span class="active">{pick('工作项目', 'Projects')}</span>
+          <span>{pick('常用工具', 'Tools')}</span>
+          <span>{pick('归档', 'Archive')}</span>
+        </div>
+        <div class="controls"><ChevronDown/><Ellipsis/></div>
       </div>
-      <span class="panel-controls"><ChevronDown size={15} aria-hidden="true" /><Ellipsis size={15} aria-hidden="true" /></span>
-    </div>
-    <div class="panel-files">
-      {files.map((name, i) => (
-        <div class:list={['panel-file', { 'is-selected': i === 2 }]}>
-          <div class="panel-icon-tile">
-            {i < 2 || i === 5
-              ? <Folder size={30} strokeWidth={1.5} className="folder-icon" aria-hidden="true" />
-              : <FileText size={30} strokeWidth={1.5} className="document-icon" aria-hidden="true" />}
+      <div class="panel-files">
+        {files.map(({kind, name}) => (
+          <div class:list={['panel-file', { selected: kind === 'folder' }]}>
+            <span class="file-icon"><WorkspaceIcon kind={kind}/></span>
+            <span>{name}</span>
           </div>
-          <span>{name}</span>
-        </div>
-      ))}
+        ))}
+      </div>
     </div>
-  </div>
 
-  <div class="scene-panel folder-panel">
-    <div class="panel-heading">
-      <span class="folder-navigation"><ArrowLeft size={13} aria-hidden="true" /><House size={13} aria-hidden="true" /></span>
-      <strong>{pick('资料库', 'Library')}</strong>
-      <span class="panel-controls"><ChevronDown size={14} aria-hidden="true" /><Ellipsis size={14} aria-hidden="true" /></span>
+    <div class="scene-panel folder-panel">
+      <div class="panel-heading">
+        <div class="controls"><ArrowLeft/><House/></div>
+        <strong>{projectFolder}</strong>
+        <div class="controls"><ChevronDown/><Ellipsis/></div>
+      </div>
+      <div class="folder-rows">
+        {contents.map(({kind, name}) => (
+          <div class="folder-row">
+            <span class="row-icon"><WorkspaceIcon kind={kind}/></span>
+            {name}
+            <small>{kind === 'folder' ? pick('文件夹', 'Folder') : 'PDF'}</small>
+          </div>
+        ))}
+      </div>
     </div>
-    <div class="folder-columns">
-      <span>{pick('文件名', 'Name')}</span>
-      <span>{pick('类型', 'Type')}</span>
-    </div>
-    <div class="folder-rows">
-      {folderRows.map((row, idx) => (
-        <div class:list={['folder-row', { 'is-active': idx === 2 }]}>
-          {row.folder
-            ? <Folder size={17} strokeWidth={1.6} className="folder-icon" aria-hidden="true" />
-            : <FileText size={17} strokeWidth={1.6} className="document-icon" aria-hidden="true" />}
-          <span class="folder-row-name">{row.name}</span>
-          <small>{row.type}</small>
-        </div>
-      ))}
-    </div>
-  </div>
 
-  <div class="scene-taskbar" aria-hidden="true">
-    <span class="taskbar-dot accent"></span>
-    <span class="taskbar-dot"></span>
-    <span class="taskbar-dot"></span>
-    <span class="taskbar-dot"></span>
+    <span class="scene-footnote">{pick('界面示意 · 效果随系统与设置变化', 'Illustration · Appearance varies by system and settings')}</span>
   </div>
-  <div class="scene-footnote">{pick('界面示意 · 效果随系统与设置变化', 'UI illustration · Appearance varies by system and settings')}</div>
 </div>
 
 <style>
@@ -89,275 +87,132 @@ const folderRows = [
   position: relative;
   isolation: isolate;
   container-type: inline-size;
-  width: 100%;
-  aspect-ratio: 1.38;
   overflow: hidden;
   border-radius: 24px;
   border: 1px solid var(--aw-color-line);
   background: var(--scene-wallpaper);
   color: var(--aw-color-text-heading);
-  box-shadow: 0 24px 56px -34px rgb(15 23 42 / .28), inset 0 1px 0 rgb(255 255 255 / .45);
+  box-shadow: 0 24px 56px -34px var(--scene-surface-outer), inset 0 1px 0 rgb(255 255 255 / .15);
 }
-:global(.dark) .desktop-scene {
-  box-shadow: 0 28px 64px -32px rgb(0 0 0 / .7), inset 0 1px 0 rgb(255 255 255 / .08);
-}
-
-.scene-topbar {
+.wallpaper {
   position: absolute;
-  top: 5%;
-  left: 5.5%;
-  right: 5.5%;
+  inset: 0;
+  z-index: -1;
+  width: 100%;
+  height: 100%;
+  opacity: .46;
+  mask-image: linear-gradient(165deg, transparent 10%, black 56%, transparent 94%);
+}
+.workspace {
+  display: grid;
+  gap: 2.6cqw;
+  padding: 4.6cqw 5.5cqw 2.6cqw;
+  font-size: max(11px, 2.15cqw);
+  line-height: 1.35;
+}
+.scene-topbar, .panel-heading, .panel-tabs, .controls, .folder-row {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 2cqw;
 }
-.scene-status-pill,
-.scene-search-pill {
+.scene-topbar, .panel-heading {
+  justify-content: space-between;
+}
+.scene-topbar span {
   display: inline-flex;
   align-items: center;
-  gap: 1.1cqw;
-  padding: 1cqw 2cqw;
-  border-radius: 9999px;
+  gap: .65em;
+  padding: .52em 1.1em;
+  border-radius: 99px;
   background: var(--scene-surface);
   border: 1px solid var(--scene-surface-border);
-  box-shadow: 0 6px 18px -12px var(--scene-surface-outer);
-  font-size: 1.85cqw;
+  font-size: .94em;
   font-weight: 500;
-  color: var(--aw-color-text-heading);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
 }
-.scene-status-pill :global(svg) {
-  width: 2.3cqw;
-  height: 2.3cqw;
-  color: var(--aw-color-primary);
-}
-:global(.dark) .scene-status-pill :global(svg) { color: #93c5fd; }
-.scene-search-pill {
+.scene-status :global(svg) { color: var(--aw-color-primary); }
+:global(.dark) .scene-status :global(svg) { color: #93c5fd; }
+.scene-search, .controls, .panel-tabs, .folder-row small {
   color: var(--aw-color-text-muted);
 }
-.scene-search-pill :global(svg) {
-  width: 2.1cqw;
-  height: 2.1cqw;
+.scene-topbar :global(svg), .controls :global(svg) {
+  width: 1.23em;
+  height: 1.23em;
 }
-
 .scene-panel {
-  position: absolute;
-  background: var(--scene-surface);
+  min-width: 0;
   border: 1px solid var(--scene-surface-border);
-  border-radius: 14px;
-  box-shadow: 0 18px 40px -22px var(--scene-surface-outer), 0 2px 6px -2px rgb(15 23 42 / .08), inset 0 1px 0 rgb(255 255 255 / .45);
-  backdrop-filter: blur(18px) saturate(135%);
-  -webkit-backdrop-filter: blur(18px) saturate(135%);
-  transition: transform 320ms cubic-bezier(.22, 1, .36, 1), box-shadow 320ms ease;
+  border-radius: 2.6cqw;
+  padding-inline: 1.7cqw;
+  background: var(--scene-surface);
+  box-shadow: 0 2.5cqw 5cqw -2cqw var(--scene-surface-outer), inset 0 1px 0 rgb(255 255 255 / .08);
+  backdrop-filter: blur(20px) saturate(130%);
 }
-:global(.dark) .scene-panel {
-  box-shadow: 0 20px 44px -20px var(--scene-surface-outer), inset 0 1px 0 rgb(255 255 255 / .08);
-}
-.main-panel {
-  left: 5.5%;
-  top: 15.5%;
-  width: 71%;
-}
+.main-panel { width: 85%; }
 .folder-panel {
-  width: 63%;
-  right: 5.5%;
-  bottom: 12.5%;
-  background: color-mix(in srgb, var(--aw-color-surface-elevated) 92%, transparent);
-  backdrop-filter: blur(22px) saturate(140%);
-  -webkit-backdrop-filter: blur(22px) saturate(140%);
+  justify-self: end;
+  width: 72%;
 }
 @media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  .scene-panel { transition: transform 320ms ease; }
   .desktop-scene:hover .main-panel { transform: translate(-2px, -2px); }
   .desktop-scene:hover .folder-panel { transform: translate(2px, 2px); }
 }
-
 .panel-heading {
-  position: relative;
-  margin: 0 1.8cqw;
-  height: 7.4cqw;
-  border-bottom: 1px solid color-mix(in srgb, var(--aw-color-line) 75%, transparent);
-  display: flex;
-  align-items: center;
-  justify-content: center;
+  height: max(34px, 7.4cqw);
+  padding-inline: .7cqw;
+  border-bottom: 1px solid var(--aw-color-line);
 }
-.panel-tab-heading {
-  justify-content: space-between;
-  padding-inline: .6cqw;
-  gap: 1.5cqw;
+.controls { gap: 1.4cqw; }
+.panel-tabs { gap: .45cqw; }
+.panel-tabs span {
+  padding: .7cqw 1.55cqw;
+  border-radius: 1.1cqw;
 }
-.panel-tabs {
-  display: flex;
-  align-items: center;
-  gap: .8cqw;
-  min-width: 0;
-}
-.panel-tab {
-  padding: .9cqw 1.8cqw;
-  border-radius: 7px;
-  font-size: 2cqw;
-  color: var(--aw-color-text-muted);
-  white-space: nowrap;
-}
-.panel-tab.active {
-  background: color-mix(in srgb, var(--aw-color-primary) 13%, transparent);
+.active, .selected {
   color: var(--aw-color-primary);
+  background: rgb(59 130 246 / .13);
   font-weight: 600;
 }
-:global(.dark) .panel-tab.active {
+:global(.dark) .active, :global(.dark) .selected {
+  color: #abd2ff;
   background: rgb(59 130 246 / .2);
-  color: #93c5fd;
 }
-
-.panel-heading strong {
-  font-size: 2.2cqw;
-  font-weight: 600;
-}
-.panel-controls {
-  display: flex;
-  align-items: center;
-  gap: 1.4cqw;
-  color: var(--aw-color-text-muted);
-}
-.folder-panel .panel-controls {
-  position: absolute;
-  right: .6cqw;
-}
-.folder-navigation {
-  position: absolute;
-  left: .6cqw;
-  display: flex;
-  align-items: center;
-  gap: 1.2cqw;
-  color: var(--aw-color-text-muted);
-}
-.panel-heading :global(svg) {
-  width: 2.5cqw;
-  height: 2.5cqw;
-}
-
 .panel-files {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 2.2cqw 1.2cqw;
-  padding: 2.8cqw 2.4cqw 3.8cqw;
+  grid-template-columns: repeat(4, 1fr);
+  gap: .7cqw;
+  padding-block: 1.5cqw;
 }
 .panel-file {
-  display: flex;
-  flex-direction: column;
-  gap: 1.1cqw;
-  align-items: center;
-  padding: 1cqw .6cqw;
-  border-radius: 10px;
-  font-size: 1.95cqw;
-  color: var(--aw-color-text-default);
-}
-.panel-file.is-selected {
-  background: color-mix(in srgb, var(--aw-color-primary) 10%, transparent);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--aw-color-primary) 22%, transparent);
-  color: var(--aw-color-text-heading);
-  font-weight: 500;
-}
-:global(.dark) .panel-file.is-selected {
-  background: rgb(59 130 246 / .16);
-  box-shadow: inset 0 0 0 1px rgb(96 165 250 / .24);
-}
-.panel-icon-tile {
   display: grid;
-  place-items: center;
-  width: 8.6cqw;
-  height: 7.4cqw;
-  border-radius: 10px;
-  background: color-mix(in srgb, var(--aw-color-surface) 65%, transparent);
-}
-.panel-file :global(svg) {
-  width: 5.2cqw;
-  height: 5.2cqw;
-}
-.folder-icon {
-  color: var(--illustration-folder-stroke);
-  fill: var(--illustration-folder-fill);
-}
-.document-icon {
-  color: var(--illustration-document-stroke);
-  fill: var(--illustration-document-fill);
-}
-
-.folder-columns {
-  display: flex;
-  justify-content: space-between;
-  padding: 1.1cqw 2cqw;
-  margin: 0 1.8cqw;
-  border-bottom: 1px solid color-mix(in srgb, var(--aw-color-line) 70%, transparent);
-  font-size: 1.75cqw;
-  color: var(--aw-color-text-muted);
-}
-.folder-rows {
-  padding: 1cqw 1.8cqw 1.8cqw;
-  display: flex;
-  flex-direction: column;
-  gap: .5cqw;
-}
-.folder-row {
-  display: flex;
-  align-items: center;
-  gap: 1.4cqw;
-  padding: 1.1cqw 1.5cqw;
-  border-radius: 8px;
-  font-size: 1.95cqw;
-}
-.folder-row.is-active {
-  background: color-mix(in srgb, var(--aw-color-primary) 10%, transparent);
-}
-.folder-row-name {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  justify-items: center;
+  gap: 1cqw;
+  padding-block: 1.25cqw;
+  border-radius: 1.5cqw;
   white-space: nowrap;
 }
-.folder-row :global(svg) {
-  flex-shrink: 0;
-  width: 3.1cqw;
-  height: 3.1cqw;
-}
-.folder-row small {
-  margin-left: auto;
-  font-size: 1.7cqw;
-  color: var(--aw-color-text-muted);
-}
-
-.scene-taskbar {
-  position: absolute;
-  bottom: 5.2%;
-  left: 50%;
-  transform: translateX(-50%);
-  display: flex;
-  align-items: center;
+.selected { box-shadow: inset 0 0 0 1px rgb(74 146 255 / .38); }
+.file-icon { font-size: max(26px, 6.5cqw); }
+.folder-rows { padding-block: 1.1cqw; }
+.folder-row {
   gap: 1.6cqw;
-  padding: 1cqw 2.4cqw;
-  border-radius: 9999px;
-  background: var(--scene-surface);
-  border: 1px solid var(--scene-surface-border);
-  box-shadow: 0 6px 18px -10px var(--scene-surface-outer);
+  height: max(25px, 5.35cqw);
+  padding-inline: 1.3cqw;
 }
-.taskbar-dot {
-  width: 1.7cqw;
-  height: 1.7cqw;
-  border-radius: 4px;
-  background: color-mix(in srgb, var(--aw-color-text-muted) 35%, transparent);
-}
-.taskbar-dot.accent {
-  background: var(--aw-color-primary);
+.row-icon { font-size: max(16px, 3.5cqw); }
+.folder-row small {
+  font-size: .92em;
+  margin-left: auto;
 }
 .scene-footnote {
-  position: absolute;
-  bottom: 1.5%;
-  left: 5.5%;
-  right: 5.5%;
   text-align: center;
-  font-size: 1.65cqw;
-  color: var(--aw-color-text-muted);
-  opacity: .85;
+  font-size: max(10px, 1.8cqw);
+  color: var(--aw-color-text-default);
+}
+@container (max-width: 440px) {
+  .workspace { padding-inline: 4cqw; gap: 3cqw; }
+  .main-panel { width: 100%; }
+  .folder-panel { width: 88%; }
+  .panel-file { font-size: .95em; }
+  .scene-topbar span { padding-inline: .8em; }
 }
 </style>

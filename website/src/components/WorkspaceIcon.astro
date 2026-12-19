@@ -1,0 +1,42 @@
+---
+interface Props { kind: 'folder' | 'image' | 'document' | 'sheet' | 'pdf' }
+const { kind } = Astro.props;
+const accent = { document: '#4385ef', sheet: '#139669', pdf: '#e55253' };
+---
+<svg viewBox="0 0 40 40" fill="none" aria-hidden="true">
+  {kind === 'folder' ? (
+    <>
+      <path fill="#eb9b20" d="M2 10a4 4 0 0 1 4-4h9l5 4h14a4 4 0 0 1 4 4v16a4 4 0 0 1-4 4H6a4 4 0 0 1-4-4z"/>
+      <rect x="4" y="12" width="32" height="15" rx="2" fill="#fff5d6"/>
+      <path fill="#ffcb55" d="M2 18h13l5-3h18v15a4 4 0 0 1-4 4H6a4 4 0 0 1-4-4z"/>
+      <path d="M3 19h12l5-3h17" stroke="#ffe18a" stroke-width="2"/>
+    </>
+  ) : kind === 'image' ? (
+    <>
+      <rect x="2" y="5" width="36" height="30" rx="5" fill="#ecf4ff"/>
+      <rect x="5" y="8" width="30" height="24" rx="2.5" fill="#8fd9ff"/>
+      <circle cx="27" cy="14" r="3.5" fill="#fff3b0"/>
+      <path d="M5 25l9-10 16 17H8q-3 0-3-3z" fill="#457be9"/>
+      <path d="M13 32l13-12 9 8v1q0 3-3 3z" fill="#5b54c9"/>
+    </>
+  ) : (
+    <>
+      <path d="M6 6a4 4 0 0 1 4-4h14l10 10v22a4 4 0 0 1-4 4H10a4 4 0 0 1-4-4z" fill="#f5f8ff"/>
+      <path d="M24 2v7a3 3 0 0 0 3 3h7" fill="#b9c9e1"/>
+      <g stroke={accent[kind]} stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+        {kind === 'sheet' ? <path d="M12 16h16v14H12zM12 21h16m-16 4.5h16M19 16v14"/> :
+          kind === 'pdf' ? <path d="M12 29c4-1 11-15 7-15-3 0 2 14 9 12 3-2-7-5-16 3Z"/> :
+          <path d="M13 17h14m-14 6h14m-14 6h9"/>}
+      </g>
+    </>
+  )}
+</svg>
+
+<style>
+  svg {
+    width: 1em;
+    height: 1em;
+    flex: none;
+    filter: drop-shadow(0 1px 1px rgb(12 36 78 / .2));
+  }
+</style>
