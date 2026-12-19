@@ -8,9 +8,8 @@ import {
   Check, FileText, Folder, ArrowRight, GripVertical, ChevronRight
 } from 'lucide-react';
 import { localeOf } from '~/lib/i18n';
-import { storeLabel, storeUrl } from '~/lib/downloads';
-const lang = localeOf(Astro.url.pathname);
-const en = lang === 'en';
+import StoreBadge from '~/components/StoreBadge.astro';
+const en = localeOf(Astro.url.pathname) === 'en';
 const pick = (zh: string, english: string) => en ? english : zh;
 
 const features = [
@@ -210,8 +209,8 @@ const description = pick(
       <p class="section-eyebrow mb-4">{pick('功能全览', 'EXPLORE FEATURES')}</p>
       <h1 class="text-balance font-heading text-3xl font-bold leading-snug tracking-tight text-heading sm:text-5xl">{title}</h1>
       <p class="mx-auto mt-5 max-w-2xl text-base leading-8 text-muted">{description}</p>
-      <div class="mt-7 flex flex-wrap justify-center gap-3">
-        <Button href={storeUrl} variant="primary" icon="store" text={storeLabel[lang]}/>
+      <div class="mt-7 flex flex-wrap items-center justify-center gap-3">
+        <StoreBadge/>
         <Button href="/guide/" variant="secondary" icon="book-open" text={pick('阅读使用指南', 'Read the user guide')}/>
       </div>
     </header>

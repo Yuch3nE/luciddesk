@@ -16,7 +16,14 @@
 [![Windows: 10 / 11](https://img.shields.io/badge/Windows-10%20%2F%2011-0078D4?style=flat-square&labelColor=374151)](#系统与兼容性)
 [![Arch: x64](https://img.shields.io/badge/Arch-x64-64748B?style=flat-square&labelColor=374151)](docs/portable.md)
 
-**[从 Microsoft Store 免费获取（推荐）](https://apps.microsoft.com/detail/9P8KDKPVHG9J)** · [其他下载方式](https://github.com/Yuch3nE/luciddesk/releases/latest)
+<a href="https://apps.microsoft.com/detail/9P8KDKPVHG9J">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="website/public/assets/ms-store-zh-cn-light.svg" />
+    <img src="website/public/assets/ms-store-zh-cn-dark.svg" width="161" height="44" alt="从 Microsoft Store 获取 LucidDesk" />
+  </picture>
+</a>
+
+**推荐通过商店免费安装** · [其他下载方式](https://github.com/Yuch3nE/luciddesk/releases/latest)
 
 [🌐 官网](https://luciddesk.bbkingdom365.com/) · [✨ 探索功能](https://luciddesk.bbkingdom365.com/features/) · [📖 使用指南](https://luciddesk.bbkingdom365.com/guide/) · [📋 更新记录](CHANGELOG.md)
 

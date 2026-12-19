@@ -1,6 +1,7 @@
 ---
 import { localeOf, translator, localizedPath } from '~/lib/i18n';
-import { releasesUrl, storeLabel, storeUrl } from '~/lib/downloads';
+import { releasesUrl } from '~/lib/downloads';
+import StoreBadge from '~/components/StoreBadge.astro';
 const lang = localeOf(Astro.url.pathname);
 const en = lang === 'en';
 const t = translator(lang);
@@ -57,7 +58,7 @@ const perks = en
           {en ? 'A clearer desktop starts here.' : <><span class="block">从今天开始，</span><span class="block">给桌面留点余地。</span></>}
         </h2>
         <div class="mt-6 flex flex-wrap items-center gap-3">
-          <Button variant="primary" text={storeLabel[lang]} icon="store" href={storeUrl} class="px-3 sm:px-5"/>
+          <StoreBadge/>
           <Badge className="rounded-full border-0 bg-primary/14 px-2.5 py-0.5 text-[11px] font-semibold text-primary dark:bg-blue-400/20 dark:text-blue-300">
             {t("日常使用推荐")}
           </Badge>

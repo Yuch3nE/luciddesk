@@ -1,7 +1,6 @@
-import { Download, LayoutGrid, Search, Focus, ChevronRight, ArrowRight, Sparkles, BookOpen, ShoppingBag } from 'lucide-react';
+import { Download, LayoutGrid, Search, Focus, ChevronRight, ArrowRight, Sparkles, BookOpen } from 'lucide-react';
 export const icons = {
   download: Download,
-  store: ShoppingBag,
   'layout-grid': LayoutGrid,
   search: Search,
   focus: Focus,

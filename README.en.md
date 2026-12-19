@@ -16,7 +16,14 @@ Desktop panels · Automatic classification · Folder panels · Everything search
 [![Windows: 10 / 11](https://img.shields.io/badge/Windows-10%20%2F%2011-0078D4?style=flat-square&labelColor=374151)](#compatibility)
 [![Arch: x64](https://img.shields.io/badge/Arch-x64-64748B?style=flat-square&labelColor=374151)](docs/portable.md)
 
-**[Get it free from Microsoft Store (recommended)](https://apps.microsoft.com/detail/9P8KDKPVHG9J)** · [Other downloads](https://github.com/Yuch3nE/luciddesk/releases/latest)
+<a href="https://apps.microsoft.com/detail/9P8KDKPVHG9J">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="website/public/assets/ms-store-en-us-light.svg" />
+    <img src="website/public/assets/ms-store-en-us-dark.svg" width="161" height="44" alt="Get LucidDesk from Microsoft Store" />
+  </picture>
+</a>
+
+**Free on Microsoft Store (recommended)** · [Other downloads](https://github.com/Yuch3nE/luciddesk/releases/latest)
 
 [🌐 Website](https://luciddesk.bbkingdom365.com/) · [✨ Explore](https://luciddesk.bbkingdom365.com/features/) · [📖 User guide](https://luciddesk.bbkingdom365.com/guide/) · [📋 Changelog](CHANGELOG.en.md)
 
