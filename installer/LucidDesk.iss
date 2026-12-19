@@ -567,6 +567,22 @@ begin
   end;
 end;
 
+function StartupCompareOrdinal(Left: String; LeftLength: Integer;
+  Right: String; RightLength, IgnoreCase: Integer): Integer;
+  external 'CompareStringOrdinal@kernel32.dll stdcall';
+
+// Match app/src/startup.rs: only the quoted executable ignores case.
+function OwnsStartupCommand(Command, ExePath: String): Boolean;
+var
+  QuotedPath, Switch: String;
+begin
+  QuotedPath := '"' + ExePath + '"';
+  Switch := ' --startup';
+  Result := (Length(Command) = Length(QuotedPath) + Length(Switch)) and
+    (CompareStr(Copy(Command, Length(QuotedPath) + 1, Length(Switch)), Switch) = 0) and
+    (StartupCompareOrdinal(Command, Length(QuotedPath), QuotedPath, Length(QuotedPath), 1) = 2);
+end;
+
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 var
   Target, Failed, StartupCommand: String;
@@ -579,7 +595,7 @@ begin
   if CurUninstallStep = usPostUninstall then begin
     if RegQueryStringValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Run',
         'LucidDesk', StartupCommand) and
-        (CompareText(StartupCommand, '"' + ExpandConstant('{app}\luciddesk.exe') + '" --startup') = 0) then begin
+        OwnsStartupCommand(StartupCommand, ExpandConstant('{app}\luciddesk.exe')) then begin
       if not RegDeleteValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Run', 'LucidDesk') then
         Log('Unable to remove this installation''s current-user startup registration.');
     end;

@@ -174,6 +174,16 @@ extern "C" __declspec(dllexport) UINT __stdcall Preflight(MSIHANDLE install) {
     return ERROR_SUCCESS;
 }
 
+// Match app/src/startup.rs: only the quoted executable ignores case.
+static bool owns_startup_command(const std::wstring& command, const std::wstring& folder) {
+    const auto path = L"\"" + folder + L"luciddesk.exe\"";
+    constexpr wchar_t suffix[] = L" --startup";
+    if (command.size() != path.size() + ARRAYSIZE(suffix) - 1 ||
+        command.compare(path.size(), std::wstring::npos, suffix) != 0) return false;
+    return CompareStringOrdinal(command.c_str(), static_cast<int>(path.size()),
+        path.c_str(), static_cast<int>(path.size()), TRUE) == CSTR_EQUAL;
+}
+
 extern "C" __declspec(dllexport) UINT __stdcall CleanupStartup(MSIHANDLE install) {
     // Runs only after a successful final uninstall, in the initiating user's context.
     // Compare the full command so another installation's startup entry survives.
@@ -185,10 +195,10 @@ extern "C" __declspec(dllexport) UINT __stdcall CleanupStartup(MSIHANDLE install
         wchar_t value[32768];
         DWORD size = sizeof(value), type = 0;
         if (RegQueryValueExW(key, L"LucidDesk", nullptr, &type, reinterpret_cast<BYTE*>(value), &size) == ERROR_SUCCESS
-            && type == REG_SZ && size >= sizeof(wchar_t) && size <= sizeof(value)) {
-            value[32767] = 0;
-            const auto expected = L"\"" + folder + L"luciddesk.exe\" --startup";
-            if (_wcsicmp(value, expected.c_str()) == 0) RegDeleteValueW(key, L"LucidDesk");
+            && type == REG_SZ && size >= sizeof(wchar_t) && size <= sizeof(value)
+            && size % sizeof(wchar_t) == 0 && value[size / sizeof(wchar_t) - 1] == L'\0') {
+            const std::wstring command(value, size / sizeof(wchar_t) - 1);
+            if (owns_startup_command(command, folder)) RegDeleteValueW(key, L"LucidDesk");
         }
         RegCloseKey(key);
     }
