@@ -45,7 +45,8 @@ export default function ScreenshotGallery({ lang, shots }: Props) {
       detail: pick('选择打开方式和要显示的列', 'Navigation and visible columns') },
   ];
   const [index, setIndex] = useState(0);
-  const [dark, setDark] = useState(false);
+  // Wait for the saved theme and selection before requesting the first preview.
+  const [dark, setDark] = useState<boolean>();
   const dialog = useRef<HTMLDialogElement>(null);
   const item = items[index];
   const shot = dark ? item.shot.dark : item.shot.light;
@@ -77,7 +78,7 @@ export default function ScreenshotGallery({ lang, shots }: Props) {
       {[false, true].map(value => {
         const Icon = value ? Moon : Sun;
         return (
-          <button key={String(value)} type="button" aria-pressed={value === dark} onClick={() => { previewDark = value; setDark(value); }}
+          <button key={String(value)} type="button" aria-pressed={value === (dark ?? false)} onClick={() => { previewDark = value; setDark(value); }}
             className="flex min-h-9 items-center gap-1.5 rounded-lg px-2.5 font-medium text-muted hover:text-heading aria-pressed:bg-elevated aria-pressed:text-heading aria-pressed:shadow-sm sm:px-4">
             <Icon size={16} aria-hidden="true"/>{value ? pick('深色', 'Dark') : pick('浅色', 'Light')}
           </button>
@@ -96,7 +97,9 @@ export default function ScreenshotGallery({ lang, shots }: Props) {
         <button type="button" aria-haspopup="dialog" aria-label={pick('放大查看', 'Enlarge') + ' ' + alt}
           onClick={() => { setCovered({ shot, alt }); dialog.current?.showModal(); }}
           className="group relative aspect-video w-full cursor-zoom-in overflow-hidden rounded-2xl bg-surface shadow-xl shadow-slate-900/10 ring-1 ring-line">
-          <Photo {...(covered ?? { shot, alt })}/>
+          {dark === undefined
+            ? <noscript><Photo shot={shot} alt={alt}/></noscript>
+            : <Photo {...(covered ?? { shot, alt })}/>}
           <span className="absolute bottom-3 right-3 grid size-9 place-items-center rounded-xl bg-slate-950/65 text-white ring-1 ring-white/20 backdrop-blur-sm group-hover:bg-slate-950/90">
             <Expand size={18} aria-hidden="true"/>
           </span>
