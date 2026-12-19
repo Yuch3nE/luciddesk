@@ -125,43 +125,43 @@ Preview changes before applying them. For example, this previews creating a new 
 Select **Light** or **Dark** to open the full-size screenshot (1920 × 1080).
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="screenshot/en/pane.png" />
-  <img src="screenshot/en/pane-light.png" width="100%" alt="Desktop panels with tools, quick access, local search and project files" />
+  <source media="(prefers-color-scheme: dark)" srcset="screenshot/en/pane.webp" />
+  <img src="screenshot/en/pane-light.webp" width="100%" alt="Desktop panels with tools, quick access, local search and project files" />
 </picture>
 
-<p align="center"><strong>Desktop overview</strong> · <a href="screenshot/en/pane-light.png">Light</a> · <a href="screenshot/en/pane.png">Dark</a></p>
+<p align="center"><strong>Desktop overview</strong> · <a href="screenshot/en/pane-light.webp">Light</a> · <a href="screenshot/en/pane.webp">Dark</a></p>
 
 <table>
   <tr>
     <td width="50%" align="center">
       <picture>
-        <source media="(prefers-color-scheme: dark)" srcset="screenshot/en/folder.png" />
-        <img src="screenshot/en/folder-light.png" width="100%" alt="Project folders in icon and list views" />
+        <source media="(prefers-color-scheme: dark)" srcset="screenshot/en/folder.webp" />
+        <img src="screenshot/en/folder-light.webp" width="100%" alt="Project folders in icon and list views" />
       </picture><br />
-      <strong>Folder panels</strong> · <a href="screenshot/en/folder-light.png">Light</a> · <a href="screenshot/en/folder.png">Dark</a>
+      <strong>Folder panels</strong> · <a href="screenshot/en/folder-light.webp">Light</a> · <a href="screenshot/en/folder.webp">Dark</a>
     </td>
     <td width="50%" align="center">
       <picture>
-        <source media="(prefers-color-scheme: dark)" srcset="screenshot/en/search.png" />
-        <img src="screenshot/en/search-light.png" width="100%" alt="Local file search results for Design" />
+        <source media="(prefers-color-scheme: dark)" srcset="screenshot/en/search.webp" />
+        <img src="screenshot/en/search-light.webp" width="100%" alt="Local file search results for Design" />
       </picture><br />
-      <strong>Everything search</strong> · <a href="screenshot/en/search-light.png">Light</a> · <a href="screenshot/en/search.png">Dark</a>
+      <strong>Everything search</strong> · <a href="screenshot/en/search-light.webp">Light</a> · <a href="screenshot/en/search.webp">Dark</a>
     </td>
   </tr>
   <tr>
     <td width="50%" align="center">
       <picture>
-        <source media="(prefers-color-scheme: dark)" srcset="screenshot/en/setting.png" />
-        <img src="screenshot/en/setting-light.png" width="100%" alt="Theme, window material and blur strength settings" />
+        <source media="(prefers-color-scheme: dark)" srcset="screenshot/en/setting.webp" />
+        <img src="screenshot/en/setting-light.webp" width="100%" alt="Theme, window material and blur strength settings" />
       </picture><br />
-      <strong>Theme &amp; materials</strong> · <a href="screenshot/en/setting-light.png">Light</a> · <a href="screenshot/en/setting.png">Dark</a>
+      <strong>Theme &amp; materials</strong> · <a href="screenshot/en/setting-light.webp">Light</a> · <a href="screenshot/en/setting.webp">Dark</a>
     </td>
     <td width="50%" align="center">
       <picture>
-        <source media="(prefers-color-scheme: dark)" srcset="screenshot/en/folder-settings.png" />
-        <img src="screenshot/en/folder-settings-light.png" width="100%" alt="Folder navigation, views and list columns" />
+        <source media="(prefers-color-scheme: dark)" srcset="screenshot/en/folder-settings.webp" />
+        <img src="screenshot/en/folder-settings-light.webp" width="100%" alt="Folder navigation, views and list columns" />
       </picture><br />
-      <strong>Folder panel settings</strong> · <a href="screenshot/en/folder-settings-light.png">Light</a> · <a href="screenshot/en/folder-settings.png">Dark</a>
+      <strong>Folder panel settings</strong> · <a href="screenshot/en/folder-settings-light.webp">Light</a> · <a href="screenshot/en/folder-settings.webp">Dark</a>
     </td>
   </tr>
 </table>

@@ -122,46 +122,46 @@ LucidDesk 是一款免费、开源的原生 Windows 桌面整理工具。你可�
 
 ## 📸 界面截图
 
-点击「浅色」或「深色」可查看 1920 × 1080 原图。
+点击「浅色」或「深色」可查看 1920 × 1080 的高清截图。
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="screenshot/zh/pane.png" />
-  <img src="screenshot/zh/pane-light.png" width="100%" alt="桌面上的工具、常用文件夹、搜索框和项目资料面板" />
+  <source media="(prefers-color-scheme: dark)" srcset="screenshot/zh/pane.webp" />
+  <img src="screenshot/zh/pane-light.webp" width="100%" alt="桌面上的工具、常用文件夹、搜索框和项目资料面板" />
 </picture>
 
-<p align="center"><strong>桌面全景</strong> · <a href="screenshot/zh/pane-light.png">浅色</a> · <a href="screenshot/zh/pane.png">深色</a></p>
+<p align="center"><strong>桌面全景</strong> · <a href="screenshot/zh/pane-light.webp">浅色</a> · <a href="screenshot/zh/pane.webp">深色</a></p>
 
 <table>
   <tr>
     <td width="50%" align="center">
       <picture>
-        <source media="(prefers-color-scheme: dark)" srcset="screenshot/zh/folder.png" />
-        <img src="screenshot/zh/folder-light.png" width="100%" alt="项目文件夹的图标视图与列表视图" />
+        <source media="(prefers-color-scheme: dark)" srcset="screenshot/zh/folder.webp" />
+        <img src="screenshot/zh/folder-light.webp" width="100%" alt="项目文件夹的图标视图与列表视图" />
       </picture><br />
-      <strong>文件夹面板</strong> · <a href="screenshot/zh/folder-light.png">浅色</a> · <a href="screenshot/zh/folder.png">深色</a>
+      <strong>文件夹面板</strong> · <a href="screenshot/zh/folder-light.webp">浅色</a> · <a href="screenshot/zh/folder.webp">深色</a>
     </td>
     <td width="50%" align="center">
       <picture>
-        <source media="(prefers-color-scheme: dark)" srcset="screenshot/zh/search.png" />
-        <img src="screenshot/zh/search-light.png" width="100%" alt="搜索“设计”时的本地文件和文件夹结果" />
+        <source media="(prefers-color-scheme: dark)" srcset="screenshot/zh/search.webp" />
+        <img src="screenshot/zh/search-light.webp" width="100%" alt="搜索“设计”时的本地文件和文件夹结果" />
       </picture><br />
-      <strong>Everything 搜索</strong> · <a href="screenshot/zh/search-light.png">浅色</a> · <a href="screenshot/zh/search.png">深色</a>
+      <strong>Everything 搜索</strong> · <a href="screenshot/zh/search-light.webp">浅色</a> · <a href="screenshot/zh/search.webp">深色</a>
     </td>
   </tr>
   <tr>
     <td width="50%" align="center">
       <picture>
-        <source media="(prefers-color-scheme: dark)" srcset="screenshot/zh/setting.png" />
-        <img src="screenshot/zh/setting-light.png" width="100%" alt="应用主题、窗口材质和模糊强度设置" />
+        <source media="(prefers-color-scheme: dark)" srcset="screenshot/zh/setting.webp" />
+        <img src="screenshot/zh/setting-light.webp" width="100%" alt="应用主题、窗口材质和模糊强度设置" />
       </picture><br />
-      <strong>主题与材质</strong> · <a href="screenshot/zh/setting-light.png">浅色</a> · <a href="screenshot/zh/setting.png">深色</a>
+      <strong>主题与材质</strong> · <a href="screenshot/zh/setting-light.webp">浅色</a> · <a href="screenshot/zh/setting.webp">深色</a>
     </td>
     <td width="50%" align="center">
       <picture>
-        <source media="(prefers-color-scheme: dark)" srcset="screenshot/zh/folder-settings.png" />
-        <img src="screenshot/zh/folder-settings-light.png" width="100%" alt="文件夹导航方式、视图和列表列设置" />
+        <source media="(prefers-color-scheme: dark)" srcset="screenshot/zh/folder-settings.webp" />
+        <img src="screenshot/zh/folder-settings-light.webp" width="100%" alt="文件夹导航方式、视图和列表列设置" />
       </picture><br />
-      <strong>文件夹面板设置</strong> · <a href="screenshot/zh/folder-settings-light.png">浅色</a> · <a href="screenshot/zh/folder-settings.png">深色</a>
+      <strong>文件夹面板设置</strong> · <a href="screenshot/zh/folder-settings-light.webp">浅色</a> · <a href="screenshot/zh/folder-settings.webp">深色</a>
     </td>
   </tr>
 </table>

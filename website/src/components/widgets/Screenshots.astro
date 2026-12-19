@@ -6,7 +6,7 @@ import Section from '~/components/ui/Section.astro';
 import ScreenshotGallery from '~/components/ScreenshotGallery';
 
 const lang = localeOf(Astro.url.pathname);
-// Share the original PNGs with the README. Unsuffixed files are dark.
+// Use the original PNGs for responsive variants. Unsuffixed files are dark.
 const images = import.meta.glob<ImageMetadata>('../../../../screenshot/{zh,en}/{pane,folder,search,setting}*.png', {
   import: 'default', eager: true,
 });

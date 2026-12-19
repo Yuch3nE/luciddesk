@@ -10,17 +10,45 @@ type Shots = Record<'desktop' | 'folder' | 'search' | 'theme' | 'views', { light
 type Props = { lang: Locale; shots: Shots };
 
 function Photo({ shot, alt, zoom = false }: { shot: Shot; alt: string; zoom?: boolean }) {
+  const [shown, setShown] = useState(shot);
+  const changing = shown.original !== shot.original;
   // The desktop layout reserves 19rem for the menu and 2rem for the gap.
   const sizes = zoom
     ? 'min(96vw, calc(160vh - 14.22rem))'
     : 'auto, (min-width: 72rem) 47rem, (min-width: 64rem) calc(100vw - 25rem), (min-width: 40rem) calc(100vw - 4rem), calc(100vw - 2.5rem)';
+
+  function reveal(img: HTMLImageElement) {
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      setShown(shot);
+      return;
+    }
+    const fade = img.animate(
+      [{ opacity: 0, transform: 'scale(1.012)' }, { opacity: 1, transform: 'scale(1)' }],
+      { duration: 300, easing: 'ease-out', fill: 'forwards' },
+    );
+    fade.onfinish = () => {
+      // A faster selection may have already removed this image.
+      if (img.isConnected) setShown(shot);
+    };
+  }
+
+  // Keep the last picture underneath until the next one has loaded and faded in.
   return (
-    <picture className="block w-full">
-      <source type="image/avif" srcSet={shot.avif} sizes={sizes}/>
-      <img src={shot.fallback} srcSet={shot.webp} sizes={sizes} alt={alt} width="1920" height="1080"
-        loading={zoom ? 'eager' : 'lazy'} decoding="async"
-        className={zoom ? 'mx-auto block max-h-[calc(90dvh-8rem)] w-full object-contain' : 'block w-full'}/>
-    </picture>
+    <span className="grid w-full overflow-hidden">
+      {(changing ? [shown, shot] : [shot]).map(frame => {
+        const current = frame === shot;
+        const incoming = changing && current;
+        return (
+          <picture key={frame.original} aria-hidden={!current} className="col-start-1 row-start-1 block w-full">
+            <source type="image/avif" srcSet={frame.avif} sizes={sizes}/>
+            <img src={frame.fallback} srcSet={frame.webp} sizes={sizes} alt={current ? alt : ''} width="1920" height="1080"
+              loading={zoom ? 'eager' : 'lazy'} decoding="async"
+              onLoad={incoming ? event => reveal(event.currentTarget) : undefined}
+              className={`block w-full ${zoom ? 'max-h-[calc(90dvh-8rem)] object-contain' : ''} ${incoming ? 'opacity-0' : ''}`}/>
+          </picture>
+        );
+      })}
+    </span>
   );
 }
 
