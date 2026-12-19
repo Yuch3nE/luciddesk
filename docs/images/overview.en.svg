@@ -5,12 +5,12 @@
     text {text-rendering:geometricPrecision; font-family:"Segoe UI","Microsoft YaHei","PingFang SC","Noto Sans CJK SC",sans-serif; fill:#f3f7ff; font-size:22px}
     .brand {font-size:30px; font-weight:600; letter-spacing:-.7px}
     .headline {font-size:54px; font-weight:700; letter-spacing:-1px}
-    .accent {fill:#83c8ff}
-    .muted {fill:#b3c2da}
+    .accent {fill:#a5ddff}
+    .muted {fill:#d1def2}
     .small {font-size:19px}
     .label {font-size:21px; text-anchor:middle}
     .bold {font-weight:600}
-    .surface {fill:#152035; fill-opacity:.95; stroke:#b8d8ff; stroke-opacity:.22; stroke-width:1.5}
+    .surface {fill:#0c172e; fill-opacity:.52; stroke:#c3deff; stroke-opacity:.34; stroke-width:1.5}
     .rule {stroke:#b0cfff; stroke-opacity:.18; stroke-width:1.5}
     .selected {fill:#477ff7; fill-opacity:.22; stroke:#74b6ff; stroke-opacity:.48; stroke-width:1.5}
     .line {fill:none; stroke:currentColor; stroke-width:2.3; stroke-linecap:round; stroke-linejoin:round; color:#b3c4df}
@@ -21,9 +21,9 @@
     .wave {opacity:.63}
     @media (prefers-color-scheme:light) {
       text {fill:#152441}
-      .accent {fill:#175bc9}
-      .muted {fill:#495f7d}
-      .surface {fill:#fbfdff; fill-opacity:.92; stroke:white; stroke-opacity:.94}
+      .accent {fill:#104dae}
+      .muted {fill:#344e70}
+      .surface {fill:#fcfdff; fill-opacity:.46; stroke:white; stroke-opacity:.85}
       .rule {stroke:#7e97b8; stroke-opacity:.32}
       .selected {fill:#3786fb; fill-opacity:.12; stroke:#357ee5; stroke-opacity:.36}
       .line {color:#526a8a}
@@ -89,22 +89,38 @@
     <path id="chevron" d="M0 0l7 7 7-7"/>
     <path id="arrow" d="M0 0h42m-9-9 9 9-9 9"/>
     <path id="spark" d="M13 1c1.9 10.3 2.8 11.2 13 13-10.2 1.8-11.1 2.7-13 13C11.2 16.7 10.3 15.8 0 14 10.3 12.2 11.2 11.3 13 1ZM26 0v7m-3.5-3.5h7"/>
-  </defs>
-
-  <!-- Desktop wallpaper -->
-  <g clip-path="url(#bounds)">
-    <rect width="1200" height="688" fill="url(#sky)"/>
-    <g class="wave">
-      <path fill="url(#ribbon)" d="M-60 627C270 257 546 649 798 287 946 106 1056 157 1240 20V720H-60Z"/>
-      <path fill="url(#crest)" d="M-40 412C261 577 377 162 727 284S1050 165 1230 108V720H-40Z"/>
-      <path fill="url(#ribbon)" d="M-40 737C276 346 701 720 960 386Q1102 210 1240 200V746H-40Z"/>
+    <g id="wallpaper">
+      <rect width="1200" height="688" fill="url(#sky)"/>
+      <g class="wave">
+        <path fill="url(#ribbon)" d="M-60 627C270 257 546 649 798 287 946 106 1056 157 1240 20V720H-60Z"/>
+        <path fill="url(#crest)" d="M-40 412C261 577 377 162 727 284S1050 165 1230 108V720H-40Z"/>
+        <path fill="url(#ribbon)" d="M-40 737C276 346 701 720 960 386Q1102 210 1240 200V746H-40Z"/>
+      </g>
     </g>
-    <g class="shadow" filter="url(#blur)" transform="translate(0 14)">
+    <g id="panels">
+      <rect x="863" y="40" width="285" height="50" rx="25"/>
       <rect x="52" y="212" width="600" height="222" rx="23"/>
       <rect x="52" y="454" width="600" height="76" rx="20"/>
       <rect x="676" y="212" width="472" height="318" rx="23"/>
       <rect x="52" y="564" width="1096" height="80" rx="23"/>
     </g>
+    <mask id="glass">
+      <use xlink:href="#panels" fill="white"/>
+    </mask>
+    <filter id="frost" color-interpolation-filters="sRGB">
+      <feGaussianBlur stdDeviation="23" edgeMode="duplicate"/>
+      <feColorMatrix type="saturate" values="1.15"/>
+    </filter>
+  </defs>
+
+  <!-- Blur the wallpaper under each panel, keeping its border and contents sharp. -->
+  <g clip-path="url(#bounds)">
+    <use xlink:href="#wallpaper"/>
+    <use xlink:href="#panels" class="shadow" filter="url(#blur)" y="12"/>
+    <g mask="url(#glass)">
+      <use xlink:href="#wallpaper" filter="url(#frost)"/>
+    </g>
+    <use xlink:href="#panels" class="surface"/>
   </g>
   <rect x="1" y="1" width="1198" height="686" rx="31" fill="none" stroke="#7ca6dd" stroke-opacity=".24" stroke-width="2"/>
 
@@ -112,14 +128,12 @@
   <text class="brand" x="112" y="74">LucidDesk</text>
   <text class="headline" x="51" y="164">A clear desktop. <tspan class="accent">A clearer mind.</tspan></text>
   <g transform="translate(863 40)">
-    <rect class="surface" width="285" height="50" rx="25"/>
     <use xlink:href="#spark" transform="translate(21 13) scale(.82)" class="line blue"/>
     <text class="small bold" x="159" y="32" text-anchor="middle">Drop files to auto-sort</text>
   </g>
 
   <!-- Tabbed desktop panel -->
   <g transform="translate(52 212)">
-    <rect class="surface" width="600" height="222" rx="23"/>
     <rect class="selected" x="18" y="13" width="132" height="43" rx="12"/>
     <text class="label bold accent" x="84" y="42">Projects</text>
     <text class="label muted" x="223" y="42">Tools</text>
@@ -140,7 +154,6 @@
 
   <!-- Everything search -->
   <g transform="translate(52 454)">
-    <rect class="surface" width="600" height="76" rx="20"/>
     <g class="line blue" transform="translate(27 24)" stroke-width="3">
       <circle cx="12" cy="12" r="11"/><path d="M20 20l8 8"/>
     </g>
@@ -151,7 +164,6 @@
 
   <!-- Folder panel -->
   <g transform="translate(676 212)">
-    <rect class="surface" width="472" height="318" rx="23"/>
     <g class="line">
       <path d="M44 35H25l9-9m-9 9 9 9M65 34l10-9 10 9v11h-7v-7h-6v7h-7z"/>
       <use xlink:href="#chevron" x="387" y="31"/>
@@ -177,7 +189,6 @@
 
   <!-- Agent workflow -->
   <g id="agent-integration" transform="translate(52 564)">
-    <rect class="surface" width="1096" height="80" rx="23"/>
     <g class="line mint" transform="translate(27 25)">
       <rect x="0" y="1" width="34" height="28" rx="5"/>
       <path d="M8 10l5 5-5 5m10 0h8"/>

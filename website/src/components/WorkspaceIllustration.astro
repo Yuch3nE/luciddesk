@@ -100,7 +100,7 @@ const contents = [
   z-index: -1;
   width: 100%;
   height: 100%;
-  opacity: .46;
+  opacity: .64;
   mask-image: linear-gradient(165deg, transparent 10%, black 56%, transparent 94%);
 }
 .workspace {
@@ -131,7 +131,7 @@ const contents = [
 .scene-status :global(svg) { color: var(--aw-color-primary); }
 :global(.dark) .scene-status :global(svg) { color: #93c5fd; }
 .scene-search, .controls, .panel-tabs, .folder-row small {
-  color: var(--aw-color-text-muted);
+  color: var(--aw-color-text-default);
 }
 .scene-topbar :global(svg), .controls :global(svg) {
   width: 1.23em;
@@ -144,7 +144,16 @@ const contents = [
   padding-inline: 1.7cqw;
   background: var(--scene-surface);
   box-shadow: 0 2.5cqw 5cqw -2cqw var(--scene-surface-outer), inset 0 1px 0 rgb(255 255 255 / .08);
-  backdrop-filter: blur(20px) saturate(130%);
+}
+@supports (backdrop-filter: blur(1px)) {
+  .scene-panel, .scene-topbar span {
+    background: rgb(255 255 255 / .46);
+    backdrop-filter: blur(2.7cqw) saturate(115%);
+  }
+  :global(.dark) .scene-panel, :global(.dark) .scene-topbar span {
+    background: rgb(12 23 46 / .48);
+    border-color: rgb(195 222 255 / .28);
+  }
 }
 .main-panel { width: 85%; }
 .folder-panel {
@@ -159,7 +168,7 @@ const contents = [
 .panel-heading {
   height: max(34px, 7.4cqw);
   padding-inline: .7cqw;
-  border-bottom: 1px solid var(--aw-color-line);
+  border-bottom: 1px solid color-mix(in srgb, currentColor 14%, transparent);
 }
 .controls { gap: 1.4cqw; }
 .panel-tabs { gap: .45cqw; }
@@ -168,12 +177,12 @@ const contents = [
   border-radius: 1.1cqw;
 }
 .active, .selected {
-  color: var(--aw-color-primary);
+  color: #104dae;
   background: rgb(59 130 246 / .13);
   font-weight: 600;
 }
 :global(.dark) .active, :global(.dark) .selected {
-  color: #abd2ff;
+  color: #bde6ff;
   background: rgb(59 130 246 / .2);
 }
 .panel-files {
