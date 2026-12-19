@@ -2,13 +2,26 @@
 
 [简体中文](CHANGELOG.md) · English
 
-Current version is **0.30.1**. Features, improvements, and fixes are grouped by release.
+Current version is **0.30.2**. Features, improvements, and fixes are grouped by release.
 
 Exit the app before upgrading a portable installation and keep its `data` folder. See the [portable guide](docs/portable.md) (Chinese).
 
-## Unreleased
+## 0.30.2 · 2026-12-20
+
+### Search and appearance
+
+- With **System default** selected, an open search panel now updates its colors when Windows switches between light and dark modes.
+
+### Start at sign-in
+
+- Settings and the CLI now report the same startup status. If Windows has disabled the startup entry, the switch shows as off. Open Windows Startup Apps from Settings to re-enable it.
+- For EXE and ZIP builds, pointing the startup entry to a new installation preserves its enabled or disabled state in Windows. Both switching installations and uninstalling leave custom commands and unrecognized entries untouched.
+- EXE and ZIP builds let you remove a disabled startup entry without clearing your preference in Windows.
+
+### Microsoft Store and MSIX
 
 - MSIX builds no longer check GitHub for updates. Store installations link to LucidDesk in Microsoft Store from Settings → About. Sideloaded builds direct users to the original installation source.
+- MSIX builds now include transparent icons for both light and dark taskbars.
 
 ## 0.30.1 · 2026-12-19
 

@@ -12,7 +12,7 @@
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-2EA44F?style=flat-square&labelColor=374151)](LICENSE)
 [![CI status](https://img.shields.io/github/actions/workflow/status/Yuch3nE/luciddesk/build.yml?style=flat-square&label=CI&labelColor=374151)](https://github.com/Yuch3nE/luciddesk/actions/workflows/build.yml)
-[![Version: 0.30.1](https://img.shields.io/badge/Version-0.30.1-8250DF?style=flat-square&labelColor=374151)](CHANGELOG.md)
+[![Version: 0.30.2](https://img.shields.io/badge/Version-0.30.2-8250DF?style=flat-square&labelColor=374151)](CHANGELOG.md)
 [![Windows: 10 / 11](https://img.shields.io/badge/Windows-10%20%2F%2011-0078D4?style=flat-square&labelColor=374151)](#系统与兼容性)
 [![Arch: x64](https://img.shields.io/badge/Arch-x64-64748B?style=flat-square&labelColor=374151)](docs/portable.md)
 
@@ -37,7 +37,7 @@ LucidDesk 是一款免费、开源的原生 Windows 桌面整理工具。你可�
 
 [开始使用](#开始使用) · [功能](#功能) · [界面截图](#界面截图) · [升级与备份](#升级与备份) · [常见问题](#常见问题)
 
-> **0.29.3 → 0.30.1** 修复了面板菜单误操作其他面板、退出系统截图时面板短暂前置和重命名输入框闪烁的问题。支持变化通知的 Everything 1.5 实例可自动刷新搜索结果。新版更新器能正确识别托盘窗口，普通 ZIP 文件名统一以 `-standard.zip` 结尾。详见[更新记录](CHANGELOG.md#0301--2026-12-19)。
+> **0.30.1 → 0.30.2** 选择「跟随系统」后，搜索面板会随 Windows 切换深浅色。设置页与 CLI 显示相同的登录启动状态。MSIX 版会引导你通过原安装来源更新。详见[更新记录](CHANGELOG.md#0302--2026-12-20)。
 
 <a id="开始使用"></a>
 
