@@ -14,17 +14,25 @@ pub(super) fn report_close_errors(errors: Vec<String>, report: impl FnOnce(&str)
     }
 }
 
+pub(super) fn watch_startup(hwnd: windows_sys::Win32::Foundation::HWND) -> Result<(), String> {
+    if unsafe { SetTimer(hwnd, STARTUP_TIMER, 150, None) } == 0 {
+        return Err(std::io::Error::last_os_error().to_string());
+    }
+    super::super::window::common::invalidate(hwnd);
+    Ok(())
+}
+
 pub(super) fn start_login_operation(
     controller: &mut crate::startup::Controller,
     hwnd: windows_sys::Win32::Foundation::HWND,
     request: crate::startup::Request,
 ) -> Result<(), String> {
-    let was_busy = controller.busy();
-    if !was_busy && unsafe { SetTimer(hwnd, STARTUP_TIMER, 150, None) } == 0 {
-        return Err(std::io::Error::last_os_error().to_string());
+    let polling = controller.needs_poll();
+    if !polling {
+        watch_startup(hwnd)?;
     }
     let result = controller.start(request);
-    if !was_busy && result.is_err() {
+    if !polling && result.is_err() {
         unsafe {
             KillTimer(hwnd, STARTUP_TIMER);
         }

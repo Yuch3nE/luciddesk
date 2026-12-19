@@ -596,6 +596,7 @@ pub(super) fn test_state() -> PaneApp {
         folder_images: Default::default(),
         tab_models: HashMap::new(),
         settings: None,
+        startup: crate::startup::Service::default(),
         organizer: None,
         session: None,
         pending_desktop_renames: Vec::new(),

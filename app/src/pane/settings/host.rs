@@ -239,7 +239,7 @@ pub(super) fn show_at(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: u
     let mut auto_check_updates = crate::updates::automatic_enabled(&state.borrow().store);
     let mut desktop_double_click = desktop_toggle::enabled(&state.borrow().store);
     let mut classification_summary = classification::summary(&state.borrow().store);
-    let mut startup = crate::startup::Controller::default();
+    let mut startup = crate::startup::Controller::new(state.borrow().startup.clone());
     let mut backup_view = recovery::View::default();
     let mut reload_succeeded = Rc::new(Cell::new(false));
     let mut backup_policy = recovery::Policy::default();
@@ -341,14 +341,14 @@ pub(super) fn show_at(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: u
                 return Some(0);
             }
             if msg == REFRESH_STARTUP {
-                if let Err(error) = start_login_operation(&mut startup, hwnd, crate::startup::Request::Refresh) {
+                if let Err(error) = start_login_operation(&mut startup, hwnd, crate::startup::Request::AUTO_REFRESH) {
                     window::error_for(hwnd, &error);
                 }
                 return Some(0);
             }
             if msg == WM_TIMER && wp == STARTUP_TIMER {
                 if let Some(error) = startup.poll() { window::error_for(hwnd, &error); }
-                if !startup.busy() { unsafe { KillTimer(hwnd, STARTUP_TIMER); } }
+                if !startup.needs_poll() { unsafe { KillTimer(hwnd, STARTUP_TIMER); } }
                 scene_key = None;
                 common::invalidate(hwnd);
                 return Some(0);
@@ -511,8 +511,8 @@ pub(super) fn show_at(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: u
                         recording_show_panels = false;
                         style_input = None;
                     }
-                    if msg == SELECT_PANEL && page == GENERAL_PAGE && !startup.busy()
-                        && let Err(error) = start_login_operation(&mut startup, hwnd, crate::startup::Request::Refresh)
+                    if msg == SELECT_PANEL && page == GENERAL_PAGE
+                        && let Err(error) = start_login_operation(&mut startup, hwnd, crate::startup::Request::AUTO_REFRESH)
                     {
                         window::error_for(hwnd, &error);
                     }
@@ -716,6 +716,8 @@ pub(super) fn show_at(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: u
             let bounds = common::client(hwnd);
             let (w, h) = (bounds.right as f32 / scale, bounds.bottom as f32 / scale);
             let maximized = unsafe { IsZoomed(hwnd) } != 0;
+            let startup_state = startup.state();
+            let startup_busy = startup.busy();
             let key = (
                 w.to_bits(),
                 h.to_bits(),
@@ -730,7 +732,7 @@ pub(super) fn show_at(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: u
                 maximized,
                 search_enabled,
                 (desktop_connected, (interface_flags::display_preferences(), snap::gap(), luciddesk_diagnostics::level()),
-                    (page == 5).then(|| updates.borrow().status()), startup.state(), startup.busy(),
+                    (page == 5).then(|| updates.borrow().status()), startup_state, startup_busy,
                     classification_summary, navigation_offset.to_bits(), reload_succeeded.get()),
             );
             if scroll_page != page {
@@ -761,10 +763,10 @@ pub(super) fn show_at(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: u
                 } else if page == 15 {
                     plugin_page::draw(&mut body, w);
                 }
-                if page == 13 {
+                if page == GENERAL_PAGE {
                     layout::general(&mut body, w, layout::GeneralSettings {
-                        startup: startup.state(),
-                        startup_busy: startup.busy(),
+                        startup: startup_state,
+                        startup_busy,
                         desktop_double_click,
                         show_panels_enabled,
                         show_panels_shortcut,
@@ -796,6 +798,12 @@ pub(super) fn show_at(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: u
                 full.scroll_to(w, h, &mut scroll_offset);
                 if std::mem::take(&mut reveal_navigation) { full.reveal_navigation(&mut navigation_offset); }
                 full.scroll_navigation(&mut navigation_offset);
+                if page == GENERAL_PAGE && let Some(old) = &cached_scene {
+                    focus = focus.and_then(|index| full.general_focus(old, index));
+                    if focus.is_none() { keyboard_focus = false; }
+                    pressed = pressed.filter(|&index| full.general_pointer_still_valid(old, index));
+                    hover = hover.filter(|&index| full.general_pointer_still_valid(old, index));
+                }
                 // Conditional controls can move another switch into the same slot.
                 // Keep motion only for the same toggle at the same location.
                 toggle_motion.retain(|index, _| {
@@ -939,8 +947,8 @@ pub(super) fn show_at(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: u
                     // Owned flyouts activate/deactivate this HWND without leaving
                     // the application. Only an external application switch needs
                     // to recheck changes made in Windows startup settings.
-                    if wp != 0 && page == 13 {
-                        if let Err(error) = start_login_operation(&mut startup, hwnd, crate::startup::Request::Refresh) { window::error_for(hwnd, &error); }
+                    if wp != 0 && page == GENERAL_PAGE {
+                        if let Err(error) = start_login_operation(&mut startup, hwnd, crate::startup::Request::AUTO_REFRESH) { window::error_for(hwnd, &error); }
                         scene_key = None;
                     }
                 }

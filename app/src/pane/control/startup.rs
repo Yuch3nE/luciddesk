@@ -1,131 +1,66 @@
 //! Asynchronous operating-system startup operations with process-local receipts.
-use super::*;
-use crate::startup::{ChangeError, State, Status};
-struct Pending {
-    id: Option<String>,
-    enabled: Option<bool>,
-    receiver: mpsc::Receiver<Result<(State, State), ChangeError>>,
-}
+use super::json;
+use crate::startup::{Commit, Operation, Request as StartupRequest, Service, Status};
+
+#[derive(Default)]
 pub(super) struct Control {
-    state: State,
-    error: Option<String>,
-    pending: Option<Pending>,
-    checked: Option<Instant>,
+    service: Service,
+    pending: Option<Operation>,
+    operation_id: Option<String>,
 }
-impl Default for Control {
-    fn default() -> Self {
-        Self {
-            state: Status::Unknown.into(),
-            error: None,
-            pending: None,
-            checked: None,
-        }
-    }
-}
+
 fn result(
     id: &str,
     operation: &str,
     commit: &str,
     status: Status,
     changed: Option<bool>,
-    error: Option<String>,
+    error: Option<&str>,
 ) -> serde_json::Value {
     json!({"scope":"system","operation_id":id,"operation_status":operation,"commit_status":commit,
         "presentation_status":if operation=="pending"{"pending"}else if error.is_some(){"failed"}else{"applied"},
         "changed":changed,"startup_status":status.code(),"error":error})
 }
 impl Control {
+    pub(super) fn new(service: Service) -> Self {
+        Self {
+            service,
+            pending: None,
+            operation_id: None,
+        }
+    }
+
+    pub(super) fn needs_poll(&self) -> bool {
+        self.pending.is_some()
+    }
+
     pub(super) fn poll(&mut self) -> Option<(String, serde_json::Value)> {
-        let pending = self.pending.as_ref()?;
-        let outcome = match pending.receiver.try_recv() {
-            Ok(value) => value,
-            Err(mpsc::TryRecvError::Empty) => return None,
-            Err(mpsc::TryRecvError::Disconnected) => Err(ChangeError::Failed(
-                "Startup worker disconnected; query OS state before retrying".into(),
-            )),
-        };
-        let pending = self.pending.take().unwrap();
-        self.checked = Some(Instant::now());
-        let (commit, changed) = match outcome {
-            Ok((before, after)) => {
-                self.state = after;
-                let (before, after) = (before.status, after.status);
-                self.error = pending.enabled.and_then(|enabled| {
-                    let reached = if enabled {
-                        matches!(after, Status::Enabled | Status::EnabledByPolicy)
-                    } else {
-                        after == Status::Off
-                    };
-                    (!reached).then(|| {
-                        format!(
-                            "Windows did not reach the requested state: {}",
-                            after.code()
-                        )
-                    })
-                });
-                (
-                    if before == after {
-                        "unchanged"
-                    } else {
-                        "committed"
-                    },
-                    Some(before != after),
-                )
-            }
-            Err(ChangeError::Rejected { state, message }) => {
-                self.state = state;
-                self.error = Some(message);
-                ("not_committed", Some(false))
-            }
-            Err(ChangeError::Failed(error)) => {
-                self.state = Status::Unknown.into();
-                self.error = Some(error);
-                ("unknown", None)
-            }
-        };
-        if let Some(error) = &self.error {
+        let outcome = self.service.poll(&mut self.pending)?;
+        if let Some(error) = &outcome.error {
             luciddesk_diagnostics::log(luciddesk_diagnostics::Level::Error, "cli.startup", error);
         }
-        pending.id.map(|id| {
-            let data = result(
-                &id,
-                if self.error.is_some() {
-                    "failed"
-                } else {
-                    "completed"
-                },
-                commit,
-                self.state.status,
-                changed,
-                self.error.clone(),
-            );
-            (id, data)
-        })
+        let id = self.operation_id.take()?;
+        let (commit, changed) = match outcome.commit {
+            Commit::Changed => ("committed", Some(true)),
+            Commit::Unchanged => ("unchanged", Some(false)),
+            Commit::Rejected => ("not_committed", Some(false)),
+            Commit::Unknown | Commit::Interrupted => ("unknown", None),
+        };
+        let data = result(
+            &id,
+            if outcome.error.is_some() {
+                "failed"
+            } else {
+                "completed"
+            },
+            commit,
+            outcome.state.status,
+            changed,
+            outcome.error.as_deref(),
+        );
+        Some((id, data))
     }
-    fn launch(
-        &mut self,
-        id: Option<String>,
-        enabled: Option<bool>,
-        expected: Option<Status>,
-    ) -> Result<(), String> {
-        if self.pending.is_some() {
-            return Err("Startup operation is busy; query current request before retrying".into());
-        }
-        let (sender, receiver) = mpsc::channel();
-        std::thread::Builder::new()
-            .name("cli-startup".into())
-            .spawn(move || {
-                let _ = sender.send(crate::startup::operation_checked(enabled, expected));
-            })
-            .map_err(|e| e.to_string())?;
-        self.pending = Some(Pending {
-            id,
-            enabled,
-            receiver,
-        });
-        self.error = None;
-        Ok(())
-    }
+
     pub(super) fn apply(
         &mut self,
         id: &str,
@@ -134,42 +69,203 @@ impl Control {
     ) -> serde_json::Value {
         let started = Status::from_code(expected_status)
             .ok_or_else(|| "Invalid expected startup status".to_owned())
-            .and_then(|expected| self.launch(Some(id.into()), Some(enabled), Some(expected)));
+            .and_then(|expected| {
+                self.service
+                    .try_start(StartupRequest::SetEnabled { enabled, expected })
+            })
+            .and_then(|pending| {
+                pending.ok_or_else(|| {
+                    "Startup operation is busy; query current request before retrying".to_owned()
+                })
+            });
         match started {
-            Ok(()) => result(id, "pending", "pending", self.state.status, None, None),
+            Ok(pending) => {
+                self.pending = Some(pending);
+                self.operation_id = Some(id.into());
+                result(
+                    id,
+                    "pending",
+                    "pending",
+                    self.service.state().status,
+                    None,
+                    None,
+                )
+            }
             Err(error) => result(
                 id,
                 "failed",
                 "not_committed",
-                self.state.status,
+                self.service.state().status,
                 Some(false),
-                Some(error),
+                Some(&error),
             ),
         }
     }
     pub(super) fn query(&mut self) -> serde_json::Value {
-        if self.pending.is_none()
-            && self
-                .checked
-                .is_none_or(|at| at.elapsed() >= Duration::from_secs(5))
-        {
-            if let Err(error) = self.launch(None, None, None) {
-                self.error = Some(error);
-                self.checked = Some(Instant::now());
-            }
-        }
-        let status = self.state.status;
-        json!({"status":status.code(),"busy":self.pending.is_some(),"error":self.error,
-            "warning":self.state.warning(),
-            "editable":self.state.editable() && self.pending.is_none(),"registered":status.registered(),
-            "effective_enabled":matches!(status,Status::Enabled|Status::EnabledByPolicy),
-            "operation_id":self.pending.as_ref().and_then(|p|p.id.as_deref()),"cache_seconds":5})
+        let (state, error) = self.service.cached().unwrap_or_else(|| {
+            let error = self.service.refresh_if_idle(&mut self.pending).err();
+            (self.service.state(), error)
+        });
+        let status = state.status;
+        let busy = self.service.busy();
+        json!({"status":status.code(),"busy":busy,"error":if busy { None } else { error.as_deref() },
+            "warning":state.warning(),
+            "editable":state.editable() && !busy && error.is_none(),"registered":state.registered(),
+            "effective_enabled":status.effective_enabled(),
+            "operation_id":self.operation_id.as_deref(),"cache_seconds":Service::TTL.as_secs()})
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::startup::Completion;
+
+    #[test]
+    fn startup_completion_invalidates_open_settings_without_a_followup_request() {
+        use crate::pane;
+        use std::{cell::RefCell, rc::Rc};
+        use windows_sys::Win32::{
+            Graphics::Gdi::{GetUpdateRect, ValidateRect},
+            UI::WindowsAndMessaging::{SendMessageW, WM_CLOSE},
+        };
+        let _sta = pane::test_support::apartment();
+        let _graphics = pane::native_graphics::GraphicsLifetime;
+        let state = Rc::new(RefCell::new(pane::tests::test_state()));
+        let mut snapshot = super::super::Snapshot::new();
+        snapshot.startup = Control::new(state.borrow().startup.clone());
+        let (sender, receiver) = snapshot.startup.service.pending_for_test(true);
+        snapshot.startup.pending = Some(receiver);
+        snapshot.startup.operation_id = Some("write".into());
+        pane::settings::show_home(&state).unwrap();
+        let hwnd = state.borrow().settings.as_ref().unwrap().hwnd().cast();
+        unsafe {
+            ValidateRect(hwnd, std::ptr::null());
+            assert_eq!(GetUpdateRect(hwnd, std::ptr::null_mut(), 0), 0);
+        }
+        sender
+            .send(Completion {
+                state: Status::Enabled.into(),
+                commit: Commit::Changed,
+                error: None,
+            })
+            .unwrap();
+        snapshot.poll_startup(&state.borrow());
+        assert!(!snapshot.startup.needs_poll());
+        unsafe {
+            assert_ne!(GetUpdateRect(hwnd, std::ptr::null_mut(), 0), 0);
+            SendMessageW(hwnd, WM_CLOSE, 0, 0);
+        }
+    }
+
+    #[test]
+    fn startup_worker_disconnect_discards_cached_success_and_rechecks_without_writing() {
+        let service = Service::default();
+        service.observe_for_test(Status::Enabled);
+        let mut cli = Control::new(service.clone());
+        let (tx, receiver) = service.pending_for_test(true);
+        cli.pending = Some(receiver);
+        cli.operation_id = Some("disable".into());
+        drop(tx);
+        let (id, receipt) = cli.poll().unwrap();
+        assert_eq!(id, "disable");
+        assert_eq!(receipt["commit_status"], "unknown");
+        assert_eq!(receipt["operation_status"], "failed");
+        assert_eq!(receipt["startup_status"], "unknown");
+        let data = cli.query();
+        assert_eq!(data["busy"], true);
+        assert_eq!(data["editable"], false);
+        assert!(data["operation_id"].is_null());
+        assert!(cli.needs_poll() && cli.operation_id.is_none());
+    }
+
+    #[test]
+    fn startup_interrupted_cli_write_leaves_the_queued_settings_refresh_in_charge() {
+        let service = Service::default();
+        let mut cli = Control::new(service.clone());
+        let mut gui = crate::startup::Controller::new(service.clone());
+        let (tx, operation) = service.pending_for_test(true);
+        cli.pending = Some(operation);
+        cli.operation_id = Some("write".into());
+        gui.start(StartupRequest::AUTO_REFRESH).unwrap();
+        drop(tx);
+
+        let (id, receipt) = cli.poll().unwrap();
+        assert_eq!(id, "write");
+        assert_eq!(receipt["commit_status"], "unknown");
+        assert!(!cli.needs_poll());
+        assert!(cli.query()["operation_id"].is_null());
+        assert!(gui.busy() && gui.needs_poll());
+        assert!(gui.poll().is_none());
+        assert!(gui.needs_poll());
+    }
+
+    #[test]
+    fn startup_query_disconnect_never_exposes_previous_editable_state() {
+        let service = Service::default();
+        service.observe_for_test(Status::Enabled);
+        let mut cli = Control::new(service.clone());
+        let (tx, receiver) = service.pending_for_test(false);
+        cli.pending = Some(receiver);
+        drop(tx);
+        assert!(cli.poll().is_none());
+        let data = cli.query();
+        assert_eq!(data["status"], "unknown");
+        assert_eq!(data["editable"], false);
+        assert!(data["error"].is_string());
+    }
+
+    #[test]
+    fn startup_gui_job_blocks_cli_even_with_a_fresh_cached_state() {
+        let service = Service::default();
+        service.observe_for_test(Status::Off);
+        let mut gui = crate::startup::Controller::new(service.clone());
+        let mut cli = Control::new(service);
+        gui.start(StartupRequest::AUTO_REFRESH).unwrap();
+        let read = cli.query();
+        assert_eq!(read["busy"], true);
+        assert_eq!(read["editable"], false);
+        assert!(read["operation_id"].is_null());
+        assert!(!cli.needs_poll());
+        assert_eq!(
+            cli.apply("blocked", false, "off")["commit_status"],
+            "not_committed"
+        );
+        assert!(!cli.needs_poll());
+        assert!(gui.busy());
+    }
+
+    #[test]
+    fn startup_clients_share_observations_but_receipts_keep_their_own_result() {
+        let service = Service::default();
+        let gui = crate::startup::Controller::new(service.clone());
+        let mut cli = Control::new(service.clone());
+        service.observe_for_test(Status::Off);
+        assert_eq!(cli.query()["status"], "off");
+        let (sender, receiver) = service.pending_for_test(true);
+        cli.pending = Some(receiver);
+        cli.operation_id = Some("write".into());
+        assert!(gui.busy());
+        assert!(!gui.needs_poll());
+        service.observe_for_test(Status::Enabled);
+        sender
+            .send(Completion {
+                state: Status::Enabled.into(),
+                commit: Commit::Changed,
+                error: None,
+            })
+            .unwrap();
+        assert_eq!(gui.state().status, Status::Enabled);
+        service.observe_for_test(Status::DisabledByWindows);
+        assert_eq!(cli.poll().unwrap().1["startup_status"], "enabled");
+        assert!(!gui.busy());
+        let read = cli.query();
+        assert_eq!(read["busy"], false);
+        assert_eq!(read["status"], gui.state().status.code());
+        assert_eq!(read["registered"], true);
+        assert_eq!(read["effective_enabled"], false);
+        assert_eq!(read["editable"], true);
+    }
 
     #[test]
     fn startup_apply_rejects_unknown_expected_status_without_starting_worker() {
@@ -183,53 +279,52 @@ mod tests {
 
     #[test]
     fn startup_completion_distinguishes_pending_noop_limited_and_unknown() {
-        for (outcome, desired, commit, operation, expected_status) in [
+        for (state, commit, error, expected_commit, operation) in [
             (
-                Ok((Status::Off.into(), Status::Off.into())),
-                false,
+                Status::Off,
+                Commit::Unchanged,
+                None,
                 "unchanged",
                 "completed",
-                "off",
             ),
             (
-                Ok((Status::Off.into(), Status::Enabled.into())),
-                true,
+                Status::Enabled,
+                Commit::Changed,
+                None,
                 "committed",
                 "completed",
-                "enabled",
             ),
             (
-                Ok((Status::Off.into(), Status::DisabledByWindows.into())),
-                true,
+                Status::DisabledByWindows,
+                Commit::Changed,
+                Some("disabled"),
                 "committed",
                 "failed",
-                "disabled_by_windows",
             ),
             (
-                Err(ChangeError::Rejected {
-                    state: Status::Off.into(),
-                    message: "desktop version enabled".into(),
-                }),
-                true,
+                Status::Off,
+                Commit::Rejected,
+                Some("desktop version enabled"),
                 "not_committed",
                 "failed",
-                "off",
             ),
             (
-                Err(ChangeError::Failed("injected OS failure".into())),
-                true,
+                Status::Unknown,
+                Commit::Unknown,
+                Some("injected OS failure"),
                 "unknown",
                 "failed",
-                "unknown",
             ),
         ] {
+            let outcome = Completion {
+                state: state.into(),
+                commit,
+                error: error.map(str::to_owned),
+            };
             let mut control = Control::default();
-            let (sender, receiver) = mpsc::channel();
-            control.pending = Some(Pending {
-                id: Some("one".into()),
-                enabled: Some(desired),
-                receiver,
-            });
+            let (sender, receiver) = control.service.pending_for_test(true);
+            control.pending = Some(receiver);
+            control.operation_id = Some("one".into());
             assert!(control.poll().is_none());
             assert_eq!(control.query()["busy"], true);
             assert_eq!(
@@ -239,11 +334,11 @@ mod tests {
             sender.send(outcome).unwrap();
             let (id, result) = control.poll().unwrap();
             assert_eq!(id, "one");
-            assert_eq!(result["commit_status"], commit);
+            assert_eq!(result["commit_status"], expected_commit);
             assert_eq!(result["operation_status"], operation);
-            assert_eq!(result["startup_status"], expected_status);
+            assert_eq!(result["startup_status"], state.code());
             assert!(control.poll().is_none());
-            assert_eq!(control.query()["busy"], false);
+            assert!(!control.needs_poll());
         }
     }
 }

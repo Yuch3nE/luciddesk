@@ -77,6 +77,7 @@ See the [user manual](docs/usage.en.md) for everyday workflows, and the [online 
 | Search and preview | Find local files with Everything and press Space to preview a selection with QuickLook or PowerToys Peek |
 | Appearance and focus | Customize app theme, window material (Solid color / Acrylic / Mica / Mica Alt), corner rounding, fonts, **Bold titles**, and **Edge snapping**; **Collapse panel**, enable **Auto-collapse**, **Lock panel**, or pin **Always on top** |
 | Double-click to hide | Enable under **Settings → General → Desktop actions**, then double-click empty desktop space to hide or restore icons and panels |
+| Start at sign-in | Manage startup in **Settings → General → Startup**. If Windows has disabled the entry, open Windows Startup Apps from there to re-enable it |
 | Backup and restore | Back up settings and panel layouts automatically or manually, export copies, restore from history, and **Undo this restore** |
 | Agents and CLI | Let an external AI agent inspect your workspace, preview organization or layout changes, and apply them safely—or automate panels and backups from scripts |
 

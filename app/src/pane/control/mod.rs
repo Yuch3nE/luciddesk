@@ -91,6 +91,20 @@ impl Snapshot {
         self.plans.presentation_result(response, view_result.and(desktop_result).and(geometry_result));
     }
 
+    fn poll_startup(&mut self, state: &PaneApp) {
+        if !self.startup.needs_poll() {
+            return;
+        }
+        if let Some((id, data)) = self.startup.poll() {
+            self.plans.system_result(&id, data);
+        }
+        // The worker published the OS state before completing. Redraw from
+        // that snapshot without issuing a second query or stealing focus.
+        if !self.startup.needs_poll() && let Some(settings) = &state.settings {
+            super::window::common::invalidate(settings.hwnd().cast());
+        }
+    }
+
     fn respond(&mut self, state: &mut PaneApp, request: &Request) -> Response {
         let fail = |code, message| Response::failure(&request.request_id, code, message);
         if !enabled(&state.store) {
@@ -114,7 +128,7 @@ impl Snapshot {
             }
         }
         self.plans.refresh_desktop(state);
-        if let Some((id,data)) = self.startup.poll() {self.plans.system_result(&id,data);}
+        self.poll_startup(state);
         let monitors = luciddesk_window::enumerate_monitors();
         let changes = state.store.change_count();
         let runtime = transient::fingerprint(state);
@@ -379,6 +393,7 @@ fn start_at(
     let owner = endpoint.clone();
     let weak = Rc::downgrade(state);
     let mut snapshot = Snapshot::new();
+    snapshot.startup = startup::Control::new(state.borrow().startup.clone());
     let window = windows_window::Window::new("LucidDesk Control")
         .quit_on_close(false)
         .size(1, 1)
@@ -402,6 +417,8 @@ fn start_at(
             }
             if let Some(state) = weak.upgrade() {
                 if state.try_borrow_mut().is_ok() {
+                    snapshot.poll_startup(&state.borrow());
+                    let startup_pending = snapshot.startup.needs_poll();
                     if let Some((id,data)) = snapshot.backups.poll(&state) { snapshot.plans.system_result(&id,data); }
                     while let Ok(pending) = receive.try_recv() {
                         if Instant::now() < pending.expires {
@@ -459,7 +476,12 @@ fn start_at(
                             let _ = pending.reply.send(response);
                         }
                     }
-                    if snapshot.backups.busy() { unsafe { SetTimer(raw.cast(), 1, 25, None); } }
+                    if !startup_pending && snapshot.startup.needs_poll() && let Some(settings) = &state.borrow().settings {
+                        super::window::common::invalidate(settings.hwnd().cast());
+                    }
+                    if snapshot.backups.busy() || snapshot.startup.needs_poll() {
+                        unsafe { SetTimer(raw.cast(), 1, 25, None); }
+                    }
                 } else {
                     unsafe {
                         SetTimer(raw.cast(), 1, 25, None);

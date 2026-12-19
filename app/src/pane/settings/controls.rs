@@ -136,6 +136,24 @@ pub(super) struct Control {
     pub enabled: bool,
 }
 impl Control {
+    // General has two dropdowns and can show a separate removal button with
+    // the same action as its toggle. Neither label nor index is a stable key.
+    fn same_general_control(&self, other: &Self) -> bool {
+        use std::mem::discriminant;
+        if discriminant(&self.kind) != discriminant(&other.kind) {
+            return false;
+        }
+        match (&self.action, &other.action) {
+            (Action::Page(a), Action::Page(b)) => a == b,
+            (Action::Window(a), Action::Window(b)) => a == b,
+            (Action::ProjectLink(a), Action::ProjectLink(b)) => a == b,
+            (Action::PluginPage(a), Action::PluginPage(b)) => a == b,
+            (Action::Dropdown(a), Action::Dropdown(b)) => a.first().zip(b.first())
+                .is_some_and(|(a, b)| discriminant(&a.1) == discriminant(&b.1)),
+            (a, b) => discriminant(a) == discriminant(b),
+        }
+    }
+
     pub fn is_toggle(&self) -> bool {
         matches!(self.kind, ControlKind::Toggle)
     }
@@ -155,6 +173,21 @@ impl Control {
             ) => true,
             (a, b) => std::mem::discriminant(a) == std::mem::discriminant(b),
         }
+    }
+}
+
+impl Scene {
+    pub(super) fn general_focus(&self, old: &Self, index: usize) -> Option<usize> {
+        let prior = old.controls.get(index)?;
+        self.controls.iter().position(|c| c.enabled && c.same_general_control(prior))
+    }
+
+    pub(super) fn general_pointer_still_valid(&self, old: &Self, index: usize) -> bool {
+        old.controls.get(index).zip(self.controls.get(index)).is_some_and(|(a,b)| {
+            b.enabled && a.same_general_control(b) && a.selected == b.selected
+                && (a.bounds.left, a.bounds.top, a.bounds.right, a.bounds.bottom)
+                    == (b.bounds.left, b.bounds.top, b.bounds.right, b.bounds.bottom)
+        })
     }
 }
 

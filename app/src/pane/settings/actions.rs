@@ -279,7 +279,11 @@ pub(super) fn execute(context: Context<'_>, action: &Action, bounds: Option<Rect
             invalidate = true;
         }
         Action::Startup(enabled) => {
-            if let Err(error) = start_login_operation(context.startup, hwnd, crate::startup::Request::SetEnabled(*enabled)) {
+            let request = crate::startup::Request::SetEnabled {
+                enabled: *enabled,
+                expected: context.startup.state().status,
+            };
+            if let Err(error) = start_login_operation(context.startup, hwnd, request) {
                 window::error_for(hwnd, &error);
             }
             invalidate = true;
@@ -288,7 +292,7 @@ pub(super) fn execute(context: Context<'_>, action: &Action, bounds: Option<Rect
             if let Err(error) = start_login_operation(
                 context.startup,
                 hwnd,
-                crate::startup::Request::Retry {
+                crate::startup::Request::Refresh {
                     report_error: *report_error,
                 },
             ) {
@@ -298,6 +302,7 @@ pub(super) fn execute(context: Context<'_>, action: &Action, bounds: Option<Rect
         }
         Action::StartupTransfer => {
             let sender = context.action_sender.clone();
+            let confirmation = context.startup.confirmation();
             if !window::defer_action(move || {
                 if unsafe { IsWindow(hwnd) == 0 || IsWindowEnabled(hwnd) == 0 } { return; }
                 let transfer = match crate::startup::Transfer::preview() {
@@ -327,18 +332,16 @@ pub(super) fn execute(context: Context<'_>, action: &Action, bounds: Option<Rect
                     crate::i18n::text("startup-transfer-note"),
                     luciddesk_window::MessageKind::Information,
                     crate::i18n::text("startup-transfer-action"),
-                ) && unsafe { IsWindow(hwnd) != 0 } {
-                    controls::post_setting_action(hwnd, &sender, Action::ApplyStartupTransfer(transfer));
+                ) && let Err(error) = confirmation.submit(transfer, || watch_startup(hwnd)) {
+                    if unsafe { IsWindow(hwnd) != 0 } {
+                        window::error_for(hwnd, &error);
+                    } else {
+                        crate::error_report::log("startup.transfer", &error);
+                    }
                 }
             }) {
                 window::error_for(hwnd, crate::i18n::text("error-operation-title"));
             }
-        }
-        Action::ApplyStartupTransfer(transfer) => {
-            if let Err(error) = start_login_operation(context.startup, hwnd, crate::startup::Request::Transfer(transfer.clone())) {
-                window::error_for(hwnd, &error);
-            }
-            invalidate = true;
         }
         Action::CopyDiagnostics => {
             let snapshot = diagnostics::Snapshot::capture(&state.borrow());
@@ -532,7 +535,7 @@ pub(super) fn execute(context: Context<'_>, action: &Action, bounds: Option<Rect
         Action::Page(value) => {
             *context.selected_plugin = None;
             if *value == 13 {
-                if let Err(error) = start_login_operation(context.startup, hwnd, crate::startup::Request::Refresh) {
+                if let Err(error) = start_login_operation(context.startup, hwnd, crate::startup::Request::AUTO_REFRESH) {
                     window::error_for(hwnd, &error);
                 }
             }

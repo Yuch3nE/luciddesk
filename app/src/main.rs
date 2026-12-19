@@ -6,6 +6,7 @@ mod error_report;
 mod app_icon;
 mod clipboard;
 mod desktop_component;
+mod file_version;
 mod i18n;
 mod msix;
 mod pane;

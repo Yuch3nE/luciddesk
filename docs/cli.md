@@ -400,7 +400,11 @@ $retryArgs = [string[]]$result.data.recovery.retry_args
 
 `startup get --json` 异步查询 Windows/MSIX 的开机启动状态，等待 `busy:false` 并检查 `error`。结果按需缓存 5 秒。`status` 是稳定值：`off`、`enabled`、`disabled_by_windows`、`unknown`、`other_location`、`disabled_by_user`、`disabled_by_policy`、`enabled_by_policy`。同时返回 `registered`、`effective_enabled` 和 `editable`，不要把已注册误认为系统允许启动。
 
-查询也会返回 `warning`，用于提示自定义启动命令或 MSIX 与普通版之间的自启冲突。
+设置页与 CLI 共享忙碌状态和查询结果，缓存从后台查询完成时开始计时。设置页操作期间也会返回 `busy:true` 和 `editable:false`，此时可能没有 CLI 的 `operation_id`。请继续有界轮询 `startup get`，等操作结束后再使用返回值。
+
+后台任务意外中断后，旧的可编辑状态立即失效。写入中断时，原请求保留 `commit_status:unknown`，后台只重新查询系统状态，不会自动重复写入。复查结果通过 `startup get` 获取。
+
+查询也会返回 `warning`，用于提示自定义启动命令、跨版本冲突或 Windows 启用状态无法确认。普通版的路径已确认、启用状态未知时，返回 `registered:true`、`status:unknown` 和 `editable:false`。状态为 `disabled_by_windows` 时，`registered:true` 和 `effective_enabled:false` 表示启动项仍在，但 Windows 已禁用它。此时 `editable:true` 允许移除注册，重新启用需在 Windows 启动应用中操作。
 
 修改示例：`{"op":"startup.set","enabled":true,"expected_status":"off"}`。必须作为唯一操作预览和提交，并使用刚查询到的 `status`；只允许 off/enabled/disabled_by_windows，系统限制和其他安装位置不能通过此接口绕过。写入前再次核对 OS 状态并串行化 GUI/CLI 操作，同值跳过写入。不读写工作区配置。
 

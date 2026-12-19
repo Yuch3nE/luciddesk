@@ -159,6 +159,7 @@ struct PaneApp {
     folder_images: folder::ImageCache,
     tab_models: HashMap<PanelId, GroupModel>,
     settings: Option<crate::window_visibility::HiddenWindow>,
+    startup: crate::startup::Service,
     organizer: Option<windows_window::Window>,
     // Desktop membership is suspended while Explorer/its compatible Hook is unavailable.
     session: Option<hybrid::Session>,

@@ -237,7 +237,6 @@ enum Action {
     Startup(bool),
     StartupTransfer,
     RefreshStartup(bool),
-    ApplyStartupTransfer(crate::startup::Transfer),
     CliEnabled(bool),
     CopySkillPrompt,
     LogLevel(luciddesk_diagnostics::Level),

@@ -35,14 +35,22 @@ pub(super) fn general(s: &mut Scene, width: f32, settings: GeneralSettings<'_>) 
         form.toggle_enabled(
             crate::i18n::text("startup-title"),
             description.as_ref(),
-            status.registered(),
-            (settings.startup.editable() || can_transfer) && !settings.startup_busy,
+            status.effective_enabled(),
+            settings.startup.can_toggle() && !settings.startup_busy,
             if can_transfer {
                 Action::StartupTransfer
             } else {
-                Action::Startup(!status.registered())
+                Action::Startup(!status.effective_enabled())
             },
         );
+        if status == crate::startup::Status::DisabledByWindows && !settings.startup_busy {
+            form.button(
+                crate::i18n::text("startup-status"),
+                "",
+                crate::i18n::text("startup-remove-entry"),
+                Action::Startup(false),
+            );
+        }
         if status == crate::startup::Status::Unknown && !settings.startup_busy {
             form.button(
                 crate::i18n::text("startup-status"),
@@ -151,12 +159,15 @@ mod compatibility_tests {
             (Status::OtherLocation, true, true, false, false),
             (Status::Off, false, false, false, true),
             (Status::Enabled, false, false, true, true),
-            (Status::DisabledByWindows, false, false, true, true),
+            (Status::DisabledByWindows, false, false, false, false),
+            (Status::DisabledByWindows, true, false, false, false),
+            (Status::DisabledByUser, false, false, false, false),
+            (Status::DisabledByPolicy, false, false, false, false),
         ] {
             let mut body = Scene::empty(Backdrop::Mica, 212.0, 32.0);
             general(&mut body, 900.0, test_general(status.into(), busy));
             let mut startup_controls = body.controls.iter().filter(|control| {
-                matches!(control.action, Action::Startup(_) | Action::StartupTransfer)
+                control.is_toggle() && matches!(control.action, Action::Startup(_) | Action::StartupTransfer)
             });
             let toggle = startup_controls.next().unwrap();
             assert!(startup_controls.next().is_none());
@@ -164,6 +175,9 @@ mod compatibility_tests {
             assert_eq!(matches!(toggle.action, Action::StartupTransfer), transfers);
             assert_eq!(toggle.selected, selected);
             assert_eq!(toggle.enabled, enabled);
+            assert_eq!(body.controls.iter().any(|control| {
+                !control.is_toggle() && control.enabled && matches!(control.action, Action::Startup(false))
+            }), status == Status::DisabledByWindows && !busy);
             if !transfers {
                 assert!(matches!(toggle.action, Action::Startup(value) if value != selected));
             }
@@ -173,6 +187,37 @@ mod compatibility_tests {
                     .any(|(_, text, _)| text == crate::i18n::text("startup-transfer-toggle")),
                 transfers && !busy,
             );
+        }
+    }
+
+    #[test]
+    fn startup_row_changes_keep_focus_on_the_same_action_and_cancel_stale_clicks() {
+        use crate::startup::Status;
+        let build = |status: Status, busy| {
+            let mut body = Scene::empty(Backdrop::Mica, 212.0, 32.0);
+            general(&mut body, 900.0, test_general(status.into(), busy));
+            body
+        };
+        let enabled = build(Status::Enabled, false);
+        let disabled = build(Status::DisabledByWindows, false);
+        let unknown = build(Status::Unknown, false);
+        let pending = build(Status::DisabledByWindows, true);
+        let link = |scene: &Scene| scene.controls.iter().position(|c|
+            matches!(c.action, Action::ProjectLink("ms-settings:startupapps"))).unwrap();
+        let remove = disabled.controls.iter().position(|c|
+            !c.is_toggle() && matches!(c.action, Action::Startup(false))).unwrap();
+        assert_eq!(link(&enabled), remove);
+        assert_eq!(disabled.general_focus(&enabled, link(&enabled)), Some(link(&disabled)));
+        assert_eq!(pending.general_focus(&disabled, link(&disabled)), Some(link(&pending)));
+        assert_eq!(enabled.general_focus(&disabled, remove), None);
+        assert_eq!(unknown.general_focus(&disabled, remove), None);
+        assert!(!disabled.general_pointer_still_valid(&enabled, link(&enabled)));
+        assert!(!enabled.general_pointer_still_valid(&disabled, remove));
+        for (i, control) in enabled.controls.iter().enumerate() {
+            if control.enabled && !matches!(control.action, Action::Startup(_)) {
+                let moved = disabled.general_focus(&enabled, i).unwrap();
+                assert_eq!(enabled.general_focus(&disabled, moved), Some(i));
+            }
         }
     }
 
