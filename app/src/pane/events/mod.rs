@@ -336,7 +336,7 @@ pub(super) fn handle(
             if state.borrow().workspace.panel(target).is_some_and(Panel::is_monitor) {
                 settings::show_monitor(state)?;
             } else {
-                settings::show(state, target)?;
+                settings::show_panel(state, target)?;
             }
             Ok(false)
         }
