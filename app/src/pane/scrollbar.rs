@@ -41,6 +41,15 @@ impl Bar {
         Self::for_grid(model, model.grid(width, height), width, height)
     }
     pub fn for_grid(model: &GroupModel, grid: layout::Grid, width: f32, height: f32) -> Option<Self> {
+        Self::for_grid_at(model, grid, width, height, model.scroll as f32)
+    }
+    pub fn for_grid_at(
+        model: &GroupModel,
+        grid: layout::Grid,
+        width: f32,
+        height: f32,
+        scroll: f32,
+    ) -> Option<Self> {
         if model.collapsed || model.reveal < 1.0 { return None; }
         let max = grid.max_scroll(model.items.len());
         let top = grid.content_top + 4.0;
@@ -52,7 +61,8 @@ impl Bar {
         Some(Self {
             horizontal: false,
             left: width - 16.0, top, height, thumb_height, max, page,
-            thumb_top: top + (height - thumb_height) * model.scroll.min(max) as f32 / max as f32,
+            thumb_top: top + (height - thumb_height)
+                * scroll.clamp(0.0, max as f32) / max as f32,
         })
     }
     pub fn horizontal(model: &GroupModel, width: f32, height: f32) -> Option<Self> {

@@ -846,6 +846,10 @@ ui-edge-snapping = { "Edge snapping" }
 ui-snap-to-nearby-panels-and-screen-edges-when-moving = { "Snap to nearby panels and screen edges when moving." }
 
 # 标题分隔线
+ui-tab-style = { "Tab style" }
+ui-tab-style-description = { "Use the Fluent tab bar or button-style tabs." }
+ui-tab-style-tab = { "Tab" }
+ui-tab-style-button = { "Button" }
 ui-tab-alignment = { "Tab alignment" }
 ui-tab-alignment-description = { "Fill the header, or align tabs to the left using their title widths." }
 ui-tab-alignment-fill = { "Fill" }

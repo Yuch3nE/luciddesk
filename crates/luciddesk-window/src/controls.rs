@@ -188,6 +188,7 @@ pub trait Canvas {
     }
     fn text(&mut self, bounds: Bounds, label: &str, alignment: Alignment, tone: Tone);
     fn palette(&self) -> &Palette;
+    fn translucent_fills(&self) -> bool { false }
 
     fn stroke_between(
         &mut self,
@@ -879,34 +880,52 @@ impl Toggle {
             let mix_rgb = |a: [f32; 3], b: [f32; 3], t: f32| {
                 std::array::from_fn(|i| a[i] + (b[i] - a[i]) * t)
             };
-            let off_fill = mix_rgb(
-                Palette::unpack_rgb(palette.page_background),
-                Palette::unpack_rgb(palette.button_hover),
-                hover.max(press),
-            );
+            let on_t = (hover * (1.0 - 0.6 * press)).clamp(0.0, 1.0);
+            let h = hover.max(press);
             let on_fill = mix_rgb(
                 Palette::unpack_rgb(palette.accent),
                 Palette::unpack_rgb(palette.primary_hover),
-                (hover * (1.0 - 0.6 * press)).clamp(0.0, 1.0),
+                on_t,
             );
-            let fill = mix_rgb(off_fill, on_fill, progress);
-            canvas.fill_rgb(bounds, radius, fill)?;
-            if state.focused {
-                canvas.stroke(bounds, radius, style::FOCUS_STROKE, Tone::Accent);
+            if canvas.translucent_fills() {
+                let off = palette.neutral(if palette.dark { 0.06 + 0.02 * h } else { 0.035 + 0.02 * h });
+                let on = [on_fill[0], on_fill[1], on_fill[2], 1.0];
+                let fill: [f32; 4] = std::array::from_fn(|i| off[i] + (on[i] - off[i]) * progress);
+                canvas.fill_rgba(bounds, radius, fill);
+                if state.focused {
+                    canvas.stroke(bounds, radius, style::FOCUS_STROKE, Tone::Accent);
+                } else {
+                    let off_stroke = palette.neutral(if palette.dark { 0.55 } else { 0.45 });
+                    let border: [f32; 4] = std::array::from_fn(|i| {
+                        off_stroke[i] + (on[i] - off_stroke[i]) * progress
+                    });
+                    canvas.stroke_rgba(bounds, radius, thickness, border);
+                }
             } else {
-                let off_border = mix_rgb(
-                    Palette::unpack_rgb(palette.toggle_off_border),
-                    Palette::unpack_rgb(palette.toggle_off_border_hover),
-                    hover.max(press),
+                let off_fill = mix_rgb(
+                    Palette::unpack_rgb(palette.page_background),
+                    Palette::unpack_rgb(palette.button_hover),
+                    h,
                 );
-                let border = mix_rgb(off_border, on_fill, progress);
-                if canvas.stroke_rgb(bounds, radius, thickness, border).is_err() {
-                    canvas.stroke(
-                        bounds,
-                        radius,
-                        thickness,
-                        if self.selected { Tone::Accent } else { tone },
+                let fill = mix_rgb(off_fill, on_fill, progress);
+                canvas.fill_rgb(bounds, radius, fill)?;
+                if state.focused {
+                    canvas.stroke(bounds, radius, style::FOCUS_STROKE, Tone::Accent);
+                } else {
+                    let off_border = mix_rgb(
+                        Palette::unpack_rgb(palette.toggle_off_border),
+                        Palette::unpack_rgb(palette.toggle_off_border_hover),
+                        h,
                     );
+                    let border = mix_rgb(off_border, on_fill, progress);
+                    if canvas.stroke_rgb(bounds, radius, thickness, border).is_err() {
+                        canvas.stroke(
+                            bounds,
+                            radius,
+                            thickness,
+                            if self.selected { Tone::Accent } else { tone },
+                        );
+                    }
                 }
             }
             let thumb_off = Palette::unpack_rgb(palette.toggle_off_thumb);
@@ -1028,8 +1047,12 @@ impl SegmentedTrack {
     }
 
     pub fn paint_pill(canvas: &mut impl Canvas, bounds: Bounds, hover: f32, press: f32) {
-        let fill = Palette::unpack_rgb(canvas.palette().segment_active);
-        let _ = canvas.fill_rgb(bounds, style::RADIUS, fill);
+        if canvas.translucent_fills() {
+            canvas.fill(bounds, style::RADIUS, Tone::Surface);
+        } else {
+            let fill = Palette::unpack_rgb(canvas.palette().segment_active);
+            let _ = canvas.fill_rgb(bounds, style::RADIUS, fill);
+        }
         canvas.elevation_border(
             bounds,
             style::RADIUS,

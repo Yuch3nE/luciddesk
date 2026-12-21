@@ -3566,6 +3566,21 @@ fn classification_settings_page_displays_rule_summary_and_toggles_auto_organize(
 }
 
 #[test]
+fn tab_style_dropdown_exposes_tab_and_button() {
+    let body = scene(800.0, 600.0, 1, false, (PanelTheme::Light, Backdrop::Mica), Default::default());
+    let options = body.controls.iter().find_map(|control| {
+        let Action::Dropdown(options) = &control.action else { return None; };
+        options.iter().any(|(_, action, _)| matches!(action, Action::Change(Event::SetTabStyle(_))))
+            .then_some(options)
+    }).expect("tab style dropdown");
+    assert_eq!(options.len(), 2);
+    for (index, (_, action, selected)) in options.iter().enumerate() {
+        let Action::Change(Event::SetTabStyle(style)) = action else { panic!("style action"); };
+        assert_eq!(*style, if index == 0 { interface_flags::TabStyle::Tab } else { interface_flags::TabStyle::Button });
+        assert_eq!(*selected, *style == interface_flags::tab_style());
+    }
+}
+#[test]
 fn tab_alignment_dropdown_exposes_both_modes_and_current_selection() {
     let body = scene(800.0, 600.0, 1, false, (PanelTheme::Light, Backdrop::Mica), Default::default());
     let options = body.controls.iter().find_map(|control| {

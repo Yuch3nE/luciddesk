@@ -10,7 +10,35 @@ pub(super) static COMPACT_MENU: Flag = Flag::new("pane_compact_menu", true);
 // Defaults for newly created panels; rendering reads each panel's IconDisplay.
 pub(super) static ICON_ONLY: Flag = Flag::new("pane_icon_only", false);
 pub(super) static TAB_LEFT_ALIGNED: Flag = Flag::new("pane_tab_left_aligned", false);
+static TAB_STYLE: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
 pub(super) static HEADER_DIVIDER: Flag = Flag::new("pane_header_divider", true);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub(super) enum TabStyle { Tab, Button }
+impl TabStyle {
+    pub fn name(self) -> &'static str {
+        match self { Self::Tab => "tab", Self::Button => "button" }
+    }
+    pub fn parse(value: &str) -> Option<Self> {
+        match value { "tab" => Some(Self::Tab), "button" => Some(Self::Button), _ => None }
+    }
+}
+pub(super) fn tab_style() -> TabStyle {
+    if TAB_STYLE.load(Ordering::Relaxed) == 1 { TabStyle::Button } else { TabStyle::Tab }
+}
+pub(super) fn read_tab_style(store: &WorkspaceStore) -> Result<TabStyle, String> {
+    Ok(store.preference("pane_tab_style").map_err(|e| e.to_string())?
+        .as_deref().and_then(TabStyle::parse).unwrap_or(TabStyle::Tab))
+}
+fn load_tab_style(store: &WorkspaceStore) -> Result<(), String> {
+    TAB_STYLE.store(read_tab_style(store)? as u8, Ordering::Relaxed);
+    Ok(())
+}
+pub(super) fn save_tab_style(store: &WorkspaceStore, value: TabStyle) -> Result<(), String> {
+    store.save_preference("pane_tab_style", value.name()).map_err(|e| e.to_string())?;
+    TAB_STYLE.store(value as u8, Ordering::Relaxed);
+    Ok(())
+}
 
 pub(super) static PANEL_SHADOW: Flag = Flag::new("pane_shadow", false);
 
@@ -21,6 +49,7 @@ pub(super) fn title_bold(folder: bool) -> &'static Flag {
 pub(super) fn load(store: &WorkspaceStore) -> Result<(), String> {
     HEADER_DIVIDER.load(store)?;
     TAB_LEFT_ALIGNED.load(store)?;
+    load_tab_style(store)?;
     PANE_TITLE_BOLD.load(store)?;
     FOLDER_TITLE_BOLD.load(store)?;
     ICON_ONLY.load(store)?;
@@ -94,6 +123,7 @@ pub(super) struct DisplayPreferences {
     compact_menu: bool,
     header_divider: bool,
     tab_left_aligned: bool,
+    tab_style: TabStyle,
     panel_shadow: bool,
     icon_only: bool,
     icon_size: IconSize,
@@ -108,6 +138,7 @@ pub(super) fn display_preferences() -> DisplayPreferences {
         compact_menu: COMPACT_MENU.get(),
         header_divider: HEADER_DIVIDER.get(),
         tab_left_aligned: TAB_LEFT_ALIGNED.get(),
+        tab_style: tab_style(),
         panel_shadow: PANEL_SHADOW.get(),
         icon_only: ICON_ONLY.get(),
         icon_size: icon_size(),
@@ -762,5 +793,36 @@ mod tab_alignment_tests {
         events::handle(&state, PanelId::new(1), Event::ResetPaneOptions).unwrap();
         assert!(!TAB_LEFT_ALIGNED.get());
         assert_eq!(tabs::strip(&model, 600.0), filled_geometry);
+    }
+
+    #[test]
+    fn tab_style_persists_switches_rendering_and_resets() {
+        let _sta = crate::pane::test_support::apartment();
+        struct Restore(u8);
+        impl Drop for Restore {
+            fn drop(&mut self) { TAB_STYLE.store(self.0, Ordering::Relaxed); }
+        }
+        let _restore = Restore(TAB_STYLE.load(Ordering::Relaxed));
+        let state = Rc::new(RefCell::new(test_state()));
+        TAB_STYLE.store(0, Ordering::Relaxed);
+        let mut model = create_model(&state.borrow(), PanelId::new(1)).unwrap();
+        model.tabs = vec![(PanelId::new(1), "工作".into()), (PanelId::new(2), "Notes".into())];
+        model.active_tab = PanelId::new(1);
+        model.select_item(0, false, false);
+        let mut renderer = crate::pane::render::Renderer::new().unwrap();
+        let tab = renderer.pixels(600, 240, 1.0, &model).unwrap();
+        events::handle(&state, PanelId::new(1), Event::SetTabStyle(TabStyle::Button)).unwrap();
+        assert_eq!(tab_style(), TabStyle::Button);
+        assert_eq!(state.borrow().store.preference("pane_tab_style").unwrap().as_deref(), Some("button"));
+        let button = renderer.pixels(600, 240, 1.0, &model).unwrap();
+        assert_ne!(tab, button);
+        if let Some(directory) = std::env::var_os("LUCIDDESK_TAB_SNAPSHOT_DIR") {
+            let directory = std::path::PathBuf::from(directory);
+            std::fs::create_dir_all(&directory).unwrap();
+            std::fs::write(directory.join("tabs-button.bgra"), &button).unwrap();
+        }
+        events::handle(&state, PanelId::new(1), Event::ResetPaneOptions).unwrap();
+        assert_eq!(tab_style(), TabStyle::Tab);
+        assert_eq!(renderer.pixels(600, 240, 1.0, &model).unwrap(), tab);
     }
 }

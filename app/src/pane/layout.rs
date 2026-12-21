@@ -144,6 +144,9 @@ impl Grid {
                 .max(1.0) as usize,
         }
     }
+    pub fn origin_at(self, scroll: usize, count: usize) -> f32 {
+        self.row_origin(scroll, count)
+    }
     fn row_origin(self, scroll: usize, count: usize) -> f32 {
         // At the end, expose part of the preceding row instead of leaving
         // the unused fraction of the viewport below the last item.

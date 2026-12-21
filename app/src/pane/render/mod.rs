@@ -4,7 +4,7 @@
     clippy::cast_possible_truncation,
     clippy::cast_sign_loss
 )]
-use windows::canvas::{ColorF, Ellipse, Rect, RoundedRect, Vector2};
+use windows::canvas::{ColorF, Rect, RoundedRect, Vector2};
 
 use super::native_graphics::canvas_result;
 use super::{GroupModel, assets, canvas, layout::HEADER};
@@ -18,6 +18,7 @@ use windows::Win32::Graphics::Direct2D::ID2D1DeviceContext;
 use windows::core::Result;
 use windows_sys::Win32::Foundation::RECT;
 mod redraw;
+mod tabview;
 pub(super) use redraw::Redraw;
 type ImageBitmap = (Weak<assets::Pixels>, windows::canvas::Bitmap, (u32, u32));
 const IMAGE_UPLOADS_PER_FRAME: usize = 8;
@@ -50,31 +51,49 @@ fn draw_placeholder(
     folder: bool,
     fill: &windows::canvas::Brush,
     edge: &windows::canvas::Brush,
+    scale: f32,
 ) {
     let size = slot.right - slot.left;
     let x = slot.left;
     let y = slot.top;
-    let stroke = (size * 0.035).clamp(1.0, 1.6);
+    let stroke = 1.0 / scale;
+    let half = stroke * 0.5;
+    let snap = |v: f32| (v * scale).round() / scale;
+    let snap_line = |v: f32| (v * scale).round() / scale;
     let shape = |left: f32, top: f32, width: f32, height: f32| RoundedRect {
         rect: Rect::from_xywh(x + left * size, y + top * size, width * size, height * size),
         radius_x: size * 0.06,
         radius_y: size * 0.06,
     };
+    let outline = |source: &RoundedRect| {
+        let rect = source.rect;
+        RoundedRect {
+            rect: Rect::from_xywh(
+                snap(rect.left) + half,
+                snap(rect.top) + half,
+                (snap(rect.right) - snap(rect.left) - stroke).max(0.0),
+                (snap(rect.bottom) - snap(rect.top) - stroke).max(0.0),
+            ),
+            radius_x: (source.radius_x - half).max(0.0),
+            radius_y: (source.radius_y - half).max(0.0),
+        }
+    };
     if folder {
         let tab = shape(0.10, 0.22, 0.38, 0.22);
         target.fill_rounded_rect(&tab, fill);
-        target.draw_rounded_rect(&tab, edge, stroke);
+        target.draw_rounded_rect(&outline(&tab), edge, stroke);
         let body = shape(0.10, 0.34, 0.80, 0.48);
         target.fill_rounded_rect(&body, fill);
-        target.draw_rounded_rect(&body, edge, stroke);
+        target.draw_rounded_rect(&outline(&body), edge, stroke);
     } else {
         let body = shape(0.22, 0.10, 0.56, 0.80);
         target.fill_rounded_rect(&body, fill);
-        target.draw_rounded_rect(&body, edge, stroke);
+        target.draw_rounded_rect(&outline(&body), edge, stroke);
         for (top, width) in [(0.55, 0.32), (0.69, 0.22)] {
+            let line_y = snap_line(y + size * top) + half;
             target.draw_line(
-                Vector2::new(x + size * 0.34, y + size * top),
-                Vector2::new(x + size * (0.34 + width), y + size * top),
+                Vector2::new(snap_line(x + size * 0.34), line_y),
+                Vector2::new(snap_line(x + size * (0.34 + width)), line_y),
                 edge,
                 stroke,
             );
@@ -90,6 +109,28 @@ struct TitleLayout {
     scale: f32,
     layout: windows::canvas::TextLayout,
     prepared: Option<(canvas::ColorLayout, f32)>,
+}
+
+fn scroll_context(model: &GroupModel, width: u32, height: u32, scale: f32) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut hash = std::collections::hash_map::DefaultHasher::new();
+    (
+        width,
+        height,
+        scale.to_bits(),
+        model.active_tab,
+        model.folder.is_some(),
+        model.is_list(),
+        model.fixed_grid,
+        model.free_layout,
+        model.items.as_ptr() as usize,
+        model.items.len(),
+        model.items_revision,
+        model.icon_size.to_bits(),
+    )
+        .hash(&mut hash);
+    model.options.grid_scale.to_bits().hash(&mut hash);
+    hash.finish()
 }
 
 pub struct Renderer {
@@ -127,6 +168,9 @@ pub struct Renderer {
     buttons: Highlights<usize>,
     columns: Highlights<usize>,
     tabs: Highlights<luciddesk_core::PanelId>,
+    tab_slide: tabview::IndicatorSlide,
+    tab_page: tabview::PageEnter,
+    scroll_motion: tabview::ScrollMotion,
     items: Highlights<luciddesk_core::ShellIdentity>,
 }
 
@@ -381,6 +425,9 @@ impl Renderer {
             buttons: Highlights::default(),
             columns: Highlights::default(),
             tabs: Highlights::default(),
+            tab_slide: tabview::IndicatorSlide::default(),
+            tab_page: tabview::PageEnter::default(),
+            scroll_motion: tabview::ScrollMotion::default(),
             items: Highlights::default(),
             monitor: None,
             family: family.clone(),
@@ -399,7 +446,7 @@ impl Renderer {
             column_label_widths,
             sort_icons: glyph_format(10.0)?,
             menu_shortcut,
-            icons: glyph_format(12.0)?,
+            icons: glyph_format(14.0)?,
             folder_title_emoji: std::cell::OnceCell::new(),
             empty_icon: glyph_format(18.0)?,
             target: None,
@@ -446,8 +493,9 @@ impl Renderer {
         model: &GroupModel,
     ) -> Result<Vec<u8>> {
         self.prepare(width, height, scale)?;
-        let (grid, _) = self.sync_viewport(width, height, scale, model);
-        self.draw(width, height, scale, model, grid, false, false, usize::MAX, None)?;
+        let scroll = model.scroll as f32;
+        let (grid, _, _) = self.sync_viewport(width, height, scale, model, scroll);
+        self.draw(width, height, scale, model, grid, false, false, usize::MAX, None, 0.0, scroll, false)?;
         self.target.as_ref().unwrap().2.as_ref().unwrap().pixels()
     }
 
@@ -501,15 +549,54 @@ impl Renderer {
             self.viewport = None;
         }
         self.target = Some((width, height, None, target.clone()));
-        let (grid, unchanged) = self.sync_viewport(width, height, scale, model);
-        let dirty = dirty.filter(|r| unchanged && model.monitor.is_none() && !model.collapsed
+        let context = scroll_context(model, width, height, scale);
+        let animate_scroll = animate && !model.scrollbar.dragging;
+        let (scroll_visual, scroll_playing) = self.scroll_motion.sample(
+            model.scroll as f32,
+            std::time::Instant::now(),
+            animate_scroll,
+            context,
+        );
+        let (grid, unchanged, content_dy) =
+            self.sync_viewport(width, height, scale, model, scroll_visual);
+        let dirty = dirty.filter(|r| unchanged && !scroll_playing && content_dy.abs() < 0.01
+            && model.monitor.is_none() && !model.collapsed
             && self.marquee.is_none() && model.merge_preview.is_empty()
             && r.top >= (model.content_header() * scale).ceil() as i32);
-        let next = self.draw(width, height, scale, model, grid, animate, composition_clip, upload_budget, dirty)?;
+        let next = self.draw(
+            width, height, scale, model, grid, animate, composition_clip,
+            upload_budget, dirty, content_dy, scroll_visual, scroll_playing,
+        )?;
         Ok((next, dirty))
     }
 
-    fn sync_viewport(&mut self, width: u32, height: u32, scale: f32, model: &GroupModel) -> (super::layout::Grid, bool) {
+    fn content_shift(&self, grid: super::layout::Grid, model: &GroupModel, scroll_visual: f32) -> f32 {
+        let target = model.scroll as f32;
+        let step = if model.free_layout && !model.is_list() { 1.0 } else { grid.cell_height };
+        let mut dy = (target - scroll_visual) * step;
+        if model.is_list() && !model.items.is_empty() {
+            let count = model.items.len();
+            let max = grid.max_scroll(count);
+            let target_origin = grid.origin_at(model.scroll.min(max), count);
+            let vis = scroll_visual.clamp(0.0, max as f32);
+            let lo = (vis.floor() as usize).min(max);
+            let hi = (vis.ceil() as usize).min(max);
+            let frac = vis - lo as f32;
+            let visual_origin = grid.origin_at(lo, count)
+                + (grid.origin_at(hi, count) - grid.origin_at(lo, count)) * frac;
+            dy += visual_origin - target_origin;
+        }
+        dy
+    }
+
+    fn sync_viewport(
+        &mut self,
+        width: u32,
+        height: u32,
+        scale: f32,
+        model: &GroupModel,
+        scroll_visual: f32,
+    ) -> (super::layout::Grid, bool, f32) {
         let list = model.is_list();
         let key = ViewportKey {
             width,
@@ -530,36 +617,44 @@ impl Renderer {
             font: (super::fonts::revision(), assets::font_revision(), crate::i18n::default_font()),
         };
         if let Some((previous, grid)) = &self.viewport && *previous == key {
-            return (*grid, true);
+            let dy = self.content_shift(*grid, model, scroll_visual);
+            return (*grid, true, dy);
         }
         let width_dip = width as f32 / scale;
         let height_dip = height as f32 / scale;
         let grid = model.grid(width_dip, height_dip);
+        let content_dy = self.content_shift(grid, model, scroll_visual);
         self.viewport = Some((key, grid));
         self.visible_items.clear();
         self.live_images.clear();
         self.buffered_images.clear();
         if height_dip <= HEADER + 1.0 {
             self.images.clear();
-            return (grid, false);
+            return (grid, false, content_dy);
         }
         // Retain already-uploaded textures one cell beyond the viewport. Do not
         // pre-upload hidden icons; cap the spare cache even for overlapping items
         // in free layouts, while never evicting a currently visible texture.
         const MAX_BUFFERED_IMAGES: usize = 64;
         let visible_top = if list { grid.content_top } else { HEADER };
-        for index in model.visible_indices(grid, visible_top, height_dip) {
+        let ext_top = visible_top - content_dy.max(0.0);
+        let ext_bottom = height_dip - content_dy.min(0.0);
+        for index in model.visible_indices(grid, ext_top, ext_bottom) {
             let (x, y) = model.cell(grid, index);
-            if y + grid.cell_height > visible_top && y < height_dip
+            if y + grid.cell_height > ext_top && y < ext_bottom
                 && x + grid.cell_width > 6.0 && x < width_dip - 6.0
             {
                 self.visible_items.push((index, x, y));
             }
         }
-        for index in model.visible_indices(grid, HEADER - grid.cell_height, height_dip + grid.cell_height) {
+        let live_top = visible_top - content_dy;
+        let live_bottom = height_dip - content_dy;
+        let scan_top = live_top.min(visible_top) - grid.cell_height;
+        let scan_bottom = live_bottom.max(height_dip) + grid.cell_height;
+        for index in model.visible_indices(grid, scan_top, scan_bottom) {
             let (x, y) = model.cell(grid, index);
-            if y + grid.cell_height * 2.0 <= HEADER
-                || y >= height_dip + grid.cell_height
+            if y + grid.cell_height * 2.0 <= scan_top
+                || y >= scan_bottom
                 || x + grid.cell_width <= 6.0 - grid.cell_width
                 || x >= width_dip - 6.0 + grid.cell_width
             {
@@ -568,7 +663,7 @@ impl Renderer {
             let Some(image) = &model.items[index].image else { continue };
             let key = Arc::as_ptr(image) as usize;
             if x + grid.cell_width > 6.0 && x < width_dip - 6.0
-                && y + grid.cell_height > HEADER && y < height_dip
+                && y + grid.cell_height > live_top && y < live_bottom
             {
                 self.live_images.insert(key);
             } else if self.images.contains_key(&key) {
@@ -581,7 +676,7 @@ impl Renderer {
             if self.live_images.insert(key) { retained += 1; }
         }
         self.images.retain(|key, _| self.live_images.contains(key));
-        (grid, false)
+        (grid, false, content_dy)
     }
 
     fn layout_title(
@@ -647,6 +742,9 @@ impl Renderer {
         composition_clip: bool,
         mut upload_budget: usize,
         dirty: Option<RECT>,
+        content_dy: f32,
+        scroll_visual: f32,
+        scroll_playing: bool,
     ) -> Result<Redraw> {
         if model.monitor.is_some() && self.monitor.is_none() {
             self.monitor = Some(super::monitor::Drawing::new()?);
@@ -673,7 +771,8 @@ impl Renderer {
         }
 
         let now = std::time::Instant::now();
-        let mut playing = false;
+        let (tab_enter, tab_playing) = self.tab_page.sample(now, animate, model.active_tab, &model.tabs);
+        let mut playing = tab_playing || scroll_playing;
         let mut next = Redraw::Idle;
         let clip = dirty.map(|r| Rect {
             left: r.left as f32 / scale, top: r.top as f32 / scale,
@@ -888,7 +987,6 @@ impl Renderer {
                     } {
                         let top = super::layout::HEADER_INSET;
                         let button_height = HEADER - top * 2.0;
-                        let center_y = HEADER / 2.0;
                         if !model.show_header_actions() && button < 2 {
                             continue;
                         }
@@ -902,147 +1000,261 @@ impl Renderer {
                             ink,
                             ink,
                             if !enabled {
-                                0.3
+                                0.36
                             } else {
-                                (0.85 + 0.15 * feedback.hover - 0.22 * feedback.selected).clamp(0.45, 1.0)
+                                1.0 - 0.18 * feedback.selected
                             },
                         )))?;
-                        let pill_alpha = 0.07 * feedback.hover + 0.06 * feedback.selected;
+                        let (hover_fill, pressed_fill) = if contrast.light_text {
+                            (0.059, 0.039)
+                        } else {
+                            (0.035, 0.024)
+                        };
+                        let pill_alpha = hover_fill * feedback.hover * (1.0 - feedback.selected)
+                            + pressed_fill * feedback.selected;
                         if pill_alpha > 0.0 {
                             let fill = canvas_result(
                                 target.cached_solid_brush(ColorF::new(ink, ink, ink, pill_alpha)),
                             )?;
                             target.fill_rounded_rect(
                                 &RoundedRect {
-                                    rect: Rect::from_xywh(x + 1.0, top, 26.0, button_height),
-                                    radius_x: 5.0,
-                                    radius_y: 5.0,
+                                    rect: Rect::from_xywh(
+                                        x,
+                                        top,
+                                        super::layout::HEADER_BUTTON_SIZE,
+                                        button_height,
+                                    ),
+                                    radius_x: 4.0,
+                                    radius_y: 4.0,
                                 },
                                 &*fill,
                             );
                         }
-                        let center = x + super::layout::HEADER_BUTTON_SIZE * 0.5;
                         let press_y = 0.5 * feedback.selected;
-                        if button >= 2 {
-                            target.clipped_icon(
-                                if button == 2 { "\u{e72b}" } else { "\u{e80f}" },
-                                &self.icons,
-                                &Rect::from_xywh(
-                                    x,
-                                    top + press_y,
-                                    super::layout::HEADER_BUTTON_SIZE,
-                                    button_height,
-                                ),
-                                &*glyph,
-                            );
-                        } else if button == 0 {
-                            let amount = model.reveal.clamp(0.0, 1.0);
-                            let points = [
-                                (center - 2.0 - 2.0 * amount, 15.0 + 2.0 * amount),
-                                (center + 2.0 - 2.0 * amount, 19.0 + 2.0 * amount),
-                                (center - 2.0 + 6.0 * amount, 23.0 - 6.0 * amount),
-                            ];
-                            for pair in points.windows(2) {
-                                target.draw_line(
-                                    Vector2 {
-                                        x: center + (pair[0].0 - center) * 1.25,
-                                        y: center_y + press_y + (pair[0].1 - 19.0) * 1.25,
-                                    },
-                                    Vector2 {
-                                        x: center + (pair[1].0 - center) * 1.25,
-                                        y: center_y + press_y + (pair[1].1 - 19.0) * 1.25,
-                                    },
-                                    &*glyph,
-                                    1.5,
-                                );
-                            }
-                        } else {
-                            for offset in [-4.5, 0.0, 4.5] {
-                                target.fill_ellipse(
-                                    &Ellipse {
-                                        center: Vector2 {
-                                            x: center + offset,
-                                            y: center_y + press_y,
-                                        },
-                                        radius_x: 1.1,
-                                        radius_y: 1.1,
-                                    },
-                                    &*glyph,
-                                );
-                            }
-                        }
+                        let glyph_char = match button {
+                            0 if model.reveal < 0.5 => "\u{e76c}",
+                            0 => "\u{e70d}",
+                            1 => "\u{e712}",
+                            2 => "\u{e72b}",
+                            _ => "\u{e80f}",
+                        };
+                        target.clipped_icon(
+                            glyph_char,
+                            &self.icons,
+                            &Rect::from_xywh(
+                                x,
+                                top + press_y,
+                                super::layout::HEADER_BUTTON_SIZE,
+                                button_height,
+                            ),
+                            &*glyph,
+                        );
                     }
                 }
-                let chrome = super::theme::material_chrome(model.backdrop, model.dark);
+let tab_style = super::interface_flags::tab_style();
+                let palette = tabview::TabListChrome::new(&contrast);
                 let visible_tabs = if clip.is_none() && model.merge_preview.is_empty() {
                     super::tabs::strip(model, w)
                 } else {
                     Vec::new()
                 };
+                let preview = super::tabs::merge_strip(model, w);
                 let editing_tab = model
                     .title_editing
                     .map(|editing| (editing.target.unwrap_or(model.active_tab), editing.invalid));
-                for &(id, bounds) in &visible_tabs {
-                    if let Some((target_id, invalid)) = editing_tab
-                        && id == target_id
-                    {
-                        paint_input_chrome(
-                            &target,
-                            bounds,
-                            5.0,
-                            scale,
-                            contrast.light_text,
-                            invalid,
-                        )?;
-                        continue;
-                    }
-                    let rect = Rect::from_xywh(bounds.x, bounds.y, bounds.width, bounds.height);
-                    let active = id == model.active_tab;
-                    let feedback = self.tabs.sample(&id, model.hovered_tab == Some(id), false, active, now, animate);
-                    playing |= feedback.playing;
-                    let radius = 5.0_f32.min(bounds.width * 0.5);
-                    let shape = RoundedRect { rect, radius_x: radius, radius_y: radius };
-                    let hover = feedback.hover * (1.0 - feedback.selected);
-                    if hover > 0.0 || feedback.selected > 0.0 {
-                        let blend = |active: f32, hovered: f32| {
-                            let strength = feedback.selected + hover;
-                            (active * feedback.selected + hovered * hover) / strength
-                        };
-                        let fill = canvas_result(target.cached_solid_brush(ColorF::new(
-                            blend(chrome.tab_active.r, chrome.tab_hover.r),
-                            blend(chrome.tab_active.g, chrome.tab_hover.g),
-                            blend(chrome.tab_active.b, chrome.tab_hover.b),
-                            chrome.tab_active.a * feedback.selected + chrome.tab_hover.a * hover,
-                        )))?;
-                        target.fill_rounded_rect(&shape, &*fill);
-                    }
-                    let text = model
-                        .tabs
+                let indicator_target = if tab_style == super::interface_flags::TabStyle::Tab {
+                    visible_tabs
                         .iter()
-                        .find(|(tab, _)| *tab == id)
-                        .map_or("", |(_, title)| title.as_str());
-                    let padding = 8.0_f32.min(bounds.width * 0.15);
-                    let tab_brush = if active {
-                        None
-                    } else {
-                        Some(canvas_result(target.cached_solid_brush(ColorF::new(
-                            ink,
-                            ink,
-                            ink,
-                            0.62 + 0.23 * feedback.hover,
-                        )))?)
-                    };
-                    target.clipped_color_text(
-                        text,
-                        if active { &self.tab_title_active } else { &self.tab_title },
-                        &Rect::from_xywh(
-                            rect.left + padding,
-                            rect.top,
-                            bounds.width - padding * 2.0,
-                            bounds.height,
-                        ),
-                        tab_brush.as_deref().unwrap_or(white),
-                    )?;
+                        .find(|(id, _)| *id == model.active_tab)
+                        .map(|(_, bounds)| tabview::indicator_span(*bounds))
+                        .or_else(|| {
+                            preview
+                                .iter()
+                                .find(|(_, _, active, _)| *active)
+                                .map(|(_, _, _, bounds)| tabview::indicator_span(*bounds))
+                        })
+                } else {
+                    None
+                };
+                let (indicator, sliding) = self.tab_slide.sample(indicator_target, now, animate);
+                playing |= sliding;
+                if tab_style == super::interface_flags::TabStyle::Button {
+                    let chrome = super::theme::material_chrome(model.backdrop, model.dark);
+                    for &(id, bounds) in &visible_tabs {
+                        if editing_tab.is_some_and(|(target_id, _)| id == target_id) { continue; }
+                        let rect = Rect::from_xywh(bounds.x, bounds.y, bounds.width, bounds.height);
+                        let active = id == model.active_tab;
+                        let feedback = self.tabs.sample(&id, model.hovered_tab == Some(id), false, active, now, animate);
+                        playing |= feedback.playing;
+                        let radius = 5.0_f32.min(bounds.width * 0.5);
+                        let shape = RoundedRect { rect, radius_x: radius, radius_y: radius };
+                        let hover = feedback.hover * (1.0 - feedback.selected);
+                        if hover > 0.0 || feedback.selected > 0.0 {
+                            let blend = |active: f32, hovered: f32| {
+                                let strength = feedback.selected + hover;
+                                (active * feedback.selected + hovered * hover) / strength
+                            };
+                            let fill = canvas_result(target.cached_solid_brush(ColorF::new(
+                                blend(chrome.tab_active.r, chrome.tab_hover.r),
+                                blend(chrome.tab_active.g, chrome.tab_hover.g),
+                                blend(chrome.tab_active.b, chrome.tab_hover.b),
+                                chrome.tab_active.a * feedback.selected + chrome.tab_hover.a * hover,
+                            )))?;
+                            target.fill_rounded_rect(&shape, &*fill);
+                        }
+                        let text = model
+                            .tabs
+                            .iter()
+                            .find(|(tab, _)| *tab == id)
+                            .map_or("", |(_, title)| title.as_str());
+                        let padding = 8.0_f32.min(bounds.width * 0.15);
+                        let tab_brush = if active {
+                            None
+                        } else {
+                            Some(canvas_result(target.cached_solid_brush(ColorF::new(
+                                ink,
+                                ink,
+                                ink,
+                                0.62 + 0.23 * feedback.hover,
+                            )))?)
+                        };
+                        target.clipped_color_text(
+                            text,
+                            if active { &self.tab_title_active } else { &self.tab_title },
+                            &Rect::from_xywh(
+                                rect.left + padding,
+                                rect.top,
+                                bounds.width - padding * 2.0,
+                                bounds.height,
+                            ),
+                            tab_brush.as_deref().unwrap_or(white),
+                        )?;
+                    }
+                    for &(id, bounds) in &visible_tabs {
+                        if let Some((target_id, invalid)) = editing_tab
+                            && id == target_id
+                        {
+                            paint_input_chrome(&target, bounds, 5.0, scale, contrast.light_text, invalid)?;
+                        }
+                    }
+                    for (text, incoming, active, bounds) in &preview {
+                        let stroke = 1.0 / scale;
+                        let inset = stroke * 0.5;
+                        let snap = |v: f32| (v * scale).round() / scale;
+                        let left = snap(bounds.x);
+                        let top = snap(bounds.y);
+                        let right = snap(bounds.x + bounds.width);
+                        let bottom = snap(bounds.y + bounds.height);
+                        let rect = Rect::from_xywh(
+                            left + inset,
+                            top + inset,
+                            ((right - left) - stroke).max(1.0),
+                            ((bottom - top) - stroke).max(1.0),
+                        );
+                        let radius = 5.0_f32.min(rect.height() * 0.5);
+                        let shape = RoundedRect { rect, radius_x: radius, radius_y: radius };
+                        let fill = canvas_result(target.cached_solid_brush(if *incoming {
+                            chrome.tab_incoming
+                        } else if *active {
+                            chrome.tab_active
+                        } else {
+                            chrome.tab_inactive
+                        }))?;
+                        target.fill_rounded_rect(&shape, &*fill);
+                        if *incoming {
+                            let edge = canvas_result(target.cached_solid_brush(
+                                ColorF::new(ink, ink, ink, 0.22)))?;
+                            target.draw_rounded_rect(&shape, &*edge, stroke);
+                        }
+                        target.clipped_color_text(
+                            text,
+                            &self.tab_title,
+                            &Rect::from_xywh(
+                                bounds.x + 12.0,
+                                bounds.y,
+                                (bounds.width - 24.0).max(1.0),
+                                bounds.height,
+                            ),
+                            if *active || *incoming { white } else { dim },
+                        )?;
+                    }
+                } else if !visible_tabs.is_empty() {
+                    let mut active_hover = 0.0_f32;
+                    for &(id, bounds) in &visible_tabs {
+                        let active = id == model.active_tab;
+                        let feedback = self.tabs.sample(&id, model.hovered_tab == Some(id), false, active, now, animate);
+                        playing |= feedback.playing;
+                        if active { active_hover = feedback.hover; }
+                        if editing_tab.is_some_and(|(target_id, _)| id == target_id) { continue; }
+                        let text = model
+                            .tabs
+                            .iter()
+                            .find(|(tab, _)| *tab == id)
+                            .map_or("", |(_, title)| title.as_str());
+                        let padding = 6.0_f32.min(bounds.width * 0.2);
+                        let caption = canvas_result(
+                            target.cached_solid_brush(palette.text(feedback.selected.max(feedback.hover))),
+                        )?;
+                        target.clipped_color_text(
+                            text,
+                            if active { &self.tab_title_active } else { &self.tab_title },
+                            &Rect::from_xywh(
+                                bounds.x + padding,
+                                bounds.y,
+                                (bounds.width - padding * 2.0).max(1.0),
+                                bounds.height,
+                            ),
+                            &*caption,
+                        )?;
+                    }
+                    if let Some((left, right)) = indicator {
+                        let row = visible_tabs
+                            .iter()
+                            .find(|(id, _)| *id == model.active_tab)
+                            .map(|(_, bounds)| bounds.y + bounds.height)
+                            .unwrap_or_default();
+                        tabview::paint_indicator(&target, left, row, right, 1.0, palette.indicator(active_hover))?;
+                    }
+                    for &(id, bounds) in &visible_tabs {
+                        if let Some((target_id, invalid)) = editing_tab
+                            && id == target_id
+                        {
+                            paint_input_chrome(&target, bounds, 4.0, scale, contrast.light_text, invalid)?;
+                        }
+                    }
+                }
+                if tab_style == super::interface_flags::TabStyle::Tab && !preview.is_empty() {
+                    for (text, incoming, active, bounds) in &preview {
+                        let caption = canvas_result(
+                            target.cached_solid_brush(palette.text(if *active || *incoming { 1.0 } else { 0.0 })),
+                        )?;
+                        let padding = 6.0_f32.min(bounds.width * 0.2);
+                        target.clipped_color_text(
+                            text,
+                            if *active { &self.tab_title_active } else { &self.tab_title },
+                            &Rect::from_xywh(
+                                bounds.x + padding,
+                                bounds.y,
+                                (bounds.width - padding * 2.0).max(1.0),
+                                bounds.height,
+                            ),
+                            &*caption,
+                        )?;
+                        if *incoming {
+                            let (left, right) = tabview::indicator_span(*bounds);
+                            tabview::paint_indicator(
+                                &target, left, bounds.y + bounds.height, right, 0.55, palette.indicator(0.0),
+                            )?;
+                        }
+                    }
+                    if let Some((left, right)) = indicator {
+                        let row = preview
+                            .iter()
+                            .find(|(_, _, active, _)| *active)
+                            .map(|(_, _, _, bounds)| bounds.y + bounds.height)
+                            .unwrap_or_default();
+                        tabview::paint_indicator(&target, left, row, right, 1.0, palette.indicator(0.0))?;
+                    }
                 }
                 if !visible_tabs.is_empty() {
                     let (overflow_left, overflow_right) = super::tabs::overflow(model, w);
@@ -1071,40 +1283,6 @@ impl Renderer {
                         }
                     }
                 }
-                for (text, incoming, active, bounds) in super::tabs::merge_strip(model, w) {
-                    // Keep the preview aligned with real tabs; inset the one-pixel
-                    // outline so it remains crisp and inside the header at every DPI.
-                    let stroke = 1.0 / scale;
-                    let inset = stroke * 0.5;
-                    let rect = Rect::from_xywh(bounds.x + inset, bounds.y + inset,
-                        (bounds.width - stroke).max(1.0), (bounds.height - stroke).max(1.0));
-                    let radius = 5.0_f32.min(rect.height() * 0.5);
-                    let shape = RoundedRect { rect, radius_x: radius, radius_y: radius };
-                    let fill = canvas_result(target.cached_solid_brush(if incoming {
-                        chrome.tab_incoming
-                    } else if active {
-                        chrome.tab_active
-                    } else {
-                        chrome.tab_inactive
-                    }))?;
-                    target.fill_rounded_rect(&shape, &*fill);
-                    if incoming {
-                        let edge = canvas_result(target.cached_solid_brush(
-                            ColorF::new(ink, ink, ink, 0.22)))?;
-                        target.draw_rounded_rect(&shape, &*edge, stroke);
-                    }
-                    target.clipped_color_text(
-                        &text,
-                        &self.tab_title,
-                        &Rect::from_xywh(
-                            bounds.x + 12.0,
-                            bounds.y,
-                            (bounds.width - 24.0).max(1.0),
-                            bounds.height,
-                        ),
-                        if active || incoming { white } else { dim },
-                    )?;
-                }
                 if super::interface_flags::HEADER_DIVIDER.get()
                     && !model.collapsed
                     && h > model.content_header() + 1.0
@@ -1120,6 +1298,13 @@ impl Renderer {
                         &*divider,
                     );
                 }
+                let enter_bounds = Rect::from_xywh(0.0, model.content_header(), w, (h - model.content_header()).max(0.0));
+                let enter_clip = tab_enter.map(|_| {
+                    target.push_clip(&enter_bounds);
+                    ContentClip(&target)
+                });
+                let enter_fade = tab_enter.and_then(|(_, _, opacity)| target.opacity_layer(&enter_bounds, opacity));
+                let enter_shift = tab_enter.and_then(|(dx, dy, _)| target.translated(dx, dy));
                 if let Some(options) = model
                     .monitor
                     .as_ref()
@@ -1337,6 +1522,7 @@ impl Renderer {
                         ));
                     }
                     for &(index, x, y) in &self.visible_items {
+                        let y = y + content_dy;
                         let item = &model.items[index];
                         // Advance every track, even outside the clip, so a fast
                         // pointer cannot leave a stale highlight in another row.
@@ -1414,7 +1600,7 @@ impl Renderer {
                             let right_trim = if list && list_scrollbar { 4.0 } else { 0.0 };
                             let rect = Rect::from_xywh(
                                 bounds.x,
-                                bounds.y + inset_y,
+                                bounds.y + content_dy + inset_y,
                                 (bounds.width - right_trim).max(1.0),
                                 (bounds.height - inset_y * 2.0).max(1.0),
                             );
@@ -1429,12 +1615,16 @@ impl Renderer {
                             if focus_only {
                                 let stroke = 1.0 / scale;
                                 let inset = stroke * 0.5;
+                                let left = (rect.left * scale).round() / scale;
+                                let top = (rect.top * scale).round() / scale;
+                                let right = (rect.right * scale).round() / scale;
+                                let bottom = (rect.bottom * scale).round() / scale;
                                 let stroke_shape = RoundedRect {
                                     rect: Rect::from_xywh(
-                                        rect.left + inset,
-                                        rect.top + inset,
-                                        (rect.width() - stroke).max(0.0),
-                                        (rect.height() - stroke).max(0.0),
+                                        left + inset,
+                                        top + inset,
+                                        ((right - left) - stroke).max(0.0),
+                                        ((bottom - top) - stroke).max(0.0),
                                     ),
                                     radius_x: (radius - inset).max(0.0),
                                     radius_y: (radius - inset).max(0.0),
@@ -1487,6 +1677,7 @@ impl Renderer {
                                 item.details.folder,
                                 if hidden { hidden_placeholder_fill } else { placeholder_fill },
                                 if hidden { hidden_placeholder_edge } else { placeholder_edge },
+                                scale,
                             );
                         }
 
@@ -1663,7 +1854,7 @@ impl Renderer {
                     }
                     target.pop_clip();
                     for bar in [
-                        super::scrollbar::Bar::for_grid(model, grid, w, h),
+                        super::scrollbar::Bar::for_grid_at(model, grid, w, h, scroll_visual),
                         super::scrollbar::Bar::horizontal(model, w, h),
                     ]
                     .into_iter()
@@ -1723,6 +1914,9 @@ impl Renderer {
                         );
                     }
                 }
+                drop(enter_shift);
+                drop(enter_fade);
+                drop(enter_clip);
                 if let Some(rect) = self.marquee.filter(|_| !model.collapsed) {
                     use luciddesk_window::control_style::Palette;
                     let palette = Palette::for_theme(contrast.light_text);
@@ -1794,6 +1988,11 @@ impl Renderer {
 #[cfg(test)]
 mod tests;
 
+struct ContentClip<'a, 'b>(&'a canvas::DrawPass<'b>);
+impl Drop for ContentClip<'_, '_> {
+    fn drop(&mut self) { self.0.pop_clip(); }
+}
+
 fn paint_input_chrome(
     target: &canvas::DrawPass<'_>,
     bounds: luciddesk_core::RectDip,
@@ -1803,7 +2002,12 @@ fn paint_input_chrome(
     invalid: bool,
 ) -> Result<()> {
     use luciddesk_window::control_style::Palette;
-    let rect = Rect::from_xywh(bounds.x, bounds.y, bounds.width, bounds.height);
+    let snap = |v: f32| (v * scale).round() / scale;
+    let left = snap(bounds.x);
+    let top = snap(bounds.y);
+    let right = snap(bounds.x + bounds.width);
+    let bottom = snap(bounds.y + bounds.height);
+    let rect = Rect::from_xywh(left, top, (right - left).max(0.0), (bottom - top).max(0.0));
     let radius = control_radius
         .min(bounds.width * 0.5)
         .min(bounds.height * 0.5);
@@ -1813,9 +2017,9 @@ fn paint_input_chrome(
         radius_y: radius,
     };
     let fill = canvas_result(target.cached_solid_brush(if light_text {
-        ColorF::new(0.125, 0.125, 0.133, 0.88)
+        ColorF::new(1.0, 1.0, 1.0, 0.06)
     } else {
-        ColorF::new(1.0, 1.0, 1.0, 0.94)
+        ColorF::new(1.0, 1.0, 1.0, 0.70)
     }))?;
     target.fill_rounded_rect(&outer, &*fill);
     let stroke = 1.0 / scale;
@@ -1825,9 +2029,9 @@ fn paint_input_chrome(
         let [r, g, b] = Palette::unpack_rgb(Palette::for_theme(light_text).danger);
         ColorF::new(r, g, b, 0.88)
     } else if light_text {
-        ColorF::new(1.0, 1.0, 1.0, 0.22)
+        ColorF::new(1.0, 1.0, 1.0, 0.10)
     } else {
-        ColorF::new(0.0, 0.0, 0.0, 0.18)
+        ColorF::new(0.0, 0.0, 0.0, 0.10)
     };
     let edge = canvas_result(target.cached_solid_brush(edge_color))?;
     target.draw_rounded_rect(

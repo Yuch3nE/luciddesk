@@ -586,7 +586,16 @@ impl Drawing {
                         animate,
                     );
                     playing |= feedback.playing;
-                    let card_rect = Rect::from_xywh(6.0, y + 1.0, row_width, ROW - 2.0);
+                    let left = snap(6.0);
+                    let top = snap(y + 1.0);
+                    let right = snap(6.0 + row_width);
+                    let bottom = snap(y + 1.0 + ROW - 2.0);
+                    let card_rect = Rect::from_xywh(
+                        left,
+                        top,
+                        (right - left).max(0.0),
+                        (bottom - top).max(0.0),
+                    );
                     let shape = RoundedRect {
                         rect: card_rect,
                         radius_x: 5.0,
@@ -635,22 +644,25 @@ impl Drawing {
                     } else if is_focused && !is_selected && list_focused {
                         // Ctrl+navigation moves focus without changing selection.
                         // Keep that keyboard target clearly visible on unselected rows.
-                        let stroke = 1.5;
-                        let inset = stroke * 0.5;
-                        target.draw_rounded_rect(
-                            &RoundedRect {
-                                rect: Rect::from_xywh(
-                                    card_rect.left + inset,
-                                    card_rect.top + inset,
-                                    (row_width - stroke).max(0.0),
-                                    (ROW - 2.0 - stroke).max(0.0),
-                                ),
-                                radius_x: (5.0 - inset).max(0.0),
-                                radius_y: (5.0 - inset).max(0.0),
-                            },
-                            accent,
-                            stroke,
-                        );
+                        let left = snap(card_rect.left);
+                            let top = snap(card_rect.top);
+                            let right = snap(card_rect.right);
+                            let bottom = snap(card_rect.bottom);
+                            let inset = px * 0.5;
+                            target.draw_rounded_rect(
+                                &RoundedRect {
+                                    rect: Rect::from_xywh(
+                                        left + inset,
+                                        top + inset,
+                                        ((right - left) - px).max(0.0),
+                                        ((bottom - top) - px).max(0.0),
+                                    ),
+                                    radius_x: (5.0 - inset).max(0.0),
+                                    radius_y: (5.0 - inset).max(0.0),
+                                },
+                                accent,
+                                px,
+                            );
                     }
                     let show_actions = !state.replacing && (state.hovered == Some(row) || is_focused);
                     if show_actions {

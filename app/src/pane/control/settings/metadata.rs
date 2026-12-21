@@ -21,6 +21,7 @@ pub(super) fn contains(key: &str) -> bool {
         || matches!(
             key,
             "interface.system_corners"
+                | "interface.tab_style"
                 | "panel_defaults.icon_size"
                 | "interface.snap_gap"
                 | "font.family"
@@ -35,6 +36,7 @@ pub(super) fn read(store: &WorkspaceStore) -> Result<BTreeMap<String, SettingVal
     let mut values = BTreeMap::new();
     values.insert("panel_defaults.icon_size".into(), Text(interface_flags::read_icon_size(store)?.name().into()));
     values.insert("interface.system_corners".into(), Text(interface_flags::read_system_corners(store)?.name().into()));
+    values.insert("interface.tab_style".into(), Text(interface_flags::read_tab_style(store)?.name().into()));
     values.insert("interface.snap_gap".into(), Number(snap::read_gap(store)? as f64));
     for (name, key, default) in FLAGS {
         values.insert(
@@ -91,6 +93,7 @@ pub(super) fn patch(
         let valid = match (key.as_str(), value) {
             ("panel_defaults.icon_size", Text(name)) => interface_flags::IconSize::parse(name).is_some(),
             ("interface.system_corners", Text(name)) => interface_flags::SystemCorners::parse(name).is_some(),
+            ("interface.tab_style", Text(name)) => interface_flags::TabStyle::parse(name).is_some(),
             ("font.family", Text(name)) => {
                 name.is_empty() || name == crate::i18n::default_font() || fonts::available(name)
             }
@@ -123,6 +126,7 @@ fn encode(values: &BTreeMap<String, SettingValue>) -> BTreeMap<String, String> {
     let mut result = BTreeMap::new();
     result.insert("pane_icon_size".into(), text("panel_defaults.icon_size"));
     result.insert("pane_system_corners".into(), text("interface.system_corners"));
+    result.insert("pane_tab_style".into(), text("interface.tab_style"));
     result.insert("pane_snap_gap".into(), number("interface.snap_gap").to_string());
     for (name, key, _) in FLAGS {
         result.insert(key.into(), flag(name).to_string());
@@ -169,6 +173,17 @@ mod tests {
         let invalid = BTreeMap::from([("interface.tab_left_aligned".into(), Text("left".into()))]);
         assert!(super::super::save(&store, &invalid).is_err());
         assert_eq!(read(&store).unwrap()["interface.tab_left_aligned"], Boolean(true));
+    }
+    #[test]
+    fn tab_style_metadata_accepts_tab_and_button_only() {
+        let store = WorkspaceStore::open_in_memory().unwrap();
+        assert_eq!(read(&store).unwrap()["interface.tab_style"], Text("tab".into()));
+        let updates = BTreeMap::from([("interface.tab_style".into(), Text("button".into()))]);
+        super::super::save(&store, &updates).unwrap();
+        assert_eq!(read(&store).unwrap()["interface.tab_style"], Text("button".into()));
+        let invalid = BTreeMap::from([("interface.tab_style".into(), Text("raised".into()))]);
+        assert!(super::super::save(&store, &invalid).is_err());
+        assert_eq!(read(&store).unwrap()["interface.tab_style"], Text("button".into()));
     }
     #[test]
     fn metadata_settings_are_typed_atomic_and_noop_aware() {
