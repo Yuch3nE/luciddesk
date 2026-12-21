@@ -37,6 +37,8 @@ const UPDATE_RELEASED: windows_sys::core::PCWSTR =
     windows_sys::w!("LucidDesk.Filter.UpdateReleased.v1");
 const REQUEST_ERROR: windows_sys::core::PCWSTR =
     windows_sys::w!("LucidDesk.Filter.RequestError.v1");
+const BATCH_SEQUENCE: windows_sys::core::PCWSTR = windows_sys::w!("LucidDesk.Filter.BatchSequence.v1");
+const BATCH_TICK: windows_sys::core::PCWSTR = windows_sys::w!("LucidDesk.Filter.BatchTick.v1");
 const MAGIC: usize = 0x4c504631;
 fn message() -> u32 {
     static ID: std::sync::OnceLock<u32> = std::sync::OnceLock::new();

@@ -970,6 +970,7 @@ Windows.Win32.UI.WindowsAndMessaging.GetMessageW
 Windows.Win32.UI.WindowsAndMessaging.GetNextDlgTabItem
 Windows.Win32.UI.WindowsAndMessaging.GetParent
 Windows.Win32.UI.WindowsAndMessaging.GetPropW
+Windows.Win32.UI.WindowsAndMessaging.GetQueueStatus
 Windows.Win32.UI.WindowsAndMessaging.GetScrollBarInfo
 Windows.Win32.UI.WindowsAndMessaging.GetScrollInfo
 Windows.Win32.UI.WindowsAndMessaging.GetShellWindow
@@ -1079,6 +1080,7 @@ Windows.Win32.UI.WindowsAndMessaging.PeekMessageW
 Windows.Win32.UI.WindowsAndMessaging.PostMessageW
 Windows.Win32.UI.WindowsAndMessaging.PostQuitMessage
 Windows.Win32.UI.WindowsAndMessaging.QS_ALLINPUT
+Windows.Win32.UI.WindowsAndMessaging.QS_INPUT
 Windows.Win32.UI.WindowsAndMessaging.QS_SENDMESSAGE
 Windows.Win32.UI.WindowsAndMessaging.RegisterClassW
 Windows.Win32.UI.WindowsAndMessaging.RegisterWindowMessageW

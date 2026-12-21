@@ -2919,6 +2919,7 @@ pub mod Windows {
                 windows_link::link!("user32.dll" "system" fn GetNextDlgTabItem(hdlg : super::super::Foundation::HWND, hctl : super::super::Foundation::HWND, bprevious : crate::core::BOOL) -> super::super::Foundation::HWND);
                 windows_link::link!("user32.dll" "system" fn GetParent(hwnd : super::super::Foundation::HWND) -> super::super::Foundation::HWND);
                 windows_link::link!("user32.dll" "system" fn GetPropW(hwnd : super::super::Foundation::HWND, lpstring : crate::core::PCWSTR) -> super::super::Foundation::HANDLE);
+                windows_link::link!("user32.dll" "system" fn GetQueueStatus(flags : QUEUE_STATUS_FLAGS) -> u32);
                 windows_link::link!("user32.dll" "system" fn GetScrollBarInfo(hwnd : super::super::Foundation::HWND, idobject : OBJECT_IDENTIFIER, psbi : *mut SCROLLBARINFO) -> crate::core::BOOL);
                 windows_link::link!("user32.dll" "system" fn GetScrollInfo(hwnd : super::super::Foundation::HWND, nbar : SCROLLBAR_CONSTANTS, lpsi : *mut SCROLLINFO) -> crate::core::BOOL);
                 windows_link::link!("user32.dll" "system" fn GetShellWindow() -> super::super::Foundation::HWND);
@@ -3306,6 +3307,7 @@ pub mod Windows {
                 pub const PRF_CLIENT: i32 = 4;
                 pub const PRF_NONCLIENT: i32 = 2;
                 pub const QS_ALLINPUT: QUEUE_STATUS_FLAGS = 1279;
+                pub const QS_INPUT: QUEUE_STATUS_FLAGS = 1031;
                 pub const QS_SENDMESSAGE: QUEUE_STATUS_FLAGS = 64;
                 pub type QUEUE_STATUS_FLAGS = u32;
                 pub type REGISTER_NOTIFICATION_FLAGS = u32;

@@ -1,4 +1,7 @@
 //! Membership and all COM calls stay on Explorer's desktop STA.
+mod batch;
+mod repaint;
+use batch::{Completion, Running};
 use super::*;
 use std::{
     cell::{Cell, RefCell},
@@ -30,6 +33,33 @@ thread_local! { static GESTURE_INTERRUPTED: Cell<bool> = const { Cell::new(false
 // COM calls can synchronously re-enter the subclass while STATE is borrowed.
 // Keep the redraw gate separate so Explorer cannot unfreeze the restored items.
 thread_local! { static FROZEN_VIEW: Cell<HWND> = const { Cell::new(null_mut()) }; }
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Phase {
+    Active,
+    Preview,
+    Updating(u32),
+    Recovering,
+    Closing,
+}
+
+impl Phase {
+    fn recovering(self) -> bool {
+        matches!(self, Self::Recovering | Self::Closing)
+    }
+
+    fn accepts(self, op: u32) -> bool {
+        match self {
+            Self::Recovering | Self::Closing => matches!(
+                op, wire::DETACH | wire::DESKTOP_RESTORE | wire::DESKTOP_GESTURE_OFF
+            ),
+            Self::Updating(_) => !matches!(op, wire::PAUSE | wire::RESUME | wire::UPDATE_BEGIN),
+            Self::Preview => op != wire::UPDATE_BEGIN,
+            Self::Active => true,
+        }
+    }
+}
+
 struct State {
     desktop_visibility: super::desktop_visibility::DesktopVisibility,
     hwnd: HWND,
@@ -43,13 +73,11 @@ struct State {
     menu_host: Option<menu::worker::Worker>,
     menu_prepared: bool,
     pending: Option<wire::Request>,
-    paused: bool,
+    phase: Phase,
     redraw_paused: bool,
-    updating: bool,
-    update_sequence: u32,
+    return_paint: Option<repaint::ReturnPaint>,
+    running: Option<Running>,
     queued: bool,
-    failed: bool,
-    closing: bool,
     recovery: recovery::Recovery,
     read_retry: retry::ReadRetry,
     drag_start: Option<windows_sys::Win32::Foundation::POINT>,
@@ -166,13 +194,11 @@ fn attach_inner(hwnd: HWND, owner: HWND) -> Result<()> {
             menu_host: None,
             menu_prepared: false,
             pending: None,
-            paused: false,
+            phase: Phase::Active,
             redraw_paused: false,
-            updating: false,
-            update_sequence: 0,
+            return_paint: None,
+            running: None,
             queued: false,
-            failed: false,
-            closing: false,
             recovery: Default::default(),
             read_retry: Default::default(),
             drag_start: None,
@@ -216,8 +242,10 @@ impl State {
         unsafe {
             KillTimer(self.hwnd, RECOVERY_TIMER);
             if let Some(delay) = schedule::recovery_delay(
-                if self.failed { self.recovery.deadline() } else { self.read_retry.deadline() },
-                self.updating, self.pending.is_some() || (self.queued && !self.failed), std::time::Instant::now(),
+                if self.phase.recovering() { self.recovery.deadline() } else { self.read_retry.deadline() },
+                matches!(self.phase, Phase::Updating(_)),
+                self.running.is_some() || self.pending.is_some() || (self.queued && !self.phase.recovering()),
+                std::time::Instant::now(),
             ) {
                 SetTimer(self.hwnd, RECOVERY_TIMER, delay, None);
             }
@@ -226,6 +254,9 @@ impl State {
     fn queue(&mut self) {
         if !self.queued {
             self.queued = true;
+            // The existing continuation will observe dirty work and any new
+            // request. Never grow a second chain of posted slice messages.
+            if self.running.is_some() { return; }
             if unsafe { PostMessageW(self.hwnd, work_message(), 0, 0) } == 0 {
                 self.arm_recovery();
             }
@@ -234,28 +265,20 @@ impl State {
     fn redraw(&mut self, enabled: bool) {
         set_redraw(self.hwnd, &mut self.redraw_paused, enabled);
     }
-    fn apply_membership(&mut self) -> std::result::Result<(), items::ApplyError> {
-        let mut redraw = MembershipRedraw::new(
-            self.hwnd,
-            &mut self.redraw_paused,
-            self.paused || self.updating,
-        );
-        self.membership.apply_before_write(
-            self.hwnd,
-            &self.folder,
-            &self.object_view,
-            self.paused,
-            || redraw.before_write(),
-        )
-    }
+
     fn restore(&mut self) -> bool {
         let _sample = diagnostics::Sample::start(self.hwnd, diagnostics::Metric::Restore);
-        self.failed = true;
-        self.paused = false;
-        self.updating = false;
-        let report = self.recovery.attempt(std::time::Instant::now(),
+        if self.phase != Phase::Closing {
+            self.phase = Phase::Recovering;
+        }
+        let now = std::time::Instant::now();
+        let mut completed = if self.recovery.ready(now) {
+            let Some(result) = self.restore_members() else { return false; };
+            Some(result)
+        } else { None };
+        let report = self.recovery.attempt(now,
             || {
-                let members = self.membership.restore(self.hwnd, &self.folder, &self.object_view);
+                let members = completed.take().expect("recovery readiness checked");
                 // Icon visibility must be released even when restoring a
                 // particular membership fails and requires another retry.
                 let icons = self.desktop_visibility.restore_from_shell(self.hwnd, &self.folder).map_err(Into::into);
@@ -282,7 +305,7 @@ impl State {
     ) -> std::result::Result<(), items::ApplyError> {
         match request.op {
             wire::REPLACE_IDENTITY => {
-                if !self.updating {
+                if !matches!(self.phase, Phase::Updating(_)) {
                     return Err(windows::Win32::Foundation::E_UNEXPECTED.into());
                 }
                 self.membership
@@ -292,10 +315,9 @@ impl State {
                 return Ok(());
             }
             wire::UPDATE_BEGIN => {
-                if self.updating || self.paused || self.menu_prepared {
+                if self.phase != Phase::Active || self.menu_prepared {
                     return Err(windows::Win32::Foundation::E_UNEXPECTED.into());
                 }
-                self.update_sequence = request.sequence;
                 if unsafe { GetPropW(self.hwnd, UPDATE_RELEASE) as usize }
                     == request.sequence as usize
                 {
@@ -304,25 +326,11 @@ impl State {
                     }
                     return Err(windows::Win32::Foundation::E_ABORT.into());
                 }
-                self.updating = true;
+                self.phase = Phase::Updating(request.sequence);
                 self.redraw(false);
                 return Ok(());
             }
-            wire::UPDATE_END => {
-                if !self.updating {
-                    return Ok(());
-                }
-                self.updating = false;
-                let result = self.apply_membership();
-                unsafe {
-                    SetPropW(
-                        self.hwnd,
-                        UPDATE_RELEASED,
-                        self.update_sequence as usize as _,
-                    );
-                }
-                return result;
-            }
+            wire::UPDATE_END => return Ok(()), // A live update is completed by the batch driver.
             wire::MENU_PREPARE => {
                 unsafe {
                     let context = request
@@ -394,14 +402,14 @@ impl State {
                     RemovePropW(self.hwnd, RENAME);
                 }
                 self.redraw(false);
-                self.paused = true;
+                self.phase = Phase::Preview;
             }
             wire::RESUME => {
-                self.paused = false;
+                self.phase = Phase::Active;
             }
             _ => {}
         }
-        self.apply_membership()
+        Ok(())
     }
     fn apply_result(
         &mut self,
@@ -430,7 +438,9 @@ impl State {
         error
     }
     fn cleanup(&mut self) -> bool {
-        self.closing = true;
+        self.phase = Phase::Closing;
+        self.pending = None;
+        self.queued = false;
         self.menu_host.take();
         if !self.restore() { return false; }
         remove_registration(self.hwnd);
@@ -451,6 +461,7 @@ fn remove_registration(hwnd: HWND) {
     unsafe {
         KillTimer(hwnd, TIMER);
         KillTimer(hwnd, RECOVERY_TIMER);
+        KillTimer(hwnd, repaint::RETRY);
         RemoveWindowSubclass(GetParent(hwnd), Some(subclass), MAGIC);
         RemoveWindowSubclass(hwnd, Some(subclass), MAGIC);
         for property in [
@@ -463,6 +474,8 @@ fn remove_registration(hwnd: HWND) {
             UPDATE_RELEASE,
             UPDATE_RELEASED,
             REQUEST_ERROR,
+            BATCH_SEQUENCE,
+            BATCH_TICK,
         ] {
             RemovePropW(hwnd, property);
         }
@@ -566,7 +579,7 @@ unsafe extern "system" fn subclass(
             };
             let state = slot.as_mut()?;
             // Keyboard context menus may be delivered to the parent directly.
-            if !state.paused && msg == WM_CONTEXTMENU {
+            if state.phase != Phase::Preview && msg == WM_CONTEXTMENU {
                 state.user_menu = true;
             }
             if hwnd != state.hwnd {
@@ -582,11 +595,11 @@ unsafe extern "system" fn subclass(
                         state.queue();
                     }
                 }
-                if msg == WM_COMMAND && !state.paused && state.user_menu {
+                if msg == WM_COMMAND && state.phase != Phase::Preview && state.user_menu {
                     state.membership.user_changed_layout();
                     state.user_menu = false;
                 }
-                if msg == WM_NOTIFY && lp != 0 && state.paused {
+                if msg == WM_NOTIFY && lp != 0 && state.phase == Phase::Preview {
                     let header = unsafe { &*(lp as *const NMHDR) };
                     if header.hwndFrom == state.hwnd
                         && matches!(header.code, LVN_BEGINLABELEDITA | LVN_BEGINLABELEDITW)
@@ -612,8 +625,8 @@ unsafe extern "system" fn subclass(
             // A retained hide list therefore needs checking before every native
             // paint, even when no work was queued. No timer or repaint is added
             // for an unchanged view, and membership is never mutated in custom draw.
-            if filter_before_paint(msg, !state.membership.desired.is_empty(),
-                state.queued || state.read_retry.pending(), state.paused, state.updating, state.failed) {
+            if filter_before_paint(msg, state.membership.has_targets(),
+                state.queued || state.read_retry.pending(), state.phase) {
                 if state.read_retry.waiting() {
                     unsafe {
                         windows_sys::Win32::Graphics::Gdi::ValidateRect(hwnd, std::ptr::null());
@@ -621,15 +634,18 @@ unsafe extern "system" fn subclass(
                     return Some(0);
                 }
                 let _sample = diagnostics::Sample::start(hwnd, diagnostics::Metric::Paint);
-                let result = state.membership.paint_is_clean(&state.folder).and_then(|clean| {
-                    if clean { Ok(()) } else { state.apply_membership() }
-                });
-                if state.apply_result(result).is_some() && !state.failed {
+                if !state.start_batch(Completion::Background, true) {
                     unsafe {
                         windows_sys::Win32::Graphics::Gdi::ValidateRect(hwnd, std::ptr::null());
                     }
                     return Some(0);
                 }
+            }
+            // Validate the filtered membership before narrowing a pending paint.
+            if (state.return_paint.is_some() || (msg == WM_TIMER && wp == repaint::RETRY))
+                && state.return_message(msg, wp)
+            {
+                return Some(0);
             }
             if msg == WM_COPYDATA && wp as HWND == state.owner && lp != 0 {
                 let data = unsafe { &*(lp as *const COPYDATASTRUCT) };
@@ -648,6 +664,9 @@ unsafe extern "system" fn subclass(
                 let Some(request) = wire::decode(bytes) else {
                     return Some(0);
                 };
+                if !state.phase.accepts(request.op) {
+                    return Some(0);
+                }
                 state.pending = Some(request);
                 state.queue();
                 return Some(MAGIC as isize);
@@ -656,35 +675,37 @@ unsafe extern "system" fn subclass(
                 let urgent = msg == work_message()
                     || state.queued
                     || state.pending.is_some()
-                    || (!state.failed && state.read_retry.pending());
-                state.queued = false;
+                    || (!state.phase.recovering() && state.read_retry.pending());
+
                 if unsafe {
                     IsWindow(state.owner) == 0 || WaitForSingleObject(state.process, 0) == 0
                 } {
                     if state.cleanup() { slot.take(); }
                     return Some(0);
                 }
-                if state.closing {
+                if state.phase == Phase::Closing
+                    || state.pending.as_ref().is_some_and(|r| r.op == wire::DETACH)
+                {
                     if state.cleanup() { slot.take(); }
                     return Some(0);
                 }
-                if state.failed {
+                if state.phase.recovering() {
                     state.restore();
+                    if state.running.is_some() { return Some(0); }
+                } else if state.running.is_some() {
+                    state.resume_batch();
+                    return Some(0);
                 }
-                if state.updating
-                    && unsafe { GetPropW(hwnd, UPDATE_RELEASE) as usize }
-                        == state.update_sequence as usize
+                state.queued = false;
+                if let Phase::Updating(sequence) = state.phase
+                    && unsafe { GetPropW(hwnd, UPDATE_RELEASE) as usize } == sequence as usize
                 {
                     // Do not restore all members on a cleanup/read error. Normal
                     // filtering will retry; presentation must always be released.
-                    state.updating = false;
+                    state.phase = Phase::Active;
                     let _sample = diagnostics::Sample::start(hwnd, diagnostics::Metric::Background);
-                    let result = state.apply_membership();
-                    state.apply_result(result);
-                    state.redraw(true);
-                    unsafe {
-                        SetPropW(hwnd, UPDATE_RELEASED, state.update_sequence as usize as _);
-                    }
+                    state.start_batch(Completion::Update { begin: sequence, ack: None }, false);
+                    return Some(0);
                 }
                 // Lifecycle/release timers do not enumerate unchanged membership.
                 if !urgent {
@@ -700,11 +721,16 @@ unsafe extern "system" fn subclass(
                 if request.is_none() && state.read_retry.waiting() {
                     return Some(0);
                 }
-                if request
-                    .as_ref()
-                    .is_some_and(|request| request.op == wire::DETACH)
-                {
-                    if state.cleanup() { slot.take(); }
+
+                // A previously accepted request may outlive the active session.
+                // Always complete its ACK using the error channel read by the client.
+                if let Some(request) = request.as_ref().filter(|r| !state.phase.accepts(r.op)) {
+                    let property = if wire::is_menu_transaction(request.op) { MENU_ERROR } else { REQUEST_ERROR };
+                    unsafe {
+                        SetPropW(hwnd, property, windows::Win32::Foundation::E_ABORT.0 as u32 as usize as _);
+                        SetPropW(hwnd, ACK, request.sequence as usize as _);
+                        PostMessageW(state.owner, WM_NULL, 0, 0);
+                    }
                     return Some(0);
                 }
                 if let Some(request) = request.as_ref().filter(|r| wire::is_desktop_visibility(r.op)) {
@@ -724,11 +750,18 @@ unsafe extern "system" fn subclass(
                     }
                     return Some(0);
                 }
-                if !state.failed {
+                if !state.phase.recovering() {
                     if let Some(request) = &request {
                         if wire::is_menu_transaction(request.op) {
                             unsafe {
                                 RemovePropW(hwnd, MENU_ERROR);
+                            }
+                            if request.op == wire::UPDATE_END
+                                && let Phase::Updating(begin) = state.phase
+                            {
+                                state.phase = Phase::Active;
+                                state.start_batch(Completion::Update { begin, ack: Some(request.sequence) }, false);
+                                return Some(0);
                             }
                             if let Err(error) = state.apply_request(request) {
                                 unsafe {
@@ -744,30 +777,29 @@ unsafe extern "system" fn subclass(
                             return Some(0);
                         }
                     }
-                    let result = if let Some(request) = &request {
-                        state.apply_request(request)
-                    } else if state.paused {
-                        Ok(())
-                    } else {
-                        let _sample = diagnostics::Sample::start(state.hwnd, diagnostics::Metric::Background);
-                        state.apply_membership()
-                    };
-                    if let Some(error) = state.apply_result(result) {
-                        if request.is_some() {
-                            unsafe {
+                    if let Some(request) = &request {
+                        let result = state.apply_request(request);
+                        if result.is_ok() && matches!(request.op,
+                            wire::SET | wire::SET_WITH_DROPS | wire::PAUSE | wire::RESUME)
+                        {
+                            state.start_batch(Completion::Request(request.sequence), false);
+                            return Some(0);
+                        }
+                        let error = state.apply_result(result);
+                        unsafe {
+                            if let Some(error) = error {
                                 SetPropW(hwnd, REQUEST_ERROR, error.code().0 as u32 as usize as _);
                             }
+                            SetPropW(hwnd, ACK, request.sequence as usize as _);
                         }
-                    }
-                }
-                if let Some(request) = request {
-                    unsafe {
-                        SetPropW(hwnd, ACK, request.sequence as usize as _);
+                    } else if state.phase == Phase::Active || state.read_retry.pending() {
+                        let _sample = diagnostics::Sample::start(state.hwnd, diagnostics::Metric::Background);
+                        state.start_batch(Completion::Background, true);
                     }
                 }
                 return Some(0);
             }
-            if !state.paused
+            if state.phase != Phase::Preview
                 && matches!(
                     msg,
                     WM_LBUTTONDOWN | WM_RBUTTONDOWN | WM_MBUTTONDOWN | WM_KEYDOWN
@@ -782,17 +814,17 @@ unsafe extern "system" fn subclass(
                     );
                 }
             }
-            if !state.paused && msg == WM_RBUTTONDOWN {
+            if state.phase != Phase::Preview && msg == WM_RBUTTONDOWN {
                 state.user_menu = true;
             }
-            if !state.paused && msg == WM_LBUTTONDOWN {
+            if state.phase != Phase::Preview && msg == WM_LBUTTONDOWN {
                 let mut point = windows_sys::Win32::Foundation::POINT::default();
                 unsafe {
                     GetCursorPos(&raw mut point);
                 }
                 state.drag_start = Some(point);
             }
-            if !state.paused && matches!(msg, WM_LBUTTONUP | WM_CAPTURECHANGED) {
+            if state.phase != Phase::Preview && matches!(msg, WM_LBUTTONUP | WM_CAPTURECHANGED) {
                 if let Some(start) = state.drag_start.take() {
                     let mut end = windows_sys::Win32::Foundation::POINT::default();
                     unsafe {
@@ -806,7 +838,7 @@ unsafe extern "system" fn subclass(
             // Our own synchronous Shell writes reenter while STATE is borrowed
             // and cannot reach here. External sorts need no preceding mouse event.
             if matches!(msg, WM_DISPLAYCHANGE | WM_DPICHANGED)
-                || external_sort(msg, state.paused, state.updating)
+                || external_sort(msg, state.phase)
             {
                 state.membership.user_changed_layout();
             }
@@ -847,7 +879,11 @@ pub(super) fn desktop_gesture(message: &MSG) -> bool {
                 if GESTURE_INTERRUPTED.with(|interrupted| interrupted.replace(false)) {
                     state.desktop_visibility.cancel_gesture();
                 }
-                let blocked = state.paused || state.updating || state.menu_prepared || state.closing || state.failed;
+                if state.phase.recovering() {
+                    state.desktop_visibility.cancel_gesture();
+                    return false;
+                }
+                let blocked = state.phase != Phase::Active || state.running.is_some() || state.menu_prepared;
                 if unsafe { state.desktop_visibility.message(state.hwnd, message, blocked) } {
                     unsafe {
                         PostMessageW(state.owner, crate::notifications::DESKTOP_TOGGLE_MESSAGE,
@@ -868,18 +904,34 @@ pub(super) fn desktop_gesture(message: &MSG) -> bool {
     })
 }
 
-fn external_sort(msg: u32, paused: bool, updating: bool) -> bool {
-    matches!(msg, LVM_SORTITEMS | LVM_SORTITEMSEX) && !paused && !updating
+fn external_sort(msg: u32, phase: Phase) -> bool {
+    matches!(msg, LVM_SORTITEMS | LVM_SORTITEMSEX) && phase == Phase::Active
 }
 
-fn filter_before_paint(msg: u32, has_members: bool, pending: bool, paused: bool, updating: bool, failed: bool) -> bool {
-    matches!(msg, WM_PAINT | WM_PRINTCLIENT)
-        && (has_members || pending)
-        && !paused && !updating && !failed
+fn filter_before_paint(msg: u32, has_members: bool, pending: bool, phase: Phase) -> bool {
+    matches!(msg, WM_PAINT | WM_PRINTCLIENT) && (has_members || pending) && phase == Phase::Active
 }
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn only_reveal_and_cleanup_are_allowed_once_recovery_starts() {
+        use super::*;
+        for phase in [Phase::Recovering, Phase::Closing] {
+            for op in [wire::DESKTOP_HIDE, wire::DESKTOP_GESTURE_ON, wire::SET, wire::RESUME, wire::MENU_PREPARE] {
+                assert!(Phase::Active.accepts(op));
+                assert!(!phase.accepts(op));
+            }
+            for op in [wire::DESKTOP_RESTORE, wire::DESKTOP_GESTURE_OFF, wire::DETACH] {
+                assert!(phase.accepts(op));
+            }
+        }
+        assert!(!Phase::Updating(7).accepts(wire::PAUSE));
+        assert!(!Phase::Updating(7).accepts(wire::RESUME));
+        assert!(Phase::Updating(7).accepts(wire::SET));
+        assert!(!Phase::Preview.accepts(wire::UPDATE_BEGIN));
+    }
+
     #[test]
     fn visibility_failure_outweighs_layout_warning_until_retry() {
         use super::*;
@@ -901,11 +953,11 @@ mod tests {
     fn sort_notifications_do_not_require_a_mouse_menu() {
         use super::*;
         for msg in [LVM_SORTITEMS, LVM_SORTITEMSEX] {
-            assert!(external_sort(msg, false, false));
-            assert!(!external_sort(msg, true, false));
-            assert!(!external_sort(msg, false, true));
+            assert!(external_sort(msg, Phase::Active));
+            assert!(!external_sort(msg, Phase::Preview));
+            assert!(!external_sort(msg, Phase::Updating(1)));
         }
-        assert!(!external_sort(LVM_INSERTITEMW, false, false));
+        assert!(!external_sort(LVM_INSERTITEMW, Phase::Active));
     }
 
     #[test]
@@ -971,17 +1023,18 @@ mod tests {
 
     #[test]
     fn silent_refresh_is_filtered_before_paint_without_a_queued_notification() {
+        use super::Phase;
         for msg in [WM_PAINT, WM_PRINTCLIENT] {
-            assert!(filter_before_paint(msg, true, false, false, false, false),
+            assert!(filter_before_paint(msg, true, false, Phase::Active),
                 "a refresh can reinsert managed rows without any observed list notification");
-            assert!(filter_before_paint(msg, false, true, false, false, false));
-            assert!(!filter_before_paint(msg, false, false, false, false, false));
-            assert!(!filter_before_paint(msg, true, true, true, false, false));
-            assert!(!filter_before_paint(msg, true, true, false, true, false));
-            assert!(!filter_before_paint(msg, true, true, false, false, true));
+            assert!(filter_before_paint(msg, false, true, Phase::Active));
+            assert!(!filter_before_paint(msg, false, false, Phase::Active));
+            assert!(!filter_before_paint(msg, true, true, Phase::Preview));
+            assert!(!filter_before_paint(msg, true, true, Phase::Updating(1)));
+            assert!(!filter_before_paint(msg, true, true, Phase::Recovering));
         }
-        assert!(!filter_before_paint(WM_TIMER, true, false, false, false, false));
-        assert!(!filter_before_paint(WM_NOTIFY, true, false, false, false, false));
+        assert!(!filter_before_paint(WM_TIMER, true, false, Phase::Active));
+        assert!(!filter_before_paint(WM_NOTIFY, true, false, Phase::Active));
     }
 
     #[test]

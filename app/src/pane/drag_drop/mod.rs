@@ -65,27 +65,47 @@ pub(super) fn is_desktop_drop(view: isize, point: windows_sys::Win32::Foundation
     }
 }
 
-/// Pane sorting and desktop membership use internal drag handling; other
-/// applications need an OLE data object to receive the dragged files.
+/// Keep the lightweight pane preview until the pointer leaves this process.
+/// Explorer needs the same OLE DragEnter/DragOver as any other drop target
+/// to display its insertion mark, even when we intercept the final drop.
 pub(super) fn over_external_window(point: windows_sys::Win32::Foundation::POINT) -> bool {
+    use windows_sys::Win32::UI::WindowsAndMessaging::WindowFromPoint;
+    shell_drag_target(unsafe { WindowFromPoint(point) })
+}
+
+fn shell_drag_target(hit: windows_sys::Win32::Foundation::HWND) -> bool {
     use windows_sys::Win32::System::Threading::GetCurrentProcessId;
     use windows_sys::Win32::UI::WindowsAndMessaging::{
-        GA_ROOT, GetAncestor, GetClassNameW, GetWindowThreadProcessId, WindowFromPoint,
+        GA_ROOT, GetAncestor, GetWindowThreadProcessId,
     };
     unsafe {
-        let target = GetAncestor(WindowFromPoint(point), GA_ROOT);
-        if target.is_null() {
-            return false;
-        }
+        let target = GetAncestor(hit, GA_ROOT);
         let mut process = 0;
-        GetWindowThreadProcessId(target, &mut process);
-        if process == GetCurrentProcessId() {
-            return false;
+        !target.is_null()
+            && GetWindowThreadProcessId(target, &mut process) != 0
+            && process != GetCurrentProcessId()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::shell_drag_target;
+    use windows_sys::Win32::UI::WindowsAndMessaging::{GA_ROOT, GetAncestor, GetParent};
+
+    #[test]
+    fn a_local_window_and_an_empty_hit_keep_the_pane_preview() {
+        let pane = windows_window::Window::new("LucidDesk drag source").create().unwrap();
+        assert!(!shell_drag_target(pane.hwnd().cast()));
+        assert!(!shell_drag_target(std::ptr::null_mut()));
+    }
+
+    #[test]
+    #[ignore = "requires a running Explorer desktop"]
+    fn direct_desktop_hits_start_a_shell_drag() {
+        let list = luciddesk_explorer::desktop_view().unwrap() as windows_sys::Win32::Foundation::HWND;
+        let (parent, root) = unsafe { (GetParent(list), GetAncestor(list, GA_ROOT)) };
+        for hit in [list, parent, root] {
+            assert!(shell_drag_target(hit), "desktop hit {hit:?} stayed in the pane drag loop");
         }
-        let mut class = [0u16; 64];
-        let length = GetClassNameW(target, class.as_mut_ptr(), class.len() as i32);
-        let class = &class[..length as usize];
-        !class.iter().copied().eq("Progman".encode_utf16())
-            && !class.iter().copied().eq("WorkerW".encode_utf16())
     }
 }

@@ -1,3 +1,7 @@
+mod sort;
+mod sync;
+pub(super) use sync::{Batch, Goal};
+
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use super::diagnostics::{Stage, Sample, Metric};
 use super::wire::DesktopDrop;
@@ -57,21 +61,9 @@ trait View {
     fn layout_mode(&mut self) -> LayoutMode;
     fn sort_columns(&self) -> Vec<SORTCOLUMN>;
     fn set_sort_columns(&mut self, columns: &[SORTCOLUMN]) -> Result<()>;
+    fn layout_warning(&self, _error: windows::core::Error) {}
     fn drop_area(&mut self, drop: &DesktopDrop, icon_size: u32) -> Option<DropArea>;
 }
-// AddObject appends even in a sorted view. Explorer ignores an identical
-// SetSortColumns request. Repeating the last tie-breaker is order-equivalent
-// and forces a native sort without ever requesting the opposite direction.
-fn reapply_sort(view: &mut impl View, columns: &[SORTCOLUMN]) -> Result<()> {
-    let Some(&last) = columns.last() else { return Ok(()); };
-    let mut equivalent = columns.to_vec();
-    equivalent.push(last);
-    let refresh = view.set_sort_columns(&equivalent);
-    // Restore the exact column list even if the first call failed after writing.
-    view.set_sort_columns(columns)?;
-    refresh
-}
-
 struct ShellView<'a> {
     hwnd: windows_sys::Win32::Foundation::HWND,
     folder: &'a IFolderView2,
@@ -112,6 +104,9 @@ impl<'a> PresenceIndex<'a> {
     }
 }
 impl View for ShellView<'_> {
+    fn layout_warning(&self, error: windows::core::Error) {
+        super::diagnostics::failure(self.hwnd, Stage::Position, error.code());
+    }
     fn snapshot(&mut self, positions: bool) -> Result<Vec<Item>> {
         Ok(read_snapshot(self.folder, positions)?.items)
     }
@@ -623,6 +618,11 @@ fn read_snapshot(folder: &IFolderView2, positions: bool) -> Result<Snapshot> {
     })
 }
 
+pub(super) fn view_id(folder: &IFolderView2, index: i32) -> Option<Vec<u8>> {
+    let row = read_item(folder, index, false).ok()?;
+    Some(pidl_data(&row).ok()?.to_vec())
+}
+
 fn read_item(folder: &IFolderView2, index: i32, positions: bool) -> Result<Item> {
     unsafe {
         let mut row = Item {
@@ -686,35 +686,70 @@ fn read_rows(
 
 #[derive(Default)]
 pub struct Membership {
-    pub desired: BTreeSet<String>,
+    target: FilterTarget,
+    recovery: RecoveryJournal,
+    layout: LayoutState,
+    // This cache may be discarded at any time. It never owns recovery data.
     clean_view: Option<Vec<RowRevision>>,
+}
+
+#[derive(Default)]
+struct FilterTarget {
+    desired: BTreeSet<String>,
     desktop_drops: Vec<DesktopDrop>,
+}
+
+#[derive(Default)]
+struct RecoveryJournal {
     hidden: BTreeMap<String, Item>,
+    // Only managed slots survive preview and partial recovery.
+    manual_restore_slots: Option<BTreeMap<String, POINT>>,
+}
+
+#[derive(Default)]
+struct LayoutState {
     baseline: BTreeMap<String, POINT>,
     baseline_order: Vec<String>,
     user_layout_changed: bool,
-    // In manual mode, only still-managed icons may be restored. Keep
-    // their original slots even across a preview and partial exit recovery.
-    manual_restore_slots: Option<BTreeMap<String, POINT>>,
+    pending_sort: Option<Vec<SORTCOLUMN>>,
 }
+
 impl Membership {
+    pub(super) fn return_ids(&self) -> Option<Vec<Vec<u8>>> {
+        let hidden = &self.recovery.hidden;
+        let desired = &self.target.desired;
+        let count = hidden.len().checked_sub(desired.len())?;
+        if !(1..=16).contains(&count) { return None; }
+        // A mixed hide/release produces more candidates than the net change.
+        let ids = hidden.iter()
+            .filter(|(name, _)| !desired.contains(*name))
+            .take(count + 1)
+            .map(|(_, row)| Some(pidl_data(row).ok()?.to_vec()))
+            .collect::<Option<Vec<_>>>()?;
+        (ids.len() == count).then_some(ids)
+    }
+
+    pub fn has_targets(&self) -> bool {
+        !self.target.desired.is_empty()
+    }
+
     pub fn set_desired(&mut self, names: &[String], mut drops: Vec<DesktopDrop>) {
         self.clean_view = None;
-        self.desired = names.iter().map(|name| key(name)).collect();
+        self.target.desired = names.iter().map(|name| key(name)).collect();
         let mut seen = BTreeSet::new();
         // A newer drop takes precedence for an item. Keep the other offsets
         // relative to their original cursor, even if the original anchor moved.
         for drop in drops.iter_mut().rev() {
             drop.items.retain_mut(|item| {
                 item.name = key(&item.name);
-                !self.desired.contains(&item.name) && seen.insert(item.name.clone())
+                !self.target.desired.contains(&item.name) && seen.insert(item.name.clone())
             });
         }
-        self.desktop_drops.retain_mut(|drop| {
-            drop.items.retain(|item| !self.desired.contains(&item.name) && !seen.contains(&item.name));
+        self.target.desktop_drops.retain_mut(|drop| {
+            drop.items.retain(|item| !self.target.desired.contains(&item.name) && !seen.contains(&item.name));
             !drop.items.is_empty()
         });
-        self.desktop_drops.extend(drops.into_iter().filter(|drop| !drop.items.is_empty()));
+        self.target.desktop_drops.extend(drops.into_iter().filter(|drop| !drop.items.is_empty()));
     }
 
     pub fn paint_is_clean(&mut self, folder: &IFolderView2) -> std::result::Result<bool, ApplyError> {
@@ -739,12 +774,12 @@ impl Membership {
             if clean { self.clean_view = Some(cached); }
             return Ok(clean);
         }
-        if self.desired.is_empty() || !self.desktop_drops.is_empty()
-            || !self.has_baseline() || self.hidden.keys().any(|name| !self.desired.contains(name)) {
+        if self.target.desired.is_empty() || !self.target.desktop_drops.is_empty()
+            || !self.has_baseline() || self.recovery.hidden.keys().any(|name| !self.target.desired.contains(name)) {
             return Ok(false);
         }
         let current = read().map_err(failure)?;
-        if current.items.iter().any(|row| self.desired.contains(&row.name)) {
+        if current.items.iter().any(|row| self.target.desired.contains(&row.name)) {
             return Ok(false);
         }
         self.clean_view = Some(current.revisions);
@@ -756,27 +791,27 @@ impl Membership {
         // current coordinates happen to match. Otherwise leave equal positions alone.
         added
             || current.iter().any(|row| {
-                self.baseline
+                self.layout.baseline
                     .get(&row.name)
                     .is_some_and(|point| point.x != row.position.x || point.y != row.position.y)
             })
     }
 
     fn has_baseline(&self) -> bool {
-        !self.baseline.is_empty() || !self.baseline_order.is_empty()
+        !self.layout.baseline.is_empty() || !self.layout.baseline_order.is_empty()
     }
 
     fn remember_manual_slots(&mut self) {
-        self.manual_restore_slots.get_or_insert_with(|| self.hidden.iter()
+        self.recovery.manual_restore_slots.get_or_insert_with(|| self.recovery.hidden.iter()
             .filter_map(|(name, row)| Some((name.clone(), row.saved_position()?))).collect());
     }
 
     fn automatic_positions(&self, current: &[Item]) -> Vec<(*const ITEMIDLIST, POINT)> {
         // Auto-arrange insertion depends on the order of the position batch.
         let rows: HashMap<_, _> = current.iter().map(|row| (row.name.as_str(), row)).collect();
-        self.baseline_order.iter().filter_map(|name| {
+        self.layout.baseline_order.iter().filter_map(|name| {
             let row = rows.get(name.as_str())?;
-            Some((row.pidl.cast_const(), *self.baseline.get(name)?))
+            Some((row.pidl.cast_const(), *self.layout.baseline.get(name)?))
         }).collect()
     }
 
@@ -791,7 +826,7 @@ impl Membership {
             .map(|(index, row)| (row.name.as_str(), index)).collect();
         let mut occupied: Vec<_> = current.iter().map(|row| row.position).collect();
         let mut positions = Vec::new();
-        for drop in &self.desktop_drops {
+        for drop in &self.target.desktop_drops {
             let Some(area) = area(drop) else { continue; };
             let items: Vec<_> = drop.items.iter().filter_map(|item| {
                 let index = *indices.get(item.name.as_str())?;
@@ -819,14 +854,14 @@ impl Membership {
                 }
             }
         }
-        let dropped: BTreeSet<_> = self.desktop_drops.iter().flat_map(|drop| &drop.items)
+        let dropped: BTreeSet<_> = self.target.desktop_drops.iter().flat_map(|drop| &drop.items)
             .map(|item| item.name.as_str()).collect();
         let pending = release
             .iter()
             .filter(|name| !dropped.contains(name.as_str()))
             .filter_map(|name| {
                 let index = *indices.get(name.as_str())?;
-                let origin = self.hidden[name].saved_position()?;
+                let origin = self.recovery.hidden[name].saved_position()?;
                 let here = occupied[index];
                 (here.x != origin.x || here.y != origin.y).then_some((index, origin))
             })
@@ -839,7 +874,7 @@ impl Membership {
         self.clean_view = None;
         let old = key(old);
         let new = key(parsing_name);
-        if !self.desired.contains(&old) {
+        if !self.target.desired.contains(&old) {
             return Ok(());
         }
         let mut pidl = std::ptr::null_mut();
@@ -853,16 +888,16 @@ impl Membership {
                 None,
             )?;
         }
-        let manual_slot = self.manual_restore_slots.as_mut().and_then(|slots| {
+        let manual_slot = self.recovery.manual_restore_slots.as_mut().and_then(|slots| {
             let position = slots.remove(&old)?;
             slots.insert(new.clone(), position);
             Some(position)
         });
         let position = manual_slot
-            .or_else(|| self.baseline.get(&old).copied())
-            .or_else(|| self.hidden.get(&old).and_then(Item::saved_position));
-        self.hidden.remove(&old);
-        self.hidden.insert(
+            .or_else(|| self.layout.baseline.get(&old).copied())
+            .or_else(|| self.recovery.hidden.get(&old).and_then(Item::saved_position));
+        self.recovery.hidden.remove(&old);
+        self.recovery.hidden.insert(
             new.clone(),
             Item {
                 pidl,
@@ -872,294 +907,21 @@ impl Membership {
                 position: position.unwrap_or_default(),
             },
         );
-        self.desired.remove(&old);
-        self.desired.insert(new.clone());
-        if let Some(position) = self.baseline.remove(&old) {
-            self.baseline.insert(new.clone(), position);
+        self.target.desired.remove(&old);
+        self.target.desired.insert(new.clone());
+        if let Some(position) = self.layout.baseline.remove(&old) {
+            self.layout.baseline.insert(new.clone(), position);
         }
-        for name in &mut self.baseline_order {
+        for name in &mut self.layout.baseline_order {
             if *name == old {
                 *name = new.clone();
             }
         }
         Ok(())
     }
-    pub fn apply_before_write(
-        &mut self,
-        hwnd: windows_sys::Win32::Foundation::HWND,
-        folder: &IFolderView2,
-        object_view: &IShellFolderView,
-        paused: bool,
-        before_write: impl FnMut(),
-    ) -> std::result::Result<(), ApplyError> {
-        self.apply_view(&mut ShellView { hwnd, folder, objects: object_view, clean: &[] }, paused, before_write)
-    }
-    fn apply_view(
-        &mut self,
-        view: &mut impl View,
-        paused: bool,
-        mut before_write: impl FnMut(),
-    ) -> std::result::Result<(), ApplyError> {
-        self.clean_view = None;
-        if self.desired.is_empty() && self.hidden.is_empty() && !self.has_baseline() && self.desktop_drops.is_empty() {
-            return Ok(());
-        }
-        // A live Shell sort owns the entire automatic layout. No position
-        // will be replayed, even on detach. Still validate ordered identities
-        // twice and reject a mode change during potentially reentrant reads.
-        let mode = view.layout_mode();
-        let sort = if mode == LayoutMode::Automatic { view.sort_columns() } else { Vec::new() };
-        let mut current = view.snapshot(sort.is_empty()).map_err(|error| ApplyError {
-            error,
-            before_write: true,
-            stage: Stage::Snapshot,
-        })?;
-
-        if mode != view.layout_mode() || (mode == LayoutMode::Automatic && sort != view.sort_columns()) {
-            return Err(ApplyError { error: changed_snapshot(), before_write: true, stage: Stage::Snapshot });
-        }
-        if !self.has_baseline() && !self.desired.is_empty() && !paused {
-            self.baseline_order = current.iter().map(|row| row.name.clone()).collect();
-            self.baseline = current.iter().filter_map(|row| Some((row.name.clone(), row.saved_position()?))).collect();
-            self.user_layout_changed = false;
-        }
-        let release: Vec<_> = self
-            .hidden
-            .keys()
-            .filter(|name| paused || !self.desired.contains(*name))
-            .cloned()
-            .collect();
-        let visible: HashSet<_> = if release.is_empty() {
-            HashSet::new()
-        } else {
-            current.iter().map(|item| item.name.as_str()).collect()
-        };
-        let mut added = false;
-        for name in &release {
-            let row = &self.hidden[name];
-            if !visible.contains(name.as_str())
-                && view.exists(&row.parsing_name).map_err(|e| ApplyError::at(e, Stage::Existence))? {
-                before_write();
-                view.add(row).map_err(|e| ApplyError::at(e, Stage::Add))?;
-                added = true;
-            }
-        }
-        let icon_size = match mode {
-            LayoutMode::Manual(size) => Some(size),
-            _ => None,
-        };
-        let (recent, present) = if added {
-            let targets: Vec<_> = release.iter().map(|name| &self.hidden[name]).collect();
-            let recent = icon_size.and_then(|_| view.release_layout(&current, &targets).ok());
-            let present = match &recent {
-                Some(rows) => rows.iter().map(|row| row.name.clone()).collect(),
-                None => view.present(&targets, &current).map_err(|e| ApplyError::at(e, Stage::VerifyAdd))?,
-            };
-            (recent, present)
-        } else {
-            (None, if release.is_empty() && self.desktop_drops.is_empty() {
-                BTreeSet::new()
-            } else {
-                current.iter().map(|row| row.name.clone()).collect()
-            })
-        };
-        // Do not discard recovery PIDLs merely because AddObject returned S_OK.
-        // Keep the entire release set until all surviving targets are observed.
-        for name in &release {
-            if !present.contains(name)
-                && view.exists(&self.hidden[name].parsing_name).map_err(|e| ApplyError::at(e, Stage::Existence))? {
-                return Err(ApplyError::at(changed_snapshot(), Stage::VerifyAdd));
-            }
-        }
-        // Include retries where AddObject succeeded but verification failed.
-        if !sort.is_empty() && release.iter().any(|name| present.contains(name)) {
-            before_write();
-            reapply_sort(view, &sort).map_err(|e| ApplyError::at(e, Stage::Position))?;
-        }
-        // Check live occupancy after AddObject before restoring any positions.
-        if let Some(icon_size) = icon_size {
-            if (paused && !self.user_layout_changed)
-                || (!paused && self.desktop_drops.iter().flat_map(|drop| &drop.items)
-                    .any(|item| present.contains(&item.name)))
-            {
-                self.remember_manual_slots();
-            }
-            let rows = match recent.as_deref() {
-                Some(rows) => Some(rows),
-                None if !added => Some(current.as_slice()),
-                None if paused => {
-                    current = view.snapshot(true).map_err(|error| ApplyError::at(error, Stage::Position))?;
-                    Some(current.as_slice())
-                }
-                None => None,
-            };
-            if let Some(rows) = rows {
-                let positions = if paused {
-                    self.manual_restore_slots.as_ref()
-                        .map_or_else(Vec::new, |slots| restore_free_slots(rows, slots, icon_size))
-                } else {
-                    self.released_positions(rows, &release, icon_size, |drop| view.drop_area(drop, icon_size))
-                };
-                if !positions.is_empty() {
-                    before_write();
-                    let result = view.position(&positions);
-                    if paused {
-                        result.map_err(|error| ApplyError::at(error, Stage::Position))?;
-                    }
-                }
-            }
-        }
-        if !paused {
-            self.desktop_drops.clear();
-            if let Some(slots) = &mut self.manual_restore_slots {
-                slots.retain(|name, _| self.desired.contains(name));
-            }
-        }
-        for name in release {
-            self.hidden.remove(&name);
-        }
-        // A temporary pause (e.g. for Peek) keeps the existing restoration rule.
-        // Regular releases must not replay the entire original desktop layout.
-        if paused
-            && mode == LayoutMode::Automatic
-            && sort.is_empty()
-            && self.hidden.is_empty()
-            && !self.baseline.is_empty()
-            && self.manual_restore_slots.is_none()
-            && !self.user_layout_changed
-            && self.needs_position_restore(&current, added)
-        {
-            if added {
-                current = view.snapshot(true).map_err(|e| ApplyError::at(e, Stage::Position))?;
-            }
-            let positioned = self.automatic_positions(&current);
-            if !positioned.is_empty() {
-                before_write();
-                view.position(&positioned).map_err(|e| ApplyError::at(e, Stage::Position))?;
-            }
-        }
-        if !paused {
-            let mut removed = BTreeSet::new();
-            // Remove by PIDL, never by the indices invalidated by earlier removals.
-            let removing: Vec<_> = current.extract_if(.., |row| self.desired.contains(&row.name)).collect();
-            for row in removing.into_iter().rev() {
-                before_write();
-                // Record first: even a failing COM call may have changed the view.
-                let name = row.name.clone();
-                let mut row = row;
-                if let Some(previous) = self.hidden.get(&name) {
-                    row.position = previous.position;
-                    row.position_known = previous.position_known;
-                }
-                if let Some(slots) = &mut self.manual_restore_slots && row.position_known {
-                    row.position = *slots.entry(name.clone()).or_insert(row.position);
-                }
-                self.hidden.insert(name.clone(), row);
-                view.remove(&self.hidden[&name]).map_err(|e| ApplyError::at(e, Stage::Remove))?;
-                removed.insert(name);
-            }
-            if !removed.is_empty() {
-                let targets: Vec<_> = removed.iter().map(|name| &self.hidden[name]).collect();
-                let observed = view.present(&targets, &current).map_err(|e| ApplyError::at(e, Stage::VerifyRemove))?;
-                if !observed.is_empty() {
-                    return Err(ApplyError::at(changed_snapshot(), Stage::VerifyRemove));
-                }
-                // Keep the validated bystanders for immediate detach, even if
-                // there is no intervening paint. The next paint must still
-                // compare every ordered PIDL before accepting this prediction.
-                if !added {
-                    self.clean_view = current.iter().map(row_revision).collect::<Result<_>>().ok();
-                }
-            }
-        }
-        if !paused && self.desired.is_empty() {
-            self.baseline.clear();
-            self.baseline_order.clear();
-            self.user_layout_changed = false;
-            self.manual_restore_slots = None;
-        }
-        Ok(())
-    }
-    pub fn restore(&mut self, hwnd: windows_sys::Win32::Foundation::HWND, folder: &IFolderView2, object_view: &IShellFolderView) -> std::result::Result<(), ApplyError> {
-        let clean = self.clean_view.take().unwrap_or_default();
-        self.restore_view(&mut ShellView { hwnd, folder, objects: object_view, clean: &clean })
-    }
-    fn restore_view(&mut self, view: &mut impl View) -> std::result::Result<(), ApplyError> {
-        self.desired.clear();
-        self.desktop_drops.clear();
-        // Save the managed slots before verification retires individual recovery records.
-        let mode = if !self.has_baseline() && self.manual_restore_slots.is_none() {
-            LayoutMode::Unknown
-        } else {
-            view.layout_mode()
-        };
-        if matches!(mode, LayoutMode::Manual(_)) && !self.user_layout_changed {
-            self.remember_manual_slots();
-        }
-        let sort = if mode == LayoutMode::Automatic { view.sort_columns() } else { Vec::new() };
-        let had_hidden = !self.hidden.is_empty();
-        // Verify the batch once, but release each completed identity independently.
-        let targets: Vec<_> = self.hidden.values().collect();
-        let mut added = false;
-        let mut failure = None;
-        if !targets.is_empty() {
-            let present = view.present(&targets, &[]).map_err(|e| ApplyError::at(e, Stage::VerifyAdd))?;
-            self.hidden.retain(|name, item| {
-                if present.contains(name) {
-                    return false;
-                }
-                match view.exists(&item.parsing_name) {
-                    Ok(false) => return false,
-                    Ok(true) => {
-                        added = true; // A failed COM call may still have inserted it.
-                        if let Err(error) = view.add(item) {
-                            failure.get_or_insert_with(|| ApplyError::at(error, Stage::Add));
-                        }
-                    }
-                    Err(error) => { failure.get_or_insert_with(|| ApplyError::at(error, Stage::Existence)); }
-                }
-                true // Keep attempted additions until their presence is verified.
-            });
-            if added {
-                let targets: Vec<_> = self.hidden.values().collect();
-                let observed = view.present(&targets, &[]).map_err(|e| ApplyError::at(e, Stage::VerifyAdd))?;
-                self.hidden.retain(|name, _| !observed.contains(name));
-            }
-            if !self.hidden.is_empty() {
-                return Err(failure.unwrap_or_else(|| ApplyError::at(changed_snapshot(), Stage::VerifyAdd)));
-            }
-        }
-        // Layout is best effort once visibility has been verified. The recovery
-        // coordinator records Position as a warning and completes without refresh.
-        let layout = (|| -> Result<()> {
-            if !sort.is_empty() {
-                return if had_hidden { reapply_sort(view, &sort) } else { Ok(()) };
-            }
-            if let Some(slots) = &self.manual_restore_slots {
-                if let LayoutMode::Manual(icon_size) = mode {
-                    let current = view.snapshot(true)?;
-                    let positions = restore_free_slots(&current, slots, icon_size);
-                    if !positions.is_empty() { view.position(&positions)?; }
-                }
-                return Ok(());
-            }
-            if mode != LayoutMode::Automatic || self.baseline.is_empty() || self.user_layout_changed { return Ok(()); }
-            let current = view.snapshot(true)?;
-            if !self.needs_position_restore(&current, added) { return Ok(()); }
-            let positions = self.automatic_positions(&current);
-            if !positions.is_empty() { view.position(&positions)?; }
-            Ok(())
-        })();
-        self.baseline.clear();
-        self.baseline_order.clear();
-        self.user_layout_changed = false;
-        self.manual_restore_slots = None;
-        layout.map_err(|e| ApplyError::at(e, Stage::Position))
-    }
-
     pub fn user_changed_layout(&mut self) {
-        self.user_layout_changed = true;
-        self.manual_restore_slots = None;
+        self.layout.user_layout_changed = true;
+        self.recovery.manual_restore_slots = None;
     }
 }
 
@@ -1219,6 +981,8 @@ mod tests {
         manual_icon_size: Option<u32>,
         sort: Vec<SORTCOLUMN>,
         sort_writes: Vec<Vec<SORTCOLUMN>>,
+        fail_sort: BTreeSet<usize>,
+        last_known: BTreeSet<String>,
         positions: BTreeMap<String, POINT>,
         position_batches: Vec<Vec<(i32, i32)>>,
     }
@@ -1235,7 +999,8 @@ mod tests {
         }
     }
     impl View for FaultView {
-        fn present(&mut self, targets: &[&Item], _: &[Item]) -> Result<BTreeSet<String>> {
+        fn present(&mut self, targets: &[&Item], known: &[Item]) -> Result<BTreeSet<String>> {
+            self.last_known = known.iter().map(|item| item.name.clone()).collect();
             self.verify_reads += 1;
             if self.fail_verify || self.fail_verify_at == Some(self.verify_reads) { return Err(windows::Win32::Foundation::E_FAIL.into()); }
             Ok(targets.iter().filter(|row| self.visible.contains(&row.name)).map(|row| row.name.clone()).collect())
@@ -1282,6 +1047,9 @@ mod tests {
         fn sort_columns(&self) -> Vec<SORTCOLUMN> { self.sort.clone() }
         fn set_sort_columns(&mut self, columns: &[SORTCOLUMN]) -> Result<()> {
             self.sort_writes.push(columns.to_vec());
+            if self.fail_sort.contains(&self.sort_writes.len()) {
+                return Err(windows::Win32::Foundation::E_FAIL.into());
+            }
             self.sort = columns.to_vec();
             Ok(())
         }
@@ -1298,7 +1066,7 @@ mod tests {
     }
     fn hidden() -> Membership {
         let mut membership = Membership::default();
-        membership.hidden.insert("a".into(), row("a"));
+        membership.recovery.hidden.insert("a".into(), row("a"));
         membership
     }
     fn desktop_drop(x: i32, y: i32, items: &[(&str, [f32; 2])]) -> DesktopDrop {
@@ -1311,6 +1079,92 @@ mod tests {
         }
     }
     #[test]
+    fn manual_adds_and_positioning_share_a_single_turn() {
+        let mut members = hidden();
+        members.recovery.hidden.insert("b".into(), row("b"));
+        members.layout.baseline.insert("a".into(), POINT::default());
+        let mut view = FaultView { manual_icon_size: Some(32), ..Default::default() };
+        let pending = members.advance(&mut view, Goal::Restore, None, || {}, || true).unwrap();
+        assert!(pending.is_none());
+        assert_eq!(view.visible.len(), 2);
+        assert!(members.recovery.hidden.is_empty());
+    }
+
+    #[test]
+    fn cancelled_batch_recovers_only_issued_writes() {
+        let all: BTreeSet<String> = (0..12).map(|i| format!("row-{i:02}")).collect();
+        for stop in 1..12 {
+            let mut view = FaultView { visible: all.clone(), ..Default::default() };
+            let mut members = Membership::default();
+            members.set_desired(&all.iter().cloned().collect::<Vec<_>>(), vec![]);
+            let mut pending = None;
+            for _ in 0..stop {
+                pending = members.advance(&mut view, Goal::Filter, pending, || {}, || true).unwrap();
+                assert!(pending.is_some());
+            }
+            drop(pending);
+            assert_eq!(members.recovery.hidden.len(), stop);
+            assert_eq!(view.visible.len(), all.len() - stop);
+            members.restore_view(&mut view).unwrap();
+            assert_eq!(view.visible, all);
+            assert!(members.recovery.hidden.is_empty());
+        }
+    }
+
+    #[test]
+    fn interrupted_release_keeps_the_whole_journal_until_verified() {
+        let mut members = hidden();
+        for name in ["b", "c", "d"] {
+            members.recovery.hidden.insert(name.into(), row(name));
+        }
+        let mut view = FaultView::default();
+        let pending = members.advance(&mut view, Goal::Preview, None, || {}, || true).unwrap();
+        assert!(pending.is_some());
+        assert_eq!(members.recovery.hidden.len(), 4);
+        assert_eq!(view.visible.len(), 1);
+        drop(pending);
+        let mut pending = members.advance(&mut view, Goal::Restore, None, || {}, || true).unwrap();
+        assert!(pending.is_some());
+        // A refresh makes a previously confirmed row disappear between slices.
+        view.visible.remove("a");
+        let error = loop {
+            match members.advance(&mut view, Goal::Restore, pending, || {}, || true) {
+                Ok(Some(batch)) => pending = Some(batch),
+                Ok(None) => panic!("the missing row must stay recoverable"),
+                Err(error) => break error,
+            }
+        };
+        assert_eq!(error.stage, Stage::VerifyAdd);
+        assert_eq!(members.recovery.hidden.keys().cloned().collect::<Vec<_>>(), ["a"]);
+        members.restore_view(&mut view).unwrap();
+        assert_eq!(view.visible.len(), 4);
+    }
+
+    #[test]
+    fn changed_sort_between_slices_wins_and_reinserted_rows_force_retry() {
+        let mut members = hidden();
+        let mut view = FaultView {
+            visible: ["b".into(), "c".into(), "d".into()].into(),
+            sort: vec![SORTCOLUMN { direction: SORT_ASCENDING, ..Default::default() }],
+            ..Default::default()
+        };
+        members.set_desired(&["b".into(), "c".into()], vec![]);
+        let pending = members.advance(&mut view, Goal::Filter, None, || {}, || true).unwrap();
+        assert!(pending.is_some() && view.visible.contains("a"));
+        view.sort[0].direction = SORT_DESCENDING;
+        let pending = members.advance(&mut view, Goal::Filter, pending, || {}, || true).unwrap();
+        assert!(pending.is_some() && !view.visible.contains("c"));
+        assert!(view.sort_writes.is_empty());
+        view.visible.insert("c".into());
+        let error = members.advance(&mut view, Goal::Filter, pending, || {}, || true).err().unwrap();
+        assert_eq!(error.stage, Stage::VerifyRemove);
+        members.apply_view(&mut view, false, || {}).unwrap();
+        assert_eq!(view.visible, ["a".into(), "d".into()].into());
+        members.restore_view(&mut view).unwrap();
+        assert_eq!(view.visible.len(), 4);
+    }
+
+    #[test]
     fn paint_check_only_skips_transactions_with_no_membership_work() {
         let mut membership = hidden();
         membership.set_desired(&["a".into()], vec![]);
@@ -1321,7 +1175,7 @@ mod tests {
             revisions: vec![RowRevision { id: name.as_bytes().to_vec(), position: (0, 0) }],
         });
         assert!(!membership.check_paint(no_cache, no_read).unwrap());
-        membership.baseline.insert("a".into(), POINT { x: 10, y: 20 });
+        membership.layout.baseline.insert("a".into(), POINT { x: 10, y: 20 });
         assert!(membership.check_paint(no_cache, || snapshot("other")).unwrap());
         for _ in 0..120 {
             assert!(membership.check_paint(|ids| same_view(ids, || Ok(1), |_, id| Ok(id == b"other")), no_read).unwrap());
@@ -1339,8 +1193,8 @@ mod tests {
         assert!(membership.clean_view.is_none());
         membership.set_desired(&[], vec![]);
         assert!(!membership.check_paint(no_cache, no_read).unwrap());
-        assert!(membership.hidden.contains_key("a"));
-        assert_eq!(membership.baseline["a"].x, 10);
+        assert!(membership.recovery.hidden.contains_key("a"));
+        assert_eq!(membership.layout.baseline["a"].x, 10);
     }
 
     #[test]
@@ -1361,7 +1215,7 @@ mod tests {
             let mut membership = Membership::default();
             let mut item = row(&id);
             item.parsing_name = path.into();
-            membership.hidden.insert(id.clone(), item);
+            membership.recovery.hidden.insert(id.clone(), item);
             let mut view = FaultView { missing: [id.clone()].into(), ..Default::default() };
             if exiting {
                 membership.restore_view(&mut view).unwrap();
@@ -1380,11 +1234,11 @@ mod tests {
         let mut view = FaultView { unknown: true, ..Default::default() };
         let error = membership.apply_view(&mut view, false, || {}).unwrap_err();
         assert_eq!(error.stage, Stage::Existence);
-        assert!(membership.hidden.contains_key("a"));
+        assert!(membership.recovery.hidden.contains_key("a"));
         view.unknown = false;
         view.missing.insert("a".into());
         membership.apply_view(&mut view, false, || {}).unwrap();
-        assert!(membership.hidden.is_empty());
+        assert!(membership.recovery.hidden.is_empty());
         assert!(view.visible.is_empty());
     }
     #[test]
@@ -1394,40 +1248,40 @@ mod tests {
             let mut view = FaultView { add_error: !noop, add_noop: noop, ..Default::default() };
             let error = membership.apply_view(&mut view, false, || {}).unwrap_err();
             assert_eq!(error.stage, if noop { Stage::VerifyAdd } else { Stage::Add });
-            assert!(membership.hidden.contains_key("a"));
+            assert!(membership.recovery.hidden.contains_key("a"));
             // Delayed Shell enumeration or Refresh eventually exposes the item.
             view.visible.insert("a".into());
             membership.apply_view(&mut view, false, || {}).unwrap();
-            assert!(membership.hidden.is_empty());
+            assert!(membership.recovery.hidden.is_empty());
         }
     }
     #[test]
     fn failed_remove_after_mutation_remains_recoverable() {
         let mut membership = Membership::default();
-        membership.desired.insert("a".into());
+        membership.target.desired.insert("a".into());
         let mut view = FaultView { visible: ["a".into(), "unrelated".into()].into(), remove_error_after_write: true, ..Default::default() };
         let error = membership.apply_view(&mut view, false, || {}).unwrap_err();
         assert_eq!(error.stage, Stage::Remove);
         assert!(!error.before_write);
         assert!(!view.visible.contains("a"));
-        assert!(membership.hidden.contains_key("a"));
-        membership.desired.clear();
+        assert!(membership.recovery.hidden.contains_key("a"));
+        membership.target.desired.clear();
         membership.apply_view(&mut view, false, || {}).unwrap();
         assert!(view.visible.contains("a"));
         assert!(view.visible.contains("unrelated"));
-        assert!(membership.hidden.is_empty());
+        assert!(membership.recovery.hidden.is_empty());
     }
     #[test]
     fn successful_noop_remove_is_not_acknowledged_as_filtered() {
         let mut membership = Membership::default();
-        membership.desired.insert("a".into());
+        membership.target.desired.insert("a".into());
         let mut view = FaultView { visible: ["a".into()].into(), remove_noop: true, ..Default::default() };
         let error = membership.apply_view(&mut view, false, || {}).unwrap_err();
         assert_eq!(error.stage, Stage::VerifyRemove);
-        assert!(membership.hidden.contains_key("a"));
-        membership.desired.clear();
+        assert!(membership.recovery.hidden.contains_key("a"));
+        membership.target.desired.clear();
         membership.apply_view(&mut view, false, || {}).unwrap();
-        assert!(membership.hidden.is_empty());
+        assert!(membership.recovery.hidden.is_empty());
         assert!(view.visible.contains("a"));
     }
     #[test]
@@ -1437,20 +1291,20 @@ mod tests {
         let error = membership.apply_view(&mut view, false, || {}).unwrap_err();
         assert_eq!(error.stage, Stage::VerifyAdd);
         assert!(!error.before_write);
-        assert!(membership.hidden.contains_key("a"));
+        assert!(membership.recovery.hidden.contains_key("a"));
         assert!(view.visible.contains("a"));
         membership.apply_view(&mut view, false, || {}).unwrap();
-        assert!(membership.hidden.is_empty());
+        assert!(membership.recovery.hidden.is_empty());
     }
     #[test]
     fn layout_failure_does_not_keep_visibility_recovery_alive() {
         for fail_read in [None, Some(1)] {
             let mut membership = hidden();
-            membership.baseline.insert("a".into(), POINT { x: 20, y: 30 });
-            membership.baseline_order.push("a".into());
+            membership.layout.baseline.insert("a".into(), POINT { x: 20, y: 30 });
+            membership.layout.baseline_order.push("a".into());
             let mut view = FaultView { fail_position: true, fail_read, ..Default::default() };
             assert_eq!(membership.restore_view(&mut view).unwrap_err().stage, Stage::Position);
-            assert!(membership.hidden.is_empty());
+            assert!(membership.recovery.hidden.is_empty());
             assert!(view.visible.contains("a"));
             membership.restore_view(&mut view).unwrap();
         }
@@ -1461,7 +1315,7 @@ mod tests {
         let mut view = FaultView { fail_read: Some(1), ..Default::default() };
         membership.restore_view(&mut view).unwrap();
         assert!(view.visible.contains("a"));
-        assert!(membership.hidden.is_empty());
+        assert!(membership.recovery.hidden.is_empty());
         assert_eq!(view.reads, 0);
     }
     #[test]
@@ -1470,12 +1324,12 @@ mod tests {
             let mut membership = hidden();
             let mut view = FaultView { unknown, add_noop: noop, fail_verify: verify, ..Default::default() };
             assert!(membership.restore_view(&mut view).is_err());
-            assert!(membership.hidden.contains_key("a"));
+            assert!(membership.recovery.hidden.contains_key("a"));
             view.unknown = false;
             view.add_noop = false;
             view.fail_verify = false;
             membership.restore_view(&mut view).unwrap();
-            assert!(membership.hidden.is_empty());
+            assert!(membership.recovery.hidden.is_empty());
             assert!(view.visible.contains("a"));
         }
     }
@@ -1485,32 +1339,32 @@ mod tests {
         let mut view = FaultView { fail_verify_at: Some(2), ..Default::default() };
         assert_eq!(membership.restore_view(&mut view).unwrap_err().stage, Stage::VerifyAdd);
         assert!(view.visible.contains("a"));
-        assert!(membership.hidden.contains_key("a"));
+        assert!(membership.recovery.hidden.contains_key("a"));
         membership.restore_view(&mut view).unwrap();
-        assert!(membership.hidden.is_empty());
+        assert!(membership.recovery.hidden.is_empty());
     }
     #[test]
     fn one_failed_member_does_not_block_healthy_or_deleted_members() {
         for existence_error in [false, true] {
             let mut membership = hidden();
-            for name in ["b", "c", "d"] { membership.hidden.insert(name.into(), row(name)); }
+            for name in ["b", "c", "d"] { membership.recovery.hidden.insert(name.into(), row(name)); }
             let mut view = FaultView { visible: ["d".into()].into(), missing: ["c".into()].into(), ..Default::default() };
             if existence_error { view.unknown_names.insert("a".into()); }
             else { view.failed_add_names.insert("a".into()); }
             assert!(membership.restore_view(&mut view).is_err());
-            assert_eq!(membership.hidden.keys().cloned().collect::<Vec<_>>(), vec!["a"]);
+            assert_eq!(membership.recovery.hidden.keys().cloned().collect::<Vec<_>>(), vec!["a"]);
             assert_eq!(view.visible, ["b".into(), "d".into()].into());
             view.unknown_names.clear();
             view.failed_add_names.clear();
             membership.restore_view(&mut view).unwrap();
-            assert!(membership.hidden.is_empty());
+            assert!(membership.recovery.hidden.is_empty());
             assert_eq!(view.visible, ["a".into(), "b".into(), "d".into()].into());
         }
     }
     #[test]
     fn empty_recovery_does_not_wait_for_unreadable_layout() {
         let mut membership = Membership::default();
-        membership.baseline.insert("a".into(), POINT::default());
+        membership.layout.baseline.insert("a".into(), POINT::default());
         let mut view = FaultView { fail_read: Some(1), ..Default::default() };
         assert_eq!(membership.restore_view(&mut view).unwrap_err().stage, Stage::Position);
         membership.restore_view(&mut view).unwrap();
@@ -1551,7 +1405,7 @@ mod tests {
     #[test]
     fn removal_verification_does_not_read_layout_again() {
         let mut membership = Membership::default();
-        membership.desired.insert("a".into());
+        membership.target.desired.insert("a".into());
         let mut view = FaultView { visible: ["a".into(), "unrelated".into()].into(), fail_read: Some(2), ..Default::default() };
         membership.apply_view(&mut view, false, || {}).unwrap();
         assert_eq!(view.reads, 1);
@@ -1560,25 +1414,25 @@ mod tests {
     #[test]
     fn verification_failure_retains_desired_membership_for_retry() {
         let mut membership = Membership::default();
-        membership.desired.insert("a".into());
+        membership.target.desired.insert("a".into());
         let mut view = FaultView { visible: ["a".into()].into(), fail_verify: true, ..Default::default() };
         let error = membership.apply_view(&mut view, false, || {}).unwrap_err();
         assert!(error.retryable());
         assert!(!error.before_write);
         view.fail_verify = false;
         membership.apply_view(&mut view, false, || {}).unwrap();
-        assert!(membership.hidden.contains_key("a"));
-        assert!(membership.desired.contains("a"));
+        assert!(membership.recovery.hidden.contains_key("a"));
+        assert!(membership.target.desired.contains("a"));
     }
     #[test]
     fn batch_validation_allows_unrelated_items_and_preserves_other_members() {
         let mut membership = hidden();
-        membership.hidden.insert("b".into(), row("b"));
-        membership.desired.insert("b".into());
+        membership.recovery.hidden.insert("b".into(), row("b"));
+        membership.target.desired.insert("b".into());
         let mut view = FaultView { visible: ["unrelated".into()].into(), ..Default::default() };
         membership.apply_view(&mut view, false, || {}).unwrap();
-        assert!(!membership.hidden.contains_key("a"));
-        assert!(membership.hidden.contains_key("b"));
+        assert!(!membership.recovery.hidden.contains_key("a"));
+        assert!(membership.recovery.hidden.contains_key("b"));
         assert_eq!(view.visible, ["a".into(), "unrelated".into()].into());
     }
     #[test]
@@ -1627,7 +1481,7 @@ mod tests {
             view.sort = vec![primary, secondary];
             membership.set_desired(&["b".into()], vec![]);
             membership.apply_view(&mut view, false, || {}).unwrap();
-            assert_eq!(view.sort_writes, [vec![primary, secondary, secondary], vec![primary, secondary]]);
+            assert_eq!(view.sort_writes, [vec![primary, secondary], vec![primary, secondary, secondary], vec![primary, secondary]]);
             assert_eq!(view.visible, ["a".into(), "c".into(), "d".into()].into());
             view.sort_writes.clear();
             view.sort = vec![secondary];
@@ -1635,7 +1489,7 @@ mod tests {
                 membership.apply_view(&mut view, true, || {}).unwrap();
             }
             membership.restore_view(&mut view).unwrap();
-            assert_eq!(view.sort_writes, [vec![secondary, secondary], vec![secondary]]);
+            assert_eq!(view.sort_writes, [vec![secondary], vec![secondary, secondary], vec![secondary]]);
             assert!(view.position_batches.is_empty());
             assert_eq!(view.visible.len(), 4);
         }
@@ -1653,7 +1507,7 @@ mod tests {
             };
             membership.set_desired(&["a".into()], vec![]);
             membership.apply_view(&mut view, false, || {}).unwrap();
-            assert_eq!(membership.hidden["a"].saved_position(), None);
+            assert_eq!(membership.recovery.hidden["a"].saved_position(), None);
             view.manual_icon_size = Some(32);
             view.positions.insert("a".into(), POINT { x: 650, y: 70 });
             if detach {
@@ -1665,6 +1519,76 @@ mod tests {
             assert!(view.sort_writes.is_empty() && view.position_batches.is_empty());
             assert_eq!(view.visible.len(), 2);
         }
+    }
+
+    #[test]
+    fn sort_failure_cannot_undo_a_swap_or_leave_a_temporary_column() {
+        for failure in [1, 2, 3] {
+            let mut membership = Membership::default();
+            let sort = vec![SORTCOLUMN { direction: SORT_DESCENDING, ..Default::default() }];
+            let mut view = FaultView {
+                visible: ["a".into(), "b".into()].into(),
+                sort: sort.clone(),
+                fail_sort: [failure].into(),
+                ..Default::default()
+            };
+            membership.set_desired(&["a".into()], vec![]);
+            membership.apply_view(&mut view, false, || {}).unwrap();
+            membership.set_desired(&["b".into()], vec![]);
+            membership.apply_view(&mut view, false, || {}).unwrap();
+            assert_eq!(view.visible, ["a".into()].into());
+            assert_eq!(view.sort, sort);
+            membership.restore_view(&mut view).unwrap();
+            assert_eq!(view.sort, sort);
+            assert_eq!(view.visible.len(), 2);
+        }
+    }
+
+    #[test]
+    fn pending_sort_repair_only_reverts_our_own_temporary_column() {
+        let primary = SORTCOLUMN { direction: SORT_DESCENDING, ..Default::default() };
+        let changed = SORTCOLUMN { direction: SORT_ASCENDING, ..Default::default() };
+        for external in [false, true] {
+            let mut membership = hidden();
+            let mut view = FaultView {
+                sort: vec![primary],
+                fail_sort: [3, 4].into(),
+                ..Default::default()
+            };
+            membership.apply_view(&mut view, false, || {}).unwrap();
+            assert!(membership.recovery.hidden.is_empty() && view.visible.contains("a"));
+            assert_eq!(view.sort, [primary, primary]);
+            assert_eq!(membership.layout.pending_sort, Some(vec![primary]));
+            if external { view.sort = vec![changed]; }
+            membership.restore_view(&mut view).unwrap();
+            assert!(membership.layout.pending_sort.is_none());
+            assert_eq!(view.sort, [if external { changed } else { primary }]);
+            assert_eq!(view.sort_writes.len(), if external { 4 } else { 5 });
+        }
+    }
+
+    #[test]
+    fn preview_position_error_keeps_the_filter_ready_to_resume() {
+        let mut membership = hidden();
+        membership.target.desired.insert("a".into());
+        membership.layout.baseline.insert("a".into(), POINT::default());
+        membership.layout.baseline_order.push("a".into());
+        let mut view = FaultView { fail_position: true, ..Default::default() };
+        membership.apply_view(&mut view, true, || {}).unwrap();
+        assert!(membership.recovery.hidden.is_empty() && view.visible.contains("a"));
+        membership.apply_view(&mut view, false, || {}).unwrap();
+        assert!(membership.recovery.hidden.contains_key("a") && view.visible.is_empty());
+    }
+
+    #[test]
+    fn swap_verification_knows_the_released_bystanders() {
+        let mut membership = hidden();
+        membership.set_desired(&["b".into()], vec![]);
+        let mut view = FaultView { visible: ["b".into(), "c".into()].into(), ..Default::default() };
+        membership.apply_view(&mut view, false, || {}).unwrap();
+        assert_eq!(view.last_known, ["a".into(), "c".into()].into());
+        assert_eq!(view.visible, view.last_known);
+        assert_eq!(membership.recovery.hidden.len(), 1);
     }
 
     #[test]
@@ -1709,12 +1633,12 @@ mod tests {
         for keep_hidden in [false, true] {
             let mut membership = hidden();
             let original = POINT { x: 100, y: 0 };
-            membership.hidden.get_mut("a").unwrap().position = original;
-            membership.baseline = [("a".into(), original), ("other".into(), POINT { x: 200, y: 0 })].into();
-            membership.baseline_order = vec!["a".into(), "other".into()];
+            membership.recovery.hidden.get_mut("a").unwrap().position = original;
+            membership.layout.baseline = [("a".into(), original), ("other".into(), POINT { x: 200, y: 0 })].into();
+            membership.layout.baseline_order = vec!["a".into(), "other".into()];
             if keep_hidden {
-                membership.hidden.insert("b".into(), row("b"));
-                membership.desired.insert("b".into());
+                membership.recovery.hidden.insert("b".into(), row("b"));
+                membership.target.desired.insert("b".into());
             }
             let mut view = FaultView {
                 visible: ["other".into()].into(),
@@ -1728,18 +1652,18 @@ mod tests {
             assert_eq!(view.layout_reads, 1);
             assert_eq!(view.verify_reads, 0, "the layout also confirms added PIDLs");
             assert!(view.visible.contains("a"));
-            assert!(!membership.hidden.contains_key("a"));
-            assert_eq!(membership.hidden.contains_key("b"), keep_hidden);
+            assert!(!membership.recovery.hidden.contains_key("a"));
+            assert_eq!(membership.recovery.hidden.contains_key("b"), keep_hidden);
         }
     }
     #[test]
     fn manual_release_reuses_freed_slots_without_moving_occupied_ones() {
         let mut membership = hidden();
-        membership.hidden.get_mut("a").unwrap().position = POINT { x: 200, y: 0 };
+        membership.recovery.hidden.get_mut("a").unwrap().position = POINT { x: 200, y: 0 };
         for (name, x) in [("b", 100), ("c", 20)] {
             let mut item = row(name);
             item.position = POINT { x, y: 0 };
-            membership.hidden.insert(name.into(), item);
+            membership.recovery.hidden.insert(name.into(), item);
         }
         let mut view = FaultView {
             visible: ["other".into()].into(),
@@ -1754,28 +1678,28 @@ mod tests {
         membership.apply_view(&mut view, false, || {}).unwrap();
         assert_eq!(view.position_batches, [vec![(100, 0), (200, 0)]]);
         assert_eq!(view.visible.len(), 4);
-        assert!(membership.hidden.is_empty());
+        assert!(membership.recovery.hidden.is_empty());
     }
     #[test]
     fn release_in_auto_arrange_leaves_positioning_to_explorer() {
         let mut membership = hidden();
-        membership.baseline = [
+        membership.layout.baseline = [
             ("a".into(), POINT { x: 100, y: 0 }),
             ("other".into(), POINT { x: 200, y: 0 }),
         ].into();
-        membership.baseline_order = vec!["a".into(), "other".into()];
+        membership.layout.baseline_order = vec!["a".into(), "other".into()];
         membership.set_desired(&[], vec![desktop_drop(316, 216, &[("a", [0.0, 0.0])])]);
         let mut view = FaultView { visible: ["other".into()].into(), ..Default::default() };
         membership.apply_view(&mut view, false, || {}).unwrap();
         assert_eq!(view.reads, 1, "auto arrange only reads the initial snapshot");
         assert!(view.position_batches.is_empty());
-        assert!(membership.desktop_drops.is_empty());
+        assert!(membership.target.desktop_drops.is_empty());
         assert!(view.visible.contains("a"));
     }
     #[test]
     fn manual_drop_uses_the_cursor_instead_of_the_old_position() {
         let mut membership = hidden();
-        membership.hidden.get_mut("a").unwrap().position = POINT { x: 100, y: 0 };
+        membership.recovery.hidden.get_mut("a").unwrap().position = POINT { x: 100, y: 0 };
         membership.set_desired(&[], vec![desktop_drop(-320, 216, &[("A", [0.0, 0.0])])]);
         let mut view = FaultView {
             manual_icon_size: Some(32),
@@ -1788,7 +1712,7 @@ mod tests {
         membership.set_desired(&[], Vec::new());
         membership.apply_view(&mut view, false, || {}).unwrap();
         assert_eq!(view.position_batches, [vec![(-336, 200)]]);
-        assert!(membership.desktop_drops.is_empty());
+        assert!(membership.target.desktop_drops.is_empty());
     }
     #[test]
     fn manual_drop_moves_the_whole_group_to_avoid_an_occupied_slot() {
@@ -1811,14 +1735,14 @@ mod tests {
     fn preview_and_exit_keep_drop_and_restore_only_unoccupied_original_slots() {
         for (preview, occupied) in [(false, false), (true, false), (false, true), (true, true)] {
             let mut membership = hidden();
-            membership.hidden.insert("b".into(), row("b"));
+            membership.recovery.hidden.insert("b".into(), row("b"));
             let original = POINT { x: 100, y: 0 };
             let landing = POINT { x: 300, y: 200 };
             let other_origin = if occupied { landing } else { POINT { x: 200, y: 0 } };
-            membership.hidden.get_mut("a").unwrap().position = original;
-            membership.hidden.get_mut("b").unwrap().position = other_origin;
-            membership.baseline = [("a".into(), original), ("b".into(), other_origin)].into();
-            membership.baseline_order = vec!["a".into(), "b".into()];
+            membership.recovery.hidden.get_mut("a").unwrap().position = original;
+            membership.recovery.hidden.get_mut("b").unwrap().position = other_origin;
+            membership.layout.baseline = [("a".into(), original), ("b".into(), other_origin)].into();
+            membership.layout.baseline_order = vec!["a".into(), "b".into()];
             membership.set_desired(&["b".into()], vec![desktop_drop(316, 216, &[("a", [0.0, 0.0])])]);
             let mut view = FaultView {
                 manual_icon_size: Some(32),
@@ -1841,7 +1765,7 @@ mod tests {
                 assert_eq!(view.position_batches, expected);
                 membership.apply_view(&mut view, false, || {}).unwrap();
                 assert!(!view.visible.contains("b"));
-                let saved = membership.hidden["b"].position;
+                let saved = membership.recovery.hidden["b"].position;
                 assert_eq!((saved.x, saved.y), (other_origin.x, other_origin.y));
                 // Explorer can pick a temporary slot when the item is next added.
                 view.positions.insert("b".into(), POINT { x: 500, y: 0 });
@@ -1860,7 +1784,7 @@ mod tests {
         for (name, x) in [("b", 200), ("c", 300)] {
             let mut item = row(name);
             item.position = POINT { x, y: 0 };
-            membership.hidden.insert(name.into(), item);
+            membership.recovery.hidden.insert(name.into(), item);
         }
         membership.set_desired(&["b".into(), "c".into()], vec![desktop_drop(416, 216, &[("a", [0.0, 0.0])])]);
         let mut view = FaultView { manual_icon_size: Some(32), ..Default::default() };
@@ -1959,7 +1883,7 @@ mod tests {
             ("d", [1.0, 0.0]), ("e", [2.0, 0.0]), ("f", [-2.0, 1.0]),
         ];
         for (name, _) in items {
-            membership.hidden.insert(name.into(), row(name));
+            membership.recovery.hidden.insert(name.into(), row(name));
         }
         membership.set_desired(&[], vec![desktop_drop(-750, 570, &items)]);
         let mut view = FaultView { manual_icon_size: Some(32), ..Default::default() };
@@ -1973,7 +1897,7 @@ mod tests {
     fn failed_manual_positioning_keeps_verified_icons_on_the_desktop() {
         for fail_layout in [false, true] {
             let mut membership = hidden();
-            membership.hidden.get_mut("a").unwrap().position = POINT { x: 100, y: 0 };
+            membership.recovery.hidden.get_mut("a").unwrap().position = POINT { x: 100, y: 0 };
             let mut view = FaultView {
                 fail_layout,
                 fail_position: true,
@@ -1982,7 +1906,7 @@ mod tests {
             };
             membership.apply_view(&mut view, false, || {}).unwrap();
             assert!(view.visible.contains("a"));
-            assert!(membership.hidden.is_empty());
+            assert!(membership.recovery.hidden.is_empty());
             assert_eq!(view.verify_reads, usize::from(fail_layout));
         }
     }
@@ -1990,7 +1914,7 @@ mod tests {
     fn unchanged_layout_does_not_reposition_but_insertions_keep_original_order() {
         let mut membership = Membership::default();
         membership
-            .baseline
+            .layout.baseline
             .insert("one".into(), POINT { x: 10, y: 20 });
         let mut rows = vec![Item {
             pidl: std::ptr::null_mut(),
@@ -2051,7 +1975,7 @@ mod tests {
             // No writes or timing thresholds: Explorer latency varies by machine.
             let mut membership = Membership::default();
             membership.set_desired(&["not-a-real-desktop-item".into()], vec![]);
-            membership.baseline.insert("baseline".into(), POINT::default());
+            membership.layout.baseline.insert("baseline".into(), POINT::default());
             assert!(membership.paint_is_clean(&folder).unwrap());
             let mut cold = Vec::new();
             let mut warm = Vec::new();
@@ -2123,23 +2047,23 @@ mod tests {
             let old = key(&before.to_string_lossy());
             let new = key(&after.to_string_lossy());
             let mut membership = Membership::default();
-            membership.desired.insert(old.clone());
+            membership.target.desired.insert(old.clone());
             membership
-                .baseline
+                .layout.baseline
                 .insert(old.clone(), POINT { x: 120, y: 240 });
-            membership.baseline_order.push(old.clone());
+            membership.layout.baseline_order.push(old.clone());
             std::fs::rename(&before, &after).unwrap();
             membership.replace_identity(&old, &after.to_string_lossy()).unwrap();
-            assert_eq!(membership.hidden[&new].parsing_name, after.to_string_lossy());
-            assert!(exists(&membership.hidden[&new].parsing_name).unwrap());
-            assert!(!membership.desired.contains(&old));
-            assert!(membership.desired.contains(&new));
-            assert_eq!(membership.baseline_order, vec![new.clone()]);
-            assert_eq!(membership.baseline[&new].x, 120);
-            assert_eq!(membership.hidden[&new].position.y, 240);
-            assert!(!membership.hidden[&new].pidl.is_null());
+            assert_eq!(membership.recovery.hidden[&new].parsing_name, after.to_string_lossy());
+            assert!(exists(&membership.recovery.hidden[&new].parsing_name).unwrap());
+            assert!(!membership.target.desired.contains(&old));
+            assert!(membership.target.desired.contains(&new));
+            assert_eq!(membership.layout.baseline_order, vec![new.clone()]);
+            assert_eq!(membership.layout.baseline[&new].x, 120);
+            assert_eq!(membership.recovery.hidden[&new].position.y, 240);
+            assert!(!membership.recovery.hidden[&new].pidl.is_null());
             let item: IShellItem =
-                unsafe { SHCreateItemFromIDList(membership.hidden[&new].pidl).unwrap() };
+                unsafe { SHCreateItemFromIDList(membership.recovery.hidden[&new].pidl).unwrap() };
             let raw = unsafe { item.GetDisplayName(SIGDN_FILESYSPATH).unwrap() };
             let actual = unsafe { raw.to_string().unwrap() };
             unsafe {
@@ -2151,7 +2075,7 @@ mod tests {
                     .replace_identity(&new, &root.join("missing.txt").to_string_lossy())
                     .is_err()
             );
-            assert!(membership.desired.contains(&new));
+            assert!(membership.target.desired.contains(&new));
         }
         std::fs::remove_file(after).unwrap();
         std::fs::remove_dir(root).unwrap();

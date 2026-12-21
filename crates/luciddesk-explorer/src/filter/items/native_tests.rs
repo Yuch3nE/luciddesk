@@ -147,24 +147,41 @@ fn native_sorted_batch_release_and_detach() {
         let hwnd = FindWindowExW(parent, null_mut(), windows_sys::w!("SysListView32"), null());
         assert!(!hwnd.is_null());
         view.SetViewModeAndIconSize(FVM_ICON, 32).unwrap();
+        let run = |membership: &mut Membership, goal| {
+            let mut batch = None;
+            let mut turns = 0;
+            wait_for("sliced membership", || {
+                turns += 1;
+                batch = membership.run_slice(hwnd, &view, &objects, goal, batch.take(), || {}).unwrap();
+                batch.is_none()
+            });
+            turns
+        };
         for detach in [false, true] {
             view.SetSortColumns(&[name_sort(SORT_ASCENDING)]).unwrap();
             check_layout(&view, &all, SORT_ASCENDING);
             let mut membership = Membership::default();
             membership.set_desired(&targets, vec![]);
-            membership
-                .apply_before_write(hwnd, &view, &objects, false, || {})
-                .unwrap();
+            run(&mut membership, Goal::Filter);
             check_layout(&view, &visible, SORT_ASCENDING);
             view.SetSortColumns(&[name_sort(SORT_DESCENDING)]).unwrap();
             check_layout(&view, &filtered, SORT_DESCENDING);
+            // Swap the entire hidden set in a single transaction. Check both
+            // the newly released rows and the next release without a paint.
+            membership.set_desired(&visible, vec![]);
+            let turns = run(&mut membership, Goal::Filter);
+            assert!(turns > 1, "large swaps must return to the Shell message loop");
+            let immediate: IShellItemArray =
+                view.Items(SVGIO_ALLVIEW | SVGIO_FLAG_VIEWORDER).unwrap();
+            assert_eq!(immediate.GetCount().unwrap() as usize, targets.len());
+            let swapped: Vec<_> = targets.iter().rev().cloned().collect();
+            check_layout(&view, &swapped, SORT_DESCENDING);
+            assert_eq!(membership.clean_view.as_ref().unwrap().len(), targets.len());
             if detach {
-                membership.restore(hwnd, &view, &objects).unwrap();
+                run(&mut membership, Goal::Restore);
             } else {
                 membership.set_desired(&[], vec![]);
-                membership
-                    .apply_before_write(hwnd, &view, &objects, false, || {})
-                    .unwrap();
+                run(&mut membership, Goal::Filter);
             }
             check_layout(&view, &descending, SORT_DESCENDING);
         }

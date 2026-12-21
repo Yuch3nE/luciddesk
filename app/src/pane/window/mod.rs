@@ -1325,9 +1325,8 @@ where
                                             y: start.y - origin.y,
                                         },
                                     });
-                                // External applications need an OLE data object while
-                                // the button is down; internal drops use mouse-up to
-                                // change pane membership or ordering.
+                                // Hand off once. PaneDropSource keeps a desktop release
+                                // inside LucidDesk after Explorer shows drag feedback.
                                 let grabbed = item_drag.identity.take().unwrap();
                                 let offset = item_drag.offset;
                                 item_drag.cancel();

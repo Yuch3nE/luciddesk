@@ -22,6 +22,17 @@ const ATTACH_TIMEOUT: Duration = Duration::from_secs(3);
 const ACK_TIMEOUT: Duration = Duration::from_secs(3);
 const MENU_ACK_TIMEOUT: Duration = Duration::from_secs(5);
 const SEND_TIMEOUT_MS: u32 = 1500;
+const MAX_BATCH_WAIT: Duration = Duration::from_secs(12);
+
+fn recent_slice(view: HWND, sequence: u32, elapsed: Duration) -> bool {
+    if elapsed >= MAX_BATCH_WAIT { return false; }
+    unsafe {
+        if GetPropW(view, BATCH_SEQUENCE) as usize != sequence as usize { return false; }
+        let tick = GetPropW(view, BATCH_TICK) as usize as u32;
+        let now = windows_sys::Win32::System::SystemInformation::GetTickCount();
+        tick != 0 && now.wrapping_sub(tick) < ACK_TIMEOUT.as_millis() as u32
+    }
+}
 
 #[derive(Clone, Copy)]
 struct PendingHidden {
@@ -318,12 +329,16 @@ impl FilterSession {
                 return Err(format!("桌面过滤连接已断开; {}", diagnostics::summary(self.view)));
             }
             if GetPropW(self.view, ACK) as usize != sequence as usize {
-                if started.elapsed() >= ACK_TIMEOUT {
+                let elapsed = started.elapsed();
+                if elapsed < ACK_TIMEOUT || recent_slice(self.view, sequence, elapsed) {
+                    return Ok(false);
+                }
+                // Finish publishes ACK before removing the progress marker.
+                if GetPropW(self.view, ACK) as usize != sequence as usize {
                     self.retired.set(true);
                     self.pending_hidden.set(None);
                     return Err(format!("桌面分组同步确认超时; sequence={sequence}; {}", diagnostics::summary(self.view)));
                 }
-                return Ok(false);
             }
             self.pending_hidden.set(None);
             let error = GetPropW(self.view, REQUEST_ERROR) as usize as u32;
@@ -620,7 +635,7 @@ impl FilterSession {
             // The menu worker itself allows three seconds to prepare. Give
             // its reply time to reach this outer IPC boundary before timing out.
             let timeout = if wire::is_menu_transaction(op) { MENU_ACK_TIMEOUT } else { ACK_TIMEOUT };
-            while started.elapsed() < timeout {
+            loop {
                 if op == wire::DETACH && GetPropW(self.view, OWNER).is_null() {
                     return Ok(());
                 }
@@ -629,6 +644,14 @@ impl FilterSession {
                 }
                 if GetPropW(self.view, ACK) as usize == sequence as usize {
                     return self.ack_result(op);
+                }
+                // Check ACK before progress: the final slice clears its marker.
+                let elapsed = started.elapsed();
+                if elapsed >= timeout && !recent_slice(self.view, sequence, elapsed) {
+                    if GetPropW(self.view, ACK) as usize == sequence as usize {
+                        return self.ack_result(op);
+                    }
+                    break;
                 }
                 Self::pump_request_messages(op)?;
             }
@@ -991,6 +1014,13 @@ mod update_tests {
             session.submit_hidden(&names).unwrap();
             let sequence = session.pending_hidden.get().unwrap().sequence;
             session.pending_hidden.set(Some(PendingHidden { sequence, started: Instant::now() - Duration::from_secs(4) }));
+            let now = windows_sys::Win32::System::SystemInformation::GetTickCount();
+            SetPropW(hwnd, BATCH_SEQUENCE, sequence as usize as _);
+            SetPropW(hwnd, BATCH_TICK, now.max(1) as usize as _);
+            assert_eq!(session.poll_hidden(), Ok(false), "a live batch may outlast one ACK interval");
+            assert!(!recent_slice(hwnd, sequence.wrapping_add(1), ACK_TIMEOUT));
+            assert!(!recent_slice(hwnd, sequence, MAX_BATCH_WAIT));
+            SetPropW(hwnd, BATCH_TICK, now.wrapping_sub(4000) as usize as _);
             assert!(session.poll_hidden().unwrap_err().contains("确认超时"));
             assert!(!session.is_alive());
             SetPropW(hwnd, ACK, sequence as usize as _);
