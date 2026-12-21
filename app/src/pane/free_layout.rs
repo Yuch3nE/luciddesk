@@ -400,6 +400,13 @@ mod tests {
             let (_, shifted) = model.drop_destination(grid, x + offset.x - 4.5, y + offset.y + 7.25, offset);
             assert_eq!(shifted, Some(PointDip::new(position.x - 4.5, position.y + 7.25)));
         }
+        let grid = model.grid(600.0, 400.0);
+        model.scrollbar.presented = Some(425.25);
+        let (x, y) = model.visual_cell(grid, 0);
+        assert_eq!(y, grid.content_top + position.y - 425.25);
+        assert!(model.hit(grid, x + offset.x, y + offset.y, 1.0).is_some());
+        assert_eq!(model.drop_destination(grid, x + offset.x, y + offset.y, offset).1, Some(position));
+        model.scrollbar.presented = None;
         model.free_layout = false;
         model.scroll = 3;
         let grid = model.grid(600.0, 400.0);
@@ -407,6 +414,10 @@ mod tests {
             grid.content_top + grid.cell_height * 0.5, offset);
         assert_eq!(at, 3 * grid.columns + 1);
         assert_eq!(free, None);
+        model.scrollbar.presented = Some(1.25);
+        let (at, _) = model.drop_destination(grid, layout::PADDING + grid.cell_width * 1.5,
+            grid.content_top + grid.cell_height * 0.5, offset);
+        assert_eq!(at, grid.columns + 1);
     }
 
     #[test]

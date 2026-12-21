@@ -1160,7 +1160,7 @@ mod tests {
                         assert_eq!(hit(&model, width, x, y), Some(expected));
                         assert!(rect.y >= 0.0 && rect.y + rect.height <= layout::HEADER);
                         assert!(model.header_button(width, x, y).is_none());
-                        assert!(model.grid(width, 360.0).hit(x, y, 0, 3).is_none());
+                        assert!(model.grid(width, 360.0).hit(x, y, 0.0, 3).is_none());
                         assert!(rect.x >= 0.0 && rect.x + rect.width <= width);
                     }
                 }

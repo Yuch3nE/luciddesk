@@ -144,8 +144,10 @@ impl Grid {
                 .max(1.0) as usize,
         }
     }
-    pub fn origin_at(self, scroll: usize, count: usize) -> f32 {
-        self.row_origin(scroll, count)
+    pub fn origin_at(self, scroll: f32, count: usize) -> f32 {
+        let from = self.row_origin(scroll.floor() as usize, count);
+        let to = self.row_origin(scroll.ceil() as usize, count);
+        from + (to - from) * scroll.fract()
     }
     fn row_origin(self, scroll: usize, count: usize) -> f32 {
         // At the end, expose part of the preceding row instead of leaving
@@ -166,7 +168,7 @@ impl Grid {
     }
 
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-    pub fn hit(self, x: f32, y: f32, scroll: usize, count: usize) -> Option<usize> {
+    pub fn hit(self, x: f32, y: f32, scroll: f32, count: usize) -> Option<usize> {
         if x < PADDING || y < self.content_top {
             return None;
         }
@@ -174,12 +176,8 @@ impl Grid {
         if column >= self.columns {
             return None;
         }
-        let origin = self.row_origin(scroll, count);
-        let row = if y < origin {
-            scroll.checked_sub(1)?
-        } else {
-            ((y - origin) / self.cell_height).floor() as usize + scroll
-        };
+        let origin = self.origin_at(scroll, count);
+        let row = ((y - origin) / self.cell_height + scroll).floor() as usize;
         let index = row * self.columns + column;
         (index < count).then_some(index)
     }
@@ -230,9 +228,9 @@ mod tests {
         assert_eq!(wide.columns, 5);
         assert_eq!(narrow.columns, 3);
         let (x, y) = narrow.cell(7, 1, 12);
-        assert_eq!(narrow.hit(x + 20.0, y + 20.0, 1, 12), Some(7));
-        assert_eq!(narrow.hit(20.0, 20.0, 0, 12), None);
-        assert_eq!(narrow.hit(280.0, 60.0, 0, 12), None);
+        assert_eq!(narrow.hit(x + 20.0, y + 20.0, 1.0, 12), Some(7));
+        assert_eq!(narrow.hit(20.0, 20.0, 0.0, 12), None);
+        assert_eq!(narrow.hit(280.0, 60.0, 0.0, 12), None);
         assert_eq!(narrow.max_scroll(12), 2);
     }
 
@@ -245,11 +243,11 @@ mod tests {
             let end = grid.max_scroll(count);
             let last_bottom = grid.cell(count - 1, end, count).1 + LIST_ROW;
             assert_eq!(last_bottom, height - PADDING);
-            assert_eq!(grid.hit(20.0, last_bottom - 1.0, end, count), Some(count - 1));
-            assert_eq!(grid.hit(20.0, last_bottom, end, count), None);
-            assert_eq!(grid.hit(20.0, top - 1.0, end, count), None);
+            assert_eq!(grid.hit(20.0, last_bottom - 1.0, end as f32, count), Some(count - 1));
+            assert_eq!(grid.hit(20.0, last_bottom, end as f32, count), None);
+            assert_eq!(grid.hit(20.0, top - 1.0, end as f32, count), None);
             let first = if height == 208.0 { end } else { end - 1 };
-            assert_eq!(grid.hit(20.0, top, end, count), Some(first));
+            assert_eq!(grid.hit(20.0, top, end as f32, count), Some(first));
             assert_eq!(grid.visible_indices(end, top, last_bottom, count), first..count);
             assert_eq!(grid.cell(end - 1, end - 1, count).1, top);
             assert_eq!(grid.cell(0, grid.max_scroll(3), 3).1, top);

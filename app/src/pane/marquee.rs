@@ -56,9 +56,11 @@ impl Marquee {
             height: (sy - y).abs(),
         };
         self.rect = Some(rect);
+        let shift = model.content_shift(grid, model.visual_scroll());
+        let target_rect = RectDip { y: rect.y - shift, ..rect };
         let hits: BTreeSet<_> = model
-            .visible_indices(grid, viewport.y, viewport.y + viewport.height)
-            .filter(|&index| overlaps(rect, model.selection_bounds(grid, index, scale)))
+            .visible_indices(grid, viewport.y - shift, viewport.y + viewport.height - shift)
+            .filter(|&index| overlaps(target_rect, model.selection_bounds(grid, index, scale)))
             .collect();
         let original: BTreeSet<_> = model
             .items

@@ -6,6 +6,8 @@ pub(super) struct State {
     pub hovered: bool,
     pub dragging: bool,
     pub expansion: f32,
+    /// Position of the last successfully presented frame, in rows or free-layout DIPs.
+    pub presented: Option<f32>,
 }
 
 impl State {
@@ -41,7 +43,7 @@ impl Bar {
         Self::for_grid(model, model.grid(width, height), width, height)
     }
     pub fn for_grid(model: &GroupModel, grid: layout::Grid, width: f32, height: f32) -> Option<Self> {
-        Self::for_grid_at(model, grid, width, height, model.scroll as f32)
+        Self::for_grid_at(model, grid, width, height, model.visual_scroll())
     }
     pub fn for_grid_at(
         model: &GroupModel,

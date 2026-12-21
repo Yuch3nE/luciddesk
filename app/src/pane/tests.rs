@@ -1488,6 +1488,20 @@ fn unrelated_keys_do_not_select_first_icon_or_emit_pane_focus() {
                 m.select_item(0, false, false);
             }
             keyboard_events.borrow_mut().clear();
+            // Wheel input has moved the target, but the first row is still on screen.
+            let first = {
+                let mut m = model.borrow_mut();
+                m.scrollbar.presented = Some(0.0);
+                let bounds = m.selection_bounds(m.grid(width, height), 0, dpi);
+                m.scroll = 3;
+                position(bounds.x + 12.0, bounds.y + 12.0)
+            };
+            SendMessageW(hwnd, WM_MOUSEMOVE, 0, first);
+            assert_eq!(model.borrow().hovered_item, Some(0));
+            SendMessageW(hwnd, WM_LBUTTONDBLCLK, 0, first);
+            assert!(matches!(keyboard_events.borrow().as_slice(), [Event::Activate(0)]));
+            keyboard_events.borrow_mut().clear();
+            model.borrow_mut().scroll = 0;
             let bar = super::scrollbar::Bar::for_model(&model.borrow(), width, height).unwrap();
             let x = bar.left + super::scrollbar::Bar::WIDTH / 2.0;
             let y = bar.thumb_top + 5.0;

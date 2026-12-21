@@ -152,13 +152,14 @@ pub struct Renderer {
     column_label_widths: [f32; 4],
     sort_icons: windows::canvas::TextFormat,
     menu_shortcut: windows::canvas::TextFormat,
+    menu_icons: windows::canvas::TextFormat,
     icons: windows::canvas::TextFormat,
     folder_title_emoji: std::cell::OnceCell<Option<windows::canvas::TextFormat>>,
     empty_icon: windows::canvas::TextFormat,
     target: Option<(u32, u32, Option<canvas::Offscreen>, ID2D1DeviceContext)>,
     brushes: std::cell::RefCell<canvas::Brushes<13>>,
     images: HashMap<usize, ImageBitmap>,
-    viewport: Option<(ViewportKey, super::layout::Grid)>,
+    viewport: Option<(ViewportKey, super::layout::Grid, f32)>,
     visible_items: Vec<(usize, f32, f32)>,
     live_images: HashSet<usize>,
     buffered_images: Vec<usize>,
@@ -324,7 +325,7 @@ impl Renderer {
                         let format = if row.icon == super::menu::CLOSE_ICON {
                             &self.sort_icons
                         } else {
-                            &self.icons
+                            &self.menu_icons
                         };
                         target.clipped_icon(row.icon, format, &slot, primary);
                     } else {
@@ -446,6 +447,7 @@ impl Renderer {
             column_label_widths,
             sort_icons: glyph_format(10.0)?,
             menu_shortcut,
+            menu_icons: glyph_format(12.0)?,
             icons: glyph_format(14.0)?,
             folder_title_emoji: std::cell::OnceCell::new(),
             empty_icon: glyph_format(18.0)?,
@@ -570,23 +572,8 @@ impl Renderer {
         Ok((next, dirty))
     }
 
-    fn content_shift(&self, grid: super::layout::Grid, model: &GroupModel, scroll_visual: f32) -> f32 {
-        let target = model.scroll as f32;
-        let step = if model.free_layout && !model.is_list() { 1.0 } else { grid.cell_height };
-        let mut dy = (target - scroll_visual) * step;
-        if model.is_list() && !model.items.is_empty() {
-            let count = model.items.len();
-            let max = grid.max_scroll(count);
-            let target_origin = grid.origin_at(model.scroll.min(max), count);
-            let vis = scroll_visual.clamp(0.0, max as f32);
-            let lo = (vis.floor() as usize).min(max);
-            let hi = (vis.ceil() as usize).min(max);
-            let frac = vis - lo as f32;
-            let visual_origin = grid.origin_at(lo, count)
-                + (grid.origin_at(hi, count) - grid.origin_at(lo, count)) * frac;
-            dy += visual_origin - target_origin;
-        }
-        dy
+    pub(super) fn frame_scroll(&self) -> Option<f32> {
+        self.viewport.as_ref().map(|(_, _, scroll)| *scroll)
     }
 
     fn sync_viewport(
@@ -616,15 +603,20 @@ impl Renderer {
             tab: model.active_tab,
             font: (super::fonts::revision(), assets::font_revision(), crate::i18n::default_font()),
         };
-        if let Some((previous, grid)) = &self.viewport && *previous == key {
-            let dy = self.content_shift(*grid, model, scroll_visual);
-            return (*grid, true, dy);
-        }
         let width_dip = width as f32 / scale;
         let height_dip = height as f32 / scale;
-        let grid = model.grid(width_dip, height_dip);
-        let content_dy = self.content_shift(grid, model, scroll_visual);
-        self.viewport = Some((key, grid));
+        // Animation changes which cells are visible, but not their layout.
+        let grid = match &self.viewport {
+            Some((previous, grid, visual)) if *previous == key => {
+                if *visual == scroll_visual {
+                    return (*grid, true, model.content_shift(*grid, scroll_visual));
+                }
+                *grid
+            }
+            _ => model.grid(width_dip, height_dip),
+        };
+        let content_dy = model.content_shift(grid, scroll_visual);
+        self.viewport = Some((key, grid, scroll_visual));
         self.visible_items.clear();
         self.live_images.clear();
         self.buffered_images.clear();
@@ -637,20 +629,12 @@ impl Renderer {
         // in free layouts, while never evicting a currently visible texture.
         const MAX_BUFFERED_IMAGES: usize = 64;
         let visible_top = if list { grid.content_top } else { HEADER };
-        let ext_top = visible_top - content_dy.max(0.0);
-        let ext_bottom = height_dip - content_dy.min(0.0);
-        for index in model.visible_indices(grid, ext_top, ext_bottom) {
-            let (x, y) = model.cell(grid, index);
-            if y + grid.cell_height > ext_top && y < ext_bottom
-                && x + grid.cell_width > 6.0 && x < width_dip - 6.0
-            {
-                self.visible_items.push((index, x, y));
-            }
-        }
+        // Project this frame back into the target's coordinates. A Home/End
+        // jump must never enqueue textures for the entire intervening list.
         let live_top = visible_top - content_dy;
         let live_bottom = height_dip - content_dy;
-        let scan_top = live_top.min(visible_top) - grid.cell_height;
-        let scan_bottom = live_bottom.max(height_dip) + grid.cell_height;
+        let scan_top = live_top - grid.cell_height;
+        let scan_bottom = live_bottom + grid.cell_height;
         for index in model.visible_indices(grid, scan_top, scan_bottom) {
             let (x, y) = model.cell(grid, index);
             if y + grid.cell_height * 2.0 <= scan_top
@@ -660,11 +644,14 @@ impl Renderer {
             {
                 continue;
             }
+            let visible = x + grid.cell_width > 6.0 && x < width_dip - 6.0
+                && y + grid.cell_height > live_top && y < live_bottom;
+            if visible {
+                self.visible_items.push((index, x, y));
+            }
             let Some(image) = &model.items[index].image else { continue };
             let key = Arc::as_ptr(image) as usize;
-            if x + grid.cell_width > 6.0 && x < width_dip - 6.0
-                && y + grid.cell_height > live_top && y < live_bottom
-            {
+            if visible {
                 self.live_images.insert(key);
             } else if self.images.contains_key(&key) {
                 self.buffered_images.push(key);

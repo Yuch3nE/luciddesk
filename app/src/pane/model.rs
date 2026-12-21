@@ -389,6 +389,27 @@ impl GroupModel {
         }
         grid
     }
+    pub(super) fn visual_scroll(&self) -> f32 {
+        self.scrollbar.presented.unwrap_or(self.scroll as f32)
+    }
+
+    /// Translate target-space cells to the frame currently being drawn or hit-tested.
+    pub(super) fn content_shift(&self, grid: layout::Grid, visual: f32) -> f32 {
+        let delta = self.scroll as f32 - visual;
+        if self.free_layout && !self.is_list() { return delta; }
+        let mut dy = delta * grid.cell_height;
+        if self.is_list() {
+            let count = self.items.len();
+            dy += grid.origin_at(visual, count) - grid.origin_at(self.scroll as f32, count);
+        }
+        dy
+    }
+
+    pub(super) fn visual_cell(&self, grid: layout::Grid, index: usize) -> (f32, f32) {
+        let (x, y) = self.cell(grid, index);
+        (x, y + self.content_shift(grid, self.visual_scroll()))
+    }
+
     pub(super) fn cell(&self, grid: layout::Grid, index: usize) -> (f32, f32) {
         if self.free_layout && !self.is_list() {
             if let Some(p) = self.items[index].details.free_position {
@@ -442,15 +463,15 @@ impl GroupModel {
         if self.free_layout && !self.is_list() {
             return (0, Some(luciddesk_core::PointDip::new(
                 x - layout::PADDING + self.scroll_x.clamp(0.0, grid.horizontal_limit) - offset.x,
-                y - grid.content_top + self.scroll as f32 - offset.y,
+                y - grid.content_top + self.visual_scroll() - offset.y,
             )));
         }
         let at = if self.fixed_grid && !self.is_list() {
             let column = ((x - layout::PADDING + self.scroll_x.clamp(0.0, grid.horizontal_limit)) / grid.cell_width).floor().max(0.0) as usize;
-            let row = ((y - grid.content_top) / grid.cell_height).floor().max(0.0) as usize + self.scroll;
+            let row = (((y - grid.content_top).max(0.0) / grid.cell_height) + self.visual_scroll()).floor() as usize;
             row * grid.columns + column.min(grid.columns - 1)
         } else {
-            grid.hit(x, y, self.scroll, self.items.len()).unwrap_or(self.items.len())
+            grid.hit(x, y, self.visual_scroll(), self.items.len()).unwrap_or(self.items.len())
         };
         (at, None)
     }
@@ -562,9 +583,11 @@ impl GroupModel {
         if self.collapsed {
             return None;
         }
+        let visual = self.visual_scroll();
+        let target_y = y - self.content_shift(grid, visual);
         let contains = |index| {
             let r = self.selection_bounds(grid, index, scale);
-            x >= r.x && x < r.x + r.width && y >= r.y && y < r.y + r.height
+            x >= r.x && x < r.x + r.width && target_y >= r.y && target_y < r.y + r.height
         };
         if self.free_layout && !self.is_list() {
             if y < grid.content_top { return None; }
@@ -573,12 +596,12 @@ impl GroupModel {
         if self.fixed_grid && !self.is_list() {
             if x < layout::PADDING || y < grid.content_top { return None; }
             let column = ((x - layout::PADDING + self.scroll_x.clamp(0.0, grid.horizontal_limit)) / grid.cell_width).floor() as u32;
-            let row = ((y - grid.content_top) / grid.cell_height).floor() as u32 + self.scroll as u32;
+            let row = ((y - grid.content_top) / grid.cell_height + visual).floor() as u32;
             return self.items.binary_search_by_key(&(row, column), |i| {
                 let p = i.details.grid_position.unwrap_or_default(); (p.row, p.column)
             }).ok().filter(|&index| contains(index));
         }
-        grid.hit(x, y, self.scroll, self.items.len())
+        grid.hit(x, y, visual, self.items.len())
             .filter(|&index| contains(index))
     }
 }
