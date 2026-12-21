@@ -445,7 +445,7 @@ mod header_divider_tests {
 #[cfg(test)]
 mod icon_only_tests {
     use super::*;
-    use crate::pane::{create_model, events, render::Renderer, tests::test_state, Event};
+    use crate::pane::{create_model, events, layout, render::Renderer, tests::test_state, Event};
     use luciddesk_core::PanelId;
     use std::{cell::RefCell, rc::Rc};
 
@@ -478,8 +478,8 @@ mod icon_only_tests {
         assert_eq!(cell, model.cell(model.grid(420.0, 300.0), 0));
         let grid = model.grid(420.0, 300.0);
         assert_eq!(grid.cell_width, grid.cell_height);
-        assert_eq!(grid.cell_width, 88.0);
-        assert_eq!(model.selection_bounds(grid, 0, 1.0).height, 84.0);
+        assert_eq!(grid.cell_width, 104.0);
+        assert_eq!(model.selection_bounds(grid, 0, 1.0).height, 100.0);
         assert_eq!(model.hit(grid, cell.0 + grid.cell_width / 2.0, cell.1 + 10.0, 1.0), Some(0));
         let hidden = renderer.pixels(420, 300, 1.0, &model).unwrap();
         assert_ne!(shown, hidden);
@@ -505,9 +505,9 @@ mod icon_only_tests {
             many.icon_display.icon_only = true;
             let compact = many.grid(420.0, 300.0);
             assert_eq!(compact.cell_width, compact.cell_height);
-            assert_eq!(compact.cell_width, 88.0);
+            assert_eq!(compact.cell_width, 104.0);
             assert_eq!(compact.icon_size, 64.0);
-            assert_eq!(compact.columns, 4);
+            assert_eq!(compact.columns, 3);
             let index = compact.columns + 1;
             let (x, y) = many.cell(compact, index);
             assert_eq!(many.hit(compact, x + compact.cell_width / 2.0,
@@ -533,7 +533,7 @@ mod icon_only_tests {
         let compact = free.grid(420.0, 300.0);
         assert_eq!(free.items[0].details.free_position, Some(position));
         assert_eq!(free.cell(compact, 0), original_cell);
-        assert_eq!(compact.horizontal_limit, ordinary.horizontal_limit);
+        assert_eq!(compact.horizontal_limit, ordinary.horizontal_limit + IconSize::Large.pixels() - layout::DESKTOP_ICON_SIZE);
         assert_ne!(compact.scroll_limit, ordinary.scroll_limit);
         free.icon_display.icon_only = false;
         let restored = free.grid(420.0, 300.0);
@@ -590,7 +590,7 @@ mod icon_size_tests {
             assert_eq!(state.borrow().store.load_workspace().unwrap().panel(id).unwrap().icon_display(), display);
             for percent in [50.0, 100.0, 200.0] {
                 let grid = layout::desktop_grid(420.0, 300.0, 48.0, percent, display);
-                assert_eq!((grid.cell_width, grid.cell_height), (88.0, 88.0));
+                assert_eq!((grid.cell_width, grid.cell_height), (expected + 40.0, expected + 40.0));
                 assert_eq!(grid.icon_size, expected);
                 assert_eq!(grid.icon_top(), (grid.cell_height - grid.icon_size) / 2.0);
             }

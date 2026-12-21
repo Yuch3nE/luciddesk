@@ -12,6 +12,7 @@ struct GeometryKey {
     asset_font_revision: u64,
     default_font: &'static str,
     icon_only: bool,
+    icon_display_bits: u32,
 }
 #[derive(Clone, Default)]
 pub(super) struct GeometryCache {
@@ -302,6 +303,7 @@ impl GroupModel {
             asset_font_revision: assets::font_revision(),
             default_font: crate::i18n::default_font(),
             icon_only: self.icon_display.icon_only,
+            icon_display_bits: self.icon_display.size.pixels().to_bits(),
         };
         if self.geometry_cache.borrow().key != Some(key) {
             let grid = self.icon_grid(0.0, 0.0);

@@ -184,10 +184,11 @@ mod tests {
         p.set_free_layout(true);
         p.set_icon_display(luciddesk_core::IconDisplay { icon_only: true, size: luciddesk_core::IconSize::Medium });
         let key = s.workspace.desktop_items()[0].identity().persistent_key();
-        move_items(&mut s.workspace, source, target, &[key.clone()], &key, PointDip::new(88.0, 88.0)).unwrap();
+        move_items(&mut s.workspace, source, target, &[key.clone()], &key, PointDip::new(92.0, 92.0)).unwrap();
         let item = s.workspace.desktop_items().iter().find(|i| i.identity().persistent_key() == key).unwrap();
-        assert_eq!(item.pane_position(), Some(PointDip::new(88.0, 88.0)));
-        assert_eq!(item.placement(), &DesktopPlacement::Pane { pane_id: target, position: GridPosition::new(1, 1) });
+        assert_eq!(item.pane_position(), Some(PointDip::new(92.0, 92.0)));
+        // Medium icon-only cells are 96 DIP, so 92 DIP is still inside the first cell.
+        assert_eq!(item.placement(), &DesktopPlacement::Pane { pane_id: target, position: GridPosition::new(0, 0) });
     }
 
     #[test]
