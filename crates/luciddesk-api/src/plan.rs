@@ -243,6 +243,36 @@ pub enum Operation {
     },
 }
 
+impl Operation {
+    /// # Errors
+    /// Rejects malformed panel IDs, including IDs nested in tab and layout lists.
+    pub fn validate_panel_ids(&self) -> Result<(), &'static str> {
+        let check = |id: &String| crate::panel_id(id).map(|_| ()).ok_or("invalid panel ID");
+        match self {
+            Self::Sort { pane_id, .. } | Self::FolderFit { pane_id, .. } | Self::FolderRefresh { pane_id }
+            | Self::FolderNavigate { pane_id, .. } | Self::FolderBack { pane_id } | Self::FolderHome { pane_id }
+            | Self::SearchQuery { pane_id, .. } | Self::SearchRefresh { pane_id } | Self::SearchMore { pane_id }
+            | Self::FolderUpdate { pane_id, .. } | Self::TabSelect { pane_id } | Self::TabDetach { pane_id }
+            | Self::Fit { pane_id, .. } | Self::Geometry { pane_id, .. } | Self::Update { pane_id, .. }
+            | Self::Remove { pane_id, .. } | Self::Assign { pane_id: Some(pane_id), .. }
+            | Self::Reorder { pane_id, .. } | Self::Position { pane_id, .. } => check(pane_id),
+            Self::Snap { pane_id, target_pane_id: other, .. }
+            | Self::TabMerge { pane_id, into_pane_id: other } => {
+                check(pane_id)?;
+                check(other)
+            }
+            Self::TabReorder { pane_id, pane_ids } => {
+                check(pane_id)?;
+                pane_ids.iter().try_for_each(check)
+            }
+            Self::Arrange { columns, .. } => columns.iter().flatten().try_for_each(check),
+            Self::BackupCreate {} | Self::BackupExport { .. } | Self::BackupRestore { .. }
+            | Self::StartupSet { .. } | Self::SettingsUpdate { .. } | Self::Create { .. } | Self::FolderCreate { .. }
+            | Self::Release { .. } | Self::Assign { pane_id: None, .. } => Ok(()),
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum FolderColumn {

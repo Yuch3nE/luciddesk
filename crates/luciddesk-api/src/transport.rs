@@ -268,6 +268,7 @@ pub fn call_at(name: &str, request: &Request, timeout: Duration) -> io::Result<R
 fn connect(name: &str, deadline: Instant) -> io::Result<Handle> {
     let name = wide(name);
     let pipe = loop {
+        check_deadline(deadline)?;
         let h = unsafe {
             CreateFileW(
                 name.as_ptr(),
@@ -291,14 +292,47 @@ fn connect(name: &str, deadline: Instant) -> io::Result<Handle> {
             return Err(io::ErrorKind::TimedOut.into());
         }
         unsafe {
-            WaitNamedPipeW(name.as_ptr(), remaining.as_millis().min(100) as u32);
+            // Zero selects the server's default timeout, not a nonblocking poll.
+            WaitNamedPipeW(name.as_ptr(), remaining.as_millis().clamp(1, 100) as u32);
         }
     };
     verify_peer(pipe.0, true)?;
     Ok(pipe)
 }
 
+fn check_deadline(deadline: Instant) -> io::Result<()> {
+    if Instant::now() >= deadline {
+        return Err(io::ErrorKind::TimedOut.into());
+    }
+    Ok(())
+}
+
 struct Connection { pipe: Handle, io: PipeIo, used: Instant }
+
+/// Local progress for one attempt only. Previous submissions with the same
+/// request ID still need to be resolved through the original receipt.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DispatchStage { Encoding, Connecting, Dispatching }
+
+impl DispatchStage {
+    /// Convert a local I/O failure into the same recovery model as a server error.
+    #[must_use]
+    pub fn failure(self, request: &Request, e: &io::Error) -> Response {
+        let code = match e.kind() {
+            _ if self == Self::Encoding => "INVALID_REQUEST",
+            io::ErrorKind::NotFound if self == Self::Connecting => "APP_NOT_RUNNING",
+            io::ErrorKind::PermissionDenied if self == Self::Connecting => "ACCESS_DENIED",
+            io::ErrorKind::TimedOut => "TIMEOUT",
+            _ => "TRANSPORT_ERROR",
+        };
+        let mut response = Response::failure(&request.request_id, code, e.to_string());
+        if self != Self::Dispatching {
+            response.data = Some(serde_json::json!({"dispatch_started":false}));
+        }
+        response
+    }
+}
+
 /// Sequential, bounded reuse within one CLI invocation. Errors drop the connection
 /// without replaying a request: the caller must resolve uncertain writes by receipt.
 pub struct Client { name: String, connection: Option<Connection> }
@@ -308,22 +342,39 @@ impl Client {
     pub fn call(&mut self, request: &Request, timeout: Duration) -> io::Result<Response> {
         self.exchange(request, timeout, true)
     }
+    /// # Errors
+    /// Returns the I/O error and the stage reached before this attempt failed.
+    pub fn call_tracked(&mut self, request: &Request, timeout: Duration) -> Result<Response, (io::Error, DispatchStage)> {
+        self.try_exchange(request, timeout, true)
+    }
     fn exchange(&mut self, request: &Request, timeout: Duration, reuse: bool) -> io::Result<Response> {
+        self.try_exchange(request, timeout, reuse).map_err(|(e, _)| e)
+    }
+    fn try_exchange(&mut self, request: &Request, timeout: Duration, reuse: bool) -> Result<Response, (io::Error, DispatchStage)> {
         let deadline = Instant::now() + timeout;
-        let mut connection = match self.connection.take().filter(|c| c.used.elapsed() < Duration::from_millis(500)) {
+        // Only a local request encoding failure is an input error. Bad server
+        // frames after dispatch must still be treated as uncertain results.
+        let frame = encode_frame(request).map_err(|e| (e, DispatchStage::Encoding))?;
+        let connection = self.connect_until(deadline).map_err(|e| (e, DispatchStage::Connecting))?;
+        // A synchronous WriteFile may succeed even with no wait budget left.
+        check_deadline(deadline).map_err(|e| (e, DispatchStage::Connecting))?;
+        self.dispatch(connection, request, &frame, deadline, reuse).map_err(|e| (e, DispatchStage::Dispatching))
+    }
+    fn connect_until(&mut self, deadline: Instant) -> io::Result<Connection> {
+        Ok(match self.connection.take().filter(|c| c.used.elapsed() < Duration::from_millis(500)) {
             Some(connection) => connection,
             None => Connection { pipe: connect(&self.name, deadline)?, io: PipeIo::new()?, used: Instant::now() },
-        };
+        })
+    }
+    fn dispatch(&mut self, mut connection: Connection, request: &Request, frame: &[u8], deadline: Instant, reuse: bool) -> io::Result<Response> {
         let h = connection.pipe.0;
-        connection.io.write_all(h, &encode_frame(request)?, deadline, None)?;
+        connection.io.write_all(h, frame, deadline, None)?;
         let bytes = connection.io.read_frame(h, deadline, None)?;
         let mut value = crate::parse_json(&bytes)?;
         let supported = value.get("connection_reuse").and_then(serde_json::Value::as_bool) == Some(true);
         if let Some(object) = value.as_object_mut() { object.remove("connection_reuse"); }
         let response: Response = serde_json::from_value(value)?;
-        if response.request_id != request.request_id || response.protocol_version != crate::VERSION {
-            return Err(io::Error::new(io::ErrorKind::InvalidData, "invalid response identity/version"));
-        }
+        response.validate_for(request).map_err(|msg| io::Error::new(io::ErrorKind::InvalidData, msg))?;
         let retain = reuse && supported;
         connection.io.write_all(h, &[if retain { 2 } else { 1 }], deadline, None)?;
         if retain { connection.used = Instant::now(); self.connection = Some(connection); }
@@ -335,6 +386,20 @@ impl Client {
 struct WireResponse<'a> {
     #[serde(flatten)] response: &'a Response,
     connection_reuse: bool,
+}
+
+fn encode_response(response: &Response, reuse: Option<bool>) -> io::Result<Vec<u8>> {
+    match reuse {
+        Some(connection_reuse) => encode_frame(&WireResponse { response, connection_reuse }),
+        None => encode_frame(response),
+    }
+}
+
+/// Check before retaining a preview. The last turn writes `false`, one byte
+/// longer than `true`, so this bound also covers earlier turns and legacy pipes.
+#[must_use]
+pub fn response_fits_frame(response: &Response) -> bool {
+    encode_response(response, Some(false)).is_ok()
 }
 
 pub struct Server {
@@ -432,9 +497,7 @@ impl Server {
                                 }
                             };
                             let reusable = reuse && index < 7;
-                            let encoded = if reuse {
-                                encode_frame(&WireResponse { response: &response, connection_reuse: reusable })
-                            } else { encode_frame(&response) };
+                            let encoded = encode_response(&response, reuse.then_some(reusable));
                             let bytes = match encoded {
                                 Ok(bytes) => bytes,
                                 Err(error) if error.kind() == io::ErrorKind::InvalidData => {
@@ -577,6 +640,30 @@ mod tests {
         assert_eq!(received.lock().unwrap().len(), 96);
     }
     #[test]
+    fn expired_apply_never_starts_on_fresh_or_reused_connections() {
+        let name = format!("{}-deadline-{}", endpoint().unwrap(), crate::request_id());
+        let (tx, rx) = std::sync::mpsc::channel();
+        let _server = Server::start_at(&name, move |r| {
+            tx.send(r.command).unwrap();
+            Response::success(&r.request_id, serde_json::json!({}), serde_json::json!({}))
+        }).unwrap();
+        let apply: Request = serde_json::from_value(serde_json::json!({
+            "protocol_version":1,"request_id":"expired","command":"plan.apply","token":"test"
+        })).unwrap();
+        let status: Request = serde_json::from_value(serde_json::json!({
+            "protocol_version":1,"request_id":"ok","command":"status"
+        })).unwrap();
+        let mut client = Client::at(&name);
+        for _ in 0..2 {
+            let (error, stage) = client.call_tracked(&apply, Duration::ZERO).unwrap_err();
+            assert_eq!(error.kind(), io::ErrorKind::TimedOut);
+            assert_eq!(stage, DispatchStage::Connecting);
+            client.call(&status, Duration::from_secs(2)).unwrap();
+            assert_eq!(rx.recv().unwrap(), "status");
+        }
+    }
+
+    #[test]
     fn waiting_client_timeout_does_not_dispatch_or_poison_next_request() {
         let name = format!("{}-waiting-{}", endpoint().unwrap(), crate::request_id());
         let received = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
@@ -589,7 +676,9 @@ mod tests {
         let mut owner = Client::at(&name);
         owner.call(&request("owner"), Duration::from_secs(2)).unwrap();
         let mut waiting = Client::at(&name);
-        assert_eq!(waiting.call(&request("expired"), Duration::from_millis(30)).unwrap_err().kind(), io::ErrorKind::TimedOut);
+        let (error, stage) = waiting.call_tracked(&request("expired"), Duration::from_millis(30)).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::TimedOut);
+        assert_eq!(stage, DispatchStage::Connecting);
         assert!(waiting.connection.is_none());
         drop(owner);
         assert!(waiting.call(&request("next"), Duration::from_secs(2)).unwrap().ok);
@@ -605,6 +694,21 @@ mod tests {
         }
         assert_eq!(encode_frame(&"x".repeat(MAX_FRAME - 1)).unwrap_err().kind(), io::ErrorKind::InvalidData);
     }
+    #[test]
+    fn response_budget_includes_the_negotiated_wire_fields() {
+        let mut reply = Response::success("review", serde_json::json!({}), serde_json::json!({"diff":""}));
+        let overhead = encode_response(&reply, Some(false)).unwrap().len() - 4;
+        reply.data.as_mut().unwrap()["diff"] = serde_json::json!("a".repeat(MAX_FRAME - overhead));
+        assert!(response_fits_frame(&reply));
+        for mode in [None, Some(true), Some(false)] {
+            assert!(encode_response(&reply, mode).unwrap().len() <= MAX_FRAME + 4);
+        }
+        reply.data.as_mut().unwrap()["diff"] = serde_json::json!("a".repeat(MAX_FRAME - overhead + 2));
+        assert!(encode_frame(&reply).is_ok());
+        assert!(!response_fits_frame(&reply));
+        assert!(encode_response(&reply, Some(true)).is_err());
+    }
+
     #[test]
     fn large_response_crosses_pipe_buffer_without_truncation() {
         let name = format!("{}-large-{}", endpoint().unwrap(), crate::request_id());
@@ -698,7 +802,9 @@ mod fault_tests {
         }).unwrap();
         let mut client = Client::at(&name);
         client.call(&request(), Duration::from_secs(2)).unwrap();
-        assert_eq!(client.call(&request(), Duration::from_millis(50)).unwrap_err().kind(), io::ErrorKind::TimedOut);
+        let (error, stage) = client.call_tracked(&request(), Duration::from_millis(50)).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::TimedOut);
+        assert_eq!(stage, DispatchStage::Dispatching);
         assert!(client.connection.is_none());
         resume.send(()).unwrap();
         client.call(&request(), Duration::from_secs(2)).unwrap();
