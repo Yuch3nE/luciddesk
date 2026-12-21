@@ -51,31 +51,49 @@ fn draw_placeholder(
     folder: bool,
     fill: &windows::canvas::Brush,
     edge: &windows::canvas::Brush,
+    scale: f32,
 ) {
     let size = slot.right - slot.left;
     let x = slot.left;
     let y = slot.top;
-    let stroke = (size * 0.035).clamp(1.0, 1.6);
+    let stroke = 1.0 / scale;
+    let half = stroke * 0.5;
+    let snap = |v: f32| (v * scale).round() / scale;
+    let snap_line = |v: f32| (v * scale).round() / scale;
     let shape = |left: f32, top: f32, width: f32, height: f32| RoundedRect {
         rect: Rect::from_xywh(x + left * size, y + top * size, width * size, height * size),
         radius_x: size * 0.06,
         radius_y: size * 0.06,
     };
+    let outline = |source: &RoundedRect| {
+        let rect = source.rect;
+        RoundedRect {
+            rect: Rect::from_xywh(
+                snap(rect.left) + half,
+                snap(rect.top) + half,
+                (snap(rect.right) - snap(rect.left) - stroke).max(0.0),
+                (snap(rect.bottom) - snap(rect.top) - stroke).max(0.0),
+            ),
+            radius_x: (source.radius_x - half).max(0.0),
+            radius_y: (source.radius_y - half).max(0.0),
+        }
+    };
     if folder {
         let tab = shape(0.10, 0.22, 0.38, 0.22);
         target.fill_rounded_rect(&tab, fill);
-        target.draw_rounded_rect(&tab, edge, stroke);
+        target.draw_rounded_rect(&outline(&tab), edge, stroke);
         let body = shape(0.10, 0.34, 0.80, 0.48);
         target.fill_rounded_rect(&body, fill);
-        target.draw_rounded_rect(&body, edge, stroke);
+        target.draw_rounded_rect(&outline(&body), edge, stroke);
     } else {
         let body = shape(0.22, 0.10, 0.56, 0.80);
         target.fill_rounded_rect(&body, fill);
-        target.draw_rounded_rect(&body, edge, stroke);
+        target.draw_rounded_rect(&outline(&body), edge, stroke);
         for (top, width) in [(0.55, 0.32), (0.69, 0.22)] {
+            let line_y = snap_line(y + size * top) + half;
             target.draw_line(
-                Vector2::new(x + size * 0.34, y + size * top),
-                Vector2::new(x + size * (0.34 + width), y + size * top),
+                Vector2::new(snap_line(x + size * 0.34), line_y),
+                Vector2::new(snap_line(x + size * (0.34 + width)), line_y),
                 edge,
                 stroke,
             );
@@ -1047,8 +1065,17 @@ let tab_style = super::interface_flags::tab_style();
                     for (text, incoming, active, bounds) in &preview {
                         let stroke = 1.0 / scale;
                         let inset = stroke * 0.5;
-                        let rect = Rect::from_xywh(bounds.x + inset, bounds.y + inset,
-                            (bounds.width - stroke).max(1.0), (bounds.height - stroke).max(1.0));
+                        let snap = |v: f32| (v * scale).round() / scale;
+                        let left = snap(bounds.x);
+                        let top = snap(bounds.y);
+                        let right = snap(bounds.x + bounds.width);
+                        let bottom = snap(bounds.y + bounds.height);
+                        let rect = Rect::from_xywh(
+                            left + inset,
+                            top + inset,
+                            ((right - left) - stroke).max(1.0),
+                            ((bottom - top) - stroke).max(1.0),
+                        );
                         let radius = 5.0_f32.min(rect.height() * 0.5);
                         let shape = RoundedRect { rect, radius_x: radius, radius_y: radius };
                         let fill = canvas_result(target.cached_solid_brush(if *incoming {
@@ -1512,12 +1539,16 @@ let tab_style = super::interface_flags::tab_style();
                             if focus_only {
                                 let stroke = 1.0 / scale;
                                 let inset = stroke * 0.5;
+                                let left = (rect.left * scale).round() / scale;
+                                let top = (rect.top * scale).round() / scale;
+                                let right = (rect.right * scale).round() / scale;
+                                let bottom = (rect.bottom * scale).round() / scale;
                                 let stroke_shape = RoundedRect {
                                     rect: Rect::from_xywh(
-                                        rect.left + inset,
-                                        rect.top + inset,
-                                        (rect.width() - stroke).max(0.0),
-                                        (rect.height() - stroke).max(0.0),
+                                        left + inset,
+                                        top + inset,
+                                        ((right - left) - stroke).max(0.0),
+                                        ((bottom - top) - stroke).max(0.0),
                                     ),
                                     radius_x: (radius - inset).max(0.0),
                                     radius_y: (radius - inset).max(0.0),
@@ -1570,6 +1601,7 @@ let tab_style = super::interface_flags::tab_style();
                                 item.details.folder,
                                 if hidden { hidden_placeholder_fill } else { placeholder_fill },
                                 if hidden { hidden_placeholder_edge } else { placeholder_edge },
+                                scale,
                             );
                         }
 
@@ -1894,7 +1926,12 @@ fn paint_input_chrome(
     invalid: bool,
 ) -> Result<()> {
     use luciddesk_window::control_style::Palette;
-    let rect = Rect::from_xywh(bounds.x, bounds.y, bounds.width, bounds.height);
+    let snap = |v: f32| (v * scale).round() / scale;
+    let left = snap(bounds.x);
+    let top = snap(bounds.y);
+    let right = snap(bounds.x + bounds.width);
+    let bottom = snap(bounds.y + bounds.height);
+    let rect = Rect::from_xywh(left, top, (right - left).max(0.0), (bottom - top).max(0.0));
     let radius = control_radius
         .min(bounds.width * 0.5)
         .min(bounds.height * 0.5);
