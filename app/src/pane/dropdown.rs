@@ -7,7 +7,8 @@ use windows_sys::Win32::Foundation::{HWND, RECT};
 mod painter;
 pub(super) const ROW_HEIGHT: f32 = super::control_style::HEIGHT;
 pub(super) const PADDING: f32 = 4.0;
-const MAX_ROWS: usize = 8;
+/// ComboBoxPopupMaxNumberOfItems with MaxDropDownHeight 504.
+const MAX_ROWS: usize = 15;
 
 #[derive(Clone, Copy)]
 pub(super) struct Options {
@@ -42,7 +43,7 @@ pub(super) fn placement(
     count: usize,
 ) -> (RECT, usize) {
     let inset = (8.0 * scale).round() as i32;
-    let gap = (4.0 * scale).round() as i32;
+    let gap = 0;
     let left_edge = work.left + inset.min((work.right - work.left).max(0) / 4);
     let right_edge = work.right - inset.min((work.right - work.left).max(0) / 4);
     let top_edge = work.top + inset.min((work.bottom - work.top).max(0) / 4);
@@ -68,12 +69,13 @@ pub(super) fn placement(
     let left = anchor
         .left
         .clamp(left_edge, (right_edge - width).max(left_edge));
-    let top = (if upwards {
-        anchor.top - gap - height
+    // Above the anchor the popup may only move further up, so a tall menu keeps its edge.
+    let (top, ceiling) = if upwards {
+        (anchor.top - gap - height, (anchor.top - gap).min(bottom_edge) - height)
     } else {
-        anchor.bottom + gap
-    })
-    .clamp(top_edge, (bottom_edge - height).max(top_edge));
+        (anchor.bottom + gap, bottom_edge - height)
+    };
+    let top = top.clamp(top_edge, ceiling.max(top_edge));
     (
         RECT {
             left,

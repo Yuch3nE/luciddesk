@@ -26,7 +26,7 @@ fn popup_matches_anchor_width_flips_up_and_stays_inside_negative_monitor_bounds(
             bottom: 160,
         };
         let (r, visible) = placement(anchor, work, scale, 232.0, 40);
-        assert!(r.top < anchor.top && r.bottom < anchor.top);
+        assert!(r.top < anchor.top && r.bottom <= anchor.top);
         assert!(
             r.left >= work.left
                 && r.right <= work.right
@@ -34,7 +34,7 @@ fn popup_matches_anchor_width_flips_up_and_stays_inside_negative_monitor_bounds(
                 && r.bottom <= work.bottom
         );
         assert!(r.right - r.left >= anchor.right - anchor.left);
-        assert_eq!(visible, 8);
+        assert_eq!(visible, 15);
     }
     let (r, visible) = placement(
         RECT {

@@ -12,6 +12,18 @@ pub const ICON_SLOT: f32 = 16.0;
 pub const ICON_SIZE: f32 = 12.0;
 pub const ICON_GAP: f32 = 8.0;
 pub const ROW_INSET: f32 = 16.0;
+/// WinUI ComboBox: ComboBoxPadding left, chevron 12px inset 14, focus ring 4px out.
+pub const COMBO_TEXT_INSET: f32 = 12.0;
+pub const COMBO_CHEVRON_INSET: f32 = 14.0;
+pub const COMBO_FOCUS_INSET: f32 = 4.0;
+pub const COMBO_FOCUS_RADIUS: f32 = 7.0;
+/// ComboBoxItemPill and the item geometry from ComboBoxItemThemePadding.
+pub const PILL_WIDTH: f32 = 3.0;
+pub const PILL_HEIGHT: f32 = 16.0;
+pub const PILL_RADIUS: f32 = 1.5;
+pub const ITEM_RADIUS: f32 = 3.0;
+pub const ITEM_INSET: f32 = 5.0;
+pub const ITEM_TEXT_INSET: f32 = 11.0;
 pub const CAPTION_HEIGHT: f32 = 40.0;
 pub const CAPTION_BUTTON_WIDTH: f32 = 46.0;
 pub const CAPTION_CLOSE_HOVER: u32 = 0xc42b1c;

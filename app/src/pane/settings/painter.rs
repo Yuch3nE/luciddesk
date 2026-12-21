@@ -133,10 +133,7 @@ impl widgets::Canvas for WidgetCanvas<'_, '_> {
 
     fn fill(&mut self, bounds: widgets::Bounds, radius: f32, tone: widgets::Tone) {
         let hover = self.motion.hover.unwrap_or(1.0);
-        let blend = if self.combo {
-            self.motion.disclosure.map(|open| (Tone::Surface, Tone::Selection, open))
-                .or_else(|| (tone == Tone::Hover && hover < 1.0).then_some((Tone::Surface, tone, hover)))
-        } else if tone == Tone::Accent && self.motion.check.is_some() {
+        let blend = if tone == Tone::Accent && self.motion.check.is_some() {
             self.motion.check.map(|check| (Tone::Surface, tone, check))
         } else {
             None
