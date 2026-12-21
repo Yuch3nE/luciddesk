@@ -259,9 +259,8 @@ impl State {
                 // Icon visibility must be released even when restoring a
                 // particular membership fails and requires another retry.
                 let icons = self.desktop_visibility.restore_from_shell(self.hwnd, &self.folder).map_err(Into::into);
-                members.and(icons).map_err(|e| {
-                diagnostics::restore_failure(self.hwnd, e.stage, e.code());
-                    e
+                combine_restore(members, icons).inspect_err(|e| {
+                    diagnostics::restore_failure(self.hwnd, e.stage, e.code());
                 })
             },
             || unsafe { self.view.Refresh() });
@@ -439,6 +438,14 @@ impl State {
     }
 }
 
+// Both attempts must run. A layout-only warning must never mask a failed reveal.
+fn combine_restore(
+    members: std::result::Result<(), items::ApplyError>,
+    icons: std::result::Result<(), items::ApplyError>,
+) -> std::result::Result<(), items::ApplyError> {
+    icons.and(members)
+}
+
 fn remove_registration(hwnd: HWND) {
     diagnostics::clear(hwnd);
     unsafe {
@@ -558,6 +565,10 @@ unsafe extern "system" fn subclass(
                 return None;
             };
             let state = slot.as_mut()?;
+            // Keyboard context menus may be delivered to the parent directly.
+            if !state.paused && msg == WM_CONTEXTMENU {
+                state.user_menu = true;
+            }
             if hwnd != state.hwnd {
                 if msg == WM_NOTIFY && lp != 0 {
                     let header = unsafe { &*(lp as *const NMHDR) };
@@ -792,7 +803,11 @@ unsafe extern "system" fn subclass(
                     }
                 }
             }
-            if matches!(msg, WM_DISPLAYCHANGE | WM_DPICHANGED) {
+            // Our own synchronous Shell writes reenter while STATE is borrowed
+            // and cannot reach here. External sorts need no preceding mouse event.
+            if matches!(msg, WM_DISPLAYCHANGE | WM_DPICHANGED)
+                || external_sort(msg, state.paused, state.updating)
+            {
                 state.membership.user_changed_layout();
             }
             if matches!(
@@ -853,6 +868,10 @@ pub(super) fn desktop_gesture(message: &MSG) -> bool {
     })
 }
 
+fn external_sort(msg: u32, paused: bool, updating: bool) -> bool {
+    matches!(msg, LVM_SORTITEMS | LVM_SORTITEMSEX) && !paused && !updating
+}
+
 fn filter_before_paint(msg: u32, has_members: bool, pending: bool, paused: bool, updating: bool, failed: bool) -> bool {
     matches!(msg, WM_PAINT | WM_PRINTCLIENT)
         && (has_members || pending)
@@ -861,6 +880,34 @@ fn filter_before_paint(msg: u32, has_members: bool, pending: bool, paused: bool,
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn visibility_failure_outweighs_layout_warning_until_retry() {
+        use super::*;
+        use windows::Win32::Foundation::{E_FAIL, E_ACCESSDENIED};
+        let mut recovery = recovery::Recovery::default();
+        let report = recovery.attempt(std::time::Instant::now(), || {
+            combine_restore(Err(items::ApplyError {
+                error: E_FAIL.into(), stage: diagnostics::Stage::Position, before_write: false,
+            }), Err(E_ACCESSDENIED.into()))
+        }, || Ok(()));
+        assert_eq!(report.restore_error, Some(E_ACCESSDENIED));
+        assert!(!report.complete);
+        let retry = recovery.deadline().unwrap();
+        assert!(recovery.attempt(retry, || combine_restore(Ok(()), Ok(())), || unreachable!()).complete);
+        assert!(combine_restore(Err(E_FAIL.into()), Ok(())).is_err());
+    }
+
+    #[test]
+    fn sort_notifications_do_not_require_a_mouse_menu() {
+        use super::*;
+        for msg in [LVM_SORTITEMS, LVM_SORTITEMSEX] {
+            assert!(external_sort(msg, false, false));
+            assert!(!external_sort(msg, true, false));
+            assert!(!external_sort(msg, false, true));
+        }
+        assert!(!external_sort(LVM_INSERTITEMW, false, false));
+    }
+
     #[test]
     fn count_mismatch_retries_but_preserves_interface_errors() {
         let mut reads = 0;

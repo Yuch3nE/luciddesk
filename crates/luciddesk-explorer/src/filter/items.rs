@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use super::diagnostics::{Stage, Sample, Metric};
 use super::wire::DesktopDrop;
 use windows::{
@@ -37,49 +37,111 @@ impl From<windows::core::Error> for ApplyError {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum LayoutMode {
+    Automatic,
+    Manual(u32),
+    Unknown,
+}
+
 // The same transaction runs against COM in production and a fault-injecting
 // view in tests. No test-only branch changes the recovery decisions.
 trait View {
-    fn snapshot(&mut self) -> Result<Vec<Item>>;
+    fn snapshot(&mut self, positions: bool) -> Result<Vec<Item>>;
     fn release_layout(&mut self, current: &[Item], released: &[&Item]) -> Result<Vec<Item>>;
-    fn present(&mut self, targets: &[&Item]) -> Result<BTreeSet<String>>;
+    fn present(&mut self, targets: &[&Item], known: &[Item]) -> Result<BTreeSet<String>>;
     fn exists(&mut self, name: &str) -> Result<bool>;
     fn add(&mut self, row: &Item) -> Result<()>;
     fn remove(&mut self, row: &Item) -> Result<()>;
     fn position(&mut self, rows: &[(*const ITEMIDLIST, POINT)]) -> Result<()>;
-    fn manual_icon_size(&mut self) -> Option<u32>;
+    fn layout_mode(&mut self) -> LayoutMode;
+    fn sort_columns(&self) -> Vec<SORTCOLUMN>;
+    fn set_sort_columns(&mut self, columns: &[SORTCOLUMN]) -> Result<()>;
     fn drop_area(&mut self, drop: &DesktopDrop, icon_size: u32) -> Option<DropArea>;
 }
+// AddObject appends even in a sorted view. Explorer ignores an identical
+// SetSortColumns request. Repeating the last tie-breaker is order-equivalent
+// and forces a native sort without ever requesting the opposite direction.
+fn reapply_sort(view: &mut impl View, columns: &[SORTCOLUMN]) -> Result<()> {
+    let Some(&last) = columns.last() else { return Ok(()); };
+    let mut equivalent = columns.to_vec();
+    equivalent.push(last);
+    let refresh = view.set_sort_columns(&equivalent);
+    // Restore the exact column list even if the first call failed after writing.
+    view.set_sort_columns(columns)?;
+    refresh
+}
+
 struct ShellView<'a> {
     hwnd: windows_sys::Win32::Foundation::HWND,
     folder: &'a IFolderView2,
     objects: &'a IShellFolderView,
+    clean: &'a [RowRevision],
+}
+
+// Exact PIDLs from the validated snapshot are either targets or known bystanders.
+// Only a PIDL we have never seen needs Shell's semantic comparison (ILIsEqual).
+struct PresenceIndex<'a>(HashMap<&'a [u8], Option<&'a str>>);
+
+impl<'a> PresenceIndex<'a> {
+    fn build(targets: &[&'a Item], known: &'a [Item], clean: &'a [RowRevision]) -> Result<Self> {
+        let mut index = Self(HashMap::with_capacity(clean.len() + known.len() + targets.len()));
+        for row in clean {
+            index.0.insert(&row.id, None);
+        }
+        let names: HashSet<_> = targets.iter().map(|item| item.name.as_str()).collect();
+        for row in known {
+            // A partial AddObject retry may already contain some targets with
+            // different PIDL bytes. Leave these for the Shell comparison.
+            if !names.contains(row.name.as_str()) {
+                index.0.insert(pidl_data(row)?, None);
+            }
+        }
+        for target in targets {
+            index.0.insert(pidl_data(target)?, Some(&target.name));
+        }
+        Ok(index)
+    }
+
+    fn observe(&self, id: &[u8], present: &mut BTreeSet<String>, fallback: impl FnOnce(&mut BTreeSet<String>)) {
+        match self.0.get(id) {
+            Some(Some(name)) => { present.insert((*name).to_owned()); }
+            Some(None) => {}
+            None => fallback(present),
+        }
+    }
 }
 impl View for ShellView<'_> {
-    fn snapshot(&mut self) -> Result<Vec<Item>> { snapshot(self.folder) }
+    fn snapshot(&mut self, positions: bool) -> Result<Vec<Item>> {
+        Ok(read_snapshot(self.folder, positions)?.items)
+    }
     fn release_layout(&mut self, current: &[Item], released: &[&Item]) -> Result<Vec<Item>> {
         let _sample = Sample::phase(Metric::Snapshot);
         let names = current.iter().chain(released.iter().copied())
-            .map(|row| Ok((pidl_data(row)?, row.name.as_str())))
+            .map(|row| Ok((pidl_data(row)?, row.parsing_name.as_str())))
             .collect::<Result<BTreeMap<_, _>>>()?;
         // Rows that appeared during AddObject still take up space, but their
         // names are only needed if the preceding snapshot knew the PIDL.
         read_rows(self.folder, true, |_, id| {
             Ok(names.get(id).copied().unwrap_or_default().to_owned())
-        })
+        }).map(|snapshot| snapshot.items)
     }
-    fn present(&mut self, targets: &[&Item]) -> Result<BTreeSet<String>> {
+    fn present(&mut self, targets: &[&Item], known: &[Item]) -> Result<BTreeSet<String>> {
         let _sample = Sample::phase(Metric::Present);
+        let identities = PresenceIndex::build(targets, known, self.clean)?;
         // Verify identities without invoking unrelated metadata or layout reads.
         unsafe {
             let count = self.folder.ItemCount(SVGIO_ALLVIEW)?;
             let mut present = BTreeSet::new();
             for index in 0..count {
-                let row = Item { pidl: self.folder.Item(index)?, name: String::new(), position: POINT::default() };
-                if row.pidl.is_null() { return Err(changed_snapshot()); }
-                for target in targets {
-                    if ILIsEqual(row.pidl, target.pidl).as_bool() { present.insert(target.name.clone()); }
-                }
+                let row = read_item(self.folder, index, false)?;
+                identities.observe(pidl_data(&row)?, &mut present, |present| {
+                    for target in targets {
+                        if ILIsEqual(row.pidl, target.pidl).as_bool() {
+                            present.insert(target.name.clone());
+                        }
+                    }
+                });
             }
             if self.folder.ItemCount(SVGIO_ALLVIEW)? != count { return Err(changed_snapshot()); }
             Ok(present)
@@ -94,24 +156,39 @@ impl View for ShellView<'_> {
         let points: Vec<_> = rows.iter().map(|(_, point)| *point).collect();
         unsafe { self.folder.SelectAndPositionItems(ids.len() as u32, ids.as_ptr(), Some(points.as_ptr()), SVSI_POSITIONITEM.0.cast_unsigned()) }
     }
-    fn manual_icon_size(&mut self) -> Option<u32> {
+    fn sort_columns(&self) -> Vec<SORTCOLUMN> {
         unsafe {
-            // GetAutoArrange distinguishes S_OK (auto) from S_FALSE (manual).
-            let status = (self.folder.vtable().base__.GetAutoArrange)(self.folder.as_raw());
-            let manual = match status {
-                S_FALSE => true,
-                S_OK => false,
-                _ => self.folder.GetCurrentFolderFlags().ok()? & FWF_AUTOARRANGE.0 as u32 == 0,
-            };
-            if !manual {
-                return None;
+            let Ok(count @ 1..=64) = self.folder.GetSortColumnCount() else { return Vec::new(); };
+            let mut columns = vec![SORTCOLUMN::default(); count as usize];
+            if self.folder.GetSortColumns(&mut columns).is_err()
+                || columns.iter().any(|column| !matches!(column.direction, SORT_ASCENDING | SORT_DESCENDING))
+            {
+                return Vec::new();
             }
+            columns
+        }
+    }
+    fn set_sort_columns(&mut self, columns: &[SORTCOLUMN]) -> Result<()> {
+        unsafe { self.folder.SetSortColumns(columns) }
+    }
+    fn layout_mode(&mut self) -> LayoutMode {
+        unsafe {
+            let status = (self.folder.vtable().base__.GetAutoArrange)(self.folder.as_raw());
+            let automatic = match status {
+                S_FALSE => false,
+                S_OK => true,
+                _ => match self.folder.GetCurrentFolderFlags() {
+                    Ok(flags) => flags & FWF_AUTOARRANGE.0 as u32 != 0,
+                    Err(_) => return LayoutMode::Unknown,
+                },
+            };
+            if automatic { return LayoutMode::Automatic; }
             let mut size = 0;
             let mut mode = FOLDERVIEWMODE::default();
-            if self.folder.GetViewModeAndIconSize(&raw mut mode, &raw mut size).is_err() {
-                return None;
+            if self.folder.GetViewModeAndIconSize(&raw mut mode, &raw mut size).is_err() || size <= 0 {
+                return LayoutMode::Unknown;
             }
-            u32::try_from(size).ok().filter(|&size| size > 0)
+            LayoutMode::Manual(size.cast_unsigned())
         }
     }
     fn drop_area(&mut self, drop: &DesktopDrop, icon_size: u32) -> Option<DropArea> {
@@ -438,8 +515,16 @@ impl From<windows::core::HRESULT> for ApplyError {
 
 pub struct Item {
     pub pidl: *mut ITEMIDLIST,
+    // The comparison key is not necessarily a valid filesystem path.
     pub name: String,
+    parsing_name: String,
     pub position: POINT,
+    position_known: bool,
+}
+impl Item {
+    fn saved_position(&self) -> Option<POINT> {
+        self.position_known.then_some(self.position)
+    }
 }
 impl Drop for Item {
     fn drop(&mut self) {
@@ -493,13 +578,34 @@ fn validate_snapshot(before: &[RowRevision], after: &[RowRevision]) -> Result<()
     Ok(())
 }
 
+#[cfg(test)]
 pub fn snapshot(folder: &IFolderView2) -> Result<Vec<Item>> {
-    read_snapshot(folder, true)
+    Ok(read_snapshot(folder, true)?.items)
 }
 
-// Read-only paint checks need identities, but never consume layout coordinates.
-// Full snapshots still verify both identities and positions before any write.
-fn read_snapshot(folder: &IFolderView2, positions: bool) -> Result<Vec<Item>> {
+struct Snapshot {
+    items: Vec<Item>,
+    revisions: Vec<RowRevision>,
+}
+
+// Compare every ordered PIDL even when Explorer sent no change notification.
+// This path never supplies rows for writes. A single mismatch forces a full snapshot.
+fn same_view(
+    cached: &[RowRevision],
+    mut count: impl FnMut() -> Result<i32>,
+    mut matches: impl FnMut(i32, &[u8]) -> Result<bool>,
+) -> Result<bool> {
+    let initial = count()?;
+    if usize::try_from(initial).ok() != Some(cached.len()) { return Ok(false); }
+    for (index, previous) in (0..initial).zip(cached) {
+        if !matches(index, &previous.id)? { return Ok(false); }
+    }
+    Ok(count()? == initial)
+}
+
+// Paint checks and sorted automatic layouts only need identities.
+// Any plan that uses coordinates validates them on both passes.
+fn read_snapshot(folder: &IFolderView2, positions: bool) -> Result<Snapshot> {
     let _sample = Sample::phase(Metric::Snapshot);
     let parent: IShellFolder = {
         let _sample = Sample::phase(Metric::Folder);
@@ -512,7 +618,7 @@ fn read_snapshot(folder: &IFolderView2, positions: bool) -> Result<Vec<Item>> {
             let raw = item.GetDisplayName(SIGDN_DESKTOPABSOLUTEPARSING)?;
             let name = raw.to_string();
             CoTaskMemFree(Some(raw.0.cast()));
-            Ok(key(&name?))
+            Ok(name?)
         }
     })
 }
@@ -522,6 +628,8 @@ fn read_item(folder: &IFolderView2, index: i32, positions: bool) -> Result<Item>
         let mut row = Item {
             pidl: folder.Item(index)?,
             name: String::new(),
+            parsing_name: String::new(),
+            position_known: positions,
             position: POINT::default(),
         };
         if row.pidl.is_null() { return Err(changed_snapshot()); }
@@ -534,23 +642,26 @@ fn read_rows(
     folder: &IFolderView2,
     positions: bool,
     mut name: impl FnMut(*const ITEMIDLIST, &[u8]) -> Result<String>,
-) -> Result<Vec<Item>> {
+) -> Result<Snapshot> {
     unsafe {
-        let mut result = Vec::new();
-        let mut before = Vec::new();
-        for index in 0..folder.ItemCount(SVGIO_ALLVIEW)? {
+        let count = folder.ItemCount(SVGIO_ALLVIEW)?;
+        let capacity = usize::try_from(count).map_err(|_| changed_snapshot())?;
+        let mut result = Vec::with_capacity(capacity);
+        let mut before = Vec::with_capacity(capacity);
+        for index in 0..count {
             let (mut row, revision) = {
                 let _sample = Sample::phase(Metric::Read);
                 let row = read_item(folder, index, positions)?;
                 let revision = row_revision(&row)?;
                 (row, revision)
             };
-            row.name = name(row.pidl, &revision.id)?;
+            row.parsing_name = name(row.pidl, &revision.id)?;
+            row.name = key(&row.parsing_name);
             result.push(row);
             before.push(revision);
         }
         // Names may invoke Shell extensions and reenter Explorer. Verify the
-        // ordered PIDLs and positions again before using rows as a write plan
+        // ordered PIDLs and any requested positions before using a write plan
         // or restoration baseline. These reads never freeze or mutate the view.
         let _validate_sample = Sample::phase(Metric::Validate);
         let mut names = BTreeSet::new();
@@ -569,24 +680,26 @@ fn read_rows(
             return Err(changed_snapshot());
         }
         validate_snapshot(&before, &after)?;
-        Ok(result)
+        Ok(Snapshot { items: result, revisions: before })
     }
 }
 
 #[derive(Default)]
 pub struct Membership {
     pub desired: BTreeSet<String>,
+    clean_view: Option<Vec<RowRevision>>,
     desktop_drops: Vec<DesktopDrop>,
     hidden: BTreeMap<String, Item>,
     baseline: BTreeMap<String, POINT>,
     baseline_order: Vec<String>,
     user_layout_changed: bool,
-    // After a manual drop, only still-managed icons may be restored. Keep
+    // In manual mode, only still-managed icons may be restored. Keep
     // their original slots even across a preview and partial exit recovery.
     manual_restore_slots: Option<BTreeMap<String, POINT>>,
 }
 impl Membership {
     pub fn set_desired(&mut self, names: &[String], mut drops: Vec<DesktopDrop>) {
+        self.clean_view = None;
         self.desired = names.iter().map(|name| key(name)).collect();
         let mut seen = BTreeSet::new();
         // A newer drop takes precedence for an item. Keep the other offsets
@@ -604,20 +717,40 @@ impl Membership {
         self.desktop_drops.extend(drops.into_iter().filter(|drop| !drop.items.is_empty()));
     }
 
-    pub fn paint_is_clean(&self, folder: &IFolderView2) -> std::result::Result<bool, ApplyError> {
-        self.check_paint(|| read_snapshot(folder, false))
+    pub fn paint_is_clean(&mut self, folder: &IFolderView2) -> std::result::Result<bool, ApplyError> {
+        self.check_paint(|cached| {
+            let _sample = Sample::phase(Metric::Validate);
+            same_view(cached, || unsafe { folder.ItemCount(SVGIO_ALLVIEW) }, |index, id| {
+                Ok(pidl_data(&read_item(folder, index, false)?)? == id)
+            })
+        }, || read_snapshot(folder, false))
     }
-    fn check_paint(&self, read: impl FnOnce() -> Result<Vec<Item>>) -> std::result::Result<bool, ApplyError> {
-        // Never bypass baseline capture or a pending restoration. Reappearing
-        // hidden items (including silent Shell refreshes) require a full write
-        // transaction, not a mutation based on this identity-only snapshot.
+
+    fn check_paint(
+        &mut self,
+        unchanged: impl FnOnce(&[RowRevision]) -> Result<bool>,
+        read: impl FnOnce() -> Result<Snapshot>,
+    ) -> std::result::Result<bool, ApplyError> {
+        let failure = |error| ApplyError { error, before_write: true, stage: Stage::Snapshot };
+        // A verified clean view belongs to one desired set. Consume it on
+        // mismatch or error so no failed check can authorize a later paint.
+        if let Some(cached) = self.clean_view.take() {
+            let clean = unchanged(&cached).map_err(failure)?;
+            if clean { self.clean_view = Some(cached); }
+            return Ok(clean);
+        }
         if self.desired.is_empty() || !self.desktop_drops.is_empty()
-            || self.baseline.is_empty() || self.hidden.keys().any(|name| !self.desired.contains(name)) {
+            || !self.has_baseline() || self.hidden.keys().any(|name| !self.desired.contains(name)) {
             return Ok(false);
         }
-        let current = read().map_err(|error| ApplyError { error, before_write: true, stage: Stage::Snapshot })?;
-        Ok(!current.iter().any(|row| self.desired.contains(&row.name)))
+        let current = read().map_err(failure)?;
+        if current.items.iter().any(|row| self.desired.contains(&row.name)) {
+            return Ok(false);
+        }
+        self.clean_view = Some(current.revisions);
+        Ok(true)
     }
+
     fn needs_position_restore(&self, current: &[Item], added: bool) -> bool {
         // New rows may need their original auto-arrange order even when their
         // current coordinates happen to match. Otherwise leave equal positions alone.
@@ -627,6 +760,24 @@ impl Membership {
                     .get(&row.name)
                     .is_some_and(|point| point.x != row.position.x || point.y != row.position.y)
             })
+    }
+
+    fn has_baseline(&self) -> bool {
+        !self.baseline.is_empty() || !self.baseline_order.is_empty()
+    }
+
+    fn remember_manual_slots(&mut self) {
+        self.manual_restore_slots.get_or_insert_with(|| self.hidden.iter()
+            .filter_map(|(name, row)| Some((name.clone(), row.saved_position()?))).collect());
+    }
+
+    fn automatic_positions(&self, current: &[Item]) -> Vec<(*const ITEMIDLIST, POINT)> {
+        // Auto-arrange insertion depends on the order of the position batch.
+        let rows: HashMap<_, _> = current.iter().map(|row| (row.name.as_str(), row)).collect();
+        self.baseline_order.iter().filter_map(|name| {
+            let row = rows.get(name.as_str())?;
+            Some((row.pidl.cast_const(), *self.baseline.get(name)?))
+        }).collect()
     }
 
     fn released_positions(
@@ -675,7 +826,7 @@ impl Membership {
             .filter(|name| !dropped.contains(name.as_str()))
             .filter_map(|name| {
                 let index = *indices.get(name.as_str())?;
-                let origin = self.hidden[name].position;
+                let origin = self.hidden[name].saved_position()?;
                 let here = occupied[index];
                 (here.x != origin.x || here.y != origin.y).then_some((index, origin))
             })
@@ -684,14 +835,15 @@ impl Membership {
         positions
     }
 
-    pub fn replace_identity(&mut self, old: &str, new: &str) -> Result<()> {
+    pub fn replace_identity(&mut self, old: &str, parsing_name: &str) -> Result<()> {
+        self.clean_view = None;
         let old = key(old);
-        let new = key(new);
+        let new = key(parsing_name);
         if !self.desired.contains(&old) {
             return Ok(());
         }
         let mut pidl = std::ptr::null_mut();
-        let wide: Vec<u16> = new.encode_utf16().chain(Some(0)).collect();
+        let wide: Vec<u16> = parsing_name.encode_utf16().chain(Some(0)).collect();
         unsafe {
             SHParseDisplayName(
                 windows::core::PCWSTR(wide.as_ptr()),
@@ -708,15 +860,16 @@ impl Membership {
         });
         let position = manual_slot
             .or_else(|| self.baseline.get(&old).copied())
-            .or_else(|| self.hidden.get(&old).map(|row| row.position))
-            .unwrap_or_default();
+            .or_else(|| self.hidden.get(&old).and_then(Item::saved_position));
         self.hidden.remove(&old);
         self.hidden.insert(
             new.clone(),
             Item {
                 pidl,
                 name: new.clone(),
-                position,
+                parsing_name: parsing_name.to_owned(),
+                position_known: position.is_some(),
+                position: position.unwrap_or_default(),
             },
         );
         self.desired.remove(&old);
@@ -739,7 +892,7 @@ impl Membership {
         paused: bool,
         before_write: impl FnMut(),
     ) -> std::result::Result<(), ApplyError> {
-        self.apply_view(&mut ShellView { hwnd, folder, objects: object_view }, paused, before_write)
+        self.apply_view(&mut ShellView { hwnd, folder, objects: object_view, clean: &[] }, paused, before_write)
     }
     fn apply_view(
         &mut self,
@@ -747,18 +900,27 @@ impl Membership {
         paused: bool,
         mut before_write: impl FnMut(),
     ) -> std::result::Result<(), ApplyError> {
-        if self.desired.is_empty() && self.hidden.is_empty() && self.baseline.is_empty() && self.desktop_drops.is_empty() {
+        self.clean_view = None;
+        if self.desired.is_empty() && self.hidden.is_empty() && !self.has_baseline() && self.desktop_drops.is_empty() {
             return Ok(());
         }
-        let mut current = view.snapshot().map_err(|error| ApplyError {
+        // A live Shell sort owns the entire automatic layout. No position
+        // will be replayed, even on detach. Still validate ordered identities
+        // twice and reject a mode change during potentially reentrant reads.
+        let mode = view.layout_mode();
+        let sort = if mode == LayoutMode::Automatic { view.sort_columns() } else { Vec::new() };
+        let mut current = view.snapshot(sort.is_empty()).map_err(|error| ApplyError {
             error,
             before_write: true,
             stage: Stage::Snapshot,
         })?;
 
-        if self.baseline.is_empty() && !self.desired.is_empty() && !paused {
+        if mode != view.layout_mode() || (mode == LayoutMode::Automatic && sort != view.sort_columns()) {
+            return Err(ApplyError { error: changed_snapshot(), before_write: true, stage: Stage::Snapshot });
+        }
+        if !self.has_baseline() && !self.desired.is_empty() && !paused {
             self.baseline_order = current.iter().map(|row| row.name.clone()).collect();
-            self.baseline = current.iter().map(|row| (row.name.clone(), row.position)).collect();
+            self.baseline = current.iter().filter_map(|row| Some((row.name.clone(), row.saved_position()?))).collect();
             self.user_layout_changed = false;
         }
         let release: Vec<_> = self
@@ -767,60 +929,66 @@ impl Membership {
             .filter(|name| paused || !self.desired.contains(*name))
             .cloned()
             .collect();
+        let visible: HashSet<_> = if release.is_empty() {
+            HashSet::new()
+        } else {
+            current.iter().map(|item| item.name.as_str()).collect()
+        };
         let mut added = false;
         for name in &release {
             let row = &self.hidden[name];
-            if !current.iter().any(|item| &item.name == name)
-                && view.exists(&row.name).map_err(|e| ApplyError::at(e, Stage::Existence))? {
+            if !visible.contains(name.as_str())
+                && view.exists(&row.parsing_name).map_err(|e| ApplyError::at(e, Stage::Existence))? {
                 before_write();
                 view.add(row).map_err(|e| ApplyError::at(e, Stage::Add))?;
                 added = true;
             }
         }
-        let check_release_layout = if paused {
-            !release.is_empty() && self.manual_restore_slots.is_some()
-        } else {
-            !self.desktop_drops.is_empty() || !release.is_empty()
-        };
-        let icon_size = if check_release_layout {
-            view.manual_icon_size()
-        } else {
-            None
+        let icon_size = match mode {
+            LayoutMode::Manual(size) => Some(size),
+            _ => None,
         };
         let (recent, present) = if added {
             let targets: Vec<_> = release.iter().map(|name| &self.hidden[name]).collect();
             let recent = icon_size.and_then(|_| view.release_layout(&current, &targets).ok());
             let present = match &recent {
                 Some(rows) => rows.iter().map(|row| row.name.clone()).collect(),
-                None => view.present(&targets).map_err(|e| ApplyError::at(e, Stage::VerifyAdd))?,
+                None => view.present(&targets, &current).map_err(|e| ApplyError::at(e, Stage::VerifyAdd))?,
             };
             (recent, present)
         } else {
-            (None, current.iter().map(|row| row.name.clone()).collect())
+            (None, if release.is_empty() && self.desktop_drops.is_empty() {
+                BTreeSet::new()
+            } else {
+                current.iter().map(|row| row.name.clone()).collect()
+            })
         };
         // Do not discard recovery PIDLs merely because AddObject returned S_OK.
         // Keep the entire release set until all surviving targets are observed.
         for name in &release {
             if !present.contains(name)
-                && view.exists(name).map_err(|e| ApplyError::at(e, Stage::Existence))? {
+                && view.exists(&self.hidden[name].parsing_name).map_err(|e| ApplyError::at(e, Stage::Existence))? {
                 return Err(ApplyError::at(changed_snapshot(), Stage::VerifyAdd));
             }
         }
+        // Include retries where AddObject succeeded but verification failed.
+        if !sort.is_empty() && release.iter().any(|name| present.contains(name)) {
+            before_write();
+            reapply_sort(view, &sort).map_err(|e| ApplyError::at(e, Stage::Position))?;
+        }
         // Check live occupancy after AddObject before restoring any positions.
         if let Some(icon_size) = icon_size {
-            if !paused
-                && self.manual_restore_slots.is_none()
-                && self.desktop_drops.iter().flat_map(|drop| &drop.items)
-                    .any(|item| present.contains(&item.name))
+            if (paused && !self.user_layout_changed)
+                || (!paused && self.desktop_drops.iter().flat_map(|drop| &drop.items)
+                    .any(|item| present.contains(&item.name)))
             {
-                self.manual_restore_slots = Some(self.hidden.iter()
-                    .map(|(name, row)| (name.clone(), row.position)).collect());
+                self.remember_manual_slots();
             }
             let rows = match recent.as_deref() {
                 Some(rows) => Some(rows),
                 None if !added => Some(current.as_slice()),
                 None if paused => {
-                    current = view.snapshot().map_err(|error| ApplyError::at(error, Stage::Position))?;
+                    current = view.snapshot(true).map_err(|error| ApplyError::at(error, Stage::Position))?;
                     Some(current.as_slice())
                 }
                 None => None,
@@ -853,6 +1021,8 @@ impl Membership {
         // A temporary pause (e.g. for Peek) keeps the existing restoration rule.
         // Regular releases must not replay the entire original desktop layout.
         if paused
+            && mode == LayoutMode::Automatic
+            && sort.is_empty()
             && self.hidden.is_empty()
             && !self.baseline.is_empty()
             && self.manual_restore_slots.is_none()
@@ -860,20 +1030,9 @@ impl Membership {
             && self.needs_position_restore(&current, added)
         {
             if added {
-                current = view.snapshot().map_err(|e| ApplyError::at(e, Stage::Position))?;
+                current = view.snapshot(true).map_err(|e| ApplyError::at(e, Stage::Position))?;
             }
-            // With auto-arrange enabled, the batch order influences insertion.
-            // Reapply in the original view order, not the order AddObject produced.
-            let positioned: Vec<_> = self
-                .baseline_order
-                .iter()
-                .filter_map(|name| {
-                    let row = current.iter().find(|row| &row.name == name)?;
-                    self.baseline
-                        .get(name)
-                        .map(|position| (row.pidl.cast_const(), *position))
-                })
-                .collect();
+            let positioned = self.automatic_positions(&current);
             if !positioned.is_empty() {
                 before_write();
                 view.position(&positioned).map_err(|e| ApplyError::at(e, Stage::Position))?;
@@ -882,17 +1041,17 @@ impl Membership {
         if !paused {
             let mut removed = BTreeSet::new();
             // Remove by PIDL, never by the indices invalidated by earlier removals.
-            for row in current
-                .into_iter()
-                .rev()
-                .filter(|row| self.desired.contains(&row.name))
-            {
+            let removing: Vec<_> = current.extract_if(.., |row| self.desired.contains(&row.name)).collect();
+            for row in removing.into_iter().rev() {
                 before_write();
                 // Record first: even a failing COM call may have changed the view.
                 let name = row.name.clone();
                 let mut row = row;
-                if let Some(previous) = self.hidden.get(&name) { row.position = previous.position; }
-                if let Some(slots) = &mut self.manual_restore_slots {
+                if let Some(previous) = self.hidden.get(&name) {
+                    row.position = previous.position;
+                    row.position_known = previous.position_known;
+                }
+                if let Some(slots) = &mut self.manual_restore_slots && row.position_known {
                     row.position = *slots.entry(name.clone()).or_insert(row.position);
                 }
                 self.hidden.insert(name.clone(), row);
@@ -901,9 +1060,15 @@ impl Membership {
             }
             if !removed.is_empty() {
                 let targets: Vec<_> = removed.iter().map(|name| &self.hidden[name]).collect();
-                let observed = view.present(&targets).map_err(|e| ApplyError::at(e, Stage::VerifyRemove))?;
+                let observed = view.present(&targets, &current).map_err(|e| ApplyError::at(e, Stage::VerifyRemove))?;
                 if !observed.is_empty() {
                     return Err(ApplyError::at(changed_snapshot(), Stage::VerifyRemove));
+                }
+                // Keep the validated bystanders for immediate detach, even if
+                // there is no intervening paint. The next paint must still
+                // compare every ordered PIDL before accepting this prediction.
+                if !added {
+                    self.clean_view = current.iter().map(row_revision).collect::<Result<_>>().ok();
                 }
             }
         }
@@ -916,22 +1081,34 @@ impl Membership {
         Ok(())
     }
     pub fn restore(&mut self, hwnd: windows_sys::Win32::Foundation::HWND, folder: &IFolderView2, object_view: &IShellFolderView) -> std::result::Result<(), ApplyError> {
-        self.restore_view(&mut ShellView { hwnd, folder, objects: object_view })
+        let clean = self.clean_view.take().unwrap_or_default();
+        self.restore_view(&mut ShellView { hwnd, folder, objects: object_view, clean: &clean })
     }
     fn restore_view(&mut self, view: &mut impl View) -> std::result::Result<(), ApplyError> {
         self.desired.clear();
         self.desktop_drops.clear();
+        // Save the managed slots before verification retires individual recovery records.
+        let mode = if !self.has_baseline() && self.manual_restore_slots.is_none() {
+            LayoutMode::Unknown
+        } else {
+            view.layout_mode()
+        };
+        if matches!(mode, LayoutMode::Manual(_)) && !self.user_layout_changed {
+            self.remember_manual_slots();
+        }
+        let sort = if mode == LayoutMode::Automatic { view.sort_columns() } else { Vec::new() };
+        let had_hidden = !self.hidden.is_empty();
         // Verify the batch once, but release each completed identity independently.
         let targets: Vec<_> = self.hidden.values().collect();
         let mut added = false;
         let mut failure = None;
         if !targets.is_empty() {
-            let present = view.present(&targets).map_err(|e| ApplyError::at(e, Stage::VerifyAdd))?;
+            let present = view.present(&targets, &[]).map_err(|e| ApplyError::at(e, Stage::VerifyAdd))?;
             self.hidden.retain(|name, item| {
                 if present.contains(name) {
                     return false;
                 }
-                match view.exists(name) {
+                match view.exists(&item.parsing_name) {
                     Ok(false) => return false,
                     Ok(true) => {
                         added = true; // A failed COM call may still have inserted it.
@@ -945,7 +1122,7 @@ impl Membership {
             });
             if added {
                 let targets: Vec<_> = self.hidden.values().collect();
-                let observed = view.present(&targets).map_err(|e| ApplyError::at(e, Stage::VerifyAdd))?;
+                let observed = view.present(&targets, &[]).map_err(|e| ApplyError::at(e, Stage::VerifyAdd))?;
                 self.hidden.retain(|name, _| !observed.contains(name));
             }
             if !self.hidden.is_empty() {
@@ -955,21 +1132,21 @@ impl Membership {
         // Layout is best effort once visibility has been verified. The recovery
         // coordinator records Position as a warning and completes without refresh.
         let layout = (|| -> Result<()> {
+            if !sort.is_empty() {
+                return if had_hidden { reapply_sort(view, &sort) } else { Ok(()) };
+            }
             if let Some(slots) = &self.manual_restore_slots {
-                if let Some(icon_size) = view.manual_icon_size() {
-                    let current = view.snapshot()?;
+                if let LayoutMode::Manual(icon_size) = mode {
+                    let current = view.snapshot(true)?;
                     let positions = restore_free_slots(&current, slots, icon_size);
                     if !positions.is_empty() { view.position(&positions)?; }
                 }
                 return Ok(());
             }
-            if self.baseline.is_empty() || self.user_layout_changed { return Ok(()); }
-            let current = view.snapshot()?;
+            if mode != LayoutMode::Automatic || self.baseline.is_empty() || self.user_layout_changed { return Ok(()); }
+            let current = view.snapshot(true)?;
             if !self.needs_position_restore(&current, added) { return Ok(()); }
-            let positions: Vec<_> = self.baseline_order.iter().filter_map(|name| {
-                let row = current.iter().find(|row| &row.name == name)?;
-                Some((row.pidl.cast_const(), *self.baseline.get(name)?))
-            }).collect();
+            let positions = self.automatic_positions(&current);
             if !positions.is_empty() { view.position(&positions)?; }
             Ok(())
         })();
@@ -982,6 +1159,7 @@ impl Membership {
 
     pub fn user_changed_layout(&mut self) {
         self.user_layout_changed = true;
+        self.manual_restore_slots = None;
     }
 }
 
@@ -1013,6 +1191,9 @@ fn missing_or_error(code: u32) -> Result<bool> {
 }
 
 #[cfg(test)]
+mod native_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -1036,11 +1217,13 @@ mod tests {
         layout_reads: usize,
         fail_layout: bool,
         manual_icon_size: Option<u32>,
+        sort: Vec<SORTCOLUMN>,
+        sort_writes: Vec<Vec<SORTCOLUMN>>,
         positions: BTreeMap<String, POINT>,
         position_batches: Vec<Vec<(i32, i32)>>,
     }
     fn row(name: &str) -> Item {
-        Item { name: name.into(), pidl: std::ptr::null_mut(), position: POINT::default() }
+        Item { name: name.into(), parsing_name: name.into(), pidl: std::ptr::null_mut(), position_known: true, position: POINT::default() }
     }
     impl FaultView {
         fn rows(&self) -> impl Iterator<Item = Item> + '_ {
@@ -1052,15 +1235,18 @@ mod tests {
         }
     }
     impl View for FaultView {
-        fn present(&mut self, targets: &[&Item]) -> Result<BTreeSet<String>> {
+        fn present(&mut self, targets: &[&Item], _: &[Item]) -> Result<BTreeSet<String>> {
             self.verify_reads += 1;
             if self.fail_verify || self.fail_verify_at == Some(self.verify_reads) { return Err(windows::Win32::Foundation::E_FAIL.into()); }
             Ok(targets.iter().filter(|row| self.visible.contains(&row.name)).map(|row| row.name.clone()).collect())
         }
-        fn snapshot(&mut self) -> Result<Vec<Item>> {
+        fn snapshot(&mut self, positions: bool) -> Result<Vec<Item>> {
             self.reads += 1;
             if self.fail_read == Some(self.reads) { return Err(windows::Win32::Foundation::E_FAIL.into()); }
-            Ok(self.rows().collect())
+            Ok(self.rows().map(|mut row| {
+                row.position_known = positions;
+                row
+            }).collect())
         }
         fn release_layout(&mut self, current: &[Item], released: &[&Item]) -> Result<Vec<Item>> {
             self.layout_reads += 1;
@@ -1093,7 +1279,15 @@ mod tests {
             self.position_batches.push(rows.iter().map(|(_, point)| (point.x, point.y)).collect());
             Ok(())
         }
-        fn manual_icon_size(&mut self) -> Option<u32> { self.manual_icon_size }
+        fn sort_columns(&self) -> Vec<SORTCOLUMN> { self.sort.clone() }
+        fn set_sort_columns(&mut self, columns: &[SORTCOLUMN]) -> Result<()> {
+            self.sort_writes.push(columns.to_vec());
+            self.sort = columns.to_vec();
+            Ok(())
+        }
+        fn layout_mode(&mut self) -> LayoutMode {
+            self.manual_icon_size.map_or(LayoutMode::Automatic, LayoutMode::Manual)
+        }
         fn drop_area(&mut self, drop: &DesktopDrop, _: u32) -> Option<DropArea> {
             Some(DropArea {
                 cursor: POINT { x: drop.x, y: drop.y },
@@ -1119,27 +1313,65 @@ mod tests {
     #[test]
     fn paint_check_only_skips_transactions_with_no_membership_work() {
         let mut membership = hidden();
-        membership.desired.insert("a".into());
-        // No baseline yet: even an empty desktop must use the full path.
-        assert!(!membership.check_paint(|| panic!("must not read")).unwrap());
+        membership.set_desired(&["a".into()], vec![]);
+        let no_cache = |_: &[RowRevision]| panic!("stale cache");
+        let no_read = || panic!("unexpected name resolution");
+        let snapshot = |name: &str| Ok(Snapshot {
+            items: vec![row(name)],
+            revisions: vec![RowRevision { id: name.as_bytes().to_vec(), position: (0, 0) }],
+        });
+        assert!(!membership.check_paint(no_cache, no_read).unwrap());
         membership.baseline.insert("a".into(), POINT { x: 10, y: 20 });
-        assert!(membership.check_paint(|| Ok(vec![row("other")])).unwrap());
-        assert!(membership.check_paint(|| Ok(vec![])).unwrap());
-        // Silent refresh and a newly desired visible item both force full reads.
-        assert!(!membership.check_paint(|| Ok(vec![row("a")])).unwrap());
-        membership.desired.insert("new".into());
-        assert!(!membership.check_paint(|| Ok(vec![row("new")])).unwrap());
-        let error = membership.check_paint(|| Err(changed_snapshot())).unwrap_err();
+        assert!(membership.check_paint(no_cache, || snapshot("other")).unwrap());
+        for _ in 0..120 {
+            assert!(membership.check_paint(|ids| same_view(ids, || Ok(1), |_, id| Ok(id == b"other")), no_read).unwrap());
+        }
+        // Same count, but Explorer silently brought the hidden item back.
+        assert!(!membership.check_paint(|ids| same_view(ids, || Ok(1), |_, id| Ok(id == b"a")), no_read).unwrap());
+        assert!(!membership.check_paint(no_cache, || snapshot("a")).unwrap());
+        assert!(membership.check_paint(no_cache, || snapshot("new")).unwrap());
+        membership.set_desired(&["a".into(), "new".into()], vec![]);
+        assert!(!membership.check_paint(no_cache, || snapshot("new")).unwrap());
+        assert!(membership.check_paint(no_cache, || snapshot("other")).unwrap());
+        let error = membership.check_paint(|_| Err(changed_snapshot()), no_read).unwrap_err();
         assert!(error.before_write && error.retryable());
         assert_eq!(error.stage, Stage::Snapshot);
-        membership.desired.remove("a");
-        assert!(!membership.check_paint(|| panic!("release must use full path")).unwrap());
+        assert!(membership.clean_view.is_none());
+        membership.set_desired(&[], vec![]);
+        assert!(!membership.check_paint(no_cache, no_read).unwrap());
         assert!(membership.hidden.contains_key("a"));
         assert_eq!(membership.baseline["a"].x, 10);
-        membership.hidden.clear();
-        membership.desired.clear();
-        assert!(!membership.check_paint(|| panic!("baseline cleanup needs full path")).unwrap());
     }
+
+    #[test]
+    fn cached_paint_detects_reorder_and_mutation_during_enumeration() {
+        let rows = [1, 2].map(|id| RowRevision { id: vec![id], position: (0, 0) });
+        assert!(!same_view(&rows, || Ok(1), |_, _| unreachable!()).unwrap());
+        assert!(!same_view(&rows, || Ok(2), |i, id| Ok(id == [if i == 0 { 2 } else { 1 }])).unwrap());
+        let mut counts = [2, 3].into_iter();
+        assert!(!same_view(&rows, || Ok(counts.next().unwrap()), |_, _| Ok(true)).unwrap());
+    }
+
+    #[test]
+    fn release_and_exit_check_the_original_path_even_when_case_folding_expands_it() {
+        let path = "İstanbul.txt";
+        let id = key(path);
+        assert_ne!(id, path);
+        for exiting in [false, true] {
+            let mut membership = Membership::default();
+            let mut item = row(&id);
+            item.parsing_name = path.into();
+            membership.hidden.insert(id.clone(), item);
+            let mut view = FaultView { missing: [id.clone()].into(), ..Default::default() };
+            if exiting {
+                membership.restore_view(&mut view).unwrap();
+            } else {
+                membership.apply_view(&mut view, false, || {}).unwrap();
+            }
+            assert!(view.visible.contains(&id));
+        }
+    }
+
     #[test]
     fn existence_only_discards_confirmed_missing_files() {
         for code in [2, 3] { assert!(!missing_or_error(code).unwrap()); }
@@ -1285,6 +1517,38 @@ mod tests {
         assert_eq!(view.reads, 1);
     }
     #[test]
+    fn presence_index_skips_known_rows_and_falls_back_for_unfamiliar_pidls() {
+        let _sta = luciddesk_shell::ShellApartment::initialize_sta().unwrap();
+        let temp = tempfile::tempdir().unwrap();
+        let make = |leaf: &str| {
+            let path = temp.path().join(leaf);
+            std::fs::write(&path, []).unwrap();
+            let name = path.to_string_lossy();
+            let mut item = row(&name);
+            let wide: Vec<_> = name.encode_utf16().chain(Some(0)).collect();
+            unsafe {
+                SHParseDisplayName(windows::core::PCWSTR(wide.as_ptr()), None, &raw mut item.pidl, 0, None).unwrap();
+            }
+            item
+        };
+        let target = make("target.txt");
+        let known = [make("other.txt")];
+        let clean: Vec<_> = (0..500_u32).map(|n| RowRevision { id: n.to_le_bytes().to_vec(), position: (0, 0) }).collect();
+        let index = PresenceIndex::build(&[&target], &known, &clean).unwrap();
+        let mut present = BTreeSet::new();
+        for row in &clean {
+            index.observe(&row.id, &mut present, |_| panic!("unexpected Shell comparison"));
+        }
+        index.observe(pidl_data(&known[0]).unwrap(), &mut present, |_| unreachable!());
+        assert!(present.is_empty());
+        index.observe(pidl_data(&target).unwrap(), &mut present, |_| unreachable!());
+        assert_eq!(present, [target.name.clone()].into());
+        let mut calls = 0;
+        index.observe(b"unknown", &mut present, |_| calls += 1);
+        assert_eq!(calls, 1);
+    }
+
+    #[test]
     fn removal_verification_does_not_read_layout_again() {
         let mut membership = Membership::default();
         membership.desired.insert("a".into());
@@ -1317,6 +1581,129 @@ mod tests {
         assert!(membership.hidden.contains_key("b"));
         assert_eq!(view.visible, ["a".into(), "unrelated".into()].into());
     }
+    #[test]
+    fn manual_preview_and_exit_only_restore_unoccupied_managed_slots() {
+        for preview in [false, true] {
+            for occupied in [false, true] {
+                let mut membership = Membership::default();
+                let mut view = FaultView {
+                    manual_icon_size: Some(32),
+                    visible: ["a".into(), "b".into()].into(),
+                    positions: [("a".into(), POINT { x: 100, y: 50 }), ("b".into(), POINT { x: 200, y: 50 })].into(),
+                    ..Default::default()
+                };
+                membership.set_desired(&["a".into()], vec![]);
+                membership.apply_view(&mut view, false, || {}).unwrap();
+                view.positions.insert("a".into(), POINT { x: 300, y: 50 });
+                view.positions.insert("b".into(), POINT { x: 400, y: 50 });
+                if occupied {
+                    view.visible.insert("new".into());
+                    view.positions.insert("new".into(), POINT { x: 100, y: 50 });
+                }
+                if preview { membership.apply_view(&mut view, true, || {}).unwrap(); }
+                else { membership.restore_view(&mut view).unwrap(); }
+                assert!(view.visible.contains("a"));
+                if occupied { assert_eq!(view.position_batches.len(), 0); }
+                else { assert_eq!(view.position_batches, [vec![(100, 50)]]); }
+            }
+        }
+    }
+
+    #[test]
+    fn native_order_survives_partial_release_preview_and_detach_without_sort_messages() {
+        let mut primary = SORTCOLUMN { direction: SORT_DESCENDING, ..Default::default() };
+        primary.propkey.pid = 10;
+        let mut secondary = SORTCOLUMN { direction: SORT_ASCENDING, ..Default::default() };
+        secondary.propkey.pid = 12;
+        for preview in [false, true] {
+            let mut membership = Membership::default();
+            let mut view = FaultView {
+                visible: ["a".into(), "b".into(), "c".into(), "d".into()].into(),
+                ..Default::default()
+            };
+            membership.set_desired(&["a".into(), "b".into(), "c".into()], vec![]);
+            membership.apply_view(&mut view, false, || {}).unwrap();
+            // A programmatic change may bypass every subclass notification.
+            view.sort = vec![primary, secondary];
+            membership.set_desired(&["b".into()], vec![]);
+            membership.apply_view(&mut view, false, || {}).unwrap();
+            assert_eq!(view.sort_writes, [vec![primary, secondary, secondary], vec![primary, secondary]]);
+            assert_eq!(view.visible, ["a".into(), "c".into(), "d".into()].into());
+            view.sort_writes.clear();
+            view.sort = vec![secondary];
+            if preview {
+                membership.apply_view(&mut view, true, || {}).unwrap();
+            }
+            membership.restore_view(&mut view).unwrap();
+            assert_eq!(view.sort_writes, [vec![secondary, secondary], vec![secondary]]);
+            assert!(view.position_batches.is_empty());
+            assert_eq!(view.visible.len(), 4);
+        }
+    }
+
+    #[test]
+    fn sorted_batch_never_restores_unread_coordinates_after_switch_to_manual() {
+        for detach in [false, true] {
+            let mut membership = Membership::default();
+            let mut view = FaultView {
+                visible: ["a".into(), "b".into()].into(),
+                positions: [("a".into(), POINT { x: 250, y: 70 }), ("b".into(), POINT { x: 450, y: 70 })].into(),
+                sort: vec![SORTCOLUMN { direction: SORT_ASCENDING, ..Default::default() }],
+                ..Default::default()
+            };
+            membership.set_desired(&["a".into()], vec![]);
+            membership.apply_view(&mut view, false, || {}).unwrap();
+            assert_eq!(membership.hidden["a"].saved_position(), None);
+            view.manual_icon_size = Some(32);
+            view.positions.insert("a".into(), POINT { x: 650, y: 70 });
+            if detach {
+                membership.restore_view(&mut view).unwrap();
+            } else {
+                membership.set_desired(&[], vec![]);
+                membership.apply_view(&mut view, false, || {}).unwrap();
+            }
+            assert!(view.sort_writes.is_empty() && view.position_batches.is_empty());
+            assert_eq!(view.visible.len(), 2);
+        }
+    }
+
+    #[test]
+    fn manual_layout_ignores_shell_sort_columns() {
+        let mut membership = hidden();
+        let mut view = FaultView {
+            manual_icon_size: Some(32),
+            sort: vec![SORTCOLUMN { direction: SORT_ASCENDING, ..Default::default() }],
+            ..Default::default()
+        };
+        membership.apply_view(&mut view, false, || {}).unwrap();
+        assert!(view.sort_writes.is_empty());
+        assert!(view.visible.contains("a"));
+    }
+
+    #[test]
+    fn external_sort_survives_preview_and_exit_but_auto_arrange_keeps_original_order_otherwise() {
+        for sorted in [false, true] {
+            for preview in [false, true] {
+                let mut membership = Membership::default();
+                let mut view = FaultView {
+                    visible: ["a".into(), "b".into(), "c".into()].into(),
+                    positions: [("b".into(), POINT { x: 100, y: 0 }), ("c".into(), POINT { x: 200, y: 0 })].into(),
+                    ..Default::default()
+                };
+                membership.set_desired(&["a".into()], vec![]);
+                membership.apply_view(&mut view, false, || {}).unwrap();
+                view.positions.insert("b".into(), POINT { x: 200, y: 0 });
+                view.positions.insert("c".into(), POINT { x: 100, y: 0 });
+                if sorted { membership.user_changed_layout(); }
+                membership.apply_view(&mut view, false, || {}).unwrap();
+                if preview { membership.apply_view(&mut view, true, || {}).unwrap(); }
+                else { membership.restore_view(&mut view).unwrap(); }
+                if sorted { assert_eq!(view.position_batches.len(), 0); }
+                else { assert_eq!(view.position_batches, [vec![(0, 0), (100, 0), (200, 0)]]); }
+            }
+        }
+    }
+
     #[test]
     fn manual_release_restores_the_original_slot_without_replaying_the_desktop() {
         for keep_hidden in [false, true] {
@@ -1608,6 +1995,8 @@ mod tests {
         let mut rows = vec![Item {
             pidl: std::ptr::null_mut(),
             name: "one".into(),
+            parsing_name: "one".into(),
+            position_known: true,
             position: POINT { x: 10, y: 20 },
         }];
         assert!(!membership.needs_position_restore(&rows, false));
@@ -1658,6 +2047,26 @@ mod tests {
             let browser: IShellBrowser = provider.QueryService(&SID_STopLevelBrowser).unwrap();
             let folder: IFolderView2 = browser.QueryActiveShellView().unwrap().cast().unwrap();
             let rows = snapshot(&folder).unwrap();
+            // Compare repeated read-only paint checks on the same live view.
+            // No writes or timing thresholds: Explorer latency varies by machine.
+            let mut membership = Membership::default();
+            membership.set_desired(&["not-a-real-desktop-item".into()], vec![]);
+            membership.baseline.insert("baseline".into(), POINT::default());
+            assert!(membership.paint_is_clean(&folder).unwrap());
+            let mut cold = Vec::new();
+            let mut warm = Vec::new();
+            for _ in 0..11 {
+                let start = std::time::Instant::now();
+                let full = read_snapshot(&folder, false).unwrap();
+                cold.push(start.elapsed().as_micros());
+                assert_eq!(full.items.len(), rows.len());
+                let start = std::time::Instant::now();
+                assert!(membership.paint_is_clean(&folder).unwrap());
+                warm.push(start.elapsed().as_micros());
+            }
+            cold.sort_unstable();
+            warm.sort_unstable();
+            eprintln!("items={} median full={}us cached={}us", rows.len(), cold[5], warm[5]);
             assert!(
                 rows.iter()
                     .all(|row| !row.pidl.is_null() && !row.name.is_empty())
@@ -1708,7 +2117,7 @@ mod tests {
         ));
         std::fs::create_dir(&root).unwrap();
         let before = root.join("before.txt");
-        let after = root.join("after.txt");
+        let after = root.join("İstanbul.txt");
         std::fs::write(&before, b"owned rename regression").unwrap();
         {
             let old = key(&before.to_string_lossy());
@@ -1720,7 +2129,9 @@ mod tests {
                 .insert(old.clone(), POINT { x: 120, y: 240 });
             membership.baseline_order.push(old.clone());
             std::fs::rename(&before, &after).unwrap();
-            membership.replace_identity(&old, &new).unwrap();
+            membership.replace_identity(&old, &after.to_string_lossy()).unwrap();
+            assert_eq!(membership.hidden[&new].parsing_name, after.to_string_lossy());
+            assert!(exists(&membership.hidden[&new].parsing_name).unwrap());
             assert!(!membership.desired.contains(&old));
             assert!(membership.desired.contains(&new));
             assert_eq!(membership.baseline_order, vec![new.clone()]);
