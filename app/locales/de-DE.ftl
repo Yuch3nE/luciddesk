@@ -32,6 +32,14 @@ ui-new-folder-panel = { "Neues Ordnerpanel…" }
 ui-settings = { "Einstellungen" }
 ui-panel-settings = { "Einstellungen für dieses Panel" }
 
+ui-panel-background = { "Hintergrund anzeigen" }
+ui-panel-background-description = { "Deaktivieren blendet das Panelmaterial aus und zeigt direkt den Desktop." }
+ui-fixed-grid = { "Festes Raster" }
+ui-fixed-grid-description = { "Symbole am Panelraster ausrichten." }
+ui-free-layout = { "Freie Anordnung" }
+ui-free-layout-description = { "Symbole im Panel frei verschieben." }
+ui-reset-panel-settings = { "Dieses Panel zurücksetzen" }
+
 # 退出 LucidDesk
 ui-exit-luciddesk = { "LucidDesk beenden" }
 

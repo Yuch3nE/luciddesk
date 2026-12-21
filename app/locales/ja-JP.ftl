@@ -32,6 +32,14 @@ ui-new-folder-panel = { "新しいフォルダーパネル…" }
 ui-settings = { "設定" }
 ui-panel-settings = { "このパネルの設定" }
 
+ui-panel-background = { "背景を表示" }
+ui-panel-background-description = { "オフにするとパネルの素材を非表示にし、デスクトップを直接表示します。" }
+ui-fixed-grid = { "固定グリッド" }
+ui-fixed-grid-description = { "アイコンをパネルのグリッドに固定します。" }
+ui-free-layout = { "自由配置" }
+ui-free-layout-description = { "パネル内でアイコンの位置を自由にドラッグできます。" }
+ui-reset-panel-settings = { "このパネルをリセット" }
+
 # 退出 LucidDesk
 ui-exit-luciddesk = { "LucidDesk を終了" }
 

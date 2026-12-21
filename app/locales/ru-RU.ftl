@@ -32,6 +32,14 @@ ui-new-folder-panel = { "Новая панель папки…" }
 ui-settings = { "Настройки" }
 ui-panel-settings = { "Настройки этой панели" }
 
+ui-panel-background = { "Показывать фон" }
+ui-panel-background-description = { "Отключите, чтобы скрыть материал панели и показать рабочий стол." }
+ui-fixed-grid = { "Фиксированная сетка" }
+ui-fixed-grid-description = { "Закрепить значки по сетке панели." }
+ui-free-layout = { "Свободное размещение" }
+ui-free-layout-description = { "Перетаскивайте значки свободно внутри панели." }
+ui-reset-panel-settings = { "Сбросить настройки панели" }
+
 # 退出 LucidDesk
 ui-exit-luciddesk = { "Выйти из LucidDesk" }
 

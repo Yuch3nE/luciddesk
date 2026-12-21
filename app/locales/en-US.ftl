@@ -32,6 +32,14 @@ ui-new-folder-panel = { "New folder panel…" }
 ui-settings = { "Settings" }
 ui-panel-settings = { "Settings for this panel" }
 
+ui-panel-background = { "Show background" }
+ui-panel-background-description = { "Turn off to hide the panel material and show the desktop directly." }
+ui-fixed-grid = { "Fixed grid" }
+ui-fixed-grid-description = { "Lock icons to the panel grid." }
+ui-free-layout = { "Free arrangement" }
+ui-free-layout-description = { "Drag icons freely inside the panel." }
+ui-reset-panel-settings = { "Reset this panel" }
+
 # 退出 LucidDesk
 ui-exit-luciddesk = { "Exit LucidDesk" }
 

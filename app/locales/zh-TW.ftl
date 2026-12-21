@@ -32,6 +32,14 @@ ui-new-folder-panel = { "新增資料夾面板…" }
 ui-settings = { "設定" }
 ui-panel-settings = { "此面板的設定" }
 
+ui-panel-background = { "顯示背景" }
+ui-panel-background-description = { "關閉後隱藏面板材質，直接透出桌面。" }
+ui-fixed-grid = { "固定網格" }
+ui-fixed-grid-description = { "將圖示鎖定在面板網格中。" }
+ui-free-layout = { "自由排列" }
+ui-free-layout-description = { "可在面板內自由拖曳圖示位置。" }
+ui-reset-panel-settings = { "恢復此面板預設" }
+
 # 退出 LucidDesk
 ui-exit-luciddesk = { "結束 LucidDesk" }
 
