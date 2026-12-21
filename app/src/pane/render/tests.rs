@@ -1663,3 +1663,33 @@ fn folder_list_visual_hierarchy_and_empty_state_clear_column_header() {
         }
     }
 }
+
+#[test]
+fn tab_switch_slides_and_fades_content_then_settles() {
+    let _sta = crate::pane::test_support::apartment();
+    let device = windows::canvas::GpuDevice::new_warp().unwrap();
+    let bitmap = canvas::Offscreen::new(&device, 600, 240).unwrap();
+    let mut renderer = Renderer::new().unwrap();
+    let mut model = sample_model();
+    model.dark = true;
+    model.tabs = vec![(luciddesk_core::PanelId::new(1), "工作".into()), (luciddesk_core::PanelId::new(2), "Notes".into())];
+    model.active_tab = luciddesk_core::PanelId::new(1);
+    renderer.paint_animated(&bitmap.target, 600, 240, 1.0, &model, true, false).unwrap();
+    renderer.paint_animated(&bitmap.target, 600, 240, 1.0, &model, true, false).unwrap();
+    model.active_tab = luciddesk_core::PanelId::new(2);
+    assert!(renderer.paint_animated(&bitmap.target, 600, 240, 1.0, &model, true, false).unwrap());
+    let begin = bitmap.pixels().unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(400));
+    assert!(!renderer.paint_animated(&bitmap.target, 600, 240, 1.0, &model, true, false).unwrap());
+    let end = bitmap.pixels().unwrap();
+    let top = (model.content_header().ceil() as usize + 2) * 600 * 4;
+    let diff = begin[top..].iter().zip(&end[top..]).filter(|(x, y)| x != y).count();
+    assert!(diff > 2000, "entering content differs from settled by {diff} bytes");
+    if let Some(directory) = std::env::var_os("LUCIDDESK_TAB_SNAPSHOT_DIR") {
+        let directory = std::path::PathBuf::from(directory);
+        std::fs::create_dir_all(&directory).unwrap();
+        for (name, pixels) in [("tabs-enter-begin.bgra", &begin), ("tabs-enter-end.bgra", &end)] {
+            std::fs::write(directory.join(name), pixels).unwrap();
+        }
+    }
+}

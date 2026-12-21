@@ -170,6 +170,53 @@ fn decelerate_max(t: f32) -> f32 {
     y((low + high) * 0.5)
 }
 
+pub(super) const PAGE_ENTER: Duration = Duration::from_millis(200);
+const PAGE_SHIFT: f32 = 16.0;
+
+#[derive(Default)]
+pub(super) struct PageEnter {
+    last: Option<luciddesk_core::PanelId>,
+    started: Option<(Instant, f32)>,
+}
+
+impl PageEnter {
+    pub fn sample(
+        &mut self,
+        now: Instant,
+        animate: bool,
+        active: luciddesk_core::PanelId,
+        tabs: &[(luciddesk_core::PanelId, String)],
+    ) -> (Option<(f32, f32, f32)>, bool) {
+        if self.last != Some(active) {
+            let previous = self.last.replace(active);
+            let direction = match (
+                previous.and_then(|id| tabs.iter().position(|(tab, _)| *tab == id)),
+                tabs.iter().position(|(tab, _)| *tab == active),
+            ) {
+                (Some(from), Some(to)) => (to as f32 - from as f32).signum(),
+                _ => 0.0,
+            };
+            self.started =
+                (animate && previous.is_some() && tabs.len() > 1).then_some((now, direction));
+        }
+        let Some((started, direction)) = self.started else { return (None, false); };
+        if !animate {
+            self.started = None;
+            return (None, false);
+        }
+        let elapsed = now.saturating_duration_since(started);
+        if elapsed >= PAGE_ENTER {
+            self.started = None;
+            return (None, false);
+        }
+        let inv = 1.0 - elapsed.as_secs_f32() / PAGE_ENTER.as_secs_f32();
+        let eased = 1.0 - inv * inv * inv;
+        let dx = PAGE_SHIFT * direction * (1.0 - eased);
+        let dy = if direction == 0.0 { 6.0 * (1.0 - eased) } else { 0.0 };
+        (Some((dx, dy, 0.35 + 0.65 * eased)), true)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -203,5 +250,29 @@ mod tests {
         assert_eq!(span, Some((110.0, 190.0)));
         assert!(!playing);
         assert!(!slide.sample(Some((110.0, 190.0)), start + SLIDE * 2, true).1);
+    }
+
+    #[test]
+    fn page_enter_slides_from_the_tab_direction_and_settles() {
+        use luciddesk_core::PanelId;
+        let tabs = [(PanelId::new(1), "A".to_owned()), (PanelId::new(2), "B".to_owned()), (PanelId::new(3), "C".to_owned())];
+        let start = Instant::now();
+        let mut enter = PageEnter::default();
+        assert_eq!(enter.sample(start, true, PanelId::new(1), &tabs), (None, false));
+
+        let (frame, playing) = enter.sample(start, true, PanelId::new(3), &tabs);
+        let (dx, _, alpha) = frame.unwrap();
+        assert!(playing && dx > 15.0 && alpha < 0.4);
+
+        let (frame, playing) = enter.sample(start + PAGE_ENTER / 2, true, PanelId::new(3), &tabs);
+        let (dx, _, alpha) = frame.unwrap();
+        assert!(playing && dx > 0.0 && dx < 2.5 && alpha > 0.9);
+
+        assert_eq!(enter.sample(start + PAGE_ENTER, true, PanelId::new(3), &tabs), (None, false));
+
+        let (frame, playing) = enter.sample(start + PAGE_ENTER, true, PanelId::new(2), &tabs);
+        let (dx, dy, _) = frame.unwrap();
+        assert!(playing && dx < -15.0 && dy == 0.0);
+        assert_eq!(enter.sample(start + PAGE_ENTER * 2, false, PanelId::new(2), &tabs), (None, false));
     }
 }

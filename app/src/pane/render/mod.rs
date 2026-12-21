@@ -129,6 +129,7 @@ pub struct Renderer {
     columns: Highlights<usize>,
     tabs: Highlights<luciddesk_core::PanelId>,
     tab_slide: tabview::IndicatorSlide,
+    tab_page: tabview::PageEnter,
     items: Highlights<luciddesk_core::ShellIdentity>,
 }
 
@@ -384,6 +385,7 @@ impl Renderer {
             columns: Highlights::default(),
             tabs: Highlights::default(),
             tab_slide: tabview::IndicatorSlide::default(),
+            tab_page: tabview::PageEnter::default(),
             items: Highlights::default(),
             monitor: None,
             family: family.clone(),
@@ -676,7 +678,8 @@ impl Renderer {
         }
 
         let now = std::time::Instant::now();
-        let mut playing = false;
+        let (tab_enter, tab_playing) = self.tab_page.sample(now, animate, model.active_tab, &model.tabs);
+        let mut playing = tab_playing;
         let mut next = Redraw::Idle;
         let clip = dirty.map(|r| Rect {
             left: r.left as f32 / scale, top: r.top as f32 / scale,
@@ -1193,6 +1196,13 @@ let tab_style = super::interface_flags::tab_style();
                         &*divider,
                     );
                 }
+                let enter_bounds = Rect::from_xywh(0.0, model.content_header(), w, (h - model.content_header()).max(0.0));
+                let enter_clip = tab_enter.map(|_| {
+                    target.push_clip(&enter_bounds);
+                    ContentClip(&target)
+                });
+                let enter_fade = tab_enter.and_then(|(_, _, opacity)| target.opacity_layer(&enter_bounds, opacity));
+                let enter_shift = tab_enter.and_then(|(dx, dy, _)| target.translated(dx, dy));
                 if let Some(options) = model
                     .monitor
                     .as_ref()
@@ -1796,6 +1806,9 @@ let tab_style = super::interface_flags::tab_style();
                         );
                     }
                 }
+                drop(enter_shift);
+                drop(enter_fade);
+                drop(enter_clip);
                 if let Some(rect) = self.marquee.filter(|_| !model.collapsed) {
                     use luciddesk_window::control_style::Palette;
                     let palette = Palette::for_theme(contrast.light_text);
@@ -1866,6 +1879,11 @@ let tab_style = super::interface_flags::tab_style();
 
 #[cfg(test)]
 mod tests;
+
+struct ContentClip<'a, 'b>(&'a canvas::DrawPass<'b>);
+impl Drop for ContentClip<'_, '_> {
+    fn drop(&mut self) { self.0.pop_clip(); }
+}
 
 fn paint_input_chrome(
     target: &canvas::DrawPass<'_>,
