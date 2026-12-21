@@ -62,6 +62,7 @@ fn sharing_conflict(error: &io::Error) -> bool {
 }
 
 fn main() {
+    probe::run_if_requested(&env::args_os().skip(1).collect::<Vec<_>>());
     if let Some(path) = env::var_os(handoff::DIAGNOSTIC_LOG).map(PathBuf::from)
         && path.is_absolute()
         && path.file_name().is_some_and(|name| name == "updater.log")

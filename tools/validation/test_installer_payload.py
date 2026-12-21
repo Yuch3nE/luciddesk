@@ -51,6 +51,15 @@ class InstallerPayloadTests(unittest.TestCase):
         validate(self.script)
         self.assertTrue((ROOT / 'installer/installed').is_file())
 
+    def test_probe_uses_updater_for_both_install_and_uninstall(self):
+        probe = self.script.split("function CheckHookReleased(", 1)[1].split("\nend;", 1)[0]
+        self.assertIn("ExtractTemporaryFile('updater.exe')", probe)
+        for location in ('{app}', '{tmp}'):
+            self.assertIn(f"Guard := ExpandConstant('{location}\\updater.exe')", probe)
+        self.assertNotIn("luciddesk.exe", probe.lower())
+        self.assertIn("Exec(Guard, '--wait-desktop-component'", probe)
+        self.assertIn("ewWaitUntilTerminated, ExitCode", probe)
+
     def test_desktop_shortcut_is_selected_by_default_and_optional(self):
         tasks = re.findall(r'(?m)^Name: "desktopicon";[^\n]+', self.script)
         self.assertEqual(len(tasks), 1)

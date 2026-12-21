@@ -90,10 +90,11 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 
 [Files]
 ; Explicit payload: ZIP-only guides and maintenance scripts do not belong in the installer.
+; Keep the temporary preflight first in the solid archive.
+Source: "{#SourcePath}\updater.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#SourcePath}\luciddesk.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#SourcePath}\luciddesk_explorer.dll"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#SourcePath}\luciddesk-cli.exe"; DestDir: "{app}"; Flags: ignoreversion
-Source: "{#SourcePath}\updater.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#SourcePath}\plugins\*.dll"; DestDir: "{app}\plugins"; Flags: ignoreversion skipifsourcedoesntexist
 Source: "{#SourcePath}\skills\luciddesk-control\SKILL.md"; DestDir: "{app}\skills\luciddesk-control"; Flags: ignoreversion
 Source: "{#SourcePath}\skills\luciddesk-control\references\desktop-layout.md"; DestDir: "{app}\skills\luciddesk-control\references"; Flags: ignoreversion
@@ -379,10 +380,11 @@ begin
   // A writable target file is insufficient: a pinned DLL can survive under its
   // original loader path after it was moved or renamed. Inspect Explorer itself.
   if Uninstalling then
-    Guard := ExpandConstant('{app}\luciddesk.exe')
+    Guard := ExpandConstant('{app}\updater.exe')
   else begin
-    ExtractTemporaryFile('luciddesk.exe');
-    Guard := ExpandConstant('{tmp}\luciddesk.exe');
+    // The standalone updater probe does not require Common Controls v6.
+    ExtractTemporaryFile('updater.exe');
+    Guard := ExpandConstant('{tmp}\updater.exe');
   end;
   ExitCode := 2;
   if not Exec(Guard, '--wait-desktop-component', ExpandConstant('{tmp}'),

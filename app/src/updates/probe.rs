@@ -1,5 +1,20 @@
 use std::{thread, time::Duration};
 
+// Both entry points must report the same status without opening UI or touching
+// user data. The installer extracts only updater.exe into its temporary folder.
+pub(crate) fn run_if_requested(args: &[std::ffi::OsString]) {
+    let status = match args {
+        [arg] if arg == "--check-desktop-component" => luciddesk_explorer::desktop_component_released(),
+        [arg] if arg == "--wait-desktop-component" => wait(),
+        _ => return,
+    };
+    std::process::exit(match status {
+        Ok(true) => 0,
+        Ok(false) => 1,
+        Err(_) => 2,
+    });
+}
+
 pub(crate) fn wait() -> Result<bool, String> {
     wait_with(
         luciddesk_explorer::desktop_component_released,

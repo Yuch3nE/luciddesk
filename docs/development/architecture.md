@@ -47,7 +47,7 @@ Explorer 继续负责未收纳图标的绘制、排列、命中和原生交互�
 
 | 模块 | 职责 |
 | --- | --- |
-| `app/src/main.rs` | 安装器预检、DPI/COM、AppUserModelID、单实例、参数与数据路径 |
+| `app/src/main.rs` | 兼容旧版预检参数、DPI/COM、AppUserModelID、单实例、参数与数据路径 |
 | `app/src/desktop_component.rs` | DLL 路径选择、MSIX 缓存部署、校验与旧缓存清理 |
 | `app/src/pane/hybrid/mod.rs` | 应用运行入口、Hook 会话、桌面输入及同步顺序 |
 | `app/src/pane/hybrid/` | 清单审计、身份合并、图标加载、改名事务与缓存回收 |
@@ -96,7 +96,11 @@ Runtime 由通知和截止时间唤醒，统一安排重连、显示布局、备
 
 ### 启动
 
-安装器单独传入 `--check-desktop-component` 时，仅执行组件释放状态预检并返回退出码，不初始化 COM、窗口、配置或 Hook。正常启动则执行以下流程：
+EXE 安装器在临时目录运行 `updater.exe --wait-desktop-component`，卸载时使用安装目录中的同一程序。此入口只检查 Explorer 是否释放了桌面组件，跳过更新流程、窗口和应用配置。返回码 0 表示已释放，1 表示仍在使用，2 表示检查失败。主程序和更新器都保留单次检查 `--check-desktop-component` 和等待检查 `--wait-desktop-component`。
+
+主程序继续声明 Common Controls v6。窗口子类通过自身的注册 ID 管理生命周期，避免加载时按名称导入 Common Controls 5.82 缺少的 `GetWindowSubclass`。打包时检查发布二进制的导入表。
+
+主程序正常启动时执行以下流程。
 
 1. 设置每显示器 DPI 感知，初始化 COM STA，设置稳定的 `Yuchen95.LucidDesk` AppUserModelID，并解析 `--title`。
 2. 获取当前会话的单实例互斥量；重复启动广播唤起消息后退出。不同打包形式共用这一实例约束。

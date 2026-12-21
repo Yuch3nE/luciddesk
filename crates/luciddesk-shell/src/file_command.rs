@@ -215,19 +215,18 @@ pub(super) struct MenuMessages {
 }
 
 impl MenuMessages {
-    const SUBCLASS_ID: usize = 0x4c50464d;
-
     pub(super) fn install(owner: HWND, context: &IContextMenu) -> Result<Self> {
         let state = Rc::new(MenuMessageState {
             context: context.clone(),
         });
-        // The subclass owns a strong reference until it is detached.
+        // Use the address of the owned reference as the subclass ID. A stale
+        // guard cannot detach another registration on a reused owner HWND.
         let registered = Rc::into_raw(Rc::clone(&state));
         if unsafe {
             windows_sys::Win32::UI::Shell::SetWindowSubclass(
                 owner.0,
                 Some(menu_messages),
-                Self::SUBCLASS_ID,
+                registered as usize,
                 registered as usize,
             )
         } == 0
@@ -243,18 +242,7 @@ impl MenuMessages {
 impl Drop for MenuMessages {
     fn drop(&mut self) {
         unsafe {
-            use windows_sys::Win32::UI::Shell::GetWindowSubclass;
-            let registered = Rc::as_ptr(&self.state);
-            let mut data = 0;
-            if GetWindowSubclass(
-                self.owner.0,
-                Some(menu_messages),
-                Self::SUBCLASS_ID,
-                &raw mut data,
-            ) != 0 && data == registered as usize
-            {
-                detach_menu_messages(self.owner.0, data as *const MenuMessageState);
-            }
+            detach_menu_messages(self.owner.0, Rc::as_ptr(&self.state));
         }
     }
 }
@@ -267,7 +255,7 @@ unsafe fn detach_menu_messages(
         if windows_sys::Win32::UI::Shell::RemoveWindowSubclass(
             hwnd,
             Some(menu_messages),
-            MenuMessages::SUBCLASS_ID,
+            registered as usize,
         ) != 0
         {
             drop(Rc::from_raw(registered));
@@ -744,6 +732,32 @@ mod tests {
         let ansi: IContextMenu = VerbProvider(false).into();
         assert!(canonical_verb(&unicode, 0).unwrap().eq_ignore_ascii_case("rename"));
         assert!(canonical_verb(&ansi, 0).unwrap().eq_ignore_ascii_case("delete"));
+    }
+
+    #[test]
+    fn overlapping_menu_guards_release_only_their_own_subclass_reference() {
+        use std::ptr::{null, null_mut};
+        use windows_sys::Win32::UI::WindowsAndMessaging::{CreateWindowExW, DestroyWindow, WS_POPUP};
+
+        let context: IContextMenu = VerbProvider(true).into();
+        let owner = HWND(unsafe {
+            CreateWindowExW(
+                0, windows_sys::w!("STATIC"), null(), WS_POPUP, 0, 0, 1, 1,
+                null_mut(), null_mut(), null_mut(), null(),
+            )
+        });
+        assert!(!owner.0.is_null());
+        let first = MenuMessages::install(owner, &context).unwrap();
+        let second = MenuMessages::install(owner, &context).unwrap();
+        let old = Rc::downgrade(&first.state);
+        let live = Rc::downgrade(&second.state);
+        drop(first);
+        assert_eq!(old.strong_count(), 0);
+        assert_eq!(live.strong_count(), 2);
+        assert_ne!(unsafe { DestroyWindow(owner.0) }, 0);
+        assert_eq!(live.strong_count(), 1);
+        drop(second);
+        assert_eq!(live.strong_count(), 0);
     }
 
     #[test]
