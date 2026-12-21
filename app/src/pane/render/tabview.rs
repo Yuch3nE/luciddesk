@@ -1,0 +1,207 @@
+//! Fluent 2 small TabList chrome.
+
+use super::super::canvas::DrawPass;
+use super::super::theme::PanelContrast;
+use super::{ColorF, Rect, Result, RoundedRect, canvas_result};
+use luciddesk_core::RectDip;
+use std::time::{Duration, Instant};
+
+const INDICATOR_HEIGHT: f32 = 2.0;
+const INDICATOR_INSET: f32 = 6.0;
+const SLIDE: Duration = Duration::from_millis(333);
+
+fn rgb(hex: u32) -> ColorF {
+    ColorF::new(
+        ((hex >> 16) & 0xff) as f32 / 255.0,
+        ((hex >> 8) & 0xff) as f32 / 255.0,
+        (hex & 0xff) as f32 / 255.0,
+        1.0,
+    )
+}
+
+pub(super) struct TabListChrome {
+    indicator: ColorF,
+    indicator_hover: ColorF,
+    ink: f32,
+    secondary_alpha: f32,
+}
+
+impl TabListChrome {
+    pub fn new(contrast: &PanelContrast) -> Self {
+        let dark = contrast.light_text;
+        Self {
+            indicator: rgb(if dark { 0x479e_f5 } else { 0x0f6c_bd }),
+            indicator_hover: rgb(if dark { 0x62ab_f5 } else { 0x115e_a3 }),
+            ink: contrast.ink(),
+            secondary_alpha: if dark { 0xd6 as f32 / 255.0 } else { 1.0 - 0x42 as f32 / 255.0 },
+        }
+    }
+
+    pub fn text(&self, emphasis: f32) -> ColorF {
+        let alpha = self.secondary_alpha + (1.0 - self.secondary_alpha) * emphasis.clamp(0.0, 1.0);
+        ColorF::new(self.ink, self.ink, self.ink, alpha)
+    }
+
+    pub fn indicator(&self, hover: f32) -> ColorF {
+        let t = hover.clamp(0.0, 1.0);
+        ColorF::new(
+            self.indicator.r + (self.indicator_hover.r - self.indicator.r) * t,
+            self.indicator.g + (self.indicator_hover.g - self.indicator.g) * t,
+            self.indicator.b + (self.indicator_hover.b - self.indicator.b) * t,
+            1.0,
+        )
+    }
+}
+
+pub(super) fn indicator_span(bounds: RectDip) -> (f32, f32) {
+    let inset = INDICATOR_INSET.min(bounds.width * 0.5);
+    (bounds.x + inset, bounds.x + bounds.width - inset)
+}
+
+pub(super) fn paint_indicator(
+    target: &DrawPass<'_>,
+    left: f32,
+    bottom: f32,
+    right: f32,
+    opacity: f32,
+    color: ColorF,
+) -> Result<()> {
+    let width = right - left;
+    if width <= 0.0 || opacity <= 0.0 {
+        return Ok(());
+    }
+    let brush = canvas_result(target.cached_solid_brush(ColorF::new(
+        color.r,
+        color.g,
+        color.b,
+        color.a * opacity,
+    )))?;
+    let rect = Rect::from_xywh(left, bottom - INDICATOR_HEIGHT, width, INDICATOR_HEIGHT);
+    let radius = (INDICATOR_HEIGHT * 0.5).min(width * 0.5);
+    target.fill_rounded_rect(
+        &RoundedRect {
+            rect,
+            radius_x: radius,
+            radius_y: radius,
+        },
+        &*brush,
+    );
+    Ok(())
+}
+
+#[derive(Default)]
+pub(super) struct IndicatorSlide {
+    from: (f32, f32),
+    target: (f32, f32),
+    started: Option<Instant>,
+    initialized: bool,
+}
+
+impl IndicatorSlide {
+    pub fn sample(
+        &mut self,
+        target: Option<(f32, f32)>,
+        now: Instant,
+        animate: bool,
+    ) -> (Option<(f32, f32)>, bool) {
+        let Some(target) = target else {
+            self.initialized = false;
+            self.started = None;
+            return (None, false);
+        };
+        if !self.initialized || !animate {
+            self.initialized = true;
+            self.from = target;
+            self.target = target;
+            self.started = None;
+            return (Some(target), false);
+        }
+        let (current, playing) = self.value(now);
+        if (self.target.0 - target.0).abs() > 0.25 || (self.target.1 - target.1).abs() > 0.25 {
+            self.from = current;
+            self.target = target;
+            self.started = Some(now);
+            (Some(current), true)
+        } else {
+            if !playing {
+                self.started = None;
+            }
+            (Some(current), playing)
+        }
+    }
+
+    fn value(&self, now: Instant) -> ((f32, f32), bool) {
+        let Some(started) = self.started else {
+            return (self.target, false);
+        };
+        let elapsed = now.saturating_duration_since(started);
+        if elapsed >= SLIDE {
+            return (self.target, false);
+        }
+        let t = elapsed.as_secs_f32() / SLIDE.as_secs_f32();
+        let eased = decelerate_max(t);
+        let span = (
+            self.from.0 + (self.target.0 - self.from.0) * eased,
+            self.from.1 + (self.target.1 - self.from.1) * eased,
+        );
+        (span, true)
+    }
+}
+
+fn decelerate_max(t: f32) -> f32 {
+    let t = t.clamp(0.0, 1.0);
+    let x = |u: f32| {
+        let v = 1.0 - u;
+        3.0 * v * v * u * 0.1 + 3.0 * v * u * u * 0.2 + u * u * u
+    };
+    let y = |u: f32| {
+        let v = 1.0 - u;
+        3.0 * v * v * u * 0.9 + 3.0 * v * u * u + u * u * u
+    };
+    let (mut low, mut high) = (0.0_f32, 1.0_f32);
+    for _ in 0..20 {
+        let mid = (low + high) * 0.5;
+        if x(mid) < t {
+            low = mid;
+        } else {
+            high = mid;
+        }
+    }
+    y((low + high) * 0.5)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn indicator_curve_is_decelerating_and_reaches_both_ends() {
+        assert!(decelerate_max(0.0).abs() < 0.001);
+        assert!((decelerate_max(1.0) - 1.0).abs() < 0.001);
+        assert!(decelerate_max(0.25) > 0.55);
+        assert!(decelerate_max(0.25) <= decelerate_max(0.5));
+        assert!(decelerate_max(0.5) <= decelerate_max(0.75));
+    }
+
+    #[test]
+    fn indicator_slide_starts_from_previous_tab_and_settles() {
+        let start = Instant::now();
+        let mut slide = IndicatorSlide::default();
+        let (span, playing) = slide.sample(Some((10.0, 50.0)), start, true);
+        assert_eq!(span, Some((10.0, 50.0)));
+        assert!(!playing);
+
+        let (span, playing) = slide.sample(Some((110.0, 190.0)), start, true);
+        assert_eq!(span, Some((10.0, 50.0)));
+        assert!(playing);
+
+        let midway = slide.sample(Some((110.0, 190.0)), start + SLIDE / 2, true).0.unwrap();
+        assert!(midway.0 > 10.0 && midway.0 < 110.0);
+        assert!(midway.1 > 50.0 && midway.1 < 190.0);
+
+        let (span, playing) = slide.sample(Some((110.0, 190.0)), start + SLIDE, true);
+        assert_eq!(span, Some((110.0, 190.0)));
+        assert!(!playing);
+        assert!(!slide.sample(Some((110.0, 190.0)), start + SLIDE * 2, true).1);
+    }
+}

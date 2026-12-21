@@ -4,7 +4,7 @@
     clippy::cast_possible_truncation,
     clippy::cast_sign_loss
 )]
-use windows::canvas::{ColorF, Ellipse, Rect, RoundedRect, Vector2};
+use windows::canvas::{ColorF, Rect, RoundedRect, Vector2};
 
 use super::native_graphics::canvas_result;
 use super::{GroupModel, assets, canvas, layout::HEADER};
@@ -18,6 +18,7 @@ use windows::Win32::Graphics::Direct2D::ID2D1DeviceContext;
 use windows::core::Result;
 use windows_sys::Win32::Foundation::RECT;
 mod redraw;
+mod tabview;
 pub(super) use redraw::Redraw;
 type ImageBitmap = (Weak<assets::Pixels>, windows::canvas::Bitmap, (u32, u32));
 const IMAGE_UPLOADS_PER_FRAME: usize = 8;
@@ -127,6 +128,7 @@ pub struct Renderer {
     buttons: Highlights<usize>,
     columns: Highlights<usize>,
     tabs: Highlights<luciddesk_core::PanelId>,
+    tab_slide: tabview::IndicatorSlide,
     items: Highlights<luciddesk_core::ShellIdentity>,
 }
 
@@ -381,6 +383,7 @@ impl Renderer {
             buttons: Highlights::default(),
             columns: Highlights::default(),
             tabs: Highlights::default(),
+            tab_slide: tabview::IndicatorSlide::default(),
             items: Highlights::default(),
             monitor: None,
             family: family.clone(),
@@ -399,7 +402,7 @@ impl Renderer {
             column_label_widths,
             sort_icons: glyph_format(10.0)?,
             menu_shortcut,
-            icons: glyph_format(12.0)?,
+            icons: glyph_format(14.0)?,
             folder_title_emoji: std::cell::OnceCell::new(),
             empty_icon: glyph_format(18.0)?,
             target: None,
@@ -888,7 +891,6 @@ impl Renderer {
                     } {
                         let top = super::layout::HEADER_INSET;
                         let button_height = HEADER - top * 2.0;
-                        let center_y = HEADER / 2.0;
                         if !model.show_header_actions() && button < 2 {
                             continue;
                         }
@@ -902,149 +904,123 @@ impl Renderer {
                             ink,
                             ink,
                             if !enabled {
-                                0.3
+                                0.36
                             } else {
-                                (0.85 + 0.15 * feedback.hover - 0.22 * feedback.selected).clamp(0.45, 1.0)
+                                1.0 - 0.18 * feedback.selected
                             },
                         )))?;
-                        let pill_alpha = 0.07 * feedback.hover + 0.06 * feedback.selected;
+                        let (hover_fill, pressed_fill) = if contrast.light_text {
+                            (0.059, 0.039)
+                        } else {
+                            (0.035, 0.024)
+                        };
+                        let pill_alpha = hover_fill * feedback.hover * (1.0 - feedback.selected)
+                            + pressed_fill * feedback.selected;
                         if pill_alpha > 0.0 {
                             let fill = canvas_result(
                                 target.cached_solid_brush(ColorF::new(ink, ink, ink, pill_alpha)),
                             )?;
                             target.fill_rounded_rect(
                                 &RoundedRect {
-                                    rect: Rect::from_xywh(x + 1.0, top, 26.0, button_height),
-                                    radius_x: 5.0,
-                                    radius_y: 5.0,
+                                    rect: Rect::from_xywh(
+                                        x,
+                                        top,
+                                        super::layout::HEADER_BUTTON_SIZE,
+                                        button_height,
+                                    ),
+                                    radius_x: 4.0,
+                                    radius_y: 4.0,
                                 },
                                 &*fill,
                             );
                         }
-                        let center = x + super::layout::HEADER_BUTTON_SIZE * 0.5;
                         let press_y = 0.5 * feedback.selected;
-                        if button >= 2 {
-                            target.clipped_icon(
-                                if button == 2 { "\u{e72b}" } else { "\u{e80f}" },
-                                &self.icons,
-                                &Rect::from_xywh(
-                                    x,
-                                    top + press_y,
-                                    super::layout::HEADER_BUTTON_SIZE,
-                                    button_height,
-                                ),
-                                &*glyph,
-                            );
-                        } else if button == 0 {
-                            let amount = model.reveal.clamp(0.0, 1.0);
-                            let points = [
-                                (center - 2.0 - 2.0 * amount, 15.0 + 2.0 * amount),
-                                (center + 2.0 - 2.0 * amount, 19.0 + 2.0 * amount),
-                                (center - 2.0 + 6.0 * amount, 23.0 - 6.0 * amount),
-                            ];
-                            for pair in points.windows(2) {
-                                target.draw_line(
-                                    Vector2 {
-                                        x: center + (pair[0].0 - center) * 1.25,
-                                        y: center_y + press_y + (pair[0].1 - 19.0) * 1.25,
-                                    },
-                                    Vector2 {
-                                        x: center + (pair[1].0 - center) * 1.25,
-                                        y: center_y + press_y + (pair[1].1 - 19.0) * 1.25,
-                                    },
-                                    &*glyph,
-                                    1.5,
-                                );
-                            }
-                        } else {
-                            for offset in [-4.5, 0.0, 4.5] {
-                                target.fill_ellipse(
-                                    &Ellipse {
-                                        center: Vector2 {
-                                            x: center + offset,
-                                            y: center_y + press_y,
-                                        },
-                                        radius_x: 1.1,
-                                        radius_y: 1.1,
-                                    },
-                                    &*glyph,
-                                );
-                            }
-                        }
+                        let glyph_char = match button {
+                            0 if model.reveal < 0.5 => "\u{e76c}",
+                            0 => "\u{e70d}",
+                            1 => "\u{e712}",
+                            2 => "\u{e72b}",
+                            _ => "\u{e80f}",
+                        };
+                        target.clipped_icon(
+                            glyph_char,
+                            &self.icons,
+                            &Rect::from_xywh(
+                                x,
+                                top + press_y,
+                                super::layout::HEADER_BUTTON_SIZE,
+                                button_height,
+                            ),
+                            &*glyph,
+                        );
                     }
                 }
-                let chrome = super::theme::material_chrome(model.backdrop, model.dark);
+let palette = tabview::TabListChrome::new(&contrast);
                 let visible_tabs = if clip.is_none() && model.merge_preview.is_empty() {
                     super::tabs::strip(model, w)
                 } else {
                     Vec::new()
                 };
+                let preview = super::tabs::merge_strip(model, w);
                 let editing_tab = model
                     .title_editing
                     .map(|editing| (editing.target.unwrap_or(model.active_tab), editing.invalid));
-                for &(id, bounds) in &visible_tabs {
-                    if let Some((target_id, invalid)) = editing_tab
-                        && id == target_id
-                    {
-                        paint_input_chrome(
-                            &target,
-                            bounds,
-                            5.0,
-                            scale,
-                            contrast.light_text,
-                            invalid,
-                        )?;
-                        continue;
-                    }
-                    let rect = Rect::from_xywh(bounds.x, bounds.y, bounds.width, bounds.height);
-                    let active = id == model.active_tab;
-                    let feedback = self.tabs.sample(&id, model.hovered_tab == Some(id), false, active, now, animate);
-                    playing |= feedback.playing;
-                    let radius = 5.0_f32.min(bounds.width * 0.5);
-                    let shape = RoundedRect { rect, radius_x: radius, radius_y: radius };
-                    let hover = feedback.hover * (1.0 - feedback.selected);
-                    if hover > 0.0 || feedback.selected > 0.0 {
-                        let blend = |active: f32, hovered: f32| {
-                            let strength = feedback.selected + hover;
-                            (active * feedback.selected + hovered * hover) / strength
-                        };
-                        let fill = canvas_result(target.cached_solid_brush(ColorF::new(
-                            blend(chrome.tab_active.r, chrome.tab_hover.r),
-                            blend(chrome.tab_active.g, chrome.tab_hover.g),
-                            blend(chrome.tab_active.b, chrome.tab_hover.b),
-                            chrome.tab_active.a * feedback.selected + chrome.tab_hover.a * hover,
-                        )))?;
-                        target.fill_rounded_rect(&shape, &*fill);
-                    }
-                    let text = model
-                        .tabs
-                        .iter()
-                        .find(|(tab, _)| *tab == id)
-                        .map_or("", |(_, title)| title.as_str());
-                    let padding = 8.0_f32.min(bounds.width * 0.15);
-                    let tab_brush = if active {
-                        None
-                    } else {
-                        Some(canvas_result(target.cached_solid_brush(ColorF::new(
-                            ink,
-                            ink,
-                            ink,
-                            0.62 + 0.23 * feedback.hover,
-                        )))?)
-                    };
-                    target.clipped_color_text(
-                        text,
-                        if active { &self.tab_title_active } else { &self.tab_title },
-                        &Rect::from_xywh(
-                            rect.left + padding,
-                            rect.top,
-                            bounds.width - padding * 2.0,
-                            bounds.height,
-                        ),
-                        tab_brush.as_deref().unwrap_or(white),
-                    )?;
-                }
+                let indicator_target = visible_tabs
+                    .iter()
+                    .find(|(id, _)| *id == model.active_tab)
+                    .map(|(_, bounds)| tabview::indicator_span(*bounds))
+                    .or_else(|| {
+                        preview
+                            .iter()
+                            .find(|(_, _, active, _)| *active)
+                            .map(|(_, _, _, bounds)| tabview::indicator_span(*bounds))
+                    });
+                let (indicator, sliding) = self.tab_slide.sample(indicator_target, now, animate);
+                playing |= sliding;
                 if !visible_tabs.is_empty() {
+                    let mut active_hover = 0.0_f32;
+                    for &(id, bounds) in &visible_tabs {
+                        let active = id == model.active_tab;
+                        let feedback = self.tabs.sample(&id, model.hovered_tab == Some(id), false, active, now, animate);
+                        playing |= feedback.playing;
+                        if active { active_hover = feedback.hover; }
+                        if editing_tab.is_some_and(|(target_id, _)| id == target_id) { continue; }
+                        let text = model
+                            .tabs
+                            .iter()
+                            .find(|(tab, _)| *tab == id)
+                            .map_or("", |(_, title)| title.as_str());
+                        let padding = 6.0_f32.min(bounds.width * 0.2);
+                        let caption = canvas_result(
+                            target.cached_solid_brush(palette.text(feedback.selected.max(feedback.hover))),
+                        )?;
+                        target.clipped_color_text(
+                            text,
+                            if active { &self.tab_title_active } else { &self.tab_title },
+                            &Rect::from_xywh(
+                                bounds.x + padding,
+                                bounds.y,
+                                (bounds.width - padding * 2.0).max(1.0),
+                                bounds.height,
+                            ),
+                            &*caption,
+                        )?;
+                    }
+                    if let Some((left, right)) = indicator {
+                        let row = visible_tabs
+                            .iter()
+                            .find(|(id, _)| *id == model.active_tab)
+                            .map(|(_, bounds)| bounds.y + bounds.height)
+                            .unwrap_or_default();
+                        tabview::paint_indicator(&target, left, row, right, 1.0, palette.indicator(active_hover))?;
+                    }
+                    for &(id, bounds) in &visible_tabs {
+                        if let Some((target_id, invalid)) = editing_tab
+                            && id == target_id
+                        {
+                            paint_input_chrome(&target, bounds, 4.0, scale, contrast.light_text, invalid)?;
+                        }
+                    }
                     let (overflow_left, overflow_right) = super::tabs::overflow(model, w);
                     if overflow_left || overflow_right {
                         let chevron = canvas_result(target.cached_solid_brush(ColorF::new(
@@ -1071,39 +1047,38 @@ impl Renderer {
                         }
                     }
                 }
-                for (text, incoming, active, bounds) in super::tabs::merge_strip(model, w) {
-                    // Keep the preview aligned with real tabs; inset the one-pixel
-                    // outline so it remains crisp and inside the header at every DPI.
-                    let stroke = 1.0 / scale;
-                    let inset = stroke * 0.5;
-                    let rect = Rect::from_xywh(bounds.x + inset, bounds.y + inset,
-                        (bounds.width - stroke).max(1.0), (bounds.height - stroke).max(1.0));
-                    let radius = 5.0_f32.min(rect.height() * 0.5);
-                    let shape = RoundedRect { rect, radius_x: radius, radius_y: radius };
-                    let fill = canvas_result(target.cached_solid_brush(if incoming {
-                        chrome.tab_incoming
-                    } else if active {
-                        chrome.tab_active
-                    } else {
-                        chrome.tab_inactive
-                    }))?;
-                    target.fill_rounded_rect(&shape, &*fill);
-                    if incoming {
-                        let edge = canvas_result(target.cached_solid_brush(
-                            ColorF::new(ink, ink, ink, 0.22)))?;
-                        target.draw_rounded_rect(&shape, &*edge, stroke);
+                if !preview.is_empty() {
+                    for (text, incoming, active, bounds) in &preview {
+                        let caption = canvas_result(
+                            target.cached_solid_brush(palette.text(if *active || *incoming { 1.0 } else { 0.0 })),
+                        )?;
+                        let padding = 6.0_f32.min(bounds.width * 0.2);
+                        target.clipped_color_text(
+                            text,
+                            if *active { &self.tab_title_active } else { &self.tab_title },
+                            &Rect::from_xywh(
+                                bounds.x + padding,
+                                bounds.y,
+                                (bounds.width - padding * 2.0).max(1.0),
+                                bounds.height,
+                            ),
+                            &*caption,
+                        )?;
+                        if *incoming {
+                            let (left, right) = tabview::indicator_span(*bounds);
+                            tabview::paint_indicator(
+                                &target, left, bounds.y + bounds.height, right, 0.55, palette.indicator(0.0),
+                            )?;
+                        }
                     }
-                    target.clipped_color_text(
-                        &text,
-                        &self.tab_title,
-                        &Rect::from_xywh(
-                            bounds.x + 12.0,
-                            bounds.y,
-                            (bounds.width - 24.0).max(1.0),
-                            bounds.height,
-                        ),
-                        if active || incoming { white } else { dim },
-                    )?;
+                    if let Some((left, right)) = indicator {
+                        let row = preview
+                            .iter()
+                            .find(|(_, _, active, _)| *active)
+                            .map(|(_, _, _, bounds)| bounds.y + bounds.height)
+                            .unwrap_or_default();
+                        tabview::paint_indicator(&target, left, row, right, 1.0, palette.indicator(0.0))?;
+                    }
                 }
                 if super::interface_flags::HEADER_DIVIDER.get()
                     && !model.collapsed

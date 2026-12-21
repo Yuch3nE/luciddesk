@@ -1428,7 +1428,7 @@ fn folder_header_navigation_icons_use_button_bounds_across_scales() {
         let (_, _, offscreen, target) = renderer.target.as_ref().unwrap();
         canvas::draw(target, scale, |target| {
             target.clear(ColorF::new(0.0, 0.0, 0.0, 0.0));
-            let brush = canvas_result(target.create_solid_brush(ColorF::new(1.0, 1.0, 1.0, 0.85)))?;
+            let brush = canvas_result(target.create_solid_brush(ColorF::new(1.0, 1.0, 1.0, 1.0)))?;
             for (button, icon) in buttons {
                 let bounds = Rect::from_xywh(
                     model.header_button_x(width, button),
