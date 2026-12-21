@@ -26,6 +26,13 @@ impl TabStyle {
 pub(super) fn tab_style() -> TabStyle {
     if TAB_STYLE.load(Ordering::Relaxed) == 1 { TabStyle::Button } else { TabStyle::Tab }
 }
+pub(super) fn panel_tab_style(value: Option<luciddesk_core::PanelTabStyle>) -> TabStyle {
+    match value {
+        Some(luciddesk_core::PanelTabStyle::Tab) => TabStyle::Tab,
+        Some(luciddesk_core::PanelTabStyle::Button) => TabStyle::Button,
+        None => tab_style(),
+    }
+}
 pub(super) fn read_tab_style(store: &WorkspaceStore) -> Result<TabStyle, String> {
     Ok(store.preference("pane_tab_style").map_err(|e| e.to_string())?
         .as_deref().and_then(TabStyle::parse).unwrap_or(TabStyle::Tab))

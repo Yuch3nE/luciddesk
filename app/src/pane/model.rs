@@ -70,6 +70,10 @@ pub struct GroupModel {
     pub pressed_button: Option<usize>,
     pub backdrop: luciddesk_core::Backdrop,
     pub native_material: bool,
+    pub tab_style: interface_flags::TabStyle,
+    pub tab_left_aligned: bool,
+    pub header_divider: bool,
+    pub show_background: bool,
     pub(super) material_preview: Option<luciddesk_core::Backdrop>,
     pub title: String,
     pub items: Vec<Item>,
@@ -127,7 +131,7 @@ impl GroupModel {
 
     pub(super) fn content_header(&self) -> f32 { layout::HEADER }
     pub(super) fn show_header_actions(&self) -> bool {
-        self.tabs.len() < 2 || interface_flags::TAB_LEFT_ALIGNED.get()
+        self.tabs.len() < 2 || self.tab_left_aligned
     }
     pub(super) fn header_button_x(&self, width: f32, button: usize) -> f32 {
         if self.tabs.len() > 1 && button >= 2 {

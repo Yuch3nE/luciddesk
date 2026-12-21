@@ -238,13 +238,19 @@ impl WorkspaceStore {
             "SELECT p.id, p.title, p.x, p.y, p.width, p.height, p.collapsed, p.locked,
                     p.backdrop_kind, p.opacity, p.color, p.theme, p.always_on_top, p.auto_hide,
                     p.kind, p.inherit_theme, p.inherit_backdrop, f.path, f.view, icons.value,
-                    grid.value, free.value, list.value
+                    grid.value, free.value, list.value, opts.value, tabstyle.value, tabalign.value,
+                    divider.value, showbg.value
              FROM panels p
              LEFT JOIN panel_folder_settings f ON p.kind='folder' AND f.panel_id=p.id
              LEFT JOIN metadata icons ON icons.key='panel_icon_display:' || p.id
              LEFT JOIN metadata grid ON p.kind='desktop' AND grid.key='panel_fixed_grid:' || p.id
              LEFT JOIN metadata free ON p.kind='desktop' AND free.key='panel_free_layout:' || p.id
              LEFT JOIN metadata list ON p.kind='desktop' AND list.key='panel_desktop_list:' || p.id
+             LEFT JOIN metadata opts ON opts.key='panel_options:' || p.id
+             LEFT JOIN metadata tabstyle ON tabstyle.key='panel_tab_style:' || p.id
+             LEFT JOIN metadata tabalign ON tabalign.key='panel_tab_aligned:' || p.id
+             LEFT JOIN metadata divider ON divider.key='panel_header_divider:' || p.id
+             LEFT JOIN metadata showbg ON showbg.key='panel_show_background:' || p.id
              ORDER BY p.id",
         )?;
         let rows = statement.query_map([], |row| {
@@ -272,6 +278,11 @@ impl WorkspaceStore {
                 fixed_grid: row.get(20)?,
                 free_layout: row.get(21)?,
                 list_view: row.get(22)?,
+                pane_options: row.get(23)?,
+                tab_style: row.get(24)?,
+                tab_left_aligned: row.get(25)?,
+                header_divider: row.get(26)?,
+                show_background: row.get(27)?,
             })
         })?;
 
@@ -474,7 +485,7 @@ impl WorkspaceStore {
             if !live_panels.contains(&id) {
                 transaction.prepare_cached("DELETE FROM panels WHERE id=?1")?.execute( [id])?;
                 transaction.prepare_cached(
-                    "DELETE FROM metadata WHERE key IN (?1,?2,?3,?4,?5,?6)",
+                    "DELETE FROM metadata WHERE key IN (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11)",
                 )?.execute(params![
                     format!("panel_icon_display:{id}"),
                     format!("panel_fixed_grid:{id}"),
@@ -482,6 +493,11 @@ impl WorkspaceStore {
                     format!("panel_desktop_list:{id}"),
                     format!("panel_folder_columns:{id}"),
                     format!("panel_folder_visible_columns:{id}"),
+                    format!("panel_options:{id}"),
+                    format!("panel_tab_style:{id}"),
+                    format!("panel_tab_aligned:{id}"),
+                    format!("panel_header_divider:{id}"),
+                    format!("panel_show_background:{id}"),
                 ])?;
             }
         }
@@ -565,6 +581,26 @@ fn save_panels(transaction: &Transaction<'_>, workspace: &Workspace) -> Result<(
                 clear.execute([key])?;
             }
         }
+        let key = format!("panel_options:{id}");
+        if let Some(options) = panel.pane_options() {
+            let value = serde_json::to_string(&options).map_err(|e| StoreError::InvalidData(e.to_string()))?;
+            set.execute([key.as_str(), value.as_str()])?;
+        } else {
+            clear.execute([key])?;
+        }
+        for (prefix, value) in [
+            ("panel_tab_style", panel.tab_style().map(|v| v.name().to_owned())),
+            ("panel_tab_aligned", panel.tab_left_aligned().map(|v| if v { "1" } else { "0" }.to_owned())),
+            ("panel_header_divider", panel.header_divider().map(|v| if v { "1" } else { "0" }.to_owned())),
+            ("panel_show_background", (!panel.show_background()).then(|| "0".to_owned())),
+        ] {
+            let key = format!("{prefix}:{id}");
+            if let Some(value) = value {
+                set.execute([key.as_str(), value.as_str()])?;
+            } else {
+                clear.execute([key])?;
+            }
+        }
         insert_panel(transaction, panel, workspace.appearance())?;
     }
     Ok(())
@@ -636,6 +672,11 @@ struct PersistedPanel {
     fixed_grid: Option<String>,
     free_layout: Option<String>,
     list_view: Option<String>,
+    pane_options: Option<String>,
+    tab_style: Option<String>,
+    tab_left_aligned: Option<String>,
+    header_divider: Option<String>,
+    show_background: Option<String>,
 }
 
 impl PersistedPanel {
@@ -677,6 +718,19 @@ impl PersistedPanel {
         });
         panel.set_always_on_top(self.always_on_top);
         panel.set_auto_hide(self.auto_hide);
+        if let Some(value) = self.pane_options {
+            let options = serde_json::from_str(&value)
+                .map_err(|_| StoreError::InvalidData("invalid panel options".into()))?;
+            panel.set_pane_options(Some(options));
+        }
+        if let Some(value) = self.tab_style {
+            let style = luciddesk_core::PanelTabStyle::parse(&value)
+                .ok_or_else(|| StoreError::InvalidData("invalid panel tab style".into()))?;
+            panel.set_tab_style(Some(style));
+        }
+        panel.set_tab_left_aligned(self.tab_left_aligned.as_deref().map(|v| v == "1"));
+        panel.set_header_divider(self.header_divider.as_deref().map(|v| v == "1"));
+        panel.set_show_background(self.show_background.as_deref() != Some("0"));
         match self.kind.as_str() {
             "search" => panel.set_search(true),
             "desktop" => {

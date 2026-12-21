@@ -1,6 +1,15 @@
 //! Appearance gestures and atomic option saves with rollback.
 use super::*;
 
+fn clear_panel_options(state: &mut PaneApp) {
+    let ids: Vec<_> = state.workspace.panels().iter().map(Panel::id).collect();
+    for id in ids {
+        if let Some(panel) = state.workspace.panel_mut(id) {
+            panel.set_pane_options(None);
+        }
+    }
+}
+
 /// Preview only; the settings gesture commits its final value separately.
 pub(in crate::pane) fn preview_grid(state: &mut PaneApp, value: f32) {
     if !value.is_finite() {
@@ -15,6 +24,7 @@ pub(in crate::pane) fn preview_grid(state: &mut PaneApp, value: f32) {
         return;
     }
     state.workspace.set_pane_options(options);
+    clear_panel_options(state);
     for view in &state.views {
         let mut model = view.model.borrow_mut();
         model.apply_options(options, old, model::GridScroll::PreserveHorizontal);
@@ -30,9 +40,9 @@ pub(in crate::pane) fn commit_grid(state: &mut PaneApp, original: f32) -> Result
     if options.grid_scale == original {
         return Ok(());
     }
-    if let Err(error) = state.store.save_pane_options(options) {
+    if let Err(error) = save(state) {
         preview_grid(state, original);
-        return Err(error.to_string());
+        return Err(error);
     }
     Ok(())
 }
@@ -48,6 +58,7 @@ pub(in crate::pane) fn preview_radius(state: &mut PaneApp, radius: f32) {
     }
     options.corner_radius = radius;
     state.workspace.set_pane_options(options);
+    clear_panel_options(state);
     for view in &state.views {
         view.model.borrow_mut().options = options;
         unsafe {
@@ -61,9 +72,9 @@ pub(in crate::pane) fn commit_radius(state: &mut PaneApp, original: f32) -> Resu
     if options.corner_radius == original {
         return Ok(());
     }
-    if let Err(error) = state.store.save_pane_options(options) {
+    if let Err(error) = save(state) {
         preview_radius(state, original);
-        return Err(error.to_string());
+        return Err(error);
     }
     Ok(())
 }
@@ -127,7 +138,8 @@ pub(super) enum MaterialChange {
 
 pub(super) fn options(state: &Rc<RefCell<PaneApp>>, change: OptionChange) -> Result<bool, String> {
     let mut s = state.borrow_mut();
-    let old = s.workspace.pane_options();
+    let previous_workspace = s.workspace.clone();
+    let old = previous_workspace.pane_options();
     let mut options = old;
     match change {
         OptionChange::CornerRadius(radius) => {
@@ -151,16 +163,13 @@ pub(super) fn options(state: &Rc<RefCell<PaneApp>>, change: OptionChange) -> Res
         OptionChange::ToggleSnap => options.snap = !options.snap,
         OptionChange::Reset => options = luciddesk_core::PaneOptions::default(),
     }
-    s.workspace.set_pane_options(options);
     if options == old {
         return Ok(false);
     }
-    if let Err(error) = s
-        .store
-        .save_pane_options(options)
-        .map_err(|e| e.to_string())
-    {
-        s.workspace.set_pane_options(old);
+    s.workspace.set_pane_options(options);
+    clear_panel_options(&mut s);
+    if let Err(error) = save(&mut s) {
+        s.workspace = previous_workspace;
         return Err(error);
     }
     for view in &s.views {

@@ -808,13 +808,16 @@ impl Renderer {
             let mut brushes = self.brushes.borrow_mut();
             canvas::draw_cached(target, scale, &self.frame_cache, |target| {
                 let (w, h) = (width as f32 / scale, height as f32 / scale);
+                let transparent = !model.show_background;
                 let contrast = super::theme::panel_contrast(
                     model.backdrop,
                     model.dark,
                     model.options.text,
-                    model.native_material,
+                    model.native_material && !transparent,
                 );
-                let opacity = if model.native_material {
+                let opacity = if transparent {
+                    0.0
+                } else if model.native_material {
                     if model.options.text_protection {
                         contrast.scrim
                     } else {
@@ -844,12 +847,13 @@ impl Renderer {
                         context,
                         &target,
                         [
-                            if !model.native_material {
+                            if transparent {
+                                Some(ColorF::new(0.0, 0.0, 0.0, 0.0))
+                            } else if !model.native_material {
                                 super::theme::mica_fallback(model.backdrop, model.dark)
                             } else {
                                 None
-                            }
-                            .unwrap_or_else(|| {
+                            }.unwrap_or_else(|| {
                                 if model.monitor.is_some()
                                     && !model.native_material
                                     && matches!(
@@ -1051,7 +1055,7 @@ impl Renderer {
                         );
                     }
                 }
-let tab_style = super::interface_flags::tab_style();
+let tab_style = model.tab_style;
                 let palette = tabview::TabListChrome::new(&contrast);
                 let visible_tabs = if clip.is_none() && model.merge_preview.is_empty() {
                     super::tabs::strip(model, w)
@@ -1283,7 +1287,7 @@ let tab_style = super::interface_flags::tab_style();
                         }
                     }
                 }
-                if super::interface_flags::HEADER_DIVIDER.get()
+                if model.header_divider
                     && !model.collapsed
                     && h > model.content_header() + 1.0
                 {
