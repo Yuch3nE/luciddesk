@@ -803,6 +803,14 @@ fn scene_with_mica(
                 );
             }
             form.dropdown(
+                crate::i18n::text("ui-tab-style"),
+                crate::i18n::text("ui-tab-style-description"),
+                vec![
+                    (crate::i18n::text("ui-tab-style-tab"), Action::Change(Event::SetTabStyle(interface_flags::TabStyle::Tab)), interface_flags::tab_style() == interface_flags::TabStyle::Tab),
+                    (crate::i18n::text("ui-tab-style-button"), Action::Change(Event::SetTabStyle(interface_flags::TabStyle::Button)), interface_flags::tab_style() == interface_flags::TabStyle::Button),
+                ],
+            );
+            form.dropdown(
                 crate::i18n::text("ui-tab-alignment"),
                 crate::i18n::text("ui-tab-alignment-description"),
                 vec![

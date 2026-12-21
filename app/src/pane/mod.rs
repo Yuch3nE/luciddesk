@@ -207,6 +207,7 @@ enum Event {
     PreviewPaneMove,
     ToggleHeaderDivider,
     SetTabLeftAligned(bool),
+    SetTabStyle(interface_flags::TabStyle),
     ToggleIconOnly,
     SetPanelIconDisplay(PanelId, luciddesk_core::IconDisplay),
     SetIconSize(interface_flags::IconSize),

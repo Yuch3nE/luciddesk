@@ -44,6 +44,7 @@ pub(super) fn handle(
                         ("pane_compact_menu", "true"),
                         ("pane_header_divider", "true"),
                         ("pane_tab_left_aligned", "false"),
+                        ("pane_tab_style", "tab"),
                         ("pane_icon_only", "false"),
                         ("pane_icon_size", "large"),
                         ("pane_system_corners", "round"),
@@ -137,6 +138,15 @@ pub(super) fn handle(
         Event::SetTabLeftAligned(enabled) => {
             let s = state.borrow();
             interface_flags::TAB_LEFT_ALIGNED.save(&s.store, enabled)?;
+            for view in &s.views {
+                view.model.borrow_mut().hovered_tab = None;
+                unsafe { InvalidateRect(view.window.hwnd().cast(), std::ptr::null(), 0); }
+            }
+            Ok(false)
+        }
+        Event::SetTabStyle(style) => {
+            let s = state.borrow();
+            interface_flags::save_tab_style(&s.store, style)?;
             for view in &s.views {
                 view.model.borrow_mut().hovered_tab = None;
                 unsafe { InvalidateRect(view.window.hwnd().cast(), std::ptr::null(), 0); }

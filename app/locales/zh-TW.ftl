@@ -846,6 +846,10 @@ ui-edge-snapping = { "邊緣吸附" }
 ui-snap-to-nearby-panels-and-screen-edges-when-moving = { "移動面板時對齊附近面板及螢幕邊緣。" }
 
 # 标题分隔线
+ui-tab-style = { "標籤樣式" }
+ui-tab-style-description = { "選擇 Fluent 標籤列或按鈕式標籤。" }
+ui-tab-style-tab = { "分頁" }
+ui-tab-style-button = { "按鈕" }
 ui-tab-alignment = { "分頁列對齊" }
 ui-tab-alignment-description = { "填滿標題列，或依標題寬度靠左排列。" }
 ui-tab-alignment-fill = { "填滿" }

@@ -846,6 +846,10 @@ ui-edge-snapping = { "Привязка к краям" }
 ui-snap-to-nearby-panels-and-screen-edges-when-moving = { "Привязка к соседним панелям и краям экрана при перемещении." }
 
 # 标题分隔线
+ui-tab-style = { "Стиль вкладок" }
+ui-tab-style-description = { "Панель вкладок Fluent или вкладки в виде кнопок." }
+ui-tab-style-tab = { "Вкладка" }
+ui-tab-style-button = { "Кнопка" }
 ui-tab-alignment = { "Выравнивание вкладок" }
 ui-tab-alignment-description = { "Растянуть вкладки на всю ширину заголовка или выровнять по левому краю по ширине названий." }
 ui-tab-alignment-fill = { "По ширине" }

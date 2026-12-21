@@ -846,6 +846,10 @@ ui-edge-snapping = { "端にスナップ" }
 ui-snap-to-nearby-panels-and-screen-edges-when-moving = { "移動時に近くのパネルや画面端に合わせます。" }
 
 # 标题分隔线
+ui-tab-style = { "タブのスタイル" }
+ui-tab-style-description = { "Fluent のタブバーまたはボタン風タブを選択します。" }
+ui-tab-style-tab = { "タブ" }
+ui-tab-style-button = { "ボタン" }
 ui-tab-alignment = { "タブの配置" }
 ui-tab-alignment-description = { "ヘッダー全体に均等に広げるか、タイトル幅に合わせて左揃えにします。" }
 ui-tab-alignment-fill = { "均等に配置" }

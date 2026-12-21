@@ -846,6 +846,10 @@ ui-edge-snapping = { "An Kanten ausrichten" }
 ui-snap-to-nearby-panels-and-screen-edges-when-moving = { "Beim Verschieben an Panels und Bildschirmkanten ausrichten." }
 
 # 标题分隔线
+ui-tab-style = { "Tab-Stil" }
+ui-tab-style-description = { "Fluent-Tab-Leiste oder schaltflächenartige Tabs verwenden." }
+ui-tab-style-tab = { "Tab" }
+ui-tab-style-button = { "Schaltfläche" }
 ui-tab-alignment = { "Tab-Ausrichtung" }
 ui-tab-alignment-description = { "Tabs über die volle Kopfzeile verteilen oder nach Titelbreite links ausrichten." }
 ui-tab-alignment-fill = { "Ausfüllen" }

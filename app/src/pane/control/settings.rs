@@ -89,6 +89,7 @@ pub(super) fn runtime(state: &PaneApp) -> serde_json::Value {
         "compact_menu":interface_flags::COMPACT_MENU.get(),
         "header_divider":interface_flags::HEADER_DIVIDER.get(),
         "tab_left_aligned":interface_flags::TAB_LEFT_ALIGNED.get(),
+        "tab_style":interface_flags::tab_style().name(),
         "icon_only":interface_flags::ICON_ONLY.get(),
         "icon_size":interface_flags::icon_size().name(),
         "panel_shadow":interface_flags::PANEL_SHADOW.get(),

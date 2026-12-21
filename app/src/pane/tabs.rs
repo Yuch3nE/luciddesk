@@ -729,7 +729,11 @@ fn tab_rects<'a>(titles: impl Iterator<Item = &'a str>, available: f32, left_ali
     let mut widths: Vec<_> = titles.map(|title| if left_aligned { title_width(title) } else { 0.0 }).collect();
     if widths.is_empty() { return Vec::new(); }
     let count = widths.len() as f32;
-    let gap = 8.0_f32.min(available / (count * 4.0));
+    let gap = if interface_flags::tab_style() == interface_flags::TabStyle::Button {
+        if left_aligned { 4.0_f32.min(available / (count * 4.0)) } else { 6.0 }
+    } else {
+        8.0_f32.min(available / (count * 4.0))
+    };
     let budget = if left_aligned { available - gap * (count - 1.0) }
         else { (available - gap * (count - 1.0)).max(count) };
     let equal = budget / count;

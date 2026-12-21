@@ -955,7 +955,8 @@ impl Renderer {
                         );
                     }
                 }
-let palette = tabview::TabListChrome::new(&contrast);
+let tab_style = super::interface_flags::tab_style();
+                let palette = tabview::TabListChrome::new(&contrast);
                 let visible_tabs = if clip.is_none() && model.merge_preview.is_empty() {
                     super::tabs::strip(model, w)
                 } else {
@@ -965,19 +966,114 @@ let palette = tabview::TabListChrome::new(&contrast);
                 let editing_tab = model
                     .title_editing
                     .map(|editing| (editing.target.unwrap_or(model.active_tab), editing.invalid));
-                let indicator_target = visible_tabs
-                    .iter()
-                    .find(|(id, _)| *id == model.active_tab)
-                    .map(|(_, bounds)| tabview::indicator_span(*bounds))
-                    .or_else(|| {
-                        preview
-                            .iter()
-                            .find(|(_, _, active, _)| *active)
-                            .map(|(_, _, _, bounds)| tabview::indicator_span(*bounds))
-                    });
+                let indicator_target = if tab_style == super::interface_flags::TabStyle::Tab {
+                    visible_tabs
+                        .iter()
+                        .find(|(id, _)| *id == model.active_tab)
+                        .map(|(_, bounds)| tabview::indicator_span(*bounds))
+                        .or_else(|| {
+                            preview
+                                .iter()
+                                .find(|(_, _, active, _)| *active)
+                                .map(|(_, _, _, bounds)| tabview::indicator_span(*bounds))
+                        })
+                } else {
+                    None
+                };
                 let (indicator, sliding) = self.tab_slide.sample(indicator_target, now, animate);
                 playing |= sliding;
-                if !visible_tabs.is_empty() {
+                if tab_style == super::interface_flags::TabStyle::Button {
+                    let chrome = super::theme::material_chrome(model.backdrop, model.dark);
+                    for &(id, bounds) in &visible_tabs {
+                        if editing_tab.is_some_and(|(target_id, _)| id == target_id) { continue; }
+                        let rect = Rect::from_xywh(bounds.x, bounds.y, bounds.width, bounds.height);
+                        let active = id == model.active_tab;
+                        let feedback = self.tabs.sample(&id, model.hovered_tab == Some(id), false, active, now, animate);
+                        playing |= feedback.playing;
+                        let radius = 5.0_f32.min(bounds.width * 0.5);
+                        let shape = RoundedRect { rect, radius_x: radius, radius_y: radius };
+                        let hover = feedback.hover * (1.0 - feedback.selected);
+                        if hover > 0.0 || feedback.selected > 0.0 {
+                            let blend = |active: f32, hovered: f32| {
+                                let strength = feedback.selected + hover;
+                                (active * feedback.selected + hovered * hover) / strength
+                            };
+                            let fill = canvas_result(target.cached_solid_brush(ColorF::new(
+                                blend(chrome.tab_active.r, chrome.tab_hover.r),
+                                blend(chrome.tab_active.g, chrome.tab_hover.g),
+                                blend(chrome.tab_active.b, chrome.tab_hover.b),
+                                chrome.tab_active.a * feedback.selected + chrome.tab_hover.a * hover,
+                            )))?;
+                            target.fill_rounded_rect(&shape, &*fill);
+                        }
+                        let text = model
+                            .tabs
+                            .iter()
+                            .find(|(tab, _)| *tab == id)
+                            .map_or("", |(_, title)| title.as_str());
+                        let padding = 8.0_f32.min(bounds.width * 0.15);
+                        let tab_brush = if active {
+                            None
+                        } else {
+                            Some(canvas_result(target.cached_solid_brush(ColorF::new(
+                                ink,
+                                ink,
+                                ink,
+                                0.62 + 0.23 * feedback.hover,
+                            )))?)
+                        };
+                        target.clipped_color_text(
+                            text,
+                            if active { &self.tab_title_active } else { &self.tab_title },
+                            &Rect::from_xywh(
+                                rect.left + padding,
+                                rect.top,
+                                bounds.width - padding * 2.0,
+                                bounds.height,
+                            ),
+                            tab_brush.as_deref().unwrap_or(white),
+                        )?;
+                    }
+                    for &(id, bounds) in &visible_tabs {
+                        if let Some((target_id, invalid)) = editing_tab
+                            && id == target_id
+                        {
+                            paint_input_chrome(&target, bounds, 5.0, scale, contrast.light_text, invalid)?;
+                        }
+                    }
+                    for (text, incoming, active, bounds) in &preview {
+                        let stroke = 1.0 / scale;
+                        let inset = stroke * 0.5;
+                        let rect = Rect::from_xywh(bounds.x + inset, bounds.y + inset,
+                            (bounds.width - stroke).max(1.0), (bounds.height - stroke).max(1.0));
+                        let radius = 5.0_f32.min(rect.height() * 0.5);
+                        let shape = RoundedRect { rect, radius_x: radius, radius_y: radius };
+                        let fill = canvas_result(target.cached_solid_brush(if *incoming {
+                            chrome.tab_incoming
+                        } else if *active {
+                            chrome.tab_active
+                        } else {
+                            chrome.tab_inactive
+                        }))?;
+                        target.fill_rounded_rect(&shape, &*fill);
+                        if *incoming {
+                            let edge = canvas_result(target.cached_solid_brush(
+                                ColorF::new(ink, ink, ink, 0.22)))?;
+                            target.draw_rounded_rect(&shape, &*edge, stroke);
+                        }
+                        target.clipped_color_text(
+                            text,
+                            &self.tab_title,
+                            &Rect::from_xywh(
+                                bounds.x + 12.0,
+                                bounds.y,
+                                (bounds.width - 24.0).max(1.0),
+                                bounds.height,
+                            ),
+                            if *active || *incoming { white } else { dim },
+                        )?;
+                    }
+                } else if !visible_tabs.is_empty() {
                     let mut active_hover = 0.0_f32;
                     for &(id, bounds) in &visible_tabs {
                         let active = id == model.active_tab;
@@ -1021,33 +1117,8 @@ let palette = tabview::TabListChrome::new(&contrast);
                             paint_input_chrome(&target, bounds, 4.0, scale, contrast.light_text, invalid)?;
                         }
                     }
-                    let (overflow_left, overflow_right) = super::tabs::overflow(model, w);
-                    if overflow_left || overflow_right {
-                        let chevron = canvas_result(target.cached_solid_brush(ColorF::new(
-                            ink, ink, ink, 0.48,
-                        )))?;
-                        let top = super::layout::HEADER_INSET;
-                        let height = HEADER - top * 2.0;
-                        if overflow_left {
-                            target.clipped_icon(
-                                "\u{e76b}",
-                                &self.sort_icons,
-                                &Rect::from_xywh(0.0, top, 10.0, height),
-                                &*chevron,
-                            );
-                        }
-                        if overflow_right {
-                            let right_edge = visible_tabs.last().unwrap().1.x + visible_tabs.last().unwrap().1.width;
-                            target.clipped_icon(
-                                "\u{e76c}",
-                                &self.sort_icons,
-                                &Rect::from_xywh((right_edge - 2.0).min(w - 10.0), top, 10.0, height),
-                                &*chevron,
-                            );
-                        }
-                    }
                 }
-                if !preview.is_empty() {
+                if tab_style == super::interface_flags::TabStyle::Tab && !preview.is_empty() {
                     for (text, incoming, active, bounds) in &preview {
                         let caption = canvas_result(
                             target.cached_solid_brush(palette.text(if *active || *incoming { 1.0 } else { 0.0 })),
@@ -1078,6 +1149,33 @@ let palette = tabview::TabListChrome::new(&contrast);
                             .map(|(_, _, _, bounds)| bounds.y + bounds.height)
                             .unwrap_or_default();
                         tabview::paint_indicator(&target, left, row, right, 1.0, palette.indicator(0.0))?;
+                    }
+                }
+                if !visible_tabs.is_empty() {
+                    let (overflow_left, overflow_right) = super::tabs::overflow(model, w);
+                    if overflow_left || overflow_right {
+                        let chevron = canvas_result(target.cached_solid_brush(ColorF::new(
+                            ink, ink, ink, 0.48,
+                        )))?;
+                        let top = super::layout::HEADER_INSET;
+                        let height = HEADER - top * 2.0;
+                        if overflow_left {
+                            target.clipped_icon(
+                                "\u{e76b}",
+                                &self.sort_icons,
+                                &Rect::from_xywh(0.0, top, 10.0, height),
+                                &*chevron,
+                            );
+                        }
+                        if overflow_right {
+                            let right_edge = visible_tabs.last().unwrap().1.x + visible_tabs.last().unwrap().1.width;
+                            target.clipped_icon(
+                                "\u{e76c}",
+                                &self.sort_icons,
+                                &Rect::from_xywh((right_edge - 2.0).min(w - 10.0), top, 10.0, height),
+                                &*chevron,
+                            );
+                        }
                     }
                 }
                 if super::interface_flags::HEADER_DIVIDER.get()
