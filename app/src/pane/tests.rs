@@ -2411,10 +2411,14 @@ fn auto_hide_is_transient_across_saves_tabs_and_manual_fold() {
     })).unwrap();
     assert_eq!(state.borrow().store.load_workspace().unwrap().panel(second).unwrap().rect().height, height);
 
-    // Disabling hover restores the saved manual state, not the last mouse position.
+    // Disabling auto-hide restores the saved manual state, not the last mouse position.
     handle(&state, second, Event::SetAutoHide(false)).unwrap();
     assert!(!state.borrow().views[0].model.borrow().collapsed);
+    // A manual fold still answers hover restore while the switch is on.
     handle(&state, second, Event::AutoHideCollapsed(true)).unwrap();
+    assert!(state.borrow().views[0].model.borrow().collapsed);
+    assert!(!state.borrow().store.load_workspace().unwrap().panel(second).unwrap().collapsed());
+    handle(&state, second, Event::AutoHideCollapsed(false)).unwrap();
     assert!(!state.borrow().views[0].model.borrow().collapsed);
     handle(&state, second, Event::SetCollapsed(true)).unwrap();
     assert!(state.borrow().store.load_workspace().unwrap().panel(second).unwrap().collapsed());

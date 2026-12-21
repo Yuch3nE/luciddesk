@@ -245,7 +245,9 @@ pub(super) fn apply(
         }
         PanelAction::AutoHideCollapsed(collapsed) => {
             // Hover state belongs to the live window, never to the persisted panel.
-            if s.workspace.panel(id).is_some_and(Panel::auto_hide) {
+            if s.workspace.panel(id).is_some_and(|panel| panel.auto_hide()
+                || interface_flags::panel_auto_hide_hover(panel.auto_hide_hover()))
+            {
                 show_collapsed(&s, id, collapsed);
             }
         }

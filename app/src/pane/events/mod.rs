@@ -185,11 +185,13 @@ pub(super) fn handle(
             let value = !interface_flags::AUTO_HIDE_HOVER.get();
             interface_flags::AUTO_HIDE_HOVER.save(&s.store, value)?;
             for view in &s.views {
-                let mut model = view.model.borrow_mut();
-                model.auto_hide_hover = s.workspace.panel(view.id)
-                    .and_then(Panel::auto_hide_hover)
-                    .unwrap_or(value);
-                drop(model);
+                {
+                    let mut model = view.model.borrow_mut();
+                    model.auto_hide_hover = s.workspace.panel(view.id)
+                        .and_then(Panel::auto_hide_hover)
+                        .unwrap_or(value);
+                }
+                restore_fold(&s, view.id);
                 unsafe {
                     PostMessageW(view.window.hwnd().cast(), window::SYNC_POINTER, 0, 0);
                 }
@@ -591,12 +593,17 @@ pub(super) fn sync_fold(state: &PaneApp, id: PanelId, change: FoldChange) {
     let Some(view) = state.views.iter().find(|v| v.id == id) else { return; };
     let enabled = panel.auto_hide();
     let manual = change == FoldChange::Manual;
-    let was_enabled = view.model.borrow().auto_hide;
     view.model.borrow_mut().auto_hide = enabled;
-    if enabled || was_enabled {
-        window::update_auto_hide(view.window.hwnd().cast(), enabled && manual && panel.collapsed());
-    }
+    window::update_auto_hide(view.window.hwnd().cast(), manual && panel.collapsed());
     if manual || !enabled {
+        show_collapsed(state, id, panel.collapsed());
+    }
+}
+
+/// Drop a transient hover fold when its restore switch no longer applies.
+pub(super) fn restore_fold(state: &PaneApp, id: PanelId) {
+    let Some(panel) = state.workspace.panel(id) else { return; };
+    if !panel.auto_hide() {
         show_collapsed(state, id, panel.collapsed());
     }
 }

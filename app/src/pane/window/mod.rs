@@ -565,19 +565,26 @@ where
                 | WM_ACTIVATE | WM_WINDOWPOSCHANGED | WM_EXITSIZEMOVE | SYNC_POINTER)
                 || hover_tick
             {
-                let (enabled, hover, collapsed) = {
+                let (auto_hide_enabled, hover, collapsed) = {
                     let m = model.borrow();
                     (m.auto_hide, m.auto_hide_hover, m.collapsed)
                 };
-                if !enabled || !hover || moving_or_sizing || menu_requests.get() != 0 || super::rename::active(hwnd)
+                let restore = if auto_hide_enabled {
+                    super::auto_hide::Restore::AutoHide
+                } else if hover {
+                    super::auto_hide::Restore::Manual
+                } else {
+                    super::auto_hide::Restore::Off
+                };
+                if restore == super::auto_hide::Restore::Off || moving_or_sizing || menu_requests.get() != 0 || super::rename::active(hwnd)
                     || item_drag.press.is_some()
                     || unsafe { windows_sys::Win32::UI::Input::KeyboardAndMouse::GetCapture() } == hwnd
                 {
                     auto_hide.cancel(hwnd);
-                } else if let Some(collapse) = auto_hide.sync(hwnd, collapsed, hover_tick) {
+                } else if let Some(collapse) = auto_hide.sync(hwnd, collapsed, restore, hover_tick) {
                     event(Event::AutoHideCollapsed(collapse));
                 }
-                if enabled && message == WM_NCMOUSEMOVE {
+                if restore != super::auto_hide::Restore::Off && message == WM_NCMOUSEMOVE {
                     use windows_sys::Win32::UI::Input::KeyboardAndMouse::*;
                     let mut track = TRACKMOUSEEVENT {
                         cbSize: size_of::<TRACKMOUSEEVENT>() as u32,
@@ -1745,7 +1752,7 @@ where
             }) * s) as i32,
             SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED,
         );
-        if model_init.borrow().auto_hide {
+        if model_init.borrow().auto_hide || model_init.borrow().collapsed {
             PostMessageW(hwnd, SYNC_POINTER, 0, 0);
         }
     }

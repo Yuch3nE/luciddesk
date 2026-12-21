@@ -18,6 +18,7 @@ pub(super) fn apply(
     target: PanelId,
     change: Change,
 ) -> Result<bool, String> {
+    let restore = matches!(change, Change::AutoHideHover(_) | Change::Reset);
     let mut s = state.borrow_mut();
     let old = s.workspace.clone();
     let defaults = s
@@ -75,6 +76,9 @@ pub(super) fn apply(
         tabs::sync_panel(&s.workspace, target, &mut model);
         model.hovered_tab = None;
         drop(model);
+        if restore {
+            restore_fold(&s, view.id);
+        }
         unsafe {
             PostMessageW(view.window.hwnd().cast(), window::SYNC_POINTER, 0, 0);
             InvalidateRect(view.window.hwnd().cast(), std::ptr::null(), 0);
