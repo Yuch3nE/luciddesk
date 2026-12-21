@@ -427,6 +427,7 @@ where
     let mut surface: Option<Surface> = None;
     let mut visibility = super::visibility::Transition::default();
     let mut item_drag = interaction::ItemDrag::default();
+    let mut last_item_click = None;
     let mut item_tooltip = ItemTooltip::default();
     let mut marquee: Option<super::marquee::Marquee> = None;
     let mut column_drag: Option<ColumnDrag> = None;
@@ -510,7 +511,12 @@ where
                     folder_viewport.set(None);
                 }
             }
-            if matches!(message, WM_MOUSELEAVE | WM_NCMOUSEMOVE | WM_LBUTTONDOWN
+            if matches!(message, WM_MOUSEWHEEL | WM_MOUSEHWHEEL | TAB_CHANGED | WM_CANCELMODE
+                | WM_KILLFOCUS | WM_RBUTTONDOWN | WM_KEYDOWN | WM_SYSKEYDOWN | WM_SHOWWINDOW)
+            {
+                last_item_click = None;
+            }
+            if matches!(message, WM_MOUSELEAVE | WM_NCMOUSEMOVE | WM_LBUTTONDOWN | WM_LBUTTONDBLCLK
                 | WM_RBUTTONDOWN | WM_MOUSEWHEEL | WM_MOUSEHWHEEL | WM_KEYDOWN
                 | WM_KILLFOCUS | WM_SHOWWINDOW | WM_SIZE | WM_ENTERSIZEMOVE
                 | SYNC_POINTER | TAB_CHANGED | WM_DESTROY)
@@ -1114,9 +1120,14 @@ where
                     }
                     Some(0)
                 }
-                WM_LBUTTONDOWN => {
+                WM_LBUTTONDOWN | WM_LBUTTONDBLCLK => {
+                    let previous = last_item_click.take();
                     let p = point(lparam);
                     let s = scale(hwnd);
+                    let double = message == WM_LBUTTONDBLCLK;
+                    if double && p.y as f32 / s < grid(hwnd, &model.borrow()).content_top {
+                        return Some(0);
+                    }
                     if model.borrow().monitor.is_some() && p.y as f32 / s >= HEADER {
                         unsafe { SetFocus(hwnd); }
                         return Some(0);
@@ -1130,6 +1141,7 @@ where
                     }
                     let bar = scrollbar_hit(hwnd, &model.borrow(), p);
                     if let Some(bar) = bar {
+                        if double { return Some(0); }
                         let y = bar.axis(p.x as f32 / s, p.y as f32 / s);
                         let dragging = bar.on_thumb(y);
                         {
@@ -1214,6 +1226,15 @@ where
                             let m = model.borrow();
                             m.hit(grid(hwnd, &m), p.x as f32 / s, p.y as f32 / s, s)
                         };
+                        // Windows pairs clicks by time and position, not by the item
+                        // under the pointer. A mismatched second down is a new click.
+                        if double {
+                            let Some(index) = selected else { return Some(0); };
+                            if previous.as_ref() == Some(&model.borrow().items[index].identity) {
+                                event(Event::Activate(index));
+                                return Some(0);
+                            }
+                        }
                         let modifiers = super::keyboard::Modifiers::current();
                         let box_select = selected.is_none()
                             && model.borrow().folder.is_none()
@@ -1470,7 +1491,9 @@ where
                     if let Some((_, _, false)) = old {
                         let index = item_drag.take_target(&model);
                         if let Some(index) = index {
-                            model.borrow_mut().select_item(index, false, false);
+                            let mut m = model.borrow_mut();
+                            last_item_click = Some(m.items[index].identity.clone());
+                            m.select_item(index, false, false);
                         }
                         invalidate(hwnd);
                     }
@@ -1513,26 +1536,6 @@ where
                     invalidate(hwnd);
                     item_drag.finish_preview();
                     unsafe { PostMessageW(hwnd, SYNC_POINTER, 0, 0); }
-                    Some(0)
-                }
-                WM_LBUTTONDBLCLK => {
-                    let p = point(lparam);
-                    let dpi = scale(hwnd);
-                    let hit = super::tabs::hit(&model.borrow(), client(hwnd).right as f32 / dpi, p.x as f32 / dpi, p.y as f32 / dpi);
-                    if hit.is_some() { return Some(0); }
-                    let p = point(lparam);
-                    let s = scale(hwnd);
-                    if scrollbar_hit(hwnd, &model.borrow(), p).is_some()
-                    {
-                        return Some(0);
-                    }
-                    let selected = {
-                        let m = model.borrow();
-                        m.hit(grid(hwnd, &m), p.x as f32 / s, p.y as f32 / s, s)
-                    };
-                    if let Some(index) = selected {
-                        event(Event::Activate(index));
-                    }
                     Some(0)
                 }
                 WM_NCLBUTTONDBLCLK => {
