@@ -72,6 +72,8 @@ pub struct Panel {
     header_divider: Option<bool>,
     #[serde(default = "default_show_background")]
     show_background: bool,
+    #[serde(default)]
+    auto_hide_hover: Option<bool>,
 }
 
 const fn default_show_background() -> bool { true }
@@ -123,6 +125,7 @@ impl Panel {
             tab_left_aligned: None,
             header_divider: None,
             show_background: true,
+            auto_hide_hover: None,
         }
     }
 
@@ -136,6 +139,8 @@ impl Panel {
     pub fn set_header_divider(&mut self, value: Option<bool>) { self.header_divider = value; }
     pub const fn show_background(&self) -> bool { self.show_background }
     pub fn set_show_background(&mut self, value: bool) { self.show_background = value; }
+    pub fn auto_hide_hover(&self) -> Option<bool> { self.auto_hide_hover }
+    pub fn set_auto_hide_hover(&mut self, value: Option<bool>) { self.auto_hide_hover = value; }
 
     #[must_use]
     pub const fn id(&self) -> PanelId {

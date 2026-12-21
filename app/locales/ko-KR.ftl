@@ -127,6 +127,10 @@ ui-lock-panel = { "패널 잠금" }
 
 # 自动收起
 ui-auto-collapse = { "자동 접기" }
+# 折叠后悬停恢复
+ui-folding = { "접기" }
+ui-hover-restore = { "마우스 오버 시 펼치기" }
+ui-hover-restore-description = { "접힌 패널 위에 포인터를 두면 펼치고, 포인터가 떠나면 다시 접습니다." }
 
 # 始终置顶
 ui-always-on-top = { "항상 위에 표시" }

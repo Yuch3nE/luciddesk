@@ -565,11 +565,11 @@ where
                 | WM_ACTIVATE | WM_WINDOWPOSCHANGED | WM_EXITSIZEMOVE | SYNC_POINTER)
                 || hover_tick
             {
-                let (enabled, collapsed) = {
+                let (enabled, hover, collapsed) = {
                     let m = model.borrow();
-                    (m.auto_hide, m.collapsed)
+                    (m.auto_hide, m.auto_hide_hover, m.collapsed)
                 };
-                if !enabled || moving_or_sizing || menu_requests.get() != 0 || super::rename::active(hwnd)
+                if !enabled || !hover || moving_or_sizing || menu_requests.get() != 0 || super::rename::active(hwnd)
                     || item_drag.press.is_some()
                     || unsafe { windows_sys::Win32::UI::Input::KeyboardAndMouse::GetCapture() } == hwnd
                 {

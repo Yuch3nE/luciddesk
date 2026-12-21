@@ -239,7 +239,7 @@ impl WorkspaceStore {
                     p.backdrop_kind, p.opacity, p.color, p.theme, p.always_on_top, p.auto_hide,
                     p.kind, p.inherit_theme, p.inherit_backdrop, f.path, f.view, icons.value,
                     grid.value, free.value, list.value, opts.value, tabstyle.value, tabalign.value,
-                    divider.value, showbg.value
+                    divider.value, showbg.value, hover.value
              FROM panels p
              LEFT JOIN panel_folder_settings f ON p.kind='folder' AND f.panel_id=p.id
              LEFT JOIN metadata icons ON icons.key='panel_icon_display:' || p.id
@@ -251,6 +251,7 @@ impl WorkspaceStore {
              LEFT JOIN metadata tabalign ON tabalign.key='panel_tab_aligned:' || p.id
              LEFT JOIN metadata divider ON divider.key='panel_header_divider:' || p.id
              LEFT JOIN metadata showbg ON showbg.key='panel_show_background:' || p.id
+             LEFT JOIN metadata hover ON hover.key='panel_auto_hide_hover:' || p.id
              ORDER BY p.id",
         )?;
         let rows = statement.query_map([], |row| {
@@ -283,6 +284,7 @@ impl WorkspaceStore {
                 tab_left_aligned: row.get(25)?,
                 header_divider: row.get(26)?,
                 show_background: row.get(27)?,
+                auto_hide_hover: row.get(28)?,
             })
         })?;
 
@@ -485,7 +487,7 @@ impl WorkspaceStore {
             if !live_panels.contains(&id) {
                 transaction.prepare_cached("DELETE FROM panels WHERE id=?1")?.execute( [id])?;
                 transaction.prepare_cached(
-                    "DELETE FROM metadata WHERE key IN (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11)",
+                    "DELETE FROM metadata WHERE key IN (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12)",
                 )?.execute(params![
                     format!("panel_icon_display:{id}"),
                     format!("panel_fixed_grid:{id}"),
@@ -498,6 +500,7 @@ impl WorkspaceStore {
                     format!("panel_tab_aligned:{id}"),
                     format!("panel_header_divider:{id}"),
                     format!("panel_show_background:{id}"),
+                    format!("panel_auto_hide_hover:{id}"),
                 ])?;
             }
         }
@@ -593,6 +596,7 @@ fn save_panels(transaction: &Transaction<'_>, workspace: &Workspace) -> Result<(
             ("panel_tab_aligned", panel.tab_left_aligned().map(|v| if v { "1" } else { "0" }.to_owned())),
             ("panel_header_divider", panel.header_divider().map(|v| if v { "1" } else { "0" }.to_owned())),
             ("panel_show_background", (!panel.show_background()).then(|| "0".to_owned())),
+            ("panel_auto_hide_hover", panel.auto_hide_hover().map(|v| if v { "1" } else { "0" }.to_owned())),
         ] {
             let key = format!("{prefix}:{id}");
             if let Some(value) = value {
@@ -677,6 +681,7 @@ struct PersistedPanel {
     tab_left_aligned: Option<String>,
     header_divider: Option<String>,
     show_background: Option<String>,
+    auto_hide_hover: Option<String>,
 }
 
 impl PersistedPanel {
@@ -731,6 +736,7 @@ impl PersistedPanel {
         panel.set_tab_left_aligned(self.tab_left_aligned.as_deref().map(|v| v == "1"));
         panel.set_header_divider(self.header_divider.as_deref().map(|v| v == "1"));
         panel.set_show_background(self.show_background.as_deref() != Some("0"));
+        panel.set_auto_hide_hover(self.auto_hide_hover.as_deref().map(|v| v == "1"));
         match self.kind.as_str() {
             "search" => panel.set_search(true),
             "desktop" => {

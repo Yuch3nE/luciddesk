@@ -127,6 +127,10 @@ ui-lock-panel = { "Lock panel" }
 
 # 自动收起
 ui-auto-collapse = { "Auto-collapse" }
+# 折叠后悬停恢复
+ui-folding = { "Folding" }
+ui-hover-restore = { "Expand on hover" }
+ui-hover-restore-description = { "Expand a collapsed panel when the pointer rests on it and collapse it again after the pointer leaves." }
 
 # 始终置顶
 ui-always-on-top = { "Always on top" }

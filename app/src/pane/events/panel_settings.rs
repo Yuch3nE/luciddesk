@@ -6,6 +6,7 @@ pub(super) enum Change {
     TabStyle(Option<luciddesk_core::PanelTabStyle>),
     TabLeftAligned(Option<bool>),
     HeaderDivider(Option<bool>),
+    AutoHideHover(Option<bool>),
     ShowBackground(bool),
     Theme(luciddesk_core::PanelTheme),
     Material(luciddesk_core::Backdrop),
@@ -44,6 +45,7 @@ pub(super) fn apply(
             Change::TabLeftAligned(value) => panel.set_tab_left_aligned(value),
             Change::HeaderDivider(value) => panel.set_header_divider(value),
             Change::ShowBackground(value) => panel.set_show_background(value),
+            Change::AutoHideHover(value) => panel.set_auto_hide_hover(value),
             Change::Theme(value) => panel.set_theme(value),
             Change::Material(value) => panel.set_backdrop(value),
             Change::Reset => {
@@ -52,6 +54,7 @@ pub(super) fn apply(
                 panel.set_tab_left_aligned(None);
                 panel.set_header_divider(None);
                 panel.set_show_background(true);
+                panel.set_auto_hide_hover(None);
                 panel.set_theme(defaults.0);
                 panel.set_backdrop(defaults.1);
             }
@@ -73,6 +76,7 @@ pub(super) fn apply(
         model.hovered_tab = None;
         drop(model);
         unsafe {
+            PostMessageW(view.window.hwnd().cast(), window::SYNC_POINTER, 0, 0);
             InvalidateRect(view.window.hwnd().cast(), std::ptr::null(), 0);
         }
     }

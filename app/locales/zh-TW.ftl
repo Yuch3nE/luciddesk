@@ -127,6 +127,10 @@ ui-lock-panel = { "鎖定面板" }
 
 # 自动收起
 ui-auto-collapse = { "自動收合" }
+# 折叠后悬停恢复
+ui-folding = { "摺疊" }
+ui-hover-restore = { "滑鼠移入時展開" }
+ui-hover-restore-description = { "指標停留在已收合的面板上時展開，離開後再次收合。" }
 
 # 始终置顶
 ui-always-on-top = { "一律置頂" }

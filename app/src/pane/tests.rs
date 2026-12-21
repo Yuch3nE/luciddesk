@@ -536,6 +536,7 @@ pub(super) fn test_model(title: &str) -> GroupModel {
         pressed_button: None,
         focused: false,
         auto_hide: false,
+        auto_hide_hover: true,
         locked: false,
         reveal: 1.0,
         backdrop: luciddesk_core::Backdrop::Mica,

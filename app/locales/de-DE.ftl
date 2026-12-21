@@ -127,6 +127,10 @@ ui-lock-panel = { "Panel sperren" }
 
 # 自动收起
 ui-auto-collapse = { "Automatisch einklappen" }
+# 折叠后悬停恢复
+ui-folding = { "Einklappen" }
+ui-hover-restore = { "Beim Zeigen aufklappen" }
+ui-hover-restore-description = { "Ein eingeklapptes Fenster beim Zeigen aufklappen und nach dem Verlassen wieder einklappen." }
 
 # 始终置顶
 ui-always-on-top = { "Immer im Vordergrund" }

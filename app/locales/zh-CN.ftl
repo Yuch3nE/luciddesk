@@ -127,6 +127,10 @@ ui-lock-panel = { "锁定面板" }
 
 # 自动收起
 ui-auto-collapse = { "自动收起" }
+# 折叠后悬停恢复
+ui-folding = { "折叠" }
+ui-hover-restore = { "悬停展开" }
+ui-hover-restore-description = { "指针停在已折叠的面板上时展开，离开后再次折叠。" }
 
 # 始终置顶
 ui-always-on-top = { "始终置顶" }

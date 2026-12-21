@@ -63,6 +63,7 @@ pub struct GroupModel {
     pub scrollbar: super::scrollbar::State,
     pub focused: bool,
     pub auto_hide: bool,
+    pub auto_hide_hover: bool,
     pub locked: bool,
     pub reveal: f32,
     pub hovered_tab: Option<PanelId>,

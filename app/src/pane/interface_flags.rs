@@ -48,6 +48,10 @@ pub(super) fn save_tab_style(store: &WorkspaceStore, value: TabStyle) -> Result<
 }
 
 pub(super) static PANEL_SHADOW: Flag = Flag::new("pane_shadow", false);
+pub(super) static AUTO_HIDE_HOVER: Flag = Flag::new("pane_auto_hide_hover", true);
+pub(super) fn panel_auto_hide_hover(value: Option<bool>) -> bool {
+    value.unwrap_or_else(|| AUTO_HIDE_HOVER.get())
+}
 
 pub(super) fn title_bold(folder: bool) -> &'static Flag {
     if folder { &FOLDER_TITLE_BOLD } else { &PANE_TITLE_BOLD }
@@ -62,6 +66,7 @@ pub(super) fn load(store: &WorkspaceStore) -> Result<(), String> {
     ICON_ONLY.load(store)?;
     load_icon_size(store)?;
     PANEL_SHADOW.load(store)?;
+    AUTO_HIDE_HOVER.load(store)?;
     load_system_corners(store)?;
     super::snap::load_gap(store)?;
     COMPACT_MENU.load(store)?;
@@ -429,6 +434,7 @@ mod header_divider_tests {
         let mut renderer = super::super::render::Renderer::new().unwrap();
         let shown = renderer.pixels(420, 300, 1.0, &model).unwrap();
         FLAG.save(&store, false).unwrap();
+        let model = super::super::create_model(&state, luciddesk_core::PanelId::new(1)).unwrap();
         assert_ne!(shown, renderer.pixels(420, 300, 1.0, &model).unwrap());
         FLAG.value.store(true, Ordering::Relaxed);
         FLAG.load(&store).unwrap(); assert!(!FLAG.get());
@@ -728,6 +734,7 @@ mod tab_alignment_tests {
         TAB_LEFT_ALIGNED.value.store(false, Ordering::Relaxed);
         TAB_LEFT_ALIGNED.load(&state.borrow().store).unwrap();
         assert!(TAB_LEFT_ALIGNED.get());
+        tabs::sync_panel(&state.borrow().workspace, PanelId::new(1), &mut model);
         let left = renderer.pixels(600, 240, 1.0, &model).unwrap();
         assert_ne!(filled, left);
         for collapsed in [false, true] {
@@ -799,6 +806,7 @@ mod tab_alignment_tests {
         }
         events::handle(&state, PanelId::new(1), Event::ResetPaneOptions).unwrap();
         assert!(!TAB_LEFT_ALIGNED.get());
+        tabs::sync_panel(&state.borrow().workspace, PanelId::new(1), &mut model);
         assert_eq!(tabs::strip(&model, 600.0), filled_geometry);
     }
 
@@ -821,6 +829,7 @@ mod tab_alignment_tests {
         events::handle(&state, PanelId::new(1), Event::SetTabStyle(TabStyle::Button)).unwrap();
         assert_eq!(tab_style(), TabStyle::Button);
         assert_eq!(state.borrow().store.preference("pane_tab_style").unwrap().as_deref(), Some("button"));
+        tabs::sync_panel(&state.borrow().workspace, PanelId::new(1), &mut model);
         let button = renderer.pixels(600, 240, 1.0, &model).unwrap();
         assert_ne!(tab, button);
         if let Some(directory) = std::env::var_os("LUCIDDESK_TAB_SNAPSHOT_DIR") {
@@ -830,6 +839,7 @@ mod tab_alignment_tests {
         }
         events::handle(&state, PanelId::new(1), Event::ResetPaneOptions).unwrap();
         assert_eq!(tab_style(), TabStyle::Tab);
+        tabs::sync_panel(&state.borrow().workspace, PanelId::new(1), &mut model);
         assert_eq!(renderer.pixels(600, 240, 1.0, &model).unwrap(), tab);
     }
 }

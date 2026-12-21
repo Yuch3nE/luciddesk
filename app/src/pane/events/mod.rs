@@ -180,6 +180,22 @@ pub(super) fn handle(
             }
             Ok(false)
         }
+        Event::ToggleAutoHideHover => {
+            let s = state.borrow();
+            let value = !interface_flags::AUTO_HIDE_HOVER.get();
+            interface_flags::AUTO_HIDE_HOVER.save(&s.store, value)?;
+            for view in &s.views {
+                let mut model = view.model.borrow_mut();
+                model.auto_hide_hover = s.workspace.panel(view.id)
+                    .and_then(Panel::auto_hide_hover)
+                    .unwrap_or(value);
+                drop(model);
+                unsafe {
+                    PostMessageW(view.window.hwnd().cast(), window::SYNC_POINTER, 0, 0);
+                }
+            }
+            Ok(false)
+        }
         Event::SetSystemRendering(enabled) => {
             let s = state.borrow();
             interface_flags::PANEL_SHADOW.save(&s.store, enabled)?;
@@ -344,6 +360,7 @@ pub(super) fn handle(
         Event::PanelTabStyle(target, value) => panel_settings::apply(state, target, panel_settings::Change::TabStyle(value)),
         Event::PanelTabLeftAligned(target, value) => panel_settings::apply(state, target, panel_settings::Change::TabLeftAligned(value)),
         Event::PanelHeaderDivider(target, value) => panel_settings::apply(state, target, panel_settings::Change::HeaderDivider(value)),
+        Event::PanelAutoHideHover(target, value) => panel_settings::apply(state, target, panel_settings::Change::AutoHideHover(value)),
         Event::PanelShowBackground(target, value) => panel_settings::apply(state, target, panel_settings::Change::ShowBackground(value)),
         Event::PanelTheme(target, value) => panel_settings::apply(state, target, panel_settings::Change::Theme(value)),
         Event::PanelMaterial(target, value) => panel_settings::apply(state, target, panel_settings::Change::Material(value)),

@@ -472,6 +472,16 @@ fn layout_tab(form: &mut SettingsForm<'_>, panel: &Panel, target: PanelId, optio
             )),
         );
     });
+    form.section(crate::i18n::text("ui-folding"));
+    form.group(|form| {
+        let hover = interface_flags::panel_auto_hide_hover(panel.auto_hide_hover());
+        form.toggle(
+            crate::i18n::text("ui-hover-restore"),
+            crate::i18n::text("ui-hover-restore-description"),
+            hover,
+            Action::Change(Event::PanelAutoHideHover(target, Some(!hover))),
+        );
+    });
     form.section(crate::i18n::text("ui-tabs"));
     form.group(|form| {
         let style = interface_flags::panel_tab_style(panel.tab_style());

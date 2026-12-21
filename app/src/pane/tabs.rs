@@ -20,6 +20,7 @@ pub(super) fn sync_panel(workspace: &Workspace, id: PanelId, model: &mut GroupMo
     model.tab_left_aligned = panel.tab_left_aligned().unwrap_or_else(|| interface_flags::TAB_LEFT_ALIGNED.get());
     model.header_divider = panel.header_divider().unwrap_or_else(|| interface_flags::HEADER_DIVIDER.get());
     model.show_background = panel.show_background();
+    model.auto_hide_hover = interface_flags::panel_auto_hide_hover(panel.auto_hide_hover());
 }
 
 pub(super) fn decorate(workspace: &Workspace, id: PanelId, model: &mut GroupModel) {

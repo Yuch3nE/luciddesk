@@ -127,6 +127,10 @@ ui-lock-panel = { "パネルを固定" }
 
 # 自动收起
 ui-auto-collapse = { "自動で折りたたむ" }
+# 折叠后悬停恢复
+ui-folding = { "折りたたみ" }
+ui-hover-restore = { "ホバーで展開" }
+ui-hover-restore-description = { "折りたたんだパネルにポインターを重ねると展開し、離れると再び折りたたみます。" }
 
 # 始终置顶
 ui-always-on-top = { "常に手前に表示" }
