@@ -478,7 +478,6 @@ impl ComboBox {
         hover: f32,
         press: f32,
     ) {
-        let expanded = open && state.enabled;
         let hover = hover.clamp(0.0, 1.0);
         let press = press.clamp(0.0, 1.0);
         if !state.enabled {
@@ -488,7 +487,8 @@ impl ComboBox {
             // The open popup keeps the resting fill; only hover and press lighten it.
             canvas.fill_between(bounds, style::RADIUS, Tone::Surface, Tone::Hover, hover.max(press));
             canvas.elevation_border(bounds, style::RADIUS, style::ElevationKind::Control, hover, press);
-            if state.focused || expanded {
+            // Keyboard focus only: WinUI's PointerFocused state has no highlight ring.
+            if state.focused {
                 let ring = style::COMBO_FOCUS_INSET;
                 canvas.stroke(
                     Bounds::new(bounds.x - ring, bounds.y - ring, bounds.width + 2.0 * ring, bounds.height + 2.0 * ring),
@@ -536,7 +536,7 @@ impl ComboBox {
             Alignment::Icon,
             if !state.enabled {
                 Tone::Disabled
-            } else if expanded || state.focused {
+            } else if state.focused {
                 Tone::Ink
             } else {
                 Tone::Muted
@@ -1804,14 +1804,22 @@ mod tests {
         assert_eq!(field.fills, [(bounds, Tone::Surface)]);
         assert_eq!(field.borders, [(1.0, Tone::HoverBorder)]);
 
-        let mut expanded = RecordingCanvas::default();
-        ComboBox::paint(&mut expanded, bounds, "Group", hover, true);
-        assert_eq!(expanded.fills, [(bounds, Tone::Hover)]);
-        assert_eq!(expanded.borders[0], (1.0, Tone::HoverBorder));
-        assert_eq!(expanded.icons, [style::CHEVRON_UP]);
+        let mut open = RecordingCanvas::default();
+        ComboBox::paint(&mut open, bounds, "Group", hover, true);
+        assert_eq!(open.fills, [(bounds, Tone::Hover)]);
+        assert_eq!(open.borders[0], (1.0, Tone::HoverBorder));
+        assert_eq!(open.icons, [style::CHEVRON_UP]);
+        // Pointer-opened dropdowns stay in WinUI's PointerFocused state: no highlight ring.
+        assert_eq!(open.strokes.len(), 1);
+        assert!(open.washes.is_empty());
+
+        let mut focused = RecordingCanvas::default();
+        let keyboard = State { enabled: true, active: false, focused: true };
+        ComboBox::paint(&mut focused, bounds, "Group", keyboard, false);
         let ring = style::COMBO_FOCUS_INSET;
+        assert_eq!(focused.fills, [(bounds, Tone::Surface)]);
         assert_eq!(
-            expanded.strokes[1],
+            focused.strokes[1],
             (
                 Bounds::new(
                     bounds.x - ring,
@@ -1823,7 +1831,7 @@ mod tests {
             )
         );
         assert_eq!(
-            expanded.washes,
+            focused.washes,
             [Bounds::new(
                 bounds.x + 1.0,
                 bounds.y + (bounds.height - style::PILL_HEIGHT) / 2.0,
@@ -1841,8 +1849,8 @@ mod tests {
         ComboBox::paint(&mut disabled, bounds, "Group", state, true);
         assert_eq!(disabled.fills, [(bounds, Tone::DisabledSurface)]);
         assert_eq!(disabled.borders, [(1.0, Tone::DisabledBorder)]);
-        assert_eq!(expanded.labels[0].0, disabled.labels[0].0);
-        assert_eq!(expanded.labels[1].0, disabled.labels[1].0);
+        assert_eq!(open.labels[0].0, disabled.labels[0].0);
+        assert_eq!(open.labels[1].0, disabled.labels[1].0);
         assert!(
             disabled
                 .labels

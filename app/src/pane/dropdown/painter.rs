@@ -97,7 +97,7 @@ impl Painter {
                     target.fill_rounded_rect(&outer, background);
                 }
             }
-            let border_grad = style::panel_border_gradient(dark, 1.0);
+            let border_grad = style::flyout_stroke(dark, 1.0);
             if composition_clip {
                 target.draw_clipped_elevation_border(&outer, border_grad, px);
             } else {

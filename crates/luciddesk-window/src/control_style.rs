@@ -95,6 +95,13 @@ pub fn panel_border_gradient(dark: bool, opacity: f32) -> ElevationGradient {
     }
 }
 
+/// WinUI `SurfaceStrokeColorFlyout`: one flat hairline around overlay surfaces.
+pub fn flyout_stroke(dark: bool, opacity: f32) -> ElevationGradient {
+    let alpha = if dark { 0.06 } else { 0.20 } * opacity.clamp(0.0, 1.0);
+    let stop = [0.0, 0.0, 0.0, alpha];
+    ElevationGradient { top: stop, mid: stop, bottom: stop, stop: 0.5 }
+}
+
 /// Colors are stored as 0xRRGGBB, independent of either renderer.
 pub struct Palette {
     pub dark: bool,
