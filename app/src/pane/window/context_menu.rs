@@ -271,6 +271,7 @@ fn dispatch_command(
         10 => Event::SetLocked(!checks.locked),
         11 => Event::ClosePane,
         12 => Event::SetTopmost(!checks.pinned),
+        17 => Event::PanelSettings(target),
         18 => Event::Settings,
         19 => Event::NewFolder,
         20 => Event::OpenFolder,

@@ -30,6 +30,7 @@ ui-new-folder-panel = { "新增資料夾面板…" }
 
 # 设置
 ui-settings = { "設定" }
+ui-panel-settings = { "此面板的設定" }
 
 # 退出 LucidDesk
 ui-exit-luciddesk = { "結束 LucidDesk" }

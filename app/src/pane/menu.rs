@@ -340,6 +340,7 @@ pub(super) fn pane_entries(
     ]);
     rows.extend(tabs);
     rows.extend([
+        entry(17, crate::i18n::text("ui-panel-settings"), "", ""),
         entry(18, crate::i18n::text("ui-settings"), "", ""),
         entry(0, "", "", ""),
         entry(11, crate::i18n::text("ui-close-panel"), "", ""),

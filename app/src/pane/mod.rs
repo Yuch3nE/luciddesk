@@ -226,6 +226,7 @@ enum Event {
     RenameTitle,
     SetTitle(String),
     ClosePane,
+    PanelSettings(PanelId),
     Settings,
     Refresh,
     RetryDesktop,
