@@ -9,11 +9,12 @@ use windows_sys::Win32::{
         Controls::WM_MOUSELEAVE,
         Input::KeyboardAndMouse::{ReleaseCapture, SetCapture},
         WindowsAndMessaging::{
-            DestroyWindow, GetCursorPos, GetSystemMetrics, HWND_TOPMOST, SWP_SHOWWINDOW,
-            SetForegroundWindow, SetWindowPos, SystemParametersInfoW, WA_INACTIVE, WM_ACTIVATE,
-            WM_CAPTURECHANGED, WM_CLOSE, WM_DESTROY, WM_ERASEBKGND, WM_KEYDOWN, WM_LBUTTONDOWN,
-            WM_LBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_NCACTIVATE, WM_NCCALCSIZE, WM_NCPAINT,
-            WM_PAINT, WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
+            DestroyWindow, GetCursorPos, GetSystemMetrics, HTCAPTION, HTCLIENT, HWND_TOPMOST,
+            SWP_SHOWWINDOW, SetForegroundWindow, SetWindowPos, SystemParametersInfoW, WA_INACTIVE,
+            WM_ACTIVATE, WM_CAPTURECHANGED, WM_CLOSE, WM_DESTROY, WM_ERASEBKGND, WM_KEYDOWN,
+            WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_NCACTIVATE,
+            WM_NCCALCSIZE, WM_NCHITTEST, WM_NCPAINT, WM_PAINT, WS_EX_NOREDIRECTIONBITMAP,
+            WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
         },
     },
 };
@@ -96,6 +97,14 @@ pub(in crate::pane) fn show(state: &Rc<RefCell<PaneApp>>, target: PanelId) -> Re
                 WM_KEYDOWN if wp == windows_sys::Win32::UI::Input::KeyboardAndMouse::VK_ESCAPE as usize => {
                     unsafe { DestroyWindow(hwnd) };
                     return Some(0);
+                }
+                WM_NCHITTEST => {
+                    let mut point = common::point(lp);
+                    unsafe { windows_sys::Win32::Graphics::Gdi::ScreenToClient(hwnd, &raw mut point); }
+                    let scale = common::scale(hwnd);
+                    let (x, y) = (point.x as f32 / scale, point.y as f32 / scale);
+                    let caption = y < 12.0 || x < SIDEBAR && y < 100.0;
+                    return Some(if caption { HTCAPTION } else { HTCLIENT } as isize);
                 }
                 _ => {}
             }
@@ -277,7 +286,7 @@ pub(in crate::pane) fn show(state: &Rc<RefCell<PaneApp>>, target: PanelId) -> Re
                 }
                 _ => {}
             }
-            Some(0)
+            None
         },
     )
     .map_err(|e| e.to_string())?;
