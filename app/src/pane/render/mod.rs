@@ -1904,9 +1904,9 @@ fn paint_input_chrome(
         radius_y: radius,
     };
     let fill = canvas_result(target.cached_solid_brush(if light_text {
-        ColorF::new(0.125, 0.125, 0.133, 0.88)
+        ColorF::new(1.0, 1.0, 1.0, 0.06)
     } else {
-        ColorF::new(1.0, 1.0, 1.0, 0.94)
+        ColorF::new(1.0, 1.0, 1.0, 0.70)
     }))?;
     target.fill_rounded_rect(&outer, &*fill);
     let stroke = 1.0 / scale;
@@ -1916,9 +1916,9 @@ fn paint_input_chrome(
         let [r, g, b] = Palette::unpack_rgb(Palette::for_theme(light_text).danger);
         ColorF::new(r, g, b, 0.88)
     } else if light_text {
-        ColorF::new(1.0, 1.0, 1.0, 0.22)
+        ColorF::new(1.0, 1.0, 1.0, 0.10)
     } else {
-        ColorF::new(0.0, 0.0, 0.0, 0.18)
+        ColorF::new(0.0, 0.0, 0.0, 0.10)
     };
     let edge = canvas_result(target.cached_solid_brush(edge_color))?;
     target.draw_rounded_rect(

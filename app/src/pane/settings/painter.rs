@@ -50,9 +50,44 @@ struct WidgetCanvas<'a, 'b> {
     selection: f32,
     combo: bool,
     scale: f32,
+    glass: bool,
 }
 
 impl WidgetCanvas<'_, '_> {
+    fn tone_color(tone: Tone, palette: &style::Palette, glass: bool) -> ColorF {
+        let [r, g, b] = style::Palette::unpack_rgb(tone.rgb(palette));
+        if !glass {
+            return ColorF { r, g, b, a: 1.0 };
+        }
+        let dark = palette.dark;
+        let neutral = |alpha: f32| if dark {
+            ColorF { r: 1.0, g: 1.0, b: 1.0, a: alpha }
+        } else {
+            ColorF { r: 0.0, g: 0.0, b: 0.0, a: alpha }
+        };
+        match tone {
+            Tone::Surface if dark => neutral(0.06),
+            Tone::Surface => ColorF { r: 1.0, g: 1.0, b: 1.0, a: 0.70 },
+            Tone::Hover if dark => neutral(0.082),
+            Tone::Hover => ColorF { r: 0.976, g: 0.976, b: 0.976, a: 0.50 },
+            Tone::Selection => neutral(if dark { 0.082 } else { 0.06 }),
+            Tone::DisabledSurface if dark => neutral(0.043),
+            Tone::DisabledSurface => ColorF { r: 0.976, g: 0.976, b: 0.976, a: 0.30 },
+            Tone::Border => neutral(if dark { 0.08 } else { 0.08 }),
+            Tone::HoverBorder => neutral(if dark { 0.12 } else { 0.14 }),
+            Tone::DisabledBorder => neutral(if dark { 0.05 } else { 0.05 }),
+            _ => ColorF { r, g, b, a: 1.0 },
+        }
+    }
+
+    fn mix_tone(&self, from: Tone, to: Tone, progress: f32) -> ColorF {
+        let a = Self::tone_color(from, self.palette, self.glass);
+        let b = Self::tone_color(to, self.palette, self.glass);
+        let t = progress.clamp(0.0, 1.0);
+        let mix = |x: f32, y: f32| x + (y - x) * t;
+        ColorF { r: mix(a.r, b.r), g: mix(a.g, b.g), b: mix(a.b, b.b), a: mix(a.a, b.a) }
+    }
+
     fn frame(bounds: widgets::Bounds, radius: f32) -> RoundedRect {
         RoundedRect { rect: Rect::from_xywh(bounds.x, bounds.y, bounds.width, bounds.height), radius_x: radius, radius_y: radius }
     }
@@ -91,9 +126,11 @@ impl widgets::Canvas for WidgetCanvas<'_, '_> {
         } else {
             None
         };
-        if let Some((from, to, progress)) = blend
-            && self.fill_rgb(bounds, radius, widgets::mix_tones(from, to, self.palette, progress)).is_ok()
-        {
+        if let Some((from, to, progress)) = blend {
+            self.fill_rgba(bounds, radius, {
+                let c = self.mix_tone(from, to, progress);
+                [c.r, c.g, c.b, c.a]
+            });
             return;
         }
         let opacity = match tone {
@@ -115,6 +152,33 @@ impl widgets::Canvas for WidgetCanvas<'_, '_> {
         if let Ok(brush) = self.pass.cached_solid_brush(Self::color(rgba)) {
             self.pass.fill_rounded_rect(&Self::frame(bounds, radius), brush.as_ref());
         }
+    }
+
+    fn translucent_fills(&self) -> bool { self.glass }
+
+    fn fill_between(
+        &mut self,
+        bounds: widgets::Bounds,
+        radius: f32,
+        from: widgets::Tone,
+        to: widgets::Tone,
+        progress: f32,
+    ) {
+        let c = self.mix_tone(from, to, progress);
+        self.fill_rgba(bounds, radius, [c.r, c.g, c.b, c.a]);
+    }
+
+    fn stroke_between(
+        &mut self,
+        bounds: widgets::Bounds,
+        radius: f32,
+        thickness: f32,
+        from: widgets::Tone,
+        to: widgets::Tone,
+        progress: f32,
+    ) {
+        let c = self.mix_tone(from, to, progress);
+        self.stroke_rgba(bounds, radius, thickness, [c.r, c.g, c.b, c.a]);
     }
 
     fn stroke(&mut self, bounds: widgets::Bounds, radius: f32, thickness: f32, tone: widgets::Tone) {
@@ -494,11 +558,20 @@ impl Painter {
                     WidgetCanvas::color(palette.page_border()),
                     WidgetCanvas::color(palette.specimen_fill()),
                 ];
+                let glass = native
+                    && matches!(
+                        s.material.base(),
+                        Backdrop::Acrylic | Backdrop::Mica | Backdrop::MicaAlt
+                    );
                 let colors = std::array::from_fn(|index| {
                     if index < WINDOW_BRUSH_COUNT {
                         window_colors[index]
                     } else {
-                        color(Tone::ALL[index - WINDOW_BRUSH_COUNT].rgb(&palette))
+                        WidgetCanvas::tone_color(
+                            Tone::ALL[index - WINDOW_BRUSH_COUNT],
+                            &palette,
+                            glass,
+                        )
                     }
                 });
                 let brushes = canvas_result(brushes.get(context, &t, colors))?;
@@ -531,7 +604,7 @@ impl Painter {
                 let widget_canvas = WidgetCanvas {
                     pass: &t, painter: self, brushes: widget_brushes, leading_text: None,
                     bold_leading: false, motion: ControlMotion::default(), palette: &palette,
-                    selection: 1.0, combo: false, scale,
+                    selection: 1.0, combo: false, scale, glass,
                 };
                 let selected = nav_selected;
                 let hovered = nav_hovered;
