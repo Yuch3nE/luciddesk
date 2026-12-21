@@ -435,6 +435,7 @@ where
     let mut scrollbar_timer = super::frame_clock::FrameTimer::<4>::default();
     let mut fold_timer = super::frame_clock::FrameTimer::<2>::default();
     let mut scrollbar_animated = super::scrollbar::animations_enabled();
+    let mut wheel_accum = 0.0_f32;
     let mut control_redraw = super::canvas::ControlRedraw::default();
     let mut next_frame = Redraw::Full;
     let mut fold: Option<super::animation::Fold> = None;
@@ -1527,12 +1528,16 @@ where
                         let max = m.horizontal_max(client(hwnd).right as f32 / scale(hwnd));
                         m.scroll_x = (m.horizontal_offset(client(hwnd).right as f32 / scale(hwnd)) + direction as f32 / 120.0 * 48.0).clamp(0.0, max);
                     } else {
-                    let max = grid(hwnd, &m).max_scroll(m.items.len());
-                    m.scroll = if delta < 0 {
-                        (m.scroll + if m.free_layout && !m.is_list() { 32 } else { 1 }).min(max)
-                    } else {
-                        m.scroll.saturating_sub(if m.free_layout && !m.is_list() { 32 } else { 1 })
-                    };
+                        wheel_accum += -delta as f32;
+                        let step = if m.free_layout && !m.is_list() { 32.0 } else { 1.0 };
+                        let ticks = (wheel_accum / 120.0).trunc();
+                        if ticks != 0.0 {
+                            wheel_accum -= ticks * 120.0;
+                            let max = grid(hwnd, &m).max_scroll(m.items.len());
+                            m.scroll = (m.scroll as f32 + ticks * step)
+                                .clamp(0.0, max as f32)
+                                .round() as usize;
+                        }
                     }
                     drop(m);
                     if let Some(selection) = &mut marquee {

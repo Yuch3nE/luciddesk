@@ -111,6 +111,28 @@ struct TitleLayout {
     prepared: Option<(canvas::ColorLayout, f32)>,
 }
 
+fn scroll_context(model: &GroupModel, width: u32, height: u32, scale: f32) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut hash = std::collections::hash_map::DefaultHasher::new();
+    (
+        width,
+        height,
+        scale.to_bits(),
+        model.active_tab,
+        model.folder.is_some(),
+        model.is_list(),
+        model.fixed_grid,
+        model.free_layout,
+        model.items.as_ptr() as usize,
+        model.items.len(),
+        model.items_revision,
+        model.icon_size.to_bits(),
+    )
+        .hash(&mut hash);
+    model.options.grid_scale.to_bits().hash(&mut hash);
+    hash.finish()
+}
+
 pub struct Renderer {
     frame_cache: std::cell::RefCell<canvas::FrameCache>,
     monitor: Option<super::monitor::Drawing>,
@@ -148,6 +170,7 @@ pub struct Renderer {
     tabs: Highlights<luciddesk_core::PanelId>,
     tab_slide: tabview::IndicatorSlide,
     tab_page: tabview::PageEnter,
+    scroll_motion: tabview::ScrollMotion,
     items: Highlights<luciddesk_core::ShellIdentity>,
 }
 
@@ -404,6 +427,7 @@ impl Renderer {
             tabs: Highlights::default(),
             tab_slide: tabview::IndicatorSlide::default(),
             tab_page: tabview::PageEnter::default(),
+            scroll_motion: tabview::ScrollMotion::default(),
             items: Highlights::default(),
             monitor: None,
             family: family.clone(),
@@ -469,8 +493,9 @@ impl Renderer {
         model: &GroupModel,
     ) -> Result<Vec<u8>> {
         self.prepare(width, height, scale)?;
-        let (grid, _) = self.sync_viewport(width, height, scale, model);
-        self.draw(width, height, scale, model, grid, false, false, usize::MAX, None)?;
+        let scroll = model.scroll as f32;
+        let (grid, _, _) = self.sync_viewport(width, height, scale, model, scroll);
+        self.draw(width, height, scale, model, grid, false, false, usize::MAX, None, 0.0, scroll, false)?;
         self.target.as_ref().unwrap().2.as_ref().unwrap().pixels()
     }
 
@@ -524,15 +549,54 @@ impl Renderer {
             self.viewport = None;
         }
         self.target = Some((width, height, None, target.clone()));
-        let (grid, unchanged) = self.sync_viewport(width, height, scale, model);
-        let dirty = dirty.filter(|r| unchanged && model.monitor.is_none() && !model.collapsed
+        let context = scroll_context(model, width, height, scale);
+        let animate_scroll = animate && !model.scrollbar.dragging;
+        let (scroll_visual, scroll_playing) = self.scroll_motion.sample(
+            model.scroll as f32,
+            std::time::Instant::now(),
+            animate_scroll,
+            context,
+        );
+        let (grid, unchanged, content_dy) =
+            self.sync_viewport(width, height, scale, model, scroll_visual);
+        let dirty = dirty.filter(|r| unchanged && !scroll_playing && content_dy.abs() < 0.01
+            && model.monitor.is_none() && !model.collapsed
             && self.marquee.is_none() && model.merge_preview.is_empty()
             && r.top >= (model.content_header() * scale).ceil() as i32);
-        let next = self.draw(width, height, scale, model, grid, animate, composition_clip, upload_budget, dirty)?;
+        let next = self.draw(
+            width, height, scale, model, grid, animate, composition_clip,
+            upload_budget, dirty, content_dy, scroll_visual, scroll_playing,
+        )?;
         Ok((next, dirty))
     }
 
-    fn sync_viewport(&mut self, width: u32, height: u32, scale: f32, model: &GroupModel) -> (super::layout::Grid, bool) {
+    fn content_shift(&self, grid: super::layout::Grid, model: &GroupModel, scroll_visual: f32) -> f32 {
+        let target = model.scroll as f32;
+        let step = if model.free_layout && !model.is_list() { 1.0 } else { grid.cell_height };
+        let mut dy = (target - scroll_visual) * step;
+        if model.is_list() && !model.items.is_empty() {
+            let count = model.items.len();
+            let max = grid.max_scroll(count);
+            let target_origin = grid.origin_at(model.scroll.min(max), count);
+            let vis = scroll_visual.clamp(0.0, max as f32);
+            let lo = (vis.floor() as usize).min(max);
+            let hi = (vis.ceil() as usize).min(max);
+            let frac = vis - lo as f32;
+            let visual_origin = grid.origin_at(lo, count)
+                + (grid.origin_at(hi, count) - grid.origin_at(lo, count)) * frac;
+            dy += visual_origin - target_origin;
+        }
+        dy
+    }
+
+    fn sync_viewport(
+        &mut self,
+        width: u32,
+        height: u32,
+        scale: f32,
+        model: &GroupModel,
+        scroll_visual: f32,
+    ) -> (super::layout::Grid, bool, f32) {
         let list = model.is_list();
         let key = ViewportKey {
             width,
@@ -553,36 +617,44 @@ impl Renderer {
             font: (super::fonts::revision(), assets::font_revision(), crate::i18n::default_font()),
         };
         if let Some((previous, grid)) = &self.viewport && *previous == key {
-            return (*grid, true);
+            let dy = self.content_shift(*grid, model, scroll_visual);
+            return (*grid, true, dy);
         }
         let width_dip = width as f32 / scale;
         let height_dip = height as f32 / scale;
         let grid = model.grid(width_dip, height_dip);
+        let content_dy = self.content_shift(grid, model, scroll_visual);
         self.viewport = Some((key, grid));
         self.visible_items.clear();
         self.live_images.clear();
         self.buffered_images.clear();
         if height_dip <= HEADER + 1.0 {
             self.images.clear();
-            return (grid, false);
+            return (grid, false, content_dy);
         }
         // Retain already-uploaded textures one cell beyond the viewport. Do not
         // pre-upload hidden icons; cap the spare cache even for overlapping items
         // in free layouts, while never evicting a currently visible texture.
         const MAX_BUFFERED_IMAGES: usize = 64;
         let visible_top = if list { grid.content_top } else { HEADER };
-        for index in model.visible_indices(grid, visible_top, height_dip) {
+        let ext_top = visible_top - content_dy.max(0.0);
+        let ext_bottom = height_dip - content_dy.min(0.0);
+        for index in model.visible_indices(grid, ext_top, ext_bottom) {
             let (x, y) = model.cell(grid, index);
-            if y + grid.cell_height > visible_top && y < height_dip
+            if y + grid.cell_height > ext_top && y < ext_bottom
                 && x + grid.cell_width > 6.0 && x < width_dip - 6.0
             {
                 self.visible_items.push((index, x, y));
             }
         }
-        for index in model.visible_indices(grid, HEADER - grid.cell_height, height_dip + grid.cell_height) {
+        let live_top = visible_top - content_dy;
+        let live_bottom = height_dip - content_dy;
+        let scan_top = live_top.min(visible_top) - grid.cell_height;
+        let scan_bottom = live_bottom.max(height_dip) + grid.cell_height;
+        for index in model.visible_indices(grid, scan_top, scan_bottom) {
             let (x, y) = model.cell(grid, index);
-            if y + grid.cell_height * 2.0 <= HEADER
-                || y >= height_dip + grid.cell_height
+            if y + grid.cell_height * 2.0 <= scan_top
+                || y >= scan_bottom
                 || x + grid.cell_width <= 6.0 - grid.cell_width
                 || x >= width_dip - 6.0 + grid.cell_width
             {
@@ -591,7 +663,7 @@ impl Renderer {
             let Some(image) = &model.items[index].image else { continue };
             let key = Arc::as_ptr(image) as usize;
             if x + grid.cell_width > 6.0 && x < width_dip - 6.0
-                && y + grid.cell_height > HEADER && y < height_dip
+                && y + grid.cell_height > live_top && y < live_bottom
             {
                 self.live_images.insert(key);
             } else if self.images.contains_key(&key) {
@@ -604,7 +676,7 @@ impl Renderer {
             if self.live_images.insert(key) { retained += 1; }
         }
         self.images.retain(|key, _| self.live_images.contains(key));
-        (grid, false)
+        (grid, false, content_dy)
     }
 
     fn layout_title(
@@ -670,6 +742,9 @@ impl Renderer {
         composition_clip: bool,
         mut upload_budget: usize,
         dirty: Option<RECT>,
+        content_dy: f32,
+        scroll_visual: f32,
+        scroll_playing: bool,
     ) -> Result<Redraw> {
         if model.monitor.is_some() && self.monitor.is_none() {
             self.monitor = Some(super::monitor::Drawing::new()?);
@@ -697,7 +772,7 @@ impl Renderer {
 
         let now = std::time::Instant::now();
         let (tab_enter, tab_playing) = self.tab_page.sample(now, animate, model.active_tab, &model.tabs);
-        let mut playing = tab_playing;
+        let mut playing = tab_playing || scroll_playing;
         let mut next = Redraw::Idle;
         let clip = dirty.map(|r| Rect {
             left: r.left as f32 / scale, top: r.top as f32 / scale,
@@ -1447,6 +1522,7 @@ let tab_style = super::interface_flags::tab_style();
                         ));
                     }
                     for &(index, x, y) in &self.visible_items {
+                        let y = y + content_dy;
                         let item = &model.items[index];
                         // Advance every track, even outside the clip, so a fast
                         // pointer cannot leave a stale highlight in another row.
@@ -1524,7 +1600,7 @@ let tab_style = super::interface_flags::tab_style();
                             let right_trim = if list && list_scrollbar { 4.0 } else { 0.0 };
                             let rect = Rect::from_xywh(
                                 bounds.x,
-                                bounds.y + inset_y,
+                                bounds.y + content_dy + inset_y,
                                 (bounds.width - right_trim).max(1.0),
                                 (bounds.height - inset_y * 2.0).max(1.0),
                             );
@@ -1778,7 +1854,7 @@ let tab_style = super::interface_flags::tab_style();
                     }
                     target.pop_clip();
                     for bar in [
-                        super::scrollbar::Bar::for_grid(model, grid, w, h),
+                        super::scrollbar::Bar::for_grid_at(model, grid, w, h, scroll_visual),
                         super::scrollbar::Bar::horizontal(model, w, h),
                     ]
                     .into_iter()

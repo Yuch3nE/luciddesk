@@ -229,7 +229,9 @@ pub(super) fn show_at(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: u
     let mut cached_scene = None;
     let mut scene_key = None;
     let mut scroll_offset = 0.0f32;
-    let mut scroll_drag = None;
+    let mut scroll_target = 0.0f32;
+    let mut scroll_motion = ToggleMotion::settled(0.0, std::time::Instant::now());
+        let mut scroll_drag = None;
     let mut scroll_page = page;
     let mut desktop_connected = false;
     let mut diagnostics_copied = false;
@@ -390,6 +392,8 @@ pub(super) fn show_at(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: u
                     all_fonts.clear();
                     font_choices = filter_fonts(&all_fonts, &native_editor::text(font_editor.hwnd));
                     scroll_offset = 0.0;
+                    scroll_target = 0.0;
+                    scroll_motion = ToggleMotion::settled(0.0, std::time::Instant::now());
                     focus = None;
                     return Some(result);
                 }
@@ -419,7 +423,9 @@ pub(super) fn show_at(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: u
                 && (wp >> 16) as u32 == EN_CHANGE {
                 let query = native_editor::text(font_editor.hwnd);
                 font_choices = filter_fonts(&all_fonts, &query);
-                 scroll_offset = 0.0; scene_key = None;
+                 scroll_offset = 0.0; scroll_target = 0.0;
+                scroll_motion = ToggleMotion::settled(0.0, std::time::Instant::now());
+                scene_key = None;
                 common::invalidate(hwnd);
                 return Some(0);
             }
@@ -503,6 +509,8 @@ pub(super) fn show_at(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: u
                     sync_backup_page(&state, page_before, page, &mut reload_succeeded);
                     scene_key = None;
                     scroll_offset = 0.0;
+                    scroll_target = 0.0;
+                    scroll_motion = ToggleMotion::settled(0.0, std::time::Instant::now());
                     focus = None;
                     if msg != SELECT_PLUGIN { hover = None; }
                     if matches!(msg, SELECT_PANEL | SELECT_PLUGIN) {
@@ -693,6 +701,8 @@ pub(super) fn show_at(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: u
                         page = 15;
                         plugin_document = None;
                         scroll_offset = 0.0;
+                        scroll_target = 0.0;
+                        scroll_motion = ToggleMotion::settled(0.0, std::time::Instant::now());
                     }
                 } else {
                     plugin_document = None;
@@ -737,10 +747,25 @@ pub(super) fn show_at(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: u
             );
             if scroll_page != page {
                 scroll_offset = 0.0;
+                scroll_target = 0.0;
+                scroll_motion = ToggleMotion::settled(0.0, std::time::Instant::now());
                 scroll_page = page;
                 reveal_navigation = true;
             }
             if msg == WM_SIZE { reveal_navigation = true; }
+            let scroll_animate = !cfg!(test) && scrollbar::animations_enabled();
+            let value = scroll_motion.retarget_with_duration(
+                scroll_target,
+                std::time::Instant::now(),
+                scroll_animate,
+                std::time::Duration::from_millis(240),
+            );
+            let scroll_playing = (value - scroll_target).abs() > 0.01;
+            let visual_scroll = if scroll_playing { value } else { scroll_target };
+            if (visual_scroll - scroll_offset).abs() > 0.001 {
+                scroll_offset = visual_scroll;
+                scene_key = None;
+            }
             let scene_changed = snapshot_changed || scene_key.as_ref() != Some(&key);
             if scene_changed {
                 if let Some(tip) = &mut icon_tip {
@@ -796,6 +821,8 @@ pub(super) fn show_at(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: u
                 }
                 let mut full = with_titlebar(body, w, maximized);
                 full.scroll_to(w, h, &mut scroll_offset);
+                if scroll_target > full.scroll_max { scroll_target = full.scroll_max; }
+                if !scroll_playing && (scroll_offset - scroll_target).abs() < 0.01 { scroll_offset = scroll_target; }
                 if std::mem::take(&mut reveal_navigation) { full.reveal_navigation(&mut navigation_offset); }
                 full.scroll_navigation(&mut navigation_offset);
                 if page == GENERAL_PAGE && let Some(old) = &cached_scene {
@@ -855,7 +882,11 @@ pub(super) fn show_at(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: u
                         common::invalidate(hwnd);
                         return Some(0);
                     }
-                    scroll_offset = (scroll_offset - delta * 64.0).clamp(0.0, scene.scroll_max);
+                    scroll_target = (scroll_target - delta * 64.0).clamp(0.0, scene.scroll_max);
+                    if !scroll_animate || !scrollbar::animations_enabled() {
+                        scroll_offset = scroll_target;
+                        scroll_motion = ToggleMotion::settled(scroll_target, std::time::Instant::now());
+                    }
                     scene_key = None; hover = None; pressed = None;
                     common::invalidate(hwnd);
                     return Some(0);
@@ -864,7 +895,7 @@ pub(super) fn show_at(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: u
                     let now = std::time::Instant::now();
                     let enabled = scrollbar::animations_enabled();
                     toggle_positions.clear();
-                    let mut animating = false;
+                    let mut animating = scroll_playing;
                     for (i, control) in scene.controls.iter().enumerate().filter(|(_, c)| c.is_toggle())
                     {
                         let to = if control.selected { 1.0 } else { 0.0 };
@@ -975,7 +1006,9 @@ pub(super) fn show_at(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: u
                     if msg == WM_LBUTTONDOWN && !font_editor.hwnd.is_null() && font_search_hit(scene, x, y) {
                         if scene.controls.iter().any(|c| matches!(c.action, Action::FontSearch) && c.selected && x >= c.bounds.right - 40.0) {
                             unsafe { SetWindowTextW(font_editor.hwnd, windows_sys::w!("")); SetFocus(font_editor.hwnd); }
-                            font_choices = all_fonts.clone(); scroll_offset = 0.0; scene_key = None;
+                            font_choices = all_fonts.clone(); scroll_offset = 0.0; scroll_target = 0.0;
+                            scroll_motion = ToggleMotion::settled(0.0, std::time::Instant::now());
+                            scene_key = None;
                             common::invalidate(hwnd);
                             return Some(0);
                         }
@@ -1002,7 +1035,11 @@ pub(super) fn show_at(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: u
                             }
                             if let Some((_, grab)) = scroll_drag.filter(|(kind, _)| *kind == navigation) {
                                 let offset = scrollbar.drag_to(y, grab);
-                                if navigation { navigation_offset = offset; } else { scroll_offset = offset; }
+                                if navigation { navigation_offset = offset; } else {
+                                    scroll_offset = offset;
+                                    scroll_target = offset;
+                                    scroll_motion = ToggleMotion::settled(offset, std::time::Instant::now());
+                                }
                                 if msg == WM_LBUTTONUP { scroll_drag = None; unsafe { ReleaseCapture(); } }
                                 scene_key = None; hover = None; pressed = None;
                                 common::invalidate(hwnd);
@@ -1172,7 +1209,12 @@ pub(super) fn show_at(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: u
                     }
                     if scene.viewport.is_some() && (wp == VK_NEXT as usize || wp == VK_PRIOR as usize) {
                         let step = scene.viewport.unwrap().bottom - scene.viewport.unwrap().top - 16.0;
-                        scroll_offset = (scroll_offset + if wp == VK_NEXT as usize { step } else { -step }).clamp(0.0, scene.scroll_max);
+                        let next = (scroll_target + if wp == VK_NEXT as usize { step } else { -step }).clamp(0.0, scene.scroll_max);
+                        scroll_target = next;
+                        if !scroll_animate || !scrollbar::animations_enabled() {
+                            scroll_offset = next;
+                            scroll_motion = ToggleMotion::settled(next, std::time::Instant::now());
+                        }
                         scene_key = None;
                         common::invalidate(hwnd);
                     } else if !open_combo && (wp == VK_TAB as usize || wp == VK_DOWN as usize || wp == VK_UP as usize) {
@@ -1207,7 +1249,15 @@ pub(super) fn show_at(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: u
                             if !matches!(c.kind, ControlKind::Caption) && c.bounds.left >= Tokens::content_x() && (!scene.fixed_list() || Scene::list_row(c)) {
                                 let delta = if c.bounds.top < viewport.top + 8.0 { c.bounds.top - viewport.top - 8.0 }
                                     else if c.bounds.bottom > viewport.bottom - 8.0 { c.bounds.bottom - viewport.bottom + 8.0 } else { 0.0 };
-                                if delta != 0.0 { scroll_offset = (scroll_offset + delta).clamp(0.0, scene.scroll_max); scene_key = None; }
+                                if delta != 0.0 {
+                                    let next = (scroll_target + delta).clamp(0.0, scene.scroll_max);
+                                    scroll_target = next;
+                                    if !scroll_animate || !scrollbar::animations_enabled() {
+                                        scroll_offset = next;
+                                        scroll_motion = ToggleMotion::settled(next, std::time::Instant::now());
+                                    }
+                                    scene_key = None;
+                                }
                             }
                         }
                     } else if open_combo || wp == VK_SPACE as usize || wp == VK_RETURN as usize {
@@ -1301,6 +1351,7 @@ pub(super) fn show_at(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: u
                 .filter(|_| available)
             {
                 plugin_dirty |= matches!(action, Action::Page(_) | Action::PluginPage(_) | Action::PluginAction(..) | Action::PluginEnabled(..));
+                let scroll_before_action = scroll_offset;
                 if actions::execute(actions::Context {
                     action_sender: &action_sender,
                     program_wake: &program_probes.wake,
@@ -1329,6 +1380,10 @@ pub(super) fn show_at(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: u
                     font_load_failed: &mut font_load_failed,
                     toggle_motion: &mut toggle_motion,
                 }, action, bounds) { scene_key = None; }
+                if (scroll_offset - scroll_before_action).abs() > 0.001 {
+                    scroll_target = scroll_offset;
+                    scroll_motion = ToggleMotion::settled(scroll_offset, std::time::Instant::now());
+                }
             }
             if page != page_before {
                 program_probes.sync(hwnd, page, msg, wp);

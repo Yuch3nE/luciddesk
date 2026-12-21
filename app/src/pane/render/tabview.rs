@@ -10,6 +10,8 @@ const INDICATOR_HEIGHT: f32 = 2.0;
 const INDICATOR_INSET: f32 = 6.0;
 const SLIDE: Duration = Duration::from_millis(333);
 
+const SCROLL_DURATION: Duration = Duration::from_millis(240);
+
 fn rgb(hex: u32) -> ColorF {
     ColorF::new(
         ((hex >> 16) & 0xff) as f32 / 255.0,
@@ -217,9 +219,68 @@ impl PageEnter {
     }
 }
 
+#[derive(Default)]
+pub(super) struct ScrollMotion {
+    from: f32,
+    target: f32,
+    started: Option<Instant>,
+    context: Option<u64>,
+}
+
+impl ScrollMotion {
+    pub fn sample(&mut self, target: f32, now: Instant, animate: bool, context: u64) -> (f32, bool) {
+        if !animate || self.context != Some(context) {
+            self.context = Some(context);
+            self.from = target;
+            self.target = target;
+            self.started = None;
+            return (target, false);
+        }
+        if (target - self.target).abs() > 0.0001 {
+            let current = self.position(now);
+            self.from = current;
+            self.target = target;
+            self.started = Some(now);
+            return (current, true);
+        }
+        let Some(started) = self.started else { return (target, false); };
+        let elapsed = now.saturating_duration_since(started);
+        if elapsed >= SCROLL_DURATION {
+            self.from = target;
+            self.started = None;
+            return (target, false);
+        }
+        let t = elapsed.as_secs_f32() / SCROLL_DURATION.as_secs_f32();
+        (self.from + (self.target - self.from) * decelerate_max(t), true)
+    }
+
+    fn position(&self, now: Instant) -> f32 {
+        let Some(started) = self.started else { return self.target; };
+        let elapsed = now.saturating_duration_since(started);
+        if elapsed >= SCROLL_DURATION { return self.target; }
+        let t = elapsed.as_secs_f32() / SCROLL_DURATION.as_secs_f32();
+        self.from + (self.target - self.from) * decelerate_max(t)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn scroll_motion_slides_to_target_and_resets_across_contexts() {
+        let start = Instant::now();
+        let mut motion = ScrollMotion::default();
+        assert_eq!(motion.sample(0.0, start, true, 1), (0.0, false));
+        let at = |ms| start + Duration::from_millis(ms);
+        assert_eq!(motion.sample(2.0, at(10), true, 1), (0.0, true));
+        let mid = motion.sample(2.0, at(130), true, 1);
+        assert!(mid.1 && mid.0 > 0.0 && mid.0 < 2.0);
+        assert_eq!(motion.sample(2.0, at(260), true, 1), (2.0, false));
+        let (snapped, playing) = motion.sample(5.0, at(270), true, 2);
+        assert_eq!((snapped, playing), (5.0, false));
+        assert_eq!(motion.sample(5.0, at(280), false, 2), (5.0, false));
+    }
 
     #[test]
     fn indicator_curve_is_decelerating_and_reaches_both_ends() {
