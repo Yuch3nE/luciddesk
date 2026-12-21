@@ -6,6 +6,7 @@ members = [
     "plugins/system-monitor",
     "cli",
     "crates/luciddesk-api",
+    "crates/luciddesk-skill",
     "crates/luciddesk-diagnostics",
     "crates/luciddesk-core",
     "crates/luciddesk-shell",
@@ -29,6 +30,7 @@ rust-version = "1.100"
 license = "MIT"
 
 [workspace.dependencies]
+luciddesk-skill = { path = "crates/luciddesk-skill" }
 luciddesk-diagnostics = { path = "crates/luciddesk-diagnostics" }
 luciddesk-menu = { path = "crates/luciddesk-menu" }
 luciddesk-core = { path = "crates/luciddesk-core" }

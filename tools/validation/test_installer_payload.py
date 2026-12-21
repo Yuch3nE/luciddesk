@@ -1,6 +1,9 @@
 """Guard the EXE installer's minimal payload without installing on the CI host."""
 from pathlib import Path
 import re
+import runpy
+import subprocess
+import sys
 import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -44,6 +47,19 @@ def validate(script):
 
 
 class InstallerPayloadTests(unittest.TestCase):
+    def test_generated_skill_inventory_is_current(self):
+        subprocess.run([sys.executable, str(ROOT / 'tools/packaging/skill-manifest.py')], check=True)
+
+    def test_skill_rejects_broken_anchors_and_unreachable_guides(self):
+        check_links = runpy.run_path(str(ROOT / 'tools/packaging/skill-manifest.py'))['check_links']
+        docs = {'SKILL.md': '[Search](references/workflows.md#search-and-page)',
+                'references/workflows.md': '## Search and page'}
+        check_links(docs)
+        with self.assertRaisesRegex(SystemExit, 'Broken reference'):
+            check_links({**docs, 'references/workflows.md': '## Renamed'})
+        with self.assertRaisesRegex(SystemExit, 'Missing entrypoint links'):
+            check_links({**docs, 'references/orphan.md': '## Unlinked'})
+
     def setUp(self):
         self.script = (ROOT / 'installer/LucidDesk.iss').read_text(encoding='utf-8-sig')
 

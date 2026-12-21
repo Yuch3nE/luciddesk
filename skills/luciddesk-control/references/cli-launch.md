@@ -2,7 +2,9 @@
 
 - **MSIX:** Use the Windows execution alias registered by the intended package. The standard name is `luciddesk-cli.exe`. Test or parallel installations can choose a different alias. If the name is missing from PATH, check the user's `%LOCALAPPDATA%\Microsoft\WindowsApps` alias directory or read the intended package's registered manifest to confirm the exact alias. Versioned paths under `Program Files\WindowsApps` can be readable but deny direct process creation.
 - **Regular or portable installation:** Run the `luciddesk-cli.exe` beside the intended GUI executable. Prefer its absolute path when several versions are installed.
-- **After resolving the CLI:** Use `--version`, `help --json`, `schema --json`, or `skill show --json` offline (these work even when CLI control is disabled or the app is closed). The CLI never starts LucidDesk automatically; online commands require the matching GUI running in the intended Windows session. If the task authorizes starting an installed MSIX app, launch it via its Start menu entry or registered application ID, then verify `status --json`.
+- **After resolving the CLI:** Use `--version`, `help --json`, `schema --json`, or `skill show --json` offline (these work even when CLI control is disabled or the app is closed). For an [offline install or upgrade](installation.md), use `help skill install --json` to check support first. The CLI never starts LucidDesk automatically; online commands require the matching GUI running in the intended Windows session. If the task authorizes starting an installed MSIX app, launch it via its Start menu entry or registered application ID, then verify `status --json`.
+
+For a missing reference, list available paths via `help skill show --json`. Read the matching release's `data.content` with `skill show --file references/workflows.md --json`, substituting the required path.
 
 ## Run without opening a console window
 

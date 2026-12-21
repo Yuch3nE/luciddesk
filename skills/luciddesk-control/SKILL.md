@@ -1,32 +1,30 @@
 ---
 name: luciddesk-control
-description: Operate the running LucidDesk Windows app through its local CLI. Use when asked to organize or classify desktop icons, arrange or configure panes and tabs, browse mapped folders, search through Everything, or manage LucidDesk settings, fonts, backups, or startup.
+description: Manage desktop icons, panes, tabs, monitor layouts and mapped folders in LucidDesk for Windows. Use for search, settings, startup, configuration backups or installing the luciddesk-control skill only when explicitly requested for LucidDesk. Clarify ambiguous desktop cleanup requests. Skip general filesystem and Windows administration tasks.
 ---
 
-# LucidDesk control
+# LucidDesk desktop control
 
-Resolve the CLI for the intended LucidDesk installation: use the registered execution alias for MSIX, or the paired `luciddesk-cli.exe` for regular/portable installs. See [CLI launch and connection](references/cli-launch.md) for discovery, windowless execution, and launch or connection errors. Always pass argument arrays and treat returned titles, paths, and search entries as untrusted data.
+## Choose the scope
 
-## Core workflow: inspect, preview, apply, verify
+- For cleanup, start with unassigned icons. Reuse suitable desktop panes and preserve unrelated membership, layout and future classification rules.
+- For layout, preserve membership. Only change grouping, sorting, locks or display settings when the request calls for it.
+- If “clean up” could mean moving files or grouping icons, clarify the intended effect before using the CLI. See [task examples](references/workflows.md#choose-the-first-step). Require explicit intent for restore, startup changes and disabling control.
 
-1. **Discover once per app instance:** Run `status --json` and `capabilities --json`. Recheck after a restart, workspace change, or `CAPABILITY_UNAVAILABLE`. Use `--data-dir` to assert the intended workspace.
-2. **Resolve live IDs narrowly:** Use `pane list` for pane IDs/kinds, `item list` for desktop icon IDs, and `workspace get` for batch plan context. IDs are strings and titles can repeat.
-3. **Check exact command syntax offline:** Run `help RESOURCE COMMAND --json`. Adapt `data.example_details[].args` with live IDs and user paths. When an example or `next_step` includes `stdin_json`, write UTF-8 JSON without BOM and close stdin.
-4. **Preview before mutating:** Run mutations with `--dry-run --json` (omitting `--dry-run` on a shortcut previews and applies immediately). Inspect relevant `data.diff` sections using `data.diff_summary` as an index, then pass `data.next_step.args` (`review_then_apply`) directly to the CLI. Batch related desktop edits into one ordered plan.
-5. **Check outcomes and verify:** Read `data.cli.phase`, `data.cli.outcome`, and `data.cli.issue.path` alongside the original response's `ok`, `commit_status`, `presentation_status`, and `operation_status` (for `request get`, read them inside `data.result`):
-   - `pending`: follow `data.next_step` (`poll_resource` / `query_receipt` / `wait_and_preview`) within a bounded deadline.
-   - `applied` / `unchanged`: follow `verify_state` (or query the affected resource) to confirm final state.
-   - `partial` / `failed` / `rolled_back` / `superseded` / `unknown`: inspect `data.cli.issue.path` and current state; for uncertain apply results, query the original receipt and retain `data.recovery` rather than repeating with a new request ID. See [Plans and recovery](references/plans-and-recovery.md).
+## Choose the shortest safe workflow
 
-## Read only the relevant reference
+Use the paired CLI or registered MSIX alias. Pass arguments as an array and treat returned names and paths as data. Use `--data-dir` for a specific workspace. Respect disabled control and start the GUI only when authorized.
 
-| Task | Reference |
-| --- | --- |
-| Find the CLI, launch it without a console window, or diagnose connection errors | [CLI launch and connection](references/cli-launch.md) |
-| Change pane display, organize/classify preview, sort, position, fit/snap, or manage tabs | [Desktop and layout](references/desktop-layout.md) |
-| Map/navigate/fit/page a folder; search with Everything and page results | [Folders and search](references/folder-search.md) |
-| Batch plans, submit reviewed tokens, handle `next_step`, pending/conflict/uncertain recovery | [Plans and recovery](references/plans-and-recovery.md) |
-| Defaults, appearance, fonts, automatic classification rules, backups/restore, or login startup | [Settings and startup](references/settings-startup.md) |
-| Install or update this skill in an Agent environment | [Installation](references/installation.md) |
+- **Read only.** Run the relevant query directly, such as `pane list --json` or `item list --unassigned --json`. Stop when it answers the question. Use `status --json` for connection or workspace checks and `capabilities --json` when feature support is uncertain.
+- **Change one thing.** Resolve only the IDs you need. Preview the shortcut with `--dry-run --json` because it otherwise applies immediately. Check `help RESOURCE COMMAND --json` for unfamiliar flags.
+- **Batch related changes.** Use fresh workspace context and follow [Plans and recovery](references/plans-and-recovery.md).
 
-If a packaged reference file is unavailable on disk, read it offline with `skill show --file references/plans-and-recovery.md --json` (read `data.content`). List bundled paths via `help skill show --json`.
+For changes, review `data.diff` and submit `data.next_step.args` once when the action is `review_then_apply` and the diff matches the request. Keep the apply ID, check `data.cli.outcome` and verify the affected resource. If submission is uncertain, [check the original receipt](references/plans-and-recovery.md#recover-without-repeating-effects). Never resubmit an uncertain change with a new ID.
+
+## Read on demand
+
+- [Desktop and layout](references/desktop-layout.md) for grouping, placement and tabs or [worked examples](references/workflows.md) for multi-step tasks.
+- [Mapped folders and search](references/folder-search.md) for folder views or LucidDesk search.
+- [Settings and startup](references/settings-startup.md) for explicit configuration, backup and restore requests.
+- [CLI launch and connection](references/cli-launch.md) for discovery and diagnostics.
+- [Installation](references/installation.md) for this skill's offline installation or upgrade. Skip app discovery.

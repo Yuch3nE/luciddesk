@@ -1,30 +1,53 @@
 //! CLI-only continuation hints. Original server results and exit codes remain authoritative.
-use luciddesk_api::{Operation, Request, Response};
+use luciddesk_api::{Operation, Recovery, Request, Response, ResultView};
 use serde_json::{Value, json};
 use std::time::Duration;
 
 pub(super) fn invalid_input(message: impl Into<String>) -> Response {
     let mut response = Response::failure("", "INVALID_REQUEST", message);
-    let summary = crate::feedback::summarize("input", "", None, Some(("INVALID_REQUEST", "/error")), "");
+    let summary = json!({"phase":"input","outcome":"failed","result_path":"",
+        "issue":{"code":"INVALID_REQUEST","path":"/error"}});
     response.data = Some(json!({"cli":summary,"next_step":{
         "action":"read_help", "args":["help","--json"], "automatic_retry":false
     }}));
     response
 }
 
-fn args(request: &Request, timeout: Duration, words: &[&str]) -> Value {
-    let mut args: Vec<String> = words.iter().map(|word| (*word).into()).collect();
-    args.extend([
-        "--json".into(),
+fn connection_flags(request: &Request, timeout: Duration) -> [String; 4] {
+    [
         "--protocol-version".into(),
         request.protocol_version.to_string(),
         "--timeout-ms".into(),
         timeout.as_millis().to_string(),
-    ]);
+    ]
+}
+
+fn command_args(request: &Request, words: &[&str], flags: impl IntoIterator<Item = String>) -> Value {
+    let mut args: Vec<String> = words.iter().map(|word| (*word).into()).collect();
+    args.extend(flags);
     if let Some(directory) = &request.data_dir {
         args.extend(["--data-dir".into(), directory.clone()]);
     }
     json!(args)
+}
+
+fn args(request: &Request, timeout: Duration, words: &[&str]) -> Value {
+    let flags = std::iter::once("--json".into()).chain(connection_flags(request, timeout));
+    command_args(request, words, flags)
+}
+
+// Keep the historical argument order for recovery, including on timeout.
+fn apply_recovery(request: &Request, timeout: Duration, token: &str) -> Value {
+    let replay = |words: &[&str]| {
+        let flags = connection_flags(request, timeout).into_iter().chain(["--json".into()]);
+        command_args(request, words, flags)
+    };
+    json!({
+        "command":"plan.apply", "plan_token":token, "request_id":request.request_id,
+        "protocol_version":request.protocol_version, "data_dir":request.data_dir,
+        "retry_args":replay(&["plan","apply","--token",token,"--request-id",&request.request_id]),
+        "query_args":replay(&["request","get","--id",&request.request_id])
+    })
 }
 
 fn read_args(request: &Request, timeout: Duration) -> Value {
@@ -46,8 +69,8 @@ fn resource_query(operation: &Operation) -> Option<Vec<&str>> {
     Some(match operation {
         SettingsUpdate { .. } => vec!["settings", "get"],
         StartupSet { .. } => vec!["startup", "get"],
-        BackupCreate { .. } | BackupExport { .. } | BackupRestore { .. } => vec!["backup", "list"],
-        FolderNavigate { pane_id, .. } | FolderRefresh { pane_id } | FolderBack { pane_id } | FolderHome { pane_id } => {
+        BackupCreate { .. } | BackupExport { .. } => vec!["backup", "list"],
+        FolderUpdate { pane_id, .. } | FolderNavigate { pane_id, .. } | FolderRefresh { pane_id } | FolderBack { pane_id } | FolderHome { pane_id } => {
             vec!["folder", "get", "--id", pane_id, "--limit", "1"]
         }
         SearchQuery { pane_id, .. } | SearchRefresh { pane_id } | SearchMore { pane_id } => {
@@ -61,7 +84,6 @@ fn resource_query(operation: &Operation) -> Option<Vec<&str>> {
         Arrange { .. } | TabMerge { .. } | TabSelect { .. } | TabReorder { .. } | TabDetach { .. } => {
             vec!["workspace", "get"]
         }
-        FolderUpdate { pane_id, .. } => vec!["folder", "get", "--id", pane_id, "--limit", "1"],
         Remove { .. } => vec!["pane", "list"],
         _ => return None,
     })
@@ -75,7 +97,6 @@ fn verification_query<'a>(data: Option<&'a Value>, operation: Option<&'a Operati
     match data["scope"].as_str() {
         Some("settings") => Some(vec!["settings", "get"]),
         Some("system") => Some(vec!["startup", "get"]),
-        Some("backup") => Some(vec!["backup", "list"]),
         Some("runtime") => {
             let result = data.get("runtime_result")?;
             let id = result["pane_id"].as_str()?;
@@ -86,7 +107,11 @@ fn verification_query<'a>(data: Option<&'a Value>, operation: Option<&'a Operati
             }
         }
         Some("workspace") => {
+            // A single ref can belong to a create + assign + layout batch.
+            // Older servers omit the count, so verify the entire workspace.
             let created_pane = data["refs"].as_object()
+                .filter(|_| data["operation_count"] == 1 || matches!(operation,
+                    Some(Operation::Create { .. } | Operation::FolderCreate { .. })))
                 .filter(|refs| refs.len() == 1)
                 .and_then(|refs| refs.values().next())
                 .and_then(Value::as_str);
@@ -99,7 +124,162 @@ fn verification_query<'a>(data: Option<&'a Value>, operation: Option<&'a Operati
     }
 }
 
-pub(super) fn attach(response: &mut Response, request: &Request, timeout: Duration, shortcut: Option<&Operation>) {
+fn verification_step(
+    request: &Request, timeout: Duration, data: Option<&Value>, operation: Option<&Operation>,
+    action: &str, note: &str,
+) -> Value {
+    let mut step = json!({"action":action,"automatic_retry":false,"note":note});
+    // Only offer a backup listing for a known create/export. An unmarked
+    // receipt may be a restore, which requires checking the live state.
+    let backup = data.filter(|d| d["scope"] == "backup");
+    if matches!(operation, Some(Operation::BackupRestore { .. }))
+        || backup.is_some_and(|d| d["rollback_path"].is_string() || d["rollback_error"].is_string())
+    {
+        step["note"] = json!("Verify workspace and settings against the original result. Keep any rollback_path. If access stops, verify in the app. Never replay a restore automatically.");
+        return step;
+    }
+    if backup.is_some_and(|d| d["path"].is_string()) {
+        step["note"] = json!("Verify the output file at the path in the original result.");
+        return step;
+    }
+    let settings = data.filter(|d| d["scope"] == "settings");
+    let enabled = settings.and_then(|d| d["cli_enabled"].as_bool());
+    // Legacy apps omit the marker. Only infer the switch from a confirmed save.
+    let disabled = enabled == Some(false) || (enabled.is_none()
+        && settings.is_some_and(|d| d["commit_status"] == "committed")
+        && matches!(operation, Some(Operation::SettingsUpdate { values })
+            if matches!(values.get("cli.enabled"), Some(luciddesk_api::SettingValue::Boolean(false)))));
+    if disabled {
+        step["note"] = json!("Check the apply result and Settings > General > Automation in the app. Disabling CLI control also blocks online verification and receipt lookup.");
+    } else if let Some(words) = verification_query(data, operation) {
+        step["args"] = args(request, timeout, &words);
+        if settings.is_some() && enabled.is_none() && operation.is_none() {
+            step["note"] = json!("If the reviewed plan disabled CLI control, verify in Settings > General > Automation instead of running the query. Otherwise check the saved values and runtime.");
+        }
+    }
+    step
+}
+
+fn wait_for_idle(
+    request: &Request, timeout: Duration, data: Option<&Value>, apply_id: Option<&str>,
+) -> Value {
+    let busy = data.and_then(|d| d.get("busy"));
+    let (words, field): (&[&str], _) = match busy.and_then(|b| b["reason"].as_str()) {
+        Some("workspace_save_pending") => (&["status"], "workspace_save_pending"),
+        Some("backup_task_running") => (&["backup", "list"], "busy"),
+        _ => return json!({"action":"inspect_error","automatic_retry":false}),
+    };
+    let delay = busy.and_then(|b| b["retry_after_ms"].as_u64()).filter(|ms| *ms > 0).unwrap_or(250);
+    let mut step = json!({"action":"wait_for_idle","automatic_retry":false,
+        "args":args(request, timeout, words),"retry_after_ms":delay,
+        "until":{"path":format!("data.{field}"),"equals":false},
+        "note":"No operation submitted. Poll args until data field is false within a deadline, then fetch fresh context and preview again; never apply an old token."});
+    if let Some(plan) = &request.plan {
+        step["operations"] = json!(plan.operations);
+    }
+    if let Some(id) = apply_id {
+        step["apply_request_id"] = json!(id);
+    }
+    step
+}
+
+fn recovery_step(
+    request: &Request, timeout: Duration, result: &ResultView<'_>,
+    operation: Option<&Operation>, recovery: Recovery, apply_id: Option<&str>,
+) -> Value {
+    let data = result.data;
+    let error = match result.status {
+        luciddesk_api::ResultStatus::Error(code, _) => Some(code),
+        _ => None,
+    };
+    let preview_args = || {
+        let mut words = vec!["plan", "preview", "--input", "-", "--request-id", &request.request_id];
+        if let Some(id) = apply_id {
+            words.extend(["--apply-request-id", id]);
+        }
+        args(request, timeout, &words)
+    };
+    match recovery {
+        Recovery::WaitForIdle => wait_for_idle(request, timeout, data, apply_id),
+        Recovery::WaitAndPreview => json!({"action":"wait_and_preview", "automatic_retry":false,
+            "args":preview_args(), "retry_after_ms":250,
+            "stdin_json":data.and_then(|d|d.pointer("/pending_preview/plan")),
+            "note":"Preview only (nothing saved). Re-send stdin_json to args with the same preview request ID within a deadline."}),
+        Recovery::QueryReceipt => {
+            let mut step = json!({"action":"query_receipt","automatic_retry":false,
+                "args":args(request, timeout, &["request", "get", "--id", result.receipt_id])});
+            if error == Some("REQUEST_ID_REUSED") {
+                step["note"] = json!("Request ID belongs to a different apply request. Inspect the original receipt and target state before planning again.");
+            } else {
+                step["retry_after_ms"] = json!(250);
+                if data.is_some_and(|d| d["scope"] == "backup" && d["restored_cli_enabled"] == false) {
+                    step["note"] = json!("This restore can disable CLI control. If receipt access stops, verify the restore in the app without resubmitting.");
+                }
+            }
+            step
+        }
+        Recovery::RetryPreview => {
+            json!({"action":"retry_preview", "args":preview_args(), "stdin_json":request.plan,
+                "automatic_retry":false,"retry_after_ms":250})
+        }
+        Recovery::RetryRead => json!({
+            "action":"retry_read", "args":read_args(request, timeout), "automatic_retry":false,"retry_after_ms":250
+        }),
+        Recovery::StartListing | Recovery::RestartListing => {
+            let id = request.id.as_deref().unwrap();
+            let kind = if request.command == "search.get" { "search" } else { "folder" };
+            let page = request.folder_page.as_ref().or(request.search_page.as_ref());
+            let limit = page.and_then(|page| page.limit).unwrap_or(100).to_string();
+            let action = if recovery == Recovery::RestartListing { "restart" } else { "start" };
+            json!({"action":format!("{action}_{kind}_listing"), "automatic_retry":false,
+                "args":args(request, timeout, &[kind, "get", "--id", id, "--limit", &limit])})
+        }
+        Recovery::RefreshAndPreview => {
+            json!({"action":"refresh_and_preview", "args":args(request, timeout, &["status"]), "automatic_retry":false,
+                "note":"Fetch fresh context and target state, then build and preview a new plan."})
+        }
+        Recovery::InspectState => match error {
+            Some("PLAN_EXPIRED") => json!({"action":"inspect_state","automatic_retry":false,
+                "note":"The token expired or the app restarted. A previous submission may have succeeded. Check the original receipt and actual effects before planning another change."}),
+            Some("RESULT_TOO_LARGE") => json!({"action":"inspect_state","automatic_retry":false,
+                "note":"Receipt exceeded the 4 MiB limit; inspect target resources from the reviewed plan."}),
+            _ => verification_step(request, timeout, data, operation, "inspect_state",
+                "Inspect the original result and affected resource before making another change."),
+        },
+        Recovery::ResolveTarget => {
+            let words: &[&str] = match operation {
+                Some(Operation::Assign { .. } | Operation::Release { .. } | Operation::Position { .. } | Operation::Reorder { .. }) => &["workspace", "get"],
+                None if request.command == "plan.preview" => &["workspace", "get"],
+                _ => &["pane", "list"],
+            };
+            json!({"action":"resolve_target", "args":args(request, timeout, words), "automatic_retry":false,
+                "note":"Query live IDs and confirm the target resource before retrying."})
+        }
+        Recovery::InspectLock => json!({"action":"inspect_lock", "args":args(request, timeout, &["pane","list"]),
+            "automatic_retry":false,"note":"Check lock state on the target and its tab group; unlock only if authorized by the task."}),
+        Recovery::InspectCapabilities => json!({"action":"inspect_capabilities", "args":args(request, timeout, &["capabilities"]),
+            "automatic_retry":false,"note":"Check capabilities and required backend or desktop connection."}),
+        Recovery::StartMatchingApp => json!({"action":"start_matching_app", "automatic_retry":false}),
+        Recovery::CheckVersions => json!({"action":"check_cli_and_app_versions", "automatic_retry":false}),
+        Recovery::CheckWorkspace => json!({"action":"check_workspace", "automatic_retry":false}),
+        Recovery::CheckAccess if matches!(request.command.as_str(), "request.get" | "plan.apply") => json!({
+            "action":"check_access_and_cli_setting", "automatic_retry":false,
+            "note":"The receipt is inaccessible. The change may have succeeded. Verify in the app, especially after disabling control or restoring settings. Do not resubmit."
+        }),
+        Recovery::CheckAccess => {
+            json!({"action":"check_access_and_cli_setting", "automatic_retry":false})
+        }
+        Recovery::CheckInput => {
+            json!({"action":"read_help", "args":["help","--json"], "automatic_retry":false})
+        }
+        Recovery::InspectError => json!({"action":"inspect_error", "automatic_retry":false}),
+    }
+}
+
+pub(super) fn attach(
+    response: &mut Response, request: &Request, timeout: Duration,
+    shortcut: Option<&Operation>, apply_id: Option<&str>,
+) {
     let phase = match request.command.as_str() {
         "status" if shortcut.is_some() => "preflight",
         "plan.preview" => "preview",
@@ -107,147 +287,19 @@ pub(super) fn attach(response: &mut Response, request: &Request, timeout: Durati
         "request.get" => "receipt",
         _ => "read",
     };
-    // request.get wraps the original response; outer ok only means the lookup succeeded.
-    let result = response.data.as_ref().and_then(|data| {
-        if request.command == "request.get" { data.get("result").filter(|value| value.is_object()) } else { None }
-    });
-    let data = result
-        .and_then(|result| result.get("data"))
-        .or(response.data.as_ref());
-    let error = response
-        .error
-        .as_ref()
-        .map(|error| error.code.as_str())
-        .or_else(|| {
-            result
-                .and_then(|result| result.pointer("/error/code"))
-                .and_then(Value::as_str)
-        });
-    let result_path = if result.is_some() { "/data/result" } else { "" };
-    let selected_path = if response.error.is_some() {
-        // Standard lookup errors have no result envelope. Use the outer error if both exist.
-        ""
-    } else {
-        result_path
-    };
-    let summary = crate::feedback::summarize(phase, &request.command, data,
-        error.map(|code| (code, "/error")), selected_path);
-    let outcome = summary["outcome"].as_str().unwrap();
+    let result = response.result_for(request);
+    let data = result.data;
+    use crate::feedback::Outcome;
+    let (outcome, summary) = crate::feedback::summarize(phase, &request.command, &result);
     let operation = shortcut.or_else(|| match request.plan.as_ref()?.operations.as_slice() {
         [operation] => Some(operation),
         _ => None,
     });
-    let receipt_id = result
-        .and_then(|result| result["request_id"].as_str())
-        .or(request.id.as_deref().filter(|_| request.command == "request.get"))
-        .unwrap_or(&response.request_id);
-    let query = || args(request, timeout, &["request", "get", "--id", receipt_id]);
-    let verify = |action, note| {
-        let mut step = json!({"action":action,"automatic_retry":false,"note":note});
-        if let Some(words) = verification_query(data, operation) {
-            step["args"] = args(request, timeout, &words);
-        }
-        step
-    };
-    let preview_args = |id: &str| args(request, timeout, &[
-        "plan", "preview", "--input", "-", "--request-id", id,
-    ]);
-    let step = if let Some(error) = error {
-        match error {
-            "BUSY" if data.is_some_and(|d| d.pointer("/busy/phase").and_then(Value::as_str) == Some("preview") && d["operation_submitted"] == false) => {
-                let reason = data.and_then(|d| d.pointer("/busy/reason")).and_then(Value::as_str);
-                let target = match reason {
-                    Some("workspace_save_pending") => Some((&["status"][..], "workspace_save_pending")),
-                    Some("backup_task_running") => Some((&["backup", "list"][..], "busy")),
-                    _ => None,
-                };
-                match target {
-                    Some((words, field)) => {
-                        let retry_after_ms = data
-                            .and_then(|d| d.pointer("/busy/retry_after_ms"))
-                            .and_then(Value::as_u64)
-                            .filter(|ms| *ms > 0)
-                            .unwrap_or(250);
-                        json!({"action":"wait_for_idle","automatic_retry":false,
-                            "args":args(request, timeout, words),"retry_after_ms":retry_after_ms,
-                            "until":{"path":format!("data.{field}"),"equals":false},
-                            "note":"No operation submitted. Poll args until data field is false within a deadline, then fetch fresh context and preview again; never apply an old token."})
-                    }
-                    None => json!({"action":"inspect_error","automatic_retry":false}),
-                }
-            }
-            "SORT_METADATA_PENDING" => json!({"action":"wait_and_preview", "automatic_retry":false,
-                "args":preview_args(&response.request_id), "retry_after_ms":250,
-                "stdin_json":data.and_then(|d|d.pointer("/pending_preview/plan")),
-                "note":"Preview only (nothing saved). Re-send stdin_json to args with the same preview request ID within a deadline."}),
-            "TIMEOUT" | "TRANSPORT_ERROR" | "BUSY" | "RESULT_TOO_LARGE"
-                if request.command == "plan.apply"
-                    || (request.command == "request.get" && response.error.is_some() && error != "RESULT_TOO_LARGE") =>
-            {
-                json!({"action":"query_receipt", "args":query(), "automatic_retry":false,"retry_after_ms":250})
-            }
-            "REQUEST_ID_REUSED" if request.command == "plan.apply" => json!({
-                "action":"query_receipt", "args":query(), "automatic_retry":false,
-                "note":"Request ID belongs to a different apply request. Inspect the original receipt and target state before planning again."
-            }),
-            "TIMEOUT" | "TRANSPORT_ERROR" | "BUSY" if request.command == "plan.preview" && request.plan.is_some() => {
-                json!({"action":"retry_preview", "args":preview_args(&request.request_id), "stdin_json":request.plan,
-                    "automatic_retry":false,"retry_after_ms":250})
-            }
-            "TIMEOUT" | "TRANSPORT_ERROR" | "BUSY" if matches!(phase, "read" | "preflight") => json!({
-                "action":"retry_read", "args":read_args(request, timeout), "automatic_retry":false,"retry_after_ms":250
-            }),
-            "CONFLICT" if request.folder_page.is_some() || request.search_page.is_some() => {
-                let id = request.id.as_deref().unwrap();
-                let kind = if request.search_page.is_some() { "search" } else { "folder" };
-                let page = request.folder_page.as_ref().or(request.search_page.as_ref());
-                let limit = page.and_then(|page| page.limit).unwrap_or(100).to_string();
-                json!({"action":format!("restart_{kind}_listing"), "automatic_retry":false,
-                    "args":args(request, timeout, &[kind, "get", "--id", id, "--limit", &limit])})
-            }
-            "RESULT_TOO_LARGE" if matches!(request.command.as_str(), "folder.get" | "search.get")
-                && request.folder_page.is_none() && request.search_page.is_none() => {
-                let id = request.id.as_deref().unwrap();
-                let kind = if request.command == "search.get" { "search" } else { "folder" };
-                json!({"action":format!("start_{kind}_listing"), "automatic_retry":false,
-                    "args":args(request, timeout, &[kind, "get", "--id", id, "--limit", "100"])})
-            }
-            "CONFLICT" | "PLAN_EXPIRED" => {
-                json!({"action":"refresh_and_preview", "args":args(request, timeout, &["status"]), "automatic_retry":false,
-                    "note":"Fetch fresh context and target state, then build and preview a new plan."})
-            }
-            "RESULT_UNKNOWN" | "PLAN_ALREADY_APPLIED" | "PERSISTENCE_ERROR" => {
-                verify("inspect_state", "Check target state against the reviewed plan before submitting another change.")
-            }
-            "NOT_FOUND" => {
-                let words: &[&str] = match operation {
-                    Some(Operation::Assign { .. } | Operation::Release { .. } | Operation::Position { .. } | Operation::Reorder { .. }) => &["workspace", "get"],
-                    None if phase == "preview" => &["workspace", "get"],
-                    _ => &["pane", "list"],
-                };
-                json!({"action":"resolve_target", "args":args(request, timeout, words), "automatic_retry":false,
-                    "note":"Query live IDs and confirm the target resource before retrying."})
-            }
-            "PANE_LOCKED" => json!({"action":"inspect_lock", "args":args(request, timeout, &["pane","list"]),
-                "automatic_retry":false,"note":"Check lock state on the target and its tab group; unlock only if authorized by the task."}),
-            "CAPABILITY_UNAVAILABLE" => json!({"action":"inspect_capabilities", "args":args(request, timeout, &["capabilities"]),
-                "automatic_retry":false,"note":"Check capabilities and required backend or desktop connection."}),
-            "RESULT_TOO_LARGE" if phase == "receipt" => json!({"action":"inspect_state", "automatic_retry":false,
-                "note":"Receipt exceeded the 4 MiB limit; inspect target resources from the reviewed plan."}),
-            "APP_NOT_RUNNING" => json!({"action":"start_matching_app", "automatic_retry":false}),
-            "PROTOCOL_MISMATCH" => json!({"action":"check_cli_and_app_versions", "automatic_retry":false}),
-            "DATA_DIR_MISMATCH" => json!({"action":"check_workspace", "automatic_retry":false}),
-            "ACCESS_DENIED" => {
-                json!({"action":"check_access_and_cli_setting", "automatic_retry":false})
-            }
-            "INVALID_REQUEST" => {
-                json!({"action":"read_help", "args":["help","--json"], "automatic_retry":false})
-            }
-            _ => json!({"action":"inspect_error", "automatic_retry":false}),
-        }
-    } else if outcome == "pending" && phase == "read" {
+    let step = if let Some(recovery) = result.recovery {
+        recovery_step(request, timeout, &result, operation, recovery, apply_id)
+    } else if outcome == Outcome::Pending && phase == "read" {
         json!({"action":"poll_resource","args":read_args(request, timeout),"automatic_retry":false,"retry_after_ms":250})
-    } else if matches!(outcome, "failed" | "unavailable") && phase == "read" {
+    } else if matches!(outcome, Outcome::Failed | Outcome::Unavailable) && phase == "read" {
         match request.command.as_str() {
             "folder.get" => json!({"action":"inspect_state","automatic_retry":false,
                 "args":args(request, timeout, &["pane", "get", "--id", request.id.as_deref().unwrap()]),
@@ -268,33 +320,22 @@ pub(super) fn attach(response: &mut Response, request: &Request, timeout: Durati
         let kind = if request.search_page.is_some() { "search" } else { "folder" };
         json!({"action":format!("continue_{kind}_listing"), "automatic_retry":false,
             "args":args(request, timeout, &[kind, "get", "--id", id, "--cursor", cursor])})
-    } else if let Some(token) = data.and_then(|data| data["plan_token"].as_str())
-        .filter(|token| phase == "preview" && !token.is_empty())
+    } else if let Some(preview) = response.preview().filter(|_| phase == "preview")
     {
-        let id = luciddesk_api::request_id();
+        let id = apply_id.map_or_else(luciddesk_api::request_id, str::to_owned);
         json!({"action":"review_then_apply", "automatic_retry":false,
-            "args":args(request, timeout, &["plan","apply","--token",token,"--request-id",&id])})
+            "args":args(request, timeout, &["plan","apply","--token",preview.plan_token,"--request-id",&id])})
     } else {
         match outcome {
-            "pending" if matches!(phase, "apply" | "receipt") => {
-                json!({"action":"query_receipt", "args":query(), "automatic_retry":false, "retry_after_ms":250})
-            }
-            "unknown" if phase == "preview" => json!({"action":"check_cli_and_app_versions","automatic_retry":false}),
-            "partial" | "failed" | "superseded" | "rolled_back" | "unknown" => verify("inspect_state",
-                "Inspect the original result and affected resource before making another change."),
-            "applied" | "unchanged" if data.is_some_and(|value| value["scope"] == "backup" && value["path"].is_string()) => {
-                let note = if data.is_some_and(|value| value["rollback_path"].is_string()) {
-                    "Verify the restored workspace and settings. Retain the rollback path from the original result."
-                } else {
-                    "Verify the output file at the path in the original result."
-                };
-                json!({"action":"verify_state","automatic_retry":false,"note":note})
-            }
-            "applied" | "unchanged" => verify("verify_state", "Verify the intended state on the affected resource."),
+            Outcome::Unknown if phase == "preview" => json!({"action":"check_cli_and_app_versions","automatic_retry":false}),
+            Outcome::Applied | Outcome::Unchanged => verification_step(request, timeout, data, operation, "verify_state", "Verify the intended state on the affected resource."),
             _ => Value::Null,
         }
     };
     if let Some(output) = response.data.get_or_insert_with(|| json!({})).as_object_mut() {
+        if let Some(token) = request.token.as_deref().filter(|_| phase == "apply") {
+            output.insert("recovery".into(), apply_recovery(request, timeout, token));
+        }
         output.insert("cli".into(), summary);
         if !step.is_null() {
             output.insert("next_step".into(), step);
@@ -307,21 +348,31 @@ mod tests {
     use super::*;
     use std::ffi::OsString;
 
-    fn options(command: &str) -> crate::Options {
-        crate::parse(command.split_whitespace().map(OsString::from).collect()).unwrap()
+    struct TestRequest {
+        request: Request,
+        timeout: Duration,
+    }
+
+    fn options(command: &str) -> TestRequest {
+        let parsed = crate::parse(command.split_whitespace().map(OsString::from).collect()).unwrap();
+        TestRequest { request: parsed.direct().clone(), timeout: parsed.timeout }
+    }
+
+    fn preview_request() -> TestRequest {
+        TestRequest { request: Request::new("plan.preview"), timeout: Duration::from_secs(10) }
     }
 
     #[test]
     fn search_paging_hints_keep_the_search_command_and_restart_on_conflict() {
         let opts = options("search get --id 7 --limit 25");
         let mut response = Response::success("search", json!({}), json!({"page":{"next_cursor":"next"}}));
-        attach(&mut response, &opts.request, opts.timeout, None);
+        attach(&mut response, &opts.request, opts.timeout, None, None);
         let step = &response.data.unwrap()["next_step"];
         assert_eq!(step["action"], "continue_search_listing");
         assert_eq!(step["args"][0], "search");
         assert_eq!(step["args"][5], "next");
         let mut stale = Response::failure("search", "CONFLICT", "stale cursor");
-        attach(&mut stale, &opts.request, opts.timeout, None);
+        attach(&mut stale, &opts.request, opts.timeout, None, None);
         assert_eq!(stale.data.unwrap()["next_step"]["action"], "restart_search_listing");
     }
 
@@ -329,7 +380,7 @@ mod tests {
     fn stale_folder_cursor_restarts_at_the_first_page() {
         let opts = options("folder get --id 7 --cursor old --limit 25 --timeout-ms 4000");
         let mut response = Response::failure("folder", "CONFLICT", "folder snapshot changed");
-        attach(&mut response, &opts.request, opts.timeout, None);
+        attach(&mut response, &opts.request, opts.timeout, None, None);
         let step = &response.data.unwrap()["next_step"];
         assert_eq!(step["action"], "restart_folder_listing");
         assert_eq!(step["args"], json!(["folder", "get", "--id", "7", "--limit", "25",
@@ -342,7 +393,7 @@ mod tests {
         let opts = options("folder get --id 7 --limit 25 --timeout-ms 4000");
         for cursor in [json!("app:7:2:25:25"), Value::Null] {
             let mut response = Response::success("folder", json!({}), json!({"page":{"next_cursor":cursor}}));
-            attach(&mut response, &opts.request, opts.timeout, None);
+            attach(&mut response, &opts.request, opts.timeout, None, None);
             let data = response.data.unwrap();
             if cursor.is_null() {
                 assert!(data.get("next_step").is_none());
@@ -356,7 +407,7 @@ mod tests {
         }
         let opts = options("folder get --id 7");
         let mut response = Response::failure("folder", "RESULT_TOO_LARGE", "listing exceeds response limit");
-        attach(&mut response, &opts.request, opts.timeout, None);
+        attach(&mut response, &opts.request, opts.timeout, None, None);
         let data = response.data.unwrap();
         let step = &data["next_step"];
         assert_eq!(step["action"], "start_folder_listing");
@@ -368,10 +419,36 @@ mod tests {
     fn receipt_lookup_timeout_keeps_the_apply_id() {
         let opts = options("request get --id original --request-id lookup");
         let mut response = Response::failure("lookup", "TIMEOUT", "pending lookup");
-        attach(&mut response, &opts.request, opts.timeout, None);
+        attach(&mut response, &opts.request, opts.timeout, None, None);
         let step = &response.data.unwrap()["next_step"];
         assert_eq!(step["action"], "query_receipt");
         assert_eq!(step["args"][3], "original");
+    }
+
+    #[test]
+    fn backup_without_paths_only_offers_a_listing_for_a_known_create_or_export() {
+        let apply = options("plan apply --token ready");
+        let lookup = options("request get --id original");
+        let restore = Operation::BackupRestore { path: "source.db".into() };
+        for status in ["not_committed", "unknown"] {
+            let original = Response::success("original", json!({}), json!({
+                "scope":"backup", "commit_status":status, "operation_status":"failed"
+            }));
+            let retained = Response::success("lookup", json!({}), json!({"result":original}));
+            for (opts, mut reply, operation) in [
+                (&apply, original.clone(), Some(&restore)),
+                (&apply, original.clone(), None),
+                (&lookup, retained, None),
+            ] {
+                attach(&mut reply, &opts.request, opts.timeout, operation, None);
+                let step = &reply.data.unwrap()["next_step"];
+                assert_eq!(step["action"], "inspect_state");
+                assert!(step.get("args").is_none());
+            }
+            let mut create = original;
+            attach(&mut create, &apply.request, apply.timeout, Some(&Operation::BackupCreate {}), None);
+            assert_eq!(create.data.unwrap()["next_step"]["args"], args(&apply.request, apply.timeout, &["backup", "list"]));
+        }
     }
 
     #[test]
@@ -391,6 +468,7 @@ mod tests {
                 let opts = options(if lookup { "request get --id original" } else { "plan apply --token ready" });
                 let original = Response::success("original", json!({}), json!({
                     "scope":"backup", "commit_status":commit, "presentation_status":presentation,
+                    "rollback_path":(operation != "pending").then_some("previous.db"),
                     "operation_status":operation, "error":(operation == "failed").then_some("fixture failure")
                 }));
                 let mut response = if lookup {
@@ -398,7 +476,7 @@ mod tests {
                 } else {
                     original
                 };
-                attach(&mut response, &opts.request, opts.timeout, None);
+                attach(&mut response, &opts.request, opts.timeout, None, None);
                 assert_eq!(response.exit_code(), 0);
                 let envelope = json!(response);
                 let data = &envelope["data"];
@@ -406,6 +484,12 @@ mod tests {
                 assert_eq!(cli["outcome"], expected);
                 assert_eq!(cli["result_path"], if lookup { "/data/result" } else { "" });
                 assert_eq!(data["next_step"]["action"], action);
+                assert_eq!(data["next_step"]["automatic_retry"], false);
+                if operation != "pending" {
+                    assert!(data["next_step"].get("args").is_none());
+                    let result = if lookup { &data["result"]["data"] } else { data };
+                    assert_eq!(result["rollback_path"], "previous.db");
+                }
                 if let Some(path) = cli.pointer("/issue/path").and_then(Value::as_str) {
                     assert!(envelope.pointer(path).is_some_and(|detail| !detail.is_null()));
                 }
@@ -414,7 +498,7 @@ mod tests {
         let opts = options("request get --id original");
         let original = Response::failure("original", "PERSISTENCE_ERROR", "fixture error");
         let mut lookup = Response::success("lookup", json!({}), json!({"result":original}));
-        attach(&mut lookup, &opts.request, opts.timeout, None);
+        attach(&mut lookup, &opts.request, opts.timeout, None, None);
         let envelope = json!(lookup);
         let issue = &envelope["data"]["cli"]["issue"];
         assert_eq!(issue["code"], "PERSISTENCE_ERROR");
@@ -431,7 +515,7 @@ mod tests {
             })),
         ] {
             let action = if response.ok { "poll_resource" } else { "retry_read" };
-            attach(&mut response, &opts.request, opts.timeout, None);
+            attach(&mut response, &opts.request, opts.timeout, None, None);
             let data = response.data.unwrap();
             assert_eq!(data["next_step"]["action"], action);
             assert_eq!(data["next_step"]["args"], json!([
@@ -461,16 +545,35 @@ mod tests {
                 "refs":{}
             }));
             let mut direct = original.clone();
-            attach(&mut direct, &apply.request, apply.timeout, Some(&operation));
+            attach(&mut direct, &apply.request, apply.timeout, Some(&operation), None);
             let step = &direct.data.as_ref().unwrap()["next_step"];
             assert_eq!(step["action"], "verify_state");
             assert_eq!(step["args"], args(&apply.request, apply.timeout, words));
 
             let mut retained = Response::success("lookup", json!({}), json!({"result":original}));
-            attach(&mut retained, &lookup.request, lookup.timeout, None);
+            attach(&mut retained, &lookup.request, lookup.timeout, None, None);
             let step = &retained.data.as_ref().unwrap()["next_step"];
             assert_eq!(step["action"], "verify_state");
             assert_eq!(step["args"], args(&lookup.request, lookup.timeout, &["workspace", "get"]));
+        }
+    }
+
+    #[test]
+    fn one_created_ref_only_narrows_verification_for_known_single_operations() {
+        for count in [Value::Null, json!(1), json!(3)] {
+            let receipt = Response::success("apply", json!({}), json!({
+                "scope":"workspace", "commit_status":"committed", "presentation_status":"applied",
+                "refs":{"new":"9"}, "operation_count":count
+            }));
+            let expected = if count == 1 { vec!["pane","get","--id","9"] } else { vec!["workspace","get"] };
+            for (command, mut response) in [
+                ("plan apply --token t", receipt.clone()),
+                ("request get --id apply", Response::success("lookup", json!({}), json!({"result":receipt}))),
+            ] {
+                let opts = options(command);
+                attach(&mut response, &opts.request, opts.timeout, None, None);
+                assert_eq!(response.data.unwrap()["next_step"]["args"], args(&opts.request, opts.timeout, &expected));
+            }
         }
     }
 
@@ -489,7 +592,7 @@ mod tests {
         ];
         for (payload, outcome) in cases {
             let mut response = Response::success("fonts", json!({}), payload.clone());
-            attach(&mut response, &opts.request, opts.timeout, None);
+            attach(&mut response, &opts.request, opts.timeout, None, None);
 
             assert!(response.ok);
             assert_eq!(response.exit_code(), 0);
@@ -542,7 +645,7 @@ mod tests {
             "runtime_result":{"pane_id":"7", "generation":"4", "busy":true}
         }));
         let mut receipt = Response::success("lookup", json!({}), json!({"result":original}));
-        attach(&mut receipt, &opts.request, opts.timeout, None);
+        attach(&mut receipt, &opts.request, opts.timeout, None, None);
         let data = receipt.data.unwrap();
         assert_eq!(data["cli"]["outcome"], "applied");
         assert_eq!(data["next_step"]["action"], "verify_state");
@@ -551,7 +654,7 @@ mod tests {
 
         let opts = options("search get --id 7");
         let mut failed = Response::success("query", json!({}), json!({"generation":"4", "failed":true, "status":"backend failure"}));
-        attach(&mut failed, &opts.request, opts.timeout, None);
+        attach(&mut failed, &opts.request, opts.timeout, None, None);
         let data = failed.data.unwrap();
         assert_eq!(data["cli"]["outcome"], "failed");
         assert_eq!(data["cli"]["issue"], json!({"code":"SEARCH_FAILED","path":"/data/status"}));
@@ -560,12 +663,13 @@ mod tests {
 
     #[test]
     fn pending_sort_continuation_preserves_preview_id_and_plan() {
-        let options = options("pane sort --id 1 --sort-column size --dry-run");
+        let mut options = preview_request();
+        options.request.request_id = "metadata-preview".into();
         let plan = json!({"protocol_version":1,"base":{"instance_id":"app","state_version":"1","inventory_version":"1","topology_token":"1"},
             "operations":[{"op":"pane.sort","pane_id":"1","sort_column":"size"}]});
         let mut response = Response::failure("metadata-preview", "SORT_METADATA_PENDING", "pending");
-        response.data = Some(json!({"pending_preview":{"request_id":"metadata-preview","plan":plan}}));
-        attach(&mut response, &options.request, options.timeout, None);
+        response.data = Some(json!({"pending_preview":{"request_id":"stale-hint","plan":plan}}));
+        attach(&mut response, &options.request, options.timeout, None, None);
         let step = &response.data.as_ref().unwrap()["next_step"];
         assert_eq!(step["action"], "wait_and_preview");
         assert_eq!(step["retry_after_ms"], 250);
@@ -578,15 +682,14 @@ mod tests {
 
     #[test]
     fn preview_continuation_is_executable_without_shell_parsing() {
-        let mut options = options("pane create --title test --dry-run");
-        options.request.command = "plan.preview".into();
+        let mut options = preview_request();
         options.request.data_dir = Some(std::env::current_dir().unwrap().to_string_lossy().into());
         let mut response = Response::success(
             "preview",
             json!({}),
             json!({"plan_token":"token with spaces"}),
         );
-        attach(&mut response, &options.request, options.timeout, None);
+        attach(&mut response, &options.request, options.timeout, None, None);
         let step = &response.data.as_ref().unwrap()["next_step"];
         assert_eq!(step["action"], "review_then_apply");
         let parsed = crate::parse(
@@ -598,12 +701,12 @@ mod tests {
                 .collect(),
         )
         .unwrap();
-        assert_eq!(parsed.request.command, "plan.apply");
-        assert_eq!(parsed.request.token.as_deref(), Some("token with spaces"));
+        assert_eq!(parsed.direct().command, "plan.apply");
+        assert_eq!(parsed.direct().token.as_deref(), Some("token with spaces"));
         assert!(parsed.json);
-        assert_ne!(parsed.request.request_id, "preview");
+        assert_ne!(parsed.direct().request_id, "preview");
         assert_eq!(parsed.timeout, options.timeout);
-        assert!(parsed.request.data_dir.is_some());
+        assert!(parsed.direct().data_dir.is_some());
     }
 
     #[test]
@@ -618,7 +721,7 @@ mod tests {
             let original = json!({"request_id":"original","ok":true,"data":{
                 "commit_status":"committed","presentation_status":status}});
             let mut response = Response::success("lookup", json!({}), json!({"result":original}));
-            attach(&mut response, &options.request, options.timeout, None);
+            attach(&mut response, &options.request, options.timeout, None, None);
             let data = response.data.unwrap();
             assert_eq!(data["result"], original);
             assert_eq!(data["next_step"]["action"].as_str(), action);
@@ -633,7 +736,7 @@ mod tests {
         for (scope, command) in [
             ("settings", Some(["settings", "get"])),
             ("system", Some(["startup", "get"])),
-            ("backup", Some(["backup", "list"])),
+            ("backup", None),
             ("workspace", Some(["workspace", "get"])),
             ("runtime", None),
         ] {
@@ -645,7 +748,7 @@ mod tests {
                 });
                 let original = Response::success("original", json!({}), json!({"scope":scope,"commit_status":"committed","presentation_status":"failed"}));
                 let mut response = if wrapped { Response::success("lookup", json!({}), json!({"result":original})) } else { original };
-                attach(&mut response, &options.request, options.timeout, None);
+                attach(&mut response, &options.request, options.timeout, None, None);
                 let data = response.data.unwrap();
                 let step = &data["next_step"];
                 assert_eq!(step["action"], "inspect_state");
@@ -660,14 +763,14 @@ mod tests {
     }
     #[test]
     fn busy_preview_provides_read_only_wait_instructions_without_submission() {
-        let opts = options("backup create --dry-run");
+        let opts = preview_request();
         for (reason, command, path, retry_after_ms) in [
             ("workspace_save_pending", "status", "data.workspace_save_pending", 400),
             ("backup_task_running", "backup", "data.busy", 250),
         ] {
             let mut response = Response::failure("preview", "BUSY", "localized message");
             response.data = Some(json!({"busy":{"reason":reason,"phase":"preview","retry_after_ms":retry_after_ms},"operation_submitted":false}));
-            attach(&mut response, &opts.request, opts.timeout, opts.operation.as_ref());
+            attach(&mut response, &opts.request, opts.timeout, Some(&Operation::BackupCreate {}), None);
             assert_eq!(response.exit_code(), 6);
             assert!(response.error.as_ref().unwrap().retryable);
             let data = response.data.unwrap();
@@ -681,7 +784,7 @@ mod tests {
         }
         let mut response = Response::failure("apply", "BUSY", "queue full");
         let opts = options("plan apply --token token --request-id apply");
-        attach(&mut response, &opts.request, opts.timeout, None);
+        attach(&mut response, &opts.request, opts.timeout, None, None);
         let data = response.data.unwrap();
         assert_eq!(data["cli"]["outcome"], "unknown");
         assert_eq!(data["next_step"]["action"], "query_receipt");
@@ -700,7 +803,7 @@ mod tests {
         ] {
             let mut response = Response::failure("fixed", code, "test");
             let exit = response.exit_code();
-            attach(&mut response, &options.request, options.timeout, None);
+            attach(&mut response, &options.request, options.timeout, None, None);
             assert_eq!(response.exit_code(), exit);
             assert_eq!(response.error.as_ref().unwrap().code, code);
             let step = &response.data.unwrap()["next_step"];

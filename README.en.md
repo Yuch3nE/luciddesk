@@ -100,7 +100,9 @@ These tools are not bundled with LucidDesk and may have higher Windows version r
 Connect an external AI agent in two steps:
 
 1. Open **Settings → General → Automation** and make sure **Allow CLI and Agent control** is on (enabled by default).
-2. Click **Copy prompt** under **Set up Agent skills** and paste it into your agent (keep the app, CLI, and skill from the same release; copying the prompt does not alter your desktop).
+2. Click **Copy prompt** under **Set up Agent skills** and paste it into your agent to install or update the skill. The app verifies the bundled files before copying. Copying the prompt leaves the desktop unchanged.
+
+After updating the app, repeat this step to update the agent's separate copy. You can also [copy the entire skill directory manually](skills/luciddesk-control/references/installation.md) or preview installation with the matching CLI using `skill install --dest <skills-parent> --dry-run --json`. Compare and back up any unversioned or locally modified copy first.
 
 From the application folder, you can run read-only checks directly:
 

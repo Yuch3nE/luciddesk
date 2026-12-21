@@ -1,6 +1,6 @@
 # Folder and search workflows
 
-Preview mutations with `--dry-run --json`, apply the reviewed token, then verify the resource. Desktop icon IDs and folder/search entries are distinct resources. For snapping or arrangement, also read [Desktop and layout](desktop-layout.md); ordinary queries do not need it.
+Use a mapped folder for browsing a known directory. Use Everything only for an explicit LucidDesk search. Desktop icon IDs and folder/search entries are distinct resources. For snapping or arrangement, also read [Desktop and layout](desktop-layout.md); ordinary queries do not need it.
 
 ## Map a folder, choose its view, then fit
 
@@ -14,12 +14,12 @@ Preview mutations with `--dry-run --json`, apply the reviewed token, then verify
 
 **Folder preferences & options:**
 - Use `pane.update` for per-pane icon-only mode and icon size when `capabilities.pane_display` supports them; see [Change one pane](desktop-layout.md#change-one-pane).
-- `folder.update` changes saved mapping, view, and sort preferences. `column_widths`, `folder.get`'s `column_order`, and `runtime.sort_column_index` follow the display order `[name, type, modified, size]`. Supply four finite positive width ratios that sum to `1`. `name` stays visible.
+- Use `help folder update --json` for saved mapping, view and sorting fields. Include `name` in `visible_columns`. Supply all four `column_widths` as positive fractions totaling 1 in `column_order`, including hidden columns.
 - Pane options, geometry, and `pane.remove` apply to folder panes; removing a mapping never deletes files on disk.
 
 ## Page through a large directory
 
-- When `capabilities.folder_pagination` is present, start with `folder get --id 1 --limit 100 --json` (`--limit` is `1..500`, an upper bound; long paths can yield shorter pages).
+- When `capabilities.folder_pagination` is present, start with `folder get --id 1 --limit 100 --json`. Read the current page limit from `help folder get --json`. Long paths can yield shorter pages.
 - Check `available`, `loading`, and `error` (or `data.cli.outcome`: `pending` -> `poll_resource`, `unavailable`/`failed` -> `inspect_state`) before reading `items`.
 - Follow `data.next_step.args` (`continue_folder_listing`), or pass `data.page.next_cursor` unchanged to `folder get --id 1 --cursor CURSOR --json` until `next_cursor` is `null`.
 - Paged responses return cached file types (`kind` may be empty) and `content_layout.required_height_dip: null`—query `pane get --id 1 --json` if layout measurement is needed.
@@ -32,11 +32,15 @@ Preview mutations with `--dry-run --json`, apply the reviewed token, then verify
 - Submit each refresh/navigation action as its own plan (`commit_status:not_persisted`). Read `runtime_result` for path, loading state, and `content_revision`, then query `folder get` (paged for large directories) to read entries.
 - `content_revision` identifies the loaded snapshot in-process; a rename or completed scan can invalidate a preview without changing item count. On `CONFLICT`, re-query and preview fresh context within a bounded deadline.
 
-## Search, wait for its generation, then page
+## Find PDFs across search pages
 
-1. Query `pane list --json` for an existing `kind:"search"` pane and `search get --id 1 --json` for its state (desktop/folder panes are not substitutes). Enable search settings only if authorized.
+Use this workflow for an explicit LucidDesk search. Preserve the pane's existing query unless the user wants a new search.
+
+1. Find a `kind:"search"` pane with `pane list --json`. If absent, inspect `data.values["search.enabled"]` and `data.runtime.search_visible` via `settings get --json`. Enable search only when authorized, using a separate [settings update](settings-startup.md#preview-a-settings-map). Verify activation and re-query the pane ID. If still absent, report the setting, visibility and any activation error. Do not create a desktop pane as a substitute. To disable search change `data.values["search.enabled"]` via a separate settings update, never `pane remove`.
+   - Check `search get --id 1 --limit 0 --json` when `capabilities` reports `data.search_pagination`. Otherwise omit `--limit`. If Everything is unavailable, report the dependency and stop unless troubleshooting is in scope.
 2. Preview/apply `search query --id 1 --query "*.pdf" --dry-run --json` and retain `runtime_result.generation`.
-3. Poll `search get` within a deadline (following `poll_resource` while `data.cli.outcome` is `pending`) until `generation` matches with `busy:false`, `replacing:false`, and `failed:false`. Old entries can stay visible while a replacement loads—never report them as the new result.
-4. Check `has_more` before previewing/applying `search more --id 1 --dry-run --json`; verify before requesting another page. `search refresh` reruns the current query; an empty query clears results.
+3. Poll `search get` with `--limit 0` when supported within a deadline (following `poll_resource` while `data.cli.outcome` is `pending`) until `generation` matches with `busy:false`, `replacing:false`, and `failed:false`. Discard stale entries during replacement. Stop on a superseding generation or failure and report the observed status.
+4. With pagination, read loaded entries with `search get --id 1 --limit 100 --json`. Follow `continue_search_listing` or pass `data.page.next_cursor` unchanged via `--cursor` until null. Check generation on every page. For `RESULT_TOO_LARGE` on an unpaged read, follow `start_search_listing`. On `CONFLICT`, discard partial pages and follow `restart_search_listing` only if the expected generation is still current.
+5. Only after reading the desired loaded entries, check `has_more` before previewing/applying `search more --id 1 --dry-run --json`. This fetches another batch from Everything. Recheck generation and replace the previous listing with a fresh snapshot to avoid duplicates. `search refresh` reruns the current query; an empty query clears results.
 
 Each search action requires its own plan (`commit_status:not_persisted`). Never start a search backend beyond user authorization. Report loaded results/remaining pages, or the unresolved generation and error; never poll without a deadline.

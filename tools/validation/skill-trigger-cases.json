@@ -1,0 +1,17 @@
+[
+  {"prompt":"看看 LucidDesk 里现在有哪些面板。","decision":"use","read":"pane list --json"},
+  {"prompt":"在 LucidDesk 里把桌面上未归类的 PDF 放到工作面板，已有分组不要动。","decision":"use","read":"item list --unassigned --json"},
+  {"prompt":"Please move my LucidDesk panes to the right of the 150% display without moving any icons.","decision":"use","read":"monitor list --json"},
+  {"prompt":"把 D:\\项目 显示成 LucidDesk 文件夹面板，别改原目录。","decision":"use","read":"pane list --json"},
+  {"prompt":"在 LucidDesk 搜索面板里查一下项目 PDF。","decision":"use","read":"pane list --json"},
+  {"prompt":"列出 LucidDesk 的备份，别恢复。","decision":"use","read":"backup list --json"},
+  {"prompt":"Check whether LucidDesk starts at sign-in. Don't change anything.","decision":"use","read":"startup get --json"},
+  {"prompt":"帮我用新版 LucidDesk CLI 离线升级这个 Agent 的 luciddesk-control 技能。","decision":"use","read":"help skill install --json"},
+  {"prompt":"整理下桌面吧。","decision":"clarify"},
+  {"prompt":"Put these PDFs in Work.","decision":"clarify"},
+  {"prompt":"备份一下桌面，免得下次换机器得重来。","decision":"clarify"},
+  {"prompt":"把下载目录里的 PDF 移到 D:\\归档。","decision":"skip"},
+  {"prompt":"Search all drives for the biggest videos.","decision":"skip"},
+  {"prompt":"检查 Windows 的开机启动程序，列出拖慢开机的项目。","decision":"skip"},
+  {"prompt":"帮我卸载 LucidDesk 以外的其它桌面工具。","decision":"skip"}
+]

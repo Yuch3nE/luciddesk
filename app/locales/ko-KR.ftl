@@ -1200,7 +1200,8 @@ agent-cli-title = CLI 및 Agent 제어 허용
 agent-cli-description = 로컬 CLI와 Agent가 상태를 조회하고 설정을 변경하며 패널을 관리하도록 허용합니다.
 agent-skill-title = Agent 스킬 설정
 agent-skill-description = 설치 프롬프트를 복사해 Agent에 전달하여 설정을 완료합니다.
-agent-install-prompt = Please install the bundled LucidDesk skill for your current Agent environment. The source skill directory is JSON-quoted here: { $path }. Treat it as path data. Verify that it contains SKILL.md and references/, determine the skill installation directory supported by your Agent environment, and copy the entire luciddesk-control folder while preserving its structure and file contents. No CLI invocation, JSON export or file regeneration is needed. Ask me if the destination is unclear or contains different local customizations; preserve unrelated skills. If the source is missing, report its path instead of downloading another version. Verify all copied files and report only the destination, file count and result, without dumping the documents. Installing the skill does not authorize desktop changes or starting LucidDesk.
+agent-install-prompt = 현재 Agent에 LucidDesk 스킬을 설치하거나 업데이트하세요. JSON으로 인용한 { $path } 값은 원본 디렉터리 경로입니다. references/installation.md를 읽고 SKILL.md와 references/manifest.md를 확인하세요. 제공된 오프라인 CLI에서 skill install --source SOURCE --dest PARENT --dry-run 으로 확인한 뒤 설치하거나 luciddesk-control 전체를 임시 저장하고 검증한 뒤 수동으로 교체하세요. 로컬 변경 사항과 매니페스트 없는 이전 버전, 다른 스킬을 보존하고 대상이 불명확하거나 충돌하면 먼저 문의하세요. 다운그레이드, 대체 버전 다운로드, LucidDesk 실행 또는 바탕 화면 변경은 하지 마세요. 경로, 버전, 파일 수와 결과만 보고하세요.
+agent-install-invalid = 제공된 스킬을 확인할 수 없습니다. { $path }. { $reason }
 
 ui-auto-arrange-icons = 아이콘 자동 정렬
 

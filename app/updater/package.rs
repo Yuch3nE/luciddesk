@@ -24,6 +24,8 @@ pub struct Build {
     pub architecture: String,
     pub portable: bool,
     pub files: Vec<OwnedFile>,
+    #[serde(default, rename = "skillVersion")]
+    skill_version: Option<String>,
     #[serde(default, rename = "completeFileList")]
     complete_file_list: bool,
     #[serde(default, rename = "signalsReady")]
@@ -224,10 +226,41 @@ pub fn extract(
     {
         return Err("ZIP does not match this installation".into());
     }
+    check_skill(stage, &b, &files)?;
     Ok(files)
 }
 
+fn check_skill(stage: &Path, build: &Build, files: &[StagedFile]) -> Result<()> {
+    const PREFIX: &str = "skills/luciddesk-control/";
+    let mut advertised = HashSet::new();
+    for name in build.files.iter().filter_map(|file| file.file.strip_prefix(PREFIX)) {
+        if !advertised.insert(name) {
+            return Err("Duplicate Skill entry in build.json".into());
+        }
+    }
+    let actual: HashSet<_> = files.iter()
+        .filter_map(|file| file.relative.strip_prefix(PREFIX)).collect();
+    if actual != advertised {
+        return Err("ZIP Skill files do not match build.json".into());
+    }
+    // Older releases shipped Markdown only. A newer app may carry a newer
+    // skill version, so validate against the incoming inventory.
+    if actual.contains(luciddesk_skill::MANIFEST) || build.skill_version.is_some() {
+        let inventory = luciddesk_skill::inspect(&stage.join(PREFIX))?;
+        let version = inventory.skill_version.to_string();
+        if build.skill_version.as_ref() != Some(&version) {
+            return Err("ZIP Skill version does not match build.json".into());
+        }
+    }
+    Ok(())
+}
+
 pub fn check_targets(root: &Path, files: &mut [StagedFile], build: &Build) -> Result<()> {
+    if build.skill_version.is_some()
+        && !files.iter().any(|file| file.relative == "skills/luciddesk-control/references/manifest.md")
+    {
+        return Err("Update would remove the versioned Skill".into());
+    }
     let owned: HashSet<_> = build.files.iter()
         .map(|file| file.file.to_ascii_lowercase())
         .collect();
@@ -305,7 +338,12 @@ mod tests {
             fs::write(root.path().join("data/workspace.db"), b"layout").unwrap();
             let updater = root.path().join("updater.exe");
             fs::write(&updater, b"old").unwrap();
-            let build = build(&stage).unwrap();
+            let mut build = build(&stage).unwrap();
+            // A legacy pair is supported, but an upgrade must not remove an
+            // installed versioned Skill even if both incoming declarations are absent.
+            build.skill_version = Some("1.0.0".into());
+            assert!(check_targets(root.path(), &mut paths, &build).is_err());
+            build.skill_version = None;
             assert!(fs::write(stage.join("updater.exe"), b"changed").is_err());
             assert!(fs::rename(stage.join("updater.exe"), stage.join("renamed.exe")).is_err());
             check_targets(root.path(), &mut paths, &build).unwrap();
@@ -328,6 +366,63 @@ mod tests {
             );
         }
     }
+    #[test]
+    fn zip_requires_a_complete_consistent_skill_before_replacement() {
+        const PREFIX: &str = "skills/luciddesk-control/";
+        let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join(PREFIX);
+        let inventory = luciddesk_skill::bundled();
+        for case in ["valid", "wrong version", "modified", "omitted", "duplicate", "no manifest"] {
+            let stage = tempfile::tempdir().unwrap();
+            let mut file = tempfile::tempfile().unwrap();
+            let mut zip = zip::ZipWriter::new(&mut file);
+            let options = zip::write::SimpleFileOptions::default()
+                .compression_method(zip::CompressionMethod::Deflated);
+            for name in REQUIRED_BINARIES {
+                zip.start_file(format!("LucidDesk-99/{name}"), options).unwrap();
+                zip.write_all(b"new").unwrap();
+            }
+            let mut files = Vec::new();
+            for name in inventory.files.keys().map(String::as_str)
+                .chain([luciddesk_skill::MANIFEST])
+            {
+                if case == "no manifest" && name == luciddesk_skill::MANIFEST {
+                    continue;
+                }
+                let relative = format!("{PREFIX}{name}");
+                files.push(serde_json::json!({"file":relative}));
+                if case == "omitted" && name == "SKILL.md" {
+                    continue;
+                }
+                zip.start_file(format!("LucidDesk-99/{relative}"), options).unwrap();
+                zip.write_all(&fs::read(source.join(name)).unwrap()).unwrap();
+                if case == "modified" && name == "SKILL.md" {
+                    zip.write_all(b"changed").unwrap();
+                }
+            }
+            if case == "duplicate" {
+                files.push(files[0].clone());
+            }
+            let version = if case == "wrong version" {
+                "invalid".to_owned()
+            } else {
+                inventory.skill_version.to_string()
+            };
+            zip.start_file("LucidDesk-99/build.json", options).unwrap();
+            serde_json::to_writer(&mut zip, &serde_json::json!({
+                "version":"99", "architecture":"windows-x64", "portable":false,
+                "files":files, "skillVersion":version
+            })).unwrap();
+            zip.finish().unwrap();
+            file.rewind().unwrap();
+            let result = extract(&mut file, stage.path(), "99", false, &|| false);
+            if case == "valid" {
+                result.unwrap();
+            } else {
+                assert!(result.is_err(), "{case}");
+            }
+        }
+    }
+
     #[test]
     fn disk_check_rejects_insufficient_space_before_shutdown() {
         assert!(ensure_space(1024, 1023).is_err());

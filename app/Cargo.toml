@@ -20,6 +20,7 @@ default = []
 menu-diagnostics = ["luciddesk-explorer/menu-diagnostics", "luciddesk-shell/menu-diagnostics"]
 
 [dependencies]
+luciddesk-skill.workspace = true
 luciddesk-plugin-api = { path = "../crates/luciddesk-plugin-api" }
 luciddesk-plugin-host = { path = "../crates/luciddesk-plugin-host" }
 luciddesk-diagnostics.workspace = true

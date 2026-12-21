@@ -15,6 +15,7 @@ fn old_build() -> Build {
         architecture: "windows-x64".into(),
         portable: false,
         files: vec![],
+        skill_version: None,
         complete_file_list: false,
         signals_ready: false,
     }

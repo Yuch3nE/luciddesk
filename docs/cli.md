@@ -99,7 +99,7 @@ luciddesk-cli help pane snap --json
 
 参数错误的 `read_help.args` 优先指向对应命令；未知子命令退回已知资源组，无法识别时才返回总览。
 
-总览按资源组列出命令及用途，资源组列出子命令，具体命令显示在线/离线模式、读取/预览/执行行为、参数取值和必需字段。示例随命令变化，快捷修改示例默认带 `--dry-run`；示例中的 ID 与路径需要替换为实时查询结果。字段说明来自内置协议；复杂字段用 `--input` 提供。`help ... --json` 返回标准响应信封，`data` 含 `usage`、`commands`，修改命令还包含 `field_flags` 和 `operation_schema`，适合 Agent 读取。在线实际支持范围仍以 `capabilities --json` 为准。
+总览按桌面操作、扩展功能、协议与离线工具分组。资源组列出子命令，具体命令显示在线/离线模式、读取/预览/执行行为、参数取值和必需字段。示例随命令变化，快捷修改示例默认带 `--dry-run`；示例中的 ID 与路径需要替换为实时查询结果。字段说明来自内置协议；复杂字段用 `--input` 提供。`help ... --json` 返回标准响应信封，`data` 含 `usage`、`commands`，修改命令还包含 `field_flags` 和 `operation_schema`，适合 Agent 读取。在线实际支持范围仍以 `capabilities --json` 为准。
 
 CLI 与主程序继续使用同一发布版本，帮助标题显示 CLI 版本和独立的控制协议版本。`--version` 查看版本，不连接主程序。
 
@@ -111,14 +111,20 @@ CLI 与主程序继续使用同一发布版本，帮助标题显示 CLI 版本�
 | `command_args`、`groups`、`command_details` | 叶命令参数；总览返回 `groups` 与全部命令名 `commands`，资源组返回组内 `command_details` |
 | `output_contract`、`overview_help_args` | 总览 `help --json` 返回完整输出契约 `output_contract`；资源组与叶命令通过 `overview_help_args` 指向总览，避免重复输出 |
 | `requires_app`、`mutates_workspace`、`supports_dry_run` | 是否需要主程序、默认是否改变状态、是否支持只预览；资源组前两项为 null，应继续查询叶命令 |
-| `default_effect` | `read`、`preview`、`apply`、`preview_then_apply` 或 `group` |
+| `default_effect` | `read`、`preview`、`apply`、`preview_then_apply`、`install_skill` 或 `group` |
+| `command_metadata` | 总览按点分命令名提供分类及影响范围，例如 `data.command_metadata["backup.restore"]` |
+| `category`、`effect_scope` | 资源组有分类，具体命令同时标明常规执行的影响范围 |
 | `fields`、`required_fields` | 字段名、参数别名、取值 schema、必填项与是否只能通过 JSON 输入；创建命令的 `ref` 默认由 CLI 填充 |
 | `example_args` | 可直接传给可执行文件的参数数组；与 `examples` 文本对应，仍需替换示例 ID 和路径 |
 | `example_details` | 每个示例的 `purpose`、`args` 和可选 `stdin_json`。将后者序列化为无 BOM 的 UTF-8 JSON，再写入并关闭标准输入 |
 | `output_fields`、`agent_workflow` | 重要响应字段的 JSON Pointer，以及总览中的发现、预览和验证入口 |
 | `schema_args` | 获取完整协议的参数；`operation_schema` 与字段中的引用按该协议解析 |
 
-字段只描述当前 CLI 的语法，不保证运行中的应用支持该操作。Agent 应先读取帮助，再查询 `capabilities` 与工作区；修改后核对回执和最终状态。
+`category` 将命令分成 `desktop`（桌面、面板、标签和映射文件夹）、`extension`（搜索、设置、字体、备份与开机启动）、`protocol`（发现、快照、计划和回执）及 `offline`（本地工具）。`help --json` 列出当前 CLI 的全部命令。在线任务应以 `capabilities --json` 返回的 `commands` 和 `plan_operations` 为准。新版主程序还会返回仅包含在线操作的 `command_metadata`。旧版缺少该字段时继续使用原有列表。
+
+`effect_scope` 描述未加 `--dry-run` 时可能影响的对象。只读查询为 `read`，计划预览为 `preview`，`plan.apply` 为 `plan`，具体影响取决于计划中的每个操作。`desktop` 涉及桌面布局或成员，`runtime` 涉及临时导航和搜索，`settings`、`startup`、`backup`、`restore` 分别涉及应用设置、开机启动、写入备份和还原配置。`skill_install` 只写入指定的 Agent 技能目录，即使 `mutates_workspace` 为假也可能写文件。
+
+分类只用于发现和说明。现有控制开关、执行权限及预览提交规则保持不变。修改后仍需核对回执和最终状态。
 
 帮助只接受命令主题和可选的 `--json`，不要同时传入 `--input` 或修改参数。无参数、`--help` 和 `-h` 均显示总览。参数错误保留 `INVALID_REQUEST` 和原退出码，并提示帮助入口；普通文本模式下，连接失败、状态冲突和超时另附下一步操作建议。
 
@@ -145,13 +151,13 @@ CLI 主要面向 Agent。调用时应始终显式传 `--json`，按 JSON 字段�
 
 | `action` | 含义 |
 | --- | --- |
-| `wait_for_idle` | 预览未提交操作；按 `args` 只读查询，等待 `until` 条件满足后重新查询上下文并预览，不应用旧 token |
+| `wait_for_idle` | 按 `args` 只读轮询至 `until` 满足。重新核对目标，用新 `base` 和 `next_step.operations` 预览。若有 `next_step.apply_request_id`，以 `--apply-request-id` 传给新预览 |
 | `review_then_apply` | 预览未执行；核对 diff 后，可使用 `args` 提交 |
 | `query_receipt` | 提交结果不确定或仍等待生效；使用 `args` 查询原请求回执 |
 | `retry_read` / `poll_resource` | 使用原筛选条件、目录和分页参数重复只读查询。搜索需核对预期查询代次 |
 | `verify_state` | 查询目标并核对预期结果。缺少 `args` 时从已审阅的计划确定查询对象 |
 | `wait_and_preview` / `retry_preview` | 预览仍在等待元数据或预览调用超时；使用 `args` 和 `stdin_json` 继续原预览 |
-| `refresh_and_preview` | 工作区冲突或计划过期；先按 `args` 读取工作区，再重新生成计划 |
+| `refresh_and_preview` | 工作区冲突时按 `args` 读取状态，核对目标后再预览 |
 | `inspect_state` | 回执未知、展示失败或已被覆盖；先检查当前工作区，不能直接重复修改 |
 | `resolve_target` / `inspect_lock` / `inspect_capabilities` | 重新读取资源 ID，检查面板锁定或所需功能及依赖 |
 | `read_help` | 参数错误；按 `args` 读取结构化帮助 |
@@ -165,6 +171,8 @@ CLI 主要面向 Agent。调用时应始终显式传 `--json`，按 JSON 字段�
 `args` 是不含可执行文件的参数数组，可直接传给进程调用接口，无需拼接 shell 字符串；在线指引保留数据目录、协议版本和超时设置。没有 `args` 时需要人工或环境处理。`automatic_retry:false` 表示不能仅根据这条指引自动重试原修改；允许执行只读的回执查询。预览的提交参数含新的固定请求 ID，若提交不确定，应保留整组参数，不能再次生成 ID 重复提交。
 
 `ok:true` 和退出码 0 只表示请求成功；仍需检查 `commit_status`、`presentation_status`，系统操作还需检查 `operation_status`。`request get` 的原回执在 `data.result` 内。`next_step` 只是 CLI 的辅助指引，不覆盖原始状态；已有 `data.recovery` 的精确查询与重试参数保持不变。
+
+`request get` 本身失败时，错误码和退出码描述查询失败的原因。原提交结果仍为 `unknown`。保留原提交 ID，核对实际效果，避免重新提交。设置保存成功且 `data.cli_enabled` 为 `false` 时，请在应用设置中核验。旧版可能缺少该字段，需结合已审核的计划和提交状态判断。恢复备份前也应检查 `data.diff.restored_cli_enabled`，为 `false` 时恢复成功会关闭 CLI，可能无法读取最终回执。若恢复结果为 `commit_status:committed` 且 `operation_status:failed`，配置已替换，后续清理失败。保留 `rollback_path` 并核验设置和工作区，避免重复恢复。
 
 `--data-dir <现有目录>` 只核对主程序的数据目录，不切换或创建工作区。`--timeout-ms` 范围 1–60000，默认 10000；服务端查询等待 UI 最多 5 秒，整个连接 I/O 最多 10 秒。只有一个服务端连接同时执行，繁忙时客户端在自己的超时期限内等待。
 
@@ -255,13 +263,23 @@ $requestId = [guid]::NewGuid().ToString()
 
 `--input -` 从标准输入读取 UTF-8 JSON；文件也必须为 UTF-8（不带 BOM）。未知字段和无效组合会被拒绝。
 
-预览只在内存中执行，不保存数据库。返回完整前后标题/归属/排序快照、临时面板引用和 300 秒有效 token；最多保留 64 个计划，超过后淘汰最早的计划。预览中的新面板 ID 是临时结果，不构成预留。
+工作区预览不保存数据库。预览返回标题、归属和排序的前后快照、临时面板引用和有效期为 300 秒的 token。最多保留 64 个计划，超过后淘汰最早的计划。预览中的新面板 ID 仅供审阅。备份预览另有临时副本容量限制。
 
-应用会重新核对实例、工作区、清单与显示器状态。版本是保守的、不透明的进程内 token：当前各字段共用一个版本，任一相关变化均可能导致 `CONFLICT`，需重新查询和预览。临时自动收起不参与版本，也不触发保存。应用响应的 `context` 是本次校验的基础版本；下一次计划前重新 `workspace get`。
+请原样传递完整的 `context`，各版本字段独立变化。工作区、备份和运行时操作会核对实例、工作区、清单和显示器状态。`settings.update` 与 `startup.set` 只核对实例和工作区状态版本，单独的文件夹刷新、搜索完成或显示器变化不会使这两类预览失效。遇到 `CONFLICT` 时重新查询和预览。下一次计划前重新读取当前上下文。
+
+工作区回执的 `operation_count` 表示原计划的操作数。批量计划即使只创建了一个面板，也会提示用 `workspace get` 核验面板、标签和图标归属。验证文件夹偏好等专属字段时还需查询相应资源。
 
 主程序在 UI 线程校验全部操作，以一次存储事务提交候选工作区，成功后替换内存状态并刷新界面。没有变化则不调用保存；失败预览和读取请求均不写库。收纳、释放等桌面项目操作要求桌面组件已连接。`commit_status:committed` 表示保存成功。计划需要同步 Explorer 时，`presentation_status:pending` 表示仍在等待桌面确认。仅执行 `pane.sort` 的计划无需连接 Explorer，面板刷新成功后返回 `presentation_status:applied`。呈现失败时可查看 `presentation_error`，已提交的变更无需再次提交。
 
 ## 超时和重试
+
+`--request-id` 接受 1 到 128 个 Unicode 字符。快捷修改命令为状态查询和预览分别分配 ID，用户指定的 ID 留给最终提交。使用 `--dry-run` 时不会提交，审核通过后可直接使用 `data.next_step.args` 中的命令，里面保留了这个 ID。直接运行 `plan preview` 时，`--request-id` 属于预览请求，后续提交使用独立 ID。快捷命令经 `wait_and_preview` 或 `retry_preview` 继续时，保留参数数组中的 `--apply-request-id`。它只为后续提交预留 ID，不会触发提交，也不会改变 IPC 请求。
+
+`error.retryable` 仅提示错误可能是临时的。根据 `data.next_step.action` 决定如何恢复。查询或预览超时可以按提示重试，提交超时要先用原 ID 查询回执。重新执行快捷命令会生成新的预览令牌，无法代替原提交的重试。
+
+客户端在首次写入前再次检查超时。若错误响应中有 `data.dispatch_started:false`，本次调用尚未发出请求。这个标记不说明相同请求 ID 的历史提交结果。原提交重试遇到访问、应用连接、协议版本或数据目录不匹配时，`data.cli.outcome` 为 `unknown`。先核对原回执或在应用中确认实际状态。系统调度可能使实际返回时间超过设定值。
+
+输入文件和编码后的完整请求各有 4 MiB 上限。文件接近上限时，加入请求 ID、目录和协议字段后仍可能超限。此时 CLI 在连接前返回 `INVALID_REQUEST`，应缩小输入后重新预览。预览响应按包含连接复用标记的完整帧检查大小，超限时返回 `RESULT_TOO_LARGE`，不保留该预览。
 
 直接 `plan apply` 和快捷修改命令均返回 `data.recovery`，包括原 token、request ID、数据目录、协议版本，以及 `query_args` / `retry_args` 参数数组。省略 `--request-id` 时，自动生成的 ID 也会保留。非 JSON 错误输出会打印同一份恢复信息。先查询回执；需要重试时，将完整参数数组传给程序，不拼接成 shell 命令字符串，也不要遗漏原来的 `--data-dir`。
 
@@ -455,6 +473,8 @@ Agent 可以先使用 `--dry-run --json` 查看差异，再按既有用户授权
 
 ## 获取配套 Skill
 
+离线安装前运行 `skill install --dest PARENT --dry-run --json`，确认目标后去掉 `--dry-run`。可加 `--source DIRECTORY` 校验随包目录。若 `ok:true`、`data.verified:true` 且 `data.cleanup_pending:true`，新版本已生效。检查 `data.work_directory` 和 `data.cleanup_error`，保留残留文件，勿重复安装。
+
 `luciddesk-cli skill show --json` 离线返回完整技能包，`data.files` 为相对路径到 UTF-8 内容的映射，入口为 `SKILL.md`。安装时可复制发行包内完整的 `skills/luciddesk-control/`，并保留 `references/` 目录。执行任务时，可用 `skill show --file SKILL.md --json` 或 `skill show --file references/plans-and-recovery.md --json` 读取单个文件的 `data.content`。`help skill show --json` 列出可读的内嵌路径。纯文本 `skill show` 返回入口 Markdown。
 
 
@@ -464,7 +484,7 @@ Agent 可以先使用 `--dry-run --json` 查看差异，再按既有用户授权
 
 若提交后 GUI 或其他操作改变了目标归属，旧回执会标记 `superseded`；断连则标记 `failed`，数据库提交不会回滚。核对当前工作区后再决定后续操作。项目查询数组不承诺视觉顺序；面板内顺序按 `placement.row`、`placement.column` 排序核对。
 
-程序退出时 CLI 返回 APP_NOT_RUNNING。重启后实例 ID 改变，旧计划 token 返回 PLAN_EXPIRED、旧请求回执返回 RESULT_UNKNOWN；持久化面板仍可查询。收到这些错误应获取新快照并核对实际结果，而不是盲目重做。
+程序退出时 CLI 返回 APP_NOT_RUNNING。重启后实例 ID 改变，旧计划 token 返回 PLAN_EXPIRED、旧请求回执返回 RESULT_UNKNOWN；持久化面板仍可查询。旧令牌失效不能证明之前的提交失败。CLI 会提示 `inspect_state`，应先核对实际结果，仍不确定时停止。
 
 开发验收命令：先构建 `cargo build -p luciddesk-shell --example desktop_snapshot --locked --offline --target-dir target/cli-plan-build`，再运行 `tools/validation/test-cli-plan.ps1 -LiveDesktopItems -RestartRecovery`。它要求没有其他主程序运行，使用独立数据目录，并只创建/整理/清理唯一命名的桌面测试文件；测试包含独立 Explorer 可见性及位置探针。
 
@@ -512,9 +532,18 @@ luciddesk-cli pane snap --id 7 --target 4 --side bottom --align start --dry-run 
 
 ## CLI 控制开关与 Skill 安装
 
-“设置 → 通用 → 自动化”提供“允许 CLI 与 Agent 控制”开关，默认开启，保存为 `config.toml` 的 `[cli].enabled`。关闭后立即拒绝所有在线查询、计划预览和提交，返回 `ACCESS_DENIED`（退出码 9）；管道保留以返回明确的禁用提示。已经提交的操作不会因此回滚。重新启用请使用设置界面；离线 `help`、`schema`、`skill show` 不受影响。
+“设置 → 通用 → 自动化”提供“允许 CLI 与 Agent 控制”开关，默认开启，保存为 `config.toml` 的 `[cli].enabled`。关闭后立即拒绝所有在线查询、计划预览和提交，返回 `ACCESS_DENIED`（退出码 9）；管道保留以返回明确的禁用提示。已经提交的操作不会因此回滚。重新启用请使用设置界面；通过 `settings update` 关闭控制时，提交响应会标记 `data.cli_enabled:false`。请在设置界面核验，后续在线查询和回执查询均会被拒绝。离线 `help`、`schema`、`skill show`、`skill install` 不受影响。
 
-同一区域可复制 SKILL 安装提示词，包含安装目录中的 `skills/luciddesk-control/` 绝对路径。Agent 根据自身环境确定技能安装位置，直接复制整个目录（含 `SKILL.md` 和 `references/`），核对文件内容后报告路径与数量。不调用 CLI 导出 JSON，不通过文本重定向重新生成文件，从而避免编码和长输出截断问题。源目录缺失时应报告，不自动下载其他版本。复制按钮只复制提示词，不自动安装、不修改桌面。
+复制安装提示词时，设置页先检查随包分发的 `skills/luciddesk-control/` 和内容清单，验证失败会显示具体路径。复制本身不会启动 CLI、安装技能或更改桌面。Agent 按自身环境确定已有的技能父目录。
+
+```powershell
+& $cli skill install --source $source --dest $skillsParent --dry-run --json
+& $cli skill install --source $source --dest $skillsParent --json
+```
+
+`$source` 指向随包分发的整个 `luciddesk-control` 目录。省略 `--source` 时使用 CLI 内嵌副本，指定时会先验证它与当前版本一致。`--dest` 是已有的父目录，最终路径为其下的 `luciddesk-control`。命令离线运行，无需开启应用控制。预览只检查，实际操作返回 `install`、`upgrade` 或 `unchanged`。已有同名目录须有完整清单且无额外文件，拒绝静默降级和覆盖定制。无清单的旧副本请先比较并另存，确认后再安装。
+
+安装程序在父目录下的 `.luciddesk-control.install` 暂存并校验，切换失败会尝试恢复旧目录。若进程中断，请先确认没有其他安装任务，检查其中的 `previous` 和当前目标，保留已有文件再决定恢复，避免直接删除工作目录。仍可手动复制完整目录并按 `references/installation.md` 验证。应用升级或卸载不会改动外部 Agent 副本。安装后若未发现技能，请按 Agent 的方式重新加载。
 
 普通面板查询还返回 `auto_compact`，表示是否开启“自动排列图标”（连续排列并消除空位）。
 
@@ -550,6 +579,6 @@ luciddesk-cli item position --pane 1 --item-id ITEM_A --x 180.5 --y 90 --dry-run
 
 这些操作各自使用单独计划。查看预览后提交返回的 `next_step.args`，保留请求 ID，通过 `request get` 等待原结果 `operation_status` 结束。成功创建/导出返回 `path`，恢复返回 `rollback_path`。备份不包含用户文件或插件独立设置。
 
-导出路径必须是绝对路径，父目录必须存在，拒绝覆盖已有文件。恢复预览把备份固定到私有临时副本，校验完整性与兼容性，支持最大 64 MiB 的独立备份文件；不会在提交时重新读取可能已变化的源文件。过期或被淘汰的预览会释放副本。
+导出路径必须是绝对路径，父目录必须存在，拒绝覆盖已有文件。恢复和指定源文件的导出会在后台校验并固定私有临时副本，单个源文件最大 64 MiB。提交时使用预览副本。待提交预览合计最多保留 128 MiB 的副本，超出时先淘汰最早持有副本的计划。到期后应用会主动释放副本，即使没有新的 CLI 请求。
 
 恢复前先保存当前配置；准备期间发生新修改或存在待保存布局时停止恢复。存储失败不额外用旧快照覆盖当前数据；恢复后加载失败才尝试回滚。`commit_status:rolled_back` 表示恢复失败但已回退，`unknown` 或 `rollback_error` 需要人工检查并保留回退文件，不能自动重新恢复。超时不等于取消，应先查原回执。若备份中关闭了 CLI，恢复后需在界面核验，不能绕过访问限制。
