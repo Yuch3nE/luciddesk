@@ -74,7 +74,7 @@ impl Painter {
         appearance: (bool, bool),
         composition_clip: bool,
     ) -> windows::core::Result<()> {
-        let (native, dark) = appearance;
+        let (_, dark) = appearance;
         canvas::draw(context, scale, |target| {
             let px = 1.0 / scale;
             let width = (bounds.right - bounds.left) as f32 / scale;
@@ -90,12 +90,11 @@ impl Painter {
                 radius_x: style::WINDOW_RADIUS,
                 radius_y: style::WINDOW_RADIUS,
             };
-            if !native {
-                if composition_clip {
-                    target.fill_rect(&outer.rect, background);
-                } else {
-                    target.fill_rounded_rect(&outer, background);
-                }
+            // Opaque WinUI in-app fill: never depend on the host backdrop behind us.
+            if composition_clip {
+                target.fill_rect(&outer.rect, background);
+            } else {
+                target.fill_rounded_rect(&outer, background);
             }
             let border_grad = style::flyout_stroke(dark, 1.0);
             if composition_clip {
