@@ -106,8 +106,13 @@ impl FolderPreferences {
     /// # Errors
     /// Rejects invalid sort columns, visibility masks and column proportions.
     pub fn validate(&self) -> Result<(),StoreError> {
-        if self.sort_column>3 || self.visible_columns>15 || self.visible_columns&1==0
-            || self.column_widths.is_some_and(|v|v.iter().any(|x|!(*x>0.0&&*x<1.0))||(v.iter().sum::<f32>()-1.0).abs()>=0.001) {
+        // SQLite evaluates the CHECK on the widened REAL values we bind below.
+        if self.sort_column > 3 || self.visible_columns > 15 || self.visible_columns & 1 == 0
+            || self.column_widths.is_some_and(|v| {
+                v.iter().any(|&x| !(x > 0.0 && x < 1.0))
+                    || (v.into_iter().map(f64::from).sum::<f64>() - 1.0).abs() >= 0.001
+            })
+        {
             return Err(StoreError::InvalidData("invalid folder view preferences".into()));
         }
         Ok(())

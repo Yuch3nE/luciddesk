@@ -1,5 +1,14 @@
 use super::*;
 
+/// State of the live data when a restore reports an error.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RestoreStatus {
+    NotCommitted,
+    RolledBack,
+    Committed,
+    Unknown,
+}
+
 fn copy_database(source: &Connection, target: &mut Connection) -> Result<(), StoreError> {
     let backup = rusqlite::backup::Backup::new(source, target)?;
     if backup.step(-1)? != rusqlite::backup::StepResult::Done {
@@ -99,6 +108,40 @@ mod tests {
         );
         std::fs::remove_file(path).unwrap();
     }
+    #[test]
+    fn restore_marks_cleanup_failure_after_commit_and_invalidates_old_context() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut store = WorkspaceStore::open(&dir.path().join("workspace.db")).unwrap();
+        let backup = dir.path().join("restore.db");
+        let missing = dir.path().join("missing.db");
+        assert_eq!(store.restore_backup_tracked(&missing).unwrap_err().0, RestoreStatus::NotCommitted);
+        store.save_preference("cli_enabled", "false").unwrap();
+        store.export_backup(&backup).unwrap();
+        Connection::open(&backup).unwrap().execute_batch(
+            "CREATE TRIGGER fail_cleanup BEFORE DELETE ON metadata
+             WHEN OLD.key='pending_config' BEGIN SELECT RAISE(ABORT,'injected cleanup failure'); END;"
+        ).unwrap();
+        store.save_preference("cli_enabled", "true").unwrap();
+        let before = store.change_count();
+        let (status, error) = store.restore_backup_tracked(&backup).unwrap_err();
+        assert_eq!(status, RestoreStatus::Committed, "{error}");
+        assert!(error.to_string().contains("injected cleanup failure"));
+        assert_eq!(store.preference("cli_enabled").unwrap().as_deref(), Some("false"));
+        assert!(store.change_count() > before);
+        let patch = [("cli.enabled".into(), SettingValue::Boolean(true))].into_iter().collect();
+        assert!(store.save_settings(&patch).is_err());
+        assert!(store.save_preference("cli_enabled", "true").is_err());
+        assert!(store.save_workspace(&store.load_workspace().unwrap()).is_err());
+        assert_eq!(store.preference("cli_enabled").unwrap().as_deref(), Some("false"));
+
+        store.connection.execute_batch("DROP TRIGGER fail_cleanup").unwrap();
+        store.save_preference("cli_enabled", "true").unwrap();
+        assert!(store.preference("pending_config").unwrap().is_none());
+        drop(store);
+        let reopened = WorkspaceStore::open(&dir.path().join("workspace.db")).unwrap();
+        assert_eq!(reopened.preference("cli_enabled").unwrap().as_deref(), Some("true"));
+    }
+
     #[test]
     fn invalid_restore_does_not_change_live_configuration_or_source() {
         let path = temp("invalid");
@@ -351,10 +394,25 @@ impl WorkspaceStore {
 
     /// Validates a portable backup and returns its isolated store and workspace for preview.
     pub fn validate_backup(path: &Path) -> Result<(Self, Workspace), StoreError> {
-        let (validated, workspace) = Self::validate_backup_database(path)?;
-        let config = validated.backup_config()?;
-        config::ConfigFile::parse(path.with_extension("toml"), config)?;
+        let (validated, workspace, _) = Self::validated_snapshot(path)?;
         Ok((validated, workspace))
+    }
+
+    /// Read the effective preferences from the embedded configuration used by
+    /// restore. Database metadata alone does not contain file-backed settings.
+    /// # Errors
+    /// Returns a validation error for an invalid backup database or configuration.
+    pub fn inspect_backup_with_preferences(
+        path: &Path,
+    ) -> Result<(usize, std::collections::BTreeMap<String, String>), StoreError> {
+        let (_, workspace, config) = Self::validated_snapshot(path)?;
+        Ok((workspace.panels().len(), config.values))
+    }
+
+    fn validated_snapshot(path: &Path) -> Result<(Self, Workspace, config::ConfigFile), StoreError> {
+        let (validated, workspace) = Self::validate_backup_database(path)?;
+        let config = config::ConfigFile::parse(path.with_extension("toml"), validated.backup_config()?)?;
+        Ok((validated, workspace, config))
     }
 
     /// Atomically replaces an explicitly approved export destination.
@@ -472,8 +530,25 @@ impl WorkspaceStore {
 
     /// Validates a backup in isolation before replacing the live database atomically.
     /// # Errors
-    /// Invalid databases, unsupported schemas and failed restores leave the live data intact.
+    /// Use `restore_backup_tracked` to distinguish errors after replacement.
     pub fn restore_backup(&mut self, path: &Path) -> Result<(), StoreError> {
+        self.restore_backup_tracked(path).map_err(|(_, error)| error)
+    }
+
+    /// Restore and report the actual commit boundary, including cleanup errors.
+    /// # Errors
+    /// Returns the state of the live data together with the storage failure.
+    pub fn restore_backup_tracked(&mut self, path: &Path) -> Result<(), (RestoreStatus, StoreError)> {
+        let mut status = RestoreStatus::NotCommitted;
+        let result = self.restore_inner(path, &mut status);
+        if matches!(status, RestoreStatus::Committed | RestoreStatus::Unknown) {
+            self.committed_changes.set(self.committed_changes.get() + 1);
+            self.emit_change();
+        }
+        result.map_err(|error| (status, error))
+    }
+
+    fn restore_inner(&mut self, path: &Path, status: &mut RestoreStatus) -> Result<(), StoreError> {
         let (validated, _) = Self::validate_backup_database(path)?;
         let restored_config = if let Some(config) = &self.config {
             let config = config.borrow();
@@ -512,23 +587,24 @@ impl WorkspaceStore {
             copy_restored_database(&validated.connection, &mut self.connection)?;
             if let Some(mut config) = restored_config {
                 if let Err(error) = config::atomic_write(&config.path, &config.source) {
+                    *status = RestoreStatus::Unknown;
                     copy_database(&rollback, &mut self.connection)?;
+                    *status = RestoreStatus::RolledBack;
                     return Err(error);
                 }
                 config.changes = self.config.as_ref().unwrap().borrow().changes + 1;
+                config.pending_cleanup = true;
                 *self.config.as_ref().unwrap().borrow_mut() = config;
-                self.connection
-                    .execute("DELETE FROM metadata WHERE key='pending_config'", [])?;
             }
-            Ok(())
+            // Both live resources have been replaced. Cleanup cannot undo that.
+            *status = RestoreStatus::Committed;
+            self.finish_config_restore()
         })();
         let reset_synchronous = restore_synchronous.map_or(Ok(()), |synchronous| {
             self.connection.pragma_update(None, "synchronous", synchronous)
         });
         restored?;
         reset_synchronous?;
-        self.committed_changes.set(self.committed_changes.get() + 1);
-        self.emit_change();
         Ok(())
     }
 

@@ -13,6 +13,7 @@ mod organize;
 mod transient;
 mod font_catalog;
 mod startup;
+mod versions;
 use super::*;
 use luciddesk_api::{Request, Response};
 use serde_json::{Value, json};
@@ -48,12 +49,17 @@ struct Pending {
     reply: mpsc::SyncSender<Response>,
     expires: Instant,
 }
+struct Admission<'a> {
+    base: luciddesk_api::Context,
+    monitors: Vec<luciddesk_window::MonitorDescriptor>,
+    command: luciddesk_api::Command<'a>,
+}
+
 struct Snapshot {
     instance: String,
     item_ids: HashMap<String, String>,
     next_item: u64,
-    seen: Option<(Workspace, u64, Vec<luciddesk_window::MonitorDescriptor>, transient::Fingerprint)>,
-    version: u64,
+    versions: versions::Versions,
     plans: plans::Plans,
     fonts: font_catalog::Catalog,
     startup: startup::Control,
@@ -65,8 +71,7 @@ impl Snapshot {
             instance: luciddesk_api::request_id(),
             item_ids: HashMap::new(),
             next_item: 0,
-            seen: None,
-            version: 0,
+            versions: versions::Versions::default(),
             plans: plans::Plans::default(),
             fonts: font_catalog::Catalog::default(),
             startup: startup::Control::default(),
@@ -78,6 +83,7 @@ impl Snapshot {
         &mut self,
         state: &Rc<RefCell<PaneApp>>,
         before: &Workspace,
+        physical_moves: &std::collections::HashSet<PanelId>,
         response: &mut Response,
         sync_desktop: impl FnOnce(&mut PaneApp) -> Result<(), String>,
     ) {
@@ -87,7 +93,7 @@ impl Snapshot {
         } else {
             Ok(())
         };
-        let geometry_result = geometry::present(state, before);
+        let geometry_result = geometry::present(state, before, physical_moves);
         self.plans.presentation_result(response, view_result.and(desktop_result).and(geometry_result));
     }
 
@@ -105,17 +111,20 @@ impl Snapshot {
         }
     }
 
-    fn respond(&mut self, state: &mut PaneApp, request: &Request) -> Response {
-        let fail = |code, message| Response::failure(&request.request_id, code, message);
+    fn admit<'a>(&mut self, state: &PaneApp, request: &'a Request)
+        -> Result<Admission<'a>, Response>
+    {
+        let fail = |code, message| Err(Response::failure(&request.request_id, code, message));
         if !enabled(&state.store) {
             return fail("ACCESS_DENIED", "CLI control is disabled. Open Settings > General > Automation and turn on Allow CLI and Agent control.");
         }
         if request.protocol_version != luciddesk_api::VERSION {
             return fail("PROTOCOL_MISMATCH", "supported protocol version is 1");
         }
-        if let Err(error) = request.validate() {
-            return fail("INVALID_REQUEST", error);
-        }
+        let command = match luciddesk_api::Command::try_from(request) {
+            Ok(command) => command,
+            Err(error) => return fail("INVALID_REQUEST", error),
+        };
         let directory = state.runtime.as_ref().and_then(|r| r.path.parent());
         if let Some(expected) = &request.data_dir {
             let actual = directory.and_then(|p| std::fs::canonicalize(p).ok());
@@ -130,49 +139,45 @@ impl Snapshot {
         self.plans.refresh_desktop(state);
         self.poll_startup(state);
         let monitors = luciddesk_window::enumerate_monitors();
-        let changes = state.store.change_count();
-        let runtime = transient::fingerprint(state);
-        let unchanged = self.seen.as_ref().is_some_and(|(workspace, count, previous_monitors, fingerprint)| {
-            workspace == &state.workspace && *count == changes
-                && previous_monitors == &monitors && fingerprint == &runtime
-        });
-        if !unchanged {
-            self.version += 1;
-            self.seen = Some((state.workspace.clone(), changes, monitors.clone(), runtime));
-        }
-        let version = self.version.to_string();
-        let base = luciddesk_api::Context {
-            instance_id: self.instance.clone(),
-            state_version: version.clone(),
-            inventory_version: version.clone(),
-            topology_token: version,
+        let base = self.versions.observe(&self.instance, state, &monitors);
+        Ok(Admission { base, monitors, command })
+    }
+
+    #[cfg(test)]
+    fn respond(&mut self, state: &mut PaneApp, request: &Request) -> Response {
+        self.respond_with_preview(state, request, None).0
+    }
+
+    fn respond_with_preview(&mut self, state: &mut PaneApp, request: &Request,
+        staged: Option<backups::PreviewResult>) -> plans::Reply {
+        let fail = |code, message: &str| (Response::failure(&request.request_id, code, message), plans::Effect::None);
+        use luciddesk_api::{Command, ItemFilter, PlanCommand};
+        let Admission { base, monitors, command } = match self.admit(state, request) {
+            Ok(verified) => verified,
+            Err(error) => return (error, plans::Effect::None),
         };
-        let context = json!(base);
-        if matches!(
-            request.command.as_str(),
-            "plan.preview" | "plan.apply" | "request.get"
-        ) {
-            if request.command == "plan.preview" {
-                self.visit_items_with_ids(&state.workspace, |_, _| {});
+        let directory = state.runtime.as_ref().and_then(|r| r.path.parent());
+        let data = match command {
+            Command::Plan(action) => {
+                if matches!(action, PlanCommand::Preview(_)) {
+                    self.visit_items_with_ids(&state.workspace, |_, _| {});
+                }
+                return self.plans.handle(state, &base, &self.item_ids, (request, action), &monitors, staged);
             }
-            return self.plans.handle(state, &base, &self.item_ids, request, &monitors);
-        }
-        let data = match request.command.as_str() {
-            "backup.list" => match backups::query(state) { Ok(value)=>value, Err(error)=>return fail("CAPABILITY_UNAVAILABLE", &error) },
-            "startup.get" => self.startup.query(),
-            "font.list" => self.fonts.query(),
-            "monitor.list" => geometry::monitors(&monitors),
-            "search.get" => {
-                let id=PanelId::new(request.id.as_ref().unwrap().parse().unwrap());
-                match transient::search_snapshot(state, id, request.search_page.as_ref()) {
+            Command::BackupList => match backups::query(state) { Ok(value)=>value, Err(error)=>return fail("CAPABILITY_UNAVAILABLE", &error) },
+            Command::StartupGet => self.startup.query(),
+            Command::FontList => self.fonts.query(),
+            Command::MonitorList => geometry::monitors(&monitors),
+            Command::SearchGet(id, page) => {
+                match transient::search_snapshot(state, PanelId::new(id), page) {
                     Ok(value) => value,
                     Err((code, error)) => return fail(code, &error),
                 }
             }
 
-            "folder.get" => {
-                let id = PanelId::new(request.id.as_ref().unwrap().parse().unwrap());
-                let result = match &request.folder_page {
+            Command::FolderGet(id, page) => {
+                let id = PanelId::new(id);
+                let result = match page {
                     Some(page) => folders::query_page(state, id, &self.instance, page),
                     None => folders::query(state, id).map_err(|error| ("NOT_FOUND", error)),
                 };
@@ -181,57 +186,108 @@ impl Snapshot {
                     Err((code, error)) => return fail(code, &error),
                 }
             }
-            "organize.preview" => match organize::preview(state) {
+            Command::OrganizePreview => match organize::preview(state) {
                 Ok(value) => value,
                 Err(error) => return fail("CAPABILITY_UNAVAILABLE", &error),
             },
 
-            "settings.get" => {
+            Command::SettingsGet => {
                 let values = match state.store.settings() {
                     Ok(values) => values,
-                    Err(error) => return Response::failure(&request.request_id, "CAPABILITY_UNAVAILABLE", error.to_string()),
+                    Err(error) => return fail("CAPABILITY_UNAVAILABLE", &error.to_string()),
                 };
                 let values = settings::values(values);
                 let workspace_values = match settings::workspace_values(&state.store) {
                     Ok(values) => values,
-                    Err(error) => return Response::failure(&request.request_id, "CAPABILITY_UNAVAILABLE", error),
+                    Err(error) => return fail("CAPABILITY_UNAVAILABLE", &error),
                 };
                 json!({"scope":"application_config","values":values,"workspace_values":workspace_values,"runtime":settings::runtime(state)})
             }
-            "status" => {
+            Command::Status => {
                 json!({"application_version":env!("CARGO_PKG_VERSION"), "data_dir":directory, "desktop_connected":state.session.as_ref().is_some_and(hybrid::is_alive), "desktop_sync_status":hybrid::membership_status(state), "workspace_save_pending":hybrid::workspace_save_pending(state), "desktop_diagnostic":luciddesk_explorer::filter::desktop_filter_diagnostics(), "read_only":false})
             }
-            "capabilities" => {
-                json!({"commands":luciddesk_api::COMMANDS,"protocol_version":1,"max_frame_bytes":luciddesk_api::MAX_FRAME,"writes":true,"plans":true,"concurrency_tokens":true,"plan_operations":luciddesk_api::OPERATIONS,"backup":{"operations":["create","export","restore"],"overwrite":false,"max_source_bytes":67108864,"restore_source":"frozen_at_preview"},"pane_geometry":true,"pane_sort_columns":columns::ORDER,"pane_arrangement":true,"pane_display":{"kinds":["desktop","folder"],"fields":["list_view","icon_only","icon_size"],"icon_sizes":["small","medium","large"],"scope":"pane"},"item_position":true,"content_layout":{"kinds":["desktop","folder"],"arrange_anchor":"top_right","gap_px":snap::gap_px(),"icon_columns_min":1,"icon_columns_max":64},"folder_pagination":{"max_limit":luciddesk_api::MAX_FOLDER_PAGE_LIMIT},"search_pagination":{"max_limit":luciddesk_api::MAX_PAGE_LIMIT,"status_limit":0},"item_ids":"opaque-instance-scoped","schema_version":1})
+            Command::Capabilities => {
+                json!({
+                    "commands": luciddesk_api::COMMANDS,
+                    "plan_operations": luciddesk_api::OPERATIONS,
+                    "command_metadata": luciddesk_api::discovery::online_catalog(),
+                    "protocol_version": luciddesk_api::VERSION,
+                    "max_frame_bytes": luciddesk_api::MAX_FRAME,
+                    "writes": true, "plans": true, "concurrency_tokens": true,
+                    "backup": {
+                        "operations": ["create", "export", "restore"], "overwrite": false,
+                        "max_source_bytes": 67108864, "restore_source": "frozen_at_preview"
+                    },
+                    "pane_geometry": true, "pane_sort_columns": columns::ORDER,
+                    "pane_arrangement": true, "item_position": true,
+                    "pane_display": {
+                        "kinds": ["desktop", "folder"], "fields": ["list_view", "icon_only", "icon_size"],
+                        "icon_sizes": ["small", "medium", "large"], "scope": "pane"
+                    },
+                    "content_layout": {
+                        "kinds": ["desktop", "folder"], "arrange_anchor": "top_right",
+                        "gap_px": snap::gap_px(), "icon_columns_min": 1, "icon_columns_max": 64
+                    },
+                    "folder_pagination": {"max_limit": luciddesk_api::MAX_FOLDER_PAGE_LIMIT},
+                    "search_pagination": {"max_limit": luciddesk_api::MAX_PAGE_LIMIT, "status_limit": 0},
+                    "item_ids": "opaque-instance-scoped", "schema_version": 1
+                })
             }
-            "pane.get" => {
-                let Some(panel) = panel_by_wire_id(&state.workspace, request.id.as_deref().unwrap()) else {
+            Command::PaneGet(id) => {
+                let Some(panel) = state.workspace.panel(PanelId::new(id)) else {
                     return fail("NOT_FOUND", "panel does not exist");
                 };
                 pane_value(state, panel, &monitors)
             }
-            "pane.list" => json!({"panes": pane_values(state, &monitors)}),
-            "item.list" => {
-                let pane = match request.pane.as_deref() {
-                    Some(id) => {
-                        let Some(panel) = panel_by_wire_id(&state.workspace, id) else {
+            Command::PaneList => json!({"panes": pane_values(state, &monitors)}),
+            Command::ItemList(filter) => {
+                let pane = match filter {
+                    ItemFilter::Pane(id) => {
+                        let Some(panel) = state.workspace.panel(PanelId::new(id)) else {
                             return fail("NOT_FOUND", "panel does not exist");
                         };
                         Some(panel.id())
                     }
-                    None => None,
+                    ItemFilter::All | ItemFilter::Unassigned => None,
                 };
-                json!({"items": self.item_values(&state.workspace, pane, request.unassigned),
+                json!({"items": self.item_values(&state.workspace, pane, matches!(filter, ItemFilter::Unassigned)),
                     "inventory_source": "current_app_snapshot"})
             }
-            "workspace.get" => json!({
+            Command::WorkspaceGet => json!({
                 "panes": pane_values(state, &monitors), "tabs": tab_values(&state.workspace),
                 "items": self.item_values(&state.workspace, None, false),
                 "inventory_source": "current_app_snapshot",
             }),
-            _ => return fail("INVALID_REQUEST", "unsupported command"),
         };
-        Response::success(&request.request_id, context, data)
+        (Response::success(&request.request_id, json!(base), data), plans::Effect::None)
+    }
+
+    fn finish_effect(&mut self, state: &Rc<RefCell<PaneApp>>, (mut response, effect): plans::Reply) -> Response {
+        use plans::Effect;
+        match effect {
+            Effect::None => {}
+            Effect::Workspace(before, moves) => {
+                self.present_workspace(state, &before, &moves, &mut response, hybrid::sync);
+            }
+            Effect::Settings => self.plans.presentation_result(&mut response, settings::present(state)),
+            Effect::Backup(prepared) => {
+                let data = self.backups.apply(state, &response.request_id, *prepared);
+                response = self.plans.system_result(&response.request_id, data).unwrap();
+            }
+            Effect::Runtime(luciddesk_api::Operation::StartupSet { enabled, expected_status }) => {
+                let data = self.startup.apply(&response.request_id, enabled, &expected_status);
+                response = self.plans.system_result(&response.request_id, data).unwrap();
+            }
+            Effect::Runtime(action) => {
+                let prior = transient::fingerprint(&state.borrow());
+                let result = transient::execute(state, action);
+                let data = response.data.as_mut().unwrap();
+                data["changed"] = json!(prior != transient::fingerprint(&state.borrow()));
+                let result = result.map(|value| data["runtime_result"] = value);
+                self.plans.presentation_result(&mut response, result);
+            }
+        }
+        response
     }
 
     fn visit_items_with_ids(
@@ -278,13 +334,6 @@ impl Snapshot {
     }
 }
 
-fn panel_by_wire_id<'a>(workspace: &'a Workspace, id: &str) -> Option<&'a Panel> {
-    let number: u64 = id.parse().ok()?;
-    if id != number.to_string() {
-        return None;
-    }
-    workspace.panel(PanelId::new(number))
-}
 
 fn tab_values(workspace: &Workspace) -> Vec<serde_json::Value> {
     workspace.tab_groups().iter().map(|group| json!({
@@ -394,6 +443,7 @@ fn start_at(
     let weak = Rc::downgrade(state);
     let mut snapshot = Snapshot::new();
     snapshot.startup = startup::Control::new(state.borrow().startup.clone());
+    let mut preview_worker = backups::PreviewWorker::default();
     let window = windows_window::Window::new("LucidDesk Control")
         .quit_on_close(false)
         .size(1, 1)
@@ -420,48 +470,36 @@ fn start_at(
                     snapshot.poll_startup(&state.borrow());
                     let startup_pending = snapshot.startup.needs_poll();
                     if let Some((id,data)) = snapshot.backups.poll(&state) { snapshot.plans.system_result(&id,data); }
-                    while let Ok(pending) = receive.try_recv() {
+                    snapshot.plans.expire(Instant::now());
+                    let completed = preview_worker.poll().map(|(pending, result)| (pending, Some(result)));
+                    for (pending, staged) in completed.into_iter().chain(receive.try_iter().map(|p| (p, None))) {
                         if Instant::now() < pending.expires {
-                            let previous = state.borrow().store.change_count();
-                            let before = (pending.request.command == "plan.apply")
-                                .then(|| state.borrow().workspace.clone());
-                            let mut response =
-                                snapshot.respond(&mut state.borrow_mut(), &pending.request);
-                            if pending.request.command=="plan.apply" {
-                                if let Some(action)=snapshot.plans.take_runtime_action(&response) {
-                                    if backups::supported(&action) {
-                                        let prepared = snapshot.plans.take_backup(&response).expect("backup preview retained");
-                                        let data = snapshot.backups.apply(&state, &response.request_id, prepared);
-                                        response = snapshot.plans.system_result(&response.request_id, data).unwrap();
-                                    } else if let luciddesk_api::Operation::StartupSet {enabled,expected_status} = action {
-                                        let data=snapshot.startup.apply(&response.request_id,enabled,&expected_status);
-                                        response=snapshot.plans.system_result(&response.request_id,data).unwrap();
-                                    } else {
-                                    let prior=transient::fingerprint(&state.borrow());
-                                    let result=transient::execute(&state,action);
-                                    response.data.as_mut().unwrap()["changed"]=json!(prior!=transient::fingerprint(&state.borrow()));
-                                    match result {
-                                        Ok(value)=>{
-                                            response.data.as_mut().unwrap()["runtime_result"]=value;
-                                            snapshot.plans.presentation_result(&mut response,Ok(()));
-                                        }
-                                        Err(error)=>snapshot.plans.presentation_result(&mut response,Err(error)),
+                            if staged.is_none() && let Some(op) = backups::file_operation(&pending.request) {
+                                // Never touch caller-supplied paths before permission, workspace
+                                // and version checks. Repeat them after the worker completes.
+                                let paths = snapshot.admit(&state.borrow(), &pending.request).and_then(|Admission { base, command, .. }| {
+                                    let luciddesk_api::Command::Plan(luciddesk_api::PlanCommand::Preview(plan)) = command
+                                        else { unreachable!("file_operation only accepts previews") };
+                                    let id = &pending.request.request_id;
+                                    if plan.base != base {
+                                        return Err(Response::failure(id, "CONFLICT", "workspace changed; query and preview again"));
                                     }
+                                    backups::check_ready(&state.borrow(), op).map_err(|error| error.response(id))?;
+                                    Ok(recovery::BackupPaths::new(&state.borrow()))
+                                });
+                                match paths {
+                                    Ok(paths) => {
+                                        let operation = op.clone();
+                                        preview_worker.start(pending, paths, operation);
                                     }
+                                    Err(error) => { let _ = pending.reply.send(error); }
                                 }
+                                continue;
                             }
-                            if state.borrow().store.change_count() != previous
-                                || response.data.as_ref().is_some_and(|data| data["scope"] == "settings" && data["presentation_status"] == "pending")
-                            {
-                                if let Some(before) = &before {
-                                    if response.data.as_ref().is_some_and(|data| data["scope"] == "settings") {
-                                        let result = settings::present(&state);
-                                        snapshot.plans.presentation_result(&mut response, result);
-                                    } else {
-                                        snapshot.present_workspace(&state, before, &mut response, hybrid::sync);
-                                    }
-                                }
-                            }
+                            let reply = snapshot.respond_with_preview(
+                                &mut state.borrow_mut(), &pending.request, staged,
+                            );
+                            let response = snapshot.finish_effect(&state, reply);
                             if let Some(error) = &response.error {
                                 use luciddesk_diagnostics::{Level, log};
                                 let level = match error.code.as_str() {
@@ -479,8 +517,11 @@ fn start_at(
                     if !startup_pending && snapshot.startup.needs_poll() && let Some(settings) = &state.borrow().settings {
                         super::window::common::invalidate(settings.hwnd().cast());
                     }
-                    if snapshot.backups.busy() || snapshot.startup.needs_poll() {
+                    if preview_worker.busy() || snapshot.backups.busy() || snapshot.startup.needs_poll() {
                         unsafe { SetTimer(raw.cast(), 1, 25, None); }
+                    } else if let Some(expiry) = snapshot.plans.next_expiry() {
+                        let delay = expiry.saturating_duration_since(Instant::now()).as_millis().clamp(10, u32::MAX as u128);
+                        unsafe { SetTimer(raw.cast(), 1, delay as u32, None); }
                     }
                 } else {
                     unsafe {
@@ -546,9 +587,9 @@ mod tests {
         assert_eq!(panes["panes"], workspace["panes"]);
         let panel = query("pane.get", Some("2"), None, false).data.unwrap();
         assert_eq!(panel, panes["panes"][1]);
-        for id in ["02", "99"] {
-            assert_eq!(query("pane.get", Some(id), None, false).error.unwrap().code, "NOT_FOUND");
-            assert_eq!(query("item.list", None, Some(id), false).error.unwrap().code, "NOT_FOUND");
+        for (id, expected) in [("02", "INVALID_REQUEST"), ("+2", "INVALID_REQUEST"), ("99", "NOT_FOUND")] {
+            assert_eq!(query("pane.get", Some(id), None, false).error.unwrap().code, expected);
+            assert_eq!(query("item.list", None, Some(id), false).error.unwrap().code, expected);
         }
     }
 
@@ -638,8 +679,7 @@ mod tests {
             assert_eq!(response.error.unwrap().code, "ACCESS_DENIED", "{command}");
         }
         assert_eq!(state.store.change_count(), changes);
-        assert!(snapshot.seen.is_none());
-        assert_eq!(snapshot.version, 0);
+        assert!(snapshot.versions.is_unobserved());
         state.store.save_preference("cli_enabled", "true").unwrap();
         let request: Request = serde_json::from_value(json!({
             "protocol_version":1, "request_id":"enabled", "command":"status"
@@ -678,7 +718,15 @@ mod tests {
         {
             request.command = (*command).into();
             request.id = (*command == "pane.get").then(|| "1".into());
-            assert!(snapshot.respond(&mut state, &request).ok, "{command}");
+            let response = snapshot.respond(&mut state, &request);
+            assert!(response.ok, "{command}");
+            if *command == "capabilities" {
+                let data = response.data.unwrap();
+                assert_eq!(data["commands"], json!(luciddesk_api::COMMANDS));
+                assert_eq!(data["plan_operations"], json!(luciddesk_api::OPERATIONS));
+                assert_eq!(data["command_metadata"], json!(luciddesk_api::discovery::online_catalog()));
+                assert!(data["command_metadata"].get("skill.install").is_none());
+            }
         }
         request.command = "organize.preview".into();
         request.id = None;

@@ -104,30 +104,15 @@ fn mixed_folder_arrangement_and_folder_fit_validate_before_saving() {
         .len(),
         2
     );
-    for op in [
-        Operation::FolderFit {
-            pane_id: "1".into(),
-            icon_columns: Some(4),
-            max_rows: None,
-        },
-        Operation::FolderFit {
-            pane_id: "1".into(),
-            icon_columns: None,
-            max_rows: Some(0),
-        },
-    ] {
-        assert!(
-            expand_with_folders(
-                &s.workspace,
-                &s.store,
-                &op,
-                &[m.clone()],
-                &HashMap::new(),
-                &folders
-            )
-            .is_err()
-        );
-    }
+    let fit = |icon_columns, max_rows| Operation::FolderFit {
+        pane_id: "1".into(), icon_columns, max_rows,
+    };
+    assert!(fit(None, Some(0)).validate().is_err());
+    let list_fit = fit(Some(4), None);
+    assert!(list_fit.validate().is_ok());
+    assert!(expand_with_folders(
+        &s.workspace, &s.store, &list_fit, &[m], &HashMap::new(), &folders,
+    ).is_err());
     assert_eq!(s.store.change_count(), before);
 }
 #[test]
@@ -338,10 +323,10 @@ fn layout_rejects_overflow_duplicates_and_unsupported_content() {
         columns,
         icon_columns,
     };
+    assert!(op(vec![], 6).validate().is_err());
+    assert!(op(vec![vec!["1".into()]], 0).validate().is_err());
     for invalid in [
-        op(vec![], 6),
         op(vec![vec!["1".into(), "1".into()]], 6),
-        op(vec![vec!["1".into()]], 0),
         op(vec![vec!["1".into()]], 64),
     ] {
         assert!(

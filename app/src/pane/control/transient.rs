@@ -1,22 +1,8 @@
 //! Deferred single-operation plans. Startup OS writes are dispatched separately.
 use super::*;
 use luciddesk_api::Operation;
-pub(super) fn is_runtime(op: &Operation) -> bool {
-    matches!(
-        op,
-        Operation::BackupCreate { .. } | Operation::BackupExport { .. } | Operation::BackupRestore { .. } | Operation::StartupSet { .. } | Operation::FolderNavigate { .. }
-            | Operation::FolderRefresh { .. }
-            | Operation::FolderBack { .. }
-            | Operation::FolderHome { .. }
-            | Operation::SearchQuery { .. }
-            | Operation::SearchRefresh { .. }
-            | Operation::SearchMore { .. }
-    )
-}
 fn id(raw: &str) -> Result<PanelId, String> {
-    raw.parse::<u64>()
-        .ok()
-        .filter(|id| *id > 0 && *id <= i64::MAX as u64)
+    luciddesk_api::panel_id(raw)
         .map(PanelId::new)
         .ok_or_else(|| "invalid panel ID".into())
 }
@@ -42,16 +28,8 @@ pub(super) fn prepare(workspace: &Workspace, op: &Operation) -> Result<Operation
         return Err("wrong panel kind for runtime operation".into());
     }
     let mut op = op.clone();
-    match &mut op {
-        Operation::FolderNavigate { path, .. } => {
-            *path = super::folders::path(path)?.to_string_lossy().into_owned()
-        }
-        Operation::SearchQuery { query, .. } => {
-            if query.contains('\0') || query.encode_utf16().count() > 32767 {
-                return Err("search query exceeds 32767 UTF-16 units or contains NUL".into());
-            }
-        }
-        _ => {}
+    if let Operation::FolderNavigate { path, .. } = &mut op {
+        *path = super::folders::path(path)?.to_string_lossy().into_owned()
     }
     Ok(op)
 }

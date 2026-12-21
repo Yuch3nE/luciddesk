@@ -34,9 +34,7 @@ fn wire(id: PanelId, m: &MonitorDescriptor, x: f32, y: f32, width: f32, height: 
     }
 }
 fn parse(raw: &str) -> Result<PanelId, String> {
-    raw.parse::<u64>()
-        .ok()
-        .filter(|v| *v > 0)
+    luciddesk_api::panel_id(raw)
         .map(PanelId::new)
         .ok_or("invalid panel ID".into())
 }
