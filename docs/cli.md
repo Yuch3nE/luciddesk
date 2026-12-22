@@ -392,6 +392,7 @@ $retryArgs = [string[]]$result.data.recovery.retry_args
 | `font.family` | 字符串；空字符串跟随语言默认字体，否则须为支持当前语言的已安装字体 |
 | `interface.title_emoji_color` | 布尔，标题彩色表情 |
 | `interface.compact_menu` | 布尔，紧凑菜单 |
+| `interface.menu_follows_strength` | 布尔，面板右键菜单及子菜单跟随面板材质强度。默认关闭，使用材质的默认强度。 |
 | `interface.header_divider` | 布尔，标题分隔线 |
 | `interface.tab_left_aligned` | 布尔，标签栏左对齐；默认 `false`（铺满） |
 | `interface.tab_style` | `tab` / `button`，标签样式；默认 `tab`（Fluent 标签栏），`button` 为按钮式标签 |

@@ -904,6 +904,8 @@ ui-dark-text = { "暗い文字" }
 ui-text-contrast-backing = { "文字の背景補助" }
 
 # 提高文字可读性；关闭后保留原始通透效果。
+ui-menu-follows-strength = { "右クリックメニューの素材の強度をパネルに合わせる" }
+ui-menu-follows-strength-description = { "オンにすると、右クリックメニューとサブメニューにパネルの素材の強度を適用します。オフの場合は既定値（0）を使います。" }
 ui-text-readability = { "文字の読みやすさ" }
 ui-improve-text-readability-disable-to-preserve-full-transparency = { "必要に応じてパネルの背景全体を明るく、または暗くして文字を読みやすくします。" }
 ui-text-shadow = { "文字の影" }

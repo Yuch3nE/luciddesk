@@ -1496,6 +1496,13 @@ mod tests {
                     (PanelTheme::Dark, Backdrop::Mica), options);
                 let local = |page| build_scene(&app, id, (900.0, 600.0), false, page, &mut 0.0, None).unwrap();
                 let (theme, panel) = (global(0), local(THEME_TAB));
+                let menu_strength = |s: &Scene| s.controls.iter().filter(|c|
+                    matches!(c.action, Action::Change(Event::ToggleMenuFollowsStrength))).count();
+                assert_eq!(menu_strength(&theme), 1);
+                assert_eq!(menu_strength(&panel), 0);
+                for key in ["ui-menu-follows-strength", "ui-menu-follows-strength-description"] {
+                    assert!(theme.text.iter().any(|(_, text, _)| text == crate::i18n::text(key)), "{locale} {key}");
+                }
                 let description = if supports_mica() { "ui-text-shadow-description" } else { "ui-text-shadow-acrylic-description" };
                 for key in ["ui-text-contrast-backing", "ui-text-shadow", description,
                     "ui-improve-text-readability-disable-to-preserve-full-transparency"] {

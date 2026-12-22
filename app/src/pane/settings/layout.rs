@@ -854,6 +854,14 @@ pub(super) fn theme_materials(
             form.footer_link(crate::i18n::text("ui-reset-material"), Action::StrengthReset);
         }
     });
+    if panel.is_none() {
+        form.toggle(
+            crate::i18n::text("ui-menu-follows-strength"),
+            crate::i18n::text("ui-menu-follows-strength-description"),
+            interface_flags::MENU_FOLLOWS_STRENGTH.get(),
+            Action::Change(Event::ToggleMenuFollowsStrength),
+        );
+    }
     text_readability(&mut form, options, panel.map(Panel::id), show_mica);
 }
 

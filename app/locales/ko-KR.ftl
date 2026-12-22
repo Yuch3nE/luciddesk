@@ -904,6 +904,8 @@ ui-dark-text = { "어두운 텍스트" }
 ui-text-contrast-backing = { "텍스트 배경 대비" }
 
 # 提高文字可读性；关闭后保留原始通透效果。
+ui-menu-follows-strength = { "우클릭 메뉴에 패널 재질 강도 적용" }
+ui-menu-follows-strength-description = { "우클릭 메뉴와 하위 메뉴에 해당 패널의 재질 강도를 적용합니다. 끄면 기본 강도(0)를 사용합니다." }
 ui-text-readability = { "텍스트 가독성" }
 ui-improve-text-readability-disable-to-preserve-full-transparency = { "필요에 따라 패널 배경 전체를 밝게 또는 어둡게 하여 글자를 선명하게 표시합니다." }
 ui-text-shadow = { "텍스트 그림자" }

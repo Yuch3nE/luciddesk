@@ -2,9 +2,10 @@
 use super::*;
 use luciddesk_api::FolderColumn;
 use SettingValue::{Boolean, Number, Text};
-const FLAGS: [(&str, &str, bool); 6] = [
+const FLAGS: [(&str, &str, bool); 7] = [
     ("interface.title_emoji_color", "pane_title_emoji_color", true),
     ("interface.compact_menu", "pane_compact_menu", true),
+    ("interface.menu_follows_strength", "pane_menu_follows_strength", false),
     ("panel_defaults.icon_only", "pane_icon_only", false),
     ("interface.header_divider", "pane_header_divider", true),
     ("interface.tab_left_aligned", "pane_tab_left_aligned", false),
@@ -196,6 +197,7 @@ mod tests {
         let before = read(&store).unwrap();
         assert_eq!(before["interface.tab_left_aligned"], Boolean(false));
         assert_eq!(before["interface.panel_shadow"], Boolean(false));
+        assert_eq!(before["interface.menu_follows_strength"], Boolean(false));
         assert_eq!(before["interface.system_corners"], Text("round".into()));
         assert_eq!(before["interface.snap_gap"], Number(5.0));
         assert_eq!(before["panel_defaults.icon_size"], Text("large".into()));
@@ -204,6 +206,7 @@ mod tests {
             ("interface.header_divider".into(), Boolean(false)),
             ("panel_defaults.icon_size".into(), Text("small".into())),
             ("interface.panel_shadow".into(), Boolean(true)),
+            ("interface.menu_follows_strength".into(), Boolean(true)),
             ("interface.snap_gap".into(), Number(32.0)),
             ("interface.system_corners".into(), Text("square".into())),
             ("folder_defaults.show_type".into(), Boolean(false)),
@@ -215,9 +218,9 @@ mod tests {
         assert_eq!(store.change_count(), count);
         super::super::save(&store, &updates).unwrap();
         assert_eq!(read(&store).unwrap(), after);
-        assert_eq!(store.change_count(), count + 8);
+        assert_eq!(store.change_count(), count + updates.len() as u64);
         super::super::save(&store, &updates).unwrap();
-        assert_eq!(store.change_count(), count + 8);
+        assert_eq!(store.change_count(), count + updates.len() as u64);
         for (key, value) in [
             ("interface.panel_shadow", Text("true".into())),
             ("interface.system_corners", Text("invalid".into())),
@@ -235,7 +238,7 @@ mod tests {
             invalid.insert(key.into(), value);
             assert!(super::super::save(&store, &invalid).is_err());
             assert_eq!(read(&store).unwrap(), after);
-            assert_eq!(store.change_count(), count + 8);
+            assert_eq!(store.change_count(), count + updates.len() as u64);
         }
         assert_eq!(notifications.load(std::sync::atomic::Ordering::Relaxed), 1);
         let defaults = folder::Defaults::load(&store).unwrap();

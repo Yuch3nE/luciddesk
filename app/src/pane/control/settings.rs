@@ -87,6 +87,7 @@ pub(super) fn runtime(state: &PaneApp) -> serde_json::Value {
         "desktop_double_click_hide":desktop_toggle::enabled(&state.store),
         "desktop_hidden":desktop_toggle::hidden(),
         "compact_menu":interface_flags::COMPACT_MENU.get(),
+        "menu_follows_strength":interface_flags::MENU_FOLLOWS_STRENGTH.get(),
         "header_divider":interface_flags::HEADER_DIVIDER.get(),
         "tab_left_aligned":interface_flags::TAB_LEFT_ALIGNED.get(),
         "tab_style":interface_flags::tab_style().name(),

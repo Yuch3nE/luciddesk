@@ -904,6 +904,8 @@ ui-dark-text = { "Тёмный текст" }
 ui-text-contrast-backing = { "Подложка для текста" }
 
 # 提高文字可读性；关闭后保留原始通透效果。
+ui-menu-follows-strength = { "Интенсивность материала как у панели" }
+ui-menu-follows-strength-description = { "Контекстные меню и подменю используют интенсивность материала панели. Если отключено, используется значение по умолчанию (0)." }
 ui-text-readability = { "Читаемость текста" }
 ui-improve-text-readability-disable-to-preserve-full-transparency = { "При необходимости осветляет или затемняет весь фон панели для улучшения читаемости." }
 ui-text-shadow = { "Тень текста" }

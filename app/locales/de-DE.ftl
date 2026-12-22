@@ -904,6 +904,8 @@ ui-dark-text = { "Dunkler Text" }
 ui-text-contrast-backing = { "Kontrasthintergrund" }
 
 # 提高文字可读性；关闭后保留原始通透效果。
+ui-menu-follows-strength = { "Materialstärke des Panels übernehmen" }
+ui-menu-follows-strength-description = { "Kontextmenüs und Untermenüs verwenden die Materialstärke des Panels. Wenn deaktiviert, gilt der Standardwert (0)." }
 ui-text-readability = { "Lesbarkeit" }
 ui-improve-text-readability-disable-to-preserve-full-transparency = { "Hellt den gesamten Panelhintergrund bei Bedarf auf oder dunkelt ihn ab." }
 ui-text-shadow = { "Textschatten" }

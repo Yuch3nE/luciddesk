@@ -1,4 +1,4 @@
-//! WinUI-inspired composition flyout. Uses the owning pane material, keeping tuned strength.
+//! WinUI-inspired composition flyout using the owning pane's material.
 #![allow(
     clippy::wildcard_imports,
     clippy::fn_params_excessive_bools,
@@ -210,7 +210,13 @@ pub(super) enum FlyoutMaterial {
 
 impl FlyoutMaterial {
     pub(super) fn panel(model: &super::GroupModel) -> Self {
-        Self::Panel(model.backdrop, model.options.text_shadow)
+        // Resolve once for the entire menu tree, including automatic text shadows.
+        let material = if model.monitor.is_some() || super::interface_flags::MENU_FOLLOWS_STRENGTH.get() {
+            model.backdrop
+        } else {
+            model.backdrop.base()
+        };
+        Self::Panel(material, model.options.text_shadow)
     }
 
     fn shadow_opacity(self) -> f32 {
@@ -311,7 +317,7 @@ fn icon_menu_matches_active_panel_and_preserves_list_mode() {
 }
 
 #[test]
-fn panel_menus_inherit_material_while_tray_and_picker_keep_their_defaults() {
+fn panel_menu_shadows_use_effective_strength_while_tray_and_picker_keep_their_defaults() {
     for dark in [true, false] {
         for base in [Backdrop::Mica, Backdrop::Acrylic] {
             for strength in 0..=100 {

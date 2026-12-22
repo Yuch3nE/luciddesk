@@ -108,6 +108,11 @@ pub(super) fn handle(
                 .save(&state.borrow().store, !interface_flags::COMPACT_MENU.get())?;
             Ok(false)
         }
+        Event::ToggleMenuFollowsStrength => {
+            let flag = &interface_flags::MENU_FOLLOWS_STRENGTH;
+            flag.save(&state.borrow().store, !flag.get())?;
+            Ok(false)
+        }
         Event::SetPanelIconDisplay(target, display) => {
             let mut s = state.borrow_mut();
             let panel = s.workspace.panel_mut(target).ok_or("panel does not exist")?;

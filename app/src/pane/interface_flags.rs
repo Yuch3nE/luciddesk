@@ -7,6 +7,7 @@ static PANE_TITLE_BOLD: Flag = Flag::new("pane_title_bold", true);
 static FOLDER_TITLE_BOLD: Flag = Flag::new("folder_title_bold", true);
 pub(super) static FOLDER_TITLE_ICON_COLOR: Flag = Flag::new("folder_title_icon_color", false);
 pub(super) static COMPACT_MENU: Flag = Flag::new("pane_compact_menu", true);
+pub(super) static MENU_FOLLOWS_STRENGTH: Flag = Flag::new("pane_menu_follows_strength", false);
 // Defaults for newly created panels; rendering reads each panel's IconDisplay.
 pub(super) static ICON_ONLY: Flag = Flag::new("pane_icon_only", false);
 pub(super) static TAB_LEFT_ALIGNED: Flag = Flag::new("pane_tab_left_aligned", false);
@@ -70,6 +71,7 @@ pub(super) fn load(store: &WorkspaceStore) -> Result<(), String> {
     load_system_corners(store)?;
     super::snap::load_gap(store)?;
     COMPACT_MENU.load(store)?;
+    MENU_FOLLOWS_STRENGTH.load(store)?;
     TITLE_EMOJI.load(store)?;
     FOLDER_TITLE_ICON_COLOR.load(store)
 }
@@ -133,6 +135,7 @@ pub(super) struct DisplayPreferences {
     folder_title_bold: bool,
     folder_title_icon_color: bool,
     compact_menu: bool,
+    menu_follows_strength: bool,
     header_divider: bool,
     tab_left_aligned: bool,
     tab_style: TabStyle,
@@ -148,6 +151,7 @@ pub(super) fn display_preferences() -> DisplayPreferences {
         folder_title_bold: FOLDER_TITLE_BOLD.get(),
         folder_title_icon_color: FOLDER_TITLE_ICON_COLOR.get(),
         compact_menu: COMPACT_MENU.get(),
+        menu_follows_strength: MENU_FOLLOWS_STRENGTH.get(),
         header_divider: HEADER_DIVIDER.get(),
         tab_left_aligned: TAB_LEFT_ALIGNED.get(),
         tab_style: tab_style(),
@@ -247,6 +251,50 @@ mod event_tests {
         assert!(flag.get());
         assert!(!TITLE_EMOJI.get());
         assert_eq!(state.borrow().store.preference(TITLE_EMOJI.key).unwrap(), None);
+    }
+
+    #[test]
+    fn menu_strength_defaults_off_and_reloads_after_each_toggle() {
+        use crate::pane::menu::FlyoutMaterial;
+        use luciddesk_core::{Backdrop, TextShadow};
+        struct Restore(bool);
+        impl Drop for Restore {
+            fn drop(&mut self) {
+                MENU_FOLLOWS_STRENGTH.value.store(self.0, Ordering::Relaxed);
+            }
+        }
+        let flag = &MENU_FOLLOWS_STRENGTH;
+        let _restore = Restore(flag.get());
+        let state = Rc::new(RefCell::new(test_state()));
+        let mut model = crate::pane::tests::test_model("Menu strength");
+        let material = |m: &crate::pane::GroupModel| match FlyoutMaterial::panel(m) {
+            FlyoutMaterial::Panel(backdrop, TextShadow::Auto) => backdrop,
+            _ => panic!("expected panel menu with automatic shadows"),
+        };
+        flag.load(&state.borrow().store).unwrap();
+        assert!(!flag.get());
+        for follow in [false, true, false] {
+            if flag.get() != follow {
+                events::handle(&state, model.active_tab, Event::ToggleMenuFollowsStrength).unwrap();
+                assert_eq!(flag.get(), follow);
+                flag.value.store(!follow, Ordering::Relaxed);
+                flag.load(&state.borrow().store).unwrap();
+                assert_eq!(flag.get(), follow);
+            }
+            for base in [Backdrop::Mica, Backdrop::Acrylic] {
+                for strength in [0, 19, 20, 50, 100] {
+                    let tuned = base.with_strength(strength);
+                    model.backdrop = tuned;
+                    assert_eq!(material(&model), if follow { tuned } else { base });
+                    assert_eq!(model.backdrop, tuned);
+                    model.monitor = Some(Default::default());
+                    assert_eq!(material(&model), tuned);
+                    model.monitor = None;
+                }
+            }
+            model.backdrop = Backdrop::Solid { color: 0x123456, opacity: 0.4 };
+            assert_eq!(material(&model), model.backdrop);
+        }
     }
 
     #[test]
@@ -620,7 +668,7 @@ mod display_cache_tests {
     #[test]
     fn settings_snapshot_tracks_each_display_preference() {
         let baseline = display_preferences();
-        for flag in [&TITLE_EMOJI, &COMPACT_MENU, &HEADER_DIVIDER, &PANEL_SHADOW, &ICON_ONLY, &TAB_LEFT_ALIGNED] {
+        for flag in [&TITLE_EMOJI, &COMPACT_MENU, &MENU_FOLLOWS_STRENGTH, &HEADER_DIVIDER, &PANEL_SHADOW, &ICON_ONLY, &TAB_LEFT_ALIGNED] {
             let original = flag.get();
             flag.value.store(!original, Ordering::Relaxed);
             let changed = display_preferences();

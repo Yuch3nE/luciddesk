@@ -251,6 +251,7 @@ enum Event {
     SetSystemRendering(bool),
     SetSystemCorners(interface_flags::SystemCorners),
     ToggleCompactMenu,
+    ToggleMenuFollowsStrength,
     SetTitleEmojiColor(bool),
     SetTitleBold { folder: bool, bold: bool },
     SetFolderTitleIconColor(bool),

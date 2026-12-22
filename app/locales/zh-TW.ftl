@@ -904,6 +904,8 @@ ui-dark-text = { "深色文字" }
 ui-text-contrast-backing = { "明暗底色保護" }
 
 # 提高文字可读性；关闭后保留原始通透效果。
+ui-menu-follows-strength = { "右鍵選單跟隨面板材質強度" }
+ui-menu-follows-strength-description = { "開啟後，右鍵選單和子選單使用所在面板的材質強度。關閉時使用預設強度（0）。" }
 ui-text-readability = { "文字可讀性" }
 ui-improve-text-readability-disable-to-preserve-full-transparency = { "視需要加深或提亮整個面板背景，讓文字更清晰。" }
 ui-text-shadow = { "文字陰影" }
