@@ -477,6 +477,14 @@ impl Surface {
         Ok(frame)
     }
 
+    /// WinUI SplitOpen reveal applied to the whole material and content tree.
+    pub(super) fn reveal(&mut self, progress: f32, upwards: bool) -> Result<()> {
+        if let Some(acrylic) = self.acrylic.as_mut() {
+            acrylic.reveal(self.swap.width(), self.swap.height(), progress, upwards)?;
+        }
+        Ok(())
+    }
+
     pub(super) fn has_composition_clip(&self) -> bool {
         self.layer.is_none() && self.acrylic.is_some()
     }

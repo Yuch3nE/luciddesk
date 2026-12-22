@@ -25,8 +25,9 @@ fn popup_matches_anchor_width_flips_up_and_stays_inside_negative_monitor_bounds(
             right: -20,
             bottom: 160,
         };
-        let (r, visible) = placement(anchor, work, scale, 232.0, 40);
-        assert!(r.top < anchor.top && r.bottom <= anchor.top);
+        let (r, visible, upwards) = placement(anchor, work, scale, 232.0, 40);
+        assert!(upwards && r.top < anchor.top);
+        assert!(r.bottom <= anchor.top + scale.round() as i32);
         assert!(
             r.left >= work.left
                 && r.right <= work.right
@@ -36,7 +37,7 @@ fn popup_matches_anchor_width_flips_up_and_stays_inside_negative_monitor_bounds(
         assert!(r.right - r.left >= anchor.right - anchor.left);
         assert_eq!(visible, 15);
     }
-    let (r, visible) = placement(
+    let (r, visible, upwards) = placement(
         RECT {
             left: 0,
             top: 40,
@@ -54,6 +55,7 @@ fn popup_matches_anchor_width_flips_up_and_stays_inside_negative_monitor_bounds(
         100,
     );
     assert!(r.left >= 0 && r.right <= 180 && r.top >= 0 && r.bottom <= 120);
+    assert!(!upwards);
     assert!(visible < 8);
 }
 
@@ -160,12 +162,12 @@ fn cached_layouts_render_visible_rows_and_selection_at_multiple_scales() {
             let mut highlights = vec![0.0; entries.len()];
             highlights[41] = 1.0;
             popup
-                .paint(&bitmap.target, scale, &highlights, false, dark, false)
+                .paint(&bitmap.target, scale, &highlights, false, dark, false, 1.0)
                 .unwrap();
             let first = bitmap.pixels().unwrap();
             // Idle redraws reuse the exact text layouts and palette.
             popup
-                .paint(&bitmap.target, scale, &highlights, false, dark, false)
+                .paint(&bitmap.target, scale, &highlights, false, dark, false, 1.0)
                 .unwrap();
             assert_eq!(first, bitmap.pixels().unwrap());
             if std::env::var_os("LUCIDDESK_TEST_EXPORT_SNAPSHOTS").is_some() && scale == 1.0 {
@@ -195,6 +197,35 @@ fn cached_layouts_render_visible_rows_and_selection_at_multiple_scales() {
             }
         }
     }
+}
+
+#[test]
+fn split_open_reveals_from_the_middle_line_toward_the_anchor() {
+    assert_eq!(split_open(0.0), 0.0);
+    assert_eq!(split_open(1.0), 1.0);
+    assert!(split_open(0.5) > 0.8);
+    let _sta = crate::pane::test_support::apartment();
+    let device = windows_canvas::GpuDevice::new_warp().unwrap();
+    let entries = rows(4);
+    let work = RECT { left: 0, top: 0, right: 400, bottom: 400 };
+    let highlights = vec![0.0; entries.len()];
+    let render = |anchor: RECT, reveal: f32| {
+        let mut popup = Popup::new(&entries, Options { anchor, current: Some(0) }, work, 1.0).unwrap();
+        let r = popup.bounds;
+        let (w, h) = ((r.right - r.left) as u32, (r.bottom - r.top) as u32);
+        let bitmap = crate::pane::canvas::Offscreen::new(&device, w, h).unwrap();
+        popup.paint(&bitmap.target, 1.0, &highlights, false, true, false, reveal).unwrap();
+        let pixels = bitmap.pixels().unwrap();
+        let alpha = move |y: u32| pixels[((y * w + w / 2) * 4 + 3) as usize];
+        (popup.upwards, alpha(4), alpha(h / 2), alpha(h - 5))
+    };
+    let below = RECT { left: 40, top: 60, right: 240, bottom: 92 };
+    let (upwards, top, _, bottom) = render(below, 0.0);
+    assert!(!upwards && top > 0 && bottom == 0, "below opens from the top half first");
+    assert!(render(below, 1.0).3 > 0);
+    let above = RECT { left: 40, top: 340, right: 240, bottom: 372 };
+    let (upwards, top, _, bottom) = render(above, 0.0);
+    assert!(upwards && top == 0 && bottom > 0, "above opens from the bottom half first");
 }
 
 #[test]

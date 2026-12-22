@@ -73,8 +73,9 @@ impl Painter {
         highlights: &[f32],
         appearance: (bool, bool),
         composition_clip: bool,
+        reveal: (f32, bool),
     ) -> windows::core::Result<()> {
-        let (_, dark) = appearance;
+        let (native, dark) = appearance;
         canvas::draw(context, scale, |target| {
             let px = 1.0 / scale;
             let width = (bounds.right - bounds.left) as f32 / scale;
@@ -90,11 +91,19 @@ impl Painter {
                 radius_x: style::WINDOW_RADIUS,
                 radius_y: style::WINDOW_RADIUS,
             };
-            // Opaque WinUI in-app fill: never depend on the host backdrop behind us.
-            if composition_clip {
-                target.fill_rect(&outer.rect, background);
-            } else {
-                target.fill_rounded_rect(&outer, background);
+            // WinUI SplitOpen: start at the middle line and grow toward the anchor side.
+            let splitting = reveal.0 < 1.0;
+            if splitting {
+                let band = height * (0.5 + 0.5 * reveal.0.clamp(0.0, 1.0));
+                let top = if reveal.1 { height - band } else { 0.0 };
+                target.push_clip(&Rect::from_xywh(0.0, top, width, band));
+            }
+            if !native {
+                if composition_clip {
+                    target.fill_rect(&outer.rect, background);
+                } else {
+                    target.fill_rounded_rect(&outer, background);
+                }
             }
             let border_grad = style::flyout_stroke(dark, 1.0);
             if composition_clip {
@@ -164,6 +173,9 @@ impl Painter {
                     },
                     scrollbar,
                 );
+            }
+            if splitting {
+                target.pop_clip();
             }
             target.finish()
         })

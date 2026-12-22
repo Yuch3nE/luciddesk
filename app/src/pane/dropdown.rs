@@ -41,9 +41,10 @@ pub(super) fn placement(
     scale: f32,
     desired_width: f32,
     count: usize,
-) -> (RECT, usize) {
+) -> (RECT, usize, bool) {
     let inset = (8.0 * scale).round() as i32;
-    let gap = 0;
+    // WinUI ComboBox popup overlaps the field edge by one physical pixel.
+    let gap = -(scale.round() as i32);
     let left_edge = work.left + inset.min((work.right - work.left).max(0) / 4);
     let right_edge = work.right - inset.min((work.right - work.left).max(0) / 4);
     let top_edge = work.top + inset.min((work.bottom - work.top).max(0) / 4);
@@ -84,6 +85,7 @@ pub(super) fn placement(
             bottom: top + height,
         },
         visible,
+        upwards,
     )
 }
 
@@ -257,6 +259,7 @@ impl Model {
 
 pub(super) struct Popup {
     pub bounds: RECT,
+    pub upwards: bool,
     pub model: Model,
     painter: painter::Painter,
     tooltip: Option<super::tooltip::Tooltip>,
@@ -270,10 +273,11 @@ impl Popup {
         scale: f32,
     ) -> windows::core::Result<Self> {
         let mut painter = painter::Painter::new(rows)?;
-        let (bounds, visible) = placement(options.anchor, work, scale, painter.width, rows.len());
+        let (bounds, visible, upwards) = placement(options.anchor, work, scale, painter.width, rows.len());
         painter.fit((bounds.right - bounds.left) as f32 / scale)?;
         Ok(Self {
             bounds,
+            upwards,
             model: Model::new(rows, options.current, visible),
             painter,
             tooltip: None,
@@ -319,6 +323,7 @@ impl Popup {
         native: bool,
         dark: bool,
         composition_clip: bool,
+        reveal: f32,
     ) -> windows::core::Result<()> {
         self.painter.paint(
             target,
@@ -328,8 +333,16 @@ impl Popup {
             highlights,
             (native, dark),
             composition_clip,
+            (reveal, self.upwards),
         )
     }
+}
+
+/// WinUI SplitOpenThemeAnimation: 250ms, cubic-bezier(0, 0, 0, 1).
+pub(super) const REVEAL_DURATION: Duration = Duration::from_millis(250);
+pub(super) fn split_open(t: f32) -> f32 {
+    let u = t.clamp(0.0, 1.0).cbrt();
+    (3.0 - 2.0 * u) * u * u
 }
 
 #[cfg(test)]
