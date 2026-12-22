@@ -10,14 +10,19 @@ use windows_sys::Win32::{
         Input::KeyboardAndMouse::{ReleaseCapture, SetCapture},
         WindowsAndMessaging::{
             DestroyWindow, GetCursorPos, GetSystemMetrics, HTCAPTION, HTCLIENT, HWND_TOPMOST,
-            SWP_SHOWWINDOW, SetForegroundWindow, SetWindowPos, SystemParametersInfoW, WA_INACTIVE,
+            IsIconic, IsWindowVisible, KillTimer, SWP_SHOWWINDOW, SetForegroundWindow,
+            SetTimer, SetWindowPos, SystemParametersInfoW, USER_TIMER_MINIMUM, WA_INACTIVE,
             WM_ACTIVATE, WM_CAPTURECHANGED, WM_CLOSE, WM_DESTROY, WM_ERASEBKGND, WM_KEYDOWN,
             WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_NCACTIVATE,
-            WM_NCCALCSIZE, WM_NCHITTEST, WM_NCPAINT, WM_PAINT, WS_EX_NOREDIRECTIONBITMAP,
+            WM_NCCALCSIZE, WM_NCHITTEST, WM_NCPAINT, WM_PAINT, WM_TIMER, WS_EX_NOREDIRECTIONBITMAP,
             WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
         },
     },
 };
+use std::time::{Duration, Instant};
+
+const MOTION_TIMER: usize = 1;
+const SCROLL_DURATION: Duration = Duration::from_millis(240);
 
 const WIDTH: i32 = 760;
 const HEIGHT: i32 = 620;
@@ -66,8 +71,15 @@ pub(in crate::pane) fn show(state: &Rc<RefCell<PaneApp>>, target: PanelId) -> Re
     let mut pressed: Option<usize> = None;
     let mut tab = 0usize;
     let mut scroll = 0.0f32;
+    let mut scroll_target = 0.0f32;
+    let mut scroll_motion = ToggleMotion::settled(0.0, Instant::now());
     let mut scroll_max = 0.0f32;
     let mut scroll_drag: Option<f32> = None;
+    let mut scroll_hover: Option<usize> = None;
+    let mut toggle_motion = std::collections::HashMap::<usize, ToggleMotion>::new();
+    let mut toggle_positions = std::collections::HashMap::<usize, f32>::new();
+    let mut interface_motion = motions::InterfaceMotion::default();
+    let mut motion_timer_running = false;
 
     let window = crate::window_visibility::HiddenWindow::create(
         &title,
@@ -94,6 +106,16 @@ pub(in crate::pane) fn show(state: &Rc<RefCell<PaneApp>>, target: PanelId) -> Re
                     return Some(0);
                 }
                 WM_DESTROY => return Some(0),
+                WM_TIMER if wp == MOTION_TIMER => {
+                    let visible = motion_timer_running && unsafe { IsWindowVisible(hwnd) != 0 && IsIconic(hwnd) == 0 };
+                    if visible {
+                        common::invalidate(hwnd);
+                    } else if motion_timer_running {
+                        motion_timer_running = false;
+                        unsafe { KillTimer(hwnd, MOTION_TIMER); }
+                    }
+                    return Some(0);
+                }
                 WM_KEYDOWN if wp == windows_sys::Win32::UI::Input::KeyboardAndMouse::VK_ESCAPE as usize => {
                     unsafe { DestroyWindow(hwnd) };
                     return Some(0);
@@ -116,6 +138,16 @@ pub(in crate::pane) fn show(state: &Rc<RefCell<PaneApp>>, target: PanelId) -> Re
             let (w, h) = (bounds.right as f32 / scale, bounds.bottom as f32 / scale);
             match msg {
                 WM_PAINT => {
+                    let now = Instant::now();
+                    let enabled = scrollbar::animations_enabled();
+                    let value = scroll_motion.retarget_with_duration(
+                        scroll_target, now, !cfg!(test) && enabled, SCROLL_DURATION,
+                    );
+                    let scroll_playing = (value - scroll_target).abs() > 0.01;
+                    let visual = if scroll_playing { value } else { scroll_target };
+                    if (visual - scroll).abs() > 0.001 {
+                        scroll = visual;
+                    }
                     let (scene, dark) = {
                         let app = state.borrow();
                         (
@@ -125,6 +157,32 @@ pub(in crate::pane) fn show(state: &Rc<RefCell<PaneApp>>, target: PanelId) -> Re
                     };
                     if let Some(scene) = scene {
                         scroll_max = scene.scroll_max;
+                        toggle_positions.clear();
+                        let mut animating = scroll_playing && (scroll - scroll_target).abs() > 0.01;
+                        for (i, control) in scene.controls.iter().enumerate().filter(|(_, c)| c.is_toggle()) {
+                            let to = if control.selected { 1.0 } else { 0.0 };
+                            let motion = toggle_motion.entry(i).or_insert_with(|| ToggleMotion::settled(to, now));
+                            let value = motion.retarget(to, now, enabled);
+                            animating |= (value - to).abs() > 0.0001;
+                            toggle_positions.insert(i, value);
+                        }
+                        let (motion, playing) = interface_motion.frame(&scene, motions::MotionInput {
+                            hover,
+                            pressed,
+                            scrollbar: scroll_drag.is_some().then_some(0).or(scroll_hover),
+                            now,
+                            enabled,
+                        });
+                        animating |= playing;
+                        let should_tick = animating
+                            && unsafe { IsWindowVisible(hwnd) != 0 && IsIconic(hwnd) == 0 };
+                        unsafe {
+                            if should_tick != motion_timer_running {
+                                motion_timer_running = should_tick
+                                    && SetTimer(hwnd, MOTION_TIMER, USER_TIMER_MINIMUM, None) != 0;
+                                if !motion_timer_running { KillTimer(hwnd, MOTION_TIMER); }
+                            }
+                        }
                         unsafe {
                             let mut ps = windows_sys::Win32::Graphics::Gdi::PAINTSTRUCT::default();
                             windows_sys::Win32::Graphics::Gdi::BeginPaint(hwnd, &raw mut ps);
@@ -144,13 +202,6 @@ pub(in crate::pane) fn show(state: &Rc<RefCell<PaneApp>>, target: PanelId) -> Re
                                     scene.window_border_radius,
                                     scale,
                                 )? else { return Ok(false); };
-                                let toggles: std::collections::HashMap<usize, f32> = scene
-                                    .controls
-                                    .iter()
-                                    .enumerate()
-                                    .filter(|(_, c)| c.is_toggle())
-                                    .map(|(i, c)| (i, if c.selected { 1.0 } else { 0.0 }))
-                                    .collect();
                                 painter.paint_animated(
                                     &target,
                                     &scene,
@@ -161,8 +212,8 @@ pub(in crate::pane) fn show(state: &Rc<RefCell<PaneApp>>, target: PanelId) -> Re
                                     surface.native,
                                     hover,
                                     None,
-                                    &toggles,
-                                    &motions::MotionFrame::default(),
+                                    &toggle_positions,
+                                    &motion,
                                     surface.has_composition_clip(),
                                 )?;
                                 surface.end_frame()?;
@@ -173,8 +224,14 @@ pub(in crate::pane) fn show(state: &Rc<RefCell<PaneApp>>, target: PanelId) -> Re
                 }
                 WM_MOUSEWHEEL => {
                     let delta = ((wp >> 16) as u16 as i16) as f32 / 120.0;
-                    scroll = (scroll - delta * 64.0).clamp(0.0, scroll_max);
+                    scroll_target = (scroll_target - delta * 64.0).clamp(0.0, scroll_max);
+                    if !scrollbar::animations_enabled() {
+                        scroll = scroll_target;
+                        scroll_motion = ToggleMotion::settled(scroll_target, Instant::now());
+                    }
                     hover = None;
+                    pressed = None;
+                    scroll_hover = None;
                     common::invalidate(hwnd);
                 }
                 WM_MOUSEMOVE | WM_LBUTTONDOWN | WM_LBUTTONUP | WM_MOUSELEAVE | WM_CAPTURECHANGED => {
@@ -186,6 +243,7 @@ pub(in crate::pane) fn show(state: &Rc<RefCell<PaneApp>>, target: PanelId) -> Re
                     if msg == WM_MOUSELEAVE {
                         hover = None;
                         pressed = None;
+                        scroll_hover = None;
                         common::invalidate(hwnd);
                         return Some(0);
                     }
@@ -209,6 +267,7 @@ pub(in crate::pane) fn show(state: &Rc<RefCell<PaneApp>>, target: PanelId) -> Re
                     };
                     let Some(scene) = scene else { return Some(0); };
                     scroll_max = scene.scroll_max;
+                    scroll_hover = motions::scrollbar_at(&scene, x, y);
                     if msg == WM_LBUTTONDOWN
                         && scroll_drag.is_none()
                         && let (Some(bar), Some(viewport)) = (scene.scrollbar(), scene.viewport)
@@ -225,6 +284,8 @@ pub(in crate::pane) fn show(state: &Rc<RefCell<PaneApp>>, target: PanelId) -> Re
                         if let Some(bar) = scene.scrollbar() {
                             scroll = bar.drag_to(y, grab);
                         }
+                        scroll_target = scroll;
+                        scroll_motion = ToggleMotion::settled(scroll, Instant::now());
                         if msg == WM_LBUTTONUP {
                             scroll_drag = None;
                             unsafe { ReleaseCapture() };
@@ -269,19 +330,20 @@ pub(in crate::pane) fn show(state: &Rc<RefCell<PaneApp>>, target: PanelId) -> Re
                                 Action::Page(page) if page < TABS.len() => {
                                     tab = page;
                                     scroll = 0.0;
+                                    scroll_target = 0.0;
+                                    scroll_motion = ToggleMotion::settled(0.0, Instant::now());
                                     hover = None;
-                                    common::invalidate(hwnd);
                                 }
                                 action if !is_slider(&action) => {
                                     if let Action::Change(event) = action {
                                         let _ = events::handle(&state, target, event);
                                     }
                                     hover = None;
-                                    common::invalidate(hwnd);
                                 }
                                 _ => {}
                             }
                         }
+                        common::invalidate(hwnd);
                     }
                 }
                 _ => {}
@@ -440,6 +502,9 @@ fn build_scene(
         2 => appearance_tab(&mut form, panel, target, dark),
         _ => layout_tab(&mut form, panel, target, options),
     }
+    s.navigation_viewport = Some(Rect::from_xywh(0.0, 104.0, SIDEBAR, (height - 104.0 - 12.0).max(0.0)));
+    let mut navigation_offset = 0.0;
+    s.scroll_navigation(&mut navigation_offset);
     let mut offset = *scroll;
     s.scroll_to(width, height, &mut offset);
     *scroll = offset;
