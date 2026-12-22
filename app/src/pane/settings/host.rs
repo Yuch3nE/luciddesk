@@ -234,7 +234,7 @@ pub(super) fn show_at(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: u
     let mut scroll_hover = None;
     let prepared = Rc::clone(&host.prepared);
     let window = crate::window_visibility::HiddenWindow::create(
-        crate::i18n::text("ui-luciddesk-settings"), (900, DEFAULT_HEIGHT), WS_OVERLAPPEDWINDOW,
+        crate::i18n::text("ui-luciddesk-settings"), (DEFAULT_WIDTH, DEFAULT_HEIGHT), WS_OVERLAPPEDWINDOW,
         WS_EX_APPWINDOW | WS_EX_NOREDIRECTIONBITMAP | WS_EX_NOACTIVATE, std::ptr::null_mut(),
         move |hwnd, msg, wp, lp| {
             controls::dropdown_owner_message(hwnd, msg, wp);
@@ -1118,29 +1118,7 @@ pub(super) fn show_at(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: u
     install_settings_frame(window.hwnd())?;
     unsafe {
         let hwnd = window.hwnd().cast();
-        let dpi = common::scale(hwnd);
-        let mut monitor = MONITORINFO {
-            cbSize: size_of::<MONITORINFO>() as u32,
-            ..Default::default()
-        };
-        if GetMonitorInfoW(
-            MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST),
-            &raw mut monitor,
-        ) != 0
-        {
-            let work = monitor.rcWork;
-            let width = ((900.0 * dpi).round() as i32).min(work.right - work.left);
-            let height = ((DEFAULT_HEIGHT as f32 * dpi).round() as i32).min(work.bottom - work.top);
-            SetWindowPos(
-                hwnd,
-                std::ptr::null_mut(),
-                work.left + (work.right - work.left - width) / 2,
-                work.top + (work.bottom - work.top - height) / 2,
-                width,
-                height,
-                SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED,
-            );
-        }
+        center_settings(hwnd, hwnd);
         if initial_page == GENERAL_PAGE {
             SendMessageW(hwnd, REFRESH_STARTUP, 0, 0);
         }

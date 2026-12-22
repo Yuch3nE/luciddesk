@@ -2,20 +2,11 @@
 use super::*;
 use crate::pane::window::common;
 use luciddesk_core::{IconDisplay, IconSize, PaneOptions, PanelTabStyle};
-use windows_sys::Win32::{
-    Foundation::{HWND, POINT, RECT},
-    UI::{
-        Controls::WM_MOUSELEAVE,
-        HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI},
-    },
-};
 use std::time::Instant;
 #[cfg(test)]
 use std::time::Duration;
+use windows_sys::Win32::{Foundation::HWND, UI::Controls::WM_MOUSELEAVE};
 
-
-const WIDTH: i32 = 900;
-const HEIGHT: i32 = DEFAULT_HEIGHT;
 const LAYOUT_TAB: usize = 1;
 const VIEW_TAB: usize = 2;
 const THEME_TAB: usize = 3;
@@ -78,7 +69,7 @@ pub(in crate::pane) fn show(state: &Rc<RefCell<PaneApp>>, target: PanelId) -> Re
 
     let window = crate::window_visibility::HiddenWindow::create(
         &title,
-        (WIDTH, HEIGHT),
+        (DEFAULT_WIDTH, DEFAULT_HEIGHT),
         WS_OVERLAPPEDWINDOW,
         WS_EX_APPWINDOW | WS_EX_NOREDIRECTIONBITMAP | WS_EX_NOACTIVATE,
         std::ptr::null_mut(),
@@ -409,19 +400,9 @@ pub(in crate::pane) fn show(state: &Rc<RefCell<PaneApp>>, target: PanelId) -> Re
     install_settings_frame(hwnd)?;
     state.borrow_mut().panel_settings = Some((target, window));
 
-    let bounds = placement(common::scale(hwnd));
-    unsafe {
-        SetWindowPos(
-            hwnd,
-            std::ptr::null_mut(),
-            bounds.left,
-            bounds.top,
-            bounds.right - bounds.left,
-            bounds.bottom - bounds.top,
-            SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED,
-        );
-        window_host::show(hwnd, &prepared);
-    }
+    let reference = panel_hwnd(&state.borrow(), target).unwrap_or(hwnd);
+    center_settings(hwnd, reference);
+    unsafe { window_host::show(hwnd, &prepared); }
     Ok(())
 }
 
@@ -871,44 +852,10 @@ fn view_tab(form: &mut SettingsForm<'_>, app: &PaneApp, panel: &Panel, target: P
     });
 }
 
-fn placement(fallback_scale: f32) -> RECT {
-    let mut cursor = POINT::default();
-    let mut info = MONITORINFO {
-        cbSize: std::mem::size_of::<MONITORINFO>() as u32,
-        ..Default::default()
-    };
-    unsafe {
-        GetCursorPos(&raw mut cursor);
-        let monitor = MonitorFromPoint(cursor, MONITOR_DEFAULTTONEAREST);
-        if GetMonitorInfoW(monitor, &raw mut info) == 0 {
-            info.rcWork = RECT {
-                left: 0, top: 0, right: GetSystemMetrics(0), bottom: GetSystemMetrics(1),
-            };
-        }
-        let (mut dx, mut dy) = (0, 0);
-        let scale = if GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &raw mut dx, &raw mut dy) >= 0 && dx > 0 {
-            dx as f32 / 96.0
-        } else {
-            fallback_scale
-        };
-        fit_to_monitor(cursor, info.rcWork, scale)
-    }
-}
-
-fn fit_to_monitor(cursor: POINT, work: RECT, scale: f32) -> RECT {
-    let w = ((WIDTH as f32 * scale).round() as i32).min(work.right - work.left);
-    let h = ((HEIGHT as f32 * scale).round() as i32).min(work.bottom - work.top);
-    let mut x = cursor.x + 12;
-    let mut y = cursor.y + 12;
-    if x + w > work.right {
-        x = cursor.x - w - 12;
-    }
-    if y + h > work.bottom {
-        y = cursor.y - h - 12;
-    }
-    x = x.clamp(work.left, (work.right - w).max(work.left));
-    y = y.clamp(work.top, (work.bottom - h).max(work.top));
-    RECT { left: x, top: y, right: x + w, bottom: y + h }
+fn panel_hwnd(app: &PaneApp, target: PanelId) -> Option<HWND> {
+    // Inactive tabs share the active tab's native window and monitor.
+    let active = app.workspace.tab_group(target).map_or(target, |group| group.active);
+    app.views.iter().find(|view| view.id == active).map(|view| view.window.hwnd().cast())
 }
 
 #[cfg(test)]
@@ -1130,14 +1077,59 @@ mod tests {
     }
 
     #[test]
-    fn settings_fit_scaled_work_areas_on_either_side_of_primary() {
-        let left = RECT { left: -1280, top: -100, right: 0, bottom: 580 };
-        let r = fit_to_monitor(POINT { x: -10, y: 540 }, left, 1.25);
-        assert!(r.left >= left.left && r.right <= left.right);
-        assert_eq!((r.right - r.left, r.top, r.bottom), (1125, -100, 580));
-        let right = RECT { left: 1920, top: 0, right: 4480, bottom: 1400 };
-        let r = fit_to_monitor(POINT { x: 2000, y: 200 }, right, 1.5);
-        assert_eq!((r.left, r.top, r.right - r.left, r.bottom - r.top), (2012, 212, 1350, 900));
+    fn settings_center_on_scaled_work_areas_and_fit_small_displays() {
+        use windows_sys::Win32::Foundation::RECT;
+        for (work, scale, expected) in [
+            (RECT { left: 0, top: 0, right: 1920, bottom: 1040 }, 1.0, (510, 220, 900, 600)),
+            (RECT { left: -1280, top: -100, right: 0, bottom: 580 }, 1.25, (-1203, -100, 1125, 680)),
+            (RECT { left: 1920, top: 0, right: 4480, bottom: 1400 }, 1.5, (2525, 250, 1350, 900)),
+            (RECT { left: 64, top: 42, right: 1366, bottom: 768 }, 2.0, (64, 42, 1302, 726)),
+        ] {
+            let r = centered_bounds(work, scale);
+            assert_eq!((r.left, r.top, r.right - r.left, r.bottom - r.top), expected);
+        }
+    }
+
+    #[test]
+    fn inactive_tab_settings_center_on_the_shared_window_monitor_only_on_first_show() {
+        use windows_sys::Win32::Foundation::RECT;
+        let _sta = crate::pane::test_support::apartment();
+        let mut app = crate::pane::tests::test_state();
+        let [active, target] = [1, 2].map(PanelId::new);
+        app.workspace.set_tab_groups(vec![luciddesk_core::PaneTabs {
+            members: vec![active, target], active,
+        }]).unwrap();
+        let state = Rc::new(RefCell::new(app));
+        create_view(&state, active).unwrap();
+        let owner = state.borrow().views[0].window.hwnd().cast();
+        assert_eq!(panel_hwnd(&state.borrow(), target), Some(owner));
+        if let Some(other) = luciddesk_window::enumerate_monitors().iter().find(|m| !m.primary) {
+            let work = other.work_area;
+            unsafe {
+                assert_ne!(SetWindowPos(owner, std::ptr::null_mut(), work.x, work.y, 360, 240,
+                    SWP_NOZORDER | SWP_NOACTIVATE), 0);
+            }
+        }
+        show(&state, target).unwrap();
+        let hwnd = state.borrow().panel_settings.as_ref().unwrap().1.hwnd();
+        unsafe {
+            let monitor = MonitorFromWindow(owner, MONITOR_DEFAULTTONEAREST);
+            assert_eq!(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST), monitor);
+            let mut info = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
+            assert_ne!(GetMonitorInfoW(monitor, &raw mut info), 0);
+            let work = info.rcWork;
+            let mut r = RECT::default();
+            assert_ne!(GetWindowRect(hwnd, &raw mut r), 0);
+            assert!(r.left >= work.left && r.top >= work.top && r.right <= work.right && r.bottom <= work.bottom);
+            assert!(((r.left - work.left) - (work.right - r.right)).abs() <= 1);
+            assert!(((r.top - work.top) - (work.bottom - r.bottom)).abs() <= 1);
+            assert_ne!(SetWindowPos(hwnd, std::ptr::null_mut(), work.left, work.top, 0, 0,
+                SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE), 0);
+            show(&state, target).unwrap();
+            assert_ne!(GetWindowRect(hwnd, &raw mut r), 0);
+            assert_eq!((r.left, r.top), (work.left, work.top));
+            SendMessageW(hwnd, WM_CLOSE, 0, 0);
+        }
     }
 
     #[test]
@@ -1537,7 +1529,7 @@ mod tests {
         let target = app.workspace.panels()[0].id();
         for tab in 0..TABS.len() {
             let mut scroll = 0.0;
-            let scene = build_scene(&app, target, (WIDTH as f32, HEIGHT as f32), false, tab, &mut scroll, None)
+            let scene = build_scene(&app, target, (DEFAULT_WIDTH as f32, DEFAULT_HEIGHT as f32), false, tab, &mut scroll, None)
                 .expect("panel settings scene");
             assert!(scene.viewport.is_some());
             let headings: Vec<_> = scene.text[scene.navigation_text.clone()].iter()
