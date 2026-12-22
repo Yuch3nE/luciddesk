@@ -460,7 +460,8 @@ mod tests {
                     (25 | 70, Event::SetViewMode(ViewMode::Icons { icon_only })) => icon_only == (row.id == 70),
                     (25 | 70..=73, Event::SetPanelIconDisplay(id, _)) => id == active,
                     (31..=33, Event::ToggleFolderColumn(c)) => i32::from(c) == row.id - 30,
-                    (42, Event::CloseTabId(id)) | (49, Event::DetachTab(id)) => id == target,
+                    (17, Event::PanelSettings(id)) | (42, Event::CloseTabId(id))
+                    | (49, Event::DetachTab(id)) => id == target,
                     (43, Event::RenameTitle) => tab.is_none(),
                     (43, Event::RenameTab(id)) => tab == Some(id),
                     (44 | 45, Event::MoveTabId(id, _)) => id == target,
