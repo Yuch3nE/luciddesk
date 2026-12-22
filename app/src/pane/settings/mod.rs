@@ -11,7 +11,6 @@ use super::native_graphics::canvas_result;
 use super::search::everything_settings;
 use super::*;
 use luciddesk_core::{Backdrop, PanelTheme};
-use luciddesk_window::{composition::FirstFrame, controls::motion::ScalarMotion};
 use luciddesk_window::controls::NavigationItem;
 use windows::Win32::Graphics::Direct2D::ID2D1DeviceContext;
 use windows_sys::Win32::{
@@ -52,176 +51,7 @@ const REVEAL_TIMER: usize = 0x4c5055;
 pub(super) const DEFAULT_HEIGHT: i32 = 600;
 const MIN_HEIGHT: f32 = 560.0;
 
-struct PendingReveal {
-    started: std::time::Instant,
-    ready: Box<dyn Fn() -> bool>,
-    fade: bool,
-}
-
-impl PendingReveal {
-    fn start(
-        hwnd: windows_sys::Win32::Foundation::HWND,
-        surface: Option<&super::composition::Surface>,
-    ) -> Option<Self> {
-        let fade = scrollbar::animations_enabled()
-            && surface.is_some_and(|s| s.opacity(0.0).is_ok());
-        let ready = surface
-            .and_then(|s| s.commit_ready().ok())
-            .unwrap_or_else(|| Box::new(|| true));
-        if unsafe { SetTimer(hwnd, REVEAL_TIMER, USER_TIMER_MINIMUM, None) } != 0 {
-            return Some(Self {
-                started: std::time::Instant::now(),
-                ready,
-                fade,
-            });
-        }
-        if let Some(surface) = surface {
-            let _ = surface.opacity(1.0);
-        }
-        unsafe {
-            let _ = cloak(hwnd, false);
-            SetForegroundWindow(hwnd);
-        }
-        None
-    }
-
-    fn tick(
-        &mut self,
-        hwnd: windows_sys::Win32::Foundation::HWND,
-        surface: Option<&super::composition::Surface>,
-    ) -> bool {
-        let timed_out = self.started.elapsed().as_secs() >= 1;
-        if !(self.ready)() && !timed_out {
-            return true;
-        }
-        let fade = self.fade && !timed_out;
-        unsafe {
-            KillTimer(hwnd, REVEAL_TIMER);
-            let _ = cloak(hwnd, false);
-            SetForegroundWindow(hwnd);
-        }
-        // Start the fade after uncloaking the committed 0-opacity frame so
-        // waiting for backdrop sampling and commit does not consume the animation.
-        if let Some(surface) = surface
-            && (!fade || surface.fade_in().is_err())
-        {
-            let _ = surface.opacity(1.0);
-        }
-        false
-    }
-}
-
-unsafe fn reveal_settings_window(
-    hwnd: windows_sys::Win32::Foundation::HWND,
-    prepared: &std::cell::Cell<bool>,
-) {
-    unsafe {
-        // Cloaking keeps the visible HWND in DWM composition without exposing
-        // a partial frame. A hidden HWND cannot prepare host backdrop sampling.
-        if composition::downlevel_transient_windows() {
-            if PostMessageW(hwnd, PREPARE_REVEAL, 1, 0) == 0 {
-                show_prepared_window(hwnd, prepared);
-            }
-        } else if cloak(hwnd, true).is_ok() {
-            prepared.set(true);
-            ShowWindow(hwnd, SW_SHOWNOACTIVATE);
-            if PostMessageW(hwnd, PREPARE_REVEAL, 0, 0) == 0 {
-                let _ = cloak(hwnd, false);
-                SetForegroundWindow(hwnd);
-            }
-        } else {
-            show_prepared_window(hwnd, prepared);
-        }
-    }
-}
-
 use crate::window_visibility::defer_show;
-
-struct PreparedReveal {
-    first_frame: Option<FirstFrame>,
-    fade: Option<ScalarMotion>,
-}
-
-impl PreparedReveal {
-    fn start(
-        hwnd: windows_sys::Win32::Foundation::HWND,
-        surface: Option<&super::composition::Surface>,
-    ) -> Option<Self> {
-        let surface = surface?;
-        let fade = (scrollbar::animations_enabled() && surface.opacity(0.0).is_ok())
-            .then(|| ScalarMotion::settled(0.0));
-        if fade.is_some() {
-            luciddesk_window::composition::set_window_transitions(hwnd, false);
-        }
-        if let Ok(ready) = surface.commit_ready()
-            && unsafe { SetTimer(hwnd, REVEAL_TIMER, USER_TIMER_MINIMUM, None) } != 0
-        {
-            return Some(Self { first_frame: Some(FirstFrame::new(ready)), fade });
-        }
-        if fade.is_some() {
-            luciddesk_window::composition::set_window_transitions(hwnd, true);
-        }
-        let _ = surface.opacity(1.0);
-        None
-    }
-
-    fn tick(
-        &mut self,
-        hwnd: windows_sys::Win32::Foundation::HWND,
-        prepared: &std::cell::Cell<bool>,
-        surface: Option<&super::composition::Surface>,
-    ) -> bool {
-        if let Some(frame) = &self.first_frame {
-            if !frame.ready() {
-                return true;
-            }
-            self.first_frame = None;
-            show_prepared_window(hwnd, prepared);
-            // Restore native transitions right after the initial show so closing
-            // and minimizing keep their OS animations even if closed mid-fade.
-            luciddesk_window::composition::set_window_transitions(hwnd, true);
-            // Start the fade on the next tick so precomposing and showing the
-            // window cannot use up the animation time.
-            if self.fade.is_some() {
-                return true;
-            }
-        }
-        if let (Some(fade), Some(surface)) = (&mut self.fade, surface) {
-            let (opacity, playing) = fade.retarget(
-                1.0, std::time::Instant::now(), scrollbar::animations_enabled(),
-                super::animation::SETTINGS_DURATION,
-            );
-            if surface.opacity(opacity).is_ok() && playing {
-                return true;
-            }
-            let _ = surface.opacity(1.0);
-        }
-        unsafe { KillTimer(hwnd, REVEAL_TIMER); }
-        false
-    }
-}
-
-fn show_prepared_window(hwnd: windows_sys::Win32::Foundation::HWND, prepared: &std::cell::Cell<bool>) {
-    prepared.set(true);
-    unsafe {
-        ShowWindow(hwnd, SW_SHOWNOACTIVATE);
-        windows_sys::Win32::Graphics::Gdi::InvalidateRect(hwnd, std::ptr::null(), 0);
-        SetForegroundWindow(hwnd);
-    }
-}
-
-unsafe fn cloak(
-    hwnd: windows_sys::Win32::Foundation::HWND,
-    hidden: bool,
-) -> windows::core::Result<()> {
-    unsafe {
-        super::native_graphics::set_attribute(
-            windows::Win32::Foundation::HWND(hwnd),
-            windows::Win32::Graphics::Dwm::DWMWA_CLOAK.0,
-            &i32::from(hidden),
-        )
-    }
-}
 use windows_sys::Win32::UI::Controls::WM_MOUSELEAVE;
 
 #[derive(Clone)]
@@ -282,6 +112,32 @@ enum Action {
     ShowPanelsReset,
     PeekReset,
 }
+
+impl Action {
+    fn slider_step(&self, key: u16) -> Option<Self> {
+        let step = |value: f32, (min, max): (f32, f32), increment: f32| match key {
+            VK_LEFT => Some((value - increment).max(min)),
+            VK_RIGHT => Some((value + increment).min(max)),
+            VK_HOME => Some(min),
+            VK_END => Some(max),
+            _ => None,
+        };
+        Some(match *self {
+            Self::Channel(channel, v) => Self::Channel(channel, step(f32::from(v), (0.0, 255.0), 1.0)? as u8),
+            Self::Opacity(v) => Self::Opacity(step(f32::from(v), (0.0, 100.0), 1.0)? as u8),
+            Self::Strength(v) => Self::Strength(step(f32::from(v), (0.0, 100.0), 1.0)? as u8),
+            Self::GridSize(v) => Self::GridSize(step(v, grid_range(), 1.0)?),
+            Self::SnapGap(v) => Self::SnapGap(step(v as f32, (0.0, snap::MAX_GAP as f32), 1.0)? as u32),
+            Self::Radius(v) => Self::Radius(step(v, (0.0, luciddesk_core::PaneOptions::MAX_CORNER_RADIUS), 0.1)?),
+            _ => return None,
+        })
+    }
+}
+
+mod interaction;
+use interaction::{ScrollState, ScrollDrag, GestureEnd};
+mod window_host;
+use window_host::{WindowHost, SettingsFrame};
 mod lifecycle;
 use lifecycle::*;
 mod font_search;

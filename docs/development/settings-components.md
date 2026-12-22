@@ -6,7 +6,12 @@
 
 | 文件 | 职责 |
 | --- | --- |
-| `app/src/pane/settings/mod.rs` | 窗口消息、Action 分派、焦点、编辑、滚动及场景刷新 |
+| `app/src/pane/settings/mod.rs` | 共享的 Scene、Action、窗口消息与滑块键盘步进 |
+| `app/src/pane/settings/host.rs`、`panel_window.rs`、`classification/host.rs` | 主设置、面板设置、分类窗口各自的场景与业务操作 |
+| `app/src/pane/settings/window_host.rs` | 首帧显示、字体及语言变化、窗口合成与绘制失败重试 |
+| `app/src/pane/settings/interaction.rs` | 命中、焦点遍历、鼠标捕获、滚动和拖动结束原因 |
+| `app/src/pane/settings/motions.rs` | 每个窗口的动画定时器、开关轨迹及控件动画 |
+| `app/src/pane/settings/lifecycle.rs` | 待保存的全局样式、关闭清理与延迟错误报告 |
 | `app/src/pane/settings/layout.rs` | 导航与各页布局，将当前值绑定为组件和 Action |
 | `app/src/pane/settings/components.rs` | Tokens、Palette、SettingsForm、文字测量、视口与裁剪 |
 | `app/src/pane/settings/controls.rs` | 控件种类、Scene 控件构造、滑块几何与公共选项菜单 |
@@ -17,6 +22,16 @@
 | `app/src/pane/settings/tests.rs` | 布局、渲染、交互及原生编辑框回归测试 |
 
 `Scene` 保存文本、卡片、控件、预览和视口几何；页面构造组件并绑定 `Action`，窗口事件处理执行操作，再按变化重建场景。公共组件不直接访问存储。新增设置应沿用这条路径，不把持久化放进绘制或命中代码。
+
+## 窗口与交互生命周期
+
+主设置、面板设置和分类窗口各自持有一个 `WindowHost`。窗口定位后通过 `window_host::show` 在最终尺寸绘制首帧，再走系统支持的显示过渡。字号和字体资源随窗口释放。语言或字体变化时，`refresh_typography` 重新创建绘制格式，失败时沿用现有格式并在下次刷新重试。
+
+交互状态属于当前窗口。开关动画复用前检查控件所在位置与绑定的操作，切页时清理旧轨迹。下拉框按所属 HWND 查询展开状态，动画和绘制共用同一帧的结果。需要区分同类控件时，要检查业务标识和位置，不能仅按控件数组的索引匹配。
+
+面板设置的滑块预览只修改实时视图，松开鼠标后才写入面板配置。滚轮、失焦、失去捕获、取消或关闭都会丢弃该次预览，后续的鼠标松开消息不能再提交它。主设置保留已有的全局样式提交策略。分类窗口单独处理规则重排和原生输入框。窗口关闭时先解除应用状态借用，再释放捕获与窗口资源。
+
+面板设置支持 Tab、Shift+Tab 和上下方向键移动焦点，空格或回车激活控件。滑块用左右方向键步进，Home 和 End 选择端点。Page Up 和 Page Down 翻页，Esc 关闭窗口。
 
 ## 设置标题栏
 

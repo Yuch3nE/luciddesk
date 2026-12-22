@@ -11,6 +11,23 @@ pub const FOLD_DURATION: Duration = Duration::from_millis(200);
 pub const SETTINGS_DURATION: Duration = luciddesk_window::controls::motion::WINDOW_FADE_DURATION;
 pub const PANE_SHOW_DURATION: Duration = Duration::from_millis(160);
 
+/// Physical pixel rows shared by the flyout's composition clip, paint and pointer input.
+pub(super) fn split_open_band(
+    origin: &std::ops::Range<i32>,
+    extent: &std::ops::Range<i32>,
+    progress: f32,
+) -> std::ops::Range<i32> {
+    if extent.is_empty() || progress >= 1.0 {
+        return extent.clone();
+    }
+    let top = origin.start.clamp(extent.start, extent.end - 1);
+    let bottom = origin.end.clamp(top + 1, extent.end);
+    let t = progress.max(0.0);
+    let above = ((top - extent.start) as f32 * t).round() as i32;
+    let below = ((extent.end - bottom) as f32 * t).round() as i32;
+    top - above..bottom + below
+}
+
 // Weak ownership keeps COM objects on their UI thread without retaining them
 // beyond the last animated window (including short-lived test apartments).
 thread_local! { static ENGINE: RefCell<Weak<Engine>> = RefCell::new(Weak::new()); }

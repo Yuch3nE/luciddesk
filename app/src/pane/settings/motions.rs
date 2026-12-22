@@ -10,6 +10,62 @@ const PRESS_DURATION: Duration = Duration::from_millis(75);
 const SLIDE_DURATION: Duration = SETTINGS_DURATION;
 const PAGE_ENTER_DURATION: Duration = Duration::from_millis(135);
 
+// Window-local timer. Only arm on the transition to active, so frequent
+// pointer messages cannot continuously postpone a pending animation tick.
+#[derive(Default)]
+pub(super) struct FrameTimer {
+    running: bool,
+}
+
+impl FrameTimer {
+    pub fn sync(&mut self, hwnd: windows_sys::Win32::Foundation::HWND, active: bool) -> bool {
+        let active = active && unsafe { IsWindowVisible(hwnd) != 0 && IsIconic(hwnd) == 0 };
+        if active != self.running {
+            self.running = if active {
+                unsafe { SetTimer(hwnd, CONTROL_MOTION_TIMER, USER_TIMER_MINIMUM, None) != 0 }
+            } else {
+                unsafe { KillTimer(hwnd, CONTROL_MOTION_TIMER); }
+                false
+            };
+        }
+        self.running
+    }
+
+    pub fn tick(&mut self, hwnd: windows_sys::Win32::Foundation::HWND) -> bool {
+        self.sync(hwnd, self.running)
+    }
+}
+
+#[derive(Default)]
+pub(super) struct ToggleMotions {
+    tracks: HashMap<usize, (Control, ToggleMotion)>,
+    pub positions: HashMap<usize, f32>,
+}
+
+impl ToggleMotions {
+    pub fn clear(&mut self) {
+        self.tracks.clear();
+        self.positions.clear();
+    }
+
+    pub fn frame(&mut self, scene: &Scene, now: Instant, enabled: bool) -> bool {
+        self.tracks.retain(|index, (old, _)| {
+            scene.controls.get(*index).is_some_and(|new| old.same_toggle(new))
+        });
+        self.positions.clear();
+        let mut playing = false;
+        for (index, control) in scene.controls.iter().enumerate().filter(|(_, c)| c.is_toggle()) {
+            let to = f32::from(u8::from(control.selected));
+            let (_, motion) = self.tracks.entry(index)
+                .or_insert_with(|| (control.clone(), ToggleMotion::settled(to, now)));
+            let value = motion.retarget(to, now, enabled);
+            playing |= (value - to).abs() > 0.0001;
+            self.positions.insert(index, value);
+        }
+        playing
+    }
+}
+
 #[derive(Clone, Copy, Default)]
 pub(super) struct ControlMotion {
     pub hover: Option<f32>,
@@ -23,6 +79,7 @@ pub(super) struct ControlMotion {
 #[derive(Default)]
 pub(super) struct MotionFrame {
     pub controls: HashMap<usize, ControlMotion>,
+    pub open_dropdown: Option<usize>,
     pub nav_indicator: Option<Rect>,
     pub segment_pills: HashMap<usize, Rect>,
     pub page_enter: Option<(f32, f32)>,
@@ -34,6 +91,7 @@ pub(super) struct MotionFrame {
 impl MotionFrame {
     fn clear(&mut self) {
         self.controls.clear();
+        self.open_dropdown = None;
         self.nav_indicator = None;
         self.segment_pills.clear();
         self.page_enter = None;
@@ -44,6 +102,7 @@ impl MotionFrame {
 }
 
 pub(super) struct MotionInput {
+    pub owner: windows_sys::Win32::Foundation::HWND,
     pub hover: Option<usize>,
     pub pressed: Option<usize>,
     pub scrollbar: Option<usize>,
@@ -123,7 +182,7 @@ enum ControlSlot {
 
 struct ControlTrack {
     kind: std::mem::Discriminant<ControlKind>,
-    action: std::mem::Discriminant<Action>,
+    action: controls::ControlId,
     label: String,
     hover: PointerMotion,
     press: Option<ScalarMotion>,
@@ -146,7 +205,7 @@ impl ControlTrack {
     fn new(control: &Control) -> Self {
         Self {
             kind: std::mem::discriminant(&control.kind),
-            action: std::mem::discriminant(&control.action),
+            action: control.id(),
             label: Self::label(control).into(),
             hover: PointerMotion::default(),
             press: None,
@@ -159,7 +218,7 @@ impl ControlTrack {
 
     fn matches(&self, control: &Control) -> bool {
         self.kind == std::mem::discriminant(&control.kind)
-            && self.action == std::mem::discriminant(&control.action)
+            && self.action == control.id()
             && self.label == Self::label(control)
     }
 }
@@ -221,7 +280,11 @@ impl InterfaceMotion {
                 ControlKind::Combo | ControlKind::IconButton(_)
                     if matches!(control.action, Action::Dropdown(_)) =>
                 {
-                    Some(controls::dropdown_is_open(control.bounds))
+                    let open = controls::dropdown_is_open(input.owner, control.bounds);
+                    if open {
+                        self.frame.open_dropdown = Some(index);
+                    }
+                    Some(open)
                 }
                 ControlKind::SectionDisclosure { .. } | ControlKind::RuleDisclosure { .. } => {
                     Some(control.selected)
@@ -512,6 +575,23 @@ mod tests {
     use super::*;
 
     #[test]
+    fn replacing_a_toggle_at_the_same_slot_starts_at_its_own_value() {
+        let _sta = crate::pane::test_support::apartment();
+        let now = Instant::now();
+        let mut scene = Scene::empty(Backdrop::Mica, 16.0, 48.0);
+        scene.toggle(Rect::from_xywh(10.0, 40.0, 46.0, 24.0), Action::CliEnabled(true), false, true);
+        let mut tracks = ToggleMotions::default();
+        assert!(!tracks.frame(&scene, now, true));
+        scene.controls[0].action = Action::AutoCheckUpdates(false);
+        scene.controls[0].selected = true;
+        assert!(!tracks.frame(&scene, now, true));
+        assert_eq!(tracks.positions.get(&0), Some(&1.0));
+        scene.controls.clear();
+        assert!(!tracks.frame(&scene, now, true));
+        assert!(tracks.positions.is_empty() && tracks.tracks.is_empty());
+    }
+
+    #[test]
     fn controls_transition_then_settle_without_system_animation() {
         let _sta = crate::pane::test_support::apartment();
         let device = windows_canvas::GpuDevice::new_warp().unwrap();
@@ -538,6 +618,7 @@ mod tests {
         let start = Instant::now();
         let entered = start + SETTINGS_DURATION;
         let input = |now, enabled| MotionInput {
+            owner: std::ptr::null_mut(),
             hover: Some(0),
             pressed: (now >= entered).then_some(2),
             scrollbar: Some(0),
@@ -617,6 +698,7 @@ mod tests {
         let mut motion = InterfaceMotion::default();
         let start = Instant::now();
         let input = |now| MotionInput {
+            owner: std::ptr::null_mut(),
             hover: None,
             pressed: None,
             scrollbar: None,
@@ -697,6 +779,7 @@ mod tests {
         let mut motion = InterfaceMotion::default();
         let start = Instant::now();
         let input = |now, hover, pressed, enabled| MotionInput {
+            owner: std::ptr::null_mut(),
             hover,
             pressed,
             scrollbar: None,
@@ -771,6 +854,7 @@ mod tests {
         let mut motion = InterfaceMotion::default();
         let start = Instant::now();
         let input = |now| MotionInput {
+            owner: std::ptr::null_mut(),
             hover: None,
             pressed: None,
             scrollbar: None,

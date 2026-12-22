@@ -22,6 +22,7 @@ use windows_sys::Win32::{
 };
 
 const POPUP_OPACITY: u32 = WM_APP + 104;
+pub(super) const POPUP_FINISH_REVEAL: u32 = WM_APP + 106;
 const FIRST_FRAME_TIMER: usize = 4;
 const POPUP_DISMISS_DURATION: Duration = Duration::from_millis(85);
 
@@ -640,12 +641,13 @@ fn show_level(
     let mut submenu_hover: Option<SubmenuHover> = None;
     let mut next_submenu_timer = FIRST_FRAME_TIMER + 1;
     let mut down: Option<usize> = None;
-    let mut picker_drag = None;
+    let current_item = picker.as_ref().and_then(|popup| popup.model.current);
     let mut pointer = POINT::default();
     unsafe { GetCursorPos(&raw mut pointer); }
     let mut opacity = if animate && picker.is_none() { 0.0f32 } else { 1.0 };
     let mut fade = ScalarMotion::settled(opacity);
     let mut reveal = if animate && picker.is_some() { 0.0f32 } else { 1.0 };
+    let mut painted_band = 0..0;
     let reveal_start = Rc::new(Cell::new(Instant::now()));
     let reveal_clock = Rc::clone(&reveal_start);
     let mut dismissing = false;
@@ -654,7 +656,7 @@ fn show_level(
         .enumerate()
         .map(|(i, _)| {
             let mut motion = PointerMotion::default();
-            if selected == Some(i) {
+            if selected == Some(i) && current_item != Some(i) {
                 let _ = motion.frame(true, false, Instant::now(), false);
             }
             motion
@@ -665,10 +667,33 @@ fn show_level(
     let window = HiddenWindow::create(crate::i18n::text("ui-group-menu"), (width, height),
         WS_POPUP, WS_EX_TOOLWINDOW | WS_EX_NOREDIRECTIONBITMAP | WS_EX_TOPMOST | WS_EX_NOACTIVATE,
         owner, move |hwnd, message, wparam, lparam| {
+            // EnableWindow(false) sends WM_CANCELMODE during the normal fade.
+            if !dismissing && matches!(message, super::dropdown::CANCEL_DROPDOWN | WM_CANCELMODE)
+                && let Some(popup) = &mut picker
+            {
+                if message == WM_CANCELMODE {
+                    unsafe {
+                        ShowWindow(hwnd, SW_HIDE);
+                        // Wake GetMessage even for a synchronous cancellation from another thread.
+                        PostMessageW(hwnd, WM_NULL, 0, 0);
+                    }
+                }
+                popup.hide_tip();
+                if popup.model.scroll.grab.take().is_some() && unsafe { GetCapture() } == hwnd {
+                    unsafe { ReleaseCapture(); }
+                }
+                done_handler.set(true);
+                return Some(0);
+            }
             if message == POPUP_OPACITY {
-                if wparam == 0 {
+                if wparam == 0 && !dismissing {
                     cancel_submenu_hover(hwnd, &mut submenu_hover);
                     dismissing = true;
+                    if let Some(popup) = &mut picker {
+                        popup.hide_tip();
+                        popup.begin_close(painted_band.clone(), scale);
+                        reveal = 1.0;
+                    }
                     return Some(opacity.to_bits() as isize);
                 }
                 let applied = surface.as_mut().is_some_and(|surface| {
@@ -676,10 +701,14 @@ fn show_level(
                 });
                 if applied {
                     opacity = f32::from_bits(wparam as u32);
+                    if dismissing && picker.is_some() {
+                        reveal = opacity;
+                        common::invalidate(hwnd);
+                    }
                 }
                 return Some(isize::from(applied));
             }
-            if dismissing {
+            if dismissing && !(message == WM_PAINT && picker.is_some()) {
                 return match message {
                     WM_NCHITTEST => Some(HTTRANSPARENT as isize),
                     WM_ERASEBKGND | WM_NCCALCSIZE | WM_CLOSE | WM_DESTROY => Some(0),
@@ -703,6 +732,12 @@ fn show_level(
                     if parent_row.is_none() { done_handler.set(true); }
                     return Some(0);
                 }
+                POPUP_FINISH_REVEAL if picker.is_some() => {
+                    unsafe { KillTimer(hwnd, 1); }
+                    reveal = 1.0;
+                    common::invalidate(hwnd);
+                    return Some(0);
+                }
                 WM_PAINT => {
                     unsafe {
                         let mut paint = PAINTSTRUCT::default();
@@ -711,19 +746,23 @@ fn show_level(
                     }
                     let result = (|| -> windows::core::Result<()> {
                         if surface.is_none() {
+                            if let Some(popup) = &mut picker {
+                                popup.watch_owner(owner, hwnd)?;
+                            }
                             let hwnd = windows::Win32::Foundation::HWND(hwnd);
                             surface = Some(Surface::new_flyout(hwnd, opacity)?);
                         }
                         let value = surface.as_mut().unwrap();
                         value.theme(windows::Win32::Foundation::HWND(hwnd), dark);
                         value.material(windows::Win32::Foundation::HWND(hwnd), default_material(backdrop, dark))?;
-                        if let Some(popup) = picker.as_ref() {
-                            value.reveal(reveal, popup.upwards)?;
-                        }
                         let Some(target) = value.try_begin_frame(width as u32, height as u32)?
                         else {
                             return Ok(());
                         };
+                        // Resizing selects the corner mask or its geometric fallback.
+                        if let Some(popup) = picker.as_ref() {
+                            value.reveal(&popup.band(reveal))?;
+                        }
                         flyout_shape.update(
                             hwnd,
                             width,
@@ -732,11 +771,11 @@ fn show_level(
                             scale,
                         );
                         let now = Instant::now();
-                        let mut hovering = false;
+                        let mut hovering = picker.as_mut().is_some_and(|popup| popup.model.scroll.frame(now, animate));
                         let visible = picker.as_ref().map_or(0..rows.len(), |popup| popup.model.range());
                         for i in visible {
                             let (value, moving) = hover_motion[i].frame(
-                                selected == Some(i),
+                                selected == Some(i) && (pointer_selected || current_item != Some(i)),
                                 false,
                                 now,
                                 animate,
@@ -744,7 +783,7 @@ fn show_level(
                             hovering |= moving;
                             highlights[i] = value;
                         }
-                        if hovering != hover_timer_running {
+                        if !dismissing && hovering != hover_timer_running {
                             unsafe {
                                 hover_timer_running =
                                     hovering && SetTimer(hwnd, 2, USER_TIMER_MINIMUM, None) != 0;
@@ -770,6 +809,10 @@ fn show_level(
                         if !value.end_frame()? {
                             return Ok(());
                         }
+                        // A timer tick can arrive before its frame has been presented.
+                        if let Some(popup) = &picker {
+                            painted_band = popup.band(reveal);
+                        }
                         if prepare_first_frame {
                             prepare_first_frame = false;
                             *pending_frame.borrow_mut() = value.commit_ready().ok().map(FirstFrame::new);
@@ -783,7 +826,8 @@ fn show_level(
                 }
                 WM_MOUSEMOVE | WM_LBUTTONDOWN | WM_LBUTTONUP => {
                     let x = f32::from((lparam as u16).cast_signed()) / scale;
-                    let y = f32::from(((lparam >> 16) as u16).cast_signed()) / scale;
+                    let pixel_y = i32::from(((lparam >> 16) as u16).cast_signed());
+                    let y = pixel_y as f32 / scale;
                     if message == WM_MOUSEMOVE && !tracking_pointer {
                         let mut tracking = TRACKMOUSEEVENT {
                             cbSize: size_of::<TRACKMOUSEEVENT>() as u32,
@@ -797,16 +841,39 @@ fn show_level(
                         pointer = current;
                     }
                     if let Some(popup) = &mut picker {
-                        if picker_drag.is_some() || (message == WM_LBUTTONDOWN && x >= width as f32 / scale - 10.0 && rows.len() > popup.model.visible) {
-                            if message == WM_LBUTTONDOWN {
-                                let (top, thumb) = popup.model.scrollbar(height as f32 / scale).unwrap();
-                                picker_drag = Some(if y >= top && y <= top + thumb { y - top } else { thumb / 2.0 });
-                                unsafe { SetCapture(hwnd); }
+                        let width_dip = width as f32 / scale;
+                        let over_scrollbar = rows.len() > popup.model.visible
+                            && (width_dip - super::dropdown::SCROLL_HIT_WIDTH..width_dip).contains(&x)
+                            && painted_band.contains(&pixel_y);
+                        if popup.model.scroll.hovered != over_scrollbar {
+                            popup.model.scroll.hovered = over_scrollbar;
+                            common::invalidate(hwnd);
+                        }
+                        if (0..height).contains(&pixel_y) && !painted_band.contains(&pixel_y) {
+                            down = None;
+                            popup.hide_tip();
+                            if pointer_selected {
+                                pointer_selected = false;
+                                selected = popup.model.focus;
+                                common::invalidate(hwnd);
                             }
-                            popup.model.drag_scrollbar(y, picker_drag.unwrap(), height as f32 / scale);
+                            if message == WM_LBUTTONUP && popup.model.scroll.grab.take().is_some() {
+                                unsafe { ReleaseCapture(); }
+                                common::invalidate(hwnd);
+                            }
+                            return Some(0);
+                        }
+                        if message == WM_LBUTTONDOWN && over_scrollbar
+                            && let Some((top, thumb)) = popup.model.scrollbar(height as f32 / scale)
+                        {
+                            popup.model.scroll.grab = Some(if y >= top && y <= top + thumb { y - top } else { thumb / 2.0 });
+                            unsafe { SetCapture(hwnd); }
+                        }
+                        if let Some(grab) = popup.model.scroll.grab {
+                            popup.model.drag_scrollbar(y, grab, height as f32 / scale);
                             popup.hide_tip();
                             down = None; selected = None; popup.model.focus = None;
-                            if message == WM_LBUTTONUP { picker_drag = None; unsafe { ReleaseCapture(); } }
+                            if message == WM_LBUTTONUP { popup.model.scroll.grab = None; unsafe { ReleaseCapture(); } }
                             common::invalidate(hwnd);
                             return Some(0);
                         }
@@ -816,9 +883,8 @@ fn show_level(
                     } else {
                         pointer_row(&rows, width as f32 / scale, x, y)
                     };
-                    if let Some(popup) = &mut picker {
-                        popup.model.focus = hit;
-                        if message == WM_MOUSEMOVE { popup.hover_tip(hwnd, &rows, hit, scale); }
+                    if message == WM_MOUSEMOVE && let Some(popup) = &mut picker {
+                        popup.hover_tip(hwnd, &rows, hit, scale);
                     }
                     if selected != hit || !pointer_selected && message == WM_MOUSEMOVE {
                         selected = hit;
@@ -854,14 +920,21 @@ fn show_level(
                         common::invalidate(hwnd);
                     }
                 }
-                WM_CAPTURECHANGED if picker.is_some() => { picker_drag = None; down = None; }
+                WM_CAPTURECHANGED if picker.is_some() => {
+                    let popup = picker.as_mut().unwrap();
+                    popup.model.scroll.grab = None;
+                    down = None;
+                    common::invalidate(hwnd);
+                }
                 windows_sys::Win32::UI::Controls::WM_MOUSELEAVE => {
                     tracking_pointer = false;
                     cancel_submenu_hover(hwnd, &mut submenu_hover);
                     down = None;
                     if let Some(popup) = &mut picker {
                         popup.hide_tip();
-                        selected = None;
+                        popup.model.scroll.hovered = false;
+                        pointer_selected = false;
+                        selected = popup.model.focus;
                         common::invalidate(hwnd);
                     } else if pointer_selected && !child_active_handler.get() {
                         pointer_selected = false;
@@ -874,6 +947,7 @@ fn show_level(
                     let popup = picker.as_mut().unwrap();
                     if let Some(ch) = char::from_u32(wparam as u32) {
                         popup.model.type_char(ch, Instant::now());
+                        pointer_selected = false;
                         selected = popup.model.focus;
                         popup.hide_tip();
                         common::invalidate(hwnd);
@@ -890,7 +964,7 @@ fn show_level(
                             done_handler.set(true);
                             unsafe { PostMessageW(owner, WM_KEYDOWN, wparam, lparam); }
                         }
-                        VK_RETURN | VK_SPACE => activate = selected,
+                        VK_RETURN | VK_SPACE => activate = selected.or(popup.model.focus),
                         VK_UP => popup.model.step(-1),
                         VK_DOWN => popup.model.step(1),
                         VK_HOME => popup.model.edge(false),
@@ -899,6 +973,7 @@ fn show_level(
                         VK_NEXT => popup.model.step(page),
                         _ => {}
                     }
+                    pointer_selected = false;
                     selected = popup.model.focus;
                     common::invalidate(hwnd);
                 }
@@ -963,6 +1038,9 @@ fn show_level(
             if let Some(index) = activate.filter(|&index| rows[index].enabled) {
                 if rows[index].children.is_empty() {
                     if message != WM_KEYDOWN || wparam as u16 != VK_RIGHT {
+                        if let Some(popup) = &mut picker {
+                            popup.model.current = Some(index);
+                        }
                         command_handler.set(rows[index].id);
                         done_handler.set(true);
                     }
@@ -1017,7 +1095,11 @@ fn show_level(
                     SetFocus(hwnd);
                 }
                 if animate && SetTimer(hwnd, 1, USER_TIMER_MINIMUM, None) == 0 {
-                    SendMessageW(hwnd, POPUP_OPACITY, 1.0f32.to_bits() as usize, 0);
+                    if picker_anchor.is_some() {
+                        SendMessageW(hwnd, POPUP_FINISH_REVEAL, 0, 0);
+                    } else {
+                        SendMessageW(hwnd, POPUP_OPACITY, 1.0f32.to_bits() as usize, 0);
+                    }
                 }
             }
             let status = GetMessageW(&raw mut message, std::ptr::null_mut(), 0, 0);

@@ -540,10 +540,24 @@ fn geometric_clip_fallback_rounds_acrylic_without_mask_brush() {
     let swap = device.create_swap_chain(160, 100).unwrap();
     let native_swap = swap.to_interface::<windows::Win32::Graphics::Dxgi::IDXGISwapChain1>().unwrap();
     let mut acrylic = Acrylic::new_with_content(HWND(window.hwnd().cast()), 1.0, &native_swap, true).unwrap();
-    acrylic.use_rounded_mask = false;
     acrylic.material(Backdrop::Acrylic, true).unwrap();
+    acrylic.reveal(160, 100, &(34..66)).unwrap();
+    acrylic.transition_state.lock().unwrap().mask_failed = true;
     acrylic.round_corners(160, 100, 12.0).unwrap();
     acrylic.assert_rounded_clip(160, 100, 12.0);
+    let corners = acrylic.root.Clip().unwrap();
+    for rows in [0..75, 25..100, 14..82] {
+        acrylic.reveal(160, 100, &rows).unwrap();
+        let clip = acrylic.backdrop.Clip().unwrap()
+            .cast::<windows::UI::Composition::CompositionGeometricClip>().unwrap();
+        let band = clip.Geometry().unwrap()
+            .cast::<windows::UI::Composition::CompositionRoundedRectangleGeometry>().unwrap();
+        assert_eq!(band.Size().unwrap().y, rows.len() as f32);
+        assert_eq!(band.Offset().unwrap().y, rows.start as f32);
+        acrylic.reveal(160, 100, &(0..100)).unwrap();
+        assert!(acrylic.backdrop.Clip().is_err());
+        assert_eq!(acrylic.root.Clip().unwrap(), corners);
+    }
     assert!(acrylic.backdrop.Brush().unwrap().cast::<CompositionMaskBrush>().is_err());
     acrylic.round_corners(240, 140, 0.0).unwrap();
     acrylic.assert_rounded_clip(240, 140, 0.0);

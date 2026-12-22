@@ -478,9 +478,9 @@ impl Surface {
     }
 
     /// WinUI SplitOpen reveal applied to the whole material and content tree.
-    pub(super) fn reveal(&mut self, progress: f32, upwards: bool) -> Result<()> {
+    pub(super) fn reveal(&mut self, band: &std::ops::Range<i32>) -> Result<()> {
         if let Some(acrylic) = self.acrylic.as_mut() {
-            acrylic.reveal(self.swap.width(), self.swap.height(), progress, upwards)?;
+            acrylic.reveal(self.swap.width(), self.swap.height(), band)?;
         }
         Ok(())
     }

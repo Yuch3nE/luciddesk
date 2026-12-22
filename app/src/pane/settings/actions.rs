@@ -32,11 +32,11 @@ pub(super) struct Context<'a> {
     pub updates: &'a Rc<RefCell<crate::updates::Controller>>,
     pub recording_show_panels: &'a mut bool,
     pub recording_peek: &'a mut bool,
-    pub painter: &'a mut Painter,
+    pub host: &'a mut WindowHost,
     pub font_choices: &'a mut Vec<String>,
     pub fonts_loaded: &'a mut bool,
     pub font_load_failed: &'a mut bool,
-    pub toggle_motion: &'a mut std::collections::HashMap<usize, ToggleMotion>,
+    pub toggle_motion: &'a mut motions::ToggleMotions,
 }
 
 pub(super) fn execute(context: Context<'_>, action: &Action, bounds: Option<Rect>) -> bool {
@@ -516,7 +516,7 @@ pub(super) fn execute(context: Context<'_>, action: &Action, bounds: Option<Rect
         Action::Font(name) => {
             let result = (|| -> Result<(), String> {
                 fonts::save(&state.borrow().store, name)?;
-                *context.painter = Painter::new().map_err(|e| e.to_string())?;
+                context.host.refresh_typography().map_err(|e| e.to_string())?;
                 refresh_font_views(state, rename::cancel);
                 Ok(())
             })();
@@ -594,6 +594,12 @@ pub(super) fn refresh_font_views(
         unsafe {
             InvalidateRect(view.window.hwnd().cast(), std::ptr::null(), 0);
         }
+    }
+    if let Some((_, panel)) = &owner.panel_settings {
+        window::common::invalidate(panel.hwnd());
+    }
+    if let Some(organizer) = &owner.organizer {
+        window::common::invalidate(organizer.hwnd().cast());
     }
     owner.wake.notify();
 }

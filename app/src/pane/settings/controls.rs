@@ -1,37 +1,95 @@
 //! Shared settings controls. Appearance is independent of the action a page binds.
 use super::components::{text_height_with_weight, text_width, text_width_with_weight};
 use super::{Action, Rect, Scene, Tokens};
+use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
+use std::rc::Rc;
 use std::sync::mpsc::{Receiver, Sender};
 use windows_sys::Win32::{Foundation::HWND, UI::WindowsAndMessaging::{KillTimer, PostMessageW, SetTimer}};
 
-thread_local! { static OPEN_DROPDOWN: std::cell::Cell<Option<Rect>> = const { std::cell::Cell::new(None) }; }
-pub(super) fn dropdown_is_open(bounds: Rect) -> bool {
-    // Identity of the same immutable scene rectangle, rather than a distance test.
-    let key = |r: Rect| {
-        [
-            r.left.to_bits(),
-            r.top.to_bits(),
-            r.right.to_bits(),
-            r.bottom.to_bits(),
-        ]
-    };
-    OPEN_DROPDOWN.with(|open| open.get().is_some_and(|r| key(r) == key(bounds)))
+#[derive(Clone, Copy)]
+enum DropdownPhase {
+    Pending,
+    Open(Rect),
+    Cancelled,
 }
-struct OpenDropdown(windows_sys::Win32::Foundation::HWND);
-impl OpenDropdown {
-    fn new(hwnd: windows_sys::Win32::Foundation::HWND, bounds: Rect) -> Self {
-        OPEN_DROPDOWN.with(|open| open.set(Some(bounds)));
-        unsafe {
-            windows_sys::Win32::Graphics::Gdi::InvalidateRect(hwnd, std::ptr::null(), 0);
-        }
-        Self(hwnd)
+
+thread_local! {
+    static DROPDOWNS: RefCell<HashMap<HWND, Rc<Cell<DropdownPhase>>>> = RefCell::new(HashMap::new());
+}
+
+pub(super) fn dropdown_is_open(owner: HWND, bounds: Rect) -> bool {
+    DROPDOWNS.with_borrow(|requests| {
+        requests.get(&owner).is_some_and(|phase| {
+            matches!(phase.get(), DropdownPhase::Open(r) if same_bounds(r, bounds))
+        })
+    })
+}
+
+fn same_bounds(a: Rect, b: Rect) -> bool {
+    [a.left, a.top, a.right, a.bottom].map(f32::to_bits)
+        == [b.left, b.top, b.right, b.bottom].map(f32::to_bits)
+}
+
+// Reserve the owner before scheduling the timer. A cancelled callback can still
+// run, but cannot open a popup or remove the next request for the same HWND.
+struct DropdownRequest {
+    owner: HWND,
+    phase: Rc<Cell<DropdownPhase>>,
+}
+
+impl DropdownRequest {
+    fn reserve(owner: HWND) -> Option<Self> {
+        DROPDOWNS.with_borrow_mut(|requests| {
+            let std::collections::hash_map::Entry::Vacant(slot) = requests.entry(owner) else {
+                return None;
+            };
+            let phase = Rc::new(Cell::new(DropdownPhase::Pending));
+            slot.insert(Rc::clone(&phase));
+            Some(Self { owner, phase })
+        })
     }
 }
-impl Drop for OpenDropdown {
+
+impl Drop for DropdownRequest {
     fn drop(&mut self) {
-        OPEN_DROPDOWN.with(|open| open.set(None));
+        if !matches!(self.phase.get(), DropdownPhase::Cancelled) {
+            DROPDOWNS.with_borrow_mut(|requests| requests.remove(&self.owner));
+            if matches!(self.phase.get(), DropdownPhase::Open(_)) {
+                super::super::window::common::invalidate(self.owner);
+            }
+        }
+    }
+}
+
+pub(super) fn cancel_dropdown(hwnd: HWND) {
+    let Some(phase) = DROPDOWNS.with_borrow_mut(|requests| requests.remove(&hwnd)) else { return };
+    if matches!(phase.replace(DropdownPhase::Cancelled), DropdownPhase::Open(_)) {
+        // Sending can re-enter the owner. Do not hold the registry borrow here.
         unsafe {
-            windows_sys::Win32::Graphics::Gdi::InvalidateRect(self.0, std::ptr::null(), 0);
+            windows_sys::Win32::UI::WindowsAndMessaging::SendMessageW(
+                hwnd, super::super::dropdown::CANCEL_DROPDOWN, 0, 0,
+            );
+        }
+        super::super::window::common::invalidate(hwnd);
+    }
+}
+
+pub(super) fn dropdown_owner_message(hwnd: HWND, msg: u32, wp: usize) {
+    use windows_sys::Win32::UI::{Input::KeyboardAndMouse::*, WindowsAndMessaging::*};
+    if matches!(msg, WM_CLOSE | WM_DESTROY | WM_CANCELMODE | WM_MOVE | WM_SIZE | WM_DPICHANGED
+        | WM_ENTERSIZEMOVE | WM_NCLBUTTONDOWN | WM_LBUTTONDOWN | WM_MOUSEWHEEL)
+        || (msg == WM_SHOWWINDOW && wp == 0)
+        || (msg == WM_KEYDOWN && matches!(wp as u16, VK_TAB | VK_UP | VK_DOWN | VK_ESCAPE | VK_NEXT | VK_PRIOR))
+        || msg == crate::i18n::CHANGED
+    {
+        cancel_dropdown(hwnd);
+    } else if msg == WM_KILLFOCUS || (msg == WM_ACTIVATE && wp & 0xffff == WA_INACTIVE as usize) {
+        // The popup takes focus from its owner as part of opening.
+        if DROPDOWNS.with_borrow(|requests| requests.get(&hwnd)
+            .is_some_and(|phase| matches!(phase.get(), DropdownPhase::Pending)))
+        {
+            cancel_dropdown(hwnd);
         }
     }
 }
@@ -135,22 +193,46 @@ pub(super) struct Control {
     pub kind: ControlKind,
     pub enabled: bool,
 }
+// Logical identity within a scene. Keep mutable values (checked, slider
+// position, translated captions) out of the key. Repeated roles also need
+// their slot and bounds checked before transferring pointer or toggle state.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum ControlId {
+    Page(usize),
+    Window(u32),
+    Link(&'static str),
+    Command(super::classification::Command),
+    Change(std::mem::Discriminant<super::Event>),
+    Dropdown(Option<std::mem::Discriminant<Action>>),
+    Channel(u8),
+    Other(std::mem::Discriminant<Action>),
+}
+
 impl Control {
-    // General has two dropdowns and can show a separate removal button with
-    // the same action as its toggle. Neither label nor index is a stable key.
-    fn same_general_control(&self, other: &Self) -> bool {
+    pub fn id(&self) -> ControlId {
         use std::mem::discriminant;
-        if discriminant(&self.kind) != discriminant(&other.kind) {
+        match &self.action {
+            Action::Page(page) => ControlId::Page(*page),
+            Action::Window(command) => ControlId::Window(*command),
+            Action::ProjectLink(link) => ControlId::Link(link),
+            Action::Classification(command) => ControlId::Command(*command),
+            Action::Change(event) => ControlId::Change(discriminant(event)),
+            Action::Dropdown(options) => ControlId::Dropdown(options.first().map(|o| discriminant(&o.1))),
+            Action::Channel(channel, _) => ControlId::Channel(*channel),
+            action => ControlId::Other(discriminant(action)),
+        }
+    }
+
+    fn same_control(&self, other: &Self) -> bool {
+        if std::mem::discriminant(&self.kind) != std::mem::discriminant(&other.kind)
+            || self.id() != other.id()
+        {
             return false;
         }
         match (&self.action, &other.action) {
-            (Action::Page(a), Action::Page(b)) => a == b,
-            (Action::Window(a), Action::Window(b)) => a == b,
-            (Action::ProjectLink(a), Action::ProjectLink(b)) => a == b,
-            (Action::PluginPage(a), Action::PluginPage(b)) => a == b,
-            (Action::Dropdown(a), Action::Dropdown(b)) => a.first().zip(b.first())
-                .is_some_and(|(a, b)| discriminant(&a.1) == discriminant(&b.1)),
-            (a, b) => discriminant(a) == discriminant(b),
+            (Action::PluginPage(a), Action::PluginPage(b))
+            | (Action::PluginEnabled(a, _), Action::PluginEnabled(b, _)) => a == b,
+            _ => true,
         }
     }
 
@@ -159,34 +241,23 @@ impl Control {
     }
 
     pub fn same_toggle(&self, other: &Self) -> bool {
-        if !self.is_toggle() || !other.is_toggle()
-            || (self.bounds.left, self.bounds.top, self.bounds.right, self.bounds.bottom)
-                != (other.bounds.left, other.bounds.top, other.bounds.right, other.bounds.bottom)
-        { return false; }
-        match (&self.action, &other.action) {
-            (Action::Classification(a), Action::Classification(b)) => a == b,
-            (Action::Change(a), Action::Change(b)) => std::mem::discriminant(a) == std::mem::discriminant(b),
-            (Action::PluginEnabled(a, _), Action::PluginEnabled(b, _)) => a == b,
-            (
-                Action::Startup(_) | Action::StartupTransfer,
-                Action::Startup(_) | Action::StartupTransfer,
-            ) => true,
-            (a, b) => std::mem::discriminant(a) == std::mem::discriminant(b),
-        }
+        self.is_toggle() && other.is_toggle() && same_bounds(self.bounds, other.bounds)
+            && (self.same_control(other) || matches!(
+                (&self.action, &other.action),
+                (Action::Startup(_) | Action::StartupTransfer, Action::Startup(_) | Action::StartupTransfer)
+            ))
     }
 }
 
 impl Scene {
     pub(super) fn general_focus(&self, old: &Self, index: usize) -> Option<usize> {
         let prior = old.controls.get(index)?;
-        self.controls.iter().position(|c| c.enabled && c.same_general_control(prior))
+        self.controls.iter().position(|c| c.enabled && c.same_control(prior))
     }
 
     pub(super) fn general_pointer_still_valid(&self, old: &Self, index: usize) -> bool {
         old.controls.get(index).zip(self.controls.get(index)).is_some_and(|(a,b)| {
-            b.enabled && a.same_general_control(b) && a.selected == b.selected
-                && (a.bounds.left, a.bounds.top, a.bounds.right, a.bounds.bottom)
-                    == (b.bounds.left, b.bounds.top, b.bounds.right, b.bounds.bottom)
+            b.enabled && a.same_control(b) && a.selected == b.selected && same_bounds(a.bounds, b.bounds)
         })
     }
 }
@@ -405,11 +476,23 @@ pub(super) fn open_dropdown(
     options: &std::sync::Arc<[(String, Action, bool)]>,
     sender: Sender<Action>,
 ) {
-    use windows_sys::Win32::UI::WindowsAndMessaging::IsWindow;
+    use windows_sys::Win32::UI::WindowsAndMessaging::{IsIconic, IsWindowVisible};
+    let Some(request) = DropdownRequest::reserve(hwnd) else { return };
     let options = std::sync::Arc::clone(options);
     let anchor = screen_anchor(hwnd, bounds, scale);
+    let client = super::super::window::common::client(hwnd);
     super::window::defer_action(move || {
-        if unsafe { IsWindow(hwnd) } == 0 {
+        if !matches!(request.phase.get(), DropdownPhase::Pending)
+            || unsafe { IsWindowVisible(hwnd) == 0 || IsIconic(hwnd) != 0 }
+        {
+            return;
+        }
+        // A title-bar drag can start before the deferred open is dispatched.
+        let now = screen_anchor(hwnd, bounds, scale);
+        let size = super::super::window::common::client(hwnd);
+        if (now.left, now.top, size.right, size.bottom)
+            != (anchor.left, anchor.top, client.right, client.bottom)
+        {
             return;
         }
         let rows = options
@@ -424,12 +507,14 @@ pub(super) fn open_dropdown(
                 )
             })
             .collect();
-        let _open = OpenDropdown::new(hwnd, bounds);
+        request.phase.set(DropdownPhase::Open(bounds));
+        super::super::window::common::invalidate(hwnd);
         let current = options.iter().position(|(_, _, selected)| *selected);
         let command = super::super::dropdown::show(hwnd, anchor, appearance, rows, current)
             .and_then(|index| i32::try_from(index + 1).ok())
             .unwrap_or(0);
-        if let Some(action) = dropdown_action(&options, command) {
+        if matches!(request.phase.get(), DropdownPhase::Open(_))
+            && let Some(action) = dropdown_action(&options, command) {
             post_setting_action(hwnd, &sender, action);
         }
     });
@@ -473,6 +558,46 @@ fn dropdown_action(options: &[(String, Action, bool)], command: i32) -> Option<A
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn dropdown_reservation_is_exclusive_and_stale_callbacks_cannot_cancel_a_new_request() {
+        let owner = windows_window::Window::new("Dropdown reservation").create().unwrap();
+        let hwnd = owner.hwnd().cast();
+        let old = DropdownRequest::reserve(hwnd).unwrap();
+        assert!(DropdownRequest::reserve(hwnd).is_none());
+        cancel_dropdown(hwnd);
+        let next = DropdownRequest::reserve(hwnd).unwrap();
+        assert!(matches!(old.phase.get(), DropdownPhase::Cancelled));
+        drop(old);
+        assert!(DropdownRequest::reserve(hwnd).is_none());
+        let bounds = Rect::from_xywh(1.0, 2.0, 232.0, 32.0);
+        next.phase.set(DropdownPhase::Open(bounds));
+        assert!(dropdown_is_open(hwnd, bounds));
+        let other = windows_window::Window::new("Another owner").create().unwrap();
+        assert!(!dropdown_is_open(other.hwnd().cast(), bounds));
+        assert!(DropdownRequest::reserve(hwnd).is_none());
+        drop(next);
+        assert!(!dropdown_is_open(hwnd, bounds));
+        assert!(DropdownRequest::reserve(hwnd).is_some());
+    }
+
+    #[test]
+    fn dropdown_focus_transfer_cancels_only_pending_requests() {
+        use windows_sys::Win32::UI::{Input::KeyboardAndMouse::VK_TAB, WindowsAndMessaging::*};
+        let owner = windows_window::Window::new("Dropdown focus").create().unwrap();
+        let hwnd = owner.hwnd().cast();
+        for (msg, wp) in [(WM_KEYDOWN, VK_TAB as usize), (WM_KILLFOCUS, 0),
+            (WM_SHOWWINDOW, 0), (WM_CANCELMODE, 0), (WM_MOUSEWHEEL, 0)]
+        {
+            let request = DropdownRequest::reserve(hwnd).unwrap();
+            dropdown_owner_message(hwnd, msg, wp);
+            assert!(matches!(request.phase.get(), DropdownPhase::Cancelled));
+        }
+        let request = DropdownRequest::reserve(hwnd).unwrap();
+        request.phase.set(DropdownPhase::Open(Rect::from_xywh(0.0, 0.0, 232.0, 32.0)));
+        dropdown_owner_message(hwnd, WM_KILLFOCUS, 0);
+        assert!(matches!(request.phase.get(), DropdownPhase::Open(_)));
+    }
 
     #[test]
     fn queued_settings_actions_survive_a_workspace_borrow_in_order() {

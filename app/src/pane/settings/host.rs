@@ -6,29 +6,6 @@ use windows_sys::Win32::Foundation::HWND;
 
 use super::*;
 
-fn focus_scroll_target(bounds: Rect, viewport: Rect, offset: f32, target: f32, max: f32) -> f32 {
-    // Bounds already include the current offset. Keep the pending destination
-    // only if the new focus will still be visible when the animation settles.
-    let upper = offset + bounds.top - viewport.top - 8.0;
-    let lower = offset + bounds.bottom - viewport.bottom + 8.0;
-    target.max(lower).min(upper).clamp(0.0, max)
-}
-
-#[cfg(test)]
-#[test]
-fn keyboard_focus_retargets_from_visible_bounds_during_scroll() {
-    let viewport = Rect::from_xywh(0.0, 40.0, 400.0, 200.0);
-    let target = |top, offset, pending| {
-        let bounds = Rect::from_xywh(0.0, top, 100.0, 32.0);
-        focus_scroll_target(bounds, viewport, offset, pending, 500.0)
-    };
-    assert_eq!(target(260.0, 20.0, 60.0), 80.0);
-    assert_eq!(target(240.0, 40.0, 80.0), 80.0);
-    assert_eq!(target(52.0, 40.0, 80.0), 44.0);
-    assert_eq!(target(28.0, 100.0, 90.0), 80.0);
-    assert_eq!(target(260.0, 490.0, 500.0), 500.0);
-}
-
 pub(super) fn clamp_backup_offset(offset: usize, total: usize) -> usize {
     const PAGE_SIZE: usize = 6;
     if offset < total {
@@ -218,13 +195,7 @@ pub(super) fn show_at(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: u
     let mut fonts_loaded = false;
     let mut font_load_failed = false;
     let mut font_editor = font_search::Editor::default();
-    let mut painter_family = fonts::family();
-    let mut painter_language = crate::i18n::language();
-    let mut painter = Painter::new().map_err(|e| e.to_string())?;
-    let mut surface: Option<composition::Surface> = None;
-    let mut paint_recovery = composition::PaintRecovery::default();
-    let mut reveal: Option<PendingReveal> = None;
-    let mut prepared_reveal = None;
+    let mut host = WindowHost::new("pane.settings")?;
     // Navigation belongs to this window, not the saved workspace or connection state.
     let mut page = initial_page;
     let mut selected_plugin: Option<String> = None;
@@ -251,10 +222,8 @@ pub(super) fn show_at(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: u
     let mut style_input: Option<(bool, String)> = None;
     let mut cached_scene = None;
     let mut scene_key = None;
-    let mut scroll_offset = 0.0f32;
-    let mut scroll_target = 0.0f32;
-    let mut scroll_motion = ToggleMotion::settled(0.0, std::time::Instant::now());
-        let mut scroll_drag = None;
+    let mut scroll = ScrollState::default();
+    let mut scroll_drag = ScrollDrag::default();
     let mut scroll_page = page;
     let mut desktop_connected = false;
     let mut diagnostics_copied = false;
@@ -269,37 +238,28 @@ pub(super) fn show_at(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: u
     let mut reload_succeeded = Rc::new(Cell::new(false));
     let mut backup_policy = recovery::Policy::default();
     let mut backup_offset = 0usize;
-    let mut motion_timer_running = false;
-    let mut toggle_motion = std::collections::HashMap::<usize, ToggleMotion>::new();
-    let mut toggle_positions = std::collections::HashMap::<usize, f32>::new();
+    let mut timer = motions::FrameTimer::default();
+    let mut toggle_motion = motions::ToggleMotions::default();
     let mut interface_motion = motions::InterfaceMotion::default();
     let mut scroll_hover = None;
-    let prepared = Rc::new(std::cell::Cell::new(false));
-    let show_prepared = Rc::clone(&prepared);
+    let prepared = Rc::clone(&host.prepared);
     let window = crate::window_visibility::HiddenWindow::create(
         crate::i18n::text("ui-luciddesk-settings"), (900, DEFAULT_HEIGHT), WS_OVERLAPPEDWINDOW,
         WS_EX_APPWINDOW | WS_EX_NOREDIRECTIONBITMAP | WS_EX_NOACTIVATE, std::ptr::null_mut(),
         move |hwnd, msg, wp, lp| {
+            controls::dropdown_owner_message(hwnd, msg, wp);
             let retry_setting = msg == WM_TIMER && wp == SELECT_SETTING_TIMER;
             let msg = if retry_setting { SELECT_SETTING } else { msg };
-            if msg == WM_NCCALCSIZE || msg == WM_NCPAINT {
-                return Some(0);
-            }
-            if matches!(msg, WM_NCACTIVATE | WM_ERASEBKGND) {
-                return Some(1);
+            if let Some(result) = WindowHost::frame_message(msg) {
+                return Some(result);
             }
             #[cfg(test)]
             if msg == INSPECT_SNAPSHOT_READS {
                 return Some(snapshot_reads);
             }
             if msg == WM_TIMER && wp == CONTROL_MOTION_TIMER {
-                let visible = motion_timer_running
-                    && unsafe { IsWindowVisible(hwnd) != 0 && IsIconic(hwnd) == 0 };
-                if visible {
+                if timer.tick(hwnd) {
                     common::invalidate(hwnd);
-                } else if motion_timer_running {
-                    motion_timer_running = false;
-                    unsafe { KillTimer(hwnd, CONTROL_MOTION_TIMER); }
                 }
                 return Some(0);
             }
@@ -308,7 +268,7 @@ pub(super) fn show_at(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: u
                 program_probes.wake.received();
             }
             if matches!(msg, WM_ACTIVATE | WM_CLOSE | WM_DESTROY | WM_NCDESTROY)
-                || show_prepared.get() && (probe_timer || matches!(msg,
+                || host.prepared.get() && (probe_timer || matches!(msg,
                     wake::READY | WM_PAINT | WM_SIZE | WM_SHOWWINDOW | WM_WINDOWPOSCHANGED
                 ))
             {
@@ -327,6 +287,16 @@ pub(super) fn show_at(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: u
             if msg == SELECT_SETTING && state.try_borrow_mut().is_err() {
                 controls::receive_setting_action(hwnd, &action_receiver, false, retry_setting);
                 return Some(0);
+            }
+            if (GestureEnd::from_message(msg, wp) == Some(GestureEnd::Interrupted) && msg != WM_CLOSE)
+                || matches!(msg, SELECT_PANEL | SELECT_PLUGIN | crate::i18n::CHANGED)
+            {
+                scroll_drag.cancel(hwnd);
+                if pressed.take().is_some() {
+                    common::invalidate(hwnd);
+                }
+                interaction::release_capture(hwnd);
+                pending_styles.finish(&state, hwnd);
             }
             let page_before = page;
             if msg == REFRESH_SNAPSHOT {
@@ -354,7 +324,7 @@ pub(super) fn show_at(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: u
                             || state.can_transfer()
                             || state.status == crate::startup::Status::Unknown
                     }
-                    2 => reveal.is_some(),
+                    2 => host.revealing(),
                     _ => startup.busy(),
                 }));
             }
@@ -404,7 +374,7 @@ pub(super) fn show_at(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: u
                 }
                 scene_key = None;
             }
-            if let Some(result) = theme::handle_system_message(hwnd, msg, surface.as_ref(), || {
+            if let Some(result) = theme::handle_system_message(hwnd, msg, host.surface.as_ref(), || {
                 resolved_theme = None;
                 scene_key = None;
             }) {
@@ -414,9 +384,7 @@ pub(super) fn show_at(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: u
                     font_load_failed = false;
                     all_fonts.clear();
                     font_choices = filter_fonts(&all_fonts, &native_editor::text(font_editor.hwnd));
-                    scroll_offset = 0.0;
-                    scroll_target = 0.0;
-                    scroll_motion = ToggleMotion::settled(0.0, std::time::Instant::now());
+                    scroll.jump(0.0);
                     focus = None;
                     return Some(result);
                 }
@@ -433,8 +401,6 @@ pub(super) fn show_at(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: u
                 unsafe { KillTimer(hwnd, FONT_LOAD_TIMER); }
                 focus = None;
                 hover = None;
-                pressed = None;
-                scroll_drag = None;
                 toggle_motion.clear();
                 unsafe {
                     SetWindowTextW(hwnd, crate::i18n::wide("ui-luciddesk-settings"));
@@ -446,8 +412,7 @@ pub(super) fn show_at(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: u
                 && (wp >> 16) as u32 == EN_CHANGE {
                 let query = native_editor::text(font_editor.hwnd);
                 font_choices = filter_fonts(&all_fonts, &query);
-                 scroll_offset = 0.0; scroll_target = 0.0;
-                scroll_motion = ToggleMotion::settled(0.0, std::time::Instant::now());
+                 scroll.jump(0.0);
                 scene_key = None;
                 common::invalidate(hwnd);
                 return Some(0);
@@ -476,28 +441,7 @@ pub(super) fn show_at(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: u
                 }
                 if msg == WM_LBUTTONDOWN { style_input = None; scene_key = None; }
             }
-            if msg == PREPARE_REVEAL {
-                if wp != 0 {
-                    prepared_reveal = PreparedReveal::start(hwnd, surface.as_ref());
-                    if prepared_reveal.is_none() {
-                        show_prepared_window(hwnd, &show_prepared);
-                    }
-                } else {
-                    reveal = PendingReveal::start(hwnd, surface.as_ref());
-                }
-                program_probes.sync(hwnd, page, msg, wp);
-                return Some(0);
-            }
-            if msg == WM_TIMER && wp == REVEAL_TIMER {
-                if let Some(pending) = &mut prepared_reveal {
-                    if !pending.tick(hwnd, &show_prepared, surface.as_ref()) {
-                        prepared_reveal = None;
-                    }
-                } else if let Some(pending) = &mut reveal
-                    && !pending.tick(hwnd, surface.as_ref())
-                {
-                    reveal = None;
-                }
+            if host.reveal_message(hwnd, msg, wp) {
                 program_probes.sync(hwnd, page, msg, wp);
                 return Some(0);
             }
@@ -521,19 +465,19 @@ pub(super) fn show_at(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: u
                 _ => None,
             };
             if let Some(target) = requested_page {
+                controls::cancel_dropdown(hwnd);
                 // Selecting another panel on the same page preserves its scroll and editor.
                 if msg != SELECT_PANEL || page != target || selected_plugin.is_some() {
                     if msg == SELECT_PANEL {
                         selected_plugin = None;
                         plugin_document = None;
                     }
+                    toggle_motion.clear();
                     page = target;
                     program_probes.sync(hwnd, page, msg, wp);
                     sync_backup_page(&state, page_before, page, &mut reload_succeeded);
                     scene_key = None;
-                    scroll_offset = 0.0;
-                    scroll_target = 0.0;
-                    scroll_motion = ToggleMotion::settled(0.0, std::time::Instant::now());
+                    scroll.jump(0.0);
                     focus = None;
                     if msg != SELECT_PLUGIN { hover = None; }
                     if matches!(msg, SELECT_PANEL | SELECT_PLUGIN) {
@@ -559,9 +503,8 @@ pub(super) fn show_at(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: u
                 return Some(0);
             }
             if msg == WM_DESTROY {
-                motion_timer_running = false;
+                timer.sync(hwnd, false);
                 unsafe {
-                    KillTimer(hwnd, CONTROL_MOTION_TIMER);
                     KillTimer(hwnd, UPDATE_TIMER);
                     KillTimer(hwnd, STARTUP_TIMER);
                     KillTimer(hwnd, SELECT_SETTING_TIMER);
@@ -610,15 +553,7 @@ pub(super) fn show_at(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: u
             ) {
                 return None;
             }
-            let mut snapshot_changed = false;
-            if fonts::with_family(|family| painter_family != family) || painter_language != crate::i18n::language() {
-                if let Ok(fresh) = Painter::new() {
-                    painter = fresh;
-                    painter_family = fonts::family();
-                    painter_language = crate::i18n::language();
-                    snapshot_changed = true;
-                }
-            }
+            let mut snapshot_changed = host.refresh_typography().unwrap_or(false);
             if msg == WM_ACTIVATE && wp & 0xffff != WA_INACTIVE as usize {
                 preference_revision = None;
                 plugin_dirty = true;
@@ -679,9 +614,7 @@ pub(super) fn show_at(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: u
                         selected_plugin = None;
                         page = 15;
                         plugin_document = None;
-                        scroll_offset = 0.0;
-                        scroll_target = 0.0;
-                        scroll_motion = ToggleMotion::settled(0.0, std::time::Instant::now());
+                        scroll.jump(0.0);
                     }
                 } else {
                     plugin_document = None;
@@ -725,24 +658,14 @@ pub(super) fn show_at(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: u
                     classification_summary, navigation_offset.to_bits(), reload_succeeded.get()),
             );
             if scroll_page != page {
-                scroll_offset = 0.0;
-                scroll_target = 0.0;
-                scroll_motion = ToggleMotion::settled(0.0, std::time::Instant::now());
+                scroll.jump(0.0);
                 scroll_page = page;
                 reveal_navigation = true;
             }
             if msg == WM_SIZE { reveal_navigation = true; }
-            let scroll_animate = !cfg!(test) && scrollbar::animations_enabled();
-            let value = scroll_motion.retarget_with_duration(
-                scroll_target,
-                std::time::Instant::now(),
-                scroll_animate,
-                std::time::Duration::from_millis(240),
-            );
-            let scroll_playing = (value - scroll_target).abs() > 0.01;
-            let visual_scroll = if scroll_playing { value } else { scroll_target };
-            if (visual_scroll - scroll_offset).abs() > 0.001 {
-                scroll_offset = visual_scroll;
+            let previous_offset = scroll.offset;
+            let scroll_playing = scroll.frame(std::time::Instant::now(), scrollbar::animations_enabled());
+            if (previous_offset - scroll.offset).abs() > 0.001 {
                 scene_key = None;
             }
             let scene_changed = snapshot_changed || scene_key.as_ref() != Some(&key);
@@ -799,9 +722,8 @@ pub(super) fn show_at(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: u
                     layout::about_updates(&mut body, w, desktop_connected, diagnostics_copied, &updates.borrow(), auto_check_updates);
                 }
                 let mut full = with_titlebar(body, w, maximized);
-                full.scroll_to(w, h, &mut scroll_offset);
-                if scroll_target > full.scroll_max { scroll_target = full.scroll_max; }
-                if !scroll_playing && (scroll_offset - scroll_target).abs() < 0.01 { scroll_offset = scroll_target; }
+                full.scroll_to(w, h, &mut scroll.offset);
+                scroll.constrain(full.scroll_max);
                 if std::mem::take(&mut reveal_navigation) { full.reveal_navigation(&mut navigation_offset); }
                 full.scroll_navigation(&mut navigation_offset);
                 if page == GENERAL_PAGE && let Some(old) = &cached_scene {
@@ -810,13 +732,6 @@ pub(super) fn show_at(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: u
                     pressed = pressed.filter(|&index| full.general_pointer_still_valid(old, index));
                     hover = hover.filter(|&index| full.general_pointer_still_valid(old, index));
                 }
-                // Conditional controls can move another switch into the same slot.
-                // Keep motion only for the same toggle at the same location.
-                toggle_motion.retain(|index, _| {
-                    cached_scene.as_ref().and_then(|old| old.controls.get(*index))
-                        .zip(full.controls.get(*index))
-                        .is_some_and(|(old, new)| old.same_toggle(new))
-                });
                 cached_scene = Some(full);
                 scene_key = Some(key);
             }
@@ -854,17 +769,11 @@ pub(super) fn show_at(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: u
                 WM_MOUSEWHEEL if scene.viewport.is_some() => {
                     let mut pointer = common::point(lp);
                     unsafe { ScreenToClient(hwnd, &raw mut pointer); }
-                    let delta = ((wp >> 16) as u16 as i16) as f32 / 120.0;
+                    let delta = interaction::wheel_delta(wp);
                     if pointer.x as f32 / scale < Tokens::content_x() {
-                        navigation_offset = (navigation_offset - delta * 64.0).clamp(0.0, scene.navigation_max);
-                        scene_key = None; hover = None; pressed = None;
-                        common::invalidate(hwnd);
-                        return Some(0);
-                    }
-                    scroll_target = (scroll_target - delta * 64.0).clamp(0.0, scene.scroll_max);
-                    if !scroll_animate || !scrollbar::animations_enabled() {
-                        scroll_offset = scroll_target;
-                        scroll_motion = ToggleMotion::settled(scroll_target, std::time::Instant::now());
+                        navigation_offset = (navigation_offset + delta).clamp(0.0, scene.navigation_max);
+                    } else {
+                        scroll.request(scroll.target + delta, scene.scroll_max);
                     }
                     scene_key = None; hover = None; pressed = None;
                     common::invalidate(hwnd);
@@ -873,73 +782,23 @@ pub(super) fn show_at(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: u
                 WM_PAINT => {
                     let now = std::time::Instant::now();
                     let enabled = scrollbar::animations_enabled();
-                    toggle_positions.clear();
-                    let mut animating = scroll_playing;
-                    for (i, control) in scene.controls.iter().enumerate().filter(|(_, c)| c.is_toggle())
-                    {
-                        let to = if control.selected { 1.0 } else { 0.0 };
-                        let motion = toggle_motion.entry(i).or_insert_with(|| ToggleMotion::settled(to, now));
-                        let value = motion.retarget(to, now, enabled);
-                        animating |= (value - to).abs() > 0.0001;
-                        toggle_positions.insert(i, value);
-                    }
+                    let toggling = toggle_motion.frame(scene, now, enabled);
                     let (motion, playing) = interface_motion.frame(scene, motions::MotionInput {
+                        owner: hwnd,
                         hover,
                         pressed,
-                        scrollbar: scroll_drag.map(|(navigation, _)| usize::from(navigation)).or(scroll_hover),
+                        scrollbar: scroll_drag.active().or(scroll_hover),
                         now,
                         enabled,
                     });
-                    animating |= playing;
-                    let should_tick = animating
-                        && unsafe { IsWindowVisible(hwnd) != 0 && IsIconic(hwnd) == 0 };
-                    unsafe {
-                        if should_tick != motion_timer_running {
-                            motion_timer_running = should_tick
-                                && SetTimer(hwnd, CONTROL_MOTION_TIMER, USER_TIMER_MINIMUM, None) != 0;
-                            if !motion_timer_running { KillTimer(hwnd, CONTROL_MOTION_TIMER); }
-                        }
-                    }
-                    unsafe {
-                        let mut ps = PAINTSTRUCT::default();
-                        BeginPaint(hwnd, &raw mut ps);
-                        EndPaint(hwnd, &raw const ps);
-                    }
-                    if bounds.right > 0 && bounds.bottom > 0 {
-                        paint_recovery.paint(hwnd, &mut surface, "pane.settings", |surface| -> windows::core::Result<bool> {
-                            if surface.is_none() {
-                                *surface = Some(composition::Surface::new_settings(
-                                    windows::Win32::Foundation::HWND(hwnd),
-                                )?);
-                            }
-                            let surface = surface.as_mut().unwrap();
-                            surface.theme(windows::Win32::Foundation::HWND(hwnd), dark);
-                            surface.material(windows::Win32::Foundation::HWND(hwnd), settings_backdrop(appearance.1, dark))?;
-                            let Some(target) =
-                                surface.try_begin_settings_frame(
-                                    bounds.right as u32, bounds.bottom as u32,
-                                    scene.window_border_radius, scale,
-                                )? else {
-                                    return Ok(false);
-                                };
-                            painter.paint_animated(
-                                &target,
-                                &scene,
-                                w,
-                                h,
-                                scale,
-                                dark,
-                                surface.native,
-                                hover,
-                                if keyboard_focus { focus } else { None },
-                                &toggle_positions,
-                                motion,
-                                surface.has_composition_clip(),
-                            )?;
-                            surface.end_frame()?;
-                            Ok(true)
-                        });
-                    }
+                    timer.sync(hwnd, scroll_playing || toggling || playing);
+                    WindowHost::acknowledge_paint(hwnd);
+                    host.paint(hwnd, SettingsFrame {
+                        scene, bounds, scale, dark,
+                        material: settings_backdrop(appearance.1, dark),
+                        hover, focus: if keyboard_focus { focus } else { None },
+                        toggles: &toggle_motion.positions, motion,
+                    });
                 }
                 WM_SIZE => {
                     hover = None;
@@ -949,7 +808,6 @@ pub(super) fn show_at(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: u
                     if wp & 0xffff == WA_INACTIVE as usize {
                         hover = None;
                         scroll_hover = None;
-                        pressed = None;
                         keyboard_focus = false;
                     }
                 }
@@ -968,15 +826,7 @@ pub(super) fn show_at(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: u
                 }
                 WM_MOUSEMOVE | WM_LBUTTONDOWN | WM_LBUTTONUP => {
                     if msg == WM_MOUSEMOVE {
-                        unsafe {
-                            let mut tracking = TRACKMOUSEEVENT {
-                                cbSize: size_of::<TRACKMOUSEEVENT>() as u32,
-                                dwFlags: TME_LEAVE,
-                                hwndTrack: hwnd,
-                                dwHoverTime: 0,
-                            };
-                            TrackMouseEvent(&raw mut tracking);
-                        }
+                        interaction::track_leave(hwnd);
                     }
                     let point = common::point(lp);
                     let x = point.x as f32 / scale;
@@ -985,8 +835,8 @@ pub(super) fn show_at(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: u
                     if msg == WM_LBUTTONDOWN && !font_editor.hwnd.is_null() && font_search_hit(scene, x, y) {
                         if scene.controls.iter().any(|c| matches!(c.action, Action::FontSearch) && c.selected && x >= c.bounds.right - 40.0) {
                             unsafe { SetWindowTextW(font_editor.hwnd, windows_sys::w!("")); SetFocus(font_editor.hwnd); }
-                            font_choices = all_fonts.clone(); scroll_offset = 0.0; scroll_target = 0.0;
-                            scroll_motion = ToggleMotion::settled(0.0, std::time::Instant::now());
+                            font_choices = all_fonts.clone();
+                            scroll.jump(0.0);
                             scene_key = None;
                             common::invalidate(hwnd);
                             return Some(0);
@@ -1003,33 +853,13 @@ pub(super) fn show_at(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: u
                         }
                         return Some(0);
                     }
-                    for (navigation, scrollbar, viewport) in [
-                        (false, scene.scrollbar(), scene.viewport),
-                        (true, scene.navigation_scrollbar(), scene.navigation_viewport),
-                    ] {
-                        if let (Some(scrollbar), Some(viewport)) = (scrollbar, viewport) {
-                            if msg == WM_LBUTTONDOWN && x >= viewport.right - luciddesk_window::controls::Scrollbar::GUTTER && contains(&viewport, x, y) {
-                                scroll_drag = Some((navigation, scrollbar.grab(y)));
-                                unsafe { SetCapture(hwnd); }
-                            }
-                            if let Some((_, grab)) = scroll_drag.filter(|(kind, _)| *kind == navigation) {
-                                let offset = scrollbar.drag_to(y, grab);
-                                if navigation { navigation_offset = offset; } else {
-                                    scroll_offset = offset;
-                                    scroll_target = offset;
-                                    scroll_motion = ToggleMotion::settled(offset, std::time::Instant::now());
-                                }
-                                if msg == WM_LBUTTONUP { scroll_drag = None; unsafe { ReleaseCapture(); } }
-                                scene_key = None; hover = None; pressed = None;
-                                common::invalidate(hwnd);
-                                return Some(0);
-                            }
-                        }
+                    if let Some((bar, offset)) = scroll_drag.pointer(hwnd, scene, msg, scroll_hover, y) {
+                        if bar == 0 { scroll.jump(offset); } else { navigation_offset = offset; }
+                        scene_key = None; hover = None; pressed = None;
+                        common::invalidate(hwnd);
+                        return Some(0);
                     }
-                    let hit = scene
-                        .controls
-                        .iter()
-                        .position(|c| c.enabled && scene.accepts_pointer(c, x, y));
+                    let hit = scene.hit_test(x, y, |_| true);
                     if msg == WM_MOUSEMOVE && (hit != hover || scene_changed) {
                         let icon = hit.and_then(|index| scene.controls.get(index))
                             .filter(|control| matches!(control.kind, ControlKind::IconButton(_)));
@@ -1086,15 +916,10 @@ pub(super) fn show_at(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: u
                         if pressed.take() == hit {
                             activate = hit;
                         }
-                        unsafe {
-                            ReleaseCapture();
-                        }
+                        interaction::release_capture(hwnd);
                     }
                 }
-                WM_CAPTURECHANGED | WM_CANCELMODE => {
-                    scroll_drag = None;
-                    pressed = None;
-                }
+                WM_CAPTURECHANGED | WM_CANCELMODE => {}
                 WM_KEYDOWN | WM_SYSKEYDOWN => {
                     if recording_show_panels {
                         if lp & (1 << 30) != 0 { return Some(0); }
@@ -1142,83 +967,29 @@ pub(super) fn show_at(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: u
                         }
                         return Some(0);
                     }
-                    if let Some(control) = focus.and_then(|i| scene.controls.get(i)) {
-                        if let Action::Channel(channel, value) = control.action {
-                            channel_change = match wp as u16 {
-                                VK_LEFT => Some(value.saturating_sub(1)), VK_RIGHT => Some(value.saturating_add(1)),
-                                VK_HOME => Some(0), VK_END => Some(255), _ => None,
-                            }.map(|value| (channel, value));
-                        }
-                        if let Action::Strength(value) = control.action {
-                            strength_change = match wp as u16 {
-                                VK_LEFT => Some(value.saturating_sub(1)), VK_RIGHT => Some((value + 1).min(100)),
-                                VK_HOME => Some(0), VK_END => Some(100), _ => None,
-                            };
-                        }
-                        if let Action::Opacity(value) = control.action {
-                            opacity_change = match wp as u16 {
-                                VK_LEFT => Some(value.saturating_sub(1)), VK_RIGHT => Some((value + 1).min(100)),
-                                VK_HOME => Some(0), VK_END => Some(100), _ => None,
-                            };
-                        }
-                        if let Action::GridSize(value) = control.action {
-                            let range = grid_range();
-                            grid_change = match wp as u16 {
-                                VK_LEFT => Some((value - 1.0).max(range.0)),
-                                VK_RIGHT => Some((value + 1.0).min(range.1)),
-                                VK_HOME => Some(range.0), VK_END => Some(range.1), _ => None,
-                            };
-                        }
-                        if let Action::SnapGap(value) = control.action {
-                            snap_gap_change = match wp as u16 {
-                                VK_LEFT => Some(value.saturating_sub(1)),
-                                VK_RIGHT => Some((value + 1).min(snap::MAX_GAP)),
-                                VK_HOME => Some(0), VK_END => Some(snap::MAX_GAP), _ => None,
-                            };
-                        }
-                        if let Action::Radius(value) = control.action {
-                            radius_change = match wp as u16 {
-                                VK_LEFT => Some((value - 0.1).max(0.0)),
-                                VK_RIGHT => Some((value + 0.1).min(24.0)),
-                                VK_HOME => Some(0.0),
-                                VK_END => Some(24.0),
-                                _ => None,
-                            };
+                    if let Some(value) = focus.and_then(|i| scene.controls.get(i))
+                        .filter(|control| control.enabled)
+                        .and_then(|control| control.action.slider_step(wp as u16))
+                    {
+                        match value {
+                            Action::Channel(channel, value) => channel_change = Some((channel, value)),
+                            Action::Strength(value) => strength_change = Some(value),
+                            Action::Opacity(value) => opacity_change = Some(value),
+                            Action::GridSize(value) => grid_change = Some(value),
+                            Action::SnapGap(value) => snap_gap_change = Some(value),
+                            Action::Radius(value) => radius_change = Some(value),
+                            _ => {}
                         }
                     }
                     if scene.viewport.is_some() && (wp == VK_NEXT as usize || wp == VK_PRIOR as usize) {
                         let step = scene.viewport.unwrap().bottom - scene.viewport.unwrap().top - 16.0;
-                        let next = (scroll_target + if wp == VK_NEXT as usize { step } else { -step }).clamp(0.0, scene.scroll_max);
-                        scroll_target = next;
-                        if !scroll_animate || !scrollbar::animations_enabled() {
-                            scroll_offset = next;
-                            scroll_motion = ToggleMotion::settled(next, std::time::Instant::now());
-                        }
+                        scroll.request(scroll.target + if wp == VK_NEXT as usize { step } else { -step }, scene.scroll_max);
                         scene_key = None;
                         common::invalidate(hwnd);
                     } else if !open_combo && (wp == VK_TAB as usize || wp == VK_DOWN as usize || wp == VK_UP as usize) {
                         keyboard_focus = true;
-                        let n = scene.controls.len();
-                        let backwards = wp == VK_UP as usize
-                            || (wp == VK_TAB as usize
-                                && unsafe { GetKeyState(VK_SHIFT as i32) } < 0);
-                        focus = Some(match focus {
-                            Some(i) if backwards => (i + n - 1) % n,
-                            Some(i) => (i + 1) % n,
-                            None => {
-                                if backwards {
-                                    n - 1
-                                } else {
-                                    0
-                                }
-                            }
-                        });
-                        for _ in 0..n {
-                            if scene.controls[focus.unwrap()].enabled { break; }
-                            let i = focus.unwrap();
-                            focus = Some(if backwards { (i + n - 1) % n } else { (i + 1) % n });
-                        }
-                        if let (Some(index), Some(viewport)) = (focus, scene.viewport) {
+                        focus = scene.next_focus(focus, wp as u16);
+                        if let Some(index) = focus {
                             let c = &scene.controls[index];
                             if matches!(c.kind, ControlKind::Navigation(_)) && let Some(viewport) = scene.navigation_viewport {
                                 let delta = if c.bounds.top < viewport.top { c.bounds.top-viewport.top }
@@ -1226,15 +997,7 @@ pub(super) fn show_at(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: u
                                 if delta != 0.0 { navigation_offset = (navigation_offset+delta).clamp(0.0, scene.navigation_max); scene_key = None; }
                             }
                             if !matches!(c.kind, ControlKind::Caption) && c.bounds.left >= Tokens::content_x() && (!scene.fixed_list() || Scene::list_row(c)) {
-                                let next = focus_scroll_target(c.bounds, viewport, scene.scroll_offset, scroll_target, scene.scroll_max);
-                                if next != scroll_target {
-                                    scroll_target = next;
-                                    if !scroll_animate || !scrollbar::animations_enabled() {
-                                        scroll_offset = next;
-                                        scroll_motion = ToggleMotion::settled(next, std::time::Instant::now());
-                                    }
-                                    scene_key = None;
-                                }
+                                if scroll.reveal(scene, c.bounds) { scene_key = None; }
                             }
                         }
                     } else if open_combo || wp == VK_SPACE as usize || wp == VK_RETURN as usize {
@@ -1269,12 +1032,6 @@ pub(super) fn show_at(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: u
                     apply_material(backdrop);
                 }
             }
-            if available && matches!(msg, WM_LBUTTONUP | WM_CAPTURECHANGED | WM_CANCELMODE) {
-                if let Some(original) = pending_styles.material.take() {
-                    let saved = events::commit_material(&mut state.borrow_mut(), original);
-                    if let Err(error) = saved { window::error_for(hwnd, &error); }
-                }
-            }
             if let Some(value) = grid_change.filter(|_| available) {
                 if msg == WM_KEYDOWN {
                     if let Err(error) = handle(&state, selected, Event::SetIconGrid(value)) { window::error_for(hwnd, &error); }
@@ -1283,12 +1040,6 @@ pub(super) fn show_at(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: u
                     let options = owner.workspace.pane_options();
                     pending_styles.grid.get_or_insert(options.grid_scale);
                     events::preview_grid(&mut owner, value);
-                }
-            }
-            if available && matches!(msg, WM_LBUTTONUP | WM_CAPTURECHANGED | WM_CANCELMODE) {
-                if let Some(original) = pending_styles.grid.take() {
-                    let saved = events::commit_grid(&mut state.borrow_mut(), original);
-                    if let Err(error) = saved { window::error_for(hwnd, &error); }
                 }
             }
             if let Some(value) = snap_gap_change.filter(|value| available && *value != snap::gap()) {
@@ -1307,13 +1058,8 @@ pub(super) fn show_at(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: u
                     events::preview_radius(&mut owner, radius);
                 }
             }
-            if available && matches!(msg, WM_LBUTTONUP | WM_CAPTURECHANGED | WM_CANCELMODE) {
-                if let Some(original) = pending_styles.radius.take() {
-                    let saved = events::commit_radius(&mut state.borrow_mut(), original);
-                    if let Err(error) = saved {
-                        window::error_for(hwnd, &error);
-                    }
-                }
+            if msg == WM_LBUTTONUP || (msg == WM_PAINT && pressed.is_none()) {
+                pending_styles.finish(&state, hwnd);
             }
             let queued_action = if msg == SELECT_SETTING {
                 controls::receive_setting_action(
@@ -1327,8 +1073,13 @@ pub(super) fn show_at(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: u
                 .or_else(|| clicked.map(|c| (&c.action, Some(c.bounds))))
                 .filter(|_| available)
             {
+                if matches!(action, Action::Dropdown(_)) {
+                    // The clicked bounds already include this frame's visual scroll.
+                    // Stop here so the deferred popup and its field stay aligned.
+                    scroll.jump(scroll.offset);
+                }
                 plugin_dirty |= matches!(action, Action::Page(_) | Action::PluginPage(_) | Action::PluginAction(..) | Action::PluginEnabled(..));
-                let scroll_before_action = scroll_offset;
+                let scroll_before_action = scroll.offset;
                 if actions::execute(actions::Context {
                     action_sender: &action_sender,
                     program_wake: &program_probes.wake,
@@ -1340,7 +1091,7 @@ pub(super) fn show_at(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: u
                     hover: &mut hover,
                     backup_policy: &mut backup_policy,
                     backup_offset: &mut backup_offset,
-                    scroll_offset: &mut scroll_offset,
+                    scroll_offset: &mut scroll.offset,
                     folder_entry_mode: &mut folder_entry_mode,
                     folder_defaults: &mut folder_defaults,
                     layout_defaults: &mut layout_defaults,
@@ -1351,18 +1102,18 @@ pub(super) fn show_at(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: u
                     updates: &updates,
                     recording_show_panels: &mut recording_show_panels,
                     recording_peek: &mut recording_peek,
-                    painter: &mut painter,
+                    host: &mut host,
                     font_choices: &mut font_choices,
                     fonts_loaded: &mut fonts_loaded,
                     font_load_failed: &mut font_load_failed,
                     toggle_motion: &mut toggle_motion,
                 }, action, bounds) { scene_key = None; }
-                if (scroll_offset - scroll_before_action).abs() > 0.001 {
-                    scroll_target = scroll_offset;
-                    scroll_motion = ToggleMotion::settled(scroll_offset, std::time::Instant::now());
+                if (scroll.offset - scroll_before_action).abs() > 0.001 {
+                    scroll.jump(scroll.offset);
                 }
             }
             if page != page_before {
+                controls::cancel_dropdown(hwnd);
                 program_probes.sync(hwnd, page, msg, wp);
                 sync_backup_page(&state, page_before, page, &mut reload_succeeded);
             } else if matches!(page, 6 | 9) && msg == WM_ACTIVATEAPP && wp != 0 {
@@ -1412,9 +1163,7 @@ pub(super) fn show_at(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: u
         if initial_page == GENERAL_PAGE {
             SendMessageW(hwnd, REFRESH_STARTUP, 0, 0);
         }
-        // Prepare material and content at the final size before exposing the HWND.
-        SendMessageW(hwnd, WM_PAINT, 0, 0);
-        reveal_settings_window(hwnd, &prepared);
+        window_host::show(hwnd, &prepared);
     }
     state.borrow_mut().settings = Some(window);
     if matches!(initial_page, 6 | 9) {

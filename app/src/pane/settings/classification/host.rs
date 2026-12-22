@@ -1,7 +1,6 @@
 //! One non-modal window for rules and the current organize operation.
 use super::*;
 use crate::pane::tooltip::Tooltip;
-use std::cell::Cell;
 use std::sync::mpsc::{self, Sender};
 use crate::pane::window::common::{self, client as client_bounds, invalidate as redraw, point as client_point};
 
@@ -9,7 +8,6 @@ pub(super) const SELECT_TAB: u32 = WM_APP + 100;
 const RULE_DELETE_RESULT: u32 = WM_APP + 103;
 pub(super) const INPUT_FOCUS: u32 = WM_APP + 104;
 const RULE_DRAG_TIMER: usize = 0x4c4f44;
-const ORGANIZER_MOTION_TIMER: usize = 0x4c4f4d;
 #[cfg(test)]
 pub(super) const INSPECT_TAB: u32 = WM_APP + 101;
 #[cfg(test)]
@@ -28,57 +26,38 @@ pub(super) fn show(state: &Rc<RefCell<PaneApp>>, tab: Tab) -> Result<(), String>
         return Ok(());
     }
     let weak = Rc::downgrade(state);
-    let prepared = Rc::new(Cell::new(false));
-    let show_prepared = Rc::clone(&prepared);
     let (action_sender, action_receiver) = mpsc::channel();
     let mut organizer = Organizer::new()?;
-    let mut reveal: Option<PendingReveal> = None;
-    let mut prepared_reveal = None;
+    let prepared = Rc::clone(&organizer.host.prepared);
     let window = windows_window::Window::new(t("organizer-window-title"))
         .size(DEFAULT_WINDOW_WIDTH as i32, DEFAULT_WINDOW_HEIGHT as i32)
         .style(WS_OVERLAPPEDWINDOW)
         .ex_style(WS_EX_APPWINDOW | WS_EX_NOREDIRECTIONBITMAP | WS_EX_NOACTIVATE)
         .on_message(move |raw, msg, wp, lp| {
             let hwnd = raw.cast();
-            if unsafe { defer_show(msg, lp, show_prepared.get()) } {
+            controls::dropdown_owner_message(hwnd, msg, wp);
+            if msg == SELECT_TAB {
+                controls::cancel_dropdown(hwnd);
+            }
+            if unsafe { defer_show(msg, lp, organizer.host.prepared.get()) } {
                 return Some(0);
             }
             let state = weak.upgrade()?;
-            if let Some(result) = theme::handle_system_message(hwnd, msg, organizer.surface.as_ref(), || {}) {
+            if let Some(result) = theme::handle_system_message(hwnd, msg, organizer.host.surface.as_ref(), || {}) {
                 if msg == WM_SETTINGCHANGE && !scrollbar::animations_enabled() {
                     organizer.finish_animations(hwnd);
                 }
                 return Some(result);
             }
+            if organizer.host.reveal_message(hwnd, msg, wp) {
+                return Some(0);
+            }
+            if let Some(result) = WindowHost::frame_message(msg) {
+                return Some(result);
+            }
             let scale = common::scale(hwnd);
             match msg {
-                PREPARE_REVEAL => {
-                    if wp != 0 {
-                        prepared_reveal = PreparedReveal::start(hwnd, organizer.surface.as_ref());
-                        if prepared_reveal.is_none() {
-                            show_prepared_window(hwnd, &show_prepared);
-                        }
-                    } else {
-                        reveal = PendingReveal::start(hwnd, organizer.surface.as_ref());
-                    }
-                    return Some(0);
-                }
-                WM_TIMER if wp == REVEAL_TIMER => {
-                    if let Some(pending) = &mut prepared_reveal {
-                        if !pending.tick(hwnd, &show_prepared, organizer.surface.as_ref()) {
-                            prepared_reveal = None;
-                        }
-                        return Some(0);
-                    }
-                    if let Some(pending) = &mut reveal
-                        && !pending.tick(hwnd, organizer.surface.as_ref())
-                    {
-                        reveal = None;
-                    }
-                    return Some(0);
-                }
-                WM_NCCALCSIZE | WM_NCPAINT | WM_DESTROY => {}
-                WM_NCACTIVATE | WM_ERASEBKGND => return Some(1),
+                WM_DESTROY => {}
                 WM_NCHITTEST => {
                     let mut point = client_point(lp);
                     let bounds = client_bounds(hwnd);
@@ -167,16 +146,13 @@ pub(super) fn show(state: &Rc<RefCell<PaneApp>>, tab: Tab) -> Result<(), String>
                         }
                         return Some(0);
                     };
+                    organizer.timer.sync(hwnd, false);
                     let closing = owner.organizer.take();
                     drop(owner);
                     organizer.editor.discard();
                     organizer.tip = None;
-                    unsafe {
-                        KillTimer(hwnd, ORGANIZE_TIMER);
-                        KillTimer(hwnd, ORGANIZER_MOTION_TIMER);
-                        KillTimer(hwnd, SELECT_SETTING_TIMER);
-                        KillTimer(hwnd, REVEAL_TIMER);
-                    }
+                    lifecycle::stop_window(hwnd);
+                    unsafe { KillTimer(hwnd, ORGANIZE_TIMER); }
                     drop(closing);
                 }
                 WM_TIMER if wp == ORGANIZE_TIMER => {
@@ -192,10 +168,9 @@ pub(super) fn show(state: &Rc<RefCell<PaneApp>>, tab: Tab) -> Result<(), String>
                     }
                 }
                 WM_TIMER if wp == RULE_DRAG_TIMER => organizer.scroll_rule_drag(hwnd),
-                WM_TIMER if wp == ORGANIZER_MOTION_TIMER => {
-                    if unsafe { IsWindowVisible(hwnd) == 0 || IsIconic(hwnd) != 0 } {
+                WM_TIMER if wp == CONTROL_MOTION_TIMER => {
+                    if !organizer.timer.tick(hwnd) {
                         organizer.interface_playing = false;
-                        unsafe { KillTimer(hwnd, ORGANIZER_MOTION_TIMER); }
                         return Some(0);
                     }
                     let now = Instant::now();
@@ -208,7 +183,7 @@ pub(super) fn show(state: &Rc<RefCell<PaneApp>>, tab: Tab) -> Result<(), String>
                         && !organizer.rule_motion.playing(now) && organizer.switch_motion.is_empty()
                         && !organizer.interface_playing
                     {
-                        unsafe { KillTimer(hwnd, ORGANIZER_MOTION_TIMER); }
+                        organizer.timer.sync(hwnd, false);
                     }
                     redraw(hwnd);
                 }
@@ -222,6 +197,8 @@ pub(super) fn show(state: &Rc<RefCell<PaneApp>>, tab: Tab) -> Result<(), String>
                         let _ = organizer.stop_rule_drag(hwnd);
                         organizer.clear_hover();
                         organizer.pressed = None;
+                        organizer.scroll_grab.cancel(hwnd);
+                        interaction::release_capture(hwnd);
                         redraw(hwnd);
                     } else {
                         organizer.store_revision = None;
@@ -236,8 +213,12 @@ pub(super) fn show(state: &Rc<RefCell<PaneApp>>, tab: Tab) -> Result<(), String>
                     }
                 }
                 WM_MOUSEWHEEL => {
-                    let delta = (wp >> 16) as u16 as i16;
-                    organizer.scroll_by(hwnd, -f32::from(delta) / 120.0 * 64.0);
+                    if organizer.rule_drag.is_none() {
+                        organizer.scroll_grab.cancel(hwnd);
+                        organizer.pressed = None;
+                        interaction::release_capture(hwnd);
+                    }
+                    organizer.scroll_by(hwnd, interaction::wheel_delta(wp));
                 }
                 WM_MOUSEMOVE | WM_LBUTTONDOWN | WM_LBUTTONUP => {
                     if msg == WM_LBUTTONDOWN {
@@ -279,7 +260,9 @@ pub(super) fn show(state: &Rc<RefCell<PaneApp>>, tab: Tab) -> Result<(), String>
                 WM_CAPTURECHANGED | WM_CANCELMODE => {
                     let _ = organizer.stop_rule_drag(hwnd);
                     organizer.pressed = None;
-                    organizer.scroll_grab = None;
+                    organizer.scroll_grab.cancel(hwnd);
+                    interaction::release_capture(hwnd);
+                    redraw(hwnd);
                 }
                 WM_KEYDOWN | WM_SYSKEYDOWN | CLASSIFICATION_KEY => {
                     if organizer.rule_drag.is_some() {
@@ -328,8 +311,7 @@ pub(super) fn show(state: &Rc<RefCell<PaneApp>>, tab: Tab) -> Result<(), String>
     state.borrow_mut().organizer = Some(window);
     unsafe {
         SendMessageW(hwnd, SELECT_TAB, tab as usize, 1);
-        SendMessageW(hwnd, WM_PAINT, 0, 0);
-        reveal_settings_window(hwnd, &prepared);
+        window_host::show(hwnd, &prepared);
     }
     Ok(())
 }
@@ -465,16 +447,14 @@ struct Organizer {
     store_revision: Option<u64>,
     pending_delete: Option<RuleDeleteRequest>,
     appearance: (PanelTheme, Backdrop),
-    painter: Painter,
-    typography: (String, &'static str),
-    surface: Option<composition::Surface>,
-    paint_recovery: composition::PaintRecovery,
+    host: WindowHost,
     scroll: f32,
     tab_scroll: [f32; 2],
     opened_preview: bool,
-    scroll_grab: Option<f32>,
+    scroll_grab: ScrollDrag,
     scroll_hover: Option<usize>,
     interface_motion: motions::InterfaceMotion,
+    timer: motions::FrameTimer,
     interface_playing: bool,
     rule_drag: Option<RuleDrag>,
     rule_motion: RuleReorderMotion,
@@ -540,16 +520,14 @@ impl Organizer {
             store_revision: None,
             pending_delete: None,
             appearance: (PanelTheme::System, Backdrop::Mica),
-            painter: Painter::new().map_err(|error| error.to_string())?,
-            typography: (fonts::family(), crate::i18n::language()),
-            surface: None,
-            paint_recovery: Default::default(),
+            host: WindowHost::new("pane.organizer")?,
             scroll: 0.0,
             tab_scroll: [0.0; 2],
             opened_preview: false,
-            scroll_grab: None,
+            scroll_grab: ScrollDrag::default(),
             scroll_hover: None,
             interface_motion: motions::InterfaceMotion::default(),
+            timer: motions::FrameTimer::default(),
             interface_playing: false,
             rule_drag: None,
             rule_motion: RuleReorderMotion::default(),
@@ -678,26 +656,15 @@ impl Organizer {
 
     fn paint(&mut self, state: &Rc<RefCell<PaneApp>>, hwnd: HWND, scale: f32) {
         let bounds = client_bounds(hwnd);
-        unsafe {
-            let mut paint = PAINTSTRUCT::default();
-            BeginPaint(hwnd, &raw mut paint);
-            EndPaint(hwnd, &raw const paint);
-        }
+        WindowHost::acknowledge_paint(hwnd);
         if bounds.right <= 0 || bounds.bottom <= 0 {
             return;
         }
         self.layout(state, hwnd, bounds, scale);
-        let (width, height) = (bounds.right as f32 / scale, bounds.bottom as f32 / scale);
         let Some(scene) = &self.scene else {
             return;
         };
-        let typography = (fonts::family(), crate::i18n::language());
-        if self.typography != typography
-            && let Ok(painter) = Painter::new()
-        {
-            self.painter = painter;
-            self.typography = typography;
-        }
+        let _ = self.host.refresh_typography();
         let dark = theme::is_dark(self.appearance.0);
         if self.tab == Tab::Rules {
             self.editor.sync(scene, scale, dark);
@@ -717,56 +684,19 @@ impl Organizer {
         }
         let focus = self.visible_focus(scene);
         let (motion, playing) = self.interface_motion.frame(scene, motions::MotionInput {
+            owner: hwnd,
             hover: self.hover,
             pressed: self.pressed,
-            scrollbar: self.scroll_grab.map(|_| 0).or(self.scroll_hover),
+            scrollbar: self.scroll_grab.active().or(self.scroll_hover),
             now,
             enabled: scrollbar::animations_enabled(),
         });
-        let should_tick = playing && unsafe { IsWindowVisible(hwnd) != 0 && IsIconic(hwnd) == 0 };
-        if should_tick && !self.interface_playing {
-            unsafe { SetTimer(hwnd, ORGANIZER_MOTION_TIMER, USER_TIMER_MINIMUM, None); }
-        }
-        self.interface_playing = should_tick;
-        let switch_positions = &self.switch_positions;
-        self.paint_recovery.paint(
-            hwnd,
-            &mut self.surface,
-            "pane.organizer",
-            |surface| -> windows::core::Result<bool> {
-                let raw = windows::Win32::Foundation::HWND(hwnd);
-                if surface.is_none() {
-                    *surface = Some(composition::Surface::new_settings(raw)?);
-                }
-                let surface = surface.as_mut().unwrap();
-                surface.theme(raw, dark);
-                surface.material(raw, settings_backdrop(self.appearance.1, dark))?;
-                let Some(target) =
-                    surface.try_begin_settings_frame(
-                        bounds.right as u32, bounds.bottom as u32,
-                        scene.window_border_radius, scale,
-                    )?
-                else {
-                    return Ok(false);
-                };
-                self.painter.paint_animated(
-                    &target,
-                    scene,
-                    width,
-                    height,
-                    scale,
-                    dark,
-                    surface.native,
-                    self.hover,
-                    focus,
-                    switch_positions,
-                    motion,
-                    surface.has_composition_clip(),
-                )?;
-                surface.end_frame()?;
-                Ok(true)
-            },
-        );
+        self.interface_playing = playing && self.timer.sync(hwnd, true);
+        self.host.paint(hwnd, SettingsFrame {
+            scene, bounds, scale, dark,
+            material: settings_backdrop(self.appearance.1, dark),
+            hover: self.hover, focus, toggles: &self.switch_positions, motion,
+        });
     }
 
     fn invoke(
@@ -1032,7 +962,7 @@ impl Organizer {
     }
 
     fn schedule_animations(&mut self, hwnd: HWND) {
-        if unsafe { SetTimer(hwnd, ORGANIZER_MOTION_TIMER, USER_TIMER_MINIMUM, None) } == 0 {
+        if !self.timer.sync(hwnd, true) {
             self.finish_animations(hwnd);
         }
     }
@@ -1061,7 +991,7 @@ impl Organizer {
         self.pending_switch = None;
         self.switch_motion.clear();
         self.interface_playing = false;
-        unsafe { KillTimer(hwnd, ORGANIZER_MOTION_TIMER); }
+        self.timer.sync(hwnd, false);
     }
 
     fn scroll_rule_drag(&mut self, hwnd: HWND) {
@@ -1087,38 +1017,12 @@ impl Organizer {
             self.scroll_hover = scroll_hover;
             redraw(hwnd);
         }
-        if let (Some(scrollbar), Some(viewport)) = (scene.scrollbar(), scene.viewport) {
-            if msg == WM_LBUTTONDOWN
-                && x >= viewport.right - luciddesk_window::controls::Scrollbar::GUTTER
-                && contains(&viewport, x, y)
-            {
-                self.scroll_grab = Some(scrollbar.grab(y));
-                unsafe {
-                    SetCapture(hwnd);
-                }
-            }
-            if let Some(grab) = self.scroll_grab {
-                let offset = scrollbar.drag_to(y, grab);
-                if msg == WM_LBUTTONUP {
-                    self.scroll_grab = None;
-                    unsafe {
-                        ReleaseCapture();
-                    }
-                }
-                self.scroll_by(hwnd, offset - self.scroll);
-                return None;
-            }
+        if let Some((_, offset)) = self.scroll_grab.pointer(hwnd, scene, msg, scroll_hover, y) {
+            self.scroll_by(hwnd, offset - self.scroll);
+            return None;
         }
         let floating = scene.floating_rule_at(x, y).map(|index| &scene.rule_rows[index]);
-        let hit = scene
-            .controls
-            .iter()
-            .enumerate()
-            .find(|(index, control)| {
-                floating.is_none_or(|row| row.controls.contains(index))
-                    && control.enabled && scene.accepts_pointer(control, x, y)
-            })
-            .map(|(index, _)| index);
+        let hit = scene.hit_test(x, y, |index| floating.is_none_or(|row| row.controls.contains(&index)));
         let destination = if msg == WM_MOUSEMOVE && hit.is_none() {
             destination_tooltip(scene, x, y)
         } else {
@@ -1155,24 +1059,14 @@ impl Organizer {
                     .filter(|index| Some(*index) == hit)
                     .and_then(|index| scene.controls.get(index))
                     .cloned();
-                unsafe {
-                    ReleaseCapture();
-                }
+                interaction::release_capture(hwnd);
                 if was_pressed.is_some() {
                     redraw(hwnd);
                 }
                 return picked;
             }
             WM_MOUSEMOVE if hit != self.hover || destination_hit != self.hovered_destination || grip_hover != self.grip_hover => {
-                let mut track = TRACKMOUSEEVENT {
-                    cbSize: size_of::<TRACKMOUSEEVENT>() as u32,
-                    dwFlags: TME_LEAVE,
-                    hwndTrack: hwnd,
-                    dwHoverTime: 0,
-                };
-                unsafe {
-                    TrackMouseEvent(&raw mut track);
-                }
+                interaction::track_leave(hwnd);
                 let target = hit
                     .and_then(|index| scene.controls.get(index))
                     .filter(|control| match control.kind {
@@ -1293,19 +1187,7 @@ impl Organizer {
         match key {
             VK_TAB | VK_UP | VK_DOWN if !combo => {
                 self.keyboard_focus = true;
-                let n = scene.controls.len();
-                let backwards =
-                    key == VK_UP || (key == VK_TAB && unsafe { GetKeyState(VK_SHIFT as i32) } < 0);
-                let at = self.focus.unwrap_or(if backwards { 0 } else { n - 1 });
-                self.focus = (1..=n)
-                    .map(|step| {
-                        if backwards {
-                            (at + n - step) % n
-                        } else {
-                            (at + step) % n
-                        }
-                    })
-                    .find(|index| scene.controls[*index].enabled);
+                self.focus = scene.next_focus(self.focus, key);
                 if let Some(control) = self.focus.and_then(|index| scene.controls.get(index)) {
                     if let Action::Classification(Command::Input(field)) = control.action {
                         self.editor.focus(field);

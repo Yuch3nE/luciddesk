@@ -17,7 +17,7 @@ pub(super) struct Painter {
     widths: Vec<f32>,
     enabled: Vec<bool>,
     available: f32,
-    brushes: canvas::Brushes<7>,
+    brushes: canvas::Brushes<6>,
 }
 impl Painter {
     pub fn new(rows: &[Entry]) -> windows::core::Result<Self> {
@@ -47,8 +47,9 @@ impl Painter {
             brushes: canvas::Brushes::default(),
         })
     }
-    pub fn fit(&mut self, width: f32) -> windows::core::Result<()> {
-        self.available = (width - TEXT_INSET - 8.0).max(1.0);
+    pub fn fit(&mut self, width: f32, scrollable: bool) -> windows::core::Result<()> {
+        let trailing = if scrollable { 20.0 } else { 16.0 };
+        self.available = (width - TEXT_INSET - trailing).max(1.0);
         for layout in &self.layouts {
             let native: windows::Win32::Graphics::DirectWrite::IDWriteTextLayout =
                 native_interface(layout.raw())?;
@@ -73,7 +74,7 @@ impl Painter {
         highlights: &[f32],
         appearance: (bool, bool),
         composition_clip: bool,
-        reveal: (f32, bool),
+        band: std::ops::Range<i32>,
     ) -> windows::core::Result<()> {
         let (native, dark) = appearance;
         canvas::draw(context, scale, |target| {
@@ -81,9 +82,7 @@ impl Painter {
             let width = (bounds.right - bounds.left) as f32 / scale;
             let height = (bounds.bottom - bounds.top) as f32 / scale;
             let colors = colors(dark);
-            let ink = colors[1].r;
-            let wash = colors[4].a;
-            let [background, text, disabled, scrollbar, hover, subtle, accent_brush] =
+            let [background, text, disabled, scrollbar, highlight, accent_brush] =
                 canvas_result(self.brushes.get(context, &target, colors))?;
             target.clear(ColorF::new(0.0, 0.0, 0.0, 0.0));
             let outer = RoundedRect {
@@ -91,12 +90,11 @@ impl Painter {
                 radius_x: style::WINDOW_RADIUS,
                 radius_y: style::WINDOW_RADIUS,
             };
-            // WinUI SplitOpen: start at the middle line and grow toward the anchor side.
-            let splitting = reveal.0 < 1.0;
+            let splitting = band.start != 0 || band.end != bounds.bottom - bounds.top;
             if splitting {
-                let band = height * (0.5 + 0.5 * reveal.0.clamp(0.0, 1.0));
-                let top = if reveal.1 { height - band } else { 0.0 };
-                target.push_clip(&Rect::from_xywh(0.0, top, width, band));
+                target.push_clip(&Rect::from_xywh(
+                    0.0, band.start as f32 / scale, width, band.len() as f32 / scale,
+                ));
             }
             if !native {
                 if composition_clip {
@@ -112,7 +110,7 @@ impl Painter {
                 target.draw_elevation_border(&outer, border_grad, true, px);
             }
             let bar = model.scrollbar(height);
-            let row_right = if bar.is_some() { 10.0 } else { style::ITEM_INSET };
+            let row_right = if bar.is_some() { super::SCROLL_HIT_WIDTH } else { style::ITEM_INSET };
             let row_width = (width - style::ITEM_INSET - row_right).max(0.0);
             target.push_clip(&Rect::from_xywh(0.0, PADDING, width, height - 2.0 * PADDING));
             for index in model.range() {
@@ -128,18 +126,12 @@ impl Painter {
                     radius_y: style::ITEM_RADIUS,
                 };
                 let selected = model.current == Some(index);
-                if selected {
-                    target.fill_rounded_rect(&row, subtle);
-                }
                 let progress = highlights.get(index).copied().unwrap_or(0.0);
-                if progress > 0.0 {
-                    hover.set_color(ColorF::new(
-                        ink,
-                        ink,
-                        ink,
-                        wash * progress * if selected { 0.5 } else { 1.0 },
-                    ));
-                    target.fill_rounded_rect(&row, hover);
+                if selected || progress > 0.0 {
+                    let mut color = colors[4];
+                    color.a = highlight_alpha(dark, selected, progress);
+                    highlight.set_color(color);
+                    target.fill_rounded_rect(&row, highlight);
                 }
                 if selected {
                     target.fill_rounded_rect(
@@ -165,11 +157,17 @@ impl Painter {
             }
             target.pop_clip();
             if let Some((y, thumb)) = bar {
+                let thickness = model.scroll.width();
+                let mut color = colors[3];
+                if model.scroll.grab.is_some() {
+                    color.a = if dark { 0.58 } else { 0.48 };
+                }
+                scrollbar.set_color(color);
                 target.fill_rounded_rect(
                     &RoundedRect {
-                        rect: Rect::from_xywh(width - 6.0, y, 3.0, thumb),
-                        radius_x: 1.5,
-                        radius_y: 1.5,
+                        rect: Rect::from_xywh(width - 3.0 - thickness, y, thickness, thumb),
+                        radius_x: thickness / 2.0,
+                        radius_y: thickness / 2.0,
                     },
                     scrollbar,
                 );
@@ -182,7 +180,30 @@ impl Painter {
     }
 }
 
-fn colors(dark: bool) -> [ColorF; 7] {
+fn highlight_alpha(dark: bool, selected: bool, progress: f32) -> f32 {
+    match (dark, selected) {
+        (false, false) => 0.037 * progress,
+        (false, true) => 0.06 + 0.02 * progress,
+        (true, false) => 0.06 * progress,
+        (true, true) => 0.09 + 0.03 * progress,
+    }
+}
+
+#[test]
+fn label_truncation_reserves_space_for_the_scrollbar() {
+    let _sta = crate::pane::test_support::apartment();
+    let entry = crate::pane::menu::entry(1, "桌面分组", "", "");
+    let mut painter = Painter::new(&[entry]).unwrap();
+    let width = TEXT_INSET + painter.widths[0] + 18.0;
+    painter.fit(width, false).unwrap();
+    assert_eq!(painter.available, width - TEXT_INSET - 16.0);
+    assert!(!painter.truncated(0));
+    painter.fit(width, true).unwrap();
+    assert_eq!(painter.available, width - TEXT_INSET - 20.0);
+    assert!(painter.truncated(0));
+}
+
+fn colors(dark: bool) -> [ColorF; 6] {
     let palette = style::Palette::for_theme(dark);
     let rgba = |v: u32, a: f32| {
         let [r, g, b, a] = style::Palette::rgba(v, a);
@@ -197,8 +218,7 @@ fn colors(dark: bool) -> [ColorF; 7] {
         rgba(palette.ink, 1.0),
         rgba(palette.disabled, 1.0),
         neutral(if dark { 0.28 } else { 0.22 }),
-        neutral(if dark { 0.06 } else { 0.037 }),
-        neutral(if dark { 0.06 } else { 0.037 }),
+        neutral(0.0),
         rgba(palette.accent, 1.0),
     ]
 }

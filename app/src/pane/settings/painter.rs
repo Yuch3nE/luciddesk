@@ -823,7 +823,7 @@ impl Painter {
                             return Ok(());
                         }
                         ControlKind::Combo => {
-                            let open = controls::dropdown_is_open(c.bounds);
+                            let open = motion.open_dropdown == Some(i);
                             widgets::ComboBox::paint_animated(
                                 &mut widget_canvas, bounds, &c.label, state, open, hover_amount, animation.press,
                             );
@@ -964,7 +964,7 @@ impl Painter {
                     let inline = match c.kind {
                         ControlKind::QuietButton(icon) => Some(InlineControl::Quiet(icon)),
                         ControlKind::IconButton(glyph) => {
-                            let open = controls::dropdown_is_open(c.bounds);
+                            let open = motion.open_dropdown == Some(i);
                             widget_canvas.selection = animation.disclosure.unwrap_or(1.0);
                             Some(InlineControl::Icon {
                                 glyph, selected: animation.disclosure.map_or(open, |progress| progress > 0.0),

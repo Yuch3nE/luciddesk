@@ -1,0 +1,406 @@
+//! Composition and show lifecycle shared by all settings windows.
+use super::*;
+use luciddesk_window::{composition::FirstFrame, controls::motion::ScalarMotion};
+use std::cell::Cell;
+use windows_sys::Win32::Foundation::{HWND, RECT};
+
+enum Reveal {
+    Cloaked(PendingReveal),
+    Hidden(PreparedReveal),
+}
+
+pub(super) struct WindowHost {
+    painter: Painter,
+    family: String,
+    language: &'static str,
+    pub surface: Option<composition::Surface>,
+    recovery: composition::PaintRecovery,
+    reveal: Option<Reveal>,
+    pub prepared: Rc<Cell<bool>>,
+    component: &'static str,
+}
+
+pub(super) struct SettingsFrame<'a> {
+    pub scene: &'a Scene,
+    pub bounds: RECT,
+    pub scale: f32,
+    pub dark: bool,
+    pub material: Backdrop,
+    pub hover: Option<usize>,
+    pub focus: Option<usize>,
+    pub toggles: &'a HashMap<usize, f32>,
+    pub motion: &'a motions::MotionFrame,
+}
+
+impl WindowHost {
+    #[cfg(test)]
+    pub fn revealing(&self) -> bool {
+        self.reveal.is_some()
+    }
+
+    pub fn new(component: &'static str) -> Result<Self, String> {
+        Ok(Self {
+            painter: Painter::new().map_err(|e| e.to_string())?,
+            family: fonts::family(),
+            language: crate::i18n::language(),
+            surface: None,
+            recovery: composition::PaintRecovery::default(),
+            reveal: None,
+            prepared: Rc::new(Cell::new(false)),
+            component,
+        })
+    }
+
+    // Keep the old formats on failure and retry on the next refresh.
+    pub fn refresh_typography(&mut self) -> windows::core::Result<bool> {
+        let language = crate::i18n::language();
+        if self.language == language && fonts::with_family(|family| family == self.family) {
+            return Ok(false);
+        }
+        self.painter = Painter::new()?;
+        self.family = fonts::family();
+        self.language = language;
+        Ok(true)
+    }
+
+    pub fn frame_message(msg: u32) -> Option<isize> {
+        match msg {
+            WM_NCCALCSIZE | WM_NCPAINT => Some(0),
+            WM_NCACTIVATE | WM_ERASEBKGND => Some(1),
+            _ => None,
+        }
+    }
+
+    pub fn reveal_message(&mut self, hwnd: HWND, msg: u32, wp: usize) -> bool {
+        let prepared = &self.prepared;
+        let surface = self.surface.as_ref();
+        match msg {
+            PREPARE_REVEAL if wp != 0 => {
+                self.reveal = PreparedReveal::start(hwnd, surface).map(Reveal::Hidden);
+                if self.reveal.is_none() {
+                    show_prepared_window(hwnd, prepared);
+                }
+            }
+            PREPARE_REVEAL => {
+                self.reveal = PendingReveal::start(hwnd, surface).map(Reveal::Cloaked);
+            }
+            WM_TIMER if wp == REVEAL_TIMER => {
+                let playing = match &mut self.reveal {
+                    Some(Reveal::Cloaked(pending)) => pending.tick(hwnd, surface),
+                    Some(Reveal::Hidden(pending)) => pending.tick(hwnd, prepared, surface),
+                    None => false,
+                };
+                if !playing {
+                    self.reveal = None;
+                }
+            }
+            _ => return false,
+        }
+        true
+    }
+
+    pub fn acknowledge_paint(hwnd: HWND) {
+        unsafe {
+            let mut paint = PAINTSTRUCT::default();
+            BeginPaint(hwnd, &raw mut paint);
+            EndPaint(hwnd, &raw const paint);
+        }
+    }
+
+    pub fn paint(&mut self, hwnd: HWND, frame: SettingsFrame<'_>) {
+        let SettingsFrame {
+            scene,
+            bounds,
+            scale,
+            dark,
+            material,
+            hover,
+            focus,
+            toggles,
+            motion,
+        } = frame;
+        if bounds.right <= 0 || bounds.bottom <= 0 {
+            return;
+        }
+        let raw = windows::Win32::Foundation::HWND(hwnd);
+        self.recovery.paint(
+            hwnd,
+            &mut self.surface,
+            self.component,
+            |surface| -> windows::core::Result<bool> {
+                if surface.is_none() {
+                    *surface = Some(composition::Surface::new_settings(raw)?);
+                }
+                let surface = surface.as_mut().unwrap();
+                surface.theme(raw, dark);
+                surface.material(raw, material)?;
+                let Some(target) = surface.try_begin_settings_frame(
+                    bounds.right as u32,
+                    bounds.bottom as u32,
+                    scene.window_border_radius,
+                    scale,
+                )?
+                else {
+                    return Ok(false);
+                };
+                self.painter.paint_animated(
+                    &target,
+                    scene,
+                    bounds.right as f32 / scale,
+                    bounds.bottom as f32 / scale,
+                    scale,
+                    dark,
+                    surface.native,
+                    hover,
+                    focus,
+                    toggles,
+                    motion,
+                    surface.has_composition_clip(),
+                )?;
+                surface.end_frame()?;
+                Ok(true)
+            },
+        );
+    }
+}
+
+struct PendingReveal {
+    started: std::time::Instant,
+    ready: Box<dyn Fn() -> bool>,
+    fade: bool,
+}
+
+impl PendingReveal {
+    fn start(
+        hwnd: windows_sys::Win32::Foundation::HWND,
+        surface: Option<&composition::Surface>,
+    ) -> Option<Self> {
+        let fade =
+            scrollbar::animations_enabled() && surface.is_some_and(|s| s.opacity(0.0).is_ok());
+        let ready = surface
+            .and_then(|s| s.commit_ready().ok())
+            .unwrap_or_else(|| Box::new(|| true));
+        if unsafe { SetTimer(hwnd, REVEAL_TIMER, USER_TIMER_MINIMUM, None) } != 0 {
+            return Some(Self {
+                started: std::time::Instant::now(),
+                ready,
+                fade,
+            });
+        }
+        if let Some(surface) = surface {
+            let _ = surface.opacity(1.0);
+        }
+        unsafe {
+            let _ = cloak(hwnd, false);
+            SetForegroundWindow(hwnd);
+        }
+        None
+    }
+
+    fn tick(
+        &mut self,
+        hwnd: windows_sys::Win32::Foundation::HWND,
+        surface: Option<&composition::Surface>,
+    ) -> bool {
+        let timed_out = self.started.elapsed().as_secs() >= 1;
+        if !(self.ready)() && !timed_out {
+            return true;
+        }
+        let fade = self.fade && !timed_out;
+        unsafe {
+            KillTimer(hwnd, REVEAL_TIMER);
+            let _ = cloak(hwnd, false);
+            SetForegroundWindow(hwnd);
+        }
+        // Start the fade after uncloaking the committed 0-opacity frame so
+        // waiting for backdrop sampling and commit does not consume the animation.
+        if let Some(surface) = surface
+            && (!fade || surface.fade_in().is_err())
+        {
+            let _ = surface.opacity(1.0);
+        }
+        false
+    }
+}
+
+pub(super) unsafe fn show(
+    hwnd: windows_sys::Win32::Foundation::HWND,
+    prepared: &std::cell::Cell<bool>,
+) {
+    unsafe {
+        // Paint at the final size before starting either reveal path.
+        SendMessageW(hwnd, WM_PAINT, 0, 0);
+        // Cloaking keeps the visible HWND in DWM composition without exposing
+        // a partial frame. A hidden HWND cannot prepare host backdrop sampling.
+        if composition::downlevel_transient_windows() {
+            if PostMessageW(hwnd, PREPARE_REVEAL, 1, 0) == 0 {
+                show_prepared_window(hwnd, prepared);
+            }
+        } else if cloak(hwnd, true).is_ok() {
+            prepared.set(true);
+            ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+            if PostMessageW(hwnd, PREPARE_REVEAL, 0, 0) == 0 {
+                let _ = cloak(hwnd, false);
+                SetForegroundWindow(hwnd);
+            }
+        } else {
+            show_prepared_window(hwnd, prepared);
+        }
+    }
+}
+
+struct PreparedReveal {
+    first_frame: Option<FirstFrame>,
+    fade: Option<ScalarMotion>,
+}
+
+impl PreparedReveal {
+    fn start(
+        hwnd: windows_sys::Win32::Foundation::HWND,
+        surface: Option<&composition::Surface>,
+    ) -> Option<Self> {
+        let surface = surface?;
+        let fade = (scrollbar::animations_enabled() && surface.opacity(0.0).is_ok())
+            .then(|| ScalarMotion::settled(0.0));
+        if fade.is_some() {
+            luciddesk_window::composition::set_window_transitions(hwnd, false);
+        }
+        if let Ok(ready) = surface.commit_ready()
+            && unsafe { SetTimer(hwnd, REVEAL_TIMER, USER_TIMER_MINIMUM, None) } != 0
+        {
+            return Some(Self {
+                first_frame: Some(FirstFrame::new(ready)),
+                fade,
+            });
+        }
+        if fade.is_some() {
+            luciddesk_window::composition::set_window_transitions(hwnd, true);
+        }
+        let _ = surface.opacity(1.0);
+        None
+    }
+
+    fn tick(
+        &mut self,
+        hwnd: windows_sys::Win32::Foundation::HWND,
+        prepared: &std::cell::Cell<bool>,
+        surface: Option<&composition::Surface>,
+    ) -> bool {
+        if let Some(frame) = &self.first_frame {
+            if !frame.ready() {
+                return true;
+            }
+            self.first_frame = None;
+            show_prepared_window(hwnd, prepared);
+            // Restore native transitions right after the initial show so closing
+            // and minimizing keep their OS animations even if closed mid-fade.
+            luciddesk_window::composition::set_window_transitions(hwnd, true);
+            // Start the fade on the next tick so precomposing and showing the
+            // window cannot use up the animation time.
+            if self.fade.is_some() {
+                return true;
+            }
+        }
+        if let (Some(fade), Some(surface)) = (&mut self.fade, surface) {
+            let (opacity, playing) = fade.retarget(
+                1.0,
+                std::time::Instant::now(),
+                scrollbar::animations_enabled(),
+                crate::pane::animation::SETTINGS_DURATION,
+            );
+            if surface.opacity(opacity).is_ok() && playing {
+                return true;
+            }
+            let _ = surface.opacity(1.0);
+        }
+        unsafe {
+            KillTimer(hwnd, REVEAL_TIMER);
+        }
+        false
+    }
+}
+
+fn show_prepared_window(
+    hwnd: windows_sys::Win32::Foundation::HWND,
+    prepared: &std::cell::Cell<bool>,
+) {
+    prepared.set(true);
+    unsafe {
+        ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+        windows_sys::Win32::Graphics::Gdi::InvalidateRect(hwnd, std::ptr::null(), 0);
+        SetForegroundWindow(hwnd);
+    }
+}
+
+unsafe fn cloak(
+    hwnd: windows_sys::Win32::Foundation::HWND,
+    hidden: bool,
+) -> windows::core::Result<()> {
+    unsafe {
+        crate::pane::native_graphics::set_attribute(
+            windows::Win32::Foundation::HWND(hwnd),
+            windows::Win32::Graphics::Dwm::DWMWA_CLOAK.0,
+            &i32::from(hidden),
+        )
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn typography_refresh_only_rebuilds_stale_formats() {
+    let _sta = crate::pane::test_support::apartment();
+    let mut host = WindowHost::new("settings.test").unwrap();
+    assert!(!host.refresh_typography().unwrap());
+    host.family.clear();
+    assert!(host.refresh_typography().unwrap());
+    assert_eq!(host.family, fonts::family());
+    let initial = host.language;
+    for locale in 0..7 {
+        crate::i18n::with_locale(locale, || {
+            let changed = host.language != crate::i18n::language();
+            assert_eq!(host.refresh_typography().unwrap(), changed);
+            assert!(!host.refresh_typography().unwrap());
+        });
+    }
+    host.refresh_typography().unwrap();
+    assert_eq!(host.language, initial);
+}
+
+#[cfg(test)]
+#[test]
+fn prepared_window_stays_hidden_until_its_transparent_first_frame_is_ready() {
+    let _sta = crate::pane::test_support::apartment();
+    let _graphics = crate::pane::native_graphics::GraphicsLifetime;
+    let window = crate::window_visibility::HiddenWindow::create(
+        "Prepared settings reveal",
+        (96, 64),
+        WS_POPUP,
+        WS_EX_TOOLWINDOW | WS_EX_NOREDIRECTIONBITMAP,
+        std::ptr::null_mut(),
+        |_, _, _, _| None,
+    )
+    .unwrap();
+    let hwnd = window.hwnd().cast();
+    let surface =
+        composition::Surface::new_settings(windows::Win32::Foundation::HWND(hwnd)).unwrap();
+    surface.opacity(0.0).unwrap();
+    let committed = Rc::new(Cell::new(false));
+    let ready = Rc::clone(&committed);
+    let prepared = Cell::new(false);
+    let mut reveal = PreparedReveal {
+        first_frame: Some(FirstFrame::new(Box::new(move || ready.get()))),
+        fade: Some(ScalarMotion::settled(0.0)),
+    };
+
+    assert!(reveal.tick(hwnd, &prepared, Some(&surface)));
+    assert_eq!(unsafe { IsWindowVisible(hwnd) }, 0);
+    committed.set(true);
+    assert!(reveal.tick(hwnd, &prepared, Some(&surface)));
+    assert!(prepared.get());
+    assert_ne!(unsafe { IsWindowVisible(hwnd) }, 0);
+    assert_eq!(surface.current_opacity(), 0.0);
+
+    // Starting the compositor fade from a committed 0-opacity frame updates the tracked target opacity.
+    surface.fade_in().unwrap();
+    assert_eq!(surface.current_opacity(), 1.0);
+}

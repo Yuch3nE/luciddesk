@@ -214,8 +214,6 @@ impl Acrylic {
                     "hwnd={:?} effect mask unavailable, falling back to geometric clip",
                     self.hwnd
                 ));
-                self.clear_rounded_mask();
-                self.use_rounded_mask = false;
             } else {
                 match self.apply_rounded_mask(width, height, radius) {
                     Ok(()) => return Ok(()),
@@ -224,11 +222,13 @@ impl Acrylic {
                             "hwnd={:?} rounded mask unavailable, falling back to geometric clip: {error}",
                             self.hwnd
                         ));
-                        self.clear_rounded_mask();
-                        self.use_rounded_mask = false;
                     }
                 }
             }
+            self.clear_rounded_mask();
+            self.use_rounded_mask = false;
+            // The geometric corner clip now owns the root, even on a mid-animation fallback.
+            self.reveal_clip.clear(&self.root)?;
         }
         self.geometric_clip
             .apply(&self.runtime.compositor, &self.root, width, height, radius)
@@ -415,18 +415,21 @@ impl Acrylic {
         self.root.SetOpacity(opacity)
     }
 
-    /// WinUI SplitOpen: the whole tree shows a vertical band that grows from the middle line.
-    pub(super) fn reveal(&mut self, width: u32, height: u32, progress: f32, upwards: bool) -> Result<()> {
-        if !self.use_rounded_mask {
-            return Ok(());
+    /// Clip the material to the same physical rows as the dropdown content.
+    pub(super) fn reveal(&mut self, width: u32, height: u32, band: &std::ops::Range<i32>) -> Result<()> {
+        // With geometric corners the root already has a clip. The painter clips the
+        // content, so apply the same band to the backdrop without replacing the corners.
+        let visual = if self.use_rounded_mask {
+            &self.root
+        } else {
+            &self.backdrop.cast::<ContainerVisual>()?
+        };
+        if band.start == 0 && band.end == height as i32 {
+            return self.reveal_clip.clear(visual);
         }
-        if progress >= 1.0 {
-            return self.reveal_clip.clear(&self.root);
-        }
-        let (width, height) = (width as f32, height as f32);
-        let band = (height * (0.5 + 0.5 * progress)).round();
-        let top = if upwards { height - band } else { 0.0 };
-        self.reveal_clip.apply(&self.runtime.compositor, &self.root, width, top, band)
+        self.reveal_clip.apply(
+            &self.runtime.compositor, visual, width as f32, band.start as f32, band.len() as f32,
+        )
     }
 
     pub fn fade_in(&self) -> Result<()> {

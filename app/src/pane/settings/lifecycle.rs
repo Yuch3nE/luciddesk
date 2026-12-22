@@ -47,6 +47,56 @@ pub(super) struct PendingStyles {
     pub grid: Option<f32>,
 }
 
+impl PendingStyles {
+    pub fn finish(&mut self, state: &Rc<RefCell<PaneApp>>, hwnd: windows_sys::Win32::Foundation::HWND) {
+        if self.material.is_none() && self.radius.is_none() && self.grid.is_none() {
+            return;
+        }
+        // A nested message can arrive during another workspace operation.
+        // Keep the pending values for the next paint or close in that case.
+        let Ok(mut owner) = state.try_borrow_mut() else {
+            super::super::window::common::invalidate(hwnd);
+            return;
+        };
+        let errors = self.commit(&mut owner);
+        drop(owner);
+        for error in errors {
+            window::error_for(hwnd, &error);
+        }
+    }
+
+    // Global settings persist the last visible value even on capture loss.
+    pub fn commit(&mut self, owner: &mut PaneApp) -> Vec<String> {
+        let mut errors = Vec::new();
+        if let Some(original) = self.material.take() {
+            if let Err(error) = events::commit_material(owner, original) {
+                errors.push(error);
+            }
+        }
+        if let Some(original) = self.radius.take() {
+            if let Err(error) = events::commit_radius(owner, original) {
+                errors.push(error);
+            }
+        }
+        if let Some(original) = self.grid.take() {
+            if let Err(error) = events::commit_grid(owner, original) {
+                errors.push(error);
+            }
+        }
+        errors
+    }
+}
+
+pub(super) fn stop_window(hwnd: windows_sys::Win32::Foundation::HWND) {
+    controls::cancel_dropdown(hwnd);
+    interaction::release_capture(hwnd);
+    unsafe {
+        KillTimer(hwnd, CONTROL_MOTION_TIMER);
+        KillTimer(hwnd, SELECT_SETTING_TIMER);
+        KillTimer(hwnd, REVEAL_TIMER);
+    }
+}
+
 /// Return false when a caller still owns app state; retry on a later message.
 pub(super) fn close(
     state: &Rc<RefCell<PaneApp>>,
@@ -56,22 +106,7 @@ pub(super) fn close(
     let Ok(mut owner) = state.try_borrow_mut() else {
         return false;
     };
-    let mut errors = Vec::new();
-    if let Some(original) = pending.material.take() {
-        if let Err(error) = events::commit_material(&mut owner, original) {
-            errors.push(error);
-        }
-    }
-    if let Some(original) = pending.radius.take() {
-        if let Err(error) = events::commit_radius(&mut owner, original) {
-            errors.push(error);
-        }
-    }
-    if let Some(original) = pending.grid.take() {
-        if let Err(error) = events::commit_grid(&mut owner, original) {
-            errors.push(error);
-        }
-    }
+    let errors = pending.commit(&mut owner);
     let window = if owner
         .settings
         .as_ref()
@@ -82,12 +117,11 @@ pub(super) fn close(
         None
     };
     drop(owner);
+    stop_window(hwnd);
     unsafe {
-        KillTimer(hwnd, CONTROL_MOTION_TIMER);
         KillTimer(hwnd, FONT_LOAD_TIMER);
         KillTimer(hwnd, UPDATE_TIMER);
         KillTimer(hwnd, STARTUP_TIMER);
-        KillTimer(hwnd, SELECT_SETTING_TIMER);
     }
     // Drop outside the PaneApp borrow: native destruction can send
     // focus messages to other panes. The callback's render resources
