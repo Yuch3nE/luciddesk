@@ -155,7 +155,7 @@ pub(super) fn execute(context: Context<'_>, action: &Action, bounds: Option<Rect
                     hwnd,
                     anchor,
                     appearance.0,
-                    appearance.1,
+                    crate::pane::menu::FlyoutMaterial::Standard(appearance.1),
                     rows,
                 );
                 let event = match result {

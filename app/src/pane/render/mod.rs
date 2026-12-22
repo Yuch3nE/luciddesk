@@ -209,7 +209,7 @@ impl Renderer {
         scale: f32,
         rows: &[super::menu::Entry],
         selected: Option<usize>,
-        native: bool,
+        material: Option<luciddesk_core::Backdrop>,
         dark: bool,
     ) -> Result<Vec<u8>> {
         self.prepare(width, height, scale)?;
@@ -224,7 +224,7 @@ impl Renderer {
             scale,
             rows,
             &highlights,
-            native,
+            material,
             dark,
             false,
         )?;
@@ -240,7 +240,7 @@ impl Renderer {
         scale: f32,
         rows: &[super::menu::Entry],
         highlights: &[f32],
-        native: bool,
+        material: Option<luciddesk_core::Backdrop>,
         dark: bool,
         composition_clip: bool,
     ) -> Result<()> {
@@ -264,9 +264,21 @@ impl Renderer {
                 radius_x: super::menu::CORNER_RADIUS,
                 radius_y: super::menu::CORNER_RADIUS,
             };
-            if !native {
-                let background =
-                    canvas_result(target.cached_solid_brush(rgba(Palette::rgba(palette.flyout, 1.0))))?;
+            // The menu uses theme ink. Keep weak native materials readable over
+            // a contrasting desktop without changing the compositor recipe.
+            let fill = match material {
+                None => Some(rgba(Palette::rgba(palette.flyout, 1.0))),
+                Some(backdrop) if backdrop.strength().is_some_and(|strength| strength < 50) => {
+                    let contrast = super::theme::panel_contrast(
+                        backdrop, dark, luciddesk_core::PanelText::Auto, true,
+                    );
+                    let base = contrast.base();
+                    (contrast.scrim > 0.0).then(|| ColorF::new(base, base, base, contrast.scrim))
+                }
+                Some(_) => None,
+            };
+            if let Some(color) = fill {
+                let background = canvas_result(target.cached_solid_brush(color))?;
                 if composition_clip {
                     target.fill_rect(&outer.rect, &*background);
                 } else {

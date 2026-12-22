@@ -77,7 +77,9 @@ pub(super) fn show<F: FnMut(Event) -> bool>(
         let rows = crate::pane::monitor::menu_entries(
             checks.collapsed, checks.auto_hide, checks.locked, checks.pinned,
         );
-        let command = crate::pane::menu::show_entries(hwnd, pane_anchor(), theme, backdrop, rows);
+        let command = crate::pane::menu::show_entries(
+            hwnd, pane_anchor(), theme, crate::pane::menu::FlyoutMaterial::Panel(backdrop), rows,
+        );
         if current() { dispatch_command(command, None, checks, model, event); }
         return;
     }
@@ -100,7 +102,7 @@ pub(super) fn show<F: FnMut(Event) -> bool>(
             hwnd,
             Anchor::Point(anchor),
             theme,
-            backdrop,
+            crate::pane::menu::FlyoutMaterial::Panel(backdrop),
             crate::pane::menu::column_entries(visible),
         );
         if current() { dispatch_command(command, None, checks, model, event); }
@@ -235,7 +237,9 @@ pub(super) fn show<F: FnMut(Event) -> bool>(
         let m = model.borrow();
         (m.theme, m.backdrop, crate::pane::menu::pane_entries(&m, checks.pinned, tab_context))
     };
-    let command = crate::pane::menu::show_entries(hwnd, pane_anchor(), theme, backdrop, entries);
+    let command = crate::pane::menu::show_entries(
+        hwnd, pane_anchor(), theme, crate::pane::menu::FlyoutMaterial::Panel(backdrop), entries,
+    );
     if !current() { return; }
     update_pointer(hwnd, model, None);
     invalidate(hwnd);

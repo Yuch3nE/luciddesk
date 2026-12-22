@@ -198,14 +198,29 @@ fn keyboard_selection(rows: &[Entry], selected: Option<usize>, key: u16) -> Opti
     }
 }
 
-fn default_material(backdrop: Backdrop, dark: bool) -> Backdrop {
-    match backdrop {
-        Backdrop::Solid { .. } => Backdrop::Solid {
-            color: luciddesk_window::control_style::Palette::for_theme(dark).flyout,
-            opacity: 0.85,
-        },
-        Backdrop::Translucent { .. } => Backdrop::Translucent { opacity: 1.0 },
-        other => other,
+// Carry the root's policy through submenus. Resolve theme-dependent colors at paint time.
+#[derive(Clone, Copy)]
+pub(super) enum FlyoutMaterial {
+    Panel(Backdrop),
+    Standard(Backdrop),
+    Picker,
+}
+
+impl FlyoutMaterial {
+    fn resolve(self, dark: bool) -> Backdrop {
+        let material = match self {
+            Self::Panel(material) => material,
+            Self::Standard(material) => material.base(),
+            Self::Picker => Backdrop::Acrylic,
+        };
+        match material {
+            Backdrop::Solid { .. } => Backdrop::Solid {
+                color: luciddesk_window::control_style::Palette::for_theme(dark).flyout,
+                opacity: 0.85,
+            },
+            Backdrop::Translucent { .. } => Backdrop::Translucent { opacity: 1.0 },
+            other => other,
+        }
     }
 }
 
@@ -276,12 +291,24 @@ fn icon_menu_matches_active_panel_and_preserves_list_mode() {
 }
 
 #[test]
-fn menu_keeps_tuned_strength() {
-    let tuned = Backdrop::Mica.with_strength(20);
-    assert_eq!(default_material(tuned, true), tuned);
-    assert_eq!(default_material(Backdrop::Acrylic.with_strength(80), false), Backdrop::Acrylic.with_strength(80));
-    assert_eq!(default_material(Backdrop::Translucent { opacity: 0.4 }, true), Backdrop::Translucent { opacity: 1.0 });
-    assert_eq!(default_material(Backdrop::Solid { color: 0x112233, opacity: 0.3 }, true).strength(), None);
+fn only_panel_menus_inherit_tuned_strength() {
+    for dark in [true, false] {
+        for base in [Backdrop::Mica, Backdrop::Acrylic] {
+            for strength in [0, 10, 50, 80, 100] {
+                let tuned = base.with_strength(strength);
+                assert_eq!(FlyoutMaterial::Panel(tuned).resolve(dark), tuned);
+                assert_eq!(FlyoutMaterial::Standard(tuned).resolve(dark), base);
+            }
+        }
+        assert_eq!(FlyoutMaterial::Picker.resolve(dark), Backdrop::Acrylic);
+        let solid = Backdrop::Solid { color: 0x112233, opacity: 0.3 };
+        assert_eq!(FlyoutMaterial::Panel(solid).resolve(dark), Backdrop::Solid {
+            color: luciddesk_window::control_style::Palette::for_theme(dark).flyout,
+            opacity: 0.85,
+        });
+        let translucent = Backdrop::Translucent { opacity: 0.4 };
+        assert_eq!(FlyoutMaterial::Panel(translucent).resolve(dark), Backdrop::Translucent { opacity: 1.0 });
+    }
 }
 
 pub(super) fn pane_entries(
@@ -496,11 +523,11 @@ fn tray_menu_origin(anchor: POINT, (width, height): (i32, i32), work: RECT, scal
     (left, top)
 }
 
-pub(crate) fn show_entries(
+pub(super) fn show_entries(
     owner: HWND,
     anchor: Anchor,
     theme: luciddesk_core::PanelTheme,
-    backdrop: Backdrop,
+    backdrop: FlyoutMaterial,
     rows: Vec<Entry>,
 ) -> i32 {
     show_level(
@@ -520,7 +547,7 @@ pub(crate) fn show_tray_entries(
     backdrop: Backdrop,
     rows: Vec<Entry>,
 ) -> i32 {
-    show_level(owner, Placement::Tray(anchor), theme, backdrop, rows, None)
+    show_level(owner, Placement::Tray(anchor), theme, FlyoutMaterial::Standard(backdrop), rows, None)
 }
 
 pub(super) fn show_picker(
@@ -535,7 +562,7 @@ pub(super) fn show_picker(
         owner,
         Placement::Menu(Anchor::Point(anchor)),
         appearance.0,
-        Backdrop::Acrylic,
+        FlyoutMaterial::Picker,
         rows,
         Some(options),
     )
@@ -579,7 +606,7 @@ fn is_toggle_press(message: &MSG, owner: HWND, button: RECT) -> bool {
 
 fn show_level(
     owner: HWND, placement: Placement<'_>,
-    theme: luciddesk_core::PanelTheme, backdrop: Backdrop, rows: Vec<Entry>,
+    theme: luciddesk_core::PanelTheme, backdrop: FlyoutMaterial, rows: Vec<Entry>,
     picker_options: Option<super::dropdown::Options>,
 ) -> i32 {
     let submenu = match placement { Placement::Submenu(child) => Some(child), _ => None };
@@ -764,7 +791,8 @@ fn show_level(
                         }
                         let value = surface.as_mut().unwrap();
                         value.theme(windows::Win32::Foundation::HWND(hwnd), dark);
-                        value.material(windows::Win32::Foundation::HWND(hwnd), default_material(backdrop, dark))?;
+                        let material = backdrop.resolve(dark);
+                        value.material(windows::Win32::Foundation::HWND(hwnd), material)?;
                         let Some(target) = value.try_begin_frame(width as u32, height as u32)?
                         else {
                             return Ok(());
@@ -812,7 +840,7 @@ fn show_level(
                             scale,
                             &rows,
                             &highlights,
-                            value.native,
+                            value.native.then_some(material),
                             dark,
                             clipped,
                         )?; }
@@ -1356,7 +1384,7 @@ mod tests {
             let rows = pane_entries(&model, false, context.then_some(target));
             println!("count={count} target={index} locked={locked} context={context} expected={expected}");
             let actual = show_entries(owner.hwnd().cast(), Anchor::Point(POINT { x: 100, y: 100 }),
-                luciddesk_core::PanelTheme::Dark, Backdrop::Acrylic, rows);
+                luciddesk_core::PanelTheme::Dark, FlyoutMaterial::Panel(Backdrop::Acrylic), rows);
             assert_eq!(actual, expected);
         }
     }
@@ -1518,7 +1546,7 @@ mod tests {
             other.children.push(entry(91, "Choose this", "", ""));
             unsafe { SetTimer(hwnd, 99, 250, None); }
             let result = show_entries(hwnd, Anchor::Point(POINT { x: 100, y: 100 }),
-                luciddesk_core::PanelTheme::Dark, Backdrop::Acrylic, vec![parent, other]);
+                luciddesk_core::PanelTheme::Dark, FlyoutMaterial::Panel(Backdrop::Acrylic), vec![parent, other]);
             unsafe { KillTimer(hwnd, 99); }
             assert_eq!(stage.get(), 4);
             assert_eq!(result, if switch_on_hover { 91 } else { 31 });
@@ -1601,7 +1629,7 @@ mod tests {
                 hwnd,
                 screen_button(hwnd, bounds, scale),
                 luciddesk_core::PanelTheme::Dark,
-                Backdrop::Acrylic,
+                FlyoutMaterial::Panel(Backdrop::Acrylic),
                 pane_entries(&model, false, None),
             ),
             0
@@ -1666,7 +1694,7 @@ mod tests {
                         owner,
                         Anchor::Point(POINT { x: 40, y: 40 }),
                         luciddesk_core::PanelTheme::Dark,
-                        Backdrop::Mica,
+                        FlyoutMaterial::Panel(Backdrop::Mica),
                         pane_entries(&model, false, None),
                     ),
                     0

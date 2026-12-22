@@ -152,7 +152,7 @@ fn show_result_menu(hwnd: HWND, anchor: super::menu::Anchor, items: Vec<ShellIde
             hwnd,
             anchor,
             theme,
-            backdrop,
+            super::menu::FlyoutMaterial::Panel(backdrop),
             result_menu(items.len(), peek_shortcut.as_deref(), include_panel_actions),
         );
         if !owner.is_current() { return; }
