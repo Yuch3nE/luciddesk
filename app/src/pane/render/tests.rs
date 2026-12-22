@@ -945,6 +945,55 @@ fn identical_visible_icons_share_one_gpu_upload_and_changed_pixels_replace_it() 
 }
 
 #[test]
+fn animated_jump_limits_uploads_and_hits_the_presented_row() {
+    use crate::pane::scrollbar::Bar;
+    let _sta = crate::pane::test_support::apartment();
+    let device = windows::canvas::GpuDevice::new_warp().unwrap();
+    let bitmap = canvas::Offscreen::new(&device, 600, 240).unwrap();
+    let mut renderer = Renderer::new().unwrap();
+    let mut model = sample_model();
+    model.list_view = true;
+    let template = model.items[0].clone();
+    model.items = (0..200).map(|i| Item {
+        identity: ShellIdentity::Namespace { parsing_name: format!("jump:{i}") },
+        image: template.image.as_ref().map(|image| Arc::new((**image).clone())),
+        ..template.clone()
+    }).collect();
+    let grid = model.grid(600.0, 240.0);
+    let last = model.items.len() - 1;
+    renderer.paint_animated(&bitmap.target, 600, 240, 1.0, &model, true, false).unwrap();
+    let page = renderer.visible_items.len();
+    model.ensure_visible(grid, last, 1.0);
+    assert!(renderer.paint_animated(&bitmap.target, 600, 240, 1.0, &model, true, false).unwrap());
+    assert_eq!(renderer.frame_scroll(), Some(0.0));
+    assert_eq!(renderer.visible_items.len(), page);
+    assert_eq!(renderer.image_uploads, page);
+
+    // Sample deterministic intermediate frames, including the partial row at the end.
+    let end = model.scroll as f32;
+    for visual in [0.0, 71.25, end - 0.5, end] {
+        let (grid, _, dy) = renderer.sync_viewport(600, 240, 1.0, &model, visual);
+        model.scrollbar.presented = renderer.frame_scroll();
+        assert!(renderer.visible_items.len() <= page + 1);
+        let bar = Bar::for_grid(&model, grid, 600.0, 240.0).unwrap();
+        let drawn = Bar::for_grid_at(&model, grid, 600.0, 240.0, visual).unwrap();
+        assert_eq!(bar.thumb_top, drawn.thumb_top);
+        for &(index, x, y) in &renderer.visible_items {
+            let top = (y + dy).max(grid.content_top);
+            let bottom = (y + dy + grid.cell_height).min(234.0);
+            if bottom <= top { continue; }
+            let point = (x + 20.0, (top + bottom) * 0.5);
+            assert_eq!(model.hit(grid, point.0, point.1, 1.0), Some(index));
+            assert_eq!(model.drop_destination(grid, point.0, point.1, luciddesk_core::PointDip::new(0.0, 0.0)).0, index);
+        }
+    }
+    renderer.paint_animated(&bitmap.target, 600, 240, 1.0, &model, false, false).unwrap();
+    let image = model.items[last].image.as_ref().unwrap();
+    assert!(renderer.images.contains_key(&(Arc::as_ptr(image) as usize)));
+    assert!(renderer.image_uploads <= 2 * page + 1);
+}
+
+#[test]
 fn budgeted_icon_uploads_finish_when_scrolling_stops_and_refresh_replaced_pixels() {
     let _sta = crate::pane::test_support::apartment();
     let device = windows::canvas::GpuDevice::new_warp().unwrap();

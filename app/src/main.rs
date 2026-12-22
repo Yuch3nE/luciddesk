@@ -34,22 +34,9 @@ fn main() -> Result<(), String> {
 }
 
 fn run() -> Result<(), String> {
-    // Installer preflight only: no COM, application windows, data access or hooks.
+    // Keep the legacy probe arguments for existing callers and recovery tools.
     let arguments: Vec<_> = std::env::args_os().skip(1).collect();
-    let probe = match arguments.as_slice() {
-        [arg] if arg == "--check-desktop-component" => {
-            Some(luciddesk_explorer::desktop_component_released())
-        }
-        [arg] if arg == "--wait-desktop-component" => Some(updates::probe::wait()),
-        _ => None,
-    };
-    if let Some(probe) = probe {
-        std::process::exit(match probe {
-            Ok(true) => 0,
-            Ok(false) => 1,
-            Err(_) => 2,
-        });
-    }
+    updates::probe::run_if_requested(&arguments);
     unsafe {
         windows_sys::Win32::UI::HiDpi::SetProcessDpiAwarenessContext(
             windows_sys::Win32::UI::HiDpi::DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2,

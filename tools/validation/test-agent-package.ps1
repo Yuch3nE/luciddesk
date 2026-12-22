@@ -48,6 +48,10 @@ $skillPrefix = 'skills/luciddesk-control'
 $skillRoot = Join-Path $Directory $skillPrefix
 $skill = [IO.File]::ReadAllText((Join-Path $skillRoot 'SKILL.md'))
 if ($embedded.data.content -cne $skill) { throw 'Embedded and distributed Skills differ' }
+$inventory = Get-Content -LiteralPath (Join-Path $skillRoot 'references/manifest.md') -Raw | ConvertFrom-Json -AsHashtable
+if ($build.skillVersion -cne $inventory.skill_version -or $inventory.skill_version -cne $embedded.data.skill_version -or $inventory.protocol_version -ne $embedded.data.protocol_version) {
+    throw 'Embedded and packaged Skill versions differ'
+}
 $embeddedFiles = $embedded.data.files
 if ($embedded.data.bundle_version -ne 1 -or $embeddedFiles -isnot [Collections.IDictionary] -or $embeddedFiles.Count -eq 0) {
     throw 'Missing Skill bundle'
@@ -72,7 +76,18 @@ foreach ($file in $embeddedFiles.GetEnumerator()) {
     $entry = $manifestEntries | Where-Object file -CEQ $relative
     $path = Join-Path $Directory $relative
     if ([IO.File]::ReadAllText($path) -cne $file.Value) { throw "Skill bundle content mismatch: $relative" }
+    if ($file.Key -cne 'references/manifest.md' -and $inventory.files[$file.Key] -ne $entry.sha256) {
+        throw "Skill inventory mismatch: $relative"
+    }
     if ((Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash -ne $entry.sha256) { throw "Skill bundle hash mismatch: $relative" }
+}
+$preview = & $invokeCli -Executable $cli -CliArgs @(
+    'skill', 'install', '--source', $skillRoot, '--dest', (Split-Path -Parent $skillRoot), '--dry-run', '--json'
+)
+if ($preview.ExitCode -ne 0) { throw "Skill installation preflight failed: $($preview.Stdout)" }
+$plan = $preview.Stdout | ConvertFrom-Json
+if (!$plan.ok -or !$plan.data.dry_run -or !$plan.data.verified -or $plan.data.action -cne 'unchanged') {
+    throw 'Bundled Skill did not pass the offline installation preflight'
 }
 $schemaResult = & $invokeCli -Executable $cli -CliArgs @('schema', '--json')
 if ($schemaResult.ExitCode -ne 0) { throw 'Offline schema discovery failed' }

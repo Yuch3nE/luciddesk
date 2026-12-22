@@ -1,5 +1,7 @@
 # Settings, defaults and startup
 
+Use only for a request about LucidDesk. A one-time cleanup does not authorize changing future defaults, exporting data, restoring a backup or changing Windows startup.
+
 ## Choose scope before changing values
 
 Query `settings get --json`. `data.values` holds loaded TOML settings; `data.workspace_values` holds SQLite workspace preferences. Each `settings.update` must be the sole operation in its plan and cannot mix both persistence domains. Omitted keys stay unchanged; unreloaded edits on disk are not reflected.
@@ -16,9 +18,15 @@ Do not assume every `panel_defaults.*` key is new-pane-only (`grid_scale` and `s
 
 ## Preview a settings map
 
-Write a typed UTF-8 JSON map without BOM, for example `{"panel_defaults.snap":true}`, then run `settings update --input settings.json --dry-run --json` (or `--input -` via stdin). Review `data.diff`, apply `data.next_step.args`, then verify saved values and `data.runtime` separately. If runtime activation fails (`presentation_status:failed`), inspect the error/dependency before deciding whether to preview a fresh same-value update to retry activation.
+Write a typed JSON map to `settings.json` in UTF-8 without a BOM.
 
-- **`cli.enabled: false`**: Cuts off subsequent online queries and receipts; only use when explicitly requested, inspect the apply response, and note that re-enabling requires the Settings UI.
+```json
+{"panel_defaults.snap":true}
+```
+
+Preview with `settings update --input settings.json --dry-run --json` (or `--input -` via stdin). After applying, verify saved values and `data.runtime` separately. If activation fails (`presentation_status:failed`), inspect the error or dependency before considering a fresh same-value preview.
+
+- Disable `cli.enabled` only on explicit request. On a confirmed save with `data.cli_enabled: false`, verify in Settings → General → Automation. Older apps can omit this field, so check the reviewed plan and commit status. A failed save alone gives no evidence the switch changed. Only the UI can re-enable control.
 - **`diagnostics.level`**: Change only for requested diagnostics and restore its prior value afterward.
 - **Backup policy keys (`backup.*`)**: Configure schedule/retention only; for backup files and restore use the workflow below.
 
@@ -35,20 +43,31 @@ Write a typed UTF-8 JSON map without BOM, for example `{"panel_defaults.snap":tr
 
 5. Preview with `settings update --input classification.json --dry-run --json`, inspect the full diff, apply, and verify saved rules. Global `enabled` governs new desktop icons; for existing icons see [Preview one-click organize](desktop-layout.md#preview-one-click-organize).
 
+## Route future PDFs to Work
+
+Read `settings get --json` and identify the desktop target with `pane list --json`. Follow the rules above to add the PDF rule without displacing higher-priority rules. If classification is disabled, explain that enabling it affects all saved rules and confirm scope if unclear.
+
+Preview `settings update --input classification.json --dry-run --json`. Verify the saved rule order, numeric target and global flag. Use `organize preview --json` to inspect matches on current icons, even when automatic classification is off. That preview cannot prove future activation. Leave existing icons in place unless separately requested.
+
 ## Back up, export or restore configuration
 
-Check `capabilities --json` first (older apps omit `backup.*`). Backups store settings and panel layouts—never user files or plugin-owned settings. Never copy or edit the live database directly.
+For a list, run `backup list --json` directly. Before a change, check `capabilities --json` if backup support is uncertain. Backups cover settings and panel layouts. They exclude user files and plugin-owned settings. Never copy or edit the live database directly.
 
-- `backup list --json`: list exact backup paths and `busy` state.
-- `backup create --dry-run --json`: create a manual backup in the app backup directory.
-- `backup export --path C:\Backups\export.db --dry-run --json`: export current config (add `--source ABSOLUTE_BACKUP_PATH` to export an existing backup).
-- `backup restore --path ABSOLUTE_BACKUP_PATH --dry-run --json`: replace current settings and layout—use only when explicitly requested, never as cleanup or troubleshooting.
+- `backup create --dry-run --json` previews a manual backup in the app backup directory.
+- `backup export --path C:\Backups\export.db --dry-run --json` previews exporting the current configuration. Add `--source ABSOLUTE_BACKUP_PATH` for an existing backup.
+- `backup restore --path ABSOLUTE_BACKUP_PATH --dry-run --json` previews replacing settings and layout. Restore only on explicit request.
 
-**Operational rules:**
-- **Idle gate:** Check `status.data.workspace_save_pending` before previewing; if busy, a blocked preview returns `BUSY` with `operation_submitted:false` and `next_step.action:wait_for_idle` (`status` or `backup list`). Wait using the provided read-only query within a deadline, then fetch fresh context and preview again (never apply an old token). GUI and CLI share this busy gate.
-- **Preview limits:** Each backup action requires its own plan. Export targets need an existing parent directory and must not already exist (no overwrite flag). Restore preview validates and freezes a private copy (max 64 MiB; standalone backup files only, not the live DB); edits to the source afterward are ignored.
-- **Async receipts & rollback:** Retain the apply request ID and poll `request get` until `data.result.data.operation_status` is terminal (`pending` is acceptance, not completion). Create/export return `path`; restore returns `rollback_path`. Restore aborts on concurrent edits and rolls back on reload failure (`commit_status:rolled_back` means restore failed and prior state was recovered). On `unknown` or `rollback_error`, inspect state and keep `rollback_path`—never auto-retry restore.
-- **After restore:** Discard prior plans/cached IDs and re-query settings and workspace. If the restored config disables CLI control, verify in the app UI without bypassing the setting.
+If a preview returns `BUSY`, follow the returned [`data.next_step`](plans-and-recovery.md#next-step-decisions). For `wait_for_idle`, poll until idle and preview again with fresh context. For `retry_preview`, reuse the supplied arguments and plan unchanged. Exports require an existing parent and a new filename. Restore preview freezes a private copy of a standalone backup (up to 64 MiB). Later edits to the source are ignored.
+
+Before applying a restore, check `data.diff.restored_cli_enabled`. If false, warn that a successful restore blocks receipt lookup.
+
+For all three operations, keep the apply ID and poll `request get` within a deadline while pending. For create or export, verify the output `path`.
+
+After a restore, keep any `rollback_path` and discard stale plans and resource IDs. Never retry automatically. Verify both `settings get --json` and `workspace get --json`. A backup listing only shows records. If access stops, verify in the app and report any remaining uncertainty.
+
+- `committed` with a failed operation means configuration was replaced. Check the restored state.
+- For `rolled_back` or `not_committed`, check the previous state and report any cleanup error.
+- For `unknown` or a non-null `rollback_error`, preserve the recovery copy, report uncertainty and stop.
 
 ## Fonts
 
@@ -58,6 +77,7 @@ Check `capabilities --json` first (older apps omit `backup.*`). Backups store se
 
 ## Login startup
 
-1. Run `startup get --json`. Follow `poll_resource` within a deadline while `busy:true`, and check `error` before acting. Distinguish `status`, `registered`, and `effective_enabled`; require `editable:true` before changing startup.
-2. Preview `startup set --enabled true --expected-status OBSERVED_STATUS --dry-run --json` (or `--enabled false`) using the exact freshly observed `status` (`off`, `enabled`, or `disabled_by_windows`). Submit alone and retain the request ID; never bypass Windows policy or switch installations.
-3. Poll `request get` until `operation_status` is terminal, inspect `commit_status`, `startup_status`, and `error`, then re-query `startup get`. On `unknown`, inspect OS state before acting again; see [Plans and recovery](plans-and-recovery.md).
+1. Run `startup get --json`. Follow `poll_resource` while `busy:true` within a deadline. Inspect `error` and `warning`. Registration and effective startup can differ.
+2. If `status` is `disabled_by_windows`, the registration still exists but `effective_enabled` is false. Even with `editable:true`, re-enabling requires Windows Startup Apps. Report this to the user. Remove the registration only when explicitly requested. Stop for policy restrictions, another installation, unknown state or `editable:false`.
+3. For `off` or `enabled`, skip an already satisfied request. Otherwise preview `startup set --enabled true --expected-status off --dry-run --json` or `startup set --enabled false --expected-status enabled --dry-run --json`. For authorized removal of a disabled registration, use `--enabled false --expected-status disabled_by_windows`. Always match the observed status. Submit alone and retain the apply ID.
+4. Poll `request get --id APPLY_ID --json` until `operation_status` is terminal within a deadline. Inspect `commit_status`, `startup_status` and `error`. Re-query `startup get` and verify both `registered` and `effective_enabled`. On `unknown`, inspect OS state before acting again. See [Plans and recovery](plans-and-recovery.md).

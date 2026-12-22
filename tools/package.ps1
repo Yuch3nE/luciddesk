@@ -150,6 +150,7 @@ try {
             }
         })
         [ordered]@{
+            skillVersion = (Get-Content -LiteralPath (Join-Path $stage 'skills/luciddesk-control/references/manifest.md') -Raw | ConvertFrom-Json).skill_version
             version = $version; channel = 'release'; revision = $revision; uncommittedChanges = $dirty
             portable = [bool]$isPortable
             plugins = @($Plugins)

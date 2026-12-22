@@ -3,6 +3,13 @@ use luciddesk_shell::ShellApartment;
 use std::sync::OnceLock;
 use super::native_graphics::GraphicsLifetime;
 
+// Concurrent Shell lookups of This PC from independent STAs can return
+// 0x80073B02. Keep the two native icon fixtures independent of test scheduling.
+pub(super) fn namespace_icon_guard() -> std::sync::MutexGuard<'static, ()> {
+    static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
 /// Declare before windows, models and renderers so they drop before this guard.
 /// Fields drop in declaration order: graphics caches first, then the thread STA.
 #[must_use]

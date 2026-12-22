@@ -26,7 +26,7 @@ pub(super) fn summary(topic: &str) -> &'static str {
         }
         "startup" => "Inspect and configure Windows startup",
         "monitor" => "Discover monitor IDs and work areas",
-        "skill" => "Export the bundled Agent guide offline",
+        "skill" => "Inspect or install the bundled Agent skill offline",
         "status" => "Inspect the running app and desktop connection",
         "capabilities" => "Discover operations supported by the running app",
         "workspace.get" => "Read panes, items and the current concurrency context",
@@ -78,6 +78,7 @@ pub(super) fn summary(topic: &str) -> &'static str {
         "search.more" => "Load the next page of search results",
         "startup.set" => "Change startup only if its status matches the expected value",
         "schema" => "Print the bundled JSON Schema offline (raw schema, no response envelope)",
+        "skill.install" => "Install or upgrade the bundled skill in an Agent skills directory",
         "skill.show" => "Print the Skill entrypoint; --json exports all files for installation",
         _ => "",
     }
@@ -319,6 +320,7 @@ pub(super) fn examples(topic: &str, mutation: bool) -> Vec<Example> {
             "Preview enabling startup when startup get reports off and editable",
             &["--enabled", "true", "--expected-status", "off"],
         )],
+        "skill.install" => vec![example("Check a skills parent before installation", &["--dest", "AGENT_SKILLS_DIRECTORY", "--dry-run"])],
         "skill.show" => vec![
             example("Read the entrypoint alone", &["--file", "SKILL.md"]),
             example(
@@ -450,6 +452,13 @@ pub(super) fn output_fields(
                 "/data/recovery",
                 "Exact receipt lookup and replay arguments",
             ),
+        ],
+        "skill.install" => &[
+            ("/data/action", "install, upgrade or unchanged"),
+            ("/data/destination", "Exact installed skill directory"),
+            ("/data/skill_version", "Bundled Skill content version"),
+            ("/data/verified", "Destination verified against this bundle"),
+            ("/data/cleanup_pending", "If true, inspect work_directory and cleanup_error before further installs"),
         ],
         "skill.show" => &[
             (

@@ -12,6 +12,7 @@ mod monitor_layout;
 #[cfg(test)]
 mod system_monitor_tests;
 mod recovery;
+pub use recovery::RestoreStatus;
 mod schema;
 mod tabs;
 
@@ -100,6 +101,7 @@ impl WorkspaceStore {
         if config::KEYS.contains(&key)
             && let Some(config) = &self.config
         {
+            self.finish_config_restore()?;
             config.borrow_mut().save(&[(key, value.to_owned())])?;
             self.notify_change(previous);
             return Ok(());
@@ -457,6 +459,7 @@ impl WorkspaceStore {
         layout: Option<(&str, &[(PanelId, RectDip)])>,
         folders: &[(PanelId, FolderPreferences)],
     ) -> Result<(), StoreError> {
+        self.finish_config_restore()?;
         let previous = self.raw_change_count();
         let high_water = self.panel_id_high_water()?.max(workspace.panels().iter().map(|p| p.id().get()).max().unwrap_or(0));
         let transaction = self.connection.transaction()?;

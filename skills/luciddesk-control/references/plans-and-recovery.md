@@ -28,42 +28,17 @@ Batch related desktop edits into one plan so validation and persistence form a s
 
 ## Next-step decisions
 
-Read `data.cli.phase`, `outcome`, and `issue` to classify results. `result_path` is a JSON Pointer to the original response (`""` for direct calls, `/data/result` for `request get`). `issue.path` points to the underlying error or status even when `ok:true`. When hints are absent (older CLIs), use the original response and retained arguments.
+Use `help --json` for the full `data.output_contract`. Read `data.cli.phase`, `data.cli.outcome` and any `data.cli.issue.path` along with the original response. For `request get`, outer `ok:true` confirms only the lookup. Inspect `data.result.ok` and `data.result.data` for the original submission. A successful lookup can contain a failed or partially applied change.
 
-For `request get`, outer `ok:true` only confirms the lookup itself; check the original apply statuses inside `data.result.data` while following the outer `data.cli` and `data.next_step`:
+Follow `data.next_step` within the user's scope. Pass `args` unchanged as an argument array. Send any `stdin_json` as UTF-8 without BOM and close stdin. A manual step may omit arguments.
 
-```json
-{
-  "ok": true,
-  "data": {
-    "result": {
-      "ok": true,
-      "request_id": "APPLY_ID",
-      "data": { "commit_status": "committed", "presentation_status": "failed", "presentation_error": "..." }
-    },
-    "cli": { "phase": "receipt", "outcome": "partial", "result_path": "/data/result", "issue": { "code": "EFFECT_FAILED", "path": "/data/result/data/presentation_error" } },
-    "next_step": { "action": "inspect_state", "args": ["workspace", "get", "--json"], "automatic_retry": false }
-  }
-}
-```
+- For `review_then_apply` review the full relevant diff before submitting. Keep the suggested ID and token together.
+- For `wait_for_idle`, nothing was submitted. Poll only the supplied read until the condition holds. Recheck targets and use fresh context as `base` with `data.next_step.operations` or the original operations. Pass any `data.next_step.apply_request_id` to the new preview via `--apply-request-id`. Review the new diff.
+- For `wait_and_preview` or `retry_preview`, pass the supplied plan and arguments unchanged. `--request-id` identifies the preview. Keep `--apply-request-id` when present so the eventual `review_then_apply` uses the reserved submission ID. No apply receipt exists for a preview.
+- For reads, follow the provided filters, cursors and delays. Discard partial pages on a listing restart. See [folder and search paging](folder-search.md).
+- For `query_receipt`, poll the original apply ID. For `inspect_state` or `verify_state`, check the resource affected by the reviewed operation. See [restore verification](settings-startup.md#back-up-export-or-restore-configuration) for backup restores.
 
-| Action | Decision |
-| --- | --- |
-| `wait_for_idle` | No operation was submitted. Wait at least `retry_after_ms`, run the read-only `args`, and check `until`. Stop at a deadline; once idle, fetch fresh context and preview again (never apply an old token). |
-| `review_then_apply` | Review `data.diff`, then apply within existing task authorization. |
-| `wait_and_preview` | Pure preview is pending metadata; send `stdin_json` to `args`, keeping the same preview request ID within a bounded deadline. No apply occurred. |
-| `retry_preview` | Pure preview timed out, lost transport, or hit temporary `BUSY`; send `stdin_json` as UTF-8 JSON to `args` with the same preview request ID. |
-| `query_receipt` | Query the original apply receipt; poll `pending` within a bounded deadline. |
-| `retry_read` / `poll_resource` | Repeat the supplied read (`folder get`, `search get`, `startup get`, `font list`, etc.) with preserved filters after `retry_after_ms` within a deadline. For search, match the expected `generation`. |
-| `verify_state` | Confirm final state using `args` when provided, or the target/path from the reviewed plan/receipt (for example `path`/`rollback_path` on backups). |
-| `refresh_and_preview` | Read fresh state, then build a new plan preserving concurrent changes. |
-| `inspect_state` | Inspect current state before acting again; also query folder/search/settings/startup/backups as relevant (workspace alone does not cover them). |
-| `resolve_target` / `inspect_lock` / `inspect_capabilities` | Re-query live IDs, check pane/tab-group locks, or inspect app capabilities and backend availability. |
-| `read_help` | Run the supplied targeted help `args` and fix input before retrying. |
-| `start_matching_app` / `check_access_and_cli_setting` / `check_cli_and_app_versions` / `check_workspace` | Manual environment/version/access checks; follow [CLI launch and connection](cli-launch.md) without bypassing restrictions. |
-| `inspect_error` | Handle the original `error.code`; no generic retry is implied. |
-
-Some manual actions omit `args`. After verifying action and scope, pass `data.next_step.args` unchanged as the CLI argument array using [CLI launch and connection](cli-launch.md). When a step includes `stdin_json`, send UTF-8 JSON without BOM and close stdin.
+Respect `retry_after_ms` and a bounded deadline. If hints are absent, use the original statuses and retained request arguments. Stop when terminal, superseded or blocked.
 
 ## Recover without repeating effects
 
@@ -72,22 +47,29 @@ Direct `plan apply` and shortcut submissions return `data.recovery`: retain the 
 **Core safety rules:**
 - **Never repeat an uncertain mutation with a new request ID:** On timeout or transport error after submission, query the receipt first. Rerunning a shortcut creates a new plan and can duplicate effects. A timeout does not cancel work already accepted by the app. Reusing a request ID with different content returns `REQUEST_ID_REUSED`.
 - **Receipt status handling:**
-  - `pending`: unresolved; poll `request get` (for example 250 ms backing off to 2 s) within a bounded deadline, then report the original request ID if still unresolved. Query the receipt, not the full workspace.
-  - `presentation_status: failed` (`partial`): database commit succeeded and is not rolled back; inspect the error and target resource before another plan.
+  - `pending`: unresolved; poll `request get --id APPLY_ID --json` (for example 250 ms backing off to 2 s) within a bounded deadline, then report the original request ID if still unresolved. Query the receipt, not the full workspace.
+  - Prefer `data.cli.outcome`. A failed presentation or operation alone does not establish a database commit. With `commit_status: committed`, the outcome is `partial`; verify the saved state and inspect the failed effect. With `not_committed` or `not_persisted`, a failed effect is `failed`.
+  - `rolled_back`: verify the recovered state and keep the rollback path. `unknown`: inspect the original receipt and target state before deciding how to proceed. Do not replay a restore automatically.
   - `superseded`: later changes replaced the requested desktop membership; preserve those changes.
-  - App restart or `RESULT_UNKNOWN`: receipts and item IDs are instance-local; inspect current state before deciding whether further edits are needed.
+  - A failed lookup or a blocked replay leaves the original outcome unknown. Even `dispatch_started:false` describes only this attempt. Keep the apply ID. If control was disabled, verify in the app. After a restart or `RESULT_UNKNOWN`, inspect current state because receipts and item IDs are instance-local. Report any remaining uncertainty and stop.
 - **Connection reuse:** The CLI may reuse a pipe across phases of one invocation, but never retries a failed mutation automatically.
 
 | Error code | Recovery |
 | --- | --- |
-| `CONFLICT`, `PLAN_EXPIRED` | Refresh state and preview a new plan; use a new request ID only for the new plan. |
+| `CONFLICT` | Refresh state and preview only the changes still needed. |
+| `PLAN_EXPIRED` | An earlier submission may have succeeded. Check the original receipt and actual effects. If the result remains uncertain, report it and stop. |
 | `PLAN_ALREADY_APPLIED`, `REQUEST_ID_REUSED` | Inspect the original receipt and current postconditions. |
 | `INVALID_REQUEST` | Fix input using `help RESOURCE COMMAND --json` or `schema --json`. |
 | `CAPABILITY_UNAVAILABLE` | Check `capabilities --json` and backend/desktop connection; folders and search may work without desktop integration. |
 | `BUSY` | If `data.busy.phase` is `preview` with `operation_submitted:false`, follow `wait_for_idle`; otherwise inspect the busy cause and retain mutation identity if apply may have been sent. |
 | `SORT_METADATA_PENDING` | Pure preview is still reading file metadata; nothing was saved. CLI polls up to `--timeout-ms` and preserves `pending_preview`; continue with the same preview request ID and never query an apply receipt. |
 | `NOT_FOUND`, `PANE_LOCKED` | Re-query live targets or resolve locks within task scope. |
+| `TIMEOUT`, `RESULT_TOO_LARGE` | Check the phase first. For a read or preview, follow the supplied read, paging or preview step. For a possible submission, look up the original receipt. If the receipt itself is too large, inspect the affected resources and report anything still unverified. |
 | `PERSISTENCE_ERROR` | Report failure and inspect current state before planning again. |
 | `APP_NOT_RUNNING`, `TRANSPORT_ERROR`, `ACCESS_DENIED`, `DATA_DIR_MISMATCH`, `PROTOCOL_MISMATCH` | See [CLI launch and connection](cli-launch.md). |
 
 Prefer `error.code` over parsing error messages. Stop polling once a result is terminal; queries and previews never persist changes.
+
+## Recover a timed-out backup export
+
+Keep the original request ID and destination. Use `data.recovery.query_args` or `request get --id APPLY_ID --json` in the same instance. While pending, poll within a deadline. Inspect `data.result.ok` and `data.result.data.operation_status`. On completion, confirm the reported path matches the requested export. If the receipt is unavailable or the app restarted, inspect the destination and report uncertainty. Never repeat the export blindly.

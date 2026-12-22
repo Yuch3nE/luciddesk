@@ -242,6 +242,7 @@ mod tests {
 
     #[test]
     fn failed_icon_index_lookup_remains_a_refresh_candidate() {
+        let _guard = crate::pane::test_support::namespace_icon_guard();
         let _sta = crate::pane::test_support::apartment();
         let unavailable = ShellIdentity::Namespace {
             parsing_name: "::{C678BBA5-CEB1-4F2A-8D5F-3524B8C09372}".into(),

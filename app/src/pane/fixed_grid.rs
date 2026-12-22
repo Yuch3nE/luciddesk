@@ -151,7 +151,7 @@ mod tests {
         s.store.save_workspace(&restored).unwrap();
         assert_eq!(changes, s.store.change_count());
         s.workspace = restored;
-        let model = create_model(&s, id).unwrap();
+        let mut model = create_model(&s, id).unwrap();
         let grid = model.grid(600.0, 180.0);
         assert_eq!(model.content_rows(grid), 5);
         assert!(grid.max_scroll(model.items.len()) > 0);
@@ -160,6 +160,11 @@ mod tests {
         assert_eq!(model.hit(grid, x + 5.0, y + 5.0, 1.0), Some(index));
         assert_eq!(model.hit(grid, layout::PADDING + 1.0, grid.content_top + grid.cell_height * 3.0 + 1.0, 1.0), None);
         assert!(model.visible_indices(grid, y, y + grid.cell_height).any(|i| i == index));
+        model.scroll = 4;
+        model.scrollbar.presented = Some(3.5);
+        let (x, y) = model.visual_cell(grid, index);
+        assert_eq!(model.hit(grid, x + 5.0, y + 5.0, 1.0), Some(index));
+        assert_eq!(model.hit(grid, x + 5.0, grid.content_top + 5.0, 1.0), None);
     }
     #[test]
     fn dragging_swaps_two_icons_and_new_items_fill_holes_only() {

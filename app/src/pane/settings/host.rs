@@ -6,6 +6,29 @@ use windows_sys::Win32::Foundation::HWND;
 
 use super::*;
 
+fn focus_scroll_target(bounds: Rect, viewport: Rect, offset: f32, target: f32, max: f32) -> f32 {
+    // Bounds already include the current offset. Keep the pending destination
+    // only if the new focus will still be visible when the animation settles.
+    let upper = offset + bounds.top - viewport.top - 8.0;
+    let lower = offset + bounds.bottom - viewport.bottom + 8.0;
+    target.max(lower).min(upper).clamp(0.0, max)
+}
+
+#[cfg(test)]
+#[test]
+fn keyboard_focus_retargets_from_visible_bounds_during_scroll() {
+    let viewport = Rect::from_xywh(0.0, 40.0, 400.0, 200.0);
+    let target = |top, offset, pending| {
+        let bounds = Rect::from_xywh(0.0, top, 100.0, 32.0);
+        focus_scroll_target(bounds, viewport, offset, pending, 500.0)
+    };
+    assert_eq!(target(260.0, 20.0, 60.0), 80.0);
+    assert_eq!(target(240.0, 40.0, 80.0), 80.0);
+    assert_eq!(target(52.0, 40.0, 80.0), 44.0);
+    assert_eq!(target(28.0, 100.0, 90.0), 80.0);
+    assert_eq!(target(260.0, 490.0, 500.0), 500.0);
+}
+
 pub(super) fn clamp_backup_offset(offset: usize, total: usize) -> usize {
     const PAGE_SIZE: usize = 6;
     if offset < total {
@@ -1247,10 +1270,8 @@ pub(super) fn show_at(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: u
                                 if delta != 0.0 { navigation_offset = (navigation_offset+delta).clamp(0.0, scene.navigation_max); scene_key = None; }
                             }
                             if !matches!(c.kind, ControlKind::Caption) && c.bounds.left >= Tokens::content_x() && (!scene.fixed_list() || Scene::list_row(c)) {
-                                let delta = if c.bounds.top < viewport.top + 8.0 { c.bounds.top - viewport.top - 8.0 }
-                                    else if c.bounds.bottom > viewport.bottom - 8.0 { c.bounds.bottom - viewport.bottom + 8.0 } else { 0.0 };
-                                if delta != 0.0 {
-                                    let next = (scroll_target + delta).clamp(0.0, scene.scroll_max);
+                                let next = focus_scroll_target(c.bounds, viewport, scene.scroll_offset, scroll_target, scene.scroll_max);
+                                if next != scroll_target {
                                     scroll_target = next;
                                     if !scroll_animate || !scrollbar::animations_enabled() {
                                         scroll_offset = next;

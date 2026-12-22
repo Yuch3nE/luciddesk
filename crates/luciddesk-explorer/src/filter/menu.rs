@@ -35,7 +35,6 @@ use windows_sys::Win32::UI::{
     Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass},
     WindowsAndMessaging::*,
 };
-const SUBCLASS: usize = 0x4c504d48;
 static NEXT_INVOCATION: AtomicUsize = AtomicUsize::new(1);
 
 fn publish_invocation(hwnd: windows_sys::Win32::Foundation::HWND) -> Result<()> {
@@ -317,11 +316,13 @@ impl MenuHost {
                 #[cfg(test)]
                 previous_test_command: RefCell::new(None),
             });
+            // Use the owned registration as its own subclass ID so teardown
+            // needs only RemoveWindowSubclass, including on older controls.
             let registered = Rc::into_raw(Rc::clone(&callbacks));
             if SetWindowSubclass(
                 view_hwnd,
                 Some(menu_messages),
-                SUBCLASS,
+                registered as usize,
                 registered as usize,
             ) == 0
             {
@@ -473,14 +474,7 @@ impl Drop for MenuHost {
             if let (Some(view), Some(callbacks)) = (&self.view, &self.callbacks)
                 && let Ok(hwnd) = view.GetWindow()
             {
-                let pointer = Rc::as_ptr(callbacks);
-                let mut registered = 0;
-                if windows_sys::Win32::UI::Shell::GetWindowSubclass(
-                    hwnd.0, Some(menu_messages), SUBCLASS, &raw mut registered,
-                ) != 0 && registered == pointer as usize
-                {
-                    detach_menu_messages(hwnd.0, registered as *const MenuCallbacks);
-                }
+                detach_menu_messages(hwnd.0, Rc::as_ptr(callbacks));
             }
             if let Ok(site) = self.browser.cast::<IObjectWithSite>() {
                 let _ = site.SetSite(None::<&IUnknown>);
@@ -508,7 +502,7 @@ unsafe fn detach_menu_messages(
     pointer: *const MenuCallbacks,
 ) {
     unsafe {
-        if RemoveWindowSubclass(hwnd, Some(menu_messages), SUBCLASS) != 0 {
+        if RemoveWindowSubclass(hwnd, Some(menu_messages), pointer as usize) != 0 {
             drop(Rc::from_raw(pointer));
         }
     }

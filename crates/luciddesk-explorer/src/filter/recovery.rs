@@ -15,10 +15,13 @@ pub(super) struct Report {
     pub refresh_error: Option<HRESULT>,
 }
 impl Recovery {
+    pub fn ready(&self, now: Instant) -> bool {
+        !self.complete && self.due.is_none_or(|due| now >= due)
+    }
     pub fn deadline(&self) -> Option<Instant> { self.due }
     pub fn attempt(&mut self, now: Instant, mut restore: impl FnMut() -> std::result::Result<(), super::items::ApplyError>, mut refresh: impl FnMut() -> Result<()>) -> Report {
         let mut report = Report { complete: self.complete, restore_error: None, refresh_error: None };
-        if self.complete || self.due.is_some_and(|due| now < due) { return report; }
+        if !self.ready(now) { return report; }
         match restore() {
             Ok(()) => {
                 self.complete = true;

@@ -196,6 +196,7 @@ fn bounded_batches_skip_cached_pending_failed_and_released_items() {
 
 #[test]
 fn initial_batch_publishes_each_requested_namespace_icon() {
+    let _guard = crate::pane::test_support::namespace_icon_guard();
     let identities = [
         RECYCLE_BIN_PARSING_NAME,
         "::{20D04FE0-3AEA-1069-A2D8-08002B30309D}",

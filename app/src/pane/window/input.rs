@@ -208,7 +208,7 @@ pub(super) fn drag_preview(
             } else {
                 crate::pane::drag_drop::image::item_pixels(image, &item.label, grid, s)
             }?;
-            let (x, y) = m.cell(grid, index);
+            let (x, y) = m.visual_cell(grid, index);
             Some((
                 pixels,
                 POINT {

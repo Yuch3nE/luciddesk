@@ -17,7 +17,7 @@ impl Redraw {
             if index >= model.items.len() {
                 return Self::Full;
             }
-            let (x, y) = model.cell(grid, index);
+            let (x, y) = model.visual_cell(grid, index);
             redraw.include(grid, x, y, scale);
         }
         redraw

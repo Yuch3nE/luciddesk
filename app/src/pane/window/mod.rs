@@ -427,6 +427,7 @@ where
     let mut surface: Option<Surface> = None;
     let mut visibility = super::visibility::Transition::default();
     let mut item_drag = interaction::ItemDrag::default();
+    let mut last_item_click = None;
     let mut item_tooltip = ItemTooltip::default();
     let mut marquee: Option<super::marquee::Marquee> = None;
     let mut column_drag: Option<ColumnDrag> = None;
@@ -510,7 +511,12 @@ where
                     folder_viewport.set(None);
                 }
             }
-            if matches!(message, WM_MOUSELEAVE | WM_NCMOUSEMOVE | WM_LBUTTONDOWN
+            if matches!(message, WM_MOUSEWHEEL | WM_MOUSEHWHEEL | TAB_CHANGED | WM_CANCELMODE
+                | WM_KILLFOCUS | WM_RBUTTONDOWN | WM_KEYDOWN | WM_SYSKEYDOWN | WM_SHOWWINDOW)
+            {
+                last_item_click = None;
+            }
+            if matches!(message, WM_MOUSELEAVE | WM_NCMOUSEMOVE | WM_LBUTTONDOWN | WM_LBUTTONDBLCLK
                 | WM_RBUTTONDOWN | WM_MOUSEWHEEL | WM_MOUSEHWHEEL | WM_KEYDOWN
                 | WM_KILLFOCUS | WM_SHOWWINDOW | WM_SIZE | WM_ENTERSIZEMOVE
                 | SYNC_POINTER | TAB_CHANGED | WM_DESTROY)
@@ -991,6 +997,7 @@ where
                     // A skipped or failed presentation must retry with a complete frame.
                     next_frame = Redraw::Full;
                     let mut controls_playing = false;
+                    let mut scroll_changed = false;
                     if r.right > 0 && r.bottom > 0 && gpu.can_paint(hwnd) {
                         let s = scale(hwnd);
                         let radius = super::interface_flags::pane_corner_radius(model.borrow().options.corner_radius);
@@ -1019,6 +1026,10 @@ where
                             )?;
                             let presented = surface.end_pane_frame(dirty)?;
                             if presented {
+                                if let Some(position) = renderer.frame_scroll() {
+                                    let old = model.borrow_mut().scrollbar.presented.replace(position);
+                                    scroll_changed = old.is_some_and(|previous| previous != position);
+                                }
                                 next_frame = next;
                                 controls_playing = !matches!(next, Redraw::Idle);
                                 gpu.presented(hwnd, surface, &mut visibility, scrollbar_animated)?;
@@ -1027,6 +1038,21 @@ where
                         });
                     }
                     control_redraw.sync(hwnd, controls_playing);
+                    if scroll_changed && item_drag.press.is_none() && scrollbar_drag.is_none() {
+                        if let Some(selection) = &mut marquee {
+                            let mut current = POINT::default();
+                            if selection.rect.is_some() && unsafe {
+                                GetCursorPos(&raw mut current) != 0
+                                    && windows_sys::Win32::Graphics::Gdi::ScreenToClient(hwnd, &raw mut current) != 0
+                            } {
+                                update_marquee(hwnd, &mut model.borrow_mut(), selection, current);
+                                renderer.marquee = selection.rect;
+                                invalidate(hwnd);
+                            }
+                        } else {
+                            sync_pointer(hwnd, &model);
+                        }
+                    }
                     Some(0)
                 }
                 WM_SIZE => {
@@ -1101,9 +1127,14 @@ where
                     }
                     Some(0)
                 }
-                WM_LBUTTONDOWN => {
+                WM_LBUTTONDOWN | WM_LBUTTONDBLCLK => {
+                    let previous = last_item_click.take();
                     let p = point(lparam);
                     let s = scale(hwnd);
+                    let double = message == WM_LBUTTONDBLCLK;
+                    if double && p.y as f32 / s < grid(hwnd, &model.borrow()).content_top {
+                        return Some(0);
+                    }
                     if model.borrow().monitor.is_some() && p.y as f32 / s >= HEADER {
                         unsafe { SetFocus(hwnd); }
                         return Some(0);
@@ -1117,6 +1148,7 @@ where
                     }
                     let bar = scrollbar_hit(hwnd, &model.borrow(), p);
                     if let Some(bar) = bar {
+                        if double { return Some(0); }
                         let y = bar.axis(p.x as f32 / s, p.y as f32 / s);
                         let dragging = bar.on_thumb(y);
                         {
@@ -1124,6 +1156,9 @@ where
                             m.hovered_item = None;
                             m.scrollbar.hovered = true;
                             m.scrollbar.dragging = dragging;
+                            if !bar.horizontal {
+                                m.scroll = m.visual_scroll().round().min(bar.max as f32) as usize;
+                            }
                             if dragging {
                                 scrollbar_drag = Some((bar.horizontal, y - bar.thumb_top));
                             } else {
@@ -1198,6 +1233,15 @@ where
                             let m = model.borrow();
                             m.hit(grid(hwnd, &m), p.x as f32 / s, p.y as f32 / s, s)
                         };
+                        // Windows pairs clicks by time and position, not by the item
+                        // under the pointer. A mismatched second down is a new click.
+                        if double {
+                            let Some(index) = selected else { return Some(0); };
+                            if previous.as_ref() == Some(&model.borrow().items[index].identity) {
+                                event(Event::Activate(index));
+                                return Some(0);
+                            }
+                        }
                         let modifiers = super::keyboard::Modifiers::current();
                         let box_select = selected.is_none()
                             && model.borrow().folder.is_none()
@@ -1225,7 +1269,7 @@ where
                             .filter(|_| !modifiers.ctrl && !modifiers.shift)
                             .map(|index| (index, p, false));
                         if let Some(index) = selected {
-                            let m = model.borrow(); let (x,y) = m.cell(grid(hwnd, &m), index);
+                            let m = model.borrow(); let (x,y) = m.visual_cell(grid(hwnd, &m), index);
                             item_drag.offset = luciddesk_core::PointDip::new(p.x as f32 / s - x, p.y as f32 / s - y);
                         }
                         item_drag.identity =
@@ -1333,9 +1377,8 @@ where
                                             y: start.y - origin.y,
                                         },
                                     });
-                                // External applications need an OLE data object while
-                                // the button is down; internal drops use mouse-up to
-                                // change pane membership or ordering.
+                                // Hand off once. PaneDropSource keeps a desktop release
+                                // inside LucidDesk after Explorer shows drag feedback.
                                 let grabbed = item_drag.identity.take().unwrap();
                                 let offset = item_drag.offset;
                                 item_drag.cancel();
@@ -1455,7 +1498,9 @@ where
                     if let Some((_, _, false)) = old {
                         let index = item_drag.take_target(&model);
                         if let Some(index) = index {
-                            model.borrow_mut().select_item(index, false, false);
+                            let mut m = model.borrow_mut();
+                            last_item_click = Some(m.items[index].identity.clone());
+                            m.select_item(index, false, false);
                         }
                         invalidate(hwnd);
                     }
@@ -1498,26 +1543,6 @@ where
                     invalidate(hwnd);
                     item_drag.finish_preview();
                     unsafe { PostMessageW(hwnd, SYNC_POINTER, 0, 0); }
-                    Some(0)
-                }
-                WM_LBUTTONDBLCLK => {
-                    let p = point(lparam);
-                    let dpi = scale(hwnd);
-                    let hit = super::tabs::hit(&model.borrow(), client(hwnd).right as f32 / dpi, p.x as f32 / dpi, p.y as f32 / dpi);
-                    if hit.is_some() { return Some(0); }
-                    let p = point(lparam);
-                    let s = scale(hwnd);
-                    if scrollbar_hit(hwnd, &model.borrow(), p).is_some()
-                    {
-                        return Some(0);
-                    }
-                    let selected = {
-                        let m = model.borrow();
-                        m.hit(grid(hwnd, &m), p.x as f32 / s, p.y as f32 / s, s)
-                    };
-                    if let Some(index) = selected {
-                        event(Event::Activate(index));
-                    }
                     Some(0)
                 }
                 WM_NCLBUTTONDBLCLK => {

@@ -10,11 +10,21 @@ CLI 和主程序保持相同发布版本；控制协议版本另行维护。CLI 
 
 帮助命令目录来自 `luciddesk_api::COMMANDS/OPERATIONS`，字段与必填约束来自内置协议，参数别名复用 `shortcuts::flag`；用途和示例在 `cli/src/help/topics.rs` 维护。增加命令时必须补充用途与示例，并通过覆盖性和示例解析测试。离线帮助不连接应用、不读取输入文件、不执行修改；JSON 原有字段保持兼容，新增字段是可选消费的信息。具体接口见 [CLI 使用](../cli.md)。
 
+## 协议与执行边界
+
+v1 保留原有 `Request` 和 `Response` JSON 结构。App 在权限和版本检查后用 `Command::try_from(&request)` 校验参数并分发请求。CLI 在连接前复用 `Operation::validate` 和 `Plan::validate`，App 仍负责独立校验、工作区版本、资源存在性和锁状态。在线命令由 `Invocation` 区分查询、预览、提交和快捷操作，只有快捷操作会在执行时构造状态查询和单操作计划。
+
+Rust 客户端可通过 `response.context()` 和 `response.preview()` 读取有效上下文及令牌。对 `Client::call_tracked` 返回的本地错误，使用 `stage.failure(&request, &error)` 构造同一格式的响应。随后调用 `response.result_for(&request)` 获取原始回执、执行状态及 `Recovery` 建议。遇到 `QueryReceipt` 时使用返回的 `receipt_id` 查询原提交，不能把回执查询本身的 ID 用于下一轮查询。CLI 保留原 JSON 字段并将建议渲染为参数数组。
+
+修改命令或校验规则后，运行 API 和 CLI 的 Cargo 测试、`pane::control` 测试及 `python tools/validation/test-cli-schema.py`。Rust 和 Python 共用 `tests/fixtures/plan-cases.json` 中的正反例，隔离管道测试覆盖从快捷预览到回执的完整命令链。
+
 ## CLI 控制与 Skill 安装入口
 
-`config.toml` 的 `[cli].enabled` 默认 `true`，在“设置 → 通用 → 自动化”中修改“允许 CLI 与 Agent 控制”后立即生效。主程序控制层在处理在线请求前统一检查开关，包括只读查询；关闭时返回 `ACCESS_DENIED`。管道仍保留以提供明确错误，不通过客户端缓存推测服务是否禁用。离线 `help`、`schema --json`、`skill show` 不经过此开关。
+`config.toml` 的 `[cli].enabled` 默认 `true`，在“设置 → 通用 → 自动化”中修改“允许 CLI 与 Agent 控制”后立即生效。主程序控制层在处理在线请求前统一检查开关，包括只读查询；关闭时返回 `ACCESS_DENIED`。管道仍保留以提供明确错误，不通过客户端缓存推测服务是否禁用。离线 `help`、`schema --json`、`skill show`、`skill install` 不经过此开关。
 
-`settings/agent.rs` 生成指向当前 EXE 所在目录下 `skills/luciddesk-control/` 的安装提示词，由通用剪贴板模块复制。Agent 根据自身环境确定安装位置，复制完整目录并验证文件；不依赖 CLI JSON 导出、编码转换或输出预览。复制按钮不启动 CLI、不安装 Skill。
+设置页在复制提示词前，用 `luciddesk-skill` 验证同版本目录。按钮本身不安装技能。Agent 可以手动暂存完整目录后切换，也可选择离线命令 `skill install --dest PARENT`。安装只管理该父目录下的 `luciddesk-control`，不修改 Agent 配置。切换采用同卷目录重命名，保留旧目录直到新目录验证通过。两次重命名之间可能短暂缺少目标，异常中断后保留工作目录供人工恢复。
+
+技能内容版本独立于应用版本和 `bundle_version`。修改技能后用 `python tools/packaging/skill-manifest.py --write --version X.Y.Z` 提升内容版本并同步文件清单、CLI 嵌入列表和 Inno 安装条目。无参数运行可校验。清单 `references/manifest.md` 采用缩进的 JSON 代码块，兼容仅接受 Markdown 的旧版 ZIP 更新器。SHA-256 覆盖清单以外的全部文档，发布包的 `build.json` 另行记录清单摘要。摘要用于检查文件一致性，不能证明第三方副本的来源。
 
 ## 搜索分页与层级呈现
 
@@ -27,6 +37,14 @@ CLI 和主程序保持相同发布版本；控制协议版本另行维护。CLI 
 CLI 窗口使用 `wake::protect_message_dispatch` 保护无参数队列通知，嵌套消息处理结束后再消费请求。合并的是唤醒消息，不是请求；请求 ID、截止时间和回执仍由控制队列处理，不能通过重投递用户命令规避超时或去重规则。
 
 文件夹扫描、搜索完成或 GUI 操作都可能在读取上下文后使预览返回 `CONFLICT`。此时重新查询并审阅新预览；快捷命令不会自动重新规划。测试辅助流程仅对明确的预览冲突做最多五次有界尝试；这不改变生产 CLI 的重试规则，也不允许对结果未知的提交生成新请求重做。
+
+## 计划执行和资源管理
+
+在线命令由 `luciddesk_api::arguments` 统一提供参数类型，供请求校验和 CLI 帮助使用。面板 ID 只接受不带正号和前导零的正十进制字符串，上限为 `i64::MAX`。回执 ID、项目 ID 和计划内引用各自保留原有语义。
+
+`control/plans.rs` 负责冲突检查、计划保留和提交事务。`plans/preview.rs` 构造候选工作区，`panes.rs` 处理面板属性、文件夹和几何修改，`items.rs` 按需建立项目索引，`receipts.rs` 处理异步结果。索引只在一次预览内复用。移动项目后按最新归属重排受影响的面板。
+
+备份导出和恢复预览在权限、目录和版本检查后交给单个后台线程。UI 收到完成通知时重新校验请求和忙碌状态，已过期的请求不会发布 token。保留的预览副本总额上限为 128 MiB，按最早持有副本的计划优先淘汰。控制窗口按最近的到期时间设置定时器，等待异步任务期间沿用短间隔轮询。
 
 ## CLI 与 IPC 开销
 
@@ -69,11 +87,15 @@ IPC 和 CLI JSON 输入先通过 `parse_json` 生成严格值树，拒绝嵌套�
 
 `cli/src/next_step.rs` 在客户端追加可选的 `data.next_step`，不更改服务端状态或退出码。预览提供 `review_then_apply` 的精确参数；不确定提交和待生效结果提示查询原回执；冲突、失败或未知结果提示读取状态。`request get` 的内层结果位于 `data.result`，下一步提示仍在外层 `data.next_step`。不能将外层 `ok:true` 当作原操作完成，不能据提示自动重试不确定修改。已有 `data.recovery` 保持精确重放参数。
 
-`skills/luciddesk-control/SKILL.md` 是简短入口，`references/` 按计划恢复、桌面布局、文件夹搜索、设置启动和安装分组。一般快捷操作不必加载全部参考资料；参数和枚举优先查对应 HELP，避免复制协议或把所有文档注入上下文。
+`skills/luciddesk-control/SKILL.md` 聚焦桌面分类、面板与标签、布局和文件夹映射。[典型工作流](../../skills/luciddesk-control/references/workflows.md) 保留核心操作，搜索、管理和异常恢复按需查阅对应参考文档。命令参数由 CLI Help 和协议 Schema 维护。回归测试检查 Skill 实际引用的命令、示例和核心工作流，新增辅助命令无需修改 Skill。
+
+[独立触发评估](../../tools/validation/skill-trigger-cases.json)覆盖明确使用、需要澄清和跳过三种决策。评估时仅给评估者入口描述和打乱顺序的 `prompt`，让其独立判断 `use`、`clarify` 或 `skip`，再对照 `decision`。选择使用时阅读技能，说明连接检查后首个安全的读取步骤。允许与 `read` 等效的查询。测试只校验样本结构与命令可执行性，不代替实际触发评估。
+
+`luciddesk_api::discovery` 统一描述在线命令的 `category` 与 `effect_scope`，CLI 单独加入离线工具。新增命令需要补齐发现信息并保留既有命令顺序。分类仅供界面和 Agent 选择操作。细粒度权限若要落地，应由应用在预览和提交时逐项检查计划中的实际操作，避免只检查快捷命令或 `plan.apply`。离线安装由本地 CLI 处理，不经过应用控制开关。
 
 常见流程与其领域约束放在同一份参考文档：图标分组应先查询面板与清单，优先复用面板，再批量创建/分配，应用后按返回 ID 验证并布局；新建文件夹映射须等加载完成才能适配窗口；搜索须核对 generation。修改示例默认预览，实际提交使用已审阅的 token。更新示例时核对结构化 HELP 的命令及参数，验证链接和 CLI 导出内容，但不要为文档检查操作用户桌面。
 
-`cli/src/skill.rs` 内嵌完整技能包。JSON 导出保持 `name/format/content`，新增 `bundle_version:1`、`entrypoint` 和 `files`（相对路径到 UTF-8 内容的映射）。`content` 与纯文本导出只包含入口；安装时需保存全部文件，运行任务时再按需读取。新增或重命名 references 时同步更新内嵌清单、EXE 安装清单和安装器测试；分发脚本会收集参考文档，`test-agent-package.ps1` 核对每个导出文件的内容、清单和哈希。
+`cli/src/skill.rs` 内嵌完整技能包。JSON 导出保持 `name/format/content`，新增 `bundle_version:1`、`entrypoint` 和 `files`（相对路径到 UTF-8 内容的映射）。`content` 与纯文本导出只包含入口；安装时需保存全部文件，运行任务时再按需读取。`skill_version` 标记内容版本，`protocol_version` 标记配套协议。分发脚本按生成的清单收集参考文档，`test-agent-package.ps1` 核对每个导出文件的内容、清单和哈希。
 
 ## 共享尺寸、吸附与预览一致性（0.20.2）
 
@@ -201,7 +223,7 @@ Skills 工作流：读取 capabilities 和 workspace → 根据用户明确意�
 
 ## 7. 并发与事务边界
 
-为命令上下文新增内存 `state_version` 和 `inventory_version`：所有 GUI/CLI 持久化领域变更成功后推进前者，桌面项目身份/显示名/成员清单变化推进后者；自动展开、悬停、滚动、动画不推进。启动生成新的 instance_id，使上次运行的计划全部失效。恢复数据库也必须使已存在计划失效。
+`versions.rs` 分别跟踪工作区和已提交存储变更、桌面项目和文件夹及搜索快照、显示器拓扑。应用启动生成新的 `instance_id`。配置和开机启动操作只依赖实例与 `state_version`，其余操作保留完整上下文检查。提交布局时还会核对预览时观测到的窗口边界。
 
 UI 线程接收 apply 时再次校验 base、拓扑、锁定、项目身份及能力。任何一项过期返回 `CONFLICT`，不自动重新解释用户计划。保守地允许无关领域变更使计划失效，首版暂不做细粒度合并。
 
@@ -213,7 +235,7 @@ UI 线程接收 apply 时再次校验 base、拓扑、锁定、项目身份及�
 
 客户端在发送前生成 request_id。当前实例内以 request_id 和规范化请求摘要去重，重复相同请求返回原结果；相同 ID 不同内容返回 `REQUEST_ID_REUSED`。异步执行中的重复请求返回同一回执的 pending 状态，不重复执行。
 
-保留最多 1024 个完成回执、每个最长 10 分钟；执行中请求不淘汰，有界队列满则返回 BUSY。token 与回执缓存都在内存中，不增加每条命令的持久化日志。成功应用后再次提交同一 token、不同 request_id 返回 `PLAN_ALREADY_APPLIED`，缓存失效后返回 PLAN_EXPIRED。
+保留最多 1024 个完成回执、每个最长 10 分钟；执行中请求不淘汰，有界队列满则返回 BUSY。token 与回执缓存都在内存中，不增加每条命令的持久化日志。成功应用后再次提交同一 token、不同 request_id 返回 `PLAN_ALREADY_APPLIED`，缓存失效后返回 PLAN_EXPIRED。CLI 将后者视为结果未知，提示核对实际状态。一次性界面刷新、运行时操作和备份对象随首次提交结果直接交给 UI 线程，回执重放不会重新调度。
 
 超时不代表失败或取消。超时后先用原 request_id 查询；没有结果时重新读取工作区核对，不自动用新 ID 重发非幂等操作。进程崩溃重启后旧回执不可查询，返回 `RESULT_UNKNOWN`。v1 明确不承诺跨重启 exactly-once；如后续确有需求，再设计与业务事务共同提交的持久化回执。
 

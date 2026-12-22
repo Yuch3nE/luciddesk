@@ -3,9 +3,7 @@ use super::*;
 use luciddesk_api::Operation;
 use luciddesk_core::PaneTabs;
 fn panel_id(raw: &str) -> Result<PanelId, String> {
-    raw.parse::<u64>()
-        .ok()
-        .filter(|v| *v > 0 && *v <= i64::MAX as u64)
+    luciddesk_api::panel_id(raw)
         .map(PanelId::new)
         .ok_or_else(|| "invalid panel ID".into())
 }

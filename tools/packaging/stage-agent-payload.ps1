@@ -9,11 +9,30 @@ $Destination = [IO.Path]::GetFullPath($Destination)
 $payload = [ordered]@{
     'docs/cli.md' = 'cli.md'
     'crates/luciddesk-api/protocol.schema.json' = 'protocol.schema.json'
-    'skills/luciddesk-control/SKILL.md' = 'skills/luciddesk-control/SKILL.md'
 }
-Get-ChildItem -LiteralPath (Join-Path $SourceRoot 'skills/luciddesk-control/references') -File -Filter '*.md' | Sort-Object Name | ForEach-Object {
-    $relative = "skills/luciddesk-control/references/$($_.Name)"
+$prefix = 'skills/luciddesk-control'
+$manifest = Get-Content -LiteralPath (Join-Path $SourceRoot "$prefix/references/manifest.md") -Raw | ConvertFrom-Json -AsHashtable
+if ($manifest.name -cne 'luciddesk-control' -or $manifest.manifest_version -ne 1 -or
+    $manifest.protocol_version -ne 1 -or !$manifest.skill_version -or
+    !$manifest.files.Contains('SKILL.md') -or !$manifest.files.Contains('references/installation.md')) {
+    throw 'Invalid Skill manifest'
+}
+$payload["$prefix/references/manifest.md"] = "$prefix/references/manifest.md"
+foreach ($name in $manifest.files.Keys) {
+    if ($name -cnotmatch '^(SKILL\.md|references/[a-z0-9_-]+\.md)$' -or $name -eq 'references/manifest.md') {
+        throw "Invalid Skill path: $name"
+    }
+    $relative = "$prefix/$name"
+    if ((Get-FileHash -LiteralPath (Join-Path $SourceRoot $relative) -Algorithm SHA256).Hash -ne $manifest.files[$name]) {
+        throw "Stale Skill manifest: $name"
+    }
     $payload[$relative] = $relative
+}
+$sourceFiles = @(Get-ChildItem -LiteralPath (Join-Path $SourceRoot $prefix) -Recurse -File -Force |
+    ForEach-Object { [IO.Path]::GetRelativePath($SourceRoot, $_.FullName).Replace('\', '/') })
+$expected = @($payload.Keys | Where-Object { $_ -like "$prefix/*" })
+if (Compare-Object -ReferenceObject $expected -DifferenceObject $sourceFiles -CaseSensitive) {
+    throw 'Skill directory differs from the manifest'
 }
 foreach ($entry in $payload.GetEnumerator()) {
     $source = Join-Path $SourceRoot $entry.Key

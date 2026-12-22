@@ -13,11 +13,15 @@ pub(super) fn protect_dispatch(hwnd: isize) -> Result<(), String> {
 /// Only for payload-free queue notifications, never pointer-bearing messages or
 /// user commands: multiple notifications may safely collapse into one drain.
 pub(super) fn protect_message_dispatch(hwnd: isize, message: u32) -> Result<(), String> {
-    use std::{cell::Cell, rc::Rc};
-    use windows_sys::Win32::UI::Shell::{
-        DefSubclassProc, GetWindowSubclass, RemoveWindowSubclass, SetWindowSubclass,
-    };
+    use std::{cell::{Cell, RefCell}, collections::BTreeSet, rc::Rc};
+    use windows_sys::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass};
     use windows_sys::Win32::UI::WindowsAndMessaging::WM_NCDESTROY;
+
+    // Subclasses are installed and destroyed on the window's own thread.
+    // Reinstalling the same (HWND, message) would replace and leak the Rc.
+    thread_local! {
+        static INSTALLED: RefCell<BTreeSet<(isize, u32)>> = const { RefCell::new(BTreeSet::new()) };
+    }
 
     #[derive(Default)]
     struct Dispatch {
@@ -35,6 +39,7 @@ pub(super) fn protect_message_dispatch(hwnd: isize, message: u32) -> Result<(), 
         let state = unsafe { Rc::increment_strong_count(pointer); Rc::from_raw(pointer) };
         if msg == WM_NCDESTROY {
             state.destroyed.set(true);
+            let _ = INSTALLED.try_with(|keys| keys.borrow_mut().remove(&(hwnd as isize, id as u32)));
             unsafe { RemoveWindowSubclass(hwnd, Some(dispatch), id); drop(Rc::from_raw(pointer)); }
         }
         if state.active.get() {
@@ -55,9 +60,7 @@ pub(super) fn protect_message_dispatch(hwnd: isize, message: u32) -> Result<(), 
         }
         result
     }
-    let mut existing = 0;
-    if unsafe { GetWindowSubclass(hwnd as _, Some(dispatch), message as usize, &mut existing) } != 0
-    {
+    if !INSTALLED.with(|keys| keys.borrow_mut().insert((hwnd, message))) {
         return Ok(());
     }
     let pointer = Rc::into_raw(Rc::new(Dispatch::default()));
@@ -70,10 +73,10 @@ pub(super) fn protect_message_dispatch(hwnd: isize, message: u32) -> Result<(), 
         )
     } == 0
     {
-        unsafe {
-            drop(Rc::from_raw(pointer));
-        }
-        return Err(std::io::Error::last_os_error().to_string());
+        let error = std::io::Error::last_os_error();
+        INSTALLED.with(|keys| keys.borrow_mut().remove(&(hwnd, message)));
+        unsafe { drop(Rc::from_raw(pointer)); }
+        return Err(error.to_string());
     }
     Ok(())
 }

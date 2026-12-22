@@ -56,7 +56,8 @@ impl TabListChrome {
 }
 
 pub(super) fn indicator_span(bounds: RectDip) -> (f32, f32) {
-    let inset = INDICATOR_INSET.min(bounds.width * 0.5);
+    // Preserve at least a dot on compressed left-aligned tabs.
+    let inset = INDICATOR_INSET.min((bounds.width - INDICATOR_HEIGHT).max(0.0) * 0.5);
     (bounds.x + inset, bounds.x + bounds.width - inset)
 }
 
@@ -280,6 +281,17 @@ mod tests {
         let (snapped, playing) = motion.sample(5.0, at(270), true, 2);
         assert_eq!((snapped, playing), (5.0, false));
         assert_eq!(motion.sample(5.0, at(280), false, 2), (5.0, false));
+    }
+
+    #[test]
+    fn compressed_tabs_retain_a_visible_indicator() {
+        for width in [1.0_f32, 2.0, 8.0, 11.5, 12.0, 14.0, 72.0] {
+            let bounds = RectDip { x: 20.0, y: 6.0, width, height: 28.0 };
+            let (left, right) = indicator_span(bounds);
+            assert!(left >= bounds.x && right <= bounds.x + width);
+            assert!(right - left >= width.min(INDICATOR_HEIGHT));
+            assert_eq!((left + right) * 0.5, bounds.x + width * 0.5);
+        }
     }
 
     #[test]

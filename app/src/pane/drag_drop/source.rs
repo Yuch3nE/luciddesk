@@ -22,6 +22,11 @@ pub(in crate::pane) fn run_pane_drag(
     desktop_view: Option<isize>,
 ) -> Result<Option<POINT>> {
     let desktop_drop = Arc::new(Mutex::new(None));
+    // A pane can outlive its filter session during an Explorer restart.
+    // Still intercept desktop drops rather than copying a file onto itself.
+    let desktop_view = desktop_view
+        .filter(|&view| unsafe { windows_sys::Win32::UI::WindowsAndMessaging::IsWindow(view as _) != 0 })
+        .or_else(|| luciddesk_explorer::desktop_view().ok());
     let source = desktop_view.map(|view| -> IDropSource {
         PaneDropSource { view, desktop_drop: desktop_drop.clone() }.into()
     });

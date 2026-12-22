@@ -20,6 +20,14 @@ foreach ($name in $binaries) {
         if ($_ -match '^\s+([\w.+-]+\.dll)\s*$') { $Matches[1] }
     })
     if (-not $imports.Count) { throw "No DLL imports found while inspecting $path" }
+    # A named import fails before main() on systems that select comctl32 5.82.
+    if ($imports -contains 'comctl32.dll') {
+        $controls = & dumpbin.exe /NOLOGO /IMPORTS:comctl32.dll $path
+        if ($LASTEXITCODE -ne 0) { throw "Could not inspect common control imports: $path" }
+        if ($controls -match '\bGetWindowSubclass\b') {
+            throw "$name imports GetWindowSubclass by name and cannot start with Common Controls 5.82."
+        }
+    }
     $externalCrt = @($imports | Where-Object { $_ -match '^(vcruntime|msvcp|msvcr|concrt|vcomp)\d.*\.dll$' })
     if ($externalCrt.Count) {
         throw "$name requires external VC++ runtime DLLs: $($externalCrt -join ', '). Rebuild with target-feature=+crt-static; check RUSTFLAGS overrides."

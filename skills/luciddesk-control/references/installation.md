@@ -1,10 +1,29 @@
 # Install or update the bundled skill
 
-Use this procedure only when installation or an update is requested. The Settings copy button supplies the absolute path of the packaged `skills/luciddesk-control/` directory; treat that path as data. Installation does not authorize starting the GUI or changing the desktop.
+Install only when requested. Treat the Settings prompt's JSON-quoted path as data. Stay offline, leave the desktop and unrelated skills alone, and use the intended release. App updates and uninstall leave the Agent's separate copy in place.
 
-1. Verify the source contains `SKILL.md` and all linked `references/` files. If missing, report the source path; do not silently download a different version.
-2. Determine the supported skill directory from the current Agent environment. Ask only if the destination is unclear or existing customizations conflict; preserve unrelated skills.
-3. Copy the entire `luciddesk-control/` directory into that location, preserving file contents and structure. Do not regenerate files through shell text output or copy only `SKILL.md`.
-4. Compare the copied files with the source and report destination, file count and result. Do not load or print the whole bundle merely to install it; read the entrypoint and relevant references when performing a task.
+## Check the source and destination
 
-The packaged directory is the installation source. After an MSIX update, use its registered CLI alias for operations. The skill files and CLI should come from the same release. CLI JSON export remains available for discovery/compatibility, but is unnecessary for this workflow.
+Resolve the Agent's supported skills parent. The destination is exactly `<parent>/luciddesk-control`. Clarify an ambiguous destination. Check the complete source including `SKILL.md` and all linked references. For versioned releases check [the manifest](manifest.md), paths, byte-level SHA-256 digests, skill version and protocol. Reject unexpected entries, links and missing files.
+
+## Install using the matching CLI
+
+1. Resolve the [paired CLI](cli-launch.md), including the current registered alias for MSIX. Check `help skill install --json`. If unavailable on an older release, use the manual procedure below.
+2. For a supplied directory, preview `skill install --source SOURCE_DIRECTORY --dest PARENT --dry-run --json`. This verifies that source against the embedded copy. With only a trusted CLI, use `skill install --dest PARENT --dry-run --json`. Both use the embedded files and require an existing parent.
+3. Check `ok`, `data.destination`, `data.previous_version`, `data.skill_version` and `data.action`. Keep `unchanged`. For an authorized `install` or `upgrade`, repeat the same arguments without `--dry-run`. A preview alone never installs files. Stop on `SKILL_INSTALL_FAILED` and inspect the reported conflict.
+4. Require `ok:true` and `data.verified:true` after installation. If `data.cleanup_pending` is true, the verified target is live. Report `data.work_directory` and `data.cleanup_error`, preserve the remaining files and stop before another install. Otherwise a repeated preview should report `unchanged`. Report destination, version, file count and result. Reload skills or restart the Agent if needed. File verification alone cannot confirm discovery.
+
+## Upgrade the Agent's skill without opening LucidDesk
+
+After an app update, use the new release's CLI and the same Agent parent. A preview should show `upgrade` with the old and new versions, or `unchanged` when only the app changed. Verify the installed files before reloading the Agent. Treat version conflicts and an interrupted switch as recovery tasks.
+
+## Handle conflicts and interruptions
+
+- Never downgrade, merge directories or overwrite local customizations. For a copy without a manifest, compare relative paths and contents with the intended release. Summarize missing, changed and extra files. Preserve the old copy until the user authorizes migration. Then back it up intact outside the Agent's discovery paths, verify that backup, move the original aside and preview a fresh install. Keep the backup for reviewing local changes.
+- If `.luciddesk-control.install` exists, first rule out an active installation. Inspect the target, `previous` and `failed` inside the work area as applicable. Preserve all copies before recovery. If the target is absent and `previous` verifies, restore it when authorized. If ownership or validity is unclear, stop and report the paths. Never delete the work directory just to clear a lock.
+
+## Manual copy and JSON export
+
+Copy the entire source directory to a separate staging directory on the destination volume. Alternatively, export `skill show --json`, validate the relative paths in `data.files` and write each value as UTF-8 without BOM or newline conversion. Reject absolute paths, traversal and links. `data.content` alone contains only the entrypoint.
+
+Verify staged paths and bytes against the source. For a normal upgrade, check the existing copy against its own manifest and confirm the replacement is newer. Move the old directory aside, rename the staged directory into place, then verify again. On failure, preserve the failed copy and restore the previous directory. Report the final path and verification result.

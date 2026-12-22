@@ -59,6 +59,14 @@ impl LayoutObservation {
         }
         Some(bounds)
     }
+
+    pub(super) fn differs_from_target(&self, panel: &Panel, target: RectDip) -> bool {
+        self.expanded_bounds(panel).is_some_and(|live| {
+            // The search view owns its live height. Compare the saved height separately.
+            live.x != target.x || live.y != target.y || live.width != target.width
+                || (!panel.is_search() && live.height != target.height)
+        })
+    }
 }
 pub(super) fn observe_layout(state: &PaneApp) -> LayoutObservation {
     let mut observed = LayoutObservation::default();
@@ -140,7 +148,11 @@ pub(super) fn describe(px: RectDip, monitors: &[MonitorDescriptor]) -> serde_jso
     json!({"monitor_id":m.id.as_str(),"x":(px.x-m.work_area.x as f32)/scale,"y":(px.y-m.work_area.y as f32)/scale,"width":px.width/scale,"height":px.height/scale})
 }
 
-pub(super) fn present(state: &Rc<RefCell<PaneApp>>, before: &Workspace) -> Result<(), String> {
+pub(super) fn present(
+    state: &Rc<RefCell<PaneApp>>,
+    before: &Workspace,
+    physical_moves: &std::collections::HashSet<PanelId>,
+) -> Result<(), String> {
     let positions: Vec<_> = {
         let s = state.borrow();
         let Some(runtime) = s.runtime.as_ref() else {
@@ -158,7 +170,9 @@ pub(super) fn present(state: &Rc<RefCell<PaneApp>>, before: &Workspace) -> Resul
                         *id != v.id && previous_group.is_none_or(|old| !old.members.contains(id))
                     })
                 });
-                if !merged && before.panel(v.id).is_some_and(|old| old.rect() == p.rect()) {
+                if !merged && !physical_moves.contains(&v.id)
+                    && before.panel(v.id).is_some_and(|old| old.rect() == p.rect())
+                {
                     return None;
                 }
                 let r = *runtime.layouts.positions.get(&v.id)?;
@@ -208,6 +222,20 @@ pub(super) fn present(state: &Rc<RefCell<PaneApp>>, before: &Workspace) -> Resul
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn dynamic_search_height_does_not_trigger_a_second_move() {
+        let id = PanelId::new(1);
+        let target = RectDip::new(40.0, 50.0, 480.0, 320.0);
+        let mut panel = Panel::new(id, "Search", target);
+        let mut observation = LayoutObservation::default();
+        observation.positions.insert(id, RectDip::from_bounds(40.0, 50.0, 480.0, 56.0));
+        assert!(observation.differs_from_target(&panel, target));
+        panel.set_search(true);
+        assert!(!observation.differs_from_target(&panel, target));
+        assert!(observation.differs_from_target(&panel, RectDip { x: 100.0, ..target }));
+        assert!(observation.differs_from_target(&panel, RectDip { width: 520.0, ..target }));
+    }
+
     #[test]
     fn mixed_dpi_negative_origin_roundtrips_and_rejects_offscreen() {
         let m = MonitorDescriptor {

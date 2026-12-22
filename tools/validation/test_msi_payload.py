@@ -1,6 +1,7 @@
 """Verify MSI Skill layout without installing anything on the test host."""
 from pathlib import Path
 import os
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -11,6 +12,25 @@ ROOT = Path(__file__).resolve().parents[2]
 
 @unittest.skipUnless(os.name == 'nt', 'MSI generation requires PowerShell 7 on Windows')
 class MsiPayloadTests(unittest.TestCase):
+    def test_changed_or_unlisted_reference_is_rejected_before_staging(self):
+        with tempfile.TemporaryDirectory(prefix='luciddesk-stale-skill-') as temporary:
+            root = Path(temporary)
+            skill = root / 'skills/luciddesk-control'
+            shutil.copytree(ROOT / 'skills/luciddesk-control', skill)
+            dest = root / 'staged'
+            for name, error in [('installation.md', b'Stale Skill manifest'),
+                                ('unlisted.md', b'Skill directory differs')]:
+                with self.subTest(name=name):
+                    file = skill / 'references' / name
+                    file.write_bytes(b'changed')
+                    result = subprocess.run(['pwsh', '-NoProfile', '-File', str(ROOT / 'tools/packaging/stage-agent-payload.ps1'),
+                                             '-SourceRoot', str(root), '-Destination', str(dest)], capture_output=True)
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn(error, result.stderr)
+                    self.assertFalse(dest.exists())
+                    if (original := ROOT / file.relative_to(root)).exists():
+                        shutil.copyfile(original, file)
+
     def test_skill_files_keep_their_directory_and_content(self):
         with tempfile.TemporaryDirectory(prefix='luciddesk-msi-payload-') as temporary:
             root = Path(temporary)

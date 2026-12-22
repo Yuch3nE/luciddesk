@@ -1493,6 +1493,58 @@ fn unrelated_keys_do_not_select_first_icon_or_emit_pane_focus() {
                 m.select_item(0, false, false);
             }
             keyboard_events.borrow_mut().clear();
+            // Wheel input has moved the target, but the first row is still on screen.
+            let first = {
+                let mut m = model.borrow_mut();
+                m.scrollbar.presented = Some(0.0);
+                let bounds = m.selection_bounds(m.grid(width, height), 0, dpi);
+                m.scroll = 3;
+                position(bounds.x + 12.0, bounds.y + 12.0)
+            };
+            SendMessageW(hwnd, WM_MOUSEMOVE, 0, first);
+            assert_eq!(model.borrow().hovered_item, Some(0));
+            SendMessageW(hwnd, WM_LBUTTONDOWN, 1, first);
+            SendMessageW(hwnd, WM_LBUTTONUP, 0, first);
+            SendMessageW(hwnd, WM_LBUTTONDBLCLK, 0, first);
+            SendMessageW(hwnd, WM_LBUTTONUP, 0, first);
+            assert!(matches!(keyboard_events.borrow().as_slice(), [Event::Activate(0)]));
+            keyboard_events.borrow_mut().clear();
+            model.borrow_mut().scroll = 0;
+            // Windows can pair two clicks at one screen position across a wheel
+            // scroll. Once the viewport settles, that position belongs to B.
+            SendMessageW(hwnd, WM_LBUTTONDOWN, 1, first);
+            SendMessageW(hwnd, WM_LBUTTONUP, 0, first);
+            SendMessageW(hwnd, WM_MOUSEWHEEL, (-120_i16 as u16 as usize) << 16, 0);
+            let second = {
+                let mut m = model.borrow_mut();
+                assert_eq!(m.scroll, 1);
+                m.scrollbar.presented = Some(1.0);
+                m.grid(width, height).columns
+            };
+            SendMessageW(hwnd, WM_LBUTTONDBLCLK, 1, first);
+            SendMessageW(hwnd, WM_LBUTTONUP, 0, first);
+            assert!(keyboard_events.borrow().is_empty(), "scroll must break the double-click");
+            assert_eq!(model.borrow().selected, Some(second));
+            // Reversing the wheel returns to B, but must not restore the old click.
+            SendMessageW(hwnd, WM_MOUSEWHEEL, 120 << 16, 0);
+            SendMessageW(hwnd, WM_MOUSEWHEEL, (-120_i16 as u16 as usize) << 16, 0);
+            SendMessageW(hwnd, WM_LBUTTONDBLCLK, 1, first);
+            SendMessageW(hwnd, WM_LBUTTONUP, 0, first);
+            assert!(keyboard_events.borrow().is_empty(), "wheel input must clear the first click");
+            // A refresh can replace the item at the same index without any wheel input.
+            SendMessageW(hwnd, WM_LBUTTONDOWN, 1, first);
+            SendMessageW(hwnd, WM_LBUTTONUP, 0, first);
+            model.borrow_mut().items.swap(0, second);
+            SendMessageW(hwnd, WM_LBUTTONDBLCLK, 1, first);
+            SendMessageW(hwnd, WM_LBUTTONUP, 0, first);
+            assert!(keyboard_events.borrow().is_empty(), "double-click must follow item identity");
+            {
+                let mut m = model.borrow_mut();
+                m.items.swap(0, second);
+                m.scroll = 0;
+                m.scrollbar.presented = Some(0.0);
+                m.select_item(0, false, false);
+            }
             let bar = super::scrollbar::Bar::for_model(&model.borrow(), width, height).unwrap();
             let x = bar.left + super::scrollbar::Bar::WIDTH / 2.0;
             let y = bar.thumb_top + 5.0;

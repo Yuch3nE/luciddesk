@@ -12,12 +12,11 @@ use windows_sys::Win32::{
     System::Threading::GetCurrentThreadId,
     UI::{
         HiDpi::GetDpiForWindow,
-        Shell::{DefSubclassProc, GetWindowSubclass, RemoveWindowSubclass, SetWindowSubclass},
+        Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass},
         WindowsAndMessaging::*,
     },
 };
 
-const SUBCLASS: usize = 0x4c504d46;
 thread_local! { static ACTIVE: Cell<*const FrameState> = const { Cell::new(std::ptr::null()) }; }
 
 struct Popup {
@@ -140,9 +139,10 @@ unsafe extern "system" fn created(code: i32, wp: usize, lp: isize) -> isize {
                     adjusted_height: Cell::new(0),
                     first_paint: super::edge::FirstPaint::default(),
                 });
-                // Keep a separate reference owned by the subclass registration.
+                // The registration owns a reference. Its address also identifies
+                // exactly this registration, even when a window handle is reused.
                 let registered = Rc::into_raw(Rc::clone(&popup));
-                if SetWindowSubclass(hwnd, Some(frame), SUBCLASS, registered as usize) == 0 {
+                if SetWindowSubclass(hwnd, Some(frame), registered as usize, registered as usize) == 0 {
                     drop(Rc::from_raw(registered));
                 } else {
                     state.popups.borrow_mut().push(popup);
@@ -279,7 +279,7 @@ unsafe extern "system" fn frame(
 
 unsafe fn detach_popup(hwnd: HWND, registered: *const Popup) {
     unsafe {
-        if RemoveWindowSubclass(hwnd, Some(frame), SUBCLASS) != 0 {
+        if RemoveWindowSubclass(hwnd, Some(frame), registered as usize) != 0 {
             (*registered).first_paint.release(hwnd);
             drop(Rc::from_raw(registered));
         }
@@ -294,13 +294,7 @@ impl Drop for MenuFrame {
             let state = Rc::from_raw(self.state);
             let popups = std::mem::take(&mut *state.popups.borrow_mut());
             for popup in popups {
-                let registered = Rc::as_ptr(&popup);
-                let mut data = 0;
-                if GetWindowSubclass(popup.hwnd, Some(frame), SUBCLASS, &raw mut data) != 0
-                    && data == registered as usize
-                {
-                    detach_popup(popup.hwnd, data as *const Popup);
-                }
+                detach_popup(popup.hwnd, Rc::as_ptr(&popup));
             }
             state.release_theme_if_idle();
         }

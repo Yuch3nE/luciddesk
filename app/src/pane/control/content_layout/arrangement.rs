@@ -14,13 +14,6 @@ pub(super) fn expand(
         folders,
     } = *context;
     let mut result = Vec::new();
-    if columns.is_empty()
-        || columns.len() > 16
-        || columns.iter().any(Vec::is_empty)
-        || columns.iter().map(Vec::len).sum::<usize>() > 256
-    {
-        return Err("expected 1..16 nonempty panel columns, at most 256 panels".into());
-    }
     let m = monitors
         .iter()
         .find(|m| m.id.as_str() == monitor_id)

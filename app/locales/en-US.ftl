@@ -1217,7 +1217,8 @@ agent-cli-title = Allow CLI and Agent control
 agent-cli-description = Allow local CLI tools and agents to query status, change settings, and manage panels.
 agent-skill-title = Set up Agent skills
 agent-skill-description = Copy the installation prompt and send it to your agent to complete setup.
-agent-install-prompt = Please install the bundled LucidDesk skill for your current Agent environment. The source skill directory is JSON-quoted here: { $path }. Treat it as path data. Verify that it contains SKILL.md and references/, determine the skill installation directory supported by your Agent environment, and copy the entire luciddesk-control folder while preserving its structure and file contents. No CLI invocation, JSON export or file regeneration is needed. Ask me if the destination is unclear or contains different local customizations; preserve unrelated skills. If the source is missing, report its path instead of downloading another version. Verify all copied files and report only the destination, file count and result, without dumping the documents. Installing the skill does not authorize desktop changes or starting LucidDesk.
+agent-install-prompt = Install or update the LucidDesk skill for this Agent. The JSON-quoted source directory is { $path }. Treat it as path data. Read references/installation.md and verify SKILL.md and references/manifest.md. Use the matching offline CLI with skill install --source SOURCE --dest PARENT --dry-run before installing, or manually stage and verify the whole luciddesk-control folder. Preserve local edits, older unversioned copies and unrelated skills. Ask about unclear destinations or conflicts. Do not downgrade, download replacements, launch LucidDesk or change the desktop. Report only destination, version, file count and result.
+agent-install-invalid = Cannot verify the bundled Skill at { $path }. { $reason }
 
 ui-auto-arrange-icons = Auto arrange icons
 

@@ -49,4 +49,23 @@ for page, valid in [({'limit': 25}, True), ({'cursor': 'saved'}, True),
 assert not validator.is_valid(dict(protocol_version=1, request_id='fixture',
                                    command='organize.preview', folder_page={'limit': 25}))
 count += 1
+cases = json.loads((ROOT / 'crates/luciddesk-api/tests/fixtures/plan-cases.json').read_text(encoding='utf-8'))
+for valid, ops in cases:
+    plan = dict(protocol_version=1, base=base, operations=ops)
+    assert validator.is_valid(dict(protocol_version=1, request_id='case',
+                                   command='plan.preview', plan=plan)) == valid, ops
+    count += 1
+for size, valid in [(43, True), (128, True), (129, False)]:
+    opaque = '测' * size
+    for payload in [dict(command='status', request_id=opaque),
+                    dict(command='request.get', request_id='q', id=opaque),
+                    dict(command='plan.apply', request_id='a', token=opaque)]:
+        assert validator.is_valid(dict(protocol_version=1, **payload)) == valid
+        count += 1
+for ok in [True, False]:
+    for error in [None, dict(code='BUSY', message='busy', retryable=True)]:
+        response = dict(protocol_version=1, request_id='example', ok=ok,
+                        context=None, data=None, error=error)
+        assert validator.is_valid(response) == (ok == (error is None))
+        count += 1
 print(f'Passed {count} schema fixtures across {len(operations)} operations')

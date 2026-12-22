@@ -302,6 +302,7 @@ dependencies = [
  "luciddesk-plugin-api",
  "luciddesk-plugin-host",
  "luciddesk-shell",
+ "luciddesk-skill",
  "luciddesk-storage",
  "luciddesk-winapi",
  "luciddesk-winapi-sys",
@@ -340,7 +341,10 @@ name = "luciddesk-cli"
 version = "0.30.2"
 dependencies = [
  "luciddesk-api",
+ "luciddesk-skill",
+ "serde",
  "serde_json",
+ "tempfile",
 ]
 
 [[package]]
@@ -429,6 +433,16 @@ dependencies = [
  "serde_json",
  "windows-core 0.101.0",
  "windows-window",
+]
+
+[[package]]
+name = "luciddesk-skill"
+version = "0.30.2"
+dependencies = [
+ "ring",
+ "semver",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -671,6 +685,10 @@ name = "semver"
 version = "1.0.28"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8a7852d02fc848982e0c167ef163aaff9cd91dc640ba85e263cb1ce46fae51cd"
+dependencies = [
+ "serde",
+ "serde_core",
+]
 
 [[package]]
 name = "serde"

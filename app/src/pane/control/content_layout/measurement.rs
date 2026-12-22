@@ -93,9 +93,6 @@ pub(super) fn size_with_folders(
     folders: &FolderSnapshots,
     max_rows: Option<u32>,
 ) -> Result<(f32, f32), String> {
-    if !(1..=64).contains(&columns) {
-        return Err("icon_columns must be 1..64".into());
-    }
     for member in members(w, id) {
         let p = w.panel(member).ok_or("panel does not exist")?;
         if p.is_search() || p.is_monitor() {
@@ -107,9 +104,6 @@ pub(super) fn size_with_folders(
         if p.collapsed() {
             return Err("expand the panel before fitting or arranging".into());
         }
-    }
-    if max_rows.is_some_and(|n| n == 0 || n > 10000) {
-        return Err("max_rows must be 1..10000".into());
     }
     let panel = w.panel(id).unwrap();
     let g = metrics(w, id);

@@ -14,19 +14,10 @@ pub(super) fn path(raw: &str) -> Result<std::path::PathBuf, String> {
     }
     Ok(path)
 }
-pub(super) fn mask(visible: &[FolderColumn]) -> Result<u8, String> {
-    let mut bits = 0;
-    for &column in visible {
-        let bit = columns::bit(column);
-        if bits & bit != 0 {
-            return Err("duplicate visible column".into());
-        }
-        bits |= bit;
-    }
-    if bits & columns::bit(FolderColumn::Name) == 0 {
-        return Err("name column must remain visible".into());
-    }
-    Ok(bits)
+// Operation validation has checked membership and uniqueness. Only the UI
+// layer knows the storage bit order.
+pub(super) fn mask(visible: &[FolderColumn]) -> u8 {
+    visible.iter().fold(0, |bits, &column| bits | columns::bit(column))
 }
 pub(super) fn preferences(p: &FolderPreferences) -> serde_json::Value {
     let sort = columns::ORDER[usize::from(p.sort_column)];

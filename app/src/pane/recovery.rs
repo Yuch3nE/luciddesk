@@ -1,5 +1,6 @@
 //! Configuration backup history and serialized background operations.
 use super::*;
+use luciddesk_storage::RestoreStatus;
 use std::{
     path::PathBuf,
     sync::mpsc,
@@ -831,62 +832,93 @@ fn apply_restore(state: &Rc<RefCell<PaneApp>>, input: RestoreInput, rollback: Pa
     }
     apply_restore_with(state, input, rollback, runtime::reload);
 }
+pub(super) struct RestoreFailure {
+    pub status: RestoreStatus,
+    pub error: String,
+    pub rollback_error: Option<String>,
+}
+
+impl RestoreFailure {
+    pub(super) fn not_committed(error: String) -> Self {
+        Self { status: RestoreStatus::NotCommitted, error, rollback_error: None }
+    }
+
+    fn after_rollback(
+        mut error: String,
+        restored: Result<(), Self>,
+        reload: impl FnOnce() -> Result<(), String>,
+    ) -> Self {
+        let rollback_error = match restored {
+            Err(e) if e.status != RestoreStatus::Committed => Some(e.error),
+            result => {
+                // A committed rollback can still report a cleanup problem. Keep
+                // that detail without telling callers the old state was lost.
+                if let Err(cleanup) = result {
+                    error.push_str(&format!(" (rollback cleanup: {})", cleanup.error));
+                }
+                reload().err()
+            }
+        };
+        Self {
+            status: if rollback_error.is_some() { RestoreStatus::Unknown } else { RestoreStatus::RolledBack },
+            error,
+            rollback_error,
+        }
+    }
+
+    pub(super) fn message(&self, rollback: &std::path::Path) -> Message {
+        let error = Message::Text(self.error.clone());
+        if let Some(e) = &self.rollback_error {
+            return Message::format("ui-restore-failed-rollback-failed-previous-backup", [
+                ("error", error), ("e", e.clone().into()), ("arg0", rollback.display().to_string().into()),
+            ]);
+        }
+        match self.status {
+            RestoreStatus::NotCommitted => Message::format("ui-restore-not-performed", [("e", error)]),
+            RestoreStatus::RolledBack => Message::format("ui-restore-failed-rolled-back", [("error", error)]),
+            _ => Message::format("backup-task-failed", [("error", error)]),
+        }
+    }
+}
+
+// Release the store borrow before reloading windows. A failed cleanup still
+// requires a reload when storage has already replaced both live resources.
+pub(super) fn restore_and_reload(
+    state: &Rc<RefCell<PaneApp>>,
+    input: &std::path::Path,
+    rollback: &std::path::Path,
+    mut reload: impl FnMut(&Rc<RefCell<PaneApp>>) -> Result<(), String>,
+) -> Result<(), RestoreFailure> {
+    let restore = |path: &std::path::Path| {
+        state.borrow_mut().store.restore_backup_tracked(path)
+            .map_err(|(status, error)| RestoreFailure { status, error: error.to_string(), rollback_error: None })
+    };
+    let saved = restore(input);
+    if matches!(&saved, Err(e) if e.status != RestoreStatus::Committed) {
+        return saved;
+    }
+    if let Err(mut error) = reload(state) {
+        if let Err(cleanup) = saved {
+            error.push_str(&format!(" (restore cleanup: {})", cleanup.error));
+        }
+        return Err(RestoreFailure::after_rollback(error, restore(rollback), || reload(state)));
+    }
+    state.borrow_mut().runtime.as_mut().unwrap().backup.view.undo = Some(rollback.to_owned());
+    saved
+}
+
 fn apply_restore_with(
     state: &Rc<RefCell<PaneApp>>,
     input: RestoreInput,
     rollback: PathBuf,
-    mut reload: impl FnMut(&Rc<RefCell<PaneApp>>) -> Result<(), String>,
+    reload: impl FnMut(&Rc<RefCell<PaneApp>>) -> Result<(), String>,
 ) {
-    let result = state
-        .borrow_mut()
-        .store
-        .restore_backup(&input.path());
-    if let Err(error) = result {
-        // Storage validates before replacement and rolls back failed writes.
-        // Do not overwrite newer live data with an older rollback snapshot.
-        state.borrow_mut().runtime.as_mut().unwrap().backup.view.busy = false;
-        set_status(state, Status::Failed(Message::format("ui-restore-not-performed", [("e", error.into())])));
-        return;
-    }
-    let result = reload(state);
-    state
-        .borrow_mut()
-        .runtime
-        .as_mut()
-        .unwrap()
-        .backup
-        .view
-        .busy = false;
-    match result {
-        Ok(()) => {
-            state
-                .borrow_mut()
-                .runtime
-                .as_mut()
-                .unwrap()
-                .backup
-                .view
-                .undo = Some(rollback);
-            set_status(state, Status::Info(Message::key("ui-restored-you-can-undo-this-restore")));
-        }
-        Err(error) => {
-            let rollback_result = state
-                .borrow_mut()
-                .store
-                .restore_backup(&rollback)
-                .map_err(Message::from);
-            let rollback_result = rollback_result.and_then(|_| reload(state).map_err(Message::from));
-            set_status(
-                state,
-                Status::Failed(match rollback_result {
-                    Ok(()) => Message::format("ui-restore-failed-rolled-back", [("error", error.into())]),
-                    Err(e) => Message::format("ui-restore-failed-rollback-failed-previous-backup", [
-                        ("error", error.into()), ("e", e), ("arg0", rollback.display().to_string().into()),
-                    ]),
-                }),
-            );
-        }
-    }
+    let status = match restore_and_reload(state, &input.path(), &rollback, reload) {
+        Ok(()) => Status::Info(Message::key("ui-restored-you-can-undo-this-restore")),
+        Err(failure) => Status::Failed(failure.message(&rollback)),
+    };
+    state.borrow_mut().runtime.as_mut().unwrap().backup.view.busy = false;
+    set_status(state, status);
 }
 pub(super) fn request(state: &Rc<RefCell<PaneApp>>, event: &Event) {
     request_with_success(state, event, || {});
@@ -1094,6 +1126,28 @@ fn ensure_distinct_backup_destination(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn committed_rollback_with_cleanup_error_depends_on_the_second_reload() {
+        for reloaded in [true, false] {
+            let cleanup = RestoreFailure {
+                status: RestoreStatus::Committed,
+                error: "cleanup failed".into(),
+                rollback_error: None,
+            };
+            let result = RestoreFailure::after_rollback("first reload".into(), Err(cleanup), || {
+                if reloaded { Ok(()) } else { Err("second reload".into()) }
+            });
+            assert!(result.error.contains("first reload") && result.error.contains("cleanup failed"));
+            if reloaded {
+                assert_eq!(result.status, RestoreStatus::RolledBack);
+                assert!(result.rollback_error.is_none());
+            } else {
+                assert_eq!(result.status, RestoreStatus::Unknown);
+                assert_eq!(result.rollback_error.as_deref(), Some("second reload"));
+            }
+        }
+    }
+
     #[test]
     fn backup_task_reports_missing_runtime_before_resolving_directory() {
         let app = Rc::new(RefCell::new(super::super::tests::test_state()));

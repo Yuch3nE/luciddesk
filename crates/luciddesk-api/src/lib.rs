@@ -2,70 +2,39 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 mod plan;
+mod validation;
+mod recovery;
+mod result;
+pub use result::{ApplyReceipt, PreviewResult, ReceiptOutcome};
+pub use recovery::{ErrorOutcome, Recovery, ResultStatus, ResultView};
 mod strict_json;
 pub use strict_json::{parse_json, decode_json};
 pub mod transport;
 pub use plan::{IconSize, SnapSide, SnapAlign, Context, Operation, Plan, SettingValue, FolderColumn};
 pub const VERSION: u32 = 1;
+pub const PROTOCOL_SCHEMA: &str = include_str!("../protocol.schema.json");
+
+/// Only discovery clients pay the cost of parsing the embedded schema.
+/// # Panics
+/// Panics if the schema bundled at build time is not JSON.
+#[must_use]
+pub fn operation_schema(name: &str) -> Option<&'static Value> {
+    static SCHEMA: std::sync::OnceLock<Value> = std::sync::OnceLock::new();
+    SCHEMA.get_or_init(|| serde_json::from_str(PROTOCOL_SCHEMA).expect("embedded v1 schema"))
+        .pointer("/$defs/plan/properties/operations/items/oneOf")?
+        .as_array()?.iter()
+        .find(|schema| schema.pointer("/properties/op/const").and_then(Value::as_str) == Some(name))
+}
 pub const MAX_FRAME: usize = 4 * 1024 * 1024;
 pub const MAX_PAGE_LIMIT: u16 = 500;
 pub const MAX_CURSOR_LENGTH: usize = 128;
 pub const MAX_FOLDER_PAGE_LIMIT: u16 = MAX_PAGE_LIMIT;
 pub const MAX_FOLDER_CURSOR_LENGTH: usize = MAX_CURSOR_LENGTH;
-pub const COMMANDS: &[&str] = &[
-    "status",
-    "capabilities",
-    "workspace.get",
-    "settings.get",
-    "font.list",
-    "startup.get",
-    "backup.list",
-    "monitor.list",
-    "folder.get",
-    "organize.preview",
-    "search.get",
-    "pane.list",
-    "pane.get",
-    "item.list",
-    "plan.preview",
-    "plan.apply",
-    "request.get",
-];
+mod command;
+pub mod discovery;
+pub use command::{Arguments, COMMANDS, Command, ItemFilter, PlanCommand, arguments};
 
-/// Plan operations supported by this protocol implementation.
-pub const OPERATIONS: &[&str] = &[
-    "pane.sort",
-    "pane.create",
-    "pane.update",
-    "pane.remove",
-    "pane.geometry",
-    "pane.fit",
-    "pane.snap",
-    "pane.arrange",
-    "item.assign",
-    "item.release",
-    "item.reorder",
-    "item.position",
-    "settings.update",
-    "tab.merge",
-    "tab.select",
-    "tab.reorder",
-    "tab.detach",
-    "folder.create",
-    "folder.update",
-    "folder.navigate",
-    "folder.fit",
-    "folder.refresh",
-    "folder.back",
-    "folder.home",
-    "search.query",
-    "search.refresh",
-    "search.more",
-    "startup.set",
-    "backup.create",
-    "backup.export",
-    "backup.restore",
-];
+pub use discovery::OPERATIONS;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -100,76 +69,109 @@ pub struct Request {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub search_page: Option<PageRequest>,
 }
+/// Canonical decimal wire representation. Receipt and item IDs are opaque.
+#[must_use]
+pub fn panel_id(raw: &str) -> Option<u64> {
+    if !matches!(raw.as_bytes().first(), Some(b'1'..=b'9')) {
+        return None;
+    }
+    raw.parse::<u64>().ok().filter(|n| i64::try_from(*n).is_ok())
+}
+
+/// JSON Schema maxLength counts Unicode scalar values, not UTF-8 bytes.
+fn exceeds_limit(value: &str, limit: usize) -> bool {
+    value.len() > limit && value.chars().nth(limit).is_some()
+}
+
 impl Request {
-    pub fn validate(&self) -> Result<(), &'static str> {
-        if self.request_id.is_empty() || self.request_id.len() > 128 {
+    #[must_use]
+    pub fn new(command: &str) -> Self {
+        Self {
+            protocol_version: VERSION,
+            request_id: request_id(),
+            command: command.into(),
+            id: None,
+            pane: None,
+            unassigned: false,
+            data_dir: None,
+            plan: None,
+            token: None,
+            folder_page: None,
+            search_page: None,
+        }
+    }
+
+    /// # Errors
+    /// Used for direct request IDs as well as reserved shortcut apply IDs.
+    pub fn validate_request_id(id: &str) -> Result<(), &'static str> {
+        if id.is_empty() || exceeds_limit(id, 128) {
             return Err("invalid request_id");
         }
-        if !COMMANDS.contains(&self.command.as_str()) {
-            return Err("unsupported command");
-        }
+        Ok(())
+    }
+
+    /// # Errors
+    /// Rejects invalid arguments before dispatch.
+    pub fn validate(&self) -> Result<(), &'static str> {
+        Command::try_from(self).map(|_| ())
+    }
+
+    fn validate_fields(&self, args: Arguments) -> Result<(), &'static str> {
+        Self::validate_request_id(&self.request_id)?;
         if let Some(page) = &self.search_page {
-            if self.command != "search.get" || (page.limit.is_none() && page.cursor.is_none()) {
+            if args != Arguments::Search || (page.limit.is_none() && page.cursor.is_none()) {
                 return Err("search pagination requires search get and --limit or --cursor");
             }
             if page.limit.is_some_and(|limit| limit > MAX_PAGE_LIMIT) {
                 return Err("search page limit must be 0..500");
             }
             if page.cursor.as_ref().is_some_and(|cursor| cursor.is_empty()
-                || cursor.len() > MAX_CURSOR_LENGTH || page.limit == Some(0)) {
+                || exceeds_limit(cursor, MAX_CURSOR_LENGTH) || page.limit == Some(0)) {
                 return Err("invalid search page cursor");
             }
         }
         if let Some(page) = &self.folder_page {
-            if self.command != "folder.get" || (page.limit.is_none() && page.cursor.is_none()) {
+            if args != Arguments::Folder || (page.limit.is_none() && page.cursor.is_none()) {
                 return Err("folder pagination requires folder get and --limit or --cursor");
             }
             if page.limit.is_some_and(|limit| !(1..=MAX_FOLDER_PAGE_LIMIT).contains(&limit)) {
                 return Err("folder page limit must be 1..500");
             }
-            if page.cursor.as_ref().is_some_and(|cursor| cursor.is_empty() || cursor.len() > MAX_FOLDER_CURSOR_LENGTH) {
+            if page.cursor.as_ref().is_some_and(|cursor| cursor.is_empty() || exceeds_limit(cursor, MAX_FOLDER_CURSOR_LENGTH)) {
                 return Err("invalid folder page cursor");
             }
         }
-        if matches!(self.command.as_str(), "pane.get" | "folder.get" | "search.get" | "request.get") != self.id.is_some() {
+        if matches!(args, Arguments::Pane | Arguments::Folder | Arguments::Search | Arguments::Receipt) != self.id.is_some() {
             return Err("--id is required for pane get, folder get, search get or request get");
         }
-        if self.command != "item.list" && (self.pane.is_some() || self.unassigned) {
+        if args != Arguments::Items && (self.pane.is_some() || self.unassigned) {
             return Err("item filters require item list");
         }
         if self.pane.is_some() && self.unassigned {
             return Err("conflicting item filters");
         }
-        if (self.command == "plan.preview") != self.plan.is_some() {
+        if (args == Arguments::Preview) != self.plan.is_some() {
             return Err("plan.preview requires a plan, other commands reject it");
         }
-        if (self.command == "plan.apply") != self.token.is_some() {
+        if (args == Arguments::Apply) != self.token.is_some() {
             return Err("plan.apply requires --token, other commands reject it");
         }
         if self
             .token
             .as_ref()
-            .is_some_and(|v| v.is_empty() || v.len() > 128)
+            .is_some_and(|v| v.is_empty() || exceeds_limit(v, 128))
         {
             return Err("invalid plan token");
         }
         if self
             .id
             .as_ref()
-            .is_some_and(|v| v.is_empty() || v.len() > 128)
+            .is_some_and(|v| v.is_empty() || exceeds_limit(v, 128))
         {
             return Err("invalid query ID");
         }
-        let panel_id = self.id.as_ref().filter(|_| matches!(self.command.as_str(), "pane.get" | "folder.get" | "search.get"));
-        for id in [panel_id, self.pane.as_ref()].into_iter().flatten() {
-            if id
-                .parse::<u64>()
-                .ok()
-                .filter(|n| *n > 0 && *n <= i64::MAX as u64)
-                .is_none()
-            {
-                return Err("invalid panel ID");
-            }
+        if let Some(plan) = &self.plan {
+            plan.validate()?;
         }
         Ok(())
     }
@@ -178,6 +180,7 @@ impl Request {
 pub struct ApiError {
     pub code: String,
     pub message: String,
+    /// Legacy transient error hint. Use `Response::result_for` for safe continuation.
     pub retryable: bool,
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -214,7 +217,45 @@ impl Response {
             }),
         }
     }
+    /// # Errors
+    /// A successful response must have no error, a failure must have one.
+    pub fn validate(&self) -> Result<(), &'static str> {
+        if self.ok == self.error.is_some() {
+            return Err("inconsistent response ok/error");
+        }
+        Ok(())
+    }
+
+    /// # Errors
+    /// Reject mismatched replies before reusing the channel or trusting a stored receipt.
+    pub fn validate_for(&self, request: &Request) -> Result<(), &'static str> {
+        self.validate()?;
+        if self.request_id != request.request_id || self.protocol_version != VERSION {
+            return Err("invalid response identity/version");
+        }
+        if request.command == "plan.apply" && self.data.as_ref().is_some_and(|data| !data.is_object()) {
+            return Err("invalid apply data");
+        }
+        if request.command == "request.get" && self.ok {
+            let receipt = self.data.as_ref().and_then(|data| data.get("result"))
+                .ok_or("missing original receipt")?;
+            if receipt["request_id"].as_str() != request.id.as_deref()
+                || receipt["protocol_version"] != VERSION
+                || receipt["ok"].as_bool() != Some(receipt["error"].is_null())
+                || (!receipt["error"].is_null() && !receipt["error"]["code"].is_string())
+            {
+                return Err("invalid original receipt");
+            }
+        }
+        Ok(())
+    }
+
+    /// Stable v1 CLI exit codes retained for callers of the original API.
+    #[must_use]
     pub fn exit_code(&self) -> i32 {
+        if self.validate().is_err() {
+            return 10;
+        }
         match self.error.as_ref().map(|e| e.code.as_str()) {
             None => 0,
             Some("INVALID_REQUEST") => 2,
@@ -261,7 +302,7 @@ mod tests {
     #[test]
     fn advertised_schema_and_operation_fixtures_match_protocol() {
         use std::collections::BTreeSet;
-        let schema:Value=serde_json::from_str(include_str!("../protocol.schema.json")).unwrap();
+        let schema:Value=serde_json::from_str(PROTOCOL_SCHEMA).unwrap();
         let commands:BTreeSet<_>=schema["$defs"]["request"]["properties"]["command"]["enum"].as_array().unwrap().iter().map(|v|v.as_str().unwrap()).collect();
         assert_eq!(commands,COMMANDS.iter().copied().collect());
         let variants:BTreeSet<_>=schema["$defs"]["plan"]["properties"]["operations"]["items"]["oneOf"].as_array().unwrap().iter().map(|v|v["properties"]["op"]["const"].as_str().unwrap()).collect();
@@ -283,6 +324,23 @@ mod tests {
             for (key,value) in fixture.as_object().unwrap() {assert!(equivalent(&normalized[key],value),"field {key}: {normalized}");}
         }
     }
+    #[test]
+    fn nested_plan_ids_follow_the_same_rules_as_queries() {
+        for op in [
+            json!({"op":"pane.remove","pane_id":"01"}),
+            json!({"op":"folder.navigate","pane_id":"+1","path":"D:/folder"}),
+            json!({"op":"tab.reorder","pane_id":"1","pane_ids":["1","02"]}),
+            json!({"op":"pane.arrange","monitor_id":"m","columns":[["1","+2"]],"icon_columns":2}),
+        ] {
+            let request: Request = serde_json::from_value(json!({
+                "protocol_version":1,"command":"plan.preview","request_id":"review",
+                "plan":{"protocol_version":1,"operations":[op],
+                    "base":{"instance_id":"a","state_version":"1","inventory_version":"1","topology_token":"t"}}
+            })).unwrap();
+            assert_eq!(request.validate(), Err("invalid panel ID"));
+        }
+    }
+
     #[test]
     fn strict_request_and_unicode() {
         let raw = r#"{"protocol_version":1,"request_id":"中文","command":"status"}"#;

@@ -368,6 +368,10 @@ fn skill_backup_private_pipe_exports_and_replays_without_duplicate_files() {
             let destination = fixture.join("export.db");
             complete(json!([{"op":"backup.export","source":created["path"],"path":destination}]));
             assert_eq!(WorkspaceStore::inspect_backup(&destination).unwrap(), 2);
+            let restore = client.preview(json!([{"op":"backup.restore","path":destination}]));
+            let diff = &restore.data.unwrap()["diff"];
+            assert_eq!(diff["source_is_frozen"], true);
+            assert_eq!(diff["panel_count"], 2);
             assert_eq!(
                 client.query("backup.list", json!({})).data.unwrap()["backups"]
                     .as_array()

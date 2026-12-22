@@ -545,6 +545,7 @@ pub(super) struct ConfigFile {
     pub doc: DocumentMut,
     pub values: BTreeMap<String, String>,
     pub changes: u64,
+    pub pending_cleanup: bool,
 }
 impl ConfigFile {
     pub fn parse(path: PathBuf, source: String) -> Result<Self, StoreError> {
@@ -556,6 +557,7 @@ impl ConfigFile {
             doc,
             values,
             changes: 0,
+            pending_cleanup: false,
         })
     }
     pub fn check_disk(&self) -> Result<(), StoreError> {
@@ -605,6 +607,23 @@ pub(super) fn atomic_write(path: &Path, source: &str) -> Result<(), StoreError> 
 }
 
 impl WorkspaceStore {
+    // Retire the replay marker before any later TOML write, outside workspace
+    // transactions. A rollback of such a transaction must not revive the marker.
+    pub(super) fn finish_config_restore(&self) -> Result<(), StoreError> {
+        let Some(config) = &self.config else { return Ok(()) };
+        let mut config = config.borrow_mut();
+        if config.pending_cleanup {
+            if self.connection.execute(
+                "DELETE FROM metadata WHERE key='pending_config' AND value=?1",
+                [&config.source],
+            )? != 1 {
+                return Err(error("pending configuration changed during restore"));
+            }
+            config.pending_cleanup = false;
+        }
+        Ok(())
+    }
+
     /// Reads only the effective classification rules and their original text for conflict checks.
     /// # Errors
     /// Returns an error if the configuration is unavailable or the rules are malformed.
@@ -634,6 +653,7 @@ impl WorkspaceStore {
     /// # Errors
     /// Rejects invalid patches, external edits and filesystem failures without changing the cache.
     pub fn save_settings(&self, updates: &BTreeMap<String, SettingValue>) -> Result<(), StoreError> {
+        self.finish_config_restore()?;
         let previous = self.raw_change_count();
         {
             let config = self.config.as_ref().ok_or_else(|| error("application configuration unavailable"))?;
@@ -675,6 +695,7 @@ impl WorkspaceStore {
     /// # Errors
     /// Reports read errors, unsupported versions and invalid configuration fields.
     pub fn reload_config(&self) -> Result<(), StoreError> {
+        self.finish_config_restore()?;
         let previous = self.raw_change_count();
         if let Some(config) = &self.config {
             let mut config = config.borrow_mut();
