@@ -1,4 +1,4 @@
-//! WinUI-inspired composition flyout. Uses the owning pane material with default properties.
+//! WinUI-inspired composition flyout. Uses the owning pane material, keeping tuned strength.
 #![allow(
     clippy::wildcard_imports,
     clippy::fn_params_excessive_bools,
@@ -204,7 +204,7 @@ fn default_material(backdrop: Backdrop, dark: bool) -> Backdrop {
             opacity: 0.85,
         },
         Backdrop::Translucent { .. } => Backdrop::Translucent { opacity: 1.0 },
-        other => other.base(),
+        other => other,
     }
 }
 
@@ -272,6 +272,15 @@ fn icon_menu_matches_active_panel_and_preserves_list_mode() {
             vec![72]
         );
     }
+}
+
+#[test]
+fn menu_keeps_tuned_strength() {
+    let tuned = Backdrop::Mica.with_strength(20);
+    assert_eq!(default_material(tuned, true), tuned);
+    assert_eq!(default_material(Backdrop::Acrylic.with_strength(80), false), Backdrop::Acrylic.with_strength(80));
+    assert_eq!(default_material(Backdrop::Translucent { opacity: 0.4 }, true), Backdrop::Translucent { opacity: 1.0 });
+    assert_eq!(default_material(Backdrop::Solid { color: 0x112233, opacity: 0.3 }, true).strength(), None);
 }
 
 pub(super) fn pane_entries(
