@@ -173,7 +173,24 @@ impl Backdrop {
         Ok(())
     }
 
+    // The dialog manager shows the HWND only after WM_INITDIALOG returns.
+    // Hide the real foreground now, but don't register a thumbnail against
+    // the backdrop's temporary 1x1 window.
+    pub(super) fn prepare_reveal(&mut self, dialog: HWND) -> bool {
+        if self.set_opacity(0).is_err() || !cloak_window(dialog, true) {
+            let _ = self.set_opacity(255);
+            return false;
+        }
+        self.cloaked = Some(dialog);
+        true
+    }
+
+    pub(super) fn pending_reveal(&self) -> bool {
+        self.cloaked.is_some() && self.thumbnail.is_none()
+    }
+
     pub(super) fn attach_fade_proxy(&mut self, dialog: HWND, opacity: u8) -> bool {
+        let Some([_, _, width, height]) = self.position else { return false; };
         if self.thumbnail.is_some() {
             return self.set_opacity(opacity).is_ok();
         }
@@ -181,15 +198,9 @@ impl Backdrop {
         if unsafe { DwmRegisterThumbnail(self.window.0, dialog, &raw mut thumb) } < 0 || thumb == 0 {
             return false;
         }
-        if let Some([_, _, width, height]) = self.position
-            && !update_thumbnail(thumb, width, height, opacity)
+        if !update_thumbnail(thumb, width, height, opacity)
+            || (self.cloaked.is_none() && !cloak_window(dialog, true))
         {
-            unsafe {
-                DwmUnregisterThumbnail(thumb);
-            }
-            return false;
-        }
-        if !cloak_window(dialog, true) {
             unsafe {
                 DwmUnregisterThumbnail(thumb);
             }
@@ -362,7 +373,7 @@ mod tests {
                 windows_sys::w!("STATIC"),
                 null(),
                 WS_POPUP | WS_VISIBLE,
-                40, 40, 200, 140,
+                40, 40, 360, 240,
                 null_mut(), null_mut(), null_mut(), null(),
             );
             assert!(!white.is_null());
@@ -371,19 +382,24 @@ mod tests {
                 windows_sys::w!("STATIC"),
                 null(),
                 WS_POPUP,
-                60, 60, 120, 80,
-                null_mut(), null_mut(), null_mut(), null(),
+                40, 40, 120, 80,
+                white, null_mut(), null_mut(), null(),
             );
             assert!(!dlg.is_null());
             material::configure_frame(dlg, true);
             assert!(redirect_foreground(dlg, true));
             let mut backdrop = Backdrop::new(dlg, BackdropKind::Acrylic, true).unwrap();
+            // A modal dialog starts at its owner's origin and moves to the center
+            // during layout, while its backdrop is still a hidden 1x1 window.
+            SetWindowPos(dlg, null_mut(), 160, 120, 120, 80, SWP_NOZORDER | SWP_NOACTIVATE);
+            assert!(backdrop.prepare_reveal(dlg));
+            assert!(backdrop.pending_reveal());
+            assert!(!backdrop.attach_fade_proxy(dlg, 0));
             ShowWindow(dlg, SW_SHOWNOACTIVATE);
-            SetWindowPos(dlg, HWND_TOPMOST, 60, 60, 120, 80, SWP_NOACTIVATE);
             pump();
             let dc_w = GetDC(white);
             let brush_w = CreateSolidBrush(0x00ff_ffff);
-            FillRect(dc_w, &RECT { left: 0, top: 0, right: 200, bottom: 140 }, brush_w);
+            FillRect(dc_w, &RECT { left: 0, top: 0, right: 360, bottom: 240 }, brush_w);
             DeleteObject(brush_w);
             ReleaseDC(white, dc_w);
             // Paint left half transparent [0,0,0,0], right half opaque bright green [0,255,0,255].
@@ -392,24 +408,28 @@ mod tests {
             assert!(material::fill_surface(dc, RECT { left: 60, top: 0, right: 120, bottom: 80 }, [0.0, 1.0, 0.0, 1.0]));
             ReleaseDC(dlg, dc);
             backdrop.sync(dlg, 8.0).unwrap();
-            let _ = SetWindowPos(backdrop.window.0, HWND_TOPMOST, 60, 60, 120, 80, SWP_NOACTIVATE | SWP_SHOWWINDOW);
-            assert!(backdrop.attach_fade_proxy(dlg, 255));
+            assert_eq!(backdrop.position, Some([160, 120, 120, 80]));
+            assert!(backdrop.attach_fade_proxy(dlg, 0));
+            assert!(!backdrop.pending_reveal());
+            backdrop.set_opacity(255).unwrap();
             for _ in 0..8 {
                 pump();
                 let _ = DwmFlush();
                 std::thread::sleep(std::time::Duration::from_millis(10));
             }
             let screen = GetDC(null_mut());
-            let left_px = GetPixel(screen, 85, 100);
-            let right_px = GetPixel(screen, 145, 100);
+            let left_px = GetPixel(screen, 185, 160);
+            let right_px = GetPixel(screen, 245, 160);
             backdrop.set_opacity(128).unwrap();
             for _ in 0..8 {
                 pump();
                 let _ = DwmFlush();
                 std::thread::sleep(std::time::Duration::from_millis(10));
             }
-            let left_mid = GetPixel(screen, 85, 100);
-            let right_mid = GetPixel(screen, 145, 100);
+            let left_mid = GetPixel(screen, 185, 160);
+            let right_mid = GetPixel(screen, 245, 160);
+            // The foreground must not appear a second owner-relative offset away.
+            let displaced = GetPixel(screen, 245 + 120, 160 + 80);
             ReleaseDC(null_mut(), screen);
             eprintln!("direct: left255={left_px:#08x} left128={left_mid:#08x} right255={right_px:#08x} right128={right_mid:#08x}");
             backdrop.detach_fade_proxy();
@@ -417,6 +437,7 @@ mod tests {
             DestroyWindow(dlg);
             DestroyWindow(white);
             windows_sys::Win32::UI::HiDpi::SetThreadDpiAwarenessContext(prior_dpi);
+            assert_eq!(displaced, 0x00ff_ffff);
             // Right half must show green foreground above dark acrylic!
             let [r, g, b, _] = right_px.to_le_bytes();
             assert!(g > 200 && r < 50 && b < 50, "expected green foreground above backdrop, got {right_px:#08x}");

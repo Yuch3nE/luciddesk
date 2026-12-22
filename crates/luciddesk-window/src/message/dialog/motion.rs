@@ -156,13 +156,13 @@ impl DialogMotion {
     }
 
     /// Advances the active fade. Returns `true` when a reveal animation just finished.
-    pub(super) fn tick(&self, hwnd: HWND) -> bool {
+    pub(super) fn tick(&self, hwnd: HWND, animate: bool) -> bool {
         let Some(mut fade) = self.fade.get() else {
             return false;
         };
         let now = Instant::now();
         let elapsed = fade.advance_elapsed(now);
-        if elapsed < fade.duration && animations_enabled() {
+        if animate && elapsed < fade.duration && animations_enabled() {
             let time = (elapsed.as_secs_f32() / fade.duration.as_secs_f32()).clamp(0.0, 1.0);
             let (opacity, offset) = sample_frame(
                 time,

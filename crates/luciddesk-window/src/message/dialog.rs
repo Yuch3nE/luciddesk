@@ -1198,7 +1198,7 @@ fn present_corners(hwnd: HWND, dialog: &Dialog<'_>) {
 fn sync_backdrop(hwnd: HWND, dialog: &Dialog<'_>) {
     let Ok(mut surface) = dialog.backdrop_surface.try_borrow_mut() else { return; };
     let Some(backdrop) = surface.as_mut() else { return; };
-    if dialog.window_motion.active() && !backdrop.has_fade_proxy() {
+    if backdrop.pending_reveal() || (dialog.window_motion.active() && !backdrop.has_fade_proxy()) {
         return;
     }
     let failed = backdrop
@@ -1234,6 +1234,12 @@ fn dismiss_dialog(hwnd: HWND, dialog: &Dialog<'_>, result: isize) {
     }
     unsafe {
         KillTimer(hwnd, FIRST_FRAME_TIMER);
+        // A quick cancel can beat the first reveal tick. No visible frame
+        // exists to animate out and no thumbnail should be created for it.
+        if dialog.window_motion.opacity() == 0 {
+            EndDialog(hwnd, result);
+            return;
+        }
     }
     let proxy_ready = animations_enabled()
         && unsafe { IsWindowVisible(hwnd) != 0 }
@@ -1776,7 +1782,23 @@ unsafe extern "system" fn procedure(hwnd: HWND, msg: u32, wp: usize, lp: isize) 
             return 1;
         }
         if msg == WM_TIMER && wp == motion::TIMER {
-            let reveal_finished = dialog.window_motion.tick(hwnd);
+            // Only bind the foreground once the modal HWND is shown and both
+            // windows occupy the same screen rectangle, including the slide offset.
+            let animate = {
+                let Ok(mut surface) = dialog.backdrop_surface.try_borrow_mut() else { return 1; };
+                if let Some(backdrop) = surface.as_mut() && backdrop.pending_reveal() {
+                    if IsWindowVisible(hwnd) == 0 { return 1; }
+                    let ready = backdrop.sync(hwnd, style::WINDOW_RADIUS * dialog.scale.get()).is_ok()
+                        && backdrop.attach_fade_proxy(hwnd, 0);
+                    if !ready {
+                        backdrop.detach_fade_proxy();
+                    }
+                    ready
+                } else {
+                    true
+                }
+            };
+            let reveal_finished = dialog.window_motion.tick(hwnd, animate);
             sync_backdrop(hwnd, dialog);
             if reveal_finished
                 && let Ok(mut surface) = dialog.backdrop_surface.try_borrow_mut()
@@ -1893,13 +1915,13 @@ unsafe extern "system" fn procedure(hwnd: HWND, msg: u32, wp: usize, lp: isize) 
                     if dialog.confirmation { IDCANCEL } else { IDOK },
                 ));
                 if dialog.backdrop_surface.borrow().is_some() {
-                    let proxy_ready = animations_enabled()
+                    let prepared = animations_enabled()
                         && dialog
                             .backdrop_surface
                             .borrow_mut()
                             .as_mut()
-                            .is_some_and(|backdrop| backdrop.attach_fade_proxy(hwnd, 0));
-                    if proxy_ready {
+                            .is_some_and(|backdrop| backdrop.prepare_reveal(hwnd));
+                    if prepared {
                         if !dialog.window_motion.reveal(hwnd, dialog.scale.get(), false) {
                             if let Some(backdrop) = dialog.backdrop_surface.borrow_mut().as_mut() {
                                 backdrop.detach_fade_proxy();
@@ -2018,8 +2040,8 @@ unsafe extern "system" fn procedure(hwnd: HWND, msg: u32, wp: usize, lp: isize) 
                 if let Ok(mut surface) = dialog.backdrop_surface.try_borrow_mut()
                     && let Some(backdrop) = surface.as_mut()
                 {
-                    backdrop.detach_fade_proxy();
                     backdrop.hide();
+                    backdrop.detach_fade_proxy();
                 }
                 if let Ok(mut corners) = dialog.corners.try_borrow_mut() {
                     corners.hide();
