@@ -821,7 +821,7 @@ impl Renderer {
             let (_, _, _, target) = self.target.as_ref().unwrap();
             let context = target;
             let mut brushes = self.brushes.borrow_mut();
-            canvas::draw_cached(target, scale, &self.frame_cache, |target| {
+            canvas::draw_cached(target, scale, &self.frame_cache, |mut target| {
                 let (w, h) = (width as f32 / scale, height as f32 / scale);
                 let transparent = !model.show_background;
                 let contrast = super::theme::panel_contrast(
@@ -830,6 +830,7 @@ impl Renderer {
                     model.options.text,
                     model.native_material && !transparent,
                 );
+                target.set_text_shadow(contrast.light_text, model.options.text_shadow.opacity(model.backdrop));
                 let opacity = if transparent {
                     0.0
                 } else if model.native_material {
@@ -1786,16 +1787,6 @@ let tab_style = model.tab_style;
                         let label_y = ((y + grid.icon_size + crate::pane::layout::LABEL_OFFSET) * scale)
                             .round()
                             / scale;
-                        if model.native_material && !model.options.text_protection && opacity == 0.0 {
-                            let shadow = canvas_result(target.cached_solid_brush(
-                                if contrast.light_text {
-                                    ColorF::new(0.0, 0.0, 0.0, 0.52)
-                                } else {
-                                    ColorF::new(1.0, 1.0, 1.0, 0.45)
-                                },
-                            ))?;
-                            target.clipped_layout_with_size(&label.layout, label_x, label_y + 1.0 / scale, label.clip_size, &*shadow);
-                        }
                         target.clipped_layout_with_size(&label.layout, label_x, label_y, label.clip_size, item_text);
                         continue;
                     }

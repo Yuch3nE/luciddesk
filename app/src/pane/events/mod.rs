@@ -352,6 +352,9 @@ pub(super) fn handle(
         Event::SetPanelText(text) => {
             appearance::options(state, appearance::OptionChange::PanelText(text))
         }
+        Event::SetTextShadow(mode) => {
+            appearance::options(state, appearance::OptionChange::TextShadow(mode))
+        }
         Event::ToggleTextProtection => {
             appearance::options(state, appearance::OptionChange::ToggleTextProtection)
         }

@@ -892,7 +892,13 @@ ui-dark-text = { "어두운 텍스트" }
 ui-text-contrast-backing = { "텍스트 배경 대비" }
 
 # 提高文字可读性；关闭后保留原始通透效果。
-ui-improve-text-readability-disable-to-preserve-full-transparency = { "부드러운 배경 대비를 더해 텍스트 가독성을 높입니다. 끄면 원래 투명도를 유지합니다." }
+ui-text-readability = { "텍스트 가독성" }
+ui-improve-text-readability-disable-to-preserve-full-transparency = { "필요에 따라 패널 배경 전체를 밝게 또는 어둡게 하여 글자를 선명하게 표시합니다." }
+ui-text-shadow = { "텍스트 그림자" }
+ui-text-shadow-description = { "패널과 메뉴의 글자에 부드러운 그림자를 추가합니다. 자동 모드는 아크릴 또는 Mica 강도가 −30 미만일 때만 적용됩니다. 단색은 켜기를 선택하세요." }
+ui-text-shadow-acrylic-description = { "패널과 메뉴의 글자에 부드러운 그림자를 추가합니다. 자동 모드는 아크릴 강도가 −30 미만일 때만 적용됩니다. 단색은 켜기를 선택하세요." }
+ui-text-shadow-on = { "켜기" }
+ui-text-shadow-off = { "끄기" }
 
 # 图标网格缩放
 ui-icon-grid-scale = { "전체 배율" }

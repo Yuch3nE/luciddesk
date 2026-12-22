@@ -2,7 +2,7 @@
 use crate::StoreError;
 use luciddesk_core::{Backdrop, Workspace};
 
-pub(super) fn encode_panel_text(text: luciddesk_core::PanelText) -> &'static str {
+fn encode_panel_text(text: luciddesk_core::PanelText) -> &'static str {
     match text {
         luciddesk_core::PanelText::Auto => "auto",
         luciddesk_core::PanelText::Light => "light",
@@ -10,21 +10,24 @@ pub(super) fn encode_panel_text(text: luciddesk_core::PanelText) -> &'static str
     }
 }
 
+pub(super) fn encode_pane_options(options: luciddesk_core::PaneOptions) -> String {
+    use luciddesk_core::TextShadow;
+    let shadow = match options.text_shadow {
+        TextShadow::Auto => "auto",
+        TextShadow::On => "on",
+        TextShadow::Off => "off",
+    };
+    format!(
+        "{}|{}|{}|{}|{}|{}|{shadow}",
+        options.corner_radius, options.border, options.snap,
+        encode_panel_text(options.text), options.text_protection, options.grid_scale
+    )
+}
+
 pub(super) fn workspace_preferences(
     workspace: &Workspace,
 ) -> Result<Vec<(&'static str, String)>, StoreError> {
-    let options = workspace.pane_options();
-    let mut values = vec![(
-        "pane_options",
-        format!(
-            "{}|{}|{}|{}|{}|{}",
-            options.corner_radius,
-            options.border,
-            options.snap,
-            encode_panel_text(options.text),
-            options.text_protection, options.grid_scale
-        ),
-    )];
+    let mut values = vec![("pane_options", encode_pane_options(workspace.pane_options()))];
     if let Some((theme, backdrop)) = workspace.appearance() {
         let theme = match theme {
             luciddesk_core::PanelTheme::System => "system",

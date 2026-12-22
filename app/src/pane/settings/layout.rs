@@ -549,6 +549,49 @@ pub(super) fn scene(
     )
 }
 
+pub(super) fn text_readability(
+    form: &mut SettingsForm<'_>,
+    options: luciddesk_core::PaneOptions,
+    panel: Option<luciddesk_core::PanelId>,
+    show_mica: bool,
+) {
+    use luciddesk_core::{PaneOptions, TextShadow};
+    form.section(crate::i18n::text("ui-text-readability"));
+    form.group(|form| {
+        let protection = match panel {
+            Some(id) => Event::PanelOptions(id, PaneOptions {
+                text_protection: !options.text_protection, ..options
+            }),
+            None => Event::ToggleTextProtection,
+        };
+        form.toggle(
+            crate::i18n::text("ui-text-contrast-backing"),
+            crate::i18n::text("ui-improve-text-readability-disable-to-preserve-full-transparency"),
+            options.text_protection,
+            Action::Change(protection),
+        );
+        form.choices(
+            crate::i18n::text("ui-text-shadow"),
+            crate::i18n::text(if show_mica {
+                "ui-text-shadow-description"
+            } else {
+                "ui-text-shadow-acrylic-description"
+            }),
+            [
+                ("ui-automatic", TextShadow::Auto),
+                ("ui-text-shadow-on", TextShadow::On),
+                ("ui-text-shadow-off", TextShadow::Off),
+            ].into_iter().map(|(label, mode)| {
+                let event = match panel {
+                    Some(id) => Event::PanelOptions(id, PaneOptions { text_shadow: mode, ..options }),
+                    None => Event::SetTextShadow(mode),
+                };
+                (crate::i18n::text(label), Action::Change(event), options.text_shadow == mode)
+            }).collect(),
+        );
+    });
+}
+
 fn scene_with_mica(
     width: f32,
     _height: f32,
@@ -763,6 +806,7 @@ fn scene_with_mica(
             form.footer_link(crate::i18n::text("ui-reset-material"), Action::StrengthReset);
         }
         });
+        text_readability(&mut form, options, None, show_mica);
     } else if page == 1 {
         let system_rendering = show_mica && interface_flags::PANEL_SHADOW.get();
         let mut form = SettingsForm::new(
@@ -876,12 +920,6 @@ fn scene_with_mica(
                     )
                 })
                 .collect(),
-            );
-            form.toggle(
-                crate::i18n::text("ui-text-contrast-backing"),
-                crate::i18n::text("ui-improve-text-readability-disable-to-preserve-full-transparency"),
-                options.text_protection,
-                Action::Change(Event::ToggleTextProtection),
             );
         });
         form.section(crate::i18n::text("panel-icons-section"));

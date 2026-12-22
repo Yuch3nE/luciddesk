@@ -322,7 +322,7 @@ impl Drawing {
         let list_focused = !focused_hwnd.is_null() && focused_hwnd == hwnd;
         let activity = self.activity.frame(state.busy, now, animate);
         let mut playing = activity.is_some() && animate;
-        crate::pane::canvas::draw_cached(&target, s, &self.frame_cache, |target| {
+        crate::pane::canvas::draw_cached(&target, s, &self.frame_cache, |mut target| {
             target.clear(ColorF::new(0.0, 0.0, 0.0, 0.0));
             let contrast = crate::pane::theme::panel_contrast(
                 model.backdrop,
@@ -330,6 +330,7 @@ impl Drawing {
                 model.options.text,
                 native,
             );
+            target.set_text_shadow(contrast.light_text, model.options.text_shadow.opacity(model.backdrop));
             let palette = luciddesk_window::control_style::Palette::for_theme(contrast.light_text);
             let [ar, ag, ab] = luciddesk_window::control_style::Palette::unpack_rgb(palette.accent);
             let [air, aig, aib] = luciddesk_window::control_style::Palette::unpack_rgb(palette.accent_ink);

@@ -22,7 +22,7 @@ use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use std::{collections::HashSet, path::{Path, PathBuf}};
 
 use codec::{
-    decode_backdrop, encode_backdrop, encode_panel_text, equivalent_backdrop, workspace_preferences,
+    decode_backdrop, encode_backdrop, encode_pane_options, equivalent_backdrop, workspace_preferences,
 };
 use desktop_items::{DesktopWrite, load_desktop_items, write_desktop_items};
 
@@ -359,13 +359,19 @@ impl WorkspaceStore {
         let options = self.preference("pane_options")?;
         if let Some(value) = options {
             let parts = value.split('|').collect::<Vec<_>>();
-            let grid_scale = if parts.len() == 6 {
+            let text_shadow = match parts.get(6).copied() {
+                None | Some("auto") => luciddesk_core::TextShadow::Auto,
+                Some("on") => luciddesk_core::TextShadow::On,
+                Some("off") => luciddesk_core::TextShadow::Off,
+                _ => return Err(StoreError::InvalidData("invalid text shadow".into())),
+            };
+            let grid_scale = if (6..=7).contains(&parts.len()) {
                 let value: f32 = parts[5].parse().map_err(|_| StoreError::InvalidData("invalid grid scale".into()))?;
                 let (min, max) = luciddesk_core::PaneOptions::GRID_SCALE_RANGE;
                 if !(min..=max).contains(&value) { return Err(StoreError::InvalidData("invalid grid scale".into())); }
                 value
             } else { 100.0 };
-            let base = if parts.len() == 6 { &parts[..5] } else { parts.as_slice() };
+            let base = if (6..=7).contains(&parts.len()) { &parts[..5] } else { parts.as_slice() };
             let [radius, border, snap, text @ ..] = base else {
                 return Err(StoreError::InvalidData("invalid pane options".into()));
             };
@@ -381,6 +387,7 @@ impl WorkspaceStore {
             workspace.set_pane_options(luciddesk_core::PaneOptions {
                 corner_radius,
                 grid_scale,
+                text_shadow,
                 border: border.parse().map_err(|_| invalid())?,
                 snap: snap.parse().map_err(|_| invalid())?,
                 text: match text {
@@ -405,17 +412,7 @@ impl WorkspaceStore {
     /// # Errors
     /// Returns an error if the metadata update fails.
     pub fn save_pane_options(&self, options: luciddesk_core::PaneOptions) -> Result<(), StoreError> {
-        self.save_preference(
-            "pane_options",
-            &format!(
-                "{}|{}|{}|{}|{}|{}",
-                options.corner_radius,
-                options.border,
-                options.snap,
-                encode_panel_text(options.text),
-                options.text_protection, options.grid_scale
-            ),
-        )
+        self.save_preference("pane_options", &encode_pane_options(options))
     }
 
     /// Replaces the persisted workspace in one transaction.

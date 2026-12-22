@@ -73,12 +73,12 @@ pub(super) fn show<F: FnMut(Event) -> bool>(
     let pane_anchor = || screen.map_or_else(|| header_menu_anchor(hwnd, viewport), Anchor::Point);
     let checks = Checks::capture(model, is_pinned(hwnd));
     if model.borrow().monitor.is_some() {
-        let (theme, backdrop) = { let m = model.borrow(); (m.theme, m.backdrop) };
+        let (theme, backdrop) = { let m = model.borrow(); (m.theme, crate::pane::menu::FlyoutMaterial::panel(&m)) };
         let rows = crate::pane::monitor::menu_entries(
             checks.collapsed, checks.auto_hide, checks.locked, checks.pinned,
         );
         let command = crate::pane::menu::show_entries(
-            hwnd, pane_anchor(), theme, crate::pane::menu::FlyoutMaterial::Panel(backdrop), rows,
+            hwnd, pane_anchor(), theme, backdrop, rows,
         );
         if current() { dispatch_command(command, None, checks, model, event); }
         return;
@@ -95,14 +95,14 @@ pub(super) fn show<F: FnMut(Event) -> bool>(
             && m.is_list()
             && !m.collapsed
             && (m.content_header()..m.content_header() + layout::LIST_HEADER).contains(&y))
-        .then_some((m.theme, m.backdrop, m.folder_visible_columns))
+        .then_some((m.theme, crate::pane::menu::FlyoutMaterial::panel(&m), m.folder_visible_columns))
     });
     if let Some((theme, backdrop, visible)) = column_menu {
         let command = crate::pane::menu::show_entries(
             hwnd,
             Anchor::Point(anchor),
             theme,
-            crate::pane::menu::FlyoutMaterial::Panel(backdrop),
+            backdrop,
             crate::pane::menu::column_entries(visible),
         );
         if current() { dispatch_command(command, None, checks, model, event); }
@@ -235,10 +235,10 @@ pub(super) fn show<F: FnMut(Event) -> bool>(
     invalidate(hwnd);
     let (theme, backdrop, entries) = {
         let m = model.borrow();
-        (m.theme, m.backdrop, crate::pane::menu::pane_entries(&m, checks.pinned, tab_context))
+        (m.theme, crate::pane::menu::FlyoutMaterial::panel(&m), crate::pane::menu::pane_entries(&m, checks.pinned, tab_context))
     };
     let command = crate::pane::menu::show_entries(
-        hwnd, pane_anchor(), theme, crate::pane::menu::FlyoutMaterial::Panel(backdrop), entries,
+        hwnd, pane_anchor(), theme, backdrop, entries,
     );
     if !current() { return; }
     update_pointer(hwnd, model, None);

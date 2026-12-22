@@ -892,7 +892,13 @@ ui-dark-text = { "Тёмный текст" }
 ui-text-contrast-backing = { "Подложка для текста" }
 
 # 提高文字可读性；关闭后保留原始通透效果。
-ui-improve-text-readability-disable-to-preserve-full-transparency = { "Добавляет лёгкую подложку для лучшей читаемости. Отключите, чтобы сохранить исходную прозрачность." }
+ui-text-readability = { "Читаемость текста" }
+ui-improve-text-readability-disable-to-preserve-full-transparency = { "При необходимости осветляет или затемняет весь фон панели для улучшения читаемости." }
+ui-text-shadow = { "Тень текста" }
+ui-text-shadow-description = { "Мягкая тень текста панели и меню. Автоматически включается для акрила и Mica при интенсивности ниже −30. Для сплошного цвета выберите «Вкл.»." }
+ui-text-shadow-acrylic-description = { "Мягкая тень текста панели и меню. Автоматически включается для акрила при интенсивности ниже −30. Для сплошного цвета выберите «Вкл.»." }
+ui-text-shadow-on = { "Вкл." }
+ui-text-shadow-off = { "Выкл." }
 
 # 图标网格缩放
 ui-icon-grid-scale = { "Общий масштаб" }

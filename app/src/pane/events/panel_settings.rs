@@ -122,7 +122,10 @@ mod tests {
         let id = PanelId::new(1);
         app.workspace.panel_mut(id).unwrap().set_rect(RectDip::new(0.0, 0.0, 600.0, 400.0));
         let state = Rc::new(RefCell::new(app));
-        let options = PaneOptions { border: false, grid_scale: 200.0, ..PaneOptions::DEFAULT };
+        let options = PaneOptions {
+            border: false, grid_scale: 200.0, text_shadow: luciddesk_core::TextShadow::On,
+            ..PaneOptions::DEFAULT
+        };
         apply(&state, id, Change::Options(options)).unwrap();
         (state, id, options)
     }
@@ -144,10 +147,12 @@ mod tests {
             assert_eq!(s.workspace.panel_options(PanelId::new(2)).grid_scale, 150.0);
         }
         handle(&state, id, Event::ToggleSnap).unwrap();
+        handle(&state, id, Event::SetTextShadow(luciddesk_core::TextShadow::Off)).unwrap();
         let s = state.borrow();
         assert_eq!(s.views[0].model.borrow().options, custom);
         let loaded = s.store.load_workspace().unwrap();
         assert_eq!(loaded.panel(id).unwrap().pane_options(), Some(custom));
+        assert_eq!(loaded.pane_options().text_shadow, luciddesk_core::TextShadow::Off);
         assert_eq!(loaded.pane_options().grid_scale, 150.0);
     }
 

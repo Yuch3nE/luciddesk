@@ -892,7 +892,13 @@ ui-dark-text = { "深色文字" }
 ui-text-contrast-backing = { "明暗底色保護" }
 
 # 提高文字可读性；关闭后保留原始通透效果。
-ui-improve-text-readability-disable-to-preserve-full-transparency = { "增強文字對比與可讀性；關閉後保留純粹的透明質感。" }
+ui-text-readability = { "文字可讀性" }
+ui-improve-text-readability-disable-to-preserve-full-transparency = { "視需要加深或提亮整個面板背景，讓文字更清晰。" }
+ui-text-shadow = { "文字陰影" }
+ui-text-shadow-description = { "只為面板和選單文字加上柔和陰影。自動模式在壓克力或 Mica 強度低於 −30 時生效。純色面板需手動開啟。" }
+ui-text-shadow-acrylic-description = { "只為面板和選單文字加上柔和陰影。自動模式在壓克力強度低於 −30 時生效。純色面板需手動開啟。" }
+ui-text-shadow-on = { "開啟" }
+ui-text-shadow-off = { "關閉" }
 
 # 图标网格缩放
 ui-icon-grid-scale = { "整體縮放" }

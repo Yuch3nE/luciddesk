@@ -64,6 +64,7 @@ border = true
 snap = true
 text = "auto"
 text_protection = false
+text_shadow = "auto"
 
 [show_panels]
 enabled = false
@@ -230,6 +231,10 @@ pub(super) fn decode(doc: &DocumentMut) -> Result<BTreeMap<String, String>, Stor
         return Err(error("invalid appearance.theme"));
     }
     let text = s(&["panel_defaults", "text"])?;
+    let shadow = s(&["panel_defaults", "text_shadow"])?;
+    if !["auto", "on", "off"].contains(&shadow.as_str()) {
+        return Err(error("invalid panel_defaults.text_shadow"));
+    }
     if !["auto", "light", "dark"].contains(&text.as_str()) {
         return Err(error("invalid panel_defaults.text"));
     }
@@ -292,7 +297,7 @@ pub(super) fn decode(doc: &DocumentMut) -> Result<BTreeMap<String, String>, Stor
     map.insert(
         "pane_options".into(),
         format!(
-            "{}|{}|{}|{text}|{}|{}",
+            "{}|{}|{}|{text}|{}|{}|{shadow}",
             n(&["panel_defaults", "corner_radius"], 24.0)?,
             b(&["panel_defaults", "border"])?,
             b(&["panel_defaults", "snap"])?,
@@ -349,7 +354,7 @@ fn update(doc: &mut DocumentMut, key: &str, raw: &str) -> Result<(), StoreError>
         "auto_check_updates" => { set(doc, &["updates", "auto_check"], value(flag(raw)?)); }
         "log_level" => { validate_log_level(raw)?; set(doc, &["diagnostics", "level"], value(raw)); }
         "language" => { validate_language(raw)?; set(doc, &["language"], value(raw)); }
-        "pane_options" if (3..=5).contains(&parts.len()) || parts.len() == 6 => {
+        "pane_options" if (3..=7).contains(&parts.len()) => {
             let radius = match parts[0] {
                 "true" => 7.0,
                 "false" => 0.0,
@@ -361,6 +366,7 @@ fn update(doc: &mut DocumentMut, key: &str, raw: &str) -> Result<(), StoreError>
                 ("border", value(flag(parts[1])?)),
                 ("snap", value(flag(parts[2])?)),
                 ("text", value(*parts.get(3).unwrap_or(&"auto"))),
+                ("text_shadow", value(*parts.get(6).unwrap_or(&"auto"))),
                 (
                     "text_protection",
                     value(parts.get(4).map(|v| flag(v)).transpose()?.unwrap_or(false)),

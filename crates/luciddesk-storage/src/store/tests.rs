@@ -563,8 +563,9 @@ fn panel_text_modes_round_trip_and_legacy_options_default_to_auto() {
         store.load_workspace().unwrap().pane_options().text,
         PanelText::Auto
     );
-    for value in ["6|true|false", "6|true|false|dark"] {
+    for value in ["6|true|false", "6|true|false|dark", "6|true|false|dark|false|100"] {
         store.save_preference("pane_options", value).unwrap();
+        assert_eq!(store.load_workspace().unwrap().pane_options().text_shadow, luciddesk_core::TextShadow::Auto);
         assert!(
             !store
                 .load_workspace()

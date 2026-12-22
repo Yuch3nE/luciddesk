@@ -1481,19 +1481,39 @@ fn header_press_list_column_hover_and_tab_overflow_render_cleanly() {
 }
 
 #[test]
-fn unprotected_transparent_labels_add_subtle_shadow_without_touching_background() {
+fn panel_shadow_follows_material_threshold_without_tinting_the_panel() {
+    use luciddesk_core::{Backdrop, TextShadow};
     let _sta = crate::pane::test_support::apartment();
     let mut model = sample_model();
-    model.native_material = true;
-    model.options.text_protection = false;
-    model.backdrop = luciddesk_core::Backdrop::Acrylic;
     let mut renderer = Renderer::new().unwrap();
-    let unprotected = renderer.pixels(400, 240, 1.0, &model).unwrap();
-    // Background far from label remains transparent.
-    assert_eq!(unprotected[(200 * 400 + 380) * 4 + 3], 0);
-    model.options.text_protection = true;
-    let protected = renderer.pixels(400, 240, 1.0, &model).unwrap();
-    assert_ne!(unprotected, protected, "unprotected transparent labels should render shadow contrast");
+    for (material, auto) in [
+        (Backdrop::Mica.with_strength(19), true),
+        (Backdrop::Mica.with_strength(20), false),
+        (Backdrop::Acrylic.with_strength(0), true),
+        (Backdrop::Acrylic.with_strength(20), false),
+        (Backdrop::MicaAlt, false),
+        (Backdrop::Solid { color: 0xffffff, opacity: 0.1 }, false),
+    ] {
+        model.backdrop = material;
+        for list in [false, true] {
+            model.list_view = list;
+            let mut render = |mode| {
+                model.options.text_shadow = mode;
+                renderer.pixels(400, 240, 1.0, &model).unwrap()
+            };
+            let off = render(TextShadow::Off);
+            let automatic = render(TextShadow::Auto);
+            let on = render(TextShadow::On);
+            assert_eq!(automatic != off, auto, "{material:?}");
+            let header = (HEADER as usize) * 400 * 4;
+            assert!(on[..header] != off[..header], "title shadow");
+            assert!(on[header..] != off[header..], "content shadow");
+            assert_eq!(on[(200 * 400 + 380) * 4 + 3], 0);
+            if !list {
+                assert_eq!(&on[(78 * 400 + 59) * 4..][..4], [80, 100, 200, 255]);
+            }
+        }
+    }
 }
 
 #[test]

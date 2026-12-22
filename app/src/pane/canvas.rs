@@ -162,6 +162,7 @@ pub fn apply_fallback(format: &c::TextFormat) -> Result<()> {
 
 pub struct DrawPass<'a> {
     cache: Option<&'a std::cell::RefCell<FrameCache>>,
+    text_shadow: Option<[std::rc::Rc<c::Brush>; 2]>,
     session: c::DrawingSession<'a>,
     native: ID2D1DeviceContext,
     active: bool,
@@ -258,6 +259,7 @@ fn draw_inner<T>(
     let session = c::DrawingSession::from_borrowed_context(target, c::Matrix3x2::identity());
     paint(DrawPass {
         cache,
+        text_shadow: None,
         session,
         native,
         active: true,
@@ -274,6 +276,33 @@ impl<'a> std::ops::Deref for DrawPass<'a> {
 }
 
 impl DrawPass<'_> {
+    /// Panels scroll and repaint in small clips. Reuse each visible layout
+    /// directly instead of allocating a full-window mask on every frame.
+    pub(super) fn set_text_shadow(&mut self, light_text: bool, opacity: f32) {
+        self.text_shadow = None;
+        if opacity <= 0.0 { return; }
+        let tone = if light_text { 0.0 } else { 1.0 };
+        // Four cardinal samples and four half-weight diagonals, composited
+        // source-over. Their combined opacity cannot exceed the chosen amount.
+        let brush = |weight: f32| {
+            let alpha = 1.0 - (1.0 - opacity).powf(weight / 6.0);
+            self.cached_solid_brush(c::ColorF::new(tone, tone, tone, alpha))
+        };
+        if let (Ok(axis), Ok(diagonal)) = (brush(1.0), brush(0.5)) {
+            self.text_shadow = Some([axis, diagonal]);
+        }
+    }
+
+    fn shadow_layout(&self, layout: &c::TextLayout, x: f32, y: f32) {
+        let Some([axis, diagonal]) = &self.text_shadow else { return; };
+        for (dx, dy) in [(1.0, 0.0), (0.0, 1.0), (-1.0, 0.0), (0.0, -1.0)] {
+            let origin = c::Vector2::new(x + dx, y + dy);
+            c::draw_text_layout(&self.session, origin, layout, &**axis);
+            let corner = c::Vector2::new(x + (dx - dy) * 0.7, y + (dy + dx) * 0.7);
+            c::draw_text_layout(&self.session, corner, layout, &**diagonal);
+        }
+    }
+
     pub(super) fn fill_highlight(&self, shape: &c::RoundedRect, brush: &c::Brush, amount: f32) {
         with_brush_opacity(brush, amount, || self.fill_rounded_rect(shape, brush));
     }
@@ -566,8 +595,9 @@ impl DrawPass<'_> {
         } else {
             D2D1_DRAW_TEXT_OPTIONS_NONE
         };
-        let draw = |y| unsafe {
-            self.native.DrawTextLayout(windows_numerics::Vector2::new(x, y), &layout, &brush, options);
+        let draw = |y| {
+            self.shadow_layout(&prepared.layout, x, y);
+            unsafe { self.native.DrawTextLayout(windows_numerics::Vector2::new(x, y), &layout, &brush, options); }
         };
         let (width, height) = prepared.size;
         self.push_clip(&c::Rect::from_xywh(x, y, width, height));
@@ -645,19 +675,21 @@ impl DrawPass<'_> {
                 Direct2D::{D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT, ID2D1Brush},
                 DirectWrite::IDWriteTextLayout,
             };
-            let layout: IDWriteTextLayout = native_interface(layout.raw())?;
+            let native_layout: IDWriteTextLayout = native_interface(layout.raw())?;
             let brush: ID2D1Brush = native_interface(brush.as_raw_brush())?;
             self.push_clip(bounds);
+            self.shadow_layout(&layout, bounds.left, bounds.top + offset);
             unsafe {
                 self.native.DrawTextLayout(
                     windows_numerics::Vector2::new(bounds.left, bounds.top + offset),
-                    &layout,
+                    &native_layout,
                     &brush,
                     D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT,
                 );
             }
         } else {
             self.push_clip(bounds);
+            self.shadow_layout(&layout, bounds.left, bounds.top + offset);
             c::draw_text_layout(
                 &self.session,
                 c::Vector2::new(bounds.left, bounds.top + offset),
@@ -698,6 +730,16 @@ impl DrawPass<'_> {
         bounds: &c::Rect,
         brush: &c::Brush,
     ) {
+        if self.text_shadow.is_some() {
+            self.clipped_cached_text(text, format, bounds, brush);
+            return;
+        }
+        self.draw_plain_text(text, format, bounds, brush);
+    }
+
+    fn draw_plain_text(
+        &self, text: &str, format: &c::TextFormat, bounds: &c::Rect, brush: &c::Brush,
+    ) {
         self.push_clip(bounds);
         c::draw_text(&self.session, text, format, bounds, brush);
         self.pop_clip();
@@ -727,10 +769,11 @@ impl DrawPass<'_> {
         });
         if let Some(layout) = layout {
             self.push_clip(bounds);
+            self.shadow_layout(&layout, bounds.left, bounds.top);
             c::draw_text_layout(&self.session, c::Vector2::new(bounds.left, bounds.top), &layout, brush);
             self.pop_clip();
         } else {
-            self.clipped_text(text, format, bounds, brush);
+            self.draw_plain_text(text, format, bounds, brush);
         }
     }
     pub fn clipped_layout(&self, layout: &c::TextLayout, x: f32, y: f32, brush: &c::Brush) {
@@ -741,6 +784,7 @@ impl DrawPass<'_> {
         &self, layout: &c::TextLayout, x: f32, y: f32, size: (f32, f32), brush: &c::Brush,
     ) {
         self.push_clip(&c::Rect::from_xywh(x, y, size.0, size.1));
+        self.shadow_layout(layout, x, y);
         c::draw_text_layout(&self.session, c::Vector2::new(x, y), layout, brush);
         self.pop_clip();
     }

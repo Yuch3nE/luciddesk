@@ -12,7 +12,7 @@ use super::render::{FlyoutShadow, Renderer};
 use super::{columns, composition::Surface};
 use super::window::common;
 use crate::window_visibility::HiddenWindow;
-use luciddesk_core::Backdrop;
+use luciddesk_core::{Backdrop, TextShadow};
 use luciddesk_window::composition::FirstFrame;
 use luciddesk_window::controls::motion::{PointerMotion, ScalarMotion};
 use std::{cell::{Cell, RefCell}, collections::HashMap, rc::Rc, time::{Duration, Instant}};
@@ -202,21 +202,26 @@ fn keyboard_selection(rows: &[Entry], selected: Option<usize>, key: u16) -> Opti
 // Carry the root's policy through submenus. Resolve theme-dependent colors at paint time.
 #[derive(Clone, Copy)]
 pub(super) enum FlyoutMaterial {
-    Panel(Backdrop),
+    Panel(Backdrop, TextShadow),
     Standard(Backdrop),
     Picker,
 }
 
 impl FlyoutMaterial {
+    pub(super) fn panel(model: &super::GroupModel) -> Self {
+        Self::Panel(model.backdrop, model.options.text_shadow)
+    }
+
     fn shadow_opacity(self) -> f32 {
-        let Self::Panel(material) = self else { return 0.0; };
-        // Stored strengths 0..50 correspond to the slider's -50..default.
-        0.6 * f32::from(50_u8.saturating_sub(material.strength().unwrap_or(50))) / 50.0
+        match self {
+            Self::Panel(material, mode) => mode.opacity(material),
+            Self::Standard(_) | Self::Picker => 0.0,
+        }
     }
 
     fn resolve(self, dark: bool) -> Backdrop {
         match self {
-            Self::Panel(material) => material,
+            Self::Panel(material, _) => material,
             Self::Standard(material) => match material.base() {
                 Backdrop::Solid { .. } => Backdrop::Solid {
                     color: luciddesk_window::control_style::Palette::for_theme(dark).flyout,
@@ -302,24 +307,28 @@ fn panel_menus_inherit_material_while_tray_and_picker_keep_their_defaults() {
         for base in [Backdrop::Mica, Backdrop::Acrylic] {
             for strength in 0..=100 {
                 let tuned = base.with_strength(strength);
-                assert_eq!(FlyoutMaterial::Panel(tuned).resolve(dark), tuned);
+                let panel = FlyoutMaterial::Panel(tuned, TextShadow::Auto);
+                assert_eq!(panel.resolve(dark), tuned);
                 assert_eq!(FlyoutMaterial::Standard(tuned).resolve(dark), base);
                 assert_eq!(FlyoutMaterial::Standard(tuned).shadow_opacity(), 0.0);
-                let expected = (0.6 - f32::from(strength) * 0.012).max(0.0);
-                assert!((FlyoutMaterial::Panel(tuned).shadow_opacity() - expected).abs() < 1e-6);
+                let expected = if strength < 20 { 0.6 - f32::from(strength) * 0.012 } else { 0.0 };
+                assert!((panel.shadow_opacity() - expected).abs() < 1e-6);
+                assert_eq!(FlyoutMaterial::Panel(tuned, TextShadow::Off).shadow_opacity(), 0.0);
             }
         }
         assert_eq!(FlyoutMaterial::Picker.resolve(dark), Backdrop::Acrylic);
         assert_eq!(FlyoutMaterial::Picker.shadow_opacity(), 0.0);
-        assert_eq!(FlyoutMaterial::Panel(Backdrop::MicaAlt).resolve(dark), Backdrop::MicaAlt);
+        assert_eq!(FlyoutMaterial::Panel(Backdrop::MicaAlt, TextShadow::Auto).resolve(dark), Backdrop::MicaAlt);
         let solid = Backdrop::Solid { color: 0x112233, opacity: 0.3 };
-        assert_eq!(FlyoutMaterial::Panel(solid).resolve(dark), solid);
+        assert_eq!(FlyoutMaterial::Panel(solid, TextShadow::Auto).resolve(dark), solid);
+        assert_eq!(FlyoutMaterial::Panel(solid, TextShadow::Auto).shadow_opacity(), 0.0);
+        assert_eq!(FlyoutMaterial::Panel(solid, TextShadow::On).shadow_opacity(), 0.6);
         assert_eq!(FlyoutMaterial::Standard(solid).resolve(dark), Backdrop::Solid {
             color: luciddesk_window::control_style::Palette::for_theme(dark).flyout,
             opacity: 0.85,
         });
         let translucent = Backdrop::Translucent { opacity: 0.4 };
-        assert_eq!(FlyoutMaterial::Panel(translucent).resolve(dark), translucent);
+        assert_eq!(FlyoutMaterial::Panel(translucent, TextShadow::Auto).resolve(dark), translucent);
         assert_eq!(FlyoutMaterial::Standard(translucent).resolve(dark), Backdrop::Translucent { opacity: 1.0 });
     }
 }
@@ -338,7 +347,7 @@ fn panel_menu_content_leaves_the_composited_material_uncovered() {
         surface.theme(hwnd, dark);
         for base in [Backdrop::Mica, Backdrop::Acrylic] {
             for strength in [0, 10, 49, 50, 100] {
-                let policy = FlyoutMaterial::Panel(base.with_strength(strength));
+                let policy = FlyoutMaterial::Panel(base.with_strength(strength), TextShadow::Auto);
                 let material = policy.resolve(dark);
                 surface.material(hwnd, material).unwrap();
                 let target = surface.begin_frame(240, 48).unwrap();
@@ -1438,7 +1447,7 @@ mod tests {
             let rows = pane_entries(&model, false, context.then_some(target));
             println!("count={count} target={index} locked={locked} context={context} expected={expected}");
             let actual = show_entries(owner.hwnd().cast(), Anchor::Point(POINT { x: 100, y: 100 }),
-                luciddesk_core::PanelTheme::Dark, FlyoutMaterial::Panel(Backdrop::Acrylic), rows);
+                luciddesk_core::PanelTheme::Dark, FlyoutMaterial::Panel(Backdrop::Acrylic, TextShadow::Auto), rows);
             assert_eq!(actual, expected);
         }
     }
@@ -1600,7 +1609,7 @@ mod tests {
             other.children.push(entry(91, "Choose this", "", ""));
             unsafe { SetTimer(hwnd, 99, 250, None); }
             let result = show_entries(hwnd, Anchor::Point(POINT { x: 100, y: 100 }),
-                luciddesk_core::PanelTheme::Dark, FlyoutMaterial::Panel(Backdrop::Acrylic), vec![parent, other]);
+                luciddesk_core::PanelTheme::Dark, FlyoutMaterial::Panel(Backdrop::Acrylic, TextShadow::Auto), vec![parent, other]);
             unsafe { KillTimer(hwnd, 99); }
             assert_eq!(stage.get(), 4);
             assert_eq!(result, if switch_on_hover { 91 } else { 31 });
@@ -1683,7 +1692,7 @@ mod tests {
                 hwnd,
                 screen_button(hwnd, bounds, scale),
                 luciddesk_core::PanelTheme::Dark,
-                FlyoutMaterial::Panel(Backdrop::Acrylic),
+                FlyoutMaterial::Panel(Backdrop::Acrylic, TextShadow::Auto),
                 pane_entries(&model, false, None),
             ),
             0
@@ -1748,7 +1757,7 @@ mod tests {
                         owner,
                         Anchor::Point(POINT { x: 40, y: 40 }),
                         luciddesk_core::PanelTheme::Dark,
-                        FlyoutMaterial::Panel(Backdrop::Mica),
+                        FlyoutMaterial::Panel(Backdrop::Mica, TextShadow::Auto),
                         pane_entries(&model, false, None),
                     ),
                     0

@@ -892,7 +892,13 @@ ui-dark-text = { "Dunkler Text" }
 ui-text-contrast-backing = { "Kontrasthintergrund" }
 
 # 提高文字可读性；关闭后保留原始通透效果。
-ui-improve-text-readability-disable-to-preserve-full-transparency = { "Verbessert die Textlesbarkeit durch leichten Hintergrund. Ausschalten für volle Transparenz." }
+ui-text-readability = { "Lesbarkeit" }
+ui-improve-text-readability-disable-to-preserve-full-transparency = { "Hellt den gesamten Panelhintergrund bei Bedarf auf oder dunkelt ihn ab." }
+ui-text-shadow = { "Textschatten" }
+ui-text-shadow-description = { "Weiche Schatten für Panel- und Menütexte. Automatisch nur bei Acryl und Mica unter −30. Für Vollfarben „Ein“ wählen." }
+ui-text-shadow-acrylic-description = { "Weiche Schatten für Panel- und Menütexte. Automatisch nur bei Acryl unter −30. Für Vollfarben „Ein“ wählen." }
+ui-text-shadow-on = { "Ein" }
+ui-text-shadow-off = { "Aus" }
 
 # 图标网格缩放
 ui-icon-grid-scale = { "Gesamtskalierung" }

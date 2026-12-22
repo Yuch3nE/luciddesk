@@ -892,7 +892,13 @@ ui-dark-text = { "暗い文字" }
 ui-text-contrast-backing = { "文字の背景補助" }
 
 # 提高文字可读性；关闭后保留原始通透效果。
-ui-improve-text-readability-disable-to-preserve-full-transparency = { "背景の明暗を補助して文字を読みやすくします。オフにすると元の透明感を保ちます。" }
+ui-text-readability = { "文字の読みやすさ" }
+ui-improve-text-readability-disable-to-preserve-full-transparency = { "必要に応じてパネルの背景全体を明るく、または暗くして文字を読みやすくします。" }
+ui-text-shadow = { "文字の影" }
+ui-text-shadow-description = { "パネルとメニューの文字に柔らかい影を付けます。自動ではアクリルと Mica の強度が −30 未満のときに有効になります。単色の場合は「オン」を選びます。" }
+ui-text-shadow-acrylic-description = { "パネルとメニューの文字に柔らかい影を付けます。自動ではアクリルの強度が −30 未満のときに有効になります。単色の場合は「オン」を選びます。" }
+ui-text-shadow-on = { "オン" }
+ui-text-shadow-off = { "オフ" }
 
 # 图标网格缩放
 ui-icon-grid-scale = { "全体の拡大率" }

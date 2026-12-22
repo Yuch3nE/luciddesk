@@ -535,7 +535,10 @@ fn build_scene(
     };
     match tab {
         1 => view_tab(&mut form, app, panel, target),
-        2 => appearance_tab(&mut form, panel, target, dark, backdrop),
+        2 => {
+            appearance_tab(&mut form, panel, target, dark, backdrop);
+            layout::text_readability(&mut form, options, Some(target), supports_mica());
+        }
         _ => layout_tab(&mut form, panel, target, options),
     }
     let mut s = with_named_titlebar(s, width, maximized, &window_title(panel), Tokens::NAV_LEADING);
@@ -656,18 +659,6 @@ fn layout_tab(form: &mut SettingsForm<'_>, panel: &Panel, target: PanelId, optio
                 )
             })
             .collect(),
-        );
-        form.toggle(
-            crate::i18n::text("ui-text-contrast-backing"),
-            crate::i18n::text("ui-improve-text-readability-disable-to-preserve-full-transparency"),
-            options.text_protection,
-            Action::Change(Event::PanelOptions(
-                target,
-                PaneOptions {
-                    text_protection: !options.text_protection,
-                    ..options
-                },
-            )),
         );
         form.slider(
             crate::i18n::text("ui-icon-grid-scale"),
@@ -1218,6 +1209,43 @@ mod tests {
                 }
             }
         });
+    }
+
+    #[test]
+    fn readability_settings_are_separate_and_only_on_theme_pages() {
+        use luciddesk_core::TextShadow;
+        let _sta = crate::pane::test_support::apartment();
+        let app = crate::pane::tests::test_state();
+        let id = app.workspace.panels()[0].id();
+        let options = app.workspace.panel_options(id);
+        for locale in 0..7 {
+            crate::i18n::with_locale(locale, || {
+                let global = |page| layout::scene(900.0, 600.0, page, false,
+                    (PanelTheme::Dark, Backdrop::Mica), options);
+                let local = |page| build_scene(&app, id, (900.0, 600.0), false, page, &mut 0.0, None).unwrap();
+                let (theme, panel) = (global(0), local(2));
+                let description = if supports_mica() { "ui-text-shadow-description" } else { "ui-text-shadow-acrylic-description" };
+                for key in ["ui-text-contrast-backing", "ui-text-shadow", description,
+                    "ui-improve-text-readability-disable-to-preserve-full-transparency"] {
+                    let contains = |s: &Scene| s.text.iter().any(|(_, text, _)| text == crate::i18n::text(key));
+                    assert!(contains(&theme) && contains(&panel), "{locale} {key}");
+                }
+                for old in [global(1), local(0)] {
+                    assert!(!old.text.iter().any(|(_, text, _)| text == crate::i18n::text("ui-text-contrast-backing")));
+                }
+                assert!(theme.controls.iter().any(|c| matches!(c.action, Action::Change(Event::ToggleTextProtection))));
+                for mode in [TextShadow::Auto, TextShadow::On, TextShadow::Off] {
+                    assert!(theme.controls.iter().any(|c| matches!(c.action,
+                        Action::Change(Event::SetTextShadow(value)) if value == mode)));
+                    assert!(panel.controls.iter().any(|c| matches!(c.action,
+                        Action::Change(Event::PanelOptions(target, value)) if target == id
+                            && value.text_shadow == mode && value.text_protection == options.text_protection)));
+                }
+                assert!(panel.controls.iter().any(|c| matches!(c.action,
+                    Action::Change(Event::PanelOptions(target, value)) if target == id
+                        && value.text_shadow == options.text_shadow && value.text_protection != options.text_protection)));
+            });
+        }
     }
 
     #[test]

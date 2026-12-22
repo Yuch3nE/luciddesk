@@ -892,7 +892,13 @@ ui-dark-text = { "Dark text" }
 ui-text-contrast-backing = { "Text contrast backing" }
 
 # 提高文字可读性；关闭后保留原始通透效果。
-ui-improve-text-readability-disable-to-preserve-full-transparency = { "Improve text readability. Disable to preserve full transparency." }
+ui-text-readability = { "Text readability" }
+ui-improve-text-readability-disable-to-preserve-full-transparency = { "Darken or lighten the entire panel background as needed to make text easier to read." }
+ui-text-shadow = { "Text shadow" }
+ui-text-shadow-description = { "Add soft shadows to panel and menu text. Auto applies only to Acrylic and Mica below −30. For solid colors, select On." }
+ui-text-shadow-acrylic-description = { "Add soft shadows to panel and menu text. Auto applies only to Acrylic below −30. For solid colors, select On." }
+ui-text-shadow-on = { "On" }
+ui-text-shadow-off = { "Off" }
 
 # 图标网格缩放
 ui-icon-grid-scale = { "Overall scale" }

@@ -143,7 +143,7 @@ fn keyboard_menu_point(focused: Option<usize>, scroll: usize, client: RECT, dpi:
 }
 fn show_result_menu(hwnd: HWND, anchor: super::menu::Anchor, items: Vec<ShellIdentity>, model: &GroupModel,
     include_panel_actions: bool, event: Rc<RefCell<impl FnMut(Event) -> bool + 'static>>) {
-    let (theme, backdrop) = (model.theme, model.backdrop);
+    let (theme, backdrop) = (model.theme, super::menu::FlyoutMaterial::panel(model));
     let peek_shortcut = peek_menu_shortcut();
     let owner = super::window::MenuOwner::capture(hwnd);
     super::window::defer_action(move || super::shell_menu::dispatch(move || {
@@ -152,7 +152,7 @@ fn show_result_menu(hwnd: HWND, anchor: super::menu::Anchor, items: Vec<ShellIde
             hwnd,
             anchor,
             theme,
-            super::menu::FlyoutMaterial::Panel(backdrop),
+            backdrop,
             result_menu(items.len(), peek_shortcut.as_deref(), include_panel_actions),
         );
         if !owner.is_current() { return; }

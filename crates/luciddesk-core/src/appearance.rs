@@ -41,6 +41,30 @@ pub enum PanelText {
     Dark,
 }
 
+#[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum TextShadow {
+    #[default]
+    Auto,
+    On,
+    Off,
+}
+
+impl TextShadow {
+    #[must_use]
+    pub fn opacity(self, material: Backdrop) -> f32 {
+        match self {
+            Self::Off => 0.0,
+            Self::On => 0.6,
+            // Only Acrylic and Mica have strengths. Stored 20 is slider -30.
+            Self::Auto => match material.strength() {
+                Some(value) if value < 20 => 0.6 * f32::from(50 - value) / 50.0,
+                _ => 0.0,
+            },
+        }
+    }
+}
+
 #[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, PartialEq)]
 pub struct PaneOptions {
     pub corner_radius: f32,
@@ -49,6 +73,8 @@ pub struct PaneOptions {
     pub snap: bool,
     pub text: PanelText,
     pub text_protection: bool,
+    #[serde(default)]
+    pub text_shadow: TextShadow,
 }
 
 impl PaneOptions {
@@ -61,6 +87,7 @@ impl PaneOptions {
         snap: true,
         text: PanelText::Auto,
         text_protection: false,
+        text_shadow: TextShadow::Auto,
     };
 }
 

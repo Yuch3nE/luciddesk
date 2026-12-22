@@ -58,6 +58,7 @@ snap = true
 text = "auto"
 # 是否启用文字明暗底色保护；默认关闭以保留通透效果。
 text_protection = false
+text_shadow = "auto"
 
 # 快捷键写法：用 + 连接 Ctrl、Shift、Alt 和一个主键。
 # 主键支持 Space、字母、数字、F1–F24（功能键使用大写 F）。不支持 Win 修饰键。
