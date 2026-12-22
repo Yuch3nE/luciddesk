@@ -17,31 +17,9 @@ use windows::{
 use windows_numerics::Vector2;
 use windows_sys::Win32::{
     Foundation::{HWND, RECT},
-    Graphics::Dwm::{DWMWA_CLOAK, DwmExtendFrameIntoClientArea, DwmSetWindowAttribute},
+    Graphics::Dwm::DwmExtendFrameIntoClientArea,
     UI::{Controls::MARGINS, Input::KeyboardAndMouse::EnableWindow, WindowsAndMessaging::*},
 };
-
-const DWM_TNP_RECTDESTINATION: u32 = 0x0000_0001;
-const DWM_TNP_OPACITY: u32 = 0x0000_0004;
-const DWM_TNP_VISIBLE: u32 = 0x0000_0008;
-const DWM_TNP_SOURCECLIENTAREAONLY: u32 = 0x0000_0010;
-
-#[repr(C, packed(1))]
-struct DwmThumbnailProperties {
-    flags: u32,
-    destination: RECT,
-    source: RECT,
-    opacity: u8,
-    visible: i32,
-    source_client_area_only: i32,
-}
-
-#[link(name = "dwmapi")]
-unsafe extern "system" {
-    fn DwmRegisterThumbnail(dest: HWND, src: HWND, thumb: *mut isize) -> i32;
-    fn DwmUnregisterThumbnail(thumb: isize) -> i32;
-    fn DwmUpdateThumbnailProperties(thumb: isize, props: *const DwmThumbnailProperties) -> i32;
-}
 
 struct Window(HWND);
 
@@ -65,8 +43,6 @@ pub(super) struct Backdrop {
     mask: RoundedMask,
     position: Option<[i32; 4]>,
     opacity: u8,
-    thumbnail: Option<isize>,
-    cloaked: Option<HWND>,
 }
 
 impl Backdrop {
@@ -155,8 +131,6 @@ impl Backdrop {
             mask: RoundedMask::default(),
             position: None,
             opacity: 255,
-            thumbnail: None,
-            cloaked: None,
         })
     }
 
@@ -165,67 +139,7 @@ impl Backdrop {
             self.root.SetOpacity(f32::from(opacity) / 255.0)?;
             self.opacity = opacity;
         }
-        if let Some(thumb) = self.thumbnail
-            && let Some([_, _, width, height]) = self.position
-        {
-            update_thumbnail(thumb, width, height, opacity);
-        }
         Ok(())
-    }
-
-    // The dialog manager shows the HWND only after WM_INITDIALOG returns.
-    // Hide the real foreground now, but don't register a thumbnail against
-    // the backdrop's temporary 1x1 window.
-    pub(super) fn prepare_reveal(&mut self, dialog: HWND) -> bool {
-        if self.set_opacity(0).is_err() || !cloak_window(dialog, true) {
-            let _ = self.set_opacity(255);
-            return false;
-        }
-        self.cloaked = Some(dialog);
-        true
-    }
-
-    pub(super) fn pending_reveal(&self) -> bool {
-        self.cloaked.is_some() && self.thumbnail.is_none()
-    }
-
-    pub(super) fn attach_fade_proxy(&mut self, dialog: HWND, opacity: u8) -> bool {
-        let Some([_, _, width, height]) = self.position else { return false; };
-        if self.thumbnail.is_some() {
-            return self.set_opacity(opacity).is_ok();
-        }
-        let mut thumb = 0isize;
-        if unsafe { DwmRegisterThumbnail(self.window.0, dialog, &raw mut thumb) } < 0 || thumb == 0 {
-            return false;
-        }
-        if !update_thumbnail(thumb, width, height, opacity)
-            || (self.cloaked.is_none() && !cloak_window(dialog, true))
-        {
-            unsafe {
-                DwmUnregisterThumbnail(thumb);
-            }
-            return false;
-        }
-        self.thumbnail = Some(thumb);
-        self.cloaked = Some(dialog);
-        let _ = self.set_opacity(opacity);
-        true
-    }
-
-    pub(super) fn detach_fade_proxy(&mut self) {
-        let _ = self.set_opacity(255);
-        if let Some(dialog) = self.cloaked.take() {
-            cloak_window(dialog, false);
-        }
-        if let Some(thumb) = self.thumbnail.take() {
-            unsafe {
-                DwmUnregisterThumbnail(thumb);
-            }
-        }
-    }
-
-    pub(super) fn has_fade_proxy(&self) -> bool {
-        self.thumbnail.is_some()
     }
 
     pub(super) fn hide(&mut self) {
@@ -286,50 +200,14 @@ impl Backdrop {
             return Err(windows::core::Error::from_thread());
         }
         self.position = Some(position);
-        if let Some(thumb) = self.thumbnail {
-            update_thumbnail(thumb, width, height, self.opacity);
-        }
         Ok(())
     }
 }
 
 impl Drop for Backdrop {
     fn drop(&mut self) {
-        self.detach_fade_proxy();
         let _ = self.target.SetRoot(None::<&Visual>);
     }
-}
-
-fn cloak_window(hwnd: HWND, hidden: bool) -> bool {
-    let value = i32::from(hidden);
-    unsafe {
-        DwmSetWindowAttribute(
-            hwnd,
-            DWMWA_CLOAK as u32,
-            (&raw const value).cast(),
-            size_of::<i32>() as u32,
-        ) >= 0
-    }
-}
-
-fn update_thumbnail(thumb: isize, width: i32, height: i32, opacity: u8) -> bool {
-    let props = DwmThumbnailProperties {
-        flags: DWM_TNP_RECTDESTINATION
-            | DWM_TNP_OPACITY
-            | DWM_TNP_VISIBLE
-            | DWM_TNP_SOURCECLIENTAREAONLY,
-        destination: RECT {
-            left: 0,
-            top: 0,
-            right: width.max(1),
-            bottom: height.max(1),
-        },
-        source: RECT::default(),
-        opacity,
-        visible: 1,
-        source_client_area_only: 1,
-    };
-    unsafe { DwmUpdateThumbnailProperties(thumb, &raw const props) >= 0 }
 }
 
 pub(super) fn redirect_foreground(hwnd: HWND, enabled: bool) -> bool {
@@ -349,13 +227,8 @@ mod tests {
     use windows_sys::Win32::Graphics::{Dwm::DwmFlush, Gdi::*};
 
     #[test]
-    fn dwm_thumbnail_properties_matches_win32_packed_layout() {
-        assert_eq!(size_of::<DwmThumbnailProperties>(), 45);
-    }
-
-    #[test]
-    #[ignore = "Verifies live DWM thumbnail Z-order and alpha over Composition backdrop"]
-    fn cloaked_dialog_thumbnail_composites_above_live_backdrop() {
+    #[ignore = "Samples native window alpha over a live Composition backdrop"]
+    fn native_dialog_fades_in_place_above_live_backdrop() {
         let _apartment = composition::ComApartment::enter();
         unsafe {
             let prior_dpi = windows_sys::Win32::UI::HiDpi::SetThreadDpiAwarenessContext(
@@ -392,9 +265,9 @@ mod tests {
             // A modal dialog starts at its owner's origin and moves to the center
             // during layout, while its backdrop is still a hidden 1x1 window.
             SetWindowPos(dlg, null_mut(), 160, 120, 120, 80, SWP_NOZORDER | SWP_NOACTIVATE);
-            assert!(backdrop.prepare_reveal(dlg));
-            assert!(backdrop.pending_reveal());
-            assert!(!backdrop.attach_fade_proxy(dlg, 0));
+            let style = GetWindowLongW(dlg, GWL_EXSTYLE) as u32;
+            SetWindowLongW(dlg, GWL_EXSTYLE, (style | WS_EX_LAYERED) as i32);
+            assert_ne!(SetLayeredWindowAttributes(dlg, 0, 0, LWA_ALPHA), 0);
             ShowWindow(dlg, SW_SHOWNOACTIVATE);
             pump();
             let dc_w = GetDC(white);
@@ -409,8 +282,7 @@ mod tests {
             ReleaseDC(dlg, dc);
             backdrop.sync(dlg, 8.0).unwrap();
             assert_eq!(backdrop.position, Some([160, 120, 120, 80]));
-            assert!(backdrop.attach_fade_proxy(dlg, 0));
-            assert!(!backdrop.pending_reveal());
+            assert_ne!(SetLayeredWindowAttributes(dlg, 0, 255, LWA_ALPHA), 0);
             backdrop.set_opacity(255).unwrap();
             for _ in 0..8 {
                 pump();
@@ -421,6 +293,7 @@ mod tests {
             let left_px = GetPixel(screen, 185, 160);
             let right_px = GetPixel(screen, 245, 160);
             backdrop.set_opacity(128).unwrap();
+            assert_ne!(SetLayeredWindowAttributes(dlg, 0, 128, LWA_ALPHA), 0);
             for _ in 0..8 {
                 pump();
                 let _ = DwmFlush();
@@ -432,7 +305,6 @@ mod tests {
             let displaced = GetPixel(screen, 245 + 120, 160 + 80);
             ReleaseDC(null_mut(), screen);
             eprintln!("direct: left255={left_px:#08x} left128={left_mid:#08x} right255={right_px:#08x} right128={right_mid:#08x}");
-            backdrop.detach_fade_proxy();
             drop(backdrop);
             DestroyWindow(dlg);
             DestroyWindow(white);

@@ -1198,12 +1198,10 @@ fn present_corners(hwnd: HWND, dialog: &Dialog<'_>) {
 fn sync_backdrop(hwnd: HWND, dialog: &Dialog<'_>) {
     let Ok(mut surface) = dialog.backdrop_surface.try_borrow_mut() else { return; };
     let Some(backdrop) = surface.as_mut() else { return; };
-    if backdrop.pending_reveal() || (dialog.window_motion.active() && !backdrop.has_fade_proxy()) {
-        return;
-    }
+    // Set alpha before the backdrop can be shown at its first position.
     let failed = backdrop
-        .sync(hwnd, style::WINDOW_RADIUS * dialog.scale.get())
-        .and_then(|()| backdrop.set_opacity(dialog.window_motion.opacity()))
+        .set_opacity(dialog.window_motion.opacity())
+        .and_then(|()| backdrop.sync(hwnd, style::WINDOW_RADIUS * dialog.scale.get()))
         .is_err();
     if failed {
         surface.take();
@@ -1234,52 +1232,13 @@ fn dismiss_dialog(hwnd: HWND, dialog: &Dialog<'_>, result: isize) {
     }
     unsafe {
         KillTimer(hwnd, FIRST_FRAME_TIMER);
-        // A quick cancel can beat the first reveal tick. No visible frame
-        // exists to animate out and no thumbnail should be created for it.
+        // A quick cancel can beat the first reveal tick.
         if dialog.window_motion.opacity() == 0 {
             EndDialog(hwnd, result);
             return;
         }
     }
-    let proxy_ready = animations_enabled()
-        && unsafe { IsWindowVisible(hwnd) != 0 }
-        && dialog.live_backdrop.get()
-        && dialog.backdrop_surface.try_borrow_mut().ok().is_some_and(|mut surface| {
-            surface.as_mut().is_some_and(|backdrop| {
-                let opacity = dialog.window_motion.opacity();
-                backdrop
-                    .sync(hwnd, style::WINDOW_RADIUS * dialog.scale.get())
-                    .is_ok()
-                    && backdrop.attach_fade_proxy(hwnd, opacity)
-            })
-        });
-    if proxy_ready {
-        dialog.window_motion.dismiss(hwnd, dialog.scale.get(), result, false);
-        if !dialog.window_motion.closing()
-            && let Ok(mut surface) = dialog.backdrop_surface.try_borrow_mut()
-            && let Some(backdrop) = surface.as_mut()
-        {
-            backdrop.detach_fade_proxy();
-        }
-        return;
-    }
-    if let Ok(mut surface) = dialog.backdrop_surface.try_borrow_mut()
-        && let Some(backdrop) = surface.as_mut()
-    {
-        backdrop.detach_fade_proxy();
-    }
-    if dialog.live_backdrop.replace(false) {
-        backdrop::redirect_foreground(hwnd, false);
-    }
-    dialog.window_motion.dismiss(hwnd, dialog.scale.get(), result, true);
-    if dialog.window_motion.closing() {
-        if let Ok(mut surface) = dialog.backdrop_surface.try_borrow_mut()
-            && let Some(backdrop) = surface.as_mut()
-        {
-            backdrop.hide();
-        }
-        present_corners(hwnd, dialog);
-    }
+    dialog.window_motion.dismiss(hwnd, dialog.scale.get(), result);
 }
 
 unsafe fn position_dialog(hwnd: HWND, dialog: &Dialog<'_>, width: i32, height: i32, work: RECT, center: bool) {
@@ -1782,30 +1741,11 @@ unsafe extern "system" fn procedure(hwnd: HWND, msg: u32, wp: usize, lp: isize) 
             return 1;
         }
         if msg == WM_TIMER && wp == motion::TIMER {
-            // Only bind the foreground once the modal HWND is shown and both
-            // windows occupy the same screen rectangle, including the slide offset.
-            let animate = {
-                let Ok(mut surface) = dialog.backdrop_surface.try_borrow_mut() else { return 1; };
-                if let Some(backdrop) = surface.as_mut() && backdrop.pending_reveal() {
-                    if IsWindowVisible(hwnd) == 0 { return 1; }
-                    let ready = backdrop.sync(hwnd, style::WINDOW_RADIUS * dialog.scale.get()).is_ok()
-                        && backdrop.attach_fade_proxy(hwnd, 0);
-                    if !ready {
-                        backdrop.detach_fade_proxy();
-                    }
-                    ready
-                } else {
-                    true
-                }
-            };
-            let reveal_finished = dialog.window_motion.tick(hwnd, animate);
-            sync_backdrop(hwnd, dialog);
-            if reveal_finished
-                && let Ok(mut surface) = dialog.backdrop_surface.try_borrow_mut()
-                && let Some(backdrop) = surface.as_mut()
-            {
-                backdrop.detach_fade_proxy();
+            if IsWindowVisible(hwnd) == 0 && !dialog.window_motion.closing() {
+                return 1;
             }
+            dialog.window_motion.tick(hwnd);
+            sync_backdrop(hwnd, dialog);
             present_corners(hwnd, dialog);
             return 1;
         }
@@ -1914,25 +1854,10 @@ unsafe extern "system" fn procedure(hwnd: HWND, msg: u32, wp: usize, lp: isize) 
                     hwnd,
                     if dialog.confirmation { IDCANCEL } else { IDOK },
                 ));
-                if dialog.backdrop_surface.borrow().is_some() {
-                    let prepared = animations_enabled()
-                        && dialog
-                            .backdrop_surface
-                            .borrow_mut()
-                            .as_mut()
-                            .is_some_and(|backdrop| backdrop.prepare_reveal(hwnd));
-                    if prepared {
-                        if !dialog.window_motion.reveal(hwnd, dialog.scale.get(), false) {
-                            if let Some(backdrop) = dialog.backdrop_surface.borrow_mut().as_mut() {
-                                backdrop.detach_fade_proxy();
-                            }
-                            schedule_backdrop(hwnd, dialog);
-                        }
-                    } else {
-                        schedule_backdrop(hwnd, dialog);
-                    }
-                } else {
-                    dialog.window_motion.reveal(hwnd, dialog.scale.get(), true);
+                // Keep the controls on their native HWND throughout the fade. A DWM
+                // thumbnail of an owned dialog can carry a second owner offset.
+                if !dialog.window_motion.reveal(hwnd, dialog.scale.get()) {
+                    schedule_backdrop(hwnd, dialog);
                 }
                 0
             }
@@ -2041,7 +1966,6 @@ unsafe extern "system" fn procedure(hwnd: HWND, msg: u32, wp: usize, lp: isize) 
                     && let Some(backdrop) = surface.as_mut()
                 {
                     backdrop.hide();
-                    backdrop.detach_fade_proxy();
                 }
                 if let Ok(mut corners) = dialog.corners.try_borrow_mut() {
                     corners.hide();

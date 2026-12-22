@@ -27,7 +27,6 @@ struct Fade {
     target_offset: i32,
     last_offset: i32,
     result: Option<isize>,
-    layered: bool,
 }
 
 #[derive(Default)]
@@ -55,24 +54,23 @@ impl DialogMotion {
         }
     }
 
-    pub(super) fn reveal(&self, hwnd: HWND, scale: f32, layered: bool) -> bool {
-        self.start(hwnd, scale, None, layered)
+    pub(super) fn reveal(&self, hwnd: HWND, scale: f32) -> bool {
+        self.start(hwnd, scale, None)
     }
 
-    pub(super) fn dismiss(&self, hwnd: HWND, scale: f32, result: isize, layered: bool) {
-        if !self.closing() && !self.start(hwnd, scale, Some(result), layered) {
+    pub(super) fn dismiss(&self, hwnd: HWND, scale: f32, result: isize) {
+        if !self.closing() && !self.start(hwnd, scale, Some(result)) {
             unsafe {
                 EndDialog(hwnd, result);
             }
         }
     }
 
-    fn start(&self, hwnd: HWND, scale: f32, result: Option<isize>, layered: bool) -> bool {
+    fn start(&self, hwnd: HWND, scale: f32, result: Option<isize>) -> bool {
         if !animations_enabled() || result.is_some() && unsafe { IsWindowVisible(hwnd) } == 0 {
             return false;
         }
         let current = self.fade.get();
-        let layered = current.map_or(layered, |fade| fade.layered);
         let from = current.map_or(if result.is_some() { 255 } else { 0 }, |fade| fade.opacity);
         let duration = if result.is_some() {
             DISMISS_DURATION.mul_f32(f32::from(from) / 255.0)
@@ -99,37 +97,17 @@ impl DialogMotion {
         };
         unsafe {
             if current.is_none() {
-                if layered {
-                    let style = GetWindowLongW(hwnd, GWL_EXSTYLE) as u32;
-                    if style & WS_EX_LAYERED != 0 {
-                        return false;
-                    }
-                    SetWindowLongW(hwnd, GWL_EXSTYLE, (style | WS_EX_LAYERED) as i32);
-                    if SetLayeredWindowAttributes(hwnd, 0, from, LWA_ALPHA) == 0 {
-                        restore_style(hwnd);
-                        return false;
-                    }
-                }
-                if SetTimer(hwnd, TIMER, USER_TIMER_MINIMUM, None) == 0 {
-                    if layered {
-                        restore_style(hwnd);
-                    }
+                let style = GetWindowLongW(hwnd, GWL_EXSTYLE) as u32;
+                if style & WS_EX_LAYERED != 0 {
                     return false;
                 }
-            }
-            if let Some((ax, ay)) = anchor
-                && result.is_none()
-                && start_offset != 0
-            {
-                SetWindowPos(
-                    hwnd,
-                    null_mut(),
-                    ax,
-                    ay + start_offset,
-                    0,
-                    0,
-                    SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
-                );
+                SetWindowLongW(hwnd, GWL_EXSTYLE, (style | WS_EX_LAYERED) as i32);
+                if SetLayeredWindowAttributes(hwnd, 0, from, LWA_ALPHA) == 0
+                    || SetTimer(hwnd, TIMER, USER_TIMER_MINIMUM, None) == 0
+                {
+                    restore_style(hwnd);
+                    return false;
+                }
             }
         }
         // Defer the animation clock until the first WM_TIMER tick so initial
@@ -145,9 +123,16 @@ impl DialogMotion {
             target_offset,
             last_offset: start_offset,
             result,
-            layered,
         }));
-        if layered && result.is_some() && current.is_none() {
+        // SetWindowPos synchronously updates both the material and corner windows.
+        // Publish the starting opacity before that first notification.
+        if let Some((ax, ay)) = anchor && result.is_none() && start_offset != 0 {
+            unsafe {
+                SetWindowPos(hwnd, null_mut(), ax, ay + start_offset, 0, 0,
+                    SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+            }
+        }
+        if result.is_some() && current.is_none() {
             // Switching a visible window to layered rendering can replace its
             // backing bitmap. Populate it before the first fading frame.
             redraw_layered_backing(hwnd);
@@ -155,14 +140,13 @@ impl DialogMotion {
         true
     }
 
-    /// Advances the active fade. Returns `true` when a reveal animation just finished.
-    pub(super) fn tick(&self, hwnd: HWND, animate: bool) -> bool {
+    pub(super) fn tick(&self, hwnd: HWND) {
         let Some(mut fade) = self.fade.get() else {
-            return false;
+            return;
         };
         let now = Instant::now();
         let elapsed = fade.advance_elapsed(now);
-        if animate && elapsed < fade.duration && animations_enabled() {
+        if elapsed < fade.duration && animations_enabled() {
             let time = (elapsed.as_secs_f32() / fade.duration.as_secs_f32()).clamp(0.0, 1.0);
             let (opacity, offset) = sample_frame(
                 time,
@@ -191,8 +175,8 @@ impl DialogMotion {
                         SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
                     );
                 }
-                if !fade.layered || SetLayeredWindowAttributes(hwnd, 0, fade.opacity, LWA_ALPHA) != 0 {
-                    return false;
+                if SetLayeredWindowAttributes(hwnd, 0, fade.opacity, LWA_ALPHA) != 0 {
+                    return;
                 }
             }
         }
@@ -201,7 +185,6 @@ impl DialogMotion {
             KillTimer(hwnd, TIMER);
             if let Some(result) = fade.result {
                 EndDialog(hwnd, result);
-                false
             } else {
                 if let Some((ax, ay)) = fade.anchor
                     && fade.last_offset != fade.target_offset
@@ -216,11 +199,8 @@ impl DialogMotion {
                         SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
                     );
                 }
-                if fade.layered {
-                    SetLayeredWindowAttributes(hwnd, 0, 255, LWA_ALPHA);
-                    restore_style(hwnd);
-                }
-                true
+                SetLayeredWindowAttributes(hwnd, 0, 255, LWA_ALPHA);
+                restore_style(hwnd);
             }
         }
     }
@@ -342,7 +322,6 @@ mod tests {
             target_offset: 0,
             last_offset: 8,
             result: None,
-            layered: true,
         };
         // Even if ShowWindow + initial WM_PAINT took 300ms before the first WM_TIMER,
         // the first tick begins smoothly near the start of the reveal curve.

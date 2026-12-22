@@ -1239,6 +1239,89 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "Samples a visible confirmation on an interactive desktop with animations enabled"]
+    fn reset_confirmation_fades_on_its_own_centered_window() {
+        use std::{cell::Cell, ptr::null_mut};
+        use windows_sys::Win32::Foundation::RECT;
+        use windows_sys::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DwmGetWindowAttribute};
+
+        #[derive(Debug)]
+        struct Frame {
+            alpha: u8,
+            centered: bool,
+            button: u32,
+            displaced: u32,
+        }
+        thread_local! {
+            static OWNER: Cell<HWND> = const { Cell::new(null_mut()) };
+            static FRAMES: RefCell<Vec<Frame>> = const { RefCell::new(Vec::new()) };
+        }
+        unsafe extern "system" fn sample(_: HWND, _: u32, timer: usize, _: u32) {
+            unsafe {
+                let owner = OWNER.get();
+                let dialog = GetLastActivePopup(owner);
+                let button = GetDlgItem(dialog, IDOK);
+                if dialog == owner || button.is_null() { return; }
+                let bounds = |hwnd| {
+                    let mut r = RECT::default();
+                    GetWindowRect(hwnd, &raw mut r);
+                    r
+                };
+                let (p, d, b) = (bounds(owner), bounds(dialog), bounds(button));
+                let dx = (p.right - p.left - (d.right - d.left)) / 2;
+                let dy = (p.bottom - p.top - (d.bottom - d.top)) / 2;
+                let mut alpha = 255;
+                let mut cloaked = 0u32;
+                GetLayeredWindowAttributes(dialog, null_mut(), &raw mut alpha, null_mut());
+                DwmGetWindowAttribute(dialog, DWMWA_CLOAKED as u32,
+                    (&raw mut cloaked).cast(), size_of::<u32>() as u32);
+                // Compare the primary button with its former double-offset location.
+                let (x, y) = (b.left + 12, (b.top + b.bottom) / 2);
+                let dc = GetDC(null_mut());
+                let (center, displaced) = (GetPixel(dc, x, y), GetPixel(dc, x + dx, y + dy));
+                ReleaseDC(null_mut(), dc);
+                FRAMES.with_borrow_mut(|frames| {
+                    let slide = (8.0 * common::scale(dialog)).ceil() as i32;
+                    let centered = cloaked == 0 && (d.left - p.left - dx).abs() <= 1
+                        && (-1..=slide + 1).contains(&(d.top - p.top - dy));
+                    frames.push(Frame { alpha, centered, button: center, displaced });
+                    if frames.len() >= 24 {
+                        KillTimer(null_mut(), timer);
+                        PostMessageW(dialog, WM_COMMAND, IDCANCEL as usize, 0);
+                    }
+                });
+            }
+        }
+
+        let _sta = crate::pane::test_support::apartment();
+        let state = Rc::new(RefCell::new(crate::pane::tests::test_state()));
+        let id = PanelId::new(1);
+        show(&state, id).unwrap();
+        let owner = state.borrow().panel_settings.as_ref().unwrap().1.hwnd();
+        OWNER.set(owner);
+        crate::pane::test_support::wait_until_revealed(owner);
+        unsafe {
+            SetWindowPos(owner, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+        }
+        for material in [Backdrop::Acrylic, Backdrop::Mica] {
+            state.borrow_mut().workspace.panel_mut(id).unwrap().set_backdrop(material);
+            let timer = unsafe { SetTimer(null_mut(), 0, 10, Some(sample)) };
+            assert_ne!(timer, 0);
+            confirm_reset(&state, owner, id);
+            unsafe { KillTimer(null_mut(), timer); }
+            let frames = FRAMES.take();
+            assert!(frames.iter().all(|f| f.centered), "{material:?} {frames:?}");
+            let button = frames.last().unwrap().button;
+            let distance = |pixel: u32| pixel.to_le_bytes().into_iter().zip(button.to_le_bytes())
+                .map(|(a, b)| u32::from(a.abs_diff(b))).sum::<u32>();
+            assert!(frames.iter().any(|f| (180..255).contains(&f.alpha) && distance(f.button) < 90),
+                "button did not fade in at the center: {material:?} {frames:?}");
+            assert!(frames.iter().all(|f| distance(f.displaced) > 60), "{material:?} {frames:?}");
+        }
+        unsafe { SendMessageW(owner, WM_CLOSE, 0, 0); }
+    }
+
+    #[test]
     fn reset_click_requires_confirmation_and_only_changes_the_target_panel() {
         use std::cell::Cell;
         use std::ptr::null_mut;
