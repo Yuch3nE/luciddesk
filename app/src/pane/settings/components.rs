@@ -1261,32 +1261,24 @@ impl<'a> SettingsForm<'a> {
         &mut self,
         title: &str,
         description: &str,
-        value: Slider,
+        mut value: Slider,
         label: &str,
         action: Action,
     ) {
-        // Reserve only the space needed by the value's format while keeping the
-        // track width fixed at 196px (180px rail) so midpoint drags stay exact at any DPI.
-        let value_width = match action {
-            Action::Strength(_) => text_width(crate::i18n::text("ui-default"), 14.0)
-                .ceil()
-                .max(38.0)
-                + 2.0,
-            Action::GridSize(_) | Action::Opacity(_) => 44.0,
-            _ => 34.0,
-        };
-        let gap = 8.0;
-        let track_width = 196.0;
-        let r = self.card(title, description, track_width + gap + value_width);
+        // Reserve the localized default even when displaying a number, so
+        // crossing the midpoint never moves the rail under the pointer.
+        if matches!(action, Action::Strength(_)) {
+            let width = text_width_with_weight(
+                crate::i18n::text("ui-default"), Slider::VALUE_SIZE, Slider::VALUE_WEIGHT,
+            );
+            value.readout_width = value.readout_width.max(width.ceil() + 12.0);
+        }
+        let r = self.card(title, description, Slider::TRACK_WIDTH + Tokens::GAP + value.readout_width);
         self.scene.slider(
-            Rect::from_xywh(r.left, r.top, track_width, 32.0),
+            Rect::from_xywh(r.left, r.top, Slider::TRACK_WIDTH, Tokens::CONTROL_HEIGHT),
             value,
-            action,
-        );
-        self.scene.text(
-            Rect::from_xywh(r.right - value_width, r.top, value_width, 32.0),
             label,
-            Tokens::VALUE_TEXT,
+            action,
         );
     }
     pub fn button(&mut self, title: &str, description: &str, label: &str, action: Action) {

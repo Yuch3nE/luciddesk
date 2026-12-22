@@ -1838,6 +1838,42 @@ fn pagination_disables_unavailable_directions_and_short_pages_do_not_scroll() {
 }
 
 #[test]
+fn slider_readouts_align_without_changing_the_drag_range() {
+    for width in [800.0, 940.0, 1440.0] {
+        let mut s = scene(width, 520.0, usize::MAX, false, (PanelTheme::Dark, Backdrop::Mica), Default::default());
+        let mut form = SettingsForm::new(&mut s, width, "布局测试");
+        let rows = [
+            ("6.0", Action::Radius(6.0)),
+            ("100%", Action::Opacity(100)),
+            ("8", Action::SnapGap(8)),
+            ("+15", Action::Strength(65)),
+            (crate::i18n::text("ui-default"), Action::Strength(50)),
+        ];
+        for (label, action) in &rows {
+            form.slider("滑块", "", Slider::linear(50.0, 100.0), label, action.clone());
+        }
+        let sliders: Vec<_> = s.controls.iter().filter_map(|control| {
+            let ControlKind::Slider(slider) = control.kind else { return None };
+            Some((control, slider.readout_bounds(control.bounds)))
+        }).collect();
+        assert_eq!(sliders.len(), rows.len());
+        for ((control, readout), (label, _)) in sliders.iter().zip(rows) {
+            let track = control.bounds;
+            assert_eq!(control.label, label);
+            assert_eq!(track.right - track.left, 196.0);
+            assert_eq!(readout.left - track.right, Tokens::GAP);
+            assert_eq!(readout.top + readout.bottom, track.top + track.bottom);
+            assert_eq!(readout.right, sliders[0].1.right);
+            assert!(components::text_width_with_weight(label, Slider::VALUE_SIZE, Slider::VALUE_WEIGHT)
+                <= readout.right - readout.left);
+        }
+        assert_eq!(sliders[0].1.left, sliders[1].1.left);
+        assert_eq!(sliders[0].1.left, sliders[2].1.left);
+        assert_eq!(sliders[3].1.left, sliders[4].1.left);
+    }
+}
+
+#[test]
 fn color_channel_titles_align_with_slider_centers() {
     for width in [800.0, 940.0, 1440.0] {
         let s = scene(

@@ -150,15 +150,30 @@ pub(super) struct Slider {
     pub max: f32,
     pub centered: bool,
     pub channel: Option<u8>,
+    pub readout_width: f32,
 }
 impl Slider {
+    pub const TRACK_WIDTH: f32 = 196.0;
+    pub const VALUE_SIZE: f32 = 14.0;
+    pub const VALUE_WEIGHT: windows::canvas::FontWeight = windows::canvas::FontWeight(500);
+
     pub fn linear(value: f32, max: f32) -> Self {
         Self {
             value,
             max,
             centered: false,
             channel: None,
+            readout_width: 52.0,
         }
+    }
+    pub fn readout_bounds(&self, track: Rect) -> Rect {
+        const HEIGHT: f32 = 24.0;
+        Rect::from_xywh(
+            track.right + Tokens::GAP,
+            (track.top + track.bottom - HEIGHT) * 0.5,
+            self.readout_width,
+            HEIGHT,
+        )
     }
     pub fn centered(value: f32, max: f32) -> Self {
         Self {
@@ -453,8 +468,8 @@ impl Scene {
             enabled, kind: ControlKind::Checkbox,
         });
     }
-    pub fn slider(&mut self, bounds: Rect, value: Slider, action: Action) {
-        self.control(ControlKind::Slider(value), bounds, "", action, false);
+    pub fn slider(&mut self, bounds: Rect, value: Slider, label: &str, action: Action) {
+        self.control(ControlKind::Slider(value), bounds, label, action, false);
     }
     pub fn row(&mut self, x: f32, y: f32, width: f32, label: &str, action: Action) {
         self.control(

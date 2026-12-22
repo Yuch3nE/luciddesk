@@ -369,7 +369,7 @@ impl Painter {
             Style::ICON,
             Style::NAV_ICON,
             12.0,
-            14.0,
+            Slider::VALUE_SIZE,
             Style::NAV_HEADING,
             Style::TEXT_SIZE,
             14.0,
@@ -400,6 +400,7 @@ impl Painter {
                 *size,
                 match i {
                     Tokens::GROUP_TITLE => SectionHeader::TITLE_WEIGHT,
+                    Tokens::VALUE_TEXT => Slider::VALUE_WEIGHT,
                     2 | 3 | 8 | Tokens::SECTION_TITLE | Tokens::FORM_SECTION | Tokens::STATUS_GOOD | Tokens::STATUS_ERROR => FontWeight(600),
                     Tokens::STATUS_ACCENT_SMALL | Tokens::MONO_BADGE | Tokens::NEUTRAL_BADGE => FontWeight(500),
                     _ => FontWeight::NORMAL,
@@ -411,11 +412,11 @@ impl Painter {
             } else {
                 WordWrapping::NoWrap
             });
-            let format = if matches!(i, 4 | 5 | Tokens::CAPTION_ICON | Tokens::MONO_BADGE | Tokens::NEUTRAL_BADGE) {
+            let format = if matches!(i, 4 | 5 | Tokens::CAPTION_ICON | Tokens::VALUE_TEXT | Tokens::MONO_BADGE | Tokens::NEUTRAL_BADGE) {
                 format.with_alignment(windows::canvas::TextAlignment::Center)
             } else if i == Tokens::CONTROL_TEXT {
                 format.with_alignment(windows::canvas::TextAlignment::Leading)
-            } else if matches!(i, Tokens::VALUE_TEXT | Tokens::SECONDARY_VALUE) {
+            } else if i == Tokens::SECONDARY_VALUE {
                 format.with_alignment(windows::canvas::TextAlignment::Trailing)
             } else {
                 format
@@ -716,11 +717,6 @@ impl Painter {
                         && (!fixed_list || Scene::list_row(control))
                 };
                 let clip_text = |bounds: &Rect, size: usize| size != Tokens::CAPTION_TEXT && clip_item(bounds);
-                let pressed_slider_y = s.controls.iter().enumerate().find_map(|(idx, c)| {
-                    (matches!(c.kind, ControlKind::Slider(_))
-                        && motion.controls.get(&idx).is_some_and(|m| m.press > 0.01))
-                    .then_some((c.bounds.top + c.bounds.bottom) * 0.5)
-                });
                 let row_clip = |transition: &RuleRowTransition| ContentClip::rect(&t, &transition.row.visual_bounds());
                 let row_opacity = |transition: &RuleRowTransition| t.opacity_layer(&transition.row.visual_bounds(), transition.opacity);
                 let floating = s.floating_rule.map(|index| &s.rule_rows[index]);
@@ -1019,6 +1015,20 @@ impl Painter {
                             hover_amount,
                             animation.press,
                         );
+                        if !c.label.is_empty() {
+                            let readout = slider.readout_bounds(c.bounds);
+                            let shape = inset_rr(readout, 6.0, 0.0);
+                            t.fill_highlight(&shape, ink, if dark { 0.065 } else { 0.055 });
+                            t.fill_highlight(&shape, accent, 0.10 * animation.press);
+                            let text_brush = if !state.enabled {
+                                disabled
+                            } else if animation.press > 0.01 {
+                                brush(Tone::AccentInk)
+                            } else {
+                                ink
+                            };
+                            t.clipped_tabular_text(&c.label, &self.formats[Tokens::VALUE_TEXT], &readout, text_brush);
+                        }
                         return Ok(());
                     }
                     let caption = matches!(c.kind, ControlKind::Caption);
@@ -1260,20 +1270,14 @@ impl Painter {
                         t.clipped_icon(text, &self.formats[*size], r, icon_brush);
                         return;
                     }
-                    let slider_active = *size == Tokens::VALUE_TEXT
-                        && pressed_slider_y.is_some_and(|cy| ((r.top + r.bottom) * 0.5 - cy).abs() < 20.0);
-                    let text_brush = if slider_active {
-                        brush(Tone::AccentInk)
-                    } else {
-                        match *size {
-                            Tokens::STATUS_GOOD | Tokens::STATUS_GOOD_SMALL => green,
-                            Tokens::STATUS_ERROR | Tokens::STATUS_ERROR_SMALL => red,
-                            Tokens::STATUS_ACCENT_SMALL | Tokens::MONO_BADGE => brush(Tone::AccentInk),
-                            0 | 6 | 8 | Tokens::SECONDARY_VALUE | Tokens::NEUTRAL_BADGE => muted,
-                            _ => ink,
-                        }
+                    let text_brush = match *size {
+                        Tokens::STATUS_GOOD | Tokens::STATUS_GOOD_SMALL => green,
+                        Tokens::STATUS_ERROR | Tokens::STATUS_ERROR_SMALL => red,
+                        Tokens::STATUS_ACCENT_SMALL | Tokens::MONO_BADGE => brush(Tone::AccentInk),
+                        0 | 6 | 8 | Tokens::SECONDARY_VALUE | Tokens::NEUTRAL_BADGE => muted,
+                        _ => ink,
                     };
-                    if matches!(*size, Tokens::VALUE_TEXT | Tokens::SECONDARY_VALUE | Tokens::MONO_BADGE | Tokens::NEUTRAL_BADGE) {
+                    if matches!(*size, Tokens::SECONDARY_VALUE | Tokens::MONO_BADGE | Tokens::NEUTRAL_BADGE) {
                         t.clipped_tabular_text(text, &self.formats[*size], r, text_brush);
                     } else {
                         t.clipped_cached_text(text, &self.formats[*size], r, text_brush);

@@ -287,6 +287,10 @@ struct ControlTrack {
 
 impl ControlTrack {
     fn label(control: &Control) -> &str {
+        // A slider's changing readout must not restart its thumb animation.
+        if matches!(control.kind, ControlKind::Slider(_)) {
+            return "";
+        }
         if let (ControlKind::Combo, Action::Dropdown(options)) = (control.kind, &control.action)
             && let Some((label, _, _)) = options.first()
         {
@@ -688,7 +692,7 @@ mod tests {
                 "Skipped icons",
             ),
             (ControlKind::Checkbox, 112.0, "Regular expression"),
-            (ControlKind::Slider(Slider::linear(50.0, 100.0)), 160.0, ""),
+            (ControlKind::Slider(Slider::linear(50.0, 100.0)), 160.0, "50%"),
         ] {
             scene.control(
                 kind,
@@ -715,6 +719,7 @@ mod tests {
         scene.activity = Some(Rect::from_xywh(280.0, 64.0, 32.0, 32.0));
         motion.frame(&scene, input(entered, true));
 
+        scene.controls[2].label = "100%".into();
         let midway = entered + HOVER_DURATION / 2;
         let (frame, playing) = motion.frame(&scene, input(midway, true));
         assert!(playing);

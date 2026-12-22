@@ -1087,15 +1087,17 @@ impl SliderControl {
         let palette = canvas.palette();
         let dark = palette.dark;
         let track_color = palette.neutral(if dark { 0.20 } else { 0.16 });
-        let thumb_border = palette.neutral(if dark { 0.24 } else { 0.20 });
-        let thumb_fill = Palette::rgba(palette.slider_thumb, 1.0);
+        let thumb_border = palette.neutral(if dark { 0.12 } else { 0.09 });
+        let thumb_fill = Palette::rgba(palette.slider_thumb, if dark { 0.58 } else { 0.74 });
+        let edge = palette.neutral(if dark { 0.09 } else { 0.08 });
         let ink_rgb = match self.channel {
             Some(0) => palette.danger,
             Some(1) => palette.success,
             Some(_) => palette.info,
             None => palette.accent,
         };
-        let muted_rgba = Palette::rgba(palette.muted, 1.0);
+        let muted = palette.muted;
+        let ink = Palette::rgba(ink_rgb, 1.0);
         let cy = bounds.y + bounds.height * 0.5;
         let left = bounds.x + self.inset;
         let right = bounds.x + bounds.width - self.inset;
@@ -1105,33 +1107,52 @@ impl SliderControl {
             0.0
         };
         let cx = left + (right - left) * fraction;
-        let rail = Bounds::new(left, cy - 2.0, (right - left).max(0.0), 4.0);
-        canvas.fill_rgba(rail, 2.0, track_color);
-        if self.channel.is_some() {
-            canvas.fill_rgba(rail, 2.0, Palette::rgba(ink_rgb, if dark { 0.22 } else { 0.16 }));
-        }
-        let (fill_start, fill_width) = if self.centered {
-            let middle = (left + right) * 0.5;
-            canvas.fill_rgba(Bounds::new(middle - 0.5, cy - 5.0, 1.0, 10.0), 0.0, muted_rgba);
-            (cx.min(middle), (cx - middle).abs())
-        } else {
-            (left, (cx - left).max(0.0))
+        // Leave a half-DIP overlap at the rim to hide rounding at the join
+        // without showing a stripe through the translucent thumb.
+        let gap = thumb.outer - 0.5;
+        let before = cx - gap;
+        let after = cx + gap;
+        let rail = |start: f32, end: f32| {
+            (end > start).then(|| Bounds::new(start, cy - 2.0, end - start, 4.0))
         };
-        canvas.fill_rgba(
-            Bounds::new(fill_start, cy - 2.0, fill_width, 4.0),
-            2.0,
-            Palette::rgba(ink_rgb, 1.0),
-        );
-        let halo_alpha = (0.12 * hover.clamp(0.0, 1.0) + 0.10 * press.clamp(0.0, 1.0)).clamp(0.0, 0.24);
-        if state.enabled && halo_alpha > 0.01 {
-            canvas.fill_circle(cx, cy, thumb.outer + 3.5, Palette::rgba(ink_rgb, halo_alpha));
+        for segment in [rail(left, before), rail(after, right)].into_iter().flatten() {
+            canvas.fill_rgba(segment, 2.0, track_color);
+            if self.channel.is_some() {
+                canvas.fill_rgba(segment, 2.0, Palette::rgba(ink_rgb, if dark { 0.22 } else { 0.16 }));
+            }
         }
+        let origin = if self.centered { (left + right) * 0.5 } else { left };
+        if self.centered {
+            let visibility = ((cx - origin).abs() - gap).clamp(0.0, 1.0);
+            if visibility > 0.0 {
+                canvas.fill_rgba(
+                    Bounds::new(origin - 0.5, cy - 5.0, 1.0, 10.0),
+                    0.0,
+                    Palette::rgba(muted, visibility),
+                );
+            }
+        }
+        let active = if cx < origin { rail(after, origin) } else { rail(origin, before) };
+        if let Some(active) = active {
+            canvas.fill_rgba(active, 2.0, ink);
+        }
+
+        // Feather the edge and hover halo over the existing material without
+        // copying the background or blurring the solid value indicator.
+        let mut feather = |radius: f32, [r, g, b, a]: [f32; 4]| {
+            for (offset, weight) in [(1.0, 0.16), (0.0, 0.32), (-1.0, 0.52)] {
+                canvas.fill_circle(cx, cy, radius + offset, [r, g, b, a * weight]);
+            }
+        };
+        let halo = 0.12 * hover.clamp(0.0, 1.0) + 0.10 * press.clamp(0.0, 1.0);
+        if state.enabled && halo > 0.01 {
+            feather(thumb.outer + 3.0, Palette::rgba(ink_rgb, halo));
+        }
+        feather(thumb.outer + 1.25, edge);
         canvas.fill_circle(cx, cy, thumb.outer, thumb_fill);
         canvas.stroke_circle(cx, cy, thumb.outer, 1.0, thumb_border);
-        canvas.fill_circle(cx, cy, thumb.inner, Palette::rgba(ink_rgb, 1.0));
-        if state.focused {
-            canvas.stroke(bounds, style::RADIUS, style::FOCUS_STROKE, Tone::Accent);
-        }
+        canvas.fill_circle(cx, cy, thumb.inner, ink);
+        state.focus(canvas, bounds);
     }
 }
 
@@ -1686,6 +1707,7 @@ mod tests {
     struct RecordingCanvas {
         fills: Vec<(Bounds, Tone)>,
         colors: Vec<(Bounds, [f32; 4])>,
+        circles: Vec<(f32, f32, [f32; 4])>,
         glass: bool,
         dark: bool,
         borders: Vec<(f32, Tone)>,
@@ -1708,6 +1730,10 @@ mod tests {
         }
 
         fn translucent_fills(&self) -> bool { self.glass }
+
+        fn fill_circle(&mut self, cx: f32, _: f32, radius: f32, rgba: [f32; 4]) {
+            self.circles.push((cx, radius, rgba));
+        }
 
         fn fill_rgb(&mut self, bounds: Bounds, _: f32, [r, g, b]: [f32; 3]) -> Result<(), Self::Error> {
             self.colors.push((bounds, [r, g, b, 1.0]));
@@ -1955,6 +1981,62 @@ mod tests {
         assert!((bar.drag_to(bar.thumb.y + grab, grab) - 120.0).abs() < 0.01);
         assert_eq!(bar.drag_to(viewport.y, grab), 0.0);
         assert_eq!(bar.drag_to(viewport.y + viewport.height, grab), 480.0);
+    }
+
+    #[test]
+    fn slider_keeps_rails_and_center_tick_out_of_the_translucent_thumb() {
+        let bounds = Bounds::new(0.0, 0.0, 196.0, 32.0);
+        let state = State { enabled: true, active: false, focused: false };
+        for (centered, channel) in [(true, None), (false, Some(0))] {
+            for value in [0.0, 25.0, 45.5, 49.0, 50.0, 51.0, 54.5, 75.0, 100.0] {
+                let mut canvas = RecordingCanvas::default();
+                let thumb = motion::SliderThumb::default();
+                SliderControl { value, max: 100.0, centered, channel, inset: 8.0 }
+                    .paint(&mut canvas, bounds, state, thumb, 0.0, 0.0);
+                let cx = canvas.circles.last().unwrap().0;
+                assert_eq!(cx, 8.0 + 180.0 * (value / 100.0));
+                let clear = thumb.outer - 1.0;
+                assert!(canvas.colors.iter().all(|(b, _)| {
+                    b.width > 0.0 && (b.x + b.width <= cx - clear || b.x >= cx + clear)
+                }));
+                let tick = canvas.colors.iter().find(|(b, _)| b.height == 10.0);
+                if centered && (value - 50.0).abs() == 4.5 {
+                    let alpha = tick.unwrap().1[3];
+                    assert!(alpha > 0.0 && alpha < 1.0);
+                } else {
+                    assert_eq!(tick.is_some(), centered && (cx - 98.0).abs() > thumb.outer);
+                }
+                let active = canvas.colors.iter().find(|(b, c)| b.height == 4.0 && c[3] == 1.0);
+                let origin = if centered { 98.0 } else { 8.0 };
+                assert_eq!(active.is_some(), (cx - origin).abs() > thumb.outer);
+            }
+        }
+    }
+
+    #[test]
+    fn slider_feathers_the_rim_but_keeps_the_value_dot_opaque() {
+        let bounds = Bounds::new(0.0, 0.0, 196.0, 32.0);
+        let slider = SliderControl { value: 1.0, max: 4.0, centered: false, channel: None, inset: 8.0 };
+        for dark in [false, true] {
+            for (enabled, hover, press) in [(true, 0.0, 0.0), (true, 1.0, 1.0), (false, 1.0, 1.0)] {
+                let mut canvas = RecordingCanvas { dark, ..Default::default() };
+                let state = State { enabled, active: false, focused: true };
+                let thumb = if enabled && press > 0.0 {
+                    motion::SliderThumb { outer: 9.5, inner: 4.0 }
+                } else {
+                    motion::SliderThumb::default()
+                };
+                slider.paint(&mut canvas, bounds, state, thumb, hover, press);
+                let (_, radius, dot) = canvas.circles.pop().unwrap();
+                assert_eq!(radius, thumb.inner);
+                assert_eq!(dot, Palette::rgba(canvas.palette().accent, 1.0));
+                assert!(canvas.circles.iter().all(|(_, _, c)| c[3] > 0.0 && c[3] < 1.0));
+                assert!(canvas.circles.iter().filter(|(_, r, _)| *r > thumb.outer).count() >= 2);
+                let halo = canvas.circles.iter().any(|(_, _, c)| c[..3] == dot[..3]);
+                assert_eq!(halo, enabled && hover > 0.0);
+                assert_eq!(!canvas.strokes.is_empty(), enabled);
+            }
+        }
     }
 
     #[test]

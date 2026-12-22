@@ -683,10 +683,8 @@ pub(super) fn color_editor(s: &mut Scene, width: f32, material: Backdrop, back: 
                 name,
                 "",
                 Slider {
-                    value: f32::from(value),
-                    max: 255.0,
-                    centered: false,
                     channel: Some(channel as u8),
+                    ..Slider::linear(f32::from(value), 255.0)
                 },
                 &value.to_string(),
                 Action::Channel(channel as u8, value),
