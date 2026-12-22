@@ -591,7 +591,7 @@ fn text_readability(
             options.text_protection,
             Action::Change(protection),
         );
-        form.dropdown(
+        form.choices(
             crate::i18n::text("ui-text-shadow"),
             crate::i18n::text(if show_mica {
                 "ui-text-shadow-description"

@@ -982,27 +982,23 @@ impl ProgressBar {
     }
 }
 
-/// Fluent 2 recessed track and elevated gliding pill for segmented choices.
+/// Segmented choices share the card's material beneath the sliding selection.
 pub struct SegmentedTrack;
 
 impl SegmentedTrack {
     pub fn paint_track(canvas: &mut impl Canvas, bounds: Bounds) {
+        // Recess the track without replacing the material beneath it.
         let dark = canvas.palette().dark;
-        let fill = if dark {
-            [0.0, 0.0, 0.0, 0.28]
-        } else {
-            [0.0, 0.0, 0.0, 0.052]
-        };
-        let border = canvas.palette().neutral(if dark { 0.072 } else { 0.065 });
-        let radius = style::RADIUS + 2.0;
-        canvas.fill_rgba(bounds, radius, fill);
+        let radius = style::RADIUS + 3.0;
+        let shade = Palette::rgba(0x000000, if dark { 0.28 } else { 0.052 });
+        let border = canvas.palette().divider();
+        canvas.fill_rgba(bounds, radius, shade);
         canvas.stroke_rgba(bounds, radius, 1.0, border);
     }
 
     pub fn paint_divider(canvas: &mut impl Canvas, x: f32, center_y: f32) {
-        let dark = canvas.palette().dark;
-        let color = canvas.palette().neutral(if dark { 0.072 } else { 0.065 });
-        canvas.fill_rgba(Bounds::new(x, center_y - 7.0, 1.0, 14.0), 0.0, color);
+        let color = canvas.palette().neutral(0.12);
+        canvas.fill_rgba(Bounds::new(x, center_y - 6.0, 1.0, 12.0), 0.5, color);
     }
 
     pub fn paint_pill(canvas: &mut impl Canvas, bounds: Bounds, hover: f32, press: f32) {
@@ -1046,8 +1042,8 @@ impl SegmentedTrack {
         if paint_active_pill && selection > 0.0 {
             Self::paint_pill(canvas, bounds, hover, press);
         }
-        if state.focused {
-            canvas.stroke(bounds, style::RADIUS, style::FOCUS_STROKE, Tone::Accent);
+        if state.enabled && state.focused {
+            canvas.stroke(bounds.inset(-1.0, -1.0), style::RADIUS + 1.0, 1.0, Tone::Accent);
         }
         let alignment = if selected && state.enabled {
             Alignment::SelectedCenter
@@ -1691,6 +1687,7 @@ mod tests {
         fills: Vec<(Bounds, Tone)>,
         colors: Vec<(Bounds, [f32; 4])>,
         glass: bool,
+        dark: bool,
         borders: Vec<(f32, Tone)>,
         strokes: Vec<(Bounds, f32)>,
         washes: Vec<Bounds>,
@@ -1700,8 +1697,9 @@ mod tests {
 
     impl Canvas for RecordingCanvas {
         fn palette(&self) -> &Palette {
-            static PALETTE: Palette = Palette::for_theme(false);
-            &PALETTE
+            static LIGHT: Palette = Palette::for_theme(false);
+            static DARK: Palette = Palette::for_theme(true);
+            if self.dark { &DARK } else { &LIGHT }
         }
         type Error = std::convert::Infallible;
 
@@ -2016,6 +2014,35 @@ mod tests {
                     let center_y = thumb.y + thumb.height * 0.5;
                     assert!((center_y - (bounds.y + bounds.height * 0.5)).abs() < 0.001);
                 }
+            }
+        }
+    }
+
+    #[test]
+    fn segmented_track_shades_the_background_and_distinguishes_focus_from_selection() {
+        let track = Bounds::new(0.0, 0.0, 200.0, 32.0);
+        let item = Bounds::new(3.0, 3.0, 96.0, 26.0);
+        for dark in [false, true] {
+            for glass in [false, true] {
+                let mut canvas = RecordingCanvas { dark, glass, ..Default::default() };
+                SegmentedTrack::paint_track(&mut canvas, track);
+                assert!(canvas.fills.is_empty());
+                assert_eq!(canvas.colors, [(track, Palette::rgba(0, if dark { 0.28 } else { 0.052 }))]);
+                canvas.colors.clear();
+                SegmentedTrack::paint_pill(&mut canvas, item, 0.0, 0.0);
+                if glass {
+                    assert_eq!(canvas.fills, [(item, Tone::Surface)]);
+                } else {
+                    let neutral = if dark { 0x3e3e3e } else { 0xffffff };
+                    assert_eq!(canvas.colors, [(item, Palette::rgba(neutral, 1.0))]);
+                }
+                let before_focus = canvas.borders.len();
+                let state = State { enabled: true, active: false, focused: true };
+                SegmentedTrack::paint_item(&mut canvas, item, "Auto", state, true, 1.0, 0.0, 0.0, false);
+                assert_eq!(canvas.labels[0].1, Tone::Ink);
+                assert_eq!(canvas.borders[before_focus..], [(1.0, Tone::Accent)]);
+                assert_eq!(canvas.strokes.last(), Some(&(item.inset(-1.0, -1.0), 1.0)));
+                assert_eq!(canvas.fills.len() + canvas.colors.len(), 1, "the moving pill is painted only once");
             }
         }
     }

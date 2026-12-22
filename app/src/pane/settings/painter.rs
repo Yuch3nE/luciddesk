@@ -1460,6 +1460,10 @@ impl Painter {
                         if !show_item(r) { continue; }
                         let mut canvas = WidgetCanvas { ..widget_canvas };
                         widgets::SegmentedTrack::paint_track(&mut canvas, components::widget_bounds(*r));
+                        let selected_idx = track.members.clone()
+                            .find(|&idx| s.controls[idx].selected && s.controls[idx].enabled);
+                        let pill = motion.segment_pills.get(&track_index).copied()
+                            .or_else(|| selected_idx.map(|idx| s.controls[idx].bounds));
                         let is_highlighted = |idx: usize| {
                             s.controls[idx].selected
                                 || hover == Some(idx)
@@ -1468,26 +1472,22 @@ impl Painter {
                         for (a, b) in track.members.clone().zip(track.members.clone().skip(1)) {
                             if !is_highlighted(a) && !is_highlighted(b) {
                                 let x = (s.controls[a].bounds.right + s.controls[b].bounds.left) * 0.5 - 0.5;
+                                // A translucent selection can cross multiple dividers mid-slide.
+                                if pill.is_some_and(|p| x + 1.0 >= p.left && x <= p.right) { continue; }
                                 let cy = (r.top + r.bottom) * 0.5;
                                 widgets::SegmentedTrack::paint_divider(&mut canvas, x, cy);
                             }
                         }
-                        let selected_idx = track.members.clone()
-                            .find(|&idx| s.controls[idx].selected && s.controls[idx].enabled);
-                        if let Some(pill) = motion
-                            .segment_pills
-                            .get(&track_index)
-                            .copied()
-                            .or_else(|| selected_idx.map(|idx| s.controls[idx].bounds))
-                        {
-                            let (active_hover, active_press) = selected_idx
-                                .and_then(|idx| motion.controls.get(&idx))
-                                .map_or((0.0, 0.0), |m| (m.hover.unwrap_or(0.0), m.press));
+                        if let Some(pill) = pill {
+                            let active = selected_idx.and_then(|idx| motion.controls.get(&idx));
+                            let active_hover = active.and_then(|m| m.hover).unwrap_or_else(|| {
+                                f32::from(u8::from(hover.is_some() && hover == selected_idx))
+                            });
                             widgets::SegmentedTrack::paint_pill(
                                 &mut canvas,
                                 components::widget_bounds(pill),
                                 active_hover,
-                                active_press,
+                                active.map_or(0.0, |m| m.press),
                             );
                         }
                     }

@@ -1369,7 +1369,14 @@ fn settings_layout_and_rendering_at_multiple_scales() {
                                         Backdrop::Mica
                                     },
                                 ),
-                                luciddesk_core::PaneOptions::default(),
+                                luciddesk_core::PaneOptions {
+                                    text_shadow: if page == 0 && viewport_width == 800.0 {
+                                        luciddesk_core::TextShadow::On
+                                    } else {
+                                        luciddesk_core::TextShadow::Auto
+                                    },
+                                    ..Default::default()
+                                },
                             );
                             if page == 1 {
                                 layout::desktop_defaults(&mut body, viewport_width, layout_defaults::Mode::Free);
@@ -1859,6 +1866,36 @@ fn color_channel_titles_align_with_slider_centers() {
                 (label.top + label.bottom) / 2.0,
                 (control.top + control.bottom) / 2.0
             );
+        }
+    }
+}
+
+#[test]
+fn text_shadow_segments_select_the_saved_mode_on_global_and_panel_pages() {
+    use luciddesk_core::{PaneOptions, TextShadow};
+    let _sta = crate::pane::test_support::apartment();
+    let app = crate::pane::tests::test_state();
+    let panel = &app.workspace.panels()[0];
+    let modes = [TextShadow::Auto, TextShadow::On, TextShadow::Off];
+    for target in [None, Some(panel)] {
+        for mode in modes {
+            let options = PaneOptions { text_shadow: mode, ..Default::default() };
+            let mut s = Scene::empty(Backdrop::Mica, 220.0, 32.0);
+            layout::theme_materials(&mut s, 940.0, (PanelTheme::Dark, Backdrop::Acrylic.with_strength(10)),
+                options, true, target);
+            let buttons = s.controls.iter().filter_map(|c| match (&c.action, target) {
+                (Action::Change(Event::SetTextShadow(value)), None) => Some((c, *value)),
+                (Action::Change(Event::PanelOptions(id, value)), Some(p))
+                    if *id == p.id() && value.text_protection == options.text_protection =>
+                    Some((c, value.text_shadow)),
+                _ => None,
+            }).collect::<Vec<_>>();
+            assert_eq!(buttons.len(), modes.len());
+            for ((control, value), expected) in buttons.into_iter().zip(modes) {
+                assert!(matches!(control.kind, ControlKind::Segment));
+                assert_eq!(value, expected);
+                assert_eq!(control.selected, mode == expected);
+            }
         }
     }
 }
