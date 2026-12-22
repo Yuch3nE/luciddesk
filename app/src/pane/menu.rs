@@ -219,6 +219,17 @@ impl FlyoutMaterial {
         }
     }
 
+    fn dark_palette(self, dark: bool, native: bool) -> bool {
+        // A solid panel can be white in dark mode or black in light mode.
+        // Keep the material intact and adapt the ink, hover and shadow together.
+        match self {
+            Self::Panel(solid @ Backdrop::Solid { .. }, _) if native => {
+                super::theme::panel_contrast(solid, dark, luciddesk_core::PanelText::Auto, true).light_text
+            }
+            _ => dark,
+        }
+    }
+
     fn resolve(self, dark: bool) -> Backdrop {
         match self {
             Self::Panel(material, _) => material,
@@ -327,6 +338,45 @@ fn panel_menus_inherit_material_while_tray_and_picker_keep_their_defaults() {
         let translucent = Backdrop::Translucent { opacity: 0.4 };
         assert_eq!(FlyoutMaterial::Panel(translucent, TextShadow::Auto).resolve(dark), translucent);
         assert_eq!(FlyoutMaterial::Standard(translucent).resolve(dark), Backdrop::Translucent { opacity: 1.0 });
+    }
+}
+
+#[test]
+fn solid_panel_menu_ink_contrasts_with_the_actual_fill_without_a_scrim() {
+    let _sta = crate::pane::test_support::apartment();
+    let window = windows_window::Window::new("Solid menu contrast")
+        .size(240, 48).style(WS_POPUP).ex_style(WS_EX_NOREDIRECTIONBITMAP)
+        .create().unwrap();
+    let hwnd = windows::Win32::Foundation::HWND(window.hwnd().cast());
+    let mut surface = Surface::new_flyout(hwnd, 1.0).unwrap();
+    let renderer = Renderer::new().unwrap();
+    let rows = [entry(1, "Settings", "", "")];
+    for dark in [false, true] {
+        for color in [0x000000, 0xffffff] {
+            let solid = Backdrop::Solid { color, opacity: 1.0 };
+            let policy = FlyoutMaterial::Panel(solid, TextShadow::Auto);
+            assert_eq!(policy.resolve(dark), solid);
+            assert_eq!(policy.dark_palette(dark, false), dark);
+            assert_eq!(FlyoutMaterial::Standard(solid).dark_palette(dark, true), dark);
+            assert_eq!(FlyoutMaterial::Picker.dark_palette(dark, true), dark);
+            surface.theme(hwnd, dark);
+            surface.material(hwnd, solid).unwrap();
+            let target = surface.begin_frame(240, 48).unwrap();
+            renderer.paint_flyout(
+                &target, 240, 48, 1.0, &rows, &[0.0], surface.native,
+                policy.dark_palette(dark, surface.native), surface.has_composition_clip(),
+                &mut FlyoutShadow::new(policy.shadow_opacity()),
+            ).unwrap();
+            // Present rotates the swap chain. Inspect the frame we just drew.
+            let pixels = surface.readback().unwrap();
+            surface.end_frame().unwrap();
+            let interior = pixels.chunks_exact(240 * 4).skip(8).take(32);
+            let peak = interior.clone().flat_map(|row| row[12 * 4..120 * 4].chunks_exact(4))
+                .max_by_key(|p| p[3]).unwrap();
+            assert!(interior.clone().all(|row| row[150 * 4 + 3] == 0));
+            assert!(peak[3] > 200 && if color == 0 { peak[1] > 170 } else { peak[1] < 80 },
+                "unreadable solid menu, dark={dark}, background={color:#x}, peak={peak:?}");
+        }
     }
 }
 
@@ -900,7 +950,7 @@ fn show_level(
                             &rows,
                             &highlights,
                             value.native,
-                            dark,
+                            backdrop.dark_palette(dark, value.native),
                             clipped,
                             &mut shadow,
                         )?; }

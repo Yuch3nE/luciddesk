@@ -1287,6 +1287,9 @@ impl<'a> SettingsForm<'a> {
         );
     }
     pub fn button(&mut self, title: &str, description: &str, label: &str, action: Action) {
+        self.button_enabled(title, description, label, action, true);
+    }
+    pub fn button_enabled(&mut self, title: &str, description: &str, label: &str, action: Action, enabled: bool) {
         let r = self.card(
             title,
             description,
@@ -1295,6 +1298,7 @@ impl<'a> SettingsForm<'a> {
                 .min(self.width - 32.0),
         );
         self.scene.button(r, label, action, false);
+        self.scene.controls.last_mut().unwrap().enabled = enabled;
     }
     pub fn primary_button(&mut self, title: &str, description: &str, label: &str, action: Action) {
         self.button(title, description, label, action);

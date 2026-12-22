@@ -543,6 +543,33 @@ mod tests {
     use super::*;
 
     #[test]
+    fn presenting_external_edits_refreshes_and_closes_the_target_settings_window() {
+        use windows_sys::Win32::Graphics::Gdi::{GetUpdateRect, ValidateRect};
+        let _sta = crate::pane::test_support::apartment();
+        let mut app = crate::pane::tests::test_state();
+        let id = PanelId::new(1);
+        app.workspace.remove_panel(PanelId::new(2));
+        let state = Rc::new(RefCell::new(app));
+        create_view(&state, id).unwrap();
+        crate::pane::settings::show_panel(&state, id).unwrap();
+        let hwnd = state.borrow().panel_settings.as_ref().unwrap().1.hwnd();
+        let before = state.borrow().workspace.clone();
+        state.borrow_mut().workspace.panel_mut(id).unwrap().set_locked(true);
+        unsafe { ValidateRect(hwnd, std::ptr::null()); }
+        present(&state, &before).unwrap();
+        assert_ne!(unsafe { GetUpdateRect(hwnd, std::ptr::null_mut(), 0) }, 0);
+        let before = state.borrow().workspace.clone();
+        state.borrow_mut().workspace.remove_panel(id);
+        present(&state, &before).unwrap();
+        unsafe {
+            let mut message = MSG::default();
+            assert_ne!(PeekMessageW(&raw mut message, hwnd, WM_CLOSE, WM_CLOSE, PM_REMOVE), 0);
+            DispatchMessageW(&raw const message);
+        }
+        assert!(state.borrow().panel_settings.is_none());
+    }
+
+    #[test]
     fn page_budget_counts_escaped_utf8_and_stops_at_first_overflow() {
         let value = json!("界\n");
         let bytes = value.to_string().len() + 1;
@@ -1054,6 +1081,8 @@ fn present(state: &Rc<RefCell<PaneApp>>, before: &Workspace) -> Result<(), Strin
         }
     }
     refresh_views(&mut s);
+    // Control plans persist their own transaction instead of calling save_state.
+    s.refresh_panel_settings();
     s.wake.notify();
     drop(s);
     // SetWindowPos can dispatch callbacks. Resolve each HWND immediately before use.

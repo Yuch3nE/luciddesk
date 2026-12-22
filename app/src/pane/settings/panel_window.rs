@@ -664,13 +664,10 @@ fn general_tab(form: &mut SettingsForm<'_>, app: &PaneApp, panel: &Panel) {
     use crate::i18n::text;
     let target = panel.id();
     let grouped = app.workspace.tab_group(target).is_some();
-    if panel.locked() {
-        form.info(text("panel-name"), panel.title());
-    } else {
-        form.button(text("panel-name"), panel.title(),
-            text(if grouped { "ui-rename-tab" } else { "ui-rename-panel" }),
-            Action::Change(Event::RenameTitle));
-    }
+    // Keep the focus index of the lock switch stable when renaming is unavailable.
+    form.button_enabled(text("panel-name"), panel.title(),
+        text(if grouped { "ui-rename-tab" } else { "ui-rename-panel" }),
+        Action::Change(Event::RenameTitle), !panel.locked());
     form.section(text("panel-window-behavior"));
     form.group(|form| {
         let shared = if grouped { text("panel-window-shared") } else { "" };
@@ -1020,7 +1017,7 @@ mod tests {
         for panel in saved.panels() {
             assert!(panel.locked() && panel.auto_hide() && panel.always_on_top());
         }
-        assert!(!page(&app, two, 0).controls.iter().any(|c| matches!(c.action, Action::Change(Event::RenameTitle))));
+        assert!(page(&app, two, 0).controls.iter().any(|c| !c.enabled && matches!(c.action, Action::Change(Event::RenameTitle))));
         app.workspace.set_tab_groups(vec![]).unwrap();
         app.workspace.panel_mut(one).unwrap().set_search(true);
         let scene = page(&app, one, LAYOUT_TAB);
@@ -1028,6 +1025,29 @@ mod tests {
             | Action::Change(Event::PanelTabStyle(..)) | Action::GridSize(_))));
         assert!(page(&app, one, THEME_TAB).controls.iter().any(|c| matches!(c.action,
             Action::Change(Event::PanelOptions(..)))));
+    }
+
+    #[test]
+    fn toggling_lock_twice_with_enter_does_not_toggle_topmost() {
+        let _sta = crate::pane::test_support::apartment();
+        let state = Rc::new(RefCell::new(crate::pane::tests::test_state()));
+        let id = PanelId::new(1);
+        show(&state, id).unwrap();
+        let hwnd = state.borrow().panel_settings.as_ref().unwrap().1.hwnd();
+        let scene = page(&state.borrow(), id, 0);
+        let key = |vk: u16| unsafe { SendMessageW(hwnd, WM_KEYDOWN, vk as usize, 0); };
+        for control in scene.controls.iter().filter(|c| c.enabled) {
+            key(VK_DOWN);
+            if matches!(control.action, Action::Change(Event::SetLocked(_))) { break; }
+        }
+        for locked in [true, false] {
+            key(VK_RETURN);
+            let app = state.borrow();
+            let panel = app.workspace.panel(id).unwrap();
+            assert_eq!(panel.locked(), locked);
+            assert!(!panel.always_on_top());
+        }
+        unsafe { SendMessageW(hwnd, WM_CLOSE, 0, 0); }
     }
 
     fn select_layout(state: &Rc<RefCell<PaneApp>>, id: PanelId, hwnd: HWND, size: (f32, f32)) -> Scene {

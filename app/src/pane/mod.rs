@@ -181,6 +181,16 @@ enum Loaded {
 }
 
 impl PaneApp {
+    fn refresh_panel_settings(&self) {
+        if let Some((id, window)) = &self.panel_settings {
+            if self.workspace.panel(*id).is_some() {
+                window::common::invalidate(window.hwnd());
+            } else {
+                unsafe { PostMessageW(window.hwnd(), WM_CLOSE, 0, 0); }
+            }
+        }
+    }
+
     fn invalidate_panel_settings(&self, target: PanelId) {
         if let Some((id, window)) = &self.panel_settings && *id == target {
             window::common::invalidate(window.hwnd());
@@ -748,13 +758,7 @@ fn save_state(state: &mut PaneApp, record_layout: bool) -> Result<(), String> {
                 .map(|(topology, bounds)| (topology.as_str(), bounds.as_slice())),
         )
         .map_err(|e| crate::i18n::format("ui-could-not-save-group", &[("e", format!("{}", e))]))?;
-    if let Some((id, window)) = &state.panel_settings {
-        if state.workspace.panel(*id).is_some() {
-            window::common::invalidate(window.hwnd());
-        } else {
-            unsafe { PostMessageW(window.hwnd(), WM_CLOSE, 0, 0); }
-        }
-    }
+    state.refresh_panel_settings();
     Ok(())
 }
 
