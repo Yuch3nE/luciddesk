@@ -549,7 +549,7 @@ pub(super) fn scene(
     )
 }
 
-pub(super) fn text_readability(
+fn text_readability(
     form: &mut SettingsForm<'_>,
     options: luciddesk_core::PaneOptions,
     panel: Option<luciddesk_core::PanelId>,
@@ -592,23 +592,10 @@ pub(super) fn text_readability(
     });
 }
 
-fn scene_with_mica(
-    width: f32,
-    _height: f32,
-    page: usize,
-    search_enabled: bool,
-    appearance: (PanelTheme, Backdrop),
-    options: luciddesk_core::PaneOptions,
-    show_mica: bool,
-    plugin: Option<&str>,
-) -> Scene {
-    // A portable configuration may have been saved on Windows 11. Reflect the
-    // downlevel acrylic fallback without rewriting the persisted preference.
-    let material_strength = appearance.1.strength();
-    let appearance = (appearance.0, visible_material(appearance.1, show_mica));
-    let content_x = Tokens::content_x();
-    let mut s = Scene::empty(appearance.1, content_x, TITLE_HEIGHT);
-    let entries = navigation();
+pub(super) fn sidebar(
+    s: &mut Scene, content_x: f32, height: f32, entries: &[Navigation],
+    selected: impl Fn(&Action) -> bool,
+) -> f32 {
     let heading_height = 22.0;
     let section_gap = 10.0;
     let stride = NavigationItem::HEIGHT + 2.0;
@@ -616,7 +603,7 @@ fn scene_with_mica(
     let top = 8.0;
     let left = Tokens::NAV_LEFT;
     let mut y = top;
-    for entry in &entries {
+    for entry in entries {
         if let Some(section) = entry.section {
             if y > top {
                 y += section_gap;
@@ -625,102 +612,108 @@ fn scene_with_mica(
                 content_x - Tokens::MARGIN - Tokens::NAV_LEADING, heading_height), section, 8);
             y += heading_height;
         }
-        let selected = match &entry.action {
-            Action::PluginPage(id) => plugin == Some(id.as_str()),
-            Action::Page(id) => plugin.is_none() && (page == *id || (page == 7 && *id == 0) || (matches!(page, 9 | 10) && *id == 6)),
-            _ => false,
-        };
-        s.control(ControlKind::Navigation(entry.icon), Rect::from_xywh(left, y,
-            content_x - Tokens::NAV_RIGHT_GAP - left, NavigationItem::HEIGHT), &entry.label, entry.action.clone(), selected);
+        s.control(
+            ControlKind::Navigation(entry.icon),
+            Rect::from_xywh(left, y, content_x - Tokens::NAV_RIGHT_GAP - left, NavigationItem::HEIGHT),
+            &entry.label,
+            entry.action.clone(),
+            selected(&entry.action),
+        );
         y += stride;
     }
     s.navigation_text = start..s.text.len();
-    s.navigation_viewport = Some(Rect::from_xywh(left, top, content_x - Tokens::MARGIN - left, (_height - top - Tokens::GAP).max(0.0)));
-    s.page_title(
+    s.navigation_viewport = Some(Rect::from_xywh(
+        left, top, content_x - Tokens::MARGIN - left, (height - top - Tokens::GAP).max(0.0),
+    ));
+    y
+}
+
+pub(super) fn color_editor(s: &mut Scene, width: f32, material: Backdrop, back: Action) {
+    let Backdrop::Solid { color, opacity } = material else {
+        return;
+    };
+    let mut form = SettingsForm::new(
+        s,
         width,
-        plugin.and_then(|id| entries.iter().find(|entry| matches!(&entry.action, Action::PluginPage(target) if target == id)).map(|entry| entry.label.clone())).unwrap_or_else(|| pages().iter().find(|(id, _, _)| *id == page).map_or(
-            match page { 9 => crate::i18n::text("ui-manage-backups"), 10 => crate::i18n::text("ui-advanced-options"), _ => crate::i18n::text("ui-colors") },
-            |(_, name, _)| *name).to_owned()),
+        crate::i18n::text("ui-choose-a-preset-or-adjust-rgb-changes-apply-immediately"),
     );
-    if plugin.is_some() { return s; }
-    if page == 7 {
-        let Backdrop::Solid { color, opacity } = appearance.1 else {
-            return s;
-        };
-        let mut form = SettingsForm::new(
-            &mut s,
-            width,
-            crate::i18n::text("ui-choose-a-preset-or-adjust-rgb-changes-apply-immediately"),
-        );
-        form.back(Action::Page(0));
-        form.preview(
-            &crate::i18n::format(
-                "ui-panel-preview",
-                &[("arg0", format!("{}", (opacity * 100.0).round() as u8))],
-            ),
-            color,
-            opacity,
-        );
-        form.colors(color);
-        form.section(crate::i18n::text("ui-custom-color"));
-        form.group(|form| {
-            for (channel, name) in [
-                crate::i18n::text("ui-red-r"),
-                crate::i18n::text("ui-green-g"),
-                crate::i18n::text("ui-blue-b"),
-            ]
-            .into_iter()
-            .enumerate()
-            {
-                let value = ((color >> ((2 - channel) * 8)) & 255) as u8;
-                form.slider(
-                    name,
-                    "",
-                    Slider {
-                        value: f32::from(value),
-                        max: 255.0,
-                        centered: false,
-                        channel: Some(channel as u8),
-                    },
-                    &value.to_string(),
-                    Action::Channel(channel as u8, value),
-                );
-            }
-            form.button(
-                crate::i18n::text("ui-hex-color"),
-                crate::i18n::text("ui-enter-a-six-digit-hex-color-and-press-enter"),
-                &format!("#{color:06X}"),
-                Action::StyleInput(false),
-            );
-            form.button(
-                crate::i18n::text("ui-reset-solid-color"),
-                crate::i18n::text("ui-restore-the-default-color-and-opacity"),
-                crate::i18n::text("ui-reset"),
-                Action::SolidReset,
-            );
-        });
-        return s;
-    }
-    if page == 0 {
-        let mut form = SettingsForm::new(
-            &mut s,
-            width,
-            crate::i18n::text(
-                "ui-adjust-the-theme-material-and-transparency-changes-apply-immediately",
-            ),
-        );
-        if show_mica {
-            form.choices(
-                crate::i18n::text("ui-rendering-mode"),
-                crate::i18n::text("ui-rendering-mode-description"),
-                vec![
-                    (crate::i18n::text("ui-custom-rendering"), Action::Change(Event::SetSystemRendering(false)), !interface_flags::PANEL_SHADOW.get()),
-                    (crate::i18n::text("ui-system-rendering"), Action::Change(Event::SetSystemRendering(true)), interface_flags::PANEL_SHADOW.get()),
-                ],
+    form.back(back);
+    form.preview(
+        &crate::i18n::format(
+            "ui-panel-preview",
+            &[("arg0", format!("{}", (opacity * 100.0).round() as u8))],
+        ),
+        color,
+        opacity,
+    );
+    form.colors(color);
+    form.section(crate::i18n::text("ui-custom-color"));
+    form.group(|form| {
+        for (channel, name) in [
+            crate::i18n::text("ui-red-r"),
+            crate::i18n::text("ui-green-g"),
+            crate::i18n::text("ui-blue-b"),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let value = ((color >> ((2 - channel) * 8)) & 255) as u8;
+            form.slider(
+                name,
+                "",
+                Slider {
+                    value: f32::from(value),
+                    max: 255.0,
+                    centered: false,
+                    channel: Some(channel as u8),
+                },
+                &value.to_string(),
+                Action::Channel(channel as u8, value),
             );
         }
-        form.section(crate::i18n::text("ui-appearance"));
-        form.group(|form| {
+        form.button(
+            crate::i18n::text("ui-hex-color"),
+            crate::i18n::text("ui-enter-a-six-digit-hex-color-and-press-enter"),
+            &format!("#{color:06X}"),
+            Action::StyleInput(false),
+        );
+        form.button(
+            crate::i18n::text("ui-reset-solid-color"),
+            crate::i18n::text("ui-restore-the-default-color-and-opacity"),
+            crate::i18n::text("ui-reset"),
+            Action::SolidReset,
+        );
+    });
+}
+
+pub(super) fn theme_materials(
+    s: &mut Scene, width: f32, appearance: (PanelTheme, Backdrop),
+    options: luciddesk_core::PaneOptions, show_mica: bool, panel: Option<&Panel>,
+) {
+    // A portable configuration may have been saved on Windows 11. Reflect the
+    // downlevel acrylic fallback without rewriting the persisted preference.
+    let material_strength = appearance.1.strength();
+    let appearance = (appearance.0, visible_material(appearance.1, show_mica));
+    let mut form = SettingsForm::new(
+        s,
+        width,
+        crate::i18n::text(
+            "ui-adjust-the-theme-material-and-transparency-changes-apply-immediately",
+        ),
+    );
+    // Rendering mode controls the window manager for every panel.
+    if show_mica && panel.is_none() {
+        form.choices(
+            crate::i18n::text("ui-rendering-mode"),
+            crate::i18n::text("ui-rendering-mode-description"),
+            vec![
+                (crate::i18n::text("ui-custom-rendering"), Action::Change(Event::SetSystemRendering(false)), !interface_flags::PANEL_SHADOW.get()),
+                (crate::i18n::text("ui-system-rendering"), Action::Change(Event::SetSystemRendering(true)), interface_flags::PANEL_SHADOW.get()),
+            ],
+        );
+    }
+    form.section(crate::i18n::text("ui-appearance"));
+    form.group(|form| {
         form.choices(
             crate::i18n::text("ui-app-theme"),
             "",
@@ -733,7 +726,10 @@ fn scene_with_mica(
             .map(|(name, value)| {
                 (
                     name,
-                    Action::Change(Event::Theme(value)),
+                    Action::Change(match panel {
+                        Some(panel) => Event::PanelTheme(panel.id(), value),
+                        None => Event::Theme(value),
+                    }),
                     appearance.0 == value,
                 )
             })
@@ -758,17 +754,30 @@ fn scene_with_mica(
                 show_mica || !matches!(material, Backdrop::Mica | Backdrop::MicaAlt)
             })
             .map(|(name, value)| {
+                let selected = appearance.1.kind() == value.kind();
                 (
                     name,
-                    Action::Change(Event::Material(value)),
-                    appearance.1.kind() == value.kind(),
+                    Action::Change(match panel {
+                        // Re-selecting the current material must not reset a tuned strength.
+                        Some(panel) => Event::PanelMaterial(panel.id(), if selected { panel.backdrop() } else { value }),
+                        None => Event::Material(value),
+                    }),
+                    selected,
                 )
             })
             .collect(),
         );
-        });
-        form.section(crate::i18n::text("ui-effects-preview"));
-        form.group(|form| {
+        if let Some(panel) = panel {
+            form.toggle(
+                crate::i18n::text("ui-panel-background"),
+                crate::i18n::text("ui-panel-background-description"),
+                panel.show_background(),
+                Action::Change(Event::PanelShowBackground(panel.id(), !panel.show_background())),
+            );
+        }
+    });
+    form.section(crate::i18n::text("ui-effects-preview"));
+    form.group(|form| {
         let name = match appearance.1.base() {
             Backdrop::Mica => crate::i18n::text("ui-mica-soft-tones"),
             Backdrop::MicaAlt => crate::i18n::text("ui-mica-alt-vivid-depth"),
@@ -805,8 +814,41 @@ fn scene_with_mica(
             );
             form.footer_link(crate::i18n::text("ui-reset-material"), Action::StrengthReset);
         }
-        });
-        text_readability(&mut form, options, None, show_mica);
+    });
+    text_readability(&mut form, options, panel.map(Panel::id), show_mica);
+}
+
+fn scene_with_mica(
+    width: f32,
+    height: f32,
+    page: usize,
+    search_enabled: bool,
+    appearance: (PanelTheme, Backdrop),
+    options: luciddesk_core::PaneOptions,
+    show_mica: bool,
+    plugin: Option<&str>,
+) -> Scene {
+    let content_x = Tokens::content_x();
+    let mut s = Scene::empty(visible_material(appearance.1, show_mica), content_x, TITLE_HEIGHT);
+    let entries = navigation();
+    sidebar(&mut s, content_x, height, &entries, |action| match action {
+        Action::PluginPage(id) => plugin == Some(id.as_str()),
+        Action::Page(id) => plugin.is_none() && (page == *id || (page == 7 && *id == 0) || (matches!(page, 9 | 10) && *id == 6)),
+        _ => false,
+    });
+    s.page_title(
+        width,
+        plugin.and_then(|id| entries.iter().find(|entry| matches!(&entry.action, Action::PluginPage(target) if target == id)).map(|entry| entry.label.clone())).unwrap_or_else(|| pages().iter().find(|(id, _, _)| *id == page).map_or(
+            match page { 9 => crate::i18n::text("ui-manage-backups"), 10 => crate::i18n::text("ui-advanced-options"), _ => crate::i18n::text("ui-colors") },
+            |(_, name, _)| *name).to_owned()),
+    );
+    if plugin.is_some() { return s; }
+    if page == 7 {
+        color_editor(&mut s, width, appearance.1, Action::Page(0));
+        return s;
+    }
+    if page == 0 {
+        theme_materials(&mut s, width, appearance, options, show_mica, None);
     } else if page == 1 {
         let system_rendering = show_mica && interface_flags::PANEL_SHADOW.get();
         let mut form = SettingsForm::new(

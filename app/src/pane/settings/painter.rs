@@ -1074,9 +1074,10 @@ impl Painter {
                     }
                     let swatch = match c.action {
                         Action::ColorPreset(value) => Some(value),
-                        Action::SolidColor if c.label.is_empty() => match s.material {
-                            Backdrop::Solid { color, .. } => Some(color), _ => None,
-                        },
+                        // A panel's preview can differ from the settings window's material.
+                        Action::SolidColor if c.label.is_empty() => s.previews.iter().find_map(|(_, material)| {
+                            if let Backdrop::Solid { color, .. } = material { Some(*color) } else { None }
+                        }),
                         _ => None,
                     };
                     if let Some(value) = swatch {

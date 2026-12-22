@@ -43,6 +43,24 @@ pub(super) fn solid_style(store: &luciddesk_storage::WorkspaceStore, dark: bool)
     Backdrop::solid_default(dark)
 }
 
+pub(super) fn edit_style_char(text: &mut String, key: usize) {
+    if key == 8 {
+        text.pop();
+    } else if let Some(c) = char::from_u32(key as u32)
+        && (c.is_ascii_hexdigit() || c == '#' || c == '%') && text.len() < 8
+    {
+        text.push(c);
+    }
+}
+
+pub(super) fn show_style_input(scene: &mut Scene, percentage: bool, text: &str) {
+    for control in &mut scene.controls {
+        if matches!(control.action, Action::StyleInput(p) if p == percentage) {
+            control.label = format!("{text}|");
+        }
+    }
+}
+
 pub(super) fn edited_solid(backdrop: Backdrop, percentage: bool, text: &str) -> Option<Backdrop> {
     let Backdrop::Solid {
         mut color,

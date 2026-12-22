@@ -419,10 +419,7 @@ pub(super) fn show_at(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: u
             }
             if let Some((percentage, text)) = &mut style_input {
                 if msg == WM_CHAR {
-                    if wp == 8 { text.pop(); }
-                    else if let Some(c) = char::from_u32(wp as u32) {
-                        if (c.is_ascii_hexdigit() || c == '#' || c == '%') && text.len() < 8 { text.push(c); }
-                    }
+                    edit_style_char(text, wp);
                     scene_key = None;
                     common::invalidate(hwnd);
                     return Some(0);
@@ -741,9 +738,7 @@ pub(super) fn show_at(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: u
                 }
             }
             if let Some((percentage, text)) = &style_input {
-                for control in &mut cached_scene.as_mut().unwrap().controls {
-                    if matches!(control.action, Action::StyleInput(p) if p == *percentage) { control.label = format!("{text}|"); }
-                }
+                show_style_input(cached_scene.as_mut().unwrap(), *percentage, text);
             }
             for control in &mut cached_scene.as_mut().unwrap().controls {
                 if matches!(control.action, Action::FontSearch) {

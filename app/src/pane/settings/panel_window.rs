@@ -21,6 +21,8 @@ const TABS: [(&str, &str); 3] = [
     ("ui-view", "\u{e8fd}"),
     ("ui-theme-materials", "\u{e790}"),
 ];
+const THEME_TAB: usize = 2;
+const COLORS: usize = TABS.len();
 
 fn window_title(panel: &Panel) -> String {
     format!("{} - {}", crate::i18n::text("ui-panel-settings"), panel.title())
@@ -60,6 +62,7 @@ pub(in crate::pane) fn show(state: &Rc<RefCell<PaneApp>>, target: PanelId) -> Re
     let mut press: Option<PanelPress> = None;
     let reset_pending = Rc::new(std::cell::Cell::new(false));
     let mut tab = 0usize;
+    let mut style_input: Option<(bool, String)> = None;
     let mut scroll = ScrollState::default();
     let mut scroll_max = 0.0f32;
     let mut scroll_drag = ScrollDrag::default();
@@ -77,6 +80,7 @@ pub(in crate::pane) fn show(state: &Rc<RefCell<PaneApp>>, target: PanelId) -> Re
         std::ptr::null_mut(),
         move |hwnd, msg, wp, lp| {
             let interrupted = GestureEnd::from_message(msg, wp) == Some(GestureEnd::Interrupted)
+                || (msg == WM_KEYDOWN && wp == VK_ESCAPE as usize && tab == COLORS)
                 || matches!(msg, WM_SIZE | WM_DPICHANGED | crate::i18n::CHANGED);
             if interrupted && msg != WM_CLOSE {
                 scroll_drag.cancel(hwnd);
@@ -100,6 +104,44 @@ pub(in crate::pane) fn show(state: &Rc<RefCell<PaneApp>>, target: PanelId) -> Re
             }
             if let Some(result) = WindowHost::frame_message(msg) {
                 return Some(result);
+            }
+            if let Some((percentage, text)) = &mut style_input {
+                match msg {
+                    WM_CHAR => {
+                        edit_style_char(text, wp);
+                        common::invalidate(hwnd);
+                        return Some(0);
+                    }
+                    WM_KEYDOWN => {
+                        match wp as u16 {
+                            VK_ESCAPE => style_input = None,
+                            VK_RETURN => {
+                                let state = weak.upgrade()?;
+                                let material = state.borrow().workspace.panel(target)?.backdrop();
+                                if let Some(value) = edited_solid(material, *percentage, text) {
+                                    dispatch(&state, target, Event::PanelMaterial(target, value));
+                                    style_input = None;
+                                } else {
+                                    window::defer_error(0, "pane.panel-settings",
+                                        crate::i18n::text("ui-enter-a-six-digit-hex-color-or-a-percentage-from-0-to-100").into());
+                                }
+                            }
+                            _ => return Some(0),
+                        }
+                        common::invalidate(hwnd);
+                        return Some(0);
+                    }
+                    WM_LBUTTONDOWN => style_input = None,
+                    _ => {}
+                }
+            }
+            if msg == WM_KEYDOWN && wp == VK_ESCAPE as usize && tab == COLORS {
+                tab = THEME_TAB;
+                scroll.jump(0.0);
+                hover = None;
+                focus = None;
+                common::invalidate(hwnd);
+                return Some(0);
             }
             if msg == WM_CLOSE || (msg == WM_KEYDOWN && wp == VK_ESCAPE as usize) {
                 if let Some(state) = weak.upgrade() {
@@ -140,6 +182,16 @@ pub(in crate::pane) fn show(state: &Rc<RefCell<PaneApp>>, target: PanelId) -> Re
             }
             let state = weak.upgrade()?;
             let scale = common::scale(hwnd);
+            if tab == COLORS && matches!(msg, WM_PAINT | WM_KEYDOWN | WM_LBUTTONDOWN)
+                && !state.try_borrow().ok()?.workspace.panel(target)
+                .is_some_and(|panel| matches!(panel.backdrop(), Backdrop::Solid { .. }))
+            {
+                tab = THEME_TAB;
+                style_input = None;
+                scroll.jump(0.0);
+                hover = None;
+                focus = None;
+            }
             let bounds = common::client(hwnd);
             let (w, h) = (bounds.right as f32 / scale, bounds.bottom as f32 / scale);
             let maximized = unsafe { IsZoomed(hwnd) } != 0;
@@ -159,7 +211,10 @@ pub(in crate::pane) fn show(state: &Rc<RefCell<PaneApp>>, target: PanelId) -> Re
                             scene_dark(&app, target),
                         )
                     };
-                    if let Some(scene) = scene {
+                    if let Some(mut scene) = scene {
+                        if let Some((percentage, text)) = &style_input {
+                            show_style_input(&mut scene, *percentage, text);
+                        }
                         // Renames and language changes also affect the taskbar and Alt+Tab.
                         if let Some((_, title, _)) = scene.text.iter().find(|(_, _, style)| *style == Tokens::CAPTION_TEXT)
                             && title != &native_title
@@ -304,12 +359,20 @@ pub(in crate::pane) fn show(state: &Rc<RefCell<PaneApp>>, target: PanelId) -> Re
                 _ => return None,
             }
             if let Some(action) = activate {
+                let action = if matches!(action, Action::SolidColor) { Action::Page(COLORS) } else { action };
                 match action {
                     Action::Window(command) => window_command(hwnd, command),
-                    Action::Page(page) if page < TABS.len() => {
+                    Action::Page(page) if page <= COLORS => {
                         if tab != page { toggle_motion.clear(); }
+                        if tab == COLORS || page == COLORS { focus = None; }
                         tab = page;
                         scroll.jump(0.0);
+                        hover = None;
+                    }
+                    Action::StyleInput(percentage) => style_input = Some((percentage, String::new())),
+                    Action::ColorPreset(_) | Action::SolidReset | Action::StrengthReset => {
+                        let event = material_action(&state.borrow(), target, &action);
+                        if let Some(event) = event { dispatch(&state, target, event); }
                         hover = None;
                     }
                     Action::Change(Event::PanelResetSettings(id)) => {
@@ -428,12 +491,32 @@ fn show_preview(app: &PaneApp, target: PanelId, event: Option<&Event>) {
     }
 }
 
+fn material_action(app: &PaneApp, target: PanelId, action: &Action) -> Option<Event> {
+    let panel = app.workspace.panel(target)?;
+    let material = panel.backdrop();
+    let value = match *action {
+        Action::StrengthReset => material.base(),
+        Action::SolidReset => Backdrop::solid_default(theme::is_dark(panel.theme())),
+        Action::ColorPreset(color) => {
+            let Backdrop::Solid { opacity, .. } = material else { return None; };
+            Backdrop::Solid { color, opacity }
+        }
+        Action::Channel(channel, value) => {
+            let Backdrop::Solid { color, opacity } = material else { return None; };
+            Backdrop::Solid { color: color_channel(color, channel, value), opacity }
+        }
+        _ => return None,
+    };
+    Some(Event::PanelMaterial(target, value))
+}
+
 fn preview_slider(app: &PaneApp, target: PanelId, action: &Action, fraction: f32) -> Option<Event> {
     let value = match action {
         Action::Radius(_) => Action::Radius((fraction * PaneOptions::MAX_CORNER_RADIUS).round()),
         Action::GridSize(_) => Action::GridSize(grid_slider_value(fraction)),
         Action::Strength(_) => Action::Strength((fraction * 100.0).round() as u8),
         Action::Opacity(_) => Action::Opacity((fraction * 100.0).round() as u8),
+        Action::Channel(channel, _) => Action::Channel(*channel, (fraction * 255.0).round() as u8),
         _ => return None,
     };
     let event = slider_event(app, target, &value)?;
@@ -452,6 +535,7 @@ fn slider_event(app: &PaneApp, target: PanelId, value: &Action) -> Option<Event>
             backdrop.strength()?;
             Event::PanelMaterial(target, backdrop.with_strength(strength))
         }
+        Action::Channel(..) => return material_action(app, target, value),
         Action::Opacity(value) => {
             let Backdrop::Solid { color, .. } = panel.backdrop() else { return None; };
             Event::PanelMaterial(target, Backdrop::Solid { color, opacity: f32::from(value) / 100.0 })
@@ -486,25 +570,25 @@ fn build_scene(
         .appearance()
         .map(|a| appearance::settings_backdrop(a.1, dark))
         .unwrap_or(Backdrop::Mica);
-    let pages = TABS.map(|(key, icon)| (crate::i18n::text(key), icon));
+    let selected = if tab == COLORS { THEME_TAB } else { tab };
+    let entries: Vec<_> = TABS.iter().enumerate().map(|(index, &(key, icon))| layout::Navigation {
+        action: Action::Page(index),
+        label: crate::i18n::text(key).into(),
+        icon,
+        section: match index {
+            0 => Some(crate::i18n::text("settings-nav-basics")),
+            THEME_TAB => Some(crate::i18n::text("ui-appearance")),
+            _ => None,
+        },
+    }).collect();
     let reset = crate::i18n::text("ui-reset-panel-settings");
     let content_x = Tokens::navigation_width(
-        pages.iter().map(|&(label, _)| (label, None)).chain(std::iter::once((reset, None))),
+        entries.iter().map(|e| (e.label.as_str(), e.section)).chain(std::iter::once((reset, None))),
     );
     let mut s = Scene::empty(material, content_x, TITLE_HEIGHT);
     let nav_width = content_x - Tokens::NAV_RIGHT_GAP - Tokens::NAV_LEFT;
-    let nav_top = Tokens::GAP;
-    let mut nav_y = nav_top;
-    for (index, &(label, icon)) in pages.iter().enumerate() {
-        s.control(
-            ControlKind::Navigation(icon),
-            Rect::from_xywh(Tokens::NAV_LEFT, nav_y, nav_width, NavigationItem::HEIGHT),
-            label,
-            Action::Page(index),
-            index == tab,
-        );
-        nav_y += NavigationItem::HEIGHT + 2.0;
-    }
+    let nav_y = layout::sidebar(&mut s, content_x, height - TITLE_HEIGHT, &entries,
+        |action| matches!(action, Action::Page(index) if *index == selected));
     // Reserve the last row of the sidebar independently of the page's scroll offset.
     let reset_y = (height - TITLE_HEIGHT - NavigationItem::HEIGHT - 2.0 * Tokens::GAP)
         .max(nav_y + 2.0 * Tokens::GAP);
@@ -519,12 +603,11 @@ fn build_scene(
         Action::Change(Event::PanelResetSettings(target)),
         false,
     );
-    s.navigation_viewport = Some(Rect::from_xywh(
-        Tokens::NAV_LEFT, nav_top, content_x - Tokens::MARGIN - Tokens::NAV_LEFT,
-        (height - TITLE_HEIGHT - nav_top - Tokens::GAP).max(0.0),
-    ));
-    s.page_title(width, pages[tab].0);
-    let mut form = SettingsForm::new(&mut s, width, "");
+    s.page_title(width, if tab == COLORS {
+        crate::i18n::text("ui-colors")
+    } else {
+        &entries[tab].label
+    });
     let options = match preview {
         Some(Event::PanelOptions(_, options)) => *options,
         _ => app.workspace.panel_options(target),
@@ -534,12 +617,15 @@ fn build_scene(
         _ => panel.backdrop(),
     };
     match tab {
-        1 => view_tab(&mut form, app, panel, target),
-        2 => {
-            appearance_tab(&mut form, panel, target, dark, backdrop);
-            layout::text_readability(&mut form, options, Some(target), supports_mica());
+        COLORS => layout::color_editor(&mut s, width, backdrop, Action::Page(THEME_TAB)),
+        THEME_TAB => layout::theme_materials(
+            &mut s, width, (panel.theme(), backdrop), options, supports_mica(), Some(panel),
+        ),
+        _ => {
+            let mut form = SettingsForm::new(&mut s, width, "");
+            if tab == 1 { view_tab(&mut form, app, panel, target); }
+            else { layout_tab(&mut form, panel, target, options); }
         }
-        _ => layout_tab(&mut form, panel, target, options),
     }
     let mut s = with_named_titlebar(s, width, maximized, &window_title(panel), Tokens::NAV_LEADING);
     s.scroll_to(width, height, scroll);
@@ -769,90 +855,6 @@ fn view_tab(form: &mut SettingsForm<'_>, app: &PaneApp, panel: &Panel, target: P
             })
             .collect();
         form.choices(crate::i18n::text("ui-sort-by"), "", choices);
-    });
-}
-
-fn appearance_tab(form: &mut SettingsForm<'_>, panel: &Panel, target: PanelId, dark: bool, backdrop: Backdrop) {
-    form.group(|form| {
-        form.choices(
-            crate::i18n::text("ui-app-theme"),
-            "",
-            [
-                (crate::i18n::text("ui-system-default"), PanelTheme::System),
-                (crate::i18n::text("ui-light"), PanelTheme::Light),
-                (crate::i18n::text("ui-dark"), PanelTheme::Dark),
-            ]
-            .into_iter()
-            .map(|(label, theme)| {
-                (
-                    label,
-                    Action::Change(Event::PanelTheme(target, theme)),
-                    panel.theme() == theme,
-                )
-            })
-            .collect(),
-        );
-        let base = backdrop.base();
-        let solid = match backdrop {
-            Backdrop::Solid { .. } => backdrop,
-            _ => Backdrop::solid_default(dark),
-        };
-        form.choices(
-            crate::i18n::text("ui-window-material"),
-            "",
-            vec![
-                (
-                    "Mica",
-                    Action::Change(Event::PanelMaterial(target, Backdrop::Mica)),
-                    base == Backdrop::Mica,
-                ),
-                (
-                    "Mica Alt",
-                    Action::Change(Event::PanelMaterial(target, Backdrop::MicaAlt)),
-                    base == Backdrop::MicaAlt,
-                ),
-                (
-                    crate::i18n::text("ui-acrylic"),
-                    Action::Change(Event::PanelMaterial(target, Backdrop::Acrylic)),
-                    base == Backdrop::Acrylic,
-                ),
-                (
-                    crate::i18n::text("ui-solid-color"),
-                    Action::Change(Event::PanelMaterial(target, solid)),
-                    matches!(base, Backdrop::Solid { .. }),
-                ),
-            ],
-        );
-        if let Some(value) = backdrop.strength() {
-            let label = if value == 50 {
-                crate::i18n::text("ui-default").to_string()
-            } else {
-                format!("{:+}", i16::from(value) - 50)
-            };
-            form.slider(
-                crate::i18n::text("ui-effect-strength"),
-                crate::i18n::text("ui-from-transparent-to-dense-the-center-is-the-default"),
-                Slider::centered(f32::from(value), 100.0),
-                &label,
-                Action::Strength(value),
-            );
-        }
-        if let Backdrop::Solid { opacity, .. } = backdrop {
-            let value = (opacity * 100.0).round() as u8;
-            form.slider(
-                crate::i18n::text("ui-panel-opacity"),
-                crate::i18n::text("ui-lower-values-make-the-background-more-transparent"),
-                Slider::linear(f32::from(value), 100.0),
-                &format!("{value}%"),
-                Action::Opacity(value),
-            );
-        }
-        form.toggle(
-            crate::i18n::text("ui-panel-background"),
-            crate::i18n::text("ui-panel-background-description"),
-            panel.show_background(),
-            Action::Change(Event::PanelShowBackground(target, !panel.show_background())),
-        );
     });
 }
 
@@ -1192,6 +1194,93 @@ mod tests {
     }
 
     #[test]
+    fn theme_page_shares_material_choices_and_preview_but_keeps_panel_actions() {
+        let _sta = crate::pane::test_support::apartment();
+        let mut app = crate::pane::tests::test_state();
+        let id = app.workspace.panels()[0].id();
+        for material in [Backdrop::Acrylic.with_strength(18), Backdrop::Mica,
+            Backdrop::MicaAlt, Backdrop::Solid { color: 0x214365, opacity: 0.37 }] {
+            app.workspace.panel_mut(id).unwrap().set_backdrop(material);
+            let panel = app.workspace.panel(id).unwrap();
+            let global = layout::scene(900.0, 600.0, 0, false, (panel.theme(), material), app.workspace.panel_options(id));
+            let local = build_scene(&app, id, (900.0, 600.0), false, THEME_TAB, &mut 0.0, None).unwrap();
+            let choices = |scene: &Scene| scene.controls.iter().filter_map(|c| match c.action {
+                Action::Change(Event::Material(value) | Event::PanelMaterial(_, value)) =>
+                    Some((c.label.clone(), visible_material(value, supports_mica()).base(), c.selected)),
+                _ => None,
+            }).collect::<Vec<_>>();
+            assert!(!choices(&global).is_empty());
+            assert_eq!(choices(&local), choices(&global));
+            assert_eq!(local.previews[0].1, global.previews[0].1);
+            assert!(local.controls.iter().any(|c| matches!(c.action,
+                Action::Change(Event::PanelShowBackground(target, _)) if target == id)));
+            assert!(!local.controls.iter().any(|c| matches!(c.action,
+                Action::Change(Event::Material(_) | Event::Theme(_) | Event::SetSystemRendering(_)))));
+            if material.strength().is_some() {
+                assert!(local.controls.iter().any(|c| c.selected && matches!(c.action,
+                    Action::Change(Event::PanelMaterial(target, value)) if target == id && value == material)));
+                assert!(local.controls.iter().any(|c| matches!(c.action, Action::StrengthReset)));
+                assert!(matches!(material_action(&app, id, &Action::StrengthReset),
+                    Some(Event::PanelMaterial(target, value)) if target == id && value == material.base()));
+            }
+        }
+    }
+
+    #[test]
+    fn panel_color_editor_edits_only_its_panel_and_returns_to_theme() {
+        let _sta = crate::pane::test_support::apartment();
+        let mut app = crate::pane::tests::test_state();
+        let id = PanelId::new(1);
+        let other = PanelId::new(2);
+        let global = app.workspace.appearance();
+        let sibling = app.workspace.panel(other).unwrap().backdrop();
+        let solid = |color| Backdrop::Solid { color, opacity: 0.4 };
+        app.workspace.panel_mut(id).unwrap().set_backdrop(solid(0x123456));
+        save(&mut app).unwrap();
+        let state = Rc::new(RefCell::new(app));
+        show(&state, id).unwrap();
+        let hwnd = state.borrow().panel_settings.as_ref().unwrap().1.hwnd();
+        let scale = common::scale(hwnd);
+        let bounds = common::client(hwnd);
+        let size = (bounds.right as f32 / scale, bounds.bottom as f32 / scale);
+        let key = |vk: u16| unsafe { SendMessageW(hwnd, WM_KEYDOWN, vk as usize, 0); };
+        let activate = |tab, from, predicate: fn(&Action) -> bool| {
+            let scene = build_scene(&state.borrow(), id, size, false, tab, &mut 0.0, None).unwrap();
+            let mut focus = from;
+            for _ in 0..scene.controls.len() {
+                focus = scene.next_focus(focus, VK_DOWN);
+                key(VK_DOWN);
+                if predicate(&scene.controls[focus.unwrap()].action) {
+                    key(VK_RETURN);
+                    return focus;
+                }
+            }
+            panic!("action was not reachable on page {tab}");
+        };
+        let focus = activate(0, None, |a| matches!(a, Action::Page(THEME_TAB)));
+        activate(THEME_TAB, focus, |a| matches!(a, Action::SolidColor));
+        let rgb = activate(COLORS, None, |a| matches!(a, Action::Channel(0, _)));
+        key(VK_END);
+        assert_eq!(state.borrow().workspace.panel(id).unwrap().backdrop(), solid(0xff3456));
+        activate(COLORS, rgb, |a| matches!(a, Action::StyleInput(false)));
+        for c in "#2468AC".chars() {
+            unsafe { SendMessageW(hwnd, WM_CHAR, c as usize, 0); }
+        }
+        key(VK_RETURN);
+        let saved = state.borrow().store.load_workspace().unwrap();
+        assert_eq!(saved.panel(id).unwrap().backdrop(), solid(0x2468ac));
+        assert_eq!(saved.panel(other).unwrap().backdrop(), sibling);
+        assert_eq!(saved.appearance(), global);
+        key(VK_ESCAPE);
+        activate(THEME_TAB, None, |a| matches!(a, Action::SolidReset));
+        let app = state.borrow();
+        let panel = app.workspace.panel(id).unwrap();
+        assert_eq!(panel.backdrop(), Backdrop::solid_default(theme::is_dark(panel.theme())));
+        drop(app);
+        unsafe { SendMessageW(hwnd, WM_CLOSE, 0, 0); }
+    }
+
+    #[test]
     fn panel_settings_renders_each_page_with_the_settings_frame() {
         let _sta = crate::pane::test_support::apartment();
         let app = crate::pane::tests::test_state();
@@ -1258,6 +1347,9 @@ mod tests {
             let scene = build_scene(&app, target, (WIDTH as f32, HEIGHT as f32), false, tab, &mut scroll, None)
                 .expect("panel settings scene");
             assert!(scene.viewport.is_some());
+            let headings: Vec<_> = scene.text[scene.navigation_text.clone()].iter()
+                .map(|(_, text, _)| text.as_str()).collect();
+            assert_eq!(headings, [crate::i18n::text("settings-nav-basics"), crate::i18n::text("ui-appearance")]);
             assert!(scene.controls.iter().any(|c| matches!(c.action, Action::Page(i) if i == tab && c.selected)));
             assert!(scene.controls.iter().any(|c| !matches!(c.kind, ControlKind::Navigation(_))));
         }
