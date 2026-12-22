@@ -4,7 +4,7 @@ pub mod control_style;
 pub mod controls;
 mod monitors;
 mod message;
-pub use monitors::{MonitorDescriptor, PixelRect, enumerate_monitors};
+pub use monitors::{MonitorDescriptor, PixelRect, PlacementScreen, enumerate_monitors};
 pub use message::{
     ConfirmDetail, MessageKind, ProgressDialogEvent, ProgressDialogNote, ProgressDialogState, ProgressStatusTone,
     confirm_action, confirm_details, confirm_message, message_backdrop, message_is_dark, set_message_backdrop,

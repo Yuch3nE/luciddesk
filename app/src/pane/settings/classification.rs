@@ -29,12 +29,13 @@ const MIN_WINDOW_HEIGHT: f32 = 380.0;
 #[cfg(test)]
 const MAX_PREVIEW_HEIGHT: f32 = 800.0;
 
-pub(in crate::pane) fn show_organize_preview(state: &Rc<RefCell<PaneApp>>) -> Result<(), String> {
-    host::show(state, Tab::Organize)
+pub(in crate::pane) fn show_organize_preview(state: &Rc<RefCell<PaneApp>>, source: HWND) -> Result<(), String> {
+    host::show(state, Tab::Organize, Some(source))
 }
 
 pub(super) fn show_rules(state: &Rc<RefCell<PaneApp>>) -> Result<(), String> {
-    host::show(state, Tab::Rules)
+    let source = state.borrow().settings.as_ref().map(|window| window.hwnd().cast());
+    host::show(state, Tab::Rules, source)
 }
 
 fn t(key: &'static str) -> &'static str {

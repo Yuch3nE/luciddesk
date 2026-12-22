@@ -183,6 +183,54 @@ fn visible_settings_collects_results_and_refreshes_without_activation() {
 }
 
 #[test]
+fn global_settings_follow_the_source_once_and_preserve_window_state() {
+    use windows_sys::Win32::Foundation::RECT;
+    let _sta = crate::pane::test_support::apartment();
+    let _graphics = crate::pane::native_graphics::GraphicsLifetime;
+    let state = Rc::new(RefCell::new(super::super::tests::test_state()));
+    let id = PanelId::new(1);
+    create_view(&state, id).unwrap();
+    let source = panel_window::panel_hwnd(&state.borrow(), id).unwrap();
+    if let Some(other) = luciddesk_window::enumerate_monitors().iter().find(|m| !m.primary) {
+        unsafe {
+            assert_ne!(SetWindowPos(source, std::ptr::null_mut(), other.work_area.x, other.work_area.y,
+                360, 240, SWP_NOZORDER | SWP_NOACTIVATE), 0);
+        }
+    }
+    let screen = luciddesk_window::PlacementScreen::for_window(source as isize).unwrap();
+    let expected = centered_bounds(screen, (DEFAULT_WIDTH, DEFAULT_HEIGHT));
+    show(&state, id).unwrap();
+    let hwnd = state.borrow().settings.as_ref().unwrap().hwnd().cast();
+    crate::pane::test_support::wait_until_revealed(hwnd);
+    unsafe {
+        let mut bounds = RECT::default();
+        assert_ne!(GetWindowRect(hwnd, &raw mut bounds), 0);
+        assert_eq!((bounds.left, bounds.top, bounds.right, bounds.bottom),
+            (expected.left, expected.top, expected.right, expected.bottom));
+        let work = screen.work;
+        assert_ne!(SetWindowPos(hwnd, std::ptr::null_mut(), work.left, work.top, 0, 0,
+            SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOZORDER), 0);
+        show_home(&state, None).unwrap();
+        assert_ne!(GetWindowRect(hwnd, &raw mut bounds), 0);
+        assert_eq!((bounds.left, bounds.top), (work.left, work.top));
+        SendMessageW(hwnd, WM_SYSCOMMAND, SC_MAXIMIZE as usize, 0);
+        show(&state, id).unwrap();
+        assert_ne!(IsZoomed(hwnd), 0);
+        ShowWindow(hwnd, SW_MINIMIZE);
+        assert_ne!(IsIconic(hwnd), 0);
+        show_home(&state, None).unwrap();
+        assert_eq!(IsIconic(hwnd), 0);
+        SendMessageW(hwnd, WM_CLOSE, 0, 0);
+        // A tray command has a source HWND but no panel ID.
+        show_home(&state, Some(source)).unwrap();
+        let home = state.borrow().settings.as_ref().unwrap().hwnd().cast();
+        assert_ne!(GetWindowRect(home, &raw mut bounds), 0);
+        assert_eq!((bounds.left, bounds.top), (expected.left, expected.top));
+        SendMessageW(home, WM_CLOSE, 0, 0);
+    }
+}
+
+#[test]
 fn settings_menu_entries_open_their_pages_in_the_same_window() {
     let _sta = crate::pane::test_support::apartment();
     let _graphics = crate::pane::native_graphics::GraphicsLifetime;
@@ -207,14 +255,14 @@ fn settings_menu_entries_open_their_pages_in_the_same_window() {
         assert_eq!(window(), hwnd);
         assert_eq!(page(hwnd), expected as isize);
     }
-    show_home(&state).unwrap();
+    show_home(&state, None).unwrap();
     assert_eq!(window(), hwnd);
     assert_eq!(page(hwnd), GENERAL_PAGE as isize);
     unsafe {
         assert_ne!(SendMessageW(hwnd, INSPECT_STARTUP, 0, 0), 0);
         SendMessageW(hwnd, WM_CLOSE, 0, 0);
     }
-    show_home(&state).unwrap();
+    show_home(&state, None).unwrap();
     assert_eq!(page(window()), GENERAL_PAGE as isize);
     unsafe { SendMessageW(window(), WM_CLOSE, 0, 0); }
 }

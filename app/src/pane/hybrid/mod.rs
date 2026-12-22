@@ -274,7 +274,7 @@ pub fn run(path: &Path, title: Option<String>) -> Result<(), String> {
                     available_update: None,
                 })
         },
-        move |action| {
+        move |action, tray_hwnd| {
             let Some(state) = tray_state.upgrade() else {
                 return;
             };
@@ -285,13 +285,13 @@ pub fn run(path: &Path, title: Option<String>) -> Result<(), String> {
                     }
                 }
                 crate::tray::Action::Update => {
-                    if let Err(error) = settings::show_updates(&state) {
+                    if let Err(error) = settings::show_updates(&state, tray_hwnd) {
                         window::error(&error);
                     }
                 }
                 crate::tray::Action::Search => search::activate(&state),
                 crate::tray::Action::Organize => {
-                    if let Err(error) = settings::show_organize_preview(&state) {
+                    if let Err(error) = settings::show_organize_preview(&state, tray_hwnd) {
                         window::error(&error);
                     }
                 }
@@ -314,7 +314,7 @@ pub fn run(path: &Path, title: Option<String>) -> Result<(), String> {
                     }
                 }
                 crate::tray::Action::Settings => {
-                    if let Err(error) = settings::show_home(&state) {
+                    if let Err(error) = settings::show_home(&state, Some(tray_hwnd)) {
                         window::error(&error);
                     }
                 }

@@ -1,6 +1,7 @@
 //! Shared, themed dialog used by the desktop client and the standalone updater.
 //! Native controls retain keyboard navigation, selection and accessibility names.
 use super::{MessageKind, ProgressDialogEvent, ProgressDialogNote, ProgressDialogState, ProgressStatusTone, normalized};
+use crate::PlacementScreen;
 use crate::control_style::{self as style, Palette, colorref};
 use crate::controls::{
     ButtonKind, ProgressBar, Scrollbar, State, Tone,
@@ -1282,13 +1283,13 @@ unsafe fn position_dialog(hwnd: HWND, dialog: &Dialog<'_>, width: i32, height: i
         let max_y = (work.bottom - height).max(work.top);
         let (x, y) = if center {
             let owner = GetWindow(hwnd, GW_OWNER);
-            let mut anchor = work;
-            if !owner.is_null() && IsIconic(owner) == 0 {
-                GetWindowRect(owner, &raw mut anchor);
+            let mut anchor = RECT::default();
+            if owner.is_null() || IsIconic(owner) != 0 || GetWindowRect(owner, &raw mut anchor) == 0
+                || anchor.right <= anchor.left || anchor.bottom <= anchor.top
+            {
+                anchor = work;
             }
-            let x = (anchor.left + anchor.right - width) / 2;
-            let y = (anchor.top + anchor.bottom - height) / 2;
-            (x.clamp(work.left, (work.right - width).max(work.left)), y.clamp(work.top, max_y))
+            crate::monitors::centered_origin(work, anchor, width, height)
         } else if height > current.bottom - current.top {
             (current.left, current.top.min(max_y))
         } else {
@@ -1401,7 +1402,7 @@ unsafe fn layout_progress_footer(hwnd: HWND, dialog: &Dialog<'_>, width: i32, wo
     }
 }
 
-unsafe fn layout(hwnd: HWND, dialog: &Dialog<'_>, dpi: u32, center: bool) {
+unsafe fn layout(hwnd: HWND, dialog: &Dialog<'_>, dpi: u32, work: RECT, center: bool) {
     unsafe {
         let dpi = dpi.max(96);
         dialog.scale.set(dpi as f32 / 96.0);
@@ -1448,8 +1449,6 @@ unsafe fn layout(hwnd: HWND, dialog: &Dialog<'_>, dpi: u32, center: bool) {
         DeleteObject(old_heading);
         DeleteObject(old_subtitle);
         DeleteObject(old_notes);
-        let owner = GetWindow(hwnd, GW_OWNER);
-        let work = work_area(if center && !owner.is_null() { owner } else { hwnd });
         let width = dialog
             .px(if dialog.progress.is_some() { 580 } else if dialog.compact { 400 } else { 520 })
             .min((work.right - work.left - dialog.px(32)).max(dialog.px(240)));
@@ -1716,7 +1715,7 @@ unsafe fn refresh_progress(hwnd: HWND, dialog: &Dialog<'_>, event: Option<Progre
         }
         if let Some(body) = body {
             set_progress_notes(GetDlgItem(hwnd, BODY), dialog, &body);
-            layout(hwnd, dialog, GetDpiForWindow(hwnd), false);
+            layout(hwnd, dialog, GetDpiForWindow(hwnd), work_area(hwnd), false);
         } else if footer_changed {
             let mut client = RECT::default();
             GetClientRect(hwnd, &raw mut client);
@@ -1793,6 +1792,12 @@ unsafe extern "system" fn procedure(hwnd: HWND, msg: u32, wp: usize, lp: isize) 
         }
         match msg {
             WM_INITDIALOG => {
+                let owner = GetWindow(hwnd, GW_OWNER);
+                let screen = if owner.is_null() {
+                    PlacementScreen::at_cursor()
+                } else {
+                    PlacementScreen::for_window(owner as isize)
+                };
                 SetWindowTextW(hwnd, windows_sys::w!("LucidDesk"));
                 material::configure_frame(hwnd, dialog.dark);
                 if backdrop::Backdrop::requested(dialog.backdrop)
@@ -1865,13 +1870,11 @@ unsafe extern "system" fn procedure(hwnd: HWND, msg: u32, wp: usize, lp: isize) 
                 if rich_edit && let Some(progress) = &dialog.progress {
                     set_progress_notes(GetDlgItem(hwnd, BODY), dialog, &progress.state.borrow().details);
                 }
-                let owner = GetWindow(hwnd, GW_OWNER);
-                layout(
-                    hwnd,
-                    dialog,
-                    GetDpiForWindow(if owner.is_null() { hwnd } else { owner }),
-                    true,
-                );
+                let screen = screen.unwrap_or_else(|| PlacementScreen {
+                    work: work_area(hwnd),
+                    dpi: GetDpiForWindow(hwnd),
+                });
+                layout(hwnd, dialog, screen.dpi, screen.work, true);
                 if dialog.progress.is_some() {
                     refresh_progress(hwnd, dialog, None);
                     if SetTimer(hwnd, PROGRESS_TIMER, 150, None) == 0 {
@@ -1999,7 +2002,11 @@ unsafe extern "system" fn procedure(hwnd: HWND, msg: u32, wp: usize, lp: isize) 
                 0
             }
             WM_DPICHANGED => {
-                layout(hwnd, dialog, (wp & 0xffff) as u32, true);
+                // The HWND may still belong to the old monitor during the initial move.
+                let work = (lp as *const RECT).as_ref()
+                    .and_then(|bounds| PlacementScreen::for_rect(*bounds))
+                    .map_or_else(|| work_area(hwnd), |screen| screen.work);
+                layout(hwnd, dialog, (wp & 0xffff) as u32, work, true);
                 1
             }
             WM_WINDOWPOSCHANGED => {

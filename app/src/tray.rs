@@ -44,7 +44,7 @@ pub struct Tray {
 impl Tray {
     pub fn new(
         mut appearance: impl FnMut() -> MenuState + 'static,
-        mut action: impl FnMut(Action) + 'static,
+        mut action: impl FnMut(Action, HWND) + 'static,
     ) -> Result<Self, String> {
         let icon = Rc::new(make_icon()?);
         let callback_icon = Rc::clone(&icon);
@@ -62,7 +62,7 @@ impl Tray {
             null_mut(),
             move |hwnd, message, wp, lp| {
                 if message == WM_CLOSE {
-                    action(Action::Exit);
+                    action(Action::Exit, hwnd);
                     return Some(0);
                 }
                 if message == crate::i18n::CHANGED {
@@ -80,13 +80,13 @@ impl Tray {
                 if message == DISPATCH {
                     if let Some((event, anchor)) = pending.take() {
                         match event {
-                            NIN_SELECT | NIN_KEYSELECT => action(Action::Show),
+                            NIN_SELECT | NIN_KEYSELECT => action(Action::Show, hwnd),
                             WM_CONTEXTMENU => {
                                 // Read fresh settings after the synchronous Shell
                                 // callback has returned, before pumping menu messages.
                                 let state = appearance();
                                 if let Some(command) = menu(hwnd, anchor, &state) {
-                                    action(command);
+                                    action(command, hwnd);
                                 }
                             }
                             _ => {}
@@ -188,7 +188,8 @@ fn menu(hwnd: HWND, anchor: usize, state: &MenuState) -> Option<Action> {
                 GetCursorPos(&raw mut position);
             }
         }
-        // The hidden owner must use the taskbar monitor's DPI for the flyout.
+        // Keep the tray command's source monitor even for keyboard invocation
+        // or if the cursor moves before the command opens its window.
         SetWindowPos(
             hwnd,
             null_mut(),
@@ -320,7 +321,7 @@ mod tests {
         let observed = Rc::clone(&exits);
         let tray = Tray::new(
             test_state,
-            move |action| {
+            move |action, _| {
                 if matches!(action, Action::Exit) {
                     observed.set(observed.get() + 1);
                 }
@@ -419,7 +420,7 @@ mod tests {
         let observed = Rc::clone(&calls);
         let tray = Tray::new(
             test_state,
-            move |action| {
+            move |action, _| {
                 if matches!(action, Action::Show) {
                     observed.set(observed.get() + 1);
                 }
@@ -476,7 +477,7 @@ mod tests {
         let observed = Rc::clone(&state);
         let tray = Tray::new(
             test_state,
-            move |_| *observed.borrow_mut() += 1,
+            move |_, _| *observed.borrow_mut() += 1,
         )
         .unwrap();
         let hwnd = tray.window.hwnd();

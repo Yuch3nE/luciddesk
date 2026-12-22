@@ -137,7 +137,7 @@ mod tests {
         let (sender, receiver) = snapshot.startup.service.pending_for_test(true);
         snapshot.startup.pending = Some(receiver);
         snapshot.startup.operation_id = Some("write".into());
-        pane::settings::show_home(&state).unwrap();
+        pane::settings::show_home(&state, None).unwrap();
         let hwnd = state.borrow().settings.as_ref().unwrap().hwnd().cast();
         unsafe {
             ValidateRect(hwnd, std::ptr::null());

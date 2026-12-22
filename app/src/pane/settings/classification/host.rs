@@ -13,7 +13,7 @@ pub(super) const INSPECT_TAB: u32 = WM_APP + 101;
 #[cfg(test)]
 pub(super) const HAS_CONTROL_FOCUS: u32 = WM_APP + 102;
 
-pub(super) fn show(state: &Rc<RefCell<PaneApp>>, tab: Tab) -> Result<(), String> {
+pub(super) fn show(state: &Rc<RefCell<PaneApp>>, tab: Tab, source: Option<HWND>) -> Result<(), String> {
     let existing = state
         .borrow()
         .organizer
@@ -25,6 +25,7 @@ pub(super) fn show(state: &Rc<RefCell<PaneApp>>, tab: Tab) -> Result<(), String>
         }
         return Ok(());
     }
+    let screen = opening_screen(source);
     let weak = Rc::downgrade(state);
     let (action_sender, action_receiver) = mpsc::channel();
     let mut organizer = Organizer::new()?;
@@ -292,22 +293,8 @@ pub(super) fn show(state: &Rc<RefCell<PaneApp>>, tab: Tab) -> Result<(), String>
             return Err(std::io::Error::last_os_error().to_string());
         }
         crate::window_visibility::prepare_canvas(hwnd);
-        let scale = common::scale(hwnd);
-        let work = monitor_info(hwnd).rcWork;
-        let width = ((DEFAULT_WINDOW_WIDTH * scale).round() as i32).min(work.right - work.left);
-        let height = ((DEFAULT_WINDOW_HEIGHT * scale).round() as i32).min(work.bottom - work.top);
-        let left = work.left + (work.right - work.left - width) / 2;
-        let top = work.top + (work.bottom - work.top - height) / 2;
-        position(
-            hwnd,
-            &RECT {
-                left,
-                top,
-                right: left + width,
-                bottom: top + height,
-            },
-        );
     }
+    center_settings(hwnd, screen, (DEFAULT_WINDOW_WIDTH as i32, DEFAULT_WINDOW_HEIGHT as i32));
     state.borrow_mut().organizer = Some(window);
     unsafe {
         SendMessageW(hwnd, SELECT_TAB, tab as usize, 1);
@@ -319,11 +306,8 @@ pub(super) fn show(state: &Rc<RefCell<PaneApp>>, tab: Tab) -> Result<(), String>
 unsafe fn activate(hwnd: HWND, tab: Tab) {
     unsafe {
         SendMessageW(hwnd, SELECT_TAB, tab as usize, 1);
-        if IsIconic(hwnd) != 0 {
-            ShowWindow(hwnd, SW_RESTORE);
-        }
-        SetForegroundWindow(hwnd);
     }
+    activate_existing(hwnd);
 }
 
 struct RuleDrag {
@@ -1360,7 +1344,7 @@ fn organizer_default_size_matches_across_entries_and_mouse_click_hides_focus_rin
     let _sta = crate::pane::test_support::apartment();
     let window_size = |tab| {
         let (_dir, state) = super::tests::test_state();
-        show(&state, tab).unwrap();
+        show(&state, tab, None).unwrap();
         let hwnd: HWND = state.borrow().organizer.as_ref().unwrap().hwnd().cast();
         let mut rect = RECT::default();
         assert_ne!(unsafe { GetWindowRect(hwnd, &raw mut rect) }, 0);

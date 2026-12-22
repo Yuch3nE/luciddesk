@@ -13,6 +13,7 @@ use super::{columns, composition::Surface};
 use super::window::common;
 use crate::window_visibility::HiddenWindow;
 use luciddesk_core::{Backdrop, TextShadow};
+use luciddesk_window::PlacementScreen;
 use luciddesk_window::composition::FirstFrame;
 use luciddesk_window::controls::motion::{PointerMotion, ScalarMotion};
 use std::{cell::{Cell, RefCell}, collections::HashMap, rc::Rc, time::{Duration, Instant}};
@@ -586,7 +587,19 @@ pub(super) fn screen_button(owner: HWND, bounds: luciddesk_core::RectDip, scale:
 enum Placement<'a> {
     Menu(Anchor),
     Tray(POINT),
+    Picker(super::dropdown::Options),
     Submenu(Submenu<'a>),
+}
+
+impl Placement<'_> {
+    fn screen(self) -> Option<PlacementScreen> {
+        match self {
+            Self::Menu(Anchor::Point(point)) | Self::Tray(point) => PlacementScreen::at(point),
+            Self::Menu(Anchor::Button(bounds)) => PlacementScreen::for_rect(bounds),
+            Self::Picker(options) => PlacementScreen::for_rect(options.anchor),
+            Self::Submenu(child) => Some(child.screen),
+        }
+    }
 }
 
 fn menu_limits((width, height): (i32, i32), work: RECT, scale: f32) -> RECT {
@@ -639,14 +652,7 @@ pub(super) fn show_entries(
     backdrop: FlyoutMaterial,
     rows: Vec<Entry>,
 ) -> i32 {
-    show_level(
-        owner,
-        Placement::Menu(anchor),
-        theme,
-        backdrop,
-        rows,
-        None,
-    )
+    show_level(owner, Placement::Menu(anchor), theme, backdrop, rows)
 }
 
 pub(crate) fn show_tray_entries(
@@ -656,7 +662,7 @@ pub(crate) fn show_tray_entries(
     backdrop: Backdrop,
     rows: Vec<Entry>,
 ) -> i32 {
-    show_level(owner, Placement::Tray(anchor), theme, FlyoutMaterial::Standard(backdrop), rows, None)
+    show_level(owner, Placement::Tray(anchor), theme, FlyoutMaterial::Standard(backdrop), rows)
 }
 
 pub(super) fn show_picker(
@@ -665,22 +671,14 @@ pub(super) fn show_picker(
     rows: Vec<Entry>,
     options: super::dropdown::Options,
 ) -> i32 {
-    let anchor = POINT { x: options.anchor.left, y: options.anchor.bottom };
     // Dropdowns always use standard acrylic, independent of the pane material.
-    show_level(
-        owner,
-        Placement::Menu(Anchor::Point(anchor)),
-        appearance.0,
-        FlyoutMaterial::Picker,
-        rows,
-        Some(options),
-    )
+    show_level(owner, Placement::Picker(options), appearance.0, FlyoutMaterial::Picker, rows)
 }
 
 #[derive(Clone, Copy)]
 struct Submenu<'a> {
     parent_row: RECT,
-    work: RECT,
+    screen: PlacementScreen,
     keyboard_window: HWND,
     root_done: &'a Cell<bool>,
     root_button: Option<(HWND, RECT)>,
@@ -689,15 +687,6 @@ struct Submenu<'a> {
 
 fn initial_menu_selection(rows: &[Entry], keyboard_submenu: bool) -> Option<usize> {
     keyboard_submenu.then(|| keyboard_selection(rows, None, VK_HOME)).flatten()
-}
-
-fn monitor_work_area(anchor: POINT) -> RECT {
-    let mut monitor = MONITORINFO {
-        cbSize: size_of::<MONITORINFO>() as u32,
-        ..Default::default()
-    };
-    unsafe { GetMonitorInfoW(MonitorFromPoint(anchor, MONITOR_DEFAULTTONEAREST), &raw mut monitor); }
-    monitor.rcWork
 }
 
 fn is_toggle_press(message: &MSG, owner: HWND, button: RECT) -> bool {
@@ -716,8 +705,13 @@ fn is_toggle_press(message: &MSG, owner: HWND, button: RECT) -> bool {
 fn show_level(
     owner: HWND, placement: Placement<'_>,
     theme: luciddesk_core::PanelTheme, backdrop: FlyoutMaterial, rows: Vec<Entry>,
-    picker_options: Option<super::dropdown::Options>,
 ) -> i32 {
+    let Some(screen) = placement.screen().or_else(|| PlacementScreen::for_window(owner as isize)) else {
+        return 0;
+    };
+    let work = screen.work;
+    let scale = screen.scale();
+    let picker_options = match placement { Placement::Picker(options) => Some(options), _ => None };
     let submenu = match placement { Placement::Submenu(child) => Some(child), _ => None };
     let root_button = match placement {
         Placement::Menu(Anchor::Button(bounds)) => Some((owner, bounds)),
@@ -728,21 +722,12 @@ fn show_level(
     let accepts_text = picker_options.is_some();
     let mut dark = super::theme::is_dark(theme);
     let mut shadow = FlyoutShadow::new(backdrop.shadow_opacity());
-    let scale = common::scale(owner);
     let downlevel = super::composition::downlevel_transient_windows();
     let animate = luciddesk_window::controls::motion::animations_enabled();
     let renderer = if picker_options.is_none() {
         let Ok(renderer) = Renderer::new() else { return 0; };
         Some(renderer)
     } else { None };
-    let work = match placement {
-        Placement::Menu(Anchor::Point(point)) | Placement::Tray(point) => monitor_work_area(point),
-        Placement::Menu(Anchor::Button(bounds)) => monitor_work_area(POINT {
-            x: bounds.left + (bounds.right - bounds.left) / 2,
-            y: bounds.top + (bounds.bottom - bounds.top) / 2,
-        }),
-        Placement::Submenu(child) => child.work,
-    };
     let picker_anchor = picker_options.as_ref().map(|options| options.anchor);
     let mut picker = if let Some(options) = picker_options {
         let Ok(popup) = super::dropdown::Popup::new(&rows, options, work, scale) else { return 0; };
@@ -755,6 +740,7 @@ fn show_level(
         let width = (renderer.as_ref().unwrap().menu_width(&rows) * scale).round() as i32;
         let height = ((row_top(&rows, rows.len()) + 4.0) * scale).round() as i32;
         let (left, top) = match placement {
+            Placement::Picker(_) => unreachable!("picker provides its own bounds"),
             Placement::Tray(point) => tray_menu_origin(point, (width, height), work, scale),
             Placement::Menu(anchor) => standard_menu_origin(anchor, (width, height), work, scale),
             Placement::Submenu(child) => {
@@ -1300,10 +1286,10 @@ fn show_level(
                     top: top + (row_top(&child_rows, index) * scale).round() as i32,
                     bottom: top + ((row_top(&child_rows, index) + ROW_HEIGHT) * scale).round() as i32 };
                 let child = Submenu {
-                    parent_row: row, work, keyboard_window, root_done, root_button, initial_focus,
+                    parent_row: row, screen, keyboard_window, root_done, root_button, initial_focus,
                 };
                 let result = show_level(hwnd, Placement::Submenu(child), theme, backdrop,
-                    child_rows[index].children.clone(), None);
+                    child_rows[index].children.clone());
                 child_active.set(false);
                 if result != 0 { command.set(result); done.set(true); }
             }
@@ -1957,6 +1943,31 @@ fn check_column_and_sort_arrow_space_are_reserved_before_any_selection() {
     let sorted = sort_entries(Some((0, true)));
     assert_eq!(unsorted[0].trailing_width(), sorted[0].trailing_width());
     assert_eq!(renderer.menu_width(&unsorted), renderer.menu_width(&sorted));
+}
+
+#[test]
+fn button_picker_and_submenu_share_the_control_screen_at_display_edges() {
+    for monitor in luciddesk_window::enumerate_monitors() {
+        let b = monitor.bounds;
+        let bottom = b.y + b.height;
+        let anchor = RECT { left: b.x, top: bottom - 32, right: b.x + 180, bottom };
+        let picker = Placement::Picker(super::dropdown::Options { anchor, current: Some(1) });
+        let button = Placement::Menu(Anchor::Button(anchor));
+        let screen = picker.screen().unwrap();
+        let done = Cell::new(false);
+        let submenu = Placement::Submenu(Submenu {
+            parent_row: anchor, screen, keyboard_window: std::ptr::null_mut(), root_done: &done,
+            root_button: None, initial_focus: false,
+        });
+        let area = monitor.work_area;
+        for placement in [picker, button, submenu] {
+            let screen = placement.screen().unwrap();
+            let work = screen.work;
+            assert_eq!(screen.dpi, monitor.dpi);
+            assert_eq!((work.left, work.top, work.right - work.left, work.bottom - work.top),
+                (area.x, area.y, area.width, area.height));
+        }
+    }
 }
 
 #[test]

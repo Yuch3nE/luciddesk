@@ -1,37 +1,42 @@
 //! Shared initial placement, caption and resize hit testing for settings windows.
 use super::*;
 use crate::pane::window::common;
-use luciddesk_window::control_style;
+use luciddesk_window::{PlacementScreen, control_style};
 use windows_sys::Win32::Foundation::{HWND, RECT};
 
 const SETTINGS_FRAME: usize = 0x4c505346;
 pub(super) const DEFAULT_WIDTH: i32 = 900;
 
-pub(super) fn centered_bounds(work: RECT, scale: f32) -> RECT {
-    let width = ((DEFAULT_WIDTH as f32 * scale).round() as i32).min(work.right - work.left);
-    let height = ((DEFAULT_HEIGHT as f32 * scale).round() as i32).min(work.bottom - work.top);
-    let left = work.left + (work.right - work.left - width) / 2;
-    let top = work.top + (work.bottom - work.top - height) / 2;
-    RECT { left, top, right: left + width, bottom: top + height }
+pub(super) fn opening_screen(source: Option<HWND>) -> Option<PlacementScreen> {
+    source.and_then(|hwnd| PlacementScreen::for_window(hwnd as isize))
+        .or_else(PlacementScreen::at_cursor)
 }
 
-pub(super) fn center_settings(hwnd: HWND, reference: HWND) {
-    let mut info = MONITORINFO {
-        cbSize: size_of::<MONITORINFO>() as u32,
-        ..Default::default()
-    };
-    let monitor = unsafe { MonitorFromWindow(reference, MONITOR_DEFAULTTONEAREST) };
-    if unsafe { GetMonitorInfoW(monitor, &raw mut info) } == 0 {
+pub(super) fn centered_bounds(screen: PlacementScreen, size: (i32, i32)) -> RECT {
+    let pixels = |dip: i32| (dip as f32 * screen.scale()).round() as i32;
+    screen.centered(pixels(size.0), pixels(size.1))
+}
+
+pub(super) fn center_settings(hwnd: HWND, screen: Option<PlacementScreen>, size: (i32, i32)) {
+    let Some(screen) = screen.or_else(|| PlacementScreen::for_window(hwnd as isize)) else {
         return;
-    }
-    let scale = common::scale(reference);
-    let bounds = centered_bounds(info.rcWork, scale);
-    if common::scale(hwnd) != scale {
+    };
+    let bounds = centered_bounds(screen, size);
+    if common::dpi(hwnd) != screen.dpi {
         // Moving the hidden window across DPIs can synchronously apply the
         // WM_DPICHANGED suggested rectangle. Finish centering on the new DPI.
         common::position(hwnd, &bounds, 0);
     }
     common::position(hwnd, &bounds, SWP_FRAMECHANGED);
+}
+
+pub(super) fn activate_existing(hwnd: HWND) {
+    unsafe {
+        if IsIconic(hwnd) != 0 {
+            ShowWindow(hwnd, SW_RESTORE);
+        }
+        SetForegroundWindow(hwnd);
+    }
 }
 
 pub(super) fn install_settings_frame(hwnd: HWND) -> Result<(), String> {

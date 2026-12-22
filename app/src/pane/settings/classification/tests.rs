@@ -94,6 +94,11 @@ fn settings_and_tray_share_one_modeless_organizer_and_select_the_requested_tab()
         let organizer: HWND = state.borrow().organizer.as_ref().unwrap().hwnd().cast();
         crate::pane::test_support::wait_until_revealed(organizer);
         assert_ne!(organizer, settings);
+        let screen = luciddesk_window::PlacementScreen::for_window(settings as isize).unwrap();
+        let expected = centered_bounds(screen, (DEFAULT_WINDOW_WIDTH as i32, DEFAULT_WINDOW_HEIGHT as i32));
+        assert_ne!(GetWindowRect(organizer, &raw mut bounds), 0);
+        assert_eq!((bounds.left, bounds.top, bounds.right, bounds.bottom),
+            (expected.left, expected.top, expected.right, expected.bottom));
         assert_ne!(IsWindowEnabled(settings), 0);
         assert!(GetWindow(organizer, GW_OWNER).is_null());
         let os = windows_version::OsVersion::current();
@@ -119,7 +124,7 @@ fn settings_and_tray_share_one_modeless_organizer_and_select_the_requested_tab()
         assert_eq!(SendMessageW(organizer, host::INSPECT_TAB, 0, 0), Tab::Rules as isize + 1);
         assert_eq!(SendMessageW(organizer, host::INSPECT_TAB, 1, 0), 0);
 
-        show_organize_preview(&state).unwrap();
+        show_organize_preview(&state, settings).unwrap();
         assert_eq!(state.borrow().organizer.as_ref().unwrap().hwnd().cast::<std::ffi::c_void>(), organizer);
         assert_eq!(SendMessageW(organizer, host::INSPECT_TAB, 0, 0), Tab::Organize as isize + 1);
         assert_eq!(SendMessageW(organizer, host::INSPECT_TAB, 1, 0), 1);
@@ -187,7 +192,7 @@ fn rule_drag_saves_insertion_on_release_and_cancels_other_drops() {
         config.rules.push(rule);
     }
     save(&state.borrow(), &config).unwrap();
-    host::show(&state, Tab::Rules).unwrap();
+    show_rules(&state).unwrap();
     let hwnd: HWND = state.borrow().organizer.as_ref().unwrap().hwnd().cast();
     let mut bounds = RECT::default();
     let scale = unsafe { GetDpiForWindow(hwnd) }.max(96) as f32 / 96.0;
@@ -456,7 +461,7 @@ fn reconfirm_keeps_rule_changes_and_expandable_skip_reasons() {
 fn classification_stages_align_and_render() {
     let _sta = crate::pane::test_support::apartment();
     let (_directory, state) = test_state();
-    host::show(&state, Tab::Rules).unwrap();
+    show_rules(&state).unwrap();
     let hwnd = state.borrow().organizer.as_ref().unwrap().hwnd().cast();
     let mut draft = Editor::default();
     draft.execute(&state, hwnd, Command::AddTemplate(Template::Documents));
@@ -811,7 +816,7 @@ fn classification_templates_prefill_editable_rules_and_require_a_target() {
     for id in [PanelId::new(1), PanelId::new(2)] {
         state.borrow_mut().workspace.panel_mut(id).unwrap().set_locked(true);
     }
-    host::show(&state, Tab::Rules).unwrap();
+    show_rules(&state).unwrap();
     let hwnd: HWND = state.borrow().organizer.as_ref().unwrap().hwnd().cast();
     let mut editor = Editor::default();
 
@@ -1042,7 +1047,7 @@ fn skipped_preview_animates_the_visible_rows_and_reverses_without_jumping() {
 fn classification_editing_survives_tab_switch_and_only_saves_valid_input() {
     let _sta = crate::pane::test_support::apartment();
     let (_directory, state) = test_state();
-    host::show(&state, Tab::Rules).unwrap();
+    show_rules(&state).unwrap();
     let hwnd: HWND = state.borrow().organizer.as_ref().unwrap().hwnd().cast();
     unsafe {
         let scale = GetDpiForWindow(hwnd).max(96) as f32 / 96.0;
@@ -1269,7 +1274,7 @@ fn clicking_delete_requires_confirmation_and_footer_undo_restores_the_rule() {
     let _sta = crate::pane::test_support::apartment();
     let (_directory, state) = test_state();
     let original = encode(&load(&state.borrow()).unwrap()).unwrap();
-    host::show(&state, Tab::Rules).unwrap();
+    show_rules(&state).unwrap();
     let hwnd: HWND = state.borrow().organizer.as_ref().unwrap().hwnd().cast();
     let mut bounds = RECT::default();
     assert_ne!(unsafe { GetClientRect(hwnd, &raw mut bounds) }, 0);
@@ -1474,7 +1479,7 @@ fn rule_presence_shrinks_and_regrows_the_original_slot() {
 fn partially_visible_native_input_uses_a_region_and_restores_full_text_area() {
     let _sta = crate::pane::test_support::apartment();
     let (_directory, state) = test_state();
-    host::show(&state, Tab::Rules).unwrap();
+    show_rules(&state).unwrap();
     let hwnd: HWND = state.borrow().organizer.as_ref().unwrap().hwnd().cast();
     let rule = load(&state.borrow()).unwrap().rules[0].clone();
     let mut inputs = Inputs::new(hwnd, &rule).unwrap();
@@ -1509,7 +1514,7 @@ fn partially_visible_native_input_uses_a_region_and_restores_full_text_area() {
 fn editor_missing_target_reveals_target_dropdown_and_input_supports_focus_sync_and_select_all() {
     let _sta = crate::pane::test_support::apartment();
     let (_directory, state) = test_state();
-    host::show(&state, Tab::Rules).unwrap();
+    show_rules(&state).unwrap();
     let hwnd: HWND = state.borrow().organizer.as_ref().unwrap().hwnd().cast();
 
     let mut editor = Editor::default();

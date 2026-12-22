@@ -36,13 +36,11 @@ pub(in crate::pane) fn show(state: &Rc<RefCell<PaneApp>>, target: PanelId) -> Re
         (existing, window_title(panel))
     };
     if let Some(hwnd) = existing {
-        unsafe {
-            if IsIconic(hwnd) != 0 { ShowWindow(hwnd, SW_RESTORE); }
-            SetForegroundWindow(hwnd);
-            common::invalidate(hwnd);
-        }
+        activate_existing(hwnd);
+        common::invalidate(hwnd);
         return Ok(());
     }
+    let screen = opening_screen(panel_hwnd(&state.borrow(), target));
     let previous = state.borrow_mut().panel_settings.take();
     if let Some((_, window)) = previous {
         unsafe { SendMessageW(window.hwnd(), WM_CLOSE, 0, 0); }
@@ -400,8 +398,7 @@ pub(in crate::pane) fn show(state: &Rc<RefCell<PaneApp>>, target: PanelId) -> Re
     install_settings_frame(hwnd)?;
     state.borrow_mut().panel_settings = Some((target, window));
 
-    let reference = panel_hwnd(&state.borrow(), target).unwrap_or(hwnd);
-    center_settings(hwnd, reference);
+    center_settings(hwnd, screen, (DEFAULT_WIDTH, DEFAULT_HEIGHT));
     unsafe { window_host::show(hwnd, &prepared); }
     Ok(())
 }
@@ -852,7 +849,7 @@ fn view_tab(form: &mut SettingsForm<'_>, app: &PaneApp, panel: &Panel, target: P
     });
 }
 
-fn panel_hwnd(app: &PaneApp, target: PanelId) -> Option<HWND> {
+pub(super) fn panel_hwnd(app: &PaneApp, target: PanelId) -> Option<HWND> {
     // Inactive tabs share the active tab's native window and monitor.
     let active = app.workspace.tab_group(target).map_or(target, |group| group.active);
     app.views.iter().find(|view| view.id == active).map(|view| view.window.hwnd().cast())
@@ -1085,7 +1082,8 @@ mod tests {
             (RECT { left: 1920, top: 0, right: 4480, bottom: 1400 }, 1.5, (2525, 250, 1350, 900)),
             (RECT { left: 64, top: 42, right: 1366, bottom: 768 }, 2.0, (64, 42, 1302, 726)),
         ] {
-            let r = centered_bounds(work, scale);
+            let screen = luciddesk_window::PlacementScreen { work, dpi: (96.0 * scale) as u32 };
+            let r = centered_bounds(screen, (DEFAULT_WIDTH, DEFAULT_HEIGHT));
             assert_eq!((r.left, r.top, r.right - r.left, r.bottom - r.top), expected);
         }
     }

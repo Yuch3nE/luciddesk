@@ -124,12 +124,14 @@ pub(in crate::pane) fn show(state: &Rc<RefCell<PaneApp>>, id: PanelId) -> Result
     show_at(state, id, page)
 }
 
-pub(in crate::pane) fn show_home(state: &Rc<RefCell<PaneApp>>) -> Result<(), String> {
-    show_at(state, PanelId::new(0), GENERAL_PAGE)
+pub(in crate::pane) fn show_home(state: &Rc<RefCell<PaneApp>>, source: Option<HWND>) -> Result<(), String> {
+    show_from(state, PanelId::new(0), GENERAL_PAGE, source)
 }
 
 pub(in crate::pane) fn show_monitor(state: &Rc<RefCell<PaneApp>>) -> Result<(), String> { show_plugin(state, monitor::PLUGIN_ID) }
-pub(in crate::pane) fn show_updates(state: &Rc<RefCell<PaneApp>>) -> Result<(), String> { show_at(state, PanelId::new(0), 5) }
+pub(in crate::pane) fn show_updates(state: &Rc<RefCell<PaneApp>>, source: HWND) -> Result<(), String> {
+    show_from(state, PanelId::new(0), 5, Some(source))
+}
 
 pub(super) fn show_plugin(state: &Rc<RefCell<PaneApp>>, id: &str) -> Result<(), String> {
     if !crate::plugins::supports(id, luciddesk_plugin_api::SETTINGS_PAGE_CAPABILITY) { return Err(format!("Plugin {id} settings are unavailable")); }
@@ -142,6 +144,11 @@ pub(super) fn show_plugin(state: &Rc<RefCell<PaneApp>>, id: &str) -> Result<(), 
 }
 
 pub(super) fn show_at(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: usize) -> Result<(), String> {
+    let source = panel_window::panel_hwnd(&state.borrow(), id);
+    show_from(state, id, initial_page, source)
+}
+
+fn show_from(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: usize, source: Option<HWND>) -> Result<(), String> {
     PLUGIN_SELECTION.with(|pending| *pending.borrow_mut() = None);
     // Native activation synchronously dispatches messages to other panes. Do not
     // hold a shared-state borrow while showing or activating this window.
@@ -149,11 +156,11 @@ pub(super) fn show_at(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: u
     if let Some(hwnd) = existing {
         unsafe {
             SendMessageW(hwnd.cast(), SELECT_PANEL, id.get() as usize, initial_page as isize);
-            ShowWindow(hwnd.cast(), SW_RESTORE);
-            SetForegroundWindow(hwnd.cast());
         }
+        activate_existing(hwnd.cast());
         return Ok(());
     }
+    let screen = opening_screen(source);
     let weak = Rc::downgrade(state);
     let (mut panels, mut appearance) = {
         let state = state.borrow();
@@ -1118,7 +1125,7 @@ pub(super) fn show_at(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: u
     install_settings_frame(window.hwnd())?;
     unsafe {
         let hwnd = window.hwnd().cast();
-        center_settings(hwnd, hwnd);
+        center_settings(hwnd, screen, (DEFAULT_WIDTH, DEFAULT_HEIGHT));
         if initial_page == GENERAL_PAGE {
             SendMessageW(hwnd, REFRESH_STARTUP, 0, 0);
         }
