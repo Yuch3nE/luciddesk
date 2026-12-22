@@ -1325,29 +1325,40 @@ impl ResourceTile {
 pub struct TitleBadge;
 
 impl TitleBadge {
+    pub const TEXT_SIZE: f32 = 12.0;
+    pub const MIN_HEIGHT: f32 = 22.0;
+    const PADDING: f32 = 8.0;
+    const ICON_WIDTH: f32 = 14.0;
+    const GAP: f32 = 4.0;
+    const TEXT_START: f32 = Self::PADDING + Self::ICON_WIDTH + Self::GAP;
+    pub const HORIZONTAL_SPACE: f32 = Self::TEXT_START + Self::PADDING;
+
+    pub fn text_width(width: f32) -> f32 {
+        (width - Self::HORIZONTAL_SPACE).max(1.0)
+    }
+
     pub fn paint(canvas: &mut impl Canvas, bounds: Bounds, label: &str) {
         let palette = canvas.palette();
-        let radius = bounds.height * 0.5;
-        let fill = Palette::rgba(palette.accent, if palette.dark { 0.13 } else { 0.085 });
-        let border = Palette::rgba(palette.accent, if palette.dark { 0.24 } else { 0.18 });
+        // Keep the ends clear of wrapped labels even on tall, narrow badges.
+        let radius = bounds.height.min(Self::MIN_HEIGHT) * 0.5;
+        let fill = palette.neutral(if palette.dark { 0.065 } else { 0.05 });
         canvas.fill_rgba(bounds, radius, fill);
-        canvas.stroke_rgba(bounds, radius, 1.0, border);
         canvas.text(
-            Bounds::new(bounds.x + 7.0, bounds.y, style::ICON_SLOT, bounds.height),
+            Bounds::new(bounds.x + Self::PADDING, bounds.y, Self::ICON_WIDTH, bounds.height),
             style::INFO,
             Alignment::Icon,
             Tone::Info,
         );
         canvas.text(
             Bounds::new(
-                bounds.x + 25.0,
+                bounds.x + Self::TEXT_START,
                 bounds.y,
-                (bounds.width - 32.0).max(1.0),
+                Self::text_width(bounds.width),
                 bounds.height,
             ),
             label,
             Alignment::Badge,
-            Tone::Info,
+            Tone::Muted,
         );
     }
 }
@@ -1981,6 +1992,23 @@ mod tests {
         assert!((bar.drag_to(bar.thumb.y + grab, grab) - 120.0).abs() < 0.01);
         assert_eq!(bar.drag_to(viewport.y, grab), 0.0);
         assert_eq!(bar.drag_to(viewport.y + viewport.height, grab), 480.0);
+    }
+
+    #[test]
+    fn title_badge_uses_neutral_glass_and_separates_the_info_icon_from_the_label() {
+        for dark in [true, false] {
+            let mut canvas = RecordingCanvas { dark, ..Default::default() };
+            let bounds = Bounds::new(12.0, 8.0, 118.0, TitleBadge::MIN_HEIGHT);
+            TitleBadge::paint(&mut canvas, bounds, "New panels only");
+            let [r, g, b, alpha] = canvas.colors[0].1;
+            assert!(r == g && g == b && alpha > 0.0 && alpha < 1.0);
+            let (icon, icon_tone) = canvas.labels[0];
+            let (text, text_tone) = canvas.labels[1];
+            assert_eq!((icon_tone, text_tone), (Tone::Info, Tone::Muted));
+            assert!(icon.x + icon.width < text.x);
+            assert_eq!(text.width, TitleBadge::text_width(bounds.width));
+            assert_eq!(icon.x - bounds.x, bounds.x + bounds.width - text.x - text.width);
+        }
     }
 
     #[test]

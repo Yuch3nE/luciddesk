@@ -2,7 +2,7 @@
 use super::*;
 use super::super::control_style as style;
 pub(super) use super::super::control_style::Palette;
-use luciddesk_window::controls::{Bounds, Scrollbar};
+use luciddesk_window::controls::{Bounds, Scrollbar, TitleBadge};
 
 pub(super) fn widget_bounds(rect: Rect) -> Bounds {
     Bounds::new(rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top)
@@ -200,7 +200,7 @@ impl<'a> SettingsForm<'a> {
         let title_width = super::components::text_width(title, 14.0);
         let badge_natural = badge
             .as_ref()
-            .map_or(0.0, |label| super::components::text_width(label, 11.0) + 32.0);
+            .map_or(0.0, |label| text_width(label, TitleBadge::TEXT_SIZE).ceil() + TitleBadge::HORIZONTAL_SPACE);
         let inline_title_need = title_width
             + if badge.is_some() {
                 Tokens::GAP + badge_natural
@@ -235,9 +235,13 @@ impl<'a> SettingsForm<'a> {
         let title_text_width = (text_width - indicator_width).max(1.0);
         let badge_width = badge.as_ref().map_or(0.0, |_| badge_natural.min(title_text_width));
         let badge_inline = title_width + Tokens::GAP + badge_width <= title_text_width;
-        let title_line_height = text_height(title, 14.0, title_text_width).max(20.0);
-        let badge_height = badge.as_ref().map_or(0.0, |label|
-            text_height(label, 11.0, (badge_width - 32.0).max(1.0)).max(16.0) + 4.0);
+        let badge_height = badge.as_ref().map_or(0.0, |label| {
+            let lines = text_height(label, TitleBadge::TEXT_SIZE, TitleBadge::text_width(badge_width));
+            (lines + 4.0).max(TitleBadge::MIN_HEIGHT)
+        });
+        let title_line_height = text_height(title, 14.0, title_text_width)
+            .max(20.0)
+            .max(if badge_inline { badge_height } else { 0.0 });
         let title_height = title_line_height + if badge.is_some() && !badge_inline {
             badge_height + 4.0
         } else { 0.0 };

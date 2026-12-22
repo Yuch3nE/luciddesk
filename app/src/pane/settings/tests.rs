@@ -1937,6 +1937,74 @@ fn text_shadow_segments_select_the_saved_mode_on_global_and_panel_pages() {
 }
 
 #[test]
+fn title_badge_icon_and_text_share_a_visible_center() {
+    let _sta = crate::pane::test_support::apartment();
+    let device = windows_canvas::GpuDevice::new_warp().unwrap();
+    let painter = Painter::new().unwrap();
+    let mut scene = Scene::empty(Backdrop::Mica, 24.0, 0.0);
+    // Exercise both whole and half-DIP origins from centered card layouts.
+    for y in [64.0, 96.5, 129.0, 161.5] {
+        scene.text(Rect::from_xywh(48.0, y, 118.0, 22.0), "仅影响新增面板", Tokens::TITLE_BADGE);
+    }
+    for scale in [1.0, 1.25, 1.5, 2.0] {
+        let width = (240.0 * scale) as u32;
+        let bitmap = canvas::Offscreen::new(&device, width, (200.0 * scale) as u32).unwrap();
+        for dark in [true, false] {
+            painter.paint(
+                &bitmap.target, &scene, 240.0, 200.0, scale, dark, false,
+                None, None, &Default::default(),
+            ).unwrap();
+            let pixels = bitmap.pixels().unwrap();
+            for (badge, _, _) in scene.text.iter().filter(|(_, _, token)| *token == Tokens::TITLE_BADGE) {
+                // The green channel distinguishes both glyph colors from the background.
+                let center = |left: f32, right: f32| {
+                    let x = |offset: f32| ((badge.left + offset) * scale).round() as u32;
+                    let mut rows = ((badge.top * scale) as u32..(badge.bottom * scale) as u32)
+                        .filter(|y| (x(left)..x(right)).any(|x| {
+                            let green = pixels[((y * width + x) * 4 + 1) as usize];
+                            if dark { green > 104 } else { green < 194 }
+                        }));
+                    let top = rows.next().unwrap();
+                    (top + rows.next_back().unwrap() + 1) as f32 * 0.5
+                };
+                let icon = center(4.0, 24.0);
+                let label = center(25.0, 116.0);
+                assert!((icon - label).abs() <= 0.5, "scale={scale} dark={dark} icon={icon} label={label}");
+            }
+        }
+    }
+}
+
+#[test]
+fn title_badge_aligns_with_the_heading_and_reserves_room_when_wrapped() {
+    use luciddesk_window::controls::TitleBadge;
+    let _sta = crate::pane::test_support::apartment();
+    for (width, label, inline) in [
+        (800.0, "仅影响新增面板", true),
+        (260.0, "This setting only affects panels created after the change", false),
+    ] {
+        let mut scene = Scene::empty(Backdrop::Mica, 24.0, 0.0);
+        let mut form = SettingsForm::new(&mut scene, width, "");
+        form.title_badge(label).info("Default view", "Description");
+        let rect = |text: &str| scene.text.iter().find(|(_, s, _)| s == text).unwrap().0;
+        let title = rect("Default view");
+        let badge = rect(label);
+        let card = scene.cards[0];
+        assert!(badge.left >= card.left + Tokens::INSET);
+        assert!(badge.right <= card.right - Tokens::INSET);
+        assert!(badge.bottom < rect("Description").top);
+        assert!(badge.bottom - badge.top >= TitleBadge::MIN_HEIGHT);
+        if inline {
+            assert_eq!(title.top + title.bottom, badge.top + badge.bottom);
+            assert!(badge.left >= title.left + components::text_width("Default view", 14.0) + Tokens::GAP);
+        } else {
+            assert!(badge.top > title.bottom);
+            assert!(badge.bottom - badge.top > TitleBadge::MIN_HEIGHT);
+        }
+    }
+}
+
+#[test]
 fn narrow_choices_use_one_combo_and_keep_selection_and_action() {
     let _sta = crate::pane::test_support::apartment();
     for width in [800.0, 260.0, 800.0] {

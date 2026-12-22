@@ -374,7 +374,7 @@ impl Painter {
             Style::TEXT_SIZE,
             14.0,
             14.0,
-            11.0,
+            widgets::TitleBadge::TEXT_SIZE,
             13.0,
             12.0,
             Tokens::SECTION_TITLE_SIZE,
@@ -1257,7 +1257,12 @@ impl Painter {
                     let _row_clip = transition.map(row_clip);
                     let _row_opacity = transition.and_then(row_opacity);
                     if *size == Tokens::TITLE_BADGE {
-                        widgets::TitleBadge::paint(&mut WidgetCanvas { ..widget_canvas }, components::widget_bounds(*r), text);
+                        // Snap the entire badge before positioning its glyphs. At fractional
+                        // DPI the icon and body fonts can round their baselines differently.
+                        let mut badge = components::widget_bounds(*r);
+                        badge.y = snap(badge.y);
+                        badge.height = snap(badge.height);
+                        widgets::TitleBadge::paint(&mut WidgetCanvas { ..widget_canvas }, badge, text);
                         return;
                     }
                     if matches!(*size, 4 | 5) {
