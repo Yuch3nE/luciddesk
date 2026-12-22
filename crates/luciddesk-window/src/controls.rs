@@ -239,18 +239,6 @@ pub struct State {
 }
 
 impl State {
-    fn border(self) -> (f32, Tone) {
-        if !self.enabled {
-            (1.0, Tone::DisabledBorder)
-        } else if self.focused {
-            (style::FOCUS_STROKE, Tone::Accent)
-        } else if self.active {
-            (1.0, Tone::HoverBorder)
-        } else {
-            (1.0, Tone::Border)
-        }
-    }
-
     fn text(self) -> Tone {
         if self.enabled {
             Tone::Ink
@@ -825,38 +813,31 @@ pub struct Toggle {
 }
 
 impl Toggle {
-    pub fn thumb(bounds: Bounds, progress: f32) -> Bounds {
-        let radius = (bounds.height / 2.0 - 4.0).max(1.0);
-        let x = bounds.x
-            + bounds.height / 2.0
-            + (bounds.width - bounds.height) * progress.clamp(0.0, 1.0);
-        Bounds::new(
-            x - radius,
-            bounds.y + bounds.height / 2.0 - radius,
-            radius * 2.0,
-            radius * 2.0,
+    // Keep the host's hit target intact, with room for an outer focus ring.
+    fn track(hit: Bounds) -> Bounds {
+        hit.inset(
+            (hit.width - 40.0).max(0.0) * 0.5,
+            (hit.height - 20.0).max(0.0) * 0.5,
         )
     }
 
-    pub fn thumb_with_feedback(bounds: Bounds, progress: f32, hover: f32, press: f32) -> Bounds {
+    pub fn thumb(track: Bounds, progress: f32) -> Bounds {
+        Self::thumb_with_feedback(track, progress, 0.0, 0.0)
+    }
+
+    pub fn thumb_with_feedback(track: Bounds, progress: f32, hover: f32, press: f32) -> Bounds {
         let progress = progress.clamp(0.0, 1.0);
-        let hover = hover.clamp(0.0, 1.0);
         let press = press.clamp(0.0, 1.0);
-        let base_radius = (bounds.height / 2.0 - 4.0).max(1.0);
-        let radius = (base_radius + 0.8 * hover.max(press)).min(bounds.height / 2.0 - 2.5);
-        let stretch = 4.0 * press;
-        let width = (radius * 2.0 + stretch).min(bounds.width - 6.0);
-        let travel = (bounds.width - bounds.height).max(0.0);
-        let center_x = bounds.x + bounds.height / 2.0 + travel * progress;
-        // Anchor the elongation toward the thumb's active side so pressing feels elastic.
-        let shift = (0.5 - progress) * stretch;
-        let x = (center_x - width / 2.0 + shift)
-            .clamp(bounds.x + 3.0, bounds.x + bounds.width - 3.0 - width);
+        let inset = 4.0 - hover.clamp(0.0, 1.0).max(press);
+        let diameter = (track.height - 2.0 * inset).max(0.0);
+        // Stretch toward the other end on press, keeping the outer edge anchored.
+        let width = (diameter + 4.0 * press).min((track.width - 2.0 * inset).max(0.0));
+        let travel = (track.width - 2.0 * inset - width).max(0.0);
         Bounds::new(
-            x,
-            bounds.y + bounds.height / 2.0 - radius,
+            track.x + inset + travel * progress,
+            track.y + (track.height - diameter) * 0.5,
             width,
-            radius * 2.0,
+            diameter,
         )
     }
 
@@ -869,76 +850,50 @@ impl Toggle {
         hover: f32,
         press: f32,
     ) -> Result<(), C::Error> {
-        let progress = self.progress.clamp(0.0, 1.0);
-        let hover = hover.clamp(0.0, 1.0);
-        let press = press.clamp(0.0, 1.0);
-        let radius = bounds.height / 2.0;
-        let thumb = if state.enabled {
-            Self::thumb_with_feedback(bounds, progress, hover, press)
-        } else {
-            Self::thumb(bounds, progress)
+        let track = Self::track(bounds);
+        let radius = track.height * 0.5;
+        let rgb = Palette::unpack_rgb;
+        let mix = |a: [f32; 3], b: [f32; 3], t: f32| -> [f32; 3] {
+            std::array::from_fn(|i| a[i] + (b[i] - a[i]) * t)
         };
-        let thumb_radius = thumb.height / 2.0;
-        let (thickness, tone) = state.border();
-        if state.enabled {
-            let mix_rgb = |a: [f32; 3], b: [f32; 3], t: f32| {
-                std::array::from_fn(|i| a[i] + (b[i] - a[i]) * t)
-            };
-            let on_t = (hover * (1.0 - 0.6 * press)).clamp(0.0, 1.0);
-            let h = hover.max(press);
-            let on_fill = mix_rgb(
-                Palette::unpack_rgb(palette.accent),
-                Palette::unpack_rgb(palette.primary_hover),
-                on_t,
-            );
-            if canvas.translucent_fills() {
-                let off = palette.neutral(if palette.dark { 0.06 + 0.02 * h } else { 0.035 + 0.02 * h });
-                let on = [on_fill[0], on_fill[1], on_fill[2], 1.0];
-                let fill: [f32; 4] = std::array::from_fn(|i| off[i] + (on[i] - off[i]) * progress);
-                canvas.fill_rgba(bounds, radius, fill);
-                if state.focused {
-                    canvas.stroke(bounds, radius, style::FOCUS_STROKE, Tone::Accent);
-                } else {
-                    let off_stroke = palette.neutral(if palette.dark { 0.55 } else { 0.45 });
-                    let border: [f32; 4] = std::array::from_fn(|i| {
-                        off_stroke[i] + (on[i] - off_stroke[i]) * progress
-                    });
-                    canvas.stroke_rgba(bounds, radius, thickness, border);
-                }
+
+        if !state.enabled {
+            let thumb = Self::thumb(track, if self.selected { 1.0 } else { 0.0 });
+            if self.selected {
+                canvas.fill_rgba(track, radius, Palette::rgba(palette.accent, 0.38));
+                canvas.fill_rgb(thumb, thumb.height * 0.5, rgb(palette.on_accent))?;
             } else {
-                let off_fill = mix_rgb(
-                    Palette::unpack_rgb(palette.page_background),
-                    Palette::unpack_rgb(palette.button_hover),
-                    h,
-                );
-                let fill = mix_rgb(off_fill, on_fill, progress);
-                canvas.fill_rgb(bounds, radius, fill)?;
-                if state.focused {
-                    canvas.stroke(bounds, radius, style::FOCUS_STROKE, Tone::Accent);
-                } else {
-                    let off_border = mix_rgb(
-                        Palette::unpack_rgb(palette.toggle_off_border),
-                        Palette::unpack_rgb(palette.toggle_off_border_hover),
-                        h,
-                    );
-                    let border = mix_rgb(off_border, on_fill, progress);
-                    if canvas.stroke_rgb(bounds, radius, thickness, border).is_err() {
-                        canvas.stroke(
-                            bounds,
-                            radius,
-                            thickness,
-                            if self.selected { Tone::Accent } else { tone },
-                        );
-                    }
-                }
+                canvas.stroke(track, radius, 1.0, Tone::DisabledBorder);
+                canvas.fill(thumb, thumb.height * 0.5, Tone::Disabled);
             }
-            let thumb_off = Palette::unpack_rgb(palette.toggle_off_thumb);
-            let thumb_on = Palette::unpack_rgb(palette.on_accent);
-            canvas.fill_rgb(thumb, thumb_radius, mix_rgb(thumb_off, thumb_on, progress))?;
-        } else {
-            canvas.fill(bounds, radius, Tone::DisabledSurface);
-            canvas.stroke(bounds, radius, thickness, tone);
-            canvas.fill(thumb, thumb_radius, Tone::Disabled);
+            return Ok(());
+        }
+
+        let progress = self.progress.clamp(0.0, 1.0);
+        let press = press.clamp(0.0, 1.0);
+        let feedback = hover.clamp(0.0, 1.0).max(press);
+        let accent = mix(rgb(palette.accent), rgb(palette.primary_hover), feedback * (1.0 - press));
+        // The host has already painted its material. Leave it untouched when
+        // off and fade in only the accent tint, including on solid cards.
+        if progress > 0.0 {
+            canvas.fill_rgba(track, radius, [accent[0], accent[1], accent[2], 0.84 * progress]);
+        }
+        if progress < 1.0 {
+            let edge = if canvas.translucent_fills() {
+                let opacity = if palette.dark { 0.48 } else { 0.46 };
+                palette.neutral((opacity + 0.16 * feedback) * (1.0 - progress))
+            } else {
+                let [r, g, b] = mix(rgb(palette.toggle_off_border), rgb(palette.toggle_off_border_hover), feedback);
+                [r, g, b, 1.0 - progress]
+            };
+            canvas.stroke_rgba(track, radius, 1.0, edge);
+        }
+
+        let thumb = Self::thumb_with_feedback(track, progress, feedback, press);
+        let color = mix(rgb(palette.toggle_off_thumb), rgb(palette.on_accent), progress);
+        canvas.fill_rgb(thumb, thumb.height * 0.5, color)?;
+        if state.focused {
+            canvas.stroke(track.inset(-2.0, -2.0), radius + 2.0, 1.0, Tone::Accent);
         }
         Ok(())
     }
@@ -1734,6 +1689,8 @@ mod tests {
     #[derive(Default)]
     struct RecordingCanvas {
         fills: Vec<(Bounds, Tone)>,
+        colors: Vec<(Bounds, [f32; 4])>,
+        glass: bool,
         borders: Vec<(f32, Tone)>,
         strokes: Vec<(Bounds, f32)>,
         washes: Vec<Bounds>,
@@ -1752,7 +1709,10 @@ mod tests {
             self.fills.push((bounds, tone));
         }
 
-        fn fill_rgb(&mut self, _: Bounds, _: f32, _: [f32; 3]) -> Result<(), Self::Error> {
+        fn translucent_fills(&self) -> bool { self.glass }
+
+        fn fill_rgb(&mut self, bounds: Bounds, _: f32, [r, g, b]: [f32; 3]) -> Result<(), Self::Error> {
+            self.colors.push((bounds, [r, g, b, 1.0]));
             Ok(())
         }
 
@@ -1762,6 +1722,7 @@ mod tests {
         }
 
         fn fill_rgba(&mut self, bounds: Bounds, _: f32, rgba: [f32; 4]) {
+            self.colors.push((bounds, rgba));
             if rgba[3] >= 0.99 {
                 self.washes.push(bounds);
             }
@@ -1996,6 +1957,46 @@ mod tests {
         assert!((bar.drag_to(bar.thumb.y + grab, grab) - 120.0).abs() < 0.01);
         assert_eq!(bar.drag_to(viewport.y, grab), 0.0);
         assert_eq!(bar.drag_to(viewport.y + viewport.height, grab), 480.0);
+    }
+
+    #[test]
+    fn toggle_track_leaves_space_for_focus_and_preserves_disabled_state() {
+        let hit = Bounds::new(10.0, 20.0, 46.0, 24.0);
+        let track = Toggle::track(hit);
+        assert_eq!(track, Bounds::new(13.0, 22.0, 40.0, 20.0));
+        for dark in [true, false] {
+            let palette = Palette::for_theme(dark);
+            for glass in [true, false] {
+                let draw = |selected, enabled, progress| {
+                    let mut canvas = RecordingCanvas { glass, ..Default::default() };
+                    let state = State { enabled, active: false, focused: true };
+                    Toggle { selected, progress }
+                        .paint_animated(&mut canvas, hit, state, &palette, 0.0, 0.0)
+                        .unwrap();
+                    canvas
+                };
+                let idle = draw(false, true, 0.0);
+                assert!(idle.fills.is_empty());
+                assert_eq!(idle.colors.len(), 1);
+                assert_eq!(idle.colors[0].0, Toggle::thumb(track, 0.0));
+                let on = draw(true, true, 1.0);
+                let halfway = draw(true, true, 0.5);
+                let alpha = on.colors[0].1[3];
+                assert!(alpha > 0.0 && alpha < 1.0);
+                assert_eq!(halfway.colors[0].1[3], alpha * 0.5);
+                assert_eq!(on.strokes, [(track.inset(-2.0, -2.0), 1.0)]);
+                assert_eq!(on.borders, [(1.0, Tone::Accent)]);
+                assert_eq!(on.colors[0].0, track);
+                assert_eq!(on.colors[1].0, Toggle::thumb(track, 1.0));
+                let disabled = draw(true, false, 0.25);
+                assert!(disabled.strokes.is_empty());
+                assert!(disabled.colors[0].1[3] < on.colors[0].1[3]);
+                assert_eq!(disabled.colors[1].0, Toggle::thumb(track, 1.0));
+                let off = draw(false, false, 0.75);
+                assert_eq!(off.fills, [(Toggle::thumb(track, 0.0), Tone::Disabled)]);
+                assert_eq!(off.borders, [(1.0, Tone::DisabledBorder)]);
+            }
+        }
     }
 
     #[test]
