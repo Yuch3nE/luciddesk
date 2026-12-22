@@ -1315,9 +1315,7 @@ impl Painter {
                     let _navigation_clip = ContentClip::navigation(&t, s);
                     let shape = |rect| RoundedRect { rect, radius_x: 1.5, radius_y: 1.5 };
                     if let Some((tail, opacity)) = motion.nav_tail {
-                        if let Some(_fade) = t.opacity_layer(&tail, opacity) {
-                            t.fill_rounded_rect(&shape(tail), accent);
-                        }
+                        t.fill_highlight(&shape(tail), accent, opacity);
                     }
                     t.fill_rounded_rect(&shape(pill), accent);
                 }

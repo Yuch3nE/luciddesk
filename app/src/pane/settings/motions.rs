@@ -1,6 +1,6 @@
 //! Connect scene controls to their animation state.
 use super::*;
-use crate::pane::animation::{HOVER_DURATION, SETTINGS_DURATION};
+use crate::pane::animation::{CubicBezier, HOVER_DURATION, SETTINGS_DURATION};
 use luciddesk_window::controls::motion::{
     ActivityMotion, PointerMotion, ScalarMotion, SelectionMotion, SliderMotion, SliderThumb,
 };
@@ -10,7 +10,9 @@ const PRESS_DURATION: Duration = Duration::from_millis(75);
 const SLIDE_DURATION: Duration = SETTINGS_DURATION;
 const PAGE_ENTER_DURATION: Duration = Duration::from_millis(135);
 const NAV_DURATION: Duration = Duration::from_millis(600);
-const NAV_MORPH: f32 = 0.333;
+const NAV_MORPH: f32 = 1.0 / 3.0;
+static NAV_STRETCH: CubicBezier = CubicBezier::new(0.9, 0.1, 1.0, 0.2);
+static NAV_SETTLE: CubicBezier = CubicBezier::new(0.1, 0.9, 0.2, 1.0);
 const INDICATOR_HEIGHT: f32 = 16.0;
 
 // Window-local timer. Only arm on the transition to active, so frequent
@@ -165,108 +167,90 @@ impl SlideTrack {
     }
 }
 
-fn cubic_bezier(x1: f32, y1: f32, x2: f32, y2: f32, x: f32) -> f32 {
-    let x = x.clamp(0.0, 1.0);
-    if x <= 0.0 || x >= 1.0 {
-        return x;
-    }
-    let sample = |a: f32, b: f32, t: f32| {
-        let inv = 1.0 - t;
-        3.0 * inv * inv * t * a + 3.0 * inv * t * t * b + t * t * t
-    };
-    let (mut low, mut high, mut t) = (0.0_f32, 1.0_f32, x);
-    for _ in 0..16 {
-        let px = sample(x1, x2, t);
-        if (px - x).abs() < 0.0005 {
-            break;
-        }
-        if px < x {
-            low = t;
-        } else {
-            high = t;
-        }
-        t = (low + high) * 0.5;
-    }
-    sample(y1, y2, t)
+/// Vertical geometry in content coordinates, independent of the scroll offset.
+#[derive(Clone, Copy)]
+struct NavShape {
+    pill: Rect,
+    tail: Option<(Rect, f32)>,
 }
 
-/// WinUI NavigationView selection indicator: stretches across rows, then snaps with a spring.
+impl NavShape {
+    fn at(center: f32, height: f32) -> Self {
+        Self {
+            pill: Rect::from_xywh(0.0, center - height * 0.5, 0.0, height),
+            tail: None,
+        }
+    }
+
+    fn towards(self, center: f32, end: Rect, t: f32) -> Self {
+        let start = self.pill;
+        let span = Rect {
+            top: start.top.min(end.top),
+            bottom: start.bottom.max(end.bottom),
+            ..start
+        };
+        let blend = |a: Rect, b: Rect, amount: f32| Rect {
+            top: a.top + (b.top - a.top) * amount,
+            bottom: a.bottom + (b.bottom - a.bottom) * amount,
+            ..a
+        };
+        // A reversal can land inside the stretched pill. In that case start
+        // contracting at once instead of holding still for the stretch phase.
+        // Use the center so press feedback changing the height cannot switch phases.
+        if (start.top..=start.bottom).contains(&center) {
+            let ease = NAV_SETTLE.sample(t);
+            return Self {
+                pill: blend(start, end, ease),
+                tail: self.tail.map(|(rect, opacity)| (rect, opacity * (1.0 - ease))),
+            };
+        }
+        if t <= NAV_MORPH {
+            let p = t / NAV_MORPH;
+            Self {
+                pill: blend(start, span, NAV_STRETCH.sample(p)),
+                tail: self.tail.map(|(rect, opacity)| (rect, opacity * (1.0 - p))),
+            }
+        } else {
+            let p = (t - NAV_MORPH) / (1.0 - NAV_MORPH);
+            let ease = NAV_SETTLE.sample(p);
+            let pill = blend(span, end, ease);
+            let offset = ((start.top + start.bottom) * 0.5 - center) * p;
+            let tail = Rect { top: pill.top + offset, bottom: pill.bottom + offset, ..pill };
+            Self { pill, tail: Some((tail, 1.0 - ease)) }
+        }
+    }
+}
+
 #[derive(Default)]
 struct NavTrack {
-    from: f32,
-    to: f32,
-    started: Option<Instant>,
-    initialized: bool,
+    target: Option<f32>,
+    transition: Option<(Instant, NavShape)>,
 }
 
 impl NavTrack {
-    fn frame(&mut self, target: f32, now: Instant, animate: bool, height: f32) -> bool {
-        if !self.initialized || !animate {
-            self.initialized = true;
-            self.from = target;
-            self.to = target;
-            self.started = None;
-            return false;
+    fn frame(&mut self, target: f32, now: Instant, animate: bool, height: f32) -> (NavShape, bool) {
+        if !animate {
+            self.target = Some(target);
+            self.transition = None;
+            return (NavShape::at(target, height), false);
         }
-        if (self.to - target).abs() > 0.25 {
-            let (pill, _, _) = self.sample(now, height);
-            self.from = (pill.top + pill.bottom) * 0.5;
-            self.to = target;
-            self.started = Some(now);
-            return true;
-        }
-        if self.started.is_some_and(|started| now.saturating_duration_since(started) >= NAV_DURATION) {
-            self.started = None;
-            self.from = self.to;
-        }
-        self.started.is_some()
-    }
-
-    fn pill(top: f32, height: f32) -> Rect {
-        Rect::from_xywh(0.0, top, 0.0, height.max(0.0))
-    }
-
-    fn sample(&self, now: Instant, height: f32) -> (Rect, Option<(Rect, f32)>, bool) {
-        let h = height.max(1.0);
-        let Some(started) = self.started else {
-            return (Self::pill(self.to - h * 0.5, h), None, false);
-        };
-        let elapsed = now.saturating_duration_since(started).as_secs_f32();
-        let t = elapsed / NAV_DURATION.as_secs_f32();
-        let d = self.to - self.from;
-        if t >= 1.0 || d.abs() < 0.5 {
-            return (Self::pill(self.to - h * 0.5, h), None, false);
-        }
-        let s_mid = 1.0 + d.abs() / h;
-        let (top_old, bottom_old) = (self.from - h * 0.5, self.from + h * 0.5);
-        let (top_new, bottom_new) = (self.to - h * 0.5, self.to + h * 0.5);
-        let down = d > 0.0;
-        if t <= NAV_MORPH {
-            let scale = 1.0 + (s_mid - 1.0) * cubic_bezier(0.9, 0.1, 1.0, 0.2, t / NAV_MORPH);
-            let height = h * scale;
-            let rect = if down {
-                Self::pill(top_old, height)
+        let previous = *self.target.get_or_insert(target);
+        let mut shape = NavShape::at(previous, height);
+        if let Some((started, origin)) = self.transition {
+            let elapsed = now.saturating_duration_since(started);
+            if elapsed < NAV_DURATION {
+                let t = elapsed.as_secs_f32() / NAV_DURATION.as_secs_f32();
+                shape = origin.towards(previous, shape.pill, t);
             } else {
-                Self::pill(bottom_old - height, height)
-            };
-            (rect, None, true)
-        } else {
-            let p = (t - NAV_MORPH) / (1.0 - NAV_MORPH);
-            let ease = cubic_bezier(0.1, 0.9, 0.2, 1.0, p);
-            let height = h * (s_mid + (1.0 - s_mid) * ease);
-            let main = if down {
-                Self::pill(bottom_new - height, height)
-            } else {
-                Self::pill(top_new, height)
-            };
-            let slide = d * (1.0 - p);
-            let tail = if down {
-                Self::pill(bottom_old + slide - height, height)
-            } else {
-                Self::pill(top_old + slide, height)
-            };
-            (main, Some((tail, 1.0 - ease)), true)
+                self.transition = None;
+            }
         }
+        // Retarget from both visible edges and the fading tail, never just the midpoint.
+        if (previous - target).abs() > 0.25 {
+            self.target = Some(target);
+            self.transition = Some((now, shape));
+        }
+        (shape, self.transition.is_some())
     }
 }
 
@@ -276,7 +260,6 @@ pub(super) struct InterfaceMotion {
     activity: ActivityMotion,
     controls: HashMap<ControlSlot, ControlTrack>,
     nav_indicator: NavTrack,
-    nav_last_scroll: f32,
     segment_tracks: HashMap<usize, (usize, SlideTrack)>,
     page_signature: Option<(Option<usize>, String)>,
     page_enter: Option<Instant>,
@@ -516,22 +499,19 @@ impl InterfaceMotion {
             .enumerate()
             .find(|(_, control)| matches!(control.kind, ControlKind::Navigation(_)) && control.selected && control.enabled)
         {
-            let scroll_delta = scene.navigation_offset - self.nav_last_scroll;
-            self.nav_last_scroll = scene.navigation_offset;
-            if scroll_delta.abs() > 0.01 && self.nav_indicator.initialized {
-                self.nav_indicator.from -= scroll_delta;
-                self.nav_indicator.to -= scroll_delta;
-            }
             let center_y = (selected_nav.bounds.top + selected_nav.bounds.bottom) * 0.5;
             let press = self.frame.controls.get(&selected_nav_index).map_or(0.0, |m| m.press);
             let height = (INDICATOR_HEIGHT - 2.0 * press).max(12.0);
-            playing |= self.nav_indicator.frame(center_y, input.now, input.enabled, height);
-            let (pill, tail, moving) = self.nav_indicator.sample(input.now, height);
+            let (shape, moving) = self.nav_indicator.frame(
+                center_y + scene.navigation_offset, input.now, input.enabled, height,
+            );
             playing |= moving;
             let left = selected_nav.bounds.left + 3.0;
-            let place = |rect: Rect| Rect::from_xywh(left, rect.top, 3.0, rect.bottom - rect.top);
-            self.frame.nav_indicator = Some(place(pill));
-            self.frame.nav_tail = tail.map(|(rect, alpha)| (place(rect), alpha));
+            let place = |rect: Rect| {
+                Rect::from_xywh(left, rect.top - scene.navigation_offset, 3.0, rect.bottom - rect.top)
+            };
+            self.frame.nav_indicator = Some(place(shape.pill));
+            self.frame.nav_tail = shape.tail.map(|(rect, alpha)| (place(rect), alpha));
         } else {
             self.nav_indicator = NavTrack::default();
         }
@@ -836,6 +816,35 @@ mod tests {
     }
 
     #[test]
+    fn nav_retarget_preserves_both_edges_and_tail_in_either_direction() {
+        let start = Instant::now();
+        for (from, to) in [(66.0, 370.0), (370.0, 66.0)] {
+            for ms in [100, 200, 300] {
+                let mut track = NavTrack::default();
+                let frame = |track: &mut NavTrack, target, now| {
+                    track.frame(target, now, true, INDICATOR_HEIGHT)
+                };
+                assert!(!frame(&mut track, from, start).1);
+                assert!(frame(&mut track, to, start).1);
+                let now = start + Duration::from_millis(ms);
+                let (before, _) = frame(&mut track, to, now);
+                assert!(before.pill.bottom - before.pill.top > INDICATOR_HEIGHT);
+                assert_eq!(before.tail.is_some(), ms > 200);
+                for target in [from, 180.0, to, from] {
+                    let (after, moving) = frame(&mut track, target, now);
+                    assert!(moving);
+                    assert_eq!((after.pill.top, after.pill.bottom), (before.pill.top, before.pill.bottom));
+                    let edges = |(r, alpha): (Rect, f32)| (r.top, r.bottom, alpha);
+                    assert_eq!(after.tail.map(edges), before.tail.map(edges));
+                }
+                let (done, moving) = frame(&mut track, from, now + NAV_DURATION);
+                assert!(!moving && done.tail.is_none());
+                assert_eq!((done.pill.top, done.pill.bottom), (from - 8.0, from + 8.0));
+            }
+        }
+    }
+
+    #[test]
     fn toggle_press_nav_indicator_segment_pill_and_page_enter_animate_and_settle() {
         let _sta = crate::pane::test_support::apartment();
         let mut scene = Scene::empty(Backdrop::Mica, 220.0, 40.0);
@@ -929,11 +938,19 @@ mod tests {
         assert!((pill.bottom - 112.0).abs() < 0.01 && pill.top < 96.0);
         let (tail, opacity) = morph.nav_tail.unwrap();
         assert!(opacity > 0.0 && opacity < 1.0 && tail.bottom - tail.top > 16.0);
+        scene.navigation_viewport = Some(Rect::from_xywh(0.0, 40.0, 200.0, 70.0));
+        let mut offset = 12.0;
+        scene.scroll_navigation(&mut offset);
+        let (scrolled, _) = motion.frame(&scene, input(t_morph, None, None, true));
+        let (scrolled_tail, alpha) = scrolled.nav_tail.unwrap();
+        assert_eq!(alpha, opacity);
+        assert!((scrolled_tail.top + offset - tail.top).abs() < 0.01);
+        assert!((scrolled.nav_indicator.unwrap().top + offset - pill.top).abs() < 0.01);
         let (done, playing) = motion.frame(&scene, input(t_switch + NAV_DURATION, None, None, true));
         assert!(!playing);
         assert!(done.page_enter.is_none() && done.nav_tail.is_none());
         let pill = done.nav_indicator.unwrap();
-        assert!(((pill.bottom - pill.top) - 16.0).abs() < 0.01 && (pill.top - 96.0).abs() < 0.01);
+        assert!(((pill.bottom - pill.top) - 16.0).abs() < 0.01 && (pill.top + offset - 96.0).abs() < 0.01);
 
         // Reduced motion disables entrance and settles immediately.
         let t_reduced = t_switch + Duration::from_secs(1);
