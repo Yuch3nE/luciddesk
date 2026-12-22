@@ -593,14 +593,11 @@ fn scene_with_mica(
     }
     s.navigation_text = start..s.text.len();
     s.navigation_viewport = Some(Rect::from_xywh(left, top, content_x - Tokens::MARGIN - left, (_height - top - Tokens::GAP).max(0.0)));
-    let x = content_x;
-    let w = (width - x - Tokens::MARGIN).min(Tokens::MAX_WIDTH);
-    s.text(
-        Rect::from_xywh(x, 20.0, w, 36.0),
+    s.page_title(
+        width,
         plugin.and_then(|id| entries.iter().find(|entry| matches!(&entry.action, Action::PluginPage(target) if target == id)).map(|entry| entry.label.clone())).unwrap_or_else(|| pages().iter().find(|(id, _, _)| *id == page).map_or(
             match page { 9 => crate::i18n::text("ui-manage-backups"), 10 => crate::i18n::text("ui-advanced-options"), _ => crate::i18n::text("ui-colors") },
             |(_, name, _)| *name).to_owned()),
-        3,
     );
     if plugin.is_some() { return s; }
     if page == 7 {

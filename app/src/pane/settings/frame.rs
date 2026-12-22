@@ -1,6 +1,35 @@
 //! Settings caption and resize hit testing.
 use super::*;
+use crate::pane::window::common;
 use luciddesk_window::control_style;
+use windows_sys::Win32::Foundation::{HWND, RECT};
+
+const SETTINGS_FRAME: usize = 0x4c505346;
+
+pub(super) fn install_settings_frame(hwnd: HWND) -> Result<(), String> {
+    wake::protect_dispatch(hwnd as isize)?;
+    crate::app_icon::apply(hwnd)?;
+    unsafe {
+        if windows_sys::Win32::UI::Shell::SetWindowSubclass(
+            hwnd, Some(frame_proc), SETTINGS_FRAME, 0,
+        ) == 0 {
+            return Err(crate::i18n::text("ui-could-not-initialize-settings-window-frame").into());
+        }
+        crate::window_visibility::prepare_canvas(hwnd);
+    }
+    Ok(())
+}
+
+pub(super) fn window_command(hwnd: HWND, command: u32) {
+    unsafe {
+        let command = if command == SC_MAXIMIZE && IsZoomed(hwnd) != 0 {
+            SC_RESTORE
+        } else {
+            command
+        };
+        PostMessageW(hwnd, WM_SYSCOMMAND, command as usize, 0);
+    }
+}
 
 pub(super) const TITLE_HEIGHT: f32 = control_style::CAPTION_HEIGHT;
 const CAPTION_BUTTONS_WIDTH: f32 = 3.0 * control_style::CAPTION_BUTTON_WIDTH;
@@ -126,6 +155,54 @@ pub(super) unsafe extern "system" fn frame_proc(
     _: usize,
 ) -> isize {
     use windows_sys::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass};
+    // The organizer has its own size constraints and DPI handling.
+    if id == SETTINGS_FRAME && matches!(msg, WM_NCHITTEST | WM_GETMINMAXINFO | WM_DPICHANGED) {
+        let scale = common::scale(hwnd);
+        if msg == WM_NCHITTEST {
+            let mut point = common::point(lp);
+            let bounds = common::client(hwnd);
+            unsafe { ScreenToClient(hwnd, &raw mut point); }
+            return frame_hit(
+                point.x as f32 / scale,
+                point.y as f32 / scale,
+                bounds.right as f32 / scale,
+                bounds.bottom as f32 / scale,
+                unsafe { IsZoomed(hwnd) } != 0,
+            ) as isize;
+        }
+        if msg == WM_GETMINMAXINFO {
+            unsafe {
+                let info = &mut *(lp as *mut MINMAXINFO);
+                info.ptMinTrackSize.x = (800.0 * scale) as i32;
+                info.ptMinTrackSize.y = (MIN_HEIGHT * scale) as i32;
+                let monitor = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
+                let mut metrics = MONITORINFO {
+                    cbSize: size_of::<MONITORINFO>() as u32,
+                    ..Default::default()
+                };
+                if GetMonitorInfoW(monitor, &raw mut metrics) != 0 {
+                    info.ptMinTrackSize.x = info
+                        .ptMinTrackSize
+                        .x
+                        .min(metrics.rcWork.right - metrics.rcWork.left);
+                    info.ptMinTrackSize.y = info
+                        .ptMinTrackSize
+                        .y
+                        .min(metrics.rcWork.bottom - metrics.rcWork.top);
+                    info.ptMaxPosition.x = metrics.rcWork.left - metrics.rcMonitor.left;
+                    info.ptMaxPosition.y = metrics.rcWork.top - metrics.rcMonitor.top;
+                    info.ptMaxSize.x = metrics.rcWork.right - metrics.rcWork.left;
+                    info.ptMaxSize.y = metrics.rcWork.bottom - metrics.rcWork.top;
+                }
+            }
+            return 0;
+        }
+        if msg == WM_DPICHANGED {
+            let _ = crate::app_icon::apply(hwnd);
+            if lp != 0 { common::position(hwnd, unsafe { &*(lp as *const RECT) }, 0); }
+            return 0;
+        }
+    }
     if msg == WM_CTLCOLOREDIT
         && let Some(brush) = classification::input_colors(wp as HDC, lp as _)
     {

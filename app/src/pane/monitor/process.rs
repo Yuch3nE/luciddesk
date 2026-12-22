@@ -1008,6 +1008,7 @@ fn run_inner() -> Result<(), String> {
         folder_images: Default::default(),
         tab_models: HashMap::new(),
         settings: None,
+        panel_settings: None,
         startup: crate::startup::Service::default(),
         organizer: None,
         session: None,

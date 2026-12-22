@@ -11,12 +11,15 @@ pub(super) fn widget_bounds(rect: Rect) -> Bounds {
 pub(super) struct Tokens;
 impl Tokens {
     pub fn content_x() -> f32 {
+        let entries = super::layout::navigation();
+        Self::navigation_width(entries.iter().map(|entry| (entry.label.as_str(), entry.section)))
+    }
+    pub fn navigation_width<'a>(items: impl Iterator<Item = (&'a str, Option<&'a str>)>) -> f32 {
         let weight = windows::canvas::FontWeight(600);
-        super::layout::navigation()
-            .iter()
-            .map(|entry| (text_width_with_weight(&entry.label, Style::TEXT_SIZE, weight) + Self::NAV_LEFT + Self::NAV_RIGHT_GAP
+        items
+            .map(|(label, section)| (text_width_with_weight(label, Style::TEXT_SIZE, weight) + Self::NAV_LEFT + Self::NAV_RIGHT_GAP
                 + NavigationItem::SIDEBAR_LABEL_INSET + NavigationItem::END_INSET)
-                .max(entry.section.map_or(0.0, |title| text_width_with_weight(title, Style::NAV_HEADING, weight) + Self::NAV_LEADING + Self::MARGIN)))
+                .max(section.map_or(0.0, |title| text_width_with_weight(title, Style::NAV_HEADING, weight) + Self::NAV_LEADING + Self::MARGIN)))
             .fold(244.0_f32, f32::max)
             .min(344.0)
     }
@@ -1361,6 +1364,11 @@ impl<'a> SettingsForm<'a> {
 }
 
 impl Scene {
+    pub fn page_title(&mut self, width: f32, label: impl Into<String>) {
+        let available = (width - self.content_left - Tokens::MARGIN).min(Tokens::MAX_WIDTH);
+        self.text(Rect::from_xywh(self.content_left, 20.0, available, 36.0), label, 3);
+    }
+
     pub fn reveal_navigation(&self, offset: &mut f32) {
         if let (Some(viewport), Some(control)) = (self.navigation_viewport,
             self.controls.iter().find(|c| matches!(c.kind, ControlKind::Navigation(_)) && c.selected)) {

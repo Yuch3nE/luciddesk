@@ -202,6 +202,7 @@ pub fn run(path: &Path, title: Option<String>) -> Result<(), String> {
         folder_images: Default::default(),
         tab_models: HashMap::new(),
         settings: None,
+        panel_settings: None,
         startup: crate::startup::Service::default(),
         organizer: None,
         session: None,

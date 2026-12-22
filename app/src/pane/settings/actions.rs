@@ -502,14 +502,7 @@ pub(super) fn execute(context: Context<'_>, action: &Action, bounds: Option<Rect
             }
             invalidate = true;
         }
-        Action::Window(command) => unsafe {
-            let command = if *command == SC_MAXIMIZE && IsZoomed(hwnd) != 0 {
-                SC_RESTORE
-            } else {
-                *command
-            };
-            PostMessageW(hwnd, WM_SYSCOMMAND, command as usize, 0);
-        },
+        Action::Window(command) => window_command(hwnd, *command),
         Action::ClearFontSearch => unsafe {
             SetWindowTextW(font_search, windows_sys::w!(""));
             SetFocus(font_search);

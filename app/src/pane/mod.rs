@@ -90,7 +90,7 @@ use windows_sys::Win32::Graphics::Gdi::{InvalidateRect, ScreenToClient};
 #[cfg(test)]
 use windows_sys::Win32::UI::HiDpi::GetDpiForWindow;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    GetWindowRect, IsWindow, PostMessageW, WindowFromPoint,
+    GetWindowRect, IsWindow, PostMessageW, WM_CLOSE, WindowFromPoint,
 };
 
 #[derive(Clone)]
@@ -159,6 +159,7 @@ struct PaneApp {
     folder_images: folder::ImageCache,
     tab_models: HashMap<PanelId, GroupModel>,
     settings: Option<crate::window_visibility::HiddenWindow>,
+    panel_settings: Option<(PanelId, crate::window_visibility::HiddenWindow)>,
     startup: crate::startup::Service,
     organizer: Option<windows_window::Window>,
     // Desktop membership is suspended while Explorer/its compatible Hook is unavailable.
@@ -718,6 +719,13 @@ fn save_state(state: &mut PaneApp, record_layout: bool) -> Result<(), String> {
                 .map(|(topology, bounds)| (topology.as_str(), bounds.as_slice())),
         )
         .map_err(|e| crate::i18n::format("ui-could-not-save-group", &[("e", format!("{}", e))]))?;
+    if let Some((id, window)) = &state.panel_settings {
+        if state.workspace.panel(*id).is_some() {
+            window::common::invalidate(window.hwnd());
+        } else {
+            unsafe { PostMessageW(window.hwnd(), WM_CLOSE, 0, 0); }
+        }
+    }
     Ok(())
 }
 

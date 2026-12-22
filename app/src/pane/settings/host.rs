@@ -571,50 +571,6 @@ pub(super) fn show_at(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: u
                 return Some(0);
             }
             let scale = common::scale(hwnd);
-            if msg == WM_NCHITTEST {
-                let mut point = common::point(lp);
-                let bounds = common::client(hwnd);
-                unsafe { ScreenToClient(hwnd, &raw mut point); }
-                return Some(frame_hit(
-                    point.x as f32 / scale,
-                    point.y as f32 / scale,
-                    bounds.right as f32 / scale,
-                    bounds.bottom as f32 / scale,
-                    unsafe { IsZoomed(hwnd) } != 0,
-                ) as isize);
-            }
-            if msg == WM_GETMINMAXINFO {
-                unsafe {
-                    let info = &mut *(lp as *mut MINMAXINFO);
-                    info.ptMinTrackSize.x = (800.0 * scale) as i32;
-                    info.ptMinTrackSize.y = (MIN_HEIGHT * scale) as i32;
-                    let monitor = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
-                    let mut metrics = MONITORINFO {
-                        cbSize: size_of::<MONITORINFO>() as u32,
-                        ..Default::default()
-                    };
-                    if GetMonitorInfoW(monitor, &raw mut metrics) != 0 {
-                        info.ptMinTrackSize.x = info
-                            .ptMinTrackSize
-                            .x
-                            .min(metrics.rcWork.right - metrics.rcWork.left);
-                        info.ptMinTrackSize.y = info
-                            .ptMinTrackSize
-                            .y
-                            .min(metrics.rcWork.bottom - metrics.rcWork.top);
-                        info.ptMaxPosition.x = metrics.rcWork.left - metrics.rcMonitor.left;
-                        info.ptMaxPosition.y = metrics.rcWork.top - metrics.rcMonitor.top;
-                        info.ptMaxSize.x = metrics.rcWork.right - metrics.rcWork.left;
-                        info.ptMaxSize.y = metrics.rcWork.bottom - metrics.rcWork.top;
-                    }
-                }
-                return Some(0);
-            }
-            if msg == WM_DPICHANGED {
-                let _ = crate::app_icon::apply(hwnd);
-                if lp != 0 { common::position(hwnd, unsafe { &*(lp as *const RECT) }, 0); }
-                return Some(0);
-            }
             if msg == WM_SETCURSOR && (lp as u16) as u32 == HTCLIENT && page == 11 {
                 if let Some(scene) = cached_scene.as_ref() {
                     let mut point = windows_sys::Win32::Foundation::POINT::default();
@@ -1427,20 +1383,9 @@ pub(super) fn show_at(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: u
             Some(0)
         })
         .map_err(|e| e.to_string())?;
-    wake::protect_dispatch(window.hwnd() as isize)?;
-    crate::app_icon::apply(window.hwnd().cast())?;
+    install_settings_frame(window.hwnd())?;
     unsafe {
-        if windows_sys::Win32::UI::Shell::SetWindowSubclass(
-            window.hwnd().cast(),
-            Some(frame_proc),
-            0x4c505346,
-            0,
-        ) == 0
-        {
-            return Err(crate::i18n::text("ui-could-not-initialize-settings-window-frame").into());
-        }
         let hwnd = window.hwnd().cast();
-        crate::window_visibility::prepare_canvas(hwnd);
         let dpi = common::scale(hwnd);
         let mut monitor = MONITORINFO {
             cbSize: size_of::<MONITORINFO>() as u32,

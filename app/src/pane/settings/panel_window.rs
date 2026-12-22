@@ -1,4 +1,4 @@
-//! Transient per-panel settings window. Closes as soon as it loses focus.
+//! Modeless per-panel settings using the main settings window frame and controls.
 use super::*;
 use crate::pane::window::common;
 use luciddesk_core::{IconDisplay, IconSize, PaneOptions, PanelTabStyle, PanelText};
@@ -7,16 +7,6 @@ use windows_sys::Win32::{
     UI::{
         Controls::WM_MOUSELEAVE,
         HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI},
-        Input::KeyboardAndMouse::{ReleaseCapture, SetCapture},
-        WindowsAndMessaging::{
-            DestroyWindow, GetCursorPos, GetSystemMetrics, HTCAPTION, HTCLIENT, HWND_TOPMOST,
-            IsIconic, IsWindowVisible, KillTimer, SWP_SHOWWINDOW, SetForegroundWindow,
-            SetTimer, SetWindowPos, USER_TIMER_MINIMUM, WA_INACTIVE,
-            WM_ACTIVATE, WM_CAPTURECHANGED, WM_CLOSE, WM_DESTROY, WM_ERASEBKGND, WM_KEYDOWN,
-            WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_NCACTIVATE,
-            WM_NCCALCSIZE, WM_NCHITTEST, WM_NCPAINT, WM_PAINT, WM_TIMER, WS_EX_NOREDIRECTIONBITMAP,
-            WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
-        },
     },
 };
 use std::time::{Duration, Instant};
@@ -24,44 +14,42 @@ use std::time::{Duration, Instant};
 const MOTION_TIMER: usize = 1;
 const SCROLL_DURATION: Duration = Duration::from_millis(240);
 
-const WIDTH: i32 = 760;
-const HEIGHT: i32 = 620;
-const SIDEBAR: f32 = 188.0;
-const CONTENT_LEFT: f32 = 212.0;
-const RADIUS: f32 = 12.0;
+const WIDTH: i32 = 900;
+const HEIGHT: i32 = DEFAULT_HEIGHT;
 const TABS: [(&str, &str); 3] = [
-    ("ui-panel-layout", "\u{e80c}"),
+    ("ui-panel-layout", "\u{f0e2}"),
     ("ui-view", "\u{e8fd}"),
     ("ui-theme-materials", "\u{e790}"),
 ];
 
-thread_local! {
-    static PANEL_WINDOW: RefCell<Option<crate::window_visibility::HiddenWindow>> = const { RefCell::new(None) };
+fn window_title(panel: &Panel) -> String {
+    format!("{} - {}", crate::i18n::text("ui-panel-settings"), panel.title())
 }
 
 pub(in crate::pane) fn show(state: &Rc<RefCell<PaneApp>>, target: PanelId) -> Result<(), String> {
-    let (owner, title) = {
+    let (existing, title) = {
         let app = state.borrow();
         let panel = app
             .workspace
             .panel(target)
             .ok_or_else(|| "panel not found".to_string())?;
-        let owner = app
-            .views
-            .iter()
-            .find(|view| view.id == target || view.model.borrow().active_tab == target)
-            .or_else(|| app.views.first())
-            .map(|view| view.window.hwnd().cast())
-            .unwrap_or(std::ptr::null_mut());
-        let title = format!(
-            "{} - {}",
-            crate::i18n::text("ui-panel-settings"),
-            panel.title()
-        );
-        (owner, title)
+        let existing = app.panel_settings.as_ref()
+            .filter(|(id, _)| *id == target)
+            .map(|(_, window)| window.hwnd());
+        (existing, window_title(panel))
     };
-    let previous = PANEL_WINDOW.with(|slot| slot.borrow_mut().take());
-    drop(previous);
+    if let Some(hwnd) = existing {
+        unsafe {
+            if IsIconic(hwnd) != 0 { ShowWindow(hwnd, SW_RESTORE); }
+            SetForegroundWindow(hwnd);
+            common::invalidate(hwnd);
+        }
+        return Ok(());
+    }
+    let previous = state.borrow_mut().panel_settings.take();
+    if let Some((_, window)) = previous {
+        unsafe { SendMessageW(window.hwnd(), WM_CLOSE, 0, 0); }
+    }
 
     let weak = Rc::downgrade(state);
     let painter = Painter::new().map_err(|e| e.to_string())?;
@@ -81,13 +69,14 @@ pub(in crate::pane) fn show(state: &Rc<RefCell<PaneApp>>, target: PanelId) -> Re
     let mut toggle_positions = std::collections::HashMap::<usize, f32>::new();
     let mut interface_motion = motions::InterfaceMotion::default();
     let mut motion_timer_running = false;
+    let mut native_title = title.clone();
 
     let window = crate::window_visibility::HiddenWindow::create(
         &title,
         (WIDTH, HEIGHT),
-        WS_POPUP,
-        WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOREDIRECTIONBITMAP,
-        owner,
+        WS_OVERLAPPEDWINDOW,
+        WS_EX_APPWINDOW | WS_EX_NOREDIRECTIONBITMAP | WS_EX_NOACTIVATE,
+        std::ptr::null_mut(),
         move |hwnd, msg, wp, lp| {
             if msg == WM_NCCALCSIZE || msg == WM_NCPAINT {
                 return Some(0);
@@ -95,19 +84,35 @@ pub(in crate::pane) fn show(state: &Rc<RefCell<PaneApp>>, target: PanelId) -> Re
             if matches!(msg, WM_NCACTIVATE | WM_ERASEBKGND) {
                 return Some(1);
             }
-            let closing = msg == WM_CLOSE
-                || (msg == WM_ACTIVATE && wp & 0xffff == WA_INACTIVE as usize)
-                || (msg == WM_KEYDOWN && wp == VK_ESCAPE as usize);
-            if closing || msg == WM_DESTROY {
-                // DestroyWindow can deliver WM_DESTROY while this handler is still borrowed.
-                if preview.take().is_some() && let Some(state) = weak.upgrade() {
-                    show_preview(&state.borrow(), target, None);
+            if msg == WM_CLOSE || (msg == WM_KEYDOWN && wp == VK_ESCAPE as usize) {
+                if let Some(state) = weak.upgrade() {
+                    let Ok(mut app) = state.try_borrow_mut() else {
+                        unsafe { PostMessageW(hwnd, WM_CLOSE, 0, 0); }
+                        return Some(0);
+                    };
+                    if preview.take().is_some() { show_preview(&app, target, None); }
+                    if app.panel_settings.as_ref().is_some_and(|(_, win)| win.hwnd() == hwnd) {
+                        let window = app.panel_settings.take();
+                        drop(app);
+                        drop(window);
+                    }
                 }
-                if closing { unsafe { DestroyWindow(hwnd) }; }
                 return Some(0);
             }
             match msg {
-                WM_ACTIVATE => return Some(0),
+                WM_ACTIVATE | WM_SIZE => {
+                    hover = None;
+                    scroll_hover = None;
+                    if msg == WM_ACTIVATE && wp & 0xffff == WA_INACTIVE as usize {
+                        pressed = None;
+                        scroll_drag = None;
+                        if preview.take().is_some() && let Some(state) = weak.upgrade() {
+                            show_preview(&state.borrow(), target, None);
+                        }
+                    }
+                    common::invalidate(hwnd);
+                    return Some(0);
+                }
                 WM_TIMER if wp == MOTION_TIMER => {
                     let visible = motion_timer_running && unsafe { IsWindowVisible(hwnd) != 0 && IsIconic(hwnd) == 0 };
                     if visible {
@@ -118,24 +123,16 @@ pub(in crate::pane) fn show(state: &Rc<RefCell<PaneApp>>, target: PanelId) -> Re
                     }
                     return Some(0);
                 }
-                WM_NCHITTEST => {
-                    let mut point = common::point(lp);
-                    unsafe { windows_sys::Win32::Graphics::Gdi::ScreenToClient(hwnd, &raw mut point); }
-                    let scale = common::scale(hwnd);
-                    let (x, y) = (point.x as f32 / scale, point.y as f32 / scale);
-                    let caption = y < 12.0 || x < SIDEBAR && y < 100.0;
-                    return Some(if caption { HTCAPTION } else { HTCLIENT } as isize);
-                }
                 _ => {}
             }
-            let Some(state) = weak.upgrade() else {
-                return Some(0);
-            };
+            let state = weak.upgrade()?;
             let scale = common::scale(hwnd);
             let bounds = common::client(hwnd);
             let (w, h) = (bounds.right as f32 / scale, bounds.bottom as f32 / scale);
+            let maximized = unsafe { IsZoomed(hwnd) } != 0;
             match msg {
                 WM_PAINT => {
+                    if bounds.right <= 0 || bounds.bottom <= 0 { return None; }
                     let now = Instant::now();
                     let enabled = scrollbar::animations_enabled();
                     let value = scroll_motion.retarget_with_duration(
@@ -147,14 +144,26 @@ pub(in crate::pane) fn show(state: &Rc<RefCell<PaneApp>>, target: PanelId) -> Re
                         scroll = visual;
                     }
                     let (scene, dark) = {
-                        let app = state.borrow();
+                        let app = state.try_borrow().ok()?;
                         (
-                            build_scene(&app, target, w, h, tab, &mut scroll, preview.as_ref()),
+                            build_scene(&app, target, (w, h), maximized, tab, &mut scroll, preview.as_ref()),
                             scene_dark(&app, target),
                         )
                     };
                     if let Some(scene) = scene {
+                        // Renames and language changes also affect the taskbar and Alt+Tab.
+                        if let Some((_, title, _)) = scene.text.iter().find(|(_, _, style)| *style == Tokens::CAPTION_TEXT)
+                            && title != &native_title
+                        {
+                            native_title.clone_from(title);
+                            let text: Vec<u16> = title.encode_utf16().chain([0]).collect();
+                            unsafe { SetWindowTextW(hwnd, text.as_ptr()); }
+                        }
                         scroll_max = scene.scroll_max;
+                        if scroll_target > scroll_max {
+                            scroll_target = scroll_max;
+                            scroll_motion = ToggleMotion::settled(scroll, now);
+                        }
                         toggle_positions.clear();
                         let mut animating = scroll_playing && (scroll - scroll_target).abs() > 0.01;
                         for (i, control) in scene.controls.iter().enumerate().filter(|(_, c)| c.is_toggle()) {
@@ -218,7 +227,10 @@ pub(in crate::pane) fn show(state: &Rc<RefCell<PaneApp>>, target: PanelId) -> Re
                                 Ok(true)
                             });
                         }
+                    } else {
+                        unsafe { PostMessageW(hwnd, WM_CLOSE, 0, 0); }
                     }
+                    return Some(0);
                 }
                 WM_MOUSEWHEEL => {
                     let delta = ((wp >> 16) as u16 as i16) as f32 / 120.0;
@@ -265,7 +277,7 @@ pub(in crate::pane) fn show(state: &Rc<RefCell<PaneApp>>, target: PanelId) -> Re
                     }
                     let scene = {
                         let app = state.borrow();
-                        build_scene(&app, target, w, h, tab, &mut scroll, preview.as_ref())
+                        build_scene(&app, target, (w, h), maximized, tab, &mut scroll, preview.as_ref())
                     };
                     let Some(scene) = scene else { return Some(0); };
                     scroll_max = scene.scroll_max;
@@ -333,6 +345,7 @@ pub(in crate::pane) fn show(state: &Rc<RefCell<PaneApp>>, target: PanelId) -> Re
                             && let Some(control) = hit.and_then(|index| scene.controls.get(index))
                         {
                             match control.action.clone() {
+                                Action::Window(command) => window_command(hwnd, command),
                                 Action::Page(page) if page < TABS.len() => {
                                     tab = page;
                                     scroll = 0.0;
@@ -359,19 +372,22 @@ pub(in crate::pane) fn show(state: &Rc<RefCell<PaneApp>>, target: PanelId) -> Re
     )
     .map_err(|e| e.to_string())?;
     let hwnd = window.hwnd();
-    PANEL_WINDOW.with(|slot| *slot.borrow_mut() = Some(window));
+    install_settings_frame(hwnd)?;
+    state.borrow_mut().panel_settings = Some((target, window));
 
     let bounds = placement(common::scale(hwnd));
     unsafe {
         SetWindowPos(
             hwnd,
-            HWND_TOPMOST,
+            std::ptr::null_mut(),
             bounds.left,
             bounds.top,
             bounds.right - bounds.left,
             bounds.bottom - bounds.top,
-            SWP_SHOWWINDOW,
+            SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED,
         );
+        SendMessageW(hwnd, WM_PAINT, 0, 0);
+        ShowWindow(hwnd, SW_SHOW);
         SetForegroundWindow(hwnd);
         windows_sys::Win32::UI::Input::KeyboardAndMouse::SetFocus(hwnd);
         common::invalidate(hwnd);
@@ -456,8 +472,8 @@ fn scene_dark(app: &PaneApp, target: PanelId) -> bool {
 fn build_scene(
     app: &PaneApp,
     target: PanelId,
-    width: f32,
-    height: f32,
+    (width, height): (f32, f32),
+    maximized: bool,
     tab: usize,
     scroll: &mut f32,
     preview: Option<&Event>,
@@ -469,40 +485,39 @@ fn build_scene(
         .appearance()
         .map(|a| appearance::settings_backdrop(a.1, dark))
         .unwrap_or(Backdrop::Mica);
-    let mut s = Scene::empty(material, CONTENT_LEFT, 20.0);
-    s.window_border_radius = Some(RADIUS);
-    s.text(
-        Rect::from_xywh(16.0, 18.0, SIDEBAR - 24.0, 32.0),
-        crate::i18n::text("ui-panel-settings"),
-        3,
+    let pages = TABS.map(|(key, icon)| (crate::i18n::text(key), icon));
+    let reset = crate::i18n::text("ui-reset-panel-settings");
+    let content_x = Tokens::navigation_width(
+        pages.iter().map(|&(label, _)| (label, None)).chain(std::iter::once((reset, None))),
     );
-    s.text(
-        Rect::from_xywh(16.0, 52.0, SIDEBAR - 24.0, 36.0),
-        panel.title(),
-        6,
-    );
-    let item_height = 36.0;
-    let mut nav_y = 104.0;
-    for (index, (label, icon)) in TABS.iter().enumerate() {
+    let mut s = Scene::empty(material, content_x, TITLE_HEIGHT);
+    let nav_width = content_x - Tokens::NAV_RIGHT_GAP - Tokens::NAV_LEFT;
+    let nav_top = Tokens::GAP;
+    let mut nav_y = nav_top;
+    for (index, &(label, icon)) in pages.iter().enumerate() {
         s.control(
             ControlKind::Navigation(icon),
-            Rect::from_xywh(8.0, nav_y, SIDEBAR, item_height),
-            crate::i18n::text(label),
+            Rect::from_xywh(Tokens::NAV_LEFT, nav_y, nav_width, NavigationItem::HEIGHT),
+            label,
             Action::Page(index),
             index == tab,
         );
-        nav_y += item_height + 4.0;
+        nav_y += NavigationItem::HEIGHT + 2.0;
     }
-    nav_y += 8.0;
+    nav_y += Tokens::GAP;
     s.control(
         ControlKind::Navigation("\u{e777}"),
-        Rect::from_xywh(8.0, nav_y, SIDEBAR, item_height),
-        crate::i18n::text("ui-reset-panel-settings"),
+        Rect::from_xywh(Tokens::NAV_LEFT, nav_y, nav_width, NavigationItem::HEIGHT),
+        reset,
         Action::Change(Event::PanelResetSettings(target)),
         false,
     );
-
-    let mut form = SettingsForm::continuation_with_margin(&mut s, width, 22.0, Tokens::MARGIN);
+    s.navigation_viewport = Some(Rect::from_xywh(
+        Tokens::NAV_LEFT, nav_top, content_x - Tokens::MARGIN - Tokens::NAV_LEFT,
+        (height - TITLE_HEIGHT - nav_top - Tokens::GAP).max(0.0),
+    ));
+    s.page_title(width, pages[tab].0);
+    let mut form = SettingsForm::new(&mut s, width, "");
     let options = match preview {
         Some(Event::PanelOptions(_, options)) => *options,
         _ => app.workspace.panel_options(target),
@@ -516,17 +531,14 @@ fn build_scene(
         2 => appearance_tab(&mut form, panel, target, dark, backdrop),
         _ => layout_tab(&mut form, panel, target, options),
     }
-    s.navigation_viewport = Some(Rect::from_xywh(0.0, 104.0, SIDEBAR, (height - 104.0 - 12.0).max(0.0)));
+    let mut s = with_named_titlebar(s, width, maximized, &window_title(panel), Tokens::NAV_LEADING);
+    s.scroll_to(width, height, scroll);
     let mut navigation_offset = 0.0;
     s.scroll_navigation(&mut navigation_offset);
-    let mut offset = *scroll;
-    s.scroll_to(width, height, &mut offset);
-    *scroll = offset;
     Some(s)
 }
 
 fn layout_tab(form: &mut SettingsForm<'_>, panel: &Panel, target: PanelId, options: PaneOptions) {
-    form.section(crate::i18n::text("ui-panel-layout"));
     form.group(|form| {
         form.slider(
             crate::i18n::text("ui-corner-radius"),
@@ -662,7 +674,6 @@ fn layout_tab(form: &mut SettingsForm<'_>, panel: &Panel, target: PanelId, optio
 
 fn view_tab(form: &mut SettingsForm<'_>, app: &PaneApp, panel: &Panel, target: PanelId) {
     let display = panel.icon_display();
-    form.section(crate::i18n::text("ui-view"));
     form.group(|form| {
         form.choices(
             crate::i18n::text("ui-view"),
@@ -733,7 +744,6 @@ fn view_tab(form: &mut SettingsForm<'_>, app: &PaneApp, panel: &Panel, target: P
             );
         }
     });
-    form.section(crate::i18n::text("ui-sort-by"));
     form.group(|form| {
         let folder = panel.folder().is_some();
         let current = if folder {
@@ -765,7 +775,6 @@ fn view_tab(form: &mut SettingsForm<'_>, app: &PaneApp, panel: &Panel, target: P
 }
 
 fn appearance_tab(form: &mut SettingsForm<'_>, panel: &Panel, target: PanelId, dark: bool, backdrop: Backdrop) {
-    form.section(crate::i18n::text("ui-theme-materials"));
     form.group(|form| {
         form.choices(
             crate::i18n::text("ui-app-theme"),
@@ -894,14 +903,14 @@ mod tests {
     use super::*;
 
     #[test]
-    fn popup_fits_scaled_work_areas_on_either_side_of_primary() {
+    fn settings_fit_scaled_work_areas_on_either_side_of_primary() {
         let left = RECT { left: -1280, top: -100, right: 0, bottom: 580 };
         let r = fit_to_monitor(POINT { x: -10, y: 540 }, left, 1.25);
         assert!(r.left >= left.left && r.right <= left.right);
-        assert_eq!((r.right - r.left, r.top, r.bottom), (950, -100, 580));
+        assert_eq!((r.right - r.left, r.top, r.bottom), (1125, -100, 580));
         let right = RECT { left: 1920, top: 0, right: 4480, bottom: 1400 };
         let r = fit_to_monitor(POINT { x: 2000, y: 200 }, right, 1.5);
-        assert_eq!((r.left, r.top, r.right - r.left, r.bottom - r.top), (2012, 212, 1140, 930));
+        assert_eq!((r.left, r.top, r.right - r.left, r.bottom - r.top), (2012, 212, 1350, 900));
     }
 
     #[test]
@@ -913,7 +922,7 @@ mod tests {
             state.borrow_mut().workspace.set_pane_options(PaneOptions {
                 grid_scale: value, ..PaneOptions::DEFAULT
             });
-            let scene = build_scene(&state.borrow(), id, 760.0, 620.0, 0, &mut 0.0, None).unwrap();
+            let scene = build_scene(&state.borrow(), id, (800.0, 560.0), false, 0, &mut 0.0, None).unwrap();
             let control = scene.controls.iter().find(|c| matches!(c.action, Action::GridSize(_))).unwrap();
             let ControlKind::Slider(slider) = control.kind else { panic!() };
             let b = control.bounds;
@@ -952,13 +961,114 @@ mod tests {
     }
 
     #[test]
+    fn caption_and_page_titles_stay_separate_at_all_scroll_positions() {
+        let _sta = crate::pane::test_support::apartment();
+        let app = crate::pane::tests::test_state();
+        let panel = &app.workspace.panels()[0];
+        for locale in 0..7 {
+            crate::i18n::with_locale(locale, || {
+                for (tab, (key, _)) in TABS.iter().enumerate() {
+                    for maximized in [false, true] {
+                        for mut scroll in [0.0, f32::MAX] {
+                            let scene = build_scene(&app, panel.id(), (800.0, 560.0), maximized, tab, &mut scroll, None).unwrap();
+                            assert_eq!(scene.window_border_radius, frame_radius(maximized));
+                            assert_eq!(scene.viewport.unwrap().top, TITLE_HEIGHT);
+                            assert!(scene.caption_icon.is_some());
+                            let (_, title, _) = scene.text.iter().find(|(_, _, style)| *style == Tokens::CAPTION_TEXT).unwrap();
+                            assert_eq!(title, &window_title(panel));
+                            assert!(scene.text.iter().any(|(_, text, style)| *style == 3 && text == crate::i18n::text(key)));
+                            let commands = scene.controls.iter().filter_map(|c| {
+                                let Action::Window(command) = c.action else { return None; };
+                                let x = (c.bounds.left + c.bounds.right) * 0.5;
+                                let y = TITLE_HEIGHT * 0.5;
+                                assert_eq!(c.bounds.top, 0.0);
+                                assert_eq!(frame_hit(x, y, 800.0, 560.0, maximized), HTCLIENT);
+                                let hit = scene.controls.iter().find(|item| scene.accepts_pointer(item, x, y)).unwrap();
+                                assert!(std::ptr::eq(c, hit));
+                                Some(command)
+                            }).collect::<Vec<_>>();
+                            assert_eq!(commands, [SC_MINIMIZE, if maximized { SC_RESTORE } else { SC_MAXIMIZE }, SC_CLOSE]);
+                        }
+                    }
+                }
+            });
+        }
+    }
+
+    #[test]
+    fn native_caption_buttons_restore_reuse_and_close_the_panel_settings_window() {
+        let _sta = crate::pane::test_support::apartment();
+        let state = Rc::new(RefCell::new(crate::pane::tests::test_state()));
+        let target = PanelId::new(1);
+        show(&state, target).unwrap();
+        let window = || state.borrow().panel_settings.as_ref().unwrap().1.hwnd();
+        let hwnd = window();
+        let click = |command| unsafe {
+            let scale = common::scale(hwnd);
+            let bounds = common::client(hwnd);
+            let size = (bounds.right as f32 / scale, bounds.bottom as f32 / scale);
+            let scene = build_scene(&state.borrow(), target, size, IsZoomed(hwnd) != 0, 0, &mut 0.0, None).unwrap();
+            let c = scene.controls.iter().find(|c| matches!(c.action, Action::Window(cmd) if cmd == command)).unwrap();
+            let x = (scale * (c.bounds.left + c.bounds.right) * 0.5) as isize;
+            let y = (scale * TITLE_HEIGHT * 0.5) as isize;
+            SendMessageW(hwnd, WM_LBUTTONDOWN, 1, (y << 16) | x);
+            SendMessageW(hwnd, WM_LBUTTONUP, 0, (y << 16) | x);
+            let mut message = MSG::default();
+            assert_ne!(PeekMessageW(&raw mut message, hwnd, WM_SYSCOMMAND, WM_SYSCOMMAND, PM_REMOVE), 0);
+            assert_eq!(message.wParam, command as usize);
+            DispatchMessageW(&raw const message);
+        };
+        unsafe {
+            SendMessageW(hwnd, WM_ACTIVATE, WA_INACTIVE as usize, 0);
+            assert_ne!(IsWindow(hwnd), 0);
+            state.borrow_mut().workspace.panel_mut(target).unwrap().set_title("Inbox");
+            SendMessageW(hwnd, WM_PAINT, 0, 0);
+            let mut title = [0; 128];
+            let len = GetWindowTextW(hwnd, title.as_mut_ptr(), title.len() as i32);
+            assert!(String::from_utf16_lossy(&title[..len as usize]).ends_with("Inbox"));
+            click(SC_MAXIMIZE);
+            assert_ne!(IsZoomed(hwnd), 0);
+            click(SC_RESTORE);
+            assert_eq!(IsZoomed(hwnd), 0);
+            click(SC_MINIMIZE);
+            assert_ne!(IsIconic(hwnd), 0);
+            show(&state, target).unwrap();
+            assert_eq!(window(), hwnd);
+            assert_eq!(IsIconic(hwnd), 0);
+            click(SC_CLOSE);
+            assert_eq!(IsWindow(hwnd), 0);
+            assert!(state.borrow().panel_settings.is_none());
+        }
+    }
+
+    #[test]
+    fn panel_settings_renders_each_page_with_the_settings_frame() {
+        let _sta = crate::pane::test_support::apartment();
+        let app = crate::pane::tests::test_state();
+        let painter = Painter::new().unwrap();
+        let device = windows_canvas::GpuDevice::new_warp().unwrap();
+        crate::i18n::with_locale(0, || {
+            for tab in 0..TABS.len() {
+                let scene = build_scene(&app, PanelId::new(1), (900.0, 600.0), false, tab, &mut 0.0, None).unwrap();
+                let bitmap = crate::pane::canvas::Offscreen::new(&device, 900, 600).unwrap();
+                painter.paint(&bitmap.target, &scene, 900.0, 600.0, 1.0, tab == 2, false, None, None, &Default::default()).unwrap();
+                let pixels = bitmap.pixels().unwrap();
+                assert!(pixels.chunks_exact(4).all(|p| p[3] == 255));
+                if let Some(dir) = std::env::var_os("LUCIDDESK_PANEL_SNAPSHOT_DIR") {
+                    std::fs::write(std::path::PathBuf::from(dir).join(format!("panel-settings-{tab}.bgra")), pixels).unwrap();
+                }
+            }
+        });
+    }
+
+    #[test]
     fn each_tab_builds_navigation_and_panel_controls() {
         let _apartment = crate::pane::test_support::apartment();
         let app = crate::pane::tests::test_state();
         let target = app.workspace.panels()[0].id();
         for tab in 0..TABS.len() {
             let mut scroll = 0.0;
-            let scene = build_scene(&app, target, WIDTH as f32, HEIGHT as f32, tab, &mut scroll, None)
+            let scene = build_scene(&app, target, (WIDTH as f32, HEIGHT as f32), false, tab, &mut scroll, None)
                 .expect("panel settings scene");
             assert!(scene.viewport.is_some());
             assert!(scene.controls.iter().any(|c| matches!(c.action, Action::Page(i) if i == tab && c.selected)));
