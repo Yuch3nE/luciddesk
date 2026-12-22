@@ -4,7 +4,7 @@
     clippy::cast_possible_truncation,
     clippy::cast_sign_loss
 )]
-use windows::canvas::{ColorF, Rect, RoundedRect, Vector2};
+use windows::canvas::{Brush, ColorF, Rect, RoundedRect, Vector2};
 
 use super::native_graphics::canvas_result;
 use super::{GroupModel, assets, canvas, layout::HEADER};
@@ -17,6 +17,8 @@ use windows::Win32::Graphics::Direct2D::ID2D1DeviceContext;
 
 use windows::core::Result;
 use windows_sys::Win32::Foundation::RECT;
+mod flyout_shadow;
+pub(super) use flyout_shadow::FlyoutShadow;
 mod redraw;
 mod tabview;
 pub(super) use redraw::Redraw;
@@ -227,6 +229,7 @@ impl Renderer {
             native,
             dark,
             false,
+            &mut FlyoutShadow::default(),
         )?;
         bitmap.as_ref().unwrap().pixels()
     }
@@ -243,6 +246,7 @@ impl Renderer {
         native: bool,
         dark: bool,
         composition_clip: bool,
+        shadow: &mut FlyoutShadow,
     ) -> Result<()> {
         canvas::draw_cached(target, scale, &self.frame_cache, |target| {
             use luciddesk_window::control_style::{Palette, panel_border_gradient};
@@ -280,8 +284,6 @@ impl Renderer {
             } else {
                 target.draw_elevation_border(&outer, border_grad, true, px);
             }
-            let has_leading_icon = super::menu::has_leading_column(rows);
-            let label_left = if has_leading_icon { 36.0 } else { 14.0 };
             for (index, row) in rows.iter().enumerate() {
                 let top = super::menu::row_top(rows, index);
                 if row.id == 0 {
@@ -310,71 +312,96 @@ impl Renderer {
                         &*hover,
                     );
                 }
-                let primary = if row.enabled { &text } else { &disabled };
-                let secondary = if row.enabled { &muted } else { &disabled };
-                let trailing_width = row.trailing_width();
-                let label_right_pad = if trailing_width > 0.0 { trailing_width + 18.0 } else { 14.0 };
-                if has_leading_icon && !row.icon.is_empty() {
-                    let slot = Rect::from_xywh(12.0, top, 18.0, super::menu::ROW_HEIGHT);
-                    if row
-                        .icon
-                        .chars()
-                        .next()
-                        .is_some_and(|ch| ('\u{e000}'..='\u{f8ff}').contains(&ch))
-                    {
-                        // The close glyph uses the full em square, all the way to the corners.
-                        let format = if row.icon == super::menu::CLOSE_ICON {
-                            &self.sort_icons
-                        } else {
-                            &self.menu_icons
-                        };
-                        target.clipped_icon(row.icon, format, &slot, primary);
-                    } else {
-                        target.clipped_cached_text(row.icon, &self.regular_label, &slot, primary);
-                    }
-                }
-                target.clipped_cached_text(
-                    row.label.as_ref(),
-                    &self.regular_label,
-                    &Rect::from_xywh(
-                        label_left,
-                        top,
-                        (width - label_left - label_right_pad).max(0.0),
-                        super::menu::ROW_HEIGHT,
-                    ),
-                    primary,
-                );
-                if !row.children.is_empty() {
-                    target.clipped_icon(
-                        "\u{e76c}",
-                        &self.sort_icons,
-                        &Rect::from_xywh(width - 24.0, top, 14.0, super::menu::ROW_HEIGHT),
-                        secondary,
-                    );
-                } else if row.trailing_is_icon() {
-                    target.clipped_icon(
-                        row.trailing.as_ref(),
-                        &self.sort_icons,
-                        &Rect::from_xywh(width - 24.0, top, 14.0, super::menu::ROW_HEIGHT),
-                        secondary,
-                    );
-                } else if !row.trailing.is_empty() {
-                    target.clipped_cached_text(
-                        row.trailing.as_ref(),
-                        &self.menu_shortcut,
-                        &Rect::from_xywh(
-                            width - trailing_width - 12.0,
-                            top,
-                            trailing_width,
-                            super::menu::ROW_HEIGHT,
-                        ),
-                        secondary,
-                    );
-                }
             }
+            let draw_ink = |text: &Brush, muted: &Brush, disabled: &Brush| {
+                self.draw_flyout_ink(&target, rows, width, text, muted, disabled);
+            };
+            if native {
+                shadow.draw(&target, &outer.rect, dark, draw_ink);
+            }
+            draw_ink(&text, &muted, &disabled);
             target.finish()
         })
     }
+
+    fn draw_flyout_ink(
+        &self,
+        target: &canvas::DrawPass<'_>,
+        rows: &[super::menu::Entry],
+        width: f32,
+        text: &Brush,
+        muted: &Brush,
+        disabled: &Brush,
+    ) {
+        let has_leading_icon = super::menu::has_leading_column(rows);
+        let label_left = if has_leading_icon { 36.0 } else { 14.0 };
+        for (index, row) in rows.iter().enumerate() {
+            if row.id == 0 { continue; }
+            let top = super::menu::row_top(rows, index);
+            let primary = if row.enabled { text } else { disabled };
+            let secondary = if row.enabled { muted } else { disabled };
+            let trailing_width = row.trailing_width();
+            let label_right_pad = if trailing_width > 0.0 { trailing_width + 18.0 } else { 14.0 };
+            if has_leading_icon && !row.icon.is_empty() {
+                let slot = Rect::from_xywh(12.0, top, 18.0, super::menu::ROW_HEIGHT);
+                if row
+                    .icon
+                    .chars()
+                    .next()
+                    .is_some_and(|ch| ('\u{e000}'..='\u{f8ff}').contains(&ch))
+                {
+                    // The close glyph uses the full em square, all the way to the corners.
+                    let format = if row.icon == super::menu::CLOSE_ICON {
+                        &self.sort_icons
+                    } else {
+                        &self.menu_icons
+                    };
+                    target.clipped_icon(row.icon, format, &slot, primary);
+                } else {
+                    target.clipped_cached_text(row.icon, &self.regular_label, &slot, primary);
+                }
+            }
+            target.clipped_cached_text(
+                row.label.as_ref(),
+                &self.regular_label,
+                &Rect::from_xywh(
+                    label_left,
+                    top,
+                    (width - label_left - label_right_pad).max(0.0),
+                    super::menu::ROW_HEIGHT,
+                ),
+                primary,
+            );
+            if !row.children.is_empty() {
+                target.clipped_icon(
+                    "\u{e76c}",
+                    &self.sort_icons,
+                    &Rect::from_xywh(width - 24.0, top, 14.0, super::menu::ROW_HEIGHT),
+                    secondary,
+                );
+            } else if row.trailing_is_icon() {
+                target.clipped_icon(
+                    row.trailing.as_ref(),
+                    &self.sort_icons,
+                    &Rect::from_xywh(width - 24.0, top, 14.0, super::menu::ROW_HEIGHT),
+                    secondary,
+                );
+            } else if !row.trailing.is_empty() {
+                target.clipped_cached_text(
+                    row.trailing.as_ref(),
+                    &self.menu_shortcut,
+                    &Rect::from_xywh(
+                        width - trailing_width - 12.0,
+                        top,
+                        trailing_width,
+                        super::menu::ROW_HEIGHT,
+                    ),
+                    secondary,
+                );
+            }
+        }
+    }
+
     pub fn new() -> Result<Self> {
         use windows::canvas::{FontWeight, ParagraphAlignment, TextAlignment, TextFormat, WordWrapping};
         let (family, size) = assets::font();

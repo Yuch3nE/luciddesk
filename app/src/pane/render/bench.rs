@@ -322,6 +322,7 @@ fn multi_window_render_latency() {
                     surface.native,
                     true,
                     surface.has_composition_clip(),
+                    &mut super::FlyoutShadow::default(),
                 )
                 .unwrap();
             draw.push(start.elapsed().as_micros());

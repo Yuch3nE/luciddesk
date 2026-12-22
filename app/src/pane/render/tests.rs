@@ -338,6 +338,62 @@ fn canvas_flyout_retains_transparency_and_hover_after_resize() {
 }
 
 #[test]
+fn flyout_shadow_is_local_to_glyphs_and_fades_on_both_themes() {
+    use crate::pane::menu;
+    let _sta = crate::pane::test_support::apartment();
+    let mut renderer = Renderer::new().unwrap();
+    let mut parent = menu::entry(2, "视图", "", "");
+    parent.children.push(menu::entry(3, "列表", "", ""));
+    let rows = [
+        menu::entry(1, "刷新", "\u{e72c}", "F5"),
+        menu::entry(0, "", "", ""),
+        parent,
+    ];
+    for scale in [1.0_f32, 1.5, 2.0] {
+        let width = (240.0 * scale) as u32;
+        let height = ((menu::row_top(&rows, rows.len()) + 4.0) * scale).ceil() as u32;
+        renderer.prepare(width, height, scale).unwrap();
+        let (_, _, bitmap, target) = renderer.target.as_ref().unwrap();
+        let render = |dark, shadow: &mut FlyoutShadow| {
+            renderer.paint_flyout(
+                target, width, height, scale, &rows, &[], true, dark, false, shadow,
+            ).unwrap();
+            bitmap.as_ref().unwrap().pixels().unwrap()
+        };
+        let mut strong = FlyoutShadow::new(0.6);
+        for dark in [true, false] {
+            let plain = render(dark, &mut FlyoutShadow::default());
+            let half = render(dark, &mut FlyoutShadow::new(0.3));
+            let full = render(dark, &mut strong);
+            assert!(full == render(dark, &mut strong), "cached shadow changed the frame");
+            // Compare only the halo outside the original glyph coverage.
+            let mut peaks = [0_u8; 4];
+            for (i, pixel) in full.chunks_exact(4).enumerate() {
+                let x = (i % width as usize) as f32 / scale;
+                let y = (i / width as usize) as f32 / scale;
+                let start = i * 4;
+                let before = &plain[start..start + 4];
+                if (100.0..150.0).contains(&x)
+                    || (menu::row_top(&rows, 1)..menu::row_top(&rows, 2)).contains(&y)
+                {
+                    assert_eq!(pixel, before, "menu background or divider changed");
+                }
+                if before[3] != 0 || pixel[3] == 0 { continue; }
+                let alpha = pixel[3];
+                assert!(alpha <= 154 && (2 * u16::from(half[start + 3])).abs_diff(u16::from(alpha)) <= 2);
+                // Premultiplied black on white or white on black, opposite to the text.
+                let tone = if dark { 0 } else { alpha };
+                assert!(pixel[..3].iter().all(|v| v.abs_diff(tone) <= 1));
+                let region = if x < 33.0 { 0 } else if x < 100.0 { 1 }
+                    else if y < menu::row_top(&rows, 1) { 2 } else { 3 };
+                peaks[region] = peaks[region].max(alpha);
+            }
+            assert!(peaks.iter().all(|&peak| peak > 20), "icon, text, shortcut, arrow: {peaks:?}");
+        }
+    }
+}
+
+#[test]
 fn flyout_close_icon_uses_a_smaller_optical_size() {
     use crate::pane::menu;
     let _apartment = crate::pane::test_support::apartment();

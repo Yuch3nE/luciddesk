@@ -8,7 +8,8 @@
     clippy::cast_precision_loss,
     clippy::cast_sign_loss
 )]
-use super::{columns, composition::Surface, render::Renderer};
+use super::render::{FlyoutShadow, Renderer};
+use super::{columns, composition::Surface};
 use super::window::common;
 use crate::window_visibility::HiddenWindow;
 use luciddesk_core::Backdrop;
@@ -207,6 +208,12 @@ pub(super) enum FlyoutMaterial {
 }
 
 impl FlyoutMaterial {
+    fn shadow_opacity(self) -> f32 {
+        let Self::Panel(material) = self else { return 0.0; };
+        // Stored strengths 0..50 correspond to the slider's -50..default.
+        0.6 * f32::from(50_u8.saturating_sub(material.strength().unwrap_or(50))) / 50.0
+    }
+
     fn resolve(self, dark: bool) -> Backdrop {
         match self {
             Self::Panel(material) => material,
@@ -297,9 +304,13 @@ fn panel_menus_inherit_material_while_tray_and_picker_keep_their_defaults() {
                 let tuned = base.with_strength(strength);
                 assert_eq!(FlyoutMaterial::Panel(tuned).resolve(dark), tuned);
                 assert_eq!(FlyoutMaterial::Standard(tuned).resolve(dark), base);
+                assert_eq!(FlyoutMaterial::Standard(tuned).shadow_opacity(), 0.0);
+                let expected = (0.6 - f32::from(strength) * 0.012).max(0.0);
+                assert!((FlyoutMaterial::Panel(tuned).shadow_opacity() - expected).abs() < 1e-6);
             }
         }
         assert_eq!(FlyoutMaterial::Picker.resolve(dark), Backdrop::Acrylic);
+        assert_eq!(FlyoutMaterial::Picker.shadow_opacity(), 0.0);
         assert_eq!(FlyoutMaterial::Panel(Backdrop::MicaAlt).resolve(dark), Backdrop::MicaAlt);
         let solid = Backdrop::Solid { color: 0x112233, opacity: 0.3 };
         assert_eq!(FlyoutMaterial::Panel(solid).resolve(dark), solid);
@@ -327,15 +338,16 @@ fn panel_menu_content_leaves_the_composited_material_uncovered() {
         surface.theme(hwnd, dark);
         for base in [Backdrop::Mica, Backdrop::Acrylic] {
             for strength in [0, 10, 49, 50, 100] {
-                let material = FlyoutMaterial::Panel(base.with_strength(strength)).resolve(dark);
+                let policy = FlyoutMaterial::Panel(base.with_strength(strength));
+                let material = policy.resolve(dark);
                 surface.material(hwnd, material).unwrap();
                 let target = surface.begin_frame(240, 48).unwrap();
                 assert!(surface.native);
                 renderer.paint_flyout(
                     &target, 240, 48, 1.0, &rows, &[0.0], surface.native,
-                    dark, surface.has_composition_clip(),
+                    dark, surface.has_composition_clip(), &mut FlyoutShadow::new(policy.shadow_opacity()),
                 ).unwrap();
-                // The swap chain contains text and borders only. The material is below it.
+                // Only glyphs, their shadows and borders sit above the material.
                 let pixels = surface.readback().unwrap();
                 let mut interior = pixels.chunks_exact(240 * 4).skip(8).take(32);
                 assert!(
@@ -659,6 +671,7 @@ fn show_level(
     let parent_row = submenu.as_ref().map(|child| child.parent_row);
     let accepts_text = picker_options.is_some();
     let mut dark = super::theme::is_dark(theme);
+    let mut shadow = FlyoutShadow::new(backdrop.shadow_opacity());
     let scale = common::scale(owner);
     let downlevel = super::composition::downlevel_transient_windows();
     let animate = luciddesk_window::controls::motion::animations_enabled();
@@ -883,6 +896,7 @@ fn show_level(
                             value.native,
                             dark,
                             clipped,
+                            &mut shadow,
                         )?; }
                         if !value.end_frame()? {
                             return Ok(());
