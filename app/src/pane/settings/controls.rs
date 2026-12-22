@@ -18,6 +18,11 @@ thread_local! {
     static DROPDOWNS: RefCell<HashMap<HWND, Rc<Cell<DropdownPhase>>>> = RefCell::new(HashMap::new());
 }
 
+#[cfg(test)]
+pub(super) fn has_dropdown(owner: HWND) -> bool {
+    DROPDOWNS.with_borrow(|requests| requests.contains_key(&owner))
+}
+
 pub(super) fn dropdown_is_open(owner: HWND, bounds: Rect) -> bool {
     DROPDOWNS.with_borrow(|requests| {
         requests.get(&owner).is_some_and(|phase| {
@@ -75,7 +80,16 @@ pub(super) fn cancel_dropdown(hwnd: HWND) {
     }
 }
 
-pub(super) fn dropdown_owner_message(hwnd: HWND, msg: u32, wp: usize) {
+pub(super) fn combo_shortcut(current: Option<&Control>, msg: u32, key: u16) -> bool {
+    use windows_sys::Win32::UI::{Input::KeyboardAndMouse::*, WindowsAndMessaging::WM_SYSKEYDOWN};
+    // Alt+F4 must still reach the system window procedure.
+    let shortcut = if msg == WM_SYSKEYDOWN { key == VK_DOWN } else { key == VK_F4 };
+    shortcut && current.is_some_and(|c| c.enabled && matches!(c.kind, ControlKind::Combo))
+}
+
+// All settings hosts cancel stale popups before handling window messages and
+// drain deferred selections through the same retry path.
+pub(super) fn dropdown_owner_message(hwnd: HWND, msg: u32, wp: usize) -> (u32, bool) {
     use windows_sys::Win32::UI::{Input::KeyboardAndMouse::*, WindowsAndMessaging::*};
     if matches!(msg, WM_CLOSE | WM_DESTROY | WM_CANCELMODE | WM_MOVE | WM_SIZE | WM_DPICHANGED
         | WM_ENTERSIZEMOVE | WM_NCLBUTTONDOWN | WM_LBUTTONDOWN | WM_MOUSEWHEEL)
@@ -92,6 +106,8 @@ pub(super) fn dropdown_owner_message(hwnd: HWND, msg: u32, wp: usize) {
             cancel_dropdown(hwnd);
         }
     }
+    let retry = msg == WM_TIMER && wp == super::SELECT_SETTING_TIMER;
+    (if retry { super::SELECT_SETTING } else { msg }, retry)
 }
 
 pub(super) fn screen_anchor(
@@ -204,6 +220,7 @@ pub(super) enum ControlId {
     Command(super::classification::Command),
     Change(std::mem::Discriminant<super::Event>),
     Dropdown(Option<std::mem::Discriminant<Action>>),
+    ChangeDropdown(std::mem::Discriminant<super::Event>),
     Channel(u8),
     Other(std::mem::Discriminant<Action>),
 }
@@ -217,7 +234,10 @@ impl Control {
             Action::ProjectLink(link) => ControlId::Link(link),
             Action::Classification(command) => ControlId::Command(*command),
             Action::Change(event) => ControlId::Change(discriminant(event)),
-            Action::Dropdown(options) => ControlId::Dropdown(options.first().map(|o| discriminant(&o.1))),
+            Action::Dropdown(options) => match options.first().map(|o| &o.1) {
+                Some(Action::Change(event)) => ControlId::ChangeDropdown(discriminant(event)),
+                first => ControlId::Dropdown(first.map(discriminant)),
+            },
             Action::Channel(channel, _) => ControlId::Channel(*channel),
             action => ControlId::Other(discriminant(action)),
         }
@@ -477,6 +497,7 @@ pub(super) fn open_dropdown(
     sender: Sender<Action>,
 ) {
     use windows_sys::Win32::UI::WindowsAndMessaging::{IsIconic, IsWindowVisible};
+    if options.is_empty() { return; }
     let Some(request) = DropdownRequest::reserve(hwnd) else { return };
     let options = std::sync::Arc::clone(options);
     let anchor = screen_anchor(hwnd, bounds, scale);
@@ -551,7 +572,9 @@ fn dropdown_action(options: &[(String, Action, bool)], command: i32) -> Option<A
     usize::try_from(command.checked_sub(1)?)
         .ok()
         .and_then(|index| options.get(index))
-        .filter(|(_, _, selected)| !selected)
+        // Repeating a sort field reverses its direction, just like the panel menu.
+        .filter(|(_, action, selected)| !selected || matches!(action,
+            Action::Change(super::Event::SortPaneColumn(..) | super::Event::SortFolder(_))))
         .map(|(_, action, _)| action.clone())
 }
 
@@ -634,6 +657,8 @@ mod tests {
             Some(Action::Page(2))
         ));
         assert!(dropdown_action(&[], 1).is_none());
+        let sort = [("Name".into(), Action::Change(crate::pane::Event::SortFolder(0)), true)];
+        assert!(matches!(dropdown_action(&sort, 1), Some(Action::Change(crate::pane::Event::SortFolder(0)))));
     }
 
     #[test]

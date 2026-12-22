@@ -855,7 +855,8 @@ impl<'a> SettingsForm<'a> {
         self.scene.controls.last_mut().unwrap().bounds = r;
     }
     pub fn combo(&mut self, title: &str, description: &str, label: &str, action: Action) {
-        let r = self.card(title, description, 232.0);
+        let width = (self.width - 2.0 * Tokens::INSET).clamp(1.0, 232.0);
+        let r = self.card(title, description, width);
         self.scene
             .control(ControlKind::Combo, r, label, action, false);
     }
@@ -863,16 +864,21 @@ impl<'a> SettingsForm<'a> {
         (self.scene, Rect::from_xywh(self.x, self.y, self.width, 0.0))
     }
     pub fn dropdown(&mut self, title: &str, description: &str, options: Vec<(&str, Action, bool)>) {
+        let fallback = options.first().map_or("", |(label, _, _)| *label);
+        self.dropdown_with_placeholder(title, description, options, fallback);
+    }
+    pub fn dropdown_with_placeholder(
+        &mut self, title: &str, description: &str, options: Vec<(&str, Action, bool)>, placeholder: &str,
+    ) {
         let label = options
             .iter()
             .find(|(_, _, selected)| *selected)
-            .or_else(|| options.first())
-            .map_or("", |(label, _, _)| *label);
+            .map_or(placeholder, |(label, _, _)| *label);
         let enabled = !options.is_empty();
         let action = Action::Dropdown(
             options
-                .iter()
-                .map(|(label, action, selected)| ((*label).to_owned(), action.clone(), *selected))
+                .into_iter()
+                .map(|(label, action, selected)| (label.to_owned(), action, selected))
                 .collect(),
         );
         self.combo(title, description, label, action);
@@ -1223,11 +1229,8 @@ impl<'a> SettingsForm<'a> {
         let needed = cell * choices.len() as f32
             + segment_gap * choices.len().saturating_sub(1) as f32
             + 2.0 * track_pad;
-        if needed > self.width - 32.0 {
-            self.info(title, description);
-            for (label, action, selected) in choices {
-                self.option(label, action, selected);
-            }
+        if needed > self.width - 2.0 * Tokens::INSET {
+            self.dropdown_with_placeholder(title, description, choices, "—");
             return;
         }
         let r = self.card(title, description, needed);

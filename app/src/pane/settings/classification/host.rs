@@ -36,7 +36,7 @@ pub(super) fn show(state: &Rc<RefCell<PaneApp>>, tab: Tab, source: Option<HWND>)
         .ex_style(WS_EX_APPWINDOW | WS_EX_NOREDIRECTIONBITMAP | WS_EX_NOACTIVATE)
         .on_message(move |raw, msg, wp, lp| {
             let hwnd = raw.cast();
-            controls::dropdown_owner_message(hwnd, msg, wp);
+            let (msg, retry_setting) = controls::dropdown_owner_message(hwnd, msg, wp);
             if msg == SELECT_TAB {
                 controls::cancel_dropdown(hwnd);
             }
@@ -205,10 +205,10 @@ pub(super) fn show(state: &Rc<RefCell<PaneApp>>, tab: Tab, source: Option<HWND>)
                         organizer.store_revision = None;
                     }
                 }
-                SELECT_SETTING | WM_TIMER if msg == SELECT_SETTING || wp == SELECT_SETTING_TIMER => {
+                SELECT_SETTING => {
                     let available = state.try_borrow_mut().is_ok();
                     if let Some(action) = controls::receive_setting_action(
-                        hwnd, &action_receiver, available, msg == WM_TIMER,
+                        hwnd, &action_receiver, available, retry_setting,
                     ) {
                         organizer.invoke(&state, hwnd, &action, None, scale, &action_sender);
                     }
@@ -1151,8 +1151,7 @@ impl Organizer {
             }
         }
         let current = self.focus.and_then(|index| scene.controls.get(index));
-        let combo = current.is_some_and(|control| matches!(control.kind, ControlKind::Combo))
-            && (key == VK_F4 || (msg == WM_SYSKEYDOWN && key == VK_DOWN));
+        let combo = controls::combo_shortcut(current, msg, key);
         if msg == WM_SYSKEYDOWN && !combo {
             if matches!(key, VK_UP | VK_DOWN)
                 && self.keyboard_reorder(state, hwnd, key == VK_UP)
@@ -1198,6 +1197,11 @@ impl Organizer {
                 },
             ),
             VK_SPACE | VK_RETURN | VK_F4 | VK_DOWN => {
+                if msg != CLASSIFICATION_KEY && lp & (1 << 30) != 0
+                    && current.is_some_and(|c| matches!(c.kind, ControlKind::Combo))
+                {
+                    return true;
+                }
                 if let Some(control) = current
                     .filter(|control| {
                         control.enabled && (combo || matches!(key, VK_SPACE | VK_RETURN))

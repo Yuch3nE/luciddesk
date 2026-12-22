@@ -1018,17 +1018,16 @@ fn folder_modes_fit_minimum_window_and_show_current_choice() {
             let Action::FolderDefaults(next) = c.action else { panic!("column must update folder defaults") };
             assert_eq!(next.columns, folder::Defaults::default().columns ^ (1 << (index + 1)));
         }
-        let choices: Vec<_> = s
-            .controls
-            .iter()
-            .filter(|c| matches!(c.action, Action::FolderEntryMode(_)))
-            .collect();
+        let (control, choices) = s.controls.iter().find_map(|c| match &c.action {
+            Action::Dropdown(items) if items.iter().any(|(_, action, _)| matches!(action, Action::FolderEntryMode(_)))
+                => Some((c, items)),
+            _ => None,
+        }).unwrap();
+        assert!(matches!(control.kind, ControlKind::Combo));
         assert_eq!(choices.len(), 2);
-        assert_eq!(choices.iter().filter(|c| c.selected).count(), 1);
-        assert!(
-            choices.iter().any(|c| c.selected
-                && matches!(c.action, Action::FolderEntryMode(value) if value == mode))
-        );
+        assert_eq!(choices.iter().filter(|item| item.2).count(), 1);
+        assert!(choices.iter().any(|(label, action, selected)| *selected && label == &control.label
+            && matches!(action, Action::FolderEntryMode(value) if *value == mode)));
         let color_toggles: Vec<_> = s.controls.iter()
             .filter(|c| matches!(c.action, Action::Change(Event::SetFolderTitleIconColor(_))))
             .collect();
@@ -1860,6 +1859,38 @@ fn color_channel_titles_align_with_slider_centers() {
                 (label.top + label.bottom) / 2.0,
                 (control.top + control.bottom) / 2.0
             );
+        }
+    }
+}
+
+#[test]
+fn narrow_choices_use_one_combo_and_keep_selection_and_action() {
+    let _sta = crate::pane::test_support::apartment();
+    for width in [800.0, 260.0, 800.0] {
+        let mut scene = Scene::empty(Backdrop::Mica, 24.0, 0.0);
+        let mut form = SettingsForm::new(&mut scene, width, "");
+        form.title_badge("Global").choices("Theme", "", vec![
+            ("System", Action::Page(1), false),
+            ("Light", Action::Page(2), true),
+            ("Dark", Action::Page(3), false),
+        ]);
+        assert_eq!(scene.cards.len(), 1);
+        assert!(scene.text.iter().any(|(_, label, _)| label == "Global"));
+        if width == 800.0 {
+            assert_eq!(scene.segment_tracks.len(), 1);
+            assert_eq!(scene.controls.len(), 3);
+            assert!(scene.controls[1].selected);
+        } else {
+            assert!(scene.segment_tracks.is_empty());
+            assert_eq!(scene.controls.len(), 1);
+            let combo = &scene.controls[0];
+            assert!(matches!(combo.kind, ControlKind::Combo));
+            assert_eq!(combo.label, "Light");
+            assert!(combo.bounds.left >= scene.cards[0].left && combo.bounds.right <= scene.cards[0].right);
+            let Action::Dropdown(items) = &combo.action else { panic!("missing choices") };
+            assert_eq!(items.len(), 3);
+            assert!(matches!(items[1], (_, Action::Page(2), true)));
+            assert!(matches!(items[2], (_, Action::Page(3), false)));
         }
     }
 }

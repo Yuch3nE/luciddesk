@@ -244,9 +244,7 @@ fn show_from(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: usize, sou
         crate::i18n::text("ui-luciddesk-settings"), (DEFAULT_WIDTH, DEFAULT_HEIGHT), WS_OVERLAPPEDWINDOW,
         WS_EX_APPWINDOW | WS_EX_NOREDIRECTIONBITMAP | WS_EX_NOACTIVATE, std::ptr::null_mut(),
         move |hwnd, msg, wp, lp| {
-            controls::dropdown_owner_message(hwnd, msg, wp);
-            let retry_setting = msg == WM_TIMER && wp == SELECT_SETTING_TIMER;
-            let msg = if retry_setting { SELECT_SETTING } else { msg };
+            let (msg, retry_setting) = controls::dropdown_owner_message(hwnd, msg, wp);
             if let Some(result) = WindowHost::frame_message(msg) {
                 return Some(result);
             }
@@ -940,9 +938,8 @@ fn show_from(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: usize, sou
                         common::invalidate(hwnd);
                         return Some(0);
                     }
-                    let open_combo = focus.and_then(|i| scene.controls.get(i))
-                        .is_some_and(|c| c.enabled && matches!(c.kind, ControlKind::Combo))
-                        && (wp == VK_F4 as usize || (msg == WM_SYSKEYDOWN && wp == VK_DOWN as usize));
+                    let current = focus.and_then(|i| scene.controls.get(i));
+                    let open_combo = controls::combo_shortcut(current, msg, wp as u16);
                     if msg == WM_SYSKEYDOWN && !open_combo { return None; }
                     if wp == VK_ESCAPE as usize {
                         if page == 7 {
@@ -989,7 +986,10 @@ fn show_from(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: usize, sou
                             }
                         }
                     } else if open_combo || wp == VK_SPACE as usize || wp == VK_RETURN as usize {
-                        activate = focus;
+                        if lp & (1 << 30) == 0 || !current.is_some_and(|c| matches!(c.kind, ControlKind::Combo))
+                        {
+                            activate = focus;
+                        }
                     }
                 }
                 _ => return None,
@@ -1056,16 +1056,14 @@ fn show_from(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: usize, sou
             } else {
                 None
             };
-            let clicked = activate.and_then(|i| scene.controls.get(i)).filter(|c| c.enabled);
+            let clicked = activate.and_then(|i| scene.controls.get(i)).filter(|c| c.enabled && available);
             if let Some((action, bounds)) = queued_action.as_ref().map(|action| (action, None))
-                .or_else(|| clicked.map(|c| (&c.action, Some(c.bounds))))
-                .filter(|_| available)
+                .or_else(|| clicked.map(|c| {
+                    let bounds = scroll.activation_bounds(scene, c, matches!(msg, WM_KEYDOWN | WM_SYSKEYDOWN));
+                    if scroll.offset != scene.scroll_offset { scene_key = None; }
+                    (&c.action, Some(bounds))
+                }))
             {
-                if matches!(action, Action::Dropdown(_)) {
-                    // The clicked bounds already include this frame's visual scroll.
-                    // Stop here so the deferred popup and its field stay aligned.
-                    scroll.jump(scroll.offset);
-                }
                 plugin_dirty |= matches!(action, Action::Page(_) | Action::PluginPage(_) | Action::PluginAction(..) | Action::PluginEnabled(..));
                 let scroll_before_action = scroll.offset;
                 if actions::execute(actions::Context {

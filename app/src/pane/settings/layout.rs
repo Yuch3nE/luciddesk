@@ -387,7 +387,7 @@ pub(super) fn folder_defaults(
         crate::i18n::text("ui-set-folder-navigation-and-the-default-view-for-new-folder-panels"),
     );
     form.section(crate::i18n::text("ui-folder-navigation"));
-    form.choices(
+    form.dropdown(
         crate::i18n::text("ui-open-subfolders-in"),
         crate::i18n::text("ui-used-on-double-click-or-enter-in-all-folder-panels"),
         [
@@ -560,7 +560,7 @@ fn text_readability(
     form.group(|form| {
         if let Some(target) = panel {
             use luciddesk_core::PanelText;
-            form.choices(
+            form.dropdown(
                 crate::i18n::text("ui-panel-text"),
                 crate::i18n::text("ui-automatic-mode-selects-text-brightness-for-the-background"),
                 [
@@ -591,7 +591,7 @@ fn text_readability(
             options.text_protection,
             Action::Change(protection),
         );
-        form.choices(
+        form.dropdown(
             crate::i18n::text("ui-text-shadow"),
             crate::i18n::text(if show_mica {
                 "ui-text-shadow-description"
@@ -983,7 +983,7 @@ fn scene_with_mica(
                     !interface_flags::TITLE_EMOJI.get(),
                 )),
             );
-            form.choices(
+            form.dropdown(
                 crate::i18n::text("ui-panel-text"),
                 crate::i18n::text("ui-automatic-mode-selects-text-brightness-for-the-background"),
                 [
@@ -1096,7 +1096,7 @@ pub(super) fn file_preview(
             value.enabled || availability == Some(peek::Availability::Ready),
             Action::PeekEnable,
         );
-        form.choices(
+        form.dropdown(
             crate::i18n::text("ui-preview-app"),
             crate::i18n::text("ui-choose-the-app-used-for-file-previews"),
             [peek::Provider::Peek, peek::Provider::QuickLook]

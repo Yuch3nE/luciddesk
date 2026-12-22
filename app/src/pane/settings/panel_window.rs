@@ -64,6 +64,7 @@ pub(in crate::pane) fn show(state: &Rc<RefCell<PaneApp>>, target: PanelId) -> Re
     let mut interface_motion = motions::InterfaceMotion::default();
     let mut timer = motions::FrameTimer::default();
     let mut native_title = title.clone();
+    let (action_sender, action_receiver) = std::sync::mpsc::channel();
 
     let window = crate::window_visibility::HiddenWindow::create(
         &title,
@@ -72,6 +73,7 @@ pub(in crate::pane) fn show(state: &Rc<RefCell<PaneApp>>, target: PanelId) -> Re
         WS_EX_APPWINDOW | WS_EX_NOREDIRECTIONBITMAP | WS_EX_NOACTIVATE,
         std::ptr::null_mut(),
         move |hwnd, msg, wp, lp| {
+            let (msg, retry_setting) = controls::dropdown_owner_message(hwnd, msg, wp);
             let interrupted = GestureEnd::from_message(msg, wp) == Some(GestureEnd::Interrupted)
                 || (msg == WM_KEYDOWN && wp == VK_ESCAPE as usize && tab == COLORS)
                 || matches!(msg, WM_SIZE | WM_DPICHANGED | crate::i18n::CHANGED);
@@ -189,7 +191,16 @@ pub(in crate::pane) fn show(state: &Rc<RefCell<PaneApp>>, target: PanelId) -> Re
             let (w, h) = (bounds.right as f32 / scale, bounds.bottom as f32 / scale);
             let maximized = unsafe { IsZoomed(hwnd) } != 0;
             let mut activate = None;
+            let mut anchor = None;
             match msg {
+                SELECT_SETTING => {
+                    activate = controls::receive_setting_action(
+                        hwnd, &action_receiver, state.try_borrow_mut().is_ok(), retry_setting,
+                    );
+                    if activate.is_none() || !is_current(&state.borrow(), hwnd, target) {
+                        return Some(0);
+                    }
+                }
                 WM_PAINT => {
                     WindowHost::acknowledge_paint(hwnd);
                     if bounds.right <= 0 || bounds.bottom <= 0 { return Some(0); }
@@ -249,15 +260,17 @@ pub(in crate::pane) fn show(state: &Rc<RefCell<PaneApp>>, target: PanelId) -> Re
                     common::invalidate(hwnd);
                     return Some(0);
                 }
-                WM_KEYDOWN if press.is_none() && scroll_drag.active().is_none() => {
+                WM_KEYDOWN | WM_SYSKEYDOWN if press.is_none() && scroll_drag.active().is_none() => {
                     let key = wp as u16;
                     let scene = {
                         let app = state.try_borrow().ok()?;
                         build_scene(&app, target, (w, h), maximized, tab, &mut scroll.offset, None)?
                     };
                     let current = focus.and_then(|i| scene.controls.get(i)).filter(|c| c.enabled);
+                    let open_combo = controls::combo_shortcut(current, msg, key);
+                    if msg == WM_SYSKEYDOWN && !open_combo { return None; }
                     match key {
-                        VK_TAB | VK_UP | VK_DOWN => {
+                        VK_TAB | VK_UP | VK_DOWN if !open_combo => {
                             focus = scene.next_focus(focus, key);
                             keyboard_focus = true;
                             if let Some(control) = focus.and_then(|i| scene.controls.get(i))
@@ -270,7 +283,8 @@ pub(in crate::pane) fn show(state: &Rc<RefCell<PaneApp>>, target: PanelId) -> Re
                             let step = scene.viewport.map_or(0.0, |v| v.bottom - v.top - 16.0);
                             scroll.request(scroll.target + if key == VK_NEXT { step } else { -step }, scene.scroll_max);
                         }
-                        VK_SPACE | VK_RETURN if lp & (1 << 30) == 0 => {
+                        _ if (open_combo || matches!(key, VK_SPACE | VK_RETURN)) && lp & (1 << 30) == 0 => {
+                            anchor = current.map(|control| scroll.activation_bounds(&scene, control, true));
                             activate = current.map(|control| control.action.clone());
                         }
                         VK_LEFT | VK_RIGHT | VK_HOME | VK_END => {
@@ -334,6 +348,7 @@ pub(in crate::pane) fn show(state: &Rc<RefCell<PaneApp>>, target: PanelId) -> Re
                                 if valid.is_some() { dispatch(&state, target, event); }
                                 restore_preview(&state, target);
                             } else if hit == Some(held.index) {
+                                anchor = valid.map(|control| scroll.activation_bounds(&scene, control, false));
                                 activate = valid.map(|control| control.action.clone());
                             }
                         }
@@ -354,6 +369,16 @@ pub(in crate::pane) fn show(state: &Rc<RefCell<PaneApp>>, target: PanelId) -> Re
             if let Some(action) = activate {
                 let action = if matches!(action, Action::SolidColor) { Action::Page(COLORS) } else { action };
                 match action {
+                    Action::Dropdown(options) => {
+                        if let Some(bounds) = anchor {
+                            let appearance = {
+                                let app = state.try_borrow().ok()?;
+                                let mode = if scene_dark(&app, target) { PanelTheme::Dark } else { PanelTheme::Light };
+                                (mode, app.workspace.appearance_or_default().1)
+                            };
+                            controls::open_dropdown(hwnd, appearance, scale, bounds, &options, action_sender.clone());
+                        }
+                    }
                     Action::Window(command) => window_command(hwnd, command),
                     Action::Page(page) if page <= COLORS => {
                         if tab != page { toggle_motion.clear(); }
@@ -423,11 +448,13 @@ fn restore_preview(state: &Rc<RefCell<PaneApp>>, target: PanelId) {
     }
 }
 
+fn is_current(app: &PaneApp, hwnd: HWND, target: PanelId) -> bool {
+    app.panel_settings.as_ref().is_some_and(|(id, window)| *id == target && window.hwnd() == hwnd)
+        && app.workspace.panel(target).is_some()
+}
+
 fn confirm_reset(state: &Rc<RefCell<PaneApp>>, hwnd: HWND, target: PanelId) {
-    let current = |app: &PaneApp| {
-        app.panel_settings.as_ref().is_some_and(|(id, window)| *id == target && window.hwnd() == hwnd)
-            && app.workspace.panel(target).is_some()
-    };
+    let current = |app: &PaneApp| is_current(app, hwnd, target);
     let body = {
         let app = state.borrow();
         if !current(&app) { return; }
@@ -720,7 +747,7 @@ fn layout_tab(form: &mut SettingsForm<'_>, panel: &Panel, target: PanelId, optio
         form.section(crate::i18n::text("ui-tabs"));
         form.group(|form| {
             let style = interface_flags::panel_tab_style(panel.tab_style());
-            form.choices(
+            form.dropdown(
                 crate::i18n::text("ui-tab-style"),
                 crate::i18n::text("ui-tab-style-description"),
                 vec![
@@ -739,7 +766,7 @@ fn layout_tab(form: &mut SettingsForm<'_>, panel: &Panel, target: PanelId, optio
             let left = panel
                 .tab_left_aligned()
                 .unwrap_or_else(|| interface_flags::TAB_LEFT_ALIGNED.get());
-            form.choices(
+            form.dropdown(
                 crate::i18n::text("ui-tab-alignment"),
                 crate::i18n::text("ui-tab-alignment-description"),
                 vec![
@@ -799,7 +826,7 @@ fn view_tab(form: &mut SettingsForm<'_>, app: &PaneApp, panel: &Panel, target: P
         ((p.sort_column, p.descending), p.visible_columns)
     });
     form.group(|form| {
-        form.choices(text("ui-view"), "", ViewMode::CHOICES.into_iter().map(|(_, label, mode)| {
+        form.dropdown(text("ui-view"), "", ViewMode::CHOICES.into_iter().map(|(_, label, mode)| {
             (text(label), Action::Change(mode.change(target, list, display)), mode == current)
         }).collect());
         if !list && display.icon_only {
@@ -835,11 +862,11 @@ fn view_tab(form: &mut SettingsForm<'_>, app: &PaneApp, panel: &Panel, target: P
         app.sorting.orders.borrow().get(&target).copied()
     };
     form.group(|form| {
-        form.choices(text("ui-sort-by"), "", columns::ORDER.into_iter().map(|column| {
+        form.dropdown_with_placeholder(text("ui-sort-by"), "", columns::ORDER.into_iter().map(|column| {
             let index = columns::index(column);
             let event = if folder { Event::SortFolder(index) } else { Event::SortPaneColumn(target, index) };
             (columns::label(column), Action::Change(event), order.is_some_and(|(key, _)| key == index))
-        }).collect());
+        }).collect(), text("ui-manual"));
         form.choices(text("panel-sort-direction"), "", [
             ("panel-sort-ascending", false), ("panel-sort-descending", true),
         ].into_iter().map(|(label, descending)| (
@@ -863,6 +890,18 @@ mod tests {
         build_scene(app, id, (900.0, 600.0), false, tab, &mut 0.0, None).unwrap()
     }
 
+    fn items(scene: &Scene) -> impl Iterator<Item = (&str, &Action, bool)> {
+        scene.controls.iter().flat_map(|c| {
+            let (direct, options) = match &c.action {
+                Action::Dropdown(options) => (None, options.as_ref()),
+                _ => (Some((c.label.as_str(), &c.action, c.selected)), &[][..]),
+            };
+            direct.into_iter().chain(options.iter().map(|(label, action, selected)| {
+                (label.as_str(), action, *selected)
+            }))
+        })
+    }
+
     fn check_menu(app: &PaneApp, id: PanelId) {
         let model = app.views.iter().find(|v| v.id == id).unwrap().model.borrow();
         let entries = menu::pane_entries(&model, app.workspace.panel(id).unwrap().always_on_top(), None);
@@ -873,21 +912,21 @@ mod tests {
                 continue;
             }
             let scene = if entry.id < 20 { &general } else { &view };
-            let control = scene.controls.iter().find(|c| match entry.id {
-                7 => matches!(c.action, Action::Change(Event::SetAutoHide(_))),
-                10 => matches!(c.action, Action::Change(Event::SetLocked(_))),
-                12 => matches!(c.action, Action::Change(Event::SetTopmost(_))),
-                31..=33 => matches!(c.action, Action::Change(Event::ToggleFolderColumn(column))
+            let (label, _, selected) = items(scene).find(|&(label, action, _)| match entry.id {
+                7 => matches!(action, Action::Change(Event::SetAutoHide(_))),
+                10 => matches!(action, Action::Change(Event::SetLocked(_))),
+                12 => matches!(action, Action::Change(Event::SetTopmost(_))),
+                31..=33 => matches!(*action, Action::Change(Event::ToggleFolderColumn(column))
                     if i32::from(column) == entry.id - 30),
-                54 => matches!(c.action, Action::Change(Event::ToggleFixedGrid)),
-                55 => matches!(c.action, Action::Change(Event::ToggleGridAlignment)),
-                60..=63 => matches!(c.action, Action::Change(Event::SortFolder(column) | Event::SortPaneColumn(_, column))
+                54 => matches!(action, Action::Change(Event::ToggleFixedGrid)),
+                55 => matches!(action, Action::Change(Event::ToggleGridAlignment)),
+                60..=63 => matches!(*action, Action::Change(Event::SortFolder(column) | Event::SortPaneColumn(_, column))
                     if i32::from(column) == entry.id - 60),
-                _ => c.label == entry.label,
+                _ => label == entry.label,
             })
                 .unwrap_or_else(|| panic!("missing menu choice {}", entry.label));
-            assert!(control.label == entry.label || scene.text.iter().any(|(_, text, _)| *text == entry.label));
-            assert_eq!(control.selected, !entry.icon.is_empty(), "{}", entry.label);
+            assert!(label == entry.label || scene.text.iter().any(|(_, text, _)| *text == entry.label));
+            assert_eq!(selected, !entry.icon.is_empty(), "{}", entry.label);
         }
     }
 
@@ -965,7 +1004,7 @@ mod tests {
         app.workspace.set_tab_groups(vec![]).unwrap();
         app.workspace.panel_mut(one).unwrap().set_search(true);
         let scene = page(&app, one, LAYOUT_TAB);
-        assert!(!scene.controls.iter().any(|c| matches!(c.action, Action::Page(VIEW_TAB | FOLDER_TAB)
+        assert!(!items(&scene).any(|(_, action, _)| matches!(action, Action::Page(VIEW_TAB | FOLDER_TAB)
             | Action::Change(Event::PanelTabStyle(..)) | Action::GridSize(_))));
         assert!(page(&app, one, THEME_TAB).controls.iter().any(|c| matches!(c.action,
             Action::Change(Event::PanelOptions(..)))));
@@ -1043,6 +1082,62 @@ mod tests {
             SendMessageW(hwnd, WM_LBUTTONUP, 0, point);
             assert_ne!(state.borrow().workspace.panel_options(id).corner_radius, before.corner_radius);
             SendMessageW(hwnd, WM_CLOSE, 0, 0);
+        }
+    }
+
+    #[test]
+    fn panel_sort_combo_does_not_imply_an_order_until_one_is_set() {
+        let _sta = crate::pane::test_support::apartment();
+        let app = crate::pane::tests::test_state();
+        let id = PanelId::new(1);
+        for order in [None, Some((0, false)), Some((2, true))] {
+            if let Some(value) = order {
+                app.sorting.orders.borrow_mut().insert(id, value);
+            }
+            let view = page(&app, id, VIEW_TAB);
+            let (combo, options) = view.controls.iter().find_map(|c| match &c.action {
+                Action::Dropdown(opts) if matches!(opts[0].1, Action::Change(Event::SortPaneColumn(..)))
+                    => Some((c, opts)),
+                _ => None,
+            }).unwrap();
+            assert!(matches!(combo.kind, ControlKind::Combo));
+            assert_eq!(options.len(), columns::ORDER.len());
+            assert_eq!(options.iter().filter(|item| item.2).count(), usize::from(order.is_some()));
+            assert_eq!(combo.label, order.map_or(crate::i18n::text("ui-manual"), |(index, _)| {
+                columns::label(columns::ORDER[index as usize])
+            }));
+        }
+    }
+
+    #[test]
+    fn panel_combo_shortcuts_open_and_owner_changes_cancel_deferred_requests() {
+        let _sta = crate::pane::test_support::apartment();
+        let state = Rc::new(RefCell::new(crate::pane::tests::test_state()));
+        let id = PanelId::new(1);
+        show(&state, id).unwrap();
+        let hwnd = state.borrow().panel_settings.as_ref().unwrap().1.hwnd();
+        let scale = common::scale(hwnd);
+        let client = common::client(hwnd);
+        let size = (client.right as f32 / scale, client.bottom as f32 / scale);
+        let scene = select_layout(&state, id, hwnd, size);
+        let mut focus = scene.controls.iter().position(|c| matches!(c.action, Action::Page(LAYOUT_TAB)));
+        unsafe {
+            for _ in 0..scene.controls.len() {
+                focus = scene.next_focus(focus, VK_DOWN);
+                SendMessageW(hwnd, WM_KEYDOWN, VK_DOWN as usize, 0);
+                if matches!(scene.controls[focus.unwrap()].kind, ControlKind::Combo) { break; }
+            }
+            for (msg, key, cancel) in [
+                (WM_KEYDOWN, VK_F4, WM_CANCELMODE),
+                (WM_SYSKEYDOWN, VK_DOWN, WM_MOVE),
+                (WM_KEYDOWN, VK_SPACE, WM_SIZE),
+                (WM_KEYDOWN, VK_RETURN, WM_CLOSE),
+            ] {
+                SendMessageW(hwnd, msg, key as usize, 0);
+                assert!(controls::has_dropdown(hwnd));
+                SendMessageW(hwnd, cancel, 0, 0);
+                assert!(!controls::has_dropdown(hwnd));
+            }
         }
     }
 
@@ -1443,7 +1538,7 @@ mod tests {
                 crate::i18n::with_locale(locale, || {
                     let scene = build_scene(&app, id, (900.0, 600.0), false, THEME_TAB, &mut 0.0, None).unwrap();
                     let selected = |matches: fn(&Action) -> bool| {
-                        scene.controls.iter().find(|c| matches(&c.action)).unwrap().selected
+                        items(&scene).find(|(_, action, _)| matches(action)).unwrap().2
                     };
                     assert_eq!(selected(|a| matches!(a, Action::Change(Event::PanelInheritTheme(_)))), follow_theme);
                     assert_eq!(selected(|a| matches!(a, Action::Change(Event::PanelTheme(_, PanelTheme::System)))), !follow_theme);
@@ -1597,9 +1692,9 @@ mod tests {
                 }
                 assert!(theme.controls.iter().any(|c| matches!(c.action, Action::Change(Event::ToggleTextProtection))));
                 for mode in [TextShadow::Auto, TextShadow::On, TextShadow::Off] {
-                    assert!(theme.controls.iter().any(|c| matches!(c.action,
+                    assert!(items(&theme).any(|(_, action, _)| matches!(*action,
                         Action::Change(Event::SetTextShadow(value)) if value == mode)));
-                    assert!(panel.controls.iter().any(|c| matches!(c.action,
+                    assert!(items(&panel).any(|(_, action, _)| matches!(*action,
                         Action::Change(Event::PanelOptions(target, value)) if target == id
                             && value.text_shadow == mode && value.text_protection == options.text_protection)));
                 }

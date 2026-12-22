@@ -181,6 +181,22 @@ impl ScrollState {
         }
     }
 
+    // A pointer activates the field where it was clicked. Keyboard activation
+    // can arrive before the focused field has finished scrolling into view.
+    pub fn activation_bounds(&mut self, scene: &Scene, control: &Control, keyboard: bool) -> Rect {
+        let mut bounds = control.bounds;
+        if !matches!(control.action, Action::Dropdown(_)) { return bounds; }
+        let offset = if keyboard && let Some(viewport) = scene.viewport {
+            focus_scroll_target(bounds, viewport, scene.scroll_offset, self.target, scene.scroll_max)
+        } else {
+            scene.scroll_offset
+        };
+        self.jump(offset);
+        bounds.top += scene.scroll_offset - offset;
+        bounds.bottom += scene.scroll_offset - offset;
+        bounds
+    }
+
     pub fn reveal(&mut self, scene: &Scene, bounds: Rect) -> bool {
         let Some(viewport) = scene.viewport else {
             return false;
@@ -206,6 +222,25 @@ fn focus_scroll_target(bounds: Rect, viewport: Rect, offset: f32, target: f32, m
     let upper = offset + bounds.top - viewport.top - 8.0;
     let lower = offset + bounds.bottom - viewport.bottom + 8.0;
     target.max(lower).min(upper).clamp(0.0, max)
+}
+
+#[cfg(test)]
+#[test]
+fn dropdown_anchor_stops_pointer_scroll_but_finishes_keyboard_reveal() {
+    let mut scene = Scene::empty(Backdrop::Mica, 0.0, 0.0);
+    scene.viewport = Some(Rect::from_xywh(0.0, 40.0, 400.0, 200.0));
+    scene.scroll_offset = 20.0;
+    scene.scroll_max = 500.0;
+    scene.control(ControlKind::Combo, Rect::from_xywh(16.0, 200.0, 232.0, 32.0),
+        "A", Action::Dropdown(vec![("A".into(), Action::Page(0), true)].into()), false);
+    let mut scroll = ScrollState::default();
+    for (keyboard, top, offset) in [(false, 200.0, 20.0), (true, 160.0, 60.0)] {
+        scroll.jump(scene.scroll_offset);
+        scroll.target = 60.0;
+        let anchor = scroll.activation_bounds(&scene, &scene.controls[0], keyboard);
+        assert_eq!((anchor.top, anchor.bottom), (top, top + 32.0));
+        assert_eq!((scroll.offset, scroll.target), (offset, offset));
+    }
 }
 
 #[cfg(test)]
