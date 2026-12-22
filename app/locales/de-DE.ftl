@@ -39,6 +39,7 @@ ui-fixed-grid-description = { "Symbole am Panelraster ausrichten." }
 ui-free-layout = { "Freie Anordnung" }
 ui-free-layout-description = { "Symbole im Panel frei verschieben." }
 ui-reset-panel-settings = { "Dieses Panel zurücksetzen" }
+ui-reset-panel-confirm = „{ $panel }“ auf die Standardwerte zurücksetzen? Die benutzerdefinierten Einstellungen für Layout, Ansicht und Darstellung dieses Panels werden gelöscht.
 
 # 退出 LucidDesk
 ui-exit-luciddesk = { "LucidDesk beenden" }

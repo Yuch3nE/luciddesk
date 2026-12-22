@@ -1302,6 +1302,9 @@ impl Painter {
                 if let Some(bounds) = &s.caption_icon {
                     paint_app_icon(bounds)?;
                 }
+                if let Some(r) = s.navigation_divider {
+                    t.fill_rect(&Rect::from_xywh(r.left, snap(r.top), r.right - r.left, px), divider);
+                }
                 for (index, control) in s.controls.iter().enumerate() {
                     if matches!(control.kind, ControlKind::Navigation(_) | ControlKind::Tab(_) | ControlKind::Caption) {
                         let _clip = ContentClip::new(&t, s, clip_control(control));

@@ -83,6 +83,7 @@ pub(super) fn with_named_titlebar(
         bounds.bottom += TITLE_HEIGHT;
     }
     for r in scene.cards.iter_mut().chain(&mut scene.separators)
+        .chain(&mut scene.navigation_divider)
         .chain(scene.segment_tracks.iter_mut().map(|track| &mut track.bounds))
         .chain(scene.status_pills.iter_mut().map(|(bounds, _)| bounds))
         .chain(scene.hero_banner.iter_mut())

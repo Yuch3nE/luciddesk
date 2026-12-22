@@ -39,6 +39,7 @@ ui-fixed-grid-description = { "将图标锁定在面板网格中。" }
 ui-free-layout = { "自由排列" }
 ui-free-layout-description = { "可在面板内自由拖动图标位置。" }
 ui-reset-panel-settings = { "恢复此面板默认" }
+ui-reset-panel-confirm = 将“{ $panel }”恢复为默认设置吗？此面板的自定义布局、视图和外观设置将被清除。
 
 # 退出 LucidDesk
 ui-exit-luciddesk = { "退出 LucidDesk" }

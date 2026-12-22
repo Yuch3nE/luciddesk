@@ -39,6 +39,7 @@ ui-fixed-grid-description = { "아이콘을 패널 그리드에 고정합니다.
 ui-free-layout = { "자유 배치" }
 ui-free-layout-description = { "패널 안에서 아이콘을 자유롭게 드래그할 수 있습니다." }
 ui-reset-panel-settings = { "이 패널 초기화" }
+ui-reset-panel-confirm = ‘{ $panel }’ 패널을 기본값으로 복원할까요? 이 패널의 사용자 지정 레이아웃, 보기 및 모양 설정이 삭제됩니다.
 
 # 退出 LucidDesk
 ui-exit-luciddesk = { "LucidDesk 종료" }

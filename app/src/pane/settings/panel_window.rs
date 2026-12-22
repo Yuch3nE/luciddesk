@@ -3,7 +3,7 @@ use super::*;
 use crate::pane::window::common;
 use luciddesk_core::{IconDisplay, IconSize, PaneOptions, PanelTabStyle, PanelText};
 use windows_sys::Win32::{
-    Foundation::{POINT, RECT},
+    Foundation::{HWND, POINT, RECT},
     UI::{
         Controls::WM_MOUSELEAVE,
         HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI},
@@ -58,6 +58,7 @@ pub(in crate::pane) fn show(state: &Rc<RefCell<PaneApp>>, target: PanelId) -> Re
     let mut hover: Option<usize> = None;
     let mut pressed: Option<usize> = None;
     let mut preview: Option<Event> = None;
+    let reset_pending = Rc::new(std::cell::Cell::new(false));
     let mut tab = 0usize;
     let mut scroll = 0.0f32;
     let mut scroll_target = 0.0f32;
@@ -353,10 +354,22 @@ pub(in crate::pane) fn show(state: &Rc<RefCell<PaneApp>>, target: PanelId) -> Re
                                     scroll_motion = ToggleMotion::settled(0.0, Instant::now());
                                     hover = None;
                                 }
-                                action if !is_slider(&action) => {
-                                    if let Action::Change(event) = action {
-                                        dispatch(&state, target, event);
+                                Action::Change(Event::PanelResetSettings(id)) => {
+                                    hover = None;
+                                    if !reset_pending.get() {
+                                        let pending = Rc::clone(&reset_pending);
+                                        let owner = Rc::downgrade(&state);
+                                        // Run the modal message loop after releasing the window handler.
+                                        reset_pending.set(window::defer_action(move || {
+                                            if let Some(state) = owner.upgrade() {
+                                                confirm_reset(&state, hwnd, id);
+                                            }
+                                            pending.set(false);
+                                        }));
                                     }
+                                }
+                                Action::Change(event) => {
+                                    dispatch(&state, target, event);
                                     hover = None;
                                 }
                                 _ => {}
@@ -400,6 +413,29 @@ fn is_slider(action: &Action) -> bool {
         action,
         Action::Radius(_) | Action::GridSize(_) | Action::Strength(_) | Action::Opacity(_)
     )
+}
+
+fn confirm_reset(state: &Rc<RefCell<PaneApp>>, hwnd: HWND, target: PanelId) {
+    let current = |app: &PaneApp| {
+        app.panel_settings.as_ref().is_some_and(|(id, window)| *id == target && window.hwnd() == hwnd)
+            && app.workspace.panel(target).is_some()
+    };
+    let body = {
+        let app = state.borrow();
+        if !current(&app) { return; }
+        let panel = app.workspace.panel(target).unwrap();
+        theme::set_message_appearance(panel.theme(), panel.backdrop());
+        crate::i18n::format("ui-reset-panel-confirm", &[("panel", panel.title().to_owned())])
+    };
+    if crate::error_report::confirm_action(
+        hwnd as isize,
+        crate::i18n::text("ui-reset-panel-settings"),
+        &body,
+        crate::i18n::text("ui-reset"),
+    ) && current(&state.borrow()) {
+        dispatch(state, target, Event::PanelResetSettings(target));
+        common::invalidate(hwnd);
+    }
 }
 
 fn dispatch(state: &Rc<RefCell<PaneApp>>, target: PanelId, event: Event) {
@@ -504,10 +540,16 @@ fn build_scene(
         );
         nav_y += NavigationItem::HEIGHT + 2.0;
     }
-    nav_y += Tokens::GAP;
+    // Reserve the last row of the sidebar independently of the page's scroll offset.
+    let reset_y = (height - TITLE_HEIGHT - NavigationItem::HEIGHT - 2.0 * Tokens::GAP)
+        .max(nav_y + 2.0 * Tokens::GAP);
+    s.navigation_divider = Some(Rect::from_xywh(
+        Tokens::NAV_LEFT + Tokens::GAP, reset_y - Tokens::GAP,
+        nav_width - 2.0 * Tokens::GAP, 1.0,
+    ));
     s.control(
         ControlKind::Navigation("\u{e777}"),
-        Rect::from_xywh(Tokens::NAV_LEFT, nav_y, nav_width, NavigationItem::HEIGHT),
+        Rect::from_xywh(Tokens::NAV_LEFT, reset_y, nav_width, NavigationItem::HEIGHT),
         reset,
         Action::Change(Event::PanelResetSettings(target)),
         false,
@@ -993,6 +1035,94 @@ mod tests {
                 }
             });
         }
+    }
+
+    #[test]
+    fn reset_is_pinned_below_the_navigation_in_every_tab() {
+        let _sta = crate::pane::test_support::apartment();
+        let app = crate::pane::tests::test_state();
+        let target = PanelId::new(1);
+        for (width, height, maximized) in [(800.0, 560.0, false), (1440.0, 900.0, true)] {
+            for tab in 0..TABS.len() {
+                for mut offset in [0.0, f32::MAX] {
+                    let scene = build_scene(&app, target, (width, height), maximized, tab, &mut offset, None).unwrap();
+                    let divider = scene.navigation_divider.unwrap();
+                    let button = scene.controls.iter().find(|c| {
+                        matches!(c.action, Action::Change(Event::PanelResetSettings(id)) if id == target)
+                    }).unwrap();
+                    assert!(matches!(button.kind, ControlKind::Navigation("\u{e777}")));
+                    assert_eq!(height - button.bounds.bottom, 2.0 * Tokens::GAP);
+                    assert_eq!(button.bounds.left, Tokens::NAV_LEFT);
+                    assert_eq!(button.bounds.top - divider.top, Tokens::GAP);
+                    assert!(scene.controls.iter().filter(|c| matches!(c.action, Action::Page(_)))
+                        .all(|c| c.bounds.bottom < divider.top));
+                    assert!(scene.accepts_pointer(button, button.bounds.left + 5.0, button.bounds.bottom - 5.0));
+                    assert_eq!(scene.navigation_max, 0.0);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn reset_click_requires_confirmation_and_only_changes_the_target_panel() {
+        use std::cell::Cell;
+        use std::ptr::null_mut;
+        thread_local! {
+            static ANSWER: Cell<(HWND, i32)> = const { Cell::new((null_mut(), 0)) };
+        }
+        unsafe extern "system" fn answer(_: HWND, _: u32, timer: usize, _: u32) {
+            let (owner, choice) = ANSWER.get();
+            unsafe {
+                let dialog = GetLastActivePopup(owner);
+                if dialog != owner && !GetDlgItem(dialog, choice).is_null() {
+                    KillTimer(null_mut(), timer);
+                    PostMessageW(dialog, WM_COMMAND, choice as usize, 0);
+                    ANSWER.set((owner, 0));
+                }
+            }
+        }
+
+        let _sta = crate::pane::test_support::apartment();
+        let mut app = crate::pane::tests::test_state();
+        let id = PanelId::new(1);
+        let other = PanelId::new(2);
+        let custom = PaneOptions { grid_scale: 175.0, ..PaneOptions::DEFAULT };
+        for target in [id, other] {
+            app.workspace.panel_mut(target).unwrap().set_pane_options(Some(custom));
+        }
+        save(&mut app).unwrap();
+        let state = Rc::new(RefCell::new(app));
+        show(&state, id).unwrap();
+        let hwnd = state.borrow().panel_settings.as_ref().unwrap().1.hwnd();
+        let scale = common::scale(hwnd);
+        let bounds = common::client(hwnd);
+        let x = (60.0 * scale).round() as isize;
+        let y = bounds.bottom as isize - ((2.0 * Tokens::GAP + NavigationItem::HEIGHT / 2.0) * scale).round() as isize;
+        for choice in [IDCANCEL, IDOK] {
+            unsafe {
+                SendMessageW(hwnd, WM_LBUTTONDOWN, 1, (y << 16) | x);
+                SendMessageW(hwnd, WM_LBUTTONUP, 0, (y << 16) | x);
+            }
+            assert_eq!(state.borrow().workspace.panel(id).unwrap().pane_options(), Some(custom));
+            ANSWER.set((hwnd, choice));
+            let timer = unsafe { SetTimer(null_mut(), 0, 20, Some(answer)) };
+            assert_ne!(timer, 0);
+            let deadline = Instant::now() + Duration::from_secs(3);
+            while ANSWER.get().1 != 0 && Instant::now() < deadline {
+                let mut message = MSG::default();
+                if unsafe { PeekMessageW(&raw mut message, null_mut(), 0, 0, PM_REMOVE) } != 0 {
+                    unsafe { DispatchMessageW(&raw const message); }
+                } else {
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+            }
+            unsafe { KillTimer(null_mut(), timer); }
+            assert_eq!(ANSWER.get().1, 0, "expected a confirmation dialog");
+            let loaded = state.borrow().store.load_workspace().unwrap();
+            assert_eq!(loaded.panel(id).unwrap().pane_options(), (choice == IDCANCEL).then_some(custom));
+            assert_eq!(loaded.panel(other).unwrap().pane_options(), Some(custom));
+        }
+        unsafe { SendMessageW(hwnd, WM_CLOSE, 0, 0); }
     }
 
     #[test]

@@ -39,6 +39,7 @@ ui-fixed-grid-description = { "Lock icons to the panel grid." }
 ui-free-layout = { "Free arrangement" }
 ui-free-layout-description = { "Drag icons freely inside the panel." }
 ui-reset-panel-settings = { "Reset this panel" }
+ui-reset-panel-confirm = Reset “{ $panel }” to its defaults? This will clear its custom layout, view, and appearance settings.
 
 # 退出 LucidDesk
 ui-exit-luciddesk = { "Exit LucidDesk" }

@@ -39,6 +39,7 @@ ui-fixed-grid-description = { "Закрепить значки по сетке �
 ui-free-layout = { "Свободное размещение" }
 ui-free-layout-description = { "Перетаскивайте значки свободно внутри панели." }
 ui-reset-panel-settings = { "Сбросить настройки панели" }
+ui-reset-panel-confirm = Восстановить настройки по умолчанию для панели «{ $panel }»? Пользовательские настройки разметки, вида и оформления этой панели будут удалены.
 
 # 退出 LucidDesk
 ui-exit-luciddesk = { "Выйти из LucidDesk" }
