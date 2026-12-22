@@ -1865,6 +1865,28 @@ fn color_channel_titles_align_with_slider_centers() {
 }
 
 #[test]
+fn material_preview_fits_the_card_with_wrapped_text_and_narrow_windows() {
+    let _apartment = crate::pane::test_support::apartment();
+    for (width, stacked) in [(260.0, true), (440.0, true), (560.0, false), (940.0, false)] {
+        let mut scene = Scene::empty(Backdrop::Mica, 24.0, 0.0);
+        let mut form = SettingsForm::new(&mut scene, width, "");
+        form.material_preview(&"Material preview ".repeat(8), Backdrop::Mica);
+        let card = scene.cards[0];
+        let image = scene.previews[0].0;
+        assert!(image.left >= card.left && image.right <= card.right);
+        assert!(image.top >= card.top && image.bottom <= card.bottom);
+        assert!((image.width() * preview::HEIGHT - image.height() * preview::WIDTH).abs() < 0.01);
+        let mut previous = card.top;
+        for (text, _, _) in &scene.text {
+            assert!(text.left >= card.left && text.right <= card.right);
+            assert!(text.top >= previous && text.bottom <= card.bottom);
+            assert!(if stacked { text.top > image.bottom } else { text.left > image.right });
+            previous = text.bottom;
+        }
+    }
+}
+
+#[test]
 fn material_choices_reach_the_preview_with_their_strength() {
     let _apartment = crate::pane::test_support::apartment();
     let painter = Painter::new().unwrap();

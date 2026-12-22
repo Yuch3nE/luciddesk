@@ -1318,16 +1318,14 @@ impl<'a> SettingsForm<'a> {
         );
     }
     pub fn material_preview(&mut self, name: &str, material: Backdrop) {
-        let card_height = 148.0;
-        self.scene
-            .cards
-            .push(Rect::from_xywh(self.x, self.y, self.width, card_height));
-        self.scene.previews.push((
-            Rect::from_xywh(self.x + Tokens::INSET, self.y + 14.0, 200.0, 120.0),
-            material,
-        ));
-        let text_left = self.x + 232.0;
-        let text_width = (self.width - 248.0).max(1.0);
+        let gap = 16.0;
+        let inner = (self.width - 2.0 * Tokens::INSET).max(1.0);
+        let image_w = inner.min(preview::WIDTH);
+        let image_h = image_w * preview::HEIGHT / preview::WIDTH;
+        let stacked = inner - image_w - gap < 200.0;
+        let offset = if stacked { 0.0 } else { image_w + gap };
+        let text_left = self.x + Tokens::INSET + offset;
+        let text_width = inner - offset;
         let description = match material.base() {
             Backdrop::Mica => crate::i18n::text("ui-soft-wallpaper-tones-keep-content-clear"),
             Backdrop::MicaAlt => {
@@ -1347,7 +1345,21 @@ impl<'a> SettingsForm<'a> {
         let desc_h = text_height(description, 12.0, text_width).max(18.0);
         let note_h = text_height(note, 12.0, text_width).max(18.0);
         let total_h = title_h + 6.0 + desc_h + 10.0 + note_h;
-        let top = self.y + ((card_height - total_h) * 0.5).max(14.0);
+        let height = if stacked {
+            image_h + gap + total_h
+        } else {
+            image_h.max(total_h)
+        };
+        let card_height = height + 28.0;
+        self.scene.cards.push(Rect::from_xywh(self.x, self.y, self.width, card_height));
+        let top = self.y + 14.0;
+        let image_left = if stacked { (inner - image_w) * 0.5 } else { 0.0 };
+        let image_top = if stacked { 0.0 } else { (height - image_h) * 0.5 };
+        self.scene.previews.push((
+            Rect::from_xywh(self.x + Tokens::INSET + image_left, top + image_top, image_w, image_h),
+            material,
+        ));
+        let top = top + if stacked { image_h + gap } else { (height - total_h) * 0.5 };
         self.scene.text(
             Rect::from_xywh(text_left, top, text_width, title_h),
             name,

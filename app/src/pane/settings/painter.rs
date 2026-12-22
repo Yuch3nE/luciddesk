@@ -507,7 +507,7 @@ impl Painter {
     ) -> windows::core::Result<()> {
         {
             let context = t;
-            if s.app_icon.is_none() && s.caption_icon.is_none() {
+            if s.app_icon.is_none() && s.caption_icon.is_none() && s.previews.is_empty() {
                 self.icon_bitmap.borrow_mut().take();
             }
             if s.previews.is_empty() {
@@ -692,7 +692,7 @@ impl Painter {
                     let mut cached = self.icon_bitmap.borrow_mut();
                     if cached.as_ref().is_none_or(|(old, _)| old != context) {
                         *cached = None;
-                        // Share the caption/About texture; the GPU owns
+                        // Share the caption, About and material preview texture; the GPU owns
                         // its copy after upload, so no CPU buffer is retained.
                         let icon = crate::app_icon::load(256, 256).map_err(|message| {
                             windows::core::Error::new(windows::Win32::Foundation::E_FAIL, message)
@@ -1541,7 +1541,7 @@ impl Painter {
                                 || cached.dark != dark
                         }) {
                             let pixels = preview::pixels(*material, dark);
-                            let brush = t.bitmap_brush(&pixels, 400, 240)?;
+                            let brush = t.bitmap_brush(&pixels, preview::BITMAP_WIDTH, preview::BITMAP_HEIGHT)?;
                             *cached = Some(CachedPreview {
                                 context: context.clone(),
                                 material: *material,
@@ -1558,7 +1558,14 @@ impl Painter {
                         drop(cached);
                         let stroke = px;
                         t.draw_rounded_rect(&inset_rr(*r, Style::RADIUS, px), card_border, px);
-                        let panel = Rect::from_xywh(r.left + 10.0, r.top + 10.0, 180.0, 100.0);
+                        let k = r.width() / preview::WIDTH;
+                        let panel = Rect::from_xywh(
+                            r.left + preview::PANEL_X * k, r.top + preview::PANEL_Y * k,
+                            preview::PANEL_WIDTH * k, preview::PANEL_HEIGHT * k,
+                        );
+                        let local = |x: f32, y: f32, w: f32, h: f32| {
+                            Rect::from_xywh(panel.left + x * k, panel.top + y * k, w * k, h * k)
+                        };
                         let contrast = super::super::theme::panel_contrast(
                             *material,
                             dark,
@@ -1575,14 +1582,11 @@ impl Painter {
                             a: if contrast.light_text { 0.45 } else { 0.35 },
                             ..color(if contrast.light_text { 0xffffff } else { 0x1b222c })
                         }))?;
-                        let preview_accent = canvas_result(t.cached_solid_brush(color(
-                            if contrast.light_text { 0x76b9ed } else { 0x0067c0 },
-                        )))?;
                         t.draw_elevation_border(
                             &RoundedRect {
                                 rect: panel,
-                                radius_x: 4.0,
-                                radius_y: 4.0,
+                                radius_x: preview::RADIUS * k,
+                                radius_y: preview::RADIUS * k,
                             },
                             super::super::theme::panel_border_gradient(
                                 contrast.light_text,
@@ -1591,27 +1595,50 @@ impl Painter {
                             true,
                             stroke,
                         );
-                        let div_y = ((panel.top + 28.0) * scale).round() / scale;
+                        let div_y = ((panel.top + 30.0 * k) * scale).round() / scale;
                         t.fill_rect(
-                            &Rect::from_xywh(panel.left + 6.0, div_y, 168.0, stroke),
+                            &Rect::from_xywh(panel.left + 8.0 * k, div_y, panel.width() - 16.0 * k, stroke),
                             preview_divider.as_ref(),
                         );
                         t.clipped_cached_text(
                             crate::i18n::text("ui-desktop-panel"),
                             &self.formats[0],
-                            &Rect::from_xywh(panel.left + 14.0, panel.top + 2.0, 152.0, 24.0),
+                            &local(12.0, 0.0, preview::PANEL_WIDTH - 64.0, 30.0),
                             preview_ink.as_ref(),
                         );
-                        for i in 0..3 {
-                            let left = panel.left + 18.0 + i as f32 * 52.0;
-                            let glyph = if i < 2 { style::FOLDER } else { style::DOCUMENT };
-                            t.clipped_icon(glyph, &self.formats[5],
-                                &Rect::from_xywh(left, panel.top + 39.0, 28.0, 32.0), preview_accent.as_ref());
+                        for (glyph, offset) in [(style::CHEVRON_DOWN, 48.0), ("\u{e712}", 26.0)] {
+                            t.clipped_icon(glyph, &self.formats[Tokens::CAPTION_ICON],
+                                &local(preview::PANEL_WIDTH - offset, 0.0, 20.0, 30.0), preview_ink.as_ref());
+                        }
+
+                        // Folder, app and document share the panel's three-column grid.
+                        let cell = (preview::PANEL_WIDTH - 16.0) / 3.0;
+                        let center = |index: f32| 8.0 + (index + 0.5) * cell;
+                        let tile = |x, y, w, h, radius: f32, rgb| -> windows::core::Result<()> {
+                            let brush = canvas_result(t.cached_solid_brush(color(rgb)))?;
+                            t.fill_rounded_rect(&RoundedRect {
+                                rect: local(x, y, w, h), radius_x: radius * k, radius_y: radius * k,
+                            }, brush.as_ref());
+                            Ok(())
+                        };
+                        let folder = center(0.0) - 13.0;
+                        tile(folder, 47.0, 12.0, 8.0, 2.5, 0xe89a24)?;
+                        tile(folder, 49.5, 26.0, 17.0, 2.5, 0xe89a24)?;
+                        tile(folder + 2.0, 51.5, 22.0, 8.0, 1.5, 0xfff1ca)?;
+                        tile(folder, 54.0, 26.0, 13.5, 2.5, 0xffcf53)?;
+                        paint_app_icon(&local(center(1.0) - 12.0, 45.0, 24.0, 24.0))?;
+                        let doc = center(2.0) - 9.5;
+                        tile(doc, 45.0, 19.0, 24.0, 2.5, 0x3883d8)?;
+                        tile(doc + 2.0, 47.0, 15.0, 20.0, 1.0, 0xf1f8ff)?;
+                        for (y, width) in [(52.0, 10.0), (56.0, 10.0), (60.0, 6.0)] {
+                            tile(doc + 4.5, y, width, 1.5, 0.75, 0x539bea)?;
+                        }
+                        for (i, width) in [26.0, 32.0, 22.0].into_iter().enumerate() {
                             t.fill_rounded_rect(
                                 &RoundedRect {
-                                    rect: Rect::from_xywh(left - 2.0, panel.top + 77.0, 32.0, 3.0),
-                                    radius_x: 1.5,
-                                    radius_y: 1.5,
+                                    rect: local(center(i as f32) - width * 0.5, 81.0, width, 2.5),
+                                    radius_x: 1.25 * k,
+                                    radius_y: 1.25 * k,
                                 },
                                 preview_muted.as_ref(),
                             );
@@ -1752,7 +1779,18 @@ mod tests {
         assert_eq!(painter.icon_uploads.get(), 2);
         assert_eq!(second.pixels().unwrap(), pixels);
         scene.app_icon = None;
+        // The preview can be the only remaining consumer of the app icon.
+        scene.previews = vec![(
+            Rect::from_xywh(300.0, 100.0, preview::WIDTH, preview::HEIGHT),
+            Backdrop::Acrylic,
+        )];
+        paint(&second.target, &scene, false);
+        paint(&second.target, &scene, false);
+        assert_eq!(painter.icon_uploads.get(), 2);
+        assert!(painter.preview.borrow().is_some());
+        scene.previews.clear();
         paint(&second.target, &scene, false);
         assert!(painter.icon_bitmap.borrow().is_none());
+        assert!(painter.preview.borrow().is_none());
     }
 }

@@ -28,72 +28,131 @@ fn set_luminance(c: [f32; 3], value: f32) -> [f32; 3] {
     }
     result
 }
+
+// Layout and bitmap sampling share the same logical coordinates.
+pub(super) const WIDTH: f32 = 240.0;
+pub(super) const HEIGHT: f32 = 136.0;
+pub(super) const PANEL_X: f32 = 14.0;
+pub(super) const PANEL_Y: f32 = 16.0;
+pub(super) const PANEL_WIDTH: f32 = 172.0;
+pub(super) const PANEL_HEIGHT: f32 = HEIGHT - 2.0 * PANEL_Y;
+pub(super) const RADIUS: f32 = 6.0;
+const SCALE: f32 = 2.0;
+pub(super) const BITMAP_WIDTH: u32 = (WIDTH * SCALE) as u32;
+pub(super) const BITMAP_HEIGHT: u32 = (HEIGHT * SCALE) as u32;
+
+struct Sample {
+    background: [u8; 3],
+    glass: [u8; 3],
+    mica: [u8; 3],
+    coverage: f32,
+}
+
+// Keep the sun and the exposed end of each ridge visible beside the panel.
+// Softening the same contours gives glass and Mica different blur scales.
+fn landscape(x: f32, y: f32, blur: f32) -> [u8; 3] {
+    let edge = |d: f32| {
+        let t = (0.5 + d / (0.5 + blur)).clamp(0.0, 1.0);
+        t * t * (3.0 - 2.0 * t)
+    };
+    let sun = (x - 210.0).hypot(y - 38.0);
+    let mut c = mix(rgb(0x4766ba), rgb(0xf2abd0), (y / 79.0).min(1.0));
+    c = mix(c, rgb(0xffbf84), (1.0 - sun / 135.0).max(0.0).powi(2));
+    c = mix(c, rgb(0xfff4ce), edge(10.0 - sun));
+
+    let detail = ((x * 0.35).sin() + (x * 0.93).sin() * 0.55) / (1.0 + blur);
+    let ridge = 60.0 + 8.0 * (x * 0.04 - 2.9).sin() + 3.0 * (x * 0.14).sin();
+    let haze = mix(rgb(0x656aca), rgb(0xdc8ca9), x / WIDTH);
+    c = mix(c, haze, edge(y - ridge - detail));
+    let hills = 73.0 + 14.0 * (x * 0.044 - 0.6).cos() + 3.0 * (x * 0.16).cos();
+    c = mix(c, rgb(0x675daa), edge(y - hills - detail));
+    let water = mix(
+        rgb(0xbba4df),
+        rgb(0x3959a9),
+        ((y - 90.0) / 46.0).clamp(0.0, 1.0),
+    );
+    let glint = (1.0 - (x - 210.0).abs() / (18.0 + 6.0 * (y * 3.4).sin())).max(0.0);
+    c = mix(c, mix(water, rgb(0xffcaa3), glint * 0.9), edge(y - 90.0));
+    let shore = 111.0 - 0.82 * (x - 202.0).max(0.0) + 2.0 * (0.24 * x).sin();
+    c = mix(c, rgb(0x34478d), edge(y - shore - detail));
+    let foreground = 130.0 + 5.0 * (x * 0.06).sin() - 0.84 * (x - 201.0).max(0.0);
+    mix(c, rgb(0x1c3067), edge(y - foreground - detail)).map(|v| v.round() as u8)
+}
+
+fn sample(x: f32, y: f32) -> Sample {
+    let dx = (x - PANEL_X - PANEL_WIDTH * 0.5).abs() - PANEL_WIDTH * 0.5 + RADIUS;
+    let dy = (y - PANEL_Y - PANEL_HEIGHT * 0.5).abs() - PANEL_HEIGHT * 0.5 + RADIUS;
+    let distance = dx.max(0.0).hypot(dy.max(0.0)) + dx.max(dy).min(0.0) - RADIUS;
+    let coverage = (0.5 - distance * SCALE).clamp(0.0, 1.0);
+    let background = landscape(x, y, 0.0);
+    if coverage == 0.0 {
+        let shadow = 0.23 * (1.0 - distance / 10.0).max(0.0).powi(2);
+        return Sample {
+            background: background.map(|v| (v as f32 * (1.0 - shadow)).round() as u8),
+            glass: [0; 3],
+            mica: [0; 3],
+            coverage,
+        };
+    }
+    Sample {
+        background,
+        glass: landscape(x, y, 38.0),
+        mica: landscape(x, y, 98.0),
+        coverage,
+    }
+}
+
+fn wallpaper() -> &'static [Sample] {
+    // Switching themes and dragging sliders only recomposites the material.
+    static WALLPAPER: std::sync::OnceLock<Vec<Sample>> = std::sync::OnceLock::new();
+    WALLPAPER.get_or_init(|| {
+        (0..BITMAP_HEIGHT)
+            .flat_map(|y| {
+                (0..BITMAP_WIDTH)
+                    .map(move |x| sample((x as f32 + 0.5) / SCALE, (y as f32 + 0.5) / SCALE))
+            })
+            .collect()
+    })
+}
+
 pub(super) fn pixels(material: Backdrop, dark: bool) -> Vec<u8> {
     let (luminosity, tint) = super::super::acrylic::material_colors(material, dark);
-    let lum = [
+    let lum = luminance([
         luminosity.R as f32,
         luminosity.G as f32,
         luminosity.B as f32,
-    ];
+    ]);
     let neutral = [tint.R as f32, tint.G as f32, tint.B as f32];
-    let mut pixels = Vec::with_capacity(400 * 240 * 4);
-    for y in 0..240 {
-        for x in 0..400 {
-            let u = x as f32 / 399.0;
-            let v = y as f32 / 239.0;
-            let wallpaper = mix(
-                mix(rgb(0x538ac4), rgb(0xb991b4), u),
-                rgb(0x63b4ae),
-                (v * 0.65 + u * v * 0.25).clamp(0.0, 1.0),
-            );
-            let wallpaper = mix(
-                wallpaper,
-                if dark { [0.0; 3] } else { [255.0; 3] },
-                if dark { 0.68 } else { 0.72 },
-            );
-            let inside = (20..380).contains(&x) && (20..220).contains(&y);
-            let color = if !inside {
-                wallpaper
-            } else if let Backdrop::Solid { color, opacity } = material {
-                mix(wallpaper, rgb(color), opacity)
-            } else {
-                let mut source = wallpaper;
-                if material.base() == Backdrop::Acrylic {
-                    // A blurred background window distinguishes glass from wallpaper-only Mica.
-                    let window = ((u - 0.22) * 8.0).clamp(0.0, 1.0)
-                        * ((0.8 - u) * 8.0).clamp(0.0, 1.0)
-                        * ((v - 0.28) * 8.0).clamp(0.0, 1.0);
-                    source = mix(
-                        source,
-                        if dark { [55.0; 3] } else { [250.0; 3] },
-                        window * 0.6,
-                    );
-                }
-                // D2D Color/Luminosity names are swapped in the native Mica graph.
-                // Wallpaper capture and blur remain illustrative; blend recipes are shared.
-                let toned = set_luminance(source, luminance(lum));
-                let result = mix(source, toned, luminosity.A as f32 / 255.0);
-                let result = mix(
-                    result,
-                    set_luminance(neutral, luminance(result)),
-                    tint.A as f32 / 255.0,
-                );
-                result
-            };
-            // Match the mini-pane's rounded outline instead of leaving square
-            // wallpaper/material corners under a rounded vector stroke.
-            let dx = (x as f32 + 0.5 - 200.0).abs() - 172.0;
-            let dy = (y as f32 + 0.5 - 120.0).abs() - 92.0;
-            let distance = dx.max(0.0).hypot(dy.max(0.0)) + dx.max(dy).min(0.0) - 8.0;
-            let coverage = (0.5 - distance).clamp(0.0, 1.0);
-            let color = mix(wallpaper, color, coverage);
-            pixels.extend([
-                color[2].round() as u8,
-                color[1].round() as u8,
-                color[0].round() as u8,
-                255,
-            ]);
+    let base = material.base();
+    let samples = wallpaper();
+    let mut pixels = Vec::with_capacity(samples.len() * 4);
+    for sample in samples {
+        let [r, g, b] = sample.background;
+        if sample.coverage == 0.0 {
+            pixels.extend([b, g, r, 255]);
+            continue;
         }
+        let background = sample.background.map(f32::from);
+        let color = if let Backdrop::Solid { color, opacity } = material {
+            mix(background, rgb(color), opacity)
+        } else {
+            let source = if base == Backdrop::Acrylic {
+                sample.glass
+            } else {
+                sample.mica
+            }
+            .map(f32::from);
+            // Same luminosity and tint blend as the native composition graph.
+            let toned = set_luminance(source, lum);
+            let result = mix(source, toned, luminosity.A as f32 / 255.0);
+            mix(
+                result,
+                set_luminance(neutral, luminance(result)),
+                tint.A as f32 / 255.0,
+            )
+        };
+        let [r, g, b] = mix(background, color, sample.coverage).map(|v| v.round() as u8);
+        pixels.extend([b, g, r, 255]);
     }
     pixels
 }
@@ -101,13 +160,45 @@ pub(super) fn pixels(material: Backdrop, dark: bool) -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn preview_keeps_the_wallpaper_visible_outside_the_rounded_panel() {
+        let solid = |opacity| {
+            pixels(
+                Backdrop::Solid {
+                    color: 0xffffff,
+                    opacity,
+                },
+                true,
+            )
+        };
+        let transparent = solid(0.0);
+        let opaque = solid(1.0);
+        let index = |x: f32, y: f32| {
+            ((y * SCALE) as usize * BITMAP_WIDTH as usize + (x * SCALE) as usize) * 4
+        };
+        for i in [
+            index(PANEL_X, PANEL_Y),
+            index(PANEL_X + PANEL_WIDTH + 4.0, HEIGHT / 2.0),
+        ] {
+            assert_eq!(&transparent[i..i + 4], &opaque[i..i + 4]);
+        }
+        let i = index(PANEL_X + RADIUS, PANEL_Y + RADIUS);
+        assert_ne!(&transparent[i..i + 4], &opaque[i..i + 4]);
+        let half = solid(0.5);
+        for channel in i..i + 3 {
+            let expected = (u16::from(transparent[channel]) + 255).div_ceil(2);
+            assert_eq!(u16::from(half[channel]), expected);
+        }
+    }
+
     #[test]
     fn material_previews_distinguish_modes_and_follow_strength_and_theme() {
         for dark in [false, true] {
             let mica = pixels(Backdrop::Mica, dark);
             let alt = pixels(Backdrop::MicaAlt, dark);
             assert_ne!(mica, alt);
-            let center = (120 * 400 + 200) * 4;
+            let center = ((BITMAP_HEIGHT / 2 * BITMAP_WIDTH + BITMAP_WIDTH / 2) * 4) as usize;
             let brightness = |p: &[u8]| p[..3].iter().map(|v| u32::from(*v)).sum::<u32>();
             assert!(brightness(&alt[center..]) < brightness(&mica[center..]));
             assert_ne!(mica, pixels(Backdrop::Acrylic, dark));
@@ -121,7 +212,7 @@ mod tests {
                 },
                 dark,
             );
-            let center = (120 * 400 + 200) * 4;
+            assert_eq!(solid.len(), (BITMAP_WIDTH * BITMAP_HEIGHT * 4) as usize);
             assert_eq!(&solid[center..center + 4], &[0x56, 0x34, 0x12, 255]);
         }
         assert_ne!(pixels(Backdrop::Mica, true), pixels(Backdrop::Mica, false));
