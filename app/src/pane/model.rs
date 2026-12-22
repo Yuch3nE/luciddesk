@@ -12,6 +12,7 @@ struct GeometryKey {
     asset_font_revision: u64,
     default_font: &'static str,
     icon_only: bool,
+    icon_display_bits: u32,
 }
 #[derive(Clone, Default)]
 pub(super) struct GeometryCache {
@@ -63,6 +64,7 @@ pub struct GroupModel {
     pub scrollbar: super::scrollbar::State,
     pub focused: bool,
     pub auto_hide: bool,
+    pub auto_hide_hover: bool,
     pub locked: bool,
     pub reveal: f32,
     pub hovered_tab: Option<PanelId>,
@@ -70,6 +72,10 @@ pub struct GroupModel {
     pub pressed_button: Option<usize>,
     pub backdrop: luciddesk_core::Backdrop,
     pub native_material: bool,
+    pub tab_style: interface_flags::TabStyle,
+    pub tab_left_aligned: bool,
+    pub header_divider: bool,
+    pub show_background: bool,
     pub(super) material_preview: Option<luciddesk_core::Backdrop>,
     pub title: String,
     pub items: Vec<Item>,
@@ -127,7 +133,7 @@ impl GroupModel {
 
     pub(super) fn content_header(&self) -> f32 { layout::HEADER }
     pub(super) fn show_header_actions(&self) -> bool {
-        self.tabs.len() < 2 || interface_flags::TAB_LEFT_ALIGNED.get()
+        self.tabs.len() < 2 || self.tab_left_aligned
     }
     pub(super) fn header_button_x(&self, width: f32, button: usize) -> f32 {
         if self.tabs.len() > 1 && button >= 2 {
@@ -297,6 +303,7 @@ impl GroupModel {
             asset_font_revision: assets::font_revision(),
             default_font: crate::i18n::default_font(),
             icon_only: self.icon_display.icon_only,
+            icon_display_bits: self.icon_display.size.pixels().to_bits(),
         };
         if self.geometry_cache.borrow().key != Some(key) {
             let grid = self.icon_grid(0.0, 0.0);

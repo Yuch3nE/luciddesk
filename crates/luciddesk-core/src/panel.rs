@@ -1,5 +1,5 @@
 //! Pane state and presentation.
-use crate::{Backdrop, PanelId, PanelTheme, RectDip};
+use crate::{Backdrop, PaneOptions, PanelId, PanelTheme, RectDip};
 use std::path::{Path, PathBuf};
 
 #[derive(serde::Serialize, serde::Deserialize, Clone, Debug, PartialEq)]
@@ -36,6 +36,13 @@ impl IconDisplay {
 impl Default for IconDisplay { fn default() -> Self { Self::DEFAULT } }
 
 /// A pane with a mutually exclusive desktop, folder, search, or monitor source.
+#[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PanelTabStyle { Tab, Button }
+impl PanelTabStyle {
+    pub fn name(self) -> &'static str { match self { Self::Tab => "tab", Self::Button => "button" } }
+    pub fn parse(value: &str) -> Option<Self> { match value { "tab" => Some(Self::Tab), "button" => Some(Self::Button), _ => None } }
+}
+
 #[derive(serde::Serialize, serde::Deserialize, Clone, Debug, PartialEq)]
 // These flags are independent UI preferences, not mutually exclusive states.
 #[allow(clippy::struct_excessive_bools)]
@@ -55,7 +62,21 @@ pub struct Panel {
     collapsed: bool,
     locked: bool,
     backdrop: Backdrop,
+    #[serde(default)]
+    pane_options: Option<PaneOptions>,
+    #[serde(default)]
+    tab_style: Option<PanelTabStyle>,
+    #[serde(default)]
+    tab_left_aligned: Option<bool>,
+    #[serde(default)]
+    header_divider: Option<bool>,
+    #[serde(default = "default_show_background")]
+    show_background: bool,
+    #[serde(default)]
+    auto_hide_hover: Option<bool>,
 }
+
+const fn default_show_background() -> bool { true }
 
 #[cfg(test)]
 mod monitor_tests {
@@ -99,8 +120,27 @@ impl Panel {
             always_on_top: false,
             locked: false,
             backdrop: Backdrop::DEFAULT,
+            pane_options: None,
+            tab_style: None,
+            tab_left_aligned: None,
+            header_divider: None,
+            show_background: true,
+            auto_hide_hover: None,
         }
     }
+
+    pub fn pane_options(&self) -> Option<PaneOptions> { self.pane_options }
+    pub fn set_pane_options(&mut self, value: Option<PaneOptions>) { self.pane_options = value; }
+    pub fn tab_style(&self) -> Option<PanelTabStyle> { self.tab_style }
+    pub fn set_tab_style(&mut self, value: Option<PanelTabStyle>) { self.tab_style = value; }
+    pub fn tab_left_aligned(&self) -> Option<bool> { self.tab_left_aligned }
+    pub fn set_tab_left_aligned(&mut self, value: Option<bool>) { self.tab_left_aligned = value; }
+    pub fn header_divider(&self) -> Option<bool> { self.header_divider }
+    pub fn set_header_divider(&mut self, value: Option<bool>) { self.header_divider = value; }
+    pub const fn show_background(&self) -> bool { self.show_background }
+    pub fn set_show_background(&mut self, value: bool) { self.show_background = value; }
+    pub fn auto_hide_hover(&self) -> Option<bool> { self.auto_hide_hover }
+    pub fn set_auto_hide_hover(&mut self, value: Option<bool>) { self.auto_hide_hover = value; }
 
     #[must_use]
     pub const fn id(&self) -> PanelId {

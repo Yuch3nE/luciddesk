@@ -10,8 +10,22 @@ pub(super) fn independent(workspace: &Workspace, id: PanelId) -> bool {
         .is_some_and(|p| !p.supports_tabs())
 }
 
+pub(super) fn sync_panel(workspace: &Workspace, id: PanelId, model: &mut GroupModel) {
+    let Some(panel) = workspace.panel(id) else { return; };
+    let options = panel.pane_options().unwrap_or_else(|| workspace.pane_options());
+    let old = model.options;
+    model.apply_options(options, old, model::GridScroll::PreserveHorizontal);
+    model.apply_appearance(panel.theme(), panel.backdrop());
+    model.tab_style = interface_flags::panel_tab_style(panel.tab_style());
+    model.tab_left_aligned = panel.tab_left_aligned().unwrap_or_else(|| interface_flags::TAB_LEFT_ALIGNED.get());
+    model.header_divider = panel.header_divider().unwrap_or_else(|| interface_flags::HEADER_DIVIDER.get());
+    model.show_background = panel.show_background();
+    model.auto_hide_hover = interface_flags::panel_auto_hide_hover(panel.auto_hide_hover());
+}
+
 pub(super) fn decorate(workspace: &Workspace, id: PanelId, model: &mut GroupModel) {
     model.active_tab = id;
+    sync_panel(workspace, id, model);
     model.icon_display = workspace.panel(id).map(Panel::icon_display).unwrap_or_default();
     model.fixed_grid = workspace.panel(id).is_some_and(Panel::fixed_grid);
     let free = workspace.panel(id).is_some_and(Panel::free_layout);
@@ -81,7 +95,6 @@ fn select_impl(state: &Rc<RefCell<PaneApp>>, from: PanelId, to: PanelId, persist
         s.tab_models.remove(&to);
         let panel = s.workspace.panel(to).unwrap();
         next.title = panel.title().to_owned();
-        next.options = s.workspace.pane_options();
         next.apply_appearance(panel.theme(), panel.backdrop());
         // A tab switch reuses the same window and its transient hover state.
         let live = s.views.iter().find(|v| v.id == from).unwrap().model.borrow();
@@ -635,7 +648,8 @@ pub(super) fn merge_strip(model: &GroupModel, width: f32) -> Vec<(String, bool, 
     let bounds = tab_rects(
         labels.iter().map(|(title, _, _)| title.as_str()),
         available,
-        interface_flags::TAB_LEFT_ALIGNED.get(),
+        model.tab_left_aligned,
+        model.tab_style,
     );
     labels.into_iter().zip(bounds)
         .map(|((title, incoming, active), bounds)| (title, incoming, active, bounds))
@@ -644,11 +658,11 @@ pub(super) fn merge_strip(model: &GroupModel, width: f32) -> Vec<(String, bool, 
 
 /// Shared geometry for painting and pointer input; keep the active tab visible.
 pub(super) fn strip(model: &GroupModel, width: f32) -> Vec<(PanelId, RectDip)> {
-    strip_with_alignment(model, width, interface_flags::TAB_LEFT_ALIGNED.get())
+    strip_with_alignment(model, width, model.tab_left_aligned)
 }
 
 pub(super) fn overflow(model: &GroupModel, width: f32) -> (bool, bool) {
-    let left_aligned = interface_flags::TAB_LEFT_ALIGNED.get();
+    let left_aligned = model.tab_left_aligned;
     if model.tabs.len() < 2 || left_aligned {
         return (false, false);
     }
@@ -692,7 +706,7 @@ fn strip_with_alignment(model: &GroupModel, width: f32, left_aligned: bool) -> V
     let available = (width - right_buttons - inset * 2.0).max(if left_aligned { 1.0 } else { 72.0 });
     let (start, count) = strip_window(model, width, left_aligned);
     let visible = &model.tabs[start..start + count];
-    let bounds = tab_rects(visible.iter().map(|(_, title)| title.as_str()), available, left_aligned);
+    let bounds = tab_rects(visible.iter().map(|(_, title)| title.as_str()), available, left_aligned, model.tab_style);
     visible.iter().zip(bounds).map(|((id, _), bounds)| (*id, bounds)).collect()
 }
 
@@ -725,11 +739,11 @@ fn title_width(title: &str) -> f32 {
     width
 }
 
-fn tab_rects<'a>(titles: impl Iterator<Item = &'a str>, available: f32, left_aligned: bool) -> Vec<RectDip> {
+fn tab_rects<'a>(titles: impl Iterator<Item = &'a str>, available: f32, left_aligned: bool, style: interface_flags::TabStyle) -> Vec<RectDip> {
     let mut widths: Vec<_> = titles.map(|title| if left_aligned { title_width(title) } else { 0.0 }).collect();
     if widths.is_empty() { return Vec::new(); }
     let count = widths.len() as f32;
-    let gap = if interface_flags::tab_style() == interface_flags::TabStyle::Button {
+    let gap = if style == interface_flags::TabStyle::Button {
         if left_aligned { 4.0_f32.min(available / (count * 4.0)) } else { 6.0 }
     } else {
         8.0_f32.min(available / (count * 4.0))

@@ -7,7 +7,8 @@ use windows_sys::Win32::Foundation::{HWND, RECT};
 mod painter;
 pub(super) const ROW_HEIGHT: f32 = super::control_style::HEIGHT;
 pub(super) const PADDING: f32 = 4.0;
-const MAX_ROWS: usize = 8;
+/// ComboBoxPopupMaxNumberOfItems with MaxDropDownHeight 504.
+const MAX_ROWS: usize = 15;
 
 #[derive(Clone, Copy)]
 pub(super) struct Options {
@@ -40,9 +41,10 @@ pub(super) fn placement(
     scale: f32,
     desired_width: f32,
     count: usize,
-) -> (RECT, usize) {
+) -> (RECT, usize, bool) {
     let inset = (8.0 * scale).round() as i32;
-    let gap = (4.0 * scale).round() as i32;
+    // WinUI ComboBox popup overlaps the field edge by one physical pixel.
+    let gap = -(scale.round() as i32);
     let left_edge = work.left + inset.min((work.right - work.left).max(0) / 4);
     let right_edge = work.right - inset.min((work.right - work.left).max(0) / 4);
     let top_edge = work.top + inset.min((work.bottom - work.top).max(0) / 4);
@@ -68,12 +70,13 @@ pub(super) fn placement(
     let left = anchor
         .left
         .clamp(left_edge, (right_edge - width).max(left_edge));
-    let top = (if upwards {
-        anchor.top - gap - height
+    // Above the anchor the popup may only move further up, so a tall menu keeps its edge.
+    let (top, ceiling) = if upwards {
+        (anchor.top - gap - height, (anchor.top - gap).min(bottom_edge) - height)
     } else {
-        anchor.bottom + gap
-    })
-    .clamp(top_edge, (bottom_edge - height).max(top_edge));
+        (anchor.bottom + gap, bottom_edge - height)
+    };
+    let top = top.clamp(top_edge, ceiling.max(top_edge));
     (
         RECT {
             left,
@@ -82,6 +85,7 @@ pub(super) fn placement(
             bottom: top + height,
         },
         visible,
+        upwards,
     )
 }
 
@@ -255,6 +259,7 @@ impl Model {
 
 pub(super) struct Popup {
     pub bounds: RECT,
+    pub upwards: bool,
     pub model: Model,
     painter: painter::Painter,
     tooltip: Option<super::tooltip::Tooltip>,
@@ -268,10 +273,11 @@ impl Popup {
         scale: f32,
     ) -> windows::core::Result<Self> {
         let mut painter = painter::Painter::new(rows)?;
-        let (bounds, visible) = placement(options.anchor, work, scale, painter.width, rows.len());
+        let (bounds, visible, upwards) = placement(options.anchor, work, scale, painter.width, rows.len());
         painter.fit((bounds.right - bounds.left) as f32 / scale)?;
         Ok(Self {
             bounds,
+            upwards,
             model: Model::new(rows, options.current, visible),
             painter,
             tooltip: None,
@@ -317,6 +323,7 @@ impl Popup {
         native: bool,
         dark: bool,
         composition_clip: bool,
+        reveal: f32,
     ) -> windows::core::Result<()> {
         self.painter.paint(
             target,
@@ -326,8 +333,16 @@ impl Popup {
             highlights,
             (native, dark),
             composition_clip,
+            (reveal, self.upwards),
         )
     }
+}
+
+/// WinUI SplitOpenThemeAnimation: 250ms, cubic-bezier(0, 0, 0, 1).
+pub(super) const REVEAL_DURATION: Duration = Duration::from_millis(250);
+pub(super) fn split_open(t: f32) -> f32 {
+    let u = t.clamp(0.0, 1.0).cbrt();
+    (3.0 - 2.0 * u) * u * u
 }
 
 #[cfg(test)]

@@ -58,9 +58,10 @@ pub fn desktop_grid(width: f32, height: f32, icon_size: f32, grid_scale: f32, di
     let factor = if display.icon_only { 1.0 } else { grid_scale / 100.0 };
     let mut grid = Grid::system(width, height, icon_size, (88.0, 96.0));
     if display.icon_only {
-        grid.cell_width = icon_size + 40.0;
-        grid.cell_height = grid.cell_width;
+        // The cell follows the chosen icon size, so small/medium/large also change the footprint.
         grid.icon_size *= display.size.pixels() / DESKTOP_ICON_SIZE;
+        grid.cell_width = grid.icon_size + 40.0;
+        grid.cell_height = grid.cell_width;
     }
     grid.cell_width *= factor;
     grid.cell_height *= factor;
@@ -252,6 +253,25 @@ mod tests {
             assert_eq!(grid.cell(end - 1, end - 1, count).1, top);
             assert_eq!(grid.cell(0, grid.max_scroll(3), 3).1, top);
         }
+    }
+
+    #[test]
+    fn icon_only_cells_grow_with_the_icon_size() {
+        use luciddesk_core::{IconDisplay, IconSize};
+        let mut previous = 0.0;
+        for size in [IconSize::Small, IconSize::Medium, IconSize::Large] {
+            let display = IconDisplay { icon_only: true, size };
+            let grid = desktop_grid(420.0, 300.0, DESKTOP_ICON_SIZE, 150.0, display);
+            assert_eq!(grid.icon_size, size.pixels());
+            assert_eq!(grid.cell_width, size.pixels() + 40.0);
+            assert_eq!(grid.cell_height, grid.cell_width);
+            assert!(grid.cell_width > previous);
+            previous = grid.cell_width;
+        }
+        let display = IconDisplay { icon_only: false, size: IconSize::Large };
+        let grid = desktop_grid(420.0, 300.0, DESKTOP_ICON_SIZE, 100.0, display);
+        assert_eq!(grid.icon_size, DESKTOP_ICON_SIZE);
+        assert_eq!(grid.cell_width, 88.0);
     }
 
     #[test]

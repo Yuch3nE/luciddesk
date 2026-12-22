@@ -478,38 +478,42 @@ impl ComboBox {
         hover: f32,
         press: f32,
     ) {
-        let expanded = open && state.enabled;
         let hover = hover.clamp(0.0, 1.0);
         let press = press.clamp(0.0, 1.0);
         if !state.enabled {
             canvas.fill(bounds, style::RADIUS, Tone::DisabledSurface);
             canvas.stroke(bounds, style::RADIUS, 1.0, Tone::DisabledBorder);
         } else {
-            canvas.fill(
-                bounds,
-                style::RADIUS,
-                if expanded {
-                    Tone::Selection
-                } else {
-                    state.surface()
-                },
-            );
-            if state.focused || open {
-                canvas.stroke(bounds, style::RADIUS, style::FOCUS_STROKE, Tone::Accent);
-            } else {
-                canvas.elevation_border(
-                    bounds,
-                    style::RADIUS,
-                    style::ElevationKind::Control,
-                    hover,
-                    press,
+            // The open popup keeps the resting fill; only hover and press lighten it.
+            canvas.fill_between(bounds, style::RADIUS, Tone::Surface, Tone::Hover, hover.max(press));
+            canvas.elevation_border(bounds, style::RADIUS, style::ElevationKind::Control, hover, press);
+            // Keyboard focus only: WinUI's PointerFocused state has no highlight ring.
+            if state.focused {
+                let ring = style::COMBO_FOCUS_INSET;
+                canvas.stroke(
+                    Bounds::new(bounds.x - ring, bounds.y - ring, bounds.width + 2.0 * ring, bounds.height + 2.0 * ring),
+                    style::COMBO_FOCUS_RADIUS,
+                    style::FOCUS_STROKE,
+                    Tone::Ink,
+                );
+                let accent = style::Palette::rgba(canvas.palette().accent, 1.0);
+                canvas.fill_rgba(
+                    Bounds::new(
+                        bounds.x + 1.0,
+                        bounds.y + (bounds.height - style::PILL_HEIGHT) / 2.0,
+                        style::PILL_WIDTH,
+                        style::PILL_HEIGHT,
+                    ),
+                    style::PILL_RADIUS,
+                    accent,
                 );
             }
         }
-        let inset = if bounds.width < 112.0 { 8.0 } else { 12.0 };
-        let icon_width = style::ICON_SLOT;
+        let inset = if bounds.width < 112.0 { 8.0 } else { style::COMBO_TEXT_INSET };
+        let icon_width = style::ICON_SIZE;
         let label_width =
-            (bounds.width - 2.0 * inset - icon_width - style::ICON_GAP / 2.0).max(1.0);
+            (bounds.width - inset - style::COMBO_CHEVRON_INSET - icon_width - style::ICON_GAP)
+                .max(1.0);
         canvas.text(
             Bounds::new(bounds.x + inset, bounds.y, label_width, bounds.height),
             label,
@@ -519,7 +523,7 @@ impl ComboBox {
         let nudge = if state.enabled && !open { 1.0 * hover + 0.75 * press } else { 0.0 };
         canvas.text(
             Bounds::new(
-                bounds.x + bounds.width - inset - icon_width,
+                bounds.x + bounds.width - style::COMBO_CHEVRON_INSET - icon_width,
                 bounds.y + nudge,
                 icon_width,
                 bounds.height,
@@ -530,12 +534,12 @@ impl ComboBox {
                 style::CHEVRON_DOWN
             },
             Alignment::Icon,
-            if expanded {
-                Tone::AccentInk
-            } else if state.enabled {
-                Tone::Muted
-            } else {
+            if !state.enabled {
                 Tone::Disabled
+            } else if state.focused {
+                Tone::Ink
+            } else {
+                Tone::Muted
             },
         );
     }
@@ -1731,6 +1735,8 @@ mod tests {
     struct RecordingCanvas {
         fills: Vec<(Bounds, Tone)>,
         borders: Vec<(f32, Tone)>,
+        strokes: Vec<(Bounds, f32)>,
+        washes: Vec<Bounds>,
         labels: Vec<(Bounds, Tone)>,
         icons: Vec<String>,
     }
@@ -1750,8 +1756,15 @@ mod tests {
             Ok(())
         }
 
-        fn stroke(&mut self, _: Bounds, _: f32, thickness: f32, tone: Tone) {
+        fn stroke(&mut self, bounds: Bounds, _: f32, thickness: f32, tone: Tone) {
+            self.strokes.push((bounds, thickness));
             self.borders.push((thickness, tone));
+        }
+
+        fn fill_rgba(&mut self, bounds: Bounds, _: f32, rgba: [f32; 4]) {
+            if rgba[3] >= 0.99 {
+                self.washes.push(bounds);
+            }
         }
 
         fn text(&mut self, bounds: Bounds, label: &str, alignment: Alignment, tone: Tone) {
@@ -1791,10 +1804,41 @@ mod tests {
         assert_eq!(field.fills, [(bounds, Tone::Surface)]);
         assert_eq!(field.borders, [(1.0, Tone::HoverBorder)]);
 
-        let mut expanded = RecordingCanvas::default();
-        ComboBox::paint(&mut expanded, bounds, "Group", hover, true);
-        assert_eq!(expanded.fills, [(bounds, Tone::Selection)]);
-        assert_eq!(expanded.borders, [(style::FOCUS_STROKE, Tone::Accent)]);
+        let mut open = RecordingCanvas::default();
+        ComboBox::paint(&mut open, bounds, "Group", hover, true);
+        assert_eq!(open.fills, [(bounds, Tone::Hover)]);
+        assert_eq!(open.borders[0], (1.0, Tone::HoverBorder));
+        assert_eq!(open.icons, [style::CHEVRON_UP]);
+        // Pointer-opened dropdowns stay in WinUI's PointerFocused state: no highlight ring.
+        assert_eq!(open.strokes.len(), 1);
+        assert!(open.washes.is_empty());
+
+        let mut focused = RecordingCanvas::default();
+        let keyboard = State { enabled: true, active: false, focused: true };
+        ComboBox::paint(&mut focused, bounds, "Group", keyboard, false);
+        let ring = style::COMBO_FOCUS_INSET;
+        assert_eq!(focused.fills, [(bounds, Tone::Surface)]);
+        assert_eq!(
+            focused.strokes[1],
+            (
+                Bounds::new(
+                    bounds.x - ring,
+                    bounds.y - ring,
+                    bounds.width + 2.0 * ring,
+                    bounds.height + 2.0 * ring
+                ),
+                style::FOCUS_STROKE
+            )
+        );
+        assert_eq!(
+            focused.washes,
+            [Bounds::new(
+                bounds.x + 1.0,
+                bounds.y + (bounds.height - style::PILL_HEIGHT) / 2.0,
+                style::PILL_WIDTH,
+                style::PILL_HEIGHT
+            )]
+        );
 
         let mut disabled = RecordingCanvas::default();
         let state = State {
@@ -1805,8 +1849,8 @@ mod tests {
         ComboBox::paint(&mut disabled, bounds, "Group", state, true);
         assert_eq!(disabled.fills, [(bounds, Tone::DisabledSurface)]);
         assert_eq!(disabled.borders, [(1.0, Tone::DisabledBorder)]);
-        assert_eq!(expanded.labels[0].0, disabled.labels[0].0);
-        assert_eq!(expanded.labels[1].0, disabled.labels[1].0);
+        assert_eq!(open.labels[0].0, disabled.labels[0].0);
+        assert_eq!(open.labels[1].0, disabled.labels[1].0);
         assert!(
             disabled
                 .labels

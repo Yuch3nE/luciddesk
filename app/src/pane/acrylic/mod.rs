@@ -75,6 +75,7 @@ pub struct Acrylic {
     use_rounded_mask: bool,
     rounded_mask: luciddesk_window::composition::RoundedMask,
     geometric_clip: luciddesk_window::composition::GeometricClip,
+    reveal_clip: luciddesk_window::composition::RevealClip,
     content: Option<windows::UI::Composition::SpriteVisual>,
     content_brush: Option<CompositionBrush>,
     content_mask: Option<CompositionMaskBrush>,
@@ -199,6 +200,7 @@ impl Acrylic {
             use_rounded_mask: true,
             rounded_mask: luciddesk_window::composition::RoundedMask::default(),
             geometric_clip: luciddesk_window::composition::GeometricClip::default(),
+            reveal_clip: luciddesk_window::composition::RevealClip::default(),
             content: None,
             content_brush: None,
             content_mask: None,
@@ -411,6 +413,20 @@ impl Acrylic {
 
     pub fn opacity(&self, opacity: f32) -> Result<()> {
         self.root.SetOpacity(opacity)
+    }
+
+    /// WinUI SplitOpen: the whole tree shows a vertical band that grows from the middle line.
+    pub(super) fn reveal(&mut self, width: u32, height: u32, progress: f32, upwards: bool) -> Result<()> {
+        if !self.use_rounded_mask {
+            return Ok(());
+        }
+        if progress >= 1.0 {
+            return self.reveal_clip.clear(&self.root);
+        }
+        let (width, height) = (width as f32, height as f32);
+        let band = (height * (0.5 + 0.5 * progress)).round();
+        let top = if upwards { height - band } else { 0.0 };
+        self.reveal_clip.apply(&self.runtime.compositor, &self.root, width, top, band)
     }
 
     pub fn fade_in(&self) -> Result<()> {

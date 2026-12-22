@@ -430,6 +430,44 @@ impl RoundedMask {
     }
 }
 
+/// Rectangular reveal band layered over the rounded masks while a flyout splits open.
+#[derive(Default)]
+pub struct RevealClip {
+    inner: Option<(CompositionRoundedRectangleGeometry, windows::UI::Composition::CompositionGeometricClip)>,
+}
+
+impl RevealClip {
+    pub fn apply(
+        &mut self,
+        compositor: &Compositor,
+        visual: &ContainerVisual,
+        width: f32,
+        top: f32,
+        height: f32,
+    ) -> Result<()> {
+        let (geometry, _clip) = match &self.inner {
+            Some(value) => value.clone(),
+            None => {
+                let geometry = compositor.CreateRoundedRectangleGeometry()?;
+                let clip = compositor.CreateGeometricClipWithGeometry(&geometry)?;
+                visual.SetClip(&clip)?;
+                self.inner = Some((geometry.clone(), clip.clone()));
+                (geometry, clip)
+            }
+        };
+        geometry.SetOffset(Vector2 { x: 0.0, y: top })?;
+        geometry.SetSize(Vector2 { x: width, y: height })?;
+        Ok(())
+    }
+
+    pub fn clear(&mut self, visual: &ContainerVisual) -> Result<()> {
+        if self.inner.take().is_some() {
+            visual.SetClip(None::<&windows::UI::Composition::CompositionClip>)?;
+        }
+        Ok(())
+    }
+}
+
 /// Geometric fallback when `CompositionMaskBrush` cannot be used.
 #[derive(Default)]
 pub struct GeometricClip {

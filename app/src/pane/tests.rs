@@ -522,6 +522,10 @@ pub(super) fn test_model(title: &str) -> GroupModel {
         folder: None,
         folder_status: None,
         options: luciddesk_core::PaneOptions::default(),
+        tab_style: crate::pane::interface_flags::TabStyle::Tab,
+        tab_left_aligned: false,
+        header_divider: true,
+        show_background: true,
         theme: luciddesk_core::PanelTheme::Dark,
         dark: true,
         hovered_item: None,
@@ -532,6 +536,7 @@ pub(super) fn test_model(title: &str) -> GroupModel {
         pressed_button: None,
         focused: false,
         auto_hide: false,
+        auto_hide_hover: true,
         locked: false,
         reveal: 1.0,
         backdrop: luciddesk_core::Backdrop::Mica,
@@ -2458,10 +2463,14 @@ fn auto_hide_is_transient_across_saves_tabs_and_manual_fold() {
     })).unwrap();
     assert_eq!(state.borrow().store.load_workspace().unwrap().panel(second).unwrap().rect().height, height);
 
-    // Disabling hover restores the saved manual state, not the last mouse position.
+    // Disabling auto-hide restores the saved manual state, not the last mouse position.
     handle(&state, second, Event::SetAutoHide(false)).unwrap();
     assert!(!state.borrow().views[0].model.borrow().collapsed);
+    // A manual fold still answers hover restore while the switch is on.
     handle(&state, second, Event::AutoHideCollapsed(true)).unwrap();
+    assert!(state.borrow().views[0].model.borrow().collapsed);
+    assert!(!state.borrow().store.load_workspace().unwrap().panel(second).unwrap().collapsed());
+    handle(&state, second, Event::AutoHideCollapsed(false)).unwrap();
     assert!(!state.borrow().views[0].model.borrow().collapsed);
     handle(&state, second, Event::SetCollapsed(true)).unwrap();
     assert!(state.borrow().store.load_workspace().unwrap().panel(second).unwrap().collapsed());

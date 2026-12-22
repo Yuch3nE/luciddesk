@@ -833,6 +833,15 @@ fn scene_with_mica(
                 );
             }
         });
+        form.section(crate::i18n::text("ui-folding"));
+        form.group(|form| {
+            form.toggle(
+                crate::i18n::text("ui-hover-restore"),
+                crate::i18n::text("ui-hover-restore-description"),
+                interface_flags::AUTO_HIDE_HOVER.get(),
+                Action::Change(Event::ToggleAutoHideHover),
+            );
+        });
         form.section(crate::i18n::text("ui-text-icons"));
         form.group(|form| {
             title_weight_toggle(form, false);

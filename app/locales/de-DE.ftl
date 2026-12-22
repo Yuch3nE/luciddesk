@@ -30,6 +30,15 @@ ui-new-folder-panel = { "Neues Ordnerpanel…" }
 
 # 设置
 ui-settings = { "Einstellungen" }
+ui-panel-settings = { "Einstellungen für dieses Panel" }
+
+ui-panel-background = { "Hintergrund anzeigen" }
+ui-panel-background-description = { "Deaktivieren blendet das Panelmaterial aus und zeigt direkt den Desktop." }
+ui-fixed-grid = { "Festes Raster" }
+ui-fixed-grid-description = { "Symbole am Panelraster ausrichten." }
+ui-free-layout = { "Freie Anordnung" }
+ui-free-layout-description = { "Symbole im Panel frei verschieben." }
+ui-reset-panel-settings = { "Dieses Panel zurücksetzen" }
 
 # 退出 LucidDesk
 ui-exit-luciddesk = { "LucidDesk beenden" }
@@ -118,6 +127,10 @@ ui-lock-panel = { "Panel sperren" }
 
 # 自动收起
 ui-auto-collapse = { "Automatisch einklappen" }
+# 折叠后悬停恢复
+ui-folding = { "Einklappen" }
+ui-hover-restore = { "Beim Zeigen aufklappen" }
+ui-hover-restore-description = { "Ein eingeklapptes Fenster beim Zeigen aufklappen und nach dem Verlassen wieder einklappen." }
 
 # 始终置顶
 ui-always-on-top = { "Immer im Vordergrund" }

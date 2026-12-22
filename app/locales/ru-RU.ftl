@@ -30,6 +30,15 @@ ui-new-folder-panel = { "Новая панель папки…" }
 
 # 设置
 ui-settings = { "Настройки" }
+ui-panel-settings = { "Настройки этой панели" }
+
+ui-panel-background = { "Показывать фон" }
+ui-panel-background-description = { "Отключите, чтобы скрыть материал панели и показать рабочий стол." }
+ui-fixed-grid = { "Фиксированная сетка" }
+ui-fixed-grid-description = { "Закрепить значки по сетке панели." }
+ui-free-layout = { "Свободное размещение" }
+ui-free-layout-description = { "Перетаскивайте значки свободно внутри панели." }
+ui-reset-panel-settings = { "Сбросить настройки панели" }
 
 # 退出 LucidDesk
 ui-exit-luciddesk = { "Выйти из LucidDesk" }
@@ -118,6 +127,10 @@ ui-lock-panel = { "Закрепить панель" }
 
 # 自动收起
 ui-auto-collapse = { "Автосворачивание" }
+# 折叠后悬停恢复
+ui-folding = { "Сворачивание" }
+ui-hover-restore = { "Разворачивать при наведении" }
+ui-hover-restore-description = { "Разворачивать свёрнутую панель при наведении курсора и сворачивать её снова после того, как курсор уйдёт." }
 
 # 始终置顶
 ui-always-on-top = { "Поверх всех окон" }

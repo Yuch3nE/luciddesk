@@ -30,6 +30,15 @@ ui-new-folder-panel = { "新しいフォルダーパネル…" }
 
 # 设置
 ui-settings = { "設定" }
+ui-panel-settings = { "このパネルの設定" }
+
+ui-panel-background = { "背景を表示" }
+ui-panel-background-description = { "オフにするとパネルの素材を非表示にし、デスクトップを直接表示します。" }
+ui-fixed-grid = { "固定グリッド" }
+ui-fixed-grid-description = { "アイコンをパネルのグリッドに固定します。" }
+ui-free-layout = { "自由配置" }
+ui-free-layout-description = { "パネル内でアイコンの位置を自由にドラッグできます。" }
+ui-reset-panel-settings = { "このパネルをリセット" }
 
 # 退出 LucidDesk
 ui-exit-luciddesk = { "LucidDesk を終了" }
@@ -118,6 +127,10 @@ ui-lock-panel = { "パネルを固定" }
 
 # 自动收起
 ui-auto-collapse = { "自動で折りたたむ" }
+# 折叠后悬停恢复
+ui-folding = { "折りたたみ" }
+ui-hover-restore = { "ホバーで展開" }
+ui-hover-restore-description = { "折りたたんだパネルにポインターを重ねると展開し、離れると再び折りたたみます。" }
 
 # 始终置顶
 ui-always-on-top = { "常に手前に表示" }

@@ -30,6 +30,15 @@ ui-new-folder-panel = { "新建文件夹面板…" }
 
 # 设置
 ui-settings = { "设置" }
+ui-panel-settings = { "此面板的设置" }
+
+ui-panel-background = { "显示背景" }
+ui-panel-background-description = { "关闭后隐藏面板材质，直接透出桌面。" }
+ui-fixed-grid = { "固定网格" }
+ui-fixed-grid-description = { "将图标锁定在面板网格中。" }
+ui-free-layout = { "自由排列" }
+ui-free-layout-description = { "可在面板内自由拖动图标位置。" }
+ui-reset-panel-settings = { "恢复此面板默认" }
 
 # 退出 LucidDesk
 ui-exit-luciddesk = { "退出 LucidDesk" }
@@ -118,6 +127,10 @@ ui-lock-panel = { "锁定面板" }
 
 # 自动收起
 ui-auto-collapse = { "自动收起" }
+# 折叠后悬停恢复
+ui-folding = { "折叠" }
+ui-hover-restore = { "悬停展开" }
+ui-hover-restore-description = { "指针停在已折叠的面板上时展开，离开后再次折叠。" }
 
 # 始终置顶
 ui-always-on-top = { "始终置顶" }

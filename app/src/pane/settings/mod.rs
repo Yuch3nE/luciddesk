@@ -443,6 +443,8 @@ mod classification;
 mod agent;
 mod host;
 pub(super) use host::{show, show_home, show_monitor, show_updates};
+mod panel_window;
+pub(super) use panel_window::show as show_panel;
 pub(super) use classification::show_organize_preview;
 
 #[cfg(test)]

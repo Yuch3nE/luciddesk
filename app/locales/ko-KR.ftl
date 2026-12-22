@@ -30,6 +30,15 @@ ui-new-folder-panel = { "새 폴더 패널…" }
 
 # 设置
 ui-settings = { "설정" }
+ui-panel-settings = { "이 패널 설정" }
+
+ui-panel-background = { "배경 표시" }
+ui-panel-background-description = { "끄면 패널 재질을 숨기고 바탕 화면을 바로 표시합니다." }
+ui-fixed-grid = { "고정 그리드" }
+ui-fixed-grid-description = { "아이콘을 패널 그리드에 고정합니다." }
+ui-free-layout = { "자유 배치" }
+ui-free-layout-description = { "패널 안에서 아이콘을 자유롭게 드래그할 수 있습니다." }
+ui-reset-panel-settings = { "이 패널 초기화" }
 
 # 退出 LucidDesk
 ui-exit-luciddesk = { "LucidDesk 종료" }
@@ -118,6 +127,10 @@ ui-lock-panel = { "패널 잠금" }
 
 # 自动收起
 ui-auto-collapse = { "자동 접기" }
+# 折叠后悬停恢复
+ui-folding = { "접기" }
+ui-hover-restore = { "마우스 오버 시 펼치기" }
+ui-hover-restore-description = { "접힌 패널 위에 포인터를 두면 펼치고, 포인터가 떠나면 다시 접습니다." }
 
 # 始终置顶
 ui-always-on-top = { "항상 위에 표시" }

@@ -340,6 +340,7 @@ pub(super) fn pane_entries(
     ]);
     rows.extend(tabs);
     rows.extend([
+        entry(17, crate::i18n::text("ui-panel-settings"), "", ""),
         entry(18, crate::i18n::text("ui-settings"), "", ""),
         entry(0, "", "", ""),
         entry(11, crate::i18n::text("ui-close-panel"), "", ""),
@@ -642,8 +643,11 @@ fn show_level(
     let mut picker_drag = None;
     let mut pointer = POINT::default();
     unsafe { GetCursorPos(&raw mut pointer); }
-    let mut opacity = if animate { 0.0f32 } else { 1.0 };
+    let mut opacity = if animate && picker.is_none() { 0.0f32 } else { 1.0 };
     let mut fade = ScalarMotion::settled(opacity);
+    let mut reveal = if animate && picker.is_some() { 0.0f32 } else { 1.0 };
+    let reveal_start = Rc::new(Cell::new(Instant::now()));
+    let reveal_clock = Rc::clone(&reveal_start);
     let mut dismissing = false;
     let mut hover_motion: Vec<_> = rows
         .iter()
@@ -713,6 +717,9 @@ fn show_level(
                         let value = surface.as_mut().unwrap();
                         value.theme(windows::Win32::Foundation::HWND(hwnd), dark);
                         value.material(windows::Win32::Foundation::HWND(hwnd), default_material(backdrop, dark))?;
+                        if let Some(popup) = picker.as_ref() {
+                            value.reveal(reveal, popup.upwards)?;
+                        }
                         let Some(target) = value.try_begin_frame(width as u32, height as u32)?
                         else {
                             return Ok(());
@@ -748,7 +755,7 @@ fn show_level(
                         }
                         let clipped = value.has_composition_clip();
                         if let Some(picker) = &mut picker {
-                            picker.paint(&target, scale, &highlights, value.native, dark, clipped)?;
+                            picker.paint(&target, scale, &highlights, value.native, dark, clipped, reveal)?;
                         } else { renderer.as_ref().unwrap().paint_flyout(
                             &target,
                             width as u32,
@@ -912,16 +919,26 @@ fn show_level(
                 WM_TIMER if wparam == 2 => common::invalidate(hwnd),
                 WM_TIMER if wparam == 1 => {
                     // The opening timer is armed only after the popup is shown.
-                    let (next, playing) = fade.retarget(
-                        1.0, Instant::now(), luciddesk_window::controls::motion::animations_enabled(),
-                        super::animation::MENU_DURATION,
-                    );
-                    opacity = next;
-                    let failed = surface.as_ref().is_some_and(|surface| surface.opacity(opacity).is_err());
-                    if failed {
-                        done_handler.set(true);
-                    }
-                    if !playing || failed {
+                    let now = Instant::now();
+                    let playing = if picker.is_some() {
+                        let t = now.saturating_duration_since(reveal_start.get()).as_secs_f32()
+                            / super::dropdown::REVEAL_DURATION.as_secs_f32();
+                        reveal = if t >= 1.0 { 1.0 } else { super::dropdown::split_open(t) };
+                        common::invalidate(hwnd);
+                        t < 1.0
+                    } else {
+                        let (next, running) = fade.retarget(
+                            1.0, now, luciddesk_window::controls::motion::animations_enabled(),
+                            super::animation::MENU_DURATION,
+                        );
+                        opacity = next;
+                        let failed = surface.as_ref().is_some_and(|surface| surface.opacity(opacity).is_err());
+                        if failed {
+                            done_handler.set(true);
+                        }
+                        running && !failed
+                    };
+                    if !playing {
                         unsafe { KillTimer(hwnd, 1); }
                     }
                 }
@@ -990,6 +1007,7 @@ fn show_level(
             if !shown && (!waiting || first_frame.borrow().as_ref().is_none_or(FirstFrame::ready)) {
                 shown = true;
                 KillTimer(hwnd, FIRST_FRAME_TIMER);
+                reveal_clock.set(Instant::now());
                 // Keep the entire menu tree on the root's foreground HWND.
                 SetWindowPos(hwnd, HWND_TOPMOST, left, top, width, height,
                     SWP_SHOWWINDOW | SWP_NOOWNERZORDER | SWP_NOACTIVATE);

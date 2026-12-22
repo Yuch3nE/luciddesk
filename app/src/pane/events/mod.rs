@@ -4,6 +4,7 @@ use super::*;
 mod appearance;
 mod lifecycle;
 mod panel;
+mod panel_settings;
 mod shell;
 mod tab_events;
 pub(super) use appearance::{commit_grid, commit_material, commit_radius};
@@ -139,7 +140,12 @@ pub(super) fn handle(
             let s = state.borrow();
             interface_flags::TAB_LEFT_ALIGNED.save(&s.store, enabled)?;
             for view in &s.views {
-                view.model.borrow_mut().hovered_tab = None;
+                let mut model = view.model.borrow_mut();
+                model.tab_left_aligned = s.workspace.panel(view.id)
+                    .and_then(Panel::tab_left_aligned)
+                    .unwrap_or(enabled);
+                model.hovered_tab = None;
+                drop(model);
                 unsafe { InvalidateRect(view.window.hwnd().cast(), std::ptr::null(), 0); }
             }
             Ok(false)
@@ -148,17 +154,46 @@ pub(super) fn handle(
             let s = state.borrow();
             interface_flags::save_tab_style(&s.store, style)?;
             for view in &s.views {
-                view.model.borrow_mut().hovered_tab = None;
+                let mut model = view.model.borrow_mut();
+                model.tab_style = interface_flags::panel_tab_style(
+                    s.workspace.panel(view.id).and_then(Panel::tab_style),
+                );
+                model.hovered_tab = None;
+                drop(model);
                 unsafe { InvalidateRect(view.window.hwnd().cast(), std::ptr::null(), 0); }
             }
             Ok(false)
         }
         Event::ToggleHeaderDivider => {
             let s = state.borrow();
-            interface_flags::HEADER_DIVIDER.save(&s.store, !interface_flags::HEADER_DIVIDER.get())?;
+            let value = !interface_flags::HEADER_DIVIDER.get();
+            interface_flags::HEADER_DIVIDER.save(&s.store, value)?;
             for view in &s.views {
+                let mut model = view.model.borrow_mut();
+                model.header_divider = s.workspace.panel(view.id)
+                    .and_then(Panel::header_divider)
+                    .unwrap_or(value);
+                drop(model);
                 unsafe {
                     InvalidateRect(view.window.hwnd().cast(), std::ptr::null(), 0);
+                }
+            }
+            Ok(false)
+        }
+        Event::ToggleAutoHideHover => {
+            let s = state.borrow();
+            let value = !interface_flags::AUTO_HIDE_HOVER.get();
+            interface_flags::AUTO_HIDE_HOVER.save(&s.store, value)?;
+            for view in &s.views {
+                {
+                    let mut model = view.model.borrow_mut();
+                    model.auto_hide_hover = s.workspace.panel(view.id)
+                        .and_then(Panel::auto_hide_hover)
+                        .unwrap_or(value);
+                }
+                restore_fold(&s, view.id);
+                unsafe {
+                    PostMessageW(view.window.hwnd().cast(), window::SYNC_POINTER, 0, 0);
                 }
             }
             Ok(false)
@@ -315,6 +350,23 @@ pub(super) fn handle(
         }
         Event::ToggleBorder => appearance::options(state, appearance::OptionChange::ToggleBorder),
         Event::ToggleSnap => appearance::options(state, appearance::OptionChange::ToggleSnap),
+        Event::PanelSettings(target) => {
+            if state.borrow().workspace.panel(target).is_some_and(Panel::is_monitor) {
+                settings::show_monitor(state)?;
+            } else {
+                settings::show_panel(state, target)?;
+            }
+            Ok(false)
+        }
+        Event::PanelOptions(target, value) => panel_settings::apply(state, target, panel_settings::Change::Options(value)),
+        Event::PanelTabStyle(target, value) => panel_settings::apply(state, target, panel_settings::Change::TabStyle(value)),
+        Event::PanelTabLeftAligned(target, value) => panel_settings::apply(state, target, panel_settings::Change::TabLeftAligned(value)),
+        Event::PanelHeaderDivider(target, value) => panel_settings::apply(state, target, panel_settings::Change::HeaderDivider(value)),
+        Event::PanelAutoHideHover(target, value) => panel_settings::apply(state, target, panel_settings::Change::AutoHideHover(value)),
+        Event::PanelShowBackground(target, value) => panel_settings::apply(state, target, panel_settings::Change::ShowBackground(value)),
+        Event::PanelTheme(target, value) => panel_settings::apply(state, target, panel_settings::Change::Theme(value)),
+        Event::PanelMaterial(target, value) => panel_settings::apply(state, target, panel_settings::Change::Material(value)),
+        Event::PanelResetSettings(target) => panel_settings::apply(state, target, panel_settings::Change::Reset),
         Event::Settings => {
             if state.borrow().workspace.panel(id).is_some_and(Panel::is_monitor) {
                 settings::show_monitor(state)?;
@@ -541,12 +593,17 @@ pub(super) fn sync_fold(state: &PaneApp, id: PanelId, change: FoldChange) {
     let Some(view) = state.views.iter().find(|v| v.id == id) else { return; };
     let enabled = panel.auto_hide();
     let manual = change == FoldChange::Manual;
-    let was_enabled = view.model.borrow().auto_hide;
     view.model.borrow_mut().auto_hide = enabled;
-    if enabled || was_enabled {
-        window::update_auto_hide(view.window.hwnd().cast(), enabled && manual && panel.collapsed());
-    }
+    window::update_auto_hide(view.window.hwnd().cast(), manual && panel.collapsed());
     if manual || !enabled {
+        show_collapsed(state, id, panel.collapsed());
+    }
+}
+
+/// Drop a transient hover fold when its restore switch no longer applies.
+pub(super) fn restore_fold(state: &PaneApp, id: PanelId) {
+    let Some(panel) = state.workspace.panel(id) else { return; };
+    if !panel.auto_hide() {
         show_collapsed(state, id, panel.collapsed());
     }
 }

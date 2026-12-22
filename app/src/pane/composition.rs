@@ -309,12 +309,15 @@ impl Surface {
     /// Apply the same material, preview and frame policy to every pane. Release
     /// the model borrow before calling DWM, which can dispatch window messages.
     pub(super) fn apply_pane(&mut self, hwnd: HWND, model: &std::cell::RefCell<super::GroupModel>) -> Result<()> {
-        let (dark, backdrop, preview) = {
+        let (dark, mut backdrop, preview, show_background) = {
             let m = model.borrow();
             self.pane_corner_radius = super::interface_flags::pane_corner_radius(m.options.corner_radius);
             self.pane_border = m.options.border;
-            (m.dark, m.backdrop, m.material_preview == Some(m.backdrop))
+            (m.dark, m.backdrop, m.material_preview == Some(m.backdrop), m.show_background)
         };
+        if !show_background {
+            backdrop = Backdrop::Translucent { opacity: 0.0 };
+        }
         self.theme(hwnd, dark);
         self.set_material(hwnd, backdrop, preview)?;
         let mut m = model.borrow_mut();
@@ -472,6 +475,14 @@ impl Surface {
             }
         }
         Ok(frame)
+    }
+
+    /// WinUI SplitOpen reveal applied to the whole material and content tree.
+    pub(super) fn reveal(&mut self, progress: f32, upwards: bool) -> Result<()> {
+        if let Some(acrylic) = self.acrylic.as_mut() {
+            acrylic.reveal(self.swap.width(), self.swap.height(), progress, upwards)?;
+        }
+        Ok(())
     }
 
     pub(super) fn has_composition_clip(&self) -> bool {
