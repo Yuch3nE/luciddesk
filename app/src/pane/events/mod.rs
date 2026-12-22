@@ -376,6 +376,8 @@ pub(super) fn handle(
         Event::PanelShowBackground(target, value) => panel_settings::apply(state, target, panel_settings::Change::ShowBackground(value)),
         Event::PanelTheme(target, value) => panel_settings::apply(state, target, panel_settings::Change::Theme(value)),
         Event::PanelMaterial(target, value) => panel_settings::apply(state, target, panel_settings::Change::Material(value)),
+        Event::PanelInheritTheme(target) => panel_settings::apply(state, target, panel_settings::Change::InheritTheme),
+        Event::PanelInheritMaterial(target) => panel_settings::apply(state, target, panel_settings::Change::InheritMaterial),
         Event::PanelResetSettings(target) => panel_settings::apply(state, target, panel_settings::Change::Reset),
         Event::Settings => {
             if state.borrow().workspace.panel(id).is_some_and(Panel::is_monitor) {

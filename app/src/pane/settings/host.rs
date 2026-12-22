@@ -159,17 +159,7 @@ pub(super) fn show_at(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: u
         let state = state.borrow();
         (
             state.workspace.panels().to_vec(),
-            state
-                .workspace
-                .appearance()
-                .or_else(|| {
-                    state
-                        .workspace
-                        .panels()
-                        .first()
-                        .map(|p| (p.theme(), p.backdrop()))
-                })
-                .unwrap_or((PanelTheme::System, Backdrop::Mica)),
+            state.workspace.appearance_or_default(),
         )
     };
     let mut options = state.borrow().workspace.pane_options();
@@ -594,11 +584,7 @@ pub(super) fn show_at(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: u
                         show_panels_shortcut, classification_summary);
                 }
                 options = state.workspace.pane_options();
-                appearance = state
-                    .workspace
-                    .appearance()
-                    .or_else(|| panels.first().map(|p| (p.theme(), p.backdrop())))
-                    .unwrap_or((PanelTheme::System, Backdrop::Mica));
+                appearance = state.workspace.appearance_or_default();
                 true
             } else {
                 false

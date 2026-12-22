@@ -155,9 +155,7 @@ pub fn run(path: &Path, title: Option<String>) -> Result<(), String> {
     fonts::load(&store)?;
     interface_flags::load(&store)?;
     let mut workspace = store.load_workspace().map_err(|e| e.to_string())?;
-    let (message_theme, message_backdrop) = workspace.appearance()
-        .or_else(|| workspace.panels().first().map(|p| (p.theme(), p.backdrop())))
-        .unwrap_or((luciddesk_core::PanelTheme::System, luciddesk_core::Backdrop::default()));
+    let (message_theme, message_backdrop) = workspace.appearance_or_default();
     theme::set_message_appearance(message_theme, message_backdrop);
     // Migrate older workspaces that allowed multiple search panes.
     let duplicates: Vec<_> = workspace
@@ -180,7 +178,7 @@ pub fn run(path: &Path, title: Option<String>) -> Result<(), String> {
                 .unwrap_or_else(|| crate::i18n::text("ui-new-group").into()),
             display_layout::new_pane(&workspace, false),
         );
-        pane.set_backdrop(luciddesk_core::Backdrop::Acrylic);
+        pane.inherit_backdrop(luciddesk_core::Backdrop::Acrylic);
         layout_defaults::Mode::load(&store)?.apply(&mut pane);
         workspace.add_panel(pane).map_err(|e| e.to_string())?;
         workspace_changed = true;
@@ -248,16 +246,7 @@ pub fn run(path: &Path, title: Option<String>) -> Result<(), String> {
                 .upgrade()
                 .map(|state| {
                     let s = state.borrow();
-                    let appearance = s.workspace.appearance().or_else(|| {
-                        s.workspace
-                            .panels()
-                            .first()
-                            .map(|p| (p.theme(), p.backdrop()))
-                    });
-                    let (theme, backdrop) = appearance.unwrap_or((
-                        luciddesk_core::PanelTheme::System,
-                        luciddesk_core::Backdrop::Mica,
-                    ));
+                    let (theme, backdrop) = s.workspace.appearance_or_default();
                     let show_shortcut = show_hotkey::enabled(&s.store)
                         .then(|| show_hotkey::label(show_hotkey::settings(&s.store)));
                     let available_update = s

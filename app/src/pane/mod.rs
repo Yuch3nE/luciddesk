@@ -237,6 +237,8 @@ enum Event {
     PanelShowBackground(PanelId, bool),
     PanelTheme(PanelId, luciddesk_core::PanelTheme),
     PanelMaterial(PanelId, luciddesk_core::Backdrop),
+    PanelInheritTheme(PanelId),
+    PanelInheritMaterial(PanelId),
     PanelResetSettings(PanelId),
     Settings,
     Refresh,

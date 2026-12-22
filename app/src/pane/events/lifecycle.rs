@@ -228,7 +228,7 @@ pub(super) fn create(state: &Rc<RefCell<PaneApp>>, event: Event) -> Result<bool,
             s.workspace
                 .panel_mut(next)
                 .unwrap()
-                .set_backdrop(luciddesk_core::Backdrop::Acrylic);
+                .inherit_backdrop(luciddesk_core::Backdrop::Acrylic);
         }
         if let Err(error) = save(&mut s) {
             s.workspace = old;

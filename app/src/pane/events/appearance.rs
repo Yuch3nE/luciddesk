@@ -76,13 +76,13 @@ pub(in crate::pane) fn preview_material(state: &mut PaneApp, backdrop: luciddesk
     {
         return;
     }
-    let theme = state
-        .workspace
-        .appearance()
-        .map_or(luciddesk_core::PanelTheme::System, |v| v.0);
+    let theme = state.workspace.appearance_or_default().0;
     state.workspace.set_appearance(theme, backdrop);
     for view in &state.views {
         let mut model = view.model.borrow_mut();
+        if !state.workspace.panel(model.active_tab).is_some_and(Panel::inherits_backdrop) {
+            continue;
+        }
         model.backdrop = backdrop;
         model.material_preview = Some(backdrop);
         drop(model);
@@ -94,6 +94,9 @@ pub(in crate::pane) fn preview_material(state: &mut PaneApp, backdrop: luciddesk
         unsafe {
             InvalidateRect(window.hwnd().cast(), std::ptr::null(), 0);
         }
+    }
+    if let Some((_, window)) = &state.panel_settings {
+        window::common::invalidate(window.hwnd().cast());
     }
     state.invalidate_organizer();
 }
@@ -172,19 +175,7 @@ pub(super) fn options(state: &Rc<RefCell<PaneApp>>, change: OptionChange) -> Res
 pub(super) fn material(state: &Rc<RefCell<PaneApp>>, change: MaterialChange) -> Result<bool, String> {
     let mut s = state.borrow_mut();
     let old = s.workspace.clone();
-    let (mut theme, mut backdrop) = s
-        .workspace
-        .appearance()
-        .or_else(|| {
-            s.workspace
-                .panels()
-                .first()
-                .map(|p| (p.theme(), p.backdrop()))
-        })
-        .unwrap_or((
-            luciddesk_core::PanelTheme::System,
-            luciddesk_core::Backdrop::Mica,
-        ));
+    let (mut theme, mut backdrop) = s.workspace.appearance_or_default();
     match change {
         MaterialChange::Theme(value) => theme = value,
         MaterialChange::Material(value) => backdrop = value,
@@ -196,13 +187,19 @@ pub(super) fn material(state: &Rc<RefCell<PaneApp>>, change: MaterialChange) -> 
     }
     theme::set_message_appearance(theme, backdrop);
     for view in &s.views {
-        view.model.borrow_mut().apply_appearance(theme, backdrop);
+        let mut model = view.model.borrow_mut();
+        let Some(panel) = s.workspace.panel(model.active_tab) else { continue; };
+        model.apply_appearance(panel.theme(), panel.backdrop());
+        drop(model);
         window::common::invalidate(view.window.hwnd().cast());
     }
     if let Some(window) = &s.settings {
         unsafe {
             InvalidateRect(window.hwnd().cast(), std::ptr::null(), 0);
         }
+    }
+    if let Some((_, window)) = &s.panel_settings {
+        window::common::invalidate(window.hwnd().cast());
     }
     s.invalidate_organizer();
     return Ok(false);

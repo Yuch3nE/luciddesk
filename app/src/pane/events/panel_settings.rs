@@ -10,6 +10,8 @@ pub(super) enum Change {
     ShowBackground(bool),
     Theme(luciddesk_core::PanelTheme),
     Material(luciddesk_core::Backdrop),
+    InheritTheme,
+    InheritMaterial,
     Reset,
 }
 
@@ -27,10 +29,7 @@ pub(super) fn apply(
         return Ok(false);
     }
     let old = s.workspace.clone();
-    let defaults = s
-        .workspace
-        .appearance()
-        .unwrap_or((luciddesk_core::PanelTheme::System, luciddesk_core::Backdrop::Mica));
+    let defaults = s.workspace.appearance_or_default();
     let icons = s.workspace.icon_defaults();
     {
         let panel = s
@@ -56,6 +55,8 @@ pub(super) fn apply(
             Change::AutoHideHover(value) => panel.set_auto_hide_hover(value),
             Change::Theme(value) => panel.set_theme(value),
             Change::Material(value) => panel.set_backdrop(value),
+            Change::InheritTheme => panel.inherit_theme(defaults.0),
+            Change::InheritMaterial => panel.inherit_backdrop(defaults.1),
             Change::Reset => {
                 // Back to every global default: per-panel overrides are cleared, inherited values follow the workspace.
                 panel.set_pane_options(None);
@@ -64,8 +65,8 @@ pub(super) fn apply(
                 panel.set_header_divider(None);
                 panel.set_show_background(true);
                 panel.set_auto_hide_hover(None);
-                panel.set_theme(defaults.0);
-                panel.set_backdrop(defaults.1);
+                panel.inherit_theme(defaults.0);
+                panel.inherit_backdrop(defaults.1);
                 panel.set_icon_display(icons);
                 panel.set_list_view(false);
                 panel.set_fixed_grid(false);
@@ -128,6 +129,60 @@ mod tests {
         };
         apply(&state, id, Change::Options(options)).unwrap();
         (state, id, options)
+    }
+
+    #[test]
+    fn theme_and_material_follow_independently_during_preview_save_and_reset() {
+        use luciddesk_core::Backdrop;
+        let _sta = crate::pane::test_support::apartment();
+        let mut app = crate::pane::tests::test_state();
+        let (one, two) = (PanelId::new(1), PanelId::new(2));
+        let original = Backdrop::Acrylic.with_strength(12);
+        let solid = Backdrop::Solid { color: 0x123456, opacity: 0.6 };
+        app.workspace.set_appearance(PanelTheme::Dark, original);
+        let state = Rc::new(RefCell::new(app));
+        create_view(&state, one).unwrap();
+        create_view(&state, two).unwrap();
+        let check = |id, theme, backdrop| {
+            let s = state.borrow();
+            let panel = s.workspace.panel(id).unwrap();
+            let view = s.views.iter().find(|v| v.id == id).unwrap();
+            let model = view.model.borrow();
+            assert_eq!((panel.theme(), panel.backdrop()), (theme, backdrop));
+            assert_eq!((model.theme, model.backdrop), (theme, backdrop));
+        };
+        // Selecting the currently displayed value is still an explicit override.
+        handle(&state, one, Event::PanelTheme(one, PanelTheme::Dark)).unwrap();
+        handle(&state, two, Event::PanelMaterial(two, original)).unwrap();
+        handle(&state, one, Event::Theme(PanelTheme::Light)).unwrap();
+        preview_material(&mut state.borrow_mut(), solid);
+        check(one, PanelTheme::Dark, solid);
+        check(two, PanelTheme::Light, original);
+        preview_material(&mut state.borrow_mut(), original);
+        check(one, PanelTheme::Dark, original);
+        preview_material(&mut state.borrow_mut(), solid);
+        commit_material(&mut state.borrow_mut(), original).unwrap();
+        let saved = state.borrow().store.load_workspace().unwrap();
+        assert_eq!(saved.panel(one).unwrap().backdrop(), solid);
+        assert_eq!(saved.panel(two).unwrap().backdrop(), original);
+        handle(&state, one, Event::PanelMaterial(one, original)).unwrap();
+        handle(&state, one, Event::PanelInheritTheme(one)).unwrap();
+        check(one, PanelTheme::Light, original);
+        handle(&state, two, Event::PanelTheme(two, PanelTheme::Dark)).unwrap();
+        handle(&state, two, Event::PanelInheritMaterial(two)).unwrap();
+        check(two, PanelTheme::Dark, solid);
+        handle(&state, one, Event::Material(Backdrop::MicaAlt)).unwrap();
+        check(one, PanelTheme::Light, original);
+        check(two, PanelTheme::Dark, Backdrop::MicaAlt);
+        handle(&state, one, Event::PanelResetSettings(one)).unwrap();
+        handle(&state, one, Event::Theme(PanelTheme::System)).unwrap();
+        handle(&state, one, Event::Material(solid)).unwrap();
+        check(one, PanelTheme::System, solid);
+        check(two, PanelTheme::Dark, solid);
+        let saved = state.borrow().store.load_workspace().unwrap();
+        let reset = saved.panel(one).unwrap();
+        assert!(reset.inherits_theme() && reset.inherits_backdrop());
+        assert!(!saved.panel(two).unwrap().inherits_theme());
     }
 
     #[test]
@@ -249,6 +304,7 @@ mod tests {
         assert_eq!(panel.auto_hide_hover(), None);
         assert!(panel.show_background());
         assert_eq!(panel.theme(), PanelTheme::Dark);
+        assert!(panel.inherits_theme() && panel.inherits_backdrop());
         assert_eq!(panel.backdrop(), luciddesk_core::Backdrop::Acrylic);
         assert_eq!(panel.icon_display(), icons);
         assert!(!panel.list_view());

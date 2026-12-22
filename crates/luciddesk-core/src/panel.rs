@@ -54,6 +54,12 @@ pub struct Panel {
     fixed_grid: bool,
     free_layout: bool,
     theme: PanelTheme,
+    // Keep the effective values available to window code. Equality with the
+    // current default does not imply that a user chose to follow it.
+    #[serde(default)]
+    inherit_theme: bool,
+    #[serde(default)]
+    inherit_backdrop: bool,
     always_on_top: bool,
     auto_hide: bool,
     id: PanelId,
@@ -117,6 +123,8 @@ impl Panel {
             collapsed: false,
             auto_hide: false,
             theme: PanelTheme::System,
+            inherit_theme: true,
+            inherit_backdrop: true,
             always_on_top: false,
             locked: false,
             backdrop: Backdrop::DEFAULT,
@@ -268,6 +276,17 @@ impl Panel {
     }
     pub const fn set_theme(&mut self, theme: PanelTheme) {
         self.theme = theme;
+        self.inherit_theme = false;
+    }
+
+    #[must_use]
+    pub const fn inherits_theme(&self) -> bool {
+        self.inherit_theme
+    }
+
+    pub const fn inherit_theme(&mut self, theme: PanelTheme) {
+        self.theme = theme;
+        self.inherit_theme = true;
     }
 
     pub const fn set_always_on_top(&mut self, enabled: bool) {
@@ -307,5 +326,32 @@ impl Panel {
 
     pub const fn set_backdrop(&mut self, backdrop: Backdrop) {
         self.backdrop = backdrop;
+        self.inherit_backdrop = false;
+    }
+
+    #[must_use]
+    pub const fn inherits_backdrop(&self) -> bool {
+        self.inherit_backdrop
+    }
+
+    pub const fn inherit_backdrop(&mut self, backdrop: Backdrop) {
+        self.backdrop = backdrop;
+        self.inherit_backdrop = true;
+    }
+
+    pub(crate) fn apply_appearance_defaults(&mut self, theme: PanelTheme, backdrop: Backdrop) {
+        if self.inherit_theme {
+            self.theme = theme;
+        }
+        if self.inherit_backdrop {
+            self.backdrop = backdrop;
+        }
+    }
+
+    pub fn copy_appearance_from(&mut self, other: &Self) {
+        self.theme = other.theme;
+        self.inherit_theme = other.inherit_theme;
+        self.backdrop = other.backdrop;
+        self.inherit_backdrop = other.inherit_backdrop;
     }
 }

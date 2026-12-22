@@ -391,6 +391,40 @@ fn workspace_round_trips() {
 }
 
 #[test]
+fn explicit_appearance_equal_to_defaults_survives_reload_and_tab_switches() {
+    use luciddesk_core::{PaneTabs, PanelTheme};
+    let mut store = WorkspaceStore::open_in_memory().unwrap();
+    let mut workspace = Workspace::new();
+    let theme = PanelTheme::Dark;
+    let material = Backdrop::Mica.with_strength(22);
+    workspace.set_appearance(theme, material);
+    let [one, two, three, four] = [1, 2, 3, 4].map(PanelId::new);
+    for id in [one, two, three, four] {
+        workspace.add_panel(Panel::new(id, "Panel", RectDip::default())).unwrap();
+    }
+    workspace.panel_mut(one).unwrap().set_theme(theme);
+    workspace.panel_mut(two).unwrap().set_backdrop(material);
+    workspace.panel_mut(three).unwrap().set_theme(theme);
+    workspace.panel_mut(three).unwrap().set_backdrop(material);
+    workspace.set_tab_groups(vec![PaneTabs { members: vec![one, two], active: one }]).unwrap();
+    store.save_workspace(&workspace).unwrap();
+    let mut loaded = store.load_workspace().unwrap();
+    loaded.set_tab_groups(vec![PaneTabs { members: vec![one, two], active: two }]).unwrap();
+    let solid = Backdrop::Solid { color: 0x123456, opacity: 0.65 };
+    loaded.set_appearance(PanelTheme::Light, solid);
+    store.save_workspace(&loaded).unwrap();
+    let restored = store.load_workspace().unwrap();
+    for (id, follow_theme, follow_material) in [
+        (one, false, true), (two, true, false), (three, false, false), (four, true, true),
+    ] {
+        let panel = restored.panel(id).unwrap();
+        assert_eq!((panel.inherits_theme(), panel.inherits_backdrop()), (follow_theme, follow_material));
+        assert_eq!(panel.theme(), if follow_theme { PanelTheme::Light } else { theme });
+        assert_eq!(panel.backdrop(), if follow_material { solid } else { material });
+    }
+}
+
+#[test]
 fn global_appearance_survives_empty_workspace_and_new_panels() {
     let mut store = WorkspaceStore::open_in_memory().unwrap();
     let mut workspace = Workspace::new();

@@ -686,6 +686,22 @@ pub(super) fn color_editor(s: &mut Scene, width: f32, material: Backdrop, back: 
     });
 }
 
+fn appearance_choices(
+    form: &mut SettingsForm<'_>,
+    title: &str,
+    inheritance: Option<(Event, bool)>,
+    mut choices: Vec<(&'static str, Action, bool)>,
+) {
+    if let Some((event, follows)) = inheritance {
+        if follows && let Some((label, _, selected)) = choices.iter_mut().find(|choice| choice.2) {
+            form.title_badge(label);
+            *selected = false;
+        }
+        choices.insert(0, (crate::i18n::text("ui-follow-global"), Action::Change(event), follows));
+    }
+    form.choices(title, "", choices);
+}
+
 pub(super) fn theme_materials(
     s: &mut Scene, width: f32, appearance: (PanelTheme, Backdrop),
     options: luciddesk_core::PaneOptions, show_mica: bool, panel: Option<&Panel>,
@@ -714,9 +730,10 @@ pub(super) fn theme_materials(
     }
     form.section(crate::i18n::text("ui-appearance"));
     form.group(|form| {
-        form.choices(
+        appearance_choices(
+            form,
             crate::i18n::text("ui-app-theme"),
-            "",
+            panel.map(|p| (Event::PanelInheritTheme(p.id()), p.inherits_theme())),
             [
                 (crate::i18n::text("ui-system-default"), PanelTheme::System),
                 (crate::i18n::text("ui-light"), PanelTheme::Light),
@@ -740,9 +757,10 @@ pub(super) fn theme_materials(
         } else {
             Backdrop::solid_default(theme::is_dark(appearance.0))
         };
-        form.choices(
+        appearance_choices(
+            form,
             crate::i18n::text("ui-window-material"),
-            "",
+            panel.map(|p| (Event::PanelInheritMaterial(p.id()), p.inherits_backdrop())),
             [
                 (crate::i18n::text("ui-acrylic"), Backdrop::Acrylic),
                 ("Mica", Backdrop::Mica),

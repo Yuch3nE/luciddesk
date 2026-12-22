@@ -54,11 +54,6 @@ pub(super) fn workspace_preferences(
     Ok(values)
 }
 
-pub(super) fn equivalent_backdrop(a: Backdrop, b: Backdrop) -> bool {
-    let normalize = |v: Backdrop| v.strength().map_or(v, |strength| v.with_strength(strength));
-    normalize(a) == normalize(b)
-}
-
 pub(super) fn encode_backdrop(backdrop: Backdrop) -> (&'static str, Option<f32>, Option<u32>) {
     match backdrop {
         Backdrop::Tuned { material, strength } => (

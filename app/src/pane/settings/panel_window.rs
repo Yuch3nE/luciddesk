@@ -1194,6 +1194,31 @@ mod tests {
     }
 
     #[test]
+    fn follow_global_choices_are_independent_of_the_effective_values() {
+        let _sta = crate::pane::test_support::apartment();
+        let mut app = crate::pane::tests::test_state();
+        let id = PanelId::new(1);
+        app.workspace.set_appearance(PanelTheme::System, Backdrop::Acrylic);
+        for (follow_theme, follow_material) in [(true, true), (false, true), (true, false), (false, false)] {
+            let panel = app.workspace.panel_mut(id).unwrap();
+            if follow_theme { panel.inherit_theme(PanelTheme::System); } else { panel.set_theme(PanelTheme::System); }
+            if follow_material { panel.inherit_backdrop(Backdrop::Acrylic); } else { panel.set_backdrop(Backdrop::Acrylic); }
+            for locale in 0..7 {
+                crate::i18n::with_locale(locale, || {
+                    let scene = build_scene(&app, id, (900.0, 600.0), false, THEME_TAB, &mut 0.0, None).unwrap();
+                    let selected = |matches: fn(&Action) -> bool| {
+                        scene.controls.iter().find(|c| matches(&c.action)).unwrap().selected
+                    };
+                    assert_eq!(selected(|a| matches!(a, Action::Change(Event::PanelInheritTheme(_)))), follow_theme);
+                    assert_eq!(selected(|a| matches!(a, Action::Change(Event::PanelTheme(_, PanelTheme::System)))), !follow_theme);
+                    assert_eq!(selected(|a| matches!(a, Action::Change(Event::PanelInheritMaterial(_)))), follow_material);
+                    assert_eq!(selected(|a| matches!(a, Action::Change(Event::PanelMaterial(_, Backdrop::Acrylic)))), !follow_material);
+                });
+            }
+        }
+    }
+
+    #[test]
     fn theme_page_shares_material_choices_and_preview_but_keeps_panel_actions() {
         let _sta = crate::pane::test_support::apartment();
         let mut app = crate::pane::tests::test_state();

@@ -17,12 +17,14 @@ mod schema;
 mod tabs;
 
 use crate::StoreError;
-use luciddesk_core::{Backdrop, DesktopItem, Panel, PanelId, RectDip, Workspace};
+#[cfg(test)]
+use luciddesk_core::Backdrop;
+use luciddesk_core::{DesktopItem, Panel, PanelId, RectDip, Workspace};
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use std::{collections::HashSet, path::{Path, PathBuf}};
 
 use codec::{
-    decode_backdrop, encode_backdrop, encode_pane_options, equivalent_backdrop, workspace_preferences,
+    decode_backdrop, encode_backdrop, encode_pane_options, workspace_preferences,
 };
 use desktop_items::{DesktopWrite, load_desktop_items, write_desktop_items};
 
@@ -291,16 +293,11 @@ impl WorkspaceStore {
         })?;
 
         let mut panels = Vec::new();
-        let mut inherited = Vec::new();
         let mut legacy_icons = Vec::new();
         for row in rows {
             let row = row?;
-            let inherit = (row.inherit_theme, row.inherit_backdrop);
             let missing_icons = row.icon_display.is_none();
             let panel = row.into_panel(icon_defaults)?;
-            if inherit.0 || inherit.1 {
-                inherited.push((panel.id(), inherit));
-            }
             if missing_icons {
                 legacy_icons.push(panel.id());
             }
@@ -344,17 +341,7 @@ impl WorkspaceStore {
                 .transpose()
                 .map_err(|_| StoreError::InvalidData("invalid color".into()))?;
             let backdrop = decode_backdrop(parts[1], Some(opacity), color)?;
-            workspace.set_appearance_defaults(theme, backdrop);
-            for (id, (inherit_theme, inherit_backdrop)) in inherited {
-                if let Some(panel) = workspace.panel_mut(id) {
-                    if inherit_theme {
-                        panel.set_theme(theme);
-                    }
-                    if inherit_backdrop {
-                        panel.set_backdrop(backdrop);
-                    }
-                }
-            }
+            workspace.set_appearance(theme, backdrop);
         }
         let options = self.preference("pane_options")?;
         if let Some(value) = options {
@@ -605,7 +592,7 @@ fn save_panels(transaction: &Transaction<'_>, workspace: &Workspace) -> Result<(
                 clear.execute([key])?;
             }
         }
-        insert_panel(transaction, panel, workspace.appearance())?;
+        insert_panel(transaction, panel)?;
     }
     Ok(())
 }
@@ -613,7 +600,6 @@ fn save_panels(transaction: &Transaction<'_>, workspace: &Workspace) -> Result<(
 fn insert_panel(
     transaction: &Transaction<'_>,
     panel: &Panel,
-    defaults: Option<(luciddesk_core::PanelTheme, Backdrop)>,
 ) -> Result<(), StoreError> {
     if panel.is_monitor() {
         return Err(StoreError::InvalidData("plugin windows are not workspace panels".into()));
@@ -643,8 +629,8 @@ fn insert_panel(
             color,
             match panel.theme() { luciddesk_core::PanelTheme::System=>"system",luciddesk_core::PanelTheme::Light=>"light",luciddesk_core::PanelTheme::Dark=>"dark" },
             panel.always_on_top(),panel.auto_hide(),if panel.is_search(){"search"}else if panel.folder().is_some(){"folder"}else{"desktop"},
-            defaults.is_some_and(|(theme,_)|panel.theme()==theme),
-            defaults.is_some_and(|(_,backdrop)| equivalent_backdrop(panel.backdrop(),backdrop)),
+            panel.inherits_theme(),
+            panel.inherits_backdrop(),
         ],
     )?;
     if let Some(path) = panel.folder() {
@@ -702,7 +688,11 @@ impl PersistedPanel {
         panel.set_rect(self.rect);
         panel.set_collapsed(self.collapsed);
         panel.set_locked(self.locked);
-        panel.set_backdrop(backdrop);
+        if self.inherit_backdrop {
+            panel.inherit_backdrop(backdrop);
+        } else {
+            panel.set_backdrop(backdrop);
+        }
         let display = if let Some(value) = self.icon_display {
             let (only, size) = value.split_once('|')
                 .ok_or_else(|| StoreError::InvalidData("invalid icon display".into()))?;
@@ -715,12 +705,17 @@ impl PersistedPanel {
             icon_defaults
         };
         panel.set_icon_display(display);
-        panel.set_theme(match self.theme.as_str() {
+        let theme = match self.theme.as_str() {
             "light" => luciddesk_core::PanelTheme::Light,
             "dark" => luciddesk_core::PanelTheme::Dark,
             "system" => luciddesk_core::PanelTheme::System,
             _ => return Err(StoreError::InvalidData("invalid panel theme".into())),
-        });
+        };
+        if self.inherit_theme {
+            panel.inherit_theme(theme);
+        } else {
+            panel.set_theme(theme);
+        }
         panel.set_always_on_top(self.always_on_top);
         panel.set_auto_hide(self.auto_hide);
         if let Some(value) = self.pane_options {

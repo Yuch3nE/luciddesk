@@ -572,14 +572,7 @@ impl Organizer {
     fn layout(&mut self, state: &Rc<RefCell<PaneApp>>, hwnd: HWND, bounds: RECT, scale: f32) {
         let (width, height) = (bounds.right as f32 / scale, bounds.bottom as f32 / scale);
         if let Ok(owner) = state.try_borrow() {
-            let appearance = owner.workspace.appearance().or_else(|| {
-                owner
-                    .workspace
-                    .panels()
-                    .first()
-                    .map(|panel| (panel.theme(), panel.backdrop()))
-            });
-            self.appearance = appearance.unwrap_or((PanelTheme::System, Backdrop::Mica));
+            self.appearance = owner.workspace.appearance_or_default();
             let revision = owner.store.change_count();
             if self.store_revision != Some(revision) || self.pending_switch.is_some() {
                 self.store_revision = Some(revision);

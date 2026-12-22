@@ -769,6 +769,7 @@ ui-appearance = { "Appearance" }
 
 # 应用主题
 ui-app-theme = { "App theme" }
+ui-follow-global = { "Use global" }
 
 # 选择浅色、深色或跟随系统。
 

@@ -113,15 +113,14 @@ pub(super) fn present(state: &Rc<RefCell<PaneApp>>) -> Result<(), String> {
         s.workspace.set_pane_options(options);
         s.workspace.set_icon_defaults(loaded.icon_defaults());
         if let Some((theme, backdrop)) = loaded.appearance() {
-            s.workspace.set_appearance_defaults(theme, backdrop);
+            s.workspace.set_appearance(theme, backdrop);
             theme::set_message_appearance(theme, backdrop);
         }
         let ids: Vec<_> = s.workspace.panels().iter().map(Panel::id).collect();
         for id in ids {
             if let Some(saved) = loaded.panel(id) {
                 let panel = s.workspace.panel_mut(id).unwrap();
-                panel.set_theme(saved.theme());
-                panel.set_backdrop(saved.backdrop());
+                panel.copy_appearance_from(saved);
             }
         }
         load_log_level(&s.store)?;
@@ -140,6 +139,9 @@ pub(super) fn present(state: &Rc<RefCell<PaneApp>>) -> Result<(), String> {
         }
         if let Some(settings) = &s.settings {
             crate::pane::settings::refresh_snapshot(settings.hwnd().cast());
+        }
+        if let Some((_, settings)) = &s.panel_settings {
+            window::common::invalidate(settings.hwnd().cast());
         }
         let configured = s.store.settings().map_err(|e| e.to_string())?;
         (
@@ -280,11 +282,14 @@ mod tests {
 
     #[test]
     fn settings_refresh_keeps_windows_and_transient_collapse_without_extra_writes() {
+        use luciddesk_core::{Backdrop, PanelTheme};
         let _sta = crate::pane::test_support::apartment();
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("workspace.db");
         let mut app = super::super::super::tests::test_state();
         app.store = WorkspaceStore::open(&path).unwrap();
+        app.workspace.set_appearance(PanelTheme::System, Backdrop::Mica);
+        app.workspace.panel_mut(PanelId::new(1)).unwrap().set_theme(PanelTheme::System);
         app.workspace
             .panel_mut(PanelId::new(1))
             .unwrap()
@@ -323,6 +328,13 @@ mod tests {
         }
         present(&state).unwrap();
         assert_eq!(state.borrow().store.change_count(), revision);
+        {
+            let s = state.borrow();
+            let panel = s.workspace.panel(PanelId::new(1)).unwrap();
+            assert!(!panel.inherits_theme() && panel.inherits_backdrop());
+            let other = s.workspace.panel(PanelId::new(2)).unwrap();
+            assert!(other.inherits_theme() && other.inherits_backdrop());
+        }
         for view in &state.borrow().views {
             window::prepare_close(view.window.hwnd().cast());
         }

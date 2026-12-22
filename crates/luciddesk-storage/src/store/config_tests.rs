@@ -329,14 +329,11 @@ fn missing_fields_default_and_malformed_tables_do_not() {
 fn reloaded_appearance_updates_inherited_panels_and_preserves_overrides() {
     let (_dir, mut store) = open();
     let mut workspace = store.load_workspace().unwrap();
-    let (theme, backdrop) = workspace.appearance().unwrap();
-    let mut inherited = Panel::new(
+    let inherited = Panel::new(
         PanelId::new(1),
         "Default",
         RectDip::new(0.0, 0.0, 300.0, 200.0),
     );
-    inherited.set_theme(theme);
-    inherited.set_backdrop(backdrop);
     let mut custom = Panel::new(
         PanelId::new(2),
         "Custom",
@@ -349,7 +346,6 @@ fn reloaded_appearance_updates_inherited_panels_and_preserves_overrides() {
     });
     workspace.add_panel(inherited).unwrap();
     workspace.add_panel(custom.clone()).unwrap();
-    *workspace.panel_mut(PanelId::new(2)).unwrap() = custom.clone();
     store.save_workspace(&workspace).unwrap();
     let path = store.config_path().unwrap();
     let text = std::fs::read_to_string(&path)

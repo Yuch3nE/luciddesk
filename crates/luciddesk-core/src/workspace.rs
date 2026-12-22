@@ -141,8 +141,7 @@ impl Workspace {
             return Err(WorkspaceError::DuplicatePanel(panel.id()));
         }
         if let Some((theme, backdrop)) = self.appearance {
-            panel.set_theme(theme);
-            panel.set_backdrop(backdrop);
+            panel.apply_appearance_defaults(theme, backdrop);
         }
         panel.set_icon_display(self.icon_defaults);
         self.panels.push(panel);
@@ -200,7 +199,7 @@ impl Workspace {
         Ok(())
     }
 
-    /// Propagates window preferences from the active content to its siblings.
+    /// Share window state while retaining each tab's own appearance and overrides.
     pub fn sync_tab_windows(&mut self) {
         for group in self.tabs.clone() {
             let Some(source) = self.panel(group.active).cloned() else { continue; };
@@ -211,8 +210,6 @@ impl Workspace {
                     panel.set_locked(source.locked());
                     panel.set_auto_hide(source.auto_hide());
                     panel.set_always_on_top(source.always_on_top());
-                    panel.set_theme(source.theme());
-                    panel.set_backdrop(source.backdrop());
                 }
             }
         }
@@ -223,6 +220,16 @@ impl Workspace {
         self.appearance
     }
 
+    /// A legacy workspace may lack global preferences. Never promote a local
+    /// override to the default for another panel.
+    #[must_use]
+    pub fn appearance_or_default(&self) -> (PanelTheme, Backdrop) {
+        self.appearance.unwrap_or_else(|| (
+            self.panels.iter().find(|p| p.inherits_theme()).map_or(PanelTheme::System, Panel::theme),
+            self.panels.iter().find(|p| p.inherits_backdrop()).map_or(Backdrop::DEFAULT, Panel::backdrop),
+        ))
+    }
+
     /// Updates defaults for new panels without overwriting existing overrides.
     pub fn set_appearance_defaults(&mut self, theme: PanelTheme, backdrop: Backdrop) {
         self.appearance = Some((theme, backdrop));
@@ -231,8 +238,7 @@ impl Workspace {
     pub fn set_appearance(&mut self, theme: PanelTheme, backdrop: Backdrop) {
         self.set_appearance_defaults(theme, backdrop);
         for panel in &mut self.panels {
-            panel.set_theme(theme);
-            panel.set_backdrop(backdrop);
+            panel.apply_appearance_defaults(theme, backdrop);
         }
     }
 }
