@@ -1,7 +1,7 @@
 //! Modeless per-panel settings using the main settings window frame and controls.
 use super::*;
 use crate::pane::window::common;
-use luciddesk_core::{IconDisplay, IconSize, PaneOptions, PanelTabStyle, PanelText};
+use luciddesk_core::{IconDisplay, IconSize, PaneOptions, PanelTabStyle};
 use windows_sys::Win32::{
     Foundation::{HWND, POINT, RECT},
     UI::{
@@ -16,13 +16,17 @@ use std::time::Duration;
 
 const WIDTH: i32 = 900;
 const HEIGHT: i32 = DEFAULT_HEIGHT;
-const TABS: [(&str, &str); 3] = [
+const LAYOUT_TAB: usize = 1;
+const VIEW_TAB: usize = 2;
+const THEME_TAB: usize = 3;
+const TABS: [(&str, &str); 4] = [
+    ("panel-general", "\u{e713}"),
     ("ui-panel-layout", "\u{f0e2}"),
     ("ui-view", "\u{e8fd}"),
     ("ui-theme-materials", "\u{e790}"),
 ];
-const THEME_TAB: usize = 2;
-const COLORS: usize = TABS.len();
+const FOLDER_TAB: usize = TABS.len();
+const COLORS: usize = FOLDER_TAB + 1;
 
 fn window_title(panel: &Panel) -> String {
     format!("{} - {}", crate::i18n::text("ui-panel-settings"), panel.title())
@@ -465,7 +469,15 @@ fn confirm_reset(state: &Rc<RefCell<PaneApp>>, hwnd: HWND, target: PanelId) {
 }
 
 fn dispatch(state: &Rc<RefCell<PaneApp>>, target: PanelId, event: Event) {
-    if let Err(error) = events::handle(state, target, event) {
+    // Window commands belong to the active tab, even when settings were
+    // opened by right-clicking an inactive tab.
+    let active = state.borrow().workspace.tab_group(target).map(|group| group.active);
+    let (owner, event) = match (active, event) {
+        (Some(id), Event::RenameTitle) => (id, Event::RenameTab(target)),
+        (Some(id), event @ (Event::SetAutoHide(_) | Event::SetTopmost(_) | Event::SetLocked(_))) => (id, event),
+        (_, event) => (target, event),
+    };
+    if let Err(error) = events::handle(state, owner, event) {
         window::defer_error(0, "pane.panel-settings", error);
     }
 }
@@ -571,7 +583,9 @@ fn build_scene(
         .map(|a| appearance::settings_backdrop(a.1, dark))
         .unwrap_or(Backdrop::Mica);
     let selected = if tab == COLORS { THEME_TAB } else { tab };
-    let entries: Vec<_> = TABS.iter().enumerate().map(|(index, &(key, icon))| layout::Navigation {
+    let mut entries: Vec<_> = TABS.iter().enumerate()
+        .filter(|(index, _)| *index != VIEW_TAB || panel.supports_tabs() || panel.folder().is_some())
+        .map(|(index, &(key, icon))| layout::Navigation {
         action: Action::Page(index),
         label: crate::i18n::text(key).into(),
         icon,
@@ -581,6 +595,14 @@ fn build_scene(
             _ => None,
         },
     }).collect();
+    if panel.folder().is_some() {
+        entries.push(layout::Navigation {
+            action: Action::Page(FOLDER_TAB),
+            label: crate::i18n::text("ui-folder-type").into(),
+            icon: "\u{e8b7}",
+            section: Some(crate::i18n::text("panel-content")),
+        });
+    }
     let reset = crate::i18n::text("ui-reset-panel-settings");
     let content_x = Tokens::navigation_width(
         entries.iter().map(|e| (e.label.as_str(), e.section)).chain(std::iter::once((reset, None))),
@@ -606,7 +628,7 @@ fn build_scene(
     s.page_title(width, if tab == COLORS {
         crate::i18n::text("ui-colors")
     } else {
-        &entries[tab].label
+        &entries.iter().find(|entry| matches!(entry.action, Action::Page(id) if id == tab))?.label
     });
     let options = match preview {
         Some(Event::PanelOptions(_, options)) => *options,
@@ -623,8 +645,12 @@ fn build_scene(
         ),
         _ => {
             let mut form = SettingsForm::new(&mut s, width, "");
-            if tab == 1 { view_tab(&mut form, app, panel, target); }
-            else { layout_tab(&mut form, panel, target, options); }
+            match tab {
+                LAYOUT_TAB => layout_tab(&mut form, panel, target, options),
+                VIEW_TAB => view_tab(&mut form, app, panel, target),
+                FOLDER_TAB => folder_tab(&mut form, app, panel),
+                _ => general_tab(&mut form, app, panel),
+            }
         }
     }
     let mut s = with_named_titlebar(s, width, maximized, &window_title(panel), Tokens::NAV_LEADING);
@@ -632,6 +658,53 @@ fn build_scene(
     let mut navigation_offset = 0.0;
     s.scroll_navigation(&mut navigation_offset);
     Some(s)
+}
+
+fn general_tab(form: &mut SettingsForm<'_>, app: &PaneApp, panel: &Panel) {
+    use crate::i18n::text;
+    let target = panel.id();
+    let grouped = app.workspace.tab_group(target).is_some();
+    if panel.locked() {
+        form.info(text("panel-name"), panel.title());
+    } else {
+        form.button(text("panel-name"), panel.title(),
+            text(if grouped { "ui-rename-tab" } else { "ui-rename-panel" }),
+            Action::Change(Event::RenameTitle));
+    }
+    form.section(text("panel-window-behavior"));
+    form.group(|form| {
+        let shared = if grouped { text("panel-window-shared") } else { "" };
+        form.toggle(text("ui-lock-panel"), shared, panel.locked(), Action::Change(Event::SetLocked(!panel.locked())));
+        form.toggle(text("ui-always-on-top"), "", panel.always_on_top(),
+            Action::Change(Event::SetTopmost(!panel.always_on_top())));
+    });
+    form.section(text("ui-folding"));
+    form.group(|form| {
+        form.toggle(text("ui-auto-collapse"), "", panel.auto_hide(), Action::Change(Event::SetAutoHide(!panel.auto_hide())));
+        let hover = interface_flags::panel_auto_hide_hover(panel.auto_hide_hover());
+        form.toggle(
+            crate::i18n::text("ui-hover-restore"),
+            crate::i18n::text("ui-hover-restore-description"),
+            hover,
+            Action::Change(Event::PanelAutoHideHover(target, Some(!hover))),
+        );
+    });
+}
+
+fn folder_tab(form: &mut SettingsForm<'_>, app: &PaneApp, panel: &Panel) {
+    use crate::i18n::text;
+    let Some(root) = panel.folder() else { return; };
+    let current = app.folders.get(&panel.id()).map_or(root, |source| source.path.as_path());
+    let open = (text("ui-open-in-file-explorer"), Action::Change(Event::OpenFolder));
+    let change = (text("ui-change-folder"), Action::Change(Event::ChangeFolder));
+    if root == current {
+        form.stacked_actions(text("panel-current-folder"), &root.to_string_lossy(), vec![open, change]);
+    } else {
+        form.group(|form| {
+            form.button(text("panel-current-folder"), &current.to_string_lossy(), open.0, open.1);
+            form.button(text("panel-folder-root"), &root.to_string_lossy(), change.0, change.1);
+        });
+    }
 }
 
 fn layout_tab(form: &mut SettingsForm<'_>, panel: &Panel, target: PanelId, options: PaneOptions) {
@@ -668,54 +741,48 @@ fn layout_tab(form: &mut SettingsForm<'_>, panel: &Panel, target: PanelId, optio
             )),
         );
     });
-    form.section(crate::i18n::text("ui-folding"));
+    if panel.supports_tabs() {
+        form.section(crate::i18n::text("ui-tabs"));
+        form.group(|form| {
+            let style = interface_flags::panel_tab_style(panel.tab_style());
+            form.choices(
+                crate::i18n::text("ui-tab-style"),
+                crate::i18n::text("ui-tab-style-description"),
+                vec![
+                    (
+                        crate::i18n::text("ui-tab-style-tab"),
+                        Action::Change(Event::PanelTabStyle(target, Some(PanelTabStyle::Tab))),
+                        style == interface_flags::TabStyle::Tab,
+                    ),
+                    (
+                        crate::i18n::text("ui-tab-style-button"),
+                        Action::Change(Event::PanelTabStyle(target, Some(PanelTabStyle::Button))),
+                        style == interface_flags::TabStyle::Button,
+                    ),
+                ],
+            );
+            let left = panel
+                .tab_left_aligned()
+                .unwrap_or_else(|| interface_flags::TAB_LEFT_ALIGNED.get());
+            form.choices(
+                crate::i18n::text("ui-tab-alignment"),
+                crate::i18n::text("ui-tab-alignment-description"),
+                vec![
+                    (
+                        crate::i18n::text("ui-tab-alignment-fill"),
+                        Action::Change(Event::PanelTabLeftAligned(target, Some(false))),
+                        !left,
+                    ),
+                    (
+                        crate::i18n::text("ui-tab-alignment-left"),
+                        Action::Change(Event::PanelTabLeftAligned(target, Some(true))),
+                        left,
+                    ),
+                ],
+            );
+        });
+    }
     form.group(|form| {
-        let hover = interface_flags::panel_auto_hide_hover(panel.auto_hide_hover());
-        form.toggle(
-            crate::i18n::text("ui-hover-restore"),
-            crate::i18n::text("ui-hover-restore-description"),
-            hover,
-            Action::Change(Event::PanelAutoHideHover(target, Some(!hover))),
-        );
-    });
-    form.section(crate::i18n::text("ui-tabs"));
-    form.group(|form| {
-        let style = interface_flags::panel_tab_style(panel.tab_style());
-        form.choices(
-            crate::i18n::text("ui-tab-style"),
-            crate::i18n::text("ui-tab-style-description"),
-            vec![
-                (
-                    crate::i18n::text("ui-tab-style-tab"),
-                    Action::Change(Event::PanelTabStyle(target, Some(PanelTabStyle::Tab))),
-                    style == interface_flags::TabStyle::Tab,
-                ),
-                (
-                    crate::i18n::text("ui-tab-style-button"),
-                    Action::Change(Event::PanelTabStyle(target, Some(PanelTabStyle::Button))),
-                    style == interface_flags::TabStyle::Button,
-                ),
-            ],
-        );
-        let left = panel
-            .tab_left_aligned()
-            .unwrap_or_else(|| interface_flags::TAB_LEFT_ALIGNED.get());
-        form.choices(
-            crate::i18n::text("ui-tab-alignment"),
-            crate::i18n::text("ui-tab-alignment-description"),
-            vec![
-                (
-                    crate::i18n::text("ui-tab-alignment-fill"),
-                    Action::Change(Event::PanelTabLeftAligned(target, Some(false))),
-                    !left,
-                ),
-                (
-                    crate::i18n::text("ui-tab-alignment-left"),
-                    Action::Change(Event::PanelTabLeftAligned(target, Some(true))),
-                    left,
-                ),
-            ],
-        );
         let divider = panel
             .header_divider()
             .unwrap_or_else(|| interface_flags::HEADER_DIVIDER.get());
@@ -726,26 +793,9 @@ fn layout_tab(form: &mut SettingsForm<'_>, panel: &Panel, target: PanelId, optio
             Action::Change(Event::PanelHeaderDivider(target, Some(!divider))),
         );
     });
-    form.section(crate::i18n::text("ui-text-icons"));
+    if !panel.supports_tabs() && panel.folder().is_none() { return; }
+    form.section(crate::i18n::text("panel-arrangement"));
     form.group(|form| {
-        form.choices(
-            crate::i18n::text("ui-panel-text"),
-            crate::i18n::text("ui-automatic-mode-selects-text-brightness-for-the-background"),
-            [
-                (crate::i18n::text("ui-automatic"), PanelText::Auto),
-                (crate::i18n::text("ui-light-text"), PanelText::Light),
-                (crate::i18n::text("ui-dark-text"), PanelText::Dark),
-            ]
-            .into_iter()
-            .map(|(label, text)| {
-                (
-                    label,
-                    Action::Change(Event::PanelOptions(target, PaneOptions { text, ..options })),
-                    options.text == text,
-                )
-            })
-            .collect(),
-        );
         form.slider(
             crate::i18n::text("ui-icon-grid-scale"),
             crate::i18n::text("ui-adjust-icon-size-and-spacing-together"),
@@ -757,104 +807,70 @@ fn layout_tab(form: &mut SettingsForm<'_>, panel: &Panel, target: PanelId, optio
 }
 
 fn view_tab(form: &mut SettingsForm<'_>, app: &PaneApp, panel: &Panel, target: PanelId) {
+    use crate::i18n::text;
+    use crate::pane::columns;
     let display = panel.icon_display();
-    form.group(|form| {
-        form.choices(
-            crate::i18n::text("ui-view"),
-            "",
-            vec![
-                (
-                    crate::i18n::text("ui-icons"),
-                    Action::Change(Event::SetViewMode(ViewMode::Icons {
-                        icon_only: display.icon_only,
-                    })),
-                    !panel.list_view(),
-                ),
-                (
-                    crate::i18n::text("ui-list"),
-                    Action::Change(Event::SetViewMode(ViewMode::List)),
-                    panel.list_view(),
-                ),
-            ],
-        );
-        form.toggle(
-            crate::i18n::text("icon-only-title"),
-            crate::i18n::text("icon-only-description"),
-            display.icon_only,
-            Action::Change(Event::SetPanelIconDisplay(
-                target,
-                IconDisplay {
-                    icon_only: !display.icon_only,
-                    size: display.size,
-                },
-            )),
-        );
-        form.choices(
-            crate::i18n::text("icon-size-title"),
-            crate::i18n::text("icon-size-description"),
-            [
-                (crate::i18n::text("icon-size-small"), IconSize::Small),
-                (crate::i18n::text("icon-size-medium"), IconSize::Medium),
-                (crate::i18n::text("icon-size-large"), IconSize::Large),
-            ]
-            .into_iter()
-            .map(|(label, size)| {
-                (
-                    label,
-                    Action::Change(Event::SetPanelIconDisplay(
-                        target,
-                        IconDisplay {
-                            icon_only: display.icon_only,
-                            size,
-                        },
-                    )),
-                    display.size == size,
-                )
-            })
-            .collect(),
-        );
-        if panel.supports_tabs() {
-            form.toggle(
-                crate::i18n::text("ui-fixed-grid"),
-                crate::i18n::text("ui-fixed-grid-description"),
-                panel.fixed_grid(),
-                Action::Change(Event::ToggleFixedGrid),
-            );
-            form.toggle(
-                crate::i18n::text("ui-free-layout"),
-                crate::i18n::text("ui-free-layout-description"),
-                panel.free_layout(),
-                Action::Change(Event::ToggleGridAlignment),
-            );
+    let list = panel.list_view();
+    let current = ViewMode::current(list, display);
+    let folder = panel.folder().is_some();
+    // Use the same live column and sort state as both context menus.
+    let folder_view = folder.then(|| {
+        if let Some(view) = app.views.iter().find(|view| view.id == target)
+            && let Ok(model) = view.model.try_borrow()
+        {
+            return (model.folder_sort, model.folder_visible_columns);
         }
+        let p = app.store.folder_preferences(target).unwrap_or_default();
+        ((p.sort_column, p.descending), p.visible_columns)
     });
     form.group(|form| {
-        let folder = panel.folder().is_some();
-        let current = if folder {
-            app.store
-                .folder_preferences(target)
-                .ok()
-                .map(|p| p.sort_column)
-        } else {
-            None
-        };
-        let choices = crate::pane::columns::ORDER
-            .into_iter()
-            .map(|column| {
-                let index = crate::pane::columns::index(column);
-                let event = if folder {
-                    Event::SortFolder(index)
-                } else {
-                    Event::SortPaneColumn(target, index)
-                };
-                (
-                    crate::pane::columns::label(column),
-                    Action::Change(event),
-                    current == Some(index),
-                )
-            })
-            .collect();
-        form.choices(crate::i18n::text("ui-sort-by"), "", choices);
+        form.choices(text("ui-view"), "", ViewMode::CHOICES.into_iter().map(|(_, label, mode)| {
+            (text(label), Action::Change(mode.change(target, list, display)), mode == current)
+        }).collect());
+        if !list && display.icon_only {
+            form.choices(text("icon-size-title"), text("icon-size-description"), [
+                ("icon-size-small", IconSize::Small),
+                ("icon-size-medium", IconSize::Medium),
+                ("icon-size-large", IconSize::Large),
+            ].into_iter().map(|(label, size)| (
+                text(label),
+                Action::Change(Event::SetPanelIconDisplay(target, IconDisplay { size, ..display })),
+                display.size == size,
+            )).collect());
+        }
+        if !list && panel.supports_tabs() {
+            form.toggle(text("ui-align-icons-to-grid"), "", !panel.free_layout(),
+                Action::Change(Event::ToggleGridAlignment));
+            form.toggle(text("ui-auto-arrange-icons"), "", !panel.fixed_grid(),
+                Action::Change(Event::ToggleFixedGrid));
+        }
+        if list && folder {
+            let visible = folder_view.map_or(15, |(_, mask)| mask);
+            form.checkboxes(text("folder-columns-title"), text("folder-columns-description"),
+                columns::ORDER.into_iter().skip(1).map(|column| (
+                    columns::label(column),
+                    Action::Change(Event::ToggleFolderColumn(columns::index(column))),
+                    visible & columns::bit(column) != 0,
+                )).collect());
+        }
+    });
+    let order = if folder {
+        folder_view.map(|(order, _)| order)
+    } else {
+        app.sorting.orders.borrow().get(&target).copied()
+    };
+    form.group(|form| {
+        form.choices(text("ui-sort-by"), "", columns::ORDER.into_iter().map(|column| {
+            let index = columns::index(column);
+            let event = if folder { Event::SortFolder(index) } else { Event::SortPaneColumn(target, index) };
+            (columns::label(column), Action::Change(event), order.is_some_and(|(key, _)| key == index))
+        }).collect());
+        form.choices(text("panel-sort-direction"), "", [
+            ("panel-sort-ascending", false), ("panel-sort-descending", true),
+        ].into_iter().map(|(label, descending)| (
+            text(label), Action::Change(Event::SetSortDirection(descending)),
+            order.is_some_and(|(_, desc)| desc == descending),
+        )).collect());
     });
 }
 
@@ -902,6 +918,131 @@ fn fit_to_monitor(cursor: POINT, work: RECT, scale: f32) -> RECT {
 mod tests {
     use super::*;
 
+    fn page(app: &PaneApp, id: PanelId, tab: usize) -> Scene {
+        build_scene(app, id, (900.0, 600.0), false, tab, &mut 0.0, None).unwrap()
+    }
+
+    fn check_menu(app: &PaneApp, id: PanelId) {
+        let model = app.views.iter().find(|v| v.id == id).unwrap().model.borrow();
+        let entries = menu::pane_entries(&model, app.workspace.panel(id).unwrap().always_on_top(), None);
+        let general = page(app, id, 0);
+        let view = page(app, id, VIEW_TAB);
+        for entry in entries.iter().chain(entries.iter().flat_map(|item| &item.children)) {
+            if !matches!(entry.id, 7 | 10 | 12 | 25 | 26 | 31..=33 | 54 | 55 | 60..=63 | 70..=73) {
+                continue;
+            }
+            let scene = if entry.id < 20 { &general } else { &view };
+            let control = scene.controls.iter().find(|c| match entry.id {
+                7 => matches!(c.action, Action::Change(Event::SetAutoHide(_))),
+                10 => matches!(c.action, Action::Change(Event::SetLocked(_))),
+                12 => matches!(c.action, Action::Change(Event::SetTopmost(_))),
+                31..=33 => matches!(c.action, Action::Change(Event::ToggleFolderColumn(column))
+                    if i32::from(column) == entry.id - 30),
+                54 => matches!(c.action, Action::Change(Event::ToggleFixedGrid)),
+                55 => matches!(c.action, Action::Change(Event::ToggleGridAlignment)),
+                60..=63 => matches!(c.action, Action::Change(Event::SortFolder(column) | Event::SortPaneColumn(_, column))
+                    if i32::from(column) == entry.id - 60),
+                _ => c.label == entry.label,
+            })
+                .unwrap_or_else(|| panic!("missing menu choice {}", entry.label));
+            assert!(control.label == entry.label || scene.text.iter().any(|(_, text, _)| *text == entry.label));
+            assert_eq!(control.selected, !entry.icon.is_empty(), "{}", entry.label);
+        }
+    }
+
+    #[test]
+    fn menu_and_panel_controls_share_view_grid_and_sort_state() {
+        let _sta = crate::pane::test_support::apartment();
+        let state = Rc::new(RefCell::new(crate::pane::tests::test_state()));
+        let id = PanelId::new(1);
+        create_view(&state, id).unwrap();
+        for event in [
+            Event::SetLocked(true), Event::SetLocked(false), Event::SetAutoHide(true),
+            Event::ToggleGridAlignment, Event::ToggleFixedGrid,
+            Event::SetViewMode(ViewMode::List), Event::SetViewMode(ViewMode::Icons { icon_only: true }),
+            Event::SetPanelIconDisplay(id, IconDisplay { icon_only: true, size: IconSize::Large }),
+            Event::SortPaneColumn(id, 0), Event::SetSortDirection(true), Event::SetSortDirection(true),
+        ] {
+            events::handle(&state, id, event).unwrap();
+            check_menu(&state.borrow(), id);
+        }
+        let app = state.borrow();
+        assert_eq!(app.sorting.orders.borrow().get(&id), Some(&(0, true)));
+        let scene = page(&app, id, VIEW_TAB);
+        assert!(scene.controls.iter().any(|c| c.selected && matches!(c.action, Action::Change(Event::SetSortDirection(true)))));
+        let saved = app.store.load_workspace().unwrap();
+        assert!(saved.panel(id).unwrap().auto_hide());
+        assert_eq!(saved.panel(id).unwrap().icon_display().size, IconSize::Large);
+        assert!(!saved.panel(PanelId::new(2)).unwrap().auto_hide());
+    }
+
+    #[test]
+    fn folder_page_and_list_columns_track_the_folder_menu() {
+        let _sta = crate::pane::test_support::apartment();
+        let root = tempfile::tempdir().unwrap();
+        let id = PanelId::new(1);
+        let mut app = crate::pane::tests::test_state();
+        app.workspace.panel_mut(id).unwrap().set_folder(Some(root.path().into()));
+        folder::ensure(&mut app, id).unwrap();
+        save(&mut app).unwrap();
+        let state = Rc::new(RefCell::new(app));
+        create_view(&state, id).unwrap();
+        let folder = page(&state.borrow(), id, FOLDER_TAB);
+        assert!(folder.controls.iter().any(|c| matches!(c.action, Action::Change(Event::OpenFolder))));
+        assert!(folder.controls.iter().any(|c| matches!(c.action, Action::Change(Event::ChangeFolder))));
+        assert!(folder.text.iter().any(|(_, label, _)| *label == root.path().to_string_lossy()));
+        events::handle(&state, id, Event::SetViewMode(ViewMode::Icons { icon_only: false })).unwrap();
+        let icons = page(&state.borrow(), id, VIEW_TAB);
+        assert!(!icons.controls.iter().any(|c| matches!(c.action,
+            Action::Change(Event::ToggleFolderColumn(_) | Event::ToggleFixedGrid | Event::ToggleGridAlignment))));
+        for event in [Event::SetViewMode(ViewMode::List), Event::ToggleFolderColumn(1),
+            Event::SortFolder(2), Event::SetSortDirection(false)] {
+            events::handle(&state, id, event).unwrap();
+            check_menu(&state.borrow(), id);
+        }
+        let saved = state.borrow().store.folder_preferences(id).unwrap();
+        assert_eq!(saved.visible_columns & 3, 1);
+        assert_eq!((saved.sort_column, saved.descending), (2, false));
+    }
+
+    #[test]
+    fn inactive_tab_window_commands_affect_the_group_and_search_hides_unsupported_pages() {
+        let _sta = crate::pane::test_support::apartment();
+        let mut app = crate::pane::tests::test_state();
+        let [one, two] = [1, 2].map(PanelId::new);
+        app.workspace.set_tab_groups(vec![luciddesk_core::PaneTabs { members: vec![one, two], active: one }]).unwrap();
+        let state = Rc::new(RefCell::new(app));
+        for event in [Event::SetLocked(true), Event::SetAutoHide(true), Event::SetTopmost(true)] {
+            dispatch(&state, two, event);
+        }
+        let mut app = state.borrow_mut();
+        let saved = app.store.load_workspace().unwrap();
+        for panel in saved.panels() {
+            assert!(panel.locked() && panel.auto_hide() && panel.always_on_top());
+        }
+        assert!(!page(&app, two, 0).controls.iter().any(|c| matches!(c.action, Action::Change(Event::RenameTitle))));
+        app.workspace.set_tab_groups(vec![]).unwrap();
+        app.workspace.panel_mut(one).unwrap().set_search(true);
+        let scene = page(&app, one, LAYOUT_TAB);
+        assert!(!scene.controls.iter().any(|c| matches!(c.action, Action::Page(VIEW_TAB | FOLDER_TAB)
+            | Action::Change(Event::PanelTabStyle(..)) | Action::GridSize(_))));
+        assert!(page(&app, one, THEME_TAB).controls.iter().any(|c| matches!(c.action,
+            Action::Change(Event::PanelOptions(..)))));
+    }
+
+    fn select_layout(state: &Rc<RefCell<PaneApp>>, id: PanelId, hwnd: HWND, size: (f32, f32)) -> Scene {
+        let home = build_scene(&state.borrow(), id, size, false, 0, &mut 0.0, None).unwrap();
+        let item = home.controls.iter().find(|c| matches!(c.action, Action::Page(LAYOUT_TAB))).unwrap();
+        let scale = common::scale(hwnd);
+        let point = (((item.bounds.top + 10.0) * scale) as isize) << 16
+            | ((item.bounds.left + 10.0) * scale) as isize;
+        unsafe {
+            SendMessageW(hwnd, WM_LBUTTONDOWN, 1, point);
+            SendMessageW(hwnd, WM_LBUTTONUP, 0, point);
+        }
+        build_scene(&state.borrow(), id, size, false, LAYOUT_TAB, &mut 0.0, None).unwrap()
+    }
+
     #[test]
     fn interrupted_slider_cannot_commit_on_a_late_mouse_up() {
         let _sta = crate::pane::test_support::apartment();
@@ -914,7 +1055,7 @@ mod tests {
         let scale = common::scale(hwnd);
         let bounds = common::client(hwnd);
         let size = (bounds.right as f32 / scale, bounds.bottom as f32 / scale);
-        let scene = build_scene(&state.borrow(), id, size, false, 0, &mut 0.0, None).unwrap();
+        let scene = select_layout(&state, id, hwnd, size);
         let slider = scene.controls.iter().find(|c| matches!(c.action, Action::Radius(_))).unwrap();
         let before = state.borrow().workspace.panel_options(id);
         let x = if before.corner_radius > 0.0 { slider.bounds.left + 2.0 } else { slider.bounds.right - 2.0 };
@@ -952,11 +1093,13 @@ mod tests {
         let scale = common::scale(hwnd);
         let bounds = common::client(hwnd);
         let size = (bounds.right as f32 / scale, bounds.bottom as f32 / scale);
-        let scene = build_scene(&state.borrow(), id, size, false, 0, &mut 0.0, None).unwrap();
+        let scene = select_layout(&state, id, hwnd, size);
         unsafe {
-            for control in scene.controls.iter().filter(|c| c.enabled) {
+            let mut focus = scene.controls.iter().position(|c| matches!(c.action, Action::Page(LAYOUT_TAB)));
+            for _ in 0..scene.controls.len() {
+                focus = scene.next_focus(focus, VK_DOWN);
                 SendMessageW(hwnd, WM_KEYDOWN, VK_DOWN as usize, 0);
-                if matches!(control.action, Action::Radius(_)) { break; }
+                if matches!(scene.controls[focus.unwrap()].action, Action::Radius(_)) { break; }
             }
             SendMessageW(hwnd, WM_KEYDOWN, VK_END as usize, 0);
             SendMessageW(hwnd, WM_KEYDOWN, VK_LEFT as usize, 0);
@@ -986,7 +1129,7 @@ mod tests {
             state.borrow_mut().workspace.set_pane_options(PaneOptions {
                 grid_scale: value, ..PaneOptions::DEFAULT
             });
-            let scene = build_scene(&state.borrow(), id, (800.0, 560.0), false, 0, &mut 0.0, None).unwrap();
+            let scene = build_scene(&state.borrow(), id, (800.0, 560.0), false, LAYOUT_TAB, &mut 0.0, None).unwrap();
             let control = scene.controls.iter().find(|c| matches!(c.action, Action::GridSize(_))).unwrap();
             let ControlKind::Slider(slider) = control.kind else { panic!() };
             let b = control.bounds;
@@ -1308,18 +1451,23 @@ mod tests {
     #[test]
     fn panel_settings_renders_each_page_with_the_settings_frame() {
         let _sta = crate::pane::test_support::apartment();
-        let app = crate::pane::tests::test_state();
+        let mut app = crate::pane::tests::test_state();
         let painter = Painter::new().unwrap();
         let device = windows_canvas::GpuDevice::new_warp().unwrap();
         crate::i18n::with_locale(0, || {
-            for tab in 0..TABS.len() {
+            for (index, tab) in (0..TABS.len()).chain([FOLDER_TAB, VIEW_TAB]).enumerate() {
+                if tab == FOLDER_TAB {
+                    let panel = app.workspace.panel_mut(PanelId::new(1)).unwrap();
+                    panel.set_folder(Some(r"C:\Users\Public\Documents".into()));
+                    panel.set_list_view(true);
+                }
                 let scene = build_scene(&app, PanelId::new(1), (900.0, 600.0), false, tab, &mut 0.0, None).unwrap();
                 let bitmap = crate::pane::canvas::Offscreen::new(&device, 900, 600).unwrap();
-                painter.paint(&bitmap.target, &scene, 900.0, 600.0, 1.0, tab == 2, false, None, None, &Default::default()).unwrap();
+                painter.paint(&bitmap.target, &scene, 900.0, 600.0, 1.0, tab == THEME_TAB, false, None, None, &Default::default()).unwrap();
                 let pixels = bitmap.pixels().unwrap();
                 assert!(pixels.chunks_exact(4).all(|p| p[3] == 255));
                 if let Some(dir) = std::env::var_os("LUCIDDESK_PANEL_SNAPSHOT_DIR") {
-                    std::fs::write(std::path::PathBuf::from(dir).join(format!("panel-settings-{tab}.bgra")), pixels).unwrap();
+                    std::fs::write(std::path::PathBuf::from(dir).join(format!("panel-settings-{index}.bgra")), pixels).unwrap();
                 }
             }
         });
@@ -1337,14 +1485,14 @@ mod tests {
                 let global = |page| layout::scene(900.0, 600.0, page, false,
                     (PanelTheme::Dark, Backdrop::Mica), options);
                 let local = |page| build_scene(&app, id, (900.0, 600.0), false, page, &mut 0.0, None).unwrap();
-                let (theme, panel) = (global(0), local(2));
+                let (theme, panel) = (global(0), local(THEME_TAB));
                 let description = if supports_mica() { "ui-text-shadow-description" } else { "ui-text-shadow-acrylic-description" };
                 for key in ["ui-text-contrast-backing", "ui-text-shadow", description,
                     "ui-improve-text-readability-disable-to-preserve-full-transparency"] {
                     let contains = |s: &Scene| s.text.iter().any(|(_, text, _)| text == crate::i18n::text(key));
                     assert!(contains(&theme) && contains(&panel), "{locale} {key}");
                 }
-                for old in [global(1), local(0)] {
+                for old in [global(1), local(LAYOUT_TAB)] {
                     assert!(!old.text.iter().any(|(_, text, _)| text == crate::i18n::text("ui-text-contrast-backing")));
                 }
                 assert!(theme.controls.iter().any(|c| matches!(c.action, Action::Change(Event::ToggleTextProtection))));

@@ -1037,6 +1037,7 @@ pub(super) fn set_sort(state: &mut PaneApp, id: PanelId, order: (u8, bool)) -> R
         view.model.borrow_mut().scroll = 0;
         refresh_view(state, view, true);
     }
+    state.invalidate_panel_settings(id);
     state.invalidate_organizer();
     Ok(())
 }
@@ -1078,6 +1079,7 @@ pub(super) fn navigate(state: &mut PaneApp, id: PanelId, target: Navigation) -> 
         drop(model);
         refresh_view(state, view, true);
     }
+    state.invalidate_panel_settings(id);
     state.invalidate_organizer();
     Ok(())
 }

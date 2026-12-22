@@ -770,6 +770,17 @@ ui-appearance = { "外觀" }
 # 应用主题
 ui-app-theme = { "應用程式佈景主題" }
 ui-follow-global = { "跟隨全域" }
+panel-general = 一般
+panel-name = 面板名稱
+panel-window-behavior = 視窗行為
+panel-window-shared = 鎖定、置頂和自動收合適用於此視窗中的所有索引標籤。
+panel-content = 內容
+panel-current-folder = 目前資料夾
+panel-folder-root = 對應資料夾
+panel-arrangement = 圖示排列
+panel-sort-direction = 排序方向
+panel-sort-ascending = 遞增
+panel-sort-descending = 遞減
 
 # 选择浅色、深色或跟随系统。
 

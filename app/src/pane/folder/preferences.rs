@@ -99,6 +99,7 @@ pub(in crate::pane) fn toggle_column(
     let visible = (view.model.borrow().folder_visible_columns ^ (1 << column)) | 1;
     save_visible_columns(&state.store, id, visible)?;
     view.model.borrow_mut().folder_visible_columns = visible;
+    state.invalidate_panel_settings(id);
     unsafe {
         windows_sys::Win32::Graphics::Gdi::InvalidateRect(
             view.window.hwnd().cast(),

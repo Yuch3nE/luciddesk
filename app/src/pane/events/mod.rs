@@ -112,6 +112,7 @@ pub(super) fn handle(
             let mut s = state.borrow_mut();
             let panel = s.workspace.panel_mut(target).ok_or("panel does not exist")?;
             let previous = panel.icon_display();
+            if previous == display { return Ok(false); }
             panel.set_icon_display(display);
             // Changing artwork does not change Explorer membership or item placement.
             if let Err(error) = s.store.save_preference(
@@ -133,6 +134,7 @@ pub(super) fn handle(
                     InvalidateRect(view.window.hwnd().cast(), std::ptr::null(), 0);
                 }
             }
+            s.invalidate_panel_settings(target);
             Ok(false)
         }
         Event::ToggleIconOnly => {
@@ -244,6 +246,19 @@ pub(super) fn handle(
         }
         Event::SortFolder(column) => {
             folder::sort(&mut state.borrow_mut(), id, column)?;
+            Ok(false)
+        }
+        Event::SetSortDirection(descending) => {
+            let mut s = state.borrow_mut();
+            if let Some(source) = s.folders.get(&id) {
+                let (column, old) = source.sort;
+                if descending != old { folder::set_sort(&mut s, id, (column, descending))?; }
+            } else if s.workspace.panel(id).is_some_and(Panel::supports_tabs) {
+                let current = s.sorting.orders.borrow().get(&id).copied();
+                if current.is_none_or(|(_, old)| old != descending) {
+                    sorting::request_direction(&mut s, id, current.map_or(0, |order| order.0), Some(descending))?;
+                }
+            }
             Ok(false)
         }
         Event::FolderItemCreated(path) => {

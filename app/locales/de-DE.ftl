@@ -770,6 +770,17 @@ ui-appearance = { "Darstellung" }
 # 应用主题
 ui-app-theme = { "App-Design" }
 ui-follow-global = { "Global" }
+panel-general = Allgemein
+panel-name = Panelname
+panel-window-behavior = Fensterverhalten
+panel-window-shared = Sperren, immer im Vordergrund und automatisches Einklappen gelten für alle Tabs dieses Fensters.
+panel-content = Inhalt
+panel-current-folder = Aktueller Ordner
+panel-folder-root = Zugeordneter Ordner
+panel-arrangement = Symbolanordnung
+panel-sort-direction = Sortierrichtung
+panel-sort-ascending = Aufsteigend
+panel-sort-descending = Absteigend
 
 # 选择浅色、深色或跟随系统。
 

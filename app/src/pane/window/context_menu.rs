@@ -280,12 +280,14 @@ fn dispatch_command(
         19 => Event::NewFolder,
         20 => Event::OpenFolder,
         21 => Event::ChangeFolder,
-        25 | 70 if m.is_list() => Event::SetViewMode(ViewMode::Icons { icon_only: command == 70 }),
-        26 if !m.is_list() => Event::SetViewMode(ViewMode::List),
-        25 | 70..=73 => {
+        25 | 26 | 70 => {
+            let Some((_, _, mode)) = ViewMode::CHOICES.into_iter().find(|(id, _, _)| *id == command) else { return; };
+            if mode == ViewMode::current(m.is_list(), m.icon_display) { return; }
+            mode.change(m.active_tab, m.is_list(), m.icon_display)
+        }
+        71..=73 => {
             let mut display = m.icon_display;
             match command {
-                25 | 70 => display.icon_only = command == 70,
                 71 => display.size = luciddesk_core::IconSize::Small,
                 72 => display.size = luciddesk_core::IconSize::Medium,
                 _ => display.size = luciddesk_core::IconSize::Large,

@@ -117,12 +117,17 @@ pub(super) fn next_order(previous: Option<(u8, bool)>, column: u8) -> (u8, bool)
 }
 
 pub(super) fn request(state: &mut PaneApp, id: PanelId, column: u8) -> Result<(), String> {
+    request_direction(state, id, column, None)
+}
+
+pub(super) fn request_direction(state: &mut PaneApp, id: PanelId, column: u8, descending: Option<bool>) -> Result<(), String> {
     if column > 3 { return Err("invalid sort column".into()); }
     let panel = state.workspace.panel(id).ok_or("panel does not exist")?;
     if !panel.supports_tabs() { return Err("only desktop panels can be sorted".into()); }
     let previous = state.sorting.pending.get(&id).map(|p| p.order)
         .or_else(|| state.sorting.orders.borrow().get(&id).copied());
-    let order = next_order(previous, column);
+    let order = descending.map_or_else(|| next_order(previous, column), |desc| (column, desc));
+    state.invalidate_panel_settings(id);
     if column == columns::index(FolderColumn::Name) {
         cancel_pending(&mut state.sorting, id);
         return sort_by_name(state, id, order);
@@ -219,13 +224,23 @@ pub(super) fn maintain(state: &mut PaneApp) {
     state.sorting.checked_revision = (!pending_save).then_some(revision);
     let expired: Vec<_> = state.sorting.pending.iter().filter_map(|(&id, pending)|
         (!panel_matches(state.workspace.panel(id), &pending.panel) || !snapshot_matches(&state.workspace, id, &pending.before)).then_some(id)).collect();
-    for id in expired { invalidate(&mut state.sorting, id); }
+    for id in expired {
+        invalidate(&mut state.sorting, id);
+        state.invalidate_panel_settings(id);
+    }
+    let mut cleared = None;
     state.sorting.observed.retain(|id, items| {
         if state.sorting.pending.contains_key(id) && state.workspace.panel(*id).is_some() { return true; }
         let unchanged = state.workspace.panel(*id).is_some() && snapshot_matches(&state.workspace, *id, items);
-        if !unchanged { state.sorting.orders.borrow_mut().remove(id); }
+        if !unchanged {
+            state.sorting.orders.borrow_mut().remove(id);
+            if state.panel_settings.as_ref().is_some_and(|(target, _)| id == target) {
+                cleared = Some(*id);
+            }
+        }
         unchanged
     });
+    if let Some(id) = cleared { state.invalidate_panel_settings(id); }
 }
 
 // Geometry, collapse, lock, title and theme updates do not invalidate an in-flight content sort.
@@ -372,6 +387,7 @@ pub(super) fn poll(state: &mut PaneApp) {
         }
     }).collect();
     for (id, items) in ready {
+        state.invalidate_panel_settings(id);
         let worker = state.sorting.workers.remove(&id).unwrap();
         let Some(pending) = state.sorting.pending.get(&id) else { continue; };
         if !panel_matches(state.workspace.panel(id), &pending.panel)

@@ -181,6 +181,12 @@ enum Loaded {
 }
 
 impl PaneApp {
+    fn invalidate_panel_settings(&self, target: PanelId) {
+        if let Some((id, window)) = &self.panel_settings && *id == target {
+            window::common::invalidate(window.hwnd());
+        }
+    }
+
     fn invalidate_organizer(&self) {
         if let Some(window) = &self.organizer {
             unsafe { InvalidateRect(window.hwnd().cast(), std::ptr::null(), 0); }
@@ -188,10 +194,29 @@ impl PaneApp {
     }
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 enum ViewMode {
     List,
     Icons { icon_only: bool },
+}
+
+impl ViewMode {
+    const CHOICES: [(i32, &'static str, Self); 3] = [
+        (25, "menu-icons-with-names", Self::Icons { icon_only: false }),
+        (70, "menu-icons-only", Self::Icons { icon_only: true }),
+        (26, "ui-list", Self::List),
+    ];
+
+    fn current(list: bool, display: luciddesk_core::IconDisplay) -> Self {
+        if list { Self::List } else { Self::Icons { icon_only: display.icon_only } }
+    }
+
+    fn change(self, id: PanelId, list: bool, display: luciddesk_core::IconDisplay) -> Event {
+        if !list && let Self::Icons { icon_only } = self {
+            return Event::SetPanelIconDisplay(id, luciddesk_core::IconDisplay { icon_only, ..display });
+        }
+        Event::SetViewMode(self)
+    }
 }
 
 #[derive(Clone)]
@@ -280,6 +305,7 @@ enum Event {
     OpenFolder,
     SortFolder(u8),
     SortPaneColumn(PanelId, u8),
+    SetSortDirection(bool),
     ToggleFixedGrid,
     ToggleGridAlignment,
     FolderItemCreated(std::path::PathBuf),

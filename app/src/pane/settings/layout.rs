@@ -558,6 +558,27 @@ fn text_readability(
     use luciddesk_core::{PaneOptions, TextShadow};
     form.section(crate::i18n::text("ui-text-readability"));
     form.group(|form| {
+        if let Some(target) = panel {
+            use luciddesk_core::PanelText;
+            form.choices(
+                crate::i18n::text("ui-panel-text"),
+                crate::i18n::text("ui-automatic-mode-selects-text-brightness-for-the-background"),
+                [
+                    (crate::i18n::text("ui-automatic"), PanelText::Auto),
+                    (crate::i18n::text("ui-light-text"), PanelText::Light),
+                    (crate::i18n::text("ui-dark-text"), PanelText::Dark),
+                ]
+                .into_iter()
+                .map(|(label, text)| {
+                    (
+                        label,
+                        Action::Change(Event::PanelOptions(target, PaneOptions { text, ..options })),
+                        options.text == text,
+                    )
+                })
+                .collect(),
+            );
+        }
         let protection = match panel {
             Some(id) => Event::PanelOptions(id, PaneOptions {
                 text_protection: !options.text_protection, ..options

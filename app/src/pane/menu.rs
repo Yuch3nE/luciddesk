@@ -238,13 +238,10 @@ impl FlyoutMaterial {
 fn view_entries(model: &super::GroupModel, show_arrangement: bool) -> Vec<Entry> {
     let list_view = model.is_list();
     let display = model.icon_display;
-    let mut rows: Vec<_> = [
-        (25, "menu-icons-with-names", !list_view && !display.icon_only),
-        (70, "menu-icons-only", !list_view && display.icon_only),
-        (26, "ui-list", list_view),
-    ]
+    let current = super::ViewMode::current(list_view, display);
+    let mut rows: Vec<_> = super::ViewMode::CHOICES
     .into_iter()
-    .map(|(id, key, checked)| check_entry(id, crate::i18n::text(key), checked))
+    .map(|(id, key, mode)| check_entry(id, crate::i18n::text(key), mode == current))
     .collect();
     if !list_view && display.icon_only {
         rows.push(entry(0, "", "", ""));

@@ -770,6 +770,17 @@ ui-appearance = { "모양" }
 # 应用主题
 ui-app-theme = { "앱 테마" }
 ui-follow-global = { "전역 설정" }
+panel-general = 일반
+panel-name = 패널 이름
+panel-window-behavior = 창 동작
+panel-window-shared = 잠금, 항상 위에 표시, 자동 접기는 이 창의 모든 탭에 적용됩니다.
+panel-content = 콘텐츠
+panel-current-folder = 현재 폴더
+panel-folder-root = 연결된 폴더
+panel-arrangement = 아이콘 정렬
+panel-sort-direction = 정렬 방향
+panel-sort-ascending = 오름차순
+panel-sort-descending = 내림차순
 
 # 选择浅色、深色或跟随系统。
 

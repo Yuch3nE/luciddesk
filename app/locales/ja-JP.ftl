@@ -770,6 +770,17 @@ ui-appearance = { "外観" }
 # 应用主题
 ui-app-theme = { "アプリのテーマ" }
 ui-follow-global = { "全体設定" }
+panel-general = 一般
+panel-name = パネル名
+panel-window-behavior = ウィンドウの動作
+panel-window-shared = ロック、最前面表示、自動折りたたみはこのウィンドウのすべてのタブに適用されます。
+panel-content = コンテンツ
+panel-current-folder = 現在のフォルダー
+panel-folder-root = 割り当てたフォルダー
+panel-arrangement = アイコンの配置
+panel-sort-direction = 並べ替えの方向
+panel-sort-ascending = 昇順
+panel-sort-descending = 降順
 
 # 选择浅色、深色或跟随系统。
 

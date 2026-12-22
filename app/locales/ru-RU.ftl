@@ -770,6 +770,17 @@ ui-appearance = { "Внешний вид" }
 # 应用主题
 ui-app-theme = { "Тема приложения" }
 ui-follow-global = { "Общие" }
+panel-general = Общие
+panel-name = Имя панели
+panel-window-behavior = Поведение окна
+panel-window-shared = Блокировка, отображение поверх окон и автосворачивание действуют для всех вкладок этого окна.
+panel-content = Содержимое
+panel-current-folder = Текущая папка
+panel-folder-root = Подключённая папка
+panel-arrangement = Расположение значков
+panel-sort-direction = Порядок сортировки
+panel-sort-ascending = По возрастанию
+panel-sort-descending = По убыванию
 
 # 选择浅色、深色或跟随系统。
 
