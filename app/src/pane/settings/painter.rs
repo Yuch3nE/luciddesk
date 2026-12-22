@@ -1310,10 +1310,13 @@ impl Painter {
                 }
                 if let Some(pill) = motion.nav_indicator {
                     let _navigation_clip = ContentClip::navigation(&t, s);
-                    t.fill_rounded_rect(
-                        &RoundedRect { rect: pill, radius_x: 1.5, radius_y: 1.5 },
-                        accent,
-                    );
+                    let shape = |rect| RoundedRect { rect, radius_x: 1.5, radius_y: 1.5 };
+                    if let Some((tail, opacity)) = motion.nav_tail {
+                        if let Some(_fade) = t.opacity_layer(&tail, opacity) {
+                            t.fill_rounded_rect(&shape(tail), accent);
+                        }
+                    }
+                    t.fill_rounded_rect(&shape(pill), accent);
                 }
                 for (index, text) in s.text.iter().enumerate() {
                     if s.navigation_text.contains(&index) || text.2 == Tokens::CAPTION_TEXT {
