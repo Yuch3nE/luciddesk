@@ -319,43 +319,20 @@ fn canvas_flyout_retains_transparency_and_hover_after_resize() {
         (240, 48, 1.0),
     ] {
         let pixels = renderer
-            .flyout(width, height, scale, &entries, None, Some(luciddesk_core::Backdrop::Mica), true)
+            .flyout(width, height, scale, &entries, None, true, true)
             .unwrap();
         let selected = renderer
-            .flyout(width, height, scale, &entries, Some(0), Some(luciddesk_core::Backdrop::Mica), true)
+            .flyout(width, height, scale, &entries, Some(0), true, true)
             .unwrap();
         let at = (((12.0 * scale) as u32 * width + (12.0 * scale) as u32) * 4) as usize;
         assert_eq!(pixels[at + 3], 0);
         assert!(selected[at + 3] > 0 && selected[at + 3] < 255);
         let opaque = renderer
-            .flyout(width, height, scale, &entries, None, None, false)
+            .flyout(width, height, scale, &entries, None, false, false)
             .unwrap();
         assert_eq!(opaque[at + 3], 255);
         for (x, y) in [(0, 0), (width - 1, 0), (0, height - 1), (width - 1, height - 1)] {
             assert_eq!(opaque[((y * width + x) * 4 + 3) as usize], 0);
-        }
-    }
-}
-#[test]
-fn flyout_protects_ink_only_when_the_material_is_weak() {
-    use luciddesk_core::Backdrop;
-    let _apartment = crate::pane::test_support::apartment();
-    let mut renderer = Renderer::new().unwrap();
-    let entries = [super::super::menu::entry(1, "Settings", "", "")];
-    for dark in [false, true] {
-        for base in [Backdrop::Mica, Backdrop::Acrylic] {
-            let mut last = 255;
-            for strength in [0, 10, 50, 100] {
-                let material = base.with_strength(strength);
-                let pixels = renderer.flyout(240, 48, 1.0, &entries, None, Some(material), dark).unwrap();
-                let at = (12 * 240 + 12) * 4;
-                let alpha = pixels[at + 3];
-                assert_eq!(alpha > 0, strength < 50);
-                assert!(alpha <= last && alpha < 255);
-                assert_eq!(pixels[at], if dark { 0 } else { alpha });
-                assert_eq!(pixels[3], 0, "keep rounded corners transparent");
-                last = alpha;
-            }
         }
     }
 }
@@ -374,7 +351,7 @@ fn flyout_close_icon_uses_a_smaller_optical_size() {
         let width = (216.0 * scale) as u32;
         let height = (menu::row_top(&rows, rows.len()) * scale).ceil() as u32 + 8;
         let pixels = renderer
-            .flyout(width, height, scale, &rows, None, Some(luciddesk_core::Backdrop::Mica), true)
+            .flyout(width, height, scale, &rows, None, true, true)
             .unwrap();
         let icon_height = |row| {
             let top = (menu::row_top(&rows, row) * scale).ceil() as u32;

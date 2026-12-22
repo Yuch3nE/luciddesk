@@ -319,7 +319,7 @@ fn multi_window_render_latency() {
                     &(0..rows.len())
                         .map(|i| if i == round % 10 { 1.0 } else { 0.0 })
                         .collect::<Vec<_>>(),
-                    surface.native.then_some(luciddesk_core::Backdrop::Acrylic),
+                    surface.native,
                     true,
                     surface.has_composition_clip(),
                 )

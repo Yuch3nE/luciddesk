@@ -208,18 +208,17 @@ pub(super) enum FlyoutMaterial {
 
 impl FlyoutMaterial {
     fn resolve(self, dark: bool) -> Backdrop {
-        let material = match self {
+        match self {
             Self::Panel(material) => material,
-            Self::Standard(material) => material.base(),
-            Self::Picker => Backdrop::Acrylic,
-        };
-        match material {
-            Backdrop::Solid { .. } => Backdrop::Solid {
-                color: luciddesk_window::control_style::Palette::for_theme(dark).flyout,
-                opacity: 0.85,
+            Self::Standard(material) => match material.base() {
+                Backdrop::Solid { .. } => Backdrop::Solid {
+                    color: luciddesk_window::control_style::Palette::for_theme(dark).flyout,
+                    opacity: 0.85,
+                },
+                Backdrop::Translucent { .. } => Backdrop::Translucent { opacity: 1.0 },
+                other => other,
             },
-            Backdrop::Translucent { .. } => Backdrop::Translucent { opacity: 1.0 },
-            other => other,
+            Self::Picker => Backdrop::Acrylic,
         }
     }
 }
@@ -291,23 +290,65 @@ fn icon_menu_matches_active_panel_and_preserves_list_mode() {
 }
 
 #[test]
-fn only_panel_menus_inherit_tuned_strength() {
+fn panel_menus_inherit_material_while_tray_and_picker_keep_their_defaults() {
     for dark in [true, false] {
         for base in [Backdrop::Mica, Backdrop::Acrylic] {
-            for strength in [0, 10, 50, 80, 100] {
+            for strength in 0..=100 {
                 let tuned = base.with_strength(strength);
                 assert_eq!(FlyoutMaterial::Panel(tuned).resolve(dark), tuned);
                 assert_eq!(FlyoutMaterial::Standard(tuned).resolve(dark), base);
             }
         }
         assert_eq!(FlyoutMaterial::Picker.resolve(dark), Backdrop::Acrylic);
+        assert_eq!(FlyoutMaterial::Panel(Backdrop::MicaAlt).resolve(dark), Backdrop::MicaAlt);
         let solid = Backdrop::Solid { color: 0x112233, opacity: 0.3 };
-        assert_eq!(FlyoutMaterial::Panel(solid).resolve(dark), Backdrop::Solid {
+        assert_eq!(FlyoutMaterial::Panel(solid).resolve(dark), solid);
+        assert_eq!(FlyoutMaterial::Standard(solid).resolve(dark), Backdrop::Solid {
             color: luciddesk_window::control_style::Palette::for_theme(dark).flyout,
             opacity: 0.85,
         });
         let translucent = Backdrop::Translucent { opacity: 0.4 };
-        assert_eq!(FlyoutMaterial::Panel(translucent).resolve(dark), Backdrop::Translucent { opacity: 1.0 });
+        assert_eq!(FlyoutMaterial::Panel(translucent).resolve(dark), translucent);
+        assert_eq!(FlyoutMaterial::Standard(translucent).resolve(dark), Backdrop::Translucent { opacity: 1.0 });
+    }
+}
+
+#[test]
+fn panel_menu_content_leaves_the_composited_material_uncovered() {
+    let _sta = crate::pane::test_support::apartment();
+    let window = windows_window::Window::new("Panel menu material regression")
+        .size(240, 48).style(WS_POPUP).ex_style(WS_EX_NOREDIRECTIONBITMAP)
+        .create().unwrap();
+    let hwnd = windows::Win32::Foundation::HWND(window.hwnd().cast());
+    let mut surface = Surface::new_flyout(hwnd, 1.0).unwrap();
+    let renderer = Renderer::new().unwrap();
+    let rows = [entry(1, "Settings", "", "")];
+    for dark in [true, false] {
+        surface.theme(hwnd, dark);
+        for base in [Backdrop::Mica, Backdrop::Acrylic] {
+            for strength in [0, 10, 49, 50, 100] {
+                let material = FlyoutMaterial::Panel(base.with_strength(strength)).resolve(dark);
+                surface.material(hwnd, material).unwrap();
+                let target = surface.begin_frame(240, 48).unwrap();
+                assert!(surface.native);
+                renderer.paint_flyout(
+                    &target, 240, 48, 1.0, &rows, &[0.0], surface.native,
+                    dark, surface.has_composition_clip(),
+                ).unwrap();
+                // The swap chain contains text and borders only. The material is below it.
+                let pixels = surface.readback().unwrap();
+                let mut interior = pixels.chunks_exact(240 * 4).skip(8).take(32);
+                assert!(
+                    interior.clone().all(|row| row[12 * 4 + 3] == 0),
+                    "extra fill for {material:?}, dark={dark}",
+                );
+                assert!(
+                    interior.any(|row| row[40 * 4..180 * 4].chunks_exact(4).any(|px| px[3] > 0)),
+                    "missing label",
+                );
+                surface.end_frame().unwrap();
+            }
+        }
     }
 }
 
@@ -791,8 +832,7 @@ fn show_level(
                         }
                         let value = surface.as_mut().unwrap();
                         value.theme(windows::Win32::Foundation::HWND(hwnd), dark);
-                        let material = backdrop.resolve(dark);
-                        value.material(windows::Win32::Foundation::HWND(hwnd), material)?;
+                        value.material(windows::Win32::Foundation::HWND(hwnd), backdrop.resolve(dark))?;
                         let Some(target) = value.try_begin_frame(width as u32, height as u32)?
                         else {
                             return Ok(());
@@ -840,7 +880,7 @@ fn show_level(
                             scale,
                             &rows,
                             &highlights,
-                            value.native.then_some(material),
+                            value.native,
                             dark,
                             clipped,
                         )?; }
