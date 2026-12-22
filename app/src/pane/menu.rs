@@ -529,11 +529,12 @@ pub(super) fn show_picker(
     options: super::dropdown::Options,
 ) -> i32 {
     let anchor = POINT { x: options.anchor.left, y: options.anchor.bottom };
+    // Dropdowns always use standard acrylic, independent of the pane material.
     show_level(
         owner,
         Placement::Menu(Anchor::Point(anchor)),
         appearance.0,
-        appearance.1,
+        Backdrop::Acrylic,
         rows,
         Some(options),
     )
