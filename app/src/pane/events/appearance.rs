@@ -1,12 +1,15 @@
 //! Appearance gestures and atomic option saves with rollback.
 use super::*;
 
-fn clear_panel_options(state: &mut PaneApp) {
-    let ids: Vec<_> = state.workspace.panels().iter().map(Panel::id).collect();
-    for id in ids {
-        if let Some(panel) = state.workspace.panel_mut(id) {
-            panel.set_pane_options(None);
-        }
+fn refresh_options(state: &PaneApp) {
+    for view in &state.views {
+        let mut model = view.model.borrow_mut();
+        let options = state.workspace.panel_options(model.active_tab);
+        let old = model.options;
+        if options == old { continue; }
+        model.apply_options(options, old, model::GridScroll::PreserveHorizontal);
+        drop(model);
+        window::common::invalidate(view.window.hwnd().cast());
     }
 }
 
@@ -17,22 +20,13 @@ pub(in crate::pane) fn preview_grid(state: &mut PaneApp, value: f32) {
     }
     let range = luciddesk_core::PaneOptions::GRID_SCALE_RANGE;
     let value = value.clamp(range.0, range.1);
-    let old = state.workspace.pane_options();
-    let mut options = old;
-    options.grid_scale = value;
-    if options == state.workspace.pane_options() {
+    let mut options = state.workspace.pane_options();
+    if options.grid_scale == value {
         return;
     }
+    options.grid_scale = value;
     state.workspace.set_pane_options(options);
-    clear_panel_options(state);
-    for view in &state.views {
-        let mut model = view.model.borrow_mut();
-        model.apply_options(options, old, model::GridScroll::PreserveHorizontal);
-        drop(model);
-        unsafe {
-            InvalidateRect(view.window.hwnd().cast(), std::ptr::null(), 0);
-        }
-    }
+    refresh_options(state);
 }
 
 pub(in crate::pane) fn commit_grid(state: &mut PaneApp, original: f32) -> Result<(), String> {
@@ -58,13 +52,7 @@ pub(in crate::pane) fn preview_radius(state: &mut PaneApp, radius: f32) {
     }
     options.corner_radius = radius;
     state.workspace.set_pane_options(options);
-    clear_panel_options(state);
-    for view in &state.views {
-        view.model.borrow_mut().options = options;
-        unsafe {
-            InvalidateRect(view.window.hwnd().cast(), std::ptr::null(), 0);
-        }
-    }
+    refresh_options(state);
 }
 
 pub(in crate::pane) fn commit_radius(state: &mut PaneApp, original: f32) -> Result<(), String> {
@@ -167,19 +155,11 @@ pub(super) fn options(state: &Rc<RefCell<PaneApp>>, change: OptionChange) -> Res
         return Ok(false);
     }
     s.workspace.set_pane_options(options);
-    clear_panel_options(&mut s);
     if let Err(error) = save(&mut s) {
         s.workspace = previous_workspace;
         return Err(error);
     }
-    for view in &s.views {
-        let mut model = view.model.borrow_mut();
-        model.apply_options(options, old, model::GridScroll::PreserveHorizontal);
-        drop(model);
-        unsafe {
-            InvalidateRect(view.window.hwnd().cast(), std::ptr::null(), 0);
-        }
-    }
+    refresh_options(&s);
     if let Some(window) = &s.settings {
         unsafe {
             InvalidateRect(window.hwnd().cast(), std::ptr::null(), 0);

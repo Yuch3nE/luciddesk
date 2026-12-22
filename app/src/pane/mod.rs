@@ -451,7 +451,7 @@ fn create_model(state: &PaneApp, id: PanelId) -> Result<GroupModel, String> {
         free_layout: panel.free_layout(),
         folder: panel.folder().map(Path::to_path_buf),
         folder_status: None,
-        options: panel.pane_options().unwrap_or_else(|| state.workspace.pane_options()),
+        options: state.workspace.panel_options(panel.id()),
         tab_style: interface_flags::panel_tab_style(panel.tab_style()),
         tab_left_aligned: panel.tab_left_aligned().unwrap_or_else(|| interface_flags::TAB_LEFT_ALIGNED.get()),
         header_divider: panel.header_divider().unwrap_or_else(|| interface_flags::HEADER_DIVIDER.get()),

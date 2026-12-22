@@ -2,16 +2,16 @@
 use super::*;
 use crate::pane::window::common;
 use luciddesk_core::{IconDisplay, IconSize, PaneOptions, PanelTabStyle, PanelText};
-use std::ffi::c_void;
 use windows_sys::Win32::{
-    Foundation::POINT,
+    Foundation::{POINT, RECT},
     UI::{
         Controls::WM_MOUSELEAVE,
+        HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI},
         Input::KeyboardAndMouse::{ReleaseCapture, SetCapture},
         WindowsAndMessaging::{
             DestroyWindow, GetCursorPos, GetSystemMetrics, HTCAPTION, HTCLIENT, HWND_TOPMOST,
             IsIconic, IsWindowVisible, KillTimer, SWP_SHOWWINDOW, SetForegroundWindow,
-            SetTimer, SetWindowPos, SystemParametersInfoW, USER_TIMER_MINIMUM, WA_INACTIVE,
+            SetTimer, SetWindowPos, USER_TIMER_MINIMUM, WA_INACTIVE,
             WM_ACTIVATE, WM_CAPTURECHANGED, WM_CLOSE, WM_DESTROY, WM_ERASEBKGND, WM_KEYDOWN,
             WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_NCACTIVATE,
             WM_NCCALCSIZE, WM_NCHITTEST, WM_NCPAINT, WM_PAINT, WM_TIMER, WS_EX_NOREDIRECTIONBITMAP,
@@ -69,6 +69,7 @@ pub(in crate::pane) fn show(state: &Rc<RefCell<PaneApp>>, target: PanelId) -> Re
     let mut recovery = composition::PaintRecovery::default();
     let mut hover: Option<usize> = None;
     let mut pressed: Option<usize> = None;
+    let mut preview: Option<Event> = None;
     let mut tab = 0usize;
     let mut scroll = 0.0f32;
     let mut scroll_target = 0.0f32;
@@ -94,18 +95,19 @@ pub(in crate::pane) fn show(state: &Rc<RefCell<PaneApp>>, target: PanelId) -> Re
             if matches!(msg, WM_NCACTIVATE | WM_ERASEBKGND) {
                 return Some(1);
             }
+            let closing = msg == WM_CLOSE
+                || (msg == WM_ACTIVATE && wp & 0xffff == WA_INACTIVE as usize)
+                || (msg == WM_KEYDOWN && wp == VK_ESCAPE as usize);
+            if closing || msg == WM_DESTROY {
+                // DestroyWindow can deliver WM_DESTROY while this handler is still borrowed.
+                if preview.take().is_some() && let Some(state) = weak.upgrade() {
+                    show_preview(&state.borrow(), target, None);
+                }
+                if closing { unsafe { DestroyWindow(hwnd) }; }
+                return Some(0);
+            }
             match msg {
-                WM_ACTIVATE => {
-                    if wp & 0xffff == WA_INACTIVE as usize {
-                        unsafe { DestroyWindow(hwnd) };
-                    }
-                    return Some(0);
-                }
-                WM_CLOSE => {
-                    unsafe { DestroyWindow(hwnd) };
-                    return Some(0);
-                }
-                WM_DESTROY => return Some(0),
+                WM_ACTIVATE => return Some(0),
                 WM_TIMER if wp == MOTION_TIMER => {
                     let visible = motion_timer_running && unsafe { IsWindowVisible(hwnd) != 0 && IsIconic(hwnd) == 0 };
                     if visible {
@@ -114,10 +116,6 @@ pub(in crate::pane) fn show(state: &Rc<RefCell<PaneApp>>, target: PanelId) -> Re
                         motion_timer_running = false;
                         unsafe { KillTimer(hwnd, MOTION_TIMER); }
                     }
-                    return Some(0);
-                }
-                WM_KEYDOWN if wp == windows_sys::Win32::UI::Input::KeyboardAndMouse::VK_ESCAPE as usize => {
-                    unsafe { DestroyWindow(hwnd) };
                     return Some(0);
                 }
                 WM_NCHITTEST => {
@@ -151,7 +149,7 @@ pub(in crate::pane) fn show(state: &Rc<RefCell<PaneApp>>, target: PanelId) -> Re
                     let (scene, dark) = {
                         let app = state.borrow();
                         (
-                            build_scene(&app, target, w, h, tab, &mut scroll),
+                            build_scene(&app, target, w, h, tab, &mut scroll, preview.as_ref()),
                             scene_dark(&app, target),
                         )
                     };
@@ -238,11 +236,15 @@ pub(in crate::pane) fn show(state: &Rc<RefCell<PaneApp>>, target: PanelId) -> Re
                     if msg == WM_CAPTURECHANGED {
                         scroll_drag = None;
                         pressed = None;
+                        if preview.take().is_some() {
+                            show_preview(&state.borrow(), target, None);
+                            common::invalidate(hwnd);
+                        }
                         return Some(0);
                     }
                     if msg == WM_MOUSELEAVE {
                         hover = None;
-                        pressed = None;
+                        if preview.is_none() { pressed = None; }
                         scroll_hover = None;
                         common::invalidate(hwnd);
                         return Some(0);
@@ -263,7 +265,7 @@ pub(in crate::pane) fn show(state: &Rc<RefCell<PaneApp>>, target: PanelId) -> Re
                     }
                     let scene = {
                         let app = state.borrow();
-                        build_scene(&app, target, w, h, tab, &mut scroll)
+                        build_scene(&app, target, w, h, tab, &mut scroll, preview.as_ref())
                     };
                     let Some(scene) = scene else { return Some(0); };
                     scroll_max = scene.scroll_max;
@@ -301,7 +303,7 @@ pub(in crate::pane) fn show(state: &Rc<RefCell<PaneApp>>, target: PanelId) -> Re
                             && let Some(control) = scene.controls.get(index)
                             && is_slider(&control.action)
                         {
-                            apply_slider(&state, target, &control.action, controls::slider_fraction(control.bounds, x));
+                            preview = preview_slider(&state.borrow(), target, &control.action, controls::slider_fraction(control.bounds, x));
                         }
                         if hit != hover || pressed.is_some() {
                             hover = hit;
@@ -317,13 +319,17 @@ pub(in crate::pane) fn show(state: &Rc<RefCell<PaneApp>>, target: PanelId) -> Re
                         if let Some(control) = hit.and_then(|index| scene.controls.get(index))
                             && is_slider(&control.action)
                         {
-                            apply_slider(&state, target, &control.action, controls::slider_fraction(control.bounds, x));
+                            preview = preview_slider(&state.borrow(), target, &control.action, controls::slider_fraction(control.bounds, x));
                         }
                         common::invalidate(hwnd);
                     } else if msg == WM_LBUTTONUP {
                         let released = pressed.take();
+                        let pending = preview.take();
                         unsafe { ReleaseCapture() };
-                        if released == hit
+                        if let Some(event) = pending {
+                            dispatch(&state, target, event);
+                            show_preview(&state.borrow(), target, None);
+                        } else if released == hit
                             && let Some(control) = hit.and_then(|index| scene.controls.get(index))
                         {
                             match control.action.clone() {
@@ -336,7 +342,7 @@ pub(in crate::pane) fn show(state: &Rc<RefCell<PaneApp>>, target: PanelId) -> Re
                                 }
                                 action if !is_slider(&action) => {
                                     if let Action::Change(event) = action {
-                                        let _ = events::handle(&state, target, event);
+                                        dispatch(&state, target, event);
                                     }
                                     hover = None;
                                 }
@@ -355,16 +361,15 @@ pub(in crate::pane) fn show(state: &Rc<RefCell<PaneApp>>, target: PanelId) -> Re
     let hwnd = window.hwnd();
     PANEL_WINDOW.with(|slot| *slot.borrow_mut() = Some(window));
 
-    let scale = common::scale(hwnd);
-    let (x, y) = placement(scale);
+    let bounds = placement(common::scale(hwnd));
     unsafe {
         SetWindowPos(
             hwnd,
             HWND_TOPMOST,
-            x,
-            y,
-            (WIDTH as f32 * scale).round() as i32,
-            (HEIGHT as f32 * scale).round() as i32,
+            bounds.left,
+            bounds.top,
+            bounds.right - bounds.left,
+            bounds.bottom - bounds.top,
             SWP_SHOWWINDOW,
         );
         SetForegroundWindow(hwnd);
@@ -381,58 +386,61 @@ fn is_slider(action: &Action) -> bool {
     )
 }
 
-fn apply_slider(state: &Rc<RefCell<PaneApp>>, target: PanelId, action: &Action, fraction: f32) {
-    let event = {
-        let app = state.borrow();
-        let Some(panel) = app.workspace.panel(target) else {
-            return;
-        };
-        let options = panel
-            .pane_options()
-            .unwrap_or_else(|| app.workspace.pane_options());
-        match action {
-            Action::Radius(_) => Some(Event::PanelOptions(
-                target,
-                PaneOptions {
-                    corner_radius: (fraction * PaneOptions::MAX_CORNER_RADIUS).round(),
-                    ..options
-                },
-            )),
-            Action::GridSize(_) => Some(Event::PanelOptions(
-                target,
-                PaneOptions {
-                    grid_scale: (PaneOptions::GRID_SCALE_RANGE.0
-                        + fraction
-                            * (PaneOptions::GRID_SCALE_RANGE.1 - PaneOptions::GRID_SCALE_RANGE.0))
-                        .round(),
-                    ..options
-                },
-            )),
-            Action::Strength(_) => {
-                let backdrop = panel.backdrop();
-                backdrop.strength().map(|_| {
-                    Event::PanelMaterial(
-                        target,
-                        backdrop.with_strength((fraction * 100.0).round() as u8),
-                    )
-                })
-            }
-            Action::Opacity(_) => match panel.backdrop() {
-                Backdrop::Solid { color, .. } => Some(Event::PanelMaterial(
-                    target,
-                    Backdrop::Solid {
-                        color,
-                        opacity: (fraction * 100.0).round() / 100.0,
-                    },
-                )),
-                _ => None,
-            },
-            _ => None,
-        }
-    };
-    if let Some(event) = event {
-        let _ = events::handle(state, target, event);
+fn dispatch(state: &Rc<RefCell<PaneApp>>, target: PanelId, event: Event) {
+    if let Err(error) = events::handle(state, target, event) {
+        window::defer_error(0, "pane.panel-settings", error);
     }
+}
+
+// Only the live view previews a drag. An unrelated save must not persist it.
+fn show_preview(app: &PaneApp, target: PanelId, event: Option<&Event>) {
+    for view in &app.views {
+        let mut model = view.model.borrow_mut();
+        if model.active_tab != target { continue; }
+        match event {
+            Some(Event::PanelOptions(_, options)) => {
+                let old = model.options;
+                model.apply_options(*options, old, model::GridScroll::PreserveHorizontal);
+            }
+            Some(Event::PanelMaterial(_, backdrop)) => {
+                model.backdrop = *backdrop;
+                model.material_preview = Some(*backdrop);
+            }
+            _ => tabs::sync_panel(&app.workspace, target, &mut model),
+        }
+        drop(model);
+        common::invalidate(view.window.hwnd().cast());
+    }
+}
+
+fn preview_slider(app: &PaneApp, target: PanelId, action: &Action, fraction: f32) -> Option<Event> {
+    let panel = app.workspace.panel(target)?;
+    let options = app.workspace.panel_options(target);
+    let event = match action {
+        Action::Radius(_) => Event::PanelOptions(target, PaneOptions {
+            corner_radius: (fraction * PaneOptions::MAX_CORNER_RADIUS).round(),
+            ..options
+        }),
+        Action::GridSize(_) => Event::PanelOptions(target, PaneOptions {
+            grid_scale: grid_slider_value(fraction),
+            ..options
+        }),
+        Action::Strength(_) => {
+            let backdrop = panel.backdrop();
+            backdrop.strength()?;
+            Event::PanelMaterial(target, backdrop.with_strength((fraction * 100.0).round() as u8))
+        }
+        Action::Opacity(_) => {
+            let Backdrop::Solid { color, .. } = panel.backdrop() else { return None; };
+            Event::PanelMaterial(target, Backdrop::Solid {
+                color,
+                opacity: (fraction * 100.0).round() / 100.0,
+            })
+        }
+        _ => return None,
+    };
+    show_preview(app, target, Some(&event));
+    Some(event)
 }
 
 fn scene_dark(app: &PaneApp, target: PanelId) -> bool {
@@ -452,6 +460,7 @@ fn build_scene(
     height: f32,
     tab: usize,
     scroll: &mut f32,
+    preview: Option<&Event>,
 ) -> Option<Scene> {
     let panel = app.workspace.panel(target)?;
     let dark = scene_dark(app, target);
@@ -494,12 +503,17 @@ fn build_scene(
     );
 
     let mut form = SettingsForm::continuation_with_margin(&mut s, width, 22.0, Tokens::MARGIN);
-    let options = panel
-        .pane_options()
-        .unwrap_or_else(|| app.workspace.pane_options());
+    let options = match preview {
+        Some(Event::PanelOptions(_, options)) => *options,
+        _ => app.workspace.panel_options(target),
+    };
+    let backdrop = match preview {
+        Some(Event::PanelMaterial(_, backdrop)) => *backdrop,
+        _ => panel.backdrop(),
+    };
     match tab {
         1 => view_tab(&mut form, app, panel, target),
-        2 => appearance_tab(&mut form, panel, target, dark),
+        2 => appearance_tab(&mut form, panel, target, dark, backdrop),
         _ => layout_tab(&mut form, panel, target, options),
     }
     s.navigation_viewport = Some(Rect::from_xywh(0.0, 104.0, SIDEBAR, (height - 104.0 - 12.0).max(0.0)));
@@ -639,7 +653,7 @@ fn layout_tab(form: &mut SettingsForm<'_>, panel: &Panel, target: PanelId, optio
         form.slider(
             crate::i18n::text("ui-icon-grid-scale"),
             crate::i18n::text("ui-adjust-icon-size-and-spacing-together"),
-            Slider::linear(options.grid_scale, PaneOptions::GRID_SCALE_RANGE.1),
+            Slider::centered(grid_slider_position(options.grid_scale), 1.0),
             &format!("{}%", options.grid_scale.round() as i32),
             Action::GridSize(options.grid_scale),
         );
@@ -750,8 +764,7 @@ fn view_tab(form: &mut SettingsForm<'_>, app: &PaneApp, panel: &Panel, target: P
     });
 }
 
-fn appearance_tab(form: &mut SettingsForm<'_>, panel: &Panel, target: PanelId, dark: bool) {
-    let backdrop = panel.backdrop();
+fn appearance_tab(form: &mut SettingsForm<'_>, panel: &Panel, target: PanelId, dark: bool, backdrop: Backdrop) {
     form.section(crate::i18n::text("ui-theme-materials"));
     form.group(|form| {
         form.choices(
@@ -836,22 +849,33 @@ fn appearance_tab(form: &mut SettingsForm<'_>, panel: &Panel, target: PanelId, d
     });
 }
 
-fn placement(scale: f32) -> (i32, i32) {
+fn placement(fallback_scale: f32) -> RECT {
     let mut cursor = POINT::default();
-    let mut work = windows_sys::Win32::Foundation::RECT::default();
+    let mut info = MONITORINFO {
+        cbSize: std::mem::size_of::<MONITORINFO>() as u32,
+        ..Default::default()
+    };
     unsafe {
         GetCursorPos(&raw mut cursor);
-        if SystemParametersInfoW(0x0030, 0, &raw mut work as *mut c_void, 0) == 0 {
-            work = windows_sys::Win32::Foundation::RECT {
-                left: 0,
-                top: 0,
-                right: GetSystemMetrics(0),
-                bottom: GetSystemMetrics(1),
+        let monitor = MonitorFromPoint(cursor, MONITOR_DEFAULTTONEAREST);
+        if GetMonitorInfoW(monitor, &raw mut info) == 0 {
+            info.rcWork = RECT {
+                left: 0, top: 0, right: GetSystemMetrics(0), bottom: GetSystemMetrics(1),
             };
         }
+        let (mut dx, mut dy) = (0, 0);
+        let scale = if GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &raw mut dx, &raw mut dy) >= 0 && dx > 0 {
+            dx as f32 / 96.0
+        } else {
+            fallback_scale
+        };
+        fit_to_monitor(cursor, info.rcWork, scale)
     }
-    let w = (WIDTH as f32 * scale).round() as i32;
-    let h = (HEIGHT as f32 * scale).round() as i32;
+}
+
+fn fit_to_monitor(cursor: POINT, work: RECT, scale: f32) -> RECT {
+    let w = ((WIDTH as f32 * scale).round() as i32).min(work.right - work.left);
+    let h = ((HEIGHT as f32 * scale).round() as i32).min(work.bottom - work.top);
     let mut x = cursor.x + 12;
     let mut y = cursor.y + 12;
     if x + w > work.right {
@@ -862,12 +886,70 @@ fn placement(scale: f32) -> (i32, i32) {
     }
     x = x.clamp(work.left, (work.right - w).max(work.left));
     y = y.clamp(work.top, (work.bottom - h).max(work.top));
-    (x, y)
+    RECT { left: x, top: y, right: x + w, bottom: y + h }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn popup_fits_scaled_work_areas_on_either_side_of_primary() {
+        let left = RECT { left: -1280, top: -100, right: 0, bottom: 580 };
+        let r = fit_to_monitor(POINT { x: -10, y: 540 }, left, 1.25);
+        assert!(r.left >= left.left && r.right <= left.right);
+        assert_eq!((r.right - r.left, r.top, r.bottom), (950, -100, 580));
+        let right = RECT { left: 1920, top: 0, right: 4480, bottom: 1400 };
+        let r = fit_to_monitor(POINT { x: 2000, y: 200 }, right, 1.5);
+        assert_eq!((r.left, r.top, r.right - r.left, r.bottom - r.top), (2012, 212, 1140, 930));
+    }
+
+    #[test]
+    fn grid_thumb_round_trips_and_does_not_create_an_override_on_click() {
+        let _sta = crate::pane::test_support::apartment();
+        let state = Rc::new(RefCell::new(crate::pane::tests::test_state()));
+        let id = PanelId::new(1);
+        for value in [50.0, 75.0, 100.0, 125.0, 200.0] {
+            state.borrow_mut().workspace.set_pane_options(PaneOptions {
+                grid_scale: value, ..PaneOptions::DEFAULT
+            });
+            let scene = build_scene(&state.borrow(), id, 760.0, 620.0, 0, &mut 0.0, None).unwrap();
+            let control = scene.controls.iter().find(|c| matches!(c.action, Action::GridSize(_))).unwrap();
+            let ControlKind::Slider(slider) = control.kind else { panic!() };
+            let b = control.bounds;
+            let inset = controls::Style::SLIDER_INSET;
+            let x = b.left + inset + (b.right - b.left - 2.0 * inset) * slider.value / slider.max;
+            let event = preview_slider(&state.borrow(), id, &control.action, controls::slider_fraction(b, x)).unwrap();
+            events::handle(&state, id, event).unwrap();
+            assert_eq!(state.borrow().workspace.panel(id).unwrap().pane_options(), None);
+        }
+    }
+
+    #[test]
+    fn slider_changes_only_the_view_until_release_and_can_be_cancelled() {
+        let _sta = crate::pane::test_support::apartment();
+        let state = Rc::new(RefCell::new(crate::pane::tests::test_state()));
+        let id = PanelId::new(1);
+        create_view(&state, id).unwrap();
+        save(&mut state.borrow_mut()).unwrap();
+        let action = Action::GridSize(100.0);
+        {
+            let s = state.borrow();
+            let before = s.workspace.clone();
+            for position in [0.25, 0.5, 0.75, 1.0] {
+                preview_slider(&s, id, &action, position).unwrap();
+                assert_eq!(s.views[0].model.borrow().options.grid_scale, grid_slider_value(position));
+            }
+            assert_eq!(s.workspace, before);
+            assert_eq!(s.store.load_workspace().unwrap().panel(id).unwrap().pane_options(), None);
+            show_preview(&s, id, None);
+            assert_eq!(s.views[0].model.borrow().options, before.panel_options(id));
+        }
+        let event = preview_slider(&state.borrow(), id, &action, 1.0).unwrap();
+        events::handle(&state, id, event).unwrap();
+        let loaded = state.borrow().store.load_workspace().unwrap();
+        assert_eq!(loaded.panel_options(id).grid_scale, 200.0);
+    }
 
     #[test]
     fn each_tab_builds_navigation_and_panel_controls() {
@@ -876,7 +958,7 @@ mod tests {
         let target = app.workspace.panels()[0].id();
         for tab in 0..TABS.len() {
             let mut scroll = 0.0;
-            let scene = build_scene(&app, target, WIDTH as f32, HEIGHT as f32, tab, &mut scroll)
+            let scene = build_scene(&app, target, WIDTH as f32, HEIGHT as f32, tab, &mut scroll, None)
                 .expect("panel settings scene");
             assert!(scene.viewport.is_some());
             assert!(scene.controls.iter().any(|c| matches!(c.action, Action::Page(i) if i == tab && c.selected)));

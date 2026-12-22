@@ -121,7 +121,8 @@ pub(super) fn apply(
             if matches!(action, PanelAction::Moving(_)) && tabs::preview_merge(&s, id) {
                 return Ok(false);
             }
-            if !s.workspace.pane_options().snap {
+            let active = s.workspace.tab_group(id).map_or(id, |group| group.active);
+            if !s.workspace.panel_options(active).snap {
                 return Ok(false);
             }
             let peers: Vec<_> = s

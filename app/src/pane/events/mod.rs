@@ -44,6 +44,7 @@ pub(super) fn handle(
                         ("pane_title_bold", "true"),
                         ("pane_compact_menu", "true"),
                         ("pane_header_divider", "true"),
+                        ("pane_auto_hide_hover", "true"),
                         ("pane_tab_left_aligned", "false"),
                         ("pane_tab_style", "tab"),
                         ("pane_icon_only", "false"),
@@ -56,7 +57,13 @@ pub(super) fn handle(
                 interface_flags::load(&s.store)?;
                 s.workspace.set_icon_defaults(luciddesk_core::IconDisplay::DEFAULT);
                 for view in &s.views {
+                    let mut model = view.model.borrow_mut();
+                    tabs::sync_panel(&s.workspace, model.active_tab, &mut model);
+                    model.hovered_tab = None;
+                    drop(model);
+                    restore_fold(&s, view.id);
                     unsafe {
+                        PostMessageW(view.window.hwnd().cast(), window::SYNC_POINTER, 0, 0);
                         InvalidateRect(view.window.hwnd().cast(), std::ptr::null(), 0);
                     }
                 }
@@ -141,7 +148,7 @@ pub(super) fn handle(
             interface_flags::TAB_LEFT_ALIGNED.save(&s.store, enabled)?;
             for view in &s.views {
                 let mut model = view.model.borrow_mut();
-                model.tab_left_aligned = s.workspace.panel(view.id)
+                model.tab_left_aligned = s.workspace.panel(model.active_tab)
                     .and_then(Panel::tab_left_aligned)
                     .unwrap_or(enabled);
                 model.hovered_tab = None;
@@ -156,7 +163,7 @@ pub(super) fn handle(
             for view in &s.views {
                 let mut model = view.model.borrow_mut();
                 model.tab_style = interface_flags::panel_tab_style(
-                    s.workspace.panel(view.id).and_then(Panel::tab_style),
+                    s.workspace.panel(model.active_tab).and_then(Panel::tab_style),
                 );
                 model.hovered_tab = None;
                 drop(model);
@@ -170,7 +177,7 @@ pub(super) fn handle(
             interface_flags::HEADER_DIVIDER.save(&s.store, value)?;
             for view in &s.views {
                 let mut model = view.model.borrow_mut();
-                model.header_divider = s.workspace.panel(view.id)
+                model.header_divider = s.workspace.panel(model.active_tab)
                     .and_then(Panel::header_divider)
                     .unwrap_or(value);
                 drop(model);
@@ -187,7 +194,7 @@ pub(super) fn handle(
             for view in &s.views {
                 {
                     let mut model = view.model.borrow_mut();
-                    model.auto_hide_hover = s.workspace.panel(view.id)
+                    model.auto_hide_hover = s.workspace.panel(model.active_tab)
                         .and_then(Panel::auto_hide_hover)
                         .unwrap_or(value);
                 }

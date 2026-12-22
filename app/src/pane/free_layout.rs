@@ -7,7 +7,7 @@ pub(super) fn grid(w: &Workspace, id: PanelId) -> layout::Grid {
         0.0,
         0.0,
         layout::DESKTOP_ICON_SIZE,
-        w.pane_options().grid_scale,
+        w.panel_options(id).grid_scale,
         w.panel(id).map(Panel::icon_display).unwrap_or_default(),
     )
 }

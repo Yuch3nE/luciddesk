@@ -11,10 +11,15 @@ pub(super) fn independent(workspace: &Workspace, id: PanelId) -> bool {
 }
 
 pub(super) fn sync_panel(workspace: &Workspace, id: PanelId, model: &mut GroupModel) {
+    sync_panel_with_scroll(workspace, id, model, model::GridScroll::PreserveHorizontal);
+}
+
+pub(super) fn sync_panel_with_scroll(
+    workspace: &Workspace, id: PanelId, model: &mut GroupModel, scroll: model::GridScroll,
+) {
     let Some(panel) = workspace.panel(id) else { return; };
-    let options = panel.pane_options().unwrap_or_else(|| workspace.pane_options());
     let old = model.options;
-    model.apply_options(options, old, model::GridScroll::PreserveHorizontal);
+    model.apply_options(workspace.panel_options(id), old, scroll);
     model.apply_appearance(panel.theme(), panel.backdrop());
     model.tab_style = interface_flags::panel_tab_style(panel.tab_style());
     model.tab_left_aligned = panel.tab_left_aligned().unwrap_or_else(|| interface_flags::TAB_LEFT_ALIGNED.get());

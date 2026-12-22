@@ -5,7 +5,7 @@ use std::collections::HashSet;
 /// Columns visible in the current viewport, used for explicit rearrangement.
 pub(super) fn visible_columns(w: &Workspace, id: PanelId) -> usize {
     let width = w.panel(id).map_or(260.0, |p| p.rect().width);
-    layout::desktop_grid(width, 0.0, layout::DESKTOP_ICON_SIZE, w.pane_options().grid_scale, w.panel(id).map(Panel::icon_display).unwrap_or_default()).columns
+    layout::desktop_grid(width, 0.0, layout::DESKTOP_ICON_SIZE, w.panel_options(id).grid_scale, w.panel(id).map(Panel::icon_display).unwrap_or_default()).columns
 }
 /// Coordinate stride for stable drops into a possibly scrolled grid.
 pub(super) fn columns(w: &Workspace, id: PanelId) -> usize {

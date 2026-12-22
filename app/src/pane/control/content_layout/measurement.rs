@@ -74,13 +74,7 @@ pub(super) fn count(w: &Workspace, id: PanelId) -> usize {
         .count()
 }
 pub(super) fn metrics(w: &Workspace, id: PanelId) -> layout::Grid {
-    layout::desktop_grid(
-        0.0,
-        0.0,
-        layout::DESKTOP_ICON_SIZE,
-        w.pane_options().grid_scale,
-        w.panel(id).map(Panel::icon_display).unwrap_or_default(),
-    )
+    crate::pane::free_layout::grid(w, id)
 }
 #[cfg(test)]
 pub(super) fn size(w: &Workspace, id: PanelId, columns: u32) -> Result<(f32, f32), String> {

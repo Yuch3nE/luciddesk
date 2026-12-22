@@ -109,7 +109,6 @@ pub(super) fn present(state: &Rc<RefCell<PaneApp>>) -> Result<(), String> {
         let mut s = state.borrow_mut();
         // Read persisted inheritance flags; copy only settings, never replace live inventory/layout.
         let loaded = s.store.load_workspace().map_err(|e| e.to_string())?;
-        let old_options = s.workspace.pane_options();
         let options = loaded.pane_options();
         s.workspace.set_pane_options(options);
         s.workspace.set_icon_defaults(loaded.icon_defaults());
@@ -131,10 +130,11 @@ pub(super) fn present(state: &Rc<RefCell<PaneApp>>) -> Result<(), String> {
         fonts::load(&s.store)?;
         interface_flags::load(&s.store)?;
         for view in &s.views {
-            if let Some(panel) = s.workspace.panel(view.id) {
+            {
                 let mut model = view.model.borrow_mut();
-                model.apply_options(options, old_options, model::GridScroll::ResetBoth);
-                model.apply_appearance(panel.theme(), panel.backdrop());
+                tabs::sync_panel_with_scroll(
+                    &s.workspace, model.active_tab, &mut model, model::GridScroll::ResetBoth,
+                );
             }
             window::common::invalidate(view.window.hwnd().cast());
         }
