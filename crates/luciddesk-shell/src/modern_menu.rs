@@ -41,12 +41,13 @@ use windows::{
             Memory::{GlobalLock, GlobalUnlock},
         },
         UI::{
+            Controls::IImageList,
             Shell::{
                 BHID_SFUIObject, CMF_CANRENAME, CMF_NORMAL, IContextMenu, IContextMenu2,
                 IContextMenu3, IObjectWithSelection, IShellItemArray, SHDefExtractIconW,
                 SHFILEINFOW, SHGFI_FLAGS, SHGFI_ICON, SHGFI_PIDL, SHGFI_SMALLICON,
-                SHGSI_FLAGS, SHGetFileInfoW, SHGetIDListFromObject, SHGetStockIconInfo,
-                SHSTOCKICONID, SHSTOCKICONINFO,
+                SHGFI_SYSICONINDEX, SHGSI_FLAGS, SHGetFileInfoW, SHGetIDListFromObject,
+                SHGetImageList, SHGetStockIconInfo, SHIL_SMALL, SHSTOCKICONID, SHSTOCKICONINFO,
             },
             WindowsAndMessaging::{
                 DestroyIcon, GetMenuItemCount, GetMenuItemInfoW, HICON, HMENU, MENU_ITEM_MASK,
@@ -1099,12 +1100,17 @@ fn find_share_with_index(raw_items: &[RawMenuItem]) -> Option<usize> {
             && (r
                 .verb
                 .as_deref()
-                .is_some_and(|v| v.eq_ignore_ascii_case("sharing") || v.eq_ignore_ascii_case("share"))
+                .is_some_and(|v| {
+                    v.eq_ignore_ascii_case("sharing")
+                        || v.eq_ignore_ascii_case("share")
+                        || v.eq_ignore_ascii_case("giveaccessto")
+                })
                 || matches!(
                     normalize_menu_label(&r.label).as_str(),
                     "give access to"
                         | "share with"
                         | "共享对象"
+                        | "授予访问权限"
                         | "授與存取權給"
                         | "アクセスを許可する"
                         | "액세스 권한 부여"
@@ -1342,6 +1348,15 @@ fn build_packaged_extensions(
             }
         }
     }
+    // Sort modern extensions naturally by display label (ASCII alphabetically first,
+    // e.g. Bandizip -> NanaZip -> OneDrive, followed by localized entries).
+    group.sort_by(|a, b| {
+        let key = |item: &ModernMenuItem| match item {
+            ModernMenuItem::Command { label, .. } => label.to_ascii_lowercase(),
+            ModernMenuItem::Separator => String::new(),
+        };
+        key(a).cmp(&key(b))
+    });
     group
 }
 
@@ -2366,21 +2381,47 @@ fn extract_item_small_icon(identity: &ShellIdentity) -> Option<MenuBitmap> {
     unsafe {
         let item = shell_item(identity).ok()?;
         let pidl = SHGetIDListFromObject(&item).ok()?;
+        // Request the item's base system image list index WITHOUT link overlay
+        // so `.lnk` shortcuts show the clean app icon without the shortcut arrow.
         let mut sfi = SHFILEINFOW::default();
-        let flags: SHGFI_FLAGS = SHGFI_PIDL | SHGFI_ICON | SHGFI_SMALLICON;
         let ok = SHGetFileInfoW(
             PCWSTR(pidl.cast()),
             windows::Win32::Storage::FileSystem::FILE_FLAGS_AND_ATTRIBUTES(0),
             Some(&raw mut sfi),
             size_of::<SHFILEINFOW>() as u32,
+            SHGFI_PIDL | SHGFI_SYSICONINDEX,
+        );
+        if !sfi.hIcon.is_invalid() {
+            let _ = DestroyIcon(sfi.hIcon);
+        }
+        if ok != 0
+            && let Ok(list) = SHGetImageList::<IImageList>(SHIL_SMALL.cast_signed())
+            && let Ok(icon) = list.GetIcon(sfi.iIcon, 0)
+        {
+            CoTaskMemFree(Some(pidl.cast()));
+            let bitmap = hicon_to_bgra(icon);
+            let _ = DestroyIcon(icon);
+            if bitmap.is_some() {
+                return bitmap;
+            }
+            return None;
+        }
+        // Fallback when SHGetImageList is unavailable.
+        let mut sfi_icon = SHFILEINFOW::default();
+        let flags: SHGFI_FLAGS = SHGFI_PIDL | SHGFI_ICON | SHGFI_SMALLICON;
+        let ok = SHGetFileInfoW(
+            PCWSTR(pidl.cast()),
+            windows::Win32::Storage::FileSystem::FILE_FLAGS_AND_ATTRIBUTES(0),
+            Some(&raw mut sfi_icon),
+            size_of::<SHFILEINFOW>() as u32,
             flags,
         );
         CoTaskMemFree(Some(pidl.cast()));
-        if ok == 0 || sfi.hIcon.is_invalid() {
+        if ok == 0 || sfi_icon.hIcon.is_invalid() {
             return None;
         }
-        let bitmap = hicon_to_bgra(sfi.hIcon);
-        let _ = DestroyIcon(sfi.hIcon);
+        let bitmap = hicon_to_bgra(sfi_icon.hIcon);
+        let _ = DestroyIcon(sfi_icon.hIcon);
         bitmap
     }
 }

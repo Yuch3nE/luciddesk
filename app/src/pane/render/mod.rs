@@ -256,7 +256,7 @@ impl Renderer {
             .map(super::menu::action_bar_min_width)
             .unwrap_or(0.0);
         if has_action_bar {
-            let label_left = if has_leading_icon { 40.0 } else { 14.0 };
+            let label_left = if has_leading_icon { 44.0 } else { 16.0 };
             let shortcut_col = self.shared_shortcut_width(rows);
             return rows
                 .iter()
@@ -413,11 +413,24 @@ impl Renderer {
             let snap = |v: f32| (v * scale).round() / scale;
             let palette = Palette::for_theme(dark);
             let text = canvas_result(target.cached_solid_brush(rgba(Palette::rgba(palette.ink, 1.0))))?;
-            let muted = canvas_result(target.cached_solid_brush(rgba(Palette::rgba(palette.muted, 1.0))))?;
+            let muted = if active_bar.is_some() {
+                canvas_result(target.cached_solid_brush(rgba(Palette::rgba(
+                    palette.ink,
+                    if dark { 0.78 } else { 0.68 },
+                ))))?
+            } else {
+                canvas_result(target.cached_solid_brush(rgba(Palette::rgba(palette.muted, 1.0))))?
+            };
             let disabled =
                 canvas_result(target.cached_solid_brush(rgba(Palette::rgba(palette.disabled, 1.0))))?;
-            let divider =
-                canvas_result(target.cached_solid_brush(rgba(palette.divider())))?;
+            let divider_rgba = palette.divider();
+            let divider = canvas_result(target.cached_solid_brush(rgba(divider_rgba)))?;
+            let vdivider = canvas_result(target.cached_solid_brush(rgba([
+                divider_rgba[0],
+                divider_rgba[1],
+                divider_rgba[2],
+                divider_rgba[3] * 0.85,
+            ])))?;
             target.clear(ColorF::new(0.0, 0.0, 0.0, 0.0));
             let width = width as f32 / scale;
             let height_dip = height as f32 / scale;
@@ -468,7 +481,7 @@ impl Renderer {
                 // Subtle vertical dividers between adjacent Win11 action bar buttons
                 // (hidden adjacent to a hovered/focused enabled button, matching Win11 24H2+).
                 let bar_top = super::menu::action_bar_top(rows, bar);
-                let vdiv_h = 28.0_f32;
+                let vdiv_h = 34.0_f32;
                 let vdiv_y = snap(bar_top + (super::menu::ACTION_BAR_HEIGHT - vdiv_h) * 0.5);
                 for index in 0..bar.buttons.len().saturating_sub(1) {
                     let left_hot = bar.buttons[index].enabled
@@ -477,7 +490,7 @@ impl Renderer {
                         && action_highlights.get(index + 1).copied().unwrap_or(0.0) > 0.05;
                     if !left_hot && !right_hot {
                         let sep_x = snap(super::menu::action_bar_separator_x(bar, index, width));
-                        target.fill_rect(&Rect::from_xywh(sep_x, vdiv_y, px, vdiv_h), &*divider);
+                        target.fill_rect(&Rect::from_xywh(sep_x, vdiv_y, px, vdiv_h), &*vdivider);
                     }
                 }
                 // Full-width horizontal divider separating the action bar from the menu list.
@@ -557,7 +570,7 @@ impl Renderer {
                     let rect = super::menu::action_button_rect(bar, index, width, rows);
                     let svg_slot = Rect::from_xywh(
                         rect.x + (rect.width - ICON_SIZE) * 0.5,
-                        rect.y + 8.0,
+                        rect.y + 9.0,
                         ICON_SIZE,
                         ICON_SIZE,
                     );
@@ -573,7 +586,7 @@ impl Renderer {
                 }
             }
         }
-        let icon_left = if action_bar.is_some() { 14.0 } else { 13.0 };
+        let icon_left = if action_bar.is_some() { 16.0 } else { 13.0 };
         for (index, row) in rows.iter().enumerate() {
             if row.id == 0 {
                 continue;
@@ -595,7 +608,7 @@ impl Renderer {
             {
                 let primary = if row.enabled { text } else { disabled };
                 let glyph_slot = Rect::from_xywh(
-                    if action_bar.is_some() { 13.0 } else { 12.0 },
+                    if action_bar.is_some() { 15.0 } else { 12.0 },
                     top,
                     18.0,
                     row_h,
@@ -633,9 +646,9 @@ impl Renderer {
                 }
                 let label_slot = Rect::from_xywh(
                     rect.x + 2.0,
-                    rect.y + 27.0,
+                    rect.y + 28.0,
                     (rect.width - 4.0).max(0.0),
-                    19.0,
+                    18.0,
                 );
                 target.clipped_cached_text(
                     button.label.as_ref(),
@@ -646,9 +659,11 @@ impl Renderer {
             }
         }
         let has_leading_icon = super::menu::has_leading_column(rows);
-        let icon_left = if is_win11 { 13.0 } else { 12.0 };
+        let icon_left = if is_win11 { 15.0 } else { 12.0 };
         let label_left = if has_leading_icon {
-            if is_win11 { 40.0 } else { 36.0 }
+            if is_win11 { 44.0 } else { 36.0 }
+        } else if is_win11 {
+            16.0
         } else {
             14.0
         };
@@ -718,10 +733,11 @@ impl Renderer {
                 primary,
             );
             if !row.children.is_empty() {
+                let chevron_x = if is_win11 { width - 26.0 } else { width - 24.0 };
                 target.clipped_icon(
                     "\u{e76c}",
                     &self.sort_icons,
-                    &Rect::from_xywh(width - 24.0, top, 14.0, row_h),
+                    &Rect::from_xywh(chevron_x, top, 14.0, row_h),
                     secondary,
                 );
             } else if row.trailing_is_icon() {
