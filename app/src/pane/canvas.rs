@@ -468,6 +468,69 @@ impl DrawPass<'_> {
         }
     }
 
+    pub(super) fn draw_bgra_bitmap(
+        &self,
+        pixels: &[u8],
+        width: u32,
+        height: u32,
+        dest: &c::Rect,
+        opacity: f32,
+    ) {
+        use windows::Win32::{
+            Graphics::{
+                Direct2D::{
+                    Common::{D2D_SIZE_U, D2D1_ALPHA_MODE_PREMULTIPLIED, D2D1_PIXEL_FORMAT},
+                    D2D1_BITMAP_PROPERTIES1, D2D1_INTERPOLATION_MODE_LINEAR,
+                },
+                Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM,
+            },
+        };
+        let Some(pitch) = width.checked_mul(4) else {
+            return;
+        };
+        if width == 0
+            || height == 0
+            || (pitch as usize).checked_mul(height as usize) != Some(pixels.len())
+        {
+            return;
+        }
+        let properties = D2D1_BITMAP_PROPERTIES1 {
+            pixelFormat: D2D1_PIXEL_FORMAT {
+                format: DXGI_FORMAT_B8G8R8A8_UNORM,
+                alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED,
+            },
+            dpiX: 96.0,
+            dpiY: 96.0,
+            ..Default::default()
+        };
+        let Ok(bitmap) = (unsafe {
+            self.native.CreateBitmap(
+                D2D_SIZE_U { width, height },
+                Some(pixels.as_ptr().cast()),
+                pitch,
+                &properties,
+            )
+        }) else {
+            return;
+        };
+        let dst = D2D_RECT_F {
+            left: dest.left,
+            top: dest.top,
+            right: dest.right,
+            bottom: dest.bottom,
+        };
+        unsafe {
+            self.native.DrawBitmap(
+                &bitmap,
+                Some(&dst),
+                opacity.clamp(0.0, 1.0),
+                D2D1_INTERPOLATION_MODE_LINEAR,
+                None,
+                None,
+            );
+        }
+    }
+
     pub(super) fn draw_elevation_border(
         &self,
         shape: &c::RoundedRect,

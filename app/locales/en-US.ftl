@@ -1505,3 +1505,6 @@ ui-quicklook-running = QuickLook is running
 ui-checking-program-status = Checking whether the app is running…
 panel-new-defaults-section = New panel defaults
 classification-rules-summary = { $enabled } of { $total } classification rules enabled
+ui-show-more-options = Show more options
+ui-share = Share
+ui-copy-as-path = Copy as path

@@ -1505,3 +1505,6 @@ ui-quicklook-running = QuickLook は実行中です
 ui-checking-program-status = アプリの実行状態を確認しています…
 panel-new-defaults-section = 新しいパネルの既定設定
 classification-rules-summary = { $total } 件中 { $enabled } 件の分類ルールが有効
+ui-show-more-options = その他のオプションを表示
+ui-share = 共有
+ui-copy-as-path = パスのコピー

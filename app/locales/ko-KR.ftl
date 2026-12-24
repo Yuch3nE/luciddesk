@@ -1505,3 +1505,6 @@ ui-quicklook-running = QuickLook이 실행 중입니다
 ui-checking-program-status = 프로그램이 실행 중인지 확인하는 중…
 panel-new-defaults-section = 새 패널 기본 설정
 classification-rules-summary = 분류 규칙 { $total }개 중 { $enabled }개 사용 중
+ui-show-more-options = 더 많은 옵션 표시
+ui-share = 공유
+ui-copy-as-path = 경로로 복사

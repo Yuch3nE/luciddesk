@@ -69,12 +69,47 @@ fn dismiss_popup(window: HiddenWindow) {
     DISMISSING_POPUPS.with(|popups| popups.borrow_mut().insert(timer, (window, motion)));
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BitmapIcon {
+    pub width: u32,
+    pub height: u32,
+    /// Premultiplied BGRA32 pixels (`width * height * 4` bytes).
+    pub bgra: std::sync::Arc<[u8]>,
+}
+
+#[derive(Clone)]
+pub struct ActionButton {
+    pub id: i32,
+    pub enabled: bool,
+    pub icon: &'static str,
+    pub label: std::borrow::Cow<'static, str>,
+    pub shortcut: &'static str,
+}
+
+impl ActionButton {
+    pub fn tooltip_text(&self) -> String {
+        if self.shortcut.is_empty() {
+            self.label.to_string()
+        } else {
+            format!("{} ({})", self.label, self.shortcut)
+        }
+    }
+}
+
+#[derive(Clone, Default)]
+pub struct ActionBar {
+    pub buttons: Vec<ActionButton>,
+    pub bottom: bool,
+}
+
 #[derive(Clone)]
 pub struct Entry {
     pub id: i32,
     pub enabled: bool,
     pub label: std::borrow::Cow<'static, str>,
     pub icon: &'static str,
+    pub bitmap: Option<BitmapIcon>,
+    pub bold: bool,
     pub trailing: std::borrow::Cow<'static, str>,
     pub children: Vec<Entry>,
     checkable: bool,
@@ -95,10 +130,16 @@ impl Entry {
 }
 
 pub(super) fn has_leading_column(rows: &[Entry]) -> bool {
-    rows.iter().any(|row| row.id != 0 && (row.checkable || !row.icon.is_empty()))
+    rows.iter()
+        .any(|row| row.id != 0 && (row.checkable || !row.icon.is_empty() || row.bitmap.is_some()))
 }
 
 pub const ROW_HEIGHT: f32 = super::control_style::HEIGHT;
+pub const ACTION_BAR_HEIGHT: f32 = 44.0;
+pub const ACTION_BAR_DIVIDER: f32 = 7.0;
+pub const ACTION_BUTTON_WIDTH: f32 = 40.0;
+pub const ACTION_BUTTON_HEIGHT: f32 = 34.0;
+const ACTION_BUTTON_GAP: f32 = 4.0;
 pub(super) const CLOSE_ICON: &str = "\u{e8bb}";
 pub(super) const CORNER_RADIUS: f32 = luciddesk_window::control_style::WINDOW_RADIUS;
 const SUBMENU_GAP: f32 = 4.0;
@@ -125,12 +166,250 @@ pub fn row_top(rows: &[Entry], index: usize) -> f32 {
         .sum::<f32>()
 }
 
-fn pointer_row(rows: &[Entry], width: f32, x: f32, y: f32) -> Option<usize> {
+pub(super) fn row_top_with_bar(rows: &[Entry], index: usize, bar: Option<&ActionBar>) -> f32 {
+    let base = row_top(rows, index);
+    if bar.is_some_and(|b| !b.buttons.is_empty() && !b.bottom) {
+        ACTION_BAR_HEIGHT + ACTION_BAR_DIVIDER + base
+    } else {
+        base
+    }
+}
+
+pub(super) fn flyout_height(rows: &[Entry], bar: Option<&ActionBar>) -> f32 {
+    let base = row_top(rows, rows.len()) + 4.0;
+    if bar.is_some_and(|b| !b.buttons.is_empty()) {
+        base + ACTION_BAR_HEIGHT + ACTION_BAR_DIVIDER
+    } else {
+        base
+    }
+}
+
+pub(super) fn action_bar_min_width(bar: &ActionBar) -> f32 {
+    if bar.buttons.is_empty() {
+        return 0.0;
+    }
+    let count = bar.buttons.len() as f32;
+    16.0 + count * ACTION_BUTTON_WIDTH + (count - 1.0).max(0.0) * ACTION_BUTTON_GAP
+}
+
+pub(super) fn action_bar_top(rows: &[Entry], bar: &ActionBar) -> f32 {
+    if bar.bottom {
+        row_top(rows, rows.len()) + 4.0 + ACTION_BAR_DIVIDER
+    } else {
+        4.0
+    }
+}
+
+pub(super) fn action_bar_divider_y(rows: &[Entry], bar: &ActionBar) -> f32 {
+    if bar.bottom {
+        row_top(rows, rows.len()) + 4.0 + ACTION_BAR_DIVIDER * 0.5
+    } else {
+        4.0 + ACTION_BAR_HEIGHT + ACTION_BAR_DIVIDER * 0.5
+    }
+}
+
+pub(super) fn action_button_rect(
+    bar: &ActionBar,
+    index: usize,
+    menu_width: f32,
+    rows: &[Entry],
+) -> luciddesk_core::RectDip {
+    let count = bar.buttons.len().max(1);
+    let inner_left = 8.0;
+    let inner_width = (menu_width - 16.0).max(ACTION_BUTTON_WIDTH);
+    let gaps = ACTION_BUTTON_GAP * count.saturating_sub(1) as f32;
+    let step = ((inner_width - gaps) / count as f32).clamp(32.0, 52.0);
+    let total = step * count as f32 + gaps;
+    let start_x = inner_left + ((inner_width - total) * 0.5).max(0.0);
+    let x = start_x + index as f32 * (step + ACTION_BUTTON_GAP);
+    let y = action_bar_top(rows, bar) + (ACTION_BAR_HEIGHT - ACTION_BUTTON_HEIGHT) * 0.5;
+    luciddesk_core::RectDip::from_bounds(x, y, step, ACTION_BUTTON_HEIGHT)
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum MenuTarget {
+    Action(usize),
+    Row(usize),
+}
+
+fn pointer_row_with_bar(
+    rows: &[Entry],
+    bar: Option<&ActionBar>,
+    width: f32,
+    x: f32,
+    y: f32,
+) -> Option<usize> {
     rows.iter().enumerate().find_map(|(index, row)| {
-        let top = row_top(rows, index);
+        let top = row_top_with_bar(rows, index, bar);
         (row.enabled && row.id != 0 && x >= 5.0 && x < width - 5.0
-            && y >= top && y < top + ROW_HEIGHT).then_some(index)
+            && y >= top && y < top + ROW_HEIGHT)
+            .then_some(index)
     })
+}
+
+fn pointer_action(
+    rows: &[Entry],
+    bar: Option<&ActionBar>,
+    width: f32,
+    x: f32,
+    y: f32,
+) -> Option<usize> {
+    let bar = bar.filter(|b| !b.buttons.is_empty())?;
+    bar.buttons.iter().enumerate().find_map(|(index, button)| {
+        if !button.enabled {
+            return None;
+        }
+        let rect = action_button_rect(bar, index, width, rows);
+        (x >= rect.x && x < rect.x + rect.width && y >= rect.y && y < rect.y + rect.height)
+            .then_some(index)
+    })
+}
+
+fn pointer_hit(
+    rows: &[Entry],
+    bar: Option<&ActionBar>,
+    width: f32,
+    x: f32,
+    y: f32,
+) -> Option<MenuTarget> {
+    if let Some(action) = pointer_action(rows, bar, width, x, y) {
+        return Some(MenuTarget::Action(action));
+    }
+    pointer_row_with_bar(rows, bar, width, x, y).map(MenuTarget::Row)
+}
+
+fn first_enabled_action(bar: &ActionBar) -> Option<usize> {
+    bar.buttons.iter().position(|b| b.enabled)
+}
+
+fn last_enabled_action(bar: &ActionBar) -> Option<usize> {
+    bar.buttons.iter().rposition(|b| b.enabled)
+}
+
+fn step_enabled_action(bar: &ActionBar, current: usize, forward: bool) -> Option<usize> {
+    let len = bar.buttons.len();
+    if len == 0 {
+        return None;
+    }
+    if forward {
+        let start = (current + 1).min(len);
+        (start..len)
+            .chain(0..start)
+            .find(|&i| bar.buttons[i].enabled)
+    } else {
+        let end = current.min(len);
+        (0..end)
+            .rev()
+            .chain((end..len).rev())
+            .find(|&i| bar.buttons[i].enabled)
+    }
+}
+
+fn keyboard_focus(
+    rows: &[Entry],
+    bar: Option<&ActionBar>,
+    current: Option<MenuTarget>,
+    key: u16,
+) -> Option<MenuTarget> {
+    let active_bar = bar.filter(|b| first_enabled_action(b).is_some());
+    let Some(bar) = active_bar else {
+        let row = match current {
+            Some(MenuTarget::Row(i)) => Some(i),
+            _ => None,
+        };
+        return keyboard_selection(rows, row, key).map(MenuTarget::Row);
+    };
+    let first_row = keyboard_selection(rows, None, VK_HOME);
+    let last_row = keyboard_selection(rows, None, VK_END);
+    match key {
+        VK_LEFT => match current {
+            Some(MenuTarget::Action(i)) => step_enabled_action(bar, i, false).map(MenuTarget::Action),
+            None => last_enabled_action(bar).map(MenuTarget::Action),
+            other => other,
+        },
+        VK_RIGHT => match current {
+            Some(MenuTarget::Action(i)) => step_enabled_action(bar, i, true).map(MenuTarget::Action),
+            None => first_enabled_action(bar).map(MenuTarget::Action),
+            other => other,
+        },
+        VK_HOME => {
+            if !bar.bottom {
+                first_enabled_action(bar)
+                    .map(MenuTarget::Action)
+                    .or_else(|| first_row.map(MenuTarget::Row))
+            } else {
+                first_row
+                    .map(MenuTarget::Row)
+                    .or_else(|| first_enabled_action(bar).map(MenuTarget::Action))
+            }
+        }
+        VK_END => {
+            if bar.bottom {
+                last_enabled_action(bar)
+                    .map(MenuTarget::Action)
+                    .or_else(|| last_row.map(MenuTarget::Row))
+            } else {
+                last_row
+                    .map(MenuTarget::Row)
+                    .or_else(|| last_enabled_action(bar).map(MenuTarget::Action))
+            }
+        }
+        VK_DOWN => match current {
+            None => {
+                if !bar.bottom {
+                    first_enabled_action(bar)
+                        .map(MenuTarget::Action)
+                        .or_else(|| first_row.map(MenuTarget::Row))
+                } else {
+                    first_row
+                        .map(MenuTarget::Row)
+                        .or_else(|| first_enabled_action(bar).map(MenuTarget::Action))
+                }
+            }
+            Some(MenuTarget::Action(_)) => first_row
+                .map(MenuTarget::Row)
+                .or_else(|| first_enabled_action(bar).map(MenuTarget::Action)),
+            Some(MenuTarget::Row(r)) => {
+                if Some(r) == last_row {
+                    first_enabled_action(bar)
+                        .map(MenuTarget::Action)
+                        .or_else(|| first_row.map(MenuTarget::Row))
+                } else {
+                    keyboard_selection(rows, Some(r), VK_DOWN).map(MenuTarget::Row)
+                }
+            }
+        },
+        VK_UP => match current {
+            None => {
+                if bar.bottom {
+                    last_enabled_action(bar)
+                        .map(MenuTarget::Action)
+                        .or_else(|| last_row.map(MenuTarget::Row))
+                } else {
+                    last_row
+                        .map(MenuTarget::Row)
+                        .or_else(|| last_enabled_action(bar).map(MenuTarget::Action))
+                }
+            }
+            Some(MenuTarget::Action(_)) => last_row
+                .map(MenuTarget::Row)
+                .or_else(|| last_enabled_action(bar).map(MenuTarget::Action)),
+            Some(MenuTarget::Row(r)) => {
+                if Some(r) == first_row {
+                    first_enabled_action(bar)
+                        .map(MenuTarget::Action)
+                        .or_else(|| last_row.map(MenuTarget::Row))
+                } else {
+                    keyboard_selection(rows, Some(r), VK_UP).map(MenuTarget::Row)
+                }
+            }
+        },
+        _ => current,
+    }
+}
+
+fn shift_f10_matches(key: u16, shift_down: bool, shift_f10_command: Option<i32>) -> Option<i32> {
+    (key == VK_F10 && shift_down).then_some(shift_f10_command).flatten()
 }
 
 #[derive(Clone, Copy)]
@@ -167,6 +446,8 @@ pub(crate) fn entry(
         enabled: true,
         label: label.into(),
         icon,
+        bitmap: None,
+        bold: false,
         trailing: trailing.into(),
         children: Vec::new(),
         checkable: false,
@@ -661,6 +942,26 @@ pub(super) fn show_entries(
     show_level(owner, Placement::Menu(anchor), theme, backdrop, rows)
 }
 
+pub(super) fn show_win11_menu(
+    owner: HWND,
+    anchor: Anchor,
+    theme: luciddesk_core::PanelTheme,
+    backdrop: FlyoutMaterial,
+    action_bar: Option<ActionBar>,
+    rows: Vec<Entry>,
+    shift_f10_command: Option<i32>,
+) -> i32 {
+    show_level_with_options(
+        owner,
+        Placement::Menu(anchor),
+        theme,
+        backdrop,
+        rows,
+        action_bar,
+        shift_f10_command,
+    )
+}
+
 pub(crate) fn show_tray_entries(
     owner: HWND,
     anchor: POINT,
@@ -712,6 +1013,15 @@ fn show_level(
     owner: HWND, placement: Placement<'_>,
     theme: luciddesk_core::PanelTheme, backdrop: FlyoutMaterial, rows: Vec<Entry>,
 ) -> i32 {
+    show_level_with_options(owner, placement, theme, backdrop, rows, None, None)
+}
+
+fn show_level_with_options(
+    owner: HWND, placement: Placement<'_>,
+    theme: luciddesk_core::PanelTheme, backdrop: FlyoutMaterial, rows: Vec<Entry>,
+    mut action_bar: Option<ActionBar>,
+    shift_f10_command: Option<i32>,
+) -> i32 {
     let Some(screen) = placement.screen().or_else(|| PlacementScreen::for_window(owner as isize)) else {
         return 0;
     };
@@ -719,6 +1029,11 @@ fn show_level(
     let scale = screen.scale();
     let picker_options = match placement { Placement::Picker(options) => Some(options), _ => None };
     let submenu = match placement { Placement::Submenu(child) => Some(child), _ => None };
+    if picker_options.is_some() || submenu.is_some() {
+        action_bar = None;
+    } else if action_bar.as_ref().is_some_and(|bar| bar.buttons.is_empty()) {
+        action_bar = None;
+    }
     let root_button = match placement {
         Placement::Menu(Anchor::Button(bounds)) => Some((owner, bounds)),
         Placement::Submenu(child) => child.root_button,
@@ -743,12 +1058,24 @@ fn show_level(
         let r = picker.bounds;
         (r.left, r.top, r.right - r.left, r.bottom - r.top)
     } else {
-        let width = (renderer.as_ref().unwrap().menu_width(&rows) * scale).round() as i32;
-        let height = ((row_top(&rows, rows.len()) + 4.0) * scale).round() as i32;
+        let width = (renderer.as_ref().unwrap().menu_width_with_bar(&rows, action_bar.as_ref()) * scale).round() as i32;
+        let height = (flyout_height(&rows, action_bar.as_ref()) * scale).round() as i32;
         let (left, top) = match placement {
             Placement::Picker(_) => unreachable!("picker provides its own bounds"),
             Placement::Tray(point) => tray_menu_origin(point, (width, height), work, scale),
-            Placement::Menu(anchor) => standard_menu_origin(anchor, (width, height), work, scale),
+            Placement::Menu(anchor) => {
+                let (l, t) = standard_menu_origin(anchor, (width, height), work, scale);
+                // When the flyout opens upward above the cursor near the bottom of the screen,
+                // move the Win11 quick-action bar to the bottom edge closest to the cursor.
+                if let Some(bar) = action_bar.as_mut() {
+                    let anchor_y = match anchor {
+                        Anchor::Point(p) => p.y,
+                        Anchor::Button(r) => r.top,
+                    };
+                    bar.bottom = t + height <= anchor_y;
+                }
+                (l, t)
+            }
             Placement::Submenu(child) => {
                 let limits = menu_limits((width, height), work, scale);
                 (submenu_left(child.parent_row, width, work, scale),
@@ -766,6 +1093,7 @@ fn show_level(
     let pending = Rc::new(Cell::new(None));
     let pending_handler = Rc::clone(&pending);
     let child_rows = if picker.is_none() { rows.clone() } else { Vec::new() };
+    let submenu_bar = action_bar.clone();
     let mut surface: Option<Surface> = None;
     let mut flyout_shape = super::window::WindowShape::default();
     let first_frame = Rc::new(RefCell::new(None::<FirstFrame>));
@@ -775,11 +1103,13 @@ fn show_level(
         .as_ref()
         .and_then(|popup| popup.model.focus)
         .or_else(|| initial_menu_selection(&rows, submenu.is_some_and(|child| child.initial_focus)));
+    let mut selected_action: Option<usize> = None;
     let mut pointer_selected = false;
     let mut tracking_pointer = false;
     let mut submenu_hover: Option<SubmenuHover> = None;
     let mut next_submenu_timer = FIRST_FRAME_TIMER + 1;
-    let mut down: Option<usize> = None;
+    let mut down: Option<MenuTarget> = None;
+    let mut action_tip: Option<super::tooltip::Tooltip> = None;
     let current_item = picker.as_ref().and_then(|popup| popup.model.current);
     let mut pointer = POINT::default();
     unsafe { GetCursorPos(&raw mut pointer); }
@@ -802,6 +1132,9 @@ fn show_level(
         })
         .collect();
     let mut highlights = vec![0.0; rows.len()];
+    let action_count = action_bar.as_ref().map_or(0, |b| b.buttons.len());
+    let mut action_motion: Vec<_> = (0..action_count).map(|_| PointerMotion::default()).collect();
+    let mut action_highlights = vec![0.0; action_count];
     let mut hover_timer_running = false;
     let window = HiddenWindow::create(crate::i18n::text("ui-group-menu"), (width, height),
         WS_POPUP, WS_EX_TOOLWINDOW | WS_EX_NOREDIRECTIONBITMAP | WS_EX_TOPMOST | WS_EX_NOACTIVATE,
@@ -827,6 +1160,9 @@ fn show_level(
             if message == POPUP_OPACITY {
                 if wparam == 0 && !dismissing {
                     cancel_submenu_hover(hwnd, &mut submenu_hover);
+                    if let Some(tip) = &mut action_tip {
+                        tip.hide();
+                    }
                     dismissing = true;
                     if let Some(popup) = &mut picker {
                         popup.hide_tip();
@@ -859,11 +1195,37 @@ fn show_level(
             }) {
                 return Some(result);
             }
-            let mut activate = None;
+            let mut activate: Option<MenuTarget> = None;
+            let update_action_tooltip = |tip: &mut Option<super::tooltip::Tooltip>, active: Option<usize>| {
+                if let (Some(bar), Some(idx)) = (action_bar.as_ref(), active)
+                    && let Some(button) = bar.buttons.get(idx)
+                {
+                    if tip.is_none() {
+                        *tip = super::tooltip::Tooltip::new(hwnd);
+                    }
+                    if let Some(t) = tip.as_mut() {
+                        let r = action_button_rect(bar, idx, width as f32 / scale, &rows);
+                        t.show(
+                            &button.tooltip_text(),
+                            RECT {
+                                left: (r.x * scale).round() as i32,
+                                top: (r.y * scale).round() as i32,
+                                right: ((r.x + r.width) * scale).round() as i32,
+                                bottom: ((r.y + r.height) * scale).round() as i32,
+                            },
+                        );
+                    }
+                } else if let Some(t) = tip.as_mut() {
+                    t.hide();
+                }
+            };
             match message {
                 WM_ERASEBKGND | WM_NCCALCSIZE => return Some(0),
                 WM_MOUSEACTIVATE if parent_row.is_some() => return Some(MA_NOACTIVATE as isize),
                 WM_DESTROY | WM_CLOSE => {
+                    if let Some(tip) = &mut action_tip {
+                        tip.hide();
+                    }
                     done_handler.set(true);
                     return Some(0);
                 }
@@ -922,6 +1284,16 @@ fn show_level(
                             hovering |= moving;
                             highlights[i] = value;
                         }
+                        for i in 0..action_motion.len() {
+                            let (value, moving) = action_motion[i].frame(
+                                selected_action == Some(i),
+                                false,
+                                now,
+                                animate,
+                            );
+                            hovering |= moving;
+                            action_highlights[i] = value;
+                        }
                         if !dismissing && hovering != hover_timer_running {
                             unsafe {
                                 hover_timer_running =
@@ -934,13 +1306,15 @@ fn show_level(
                         let clipped = value.has_composition_clip();
                         if let Some(picker) = &mut picker {
                             picker.paint(&target, scale, &highlights, value.native, dark, clipped, reveal)?;
-                        } else { renderer.as_ref().unwrap().paint_flyout(
+                        } else { renderer.as_ref().unwrap().paint_flyout_with_bar(
                             &target,
                             width as u32,
                             height as u32,
                             scale,
                             &rows,
                             &highlights,
+                            action_bar.as_ref(),
+                            &action_highlights,
                             value.native,
                             backdrop.dark_palette(dark, value.native),
                             clipped,
@@ -1019,19 +1393,25 @@ fn show_level(
                         }
                     }
                     let hit = if let Some(popup) = &picker {
-                        popup.model.hit(x, y, width as f32 / scale)
+                        popup.model.hit(x, y, width as f32 / scale).map(MenuTarget::Row)
                     } else {
-                        pointer_row(&rows, width as f32 / scale, x, y)
+                        pointer_hit(&rows, action_bar.as_ref(), width as f32 / scale, x, y)
                     };
+                    let hit_row = match hit { Some(MenuTarget::Row(r)) => Some(r), _ => None };
+                    let hit_action = match hit { Some(MenuTarget::Action(a)) => Some(a), _ => None };
                     if message == WM_MOUSEMOVE && let Some(popup) = &mut picker {
-                        popup.hover_tip(hwnd, &rows, hit, scale);
+                        popup.hover_tip(hwnd, &rows, hit_row, scale);
                     }
-                    if selected != hit || !pointer_selected && message == WM_MOUSEMOVE {
-                        selected = hit;
+                    if selected != hit_row || selected_action != hit_action || !pointer_selected && message == WM_MOUSEMOVE {
+                        selected = hit_row;
+                        selected_action = hit_action;
                         cancel_submenu_hover(hwnd, &mut submenu_hover);
+                        if message == WM_MOUSEMOVE {
+                            update_action_tooltip(&mut action_tip, selected_action);
+                        }
                         unsafe {
                             if message == WM_MOUSEMOVE
-                                && let Some(row) = hit.filter(|&i| !rows[i].children.is_empty())
+                                && let Some(row) = hit_row.filter(|&i| !rows[i].children.is_empty())
                             {
                                 // A previous row's timer message may already be in the queue.
                                 let timer = next_submenu_timer;
@@ -1070,6 +1450,9 @@ fn show_level(
                     tracking_pointer = false;
                     cancel_submenu_hover(hwnd, &mut submenu_hover);
                     down = None;
+                    if let Some(tip) = &mut action_tip {
+                        tip.hide();
+                    }
                     if let Some(popup) = &mut picker {
                         popup.hide_tip();
                         popup.model.scroll.hovered = false;
@@ -1078,7 +1461,8 @@ fn show_level(
                         common::invalidate(hwnd);
                     } else if pointer_selected && !child_active_handler.get() {
                         pointer_selected = false;
-                        if selected.take().is_some() {
+                        let changed = selected.take().is_some() | selected_action.take().is_some();
+                        if changed {
                             common::invalidate(hwnd);
                         }
                     }
@@ -1104,7 +1488,7 @@ fn show_level(
                             done_handler.set(true);
                             unsafe { PostMessageW(owner, WM_KEYDOWN, wparam, lparam); }
                         }
-                        VK_RETURN | VK_SPACE => activate = selected.or(popup.model.focus),
+                        VK_RETURN | VK_SPACE => activate = selected.or(popup.model.focus).map(MenuTarget::Row),
                         VK_UP => popup.model.step(-1),
                         VK_DOWN => popup.model.step(1),
                         VK_HOME => popup.model.edge(false),
@@ -1117,17 +1501,43 @@ fn show_level(
                     selected = popup.model.focus;
                     common::invalidate(hwnd);
                 }
-                WM_KEYDOWN => {
+                WM_KEYDOWN | WM_SYSKEYDOWN => {
                     let key = wparam as u16;
+                    let shift_down = unsafe { GetKeyState(i32::from(VK_SHIFT)) } < 0;
+                    if let Some(more_id) = shift_f10_matches(key, shift_down, shift_f10_command) {
+                        cancel_submenu_hover(hwnd, &mut submenu_hover);
+                        command_handler.set(more_id);
+                        done_handler.set(true);
+                        return Some(0);
+                    }
+                    if message == WM_SYSKEYDOWN {
+                        return None;
+                    }
                     cancel_submenu_hover(hwnd, &mut submenu_hover);
+                    let current_focus = selected_action
+                        .map(MenuTarget::Action)
+                        .or_else(|| selected.map(MenuTarget::Row));
                     if closes_menu(key, parent_row.is_some()) {
                         done_handler.set(true);
+                    } else if matches!(key, VK_LEFT | VK_RIGHT) && selected_action.is_some() {
+                        pointer_selected = false;
+                        if let Some(MenuTarget::Action(idx)) =
+                            keyboard_focus(&rows, action_bar.as_ref(), current_focus, key)
+                        {
+                            selected_action = Some(idx);
+                            selected = None;
+                            update_action_tooltip(&mut action_tip, selected_action);
+                            common::invalidate(hwnd);
+                        }
                     } else if matches!(key, VK_RETURN | VK_SPACE | VK_RIGHT) {
                         pointer_selected = false;
-                        activate = selected;
+                        activate = current_focus;
                     } else if matches!(key, VK_UP | VK_DOWN | VK_HOME | VK_END) {
                         pointer_selected = false;
-                        selected = keyboard_selection(&rows, selected, key);
+                        let next = keyboard_focus(&rows, action_bar.as_ref(), current_focus, key);
+                        selected = match next { Some(MenuTarget::Row(r)) => Some(r), _ => None };
+                        selected_action = match next { Some(MenuTarget::Action(a)) => Some(a), _ => None };
+                        update_action_tooltip(&mut action_tip, selected_action);
                         common::invalidate(hwnd);
                     }
                 }
@@ -1167,26 +1577,42 @@ fn show_level(
                         if GetCursorPos(&raw mut cursor) != 0 && WindowFromPoint(cursor) == hwnd
                             && ScreenToClient(hwnd, &raw mut cursor) != 0
                         {
-                            let hit = pointer_row(&rows, width as f32 / scale,
-                                cursor.x as f32 / scale, cursor.y as f32 / scale);
-                            activate = hover.target(&rows, selected, hit);
+                            let hit = pointer_row_with_bar(
+                                &rows,
+                                action_bar.as_ref(),
+                                width as f32 / scale,
+                                cursor.x as f32 / scale,
+                                cursor.y as f32 / scale,
+                            );
+                            activate = hover.target(&rows, selected, hit).map(MenuTarget::Row);
                         }
                     }
                 }
                 _ => return None,
             }
-            if let Some(index) = activate.filter(|&index| rows[index].enabled) {
-                if rows[index].children.is_empty() {
-                    if message != WM_KEYDOWN || wparam as u16 != VK_RIGHT {
-                        if let Some(popup) = &mut picker {
-                            popup.model.current = Some(index);
-                        }
-                        command_handler.set(rows[index].id);
+            match activate {
+                Some(MenuTarget::Action(idx)) => {
+                    if let Some(button) = action_bar.as_ref().and_then(|bar| bar.buttons.get(idx))
+                        && button.enabled
+                    {
+                        command_handler.set(button.id);
                         done_handler.set(true);
                     }
-                } else if !child_active_handler.get() {
-                    pending_handler.set(Some((index, message == WM_KEYDOWN)));
                 }
+                Some(MenuTarget::Row(index)) if rows[index].enabled => {
+                    if rows[index].children.is_empty() {
+                        if message != WM_KEYDOWN || wparam as u16 != VK_RIGHT {
+                            if let Some(popup) = &mut picker {
+                                popup.model.current = Some(index);
+                            }
+                            command_handler.set(rows[index].id);
+                            done_handler.set(true);
+                        }
+                    } else if !child_active_handler.get() {
+                        pending_handler.set(Some((index, message == WM_KEYDOWN)));
+                    }
+                }
+                _ => {}
             }
 
             Some(0)
@@ -1281,21 +1707,32 @@ fn show_level(
                     if point.x >= anchor.left && point.x < anchor.right && point.y >= anchor.top && point.y < anchor.bottom { break; }
                 }
             }
-            if submenu.is_some() && message.hwnd == keyboard_window && message.message == WM_KEYDOWN {
+            if submenu.is_some()
+                && message.hwnd == keyboard_window
+                && matches!(message.message, WM_KEYDOWN | WM_SYSKEYDOWN)
+            {
                 message.hwnd = hwnd;
             }
             TranslateMessage(&raw const message);
             DispatchMessageW(&raw const message);
             if !done.get() && !root_done.get() && let Some((index, initial_focus)) = pending.take() {
                 child_active.set(true);
+                let row_y = row_top_with_bar(&child_rows, index, submenu_bar.as_ref());
                 let row = RECT { left, right: left + width,
-                    top: top + (row_top(&child_rows, index) * scale).round() as i32,
-                    bottom: top + ((row_top(&child_rows, index) + ROW_HEIGHT) * scale).round() as i32 };
+                    top: top + (row_y * scale).round() as i32,
+                    bottom: top + ((row_y + ROW_HEIGHT) * scale).round() as i32 };
                 let child = Submenu {
                     parent_row: row, screen, keyboard_window, root_done, root_button, initial_focus,
                 };
-                let result = show_level(hwnd, Placement::Submenu(child), theme, backdrop,
-                    child_rows[index].children.clone());
+                let result = show_level_with_options(
+                    hwnd,
+                    Placement::Submenu(child),
+                    theme,
+                    backdrop,
+                    child_rows[index].children.clone(),
+                    None,
+                    shift_f10_command,
+                );
                 child_active.set(false);
                 if result != 0 { command.set(result); done.set(true); }
             }
@@ -2062,5 +2499,154 @@ fn view_contains_grid_alignment_and_auto_arrangement() {
         }
         let sort = rows.iter().find(|r| r.id == 51).unwrap();
         assert_eq!(sort.children.iter().map(|r| r.id).collect::<Vec<_>>(), [60, 61, 62, 63]);
+    }
+}
+
+#[test]
+fn action_bar_layout_and_hit_testing_work_at_top_and_bottom() {
+    let rows = [
+        entry(10, "Open", "\u{e8e5}", ""),
+        entry(0, "", "", ""),
+        entry(11, "Properties", "\u{e946}", "Alt+Enter"),
+    ];
+    let make_bar = |bottom| ActionBar {
+        bottom,
+        buttons: vec![
+            ActionButton { id: 1, enabled: true, icon: "\u{e8c6}", label: "Cut".into(), shortcut: "Ctrl+X" },
+            ActionButton { id: 2, enabled: false, icon: "\u{e8c8}", label: "Copy".into(), shortcut: "Ctrl+C" },
+            ActionButton { id: 3, enabled: true, icon: "\u{e74d}", label: "Delete".into(), shortcut: "Del" },
+        ],
+    };
+    let width = 260.0;
+    for bottom in [false, true] {
+        let bar = make_bar(bottom);
+        assert!(flyout_height(&rows, Some(&bar)) > flyout_height(&rows, None));
+        let b0 = action_button_rect(&bar, 0, width, &rows);
+        let b1 = action_button_rect(&bar, 1, width, &rows);
+        let b2 = action_button_rect(&bar, 2, width, &rows);
+        assert!(b0.x < b1.x && b1.x < b2.x);
+        assert_eq!(pointer_hit(&rows, Some(&bar), width, b0.x + 5.0, b0.y + 5.0), Some(MenuTarget::Action(0)));
+        // Disabled button must not hit-test.
+        assert_eq!(pointer_hit(&rows, Some(&bar), width, b1.x + 5.0, b1.y + 5.0), None);
+        assert_eq!(pointer_hit(&rows, Some(&bar), width, b2.x + 5.0, b2.y + 5.0), Some(MenuTarget::Action(2)));
+        let r0_y = row_top_with_bar(&rows, 0, Some(&bar));
+        let r2_y = row_top_with_bar(&rows, 2, Some(&bar));
+        if bottom {
+            assert!(r2_y < b0.y);
+        } else {
+            assert!(b0.y < r0_y);
+        }
+        assert_eq!(pointer_hit(&rows, Some(&bar), width, 40.0, r0_y + 10.0), Some(MenuTarget::Row(0)));
+        assert_eq!(pointer_hit(&rows, Some(&bar), width, 40.0, r2_y + 10.0), Some(MenuTarget::Row(2)));
+    }
+}
+
+#[test]
+fn keyboard_focus_navigates_seamlessly_between_action_bar_and_rows() {
+    let mut disabled = entry(12, "Disabled", "", "");
+    disabled.enabled = false;
+    let rows = [
+        entry(10, "Open", "", ""),
+        disabled,
+        entry(0, "", "", ""),
+        entry(13, "Show more options", "", "Shift+F10"),
+    ];
+    let bar = ActionBar {
+        bottom: false,
+        buttons: vec![
+            ActionButton { id: 1, enabled: true, icon: "\u{e8c6}", label: "Cut".into(), shortcut: "Ctrl+X" },
+            ActionButton { id: 2, enabled: false, icon: "\u{e8c8}", label: "Copy".into(), shortcut: "Ctrl+C" },
+            ActionButton { id: 3, enabled: true, icon: "\u{e74d}", label: "Delete".into(), shortcut: "Del" },
+        ],
+    };
+
+    // Starting at None: Down enters top ActionBar, Right skips disabled button 1 -> button 2, Left wraps back.
+    assert_eq!(keyboard_focus(&rows, Some(&bar), None, VK_DOWN), Some(MenuTarget::Action(0)));
+    assert_eq!(keyboard_focus(&rows, Some(&bar), Some(MenuTarget::Action(0)), VK_RIGHT), Some(MenuTarget::Action(2)));
+    assert_eq!(keyboard_focus(&rows, Some(&bar), Some(MenuTarget::Action(2)), VK_RIGHT), Some(MenuTarget::Action(0)));
+    assert_eq!(keyboard_focus(&rows, Some(&bar), Some(MenuTarget::Action(0)), VK_LEFT), Some(MenuTarget::Action(2)));
+
+    // Down from ActionBar enters first enabled row, Down again skips disabled + separator -> row 3, Down wraps to ActionBar.
+    assert_eq!(keyboard_focus(&rows, Some(&bar), Some(MenuTarget::Action(2)), VK_DOWN), Some(MenuTarget::Row(0)));
+    assert_eq!(keyboard_focus(&rows, Some(&bar), Some(MenuTarget::Row(0)), VK_DOWN), Some(MenuTarget::Row(3)));
+    assert_eq!(keyboard_focus(&rows, Some(&bar), Some(MenuTarget::Row(3)), VK_DOWN), Some(MenuTarget::Action(0)));
+
+    // Up from first enabled row returns to ActionBar; Up from ActionBar wraps to last enabled row.
+    assert_eq!(keyboard_focus(&rows, Some(&bar), Some(MenuTarget::Row(0)), VK_UP), Some(MenuTarget::Action(0)));
+    assert_eq!(keyboard_focus(&rows, Some(&bar), Some(MenuTarget::Action(0)), VK_UP), Some(MenuTarget::Row(3)));
+    assert_eq!(keyboard_focus(&rows, Some(&bar), None, VK_HOME), Some(MenuTarget::Action(0)));
+    assert_eq!(keyboard_focus(&rows, Some(&bar), None, VK_END), Some(MenuTarget::Row(3)));
+
+    // Bottom bar flips Home/End order cleanly.
+    let bottom_bar = ActionBar { bottom: true, ..bar };
+    assert_eq!(keyboard_focus(&rows, Some(&bottom_bar), None, VK_DOWN), Some(MenuTarget::Row(0)));
+    assert_eq!(keyboard_focus(&rows, Some(&bottom_bar), None, VK_HOME), Some(MenuTarget::Row(0)));
+    assert_eq!(keyboard_focus(&rows, Some(&bottom_bar), None, VK_END), Some(MenuTarget::Action(2)));
+}
+
+#[test]
+fn shift_f10_shortcut_triggers_show_more_options() {
+    assert_eq!(shift_f10_matches(VK_F10, true, Some(99)), Some(99));
+    assert_eq!(shift_f10_matches(VK_F10, false, Some(99)), None);
+    assert_eq!(shift_f10_matches(VK_F10, true, None), None);
+    assert_eq!(shift_f10_matches(VK_ESCAPE, true, Some(99)), None);
+}
+
+#[test]
+fn flyout_with_action_bar_and_bitmap_icons_renders_colored_icons_and_bar() {
+    let _sta = crate::pane::test_support::apartment();
+    let mut renderer = Renderer::new().unwrap();
+    // Solid bright green 16x16 premultiplied BGRA32 icon (B=0, G=255, R=0, A=255)
+    let mut green = Vec::with_capacity(16 * 16 * 4);
+    for _ in 0..(16 * 16) {
+        green.extend_from_slice(&[0, 255, 0, 255]);
+    }
+    let mut open_row = entry(10, "Open", "\u{e8e5}", "");
+    open_row.bold = true;
+    let mut ext_row = entry(11, "NanaZip", "", "");
+    ext_row.bitmap = Some(BitmapIcon {
+        width: 16,
+        height: 16,
+        bgra: std::sync::Arc::from(green),
+    });
+    let rows = [
+        open_row,
+        entry(0, "", "", ""),
+        ext_row,
+        entry(12, "Show more options", "\u{e712}", "Shift+F10"),
+    ];
+    let bar = ActionBar {
+        bottom: false,
+        buttons: vec![
+            ActionButton { id: 1, enabled: true, icon: "\u{e8c6}", label: "Cut".into(), shortcut: "Ctrl+X" },
+            ActionButton { id: 2, enabled: true, icon: "\u{e8c8}", label: "Copy".into(), shortcut: "Ctrl+C" },
+            ActionButton { id: 3, enabled: true, icon: "\u{e8ac}", label: "Rename".into(), shortcut: "F2" },
+            ActionButton { id: 4, enabled: false, icon: "\u{e72d}", label: "Share".into(), shortcut: "" },
+            ActionButton { id: 5, enabled: true, icon: "\u{e74d}", label: "Delete".into(), shortcut: "Del" },
+        ],
+    };
+
+    assert!(has_leading_column(&rows));
+    let width_dip = renderer.menu_width_with_bar(&rows, Some(&bar));
+    let height_dip = flyout_height(&rows, Some(&bar));
+    let width = width_dip.round() as u32;
+    let height = height_dip.round() as u32;
+
+    for dark in [true, false] {
+        let pixels = renderer
+            .flyout_with_bar(width, height, 1.0, &rows, Some(0), Some(&bar), Some(1), false, dark)
+            .unwrap();
+        assert_eq!(pixels.len(), (width * height * 4) as usize);
+
+        // Verify the bright green bitmap icon was rendered inside row 2's leading 16x16 icon slot.
+        let ext_top = row_top_with_bar(&rows, 2, Some(&bar)).round() as u32;
+        let icon_y = ext_top + ((ROW_HEIGHT - 16.0) * 0.5).round() as u32 + 8;
+        let icon_x = 13 + 8;
+        let offset = ((icon_y * width + icon_x) * 4) as usize;
+        let px = &pixels[offset..offset + 4];
+        assert!(
+            px[1] > 200 && px[0] < 40 && px[2] < 40 && px[3] > 200,
+            "expected crisp green bitmap icon at ({icon_x},{icon_y}), got BGRA={px:?} (dark={dark})"
+        );
     }
 }

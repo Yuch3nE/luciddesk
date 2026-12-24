@@ -6,6 +6,7 @@ mod drag_image;
 mod error;
 mod file_command;
 mod folder_menu;
+mod modern_menu;
 mod namespace;
 mod native_layout;
 mod native_menu;
@@ -23,6 +24,10 @@ pub use file_command::{
     invoke_file_commands, paste_into_folder, show_file_items_menu,
 };
 pub use folder_menu::{FolderMenuResult, show_folder_menu};
+pub use modern_menu::{
+    MenuBitmap, ModernContextMenu, ModernMenuAction, ModernMenuItem, ModernMenuOptions,
+    QuickAction, QuickActionKind,
+};
 pub use namespace::{
     ShellAttributes, ShellEntry, enumerate_desktop_source, enumerate_folder,
     enumerate_managed_desktop_source, local_app_data_path,

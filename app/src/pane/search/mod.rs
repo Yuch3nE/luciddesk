@@ -148,6 +148,54 @@ fn show_result_menu(hwnd: HWND, anchor: super::menu::Anchor, items: Vec<ShellIde
     let owner = super::window::MenuOwner::capture(hwnd);
     super::window::defer_action(move || super::shell_menu::dispatch(move || {
         if !owner.is_current() { return; }
+        if !items.is_empty() {
+            let point = match anchor {
+                super::menu::Anchor::Point(pt) => pt,
+                super::menu::Anchor::Button(rect) => POINT { x: rect.right, y: rect.bottom },
+            };
+            let classic = || {
+                if let Err(error) = luciddesk_shell::show_file_items_menu(
+                    windows::Win32::Foundation::HWND(hwnd),
+                    &items,
+                    windows::Win32::Foundation::POINT { x: point.x, y: point.y },
+                    crate::i18n::text("ui-open-file-location"),
+                ) {
+                    crate::error_report::with_cause(
+                        0,
+                        "shell.menu.classic",
+                        crate::i18n::text("error-operation-title"),
+                        &error.to_string(),
+                        &error,
+                    );
+                }
+            };
+            if !super::shell_menu::use_compact() {
+                classic();
+                return;
+            }
+            match super::shell_menu::show_modern_items_menu(
+                hwnd,
+                anchor,
+                &items,
+                theme,
+                backdrop,
+                false,
+            ) {
+                Ok(super::shell_menu::ModernOutcome::ShowMoreOptions) => {
+                    if owner.is_current() {
+                        classic();
+                    }
+                }
+                Ok(super::shell_menu::ModernOutcome::Finished { deleted: true, .. }) => {
+                    if owner.is_current() {
+                        unsafe { PostMessageW(hwnd, WM_COMMAND, REFRESH, 0); }
+                    }
+                }
+                Ok(super::shell_menu::ModernOutcome::Finished { deleted: false, .. }) => {}
+                Err(message) => crate::error_report::error_in(0, "shell.menu", &message),
+            }
+            return;
+        }
         let command = super::menu::show_entries(
             hwnd,
             anchor,

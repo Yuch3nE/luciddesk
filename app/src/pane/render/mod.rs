@@ -149,6 +149,7 @@ pub struct Renderer {
     labels: windows::canvas::TextFormat,
     title: windows::canvas::TextFormat,
     regular_label: windows::canvas::TextFormat,
+    menu_bold: windows::canvas::TextFormat,
     title_layout: Option<TitleLayout>,
     ink: ink::Ink,
     text_scene: Option<text_layer::Scene>,
@@ -212,15 +213,32 @@ impl Renderer {
         self.monitor = None;
     }
 
+    #[cfg_attr(not(test), allow(dead_code))]
     pub(super) fn menu_width(&self, rows: &[super::menu::Entry]) -> f32 {
+        self.menu_width_with_bar(rows, None)
+    }
+
+    pub(super) fn menu_width_with_bar(
+        &self,
+        rows: &[super::menu::Entry],
+        action_bar: Option<&super::menu::ActionBar>,
+    ) -> f32 {
         let has_leading_icon = super::menu::has_leading_column(rows);
         let horizontal_padding = if has_leading_icon { 52.0 } else { 32.0 };
+        let bar_min = action_bar
+            .map(super::menu::action_bar_min_width)
+            .unwrap_or(0.0);
         rows.iter()
             .filter(|row| row.id != 0)
-            .fold(216.0_f32, |width, row| {
+            .fold(216.0_f32.max(bar_min), |width, row| {
                 let trailing = row.trailing_width();
+                let format = if row.bold {
+                    &self.menu_bold
+                } else {
+                    &self.regular_label
+                };
                 let measured =
-                    windows::canvas::TextLayout::new(&row.label, &self.regular_label, 4096.0, 64.0)
+                    windows::canvas::TextLayout::new(&row.label, format, 4096.0, 64.0)
                         .map(|layout| layout.metrics().width_including_trailing_whitespace)
                         .unwrap_or(166.0);
                 width.max((measured + horizontal_padding + trailing).ceil())
@@ -239,18 +257,44 @@ impl Renderer {
         native: bool,
         dark: bool,
     ) -> Result<Vec<u8>> {
+        self.flyout_with_bar(width, height, scale, rows, selected, None, None, native, dark)
+    }
+
+    #[cfg(test)]
+    #[allow(clippy::too_many_arguments)]
+    pub fn flyout_with_bar(
+        &mut self,
+        width: u32,
+        height: u32,
+        scale: f32,
+        rows: &[super::menu::Entry],
+        selected: Option<usize>,
+        action_bar: Option<&super::menu::ActionBar>,
+        selected_action: Option<usize>,
+        native: bool,
+        dark: bool,
+    ) -> Result<Vec<u8>> {
         self.prepare(width, height, scale)?;
         let (_, _, bitmap, target) = self.target.as_ref().unwrap();
         let highlights: Vec<_> = (0..rows.len())
             .map(|i| if selected == Some(i) { 1.0 } else { 0.0 })
             .collect();
-        self.paint_flyout(
+        let action_highlights: Vec<_> = action_bar
+            .map(|bar| {
+                (0..bar.buttons.len())
+                    .map(|i| if selected_action == Some(i) { 1.0 } else { 0.0 })
+                    .collect()
+            })
+            .unwrap_or_default();
+        self.paint_flyout_with_bar(
             target,
             width,
             height,
             scale,
             rows,
             &highlights,
+            action_bar,
+            &action_highlights,
             native,
             dark,
             false,
@@ -259,6 +303,7 @@ impl Renderer {
         bitmap.as_ref().unwrap().pixels()
     }
 
+    #[cfg_attr(not(test), allow(dead_code))]
     #[allow(clippy::too_many_arguments)]
     pub fn paint_flyout(
         &self,
@@ -273,6 +318,39 @@ impl Renderer {
         composition_clip: bool,
         shadow: &mut FlyoutShadow,
     ) -> Result<()> {
+        self.paint_flyout_with_bar(
+            target,
+            width,
+            height,
+            scale,
+            rows,
+            highlights,
+            None,
+            &[],
+            native,
+            dark,
+            composition_clip,
+            shadow,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn paint_flyout_with_bar(
+        &self,
+        target: &ID2D1DeviceContext,
+        width: u32,
+        height: u32,
+        scale: f32,
+        rows: &[super::menu::Entry],
+        highlights: &[f32],
+        action_bar: Option<&super::menu::ActionBar>,
+        action_highlights: &[f32],
+        native: bool,
+        dark: bool,
+        composition_clip: bool,
+        shadow: &mut FlyoutShadow,
+    ) -> Result<()> {
+        let active_bar = action_bar.filter(|bar| !bar.buttons.is_empty());
         canvas::draw_cached(target, scale, &self.frame_cache, |target| {
             use luciddesk_window::control_style::{Palette, panel_border_gradient};
             let rgba = |[r, g, b, a]: [f32; 4]| ColorF::new(r, g, b, a);
@@ -309,8 +387,32 @@ impl Renderer {
             } else {
                 target.draw_elevation_border(&outer, border_grad, true, px);
             }
+            if let Some(bar) = active_bar {
+                for (index, button) in bar.buttons.iter().enumerate() {
+                    let progress = action_highlights.get(index).copied().unwrap_or(0.0);
+                    if button.enabled && progress > 0.0 {
+                        let rect = super::menu::action_button_rect(bar, index, width, rows);
+                        let hover = canvas_result(
+                            target.cached_solid_brush(rgba(palette.flyout_hover(progress))),
+                        )?;
+                        target.fill_rounded_rect(
+                            &RoundedRect {
+                                rect: Rect::from_xywh(rect.x, rect.y, rect.width, rect.height),
+                                radius_x: 5.0,
+                                radius_y: 5.0,
+                            },
+                            &*hover,
+                        );
+                    }
+                }
+                let div_y = snap(super::menu::action_bar_divider_y(rows, bar));
+                target.fill_rect(
+                    &Rect::from_xywh(8.0, div_y, (width - 16.0).max(0.0), px),
+                    &*divider,
+                );
+            }
             for (index, row) in rows.iter().enumerate() {
-                let top = super::menu::row_top(rows, index);
+                let top = super::menu::row_top_with_bar(rows, index, active_bar);
                 if row.id == 0 {
                     target.fill_rect(
                         &Rect::from_xywh(8.0, snap(top + 3.5), (width - 16.0).max(0.0), px),
@@ -339,35 +441,75 @@ impl Renderer {
                 }
             }
             let draw_ink = |text: &Brush, muted: &Brush, disabled: &Brush| {
-                self.draw_flyout_ink(&target, rows, width, text, muted, disabled);
+                self.draw_flyout_ink(&target, rows, active_bar, width, text, muted, disabled);
             };
             if native {
                 shadow.draw(&target, &outer.rect, dark, draw_ink);
             }
             draw_ink(&text, &muted, &disabled);
+            self.draw_flyout_bitmaps(&target, rows, active_bar);
             target.finish()
         })
+    }
+
+    fn draw_flyout_bitmaps(
+        &self,
+        target: &canvas::DrawPass<'_>,
+        rows: &[super::menu::Entry],
+        action_bar: Option<&super::menu::ActionBar>,
+    ) {
+        const ICON_SIZE: f32 = 16.0;
+        for (index, row) in rows.iter().enumerate() {
+            if row.id == 0 {
+                continue;
+            }
+            if let Some(bitmap) = &row.bitmap {
+                let top = super::menu::row_top_with_bar(rows, index, action_bar);
+                let slot = Rect::from_xywh(
+                    13.0,
+                    top + (super::menu::ROW_HEIGHT - ICON_SIZE) * 0.5,
+                    ICON_SIZE,
+                    ICON_SIZE,
+                );
+                target.draw_bgra_bitmap(
+                    &bitmap.bgra,
+                    bitmap.width,
+                    bitmap.height,
+                    &slot,
+                    if row.enabled { 1.0 } else { 0.4 },
+                );
+            }
+        }
     }
 
     fn draw_flyout_ink(
         &self,
         target: &canvas::DrawPass<'_>,
         rows: &[super::menu::Entry],
+        action_bar: Option<&super::menu::ActionBar>,
         width: f32,
         text: &Brush,
         muted: &Brush,
         disabled: &Brush,
     ) {
+        if let Some(bar) = action_bar {
+            for (index, button) in bar.buttons.iter().enumerate() {
+                let rect = super::menu::action_button_rect(bar, index, width, rows);
+                let slot = Rect::from_xywh(rect.x, rect.y, rect.width, rect.height);
+                let brush = if button.enabled { text } else { disabled };
+                target.clipped_icon(button.icon, &self.icons, &slot, brush);
+            }
+        }
         let has_leading_icon = super::menu::has_leading_column(rows);
         let label_left = if has_leading_icon { 36.0 } else { 14.0 };
         for (index, row) in rows.iter().enumerate() {
             if row.id == 0 { continue; }
-            let top = super::menu::row_top(rows, index);
+            let top = super::menu::row_top_with_bar(rows, index, action_bar);
             let primary = if row.enabled { text } else { disabled };
             let secondary = if row.enabled { muted } else { disabled };
             let trailing_width = row.trailing_width();
             let label_right_pad = if trailing_width > 0.0 { trailing_width + 18.0 } else { 14.0 };
-            if has_leading_icon && !row.icon.is_empty() {
+            if has_leading_icon && row.bitmap.is_none() && !row.icon.is_empty() {
                 let slot = Rect::from_xywh(12.0, top, 18.0, super::menu::ROW_HEIGHT);
                 if row
                     .icon
@@ -386,9 +528,14 @@ impl Renderer {
                     target.clipped_cached_text(row.icon, &self.regular_label, &slot, primary);
                 }
             }
+            let label_format = if row.bold {
+                &self.menu_bold
+            } else {
+                &self.regular_label
+            };
             target.clipped_cached_text(
                 row.label.as_ref(),
-                &self.regular_label,
+                label_format,
                 &Rect::from_xywh(
                     label_left,
                     top,
@@ -443,6 +590,10 @@ impl Renderer {
             .with_paragraph_alignment(ParagraphAlignment::Center)
             .with_word_wrapping(WordWrapping::NoWrap);
         canvas::ellipsis(&regular_label)?;
+        let menu_bold = canvas_result(TextFormat::with_weight(&family, size + 1.0, FontWeight(600)))?
+            .with_paragraph_alignment(ParagraphAlignment::Center)
+            .with_word_wrapping(WordWrapping::NoWrap);
+        canvas::ellipsis(&menu_bold)?;
         let details = canvas_result(TextFormat::new(&family, 12.0))?
             .with_paragraph_alignment(ParagraphAlignment::Center)
             .with_word_wrapping(WordWrapping::NoWrap);
@@ -492,6 +643,7 @@ impl Renderer {
             labels,
             title,
             regular_label,
+            menu_bold,
             title_layout: None,
             ink: ink::Ink::default(),
             text_scene: None,

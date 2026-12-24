@@ -59,8 +59,7 @@ pub(super) fn show<F: FnMut(Event) -> bool>(
     let current = || owner.is_current() && target.matches(&model.borrow());
     if !current() { return; }
     let event = |value| {
-        // Always release the Shell hook, even if the pane was replaced.
-        if !matches!(value, Event::EndItemMenu) && !current() { return false; }
+        if !current() { return false; }
         (events.borrow_mut())(value)
     };
     // The deferred menu handoff can run without a native focus change.
@@ -175,38 +174,32 @@ pub(super) fn show<F: FnMut(Event) -> bool>(
                 ),
             }
         };
-        if model.borrow().folder.is_some() || !crate::pane::shell_menu::use_compact() {
+        if !crate::pane::shell_menu::use_compact() {
             return classic();
         }
-        let reply = Rc::new(RefCell::new(None));
-        event(Event::BeginItemMenu(Rc::clone(&reply)));
-        let hook = reply
-            .borrow_mut()
-            .take()
-            .unwrap_or_else(|| Err(crate::i18n::text("ui-menu-is-not-ready").into()));
-        let hook = match hook {
-            Ok(hook) => hook,
-            Err(message) => {
-                crate::error_report::error_in(0, "shell.menu.acquire", &message);
-                return;
-            }
+        let (theme, backdrop) = {
+            let m = model.borrow();
+            (m.theme, crate::pane::menu::FlyoutMaterial::panel(&m))
         };
-        let result =
-            crate::pane::shell_menu::show_many(hwnd, &hook, &identities, anchor, keyboard);
-        event(Event::EndItemMenu);
-        use crate::pane::shell_menu::Outcome;
+        let result = crate::pane::shell_menu::show_modern_items_menu(
+            hwnd,
+            Anchor::Point(anchor),
+            &identities,
+            theme,
+            backdrop,
+            true,
+        );
+        use crate::pane::shell_menu::ModernOutcome;
         match result {
-            Ok(Outcome::UseClassic) => {
-                // Both preparation and cancellation can pump a tab switch,
-                // selection change or pane replacement.
+            Ok(ModernOutcome::ShowMoreOptions) => {
                 if current() && model.borrow().selected_identities() == identities {
                     classic();
                 }
             }
-            Ok(Outcome::Finished { rename: true }) => {
+            Ok(ModernOutcome::Finished { rename: true, .. }) => {
                 event(Event::RenameItem(identity));
             }
-            Ok(Outcome::Finished { rename: false }) => {}
+            Ok(ModernOutcome::Finished { rename: false, .. }) => {}
             Err(message) => crate::error_report::error_in(0, "shell.menu", &message),
         }
         // Inventory polling detects rename/delete; dismissing a menu must not

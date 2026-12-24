@@ -1505,3 +1505,6 @@ ui-quicklook-running = QuickLook 正在运行
 ui-checking-program-status = 正在检查程序是否运行…
 panel-new-defaults-section = 新建面板默认设置
 classification-rules-summary = 已启用 { $enabled } / { $total } 条分类规则
+ui-show-more-options = 显示更多选项
+ui-share = 共享
+ui-copy-as-path = 复制文件地址

@@ -479,14 +479,6 @@ pub(super) fn handle(
             hybrid::clear_desktop_selection(&s)?;
             Ok(false)
         }
-        Event::BeginItemMenu(reply) => {
-            *reply.borrow_mut() = Some(hybrid::begin_item_menu(&state.borrow()));
-            Ok(false)
-        }
-        Event::EndItemMenu => {
-            hybrid::end_item_menu(&state.borrow());
-            Ok(false)
-        }
         Event::RenameItem(identity) => {
             hybrid::clear_desktop_selection(&state.borrow())?;
             let target = {

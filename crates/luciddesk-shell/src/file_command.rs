@@ -61,7 +61,7 @@ fn refresh_recycle_namespace() -> Result<()> {
     }
 }
 
-fn file_command_completed(command: FileCommand, result: Result<()>) -> Result<bool> {
+pub(crate) fn file_command_completed(command: FileCommand, result: Result<()>) -> Result<bool> {
     if command == FileCommand::Delete {
         recycling_completed(result, refresh_recycle_namespace)
     } else {
@@ -387,7 +387,7 @@ pub(super) fn menu_invocation(
     }
 }
 
-fn canonical_verb(context: &IContextMenu, offset: usize) -> Option<String> {
+pub(crate) fn canonical_verb(context: &IContextMenu, offset: usize) -> Option<String> {
     let mut wide = [0u16; 256];
     if unsafe {
         context.GetCommandString(
@@ -412,7 +412,7 @@ fn canonical_verb(context: &IContextMenu, offset: usize) -> Option<String> {
 // Outside the range assigned to Shell extensions by QueryContextMenu.
 const OPEN_LOCATION: usize = 0x8000;
 
-fn normalize_menu_label(label: &str) -> String {
+pub(crate) fn normalize_menu_label(label: &str) -> String {
     let without_hotkey = label.split('\t').next().unwrap_or(label).replace('&', "");
     let trimmed = without_hotkey.trim();
     let stripped = trimmed
@@ -529,7 +529,7 @@ fn find_menu_command(
     Ok(None)
 }
 
-fn open_location(identity: &ShellIdentity) -> Result<()> {
+pub(crate) fn open_location(identity: &ShellIdentity) -> Result<()> {
     // Passing the item's full PIDL with no child array opens its parent and
     // selects the item, including a folder or shortcut itself (not its target).
     unsafe {
@@ -555,7 +555,7 @@ fn shell_item(identity: &ShellIdentity) -> Result<IShellItem> {
     unsafe { SHCreateItemFromParsingName(&name, None) }
 }
 
-fn shell_items(selected: &[ShellIdentity]) -> Result<IShellItemArray> {
+pub(crate) fn shell_items(selected: &[ShellIdentity]) -> Result<IShellItemArray> {
     struct Pidl(*mut Common::ITEMIDLIST);
     impl Drop for Pidl {
         fn drop(&mut self) {

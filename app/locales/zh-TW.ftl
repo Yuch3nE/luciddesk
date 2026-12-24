@@ -1505,3 +1505,6 @@ ui-quicklook-running = QuickLook 正在執行
 ui-checking-program-status = 正在檢查程式是否執行…
 panel-new-defaults-section = 新建面板預設設定
 classification-rules-summary = 已啟用 { $enabled } / { $total } 條分類規則
+ui-show-more-options = 顯示其他選項
+ui-share = 共用
+ui-copy-as-path = 複製為路徑

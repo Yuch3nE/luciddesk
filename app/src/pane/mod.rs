@@ -258,10 +258,6 @@ enum Event {
     SetTitleBold { folder: bool, bold: bool },
     SetFolderTitleIconColor(bool),
     PaneItemFocus,
-    BeginItemMenu(
-        Rc<RefCell<Option<Result<Rc<luciddesk_explorer::filter::FilterSession>, String>>>>,
-    ),
-    EndItemMenu,
     RenameItem(ShellIdentity),
     RenameTitle,
     SetTitle(String),

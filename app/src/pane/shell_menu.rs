@@ -1,9 +1,11 @@
-//! Explorer hosts the compact menu against an isolated, validated Shell selection.
-use luciddesk_core::ShellIdentity;
-use luciddesk_explorer::filter::{FilterRequestError, FilterSession};
-use std::cell::RefCell;
+//! In-process Windows 11-style Fluent 2 Shell context menu powered by public Shell APIs.
+use super::menu::{ActionBar, ActionButton, Anchor, BitmapIcon, Entry, FlyoutMaterial};
+use luciddesk_core::{PanelTheme, ShellIdentity};
+use luciddesk_shell::{
+    ModernContextMenu, ModernMenuAction, ModernMenuItem, ModernMenuOptions, QuickActionKind,
+};
+use std::{borrow::Cow, cell::RefCell, sync::Arc};
 use windows_sys::Win32::Foundation::{HWND, POINT};
-use windows_sys::Win32::UI::WindowsAndMessaging::GetPropW;
 
 type MenuAction = Box<dyn FnOnce()>;
 
@@ -11,9 +13,6 @@ type MenuAction = Box<dyn FnOnce()>;
 struct MenuQueue {
     running: bool,
     pending: Option<MenuAction>,
-    host: Option<(isize, usize)>,
-    // A new Explorer PID must not start the same failure loop again.
-    prepare_timed_out: bool,
 }
 
 thread_local! {
@@ -21,45 +20,31 @@ thread_local! {
 }
 
 pub(super) fn use_compact() -> bool {
-    super::interface_flags::COMPACT_MENU.get() && MENUS.with(|menus| !menus.borrow().prepare_timed_out)
+    super::interface_flags::COMPACT_MENU.get()
 }
 
-pub(super) fn reset_timeout() {
-    MENUS.with(|menus| menus.borrow_mut().prepare_timed_out = false);
+pub(super) fn reset_timeout() {}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum ModernOutcome {
+    Finished { rename: bool, deleted: bool },
+    ShowMoreOptions,
 }
 
-pub(super) enum Outcome {
-    Finished { rename: bool },
-    UseClassic,
-}
-
-fn after_prepare_timeout(cancelled: bool) -> bool {
-    MENUS.with(|menus| {
-        let mut menus = menus.borrow_mut();
-        menus.prepare_timed_out = true;
-        cancelled && menus.pending.is_none()
-    })
-}
-
-/// Native menu waits pump pane messages. Run the next request after the old
-/// callback returns, including its Explorer FINISH and the app's EndItemMenu.
+/// Native and composition menu loops pump pane messages. Serialize deferred
+/// requests so the latest right-click runs cleanly after the active menu closes.
 pub(super) fn dispatch(action: impl FnOnce() + 'static) {
     let mut action: Option<MenuAction> = Some(Box::new(action));
-    let (replaced, dismiss) = MENUS.with(|menus| {
+    let replaced = MENUS.with(|menus| {
         let mut menus = menus.borrow_mut();
         if menus.running {
-            let replaced = std::mem::replace(&mut menus.pending, action.take());
-            let dismiss = if replaced.is_none() { menus.host } else { None };
-            (replaced, dismiss)
+            std::mem::replace(&mut menus.pending, action.take())
         } else {
             menus.running = true;
-            (None, None)
+            None
         }
     });
     drop(replaced);
-    if let Some((host, invocation)) = dismiss {
-        luciddesk_shell::request_isolated_menu_dismiss(windows::Win32::Foundation::HWND(host as _), invocation);
-    }
     while let Some(run) = action {
         run();
         action = MENUS.with(|menus| {
@@ -71,188 +56,272 @@ pub(super) fn dispatch(action: impl FnOnce() + 'static) {
     }
 }
 
-/// Preparation, popup and cancellation may pump messages. The caller must hold
-/// the session independently and release all app, model and event borrows.
-/// Only an acknowledged cancellation before OPEN permits a local retry.
-pub(super) fn show_many(
-    owner: HWND,
-    hook: &FilterSession,
-    identities: &[ShellIdentity],
-    point: POINT,
-    keyboard: bool,
-) -> Result<Outcome, String> {
-    let names: Vec<_> = identities
-        .iter()
-        .map(|item| item.activation_name().to_string_lossy().into_owned())
-        .collect();
-    let started = std::time::Instant::now();
-    let prepared = hook.prepare_menu(owner as isize, &names, point.x, point.y);
-    if let Err(FilterRequestError::MenuPrepareTimeout(message)) = prepared {
-        let cancelled = hook.cancel_menu();
-        let retry = after_prepare_timeout(cancelled.is_ok() && hook.is_alive());
-        let message = format!("{message}; cancel={cancelled:?}, classic_until_reset=true");
-        // A lost Explorer also loses the cancellation ACK. Do not show a
-        // modal protocol error or reopen this click while reconnecting.
-        crate::error_report::log("shell.menu", &message);
-        return Ok(if retry { Outcome::UseClassic } else { Outcome::Finished { rename: false } });
+fn quick_action_glyph(kind: QuickActionKind) -> &'static str {
+    match kind {
+        QuickActionKind::Cut => "\u{e8c6}",
+        QuickActionKind::Copy => "\u{e8c8}",
+        QuickActionKind::Rename => "\u{e8ac}",
+        QuickActionKind::Share => "\u{e72d}",
+        QuickActionKind::Delete => "\u{e74d}",
     }
-    let shown = prepared
-        .map_err(|error| error.to_string())
-        .and_then(|host| {
-            let should_show = MENUS.with(|menus| {
-                let mut menus = menus.borrow_mut();
-                if menus.pending.is_some() {
-                    return false;
-                }
-                let invocation = unsafe {
-                    GetPropW(host as _, windows_sys::w!("LucidDesk.Menu.Invocation.v1")) as usize
-                };
-                if invocation != 0 {
-                    menus.host = Some((host, invocation));
-                }
-                true
-            });
-            if !should_show {
-                // Preparation pumped a newer request. Release this selection
-                // normally so the next one can reuse its compact presenter.
-                return Ok(());
-            }
-            {
-                luciddesk_diagnostics::emit!(
-                    luciddesk_diagnostics::Level::Debug,
-                    "shell.menu",
-                    "menu_prepare_us={}",
-                    started.elapsed().as_micros()
-                );
-            }
-            let result = luciddesk_shell::show_isolated_item_menu(
-                windows::Win32::Foundation::HWND(owner),
-                windows::Win32::Foundation::HWND(host as _),
-                if keyboard {
-                    luciddesk_shell::MenuInvocation::Keyboard
-                } else {
-                    luciddesk_shell::MenuInvocation::Mouse
-                },
-            )
-            .map_err(|error| {
-                crate::i18n::format(
-                    "ui-could-not-open-explorer-icon-menu",
-                    &[("error", format!("{}", error))],
-                )
-            });
-            MENUS.with(|menus| menus.borrow_mut().host = None);
-            record_presenter(host);
-            result
-        });
-    // Keep the original opening error if cleanup also fails.
-    let finished = if shown.is_err() {
-        hook.cancel_menu().map(|()| false)
-    } else {
-        hook.finish_menu()
-    };
-    shown.and(finished).map(|rename| Outcome::Finished { rename })
 }
 
-fn record_presenter(host: isize) {
-    if luciddesk_diagnostics::level() < luciddesk_diagnostics::Level::Warn {
-        return;
-    }
-    use windows_sys::Win32::UI::WindowsAndMessaging::GetPropW;
-    let (mode, error) = unsafe {
-        (
-            GetPropW(host as _, windows_sys::w!("LucidDesk.Menu.Presenter")) as usize,
-            GetPropW(host as _, windows_sys::w!("LucidDesk.Menu.PresenterError")) as usize as u32,
-        )
+fn verb_fallback_glyph(verb: Option<&str>) -> &'static str {
+    let Some(verb) = verb else {
+        return "";
     };
-    if mode == 2 {
-        luciddesk_diagnostics::log(
-            luciddesk_diagnostics::Level::Warn,
-            "shell.menu",
-            &format!("compact_menu_unavailable presenter_hresult=0x{error:08X}; using classic menu; retry on next invocation"),
-        );
+    if verb.eq_ignore_ascii_case("open") || verb.eq_ignore_ascii_case("explore") {
+        "\u{e8e5}"
+    } else if verb.eq_ignore_ascii_case("runas") {
+        "\u{e7ef}"
+    } else if verb.eq_ignore_ascii_case("openlocation")
+        || verb.eq_ignore_ascii_case("findtarget")
+        || verb.eq_ignore_ascii_case("openfilelocation")
+    {
+        "\u{e838}"
+    } else if verb.eq_ignore_ascii_case("opennewwindow") {
+        "\u{e8a7}"
+    } else if verb.eq_ignore_ascii_case("openas") {
+        "\u{e7ac}"
+    } else if verb.eq_ignore_ascii_case("edit") {
+        "\u{e70f}"
+    } else if verb.eq_ignore_ascii_case("print") {
+        "\u{e749}"
+    } else if verb.eq_ignore_ascii_case("pintohome")
+        || verb.eq_ignore_ascii_case("pintostartscreen")
+    {
+        "\u{e718}"
+    } else if verb.eq_ignore_ascii_case("copyaspath")
+        || verb.eq_ignore_ascii_case("Windows.CopyAsPath")
+    {
+        "\u{e71b}"
+    } else if verb.eq_ignore_ascii_case("extract")
+        || verb.eq_ignore_ascii_case("Windows.CompressedFolder.ExtractAll")
+        || verb.eq_ignore_ascii_case("compress")
+        || verb.eq_ignore_ascii_case("Windows.CompressedFolder.CompressTo")
+    {
+        "\u{f012}"
+    } else if verb.eq_ignore_ascii_case("properties") {
+        "\u{e946}"
+    } else if verb.eq_ignore_ascii_case("empty") {
+        "\u{e74d}"
+    } else if verb.eq_ignore_ascii_case("showmoreoptions") {
+        "\u{e712}"
+    } else {
+        ""
     }
-    if luciddesk_diagnostics::level() < luciddesk_diagnostics::Level::Debug {
-        return;
+}
+
+fn convert_item(item: &ModernMenuItem) -> Entry {
+    match item {
+        ModernMenuItem::Separator => super::menu::entry(0, "", "", ""),
+        ModernMenuItem::Command {
+            id,
+            label,
+            enabled,
+            is_default,
+            checked,
+            icon,
+            canonical_verb,
+            trailing,
+            children,
+        } => {
+            let bitmap = icon.as_ref().map(|bmp| BitmapIcon {
+                width: bmp.width,
+                height: bmp.height,
+                bgra: Arc::from(bmp.bgra.as_slice()),
+            });
+            let glyph = if bitmap.is_some() {
+                ""
+            } else if *checked {
+                "\u{e73e}"
+            } else {
+                verb_fallback_glyph(canonical_verb.as_deref())
+            };
+            let mut row = super::menu::entry(
+                *id as i32,
+                Cow::Owned(label.clone()),
+                glyph,
+                Cow::Owned(trailing.clone()),
+            );
+            row.enabled = *enabled;
+            row.bitmap = bitmap;
+            row.bold = *is_default;
+            row.children = children.iter().map(convert_item).collect();
+            row
+        }
     }
-    let values = unsafe {
-        [
-            "PrepareCalled",
-            "PrepareResult",
-            "ReadyCalled",
-            "ReadyResult",
-            "ShowCalled",
-        ]
-        .map(|name| {
-            let key: Vec<u16> = format!("LucidDesk.Menu.{name}")
-                .encode_utf16()
-                .chain(Some(0))
-                .collect();
-            GetPropW(host as _, key.as_ptr()) as usize as u32
+}
+
+fn build_action_bar(menu: &ModernContextMenu) -> Option<ActionBar> {
+    let buttons: Vec<ActionButton> = menu
+        .quick_actions()
+        .iter()
+        .map(|action| ActionButton {
+            id: action.id as i32,
+            enabled: action.enabled,
+            icon: quick_action_glyph(action.kind),
+            label: Cow::Owned(action.label.clone()),
+            shortcut: action.shortcut,
         })
+        .collect();
+    (!buttons.is_empty()).then_some(ActionBar {
+        buttons,
+        bottom: false,
+    })
+}
+
+fn anchor_point(anchor: Anchor) -> POINT {
+    match anchor {
+        Anchor::Point(pt) => pt,
+        Anchor::Button(rect) => POINT {
+            x: rect.right,
+            y: rect.bottom,
+        },
+    }
+}
+
+/// Builds and shows the 100% in-process Win11-style Fluent 2 context menu for `identities`.
+pub(super) fn show_modern_items_menu(
+    owner: HWND,
+    anchor: Anchor,
+    identities: &[ShellIdentity],
+    theme: PanelTheme,
+    backdrop: FlyoutMaterial,
+    allow_rename: bool,
+) -> Result<ModernOutcome, String> {
+    if identities.is_empty() {
+        return Ok(ModernOutcome::Finished {
+            rename: false,
+            deleted: false,
+        });
+    }
+    let options = ModernMenuOptions {
+        cut_label: crate::i18n::text("ui-cut"),
+        copy_label: crate::i18n::text("ui-copy"),
+        rename_label: crate::i18n::text("ui-rename-panel"),
+        share_label: crate::i18n::text("ui-share"),
+        delete_label: crate::i18n::text("ui-delete-8907"),
+        open_location_label: crate::i18n::text("ui-open-file-location"),
+        copy_as_path_label: crate::i18n::text("ui-copy-as-path"),
+        show_more_options_label: crate::i18n::text("ui-show-more-options"),
+        allow_rename,
+        include_open_location: true,
+        include_copy_as_path: true,
     };
-    luciddesk_diagnostics::log(
-        luciddesk_diagnostics::Level::Debug,
-        "shell.menu",
-        &format!(
-            "host={host:x} presenter={mode} presenter_hresult=0x{error:08X} prepare_called={} prepare_hresult=0x{:08X} ready_called={} ready={} show={}",
-            values[0], values[1], values[2], values[3], values[4]
-        ),
+    let modern = ModernContextMenu::build(identities, options).map_err(|e| e.to_string())?;
+    let action_bar = build_action_bar(&modern);
+    let entries: Vec<Entry> = modern.items().iter().map(convert_item).collect();
+    let show_more_id = modern.show_more_options_id() as i32;
+
+    let chosen = super::menu::show_win11_menu(
+        owner,
+        anchor,
+        theme,
+        backdrop,
+        action_bar,
+        entries,
+        Some(show_more_id),
     );
+    if chosen <= 0 {
+        return Ok(ModernOutcome::Finished {
+            rename: false,
+            deleted: false,
+        });
+    }
+    let pt = anchor_point(anchor);
+    let result = modern
+        .invoke(
+            windows::Win32::Foundation::HWND(owner),
+            chosen as u32,
+            Some(windows::Win32::Foundation::POINT { x: pt.x, y: pt.y }),
+        )
+        .map_err(|e| e.to_string())?;
+    drop(modern);
+
+    Ok(match result {
+        ModernMenuAction::ShowMoreOptions => ModernOutcome::ShowMoreOptions,
+        ModernMenuAction::Rename => ModernOutcome::Finished {
+            rename: true,
+            deleted: false,
+        },
+        ModernMenuAction::Deleted => ModernOutcome::Finished {
+            rename: false,
+            deleted: true,
+        },
+        ModernMenuAction::Invoked | ModernMenuAction::None => ModernOutcome::Finished {
+            rename: false,
+            deleted: false,
+        },
+    })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::{cell::Cell, rc::Rc};
-    use windows_sys::Win32::UI::WindowsAndMessaging::{MSG, PM_REMOVE, PeekMessageW, RegisterWindowMessageW, SetPropW, WS_POPUP};
 
     #[test]
-    fn prepare_timeout_survives_menu_handoff_and_skips_superseded_clicks() {
-        assert!(after_prepare_timeout(true));
-        dispatch(|| {
-            assert!(!use_compact());
-            dispatch(|| assert!(!use_compact()));
-            assert!(!after_prepare_timeout(true), "a queued click replaces the old selection");
-        });
-        reset_timeout();
-        assert!(!MENUS.with(|menus| menus.borrow().prepare_timed_out));
-        assert!(!after_prepare_timeout(false), "missing cancellation ACK must prevent retry");
-        assert!(MENUS.with(|menus| menus.borrow().prepare_timed_out));
-        reset_timeout();
-    }
-
-    #[test]
-    fn next_pane_menu_waits_for_cleanup_and_replaces_an_older_pending_click() {
-        let window = windows_window::Window::new("Isolated menu handoff fixture")
-            .style(WS_POPUP)
-            .create().unwrap();
-        let hwnd = window.hwnd().cast();
-        unsafe { assert_ne!(SetPropW(hwnd, windows_sys::w!("LucidDesk.Menu.Invocation.v1"), 73usize as _), 0); }
+    fn queued_menu_waits_for_active_callback_and_replaces_older_pending_click() {
         let phase = Rc::new(Cell::new(0));
         let observed = phase.clone();
 
         dispatch(move || {
-            MENUS.with(|menus| menus.borrow_mut().host = Some((hwnd as isize, 73)));
             dispatch(|| panic!("the latest right-click should replace this request"));
             let next = observed.clone();
             dispatch(move || {
                 assert_eq!(next.get(), 1, "the first pane must finish its menu first");
-                assert!(MENUS.with(|menus| menus.borrow().host.is_none()));
                 next.set(2);
             });
             assert_eq!(observed.get(), 0);
-            unsafe {
-                let dismiss = RegisterWindowMessageW(windows_sys::w!("LucidDesk.IsolatedMenu.Dismiss.v1"));
-                let mut message = MSG::default();
-                assert_ne!(PeekMessageW(&raw mut message, hwnd, dismiss, dismiss, PM_REMOVE), 0);
-                assert_eq!(message.wParam, 73);
-                assert_eq!(PeekMessageW(&raw mut message, hwnd, dismiss, dismiss, PM_REMOVE), 0);
-            }
-            MENUS.with(|menus| menus.borrow_mut().host = None);
             observed.set(1);
         });
 
         assert_eq!(phase.get(), 2);
         assert!(!MENUS.with(|menus| menus.borrow().running));
+    }
+
+    #[test]
+    fn modern_menu_conversion_preserves_action_bar_bitmaps_and_bold_default() {
+        let _sta = crate::pane::test_support::apartment();
+        let dir = std::env::temp_dir().join(format!("luciddesk-ui-modern-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let file = dir.join("test.txt");
+        std::fs::write(&file, "test").unwrap();
+
+        let id = ShellIdentity::FileSystem {
+            path: file.clone(),
+            volume_id: None,
+            file_id: None,
+        };
+        let modern = ModernContextMenu::build(
+            &[id],
+            ModernMenuOptions {
+                cut_label: "Cut",
+                copy_label: "Copy",
+                rename_label: "Rename",
+                share_label: "Share",
+                delete_label: "Delete",
+                open_location_label: "Open file location",
+                copy_as_path_label: "Copy as path",
+                show_more_options_label: "Show more options",
+                allow_rename: true,
+                include_open_location: true,
+                include_copy_as_path: true,
+            },
+        )
+        .unwrap();
+
+        let bar = build_action_bar(&modern).unwrap();
+        assert_eq!(bar.buttons.len(), 5);
+        assert!(bar.buttons.iter().all(|b| !b.icon.is_empty()));
+
+        let entries: Vec<Entry> = modern.items().iter().map(convert_item).collect();
+        assert!(entries.iter().any(|e| e.bold));
+        assert_eq!(entries.last().unwrap().id, modern.show_more_options_id() as i32);
+        assert_eq!(entries.last().unwrap().trailing, "Shift+F10");
+
+        let _ = std::fs::remove_file(&file);
+        let _ = std::fs::remove_dir(&dir);
     }
 }

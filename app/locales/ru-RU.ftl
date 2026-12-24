@@ -1505,3 +1505,6 @@ ui-quicklook-running = QuickLook запущен
 ui-checking-program-status = Проверяем, запущено ли приложение…
 panel-new-defaults-section = По умолчанию для новых панелей
 classification-rules-summary = Включено правил классификации: { $enabled } из { $total }
+ui-show-more-options = Показать дополнительные параметры
+ui-share = Поделиться
+ui-copy-as-path = Копировать как путь
