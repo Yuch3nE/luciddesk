@@ -58,6 +58,40 @@ impl Drop for DragHandleFont {
     }
 }
 
+/// Prefers Windows 11's native WinUI 3 UI font (`Segoe UI Variable Text`), falling back to `Segoe UI`.
+pub(super) fn win11_menu_family() -> &'static str {
+    static WIN11_FONT: std::sync::LazyLock<&'static str> = std::sync::LazyLock::new(|| {
+        if system_font_exists("Segoe UI Variable Text") {
+            "Segoe UI Variable Text"
+        } else {
+            "Segoe UI"
+        }
+    });
+    *WIN11_FONT
+}
+
+fn system_font_exists(name: &str) -> bool {
+    use windows::Win32::Graphics::DirectWrite::*;
+    unsafe {
+        let Ok(factory) = DWriteCreateFactory::<IDWriteFactory>(DWRITE_FACTORY_TYPE_SHARED) else {
+            return false;
+        };
+        let mut collection = None;
+        if factory.GetSystemFontCollection(&raw mut collection, false).is_err() {
+            return false;
+        }
+        let Some(collection) = collection else {
+            return false;
+        };
+        let mut index = 0;
+        let mut exists = windows::core::BOOL(0);
+        collection
+            .FindFamilyName(&windows::core::HSTRING::from(name), &raw mut index, &raw mut exists)
+            .is_ok()
+            && exists.as_bool()
+    }
+}
+
 /// Private-use glyphs cannot rely on normal text fallback. Check the actual
 /// DirectWrite family and glyph coverage before selecting the Windows 11 font.
 pub(super) fn icon_family() -> &'static str {

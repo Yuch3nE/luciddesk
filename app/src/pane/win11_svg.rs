@@ -147,7 +147,7 @@ mod tests {
                     .unwrap();
 
                 let top = menu::row_top_with_bar(&rows, 0, Some(&bar)).round() as usize;
-                let y0 = top + ((menu::ROW_HEIGHT - 16.0) * 0.5).round() as usize;
+                let y0 = top + ((menu::WIN11_ROW_HEIGHT - 16.0) * 0.5).round() as usize;
                 let y1 = (y0 + 16).min(height as usize);
                 let x0 = 14usize;
                 let x1 = (x0 + 16).min(width as usize);

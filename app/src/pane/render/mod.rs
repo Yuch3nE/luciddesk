@@ -164,7 +164,9 @@ pub struct Renderer {
     menu_shortcut: windows::canvas::TextFormat,
     menu_icons: windows::canvas::TextFormat,
     action_bar_icons: windows::canvas::TextFormat,
-    action_bar_label: windows::canvas::TextFormat,
+    win11_menu_label: windows::canvas::TextFormat,
+    win11_menu_shortcut: windows::canvas::TextFormat,
+    win11_action_label: windows::canvas::TextFormat,
     icons: windows::canvas::TextFormat,
     folder_title_emoji: std::cell::OnceCell<Option<windows::canvas::TextFormat>>,
     empty_icon: windows::canvas::TextFormat,
@@ -220,6 +222,29 @@ impl Renderer {
         self.menu_width_with_bar(rows, None)
     }
 
+    pub(super) fn shared_shortcut_width(&self, rows: &[super::menu::Entry]) -> f32 {
+        let max = rows
+            .iter()
+            .filter(|row| {
+                row.id != 0
+                    && row.children.is_empty()
+                    && !row.trailing.is_empty()
+                    && !row.trailing_is_icon()
+            })
+            .fold(0.0_f32, |width, row| {
+                let measured = windows::canvas::TextLayout::new(
+                    row.trailing.as_ref(),
+                    &self.win11_menu_shortcut,
+                    512.0,
+                    64.0,
+                )
+                .map(|layout| layout.metrics().width_including_trailing_whitespace)
+                .unwrap_or_else(|_| row.trailing_width());
+                width.max(measured)
+            });
+        if max > 0.0 { max.ceil() + 4.0 } else { 0.0 }
+    }
+
     pub(super) fn menu_width_with_bar(
         &self,
         rows: &[super::menu::Entry],
@@ -227,14 +252,37 @@ impl Renderer {
     ) -> f32 {
         let has_leading_icon = super::menu::has_leading_column(rows);
         let has_action_bar = action_bar.is_some_and(|bar| !bar.buttons.is_empty());
-        let horizontal_padding = if has_leading_icon {
-            if has_action_bar { 58.0 } else { 52.0 }
-        } else {
-            32.0
-        };
         let bar_min = action_bar
             .map(super::menu::action_bar_min_width)
             .unwrap_or(0.0);
+        if has_action_bar {
+            let label_left = if has_leading_icon { 40.0 } else { 14.0 };
+            let shortcut_col = self.shared_shortcut_width(rows);
+            return rows
+                .iter()
+                .filter(|row| row.id != 0)
+                .fold(216.0_f32.max(bar_min), |width, row| {
+                    let measured = windows::canvas::TextLayout::new(
+                        &row.label,
+                        &self.win11_menu_label,
+                        4096.0,
+                        64.0,
+                    )
+                    .map(|layout| layout.metrics().width_including_trailing_whitespace)
+                    .unwrap_or(166.0);
+                    let right_space = if !row.children.is_empty() || row.trailing_is_icon() {
+                        32.0
+                    } else if !row.trailing.is_empty() {
+                        // 28 DIP gap between label and left-aligned shared shortcut column + 16 DIP right inset
+                        shortcut_col + 44.0
+                    } else {
+                        16.0
+                    };
+                    width.max((label_left + measured + right_space).ceil())
+                })
+                .min(480.0);
+        }
+        let horizontal_padding = if has_leading_icon { 52.0 } else { 32.0 };
         rows.iter()
             .filter(|row| row.id != 0)
             .fold(216.0_f32.max(bar_min), |width, row| {
@@ -440,6 +488,7 @@ impl Renderer {
                 );
             }
             let divider_inset = if active_bar.is_some() { 1.0 } else { 8.0 };
+            let row_h = super::menu::row_height(active_bar);
             for (index, row) in rows.iter().enumerate() {
                 let top = super::menu::row_top_with_bar(rows, index, active_bar);
                 if row.id == 0 {
@@ -465,7 +514,7 @@ impl Renderer {
                                 4.0,
                                 top + 1.5,
                                 (width - 8.0).max(0.0),
-                                super::menu::ROW_HEIGHT - 3.0,
+                                row_h - 3.0,
                             ),
                             radius_x: 5.0,
                             radius_y: 5.0,
@@ -477,7 +526,8 @@ impl Renderer {
             let draw_ink = |text: &Brush, muted: &Brush, disabled: &Brush| {
                 self.draw_flyout_ink(&target, rows, active_bar, width, dark, text, muted, disabled);
             };
-            if native {
+            // Native Win11 Shell context menus render crisp shadow-free WinUI text.
+            if native && active_bar.is_none() {
                 shadow.draw(&target, &outer.rect, dark, draw_ink);
             }
             draw_ink(&text, &muted, &disabled);
@@ -498,6 +548,7 @@ impl Renderer {
         disabled: &Brush,
     ) {
         const ICON_SIZE: f32 = 16.0;
+        let row_h = super::menu::row_height(action_bar);
         if let Some(bar) = action_bar {
             for (index, button) in bar.buttons.iter().enumerate() {
                 if let Some(svg_name) = button.svg_icon
@@ -530,7 +581,7 @@ impl Renderer {
             let top = super::menu::row_top_with_bar(rows, index, action_bar);
             let slot = Rect::from_xywh(
                 icon_left,
-                top + (super::menu::ROW_HEIGHT - ICON_SIZE) * 0.5,
+                top + (row_h - ICON_SIZE) * 0.5,
                 ICON_SIZE,
                 ICON_SIZE,
             );
@@ -547,7 +598,7 @@ impl Renderer {
                     if action_bar.is_some() { 13.0 } else { 12.0 },
                     top,
                     18.0,
-                    super::menu::ROW_HEIGHT,
+                    row_h,
                 );
                 target.clipped_icon(row.icon, &self.menu_icons, &glyph_slot, primary);
             }
@@ -566,6 +617,8 @@ impl Renderer {
         muted: &Brush,
         disabled: &Brush,
     ) {
+        let is_win11 = action_bar.is_some();
+        let row_h = super::menu::row_height(action_bar);
         if let Some(bar) = action_bar {
             for (index, button) in bar.buttons.iter().enumerate() {
                 let rect = super::menu::action_button_rect(bar, index, width, rows);
@@ -582,22 +635,27 @@ impl Renderer {
                     rect.x + 2.0,
                     rect.y + 27.0,
                     (rect.width - 4.0).max(0.0),
-                    18.0,
+                    19.0,
                 );
                 target.clipped_cached_text(
                     button.label.as_ref(),
-                    &self.action_bar_label,
+                    &self.win11_action_label,
                     &label_slot,
                     brush,
                 );
             }
         }
         let has_leading_icon = super::menu::has_leading_column(rows);
-        let icon_left = if action_bar.is_some() { 13.0 } else { 12.0 };
+        let icon_left = if is_win11 { 13.0 } else { 12.0 };
         let label_left = if has_leading_icon {
-            if action_bar.is_some() { 40.0 } else { 36.0 }
+            if is_win11 { 40.0 } else { 36.0 }
         } else {
             14.0
+        };
+        let shared_shortcut_col = if is_win11 {
+            self.shared_shortcut_width(rows)
+        } else {
+            0.0
         };
         for (index, row) in rows.iter().enumerate() {
             if row.id == 0 { continue; }
@@ -605,13 +663,25 @@ impl Renderer {
             let primary = if row.enabled { text } else { disabled };
             let secondary = if row.enabled { muted } else { disabled };
             let trailing_width = row.trailing_width();
-            let label_right_pad = if trailing_width > 0.0 { trailing_width + 18.0 } else { 14.0 };
+            let label_right_pad = if is_win11 {
+                if !row.children.is_empty() || row.trailing_is_icon() {
+                    32.0
+                } else if !row.trailing.is_empty() {
+                    shared_shortcut_col + 36.0
+                } else {
+                    16.0
+                }
+            } else if trailing_width > 0.0 {
+                trailing_width + 18.0
+            } else {
+                14.0
+            };
             let has_svg = row
                 .svg_icon
                 .and_then(|svg| super::win11_svg::load_svg_bytes(svg, dark))
                 .is_some();
             if has_leading_icon && row.bitmap.is_none() && !has_svg && !row.icon.is_empty() {
-                let slot = Rect::from_xywh(icon_left, top, 18.0, super::menu::ROW_HEIGHT);
+                let slot = Rect::from_xywh(icon_left, top, 18.0, row_h);
                 if row
                     .icon
                     .chars()
@@ -629,7 +699,9 @@ impl Renderer {
                     target.clipped_cached_text(row.icon, &self.regular_label, &slot, primary);
                 }
             }
-            let label_format = if row.bold {
+            let label_format = if is_win11 {
+                &self.win11_menu_label
+            } else if row.bold {
                 &self.menu_bold
             } else {
                 &self.regular_label
@@ -641,7 +713,7 @@ impl Renderer {
                     label_left,
                     top,
                     (width - label_left - label_right_pad).max(0.0),
-                    super::menu::ROW_HEIGHT,
+                    row_h,
                 ),
                 primary,
             );
@@ -649,28 +721,42 @@ impl Renderer {
                 target.clipped_icon(
                     "\u{e76c}",
                     &self.sort_icons,
-                    &Rect::from_xywh(width - 24.0, top, 14.0, super::menu::ROW_HEIGHT),
+                    &Rect::from_xywh(width - 24.0, top, 14.0, row_h),
                     secondary,
                 );
             } else if row.trailing_is_icon() {
                 target.clipped_icon(
                     row.trailing.as_ref(),
                     &self.sort_icons,
-                    &Rect::from_xywh(width - 24.0, top, 14.0, super::menu::ROW_HEIGHT),
+                    &Rect::from_xywh(width - 24.0, top, 14.0, row_h),
                     secondary,
                 );
             } else if !row.trailing.is_empty() {
-                target.clipped_cached_text(
-                    row.trailing.as_ref(),
-                    &self.menu_shortcut,
-                    &Rect::from_xywh(
-                        width - trailing_width - 12.0,
-                        top,
-                        trailing_width,
-                        super::menu::ROW_HEIGHT,
-                    ),
-                    secondary,
-                );
+                if is_win11 {
+                    target.clipped_cached_text(
+                        row.trailing.as_ref(),
+                        &self.win11_menu_shortcut,
+                        &Rect::from_xywh(
+                            width - shared_shortcut_col - 16.0,
+                            top,
+                            shared_shortcut_col,
+                            row_h,
+                        ),
+                        secondary,
+                    );
+                } else {
+                    target.clipped_cached_text(
+                        row.trailing.as_ref(),
+                        &self.menu_shortcut,
+                        &Rect::from_xywh(
+                            width - trailing_width - 12.0,
+                            top,
+                            trailing_width,
+                            row_h,
+                        ),
+                        secondary,
+                    );
+                }
             }
         }
     }
@@ -725,11 +811,23 @@ impl Renderer {
             .with_paragraph_alignment(ParagraphAlignment::Center)
             .with_word_wrapping(WordWrapping::NoWrap);
         canvas::ellipsis(&menu_shortcut)?;
-        let action_bar_label = canvas_result(TextFormat::new(&family, 11.0))?
+        // Native Windows 11 WinUI 3 CommandBarFlyout fonts: Segoe UI Variable Text + locale CJK fallback
+        // (Microsoft YaHei UI for zh-CN, JhengHei UI for zh-TW, Yu Gothic UI for ja-JP, Malgun Gothic for ko-KR).
+        let win11_family = super::fonts::win11_menu_family();
+        let win11_menu_label = canvas_result(TextFormat::new(win11_family, 14.0))?
+            .with_paragraph_alignment(ParagraphAlignment::Center)
+            .with_word_wrapping(WordWrapping::NoWrap);
+        canvas::ellipsis(&win11_menu_label)?;
+        let win11_menu_shortcut = canvas_result(TextFormat::new(win11_family, 12.0))?
+            .with_alignment(TextAlignment::Leading)
+            .with_paragraph_alignment(ParagraphAlignment::Center)
+            .with_word_wrapping(WordWrapping::NoWrap);
+        canvas::ellipsis(&win11_menu_shortcut)?;
+        let win11_action_label = canvas_result(TextFormat::new(win11_family, 12.0))?
             .with_alignment(TextAlignment::Center)
             .with_paragraph_alignment(ParagraphAlignment::Center)
             .with_word_wrapping(WordWrapping::NoWrap);
-        canvas::ellipsis(&action_bar_label)?;
+        canvas::ellipsis(&win11_action_label)?;
         let icon_family = super::fonts::icon_family();
         let glyph_format = |size| canvas::glyph_format(icon_family, size, TextAlignment::Center);
         Ok(Self {
@@ -764,7 +862,9 @@ impl Renderer {
             menu_shortcut,
             menu_icons: glyph_format(12.0)?,
             action_bar_icons: glyph_format(16.0)?,
-            action_bar_label,
+            win11_menu_label,
+            win11_menu_shortcut,
+            win11_action_label,
             icons: glyph_format(14.0)?,
             folder_title_emoji: std::cell::OnceCell::new(),
             empty_icon: glyph_format(18.0)?,

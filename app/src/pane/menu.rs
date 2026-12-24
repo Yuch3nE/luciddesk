@@ -139,6 +139,7 @@ pub(super) fn has_leading_column(rows: &[Entry]) -> bool {
 }
 
 pub const ROW_HEIGHT: f32 = super::control_style::HEIGHT;
+pub const WIN11_ROW_HEIGHT: f32 = 34.0;
 pub const ACTION_BAR_HEIGHT: f32 = 58.0;
 pub const ACTION_BAR_DIVIDER: f32 = 7.0;
 pub const ACTION_BUTTON_WIDTH: f32 = 58.0;
@@ -162,6 +163,7 @@ fn submenu_left(row: RECT, child_width: i32, work: RECT, scale: f32) -> i32 {
     };
     left.clamp(limits.left, limits.right)
 }
+#[cfg_attr(not(test), allow(dead_code))]
 pub fn row_top(rows: &[Entry], index: usize) -> f32 {
     4.0 + rows[..index]
         .iter()
@@ -169,8 +171,24 @@ pub fn row_top(rows: &[Entry], index: usize) -> f32 {
         .sum::<f32>()
 }
 
+pub(super) fn row_height(bar: Option<&ActionBar>) -> f32 {
+    if bar.is_some_and(|b| !b.buttons.is_empty()) {
+        WIN11_ROW_HEIGHT
+    } else {
+        ROW_HEIGHT
+    }
+}
+
+fn rows_span_height(rows: &[Entry], count: usize, bar: Option<&ActionBar>) -> f32 {
+    let row_h = row_height(bar);
+    4.0 + rows[..count]
+        .iter()
+        .map(|row| if row.id == 0 { 7.0 } else { row_h })
+        .sum::<f32>()
+}
+
 pub(super) fn row_top_with_bar(rows: &[Entry], index: usize, bar: Option<&ActionBar>) -> f32 {
-    let base = row_top(rows, index);
+    let base = rows_span_height(rows, index, bar);
     if bar.is_some_and(|b| !b.buttons.is_empty() && !b.bottom) {
         ACTION_BAR_HEIGHT + ACTION_BAR_DIVIDER + base
     } else {
@@ -179,7 +197,7 @@ pub(super) fn row_top_with_bar(rows: &[Entry], index: usize, bar: Option<&Action
 }
 
 pub(super) fn flyout_height(rows: &[Entry], bar: Option<&ActionBar>) -> f32 {
-    let base = row_top(rows, rows.len()) + 4.0;
+    let base = rows_span_height(rows, rows.len(), bar) + 4.0;
     if bar.is_some_and(|b| !b.buttons.is_empty()) {
         base + ACTION_BAR_HEIGHT + ACTION_BAR_DIVIDER
     } else {
@@ -196,7 +214,7 @@ pub(super) fn action_bar_min_width(bar: &ActionBar) -> f32 {
 
 pub(super) fn action_bar_top(rows: &[Entry], bar: &ActionBar) -> f32 {
     if bar.bottom {
-        row_top(rows, rows.len()) + 4.0 + ACTION_BAR_DIVIDER
+        rows_span_height(rows, rows.len(), Some(bar)) + 4.0 + ACTION_BAR_DIVIDER
     } else {
         4.0
     }
@@ -204,7 +222,7 @@ pub(super) fn action_bar_top(rows: &[Entry], bar: &ActionBar) -> f32 {
 
 pub(super) fn action_bar_divider_y(rows: &[Entry], bar: &ActionBar) -> f32 {
     if bar.bottom {
-        row_top(rows, rows.len()) + 4.0 + ACTION_BAR_DIVIDER * 0.5
+        rows_span_height(rows, rows.len(), Some(bar)) + 4.0 + ACTION_BAR_DIVIDER * 0.5
     } else {
         4.0 + ACTION_BAR_HEIGHT + ACTION_BAR_DIVIDER * 0.5
     }
@@ -245,10 +263,11 @@ fn pointer_row_with_bar(
     x: f32,
     y: f32,
 ) -> Option<usize> {
+    let row_h = row_height(bar);
     rows.iter().enumerate().find_map(|(index, row)| {
         let top = row_top_with_bar(rows, index, bar);
         (row.enabled && row.id != 0 && x >= 5.0 && x < width - 5.0
-            && y >= top && y < top + ROW_HEIGHT)
+            && y >= top && y < top + row_h)
             .then_some(index)
     })
 }
@@ -1725,9 +1744,10 @@ fn show_level_with_options(
             if !done.get() && !root_done.get() && let Some((index, initial_focus)) = pending.take() {
                 child_active.set(true);
                 let row_y = row_top_with_bar(&child_rows, index, submenu_bar.as_ref());
+                let row_h = row_height(submenu_bar.as_ref());
                 let row = RECT { left, right: left + width,
                     top: top + (row_y * scale).round() as i32,
-                    bottom: top + ((row_y + ROW_HEIGHT) * scale).round() as i32 };
+                    bottom: top + ((row_y + row_h) * scale).round() as i32 };
                 let child = Submenu {
                     parent_row: row, screen, keyboard_window, root_done, root_button, initial_focus,
                 };
@@ -2647,7 +2667,7 @@ fn flyout_with_action_bar_and_bitmap_icons_renders_colored_icons_and_bar() {
 
         // Verify the bright green bitmap icon was rendered inside row 2's leading 16x16 icon slot.
         let ext_top = row_top_with_bar(&rows, 2, Some(&bar)).round() as u32;
-        let icon_y = ext_top + ((ROW_HEIGHT - 16.0) * 0.5).round() as u32 + 8;
+        let icon_y = ext_top + ((WIN11_ROW_HEIGHT - 16.0) * 0.5).round() as u32 + 8;
         let icon_x = 14 + 8;
         let offset = ((icon_y * width + icon_x) * 4) as usize;
         let px = &pixels[offset..offset + 4];
@@ -2673,4 +2693,68 @@ fn flyout_with_action_bar_and_bitmap_icons_renders_colored_icons_and_bar() {
         });
         assert!(has_label_ink, "expected labeled action bar text ink in button 0 (dark={dark})");
     }
+}
+
+#[test]
+fn win11_shortcuts_left_align_in_shared_column_without_truncation() {
+    let _sta = crate::pane::test_support::apartment();
+    let mut renderer = Renderer::new().unwrap();
+    let rows = [
+        entry(1, "打开", "", "Enter"),
+        entry(2, "复制文件地址", "", "Ctrl+Shift+C"),
+        entry(3, "属性", "", "Alt+Enter"),
+    ];
+    let bar = ActionBar {
+        bottom: false,
+        buttons: vec![
+            ActionButton { id: 10, enabled: true, icon: "\u{e8c6}", svg_icon: Some("windows.cut.svg"), label: "剪切".into(), shortcut: "Ctrl+X" },
+            ActionButton { id: 11, enabled: true, icon: "\u{e8c8}", svg_icon: Some("windows.copy.svg"), label: "复制".into(), shortcut: "Ctrl+C" },
+            ActionButton { id: 12, enabled: true, icon: "\u{e8ac}", svg_icon: Some("windows.rename.svg"), label: "重命名".into(), shortcut: "F2" },
+            ActionButton { id: 13, enabled: true, icon: "\u{e72d}", svg_icon: Some("Windows.ModernShare.svg"), label: "共享".into(), shortcut: "" },
+            ActionButton { id: 14, enabled: true, icon: "\u{e74d}", svg_icon: Some("windows.recycle.svg"), label: "删除".into(), shortcut: "Del" },
+        ],
+    };
+
+    let shared_col = renderer.shared_shortcut_width(&rows);
+    // "Ctrl+Shift+C" at 12 DIP is ~68-76px wide; shared column must exceed 64px so it never clips.
+    assert!(shared_col >= 64.0, "shared shortcut column too narrow: {shared_col}");
+    let width_dip = renderer.menu_width_with_bar(&rows, Some(&bar));
+    let height_dip = flyout_height(&rows, Some(&bar));
+    let width = width_dip.round() as u32;
+    let height = height_dip.round() as u32;
+
+    let pixels = renderer
+        .flyout_with_bar(width, height, 1.0, &rows, None, Some(&bar), None, false, true)
+        .unwrap();
+
+    // Find leftmost ink X inside the right-hand shortcut column for each of the 3 rows.
+    let col_x0 = (width_dip - shared_col - 16.0).floor().max(0.0) as usize;
+    let col_x1 = (width_dip - 12.0).ceil().min(width as f32) as usize;
+    let bg_off = ((4 * width + 10) * 4) as usize;
+    let bg = &pixels[bg_off..bg_off + 4];
+    let mut first_xs = Vec::new();
+    for idx in 0..rows.len() {
+        let top = row_top_with_bar(&rows, idx, Some(&bar)).round() as usize;
+        let bottom = (top + WIN11_ROW_HEIGHT as usize).min(height as usize);
+        let first_x = (col_x0..col_x1)
+            .find(|&x| {
+                (top..bottom).any(|y| {
+                    let o = (y * width as usize + x) * 4;
+                    pixels[o].abs_diff(bg[0]) > 20
+                        || pixels[o + 1].abs_diff(bg[1]) > 20
+                        || pixels[o + 2].abs_diff(bg[2]) > 20
+                })
+            })
+            .unwrap_or_else(|| panic!("no shortcut ink rendered in row {idx}"));
+        first_xs.push(first_x);
+    }
+    // Left-aligned shared column: Enter, Ctrl+Shift+C, and Alt+Enter must align at the same X!
+    let min_x = *first_xs.iter().min().unwrap();
+    let max_x = *first_xs.iter().max().unwrap();
+    assert!(
+        max_x - min_x <= 3,
+        "shortcuts are not left-aligned in a shared column: first_xs={first_xs:?}"
+    );
+    // Win11 native font check
+    assert_eq!(super::fonts::win11_menu_family(), "Segoe UI Variable Text");
 }

@@ -1209,16 +1209,19 @@ fn query_command_store_command(
 // ============================================================================
 
 #[derive(Clone, Debug)]
-struct PackagedVerbEntry {
+struct PackagedVerbGroup {
     package_full_name: String,
+    display_name: Option<String>,
+    logo_rel: Option<String>,
     package_root: PathBuf,
-    clsid: GUID,
-    item_types: Vec<String>,
+    external_location: Option<PathBuf>,
+    explorer_verbs: Vec<(GUID, Vec<String>)>,
+    cloud_verbs: Vec<GUID>,
 }
 
 struct ExtensionCache {
     fingerprint: u64,
-    entries: Vec<PackagedVerbEntry>,
+    groups: Vec<PackagedVerbGroup>,
 }
 
 static EXTENSION_CACHE: Mutex<Option<ExtensionCache>> = Mutex::new(None);
@@ -1230,32 +1233,164 @@ fn build_packaged_extensions(
     bindings: &mut HashMap<u32, CommandBinding>,
     seen_labels: &mut HashSet<String>,
 ) -> Vec<ModernMenuItem> {
-    let candidates = discover_packaged_verbs();
+    let packages = discover_packaged_groups();
+    let sync_roots = enumerate_sync_roots();
+    let in_sync_root = selection_is_in_sync_root(selected, &sync_roots);
     let selection_kinds: Vec<SelectionItemKind> =
         selected.iter().map(SelectionItemKind::from_identity).collect();
     let mut group = Vec::new();
     let mut visited_clsids = HashSet::new();
 
-    for candidate in candidates {
-        if !visited_clsids.insert(candidate.clsid) {
+    for pkg in packages {
+        let mut pkg_items = Vec::new();
+        let mut pkg_seen = HashSet::new();
+        let icon_root = pkg
+            .external_location
+            .as_deref()
+            .unwrap_or(pkg.package_root.as_path());
+
+        // 1. Query FileExplorerContextMenus verbs in manifest declaration order
+        //    (so initializer placeholders like OneDrive's Command0 always run first!).
+        for (clsid, item_types) in &pkg.explorer_verbs {
+            if !verb_matches_selection(item_types, &selection_kinds) {
+                continue;
+            }
+            if !visited_clsids.insert(*clsid) {
+                continue;
+            }
+            if let Some(menu_item) = query_explorer_command(
+                clsid,
+                Some(icon_root),
+                items,
+                next_id,
+                bindings,
+                &mut pkg_seen,
+                0,
+            ) {
+                pkg_items.push(menu_item);
+            }
+        }
+
+        // 2. Query CloudFilesContextMenus verbs when the selection is inside a registered sync root.
+        if in_sync_root && !pkg.cloud_verbs.is_empty() {
+            for clsid in &pkg.cloud_verbs {
+                if !visited_clsids.insert(*clsid) {
+                    continue;
+                }
+                if let Some(menu_item) = query_explorer_command(
+                    clsid,
+                    Some(icon_root),
+                    items,
+                    next_id,
+                    bindings,
+                    &mut pkg_seen,
+                    0,
+                ) {
+                    pkg_items.push(menu_item);
+                }
+            }
+        }
+
+        if pkg_items.is_empty() {
             continue;
         }
-        if !verb_matches_selection(&candidate.item_types, &selection_kinds) {
-            continue;
-        }
-        if let Some(menu_item) = query_explorer_command(
-            &candidate.clsid,
-            Some(&candidate.package_root),
-            items,
-            next_id,
-            bindings,
-            seen_labels,
-            0,
-        ) {
-            group.push(menu_item);
+
+        // 3. Windows 11 `LoadAppGroupMenu` grouping:
+        //    Group into `<DisplayName> >` with `<Logo>` when a package yields >= 2 visible
+        //    commands, OR when a CloudFiles provider (like OneDrive) returns >= 1 command.
+        //    Never double-wrap a single item that is already a cascading submenu.
+        let single_already_submenu = pkg_items.len() == 1
+            && matches!(
+                &pkg_items[0],
+                ModernMenuItem::Command { children, .. } if !children.is_empty()
+            );
+        let should_group = !single_already_submenu
+            && (pkg_items.len() >= 2 || !pkg.cloud_verbs.is_empty())
+            && pkg.display_name.as_deref().is_some_and(|n| !n.is_empty());
+
+        if should_group && let Some(display_name) = &pkg.display_name {
+            let norm = normalize_menu_label(display_name);
+            if !norm.is_empty() && seen_labels.insert(norm) {
+                let logo_icon = load_package_logo(&pkg).or_else(|| {
+                    pkg_items.iter().find_map(|item| match item {
+                        ModernMenuItem::Command { icon, .. } => icon.clone(),
+                        ModernMenuItem::Separator => None,
+                    })
+                });
+                let id = alloc_id(next_id);
+                group.push(ModernMenuItem::Command {
+                    id,
+                    label: display_name.clone(),
+                    enabled: true,
+                    is_default: false,
+                    checked: false,
+                    icon: logo_icon,
+                    canonical_verb: None,
+                    trailing: String::new(),
+                    children: pkg_items,
+                });
+            }
+        } else {
+            for item in pkg_items {
+                if let ModernMenuItem::Command { ref label, .. } = item {
+                    let norm = normalize_menu_label(label);
+                    if norm.is_empty() || !seen_labels.insert(norm) {
+                        continue;
+                    }
+                }
+                group.push(item);
+            }
         }
     }
     group
+}
+
+fn load_package_logo(pkg: &PackagedVerbGroup) -> Option<MenuBitmap> {
+    let logo_rel = pkg.logo_rel.as_deref()?;
+    let normalized = logo_rel.replace('/', "\\");
+    for base in [
+        pkg.external_location.as_deref(),
+        Some(pkg.package_root.as_path()),
+    ]
+    .into_iter()
+    .flatten()
+    {
+        let candidate = base.join(&normalized);
+        if candidate.is_file()
+            && let Some(bmp) = load_icon_location_bgra(&candidate.to_string_lossy(), Some(base))
+        {
+            return Some(bmp);
+        }
+    }
+    None
+}
+
+fn selection_is_in_sync_root(selected: &[ShellIdentity], sync_roots: &[PathBuf]) -> bool {
+    if selected.is_empty() || sync_roots.is_empty() {
+        return false;
+    }
+    selected.iter().all(|id| {
+        let Some(path) = id.file_system_path() else {
+            return false;
+        };
+        path_is_under_any_root(path, sync_roots)
+    })
+}
+
+fn path_is_under_any_root(path: &Path, roots: &[PathBuf]) -> bool {
+    let norm_path = path.to_string_lossy().to_ascii_lowercase();
+    roots.iter().any(|root| {
+        let norm_root = root
+            .to_string_lossy()
+            .trim_end_matches('\\')
+            .to_ascii_lowercase();
+        if norm_root.is_empty() {
+            return false;
+        }
+        norm_path == norm_root
+            || (norm_path.starts_with(&norm_root)
+                && norm_path.as_bytes().get(norm_root.len()) == Some(&b'\\'))
+    })
 }
 
 #[derive(Clone, Debug)]
@@ -1510,12 +1645,13 @@ fn read_explorer_command_icon(
     text
 }
 
-fn discover_packaged_verbs() -> Vec<PackagedVerbEntry> {
+fn discover_packaged_groups() -> Vec<PackagedVerbGroup> {
     let packages = enumerate_installed_packages();
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
-    for (name, root) in &packages {
+    for (name, root, ext) in &packages {
         name.hash(&mut hasher);
         root.hash(&mut hasher);
+        ext.hash(&mut hasher);
     }
     let fingerprint = hasher.finish();
 
@@ -1523,22 +1659,32 @@ fn discover_packaged_verbs() -> Vec<PackagedVerbEntry> {
         && let Some(cache) = guard.as_ref()
         && cache.fingerprint == fingerprint
     {
-        return cache.entries.clone();
+        return cache.groups.clone();
     }
 
-    let mut entries = Vec::new();
-    for (pkg_name, root) in packages {
+    let mut groups = Vec::new();
+    for (pkg_name, root, external_location) in packages {
         let manifest_path = root.join("AppxManifest.xml");
         let Ok(xml) = std::fs::read_to_string(&manifest_path) else {
             continue;
         };
-        if !xml.contains("FileExplorerContextMenus") && !xml.contains("fileExplorerContextMenus") {
+        let has_explorer = xml.contains("FileExplorerContextMenus")
+            || xml.contains("fileExplorerContextMenus");
+        let has_cloud = xml.contains("CloudFilesContextMenus")
+            || xml.contains("cloudFilesContextMenus");
+        if !has_explorer && !has_cloud {
             continue;
         }
-        let parsed = parse_file_explorer_context_menus(&xml);
+
+        let cleaned_xml = strip_xml_comments(&xml);
+        let explorer_parsed = if has_explorer {
+            parse_file_explorer_context_menus(&cleaned_xml)
+        } else {
+            Vec::new()
+        };
         let mut by_clsid: HashMap<GUID, Vec<String>> = HashMap::new();
         let mut order = Vec::new();
-        for (item_type, clsid) in parsed {
+        for (item_type, clsid) in explorer_parsed {
             if !is_clsid_registered(&pkg_name, &clsid) {
                 continue;
             }
@@ -1550,20 +1696,38 @@ fn discover_packaged_verbs() -> Vec<PackagedVerbEntry> {
                 types.push(item_type);
             }
         }
-        for clsid in order {
-            if let Some(item_types) = by_clsid.remove(&clsid) {
-                entries.push(PackagedVerbEntry {
-                    package_full_name: pkg_name.clone(),
-                    package_root: root.clone(),
-                    clsid,
-                    item_types,
-                });
+        let explorer_verbs: Vec<(GUID, Vec<String>)> = order
+            .into_iter()
+            .filter_map(|clsid| by_clsid.remove(&clsid).map(|types| (clsid, types)))
+            .collect();
+
+        let mut cloud_verbs = Vec::new();
+        if has_cloud {
+            for clsid in parse_cloud_files_context_menus(&cleaned_xml) {
+                if is_clsid_registered(&pkg_name, &clsid) && !cloud_verbs.contains(&clsid) {
+                    cloud_verbs.push(clsid);
+                }
             }
         }
+
+        if explorer_verbs.is_empty() && cloud_verbs.is_empty() {
+            continue;
+        }
+
+        let (display_name, logo_rel) = parse_package_properties(&cleaned_xml);
+        groups.push(PackagedVerbGroup {
+            package_full_name: pkg_name,
+            display_name,
+            logo_rel,
+            package_root: root,
+            external_location,
+            explorer_verbs,
+            cloud_verbs,
+        });
     }
 
     // Deterministic ordering by package name so the menu never jitters across opens.
-    entries.sort_by(|a, b| {
+    groups.sort_by(|a, b| {
         a.package_full_name
             .to_ascii_lowercase()
             .cmp(&b.package_full_name.to_ascii_lowercase())
@@ -1572,10 +1736,65 @@ fn discover_packaged_verbs() -> Vec<PackagedVerbEntry> {
     if let Ok(mut guard) = EXTENSION_CACHE.lock() {
         *guard = Some(ExtensionCache {
             fingerprint,
-            entries: entries.clone(),
+            groups: groups.clone(),
         });
     }
-    entries
+    groups
+}
+
+/// Parses `<*:CloudFilesContextMenus>` verb CLSIDs in manifest declaration order.
+fn parse_cloud_files_context_menus(xml: &str) -> Vec<GUID> {
+    const TAG_CLOUD: &str = "cloudfilescontextmenus";
+
+    let cleaned = strip_xml_comments(xml);
+    let xml = cleaned.as_str();
+    let lower = xml.to_ascii_lowercase();
+    let mut results = Vec::new();
+    let mut cursor = 0;
+
+    while let Some((block_start, block_end, next_cursor)) =
+        find_xml_element_body(&lower, TAG_CLOUD, cursor)
+    {
+        let block = &xml[block_start..block_end];
+        for clsid_str in extract_all_xml_attrs(block, "Clsid") {
+            if let Some(guid) = parse_guid(&clsid_str) {
+                results.push(guid);
+            }
+        }
+        cursor = next_cursor;
+    }
+    results
+}
+
+/// Parses `<Properties><DisplayName>` and `<Properties><Logo>` from an `AppxManifest.xml`.
+fn parse_package_properties(xml: &str) -> (Option<String>, Option<String>) {
+    let lower = xml.to_ascii_lowercase();
+    let mut display_name = None;
+    let mut logo = None;
+    if let Some((props_start, props_end, _)) = find_xml_element_body(&lower, "properties", 0) {
+        let props = &xml[props_start..props_end];
+        let props_lower = &lower[props_start..props_end];
+        if let Some((s, e, _)) = find_xml_element_body(props_lower, "displayname", 0) {
+            let val = props[s..e].trim();
+            if !val.is_empty() && !val.to_ascii_lowercase().starts_with("ms-resource:") {
+                display_name = Some(val.to_owned());
+            }
+        }
+        if let Some((s, e, _)) = find_xml_element_body(props_lower, "logo", 0) {
+            let val = props[s..e].trim();
+            if !val.is_empty() {
+                logo = Some(val.to_owned());
+            }
+        }
+    }
+    if display_name.is_none()
+        && let Some(val) = extract_all_xml_attrs(xml, "DisplayName")
+            .into_iter()
+            .find(|v| !v.trim().is_empty() && !v.to_ascii_lowercase().starts_with("ms-resource:"))
+    {
+        display_name = Some(val.trim().to_owned());
+    }
+    (display_name, logo)
 }
 
 /// Parses `<*:FileExplorerContextMenus>` blocks inside an `AppxManifest.xml` without external XML crates.
@@ -1805,6 +2024,7 @@ const HKEY_LOCAL_MACHINE: HKEY = 0x8000_0002usize as HKEY;
 const KEY_READ: u32 = 0x0002_0019;
 const REG_SZ: u32 = 1;
 const REG_EXPAND_SZ: u32 = 2;
+const REG_DWORD: u32 = 4;
 const ERROR_SUCCESS: u32 = 0;
 
 windows_core::link!("advapi32.dll" "system" fn RegOpenKeyExW(
@@ -1823,6 +2043,16 @@ windows_core::link!("advapi32.dll" "system" fn RegEnumKeyExW(
     class: PWSTR,
     class_len: *mut u32,
     last_write: *mut c_void,
+) -> u32);
+windows_core::link!("advapi32.dll" "system" fn RegEnumValueW(
+    hkey: HKEY,
+    index: u32,
+    value_name: PWSTR,
+    value_name_len: *mut u32,
+    reserved: *mut u32,
+    ty: *mut u32,
+    data: *mut u8,
+    data_len: *mut u32,
 ) -> u32);
 windows_core::link!("advapi32.dll" "system" fn RegQueryValueExW(
     hkey: HKEY,
@@ -1918,8 +2148,108 @@ fn reg_read_string(key: &RegKey, value_name: &str) -> Option<String> {
     Some(String::from_utf16_lossy(&buf[..end]))
 }
 
-fn enumerate_installed_packages() -> Vec<(String, PathBuf)> {
-    let mut seen: HashMap<String, PathBuf> = HashMap::new();
+fn reg_read_dword(key: &RegKey, value_name: &str) -> Option<u32> {
+    let wide = HSTRING::from(value_name);
+    let mut ty = 0u32;
+    let mut val = 0u32;
+    let mut bytes = size_of::<u32>() as u32;
+    let status = unsafe {
+        RegQueryValueExW(
+            key.0,
+            PCWSTR(wide.as_ptr()),
+            std::ptr::null_mut(),
+            &raw mut ty,
+            (&raw mut val).cast(),
+            &raw mut bytes,
+        )
+    };
+    (status == ERROR_SUCCESS && ty == REG_DWORD && bytes == size_of::<u32>() as u32).then_some(val)
+}
+
+fn reg_enum_string_values(key: &RegKey) -> Vec<String> {
+    let mut values = Vec::new();
+    let mut index = 0u32;
+    let mut name_buf = [0u16; 256];
+    let mut data_buf = [0u16; 512];
+    loop {
+        let mut name_len = name_buf.len() as u32;
+        let mut ty = 0u32;
+        let mut data_bytes = (data_buf.len() * size_of::<u16>()) as u32;
+        let status = unsafe {
+            RegEnumValueW(
+                key.0,
+                index,
+                PWSTR(name_buf.as_mut_ptr()),
+                &raw mut name_len,
+                std::ptr::null_mut(),
+                &raw mut ty,
+                data_buf.as_mut_ptr().cast(),
+                &raw mut data_bytes,
+            )
+        };
+        if status != ERROR_SUCCESS {
+            break;
+        }
+        if (ty == REG_SZ || ty == REG_EXPAND_SZ) && data_bytes >= 2 {
+            let count = (data_bytes as usize / 2).min(data_buf.len());
+            let end = data_buf[..count]
+                .iter()
+                .position(|&u| u == 0)
+                .unwrap_or(count);
+            if end > 0 {
+                values.push(String::from_utf16_lossy(&data_buf[..end]));
+            }
+        }
+        index += 1;
+    }
+    values
+}
+
+fn enumerate_external_locations() -> HashMap<u32, PathBuf> {
+    let mut map = HashMap::new();
+    let Some(root) = reg_open(
+        HKEY_LOCAL_MACHINE,
+        r"SOFTWARE\Microsoft\Windows\CurrentVersion\AppModel\StateRepository\Cache\PackageExternalLocation\Data",
+    ) else {
+        return map;
+    };
+    for sub in reg_enum_subkeys(&root) {
+        if let Some(sk) = reg_open(root.0, &sub)
+            && let Some(pkg_id) = reg_read_dword(&sk, "Package")
+            && let Some(path) = reg_read_string(&sk, "Path")
+            && !path.is_empty()
+        {
+            map.insert(pkg_id, PathBuf::from(path));
+        }
+    }
+    map
+}
+
+fn enumerate_sync_roots() -> Vec<PathBuf> {
+    let mut roots = Vec::new();
+    let Some(mgr) = reg_open(
+        HKEY_LOCAL_MACHINE,
+        r"SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\SyncRootManager",
+    ) else {
+        return roots;
+    };
+    for provider in reg_enum_subkeys(&mgr) {
+        let user_roots = format!("{provider}\\UserSyncRoots");
+        if let Some(sk) = reg_open(mgr.0, &user_roots) {
+            for val in reg_enum_string_values(&sk) {
+                let p = PathBuf::from(val);
+                if !roots.contains(&p) {
+                    roots.push(p);
+                }
+            }
+        }
+    }
+    roots
+}
+
+fn enumerate_installed_packages() -> Vec<(String, PathBuf, Option<PathBuf>)> {
+    let external_locations = enumerate_external_locations();
+    let mut seen: HashMap<String, (PathBuf, Option<PathBuf>)> = HashMap::new();
 
     // Primary: StateRepository Package Cache (includes BOTH full MSIX and Sparse packages
     // such as VS Code, PowerToys, Bandizip, OneDrive, Notepad, Terminal, NanaZip, Paint, etc.)
@@ -1933,7 +2263,11 @@ fn enumerate_installed_packages() -> Vec<(String, PathBuf)> {
                 && let Some(location) = reg_read_string(&sk, "InstalledLocation")
                 && !location.is_empty()
             {
-                seen.entry(full_name).or_insert_with(|| PathBuf::from(location));
+                let ext = u32::from_str_radix(&sub, 16)
+                    .ok()
+                    .and_then(|id| external_locations.get(&id).cloned());
+                seen.entry(full_name)
+                    .or_insert_with(|| (PathBuf::from(location), ext));
             }
         }
     }
@@ -1948,12 +2282,16 @@ fn enumerate_installed_packages() -> Vec<(String, PathBuf)> {
                 && let Some(location) = reg_read_string(&sk, "PackageRootFolder")
                 && !location.is_empty()
             {
-                seen.entry(pkg_name).or_insert_with(|| PathBuf::from(location));
+                seen.entry(pkg_name)
+                    .or_insert_with(|| (PathBuf::from(location), None));
             }
         }
     }
 
-    let mut list: Vec<_> = seen.into_iter().collect();
+    let mut list: Vec<_> = seen
+        .into_iter()
+        .map(|(name, (root, ext))| (name, root, ext))
+        .collect();
     list.sort_by(|a, b| a.0.cmp(&b.0));
     list
 }
@@ -2581,7 +2919,7 @@ mod tests {
         assert!(menu.items().len() >= 4);
 
         // Packaged extension discovery runs cleanly without panicking and finds live Win11 packages
-        let discovered = discover_packaged_verbs();
+        let discovered = discover_packaged_groups();
         assert!(
             !discovered.is_empty(),
             "expected at least one packaged fileExplorerContextMenus extension on Windows 11"
@@ -2705,6 +3043,69 @@ mod tests {
             Some(ModernMenuItem::Command { id, trailing, .. })
                 if *id == menu.show_more_options_id() && trailing.is_empty()
         ));
+        // If OneDrive is installed, verify it renders as a grouped `OneDrive >` submenu with its logo!
+        if let Some(ModernMenuItem::Command {
+            label,
+            icon,
+            children,
+            ..
+        }) = menu.items().iter().find(|item| {
+            matches!(item, ModernMenuItem::Command { label, .. } if label.eq_ignore_ascii_case("OneDrive"))
+        }) {
+            assert!(icon.is_some(), "expected OneDrive submenu to carry AppBlue.png logo");
+            assert!(
+                !children.is_empty(),
+                "expected {label} to be a cascading submenu with child actions"
+            );
+        }
+    }
+
+    #[test]
+    fn cloud_files_manifest_and_properties_parsing() {
+        let xml = r#"
+        <Package>
+          <Properties>
+            <DisplayName>OneDrive</DisplayName>
+            <Logo>AppBlue.png</Logo>
+          </Properties>
+          <Applications>
+            <Application>
+              <Extensions>
+                <desktop3:Extension Category="windows.cloudFiles">
+                  <desktop3:CloudFiles>
+                    <desktop3:CloudFilesContextMenus>
+                      <desktop3:Verb Id="OD00" Clsid="5250E46F-BB09-D602-5891-F476DC89B700" />
+                      <desktop3:Verb Id="OD01" Clsid="5250E46F-BB09-D602-5891-F476DC89B701" />
+                    </desktop3:CloudFilesContextMenus >
+                  </desktop3:CloudFiles>
+                </desktop3:Extension>
+              </Extensions>
+            </Application>
+          </Applications>
+        </Package>
+        "#;
+        let (display, logo) = parse_package_properties(xml);
+        assert_eq!(display.as_deref(), Some("OneDrive"));
+        assert_eq!(logo.as_deref(), Some("AppBlue.png"));
+        let verbs = parse_cloud_files_context_menus(xml);
+        assert_eq!(verbs.len(), 2);
+        assert_eq!(
+            format_guid_braced(&verbs[0]),
+            "{5250E46F-BB09-D602-5891-F476DC89B700}"
+        );
+        assert_eq!(
+            format_guid_braced(&verbs[1]),
+            "{5250E46F-BB09-D602-5891-F476DC89B701}"
+        );
+    }
+
+    #[test]
+    fn sync_root_path_matching_respects_boundaries() {
+        let roots = vec![PathBuf::from(r"E:\OneDrive")];
+        assert!(path_is_under_any_root(Path::new(r"E:\OneDrive\Docs\a.txt"), &roots));
+        assert!(path_is_under_any_root(Path::new(r"e:\onedrive\sub"), &roots));
+        assert!(!path_is_under_any_root(Path::new(r"E:\OneDriveOther\a.txt"), &roots));
+        assert!(!path_is_under_any_root(Path::new(r"C:\Users\Test\a.txt"), &roots));
     }
 
     #[test]
