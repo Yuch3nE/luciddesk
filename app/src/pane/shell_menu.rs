@@ -66,6 +66,79 @@ fn quick_action_glyph(kind: QuickActionKind) -> &'static str {
     }
 }
 
+fn quick_action_svg(kind: QuickActionKind) -> &'static str {
+    match kind {
+        QuickActionKind::Cut => "windows.cut.svg",
+        QuickActionKind::Copy => "windows.copy.svg",
+        QuickActionKind::Rename => "windows.rename.svg",
+        QuickActionKind::Share => "Windows.ModernShare.svg",
+        QuickActionKind::Delete => "windows.recycle.svg",
+    }
+}
+
+fn verb_svg_icon(verb: Option<&str>) -> Option<&'static str> {
+    let verb = verb?;
+    if verb.eq_ignore_ascii_case("Windows.SendToMyPhone")
+        || verb.eq_ignore_ascii_case("sendtomyphone")
+    {
+        Some("windows.sendtomyphone.svg")
+    } else if verb.eq_ignore_ascii_case("Windows.Share") || verb.eq_ignore_ascii_case("share") {
+        Some("Windows.ModernShare.svg")
+    } else if verb.eq_ignore_ascii_case("runas") {
+        Some("RunAsAdmin.svg")
+    } else if verb.eq_ignore_ascii_case("openas") {
+        Some("windows.openwith.svg")
+    } else if verb.eq_ignore_ascii_case("opencontaining")
+        || verb.eq_ignore_ascii_case("openlocation")
+        || verb.eq_ignore_ascii_case("findtarget")
+        || verb.eq_ignore_ascii_case("openfilelocation")
+    {
+        Some("windows.shortcut.opencontaining.svg")
+    } else if verb.eq_ignore_ascii_case("opennewwindow") {
+        Some("windows.opennewwindow.svg")
+    } else if verb.eq_ignore_ascii_case("pintostartscreen") {
+        Some("PinToStartScreen.svg")
+    } else if verb.eq_ignore_ascii_case("unpinfromstartscreen") {
+        Some("windows.unpinfromstartscreen.svg")
+    } else if verb.eq_ignore_ascii_case("pintohome") {
+        Some("windows.pintohome.svg")
+    } else if verb.eq_ignore_ascii_case("unpinfromhome") {
+        Some("windows.unpinfromhome.svg")
+    } else if verb.eq_ignore_ascii_case("Windows.PinToHomeFile")
+        || verb.eq_ignore_ascii_case("Windows.AddToFavorites")
+        || verb.eq_ignore_ascii_case("addtofavorites")
+    {
+        Some("windows.pintohomefile.svg")
+    } else if verb.eq_ignore_ascii_case("Windows.CompressTo")
+        || verb.eq_ignore_ascii_case("compress")
+        || verb.eq_ignore_ascii_case("Windows.CompressedFolder.CompressTo")
+    {
+        Some("Windows.Zip.Action.svg")
+    } else if verb.eq_ignore_ascii_case("extract")
+        || verb.eq_ignore_ascii_case("Windows.CompressedFolder.ExtractAll")
+    {
+        Some("windows.compressedfile.extract.svg")
+    } else if verb.eq_ignore_ascii_case("copyaspath")
+        || verb.eq_ignore_ascii_case("Windows.CopyAsPath")
+    {
+        Some("windows.copyaspath.svg")
+    } else if verb.eq_ignore_ascii_case("properties") {
+        Some("windows.properties.svg")
+    } else if verb.eq_ignore_ascii_case("print") {
+        Some("print.svg")
+    } else if verb.eq_ignore_ascii_case("mount") {
+        Some("windows.mount.svg")
+    } else if verb.eq_ignore_ascii_case("eject") {
+        Some("windows.eject.svg")
+    } else if verb.eq_ignore_ascii_case("empty") {
+        Some("windows.recyclebin.empty.svg")
+    } else if verb.eq_ignore_ascii_case("showmoreoptions") {
+        Some("expandtoclassic.svg")
+    } else {
+        None
+    }
+}
+
 fn verb_fallback_glyph(verb: Option<&str>) -> &'static str {
     let Some(verb) = verb else {
         return "";
@@ -139,11 +212,20 @@ fn convert_item(item: &ModernMenuItem) -> Entry {
             trailing,
             children,
         } => {
-            let bitmap = icon.as_ref().map(|bmp| BitmapIcon {
-                width: bmp.width,
-                height: bmp.height,
-                bgra: Arc::from(bmp.bgra.as_slice()),
-            });
+            let svg_icon = verb_svg_icon(canonical_verb.as_deref())
+                .filter(|name| super::win11_svg::has_svg(name));
+            // Prefer the crisp native Win11 dual-tone SVG (e.g. `RunAsAdmin.svg`) over a legacy
+            // stock bitmap when available; keep real colored app/extension bitmaps (like `open`
+            // and packaged `IExplorerCommand`s) intact.
+            let bitmap = if svg_icon.is_some() {
+                None
+            } else {
+                icon.as_ref().map(|bmp| BitmapIcon {
+                    width: bmp.width,
+                    height: bmp.height,
+                    bgra: Arc::from(bmp.bgra.as_slice()),
+                })
+            };
             let glyph = if bitmap.is_some() {
                 ""
             } else if *checked {
@@ -158,6 +240,7 @@ fn convert_item(item: &ModernMenuItem) -> Entry {
                 Cow::Owned(trailing.clone()),
             );
             row.enabled = *enabled;
+            row.svg_icon = svg_icon;
             row.bitmap = bitmap;
             row.bold = *is_default;
             row.children = children.iter().map(convert_item).collect();
@@ -174,6 +257,7 @@ fn build_action_bar(menu: &ModernContextMenu) -> Option<ActionBar> {
             id: action.id as i32,
             enabled: action.enabled,
             icon: quick_action_glyph(action.kind),
+            svg_icon: Some(quick_action_svg(action.kind)),
             label: Cow::Owned(action.label.clone()),
             shortcut: action.shortcut,
         })

@@ -475,54 +475,93 @@ impl Renderer {
                 }
             }
             let draw_ink = |text: &Brush, muted: &Brush, disabled: &Brush| {
-                self.draw_flyout_ink(&target, rows, active_bar, width, text, muted, disabled);
+                self.draw_flyout_ink(&target, rows, active_bar, width, dark, text, muted, disabled);
             };
             if native {
                 shadow.draw(&target, &outer.rect, dark, draw_ink);
             }
             draw_ink(&text, &muted, &disabled);
-            self.draw_flyout_bitmaps(&target, rows, active_bar);
+            self.draw_flyout_bitmaps(&target, rows, active_bar, width, dark, &text, &disabled);
             target.finish()
         })
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn draw_flyout_bitmaps(
         &self,
         target: &canvas::DrawPass<'_>,
         rows: &[super::menu::Entry],
         action_bar: Option<&super::menu::ActionBar>,
+        width: f32,
+        dark: bool,
+        text: &Brush,
+        disabled: &Brush,
     ) {
         const ICON_SIZE: f32 = 16.0;
+        if let Some(bar) = action_bar {
+            for (index, button) in bar.buttons.iter().enumerate() {
+                if let Some(svg_name) = button.svg_icon
+                    && let Some(bytes) = super::win11_svg::load_svg_bytes(svg_name, dark)
+                {
+                    let rect = super::menu::action_button_rect(bar, index, width, rows);
+                    let svg_slot = Rect::from_xywh(
+                        rect.x + (rect.width - ICON_SIZE) * 0.5,
+                        rect.y + 8.0,
+                        ICON_SIZE,
+                        ICON_SIZE,
+                    );
+                    if !target.draw_svg_bytes(
+                        &bytes,
+                        &svg_slot,
+                        if button.enabled { 1.0 } else { 0.4 },
+                    ) {
+                        let brush = if button.enabled { text } else { disabled };
+                        let icon_slot = Rect::from_xywh(rect.x, rect.y + 6.0, rect.width, 20.0);
+                        target.clipped_icon(button.icon, &self.action_bar_icons, &icon_slot, brush);
+                    }
+                }
+            }
+        }
         let icon_left = if action_bar.is_some() { 14.0 } else { 13.0 };
         for (index, row) in rows.iter().enumerate() {
             if row.id == 0 {
                 continue;
             }
+            let top = super::menu::row_top_with_bar(rows, index, action_bar);
+            let slot = Rect::from_xywh(
+                icon_left,
+                top + (super::menu::ROW_HEIGHT - ICON_SIZE) * 0.5,
+                ICON_SIZE,
+                ICON_SIZE,
+            );
+            let opacity = if row.enabled { 1.0 } else { 0.4 };
             if let Some(bitmap) = &row.bitmap {
-                let top = super::menu::row_top_with_bar(rows, index, action_bar);
-                let slot = Rect::from_xywh(
-                    icon_left,
-                    top + (super::menu::ROW_HEIGHT - ICON_SIZE) * 0.5,
-                    ICON_SIZE,
-                    ICON_SIZE,
+                target.draw_bgra_bitmap(&bitmap.bgra, bitmap.width, bitmap.height, &slot, opacity);
+            } else if let Some(svg_name) = row.svg_icon
+                && let Some(bytes) = super::win11_svg::load_svg_bytes(svg_name, dark)
+                && !target.draw_svg_bytes(&bytes, &slot, opacity)
+                && !row.icon.is_empty()
+            {
+                let primary = if row.enabled { text } else { disabled };
+                let glyph_slot = Rect::from_xywh(
+                    if action_bar.is_some() { 13.0 } else { 12.0 },
+                    top,
+                    18.0,
+                    super::menu::ROW_HEIGHT,
                 );
-                target.draw_bgra_bitmap(
-                    &bitmap.bgra,
-                    bitmap.width,
-                    bitmap.height,
-                    &slot,
-                    if row.enabled { 1.0 } else { 0.4 },
-                );
+                target.clipped_icon(row.icon, &self.menu_icons, &glyph_slot, primary);
             }
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn draw_flyout_ink(
         &self,
         target: &canvas::DrawPass<'_>,
         rows: &[super::menu::Entry],
         action_bar: Option<&super::menu::ActionBar>,
         width: f32,
+        dark: bool,
         text: &Brush,
         muted: &Brush,
         disabled: &Brush,
@@ -531,8 +570,14 @@ impl Renderer {
             for (index, button) in bar.buttons.iter().enumerate() {
                 let rect = super::menu::action_button_rect(bar, index, width, rows);
                 let brush = if button.enabled { text } else { disabled };
-                let icon_slot = Rect::from_xywh(rect.x, rect.y + 6.0, rect.width, 20.0);
-                target.clipped_icon(button.icon, &self.action_bar_icons, &icon_slot, brush);
+                let has_svg = button
+                    .svg_icon
+                    .and_then(|svg| super::win11_svg::load_svg_bytes(svg, dark))
+                    .is_some();
+                if !has_svg {
+                    let icon_slot = Rect::from_xywh(rect.x, rect.y + 6.0, rect.width, 20.0);
+                    target.clipped_icon(button.icon, &self.action_bar_icons, &icon_slot, brush);
+                }
                 let label_slot = Rect::from_xywh(
                     rect.x + 2.0,
                     rect.y + 27.0,
@@ -561,7 +606,11 @@ impl Renderer {
             let secondary = if row.enabled { muted } else { disabled };
             let trailing_width = row.trailing_width();
             let label_right_pad = if trailing_width > 0.0 { trailing_width + 18.0 } else { 14.0 };
-            if has_leading_icon && row.bitmap.is_none() && !row.icon.is_empty() {
+            let has_svg = row
+                .svg_icon
+                .and_then(|svg| super::win11_svg::load_svg_bytes(svg, dark))
+                .is_some();
+            if has_leading_icon && row.bitmap.is_none() && !has_svg && !row.icon.is_empty() {
                 let slot = Rect::from_xywh(icon_left, top, 18.0, super::menu::ROW_HEIGHT);
                 if row
                     .icon

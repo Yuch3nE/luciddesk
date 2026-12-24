@@ -977,11 +977,12 @@ fn build_primary_and_utility_section(
         );
     }
 
-    // 8. Pin to Start (`pintostartscreen`)
+    // 8. Pin / Unpin from Start (`pintostartscreen` / `unpinfromstartscreen`)
     if let Some(idx) = raw_items.iter().position(|r| {
-        r.verb
-            .as_deref()
-            .is_some_and(|v| v.eq_ignore_ascii_case("pintostartscreen"))
+        r.verb.as_deref().is_some_and(|v| {
+            v.eq_ignore_ascii_case("pintostartscreen")
+                || v.eq_ignore_ascii_case("unpinfromstartscreen")
+        })
     }) {
         push_raw_item(
             &mut group, context, &mut raw_items[idx], false, false, None, None,
@@ -989,11 +990,11 @@ fn build_primary_and_utility_section(
         );
     }
 
-    // 9. Pin to Quick access (`pintohome`) or Add to Favorites (`Windows.PinToHomeFile` / `Windows.AddToFavorites`)
+    // 9. Pin / Unpin from Quick access (`pintohome` / `unpinfromhome`) or Add to Favorites (`Windows.PinToHomeFile`)
     let added_pin_home = if let Some(idx) = raw_items.iter().position(|r| {
-        r.verb
-            .as_deref()
-            .is_some_and(|v| v.eq_ignore_ascii_case("pintohome"))
+        r.verb.as_deref().is_some_and(|v| {
+            v.eq_ignore_ascii_case("pintohome") || v.eq_ignore_ascii_case("unpinfromhome")
+        })
     }) {
         push_raw_item(
             &mut group, context, &mut raw_items[idx], false, false, None, None,

@@ -531,6 +531,114 @@ impl DrawPass<'_> {
         }
     }
 
+    /// Renders an SVG document onto the Direct2D device context using `ID2D1DeviceContext5`
+    /// (`CreateSvgDocument` + `DrawSvgDocument`). Returns `false` if unsupported or invalid.
+    pub(super) fn draw_svg_bytes(&self, svg_bytes: &[u8], dest: &c::Rect, opacity: f32) -> bool {
+        use std::ffi::c_void;
+        use windows::Win32::Graphics::Direct2D::{
+            Common::D2D_SIZE_F, ID2D1DeviceContext_Vtbl,
+        };
+        use windows_core::{GUID, HRESULT, Interface};
+
+        const IID_ID2D1_DEVICE_CONTEXT5: GUID =
+            GUID::from_u128(0x7836_d248_68cc_4df6_b9e8_de99_1bf6_2eb7);
+        // ID2D1DeviceContext1 (+3) + 2 (+11) + 3 (+2) + 4 (+7) = +23 slots above ID2D1DeviceContext
+        const BASE_SLOTS: usize = size_of::<ID2D1DeviceContext_Vtbl>() / size_of::<usize>();
+        const SLOT_CREATE_SVG_DOCUMENT: usize = BASE_SLOTS + 23;
+        const SLOT_DRAW_SVG_DOCUMENT: usize = BASE_SLOTS + 24;
+
+        type ReleaseFn = unsafe extern "system" fn(*mut c_void) -> u32;
+        type CreateSvgDocFn = unsafe extern "system" fn(
+            *mut c_void,
+            *mut c_void,
+            D2D_SIZE_F,
+            *mut *mut c_void,
+        ) -> HRESULT;
+        type DrawSvgDocFn = unsafe extern "system" fn(*mut c_void, *mut c_void);
+
+        windows_core::link!("shlwapi.dll" "system" fn SHCreateMemStream(
+            p_init: *const u8,
+            cb_init: u32,
+        ) -> *mut c_void);
+
+        struct RawCom(*mut c_void);
+        impl Drop for RawCom {
+            fn drop(&mut self) {
+                if !self.0.is_null() {
+                    unsafe {
+                        let vtbl = *(self.0 as *const *const usize);
+                        let release: ReleaseFn = std::mem::transmute(*vtbl.add(2));
+                        release(self.0);
+                    }
+                }
+            }
+        }
+
+        let width = dest.right - dest.left;
+        let height = dest.bottom - dest.top;
+        if svg_bytes.is_empty() || width <= 0.0 || height <= 0.0 {
+            return false;
+        }
+        let Ok(len) = u32::try_from(svg_bytes.len()) else {
+            return false;
+        };
+
+        unsafe {
+            let mut ctx5_raw: *mut c_void = std::ptr::null_mut();
+            let qi_hr = (self.native.vtable().base__.base__.base__.QueryInterface)(
+                self.native.as_raw(),
+                &IID_ID2D1_DEVICE_CONTEXT5,
+                &raw mut ctx5_raw,
+            );
+            if qi_hr.is_err() || ctx5_raw.is_null() {
+                return false;
+            }
+            let ctx5 = RawCom(ctx5_raw);
+
+            let stream_raw = SHCreateMemStream(svg_bytes.as_ptr(), len);
+            if stream_raw.is_null() {
+                return false;
+            }
+            let stream = RawCom(stream_raw);
+
+            let vtbl = *(ctx5.0 as *const *const usize);
+            let create_svg: CreateSvgDocFn = std::mem::transmute(*vtbl.add(SLOT_CREATE_SVG_DOCUMENT));
+            let draw_svg: DrawSvgDocFn = std::mem::transmute(*vtbl.add(SLOT_DRAW_SVG_DOCUMENT));
+
+            let mut svg_raw: *mut c_void = std::ptr::null_mut();
+            let hr = create_svg(
+                ctx5.0,
+                stream.0,
+                D2D_SIZE_F { width, height },
+                &raw mut svg_raw,
+            );
+            if hr.is_err() || svg_raw.is_null() {
+                return false;
+            }
+            let svg_doc = RawCom(svg_raw);
+
+            let mut previous = windows_numerics::Matrix3x2::default();
+            self.native.GetTransform(&raw mut previous);
+            // Compose translation (dest.left, dest.top) before `previous` so DPI/world transforms stay intact.
+            let translated = windows_numerics::Matrix3x2 {
+                m11: previous.m11,
+                m12: previous.m12,
+                m21: previous.m21,
+                m22: previous.m22,
+                m31: dest.left * previous.m11 + dest.top * previous.m21 + previous.m31,
+                m32: dest.left * previous.m12 + dest.top * previous.m22 + previous.m32,
+            };
+            self.native.SetTransform(&translated);
+            let layer = (opacity < 0.999)
+                .then(|| self.opacity_layer(&c::Rect::from_xywh(0.0, 0.0, width, height), opacity))
+                .flatten();
+            draw_svg(ctx5.0, svg_doc.0);
+            drop(layer);
+            self.native.SetTransform(&previous);
+            true
+        }
+    }
+
     pub(super) fn draw_elevation_border(
         &self,
         shape: &c::RoundedRect,

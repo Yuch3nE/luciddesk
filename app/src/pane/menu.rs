@@ -82,6 +82,7 @@ pub struct ActionButton {
     pub id: i32,
     pub enabled: bool,
     pub icon: &'static str,
+    pub svg_icon: Option<&'static str>,
     pub label: std::borrow::Cow<'static, str>,
     pub shortcut: &'static str,
 }
@@ -108,6 +109,7 @@ pub struct Entry {
     pub enabled: bool,
     pub label: std::borrow::Cow<'static, str>,
     pub icon: &'static str,
+    pub svg_icon: Option<&'static str>,
     pub bitmap: Option<BitmapIcon>,
     pub bold: bool,
     pub trailing: std::borrow::Cow<'static, str>,
@@ -130,8 +132,10 @@ impl Entry {
 }
 
 pub(super) fn has_leading_column(rows: &[Entry]) -> bool {
-    rows.iter()
-        .any(|row| row.id != 0 && (row.checkable || !row.icon.is_empty() || row.bitmap.is_some()))
+    rows.iter().any(|row| {
+        row.id != 0
+            && (row.checkable || !row.icon.is_empty() || row.svg_icon.is_some() || row.bitmap.is_some())
+    })
 }
 
 pub const ROW_HEIGHT: f32 = super::control_style::HEIGHT;
@@ -448,6 +452,7 @@ pub(crate) fn entry(
         enabled: true,
         label: label.into(),
         icon,
+        svg_icon: None,
         bitmap: None,
         bold: false,
         trailing: trailing.into(),
@@ -2514,9 +2519,9 @@ fn action_bar_layout_and_hit_testing_work_at_top_and_bottom() {
     let make_bar = |bottom| ActionBar {
         bottom,
         buttons: vec![
-            ActionButton { id: 1, enabled: true, icon: "\u{e8c6}", label: "Cut".into(), shortcut: "Ctrl+X" },
-            ActionButton { id: 2, enabled: false, icon: "\u{e8c8}", label: "Copy".into(), shortcut: "Ctrl+C" },
-            ActionButton { id: 3, enabled: true, icon: "\u{e74d}", label: "Delete".into(), shortcut: "Del" },
+            ActionButton { id: 1, enabled: true, icon: "\u{e8c6}", svg_icon: None, label: "Cut".into(), shortcut: "Ctrl+X" },
+            ActionButton { id: 2, enabled: false, icon: "\u{e8c8}", svg_icon: None, label: "Copy".into(), shortcut: "Ctrl+C" },
+            ActionButton { id: 3, enabled: true, icon: "\u{e74d}", svg_icon: None, label: "Delete".into(), shortcut: "Del" },
         ],
     };
     let width = 260.0;
@@ -2556,9 +2561,9 @@ fn keyboard_focus_navigates_seamlessly_between_action_bar_and_rows() {
     let bar = ActionBar {
         bottom: false,
         buttons: vec![
-            ActionButton { id: 1, enabled: true, icon: "\u{e8c6}", label: "Cut".into(), shortcut: "Ctrl+X" },
-            ActionButton { id: 2, enabled: false, icon: "\u{e8c8}", label: "Copy".into(), shortcut: "Ctrl+C" },
-            ActionButton { id: 3, enabled: true, icon: "\u{e74d}", label: "Delete".into(), shortcut: "Del" },
+            ActionButton { id: 1, enabled: true, icon: "\u{e8c6}", svg_icon: None, label: "Cut".into(), shortcut: "Ctrl+X" },
+            ActionButton { id: 2, enabled: false, icon: "\u{e8c8}", svg_icon: None, label: "Copy".into(), shortcut: "Ctrl+C" },
+            ActionButton { id: 3, enabled: true, icon: "\u{e74d}", svg_icon: None, label: "Delete".into(), shortcut: "Del" },
         ],
     };
 
@@ -2620,11 +2625,11 @@ fn flyout_with_action_bar_and_bitmap_icons_renders_colored_icons_and_bar() {
     let bar = ActionBar {
         bottom: false,
         buttons: vec![
-            ActionButton { id: 1, enabled: true, icon: "\u{e8c6}", label: "Cut".into(), shortcut: "Ctrl+X" },
-            ActionButton { id: 2, enabled: true, icon: "\u{e8c8}", label: "Copy".into(), shortcut: "Ctrl+C" },
-            ActionButton { id: 3, enabled: true, icon: "\u{e8ac}", label: "Rename".into(), shortcut: "F2" },
-            ActionButton { id: 4, enabled: false, icon: "\u{e72d}", label: "Share".into(), shortcut: "" },
-            ActionButton { id: 5, enabled: true, icon: "\u{e74d}", label: "Delete".into(), shortcut: "Del" },
+            ActionButton { id: 1, enabled: true, icon: "\u{e8c6}", svg_icon: Some("windows.cut.svg"), label: "Cut".into(), shortcut: "Ctrl+X" },
+            ActionButton { id: 2, enabled: true, icon: "\u{e8c8}", svg_icon: Some("windows.copy.svg"), label: "Copy".into(), shortcut: "Ctrl+C" },
+            ActionButton { id: 3, enabled: true, icon: "\u{e8ac}", svg_icon: Some("windows.rename.svg"), label: "Rename".into(), shortcut: "F2" },
+            ActionButton { id: 4, enabled: false, icon: "\u{e72d}", svg_icon: Some("Windows.ModernShare.svg"), label: "Share".into(), shortcut: "" },
+            ActionButton { id: 5, enabled: true, icon: "\u{e74d}", svg_icon: Some("windows.recycle.svg"), label: "Delete".into(), shortcut: "Del" },
         ],
     };
 

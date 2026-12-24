@@ -58,6 +58,7 @@ mod canvas;
 mod composition;
 mod fonts;
 mod image_pool;
+mod win11_svg;
 mod interface_flags;
 mod label;
 mod native_editor;
