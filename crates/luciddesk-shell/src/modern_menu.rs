@@ -1348,15 +1348,9 @@ fn build_packaged_extensions(
             }
         }
     }
-    // Sort modern extensions naturally by display label (ASCII alphabetically first,
-    // e.g. Bandizip -> NanaZip -> OneDrive, followed by localized entries).
-    group.sort_by(|a, b| {
-        let key = |item: &ModernMenuItem| match item {
-            ModernMenuItem::Command { label, .. } => label.to_ascii_lowercase(),
-            ModernMenuItem::Separator => String::new(),
-        };
-        key(a).cmp(&key(b))
-    });
+    // Preserve the Win11 `LoadAppGroupMenu` package display-name ordering established in
+    // `discover_packaged_groups()` (e.g. Bandizip -> NanaZip -> OneDrive -> PowerToys ->
+    // QQ -> Thunder -> VS Code -> Windows Notepad).
     group
 }
 
@@ -1741,11 +1735,16 @@ fn discover_packaged_groups() -> Vec<PackagedVerbGroup> {
         });
     }
 
-    // Deterministic ordering by package name so the menu never jitters across opens.
+    // Sort by Package DisplayName (falling back to vendor-stripped package name when
+    // DisplayName is an unresolved ms-resource: URI), matching Windows 11 `LoadAppGroupMenu`.
     groups.sort_by(|a, b| {
-        a.package_full_name
-            .to_ascii_lowercase()
-            .cmp(&b.package_full_name.to_ascii_lowercase())
+        package_sort_key(a)
+            .cmp(&package_sort_key(b))
+            .then_with(|| {
+                a.package_full_name
+                    .to_ascii_lowercase()
+                    .cmp(&b.package_full_name.to_ascii_lowercase())
+            })
     });
 
     if let Ok(mut guard) = EXTENSION_CACHE.lock() {
@@ -1755,6 +1754,22 @@ fn discover_packaged_groups() -> Vec<PackagedVerbGroup> {
         });
     }
     groups
+}
+
+/// Sort key matching Windows 11 `LoadAppGroupMenu` ordering: prefer the package's resolved
+/// `DisplayName`; when absent (e.g. unresolved `ms-resource:`), strip any vendor prefix from
+/// the package name (`Microsoft.WindowsNotepad_...` -> `windowsnotepad`).
+fn package_sort_key(pkg: &PackagedVerbGroup) -> String {
+    if let Some(name) = pkg.display_name.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        return name.to_ascii_lowercase();
+    }
+    let base = pkg
+        .package_full_name
+        .split('_')
+        .next()
+        .unwrap_or(pkg.package_full_name.as_str());
+    let tail = base.rsplit('.').next().unwrap_or(base);
+    tail.to_ascii_lowercase()
 }
 
 /// Parses `<*:CloudFilesContextMenus>` verb CLSIDs in manifest declaration order.
@@ -3186,6 +3201,49 @@ mod tests {
         assert_eq!(
             format_copy_as_path(&paths),
             "\"C:\\Alpha\\one.txt\"\r\n\"C:\\Beta\\two.txt\""
+        );
+    }
+
+    #[test]
+    fn package_sort_key_matches_win11_app_group_order() {
+        let mk = |pkg: &str, display: Option<&str>| PackagedVerbGroup {
+            package_full_name: pkg.to_owned(),
+            display_name: display.map(str::to_owned),
+            logo_rel: None,
+            package_root: PathBuf::new(),
+            external_location: None,
+            explorer_verbs: Vec::new(),
+            cloud_verbs: Vec::new(),
+        };
+        let mut groups = vec![
+            mk("Microsoft.WindowsNotepad_11.0_x64__8wekyb3d8bbwe", None),
+            mk("Microsoft.VisualStudioCode_1.0_neutral__8wekyb3d8bbwe", Some("Visual Studio Code")),
+            mk("ThunderExt1_1.0_x64__k7m", Some("ThunderExt1")),
+            mk("QQExtension_1.0_neutral__fv0", Some("QQExtension")),
+            mk("Microsoft.PowerToys.PowerRenameContextMenu_0.1_neutral__8w", Some("PowerToys PowerRename Context Menu")),
+            mk("Microsoft.PowerToys.FileLocksmithContextMenu_0.1_neutral__8w", Some("PowerToys FileLocksmith Context Menu")),
+            mk("Microsoft.OneDriveSync_26.0_neutral__8w", Some("OneDrive")),
+            mk("40174MouriNaruto.NanaZip_7.0_x64__gnj", Some("NanaZip")),
+            mk("BandizipShellext3_1.0_x64__k54", Some("Bandizip")),
+        ];
+        groups.sort_by(|a, b| package_sort_key(a).cmp(&package_sort_key(b)));
+        let names: Vec<&str> = groups
+            .iter()
+            .map(|g| g.package_full_name.split('_').next().unwrap())
+            .collect();
+        assert_eq!(
+            names,
+            vec![
+                "BandizipShellext3",
+                "40174MouriNaruto.NanaZip",
+                "Microsoft.OneDriveSync",
+                "Microsoft.PowerToys.FileLocksmithContextMenu",
+                "Microsoft.PowerToys.PowerRenameContextMenu",
+                "QQExtension",
+                "ThunderExt1",
+                "Microsoft.VisualStudioCode",
+                "Microsoft.WindowsNotepad",
+            ]
         );
     }
 }

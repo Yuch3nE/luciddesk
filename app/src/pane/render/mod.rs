@@ -161,6 +161,7 @@ pub struct Renderer {
     tab_title_active: windows::canvas::TextFormat,
     column_label_widths: [f32; 4],
     sort_icons: windows::canvas::TextFormat,
+    menu_chevron: windows::canvas::TextFormat,
     menu_shortcut: windows::canvas::TextFormat,
     menu_icons: windows::canvas::TextFormat,
     action_bar_icons: windows::canvas::TextFormat,
@@ -245,23 +246,43 @@ impl Renderer {
         if max > 0.0 { max.ceil() + 4.0 } else { 0.0 }
     }
 
+    #[cfg_attr(not(test), allow(dead_code))]
     pub(super) fn menu_width_with_bar(
         &self,
         rows: &[super::menu::Entry],
         action_bar: Option<&super::menu::ActionBar>,
+    ) -> f32 {
+        let has_action_bar = action_bar.is_some_and(|bar| !bar.buttons.is_empty());
+        self.menu_width_styled(rows, action_bar, has_action_bar)
+    }
+
+    pub(super) fn menu_width_styled(
+        &self,
+        rows: &[super::menu::Entry],
+        action_bar: Option<&super::menu::ActionBar>,
+        win11_style: bool,
     ) -> f32 {
         let has_leading_icon = super::menu::has_leading_column(rows);
         let has_action_bar = action_bar.is_some_and(|bar| !bar.buttons.is_empty());
         let bar_min = action_bar
             .map(super::menu::action_bar_min_width)
             .unwrap_or(0.0);
-        if has_action_bar {
-            let label_left = if has_leading_icon { 44.0 } else { 16.0 };
+        if win11_style || has_action_bar {
+            let min_width = if has_action_bar {
+                216.0_f32.max(bar_min)
+            } else {
+                104.0_f32
+            };
+            let label_left = if has_leading_icon {
+                if has_action_bar { 44.0 } else { 40.0 }
+            } else {
+                16.0
+            };
             let shortcut_col = self.shared_shortcut_width(rows);
             return rows
                 .iter()
                 .filter(|row| row.id != 0)
-                .fold(216.0_f32.max(bar_min), |width, row| {
+                .fold(min_width, |width, row| {
                     let measured = windows::canvas::TextLayout::new(
                         &row.label,
                         &self.win11_menu_label,
@@ -271,12 +292,12 @@ impl Renderer {
                     .map(|layout| layout.metrics().width_including_trailing_whitespace)
                     .unwrap_or(166.0);
                     let right_space = if !row.children.is_empty() || row.trailing_is_icon() {
-                        32.0
+                        34.0
                     } else if !row.trailing.is_empty() {
-                        // 28 DIP gap between label and left-aligned shared shortcut column + 16 DIP right inset
-                        shortcut_col + 44.0
+                        // 36 DIP gap between label and left-aligned shared shortcut column + 16 DIP right inset
+                        shortcut_col + 52.0
                     } else {
-                        16.0
+                        20.0
                     };
                     width.max((label_left + measured + right_space).ceil())
                 })
@@ -389,6 +410,7 @@ impl Renderer {
         )
     }
 
+    #[cfg_attr(not(test), allow(dead_code))]
     #[allow(clippy::too_many_arguments)]
     pub fn paint_flyout_with_bar(
         &self,
@@ -405,7 +427,43 @@ impl Renderer {
         composition_clip: bool,
         shadow: &mut FlyoutShadow,
     ) -> Result<()> {
+        let is_win11 = action_bar.is_some_and(|bar| !bar.buttons.is_empty());
+        self.paint_flyout_styled(
+            target,
+            width,
+            height,
+            scale,
+            rows,
+            highlights,
+            action_bar,
+            action_highlights,
+            is_win11,
+            native,
+            dark,
+            composition_clip,
+            shadow,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn paint_flyout_styled(
+        &self,
+        target: &ID2D1DeviceContext,
+        width: u32,
+        height: u32,
+        scale: f32,
+        rows: &[super::menu::Entry],
+        highlights: &[f32],
+        action_bar: Option<&super::menu::ActionBar>,
+        action_highlights: &[f32],
+        win11_style: bool,
+        native: bool,
+        dark: bool,
+        composition_clip: bool,
+        shadow: &mut FlyoutShadow,
+    ) -> Result<()> {
         let active_bar = action_bar.filter(|bar| !bar.buttons.is_empty());
+        let is_win11 = win11_style || active_bar.is_some();
         canvas::draw_cached(target, scale, &self.frame_cache, |target| {
             use luciddesk_window::control_style::{Palette, panel_border_gradient};
             let rgba = |[r, g, b, a]: [f32; 4]| ColorF::new(r, g, b, a);
@@ -413,10 +471,10 @@ impl Renderer {
             let snap = |v: f32| (v * scale).round() / scale;
             let palette = Palette::for_theme(dark);
             let text = canvas_result(target.cached_solid_brush(rgba(Palette::rgba(palette.ink, 1.0))))?;
-            let muted = if active_bar.is_some() {
+            let muted = if is_win11 {
                 canvas_result(target.cached_solid_brush(rgba(Palette::rgba(
                     palette.ink,
-                    if dark { 0.78 } else { 0.68 },
+                    if dark { 0.82 } else { 0.70 },
                 ))))?
             } else {
                 canvas_result(target.cached_solid_brush(rgba(Palette::rgba(palette.muted, 1.0))))?
@@ -425,12 +483,11 @@ impl Renderer {
                 canvas_result(target.cached_solid_brush(rgba(Palette::rgba(palette.disabled, 1.0))))?;
             let divider_rgba = palette.divider();
             let divider = canvas_result(target.cached_solid_brush(rgba(divider_rgba)))?;
-            let vdivider = canvas_result(target.cached_solid_brush(rgba([
-                divider_rgba[0],
-                divider_rgba[1],
-                divider_rgba[2],
-                divider_rgba[3] * 0.85,
-            ])))?;
+            let vdivider = canvas_result(target.cached_solid_brush(rgba(if dark {
+                [1.0, 1.0, 1.0, 0.14]
+            } else {
+                [0.0, 0.0, 0.0, 0.10]
+            })))?;
             target.clear(ColorF::new(0.0, 0.0, 0.0, 0.0));
             let width = width as f32 / scale;
             let height_dip = height as f32 / scale;
@@ -500,10 +557,10 @@ impl Renderer {
                     &*divider,
                 );
             }
-            let divider_inset = if active_bar.is_some() { 1.0 } else { 8.0 };
-            let row_h = super::menu::row_height(active_bar);
+            let divider_inset = if is_win11 { 1.0 } else { 8.0 };
+            let row_h = super::menu::row_height_styled(active_bar, is_win11);
             for (index, row) in rows.iter().enumerate() {
-                let top = super::menu::row_top_with_bar(rows, index, active_bar);
+                let top = super::menu::row_top_styled(rows, index, active_bar, is_win11);
                 if row.id == 0 {
                     target.fill_rect(
                         &Rect::from_xywh(
@@ -537,14 +594,14 @@ impl Renderer {
                 }
             }
             let draw_ink = |text: &Brush, muted: &Brush, disabled: &Brush| {
-                self.draw_flyout_ink(&target, rows, active_bar, width, dark, text, muted, disabled);
+                self.draw_flyout_ink(&target, rows, active_bar, is_win11, width, dark, text, muted, disabled);
             };
-            // Native Win11 Shell context menus render crisp shadow-free WinUI text.
-            if native && active_bar.is_none() {
+            // Native Win11 Shell context menus (including submenus) render crisp shadow-free WinUI text.
+            if native && !is_win11 {
                 shadow.draw(&target, &outer.rect, dark, draw_ink);
             }
             draw_ink(&text, &muted, &disabled);
-            self.draw_flyout_bitmaps(&target, rows, active_bar, width, dark, &text, &disabled);
+            self.draw_flyout_bitmaps(&target, rows, active_bar, is_win11, width, dark, &text, &disabled);
             target.finish()
         })
     }
@@ -555,13 +612,14 @@ impl Renderer {
         target: &canvas::DrawPass<'_>,
         rows: &[super::menu::Entry],
         action_bar: Option<&super::menu::ActionBar>,
+        is_win11: bool,
         width: f32,
         dark: bool,
         text: &Brush,
         disabled: &Brush,
     ) {
         const ICON_SIZE: f32 = 16.0;
-        let row_h = super::menu::row_height(action_bar);
+        let row_h = super::menu::row_height_styled(action_bar, is_win11);
         if let Some(bar) = action_bar {
             for (index, button) in bar.buttons.iter().enumerate() {
                 if let Some(svg_name) = button.svg_icon
@@ -586,12 +644,18 @@ impl Renderer {
                 }
             }
         }
-        let icon_left = if action_bar.is_some() { 16.0 } else { 13.0 };
+        let icon_left = if action_bar.is_some() {
+            16.0
+        } else if is_win11 {
+            14.0
+        } else {
+            13.0
+        };
         for (index, row) in rows.iter().enumerate() {
             if row.id == 0 {
                 continue;
             }
-            let top = super::menu::row_top_with_bar(rows, index, action_bar);
+            let top = super::menu::row_top_styled(rows, index, action_bar, is_win11);
             let slot = Rect::from_xywh(
                 icon_left,
                 top + (row_h - ICON_SIZE) * 0.5,
@@ -608,7 +672,7 @@ impl Renderer {
             {
                 let primary = if row.enabled { text } else { disabled };
                 let glyph_slot = Rect::from_xywh(
-                    if action_bar.is_some() { 15.0 } else { 12.0 },
+                    (icon_left - 1.0).max(12.0),
                     top,
                     18.0,
                     row_h,
@@ -624,14 +688,14 @@ impl Renderer {
         target: &canvas::DrawPass<'_>,
         rows: &[super::menu::Entry],
         action_bar: Option<&super::menu::ActionBar>,
+        is_win11: bool,
         width: f32,
         dark: bool,
         text: &Brush,
         muted: &Brush,
         disabled: &Brush,
     ) {
-        let is_win11 = action_bar.is_some();
-        let row_h = super::menu::row_height(action_bar);
+        let row_h = super::menu::row_height_styled(action_bar, is_win11);
         if let Some(bar) = action_bar {
             for (index, button) in bar.buttons.iter().enumerate() {
                 let rect = super::menu::action_button_rect(bar, index, width, rows);
@@ -659,9 +723,21 @@ impl Renderer {
             }
         }
         let has_leading_icon = super::menu::has_leading_column(rows);
-        let icon_left = if is_win11 { 15.0 } else { 12.0 };
+        let icon_left = if action_bar.is_some() {
+            15.0
+        } else if is_win11 {
+            13.0
+        } else {
+            12.0
+        };
         let label_left = if has_leading_icon {
-            if is_win11 { 44.0 } else { 36.0 }
+            if action_bar.is_some() {
+                44.0
+            } else if is_win11 {
+                40.0
+            } else {
+                36.0
+            }
         } else if is_win11 {
             16.0
         } else {
@@ -674,7 +750,7 @@ impl Renderer {
         };
         for (index, row) in rows.iter().enumerate() {
             if row.id == 0 { continue; }
-            let top = super::menu::row_top_with_bar(rows, index, action_bar);
+            let top = super::menu::row_top_styled(rows, index, action_bar, is_win11);
             let primary = if row.enabled { text } else { disabled };
             let secondary = if row.enabled { muted } else { disabled };
             let trailing_width = row.trailing_width();
@@ -733,10 +809,14 @@ impl Renderer {
                 primary,
             );
             if !row.children.is_empty() {
-                let chevron_x = if is_win11 { width - 26.0 } else { width - 24.0 };
+                let (chevron_x, chevron_fmt) = if is_win11 {
+                    (width - 23.0, &self.menu_chevron)
+                } else {
+                    (width - 24.0, &self.sort_icons)
+                };
                 target.clipped_icon(
                     "\u{e76c}",
-                    &self.sort_icons,
+                    chevron_fmt,
                     &Rect::from_xywh(chevron_x, top, 14.0, row_h),
                     secondary,
                 );
@@ -875,6 +955,7 @@ impl Renderer {
             tab_title_active,
             column_label_widths,
             sort_icons: glyph_format(10.0)?,
+            menu_chevron: glyph_format(11.0)?,
             menu_shortcut,
             menu_icons: glyph_format(12.0)?,
             action_bar_icons: glyph_format(16.0)?,

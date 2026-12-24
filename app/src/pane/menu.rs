@@ -142,15 +142,21 @@ pub const ROW_HEIGHT: f32 = super::control_style::HEIGHT;
 pub const WIN11_ROW_HEIGHT: f32 = 34.0;
 pub const ACTION_BAR_HEIGHT: f32 = 58.0;
 pub const ACTION_BAR_DIVIDER: f32 = 7.0;
-pub const ACTION_BUTTON_WIDTH: f32 = 58.0;
+pub const ACTION_BUTTON_WIDTH: f32 = 62.0;
 pub const ACTION_BUTTON_HEIGHT: f32 = 50.0;
 pub(super) const CLOSE_ICON: &str = "\u{e8bb}";
 pub(super) const CORNER_RADIUS: f32 = luciddesk_window::control_style::WINDOW_RADIUS;
 const SUBMENU_GAP: f32 = 4.0;
+const WIN11_SUBMENU_GAP: f32 = -2.0;
 const SUBMENU_DELAY_MS: u32 = 200;
 
+#[cfg(test)]
 fn submenu_left(row: RECT, child_width: i32, work: RECT, scale: f32) -> i32 {
-    let gap = (SUBMENU_GAP * scale).round() as i32;
+    submenu_left_with_gap(row, child_width, work, scale, SUBMENU_GAP)
+}
+
+fn submenu_left_with_gap(row: RECT, child_width: i32, work: RECT, scale: f32, gap_dip: f32) -> i32 {
+    let gap = (gap_dip * scale).round() as i32;
     let limits = menu_limits((child_width, 0), work, scale);
     let right_side = row.right + gap;
     let left_side = row.left - gap - child_width;
@@ -171,24 +177,34 @@ pub fn row_top(rows: &[Entry], index: usize) -> f32 {
         .sum::<f32>()
 }
 
-pub(super) fn row_height(bar: Option<&ActionBar>) -> f32 {
-    if bar.is_some_and(|b| !b.buttons.is_empty()) {
+pub(super) fn row_height_styled(bar: Option<&ActionBar>, win11_style: bool) -> f32 {
+    if win11_style || bar.is_some_and(|b| !b.buttons.is_empty()) {
         WIN11_ROW_HEIGHT
     } else {
         ROW_HEIGHT
     }
 }
 
-fn rows_span_height(rows: &[Entry], count: usize, bar: Option<&ActionBar>) -> f32 {
-    let row_h = row_height(bar);
+fn rows_span_height(rows: &[Entry], count: usize, bar: Option<&ActionBar>, win11_style: bool) -> f32 {
+    let row_h = row_height_styled(bar, win11_style);
     4.0 + rows[..count]
         .iter()
         .map(|row| if row.id == 0 { 7.0 } else { row_h })
         .sum::<f32>()
 }
 
+#[cfg_attr(not(test), allow(dead_code))]
 pub(super) fn row_top_with_bar(rows: &[Entry], index: usize, bar: Option<&ActionBar>) -> f32 {
-    let base = rows_span_height(rows, index, bar);
+    row_top_styled(rows, index, bar, false)
+}
+
+pub(super) fn row_top_styled(
+    rows: &[Entry],
+    index: usize,
+    bar: Option<&ActionBar>,
+    win11_style: bool,
+) -> f32 {
+    let base = rows_span_height(rows, index, bar, win11_style);
     if bar.is_some_and(|b| !b.buttons.is_empty() && !b.bottom) {
         ACTION_BAR_HEIGHT + ACTION_BAR_DIVIDER + base
     } else {
@@ -196,8 +212,17 @@ pub(super) fn row_top_with_bar(rows: &[Entry], index: usize, bar: Option<&Action
     }
 }
 
+#[cfg_attr(not(test), allow(dead_code))]
 pub(super) fn flyout_height(rows: &[Entry], bar: Option<&ActionBar>) -> f32 {
-    let base = rows_span_height(rows, rows.len(), bar) + 4.0;
+    flyout_height_styled(rows, bar, false)
+}
+
+pub(super) fn flyout_height_styled(
+    rows: &[Entry],
+    bar: Option<&ActionBar>,
+    win11_style: bool,
+) -> f32 {
+    let base = rows_span_height(rows, rows.len(), bar, win11_style) + 4.0;
     if bar.is_some_and(|b| !b.buttons.is_empty()) {
         base + ACTION_BAR_HEIGHT + ACTION_BAR_DIVIDER
     } else {
@@ -214,7 +239,7 @@ pub(super) fn action_bar_min_width(bar: &ActionBar) -> f32 {
 
 pub(super) fn action_bar_top(rows: &[Entry], bar: &ActionBar) -> f32 {
     if bar.bottom {
-        rows_span_height(rows, rows.len(), Some(bar)) + 4.0 + ACTION_BAR_DIVIDER
+        rows_span_height(rows, rows.len(), Some(bar), true) + 4.0 + ACTION_BAR_DIVIDER
     } else {
         4.0
     }
@@ -222,7 +247,7 @@ pub(super) fn action_bar_top(rows: &[Entry], bar: &ActionBar) -> f32 {
 
 pub(super) fn action_bar_divider_y(rows: &[Entry], bar: &ActionBar) -> f32 {
     if bar.bottom {
-        rows_span_height(rows, rows.len(), Some(bar)) + 4.0 + ACTION_BAR_DIVIDER * 0.5
+        rows_span_height(rows, rows.len(), Some(bar), true) + 4.0 + ACTION_BAR_DIVIDER * 0.5
     } else {
         4.0 + ACTION_BAR_HEIGHT + ACTION_BAR_DIVIDER * 0.5
     }
@@ -256,16 +281,17 @@ enum MenuTarget {
     Row(usize),
 }
 
-fn pointer_row_with_bar(
+fn pointer_row_styled(
     rows: &[Entry],
     bar: Option<&ActionBar>,
+    win11_style: bool,
     width: f32,
     x: f32,
     y: f32,
 ) -> Option<usize> {
-    let row_h = row_height(bar);
+    let row_h = row_height_styled(bar, win11_style);
     rows.iter().enumerate().find_map(|(index, row)| {
-        let top = row_top_with_bar(rows, index, bar);
+        let top = row_top_styled(rows, index, bar, win11_style);
         (row.enabled && row.id != 0 && x >= 5.0 && x < width - 5.0
             && y >= top && y < top + row_h)
             .then_some(index)
@@ -290,6 +316,7 @@ fn pointer_action(
     })
 }
 
+#[cfg_attr(not(test), allow(dead_code))]
 fn pointer_hit(
     rows: &[Entry],
     bar: Option<&ActionBar>,
@@ -297,10 +324,21 @@ fn pointer_hit(
     x: f32,
     y: f32,
 ) -> Option<MenuTarget> {
+    pointer_hit_styled(rows, bar, false, width, x, y)
+}
+
+fn pointer_hit_styled(
+    rows: &[Entry],
+    bar: Option<&ActionBar>,
+    win11_style: bool,
+    width: f32,
+    x: f32,
+    y: f32,
+) -> Option<MenuTarget> {
     if let Some(action) = pointer_action(rows, bar, width, x, y) {
         return Some(MenuTarget::Action(action));
     }
-    pointer_row_with_bar(rows, bar, width, x, y).map(MenuTarget::Row)
+    pointer_row_styled(rows, bar, win11_style, width, x, y).map(MenuTarget::Row)
 }
 
 fn first_enabled_action(bar: &ActionBar) -> Option<usize> {
@@ -985,6 +1023,7 @@ pub(super) fn show_win11_menu(
         rows,
         action_bar,
         shift_f10_command,
+        true,
     )
 }
 
@@ -1016,6 +1055,7 @@ struct Submenu<'a> {
     root_done: &'a Cell<bool>,
     root_button: Option<(HWND, RECT)>,
     initial_focus: bool,
+    win11_style: bool,
 }
 
 fn initial_menu_selection(rows: &[Entry], keyboard_submenu: bool) -> Option<usize> {
@@ -1039,7 +1079,7 @@ fn show_level(
     owner: HWND, placement: Placement<'_>,
     theme: luciddesk_core::PanelTheme, backdrop: FlyoutMaterial, rows: Vec<Entry>,
 ) -> i32 {
-    show_level_with_options(owner, placement, theme, backdrop, rows, None, None)
+    show_level_with_options(owner, placement, theme, backdrop, rows, None, None, false)
 }
 
 fn show_level_with_options(
@@ -1047,6 +1087,7 @@ fn show_level_with_options(
     theme: luciddesk_core::PanelTheme, backdrop: FlyoutMaterial, rows: Vec<Entry>,
     mut action_bar: Option<ActionBar>,
     shift_f10_command: Option<i32>,
+    win11_style: bool,
 ) -> i32 {
     let Some(screen) = placement.screen().or_else(|| PlacementScreen::for_window(owner as isize)) else {
         return 0;
@@ -1084,8 +1125,13 @@ fn show_level_with_options(
         let r = picker.bounds;
         (r.left, r.top, r.right - r.left, r.bottom - r.top)
     } else {
-        let width = (renderer.as_ref().unwrap().menu_width_with_bar(&rows, action_bar.as_ref()) * scale).round() as i32;
-        let height = (flyout_height(&rows, action_bar.as_ref()) * scale).round() as i32;
+        let width = (renderer
+            .as_ref()
+            .unwrap()
+            .menu_width_styled(&rows, action_bar.as_ref(), win11_style)
+            * scale)
+            .round() as i32;
+        let height = (flyout_height_styled(&rows, action_bar.as_ref(), win11_style) * scale).round() as i32;
         let (left, top) = match placement {
             Placement::Picker(_) => unreachable!("picker provides its own bounds"),
             Placement::Tray(point) => tray_menu_origin(point, (width, height), work, scale),
@@ -1104,8 +1150,11 @@ fn show_level_with_options(
             }
             Placement::Submenu(child) => {
                 let limits = menu_limits((width, height), work, scale);
-                (submenu_left(child.parent_row, width, work, scale),
-                    (child.parent_row.top - (4.0 * scale).round() as i32).clamp(limits.top, limits.bottom))
+                let gap = if child.win11_style { WIN11_SUBMENU_GAP } else { SUBMENU_GAP };
+                (
+                    submenu_left_with_gap(child.parent_row, width, work, scale, gap),
+                    (child.parent_row.top - (4.0 * scale).round() as i32).clamp(limits.top, limits.bottom),
+                )
             }
         };
         (left, top, width, height)
@@ -1332,7 +1381,7 @@ fn show_level_with_options(
                         let clipped = value.has_composition_clip();
                         if let Some(picker) = &mut picker {
                             picker.paint(&target, scale, &highlights, value.native, dark, clipped, reveal)?;
-                        } else { renderer.as_ref().unwrap().paint_flyout_with_bar(
+                        } else { renderer.as_ref().unwrap().paint_flyout_styled(
                             &target,
                             width as u32,
                             height as u32,
@@ -1341,6 +1390,7 @@ fn show_level_with_options(
                             &highlights,
                             action_bar.as_ref(),
                             &action_highlights,
+                            win11_style,
                             value.native,
                             backdrop.dark_palette(dark, value.native),
                             clipped,
@@ -1421,7 +1471,7 @@ fn show_level_with_options(
                     let hit = if let Some(popup) = &picker {
                         popup.model.hit(x, y, width as f32 / scale).map(MenuTarget::Row)
                     } else {
-                        pointer_hit(&rows, action_bar.as_ref(), width as f32 / scale, x, y)
+                        pointer_hit_styled(&rows, action_bar.as_ref(), win11_style, width as f32 / scale, x, y)
                     };
                     let hit_row = match hit { Some(MenuTarget::Row(r)) => Some(r), _ => None };
                     let hit_action = match hit { Some(MenuTarget::Action(a)) => Some(a), _ => None };
@@ -1603,9 +1653,10 @@ fn show_level_with_options(
                         if GetCursorPos(&raw mut cursor) != 0 && WindowFromPoint(cursor) == hwnd
                             && ScreenToClient(hwnd, &raw mut cursor) != 0
                         {
-                            let hit = pointer_row_with_bar(
+                            let hit = pointer_row_styled(
                                 &rows,
                                 action_bar.as_ref(),
+                                win11_style,
                                 width as f32 / scale,
                                 cursor.x as f32 / scale,
                                 cursor.y as f32 / scale,
@@ -1743,13 +1794,14 @@ fn show_level_with_options(
             DispatchMessageW(&raw const message);
             if !done.get() && !root_done.get() && let Some((index, initial_focus)) = pending.take() {
                 child_active.set(true);
-                let row_y = row_top_with_bar(&child_rows, index, submenu_bar.as_ref());
-                let row_h = row_height(submenu_bar.as_ref());
+                let row_y = row_top_styled(&child_rows, index, submenu_bar.as_ref(), win11_style);
+                let row_h = row_height_styled(submenu_bar.as_ref(), win11_style);
                 let row = RECT { left, right: left + width,
                     top: top + (row_y * scale).round() as i32,
                     bottom: top + ((row_y + row_h) * scale).round() as i32 };
                 let child = Submenu {
                     parent_row: row, screen, keyboard_window, root_done, root_button, initial_focus,
+                    win11_style,
                 };
                 let result = show_level_with_options(
                     hwnd,
@@ -1759,6 +1811,7 @@ fn show_level_with_options(
                     child_rows[index].children.clone(),
                     None,
                     shift_f10_command,
+                    win11_style,
                 );
                 child_active.set(false);
                 if result != 0 { command.set(result); done.set(true); }
@@ -2427,7 +2480,7 @@ fn button_picker_and_submenu_share_the_control_screen_at_display_edges() {
         let done = Cell::new(false);
         let submenu = Placement::Submenu(Submenu {
             parent_row: anchor, screen, keyboard_window: std::ptr::null_mut(), root_done: &done,
-            root_button: None, initial_focus: false,
+            root_button: None, initial_focus: false, win11_style: false,
         });
         let area = monitor.work_area;
         for placement in [picker, button, submenu] {
@@ -2480,6 +2533,37 @@ fn submenu_placement_leaves_a_scaled_gap_on_both_sides() {
             let left_leaning = RECT { left: 200, top: 100, right: 420, bottom: 132 };
             assert_eq!(submenu_left(left_leaning, 600, work, scale), 1000 - 600 - 16);
         }
+    }
+}
+
+#[test]
+fn win11_submenu_uses_compact_width_row_height_and_overlap_gap() {
+    let _apartment = crate::pane::test_support::apartment();
+    let renderer = Renderer::new().unwrap();
+    let sub_rows = [
+        entry(1, "Zip 文件", "", ""),
+        entry(2, "7z 文件", "", ""),
+        entry(3, "TAR 文件", "", ""),
+        entry(4, "其他选项", "", ""),
+    ];
+    let width = renderer.menu_width_styled(&sub_rows, None, true);
+    assert!(
+        (96.0..140.0).contains(&width),
+        "Win11 submenu should tightly fit its labels, got {width}"
+    );
+    assert_eq!(
+        flyout_height_styled(&sub_rows, None, true),
+        4.0 + 4.0 * WIN11_ROW_HEIGHT + 4.0
+    );
+    let work = RECT { left: 0, top: 0, right: 1920, bottom: 1080 };
+    for scale in [1.0f32, 1.25, 1.5, 2.0] {
+        let parent_row = RECT { left: 100, top: 200, right: 420, bottom: 234 };
+        let child_w = (width * scale).round() as i32;
+        let overlap = (WIN11_SUBMENU_GAP * scale).round() as i32;
+        assert_eq!(
+            submenu_left_with_gap(parent_row, child_w, work, scale, WIN11_SUBMENU_GAP),
+            parent_row.right + overlap
+        );
     }
 }
 
