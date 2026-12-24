@@ -2,7 +2,6 @@ use super::{Alignment, Bounds, Canvas, Tone};
 use super::motion::{PointerMotion, animations_enabled};
 use crate::control_style::{self as style, Palette, colorref};
 use std::{
-    mem::size_of,
     ptr::{null, null_mut},
     time::Instant,
 };
@@ -25,18 +24,7 @@ pub(crate) unsafe fn paint_opaque_buffered(dc: HDC, rect: RECT, paint: impl FnOn
     if width <= 0 || height <= 0 {
         return;
     }
-    let info = BITMAPINFO {
-        bmiHeader: BITMAPINFOHEADER {
-            biSize: size_of::<BITMAPINFOHEADER>() as u32,
-            biWidth: width,
-            biHeight: -height,
-            biPlanes: 1,
-            biBitCount: 32,
-            biCompression: BI_RGB,
-            ..Default::default()
-        },
-        ..Default::default()
-    };
+    let info = BITMAPINFO::top_down_rgb32(width, height);
     unsafe {
         let mem_dc = CreateCompatibleDC(dc);
         let mut bits = null_mut();

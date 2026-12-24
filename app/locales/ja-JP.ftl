@@ -799,6 +799,11 @@ ui-window-material = { "ウィンドウの背景" }
 # 选择面板背景的质感。
 
 # 亚克力
+ui-glass-live = { "動く壁紙の屈折" }
+ui-glass-live-description = { "壁紙レイヤーをキャプチャし、屈折と色分散をリアルタイムで表示します。デスクトップアイコンやキャプチャ枠が見える場合があります。" }
+ui-glass-refraction = { "静止壁紙の屈折" }
+ui-glass-refraction-description = { "Liquid Glass パネルで壁紙の屈折と縁の色分散を表示します。動く壁紙ではオフにしてください。" }
+ui-liquid-glass = { "Liquid Glass" }
 ui-acrylic = { "アクリル" }
 
 # 纯色
@@ -892,7 +897,7 @@ ui-text-icons = { "文字の表示" }
 ui-panel-text = { "パネルの文字" }
 
 # 自动模式根据面板背景选择明暗。
-ui-automatic-mode-selects-text-brightness-for-the-background = { "自動モードでは背景に合わせて文字の明暗を選びます。" }
+ui-automatic-mode-selects-text-brightness-for-the-background = { "自動では背景の明るさに応じて文字とボタンのアイコンの色を個別に調整します。" }
 
 # 浅色文字
 ui-light-text = { "明るい文字" }
@@ -907,10 +912,9 @@ ui-text-contrast-backing = { "文字の背景補助" }
 ui-menu-follows-strength = { "右クリックメニューの素材の強度をパネルに合わせる" }
 ui-menu-follows-strength-description = { "オンにすると、右クリックメニューとサブメニューにパネルの素材の強度を適用します。オフの場合は既定値（0）を使います。" }
 ui-text-readability = { "文字の読みやすさ" }
-ui-improve-text-readability-disable-to-preserve-full-transparency = { "必要に応じてパネルの背景全体を明るく、または暗くして文字を読みやすくします。" }
+ui-improve-text-readability-disable-to-preserve-full-transparency = { "パネル全体に明るい色または暗い色を重ねます。壁紙に応じた個別の色調整は無効になります。" }
 ui-text-shadow = { "文字の影" }
-ui-text-shadow-description = { "パネルとメニューの文字に柔らかい影を付けます。自動ではアクリルと Mica の強度が −30 未満のときに有効になります。単色の場合は「オン」を選びます。" }
-ui-text-shadow-acrylic-description = { "パネルとメニューの文字に柔らかい影を付けます。自動ではアクリルの強度が −30 未満のときに有効になります。単色の場合は「オン」を選びます。" }
+ui-text-shadow-description = { "自動では明暗の境目に薄い影を付け、模様の細かい背景では影を濃くします。" }
 ui-text-shadow-on = { "オン" }
 ui-text-shadow-off = { "オフ" }
 

@@ -799,6 +799,11 @@ ui-window-material = { "視窗材質" }
 # 选择面板背景的质感。
 
 # 亚克力
+ui-glass-live = { "動態桌布折射" }
+ui-glass-live-description = { "擷取動態桌布所在的桌面圖層，即時顯示折射與色散。可能包含桌面圖示，系統也可能顯示擷取邊框。" }
+ui-glass-refraction = { "靜態桌布折射" }
+ui-glass-refraction-description = { "液態玻璃面板會折射系統桌布並顯示邊緣色散。使用動態桌布時請關閉。" }
+ui-liquid-glass = { "液態玻璃" }
 ui-acrylic = { "壓克力" }
 
 # 纯色
@@ -892,7 +897,7 @@ ui-text-icons = { "文字外觀" }
 ui-panel-text = { "面板文字" }
 
 # 自动模式根据面板背景选择明暗。
-ui-automatic-mode-selects-text-brightness-for-the-background = { "自動模式依面板背景選擇明暗。" }
+ui-automatic-mode-selects-text-brightness-for-the-background = { "自動依各處背景亮度調整文字與按鈕圖示。" }
 
 # 浅色文字
 ui-light-text = { "淺色文字" }
@@ -907,10 +912,9 @@ ui-text-contrast-backing = { "明暗底色保護" }
 ui-menu-follows-strength = { "右鍵選單跟隨面板材質強度" }
 ui-menu-follows-strength-description = { "開啟後，右鍵選單和子選單使用所在面板的材質強度。關閉時使用預設強度（0）。" }
 ui-text-readability = { "文字可讀性" }
-ui-improve-text-readability-disable-to-preserve-full-transparency = { "視需要加深或提亮整個面板背景，讓文字更清晰。" }
+ui-improve-text-readability-disable-to-preserve-full-transparency = { "為整個面板加上深色或淺色底層。開啟後不再依桌布局部選色。" }
 ui-text-shadow = { "文字陰影" }
-ui-text-shadow-description = { "只為面板和選單文字加上柔和陰影。自動模式在壓克力或 Mica 強度低於 −30 時生效。純色面板需手動開啟。" }
-ui-text-shadow-acrylic-description = { "只為面板和選單文字加上柔和陰影。自動模式在壓克力強度低於 −30 時生效。純色面板需手動開啟。" }
+ui-text-shadow-description = { "自動模式會在明暗交界處加上柔和陰影，背景紋理複雜時加深陰影。" }
 ui-text-shadow-on = { "開啟" }
 ui-text-shadow-off = { "關閉" }
 

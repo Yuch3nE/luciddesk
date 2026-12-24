@@ -9,7 +9,7 @@ use windows_sys::Win32::{
     Graphics::{
         Dwm::{DWMWA_CLOAK, DwmSetWindowAttribute},
         Gdi::{
-            BI_RGB, BITMAPINFO, BITMAPINFOHEADER, BitBlt, CreateCompatibleDC, CreateDIBSection,
+            BITMAPINFO, BitBlt, CreateCompatibleDC, CreateDIBSection,
             DIB_RGB_COLORS, DeleteDC, DeleteObject, GdiFlush, GetObjectType, GetPixel, GetWindowDC,
             HDC, OBJ_MEMDC, ReleaseDC, SRCCOPY, SelectObject,
         },
@@ -173,18 +173,7 @@ unsafe fn repair_strip(
     fill: u32,
 ) -> bool {
     unsafe {
-        let info = BITMAPINFO {
-            bmiHeader: BITMAPINFOHEADER {
-                biSize: size_of::<BITMAPINFOHEADER>() as u32,
-                biWidth: width,
-                biHeight: -height,
-                biPlanes: 1,
-                biBitCount: 32,
-                biCompression: BI_RGB,
-                ..Default::default()
-            },
-            ..Default::default()
-        };
+        let info = BITMAPINFO::top_down_rgb32(width, height);
         let mut pixels = null_mut();
         let bitmap = CreateDIBSection(
             surface,

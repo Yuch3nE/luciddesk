@@ -114,14 +114,11 @@ pub(super) fn close(state: &Rc<RefCell<PaneApp>>, id: PanelId) -> Result<bool, S
     }
     let old = s.workspace.clone();
     let search = s.workspace.panel(id).is_some_and(Panel::is_search);
-    let members = s
-        .workspace
-        .tab_group(id)
-        .map_or_else(|| vec![id], |g| g.members.clone());
+    let members = old.tab_members(&id);
     let result = if search {
         everything_settings::set_enabled(&s.store, false)
     } else {
-        for member in &members {
+        for member in members {
             remove_panel(&mut s.workspace, *member);
         }
         save(&mut s)
@@ -133,8 +130,8 @@ pub(super) fn close(state: &Rc<RefCell<PaneApp>>, id: PanelId) -> Result<bool, S
     }
     hybrid::record_released_items(&mut s, &old);
     for member in members {
-        s.folders.remove(&member);
-        s.tab_models.remove(&member);
+        s.folders.remove(member);
+        s.tab_models.remove(member);
     }
     folder::release_unused(&s);
     let view = s

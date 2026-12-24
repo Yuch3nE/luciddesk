@@ -26,7 +26,7 @@ pub(super) fn expand(
         for raw in column {
             let id = parse(raw)?;
             let (width, height) = pixel_size(w, id, *icon_columns, scale, folders, None)?;
-            for member in members(w, id) {
+            for &member in w.tab_members(&id) {
                 if !selected.insert(member) {
                     return Err("duplicate panel or shared tab window in arrangement".into());
                 }

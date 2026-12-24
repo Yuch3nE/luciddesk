@@ -7,20 +7,22 @@ fn summary(workspace: &Workspace, ids: &HashMap<String, String>) -> serde_json::
     let placements = workspace.desktop_items().iter().filter_map(|item| {
         let token = ids.get(&item.identity().persistent_key())?;
         let placement = match item.placement() {
-            DesktopPlacement::Pane { pane_id, position } => json!({
-                "pane_id": pane_id.get().to_string(), "column": position.column, "row": position.row,
-                "position_dip": item.pane_position().map(|p| json!({"x": p.x, "y": p.y})),
-            }),
+            DesktopPlacement::Pane { pane_id, position } => placement_fields(*pane_id, *position, item.pane_position()),
             DesktopPlacement::FreeDesktop { .. } => serde_json::Value::Null,
         };
         Some((token.clone(), placement))
     }).collect::<serde_json::Map<_, _>>();
-    json!({
-        "tabs": tab_values(workspace),
-        "panes": workspace.panels().iter().map(pane_fields).collect::<Vec<_>>(),
-        "placements": placements,
-    })
+    object([
+        ("tabs", Value::Array(tab_values(workspace))),
+        ("panes", Value::Array(workspace.panels().iter().map(pane_fields).collect())),
+        ("placements", Value::Object(placements)),
+    ])
 }
+
+fn changes(before: Value, after: Value) -> Value {
+    object([("before", before), ("after", after)])
+}
+
 pub(super) fn prepare(
     state: &PaneApp,
     plan: &Plan,
@@ -74,7 +76,7 @@ pub(super) fn prepare(
                 updates,
                 changed: before != after,
             },
-            diff: json!({"before":control::settings::values(before),"after":control::settings::values(after)}),
+            diff: changes(Value::Object(control::settings::values(before)), Value::Object(control::settings::values(after))),
         });
     }
     let needs_layout = plan.operations.iter().any(|op| {
@@ -460,7 +462,7 @@ pub(super) fn prepare(
             }
         }
     }
-    let mut diff = json!({"before": summary(workspace, ids), "after": summary(&next, ids)});
+    let mut diff = changes(summary(workspace, ids), summary(&next, ids));
     folders.retain(|id, _| next.panel(*id).is_some());
     let folders_after: serde_json::Map<_, _> = folders
         .iter()
@@ -468,7 +470,7 @@ pub(super) fn prepare(
         .collect();
     let folders_changed = folders_before != folders_after;
     if !folders.is_empty() {
-        diff["folder_preferences"] = json!({"before":folders_before,"after":folders_after});
+        diff["folder_preferences"] = changes(Value::Object(folders_before), Value::Object(folders_after));
     }
 
     let mut physical_moves = HashSet::new();
@@ -476,14 +478,14 @@ pub(super) fn prepare(
         None
     } else {
         geometry.retain(|id, _| next.panel(*id).is_some());
-        diff["geometry"] = json!(
+        diff["geometry"] = Value::Object(
             geometry
                 .iter()
                 .map(|(id, r)| (
                     id.get().to_string(),
                     control::geometry::describe(*r, monitors)
                 ))
-                .collect::<std::collections::BTreeMap<_, _>>()
+                .collect()
         );
         let mut positions = saved_positions()?.clone();
         positions.retain(|id, _| next.panel(*id).is_some());

@@ -329,6 +329,7 @@ mod tests {
 
 #[derive(Default)]
 pub(crate) struct FrameCache {
+    pub(super) shadows: Option<super::shadow::Cache>,
     context: Option<windows::Win32::Graphics::Direct2D::ID2D1DeviceContext>,
     scale: f32,
     frame: u64,
@@ -343,6 +344,16 @@ pub(crate) struct FrameCache {
 }
 
 impl FrameCache {
+    pub(in crate::pane) fn text_layer() -> Self {
+        Self { shadows: Some(Default::default()), ..Default::default() }
+    }
+
+    pub(in crate::pane) fn reuse_shadows_only(&mut self) {
+        if let Some(shadows) = &mut self.shadows {
+            shadows.reuse_only = true;
+        }
+    }
+
     pub fn begin(&mut self, context: &windows::Win32::Graphics::Direct2D::ID2D1DeviceContext, scale: f32) {
         self.frame = self.frame.wrapping_add(1);
         let context_changed = self.context.as_ref() != Some(context);
@@ -354,11 +365,13 @@ impl FrameCache {
         if context_changed || self.scale != scale {
             self.icons.clear();
             self.clear_text();
+            if let Some(shadows) = &mut self.shadows { *shadows = Default::default(); }
             self.scale = scale;
         } else if self.text.len() > STALE_TEXT_THRESHOLD {
             let frame = self.frame;
             self.text.retain(|_, entry| frame.wrapping_sub(entry.frame) <= STALE_TEXT_FRAMES);
         }
+        if let Some(shadows) = &mut self.shadows { shadows.begin(); }
     }
 
     pub fn clear_text(&mut self) {

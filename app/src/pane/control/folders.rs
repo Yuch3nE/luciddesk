@@ -50,13 +50,10 @@ fn snapshot(s: &PaneApp, id: PanelId, measure_height: bool) -> Result<(Value, Op
             "visible_columns_mask": model.folder_visible_columns,
         })
     });
-    let data = json!({
-        "content_layout": super::content_layout::live_query(s, id, measure_height),
+    let mut data = json!({
         "pane_id": id.get().to_string(),
         "root_path": panel.folder(),
         "list_view": panel.list_view(),
-        "preferences": preferences(&prefs),
-        "runtime": runtime,
         "content_revision": source.map(|source| source.content_revision.to_string()),
         "current_path": source.map(|source| &source.path),
         "loading": source.is_some_and(|source| source.loading),
@@ -65,6 +62,9 @@ fn snapshot(s: &PaneApp, id: PanelId, measure_height: bool) -> Result<(Value, Op
         "can_navigate": source.map(|source| source.navigation()),
         "inventory_source": "current_app_snapshot",
     });
+    data["content_layout"] = super::content_layout::live_query(s, id, measure_height);
+    data["preferences"] = preferences(&prefs);
+    data["runtime"] = runtime.unwrap_or(Value::Null);
     Ok((data, source))
 }
 

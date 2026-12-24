@@ -1,6 +1,6 @@
 //! Explorer hosts the compact menu against an isolated, validated Shell selection.
 use luciddesk_core::ShellIdentity;
-use luciddesk_explorer::filter::FilterSession;
+use luciddesk_explorer::filter::{FilterRequestError, FilterSession};
 use std::cell::RefCell;
 use windows_sys::Win32::Foundation::{HWND, POINT};
 use windows_sys::Win32::UI::WindowsAndMessaging::GetPropW;
@@ -12,10 +12,33 @@ struct MenuQueue {
     running: bool,
     pending: Option<MenuAction>,
     host: Option<(isize, usize)>,
+    // A new Explorer PID must not start the same failure loop again.
+    prepare_timed_out: bool,
 }
 
 thread_local! {
     static MENUS: RefCell<MenuQueue> = RefCell::new(MenuQueue::default());
+}
+
+pub(super) fn use_compact() -> bool {
+    super::interface_flags::COMPACT_MENU.get() && MENUS.with(|menus| !menus.borrow().prepare_timed_out)
+}
+
+pub(super) fn reset_timeout() {
+    MENUS.with(|menus| menus.borrow_mut().prepare_timed_out = false);
+}
+
+pub(super) enum Outcome {
+    Finished { rename: bool },
+    UseClassic,
+}
+
+fn after_prepare_timeout(cancelled: bool) -> bool {
+    MENUS.with(|menus| {
+        let mut menus = menus.borrow_mut();
+        menus.prepare_timed_out = true;
+        cancelled && menus.pending.is_none()
+    })
 }
 
 /// Native menu waits pump pane messages. Run the next request after the old
@@ -50,21 +73,31 @@ pub(super) fn dispatch(action: impl FnOnce() + 'static) {
 
 /// Preparation, popup and cancellation may pump messages. The caller must hold
 /// the session independently and release all app, model and event borrows.
-/// Returns whether the selected item should enter the Pane rename editor.
-pub fn show_many(
+/// Only an acknowledged cancellation before OPEN permits a local retry.
+pub(super) fn show_many(
     owner: HWND,
     hook: &FilterSession,
     identities: &[ShellIdentity],
     point: POINT,
     keyboard: bool,
-) -> Result<bool, String> {
+) -> Result<Outcome, String> {
     let names: Vec<_> = identities
         .iter()
         .map(|item| item.activation_name().to_string_lossy().into_owned())
         .collect();
     let started = std::time::Instant::now();
-    let shown = hook
-        .prepare_menu(owner as isize, &names, point.x, point.y)
+    let prepared = hook.prepare_menu(owner as isize, &names, point.x, point.y);
+    if let Err(FilterRequestError::MenuPrepareTimeout(message)) = prepared {
+        let cancelled = hook.cancel_menu();
+        let retry = after_prepare_timeout(cancelled.is_ok() && hook.is_alive());
+        let message = format!("{message}; cancel={cancelled:?}, classic_until_reset=true");
+        // A lost Explorer also loses the cancellation ACK. Do not show a
+        // modal protocol error or reopen this click while reconnecting.
+        crate::error_report::log("shell.menu", &message);
+        return Ok(if retry { Outcome::UseClassic } else { Outcome::Finished { rename: false } });
+    }
+    let shown = prepared
+        .map_err(|error| error.to_string())
         .and_then(|host| {
             let should_show = MENUS.with(|menus| {
                 let mut menus = menus.borrow_mut();
@@ -111,14 +144,13 @@ pub fn show_many(
             record_presenter(host);
             result
         });
-    // Always finish/cancel, including when preparation timed out. Keep the
-    // original opening error if cleanup also fails; the Hook retains its token.
+    // Keep the original opening error if cleanup also fails.
     let finished = if shown.is_err() {
         hook.cancel_menu().map(|()| false)
     } else {
         hook.finish_menu()
     };
-    shown.and(finished)
+    shown.and(finished).map(|rename| Outcome::Finished { rename })
 }
 
 fn record_presenter(host: isize) {
@@ -173,6 +205,21 @@ mod tests {
     use super::*;
     use std::{cell::Cell, rc::Rc};
     use windows_sys::Win32::UI::WindowsAndMessaging::{MSG, PM_REMOVE, PeekMessageW, RegisterWindowMessageW, SetPropW, WS_POPUP};
+
+    #[test]
+    fn prepare_timeout_survives_menu_handoff_and_skips_superseded_clicks() {
+        assert!(after_prepare_timeout(true));
+        dispatch(|| {
+            assert!(!use_compact());
+            dispatch(|| assert!(!use_compact()));
+            assert!(!after_prepare_timeout(true), "a queued click replaces the old selection");
+        });
+        reset_timeout();
+        assert!(!MENUS.with(|menus| menus.borrow().prepare_timed_out));
+        assert!(!after_prepare_timeout(false), "missing cancellation ACK must prevent retry");
+        assert!(MENUS.with(|menus| menus.borrow().prepare_timed_out));
+        reset_timeout();
+    }
 
     #[test]
     fn next_pane_menu_waits_for_cleanup_and_replaces_an_older_pending_click() {

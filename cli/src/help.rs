@@ -138,24 +138,24 @@ fn document(topic: &str) -> Result<Value, String> {
         }
     }
     if group && !topic.is_empty() {
-        doc["command_details"] = json!(children.iter().map(|name| json!({
+        doc["command_details"] = Value::Array(children.iter().map(|name| json!({
             "command": name, "summary": topics::summary(&name.replace(' ', ".")),
             "category": category(topic),
             "effect_scope": metadata.get(name.replace(' ', ".").as_str()).map(|info| info.effect_scope),
             "help_args": (["help"].into_iter().chain(name.split(' ')).chain(["--json"]).collect::<Vec<_>>()),
-        })).collect::<Vec<_>>());
+        })).collect());
     }
     let examples = if group && !topic.is_empty() {
         vec![topics::Example::new("Read the first command's help",
             ["help"].into_iter().chain(children[0].split(' ')).chain(["--json"]))]
     } else { topics::examples(topic, mutation) };
-    doc["examples"] = json!(examples.iter().map(topics::Example::command_line).collect::<Vec<_>>());
+    doc["examples"] = Value::Array(examples.iter().map(|example| example.command_line().into()).collect());
     doc["example_args"] = json!(examples.iter().map(|example| &example.args).collect::<Vec<_>>());
-    doc["example_details"] = json!(examples.iter().map(|example| {
+    doc["example_details"] = Value::Array(examples.iter().map(|example| {
         let mut detail = json!({"purpose":example.purpose,"args":example.args});
         if let Some(input) = &example.stdin_json { detail["stdin_json"] = input.clone(); }
         detail
-    }).collect::<Vec<_>>());
+    }).collect());
     if topic.is_empty() {
         doc["output_contract"] = json!({
             "recommended_args": ["--json"],
@@ -198,9 +198,9 @@ fn document(topic: &str) -> Result<Value, String> {
             "unknown_fields": "ignore_for_forward_compatibility"
         });
         let groups: std::collections::BTreeSet<_> = commands.iter().map(|name| name.split('.').next().unwrap()).collect();
-        doc["groups"] = json!(groups.into_iter().map(|name| json!({
+        doc["groups"] = Value::Array(groups.into_iter().map(|name| json!({
             "command": name, "category": category(name), "summary": topics::summary(name), "help_args":["help",name,"--json"]
-        })).collect::<Vec<_>>());
+        })).collect());
         doc["agent_workflow"] = json!({
             "discover_args": [["status","--json"],["capabilities","--json"]],
             "find_panes_args": ["pane","list","--json"],

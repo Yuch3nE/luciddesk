@@ -799,6 +799,11 @@ ui-window-material = { "Материал окна" }
 # 选择面板背景的质感。
 
 # 亚克力
+ui-glass-live = { "Преломление живых обоев" }
+ui-glass-live-description = { "Захват слоя обоев для преломления и дисперсии в реальном времени. Могут быть видны значки рабочего стола и рамка захвата." }
+ui-glass-refraction = { "Преломление статичных обоев" }
+ui-glass-refraction-description = { "В панелях Liquid Glass обои преломляются, а цвета разделяются по краям. Отключите для живых обоев." }
+ui-liquid-glass = { "Liquid Glass" }
 ui-acrylic = { "Акрил" }
 
 # 纯色
@@ -892,7 +897,7 @@ ui-text-icons = { "Оформление текста" }
 ui-panel-text = { "Текст панели" }
 
 # 自动模式根据面板背景选择明暗。
-ui-automatic-mode-selects-text-brightness-for-the-background = { "Автоматический режим подбирает яркость текста под фон." }
+ui-automatic-mode-selects-text-brightness-for-the-background = { "Автоматический режим подбирает цвет текста и значков кнопок по яркости фона под ними." }
 
 # 浅色文字
 ui-light-text = { "Светлый текст" }
@@ -907,10 +912,9 @@ ui-text-contrast-backing = { "Подложка для текста" }
 ui-menu-follows-strength = { "Интенсивность материала как у панели" }
 ui-menu-follows-strength-description = { "Контекстные меню и подменю используют интенсивность материала панели. Если отключено, используется значение по умолчанию (0)." }
 ui-text-readability = { "Читаемость текста" }
-ui-improve-text-readability-disable-to-preserve-full-transparency = { "При необходимости осветляет или затемняет весь фон панели для улучшения читаемости." }
+ui-improve-text-readability-disable-to-preserve-full-transparency = { "Добавляет светлую или тёмную подложку на всю панель и отключает подбор цвета по участкам обоев." }
 ui-text-shadow = { "Тень текста" }
-ui-text-shadow-description = { "Мягкая тень текста панели и меню. Автоматически включается для акрила и Mica при интенсивности ниже −30. Для сплошного цвета выберите «Вкл.»." }
-ui-text-shadow-acrylic-description = { "Мягкая тень текста панели и меню. Автоматически включается для акрила при интенсивности ниже −30. Для сплошного цвета выберите «Вкл.»." }
+ui-text-shadow-description = { "В автоматическом режиме на границах света и тени появляется мягкая тень, а на пёстром фоне она становится заметнее." }
 ui-text-shadow-on = { "Вкл." }
 ui-text-shadow-off = { "Выкл." }
 

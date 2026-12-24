@@ -7,6 +7,7 @@ use windows::{
 
 pub(super) struct Runtime {
     // Release effects before their compositor and dispatcher queue.
+    pub(super) glass: super::glass::Cache,
     pub(super) material_factory:
         RefCell<Option<windows::UI::Composition::CompositionEffectFactory>>,
     pub(super) masked_material_factory:
@@ -38,6 +39,7 @@ impl Runtime {
             }
             let runtime = Rc::new(Runtime {
                 compositor: luciddesk_window::composition::compositor()?,
+                glass: super::glass::Cache::default(),
                 material_factory: RefCell::new(None),
                 masked_material_factory: RefCell::new(None),
                 transition_factory: RefCell::new(None),

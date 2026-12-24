@@ -799,6 +799,11 @@ ui-window-material = { "창 재질" }
 # 选择面板背景的质感。
 
 # 亚克力
+ui-glass-live = { "동적 배경 화면 굴절" }
+ui-glass-live-description = { "배경 화면 레이어를 캡처해 실시간 굴절과 색 분산을 표시합니다. 바탕 화면 아이콘과 캡처 테두리가 보일 수 있습니다." }
+ui-glass-refraction = { "정적 배경 화면 굴절" }
+ui-glass-refraction-description = { "Liquid Glass 패널에서 시스템 배경 화면을 굴절시키고 가장자리 색 분산을 표시합니다. 동적 배경 화면에서는 끄세요." }
+ui-liquid-glass = { "Liquid Glass" }
 ui-acrylic = { "아크릴" }
 
 # 纯色
@@ -892,7 +897,7 @@ ui-text-icons = { "텍스트 모양" }
 ui-panel-text = { "패널 텍스트" }
 
 # 自动模式根据面板背景选择明暗。
-ui-automatic-mode-selects-text-brightness-for-the-background = { "자동 모드는 배경에 따라 텍스트 밝기를 선택합니다." }
+ui-automatic-mode-selects-text-brightness-for-the-background = { "자동 모드에서는 각 위치의 배경 밝기에 따라 글자와 버튼 아이콘 색을 조절합니다." }
 
 # 浅色文字
 ui-light-text = { "밝은 텍스트" }
@@ -907,10 +912,9 @@ ui-text-contrast-backing = { "텍스트 배경 대비" }
 ui-menu-follows-strength = { "우클릭 메뉴에 패널 재질 강도 적용" }
 ui-menu-follows-strength-description = { "우클릭 메뉴와 하위 메뉴에 해당 패널의 재질 강도를 적용합니다. 끄면 기본 강도(0)를 사용합니다." }
 ui-text-readability = { "텍스트 가독성" }
-ui-improve-text-readability-disable-to-preserve-full-transparency = { "필요에 따라 패널 배경 전체를 밝게 또는 어둡게 하여 글자를 선명하게 표시합니다." }
+ui-improve-text-readability-disable-to-preserve-full-transparency = { "패널 전체에 밝거나 어두운 배경을 덧씌우고 위치별 배경 화면 색상 조절을 끕니다." }
 ui-text-shadow = { "텍스트 그림자" }
-ui-text-shadow-description = { "패널과 메뉴의 글자에 부드러운 그림자를 추가합니다. 자동 모드는 아크릴 또는 Mica 강도가 −30 미만일 때만 적용됩니다. 단색은 켜기를 선택하세요." }
-ui-text-shadow-acrylic-description = { "패널과 메뉴의 글자에 부드러운 그림자를 추가합니다. 자동 모드는 아크릴 강도가 −30 미만일 때만 적용됩니다. 단색은 켜기를 선택하세요." }
+ui-text-shadow-description = { "자동 모드에서는 명암 경계에 부드러운 그림자를 넣고 복잡한 무늬 위에서는 그림자를 짙게 합니다." }
 ui-text-shadow-on = { "켜기" }
 ui-text-shadow-off = { "끄기" }
 

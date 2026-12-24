@@ -431,8 +431,12 @@ use crate::pane::{Item, assets::Pixels};
 use luciddesk_core::ShellIdentity;
 use std::sync::Arc;
 
+// Keep the process-wide DWM shadow setting stable across pixel comparisons.
+static PANEL_SHADOW_RENDER: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 #[test]
 fn tab_strip_renders_at_supported_dpi_and_widths() {
+    let _shadow = PANEL_SHADOW_RENDER.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     let _sta = crate::pane::test_support::apartment();
     let mut model = sample_model();
     model.tabs = ["工作", "项目资料", "下载与归档"].into_iter().enumerate()
@@ -1367,6 +1371,7 @@ fn gpu_frames_preserve_colors_alpha_and_cached_images_across_resize() {
 
 #[test]
 fn system_shadow_content_has_no_custom_corner_holes_or_duplicate_border() {
+    let _shadow = PANEL_SHADOW_RENDER.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     use crate::pane::interface_flags::PANEL_SHADOW;
     let _sta = crate::pane::test_support::apartment();
     struct Restore(bool);
@@ -1514,6 +1519,307 @@ fn panel_shadow_follows_material_threshold_without_tinting_the_panel() {
             }
         }
     }
+}
+
+#[test]
+fn live_ink_reuses_content_and_rebuilds_after_resize_or_source_loss() {
+    use crate::pane::{acrylic::refraction::Sample, composition::Surface};
+    use windows_sys::Win32::UI::WindowsAndMessaging::{WS_EX_NOREDIRECTIONBITMAP, WS_POPUP};
+    let _sta = crate::pane::test_support::apartment();
+    let window = windows_window::Window::new("Text composition regression")
+        .size(480, 252)
+        .style(WS_POPUP)
+        .ex_style(WS_EX_NOREDIRECTIONBITMAP)
+        .create()
+        .unwrap();
+    let hwnd = windows::Win32::Foundation::HWND(window.hwnd().cast());
+    let mut surface = Surface::new_pane(hwnd).unwrap();
+    surface.auto_ink = true;
+    let mut renderer = Renderer::new().unwrap();
+    let model = sample_model();
+    let mut draw = |renderer: &mut Renderer, width, sample, partial| {
+        renderer.ink.sync(Some(sample));
+        let target = surface.begin_frame(width, 252).unwrap();
+        let update = if partial { renderer.ink_redraw().region().copied() } else { None };
+        let previous = if partial { Redraw::Idle } else { Redraw::Full };
+        renderer.paint_surface(&mut surface, &target, width, 252, 1.0,
+            &model, false, false, previous, update).unwrap()
+    };
+    let (_, accepted) = draw(&mut renderer, 480, Sample::live_split_at(500.), false);
+    if !accepted || renderer.text_scene.is_none() {
+        // A split composition tree or busy queue must still have a single-pass path.
+        draw(&mut renderer, 480, Sample::split_at(20.), false);
+        assert!(renderer.text_scene.is_none());
+        return;
+    }
+    draw(&mut renderer, 480, Sample::live_split_at(230.), true);
+    assert_eq!(renderer.layer_only_frames, 1);
+    draw(&mut renderer, 560, Sample::live_split_at(320.), true);
+    assert_eq!(renderer.layer_only_frames, 1);
+    draw(&mut renderer, 560, Sample::split_at(0.), true);
+    assert!(renderer.text_scene.is_none());
+}
+
+#[test]
+fn wallpaper_regions_match_full_frames_at_fractional_dpi() {
+    check_wallpaper_regions(false, false);
+}
+
+#[test]
+fn retained_text_over_unchanged_content_matches_full_frames() {
+    check_wallpaper_regions(true, false);
+}
+
+#[test]
+fn gpu_shadow_tracks_ink_at_fractional_dpi() {
+    check_wallpaper_regions(true, true);
+}
+
+fn check_wallpaper_regions(layered: bool, shader: bool) {
+    use crate::pane::acrylic::refraction::Sample;
+    let _sta = crate::pane::test_support::apartment();
+    let device = windows::canvas::GpuDevice::new_warp().unwrap();
+    let (w, h) = (731, 359);
+    let partial = canvas::Offscreen::new(&device, w, h).unwrap();
+    let full = canvas::Offscreen::new(&device, w, h).unwrap();
+    let overlay = layered.then(|| canvas::Offscreen::new(&device, w, h).unwrap());
+    let mut local = Renderer::new().unwrap();
+    let mut reference = Renderer::new().unwrap();
+    for (scale, list, tabs, empty) in [
+        (1.5, false, false, false), (1.25, true, false, false),
+        (1.75, false, true, false), (1.25, false, false, true),
+    ] {
+        let mut model = sample_model();
+        model.title = "设计资源 Design resources".into();
+        model.backdrop = luciddesk_core::Backdrop::LiquidGlass;
+        model.options.text_protection = false;
+        model.options.text_shadow = luciddesk_core::TextShadow::Auto;
+        // A concurrent settings test toggles the process-wide DWM border.
+        // Keep that decoration identical across the two render targets.
+        model.options.border = false;
+        model.options.corner_radius = 0.0;
+        model.list_view = list;
+        if list {
+            model.folder = Some(std::path::PathBuf::from(r"C:\Documents"));
+        }
+        if tabs {
+            model.tabs = vec![(luciddesk_core::PanelId::new(1), "工作".into()),
+                (luciddesk_core::PanelId::new(2), "Design resources".into())];
+            model.active_tab = luciddesk_core::PanelId::new(1);
+        }
+        if empty {
+            model.items.clear();
+        } else {
+            let template = model.items[0].clone();
+            model.items = (0..7).map(|i| Item {
+                identity: ShellIdentity::Namespace { parsing_name: format!("ink:{i}") },
+                label: format!("Project {i} · 很长的文件名超过采样宽度.txt"),
+                ..template.clone()
+            }).collect();
+            model.selection.insert(1);
+        }
+        local.text_scene = overlay.as_ref().map(|layer| {
+            let mut scene = text_layer::Scene::new(layer.target.clone(), scale, !shader);
+            if shader { scene.enable_shader(); }
+            scene
+        });
+        let mut background = None;
+        let mut regions = 0;
+        for (step, edge) in [0., 47., 81., 154., 230., 262., 347., 411., 475., 550., 610., 230., 0.]
+            .into_iter().enumerate()
+        {
+            let changed = local.ink.sync(Some(Sample::split_at(edge)));
+            reference.ink.sync(Some(Sample::split_at(edge)));
+            let clip = layered || tabs || list;
+            if step == 0 || changed {
+                let region = if step == 0 { None } else { local.ink_redraw().region().copied() };
+                let (mut next, dirty) = if layered && step > 0 {
+                    (Redraw::Idle, region.and_then(|r| local.ink_redraw().update(r, w as i32, h as i32)))
+                } else {
+                    local.paint_window(&partial.target, w, h, scale, &model, false, clip, region).unwrap()
+                };
+                if let Some(scene) = &local.text_scene {
+                    scene.paint(&mut local.ink, &model, false, dirty, &mut next).unwrap();
+                }
+                assert!(matches!(next, Redraw::Idle));
+                regions += usize::from(dirty.is_some());
+            }
+            reference.paint_window(&full.target, w, h, scale, &model, false, clip, None).unwrap();
+            let (mut a, b) = (partial.pixels().unwrap(), full.pixels().unwrap());
+            if let Some(layer) = &overlay {
+                assert!(background.get_or_insert_with(|| a.clone()) == &a);
+                // Source-over on premultiplied BGRA, with one extra rounding step.
+                for (dst, src) in a.chunks_exact_mut(4).zip(layer.pixels().unwrap().chunks_exact(4)) {
+                    let remaining = 255 - u16::from(src[3]);
+                    for (d, s) in dst.iter_mut().zip(src) {
+                        *d = s.saturating_add(((remaining * u16::from(*d) + 127) / 255) as u8);
+                    }
+                }
+            }
+            if shader {
+                // The shader filters a rasterized glyph. DirectWrite rasterizes
+                // each shifted tap separately, so the soft edge can differ.
+                let mut max = 0;
+                let mut sum = 0_u64;
+                for (x, y) in a.iter().zip(&b) {
+                    let d = x.abs_diff(*y);
+                    max = max.max(d);
+                    sum += u64::from(d);
+                }
+                assert!(max <= 32 && sum * 4 < a.len() as u64,
+                    "scale={scale} edge={edge} list={list} tabs={tabs} max={max} sum={sum}");
+                continue;
+            }
+            // The 16 shadow taps round individually on the selection highlight
+            // in the single-pass path. Require exact coverage elsewhere.
+            if let Some(i) = (0..a.len()).find(|&i| {
+                let overlap = background.as_ref().is_some_and(|base| base[i | 3] != 0);
+                a[i].abs_diff(b[i]) > if overlap { 4 } else { 0 }
+            }) {
+                let pixel = i as u32 / 4;
+                panic!("scale={scale} list={list} tabs={tabs} empty={empty} edge={edge} at ({}, {}) {} != {}",
+                    pixel % w, pixel / w, a[i], b[i]);
+            }
+        }
+        if shader {
+            assert_eq!(local.text_scene.as_ref().unwrap().shader_draws(), regions);
+        }
+        assert!(regions >= 3, "expected partial wallpaper updates, saw {regions}");
+    }
+}
+
+#[test]
+fn pointer_animation_keeps_its_clock_when_ink_also_changes() {
+    let hover = RECT { left: 10, top: 60, right: 120, bottom: 200 };
+    let caption = RECT { left: 60, top: 0, right: 240, bottom: 40 };
+    let mut next = Redraw::Items(hover);
+    next.merge_ink(Redraw::Items(caption));
+    let Redraw::Items(combined) = next else { panic!("hover must keep compositor cadence"); };
+    assert_eq!((combined.left, combined.top, combined.right, combined.bottom), (10, 0, 240, 200));
+    let mut full = Redraw::Full;
+    full.merge_ink(Redraw::Items(caption));
+    assert!(matches!(full, Redraw::Full));
+}
+
+#[test]
+fn ink_animation_preserves_damage_across_partial_frames_and_merges_new_samples() {
+    use crate::pane::acrylic::refraction::Sample;
+    let _sta = crate::pane::test_support::apartment();
+    let device = windows::canvas::GpuDevice::new_warp().unwrap();
+    let (w, h) = (600, 300);
+    let bitmap = canvas::Offscreen::new(&device, w, h).unwrap();
+    let mut renderer = Renderer::new().unwrap();
+    let mut model = sample_model();
+    model.items.clear();
+    model.options.text_shadow = luciddesk_core::TextShadow::Off;
+    model.backdrop = luciddesk_core::Backdrop::LiquidGlass;
+    renderer.ink.sync(Some(Sample::split_at(620.)));
+    renderer.paint_window(&bitmap.target, w, h, 1., &model, false, true, None).unwrap();
+    let x = model.header_button_x(w as f32, 1);
+    assert!(renderer.ink.sync(Some(Sample::split_at(x - 1.))));
+    let initial = *renderer.ink_redraw().region().unwrap();
+    assert!(initial.left > 500 && initial.bottom < 50);
+    let (next, dirty) = renderer.paint_window(&bitmap.target, w, h, 1., &model, true, true, Some(initial)).unwrap();
+    assert!(dirty.is_some());
+    assert!(matches!(next, Redraw::Ink(_)));
+    let pending = *next.region().expect("button fade needs a local animation tick");
+    assert!(pending.left > 500 && pending.bottom < 50);
+    // BeginPaint may have validated only this button before a new frame arrived.
+    assert!(renderer.ink.sync(Some(Sample::split_at(280.))));
+    let (next, dirty) = renderer.paint_window(&bitmap.target, w, h, 1., &model, false, true, Some(pending)).unwrap();
+    let merged = dirty.unwrap();
+    assert!(merged.left < 300 && merged.right >= pending.right && merged.bottom > 100);
+    assert!(matches!(next, Redraw::Idle));
+    assert!(matches!(renderer.ink_redraw(), Redraw::Idle));
+    assert!(renderer.ink.sync(None));
+    let (_, dirty) = renderer.paint_window(&bitmap.target, w, h, 1., &model, false, true, Some(pending)).unwrap();
+    assert!(dirty.is_none(), "lost brightness source requires full repaint");
+}
+
+#[test]
+fn glass_title_uses_two_inks_without_changing_glyph_coverage() {
+    use crate::pane::acrylic::refraction::Sample;
+    let _sta = crate::pane::test_support::apartment();
+    let mut renderer = Renderer::new().unwrap();
+    let mut model = sample_model();
+    model.title = "设计资源 Design resources".into();
+    model.backdrop = luciddesk_core::Backdrop::LiquidGlass;
+    model.options.text_shadow = luciddesk_core::TextShadow::Off;
+    model.options.text_protection = false;
+    let scale = 1.5;
+    let w = 630;
+    renderer.ink.sync(Some(Sample::split_at(500.)));
+    let white = renderer.pixels(w, 180, scale, &model).unwrap();
+    renderer.ink.sync(Some(Sample::split_at(0.)));
+    let black = renderer.pixels(w, 180, scale, &model).unwrap();
+    renderer.ink.sync(Some(Sample::split_at(210.)));
+    let split = renderer.pixels(w, 180, scale, &model).unwrap();
+    let mut count = [0; 2];
+    for y in 4..(HEADER * scale) as usize - 2 {
+        for x in 225..405 {
+            let i = (y * w as usize + x) * 4;
+            let alpha = split[i + 3];
+            // DirectWrite applies different antialiasing to dark and light ink.
+            let reference = if x < 315 { &white } else { &black };
+            assert_eq!(&split[i..i + 4], &reference[i..i + 4], "coverage at {x},{y}");
+            if alpha > 100 {
+                assert_eq!(split[i], if x < 315 { alpha } else { 0 });
+                count[usize::from(x >= 315)] += 1;
+            }
+        }
+    }
+    assert!(count.into_iter().all(|n| n > 30), "{count:?}");
+}
+
+#[test]
+fn glass_header_buttons_follow_local_contrast_and_repaint_independently() {
+    use crate::pane::acrylic::refraction::Sample;
+    use crate::pane::layout::{HEADER_BUTTON_SIZE, HEADER_INSET};
+
+    let _sta = crate::pane::test_support::apartment();
+    let mut renderer = Renderer::new().unwrap();
+    let mut model = sample_model();
+    model.backdrop = luciddesk_core::Backdrop::LiquidGlass;
+    model.options.text_shadow = luciddesk_core::TextShadow::Off;
+    model.folder = Some(std::path::PathBuf::from(r"C:\Documents"));
+    model.folder_navigation = [false, true];
+    let width = 420.0;
+    let scale = 1.5;
+    let w = (width * scale) as u32;
+    let split = model.header_button_x(width, 1) - 2.0;
+    let glyph = |pixels: &[u8], left: f32| {
+        let x = (left * scale) as usize;
+        let y = (HEADER_INSET * scale) as usize;
+        let size = (HEADER_BUTTON_SIZE * scale) as usize;
+        // Compare premultiplied ink at the strongest pixel, ignoring the hover fill.
+        (y..y + size).flat_map(|row| {
+            let start = (row * w as usize + x) * 4;
+            pixels[start..start + size * 4].chunks_exact(4)
+        }).map(|p| (p[3], p[0])).max().unwrap()
+    };
+
+    assert!(renderer.ink.sync(Some(Sample::split_at(split))));
+    for (hover, press) in [(None, None), (Some(1), None), (Some(1), Some(1))] {
+        model.hovered_button = hover;
+        model.pressed_button = press;
+        let pixels = renderer.pixels(w, 180, scale, &model).unwrap();
+        let (alpha, collapse) = glyph(&pixels, model.header_button_x(width, 0));
+        assert!(alpha > 100 && collapse == alpha);
+        let (alpha, menu) = glyph(&pixels, model.header_button_x(width, 1));
+        assert!(alpha > 100 && menu == 0);
+        assert!(!renderer.ink.sync(Some(Sample::split_at(split))));
+    }
+
+    // Only the menu crosses the boundary. No title or file name changes color.
+    assert!(renderer.ink.sync(Some(Sample::split_at(width))));
+    let pixels = renderer.pixels(w, 180, scale, &model).unwrap();
+    assert!(glyph(&pixels, model.header_button_x(width, 1)).1 > 100);
+
+    assert!(renderer.ink.sync(Some(Sample::split_at(0.0))));
+    let pixels = renderer.pixels(w, 180, scale, &model).unwrap();
+    let (disabled, back) = glyph(&pixels, model.header_button_x(width, 2));
+    let (enabled, home) = glyph(&pixels, model.header_button_x(width, 3));
+    assert!(disabled > 0 && disabled < enabled && back == 0 && home == 0);
 }
 
 #[test]

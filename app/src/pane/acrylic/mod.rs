@@ -1,6 +1,9 @@
 //! Host backdrop composition has no window-activation policy. Windows still controls
 //! backdrop transparency through accessibility settings and power policy.
 mod effects;
+mod glass;
+pub(super) mod refraction;
+pub(super) use glass::{profile as glass_profile, coverage as glass_coverage};
 mod transition;
 use luciddesk_window::composition::host;
 mod runtime;
@@ -38,6 +41,7 @@ impl Drop for PowerNotification {
 }
 
 pub(super) fn clear_thread_cache() {
+    refraction::invalidate_wallpaper();
     runtime::clear_thread_cache();
 }
 
@@ -54,6 +58,7 @@ pub struct Acrylic {
     #[cfg(test)]
     effects_queries: std::cell::Cell<usize>,
     disable_backdrop: bool,
+    glass: RefCell<Option<glass::Glass>>,
     material_brush: RefCell<Option<(bool, windows::UI::Composition::CompositionBrush)>>,
     // Only an installed background or a running fade owns the HWND policy.
     host_backdrop: RefCell<Weak<host::HostBackdrop>>,
@@ -95,6 +100,11 @@ impl Drop for Acrylic {
 }
 
 impl Acrylic {
+    #[cfg(test)]
+    pub(super) fn has_glass(&self) -> bool {
+        self.glass.borrow().is_some()
+    }
+
     #[cfg(test)]
     pub(super) fn has_host_backdrop(&self) -> bool {
         self.host_backdrop.borrow().upgrade().is_some()
@@ -178,6 +188,7 @@ impl Acrylic {
             #[cfg(test)]
             effects_queries: std::cell::Cell::new(0),
             disable_backdrop: crate::pane::render_debug::disable_backdrop(),
+            glass: RefCell::new(None),
             material_brush: RefCell::new(None),
             host_backdrop: RefCell::new(Weak::new()),
             #[cfg(test)]
@@ -208,6 +219,9 @@ impl Acrylic {
     }
 
     pub fn round_corners(&mut self, width: u32, height: u32, radius: f32) -> Result<()> {
+        if let Some(glass) = self.glass.borrow_mut().as_mut() {
+            glass.resize(self, width, height, radius)?;
+        }
         if self.use_rounded_mask {
             if self.transition_state.lock().unwrap().mask_failed {
                 crate::pane::render_debug::render_trace(format_args!(
@@ -307,6 +321,10 @@ impl Acrylic {
         }
     }
 
+    pub(super) fn effect_uses_wallpaper(&self) -> Option<bool> {
+        self.material_brush.borrow().as_ref().map(|(wallpaper, _)| *wallpaper)
+    }
+
     pub(super) fn effects_enabled(&self) -> bool {
         #[cfg(test)]
         if let Some(enabled) = self.effects_override.get() {
@@ -347,15 +365,16 @@ impl Acrylic {
             self.clear_transition()?;
             self.clear_backdrop_brush()?;
             self.target_brush.borrow_mut().take();
+            self.glass.borrow_mut().take();
             self.material_initialized.set(false);
         }
         Ok(())
     }
 
-    fn attach_content(
-        &mut self,
+    fn swap_brush(
+        &self,
         swap: &windows::Win32::Graphics::Dxgi::IDXGISwapChain1,
-    ) -> Result<()> {
+    ) -> Result<CompositionBrush> {
         use windows::UI::Composition::CompositionStretch;
         use windows::Win32::System::WinRT::Composition::ICompositorInterop;
         let compositor = &self.runtime.compositor;
@@ -367,7 +386,41 @@ impl Acrylic {
         surface_brush.SetStretch(CompositionStretch::None)?;
         surface_brush.SetHorizontalAlignmentRatio(0.0)?;
         surface_brush.SetVerticalAlignmentRatio(0.0)?;
-        let brush: CompositionBrush = surface_brush.cast()?;
+        surface_brush.cast()
+    }
+
+    pub(super) fn add_text_visual(
+        &self,
+        swap: &windows::Win32::Graphics::Dxgi::IDXGISwapChain1,
+    ) -> Result<windows::UI::Composition::SpriteVisual> {
+        let compositor = &self.runtime.compositor;
+        let visual = compositor.CreateSpriteVisual()?;
+        visual.SetRelativeSizeAdjustment(Vector2 { x: 1.0, y: 1.0 })?;
+        visual.SetOpacity(0.)?;
+        // The text surface is recreated when the size or corner radius changes.
+        self.rounded_mask.apply_to_visual(
+            compositor,
+            &visual,
+            &mut None,
+            Some(&self.swap_brush(swap)?),
+        )?;
+        self.root.Children()?.InsertAtTop(&visual)?;
+        Ok(visual)
+    }
+
+    pub(super) fn remove_text_visual(
+        &self,
+        visual: &windows::UI::Composition::SpriteVisual,
+    ) -> Result<()> {
+        self.root.Children()?.Remove(visual)
+    }
+
+    fn attach_content(
+        &mut self,
+        swap: &windows::Win32::Graphics::Dxgi::IDXGISwapChain1,
+    ) -> Result<()> {
+        let compositor = &self.runtime.compositor;
+        let brush = self.swap_brush(swap)?;
         let visual = compositor.CreateSpriteVisual()?;
         visual.SetRelativeSizeAdjustment(Vector2 { x: 1.0, y: 1.0 })?;
         self.rounded_mask.apply_to_visual(

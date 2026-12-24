@@ -32,6 +32,7 @@ mod context_menu;
 mod input;
 mod interaction;
 mod scheduling;
+mod ink_timer;
 mod desktop_owner;
 mod desktop_diagnostics;
 #[cfg(test)]
@@ -438,6 +439,7 @@ where
     let mut scrollbar_animated = super::scrollbar::animations_enabled();
     let mut wheel_accum = 0.0_f32;
     let mut control_redraw = super::canvas::ControlRedraw::default();
+    let mut ink_timer = ink_timer::InkTimer::default();
     let mut next_frame = Redraw::Full;
     let mut fold: Option<super::animation::Fold> = None;
     let mut pane_moved = false;
@@ -478,11 +480,13 @@ where
             }
             if gpu.message(hwnd, message, wparam, || {
                 control_redraw.sync(hwnd, false);
+                ink_timer.cancel(hwnd);
                 paint_recovery.cancel(hwnd);
                 renderer.release_device_resources();
                 if let Some(surface) = surface.take() { surface.retire(); }
             }) { return Some(0); }
             if message == WM_DESTROY || (message == WM_SHOWWINDOW && wparam == 0) {
+                ink_timer.cancel(hwnd);
                 control_redraw.sync(hwnd, false);
             }
             if message == TAB_CHANGED { folder_viewport.set(None); }
@@ -545,6 +549,37 @@ where
             }
             if visibility_handled {
                 return Some(0);
+            }
+            let refract = super::interface_flags::refract_wallpaper();
+            if refract || visible_surface.is_some_and(|s| s.auto_ink) {
+                use super::acrylic::refraction::{FRAME, WATCH};
+                let live_update = super::interface_flags::LIVE_REFRACTION.get()
+                    && (message == FRAME || (message == WM_TIMER && wparam == WATCH));
+                // SPI_SETDESKWALLPAPER. A move alone normally needs no client paint.
+                if message == WM_DISPLAYCHANGE || (message == WM_SETTINGCHANGE && wparam == 0x14) {
+                    super::acrylic::refraction::invalidate_wallpaper();
+                    invalidate(hwnd);
+                } else if (message == WM_MOVE || live_update)
+                    && let Some(surface) = visible_surface
+                {
+                    if let Ok(refracted) = surface.refresh_refraction(refract) {
+                        if refracted && live_update {
+                            ink_timer.after_refraction(hwnd, renderer.ink_redraw());
+                        }
+                        if renderer.sync_ink(surface) {
+                            let redraw = renderer.ink_redraw();
+                            let delay = if message == WM_MOVE {
+                                std::time::Duration::ZERO
+                            } else {
+                                let delay = renderer.ink_delay(std::time::Instant::now());
+                                ink_timer::wallpaper_delay(redraw, refracted, delay)
+                            };
+                            ink_timer.request(hwnd, redraw, delay);
+                        }
+                    } else {
+                        invalidate(hwnd);
+                    }
+                }
             }
             if let Some(result) = super::theme::handle_pane_message(hwnd, message, surface.as_ref(), &model) {
                 scrollbar_animated = super::scrollbar::animations_enabled();
@@ -775,6 +810,10 @@ where
                     clip_drag(hwnd, false, &mut drag_clipped);
                     Some(0)
                 }
+                WM_TIMER if wparam == ink_timer::TIMER => {
+                    ink_timer.fire(hwnd, renderer.ink_redraw());
+                    Some(0)
+                }
                 WM_TIMER if wparam == super::monitor::TIMER => {
                     if let Some(client) = &mut monitor
                         && client.sync(hwnd, drawable(hwnd), &model.borrow(), true)
@@ -993,7 +1032,9 @@ where
                         EndPaint(hwnd, &raw const ps);
                     }
                     let r = client(hwnd);
-                    let update = next_frame.update(ps.rcPaint, r.right, r.bottom);
+                    ink_timer.cancel(hwnd);
+                    let previous = next_frame;
+                    let update = previous.update(ps.rcPaint, r.right, r.bottom);
                     // A skipped or failed presentation must retry with a complete frame.
                     next_frame = Redraw::Full;
                     let mut controls_playing = false;
@@ -1014,30 +1055,37 @@ where
                             };
                             drag_clipped.update(hwnd, r.right, r.bottom,
                                 surface.fallback_corner_radius(radius), s);
-                            let (next, dirty) = renderer.paint_window(
+                            renderer.sync_ink(surface);
+                            let (next, presented) = renderer.paint_surface(
+                                surface,
                                 &target,
                                 r.right as u32,
                                 r.bottom as u32,
                                 s,
                                 &model.borrow(),
                                 scrollbar_animated,
-                                surface.has_composition_clip(),
+                                moving_or_sizing,
+                                previous,
                                 update.filter(|_| gpu.active() && surface.partial_present()),
                             )?;
-                            let presented = surface.end_pane_frame(dirty)?;
+                            next_frame = next;
                             if presented {
                                 if let Some(position) = renderer.frame_scroll() {
                                     let old = model.borrow_mut().scrollbar.presented.replace(position);
                                     scroll_changed = old.is_some_and(|previous| previous != position);
                                 }
-                                next_frame = next;
-                                controls_playing = !matches!(next, Redraw::Idle);
+                                controls_playing = matches!(next, Redraw::Full | Redraw::Items(_));
                                 gpu.presented(hwnd, surface, &mut visibility, scrollbar_animated)?;
+                            } else {
+                                renderer.ink_queue_busy();
                             }
                             Ok(presented)
                         });
                     }
                     control_redraw.sync(hwnd, controls_playing);
+                    if matches!(next_frame, Redraw::Ink(_)) && drawable(hwnd) {
+                        ink_timer.request(hwnd, next_frame, renderer.ink_delay(std::time::Instant::now()));
+                    }
                     if scroll_changed && item_drag.press.is_none() && scrollbar_drag.is_none() {
                         if let Some(selection) = &mut marquee {
                             let mut current = POINT::default();
@@ -1285,6 +1333,7 @@ where
                     Some(0)
                 }
                 WM_MOUSEMOVE => {
+                    if let Some(s) = &surface { s.glass_pointer(Some(point(lparam).x)); }
                     if let Some(selection) = &mut marquee {
                         let current = point(lparam);
                         let dpi = common::dpi(hwnd);
@@ -1413,6 +1462,7 @@ where
                     Some(0)
                 }
                 WM_MOUSELEAVE => {
+                    if let Some(s) = &surface { s.glass_pointer(None); }
                     update_pointer(hwnd, &model, None);
                     Some(0)
                 }

@@ -1,11 +1,7 @@
 //! Deferred single-operation plans. Startup OS writes are dispatched separately.
 use super::*;
 use luciddesk_api::Operation;
-fn id(raw: &str) -> Result<PanelId, String> {
-    luciddesk_api::panel_id(raw)
-        .map(PanelId::new)
-        .ok_or_else(|| "invalid panel ID".into())
-}
+use super::panel_id as id;
 pub(super) fn prepare(workspace: &Workspace, op: &Operation) -> Result<Operation, String> {
     if super::backups::supported(op) { return Ok(op.clone()); }
     if let Operation::StartupSet {expected_status,..} = op {

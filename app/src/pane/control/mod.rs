@@ -25,6 +25,21 @@ use std::{
     time::{Duration, Instant},
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
+fn panel_id(raw: &str) -> Result<PanelId, String> {
+    luciddesk_api::panel_id(raw)
+        .map(PanelId::new)
+        .ok_or_else(|| "invalid panel ID".into())
+}
+
+// Move already constructed subtrees into the reply without serializing them again.
+fn object<const N: usize>(fields: [(&str, Value); N]) -> Value {
+    let mut map = serde_json::Map::new();
+    for (key, value) in fields {
+        map.insert(key.to_owned(), value);
+    }
+    Value::Object(map)
+}
+
 pub(super) fn enabled(store: &WorkspaceStore) -> bool {
     // Preferences are cached in memory; requests do not read configuration files.
     store.preference("cli_enabled").is_ok_and(|value| value.as_deref() != Some("false"))
@@ -201,7 +216,12 @@ impl Snapshot {
                     Ok(values) => values,
                     Err(error) => return fail("CAPABILITY_UNAVAILABLE", &error),
                 };
-                json!({"scope":"application_config","values":values,"workspace_values":workspace_values,"runtime":settings::runtime(state)})
+                object([
+                    ("scope", "application_config".into()),
+                    ("values", Value::Object(values)),
+                    ("workspace_values", Value::Object(workspace_values)),
+                    ("runtime", settings::runtime(state)),
+                ])
             }
             Command::Status => {
                 json!({"application_version":env!("CARGO_PKG_VERSION"), "data_dir":directory, "desktop_connected":state.session.as_ref().is_some_and(hybrid::is_alive), "desktop_sync_status":hybrid::membership_status(state), "workspace_save_pending":hybrid::workspace_save_pending(state), "desktop_diagnostic":luciddesk_explorer::filter::desktop_filter_diagnostics(), "read_only":false})
@@ -239,7 +259,7 @@ impl Snapshot {
                 };
                 pane_value(state, panel, &monitors)
             }
-            Command::PaneList => json!({"panes": pane_values(state, &monitors)}),
+            Command::PaneList => object([("panes", Value::Array(pane_values(state, &monitors)))]),
             Command::ItemList(filter) => {
                 let pane = match filter {
                     ItemFilter::Pane(id) => {
@@ -250,14 +270,17 @@ impl Snapshot {
                     }
                     ItemFilter::All | ItemFilter::Unassigned => None,
                 };
-                json!({"items": self.item_values(&state.workspace, pane, matches!(filter, ItemFilter::Unassigned)),
-                    "inventory_source": "current_app_snapshot"})
+                object([
+                    ("items", Value::Array(self.item_values(&state.workspace, pane, matches!(filter, ItemFilter::Unassigned)))),
+                    ("inventory_source", "current_app_snapshot".into()),
+                ])
             }
-            Command::WorkspaceGet => json!({
-                "panes": pane_values(state, &monitors), "tabs": tab_values(&state.workspace),
-                "items": self.item_values(&state.workspace, None, false),
-                "inventory_source": "current_app_snapshot",
-            }),
+            Command::WorkspaceGet => object([
+                ("panes", Value::Array(pane_values(state, &monitors))),
+                ("tabs", Value::Array(tab_values(&state.workspace))),
+                ("items", Value::Array(self.item_values(&state.workspace, None, false))),
+                ("inventory_source", "current_app_snapshot".into()),
+            ]),
         };
         (Response::success(&request.request_id, json!(base), data), plans::Effect::None)
     }
@@ -319,27 +342,40 @@ impl Snapshot {
         let mut values = Vec::new();
         self.visit_items_with_ids(workspace, |item, id| {
             let placement = match item.placement() {
-                DesktopPlacement::Pane { pane_id, position } if !unassigned && pane.is_none_or(|requested| requested == *pane_id) => json!({
-                    "kind": "pane", "pane_id": pane_id.get().to_string(),
-                    "column": position.column, "row": position.row,
-                    "position_dip": item.pane_position().map(|p| json!({"x": p.x, "y": p.y})),
-                }),
+                DesktopPlacement::Pane { pane_id, position } if !unassigned && pane.is_none_or(|requested| requested == *pane_id) => {
+                    let mut fields = placement_fields(*pane_id, *position, item.pane_position());
+                    fields["kind"] = "pane".into();
+                    fields
+                }
                 DesktopPlacement::FreeDesktop { .. } if pane.is_none() => json!({"kind": "desktop"}),
                 _ => return,
             };
-            values.push(json!({"id": id, "display_name": item.display_name(),
-                "path": item.identity().file_system_path(), "placement": placement}));
+            values.push(object([
+                ("id", id.into()),
+                ("display_name", item.display_name().into()),
+                ("path", json!(item.identity().file_system_path())),
+                ("placement", placement),
+            ]));
         });
         values
     }
 }
 
 
-fn tab_values(workspace: &Workspace) -> Vec<serde_json::Value> {
-    workspace.tab_groups().iter().map(|group| json!({
-        "active": group.active.get().to_string(),
-        "members": group.members.iter().map(|id| id.get().to_string()).collect::<Vec<_>>(),
-    })).collect()
+fn placement_fields(id: PanelId, position: GridPosition, point: Option<luciddesk_core::PointDip>) -> Value {
+    object([
+        ("pane_id", id.get().to_string().into()),
+        ("column", position.column.into()),
+        ("row", position.row.into()),
+        ("position_dip", point.map_or(Value::Null, |p| json!({"x": p.x, "y": p.y}))),
+    ])
+}
+
+fn tab_values(workspace: &Workspace) -> Vec<Value> {
+    workspace.tab_groups().iter().map(|group| object([
+        ("active", group.active.get().to_string().into()),
+        ("members", Value::Array(group.members.iter().map(|id| id.get().to_string().into()).collect())),
+    ])).collect()
 }
 
 // Plan previews contain only persisted fields, never live window state.

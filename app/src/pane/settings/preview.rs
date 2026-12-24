@@ -43,9 +43,10 @@ pub(super) const BITMAP_HEIGHT: u32 = (HEIGHT * SCALE) as u32;
 
 struct Sample {
     background: [u8; 3],
-    glass: [u8; 3],
+    acrylic: [u8; 3],
     mica: [u8; 3],
     coverage: f32,
+    bevel: (u32, u32),
 }
 
 // Keep the sun and the exposed end of each ridge visible beside the panel.
@@ -89,15 +90,20 @@ fn sample(x: f32, y: f32) -> Sample {
         let shadow = 0.23 * (1.0 - distance / 10.0).max(0.0).powi(2);
         return Sample {
             background: background.map(|v| (v as f32 * (1.0 - shadow)).round() as u8),
-            glass: [0; 3],
+            acrylic: [0; 3],
             mica: [0; 3],
+            bevel: (0, 0),
             coverage,
         };
     }
     Sample {
         background,
-        glass: landscape(x, y, 38.0),
+        acrylic: landscape(x, y, 38.0),
         mica: landscape(x, y, 98.0),
+        bevel: super::super::acrylic::glass_profile(
+            x - PANEL_X - PANEL_WIDTH * 0.5, y - PANEL_Y - PANEL_HEIGHT * 0.5,
+            [PANEL_WIDTH * 0.5, PANEL_HEIGHT * 0.5], RADIUS, 1.0,
+        ),
         coverage,
     }
 }
@@ -116,7 +122,11 @@ fn wallpaper() -> &'static [Sample] {
 }
 
 pub(super) fn pixels(material: Backdrop, dark: bool) -> Vec<u8> {
-    let (luminosity, tint) = super::super::acrylic::material_colors(material, dark);
+    let (luminosity, tint) = if material.base() == Backdrop::LiquidGlass {
+        Default::default()
+    } else {
+        super::super::acrylic::material_colors(material, dark)
+    };
     let lum = luminance([
         luminosity.R as f32,
         luminosity.G as f32,
@@ -124,6 +134,9 @@ pub(super) fn pixels(material: Backdrop, dark: bool) -> Vec<u8> {
     ]);
     let neutral = [tint.R as f32, tint.G as f32, tint.B as f32];
     let base = material.base();
+    let glass_alpha = f32::from(super::super::acrylic::glass_coverage(
+        material.strength().unwrap_or(50),
+    )) / 255.;
     let samples = wallpaper();
     let mut pixels = Vec::with_capacity(samples.len() * 4);
     for sample in samples {
@@ -135,9 +148,13 @@ pub(super) fn pixels(material: Backdrop, dark: bool) -> Vec<u8> {
         let background = sample.background.map(f32::from);
         let color = if let Backdrop::Solid { color, opacity } = material {
             mix(background, rgb(color), opacity)
+        } else if base == Backdrop::LiquidGlass {
+            let (_, rim) = sample.bevel;
+            let highlight = if rim & 255 == 0 { 0. } else { 255. };
+            mix(background, [highlight; 3], (rim >> 24) as f32 / 255. * glass_alpha)
         } else {
             let source = if base == Backdrop::Acrylic {
-                sample.glass
+                sample.acrylic
             } else {
                 sample.mica
             }
@@ -193,6 +210,16 @@ mod tests {
     }
 
     #[test]
+    fn clear_glass_keeps_the_wallpaper_color_in_both_themes() {
+        let clear = pixels(Backdrop::LiquidGlass, true);
+        assert_eq!(clear, pixels(Backdrop::LiquidGlass, false));
+        let plain = pixels(Backdrop::Solid { color: 0, opacity: 0. }, true);
+        let middle = (BITMAP_HEIGHT / 2 * BITMAP_WIDTH + BITMAP_WIDTH / 2) as usize * 4;
+        assert_eq!(clear[middle..middle + 4], plain[middle..middle + 4]);
+        assert_ne!(clear, pixels(Backdrop::LiquidGlass.with_strength(0), true));
+    }
+
+    #[test]
     fn material_previews_distinguish_modes_and_follow_strength_and_theme() {
         for dark in [false, true] {
             let mica = pixels(Backdrop::Mica, dark);
@@ -202,6 +229,7 @@ mod tests {
             let brightness = |p: &[u8]| p[..3].iter().map(|v| u32::from(*v)).sum::<u32>();
             assert!(brightness(&alt[center..]) < brightness(&mica[center..]));
             assert_ne!(mica, pixels(Backdrop::Acrylic, dark));
+            assert_ne!(pixels(Backdrop::LiquidGlass, dark), pixels(Backdrop::Acrylic, dark));
             assert_ne!(mica, pixels(Backdrop::Mica.with_strength(0), dark));
             assert_ne!(mica, pixels(Backdrop::Mica.with_strength(100), dark));
             assert!(mica.chunks_exact(4).all(|p| p[3] == 255));

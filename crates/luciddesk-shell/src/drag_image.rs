@@ -37,18 +37,7 @@ impl FileDragImage {
             let helper: IDragSourceHelper2 =
                 CoCreateInstance(&CLSID_DragDropHelper, None, CLSCTX_INPROC_SERVER)?;
             helper.SetFlags(DSH_ALLOWDROPDESCRIPTIONTEXT.0 as u32)?;
-            let info = BITMAPINFO {
-                bmiHeader: BITMAPINFOHEADER {
-                    biSize: size_of::<BITMAPINFOHEADER>() as u32,
-                    biWidth: width,
-                    biHeight: -height,
-                    biPlanes: 1,
-                    biBitCount: 32,
-                    biCompression: BI_RGB,
-                    ..Default::default()
-                },
-                ..Default::default()
-            };
+            let info = BITMAPINFO::top_down_rgb32(width, height);
             let mut bits = std::ptr::null_mut();
             let bitmap = CreateDIBSection(
                 std::ptr::null_mut(),

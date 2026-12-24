@@ -19,7 +19,7 @@ double_click_hide = false
 [appearance]
 # system / light / dark：跟随系统 / 浅色 / 深色。
 theme = "system"
-# acrylic / mica / mica_alt / solid / translucent。
+# acrylic / liquid_glass / mica / mica_alt / solid / translucent。
 # mica_alt 使用固定预设；translucent 为解析器支持的半透明配置值。
 # 系统能力或透明效果策略可能使实际显示回退，保存的材质选择仍保留。
 material = "mica"
@@ -27,6 +27,9 @@ material = "mica"
 [appearance.acrylic]
 # 0–100 的整数；50 为默认配方，对应界面相对强度 0。
 # 界面显示值为配置值减 50，不是不透明度百分比。
+strength = 50
+
+[appearance.liquid_glass]
 strength = 50
 
 [appearance.mica]

@@ -30,6 +30,24 @@ fn use_shared_pane_tree(override_value: Option<&str>, downlevel: bool) -> bool {
     }
 }
 
+/// Compare with the normal retained text path without changing saved settings.
+/// Animated shadow strengths frequently bypass the cache on live wallpapers.
+pub fn text_shadow_cache() -> bool {
+    static ENABLED: LazyLock<bool> = LazyLock::new(|| {
+        std::env::var("LUCIDDESK_TEXT_SHADOW_CACHE").is_ok_and(|value| value == "1")
+    });
+    *ENABLED
+}
+
+/// Enabled for local live-ink redraws. The retained layer falls back to
+/// Direct2D on unsupported layouts or devices. Set to 0 to compare paths.
+pub fn text_shadow_shader() -> bool {
+    static ENABLED: LazyLock<bool> = LazyLock::new(|| {
+        !std::env::var("LUCIDDESK_TEXT_SHADOW_SHADER").is_ok_and(|value| value == "0")
+    });
+    *ENABLED
+}
+
 pub fn disable_backdrop() -> bool {
     static ENABLED: LazyLock<bool> = LazyLock::new(|| {
         std::env::var("LUCIDDESK_DISABLE_BACKDROP").is_ok_and(|value| value == "1")

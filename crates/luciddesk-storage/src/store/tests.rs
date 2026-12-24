@@ -46,7 +46,7 @@ fn material_strength_round_trips_and_remembers_each_material() {
             RectDip::new(0.0, 0.0, 300.0, 200.0),
         ))
         .unwrap();
-    for base in [Backdrop::Acrylic, Backdrop::Mica] {
+    for base in [Backdrop::Acrylic, Backdrop::LiquidGlass, Backdrop::Mica] {
         for strength in [0, 33, 50, 100] {
             let value = base.with_strength(strength);
             workspace.set_appearance(luciddesk_core::PanelTheme::Dark, value);
@@ -56,7 +56,7 @@ fn material_strength_round_trips_and_remembers_each_material() {
             assert_eq!(restored.panels()[0].backdrop(), value);
         }
     }
-    for base in [Backdrop::Acrylic, Backdrop::Mica] {
+    for base in [Backdrop::Acrylic, Backdrop::LiquidGlass, Backdrop::Mica] {
         assert_eq!(
             store
                 .preference(base.strength_key().unwrap())

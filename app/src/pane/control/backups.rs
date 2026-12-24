@@ -182,9 +182,17 @@ pub(super) fn finish_preview(state: &PaneApp, op: &Operation, staged: Option<Pre
 pub(super) fn query(state: &PaneApp) -> Result<serde_json::Value, String> {
     let directory = recovery::directory(state).map_err(|error| error.render())?;
     let records = recovery::records(&directory).map_err(|error| error.to_string())?;
-    Ok(
-        json!({"directory":directory,"busy":recovery::view(state).busy,"backups":records.iter().map(|r|json!({"path":r.path,"date":r.date,"kind":r.kind.label(),"bytes":r.bytes})).collect::<Vec<_>>()}),
-    )
+    let backups = records.into_iter().map(|record| object([
+        ("path", json!(record.path)),
+        ("date", record.date.into()),
+        ("kind", record.kind.label().into()),
+        ("bytes", record.bytes.into()),
+    ])).collect();
+    Ok(object([
+        ("directory", json!(directory)),
+        ("busy", recovery::view(state).busy.into()),
+        ("backups", Value::Array(backups)),
+    ]))
 }
 struct PendingJob {
     id: String,

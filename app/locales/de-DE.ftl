@@ -799,6 +799,11 @@ ui-window-material = { "Fenstermaterial" }
 # 选择面板背景的质感。
 
 # 亚克力
+ui-glass-live = { "Lichtbrechung bei animiertem Hintergrund" }
+ui-glass-live-description = { "Erfasst die Hintergrundebene für Lichtbrechung und Farbsäume in Echtzeit. Desktopsymbole und ein Aufnahmerahmen können sichtbar sein." }
+ui-glass-refraction = { "Lichtbrechung bei statischem Hintergrund" }
+ui-glass-refraction-description = { "Liquid Glass bricht das Hintergrundbild und trennt die Farben am Rand. Bei animierten Hintergründen ausschalten." }
+ui-liquid-glass = { "Liquid Glass" }
 ui-acrylic = { "Acryl" }
 
 # 纯色
@@ -892,7 +897,7 @@ ui-text-icons = { "Textdarstellung" }
 ui-panel-text = { "Paneltext" }
 
 # 自动模式根据面板背景选择明暗。
-ui-automatic-mode-selects-text-brightness-for-the-background = { "Automatik wählt die Texthelligkeit passend zum Hintergrund." }
+ui-automatic-mode-selects-text-brightness-for-the-background = { "Automatisch passt Text und Schaltflächensymbole an die Helligkeit des jeweiligen Hintergrunds an." }
 
 # 浅色文字
 ui-light-text = { "Heller Text" }
@@ -907,10 +912,9 @@ ui-text-contrast-backing = { "Kontrasthintergrund" }
 ui-menu-follows-strength = { "Materialstärke des Panels übernehmen" }
 ui-menu-follows-strength-description = { "Kontextmenüs und Untermenüs verwenden die Materialstärke des Panels. Wenn deaktiviert, gilt der Standardwert (0)." }
 ui-text-readability = { "Lesbarkeit" }
-ui-improve-text-readability-disable-to-preserve-full-transparency = { "Hellt den gesamten Panelhintergrund bei Bedarf auf oder dunkelt ihn ab." }
+ui-improve-text-readability-disable-to-preserve-full-transparency = { "Hinterlegt das gesamte Panel hell oder dunkel und deaktiviert die lokale Farbanpassung." }
 ui-text-shadow = { "Textschatten" }
-ui-text-shadow-description = { "Weiche Schatten für Panel- und Menütexte. Automatisch nur bei Acryl und Mica unter −30. Für Vollfarben „Ein“ wählen." }
-ui-text-shadow-acrylic-description = { "Weiche Schatten für Panel- und Menütexte. Automatisch nur bei Acryl unter −30. Für Vollfarben „Ein“ wählen." }
+ui-text-shadow-description = { "Automatisch fügt an Hell-Dunkel-Grenzen weiche Schatten hinzu und verstärkt sie bei unruhigen Mustern." }
 ui-text-shadow-on = { "Ein" }
 ui-text-shadow-off = { "Aus" }
 

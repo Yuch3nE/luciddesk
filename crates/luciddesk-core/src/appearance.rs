@@ -4,6 +4,7 @@
 #[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, PartialEq)]
 pub enum TunableMaterial {
     Acrylic,
+    LiquidGlass,
     Mica,
 }
 
@@ -23,6 +24,7 @@ pub enum Backdrop {
     Mica,
     MicaAlt,
     Acrylic,
+    LiquidGlass,
 }
 
 #[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -56,7 +58,9 @@ impl TextShadow {
         match self {
             Self::Off => 0.0,
             Self::On => 0.6,
-            // Only Acrylic and Mica have strengths. Stored 20 is slider -30.
+            // A clear lens leaves the underlying image unchanged beneath captions.
+            Self::Auto if material.base() == Backdrop::LiquidGlass => 0.55,
+            // Stored 20 is slider -30.
             Self::Auto => match material.strength() {
                 Some(value) if value < 20 => 0.6 * f32::from(50 - value) / 50.0,
                 _ => 0.0,
@@ -112,6 +116,7 @@ impl Backdrop {
         match self {
             Self::Tuned { material, .. } => match material {
                 TunableMaterial::Acrylic => Self::Acrylic,
+                TunableMaterial::LiquidGlass => Self::LiquidGlass,
                 TunableMaterial::Mica => Self::Mica,
             },
             other => other,
@@ -122,7 +127,7 @@ impl Backdrop {
     pub const fn strength(self) -> Option<u8> {
         match self {
             Self::Tuned { strength, .. } => Some(strength),
-            Self::Acrylic | Self::Mica => Some(50),
+            Self::Acrylic | Self::LiquidGlass | Self::Mica => Some(50),
             _ => None,
         }
     }
@@ -131,6 +136,7 @@ impl Backdrop {
     pub fn with_strength(self, strength: u8) -> Self {
         let material = match self.base() {
             Self::Acrylic => TunableMaterial::Acrylic,
+            Self::LiquidGlass => TunableMaterial::LiquidGlass,
             Self::Mica => TunableMaterial::Mica,
             _ => return self,
         };
@@ -148,6 +154,7 @@ impl Backdrop {
     pub const fn strength_key(self) -> Option<&'static str> {
         match self.base() {
             Self::Acrylic => Some("material_strength_acrylic"),
+            Self::LiquidGlass => Some("material_strength_liquid_glass"),
             Self::Mica => Some("material_strength_mica"),
             _ => None,
         }
@@ -162,6 +169,7 @@ impl Backdrop {
             Self::Mica => BackdropKind::Mica,
             Self::MicaAlt => BackdropKind::MicaAlt,
             Self::Acrylic => BackdropKind::Acrylic,
+            Self::LiquidGlass => BackdropKind::LiquidGlass,
         }
     }
 
@@ -182,6 +190,7 @@ pub enum BackdropKind {
     Mica,
     MicaAlt,
     Acrylic,
+    LiquidGlass,
     Translucent,
     Solid,
 }
@@ -193,6 +202,7 @@ impl BackdropKind {
             Self::Mica => "Mica",
             Self::MicaAlt => "Mica Alt",
             Self::Acrylic => "Desktop Acrylic",
+            Self::LiquidGlass => "Liquid Glass",
             Self::Translucent => "Translucent",
             Self::Solid => "Solid",
         }

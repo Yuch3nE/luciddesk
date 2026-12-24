@@ -25,8 +25,7 @@ pub(super) fn extent(w: &Workspace, id: PanelId) -> (usize, usize) {
     }).fold((0, 0), |a, b| (a.0.max(b.0), a.1.max(b.1)))
 }
 pub(super) fn minimum_width(w: &Workspace, id: PanelId) -> f32 {
-    let members = w.tab_group(id).map_or_else(|| vec![id], |g| g.members.clone());
-    members.into_iter().filter(|id| w.panel(*id).is_some_and(Panel::fixed_grid)).map(|id| {
+    w.tab_members(&id).iter().copied().filter(|id| w.panel(*id).is_some_and(Panel::fixed_grid)).map(|id| {
         let width = if w.panel(id).is_some_and(Panel::free_layout) { free_layout::width(w,id) }
             else { extent(w,id).0 as f32 * free_layout::grid(w, id).cell_width };
         if width > 0.0 { width + layout::PADDING * 2.0 } else { 0.0 }

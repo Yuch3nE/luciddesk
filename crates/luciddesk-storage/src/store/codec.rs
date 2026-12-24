@@ -58,6 +58,7 @@ pub(super) fn encode_backdrop(backdrop: Backdrop) -> (&'static str, Option<f32>,
     match backdrop {
         Backdrop::Tuned { material, strength } => (
             match material {
+                luciddesk_core::TunableMaterial::LiquidGlass => "liquid_glass_tuned",
                 luciddesk_core::TunableMaterial::Acrylic => "acrylic_tuned",
                 luciddesk_core::TunableMaterial::Mica => "mica_tuned",
             },
@@ -66,6 +67,7 @@ pub(super) fn encode_backdrop(backdrop: Backdrop) -> (&'static str, Option<f32>,
         ),
         Backdrop::Mica => ("mica", None, None),
         Backdrop::MicaAlt => ("mica_alt", None, None),
+        Backdrop::LiquidGlass => ("liquid_glass", None, None),
         Backdrop::Acrylic => ("acrylic", None, None),
         Backdrop::Translucent { opacity } => ("translucent", Some(opacity), None),
         Backdrop::Solid { color, opacity } => ("solid", Some(opacity), Some(color)),
@@ -97,6 +99,8 @@ pub(super) fn decode_backdrop(
         return Err(StoreError::InvalidData("invalid backdrop opacity".into()));
     }
     Ok(match kind {
+        "liquid_glass_tuned" => Backdrop::LiquidGlass.with_strength((opacity * 100.0).round() as u8),
+        "liquid_glass" => Backdrop::LiquidGlass,
         "acrylic_tuned" => Backdrop::Acrylic.with_strength((opacity * 100.0).round() as u8),
         "mica_tuned" => Backdrop::Mica.with_strength((opacity * 100.0).round() as u8),
         "mica" => Backdrop::Mica,

@@ -14,9 +14,9 @@ pub(super) fn values(
             (
                 key,
                 match value {
-                    SettingValue::Boolean(v) => json!(v),
-                    SettingValue::Number(v) => json!(v),
-                    SettingValue::Text(v) => json!(v),
+                    SettingValue::Boolean(v) => v.into(),
+                    SettingValue::Number(v) => v.into(),
+                    SettingValue::Text(v) => v.into(),
                 },
             )
         })

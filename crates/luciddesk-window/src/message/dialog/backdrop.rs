@@ -49,7 +49,7 @@ impl Backdrop {
     pub(super) fn requested(kind: BackdropKind) -> bool {
         composition::transient_backdrop_enabled() && matches!(
             kind,
-            BackdropKind::Mica | BackdropKind::MicaAlt | BackdropKind::Acrylic
+            BackdropKind::Mica | BackdropKind::MicaAlt | BackdropKind::Acrylic | BackdropKind::LiquidGlass
         )
     }
 
@@ -85,7 +85,7 @@ impl Backdrop {
         }
         let window = Window(hwnd);
         material::configure_frame(hwnd, dark);
-        let wallpaper = if kind == BackdropKind::Acrylic {
+        let wallpaper = if matches!(kind, BackdropKind::Acrylic | BackdropKind::LiquidGlass) {
             None
         } else {
             compositor

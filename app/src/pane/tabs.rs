@@ -378,19 +378,15 @@ fn merge(state: &Rc<RefCell<PaneApp>>, from: PanelId, to: PanelId) -> Result<(),
         if from == to {
             return Ok(());
         }
-        let previous = s.workspace.clone();
-        let source = s
-            .workspace
-            .tab_group(from)
-            .map_or_else(|| vec![from], |g| g.members.clone());
-        let mut members = s
-            .workspace
-            .tab_group(to)
-            .map_or_else(|| vec![to], |g| g.members.clone());
-        if members.contains(&from) {
+        let destination = s.workspace.tab_members(&to);
+        if destination.contains(&from) {
             return Ok(());
         }
-        members.extend(source.iter().copied());
+        let previous = s.workspace.clone();
+        let source = s.workspace.tab_members(&from);
+        let mut members = Vec::with_capacity(destination.len() + source.len());
+        members.extend_from_slice(destination);
+        members.extend_from_slice(source);
         let mut groups = s.workspace.tab_groups().to_vec();
         groups.retain(|g| !g.members.contains(&from) && !g.members.contains(&to));
         groups.push(PaneTabs {
@@ -518,11 +514,8 @@ impl MergeHover {
 thread_local! { static MERGE_HOVER: RefCell<MergeHover> = RefCell::new(MergeHover::default()); }
 
 fn highlight_merge(s: &PaneApp, source: PanelId, target: Option<PanelId>) {
-    let incoming: Vec<_> = s
-        .workspace
-        .tab_group(source)
-        .map_or_else(|| vec![source], |g| g.members.clone())
-        .into_iter()
+    let incoming: Vec<_> = s.workspace.tab_members(&source)
+        .iter().copied()
         .filter_map(|id| s.workspace.panel(id).map(|p| (id, p.title().to_owned())))
         .collect();
     for view in &s.views {

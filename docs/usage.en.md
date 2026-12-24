@@ -123,9 +123,19 @@ Choose a shortcut that does not conflict with Show all panels, file commands, or
 Configure rendering mode, app theme, and window material in **Settings → Theme & materials**. Adjust outer panel corners, borders, tabs, text appearance (including **Color emoji**), and snapping in **Settings → Panel layout** (Mica and Mica Alt require Windows 11).
 
 - **Solid color:** Choose a preset or fine-tune RGB / HEX values and panel opacity; click **Reset solid color** to restore defaults.
+- **Liquid Glass** shows the desktop through a clear surface. The strength slider adjusts refraction and edge highlights. For a still image, turn on **Static wallpaper refraction** in the global theme settings. Move a panel to see bending and color separation at the edges. For animation, enable **Live wallpaper refraction** on the same page. Turning it off restores the previous static setting.
+- Live mode is off by default. It looks for Wallpaper Engine and selected Lively players and captures their desktop layer, which may include desktop icons. Windows may show a capture border. Panels keep a clear surface and edge highlights if no matching player is found, capture fails, or the panel spans separate wallpapers.
 - **Acrylic and Mica:** Adjust **Effect strength** (centered is the default). Mica Alt uses a fixed effect.
 - **Rendering mode:** **Custom rendering** (default) lets you adjust outer panel corner rounding and border visibility (no system shadows). **System rendering** uses native Windows shadows and provides **Square corners**, **Small corners**, or **Standard corners** under **Corner style**.
 - **Edge snapping & snap gap:** When snapping is enabled, set the pixel gap between snapped panels and screen edges under **Moving and snapping** (`0` for no gap).
+
+### Panel text and shadows
+
+In **Theme & materials** for all panels or an individual panel, set **Panel text** to **Automatic**. Titles, header icons, tabs and file names adapt independently. On even backgrounds the text has no shadow. Shadows appear across light and dark areas and become stronger on busy patterns.
+
+**Text readability → Advanced options** keeps your existing overrides. **Text contrast backing** changes the entire panel background and disables local color selection. To use both automatic effects, turn backing off and set **Text shadow** to **Automatic**.
+
+Liquid Glass and translucent solid colors sample the wallpaper. Reduced-strength Acrylic and Mica also account for the material tint and approximate blur. Still images work with refraction off. Animated wallpapers require **Live wallpaper refraction**. Mica continues to use the Windows wallpaper. When sampling is unavailable, the panel uses the material and theme colors.
 
 ### Defaults and existing panels
 
@@ -144,7 +154,7 @@ After sign-in, LucidDesk waits for the Windows desktop to become ready and retri
 - **Start at sign-in** is under **Settings → General → Startup**. The switch shows whether Windows allows this copy to start at sign-in. If Windows has disabled it, select **Manage Windows startup apps** to re-enable it. In EXE and ZIP builds, **Remove startup entry** removes this copy’s registration while preserving the Windows disabled state.
   - When switching installations, EXE and ZIP builds only take over entries that use the standard startup command. The Windows enabled or disabled state is preserved. Renamed portable copies must have verifiable version information on a local drive. Custom commands and unrecognized entries are left untouched.
   - If LucidDesk can confirm the startup path but cannot read the Windows startup state, the switch is temporarily unavailable. Check Windows Startup Apps, then return to **General**.
-- **Use Windows 11 context menus:** Available on Windows 11 under **Settings → Panel layout** to toggle compact context menus in desktop panels.
+- **Use Windows 11 context menus** is available on Windows 11 under **Settings → Panel layout**. If preparing a compact menu times out, LucidDesk uses full menus for the rest of the session and keeps your saved preference. Turn this option off and on again or restart LucidDesk to retry compact menus.
 
 If an option is missing, verify your version and OS details in **Settings → About**.
 

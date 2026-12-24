@@ -24,6 +24,35 @@ const MENU_ACK_TIMEOUT: Duration = Duration::from_secs(5);
 const SEND_TIMEOUT_MS: u32 = 1500;
 const MAX_BATCH_WAIT: Duration = Duration::from_secs(12);
 
+/// Only a timeout before OPEN is eligible for switching to the local menu.
+#[derive(Debug)]
+pub enum FilterRequestError {
+    MenuPrepareTimeout(String),
+    Other(String),
+}
+
+impl From<String> for FilterRequestError {
+    fn from(message: String) -> Self { Self::Other(message) }
+}
+
+impl From<FilterRequestError> for String {
+    fn from(error: FilterRequestError) -> Self {
+        match error {
+            FilterRequestError::MenuPrepareTimeout(message) | FilterRequestError::Other(message) => message,
+        }
+    }
+}
+
+impl std::fmt::Display for FilterRequestError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::MenuPrepareTimeout(message) | Self::Other(message) => f.write_str(message),
+        }
+    }
+}
+
+impl std::error::Error for FilterRequestError {}
+
 fn recent_slice(view: HWND, sequence: u32, elapsed: Duration) -> bool {
     if elapsed >= MAX_BATCH_WAIT { return false; }
     unsafe {
@@ -381,7 +410,7 @@ impl FilterSession {
         let sequence = self.next_sequence();
         self.update.set(Some(sequence));
         let bytes = wire::encode(wire::UPDATE_BEGIN, sequence, &[])?;
-        self.send(wire::UPDATE_BEGIN, sequence, &bytes)
+        self.send(wire::UPDATE_BEGIN, sequence, &bytes).map_err(String::from)
     }
     pub fn finish_update(&self) -> Result<(), String> {
         let Some(sequence) = self.update.get() else {
@@ -450,7 +479,7 @@ impl FilterSession {
         names: &[String],
         x: i32,
         y: i32,
-    ) -> Result<isize, String> {
+    ) -> Result<isize, FilterRequestError> {
         self.ensure_idle()?;
         unsafe {
             let mut pid = 0;
@@ -469,7 +498,7 @@ impl FilterSession {
             self.send(wire::MENU_PREPARE, sequence, &bytes)?;
             let host = GetPropW(self.view, MENU_HOST);
             if IsWindow(host) == 0 {
-                return Err("Explorer 未创建独立菜单窗口".into());
+                return Err("Explorer 未创建独立菜单窗口".to_owned().into());
             }
             Ok(host as isize)
         }
@@ -498,7 +527,7 @@ impl FilterSession {
         self.ensure_idle()?;
         let sequence = self.next_sequence();
         let bytes = wire::encode(op, sequence, names)?;
-        self.send(op, sequence, &bytes)
+        self.send(op, sequence, &bytes).map_err(String::from)
     }
     fn ensure_idle(&self) -> Result<(), String> {
         if self.in_flight.get() {
@@ -544,12 +573,12 @@ impl FilterSession {
             Ok(())
         }
     }
-    fn ack_result(&self, op: u32) -> Result<(), String> {
+    fn ack_result(&self, op: u32) -> Result<(), FilterRequestError> {
         unsafe {
             if wire::is_desktop_visibility(op) {
                 let error = GetPropW(self.view, REQUEST_ERROR) as usize as u32;
                 return if error == 0 { Ok(()) } else {
-                    Err(format!("桌面显隐请求失败 (0x{error:08x}); op={op}"))
+                    Err(format!("桌面显隐请求失败 (0x{error:08x}); op={op}").into())
                 };
             }
             if wire::is_menu_transaction(op) {
@@ -557,16 +586,23 @@ impl FilterSession {
                 return if error == 0 {
                     Ok(())
                 } else {
-                    Err(format!("独立原生菜单不可用 (0x{error:08x})"))
+                    if op == wire::MENU_PREPARE
+                        && error == windows::Win32::Foundation::ERROR_TIMEOUT.to_hresult().0.cast_unsigned()
+                    {
+                        return Err(FilterRequestError::MenuPrepareTimeout(format!(
+                            "Explorer 菜单准备超时; op={op}, menu_error=0x{error:08x}; {}", diagnostics::summary(self.view)
+                        )));
+                    }
+                    Err(format!("独立原生菜单不可用 (0x{error:08x})").into())
                 };
             }
             let error = GetPropW(self.view, ERROR) as usize as u32;
             if error != 0 {
-                return Err(format!("桌面过滤失败，已请求恢复原生项目 (0x{error:08x}); {}", diagnostics::summary(self.view)));
+                return Err(format!("桌面过滤失败，已请求恢复原生项目 (0x{error:08x}); {}", diagnostics::summary(self.view)).into());
             }
             let retry = GetPropW(self.view, REQUEST_ERROR) as usize as u32;
             if retry != 0 {
-                return Err(format!("桌面过滤请求未完成 (0x{retry:08x}); {}", diagnostics::summary(self.view)));
+                return Err(format!("桌面过滤请求未完成 (0x{retry:08x}); {}", diagnostics::summary(self.view)).into());
             }
             Ok(())
         }
@@ -613,7 +649,7 @@ impl FilterSession {
         }
         Ok(())
     }
-    fn send(&self, op: u32, sequence: u32, bytes: &[u8]) -> Result<(), String> {
+    fn send(&self, op: u32, sequence: u32, bytes: &[u8]) -> Result<(), FilterRequestError> {
         let _request = self.enter_request()?;
         // An accepted request without an ACK has an unknown outcome. Retire
         // this session instead of treating a live HWND as a healthy protocol.
@@ -622,12 +658,12 @@ impl FilterSession {
             wire::DETACH | wire::UPDATE_END | wire::MENU_FINISH | wire::MENU_CANCEL
             | wire::DESKTOP_RESTORE | wire::DESKTOP_GESTURE_OFF)
         {
-            return Err("桌面过滤连接已超时，等待重新连接".into());
+            return Err("桌面过滤连接已超时，等待重新连接".to_owned().into());
         }
         // Do not overwrite the ACK/error of an asynchronous SET before its
         // caller has consumed it. Detach remains available during shutdown.
         if op != wire::DETACH && self.pending_hidden.get().is_some() {
-            return Err("桌面分组同步尚未完成，请稍后重试".into());
+            return Err("桌面分组同步尚未完成，请稍后重试".to_owned().into());
         }
         self.transmit(bytes)?;
         unsafe {
@@ -640,7 +676,7 @@ impl FilterSession {
                     return Ok(());
                 }
                 if IsWindow(self.view) == 0 || GetPropW(self.view, OWNER) != self.owner {
-                    return Err("等待确认期间桌面过滤连接已断开".into());
+                    return Err("等待确认期间桌面过滤连接已断开".to_owned().into());
                 }
                 if GetPropW(self.view, ACK) as usize == sequence as usize {
                     return self.ack_result(op);
@@ -655,20 +691,28 @@ impl FilterSession {
                 }
                 Self::pump_request_messages(op)?;
             }
-            let description = if wire::is_menu_transaction(op) {
+            let description = if op == wire::MENU_PREPARE {
+                "Explorer 菜单准备确认超时"
+            } else if wire::is_menu_transaction(op) {
                 "Explorer 菜单准备或释放超时"
             } else {
                 self.retired.set(true);
                 "桌面过滤响应超时"
             };
-            Err(format!(
-                "{description}; op={op}, sequence={sequence}, ack={}, elapsed_ms={}, owner_match={}, request_error=0x{:08x}, in_send=0x{:x}; {}",
+            let message = format!(
+                "{description}; op={op}, sequence={sequence}, ack={}, elapsed_ms={}, owner_match={}, request_error=0x{:08x}, menu_error=0x{:08x}, in_send=0x{:x}; {}",
                 GetPropW(self.view, ACK) as usize, started.elapsed().as_millis(),
                 GetPropW(self.view, OWNER) == self.owner,
-                GetPropW(self.view, REQUEST_ERROR) as usize as u32,
+                GetPropW(self.view, REQUEST_ERROR) as usize,
+                GetPropW(self.view, MENU_ERROR) as usize,
                 InSendMessageEx(std::ptr::null()),
                 diagnostics::summary(self.view),
-            ))
+            );
+            Err(if op == wire::MENU_PREPARE {
+                FilterRequestError::MenuPrepareTimeout(message)
+            } else {
+                FilterRequestError::Other(message)
+            })
         }
     }
 }
@@ -693,12 +737,12 @@ fn test_session(view: HWND, owner: HWND, sequence: u32) -> FilterSession {
 }
 
 #[cfg(test)]
-mod test_windows {
+pub(super) mod test_windows {
     use super::*;
 
     // Own the window and its optional class on the creating thread, including
     // assertion-unwind paths. System classes must never be unregistered.
-    pub(super) struct Window {
+    pub(in crate::filter) struct Window {
         pub hwnd: HWND,
         class: Option<windows_sys::core::PCWSTR>,
         instance: HMODULE,
@@ -837,6 +881,42 @@ mod update_tests {
             let bytes = std::slice::from_raw_parts(data.lpData.cast::<u8>(), data.cbData as usize);
             wire::decode(bytes).unwrap()
         }
+    }
+
+    #[test]
+    fn prepare_timeout_is_distinct_from_cancel_and_shell_errors() {
+        unsafe extern "system" fn peer(hwnd: HWND, msg: u32, wp: usize, lp: isize) -> isize {
+            unsafe {
+                if msg != WM_COPYDATA { return DefWindowProcW(hwnd, msg, wp, lp); }
+                let request = received_request(lp);
+                if request.sequence != 1 {
+                    RemovePropW(hwnd, MENU_ERROR);
+                    if request.op == wire::MENU_PREPARE {
+                        let code = if request.sequence == 3 {
+                            windows::Win32::Foundation::ERROR_TIMEOUT.to_hresult()
+                        } else {
+                            windows::Win32::Foundation::E_INVALIDARG
+                        };
+                        SetPropW(hwnd, MENU_ERROR, code.0.cast_unsigned() as usize as _);
+                    }
+                    SetPropW(hwnd, ACK, request.sequence as usize as _);
+                }
+                MAGIC as isize
+            }
+        }
+        let window = Window::with_proc(windows_sys::w!("LucidDeskMenuTimeoutTest"), Some(peer));
+        window.owner(window.hwnd);
+        let session = std::mem::ManuallyDrop::new(test_session(window.hwnd, window.hwnd, 0));
+        let prepare = || session.prepare_menu(window.hwnd as isize, &["test".into()], 1, 2);
+        let error = prepare().unwrap_err();
+        assert!(matches!(error, FilterRequestError::MenuPrepareTimeout(_)));
+        assert!(error.to_string().contains("op=6, sequence=1, ack=0"));
+        session.cancel_menu().unwrap();
+        assert!(matches!(prepare(), Err(FilterRequestError::MenuPrepareTimeout(_))));
+        assert!(matches!(session.ack_result(wire::MENU_CANCEL), Err(FilterRequestError::Other(_))));
+        session.cancel_menu().unwrap();
+        assert!(matches!(prepare(), Err(FilterRequestError::Other(_))));
+        assert!(session.is_alive());
     }
 
     #[test]

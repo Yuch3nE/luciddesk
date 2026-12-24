@@ -12,7 +12,7 @@ mod retry;
 mod recovery;
 mod schedule;
 mod wire;
-pub use client::{AttachError, AttachTimings, FilterSession};
+pub use client::{AttachError, AttachTimings, FilterRequestError, FilterSession};
 pub use wire::{DesktopDrop, DesktopDropItem};
 
 /// Read the current or most recent native view failure, including pending recovery.

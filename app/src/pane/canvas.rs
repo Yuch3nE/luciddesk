@@ -11,6 +11,7 @@ use windows::canvas as c;
 mod brushes;
 pub(super) use brushes::Brushes;
 mod cache;
+mod shadow;
 pub(super) use cache::FrameCache;
 
 /// Canvas does not expose ellipsis trimming; keep this native operation at the boundary.
@@ -160,9 +161,36 @@ pub fn apply_fallback(format: &c::TextFormat) -> Result<()> {
     }
 }
 
+struct ShadowBrushes {
+    axis: std::rc::Rc<c::Brush>,
+    diagonal: std::rc::Rc<c::Brush>,
+    feather: Option<std::rc::Rc<c::Brush>>,
+}
+
+fn shadow_taps(session: &c::DrawingSession<'_>, layout: &c::TextLayout, x: f32, y: f32, brushes: &ShadowBrushes) {
+    let ShadowBrushes { axis, diagonal, feather } = brushes;
+    for (dx, dy) in [(1.0, 0.0), (0.0, 1.0), (-1.0, 0.0), (0.0, -1.0)] {
+        let origin = c::Vector2::new(x + dx, y + dy);
+        c::draw_text_layout(session, origin, layout, &**axis);
+        let corner = c::Vector2::new(x + (dx - dy) * 0.7, y + (dy + dx) * 0.7);
+        c::draw_text_layout(session, corner, layout, &**diagonal);
+        if let Some(outer) = feather {
+            for offset in [-0.7, 0.7] {
+                let position = c::Vector2::new(
+                    x + 1.85 * dx - offset * dy,
+                    y + 1.85 * dy + offset * dx,
+                );
+                c::draw_text_layout(session, position, layout, &**outer);
+            }
+        }
+    }
+}
+
 pub struct DrawPass<'a> {
     cache: Option<&'a std::cell::RefCell<FrameCache>>,
-    text_shadow: Option<[std::rc::Rc<c::Brush>; 2]>,
+    text_shadow: std::cell::RefCell<Option<ShadowBrushes>>,
+    shadow_style: std::cell::Cell<(f32, f32, bool)>,
+    default_shadow: f32,
     session: c::DrawingSession<'a>,
     native: ID2D1DeviceContext,
     active: bool,
@@ -259,7 +287,9 @@ fn draw_inner<T>(
     let session = c::DrawingSession::from_borrowed_context(target, c::Matrix3x2::identity());
     paint(DrawPass {
         cache,
-        text_shadow: None,
+        text_shadow: Default::default(),
+        shadow_style: std::cell::Cell::new((-1.0, 0.0, false)),
+        default_shadow: 0.0,
         session,
         native,
         active: true,
@@ -279,27 +309,40 @@ impl DrawPass<'_> {
     /// Panels scroll and repaint in small clips. Reuse each visible layout
     /// directly instead of allocating a full-window mask on every frame.
     pub(super) fn set_text_shadow(&mut self, light_text: bool, opacity: f32) {
-        self.text_shadow = None;
-        if opacity <= 0.0 { return; }
-        let tone = if light_text { 0.0 } else { 1.0 };
-        // Four cardinal samples and four half-weight diagonals, composited
-        // source-over. Their combined opacity cannot exceed the chosen amount.
+        self.default_shadow = opacity;
+        self.select_text_shadow(if light_text { 1.0 } else { 0.0 }, None);
+    }
+
+    pub(super) fn select_text_shadow(&self, ink: f32, local: Option<f32>) {
+        let opacity = local.unwrap_or(self.default_shadow);
+        let adaptive = local.is_some();
+        let style = (ink, opacity, adaptive);
+        if self.shadow_style.replace(style) == style { return; }
+        if opacity <= 0.0 {
+            self.text_shadow.replace(None);
+            return;
+        }
+        let tone = 1.0 - ink;
+        // Move a quarter of the adaptive shadow into a wider, faint outer ring.
+        // Normalize source-over weights so the extra taps don't darken the edge.
+        let weight_sum = if adaptive { 8.0 } else { 6.0 };
         let brush = |weight: f32| {
-            let alpha = 1.0 - (1.0 - opacity).powf(weight / 6.0);
+            let alpha = 1.0 - (1.0 - opacity).powf(weight / weight_sum);
             self.cached_solid_brush(c::ColorF::new(tone, tone, tone, alpha))
         };
-        if let (Ok(axis), Ok(diagonal)) = (brush(1.0), brush(0.5)) {
-            self.text_shadow = Some([axis, diagonal]);
-        }
+        self.text_shadow.replace(match (brush(1.0), brush(0.5)) {
+            (Ok(axis), Ok(diagonal)) => Some(ShadowBrushes {
+                axis, diagonal, feather: if adaptive { brush(0.25).ok() } else { None },
+            }),
+            _ => None,
+        });
     }
 
     fn shadow_layout(&self, layout: &c::TextLayout, x: f32, y: f32) {
-        let Some([axis, diagonal]) = &self.text_shadow else { return; };
-        for (dx, dy) in [(1.0, 0.0), (0.0, 1.0), (-1.0, 0.0), (0.0, -1.0)] {
-            let origin = c::Vector2::new(x + dx, y + dy);
-            c::draw_text_layout(&self.session, origin, layout, &**axis);
-            let corner = c::Vector2::new(x + (dx - dy) * 0.7, y + (dy + dx) * 0.7);
-            c::draw_text_layout(&self.session, corner, layout, &**diagonal);
+        let shadow = self.text_shadow.borrow();
+        let Some(brushes) = shadow.as_ref() else { return; };
+        if !self.cached_shadow(layout, x, y, brushes) {
+            shadow_taps(&self.session, layout, x, y, brushes);
         }
     }
 
@@ -730,7 +773,7 @@ impl DrawPass<'_> {
         bounds: &c::Rect,
         brush: &c::Brush,
     ) {
-        if self.text_shadow.is_some() {
+        if self.shadow_style.get().1 > 0.0 {
             self.clipped_cached_text(text, format, bounds, brush);
             return;
         }
@@ -788,6 +831,11 @@ impl DrawPass<'_> {
         c::draw_text_layout(&self.session, c::Vector2::new(x, y), layout, brush);
         self.pop_clip();
     }
+    pub(super) fn size_dip(&self) -> (f32, f32) {
+        let size = unsafe { self.native.GetSize() };
+        (size.width, size.height)
+    }
+
     pub fn push_clip(&self, r: &c::Rect) {
         unsafe {
             self.native.PushAxisAlignedClip(
@@ -1071,6 +1119,35 @@ mod tests {
         let native = c::TextFormat::new("Segoe UI", -1.0).err().unwrap();
         let error = glyph_format("Segoe UI", -1.0, c::TextAlignment::Center).err().unwrap();
         assert_eq!(error.code(), native.code());
+    }
+
+    #[test]
+    fn adaptive_shadow_spreads_ink_without_a_hard_rim() {
+        let _sta = crate::pane::test_support::apartment();
+        let device = c::GpuDevice::new_warp().unwrap();
+        let format = c::TextFormat::new("Segoe UI", 14.0).unwrap();
+        let layout = c::TextLayout::new("Design resources", &format, 180.0, 30.0).unwrap();
+        for scale in [1.0, 1.5, 2.0] {
+            let surface = Offscreen::new(&device, (200.0 * scale) as u32, (48.0 * scale) as u32).unwrap();
+            let render = |local| {
+                draw(&surface.target, scale, |mut frame| {
+                    frame.clear(c::ColorF::default());
+                    frame.set_text_shadow(false, 0.6);
+                    frame.select_text_shadow(0.0, local);
+                    frame.shadow_layout(&layout, 10.0, 8.0);
+                    frame.finish()
+                }).unwrap();
+                surface.pixels().unwrap().into_iter().skip(3).step_by(4).collect::<Vec<_>>()
+            };
+            // At equal opacity, more faint pixels and less concentrated alpha.
+            let fixed = render(None);
+            let soft = render(Some(0.6));
+            let coverage = |a: &[u8]| a.iter().filter(|&&v| v > 0).count();
+            let energy = |a: &[u8]| a.iter().map(|&v| u64::from(v).pow(2)).sum::<u64>();
+            assert!(coverage(&soft) > coverage(&fixed), "scale {scale}");
+            assert!(energy(&soft) < energy(&fixed), "scale {scale}");
+            assert_eq!(coverage(&render(Some(0.0))), 0);
+        }
     }
 
     #[test]

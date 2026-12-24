@@ -61,10 +61,6 @@ pub(in crate::pane::control) fn live_query(state: &PaneApp, id: PanelId, measure
     json!({"supported":true,"ready":ready,"view":if panel.list_view(){"list"}else{"icons"},"item_count":n,"icon_columns":if panel.list_view(){serde_json::Value::Null}else{json!(columns)},"content_rows":rows,"current_path":source.map(|s|&s.path),"required_height_dip":height,"gap_px":snap::gap_px()})
 }
 
-pub(super) fn members(w: &Workspace, id: PanelId) -> Vec<PanelId> {
-    w.tab_group(id)
-        .map_or_else(|| vec![id], |g| g.members.clone())
-}
 pub(super) fn count(w: &Workspace, id: PanelId) -> usize {
     w.desktop_items()
         .iter()
@@ -87,7 +83,8 @@ pub(super) fn size_with_folders(
     folders: &FolderSnapshots,
     max_rows: Option<u32>,
 ) -> Result<(f32, f32), String> {
-    for member in members(w, id) {
+    let group = w.tab_members(&id);
+    for &member in group {
         let p = w.panel(member).ok_or("panel does not exist")?;
         if p.is_search() || p.is_monitor() {
             return Err("content fitting supports desktop and folder panels only".into());
@@ -101,7 +98,6 @@ pub(super) fn size_with_folders(
     }
     let panel = w.panel(id).unwrap();
     let g = metrics(w, id);
-    let group = members(w, id);
     let list_minimum = if group.iter().any(|member| w.panel(*member).unwrap().list_view()) {
         layout::pane_minimum((layout::LIST_CELL_WIDTH, layout::LIST_ROW), false, false, None).0
     } else { 0.0 };
@@ -113,7 +109,7 @@ pub(super) fn size_with_folders(
         let columns = (columns as usize).max(fixed_columns).max(((list_minimum - layout::PADDING * 2.0) / g.cell_width).ceil().max(0.0) as usize);
         layout::icon_width(columns, g, group.len() > 1).max(fixed_grid::minimum_width(w,id))
     };
-    let height = members(w, id).into_iter().try_fold(0.0_f32, |height, member| {
+    let height = group.iter().try_fold(0.0_f32, |height, &member| {
         let actual = ((width - layout::PADDING * 2.0) / metrics(w, member).cell_width).floor().max(1.0) as usize;
         content_height(w, member, actual, folders, max_rows).map(|value| height.max(value))
     })?;
@@ -181,7 +177,7 @@ pub(in crate::pane::control) fn minimum(w: &Workspace, id: PanelId, width: f32, 
         labels(w, id, folders).ok().filter(|names| !names.is_empty())
             .map(|names| layout::icon_row_height(g, names.iter().take(columns).copied()))
     };
-    layout::pane_minimum(cell, false, members(w, id).len() > 1, first)
+    layout::pane_minimum(cell, false, w.tab_members(&id).len() > 1, first)
 }
 
 pub(in crate::pane::control) fn query(w: &Workspace, id: PanelId) -> serde_json::Value {
@@ -194,16 +190,16 @@ pub(in crate::pane::control) fn query(w: &Workspace, id: PanelId) -> serde_json:
         .floor()
         .max(1.0) as usize;
     let n = count(w, id);
-    let window_count = members(w, id)
-        .into_iter()
-        .map(|id| count(w, id))
+    let group = w.tab_members(&id);
+    let window_count = group.iter()
+        .map(|&id| count(w, id))
         .max()
         .unwrap_or(0);
     let minimum = minimum(w, id, p.rect().width, &HashMap::new());
     json!({"supported":true,"item_count":n,"window_item_count":window_count,"icon_columns":columns,"fixed_icon_positions":p.fixed_grid(),"align_icons_to_grid":!p.free_layout(),"content_rows":if p.fixed_grid() && !p.free_layout() && !p.list_view(){fixed_grid::extent(w,id).1}else{n.div_ceil(columns)},
         "cell_dip":{"width":g.cell_width,"height":g.cell_height},"icon_size_dip":g.icon_size,
         "minimum_size_dip":{"width":minimum.0,"height":minimum.1},"gap_px":snap::gap_px(),
-        "required_height_dip":members(w,id).into_iter().filter_map(|member|content_height(w,member,((p.rect().width-layout::PADDING*2.0)/metrics(w,member).cell_width).floor().max(1.0) as usize,&HashMap::new(),None).ok()).fold(0.0,f32::max)})
+        "required_height_dip":group.iter().filter_map(|&member|content_height(w,member,((p.rect().width-layout::PADDING*2.0)/metrics(w,member).cell_width).floor().max(1.0) as usize,&HashMap::new(),None).ok()).fold(0.0,f32::max)})
 }
 pub(super) fn pixel_size(
     w: &Workspace,

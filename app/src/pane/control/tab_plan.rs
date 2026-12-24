@@ -2,11 +2,6 @@
 use super::*;
 use luciddesk_api::Operation;
 use luciddesk_core::PaneTabs;
-fn panel_id(raw: &str) -> Result<PanelId, String> {
-    luciddesk_api::panel_id(raw)
-        .map(PanelId::new)
-        .ok_or_else(|| "invalid panel ID".into())
-}
 fn editable(workspace: &Workspace, id: PanelId, locked: bool) -> Result<(), String> {
     let p = workspace.panel(id).ok_or("panel does not exist")?;
     if !p.supports_tabs() {
@@ -37,20 +32,18 @@ pub(super) fn apply(next: &mut Workspace, op: &Operation) -> Result<Option<Panel
             {
                 return Ok(None);
             }
-            let source_members = next
-                .tab_group(source)
-                .map_or_else(|| vec![source], |g| g.members.clone());
-            let mut destination = next.tab_group(target).cloned().unwrap_or(PaneTabs {
+            let source_members = next.tab_members(&source);
+            let mut destination = next.tab_group(target).cloned().unwrap_or_else(|| PaneTabs {
                 members: vec![target],
                 active: target,
             });
-            for &id in &source_members {
+            for &id in source_members {
                 if id != source {
                     editable(next, id, true)?;
                 }
             }
             destination_active = Some(destination.active);
-            destination.members.extend(source_members);
+            destination.members.extend_from_slice(source_members);
             groups.retain(|g| !g.members.contains(&source) && !g.members.contains(&target));
             groups.push(destination);
         }

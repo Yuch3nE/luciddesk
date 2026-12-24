@@ -1064,50 +1064,30 @@ impl<'a> SettingsForm<'a> {
             icon_size,
             icon_size,
         ));
-        if version_inline {
-            let content_h = 26.0 + 5.0 + 20.0;
-            let row1 = self.y + (height - content_h) * 0.5;
-            self.scene.text(Rect::from_xywh(text_left, row1, title_w, 26.0), title, 2);
-            let vpill = Rect::from_xywh(text_left + title_w + 10.0, row1 + 2.0, version_pill_w, 22.0);
-            self.scene.meta_pills.push((vpill, true));
-            self.scene.text(
-                Rect::from_xywh(vpill.left + 9.0, vpill.top, (version_pill_w - 18.0).max(1.0), 22.0),
-                version,
-                Tokens::MONO_BADGE,
-            );
-            let row2 = row1 + 31.0;
-            self.scene.text(Rect::from_xywh(text_left, row2, author_w.min(text_w), 20.0), author, 6);
-            if author_w + 8.0 + license_pill_w <= text_w {
-                let lpill = Rect::from_xywh(text_left + author_w + 8.0, row2, license_pill_w, 20.0);
-                self.scene.meta_pills.push((lpill, false));
-                self.scene.text(
-                    Rect::from_xywh(lpill.left + 7.0, lpill.top, (license_pill_w - 14.0).max(1.0), 20.0),
-                    license,
-                    Tokens::NEUTRAL_BADGE,
-                );
-            }
+        let content_h = if version_inline { 51.0 } else { 78.0 };
+        let title_y = self.y + (height - content_h) * 0.5;
+        self.scene.text(Rect::from_xywh(text_left, title_y, title_w.min(text_w), 26.0), title, 2);
+        let (version_x, version_y, author_y) = if version_inline {
+            (text_left + title_w + 10.0, title_y + 2.0, title_y + 31.0)
         } else {
-            let content_h = 26.0 + 5.0 + 22.0 + 5.0 + 20.0;
-            let row1 = self.y + (height - content_h) * 0.5;
-            self.scene.text(Rect::from_xywh(text_left, row1, title_w.min(text_w), 26.0), title, 2);
-            let vpill = Rect::from_xywh(text_left, row1 + 31.0, version_pill_w, 22.0);
-            self.scene.meta_pills.push((vpill, true));
+            (text_left, title_y + 31.0, title_y + 58.0)
+        };
+        let vpill = Rect::from_xywh(version_x, version_y, version_pill_w, 22.0);
+        self.scene.meta_pills.push((vpill, true));
+        self.scene.text(
+            Rect::from_xywh(vpill.left + 9.0, vpill.top, (version_pill_w - 18.0).max(1.0), 22.0),
+            version,
+            Tokens::MONO_BADGE,
+        );
+        self.scene.text(Rect::from_xywh(text_left, author_y, author_w.min(text_w), 20.0), author, 6);
+        if author_w + 8.0 + license_pill_w <= text_w {
+            let lpill = Rect::from_xywh(text_left + author_w + 8.0, author_y, license_pill_w, 20.0);
+            self.scene.meta_pills.push((lpill, false));
             self.scene.text(
-                Rect::from_xywh(vpill.left + 9.0, vpill.top, (version_pill_w - 18.0).max(1.0), 22.0),
-                version,
-                Tokens::MONO_BADGE,
+                Rect::from_xywh(lpill.left + 7.0, lpill.top, (license_pill_w - 14.0).max(1.0), 20.0),
+                license,
+                Tokens::NEUTRAL_BADGE,
             );
-            let row3 = row1 + 58.0;
-            self.scene.text(Rect::from_xywh(text_left, row3, author_w.min(text_w), 20.0), author, 6);
-            if author_w + 8.0 + license_pill_w <= text_w {
-                let lpill = Rect::from_xywh(text_left + author_w + 8.0, row3, license_pill_w, 20.0);
-                self.scene.meta_pills.push((lpill, false));
-                self.scene.text(
-                    Rect::from_xywh(lpill.left + 7.0, lpill.top, (license_pill_w - 14.0).max(1.0), 20.0),
-                    license,
-                    Tokens::NEUTRAL_BADGE,
-                );
-            }
         }
         self.y += height + self.row_gap();
     }

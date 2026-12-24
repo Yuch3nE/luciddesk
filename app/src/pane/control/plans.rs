@@ -154,9 +154,7 @@ fn invalid(message: impl Into<String>) -> (String, String) {
     ("INVALID_REQUEST".into(), message.into())
 }
 fn id(raw: &str) -> Result<PanelId, (String, String)> {
-    luciddesk_api::panel_id(raw)
-        .map(PanelId::new)
-        .ok_or_else(|| invalid("invalid panel ID"))
+    panel_id(raw).map_err(invalid)
 }
 fn editable(workspace: &Workspace, id: PanelId) -> Result<(), (String, String)> {
     let panel = workspace

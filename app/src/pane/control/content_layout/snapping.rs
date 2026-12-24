@@ -18,8 +18,8 @@ pub(super) fn expand(
     let mut result = Vec::new();
     let id = parse(pane_id)?;
     let target = parse(target_pane_id)?;
-    let moving = members(w, id);
-    let anchors = members(w, target);
+    let moving = w.tab_members(&id);
+    let anchors = w.tab_members(&target);
     if moving.iter().any(|id| anchors.contains(id)) {
         return Err("cannot snap a panel to its own shared window".into());
     }

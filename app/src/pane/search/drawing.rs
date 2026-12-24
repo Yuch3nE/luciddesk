@@ -421,49 +421,37 @@ impl Drawing {
                     &search_icon_brush,
                 );
             }
-            if unsafe { GetWindowTextLengthW(edit(hwnd)) } == 0 {
+            let paint_action = |r: RectDip, pressed: bool, hover: f32, alpha: f32,
+                                icon: &str, format: &windows::canvas::TextFormat| -> windows::core::Result<()> {
+                target.fill_highlight(
+                    &RoundedRect {
+                        rect: Rect::from_xywh(r.x, r.y, r.width, r.height),
+                        radius_x: 5.0,
+                        radius_y: 5.0,
+                    },
+                    action_hover,
+                    hover,
+                );
+                let glyph = canvas_result(target.cached_solid_brush(ColorF::new(ink, ink, ink, alpha)))?;
+                let icon_rect = Rect::from_xywh(r.x, r.y + if pressed { 0.5 } else { 0.0 }, r.width, r.height);
+                target.clipped_icon(icon, format, &icon_rect, &glyph);
+                Ok(())
+            };
+            let input_len = unsafe { GetWindowTextLengthW(edit(hwnd)) };
+            if input_len == 0 {
                 target.clipped_text(
                     crate::i18n::text("ui-search-local-files"),
                     &self.placeholder,
                     &Rect::from_xywh(44.0, 0.0, (w - 90.0).max(0.0), TOP),
                     subtle,
                 );
-            }
-            if unsafe { GetWindowTextLengthW(edit(hwnd)) } > 0 {
-                if let Some(r) = action_rect(Action::Clear, w) {
-                    let rect = Rect::from_xywh(r.x, r.y, r.width, r.height);
-                    let hot = state.hovered_action == Some(Action::Clear);
-                    let pressed = hot && pointer_down;
-                    let feedback = self.buttons.sample(&Action::Clear, hot, pressed, false, now, animate);
-                    playing |= feedback.playing;
-                    target.fill_highlight(
-                        &RoundedRect {
-                            rect,
-                            radius_x: 5.0,
-                            radius_y: 5.0,
-                        },
-                        action_hover,
-                        feedback.hover,
-                    );
-                    let glyph = canvas_result(target.cached_solid_brush(ColorF::new(
-                        ink,
-                        ink,
-                        ink,
-                        (0.56 + 0.40 * feedback.hover - if pressed { 0.16 } else { 0.0 }).clamp(0.4, 1.0),
-                    )))?;
-                    let icon_rect = Rect::from_xywh(
-                        r.x,
-                        r.y + if pressed { 0.5 } else { 0.0 },
-                        r.width,
-                        r.height,
-                    );
-                    target.clipped_icon(
-                        crate::pane::control_style::CLEAR_ICON,
-                        &self.clear_icon,
-                        &icon_rect,
-                        &glyph,
-                    );
-                }
+            } else if let Some(r) = action_rect(Action::Clear, w) {
+                let hot = state.hovered_action == Some(Action::Clear);
+                let pressed = hot && pointer_down;
+                let feedback = self.buttons.sample(&Action::Clear, hot, pressed, false, now, animate);
+                playing |= feedback.playing;
+                let alpha = (0.56 + 0.40 * feedback.hover - if pressed { 0.16 } else { 0.0 }).clamp(0.4, 1.0);
+                paint_action(r, pressed, feedback.hover, alpha, crate::pane::control_style::CLEAR_ICON, &self.clear_icon)?;
             }
             if !state.query.is_empty() {
                 target.fill_rect(&Rect::from_xywh(6.0, snap(TOP), (w - 12.0).max(0.0), px), line);
@@ -669,38 +657,13 @@ impl Drawing {
                     if show_actions {
                         for (index, button) in [RowAction::Location, RowAction::More].into_iter().enumerate() {
                             let Some(r) = row_action_rect(button, w, y) else { continue; };
-                            let rect = Rect::from_xywh(r.x, r.y, r.width, r.height);
                             let hot = state.hovered_row_action == Some((row, button));
                             let pressed = hot && pointer_down;
                             let feedback = self.row_buttons[index].sample(&entry.path, hot, pressed, false, now, animate);
                             playing |= feedback.playing;
-                            target.fill_highlight(
-                                &RoundedRect {
-                                    rect,
-                                    radius_x: 5.0,
-                                    radius_y: 5.0,
-                                },
-                                action_hover,
-                                feedback.hover,
-                            );
-                            let glyph = canvas_result(target.cached_solid_brush(ColorF::new(
-                                ink,
-                                ink,
-                                ink,
-                                (0.54 + 0.42 * feedback.hover - if pressed { 0.16 } else { 0.0 }).clamp(0.38, 1.0),
-                            )))?;
-                            let icon_rect = Rect::from_xywh(
-                                r.x,
-                                r.y + if pressed { 0.5 } else { 0.0 },
-                                r.width,
-                                r.height,
-                            );
-                            target.clipped_icon(
-                                if button == RowAction::More { "\u{e712}" } else { crate::pane::control_style::FOLDER },
-                                &self.action_icon,
-                                &icon_rect,
-                                &glyph,
-                            );
+                            let alpha = (0.54 + 0.42 * feedback.hover - if pressed { 0.16 } else { 0.0 }).clamp(0.38, 1.0);
+                            let icon = if button == RowAction::More { "\u{e712}" } else { crate::pane::control_style::FOLDER };
+                            paint_action(r, pressed, feedback.hover, alpha, icon, &self.action_icon)?;
                         }
                     }
                     let name = entry

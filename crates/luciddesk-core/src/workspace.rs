@@ -178,6 +178,12 @@ impl Workspace {
         self.tabs.iter().find(|group| group.members.contains(&id))
     }
 
+    /// Members in tab order, or the supplied ID alone when it is not in a group.
+    #[must_use]
+    pub fn tab_members<'a>(&'a self, id: &'a PanelId) -> &'a [PanelId] {
+        self.tab_group(*id).map_or(std::slice::from_ref(id), |group| &group.members)
+    }
+
     #[must_use]
     pub fn tab_visible(&self, id: PanelId) -> bool {
         self.tab_group(id).is_none_or(|group| group.active == id)

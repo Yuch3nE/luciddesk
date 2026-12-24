@@ -44,9 +44,10 @@ pub(super) fn attach(response: &mut Response) {
     // Geometry, runtime actions and future sections may not have before/after
     // snapshots. Point to them explicitly rather than claiming no changes.
     let additional: Vec<_> = diff.keys().filter(|k| !matches!(k.as_str(), "before" | "after")).cloned().collect();
-    data["diff_summary"] = json!({"changes":changes,"change_count":count,
+    data["diff_summary"] = json!({"change_count":count,
         "truncated":count > LIMIT,"additional_sections":additional,
         "full_diff_path":"data.diff"});
+    data["diff_summary"]["changes"] = Value::Array(changes);
 }
 
 #[cfg(test)]

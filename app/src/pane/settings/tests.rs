@@ -1349,7 +1349,7 @@ fn settings_layout_and_rendering_at_multiple_scales() {
         for (viewport_width, viewport_height) in [(800.0, 560.0), (940.0, 620.0)] {
             for at_bottom in [false, true] {
                 for scale in [1.0, 1.5, 2.0] {
-                    for page in [0, 1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15] {
+                    for page in [0, 1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, layout::TEXT_ADVANCED] {
                         for dark in [false, true] {
                             let mut body = scene(
                                 viewport_width,
@@ -1519,6 +1519,8 @@ fn settings_layout_and_rendering_at_multiple_scales() {
                                 let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
                                     .join("../target")
                                     .join(match (page, dark) {
+                                        (layout::TEXT_ADVANCED, true) => "settings-text-dark.bmp",
+                                        (layout::TEXT_ADVANCED, false) => "settings-text-light.bmp",
                                         (15, true) => "settings-plugins-dark.bmp",
                                         (15, false) => "settings-plugins-light.bmp",
                                         (13, true) => "settings-general-dark.bmp",
@@ -1635,7 +1637,7 @@ fn font_picker_fits_minimum_window_and_exposes_list_and_reset() {
 
 #[test]
 fn setting_cards_scroll_without_moving_navigation_or_hitting_caption() {
-    for page in [0, 1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15] {
+    for page in [0, 1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, layout::TEXT_ADVANCED] {
         for width in [800.0, 940.0, 1440.0] {
             let build = || {
                 let mut body = scene(
@@ -1917,8 +1919,7 @@ fn text_shadow_segments_select_the_saved_mode_on_global_and_panel_pages() {
         for mode in modes {
             let options = PaneOptions { text_shadow: mode, ..Default::default() };
             let mut s = Scene::empty(Backdrop::Mica, 220.0, 32.0);
-            layout::theme_materials(&mut s, 940.0, (PanelTheme::Dark, Backdrop::Acrylic.with_strength(10)),
-                options, true, target);
+            layout::advanced_text(&mut s, 940.0, options, target.map(|p| p.id()), Action::Page(0));
             let buttons = s.controls.iter().filter_map(|c| match (&c.action, target) {
                 (Action::Change(Event::SetTextShadow(value)), None) => Some((c, *value)),
                 (Action::Change(Event::PanelOptions(id, value)), Some(p))
@@ -2068,6 +2069,7 @@ fn material_choices_reach_the_preview_with_their_strength() {
             ("mica", Backdrop::Mica),
             ("mica-alt", Backdrop::MicaAlt),
             ("acrylic", Backdrop::Acrylic),
+            ("liquid-glass", Backdrop::LiquidGlass),
         ] {
             for strength in [0, 50, 100] {
                 let material = material.with_strength(strength);
@@ -2440,7 +2442,7 @@ fn all_languages_layout_and_render_without_control_overflow() {
     for locale in 0..7 {
         crate::i18n::with_locale(locale, || {
             let painter = Painter::new().unwrap();
-            for page in [0, 1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 16] {
+            for page in [0, 1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 16, layout::TEXT_ADVANCED] {
                 let width = 800.0;
                 let height = MIN_HEIGHT;
                 let material = if page == 7 {

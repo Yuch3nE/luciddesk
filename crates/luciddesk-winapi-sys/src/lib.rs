@@ -4,6 +4,28 @@ mod bindings;
 
 pub use bindings::Windows::*;
 
+impl Win32::Graphics::Gdi::BITMAPINFO {
+    /// Uncompressed 32-bit DIB with the first scanline at the top.
+    /// Pass positive pixel dimensions. The caller owns the pixel buffer and its alpha policy.
+    #[must_use]
+    pub fn top_down_rgb32(width: i32, height: i32) -> Self {
+        use Win32::Graphics::Gdi::{BI_RGB, BITMAPINFOHEADER};
+
+        Self {
+            bmiHeader: BITMAPINFOHEADER {
+                biSize: size_of::<BITMAPINFOHEADER>() as u32,
+                biWidth: width,
+                biHeight: -height,
+                biPlanes: 1,
+                biBitCount: 32,
+                biCompression: BI_RGB,
+                ..Default::default()
+            },
+            ..Default::default()
+        }
+    }
+}
+
 pub mod core {
     pub use crate::w;
 

@@ -201,7 +201,7 @@ impl Dialog<'_> {
     fn material_color(&self) -> Option<u32> {
         let palette = Palette::for_theme(self.dark);
         match self.backdrop {
-            BackdropKind::Acrylic | BackdropKind::Mica => Some(palette.background),
+            BackdropKind::Acrylic | BackdropKind::LiquidGlass | BackdropKind::Mica => Some(palette.background),
             BackdropKind::MicaAlt => Some(palette.page_background),
             BackdropKind::Solid | BackdropKind::Translucent => None,
         }

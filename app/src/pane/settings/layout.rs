@@ -264,7 +264,7 @@ mod compatibility_tests {
                         }
                     })
                     .collect();
-                assert_eq!(choices.len(), if show_mica { 4 } else { 2 });
+                assert_eq!(choices.len(), if show_mica { 5 } else { 3 });
                 if !show_mica {
                     assert!(
                         choices
@@ -549,36 +549,41 @@ pub(super) fn scene(
     )
 }
 
+pub(super) const TEXT_ADVANCED: usize = 17;
+
 fn text_readability(
-    form: &mut SettingsForm<'_>,
-    options: luciddesk_core::PaneOptions,
+    form: &mut SettingsForm<'_>, options: luciddesk_core::PaneOptions,
     panel: Option<luciddesk_core::PanelId>,
-    show_mica: bool,
+) {
+    use luciddesk_core::{PaneOptions, PanelText};
+    form.section(crate::i18n::text("ui-text-readability"));
+    form.dropdown(
+        crate::i18n::text("ui-panel-text"),
+        crate::i18n::text("ui-automatic-mode-selects-text-brightness-for-the-background"),
+        [
+            ("ui-automatic", PanelText::Auto),
+            ("ui-light-text", PanelText::Light),
+            ("ui-dark-text", PanelText::Dark),
+        ].into_iter().map(|(label, text)| {
+            let event = match panel {
+                Some(id) => Event::PanelOptions(id, PaneOptions { text, ..options }),
+                None => Event::SetPanelText(text),
+            };
+            (crate::i18n::text(label), Action::Change(event), options.text == text)
+        }).collect(),
+    );
+    form.footer_link(crate::i18n::text("ui-advanced-options"), Action::Page(TEXT_ADVANCED));
+}
+
+pub(super) fn advanced_text(
+    scene: &mut Scene, width: f32, options: luciddesk_core::PaneOptions,
+    panel: Option<luciddesk_core::PanelId>, back: Action,
 ) {
     use luciddesk_core::{PaneOptions, TextShadow};
+    let mut form = SettingsForm::new(scene, width, "");
+    form.back(back);
     form.section(crate::i18n::text("ui-text-readability"));
     form.group(|form| {
-        if let Some(target) = panel {
-            use luciddesk_core::PanelText;
-            form.dropdown(
-                crate::i18n::text("ui-panel-text"),
-                crate::i18n::text("ui-automatic-mode-selects-text-brightness-for-the-background"),
-                [
-                    (crate::i18n::text("ui-automatic"), PanelText::Auto),
-                    (crate::i18n::text("ui-light-text"), PanelText::Light),
-                    (crate::i18n::text("ui-dark-text"), PanelText::Dark),
-                ]
-                .into_iter()
-                .map(|(label, text)| {
-                    (
-                        label,
-                        Action::Change(Event::PanelOptions(target, PaneOptions { text, ..options })),
-                        options.text == text,
-                    )
-                })
-                .collect(),
-            );
-        }
         let protection = match panel {
             Some(id) => Event::PanelOptions(id, PaneOptions {
                 text_protection: !options.text_protection, ..options
@@ -593,11 +598,7 @@ fn text_readability(
         );
         form.choices(
             crate::i18n::text("ui-text-shadow"),
-            crate::i18n::text(if show_mica {
-                "ui-text-shadow-description"
-            } else {
-                "ui-text-shadow-acrylic-description"
-            }),
+            crate::i18n::text("ui-text-shadow-description"),
             [
                 ("ui-automatic", TextShadow::Auto),
                 ("ui-text-shadow-on", TextShadow::On),
@@ -782,6 +783,7 @@ pub(super) fn theme_materials(
             panel.map(|p| (Event::PanelInheritMaterial(p.id()), p.inherits_backdrop())),
             [
                 (crate::i18n::text("ui-acrylic"), Backdrop::Acrylic),
+                (crate::i18n::text("ui-liquid-glass"), Backdrop::LiquidGlass),
                 ("Mica", Backdrop::Mica),
                 ("Mica Alt", Backdrop::MicaAlt),
                 (crate::i18n::text("ui-solid-color"), solid),
@@ -816,6 +818,7 @@ pub(super) fn theme_materials(
     form.section(crate::i18n::text("ui-effects-preview"));
     form.group(|form| {
         let name = match appearance.1.base() {
+            Backdrop::LiquidGlass => crate::i18n::text("ui-liquid-glass"),
             Backdrop::Mica => crate::i18n::text("ui-mica-soft-tones"),
             Backdrop::MicaAlt => crate::i18n::text("ui-mica-alt-vivid-depth"),
             Backdrop::Solid { .. } => crate::i18n::text("ui-solid-color-panel"),
@@ -854,13 +857,27 @@ pub(super) fn theme_materials(
     });
     if panel.is_none() {
         form.toggle(
+            crate::i18n::text("ui-glass-live"),
+            crate::i18n::text("ui-glass-live-description"),
+            interface_flags::LIVE_REFRACTION.get(),
+            Action::Change(Event::ToggleLiveRefraction),
+        );
+        if !interface_flags::LIVE_REFRACTION.get() {
+            form.toggle(
+                crate::i18n::text("ui-glass-refraction"),
+                crate::i18n::text("ui-glass-refraction-description"),
+                interface_flags::WALLPAPER_REFRACTION.get(),
+                Action::Change(Event::ToggleWallpaperRefraction),
+            );
+        }
+        form.toggle(
             crate::i18n::text("ui-menu-follows-strength"),
             crate::i18n::text("ui-menu-follows-strength-description"),
             interface_flags::MENU_FOLLOWS_STRENGTH.get(),
             Action::Change(Event::ToggleMenuFollowsStrength),
         );
     }
-    text_readability(&mut form, options, panel.map(Panel::id), show_mica);
+    text_readability(&mut form, options, panel.map(Panel::id));
 }
 
 fn scene_with_mica(
@@ -878,16 +895,20 @@ fn scene_with_mica(
     let entries = navigation();
     sidebar(&mut s, content_x, height, &entries, |action| match action {
         Action::PluginPage(id) => plugin == Some(id.as_str()),
-        Action::Page(id) => plugin.is_none() && (page == *id || (page == 7 && *id == 0) || (matches!(page, 9 | 10) && *id == 6)),
+        Action::Page(id) => plugin.is_none() && (page == *id || (matches!(page, 7 | TEXT_ADVANCED) && *id == 0) || (matches!(page, 9 | 10) && *id == 6)),
         _ => false,
     });
     s.page_title(
         width,
         plugin.and_then(|id| entries.iter().find(|entry| matches!(&entry.action, Action::PluginPage(target) if target == id)).map(|entry| entry.label.clone())).unwrap_or_else(|| pages().iter().find(|(id, _, _)| *id == page).map_or(
-            match page { 9 => crate::i18n::text("ui-manage-backups"), 10 => crate::i18n::text("ui-advanced-options"), _ => crate::i18n::text("ui-colors") },
+            match page { 9 => crate::i18n::text("ui-manage-backups"), 10 | TEXT_ADVANCED => crate::i18n::text("ui-advanced-options"), _ => crate::i18n::text("ui-colors") },
             |(_, name, _)| *name).to_owned()),
     );
     if plugin.is_some() { return s; }
+    if page == TEXT_ADVANCED {
+        advanced_text(&mut s, width, options, None, Action::Page(0));
+        return s;
+    }
     if page == 7 {
         color_editor(&mut s, width, appearance.1, Action::Page(0));
         return s;
@@ -980,33 +1001,6 @@ fn scene_with_mica(
                 Action::Change(Event::SetTitleEmojiColor(
                     !interface_flags::TITLE_EMOJI.get(),
                 )),
-            );
-            form.dropdown(
-                crate::i18n::text("ui-panel-text"),
-                crate::i18n::text("ui-automatic-mode-selects-text-brightness-for-the-background"),
-                [
-                    (
-                        crate::i18n::text("ui-automatic"),
-                        luciddesk_core::PanelText::Auto,
-                    ),
-                    (
-                        crate::i18n::text("ui-light-text"),
-                        luciddesk_core::PanelText::Light,
-                    ),
-                    (
-                        crate::i18n::text("ui-dark-text"),
-                        luciddesk_core::PanelText::Dark,
-                    ),
-                ]
-                .into_iter()
-                .map(|(label, value)| {
-                    (
-                        label,
-                        Action::Change(Event::SetPanelText(value)),
-                        options.text == value,
-                    )
-                })
-                .collect(),
             );
         });
         form.section(crate::i18n::text("panel-icons-section"));

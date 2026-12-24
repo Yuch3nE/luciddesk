@@ -183,6 +183,10 @@ pub(super) struct PageEnter {
 }
 
 impl PageEnter {
+    pub(super) fn transitioning(&self, active: luciddesk_core::PanelId, animated: bool) -> bool {
+        animated && (self.started.is_some() || self.last.is_some_and(|id| id != active))
+    }
+
     pub fn sample(
         &mut self,
         now: Instant,

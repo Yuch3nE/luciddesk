@@ -2,6 +2,35 @@ use super::*;
 use luciddesk_core::Backdrop;
 
 #[test]
+fn liquid_glass_installs_a_live_lens_and_respects_policy() {
+    let _sta = crate::pane::test_support::apartment();
+    let window = windows_window::Window::new("Liquid Glass test")
+        .size(320, 180)
+        .style(windows_sys::Win32::UI::WindowsAndMessaging::WS_POPUP)
+        .ex_style(windows_sys::Win32::UI::WindowsAndMessaging::WS_EX_NOREDIRECTIONBITMAP)
+        .create().unwrap();
+    let mut pane = Acrylic::new_with_opacity(HWND(window.hwnd().cast()), 1.0).unwrap();
+    for masked in [false, true] {
+        pane.set_mask_in_effect_for_test(masked).unwrap();
+        pane.round_corners(320, 180, 18.).unwrap();
+        let brush = pane.glass_brush(50).unwrap();
+        pane.material(Backdrop::LiquidGlass, true).unwrap();
+        assert!(pane.has_glass());
+        assert!(!pane.has_host_backdrop());
+        assert_eq!(pane.target_brush.borrow().as_ref().unwrap().brush, brush);
+        pane.glass_pointer(Some(120));
+        pane.round_corners(460, 280, 24.).unwrap();
+        pane.material(Backdrop::LiquidGlass.with_strength(32), false).unwrap();
+        assert_eq!(pane.target_brush.borrow().as_ref().unwrap().brush, brush);
+        pane.set_effects_enabled_for_test(false);
+        pane.material(Backdrop::LiquidGlass, true).unwrap();
+        assert!(!pane.has_host_backdrop());
+        assert!(pane.glass.borrow().is_none());
+        pane.set_effects_enabled_for_test(true);
+    }
+}
+
+#[test]
 fn content_stays_at_native_size_and_origin_while_the_window_resizes() {
     use windows::UI::Composition::{CompositionStretch, CompositionSurfaceBrush};
     use windows_sys::Win32::UI::WindowsAndMessaging::{WS_EX_NOREDIRECTIONBITMAP, WS_POPUP};

@@ -28,7 +28,7 @@ fn command_args(request: &Request, words: &[&str], flags: impl IntoIterator<Item
     if let Some(directory) = &request.data_dir {
         args.extend(["--data-dir".into(), directory.clone()]);
     }
-    json!(args)
+    Value::from(args)
 }
 
 fn args(request: &Request, timeout: Duration, words: &[&str]) -> Value {
@@ -124,11 +124,19 @@ fn verification_query<'a>(data: Option<&'a Value>, operation: Option<&'a Operati
     }
 }
 
+// A missing field and JSON null have different meanings for CLI consumers.
+fn suggestion(action: &str, args: Option<Value>, note: Option<&str>) -> Value {
+    let mut step = json!({"action":action,"automatic_retry":false});
+    if let Some(args) = args { step["args"] = args; }
+    if let Some(note) = note { step["note"] = note.into(); }
+    step
+}
+
 fn verification_step(
     request: &Request, timeout: Duration, data: Option<&Value>, operation: Option<&Operation>,
     action: &str, note: &str,
 ) -> Value {
-    let mut step = json!({"action":action,"automatic_retry":false,"note":note});
+    let mut step = suggestion(action, None, Some(note));
     // Only offer a backup listing for a known create/export. An unmarked
     // receipt may be a restore, which requires checking the live state.
     let backup = data.filter(|d| d["scope"] == "backup");
@@ -167,7 +175,7 @@ fn wait_for_idle(
     let (words, field): (&[&str], _) = match busy.and_then(|b| b["reason"].as_str()) {
         Some("workspace_save_pending") => (&["status"], "workspace_save_pending"),
         Some("backup_task_running") => (&["backup", "list"], "busy"),
-        _ => return json!({"action":"inspect_error","automatic_retry":false}),
+        _ => return suggestion("inspect_error", None, None),
     };
     let delay = busy.and_then(|b| b["retry_after_ms"].as_u64()).filter(|ms| *ms > 0).unwrap_or(250);
     let mut step = json!({"action":"wait_for_idle","automatic_retry":false,
@@ -206,8 +214,7 @@ fn recovery_step(
             "stdin_json":data.and_then(|d|d.pointer("/pending_preview/plan")),
             "note":"Preview only (nothing saved). Re-send stdin_json to args with the same preview request ID within a deadline."}),
         Recovery::QueryReceipt => {
-            let mut step = json!({"action":"query_receipt","automatic_retry":false,
-                "args":args(request, timeout, &["request", "get", "--id", result.receipt_id])});
+            let mut step = suggestion("query_receipt", Some(args(request, timeout, &["request", "get", "--id", result.receipt_id])), None);
             if error == Some("REQUEST_ID_REUSED") {
                 step["note"] = json!("Request ID belongs to a different apply request. Inspect the original receipt and target state before planning again.");
             } else {
@@ -231,18 +238,14 @@ fn recovery_step(
             let page = request.folder_page.as_ref().or(request.search_page.as_ref());
             let limit = page.and_then(|page| page.limit).unwrap_or(100).to_string();
             let action = if recovery == Recovery::RestartListing { "restart" } else { "start" };
-            json!({"action":format!("{action}_{kind}_listing"), "automatic_retry":false,
-                "args":args(request, timeout, &[kind, "get", "--id", id, "--limit", &limit])})
+            suggestion(&format!("{action}_{kind}_listing"), Some(args(request, timeout, &[kind, "get", "--id", id, "--limit", &limit])), None)
         }
         Recovery::RefreshAndPreview => {
-            json!({"action":"refresh_and_preview", "args":args(request, timeout, &["status"]), "automatic_retry":false,
-                "note":"Fetch fresh context and target state, then build and preview a new plan."})
+            suggestion("refresh_and_preview", Some(args(request, timeout, &["status"])), Some("Fetch fresh context and target state, then build and preview a new plan."))
         }
         Recovery::InspectState => match error {
-            Some("PLAN_EXPIRED") => json!({"action":"inspect_state","automatic_retry":false,
-                "note":"The token expired or the app restarted. A previous submission may have succeeded. Check the original receipt and actual effects before planning another change."}),
-            Some("RESULT_TOO_LARGE") => json!({"action":"inspect_state","automatic_retry":false,
-                "note":"Receipt exceeded the 4 MiB limit; inspect target resources from the reviewed plan."}),
+            Some("PLAN_EXPIRED") => suggestion("inspect_state", None, Some("The token expired or the app restarted. A previous submission may have succeeded. Check the original receipt and actual effects before planning another change.")),
+            Some("RESULT_TOO_LARGE") => suggestion("inspect_state", None, Some("Receipt exceeded the 4 MiB limit; inspect target resources from the reviewed plan.")),
             _ => verification_step(request, timeout, data, operation, "inspect_state",
                 "Inspect the original result and affected resource before making another change."),
         },
@@ -252,27 +255,21 @@ fn recovery_step(
                 None if request.command == "plan.preview" => &["workspace", "get"],
                 _ => &["pane", "list"],
             };
-            json!({"action":"resolve_target", "args":args(request, timeout, words), "automatic_retry":false,
-                "note":"Query live IDs and confirm the target resource before retrying."})
+            suggestion("resolve_target", Some(args(request, timeout, words)), Some("Query live IDs and confirm the target resource before retrying."))
         }
-        Recovery::InspectLock => json!({"action":"inspect_lock", "args":args(request, timeout, &["pane","list"]),
-            "automatic_retry":false,"note":"Check lock state on the target and its tab group; unlock only if authorized by the task."}),
-        Recovery::InspectCapabilities => json!({"action":"inspect_capabilities", "args":args(request, timeout, &["capabilities"]),
-            "automatic_retry":false,"note":"Check capabilities and required backend or desktop connection."}),
-        Recovery::StartMatchingApp => json!({"action":"start_matching_app", "automatic_retry":false}),
-        Recovery::CheckVersions => json!({"action":"check_cli_and_app_versions", "automatic_retry":false}),
-        Recovery::CheckWorkspace => json!({"action":"check_workspace", "automatic_retry":false}),
-        Recovery::CheckAccess if matches!(request.command.as_str(), "request.get" | "plan.apply") => json!({
-            "action":"check_access_and_cli_setting", "automatic_retry":false,
-            "note":"The receipt is inaccessible. The change may have succeeded. Verify in the app, especially after disabling control or restoring settings. Do not resubmit."
-        }),
+        Recovery::InspectLock => suggestion("inspect_lock", Some(args(request, timeout, &["pane","list"])), Some("Check lock state on the target and its tab group; unlock only if authorized by the task.")),
+        Recovery::InspectCapabilities => suggestion("inspect_capabilities", Some(args(request, timeout, &["capabilities"])), Some("Check capabilities and required backend or desktop connection.")),
+        Recovery::StartMatchingApp => suggestion("start_matching_app", None, None),
+        Recovery::CheckVersions => suggestion("check_cli_and_app_versions", None, None),
+        Recovery::CheckWorkspace => suggestion("check_workspace", None, None),
+        Recovery::CheckAccess if matches!(request.command.as_str(), "request.get" | "plan.apply") => suggestion("check_access_and_cli_setting", None, Some("The receipt is inaccessible. The change may have succeeded. Verify in the app, especially after disabling control or restoring settings. Do not resubmit.")),
         Recovery::CheckAccess => {
-            json!({"action":"check_access_and_cli_setting", "automatic_retry":false})
+            suggestion("check_access_and_cli_setting", None, None)
         }
         Recovery::CheckInput => {
             json!({"action":"read_help", "args":["help","--json"], "automatic_retry":false})
         }
-        Recovery::InspectError => json!({"action":"inspect_error", "automatic_retry":false}),
+        Recovery::InspectError => suggestion("inspect_error", None, None),
     }
 }
 
@@ -301,33 +298,25 @@ pub(super) fn attach(
         json!({"action":"poll_resource","args":read_args(request, timeout),"automatic_retry":false,"retry_after_ms":250})
     } else if matches!(outcome, Outcome::Failed | Outcome::Unavailable) && phase == "read" {
         match request.command.as_str() {
-            "folder.get" => json!({"action":"inspect_state","automatic_retry":false,
-                "args":args(request, timeout, &["pane", "get", "--id", request.id.as_deref().unwrap()]),
-                "note":"Check the pane's mapped directory and the load error before continuing the listing."}),
-            "search.get" => json!({"action":"inspect_state","automatic_retry":false,
-                "args":args(request, timeout, &["settings", "get"]),
-                "note":"Check Everything availability and the search failure status."}),
-            "startup.get" => json!({"action":"inspect_state","automatic_retry":false,
-                "note":"Inspect the Windows startup query error and current OS policy."}),
-            "font.list" => json!({"action":"inspect_state","automatic_retry":false,
-                "note":"Inspect the font discovery error before requesting the font catalog again."}),
-            _ => json!({"action":"inspect_state","automatic_retry":false}),
+            "folder.get" => suggestion("inspect_state", Some(args(request, timeout, &["pane", "get", "--id", request.id.as_deref().unwrap()])), Some("Check the pane's mapped directory and the load error before continuing the listing.")),
+            "search.get" => suggestion("inspect_state", Some(args(request, timeout, &["settings", "get"])), Some("Check Everything availability and the search failure status.")),
+            "startup.get" => suggestion("inspect_state", None, Some("Inspect the Windows startup query error and current OS policy.")),
+            "font.list" => suggestion("inspect_state", None, Some("Inspect the font discovery error before requesting the font catalog again.")),
+            _ => suggestion("inspect_state", None, None),
         }
     } else if let Some((id, cursor)) = request.id.as_deref()
         .filter(|_| request.folder_page.is_some() || request.search_page.is_some())
         .zip(data.and_then(|data| data.pointer("/page/next_cursor")).and_then(Value::as_str))
     {
         let kind = if request.search_page.is_some() { "search" } else { "folder" };
-        json!({"action":format!("continue_{kind}_listing"), "automatic_retry":false,
-            "args":args(request, timeout, &[kind, "get", "--id", id, "--cursor", cursor])})
+        suggestion(&format!("continue_{kind}_listing"), Some(args(request, timeout, &[kind, "get", "--id", id, "--cursor", cursor])), None)
     } else if let Some(preview) = response.preview().filter(|_| phase == "preview")
     {
         let id = apply_id.map_or_else(luciddesk_api::request_id, str::to_owned);
-        json!({"action":"review_then_apply", "automatic_retry":false,
-            "args":args(request, timeout, &["plan","apply","--token",preview.plan_token,"--request-id",&id])})
+        suggestion("review_then_apply", Some(args(request, timeout, &["plan","apply","--token",preview.plan_token,"--request-id",&id])), None)
     } else {
         match outcome {
-            Outcome::Unknown if phase == "preview" => json!({"action":"check_cli_and_app_versions","automatic_retry":false}),
+            Outcome::Unknown if phase == "preview" => suggestion("check_cli_and_app_versions", None, None),
             Outcome::Applied | Outcome::Unchanged => verification_step(request, timeout, data, operation, "verify_state", "Verify the intended state on the affected resource."),
             _ => Value::Null,
         }

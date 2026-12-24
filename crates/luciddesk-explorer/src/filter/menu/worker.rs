@@ -21,7 +21,12 @@ type ReplyResult<T> = std::result::Result<T, i32>;
 
 struct Reply<T> {
     sender: Option<mpsc::SyncSender<ReplyResult<T>>>,
-    ready: Arc<RequestSignal>,
+    ready: Wake,
+}
+
+enum Wake {
+    Event(Arc<RequestSignal>),
+    Desktop { view: isize, message: u32, tag: usize },
 }
 
 impl<T> Reply<T> {
@@ -36,7 +41,41 @@ impl<T> Drop for Reply<T> {
     fn drop(&mut self) {
         // Publish the result or disconnection before waking the desktop STA.
         drop(self.sender.take());
-        self.ready.notify();
+        match &self.ready {
+            Wake::Event(signal) => signal.notify(),
+            Wake::Desktop { view, message, tag } => unsafe {
+                // A wake carries no pointers or result. Only the desktop STA
+                // can consume its current receiver, even after a late post.
+                PostMessageW(*view as _, *message, *tag, 0);
+            },
+        }
+    }
+}
+
+pub struct Preparation {
+    pub sequence: u32,
+    result: mpsc::Receiver<ReplyResult<isize>>,
+    deadline: Instant,
+}
+
+impl Preparation {
+    pub fn poll(&self, worker: &Worker) -> Option<Result<isize>> {
+        let result = match self.result.try_recv() {
+            Ok(Ok(hwnd)) => Ok(hwnd),
+            Ok(Err(code)) => Err(windows::core::HRESULT(code).into()),
+            Err(mpsc::TryRecvError::Disconnected) => Err(E_FAIL.into()),
+            Err(mpsc::TryRecvError::Empty) if Instant::now() < self.deadline => return None,
+            Err(mpsc::TryRecvError::Empty) => {
+                Err(windows::Win32::Foundation::ERROR_TIMEOUT.to_hresult().into())
+            }
+        };
+        if let Some(active) = worker.active.borrow_mut().as_mut() {
+            match &result {
+                Ok(hwnd) => active.hwnd = *hwnd,
+                Err(_) => active.cancel(),
+            }
+        }
+        Some(result)
     }
 }
 enum Request {
@@ -193,33 +232,35 @@ impl Worker {
         self.signal.notify();
         Ok(())
     }
-    pub fn prepare(&self, names: &[String], context: MenuContext) -> Result<isize> {
+    pub fn begin_prepare(
+        &self, names: &[String], context: MenuContext, sequence: u32,
+        view: isize, message: u32, tag: usize,
+    ) -> Result<Preparation> {
         let cancelled = Arc::new(AtomicBool::new(false));
-        *self.active.borrow_mut() = Some(ActiveInvocation {
+        let (sender, result) = mpsc::sync_channel(1);
+        self.send(Request::Prepare {
+            names: names.to_vec(),
+            context,
+            reply: Reply {
+                sender: Some(sender),
+                ready: Wake::Desktop { view, message, tag },
+            },
             cancelled: cancelled.clone(),
+        })?;
+        *self.active.borrow_mut() = Some(ActiveInvocation {
+            cancelled,
             hwnd: 0,
         });
-        let result = self.request_reply(
-            Duration::from_secs(3),
-            "原生菜单准备超时",
-            |reply| Request::Prepare {
-                names: names.to_vec(),
-                context,
-                reply,
-                cancelled: cancelled.clone(),
-            },
-        );
-        match result {
-            Ok(hwnd) => {
-                if let Some(active) = self.active.borrow_mut().as_mut() {
-                    active.hwnd = hwnd;
-                }
-                Ok(hwnd)
-            }
-            Err(error) => {
-                cancelled.store(true, Ordering::Release);
-                Err(error)
-            }
+        Ok(Preparation { sequence, result, deadline: Instant::now() + Duration::from_secs(3) })
+    }
+    #[cfg(test)]
+    pub fn prepare(&self, names: &[String], context: MenuContext) -> Result<isize> {
+        let owner = isize::try_from(context.owner).unwrap();
+        let pending = self.begin_prepare(names, context, 1, owner, WM_NULL, 0)?;
+        loop {
+            if let Some(result) = pending.poll(self) { return result; }
+            if !pump_messages() { return Err(E_FAIL.into()); }
+            std::thread::sleep(Duration::from_millis(1));
         }
     }
     pub fn finish(&self, cancel: bool) -> Result<()> {
@@ -251,7 +292,7 @@ impl Worker {
         let ready = RequestSignal::new()?;
         self.send(request(Reply {
             sender: Some(sender),
-            ready: ready.clone(),
+            ready: Wake::Event(ready.clone()),
         }))?;
         let deadline = Instant::now() + timeout;
         let handles = [ready.0 as _];
@@ -460,6 +501,33 @@ mod tests {
             DestroyWindow(owner);
             windows::Win32::System::Ole::OleUninitialize();
         }
+    }
+
+    #[test]
+    fn stalled_prepare_returns_to_desktop_and_cancels_late_result() {
+        let (requests, receiver) = mpsc::channel();
+        let worker = Worker {
+            requests,
+            signal: RequestSignal::new().unwrap(),
+            thread: std::thread::spawn(|| {}),
+            active: RefCell::new(None),
+        };
+        let context = MenuContext { owner: 1, x: 0, y: 0 };
+        let mut pending = worker.begin_prepare(&["test".into()], context, 39, 0, WM_NULL, 0).unwrap();
+        let Request::Prepare { reply, cancelled, .. } = receiver.try_recv().unwrap() else {
+            panic!("missing preparation");
+        };
+        assert!(pending.poll(&worker).is_none());
+        assert!(!cancelled.load(Ordering::Acquire));
+        pending.deadline = Instant::now();
+        let error = pending.poll(&worker).unwrap().unwrap_err();
+        assert_eq!(error.code(), windows::Win32::Foundation::ERROR_TIMEOUT.to_hresult());
+        assert!(cancelled.load(Ordering::Acquire));
+        drop(pending);
+        drop(worker);
+        assert!(matches!(receiver.try_recv(), Ok(Request::Shutdown)));
+        reply.send(Ok(42));
+        assert!(cancelled.load(Ordering::Acquire));
     }
 
     #[test]

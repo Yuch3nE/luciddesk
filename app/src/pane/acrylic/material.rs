@@ -44,7 +44,12 @@ impl Acrylic {
         } else {
             self.material_or_fallback(material, dark, animate)?
         };
+        let keep_glass = material.base() == Backdrop::LiquidGlass
+            && self.glass.borrow().as_ref().is_some_and(|glass| glass.brush == background.brush);
         self.replace_background(background, animate)?;
+        if !keep_glass {
+            self.glass.borrow_mut().take();
+        }
         self.visible(true)
     }
 
@@ -93,6 +98,10 @@ impl Acrylic {
     ) -> Result<Background> {
         if self.disable_backdrop || !self.effects_enabled() {
             return Err(windows::Win32::Foundation::E_NOTIMPL.into());
+        }
+        if material.base() == Backdrop::LiquidGlass {
+            let brush = self.glass_brush(material.strength().unwrap_or(50))?;
+            return Ok(Background { brush, host: None });
         }
         #[cfg(test)]
         if if wallpaper {

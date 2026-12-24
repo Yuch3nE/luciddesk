@@ -3,12 +3,16 @@ use super::*;
 use luciddesk_window::MonitorDescriptor;
 
 pub(super) fn monitors(monitors: &[MonitorDescriptor]) -> serde_json::Value {
-    json!({"coordinate_space":"monitor_work_area_dip","monitors":monitors.iter().map(|m| {
+    let entries = monitors.iter().map(|m| {
         let scale = m.dpi as f32 / 96.0;
         json!({"id":m.id.as_str(),"primary":m.primary,"dpi":m.dpi,
             "work_area_px":{"x":m.work_area.x,"y":m.work_area.y,"width":m.work_area.width,"height":m.work_area.height},
             "work_area_dip":{"width":m.work_area.width as f32/scale,"height":m.work_area.height as f32/scale}})
-    }).collect::<Vec<_>>()})
+    }).collect();
+    object([
+        ("coordinate_space", "monitor_work_area_dip".into()),
+        ("monitors", Value::Array(entries)),
+    ])
 }
 pub(super) fn convert(m: &MonitorDescriptor, r: RectDip) -> Result<(RectDip, RectDip), String> {
     let scale = m.dpi as f32 / 96.0;
@@ -85,8 +89,7 @@ pub(super) fn observe_layout(state: &PaneApp) -> LayoutObservation {
             height = (panel.rect().height * dpi as f32 / 96.0).round();
         }
         let bounds = RectDip::from_bounds(r.left as f32, r.top as f32, (r.right - r.left) as f32, height);
-        let members = state.workspace.tab_group(view.id).map_or_else(|| vec![view.id], |g| g.members.clone());
-        for id in members {
+        for &id in state.workspace.tab_members(&view.id) {
             observed.positions.insert(id, bounds);
             if model.collapsed { observed.collapsed.insert(id); }
         }

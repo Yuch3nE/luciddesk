@@ -1,4 +1,5 @@
 //! Interactive, repeatable measurements; no timing thresholds in CI.
+mod glass;
 use super::Renderer;
 use crate::pane::{composition::Surface, menu::entry};
 use std::time::{Duration, Instant};

@@ -75,6 +75,26 @@ fn open() -> (tempfile::TempDir, WorkspaceStore) {
 }
 
 #[test]
+fn liquid_glass_strength_survives_reopening_config_and_panel_override() {
+    let (dir, mut store) = open();
+    let mut workspace = Workspace::new();
+    let id = PanelId::new(1);
+    workspace.add_panel(Panel::new(id, "Glass", RectDip::new(0., 0., 300., 200.))).unwrap();
+    let global = Backdrop::LiquidGlass.with_strength(31);
+    workspace.set_appearance(luciddesk_core::PanelTheme::Dark, global);
+    workspace.panel_mut(id).unwrap().set_backdrop(Backdrop::LiquidGlass.with_strength(68));
+    store.save_workspace(&workspace).unwrap();
+    drop(store);
+    let mut store = WorkspaceStore::open(&dir.path().join("workspace.db")).unwrap();
+    let mut restored = store.load_workspace().unwrap();
+    assert_eq!(restored.appearance().unwrap().1, global);
+    assert_eq!(restored.panel(id).unwrap().backdrop(), Backdrop::LiquidGlass.with_strength(68));
+    restored.panel_mut(id).unwrap().set_backdrop(Backdrop::Acrylic);
+    store.save_workspace(&restored).unwrap();
+    assert_eq!(store.load_workspace().unwrap().panel(id).unwrap().backdrop(), Backdrop::Acrylic);
+}
+
+#[test]
 fn initial_solid_color_is_unselected_and_explicit_colors_are_preserved() {
     let (dir, store) = open();
     assert_eq!(store.preference("solid_style").unwrap(), None);

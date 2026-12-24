@@ -17,9 +17,7 @@ mod schema;
 mod tabs;
 
 use crate::StoreError;
-#[cfg(test)]
-use luciddesk_core::Backdrop;
-use luciddesk_core::{DesktopItem, Panel, PanelId, RectDip, Workspace};
+use luciddesk_core::{Backdrop, DesktopItem, Panel, PanelId, RectDip, Workspace};
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use std::{collections::HashSet, path::{Path, PathBuf}};
 
@@ -240,7 +238,9 @@ impl WorkspaceStore {
         };
         let mut statement = self.connection.prepare(
             "SELECT p.id, p.title, p.x, p.y, p.width, p.height, p.collapsed, p.locked,
-                    p.backdrop_kind, p.opacity, p.color, p.theme, p.always_on_top, p.auto_hide,
+                    CASE WHEN glass.value='1' AND p.backdrop_kind IN ('acrylic','acrylic_tuned')
+                         THEN replace(p.backdrop_kind,'acrylic','liquid_glass')
+                         ELSE p.backdrop_kind END, p.opacity, p.color, p.theme, p.always_on_top, p.auto_hide,
                     p.kind, p.inherit_theme, p.inherit_backdrop, f.path, f.view, icons.value,
                     grid.value, free.value, list.value, opts.value, tabstyle.value, tabalign.value,
                     divider.value, showbg.value, hover.value
@@ -254,6 +254,7 @@ impl WorkspaceStore {
              LEFT JOIN metadata tabstyle ON tabstyle.key='panel_tab_style:' || p.id
              LEFT JOIN metadata tabalign ON tabalign.key='panel_tab_aligned:' || p.id
              LEFT JOIN metadata divider ON divider.key='panel_header_divider:' || p.id
+             LEFT JOIN metadata glass ON glass.key='panel_liquid_glass:' || p.id
              LEFT JOIN metadata showbg ON showbg.key='panel_show_background:' || p.id
              LEFT JOIN metadata hover ON hover.key='panel_auto_hide_hover:' || p.id
              ORDER BY p.id",
@@ -474,7 +475,7 @@ impl WorkspaceStore {
             if !live_panels.contains(&id) {
                 transaction.prepare_cached("DELETE FROM panels WHERE id=?1")?.execute( [id])?;
                 transaction.prepare_cached(
-                    "DELETE FROM metadata WHERE key IN (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12)",
+                    "DELETE FROM metadata WHERE key IN (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13)",
                 )?.execute(params![
                     format!("panel_icon_display:{id}"),
                     format!("panel_fixed_grid:{id}"),
@@ -487,6 +488,7 @@ impl WorkspaceStore {
                     format!("panel_tab_aligned:{id}"),
                     format!("panel_header_divider:{id}"),
                     format!("panel_show_background:{id}"),
+                    format!("panel_liquid_glass:{id}"),
                     format!("panel_auto_hide_hover:{id}"),
                 ])?;
             }
@@ -563,6 +565,7 @@ fn save_panels(transaction: &Transaction<'_>, workspace: &Workspace) -> Result<(
             ("panel_desktop_list", panel.supports_tabs() && panel.list_view()),
             ("panel_fixed_grid", panel.fixed_grid()),
             ("panel_free_layout", panel.free_layout()),
+            ("panel_liquid_glass", panel.backdrop().base() == Backdrop::LiquidGlass),
         ] {
             let key = format!("{prefix}:{id}");
             if enabled {
@@ -606,7 +609,15 @@ fn insert_panel(
     }
     let id = i64::try_from(panel.id().get())
         .map_err(|_| StoreError::InvalidData("panel id exceeds SQLite range".into()))?;
-    let (backdrop_kind, opacity, color) = encode_backdrop(panel.backdrop());
+    // The v1 CHECK constraint only knows Acrylic. Keep a usable base material
+    // in panels and store the glass variant alongside the other panel options.
+    let material = panel.backdrop();
+    let base = if material.base() == Backdrop::LiquidGlass {
+        Backdrop::Acrylic.with_strength(material.strength().unwrap_or(50))
+    } else {
+        material
+    };
+    let (backdrop_kind, opacity, color) = encode_backdrop(base);
     decode_backdrop(backdrop_kind, opacity, color)?;
     let rect = panel.rect();
     transaction.prepare_cached(

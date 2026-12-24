@@ -3051,6 +3051,1264 @@ pub mod Windows {
         unsafe impl Sync for Uri {}
     }
     pub mod Graphics {
+        pub mod Capture {
+            #[repr(transparent)]
+            #[derive(Clone, Debug, Eq, PartialEq)]
+            pub struct Direct3D11CaptureFrame(windows_core::IUnknown);
+            windows_core::imp::interface_hierarchy!(
+                Direct3D11CaptureFrame,
+                windows_core::IUnknown,
+                windows_core::IInspectable
+            );
+            windows_core::imp::required_hierarchy!(
+                Direct3D11CaptureFrame,
+                super::super::Foundation::IClosable
+            );
+            impl Direct3D11CaptureFrame {
+                pub fn Close(&self) -> windows_core::Result<()> {
+                    let this = &windows_core::Interface::cast::<super::super::Foundation::IClosable>(
+                        self,
+                    )?;
+                    unsafe {
+                        (windows_core::Interface::vtable(this).Close)(
+                            windows_core::Interface::as_raw(this),
+                        )
+                        .ok()
+                    }
+                }
+                pub fn Surface(
+                    &self,
+                ) -> windows_core::Result<super::DirectX::Direct3D11::IDirect3DSurface>
+                {
+                    unsafe {
+                        let mut result__ = core::mem::zeroed();
+                        (windows_core::Interface::vtable(self).Surface)(
+                            windows_core::Interface::as_raw(self),
+                            &mut result__,
+                        )
+                        .and_then(|| windows_core::imp::from_abi(result__))
+                    }
+                }
+                pub fn SystemRelativeTime(
+                    &self,
+                ) -> windows_core::Result<super::super::Foundation::TimeSpan> {
+                    unsafe {
+                        let mut result__ = core::mem::zeroed();
+                        (windows_core::Interface::vtable(self).SystemRelativeTime)(
+                            windows_core::Interface::as_raw(self),
+                            &mut result__,
+                        )
+                        .map(|| result__)
+                    }
+                }
+                pub fn ContentSize(&self) -> windows_core::Result<super::SizeInt32> {
+                    unsafe {
+                        let mut result__ = core::mem::zeroed();
+                        (windows_core::Interface::vtable(self).ContentSize)(
+                            windows_core::Interface::as_raw(self),
+                            &mut result__,
+                        )
+                        .map(|| result__)
+                    }
+                }
+                pub fn DirtyRegions(
+                    &self,
+                ) -> windows_core::Result<windows_collections::IVectorView<super::RectInt32>>
+                {
+                    let this = &windows_core::Interface::cast::<IDirect3D11CaptureFrame2>(self)?;
+                    unsafe {
+                        let mut result__ = core::mem::zeroed();
+                        (windows_core::Interface::vtable(this).DirtyRegions)(
+                            windows_core::Interface::as_raw(this),
+                            &mut result__,
+                        )
+                        .and_then(|| windows_core::imp::from_abi(result__))
+                    }
+                }
+                pub fn DirtyRegionMode(
+                    &self,
+                ) -> windows_core::Result<GraphicsCaptureDirtyRegionMode> {
+                    let this = &windows_core::Interface::cast::<IDirect3D11CaptureFrame2>(self)?;
+                    unsafe {
+                        let mut result__ = core::mem::zeroed();
+                        (windows_core::Interface::vtable(this).DirtyRegionMode)(
+                            windows_core::Interface::as_raw(this),
+                            &mut result__,
+                        )
+                        .map(|| result__)
+                    }
+                }
+            }
+            impl windows_core::RuntimeType for Direct3D11CaptureFrame {
+                const SIGNATURE: windows_core::imp::ConstBuffer =
+                    windows_core::imp::ConstBuffer::for_class::<Self, IDirect3D11CaptureFrame>();
+            }
+            unsafe impl windows_core::Interface for Direct3D11CaptureFrame {
+                type Vtable = <IDirect3D11CaptureFrame as windows_core::Interface>::Vtable;
+                const IID: windows_core::GUID =
+                    <IDirect3D11CaptureFrame as windows_core::Interface>::IID;
+                const INSPECTABLE: bool = true;
+            }
+            impl windows_core::RuntimeName for Direct3D11CaptureFrame {
+                const NAME: &'static str = "Windows.Graphics.Capture.Direct3D11CaptureFrame";
+            }
+            unsafe impl Send for Direct3D11CaptureFrame {}
+            unsafe impl Sync for Direct3D11CaptureFrame {}
+            #[repr(transparent)]
+            #[derive(Clone, Debug, Eq, PartialEq)]
+            pub struct Direct3D11CaptureFramePool(windows_core::IUnknown);
+            windows_core::imp::interface_hierarchy!(
+                Direct3D11CaptureFramePool,
+                windows_core::IUnknown,
+                windows_core::IInspectable
+            );
+            windows_core::imp::required_hierarchy!(
+                Direct3D11CaptureFramePool,
+                super::super::Foundation::IClosable
+            );
+            impl Direct3D11CaptureFramePool {
+                pub fn Close(&self) -> windows_core::Result<()> {
+                    let this = &windows_core::Interface::cast::<super::super::Foundation::IClosable>(
+                        self,
+                    )?;
+                    unsafe {
+                        (windows_core::Interface::vtable(this).Close)(
+                            windows_core::Interface::as_raw(this),
+                        )
+                        .ok()
+                    }
+                }
+                pub fn Recreate<P0>(
+                    &self,
+                    device: P0,
+                    pixelformat: super::DirectX::DirectXPixelFormat,
+                    numberofbuffers: i32,
+                    size: super::SizeInt32,
+                ) -> windows_core::Result<()>
+                where
+                    P0: windows_core::Param<super::DirectX::Direct3D11::IDirect3DDevice>,
+                {
+                    unsafe {
+                        (windows_core::Interface::vtable(self).Recreate)(
+                            windows_core::Interface::as_raw(self),
+                            device.param().abi(),
+                            pixelformat,
+                            numberofbuffers,
+                            size,
+                        )
+                        .ok()
+                    }
+                }
+                pub fn TryGetNextFrame(&self) -> windows_core::Result<Direct3D11CaptureFrame> {
+                    unsafe {
+                        let mut result__ = core::mem::zeroed();
+                        (windows_core::Interface::vtable(self).TryGetNextFrame)(
+                            windows_core::Interface::as_raw(self),
+                            &mut result__,
+                        )
+                        .and_then(|| windows_core::imp::from_abi(result__))
+                    }
+                }
+                pub fn FrameArrived<P0>(&self, handler: P0) -> windows_core::Result<i64>
+                where
+                    P0: windows_core::Param<
+                            super::super::Foundation::TypedEventHandler<
+                                Self,
+                                windows_core::IInspectable,
+                            >,
+                        >,
+                {
+                    unsafe {
+                        let mut result__ = core::mem::zeroed();
+                        (windows_core::Interface::vtable(self).FrameArrived)(
+                            windows_core::Interface::as_raw(self),
+                            handler.param().abi(),
+                            &mut result__,
+                        )
+                        .map(|| result__)
+                    }
+                }
+                pub fn RemoveFrameArrived(&self, token: i64) -> windows_core::Result<()> {
+                    unsafe {
+                        (windows_core::Interface::vtable(self).RemoveFrameArrived)(
+                            windows_core::Interface::as_raw(self),
+                            token,
+                        )
+                        .ok()
+                    }
+                }
+                pub fn CreateCaptureSession<P0>(
+                    &self,
+                    item: P0,
+                ) -> windows_core::Result<GraphicsCaptureSession>
+                where
+                    P0: windows_core::Param<GraphicsCaptureItem>,
+                {
+                    unsafe {
+                        let mut result__ = core::mem::zeroed();
+                        (windows_core::Interface::vtable(self).CreateCaptureSession)(
+                            windows_core::Interface::as_raw(self),
+                            item.param().abi(),
+                            &mut result__,
+                        )
+                        .and_then(|| windows_core::imp::from_abi(result__))
+                    }
+                }
+                pub fn DispatcherQueue(
+                    &self,
+                ) -> windows_core::Result<super::super::System::DispatcherQueue> {
+                    unsafe {
+                        let mut result__ = core::mem::zeroed();
+                        (windows_core::Interface::vtable(self).DispatcherQueue)(
+                            windows_core::Interface::as_raw(self),
+                            &mut result__,
+                        )
+                        .and_then(|| windows_core::imp::from_abi(result__))
+                    }
+                }
+                pub fn Create<P0>(
+                    device: P0,
+                    pixelformat: super::DirectX::DirectXPixelFormat,
+                    numberofbuffers: i32,
+                    size: super::SizeInt32,
+                ) -> windows_core::Result<Self>
+                where
+                    P0: windows_core::Param<super::DirectX::Direct3D11::IDirect3DDevice>,
+                {
+                    Self::IDirect3D11CaptureFramePoolStatics(|this| unsafe {
+                        let mut result__ = core::mem::zeroed();
+                        (windows_core::Interface::vtable(this).Create)(
+                            windows_core::Interface::as_raw(this),
+                            device.param().abi(),
+                            pixelformat,
+                            numberofbuffers,
+                            size,
+                            &mut result__,
+                        )
+                        .and_then(|| windows_core::imp::from_abi(result__))
+                    })
+                }
+                pub fn CreateFreeThreaded<P0>(
+                    device: P0,
+                    pixelformat: super::DirectX::DirectXPixelFormat,
+                    numberofbuffers: i32,
+                    size: super::SizeInt32,
+                ) -> windows_core::Result<Self>
+                where
+                    P0: windows_core::Param<super::DirectX::Direct3D11::IDirect3DDevice>,
+                {
+                    Self::IDirect3D11CaptureFramePoolStatics2(|this| unsafe {
+                        let mut result__ = core::mem::zeroed();
+                        (windows_core::Interface::vtable(this).CreateFreeThreaded)(
+                            windows_core::Interface::as_raw(this),
+                            device.param().abi(),
+                            pixelformat,
+                            numberofbuffers,
+                            size,
+                            &mut result__,
+                        )
+                        .and_then(|| windows_core::imp::from_abi(result__))
+                    })
+                }
+                fn IDirect3D11CaptureFramePoolStatics<
+                    R,
+                    F: FnOnce(&IDirect3D11CaptureFramePoolStatics) -> windows_core::Result<R>,
+                >(
+                    callback: F,
+                ) -> windows_core::Result<R> {
+                    static SHARED: windows_core::imp::FactoryCache<
+                        Direct3D11CaptureFramePool,
+                        IDirect3D11CaptureFramePoolStatics,
+                    > = windows_core::imp::FactoryCache::new();
+                    SHARED.call(callback)
+                }
+                fn IDirect3D11CaptureFramePoolStatics2<
+                    R,
+                    F: FnOnce(&IDirect3D11CaptureFramePoolStatics2) -> windows_core::Result<R>,
+                >(
+                    callback: F,
+                ) -> windows_core::Result<R> {
+                    static SHARED: windows_core::imp::FactoryCache<
+                        Direct3D11CaptureFramePool,
+                        IDirect3D11CaptureFramePoolStatics2,
+                    > = windows_core::imp::FactoryCache::new();
+                    SHARED.call(callback)
+                }
+            }
+            impl windows_core::RuntimeType for Direct3D11CaptureFramePool {
+                const SIGNATURE: windows_core::imp::ConstBuffer =
+                    windows_core::imp::ConstBuffer::for_class::<Self, IDirect3D11CaptureFramePool>(
+                    );
+            }
+            unsafe impl windows_core::Interface for Direct3D11CaptureFramePool {
+                type Vtable = <IDirect3D11CaptureFramePool as windows_core::Interface>::Vtable;
+                const IID: windows_core::GUID =
+                    <IDirect3D11CaptureFramePool as windows_core::Interface>::IID;
+                const INSPECTABLE: bool = true;
+            }
+            impl windows_core::RuntimeName for Direct3D11CaptureFramePool {
+                const NAME: &'static str = "Windows.Graphics.Capture.Direct3D11CaptureFramePool";
+            }
+            unsafe impl Send for Direct3D11CaptureFramePool {}
+            unsafe impl Sync for Direct3D11CaptureFramePool {}
+            #[repr(transparent)]
+            #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+            pub struct GraphicsCaptureDirtyRegionMode(pub i32);
+            impl GraphicsCaptureDirtyRegionMode {
+                pub const ReportOnly: Self = Self(0);
+                pub const ReportAndRender: Self = Self(1);
+            }
+            impl windows_core::imp::TypeKind for GraphicsCaptureDirtyRegionMode {
+                type TypeKind = windows_core::imp::CopyType;
+            }
+            impl windows_core::RuntimeType for GraphicsCaptureDirtyRegionMode {
+                const SIGNATURE: windows_core::imp::ConstBuffer =
+                    windows_core::imp::ConstBuffer::from_slice(
+                        b"enum(Windows.Graphics.Capture.GraphicsCaptureDirtyRegionMode;i4)",
+                    );
+                const NAME: windows_core::imp::ConstBuffer =
+                    windows_core::imp::ConstBuffer::from_slice(
+                        b"Windows.Graphics.Capture.GraphicsCaptureDirtyRegionMode",
+                    );
+            }
+            #[repr(transparent)]
+            #[derive(Clone, Debug, Eq, PartialEq)]
+            pub struct GraphicsCaptureItem(windows_core::IUnknown);
+            windows_core::imp::interface_hierarchy!(
+                GraphicsCaptureItem,
+                windows_core::IUnknown,
+                windows_core::IInspectable
+            );
+            impl GraphicsCaptureItem {
+                pub fn DisplayName(&self) -> windows_core::Result<windows_core::HSTRING> {
+                    unsafe {
+                        let mut result__ = core::mem::zeroed();
+                        (windows_core::Interface::vtable(self).DisplayName)(
+                            windows_core::Interface::as_raw(self),
+                            &mut result__,
+                        )
+                        .map(|| core::mem::transmute(result__))
+                    }
+                }
+                pub fn Size(&self) -> windows_core::Result<super::SizeInt32> {
+                    unsafe {
+                        let mut result__ = core::mem::zeroed();
+                        (windows_core::Interface::vtable(self).Size)(
+                            windows_core::Interface::as_raw(self),
+                            &mut result__,
+                        )
+                        .map(|| result__)
+                    }
+                }
+                pub fn Closed<P0>(&self, handler: P0) -> windows_core::Result<i64>
+                where
+                    P0: windows_core::Param<
+                            super::super::Foundation::TypedEventHandler<
+                                Self,
+                                windows_core::IInspectable,
+                            >,
+                        >,
+                {
+                    unsafe {
+                        let mut result__ = core::mem::zeroed();
+                        (windows_core::Interface::vtable(self).Closed)(
+                            windows_core::Interface::as_raw(self),
+                            handler.param().abi(),
+                            &mut result__,
+                        )
+                        .map(|| result__)
+                    }
+                }
+                pub fn RemoveClosed(&self, token: i64) -> windows_core::Result<()> {
+                    unsafe {
+                        (windows_core::Interface::vtable(self).RemoveClosed)(
+                            windows_core::Interface::as_raw(self),
+                            token,
+                        )
+                        .ok()
+                    }
+                }
+                pub fn CreateFromVisual<P0>(visual: P0) -> windows_core::Result<Self>
+                where
+                    P0: windows_core::Param<super::super::UI::Composition::Visual>,
+                {
+                    Self::IGraphicsCaptureItemStatics(|this| unsafe {
+                        let mut result__ = core::mem::zeroed();
+                        (windows_core::Interface::vtable(this).CreateFromVisual)(
+                            windows_core::Interface::as_raw(this),
+                            visual.param().abi(),
+                            &mut result__,
+                        )
+                        .and_then(|| windows_core::imp::from_abi(result__))
+                    })
+                }
+                pub fn TryCreateFromWindowId(
+                    windowid: super::super::UI::WindowId,
+                ) -> windows_core::Result<Self> {
+                    Self::IGraphicsCaptureItemStatics2(|this| unsafe {
+                        let mut result__ = core::mem::zeroed();
+                        (windows_core::Interface::vtable(this).TryCreateFromWindowId)(
+                            windows_core::Interface::as_raw(this),
+                            windowid,
+                            &mut result__,
+                        )
+                        .and_then(|| windows_core::imp::from_abi(result__))
+                    })
+                }
+                pub fn TryCreateFromDisplayId(
+                    displayid: super::DisplayId,
+                ) -> windows_core::Result<Self> {
+                    Self::IGraphicsCaptureItemStatics2(|this| unsafe {
+                        let mut result__ = core::mem::zeroed();
+                        (windows_core::Interface::vtable(this).TryCreateFromDisplayId)(
+                            windows_core::Interface::as_raw(this),
+                            displayid,
+                            &mut result__,
+                        )
+                        .and_then(|| windows_core::imp::from_abi(result__))
+                    })
+                }
+                fn IGraphicsCaptureItemStatics<
+                    R,
+                    F: FnOnce(&IGraphicsCaptureItemStatics) -> windows_core::Result<R>,
+                >(
+                    callback: F,
+                ) -> windows_core::Result<R> {
+                    static SHARED: windows_core::imp::FactoryCache<
+                        GraphicsCaptureItem,
+                        IGraphicsCaptureItemStatics,
+                    > = windows_core::imp::FactoryCache::new();
+                    SHARED.call(callback)
+                }
+                fn IGraphicsCaptureItemStatics2<
+                    R,
+                    F: FnOnce(&IGraphicsCaptureItemStatics2) -> windows_core::Result<R>,
+                >(
+                    callback: F,
+                ) -> windows_core::Result<R> {
+                    static SHARED: windows_core::imp::FactoryCache<
+                        GraphicsCaptureItem,
+                        IGraphicsCaptureItemStatics2,
+                    > = windows_core::imp::FactoryCache::new();
+                    SHARED.call(callback)
+                }
+            }
+            impl windows_core::RuntimeType for GraphicsCaptureItem {
+                const SIGNATURE: windows_core::imp::ConstBuffer =
+                    windows_core::imp::ConstBuffer::for_class::<Self, IGraphicsCaptureItem>();
+            }
+            unsafe impl windows_core::Interface for GraphicsCaptureItem {
+                type Vtable = <IGraphicsCaptureItem as windows_core::Interface>::Vtable;
+                const IID: windows_core::GUID =
+                    <IGraphicsCaptureItem as windows_core::Interface>::IID;
+                const INSPECTABLE: bool = true;
+            }
+            impl windows_core::RuntimeName for GraphicsCaptureItem {
+                const NAME: &'static str = "Windows.Graphics.Capture.GraphicsCaptureItem";
+            }
+            unsafe impl Send for GraphicsCaptureItem {}
+            unsafe impl Sync for GraphicsCaptureItem {}
+            #[repr(transparent)]
+            #[derive(Clone, Debug, Eq, PartialEq)]
+            pub struct GraphicsCaptureSession(windows_core::IUnknown);
+            windows_core::imp::interface_hierarchy!(
+                GraphicsCaptureSession,
+                windows_core::IUnknown,
+                windows_core::IInspectable
+            );
+            windows_core::imp::required_hierarchy!(
+                GraphicsCaptureSession,
+                super::super::Foundation::IClosable
+            );
+            impl GraphicsCaptureSession {
+                pub fn Close(&self) -> windows_core::Result<()> {
+                    let this = &windows_core::Interface::cast::<super::super::Foundation::IClosable>(
+                        self,
+                    )?;
+                    unsafe {
+                        (windows_core::Interface::vtable(this).Close)(
+                            windows_core::Interface::as_raw(this),
+                        )
+                        .ok()
+                    }
+                }
+                pub fn StartCapture(&self) -> windows_core::Result<()> {
+                    unsafe {
+                        (windows_core::Interface::vtable(self).StartCapture)(
+                            windows_core::Interface::as_raw(self),
+                        )
+                        .ok()
+                    }
+                }
+                pub fn IsCursorCaptureEnabled(&self) -> windows_core::Result<bool> {
+                    let this = &windows_core::Interface::cast::<IGraphicsCaptureSession2>(self)?;
+                    unsafe {
+                        let mut result__ = core::mem::zeroed();
+                        (windows_core::Interface::vtable(this).IsCursorCaptureEnabled)(
+                            windows_core::Interface::as_raw(this),
+                            &mut result__,
+                        )
+                        .map(|| result__)
+                    }
+                }
+                pub fn SetIsCursorCaptureEnabled(&self, value: bool) -> windows_core::Result<()> {
+                    let this = &windows_core::Interface::cast::<IGraphicsCaptureSession2>(self)?;
+                    unsafe {
+                        (windows_core::Interface::vtable(this).SetIsCursorCaptureEnabled)(
+                            windows_core::Interface::as_raw(this),
+                            value,
+                        )
+                        .ok()
+                    }
+                }
+                pub fn IsBorderRequired(&self) -> windows_core::Result<bool> {
+                    let this = &windows_core::Interface::cast::<IGraphicsCaptureSession3>(self)?;
+                    unsafe {
+                        let mut result__ = core::mem::zeroed();
+                        (windows_core::Interface::vtable(this).IsBorderRequired)(
+                            windows_core::Interface::as_raw(this),
+                            &mut result__,
+                        )
+                        .map(|| result__)
+                    }
+                }
+                pub fn SetIsBorderRequired(&self, value: bool) -> windows_core::Result<()> {
+                    let this = &windows_core::Interface::cast::<IGraphicsCaptureSession3>(self)?;
+                    unsafe {
+                        (windows_core::Interface::vtable(this).SetIsBorderRequired)(
+                            windows_core::Interface::as_raw(this),
+                            value,
+                        )
+                        .ok()
+                    }
+                }
+                pub fn DirtyRegionMode(
+                    &self,
+                ) -> windows_core::Result<GraphicsCaptureDirtyRegionMode> {
+                    let this = &windows_core::Interface::cast::<IGraphicsCaptureSession4>(self)?;
+                    unsafe {
+                        let mut result__ = core::mem::zeroed();
+                        (windows_core::Interface::vtable(this).DirtyRegionMode)(
+                            windows_core::Interface::as_raw(this),
+                            &mut result__,
+                        )
+                        .map(|| result__)
+                    }
+                }
+                pub fn SetDirtyRegionMode(
+                    &self,
+                    value: GraphicsCaptureDirtyRegionMode,
+                ) -> windows_core::Result<()> {
+                    let this = &windows_core::Interface::cast::<IGraphicsCaptureSession4>(self)?;
+                    unsafe {
+                        (windows_core::Interface::vtable(this).SetDirtyRegionMode)(
+                            windows_core::Interface::as_raw(this),
+                            value,
+                        )
+                        .ok()
+                    }
+                }
+                pub fn MinUpdateInterval(
+                    &self,
+                ) -> windows_core::Result<super::super::Foundation::TimeSpan> {
+                    let this = &windows_core::Interface::cast::<IGraphicsCaptureSession5>(self)?;
+                    unsafe {
+                        let mut result__ = core::mem::zeroed();
+                        (windows_core::Interface::vtable(this).MinUpdateInterval)(
+                            windows_core::Interface::as_raw(this),
+                            &mut result__,
+                        )
+                        .map(|| result__)
+                    }
+                }
+                pub fn SetMinUpdateInterval(
+                    &self,
+                    value: super::super::Foundation::TimeSpan,
+                ) -> windows_core::Result<()> {
+                    let this = &windows_core::Interface::cast::<IGraphicsCaptureSession5>(self)?;
+                    unsafe {
+                        (windows_core::Interface::vtable(this).SetMinUpdateInterval)(
+                            windows_core::Interface::as_raw(this),
+                            value,
+                        )
+                        .ok()
+                    }
+                }
+                pub fn IncludeSecondaryWindows(&self) -> windows_core::Result<bool> {
+                    let this = &windows_core::Interface::cast::<IGraphicsCaptureSession6>(self)?;
+                    unsafe {
+                        let mut result__ = core::mem::zeroed();
+                        (windows_core::Interface::vtable(this).IncludeSecondaryWindows)(
+                            windows_core::Interface::as_raw(this),
+                            &mut result__,
+                        )
+                        .map(|| result__)
+                    }
+                }
+                pub fn SetIncludeSecondaryWindows(&self, value: bool) -> windows_core::Result<()> {
+                    let this = &windows_core::Interface::cast::<IGraphicsCaptureSession6>(self)?;
+                    unsafe {
+                        (windows_core::Interface::vtable(this).SetIncludeSecondaryWindows)(
+                            windows_core::Interface::as_raw(this),
+                            value,
+                        )
+                        .ok()
+                    }
+                }
+                pub fn IsSupported() -> windows_core::Result<bool> {
+                    Self::IGraphicsCaptureSessionStatics(|this| unsafe {
+                        let mut result__ = core::mem::zeroed();
+                        (windows_core::Interface::vtable(this).IsSupported)(
+                            windows_core::Interface::as_raw(this),
+                            &mut result__,
+                        )
+                        .map(|| result__)
+                    })
+                }
+                fn IGraphicsCaptureSessionStatics<
+                    R,
+                    F: FnOnce(&IGraphicsCaptureSessionStatics) -> windows_core::Result<R>,
+                >(
+                    callback: F,
+                ) -> windows_core::Result<R> {
+                    static SHARED: windows_core::imp::FactoryCache<
+                        GraphicsCaptureSession,
+                        IGraphicsCaptureSessionStatics,
+                    > = windows_core::imp::FactoryCache::new();
+                    SHARED.call(callback)
+                }
+            }
+            impl windows_core::RuntimeType for GraphicsCaptureSession {
+                const SIGNATURE: windows_core::imp::ConstBuffer =
+                    windows_core::imp::ConstBuffer::for_class::<Self, IGraphicsCaptureSession>();
+            }
+            unsafe impl windows_core::Interface for GraphicsCaptureSession {
+                type Vtable = <IGraphicsCaptureSession as windows_core::Interface>::Vtable;
+                const IID: windows_core::GUID =
+                    <IGraphicsCaptureSession as windows_core::Interface>::IID;
+                const INSPECTABLE: bool = true;
+            }
+            impl windows_core::RuntimeName for GraphicsCaptureSession {
+                const NAME: &'static str = "Windows.Graphics.Capture.GraphicsCaptureSession";
+            }
+            unsafe impl Send for GraphicsCaptureSession {}
+            unsafe impl Sync for GraphicsCaptureSession {}
+            windows_core::imp::define_winrt_interface!(
+                IDirect3D11CaptureFrame,
+                IDirect3D11CaptureFrame_Vtbl,
+                0xfa50c623_38da_4b32_acf3_fa9734ad800e,
+                b"Windows.Graphics.Capture.IDirect3D11CaptureFrame"
+            );
+            #[repr(C)]
+            #[doc(hidden)]
+            pub struct IDirect3D11CaptureFrame_Vtbl {
+                pub base__: windows_core::IInspectable_Vtbl,
+                pub Surface: unsafe extern "system" fn(
+                    *mut core::ffi::c_void,
+                    *mut *mut core::ffi::c_void,
+                ) -> windows_core::HRESULT,
+                #[cfg(any())]
+                Surface: usize,
+                pub SystemRelativeTime: unsafe extern "system" fn(
+                    *mut core::ffi::c_void,
+                    *mut super::super::Foundation::TimeSpan,
+                )
+                    -> windows_core::HRESULT,
+                pub ContentSize: unsafe extern "system" fn(
+                    *mut core::ffi::c_void,
+                    *mut super::SizeInt32,
+                )
+                    -> windows_core::HRESULT,
+            }
+            windows_core::imp::define_winrt_interface!(
+                IDirect3D11CaptureFrame2,
+                IDirect3D11CaptureFrame2_Vtbl,
+                0x37869cfa_2b48_5ebf_9afb_dffd805defdb,
+                b"Windows.Graphics.Capture.IDirect3D11CaptureFrame2"
+            );
+            #[repr(C)]
+            #[doc(hidden)]
+            pub struct IDirect3D11CaptureFrame2_Vtbl {
+                pub base__: windows_core::IInspectable_Vtbl,
+                pub DirtyRegions: unsafe extern "system" fn(
+                    *mut core::ffi::c_void,
+                    *mut *mut core::ffi::c_void,
+                )
+                    -> windows_core::HRESULT,
+                #[cfg(any())]
+                DirtyRegions: usize,
+                pub DirtyRegionMode: unsafe extern "system" fn(
+                    *mut core::ffi::c_void,
+                    *mut GraphicsCaptureDirtyRegionMode,
+                )
+                    -> windows_core::HRESULT,
+            }
+            windows_core::imp::define_winrt_interface!(
+                IDirect3D11CaptureFramePool,
+                IDirect3D11CaptureFramePool_Vtbl,
+                0x24eb6d22_1975_422e_82e7_780dbd8ddf24,
+                b"Windows.Graphics.Capture.IDirect3D11CaptureFramePool"
+            );
+            #[repr(C)]
+            #[doc(hidden)]
+            pub struct IDirect3D11CaptureFramePool_Vtbl {
+                pub base__: windows_core::IInspectable_Vtbl,
+                pub Recreate: unsafe extern "system" fn(
+                    *mut core::ffi::c_void,
+                    *mut core::ffi::c_void,
+                    super::DirectX::DirectXPixelFormat,
+                    i32,
+                    super::SizeInt32,
+                ) -> windows_core::HRESULT,
+                #[cfg(any())]
+                Recreate: usize,
+                pub TryGetNextFrame: unsafe extern "system" fn(
+                    *mut core::ffi::c_void,
+                    *mut *mut core::ffi::c_void,
+                )
+                    -> windows_core::HRESULT,
+                pub FrameArrived: unsafe extern "system" fn(
+                    *mut core::ffi::c_void,
+                    *mut core::ffi::c_void,
+                    *mut i64,
+                )
+                    -> windows_core::HRESULT,
+                pub RemoveFrameArrived:
+                    unsafe extern "system" fn(*mut core::ffi::c_void, i64) -> windows_core::HRESULT,
+                pub CreateCaptureSession: unsafe extern "system" fn(
+                    *mut core::ffi::c_void,
+                    *mut core::ffi::c_void,
+                    *mut *mut core::ffi::c_void,
+                )
+                    -> windows_core::HRESULT,
+                pub DispatcherQueue: unsafe extern "system" fn(
+                    *mut core::ffi::c_void,
+                    *mut *mut core::ffi::c_void,
+                )
+                    -> windows_core::HRESULT,
+                #[cfg(any())]
+                DispatcherQueue: usize,
+            }
+            windows_core::imp::define_winrt_interface!(
+                IDirect3D11CaptureFramePoolStatics,
+                IDirect3D11CaptureFramePoolStatics_Vtbl,
+                0x7784056a_67aa_4d53_ae54_1088d5a8ca21,
+                b"Windows.Graphics.Capture.IDirect3D11CaptureFramePoolStatics"
+            );
+            #[repr(C)]
+            #[doc(hidden)]
+            pub struct IDirect3D11CaptureFramePoolStatics_Vtbl {
+                pub base__: windows_core::IInspectable_Vtbl,
+                pub Create: unsafe extern "system" fn(
+                    *mut core::ffi::c_void,
+                    *mut core::ffi::c_void,
+                    super::DirectX::DirectXPixelFormat,
+                    i32,
+                    super::SizeInt32,
+                    *mut *mut core::ffi::c_void,
+                ) -> windows_core::HRESULT,
+                #[cfg(any())]
+                Create: usize,
+            }
+            windows_core::imp::define_winrt_interface!(
+                IDirect3D11CaptureFramePoolStatics2,
+                IDirect3D11CaptureFramePoolStatics2_Vtbl,
+                0x589b103f_6bbc_5df5_a991_02e28b3b66d5,
+                b"Windows.Graphics.Capture.IDirect3D11CaptureFramePoolStatics2"
+            );
+            #[repr(C)]
+            #[doc(hidden)]
+            pub struct IDirect3D11CaptureFramePoolStatics2_Vtbl {
+                pub base__: windows_core::IInspectable_Vtbl,
+                pub CreateFreeThreaded: unsafe extern "system" fn(
+                    *mut core::ffi::c_void,
+                    *mut core::ffi::c_void,
+                    super::DirectX::DirectXPixelFormat,
+                    i32,
+                    super::SizeInt32,
+                    *mut *mut core::ffi::c_void,
+                )
+                    -> windows_core::HRESULT,
+                #[cfg(any())]
+                CreateFreeThreaded: usize,
+            }
+            windows_core::imp::define_winrt_interface!(
+                IGraphicsCaptureItem,
+                IGraphicsCaptureItem_Vtbl,
+                0x79c3f95b_31f7_4ec2_a464_632ef5d30760,
+                b"Windows.Graphics.Capture.IGraphicsCaptureItem"
+            );
+            #[repr(C)]
+            #[doc(hidden)]
+            pub struct IGraphicsCaptureItem_Vtbl {
+                pub base__: windows_core::IInspectable_Vtbl,
+                pub DisplayName: unsafe extern "system" fn(
+                    *mut core::ffi::c_void,
+                    *mut *mut core::ffi::c_void,
+                )
+                    -> windows_core::HRESULT,
+                pub Size: unsafe extern "system" fn(
+                    *mut core::ffi::c_void,
+                    *mut super::SizeInt32,
+                ) -> windows_core::HRESULT,
+                pub Closed: unsafe extern "system" fn(
+                    *mut core::ffi::c_void,
+                    *mut core::ffi::c_void,
+                    *mut i64,
+                ) -> windows_core::HRESULT,
+                pub RemoveClosed:
+                    unsafe extern "system" fn(*mut core::ffi::c_void, i64) -> windows_core::HRESULT,
+            }
+            windows_core::imp::define_winrt_interface!(
+                IGraphicsCaptureItemStatics,
+                IGraphicsCaptureItemStatics_Vtbl,
+                0xa87ebea5_457c_5788_ab47_0cf1d3637e74,
+                b"Windows.Graphics.Capture.IGraphicsCaptureItemStatics"
+            );
+            #[repr(C)]
+            #[doc(hidden)]
+            pub struct IGraphicsCaptureItemStatics_Vtbl {
+                pub base__: windows_core::IInspectable_Vtbl,
+                pub CreateFromVisual: unsafe extern "system" fn(
+                    *mut core::ffi::c_void,
+                    *mut core::ffi::c_void,
+                    *mut *mut core::ffi::c_void,
+                )
+                    -> windows_core::HRESULT,
+                #[cfg(any())]
+                CreateFromVisual: usize,
+            }
+            windows_core::imp::define_winrt_interface!(
+                IGraphicsCaptureItemStatics2,
+                IGraphicsCaptureItemStatics2_Vtbl,
+                0x3b92acc9_e584_5862_bf5c_9c316c6d2dbb,
+                b"Windows.Graphics.Capture.IGraphicsCaptureItemStatics2"
+            );
+            #[repr(C)]
+            #[doc(hidden)]
+            pub struct IGraphicsCaptureItemStatics2_Vtbl {
+                pub base__: windows_core::IInspectable_Vtbl,
+                pub TryCreateFromWindowId: unsafe extern "system" fn(
+                    *mut core::ffi::c_void,
+                    super::super::UI::WindowId,
+                    *mut *mut core::ffi::c_void,
+                )
+                    -> windows_core::HRESULT,
+                #[cfg(any())]
+                TryCreateFromWindowId: usize,
+                pub TryCreateFromDisplayId: unsafe extern "system" fn(
+                    *mut core::ffi::c_void,
+                    super::DisplayId,
+                    *mut *mut core::ffi::c_void,
+                )
+                    -> windows_core::HRESULT,
+            }
+            windows_core::imp::define_winrt_interface!(
+                IGraphicsCaptureSession,
+                IGraphicsCaptureSession_Vtbl,
+                0x814e42a9_f70f_4ad7_939b_fddcc6eb880d,
+                b"Windows.Graphics.Capture.IGraphicsCaptureSession"
+            );
+            #[repr(C)]
+            #[doc(hidden)]
+            pub struct IGraphicsCaptureSession_Vtbl {
+                pub base__: windows_core::IInspectable_Vtbl,
+                pub StartCapture:
+                    unsafe extern "system" fn(*mut core::ffi::c_void) -> windows_core::HRESULT,
+            }
+            windows_core::imp::define_winrt_interface!(
+                IGraphicsCaptureSession2,
+                IGraphicsCaptureSession2_Vtbl,
+                0x2c39ae40_7d2e_5044_804e_8b6799d4cf9e,
+                b"Windows.Graphics.Capture.IGraphicsCaptureSession2"
+            );
+            #[repr(C)]
+            #[doc(hidden)]
+            pub struct IGraphicsCaptureSession2_Vtbl {
+                pub base__: windows_core::IInspectable_Vtbl,
+                pub IsCursorCaptureEnabled: unsafe extern "system" fn(
+                    *mut core::ffi::c_void,
+                    *mut bool,
+                )
+                    -> windows_core::HRESULT,
+                pub SetIsCursorCaptureEnabled: unsafe extern "system" fn(
+                    *mut core::ffi::c_void,
+                    bool,
+                )
+                    -> windows_core::HRESULT,
+            }
+            windows_core::imp::define_winrt_interface!(
+                IGraphicsCaptureSession3,
+                IGraphicsCaptureSession3_Vtbl,
+                0xf2cdd966_22ae_5ea1_9596_3a289344c3be,
+                b"Windows.Graphics.Capture.IGraphicsCaptureSession3"
+            );
+            #[repr(C)]
+            #[doc(hidden)]
+            pub struct IGraphicsCaptureSession3_Vtbl {
+                pub base__: windows_core::IInspectable_Vtbl,
+                pub IsBorderRequired: unsafe extern "system" fn(
+                    *mut core::ffi::c_void,
+                    *mut bool,
+                )
+                    -> windows_core::HRESULT,
+                pub SetIsBorderRequired: unsafe extern "system" fn(
+                    *mut core::ffi::c_void,
+                    bool,
+                )
+                    -> windows_core::HRESULT,
+            }
+            windows_core::imp::define_winrt_interface!(
+                IGraphicsCaptureSession4,
+                IGraphicsCaptureSession4_Vtbl,
+                0xae99813c_c257_5759_8ed0_668c9b557ed4,
+                b"Windows.Graphics.Capture.IGraphicsCaptureSession4"
+            );
+            #[repr(C)]
+            #[doc(hidden)]
+            pub struct IGraphicsCaptureSession4_Vtbl {
+                pub base__: windows_core::IInspectable_Vtbl,
+                pub DirtyRegionMode: unsafe extern "system" fn(
+                    *mut core::ffi::c_void,
+                    *mut GraphicsCaptureDirtyRegionMode,
+                )
+                    -> windows_core::HRESULT,
+                pub SetDirtyRegionMode: unsafe extern "system" fn(
+                    *mut core::ffi::c_void,
+                    GraphicsCaptureDirtyRegionMode,
+                )
+                    -> windows_core::HRESULT,
+            }
+            windows_core::imp::define_winrt_interface!(
+                IGraphicsCaptureSession5,
+                IGraphicsCaptureSession5_Vtbl,
+                0x67c0ea62_1f85_5061_925a_239be0ac09cb,
+                b"Windows.Graphics.Capture.IGraphicsCaptureSession5"
+            );
+            #[repr(C)]
+            #[doc(hidden)]
+            pub struct IGraphicsCaptureSession5_Vtbl {
+                pub base__: windows_core::IInspectable_Vtbl,
+                pub MinUpdateInterval: unsafe extern "system" fn(
+                    *mut core::ffi::c_void,
+                    *mut super::super::Foundation::TimeSpan,
+                )
+                    -> windows_core::HRESULT,
+                pub SetMinUpdateInterval: unsafe extern "system" fn(
+                    *mut core::ffi::c_void,
+                    super::super::Foundation::TimeSpan,
+                )
+                    -> windows_core::HRESULT,
+            }
+            windows_core::imp::define_winrt_interface!(
+                IGraphicsCaptureSession6,
+                IGraphicsCaptureSession6_Vtbl,
+                0xd7419236_be20_5e9f_bcd6_c4e98fd6afdc,
+                b"Windows.Graphics.Capture.IGraphicsCaptureSession6"
+            );
+            #[repr(C)]
+            #[doc(hidden)]
+            pub struct IGraphicsCaptureSession6_Vtbl {
+                pub base__: windows_core::IInspectable_Vtbl,
+                pub IncludeSecondaryWindows: unsafe extern "system" fn(
+                    *mut core::ffi::c_void,
+                    *mut bool,
+                )
+                    -> windows_core::HRESULT,
+                pub SetIncludeSecondaryWindows: unsafe extern "system" fn(
+                    *mut core::ffi::c_void,
+                    bool,
+                )
+                    -> windows_core::HRESULT,
+            }
+            windows_core::imp::define_winrt_interface!(
+                IGraphicsCaptureSessionStatics,
+                IGraphicsCaptureSessionStatics_Vtbl,
+                0x2224a540_5974_49aa_b232_0882536f4cb5,
+                b"Windows.Graphics.Capture.IGraphicsCaptureSessionStatics"
+            );
+            #[repr(C)]
+            #[doc(hidden)]
+            pub struct IGraphicsCaptureSessionStatics_Vtbl {
+                pub base__: windows_core::IInspectable_Vtbl,
+                pub IsSupported: unsafe extern "system" fn(
+                    *mut core::ffi::c_void,
+                    *mut bool,
+                )
+                    -> windows_core::HRESULT,
+            }
+        }
+        pub mod DirectX {
+            pub mod Direct3D11 {
+                #[repr(C)]
+                #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+                pub struct Direct3DMultisampleDescription {
+                    pub Count: i32,
+                    pub Quality: i32,
+                }
+                impl windows_core::imp::TypeKind for Direct3DMultisampleDescription {
+                    type TypeKind = windows_core::imp::CopyType;
+                }
+                impl windows_core::RuntimeType for Direct3DMultisampleDescription {
+                    const SIGNATURE: windows_core::imp::ConstBuffer = windows_core::imp::ConstBuffer::from_slice(
+        b"struct(Windows.Graphics.DirectX.Direct3D11.Direct3DMultisampleDescription;i4;i4)",
+    );
+                    const NAME: windows_core::imp::ConstBuffer =
+                        windows_core::imp::ConstBuffer::from_slice(
+                            b"Windows.Graphics.DirectX.Direct3D11.Direct3DMultisampleDescription",
+                        );
+                }
+                #[repr(C)]
+                #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+                pub struct Direct3DSurfaceDescription {
+                    pub Width: i32,
+                    pub Height: i32,
+                    pub Format: super::DirectXPixelFormat,
+                    pub MultisampleDescription: Direct3DMultisampleDescription,
+                }
+                impl windows_core::imp::TypeKind for Direct3DSurfaceDescription {
+                    type TypeKind = windows_core::imp::CopyType;
+                }
+                impl windows_core::RuntimeType for Direct3DSurfaceDescription {
+                    const SIGNATURE : windows_core::imp::ConstBuffer = windows_core::imp::ConstBuffer::from_slice (b"struct(Windows.Graphics.DirectX.Direct3D11.Direct3DSurfaceDescription;i4;i4;enum(Windows.Graphics.DirectX.DirectXPixelFormat;i4);struct(Windows.Graphics.DirectX.Direct3D11.Direct3DMultisampleDescription;i4;i4))") ;
+                    const NAME: windows_core::imp::ConstBuffer =
+                        windows_core::imp::ConstBuffer::from_slice(
+                            b"Windows.Graphics.DirectX.Direct3D11.Direct3DSurfaceDescription",
+                        );
+                }
+                windows_core::imp::define_winrt_interface!(
+                    IDirect3DDevice,
+                    IDirect3DDevice_Vtbl,
+                    0xa37624ab_8d5f_4650_9d3e_9eae3d9bc670,
+                    b"Windows.Graphics.DirectX.Direct3D11.IDirect3DDevice"
+                );
+                windows_core::imp::interface_hierarchy!(
+                    IDirect3DDevice,
+                    windows_core::IUnknown,
+                    windows_core::IInspectable
+                );
+                windows_core::imp::required_hierarchy!(
+                    IDirect3DDevice,
+                    super::super::super::Foundation::IClosable
+                );
+                impl IDirect3DDevice {
+                    pub fn Trim(&self) -> windows_core::Result<()> {
+                        unsafe {
+                            (windows_core::Interface::vtable(self).Trim)(
+                                windows_core::Interface::as_raw(self),
+                            )
+                            .ok()
+                        }
+                    }
+                    pub fn Close(&self) -> windows_core::Result<()> {
+                        let this = &windows_core::Interface::cast::<
+                            super::super::super::Foundation::IClosable,
+                        >(self)?;
+                        unsafe {
+                            (windows_core::Interface::vtable(this).Close)(
+                                windows_core::Interface::as_raw(this),
+                            )
+                            .ok()
+                        }
+                    }
+                }
+                #[repr(C)]
+                #[doc(hidden)]
+                pub struct IDirect3DDevice_Vtbl {
+                    pub base__: windows_core::IInspectable_Vtbl,
+                    pub Trim:
+                        unsafe extern "system" fn(*mut core::ffi::c_void) -> windows_core::HRESULT,
+                }
+                windows_core::imp::define_winrt_interface!(
+                    IDirect3DSurface,
+                    IDirect3DSurface_Vtbl,
+                    0x0bf4a146_13c1_4694_bee3_7abf15eaf586,
+                    b"Windows.Graphics.DirectX.Direct3D11.IDirect3DSurface"
+                );
+                windows_core::imp::interface_hierarchy!(
+                    IDirect3DSurface,
+                    windows_core::IUnknown,
+                    windows_core::IInspectable
+                );
+                windows_core::imp::required_hierarchy!(
+                    IDirect3DSurface,
+                    super::super::super::Foundation::IClosable
+                );
+                impl IDirect3DSurface {
+                    pub fn Description(&self) -> windows_core::Result<Direct3DSurfaceDescription> {
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(self).Description)(
+                                windows_core::Interface::as_raw(self),
+                                &mut result__,
+                            )
+                            .map(|| result__)
+                        }
+                    }
+                    pub fn Close(&self) -> windows_core::Result<()> {
+                        let this = &windows_core::Interface::cast::<
+                            super::super::super::Foundation::IClosable,
+                        >(self)?;
+                        unsafe {
+                            (windows_core::Interface::vtable(this).Close)(
+                                windows_core::Interface::as_raw(this),
+                            )
+                            .ok()
+                        }
+                    }
+                }
+                #[repr(C)]
+                #[doc(hidden)]
+                pub struct IDirect3DSurface_Vtbl {
+                    pub base__: windows_core::IInspectable_Vtbl,
+                    pub Description: unsafe extern "system" fn(
+                        *mut core::ffi::c_void,
+                        *mut Direct3DSurfaceDescription,
+                    )
+                        -> windows_core::HRESULT,
+                }
+            }
+            #[repr(transparent)]
+            #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+            pub struct DirectXPixelFormat(pub i32);
+            impl DirectXPixelFormat {
+                pub const Unknown: Self = Self(0);
+                pub const R32G32B32A32Typeless: Self = Self(1);
+                pub const R32G32B32A32Float: Self = Self(2);
+                pub const R32G32B32A32UInt: Self = Self(3);
+                pub const R32G32B32A32Int: Self = Self(4);
+                pub const R32G32B32Typeless: Self = Self(5);
+                pub const R32G32B32Float: Self = Self(6);
+                pub const R32G32B32UInt: Self = Self(7);
+                pub const R32G32B32Int: Self = Self(8);
+                pub const R16G16B16A16Typeless: Self = Self(9);
+                pub const R16G16B16A16Float: Self = Self(10);
+                pub const R16G16B16A16UIntNormalized: Self = Self(11);
+                pub const R16G16B16A16UInt: Self = Self(12);
+                pub const R16G16B16A16IntNormalized: Self = Self(13);
+                pub const R16G16B16A16Int: Self = Self(14);
+                pub const R32G32Typeless: Self = Self(15);
+                pub const R32G32Float: Self = Self(16);
+                pub const R32G32UInt: Self = Self(17);
+                pub const R32G32Int: Self = Self(18);
+                pub const R32G8X24Typeless: Self = Self(19);
+                pub const D32FloatS8X24UInt: Self = Self(20);
+                pub const R32FloatX8X24Typeless: Self = Self(21);
+                pub const X32TypelessG8X24UInt: Self = Self(22);
+                pub const R10G10B10A2Typeless: Self = Self(23);
+                pub const R10G10B10A2UIntNormalized: Self = Self(24);
+                pub const R10G10B10A2UInt: Self = Self(25);
+                pub const R11G11B10Float: Self = Self(26);
+                pub const R8G8B8A8Typeless: Self = Self(27);
+                pub const R8G8B8A8UIntNormalized: Self = Self(28);
+                pub const R8G8B8A8UIntNormalizedSrgb: Self = Self(29);
+                pub const R8G8B8A8UInt: Self = Self(30);
+                pub const R8G8B8A8IntNormalized: Self = Self(31);
+                pub const R8G8B8A8Int: Self = Self(32);
+                pub const R16G16Typeless: Self = Self(33);
+                pub const R16G16Float: Self = Self(34);
+                pub const R16G16UIntNormalized: Self = Self(35);
+                pub const R16G16UInt: Self = Self(36);
+                pub const R16G16IntNormalized: Self = Self(37);
+                pub const R16G16Int: Self = Self(38);
+                pub const R32Typeless: Self = Self(39);
+                pub const D32Float: Self = Self(40);
+                pub const R32Float: Self = Self(41);
+                pub const R32UInt: Self = Self(42);
+                pub const R32Int: Self = Self(43);
+                pub const R24G8Typeless: Self = Self(44);
+                pub const D24UIntNormalizedS8UInt: Self = Self(45);
+                pub const R24UIntNormalizedX8Typeless: Self = Self(46);
+                pub const X24TypelessG8UInt: Self = Self(47);
+                pub const R8G8Typeless: Self = Self(48);
+                pub const R8G8UIntNormalized: Self = Self(49);
+                pub const R8G8UInt: Self = Self(50);
+                pub const R8G8IntNormalized: Self = Self(51);
+                pub const R8G8Int: Self = Self(52);
+                pub const R16Typeless: Self = Self(53);
+                pub const R16Float: Self = Self(54);
+                pub const D16UIntNormalized: Self = Self(55);
+                pub const R16UIntNormalized: Self = Self(56);
+                pub const R16UInt: Self = Self(57);
+                pub const R16IntNormalized: Self = Self(58);
+                pub const R16Int: Self = Self(59);
+                pub const R8Typeless: Self = Self(60);
+                pub const R8UIntNormalized: Self = Self(61);
+                pub const R8UInt: Self = Self(62);
+                pub const R8IntNormalized: Self = Self(63);
+                pub const R8Int: Self = Self(64);
+                pub const A8UIntNormalized: Self = Self(65);
+                pub const R1UIntNormalized: Self = Self(66);
+                pub const R9G9B9E5SharedExponent: Self = Self(67);
+                pub const R8G8B8G8UIntNormalized: Self = Self(68);
+                pub const G8R8G8B8UIntNormalized: Self = Self(69);
+                pub const BC1Typeless: Self = Self(70);
+                pub const BC1UIntNormalized: Self = Self(71);
+                pub const BC1UIntNormalizedSrgb: Self = Self(72);
+                pub const BC2Typeless: Self = Self(73);
+                pub const BC2UIntNormalized: Self = Self(74);
+                pub const BC2UIntNormalizedSrgb: Self = Self(75);
+                pub const BC3Typeless: Self = Self(76);
+                pub const BC3UIntNormalized: Self = Self(77);
+                pub const BC3UIntNormalizedSrgb: Self = Self(78);
+                pub const BC4Typeless: Self = Self(79);
+                pub const BC4UIntNormalized: Self = Self(80);
+                pub const BC4IntNormalized: Self = Self(81);
+                pub const BC5Typeless: Self = Self(82);
+                pub const BC5UIntNormalized: Self = Self(83);
+                pub const BC5IntNormalized: Self = Self(84);
+                pub const B5G6R5UIntNormalized: Self = Self(85);
+                pub const B5G5R5A1UIntNormalized: Self = Self(86);
+                pub const B8G8R8A8UIntNormalized: Self = Self(87);
+                pub const B8G8R8X8UIntNormalized: Self = Self(88);
+                pub const R10G10B10XRBiasA2UIntNormalized: Self = Self(89);
+                pub const B8G8R8A8Typeless: Self = Self(90);
+                pub const B8G8R8A8UIntNormalizedSrgb: Self = Self(91);
+                pub const B8G8R8X8Typeless: Self = Self(92);
+                pub const B8G8R8X8UIntNormalizedSrgb: Self = Self(93);
+                pub const BC6HTypeless: Self = Self(94);
+                pub const BC6H16UnsignedFloat: Self = Self(95);
+                pub const BC6H16Float: Self = Self(96);
+                pub const BC7Typeless: Self = Self(97);
+                pub const BC7UIntNormalized: Self = Self(98);
+                pub const BC7UIntNormalizedSrgb: Self = Self(99);
+                pub const Ayuv: Self = Self(100);
+                pub const Y410: Self = Self(101);
+                pub const Y416: Self = Self(102);
+                pub const NV12: Self = Self(103);
+                pub const P010: Self = Self(104);
+                pub const P016: Self = Self(105);
+                pub const Opaque420: Self = Self(106);
+                pub const Yuy2: Self = Self(107);
+                pub const Y210: Self = Self(108);
+                pub const Y216: Self = Self(109);
+                pub const NV11: Self = Self(110);
+                pub const AI44: Self = Self(111);
+                pub const IA44: Self = Self(112);
+                pub const P8: Self = Self(113);
+                pub const A8P8: Self = Self(114);
+                pub const B4G4R4A4UIntNormalized: Self = Self(115);
+                pub const P208: Self = Self(130);
+                pub const V208: Self = Self(131);
+                pub const V408: Self = Self(132);
+                pub const SamplerFeedbackMinMipOpaque: Self = Self(189);
+                pub const SamplerFeedbackMipRegionUsedOpaque: Self = Self(190);
+                pub const A4B4G4R4: Self = Self(191);
+            }
+            impl windows_core::imp::TypeKind for DirectXPixelFormat {
+                type TypeKind = windows_core::imp::CopyType;
+            }
+            impl windows_core::RuntimeType for DirectXPixelFormat {
+                const SIGNATURE: windows_core::imp::ConstBuffer =
+                    windows_core::imp::ConstBuffer::from_slice(
+                        b"enum(Windows.Graphics.DirectX.DirectXPixelFormat;i4)",
+                    );
+                const NAME: windows_core::imp::ConstBuffer =
+                    windows_core::imp::ConstBuffer::from_slice(
+                        b"Windows.Graphics.DirectX.DirectXPixelFormat",
+                    );
+            }
+        }
         pub mod Effects {
             windows_core::imp::define_winrt_interface!(
                 IGraphicsEffect,
@@ -3184,6 +4442,22 @@ pub mod Windows {
                 pub base__: windows_core::IInspectable_Vtbl,
             }
         }
+        #[repr(C)]
+        #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+        pub struct DisplayId {
+            pub Value: u64,
+        }
+        impl windows_core::imp::TypeKind for DisplayId {
+            type TypeKind = windows_core::imp::CopyType;
+        }
+        impl windows_core::RuntimeType for DisplayId {
+            const SIGNATURE: windows_core::imp::ConstBuffer =
+                windows_core::imp::ConstBuffer::from_slice(
+                    b"struct(Windows.Graphics.DisplayId;u8)",
+                );
+            const NAME: windows_core::imp::ConstBuffer =
+                windows_core::imp::ConstBuffer::from_slice(b"Windows.Graphics.DisplayId");
+        }
         windows_core::imp::define_winrt_interface!(
             IGeometrySource2D,
             IGeometrySource2D_Vtbl,
@@ -3199,6 +4473,42 @@ pub mod Windows {
         #[doc(hidden)]
         pub struct IGeometrySource2D_Vtbl {
             pub base__: windows_core::IInspectable_Vtbl,
+        }
+        #[repr(C)]
+        #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+        pub struct RectInt32 {
+            pub X: i32,
+            pub Y: i32,
+            pub Width: i32,
+            pub Height: i32,
+        }
+        impl windows_core::imp::TypeKind for RectInt32 {
+            type TypeKind = windows_core::imp::CopyType;
+        }
+        impl windows_core::RuntimeType for RectInt32 {
+            const SIGNATURE: windows_core::imp::ConstBuffer =
+                windows_core::imp::ConstBuffer::from_slice(
+                    b"struct(Windows.Graphics.RectInt32;i4;i4;i4;i4)",
+                );
+            const NAME: windows_core::imp::ConstBuffer =
+                windows_core::imp::ConstBuffer::from_slice(b"Windows.Graphics.RectInt32");
+        }
+        #[repr(C)]
+        #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+        pub struct SizeInt32 {
+            pub Width: i32,
+            pub Height: i32,
+        }
+        impl windows_core::imp::TypeKind for SizeInt32 {
+            type TypeKind = windows_core::imp::CopyType;
+        }
+        impl windows_core::RuntimeType for SizeInt32 {
+            const SIGNATURE: windows_core::imp::ConstBuffer =
+                windows_core::imp::ConstBuffer::from_slice(
+                    b"struct(Windows.Graphics.SizeInt32;i4;i4)",
+                );
+            const NAME: windows_core::imp::ConstBuffer =
+                windows_core::imp::ConstBuffer::from_slice(b"Windows.Graphics.SizeInt32");
         }
     }
     pub mod Storage {
@@ -30021,6 +31331,20 @@ pub mod Windows {
                 *mut Color,
             ) -> windows_core::HRESULT,
         }
+        #[repr(C)]
+        #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+        pub struct WindowId {
+            pub Value: u64,
+        }
+        impl windows_core::imp::TypeKind for WindowId {
+            type TypeKind = windows_core::imp::CopyType;
+        }
+        impl windows_core::RuntimeType for WindowId {
+            const SIGNATURE: windows_core::imp::ConstBuffer =
+                windows_core::imp::ConstBuffer::from_slice(b"struct(Windows.UI.WindowId;u8)");
+            const NAME: windows_core::imp::ConstBuffer =
+                windows_core::imp::ConstBuffer::from_slice(b"Windows.UI.WindowId");
+        }
     }
     pub mod Wdk {
         pub mod Graphics {
@@ -35281,17 +36605,145 @@ pub mod Windows {
                 unsafe impl Sync for ID2D1TransformedGeometry {}
             }
             pub mod Direct3D {
+                pub mod Fxc {
+                    #[inline]
+                    pub unsafe fn D3DCompile<P2, P4, P5, P6>(
+                        psrcdata: *const core::ffi::c_void,
+                        srcdatasize: usize,
+                        psourcename: P2,
+                        pdefines: Option<*const super::D3D_SHADER_MACRO>,
+                        pinclude: P4,
+                        pentrypoint: P5,
+                        ptarget: P6,
+                        flags1: u32,
+                        flags2: u32,
+                        ppcode: *mut Option<super::ID3DBlob>,
+                        pperrormsgs: Option<*mut Option<super::ID3DBlob>>,
+                    ) -> windows_core::Result<()>
+                    where
+                        P2: windows_core::Param<windows_core::PCSTR>,
+                        P4: windows_core::Param<super::ID3DInclude>,
+                        P5: windows_core::Param<windows_core::PCSTR>,
+                        P6: windows_core::Param<windows_core::PCSTR>,
+                    {
+                        windows_core::link!("d3dcompiler_47.dll" "system" fn D3DCompile(psrcdata : *const core::ffi::c_void, srcdatasize : usize, psourcename : windows_core::PCSTR, pdefines : *const super::D3D_SHADER_MACRO, pinclude : *mut core::ffi::c_void, pentrypoint : windows_core::PCSTR, ptarget : windows_core::PCSTR, flags1 : u32, flags2 : u32, ppcode : *mut *mut core::ffi::c_void, pperrormsgs : *mut *mut core::ffi::c_void) -> windows_core::HRESULT);
+                        unsafe {
+                            D3DCompile(
+                                psrcdata,
+                                srcdatasize,
+                                psourcename.param().abi(),
+                                pdefines.unwrap_or(core::mem::zeroed()) as _,
+                                pinclude.param().abi(),
+                                pentrypoint.param().abi(),
+                                ptarget.param().abi(),
+                                flags1,
+                                flags2,
+                                ppcode as _,
+                                pperrormsgs.unwrap_or(core::mem::zeroed()) as _,
+                            )
+                            .ok()
+                        }
+                    }
+                }
                 #[repr(transparent)]
                 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
                 pub struct D3D_FEATURE_LEVEL(pub i32);
                 #[repr(transparent)]
                 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
                 pub struct D3D_PRIMITIVE_TOPOLOGY(pub i32);
+                pub const D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST: D3D_PRIMITIVE_TOPOLOGY =
+                    D3D_PRIMITIVE_TOPOLOGY(4);
+                #[repr(C)]
+                #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+                pub struct D3D_SHADER_MACRO {
+                    pub Name: windows_core::PCSTR,
+                    pub Definition: windows_core::PCSTR,
+                }
                 #[repr(transparent)]
                 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
                 pub struct D3D_SRV_DIMENSION(pub i32);
+                windows_core::imp::define_interface!(
+                    ID3DBlob,
+                    ID3DBlob_Vtbl,
+                    0x8ba5fb08_5195_40e2_ac58_0d989c3a0102
+                );
+                windows_core::imp::interface_hierarchy!(ID3DBlob, windows_core::IUnknown);
+                impl ID3DBlob {
+                    pub unsafe fn GetBufferPointer(&self) -> *mut core::ffi::c_void {
+                        unsafe {
+                            (windows_core::Interface::vtable(self).GetBufferPointer)(
+                                windows_core::Interface::as_raw(self),
+                            )
+                        }
+                    }
+                    pub unsafe fn GetBufferSize(&self) -> usize {
+                        unsafe {
+                            (windows_core::Interface::vtable(self).GetBufferSize)(
+                                windows_core::Interface::as_raw(self),
+                            )
+                        }
+                    }
+                }
+                #[repr(C)]
+                #[doc(hidden)]
+                pub struct ID3DBlob_Vtbl {
+                    pub base__: windows_core::IUnknown_Vtbl,
+                    pub GetBufferPointer:
+                        unsafe extern "system" fn(*mut core::ffi::c_void) -> *mut core::ffi::c_void,
+                    pub GetBufferSize: unsafe extern "system" fn(*mut core::ffi::c_void) -> usize,
+                }
+                unsafe impl Send for ID3DBlob {}
+                unsafe impl Sync for ID3DBlob {}
+                windows_core::imp::define_interface!(ID3DInclude, ID3DInclude_Vtbl);
+                #[repr(C)]
+                #[doc(hidden)]
+                pub struct ID3DInclude_Vtbl {
+                    Open: usize,
+                    Close: usize,
+                }
+                unsafe impl Send for ID3DInclude {}
+                unsafe impl Sync for ID3DInclude {}
             }
             pub mod Direct3D11 {
+                pub const D3D11_BIND_CONSTANT_BUFFER: D3D11_BIND_FLAG = D3D11_BIND_FLAG(4);
+                #[repr(transparent)]
+                #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+                pub struct D3D11_BIND_FLAG(pub i32);
+                impl D3D11_BIND_FLAG {
+                    pub const fn contains(&self, other: Self) -> bool {
+                        self.0 & other.0 == other.0
+                    }
+                }
+                impl core::ops::BitOr for D3D11_BIND_FLAG {
+                    type Output = Self;
+                    fn bitor(self, other: Self) -> Self {
+                        Self(self.0 | other.0)
+                    }
+                }
+                impl core::ops::BitAnd for D3D11_BIND_FLAG {
+                    type Output = Self;
+                    fn bitand(self, other: Self) -> Self {
+                        Self(self.0 & other.0)
+                    }
+                }
+                impl core::ops::BitOrAssign for D3D11_BIND_FLAG {
+                    fn bitor_assign(&mut self, other: Self) {
+                        self.0.bitor_assign(other.0);
+                    }
+                }
+                impl core::ops::BitAndAssign for D3D11_BIND_FLAG {
+                    fn bitand_assign(&mut self, other: Self) {
+                        self.0.bitand_assign(other.0);
+                    }
+                }
+                impl core::ops::Not for D3D11_BIND_FLAG {
+                    type Output = Self;
+                    fn not(self) -> Self {
+                        Self(self.0.not())
+                    }
+                }
+                pub const D3D11_BIND_RENDER_TARGET: D3D11_BIND_FLAG = D3D11_BIND_FLAG(32);
+                pub const D3D11_BIND_SHADER_RESOURCE: D3D11_BIND_FLAG = D3D11_BIND_FLAG(8);
                 #[repr(transparent)]
                 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
                 pub struct D3D11_BLEND(pub i32);
@@ -35413,6 +36865,7 @@ pub mod Windows {
                 #[repr(transparent)]
                 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
                 pub struct D3D11_COMPARISON_FUNC(pub i32);
+                pub const D3D11_COMPARISON_NEVER: D3D11_COMPARISON_FUNC = D3D11_COMPARISON_FUNC(1);
                 #[repr(transparent)]
                 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
                 pub struct D3D11_COUNTER(pub i32);
@@ -35539,6 +36992,7 @@ pub mod Windows {
                 #[repr(transparent)]
                 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
                 pub struct D3D11_FILTER(pub i32);
+                pub const D3D11_FILTER_MIN_MAG_MIP_LINEAR: D3D11_FILTER = D3D11_FILTER(21);
                 #[repr(transparent)]
                 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
                 pub struct D3D11_INPUT_CLASSIFICATION(pub i32);
@@ -35568,6 +37022,10 @@ pub mod Windows {
                         unsafe { core::mem::zeroed() }
                     }
                 }
+                #[repr(transparent)]
+                #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+                pub struct D3D11_MAP_FLAG(pub i32);
+                pub const D3D11_MAP_FLAG_DO_NOT_WAIT: D3D11_MAP_FLAG = D3D11_MAP_FLAG(1048576);
                 pub const D3D11_MAP_READ: D3D11_MAP = D3D11_MAP(1);
                 #[repr(transparent)]
                 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
@@ -35633,6 +37091,44 @@ pub mod Windows {
                         unsafe { core::mem::zeroed() }
                     }
                 }
+                #[repr(transparent)]
+                #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+                pub struct D3D11_RESOURCE_MISC_FLAG(pub i32);
+                impl D3D11_RESOURCE_MISC_FLAG {
+                    pub const fn contains(&self, other: Self) -> bool {
+                        self.0 & other.0 == other.0
+                    }
+                }
+                impl core::ops::BitOr for D3D11_RESOURCE_MISC_FLAG {
+                    type Output = Self;
+                    fn bitor(self, other: Self) -> Self {
+                        Self(self.0 | other.0)
+                    }
+                }
+                impl core::ops::BitAnd for D3D11_RESOURCE_MISC_FLAG {
+                    type Output = Self;
+                    fn bitand(self, other: Self) -> Self {
+                        Self(self.0 & other.0)
+                    }
+                }
+                impl core::ops::BitOrAssign for D3D11_RESOURCE_MISC_FLAG {
+                    fn bitor_assign(&mut self, other: Self) {
+                        self.0.bitor_assign(other.0);
+                    }
+                }
+                impl core::ops::BitAndAssign for D3D11_RESOURCE_MISC_FLAG {
+                    fn bitand_assign(&mut self, other: Self) {
+                        self.0.bitand_assign(other.0);
+                    }
+                }
+                impl core::ops::Not for D3D11_RESOURCE_MISC_FLAG {
+                    type Output = Self;
+                    fn not(self) -> Self {
+                        Self(self.0.not())
+                    }
+                }
+                pub const D3D11_RESOURCE_MISC_GENERATE_MIPS: D3D11_RESOURCE_MISC_FLAG =
+                    D3D11_RESOURCE_MISC_FLAG(1);
                 #[repr(transparent)]
                 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
                 pub struct D3D11_RTV_DIMENSION(pub i32);
@@ -35918,6 +37414,8 @@ pub mod Windows {
                     pub CPUAccessFlags: u32,
                     pub MiscFlags: u32,
                 }
+                pub const D3D11_TEXTURE_ADDRESS_CLAMP: D3D11_TEXTURE_ADDRESS_MODE =
+                    D3D11_TEXTURE_ADDRESS_MODE(3);
                 #[repr(transparent)]
                 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
                 pub struct D3D11_TEXTURE_ADDRESS_MODE(pub i32);
@@ -35954,6 +37452,7 @@ pub mod Windows {
                 #[repr(transparent)]
                 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
                 pub struct D3D11_USAGE(pub i32);
+                pub const D3D11_USAGE_DEFAULT: D3D11_USAGE = D3D11_USAGE(0);
                 pub const D3D11_USAGE_STAGING: D3D11_USAGE = D3D11_USAGE(3);
                 #[repr(C)]
                 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -48474,26 +49973,280 @@ pub mod Windows {
                     Initialize: usize,
                 }
                 windows_core::imp::define_interface!(
+                    IWICBitmapCodecInfo,
+                    IWICBitmapCodecInfo_Vtbl,
+                    0xe87a44c4_b76e_4c47_8b09_298eb12a2714
+                );
+                impl core::ops::Deref for IWICBitmapCodecInfo {
+                    type Target = IWICComponentInfo;
+                    fn deref(&self) -> &Self::Target {
+                        unsafe { core::mem::transmute(self) }
+                    }
+                }
+                windows_core::imp::interface_hierarchy!(
+                    IWICBitmapCodecInfo,
+                    windows_core::IUnknown,
+                    IWICComponentInfo
+                );
+                #[repr(C)]
+                #[doc(hidden)]
+                pub struct IWICBitmapCodecInfo_Vtbl {
+                    pub base__: IWICComponentInfo_Vtbl,
+                    GetContainerFormat: usize,
+                    GetPixelFormats: usize,
+                    GetColorManagementVersion: usize,
+                    GetDeviceManufacturer: usize,
+                    GetDeviceModels: usize,
+                    GetMimeTypes: usize,
+                    GetFileExtensions: usize,
+                    DoesSupportAnimation: usize,
+                    DoesSupportChromakey: usize,
+                    DoesSupportLossless: usize,
+                    DoesSupportMultiframe: usize,
+                    MatchesMimeType: usize,
+                }
+                windows_core::imp::define_interface!(
                     IWICBitmapDecoder,
                     IWICBitmapDecoder_Vtbl,
                     0x9edde9e7_8dee_47ea_99df_e6faf2ed44bf
                 );
                 windows_core::imp::interface_hierarchy!(IWICBitmapDecoder, windows_core::IUnknown);
+                impl IWICBitmapDecoder {
+                    pub unsafe fn QueryCapability<P0>(
+                        &self,
+                        pistream: P0,
+                    ) -> windows_core::Result<u32>
+                    where
+                        P0: windows_core::Param<super::super::System::Com::IStream>,
+                    {
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(self).QueryCapability)(
+                                windows_core::Interface::as_raw(self),
+                                pistream.param().abi(),
+                                &mut result__,
+                            )
+                            .map(|| result__)
+                        }
+                    }
+                    pub unsafe fn Initialize<P0>(
+                        &self,
+                        pistream: P0,
+                        cacheoptions: WICDecodeOptions,
+                    ) -> windows_core::Result<()>
+                    where
+                        P0: windows_core::Param<super::super::System::Com::IStream>,
+                    {
+                        unsafe {
+                            (windows_core::Interface::vtable(self).Initialize)(
+                                windows_core::Interface::as_raw(self),
+                                pistream.param().abi(),
+                                cacheoptions,
+                            )
+                            .ok()
+                        }
+                    }
+                    pub unsafe fn GetContainerFormat(
+                        &self,
+                    ) -> windows_core::Result<windows_core::GUID> {
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(self).GetContainerFormat)(
+                                windows_core::Interface::as_raw(self),
+                                &mut result__,
+                            )
+                            .map(|| result__)
+                        }
+                    }
+                    pub unsafe fn GetDecoderInfo(
+                        &self,
+                    ) -> windows_core::Result<IWICBitmapDecoderInfo> {
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(self).GetDecoderInfo)(
+                                windows_core::Interface::as_raw(self),
+                                &mut result__,
+                            )
+                            .and_then(|| windows_core::imp::from_abi(result__))
+                        }
+                    }
+                    pub unsafe fn CopyPalette<P0>(&self, pipalette: P0) -> windows_core::Result<()>
+                    where
+                        P0: windows_core::Param<IWICPalette>,
+                    {
+                        unsafe {
+                            (windows_core::Interface::vtable(self).CopyPalette)(
+                                windows_core::Interface::as_raw(self),
+                                pipalette.param().abi(),
+                            )
+                            .ok()
+                        }
+                    }
+                    pub unsafe fn GetMetadataQueryReader(
+                        &self,
+                    ) -> windows_core::Result<IWICMetadataQueryReader> {
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(self).GetMetadataQueryReader)(
+                                windows_core::Interface::as_raw(self),
+                                &mut result__,
+                            )
+                            .and_then(|| windows_core::imp::from_abi(result__))
+                        }
+                    }
+                    pub unsafe fn GetPreview(&self) -> windows_core::Result<IWICBitmapSource> {
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(self).GetPreview)(
+                                windows_core::Interface::as_raw(self),
+                                &mut result__,
+                            )
+                            .and_then(|| windows_core::imp::from_abi(result__))
+                        }
+                    }
+                    pub unsafe fn GetColorContexts(
+                        &self,
+                        ppicolorcontexts: &mut [Option<IWICColorContext>],
+                        pcactualcount: *mut u32,
+                    ) -> windows_core::Result<()> {
+                        unsafe {
+                            (windows_core::Interface::vtable(self).GetColorContexts)(
+                                windows_core::Interface::as_raw(self),
+                                ppicolorcontexts.len().try_into().unwrap(),
+                                core::mem::transmute(ppicolorcontexts.as_mut_ptr()),
+                                pcactualcount as _,
+                            )
+                            .ok()
+                        }
+                    }
+                    pub unsafe fn GetThumbnail(&self) -> windows_core::Result<IWICBitmapSource> {
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(self).GetThumbnail)(
+                                windows_core::Interface::as_raw(self),
+                                &mut result__,
+                            )
+                            .and_then(|| windows_core::imp::from_abi(result__))
+                        }
+                    }
+                    pub unsafe fn GetFrameCount(&self) -> windows_core::Result<u32> {
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(self).GetFrameCount)(
+                                windows_core::Interface::as_raw(self),
+                                &mut result__,
+                            )
+                            .map(|| result__)
+                        }
+                    }
+                    pub unsafe fn GetFrame(
+                        &self,
+                        index: u32,
+                    ) -> windows_core::Result<IWICBitmapFrameDecode> {
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(self).GetFrame)(
+                                windows_core::Interface::as_raw(self),
+                                index,
+                                &mut result__,
+                            )
+                            .and_then(|| windows_core::imp::from_abi(result__))
+                        }
+                    }
+                }
                 #[repr(C)]
                 #[doc(hidden)]
                 pub struct IWICBitmapDecoder_Vtbl {
                     pub base__: windows_core::IUnknown_Vtbl,
+                    pub QueryCapability: unsafe extern "system" fn(
+                        *mut core::ffi::c_void,
+                        *mut core::ffi::c_void,
+                        *mut u32,
+                    )
+                        -> windows_core::HRESULT,
+                    #[cfg(any())]
                     QueryCapability: usize,
+                    pub Initialize: unsafe extern "system" fn(
+                        *mut core::ffi::c_void,
+                        *mut core::ffi::c_void,
+                        WICDecodeOptions,
+                    )
+                        -> windows_core::HRESULT,
+                    #[cfg(any())]
                     Initialize: usize,
-                    GetContainerFormat: usize,
-                    GetDecoderInfo: usize,
-                    CopyPalette: usize,
-                    GetMetadataQueryReader: usize,
-                    GetPreview: usize,
-                    GetColorContexts: usize,
-                    GetThumbnail: usize,
-                    GetFrameCount: usize,
-                    GetFrame: usize,
+                    pub GetContainerFormat: unsafe extern "system" fn(
+                        *mut core::ffi::c_void,
+                        *mut windows_core::GUID,
+                    )
+                        -> windows_core::HRESULT,
+                    pub GetDecoderInfo: unsafe extern "system" fn(
+                        *mut core::ffi::c_void,
+                        *mut *mut core::ffi::c_void,
+                    )
+                        -> windows_core::HRESULT,
+                    pub CopyPalette: unsafe extern "system" fn(
+                        *mut core::ffi::c_void,
+                        *mut core::ffi::c_void,
+                    )
+                        -> windows_core::HRESULT,
+                    pub GetMetadataQueryReader: unsafe extern "system" fn(
+                        *mut core::ffi::c_void,
+                        *mut *mut core::ffi::c_void,
+                    )
+                        -> windows_core::HRESULT,
+                    pub GetPreview: unsafe extern "system" fn(
+                        *mut core::ffi::c_void,
+                        *mut *mut core::ffi::c_void,
+                    )
+                        -> windows_core::HRESULT,
+                    pub GetColorContexts: unsafe extern "system" fn(
+                        *mut core::ffi::c_void,
+                        u32,
+                        *mut *mut core::ffi::c_void,
+                        *mut u32,
+                    )
+                        -> windows_core::HRESULT,
+                    pub GetThumbnail: unsafe extern "system" fn(
+                        *mut core::ffi::c_void,
+                        *mut *mut core::ffi::c_void,
+                    )
+                        -> windows_core::HRESULT,
+                    pub GetFrameCount: unsafe extern "system" fn(
+                        *mut core::ffi::c_void,
+                        *mut u32,
+                    )
+                        -> windows_core::HRESULT,
+                    pub GetFrame: unsafe extern "system" fn(
+                        *mut core::ffi::c_void,
+                        u32,
+                        *mut *mut core::ffi::c_void,
+                    )
+                        -> windows_core::HRESULT,
+                }
+                windows_core::imp::define_interface!(
+                    IWICBitmapDecoderInfo,
+                    IWICBitmapDecoderInfo_Vtbl,
+                    0xd8cd007f_d08f_4191_9bfc_236ea7f0e4b5
+                );
+                impl core::ops::Deref for IWICBitmapDecoderInfo {
+                    type Target = IWICBitmapCodecInfo;
+                    fn deref(&self) -> &Self::Target {
+                        unsafe { core::mem::transmute(self) }
+                    }
+                }
+                windows_core::imp::interface_hierarchy!(
+                    IWICBitmapDecoderInfo,
+                    windows_core::IUnknown,
+                    IWICComponentInfo,
+                    IWICBitmapCodecInfo
+                );
+                #[repr(C)]
+                #[doc(hidden)]
+                pub struct IWICBitmapDecoderInfo_Vtbl {
+                    pub base__: IWICBitmapCodecInfo_Vtbl,
+                    GetPatterns: usize,
+                    MatchesPattern: usize,
+                    CreateInstance: usize,
                 }
                 windows_core::imp::define_interface!(
                     IWICBitmapEncoder,
@@ -48554,13 +50307,66 @@ pub mod Windows {
                     windows_core::IUnknown,
                     IWICBitmapSource
                 );
+                impl IWICBitmapFrameDecode {
+                    pub unsafe fn GetMetadataQueryReader(
+                        &self,
+                    ) -> windows_core::Result<IWICMetadataQueryReader> {
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(self).GetMetadataQueryReader)(
+                                windows_core::Interface::as_raw(self),
+                                &mut result__,
+                            )
+                            .and_then(|| windows_core::imp::from_abi(result__))
+                        }
+                    }
+                    pub unsafe fn GetColorContexts(
+                        &self,
+                        ppicolorcontexts: &mut [Option<IWICColorContext>],
+                        pcactualcount: *mut u32,
+                    ) -> windows_core::Result<()> {
+                        unsafe {
+                            (windows_core::Interface::vtable(self).GetColorContexts)(
+                                windows_core::Interface::as_raw(self),
+                                ppicolorcontexts.len().try_into().unwrap(),
+                                core::mem::transmute(ppicolorcontexts.as_mut_ptr()),
+                                pcactualcount as _,
+                            )
+                            .ok()
+                        }
+                    }
+                    pub unsafe fn GetThumbnail(&self) -> windows_core::Result<IWICBitmapSource> {
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(self).GetThumbnail)(
+                                windows_core::Interface::as_raw(self),
+                                &mut result__,
+                            )
+                            .and_then(|| windows_core::imp::from_abi(result__))
+                        }
+                    }
+                }
                 #[repr(C)]
                 #[doc(hidden)]
                 pub struct IWICBitmapFrameDecode_Vtbl {
                     pub base__: IWICBitmapSource_Vtbl,
-                    GetMetadataQueryReader: usize,
-                    GetColorContexts: usize,
-                    GetThumbnail: usize,
+                    pub GetMetadataQueryReader: unsafe extern "system" fn(
+                        *mut core::ffi::c_void,
+                        *mut *mut core::ffi::c_void,
+                    )
+                        -> windows_core::HRESULT,
+                    pub GetColorContexts: unsafe extern "system" fn(
+                        *mut core::ffi::c_void,
+                        u32,
+                        *mut *mut core::ffi::c_void,
+                        *mut u32,
+                    )
+                        -> windows_core::HRESULT,
+                    pub GetThumbnail: unsafe extern "system" fn(
+                        *mut core::ffi::c_void,
+                        *mut *mut core::ffi::c_void,
+                    )
+                        -> windows_core::HRESULT,
                 }
                 windows_core::imp::define_interface!(
                     IWICBitmapLock,
@@ -49790,6 +51596,7 @@ pub mod Windows {
                     WICBitmapPaletteType(0);
                 pub const WICBitmapUsePremultipliedAlpha: WICBitmapAlphaChannelOption =
                     WICBitmapAlphaChannelOption(1);
+                pub const WICDecodeMetadataCacheOnLoad: WICDecodeOptions = WICDecodeOptions(1);
                 #[repr(transparent)]
                 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
                 pub struct WICDecodeOptions(pub i32);
@@ -53681,7 +55488,135 @@ pub mod Windows {
                         CreateGraphicsDevice: usize,
                     }
                 }
+                pub mod Direct3D11 {
+                    #[inline]
+                    pub unsafe fn CreateDirect3D11DeviceFromDXGIDevice<P0>(
+                        dxgidevice: P0,
+                    ) -> windows_core::Result<windows_core::IInspectable>
+                    where
+                        P0: windows_core::Param<super::super::super::Graphics::Dxgi::IDXGIDevice>,
+                    {
+                        windows_core::link!("d3d11.dll" "system" fn CreateDirect3D11DeviceFromDXGIDevice(dxgidevice : *mut core::ffi::c_void, graphicsdevice : *mut *mut core::ffi::c_void) -> windows_core::HRESULT);
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            CreateDirect3D11DeviceFromDXGIDevice(
+                                dxgidevice.param().abi(),
+                                &mut result__,
+                            )
+                            .and_then(|| windows_core::imp::from_abi(result__))
+                        }
+                    }
+                    windows_core::imp::define_interface!(
+                        IDirect3DDxgiInterfaceAccess,
+                        IDirect3DDxgiInterfaceAccess_Vtbl,
+                        0xa9b3d012_3df2_4ee3_b8d1_8695f457d3c1
+                    );
+                    windows_core::imp::interface_hierarchy!(
+                        IDirect3DDxgiInterfaceAccess,
+                        windows_core::IUnknown
+                    );
+                    impl IDirect3DDxgiInterfaceAccess {
+                        pub unsafe fn GetInterface<T>(&self) -> windows_core::Result<T>
+                        where
+                            T: windows_core::Interface,
+                        {
+                            let mut result__ = core::ptr::null_mut();
+                            unsafe {
+                                (windows_core::Interface::vtable(self).GetInterface)(
+                                    windows_core::Interface::as_raw(self),
+                                    &T::IID,
+                                    &mut result__,
+                                )
+                                .and_then(|| windows_core::imp::from_abi(result__))
+                            }
+                        }
+                    }
+                    #[repr(C)]
+                    #[doc(hidden)]
+                    pub struct IDirect3DDxgiInterfaceAccess_Vtbl {
+                        pub base__: windows_core::IUnknown_Vtbl,
+                        pub GetInterface: unsafe extern "system" fn(
+                            *mut core::ffi::c_void,
+                            *const windows_core::GUID,
+                            *mut *mut core::ffi::c_void,
+                        )
+                            -> windows_core::HRESULT,
+                    }
+                }
                 pub mod Graphics {
+                    pub mod Capture {
+                        windows_core::imp::define_interface!(
+                            IGraphicsCaptureItemInterop,
+                            IGraphicsCaptureItemInterop_Vtbl,
+                            0x3628e81b_3cac_4c60_b7f4_23ce0e0c3356
+                        );
+                        windows_core::imp::interface_hierarchy!(
+                            IGraphicsCaptureItemInterop,
+                            windows_core::IUnknown
+                        );
+                        impl IGraphicsCaptureItemInterop {
+                            pub unsafe fn CreateForWindow<T>(
+                                &self,
+                                window: super::super::super::super::Foundation::HWND,
+                            ) -> windows_core::Result<T>
+                            where
+                                T: windows_core::Interface,
+                            {
+                                let mut result__ = core::ptr::null_mut();
+                                unsafe {
+                                    (windows_core::Interface::vtable(self).CreateForWindow)(
+                                        windows_core::Interface::as_raw(self),
+                                        window,
+                                        &T::IID,
+                                        &mut result__,
+                                    )
+                                    .and_then(|| windows_core::imp::from_abi(result__))
+                                }
+                            }
+                            pub unsafe fn CreateForMonitor<T>(
+                                &self,
+                                monitor: super::super::super::super::Graphics::Gdi::HMONITOR,
+                            ) -> windows_core::Result<T>
+                            where
+                                T: windows_core::Interface,
+                            {
+                                let mut result__ = core::ptr::null_mut();
+                                unsafe {
+                                    (windows_core::Interface::vtable(self).CreateForMonitor)(
+                                        windows_core::Interface::as_raw(self),
+                                        monitor,
+                                        &T::IID,
+                                        &mut result__,
+                                    )
+                                    .and_then(|| windows_core::imp::from_abi(result__))
+                                }
+                            }
+                        }
+                        #[repr(C)]
+                        #[doc(hidden)]
+                        pub struct IGraphicsCaptureItemInterop_Vtbl {
+                            pub base__: windows_core::IUnknown_Vtbl,
+                            pub CreateForWindow: unsafe extern "system" fn(
+                                *mut core::ffi::c_void,
+                                super::super::super::super::Foundation::HWND,
+                                *const windows_core::GUID,
+                                *mut *mut core::ffi::c_void,
+                            )
+                                -> windows_core::HRESULT,
+                            #[cfg(any())]
+                            CreateForWindow: usize,
+                            pub CreateForMonitor:
+                                unsafe extern "system" fn(
+                                    *mut core::ffi::c_void,
+                                    super::super::super::super::Graphics::Gdi::HMONITOR,
+                                    *const windows_core::GUID,
+                                    *mut *mut core::ffi::c_void,
+                                )
+                                    -> windows_core::HRESULT,
+                            #[cfg(any())]
+                            CreateForMonitor: usize,
+                        }
+                    }
                     pub mod Direct2D {
                         #[repr(transparent)]
                         #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
@@ -56036,6 +57971,84 @@ pub mod Windows {
                     windows_core::HRESULT(0x27000E_u32 as _);
                 pub const CSIDL_BITBUCKET: u32 = 10;
                 pub const CSIDL_DESKTOP: u32 = 0;
+                #[repr(transparent)]
+                #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+                pub struct DESKTOP_SLIDESHOW_DIRECTION(pub i32);
+                #[repr(transparent)]
+                #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+                pub struct DESKTOP_SLIDESHOW_OPTIONS(pub i32);
+                impl DESKTOP_SLIDESHOW_OPTIONS {
+                    pub const fn contains(&self, other: Self) -> bool {
+                        self.0 & other.0 == other.0
+                    }
+                }
+                impl core::ops::BitOr for DESKTOP_SLIDESHOW_OPTIONS {
+                    type Output = Self;
+                    fn bitor(self, other: Self) -> Self {
+                        Self(self.0 | other.0)
+                    }
+                }
+                impl core::ops::BitAnd for DESKTOP_SLIDESHOW_OPTIONS {
+                    type Output = Self;
+                    fn bitand(self, other: Self) -> Self {
+                        Self(self.0 & other.0)
+                    }
+                }
+                impl core::ops::BitOrAssign for DESKTOP_SLIDESHOW_OPTIONS {
+                    fn bitor_assign(&mut self, other: Self) {
+                        self.0.bitor_assign(other.0);
+                    }
+                }
+                impl core::ops::BitAndAssign for DESKTOP_SLIDESHOW_OPTIONS {
+                    fn bitand_assign(&mut self, other: Self) {
+                        self.0.bitand_assign(other.0);
+                    }
+                }
+                impl core::ops::Not for DESKTOP_SLIDESHOW_OPTIONS {
+                    type Output = Self;
+                    fn not(self) -> Self {
+                        Self(self.0.not())
+                    }
+                }
+                #[repr(transparent)]
+                #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+                pub struct DESKTOP_SLIDESHOW_STATE(pub i32);
+                impl DESKTOP_SLIDESHOW_STATE {
+                    pub const fn contains(&self, other: Self) -> bool {
+                        self.0 & other.0 == other.0
+                    }
+                }
+                impl core::ops::BitOr for DESKTOP_SLIDESHOW_STATE {
+                    type Output = Self;
+                    fn bitor(self, other: Self) -> Self {
+                        Self(self.0 | other.0)
+                    }
+                }
+                impl core::ops::BitAnd for DESKTOP_SLIDESHOW_STATE {
+                    type Output = Self;
+                    fn bitand(self, other: Self) -> Self {
+                        Self(self.0 & other.0)
+                    }
+                }
+                impl core::ops::BitOrAssign for DESKTOP_SLIDESHOW_STATE {
+                    fn bitor_assign(&mut self, other: Self) {
+                        self.0.bitor_assign(other.0);
+                    }
+                }
+                impl core::ops::BitAndAssign for DESKTOP_SLIDESHOW_STATE {
+                    fn bitand_assign(&mut self, other: Self) {
+                        self.0.bitand_assign(other.0);
+                    }
+                }
+                impl core::ops::Not for DESKTOP_SLIDESHOW_STATE {
+                    type Output = Self;
+                    fn not(self) -> Self {
+                        Self(self.0.not())
+                    }
+                }
+                #[repr(transparent)]
+                #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+                pub struct DESKTOP_WALLPAPER_POSITION(pub i32);
                 #[repr(C, packed(1))]
                 #[derive(Clone, Copy)]
                 pub struct DROPDESCRIPTION {
@@ -56091,6 +58104,14 @@ pub mod Windows {
                         Self(self.0.not())
                     }
                 }
+                pub const DWPOS_CENTER: DESKTOP_WALLPAPER_POSITION = DESKTOP_WALLPAPER_POSITION(0);
+                pub const DWPOS_FILL: DESKTOP_WALLPAPER_POSITION = DESKTOP_WALLPAPER_POSITION(4);
+                pub const DWPOS_FIT: DESKTOP_WALLPAPER_POSITION = DESKTOP_WALLPAPER_POSITION(3);
+                pub const DWPOS_SPAN: DESKTOP_WALLPAPER_POSITION = DESKTOP_WALLPAPER_POSITION(5);
+                pub const DWPOS_STRETCH: DESKTOP_WALLPAPER_POSITION = DESKTOP_WALLPAPER_POSITION(2);
+                pub const DWPOS_TILE: DESKTOP_WALLPAPER_POSITION = DESKTOP_WALLPAPER_POSITION(1);
+                pub const DesktopWallpaper: windows_core::GUID =
+                    windows_core::GUID::from_u128(0xc2cf3110_460e_4fc1_b9d0_8a1c0c9cc4bd);
                 pub const EBF_NODROPTARGET: EXPLORER_BROWSER_FILL_FLAGS =
                     EXPLORER_BROWSER_FILL_FLAGS(512);
                 pub const EBO_NAVIGATEONCE: EXPLORER_BROWSER_OPTIONS = EXPLORER_BROWSER_OPTIONS(1);
@@ -57056,6 +59077,325 @@ pub mod Windows {
                     SetClient: usize,
                     GetClient: usize,
                     OnPosRectChangeDB: usize,
+                }
+                windows_core::imp::define_interface!(
+                    IDesktopWallpaper,
+                    IDesktopWallpaper_Vtbl,
+                    0xb92b56a9_8b55_4e14_9a89_0199bbb6f93b
+                );
+                windows_core::imp::interface_hierarchy!(IDesktopWallpaper, windows_core::IUnknown);
+                impl IDesktopWallpaper {
+                    pub unsafe fn SetWallpaper<P0, P1>(
+                        &self,
+                        monitorid: P0,
+                        wallpaper: P1,
+                    ) -> windows_core::Result<()>
+                    where
+                        P0: windows_core::Param<windows_core::PCWSTR>,
+                        P1: windows_core::Param<windows_core::PCWSTR>,
+                    {
+                        unsafe {
+                            (windows_core::Interface::vtable(self).SetWallpaper)(
+                                windows_core::Interface::as_raw(self),
+                                monitorid.param().abi(),
+                                wallpaper.param().abi(),
+                            )
+                            .ok()
+                        }
+                    }
+                    pub unsafe fn GetWallpaper<P0>(
+                        &self,
+                        monitorid: P0,
+                    ) -> windows_core::Result<windows_core::PWSTR>
+                    where
+                        P0: windows_core::Param<windows_core::PCWSTR>,
+                    {
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(self).GetWallpaper)(
+                                windows_core::Interface::as_raw(self),
+                                monitorid.param().abi(),
+                                &mut result__,
+                            )
+                            .map(|| result__)
+                        }
+                    }
+                    pub unsafe fn GetMonitorDevicePathAt(
+                        &self,
+                        monitorindex: u32,
+                    ) -> windows_core::Result<windows_core::PWSTR> {
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(self).GetMonitorDevicePathAt)(
+                                windows_core::Interface::as_raw(self),
+                                monitorindex,
+                                &mut result__,
+                            )
+                            .map(|| result__)
+                        }
+                    }
+                    pub unsafe fn GetMonitorDevicePathCount(&self) -> windows_core::Result<u32> {
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(self).GetMonitorDevicePathCount)(
+                                windows_core::Interface::as_raw(self),
+                                &mut result__,
+                            )
+                            .map(|| result__)
+                        }
+                    }
+                    pub unsafe fn GetMonitorRECT<P0>(
+                        &self,
+                        monitorid: P0,
+                    ) -> windows_core::Result<super::super::Foundation::RECT>
+                    where
+                        P0: windows_core::Param<windows_core::PCWSTR>,
+                    {
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(self).GetMonitorRECT)(
+                                windows_core::Interface::as_raw(self),
+                                monitorid.param().abi(),
+                                &mut result__,
+                            )
+                            .map(|| result__)
+                        }
+                    }
+                    pub unsafe fn SetBackgroundColor(
+                        &self,
+                        color: super::super::Foundation::COLORREF,
+                    ) -> windows_core::Result<()> {
+                        unsafe {
+                            (windows_core::Interface::vtable(self).SetBackgroundColor)(
+                                windows_core::Interface::as_raw(self),
+                                color,
+                            )
+                            .ok()
+                        }
+                    }
+                    pub unsafe fn GetBackgroundColor(
+                        &self,
+                    ) -> windows_core::Result<super::super::Foundation::COLORREF>
+                    {
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(self).GetBackgroundColor)(
+                                windows_core::Interface::as_raw(self),
+                                &mut result__,
+                            )
+                            .map(|| result__)
+                        }
+                    }
+                    pub unsafe fn SetPosition(
+                        &self,
+                        position: DESKTOP_WALLPAPER_POSITION,
+                    ) -> windows_core::Result<()> {
+                        unsafe {
+                            (windows_core::Interface::vtable(self).SetPosition)(
+                                windows_core::Interface::as_raw(self),
+                                position,
+                            )
+                            .ok()
+                        }
+                    }
+                    pub unsafe fn GetPosition(
+                        &self,
+                    ) -> windows_core::Result<DESKTOP_WALLPAPER_POSITION> {
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(self).GetPosition)(
+                                windows_core::Interface::as_raw(self),
+                                &mut result__,
+                            )
+                            .map(|| result__)
+                        }
+                    }
+                    pub unsafe fn SetSlideshow<P0>(&self, items: P0) -> windows_core::Result<()>
+                    where
+                        P0: windows_core::Param<IShellItemArray>,
+                    {
+                        unsafe {
+                            (windows_core::Interface::vtable(self).SetSlideshow)(
+                                windows_core::Interface::as_raw(self),
+                                items.param().abi(),
+                            )
+                            .ok()
+                        }
+                    }
+                    pub unsafe fn GetSlideshow(&self) -> windows_core::Result<IShellItemArray> {
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(self).GetSlideshow)(
+                                windows_core::Interface::as_raw(self),
+                                &mut result__,
+                            )
+                            .and_then(|| windows_core::imp::from_abi(result__))
+                        }
+                    }
+                    pub unsafe fn SetSlideshowOptions(
+                        &self,
+                        options: DESKTOP_SLIDESHOW_OPTIONS,
+                        slideshowtick: u32,
+                    ) -> windows_core::Result<()> {
+                        unsafe {
+                            (windows_core::Interface::vtable(self).SetSlideshowOptions)(
+                                windows_core::Interface::as_raw(self),
+                                options,
+                                slideshowtick,
+                            )
+                            .ok()
+                        }
+                    }
+                    pub unsafe fn GetSlideshowOptions(
+                        &self,
+                        options: *mut DESKTOP_SLIDESHOW_OPTIONS,
+                        slideshowtick: *mut u32,
+                    ) -> windows_core::Result<()> {
+                        unsafe {
+                            (windows_core::Interface::vtable(self).GetSlideshowOptions)(
+                                windows_core::Interface::as_raw(self),
+                                options as _,
+                                slideshowtick as _,
+                            )
+                            .ok()
+                        }
+                    }
+                    pub unsafe fn AdvanceSlideshow<P0>(
+                        &self,
+                        monitorid: P0,
+                        direction: DESKTOP_SLIDESHOW_DIRECTION,
+                    ) -> windows_core::Result<()>
+                    where
+                        P0: windows_core::Param<windows_core::PCWSTR>,
+                    {
+                        unsafe {
+                            (windows_core::Interface::vtable(self).AdvanceSlideshow)(
+                                windows_core::Interface::as_raw(self),
+                                monitorid.param().abi(),
+                                direction,
+                            )
+                            .ok()
+                        }
+                    }
+                    pub unsafe fn GetStatus(
+                        &self,
+                    ) -> windows_core::Result<DESKTOP_SLIDESHOW_STATE> {
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(self).GetStatus)(
+                                windows_core::Interface::as_raw(self),
+                                &mut result__,
+                            )
+                            .map(|| result__)
+                        }
+                    }
+                    pub unsafe fn Enable(&self, enable: bool) -> windows_core::Result<()> {
+                        unsafe {
+                            (windows_core::Interface::vtable(self).Enable)(
+                                windows_core::Interface::as_raw(self),
+                                enable.into(),
+                            )
+                            .ok()
+                        }
+                    }
+                }
+                #[repr(C)]
+                #[doc(hidden)]
+                pub struct IDesktopWallpaper_Vtbl {
+                    pub base__: windows_core::IUnknown_Vtbl,
+                    pub SetWallpaper: unsafe extern "system" fn(
+                        *mut core::ffi::c_void,
+                        windows_core::PCWSTR,
+                        windows_core::PCWSTR,
+                    )
+                        -> windows_core::HRESULT,
+                    pub GetWallpaper: unsafe extern "system" fn(
+                        *mut core::ffi::c_void,
+                        windows_core::PCWSTR,
+                        *mut windows_core::PWSTR,
+                    )
+                        -> windows_core::HRESULT,
+                    pub GetMonitorDevicePathAt: unsafe extern "system" fn(
+                        *mut core::ffi::c_void,
+                        u32,
+                        *mut windows_core::PWSTR,
+                    )
+                        -> windows_core::HRESULT,
+                    pub GetMonitorDevicePathCount:
+                        unsafe extern "system" fn(
+                            *mut core::ffi::c_void,
+                            *mut u32,
+                        ) -> windows_core::HRESULT,
+                    pub GetMonitorRECT: unsafe extern "system" fn(
+                        *mut core::ffi::c_void,
+                        windows_core::PCWSTR,
+                        *mut super::super::Foundation::RECT,
+                    )
+                        -> windows_core::HRESULT,
+                    #[cfg(any())]
+                    GetMonitorRECT: usize,
+                    pub SetBackgroundColor: unsafe extern "system" fn(
+                        *mut core::ffi::c_void,
+                        super::super::Foundation::COLORREF,
+                    )
+                        -> windows_core::HRESULT,
+                    #[cfg(any())]
+                    SetBackgroundColor: usize,
+                    pub GetBackgroundColor: unsafe extern "system" fn(
+                        *mut core::ffi::c_void,
+                        *mut super::super::Foundation::COLORREF,
+                    )
+                        -> windows_core::HRESULT,
+                    #[cfg(any())]
+                    GetBackgroundColor: usize,
+                    pub SetPosition: unsafe extern "system" fn(
+                        *mut core::ffi::c_void,
+                        DESKTOP_WALLPAPER_POSITION,
+                    )
+                        -> windows_core::HRESULT,
+                    pub GetPosition: unsafe extern "system" fn(
+                        *mut core::ffi::c_void,
+                        *mut DESKTOP_WALLPAPER_POSITION,
+                    )
+                        -> windows_core::HRESULT,
+                    pub SetSlideshow: unsafe extern "system" fn(
+                        *mut core::ffi::c_void,
+                        *mut core::ffi::c_void,
+                    )
+                        -> windows_core::HRESULT,
+                    pub GetSlideshow: unsafe extern "system" fn(
+                        *mut core::ffi::c_void,
+                        *mut *mut core::ffi::c_void,
+                    )
+                        -> windows_core::HRESULT,
+                    pub SetSlideshowOptions: unsafe extern "system" fn(
+                        *mut core::ffi::c_void,
+                        DESKTOP_SLIDESHOW_OPTIONS,
+                        u32,
+                    )
+                        -> windows_core::HRESULT,
+                    pub GetSlideshowOptions: unsafe extern "system" fn(
+                        *mut core::ffi::c_void,
+                        *mut DESKTOP_SLIDESHOW_OPTIONS,
+                        *mut u32,
+                    )
+                        -> windows_core::HRESULT,
+                    pub AdvanceSlideshow: unsafe extern "system" fn(
+                        *mut core::ffi::c_void,
+                        windows_core::PCWSTR,
+                        DESKTOP_SLIDESHOW_DIRECTION,
+                    )
+                        -> windows_core::HRESULT,
+                    pub GetStatus: unsafe extern "system" fn(
+                        *mut core::ffi::c_void,
+                        *mut DESKTOP_SLIDESHOW_STATE,
+                    )
+                        -> windows_core::HRESULT,
+                    pub Enable: unsafe extern "system" fn(
+                        *mut core::ffi::c_void,
+                        windows_core::BOOL,
+                    )
+                        -> windows_core::HRESULT,
                 }
                 windows_core::imp::define_interface!(
                     IDragSourceHelper,

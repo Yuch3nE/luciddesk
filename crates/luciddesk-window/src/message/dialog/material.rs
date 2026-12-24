@@ -214,18 +214,7 @@ pub(super) fn with_dib(
     height: i32,
     use_dib: impl FnOnce(&mut Dib) -> bool,
 ) -> bool {
-    let info = BITMAPINFO {
-        bmiHeader: BITMAPINFOHEADER {
-            biSize: size_of::<BITMAPINFOHEADER>() as u32,
-            biWidth: width,
-            biHeight: -height,
-            biPlanes: 1,
-            biBitCount: 32,
-            biCompression: BI_RGB,
-            ..Default::default()
-        },
-        ..Default::default()
-    };
+    let info = BITMAPINFO::top_down_rgb32(width, height);
     unsafe {
         let memory = CreateCompatibleDC(dc);
         if memory.is_null() {

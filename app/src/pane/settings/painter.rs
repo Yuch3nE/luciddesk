@@ -535,7 +535,7 @@ impl Painter {
                 let mut chrome = super::super::theme::material_chrome(s.material, dark);
                 if !matches!(
                     s.material.base(),
-                    Backdrop::Acrylic | Backdrop::Mica | Backdrop::MicaAlt
+                    Backdrop::Acrylic | Backdrop::LiquidGlass | Backdrop::Mica | Backdrop::MicaAlt
                 ) {
                     chrome.card = ColorF {
                         a: if native {
@@ -577,7 +577,7 @@ impl Painter {
                 let glass = native
                     && matches!(
                         s.material.base(),
-                        Backdrop::Acrylic | Backdrop::Mica | Backdrop::MicaAlt
+                        Backdrop::Acrylic | Backdrop::LiquidGlass | Backdrop::Mica | Backdrop::MicaAlt
                     );
                 let colors = std::array::from_fn(|index| {
                     if index < WINDOW_BRUSH_COUNT {
@@ -851,7 +851,7 @@ impl Painter {
                         ControlKind::FooterLink => {
                             let icon = match c.action {
                                 Action::SolidReset | Action::StrengthReset => widgets::LinkIcon::Reset,
-                                Action::BackupAdvanced => widgets::LinkIcon::Forward,
+                                Action::BackupAdvanced | Action::Page(_) => widgets::LinkIcon::Forward,
                                 _ => widgets::LinkIcon::External,
                             };
                             widgets::FooterLink::paint(
@@ -1136,6 +1136,7 @@ impl Painter {
                         );
                         let tint = match c.action {
                             Action::Change(Event::Material(Backdrop::Acrylic)) => 0x5e819d,
+                            Action::Change(Event::Material(Backdrop::LiquidGlass)) => 0x518f98,
                             Action::Change(Event::Material(Backdrop::Mica)) => 0x646b85,
                             Action::Change(Event::Material(Backdrop::Solid { color, .. })) => color,
                             _ => 0x7e718d,
@@ -1152,7 +1153,7 @@ impl Painter {
                         let glass = canvas_result(t.cached_solid_brush(ColorF {
                             a: if matches!(
                                 c.action,
-                                Action::Change(Event::Material(Backdrop::Acrylic))
+                                Action::Change(Event::Material(Backdrop::Acrylic | Backdrop::LiquidGlass))
                             ) {
                                 0.55
                             } else {

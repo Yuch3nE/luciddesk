@@ -14,6 +14,8 @@
 
 正式版保留 Presenter 状态与失败 HRESULT。诊断级别为 `warn` 或更详细时，`shell.menu` 记录回退原因及下一次调用重试策略。
 
+如果 `MENU_PREPARE`（`op=6`）在菜单线程超时，或客户端在 5 秒内没有收到确认，LucidDesk 会请求取消，并在本次运行中改用面板进程的完整菜单。Explorer 重连不会清除这一状态。只有取消得到确认、连接有效、面板及选中项未变且没有更新的右键请求时，当前点击才会打开完整菜单。用户可重新开关「使用 Windows 11 风格右键菜单」、重置面板选项或重启 LucidDesk 后重试。普通的目标解析失败、打开后超时和释放失败不会触发这一切换。
+
 回退的常规菜单在打开前暂时启用跟随系统的主题策略，再读取 Windows 应用深浅色偏好，避免进程已有的强制浅色／深色影响判断。高对比度仍交给系统绘制；菜单关闭后恢复原有进程策略。
 
 Windows 自行回退或处理「显示更多选项」时，也可能在菜单 STA 上直接创建经典弹窗。独立视图只在该线程创建经典弹窗时应用系统配色，弹窗销毁后立即恢复 Explorer 的主题偏好。
@@ -49,6 +51,7 @@ sequenceDiagram
 | `crates/luciddesk-shell/src/native_menu.rs` | 前台授权、菜单观察器、关闭后有条件返回 Pane 焦点 |
 | `crates/luciddesk-explorer/src/filter/engine.rs` | 验证 owner 所属进程，管理准备/结束协议，菜单错误不撤销桌面过滤 |
 | `crates/luciddesk-explorer/src/filter/menu/worker.rs` | 常驻独立 STA，序列化准备、结束与消息派发；超时取消过期准备请求 |
+| `crates/luciddesk-explorer/src/filter/engine/menu_session.rs` | 在桌面 STA 上接收异步准备结果，检查会话归属，发布菜单窗口 |
 | `crates/luciddesk-explorer/src/filter/menu.rs` | 原生结果视图、选中身份校验、视图命令消息转发及统一菜单请求 |
 | `crates/luciddesk-explorer/src/filter/menu/presenter.rs` | 封装私有 COM 接口，处理注册消息对应的 Invoke，保留回调生命周期 |
 | `crates/luciddesk-explorer/src/filter/menu/commands.rs` | 包装本次 IContextMenu，记录动态编号起点，查询标准动词并转发普通命令 |
@@ -108,6 +111,8 @@ Pane 将鼠标或键盘来源传给菜单。Presenter 适配层在 `DoContextMen
 `IContextMenu` 包装层同时转发 `IObjectWithSite::SetSite` 与 `GetSite`，保留 Shell 宿主上下文，包括空值清理和错误传播；打开方式等子命令依赖这一上下文。
 
 ## 光标与等待
+
+桌面线程将菜单准备交给菜单线程后立即返回消息循环。菜单线程通过通道提交结果并向桌面窗口发送唤醒消息。准备期间的 50 毫秒定时器负责补偿丢失的唤醒并检查 3 秒期限。超时、取消或断开时丢弃该次请求的接收端，迟到的唤醒不能写入旧的窗口或确认序号。准备超时会记录 `menu_error=0x800705b4`，客户端等待确认超时则另记序号和耗时。
 
 激活独立视图、获取选择菜单、转发 `QueryContextMenu` 及弹出调用返回时检查光标。只有当前菜单 STA 拥有前台 `LucidDesk.IsolatedShellHost.v1`，且光标为 `IDC_WAIT` 或 `IDC_APPSTARTING` 时，才恢复 `IDC_ARROW`。不修改其他前台窗口或全局系统光标。
 

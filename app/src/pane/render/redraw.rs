@@ -1,12 +1,14 @@
 use super::super::{GroupModel, layout::Grid};
 use windows_sys::Win32::Foundation::RECT;
 
-/// A single pixel-aligned bounding box includes both the entering and fading
-/// highlights. All other changes can still request a full frame.
-#[derive(Clone, Copy)]
+/// One pixel-aligned dirty rectangle shared by hover, wallpaper and animation updates.
+#[derive(Clone, Copy, Default)]
 pub(in crate::pane) enum Redraw {
+    #[default]
     Idle,
     Items(RECT),
+    // Only wallpaper-driven animation may use a slower timer.
+    Ink(RECT),
     Full,
 }
 
@@ -30,15 +32,28 @@ impl Redraw {
             right: ((x + grid.cell_width) * scale).ceil() as i32,
             bottom: ((y + grid.cell_height) * scale).ceil() as i32,
         };
+        self.include_rect(rect);
+    }
+
+    pub(super) fn include_rect(&mut self, rect: RECT) {
         match self {
             Self::Idle => *self = Self::Items(rect),
-            Self::Items(previous) => *previous = union(*previous, rect),
+            Self::Items(previous) | Self::Ink(previous) => *self = Self::Items(union(*previous, rect)),
             Self::Full => {}
         }
     }
 
+    pub(super) fn merge_ink(&mut self, other: Self) {
+        match other {
+            Self::Idle => {}
+            Self::Items(rect) if matches!(self, Self::Idle) => *self = Self::Ink(rect),
+            Self::Items(rect) | Self::Ink(rect) => self.include_rect(rect),
+            Self::Full => *self = Self::Full,
+        }
+    }
+
     pub(in crate::pane) fn region(&self) -> Option<&RECT> {
-        if let Self::Items(rect) = self { Some(rect) } else { None }
+        if let Self::Items(rect) | Self::Ink(rect) = self { Some(rect) } else { None }
     }
 
     // Pointer input may arrive before the next animation tick. Include every
@@ -49,7 +64,7 @@ impl Redraw {
         }
         let mut r = match self {
             Self::Idle => paint,
-            Self::Items(previous) => union(paint, previous),
+            Self::Items(previous) | Self::Ink(previous) => union(paint, previous),
             Self::Full => return None,
         };
         r.left = r.left.max(0);

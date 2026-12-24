@@ -44,7 +44,7 @@ thread_local! {
     static COMPOSITOR: RefCell<Option<Rc<CompositorRuntime>>> = const { RefCell::new(None) };
     static GPU_DEVICE: RefCell<Option<windows_canvas::GpuDevice>> = const { RefCell::new(None) };
     static PREFER_WARP: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
-    static MASK_CACHE: RefCell<HashMap<(u32, u32), Weak<MaskTexture>>> = RefCell::new(HashMap::new());
+    static MASK_CACHE: RefCell<HashMap<(u32, u32), Weak<NineGridTexture>>> = RefCell::new(HashMap::new());
 }
 
 /// Ensures STA COM is initialized on the calling thread. If this guard initialized COM
@@ -272,13 +272,13 @@ pub(crate) fn supersampled_corner_mask(cap: u32, radius: f32) -> Vec<u32> {
     pixels
 }
 
-struct MaskTexture {
+pub struct NineGridTexture {
     _swap: windows_canvas::SwapChain,
     context: ID3D11DeviceContext,
     nine_grid: CompositionNineGridBrush,
 }
 
-impl MaskTexture {
+impl NineGridTexture {
     fn shared(compositor: &Compositor, cap: u32, radius: f32) -> Result<Rc<Self>> {
         let key = (cap, radius.to_bits());
         MASK_CACHE.with(|cache| {
@@ -286,21 +286,27 @@ impl MaskTexture {
             if let Some(existing) = cache.get(&key).and_then(Weak::upgrade) {
                 return Ok(existing);
             }
-            let texture = Rc::new(Self::create(compositor, cap, radius)?);
+            let texture = Rc::new(Self::upload(compositor, cap, &supersampled_corner_mask(cap, radius))?);
             cache.retain(|_, weak| weak.strong_count() > 0);
             cache.insert(key, Rc::downgrade(&texture));
             Ok(texture)
         })
     }
 
-    fn create(compositor: &Compositor, cap: u32, radius: f32) -> Result<Self> {
+    pub fn brush(&self) -> &CompositionNineGridBrush {
+        &self.nine_grid
+    }
+
+    /// Upload a square of premultiplied BGRA with a stretchable 2x2 center.
+    pub fn upload(compositor: &Compositor, cap: u32, pixels: &[u32]) -> Result<Self> {
+        let side = cap.checked_mul(2).and_then(|v| v.checked_add(2))
+            .filter(|&v| v <= 16384 && (v * v) as usize == pixels.len())
+            .ok_or(windows::Win32::Foundation::E_INVALIDARG)?;
         let device = gpu_device()?;
         let d3d: ID3D11Device = device.d3d_device().cast()?;
         let context = unsafe { d3d.GetImmediateContext()? };
-        let side = cap * 2 + 2;
         let swap = canvas_result(device.create_swap_chain(side, side))?;
         let present: IDXGISwapChain1 = swap.to_interface()?;
-        let pixels = supersampled_corner_mask(cap, radius);
         unsafe {
             let buffer: ID3D11Texture2D = present.GetBuffer(0)?;
             context.UpdateSubresource(&buffer, 0, None, pixels.as_ptr().cast(), side * 4, 0);
@@ -322,7 +328,7 @@ impl MaskTexture {
     }
 }
 
-impl Drop for MaskTexture {
+impl Drop for NineGridTexture {
     fn drop(&mut self) {
         let _ = self.nine_grid.SetSource(None::<&CompositionBrush>);
         unsafe {
@@ -338,7 +344,7 @@ impl Drop for MaskTexture {
 /// overhead constant regardless of how many panes share the same corner radius.
 #[derive(Default)]
 pub struct RoundedMask {
-    texture: Option<Rc<MaskTexture>>,
+    texture: Option<Rc<NineGridTexture>>,
     bounds: Option<(u32, u32, f32)>,
 }
 
@@ -362,7 +368,7 @@ impl RoundedMask {
         let previous = self.texture.as_ref().map(Rc::as_ptr);
         let cap = (radius.ceil() as u32).min(width / 2).min(height / 2);
         if radius > 0.0 && cap > 0 {
-            self.texture = Some(MaskTexture::shared(compositor, cap, radius)?);
+            self.texture = Some(NineGridTexture::shared(compositor, cap, radius)?);
         } else {
             self.texture = None;
         }

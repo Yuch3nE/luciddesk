@@ -19,6 +19,9 @@ use windows::core::Result;
 use windows_sys::Win32::Foundation::RECT;
 mod flyout_shadow;
 pub(super) use flyout_shadow::FlyoutShadow;
+mod ink;
+mod text_layer;
+use text_layer::{Glyphs, Run};
 mod redraw;
 mod tabview;
 pub(super) use redraw::Redraw;
@@ -110,7 +113,7 @@ struct TitleLayout {
     width_pixels: f32,
     scale: f32,
     layout: windows::canvas::TextLayout,
-    prepared: Option<(canvas::ColorLayout, f32)>,
+    prepared: Option<(std::rc::Rc<canvas::ColorLayout>, f32)>,
 }
 
 fn scroll_context(model: &GroupModel, width: u32, height: u32, scale: f32) -> u64 {
@@ -147,6 +150,10 @@ pub struct Renderer {
     title: windows::canvas::TextFormat,
     regular_label: windows::canvas::TextFormat,
     title_layout: Option<TitleLayout>,
+    ink: ink::Ink,
+    text_scene: Option<text_layer::Scene>,
+    #[cfg(test)]
+    layer_only_frames: usize,
     pub(super) marquee: Option<luciddesk_core::RectDip>,
     details: windows::canvas::TextFormat,
     tab_title: windows::canvas::TextFormat,
@@ -178,7 +185,25 @@ pub struct Renderer {
 }
 
 impl Renderer {
+    pub(super) fn sync_ink(&mut self, surface: &super::composition::Surface) -> bool {
+        self.ink.sync(surface.ink_sample())
+    }
+
+    pub(super) fn ink_redraw(&self) -> Redraw {
+        self.ink.pending
+    }
+
+    pub(super) fn ink_delay(&self, now: std::time::Instant) -> std::time::Duration {
+        self.ink.delay(now)
+    }
+
+    pub(super) fn ink_queue_busy(&mut self) {
+        self.ink.queue_busy(std::time::Instant::now());
+    }
+
     pub(super) fn release_device_resources(&mut self) {
+        self.ink = ink::Ink::default();
+        self.text_scene = None;
         self.images.clear();
         self.viewport = None;
         self.target = None;
@@ -468,6 +493,10 @@ impl Renderer {
             title,
             regular_label,
             title_layout: None,
+            ink: ink::Ink::default(),
+            text_scene: None,
+            #[cfg(test)]
+            layer_only_frames: 0,
             marquee: None,
             details,
             tab_title,
@@ -589,10 +618,12 @@ impl Renderer {
         );
         let (grid, unchanged, content_dy) =
             self.sync_viewport(width, height, scale, model, scroll_visual);
-        let dirty = dirty.filter(|r| unchanged && !scroll_playing && content_dy.abs() < 0.01
+        // A newer wallpaper sample may have arrived between invalidation and
+        // BeginPaint. Expand a partial update, but never narrow a full repaint.
+        let dirty = dirty.filter(|_| unchanged && !scroll_playing && content_dy.abs() < 0.01
             && model.monitor.is_none() && !model.collapsed
-            && self.marquee.is_none() && model.merge_preview.is_empty()
-            && r.top >= (model.content_header() * scale).ceil() as i32);
+            && self.marquee.is_none() && model.merge_preview.is_empty())
+            .and_then(|r| self.ink.pending.update(r, width as i32, height as i32));
         let next = self.draw(
             width, height, scale, model, grid, animate, composition_clip,
             upload_budget, dirty, content_dy, scroll_visual, scroll_playing,
@@ -794,7 +825,11 @@ impl Renderer {
             right: r.right as f32 / scale, bottom: r.bottom as f32 / scale,
         });
         let w = width as f32 / scale;
-        let single_title = clip.is_none() && model.tabs.len() < 2 && model.merge_preview.is_empty();
+        let draw_header = clip.is_none_or(|r| r.top < model.content_header());
+        let intersects = |rect: Rect| clip.is_none_or(|r| {
+            rect.left < r.right && rect.right > r.left && rect.top < r.bottom && rect.bottom > r.top
+        });
+        let single_title = draw_header && model.tabs.len() < 2 && model.merge_preview.is_empty();
         let prepared_title = if single_title && model.title_editing.is_none() {
             let (mut left, mut space) = super::layout::title_area(w);
             if model.folder.is_some() {
@@ -809,11 +844,11 @@ impl Renderer {
             let cached = self.title_layout.as_mut().unwrap();
             if cached.prepared.is_none() {
                 cached.prepared = Some((
-                    canvas::ColorLayout::new(&cached.text, &cached.layout, scale)?,
+                    std::rc::Rc::new(canvas::ColorLayout::new(&cached.text, &cached.layout, scale)?),
                     canvas::text_ink_center_offset(&cached.layout)?,
                 ));
             }
-            cached.prepared.as_ref().map(|(layout, offset)| (layout, *offset, group_left, icon_width))
+            cached.prepared.as_ref().map(|(layout, offset)| (layout, *offset, group_left, icon_width, title.max_size().0))
         } else {
             None
         };
@@ -830,7 +865,14 @@ impl Renderer {
                     model.options.text,
                     model.native_material && !transparent,
                 );
-                target.set_text_shadow(contrast.light_text, model.options.text_shadow.opacity(model.backdrop));
+                let shadow = model.options.text_shadow.opacity(model.backdrop);
+                if let Some(scene) = &mut self.text_scene {
+                    scene.begin(clip.is_none(), model.hovered_item);
+                } else {
+                    self.ink.begin(clip.is_none(), scale, contrast.ink(),
+                        model.options.text_shadow == luciddesk_core::TextShadow::Auto, animate.then_some(now));
+                }
+                target.set_text_shadow(contrast.light_text, shadow);
                 let opacity = if transparent {
                     0.0
                 } else if model.native_material {
@@ -975,7 +1017,7 @@ impl Renderer {
                             contrast.light_text,
                             editing.invalid,
                         )?;
-                    } else if let Some((layout, offset, group_left, icon_width)) = prepared_title {
+                    } else if let Some((layout, offset, group_left, icon_width, title_width)) = prepared_title {
                         if icon_width > 0.0 {
                             let bounds = Rect::from_xywh(group_left, 0.0, 16.0, HEADER);
                             let colored = super::interface_flags::FOLDER_TITLE_ICON_COLOR.get()
@@ -996,9 +1038,23 @@ impl Renderer {
                                 target.clipped_icon(super::control_style::FOLDER, &self.icons, &bounds, dim);
                             }
                         }
-                        target.draw_color_layout(layout, group_left + icon_width, offset, white)?;
+                        let x = group_left + icon_width;
+                        if intersects(Rect::from_xywh(x, 0.0, title_width, HEADER)) {
+                            if let Some(scene) = &mut self.text_scene {
+                                scene.add(Run {
+                                    probe: [x, 0.0, title_width, HEADER],
+                                    rect: Rect::from_xywh(x, offset, title_width, HEADER),
+                                    alpha: 1.0,
+                                    glyphs: Glyphs::Color(layout.clone()),
+                                });
+                            } else {
+                                self.ink.draw(&target, [x, 0.0, title_width, HEADER], 1.0, white,
+                                    |brush| target.draw_color_layout(layout, x, offset, brush))?;
+                            }
+                        }
+                        self.ink.restore(&target);
                     }
-                    for button in 0..if clip.is_some() || !model.merge_preview.is_empty() {
+                    for button in 0..if !draw_header || !model.merge_preview.is_empty() {
                         0
                     } else if model.folder.is_some() {
                         4
@@ -1015,42 +1071,10 @@ impl Renderer {
                         let feedback = self.buttons.sample(&button, enabled && model.hovered_button == Some(button),
                             false, enabled && model.pressed_button == Some(button), now, animate && enabled);
                         playing |= feedback.playing;
-                        let glyph = canvas_result(target.cached_solid_brush(ColorF::new(
-                            ink,
-                            ink,
-                            ink,
-                            if !enabled {
-                                0.36
-                            } else {
-                                1.0 - 0.18 * feedback.selected
-                            },
-                        )))?;
-                        let (hover_fill, pressed_fill) = if contrast.light_text {
-                            (0.059, 0.039)
-                        } else {
-                            (0.035, 0.024)
-                        };
-                        let pill_alpha = hover_fill * feedback.hover * (1.0 - feedback.selected)
-                            + pressed_fill * feedback.selected;
-                        if pill_alpha > 0.0 {
-                            let fill = canvas_result(
-                                target.cached_solid_brush(ColorF::new(ink, ink, ink, pill_alpha)),
-                            )?;
-                            target.fill_rounded_rect(
-                                &RoundedRect {
-                                    rect: Rect::from_xywh(
-                                        x,
-                                        top,
-                                        super::layout::HEADER_BUTTON_SIZE,
-                                        button_height,
-                                    ),
-                                    radius_x: 4.0,
-                                    radius_y: 4.0,
-                                },
-                                &*fill,
-                            );
+                        if !intersects(Rect::from_xywh(x, top, super::layout::HEADER_BUTTON_SIZE, button_height + 1.0)) {
+                            continue;
                         }
-                        let press_y = 0.5 * feedback.selected;
+                        // Keep the probe fixed while the pressed glyph moves.
                         let glyph_char = match button {
                             0 if model.reveal < 0.5 => "\u{e76c}",
                             0 => "\u{e70d}",
@@ -1058,22 +1082,29 @@ impl Renderer {
                             2 => "\u{e72b}",
                             _ => "\u{e80f}",
                         };
-                        target.clipped_icon(
-                            glyph_char,
-                            &self.icons,
-                            &Rect::from_xywh(
-                                x,
-                                top + press_y,
-                                super::layout::HEADER_BUTTON_SIZE,
-                                button_height,
-                            ),
-                            &*glyph,
-                        );
+                        let rect = Rect::from_xywh(x, top, super::layout::HEADER_BUTTON_SIZE, button_height);
+                        let run = Run {
+                            probe: [x, top, rect.width(), rect.height()],
+                            rect,
+                            alpha: if !enabled { 0.36 } else { 1.0 - 0.18 * feedback.selected },
+                            glyphs: Glyphs::Button {
+                                glyph: glyph_char,
+                                format: self.icons.clone(),
+                                hover: feedback.hover,
+                                pressed: feedback.selected,
+                            },
+                        };
+                        if let Some(scene) = &mut self.text_scene {
+                            scene.add(run);
+                        } else {
+                            run.paint(&mut self.ink, &target, ink)?;
+                        }
                     }
+                    self.ink.restore(&target);
                 }
-let tab_style = model.tab_style;
+                let tab_style = model.tab_style;
                 let palette = tabview::TabListChrome::new(&contrast);
-                let visible_tabs = if clip.is_none() && model.merge_preview.is_empty() {
+                let visible_tabs = if draw_header && model.merge_preview.is_empty() {
                     super::tabs::strip(model, w)
                 } else {
                     Vec::new()
@@ -1128,28 +1159,20 @@ let tab_style = model.tab_style;
                             .find(|(tab, _)| *tab == id)
                             .map_or("", |(_, title)| title.as_str());
                         let padding = 8.0_f32.min(bounds.width * 0.15);
-                        let tab_brush = if active {
-                            None
+                        let alpha = if active { 1.0 } else { 0.62 + 0.23 * feedback.hover };
+                        let color = ColorF::new(ink, ink, ink, alpha);
+                        let caption = canvas_result(target.cached_solid_brush(color))?;
+                        let probe = [bounds.x, bounds.y, bounds.width, bounds.height];
+                        let bounds = Rect::from_xywh(rect.left + padding, rect.top, bounds.width - padding * 2.0, bounds.height);
+                        let format = if active { &self.tab_title_active } else { &self.tab_title };
+                        if let Some(scene) = &mut self.text_scene {
+                            scene.tab(&self.frame_cache, probe, bounds, color.a, text, format)?;
                         } else {
-                            Some(canvas_result(target.cached_solid_brush(ColorF::new(
-                                ink,
-                                ink,
-                                ink,
-                                0.62 + 0.23 * feedback.hover,
-                            )))?)
-                        };
-                        target.clipped_color_text(
-                            text,
-                            if active { &self.tab_title_active } else { &self.tab_title },
-                            &Rect::from_xywh(
-                                rect.left + padding,
-                                rect.top,
-                                bounds.width - padding * 2.0,
-                                bounds.height,
-                            ),
-                            tab_brush.as_deref().unwrap_or(white),
-                        )?;
+                            self.ink.draw(&target, probe, color.a, &caption,
+                                |brush| target.clipped_color_text(text, format, &bounds, brush))?;
+                        }
                     }
+                    self.ink.restore(&target);
                     for &(id, bounds) in &visible_tabs {
                         if let Some((target_id, invalid)) = editing_tab
                             && id == target_id
@@ -1186,17 +1209,19 @@ let tab_style = model.tab_style;
                                 ColorF::new(ink, ink, ink, 0.22)))?;
                             target.draw_rounded_rect(&shape, &*edge, stroke);
                         }
-                        target.clipped_color_text(
-                            text,
-                            &self.tab_title,
-                            &Rect::from_xywh(
-                                bounds.x + 12.0,
-                                bounds.y,
-                                (bounds.width - 24.0).max(1.0),
-                                bounds.height,
-                            ),
-                            if *active || *incoming { white } else { dim },
-                        )?;
+                        self.ink.draw(&target, [bounds.x, bounds.y, bounds.width, bounds.height],
+                            if *active || *incoming { 1.0 } else { 0.85 }, if *active || *incoming { white } else { dim },
+                            |brush| target.clipped_color_text(
+                                text,
+                                &self.tab_title,
+                                &Rect::from_xywh(
+                                    bounds.x + 12.0,
+                                    bounds.y,
+                                    (bounds.width - 24.0).max(1.0),
+                                    bounds.height,
+                                ),
+                                brush,
+                            ))?;
                     }
                 } else if !visible_tabs.is_empty() {
                     let mut active_hover = 0.0_f32;
@@ -1212,20 +1237,17 @@ let tab_style = model.tab_style;
                             .find(|(tab, _)| *tab == id)
                             .map_or("", |(_, title)| title.as_str());
                         let padding = 6.0_f32.min(bounds.width * 0.2);
-                        let caption = canvas_result(
-                            target.cached_solid_brush(palette.text(feedback.selected.max(feedback.hover))),
-                        )?;
-                        target.clipped_color_text(
-                            text,
-                            if active { &self.tab_title_active } else { &self.tab_title },
-                            &Rect::from_xywh(
-                                bounds.x + padding,
-                                bounds.y,
-                                (bounds.width - padding * 2.0).max(1.0),
-                                bounds.height,
-                            ),
-                            &*caption,
-                        )?;
+                        let color = palette.text(feedback.selected.max(feedback.hover));
+                        let caption = canvas_result(target.cached_solid_brush(color))?;
+                        let probe = [bounds.x, bounds.y, bounds.width, bounds.height];
+                        let bounds = Rect::from_xywh(bounds.x + padding, bounds.y, (bounds.width - padding * 2.0).max(1.0), bounds.height);
+                        let format = if active { &self.tab_title_active } else { &self.tab_title };
+                        if let Some(scene) = &mut self.text_scene {
+                            scene.tab(&self.frame_cache, probe, bounds, color.a, text, format)?;
+                        } else {
+                            self.ink.draw(&target, probe, color.a, &caption,
+                                |brush| target.clipped_color_text(text, format, &bounds, brush))?;
+                        }
                     }
                     if let Some((left, right)) = indicator {
                         let row = visible_tabs
@@ -1235,6 +1257,7 @@ let tab_style = model.tab_style;
                             .unwrap_or_default();
                         tabview::paint_indicator(&target, left, row, right, 1.0, palette.indicator(active_hover))?;
                     }
+                    self.ink.restore(&target);
                     for &(id, bounds) in &visible_tabs {
                         if let Some((target_id, invalid)) = editing_tab
                             && id == target_id
@@ -1245,21 +1268,22 @@ let tab_style = model.tab_style;
                 }
                 if tab_style == super::interface_flags::TabStyle::Tab && !preview.is_empty() {
                     for (text, incoming, active, bounds) in &preview {
-                        let caption = canvas_result(
-                            target.cached_solid_brush(palette.text(if *active || *incoming { 1.0 } else { 0.0 })),
-                        )?;
+                        let color = palette.text(if *active || *incoming { 1.0 } else { 0.0 });
+                        let caption = canvas_result(target.cached_solid_brush(color))?;
                         let padding = 6.0_f32.min(bounds.width * 0.2);
-                        target.clipped_color_text(
-                            text,
-                            if *active { &self.tab_title_active } else { &self.tab_title },
-                            &Rect::from_xywh(
-                                bounds.x + padding,
-                                bounds.y,
-                                (bounds.width - padding * 2.0).max(1.0),
-                                bounds.height,
-                            ),
-                            &*caption,
-                        )?;
+                        self.ink.draw(&target, [bounds.x, bounds.y, bounds.width, bounds.height],
+                            color.a, &caption,
+                            |brush| target.clipped_color_text(
+                                text,
+                                if *active { &self.tab_title_active } else { &self.tab_title },
+                                &Rect::from_xywh(
+                                    bounds.x + padding,
+                                    bounds.y,
+                                    (bounds.width - padding * 2.0).max(1.0),
+                                    bounds.height,
+                                ),
+                                brush,
+                            ))?;
                         if *incoming {
                             let (left, right) = tabview::indicator_span(*bounds);
                             tabview::paint_indicator(
@@ -1276,6 +1300,7 @@ let tab_style = model.tab_style;
                         tabview::paint_indicator(&target, left, row, right, 1.0, palette.indicator(0.0))?;
                     }
                 }
+                self.ink.restore(&target);
                 if !visible_tabs.is_empty() {
                     let (overflow_left, overflow_right) = super::tabs::overflow(model, w);
                     if overflow_left || overflow_right {
@@ -1343,14 +1368,16 @@ let tab_style = model.tab_style;
                         ink,
                     )?;
                 } else if h > model.content_header() + 1.0 {
-                    target.push_clip(&{
-                        Rect::from_xywh(
-                            6.0,
-                            model.content_header(),
-                            w - 12.0,
-                            (h - model.horizontal_inset(w) - model.content_header() - 6.0).max(0.0),
-                        )
-                    });
+                    let body_clip = Rect::from_xywh(
+                        6.0,
+                        model.content_header(),
+                        w - 12.0,
+                        (h - model.horizontal_inset(w) - model.content_header() - 6.0).max(0.0),
+                    );
+                    target.push_clip(&body_clip);
+                    if let Some(scene) = &mut self.text_scene {
+                        scene.clip = Some(body_clip);
+                    }
                     let list = model.is_list();
                     let list_icon_inset = if model.folder.is_some() {
                         super::layout::FOLDER_LIST_ICON_INSET
@@ -1453,73 +1480,47 @@ let tab_style = model.tab_style;
                             } else {
                                 0.60 + 0.26 * col_hover
                             };
-                            let header_brush = canvas_result(target.cached_solid_brush(
-                                ColorF::new(ink, ink, ink, header_alpha),
-                            ))?;
+                            let probe_width = self.column_label_widths[column].min(available);
+                            let probe_left = if field == FolderColumn::Size { left + available - probe_width } else { left };
+                            let size_column = field == FolderColumn::Size;
                             let text_width = if sorted { available - 18.0 } else { available };
-                            if field == FolderColumn::Size {
-                                let text_left = if sorted { left + 18.0 } else { left };
-                                target.clipped_cached_text(
-                                    name,
-                                    &self.menu_shortcut,
-                                    &Rect::from_xywh(
-                                        text_left,
-                                        top,
-                                        text_width,
-                                        super::layout::LIST_HEADER,
-                                    ),
-                                    &*header_brush,
-                                );
-                                if sorted {
-                                    let icon_left = (text_left + text_width
-                                        - self.column_label_widths[column].min(text_width)
-                                        - 18.0)
-                                        .max(left);
-                                    target.clipped_icon(
-                                        if model.folder_sort.1 {
-                                            "\u{e70d}"
-                                        } else {
-                                            "\u{e70e}"
-                                        },
-                                        &self.sort_icons,
-                                        &Rect::from_xywh(
-                                            icon_left,
-                                            top,
-                                            14.0,
-                                            super::layout::LIST_HEADER,
-                                        ),
-                                        &*header_brush,
-                                    );
-                                }
+                            let text_left = if sorted && size_column { left + 18.0 } else { left };
+                            let format = if size_column { &self.menu_shortcut } else { &self.details };
+                            let header_brush = canvas_result(target.cached_solid_brush(
+                                ColorF::new(ink, ink, ink, header_alpha)))?;
+                            let bounds = Rect::from_xywh(text_left, top, text_width, super::layout::LIST_HEADER);
+                            if let Some(scene) = &mut self.text_scene {
+                                let probe = [probe_left, top, probe_width, super::layout::LIST_HEADER];
+                                scene.caption(&self.frame_cache, probe, bounds, header_alpha, name, format, false)?;
                             } else {
-                                target.clipped_cached_text(
-                                    name,
-                                    &self.details,
-                                    &Rect::from_xywh(
-                                        left,
-                                        top,
-                                        text_width,
-                                        super::layout::LIST_HEADER,
-                                    ),
-                                    &*header_brush,
-                                );
-                                if sorted {
-                                    target.clipped_icon(
-                                        if model.folder_sort.1 {
-                                            "\u{e70d}"
-                                        } else {
-                                            "\u{e70e}"
-                                        },
-                                        &self.sort_icons,
-                                        &Rect::from_xywh(
-                                            left + self.column_label_widths[column].min(text_width)
-                                                + 4.0,
-                                            top,
-                                            14.0,
-                                            super::layout::LIST_HEADER,
-                                        ),
-                                        &*header_brush,
-                                    );
+                                self.ink.draw_clipped(&target, [probe_left, top, probe_width, super::layout::LIST_HEADER], bounds,
+                                    header_alpha, &header_brush, |brush| {
+                                        target.clipped_cached_text(name, format, &bounds, brush);
+                                        Ok(())
+                                    })?;
+                            }
+                            if sorted {
+                                let label_width = self.column_label_widths[column].min(text_width);
+                                let icon_left = if size_column {
+                                    (text_left + text_width - label_width - 18.0).max(left)
+                                } else {
+                                    left + label_width + 4.0
+                                };
+                                let run = Run {
+                                    probe: [icon_left, top, 14.0, super::layout::LIST_HEADER],
+                                    rect: Rect::from_xywh(icon_left, top, 14.0, super::layout::LIST_HEADER),
+                                    alpha: header_alpha,
+                                    glyphs: Glyphs::Button {
+                                        glyph: if model.folder_sort.1 { "\u{e70d}" } else { "\u{e70e}" },
+                                        format: self.sort_icons.clone(),
+                                        hover: 0.0,
+                                        pressed: 0.0,
+                                    },
+                                };
+                                if let Some(scene) = &mut self.text_scene {
+                                    scene.add(run);
+                                } else {
+                                    run.paint(&mut self.ink, &target, ink)?;
                                 }
                             }
                         }
@@ -1537,6 +1538,9 @@ let tab_style = model.tab_style;
                         );
                     }
                     if list {
+                        if let Some(scene) = &mut self.text_scene {
+                            scene.clip = Some(Rect { top: grid.content_top, ..body_clip });
+                        }
                         target.push_clip(&Rect::from_xywh(
                             0.0, grid.content_top, w, (h - grid.content_top - 6.0).max(0.0),
                         ));
@@ -1561,7 +1565,12 @@ let tab_style = model.tab_style;
                                 continue;
                             }
                         }
-                        let bitmap = if let Some(image) = &item.image {
+                        // A label-only update needs neither image lookup nor an icon draw.
+                        let icon_x = if list { x + list_icon_inset } else { x + (grid.cell_width - grid.icon_size) * 0.5 };
+                        let icon_y = if list { y + (grid.cell_height - grid.icon_size) * 0.5 } else { y + grid.icon_top() };
+                        let draw_icon = intersects(Rect::from_xywh(icon_x - 1.0, icon_y - 1.0,
+                            grid.icon_size + 2.0, grid.icon_size + 2.0));
+                        let bitmap = if let Some(image) = item.image.as_ref().filter(|_| draw_icon) {
                             let key = Arc::as_ptr(image) as usize;
                             let ratio =
                                 grid.icon_size * scale / image.width.max(image.height) as f32;
@@ -1675,7 +1684,7 @@ let tab_style = model.tab_style;
                                 &Rect::from_xywh(left, top, iw, ih),
                                 if hidden { 0.5 } else { 1.0 },
                             );
-                        } else if !item.details.defer_placeholder {
+                        } else if draw_icon && !item.details.defer_placeholder {
                             let left = if list {
                                 x + list_icon_inset
                             } else {
@@ -1755,6 +1764,9 @@ let tab_style = model.tab_style;
                                         .max(1.0),
                                     grid.cell_height,
                                 );
+                                if !intersects(cell_rect) {
+                                    continue;
+                                }
                                 let cell_format = if field == FolderColumn::Size {
                                     &self.menu_shortcut
                                 } else {
@@ -1765,10 +1777,22 @@ let tab_style = model.tab_style;
                                 } else {
                                     list_meta.as_deref().unwrap_or(dim)
                                 };
-                                if matches!(field, FolderColumn::Modified | FolderColumn::Size) {
-                                    target.clipped_tabular_text(text, cell_format, &cell_rect, cell_brush);
+                                let width = cell_rect.width().min(160.0);
+                                let left = if field == FolderColumn::Size { cell_rect.right - width } else { cell_rect.left };
+                                let alpha = if hidden { 0.68 } else if field == FolderColumn::Name { 1.0 } else { 0.64 };
+                                if let Some(scene) = &mut self.text_scene {
+                                    scene.caption(&self.frame_cache, [left, y, width, grid.cell_height],
+                                        cell_rect, alpha, text, cell_format,
+                                        matches!(field, FolderColumn::Modified | FolderColumn::Size))?;
                                 } else {
-                                    target.clipped_cached_text(text, cell_format, &cell_rect, cell_brush);
+                                    self.ink.draw_clipped(&target, [left, y, width, grid.cell_height], cell_rect, alpha, cell_brush, |brush| {
+                                        if matches!(field, FolderColumn::Modified | FolderColumn::Size) {
+                                            target.clipped_tabular_text(text, cell_format, &cell_rect, brush);
+                                        } else {
+                                            target.clipped_cached_text(text, cell_format, &cell_rect, brush);
+                                        }
+                                        Ok(())
+                                    })?;
                                 }
                             }
                             continue;
@@ -1787,10 +1811,31 @@ let tab_style = model.tab_style;
                         let label_y = ((y + grid.icon_size + crate::pane::layout::LABEL_OFFSET) * scale)
                             .round()
                             / scale;
-                        target.clipped_layout_with_size(&label.layout, label_x, label_y, label.clip_size, item_text);
+                        let [left, top, text_w, text_h] = label.text_bounds;
+                        let label_rect = Rect::from_xywh(label_x, label_y, label.clip_size.0, label.clip_size.1);
+                        if !intersects(label_rect) {
+                            continue;
+                        }
+                        if let Some(scene) = &mut self.text_scene {
+                            scene.add(Run {
+                                probe: [label_x + left, label_y + top, text_w, text_h],
+                                rect: label_rect,
+                                alpha: if hidden { 0.68 } else { 1.0 },
+                                glyphs: Glyphs::Label(label.layout.clone()),
+                            });
+                        } else {
+                            self.ink.draw_clipped(&target, [label_x + left, label_y + top, text_w, text_h], label_rect,
+                                if hidden { 0.68 } else { 1.0 }, item_text, |brush| {
+                                    target.clipped_layout_with_size(&label.layout, label_x, label_y, label.clip_size, brush);
+                                    Ok(())
+                                })?;
+                        }
                         continue;
                     }
                     if list {
+                        if let Some(scene) = &mut self.text_scene {
+                            scene.clip = Some(body_clip);
+                        }
                         target.pop_clip();
                     }
                     if model.items.is_empty() {
@@ -1813,10 +1858,11 @@ let tab_style = model.tab_style;
                             model.content_header()
                         };
                         let empty_height = (h - empty_top - 6.0).max(1.0);
-                        let muted = canvas_result(target.cached_solid_brush(ColorF::new(
-                            ink, ink, ink, 0.58,
-                        )))?;
-                        if empty_height >= 88.0 {
+                        let probe_width = (w - 40.0).clamp(1.0, 180.0);
+                        let center_y = empty_top + empty_height * 0.5;
+                        let probe_y = center_y + if empty_height >= 88.0 { 12.0 } else { -14.0 };
+                        let muted = canvas_result(target.cached_solid_brush(ColorF::new(ink, ink, ink, 0.58)))?;
+                        let bounds = if empty_height >= 88.0 {
                             let badge_fill = canvas_result(target.cached_solid_brush(ColorF::new(
                                 ink,
                                 ink,
@@ -1826,7 +1872,6 @@ let tab_style = model.tab_style;
                             let glyph = canvas_result(target.cached_solid_brush(ColorF::new(
                                 ink, ink, ink, 0.50,
                             )))?;
-                            let center_y = empty_top + empty_height * 0.5;
                             let badge = Rect::from_xywh(
                                 ((w - 40.0) * 0.5).max(8.0),
                                 center_y - 34.0,
@@ -1847,21 +1892,22 @@ let tab_style = model.tab_style;
                                 &badge,
                                 &*glyph,
                             );
-                            target.clipped_text(
-                                text,
-                                &self.labels,
-                                &Rect::from_xywh(20.0, center_y + 12.0, (w - 40.0).max(1.0), 28.0),
-                                &*muted,
-                            );
+                            Rect::from_xywh(20.0, center_y + 12.0, (w - 40.0).max(1.0), 28.0)
                         } else {
-                            target.clipped_text(
-                                text,
-                                &self.labels,
-                                &Rect::from_xywh(20.0, empty_top, (w - 40.0).max(1.0), empty_height),
-                                &*muted,
-                            );
+                            Rect::from_xywh(20.0, empty_top, (w - 40.0).max(1.0), empty_height)
+                        };
+                        if let Some(scene) = &mut self.text_scene {
+                            let probe = [(w - probe_width) * 0.5, probe_y, probe_width, 28.0];
+                            scene.caption(&self.frame_cache, probe, bounds, 0.58, text, &self.labels, false)?;
+                        } else {
+                            self.ink.draw_clipped(&target, [(w - probe_width) * 0.5, probe_y, probe_width, 28.0], bounds,
+                                0.58, &muted, |brush| {
+                                    target.clipped_text(text, &self.labels, &bounds, brush);
+                                    Ok(())
+                                })?;
                         }
                     }
+                    self.ink.restore(&target);
                     target.pop_clip();
                     for bar in [
                         super::scrollbar::Bar::for_grid_at(model, grid, w, h, scroll_visual),
@@ -1983,7 +2029,7 @@ let tab_style = model.tab_style;
                 target.finish()
             })?;
         }
-        if clip.is_none() {
+        if draw_header {
             self.buttons.finish_frame();
             self.tabs.finish_frame();
         }
@@ -1991,6 +2037,9 @@ let tab_style = model.tab_style;
             self.columns.finish_frame();
         }
         self.items.finish_frame();
+        if self.text_scene.is_none() && self.ink.finish() {
+            next.merge_ink(self.ink.pending);
+        }
         Ok(if playing { Redraw::Full } else { next })
     }
 }

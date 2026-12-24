@@ -13,7 +13,7 @@ mod tests;
 #[cfg(test)]
 use measurement::{FolderSnapshot, size};
 pub(super) use measurement::{FolderSnapshots, live_query, snapshots, minimum};
-use measurement::{members, metrics, pixel_size};
+use measurement::{metrics, pixel_size};
 
 struct LayoutContext<'a> {
     workspace: &'a Workspace,
@@ -33,11 +33,7 @@ fn wire(id: PanelId, m: &MonitorDescriptor, x: f32, y: f32, width: f32, height: 
         height: height / scale,
     }
 }
-fn parse(raw: &str) -> Result<PanelId, String> {
-    luciddesk_api::panel_id(raw)
-        .map(PanelId::new)
-        .ok_or("invalid panel ID".into())
-}
+use super::panel_id as parse;
 fn current(
     w: &Workspace,
     id: PanelId,

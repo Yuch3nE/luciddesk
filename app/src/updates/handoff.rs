@@ -57,7 +57,7 @@ pub(super) fn backdrop_name(kind: luciddesk_core::BackdropKind) -> &'static str 
     match kind {
         luciddesk_core::BackdropKind::Mica => "mica",
         luciddesk_core::BackdropKind::MicaAlt => "mica_alt",
-        luciddesk_core::BackdropKind::Acrylic => "acrylic",
+        luciddesk_core::BackdropKind::Acrylic | luciddesk_core::BackdropKind::LiquidGlass => "acrylic",
         luciddesk_core::BackdropKind::Translucent => "translucent",
         luciddesk_core::BackdropKind::Solid => "solid",
     }

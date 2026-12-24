@@ -799,6 +799,11 @@ ui-window-material = { "Window material" }
 # 选择面板背景的质感。
 
 # 亚克力
+ui-glass-live = { "Live wallpaper refraction" }
+ui-glass-live-description = { "Capture the wallpaper layer for live refraction and dispersion. It may include desktop icons. Windows may show a capture border." }
+ui-glass-refraction = { "Static wallpaper refraction" }
+ui-glass-refraction-description = { "Liquid Glass panels refract the system wallpaper and separate colors at the edges. Turn off for live wallpapers." }
+ui-liquid-glass = { "Liquid Glass" }
 ui-acrylic = { "Acrylic" }
 
 # 纯色
@@ -892,7 +897,7 @@ ui-text-icons = { "Text appearance" }
 ui-panel-text = { "Panel text" }
 
 # 自动模式根据面板背景选择明暗。
-ui-automatic-mode-selects-text-brightness-for-the-background = { "Automatic mode selects text brightness for the background." }
+ui-automatic-mode-selects-text-brightness-for-the-background = { "Automatic adjusts text and button icons to the brightness behind each one." }
 
 # 浅色文字
 ui-light-text = { "Light text" }
@@ -907,10 +912,9 @@ ui-text-contrast-backing = { "Text contrast backing" }
 ui-menu-follows-strength = { "Match context menu strength to the panel" }
 ui-menu-follows-strength-description = { "Context menus and submenus use the panel’s material strength. When off, they use the default strength (0)." }
 ui-text-readability = { "Text readability" }
-ui-improve-text-readability-disable-to-preserve-full-transparency = { "Darken or lighten the entire panel background as needed to make text easier to read." }
+ui-improve-text-readability-disable-to-preserve-full-transparency = { "Apply a light or dark backing to the whole panel. This disables local wallpaper contrast." }
 ui-text-shadow = { "Text shadow" }
-ui-text-shadow-description = { "Add soft shadows to panel and menu text. Auto applies only to Acrylic and Mica below −30. For solid colors, select On." }
-ui-text-shadow-acrylic-description = { "Add soft shadows to panel and menu text. Auto applies only to Acrylic below −30. For solid colors, select On." }
+ui-text-shadow-description = { "Automatic adds soft shadows across light and dark areas and stronger shadows over busy patterns." }
 ui-text-shadow-on = { "On" }
 ui-text-shadow-off = { "Off" }
 

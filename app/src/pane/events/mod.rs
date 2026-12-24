@@ -55,6 +55,7 @@ pub(super) fn handle(
                     ])
                     .map_err(|e| e.to_string())?;
                 interface_flags::load(&s.store)?;
+                shell_menu::reset_timeout();
                 s.workspace.set_icon_defaults(luciddesk_core::IconDisplay::DEFAULT);
                 for view in &s.views {
                     let mut model = view.model.borrow_mut();
@@ -106,6 +107,7 @@ pub(super) fn handle(
         Event::ToggleCompactMenu => {
             interface_flags::COMPACT_MENU
                 .save(&state.borrow().store, !interface_flags::COMPACT_MENU.get())?;
+            shell_menu::reset_timeout();
             Ok(false)
         }
         Event::ToggleMenuFollowsStrength => {
@@ -209,6 +211,20 @@ pub(super) fn handle(
                 unsafe {
                     PostMessageW(view.window.hwnd().cast(), window::SYNC_POINTER, 0, 0);
                 }
+            }
+            Ok(false)
+        }
+        toggle @ (Event::ToggleWallpaperRefraction | Event::ToggleLiveRefraction) => {
+            let flag = if matches!(toggle, Event::ToggleLiveRefraction) {
+                &interface_flags::LIVE_REFRACTION
+            } else {
+                &interface_flags::WALLPAPER_REFRACTION
+            };
+            let s = state.borrow();
+            flag.save(&s.store, !flag.get())?;
+            super::acrylic::refraction::invalidate_wallpaper();
+            for view in &s.views {
+                super::window::common::invalidate(view.window.hwnd().cast());
             }
             Ok(false)
         }

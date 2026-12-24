@@ -18,7 +18,29 @@ pub(super) const SYSTEM_EFFECTS_CHANGED: u32 =
 
 pub(super) use luciddesk_window::composition::windows_before_11 as downlevel_transient_windows;
 
+struct TextSurface {
+    visual: windows::UI::Composition::SpriteVisual,
+    drawing: ID2D1DeviceContext,
+    present: IDXGISwapChain1,
+    swap: SwapChain,
+    radius: f32,
+    shown: std::cell::Cell<bool>,
+}
+
+impl Drop for TextSurface {
+    fn drop(&mut self) {
+        // The renderer may retain the context through a resize or device reset.
+        // Release its reference to the old swap chain buffer immediately.
+        use windows::Win32::Graphics::Direct2D::ID2D1Image;
+        if let Ok(context) = native_interface::<ID2D1DeviceContext>(&self.drawing) {
+            unsafe { context.SetTarget(None::<&ID2D1Image>) };
+        }
+    }
+}
+
 pub struct Surface {
+    text: Option<TextSurface>,
+    text_failed: bool,
     retry_at: std::cell::Cell<Option<std::time::Instant>>,
     hwnd: HWND,
     present: IDXGISwapChain1,
@@ -28,6 +50,8 @@ pub struct Surface {
     disable_live_backdrop: bool,
     pane_shadow: Option<(bool, bool, super::interface_flags::SystemCorners)>,
     pub pane_border: bool,
+    pub(super) auto_ink: bool,
+    ink_source: Option<std::cell::RefCell<super::acrylic::refraction::Refraction>>,
     pub pane_corner_radius: f32,
     dark: bool,
     opacity: std::cell::Cell<f32>,
@@ -44,6 +68,11 @@ pub struct Surface {
 }
 
 impl Surface {
+    #[cfg(test)]
+    pub(super) fn has_glass(&self) -> bool {
+        self.acrylic.as_ref().is_some_and(super::acrylic::Acrylic::has_glass)
+    }
+
     #[cfg(test)]
     pub(super) fn has_host_backdrop(&self) -> bool {
         self.acrylic.as_ref().is_some_and(super::acrylic::Acrylic::has_host_backdrop)
@@ -280,6 +309,8 @@ impl Surface {
             let _ = set_attribute(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, &dark);
             let _ = set_attribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, &corner);
             Ok(Self {
+                text: None,
+                text_failed: false,
                 retry_at: std::cell::Cell::new(None),
                 hwnd,
                 present: native_swap,
@@ -289,6 +320,8 @@ impl Surface {
                 disable_live_backdrop: false,
                 pane_shadow: None,
                 pane_border: true,
+                auto_ink: false,
+                ink_source: None,
                 pane_corner_radius: luciddesk_core::PaneOptions::DEFAULT.corner_radius,
                 dark: true,
                 opacity: std::cell::Cell::new(initial_opacity),
@@ -313,6 +346,14 @@ impl Surface {
             let m = model.borrow();
             self.pane_corner_radius = super::interface_flags::pane_corner_radius(m.options.corner_radius);
             self.pane_border = m.options.border;
+            // Explicit contrast backing already guarantees contrast against its own tint.
+            self.auto_ink = m.show_background && m.options.text == luciddesk_core::PanelText::Auto
+                && !m.options.text_protection && match m.backdrop.base() {
+                    Backdrop::LiquidGlass => true,
+                    Backdrop::Solid { opacity, .. } => opacity < 1.0,
+                    Backdrop::Acrylic | Backdrop::Mica => m.backdrop.strength().unwrap_or(50) < 50,
+                    _ => false,
+                };
             (m.dark, m.backdrop, m.material_preview == Some(m.backdrop), m.show_background)
         };
         if !show_background {
@@ -320,6 +361,15 @@ impl Surface {
         }
         self.theme(hwnd, dark);
         self.set_material(hwnd, backdrop, preview)?;
+        if matches!(backdrop.base(), Backdrop::Acrylic | Backdrop::Mica) {
+            // An opaque system fallback has no wallpaper contribution.
+            self.auto_ink &= self.acrylic.as_ref().and_then(|a| a.effect_uses_wallpaper()).is_some();
+        }
+        if self.auto_ink && !self.uses_glass() {
+            self.ink_source.get_or_insert_with(Default::default);
+        } else {
+            self.ink_source = None;
+        }
         let mut m = model.borrow_mut();
         if preview && m.material_preview == Some(backdrop) {
             m.material_preview = None;
@@ -345,6 +395,46 @@ impl Surface {
         }
     }
 
+    pub(super) fn ink_sample(&self) -> Option<super::acrylic::refraction::Sample> {
+        if !self.auto_ink { return None; }
+        let acrylic = self.acrylic.as_ref()?;
+        if self.uses_glass() { return acrylic.glass_sample(); }
+        let mut material = self.material?;
+        if material.base() == Backdrop::Mica && acrylic.effect_uses_wallpaper() == Some(false) {
+            material = Backdrop::Acrylic.with_strength(material.strength().unwrap_or(50));
+        }
+        Some(self.ink_source.as_ref()?.borrow().sample()?.through(material, self.dark))
+    }
+
+    /// Position changes can also switch ink when the wallpaper contrast changes.
+    pub(super) fn refresh_refraction(&self, enabled: bool) -> Result<bool> {
+        if self.pane_shadow.is_none() { return Ok(false); }
+        let Some(acrylic) = &self.acrylic else { return Ok(false) };
+        let (w, h) = (self.swap.width(), self.swap.height());
+        if !self.uses_glass() {
+            if let Some(source) = &self.ink_source {
+                // Mica samples Windows wallpaper, not a running desktop player.
+                let live = enabled && acrylic.effect_uses_wallpaper() != Some(true);
+                let _ = source.borrow_mut().update(None, self.hwnd, w, h, 0., live);
+            }
+            return Ok(false);
+        }
+        let radius = self.pane_corner_radius * super::window::common::scale(self.hwnd.0);
+        acrylic.update_refraction(enabled, self.auto_ink, w, h, radius.clamp(0., w.min(h) as f32 * 0.5))
+    }
+
+    pub(super) fn uses_glass(&self) -> bool {
+        self.material.is_some_and(|m| m.base() == Backdrop::LiquidGlass)
+    }
+
+    pub(super) fn glass_pointer(&self, x: Option<i32>) {
+        if self.uses_glass()
+            && let Some(acrylic) = &self.acrylic
+        {
+            acrylic.glass_pointer(x);
+        }
+    }
+
     pub fn material(&mut self, hwnd: HWND, material: Backdrop) -> Result<()> {
         self.set_material(hwnd, material, false)
     }
@@ -362,7 +452,7 @@ impl Surface {
             && kind != DWMSBT_NONE;
         if matches!(
             material.base(),
-            Backdrop::Acrylic | Backdrop::Mica | Backdrop::MicaAlt | Backdrop::Solid { .. }
+            Backdrop::Acrylic | Backdrop::LiquidGlass | Backdrop::Mica | Backdrop::MicaAlt | Backdrop::Solid { .. }
         ) {
             if self.acrylic.is_none() {
                 self.acrylic =
@@ -405,6 +495,7 @@ impl Surface {
                     self.pane_corner_radius * scale
                 },
             )?;
+            self.refresh_refraction(super::interface_flags::refract_wallpaper())?;
         }
         Ok(())
     }
@@ -509,6 +600,89 @@ impl Surface {
     }
 
     pub(super) fn end_pane_frame(&self, dirty: Option<windows_sys::Win32::Foundation::RECT>) -> Result<bool> {
+        self.submit(&self.present, dirty, false)
+    }
+
+    pub(super) fn text_target(
+        &mut self,
+        enabled: bool,
+        scale: f32,
+    ) -> Result<Option<ID2D1DeviceContext>> {
+        let enabled = enabled && self.has_composition_clip() && !self.text_failed;
+        let Some(acrylic) = self.acrylic.as_ref() else {
+            return Ok(None);
+        };
+        let (w, h) = (self.swap.width(), self.swap.height());
+        let radius = if self.pane_shadow.is_some_and(|(enabled, _, _)| enabled) {
+            0.0
+        } else {
+            self.pane_corner_radius * scale
+        };
+        if let Some(text) = &self.text {
+            if enabled && (text.swap.width(), text.swap.height(), text.radius) == (w, h, radius) {
+                return Ok(Some(text.drawing.clone()));
+            }
+            acrylic.remove_text_visual(&text.visual)?;
+            self.text = None;
+        }
+        if !enabled {
+            return Ok(None);
+        }
+        let create = || -> Result<TextSurface> {
+            let mut swap = canvas_result(self.device.create_swap_chain(w, h))?;
+            let drawing = {
+                let session = canvas_result(swap.begin_draw())?;
+                session.as_interface::<ID2D1DeviceContext>().clone()
+            };
+            let present = swap.to_interface()?;
+            let visual = acrylic.add_text_visual(&present)?;
+            Ok(TextSurface {
+                visual,
+                drawing,
+                present,
+                swap,
+                radius,
+                shown: std::cell::Cell::new(false),
+            })
+        };
+        match create() {
+            Ok(text) => {
+                let target = text.drawing.clone();
+                self.text = Some(text);
+                Ok(Some(target))
+            }
+            Err(error) => {
+                self.text_failed = true;
+                crate::pane::render_debug::render_trace(format_args!(
+                    "text visual unavailable: {error}"
+                ));
+                Ok(None)
+            }
+        }
+    }
+
+    pub(super) fn end_text_frame(
+        &self,
+        ink_retry: bool,
+        dirty: Option<windows_sys::Win32::Foundation::RECT>,
+    ) -> Result<bool> {
+        let Some(text) = &self.text else {
+            return Ok(false);
+        };
+        let accepted = self.submit(&text.present, dirty, ink_retry)?;
+        if accepted && !text.shown.get() {
+            text.visual.SetOpacity(1.)?;
+            text.shown.set(true);
+        }
+        Ok(accepted)
+    }
+
+    fn submit(
+        &self,
+        swap: &IDXGISwapChain1,
+        dirty: Option<windows_sys::Win32::Foundation::RECT>,
+        ink_retry: bool,
+    ) -> Result<bool> {
         // DWM owns display synchronization. Never make the common UI thread wait
         // for every pane's vertical blank; a full queue retries the latest state.
         let result = if let Some(r) = dirty {
@@ -518,9 +692,9 @@ impl Surface {
             let params = DXGI_PRESENT_PARAMETERS {
                 DirtyRectsCount: 1, pDirtyRects: &raw mut rect, ..Default::default()
             };
-            unsafe { self.present.Present1(0, DXGI_PRESENT_DO_NOT_WAIT, &params) }
+            unsafe { swap.Present1(0, DXGI_PRESENT_DO_NOT_WAIT, &params) }
         } else {
-            unsafe { self.present.Present(0, DXGI_PRESENT_DO_NOT_WAIT) }
+            unsafe { swap.Present(0, DXGI_PRESENT_DO_NOT_WAIT) }
         };
         if result.is_err() {
             crate::pane::render_debug::render_trace(format_args!("hwnd={:?} Present={result:?}", self.hwnd));
@@ -533,6 +707,11 @@ impl Surface {
             return Ok(false);
         }
         if result == DXGI_ERROR_WAS_STILL_DRAWING {
+            // An ink-only retry has its own dirty rect and adaptive timer.
+            // The general retry timer would invalidate both surfaces.
+            if ink_retry && dirty.is_some() && self.partial_present() {
+                return Ok(false);
+            }
             self.schedule_retry(16)?;
             self.retry_at.set(Some(
                 std::time::Instant::now() + std::time::Duration::from_millis(16),
@@ -566,8 +745,12 @@ impl Surface {
     /// After Present, buffer zero may be the next frame rather than the one drawn.
     #[cfg(test)]
     pub fn readback(&self) -> Result<Vec<u8>> {
+        Self::read_swap(&self.context, &self.swap.to_interface()?)
+    }
+
+    #[cfg(test)]
+    pub(in crate::pane) fn read_swap(context: &ID3D11DeviceContext, swap: &IDXGISwapChain1) -> Result<Vec<u8>> {
         unsafe {
-            let swap: IDXGISwapChain1 = self.swap.to_interface()?;
             let source: ID3D11Texture2D = swap.GetBuffer(0)?;
             let mut desc = D3D11_TEXTURE2D_DESC::default();
             source.GetDesc(&raw mut desc);
@@ -576,15 +759,15 @@ impl Surface {
             desc.CPUAccessFlags = D3D11_CPU_ACCESS_READ.0 as u32;
             desc.MiscFlags = 0;
             let mut staging = None;
-            self.context.GetDevice()?.CreateTexture2D(
+            context.GetDevice()?.CreateTexture2D(
                 &raw const desc,
                 None,
                 Some(&raw mut staging),
             )?;
             let staging = staging.unwrap();
-            self.context.CopyResource(&staging, &source);
+            context.CopyResource(&staging, &source);
             let mut mapped = D3D11_MAPPED_SUBRESOURCE::default();
-            self.context
+            context
                 .Map(&staging, 0, D3D11_MAP_READ, 0, Some(&raw mut mapped))?;
             let mut pixels = vec![0; (desc.Width * desc.Height * 4) as usize];
             for y in 0..desc.Height as usize {
@@ -594,7 +777,7 @@ impl Surface {
                 );
                 pixels[y * row.len()..(y + 1) * row.len()].copy_from_slice(row);
             }
-            self.context.Unmap(&staging, 0);
+            context.Unmap(&staging, 0);
             Ok(pixels)
         }
     }
@@ -794,6 +977,40 @@ pub(super) mod animation_tests {
         let mut flyout = Surface::new_flyout(HWND(flyout_window.hwnd().cast()), 1.0).unwrap();
         flyout.set_pane_shadow(false).unwrap();
         assert!(flyout.pane_shadow.is_none());
+    }
+
+    #[test]
+    fn wallpaper_ink_respects_panel_text_and_backing() {
+        use luciddesk_core::PanelText;
+        use windows_sys::Win32::UI::WindowsAndMessaging::*;
+        let _sta = crate::pane::test_support::apartment();
+        let window = windows_window::Window::new("Glass label contrast")
+            .size(240, 160).style(WS_POPUP).ex_style(WS_EX_NOREDIRECTIONBITMAP)
+            .create().unwrap();
+        let hwnd = HWND(window.hwnd().cast());
+        let mut surface = Surface::new_pane(hwnd).unwrap();
+        let model = std::cell::RefCell::new(crate::pane::tests::test_model("Contrast"));
+        model.borrow_mut().backdrop = Backdrop::LiquidGlass;
+        for (text, backing, expected) in [
+            (PanelText::Auto, false, true),
+            (PanelText::Light, false, false),
+            (PanelText::Dark, false, false),
+            (PanelText::Auto, true, false),
+            (PanelText::Auto, false, true),
+        ] {
+            model.borrow_mut().options.text = text;
+            model.borrow_mut().options.text_protection = backing;
+            surface.apply_pane(hwnd, &model).unwrap();
+            assert_eq!(surface.auto_ink, expected);
+        }
+        model.borrow_mut().backdrop = Backdrop::Acrylic;
+        surface.apply_pane(hwnd, &model).unwrap();
+        assert!(!surface.auto_ink);
+        for opacity in [0.35, 1.0] {
+            model.borrow_mut().backdrop = Backdrop::Solid { color: 0x252525, opacity };
+            surface.apply_pane(hwnd, &model).unwrap();
+            assert_eq!(surface.ink_source.is_some(), opacity < 1.0);
+        }
     }
 
     #[test]

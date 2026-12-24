@@ -942,7 +942,7 @@ fn show_from(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: usize, sou
                     let open_combo = controls::combo_shortcut(current, msg, wp as u16);
                     if msg == WM_SYSKEYDOWN && !open_combo { return None; }
                     if wp == VK_ESCAPE as usize {
-                        if page == 7 {
+                        if matches!(page, 7 | layout::TEXT_ADVANCED) {
                             page = 0; scene_key = None; focus = None;
                             common::invalidate(hwnd);
                             return Some(0);

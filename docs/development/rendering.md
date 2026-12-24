@@ -42,7 +42,11 @@
 
 `finish` 会清空裁剪栈并传播 `EndDraw` 错误。绘制中途返回错误时，`Drop` 同样清理裁剪和结束绘制，但析构中的 `EndDraw` 错误不会再次返回。因此，正常路径应显式调用 `finish`；结束绘制与成功呈现是两个不同步骤。
 
-普通和文件夹面板通过 `render/redraw.rs` 记录刷新范围。仅悬停项目变化时，窗口请求刷新新旧单元格的外接矩形。绘制时把 `WM_PAINT` 的更新区域与上一帧仍在渐变的项目范围合并，按物理像素向外取整并裁到客户区。滚动、缩放、切换视口、标题控件动画和后续图标上传会触发完整绘制。
+普通和文件夹面板通过 `render/redraw.rs` 记录刷新范围。仅悬停项目变化时，窗口请求刷新新旧单元格的外接矩形。绘制时把 `WM_PAINT` 的更新区域与上一帧仍在渐变的项目范围合并，按物理像素向外取整并裁到客户区。滚动、缩放、切换视口、标题控件交互动画和后续图标上传会触发完整绘制。
+
+自动调色在 `render/ink.rs` 中分别保存亮度采样范围和实际绘制范围。例如列表文件名可能只采样前 160 DIP，变色时仍需刷新整段文字。字色、分色位置或自动阴影变化时，把受影响区域连同阴影和像素对齐余量合为一个矩形。渐变期间逐帧记录仍在动画中的区域。若窗口收到绘制消息后又有新采样，提交前会再次合并刷新范围。未相交的标题、按钮、单元格和图标可以跳过绘制。首次获得或失去壁纸样本时刷新整帧。
+
+只有自动调色需要后续帧时，`Redraw::Ink` 使用单次窗口定时器。分色线滑动、字色渐变和仅阴影变化的目标间隔分别为 16、33 和 50 毫秒，多个区域合并时采用最短间隔。非阻塞提交暂时无法完成时，后续 300 毫秒内分别放宽到 33、50 和 67 毫秒，交换链仍按原有逻辑重试。窗口收到新样本时只允许提前已有的绘制计划。悬停、滚动和拖动不等待文字定时器，交互帧会合并待更新的文字范围。窗口隐藏、销毁或动画结束时不保留文字定时器。
 
 完整帧使用 `Present`。局部帧先在 Direct2D 设置裁剪，再清空并重画矩形内的背景、交叠项目和滚动条，最后用同一矩形调用 `Present1`。交换链会轮换缓冲区，因此矩形内每个像素都要重新绘制。两种提交都使用 `DXGI_PRESENT_DO_NOT_WAIT`。队列繁忙时返回 `Ok(false)` 并安排单个 16 ms HWND 定时器，按最新状态重画完整帧。局部提交遇到其他错误时，当前 Surface 停用局部提交并请求整帧重画。完整提交继续失败时交给 `PaintRecovery` 处理。
 
@@ -129,6 +133,10 @@ UI 线程复用 D3D/D2D 设备，同一 DXGI 设备还复用 DirectComposition �
 # 悬停范围、交叠图标及多种 DPI 下局部与整帧像素一致性
 cargo test -p luciddesk --bin luciddesk pointer_requests_only_changed_cells --locked --offline -- --test-threads=1
 cargo test -p luciddesk --bin luciddesk item_redraw_matches_full_frames --locked --offline -- --test-threads=1
+
+# 壁纸变色时的局部帧、动画和采样变化
+cargo test -p luciddesk --bin luciddesk wallpaper_regions_match_full_frames --locked --offline -- --test-threads=1
+cargo test -p luciddesk --bin luciddesk ink_animation_preserves_damage --locked --offline -- --test-threads=1
 
 # 同一离屏场景比较整帧与局部绘制耗时，不含窗口提交和显示延迟
 cargo test -p luciddesk --bin luciddesk pane::render::bench::paint_hot_path_latency --locked --offline -- --ignored --nocapture --test-threads=1

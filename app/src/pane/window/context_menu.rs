@@ -155,7 +155,7 @@ pub(super) fn show<F: FnMut(Event) -> bool>(
             }
         }
         invalidate(hwnd);
-        if model.borrow().folder.is_some() || !crate::pane::interface_flags::COMPACT_MENU.get() {
+        let classic = || {
             let result = luciddesk_shell::show_file_items_menu(
                 windows::Win32::Foundation::HWND(hwnd),
                 &identities,
@@ -167,14 +167,16 @@ pub(super) fn show<F: FnMut(Event) -> bool>(
             );
             match result {
                 Ok(true) => {
-                    event(Event::RenameItem(identity));
+                    event(Event::RenameItem(identity.clone()));
                 }
                 Ok(false) => {}
                 Err(error) => crate::error_report::with_cause(
                     0, "shell.menu.classic", crate::i18n::text("error-operation-title"), &error.to_string(), &error,
                 ),
             }
-            return;
+        };
+        if model.borrow().folder.is_some() || !crate::pane::shell_menu::use_compact() {
+            return classic();
         }
         let reply = Rc::new(RefCell::new(None));
         event(Event::BeginItemMenu(Rc::clone(&reply)));
@@ -192,11 +194,19 @@ pub(super) fn show<F: FnMut(Event) -> bool>(
         let result =
             crate::pane::shell_menu::show_many(hwnd, &hook, &identities, anchor, keyboard);
         event(Event::EndItemMenu);
+        use crate::pane::shell_menu::Outcome;
         match result {
-            Ok(true) => {
+            Ok(Outcome::UseClassic) => {
+                // Both preparation and cancellation can pump a tab switch,
+                // selection change or pane replacement.
+                if current() && model.borrow().selected_identities() == identities {
+                    classic();
+                }
+            }
+            Ok(Outcome::Finished { rename: true }) => {
                 event(Event::RenameItem(identity));
             }
-            Ok(false) => {}
+            Ok(Outcome::Finished { rename: false }) => {}
             Err(message) => crate::error_report::error_in(0, "shell.menu", &message),
         }
         // Inventory polling detects rename/delete; dismissing a menu must not

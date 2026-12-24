@@ -1,0 +1,498 @@
+//! Live text-layer renderer. DirectWrite shapes and rasterizes each layout at
+//! its two endpoint colors once. Subsequent ink frames only update constants.
+use super::{ColorF, Glyphs, Ink, RECT, Scene, canvas};
+use std::sync::OnceLock;
+use windows::{
+    Win32::{
+        Foundation::{E_FAIL, E_INVALIDARG},
+        Graphics::{
+            Direct2D::{
+                Common::{D2D1_ALPHA_MODE_PREMULTIPLIED, D2D1_PIXEL_FORMAT},
+                D2D1_BITMAP_OPTIONS, D2D1_BITMAP_PROPERTIES1, ID2D1Bitmap1, ID2D1DeviceContext,
+                ID2D1Image,
+            },
+            Direct3D::{D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST, Fxc::D3DCompile},
+            Direct3D11::*,
+            Dxgi::{Common::DXGI_FORMAT_B8G8R8A8_UNORM, IDXGISurface},
+        },
+    },
+    core::{Interface, PCSTR, Result, s},
+};
+
+const LIMIT: usize = 128;
+type Quad = [f32; 4];
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+struct Params {
+    bounds: Quad,
+    ink: Quad,
+    weights: Quad,
+}
+#[repr(C)]
+struct Frame {
+    extent: Quad,
+    dirty: Quad,
+    runs: [Params; LIMIT],
+}
+
+fn compile(entry: PCSTR, profile: PCSTR) -> Result<Vec<u8>> {
+    let src = include_bytes!("shadow.hlsl");
+    let (mut code, mut diagnostics) = (None, None);
+    unsafe {
+        let result = D3DCompile(
+            src.as_ptr().cast(),
+            src.len(),
+            PCSTR::null(),
+            None,
+            None,
+            entry,
+            profile,
+            0,
+            0,
+            &raw mut code,
+            Some(&raw mut diagnostics),
+        );
+        if let Some(info) = diagnostics {
+            let message = String::from_utf8_lossy(std::slice::from_raw_parts(
+                info.GetBufferPointer().cast(),
+                info.GetBufferSize(),
+            ));
+            crate::pane::render_debug::render_trace(format_args!("text shader: {message}"));
+            #[cfg(test)]
+            eprintln!("{message}");
+        }
+        result?;
+        let blob = code.ok_or(E_FAIL)?;
+        Ok(
+            std::slice::from_raw_parts(blob.GetBufferPointer().cast(), blob.GetBufferSize())
+                .to_vec(),
+        )
+    }
+}
+
+struct RestoreTarget<'a>(&'a ID2D1DeviceContext, ID2D1Image);
+impl Drop for RestoreTarget<'_> {
+    fn drop(&mut self) {
+        unsafe { self.0.SetTarget(&self.1) }
+    }
+}
+
+struct Masks {
+    views: [Option<ID3D11ShaderResourceView>; 2],
+    bounds: Vec<Quad>,
+}
+
+pub(super) struct Pipeline {
+    device: ID3D11Device,
+    immediate: ID3D11DeviceContext,
+    deferred: ID3D11DeviceContext,
+    vs: ID3D11VertexShader,
+    ps: ID3D11PixelShader,
+    sampler: ID3D11SamplerState,
+    constants: ID3D11Buffer,
+    frame: Box<Frame>,
+    masks: Option<Masks>,
+}
+
+impl Pipeline {
+    fn new(texture: &ID3D11Texture2D, w: u32, h: u32, scale: f32) -> Result<Self> {
+        static SHADERS: OnceLock<Result<(Vec<u8>, Vec<u8>)>> = OnceLock::new();
+        let (vertex, pixel) = SHADERS
+            .get_or_init(|| {
+                Ok((
+                    compile(s!("vertex"), s!("vs_4_0"))?,
+                    compile(s!("pixel"), s!("ps_4_0"))?,
+                ))
+            })
+            .as_ref()
+            .map_err(Clone::clone)?;
+        let (mut vs, mut ps, mut deferred, mut constants, mut sampler) = Default::default();
+        unsafe {
+            let device = texture.GetDevice()?;
+            device.CreateDeferredContext(0, Some(&raw mut deferred))?;
+            device.CreateVertexShader(vertex, None, Some(&raw mut vs))?;
+            device.CreatePixelShader(pixel, None, Some(&raw mut ps))?;
+            device.CreateBuffer(
+                &D3D11_BUFFER_DESC {
+                    ByteWidth: size_of::<Frame>() as u32,
+                    BindFlags: D3D11_BIND_CONSTANT_BUFFER.0 as u32,
+                    Usage: D3D11_USAGE_DEFAULT,
+                    ..Default::default()
+                },
+                None,
+                Some(&raw mut constants),
+            )?;
+            device.CreateSamplerState(
+                &D3D11_SAMPLER_DESC {
+                    Filter: D3D11_FILTER_MIN_MAG_MIP_LINEAR,
+                    AddressU: D3D11_TEXTURE_ADDRESS_CLAMP,
+                    AddressV: D3D11_TEXTURE_ADDRESS_CLAMP,
+                    AddressW: D3D11_TEXTURE_ADDRESS_CLAMP,
+                    ComparisonFunc: D3D11_COMPARISON_NEVER,
+                    MaxAnisotropy: 1,
+                    MaxLOD: f32::MAX,
+                    ..Default::default()
+                },
+                Some(&raw mut sampler),
+            )?;
+            Ok(Self {
+                immediate: device.GetImmediateContext()?,
+                device,
+                deferred: deferred.ok_or(E_FAIL)?,
+                vs: vs.ok_or(E_FAIL)?,
+                ps: ps.ok_or(E_FAIL)?,
+                sampler: sampler.ok_or(E_FAIL)?,
+                constants: constants.ok_or(E_FAIL)?,
+                frame: Box::new(Frame {
+                    extent: [w as f32, h as f32, scale, 0.],
+                    dirty: [0.; 4],
+                    runs: [Params::default(); LIMIT],
+                }),
+                masks: None,
+            })
+        }
+    }
+
+    fn rasterize(&self, scene: &Scene, tone: f32) -> Result<ID3D11ShaderResourceView> {
+        let [w, h, scale, _] = self.frame.extent;
+        let mut desc = D3D11_TEXTURE2D_DESC {
+            Width: w as u32,
+            Height: h as u32,
+            MipLevels: 1,
+            ArraySize: 1,
+            Format: DXGI_FORMAT_B8G8R8A8_UNORM,
+            BindFlags: (D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET).0 as u32,
+            ..Default::default()
+        };
+        desc.SampleDesc.Count = 1;
+        let (mut texture, mut view) = (None, None);
+        let context = &scene.context;
+        let _restore = unsafe {
+            self.device
+                .CreateTexture2D(&desc, None, Some(&raw mut texture))?;
+            let texture = texture.ok_or(E_FAIL)?;
+            self.device
+                .CreateShaderResourceView(&texture, None, Some(&raw mut view))?;
+            let surface: IDXGISurface = texture.cast()?;
+            let bitmap = context.CreateBitmapFromDxgiSurface(
+                &surface,
+                Some(&D2D1_BITMAP_PROPERTIES1 {
+                    pixelFormat: D2D1_PIXEL_FORMAT {
+                        format: desc.Format,
+                        alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED,
+                    },
+                    dpiX: scale * 96.,
+                    dpiY: scale * 96.,
+                    bitmapOptions: D2D1_BITMAP_OPTIONS(1),
+                    ..Default::default()
+                }),
+            )?;
+            let restore = RestoreTarget(context, context.GetTarget()?);
+            context.SetTarget(&bitmap);
+            restore
+        };
+        let mut flat = Ink::default();
+        flat.begin(true, scale, tone, false, None);
+        canvas::draw_cached(context, scale, &scene.cache, |target| {
+            target.clear(ColorF::new(0., 0., 0., 0.));
+            for (clip, run) in &scene.runs {
+                if let Some(c) = clip {
+                    target.push_clip(c);
+                }
+                run.paint(&mut flat, &target, tone)?;
+                if clip.is_some() {
+                    target.pop_clip();
+                }
+            }
+            target.finish()
+        })?;
+        Ok(view.ok_or(E_FAIL)?)
+    }
+
+    fn submit(&self, texture: &ID3D11Texture2D, count: u32) -> Result<()> {
+        let ctx = &self.deferred;
+        let (mut rtv, mut commands) = (None, None);
+        let [width, height, _, _] = self.frame.extent;
+        unsafe {
+            self.device
+                .CreateRenderTargetView(texture, None, Some(&raw mut rtv))?;
+            ctx.UpdateSubresource(
+                &self.constants,
+                0,
+                None,
+                std::ptr::from_ref(&*self.frame).cast(),
+                0,
+                0,
+            );
+            ctx.OMSetRenderTargets(Some(&[rtv]), None);
+            ctx.RSSetViewports(Some(&[D3D11_VIEWPORT {
+                Width: width,
+                Height: height,
+                MaxDepth: 1.,
+                ..Default::default()
+            }]));
+            ctx.IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+            ctx.VSSetShader(&self.vs, None);
+            ctx.PSSetShader(&self.ps, None);
+            ctx.PSSetSamplers(0, Some(&[Some(self.sampler.clone())]));
+            ctx.PSSetShaderResources(0, Some(&self.masks.as_ref().unwrap().views));
+            ctx.VSSetConstantBuffers(0, Some(&[Some(self.constants.clone())]));
+            ctx.PSSetConstantBuffers(0, Some(&[Some(self.constants.clone())]));
+            ctx.DrawInstanced(6, count + 1, 0, 0);
+            ctx.FinishCommandList(false, Some(&raw mut commands))?;
+            self.immediate
+                .ExecuteCommandList(&commands.ok_or(E_FAIL)?, true);
+        }
+        Ok(())
+    }
+}
+
+fn intersects(a: Quad, b: Quad) -> bool {
+    a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3]
+}
+
+fn bounds(scene: &Scene, w: u32, h: u32) -> Option<Vec<Quad>> {
+    let mut result: Vec<Quad> = Vec::with_capacity(scene.runs.len());
+    for (i, (clip, run)) in scene.runs.iter().enumerate() {
+        let r = run.rect;
+        if let Glyphs::Button { hover, pressed, .. } = &run.glyphs
+            && (*hover != 0. || *pressed != 0.)
+        {
+            return None;
+        }
+        let px = |x: f32| (x * scene.scale - 0.5).ceil();
+        let mut b = [
+            px(r.left).max(0.),
+            px(r.top).max(0.),
+            px(r.right).min(w as f32),
+            px(r.bottom).min(h as f32),
+        ];
+        if let Some(c) = clip {
+            b = [
+                b[0].max(px(c.left)),
+                b[1].max(px(c.top)),
+                b[2].min(px(c.right)),
+                b[3].min(px(c.bottom)),
+            ];
+        }
+        if b[2] <= b[0] || b[3] <= b[1] {
+            b = [0.; 4];
+        }
+        // A sort arrow lives in the trailing whitespace of the preceding
+        // column caption. Its probe is tight even when the layout is wide.
+        if matches!(run.glyphs, Glyphs::Button { .. })
+            && let Some(prev) = result.last_mut()
+            && b[1] == prev[1]
+            && b[3] == prev[3]
+            && intersects(b, *prev)
+        {
+            let caption = &scene.runs[i - 1].1;
+            if matches!(caption.glyphs, Glyphs::Label(_)) {
+                let [x, _, width, _] = caption.probe;
+                if px(x + width) <= b[0] {
+                    prev[2] = b[0];
+                } else if px(x) >= b[2] {
+                    prev[0] = b[2];
+                }
+            }
+        }
+        // Each output pixel must have a single style owner. Preserve normal
+        // Direct2D painter order for overlapping labels and pressed controls.
+        if result.iter().any(|&other| intersects(b, other)) {
+            return None;
+        }
+        result.push(b);
+    }
+    Some(result)
+}
+
+#[derive(Default)]
+pub(super) struct State {
+    pipeline: Option<Pipeline>,
+    unavailable: bool,
+    skip_layout: bool,
+    #[cfg(test)]
+    pub(super) draws: usize,
+}
+
+impl State {
+    pub fn invalidate(&mut self) {
+        self.skip_layout = false;
+        if let Some(pipeline) = &mut self.pipeline {
+            pipeline.masks = None;
+        }
+    }
+
+    pub fn paint(&mut self, scene: &Scene, ink: &mut Ink, dirty: RECT, opacity: f32) -> bool {
+        if self.unavailable || self.skip_layout || scene.runs.is_empty() || scene.runs.len() > LIMIT
+        {
+            return false;
+        }
+        match self.draw(scene, ink, dirty, opacity) {
+            Ok(true) => {
+                #[cfg(test)]
+                {
+                    self.draws += 1;
+                }
+                true
+            }
+            Ok(false) => {
+                self.skip_layout = true;
+                false
+            }
+            Err(error) => {
+                crate::pane::render_debug::render_trace(format_args!(
+                    "text shader unavailable: {error}"
+                ));
+                #[cfg(test)]
+                eprintln!("text shader unavailable: {error:?}");
+                self.unavailable = true;
+                self.pipeline = None;
+                false
+            }
+        }
+    }
+
+    fn draw(&mut self, scene: &Scene, ink: &mut Ink, dirty: RECT, opacity: f32) -> Result<bool> {
+        let ctx = &scene.context;
+        let size = unsafe { ctx.GetPixelSize() };
+        let (w, h) = (size.width, size.height);
+        if w == 0 || h == 0 || w.saturating_mul(h) > 1024 * 1024 {
+            return Ok(false);
+        }
+        let texture: ID3D11Texture2D = unsafe {
+            ctx.GetTarget()?
+                .cast::<ID2D1Bitmap1>()?
+                .GetSurface()?
+                .cast()?
+        };
+        if self.pipeline.is_none() {
+            self.pipeline = Some(Pipeline::new(&texture, w, h, scene.scale)?);
+        }
+        let pipeline = self.pipeline.as_mut().ok_or(E_INVALIDARG)?;
+        if pipeline.masks.is_none() {
+            let Some(bounds) = bounds(scene, w, h) else {
+                return Ok(false);
+            };
+            let views = [
+                Some(pipeline.rasterize(scene, 0.)?),
+                Some(pipeline.rasterize(scene, 1.)?),
+            ];
+            pipeline.masks = Some(Masks { views, bounds });
+        }
+        let damage = [
+            dirty.left as f32,
+            dirty.top as f32,
+            dirty.right as f32,
+            dirty.bottom as f32,
+        ];
+        pipeline.frame.dirty = damage;
+        let mut count = 0;
+        for ((_, run), &b) in scene
+            .runs
+            .iter()
+            .zip(&pipeline.masks.as_ref().unwrap().bounds)
+        {
+            if !intersects(b, damage) {
+                continue;
+            }
+            let layout = (!matches!(run.glyphs, Glyphs::Button { .. })).then_some(run.rect);
+            let (tone, local, split) = ink.style(run.probe, layout);
+            let (left, right, edge) = split.map_or((tone, tone, 0.), |(x, light)| {
+                let side = if light { 1. } else { 0. };
+                (side, 1. - side, x * scene.scale)
+            });
+            let trans = 1. - local.unwrap_or(opacity).clamp(0., 1.);
+            let weight = |n: f32| 1. - trans.powf(n / if local.is_some() { 8. } else { 6. });
+            pipeline.frame.runs[count] = Params {
+                bounds: b,
+                ink: [left, right, edge, 1. / run.alpha.max(0.001)],
+                weights: [
+                    weight(1.),
+                    weight(0.5),
+                    if local.is_some() { weight(0.25) } else { 0. },
+                    0.,
+                ],
+            };
+            count += 1;
+        }
+        pipeline.submit(&texture, count as u32)?;
+        Ok(true)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::pane::{
+        acrylic::refraction::Sample,
+        render::{Redraw, text_layer::Run},
+    };
+    use windows::canvas::{GpuDevice, Rect, TextFormat, TextLayout};
+
+    #[test]
+    fn damage_stays_local_and_a_new_layout_discards_the_masks() {
+        let _sta = crate::pane::test_support::apartment();
+        let device = GpuDevice::new_warp().unwrap();
+        let surface = canvas::Offscreen::new(&device, 320, 100).unwrap();
+        let mut scene = Scene::new(surface.target.clone(), 1., false);
+        scene.enable_shader();
+        let format = TextFormat::new("Segoe UI", 18.).unwrap();
+        let make_run = |x: f32| Run {
+            rect: Rect::from_xywh(x, 8., 140., 58.),
+            probe: [x, 8., 140., 58.],
+            alpha: 1.,
+            glyphs: Glyphs::Label(TextLayout::new("Projects 文件", &format, 140., 58.).unwrap()),
+        };
+        let mut model = crate::pane::tests::test_model("Manual shadows");
+        model.options.text_shadow = luciddesk_core::TextShadow::On;
+        let mut ink = Ink::default();
+        let left = Some(RECT {
+            left: 0,
+            top: 0,
+            right: 160,
+            bottom: 100,
+        });
+        let render = |scene: &Scene, ink: &mut Ink, region| {
+            scene
+                .paint(ink, &model, false, region, &mut Redraw::Idle)
+                .unwrap();
+            surface.pixels().unwrap()
+        };
+        scene.begin(true, None);
+        scene.add(make_run(6.));
+        scene.add(make_run(166.));
+        ink.sync(Some(Sample::split_at(500.)));
+        let original = render(&scene, &mut ink, None);
+        ink.sync(Some(Sample::split_at(0.)));
+        let changed = render(&scene, &mut ink, left);
+        assert_eq!(scene.shader_draws(), 1);
+        assert!(original != changed);
+        for (before, after) in original
+            .chunks_exact(320 * 4)
+            .zip(changed.chunks_exact(320 * 4))
+        {
+            assert_eq!(&before[160 * 4..], &after[160 * 4..]);
+        }
+        scene.begin(true, None);
+        scene.add(make_run(166.));
+        let cleared = render(&scene, &mut ink, left);
+        assert_eq!(scene.shader_draws(), 2);
+        assert!(
+            cleared
+                .chunks_exact(320 * 4)
+                .all(|row| row[..160 * 4].iter().all(|&c| c == 0))
+        );
+        // Overlapping runs must preserve the original painter order.
+        scene.begin(true, None);
+        scene.add(make_run(6.));
+        scene.add(make_run(30.));
+        let fallback = render(&scene, &mut ink, left);
+        assert_eq!(scene.shader_draws(), 2);
+        assert!(
+            fallback
+                .chunks_exact(320 * 4)
+                .any(|row| row[..160 * 4].iter().any(|&c| c != 0))
+        );
+    }
+}

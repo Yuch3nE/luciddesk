@@ -84,9 +84,7 @@ pub(super) fn update(
         next.panel_mut(target).unwrap().set_title(title);
     }
     // Window options belong to every member of a tab group, including inactive tabs.
-    let members = next
-        .tab_group(target)
-        .map_or_else(|| vec![target], |g| g.members.clone());
+    let members = next.tab_members(&target).to_vec();
     for member in members {
         let panel = next.panel_mut(member).unwrap();
         if let Some(value) = locked {
@@ -212,9 +210,7 @@ pub(super) fn geometry(
         },
     )
     .map_err(invalid)?;
-    let members = next
-        .tab_group(target)
-        .map_or_else(|| vec![target], |g| g.members.clone());
+    let members = next.tab_members(&target).to_vec();
     for member in members {
         next.panel_mut(member).unwrap().set_rect(stored);
         geometry.insert(member, physical);

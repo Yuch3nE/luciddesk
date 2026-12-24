@@ -499,7 +499,7 @@ pub(super) fn icon_pixels(
     }
 }
 
-fn copy_pixels(
+pub(super) fn copy_pixels(
     source: &IWICBitmapSource,
     width: u32,
     height: u32,

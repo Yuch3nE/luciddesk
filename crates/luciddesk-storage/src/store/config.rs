@@ -16,6 +16,7 @@ pub(super) const KEYS: &[&str] = &[
     "pane_options",
     "solid_style",
     "material_strength_acrylic",
+    "material_strength_liquid_glass",
     "material_strength_mica",
     "search_enabled",
     "show_panels_enabled",
@@ -45,6 +46,9 @@ theme = "system"
 material = "mica"
 
 [appearance.acrylic]
+strength = 50
+
+[appearance.liquid_glass]
 strength = 50
 
 [appearance.mica]
@@ -215,6 +219,7 @@ pub(super) fn decode(doc: &DocumentMut) -> Result<BTreeMap<String, String>, Stor
         &["search"],
         &["preview"],
         &["appearance", "acrylic"],
+        &["appearance", "liquid_glass"],
         &["appearance", "mica"],
         &["appearance", "solid"],
         &["appearance", "translucent"],
@@ -249,7 +254,7 @@ pub(super) fn decode(doc: &DocumentMut) -> Result<BTreeMap<String, String>, Stor
     map.insert("log_level".into(), log_level);
     map.insert("cli_enabled".into(), b(&["cli", "enabled"])?.to_string());
     map.insert("auto_check_updates".into(), b(&["updates", "auto_check"])?.to_string());
-    for material in ["acrylic", "mica"] {
+    for material in ["acrylic", "liquid_glass", "mica"] {
         let strength = n(&["appearance", material, "strength"], 100.0)?;
         if strength.fract() != 0.0 {
             return Err(error("material strength must be an integer"));
@@ -281,7 +286,7 @@ pub(super) fn decode(doc: &DocumentMut) -> Result<BTreeMap<String, String>, Stor
         map.insert("solid_style".into(), format!("{color}|{opacity}"));
     }
     let appearance = match material.as_str() {
-        "acrylic" | "mica" => format!(
+        "acrylic" | "liquid_glass" | "mica" => format!(
             "{theme}|{material}_tuned|{}|",
             map[&format!("material_strength_{material}")]
                 .parse::<f64>()
@@ -419,7 +424,7 @@ fn update(doc: &mut DocumentMut, key: &str, raw: &str) -> Result<(), StoreError>
                 value(f(parts[1])?),
             );
         }
-        "material_strength_acrylic" | "material_strength_mica" => set(
+        "material_strength_acrylic" | "material_strength_liquid_glass" | "material_strength_mica" => set(
             doc,
             &[
                 "appearance",

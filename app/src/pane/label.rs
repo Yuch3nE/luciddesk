@@ -59,6 +59,7 @@ struct CachedLayout {
 pub(super) struct PreparedLabel {
     pub(super) layout: TextLayout,
     pub(super) clip_size: (f32, f32),
+    pub(super) text_bounds: [f32; 4],
     height: f32,
 }
 
@@ -114,6 +115,7 @@ fn layout_with_font(text: &str, width: u32, dpi: u32, lines: u32, font_scale: f3
         let prepared = PreparedLabel {
             layout,
             clip_size: (bounds.layout_width, bounds.layout_height),
+            text_bounds: [bounds.left, bounds.top, bounds.width.min(bounds.layout_width), bounds.height.min(max_height)],
             height: (bounds.height.min(max_height) * scale).ceil(),
         };
         let mut cache = cache.borrow_mut();

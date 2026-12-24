@@ -64,49 +64,75 @@ impl DragOrigin {
     }
 }
 
+// Keep the first candidate on ties, just like Iterator::min_by_key.
+// A drag can generate several candidates per peer on every mouse move.
+struct Nearest {
+    threshold: i32,
+    best: Option<i32>,
+}
+
+impl Nearest {
+    fn new(threshold: i32) -> Self {
+        Self { threshold, best: None }
+    }
+
+    fn consider(&mut self, delta: i32) {
+        let distance = delta.abs();
+        if distance <= self.threshold && self.best.is_none_or(|old| distance < old.abs()) {
+            self.best = Some(delta);
+        }
+    }
+
+    fn target(value: i32, threshold: i32, targets: impl Iterator<Item = i32>) -> Option<i32> {
+        let mut nearest = Self::new(threshold);
+        for target in targets {
+            nearest.consider(target - value);
+        }
+        nearest.best.map(|delta| value + delta)
+    }
+
+    fn pair(&mut self, first: i32, second: i32) {
+        self.consider(first);
+        self.consider(second);
+    }
+}
+
 // Choose the nearest edge independently on each axis, using the actual visible pane bounds.
 pub fn snap(rect: &mut RECT, peers: &[RECT], work: Option<&RECT>, gap: i32, threshold: i32) {
-    let nearest = |values: Vec<i32>| {
-        values
-            .into_iter()
-            .filter(|delta| delta.abs() <= threshold)
-            .min_by_key(|delta| delta.abs())
-            .unwrap_or(0)
-    };
-    let mut horizontal = Vec::new();
+    let mut horizontal = Nearest::new(threshold);
     if let Some(work) = work {
-        horizontal.extend([work.left + gap - rect.left, work.right - gap - rect.right]);
+        horizontal.pair(work.left + gap - rect.left, work.right - gap - rect.right);
     }
     for peer in peers {
         if rect.top < peer.bottom + gap + threshold && rect.bottom > peer.top - gap - threshold {
             let targets = AxisTargets::new(peer.left, peer.right, rect.right - rect.left, gap);
-            horizontal.extend([targets.after - rect.left, targets.before - rect.left]);
+            horizontal.pair(targets.after - rect.left, targets.before - rect.left);
             if (rect.top - peer.bottom).abs() <= gap + threshold
                 || (rect.bottom - peer.top).abs() <= gap + threshold
             {
-                horizontal.extend([targets.start - rect.left, targets.end - rect.left]);
+                horizontal.pair(targets.start - rect.left, targets.end - rect.left);
             }
         }
     }
-    let delta = nearest(horizontal);
+    let delta = horizontal.best.unwrap_or(0);
     rect.left += delta;
     rect.right += delta;
-    let mut vertical = Vec::new();
+    let mut vertical = Nearest::new(threshold);
     if let Some(work) = work {
-        vertical.extend([work.top + gap - rect.top, work.bottom - gap - rect.bottom]);
+        vertical.pair(work.top + gap - rect.top, work.bottom - gap - rect.bottom);
     }
     for peer in peers {
         if rect.left < peer.right + gap + threshold && rect.right > peer.left - gap - threshold {
             let targets = AxisTargets::new(peer.top, peer.bottom, rect.bottom - rect.top, gap);
-            vertical.extend([targets.after - rect.top, targets.before - rect.top]);
+            vertical.pair(targets.after - rect.top, targets.before - rect.top);
             if (rect.left - peer.right).abs() <= gap + threshold
                 || (rect.right - peer.left).abs() <= gap + threshold
             {
-                vertical.extend([targets.start - rect.top, targets.end - rect.top]);
+                vertical.pair(targets.start - rect.top, targets.end - rect.top);
             }
         }
     }
-    let delta = nearest(vertical);
+    let delta = vertical.best.unwrap_or(0);
     rect.top += delta;
     rect.bottom += delta;
 }
@@ -126,12 +152,6 @@ pub fn resize(
     let right = matches!(edge, WMSZ_RIGHT | WMSZ_TOPRIGHT | WMSZ_BOTTOMRIGHT);
     let top = matches!(edge, WMSZ_TOP | WMSZ_TOPLEFT | WMSZ_TOPRIGHT);
     let bottom = matches!(edge, WMSZ_BOTTOM | WMSZ_BOTTOMLEFT | WMSZ_BOTTOMRIGHT);
-    let nearest = |value: i32, candidates: Vec<i32>| {
-        candidates
-            .into_iter()
-            .filter(|target| (target - value).abs() <= threshold)
-            .min_by_key(|target| (target - value).abs())
-    };
     let beside = |peer: &&RECT| {
         ((proposal.left - peer.right).abs() <= gap + threshold
             || (proposal.right - peer.left).abs() <= gap + threshold)
@@ -156,9 +176,8 @@ pub fn resize(
                 } else {
                     *target > proposal.left
                 }
-            })
-            .collect();
-        if let Some(target) = nearest(value, candidates) {
+            });
+        if let Some(target) = Nearest::target(value, threshold, candidates) {
             if left {
                 rect.left = target;
             } else {
@@ -178,9 +197,8 @@ pub fn resize(
                 } else {
                     *target > proposal.top
                 }
-            })
-            .collect();
-        if let Some(target) = nearest(value, candidates) {
+            });
+        if let Some(target) = Nearest::target(value, threshold, candidates) {
             if top {
                 rect.top = target;
             } else {

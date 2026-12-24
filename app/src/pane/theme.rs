@@ -29,7 +29,7 @@ pub(super) fn material_chrome(backdrop: luciddesk_core::Backdrop, dark: bool) ->
         }
     };
     let (card, edge) = match backdrop.base() {
-        Backdrop::Acrylic => (if dark { 0.22 } else { 0.44 }, if dark { 0.18 } else { 0.16 }),
+        Backdrop::Acrylic | Backdrop::LiquidGlass => (if dark { 0.22 } else { 0.44 }, if dark { 0.18 } else { 0.16 }),
         Backdrop::Mica => (if dark { 0.30 } else { 0.50 }, 0.10),
         Backdrop::MicaAlt => (if dark { 0.45 } else { 0.70 }, if dark { 0.13 } else { 0.12 }),
         _ => (if dark { 0.65 } else { 0.72 }, if dark { 0.14 } else { 0.16 }),
@@ -54,7 +54,7 @@ pub(super) fn material_chrome(backdrop: luciddesk_core::Backdrop, dark: bool) ->
     } else { dark };
     let tab_base = if tab_dark { 0.10 } else { 0.09 };
     let material_weight = match backdrop.base() {
-        Backdrop::Acrylic => 1.08,
+        Backdrop::Acrylic | Backdrop::LiquidGlass => 1.08,
         Backdrop::Mica => 1.0,
         Backdrop::MicaAlt => 1.04,
         Backdrop::Translucent { .. } => 1.12,
@@ -188,7 +188,7 @@ pub fn panel_contrast(
     // Standard material recipes already provide a stable theme-colored base.
     // Add protection for custom transparency/strength and manual overrides.
     if !native
-        || (!matches!(
+        || (backdrop.base() != Backdrop::LiquidGlass && !matches!(
             backdrop,
             Backdrop::Solid { .. } | Backdrop::Translucent { .. }
         ) && backdrop.strength().unwrap_or(50) >= 50
@@ -211,6 +211,9 @@ pub fn panel_contrast(
             rgb.map(|c| c * alpha + 1.0 - alpha),
             rgb,
         )
+    } else if backdrop.base() == Backdrop::LiquidGlass {
+        // Opt-in text protection must handle any wallpaper color at all strengths.
+        ([0.; 3], [1.; 3], [if dark { 0. } else { 1. }; 3])
     } else {
         // Estimate how far a weakened native recipe can depart from its theme
         // base. This changes continuously with strength, rather than jumping
