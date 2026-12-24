@@ -12,7 +12,7 @@
 use crate::file_command::{
     FileCommand, LAST_SHELL_MENU_COMMAND_ID, Menu, canonical_verb, command_completed,
     file_command_completed, invoke_file_commands, menu_invocation, normalize_menu_label,
-    open_location, shell_items,
+    open_location, shell_item, shell_items,
 };
 use luciddesk_core::ShellIdentity;
 use std::{
@@ -44,6 +44,9 @@ use windows::{
             Shell::{
                 BHID_SFUIObject, CMF_CANRENAME, CMF_NORMAL, IContextMenu, IContextMenu2,
                 IContextMenu3, IObjectWithSelection, IShellItemArray, SHDefExtractIconW,
+                SHFILEINFOW, SHGFI_FLAGS, SHGFI_ICON, SHGFI_PIDL, SHGFI_SMALLICON,
+                SHGSI_FLAGS, SHGetFileInfoW, SHGetIDListFromObject, SHGetStockIconInfo,
+                SHSTOCKICONID, SHSTOCKICONINFO,
             },
             WindowsAndMessaging::{
                 DestroyIcon, GetMenuItemCount, GetMenuItemInfoW, HICON, HMENU, MENU_ITEM_MASK,
@@ -67,9 +70,17 @@ const ECS_CHECKED: u32 = 0x8;
 const ECF_HASSUBCOMMANDS: u32 = 0x001;
 const ECF_ISSEPARATOR: u32 = 0x020;
 
-// Built-in Windows 11 Share `IExplorerCommand` CLSID from
-// HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\CommandStore\shell\Windows.ModernShare
+// Built-in Windows 11 CommandStore `IExplorerCommand` CLSIDs from
+// HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\CommandStore\shell\*
 const CLSID_MODERN_SHARE: GUID = GUID::from_u128(0xe2bf_9676_5f8f_435c_97eb_1160_7a5b_edf7);
+const CLSID_SEND_TO_MY_PHONE: GUID = GUID::from_u128(0x2f78_8d0f_1317_441b_86d2_4725_301b_d49d);
+const CLSID_PIN_TO_HOME_FILE: GUID = GUID::from_u128(0x63e8_3cf9_0acb_4ae6_a075_7a7f_4514_a1cb);
+const CLSID_COMPRESS_TO: GUID = GUID::from_u128(0x7ae6_900f_6eb0_44a2_9ca1_db2f_7ef3_52af);
+
+// SHSTOCKICONID / SHGSI flags from shellapi.h
+const SIID_SHIELD: SHSTOCKICONID = SHSTOCKICONID(77);
+const SHGSI_ICON_FLAG: SHGSI_FLAGS = SHGSI_FLAGS(0x0000_0100);
+const SHGSI_SMALLICON_FLAG: SHGSI_FLAGS = SHGSI_FLAGS(0x0000_0001);
 
 const MAX_SUBMENU_DEPTH: usize = 3;
 const MAX_SUBMENU_ITEMS: usize = 48;
@@ -226,13 +237,14 @@ impl ModernContextMenu {
                 &mut bindings,
             );
 
-            // 2. Build Group 1 (Open / Primary) and Group 2 (Utilities) from IContextMenu
+            // 2. Build Section 1 (Primary + File Utilities + native Win11 CommandStore commands)
             let mut entries = Vec::new();
             let mut seen_labels = HashSet::new();
             let mut used_offsets = HashSet::new();
 
-            let group1 = build_primary_group(
+            let section1 = build_primary_and_utility_section(
                 selected,
+                &items,
                 &context,
                 &mut raw_items,
                 options,
@@ -241,30 +253,20 @@ impl ModernContextMenu {
                 &mut seen_labels,
                 &mut used_offsets,
             );
-            append_group(&mut entries, group1);
+            append_group(&mut entries, section1);
 
-            let group2 = build_utility_group(
-                selected,
-                &raw_items,
-                options,
-                &mut next_id,
-                &mut bindings,
-                &mut seen_labels,
-                &mut used_offsets,
-            );
-            append_group(&mut entries, group2);
-
-            // 3. Build Group 3 (Packaged Win11 Modern IExplorerCommand Extensions)
-            let group3 = build_packaged_extensions(
+            // 3. Build Section 2 (Packaged Win11 Modern IExplorerCommand Extensions)
+            let section2 = build_packaged_extensions(
                 selected,
                 &items,
                 &mut next_id,
                 &mut bindings,
                 &mut seen_labels,
             );
-            append_group(&mut entries, group3);
+            append_group(&mut entries, section2);
 
-            // 4. Footer: "Show more options" (Shift+F10)
+            // 4. Section 3 Footer: "Show more options" (no right-side shortcut text like native Win11;
+            // Shift+F10 keyboard shortcut is still wired in the flyout).
             let show_more_id = alloc_id(&mut next_id);
             bindings.insert(show_more_id, CommandBinding::ShowMoreOptions);
             append_group(
@@ -277,7 +279,7 @@ impl ModernContextMenu {
                     checked: false,
                     icon: None,
                     canonical_verb: Some("showmoreoptions".to_owned()),
-                    trailing: "Shift+F10".to_owned(),
+                    trailing: String::new(),
                     children: Vec::new(),
                 }],
             );
@@ -742,6 +744,7 @@ fn raw_to_modern_item(
     raw: &RawMenuItem,
     is_default: bool,
     trailing_override: Option<&str>,
+    icon_override: Option<MenuBitmap>,
     next_id: &mut u32,
     bindings: &mut HashMap<u32, CommandBinding>,
 ) -> Option<ModernMenuItem> {
@@ -750,7 +753,7 @@ fn raw_to_modern_item(
     }
     let mut children = Vec::new();
     for child in &raw.children {
-        if let Some(item) = raw_to_modern_item(child, false, None, next_id, bindings) {
+        if let Some(item) = raw_to_modern_item(child, false, None, None, next_id, bindings) {
             children.push(item);
         }
     }
@@ -778,7 +781,7 @@ fn raw_to_modern_item(
         enabled: raw.enabled,
         is_default,
         checked: raw.checked,
-        icon: raw.bitmap.clone(),
+        icon: raw.bitmap.clone().or(icon_override),
         canonical_verb: raw.verb.clone(),
         trailing,
         children,
@@ -792,6 +795,8 @@ fn push_raw_item(
     raw: &mut RawMenuItem,
     is_default: bool,
     expand_sub: bool,
+    trailing_override: Option<&str>,
+    icon_override: Option<MenuBitmap>,
     next_id: &mut u32,
     bindings: &mut HashMap<u32, CommandBinding>,
     seen_labels: &mut HashSet<String>,
@@ -812,7 +817,9 @@ fn push_raw_item(
     if norm.is_empty() || !seen_labels.insert(norm) {
         return false;
     }
-    if let Some(item) = raw_to_modern_item(raw, is_default, None, next_id, bindings) {
+    if let Some(item) =
+        raw_to_modern_item(raw, is_default, trailing_override, icon_override, next_id, bindings)
+    {
         if let Some(off) = raw.offset {
             used_offsets.insert(off);
         }
@@ -824,8 +831,9 @@ fn push_raw_item(
 }
 
 #[allow(clippy::too_many_arguments)]
-fn build_primary_group(
+fn build_primary_and_utility_section(
     selected: &[ShellIdentity],
+    items: &IShellItemArray,
     context: &IContextMenu,
     raw_items: &mut [RawMenuItem],
     options: ModernMenuOptions<'_>,
@@ -836,7 +844,8 @@ fn build_primary_group(
 ) -> Vec<ModernMenuItem> {
     let mut group = Vec::new();
 
-    // 1. Default action (MFS_DEFAULT, or canonical "open" / "explore")
+    // 1. Default Open action — regular weight (NOT bold, matching native Win11),
+    // with the item's real colored app/file icon and trailing "Enter".
     if let Some(idx) = raw_items
         .iter()
         .position(|r| r.is_default && !r.label.is_empty() && r.offset.is_some())
@@ -849,52 +858,85 @@ fn build_primary_group(
             })
         })
     {
+        let open_icon = if raw_items[idx].bitmap.is_none() {
+            selected.first().and_then(extract_item_small_icon)
+        } else {
+            None
+        };
         push_raw_item(
-            &mut group, context, &mut raw_items[idx], true, false,
+            &mut group, context, &mut raw_items[idx], false, false, Some("Enter"), open_icon,
             next_id, bindings, seen_labels, used_offsets,
         );
     }
 
-    // 2. Run as administrator
+    // 2. Native Win11 CommandStore: "Send to my phone" (if visible for this selection)
+    if let Some(item) = query_command_store_command(
+        "Windows.SendToMyPhone",
+        CLSID_SEND_TO_MY_PHONE,
+        "Windows.SendToMyPhone",
+        true,
+        items,
+        next_id,
+        bindings,
+        seen_labels,
+    ) {
+        group.push(item);
+    }
+
+    // 3. "Give access to" / "共享对象 >" from IContextMenu (safe lazy submenu)
+    if let Some(idx) = find_share_with_index(raw_items) {
+        if push_raw_item(
+            &mut group, context, &mut raw_items[idx], false, true, None, None,
+            next_id, bindings, seen_labels, used_offsets,
+        ) && let Some(ModernMenuItem::Command { canonical_verb, .. }) = group.last_mut()
+            && canonical_verb.is_none()
+        {
+            *canonical_verb = Some("Windows.Share".to_owned());
+        }
+    }
+
+    // 4. Run as administrator (`runas`, with real Windows UAC shield icon)
     if let Some(idx) = raw_items
         .iter()
         .position(|r| r.verb.as_deref().is_some_and(|v| v.eq_ignore_ascii_case("runas")))
     {
+        let shield_icon = if raw_items[idx].bitmap.is_none() {
+            extract_uac_shield_icon()
+        } else {
+            None
+        };
         push_raw_item(
-            &mut group, context, &mut raw_items[idx], false, false,
+            &mut group, context, &mut raw_items[idx], false, false, None, shield_icon,
             next_id, bindings, seen_labels, used_offsets,
         );
     }
 
-    // 3. Open in new window / Open file location
-    if let Some(idx) = raw_items.iter().position(|r| {
-        r.verb
-            .as_deref()
-            .is_some_and(|v| v.eq_ignore_ascii_case("opennewwindow"))
-    }) {
+    // 5. Open with (`openas` — populate lazy submenu!)
+    if let Some(idx) = find_open_with_index(raw_items) {
         push_raw_item(
-            &mut group, context, &mut raw_items[idx], false, false,
+            &mut group, context, &mut raw_items[idx], false, true, None, None,
             next_id, bindings, seen_labels, used_offsets,
         );
     }
 
+    // 6. Open file location (native Shell verb `"opencontaining"` for `.lnk`, or built-in for non-`.lnk` files/folders)
     let has_native_location = if let Some(idx) = raw_items.iter().position(|r| {
         r.verb.as_deref().is_some_and(|v| {
-            v.eq_ignore_ascii_case("openlocation")
+            v.eq_ignore_ascii_case("opencontaining")
+                || v.eq_ignore_ascii_case("openlocation")
                 || v.eq_ignore_ascii_case("findtarget")
                 || v.eq_ignore_ascii_case("openfilelocation")
         }) || (!options.open_location_label.is_empty()
             && normalize_menu_label(&r.label) == normalize_menu_label(options.open_location_label))
     }) {
         push_raw_item(
-            &mut group, context, &mut raw_items[idx], false, false,
+            &mut group, context, &mut raw_items[idx], false, false, None, None,
             next_id, bindings, seen_labels, used_offsets,
         )
     } else {
         false
     };
 
-    // Built-in Open file location for non-.lnk filesystem items (matches classic menu behavior)
     if !has_native_location
         && options.include_open_location
         && selected.len() == 1
@@ -923,38 +965,152 @@ fn build_primary_group(
         }
     }
 
-    // 4. Open with (`openas` — populate lazy submenu!)
-    if let Some(idx) = find_open_with_index(raw_items) {
+    // 7. Open in new window (for folders)
+    if let Some(idx) = raw_items.iter().position(|r| {
+        r.verb
+            .as_deref()
+            .is_some_and(|v| v.eq_ignore_ascii_case("opennewwindow"))
+    }) {
         push_raw_item(
-            &mut group, context, &mut raw_items[idx], false, true,
+            &mut group, context, &mut raw_items[idx], false, false, None, None,
             next_id, bindings, seen_labels, used_offsets,
         );
     }
 
-    // 5. Additional curated primary verbs
-    for verb in [
-        "edit",
-        "print",
-        "pintohome",
-        "pintostartscreen",
-        "empty",
-        "manage",
-        "mount",
-        "eject",
-        "Windows.Play",
-    ] {
+    // 8. Pin to Start (`pintostartscreen`)
+    if let Some(idx) = raw_items.iter().position(|r| {
+        r.verb
+            .as_deref()
+            .is_some_and(|v| v.eq_ignore_ascii_case("pintostartscreen"))
+    }) {
+        push_raw_item(
+            &mut group, context, &mut raw_items[idx], false, false, None, None,
+            next_id, bindings, seen_labels, used_offsets,
+        );
+    }
+
+    // 9. Pin to Quick access (`pintohome`) or Add to Favorites (`Windows.PinToHomeFile` / `Windows.AddToFavorites`)
+    let added_pin_home = if let Some(idx) = raw_items.iter().position(|r| {
+        r.verb
+            .as_deref()
+            .is_some_and(|v| v.eq_ignore_ascii_case("pintohome"))
+    }) {
+        push_raw_item(
+            &mut group, context, &mut raw_items[idx], false, false, None, None,
+            next_id, bindings, seen_labels, used_offsets,
+        )
+    } else {
+        false
+    };
+    if !added_pin_home {
+        if let Some(item) = query_command_store_command(
+            "Windows.PinToHomeFile",
+            CLSID_PIN_TO_HOME_FILE,
+            "Windows.PinToHomeFile",
+            true,
+            items,
+            next_id,
+            bindings,
+            seen_labels,
+        ) {
+            group.push(item);
+        }
+    }
+
+    // 10. Contextual Shell verbs (Edit, Print, Empty Recycle Bin, Manage, Mount, Eject, Play)
+    for verb in ["edit", "print", "empty", "manage", "mount", "eject", "Windows.Play"] {
         if let Some(idx) = raw_items
             .iter()
             .position(|r| r.verb.as_deref().is_some_and(|v| v.eq_ignore_ascii_case(verb)))
         {
             push_raw_item(
-                &mut group, context, &mut raw_items[idx], false, false,
+                &mut group, context, &mut raw_items[idx], false, false, None, None,
                 next_id, bindings, seen_labels, used_offsets,
             );
         }
     }
 
+    // 11. Extract all (archives)
+    push_verb_item(
+        &mut group, raw_items, &["extract", "Windows.CompressedFolder.ExtractAll"], None,
+        next_id, bindings, seen_labels, used_offsets,
+    );
+
+    // 12. Native Win11 "Compress to... >" (ZIP / 7z / TAR / Wizard submenu)
+    if let Some(item) = query_command_store_command(
+        "Windows.CompressTo",
+        CLSID_COMPRESS_TO,
+        "Windows.CompressTo",
+        true,
+        items,
+        next_id,
+        bindings,
+        seen_labels,
+    ) {
+        group.push(item);
+    } else {
+        push_verb_item(
+            &mut group, raw_items, &["compress", "Windows.CompressedFolder.CompressTo"], None,
+            next_id, bindings, seen_labels, used_offsets,
+        );
+    }
+
+    // 13. Copy as path (Shell verb or built-in fallback for filesystem selections)
+    let added_copy_path = push_verb_item(
+        &mut group, raw_items, &["copyaspath", "Windows.CopyAsPath"], Some("Ctrl+Shift+C"),
+        next_id, bindings, seen_labels, used_offsets,
+    );
+    if !added_copy_path
+        && options.include_copy_as_path
+        && !selected.is_empty()
+        && selected.iter().all(|s| s.file_system_path().is_some())
+    {
+        let norm = normalize_menu_label(options.copy_as_path_label);
+        if !norm.is_empty() && seen_labels.insert(norm) {
+            let id = alloc_id(next_id);
+            bindings.insert(id, CommandBinding::CopyAsPath);
+            group.push(ModernMenuItem::Command {
+                id,
+                label: options.copy_as_path_label.to_owned(),
+                enabled: true,
+                is_default: false,
+                checked: false,
+                icon: None,
+                canonical_verb: Some("copyaspath".to_owned()),
+                trailing: "Ctrl+Shift+C".to_owned(),
+                children: Vec::new(),
+            });
+        }
+    }
+
+    // 14. Properties (`Alt+Enter`)
+    push_verb_item(
+        &mut group, raw_items, &["properties"], Some("Alt+Enter"),
+        next_id, bindings, seen_labels, used_offsets,
+    );
+
     group
+}
+
+fn find_share_with_index(raw_items: &[RawMenuItem]) -> Option<usize> {
+    raw_items.iter().position(|r| {
+        !r.submenu.0.is_null()
+            && (r
+                .verb
+                .as_deref()
+                .is_some_and(|v| v.eq_ignore_ascii_case("sharing") || v.eq_ignore_ascii_case("share"))
+                || matches!(
+                    normalize_menu_label(&r.label).as_str(),
+                    "give access to"
+                        | "share with"
+                        | "共享对象"
+                        | "授與存取權給"
+                        | "アクセスを許可する"
+                        | "액세스 권한 부여"
+                        | "zugriff gewähren auf"
+                        | "предоставить доступ к"
+                ))
+    })
 }
 
 fn find_open_with_index(raw_items: &[RawMenuItem]) -> Option<usize> {
@@ -1001,7 +1157,7 @@ fn push_verb_item(
     if norm.is_empty() || !seen_labels.insert(norm) {
         return false;
     }
-    if let Some(item) = raw_to_modern_item(raw, false, trailing_hint, next_id, bindings) {
+    if let Some(item) = raw_to_modern_item(raw, false, trailing_hint, None, next_id, bindings) {
         if let Some(off) = raw.offset {
             used_offsets.insert(off);
         }
@@ -1012,62 +1168,39 @@ fn push_verb_item(
     }
 }
 
-fn build_utility_group(
-    selected: &[ShellIdentity],
-    raw_items: &[RawMenuItem],
-    options: ModernMenuOptions<'_>,
+#[allow(clippy::too_many_arguments)]
+fn query_command_store_command(
+    store_name: &str,
+    fallback_clsid: GUID,
+    canonical_verb: &str,
+    prefer_fluent_glyph: bool,
+    items: &IShellItemArray,
     next_id: &mut u32,
     bindings: &mut HashMap<u32, CommandBinding>,
     seen_labels: &mut HashSet<String>,
-    used_offsets: &mut HashSet<usize>,
-) -> Vec<ModernMenuItem> {
-    let mut group = Vec::new();
+) -> Option<ModernMenuItem> {
+    let reg_entry = read_command_store_entry(store_name);
+    let clsid = reg_entry
+        .as_ref()
+        .and_then(|e| e.clsid)
+        .unwrap_or(fallback_clsid);
+    let mui_verb = reg_entry.as_ref().and_then(|e| e.mui_verb.as_deref());
 
-    // Copy as path (Shell verb or built-in fallback for filesystem selections)
-    let added_copy_path = push_verb_item(
-        &mut group, raw_items, &["copyaspath", "Windows.CopyAsPath"], Some("Ctrl+Shift+C"),
-        next_id, bindings, seen_labels, used_offsets,
-    );
-    if !added_copy_path
-        && options.include_copy_as_path
-        && !selected.is_empty()
-        && selected.iter().all(|s| s.file_system_path().is_some())
-    {
-        let norm = normalize_menu_label(options.copy_as_path_label);
-        if !norm.is_empty() && seen_labels.insert(norm) {
-            let id = alloc_id(next_id);
-            bindings.insert(id, CommandBinding::CopyAsPath);
-            group.push(ModernMenuItem::Command {
-                id,
-                label: options.copy_as_path_label.to_owned(),
-                enabled: true,
-                is_default: false,
-                checked: false,
-                icon: None,
-                canonical_verb: Some("copyaspath".to_owned()),
-                trailing: "Ctrl+Shift+C".to_owned(),
-                children: Vec::new(),
-            });
-        }
-    }
-
-    // Extract / Compress if provided by Shell
-    push_verb_item(
-        &mut group, raw_items, &["extract", "Windows.CompressedFolder.ExtractAll"], None,
-        next_id, bindings, seen_labels, used_offsets,
-    );
-    push_verb_item(
-        &mut group, raw_items, &["compress", "Windows.CompressedFolder.CompressTo"], None,
-        next_id, bindings, seen_labels, used_offsets,
-    );
-
-    // Properties
-    push_verb_item(
-        &mut group, raw_items, &["properties"], Some("Alt+Enter"),
-        next_id, bindings, seen_labels, used_offsets,
-    );
-
-    group
+    let command: IExplorerCommand = unsafe {
+        CoCreateInstance(&clsid, None, CLSCTX_INPROC_SERVER | CLSCTX_LOCAL_SERVER).ok()?
+    };
+    query_live_explorer_command(
+        command,
+        None,
+        mui_verb,
+        Some(canonical_verb),
+        prefer_fluent_glyph,
+        items,
+        next_id,
+        bindings,
+        seen_labels,
+        0,
+    )
 }
 
 // ============================================================================
@@ -1228,6 +1361,9 @@ fn query_explorer_command(
     query_live_explorer_command(
         command,
         package_root,
+        None,
+        None,
+        false,
         items,
         next_id,
         bindings,
@@ -1236,9 +1372,13 @@ fn query_explorer_command(
     )
 }
 
+#[allow(clippy::too_many_arguments)]
 fn query_live_explorer_command(
     command: IExplorerCommand,
     package_root: Option<&Path>,
+    mui_verb_fallback: Option<&str>,
+    canonical_verb: Option<&str>,
+    prefer_fluent_glyph: bool,
     items: &IShellItemArray,
     next_id: &mut u32,
     bindings: &mut HashMap<u32, CommandBinding>,
@@ -1265,23 +1405,18 @@ fn query_live_explorer_command(
     let enabled = (state & ECS_DISABLED) == 0;
     let checked = (state & ECS_CHECKED) != 0;
 
-    let raw_title = read_explorer_command_title(&command, items)?;
-    let (label, trailing) = split_and_clean_label(&raw_title);
+    let raw_title = read_explorer_command_title(&command, items)
+        .filter(|t| !t.trim().is_empty())
+        .or_else(|| mui_verb_fallback.and_then(resolve_indirect_string))?;
+    let resolved_title = resolve_indirect_string(&raw_title).unwrap_or(raw_title);
+    let (label, trailing) = split_and_clean_label(&resolved_title);
     if label.is_empty() {
         return None;
     }
-    if depth == 0 {
-        let norm = normalize_menu_label(&label);
-        if norm.is_empty() || !seen_labels.insert(norm) {
-            return None;
-        }
-    }
-
-    let icon = read_explorer_command_icon(&command, items)
-        .and_then(|spec| load_icon_location_bgra(&spec, package_root));
 
     let mut children = Vec::new();
-    if (flags & ECF_HASSUBCOMMANDS) != 0 && depth < MAX_SUBMENU_DEPTH {
+    let has_subcommands = (flags & ECF_HASSUBCOMMANDS) != 0;
+    if has_subcommands && depth < MAX_SUBMENU_DEPTH {
         let mut raw_enum: *mut c_void = std::ptr::null_mut();
         if unsafe { command.EnumSubCommands(&raw mut raw_enum) }.is_ok() && !raw_enum.is_null() {
             let enumerator = unsafe { IEnumExplorerCommand::from_raw(raw_enum) };
@@ -1297,6 +1432,9 @@ fn query_live_explorer_command(
                 if let Some(child_item) = query_live_explorer_command(
                     child_cmd,
                     package_root,
+                    None,
+                    None,
+                    false,
                     items,
                     next_id,
                     bindings,
@@ -1308,7 +1446,25 @@ fn query_live_explorer_command(
             }
             children = clean_separators(children);
         }
+        // Skip submenu-only commands whose subcommand enumerator yielded zero visible items.
+        if children.is_empty() {
+            return None;
+        }
     }
+
+    if depth == 0 {
+        let norm = normalize_menu_label(&label);
+        if norm.is_empty() || !seen_labels.insert(norm) {
+            return None;
+        }
+    }
+
+    let icon = if prefer_fluent_glyph {
+        None
+    } else {
+        read_explorer_command_icon(&command, items)
+            .and_then(|spec| load_icon_location_bgra(&spec, package_root))
+    };
 
     let id = alloc_id(next_id);
     if children.is_empty() {
@@ -1321,7 +1477,7 @@ fn query_live_explorer_command(
         is_default: false,
         checked,
         icon,
-        canonical_verb: None,
+        canonical_verb: canonical_verb.map(str::to_owned),
         trailing,
         children,
     })
@@ -1426,6 +1582,8 @@ fn parse_file_explorer_context_menus(xml: &str) -> Vec<(String, GUID)> {
     const TAG_MENUS: &str = "fileexplorercontextmenus";
     const TAG_ITEM_TYPE: &str = "itemtype";
 
+    let cleaned = strip_xml_comments(xml);
+    let xml = cleaned.as_str();
     let mut results = Vec::new();
     let lower = xml.to_ascii_lowercase();
     let mut cursor = 0;
@@ -1456,6 +1614,22 @@ fn parse_file_explorer_context_menus(xml: &str) -> Vec<(String, GUID)> {
     }
 
     results
+}
+
+fn strip_xml_comments(xml: &str) -> String {
+    let mut out = String::with_capacity(xml.len());
+    let mut rest = xml;
+    while let Some(start) = rest.find("<!--") {
+        out.push_str(&rest[..start]);
+        let after = &rest[start + 4..];
+        if let Some(end) = after.find("-->") {
+            rest = &after[end + 3..];
+        } else {
+            return out;
+        }
+    }
+    out.push_str(rest);
+    out
 }
 
 fn find_xml_element_body(lower: &str, local_name: &str, from: usize) -> Option<(usize, usize, usize)> {
@@ -1797,13 +1971,98 @@ fn is_clsid_registered(package_full_name: &str, clsid: &GUID) -> bool {
     reg_open(HKEY_CLASSES_ROOT, &classic).is_some()
 }
 
-fn read_command_store_clsid(command_name: &str) -> Option<GUID> {
+struct CommandStoreEntry {
+    clsid: Option<GUID>,
+    mui_verb: Option<String>,
+}
+
+fn read_command_store_entry(command_name: &str) -> Option<CommandStoreEntry> {
     let path = format!(
         r"SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\CommandStore\shell\{command_name}"
     );
     let key = reg_open(HKEY_LOCAL_MACHINE, &path)?;
-    let handler = reg_read_string(&key, "ExplorerCommandHandler")?;
-    parse_guid(&handler)
+    let clsid = reg_read_string(&key, "ExplorerCommandHandler").and_then(|s| parse_guid(&s));
+    let mui_verb = reg_read_string(&key, "MUIVerb");
+    Some(CommandStoreEntry { clsid, mui_verb })
+}
+
+fn read_command_store_clsid(command_name: &str) -> Option<GUID> {
+    read_command_store_entry(command_name)?.clsid
+}
+
+windows_core::link!("shlwapi.dll" "system" fn SHLoadIndirectString(
+    psz_source: PCWSTR,
+    psz_out_buf: PWSTR,
+    cch_out_buf: u32,
+    ppv_reserved: *mut *mut c_void,
+) -> HRESULT);
+
+fn resolve_indirect_string(raw: &str) -> Option<String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    if !trimmed.starts_with('@') {
+        return Some(trimmed.to_owned());
+    }
+    let source = HSTRING::from(trimmed);
+    let mut buf = [0u16; 256];
+    let hr = unsafe {
+        SHLoadIndirectString(
+            PCWSTR(source.as_ptr()),
+            PWSTR(buf.as_mut_ptr()),
+            buf.len() as u32,
+            std::ptr::null_mut(),
+        )
+    };
+    if hr.is_err() {
+        return None;
+    }
+    let end = buf.iter().position(|&u| u == 0).unwrap_or(buf.len());
+    (end > 0).then(|| String::from_utf16_lossy(&buf[..end]))
+}
+
+/// Extracts the Shell item's real small icon (without link overlay) for the default `Open` row.
+fn extract_item_small_icon(identity: &ShellIdentity) -> Option<MenuBitmap> {
+    unsafe {
+        let item = shell_item(identity).ok()?;
+        let pidl = SHGetIDListFromObject(&item).ok()?;
+        let mut sfi = SHFILEINFOW::default();
+        let flags: SHGFI_FLAGS = SHGFI_PIDL | SHGFI_ICON | SHGFI_SMALLICON;
+        let ok = SHGetFileInfoW(
+            PCWSTR(pidl.cast()),
+            windows::Win32::Storage::FileSystem::FILE_FLAGS_AND_ATTRIBUTES(0),
+            Some(&raw mut sfi),
+            size_of::<SHFILEINFOW>() as u32,
+            flags,
+        );
+        CoTaskMemFree(Some(pidl.cast()));
+        if ok == 0 || sfi.hIcon.is_invalid() {
+            return None;
+        }
+        let bitmap = hicon_to_bgra(sfi.hIcon);
+        let _ = DestroyIcon(sfi.hIcon);
+        bitmap
+    }
+}
+
+/// Extracts Windows' real colored UAC shield icon (`SIID_SHIELD`) for `Run as administrator`.
+fn extract_uac_shield_icon() -> Option<MenuBitmap> {
+    unsafe {
+        let mut info = SHSTOCKICONINFO {
+            cbSize: size_of::<SHSTOCKICONINFO>() as u32,
+            ..Default::default()
+        };
+        if SHGetStockIconInfo(SIID_SHIELD, SHGSI_ICON_FLAG | SHGSI_SMALLICON_FLAG, &raw mut info)
+            .is_err()
+            || info.hIcon.is_invalid()
+        {
+            return None;
+        }
+        let bitmap = hicon_to_bgra(info.hIcon);
+        let _ = DestroyIcon(info.hIcon);
+        bitmap
+    }
 }
 
 // ============================================================================
@@ -2238,12 +2497,12 @@ mod tests {
             ModernMenuAction::Rename
         );
 
-        // Footer ends with Show more options (Shift+F10)
+        // Footer ends with Show more options (no right-side shortcut text, matching native Win11)
         let last = menu.items().last().unwrap();
         match last {
             ModernMenuItem::Command { id, trailing, .. } => {
                 assert_eq!(*id, menu.show_more_options_id());
-                assert_eq!(trailing, "Shift+F10");
+                assert_eq!(trailing, "");
             }
             ModernMenuItem::Separator => panic!("menu must not end with separator"),
         }
@@ -2261,7 +2520,7 @@ mod tests {
                 .any(|w| matches!(w, [ModernMenuItem::Separator, ModernMenuItem::Separator]))
         );
 
-        // Primary verbs include a default Open item and Properties
+        // Primary section includes non-bold Open (with "Enter" + real app/file icon), Copy as path, Properties
         let commands: Vec<_> = menu
             .items()
             .iter()
@@ -2270,21 +2529,33 @@ mod tests {
                     label,
                     is_default,
                     canonical_verb,
+                    trailing,
                     children,
                     icon,
                     ..
-                } => Some((label.as_str(), *is_default, canonical_verb.as_deref(), children.len(), icon.is_some())),
+                } => Some((
+                    label.as_str(),
+                    *is_default,
+                    canonical_verb.as_deref(),
+                    trailing.as_str(),
+                    children.len(),
+                    icon.is_some(),
+                )),
                 ModernMenuItem::Separator => None,
             })
             .collect();
-        assert!(commands.iter().any(|(_, is_def, _, _, _)| *is_def));
-        assert!(commands.iter().any(|(_, _, verb, _, _)| *verb == Some("properties")));
-        assert!(commands.iter().any(|(_, _, verb, _, _)| *verb == Some("copyaspath")));
+        assert!(
+            commands
+                .iter()
+                .any(|(_, is_def, _, trailing, _, has_icon)| !*is_def && *trailing == "Enter" && *has_icon)
+        );
+        assert!(commands.iter().any(|(_, _, verb, _, _, _)| *verb == Some("properties")));
+        assert!(commands.iter().any(|(_, _, verb, _, _, _)| *verb == Some("copyaspath")));
 
         // Verify "Open with" submenu populated when present
-        if let Some((_, _, _, child_count, _)) = commands
+        if let Some((_, _, _, _, child_count, _)) = commands
             .iter()
-            .find(|(_, _, verb, _, _)| *verb == Some("openas"))
+            .find(|(_, _, verb, _, _, _)| *verb == Some("openas"))
         {
             assert!(*child_count > 0, "Open with submenu should populate via WM_INITMENUPOPUP");
         }
@@ -2376,6 +2647,63 @@ mod tests {
         normalize_bgra_alpha(&mut straight, false);
         assert_eq!(straight[3], 128);
         assert!((127..=128).contains(&straight[0]));
+    }
+
+    #[test]
+    fn modern_menu_builds_for_real_lnk_shortcut_with_native_win11_parity() {
+        let _sta = crate::ShellApartment::initialize_sta().unwrap();
+        // Find a real read-only .lnk shortcut in Start Menu or Public Desktop to verify live parity.
+        let mut candidates = Vec::new();
+        for dir in [
+            PathBuf::from(r"C:\ProgramData\Microsoft\Windows\Start Menu\Programs"),
+            PathBuf::from(r"C:\Users\Public\Desktop"),
+        ] {
+            if let Ok(entries) = fs::read_dir(&dir) {
+                for entry in entries.flatten() {
+                    let p = entry.path();
+                    if p.extension().is_some_and(|e| e.eq_ignore_ascii_case("lnk")) {
+                        candidates.push(p);
+                        break;
+                    }
+                }
+            }
+        }
+        let Some(lnk) = candidates.into_iter().next() else {
+            return;
+        };
+
+        let id = ShellIdentity::FileSystem {
+            path: lnk.clone(),
+            volume_id: None,
+            file_id: None,
+        };
+        let menu = ModernContextMenu::build(&[id], test_options()).unwrap();
+        assert_eq!(menu.quick_actions().len(), 5);
+
+        // Verify Open has real colored app bitmap icon, non-bold weight, and Enter trailing
+        assert!(menu.items().iter().any(|item| matches!(
+            item,
+            ModernMenuItem::Command {
+                trailing,
+                icon: Some(_),
+                is_default: false,
+                ..
+            } if trailing == "Enter"
+        )));
+        // Verify native .lnk "Open file location" (`opencontaining`) is present
+        assert!(menu.items().iter().any(|item| matches!(
+            item,
+            ModernMenuItem::Command {
+                canonical_verb: Some(verb),
+                ..
+            } if verb.eq_ignore_ascii_case("opencontaining")
+        )));
+        // Verify Show more options has empty trailing text (Shift+F10 stays keyboard-only)
+        assert!(matches!(
+            menu.items().last(),
+            Some(ModernMenuItem::Command { id, trailing, .. })
+                if *id == menu.show_more_options_id() && trailing.is_empty()
+        ));
     }
 
     #[test]

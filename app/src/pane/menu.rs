@@ -135,11 +135,10 @@ pub(super) fn has_leading_column(rows: &[Entry]) -> bool {
 }
 
 pub const ROW_HEIGHT: f32 = super::control_style::HEIGHT;
-pub const ACTION_BAR_HEIGHT: f32 = 44.0;
+pub const ACTION_BAR_HEIGHT: f32 = 58.0;
 pub const ACTION_BAR_DIVIDER: f32 = 7.0;
-pub const ACTION_BUTTON_WIDTH: f32 = 40.0;
-pub const ACTION_BUTTON_HEIGHT: f32 = 34.0;
-const ACTION_BUTTON_GAP: f32 = 4.0;
+pub const ACTION_BUTTON_WIDTH: f32 = 58.0;
+pub const ACTION_BUTTON_HEIGHT: f32 = 50.0;
 pub(super) const CLOSE_ICON: &str = "\u{e8bb}";
 pub(super) const CORNER_RADIUS: f32 = luciddesk_window::control_style::WINDOW_RADIUS;
 const SUBMENU_GAP: f32 = 4.0;
@@ -188,8 +187,7 @@ pub(super) fn action_bar_min_width(bar: &ActionBar) -> f32 {
     if bar.buttons.is_empty() {
         return 0.0;
     }
-    let count = bar.buttons.len() as f32;
-    16.0 + count * ACTION_BUTTON_WIDTH + (count - 1.0).max(0.0) * ACTION_BUTTON_GAP
+    8.0 + bar.buttons.len() as f32 * ACTION_BUTTON_WIDTH
 }
 
 pub(super) fn action_bar_top(rows: &[Entry], bar: &ActionBar) -> f32 {
@@ -215,15 +213,19 @@ pub(super) fn action_button_rect(
     rows: &[Entry],
 ) -> luciddesk_core::RectDip {
     let count = bar.buttons.len().max(1);
-    let inner_left = 8.0;
-    let inner_width = (menu_width - 16.0).max(ACTION_BUTTON_WIDTH);
-    let gaps = ACTION_BUTTON_GAP * count.saturating_sub(1) as f32;
-    let step = ((inner_width - gaps) / count as f32).clamp(32.0, 52.0);
-    let total = step * count as f32 + gaps;
-    let start_x = inner_left + ((inner_width - total) * 0.5).max(0.0);
-    let x = start_x + index as f32 * (step + ACTION_BUTTON_GAP);
+    let inner_left = 4.0;
+    let inner_width = (menu_width - 8.0).max(ACTION_BUTTON_WIDTH);
+    let step = inner_width / count as f32;
+    let x = inner_left + index as f32 * step;
     let y = action_bar_top(rows, bar) + (ACTION_BAR_HEIGHT - ACTION_BUTTON_HEIGHT) * 0.5;
     luciddesk_core::RectDip::from_bounds(x, y, step, ACTION_BUTTON_HEIGHT)
+}
+
+pub(super) fn action_bar_separator_x(bar: &ActionBar, index: usize, menu_width: f32) -> f32 {
+    let count = bar.buttons.len().max(1);
+    let inner_width = (menu_width - 8.0).max(ACTION_BUTTON_WIDTH);
+    let step = inner_width / count as f32;
+    4.0 + (index + 1) as f32 * step
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -2641,12 +2643,29 @@ fn flyout_with_action_bar_and_bitmap_icons_renders_colored_icons_and_bar() {
         // Verify the bright green bitmap icon was rendered inside row 2's leading 16x16 icon slot.
         let ext_top = row_top_with_bar(&rows, 2, Some(&bar)).round() as u32;
         let icon_y = ext_top + ((ROW_HEIGHT - 16.0) * 0.5).round() as u32 + 8;
-        let icon_x = 13 + 8;
+        let icon_x = 14 + 8;
         let offset = ((icon_y * width + icon_x) * 4) as usize;
         let px = &pixels[offset..offset + 4];
         assert!(
             px[1] > 200 && px[0] < 40 && px[2] < 40 && px[3] > 200,
             "expected crisp green bitmap icon at ({icon_x},{icon_y}), got BGRA={px:?} (dark={dark})"
         );
+        // Verify labeled action bar renders text pixels in the bottom half of the first button.
+        let b0 = action_button_rect(&bar, 0, width_dip, &rows);
+        let label_y0 = (b0.y + 27.0).round() as usize;
+        let label_y1 = (b0.y + 45.0).round() as usize;
+        let label_x0 = (b0.x + 2.0).round() as usize;
+        let label_x1 = (b0.x + b0.width - 2.0).round() as usize;
+        let bg_sample = &pixels[(((b0.y + 1.0) as usize * width as usize + (b0.x + 1.0) as usize) * 4)
+            ..(((b0.y + 1.0) as usize * width as usize + (b0.x + 1.0) as usize) * 4 + 4)];
+        let has_label_ink = (label_y0..label_y1).any(|y| {
+            (label_x0..label_x1).any(|x| {
+                let o = (y * width as usize + x) * 4;
+                pixels[o].abs_diff(bg_sample[0]) > 25
+                    || pixels[o + 1].abs_diff(bg_sample[1]) > 25
+                    || pixels[o + 2].abs_diff(bg_sample[2]) > 25
+            })
+        });
+        assert!(has_label_ink, "expected labeled action bar text ink in button 0 (dark={dark})");
     }
 }

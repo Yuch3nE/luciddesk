@@ -550,7 +550,7 @@ impl Drop for Menu {
     }
 }
 
-fn shell_item(identity: &ShellIdentity) -> Result<IShellItem> {
+pub(crate) fn shell_item(identity: &ShellIdentity) -> Result<IShellItem> {
     let name = HSTRING::from(identity.activation_name());
     unsafe { SHCreateItemFromParsingName(&name, None) }
 }

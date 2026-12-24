@@ -163,6 +163,8 @@ pub struct Renderer {
     sort_icons: windows::canvas::TextFormat,
     menu_shortcut: windows::canvas::TextFormat,
     menu_icons: windows::canvas::TextFormat,
+    action_bar_icons: windows::canvas::TextFormat,
+    action_bar_label: windows::canvas::TextFormat,
     icons: windows::canvas::TextFormat,
     folder_title_emoji: std::cell::OnceCell<Option<windows::canvas::TextFormat>>,
     empty_icon: windows::canvas::TextFormat,
@@ -224,7 +226,12 @@ impl Renderer {
         action_bar: Option<&super::menu::ActionBar>,
     ) -> f32 {
         let has_leading_icon = super::menu::has_leading_column(rows);
-        let horizontal_padding = if has_leading_icon { 52.0 } else { 32.0 };
+        let has_action_bar = action_bar.is_some_and(|bar| !bar.buttons.is_empty());
+        let horizontal_padding = if has_leading_icon {
+            if has_action_bar { 58.0 } else { 52.0 }
+        } else {
+            32.0
+        };
         let bar_min = action_bar
             .map(super::menu::action_bar_min_width)
             .unwrap_or(0.0);
@@ -397,7 +404,12 @@ impl Renderer {
                         )?;
                         target.fill_rounded_rect(
                             &RoundedRect {
-                                rect: Rect::from_xywh(rect.x, rect.y, rect.width, rect.height),
+                                rect: Rect::from_xywh(
+                                    rect.x + 2.0,
+                                    rect.y,
+                                    (rect.width - 4.0).max(0.0),
+                                    rect.height,
+                                ),
                                 radius_x: 5.0,
                                 radius_y: 5.0,
                             },
@@ -405,17 +417,39 @@ impl Renderer {
                         );
                     }
                 }
+                // Subtle vertical dividers between adjacent Win11 action bar buttons
+                // (hidden adjacent to a hovered/focused enabled button, matching Win11 24H2+).
+                let bar_top = super::menu::action_bar_top(rows, bar);
+                let vdiv_h = 28.0_f32;
+                let vdiv_y = snap(bar_top + (super::menu::ACTION_BAR_HEIGHT - vdiv_h) * 0.5);
+                for index in 0..bar.buttons.len().saturating_sub(1) {
+                    let left_hot = bar.buttons[index].enabled
+                        && action_highlights.get(index).copied().unwrap_or(0.0) > 0.05;
+                    let right_hot = bar.buttons[index + 1].enabled
+                        && action_highlights.get(index + 1).copied().unwrap_or(0.0) > 0.05;
+                    if !left_hot && !right_hot {
+                        let sep_x = snap(super::menu::action_bar_separator_x(bar, index, width));
+                        target.fill_rect(&Rect::from_xywh(sep_x, vdiv_y, px, vdiv_h), &*divider);
+                    }
+                }
+                // Full-width horizontal divider separating the action bar from the menu list.
                 let div_y = snap(super::menu::action_bar_divider_y(rows, bar));
                 target.fill_rect(
-                    &Rect::from_xywh(8.0, div_y, (width - 16.0).max(0.0), px),
+                    &Rect::from_xywh(1.0, div_y, (width - 2.0).max(0.0), px),
                     &*divider,
                 );
             }
+            let divider_inset = if active_bar.is_some() { 1.0 } else { 8.0 };
             for (index, row) in rows.iter().enumerate() {
                 let top = super::menu::row_top_with_bar(rows, index, active_bar);
                 if row.id == 0 {
                     target.fill_rect(
-                        &Rect::from_xywh(8.0, snap(top + 3.5), (width - 16.0).max(0.0), px),
+                        &Rect::from_xywh(
+                            divider_inset,
+                            snap(top + 3.5),
+                            (width - divider_inset * 2.0).max(0.0),
+                            px,
+                        ),
                         &*divider,
                     );
                     continue;
@@ -459,6 +493,7 @@ impl Renderer {
         action_bar: Option<&super::menu::ActionBar>,
     ) {
         const ICON_SIZE: f32 = 16.0;
+        let icon_left = if action_bar.is_some() { 14.0 } else { 13.0 };
         for (index, row) in rows.iter().enumerate() {
             if row.id == 0 {
                 continue;
@@ -466,7 +501,7 @@ impl Renderer {
             if let Some(bitmap) = &row.bitmap {
                 let top = super::menu::row_top_with_bar(rows, index, action_bar);
                 let slot = Rect::from_xywh(
-                    13.0,
+                    icon_left,
                     top + (super::menu::ROW_HEIGHT - ICON_SIZE) * 0.5,
                     ICON_SIZE,
                     ICON_SIZE,
@@ -495,13 +530,30 @@ impl Renderer {
         if let Some(bar) = action_bar {
             for (index, button) in bar.buttons.iter().enumerate() {
                 let rect = super::menu::action_button_rect(bar, index, width, rows);
-                let slot = Rect::from_xywh(rect.x, rect.y, rect.width, rect.height);
                 let brush = if button.enabled { text } else { disabled };
-                target.clipped_icon(button.icon, &self.icons, &slot, brush);
+                let icon_slot = Rect::from_xywh(rect.x, rect.y + 6.0, rect.width, 20.0);
+                target.clipped_icon(button.icon, &self.action_bar_icons, &icon_slot, brush);
+                let label_slot = Rect::from_xywh(
+                    rect.x + 2.0,
+                    rect.y + 27.0,
+                    (rect.width - 4.0).max(0.0),
+                    18.0,
+                );
+                target.clipped_cached_text(
+                    button.label.as_ref(),
+                    &self.action_bar_label,
+                    &label_slot,
+                    brush,
+                );
             }
         }
         let has_leading_icon = super::menu::has_leading_column(rows);
-        let label_left = if has_leading_icon { 36.0 } else { 14.0 };
+        let icon_left = if action_bar.is_some() { 13.0 } else { 12.0 };
+        let label_left = if has_leading_icon {
+            if action_bar.is_some() { 40.0 } else { 36.0 }
+        } else {
+            14.0
+        };
         for (index, row) in rows.iter().enumerate() {
             if row.id == 0 { continue; }
             let top = super::menu::row_top_with_bar(rows, index, action_bar);
@@ -510,7 +562,7 @@ impl Renderer {
             let trailing_width = row.trailing_width();
             let label_right_pad = if trailing_width > 0.0 { trailing_width + 18.0 } else { 14.0 };
             if has_leading_icon && row.bitmap.is_none() && !row.icon.is_empty() {
-                let slot = Rect::from_xywh(12.0, top, 18.0, super::menu::ROW_HEIGHT);
+                let slot = Rect::from_xywh(icon_left, top, 18.0, super::menu::ROW_HEIGHT);
                 if row
                     .icon
                     .chars()
@@ -624,6 +676,11 @@ impl Renderer {
             .with_paragraph_alignment(ParagraphAlignment::Center)
             .with_word_wrapping(WordWrapping::NoWrap);
         canvas::ellipsis(&menu_shortcut)?;
+        let action_bar_label = canvas_result(TextFormat::new(&family, 11.0))?
+            .with_alignment(TextAlignment::Center)
+            .with_paragraph_alignment(ParagraphAlignment::Center)
+            .with_word_wrapping(WordWrapping::NoWrap);
+        canvas::ellipsis(&action_bar_label)?;
         let icon_family = super::fonts::icon_family();
         let glyph_format = |size| canvas::glyph_format(icon_family, size, TextAlignment::Center);
         Ok(Self {
@@ -657,6 +714,8 @@ impl Renderer {
             sort_icons: glyph_format(10.0)?,
             menu_shortcut,
             menu_icons: glyph_format(12.0)?,
+            action_bar_icons: glyph_format(16.0)?,
+            action_bar_label,
             icons: glyph_format(14.0)?,
             folder_title_emoji: std::cell::OnceCell::new(),
             empty_icon: glyph_format(18.0)?,

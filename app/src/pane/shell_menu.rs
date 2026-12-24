@@ -72,13 +72,20 @@ fn verb_fallback_glyph(verb: Option<&str>) -> &'static str {
     };
     if verb.eq_ignore_ascii_case("open") || verb.eq_ignore_ascii_case("explore") {
         "\u{e8e5}"
+    } else if verb.eq_ignore_ascii_case("Windows.SendToMyPhone")
+        || verb.eq_ignore_ascii_case("sendtomyphone")
+    {
+        "\u{e8ea}"
+    } else if verb.eq_ignore_ascii_case("Windows.Share") || verb.eq_ignore_ascii_case("share") {
+        "\u{e72d}"
     } else if verb.eq_ignore_ascii_case("runas") {
-        "\u{e7ef}"
-    } else if verb.eq_ignore_ascii_case("openlocation")
+        "\u{ea18}"
+    } else if verb.eq_ignore_ascii_case("opencontaining")
+        || verb.eq_ignore_ascii_case("openlocation")
         || verb.eq_ignore_ascii_case("findtarget")
         || verb.eq_ignore_ascii_case("openfilelocation")
     {
-        "\u{e838}"
+        "\u{ed25}"
     } else if verb.eq_ignore_ascii_case("opennewwindow") {
         "\u{e8a7}"
     } else if verb.eq_ignore_ascii_case("openas") {
@@ -91,22 +98,28 @@ fn verb_fallback_glyph(verb: Option<&str>) -> &'static str {
         || verb.eq_ignore_ascii_case("pintostartscreen")
     {
         "\u{e718}"
+    } else if verb.eq_ignore_ascii_case("Windows.PinToHomeFile")
+        || verb.eq_ignore_ascii_case("Windows.AddToFavorites")
+        || verb.eq_ignore_ascii_case("addtofavorites")
+    {
+        "\u{e734}"
     } else if verb.eq_ignore_ascii_case("copyaspath")
         || verb.eq_ignore_ascii_case("Windows.CopyAsPath")
     {
-        "\u{e71b}"
-    } else if verb.eq_ignore_ascii_case("extract")
+        "\u{e756}"
+    } else if verb.eq_ignore_ascii_case("Windows.CompressTo")
+        || verb.eq_ignore_ascii_case("extract")
         || verb.eq_ignore_ascii_case("Windows.CompressedFolder.ExtractAll")
         || verb.eq_ignore_ascii_case("compress")
         || verb.eq_ignore_ascii_case("Windows.CompressedFolder.CompressTo")
     {
         "\u{f012}"
     } else if verb.eq_ignore_ascii_case("properties") {
-        "\u{e946}"
+        "\u{e90f}"
     } else if verb.eq_ignore_ascii_case("empty") {
         "\u{e74d}"
     } else if verb.eq_ignore_ascii_case("showmoreoptions") {
-        "\u{e712}"
+        "\u{e8a7}"
     } else {
         ""
     }
@@ -317,9 +330,9 @@ mod tests {
         assert!(bar.buttons.iter().all(|b| !b.icon.is_empty()));
 
         let entries: Vec<Entry> = modern.items().iter().map(convert_item).collect();
-        assert!(entries.iter().any(|e| e.bold));
+        assert!(entries.iter().any(|e| e.trailing == "Enter" && !e.bold));
         assert_eq!(entries.last().unwrap().id, modern.show_more_options_id() as i32);
-        assert_eq!(entries.last().unwrap().trailing, "Shift+F10");
+        assert_eq!(entries.last().unwrap().trailing, "");
 
         let _ = std::fs::remove_file(&file);
         let _ = std::fs::remove_dir(&dir);
