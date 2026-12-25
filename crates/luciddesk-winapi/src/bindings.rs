@@ -31910,6 +31910,8 @@ pub mod Windows {
                 unsafe { SetLastError(dwerrcode) }
             }
             pub const APPMODEL_ERROR_NO_PACKAGE: WIN32_ERROR = WIN32_ERROR(15700);
+            pub const CLASS_E_CLASSNOTAVAILABLE: windows_core::HRESULT =
+                windows_core::HRESULT(0x80040111_u32 as _);
             pub const CLIPBRD_E_CANT_OPEN: windows_core::HRESULT =
                 windows_core::HRESULT(0x800401D0_u32 as _);
             #[repr(transparent)]
@@ -53130,6 +53132,34 @@ pub mod Windows {
                     }
                 }
                 #[inline]
+                pub unsafe fn CoRegisterClassObject<P1>(
+                    rclsid: *const windows_core::GUID,
+                    punk: P1,
+                    dwclscontext: CLSCTX,
+                    flags: REGCLS,
+                ) -> windows_core::Result<u32>
+                where
+                    P1: windows_core::Param<windows_core::IUnknown>,
+                {
+                    windows_core::link!("ole32.dll" "system" fn CoRegisterClassObject(rclsid : *const windows_core::GUID, punk : *mut core::ffi::c_void, dwclscontext : CLSCTX, flags : u32, lpdwregister : *mut u32) -> windows_core::HRESULT);
+                    unsafe {
+                        let mut result__ = core::mem::zeroed();
+                        CoRegisterClassObject(
+                            rclsid,
+                            punk.param().abi(),
+                            dwclscontext,
+                            flags.0 as _,
+                            &mut result__,
+                        )
+                        .map(|| result__)
+                    }
+                }
+                #[inline]
+                pub unsafe fn CoRevokeClassObject(dwregister: u32) -> windows_core::Result<()> {
+                    windows_core::link!("ole32.dll" "system" fn CoRevokeClassObject(dwregister : u32) -> windows_core::HRESULT);
+                    unsafe { CoRevokeClassObject(dwregister).ok() }
+                }
+                #[inline]
                 pub unsafe fn CoTaskMemFree(pv: Option<*const core::ffi::c_void>) {
                     windows_core::link!("combase.dll" "system" fn CoTaskMemFree(pv : *const core::ffi::c_void));
                     unsafe { CoTaskMemFree(pv.unwrap_or(core::mem::zeroed()) as _) }
@@ -53394,6 +53424,119 @@ pub mod Windows {
                     EnumObjectParam: usize,
                     RevokeObjectParam: usize,
                 }
+                windows_core::imp::define_interface!(
+                    IClassFactory,
+                    IClassFactory_Vtbl,
+                    0x00000001_0000_0000_c000_000000000046
+                );
+                windows_core::imp::interface_hierarchy!(IClassFactory, windows_core::IUnknown);
+                impl IClassFactory {
+                    pub unsafe fn CreateInstance<P0, T>(
+                        &self,
+                        punkouter: P0,
+                    ) -> windows_core::Result<T>
+                    where
+                        P0: windows_core::Param<windows_core::IUnknown>,
+                        T: windows_core::Interface,
+                    {
+                        let mut result__ = core::ptr::null_mut();
+                        unsafe {
+                            (windows_core::Interface::vtable(self).CreateInstance)(
+                                windows_core::Interface::as_raw(self),
+                                punkouter.param().abi(),
+                                &T::IID,
+                                &mut result__,
+                            )
+                            .and_then(|| windows_core::imp::from_abi(result__))
+                        }
+                    }
+                    pub unsafe fn LockServer(&self, flock: bool) -> windows_core::Result<()> {
+                        unsafe {
+                            (windows_core::Interface::vtable(self).LockServer)(
+                                windows_core::Interface::as_raw(self),
+                                flock.into(),
+                            )
+                            .ok()
+                        }
+                    }
+                }
+                #[repr(C)]
+                #[doc(hidden)]
+                pub struct IClassFactory_Vtbl {
+                    pub base__: windows_core::IUnknown_Vtbl,
+                    pub CreateInstance: unsafe extern "system" fn(
+                        *mut core::ffi::c_void,
+                        *mut core::ffi::c_void,
+                        *const windows_core::GUID,
+                        *mut *mut core::ffi::c_void,
+                    )
+                        -> windows_core::HRESULT,
+                    pub LockServer: unsafe extern "system" fn(
+                        *mut core::ffi::c_void,
+                        windows_core::BOOL,
+                    )
+                        -> windows_core::HRESULT,
+                }
+                pub trait IClassFactory_Impl: windows_core::IUnknownImpl {
+                    fn CreateInstance(
+                        &self,
+                        punkouter: windows_core::Ref<windows_core::IUnknown>,
+                        riid: *const windows_core::GUID,
+                        ppvobject: *mut *mut core::ffi::c_void,
+                    ) -> windows_core::Result<()>;
+                    fn LockServer(&self, flock: windows_core::BOOL) -> windows_core::Result<()>;
+                }
+                impl IClassFactory_Vtbl {
+                    pub const fn new<Identity: IClassFactory_Impl, const OFFSET: isize>() -> Self {
+                        unsafe extern "system" fn CreateInstance<
+                            Identity: IClassFactory_Impl,
+                            const OFFSET: isize,
+                        >(
+                            this: *mut core::ffi::c_void,
+                            punkouter: *mut core::ffi::c_void,
+                            riid: *const windows_core::GUID,
+                            ppvobject: *mut *mut core::ffi::c_void,
+                        ) -> windows_core::HRESULT {
+                            unsafe {
+                                let this: &Identity = &*((this as *const *const ()).offset(OFFSET)
+                                    as *const Identity);
+                                IClassFactory_Impl::CreateInstance(
+                                    this,
+                                    core::mem::transmute_copy(&punkouter),
+                                    core::mem::transmute_copy(&riid),
+                                    core::mem::transmute_copy(&ppvobject),
+                                )
+                                .into()
+                            }
+                        }
+                        unsafe extern "system" fn LockServer<
+                            Identity: IClassFactory_Impl,
+                            const OFFSET: isize,
+                        >(
+                            this: *mut core::ffi::c_void,
+                            flock: windows_core::BOOL,
+                        ) -> windows_core::HRESULT {
+                            unsafe {
+                                let this: &Identity = &*((this as *const *const ()).offset(OFFSET)
+                                    as *const Identity);
+                                IClassFactory_Impl::LockServer(
+                                    this,
+                                    core::mem::transmute_copy(&flock),
+                                )
+                                .into()
+                            }
+                        }
+                        Self {
+                            base__: windows_core::IUnknown_Vtbl::new::<Identity, OFFSET>(),
+                            CreateInstance: CreateInstance::<Identity, OFFSET>,
+                            LockServer: LockServer::<Identity, OFFSET>,
+                        }
+                    }
+                    pub fn matches(iid: &windows_core::GUID) -> bool {
+                        iid == &<IClassFactory as windows_core::Interface>::IID
+                    }
+                }
+                impl windows_core::RuntimeName for IClassFactory {}
                 windows_core::imp::define_interface!(
                     IDataObject,
                     IDataObject_Vtbl,
@@ -53922,6 +54065,43 @@ pub mod Windows {
                     Stat: usize,
                     Clone: usize,
                 }
+                #[repr(transparent)]
+                #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+                pub struct REGCLS(pub i32);
+                impl REGCLS {
+                    pub const fn contains(&self, other: Self) -> bool {
+                        self.0 & other.0 == other.0
+                    }
+                }
+                impl core::ops::BitOr for REGCLS {
+                    type Output = Self;
+                    fn bitor(self, other: Self) -> Self {
+                        Self(self.0 | other.0)
+                    }
+                }
+                impl core::ops::BitAnd for REGCLS {
+                    type Output = Self;
+                    fn bitand(self, other: Self) -> Self {
+                        Self(self.0 & other.0)
+                    }
+                }
+                impl core::ops::BitOrAssign for REGCLS {
+                    fn bitor_assign(&mut self, other: Self) {
+                        self.0.bitor_assign(other.0);
+                    }
+                }
+                impl core::ops::BitAndAssign for REGCLS {
+                    fn bitand_assign(&mut self, other: Self) {
+                        self.0.bitand_assign(other.0);
+                    }
+                }
+                impl core::ops::Not for REGCLS {
+                    type Output = Self;
+                    fn not(self) -> Self {
+                        Self(self.0.not())
+                    }
+                }
+                pub const REGCLS_MULTIPLEUSE: REGCLS = REGCLS(1);
                 #[repr(C)]
                 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
                 pub struct SAFEARRAY {

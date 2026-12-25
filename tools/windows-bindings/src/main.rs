@@ -45,6 +45,7 @@ fn main() {
         .implements([
             "Windows.Graphics.Effects.IGraphicsEffect",
             "Windows.Graphics.Effects.IGraphicsEffectSource",
+            "Windows.Win32.System.Com.IClassFactory",
             "Windows.Win32.System.Com.IServiceProvider",
             "Windows.Win32.System.Ole.IDropSource",
             "Windows.Win32.System.Ole.IDropTarget",

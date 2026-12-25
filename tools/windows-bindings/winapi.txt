@@ -191,6 +191,7 @@ Windows.Wdk.Graphics.Direct3D.D3DKMT_QUERYADAPTERINFO
 Windows.Wdk.Graphics.Direct3D.D3DKMT_QUERY_PHYSICAL_ADAPTER_PNP_KEY
 Windows.Wdk.Graphics.Direct3D.KMTQAITYPE_PHYSICALADAPTERPNPKEY
 Windows.Win32.Foundation.APPMODEL_ERROR_NO_PACKAGE
+Windows.Win32.Foundation.CLASS_E_CLASSNOTAVAILABLE
 Windows.Win32.Foundation.CLIPBRD_E_CANT_OPEN
 Windows.Win32.Foundation.COLORREF
 Windows.Win32.Foundation.CloseHandle
@@ -651,13 +652,17 @@ Windows.Win32.System.Com.CoCreateInstance
 Windows.Win32.System.Com.CoGetApartmentType
 Windows.Win32.System.Com.CoIncrementMTAUsage
 Windows.Win32.System.Com.CoInitializeEx
+Windows.Win32.System.Com.CoRegisterClassObject
+Windows.Win32.System.Com.CoRevokeClassObject
 Windows.Win32.System.Com.CoTaskMemFree
 Windows.Win32.System.Com.CoUninitialize
 Windows.Win32.System.Com.DVASPECT_CONTENT
 Windows.Win32.System.Com.FORMATETC
+Windows.Win32.System.Com.IClassFactory
 Windows.Win32.System.Com.IDataObject
 Windows.Win32.System.Com.IPersistFile
 Windows.Win32.System.Com.IServiceProvider
+Windows.Win32.System.Com.REGCLS_MULTIPLEUSE
 Windows.Win32.System.Com.STGMEDIUM
 Windows.Win32.System.Com.TYMED_HGLOBAL
 Windows.Win32.System.DataExchange.COPYDATASTRUCT

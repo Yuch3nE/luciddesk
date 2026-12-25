@@ -2,6 +2,7 @@
 //! and unattached HMENUs even after their final Release. Reuse a small number of
 //! menus on the same host STA, then release the entire process with the worker.
 mod pipe;
+mod work_folders;
 
 use super::{Contents, MenuKind, Outcome, Request, present};
 use luciddesk_shell::{ClassicMenuAction, FolderMenuResult, ModernMenuSession, ShellIdentity};
@@ -282,6 +283,7 @@ impl Open {
         }
         let selected: Vec<_> = self.selected.into_iter().map(ShellIdentity::from).collect();
         let kind = MenuKind::deserialize(&self.menu).map_err(|e| e.to_string())?;
+        let _filter = work_folders::skip_if_unused();
         let ready = || {
             if !owner_matches(owner, pid) {
                 return Err(E_ABORT.into());
@@ -367,6 +369,7 @@ pub(crate) fn run_menu_host() -> Result<(), String> {
                         let Ok(_sta) = luciddesk_shell::ShellApartment::initialize_sta() else {
                             return;
                         };
+                        let _filter = work_folders::skip_if_unused();
                         let _ = luciddesk_shell::ModernContextMenu::prewarm_host();
                     });
             }
