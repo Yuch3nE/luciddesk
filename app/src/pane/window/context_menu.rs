@@ -154,15 +154,15 @@ pub(super) fn show<F: FnMut(Event) -> bool>(
             }
         }
         invalidate(hwnd);
-        let classic = |expanded| {
+        let classic = || {
             if crate::pane::shell_menu::show_classic_items_menu(
-                hwnd, Anchor::Point(anchor), &identities, expanded,
+                hwnd, Anchor::Point(anchor), &identities,
             ) {
                 event(Event::RenameItem(identity.clone()));
             }
         };
         if !crate::pane::shell_menu::use_compact() {
-            return classic(false);
+            return classic();
         }
         let (theme, backdrop) = {
             let m = model.borrow();
@@ -180,7 +180,7 @@ pub(super) fn show<F: FnMut(Event) -> bool>(
         match result {
             Ok(ModernOutcome::ShowMoreOptions) => {
                 if current() && model.borrow().selected_identities() == identities {
-                    classic(true);
+                    classic();
                 }
             }
             Ok(ModernOutcome::Finished { rename: true, .. }) => {

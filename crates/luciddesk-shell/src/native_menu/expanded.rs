@@ -1,5 +1,5 @@
-//! Explorer's classic "Show more options" menu. Only the explicit expansion
-//! uses this optional Shell service. It never selects anything on the desktop.
+//! Explorer's classic menu for direct and expanded item menus.
+//! This optional Shell service never selects anything on the desktop.
 use crate::{ShellIdentity, desktop, namespace::Pidl};
 use std::{ffi::OsString, os::windows::ffi::OsStringExt, ptr};
 use windows::{

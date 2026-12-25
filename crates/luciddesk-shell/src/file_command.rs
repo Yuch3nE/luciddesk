@@ -293,7 +293,7 @@ pub(super) fn shell_menu_command_offset(chosen: i32) -> Option<usize> {
         .then(|| chosen as usize - 1)
 }
 
-/// Shows a filesystem context menu; true requests inline rename.
+/// Shows the local filesystem menu. Returns true for inline rename.
 /// # Errors
 /// Returns errors creating the Shell menu or invoking its selected command.
 pub fn show_file_items_menu(
@@ -305,8 +305,9 @@ pub fn show_file_items_menu(
     show_classic(owner, selected, point, open_location_label, false)
 }
 
-/// Expands the compact menu via Explorer when possible. A local menu can request
-/// inline rename, just like [`show_file_items_menu`].
+/// Shows the classic menu directly or after the compact menu closes.
+/// Prefers Explorer and falls back to [`show_file_items_menu`] when unavailable.
+/// Only the local fallback can return true for inline rename.
 ///
 /// # Errors
 /// Returns errors invoking a command or displaying the fallback menu.

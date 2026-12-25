@@ -300,20 +300,15 @@ fn anchor_point(anchor: Anchor) -> POINT {
     }
 }
 
-/// Returns true only when the local menu requests the panel's inline editor.
+/// Direct right-click and "Show more options" share Explorer's verb set and fallback.
+/// Only the local fallback can request the panel's inline rename editor.
 pub(super) fn show_classic_items_menu(
     owner: HWND,
     anchor: Anchor,
     items: &[ShellIdentity],
-    expanded: bool,
 ) -> bool {
     let point = anchor_point(anchor);
-    let show = if expanded {
-        luciddesk_shell::show_more_options
-    } else {
-        luciddesk_shell::show_file_items_menu
-    };
-    match show(
+    match luciddesk_shell::show_more_options(
         windows::Win32::Foundation::HWND(owner),
         items,
         windows::Win32::Foundation::POINT { x: point.x, y: point.y },

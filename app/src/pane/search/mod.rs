@@ -150,7 +150,7 @@ fn show_result_menu(hwnd: HWND, anchor: super::menu::Anchor, items: Vec<ShellIde
         if !owner.is_current() { return; }
         if !items.is_empty() {
             if !super::shell_menu::use_compact() {
-                super::shell_menu::show_classic_items_menu(hwnd, anchor, &items, false);
+                super::shell_menu::show_classic_items_menu(hwnd, anchor, &items);
                 return;
             }
             match super::shell_menu::show_modern_items_menu(
@@ -163,7 +163,7 @@ fn show_result_menu(hwnd: HWND, anchor: super::menu::Anchor, items: Vec<ShellIde
             ) {
                 Ok(super::shell_menu::ModernOutcome::ShowMoreOptions) => {
                     if owner.is_current() {
-                        super::shell_menu::show_classic_items_menu(hwnd, anchor, &items, true);
+                        super::shell_menu::show_classic_items_menu(hwnd, anchor, &items);
                     }
                 }
                 Ok(super::shell_menu::ModernOutcome::Finished { deleted: true, .. }) => {
