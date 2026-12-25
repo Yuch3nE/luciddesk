@@ -65,6 +65,7 @@ mod native_editor;
 mod native_graphics;
 mod scaled_icons;
 mod shell_menu;
+pub(crate) use shell_menu::run_menu_host;
 mod theme;
 
 pub(crate) mod menu;

@@ -104,7 +104,7 @@ unsafe trait IEnumExplorerCommand: windows_core::IUnknown {
 }
 
 /// Premultiplied BGRA32 icon pixels ready for Direct2D rendering.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct MenuBitmap {
     pub width: u32,
     pub height: u32,
@@ -112,7 +112,7 @@ pub struct MenuBitmap {
 }
 
 /// Standard Windows 11 top action bar quick commands.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum QuickActionKind {
     Cut,
     Copy,
@@ -122,17 +122,29 @@ pub enum QuickActionKind {
 }
 
 /// One horizontal icon button in the Windows 11 quick-action bar.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct QuickAction {
     pub kind: QuickActionKind,
     pub id: u32,
     pub enabled: bool,
     pub label: String,
-    pub shortcut: &'static str,
+}
+
+impl QuickAction {
+    #[must_use]
+    pub const fn shortcut(&self) -> &'static str {
+        match self.kind {
+            QuickActionKind::Cut => "Ctrl+X",
+            QuickActionKind::Copy => "Ctrl+C",
+            QuickActionKind::Rename => "F2",
+            QuickActionKind::Share => "",
+            QuickActionKind::Delete => "Del",
+        }
+    }
 }
 
 /// A row or separator in the curated Windows 11 menu list.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub enum ModernMenuItem {
     Separator,
     Command {
@@ -149,7 +161,7 @@ pub enum ModernMenuItem {
 }
 
 /// Outcome of executing a command from [`ModernContextMenu`].
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum ModernMenuAction {
     None,
     Invoked,
@@ -159,7 +171,7 @@ pub enum ModernMenuAction {
 }
 
 /// Localized labels and feature flags supplied by the UI caller.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct ModernMenuOptions<'a> {
     pub cut_label: &'a str,
     pub copy_label: &'a str,
@@ -200,10 +212,18 @@ enum CommandBinding {
 const CLSID_OFFICE_HUB_ASK: GUID = GUID::from_u128(0xdb6bacb1_fc31_4b28_9c53_7240a4f98404);
 
 /// Apartment-local resources for consecutive flyouts. Drop before OLE shutdown.
-#[derive(Default)]
 pub struct ModernMenuSession {
     store: CommandStore,
     office_command: Option<(String, IExplorerCommand)>,
+}
+
+impl Default for ModernMenuSession {
+    fn default() -> Self {
+        Self {
+            store: WARM_COMMANDS.lock().ok().and_then(|mut cache| cache.take()).unwrap_or_default(),
+            office_command: None,
+        }
+    }
 }
 
 impl ModernMenuSession {
@@ -212,8 +232,40 @@ impl ModernMenuSession {
     /// # Errors
     /// Returns a Shell error for invalid selections or failed context menus.
     pub fn build(&mut self, selected: &[ShellIdentity], options: ModernMenuOptions<'_>) -> Result<ModernContextMenu> {
-        ModernContextMenu::build_in(self, selected, options)
+        match ModernContextMenu::build_in(self, selected, options, Query::Split)? {
+            Some(menu) => Ok(menu),
+            None => self.build_full(selected, options),
+        }
     }
+
+    /// Only run validated default-handler queries on the pane's STA. Even a
+    /// verbs-only query without DEFAULTONLY can retain Work Folders threads.
+    ///
+    /// # Errors
+    /// Returns a Shell error if the selection cannot be resolved.
+    pub fn try_build_fast(
+        &mut self, selected: &[ShellIdentity], options: ModernMenuOptions<'_>,
+    ) -> Result<Option<ModernContextMenu>> {
+        ModernContextMenu::build_in(self, selected, options, Query::Documents)
+    }
+
+    /// Build the complete fallback once, without retrying the split queries.
+    ///
+    /// # Errors
+    /// Returns a Shell error for invalid selections or failed context menus.
+    pub fn build_full(
+        &mut self, selected: &[ShellIdentity], options: ModernMenuOptions<'_>,
+    ) -> Result<ModernContextMenu> {
+        ModernContextMenu::build_in(self, selected, options, Query::Full)?
+            .ok_or_else(|| windows::core::Error::from_hresult(E_INVALIDARG))
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Query {
+    Documents,
+    Split,
+    Full,
 }
 
 /// Live in-process Windows 11 context menu backed by `IContextMenu` and packaged `IExplorerCommand`s.
@@ -229,20 +281,65 @@ pub struct ModernContextMenu {
     show_more_id: u32,
 }
 
+fn warm_metadata() -> Result<(CommandStore, PathBuf)> {
+    let mut store = CommandStore::default();
+    for name in [
+        "Windows.ModernShare", "Windows.ModernShareFlyout", "Windows.SendToMyPhone",
+        "Windows.PinToHomeFile", "Windows.CompressTo",
+    ] {
+        let _ = store.handler(name);
+    }
+    discover_packaged_groups();
+    let path = std::env::current_exe().map_err(|_| windows::core::Error::from_hresult(E_INVALIDARG))?;
+    Ok((store, path))
+}
+
 impl ModernContextMenu {
-    /// Prime the process's Shell handlers on an idle STA. This only queries a
-    /// disposable menu for the host executable. No command, file selection or
-    /// COM interface is reused by the interactive menu.
+    /// Warm non-default verb handlers only inside the disposable menu host.
+    ///
+    /// # Errors
+    /// Returns a Shell error if the installation directory cannot be bound or queried.
+    pub fn prewarm_host() -> Result<()> {
+        let (store, path) = warm_metadata()?;
+        store.offer();
+        // Prime the two halves of the split query without inspecting pane
+        // contents. A second full verb probe loads unrelated EXE handlers.
+        let probe = |path: PathBuf, flags| {
+            let items = shell_items(&[ShellIdentity::FileSystem { path, volume_id: None, file_id: None }])?;
+            ShellMenu::query(&items, flags).map(drop)
+        };
+        if let Some(dir) = path.parent().filter(|p| p.parent().is_some()) {
+            probe(dir.to_owned(), CMF_VERBSONLY)?;
+            probe(path, CMF_NOVERBS)
+        } else {
+            probe(path, CMF_VERBSONLY)
+        }
+    }
+
+    /// Prime immutable menu metadata and default handlers on an idle STA.
+    /// Never pass a live selection or COM object to the interactive thread.
     ///
     /// # Errors
     /// Returns a Shell error if the executable cannot be bound or queried.
     pub fn prewarm() -> Result<()> {
-        let path = std::env::current_exe().map_err(|_| windows::core::Error::from_hresult(E_INVALIDARG))?;
-        let item = ShellIdentity::FileSystem { path, volume_id: None, file_id: None };
-        let items = shell_items(&[item])?;
-        // Warm the verb handlers shared by the flyout. A complete menu also
-        // loads classic file-operation extensions that this probe never uses.
-        ShellMenu::query(&items, CMF_VERBSONLY).map(drop)
+        let (mut store, path) = warm_metadata()?;
+        let items = shell_items(&[ShellIdentity::FileSystem { path, volume_id: None, file_id: None }])?;
+        // On a cold process Windows initializes its share targets on the first
+        // enumeration, not on GetState. Do not cache a target or invoke it.
+        let share = initialized_share_command(&mut store, "Windows.ModernShareFlyout");
+        store.offer();
+        if let Some(command) = share {
+            if let Ok(with_selection) = command.cast::<IObjectWithSelection>() {
+                let _ = unsafe { with_selection.SetSelection(&items) };
+            }
+            let mut state = 0;
+            if unsafe { command.GetState(items.as_raw(), BOOL(1), &raw mut state) }.is_ok()
+                && state & ECS_HIDDEN == 0
+            {
+                drop(subcommands(&command));
+            }
+        }
+        ShellMenu::query(&items, CMF_DEFAULTONLY | CMF_VERBSONLY).map(drop)
     }
 
     /// Builds a curated Windows 11-style context menu for `selected` on the current STA.
@@ -253,13 +350,29 @@ impl ModernContextMenu {
         ModernMenuSession::default().build(selected, options)
     }
 
-    fn build_in(session: &mut ModernMenuSession, selected: &[ShellIdentity], options: ModernMenuOptions<'_>) -> Result<Self> {
+    fn build_in(
+        session: &mut ModernMenuSession,
+        selected: &[ShellIdentity],
+        options: ModernMenuOptions<'_>,
+        query: Query,
+    ) -> Result<Option<Self>> {
         if selected.is_empty() {
             return Err(windows::core::Error::from_hresult(E_INVALIDARG));
         }
-        let items = shell_items(selected)?;
-        // Keep selection-dependent COM work and command bindings on the caller's STA.
+        // Route obvious host-only requests before doing filesystem I/O on the local STA.
+        if query == Query::Documents && !document_candidates(selected, options.include_copy_as_path) {
+            return Ok(None);
+        }
         let kinds = selected.iter().map(SelectionItemKind::from_identity).collect::<Vec<_>>();
+        // Only a document can lead the default query. Also validate every
+        // extensionless companion and reject drives and cross-folder mixes.
+        if query == Query::Documents && !document_kinds(&kinds) {
+            return Ok(None);
+        }
+        if query != Query::Full && !can_split_selection(selected, &kinds, options.include_copy_as_path) {
+            return Ok(None);
+        }
+        let items = shell_items(selected)?;
         let image = image_extension(&kinds)
             .filter(|_| options.include_copy_as_path)
             .map(str::to_owned);
@@ -277,8 +390,20 @@ impl ModernContextMenu {
                     prime_image_factories(&classes);
                 }
             });
-        let SelectionCommands { selection_menu, file_menu, permissions_menu, mut raw_items } =
-            selection_commands(&items, &kinds, options.include_copy_as_path)?;
+        let commands = match query {
+            Query::Documents => {
+                let Some((selection_menu, file, raw_items)) = document_commands(&items, &kinds) else {
+                    return Ok(None);
+                };
+                SelectionCommands { selection_menu, file_menu: Some(file), permissions_menu: None, raw_items }
+            }
+            Query::Split => {
+                let Some(commands) = split_selection_commands(&items, &kinds) else { return Ok(None) };
+                commands
+            }
+            Query::Full => full_selection_commands(&items)?,
+        };
+        let SelectionCommands { selection_menu, file_menu, permissions_menu, mut raw_items } = commands;
         let mut next_id: u32 = 1;
         let mut bindings = HashMap::new();
 
@@ -346,7 +471,7 @@ impl ModernContextMenu {
             }],
         );
 
-        Ok(Self {
+        Ok(Some(Self {
             selected: selected.to_vec(),
             items,
             selection_menu,
@@ -356,12 +481,18 @@ impl ModernContextMenu {
             entries,
             bindings,
             show_more_id,
-        })
+        }))
     }
 
     #[must_use]
     pub fn quick_actions(&self) -> &[QuickAction] {
         &self.quick_actions
+    }
+
+    /// Transfer action labels to the view without changing the command bindings.
+    #[must_use]
+    pub fn take_quick_actions(&mut self) -> Vec<QuickAction> {
+        std::mem::take(&mut self.quick_actions)
     }
 
     #[must_use]
@@ -395,15 +526,14 @@ impl ModernContextMenu {
         }
     }
 
-    /// File clipboard operations can be handed back to the long-lived UI STA
+    /// Clipboard operations can be handed back to the long-lived UI STA
     /// so its tracked OLE data object survives dismissal of the menu.
     #[must_use]
     pub fn clipboard_command(&self, command_id: u32) -> Option<FileCommand> {
         let CommandBinding::ContextMenu { verb: Some(verb), .. } = self.bindings.get(&command_id)? else {
             return None;
         };
-        let command = crate::file_command::clipboard_verb(Some(verb))?;
-        self.selected.iter().all(|item| item.file_system_path().is_some()).then_some(command)
+        crate::file_command::clipboard_verb(Some(verb))
     }
 
     /// Invokes a selected menu or quick-action command ID.
@@ -592,29 +722,42 @@ struct SelectionCommands {
     raw_items: Vec<RawMenuItem>,
 }
 
-fn selection_commands(
-    items: &IShellItemArray,
+fn can_split_selection(
+    selected: &[ShellIdentity],
     kinds: &[SelectionItemKind],
     include_copy_as_path: bool,
-) -> Result<SelectionCommands> {
-    // Split verbs and file operations for ordinary filesystem selections.
-    // Drives, virtual items and unknown metadata need the complete Shell menu.
-    if include_copy_as_path
-        && !kinds.is_empty()
-        && (kinds.iter().all(|k| k.is_file) || kinds.iter().all(|k| k.is_dir && !k.is_drive))
-        && let Some((selection_menu, file, mut raw_items)) = file_commands(items, kinds)
-    {
-        let file_menu = Some(file);
-        if kinds[0].is_file || find_share_with_index(&raw_items).is_some() {
-            return Ok(SelectionCommands { selection_menu, file_menu, permissions_menu: None, raw_items });
-        }
-        if let Some((permissions, row)) = ShellMenu::folder_permissions(items) {
-            raw_items.push(row);
-            return Ok(SelectionCommands {
-                selection_menu, file_menu, permissions_menu: Some(permissions), raw_items,
-            });
-        }
+) -> bool {
+    if !include_copy_as_path || kinds.is_empty() {
+        return false;
     }
+    let folder = |k: &SelectionItemKind| k.is_dir && !k.is_drive;
+    if kinds.iter().all(|k| k.is_file) || kinds.iter().all(folder) {
+        return true;
+    }
+    // A mixed selection can also use separate verb and file-operation menus.
+    // Keep unknown providers, drives and special file types on the full query.
+    let Some(parent) = selected.first().and_then(ShellIdentity::file_system_path).and_then(Path::parent) else {
+        return false;
+    };
+    selected.iter().all(|s| s.file_system_path().and_then(Path::parent) == Some(parent))
+        && kinds.iter().all(|k| {
+            folder(k) || supports_document_query(k)
+                || (k.is_file && k.extension.as_deref() == Some(".lnk"))
+        })
+}
+
+fn split_selection_commands(items: &IShellItemArray, kinds: &[SelectionItemKind]) -> Option<SelectionCommands> {
+    let (selection_menu, file, mut raw_items) = file_commands(items, kinds)?;
+    let mut permissions_menu = None;
+    if kinds.iter().all(|k| k.is_dir) && find_share_with_index(&raw_items).is_none() {
+        let (permissions, row) = ShellMenu::folder_permissions(items)?;
+        raw_items.push(row);
+        permissions_menu = Some(permissions);
+    }
+    Some(SelectionCommands { selection_menu, file_menu: Some(file), permissions_menu, raw_items })
+}
+
+fn full_selection_commands(items: &IShellItemArray) -> Result<SelectionCommands> {
     let selection_menu = ShellMenu::query(items, CMF_NORMAL)?;
     let raw_items = selection_menu.rows();
     Ok(SelectionCommands { selection_menu, file_menu: None, permissions_menu: None, raw_items })
@@ -630,14 +773,35 @@ fn is_image_type(ext: &str) -> bool {
     matches!(ext, ".png" | ".jpg" | ".jpeg" | ".bmp" | ".gif" | ".webp" | ".tif" | ".tiff")
 }
 
+fn text_extension(ext: &str) -> bool {
+    ["txt", "md", "csv", "log", "json", "xml", "ini", "yaml", "yml"]
+        .iter().any(|name| ext.eq_ignore_ascii_case(name))
+}
+
 fn supports_document_query(kind: &SelectionItemKind) -> bool {
     // Default handlers can omit special verbs such as Extract All and Mount.
     // Keep unknown types on the complete verb path.
     kind.is_file && kind.extension.as_deref().is_some_and(|ext| {
-        is_image_type(ext) || matches!(
-            ext, ".txt" | ".md" | ".csv" | ".log" | ".json" | ".xml" | ".ini" | ".yaml" | ".yml"
-        )
+        is_image_type(ext) || ext.strip_prefix('.').is_some_and(text_extension)
     })
+}
+
+// A document-led selection can also contain ordinary folders. Leave images
+// (Print), shortcuts (Open file location) and folder-led menus (Pin to Start)
+// entirely in the host, including their extension discovery.
+fn document_candidates(selected: &[ShellIdentity], include_copy_as_path: bool) -> bool {
+    include_copy_as_path && !selected.is_empty() && selected.iter().enumerate().all(|(index, id)| {
+        let Some(path) = id.file_system_path() else { return false };
+        match path.extension() {
+            Some(ext) => ext.to_str().is_some_and(text_extension),
+            None => index != 0,
+        }
+    })
+}
+
+fn document_kinds(kinds: &[SelectionItemKind]) -> bool {
+    kinds.first().is_some_and(supports_document_query)
+        && kinds.iter().all(|k| (k.is_dir && !k.is_drive) || supports_document_query(k))
 }
 
 fn file_commands(
@@ -703,14 +867,7 @@ fn document_commands(
     if !document_verbs_complete(&rows, &file_rows, image) {
         return None;
     }
-    if let Some(index) = open_with {
-        populate_lazy_submenu(&verbs.context, &mut rows[index]);
-        if rows[index].label.is_empty()
-            || !rows[index].children.iter().any(|child| child.offset.is_some() && !child.label.is_empty())
-        {
-            return None;
-        }
-    } else if find_open_with_index(&file_rows).is_some() {
+    if open_with.is_none() && find_open_with_index(&file_rows).is_some() {
         return None;
     }
     if image && find_raw_by_verb(&rows, &["print"]).is_none() {
@@ -725,7 +882,18 @@ fn document_commands(
         }
         rows.push(print);
     }
-    let rows = merge_file_operations(rows, file_rows, single)?;
+    // Check Print and all file operations before asking Shell to populate
+    // Open With. A fallback has its own context and would populate it again.
+    // The merge only appends rows, so the original index is still valid.
+    let mut rows = merge_file_operations(rows, file_rows, single)?;
+    if let Some(index) = open_with {
+        populate_lazy_submenu(&verbs.context, &mut rows[index]);
+        if rows[index].label.is_empty()
+            || !rows[index].children.iter().any(|child| child.offset.is_some() && !child.label.is_empty())
+        {
+            return None;
+        }
+    }
     Some((verbs, operations, rows))
 }
 
@@ -946,7 +1114,6 @@ fn build_quick_actions(
         label: cut_raw
             .filter(|r| !r.label.is_empty())
             .map_or_else(|| options.cut_label.to_owned(), |r| r.label.clone()),
-        shortcut: "Ctrl+X",
     });
 
     // Copy
@@ -970,7 +1137,6 @@ fn build_quick_actions(
         label: copy_raw
             .filter(|r| !r.label.is_empty())
             .map_or_else(|| options.copy_label.to_owned(), |r| r.label.clone()),
-        shortcut: "Ctrl+C",
     });
 
     // Rename (single selection only, triggers LucidPane's native inline rename editor)
@@ -988,7 +1154,6 @@ fn build_quick_actions(
         label: rename_raw
             .filter(|r| !r.label.is_empty())
             .map_or_else(|| options.rename_label.to_owned(), |r| r.label.clone()),
-        shortcut: "F2",
     });
 
     // Share (from IContextMenu verb or native Windows.ModernShare IExplorerCommand)
@@ -1028,7 +1193,6 @@ fn build_quick_actions(
         id: share_id,
         enabled: share_enabled,
         label: share_label,
-        shortcut: "",
     });
 
     // Delete
@@ -1052,7 +1216,6 @@ fn build_quick_actions(
         label: delete_raw
             .filter(|r| !r.label.is_empty())
             .map_or_else(|| options.delete_label.to_owned(), |r| r.label.clone()),
-        shortcut: "Del",
     });
 
     actions
@@ -1094,6 +1257,12 @@ fn initialized_share_command(store: &mut CommandStore, name: &'static str) -> Op
     let name = HSTRING::from(name);
     unsafe { init.Initialize(PCWSTR(name.as_ptr()), bag.as_raw()) }.ok().ok()?;
     Some(command)
+}
+
+fn subcommands(command: &IExplorerCommand) -> Option<IEnumExplorerCommand> {
+    let mut raw = std::ptr::null_mut();
+    unsafe { command.EnumSubCommands(&raw mut raw) }.ok().ok()?;
+    (!raw.is_null()).then(|| unsafe { IEnumExplorerCommand::from_raw(raw) })
 }
 
 fn try_bind_modern_share(
@@ -2005,9 +2174,7 @@ fn query_live_explorer_command(
     let mut children = Vec::new();
     let has_subcommands = (flags & ECF_HASSUBCOMMANDS) != 0;
     if has_subcommands && depth < MAX_SUBMENU_DEPTH {
-        let mut raw_enum: *mut c_void = std::ptr::null_mut();
-        if unsafe { command.EnumSubCommands(&raw mut raw_enum) }.is_ok() && !raw_enum.is_null() {
-            let enumerator = unsafe { IEnumExplorerCommand::from_raw(raw_enum) };
+        if let Some(enumerator) = subcommands(&command) {
             let mut child_seen = HashSet::new();
             for _ in 0..MAX_SUBMENU_ITEMS {
                 let mut child_raw: *mut c_void = std::ptr::null_mut();
@@ -2800,6 +2967,9 @@ struct CommandStoreEntry {
     mui_verb: Option<String>,
 }
 
+// Only one startup snapshot. The first session adopts the same expiry times.
+static WARM_COMMANDS: Mutex<Option<CommandStore>> = Mutex::new(None);
+
 // Only static command names enter the session cache. Rebuild COM objects,
 // selection state and submenus on every open. Never cache failed lookups.
 #[derive(Default)]
@@ -2808,6 +2978,12 @@ struct CommandStore {
 }
 
 impl CommandStore {
+    fn offer(self) {
+        if let Ok(mut cache) = WARM_COMMANDS.lock() {
+            *cache = Some(self);
+        }
+    }
+
     fn handler(&mut self, name: &'static str) -> Option<&CommandStoreEntry> {
         use std::collections::hash_map::Entry;
         let value = match self.handlers.entry(name) {
@@ -3018,6 +3194,36 @@ fn normalize_bgra_alpha(bgra: &mut [u8], force_opaque: bool) {
     }
 }
 
+// Only cache decoded pixels from an extension's own installation. GetIcon
+// still runs for each selection. A different path, resource index or file
+// stamp misses the cache. The apartment drops the entire cache when it exits.
+const PACKAGE_ICON_LIMIT: usize = 32;
+type IconKey = (PathBuf, Option<i32>, std::time::SystemTime);
+thread_local! {
+    static PACKAGE_ICONS: std::cell::RefCell<std::collections::VecDeque<(IconKey, MenuBitmap)>> =
+        const { std::cell::RefCell::new(std::collections::VecDeque::new()) };
+}
+
+fn package_icon(key: IconKey, decode: impl FnOnce() -> Option<MenuBitmap>) -> Option<MenuBitmap> {
+    if let Some(hit) = PACKAGE_ICONS.with_borrow(|icons| {
+        icons.iter().find(|(old, _)| *old == key).map(|(_, bitmap)| bitmap.clone())
+    }) {
+        return Some(hit);
+    }
+    // Never hold the cache borrow across a Shell call. Limit the payload to
+    // 128 KiB even if an icon provider ignores the requested size.
+    let bitmap = decode()?;
+    if bitmap.bgra.len() <= 32 * 32 * 4 {
+        PACKAGE_ICONS.with_borrow_mut(|icons| {
+            if icons.len() == PACKAGE_ICON_LIMIT {
+                icons.pop_front();
+            }
+            icons.push_back((key, bitmap.clone()));
+        });
+    }
+    Some(bitmap)
+}
+
 fn load_icon_location_bgra(spec: &str, package_root: Option<&Path>) -> Option<MenuBitmap> {
     let resource;
     let spec = if spec.trim().starts_with("@{") {
@@ -3048,6 +3254,16 @@ fn load_icon_location_bgra(spec: &str, package_root: Option<&Path>) -> Option<Me
         PathBuf::from(&normalized)
     };
 
+    if package_root.is_some_and(|root| resolved.starts_with(root))
+        && !resolved.components().any(|part| part == std::path::Component::ParentDir)
+        && let Ok(modified) = resolved.metadata().and_then(|meta| meta.modified())
+    {
+        return package_icon((resolved.clone(), index, modified), || decode_icon(&resolved, index));
+    }
+    decode_icon(&resolved, index)
+}
+
+fn decode_icon(resolved: &Path, index: Option<i32>) -> Option<MenuBitmap> {
     // Direct image files (.png, .bmp, .jpg, .jpeg) without resource index -> decode via WIC
     if index.is_none()
         && let Some(ext) = resolved.extension().and_then(|e| e.to_str())
@@ -3055,7 +3271,7 @@ fn load_icon_location_bgra(spec: &str, package_root: Option<&Path>) -> Option<Me
             ext.to_ascii_lowercase().as_str(),
             "png" | "bmp" | "jpg" | "jpeg"
         )
-        && let Some(bitmap) = load_image_file_bgra(&resolved)
+        && let Some(bitmap) = load_image_file_bgra(resolved)
     {
         return Some(bitmap);
     }
@@ -3302,6 +3518,44 @@ mod tests {
     }
 
     #[test]
+    fn mixed_fast_query_requires_known_types_and_a_common_parent() {
+        let path = |s: &str| ShellIdentity::FileSystem {
+            path: s.into(), file_id: None, volume_id: None,
+        };
+        let folder = SelectionItemKind {
+            is_filesystem: true, is_file: false, is_dir: true, is_drive: false, extension: None,
+        };
+        let file = |ext: &str| SelectionItemKind {
+            is_dir: false, is_file: true, extension: Some(ext.to_owned()), ..folder.clone()
+        };
+        let mut selected = [path(r"C:\one\a.txt"), path(r"C:\one\dir")];
+        assert!(document_candidates(&selected, true));
+        assert!(document_kinds(&[file(".txt"), folder.clone()]));
+        assert!(!document_kinds(&[file(".txt"), file("")]));
+        assert!(!document_kinds(&[file(".txt"), file(".lnk")]));
+        for ext in [".txt", ".png", ".lnk"] {
+            assert!(can_split_selection(&selected, &[file(ext), folder.clone()], true));
+        }
+        for ext in [".exe", ".zip", ".iso"] {
+            assert!(!can_split_selection(&selected, &[file(ext), folder.clone()], true));
+        }
+        selected.reverse();
+        let kinds = [folder.clone(), file(".txt")];
+        assert!(can_split_selection(&selected, &kinds, true));
+        assert!(!document_candidates(&selected, true));
+        assert!(!document_kinds(&kinds));
+        assert!(!can_split_selection(&selected, &kinds, false));
+        selected[0] = path(r"C:\two\dir");
+        assert!(!can_split_selection(&selected, &kinds, true));
+        selected[0] = path(r"C:\");
+        let drive = SelectionItemKind { is_drive: true, ..folder.clone() };
+        assert!(!can_split_selection(&selected, &[drive, file(".txt")], true));
+        selected[0] = ShellIdentity::Namespace { parsing_name: "shell:Desktop".into() };
+        let namespace = SelectionItemKind::from_identity(&selected[0]);
+        assert!(!can_split_selection(&selected, &[namespace, file(".txt")], true));
+    }
+
+    #[test]
     fn selection_matching_respects_files_directories_extensions_and_background_exclusion() {
         let file = SelectionItemKind {
             is_filesystem: true,
@@ -3345,6 +3599,28 @@ mod tests {
             submenu: HMENU::default(),
             children: Vec::new(),
         }).collect()
+    }
+
+    #[test]
+    fn package_icons_are_bounded_and_revalidate_the_resource() {
+        use std::time::SystemTime;
+        PACKAGE_ICONS.with_borrow_mut(std::collections::VecDeque::clear);
+        let key = |id, age| (PathBuf::from("commands.dll"), Some(id), SystemTime::UNIX_EPOCH + Duration::from_secs(age));
+        let icon = MenuBitmap { width: 1, height: 1, bgra: vec![32, 64, 128, 255] };
+        assert!(package_icon(key(0, 0), || None).is_none());
+        assert_eq!(package_icon(key(0, 0), || Some(icon.clone())), Some(icon.clone()));
+        assert_eq!(package_icon(key(0, 0), || panic!("should be cached")), Some(icon.clone()));
+        assert!(package_icon(key(0, 1), || None).is_none());
+        assert!(package_icon(key(1, 0), || None).is_none());
+        for i in 1..=PACKAGE_ICON_LIMIT {
+            package_icon(key(i32::try_from(i).unwrap(), 0), || Some(icon.clone())).unwrap();
+        }
+        assert_eq!(PACKAGE_ICONS.with_borrow(std::collections::VecDeque::len), PACKAGE_ICON_LIMIT);
+        assert!(package_icon(key(0, 0), || None).is_none());
+        let large = MenuBitmap { width: 64, height: 64, bgra: vec![0; 64 * 64 * 4] };
+        assert!(package_icon(key(0, 0), || Some(large)).is_some());
+        assert!(package_icon(key(0, 0), || None).is_none());
+        PACKAGE_ICONS.with_borrow_mut(std::collections::VecDeque::clear);
     }
 
     #[test]
@@ -3412,8 +3688,18 @@ mod tests {
             extension: Some(ext.into()),
         };
         assert!([file(".txt"), file(".png")].iter().all(supports_document_query));
+        let path = |name: &str| ShellIdentity::FileSystem {
+            path: name.into(), file_id: None, volume_id: None,
+        };
+        assert!(document_candidates(&[path("a.TXT"), path("b.md")], true));
+        assert!(!document_candidates(&[path("a.txt")], false));
+        assert!(!document_candidates(&[path("a.png")], true));
+        assert!(!document_candidates(&[path("a.txt"), path("b.jpg")], true));
+        assert!(!document_candidates(&[ShellIdentity::Namespace { parsing_name: "a.txt".into() }], true));
+        assert!(!document_candidates(&[], true));
         for ext in [".zip", ".7z", ".iso", ".lnk", ".exe", ".unknown"] {
             assert!(![file(".txt"), file(ext)].iter().all(supports_document_query));
+            assert!(!document_candidates(&[path(&format!("a{ext}"))], true));
         }
     }
 
@@ -3869,7 +4155,8 @@ mod tests {
             )));
             // A caller that cannot supply Copy as Path must get the full Shell query.
             let kind = SelectionItemKind::from_identity(&menu.selected[0]);
-            let fallback = selection_commands(&menu.items, &[kind], false).unwrap();
+            assert!(!can_split_selection(&menu.selected, &[kind], false));
+            let fallback = full_selection_commands(&menu.items).unwrap();
             assert!(fallback.file_menu.is_none());
         }
         // On supported systems the cascade must survive conversion and each

@@ -21,10 +21,10 @@ pub use luciddesk_core::ShellIdentity;
 pub use error::ShellError;
 pub use file_command::{
     ClassicMenuAction, FileCommand, FileDrag, copy_to_folder, drag_file_items, flush_file_clipboard,
-    clear_file_menu_busy_cursor, invoke_file_commands, paste_into_folder, show_classic_on_sta,
-    show_file_items_menu, show_more_options,
+    clear_file_menu_busy_cursor, invoke_file_commands, invoke_menu_clipboard, paste_into_folder, show_classic_on_sta,
+    show_file_items_menu, show_local_classic_menu, show_more_options, try_show_explorer_menu,
 };
-pub use folder_menu::{FolderMenuResult, show_folder_menu};
+pub use folder_menu::{FolderMenuResult, show_folder_menu, show_folder_menu_on_sta};
 pub use modern_menu::{
     MenuBitmap, ModernContextMenu, ModernMenuAction, ModernMenuItem, ModernMenuOptions, ModernMenuSession,
     QuickAction, QuickActionKind,

@@ -1,4 +1,4 @@
-//! In-process Windows 11-style Fluent 2 Shell context menu powered by public Shell APIs.
+//! Windows 11-style Fluent 2 menus. Isolate non-default Shell handlers in a menu host.
 use super::menu::{ActionBar, ActionButton, Anchor, BitmapIcon, Entry, FlyoutMaterial};
 use luciddesk_core::{PanelTheme, ShellIdentity};
 use luciddesk_shell::{
@@ -8,6 +8,8 @@ use std::{borrow::Cow, cell::{Cell, RefCell}, sync::{Arc, Once}};
 use windows_sys::Win32::Foundation::{HWND, POINT};
 
 mod session;
+pub(crate) use session::run_menu_host;
+pub(super) use session::run_folder;
 
 type MenuAction = Box<dyn FnOnce()>;
 
@@ -35,6 +37,7 @@ pub(super) fn prewarm_if_enabled() {
         return;
     }
     STARTED.call_once(|| {
+        session::prewarm_host();
         let _ = std::thread::Builder::new()
             .name("menu-prewarm".into())
             .spawn(|| {
@@ -262,7 +265,7 @@ fn convert_item(item: ModernMenuItem) -> Entry {
                 verb_fallback_glyph(canonical_verb.as_deref())
             };
             let mut row = super::menu::entry(
-                id as i32,
+                id.cast_signed(),
                 Cow::Owned(label),
                 glyph,
                 Cow::Owned(trailing),
@@ -277,17 +280,16 @@ fn convert_item(item: ModernMenuItem) -> Entry {
     }
 }
 
-fn build_action_bar(menu: &ModernContextMenu) -> Option<ActionBar> {
-    let buttons: Vec<ActionButton> = menu
-        .quick_actions()
-        .iter()
+fn build_action_bar(actions: Vec<luciddesk_shell::QuickAction>) -> Option<ActionBar> {
+    let buttons: Vec<ActionButton> = actions
+        .into_iter()
         .map(|action| ActionButton {
-            id: action.id as i32,
+            id: action.id.cast_signed(),
             enabled: action.enabled,
             icon: quick_action_glyph(action.kind),
             svg_icon: Some(quick_action_svg(action.kind)),
-            label: Cow::Owned(action.label.clone()),
-            shortcut: action.shortcut,
+            shortcut: action.shortcut(),
+            label: Cow::Owned(action.label),
         })
         .collect();
     (!buttons.is_empty()).then_some(ActionBar {
@@ -395,7 +397,7 @@ fn menu_options(allow_rename: bool) -> ModernMenuOptions<'static> {
     }
 }
 
-/// Builds and shows the 100% in-process Win11-style Fluent 2 context menu for `identities`.
+/// The pane owns the flyout even when its commands live in a menu host.
 pub(super) fn show_modern_items_menu(
     owner: HWND,
     anchor: Anchor,
@@ -412,7 +414,7 @@ pub(super) fn show_modern_items_menu(
     }
     let options = menu_options(allow_rename);
     super::menu::clear_file_menu_busy_cursor();
-    let result = session::run(owner, anchor_point(anchor), identities, options, |view| {
+    let result = session::run(owner, anchor_point(anchor), identities, options, None, |view| {
         super::menu::show_win11_menu(
             owner, anchor, theme, backdrop, view.actions, view.rows, Some(view.more),
         )
@@ -502,14 +504,14 @@ mod tests {
         let hwnd = owner.hwnd().cast();
         let here = std::thread::current().id();
         let options = menu_options(true);
-        assert!(session::run(hwnd, POINT::default(), &[], options, |_| panic!("empty selection")).is_err());
+        assert!(session::run(hwnd, POINT::default(), &[], options, None, |_| panic!("empty selection")).is_err());
         let item = ShellIdentity::FileSystem {
             path: std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("Cargo.toml"),
             volume_id: None,
             file_id: None,
         };
         for expected in [ModernMenuAction::Rename, ModernMenuAction::ShowMoreOptions, ModernMenuAction::None] {
-            let result = session::run(hwnd, POINT::default(), std::slice::from_ref(&item), options, |view| {
+            let result = session::run(hwnd, POINT::default(), std::slice::from_ref(&item), options, None, |view| {
                 assert_eq!(std::thread::current().id(), here);
                 match expected {
                     ModernMenuAction::Rename => view.actions.unwrap().buttons.into_iter()
@@ -553,7 +555,7 @@ mod tests {
         )
         .unwrap();
 
-        let bar = build_action_bar(&modern).unwrap();
+        let bar = build_action_bar(modern.quick_actions().to_vec()).unwrap();
         let entries: Vec<Entry> = modern.take_items().into_iter().map(convert_item).collect();
         assert!(modern.items().is_empty());
         assert_eq!(bar.buttons.len(), 5);

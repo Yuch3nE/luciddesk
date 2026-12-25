@@ -21,6 +21,7 @@ required-features = ["desktop-menu-diagnostics"]
 luciddesk-diagnostics.workspace = true
 luciddesk-menu.workspace = true
 luciddesk-core.workspace = true
+serde = { version = "1", features = ["derive"] }
 windows.workspace = true
 windows-core = "=0.101.0"
 windows-sys.workspace = true

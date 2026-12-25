@@ -30,16 +30,7 @@ pub(super) fn show(
         return Ok(());
     };
     // Release the model borrow before Shell calls, which can pump window messages.
-    match luciddesk_shell::show_folder_menu(
-        windows::Win32::Foundation::HWND(owner),
-        &path,
-        windows::Win32::Foundation::POINT {
-            x: point.x,
-            y: point.y,
-        },
-    )
-    .map_err(|error| error.to_string())?
-    {
+    match super::shell_menu::run_folder(owner, point, &path)? {
         FolderMenuResult::Invoked {
             created: Some(path),
         } => event(Event::FolderItemCreated(path)),

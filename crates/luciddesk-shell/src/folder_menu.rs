@@ -1,6 +1,6 @@
 //! The actual directory's Explorer classic background menu.
 use super::file_command::{
-    LAST_SHELL_MENU_COMMAND_ID, Menu, MenuMessages, menu_invocation, shell_menu_command_offset,
+    LAST_SHELL_MENU_COMMAND_ID, Menu, MenuMessages, PopupOwner, menu_invocation, shell_menu_command_offset,
 };
 use std::{
     cell::RefCell,
@@ -86,7 +86,23 @@ impl Drop for MenuSite {
 
 /// Shows the real directory background menu, including its registered extensions.
 /// Missing directories fail instead of falling back to the desktop or mapped root.
+///
+/// # Errors
+/// Returns a Shell error when opening the directory, menu, or chosen command fails.
 pub fn show_folder_menu(owner: HWND, path: &Path, point: POINT) -> Result<FolderMenuResult> {
+    show_folder_menu_on_sta(owner, path, point, || Ok(()))
+}
+
+/// Keep the menu site and its New callback on the STA that owns the popup.
+///
+/// # Errors
+/// Returns menu construction, readiness callback, or command invocation errors.
+pub fn show_folder_menu_on_sta(
+    owner: HWND,
+    path: &Path,
+    point: POINT,
+    ready: impl FnOnce() -> Result<()>,
+) -> Result<FolderMenuResult> {
     let _active = crate::native_menu::ActiveMenu::acquire()?;
     let context = background_context(owner, path)?;
     let created = Rc::new(RefCell::new(None));
@@ -107,7 +123,10 @@ pub fn show_folder_menu(owner: HWND, path: &Path, point: POINT) -> Result<Folder
                 CMF_NORMAL | CMF_SYNCCASCADEMENU,
             )
             .ok()?;
-        let messages = MenuMessages::install(owner, &context)?;
+        crate::clear_file_menu_busy_cursor();
+        let proxy = PopupOwner::for_thread(owner)?;
+        let popup = proxy.as_ref().map_or(owner, |window| HWND(window.0));
+        let messages = MenuMessages::install(popup, &context)?;
         let frame = luciddesk_menu::MenuFrame::install_with_theme(
             owner.0,
             windows_sys::Win32::Foundation::POINT {
@@ -116,12 +135,13 @@ pub fn show_folder_menu(owner: HWND, path: &Path, point: POINT) -> Result<Folder
             },
             theme.as_ref(),
         );
+        ready()?;
         let chosen = TrackPopupMenuEx(
             menu.0,
             (TPM_RETURNCMD | TPM_RIGHTBUTTON).0,
             point.x,
             point.y,
-            owner,
+            popup,
             None,
         )
         .0;
@@ -129,6 +149,7 @@ pub fn show_folder_menu(owner: HWND, path: &Path, point: POINT) -> Result<Folder
             .map(|offset| menu_invocation(owner, offset, Some(point)));
         drop(frame);
         drop(messages);
+        drop(proxy);
         drop(theme);
         let Some(mut command) = command else {
             return Ok(FolderMenuResult::Cancelled);

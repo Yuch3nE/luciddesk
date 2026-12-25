@@ -20,6 +20,10 @@ use luciddesk_shell::{ShellApartment, local_app_data_path};
 use std::{ffi::OsString, fs, path::PathBuf};
 
 fn main() -> Result<(), String> {
+    if std::env::args_os().nth(1).is_some_and(|arg| arg == "--shell-menu-host") {
+        // No database, tray, desktop hooks, or startup error dialogs in a menu host.
+        return pane::run_menu_host();
+    }
     luciddesk_diagnostics::install_panic_hook();
     let monitor_child = std::env::args_os().any(|arg| arg == "--monitor-child");
     run().inspect_err(|error| {

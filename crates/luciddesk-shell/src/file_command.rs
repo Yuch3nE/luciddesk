@@ -69,7 +69,7 @@ pub(crate) fn file_command_completed(command: FileCommand, result: Result<()>) -
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum FileCommand {
     Copy,
     Cut,
@@ -302,7 +302,8 @@ pub fn show_file_items_menu(
     point: POINT,
     open_location_label: &str,
 ) -> Result<bool> {
-    show_classic(owner, selected, point, open_location_label, false)?.finish(owner, selected)
+    show_local_classic_menu(owner, selected, point, open_location_label, || Ok(()))?
+        .finish(owner, selected)
 }
 
 /// Shows the classic menu directly or after the compact menu closes.
@@ -353,10 +354,26 @@ pub fn show_classic_on_sta(
     point: POINT,
     open_location_label: &str,
 ) -> Result<ClassicMenuAction> {
-    show_classic(owner, selected, point, open_location_label, true)
+    if try_show_explorer_menu(owner, selected, point)? {
+        return Ok(ClassicMenuAction::Done);
+    }
+    show_local_classic_menu(owner, selected, point, open_location_label, || Ok(()))
 }
 
-/// A stationary pointer may never receive WM_SETCURSOR during menu handoff.
+/// Only an unavailable Explorer site should lead to a second, local attempt.
+/// Cancellation and successful invocation both count as handled.
+///
+/// # Errors
+/// Returns an error on reentry or a failed Explorer operation.
+pub fn try_show_explorer_menu(owner: HWND, selected: &[ShellIdentity], point: POINT) -> Result<bool> {
+    if selected.is_empty() {
+        return Ok(true);
+    }
+    let _active = crate::native_menu::ActiveMenu::acquire()?;
+    crate::native_menu::expanded::try_show(owner, selected, point)
+}
+
+/// A stationary pointer may never receive `WM_SETCURSOR` during menu handoff.
 /// Only reset temporary busy cursors on the calling input queue. Preserve
 /// hidden, text, resize and custom pointers for keyboard-initiated menus.
 pub fn clear_file_menu_busy_cursor() {
@@ -380,10 +397,10 @@ pub fn clear_file_menu_busy_cursor() {
 
 // SetWindowSubclass and TrackPopupMenuEx need a same-thread owner. Only
 // attach to the pane's input queue after Shell has finished building the menu.
-struct PopupOwner(windows_sys::Win32::Foundation::HWND);
+pub(super) struct PopupOwner(pub(super) windows_sys::Win32::Foundation::HWND);
 
 impl PopupOwner {
-    fn for_thread(owner: HWND) -> Result<Option<Self>> {
+    pub(super) fn for_thread(owner: HWND) -> Result<Option<Self>> {
         use windows_sys::Win32::{
             System::Threading::GetCurrentThreadId,
             UI::WindowsAndMessaging::{CreateWindowExW, GetWindowThreadProcessId, WS_POPUP},
@@ -414,20 +431,22 @@ impl Drop for PopupOwner {
     }
 }
 
-fn show_classic(
+/// Display a local popup on the calling STA, including the isolated menu host.
+/// Report readiness before entering the unbounded modal loop.
+///
+/// # Errors
+/// Returns menu construction, readiness callback, or command invocation errors.
+pub fn show_local_classic_menu(
     owner: HWND,
     selected: &[ShellIdentity],
     point: POINT,
     open_location_label: &str,
-    prefer_explorer: bool,
+    ready: impl FnOnce() -> Result<()>,
 ) -> Result<ClassicMenuAction> {
     if selected.is_empty() {
         return Ok(ClassicMenuAction::Done);
     }
     let _active = crate::native_menu::ActiveMenu::acquire()?;
-    if prefer_explorer && crate::native_menu::expanded::try_show(owner, selected, point)? {
-        return Ok(ClassicMenuAction::Done);
-    }
     let theme = luciddesk_menu::apply_scoped_theme(owner.0);
     unsafe {
         let context: IContextMenu = shell_items(selected)?.BindToHandler(None, &BHID_SFUIObject)?;
@@ -452,6 +471,7 @@ fn show_classic(
             windows_sys::Win32::Foundation::POINT { x: point.x, y: point.y },
             theme.as_ref(),
         );
+        ready()?;
         let chosen = TrackPopupMenuEx(
             menu.0,
             (TPM_RETURNCMD | TPM_RIGHTBUTTON).0,
@@ -500,8 +520,18 @@ pub(super) fn menu_invocation(
     offset: usize,
     point: Option<POINT>,
 ) -> CMINVOKECOMMANDINFOEX {
-    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetKeyState, VK_CONTROL, VK_SHIFT};
+    use windows_sys::Win32::UI::{
+        Input::KeyboardAndMouse::{GetKeyState, VK_CONTROL, VK_SHIFT},
+        WindowsAndMessaging::GetWindowThreadProcessId,
+    };
     let mut flags = SEE_MASK_UNICODE;
+    // A disposable host must not exit while Shell is still starting the verb.
+    let mut owner_pid = 0;
+    if unsafe { GetWindowThreadProcessId(owner.0, &raw mut owner_pid) } != 0
+        && owner_pid != std::process::id()
+    {
+        flags |= SEE_MASK_NOASYNC;
+    }
     if point.is_some() {
         flags |= CMIC_MASK_PTINVOKE;
         if unsafe { GetKeyState(i32::from(VK_SHIFT)) } < 0 {
@@ -785,6 +815,22 @@ fn invoke_with_shell_items(
     }
 }
 
+/// Store a menu's Cut/Copy data on the long-lived OLE STA. The menu already
+/// checked command availability, including for virtual items. Re-querying a
+/// single namespace item's full context menu would reload all handlers here.
+/// # Errors
+/// Returns errors setting the clipboard, or rejects a non-clipboard verb.
+pub fn invoke_menu_clipboard(
+    owner: HWND,
+    selected: &[ShellIdentity],
+    command: FileCommand,
+) -> Result<bool> {
+    if !matches!(command, FileCommand::Copy | FileCommand::Cut) || selected.is_empty() {
+        return Err(windows::Win32::Foundation::E_INVALIDARG.into());
+    }
+    invoke_with_shell_items(owner, selected, command)
+}
+
 /// Executes one Shell command for the entire selection, preserving a single
 /// clipboard data object and the Shell's batch confirmation/conflict handling.
 /// Paste uses a directory only when exactly one directory is selected, otherwise Desktop.
@@ -859,6 +905,15 @@ mod tests {
                 return Err(windows::Win32::Foundation::E_NOTIMPL.into());
             }
             Ok(())
+        }
+    }
+
+    #[test]
+    fn menu_clipboard_rejects_other_commands_before_binding_the_selection() {
+        let items = [ShellIdentity::Namespace { parsing_name: "::{invalid}".into() }];
+        for command in [FileCommand::Paste, FileCommand::Delete] {
+            let error = invoke_menu_clipboard(HWND::default(), &items, command).unwrap_err();
+            assert_eq!(error.code(), windows::Win32::Foundation::E_INVALIDARG);
         }
     }
 
