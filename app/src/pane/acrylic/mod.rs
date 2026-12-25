@@ -7,6 +7,7 @@ pub(super) use glass::{profile as glass_profile, coverage as glass_coverage};
 mod transition;
 use luciddesk_window::composition::host;
 mod runtime;
+mod menu_shadow;
 mod material;
 use runtime::Runtime;
 
@@ -67,6 +68,7 @@ pub struct Acrylic {
     runtime: Rc<Runtime>,
     target: DesktopWindowTarget,
     root: ContainerVisual,
+    menu_shadow: Option<menu_shadow::MenuShadow>,
     backdrop: windows::UI::Composition::SpriteVisual,
     transition: RefCell<Option<transition::Pending>>,
     transition_state: Arc<Mutex<transition::TransitionState>>,
@@ -212,6 +214,7 @@ impl Acrylic {
             rounded_mask: luciddesk_window::composition::RoundedMask::default(),
             geometric_clip: luciddesk_window::composition::GeometricClip::default(),
             reveal_clip: luciddesk_window::composition::RevealClip::default(),
+            menu_shadow: None,
             content: None,
             content_brush: None,
             content_mask: None,
@@ -465,7 +468,85 @@ impl Acrylic {
     }
 
     pub fn opacity(&self, opacity: f32) -> Result<()> {
-        self.root.SetOpacity(opacity)
+        self.root.SetOpacity(opacity)?;
+        if let Some(shadow) = &self.menu_shadow {
+            shadow.opacity(opacity)?;
+        }
+        Ok(())
+    }
+
+    /// Only the material is inset. The content and shadow keep the outer silhouette
+    /// so the translucent stroke blends with the actual scene behind the popup.
+    pub(super) fn inset_file_menu_material(&self, width: u32, height: u32, scale: f32) -> Result<()> {
+        let inset = super::menu::WIN11_BORDER_WIDTH * scale;
+        let radius = (super::menu::CORNER_RADIUS * scale - inset).max(0.0);
+        let compositor = &self.runtime.compositor;
+        let inner = compositor.CreateRoundedRectangleGeometry()?;
+        inner.SetOffset(Vector2 { x: inset, y: inset })?;
+        inner.SetSize(Vector2 {
+            x: (width as f32 - 2.0 * inset).max(0.0),
+            y: (height as f32 - 2.0 * inset).max(0.0),
+        })?;
+        inner.SetCornerRadius(Vector2 { x: radius, y: radius })?;
+        self.backdrop.SetClip(&compositor.CreateGeometricClipWithGeometry(&inner)?)
+    }
+
+    #[cfg(test)]
+    pub(super) fn assert_file_menu_clip(&self, width: u32, height: u32, scale: f32) {
+        use windows::UI::Composition::{CompositionGeometricClip, CompositionRoundedRectangleGeometry};
+        let clip: CompositionGeometricClip = self.backdrop.Clip().unwrap().cast().unwrap();
+        let rect: CompositionRoundedRectangleGeometry = clip.Geometry().unwrap().cast().unwrap();
+        let r = (super::menu::CORNER_RADIUS - 1.0) * scale;
+        assert_eq!(rect.Offset().unwrap(), Vector2 { x: scale, y: scale });
+        assert_eq!(rect.Size().unwrap(), Vector2 {
+            x: width as f32 - 2.0 * scale, y: height as f32 - 2.0 * scale,
+        });
+        assert_eq!(rect.CornerRadius().unwrap(), Vector2 { x: r, y: r });
+    }
+
+    pub(super) fn show_menu_shadow(&mut self) -> Result<()> {
+        self.menu_shadow = Some(self.create_menu_shadow(None)?);
+        Ok(())
+    }
+
+    /// Move the material and the swap chain together. The fixed popup bounds
+    /// crop the entering edge without scaling the text or the rounded corners.
+    pub(super) fn slide_in(&mut self, from_y: i32, duration: std::time::Duration) -> Result<()> {
+        let compositor = &self.runtime.compositor;
+        let animation = compositor.CreateScalarKeyFrameAnimation()?;
+        // Use the same split-open curve as the picker, evaluated by Composition.
+        let easing = compositor.CreateCubicBezierEasingFunction(
+            Vector2 { x: 0.0, y: 0.0 },
+            Vector2 { x: 0.0, y: 1.0 },
+        )?;
+        // Composition advances before presentation. Hold the initial position
+        // for the first sample so the steep start of the curve stays visible.
+        const FIRST_SAMPLE: f32 = 0.0325;
+        animation.InsertKeyFrame(0.0, from_y as f32)?;
+        animation.InsertKeyFrame(FIRST_SAMPLE, from_y as f32)?;
+        animation.InsertKeyFrameWithEasingFunction(1.0, 0.0, &easing)?;
+        animation.SetDuration(windows::Foundation::TimeSpan {
+            Duration: (duration.as_nanos() / 100) as i64,
+        })?;
+        let property = windows::core::HSTRING::from("Offset.Y");
+        // Start both visuals in the same compositor commit. A missing shadow
+        // must not prevent the menu from opening.
+        let shadow = self.create_menu_shadow(Some((from_y, &animation))).ok();
+        self.root.StartAnimation(&property, &animation)?;
+        self.menu_shadow = shadow;
+        Ok(())
+    }
+
+    pub(super) fn finish_slide(&mut self) -> Result<bool> {
+        let shadow = self.menu_shadow.take();
+        self.root.StopAnimation(&windows::core::HSTRING::from("Offset.Y"))?;
+        self.root.SetOffset(windows_numerics::Vector3::default())?;
+        if let Some(mut shadow) = shadow {
+            shadow.settle()?;
+            self.menu_shadow = Some(shadow);
+            return Ok(true);
+        }
+        Ok(false)
     }
 
     /// Clip the material to the same physical rows as the dropdown content.

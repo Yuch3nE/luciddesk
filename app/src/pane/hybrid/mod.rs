@@ -345,6 +345,7 @@ pub fn run(path: &Path, title: Option<String>) -> Result<(), String> {
     let control = control::start(&state)?;
     // Confirm readiness only after loading the workspace and starting the desktop services.
     crate::updates::notify_ready();
+    super::shell_menu::prewarm_if_enabled();
     // Settings are opened only by an explicit user action, including offline startup.
     windows_window::run();
     if let Err(error) = desktop_toggle::restore(&state) {
@@ -433,6 +434,7 @@ pub(super) fn start_connection(
             } else if message == DESKTOP_INPUT_MESSAGE {
                 work_ready.notify();
                 if wparam as isize == view {
+                    super::menu::on_desktop_input(lparam as u32);
                     pending_input.set(Some(lparam as u32));
                     if let Some(state) = input_receiver.upgrade() {
                         if let Ok(s) = state.try_borrow() {
@@ -997,7 +999,7 @@ pub(super) fn clear_desktop_selection(s: &PaneApp) -> Result<(), String> {
     Ok(())
 }
 
-fn desktop_input_is_newer(input: u32, pane_input: Option<u32>) -> bool {
+pub(super) fn desktop_input_is_newer(input: u32, pane_input: Option<u32>) -> bool {
     // GetMessageTime wraps every 49.7 days. Equal ticks conservatively preserve
     // the pane's choice; compare event times, never foreground activation order.
     pane_input.is_none_or(|pane| input.wrapping_sub(pane) as i32 > 0)

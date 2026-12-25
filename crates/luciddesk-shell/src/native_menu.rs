@@ -1,4 +1,5 @@
 //! Explorer-hosted desktop item menus. Call on the UI STA in response to user input.
+pub(crate) mod expanded;
 mod input;
 mod lifetime;
 pub use input::MenuInvocation;

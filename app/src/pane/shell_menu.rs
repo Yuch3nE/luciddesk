@@ -4,8 +4,10 @@ use luciddesk_core::{PanelTheme, ShellIdentity};
 use luciddesk_shell::{
     ModernContextMenu, ModernMenuAction, ModernMenuItem, ModernMenuOptions, QuickActionKind,
 };
-use std::{borrow::Cow, cell::RefCell, sync::Arc};
+use std::{borrow::Cow, cell::RefCell, sync::{Arc, Once}};
 use windows_sys::Win32::Foundation::{HWND, POINT};
+
+mod session;
 
 type MenuAction = Box<dyn FnOnce()>;
 
@@ -23,7 +25,27 @@ pub(super) fn use_compact() -> bool {
     super::interface_flags::COMPACT_MENU.get()
 }
 
-pub(super) fn reset_timeout() {}
+/// Never wait for Shell extensions on startup or gate a real click on this job.
+/// Disabled menus must not consume the one opportunity to warm up on enable.
+pub(super) fn prewarm_if_enabled() {
+    static STARTED: Once = Once::new();
+    if !use_compact() {
+        return;
+    }
+    STARTED.call_once(|| {
+        let _ = std::thread::Builder::new()
+            .name("menu-prewarm".into())
+            .spawn(|| {
+                let Ok(_sta) = luciddesk_shell::ShellApartment::initialize_sta() else { return };
+                let started = std::time::Instant::now();
+                let result = ModernContextMenu::prewarm();
+                luciddesk_diagnostics::emit!(
+                    luciddesk_diagnostics::Level::Debug, "shell.menu",
+                    "prewarm success={} elapsed_ms={}", result.is_ok(), started.elapsed().as_millis(),
+                );
+            });
+    });
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum ModernOutcome {
@@ -198,7 +220,7 @@ fn verb_fallback_glyph(verb: Option<&str>) -> &'static str {
     }
 }
 
-fn convert_item(item: &ModernMenuItem) -> Entry {
+fn convert_item(item: ModernMenuItem) -> Entry {
     match item {
         ModernMenuItem::Separator => super::menu::entry(0, "", "", ""),
         ModernMenuItem::Command {
@@ -220,30 +242,30 @@ fn convert_item(item: &ModernMenuItem) -> Entry {
             let bitmap = if svg_icon.is_some() {
                 None
             } else {
-                icon.as_ref().map(|bmp| BitmapIcon {
+                icon.map(|bmp| BitmapIcon {
                     width: bmp.width,
                     height: bmp.height,
-                    bgra: Arc::from(bmp.bgra.as_slice()),
+                    bgra: Arc::from(bmp.bgra),
                 })
             };
             let glyph = if bitmap.is_some() {
                 ""
-            } else if *checked {
+            } else if checked {
                 "\u{e73e}"
             } else {
                 verb_fallback_glyph(canonical_verb.as_deref())
             };
             let mut row = super::menu::entry(
-                *id as i32,
-                Cow::Owned(label.clone()),
+                id as i32,
+                Cow::Owned(label),
                 glyph,
-                Cow::Owned(trailing.clone()),
+                Cow::Owned(trailing),
             );
-            row.enabled = *enabled;
+            row.enabled = enabled;
             row.svg_icon = svg_icon;
             row.bitmap = bitmap;
-            row.bold = *is_default;
-            row.children = children.iter().map(convert_item).collect();
+            row.bold = is_default;
+            row.children = children.into_iter().map(convert_item).collect();
             row
         }
     }
@@ -278,6 +300,52 @@ fn anchor_point(anchor: Anchor) -> POINT {
     }
 }
 
+/// Returns true only when the local menu requests the panel's inline editor.
+pub(super) fn show_classic_items_menu(
+    owner: HWND,
+    anchor: Anchor,
+    items: &[ShellIdentity],
+    expanded: bool,
+) -> bool {
+    let point = anchor_point(anchor);
+    let show = if expanded {
+        luciddesk_shell::show_more_options
+    } else {
+        luciddesk_shell::show_file_items_menu
+    };
+    match show(
+        windows::Win32::Foundation::HWND(owner),
+        items,
+        windows::Win32::Foundation::POINT { x: point.x, y: point.y },
+        crate::i18n::text("ui-open-file-location"),
+    ) {
+        Ok(rename) => rename,
+        Err(error) => {
+            crate::error_report::with_cause(
+                0, "shell.menu.classic", crate::i18n::text("error-operation-title"),
+                &error.to_string(), &error,
+            );
+            false
+        }
+    }
+}
+
+fn menu_options(allow_rename: bool) -> ModernMenuOptions<'static> {
+    ModernMenuOptions {
+        cut_label: crate::i18n::text("ui-cut"),
+        copy_label: crate::i18n::text("ui-copy"),
+        rename_label: crate::i18n::text("ui-rename-panel"),
+        share_label: crate::i18n::text("ui-share"),
+        delete_label: crate::i18n::text("ui-delete-8907"),
+        open_location_label: crate::i18n::text("ui-open-file-location"),
+        copy_as_path_label: crate::i18n::text("ui-copy-as-path"),
+        show_more_options_label: crate::i18n::text("ui-show-more-options"),
+        allow_rename,
+        include_open_location: true,
+        include_copy_as_path: true,
+    }
+}
+
 /// Builds and shows the 100% in-process Win11-style Fluent 2 context menu for `identities`.
 pub(super) fn show_modern_items_menu(
     owner: HWND,
@@ -293,48 +361,13 @@ pub(super) fn show_modern_items_menu(
             deleted: false,
         });
     }
-    let options = ModernMenuOptions {
-        cut_label: crate::i18n::text("ui-cut"),
-        copy_label: crate::i18n::text("ui-copy"),
-        rename_label: crate::i18n::text("ui-rename-panel"),
-        share_label: crate::i18n::text("ui-share"),
-        delete_label: crate::i18n::text("ui-delete-8907"),
-        open_location_label: crate::i18n::text("ui-open-file-location"),
-        copy_as_path_label: crate::i18n::text("ui-copy-as-path"),
-        show_more_options_label: crate::i18n::text("ui-show-more-options"),
-        allow_rename,
-        include_open_location: true,
-        include_copy_as_path: true,
-    };
-    let modern = ModernContextMenu::build(identities, options).map_err(|e| e.to_string())?;
-    let action_bar = build_action_bar(&modern);
-    let entries: Vec<Entry> = modern.items().iter().map(convert_item).collect();
-    let show_more_id = modern.show_more_options_id() as i32;
-
-    let chosen = super::menu::show_win11_menu(
-        owner,
-        anchor,
-        theme,
-        backdrop,
-        action_bar,
-        entries,
-        Some(show_more_id),
-    );
-    if chosen <= 0 {
-        return Ok(ModernOutcome::Finished {
-            rename: false,
-            deleted: false,
-        });
-    }
-    let pt = anchor_point(anchor);
-    let result = modern
-        .invoke(
-            windows::Win32::Foundation::HWND(owner),
-            chosen as u32,
-            Some(windows::Win32::Foundation::POINT { x: pt.x, y: pt.y }),
+    let options = menu_options(allow_rename);
+    super::menu::clear_file_menu_busy_cursor();
+    let result = session::run(owner, anchor_point(anchor), identities, options, |view| {
+        super::menu::show_win11_menu(
+            owner, anchor, theme, backdrop, view.actions, view.rows, Some(view.more),
         )
-        .map_err(|e| e.to_string())?;
-    drop(modern);
+    })?;
 
     Ok(match result {
         ModernMenuAction::ShowMoreOptions => ModernOutcome::ShowMoreOptions,
@@ -379,6 +412,36 @@ mod tests {
     }
 
     #[test]
+    fn shell_sta_returns_commands_to_the_owner_and_exits_on_build_failure() {
+        let _sta = crate::pane::test_support::apartment();
+        let owner = windows_window::Window::new("Menu session test")
+            .on_message(|_, msg, _, _| {
+                (msg == windows_sys::Win32::UI::WindowsAndMessaging::WM_DESTROY).then_some(0)
+            }).create().unwrap();
+        let hwnd = owner.hwnd().cast();
+        let here = std::thread::current().id();
+        let options = menu_options(true);
+        assert!(session::run(hwnd, POINT::default(), &[], options, |_| panic!("empty selection")).is_err());
+        let item = ShellIdentity::FileSystem {
+            path: std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("Cargo.toml"),
+            volume_id: None,
+            file_id: None,
+        };
+        for expected in [ModernMenuAction::Rename, ModernMenuAction::ShowMoreOptions, ModernMenuAction::None] {
+            let result = session::run(hwnd, POINT::default(), std::slice::from_ref(&item), options, |view| {
+                assert_eq!(std::thread::current().id(), here);
+                match expected {
+                    ModernMenuAction::Rename => view.actions.unwrap().buttons.into_iter()
+                        .find(|b| b.enabled && b.shortcut == "F2").unwrap().id,
+                    ModernMenuAction::ShowMoreOptions => view.more,
+                    _ => 0,
+                }
+            });
+            assert_eq!(result.unwrap(), expected);
+        }
+    }
+
+    #[test]
     fn modern_menu_conversion_preserves_action_bar_bitmaps_and_bold_default() {
         let _sta = crate::pane::test_support::apartment();
         let dir = std::env::temp_dir().join(format!("luciddesk-ui-modern-{}", std::process::id()));
@@ -391,7 +454,7 @@ mod tests {
             volume_id: None,
             file_id: None,
         };
-        let modern = ModernContextMenu::build(
+        let mut modern = ModernContextMenu::build(
             &[id],
             ModernMenuOptions {
                 cut_label: "Cut",
@@ -410,10 +473,19 @@ mod tests {
         .unwrap();
 
         let bar = build_action_bar(&modern).unwrap();
+        let entries: Vec<Entry> = modern.take_items().into_iter().map(convert_item).collect();
+        assert!(modern.items().is_empty());
         assert_eq!(bar.buttons.len(), 5);
+        for action in modern.quick_actions().iter().filter(|a| a.enabled) {
+            let expected = match action.kind {
+                QuickActionKind::Cut => Some(luciddesk_shell::FileCommand::Cut),
+                QuickActionKind::Copy => Some(luciddesk_shell::FileCommand::Copy),
+                _ => None,
+            };
+            assert_eq!(modern.clipboard_command(action.id), expected);
+        }
         assert!(bar.buttons.iter().all(|b| !b.icon.is_empty()));
 
-        let entries: Vec<Entry> = modern.items().iter().map(convert_item).collect();
         assert!(entries.iter().any(|e| e.trailing == "Enter" && !e.bold));
         assert_eq!(entries.last().unwrap().id, modern.show_more_options_id() as i32);
         assert_eq!(entries.last().unwrap().trailing, "");

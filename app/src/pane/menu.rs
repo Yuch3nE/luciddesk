@@ -23,14 +23,36 @@ use windows_sys::Win32::{
     UI::{Input::KeyboardAndMouse::*, WindowsAndMessaging::*},
 };
 
+mod viewport;
+pub(super) const SCROLL_HEIGHT: f32 = viewport::SCROLL_HEIGHT;
+
 const POPUP_OPACITY: u32 = WM_APP + 104;
+const POPUP_SHOW_FILE_MENU: u32 = WM_APP + 105;
 pub(super) const POPUP_FINISH_REVEAL: u32 = WM_APP + 106;
+const POPUP_CHECK_ACTIVATION: u32 = WM_APP + 108;
+const SUBMENU_SLIDE_TIMER: usize = 3;
+// The first composited sample holds for about 8 ms, then travels for 250 ms.
+const SUBMENU_SLIDE_MS: u32 = 258;
 const FIRST_FRAME_TIMER: usize = 4;
+const SUBMENU_AIM_TIMER: usize = 5;
+const SUBMENU_AIM_MS: u32 = 250;
 const POPUP_DISMISS_DURATION: Duration = Duration::from_millis(85);
 
 thread_local! {
+    // Submenus run nested loops but all keyboard/focus handling belongs to the root.
+    static FILE_MENU_ROOT: Cell<Option<(HWND, u32)>> = const { Cell::new(None) };
     static DISMISSING_POPUPS: RefCell<HashMap<usize, (HiddenWindow, ScalarMotion)>> =
         RefCell::new(HashMap::new());
+}
+
+/// Explorer can receive a desktop press before activating the desktop. Let it
+/// keep that input and cancel only the flyout already open at the time.
+pub(super) fn on_desktop_input(time: u32) {
+    if let Some((root, opened)) = FILE_MENU_ROOT.get()
+        && super::hybrid::desktop_input_is_newer(time, Some(opened))
+    {
+        unsafe { PostMessageW(root, WM_CANCELMODE, 0, 0); }
+    }
 }
 
 fn dismiss_popup(window: HiddenWindow) {
@@ -122,8 +144,12 @@ impl Entry {
         self.trailing.chars().next().is_some_and(|ch| ('\u{e000}'..='\u{f8ff}').contains(&ch))
     }
 
+    pub(super) fn has_trailing_icon_slot(&self) -> bool {
+        !self.children.is_empty() || self.trailing_icon_slot || self.trailing_is_icon()
+    }
+
     pub fn trailing_width(&self) -> f32 {
-        if !self.children.is_empty() || self.trailing_icon_slot || self.trailing_is_icon() { 24.0 }
+        if self.has_trailing_icon_slot() { 24.0 }
         else if self.trailing.is_empty() { 0.0 }
         else if self.trailing.len() > 14 { 128.0 }
         else if self.trailing.len() > 8 { 96.0 }
@@ -139,27 +165,57 @@ pub(super) fn has_leading_column(rows: &[Entry]) -> bool {
 }
 
 pub const ROW_HEIGHT: f32 = super::control_style::HEIGHT;
-pub const WIN11_ROW_HEIGHT: f32 = 34.0;
-pub const ACTION_BAR_HEIGHT: f32 = 58.0;
-pub const ACTION_BAR_DIVIDER: f32 = 7.0;
-pub const ACTION_BUTTON_WIDTH: f32 = 62.0;
+pub const WIN11_ROW_HEIGHT: f32 = 32.0;
+const WIN11_SUBMENU_ROW_HEIGHT: f32 = 31.5;
+const WIN11_SUBMENU_PADDING: f32 = 2.5;
+pub(super) const WIN11_HOVER_INSET: f32 = 6.0;
+pub(super) const WIN11_SEPARATOR_HEIGHT: f32 = 9.0;
+pub const ACTION_BAR_HEIGHT: f32 = 52.0;
+pub const ACTION_BAR_DIVIDER: f32 = 8.0;
+pub const ACTION_BUTTON_WIDTH: f32 = 65.0;
+const ACTION_BAR_INSET: f32 = 2.5;
 pub const ACTION_BUTTON_HEIGHT: f32 = 50.0;
 pub(super) const CLOSE_ICON: &str = "\u{e8bb}";
 pub(super) const CORNER_RADIUS: f32 = luciddesk_window::control_style::WINDOW_RADIUS;
+pub(super) const WIN11_BORDER_WIDTH: f32 = 1.0;
 const SUBMENU_GAP: f32 = 4.0;
-const WIN11_SUBMENU_GAP: f32 = -2.0;
+const WIN11_SUBMENU_GAP: f32 = -6.5;
 const SUBMENU_DELAY_MS: u32 = 200;
 
-#[cfg(test)]
-fn submenu_left(row: RECT, child_width: i32, work: RECT, scale: f32) -> i32 {
-    submenu_left_with_gap(row, child_width, work, scale, SUBMENU_GAP)
+fn submenu_slide_offset(
+    parent: Option<RECT>, top: i32, height: i32, win11: bool, animate: bool,
+) -> Option<i32> {
+    let row = parent.filter(|_| win11 && animate)?;
+    // A cascade constrained by the bottom of the work area may open upward.
+    let from_bottom = (top + height - row.bottom).abs() < (row.top - top).abs();
+    // Explorer's first visible frame already shows the bottom half of the list.
+    let distance = (height + 1) / 2;
+    Some(if from_bottom { distance } else { -distance })
 }
 
-fn submenu_left_with_gap(row: RECT, child_width: i32, work: RECT, scale: f32, gap_dip: f32) -> i32 {
+// Keep the cascade alive only while the pointer travels inside the triangle
+// from its last position in the parent row to the child's near edge.
+fn approaching_child(origin: POINT, point: POINT, child: RECT, tolerance: i32) -> bool {
+    let edge = if origin.x < child.left { child.left } else { child.right };
+    let dx = i64::from(edge - origin.x);
+    let travel = i64::from(point.x - origin.x);
+    if dx == 0 || travel.signum() != dx.signum() || travel.abs() > dx.abs() {
+        return false;
+    }
+    let projected = i64::from(point.y - origin.y) * dx.abs();
+    let low = i64::from(child.top - tolerance - origin.y) * travel.abs();
+    let high = i64::from(child.bottom + tolerance - origin.y) * travel.abs();
+    (low..=high).contains(&projected)
+}
+
+fn submenu_origin(
+    row: RECT, size: (i32, i32), work: RECT, scale: f32, win11: bool,
+) -> (i32, i32) {
+    let gap_dip = if win11 { WIN11_SUBMENU_GAP } else { SUBMENU_GAP };
     let gap = (gap_dip * scale).round() as i32;
-    let limits = menu_limits((child_width, 0), work, scale);
+    let limits = menu_limits(size, work, scale);
     let right_side = row.right + gap;
-    let left_side = row.left - gap - child_width;
+    let left_side = row.left - gap - size.0;
     let left = if right_side <= limits.right {
         right_side
     } else if left_side >= limits.left || row.left - work.left >= work.right - row.right {
@@ -167,7 +223,8 @@ fn submenu_left_with_gap(row: RECT, child_width: i32, work: RECT, scale: f32, ga
     } else {
         right_side
     };
-    left.clamp(limits.left, limits.right)
+    let top = if win11 { row.top } else { row.top - gap };
+    (left.clamp(limits.left, limits.right), top.clamp(limits.top, limits.bottom))
 }
 #[cfg_attr(not(test), allow(dead_code))]
 pub fn row_top(rows: &[Entry], index: usize) -> f32 {
@@ -177,36 +234,63 @@ pub fn row_top(rows: &[Entry], index: usize) -> f32 {
         .sum::<f32>()
 }
 
-pub(super) fn row_height_styled(bar: Option<&ActionBar>, win11_style: bool) -> f32 {
-    if win11_style || bar.is_some_and(|b| !b.buttons.is_empty()) {
-        WIN11_ROW_HEIGHT
-    } else {
-        ROW_HEIGHT
-    }
+/// Snap the submenu pitch before accumulating rows. A fractional pixel per
+/// item otherwise shifts the last rows away from the native cascade.
+#[derive(Clone, Copy)]
+pub(super) struct RowMetrics {
+    pub win11: bool,
+    pub height: f32,
+    padding: f32,
+    pub(super) separator: f32,
+    scale: f32,
+    viewport: Option<viewport::Viewport>,
 }
 
-fn rows_span_height(rows: &[Entry], count: usize, bar: Option<&ActionBar>, win11_style: bool) -> f32 {
-    let row_h = row_height_styled(bar, win11_style);
-    4.0 + rows[..count]
-        .iter()
-        .map(|row| if row.id == 0 { 7.0 } else { row_h })
-        .sum::<f32>()
+impl RowMetrics {
+    pub fn new(bar: Option<&ActionBar>, win11: bool, scale: f32) -> Self {
+        let root = bar.is_some_and(|b| !b.buttons.is_empty());
+        let win11 = win11 || root;
+        let (height, padding) = if root {
+            (WIN11_ROW_HEIGHT, 4.0)
+        } else if win11 {
+            ((WIN11_SUBMENU_ROW_HEIGHT * scale).round() / scale, WIN11_SUBMENU_PADDING)
+        } else {
+            (ROW_HEIGHT, 4.0)
+        };
+        let separator = if win11 { (WIN11_SEPARATOR_HEIGHT * scale).round() / scale } else { 7.0 };
+        Self { win11, height, padding, separator, scale, viewport: None }
+    }
+
+    pub(super) fn snap(self, dip: f32) -> f32 {
+        (dip * self.scale).round() / self.scale
+    }
+
+    fn span(self, rows: &[Entry], count: usize) -> f32 {
+        let dividers = rows[..count].iter().filter(|row| row.id == 0).count();
+        self.padding + (count - dividers) as f32 * self.height + dividers as f32 * self.separator
+    }
 }
 
 #[cfg_attr(not(test), allow(dead_code))]
 pub(super) fn row_top_with_bar(rows: &[Entry], index: usize, bar: Option<&ActionBar>) -> f32 {
-    row_top_styled(rows, index, bar, false)
+    row_top_styled(rows, index, bar, RowMetrics::new(bar, false, 1.0))
 }
 
 pub(super) fn row_top_styled(
     rows: &[Entry],
     index: usize,
     bar: Option<&ActionBar>,
-    win11_style: bool,
+    metrics: RowMetrics,
 ) -> f32 {
-    let base = rows_span_height(rows, index, bar, win11_style);
+    let first = metrics.visible(rows).start;
+    let base = metrics.span(&rows[first..], index - first)
+        + if metrics.viewport.is_some() { SCROLL_HEIGHT } else { 0.0 };
     if bar.is_some_and(|b| !b.buttons.is_empty() && !b.bottom) {
         ACTION_BAR_HEIGHT + ACTION_BAR_DIVIDER + base
+    } else if bar.is_some_and(|b| b.bottom) && metrics.viewport.is_none() {
+        // At fractional DPI the mirrored strip leaves half its physical
+        // divider at the leading edge of the command list.
+        base + (metrics.scale.round() * 0.5).floor() / metrics.scale
     } else {
         base
     }
@@ -214,15 +298,15 @@ pub(super) fn row_top_styled(
 
 #[cfg_attr(not(test), allow(dead_code))]
 pub(super) fn flyout_height(rows: &[Entry], bar: Option<&ActionBar>) -> f32 {
-    flyout_height_styled(rows, bar, false)
+    flyout_height_styled(rows, bar, RowMetrics::new(bar, false, 1.0))
 }
 
 pub(super) fn flyout_height_styled(
     rows: &[Entry],
     bar: Option<&ActionBar>,
-    win11_style: bool,
+    metrics: RowMetrics,
 ) -> f32 {
-    let base = rows_span_height(rows, rows.len(), bar, win11_style) + 4.0;
+    let base = metrics.span(rows, rows.len()) + metrics.padding;
     if bar.is_some_and(|b| !b.buttons.is_empty()) {
         base + ACTION_BAR_HEIGHT + ACTION_BAR_DIVIDER
     } else {
@@ -234,20 +318,33 @@ pub(super) fn action_bar_min_width(bar: &ActionBar) -> f32 {
     if bar.buttons.is_empty() {
         return 0.0;
     }
-    8.0 + bar.buttons.len() as f32 * ACTION_BUTTON_WIDTH
+    2.0 * ACTION_BAR_INSET + bar.buttons.len() as f32 * ACTION_BUTTON_WIDTH
 }
 
-pub(super) fn action_bar_top(rows: &[Entry], bar: &ActionBar) -> f32 {
+/// Keep the center of the action strip on a physical pixel, including
+/// when an odd-sized strip is mirrored to the bottom of the flyout.
+pub(super) fn flyout_pixel_size(width: f32, height: f32, scale: f32, has_bar: bool) -> (i32, i32) {
+    let pixels = |dip: f32| {
+        if has_bar {
+            2 * (dip * scale * 0.5).ceil() as i32
+        } else {
+            (dip * scale).round() as i32
+        }
+    };
+    (pixels(width), pixels(height))
+}
+
+pub(super) fn action_bar_top(height: f32, bar: &ActionBar) -> f32 {
     if bar.bottom {
-        rows_span_height(rows, rows.len(), Some(bar), true) + 4.0 + ACTION_BAR_DIVIDER
+        height - ACTION_BAR_HEIGHT - 4.0
     } else {
         4.0
     }
 }
 
-pub(super) fn action_bar_divider_y(rows: &[Entry], bar: &ActionBar) -> f32 {
+pub(super) fn action_bar_divider_y(height: f32, bar: &ActionBar) -> f32 {
     if bar.bottom {
-        rows_span_height(rows, rows.len(), Some(bar), true) + 4.0 + ACTION_BAR_DIVIDER * 0.5
+        action_bar_top(height, bar) - ACTION_BAR_DIVIDER * 0.5
     } else {
         4.0 + ACTION_BAR_HEIGHT + ACTION_BAR_DIVIDER * 0.5
     }
@@ -257,22 +354,22 @@ pub(super) fn action_button_rect(
     bar: &ActionBar,
     index: usize,
     menu_width: f32,
-    rows: &[Entry],
+    height: f32,
 ) -> luciddesk_core::RectDip {
     let count = bar.buttons.len().max(1);
-    let inner_left = 4.0;
-    let inner_width = (menu_width - 8.0).max(ACTION_BUTTON_WIDTH);
+    let inner_left = ACTION_BAR_INSET;
+    let inner_width = (menu_width - 2.0 * inner_left).max(ACTION_BUTTON_WIDTH);
     let step = inner_width / count as f32;
     let x = inner_left + index as f32 * step;
-    let y = action_bar_top(rows, bar) + (ACTION_BAR_HEIGHT - ACTION_BUTTON_HEIGHT) * 0.5;
+    let y = action_bar_top(height, bar) + (ACTION_BAR_HEIGHT - ACTION_BUTTON_HEIGHT) * 0.5;
     luciddesk_core::RectDip::from_bounds(x, y, step, ACTION_BUTTON_HEIGHT)
 }
 
 pub(super) fn action_bar_separator_x(bar: &ActionBar, index: usize, menu_width: f32) -> f32 {
     let count = bar.buttons.len().max(1);
-    let inner_width = (menu_width - 8.0).max(ACTION_BUTTON_WIDTH);
+    let inner_width = (menu_width - 2.0 * ACTION_BAR_INSET).max(ACTION_BUTTON_WIDTH);
     let step = inner_width / count as f32;
-    4.0 + (index + 1) as f32 * step
+    ACTION_BAR_INSET + (index + 1) as f32 * step
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -284,22 +381,24 @@ enum MenuTarget {
 fn pointer_row_styled(
     rows: &[Entry],
     bar: Option<&ActionBar>,
-    win11_style: bool,
+    metrics: RowMetrics,
     width: f32,
     x: f32,
     y: f32,
 ) -> Option<usize> {
-    let row_h = row_height_styled(bar, win11_style);
-    rows.iter().enumerate().find_map(|(index, row)| {
-        let top = row_top_styled(rows, index, bar, win11_style);
-        (row.enabled && row.id != 0 && x >= 5.0 && x < width - 5.0
+    let row_h = metrics.height;
+    let inset = if metrics.win11 { WIN11_HOVER_INSET } else { 5.0 };
+    metrics.visible(rows).find_map(|index| {
+        let row = &rows[index];
+        let top = row_top_styled(rows, index, bar, metrics);
+        (row.enabled && row.id != 0 && x >= inset && x < width - inset
             && y >= top && y < top + row_h)
             .then_some(index)
     })
 }
 
 fn pointer_action(
-    rows: &[Entry],
+    height: f32,
     bar: Option<&ActionBar>,
     width: f32,
     x: f32,
@@ -310,7 +409,7 @@ fn pointer_action(
         if !button.enabled {
             return None;
         }
-        let rect = action_button_rect(bar, index, width, rows);
+        let rect = action_button_rect(bar, index, width, height);
         (x >= rect.x && x < rect.x + rect.width && y >= rect.y && y < rect.y + rect.height)
             .then_some(index)
     })
@@ -324,21 +423,22 @@ fn pointer_hit(
     x: f32,
     y: f32,
 ) -> Option<MenuTarget> {
-    pointer_hit_styled(rows, bar, false, width, x, y)
+    pointer_hit_styled(rows, bar, RowMetrics::new(bar, false, 1.0), width, x, y)
 }
 
 fn pointer_hit_styled(
     rows: &[Entry],
     bar: Option<&ActionBar>,
-    win11_style: bool,
+    metrics: RowMetrics,
     width: f32,
     x: f32,
     y: f32,
 ) -> Option<MenuTarget> {
-    if let Some(action) = pointer_action(rows, bar, width, x, y) {
+    let height = metrics.menu_height(rows, bar);
+    if let Some(action) = pointer_action(height, bar, width, x, y) {
         return Some(MenuTarget::Action(action));
     }
-    pointer_row_styled(rows, bar, win11_style, width, x, y).map(MenuTarget::Row)
+    pointer_row_styled(rows, bar, metrics, width, x, y).map(MenuTarget::Row)
 }
 
 fn first_enabled_action(bar: &ActionBar) -> Option<usize> {
@@ -733,6 +833,38 @@ fn solid_panel_menu_ink_contrasts_with_the_actual_fill_without_a_scrim() {
 }
 
 #[test]
+fn dark_win11_submenu_border_preserves_fractional_pixel_coverage() {
+    let _sta = crate::pane::test_support::apartment();
+    let window = windows_window::Window::new("Submenu border regression")
+        .size(246, 56).style(WS_POPUP).ex_style(WS_EX_NOREDIRECTIONBITMAP)
+        .create().unwrap();
+    let hwnd = windows::Win32::Foundation::HWND(window.hwnd().cast());
+    let mut surface = Surface::new_flyout(hwnd, 1.0).unwrap();
+    let renderer = Renderer::new().unwrap();
+    let rows = [entry(1, "Move", "", "")];
+    for scale in [1.0, 1.25, 1.5, 2.0] {
+        for clipped in [false, true] {
+            let target = surface.begin_frame(246, 56).unwrap();
+            renderer.paint_flyout_styled(
+                &target, 246, 56, scale, &rows, &[0.0], None, &[],
+                RowMetrics::new(None, true, scale), true, true, clipped,
+                &mut FlyoutShadow::new(0.0),
+            ).unwrap();
+            let pixels = surface.readback().unwrap();
+            surface.end_frame().unwrap();
+            let alpha = |x: usize, y: usize| pixels[(246 * y + x) * 4 + 3] as f32;
+            for i in 0..3 {
+                let expected = 255.0 * 0.20 * (scale - i as f32).clamp(0.0, 1.0);
+                for actual in [alpha(150, i), alpha(150, 55 - i), alpha(i, 28), alpha(245 - i, 28)] {
+                    assert!((actual - expected).abs() <= 5.0,
+                        "scale={scale} clipped={clipped} inset={i} alpha={actual} expected={expected}");
+                }
+            }
+        }
+    }
+}
+
+#[test]
 fn panel_menu_content_leaves_the_composited_material_uncovered() {
     let _sta = crate::pane::test_support::apartment();
     let window = windows_window::Window::new("Panel menu material regression")
@@ -983,6 +1115,29 @@ fn standard_menu_origin(anchor: Anchor, (width, height): (i32, i32), work: RECT,
     (left.clamp(limits.left, limits.right), top.clamp(limits.top, limits.bottom))
 }
 
+fn file_menu_origin(
+    point: POINT, size: (i32, i32), work: RECT, scale: f32, has_bar: bool,
+) -> (i32, i32, bool) {
+    let limits = menu_limits(size, work, scale);
+    let left = if point.x > limits.right && point.x - size.0 >= limits.left {
+        point.x - size.0
+    } else {
+        point.x
+    };
+    // Explorer aligns the top edge with the click when opening down. When
+    // opening up, the divider above the mirrored strip sits at the click.
+    let strip = if has_bar {
+        ((ACTION_BAR_HEIGHT + ACTION_BAR_DIVIDER) * scale + 0.5 * scale.round()).round() as i32
+    } else {
+        0
+    };
+    let above = point.y - size.1 + strip;
+    let flip = point.y > limits.bottom
+        && (above >= limits.top || point.y - work.top > work.bottom - point.y);
+    let top = if flip { above } else { point.y };
+    (left.clamp(limits.left, limits.right), top.clamp(limits.top, limits.bottom), flip)
+}
+
 fn tray_menu_origin(anchor: POINT, (width, height): (i32, i32), work: RECT, scale: f32) -> (i32, i32) {
     let gap = (SUBMENU_GAP * scale).round() as i32;
     let limits = menu_limits((width, height), work, scale);
@@ -1006,6 +1161,29 @@ pub(super) fn show_entries(
     show_level(owner, Placement::Menu(anchor), theme, backdrop, rows)
 }
 
+fn set_file_menu_arrow() -> bool {
+    unsafe {
+        let arrow = LoadCursorW(std::ptr::null_mut(), IDC_ARROW);
+        if arrow.is_null() { return false; }
+        SetCursor(arrow);
+        true
+    }
+}
+
+// A stationary pointer may never receive WM_SETCURSOR when a popup opens.
+// Only clear temporary busy cursors on the menu thread, never a hidden cursor
+// or the owner's text/resize cursor when opening from the keyboard.
+pub(super) fn clear_file_menu_busy_cursor() {
+    unsafe {
+        let cursor = GetCursor();
+        if !cursor.is_null() && (cursor == LoadCursorW(std::ptr::null_mut(), IDC_WAIT)
+            || cursor == LoadCursorW(std::ptr::null_mut(), IDC_APPSTARTING))
+        {
+            set_file_menu_arrow();
+        }
+    }
+}
+
 pub(super) fn show_win11_menu(
     owner: HWND,
     anchor: Anchor,
@@ -1013,7 +1191,7 @@ pub(super) fn show_win11_menu(
     backdrop: FlyoutMaterial,
     action_bar: Option<ActionBar>,
     rows: Vec<Entry>,
-    shift_f10_command: Option<i32>,
+    show_more_command: Option<i32>,
 ) -> i32 {
     show_level_with_options(
         owner,
@@ -1022,7 +1200,7 @@ pub(super) fn show_win11_menu(
         backdrop,
         rows,
         action_bar,
-        shift_f10_command,
+        show_more_command,
         true,
     )
 }
@@ -1055,7 +1233,6 @@ struct Submenu<'a> {
     root_done: &'a Cell<bool>,
     root_button: Option<(HWND, RECT)>,
     initial_focus: bool,
-    win11_style: bool,
 }
 
 fn initial_menu_selection(rows: &[Entry], keyboard_submenu: bool) -> Option<usize> {
@@ -1086,9 +1263,12 @@ fn show_level_with_options(
     owner: HWND, placement: Placement<'_>,
     theme: luciddesk_core::PanelTheme, backdrop: FlyoutMaterial, rows: Vec<Entry>,
     mut action_bar: Option<ActionBar>,
-    shift_f10_command: Option<i32>,
+    show_more_command: Option<i32>,
     win11_style: bool,
 ) -> i32 {
+    if win11_style {
+        clear_file_menu_busy_cursor();
+    }
     let Some(screen) = placement.screen().or_else(|| PlacementScreen::for_window(owner as isize)) else {
         return 0;
     };
@@ -1107,6 +1287,7 @@ fn show_level_with_options(
         _ => None,
     };
     let parent_row = submenu.as_ref().map(|child| child.parent_row);
+    let mut metrics = RowMetrics::new(action_bar.as_ref(), win11_style, scale);
     let accepts_text = picker_options.is_some();
     let mut dark = super::theme::is_dark(theme);
     let mut shadow = FlyoutShadow::new(backdrop.shadow_opacity());
@@ -1125,16 +1306,23 @@ fn show_level_with_options(
         let r = picker.bounds;
         (r.left, r.top, r.right - r.left, r.bottom - r.top)
     } else {
-        let width = (renderer
+        let width_dip = renderer
             .as_ref()
             .unwrap()
-            .menu_width_styled(&rows, action_bar.as_ref(), win11_style)
-            * scale)
-            .round() as i32;
-        let height = (flyout_height_styled(&rows, action_bar.as_ref(), win11_style) * scale).round() as i32;
+            .menu_width_styled(&rows, action_bar.as_ref(), win11_style);
+        let height_dip = flyout_height_styled(&rows, action_bar.as_ref(), metrics);
+        let (width, full_height) = flyout_pixel_size(width_dip, height_dip, scale, action_bar.is_some());
+        let margin = (8.0 * scale).round() as i32;
+        let width = width.min((work.right - work.left - 2 * margin).max(1));
+        let height = full_height.min((work.bottom - work.top - 2 * margin).max(1));
         let (left, top) = match placement {
             Placement::Picker(_) => unreachable!("picker provides its own bounds"),
             Placement::Tray(point) => tray_menu_origin(point, (width, height), work, scale),
+            Placement::Menu(Anchor::Point(point)) if metrics.win11 => {
+                let (x, y, bottom) = file_menu_origin(point, (width, height), work, scale, action_bar.is_some());
+                if let Some(bar) = &mut action_bar { bar.bottom = bottom; }
+                (x, y)
+            }
             Placement::Menu(anchor) => {
                 let (l, t) = standard_menu_origin(anchor, (width, height), work, scale);
                 // When the flyout opens upward above the cursor near the bottom of the screen,
@@ -1148,27 +1336,28 @@ fn show_level_with_options(
                 }
                 (l, t)
             }
-            Placement::Submenu(child) => {
-                let limits = menu_limits((width, height), work, scale);
-                let gap = if child.win11_style { WIN11_SUBMENU_GAP } else { SUBMENU_GAP };
-                (
-                    submenu_left_with_gap(child.parent_row, width, work, scale, gap),
-                    (child.parent_row.top - (4.0 * scale).round() as i32).clamp(limits.top, limits.bottom),
-                )
-            }
+            Placement::Submenu(child) => submenu_origin(
+                child.parent_row, (width, height), work, scale, metrics.win11,
+            ),
         };
+        if height < full_height {
+            metrics.constrain(&rows, action_bar.as_ref(), height as f32 / scale);
+        }
         (left, top, width, height)
     };
     let done = Rc::new(Cell::new(false));
     let command = Rc::new(Cell::new(0));
     let done_handler = Rc::clone(&done);
+    let external_cancel = Rc::new(Cell::new(false));
+    let external_cancel_handler = Rc::clone(&external_cancel);
     let command_handler = Rc::clone(&command);
     let child_active = Rc::new(Cell::new(false));
     let child_active_handler = Rc::clone(&child_active);
     let pending = Rc::new(Cell::new(None));
     let pending_handler = Rc::clone(&pending);
-    let child_rows = if picker.is_none() { rows.clone() } else { Vec::new() };
-    let submenu_bar = action_bar.clone();
+    // Both the message handler and the nested loop read the same command tree.
+    let rows = Rc::new(rows);
+    let child_rows = Rc::clone(&rows);
     let mut surface: Option<Surface> = None;
     let mut flyout_shape = super::window::WindowShape::default();
     let first_frame = Rc::new(RefCell::new(None::<FirstFrame>));
@@ -1179,22 +1368,37 @@ fn show_level_with_options(
         .and_then(|popup| popup.model.focus)
         .or_else(|| initial_menu_selection(&rows, submenu.is_some_and(|child| child.initial_focus)));
     let mut selected_action: Option<usize> = None;
+    if let Some(index) = selected {
+        metrics.reveal(&rows, index);
+    }
+    let mut wheel_remainder = 0i32;
+    let menu_height = metrics.menu_height(&rows, action_bar.as_ref());
     let mut pointer_selected = false;
     let mut tracking_pointer = false;
     let mut submenu_hover: Option<SubmenuHover> = None;
-    let mut next_submenu_timer = FIRST_FRAME_TIMER + 1;
+    let mut next_submenu_timer = SUBMENU_AIM_TIMER + 1;
     let mut down: Option<MenuTarget> = None;
     let mut action_tip: Option<super::tooltip::Tooltip> = None;
     let current_item = picker.as_ref().and_then(|popup| popup.model.current);
     let mut pointer = POINT::default();
     unsafe { GetCursorPos(&raw mut pointer); }
-    let mut opacity = if animate && picker.is_none() { 0.0f32 } else { 1.0 };
+    let mut aim_origin = pointer;
+    let mut aiming = false;
+    let bounds = RECT { left, top, right: left + width, bottom: top + height };
+    let file_menu = metrics.win11 && !downlevel;
+    let slide_offset = submenu_slide_offset(parent_row, top, height, file_menu, animate);
+    // Explorer shows the full root and its shadow on the first visible frame.
+    // Only a cascading menu enters with a translation.
+    let fade_in = animate && !file_menu && picker.is_none();
+    let mut sliding = false;
+    let mut opacity = if fade_in || slide_offset.is_some() { 0.0f32 } else { 1.0 };
     let mut fade = ScalarMotion::settled(opacity);
     let mut reveal = if animate && picker.is_some() { 0.0f32 } else { 1.0 };
     let mut painted_band = 0..0;
     let reveal_start = Rc::new(Cell::new(Instant::now()));
     let reveal_clock = Rc::clone(&reveal_start);
     let mut dismissing = false;
+    let mut checking_activation = false;
     let mut hover_motion: Vec<_> = rows
         .iter()
         .enumerate()
@@ -1214,6 +1418,33 @@ fn show_level_with_options(
     let window = HiddenWindow::create(crate::i18n::text("ui-group-menu"), (width, height),
         WS_POPUP, WS_EX_TOOLWINDOW | WS_EX_NOREDIRECTIONBITMAP | WS_EX_TOPMOST | WS_EX_NOACTIVATE,
         owner, move |hwnd, message, wparam, lparam| {
+            if win11_style && parent_row.is_none() && !dismissing && !done_handler.get() {
+                let losing_focus = message == WM_KILLFOCUS
+                    || (message == WM_ACTIVATE && wparam & 0xffff == WA_INACTIVE as usize);
+                // The owner can be activated and give focus back in the same dispatch.
+                // Recheck this thread's active window after the current dispatch.
+                if losing_focus && (checking_activation
+                    || unsafe { PostMessageW(hwnd, POPUP_CHECK_ACTIVATION, 0, 0) != 0 })
+                {
+                    checking_activation = true;
+                    return Some(0);
+                }
+                if message == POPUP_CHECK_ACTIVATION {
+                    checking_activation = false;
+                    if unsafe { GetActiveWindow() } == hwnd { return Some(0); }
+                }
+                if losing_focus || matches!(message, WM_CANCELMODE | POPUP_CHECK_ACTIVATION) {
+                    luciddesk_diagnostics::emit!(luciddesk_diagnostics::Level::Debug, "shell.menu",
+                        "Win11 menu dismissed: {}", if message == WM_CANCELMODE { "cancel mode" } else { "deactivated" });
+                    external_cancel_handler.set(true);
+                    done_handler.set(true);
+                    // An explicit cancellation can arrive inside a blocking GetMessage.
+                    if message != POPUP_CHECK_ACTIVATION {
+                        unsafe { PostMessageW(hwnd, WM_NULL, 0, 0); }
+                    }
+                    return Some(0);
+                }
+            }
             // EnableWindow(false) sends WM_CANCELMODE during the normal fade.
             if !dismissing && matches!(message, super::dropdown::CANCEL_DROPDOWN | WM_CANCELMODE)
                 && let Some(popup) = &mut picker
@@ -1279,7 +1510,7 @@ fn show_level_with_options(
                         *tip = super::tooltip::Tooltip::new(hwnd);
                     }
                     if let Some(t) = tip.as_mut() {
-                        let r = action_button_rect(bar, idx, width as f32 / scale, &rows);
+                        let r = action_button_rect(bar, idx, width as f32 / scale, menu_height);
                         t.show(
                             &button.tooltip_text(),
                             RECT {
@@ -1294,8 +1525,68 @@ fn show_level_with_options(
                     t.hide();
                 }
             };
+            if message == POPUP_SHOW_FILE_MENU {
+                let Some(value) = surface.as_mut() else { return Some(0); };
+                let Some(from_y) = slide_offset else {
+                    let _ = value.show_file_menu_shadow();
+                    return Some(0);
+                };
+                let duration = Duration::from_millis(u64::from(SUBMENU_SLIDE_MS));
+                // The compositor advances both visuals. The timer releases the edge clip.
+                sliding = value.slide_file_menu(from_y, duration)
+                    && unsafe { SetTimer(hwnd, SUBMENU_SLIDE_TIMER, SUBMENU_SLIDE_MS, None) != 0 };
+                if !sliding {
+                    let _ = value.finish_file_menu_slide();
+                }
+                opacity = 1.0;
+                if let Err(error) = value.opacity(opacity) {
+                    luciddesk_diagnostics::emit!(luciddesk_diagnostics::Level::Error, "shell.menu",
+                        "Win11 menu reveal failed: {:?}", error.code());
+                    done_handler.set(true);
+                }
+                return Some(0);
+            }
+            let slide_timer = message == WM_TIMER && wparam == SUBMENU_SLIDE_TIMER;
+            if sliding && (slide_timer || matches!(message, WM_KEYDOWN | WM_SYSKEYDOWN | WM_LBUTTONDOWN)) {
+                unsafe { KillTimer(hwnd, SUBMENU_SLIDE_TIMER); }
+                sliding = false;
+                if let Some(value) = &mut surface {
+                    let _ = value.finish_file_menu_slide();
+                }
+                common::invalidate(hwnd);
+                if slide_timer { return Some(0); }
+            }
+            if metrics.viewport.is_some() {
+                let step = match message {
+                    WM_MOUSEWHEEL => {
+                        wheel_remainder += i32::from(((wparam >> 16) as u16).cast_signed());
+                        let ticks = wheel_remainder / 120;
+                        wheel_remainder %= 120;
+                        if ticks == 0 { return Some(0); }
+                        Some(-3 * ticks as isize)
+                    }
+                    WM_LBUTTONDOWN => {
+                        let y = f32::from(((lparam >> 16) as u16).cast_signed()) / scale;
+                        metrics.button_at(rows.len(), y)
+                    }
+                    _ => None,
+                };
+                if let Some(delta) = step {
+                    cancel_submenu_hover(hwnd, &mut submenu_hover);
+                    metrics.scroll(&rows, delta);
+                    selected = None;
+                    selected_action = None;
+                    down = None;
+                    update_action_tooltip(&mut action_tip, None);
+                    common::invalidate(hwnd);
+                    return Some(0);
+                }
+            }
             match message {
                 WM_ERASEBKGND | WM_NCCALCSIZE => return Some(0),
+                WM_SETCURSOR if win11_style && wparam == hwnd as usize && lparam as u16 == HTCLIENT as u16 => {
+                    return set_file_menu_arrow().then_some(1);
+                }
                 WM_MOUSEACTIVATE if parent_row.is_some() => return Some(MA_NOACTIVATE as isize),
                 WM_DESTROY | WM_CLOSE => {
                     if let Some(tip) = &mut action_tip {
@@ -1321,7 +1612,8 @@ fn show_level_with_options(
                         EndPaint(hwnd, &raw const paint);
                     }
                     let result = (|| -> windows::core::Result<()> {
-                        if surface.is_none() {
+                        let first_frame = surface.is_none();
+                        if first_frame {
                             if let Some(popup) = &mut picker {
                                 popup.watch_owner(owner, hwnd)?;
                             }
@@ -1331,6 +1623,9 @@ fn show_level_with_options(
                         let value = surface.as_mut().unwrap();
                         value.theme(windows::Win32::Foundation::HWND(hwnd), dark);
                         value.material(windows::Win32::Foundation::HWND(hwnd), backdrop.resolve(dark))?;
+                        if first_frame && metrics.win11 {
+                            value.inset_file_menu_material(width as u32, height as u32, scale);
+                        }
                         let Some(target) = value.try_begin_frame(width as u32, height as u32)?
                         else {
                             return Ok(());
@@ -1348,7 +1643,7 @@ fn show_level_with_options(
                         );
                         let now = Instant::now();
                         let mut hovering = picker.as_mut().is_some_and(|popup| popup.model.scroll.frame(now, animate));
-                        let visible = picker.as_ref().map_or(0..rows.len(), |popup| popup.model.range());
+                        let visible = picker.as_ref().map_or_else(|| metrics.visible(&rows), |popup| popup.model.range());
                         for i in visible {
                             let (value, moving) = hover_motion[i].frame(
                                 selected == Some(i) && (pointer_selected || current_item != Some(i)),
@@ -1390,7 +1685,7 @@ fn show_level_with_options(
                             &highlights,
                             action_bar.as_ref(),
                             &action_highlights,
-                            win11_style,
+                            metrics,
                             value.native,
                             backdrop.dark_palette(dark, value.native),
                             clipped,
@@ -1409,7 +1704,11 @@ fn show_level_with_options(
                         }
                         Ok(())
                     })();
-                    if result.is_err() {
+                    if let Err(error) = result {
+                        if win11_style {
+                            luciddesk_diagnostics::emit!(luciddesk_diagnostics::Level::Error, "shell.menu",
+                                "Win11 menu paint failed: {:?}", error.code());
+                        }
                         done_handler.set(true);
                     }
                     return Some(0);
@@ -1425,7 +1724,7 @@ fn show_level_with_options(
                         };
                         tracking_pointer = unsafe { TrackMouseEvent(&raw mut tracking) } != 0;
                     }
-                    if picker.is_some() && message == WM_MOUSEMOVE {
+                if (picker.is_some() || metrics.viewport.is_some()) && message == WM_MOUSEMOVE {
                         let current = POINT { x: left + (x * scale).round() as i32, y: top + (y * scale).round() as i32 };
                         if current.x == pointer.x && current.y == pointer.y { return Some(0); }
                         pointer = current;
@@ -1471,7 +1770,7 @@ fn show_level_with_options(
                     let hit = if let Some(popup) = &picker {
                         popup.model.hit(x, y, width as f32 / scale).map(MenuTarget::Row)
                     } else {
-                        pointer_hit_styled(&rows, action_bar.as_ref(), win11_style, width as f32 / scale, x, y)
+                        pointer_hit_styled(&rows, action_bar.as_ref(), metrics, width as f32 / scale, x, y)
                     };
                     let hit_row = match hit { Some(MenuTarget::Row(r)) => Some(r), _ => None };
                     let hit_action = match hit { Some(MenuTarget::Action(a)) => Some(a), _ => None };
@@ -1580,7 +1879,7 @@ fn show_level_with_options(
                 WM_KEYDOWN | WM_SYSKEYDOWN => {
                     let key = wparam as u16;
                     let shift_down = unsafe { GetKeyState(i32::from(VK_SHIFT)) } < 0;
-                    if let Some(more_id) = shift_f10_matches(key, shift_down, shift_f10_command) {
+                    if let Some(more_id) = shift_f10_matches(key, shift_down, show_more_command) {
                         cancel_submenu_hover(hwnd, &mut submenu_hover);
                         command_handler.set(more_id);
                         done_handler.set(true);
@@ -1608,11 +1907,22 @@ fn show_level_with_options(
                     } else if matches!(key, VK_RETURN | VK_SPACE | VK_RIGHT) {
                         pointer_selected = false;
                         activate = current_focus;
-                    } else if matches!(key, VK_UP | VK_DOWN | VK_HOME | VK_END) {
+                    } else if matches!(key, VK_UP | VK_DOWN | VK_HOME | VK_END)
+                        || metrics.viewport.is_some() && matches!(key, VK_PRIOR | VK_NEXT)
+                    {
                         pointer_selected = false;
-                        let next = keyboard_focus(&rows, action_bar.as_ref(), current_focus, key);
+                        let next = if matches!(key, VK_PRIOR | VK_NEXT) {
+                            metrics.page(&rows, selected, key == VK_NEXT).map(MenuTarget::Row)
+                        } else {
+                            keyboard_focus(&rows, action_bar.as_ref(), current_focus, key)
+                        };
                         selected = match next { Some(MenuTarget::Row(r)) => Some(r), _ => None };
                         selected_action = match next { Some(MenuTarget::Action(a)) => Some(a), _ => None };
+                        if let Some(index) = selected {
+                            metrics.reveal(&rows, index);
+                        } else if let Some(bar) = action_bar.as_ref() {
+                            metrics.scroll(&rows, if bar.bottom { isize::MAX } else { isize::MIN });
+                        }
                         update_action_tooltip(&mut action_tip, selected_action);
                         common::invalidate(hwnd);
                     }
@@ -1656,7 +1966,7 @@ fn show_level_with_options(
                             let hit = pointer_row_styled(
                                 &rows,
                                 action_bar.as_ref(),
-                                win11_style,
+                                metrics,
                                 width as f32 / scale,
                                 cursor.x as f32 / scale,
                                 cursor.y as f32 / scale,
@@ -1686,7 +1996,8 @@ fn show_level_with_options(
                             done_handler.set(true);
                         }
                     } else if !child_active_handler.get() {
-                        pending_handler.set(Some((index, message == WM_KEYDOWN)));
+                        let row_y = row_top_styled(&rows, index, action_bar.as_ref(), metrics);
+                        pending_handler.set(Some((index, message == WM_KEYDOWN, row_y)));
                     }
                 }
                 _ => {}
@@ -1714,7 +2025,6 @@ fn show_level_with_options(
                 windows_sys::Win32::UI::Input::Ime::IACE_DEFAULT);
         }
         // Prepare the complete first frame while the popup is still hidden.
-        // Neither the content target nor the material starts at full opacity.
         SetWindowPos(hwnd, HWND_TOPMOST, left, top, width, height, SWP_NOACTIVATE | SWP_NOOWNERZORDER);
         SendMessageW(hwnd, WM_PAINT, 0, 0);
         if done.get() {
@@ -1722,6 +2032,9 @@ fn show_level_with_options(
         }
         let waiting = first_frame.borrow().is_some()
             && SetTimer(hwnd, FIRST_FRAME_TIMER, USER_TIMER_MINIMUM, None) != 0;
+        let previous_root = (win11_style && submenu.is_none()).then(|| {
+            FILE_MENU_ROOT.replace(Some((hwnd, GetMessageTime() as u32)))
+        });
         let mut shown = false;
         let mut message = MSG::default();
         while !done.get() && !root_done.get() {
@@ -1729,6 +2042,9 @@ fn show_level_with_options(
                 shown = true;
                 KillTimer(hwnd, FIRST_FRAME_TIMER);
                 reveal_clock.set(Instant::now());
+                if file_menu {
+                    SendMessageW(hwnd, POPUP_SHOW_FILE_MENU, 0, 0);
+                }
                 // Keep the entire menu tree on the root's foreground HWND.
                 SetWindowPos(hwnd, HWND_TOPMOST, left, top, width, height,
                     SWP_SHOWWINDOW | SWP_NOOWNERZORDER | SWP_NOACTIVATE);
@@ -1737,7 +2053,10 @@ fn show_level_with_options(
                     SetForegroundWindow(hwnd);
                     SetFocus(hwnd);
                 }
-                if animate && SetTimer(hwnd, 1, USER_TIMER_MINIMUM, None) == 0 {
+                if win11_style {
+                    clear_file_menu_busy_cursor();
+                }
+                if animate && !file_menu && SetTimer(hwnd, 1, USER_TIMER_MINIMUM, None) == 0 {
                     if picker_anchor.is_some() {
                         SendMessageW(hwnd, POPUP_FINISH_REVEAL, 0, 0);
                     } else {
@@ -1761,16 +2080,62 @@ fn show_level_with_options(
                 break;
             }
             if let Some(row) = parent_row {
+                if message.message == WM_MOUSEWHEEL {
+                    let target = WindowFromPoint(message.pt);
+                    if target == hwnd {
+                        message.hwnd = hwnd;
+                    } else if target == owner || message.hwnd == owner {
+                        PostMessageW(owner, WM_MOUSEWHEEL, message.wParam, message.lParam);
+                        break;
+                    }
+                }
+                if message.hwnd == owner && message.message == WM_LBUTTONDOWN {
+                    DispatchMessageW(&raw const message);
+                    break;
+                }
+                if message.hwnd == hwnd && message.message == WM_TIMER && message.wParam == SUBMENU_AIM_TIMER {
+                    KillTimer(hwnd, SUBMENU_AIM_TIMER);
+                    let mut point = POINT::default();
+                    if aiming && GetCursorPos(&raw mut point) != 0 && WindowFromPoint(point) == owner
+                        && ScreenToClient(owner, &raw mut point) != 0
+                    {
+                        let packed = (point.y << 16) | (point.x & 0xffff);
+                        PostMessageW(owner, WM_MOUSEMOVE, 0, packed as isize);
+                        break;
+                    }
+                    aiming = false;
+                    continue;
+                }
+                if aiming && message.hwnd == hwnd && message.message == WM_MOUSEMOVE {
+                    KillTimer(hwnd, SUBMENU_AIM_TIMER);
+                    aiming = false;
+                }
                 if message.hwnd == owner && message.message == WM_MOUSEMOVE {
                     let mut point = POINT {
                         x: i32::from((message.lParam as u16).cast_signed()),
                         y: i32::from(((message.lParam >> 16) as u16).cast_signed()),
                     };
                     ClientToScreen(owner, &raw mut point);
-                    if point.x < row.left || point.x >= row.right || point.y < row.top || point.y >= row.bottom {
-                        DispatchMessageW(&raw const message);
-                        break;
+                    if (row.left..row.right).contains(&point.x) && (row.top..row.bottom).contains(&point.y) {
+                        aim_origin = point;
+                        if aiming {
+                            KillTimer(hwnd, SUBMENU_AIM_TIMER);
+                            aiming = false;
+                        }
+                        continue;
                     }
+                    if metrics.win11 && (row.top..row.bottom).contains(&aim_origin.y)
+                        && (row.left..row.right).contains(&aim_origin.x)
+                        && approaching_child(aim_origin, point, bounds, (6.0 * scale).round() as i32)
+                    {
+                        // Do not restart this timer on every move.
+                        if !aiming {
+                            aiming = SetTimer(hwnd, SUBMENU_AIM_TIMER, SUBMENU_AIM_MS, None) != 0;
+                        }
+                        if aiming { continue; }
+                    }
+                    DispatchMessageW(&raw const message);
+                    break;
                 }
             }
             if let Some(anchor) = picker_anchor {
@@ -1792,16 +2157,14 @@ fn show_level_with_options(
             }
             TranslateMessage(&raw const message);
             DispatchMessageW(&raw const message);
-            if !done.get() && !root_done.get() && let Some((index, initial_focus)) = pending.take() {
+            if !done.get() && !root_done.get() && let Some((index, initial_focus, row_y)) = pending.take() {
                 child_active.set(true);
-                let row_y = row_top_styled(&child_rows, index, submenu_bar.as_ref(), win11_style);
-                let row_h = row_height_styled(submenu_bar.as_ref(), win11_style);
+                let row_h = metrics.height;
                 let row = RECT { left, right: left + width,
                     top: top + (row_y * scale).round() as i32,
                     bottom: top + ((row_y + row_h) * scale).round() as i32 };
                 let child = Submenu {
                     parent_row: row, screen, keyboard_window, root_done, root_button, initial_focus,
-                    win11_style,
                 };
                 let result = show_level_with_options(
                     hwnd,
@@ -1810,17 +2173,23 @@ fn show_level_with_options(
                     backdrop,
                     child_rows[index].children.clone(),
                     None,
-                    shift_f10_command,
-                    win11_style,
+                    show_more_command,
+                    metrics.win11,
                 );
                 child_active.set(false);
                 if result != 0 { command.set(result); done.set(true); }
             }
         }
+        if let Some(previous) = previous_root {
+            FILE_MENU_ROOT.set(previous);
+        }
         KillTimer(hwnd, 1);
         KillTimer(hwnd, 2);
+        KillTimer(hwnd, SUBMENU_SLIDE_TIMER);
         KillTimer(hwnd, FIRST_FRAME_TIMER);
-        if submenu.is_none() && message_loop_available && GetForegroundWindow() == hwnd
+        KillTimer(hwnd, SUBMENU_AIM_TIMER);
+        // Returning focus after a desktop click would clear Explorer's new selection.
+        if !external_cancel.get() && submenu.is_none() && message_loop_available && GetForegroundWindow() == hwnd
             && IsWindow(owner) != 0
         {
             // A selected root command belongs to the owner. Destroying the
@@ -1829,7 +2198,10 @@ fn show_level_with_options(
             SetFocus(owner);
         }
     }
-    if animate && submenu.is_none() && message_loop_available
+    // Both the last row and Shift+F10 hand off to a synchronous Shell popup.
+    // Destroy the flyout before returning: Explorer may not pump our fade timer.
+    let expanding = show_more_command == Some(command.get());
+    if !external_cancel.get() && !expanding && animate && submenu.is_none() && message_loop_available
         && unsafe { IsWindow(owner) != 0 && IsWindowVisible(hwnd) != 0 }
     {
         dismiss_popup(window);
@@ -1877,6 +2249,46 @@ mod tests {
         }
         assert_eq!(unsafe { IsWindow(hwnd) }, 0);
         assert_eq!(Rc::strong_count(&updates), 1);
+    }
+
+    #[test]
+    #[ignore = "Opens a real Win11-style menu on the interactive desktop"]
+    fn show_more_options_destroys_the_flyout_before_returning() {
+        let _sta = crate::pane::test_support::apartment();
+        let popup = Rc::new(Cell::<HWND>::new(std::ptr::null_mut()));
+        let observed = Rc::clone(&popup);
+        let owner = windows_window::Window::new("Classic menu handoff")
+            .style(WS_POPUP).size(120, 120)
+            .on_message(move |raw, msg, _, _| {
+                if msg == WM_DESTROY { return Some(0); }
+                if msg != WM_TIMER { return None; }
+                unsafe {
+                    let root = GetFocus();
+                    if !root.is_null() && GetWindow(root, GW_OWNER) == raw.cast() {
+                        if observed.get().is_null() {
+                            observed.set(root);
+                            PostMessageW(root, WM_KEYDOWN, VK_END as usize, 0);
+                            PostMessageW(root, WM_KEYDOWN, VK_RETURN as usize, 0);
+                        } else {
+                            PostMessageW(root, WM_CLOSE, 0, 0);
+                        }
+                    }
+                }
+                Some(0)
+            }).create().unwrap();
+        let hwnd = owner.hwnd().cast();
+        unsafe { assert_ne!(SetTimer(hwnd, 99, 350, None), 0); }
+        let chosen = show_win11_menu(
+            hwnd, Anchor::Point(POINT { x: 160, y: 180 }),
+            luciddesk_core::PanelTheme::Dark, FlyoutMaterial::Standard(Backdrop::Acrylic),
+            None, vec![entry(1, "Open", "", ""), entry(2, "Show more options", "", "")], Some(2),
+        );
+        unsafe { KillTimer(hwnd, 99); }
+        assert_eq!(chosen, 2);
+        assert!(!popup.get().is_null());
+        // Explorer can block this thread's timers for the entire classic menu.
+        assert_eq!(unsafe { IsWindow(popup.get()) }, 0);
+        assert!(DISMISSING_POPUPS.with(|popups| popups.borrow().is_empty()));
     }
 
     fn tab_commands(rows: &[Entry]) -> Vec<(i32, bool)> {
@@ -2052,6 +2464,229 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "Opens a real folder item menu on an interactive desktop"]
+    fn folder_item_menu_survives_transient_owner_activation() {
+        let _sta = crate::pane::test_support::apartment();
+        let stage = Rc::new(Cell::new(0));
+        let progress = Rc::clone(&stage);
+        let peer = windows_window::Window::new("External focus fixture")
+            .style(WS_POPUP).size(100, 100)
+            .on_message(|_, msg, _, _| (msg == WM_DESTROY).then_some(0))
+            .create().unwrap();
+        let other: HWND = peer.hwnd().cast();
+        unsafe { ShowWindow(other, SW_SHOWNOACTIVATE); }
+        let owner = windows_window::Window::new("Folder menu focus fixture")
+            .style(WS_POPUP).size(120, 120)
+            .on_message(move |raw, msg, wp, _| {
+                const SWITCH_AWAY: u32 = WM_APP + 1;
+                const STILL_OPEN: u32 = WM_APP + 2;
+                if msg == WM_DESTROY { return Some(0); }
+                if !matches!(msg, SWITCH_AWAY | STILL_OPEN) && !(msg == WM_TIMER && wp == 99) {
+                    return None;
+                }
+                let Some((root, _)) = FILE_MENU_ROOT.get() else { return Some(0); };
+                let owner = raw.cast();
+                unsafe {
+                    match msg {
+                        WM_TIMER if progress.get() == 0 && IsWindowVisible(root) != 0 => {
+                            SetActiveWindow(owner);
+                            if GetActiveWindow() != owner {
+                                PostMessageW(root, WM_CLOSE, 0, 0);
+                                return Some(0);
+                            }
+                            SetActiveWindow(root);
+                            SetFocus(root);
+                            progress.set(1);
+                            // Queue each step behind the corresponding activation check.
+                            PostMessageW(owner, SWITCH_AWAY, 0, 0);
+                        }
+                        SWITCH_AWAY if GetActiveWindow() == root => {
+                            progress.set(2);
+                            SetActiveWindow(other);
+                            PostMessageW(owner, STILL_OPEN, 0, 0);
+                        }
+                        STILL_OPEN | SWITCH_AWAY => {
+                            progress.set(3);
+                            PostMessageW(root, WM_CLOSE, 0, 0);
+                        }
+                        _ => {}
+                    }
+                }
+                Some(0)
+            }).create().unwrap();
+        let hwnd = owner.hwnd().cast();
+        let item = luciddesk_core::ShellIdentity::FileSystem {
+            path: std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("Cargo.toml"),
+            volume_id: None, file_id: None,
+        };
+        unsafe {
+            ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+            SetForegroundWindow(hwnd);
+            assert_ne!(SetTimer(hwnd, 99, 350, None), 0);
+        }
+        let outcome = super::super::shell_menu::show_modern_items_menu(
+            hwnd, Anchor::Point(POINT { x: 180, y: 160 }), &[item],
+            luciddesk_core::PanelTheme::Dark, FlyoutMaterial::Standard(Backdrop::Acrylic), true,
+        );
+        unsafe { KillTimer(hwnd, 99); }
+        assert_eq!(stage.get(), 2, "only a lasting switch should dismiss the menu");
+        assert_eq!(outcome.unwrap(), super::super::shell_menu::ModernOutcome::Finished {
+            rename: false, deleted: false,
+        });
+    }
+
+    unsafe fn owned_popup(owner: HWND) -> HWND {
+        unsafe extern "system" fn visit(hwnd: HWND, data: isize) -> i32 {
+            unsafe {
+                let pair = &mut *(data as *mut (HWND, HWND));
+                let mut title = [0u16; 64];
+                let length = GetWindowTextW(hwnd, title.as_mut_ptr(), 64);
+                if GetWindow(hwnd, GW_OWNER) == pair.0
+                    && String::from_utf16_lossy(&title[..length as usize]) == crate::i18n::text("ui-group-menu") {
+                    pair.1 = hwnd;
+                }
+            }
+            1
+        }
+        let mut pair = (owner, std::ptr::null_mut());
+        unsafe { EnumThreadWindows(GetCurrentThreadId(), Some(visit), (&raw mut pair) as isize); }
+        pair.1
+    }
+
+    #[test]
+    fn file_menu_only_resets_wait_and_app_starting_cursors() {
+        unsafe {
+            let previous = GetCursor();
+            let arrow = LoadCursorW(std::ptr::null_mut(), IDC_ARROW);
+            for kind in [IDC_WAIT, IDC_APPSTARTING, IDC_IBEAM, IDC_SIZEWE] {
+                let cursor = LoadCursorW(std::ptr::null_mut(), kind);
+                SetCursor(cursor);
+                clear_file_menu_busy_cursor();
+                let actual = GetCursor();
+                SetCursor(previous);
+                let expected = if kind == IDC_WAIT || kind == IDC_APPSTARTING { arrow } else { cursor };
+                assert!(!expected.is_null());
+                assert_eq!(actual, expected);
+            }
+        }
+    }
+
+    #[test]
+    #[ignore = "Opens nested menus and changes the test thread's cursor"]
+    fn file_menu_clears_busy_cursor_without_pointer_motion() {
+        let _sta = crate::pane::test_support::apartment();
+        let samples = Rc::new(Cell::new([[false; 2]; 2]));
+        let observed = Rc::clone(&samples);
+        let mut opening_child = false;
+        let mut ticks = 0;
+        let owner = windows_window::Window::new("Menu cursor test")
+            .style(WS_POPUP).size(120, 120)
+            .on_message(move |raw, msg, _, _| {
+                if msg == WM_DESTROY { return Some(0); }
+                if msg != WM_TIMER { return None; }
+                unsafe {
+                    let root = owned_popup(raw.cast());
+                    if root.is_null() { return Some(0); }
+                    ticks += 1;
+                    if ticks > 12 {
+                        PostMessageW(root, WM_CANCELMODE, 0, 0);
+                        return Some(0);
+                    }
+                    let popup = if opening_child { owned_popup(root) } else { root };
+                    if popup.is_null() || IsWindowVisible(popup) == 0 { return Some(0); }
+                    let arrow = LoadCursorW(std::ptr::null_mut(), IDC_ARROW);
+                    let initial_arrow = GetCursor() == arrow;
+                    SetCursor(LoadCursorW(std::ptr::null_mut(), IDC_WAIT));
+                    let handled = SendMessageW(popup, WM_SETCURSOR, popup as usize, HTCLIENT as isize);
+                    let mut results = observed.get();
+                    results[usize::from(opening_child)] = [initial_arrow, handled != 0 && GetCursor() == arrow];
+                    observed.set(results);
+                    if opening_child {
+                        PostMessageW(root, WM_KEYDOWN, VK_RETURN as usize, 0);
+                    } else {
+                        opening_child = true;
+                        SetCursor(LoadCursorW(std::ptr::null_mut(), IDC_APPSTARTING));
+                        for key in [VK_HOME, VK_RIGHT] {
+                            PostMessageW(root, WM_KEYDOWN, key as usize, 0);
+                        }
+                    }
+                }
+                Some(0)
+            }).create().unwrap();
+        let hwnd = owner.hwnd().cast();
+        let mut cascade = entry(1, "Commands", "", "");
+        cascade.children.push(entry(3, "Nested", "", ""));
+        let previous = unsafe {
+            assert_ne!(SetTimer(hwnd, 99, 150, None), 0);
+            SetCursor(LoadCursorW(std::ptr::null_mut(), IDC_WAIT))
+        };
+        let selected = show_win11_menu(
+            hwnd, Anchor::Point(POINT { x: 160, y: 180 }),
+            luciddesk_core::PanelTheme::Dark, FlyoutMaterial::Standard(Backdrop::Acrylic),
+            None, vec![cascade], None,
+        );
+        unsafe {
+            KillTimer(hwnd, 99);
+            SetCursor(previous);
+        }
+        assert_eq!(selected, 3);
+        assert_eq!(samples.get(), [[true; 2]; 2], "root and child at show and WM_SETCURSOR");
+    }
+
+    #[test]
+    #[ignore = "Opens a real menu and submenu on the interactive desktop"]
+    fn desktop_input_closes_the_entire_file_menu_without_a_command() {
+        let _sta = crate::pane::test_support::apartment();
+        let windows = Rc::new(Cell::<(HWND, HWND)>::default());
+        let observed = Rc::clone(&windows);
+        let mut ticks = 0;
+        let owner = windows_window::Window::new("Desktop menu handoff")
+            .style(WS_POPUP).size(120, 120)
+            .on_message(move |raw, msg, _, _| {
+                if msg == WM_DESTROY { return Some(0); }
+                if msg != WM_TIMER { return None; }
+                ticks += 1;
+                unsafe {
+                    let root = owned_popup(raw.cast());
+                    if root.is_null() { return Some(0); }
+                    if ticks > 8 {
+                        observed.set((root, std::ptr::null_mut()));
+                        PostMessageW(root, WM_CLOSE, 0, 0);
+                    } else if observed.get().0.is_null() {
+                        observed.set((root, std::ptr::null_mut()));
+                        for key in [VK_HOME, VK_RIGHT] {
+                            PostMessageW(root, WM_KEYDOWN, key as usize, 0);
+                        }
+                    } else {
+                        let child = owned_popup(root);
+                        if !child.is_null() {
+                            observed.set((root, child));
+                            on_desktop_input(GetMessageTime() as u32);
+                        }
+                    }
+                }
+                Some(0)
+            }).create().unwrap();
+        let hwnd = owner.hwnd().cast();
+        let mut cascade = entry(1, "Commands", "", "");
+        cascade.children.push(entry(3, "Nested", "", ""));
+        unsafe { assert_ne!(SetTimer(hwnd, 99, 250, None), 0); }
+        let selected = show_win11_menu(
+            hwnd, Anchor::Point(POINT { x: 160, y: 180 }),
+            luciddesk_core::PanelTheme::Dark, FlyoutMaterial::Standard(Backdrop::Acrylic),
+            None, vec![cascade, entry(2, "Show more options", "", "")], Some(2),
+        );
+        unsafe { KillTimer(hwnd, 99); }
+        assert_eq!(selected, 0);
+        let (root, child) = windows.get();
+        assert!(!root.is_null() && !child.is_null());
+        assert_eq!(unsafe { IsWindow(root) }, 0);
+        assert_eq!(unsafe { IsWindow(child) }, 0);
+        assert!(FILE_MENU_ROOT.get().is_none());
+        assert!(DISMISSING_POPUPS.with(|popups| popups.borrow().is_empty()));
+    }
+
+    #[test]
     #[ignore = "Opens nested menus on the interactive desktop"]
     fn columns_submenu_opens_on_hover_and_keyboard() {
         struct CursorRestore(POINT);
@@ -2069,23 +2704,6 @@ mod tests {
                 PostMessageW(hwnd, WM_MOUSEMOVE, 0,
                     ((y as u16 as u32) << 16 | x as u16 as u32) as i32 as isize);
             }
-        }
-        unsafe fn owned_popup(owner: HWND) -> HWND {
-            unsafe extern "system" fn visit(hwnd: HWND, data: isize) -> i32 {
-                unsafe {
-                    let pair = &mut *(data as *mut (HWND, HWND));
-                    let mut title = [0u16; 64];
-                    let length = GetWindowTextW(hwnd, title.as_mut_ptr(), 64);
-                    if GetWindow(hwnd, GW_OWNER) == pair.0
-                        && String::from_utf16_lossy(&title[..length as usize]) == crate::i18n::text("ui-group-menu") {
-                        pair.1 = hwnd;
-                    }
-                }
-                1
-            }
-            let mut pair = (owner, std::ptr::null_mut());
-            unsafe { EnumThreadWindows(GetCurrentThreadId(), Some(visit), (&raw mut pair) as isize); }
-            pair.1
         }
         let _sta = crate::pane::test_support::apartment();
         let mut cursor = POINT::default();
@@ -2170,6 +2788,44 @@ mod tests {
             assert_eq!(stage.get(), 4);
             assert_eq!(result, if switch_on_hover { 91 } else { 31 });
         }
+    }
+
+    #[test]
+    #[ignore = "Opens a long menu and a nested cascade on the interactive desktop"]
+    fn long_menu_keyboard_scroll_opens_the_last_submenu() {
+        let _sta = crate::pane::test_support::apartment();
+        let mut sent = false;
+        let owner = windows_window::Window::new("Long menu fixture")
+            .style(WS_POPUP).size(120, 120)
+            .on_message(move |raw, msg, _, _| {
+                if msg == WM_DESTROY { return Some(0); }
+                if msg != WM_TIMER { return None; }
+                unsafe {
+                    let root = GetFocus();
+                    if !root.is_null() && GetWindow(root, GW_OWNER) == raw.cast() {
+                        if sent {
+                            PostMessageW(root, WM_CLOSE, 0, 0);
+                        } else {
+                            sent = true;
+                            for key in [VK_NEXT, VK_END, VK_RIGHT, VK_NEXT, VK_END, VK_RETURN] {
+                                PostMessageW(root, WM_KEYDOWN, key as usize, 0);
+                            }
+                        }
+                    }
+                }
+                Some(0)
+            }).create().unwrap();
+        let mut rows: Vec<_> = (1..=150).map(|id| entry(id, "Command", "", "")).collect();
+        rows[149].children = (151..=300).map(|id| entry(id, "Nested", "", "")).collect();
+        let hwnd = owner.hwnd().cast();
+        unsafe { SetTimer(hwnd, 99, 650, None); }
+        let selected = show_win11_menu(
+            hwnd, Anchor::Point(POINT { x: 160, y: 180 }),
+            luciddesk_core::PanelTheme::Dark, FlyoutMaterial::Standard(Backdrop::Acrylic),
+            None, rows, None,
+        );
+        unsafe { KillTimer(hwnd, 99); }
+        assert_eq!(selected, 300);
     }
 
     #[test]
@@ -2480,7 +3136,7 @@ fn button_picker_and_submenu_share_the_control_screen_at_display_edges() {
         let done = Cell::new(false);
         let submenu = Placement::Submenu(Submenu {
             parent_row: anchor, screen, keyboard_window: std::ptr::null_mut(), root_done: &done,
-            root_button: None, initial_focus: false, win11_style: false,
+            root_button: None, initial_focus: false,
         });
         let area = monitor.work_area;
         for placement in [picker, button, submenu] {
@@ -2490,6 +3146,78 @@ fn button_picker_and_submenu_share_the_control_screen_at_display_edges() {
             assert_eq!((work.left, work.top, work.right - work.left, work.bottom - work.top),
                 (area.x, area.y, area.width, area.height));
         }
+    }
+}
+
+#[test]
+fn scrolling_keeps_actions_fixed_and_hit_tests_the_visible_commands() {
+    let mut rows: Vec<_> = (1..=48).map(|id| entry(id, "Item", "", "")).collect();
+    rows[5] = entry(0, "", "", "");
+    rows[6].enabled = false;
+    rows[12].children.push(entry(100, "Nested", "", ""));
+    for bottom in [None, Some(false), Some(true)] {
+        let bar = bottom.map(|bottom| ActionBar {
+            bottom,
+            buttons: vec![ActionButton {
+                id: 50, enabled: true, icon: "", svg_icon: None, label: "Copy".into(), shortcut: "",
+            }],
+        });
+        let bar = bar.as_ref();
+        let mut metrics = RowMetrics::new(bar, true, 1.5);
+        assert!(metrics.scroll_buttons(rows.len()).is_none());
+        metrics.constrain(&rows, bar, 300.0);
+        assert_eq!(metrics.visible(&rows).start, 0);
+        let buttons = metrics.scroll_buttons(rows.len()).unwrap();
+        assert_eq!(metrics.button_at(rows.len(), buttons[0].0 + 5.0), None);
+        assert_eq!(metrics.button_at(rows.len(), buttons[1].0 + 5.0), Some(1));
+        let page = metrics.page(&rows, None, true).unwrap();
+        assert!(rows[page].enabled && rows[page].id != 0);
+        metrics.scroll(&rows, 3);
+        assert_eq!(metrics.visible(&rows).start, 3);
+        for index in [12, 47, 0] {
+            metrics.reveal(&rows, index);
+            assert!(metrics.visible(&rows).contains(&index));
+            let top = row_top_styled(&rows, index, bar, metrics);
+            assert!(top >= buttons[0].0 + SCROLL_HEIGHT && top + metrics.height <= buttons[1].0 + 0.01);
+            let hit = |y| pointer_hit_styled(&rows, bar, metrics, 260.0, 40.0, y);
+            assert_eq!(hit(top + 12.0), Some(MenuTarget::Row(index)));
+            if let Some(bar) = bar {
+                assert_eq!(hit(if bar.bottom { 275.0 } else { 25.0 }), Some(MenuTarget::Action(0)));
+            }
+        }
+        metrics.scroll(&rows, isize::MAX);
+        let last = metrics.visible(&rows);
+        assert_eq!(last.end, rows.len());
+        metrics.scroll(&rows, 1);
+        assert_eq!(last, metrics.visible(&rows));
+    }
+}
+
+#[test]
+fn file_menu_click_anchors_and_monitor_edges() {
+    let work = RECT { left: 0, top: 0, right: 3840, bottom: 2088 };
+    let pos = |x, y| file_menu_origin(POINT { x, y }, (496, 1090), work, 1.5, true);
+    assert_eq!(pos(1110, 623), (1110, 623, false));
+    assert_eq!(pos(1110, 1440), (1110, 441, true));
+    assert_eq!(pos(3800, 2087), (3304, 986, true));
+    assert_eq!(pos(3830, 2087), (3332, 986, true));
+    let secondary = RECT { left: -1920, top: -1080, right: 0, bottom: -40 };
+    let (x, y, bottom) = file_menu_origin(POINT { x: -15, y: -200 }, (496, 1016), secondary, 1.5, true);
+    assert_eq!((x, y, bottom), (-511, -1068, true));
+}
+
+#[test]
+fn diagonal_movement_toward_either_cascade_edge_has_a_grace_period() {
+    let origin = POINT { x: 200, y: 420 };
+    for sign in [1, -1] {
+        let left = if sign == 1 { 360 } else { -160 };
+        let child = RECT { left, top: 320, right: left + 200, bottom: 820 };
+        let aims = |dx, y| approaching_child(origin, POINT { x: 200 + sign * dx, y }, child, 8);
+        assert!(aims(80, 575));
+        assert!(aims(80, 370));
+        assert!(!aims(-80, 575));
+        assert!(!aims(0, 450));
+        assert!(!aims(20, 550));
     }
 }
 
@@ -2519,6 +3247,7 @@ fn standard_menus_flip_above_the_pointer_or_button_with_work_area_margins() {
 #[test]
 fn submenu_placement_leaves_a_scaled_gap_on_both_sides() {
     let work = RECT { left: 0, top: 0, right: 1000, bottom: 800 };
+    let submenu_left = |row, width, work, scale| submenu_origin(row, (width, 120), work, scale, false).0;
     for scale in [1.0, 1.25, 1.5, 2.0] {
         let gap = (SUBMENU_GAP * scale).round() as i32;
         let child_width = (240.0 * scale).round() as i32;
@@ -2537,6 +3266,42 @@ fn submenu_placement_leaves_a_scaled_gap_on_both_sides() {
 }
 
 #[test]
+fn win11_submenu_slides_from_the_nearer_edge_only_when_animated() {
+    let row = Some(RECT { left: 120, right: 616, top: 654, bottom: 702 });
+    assert_eq!(submenu_slide_offset(row, 654, 525, true, true), Some(-263));
+    assert_eq!(submenu_slide_offset(row, 600, 525, true, true), Some(-263));
+    assert_eq!(submenu_slide_offset(row, 177, 525, true, true), Some(263));
+    assert_eq!(submenu_slide_offset(row, 654, 196, true, true), Some(-98));
+    assert_eq!(submenu_slide_offset(row, 654, 525, true, false), None);
+    assert_eq!(submenu_slide_offset(row, 654, 525, false, true), None);
+    assert_eq!(submenu_slide_offset(None, 654, 525, true, true), None);
+}
+
+#[test]
+fn win11_submenu_columns_follow_only_the_current_level() {
+    let _sta = crate::pane::test_support::apartment();
+    let renderer = Renderer::new().unwrap();
+    let width = |rows: &[Entry]| renderer.menu_width_styled(rows, None, true);
+    let mut rows = [
+        entry(1, "添加到压缩文件并邮寄", "", ""),
+        entry(2, "更多选项", "", ""),
+    ];
+    let plain = width(&rows);
+    assert!(plain > width(&rows[1..]));
+    rows[1].icon = "\u{e73e}";
+    assert_eq!(width(&rows), plain + 28.0);
+    rows[1].icon = "";
+    rows[0].children = vec![entry(3, "共享对象", "\u{e72d}", "")];
+    // Only the chevron belongs to this level. The child's icon stays in the child.
+    assert_eq!(width(&rows), plain + 18.0);
+    rows[0].children.clear();
+    rows[0].trailing = "\u{e70d}".into();
+    assert_eq!(width(&rows), plain + 18.0);
+    rows[0].trailing = "Ctrl+Shift+C".into();
+    assert_eq!(width(&rows), plain + 36.0 + renderer.shared_shortcut_width(&rows));
+}
+
+#[test]
 fn win11_submenu_uses_compact_width_row_height_and_overlap_gap() {
     let _apartment = crate::pane::test_support::apartment();
     let renderer = Renderer::new().unwrap();
@@ -2548,21 +3313,32 @@ fn win11_submenu_uses_compact_width_row_height_and_overlap_gap() {
     ];
     let width = renderer.menu_width_styled(&sub_rows, None, true);
     assert!(
-        (96.0..140.0).contains(&width),
+        (94.0..96.0).contains(&width),
         "Win11 submenu should tightly fit its labels, got {width}"
     );
-    assert_eq!(
-        flyout_height_styled(&sub_rows, None, true),
-        4.0 + 4.0 * WIN11_ROW_HEIGHT + 4.0
-    );
+    let metrics = RowMetrics::new(None, true, 1.5);
+    assert_eq!((metrics.height * 1.5).round(), 47.0);
+    let boundary = row_top_styled(&sub_rows, 1, None, metrics);
+    for (x, hit) in [(5.9, None), (6.0, Some(1)), (width - 6.0, None)] {
+        assert_eq!(pointer_row_styled(&sub_rows, None, metrics, width, x, boundary), hit);
+    }
+    assert_eq!(pointer_row_styled(&sub_rows, None, metrics, width, 20.0, boundary - 0.1), Some(0));
+    assert_eq!(pointer_row_styled(&sub_rows, None, metrics, width, 20.0, boundary), Some(1));
+    let cascade = vec![entry(1, "CRC-32", "", ""); 11];
+    assert_eq!((flyout_height_styled(&cascade, None, metrics) * 1.5).round(), 525.0);
     let work = RECT { left: 0, top: 0, right: 1920, bottom: 1080 };
     for scale in [1.0f32, 1.25, 1.5, 2.0] {
         let parent_row = RECT { left: 100, top: 200, right: 420, bottom: 234 };
         let child_w = (width * scale).round() as i32;
         let overlap = (WIN11_SUBMENU_GAP * scale).round() as i32;
         assert_eq!(
-            submenu_left_with_gap(parent_row, child_w, work, scale, WIN11_SUBMENU_GAP),
-            parent_row.right + overlap
+            submenu_origin(parent_row, (child_w, 200), work, scale, true),
+            (parent_row.right + overlap, parent_row.top)
+        );
+        let lower_right = RECT { left: 1500, right: 1900, top: 960, bottom: 1008 };
+        assert_eq!(
+            submenu_origin(lower_right, (child_w, 525), work, scale, true),
+            (lower_right.left - overlap - child_w, work.bottom - 525 - (8.0 * scale).round() as i32)
         );
     }
 }
@@ -2632,9 +3408,10 @@ fn action_bar_layout_and_hit_testing_work_at_top_and_bottom() {
     for bottom in [false, true] {
         let bar = make_bar(bottom);
         assert!(flyout_height(&rows, Some(&bar)) > flyout_height(&rows, None));
-        let b0 = action_button_rect(&bar, 0, width, &rows);
-        let b1 = action_button_rect(&bar, 1, width, &rows);
-        let b2 = action_button_rect(&bar, 2, width, &rows);
+        let height = flyout_height(&rows, Some(&bar));
+        let b0 = action_button_rect(&bar, 0, width, height);
+        let b1 = action_button_rect(&bar, 1, width, height);
+        let b2 = action_button_rect(&bar, 2, width, height);
         assert!(b0.x < b1.x && b1.x < b2.x);
         assert_eq!(pointer_hit(&rows, Some(&bar), width, b0.x + 5.0, b0.y + 5.0), Some(MenuTarget::Action(0)));
         // Disabled button must not hit-test.
@@ -2740,6 +3517,11 @@ fn flyout_with_action_bar_and_bitmap_icons_renders_colored_icons_and_bar() {
     assert!(has_leading_column(&rows));
     let width_dip = renderer.menu_width_with_bar(&rows, Some(&bar));
     let height_dip = flyout_height(&rows, Some(&bar));
+    assert_eq!(action_bar_min_width(&bar), 330.0);
+    assert_eq!(flyout_pixel_size(330.0, 726.0, 1.5, true), (496, 1090));
+    assert_eq!(action_bar_divider_y(height_dip, &bar), 60.0);
+    assert_eq!(row_top_with_bar(&rows, 0, Some(&bar)), 64.0);
+    assert_eq!(row_top_with_bar(&rows, 2, Some(&bar)), 105.0);
     let width = width_dip.round() as u32;
     let height = height_dip.round() as u32;
 
@@ -2749,6 +3531,10 @@ fn flyout_with_action_bar_and_bitmap_icons_renders_colored_icons_and_bar() {
             .unwrap();
         assert_eq!(pixels.len(), (width * height * 4) as usize);
 
+        let rim = (width / 2 * 4) as usize;
+        let expected = if dark { 51 } else { 36 };
+        assert!(pixels[rim + 3].abs_diff(expected) <= 2, "outer rim should expose the scene");
+        assert_eq!(pixels[rim + width as usize * 4 + 3], 255, "opaque fallback fill");
         // Verify the bright green bitmap icon was rendered inside row 2's leading 16x16 icon slot.
         let ext_top = row_top_with_bar(&rows, 2, Some(&bar)).round() as u32;
         let icon_y = ext_top + ((WIN11_ROW_HEIGHT - 16.0) * 0.5).round() as u32 + 8;
@@ -2760,7 +3546,7 @@ fn flyout_with_action_bar_and_bitmap_icons_renders_colored_icons_and_bar() {
             "expected crisp green bitmap icon at ({icon_x},{icon_y}), got BGRA={px:?} (dark={dark})"
         );
         // Verify labeled action bar renders text pixels in the bottom half of the first button.
-        let b0 = action_button_rect(&bar, 0, width_dip, &rows);
+        let b0 = action_button_rect(&bar, 0, width_dip, height_dip);
         let label_y0 = (b0.y + 27.0).round() as usize;
         let label_y1 = (b0.y + 45.0).round() as usize;
         let label_x0 = (b0.x + 2.0).round() as usize;

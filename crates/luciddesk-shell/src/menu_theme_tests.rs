@@ -127,6 +127,17 @@ fn native_menus_restore_process_theme_after_cancel_and_failure() {
                 assert_eq!(FRAME_STAYED_DARK.take(), Some(true), "file popup must keep a dark edge when repainted");
             }
 
+            // A parsing name without a filesystem identity cannot use the
+            // Explorer site. Exercise the real fallback with the same fixture.
+            let named = crate::ShellIdentity::Namespace {
+                parsing_name: path.to_str().unwrap().to_owned(),
+            };
+            assert_ne!(SetTimer(hwnd, 0x4c545443, 500, Some(cancel)), 0);
+            let result = crate::show_more_options(owner, &[named], point, "Open file location");
+            KillTimer(hwnd, 0x4c545443);
+            assert!(!result.unwrap(), "fallback cancellation must not request rename");
+            assert_eq!(preferred(prior), prior, "fallback must restore process preference");
+
             assert_ne!(SetTimer(hwnd, 0x4c545443, 500, Some(inspect_frame)), 0);
             let result = crate::show_folder_menu(owner, &root, point);
             KillTimer(hwnd, 0x4c545443);

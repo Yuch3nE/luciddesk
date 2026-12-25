@@ -21,11 +21,11 @@ use std::{
     hash::{Hash, Hasher},
     os::windows::ffi::OsStrExt,
     path::{Path, PathBuf},
-    sync::Mutex,
+    sync::{Arc, Mutex},
 };
 use windows::{
     Win32::{
-        Foundation::{E_INVALIDARG, HGLOBAL, HWND, LPARAM, LRESULT, POINT, WPARAM},
+        Foundation::{E_INVALIDARG, E_NOINTERFACE, HGLOBAL, HWND, LPARAM, LRESULT, POINT, WPARAM},
         Graphics::{
             Gdi::{BITMAP, CreateCompatibleDC, DeleteDC, GetObjectW, HBITMAP, HGDIOBJ},
             Imaging::{
@@ -39,15 +39,18 @@ use windows::{
                 CLSCTX_INPROC_SERVER, CLSCTX_LOCAL_SERVER, CoCreateInstance, CoTaskMemFree,
             },
             Memory::{GlobalLock, GlobalUnlock},
+            SystemServices::SFGAO_LINK,
         },
         UI::{
             Controls::IImageList,
             Shell::{
-                BHID_SFUIObject, CMF_CANRENAME, CMF_NORMAL, IContextMenu, IContextMenu2,
+                BHID_SFUIObject, CMF_CANRENAME, CMF_DEFAULTONLY, CMF_NORMAL, CMF_NOVERBS,
+                CMF_OPTIMIZEFORINVOKE, CMF_VERBSONLY,
+                IContextMenu, IContextMenu2,
                 IContextMenu3, IObjectWithSelection, IShellItemArray, SHDefExtractIconW,
                 SHFILEINFOW, SHGFI_FLAGS, SHGFI_ICON, SHGFI_PIDL, SHGFI_SMALLICON,
                 SHGFI_SYSICONINDEX, SHGSI_FLAGS, SHGetFileInfoW, SHGetIDListFromObject,
-                SHGetImageList, SHGetStockIconInfo, SHIL_SMALL, SHSTOCKICONID, SHSTOCKICONINFO,
+                SHGetImageList, SHGetStockIconInfo, SHIL_LARGE, SHSTOCKICONID, SHSTOCKICONINFO,
             },
             WindowsAndMessaging::{
                 DestroyIcon, GetMenuItemCount, GetMenuItemInfoW, HICON, HMENU, MENU_ITEM_MASK,
@@ -177,9 +180,17 @@ pub struct ModernMenuOptions<'a> {
     pub include_copy_as_path: bool,
 }
 
+// Each IContextMenu assigns its own offsets starting at zero.
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+enum MenuOffset {
+    Selection(usize),
+    FileOperation(usize),
+    Permissions(usize),
+}
+
 enum CommandBinding {
     ContextMenu {
-        offset: usize,
+        offset: MenuOffset,
         verb: Option<String>,
     },
     ExplorerCommand(IExplorerCommand),
@@ -189,12 +200,34 @@ enum CommandBinding {
     ShowMoreOptions,
 }
 
+// On affected OfficeHub builds the first interface query on *each* new
+// Ask Copilot instance retains an ALPC port, even after releasing the object.
+// Only reuse this specific stateless command within one short-lived apartment.
+const CLSID_OFFICE_HUB_ASK: GUID = GUID::from_u128(0xdb6bacb1_fc31_4b28_9c53_7240a4f98404);
+
+/// Apartment-local resources for consecutive flyouts. Drop before OLE shutdown.
+#[derive(Default)]
+pub struct ModernMenuSession {
+    office_command: Option<(String, IExplorerCommand)>,
+}
+
+impl ModernMenuSession {
+    /// Build fresh selection bindings on the session's STA.
+    ///
+    /// # Errors
+    /// Returns a Shell error for invalid selections or failed context menus.
+    pub fn build(&mut self, selected: &[ShellIdentity], options: ModernMenuOptions<'_>) -> Result<ModernContextMenu> {
+        ModernContextMenu::build_in(self, selected, options)
+    }
+}
+
 /// Live in-process Windows 11 context menu backed by `IContextMenu` and packaged `IExplorerCommand`s.
 pub struct ModernContextMenu {
     selected: Vec<ShellIdentity>,
     items: IShellItemArray,
-    context: IContextMenu,
-    _hmenu: Menu,
+    selection_menu: ShellMenu,
+    file_menu: Option<ShellMenu>,
+    permissions_menu: Option<ShellMenu>,
     quick_actions: Vec<QuickAction>,
     entries: Vec<ModernMenuItem>,
     bindings: HashMap<u32, CommandBinding>,
@@ -202,100 +235,131 @@ pub struct ModernContextMenu {
 }
 
 impl ModernContextMenu {
+    /// Prime the process's Shell handlers on an idle STA. This only queries a
+    /// disposable menu for the host executable. No command, file selection or
+    /// COM interface is reused by the interactive menu.
+    ///
+    /// # Errors
+    /// Returns a Shell error if the executable cannot be bound or queried.
+    pub fn prewarm() -> Result<()> {
+        let path = std::env::current_exe().map_err(|_| windows::core::Error::from_hresult(E_INVALIDARG))?;
+        let item = ShellIdentity::FileSystem { path, volume_id: None, file_id: None };
+        let items = shell_items(&[item])?;
+        // Warm the verb handlers shared by the flyout. A complete menu also
+        // loads classic file-operation extensions that this probe never uses.
+        ShellMenu::query(&items, CMF_VERBSONLY).map(drop)
+    }
+
     /// Builds a curated Windows 11-style context menu for `selected` on the current STA.
     ///
     /// # Errors
     /// Returns a Shell error if `selected` is empty or binding `IContextMenu` fails.
     pub fn build(selected: &[ShellIdentity], options: ModernMenuOptions<'_>) -> Result<Self> {
+        ModernMenuSession::default().build(selected, options)
+    }
+
+    fn build_in(session: &mut ModernMenuSession, selected: &[ShellIdentity], options: ModernMenuOptions<'_>) -> Result<Self> {
         if selected.is_empty() {
             return Err(windows::core::Error::from_hresult(E_INVALIDARG));
         }
-        unsafe {
-            let items = shell_items(selected)?;
-            let context: IContextMenu = items.BindToHandler(None, &BHID_SFUIObject)?;
-            let hmenu = Menu(windows::checked::create_popup_menu()?);
-            context
-                .QueryContextMenu(
-                    hmenu.0,
-                    0,
-                    1,
-                    LAST_SHELL_MENU_COMMAND_ID,
-                    CMF_NORMAL | CMF_CANRENAME,
-                )
-                .ok()?;
+        let items = shell_items(selected)?;
+        // Keep selection-dependent COM work and command bindings on the caller's STA.
+        let kinds = selected.iter().map(SelectionItemKind::from_identity).collect::<Vec<_>>();
+        let image = image_extension(&kinds)
+            .filter(|_| options.include_copy_as_path)
+            .map(str::to_owned);
+        let discover = || (discover_packaged_groups(), enumerate_sync_roots());
+        let (send, discovery) = std::sync::mpsc::sync_channel(1);
+        let _ = std::thread::Builder::new()
+            .name("menu-packages".into())
+            .spawn(move || {
+                let (packages, roots) = discover();
+                let classes = image.as_deref()
+                    .map(|ext| image_factories(&packages, ext))
+                    .unwrap_or_default();
+                // Deliver metadata first. The UI must not join a speculative COM call.
+                if send.send((packages, roots)).is_ok() && classes.len() >= 2 {
+                    prime_image_factories(&classes);
+                }
+            });
+        let SelectionCommands { selection_menu, file_menu, permissions_menu, mut raw_items } =
+            selection_commands(&items, &kinds, options.include_copy_as_path)?;
+        let mut next_id: u32 = 1;
+        let mut bindings = HashMap::new();
 
-            let mut raw_items = inspect_hmenu(&context, hmenu.0, 0);
-            let mut next_id: u32 = 1;
-            let mut bindings = HashMap::new();
+        // 1. Build curated Win11 top action bar (Cut, Copy, Rename, Share, Delete)
+        let quick_actions = build_quick_actions(
+            selected,
+            &items,
+            &raw_items,
+            options,
+            &mut next_id,
+            &mut bindings,
+        );
 
-            // 1. Build curated Win11 top action bar (Cut, Copy, Rename, Share, Delete)
-            let quick_actions = build_quick_actions(
-                selected,
-                &items,
-                &raw_items,
-                options,
-                &mut next_id,
-                &mut bindings,
-            );
+        // 2. Build Section 1 (Primary + File Utilities + native Win11 CommandStore commands)
+        let mut entries = Vec::new();
+        let mut seen_labels = HashSet::new();
+        let mut used_offsets = HashSet::new();
 
-            // 2. Build Section 1 (Primary + File Utilities + native Win11 CommandStore commands)
-            let mut entries = Vec::new();
-            let mut seen_labels = HashSet::new();
-            let mut used_offsets = HashSet::new();
+        let section1 = build_primary_and_utility_section(
+            selected,
+            &items,
+            &selection_menu.context,
+            &mut raw_items,
+            options,
+            &mut next_id,
+            &mut bindings,
+            &mut seen_labels,
+            &mut used_offsets,
+        );
+        append_group(&mut entries, section1);
+        drop(raw_items);
 
-            let section1 = build_primary_and_utility_section(
-                selected,
-                &items,
-                &context,
-                &mut raw_items,
-                options,
-                &mut next_id,
-                &mut bindings,
-                &mut seen_labels,
-                &mut used_offsets,
-            );
-            append_group(&mut entries, section1);
+        // 3. Build Section 2 (Packaged Win11 Modern IExplorerCommand Extensions)
+        let (packages, sync_roots) = discovery.recv().unwrap_or_else(|_| discover());
+        let section2 = build_packaged_extensions(
+            session,
+            &packages,
+            &kinds,
+            selection_is_in_sync_root(selected, &sync_roots),
+            &items,
+            &mut next_id,
+            &mut bindings,
+            &mut seen_labels,
+        );
+        append_group(&mut entries, section2);
 
-            // 3. Build Section 2 (Packaged Win11 Modern IExplorerCommand Extensions)
-            let section2 = build_packaged_extensions(
-                selected,
-                &items,
-                &mut next_id,
-                &mut bindings,
-                &mut seen_labels,
-            );
-            append_group(&mut entries, section2);
+        // 4. Section 3 Footer: "Show more options" (no right-side shortcut text like native Win11;
+        // Shift+F10 keyboard shortcut is still wired in the flyout).
+        let show_more_id = alloc_id(&mut next_id);
+        bindings.insert(show_more_id, CommandBinding::ShowMoreOptions);
+        append_group(
+            &mut entries,
+            vec![ModernMenuItem::Command {
+                id: show_more_id,
+                label: options.show_more_options_label.to_owned(),
+                enabled: true,
+                is_default: false,
+                checked: false,
+                icon: None,
+                canonical_verb: Some("showmoreoptions".to_owned()),
+                trailing: String::new(),
+                children: Vec::new(),
+            }],
+        );
 
-            // 4. Section 3 Footer: "Show more options" (no right-side shortcut text like native Win11;
-            // Shift+F10 keyboard shortcut is still wired in the flyout).
-            let show_more_id = alloc_id(&mut next_id);
-            bindings.insert(show_more_id, CommandBinding::ShowMoreOptions);
-            append_group(
-                &mut entries,
-                vec![ModernMenuItem::Command {
-                    id: show_more_id,
-                    label: options.show_more_options_label.to_owned(),
-                    enabled: true,
-                    is_default: false,
-                    checked: false,
-                    icon: None,
-                    canonical_verb: Some("showmoreoptions".to_owned()),
-                    trailing: String::new(),
-                    children: Vec::new(),
-                }],
-            );
-
-            Ok(Self {
-                selected: selected.to_vec(),
-                items,
-                context,
-                _hmenu: hmenu,
-                quick_actions,
-                entries,
-                bindings,
-                show_more_id,
-            })
-        }
+        Ok(Self {
+            selected: selected.to_vec(),
+            items,
+            selection_menu,
+            file_menu,
+            permissions_menu,
+            quick_actions,
+            entries,
+            bindings,
+            show_more_id,
+        })
     }
 
     #[must_use]
@@ -308,9 +372,47 @@ impl ModernContextMenu {
         &self.entries
     }
 
+    /// Transfer presentation data to the UI while retaining the live command
+    /// bindings on this apartment. Subsequent calls to `items` return an empty slice.
+    #[must_use]
+    pub fn take_items(&mut self) -> Vec<ModernMenuItem> {
+        std::mem::take(&mut self.entries)
+    }
+
     #[must_use]
     pub const fn show_more_options_id(&self) -> u32 {
         self.show_more_id
+    }
+
+    fn command_owner(&self, offset: MenuOffset) -> Result<(&IContextMenu, usize)> {
+        match offset {
+            MenuOffset::Selection(i) => Ok((&self.selection_menu.context, i)),
+            MenuOffset::Permissions(i) => {
+                let sharing = self.permissions_menu.as_ref().ok_or(E_INVALIDARG)?;
+                Ok((&sharing.context, i))
+            }
+            MenuOffset::FileOperation(i) => {
+                let file = self.file_menu.as_ref().ok_or(E_INVALIDARG)?;
+                Ok((&file.context, i))
+            }
+        }
+    }
+
+    /// File clipboard operations can be handed back to the long-lived UI STA
+    /// so its tracked OLE data object survives dismissal of the menu.
+    #[must_use]
+    pub fn clipboard_command(&self, command_id: u32) -> Option<FileCommand> {
+        let CommandBinding::ContextMenu { verb: Some(verb), .. } = self.bindings.get(&command_id)? else {
+            return None;
+        };
+        let command = if verb.eq_ignore_ascii_case("cut") {
+            FileCommand::Cut
+        } else if verb.eq_ignore_ascii_case("copy") {
+            FileCommand::Copy
+        } else {
+            return None;
+        };
+        self.selected.iter().all(|item| item.file_system_path().is_some()).then_some(command)
     }
 
     /// Invokes a selected menu or quick-action command ID.
@@ -353,19 +455,7 @@ impl ModernContextMenu {
                 if self.selected.len() == 1 && verb_lower.as_deref() == Some("rename") {
                     return Ok(ModernMenuAction::Rename);
                 }
-                // Keep filesystem Cut/Copy on the tracked OLE clipboard path so
-                // `flush_file_clipboard` preserves clipboard data on app exit.
-                if matches!(verb_lower.as_deref(), Some("cut" | "copy"))
-                    && self
-                        .selected
-                        .iter()
-                        .all(|item| item.file_system_path().is_some())
-                {
-                    let cmd = if verb_lower.as_deref() == Some("cut") {
-                        FileCommand::Cut
-                    } else {
-                        FileCommand::Copy
-                    };
+                if let Some(cmd) = self.clipboard_command(command_id) {
                     let completed = invoke_file_commands(owner, &self.selected, cmd)?;
                     return Ok(if completed {
                         ModernMenuAction::Invoked
@@ -373,8 +463,9 @@ impl ModernContextMenu {
                         ModernMenuAction::None
                     });
                 }
-                let info = menu_invocation(owner, *offset, point);
-                let result = unsafe { self.context.InvokeCommand((&raw const info).cast()) };
+                let (context, index) = self.command_owner(*offset)?;
+                let info = menu_invocation(owner, index, point);
+                let result = unsafe { context.InvokeCommand((&raw const info).cast()) };
                 if verb_lower.as_deref() == Some("delete") {
                     let completed = file_command_completed(FileCommand::Delete, result)?;
                     Ok(if completed {
@@ -434,7 +525,7 @@ fn clean_separators(items: Vec<ModernMenuItem>) -> Vec<ModernMenuItem> {
 
 struct RawMenuItem {
     position: u32,
-    offset: Option<usize>,
+    offset: Option<MenuOffset>,
     label: String,
     shortcut: String,
     verb: Option<String>,
@@ -444,6 +535,258 @@ struct RawMenuItem {
     bitmap: Option<MenuBitmap>,
     submenu: HMENU,
     children: Vec<RawMenuItem>,
+}
+
+struct ShellMenu {
+    context: IContextMenu,
+    menu: Menu,
+}
+
+impl ShellMenu {
+    fn query(items: &IShellItemArray, flags: u32) -> Result<Self> {
+        // Keep each queried menu alive with its owner until invocation on this STA.
+        unsafe {
+            let context: IContextMenu = items.BindToHandler(None, &BHID_SFUIObject)?;
+            let menu = Menu(windows::checked::create_popup_menu()?);
+            context.QueryContextMenu(
+                menu.0, 0, 1, LAST_SHELL_MENU_COMMAND_ID, flags | CMF_CANRENAME,
+            ).ok()?;
+            Ok(Self { context, menu })
+        }
+    }
+
+    // CMF_VERBSONLY omits the folder permissions cascade. Query the registered
+    // Windows handler separately instead of loading every classic handler twice.
+    fn folder_permissions(items: &IShellItemArray) -> Option<(Self, RawMenuItem)> {
+        use windows::Win32::{System::Com::IDataObject, UI::Shell::{BHID_DataObject, IShellExtInit}};
+        const SHARING: GUID = GUID::from_u128(0xf81e9010_6ea4_11ce_a7ff_00aa003ca9f6);
+        let key = reg_open(HKEY_CLASSES_ROOT, r"Directory\shellex\ContextMenuHandlers\Sharing")?;
+        if parse_guid(&reg_read_string(&key, "")?)? != SHARING {
+            return None;
+        }
+        let sharing = unsafe {
+            let data: IDataObject = items.BindToHandler(None, &BHID_DataObject).ok()?;
+            let init: IShellExtInit = CoCreateInstance(&SHARING, None, CLSCTX_INPROC_SERVER).ok()?;
+            init.Initialize(None, &data, None).ok()?;
+            let context = init.cast::<IContextMenu>().ok()?;
+            let menu = Menu(windows::checked::create_popup_menu().ok()?);
+            context.QueryContextMenu(menu.0, 0, 1, LAST_SHELL_MENU_COMMAND_ID, CMF_NORMAL).ok().ok()?;
+            Self { context, menu }
+        };
+        let mut rows = sharing.rows();
+        let mut row = rows.swap_remove(find_share_with_index(&rows)?);
+        populate_lazy_submenu(&sharing.context, &mut row);
+        if row.children.is_empty() { return None; }
+        fn assign_owner(row: &mut RawMenuItem) {
+            if let Some(MenuOffset::Selection(id)) = row.offset {
+                row.offset = Some(MenuOffset::Permissions(id));
+            }
+            row.children.iter_mut().for_each(assign_owner);
+        }
+        assign_owner(&mut row);
+        Some((sharing, row))
+    }
+
+    fn rows(&self) -> Vec<RawMenuItem> {
+        inspect_hmenu(&self.context, self.menu.0, 0)
+    }
+}
+
+const LOCATION_VERBS: &[&str] = &["opencontaining", "openlocation", "findtarget", "openfilelocation"];
+
+struct SelectionCommands {
+    selection_menu: ShellMenu,
+    file_menu: Option<ShellMenu>,
+    permissions_menu: Option<ShellMenu>,
+    raw_items: Vec<RawMenuItem>,
+}
+
+fn selection_commands(
+    items: &IShellItemArray,
+    kinds: &[SelectionItemKind],
+    include_copy_as_path: bool,
+) -> Result<SelectionCommands> {
+    // Split verbs and file operations for ordinary filesystem selections.
+    // Drives, virtual items and unknown metadata need the complete Shell menu.
+    if include_copy_as_path
+        && !kinds.is_empty()
+        && (kinds.iter().all(|k| k.is_file) || kinds.iter().all(|k| k.is_dir && !k.is_drive))
+        && let Some((selection_menu, file, mut raw_items)) = file_commands(items, kinds)
+    {
+        let file_menu = Some(file);
+        if kinds[0].is_file || find_share_with_index(&raw_items).is_some() {
+            return Ok(SelectionCommands { selection_menu, file_menu, permissions_menu: None, raw_items });
+        }
+        if let Some((permissions, row)) = ShellMenu::folder_permissions(items) {
+            raw_items.push(row);
+            return Ok(SelectionCommands {
+                selection_menu, file_menu, permissions_menu: Some(permissions), raw_items,
+            });
+        }
+    }
+    let selection_menu = ShellMenu::query(items, CMF_NORMAL)?;
+    let raw_items = selection_menu.rows();
+    Ok(SelectionCommands { selection_menu, file_menu: None, permissions_menu: None, raw_items })
+}
+
+fn image_extension(kinds: &[SelectionItemKind]) -> Option<&str> {
+    let [kind] = kinds else { return None };
+    let ext = kind.extension.as_deref()?;
+    (kind.is_file && is_image_type(ext)).then_some(ext)
+}
+
+fn is_image_type(ext: &str) -> bool {
+    matches!(ext, ".png" | ".jpg" | ".jpeg" | ".bmp" | ".gif" | ".webp" | ".tif" | ".tiff")
+}
+
+fn supports_document_query(kind: &SelectionItemKind) -> bool {
+    // Default handlers can omit special verbs such as Extract All and Mount.
+    // Keep unknown types on the complete verb path.
+    kind.is_file && kind.extension.as_deref().is_some_and(|ext| {
+        is_image_type(ext) || matches!(
+            ext, ".txt" | ".md" | ".csv" | ".log" | ".json" | ".xml" | ".ini" | ".yaml" | ".yml"
+        )
+    })
+}
+
+fn file_commands(
+    items: &IShellItemArray,
+    kinds: &[SelectionItemKind],
+) -> Option<(ShellMenu, ShellMenu, Vec<RawMenuItem>)> {
+    if kinds.iter().all(supports_document_query)
+        && let Some(menu) = document_commands(items, kinds)
+    {
+        return Some(menu);
+    }
+    let shortcut = matches!(kinds, [kind] if kind.extension.as_deref() == Some(".lnk"));
+    if shortcut {
+        let attributes = unsafe { items.GetItemAt(0).ok()?.GetAttributes(SFGAO_LINK) }.ok()?;
+        if attributes.0 & SFGAO_LINK.0 == 0 {
+            return None;
+        }
+    }
+    // Ask for the whole selection once per context. Retain the first context
+    // for lazy Open With children and the second for filesystem operations.
+    let verbs = ShellMenu::query(items, CMF_VERBSONLY).ok()?;
+    let rows = verbs.rows();
+    if shortcut {
+        find_raw_by_verb(&rows, &["open"])?.offset?;
+        find_raw_by_verb(&rows, LOCATION_VERBS)?.offset?;
+    } else if !rows.iter().any(|r| r.offset.is_some() && r.is_default)
+        && find_raw_by_verb(&rows, &["open", "openas"]).is_none()
+    {
+        return None;
+    }
+    let file = ShellMenu::query(items, CMF_NOVERBS).ok()?;
+    if file.context == verbs.context {
+        return None;
+    }
+    let rows = merge_file_operations(rows, file.rows(), kinds.len() == 1)?;
+    Some((verbs, file, rows))
+}
+
+// Display localized association verbs from the default handler. The second
+// context supplies file operations and lets us check for missing special verbs.
+fn document_commands(
+    items: &IShellItemArray,
+    kinds: &[SelectionItemKind],
+) -> Option<(ShellMenu, ShellMenu, Vec<RawMenuItem>)> {
+    let single = kinds.len() == 1;
+    let image = image_extension(kinds).is_some();
+    let verbs = ShellMenu::query(items, CMF_DEFAULTONLY | CMF_VERBSONLY).ok()?;
+    let mut rows = verbs.rows();
+    let open = find_raw_by_verb(&rows, &["open"])?;
+    if !open.is_default || open.offset.is_none() || open.label.is_empty() {
+        return None;
+    }
+    let open_with = find_open_with_index(&rows);
+    if single && open_with.is_none() { return None; }
+    // A full invoke-optimized query still loads unrelated handlers and can
+    // retain a USER object per menu. Ask for the default handlers only, then
+    // validate the operations before using their offsets with this context.
+    let operations = ShellMenu::query(items, CMF_DEFAULTONLY | CMF_OPTIMIZEFORINVOKE).ok()?;
+    if operations.context == verbs.context {
+        return None;
+    }
+    let mut file_rows = operations.rows();
+    if !document_verbs_complete(&rows, &file_rows, image) {
+        return None;
+    }
+    if let Some(index) = open_with {
+        populate_lazy_submenu(&verbs.context, &mut rows[index]);
+        if rows[index].label.is_empty()
+            || !rows[index].children.iter().any(|child| child.offset.is_some() && !child.label.is_empty())
+        {
+            return None;
+        }
+    } else if find_open_with_index(&file_rows).is_some() {
+        return None;
+    }
+    if image && find_raw_by_verb(&rows, &["print"]).is_none() {
+        let mut print = take_file_operation(&rows, &mut file_rows, "print")?;
+        if print.label.eq_ignore_ascii_case("print") || print.label.is_empty() {
+            let mui = read_command_store_entry("Windows.print")?.mui_verb?;
+            let label = resolve_indirect_string(&mui)?;
+            print.label = split_and_clean_label(label.trim_matches('\u{200b}')).0;
+            if print.label.is_empty() {
+                return None;
+            }
+        }
+        rows.push(print);
+    }
+    let rows = merge_file_operations(rows, file_rows, single)?;
+    Some((verbs, operations, rows))
+}
+
+fn document_verbs_complete(rows: &[RawMenuItem], operations: &[RawMenuItem], image: bool) -> bool {
+    // Invoke-optimized providers may return untranslated canonical names.
+    // Fall back if the localized menu would lose a verb or its enabled state.
+    if find_raw_by_verb(operations, &[
+        "runas", "opennewwindow", "pintostartscreen", "unpinfromstartscreen",
+        "pintohome", "unpinfromhome", "extract", "mount", "Windows.Play", "empty", "manage", "eject",
+    ]).is_some() || find_raw_by_verb(operations, LOCATION_VERBS).is_some() {
+        return false;
+    }
+    ["edit", "print"].iter().all(|&name| {
+        let Some(op) = find_raw_by_verb(operations, &[name]) else { return true };
+        match find_raw_by_verb(rows, &[name]) {
+            Some(row) => row.offset.is_some() && !row.label.is_empty() && row.enabled == op.enabled,
+            None => image && name == "print",
+        }
+    })
+}
+
+fn take_file_operation(
+    rows: &[RawMenuItem],
+    operations: &mut Vec<RawMenuItem>,
+    name: &str,
+) -> Option<RawMenuItem> {
+    if find_raw_by_verb(rows, &[name]).is_some() {
+        return None;
+    }
+    let idx = operations.iter().position(|r| {
+        r.verb.as_deref().is_some_and(|v| v.eq_ignore_ascii_case(name))
+    })?;
+    let mut row = operations.swap_remove(idx);
+    let MenuOffset::Selection(index) = row.offset? else { return None };
+    row.offset = Some(MenuOffset::FileOperation(index));
+    Some(row)
+}
+
+fn merge_file_operations(
+    mut rows: Vec<RawMenuItem>,
+    mut operations: Vec<RawMenuItem>,
+    single: bool,
+) -> Option<Vec<RawMenuItem>> {
+    for name in ["cut", "copy", "rename", "delete", "properties"] {
+        // Some providers omit Rename for multiple files. The pane only
+        // offers its inline editor when exactly one item is selected.
+        if name == "rename" && !single {
+            continue;
+        }
+        rows.push(take_file_operation(&rows, &mut operations, name)?);
+    }
+    Some(rows)
 }
 
 fn inspect_hmenu(context: &IContextMenu, menu: HMENU, depth: usize) -> Vec<RawMenuItem> {
@@ -506,7 +849,7 @@ fn inspect_hmenu(context: &IContextMenu, menu: HMENU, depth: usize) -> Vec<RawMe
         };
         items.push(RawMenuItem {
             position,
-            offset,
+            offset: offset.map(MenuOffset::Selection),
             label,
             shortcut,
             verb,
@@ -522,7 +865,7 @@ fn inspect_hmenu(context: &IContextMenu, menu: HMENU, depth: usize) -> Vec<RawMe
 }
 
 fn populate_lazy_submenu(context: &IContextMenu, raw: &mut RawMenuItem) {
-    if raw.submenu.0.is_null() {
+    if raw.submenu.0.is_null() || !raw.children.is_empty() {
         return;
     }
     let count_before = unsafe { GetMenuItemCount(Some(raw.submenu)) };
@@ -723,11 +1066,46 @@ fn build_quick_actions(
     actions
 }
 
-fn try_bind_modern_share(items: &IShellItemArray) -> Option<(IExplorerCommand, Option<String>, bool)> {
-    let clsid = read_command_store_clsid("Windows.ModernShare").unwrap_or(CLSID_MODERN_SHARE);
+// The share verbs use the command name to choose between the toolbar button
+// and the target flyout. Never call GetState on an uninitialized share verb.
+#[windows_core::interface("85075acf-231f-40ea-9610-d26b7b58f638")]
+unsafe trait IInitializeCommand: windows_core::IUnknown {
+    fn Initialize(&self, name: PCWSTR, bag: *mut c_void) -> HRESULT;
+}
+
+#[windows_core::interface("55272a00-42cb-11ce-8135-00aa004bb851")]
+unsafe trait IPropertyBag: windows_core::IUnknown {
+    fn Read(&self, name: PCWSTR, value: *mut c_void, error_log: *mut c_void) -> HRESULT;
+    fn Write(&self, name: PCWSTR, value: *mut c_void) -> HRESULT;
+}
+
+// No per-selection property overrides. IPropertyBag reports missing properties
+// as E_INVALIDARG and must not modify the caller's VARIANT on failure.
+#[windows_core::implement(IPropertyBag, Agile = false)]
+struct ShareProperties;
+impl IPropertyBag_Impl for ShareProperties_Impl {
+    unsafe fn Read(&self, _: PCWSTR, _: *mut c_void, _: *mut c_void) -> HRESULT {
+        E_INVALIDARG
+    }
+    unsafe fn Write(&self, _: PCWSTR, _: *mut c_void) -> HRESULT {
+        windows::Win32::Foundation::E_ACCESSDENIED
+    }
+}
+
+fn initialized_share_command(name: &str, clsid: GUID) -> Option<IExplorerCommand> {
     let command: IExplorerCommand = unsafe {
         CoCreateInstance(&clsid, None, CLSCTX_INPROC_SERVER | CLSCTX_LOCAL_SERVER).ok()?
     };
+    let init = command.cast::<IInitializeCommand>().ok()?;
+    let bag: IPropertyBag = ShareProperties.into();
+    let name = HSTRING::from(name);
+    unsafe { init.Initialize(PCWSTR(name.as_ptr()), bag.as_raw()) }.ok().ok()?;
+    Some(command)
+}
+
+fn try_bind_modern_share(items: &IShellItemArray) -> Option<(IExplorerCommand, Option<String>, bool)> {
+    let clsid = read_command_store_clsid("Windows.ModernShare").unwrap_or(CLSID_MODERN_SHARE);
+    let command = initialized_share_command("Windows.ModernShare", clsid)?;
     if let Ok(with_sel) = command.cast::<IObjectWithSelection>() {
         let _ = unsafe { with_sel.SetSelection(items) };
     }
@@ -737,7 +1115,8 @@ fn try_bind_modern_share(items: &IShellItemArray) -> Option<(IExplorerCommand, O
         return None;
     }
     let enabled = (state & ECS_DISABLED) == 0;
-    let title = read_explorer_command_title(&command, items);
+    let title = read_explorer_command_title(&command, items)
+        .map(|title| split_and_clean_label(&title).0);
     Some((command, title, enabled))
 }
 
@@ -801,7 +1180,7 @@ fn push_raw_item(
     next_id: &mut u32,
     bindings: &mut HashMap<u32, CommandBinding>,
     seen_labels: &mut HashSet<String>,
-    used_offsets: &mut HashSet<usize>,
+    used_offsets: &mut HashSet<MenuOffset>,
 ) -> bool {
     if let Some(off) = raw.offset
         && used_offsets.contains(&off)
@@ -841,7 +1220,7 @@ fn build_primary_and_utility_section(
     next_id: &mut u32,
     bindings: &mut HashMap<u32, CommandBinding>,
     seen_labels: &mut HashSet<String>,
-    used_offsets: &mut HashSet<usize>,
+    used_offsets: &mut HashSet<MenuOffset>,
 ) -> Vec<ModernMenuItem> {
     let mut group = Vec::new();
 
@@ -860,7 +1239,7 @@ fn build_primary_and_utility_section(
         })
     {
         let open_icon = if raw_items[idx].bitmap.is_none() {
-            selected.first().and_then(extract_item_small_icon)
+            selected.first().and_then(extract_item_icon)
         } else {
             None
         };
@@ -884,8 +1263,16 @@ fn build_primary_and_utility_section(
         group.push(item);
     }
 
-    // 3. "Give access to" / "共享对象 >" from IContextMenu (safe lazy submenu)
-    if let Some(idx) = find_share_with_index(raw_items) {
+    // Sharing to apps is distinct from the legacy permissions submenu.
+    let flyout = read_command_store_clsid("Windows.ModernShareFlyout")
+        .and_then(|clsid| initialized_share_command("Windows.ModernShareFlyout", clsid))
+        .and_then(|command| query_live_explorer_command(
+            command, None, None, Some("Windows.Share"), true, items,
+            next_id, bindings, seen_labels, 0,
+        ));
+    if let Some(item) = flyout {
+        group.push(item);
+    } else if let Some(idx) = find_share_with_index(raw_items) {
         if push_raw_item(
             &mut group, context, &mut raw_items[idx], false, true, None, None,
             next_id, bindings, seen_labels, used_offsets,
@@ -923,10 +1310,7 @@ fn build_primary_and_utility_section(
     // 6. Open file location (native Shell verb `"opencontaining"` for `.lnk`, or built-in for non-`.lnk` files/folders)
     let has_native_location = if let Some(idx) = raw_items.iter().position(|r| {
         r.verb.as_deref().is_some_and(|v| {
-            v.eq_ignore_ascii_case("opencontaining")
-                || v.eq_ignore_ascii_case("openlocation")
-                || v.eq_ignore_ascii_case("findtarget")
-                || v.eq_ignore_ascii_case("openfilelocation")
+            LOCATION_VERBS.iter().any(|name| v.eq_ignore_ascii_case(name))
         }) || (!options.open_location_label.is_empty()
             && normalize_menu_label(&r.label) == normalize_menu_label(options.open_location_label))
     }) {
@@ -1101,7 +1485,8 @@ fn find_share_with_index(raw_items: &[RawMenuItem]) -> Option<usize> {
                 .verb
                 .as_deref()
                 .is_some_and(|v| {
-                    v.eq_ignore_ascii_case("sharing")
+                    v.eq_ignore_ascii_case("Windows.Share")
+                        || v.eq_ignore_ascii_case("sharing")
                         || v.eq_ignore_ascii_case("share")
                         || v.eq_ignore_ascii_case("giveaccessto")
                 })
@@ -1150,7 +1535,7 @@ fn push_verb_item(
     next_id: &mut u32,
     bindings: &mut HashMap<u32, CommandBinding>,
     seen_labels: &mut HashSet<String>,
-    used_offsets: &mut HashSet<usize>,
+    used_offsets: &mut HashSet<MenuOffset>,
 ) -> bool {
     let Some(raw) = find_raw_by_verb(raw_items, verbs) else {
         return false;
@@ -1227,23 +1612,76 @@ struct PackagedVerbGroup {
 
 struct ExtensionCache {
     fingerprint: u64,
-    groups: Vec<PackagedVerbGroup>,
+    groups: Arc<[PackagedVerbGroup]>,
 }
 
 static EXTENSION_CACHE: Mutex<Option<ExtensionCache>> = Mutex::new(None);
 
+// Only request factories for explicitly matched out-of-process image verbs.
+// The caller still binds commands and queries their state on its original STA.
+fn image_factories(packages: &[PackagedVerbGroup], extension: &str) -> Vec<GUID> {
+    let mut seen = HashSet::new();
+    packages.iter()
+        .flat_map(|pkg| &pkg.explorer_verbs)
+        .filter(|(id, types)| {
+            types.iter().any(|ty| ty.eq_ignore_ascii_case(extension)) && seen.insert(*id)
+        })
+        .map(|(id, _)| *id)
+        .take(8)
+        .collect()
+}
+
+fn request_factories(classes: &[GUID]) {
+    windows_core::link!("ole32.dll" "system" fn CoGetClassObject(
+        clsid: *const GUID, context: u32, server: *mut c_void, iid: *const GUID,
+        factory: *mut *mut c_void,
+    ) -> HRESULT);
+    let Ok(_sta) = crate::ShellApartment::initialize_sta() else { return };
+    for id in classes {
+        let mut ptr = std::ptr::null_mut();
+        // SAFETY: No remote server info is supplied. A successful call transfers
+        // one IUnknown reference, released here before the apartment goes away.
+        unsafe {
+            let result = CoGetClassObject(
+                id, CLSCTX_LOCAL_SERVER.0, std::ptr::null_mut(),
+                &windows_core::IUnknown::IID, &raw mut ptr,
+            );
+            if result.is_ok() && !ptr.is_null() {
+                drop(windows_core::IUnknown::from_raw(ptr));
+            }
+        }
+    }
+}
+
+fn prime_image_factories(classes: &[GUID]) {
+    // Spend at most one extra short-lived worker on the first image menu.
+    static STARTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    if STARTED.swap(true, std::sync::atomic::Ordering::Relaxed) {
+        return;
+    }
+    std::thread::scope(|scope| {
+        let (a, b) = classes.split_at(classes.len() / 2);
+        let other = std::thread::Builder::new()
+            .name("menu-image".into())
+            .spawn_scoped(scope, || request_factories(a));
+        request_factories(b);
+        if let Ok(job) = other {
+            let _ = job.join();
+        }
+    });
+}
+
+#[allow(clippy::too_many_arguments)]
 fn build_packaged_extensions(
-    selected: &[ShellIdentity],
+    session: &mut ModernMenuSession,
+    packages: &[PackagedVerbGroup],
+    selection_kinds: &[SelectionItemKind],
+    in_sync_root: bool,
     items: &IShellItemArray,
     next_id: &mut u32,
     bindings: &mut HashMap<u32, CommandBinding>,
     seen_labels: &mut HashSet<String>,
 ) -> Vec<ModernMenuItem> {
-    let packages = discover_packaged_groups();
-    let sync_roots = enumerate_sync_roots();
-    let in_sync_root = selection_is_in_sync_root(selected, &sync_roots);
-    let selection_kinds: Vec<SelectionItemKind> =
-        selected.iter().map(SelectionItemKind::from_identity).collect();
     let mut group = Vec::new();
     let mut visited_clsids = HashSet::new();
 
@@ -1258,10 +1696,23 @@ fn build_packaged_extensions(
         // 1. Query FileExplorerContextMenus verbs in manifest declaration order
         //    (so initializer placeholders like OneDrive's Command0 always run first!).
         for (clsid, item_types) in &pkg.explorer_verbs {
-            if !verb_matches_selection(item_types, &selection_kinds) {
+            if !verb_matches_selection(item_types, selection_kinds) {
                 continue;
             }
             if !visited_clsids.insert(*clsid) {
+                continue;
+            }
+            let office = *clsid == CLSID_OFFICE_HUB_ASK
+                && pkg.package_full_name.starts_with("Microsoft.MicrosoftOfficeHub_");
+            if office && let Some((package, command)) = session.office_command.take()
+                && package == pkg.package_full_name
+                && let Some(item) = query_live_explorer_command(
+                    command.clone(), Some(icon_root), None, None, false, items,
+                    next_id, bindings, &mut pkg_seen, 0,
+                )
+            {
+                session.office_command = Some((package, command));
+                pkg_items.push(item);
                 continue;
             }
             if let Some(menu_item) = query_explorer_command(
@@ -1273,6 +1724,13 @@ fn build_packaged_extensions(
                 &mut pkg_seen,
                 0,
             ) {
+                // Never keep an extension with mutable selection state across menus.
+                if office && let ModernMenuItem::Command { id, .. } = &menu_item
+                    && let Some(CommandBinding::ExplorerCommand(command)) = bindings.get(id)
+                    && command.cast::<IObjectWithSelection>().is_err_and(|e| e.code() == E_NOINTERFACE)
+                {
+                    session.office_command = Some((pkg.package_full_name.clone(), command.clone()));
+                }
                 pkg_items.push(menu_item);
             }
         }
@@ -1317,7 +1775,7 @@ fn build_packaged_extensions(
         if should_group && let Some(display_name) = &pkg.display_name {
             let norm = normalize_menu_label(display_name);
             if !norm.is_empty() && seen_labels.insert(norm) {
-                let logo_icon = load_package_logo(&pkg).or_else(|| {
+                let logo_icon = load_package_logo(pkg).or_else(|| {
                     pkg_items.iter().find_map(|item| match item {
                         ModernMenuItem::Command { icon, .. } => icon.clone(),
                         ModernMenuItem::Separator => None,
@@ -1405,6 +1863,7 @@ fn path_is_under_any_root(path: &Path, roots: &[PathBuf]) -> bool {
 #[derive(Clone, Debug)]
 struct SelectionItemKind {
     is_filesystem: bool,
+    is_file: bool,
     is_dir: bool,
     is_drive: bool,
     extension: Option<String>,
@@ -1414,7 +1873,8 @@ impl SelectionItemKind {
     fn from_identity(identity: &ShellIdentity) -> Self {
         match identity {
             ShellIdentity::FileSystem { path, .. } => {
-                let is_dir = path.is_dir();
+                let metadata = path.metadata().ok();
+                let is_dir = metadata.as_ref().is_some_and(std::fs::Metadata::is_dir);
                 let is_drive = is_dir && path.parent().is_none();
                 let extension = if is_dir {
                     None
@@ -1425,6 +1885,7 @@ impl SelectionItemKind {
                 };
                 Self {
                     is_filesystem: true,
+                    is_file: metadata.as_ref().is_some_and(std::fs::Metadata::is_file),
                     is_dir,
                     is_drive,
                     extension,
@@ -1432,6 +1893,7 @@ impl SelectionItemKind {
             }
             ShellIdentity::Namespace { .. } => Self {
                 is_filesystem: false,
+                is_file: false,
                 is_dir: false,
                 is_drive: false,
                 extension: None,
@@ -1550,6 +2012,15 @@ fn query_live_explorer_command(
     let enabled = (state & ECS_DISABLED) == 0;
     let checked = (state & ECS_CHECKED) != 0;
 
+    // The share handler advertises its cascade only after evaluating the
+    // selection. Older Windows builds may expose just a second Share button.
+    if canonical_verb == Some("Windows.Share") {
+        unsafe { command.GetFlags(&raw mut flags) }.ok().ok()?;
+        if flags & ECF_HASSUBCOMMANDS == 0 {
+            return None;
+        }
+    }
+
     let raw_title = read_explorer_command_title(&command, items)
         .filter(|t| !t.trim().is_empty())
         .or_else(|| mui_verb_fallback.and_then(resolve_indirect_string))?;
@@ -1654,7 +2125,7 @@ fn read_explorer_command_icon(
     text
 }
 
-fn discover_packaged_groups() -> Vec<PackagedVerbGroup> {
+fn discover_packaged_groups() -> Arc<[PackagedVerbGroup]> {
     let packages = enumerate_installed_packages();
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
     for (name, root, ext) in &packages {
@@ -1668,7 +2139,7 @@ fn discover_packaged_groups() -> Vec<PackagedVerbGroup> {
         && let Some(cache) = guard.as_ref()
         && cache.fingerprint == fingerprint
     {
-        return cache.groups.clone();
+        return Arc::clone(&cache.groups);
     }
 
     let mut groups = Vec::new();
@@ -1747,10 +2218,11 @@ fn discover_packaged_groups() -> Vec<PackagedVerbGroup> {
             })
     });
 
+    let groups: Arc<[_]> = groups.into();
     if let Ok(mut guard) = EXTENSION_CACHE.lock() {
         *guard = Some(ExtensionCache {
             fingerprint,
-            groups: groups.clone(),
+            groups: Arc::clone(&groups),
         });
     }
     groups
@@ -1800,12 +2272,14 @@ fn parse_cloud_files_context_menus(xml: &str) -> Vec<GUID> {
 fn parse_package_properties(xml: &str) -> (Option<String>, Option<String>) {
     let lower = xml.to_ascii_lowercase();
     let mut display_name = None;
+    let mut has_package_name = false;
     let mut logo = None;
     if let Some((props_start, props_end, _)) = find_xml_element_body(&lower, "properties", 0) {
         let props = &xml[props_start..props_end];
         let props_lower = &lower[props_start..props_end];
         if let Some((s, e, _)) = find_xml_element_body(props_lower, "displayname", 0) {
             let val = props[s..e].trim();
+            has_package_name = !val.is_empty();
             if !val.is_empty() && !val.to_ascii_lowercase().starts_with("ms-resource:") {
                 display_name = Some(val.to_owned());
             }
@@ -1817,7 +2291,9 @@ fn parse_package_properties(xml: &str) -> (Option<String>, Option<String>) {
             }
         }
     }
-    if display_name.is_none()
+    // For unresolved package resources keep the package identity as the
+    // sort key. A later DisplayName attribute may describe a helper app.
+    if !has_package_name
         && let Some(val) = extract_all_xml_attrs(xml, "DisplayName")
             .into_iter()
             .find(|v| !v.trim().is_empty() && !v.to_ascii_lowercase().starts_with("ms-resource:"))
@@ -2391,8 +2867,8 @@ fn resolve_indirect_string(raw: &str) -> Option<String> {
     (end > 0).then(|| String::from_utf16_lossy(&buf[..end]))
 }
 
-/// Extracts the Shell item's real small icon (without link overlay) for the default `Open` row.
-fn extract_item_small_icon(identity: &ShellIdentity) -> Option<MenuBitmap> {
+/// Use a source large enough for a 16 DIP slot on high-DPI monitors.
+fn extract_item_icon(identity: &ShellIdentity) -> Option<MenuBitmap> {
     unsafe {
         let item = shell_item(identity).ok()?;
         let pidl = SHGetIDListFromObject(&item).ok()?;
@@ -2410,7 +2886,7 @@ fn extract_item_small_icon(identity: &ShellIdentity) -> Option<MenuBitmap> {
             let _ = DestroyIcon(sfi.hIcon);
         }
         if ok != 0
-            && let Ok(list) = SHGetImageList::<IImageList>(SHIL_SMALL.cast_signed())
+            && let Ok(list) = SHGetImageList::<IImageList>(SHIL_LARGE.cast_signed())
             && let Ok(icon) = list.GetIcon(sfi.iIcon, 0)
         {
             CoTaskMemFree(Some(pidl.cast()));
@@ -2552,6 +3028,15 @@ fn normalize_bgra_alpha(bgra: &mut [u8], force_opaque: bool) {
 }
 
 fn load_icon_location_bgra(spec: &str, package_root: Option<&Path>) -> Option<MenuBitmap> {
+    let resource;
+    let spec = if spec.trim().starts_with("@{") {
+        resource = resolve_indirect_string(spec)?;
+        resource.as_str()
+    } else {
+        spec
+    };
+    // Unpackaged share providers return file://C:\... or file:///C:/...
+    let spec = spec.strip_prefix("file:///").or_else(|| spec.strip_prefix("file://")).unwrap_or(spec);
     let cleaned = spec.trim().trim_start_matches('@').trim();
     if cleaned.is_empty() || cleaned.to_ascii_lowercase().starts_with("ms-resource:") {
         return None;
@@ -2829,12 +3314,14 @@ mod tests {
     fn selection_matching_respects_files_directories_extensions_and_background_exclusion() {
         let file = SelectionItemKind {
             is_filesystem: true,
+            is_file: true,
             is_dir: false,
             is_drive: false,
             extension: Some(".png".to_owned()),
         };
         let dir = SelectionItemKind {
             is_filesystem: true,
+            is_file: false,
             is_dir: true,
             is_drive: false,
             extension: None,
@@ -2853,6 +3340,163 @@ mod tests {
         ));
     }
 
+    fn command_rows(verbs: &[&str]) -> Vec<RawMenuItem> {
+        verbs.iter().enumerate().map(|(index, verb)| RawMenuItem {
+            position: index as u32,
+            offset: Some(MenuOffset::Selection(index)),
+            label: (*verb).into(),
+            shortcut: String::new(),
+            verb: Some((*verb).into()),
+            enabled: true,
+            is_default: false,
+            checked: false,
+            bitmap: None,
+            submenu: HMENU::default(),
+            children: Vec::new(),
+        }).collect()
+    }
+
+    #[test]
+    fn default_handlers_are_limited_to_document_selections() {
+        let file = |ext: &str| SelectionItemKind {
+            is_filesystem: true, is_file: true, is_dir: false, is_drive: false,
+            extension: Some(ext.into()),
+        };
+        assert!([file(".txt"), file(".png")].iter().all(supports_document_query));
+        for ext in [".zip", ".7z", ".iso", ".lnk", ".exe", ".unknown"] {
+            assert!(![file(".txt"), file(ext)].iter().all(supports_document_query));
+        }
+    }
+
+    #[test]
+    fn document_query_requires_localized_commands_and_preserves_special_verbs() {
+        let mut rows = command_rows(&["open", "edit", "print"]);
+        let operations = command_rows(&["open", "edit", "print", "cut", "properties"]);
+        assert!(document_verbs_complete(&rows, &operations, false));
+        rows[1].enabled = false;
+        assert!(!document_verbs_complete(&rows, &operations, false));
+        rows[1].enabled = true;
+        rows[2].label.clear();
+        assert!(!document_verbs_complete(&rows, &operations, false));
+        rows.pop();
+        assert!(!document_verbs_complete(&rows, &operations, false));
+        assert!(document_verbs_complete(&rows, &operations, true));
+        for special in ["runas", "extract", "opencontaining", "pintostartscreen", "mount"] {
+            assert!(!document_verbs_complete(&rows, &command_rows(&["open", special]), false));
+        }
+    }
+
+    #[test]
+    fn file_menu_keeps_command_owners_and_disabled_state_for_multi_selection() {
+        let mut operations = command_rows(&["properties", "delete", "cut", "copy"]);
+        operations[1].enabled = false;
+        let rows = merge_file_operations(command_rows(&["open"]), operations, false).unwrap();
+        assert_eq!(rows[0].offset, Some(MenuOffset::Selection(0)));
+        let properties = find_raw_by_verb(&rows, &["properties"]).unwrap();
+        assert_eq!(properties.offset, Some(MenuOffset::FileOperation(0)));
+        assert!(!find_raw_by_verb(&rows, &["delete"]).unwrap().enabled);
+        assert!(find_raw_by_verb(&rows, &["rename"]).is_none());
+    }
+
+    #[test]
+    fn file_menu_requires_complete_unambiguous_operations() {
+        let verbs = || command_rows(&["open", "openas"]);
+        let ops = || command_rows(&["cut", "copy", "delete", "properties"]);
+        assert!(merge_file_operations(verbs(), ops(), true).is_none());
+        assert!(merge_file_operations(command_rows(&["copy"]), ops(), false).is_none());
+        let mut missing_offset = ops();
+        missing_offset[0].offset = None;
+        assert!(merge_file_operations(verbs(), missing_offset, false).is_none());
+    }
+
+    fn assert_file_operation_bindings(menu: &ModernContextMenu) {
+        let split = menu.file_menu.is_some();
+        let mut found = HashSet::new();
+        for binding in menu.bindings.values() {
+            let CommandBinding::ContextMenu { offset, verb: Some(verb) } = binding else {
+                continue;
+            };
+            let verb = verb.to_ascii_lowercase();
+            if matches!(verb.as_str(), "cut" | "copy" | "delete" | "properties") {
+                assert_eq!(matches!(offset, MenuOffset::FileOperation(_)), split);
+                let (owner, index) = menu.command_owner(*offset).unwrap();
+                assert!(canonical_verb(owner, index).unwrap().eq_ignore_ascii_case(&verb));
+                found.insert(verb);
+            }
+        }
+        assert_eq!(found.len(), 4);
+    }
+
+    #[test]
+    fn image_factory_prefetch_is_bounded_and_excludes_generic_verbs() {
+        let png = SelectionItemKind {
+            is_filesystem: true, is_file: true, is_dir: false, is_drive: false,
+            extension: Some(".png".into()),
+        };
+        assert_eq!(image_extension(std::slice::from_ref(&png)), Some(".png"));
+        assert_eq!(image_extension(&[png.clone(), png.clone()]), None);
+        let text = SelectionItemKind { extension: Some(".txt".into()), ..png };
+        assert_eq!(image_extension(&[text]), None);
+        let mut package = PackagedVerbGroup {
+            package_full_name: "test".into(),
+            display_name: None,
+            logo_rel: None,
+            package_root: PathBuf::new(),
+            external_location: None,
+            explorer_verbs: vec![
+                (GUID::from_u128(70), vec!["*".into()]),
+                (GUID::from_u128(71), vec![".jpg".into()]),
+                (GUID::from_u128(1), vec![".PNG".into()]),
+            ],
+            cloud_verbs: vec![GUID::from_u128(72)],
+        };
+        package.explorer_verbs.extend((1..12).map(|n| (GUID::from_u128(n), vec![".png".into()])));
+        assert_eq!(image_factories(&[package], ".png"), (1..=8).map(GUID::from_u128).collect::<Vec<_>>());
+    }
+
+    #[test]
+    fn image_menu_preserves_open_with_and_binds_print_to_its_owner() {
+        let _sta = crate::ShellApartment::initialize_sta().unwrap();
+        let path = std::env::temp_dir().join(format!("luciddesk-image-{}.png", std::process::id()));
+        // 1 × 1 grayscale PNG. Exercise the Shell association without invoking a printer or editor.
+        fs::write(&path, [
+            137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82,
+            0, 0, 0, 1, 0, 0, 0, 1, 8, 4, 0, 0, 0, 181, 28, 12, 2,
+            0, 0, 0, 11, 73, 68, 65, 84, 120, 218, 99, 100, 248, 15, 0, 1, 5, 1,
+            1, 39, 24, 227, 102, 0, 0, 0, 0, 73, 69, 78, 68, 174, 66, 96, 130,
+        ]).unwrap();
+        let id = ShellIdentity::FileSystem { path: path.clone(), volume_id: None, file_id: None };
+        let menu = ModernContextMenu::build(&[id], test_options()).unwrap();
+        assert_file_operation_bindings(&menu);
+        let classic = ShellMenu::query(&menu.items, CMF_VERBSONLY).unwrap();
+        let mut rows = classic.rows();
+        if let Some(index) = find_open_with_index(&rows) {
+            populate_lazy_submenu(&classic.context, &mut rows[index]);
+            if !rows[index].children.is_empty() {
+                assert!(menu.items().iter().any(|row| matches!(row,
+                    ModernMenuItem::Command { label, children, .. }
+                        if label == &rows[index].label && !children.is_empty()
+                )));
+            }
+        }
+        if let Some(print) = find_raw_by_verb(&rows, &["print"]) {
+            let id = menu.items().iter().find_map(|row| match row {
+                ModernMenuItem::Command { id, canonical_verb: Some(verb), enabled, label, .. }
+                    if verb.eq_ignore_ascii_case("print") && !label.is_empty() && *enabled == print.enabled =>
+                    Some(id),
+                _ => None,
+            }).expect("missing Print command");
+            let Some(CommandBinding::ContextMenu { offset, .. }) = menu.bindings.get(id) else {
+                panic!("Print must use its originating context menu");
+            };
+            let (owner, index) = menu.command_owner(*offset).unwrap();
+            assert!(canonical_verb(owner, index).unwrap().eq_ignore_ascii_case("print"));
+        }
+        drop(classic);
+        drop(menu);
+        let _ = fs::remove_file(path);
+    }
+
     #[test]
     fn modern_menu_builds_for_temp_file_with_action_bar_open_with_and_extensions() {
         let _sta = crate::ShellApartment::initialize_sta().unwrap();
@@ -2867,6 +3511,7 @@ mod tests {
             file_id: None,
         };
         let menu = ModernContextMenu::build(&[id], test_options()).unwrap();
+        assert_file_operation_bindings(&menu);
 
         // Top action bar has all 5 standard Win11 actions and enabled Cut/Copy/Rename/Delete
         assert_eq!(menu.quick_actions().len(), 5);
@@ -2960,6 +3605,27 @@ mod tests {
     }
 
     #[test]
+    fn modern_menu_prewarm_releases_its_sta_and_preserves_the_real_selection() {
+        std::thread::spawn(|| {
+            let _sta = crate::ShellApartment::initialize_sta().unwrap();
+            ModernContextMenu::prewarm().unwrap();
+        }).join().unwrap();
+
+        // The caller must bind a fresh menu even for a different kind of item.
+        let _sta = crate::ShellApartment::initialize_sta().unwrap();
+        let directory = ShellIdentity::FileSystem {
+            path: std::env::temp_dir(),
+            volume_id: None,
+            file_id: None,
+        };
+        let selected = [directory];
+        let menu = ModernContextMenu::build(&selected, test_options()).unwrap();
+        assert_eq!(menu.selected, selected);
+        assert_eq!(unsafe { menu.items.GetCount() }.unwrap(), 1);
+        assert!(!menu.items().is_empty());
+    }
+
+    #[test]
     fn modern_menu_builds_for_directory_and_discovers_packaged_extensions() {
         let _sta = crate::ShellApartment::initialize_sta().unwrap();
         let dir = std::env::temp_dir().join(format!("luciddesk-modern-dir-{}", std::process::id()));
@@ -2971,8 +3637,21 @@ mod tests {
             file_id: None,
         };
         let menu = ModernContextMenu::build(&[id], test_options()).unwrap();
+        assert_file_operation_bindings(&menu);
         assert_eq!(menu.quick_actions().len(), 5);
         assert!(menu.items().len() >= 4);
+        if let Some(permissions) = &menu.permissions_menu {
+            let mut rows = permissions.rows();
+            let index = find_share_with_index(&rows).expect("folder permissions cascade");
+            populate_lazy_submenu(&permissions.context, &mut rows[index]);
+            for child in &rows[index].children {
+                if let Some(MenuOffset::Selection(id)) = child.offset {
+                    let (owner, offset) = menu.command_owner(MenuOffset::Permissions(id)).unwrap();
+                    assert_eq!(owner, &permissions.context);
+                    assert_eq!(offset, id);
+                }
+            }
+        }
 
         // Packaged extension discovery runs cleanly without panicking and finds live Win11 packages
         let discovered = discover_packaged_groups();
@@ -2998,18 +3677,47 @@ mod tests {
             ShellIdentity::FileSystem { path: a.clone(), volume_id: None, file_id: None },
             ShellIdentity::FileSystem { path: b.clone(), volume_id: None, file_id: None },
         ];
-        let menu = ModernContextMenu::build(&ids, test_options()).unwrap();
+        let mut session = ModernMenuSession::default();
+        let menu = session.build(&ids, test_options()).unwrap();
+        assert_file_operation_bindings(&menu);
         let rename = menu
             .quick_actions()
             .iter()
             .find(|act| act.kind == QuickActionKind::Rename)
             .unwrap();
         assert!(!rename.enabled, "rename must be disabled for multi-selection");
+        assert!(!menu.bindings.contains_key(&rename.id));
+        assert_eq!(unsafe { menu.items.GetCount() }.unwrap(), 2);
         assert!(menu.items().iter().any(|item| matches!(
             item,
             ModernMenuItem::Command { canonical_verb: Some(v), .. } if v.eq_ignore_ascii_case("copyaspath")
         )));
 
+        drop(menu);
+        let other = dir.join("c.md");
+        fs::write(&other, "# Test").unwrap();
+        let mixed = [
+            ids[0].clone(),
+            ShellIdentity::FileSystem { path: other.clone(), volume_id: None, file_id: None },
+        ];
+        let menu = session.build(&mixed, test_options()).unwrap();
+        assert_file_operation_bindings(&menu);
+        assert!(menu.quick_actions().iter().any(|a| a.kind == QuickActionKind::Rename && !a.enabled));
+        drop(menu);
+
+        // Reusing an apartment must not keep the previous selection or command state.
+        let mut single = session.build(&ids[1..], test_options()).unwrap();
+        // The UI now owns the rows. The STA must still resolve the selected command.
+        assert!(!single.take_items().is_empty());
+        assert_eq!(unsafe { single.items.GetCount() }.unwrap(), 1);
+        assert_eq!(single.selected.as_slice(), &ids[1..]);
+        assert_file_operation_bindings(&single);
+        let rename = single.quick_actions().iter().find(|a| a.kind == QuickActionKind::Rename).unwrap();
+        assert!(rename.enabled);
+        assert_eq!(single.invoke(HWND::default(), rename.id, None).unwrap(), ModernMenuAction::Rename);
+        drop(single);
+        drop(session);
+        let _ = fs::remove_file(&other);
         let _ = fs::remove_file(&a);
         let _ = fs::remove_file(&b);
         let _ = fs::remove_dir(&dir);
@@ -3022,6 +3730,7 @@ mod tests {
             parsing_name: "::{645FF040-5081-101B-9F08-00AA002F954E}".to_owned(),
         };
         let menu = ModernContextMenu::build(&[recycle], test_options()).unwrap();
+        assert!(menu.file_menu.is_none());
         assert_eq!(menu.quick_actions().len(), 5);
         assert!(menu.items().len() >= 2);
         assert_eq!(
@@ -3074,7 +3783,64 @@ mod tests {
         };
         let menu = ModernContextMenu::build(&[id], test_options()).unwrap();
         assert_eq!(menu.quick_actions().len(), 5);
-
+        let rename = menu.quick_actions().iter().find(|a| a.kind == QuickActionKind::Rename).unwrap();
+        if rename.enabled {
+            assert!(matches!(menu.bindings.get(&rename.id), Some(CommandBinding::Rename)));
+            assert_eq!(menu.invoke(HWND::default(), rename.id, None).unwrap(), ModernMenuAction::Rename);
+        }
+        // Read back each bound verb through its own context. Never invoke a
+        // real shortcut, its target, or a destructive operation in this test.
+        if menu.file_menu.is_some() {
+            let mut checked = HashSet::new();
+            for binding in menu.bindings.values() {
+                let CommandBinding::ContextMenu { offset, verb: Some(verb) } = binding else {
+                    continue;
+                };
+                let (owner, index) = menu.command_owner(*offset).unwrap();
+                assert_eq!(canonical_verb(owner, index).as_ref(), Some(verb));
+                let name = verb.to_ascii_lowercase();
+                if matches!(name.as_str(), "open" | "opencontaining" | "properties") {
+                    assert_eq!(matches!(offset, MenuOffset::FileOperation(_)), name == "properties");
+                    checked.insert(name);
+                }
+            }
+            assert_eq!(checked.len(), 3);
+            assert!(menu.items().iter().any(|item| matches!(
+                item, ModernMenuItem::Command { canonical_verb: Some(verb), .. }
+                    if verb.eq_ignore_ascii_case("copyaspath")
+            )));
+            // A caller that cannot supply Copy as Path must get the full Shell query.
+            let kind = SelectionItemKind::from_identity(&menu.selected[0]);
+            let fallback = selection_commands(&menu.items, &[kind], false).unwrap();
+            assert!(fallback.file_menu.is_none());
+        }
+        // On supported systems the cascade must survive conversion and each
+        // displayed target must still own a real command for this selection.
+        if let Some(cmd) = read_command_store_clsid("Windows.ModernShareFlyout")
+            .and_then(|clsid| initialized_share_command("Windows.ModernShareFlyout", clsid))
+        {
+            let mut state = 0;
+            let mut flags = 0;
+            if unsafe { cmd.GetState(menu.items.as_raw(), BOOL(1), &raw mut state) }.is_ok()
+                && state & ECS_HIDDEN == 0
+                && unsafe { cmd.GetFlags(&raw mut flags) }.is_ok()
+                && flags & ECF_HASSUBCOMMANDS != 0
+            {
+                let targets = menu.items().iter().find_map(|item| match item {
+                    ModernMenuItem::Command { canonical_verb: Some(verb), children, .. }
+                        if verb == "Windows.Share" => Some(children),
+                    _ => None,
+                }).expect("missing system share targets");
+                assert!(!targets.is_empty());
+                for target in targets {
+                    if let ModernMenuItem::Command { id, enabled: true, children, .. } = target
+                        && children.is_empty()
+                    {
+                        assert!(matches!(menu.bindings.get(id), Some(CommandBinding::ExplorerCommand(_))));
+                    }
+                }
+            }
+        }
         // Verify Open has real colored app bitmap icon, non-bold weight, and Enter trailing
         assert!(menu.items().iter().any(|item| matches!(
             item,
@@ -3114,6 +3880,18 @@ mod tests {
                 "expected {label} to be a cascading submenu with child actions"
             );
         }
+    }
+
+    #[test]
+    fn package_resource_does_not_fall_through_to_helper_app_name() {
+        let xml = r#"<Package>
+            <Properties><DisplayName>ms-resource:Resources/AppStoreName</DisplayName></Properties>
+            <Applications>
+                <Application DisplayName="ms-resource:Resources/AppDisplayName_Notepad" />
+                <Application DisplayName="Notepad Shell Extensions" />
+            </Applications>
+        </Package>"#;
+        assert_eq!(parse_package_properties(xml).0, None);
     }
 
     #[test]

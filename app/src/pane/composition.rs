@@ -167,6 +167,66 @@ impl Surface {
         Ok(surface)
     }
 
+    /// Each popup has fixed bounds. Install the clip once, before its first presentation.
+    pub(super) fn inset_file_menu_material(&self, width: u32, height: u32, scale: f32) {
+        if let Some(tree) = &self.acrylic
+            && let Err(error) = tree.inset_file_menu_material(width, height, scale)
+        {
+            // Keep the full material and draw the rim over it if geometric clips fail.
+            crate::pane::render_debug::render_trace(format_args!("file menu backdrop clip: {error}"));
+        }
+    }
+
+    /// Attach after the first paint so the shadow uses the final rounded mask.
+    pub(super) fn show_file_menu_shadow(&mut self) -> Result<()> {
+        if self.layer.is_none()
+            && let Some(tree) = &mut self.acrylic
+            && tree.show_menu_shadow().is_ok()
+        {
+            return Ok(());
+        }
+        self.enable_file_menu_shadow()
+    }
+
+    pub(super) fn slide_file_menu(&mut self, from_y: i32, duration: std::time::Duration) -> bool {
+        self.layer.is_none() && self.acrylic.as_mut().is_some_and(|tree| {
+            tree.slide_in(from_y, duration).is_ok()
+        })
+    }
+
+    pub(super) fn finish_file_menu_slide(&mut self) -> Result<()> {
+        // Keep the same shadow at rest. Switching to DWM would darken it on
+        // the last frame. A split tree or an unavailable shadow uses DWM.
+        if self.layer.is_none()
+            && let Some(tree) = &mut self.acrylic
+            && tree.finish_slide().unwrap_or(false)
+        {
+            return Ok(());
+        }
+        self.enable_file_menu_shadow()
+    }
+
+    // DWM casts a shadow around the entire HWND, even when only part of
+    // the submenu has slid into view. Use it only for stationary menus.
+    fn enable_file_menu_shadow(&mut self) -> Result<()> {
+        let hwnd = self.hwnd;
+        if !downlevel_transient_windows() {
+            let policy = windows::Win32::Graphics::Dwm::DWMNCRP_ENABLED.0;
+            let elevated = unsafe {
+                set_attribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, &DWMWCP_ROUND)
+                    .and_then(|()| set_attribute(hwnd, DWMWA_NCRENDERING_POLICY, &policy))
+            };
+            if elevated.is_ok() {
+                // DWM clips the window and casts the shadow. A second mask
+                // would expose a dark fringe underneath the rounded corners.
+                self.pane_corner_radius = 0.0;
+            } else {
+                Self::disable_system_frame(hwnd)?;
+            }
+        }
+        Ok(())
+    }
+
     pub fn fade_in(&self) -> Result<()> {
         // Only a shared tree can animate content and material atomically.
         if self.layer.is_none()
@@ -863,6 +923,24 @@ pub(super) mod animation_tests {
     }
 
     #[test]
+    fn menu_flyout_reuses_the_pane_graphics_device() {
+        use windows::core::Interface;
+        use windows_sys::Win32::UI::WindowsAndMessaging::*;
+
+        let _sta = crate::pane::test_support::apartment();
+        let make_window = || {
+            windows_window::Window::new("Menu device reuse")
+                .size(96, 64).style(WS_POPUP).ex_style(WS_EX_NOREDIRECTIONBITMAP)
+                .create().unwrap()
+        };
+        let pane_window = make_window();
+        let pane = Surface::new_pane(HWND(pane_window.hwnd().cast())).unwrap();
+        let popup = make_window();
+        let menu = Surface::new_flyout(HWND(popup.hwnd().cast()), 1.0).unwrap();
+        assert_eq!(pane.device.d3d_device().as_raw(), menu.device.d3d_device().as_raw());
+    }
+
+    #[test]
     fn system_policy_changes_invalidate_cached_material_and_restore_effects() {
         use windows_sys::Win32::UI::WindowsAndMessaging::*;
         let _sta = crate::pane::test_support::apartment();
@@ -1059,6 +1137,179 @@ pub(super) mod animation_tests {
                 assert_eq!(acrylic.opacity_value().unwrap(), opacity);
             }
         }
+    }
+
+    #[test]
+    fn win11_root_menu_starts_opaque_and_dismisses_with_its_shadow() {
+        use windows_sys::Win32::UI::WindowsAndMessaging::*;
+        let _sta = crate::pane::test_support::apartment();
+        if downlevel_transient_windows() {
+            return;
+        }
+        let window = windows_window::Window::new("Root menu shadow")
+            .size(330, 240).style(WS_POPUP)
+            .ex_style(WS_EX_TOOLWINDOW | WS_EX_NOREDIRECTIONBITMAP | WS_EX_NOACTIVATE)
+            .create().unwrap();
+        let hwnd = HWND(window.hwnd().cast());
+        let mut surface = Surface::new_flyout(hwnd, 1.0).unwrap();
+        surface.material(hwnd, Backdrop::Acrylic).unwrap();
+        surface.resize(330, 240).unwrap();
+        surface.show_file_menu_shadow().unwrap();
+        let tree = surface.acrylic.as_ref().unwrap();
+        assert_eq!(tree.menu_shadow_opacity(), Some(1.0));
+        assert_eq!(surface.pane_corner_radius, super::super::menu::CORNER_RADIUS);
+        for opacity in [0.5, 0.0] {
+            surface.opacity(opacity).unwrap();
+            assert_eq!(tree.menu_shadow_opacity(), Some(opacity));
+        }
+    }
+
+    #[test]
+    #[ignore = "Requires a visible Windows 11 desktop for cross-thread hit testing"]
+    fn file_menu_shadow_passes_input_to_other_threads() {
+        use windows_sys::Win32::{Foundation::{POINT, RECT}, UI::WindowsAndMessaging::*};
+        let _sta = crate::pane::test_support::apartment();
+        if downlevel_transient_windows() { return; }
+        let background = windows_window::Window::new("Desktop hit target")
+            .style(WS_POPUP).size(500, 400).create().unwrap();
+        let window = windows_window::Window::new("File menu hit target")
+            .size(180, 90).style(WS_POPUP)
+            .ex_style(WS_EX_TOOLWINDOW | WS_EX_NOREDIRECTIONBITMAP | WS_EX_NOACTIVATE)
+            .create().unwrap();
+        let hwnd = HWND(window.hwnd().cast());
+        let mut area = RECT::default();
+        unsafe {
+            let flags = SWP_NOACTIVATE | SWP_SHOWWINDOW;
+            assert_ne!(SetWindowPos(background.hwnd().cast(), HWND_TOPMOST, 100, 100, 500, 400, flags), 0);
+            assert_ne!(SetWindowPos(hwnd.0, HWND_TOPMOST, 250, 220, 180, 90, flags), 0);
+            assert_ne!(GetWindowRect(hwnd.0, &raw mut area), 0);
+        }
+        let x = (area.left + area.right) / 2;
+        let y = (area.top + area.bottom) / 2;
+        let check = |surface: &Surface| {
+            let shadow = surface.acrylic.as_ref().unwrap().menu_shadow_window().unwrap();
+            assert_ne!(unsafe { IsWindowVisible(shadow) }, 0);
+            // Sample inside each actual margin, including the shallow top edge.
+            let mut host = RECT::default();
+            assert_ne!(unsafe { GetWindowRect(shadow, &raw mut host) }, 0);
+            assert!(host.left < area.left && area.right < host.right);
+            assert!(host.top < area.top && area.bottom < host.bottom);
+            let points = [(x, y), ((host.left + area.left) / 2, y),
+                ((host.right + area.right) / 2, y), (x, (host.top + area.top) / 2),
+                (x, (host.bottom + area.bottom) / 2)];
+            // A same-thread WM_NCHITTEST can report HTTRANSPARENT even when
+            // Explorer would hit the shadow instead of its desktop ListView.
+            let hits = std::thread::spawn(move || points.map(|(x, y)| unsafe {
+                WindowFromPoint(POINT { x, y }) as usize
+            })).join().unwrap();
+            assert_eq!(hits[0], hwnd.0 as usize);
+            assert_eq!(hits[1..], [background.hwnd() as usize; 4]);
+        };
+        let mut surface = Surface::new_flyout(hwnd, 1.0).unwrap();
+        surface.material(hwnd, Backdrop::Acrylic).unwrap();
+        surface.resize(180, 90).unwrap();
+        surface.show_file_menu_shadow().unwrap();
+        check(&surface);
+        for from in [-45, 45] {
+            assert!(surface.slide_file_menu(from, std::time::Duration::from_millis(258)));
+            check(&surface);
+            surface.finish_file_menu_slide().unwrap();
+            check(&surface);
+        }
+    }
+
+    #[test]
+    fn interrupted_file_submenu_slide_keeps_its_composited_shadow() {
+        use windows_sys::Win32::UI::WindowsAndMessaging::*;
+        let _sta = crate::pane::test_support::apartment();
+        if downlevel_transient_windows() {
+            return;
+        }
+        let window = windows_window::Window::new("Submenu slide regression")
+            .size(180, 90).style(WS_POPUP)
+            .ex_style(WS_EX_TOOLWINDOW | WS_EX_NOREDIRECTIONBITMAP | WS_EX_NOACTIVATE)
+            .create().unwrap();
+        let hwnd = HWND(window.hwnd().cast());
+        let mut surface = Surface::new_flyout(hwnd, 0.0).unwrap();
+        surface.material(hwnd, Backdrop::Acrylic).unwrap();
+        surface.inset_file_menu_material(180, 90, 1.5);
+        surface.resize(180, 90).unwrap();
+        assert!(surface.slide_file_menu(-45, std::time::Duration::from_millis(258)));
+        surface.acrylic.as_ref().unwrap().assert_file_menu_clip(180, 90, 1.5);
+        let shadow = surface.acrylic.as_ref().unwrap().menu_shadow_window().unwrap();
+        assert_ne!(unsafe { IsWindowVisible(shadow) }, 0);
+        assert_eq!(unsafe { SendMessageW(shadow, WM_NCHITTEST, 0, 0) }, HTTRANSPARENT as isize);
+        surface.opacity(1.0).unwrap();
+        assert_eq!(surface.pane_corner_radius, super::super::menu::CORNER_RADIUS);
+        surface.finish_file_menu_slide().unwrap();
+        surface.resize(180, 90).unwrap();
+        surface.acrylic.as_ref().unwrap().assert_file_menu_clip(180, 90, 1.5);
+        assert_eq!(surface.pane_corner_radius, super::super::menu::CORNER_RADIUS);
+        assert_eq!(surface.current_opacity(), 1.0);
+        surface.acrylic.as_ref().unwrap().assert_content_visible(true);
+        assert_eq!(surface.acrylic.as_ref().unwrap().menu_shadow_window(), Some(shadow));
+        drop(surface);
+        assert_eq!(unsafe { IsWindow(shadow) }, 0);
+    }
+
+    #[test]
+    fn closing_an_upward_submenu_during_slide_releases_the_shadow() {
+        use windows_sys::Win32::UI::WindowsAndMessaging::*;
+        let _sta = crate::pane::test_support::apartment();
+        if downlevel_transient_windows() {
+            return;
+        }
+        let window = windows_window::Window::new("Submenu shadow lifetime")
+            .size(180, 90).style(WS_POPUP)
+            .ex_style(WS_EX_TOOLWINDOW | WS_EX_NOREDIRECTIONBITMAP | WS_EX_NOACTIVATE)
+            .create().unwrap();
+        let hwnd = HWND(window.hwnd().cast());
+        let mut surface = Surface::new_flyout(hwnd, 0.0).unwrap();
+        surface.material(hwnd, Backdrop::Acrylic).unwrap();
+        surface.resize(180, 90).unwrap();
+        assert!(surface.slide_file_menu(45, std::time::Duration::from_millis(258)));
+        let shadow = surface.acrylic.as_ref().unwrap().menu_shadow_window().unwrap();
+        drop(surface);
+        assert_eq!(unsafe { IsWindow(shadow) }, 0);
+    }
+
+    #[test]
+    fn win11_file_menu_fallback_enables_native_shadow_without_a_second_border() {
+        use windows::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_NCRENDERING_ENABLED};
+        use windows_sys::Win32::UI::WindowsAndMessaging::*;
+        let _sta = crate::pane::test_support::apartment();
+        let window = windows_window::Window::new("File menu shadow regression")
+            .size(180, 90).style(WS_POPUP)
+            .ex_style(WS_EX_TOOLWINDOW | WS_EX_NOREDIRECTIONBITMAP | WS_EX_NOACTIVATE)
+            .create().unwrap();
+        let hwnd = HWND(window.hwnd().cast());
+        let mut surface = Surface::new_flyout(hwnd, 0.0).unwrap();
+        surface.enable_file_menu_shadow().unwrap();
+        surface.material(hwnd, Backdrop::Acrylic).unwrap();
+        surface.resize(180, 90).unwrap();
+        surface.opacity(1.0).unwrap();
+        if downlevel_transient_windows() {
+            assert_eq!(surface.pane_corner_radius, super::super::menu::CORNER_RADIUS);
+            return;
+        }
+        let read = |attr| {
+            let mut value = 0i32;
+            unsafe {
+                DwmGetWindowAttribute(hwnd, attr, (&raw mut value).cast(), size_of::<i32>() as u32)
+                    .map(|()| value)
+            }
+        };
+        assert_ne!(read(DWMWA_NCRENDERING_ENABLED).unwrap(), 0);
+        for (attr, expected) in [
+            (windows::Win32::Graphics::Dwm::DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND),
+            (windows::Win32::Graphics::Dwm::DWMWA_BORDER_COLOR, -2),
+        ] {
+            match read(attr) {
+                Ok(value) => assert_eq!(value, expected),
+                Err(e) => assert_eq!(e.code(), windows::Win32::Foundation::E_INVALIDARG),
+            }
+        }
+        assert_eq!(surface.pane_corner_radius, 0.0);
     }
 
     #[test]

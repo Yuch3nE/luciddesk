@@ -96,6 +96,7 @@ Windows.UI.Composition.Compositor
 Windows.UI.Composition.ContainerVisual
 Windows.UI.Composition.Desktop.DesktopWindowTarget
 Windows.UI.Composition.Desktop.IDesktopWindowTarget
+Windows.UI.Composition.DropShadow
 Windows.UI.Composition.IAnimationController
 Windows.UI.Composition.IAnimationControllerStatics
 Windows.UI.Composition.IColorKeyFrameAnimation
@@ -153,6 +154,7 @@ Windows.UI.Composition.ICompositorWithProjectedShadow
 Windows.UI.Composition.ICompositorWithRadialGradient
 Windows.UI.Composition.ICompositorWithVisualSurface
 Windows.UI.Composition.IContainerVisual
+Windows.UI.Composition.IDropShadow
 Windows.UI.Composition.IKeyFrameAnimation
 Windows.UI.Composition.IKeyFrameAnimation2
 Windows.UI.Composition.IKeyFrameAnimation3
@@ -809,9 +811,14 @@ Windows.Win32.UI.Shell.CFSTR_DROPDESCRIPTION
 Windows.Win32.UI.Shell.CFSTR_PREFERREDDROPEFFECT
 Windows.Win32.UI.Shell.CLSID_DragDropHelper
 Windows.Win32.UI.Shell.CMF_CANRENAME
+Windows.Win32.UI.Shell.CMF_DEFAULTONLY
+Windows.Win32.UI.Shell.CMF_EXTENDEDVERBS
 Windows.Win32.UI.Shell.CMF_ITEMMENU
 Windows.Win32.UI.Shell.CMF_NORMAL
+Windows.Win32.UI.Shell.CMF_NOVERBS
+Windows.Win32.UI.Shell.CMF_OPTIMIZEFORINVOKE
 Windows.Win32.UI.Shell.CMF_SYNCCASCADEMENU
+Windows.Win32.UI.Shell.CMF_VERBSONLY
 Windows.Win32.UI.Shell.CMIC_MASK_CONTROL_DOWN
 Windows.Win32.UI.Shell.CMIC_MASK_PTINVOKE
 Windows.Win32.UI.Shell.CMIC_MASK_SHIFT_DOWN
@@ -863,6 +870,7 @@ Windows.Win32.UI.Shell.FileOpenDialog
 Windows.Win32.UI.Shell.FileOperation
 Windows.Win32.UI.Shell.FileSaveDialog
 Windows.Win32.UI.Shell.Folder
+Windows.Win32.UI.Shell.FolderItem
 Windows.Win32.UI.Shell.GCS_VERBA
 Windows.Win32.UI.Shell.GCS_VERBW
 Windows.Win32.UI.Shell.GIL_NOTFILENAME
@@ -894,13 +902,16 @@ Windows.Win32.UI.Shell.IMenuPopup
 Windows.Win32.UI.Shell.IModalWindow
 Windows.Win32.UI.Shell.INewMenuClient
 Windows.Win32.UI.Shell.IObjectWithSelection
+Windows.Win32.UI.Shell.IParentAndItem
 Windows.Win32.UI.Shell.IPersistFolder2
 Windows.Win32.UI.Shell.IResultsFolder
 Windows.Win32.UI.Shell.ISearchFolderItemFactory
 Windows.Win32.UI.Shell.IShellBrowser
+Windows.Win32.UI.Shell.IShellDispatch
 Windows.Win32.UI.Shell.IShellExtInit
 Windows.Win32.UI.Shell.IShellFolder
 Windows.Win32.UI.Shell.IShellFolderView
+Windows.Win32.UI.Shell.IShellFolderViewDual
 Windows.Win32.UI.Shell.IShellItem
 Windows.Win32.UI.Shell.IShellItemArray
 Windows.Win32.UI.Shell.IShellItemImageFactory
@@ -1028,6 +1039,7 @@ Windows.Win32.UI.Shell.SORT_ASCENDING
 Windows.Win32.UI.Shell.SORT_DESCENDING
 Windows.Win32.UI.Shell.SSF_HIDEICONS
 Windows.Win32.UI.Shell.SVGIO_ALLVIEW
+Windows.Win32.UI.Shell.SVGIO_BACKGROUND
 Windows.Win32.UI.Shell.SVGIO_FLAG_VIEWORDER
 Windows.Win32.UI.Shell.SVGIO_SELECTION
 Windows.Win32.UI.Shell.SVSI_DESELECTOTHERS

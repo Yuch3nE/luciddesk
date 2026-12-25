@@ -13570,6 +13570,26 @@ pub mod Windows {
             unsafe impl Send for CompositionContainerShape {}
             unsafe impl Sync for CompositionContainerShape {}
             #[repr(transparent)]
+            #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+            pub struct CompositionDropShadowSourcePolicy(pub i32);
+            impl CompositionDropShadowSourcePolicy {
+                pub const Default: Self = Self(0);
+                pub const InheritFromVisualContent: Self = Self(1);
+            }
+            impl windows_core::imp::TypeKind for CompositionDropShadowSourcePolicy {
+                type TypeKind = windows_core::imp::CopyType;
+            }
+            impl windows_core::RuntimeType for CompositionDropShadowSourcePolicy {
+                const SIGNATURE: windows_core::imp::ConstBuffer =
+                    windows_core::imp::ConstBuffer::from_slice(
+                        b"enum(Windows.UI.Composition.CompositionDropShadowSourcePolicy;i4)",
+                    );
+                const NAME: windows_core::imp::ConstBuffer =
+                    windows_core::imp::ConstBuffer::from_slice(
+                        b"Windows.UI.Composition.CompositionDropShadowSourcePolicy",
+                    );
+            }
+            #[repr(transparent)]
             #[derive(Clone, Debug, Eq, PartialEq)]
             pub struct CompositionEasingFunction(windows_core::IUnknown);
             windows_core::imp::interface_hierarchy!(
@@ -18215,7 +18235,12 @@ pub mod Windows {
                 windows_core::IUnknown,
                 windows_core::IInspectable
             );
-            windows_core::imp::required_hierarchy!(CompositionShadow, CompositionObject);
+            windows_core::imp::required_hierarchy!(
+                CompositionShadow,
+                IAnimationObject,
+                super::super::Foundation::IClosable,
+                CompositionObject
+            );
             impl windows_core::RuntimeType for CompositionShadow {
                 const SIGNATURE: windows_core::imp::ConstBuffer =
                     windows_core::imp::ConstBuffer::for_class::<Self, ICompositionShadow>();
@@ -21152,9 +21177,358 @@ pub mod Windows {
             );
             windows_core::imp::required_hierarchy!(
                 DropShadow,
+                IAnimationObject,
+                super::super::Foundation::IClosable,
                 CompositionShadow,
                 CompositionObject
             );
+            impl DropShadow {
+                pub fn PopulatePropertyInfo<P1>(
+                    &self,
+                    propertyname: &windows_core::HSTRING,
+                    propertyinfo: P1,
+                ) -> windows_core::Result<()>
+                where
+                    P1: windows_core::Param<AnimationPropertyInfo>,
+                {
+                    let this = &windows_core::Interface::cast::<IAnimationObject>(self)?;
+                    unsafe {
+                        (windows_core::Interface::vtable(this).PopulatePropertyInfo)(
+                            windows_core::Interface::as_raw(this),
+                            core::mem::transmute_copy(propertyname),
+                            propertyinfo.param().abi(),
+                        )
+                        .ok()
+                    }
+                }
+                pub fn Close(&self) -> windows_core::Result<()> {
+                    let this = &windows_core::Interface::cast::<super::super::Foundation::IClosable>(
+                        self,
+                    )?;
+                    unsafe {
+                        (windows_core::Interface::vtable(this).Close)(
+                            windows_core::Interface::as_raw(this),
+                        )
+                        .ok()
+                    }
+                }
+                pub fn Compositor(&self) -> windows_core::Result<Compositor> {
+                    let this = &windows_core::Interface::cast::<ICompositionObject>(self)?;
+                    unsafe {
+                        let mut result__ = core::mem::zeroed();
+                        (windows_core::Interface::vtable(this).Compositor)(
+                            windows_core::Interface::as_raw(this),
+                            &mut result__,
+                        )
+                        .and_then(|| windows_core::imp::from_abi(result__))
+                    }
+                }
+                pub fn Dispatcher(&self) -> windows_core::Result<super::Core::CoreDispatcher> {
+                    let this = &windows_core::Interface::cast::<ICompositionObject>(self)?;
+                    unsafe {
+                        let mut result__ = core::mem::zeroed();
+                        (windows_core::Interface::vtable(this).Dispatcher)(
+                            windows_core::Interface::as_raw(this),
+                            &mut result__,
+                        )
+                        .and_then(|| windows_core::imp::from_abi(result__))
+                    }
+                }
+                pub fn Properties(&self) -> windows_core::Result<CompositionPropertySet> {
+                    let this = &windows_core::Interface::cast::<ICompositionObject>(self)?;
+                    unsafe {
+                        let mut result__ = core::mem::zeroed();
+                        (windows_core::Interface::vtable(this).Properties)(
+                            windows_core::Interface::as_raw(this),
+                            &mut result__,
+                        )
+                        .and_then(|| windows_core::imp::from_abi(result__))
+                    }
+                }
+                pub fn StartAnimation<P1>(
+                    &self,
+                    propertyname: &windows_core::HSTRING,
+                    animation: P1,
+                ) -> windows_core::Result<()>
+                where
+                    P1: windows_core::Param<CompositionAnimation>,
+                {
+                    let this = &windows_core::Interface::cast::<ICompositionObject>(self)?;
+                    unsafe {
+                        (windows_core::Interface::vtable(this).StartAnimation)(
+                            windows_core::Interface::as_raw(this),
+                            core::mem::transmute_copy(propertyname),
+                            animation.param().abi(),
+                        )
+                        .ok()
+                    }
+                }
+                pub fn StopAnimation(
+                    &self,
+                    propertyname: &windows_core::HSTRING,
+                ) -> windows_core::Result<()> {
+                    let this = &windows_core::Interface::cast::<ICompositionObject>(self)?;
+                    unsafe {
+                        (windows_core::Interface::vtable(this).StopAnimation)(
+                            windows_core::Interface::as_raw(this),
+                            core::mem::transmute_copy(propertyname),
+                        )
+                        .ok()
+                    }
+                }
+                pub fn Comment(&self) -> windows_core::Result<windows_core::HSTRING> {
+                    let this = &windows_core::Interface::cast::<ICompositionObject2>(self)?;
+                    unsafe {
+                        let mut result__ = core::mem::zeroed();
+                        (windows_core::Interface::vtable(this).Comment)(
+                            windows_core::Interface::as_raw(this),
+                            &mut result__,
+                        )
+                        .map(|| core::mem::transmute(result__))
+                    }
+                }
+                pub fn SetComment(
+                    &self,
+                    value: &windows_core::HSTRING,
+                ) -> windows_core::Result<()> {
+                    let this = &windows_core::Interface::cast::<ICompositionObject2>(self)?;
+                    unsafe {
+                        (windows_core::Interface::vtable(this).SetComment)(
+                            windows_core::Interface::as_raw(this),
+                            core::mem::transmute_copy(value),
+                        )
+                        .ok()
+                    }
+                }
+                pub fn ImplicitAnimations(
+                    &self,
+                ) -> windows_core::Result<ImplicitAnimationCollection> {
+                    let this = &windows_core::Interface::cast::<ICompositionObject2>(self)?;
+                    unsafe {
+                        let mut result__ = core::mem::zeroed();
+                        (windows_core::Interface::vtable(this).ImplicitAnimations)(
+                            windows_core::Interface::as_raw(this),
+                            &mut result__,
+                        )
+                        .and_then(|| windows_core::imp::from_abi(result__))
+                    }
+                }
+                pub fn SetImplicitAnimations<P0>(&self, value: P0) -> windows_core::Result<()>
+                where
+                    P0: windows_core::Param<ImplicitAnimationCollection>,
+                {
+                    let this = &windows_core::Interface::cast::<ICompositionObject2>(self)?;
+                    unsafe {
+                        (windows_core::Interface::vtable(this).SetImplicitAnimations)(
+                            windows_core::Interface::as_raw(this),
+                            value.param().abi(),
+                        )
+                        .ok()
+                    }
+                }
+                pub fn StartAnimationGroup<P0>(&self, value: P0) -> windows_core::Result<()>
+                where
+                    P0: windows_core::Param<ICompositionAnimationBase>,
+                {
+                    let this = &windows_core::Interface::cast::<ICompositionObject2>(self)?;
+                    unsafe {
+                        (windows_core::Interface::vtable(this).StartAnimationGroup)(
+                            windows_core::Interface::as_raw(this),
+                            value.param().abi(),
+                        )
+                        .ok()
+                    }
+                }
+                pub fn StopAnimationGroup<P0>(&self, value: P0) -> windows_core::Result<()>
+                where
+                    P0: windows_core::Param<ICompositionAnimationBase>,
+                {
+                    let this = &windows_core::Interface::cast::<ICompositionObject2>(self)?;
+                    unsafe {
+                        (windows_core::Interface::vtable(this).StopAnimationGroup)(
+                            windows_core::Interface::as_raw(this),
+                            value.param().abi(),
+                        )
+                        .ok()
+                    }
+                }
+                pub fn DispatcherQueue(
+                    &self,
+                ) -> windows_core::Result<super::super::System::DispatcherQueue> {
+                    let this = &windows_core::Interface::cast::<ICompositionObject3>(self)?;
+                    unsafe {
+                        let mut result__ = core::mem::zeroed();
+                        (windows_core::Interface::vtable(this).DispatcherQueue)(
+                            windows_core::Interface::as_raw(this),
+                            &mut result__,
+                        )
+                        .and_then(|| windows_core::imp::from_abi(result__))
+                    }
+                }
+                pub fn TryGetAnimationController(
+                    &self,
+                    propertyname: &windows_core::HSTRING,
+                ) -> windows_core::Result<AnimationController> {
+                    let this = &windows_core::Interface::cast::<ICompositionObject4>(self)?;
+                    unsafe {
+                        let mut result__ = core::mem::zeroed();
+                        (windows_core::Interface::vtable(this).TryGetAnimationController)(
+                            windows_core::Interface::as_raw(this),
+                            core::mem::transmute_copy(propertyname),
+                            &mut result__,
+                        )
+                        .and_then(|| windows_core::imp::from_abi(result__))
+                    }
+                }
+                pub fn StartAnimationWithController<P1, P2>(
+                    &self,
+                    propertyname: &windows_core::HSTRING,
+                    animation: P1,
+                    animationcontroller: P2,
+                ) -> windows_core::Result<()>
+                where
+                    P1: windows_core::Param<CompositionAnimation>,
+                    P2: windows_core::Param<AnimationController>,
+                {
+                    let this = &windows_core::Interface::cast::<ICompositionObject5>(self)?;
+                    unsafe {
+                        (windows_core::Interface::vtable(this).StartAnimationWithController)(
+                            windows_core::Interface::as_raw(this),
+                            core::mem::transmute_copy(propertyname),
+                            animation.param().abi(),
+                            animationcontroller.param().abi(),
+                        )
+                        .ok()
+                    }
+                }
+                pub fn BlurRadius(&self) -> windows_core::Result<f32> {
+                    unsafe {
+                        let mut result__ = core::mem::zeroed();
+                        (windows_core::Interface::vtable(self).BlurRadius)(
+                            windows_core::Interface::as_raw(self),
+                            &mut result__,
+                        )
+                        .map(|| result__)
+                    }
+                }
+                pub fn SetBlurRadius(&self, value: f32) -> windows_core::Result<()> {
+                    unsafe {
+                        (windows_core::Interface::vtable(self).SetBlurRadius)(
+                            windows_core::Interface::as_raw(self),
+                            value,
+                        )
+                        .ok()
+                    }
+                }
+                pub fn Color(&self) -> windows_core::Result<super::Color> {
+                    unsafe {
+                        let mut result__ = core::mem::zeroed();
+                        (windows_core::Interface::vtable(self).Color)(
+                            windows_core::Interface::as_raw(self),
+                            &mut result__,
+                        )
+                        .map(|| result__)
+                    }
+                }
+                pub fn SetColor(&self, value: super::Color) -> windows_core::Result<()> {
+                    unsafe {
+                        (windows_core::Interface::vtable(self).SetColor)(
+                            windows_core::Interface::as_raw(self),
+                            value,
+                        )
+                        .ok()
+                    }
+                }
+                pub fn Mask(&self) -> windows_core::Result<CompositionBrush> {
+                    unsafe {
+                        let mut result__ = core::mem::zeroed();
+                        (windows_core::Interface::vtable(self).Mask)(
+                            windows_core::Interface::as_raw(self),
+                            &mut result__,
+                        )
+                        .and_then(|| windows_core::imp::from_abi(result__))
+                    }
+                }
+                pub fn SetMask<P0>(&self, value: P0) -> windows_core::Result<()>
+                where
+                    P0: windows_core::Param<CompositionBrush>,
+                {
+                    unsafe {
+                        (windows_core::Interface::vtable(self).SetMask)(
+                            windows_core::Interface::as_raw(self),
+                            value.param().abi(),
+                        )
+                        .ok()
+                    }
+                }
+                pub fn Offset(&self) -> windows_core::Result<windows_numerics::Vector3> {
+                    unsafe {
+                        let mut result__ = core::mem::zeroed();
+                        (windows_core::Interface::vtable(self).Offset)(
+                            windows_core::Interface::as_raw(self),
+                            &mut result__,
+                        )
+                        .map(|| result__)
+                    }
+                }
+                pub fn SetOffset(
+                    &self,
+                    value: windows_numerics::Vector3,
+                ) -> windows_core::Result<()> {
+                    unsafe {
+                        (windows_core::Interface::vtable(self).SetOffset)(
+                            windows_core::Interface::as_raw(self),
+                            value,
+                        )
+                        .ok()
+                    }
+                }
+                pub fn Opacity(&self) -> windows_core::Result<f32> {
+                    unsafe {
+                        let mut result__ = core::mem::zeroed();
+                        (windows_core::Interface::vtable(self).Opacity)(
+                            windows_core::Interface::as_raw(self),
+                            &mut result__,
+                        )
+                        .map(|| result__)
+                    }
+                }
+                pub fn SetOpacity(&self, value: f32) -> windows_core::Result<()> {
+                    unsafe {
+                        (windows_core::Interface::vtable(self).SetOpacity)(
+                            windows_core::Interface::as_raw(self),
+                            value,
+                        )
+                        .ok()
+                    }
+                }
+                pub fn SourcePolicy(
+                    &self,
+                ) -> windows_core::Result<CompositionDropShadowSourcePolicy> {
+                    let this = &windows_core::Interface::cast::<IDropShadow2>(self)?;
+                    unsafe {
+                        let mut result__ = core::mem::zeroed();
+                        (windows_core::Interface::vtable(this).SourcePolicy)(
+                            windows_core::Interface::as_raw(this),
+                            &mut result__,
+                        )
+                        .map(|| result__)
+                    }
+                }
+                pub fn SetSourcePolicy(
+                    &self,
+                    value: CompositionDropShadowSourcePolicy,
+                ) -> windows_core::Result<()> {
+                    let this = &windows_core::Interface::cast::<IDropShadow2>(self)?;
+                    unsafe {
+                        (windows_core::Interface::vtable(this).SetSourcePolicy)(
+                            windows_core::Interface::as_raw(this),
+                            value,
+                        )
+                        .ok()
+                    }
+                }
+            }
             impl windows_core::RuntimeType for DropShadow {
                 const SIGNATURE: windows_core::imp::ConstBuffer =
                     windows_core::imp::ConstBuffer::for_class::<Self, IDropShadow>();
@@ -23633,6 +24007,63 @@ pub mod Windows {
             #[doc(hidden)]
             pub struct IDropShadow_Vtbl {
                 pub base__: windows_core::IInspectable_Vtbl,
+                pub BlurRadius: unsafe extern "system" fn(
+                    *mut core::ffi::c_void,
+                    *mut f32,
+                ) -> windows_core::HRESULT,
+                pub SetBlurRadius:
+                    unsafe extern "system" fn(*mut core::ffi::c_void, f32) -> windows_core::HRESULT,
+                pub Color: unsafe extern "system" fn(
+                    *mut core::ffi::c_void,
+                    *mut super::Color,
+                ) -> windows_core::HRESULT,
+                pub SetColor: unsafe extern "system" fn(
+                    *mut core::ffi::c_void,
+                    super::Color,
+                ) -> windows_core::HRESULT,
+                pub Mask: unsafe extern "system" fn(
+                    *mut core::ffi::c_void,
+                    *mut *mut core::ffi::c_void,
+                ) -> windows_core::HRESULT,
+                pub SetMask: unsafe extern "system" fn(
+                    *mut core::ffi::c_void,
+                    *mut core::ffi::c_void,
+                ) -> windows_core::HRESULT,
+                pub Offset: unsafe extern "system" fn(
+                    *mut core::ffi::c_void,
+                    *mut windows_numerics::Vector3,
+                ) -> windows_core::HRESULT,
+                pub SetOffset: unsafe extern "system" fn(
+                    *mut core::ffi::c_void,
+                    windows_numerics::Vector3,
+                ) -> windows_core::HRESULT,
+                pub Opacity: unsafe extern "system" fn(
+                    *mut core::ffi::c_void,
+                    *mut f32,
+                ) -> windows_core::HRESULT,
+                pub SetOpacity:
+                    unsafe extern "system" fn(*mut core::ffi::c_void, f32) -> windows_core::HRESULT,
+            }
+            windows_core::imp::define_winrt_interface!(
+                IDropShadow2,
+                IDropShadow2_Vtbl,
+                0x6c4218bc_15b9_4c2d_8d4a_0767df11977a,
+                b"Windows.UI.Composition.IDropShadow2"
+            );
+            #[repr(C)]
+            #[doc(hidden)]
+            pub struct IDropShadow2_Vtbl {
+                pub base__: windows_core::IInspectable_Vtbl,
+                pub SourcePolicy: unsafe extern "system" fn(
+                    *mut core::ffi::c_void,
+                    *mut CompositionDropShadowSourcePolicy,
+                )
+                    -> windows_core::HRESULT,
+                pub SetSourcePolicy: unsafe extern "system" fn(
+                    *mut core::ffi::c_void,
+                    CompositionDropShadowSourcePolicy,
+                )
+                    -> windows_core::HRESULT,
             }
             windows_core::imp::define_winrt_interface!(
                 IElasticEasingFunction,
@@ -57925,9 +58356,14 @@ pub mod Windows {
                 pub const CLSID_DragDropHelper: windows_core::GUID =
                     windows_core::GUID::from_u128(0x4657278a_411b_11d2_839a_00c04fd918d0);
                 pub const CMF_CANRENAME: u32 = 16;
+                pub const CMF_DEFAULTONLY: u32 = 1;
+                pub const CMF_EXTENDEDVERBS: u32 = 256;
                 pub const CMF_ITEMMENU: u32 = 128;
                 pub const CMF_NORMAL: u32 = 0;
+                pub const CMF_NOVERBS: u32 = 8;
+                pub const CMF_OPTIMIZEFORINVOKE: u32 = 2048;
                 pub const CMF_SYNCCASCADEMENU: u32 = 4096;
+                pub const CMF_VERBSONLY: u32 = 2;
                 pub const CMIC_MASK_CONTROL_DOWN: u32 = 1073741824;
                 pub const CMIC_MASK_PTINVOKE: u32 = 536870912;
                 pub const CMIC_MASK_SHIFT_DOWN: u32 = 268435456;
@@ -58582,27 +59018,330 @@ pub mod Windows {
                     windows_core::IUnknown,
                     super::super::System::Com::IDispatch
                 );
+                impl FolderItem {
+                    pub unsafe fn Application(
+                        &self,
+                    ) -> windows_core::Result<super::super::System::Com::IDispatch>
+                    {
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(self).Application)(
+                                windows_core::Interface::as_raw(self),
+                                &mut result__,
+                            )
+                            .and_then(|| windows_core::imp::from_abi(result__))
+                        }
+                    }
+                    pub unsafe fn Parent(
+                        &self,
+                    ) -> windows_core::Result<super::super::System::Com::IDispatch>
+                    {
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(self).Parent)(
+                                windows_core::Interface::as_raw(self),
+                                &mut result__,
+                            )
+                            .and_then(|| windows_core::imp::from_abi(result__))
+                        }
+                    }
+                    pub unsafe fn Name(&self) -> windows_core::Result<windows_core::BSTR> {
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(self).Name)(
+                                windows_core::Interface::as_raw(self),
+                                &mut result__,
+                            )
+                            .map(|| core::mem::transmute(result__))
+                        }
+                    }
+                    pub unsafe fn SetName(
+                        &self,
+                        bs: &windows_core::BSTR,
+                    ) -> windows_core::Result<()> {
+                        unsafe {
+                            (windows_core::Interface::vtable(self).SetName)(
+                                windows_core::Interface::as_raw(self),
+                                core::mem::transmute_copy(bs),
+                            )
+                            .ok()
+                        }
+                    }
+                    pub unsafe fn Path(&self) -> windows_core::Result<windows_core::BSTR> {
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(self).Path)(
+                                windows_core::Interface::as_raw(self),
+                                &mut result__,
+                            )
+                            .map(|| core::mem::transmute(result__))
+                        }
+                    }
+                    pub unsafe fn GetLink(
+                        &self,
+                    ) -> windows_core::Result<super::super::System::Com::IDispatch>
+                    {
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(self).GetLink)(
+                                windows_core::Interface::as_raw(self),
+                                &mut result__,
+                            )
+                            .and_then(|| windows_core::imp::from_abi(result__))
+                        }
+                    }
+                    pub unsafe fn GetFolder(
+                        &self,
+                    ) -> windows_core::Result<super::super::System::Com::IDispatch>
+                    {
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(self).GetFolder)(
+                                windows_core::Interface::as_raw(self),
+                                &mut result__,
+                            )
+                            .and_then(|| windows_core::imp::from_abi(result__))
+                        }
+                    }
+                    pub unsafe fn IsLink(
+                        &self,
+                    ) -> windows_core::Result<super::super::Foundation::VARIANT_BOOL>
+                    {
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(self).IsLink)(
+                                windows_core::Interface::as_raw(self),
+                                &mut result__,
+                            )
+                            .map(|| result__)
+                        }
+                    }
+                    pub unsafe fn IsFolder(
+                        &self,
+                    ) -> windows_core::Result<super::super::Foundation::VARIANT_BOOL>
+                    {
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(self).IsFolder)(
+                                windows_core::Interface::as_raw(self),
+                                &mut result__,
+                            )
+                            .map(|| result__)
+                        }
+                    }
+                    pub unsafe fn IsFileSystem(
+                        &self,
+                    ) -> windows_core::Result<super::super::Foundation::VARIANT_BOOL>
+                    {
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(self).IsFileSystem)(
+                                windows_core::Interface::as_raw(self),
+                                &mut result__,
+                            )
+                            .map(|| result__)
+                        }
+                    }
+                    pub unsafe fn IsBrowsable(
+                        &self,
+                    ) -> windows_core::Result<super::super::Foundation::VARIANT_BOOL>
+                    {
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(self).IsBrowsable)(
+                                windows_core::Interface::as_raw(self),
+                                &mut result__,
+                            )
+                            .map(|| result__)
+                        }
+                    }
+                    pub unsafe fn ModifyDate(&self) -> windows_core::Result<f64> {
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(self).ModifyDate)(
+                                windows_core::Interface::as_raw(self),
+                                &mut result__,
+                            )
+                            .map(|| result__)
+                        }
+                    }
+                    pub unsafe fn SetModifyDate(&self, dt: f64) -> windows_core::Result<()> {
+                        unsafe {
+                            (windows_core::Interface::vtable(self).SetModifyDate)(
+                                windows_core::Interface::as_raw(self),
+                                dt,
+                            )
+                            .ok()
+                        }
+                    }
+                    pub unsafe fn Size(&self) -> windows_core::Result<i32> {
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(self).Size)(
+                                windows_core::Interface::as_raw(self),
+                                &mut result__,
+                            )
+                            .map(|| result__)
+                        }
+                    }
+                    pub unsafe fn Type(&self) -> windows_core::Result<windows_core::BSTR> {
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(self).Type)(
+                                windows_core::Interface::as_raw(self),
+                                &mut result__,
+                            )
+                            .map(|| core::mem::transmute(result__))
+                        }
+                    }
+                    pub unsafe fn Verbs(&self) -> windows_core::Result<FolderItemVerbs> {
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(self).Verbs)(
+                                windows_core::Interface::as_raw(self),
+                                &mut result__,
+                            )
+                            .and_then(|| windows_core::imp::from_abi(result__))
+                        }
+                    }
+                    pub unsafe fn InvokeVerb(
+                        &self,
+                        vverb: &super::super::System::Variant::VARIANT,
+                    ) -> windows_core::Result<()> {
+                        unsafe {
+                            (windows_core::Interface::vtable(self).InvokeVerb)(
+                                windows_core::Interface::as_raw(self),
+                                core::mem::transmute_copy(vverb),
+                            )
+                            .ok()
+                        }
+                    }
+                }
                 #[repr(C)]
                 #[doc(hidden)]
                 pub struct FolderItem_Vtbl {
                     pub base__: super::super::System::Com::IDispatch_Vtbl,
+                    pub Application: unsafe extern "system" fn(
+                        *mut core::ffi::c_void,
+                        *mut *mut core::ffi::c_void,
+                    )
+                        -> windows_core::HRESULT,
+                    pub Parent: unsafe extern "system" fn(
+                        *mut core::ffi::c_void,
+                        *mut *mut core::ffi::c_void,
+                    )
+                        -> windows_core::HRESULT,
+                    pub Name: unsafe extern "system" fn(
+                        *mut core::ffi::c_void,
+                        *mut *mut core::ffi::c_void,
+                    )
+                        -> windows_core::HRESULT,
+                    pub SetName: unsafe extern "system" fn(
+                        *mut core::ffi::c_void,
+                        *mut core::ffi::c_void,
+                    )
+                        -> windows_core::HRESULT,
+                    pub Path: unsafe extern "system" fn(
+                        *mut core::ffi::c_void,
+                        *mut *mut core::ffi::c_void,
+                    )
+                        -> windows_core::HRESULT,
+                    pub GetLink: unsafe extern "system" fn(
+                        *mut core::ffi::c_void,
+                        *mut *mut core::ffi::c_void,
+                    )
+                        -> windows_core::HRESULT,
+                    pub GetFolder: unsafe extern "system" fn(
+                        *mut core::ffi::c_void,
+                        *mut *mut core::ffi::c_void,
+                    )
+                        -> windows_core::HRESULT,
+                    pub IsLink: unsafe extern "system" fn(
+                        *mut core::ffi::c_void,
+                        *mut super::super::Foundation::VARIANT_BOOL,
+                    )
+                        -> windows_core::HRESULT,
+                    #[cfg(any())]
+                    IsLink: usize,
+                    pub IsFolder: unsafe extern "system" fn(
+                        *mut core::ffi::c_void,
+                        *mut super::super::Foundation::VARIANT_BOOL,
+                    )
+                        -> windows_core::HRESULT,
+                    #[cfg(any())]
+                    IsFolder: usize,
+                    pub IsFileSystem: unsafe extern "system" fn(
+                        *mut core::ffi::c_void,
+                        *mut super::super::Foundation::VARIANT_BOOL,
+                    )
+                        -> windows_core::HRESULT,
+                    #[cfg(any())]
+                    IsFileSystem: usize,
+                    pub IsBrowsable: unsafe extern "system" fn(
+                        *mut core::ffi::c_void,
+                        *mut super::super::Foundation::VARIANT_BOOL,
+                    )
+                        -> windows_core::HRESULT,
+                    #[cfg(any())]
+                    IsBrowsable: usize,
+                    pub ModifyDate: unsafe extern "system" fn(
+                        *mut core::ffi::c_void,
+                        *mut f64,
+                    )
+                        -> windows_core::HRESULT,
+                    pub SetModifyDate: unsafe extern "system" fn(
+                        *mut core::ffi::c_void,
+                        f64,
+                    )
+                        -> windows_core::HRESULT,
+                    pub Size: unsafe extern "system" fn(
+                        *mut core::ffi::c_void,
+                        *mut i32,
+                    )
+                        -> windows_core::HRESULT,
+                    pub Type: unsafe extern "system" fn(
+                        *mut core::ffi::c_void,
+                        *mut *mut core::ffi::c_void,
+                    )
+                        -> windows_core::HRESULT,
+                    pub Verbs: unsafe extern "system" fn(
+                        *mut core::ffi::c_void,
+                        *mut *mut core::ffi::c_void,
+                    )
+                        -> windows_core::HRESULT,
+                    pub InvokeVerb: unsafe extern "system" fn(
+                        *mut core::ffi::c_void,
+                        super::super::System::Variant::VARIANT,
+                    )
+                        -> windows_core::HRESULT,
+                    #[cfg(any())]
+                    InvokeVerb: usize,
+                }
+                windows_core::imp::define_interface!(
+                    FolderItemVerbs,
+                    FolderItemVerbs_Vtbl,
+                    0x1f8352c0_50b0_11cf_960c_0080c7f4ee85
+                );
+                impl core::ops::Deref for FolderItemVerbs {
+                    type Target = super::super::System::Com::IDispatch;
+                    fn deref(&self) -> &Self::Target {
+                        unsafe { core::mem::transmute(self) }
+                    }
+                }
+                windows_core::imp::interface_hierarchy!(
+                    FolderItemVerbs,
+                    windows_core::IUnknown,
+                    super::super::System::Com::IDispatch
+                );
+                #[repr(C)]
+                #[doc(hidden)]
+                pub struct FolderItemVerbs_Vtbl {
+                    pub base__: super::super::System::Com::IDispatch_Vtbl,
+                    Count: usize,
                     Application: usize,
                     Parent: usize,
-                    Name: usize,
-                    SetName: usize,
-                    Path: usize,
-                    GetLink: usize,
-                    GetFolder: usize,
-                    IsLink: usize,
-                    IsFolder: usize,
-                    IsFileSystem: usize,
-                    IsBrowsable: usize,
-                    ModifyDate: usize,
-                    SetModifyDate: usize,
-                    Size: usize,
-                    Type: usize,
-                    Verbs: usize,
-                    InvokeVerb: usize,
+                    Item: usize,
+                    _NewEnum: usize,
                 }
                 windows_core::imp::define_interface!(
                     FolderItems,
@@ -63438,6 +64177,72 @@ pub mod Windows {
                     GetOperationStatus: usize,
                 }
                 windows_core::imp::define_interface!(
+                    IParentAndItem,
+                    IParentAndItem_Vtbl,
+                    0xb3a4b685_b685_4805_99d9_5dead2873236
+                );
+                windows_core::imp::interface_hierarchy!(IParentAndItem, windows_core::IUnknown);
+                impl IParentAndItem {
+                    pub unsafe fn SetParentAndItem<P1>(
+                        &self,
+                        pidlparent: *const Common::ITEMIDLIST,
+                        psf: P1,
+                        pidlchild: *const Common::ITEMIDLIST,
+                    ) -> windows_core::Result<()>
+                    where
+                        P1: windows_core::Param<IShellFolder>,
+                    {
+                        unsafe {
+                            (windows_core::Interface::vtable(self).SetParentAndItem)(
+                                windows_core::Interface::as_raw(self),
+                                pidlparent,
+                                psf.param().abi(),
+                                pidlchild,
+                            )
+                            .ok()
+                        }
+                    }
+                    pub unsafe fn GetParentAndItem(
+                        &self,
+                        ppidlparent: Option<*mut *mut Common::ITEMIDLIST>,
+                        ppsf: Option<*mut Option<IShellFolder>>,
+                        ppidlchild: Option<*mut *mut Common::ITEMIDLIST>,
+                    ) -> windows_core::Result<()> {
+                        unsafe {
+                            (windows_core::Interface::vtable(self).GetParentAndItem)(
+                                windows_core::Interface::as_raw(self),
+                                ppidlparent.unwrap_or(core::mem::zeroed()) as _,
+                                ppsf.unwrap_or(core::mem::zeroed()) as _,
+                                ppidlchild.unwrap_or(core::mem::zeroed()) as _,
+                            )
+                            .ok()
+                        }
+                    }
+                }
+                #[repr(C)]
+                #[doc(hidden)]
+                pub struct IParentAndItem_Vtbl {
+                    pub base__: windows_core::IUnknown_Vtbl,
+                    pub SetParentAndItem: unsafe extern "system" fn(
+                        *mut core::ffi::c_void,
+                        *const Common::ITEMIDLIST,
+                        *mut core::ffi::c_void,
+                        *const Common::ITEMIDLIST,
+                    )
+                        -> windows_core::HRESULT,
+                    #[cfg(any())]
+                    SetParentAndItem: usize,
+                    pub GetParentAndItem: unsafe extern "system" fn(
+                        *mut core::ffi::c_void,
+                        *mut *mut Common::ITEMIDLIST,
+                        *mut *mut core::ffi::c_void,
+                        *mut *mut Common::ITEMIDLIST,
+                    )
+                        -> windows_core::HRESULT,
+                    #[cfg(any())]
+                    GetParentAndItem: usize,
+                }
+                windows_core::imp::define_interface!(
                     IPersistFolder,
                     IPersistFolder_Vtbl,
                     0x000214ea_0000_0000_c000_000000000046
@@ -64154,6 +64959,341 @@ pub mod Windows {
                         -> windows_core::HRESULT,
                     #[cfg(any())]
                     SetToolbarItems: usize,
+                }
+                windows_core::imp::define_interface!(
+                    IShellDispatch,
+                    IShellDispatch_Vtbl,
+                    0xd8f015c0_c278_11ce_a49e_444553540000
+                );
+                impl core::ops::Deref for IShellDispatch {
+                    type Target = super::super::System::Com::IDispatch;
+                    fn deref(&self) -> &Self::Target {
+                        unsafe { core::mem::transmute(self) }
+                    }
+                }
+                windows_core::imp::interface_hierarchy!(
+                    IShellDispatch,
+                    windows_core::IUnknown,
+                    super::super::System::Com::IDispatch
+                );
+                impl IShellDispatch {
+                    pub unsafe fn Application(
+                        &self,
+                    ) -> windows_core::Result<super::super::System::Com::IDispatch>
+                    {
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(self).Application)(
+                                windows_core::Interface::as_raw(self),
+                                &mut result__,
+                            )
+                            .and_then(|| windows_core::imp::from_abi(result__))
+                        }
+                    }
+                    pub unsafe fn Parent(
+                        &self,
+                    ) -> windows_core::Result<super::super::System::Com::IDispatch>
+                    {
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(self).Parent)(
+                                windows_core::Interface::as_raw(self),
+                                &mut result__,
+                            )
+                            .and_then(|| windows_core::imp::from_abi(result__))
+                        }
+                    }
+                    pub unsafe fn NameSpace(
+                        &self,
+                        vdir: &super::super::System::Variant::VARIANT,
+                    ) -> windows_core::Result<Folder> {
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(self).NameSpace)(
+                                windows_core::Interface::as_raw(self),
+                                core::mem::transmute_copy(vdir),
+                                &mut result__,
+                            )
+                            .and_then(|| windows_core::imp::from_abi(result__))
+                        }
+                    }
+                    pub unsafe fn BrowseForFolder(
+                        &self,
+                        hwnd: i32,
+                        title: &windows_core::BSTR,
+                        options: i32,
+                        rootfolder: &super::super::System::Variant::VARIANT,
+                    ) -> windows_core::Result<Folder> {
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(self).BrowseForFolder)(
+                                windows_core::Interface::as_raw(self),
+                                hwnd,
+                                core::mem::transmute_copy(title),
+                                options,
+                                core::mem::transmute_copy(rootfolder),
+                                &mut result__,
+                            )
+                            .and_then(|| windows_core::imp::from_abi(result__))
+                        }
+                    }
+                    pub unsafe fn Windows(
+                        &self,
+                    ) -> windows_core::Result<super::super::System::Com::IDispatch>
+                    {
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(self).Windows)(
+                                windows_core::Interface::as_raw(self),
+                                &mut result__,
+                            )
+                            .and_then(|| windows_core::imp::from_abi(result__))
+                        }
+                    }
+                    pub unsafe fn Open(
+                        &self,
+                        vdir: &super::super::System::Variant::VARIANT,
+                    ) -> windows_core::Result<()> {
+                        unsafe {
+                            (windows_core::Interface::vtable(self).Open)(
+                                windows_core::Interface::as_raw(self),
+                                core::mem::transmute_copy(vdir),
+                            )
+                            .ok()
+                        }
+                    }
+                    pub unsafe fn Explore(
+                        &self,
+                        vdir: &super::super::System::Variant::VARIANT,
+                    ) -> windows_core::Result<()> {
+                        unsafe {
+                            (windows_core::Interface::vtable(self).Explore)(
+                                windows_core::Interface::as_raw(self),
+                                core::mem::transmute_copy(vdir),
+                            )
+                            .ok()
+                        }
+                    }
+                    pub unsafe fn MinimizeAll(&self) -> windows_core::Result<()> {
+                        unsafe {
+                            (windows_core::Interface::vtable(self).MinimizeAll)(
+                                windows_core::Interface::as_raw(self),
+                            )
+                            .ok()
+                        }
+                    }
+                    pub unsafe fn UndoMinimizeALL(&self) -> windows_core::Result<()> {
+                        unsafe {
+                            (windows_core::Interface::vtable(self).UndoMinimizeALL)(
+                                windows_core::Interface::as_raw(self),
+                            )
+                            .ok()
+                        }
+                    }
+                    pub unsafe fn FileRun(&self) -> windows_core::Result<()> {
+                        unsafe {
+                            (windows_core::Interface::vtable(self).FileRun)(
+                                windows_core::Interface::as_raw(self),
+                            )
+                            .ok()
+                        }
+                    }
+                    pub unsafe fn CascadeWindows(&self) -> windows_core::Result<()> {
+                        unsafe {
+                            (windows_core::Interface::vtable(self).CascadeWindows)(
+                                windows_core::Interface::as_raw(self),
+                            )
+                            .ok()
+                        }
+                    }
+                    pub unsafe fn TileVertically(&self) -> windows_core::Result<()> {
+                        unsafe {
+                            (windows_core::Interface::vtable(self).TileVertically)(
+                                windows_core::Interface::as_raw(self),
+                            )
+                            .ok()
+                        }
+                    }
+                    pub unsafe fn TileHorizontally(&self) -> windows_core::Result<()> {
+                        unsafe {
+                            (windows_core::Interface::vtable(self).TileHorizontally)(
+                                windows_core::Interface::as_raw(self),
+                            )
+                            .ok()
+                        }
+                    }
+                    pub unsafe fn ShutdownWindows(&self) -> windows_core::Result<()> {
+                        unsafe {
+                            (windows_core::Interface::vtable(self).ShutdownWindows)(
+                                windows_core::Interface::as_raw(self),
+                            )
+                            .ok()
+                        }
+                    }
+                    pub unsafe fn Suspend(&self) -> windows_core::Result<()> {
+                        unsafe {
+                            (windows_core::Interface::vtable(self).Suspend)(
+                                windows_core::Interface::as_raw(self),
+                            )
+                            .ok()
+                        }
+                    }
+                    pub unsafe fn EjectPC(&self) -> windows_core::Result<()> {
+                        unsafe {
+                            (windows_core::Interface::vtable(self).EjectPC)(
+                                windows_core::Interface::as_raw(self),
+                            )
+                            .ok()
+                        }
+                    }
+                    pub unsafe fn SetTime(&self) -> windows_core::Result<()> {
+                        unsafe {
+                            (windows_core::Interface::vtable(self).SetTime)(
+                                windows_core::Interface::as_raw(self),
+                            )
+                            .ok()
+                        }
+                    }
+                    pub unsafe fn TrayProperties(&self) -> windows_core::Result<()> {
+                        unsafe {
+                            (windows_core::Interface::vtable(self).TrayProperties)(
+                                windows_core::Interface::as_raw(self),
+                            )
+                            .ok()
+                        }
+                    }
+                    pub unsafe fn Help(&self) -> windows_core::Result<()> {
+                        unsafe {
+                            (windows_core::Interface::vtable(self).Help)(
+                                windows_core::Interface::as_raw(self),
+                            )
+                            .ok()
+                        }
+                    }
+                    pub unsafe fn FindFiles(&self) -> windows_core::Result<()> {
+                        unsafe {
+                            (windows_core::Interface::vtable(self).FindFiles)(
+                                windows_core::Interface::as_raw(self),
+                            )
+                            .ok()
+                        }
+                    }
+                    pub unsafe fn FindComputer(&self) -> windows_core::Result<()> {
+                        unsafe {
+                            (windows_core::Interface::vtable(self).FindComputer)(
+                                windows_core::Interface::as_raw(self),
+                            )
+                            .ok()
+                        }
+                    }
+                    pub unsafe fn RefreshMenu(&self) -> windows_core::Result<()> {
+                        unsafe {
+                            (windows_core::Interface::vtable(self).RefreshMenu)(
+                                windows_core::Interface::as_raw(self),
+                            )
+                            .ok()
+                        }
+                    }
+                    pub unsafe fn ControlPanelItem(
+                        &self,
+                        bstrdir: &windows_core::BSTR,
+                    ) -> windows_core::Result<()> {
+                        unsafe {
+                            (windows_core::Interface::vtable(self).ControlPanelItem)(
+                                windows_core::Interface::as_raw(self),
+                                core::mem::transmute_copy(bstrdir),
+                            )
+                            .ok()
+                        }
+                    }
+                }
+                #[repr(C)]
+                #[doc(hidden)]
+                pub struct IShellDispatch_Vtbl {
+                    pub base__: super::super::System::Com::IDispatch_Vtbl,
+                    pub Application: unsafe extern "system" fn(
+                        *mut core::ffi::c_void,
+                        *mut *mut core::ffi::c_void,
+                    )
+                        -> windows_core::HRESULT,
+                    pub Parent: unsafe extern "system" fn(
+                        *mut core::ffi::c_void,
+                        *mut *mut core::ffi::c_void,
+                    )
+                        -> windows_core::HRESULT,
+                    pub NameSpace: unsafe extern "system" fn(
+                        *mut core::ffi::c_void,
+                        super::super::System::Variant::VARIANT,
+                        *mut *mut core::ffi::c_void,
+                    )
+                        -> windows_core::HRESULT,
+                    #[cfg(any())]
+                    NameSpace: usize,
+                    pub BrowseForFolder: unsafe extern "system" fn(
+                        *mut core::ffi::c_void,
+                        i32,
+                        *mut core::ffi::c_void,
+                        i32,
+                        super::super::System::Variant::VARIANT,
+                        *mut *mut core::ffi::c_void,
+                    )
+                        -> windows_core::HRESULT,
+                    #[cfg(any())]
+                    BrowseForFolder: usize,
+                    pub Windows: unsafe extern "system" fn(
+                        *mut core::ffi::c_void,
+                        *mut *mut core::ffi::c_void,
+                    )
+                        -> windows_core::HRESULT,
+                    pub Open: unsafe extern "system" fn(
+                        *mut core::ffi::c_void,
+                        super::super::System::Variant::VARIANT,
+                    )
+                        -> windows_core::HRESULT,
+                    #[cfg(any())]
+                    Open: usize,
+                    pub Explore: unsafe extern "system" fn(
+                        *mut core::ffi::c_void,
+                        super::super::System::Variant::VARIANT,
+                    )
+                        -> windows_core::HRESULT,
+                    #[cfg(any())]
+                    Explore: usize,
+                    pub MinimizeAll:
+                        unsafe extern "system" fn(*mut core::ffi::c_void) -> windows_core::HRESULT,
+                    pub UndoMinimizeALL:
+                        unsafe extern "system" fn(*mut core::ffi::c_void) -> windows_core::HRESULT,
+                    pub FileRun:
+                        unsafe extern "system" fn(*mut core::ffi::c_void) -> windows_core::HRESULT,
+                    pub CascadeWindows:
+                        unsafe extern "system" fn(*mut core::ffi::c_void) -> windows_core::HRESULT,
+                    pub TileVertically:
+                        unsafe extern "system" fn(*mut core::ffi::c_void) -> windows_core::HRESULT,
+                    pub TileHorizontally:
+                        unsafe extern "system" fn(*mut core::ffi::c_void) -> windows_core::HRESULT,
+                    pub ShutdownWindows:
+                        unsafe extern "system" fn(*mut core::ffi::c_void) -> windows_core::HRESULT,
+                    pub Suspend:
+                        unsafe extern "system" fn(*mut core::ffi::c_void) -> windows_core::HRESULT,
+                    pub EjectPC:
+                        unsafe extern "system" fn(*mut core::ffi::c_void) -> windows_core::HRESULT,
+                    pub SetTime:
+                        unsafe extern "system" fn(*mut core::ffi::c_void) -> windows_core::HRESULT,
+                    pub TrayProperties:
+                        unsafe extern "system" fn(*mut core::ffi::c_void) -> windows_core::HRESULT,
+                    pub Help:
+                        unsafe extern "system" fn(*mut core::ffi::c_void) -> windows_core::HRESULT,
+                    pub FindFiles:
+                        unsafe extern "system" fn(*mut core::ffi::c_void) -> windows_core::HRESULT,
+                    pub FindComputer:
+                        unsafe extern "system" fn(*mut core::ffi::c_void) -> windows_core::HRESULT,
+                    pub RefreshMenu:
+                        unsafe extern "system" fn(*mut core::ffi::c_void) -> windows_core::HRESULT,
+                    pub ControlPanelItem: unsafe extern "system" fn(
+                        *mut core::ffi::c_void,
+                        *mut core::ffi::c_void,
+                    )
+                        -> windows_core::HRESULT,
                 }
                 windows_core::imp::define_interface!(
                     IShellExtInit,
@@ -65041,6 +66181,196 @@ pub mod Windows {
                 pub struct IShellFolderViewCB_Vtbl {
                     pub base__: windows_core::IUnknown_Vtbl,
                     MessageSFVCB: usize,
+                }
+                windows_core::imp::define_interface!(
+                    IShellFolderViewDual,
+                    IShellFolderViewDual_Vtbl,
+                    0xe7a1af80_4d96_11cf_960c_0080c7f4ee85
+                );
+                impl core::ops::Deref for IShellFolderViewDual {
+                    type Target = super::super::System::Com::IDispatch;
+                    fn deref(&self) -> &Self::Target {
+                        unsafe { core::mem::transmute(self) }
+                    }
+                }
+                windows_core::imp::interface_hierarchy!(
+                    IShellFolderViewDual,
+                    windows_core::IUnknown,
+                    super::super::System::Com::IDispatch
+                );
+                impl IShellFolderViewDual {
+                    pub unsafe fn Application(
+                        &self,
+                    ) -> windows_core::Result<super::super::System::Com::IDispatch>
+                    {
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(self).Application)(
+                                windows_core::Interface::as_raw(self),
+                                &mut result__,
+                            )
+                            .and_then(|| windows_core::imp::from_abi(result__))
+                        }
+                    }
+                    pub unsafe fn Parent(
+                        &self,
+                    ) -> windows_core::Result<super::super::System::Com::IDispatch>
+                    {
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(self).Parent)(
+                                windows_core::Interface::as_raw(self),
+                                &mut result__,
+                            )
+                            .and_then(|| windows_core::imp::from_abi(result__))
+                        }
+                    }
+                    pub unsafe fn Folder(&self) -> windows_core::Result<Folder> {
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(self).Folder)(
+                                windows_core::Interface::as_raw(self),
+                                &mut result__,
+                            )
+                            .and_then(|| windows_core::imp::from_abi(result__))
+                        }
+                    }
+                    pub unsafe fn SelectedItems(&self) -> windows_core::Result<FolderItems> {
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(self).SelectedItems)(
+                                windows_core::Interface::as_raw(self),
+                                &mut result__,
+                            )
+                            .and_then(|| windows_core::imp::from_abi(result__))
+                        }
+                    }
+                    pub unsafe fn FocusedItem(&self) -> windows_core::Result<FolderItem> {
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(self).FocusedItem)(
+                                windows_core::Interface::as_raw(self),
+                                &mut result__,
+                            )
+                            .and_then(|| windows_core::imp::from_abi(result__))
+                        }
+                    }
+                    pub unsafe fn SelectItem(
+                        &self,
+                        pvfi: *const super::super::System::Variant::VARIANT,
+                        dwflags: i32,
+                    ) -> windows_core::Result<()> {
+                        unsafe {
+                            (windows_core::Interface::vtable(self).SelectItem)(
+                                windows_core::Interface::as_raw(self),
+                                pvfi,
+                                dwflags,
+                            )
+                            .ok()
+                        }
+                    }
+                    pub unsafe fn PopupItemMenu<P0>(
+                        &self,
+                        pfi: P0,
+                        vx: &super::super::System::Variant::VARIANT,
+                        vy: &super::super::System::Variant::VARIANT,
+                    ) -> windows_core::Result<windows_core::BSTR>
+                    where
+                        P0: windows_core::Param<FolderItem>,
+                    {
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(self).PopupItemMenu)(
+                                windows_core::Interface::as_raw(self),
+                                pfi.param().abi(),
+                                core::mem::transmute_copy(vx),
+                                core::mem::transmute_copy(vy),
+                                &mut result__,
+                            )
+                            .map(|| core::mem::transmute(result__))
+                        }
+                    }
+                    pub unsafe fn Script(
+                        &self,
+                    ) -> windows_core::Result<super::super::System::Com::IDispatch>
+                    {
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(self).Script)(
+                                windows_core::Interface::as_raw(self),
+                                &mut result__,
+                            )
+                            .and_then(|| windows_core::imp::from_abi(result__))
+                        }
+                    }
+                    pub unsafe fn ViewOptions(&self) -> windows_core::Result<i32> {
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(self).ViewOptions)(
+                                windows_core::Interface::as_raw(self),
+                                &mut result__,
+                            )
+                            .map(|| result__)
+                        }
+                    }
+                }
+                #[repr(C)]
+                #[doc(hidden)]
+                pub struct IShellFolderViewDual_Vtbl {
+                    pub base__: super::super::System::Com::IDispatch_Vtbl,
+                    pub Application: unsafe extern "system" fn(
+                        *mut core::ffi::c_void,
+                        *mut *mut core::ffi::c_void,
+                    )
+                        -> windows_core::HRESULT,
+                    pub Parent: unsafe extern "system" fn(
+                        *mut core::ffi::c_void,
+                        *mut *mut core::ffi::c_void,
+                    )
+                        -> windows_core::HRESULT,
+                    pub Folder: unsafe extern "system" fn(
+                        *mut core::ffi::c_void,
+                        *mut *mut core::ffi::c_void,
+                    )
+                        -> windows_core::HRESULT,
+                    pub SelectedItems: unsafe extern "system" fn(
+                        *mut core::ffi::c_void,
+                        *mut *mut core::ffi::c_void,
+                    )
+                        -> windows_core::HRESULT,
+                    pub FocusedItem: unsafe extern "system" fn(
+                        *mut core::ffi::c_void,
+                        *mut *mut core::ffi::c_void,
+                    )
+                        -> windows_core::HRESULT,
+                    pub SelectItem: unsafe extern "system" fn(
+                        *mut core::ffi::c_void,
+                        *const super::super::System::Variant::VARIANT,
+                        i32,
+                    )
+                        -> windows_core::HRESULT,
+                    #[cfg(any())]
+                    SelectItem: usize,
+                    pub PopupItemMenu: unsafe extern "system" fn(
+                        *mut core::ffi::c_void,
+                        *mut core::ffi::c_void,
+                        super::super::System::Variant::VARIANT,
+                        super::super::System::Variant::VARIANT,
+                        *mut *mut core::ffi::c_void,
+                    )
+                        -> windows_core::HRESULT,
+                    #[cfg(any())]
+                    PopupItemMenu: usize,
+                    pub Script: unsafe extern "system" fn(
+                        *mut core::ffi::c_void,
+                        *mut *mut core::ffi::c_void,
+                    )
+                        -> windows_core::HRESULT,
+                    pub ViewOptions: unsafe extern "system" fn(
+                        *mut core::ffi::c_void,
+                        *mut i32,
+                    )
+                        -> windows_core::HRESULT,
                 }
                 windows_core::imp::define_interface!(
                     IShellItem,
@@ -68544,6 +69874,7 @@ pub mod Windows {
                         -> super::super::Foundation::LRESULT,
                 >;
                 pub const SVGIO_ALLVIEW: _SVGIO = _SVGIO(2);
+                pub const SVGIO_BACKGROUND: _SVGIO = _SVGIO(0);
                 pub const SVGIO_FLAG_VIEWORDER: _SVGIO = _SVGIO(-2147483648);
                 pub const SVGIO_SELECTION: _SVGIO = _SVGIO(1);
                 pub const SVSI_DESELECTOTHERS: _SVSIF = _SVSIF(4);

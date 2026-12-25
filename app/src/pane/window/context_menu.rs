@@ -154,28 +154,15 @@ pub(super) fn show<F: FnMut(Event) -> bool>(
             }
         }
         invalidate(hwnd);
-        let classic = || {
-            let result = luciddesk_shell::show_file_items_menu(
-                windows::Win32::Foundation::HWND(hwnd),
-                &identities,
-                windows::Win32::Foundation::POINT {
-                    x: anchor.x,
-                    y: anchor.y,
-                },
-                crate::i18n::text("ui-open-file-location"),
-            );
-            match result {
-                Ok(true) => {
-                    event(Event::RenameItem(identity.clone()));
-                }
-                Ok(false) => {}
-                Err(error) => crate::error_report::with_cause(
-                    0, "shell.menu.classic", crate::i18n::text("error-operation-title"), &error.to_string(), &error,
-                ),
+        let classic = |expanded| {
+            if crate::pane::shell_menu::show_classic_items_menu(
+                hwnd, Anchor::Point(anchor), &identities, expanded,
+            ) {
+                event(Event::RenameItem(identity.clone()));
             }
         };
         if !crate::pane::shell_menu::use_compact() {
-            return classic();
+            return classic(false);
         }
         let (theme, backdrop) = {
             let m = model.borrow();
@@ -193,7 +180,7 @@ pub(super) fn show<F: FnMut(Event) -> bool>(
         match result {
             Ok(ModernOutcome::ShowMoreOptions) => {
                 if current() && model.borrow().selected_identities() == identities {
-                    classic();
+                    classic(true);
                 }
             }
             Ok(ModernOutcome::Finished { rename: true, .. }) => {

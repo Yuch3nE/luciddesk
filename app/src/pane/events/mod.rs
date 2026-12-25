@@ -55,7 +55,7 @@ pub(super) fn handle(
                     ])
                     .map_err(|e| e.to_string())?;
                 interface_flags::load(&s.store)?;
-                shell_menu::reset_timeout();
+                shell_menu::prewarm_if_enabled();
                 s.workspace.set_icon_defaults(luciddesk_core::IconDisplay::DEFAULT);
                 for view in &s.views {
                     let mut model = view.model.borrow_mut();
@@ -107,7 +107,7 @@ pub(super) fn handle(
         Event::ToggleCompactMenu => {
             interface_flags::COMPACT_MENU
                 .save(&state.borrow().store, !interface_flags::COMPACT_MENU.get())?;
-            shell_menu::reset_timeout();
+            shell_menu::prewarm_if_enabled();
             Ok(false)
         }
         Event::ToggleMenuFollowsStrength => {

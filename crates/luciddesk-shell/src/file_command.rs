@@ -302,10 +302,37 @@ pub fn show_file_items_menu(
     point: POINT,
     open_location_label: &str,
 ) -> Result<bool> {
+    show_classic(owner, selected, point, open_location_label, false)
+}
+
+/// Expands the compact menu via Explorer when possible. A local menu can request
+/// inline rename, just like [`show_file_items_menu`].
+///
+/// # Errors
+/// Returns errors invoking a command or displaying the fallback menu.
+pub fn show_more_options(
+    owner: HWND,
+    selected: &[ShellIdentity],
+    point: POINT,
+    open_location_label: &str,
+) -> Result<bool> {
+    show_classic(owner, selected, point, open_location_label, true)
+}
+
+fn show_classic(
+    owner: HWND,
+    selected: &[ShellIdentity],
+    point: POINT,
+    open_location_label: &str,
+    prefer_explorer: bool,
+) -> Result<bool> {
     if selected.is_empty() {
         return Ok(false);
     }
     let _active = crate::native_menu::ActiveMenu::acquire()?;
+    if prefer_explorer && crate::native_menu::expanded::try_show(owner, selected, point)? {
+        return Ok(false);
+    }
     let theme = luciddesk_menu::apply_scoped_theme(owner.0);
     unsafe {
         let context: IContextMenu = shell_items(selected)?.BindToHandler(None, &BHID_SFUIObject)?;
