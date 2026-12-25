@@ -118,12 +118,18 @@ thread_local! {
     static CACHED: Cell<Weak<Worker>> = const { Cell::new(Weak::new()) };
 }
 
+#[derive(Clone, Copy)]
+enum MenuKind {
+    Compact(ModernMenuOptions<'static>),
+    Classic(&'static str),
+}
+
 struct Request {
     exchange: Arc<Exchange>,
     owner: isize,
     point: POINT,
     selected: Vec<ShellIdentity>,
-    options: ModernMenuOptions<'static>,
+    kind: MenuKind,
 }
 
 // Signal even if initialization fails or the thread unwinds before publishing a view.
@@ -137,8 +143,26 @@ impl Drop for Request {
 
 impl Request {
     fn execute(&self, session: &mut ModernMenuSession) -> Result<Outcome, String> {
+        let options = match self.kind {
+            MenuKind::Compact(options) => options,
+            MenuKind::Classic(label) => {
+                use luciddesk_shell::ClassicMenuAction;
+                let owner = windows::Win32::Foundation::HWND(self.owner as _);
+                let point = windows::Win32::Foundation::POINT {
+                    x: self.point.x,
+                    y: self.point.y,
+                };
+                let action = luciddesk_shell::show_classic_on_sta(owner, &self.selected, point, label)
+                    .map_err(|e| e.to_string())?;
+                return Ok(match action {
+                    ClassicMenuAction::Clipboard(command) => Outcome::Clipboard(command),
+                    ClassicMenuAction::Rename => Outcome::Done(ModernMenuAction::Rename),
+                    ClassicMenuAction::Done => Outcome::Done(ModernMenuAction::None),
+                });
+            }
+        };
         let mut menu = session
-            .build(&self.selected, self.options)
+            .build(&self.selected, options)
             .map_err(|e| e.to_string())?;
         let view = MenuView {
             actions: build_action_bar(&menu),
@@ -256,6 +280,26 @@ pub(super) fn run(
     options: ModernMenuOptions<'static>,
     show: impl FnOnce(MenuView) -> i32,
 ) -> Result<ModernMenuAction, String> {
+    run_menu(owner, point, identities, MenuKind::Compact(options), show)
+}
+
+pub(super) fn run_classic(
+    owner: HWND,
+    point: POINT,
+    identities: &[ShellIdentity],
+    label: &'static str,
+) -> Result<bool, String> {
+    let action = run_menu(owner, point, identities, MenuKind::Classic(label), |_| 0)?;
+    Ok(matches!(action, ModernMenuAction::Rename))
+}
+
+fn run_menu(
+    owner: HWND,
+    point: POINT,
+    identities: &[ShellIdentity],
+    kind: MenuKind,
+    show: impl FnOnce(MenuView) -> i32,
+) -> Result<ModernMenuAction, String> {
     let exchange = Arc::new(Exchange {
         ready: event()?,
         reply: event()?,
@@ -270,7 +314,7 @@ pub(super) fn run(
         owner: owner as isize,
         point,
         selected: identities.to_vec(),
-        options,
+        kind,
     })?;
     let finished = exchange.finished.as_raw_handle();
     if wait(&[exchange.ready.as_raw_handle(), finished], false, None)? == 0 {
@@ -384,6 +428,55 @@ mod tests {
         );
     }
 
+    #[test]
+    #[ignore = "opens and cancels a local classic menu on the interactive desktop"]
+    fn classic_menu_uses_a_separate_input_thread_and_clears_busy_cursor() {
+        let _sta = crate::pane::test_support::apartment();
+        let owner = windows_window::Window::new("Classic menu test")
+            .style(WS_POPUP)
+            .size(120, 120)
+            .on_message(|_, msg, _, _| (msg == WM_DESTROY).then_some(0))
+            .create()
+            .unwrap();
+        let hwnd = owner.hwnd().cast();
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("sample.txt");
+        std::fs::write(&path, "sample").unwrap();
+        // A parsing name without a filesystem identity forces the local fallback.
+        let items = [ShellIdentity::Namespace {
+            parsing_name: path.to_str().unwrap().to_owned(),
+        }];
+        let observer = std::thread::spawn(|| unsafe {
+            let start = Instant::now();
+            while start.elapsed() < Duration::from_secs(10) {
+                std::thread::sleep(Duration::from_millis(10));
+                let popup = FindWindowW(windows_sys::w!("#32768"), null());
+                if popup.is_null() || IsWindowVisible(popup) == 0 {
+                    continue;
+                }
+                let mut pid = 0;
+                let thread = GetWindowThreadProcessId(popup, &raw mut pid);
+                if pid == std::process::id() {
+                    PostMessageW(popup, WM_CANCELMODE, 0, 0);
+                    PostMessageW(popup, WM_KEYDOWN, 0x1b, 1);
+                    return thread;
+                }
+            }
+            panic!("classic popup did not appear");
+        });
+        unsafe {
+            ShowWindow(hwnd, SW_SHOW);
+            SetForegroundWindow(hwnd);
+            let previous = SetCursor(LoadCursorW(null_mut(), IDC_APPSTARTING));
+            let anchor = super::super::Anchor::Point(POINT { x: 200, y: 200 });
+            let rename = super::super::show_classic_items_menu(hwnd, anchor, &items);
+            let cursor = SetCursor(previous);
+            assert!(!rename);
+            assert_eq!(cursor, LoadCursorW(null_mut(), IDC_ARROW));
+            assert_ne!(observer.join().unwrap(), GetWindowThreadProcessId(hwnd, null_mut()));
+        }
+    }
+
     fn submit_empty_selection() -> Weak<Worker> {
         let result = run(
             null_mut(),
@@ -399,10 +492,14 @@ mod tests {
     }
 
     #[test]
-    fn menu_worker_is_reused_then_retires_and_restarts() {
+    fn menu_worker_is_reused_by_both_menus_then_retires_and_restarts() {
         let _sta = crate::pane::test_support::apartment();
         let first = submit_empty_selection();
         assert!(first.upgrade().is_some());
+        assert!(!run_classic(null_mut(), POINT::default(), &[], "Open file location").unwrap());
+        let classic = CACHED.take();
+        assert!(first.ptr_eq(&classic));
+        CACHED.set(classic);
         assert!(first.ptr_eq(&submit_empty_selection()));
 
         let start = Instant::now();

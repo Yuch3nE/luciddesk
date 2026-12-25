@@ -302,7 +302,7 @@ pub fn show_file_items_menu(
     point: POINT,
     open_location_label: &str,
 ) -> Result<bool> {
-    show_classic(owner, selected, point, open_location_label, false)
+    show_classic(owner, selected, point, open_location_label, false)?.finish(owner, selected)
 }
 
 /// Shows the classic menu directly or after the compact menu closes.
@@ -317,7 +317,101 @@ pub fn show_more_options(
     point: POINT,
     open_location_label: &str,
 ) -> Result<bool> {
+    show_classic_on_sta(owner, selected, point, open_location_label)?.finish(owner, selected)
+}
+
+/// Work remaining on the pane's UI thread after a classic menu closes.
+#[derive(Debug, PartialEq, Eq)]
+#[must_use]
+pub enum ClassicMenuAction {
+    Done,
+    Rename,
+    Clipboard(FileCommand),
+}
+
+impl ClassicMenuAction {
+    fn finish(self, owner: HWND, selected: &[ShellIdentity]) -> Result<bool> {
+        if let Self::Clipboard(command) = self {
+            invoke_file_commands(owner, selected, command)?;
+        }
+        Ok(self == Self::Rename)
+    }
+}
+
+pub(super) fn clipboard_verb(verb: Option<&str>) -> Option<FileCommand> {
+    [FileCommand::Copy, FileCommand::Cut]
+        .into_iter()
+        .find(|command| verb.is_some_and(|v| v.eq_ignore_ascii_case(command.verb())))
+}
+
+/// Show the classic menu on a menu STA, leaving clipboard and rename work to the UI.
+/// # Errors
+/// Returns errors displaying the menu or invoking the selected command.
+pub fn show_classic_on_sta(
+    owner: HWND,
+    selected: &[ShellIdentity],
+    point: POINT,
+    open_location_label: &str,
+) -> Result<ClassicMenuAction> {
     show_classic(owner, selected, point, open_location_label, true)
+}
+
+/// A stationary pointer may never receive WM_SETCURSOR during menu handoff.
+/// Only reset temporary busy cursors on the calling input queue. Preserve
+/// hidden, text, resize and custom pointers for keyboard-initiated menus.
+pub fn clear_file_menu_busy_cursor() {
+    use std::ptr::null_mut;
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        GetCursor, IDC_APPSTARTING, IDC_ARROW, IDC_WAIT, LoadCursorW, SetCursor,
+    };
+    unsafe {
+        let cursor = GetCursor();
+        if !cursor.is_null()
+            && (cursor == LoadCursorW(null_mut(), IDC_WAIT)
+                || cursor == LoadCursorW(null_mut(), IDC_APPSTARTING))
+        {
+            let arrow = LoadCursorW(null_mut(), IDC_ARROW);
+            if !arrow.is_null() {
+                SetCursor(arrow);
+            }
+        }
+    }
+}
+
+// SetWindowSubclass and TrackPopupMenuEx need a same-thread owner. Only
+// attach to the pane's input queue after Shell has finished building the menu.
+struct PopupOwner(windows_sys::Win32::Foundation::HWND);
+
+impl PopupOwner {
+    fn for_thread(owner: HWND) -> Result<Option<Self>> {
+        use windows_sys::Win32::{
+            System::Threading::GetCurrentThreadId,
+            UI::WindowsAndMessaging::{CreateWindowExW, GetWindowThreadProcessId, WS_POPUP},
+        };
+        unsafe {
+            let thread = GetWindowThreadProcessId(owner.0, std::ptr::null_mut());
+            if thread == 0 {
+                return Err(windows::core::Error::from_thread());
+            }
+            if thread == GetCurrentThreadId() {
+                return Ok(None);
+            }
+            let hwnd = CreateWindowExW(
+                0, windows_sys::w!("STATIC"), std::ptr::null(), WS_POPUP, 0, 0, 0, 0,
+                owner.0, std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null(),
+            );
+            if hwnd.is_null() {
+                return Err(windows::core::Error::from_thread());
+            }
+            Ok(Some(Self(hwnd)))
+        }
+    }
+}
+
+impl Drop for PopupOwner {
+    fn drop(&mut self) {
+        unsafe { windows_sys::Win32::UI::WindowsAndMessaging::DestroyWindow(self.0); }
+    }
 }
 
 fn show_classic(
@@ -326,13 +420,13 @@ fn show_classic(
     point: POINT,
     open_location_label: &str,
     prefer_explorer: bool,
-) -> Result<bool> {
+) -> Result<ClassicMenuAction> {
     if selected.is_empty() {
-        return Ok(false);
+        return Ok(ClassicMenuAction::Done);
     }
     let _active = crate::native_menu::ActiveMenu::acquire()?;
     if prefer_explorer && crate::native_menu::expanded::try_show(owner, selected, point)? {
-        return Ok(false);
+        return Ok(ClassicMenuAction::Done);
     }
     let theme = luciddesk_menu::apply_scoped_theme(owner.0);
     unsafe {
@@ -348,14 +442,18 @@ fn show_classic(
             )
             .ok()?;
         add_location_command(menu.0, selected, open_location_label)?;
-        let messages = MenuMessages::install(owner, &context)?;
+        clear_file_menu_busy_cursor();
+        let proxy = PopupOwner::for_thread(owner)?;
+        let on_worker = proxy.is_some();
+        let popup = proxy.as_ref().map_or(owner, |window| HWND(window.0));
+        let messages = MenuMessages::install(popup, &context)?;
         let frame = luciddesk_menu::MenuFrame::install(owner.0, windows_sys::Win32::Foundation::POINT { x: point.x, y: point.y });
         let chosen = TrackPopupMenuEx(
             menu.0,
             (TPM_RETURNCMD | TPM_RIGHTBUTTON).0,
             point.x,
             point.y,
-            owner,
+            popup,
             None,
         )
         .0;
@@ -363,19 +461,25 @@ fn show_classic(
             .map(|offset| (offset, menu_invocation(owner, offset, Some(point))));
         drop(frame);
         drop(messages);
+        drop(proxy);
         drop(theme);
         if chosen as usize == OPEN_LOCATION {
             open_location(&selected[0])?;
-            return Ok(false);
+            return Ok(ClassicMenuAction::Done);
         }
         let Some((offset, command)) = command else {
-            return Ok(false);
+            return Ok(ClassicMenuAction::Done);
         };
         let verb = canonical_verb(&context, offset);
         if selected.len() == 1
             && verb.as_deref().is_some_and(|verb| verb.eq_ignore_ascii_case("rename"))
         {
-            return Ok(true);
+            return Ok(ClassicMenuAction::Rename);
+        }
+        // The cached menu STA can exit after five seconds. Keep clipboard
+        // ownership on the long-lived UI apartment as in the compact menu.
+        if on_worker && let Some(command) = clipboard_verb(verb.as_deref()) {
+            return Ok(ClassicMenuAction::Clipboard(command));
         }
         let result = context.InvokeCommand((&raw const command).cast());
         if verb.as_deref().is_some_and(|verb| verb.eq_ignore_ascii_case("delete")) {
@@ -383,7 +487,7 @@ fn show_classic(
         } else {
             command_completed(result)?;
         }
-        Ok(false)
+        Ok(ClassicMenuAction::Done)
     }
 }
 
@@ -775,6 +879,7 @@ mod tests {
             )
         });
         assert!(!owner.0.is_null());
+        assert!(PopupOwner::for_thread(owner).unwrap().is_none());
         let first = MenuMessages::install(owner, &context).unwrap();
         let second = MenuMessages::install(owner, &context).unwrap();
         let old = Rc::downgrade(&first.state);
@@ -786,6 +891,15 @@ mod tests {
         assert_eq!(live.strong_count(), 1);
         drop(second);
         assert_eq!(live.strong_count(), 0);
+    }
+
+    #[test]
+    fn classic_menu_defers_only_cut_and_copy_to_the_ui() {
+        assert_eq!(clipboard_verb(Some("CuT")), Some(FileCommand::Cut));
+        assert_eq!(clipboard_verb(Some("copy")), Some(FileCommand::Copy));
+        for verb in [None, Some("paste"), Some("copyaspath"), Some("rename"), Some("delete")] {
+            assert_eq!(clipboard_verb(verb), None);
+        }
     }
 
     #[test]

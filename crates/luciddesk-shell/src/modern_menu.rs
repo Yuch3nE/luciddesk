@@ -405,13 +405,7 @@ impl ModernContextMenu {
         let CommandBinding::ContextMenu { verb: Some(verb), .. } = self.bindings.get(&command_id)? else {
             return None;
         };
-        let command = if verb.eq_ignore_ascii_case("cut") {
-            FileCommand::Cut
-        } else if verb.eq_ignore_ascii_case("copy") {
-            FileCommand::Copy
-        } else {
-            return None;
-        };
+        let command = crate::file_command::clipboard_verb(Some(verb))?;
         self.selected.iter().all(|item| item.file_system_path().is_some()).then_some(command)
     }
 

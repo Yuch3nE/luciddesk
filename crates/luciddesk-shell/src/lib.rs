@@ -20,8 +20,9 @@ pub use drag_image::FileDragImage;
 pub use luciddesk_core::ShellIdentity;
 pub use error::ShellError;
 pub use file_command::{
-    FileCommand, FileDrag, copy_to_folder, drag_file_items, flush_file_clipboard,
-    invoke_file_commands, paste_into_folder, show_file_items_menu, show_more_options,
+    ClassicMenuAction, FileCommand, FileDrag, copy_to_folder, drag_file_items, flush_file_clipboard,
+    clear_file_menu_busy_cursor, invoke_file_commands, paste_into_folder, show_classic_on_sta,
+    show_file_items_menu, show_more_options,
 };
 pub use folder_menu::{FolderMenuResult, show_folder_menu};
 pub use modern_menu::{

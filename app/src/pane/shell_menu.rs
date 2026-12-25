@@ -357,18 +357,19 @@ pub(super) fn show_classic_items_menu(
     with_settled_item_highlights(|| unsafe {
         windows_sys::Win32::Graphics::Gdi::UpdateWindow(owner);
     });
-    match luciddesk_shell::show_more_options(
-        windows::Win32::Foundation::HWND(owner),
+    super::menu::clear_file_menu_busy_cursor();
+    let result = session::run_classic(
+        owner,
+        point,
         items,
-        windows::Win32::Foundation::POINT { x: point.x, y: point.y },
         crate::i18n::text("ui-open-file-location"),
-    ) {
+    );
+    // Detaching the temporary owner can restore the worker's old wait cursor.
+    super::menu::clear_file_menu_busy_cursor();
+    match result {
         Ok(rename) => rename,
         Err(error) => {
-            crate::error_report::with_cause(
-                0, "shell.menu.classic", crate::i18n::text("error-operation-title"),
-                &error.to_string(), &error,
-            );
+            crate::error_report::error_in(0, "shell.menu.classic", &error);
             false
         }
     }

@@ -1170,19 +1170,7 @@ fn set_file_menu_arrow() -> bool {
     }
 }
 
-// A stationary pointer may never receive WM_SETCURSOR when a popup opens.
-// Only clear temporary busy cursors on the menu thread, never a hidden cursor
-// or the owner's text/resize cursor when opening from the keyboard.
-pub(super) fn clear_file_menu_busy_cursor() {
-    unsafe {
-        let cursor = GetCursor();
-        if !cursor.is_null() && (cursor == LoadCursorW(std::ptr::null_mut(), IDC_WAIT)
-            || cursor == LoadCursorW(std::ptr::null_mut(), IDC_APPSTARTING))
-        {
-            set_file_menu_arrow();
-        }
-    }
-}
+pub(super) use luciddesk_shell::clear_file_menu_busy_cursor;
 
 pub(super) fn show_win11_menu(
     owner: HWND,

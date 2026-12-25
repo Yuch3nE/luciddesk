@@ -13,7 +13,7 @@
 ## 命令与经典菜单
 
 - 重命名由面板编辑器接管，目标使用打开菜单时的选择。桌面改名成功后的身份同步见[图标菜单与重命名](development/pane-item-rename.md)。
-- 直接右键和“显示更多选项”都调用 `show_classic_items_menu`。后者会先关闭自绘窗口。[expanded.rs](../crates/luciddesk-shell/src/native_menu/expanded.rs) 对同目录的文件系统选择尝试使用 Explorer 提供的经典菜单服务。跨目录选择或服务不可用时走本地经典菜单。用户取消后不重复弹出。
+- 直接右键和“显示更多选项”都调用 `show_classic_items_menu`。后者会先关闭自绘窗口。两个入口先清除面板线程遗留的等待光标，再复用精简菜单的 STA，避免 Shell 构建命令时改变面板光标。本地回退菜单在命令构建完成后才创建同线程的临时宿主窗口，菜单关闭时释放。剪切、复制和面板内重命名交回 UI 线程处理。[expanded.rs](../crates/luciddesk-shell/src/native_menu/expanded.rs) 对同目录的文件系统选择尝试使用 Explorer 提供的经典菜单服务。跨目录选择或服务不可用时走本地经典菜单。用户取消后不重复弹出。
 - 精简菜单构建失败时报告本次错误，保留设置。过滤协议保留旧编号 `6/7/11`，拒绝这些请求。身份更新继续使用 `8/9/10`。
 
 ## 验证
