@@ -22,6 +22,7 @@ use std::{
     os::windows::ffi::OsStrExt,
     path::{Path, PathBuf},
     sync::{Arc, Mutex},
+    time::{Duration, Instant},
 };
 use windows::{
     Win32::{
@@ -73,13 +74,6 @@ const ECS_CHECKED: u32 = 0x8;
 // EXPCMDFLAGS flags from shobjidl_core.h
 const ECF_HASSUBCOMMANDS: u32 = 0x001;
 const ECF_ISSEPARATOR: u32 = 0x020;
-
-// Built-in Windows 11 CommandStore `IExplorerCommand` CLSIDs from
-// HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\CommandStore\shell\*
-const CLSID_MODERN_SHARE: GUID = GUID::from_u128(0xe2bf_9676_5f8f_435c_97eb_1160_7a5b_edf7);
-const CLSID_SEND_TO_MY_PHONE: GUID = GUID::from_u128(0x2f78_8d0f_1317_441b_86d2_4725_301b_d49d);
-const CLSID_PIN_TO_HOME_FILE: GUID = GUID::from_u128(0x63e8_3cf9_0acb_4ae6_a075_7a7f_4514_a1cb);
-const CLSID_COMPRESS_TO: GUID = GUID::from_u128(0x7ae6_900f_6eb0_44a2_9ca1_db2f_7ef3_52af);
 
 // SHSTOCKICONID / SHGSI flags from shellapi.h
 const SIID_SHIELD: SHSTOCKICONID = SHSTOCKICONID(77);
@@ -208,6 +202,7 @@ const CLSID_OFFICE_HUB_ASK: GUID = GUID::from_u128(0xdb6bacb1_fc31_4b28_9c53_724
 /// Apartment-local resources for consecutive flyouts. Drop before OLE shutdown.
 #[derive(Default)]
 pub struct ModernMenuSession {
+    store: CommandStore,
     office_command: Option<(String, IExplorerCommand)>,
 }
 
@@ -289,6 +284,7 @@ impl ModernContextMenu {
 
         // 1. Build curated Win11 top action bar (Cut, Copy, Rename, Share, Delete)
         let quick_actions = build_quick_actions(
+            &mut session.store,
             selected,
             &items,
             &raw_items,
@@ -303,6 +299,7 @@ impl ModernContextMenu {
         let mut used_offsets = HashSet::new();
 
         let section1 = build_primary_and_utility_section(
+            &mut session.store,
             selected,
             &items,
             &selection_menu.context,
@@ -719,7 +716,7 @@ fn document_commands(
     if image && find_raw_by_verb(&rows, &["print"]).is_none() {
         let mut print = take_file_operation(&rows, &mut file_rows, "print")?;
         if print.label.eq_ignore_ascii_case("print") || print.label.is_empty() {
-            let mui = read_command_store_entry("Windows.print")?.mui_verb?;
+            let mui = reg_read_string(&command_store_key("Windows.print")?, "MUIVerb")?;
             let label = resolve_indirect_string(&mui)?;
             print.label = split_and_clean_label(label.trim_matches('\u{200b}')).0;
             if print.label.is_empty() {
@@ -909,15 +906,16 @@ pub(crate) fn split_and_clean_label(raw: &str) -> (String, String) {
 // Top Action Bar & Curated Primary / Utility Groups
 // ============================================================================
 
+fn matches_verb(item: &RawMenuItem, verbs: &[&str]) -> bool {
+    item.verb.as_deref().is_some_and(|v| verbs.iter().any(|name| v.eq_ignore_ascii_case(name)))
+}
+
 fn find_raw_by_verb<'a>(raw_items: &'a [RawMenuItem], verbs: &[&str]) -> Option<&'a RawMenuItem> {
-    raw_items.iter().find(|item| {
-        item.verb
-            .as_deref()
-            .is_some_and(|v| verbs.iter().any(|cand| v.eq_ignore_ascii_case(cand)))
-    })
+    raw_items.iter().find(|item| matches_verb(item, verbs))
 }
 
 fn build_quick_actions(
+    store: &mut CommandStore,
     selected: &[ShellIdentity],
     items: &IShellItemArray,
     raw_items: &[RawMenuItem],
@@ -1014,7 +1012,7 @@ fn build_quick_actions(
                 raw.label.clone()
             },
         )
-    } else if let Some((cmd, title, enabled)) = try_bind_modern_share(items) {
+    } else if let Some((cmd, title, enabled)) = try_bind_modern_share(store, items) {
         if enabled {
             bindings.insert(share_id, CommandBinding::ExplorerCommand(cmd));
         }
@@ -1086,7 +1084,8 @@ impl IPropertyBag_Impl for ShareProperties_Impl {
     }
 }
 
-fn initialized_share_command(name: &str, clsid: GUID) -> Option<IExplorerCommand> {
+fn initialized_share_command(store: &mut CommandStore, name: &'static str) -> Option<IExplorerCommand> {
+    let clsid = store.handler(name)?.clsid;
     let command: IExplorerCommand = unsafe {
         CoCreateInstance(&clsid, None, CLSCTX_INPROC_SERVER | CLSCTX_LOCAL_SERVER).ok()?
     };
@@ -1097,9 +1096,11 @@ fn initialized_share_command(name: &str, clsid: GUID) -> Option<IExplorerCommand
     Some(command)
 }
 
-fn try_bind_modern_share(items: &IShellItemArray) -> Option<(IExplorerCommand, Option<String>, bool)> {
-    let clsid = read_command_store_clsid("Windows.ModernShare").unwrap_or(CLSID_MODERN_SHARE);
-    let command = initialized_share_command("Windows.ModernShare", clsid)?;
+fn try_bind_modern_share(
+    store: &mut CommandStore,
+    items: &IShellItemArray,
+) -> Option<(IExplorerCommand, Option<String>, bool)> {
+    let command = initialized_share_command(store, "Windows.ModernShare")?;
     if let Ok(with_sel) = command.cast::<IObjectWithSelection>() {
         let _ = unsafe { with_sel.SetSelection(items) };
     }
@@ -1206,6 +1207,7 @@ fn push_raw_item(
 
 #[allow(clippy::too_many_arguments)]
 fn build_primary_and_utility_section(
+    store: &mut CommandStore,
     selected: &[ShellIdentity],
     items: &IShellItemArray,
     context: &IContextMenu,
@@ -1245,10 +1247,8 @@ fn build_primary_and_utility_section(
 
     // 2. Native Win11 CommandStore: "Send to my phone" (if visible for this selection)
     if let Some(item) = query_command_store_command(
+        store,
         "Windows.SendToMyPhone",
-        CLSID_SEND_TO_MY_PHONE,
-        "Windows.SendToMyPhone",
-        true,
         items,
         next_id,
         bindings,
@@ -1258,8 +1258,7 @@ fn build_primary_and_utility_section(
     }
 
     // Sharing to apps is distinct from the legacy permissions submenu.
-    let flyout = read_command_store_clsid("Windows.ModernShareFlyout")
-        .and_then(|clsid| initialized_share_command("Windows.ModernShareFlyout", clsid))
+    let flyout = initialized_share_command(store, "Windows.ModernShareFlyout")
         .and_then(|command| query_live_explorer_command(
             command, None, None, Some("Windows.Share"), true, items,
             next_id, bindings, seen_labels, 0,
@@ -1369,32 +1368,15 @@ fn build_primary_and_utility_section(
         );
     }
 
-    // 9. Pin / Unpin from Quick access (`pintohome` / `unpinfromhome`) or Add to Favorites (`Windows.PinToHomeFile`)
-    let added_pin_home = if let Some(idx) = raw_items.iter().position(|r| {
-        r.verb.as_deref().is_some_and(|v| {
-            v.eq_ignore_ascii_case("pintohome") || v.eq_ignore_ascii_case("unpinfromhome")
-        })
-    }) {
-        push_raw_item(
-            &mut group, context, &mut raw_items[idx], false, false, None, None,
-            next_id, bindings, seen_labels, used_offsets,
-        )
-    } else {
-        false
-    };
-    if !added_pin_home {
-        if let Some(item) = query_command_store_command(
-            "Windows.PinToHomeFile",
-            CLSID_PIN_TO_HOME_FILE,
-            "Windows.PinToHomeFile",
-            true,
-            items,
-            next_id,
-            bindings,
-            seen_labels,
-        ) {
-            group.push(item);
-        }
+    // Quick access and file favorites are distinct verbs. Keep the Shell's
+    // offset, localized label and state when the optimized query supplied them.
+    if !push_verb_item(
+        &mut group, raw_items, HOME_VERBS, None,
+        next_id, bindings, seen_labels, used_offsets,
+    ) && let Some(item) = query_command_store_command(
+        store, "Windows.PinToHomeFile", items, next_id, bindings, seen_labels,
+    ) {
+        group.push(item);
     }
 
     // 10. Contextual Shell verbs (Edit, Print, Empty Recycle Bin, Manage, Mount, Eject, Play)
@@ -1418,19 +1400,17 @@ fn build_primary_and_utility_section(
 
     // 12. Native Win11 "Compress to... >" (ZIP / 7z / TAR / Wizard submenu)
     if let Some(item) = query_command_store_command(
+        store,
         "Windows.CompressTo",
-        CLSID_COMPRESS_TO,
-        "Windows.CompressTo",
-        true,
         items,
         next_id,
         bindings,
         seen_labels,
     ) {
         group.push(item);
-    } else {
-        push_verb_item(
-            &mut group, raw_items, &["compress", "Windows.CompressedFolder.CompressTo"], None,
+    } else if let Some(raw) = raw_items.iter_mut().find(|row| matches_verb(row, COMPRESSION_VERBS)) {
+        push_raw_item(
+            &mut group, context, raw, false, true, None, None,
             next_id, bindings, seen_labels, used_offsets,
         );
     }
@@ -1554,33 +1534,31 @@ fn push_verb_item(
     }
 }
 
-#[allow(clippy::too_many_arguments)]
+const HOME_VERBS: &[&str] = &[
+    "pintohome", "unpinfromhome", "pintohomefile", "unpinfromhomefile", "Windows.PinToHomeFile",
+];
+const COMPRESSION_VERBS: &[&str] = &[
+    "Windows.CompressTo", "Windows.CompressedFolder.CompressTo", "compress",
+];
+
 fn query_command_store_command(
-    store_name: &str,
-    fallback_clsid: GUID,
-    canonical_verb: &str,
-    prefer_fluent_glyph: bool,
+    store: &mut CommandStore,
+    store_name: &'static str,
     items: &IShellItemArray,
     next_id: &mut u32,
     bindings: &mut HashMap<u32, CommandBinding>,
     seen_labels: &mut HashSet<String>,
 ) -> Option<ModernMenuItem> {
-    let reg_entry = read_command_store_entry(store_name);
-    let clsid = reg_entry
-        .as_ref()
-        .and_then(|e| e.clsid)
-        .unwrap_or(fallback_clsid);
-    let mui_verb = reg_entry.as_ref().and_then(|e| e.mui_verb.as_deref());
-
+    let entry = store.handler(store_name)?;
     let command: IExplorerCommand = unsafe {
-        CoCreateInstance(&clsid, None, CLSCTX_INPROC_SERVER | CLSCTX_LOCAL_SERVER).ok()?
+        CoCreateInstance(&entry.clsid, None, CLSCTX_INPROC_SERVER | CLSCTX_LOCAL_SERVER).ok()?
     };
     query_live_explorer_command(
         command,
         None,
-        mui_verb,
-        Some(canonical_verb),
-        prefer_fluent_glyph,
+        entry.mui_verb.as_deref(),
+        Some(store_name),
+        true,
         items,
         next_id,
         bindings,
@@ -2810,23 +2788,42 @@ fn is_clsid_registered(package_full_name: &str, clsid: &GUID) -> bool {
     reg_open(HKEY_CLASSES_ROOT, &classic).is_some()
 }
 
+fn command_store_key(name: &str) -> Option<RegKey> {
+    let path = format!(
+        r"SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\CommandStore\shell\{name}"
+    );
+    reg_open(HKEY_LOCAL_MACHINE, &path)
+}
+
 struct CommandStoreEntry {
-    clsid: Option<GUID>,
+    clsid: GUID,
     mui_verb: Option<String>,
 }
 
-fn read_command_store_entry(command_name: &str) -> Option<CommandStoreEntry> {
-    let path = format!(
-        r"SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\CommandStore\shell\{command_name}"
-    );
-    let key = reg_open(HKEY_LOCAL_MACHINE, &path)?;
-    let clsid = reg_read_string(&key, "ExplorerCommandHandler").and_then(|s| parse_guid(&s));
-    let mui_verb = reg_read_string(&key, "MUIVerb");
-    Some(CommandStoreEntry { clsid, mui_verb })
+// Only static command names enter the session cache. Rebuild COM objects,
+// selection state and submenus on every open. Never cache failed lookups.
+#[derive(Default)]
+struct CommandStore {
+    handlers: HashMap<&'static str, (Instant, CommandStoreEntry)>,
 }
 
-fn read_command_store_clsid(command_name: &str) -> Option<GUID> {
-    read_command_store_entry(command_name)?.clsid
+impl CommandStore {
+    fn handler(&mut self, name: &'static str) -> Option<&CommandStoreEntry> {
+        use std::collections::hash_map::Entry;
+        let value = match self.handlers.entry(name) {
+            Entry::Occupied(slot) if slot.get().0.elapsed() < Duration::from_secs(5) => {
+                slot.into_mut()
+            }
+            slot => {
+                let key = command_store_key(name)?;
+                let clsid = parse_guid(&reg_read_string(&key, "ExplorerCommandHandler")?)?;
+                let mui_verb = reg_read_string(&key, "MUIVerb");
+                let entry = CommandStoreEntry { clsid, mui_verb };
+                slot.insert_entry((Instant::now(), entry)).into_mut()
+            }
+        };
+        Some(&value.1)
+    }
 }
 
 windows_core::link!("shlwapi.dll" "system" fn SHLoadIndirectString(
@@ -3351,6 +3348,64 @@ mod tests {
     }
 
     #[test]
+    fn command_store_retries_missing_and_expired_registrations() {
+        const MISSING: &str = "LucidDesk.Test.MissingCommandStoreEntry";
+        let mut store = CommandStore::default();
+        assert!(store.handler(MISSING).is_none());
+        assert!(store.handlers.is_empty());
+
+        let entry = CommandStoreEntry {
+            clsid: GUID::from_u128(1),
+            mui_verb: Some("localized".into()),
+        };
+        store.handlers.insert(MISSING, (Instant::now(), entry));
+        assert_eq!(store.handler(MISSING).unwrap().mui_verb.as_deref(), Some("localized"));
+        store.handlers.get_mut(MISSING).unwrap().0 -= Duration::from_secs(6);
+        assert!(store.handler(MISSING).is_none());
+        assert!(initialized_share_command(&mut store, MISSING).is_none());
+    }
+
+    #[test]
+    fn file_favorite_verbs_keep_the_shell_label_state_and_command_owner() {
+        let mut rows = command_rows(&["open", "PinToHomeFile"]);
+        rows[1].label = "添加到收藏夹".into();
+        rows[1].enabled = false;
+        let mut group = Vec::new();
+        let mut bindings = HashMap::new();
+        let mut next_id = 1;
+        let mut seen = HashSet::new();
+        let mut offsets = HashSet::new();
+        assert!(push_verb_item(
+            &mut group, &rows, HOME_VERBS, None, &mut next_id, &mut bindings,
+            &mut seen, &mut offsets,
+        ));
+        let ModernMenuItem::Command { id, label, enabled, .. } = &group[0] else {
+            panic!("expected a file favorite command");
+        };
+        assert_eq!(label, "添加到收藏夹");
+        assert!(!*enabled);
+        assert!(matches!(
+            bindings.get(id),
+            Some(CommandBinding::ContextMenu {
+                offset: MenuOffset::Selection(1),
+                verb: Some(verb),
+            }) if verb == "PinToHomeFile"
+        ));
+        assert!(offsets.contains(&MenuOffset::Selection(1)));
+        assert!(find_raw_by_verb(&command_rows(&["UnpinFromHomeFile"]), HOME_VERBS).is_some());
+    }
+
+    #[test]
+    fn compression_fallback_excludes_extract_commands() {
+        let rows = command_rows(&[
+            "Windows.CompressedFolder.ExtractAll", "Windows.CompressTo",
+            "windows.compressedfolder.compressto", "Compress",
+        ]);
+        assert!(!matches_verb(&rows[0], COMPRESSION_VERBS));
+        assert!(rows[1..].iter().all(|row| matches_verb(row, COMPRESSION_VERBS)));
+    }
+
+    #[test]
     fn default_handlers_are_limited_to_document_selections() {
         let file = |ext: &str| SelectionItemKind {
             is_filesystem: true, is_file: true, is_dir: false, is_drive: false,
@@ -3799,6 +3854,15 @@ mod tests {
                 }
             }
             assert_eq!(checked.len(), 3);
+            if let Some(favorite) = find_raw_by_verb(&menu.selection_menu.rows(), HOME_VERBS)
+                && let Some(offset) = favorite.offset
+                && !favorite.label.is_empty()
+            {
+                assert!(menu.bindings.values().any(|binding| matches!(
+                    binding, CommandBinding::ContextMenu { offset: bound, verb }
+                        if *bound == offset && *verb == favorite.verb
+                )));
+            }
             assert!(menu.items().iter().any(|item| matches!(
                 item, ModernMenuItem::Command { canonical_verb: Some(verb), .. }
                     if verb.eq_ignore_ascii_case("copyaspath")
@@ -3810,8 +3874,7 @@ mod tests {
         }
         // On supported systems the cascade must survive conversion and each
         // displayed target must still own a real command for this selection.
-        if let Some(cmd) = read_command_store_clsid("Windows.ModernShareFlyout")
-            .and_then(|clsid| initialized_share_command("Windows.ModernShareFlyout", clsid))
+        if let Some(cmd) = initialized_share_command(&mut CommandStore::default(), "Windows.ModernShareFlyout")
         {
             let mut state = 0;
             let mut flags = 0;

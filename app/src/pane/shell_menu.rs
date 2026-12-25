@@ -129,6 +129,8 @@ fn verb_svg_icon(verb: Option<&str>) -> Option<&'static str> {
     } else if verb.eq_ignore_ascii_case("unpinfromhome") {
         Some("windows.unpinfromhome.svg")
     } else if verb.eq_ignore_ascii_case("Windows.PinToHomeFile")
+        || verb.eq_ignore_ascii_case("pintohomefile")
+        || verb.eq_ignore_ascii_case("unpinfromhomefile")
         || verb.eq_ignore_ascii_case("Windows.AddToFavorites")
         || verb.eq_ignore_ascii_case("addtofavorites")
     {
@@ -196,6 +198,8 @@ fn verb_fallback_glyph(verb: Option<&str>) -> &'static str {
     {
         "\u{e718}"
     } else if verb.eq_ignore_ascii_case("Windows.PinToHomeFile")
+        || verb.eq_ignore_ascii_case("pintohomefile")
+        || verb.eq_ignore_ascii_case("unpinfromhomefile")
         || verb.eq_ignore_ascii_case("Windows.AddToFavorites")
         || verb.eq_ignore_ascii_case("addtofavorites")
     {
@@ -435,6 +439,16 @@ pub(super) fn show_modern_items_menu(
 mod tests {
     use super::*;
     use std::{cell::Cell, rc::Rc};
+
+    #[test]
+    fn file_favorite_shell_verbs_use_the_same_star_as_command_store() {
+        let reference = Some("Windows.PinToHomeFile");
+        for verb in ["PinToHomeFile", "UnpinFromHomeFile"] {
+            assert_eq!(verb_svg_icon(Some(verb)), verb_svg_icon(reference));
+            assert_eq!(verb_fallback_glyph(Some(verb)), verb_fallback_glyph(reference));
+        }
+        assert_ne!(verb_svg_icon(Some("pintohome")), verb_svg_icon(reference));
+    }
 
     #[test]
     fn menu_highlight_only_tracks_the_current_owner_and_releases_on_return() {
