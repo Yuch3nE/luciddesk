@@ -1,5 +1,6 @@
 //! Isolated exploration: pass a non-desktop selection to Explorer's menu site.
-//! Default is read-only. --show opens a menu; cancel without executing commands.
+//! --folder-view only inspects a matching Explorer window. Use --show alone
+//! to open the menu via the desktop site and cancel without choosing a command.
 use windows::{
     Win32::{
         Foundation::{HWND, POINT},
@@ -11,15 +12,16 @@ use windows::{
     },
     core::{HSTRING, Interface},
 };
-#[path = "support/legacy_input.rs"]
-mod input;
-#[path = "support/menu_observer.rs"]
-mod lifetime;
 use luciddesk_shell::desktop_menu_diagnostics as selection;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let _sta = luciddesk_shell::ShellApartment::initialize_sta()?;
     let path = std::env::args().nth(1).expect("absolute file path");
+    let folder_view = std::env::args().any(|arg| arg == "--folder-view");
+    let show = std::env::args().any(|arg| arg == "--show");
+    if folder_view && show {
+        return Err("--folder-view is read-only and cannot be combined with --show".into());
+    }
+    let _sta = luciddesk_shell::ShellApartment::initialize_sta()?;
     unsafe {
         let item: IShellItem = SHCreateItemFromParsingName(&HSTRING::from(path), None)?;
         let array = SHCreateShellItemArrayFromShellItem::<_, IShellItemArray>(&item)?;
@@ -31,7 +33,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         println!("external_context_commands={}", GetMenuItemCount(Some(menu)));
         DestroyMenu(menu)?;
         let shell: IShellWindows = CoCreateInstance(&ShellWindows, None, CLSCTX_ALL)?;
-        if std::env::args().any(|arg| arg == "--folder-view") {
+        if folder_view {
             let parent = item.GetParent()?.GetDisplayName(SIGDN_FILESYSPATH)?;
             let expected = parent.to_string()?;
             windows::Win32::System::Com::CoTaskMemFree(Some(parent.0.cast()));
@@ -72,26 +74,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 windows::Win32::System::Com::CoTaskMemFree(Some(raw_name.0.cast()));
                 let index = selection::resolve(&folder, &name)?;
                 println!("target_resolved={index}");
-                if std::env::args().any(|arg| arg == "--show") {
-                    let restore = selection::RestoreSelection::capture(&folder)?;
-                    folder.SelectItem(
-                        index,
-                        (SVSI_SELECT.0 | SVSI_FOCUSED.0 | SVSI_DESELECTOTHERS.0) as u32,
-                    )?;
-                    let hwnd = view.GetWindow()?;
-                    let mut process = 0;
-                    let thread = GetWindowThreadProcessId(hwnd, Some(&raw mut process));
-                    let observer = lifetime::Observer::new(process, thread)?;
-                    println!(
-                        "foreground={:?}",
-                        SetForegroundWindow(GetAncestor(hwnd, GA_ROOT))
-                    );
-                    view.UIActivate(SVUIA_ACTIVATE_FOCUS.0 as u32)?;
-                    let shown = input::open_mouse(hwnd, POINT { x: 650, y: 450 })
-                        .and_then(|()| observer.wait_for_close());
-                    println!("folder_popup={shown:?}");
-                    println!("selection_restored={:?}", restore.finish());
-                }
                 return Ok(());
             }
             println!("matching_folder_view=false");
@@ -110,7 +92,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let view = browser.QueryActiveShellView()?;
         let site: IContextMenuSite = view.cast()?;
         println!("desktop_site_available=true; desktop_selection_unchanged=true");
-        if std::env::args().any(|arg| arg == "--show") {
+        if show {
             let hwnd = view.GetWindow()?;
             let root = GetAncestor(hwnd, GA_ROOT);
             println!("foreground={:?}", SetForegroundWindow(root));

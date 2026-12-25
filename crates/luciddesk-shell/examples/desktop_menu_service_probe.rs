@@ -105,27 +105,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             "desktop_view_IServiceProvider={:?}",
             view.cast::<IServiceProvider>().map(|_| ())
         );
-        for (name, source) in [
-            ("browser", browser.cast::<IServiceProvider>()),
-            ("view", view.cast::<IServiceProvider>()),
-        ] {
-            if let Ok(source) = source {
-                let service =
-                    windows::core::GUID::from_u128(0xb306c5b1_b4f2_473c_b6ff_701b246ce2d2);
-                let iid = windows::core::GUID::from_u128(0x37a472f7_63cf_4ccf_a88b_5231a3c7d8b6);
-                let mut raw = std::ptr::null_mut();
-                let result = (source.vtable().QueryService)(
-                    source.as_raw(),
-                    &raw const service,
-                    &raw const iid,
-                    &raw mut raw,
-                );
-                println!("desktop_{name}_presenter_service={result:?}");
-                if result.is_ok() && !raw.is_null() {
-                    drop(windows::core::IUnknown::from_raw(raw));
-                }
-            }
-        }
     }
     Ok(())
 }
