@@ -447,7 +447,11 @@ fn show_classic(
         let on_worker = proxy.is_some();
         let popup = proxy.as_ref().map_or(owner, |window| HWND(window.0));
         let messages = MenuMessages::install(popup, &context)?;
-        let frame = luciddesk_menu::MenuFrame::install(owner.0, windows_sys::Win32::Foundation::POINT { x: point.x, y: point.y });
+        let frame = luciddesk_menu::MenuFrame::install_with_theme(
+            owner.0,
+            windows_sys::Win32::Foundation::POINT { x: point.x, y: point.y },
+            theme.as_ref(),
+        );
         let chosen = TrackPopupMenuEx(
             menu.0,
             (TPM_RETURNCMD | TPM_RIGHTBUTTON).0,

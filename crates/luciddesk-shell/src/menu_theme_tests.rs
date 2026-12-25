@@ -33,9 +33,14 @@ thread_local! { static FRAME_STAYED_DARK: Cell<Option<bool>> = const { Cell::new
 
 unsafe extern "system" fn repaint_dark_frame(hwnd: HWND, _: u32, timer: usize, _: u32) {
     unsafe extern "system" fn sample(popup: HWND, _: isize) -> i32 {
-        use windows_sys::Win32::Graphics::{Dwm::DwmFlush, Gdi::{GetDC, GetPixel, ReleaseDC}};
+        use windows_sys::Win32::Graphics::{Dwm::DwmFlush, Gdi::{GetDC, GetPixel, GetUpdateRect, ReleaseDC}};
         unsafe {
             if GetClassLongPtrW(popup, GCW_ATOM) != 32768 || IsWindowVisible(popup) == 0 {
+                return 1;
+            }
+            // A slow extension can consume the timer interval before the popup
+            // is created. Wait for its first client paint before forcing a repaint.
+            if GetUpdateRect(popup, std::ptr::null_mut(), 0) != 0 {
                 return 1;
             }
             let mut bounds = windows_sys::Win32::Foundation::RECT::default();
@@ -43,14 +48,14 @@ unsafe extern "system" fn repaint_dark_frame(hwnd: HWND, _: u32, timer: usize, _
             let module = GetModuleHandleW(windows_sys::w!("uxtheme.dll"));
             let preferred: unsafe extern "system" fn(i32) -> i32 =
                 std::mem::transmute(GetProcAddress(module, 135usize as *const u8).unwrap());
-            let allow: unsafe extern "system" fn(HWND, bool) -> bool =
-                std::mem::transmute(GetProcAddress(module, 133usize as *const u8).unwrap());
+            let allow: Option<unsafe extern "system" fn(HWND, bool) -> bool> =
+                std::mem::transmute(GetProcAddress(module, 133usize as *const u8));
             let flush: unsafe extern "system" fn() =
                 std::mem::transmute(GetProcAddress(module, 136usize as *const u8).unwrap());
             // Simulate a Shell extension changing the light/dark preference
             // after the dark classic menu has already appeared.
             let previous = preferred(3);
-            allow(popup, false);
+            if let Some(allow) = allow { allow(popup, false); }
             flush();
             SendMessageW(popup, WM_NCPAINT, 1, 0);
             DwmFlush();
@@ -69,7 +74,7 @@ unsafe extern "system" fn repaint_dark_frame(hwnd: HWND, _: u32, timer: usize, _
             let stays_dark = edge.into_iter().all(dark);
             if !dc.is_null() { ReleaseDC(std::ptr::null_mut(), dc); }
             let kept_process_mode = preferred(previous) == 3;
-            allow(popup, true);
+            if let Some(allow) = allow { allow(popup, true); }
             flush();
             if !stays_dark || !kept_process_mode {
                 eprintln!("classic edge={edge:06x?} process preference restored={kept_process_mode}");

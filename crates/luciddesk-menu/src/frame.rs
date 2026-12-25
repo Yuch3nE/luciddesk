@@ -1,4 +1,5 @@
 //! Native popup adjustments scoped to the thread and the menu's lifetime.
+use super::theme::{self, Mode, ScopedTheme};
 use std::{
     cell::{Cell, RefCell},
     ptr::null_mut,
@@ -32,11 +33,12 @@ struct FrameState {
     padding: i32,
     work: Option<RECT>,
     theme_owner: HWND,
+    mode: Option<Mode>,
     repair_edge: bool,
     saw_popup: Cell<bool>,
     // Explorer can replace a popup or show several during one invocation.
     popups: RefCell<Vec<Rc<Popup>>>,
-    theme: RefCell<Option<super::ScopedTheme>>,
+    theme: RefCell<Option<ScopedTheme>>,
 }
 
 impl FrameState {
@@ -44,7 +46,7 @@ impl FrameState {
         self.theme
             .borrow()
             .as_ref()
-            .map(super::ScopedTheme::is_dark)
+            .map(|scope| scope.mode == Mode::Dark)
     }
 
     fn release_theme_if_idle(&self) {
@@ -62,6 +64,20 @@ pub struct MenuFrame {
 
 impl MenuFrame {
     pub fn install(owner: HWND, point: POINT) -> Option<Self> {
+        Self::install_for_mode(owner, point, theme::system_mode())
+    }
+
+    /// Reuse the preference read before Shell enumerated commands. Reapply it
+    /// at popup creation without activating `WinRT` inside the CBT callback.
+    pub fn install_with_theme(
+        owner: HWND,
+        point: POINT,
+        theme: Option<&ScopedTheme>,
+    ) -> Option<Self> {
+        Self::install_for_mode(owner, point, theme.map(|scope| scope.mode))
+    }
+
+    fn install_for_mode(owner: HWND, point: POINT, mode: Option<Mode>) -> Option<Self> {
         let mut monitor = MONITORINFO {
             cbSize: size_of::<MONITORINFO>() as u32,
             ..Default::default()
@@ -79,6 +95,7 @@ impl MenuFrame {
             work: Some(monitor.rcWork),
             padding: unsafe { ((3 * GetDpiForWindow(owner).max(96) + 48) / 96) as i32 },
             theme_owner: owner,
+            mode,
             repair_edge: false,
             saw_popup: Cell::new(false),
             popups: RefCell::new(Vec::new()),
@@ -92,6 +109,7 @@ impl MenuFrame {
             work: None,
             padding: 0,
             theme_owner: owner,
+            mode: theme::system_mode(),
             repair_edge: true,
             saw_popup: Cell::new(false),
             popups: RefCell::new(Vec::new()),
@@ -142,18 +160,22 @@ unsafe extern "system" fn created(code: i32, wp: usize, lp: isize) -> isize {
                 // The registration owns a reference. Its address also identifies
                 // exactly this registration, even when a window handle is reused.
                 let registered = Rc::into_raw(Rc::clone(&popup));
-                if SetWindowSubclass(hwnd, Some(frame), registered as usize, registered as usize) == 0 {
+                if SetWindowSubclass(hwnd, Some(frame), registered as usize, registered as usize)
+                    == 0
+                {
                     drop(Rc::from_raw(registered));
                 } else {
                     state.popups.borrow_mut().push(popup);
                     if root && state.theme.borrow().is_none() {
-                        let theme = super::apply_scoped_theme(state.theme_owner);
+                        let theme = state
+                            .mode
+                            .and_then(|mode| mode.apply_scoped(state.theme_owner));
                         if !state.popups.borrow().is_empty() {
                             *state.theme.borrow_mut() = theme;
                         }
                     }
                     if let Some(dark) = state.dark() {
-                        super::theme::set_popup_theme(hwnd, dark);
+                        theme::set_popup_theme(hwnd, dark);
                     }
                 }
             }
@@ -223,16 +245,19 @@ unsafe extern "system" fn frame(
             .as_ref()
             .is_some_and(|state| state.dark() == Some(true));
         let repair_edge = dark && state.is_some_and(|state| state.repair_edge);
+        let showing = matches!(msg, WM_WINDOWPOSCHANGING | WM_WINDOWPOSCHANGED)
+            && lp != 0
+            && (*(lp as *const WINDOWPOS)).flags & SWP_SHOWWINDOW != 0;
+        let shown = showing && msg == WM_WINDOWPOSCHANGED;
+        if dark && shown {
+            theme::dark_frame_fallback(hwnd);
+        }
         if repair_edge {
             if msg == WM_TIMER && wp == super::edge::REVEAL_TIMER {
                 popup.first_paint.check(hwnd);
                 return 0;
             }
-            if (msg == WM_SHOWWINDOW && wp != 0)
-                || (msg == WM_WINDOWPOSCHANGING
-                    && lp != 0
-                    && (*(lp as *const WINDOWPOS)).flags & SWP_SHOWWINDOW != 0)
-            {
+            if (msg == WM_SHOWWINDOW && wp != 0) || (showing && msg == WM_WINDOWPOSCHANGING) {
                 popup.first_paint.begin(hwnd);
             }
         }
@@ -241,9 +266,7 @@ unsafe extern "system" fn frame(
                 msg,
                 WM_NCPAINT | WM_NCACTIVATE | WM_ERASEBKGND | WM_PAINT | WM_PRINT | WM_PRINTCLIENT
             );
-        let _paint_theme = dark_paint
-            .then(|| super::theme::dark_popup_paint(hwnd))
-            .flatten();
+        let _paint_theme = dark_paint.then(|| theme::dark_popup_paint(hwnd)).flatten();
         let result = DefSubclassProc(hwnd, msg, wp, lp);
         if msg == WM_NCCALCSIZE && lp != 0 {
             // RECT is also the first field of NCCALCSIZE_PARAMS (wParam != 0).
@@ -262,11 +285,7 @@ unsafe extern "system" fn frame(
                 if lp & PRF_CHECKVISIBLE as isize == 0 || IsWindowVisible(hwnd) != 0 {
                     super::edge::repaint_buffer(hwnd, wp as HDC);
                 }
-            } else if matches!(msg, WM_NCPAINT | WM_NCACTIVATE | WM_PAINT)
-                || (msg == WM_WINDOWPOSCHANGED
-                    && lp != 0
-                    && (*(lp as *const WINDOWPOS)).flags & SWP_SHOWWINDOW != 0)
-            {
+            } else if matches!(msg, WM_NCPAINT | WM_NCACTIVATE | WM_PAINT) || shown {
                 let ready = super::edge::repaint_window(hwnd);
                 if msg == WM_PAINT {
                     popup.first_paint.after_paint(hwnd, ready);

@@ -730,6 +730,7 @@ Windows.Win32.System.WinRT.Graphics.Direct2D.GRAPHICS_EFFECT_PROPERTY_MAPPING_DI
 Windows.Win32.System.WinRT.Graphics.Direct2D.IGraphicsEffectD2D1Interop
 Windows.Win32.System.WinRT.RO_INIT_MULTITHREADED
 Windows.Win32.System.WinRT.RO_INIT_SINGLETHREADED
+Windows.Win32.System.WinRT.RoActivateInstance
 Windows.Win32.System.WinRT.RoInitialize
 Windows.Win32.System.WinRT.RoUninitialize
 Windows.Win32.UI.Controls.CDDS_PREPAINT

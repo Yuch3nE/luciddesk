@@ -108,12 +108,13 @@ pub fn show_folder_menu(owner: HWND, path: &Path, point: POINT) -> Result<Folder
             )
             .ok()?;
         let messages = MenuMessages::install(owner, &context)?;
-        let frame = luciddesk_menu::MenuFrame::install(
+        let frame = luciddesk_menu::MenuFrame::install_with_theme(
             owner.0,
             windows_sys::Win32::Foundation::POINT {
                 x: point.x,
                 y: point.y,
             },
+            theme.as_ref(),
         );
         let chosen = TrackPopupMenuEx(
             menu.0,

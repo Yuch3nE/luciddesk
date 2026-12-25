@@ -56425,6 +56425,20 @@ pub mod Windows {
                     }
                 }
                 #[inline]
+                pub unsafe fn RoActivateInstance(
+                    activatableclassid: &windows_core::HSTRING,
+                ) -> windows_core::Result<windows_core::IInspectable> {
+                    windows_core::link!("api-ms-win-core-winrt-l1-1-0.dll" "system" fn RoActivateInstance(activatableclassid : *mut core::ffi::c_void, instance : *mut *mut core::ffi::c_void) -> windows_core::HRESULT);
+                    unsafe {
+                        let mut result__ = core::mem::zeroed();
+                        RoActivateInstance(
+                            core::mem::transmute_copy(activatableclassid),
+                            &mut result__,
+                        )
+                        .and_then(|| windows_core::imp::from_abi(result__))
+                    }
+                }
+                #[inline]
                 pub unsafe fn RoInitialize(inittype: RO_INIT_TYPE) -> windows_core::Result<()> {
                     windows_core::link!("api-ms-win-core-winrt-l1-1-0.dll" "system" fn RoInitialize(inittype : RO_INIT_TYPE) -> windows_core::HRESULT);
                     unsafe { RoInitialize(inittype).ok() }

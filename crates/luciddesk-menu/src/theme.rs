@@ -1,8 +1,16 @@
 //! Native HMENU theme opt-in. Unsupported builds keep Windows' default behavior.
 //! uxtheme ordinals are undocumented; 135 changed ABI before Windows 10 1903.
 use std::sync::OnceLock;
+use windows::{
+    UI::ViewManagement::{UIColorType, UISettings},
+    Win32::System::WinRT::{
+        RO_INIT_SINGLETHREADED, RoActivateInstance, RoInitialize, RoUninitialize,
+    },
+    core::{HSTRING, Interface, RuntimeName},
+};
 use windows_sys::Win32::{
-    Foundation::{FreeLibrary, HWND},
+    Foundation::{FARPROC, FreeLibrary, HWND},
+    Graphics::Dwm::{DWMWA_USE_IMMERSIVE_DARK_MODE, DwmSetWindowAttribute},
     System::{
         LibraryLoader::{
             GetModuleHandleW, GetProcAddress, LOAD_LIBRARY_SEARCH_SYSTEM32, LoadLibraryExW,
@@ -17,17 +25,39 @@ use windows_sys::Win32::{
 
 type PreferredMode = unsafe extern "system" fn(i32) -> i32;
 type AllowWindow = unsafe extern "system" fn(HWND, bool) -> bool;
-type ShouldUseDark = unsafe extern "system" fn() -> bool;
-type Refresh = unsafe extern "system" fn();
+type Flush = unsafe extern "system" fn();
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(i32)]
+pub(super) enum Mode {
+    Default = 0,
+    Dark = 2,
+    Light = 3,
+}
 
 struct ThemeApi {
-    // Keep the DLL loaded for the lifetime of the process and its function pointers.
-    _module: usize,
     preferred: PreferredMode,
-    allow_window: AllowWindow,
-    should_use_dark: ShouldUseDark,
-    refresh: Refresh,
-    flush: Refresh,
+    flush: Flush,
+    allow_window: Option<AllowWindow>,
+}
+
+impl ThemeApi {
+    // SAFETY: the caller resolves these ordinals from the system uxtheme on a
+    // compatible build and keeps it loaded as long as these pointers are used.
+    unsafe fn resolve(lookup: impl Fn(usize) -> FARPROC) -> Option<Self> {
+        type Proc = unsafe extern "system" fn() -> isize;
+        // Changing the process preference without flushing the menu cache can
+        // leave later popups in the wrong mode. Window opt-in is independent.
+        let preferred = lookup(135)?;
+        let flush = lookup(136)?;
+        unsafe {
+            Some(Self {
+                preferred: std::mem::transmute::<Proc, PreferredMode>(preferred),
+                flush: std::mem::transmute::<Proc, Flush>(flush),
+                allow_window: lookup(133).map(|f| std::mem::transmute::<Proc, AllowWindow>(f)),
+            })
+        }
+    }
 }
 
 const fn struct_size<T>() -> u32 {
@@ -63,19 +93,8 @@ fn api() -> Option<&'static ThemeApi> {
         if module.is_null() {
             return None;
         }
-        let functions = (|| {
-            Some(ThemeApi {
-                _module: module as usize,
-                preferred: std::mem::transmute::<unsafe extern "system" fn() -> isize, PreferredMode>(GetProcAddress(module, 135usize as *const u8)?),
-                allow_window: std::mem::transmute::<unsafe extern "system" fn() -> isize, AllowWindow>(GetProcAddress(module, 133usize as *const u8)?),
-                should_use_dark: std::mem::transmute::<unsafe extern "system" fn() -> isize, ShouldUseDark>(GetProcAddress(
-                    module,
-                    132usize as *const u8,
-                )?),
-                refresh: std::mem::transmute::<unsafe extern "system" fn() -> isize, Refresh>(GetProcAddress(module, 104usize as *const u8)?),
-                flush: std::mem::transmute::<unsafe extern "system" fn() -> isize, Refresh>(GetProcAddress(module, 136usize as *const u8)?),
-            })
-        })();
+        // Keep the loader reference for the lifetime of the cached functions.
+        let functions = ThemeApi::resolve(|id| GetProcAddress(module, id as *const u8));
         if functions.is_none() {
             FreeLibrary(module);
         }
@@ -84,48 +103,135 @@ fn api() -> Option<&'static ThemeApi> {
     .as_ref()
 }
 
-// Refresh on opening, so changing Windows' default app mode takes effect on the
-// next popup without restarting or polling. This changes only this process.
-pub fn apply(owner: HWND) -> Option<bool> {
-    configure(owner).map(|(dark, _)| dark)
+fn foreground_is_light(r: u8, g: u8, b: u8) -> bool {
+    2 * u32::from(r) + 5 * u32::from(g) + u32::from(b) > 8 * 128
 }
 
-// Explorer hosts the desktop fallback menu. Restore process-wide opt-in after
-// its popup loop rather than leaving our preference in the host process.
+fn app_uses_dark() -> Option<bool> {
+    // Menu STAs can shut down between calls. Avoid UISettings::new's static
+    // factory cache, which can outlive the last apartment and Windows.UI.dll.
+    struct Apartment;
+    impl Drop for Apartment {
+        fn drop(&mut self) {
+            unsafe { RoUninitialize() };
+        }
+    }
+
+    unsafe { RoInitialize(RO_INIT_SINGLETHREADED) }.ok()?;
+    let _apartment = Apartment;
+    let name = HSTRING::from(UISettings::NAME);
+    let settings: UISettings = unsafe { RoActivateInstance(&name) }.ok()?.cast().ok()?;
+    let color = settings.GetColorValue(UIColorType::Foreground).ok()?;
+    Some(foreground_is_light(color.R, color.G, color.B))
+}
+
+fn select_mode(high_contrast: bool, read_dark: impl FnOnce() -> Option<bool>) -> Option<Mode> {
+    if high_contrast {
+        // Preserve the accessibility theme even if WinRT isn't available.
+        Some(Mode::Default)
+    } else if read_dark()? {
+        Some(Mode::Dark)
+    } else {
+        Some(Mode::Light)
+    }
+}
+
+pub(super) fn system_mode() -> Option<Mode> {
+    api()?;
+    let mut contrast = HIGHCONTRASTW {
+        cbSize: struct_size::<HIGHCONTRASTW>(),
+        ..Default::default()
+    };
+    if unsafe {
+        SystemParametersInfoW(
+            SPI_GETHIGHCONTRAST,
+            contrast.cbSize,
+            (&raw mut contrast).cast(),
+            0,
+        )
+    } == 0
+    {
+        return None;
+    }
+    select_mode(contrast.dwFlags & HCF_HIGHCONTRASTON != 0, app_uses_dark)
+}
+
+fn configure(owner: HWND, mode: Mode) -> Option<i32> {
+    let api = api()?;
+    unsafe {
+        let preferred = (api.preferred)(mode as i32);
+        if let Some(allow) = api.allow_window {
+            allow(owner, mode == Mode::Dark);
+        }
+        (api.flush)();
+        Some(preferred)
+    }
+}
+
+pub fn apply(owner: HWND) -> Option<bool> {
+    let mode = system_mode()?;
+    configure(owner, mode)?;
+    Some(mode == Mode::Dark)
+}
+
 pub struct ScopedTheme {
     preferred: i32,
-    dark: bool,
+    pub(super) mode: Mode,
 }
 
 pub fn apply_scoped(owner: HWND) -> Option<ScopedTheme> {
-    let (dark, preferred) = configure(owner)?;
-    Some(ScopedTheme { preferred, dark })
+    system_mode()?.apply_scoped(owner)
+}
+
+impl Mode {
+    pub(super) fn apply_scoped(self, owner: HWND) -> Option<ScopedTheme> {
+        Some(ScopedTheme {
+            preferred: configure(owner, self)?,
+            mode: self,
+        })
+    }
 }
 
 pub(super) fn set_popup_theme(popup: HWND, dark: bool) {
-    if let Some(api) = api() {
-        unsafe { (api.allow_window)(popup, dark) };
+    if let Some(allow) = api().and_then(|api| api.allow_window) {
+        unsafe { allow(popup, dark) };
     }
 }
 
-impl ScopedTheme {
-    pub(super) fn is_dark(&self) -> bool {
-        self.dark
+// DWM requires a created HWND. Never change the owner's frame as a fallback.
+// On unsupported systems the popup keeps the native frame.
+pub(super) fn dark_frame_fallback(popup: HWND) {
+    if api().is_some_and(|api| api.allow_window.is_none()) {
+        let dark = 1i32;
+        unsafe {
+            DwmSetWindowAttribute(
+                popup,
+                DWMWA_USE_IMMERSIVE_DARK_MODE as u32,
+                (&raw const dark).cast(),
+                struct_size::<i32>(),
+            );
+        }
     }
 }
 
-// Shell extensions run in the same process and can change the preferred app
-// mode while the menu is open. Keep native frame and background paints dark.
+// Shell extensions can change the process mode during the popup loop.
 pub(super) fn dark_popup_paint(popup: HWND) -> Option<ScopedTheme> {
     let api = api()?;
     unsafe {
-        let preferred = (api.preferred)(2);
-        if preferred == 2 {
+        let preferred = (api.preferred)(Mode::Dark as i32);
+        if preferred == Mode::Dark as i32 {
             return None;
         }
-        (api.allow_window)(popup, true);
+        if let Some(allow) = api.allow_window {
+            allow(popup, true);
+        } else {
+            dark_frame_fallback(popup);
+        }
         (api.flush)();
-        Some(ScopedTheme { preferred, dark: true })
+        Some(ScopedTheme {
+            preferred,
+            mode: Mode::Dark,
+        })
     }
 }
 
@@ -140,68 +246,82 @@ impl Drop for ScopedTheme {
     }
 }
 
-fn configure(owner: HWND) -> Option<(bool, i32)> {
-    let api = api()?;
-    unsafe {
-        let mut contrast = HIGHCONTRASTW {
-            cbSize: struct_size::<HIGHCONTRASTW>(),
-            ..Default::default()
-        };
-        if SystemParametersInfoW(
-            SPI_GETHIGHCONTRAST,
-            contrast.cbSize,
-            (&raw mut contrast).cast(),
-            0,
-        ) == 0
-        {
-            return None;
-        }
-        let high_contrast = contrast.dwFlags & HCF_HIGHCONTRASTON != 0;
-        // ShouldAppsUseDarkMode also observes the process preference. Clear a
-        // previous ForceLight/ForceDark before querying the user's current mode,
-        // and retain the original preference for the Explorer-scoped caller.
-        let preferred = (api.preferred)(if high_contrast { 0 } else { 1 });
-        (api.refresh)();
-        let dark = !high_contrast && (api.should_use_dark)();
-        // Default in high contrast lets the accessibility theme draw the menu.
-        (api.preferred)(if high_contrast {
-            0
-        } else if dark {
-            2
-        } else {
-            3
-        });
-        (api.allow_window)(owner, dark);
-        (api.flush)();
-        Some((dark, preferred))
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn process_mode_requires_both_exports_but_window_opt_in_is_optional() {
+        let Some(_) = api() else { return };
+        unsafe {
+            let module = GetModuleHandleW(windows_sys::w!("uxtheme.dll"));
+            let without = |skip| {
+                ThemeApi::resolve(|id| {
+                    assert!(matches!(id, 133 | 135 | 136));
+                    if id == skip {
+                        None
+                    } else {
+                        GetProcAddress(module, id as *const u8)
+                    }
+                })
+            };
+            assert!(without(135).is_none());
+            assert!(without(136).is_none());
+            assert!(without(133).unwrap().allow_window.is_none());
+        }
+    }
+
+    #[test]
+    fn high_contrast_uses_default_without_a_color_query() {
+        assert_eq!(
+            select_mode(true, || panic!("unexpected query")),
+            Some(Mode::Default)
+        );
+        assert_eq!(select_mode(false, || None), None);
+        assert_eq!(select_mode(false, || Some(true)), Some(Mode::Dark));
+        assert_eq!(select_mode(false, || Some(false)), Some(Mode::Light));
+    }
+
+    #[test]
+    fn light_foreground_indicates_a_dark_app_theme() {
+        assert!(foreground_is_light(255, 255, 255));
+        assert!(foreground_is_light(129, 129, 129));
+        assert!(!foreground_is_light(128, 128, 128));
+        assert!(!foreground_is_light(0, 0, 0));
+    }
+
+    #[test]
+    #[ignore = "requires an interactive Windows desktop and independent STA lifetimes"]
+    fn theme_reads_survive_repeated_sta_shutdown() {
+        for _ in 0..8 {
+            assert!(std::thread::spawn(app_uses_dark).join().unwrap().is_some());
+        }
+    }
 
     #[test]
     #[ignore = "changes only the test process theme; run in a standalone native test process"]
     fn scoped_theme_reads_system_preference_and_restores_previous_process_mode() {
         let Some(api) = api() else { return };
         unsafe {
-            let _restore = ScopedTheme { preferred: (api.preferred)(1), dark: false };
-            let mut contrast = HIGHCONTRASTW {
-                cbSize: size_of::<HIGHCONTRASTW>() as u32,
-                ..Default::default()
+            let _restore = ScopedTheme {
+                preferred: (api.preferred)(1),
+                mode: Mode::Default,
             };
-            assert_ne!(SystemParametersInfoW(SPI_GETHIGHCONTRAST, contrast.cbSize,
-                (&raw mut contrast).cast(), 0), 0);
-            (api.refresh)();
-            let expected = contrast.dwFlags & HCF_HIGHCONTRASTON == 0 && (api.should_use_dark)();
+            let expected = system_mode().unwrap();
             for prior in [2, 3] {
                 (api.preferred)(prior);
-                let (dark, previous) = configure(std::ptr::null_mut()).unwrap();
-                assert_eq!(dark, expected, "process mode {prior} must not override Windows preference");
-                assert_eq!(previous, prior);
-                drop(ScopedTheme { preferred: previous, dark });
-                assert_eq!((api.preferred)(1), prior, "popup cleanup must restore the original process mode");
+                let scope = apply_scoped(std::ptr::null_mut()).unwrap();
+                assert_eq!(
+                    scope.mode, expected,
+                    "process preference must not change the user's mode"
+                );
+                assert_eq!(scope.preferred, prior);
+                drop(scope);
+                assert_eq!(
+                    (api.preferred)(1),
+                    prior,
+                    "popup cleanup must restore the original process mode"
+                );
             }
         }
     }
