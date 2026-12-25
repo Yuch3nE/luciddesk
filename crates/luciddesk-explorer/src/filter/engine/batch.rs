@@ -130,7 +130,7 @@ impl State {
                 unsafe {
                     SetPropW(self.hwnd, UPDATE_RELEASED, begin as usize as _);
                 }
-                (ack, MENU_ERROR)
+                (ack, UPDATE_ERROR)
             }
             Completion::Restore => unreachable!("restore is resumed by the recovery coordinator"),
         };

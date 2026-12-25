@@ -6,12 +6,10 @@ pub const CLEAR_SELECTION: u32 = 2;
 pub const PAUSE: u32 = 3;
 pub const RESUME: u32 = 4;
 pub const DETACH: u32 = 5;
-pub const MENU_PREPARE: u32 = 6;
-pub const MENU_FINISH: u32 = 7;
+// 6, 7 and 11 are retired Explorer menu operations. Never reuse their IDs.
 pub const UPDATE_BEGIN: u32 = 8;
 pub const UPDATE_END: u32 = 9;
 pub const REPLACE_IDENTITY: u32 = 10;
-pub const MENU_CANCEL: u32 = 11;
 pub const DESKTOP_GESTURE_ON: u32 = 12;
 pub const DESKTOP_GESTURE_OFF: u32 = 13;
 pub const DESKTOP_HIDE: u32 = 14;
@@ -22,22 +20,10 @@ pub fn is_desktop_visibility(op: u32) -> bool {
     (DESKTOP_GESTURE_ON..=DESKTOP_RESTORE).contains(&op)
 }
 
-/// Menu and rename-transaction failures use MENU_ERROR, without restoring
-/// desktop membership. These requests also allow the caller to pump UI messages.
-pub fn is_menu_transaction(op: u32) -> bool {
-    matches!(
-        op,
-        MENU_PREPARE | MENU_CANCEL | MENU_FINISH | UPDATE_BEGIN | UPDATE_END | REPLACE_IDENTITY
-    )
+/// An update failure must not trigger a desktop membership restore.
+pub fn is_update_transaction(op: u32) -> bool {
+    matches!(op, UPDATE_BEGIN | UPDATE_END | REPLACE_IDENTITY)
 }
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct MenuContext {
-    pub owner: u64,
-    pub x: i32,
-    pub y: i32,
-}
-
 /// A batch released at a single cursor position in screen pixels.
 #[derive(Clone, Debug, PartialEq)]
 pub struct DesktopDrop {
@@ -57,39 +43,31 @@ pub struct Request {
     pub op: u32,
     pub sequence: u32,
     pub names: Vec<String>,
-    pub menu: Option<MenuContext>,
     pub drops: Vec<DesktopDrop>,
 }
 fn valid_header(op: u32, sequence: u32, count: usize) -> bool {
-    (SET..=SET_WITH_DROPS).contains(&op)
+    matches!(op, SET..=DETACH | UPDATE_BEGIN..=REPLACE_IDENTITY | DESKTOP_GESTURE_ON..=SET_WITH_DROPS)
         && sequence != 0
         && count <= MAX_ITEMS
-        && (matches!(op, SET | SET_WITH_DROPS | MENU_PREPARE | REPLACE_IDENTITY) || count == 0)
-        && (op != MENU_PREPARE || count != 0)
+        && (matches!(op, SET | SET_WITH_DROPS | REPLACE_IDENTITY) || count == 0)
         && (op != REPLACE_IDENTITY || count == 2)
 }
 pub fn encode(op: u32, sequence: u32, names: &[String]) -> Result<Vec<u8>, String> {
-    encode_request(op, sequence, names, None, &[])
-}
-pub fn encode_menu(sequence: u32, names: &[String], menu: MenuContext) -> Result<Vec<u8>, String> {
-    encode_request(MENU_PREPARE, sequence, names, Some(menu), &[])
+    encode_request(op, sequence, names, &[])
 }
 pub fn encode_membership(sequence: u32, names: &[String], drops: &[DesktopDrop]) -> Result<Vec<u8>, String> {
     if drops.is_empty() {
         return encode(SET, sequence, names);
     }
-    encode_request(SET_WITH_DROPS, sequence, names, None, drops)
+    encode_request(SET_WITH_DROPS, sequence, names, drops)
 }
 fn encode_request(
     op: u32,
     sequence: u32,
     names: &[String],
-    menu: Option<MenuContext>,
     drops: &[DesktopDrop],
 ) -> Result<Vec<u8>, String> {
     if !valid_header(op, sequence, names.len())
-        || (op == MENU_PREPARE) != menu.is_some()
-        || menu.is_some_and(|context| context.owner == 0)
         || (op == SET_WITH_DROPS) != !drops.is_empty()
         || drops.len() > MAX_ITEMS
     {
@@ -98,11 +76,6 @@ fn encode_request(
     let mut bytes = Vec::new();
     for value in [op, sequence, names.len() as u32] {
         bytes.extend(value.to_le_bytes());
-    }
-    if let Some(menu) = menu {
-        bytes.extend(menu.owner.to_le_bytes());
-        bytes.extend(menu.x.to_le_bytes());
-        bytes.extend(menu.y.to_le_bytes());
     }
     if op == SET_WITH_DROPS {
         bytes.extend((drops.len() as u32).to_le_bytes());
@@ -181,17 +154,6 @@ pub fn decode(bytes: &[u8]) -> Option<Request> {
     if !valid_header(op, sequence, count) {
         return None;
     }
-    let menu = if op == MENU_PREPARE {
-        let owner = u64::from(word(bytes, &mut at)?) | (u64::from(word(bytes, &mut at)?) << 32);
-        let x = word(bytes, &mut at)? as i32;
-        let y = word(bytes, &mut at)? as i32;
-        if owner == 0 {
-            return None;
-        }
-        Some(MenuContext { owner, x, y })
-    } else {
-        None
-    };
     let drop_count = if op == SET_WITH_DROPS {
         let count = word(bytes, &mut at)? as usize;
         if !(1..=MAX_ITEMS).contains(&count) {
@@ -229,7 +191,6 @@ pub fn decode(bytes: &[u8]) -> Option<Request> {
         op,
         sequence,
         names,
-        menu,
         drops,
     })
 }
@@ -243,7 +204,7 @@ mod tests {
             let request = decode(&encode(op, 9, &[]).unwrap()).unwrap();
             assert_eq!(request.op, op);
             assert!(is_desktop_visibility(op));
-            assert!(!is_menu_transaction(op));
+            assert!(!is_update_transaction(op));
             assert!(encode(op, 9, &["not allowed".into()]).is_err());
         }
         assert!(decode(&[16u32.to_le_bytes(), 1u32.to_le_bytes(), 0u32.to_le_bytes()].concat()).is_none());
@@ -282,33 +243,17 @@ mod tests {
         assert_eq!(renamed.names, names);
     }
     #[test]
-    fn menu_frame_roundtrip_and_bounds() {
-        let context = MenuContext {
-            owner: 0x123456789,
-            x: -1920,
-            y: 240,
-        };
-        let names = vec!["C:\\Desktop\\项目.lnk".into()];
-        let bytes = encode_menu(9, &names, context).unwrap();
-        let decoded = decode(&bytes).unwrap();
-        assert_eq!(decoded.menu, Some(context));
-        assert_eq!(decoded.names, names);
-        for len in 0..bytes.len() {
-            assert!(decode(&bytes[..len]).is_none());
+    fn retired_menu_operations_are_rejected_in_both_directions() {
+        for op in [6_u32, 7, 11] {
+            assert!(encode(op, 9, &[]).is_err());
+            let bytes = [op.to_le_bytes(), 9_u32.to_le_bytes(), 0_u32.to_le_bytes()].concat();
+            assert!(decode(&bytes).is_none());
         }
-        assert!(encode_menu(9, &[], context).is_err());
-        assert!(
-            encode_menu(
-                9,
-                &names,
-                MenuContext {
-                    owner: 0,
-                    ..context
-                }
-            )
-            .is_err()
-        );
-        assert!(encode(MENU_PREPARE, 9, &names).is_err());
+        // Old prepare payload: one target preceded by owner and screen coordinates.
+        let mut prepare = encode(SET, 9, &["file.txt".into()]).unwrap();
+        prepare[..4].copy_from_slice(&6_u32.to_le_bytes());
+        prepare.splice(12..12, [1_u64.to_le_bytes(), 0_u64.to_le_bytes()].concat());
+        assert!(decode(&prepare).is_none());
     }
 
     #[test]

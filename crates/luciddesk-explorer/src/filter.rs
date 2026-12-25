@@ -6,13 +6,12 @@ mod desktop_visibility;
 mod explorer;
 mod items;
 mod library;
-mod menu;
 mod owner;
 mod retry;
 mod recovery;
 mod schedule;
 mod wire;
-pub use client::{AttachError, AttachTimings, FilterRequestError, FilterSession};
+pub use client::{AttachError, AttachTimings, FilterSession};
 pub use wire::{DesktopDrop, DesktopDropItem};
 
 /// Read the current or most recent native view failure, including pending recovery.
@@ -27,9 +26,8 @@ pub(crate) const OWNER: windows_sys::core::PCWSTR = windows_sys::w!("LucidDesk.F
 pub(crate) const ACK: windows_sys::core::PCWSTR = windows_sys::w!("LucidDesk.Filter.Ack.v1");
 pub(crate) const ERROR: windows_sys::core::PCWSTR = windows_sys::w!("LucidDesk.Filter.Error.v1");
 pub(crate) const RENAME: windows_sys::core::PCWSTR = windows_sys::w!("LucidDesk.Filter.Rename.v1");
-pub(crate) const MENU_HOST: windows_sys::core::PCWSTR =
-    windows_sys::w!("LucidDesk.Filter.MenuHost.v1");
-pub(crate) const MENU_ERROR: windows_sys::core::PCWSTR =
+// Preserve the update error property shared with already loaded desktop DLLs.
+pub(crate) const UPDATE_ERROR: windows_sys::core::PCWSTR =
     windows_sys::w!("LucidDesk.Filter.MenuError.v1");
 const UPDATE_RELEASE: windows_sys::core::PCWSTR =
     windows_sys::w!("LucidDesk.Filter.UpdateRelease.v1");

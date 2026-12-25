@@ -1,9 +1,7 @@
 //! Membership and all COM calls stay on Explorer's desktop STA.
 mod batch;
-mod menu_session;
 mod repaint;
 use batch::{Completion, Running};
-use menu_session::MenuSession;
 use super::*;
 use std::{
     cell::{Cell, RefCell},
@@ -30,7 +28,6 @@ use windows_sys::Win32::{
 
 const TIMER: usize = MAGIC;
 const RECOVERY_TIMER: usize = MAGIC + 1;
-const MENU_TIMER: usize = MAGIC + 3;
 thread_local! { static STATE: RefCell<Option<State>> = const { RefCell::new(None) }; }
 thread_local! { static GESTURE_INTERRUPTED: Cell<bool> = const { Cell::new(false) }; }
 // COM calls can synchronously re-enter the subclass while STATE is borrowed.
@@ -73,7 +70,6 @@ struct State {
     folder: IFolderView2,
     object_view: IShellFolderView,
     membership: items::Membership,
-    menu: MenuSession,
     pending: Option<wire::Request>,
     phase: Phase,
     redraw_paused: bool,
@@ -193,7 +189,6 @@ fn attach_inner(hwnd: HWND, owner: HWND) -> Result<()> {
             folder,
             object_view,
             membership: Default::default(),
-            menu: MenuSession::default(),
             pending: None,
             phase: Phase::Active,
             redraw_paused: false,
@@ -300,10 +295,10 @@ impl State {
         self.arm_recovery();
         report.complete
     }
-    fn ack_menu(&self, sequence: u32, error: Option<windows::core::HRESULT>) {
+    fn ack_update(&self, sequence: u32, error: Option<windows::core::HRESULT>) {
         unsafe {
             if let Some(error) = error {
-                SetPropW(self.hwnd, MENU_ERROR, error.0.cast_unsigned() as usize as _);
+                SetPropW(self.hwnd, UPDATE_ERROR, error.0.cast_unsigned() as usize as _);
             }
             if SetPropW(self.hwnd, ACK, sequence as usize as _) != 0 {
                 PostMessageW(self.owner, WM_NULL, 0, 0);
@@ -327,7 +322,7 @@ impl State {
                 return Ok(());
             }
             wire::UPDATE_BEGIN => {
-                if self.phase != Phase::Active || self.menu.busy() {
+                if self.phase != Phase::Active {
                     return Err(windows::Win32::Foundation::E_UNEXPECTED.into());
                 }
                 if unsafe { GetPropW(self.hwnd, UPDATE_RELEASE) as usize }
@@ -343,14 +338,6 @@ impl State {
                 return Ok(());
             }
             wire::UPDATE_END => return Ok(()), // A live update is completed by the batch driver.
-            wire::MENU_PREPARE => {
-                self.menu.prepare(self.hwnd, self.owner, request)?;
-                return Ok(());
-            }
-            wire::MENU_FINISH | wire::MENU_CANCEL => {
-                self.menu.finish(self.hwnd, request.op == wire::MENU_CANCEL)?;
-                return Ok(());
-            }
             wire::SET | wire::SET_WITH_DROPS => {
                 self.membership.set_desired(&request.names, request.drops.clone());
             }
@@ -414,7 +401,6 @@ impl State {
         self.phase = Phase::Closing;
         self.pending = None;
         self.queued = false;
-        self.menu.abort(self.hwnd);
         if !self.restore() { return false; }
         remove_registration(self.hwnd);
         true
@@ -434,7 +420,6 @@ fn remove_registration(hwnd: HWND) {
     unsafe {
         KillTimer(hwnd, TIMER);
         KillTimer(hwnd, RECOVERY_TIMER);
-        KillTimer(hwnd, MENU_TIMER);
         KillTimer(hwnd, repaint::RETRY);
         RemoveWindowSubclass(GetParent(hwnd), Some(subclass), MAGIC);
         RemoveWindowSubclass(hwnd, Some(subclass), MAGIC);
@@ -443,8 +428,7 @@ fn remove_registration(hwnd: HWND) {
             ACK,
             ERROR,
             RENAME,
-            MENU_HOST,
-            MENU_ERROR,
+            UPDATE_ERROR,
             UPDATE_RELEASE,
             UPDATE_RELEASED,
             REQUEST_ERROR,
@@ -542,9 +526,6 @@ unsafe extern "system" fn subclass(
     let handled = std::panic::catch_unwind(|| {
         STATE.with(|slot| {
             let Ok(mut slot) = slot.try_borrow_mut() else {
-                if wp == MENU_TIMER && (msg == work_message() || msg == WM_TIMER) {
-                    return Some(0); // The repeating menu timer will retry.
-                }
                 // A Shell/COM modal loop can consume our posted wake while an
                 // outer callback owns STATE. Do not lose that wake or repost it
                 // into the same nested loop: retry after a short timer instead.
@@ -598,12 +579,6 @@ unsafe extern "system" fn subclass(
                 slot.take();
                 return None;
             }
-            if wp == MENU_TIMER && (msg == work_message() || msg == WM_TIMER) {
-                if let Some((sequence, result)) = state.menu.poll(hwnd, state.owner, state.phase.recovering()) {
-                    state.ack_menu(sequence, result.err().map(|error| error.code()));
-                }
-                return Some(0);
-            }
             // Startup refreshes can bypass both LVM_* and LVN_* notifications.
             // A retained hide list therefore needs checking before every native
             // paint, even when no work was queued. No timer or repaint is added
@@ -649,14 +624,6 @@ unsafe extern "system" fn subclass(
                 };
                 if !state.phase.accepts(request.op) {
                     return Some(0);
-                }
-                // Only one request may publish to the shared ACK slot. A
-                // cancel/detach supersedes an unacknowledged preparation.
-                if state.menu.preparing() {
-                    if !matches!(request.op, wire::MENU_CANCEL | wire::DETACH) {
-                        return Some(0);
-                    }
-                    state.menu.abort(hwnd);
                 }
                 state.pending = Some(request);
                 state.queue();
@@ -716,7 +683,7 @@ unsafe extern "system" fn subclass(
                 // A previously accepted request may outlive the active session.
                 // Always complete its ACK using the error channel read by the client.
                 if let Some(request) = request.as_ref().filter(|r| !state.phase.accepts(r.op)) {
-                    let property = if wire::is_menu_transaction(request.op) { MENU_ERROR } else { REQUEST_ERROR };
+                    let property = if wire::is_update_transaction(request.op) { UPDATE_ERROR } else { REQUEST_ERROR };
                     unsafe {
                         SetPropW(hwnd, property, windows::Win32::Foundation::E_ABORT.0 as u32 as usize as _);
                         SetPropW(hwnd, ACK, request.sequence as usize as _);
@@ -743,9 +710,9 @@ unsafe extern "system" fn subclass(
                 }
                 if !state.phase.recovering() {
                     if let Some(request) = &request {
-                        if wire::is_menu_transaction(request.op) {
+                        if wire::is_update_transaction(request.op) {
                             unsafe {
-                                RemovePropW(hwnd, MENU_ERROR);
+                                RemovePropW(hwnd, UPDATE_ERROR);
                             }
                             if request.op == wire::UPDATE_END
                                 && let Phase::Updating(begin) = state.phase
@@ -755,10 +722,7 @@ unsafe extern "system" fn subclass(
                                 return Some(0);
                             }
                             let result = state.apply_request(request);
-                            if !state.menu.preparing() {
-                                state.ack_menu(request.sequence, result.err().map(|error| error.code()));
-                            }
-                            // A menu error must never restore desktop membership.
+                            state.ack_update(request.sequence, result.err().map(|error| error.code()));
                             return Some(0);
                         }
                     }
@@ -868,8 +832,7 @@ pub(super) fn desktop_gesture(message: &MSG) -> bool {
                     state.desktop_visibility.cancel_gesture();
                     return false;
                 }
-                let blocked = state.phase != Phase::Active || state.running.is_some()
-                    || state.menu.busy();
+                let blocked = state.phase != Phase::Active || state.running.is_some();
                 if unsafe { state.desktop_visibility.message(state.hwnd, message, blocked) } {
                     unsafe {
                         PostMessageW(state.owner, crate::notifications::DESKTOP_TOGGLE_MESSAGE,
@@ -904,7 +867,7 @@ mod tests {
     fn only_reveal_and_cleanup_are_allowed_once_recovery_starts() {
         use super::*;
         for phase in [Phase::Recovering, Phase::Closing] {
-            for op in [wire::DESKTOP_HIDE, wire::DESKTOP_GESTURE_ON, wire::SET, wire::RESUME, wire::MENU_PREPARE] {
+            for op in [wire::DESKTOP_HIDE, wire::DESKTOP_GESTURE_ON, wire::SET, wire::RESUME, wire::UPDATE_BEGIN] {
                 assert!(Phase::Active.accepts(op));
                 assert!(!phase.accepts(op));
             }
@@ -1024,7 +987,7 @@ mod tests {
     }
 
     #[test]
-    fn menu_redraw_gate_survives_reentrant_calls_and_releases() {
+    fn membership_redraw_gate_survives_reentrant_calls_and_releases() {
         unsafe {
             // DefWindowProc exposes accidental native redraw toggles through
             // SysSetRedraw. Our paint gate must never disable native redraw.
@@ -1114,7 +1077,7 @@ mod tests {
             assert!(!disabled());
             assert_eq!(FROZEN_VIEW.with(Cell::get), hwnd);
             // Match synchronous callbacks made while State::apply_request owns
-            // the mutable state borrow, then the later menu message loop.
+            // the mutable state borrow, then the normal message loop.
             STATE.with(|slot| {
                 let _borrow = slot.borrow_mut();
                 SendMessageW(hwnd, WM_SETREDRAW, 1, 0);

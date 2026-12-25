@@ -11,12 +11,11 @@ use windows::{
     },
     core::{HSTRING, Interface},
 };
-#[path = "../src/native_menu/legacy_input.rs"]
+#[path = "support/legacy_input.rs"]
 mod input;
-#[path = "../src/native_menu/lifetime.rs"]
+#[path = "support/menu_observer.rs"]
 mod lifetime;
-#[path = "../src/native_menu/selection.rs"]
-mod selection;
+use luciddesk_shell::desktop_menu_diagnostics as selection;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let _sta = luciddesk_shell::ShellApartment::initialize_sta()?;
@@ -30,7 +29,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             .QueryContextMenu(menu, 0, 1, 0x7fff, CMF_NORMAL | CMF_CANRENAME)
             .ok()?;
         println!("external_context_commands={}", GetMenuItemCount(Some(menu)));
-        DestroyMenu(menu).ok()?;
+        DestroyMenu(menu)?;
         let shell: IShellWindows = CoCreateInstance(&ShellWindows, None, CLSCTX_ALL)?;
         if std::env::args().any(|arg| arg == "--folder-view") {
             let parent = item.GetParent()?.GetDisplayName(SIGDN_FILESYSPATH)?;
@@ -77,8 +76,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     let restore = selection::RestoreSelection::capture(&folder)?;
                     folder.SelectItem(
                         index,
-                        (SVSI_SELECT | SVSI_FOCUSED | SVSI_DESELECTOTHERS) as u32,
-                    ).ok()?;
+                        (SVSI_SELECT.0 | SVSI_FOCUSED.0 | SVSI_DESELECTOTHERS.0) as u32,
+                    )?;
                     let hwnd = view.GetWindow()?;
                     let mut process = 0;
                     let thread = GetWindowThreadProcessId(hwnd, Some(&raw mut process));
@@ -87,9 +86,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                         "foreground={:?}",
                         SetForegroundWindow(GetAncestor(hwnd, GA_ROOT))
                     );
-                    view.UIActivate(SVUIA_ACTIVATE_FOCUS as u32).ok()?;
+                    view.UIActivate(SVUIA_ACTIVATE_FOCUS.0 as u32)?;
                     let shown = input::open_mouse(hwnd, POINT { x: 650, y: 450 })
-                        .and_then(|()| observer.wait_for_close(None));
+                        .and_then(|()| observer.wait_for_close());
                     println!("folder_popup={shown:?}");
                     println!("selection_restored={:?}", restore.finish());
                 }
@@ -115,7 +114,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             let hwnd = view.GetWindow()?;
             let root = GetAncestor(hwnd, GA_ROOT);
             println!("foreground={:?}", SetForegroundWindow(root));
-            view.UIActivate(SVUIA_ACTIVATE_FOCUS as u32).ok()?;
+            view.UIActivate(SVUIA_ACTIVATE_FOCUS.0 as u32)?;
             println!(
                 "external_popup={:?}",
                 site.DoContextMenuPopup(

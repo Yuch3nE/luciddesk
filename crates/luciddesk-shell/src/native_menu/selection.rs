@@ -22,7 +22,7 @@ use windows::core::{HSTRING, Result};
 static INDEX_HINTS: OnceLock<Mutex<HashMap<OsString, i32>>> = OnceLock::new();
 
 /// Refresh from an already captured desktop inventory, without extra Shell calls.
-pub(crate) fn update_hints(items: impl Iterator<Item = (OsString, i32)>) {
+pub fn update_hints(items: impl Iterator<Item = (OsString, i32)>) {
     let next = items.collect();
     if let Ok(mut cache) = INDEX_HINTS.get_or_init(Mutex::default).lock() {
         *cache = next;

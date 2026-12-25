@@ -9,14 +9,8 @@ license.workspace = true
 name = "luciddesk_explorer"
 crate-type = ["rlib", "cdylib"]
 
-[features]
-default = []
-menu-diagnostics = []
-
 [dependencies]
-luciddesk-menu.workspace = true
 windows.workspace = true
-windows-core = "=0.101.0"
 windows-sys.workspace = true
 
 [dev-dependencies]

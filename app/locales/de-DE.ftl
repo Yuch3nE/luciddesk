@@ -97,8 +97,8 @@ ui-desktop-filter-is-not-ready = { "Desktopfilter noch nicht bereit" }
 # 桌面面板正在同步，请稍后重试
 ui-desktop-groups-are-syncing-try-again-shortly = { "Desktoppanels werden synchronisiert. Bitte in Kürze erneut versuchen." }
 
-# 已有活动菜单或预览
-ui-a-menu-or-preview-is-already-active = { "Ein Menü oder eine Vorschau ist bereits geöffnet." }
+# 请先结束当前预览或重命名操作
+ui-finish-preview-or-rename = { "Beenden Sie zuerst die Vorschau oder das Umbenennen." }
 
 # 在资源管理器中打开
 ui-open-in-file-explorer = { "Im Explorer öffnen" }
@@ -455,9 +455,6 @@ ui-delete = { "Löschen…" }
 # 无法初始化设置窗口边框
 ui-could-not-initialize-settings-window-frame = { "Das Einstellungsfenster konnte nicht vollständig vorbereitet werden.\u000A\u000AFehlerdetails:\u000ADie Verarbeitung des Fensterrahmens konnte nicht eingerichtet werden." }
 
-# 无法打开 Explorer 图标菜单：{error}
-ui-could-not-open-explorer-icon-menu = { "Explorer-Symbolmenü konnte nicht geöffnet werden: " }{ $error }
-
 tab-group-unavailable = { "Die Tab-Gruppe wurde nicht gefunden." }
 
 # 目标标签不属于此面板
@@ -488,9 +485,6 @@ ui-tabs-a81a = { "+ " }{ $remaining }{ " Tabs" }
 ui-could-not-register-panel-notifications = { "Die Anwendung konnte nicht vollständig vorbereitet werden.\u000A\u000AFehlerdetails:\u000ABenachrichtigungen über abgeschlossene Hintergrundaufgaben können nicht empfangen werden." }
 
 # 面板渲染失败：{error}
-
-# 菜单准备未完成
-ui-menu-is-not-ready = { "Das Menü ist noch nicht bereit. Bitte kurz warten und erneut versuchen." }
 
 # 无法初始化无边框面板窗口
 ui-could-not-initialize-borderless-group-window = { "Das Panelfenster konnte nicht vollständig vorbereitet werden.\u000A\u000AFehlerdetails:\u000ADas rahmenlose Fenster konnte nicht eingerichtet werden." }
@@ -1175,7 +1169,7 @@ tray-update-available = Update verfügbar (v{ $version })
 ui-rename-panel = { "Umbenennen" }
 
 compact-menu-title = Windows-11-Kontextmenüs verwenden
-compact-menu-description = Kompakte Kontextmenüs für Desktoppanels verwenden. Ausschalten für klassische Menüs (gilt beim nächsten Öffnen).
+compact-menu-description = Kompakte Kontextmenüs für Elemente in Desktop- und Ordnerpanels sowie in Suchergebnissen verwenden. Nach dem Ausschalten erscheint beim nächsten Öffnen das klassische Menü.
 # Manuelle Updates
 update-title = Softwareupdates
 update-store-managed = Der Microsoft Store verwaltet Updates für diese Version.

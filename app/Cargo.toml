@@ -15,10 +15,6 @@ path = "src/main.rs"
 name = "updater"
 path = "updater/main.rs"
 
-[features]
-default = []
-menu-diagnostics = ["luciddesk-explorer/menu-diagnostics", "luciddesk-shell/menu-diagnostics"]
-
 [dependencies]
 luciddesk-skill.workspace = true
 luciddesk-plugin-api = { path = "../crates/luciddesk-plugin-api" }

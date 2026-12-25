@@ -36,9 +36,10 @@ pub use native_layout::{
     NativeDesktopError, NativeDesktopReader, NativeDesktopRevision, NativeDesktopSnapshot,
     native_desktop_snapshot,
 };
-pub use native_menu::{MenuInvocation, PeekError, peek_desktop_item_with_check, request_isolated_menu_dismiss, show_isolated_item_menu};
 #[cfg(feature = "desktop-menu-diagnostics")]
-pub use native_menu::{show_desktop_item_menu, show_desktop_items_menu};
+#[doc(hidden)]
+pub use native_menu::selection as desktop_menu_diagnostics;
+pub use native_menu::{PeekError, peek_desktop_item_with_check};
 pub use notification::DesktopChangeSubscription;
 pub use rename::{CommittedRename, RenameError, commit_shell_rename, rename_shell_identity};
 

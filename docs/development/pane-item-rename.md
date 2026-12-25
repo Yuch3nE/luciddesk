@@ -6,25 +6,19 @@
 
 | 入口 | 职责 |
 | --- | --- |
-| `app/src/pane/shell_menu.rs` | 菜单准备、打开和结束／取消 |
+| `app/src/pane/shell_menu.rs` | 自绘菜单、经典菜单与命令结果 |
 | `app/src/pane/rename.rs` | 原生 EDIT、输入法、文本选择、提交及销毁 |
 | `app/src/pane/hybrid/rename_transaction.rs` | 托管桌面成员的身份交接与失败补偿 |
 | `crates/luciddesk-shell/src/rename.rs` | `IFileOperation` 与 Shell 返回的新项目 |
-| `crates/luciddesk-explorer/src/filter/menu/` | Explorer 内的独立宿主与命令路由 |
+| `crates/luciddesk-shell/src/modern_menu.rs` | 精简菜单模型和 Shell 命令执行 |
 
 菜单返回的是操作意图，Shell 返回的是文件操作结果，两者不能混为一谈。打开编辑器时保留当初选中的身份，不根据菜单关闭后的选择状态重新猜测目标。
 
-## 独立菜单宿主
+## 文件菜单
 
-`app/src/pane/shell_menu.rs` 将选中项目的 Shell 解析名、owner 和菜单锚点交给 `FilterSession::prepare_menu`。Explorer 内的菜单 STA 创建或复用独立 Shell 视图，重新解析并校验目标身份。真实桌面持续过滤分组成员，菜单使用独立的选择状态。
+面板在打开时保存选中项目，释放应用和模型借用后再进入菜单循环。精简菜单的 Shell 命令在主程序内的独立 STA 上构建，UI 收到完整模型后一次显示。选择“显示更多选项”会先关闭自绘窗口，再按原选择打开经典菜单。
 
-控制端安装菜单观察器后，通过 `luciddesk_shell::show_isolated_item_menu` 打开菜单，保留鼠标与键盘来源。菜单宿主使用空窗口区域，不显示图标；其职责是提供 Shell 上下文、原生菜单和命令服务。准备和弹出可能泵送消息，调用期间必须释放应用及模型借用。
-
-宿主将原生注册消息转给本次 Presenter，普通命令继续交给 Shell。重命名按本次菜单编号范围查询标准 `rename` 动词，转换为 Pane 编辑请求，不写死命令编号，也不依赖隐藏视图一定产生 `LVN_BEGINLABELEDIT`。缺失精简菜单能力时使用经典菜单降级。平台验证状态见[验证与兼容边界](validation.md)。
-
-正常关闭调用 `finish_menu`，保留可复用宿主；失败调用 `cancel_menu`，即使准备超时也尝试取消。错误清理保留原始打开错误，不因菜单失败撤销桌面过滤。有属性等命令窗口仍打开的宿主继续保留，待窗口关闭后在所属 STA 清理。
-
-真实桌面菜单诊断入口由 `desktop-menu-diagnostics` 显式启用，不属于默认菜单路径。计时的构建开关见[构建指南](build.md#诊断构建)，选择互斥见[选择与刷新时序](selection-latency.md)。
+自绘菜单通过 `ModernMenuAction::Rename` 返回改名意图。只有提交桌面项目改名时才需要与过滤组件同步身份。菜单的打开和关闭都不占用桌面过滤请求。
 
 ## Pane 编辑器
 
@@ -63,8 +57,8 @@ Shell 已确认改名而新身份暂时读不到时，编辑器结束提交，�
 
 | 失败位置 | 当前处理 |
 | --- | --- |
-| 菜单准备或显示失败 | 尝试 `cancel_menu`，保留原始打开错误，不撤销桌面过滤 |
-| `begin_update` 失败或超时 | 仍尝试 `finish_update`，解除可能迟到的暂停，并结束控制端菜单状态 |
+| 菜单构建或显示失败 | 报告本次菜单错误，保留桌面过滤与用户的菜单偏好 |
+| `begin_update` 失败或超时 | 仍尝试 `finish_update`，解除可能迟到的暂停，并释放控制端的桌面操作占用 |
 | Shell 改名错误或取消 | 通过事务守卫尝试结束更新；取消不产生新身份 |
 | Shell 成功、工作区保存失败 | 保留真实新身份，标记待保存，后续同步重试 |
 | 身份交接失败 | 仍发布完整名单，尝试修复 Hook 状态 |

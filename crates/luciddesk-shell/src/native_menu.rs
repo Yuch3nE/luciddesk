@@ -1,18 +1,8 @@
-//! Explorer-hosted desktop item menus. Call on the UI STA in response to user input.
+//! Shared classic menu guard and desktop selection support for Peek.
 pub(crate) mod expanded;
-mod input;
 mod lifetime;
-pub use input::MenuInvocation;
-#[cfg(feature = "desktop-menu-diagnostics")]
-mod legacy;
-#[cfg(feature = "desktop-menu-diagnostics")]
-mod legacy_input;
 mod peek;
-#[cfg(feature = "desktop-menu-diagnostics")]
-mod performance;
-mod selection;
-#[cfg(feature = "desktop-menu-diagnostics")]
-pub use legacy::{show_desktop_item_menu, show_desktop_items_menu};
+pub mod selection;
 pub use peek::{PeekError, peek_desktop_item_with_check};
 pub(crate) use selection::update_hints;
 
@@ -20,8 +10,7 @@ use std::cell::Cell;
 use windows::Win32::Foundation::{ERROR_BUSY, HWND};
 use windows::core::Result;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    AllowSetForegroundWindow, GA_ROOT, GetAncestor, GetForegroundWindow, GetWindowThreadProcessId,
-    IsWindowVisible, SetForegroundWindow,
+    GetForegroundWindow, IsWindowVisible, SetForegroundWindow,
 };
 
 thread_local! { static ACTIVE: Cell<bool> = const { Cell::new(false) }; }
@@ -102,79 +91,5 @@ fn focus_trace(stage: &str, owner: HWND, desktop: HWND, accepted: Option<i32>) {
             info.hwndActive,
             info.hwndFocus
         );
-    }
-}
-
-/// Shows a menu in an independently prepared Explorer Shell view. The caller
-/// retains that view until this function returns, then finishes the menu session.
-/// The backend may keep the idle host for reuse or for outstanding command dialogs.
-/// The prepared host already owns the validated physical popup anchor.
-/// # Errors
-/// Fails if the host is invalid, focus cannot be handed off, or no popup appears.
-pub fn show_isolated_item_menu(owner: HWND, host: HWND, invocation: MenuInvocation) -> Result<()> {
-    let _active = ActiveMenu::acquire()?;
-    unsafe {
-        use luciddesk_menu::session;
-        use windows_sys::Win32::UI::WindowsAndMessaging::{GetPropW, PostMessageW, RegisterWindowMessageW};
-        let open_message = RegisterWindowMessageW(session::OPEN);
-        if open_message == 0 {
-            return Err(windows::core::Error::from_thread());
-        }
-        let mut pid = 0;
-        let thread = GetWindowThreadProcessId(host.0, &raw mut pid);
-        if pid == 0 || thread == 0 {
-            return Err(windows::core::Error::from_thread());
-        }
-        let id = GetPropW(host.0, session::INVOCATION) as usize;
-        if id == 0 {
-            return Err(windows::Win32::Foundation::E_ABORT.into());
-        }
-        let observer = lifetime::Observer::new(pid, thread)?;
-        let _focus = ReturnFocus {
-            owner,
-            desktop: HWND(GetAncestor(host.0, GA_ROOT)),
-        };
-        // Preparation may already have handed foreground permission to Explorer.
-        // A second grant can fail after that handoff; the host checks activation.
-        AllowSetForegroundWindow(pid);
-        if PostMessageW(
-            host.0,
-            open_message,
-            id,
-            isize::from(invocation == MenuInvocation::Keyboard),
-        ) == 0
-        {
-            return Err(windows::core::Error::from_thread());
-        }
-        let result = observer.wait_for_close(Some((host.0, id)));
-        {
-            luciddesk_diagnostics::emit!(
-                luciddesk_diagnostics::Level::Debug,
-                "shell.menu",
-                "menu_shell_get_item_us={} menu_shell_build_us={} busy_cursor_cleared={}",
-                (GetPropW(host.0, windows_sys::w!("LucidDesk.Menu.GetItemUs")) as usize)
-                    .saturating_sub(1),
-                (GetPropW(host.0, windows_sys::w!("LucidDesk.Menu.BuildUs")) as usize)
-                    .saturating_sub(1),
-                GetPropW(
-                    GetAncestor(host.0, GA_ROOT),
-                    windows_sys::w!("LucidDesk.Menu.BusyCursorCleared")
-                ) as usize
-            );
-        }
-        result
-    }
-}
-
-/// Requests dismissal and starts the observer's close deadline if the Shell STA stalls.
-pub fn request_isolated_menu_dismiss(host: HWND, invocation: usize) {
-    use luciddesk_menu::session;
-    use windows_sys::Win32::UI::WindowsAndMessaging::{GetPropW, PostMessageW, RegisterWindowMessageW, SetPropW};
-    unsafe {
-        let message = RegisterWindowMessageW(session::DISMISS);
-        if message != 0 && invocation != 0 && GetPropW(host.0, session::INVOCATION) as usize == invocation {
-            SetPropW(host.0, session::DISMISS_REQUESTED, invocation as _);
-            PostMessageW(host.0, message, invocation, 0);
-        }
     }
 }

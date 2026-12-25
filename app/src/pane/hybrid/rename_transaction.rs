@@ -12,7 +12,7 @@ impl Update {
         self.finished = result.is_ok();
         if let Some(state) = self.state.upgrade() {
             if let Some(h) = state.borrow().session.as_ref().filter(|h| Rc::ptr_eq(&h.hook, &self.hook)) {
-                h.menu_active.set(false);
+                h.desktop_operation_active.set(false);
                 h.dirty.set(true);
                 h.wake.notify();
             }
@@ -42,7 +42,7 @@ pub(in crate::pane) fn commit(
                     && matches!(item.placement(), DesktopPlacement::Pane { .. })
             })
         {
-            Some(begin_item_menu(&s)?)
+            Some(begin_desktop_operation(&s)?)
         } else {
             None
         }
@@ -58,7 +58,7 @@ pub(in crate::pane) fn commit(
     if let Err(error) = hook.begin_update() {
         // Also release a late acknowledged freeze after an IPC timeout.
         let _ = hook.finish_update();
-        end_item_menu(&state.borrow());
+        end_desktop_operation(&state.borrow());
         return Err(error);
     }
     let mut update = Update {
@@ -146,7 +146,7 @@ fn queue_recovery(s: &mut PaneApp, old: ShellIdentity, renamed: luciddesk_shell:
 }
 
 pub(in crate::pane) fn recovery_deadline(s: &PaneApp) -> Option<Instant> {
-    s.session.as_ref().filter(|h| is_alive(h) && !h.menu_active.get())?;
+    s.session.as_ref().filter(|h| is_alive(h) && !h.desktop_operation_active.get())?;
     s.pending_desktop_renames.iter().filter_map(|pending| pending.retry_at).min()
 }
 

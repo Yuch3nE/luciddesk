@@ -107,7 +107,7 @@ pub(in crate::pane) fn preview_organize(s: &PaneApp) -> Result<OrganizePreview, 
     let session = s
         .session
         .as_ref()
-        .filter(|session| is_alive(session) && !session.menu_active.get())
+        .filter(|session| is_alive(session) && !session.desktop_operation_active.get())
         .ok_or_else(|| crate::i18n::text("classification-desktop-unavailable"))?;
     let (raw, config) = s.store.classification().map_err(|error| error.to_string())?;
     let rules = config.compile().map_err(|error| error.to_string())?;
@@ -140,7 +140,7 @@ fn enqueue(
     let session = s
         .session
         .as_mut()
-        .filter(|session| is_alive(session) && !session.menu_active.get())
+        .filter(|session| is_alive(session) && !session.desktop_operation_active.get())
         .ok_or_else(|| crate::i18n::text("classification-desktop-unavailable"))?;
     if session.organize.is_some() {
         return Err(crate::i18n::text("ui-desktop-groups-are-syncing-try-again-shortly").into());

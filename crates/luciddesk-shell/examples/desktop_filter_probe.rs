@@ -23,7 +23,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let provider: IServiceProvider = dispatch.cast()?;
         let browser: IShellBrowser = provider.QueryService(&SID_STopLevelBrowser)?;
         let view = browser.QueryActiveShellView()?;
-        if std::env::args().any(|arg| arg == "--refresh") { view.Refresh().ok()?; }
+        if std::env::args().any(|arg| arg == "--refresh") { view.Refresh()?; }
         let folder: IFolderView2 = view.cast()?;
         let hwnd = view.GetWindow()?;
         let list = windows_sys::Win32::UI::WindowsAndMessaging::FindWindowExW(
@@ -110,9 +110,6 @@ fn run_in_process(
         >(proc);
         let mut pid = 0;
         let thread = GetWindowThreadProcessId(list, &raw mut pid);
-        if std::env::args().any(|arg| arg == "--isolated-menu" || arg == "--identity-menu") {
-            println!("allow_explorer_foreground={}", AllowSetForegroundWindow(pid));
-        }
         let hook = SetWindowsHookExW(WH_GETMESSAGE, Some(callback), module, thread);
         if hook.is_null() {
             windows_sys::Win32::Foundation::FreeLibrary(module);
@@ -130,23 +127,7 @@ fn run_in_process(
             windows_sys::Win32::Foundation::FreeLibrary(module);
             return Err(error.into());
         }
-        let command = if std::env::args().any(|arg| arg == "--visible-shell-original-loop") {
-            AllowSetForegroundWindow(pid);
-            8
-        } else if std::env::args().any(|arg| arg == "--visible-shell-desktop-sta") {
-            AllowSetForegroundWindow(pid);
-            7
-        } else if std::env::args().any(|arg| arg == "--visible-shell") {
-            AllowSetForegroundWindow(pid);
-            6
-        } else if std::env::args().any(|arg| arg == "--presenter-menu") {
-            AllowSetForegroundWindow(pid);
-            5
-        } else if std::env::args().any(|arg| arg == "--identity-menu") {
-            4
-        } else if std::env::args().any(|arg| arg == "--isolated-menu") {
-            3
-        } else if std::env::args().any(|arg| arg == "--remove-refresh") {
+        let command = if std::env::args().any(|arg| arg == "--remove-refresh") {
             2
         } else if std::env::args().any(|arg| arg == "--remove-restore") {
             1

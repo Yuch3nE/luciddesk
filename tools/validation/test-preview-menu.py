@@ -1,10 +1,9 @@
 """Live regression against two owned, populated desktop panes (Windows only).
 
-Uses the real pane keyboard/posted-action routes and Explorer menu, not a mock
-FilterSession. Configure Peek with the Space shortcut and one text fixture per
-pane in an isolated app instance before running. Does not create/delete files
-or start/stop the app. Native messages make the modal ordering deterministic;
-this is not a measurement of physical keyboard timing.
+Checks that the Fluent menu leaves desktop synchronization available and that
+Peek works after the menu closes. Enable compact menus and configure Peek with
+the Space shortcut and one text fixture per pane in an isolated app instance.
+Does not create/delete files or start/stop the app.
 """
 import argparse
 import ctypes as c
@@ -97,7 +96,6 @@ def run(args):
         return value
     initial = status()
     view = int(re.search(r'view=0x([0-9a-f]+)', initial['data']['desktop_diagnostic']).group(1), 16)
-    explorer_pid = int(re.search(r'explorer_pid=(\d+)', initial['data']['desktop_diagnostic']).group(1))
     owner = u.GetPropW(view, 'LucidDesk.Filter.Owner.v1')
     def ack():
         assert u.GetPropW(view, 'LucidDesk.Filter.Owner.v1') == owner, 'Session reconnected'
@@ -107,9 +105,13 @@ def run(args):
         found = [r for r in windows() if r['pid'] == args.pid and r['title'] == 'LucidDesk — '+title]
         assert len(found) == 1, found
         panes.append(found[0]['hwnd'])
+    locales = Path(__file__).resolve().parents[2] / 'app' / 'locales'
+    titles = {match[1] for path in locales.glob('*.ftl')
+              if (match := re.search(r'^ui-group-menu = \{ "([^"]+)" \}', path.read_text('utf-8'), re.M))}
+    assert titles, 'No localized panel menu titles found'
     def menu():
-        return next((r for r in windows() if r['pid'] == explorer_pid
-                     and r['title'] == 'LucidDesk Menu Host' and r['visible']), None)
+        return next((r for r in windows() if r['pid'] == args.pid
+                     and r['title'] in titles and r['visible']), None)
     def previews():
         return [r for r in windows() if r['visible'] and any(r['title'].startswith(name+' - ') for name in args.fixtures)]
     def clean():
@@ -124,33 +126,22 @@ def run(args):
     clean()
     results = []
     for cycle in range(args.rounds):
-        focus(panes[0])
-        click_fixture(panes[0])
-        click_fixture(panes[0], True)
-        host = wait(menu, 'Explorer menu did not open')
-        wait(lambda: status()['data']['desktop_sync_status'] == 'deferred', 'Session did not reserve menu')
-        time.sleep(.4)
         for index, pane in enumerate(panes):
-            if index:
-                post(pane, 0x100, 0x27, 1)  # Select another pane without dismissing the modal menu.
-                time.sleep(.2)
+            focus(pane)
+            click_fixture(pane)
+            click_fixture(pane, True)
+            popup = wait(menu, 'Fluent menu did not open')
+            time.sleep(.4)
             before = ack()
-            post(pane, 0x100, 0x20, 1)  # Real Event::Peek -> queued preview action.
-            deadline = time.monotonic()+.8
-            while time.monotonic() < deadline:
-                assert not previews(), 'Peek opened while another menu owned the session'
-                assert menu(), 'Preview dismissed the active menu'
-                assert ack() == before, 'Busy preview sent a filter request'
-                clean()
-                time.sleep(.05)
-            assert status()['data']['desktop_sync_status'] == 'deferred', 'Preview released another menu reservation'
-            results.append(dict(round=cycle+1, pane=args.panes[index], blocked=True, ack=before, owner=owner))
+            assert status()['data']['desktop_sync_status'] == 'applied', 'Menu reserved the filter session'
+            assert menu() == popup, 'Menu closed unexpectedly'
+            assert not previews(), 'Unexpected preview during menu'
+            post(popup['hwnd'], 0x100, 0x1b, 1)  # Escape
+            wait(lambda: not menu(), 'Menu did not close')
+            wait(lambda: status()['data']['desktop_sync_status'] == 'applied', 'Desktop synchronization stalled')
+            results.append(dict(round=cycle+1, pane=args.panes[index], ack=before, owner=owner))
             print(json.dumps(results[-1]), flush=True)
-        assert u.GetForegroundWindow() == host['hwnd'], 'Menu lost foreground'
-        key(0x1b)
-        # Explorer caches its visible menu host even after the popup is gone.
-        wait(lambda: status()['data']['desktop_sync_status'] == 'applied', 'Menu reservation leaked')
-        for index, pane in enumerate(panes):
+            clean()
             focus(pane)
             click_fixture(pane)
             post(pane, 0x100, 0x20, 1)

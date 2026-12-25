@@ -97,8 +97,8 @@ ui-desktop-filter-is-not-ready = { "바탕 화면 필터가 아직 준비되지 
 # 桌面面板正在同步，请稍后重试
 ui-desktop-groups-are-syncing-try-again-shortly = { "바탕 화면 패널을 동기화하는 중입니다. 잠시 후 다시 시도하세요." }
 
-# 已有活动菜单或预览
-ui-a-menu-or-preview-is-already-active = { "메뉴 또는 미리 보기가 이미 열려 있습니다." }
+# 请先结束当前预览或重命名操作
+ui-finish-preview-or-rename = { "먼저 미리 보기 또는 이름 바꾸기를 완료하세요." }
 
 # 在资源管理器中打开
 ui-open-in-file-explorer = { "파일 탐색기에서 열기" }
@@ -455,9 +455,6 @@ ui-delete = { "삭제…" }
 # 无法初始化设置窗口边框
 ui-could-not-initialize-settings-window-frame = { "설정 창 준비를 완료할 수 없습니다.\u000A\u000A오류 세부 정보:\u000A창 테두리 처리를 설정하지 못했습니다." }
 
-# 无法打开 Explorer 图标菜单：{error}
-ui-could-not-open-explorer-icon-menu = { "파일 탐색기 아이콘 메뉴를 열 수 없습니다: " }{ $error }
-
 tab-group-unavailable = { "탭 그룹을 찾을 수 없습니다." }
 
 # 目标标签不属于此面板
@@ -488,9 +485,6 @@ ui-tabs-a81a = { "+ " }{ $remaining }{ "개 탭" }
 ui-could-not-register-panel-notifications = { "앱 준비를 완료할 수 없습니다.\u000A\u000A오류 세부 정보:\u000A백그라운드 작업 완료 알림을 받을 수 없습니다." }
 
 # 面板渲染失败：{error}
-
-# 菜单准备未完成
-ui-menu-is-not-ready = { "메뉴가 아직 준비되지 않았습니다. 잠시 후 다시 시도하세요." }
 
 # 无法初始化无边框面板窗口
 ui-could-not-initialize-borderless-group-window = { "패널 창 준비를 완료할 수 없습니다.\u000A\u000A오류 세부 정보:\u000A테두리 없는 창을 설정하지 못했습니다." }
@@ -1175,7 +1169,7 @@ tray-update-available = 업데이트 가능 (v{ $version })
 ui-rename-panel = { "이름 바꾸기" }
 
 compact-menu-title = Windows 11 스타일 메뉴 사용
-compact-menu-description = 바탕 화면 패널 항목에 간소화된 메뉴를 사용합니다. 끄면 다음부터 전체 메뉴가 표시됩니다.
+compact-menu-description = 바탕 화면 패널, 폴더 패널 및 검색 결과의 항목에 간소화된 메뉴를 사용합니다. 끄면 다음부터 클래식 메뉴가 표시됩니다.
 # 수동 업데이트
 update-title = 소프트웨어 업데이트
 update-store-managed = 이 버전의 업데이트는 Microsoft Store에서 관리합니다.

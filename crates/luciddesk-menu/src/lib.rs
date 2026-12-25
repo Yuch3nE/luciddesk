@@ -1,7 +1,6 @@
-//! Shared native popup support for application and Explorer menu hosts.
+//! Native popup theming and Shell message forwarding for classic menus.
 mod edge;
 mod frame;
-pub mod session;
 mod shell;
 mod theme;
 

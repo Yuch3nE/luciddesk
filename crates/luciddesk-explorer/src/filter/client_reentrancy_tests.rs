@@ -1,5 +1,5 @@
 //! Synthetic callbacks verify the single-request protocol boundary.
-//! They do not establish that normal app actions bypass its menu/sync guards.
+//! They do not establish that normal app actions bypass its desktop operation guards.
 use super::*;
 
 struct Context {
@@ -18,10 +18,9 @@ fn reenter(context: &Context) {
         let clear = context.session.clear_selection();
         let submit = context.session.submit_hidden(&[]);
         let update = context.session.begin_update();
-        let menu = context.session.prepare_menu(0, &[], 0, 0);
         let pause = context.session.pause(true);
         context.rejected.set(clear.is_err() && submit.is_err() && update.is_err()
-            && menu.is_err() && pause.is_err()
+            && pause.is_err()
             && context.session.update.get().is_none()
             && context.session.sequence.get() == before);
     }
@@ -72,7 +71,7 @@ fn nested_requests_preserve_outer_request_and_session_health() {
             let result = match mode {
                 0 => context.session.clear_selection(),
                 1 => context.session.submit_hidden(&[]),
-                _ => context.session.cancel_menu(),
+                _ => context.session.request(wire::UPDATE_END, &[]),
             };
             let rejected = context.rejected.get();
             let requests = context.requests.get();

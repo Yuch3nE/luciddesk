@@ -97,8 +97,8 @@ ui-desktop-filter-is-not-ready = { "デスクトップフィルターの準備�
 # 桌面面板正在同步，请稍后重试
 ui-desktop-groups-are-syncing-try-again-shortly = { "デスクトップパネルを同期中です。しばらくしてから再試行してください。" }
 
-# 已有活动菜单或预览
-ui-a-menu-or-preview-is-already-active = { "メニューまたはプレビューがすでに開いています。" }
+# 请先结束当前预览或重命名操作
+ui-finish-preview-or-rename = { "先にプレビューまたは名前の変更を終了してください。" }
 
 # 在资源管理器中打开
 ui-open-in-file-explorer = { "エクスプローラーで開く" }
@@ -455,9 +455,6 @@ ui-delete = { "削除…" }
 # 无法初始化设置窗口边框
 ui-could-not-initialize-settings-window-frame = { "設定ウィンドウの準備を完了できません。\u000A\u000Aエラーの詳細：\u000Aウィンドウ枠の処理を設定できません。" }
 
-# 无法打开 Explorer 图标菜单：{error}
-ui-could-not-open-explorer-icon-menu = { "エクスプローラーのアイコンメニューを開けません：" }{ $error }
-
 tab-group-unavailable = { "タブグループが見つかりません。" }
 
 # 目标标签不属于此面板
@@ -488,9 +485,6 @@ ui-tabs-a81a = { "+ " }{ $remaining }{ " タブ" }
 ui-could-not-register-panel-notifications = { "アプリの準備を完了できません。\u000A\u000Aエラーの詳細：\u000Aバックグラウンドタスクの完了通知を受信できません。" }
 
 # 面板渲染失败：{error}
-
-# 菜单准备未完成
-ui-menu-is-not-ready = { "メニューの準備ができていません。しばらくしてから再試行してください。" }
 
 # 无法初始化无边框面板窗口
 ui-could-not-initialize-borderless-group-window = { "パネルウィンドウの準備を完了できません。\u000A\u000Aエラーの詳細：\u000A枠なしウィンドウを設定できません。" }
@@ -1175,7 +1169,7 @@ tray-update-available = 利用可能な更新 (v{ $version })
 ui-rename-panel = { "名前を変更" }
 
 compact-menu-title = Windows 11 スタイルのメニューを使用
-compact-menu-description = デスクトップパネルの項目にコンパクトメニューを使用します。オフにすると、次回から従来のメニューを表示します。
+compact-menu-description = デスクトップパネル、フォルダーパネル、検索結果の項目にコンパクトメニューを使用します。オフにすると、次回から従来のメニューを表示します。
 # 手動更新
 update-title = ソフトウェアの更新
 update-store-managed = このバージョンの更新は Microsoft Store が管理します。

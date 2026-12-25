@@ -31,7 +31,7 @@ $env:LUCIDDESK_DATA_DIR = Join-Path $PWD 'target\dev-data'
 
 主程序与 Hook DLL 必须来自同次构建，位于同一目录。当前应用使用视图过滤协议 v1，数据库为 `workspace.db`，全局设置为 `config.toml`。启动参数见下文；数据库结构不兼容时保留原文件并报告错误。
 
-默认 feature 集为空，应用使用 `FilterSession` 与独立 Shell 菜单。诊断功能按需启用，发布包使用默认功能集。
+默认 feature 集为空，桌面过滤使用 `FilterSession`，精简菜单由主程序绘制。诊断功能按需启用，发布包使用默认功能集。
 
 Release 在工作区 `Cargo.toml` 中统一启用 Thin LTO 和 `codegen-units = 1`，本地、安装包与 CI 共用，优化级别仍为默认的 3。此配置减少发布二进制体积，但会增加优化与链接时间；Debug 配置不受影响。PDB 是独立调试符号，不随安装包分发，不能将其大小计入 EXE。
 
@@ -63,16 +63,12 @@ Remove-Item Env:LUCIDDESK_DATA_DIR -ErrorAction SilentlyContinue
 | Feature | 所属包 | 用途 |
 | --- | --- | --- |
 | `desktop-menu-diagnostics` | luciddesk-shell | 在真实桌面选择项目的菜单诊断入口，默认关闭 |
-| `menu-diagnostics` | luciddesk-explorer、luciddesk-shell；app 同时转发 | 在 Release 中收集菜单计时，默认关闭；Debug 自动收集 |
 
 诊断构建使用独立目录，避免与发布产物混用。菜单探针会操作真实桌面选择，应在可中断的交互会话中运行。
 
 ```powershell
 # 真实桌面菜单诊断入口
 cargo build -p luciddesk-shell --example desktop_menu_service_probe --features desktop-menu-diagnostics --target-dir target\desktop-menu-diagnostics --locked --offline
-
-# 同时启用主程序、Hook 和 Shell 的 Release 菜单计时
-cargo build -p luciddesk -p luciddesk-explorer --release --features luciddesk/menu-diagnostics --target-dir target\menu-diagnostics --locked --offline
 ```
 
 `tools/package.ps1` 在 `target\production` 构建并取件，显式禁用默认 feature；不要用 `--all-features` 生成发布包，以免启用诊断入口和计时。
@@ -238,7 +234,7 @@ cargo run --locked --offline --manifest-path tools/windows-bindings/Cargo.toml -
 
 ### 视图过滤后端回归
 
-退出 LucidDesk 后运行。探针会临时移除两个原生桌面项目，验证刷新、菜单暂停/恢复、坐标恢复和测试控制进程退出后的恢复，不修改磁盘文件。
+退出 LucidDesk 后运行。探针会临时移除两个原生桌面项目，验证刷新、暂停与恢复、坐标恢复和测试控制进程退出后的恢复，不修改磁盘文件。
 
 ```powershell
 cargo build -p luciddesk-explorer --locked

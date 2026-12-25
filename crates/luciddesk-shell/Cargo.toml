@@ -8,7 +8,6 @@ license.workspace = true
 [features]
 default = []
 desktop-menu-diagnostics = []
-menu-diagnostics = []
 
 [[example]]
 name = "desktop_menu_service_probe"

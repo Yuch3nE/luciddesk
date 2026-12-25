@@ -93,29 +93,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             .eq_ignore_ascii_case(name)
     })));
     println!("independent_source_keeps_filtered_items=true");
-    let mut reused = None;
-    for _ in 0..5 {
-        let prior = native_desktop_snapshot()?;
-        let host = hook.prepare_menu(owner.hwnd() as isize, &targets, 600, 450)?;
-        assert_ne!(host, view, "Menu must have its own Shell view");
-        if let Some(previous) = reused { assert_eq!(host, previous, "Same selection must reuse its Shell view"); }
-        reused = Some(host);
-        check(&before, &targets)?;
-        assert!(!hook.finish_menu()?);
-        let after = native_desktop_snapshot()?;
-        assert!(prior.items.iter().all(|(old,x,y)| after.items.iter().any(|(new,nx,ny)| old.identity.equivalent_to(&new.identity) && x==nx && y==ny)));
-    }
-    assert!(hook.prepare_menu(owner.hwnd() as isize, &["C:\\LucidDesk-missing-menu-test-item.invalid".into()], 600, 450).is_err());
-    check(&before, &targets)?;
-    assert!(hook.is_alive(), "Menu failures must not disable desktop filtering");
-    let recovered = hook.prepare_menu(owner.hwnd() as isize, &targets, 620, 470)?;
-    assert_eq!(Some(recovered), reused, "A bad target must not replace the valid cached host");
-    assert!(!hook.finish_menu()?);
-    let different = hook.prepare_menu(owner.hwnd() as isize, &targets[..1], 620, 470)?;
-    assert_ne!(different, 0, "A new selection must receive a validated view; Windows may recycle HWNDs");
-    assert!(!hook.finish_menu()?);
-    check(&before, &targets)?;
-    println!("isolated_menu_prepare_release_and_error_preserve_desktop=true");
     hook.begin_update()?;
     check(&before, &targets)?;
     assert!(hook.begin_update().is_err(), "Nested identity transactions must be rejected");
@@ -143,10 +120,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     std::thread::sleep(Duration::from_millis(1100));
     assert_ne!(unsafe { GetPropW(view as _, windows_sys::w!("LucidDesk.Filter.UpdateReleased.v1")) }, next);
     hook.finish_update()?;
-    let _ = hook.prepare_menu(owner.hwnd() as isize, &targets, 620, 470)?;
-    hook.cancel_menu()?;
-    let _ = hook.prepare_menu(owner.hwnd() as isize, &targets, 620, 470)?;
-    hook.finish_menu()?;
     check(&before, &targets)?;
     println!("lost_release_transport_and_cancelled_host_recovery=true");
     hook.pause(true)?;
@@ -158,7 +131,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     hook.pause(false)?;
     check(&before, &targets)?;
-    println!("menu_pause_resume=true");
+    println!("filter_pause_resume=true");
     refresh()?;
     std::thread::sleep(Duration::from_millis(1600));
     check(&before, &targets)?;

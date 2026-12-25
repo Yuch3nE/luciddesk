@@ -368,12 +368,10 @@ dependencies = [
 name = "luciddesk-explorer"
 version = "0.30.2"
 dependencies = [
- "luciddesk-menu",
  "luciddesk-shell",
  "luciddesk-winapi",
  "luciddesk-winapi-sys",
  "tempfile",
- "windows-core 0.101.0",
 ]
 
 [[package]]

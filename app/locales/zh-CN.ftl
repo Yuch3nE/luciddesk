@@ -97,8 +97,8 @@ ui-desktop-filter-is-not-ready = { "桌面连接尚未建立，无法执行此�
 # 桌面面板正在同步，请稍后重试
 ui-desktop-groups-are-syncing-try-again-shortly = { "桌面面板正在同步，请稍后重试" }
 
-# 已有活动菜单或预览
-ui-a-menu-or-preview-is-already-active = { "请先关闭已打开的菜单或预览，再执行此操作。" }
+# 请先结束当前预览或重命名操作
+ui-finish-preview-or-rename = { "请先结束当前预览或重命名操作。" }
 
 # 在资源管理器中打开
 ui-open-in-file-explorer = { "在资源管理器中打开" }
@@ -455,9 +455,6 @@ ui-delete = { "删除…" }
 # 无法初始化设置窗口边框
 ui-could-not-initialize-settings-window-frame = { "无法完成设置窗口的准备。\u000A\u000A错误详情：\u000A窗口边框处理设置失败。" }
 
-# 无法打开 Explorer 图标菜单：{error}
-ui-could-not-open-explorer-icon-menu = { "无法打开此项目的右键菜单。\u000A\u000A错误详情：\u000A" }{ $error }
-
 tab-group-unavailable = { "找不到此标签组，无法继续操作。" }
 
 # 目标标签不属于此面板
@@ -488,9 +485,6 @@ ui-tabs-a81a = { "+ " }{ $remaining }{ " 个标签页" }
 ui-could-not-register-panel-notifications = { "无法完成应用准备。\u000A\u000A错误详情：\u000A无法接收后台任务的完成通知。" }
 
 # 面板渲染失败：{error}
-
-# 菜单准备未完成
-ui-menu-is-not-ready = { "菜单尚未就绪，请稍后再试。" }
 
 # 无法初始化无边框面板窗口
 ui-could-not-initialize-borderless-group-window = { "无法完成面板窗口的准备。\u000A\u000A错误详情：\u000A无边框窗口设置失败。" }
@@ -1175,7 +1169,7 @@ tray-update-available = 有可用更新 (v{ $version })
 ui-rename-panel = { "重命名" }
 
 compact-menu-title = 使用 Windows 11 风格右键菜单
-compact-menu-description = { "在普通面板中使用精简右键菜单；关闭后切换为完整菜单，下次打开时生效。" }
+compact-menu-description = { "对桌面面板、文件夹面板和搜索结果中的项目使用精简右键菜单。关闭后，下次打开时使用经典菜单。" }
 # 手动更新
 update-title = 软件更新
 update-store-managed = 此版本由 Microsoft Store 管理更新。

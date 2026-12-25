@@ -97,8 +97,8 @@ ui-desktop-filter-is-not-ready = { "Desktop filter is not ready" }
 # 桌面面板正在同步，请稍后重试
 ui-desktop-groups-are-syncing-try-again-shortly = { "Desktop panels are syncing. Try again shortly." }
 
-# 已有活动菜单或预览
-ui-a-menu-or-preview-is-already-active = { "A menu or preview is already active" }
+# 请先结束当前预览或重命名操作
+ui-finish-preview-or-rename = { "Finish the current preview or rename operation first." }
 
 # 在资源管理器中打开
 ui-open-in-file-explorer = { "Open in File Explorer" }
@@ -455,9 +455,6 @@ ui-delete = { "Delete…" }
 # 无法初始化设置窗口边框
 ui-could-not-initialize-settings-window-frame = { "Could not finish preparing the settings window.\u000A\u000AError details:\u000ACould not set up window frame handling." }
 
-# 无法打开 Explorer 图标菜单：{error}
-ui-could-not-open-explorer-icon-menu = { "Could not open Explorer icon menu: " }{ $error }
-
 tab-group-unavailable = { "The tab group could not be found." }
 
 # 目标标签不属于此面板
@@ -488,9 +485,6 @@ ui-tabs-a81a = { "+ " }{ $remaining }{ " tabs" }
 ui-could-not-register-panel-notifications = { "Could not finish preparing the application.\u000A\u000AError details:\u000ACould not receive background task completion notifications." }
 
 # 面板渲染失败：{error}
-
-# 菜单准备未完成
-ui-menu-is-not-ready = { "Menu is not ready yet. Try again shortly." }
 
 # 无法初始化无边框面板窗口
 ui-could-not-initialize-borderless-group-window = { "Could not finish preparing the panel window.\u000A\u000AError details:\u000ACould not set up the borderless window." }
@@ -1175,7 +1169,7 @@ tray-update-available = Update available (v{ $version })
 ui-rename-panel = { "Rename" }
 
 compact-menu-title = Use Windows 11 context menus
-compact-menu-description = Use compact context menus in desktop panels. Turn off for classic menus (applies next time a menu opens).
+compact-menu-description = Use compact menus for items in desktop panels, folder panels and search results. Turn off to use classic menus next time.
 # Software updates
 update-title = Software updates
 update-store-managed = Microsoft Store manages updates for this version.

@@ -11,8 +11,8 @@
 | `luciddesk-core` | 无平台依赖的领域模型、身份、面板与工作区 | [lib.rs](luciddesk-core/src/lib.rs) |
 | `luciddesk-storage` | SQLite 工作区与 TOML 配置持久化 | [lib.rs](luciddesk-storage/src/lib.rs) |
 | `luciddesk-shell` | Shell 枚举、通知、文件操作和菜单 | [lib.rs](luciddesk-shell/src/lib.rs) |
-| `luciddesk-explorer` | 过滤控制端、DLL 入口、成员恢复与独立 Shell 菜单 | [lib.rs](luciddesk-explorer/src/lib.rs) |
-| `luciddesk-menu` | 应用与 Explorer 共用的原生菜单主题和边框 | [lib.rs](luciddesk-menu/src/lib.rs) |
+| `luciddesk-explorer` | 过滤控制端、DLL 入口、成员过滤与恢复 | [lib.rs](luciddesk-explorer/src/lib.rs) |
+| `luciddesk-menu` | 经典菜单的主题和边框 | [lib.rs](luciddesk-menu/src/lib.rs) |
 | `luciddesk-window` | 显示器枚举和启动错误提示 | [lib.rs](luciddesk-window/src/lib.rs) |
 | `luciddesk-winapi` | 工作区用到的带类型 Win32、COM、WinRT 绑定 | [lib.rs](luciddesk-winapi/src/lib.rs) |
 | `luciddesk-winapi-sys` | 工作区用到的原始 Win32 绑定 | [lib.rs](luciddesk-winapi-sys/src/lib.rs) |
@@ -42,12 +42,12 @@ luciddesk-shell/src/
   activation.rs            # 打开项目、解码拖放身份
   apartment.rs             # OLE 守卫
   file_command.rs, rename.rs, native_layout.rs
-  native_menu.rs, native_menu/
+  modern_menu.rs          # 精简菜单模型与命令
+  native_menu.rs, native_menu/  # 经典菜单与 Shell 选择
 
 luciddesk-explorer/src/
   lib.rs, discovery.rs, notifications.rs
   filter.rs, filter/      # 客户端、IPC、成员过滤与恢复
-  filter/menu/            # 独立 Shell 宿主与原生菜单
 
 luciddesk-menu/src/
   lib.rs, theme.rs, frame.rs # 原生菜单外观，无 Shell 枚举或 IPC

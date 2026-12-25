@@ -1,5 +1,4 @@
-//! Reference-counted DLL lifetime: callbacks finish on the Explorer STA and menu
-//! threads finish their Rust entry trampolines before a native thread releases its ref.
+//! Keep the DLL loaded until the Explorer STA has left every callback.
 use std::{
     ptr::null_mut,
     sync::atomic::{AtomicUsize, Ordering},
@@ -195,30 +194,4 @@ impl Drop for StaLease {
             CloseHandle(self.0);
         }
     }
-}
-
-pub(super) fn keep_thread(thread: &std::thread::JoinHandle<()>) -> windows::core::Result<()> {
-    use std::os::windows::io::AsRawHandle;
-    let module = module()?;
-    let mut wait = null_mut();
-    if unsafe {
-        DuplicateHandle(
-            GetCurrentProcess(),
-            thread.as_raw_handle().cast(),
-            GetCurrentProcess(),
-            &raw mut wait,
-            0,
-            0,
-            DUPLICATE_SAME_ACCESS,
-        )
-    } == 0
-    {
-        // The menu thread has already started, so retain the module on failure.
-        return Err(windows::core::Error::from_thread());
-    }
-    reaper(Release {
-        module,
-        wait,
-        barrier: null_mut(),
-    })
 }

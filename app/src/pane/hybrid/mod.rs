@@ -67,7 +67,7 @@ pub(super) struct Session {
     image_retention: image_retention::ImageRetention,
     shortcut_retention: shortcut_retention::ShortcutRetention,
     initial_batches: usize,
-    menu_active: Cell<bool>,
+    desktop_operation_active: Cell<bool>,
     last_pane_input: Cell<Option<u32>>,
     pending_desktop_input: Rc<Cell<Option<u32>>>,
     dirty: Rc<Cell<bool>>,
@@ -79,7 +79,7 @@ pub(super) struct Session {
 
 pub(super) fn visibility_hook(s: &PaneApp) -> Option<(Rc<FilterSession>, bool)> {
     s.session.as_ref().map(|h| (Rc::clone(&h.hook),
-        h.membership_pending.is_none() && !h.menu_active.get() && is_alive(h)))
+        h.membership_pending.is_none() && !h.desktop_operation_active.get() && is_alive(h)))
 }
 
 pub(super) fn folder_keys(s: &PaneApp) -> std::collections::HashSet<String> {
@@ -125,7 +125,7 @@ pub(super) fn membership_status(s: &PaneApp) -> &'static str {
     if !session.hook.is_alive() {
         return "disconnected";
     }
-    if session.menu_active.get() {
+    if session.desktop_operation_active.get() {
         return "deferred";
     }
     if session.membership_pending.is_some()
@@ -569,7 +569,7 @@ fn finish_connection(
         image_retention: Default::default(),
         shortcut_retention: Default::default(),
         initial_batches: 0,
-        menu_active: Cell::new(false),
+        desktop_operation_active: Cell::new(false),
         last_pane_input: Cell::new(None),
         pending_desktop_input,
         dirty,
@@ -894,7 +894,7 @@ pub(super) fn sync(s: &mut PaneApp) -> Result<(), String> {
     let Some(h) = s.session.as_ref() else {
         return Ok(());
     };
-    if h.menu_active.get() {
+    if h.desktop_operation_active.get() {
         return Ok(());
     }
     if !h.hook.is_alive() {
@@ -992,7 +992,7 @@ pub(super) fn clear_desktop_selection(s: &PaneApp) -> Result<(), String> {
         }
         h.last_pane_input
             .set(Some(unsafe { GetMessageTime() } as u32));
-        if !h.menu_active.get() && h.membership_pending.is_none() {
+        if !h.desktop_operation_active.get() && h.membership_pending.is_none() {
             h.hook.clear_selection()?;
         }
     }
@@ -1014,7 +1014,7 @@ fn clear_pane_selection_on_desktop_input(s: &PaneApp) {
     };
     // The first native press can arrive before Explorer activates its desktop.
     // Ordering protects a newer pane selection without discarding that press.
-    if h.menu_active.get() || !desktop_input_is_newer(input, h.last_pane_input.get()) {
+    if h.desktop_operation_active.get() || !desktop_input_is_newer(input, h.last_pane_input.get()) {
         return;
     }
     for view in &s.views {
@@ -1036,7 +1036,7 @@ fn clear_pane_selection_on_desktop_input(s: &PaneApp) {
 }
 
 pub(super) fn desktop_preview_busy(state: &PaneApp) -> bool {
-    state.session.as_ref().is_some_and(|session| session.menu_active.get())
+    state.session.as_ref().is_some_and(|session| session.desktop_operation_active.get())
 }
 
 pub(super) fn with_desktop_preview(
@@ -1048,7 +1048,7 @@ pub(super) fn with_desktop_preview(
         if desktop_preview_busy(&s) {
             return Ok(());
         }
-        s.session.as_ref().map(|_| begin_item_menu(&s)).transpose()?
+        s.session.as_ref().map(|_| begin_desktop_operation(&s)).transpose()?
     };
     let Some(hook) = hook else { return open(); };
 
@@ -1058,13 +1058,13 @@ pub(super) fn with_desktop_preview(
     let restored = hook.resume_preview();
     let s = state.borrow();
     if let Some(h) = s.session.as_ref().filter(|h| Rc::ptr_eq(&h.hook, &hook)) {
-        h.menu_active.set(false);
+        h.desktop_operation_active.set(false);
         h.wake.notify();
     }
     result.and(restored)
 }
 
-pub(super) fn begin_item_menu(s: &PaneApp) -> Result<Rc<FilterSession>, String> {
+pub(super) fn begin_desktop_operation(s: &PaneApp) -> Result<Rc<FilterSession>, String> {
     let h = s
         .session
         .as_ref()
@@ -1072,16 +1072,16 @@ pub(super) fn begin_item_menu(s: &PaneApp) -> Result<Rc<FilterSession>, String> 
     if h.membership_pending.is_some() {
         return Err(crate::i18n::text("ui-desktop-groups-are-syncing-try-again-shortly").into());
     }
-    if h.menu_active.replace(true) {
-        return Err(crate::i18n::text("ui-a-menu-or-preview-is-already-active").into());
+    if h.desktop_operation_active.replace(true) {
+        return Err(crate::i18n::text("ui-finish-preview-or-rename").into());
     }
     h.last_pane_input
         .set(Some(unsafe { GetMessageTime() } as u32));
     Ok(Rc::clone(&h.hook))
 }
-pub(super) fn end_item_menu(s: &PaneApp) {
+pub(super) fn end_desktop_operation(s: &PaneApp) {
     if let Some(h) = &s.session {
-        h.menu_active.set(false);
+        h.desktop_operation_active.set(false);
     }
 }
 
@@ -1139,7 +1139,7 @@ pub(super) fn workspace_save_pending(s: &PaneApp) -> bool {
 
 fn tick_once(s: &mut PaneApp) -> Result<(), String> {
     let h = s.session.as_mut().unwrap();
-    if h.menu_active.get() {
+    if h.desktop_operation_active.get() {
         return Ok(());
     }
     if !h.desktop_drops.is_empty() && !h.pending_workspace_save {
@@ -1315,7 +1315,7 @@ pub(super) fn next_work(s: &PaneApp) -> Option<u32> {
                 .clamp(25, u32::MAX as u128) as u32,
         );
     }
-    if h.menu_active.get() {
+    if h.desktop_operation_active.get() {
         return None;
     }
     if h.tick_deferred

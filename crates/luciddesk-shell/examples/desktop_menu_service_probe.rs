@@ -7,10 +7,9 @@ use windows::Win32::UI::Shell::{
     SWC_DESKTOP, SWFO_NEEDDISPATCH, ShellWindows,
 };
 use windows::core::Interface;
-#[path = "../src/native_menu/lifetime.rs"]
+#[path = "support/menu_observer.rs"]
 mod menu_lifetime;
-#[path = "../src/native_menu/selection.rs"]
-mod menu_selection;
+use luciddesk_shell::desktop_menu_diagnostics as menu_selection;
 #[path = "support/menu_test_window.rs"]
 mod menu_test_window;
 
@@ -79,8 +78,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 let restore = menu_selection::RestoreSelection::capture(&folder)?;
                 folder.SelectItem(
                     index,
-                    (SVSI_SELECT | SVSI_FOCUSED | SVSI_DESELECTOTHERS).cast_unsigned(),
-                ).ok()?;
+                    (SVSI_SELECT.0 | SVSI_FOCUSED.0 | SVSI_DESELECTOTHERS.0).cast_unsigned(),
+                )?;
                 restore.finish()?;
                 return Ok(());
             }
@@ -168,20 +167,6 @@ fn show_at(
         CMF_ITEMMENU, IContextMenu, IFolderView2, SIGDN_NORMALDISPLAY, SVGIO_SELECTION,
         SVSI_DESELECTOTHERS, SVSI_FOCUSED, SVSI_SELECT,
     };
-    if std::env::args().any(|arg| arg == "--bridge") {
-        let parsing_name = target_argument()?.ok_or_else(|| {
-            windows::core::Error::new(
-                windows::Win32::Foundation::E_INVALIDARG,
-                "--bridge requires --target",
-            )
-        })?;
-        return luciddesk_shell::show_desktop_item_menu(
-            windows::Win32::Foundation::HWND::default(),
-            &luciddesk_shell::ShellIdentity::Namespace { parsing_name },
-            point,
-            luciddesk_shell::MenuInvocation::Mouse,
-        );
-    }
     unsafe {
         let folder: IFolderView2 = view.cast()?;
         let shell_hwnd = view.GetWindow()?.0;
@@ -213,8 +198,8 @@ fn show_at(
         CoTaskMemFree(Some(name.0.cast()));
         folder.SelectItem(
             index,
-            (SVSI_SELECT | SVSI_FOCUSED | SVSI_DESELECTOTHERS).cast_unsigned(),
-        ).ok()?;
+            (SVSI_SELECT.0 | SVSI_FOCUSED.0 | SVSI_DESELECTOTHERS.0).cast_unsigned(),
+        )?;
         let menu: IContextMenu = view.GetItemObject(SVGIO_SELECTION)?;
         let site: IContextMenuSite = view.cast()?;
         println!("calling_Explorer_menu_site=true (cancel without executing a command)");
@@ -224,10 +209,10 @@ fn show_at(
             } else {
                 0
             };
-        let mut result = site.DoContextMenuPopup(&menu, flags, point).ok();
+        let mut result = site.DoContextMenuPopup(&menu, flags, point);
         println!("Explorer_menu_site_returned={result:?}");
         if result.is_ok() && std::env::args().any(|arg| arg == "--hold") {
-            result = observer.wait_for_close(None);
+            result = observer.wait_for_close();
         }
         let restored = restore.finish();
         println!("desktop_selection_restored={restored:?}");
