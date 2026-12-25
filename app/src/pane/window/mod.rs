@@ -1056,6 +1056,7 @@ where
                             drag_clipped.update(hwnd, r.right, r.bottom,
                                 surface.fallback_corner_radius(radius), s);
                             renderer.sync_ink(surface);
+                            renderer.item_menu_active = super::shell_menu::owns_item_menu(hwnd);
                             let (next, presented) = renderer.paint_surface(
                                 surface,
                                 &target,

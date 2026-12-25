@@ -555,6 +555,74 @@ fn sample_model() -> GroupModel {
 }
 
 #[test]
+fn classic_menu_settles_previous_item_before_popup_then_resumes_animation() {
+    let _sta = crate::pane::test_support::apartment();
+    let device = windows::canvas::GpuDevice::new_warp().unwrap();
+    let (w, h) = (520, 260);
+    let bitmap = canvas::Offscreen::new(&device, w, h).unwrap();
+    let mut model = sample_model();
+    model.options.text_protection = false;
+    model.items.push(Item {
+        identity: ShellIdentity::Namespace { parsing_name: "test:second".into() },
+        ..model.items[0].clone()
+    });
+    for list in [false, true] {
+        model.list_view = list;
+        let mut renderer = Renderer::new().unwrap();
+        let mut paint = |model: &GroupModel, animate| {
+            renderer.paint_window(&bitmap.target, w, h, 1.0, model, animate, false, None).unwrap();
+            bitmap.pixels().unwrap()
+        };
+        model.select_item(0, false, false);
+        model.hovered_item = Some(0);
+        let first = paint(&model, false);
+        model.select_item(1, false, false);
+        model.hovered_item = Some(1);
+        let before_popup = crate::pane::shell_menu::with_settled_item_highlights(|| paint(&model, true));
+        let settled = paint(&model, false);
+        assert!(first != settled);
+        assert!(before_popup == settled, "old highlight remained in list mode {list}");
+        model.select_item(0, false, false);
+        model.hovered_item = Some(0);
+        assert!(paint(&model, true) == settled, "ordinary selection must still animate");
+    }
+}
+
+#[test]
+fn item_menu_keeps_selection_color_across_focus_changes_and_restores_inactive_color() {
+    let _sta = crate::pane::test_support::apartment();
+    let device = windows::canvas::GpuDevice::new_warp().unwrap();
+    let (w, h) = (520, 260);
+    let bitmap = canvas::Offscreen::new(&device, w, h).unwrap();
+    let mut model = sample_model();
+    model.options.text_protection = false;
+    model.items.push(Item {
+        identity: ShellIdentity::Namespace { parsing_name: "test:second".into() },
+        ..model.items[0].clone()
+    });
+    model.select_all();
+    for list in [false, true] {
+        model.list_view = list;
+        let mut renderer = Renderer::new().unwrap();
+        let mut paint = |focused, hover, menu| {
+            model.focused = focused;
+            model.hovered_item = hover;
+            renderer.item_menu_active = menu;
+            renderer.paint_window(&bitmap.target, w, h, 1.0, &model, false, false, None).unwrap();
+            bitmap.pixels().unwrap()
+        };
+        let active = paint(true, None, false);
+        let inactive = paint(false, None, false);
+        assert!(active != inactive);
+        assert!(paint(true, Some(0), false) != active);
+        for (focus, hover) in [(true, Some(0)), (false, None), (true, Some(1)), (false, Some(1))] {
+            assert!(paint(focus, hover, true) == active, "list={list} focus={focus} hover={hover:?}");
+        }
+        assert!(paint(false, None, false) == inactive);
+    }
+}
+
+#[test]
 fn item_redraw_matches_full_frames_at_fractional_dpi() {
     let _sta = crate::pane::test_support::apartment();
     let device = windows::canvas::GpuDevice::new_warp().unwrap();

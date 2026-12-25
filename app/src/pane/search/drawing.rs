@@ -554,6 +554,8 @@ impl Drawing {
                         );
                     }
                 }
+                let item_menu = crate::pane::shell_menu::owns_item_menu(hwnd);
+                let animate_rows = animate && crate::pane::shell_menu::animate_item_highlights();
                 let has_scrollbar = state.entries.len() > state.visible_rows;
                 let row_width = (w - if has_scrollbar { 16.0 } else { 12.0 }).max(0.0);
                 for (row, entry) in state
@@ -568,11 +570,11 @@ impl Drawing {
                     let is_focused = state.focused == Some(row);
                     let feedback = self.rows.sample(
                         &entry.path,
-                        state.hovered == Some(row),
+                        state.hovered == Some(row) && !(is_selected && item_menu),
                         false,
                         is_selected,
                         now,
-                        animate,
+                        animate_rows,
                     );
                     playing |= feedback.playing;
                     let left = snap(6.0);
@@ -592,7 +594,7 @@ impl Drawing {
                     };
                     target.fill_highlight(&shape, hovered, feedback.hover * (1.0 - feedback.selected));
                     target.fill_highlight(&shape, selected, feedback.selected);
-                    if is_selected && feedback.hover > 0.0 {
+                    if is_selected && !item_menu && feedback.hover > 0.0 {
                         target.fill_highlight(&shape, hovered, feedback.hover * 0.5);
                     }
                     if is_focused && is_selected {
@@ -659,7 +661,7 @@ impl Drawing {
                             let Some(r) = row_action_rect(button, w, y) else { continue; };
                             let hot = state.hovered_row_action == Some((row, button));
                             let pressed = hot && pointer_down;
-                            let feedback = self.row_buttons[index].sample(&entry.path, hot, pressed, false, now, animate);
+                            let feedback = self.row_buttons[index].sample(&entry.path, hot, pressed, false, now, animate_rows);
                             playing |= feedback.playing;
                             let alpha = (0.54 + 0.42 * feedback.hover - if pressed { 0.16 } else { 0.0 }).clamp(0.38, 1.0);
                             let icon = if button == RowAction::More { "\u{e712}" } else { crate::pane::control_style::FOLDER };

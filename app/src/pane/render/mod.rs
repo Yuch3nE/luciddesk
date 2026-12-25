@@ -219,6 +219,7 @@ pub struct Renderer {
     tab_page: tabview::PageEnter,
     scroll_motion: tabview::ScrollMotion,
     items: Highlights<luciddesk_core::ShellIdentity>,
+    pub(super) item_menu_active: bool,
 }
 
 impl Renderer {
@@ -977,6 +978,7 @@ impl Renderer {
             tab_page: tabview::PageEnter::default(),
             scroll_motion: tabview::ScrollMotion::default(),
             items: Highlights::default(),
+            item_menu_active: false,
             monitor: None,
             family: family.clone(),
             font_revision: assets::font_revision(),
@@ -2045,14 +2047,16 @@ impl Renderer {
                             0.0, grid.content_top, w, (h - grid.content_top - 6.0).max(0.0),
                         ));
                     }
+                    let animate_items = animate && self.marquee.is_none()
+                        && super::shell_menu::animate_item_highlights();
                     for &(index, x, y) in &self.visible_items {
                         let y = y + content_dy;
                         let item = &model.items[index];
                         // Advance every track, even outside the clip, so a fast
                         // pointer cannot leave a stale highlight in another row.
                         let selected = model.selection.contains(&index);
-                        let feedback = self.items.sample(&item.identity, model.hovered_item == Some(index), false,
-                            selected, now, animate && self.marquee.is_none());
+                        let hovered = model.hovered_item == Some(index) && !(selected && self.item_menu_active);
+                        let feedback = self.items.sample(&item.identity, hovered, false, selected, now, animate_items);
                         if feedback.playing {
                             next.include(grid, x, y, scale);
                         }
@@ -2135,8 +2139,8 @@ impl Renderer {
                             );
                             let radius = (if list { 4.0_f32 } else { 5.0_f32 }).min(rect.height() * 0.5);
                             let shape = RoundedRect { rect, radius_x: radius, radius_y: radius };
-                            let hot = if model.focused { feedback.hover } else { 0.0 };
-                            let normal = if model.focused { item_selected } else { item_inactive };
+                            let hot = if model.focused && !self.item_menu_active { feedback.hover } else { 0.0 };
+                            let normal = if model.focused || self.item_menu_active { item_selected } else { item_inactive };
                             target.fill_highlight(&shape, item_hover,
                                 feedback.hover * (1.0 - feedback.selected));
                             target.fill_highlight(&shape, normal, feedback.selected * (1.0 - hot));

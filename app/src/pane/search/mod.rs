@@ -149,6 +149,7 @@ fn show_result_menu(hwnd: HWND, anchor: super::menu::Anchor, items: Vec<ShellIde
     super::window::defer_action(move || super::shell_menu::dispatch(move || {
         if !owner.is_current() { return; }
         if !items.is_empty() {
+            let _highlight = super::shell_menu::ItemMenuHighlight::begin(&owner);
             if !super::shell_menu::use_compact() {
                 super::shell_menu::show_classic_items_menu(hwnd, anchor, &items);
                 return;

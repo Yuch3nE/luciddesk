@@ -4,7 +4,7 @@ use luciddesk_core::{PanelTheme, ShellIdentity};
 use luciddesk_shell::{
     ModernContextMenu, ModernMenuAction, ModernMenuItem, ModernMenuOptions, QuickActionKind,
 };
-use std::{borrow::Cow, cell::RefCell, sync::{Arc, Once}};
+use std::{borrow::Cow, cell::{Cell, RefCell}, sync::{Arc, Once}};
 use windows_sys::Win32::Foundation::{HWND, POINT};
 
 mod session;
@@ -19,6 +19,8 @@ struct MenuQueue {
 
 thread_local! {
     static MENUS: RefCell<MenuQueue> = RefCell::new(MenuQueue::default());
+    static SETTLING_ITEMS: Cell<bool> = const { Cell::new(false) };
+    static ITEM_MENU_OWNER: Cell<HWND> = const { Cell::new(std::ptr::null_mut()) };
 }
 
 pub(super) fn use_compact() -> bool {
@@ -300,6 +302,49 @@ fn anchor_point(anchor: Anchor) -> POINT {
     }
 }
 
+// The flyout and Explorer both take foreground focus. Keep the owner's selected
+// rows visually active through focus changes and the handoff to the classic menu.
+pub(super) struct ItemMenuHighlight<'a> {
+    owner: &'a super::window::MenuOwner,
+    previous: HWND,
+}
+
+impl<'a> ItemMenuHighlight<'a> {
+    pub(super) fn begin(owner: &'a super::window::MenuOwner) -> Self {
+        Self { owner, previous: ITEM_MENU_OWNER.replace(owner.hwnd()) }
+    }
+}
+
+impl Drop for ItemMenuHighlight<'_> {
+    fn drop(&mut self) {
+        ITEM_MENU_OWNER.set(self.previous);
+        if self.owner.is_current() {
+            super::window::common::invalidate(self.owner.hwnd());
+        }
+    }
+}
+
+pub(super) fn owns_item_menu(hwnd: HWND) -> bool {
+    !hwnd.is_null() && ITEM_MENU_OWNER.get() == hwnd
+}
+
+pub(super) fn animate_item_highlights() -> bool {
+    !SETTLING_ITEMS.get()
+}
+
+// Explorer's modal call can suspend animation ticks. Paint the final hover and
+// selection now, restoring normal motion before either menu starts pumping messages.
+pub(super) fn with_settled_item_highlights<T>(paint: impl FnOnce() -> T) -> T {
+    struct Restore(bool);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            SETTLING_ITEMS.set(self.0);
+        }
+    }
+    let _restore = Restore(SETTLING_ITEMS.replace(true));
+    paint()
+}
+
 /// Direct right-click and "Show more options" share Explorer's verb set and fallback.
 /// Only the local fallback can request the panel's inline rename editor.
 pub(super) fn show_classic_items_menu(
@@ -308,6 +353,10 @@ pub(super) fn show_classic_items_menu(
     items: &[ShellIdentity],
 ) -> bool {
     let point = anchor_point(anchor);
+    super::window::common::invalidate(owner);
+    with_settled_item_highlights(|| unsafe {
+        windows_sys::Win32::Graphics::Gdi::UpdateWindow(owner);
+    });
     match luciddesk_shell::show_more_options(
         windows::Win32::Foundation::HWND(owner),
         items,
@@ -385,6 +434,28 @@ pub(super) fn show_modern_items_menu(
 mod tests {
     use super::*;
     use std::{cell::Cell, rc::Rc};
+
+    #[test]
+    fn menu_highlight_only_tracks_the_current_owner_and_releases_on_return() {
+        let _sta = crate::pane::test_support::apartment();
+        let first = windows_window::Window::new("Menu owner").create().unwrap();
+        let second = windows_window::Window::new("Other pane").create().unwrap();
+        let first = super::super::window::MenuOwner::capture(first.hwnd().cast());
+        let second = super::super::window::MenuOwner::capture(second.hwnd().cast());
+        {
+            let _menu = ItemMenuHighlight::begin(&first);
+            assert!(owns_item_menu(first.hwnd()));
+            assert!(!owns_item_menu(second.hwnd()));
+            {
+                let _nested = ItemMenuHighlight::begin(&second);
+                assert!(!owns_item_menu(first.hwnd()));
+                assert!(owns_item_menu(second.hwnd()));
+            }
+            assert!(owns_item_menu(first.hwnd()));
+        }
+        assert!(!owns_item_menu(first.hwnd()));
+        assert!(!owns_item_menu(second.hwnd()));
+    }
 
     #[test]
     fn queued_menu_waits_for_active_callback_and_replaces_older_pending_click() {

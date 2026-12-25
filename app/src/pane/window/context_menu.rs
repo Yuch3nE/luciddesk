@@ -153,6 +153,7 @@ pub(super) fn show<F: FnMut(Event) -> bool>(
                 windows_sys::Win32::Graphics::Gdi::ClientToScreen(hwnd, &raw mut anchor);
             }
         }
+        let _highlight = crate::pane::shell_menu::ItemMenuHighlight::begin(&owner);
         invalidate(hwnd);
         let classic = || {
             if crate::pane::shell_menu::show_classic_items_menu(
