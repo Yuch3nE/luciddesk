@@ -7,6 +7,7 @@ use luciddesk_shell::{
 use std::{borrow::Cow, cell::{Cell, RefCell}, sync::{Arc, Once}};
 use windows_sys::Win32::Foundation::{HWND, POINT};
 
+pub(super) mod press;
 mod session;
 pub(crate) use session::run_menu_host;
 pub(super) use session::run_folder;
@@ -43,6 +44,7 @@ pub(super) fn prewarm_if_enabled() {
             .spawn(|| {
                 let Ok(_sta) = luciddesk_shell::ShellApartment::initialize_sta() else { return };
                 let started = std::time::Instant::now();
+                super::win11_svg::prewarm();
                 let result = ModernContextMenu::prewarm();
                 luciddesk_diagnostics::emit!(
                     luciddesk_diagnostics::Level::Debug, "shell.menu",
@@ -405,6 +407,7 @@ pub(super) fn show_modern_items_menu(
     theme: PanelTheme,
     backdrop: FlyoutMaterial,
     allow_rename: bool,
+    prepared: Option<press::Prepared>,
 ) -> Result<ModernOutcome, String> {
     if identities.is_empty() {
         return Ok(ModernOutcome::Finished {
@@ -414,7 +417,7 @@ pub(super) fn show_modern_items_menu(
     }
     let options = menu_options(allow_rename);
     super::menu::clear_file_menu_busy_cursor();
-    let result = session::run(owner, anchor_point(anchor), identities, options, None, |view| {
+    let result = session::run(owner, anchor_point(anchor), identities, options, prepared, |view| {
         super::menu::show_win11_menu(
             owner, anchor, theme, backdrop, view.actions, view.rows, Some(view.more),
         )

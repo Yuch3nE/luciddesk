@@ -466,6 +466,7 @@ where
         .ex_style(WS_EX_NOREDIRECTIONBITMAP | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE)
         .on_message(move |raw, message, wparam, lparam| {
             let hwnd: HWND = raw.cast();
+            super::shell_menu::press::observe(hwnd, message, wparam);
             if unsafe { common::defer_pane_show(hwnd, message, lparam, show_prepared.get()) } {
                 return Some(0);
             }
@@ -774,6 +775,12 @@ where
                     // same deferred menu as client right-clicks, not a system menu.
                     unsafe { PostMessageW(hwnd, WM_CONTEXTMENU, hwnd as usize, lparam); }
                     Some(0)
+                }
+                WM_RBUTTONDOWN => {
+                    if super::shell_menu::use_compact() && !super::rename::active(hwnd) {
+                        context_menu::prepare(hwnd, point(lparam), &model.borrow());
+                    }
+                    None
                 }
                 WM_RBUTTONUP => {
                     let mut p = point(lparam);
@@ -1756,6 +1763,7 @@ where
                     Some(0)
                 }
                 WM_CONTEXTMENU => {
+                    let press = super::shell_menu::press::claim(hwnd, lparam);
                     if lparam == -1 && menu_requests.get() != 0 {
                         return Some(0);
                     }
@@ -1767,7 +1775,7 @@ where
                     let target = context_menu::Target::capture(&model.borrow());
                     if !defer_action(move || super::shell_menu::dispatch(move || {
                         let _activity = activity;
-                        context_menu::show(owner, lparam, wparam, &model, &events, target);
+                        context_menu::show(owner, lparam, wparam, &model, &events, target, press);
                         desktop_owner::check_after_menu();
                     })) {
                         error("Could not schedule the pane menu");

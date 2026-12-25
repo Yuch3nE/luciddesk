@@ -47,6 +47,22 @@ impl Checks {
     }
 }
 
+pub(super) fn prepare(hwnd: HWND, point: POINT, model: &GroupModel) {
+    if model.monitor.is_some() || model.collapsed {
+        return;
+    }
+    let viewport = input::Viewport::read(hwnd);
+    let (x, y) = viewport.point(point);
+    let Some(index) = model.hit(viewport.grid(model), x, y, viewport.scale) else { return };
+    // Mirror the release hit test without changing selection or focus on press.
+    if model.selection.contains(&index) {
+        crate::pane::shell_menu::press::begin(hwnd, &model.selected_identities(), true);
+    } else {
+        let item = &model.items[index].identity;
+        crate::pane::shell_menu::press::begin(hwnd, std::slice::from_ref(item), true);
+    }
+}
+
 pub(super) fn show<F: FnMut(Event) -> bool>(
     owner: MenuOwner,
     lparam: isize,
@@ -54,6 +70,7 @@ pub(super) fn show<F: FnMut(Event) -> bool>(
     model: &Rc<RefCell<GroupModel>>,
     events: &Rc<RefCell<F>>,
     target: Target,
+    press: Option<crate::pane::shell_menu::press::Prepared>,
 ) {
     let hwnd = owner.0;
     let current = || owner.is_current() && target.matches(&model.borrow());
@@ -72,6 +89,7 @@ pub(super) fn show<F: FnMut(Event) -> bool>(
     let pane_anchor = || screen.map_or_else(|| header_menu_anchor(hwnd, viewport), Anchor::Point);
     let checks = Checks::capture(model, is_pinned(hwnd));
     if model.borrow().monitor.is_some() {
+        drop(press);
         let (theme, backdrop) = { let m = model.borrow(); (m.theme, crate::pane::menu::FlyoutMaterial::panel(&m)) };
         let rows = crate::pane::monitor::menu_entries(
             checks.collapsed, checks.auto_hide, checks.locked, checks.pinned,
@@ -97,6 +115,7 @@ pub(super) fn show<F: FnMut(Event) -> bool>(
         .then_some((m.theme, crate::pane::menu::FlyoutMaterial::panel(&m), m.folder_visible_columns))
     });
     if let Some((theme, backdrop, visible)) = column_menu {
+        drop(press);
         let command = crate::pane::menu::show_entries(
             hwnd,
             Anchor::Point(anchor),
@@ -163,6 +182,7 @@ pub(super) fn show<F: FnMut(Event) -> bool>(
             }
         };
         if !crate::pane::shell_menu::use_compact() {
+            drop(press);
             return classic();
         }
         let (theme, backdrop) = {
@@ -176,6 +196,7 @@ pub(super) fn show<F: FnMut(Event) -> bool>(
             theme,
             backdrop,
             true,
+            press,
         );
         use crate::pane::shell_menu::ModernOutcome;
         match result {
@@ -194,6 +215,7 @@ pub(super) fn show<F: FnMut(Event) -> bool>(
         // discard every image and trigger a visible reload.
         return;
     }
+    drop(press);
     let background = crate::pane::folder_context::is_content_background(
         &model.borrow(),
         local.map(|(_, y)| y),
@@ -752,7 +774,7 @@ mod tests {
         }
         let point = (usize::from(anchor.x as u16) | (usize::from(anchor.y as u16) << 16)).cast_signed();
         let target = Target::capture(&current.borrow());
-        show(MenuOwner::capture(hwnd), point, hwnd as usize, &current, &events, target);
+        show(MenuOwner::capture(hwnd), point, hwnd as usize, &current, &events, target, None);
         unsafe { KillTimer(hwnd, 98); }
         assert!(previous.borrow().selection.is_empty());
         assert_eq!(previous.borrow().selected, None);

@@ -142,7 +142,8 @@ fn keyboard_menu_point(focused: Option<usize>, scroll: usize, client: RECT, dpi:
     POINT { x, y }
 }
 fn show_result_menu(hwnd: HWND, anchor: super::menu::Anchor, items: Vec<ShellIdentity>, model: &GroupModel,
-    include_panel_actions: bool, event: Rc<RefCell<impl FnMut(Event) -> bool + 'static>>) {
+    include_panel_actions: bool, event: Rc<RefCell<impl FnMut(Event) -> bool + 'static>>,
+    press: Option<super::shell_menu::press::Prepared>) {
     let (theme, backdrop) = (model.theme, super::menu::FlyoutMaterial::panel(model));
     let peek_shortcut = peek_menu_shortcut();
     let owner = super::window::MenuOwner::capture(hwnd);
@@ -151,6 +152,7 @@ fn show_result_menu(hwnd: HWND, anchor: super::menu::Anchor, items: Vec<ShellIde
         if !items.is_empty() {
             let _highlight = super::shell_menu::ItemMenuHighlight::begin(&owner);
             if !super::shell_menu::use_compact() {
+                drop(press);
                 super::shell_menu::show_classic_items_menu(hwnd, anchor, &items);
                 return;
             }
@@ -161,6 +163,7 @@ fn show_result_menu(hwnd: HWND, anchor: super::menu::Anchor, items: Vec<ShellIde
                 theme,
                 backdrop,
                 false,
+                press,
             ) {
                 Ok(super::shell_menu::ModernOutcome::ShowMoreOptions) => {
                     if owner.is_current() {
@@ -177,6 +180,7 @@ fn show_result_menu(hwnd: HWND, anchor: super::menu::Anchor, items: Vec<ShellIde
             }
             return;
         }
+        drop(press);
         let command = super::menu::show_entries(
             hwnd,
             anchor,
@@ -1068,6 +1072,7 @@ pub(super) fn create(
         .size(rect.width.max(1.0) as i32, TOP as i32)
         .on_message(move |raw, msg, wp, lp| {
             let hwnd = raw.cast();
+            super::shell_menu::press::observe(hwnd, msg, wp);
             if unsafe { common::defer_pane_show(hwnd, msg, lp, show_prepared.get()) } {
                 return Some(0);
             }
@@ -1356,6 +1361,9 @@ pub(super) fn create(
                         }
                         (callback.borrow_mut())(Event::PaneItemFocus);
                         invalidate(hwnd);
+                        if super::shell_menu::use_compact() {
+                            super::shell_menu::press::begin(hwnd, &state.selected(), false);
+                        }
                     }
                     return Some(0);
                 }
@@ -1390,7 +1398,7 @@ pub(super) fn create(
                             button, width, TOP + ROW_INSET + (row - state.scroll) as f32 * ROW,
                         ) {
                             let anchor = super::menu::screen_button(hwnd, bounds, dpi_scale);
-                            show_result_menu(hwnd, anchor, state.selected(), &model.borrow(), false, Rc::clone(&callback));
+                            show_result_menu(hwnd, anchor, state.selected(), &model.borrow(), false, Rc::clone(&callback), None);
                         }
                         if let Some(tip) = &mut tooltip { tip.hide(); }
                         invalidate(hwnd);
@@ -1604,7 +1612,8 @@ pub(super) fn create(
                     }
                     if let Some(tip) = &mut tooltip { tip.hide(); }
                     invalidate(hwnd);
-                    show_result_menu(hwnd, super::menu::Anchor::Point(point), state.selected(), &model.borrow(), true, Rc::clone(&callback));
+                    let press = super::shell_menu::press::claim(hwnd, lp);
+                    show_result_menu(hwnd, super::menu::Anchor::Point(point), state.selected(), &model.borrow(), true, Rc::clone(&callback), press);
                     return Some(0);
                 }
                 WM_PAINT => {

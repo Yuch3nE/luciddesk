@@ -2514,7 +2514,7 @@ mod tests {
         }
         let outcome = super::super::shell_menu::show_modern_items_menu(
             hwnd, Anchor::Point(POINT { x: 180, y: 160 }), &[item],
-            luciddesk_core::PanelTheme::Dark, FlyoutMaterial::Standard(Backdrop::Acrylic), true,
+            luciddesk_core::PanelTheme::Dark, FlyoutMaterial::Standard(Backdrop::Acrylic), true, None,
         );
         unsafe { KillTimer(hwnd, 99); }
         assert_eq!(stage.get(), 2, "only a lasting switch should dismiss the menu");

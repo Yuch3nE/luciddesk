@@ -65,37 +65,47 @@ pub(super) fn has_svg(filename: &'static str) -> bool {
     load_svg_bytes(filename, true).is_some() || load_svg_bytes(filename, false).is_some()
 }
 
+const ALL_MAPPED_SVGS: &[&str] = &[
+    "windows.cut.svg",
+    "windows.copy.svg",
+    "windows.rename.svg",
+    "Windows.ModernShare.svg",
+    "windows.recycle.svg",
+    "windows.sendtomyphone.svg",
+    "RunAsAdmin.svg",
+    "windows.openwith.svg",
+    "windows.shortcut.opencontaining.svg",
+    "windows.opennewwindow.svg",
+    "PinToStartScreen.svg",
+    "windows.unpinfromstartscreen.svg",
+    "windows.pintohome.svg",
+    "windows.unpinfromhome.svg",
+    "windows.pintohomefile.svg",
+    "Windows.Zip.Action.svg",
+    "windows.compressedfile.extract.svg",
+    "windows.copyaspath.svg",
+    "windows.properties.svg",
+    "print.svg",
+    "windows.mount.svg",
+    "windows.eject.svg",
+    "windows.recyclebin.empty.svg",
+    "expandtoclassic.svg",
+];
+
+/// Warm both theme variants of the fixed icon set. No device-bound resources
+/// or extension-supplied artwork are kept alive by this pass.
+pub(super) fn prewarm() {
+    for &name in ALL_MAPPED_SVGS {
+        for dark in [true, false] {
+            let _ = load_svg_bytes(name, dark);
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::pane::{menu, render::Renderer};
-
-    const ALL_MAPPED_SVGS: &[&str] = &[
-        "windows.cut.svg",
-        "windows.copy.svg",
-        "windows.rename.svg",
-        "Windows.ModernShare.svg",
-        "windows.recycle.svg",
-        "windows.sendtomyphone.svg",
-        "RunAsAdmin.svg",
-        "windows.openwith.svg",
-        "windows.shortcut.opencontaining.svg",
-        "windows.opennewwindow.svg",
-        "PinToStartScreen.svg",
-        "windows.unpinfromstartscreen.svg",
-        "windows.pintohome.svg",
-        "windows.unpinfromhome.svg",
-        "windows.pintohomefile.svg",
-        "Windows.Zip.Action.svg",
-        "windows.compressedfile.extract.svg",
-        "windows.copyaspath.svg",
-        "windows.properties.svg",
-        "print.svg",
-        "windows.mount.svg",
-        "windows.eject.svg",
-        "windows.recyclebin.empty.svg",
-        "expandtoclassic.svg",
-    ];
 
     const DUAL_TONE_BLUE_ACCENT_SVGS: &[&str] = &[
         "windows.cut.svg",
