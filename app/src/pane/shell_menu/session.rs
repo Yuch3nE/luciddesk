@@ -408,6 +408,7 @@ pub(super) fn prepare(
     if identities.is_empty() {
         return None;
     }
+    crate::pane::menu_idle::note_activity();
     let selected = Arc::from(identities);
     Some(Prepared {
         owner: crate::pane::window::MenuOwner::capture(owner),
@@ -519,6 +520,7 @@ impl Pending {
         point: POINT,
         show: impl FnOnce(MenuView) -> i32,
     ) -> Result<Outcome, String> {
+        let _menu = crate::pane::menu_idle::MenuScope::enter(false);
         let exchange = &self.exchange;
         let finished = exchange.finished.as_raw_handle();
         if wait(&[exchange.ready.as_raw_handle(), finished], false, None)? == 0 {

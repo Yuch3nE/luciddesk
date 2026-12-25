@@ -20,7 +20,7 @@ use windows::{
         Foundation::{S_FALSE, S_OK},
         Graphics::{
             Direct3D11::{ID3D11Device, ID3D11DeviceContext, ID3D11Texture2D},
-            Dxgi::IDXGISwapChain1,
+            Dxgi::{IDXGIDevice3, IDXGISwapChain1},
         },
         System::{
             Com::{COINIT_APARTMENTTHREADED, CoIncrementMTAUsage, CoInitializeEx, CoUninitialize},
@@ -92,6 +92,16 @@ pub fn clear_thread_cache() {
 #[must_use]
 pub fn has_cached_gpu_device() -> bool {
     GPU_DEVICE.with(|slot| slot.borrow().is_some())
+}
+
+/// Release unused driver buffers without creating a device or invalidating live surfaces.
+pub fn trim_cached_gpu_device() {
+    let device = GPU_DEVICE.with(|slot| slot.try_borrow().ok()?.clone());
+    if let Some(device) = device
+        && let Ok(dxgi) = device.d3d_device().cast::<IDXGIDevice3>()
+    {
+        unsafe { dxgi.Trim() };
+    }
 }
 
 /// Shared UI-thread `Compositor` backed by a single `DispatcherQueueController`.
@@ -524,6 +534,20 @@ impl GeometricClip {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn trim_neither_initializes_nor_replaces_the_shared_device() {
+        let _com = ComApartment::enter();
+        clear_thread_cache();
+        trim_cached_gpu_device();
+        assert!(!has_cached_gpu_device());
+        prefer_warp_for_thread();
+        let device = gpu_device_with_fallback_log(|_| {}).unwrap();
+        trim_cached_gpu_device();
+        let reused = gpu_device_with_fallback_log(|_| {}).unwrap();
+        assert_eq!(device.d3d_device().as_raw(), reused.d3d_device().as_raw());
+        clear_thread_cache();
+    }
 
     #[test]
     fn warp_preference_is_thread_local_and_cleared_with_graphics() {

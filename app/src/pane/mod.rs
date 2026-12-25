@@ -69,6 +69,7 @@ pub(crate) use shell_menu::run_menu_host;
 mod theme;
 
 pub(crate) mod menu;
+mod menu_idle;
 mod dropdown;
 use luciddesk_window::control_style;
 mod tooltip;

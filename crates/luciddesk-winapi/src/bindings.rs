@@ -48075,6 +48075,96 @@ pub mod Windows {
                 unsafe impl Send for IDXGIDevice {}
                 unsafe impl Sync for IDXGIDevice {}
                 windows_core::imp::define_interface!(
+                    IDXGIDevice1,
+                    IDXGIDevice1_Vtbl,
+                    0x77db970f_6276_48ba_ba28_070143b4392c
+                );
+                impl core::ops::Deref for IDXGIDevice1 {
+                    type Target = IDXGIDevice;
+                    fn deref(&self) -> &Self::Target {
+                        unsafe { core::mem::transmute(self) }
+                    }
+                }
+                windows_core::imp::interface_hierarchy!(
+                    IDXGIDevice1,
+                    windows_core::IUnknown,
+                    IDXGIObject,
+                    IDXGIDevice
+                );
+                #[repr(C)]
+                #[doc(hidden)]
+                pub struct IDXGIDevice1_Vtbl {
+                    pub base__: IDXGIDevice_Vtbl,
+                    SetMaximumFrameLatency: usize,
+                    GetMaximumFrameLatency: usize,
+                }
+                unsafe impl Send for IDXGIDevice1 {}
+                unsafe impl Sync for IDXGIDevice1 {}
+                windows_core::imp::define_interface!(
+                    IDXGIDevice2,
+                    IDXGIDevice2_Vtbl,
+                    0x05008617_fbfd_4051_a790_144884b4f6a9
+                );
+                impl core::ops::Deref for IDXGIDevice2 {
+                    type Target = IDXGIDevice1;
+                    fn deref(&self) -> &Self::Target {
+                        unsafe { core::mem::transmute(self) }
+                    }
+                }
+                windows_core::imp::interface_hierarchy!(
+                    IDXGIDevice2,
+                    windows_core::IUnknown,
+                    IDXGIObject,
+                    IDXGIDevice,
+                    IDXGIDevice1
+                );
+                #[repr(C)]
+                #[doc(hidden)]
+                pub struct IDXGIDevice2_Vtbl {
+                    pub base__: IDXGIDevice1_Vtbl,
+                    OfferResources: usize,
+                    ReclaimResources: usize,
+                    EnqueueSetEvent: usize,
+                }
+                unsafe impl Send for IDXGIDevice2 {}
+                unsafe impl Sync for IDXGIDevice2 {}
+                windows_core::imp::define_interface!(
+                    IDXGIDevice3,
+                    IDXGIDevice3_Vtbl,
+                    0x6007896c_3244_4afd_bf18_a6d3beda5023
+                );
+                impl core::ops::Deref for IDXGIDevice3 {
+                    type Target = IDXGIDevice2;
+                    fn deref(&self) -> &Self::Target {
+                        unsafe { core::mem::transmute(self) }
+                    }
+                }
+                windows_core::imp::interface_hierarchy!(
+                    IDXGIDevice3,
+                    windows_core::IUnknown,
+                    IDXGIObject,
+                    IDXGIDevice,
+                    IDXGIDevice1,
+                    IDXGIDevice2
+                );
+                impl IDXGIDevice3 {
+                    pub unsafe fn Trim(&self) {
+                        unsafe {
+                            (windows_core::Interface::vtable(self).Trim)(
+                                windows_core::Interface::as_raw(self),
+                            );
+                        }
+                    }
+                }
+                #[repr(C)]
+                #[doc(hidden)]
+                pub struct IDXGIDevice3_Vtbl {
+                    pub base__: IDXGIDevice2_Vtbl,
+                    pub Trim: unsafe extern "system" fn(*mut core::ffi::c_void),
+                }
+                unsafe impl Send for IDXGIDevice3 {}
+                unsafe impl Sync for IDXGIDevice3 {}
+                windows_core::imp::define_interface!(
                     IDXGIDeviceSubObject,
                     IDXGIDeviceSubObject_Vtbl,
                     0x3d3e0379_f9de_4d58_bb6c_18d62992f1a6

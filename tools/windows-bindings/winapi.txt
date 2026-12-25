@@ -436,6 +436,7 @@ Windows.Win32.Graphics.Dxgi.DXGI_USAGE
 Windows.Win32.Graphics.Dxgi.IDXGIAdapter1
 Windows.Win32.Graphics.Dxgi.IDXGIAdapter3
 Windows.Win32.Graphics.Dxgi.IDXGIDevice
+Windows.Win32.Graphics.Dxgi.IDXGIDevice3
 Windows.Win32.Graphics.Dxgi.IDXGIFactory1
 Windows.Win32.Graphics.Dxgi.IDXGIObject
 Windows.Win32.Graphics.Dxgi.IDXGISwapChain

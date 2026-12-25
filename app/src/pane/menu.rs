@@ -1254,6 +1254,7 @@ fn show_level_with_options(
     show_more_command: Option<i32>,
     win11_style: bool,
 ) -> i32 {
+    let _menu = super::menu_idle::MenuScope::enter(win11_style);
     if win11_style {
         clear_file_menu_busy_cursor();
     }

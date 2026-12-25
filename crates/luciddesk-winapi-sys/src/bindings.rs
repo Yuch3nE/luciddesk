@@ -1324,9 +1324,11 @@ pub mod Windows {
                 windows_link::link!("kernel32.dll" "system" fn GlobalLock(hmem : super::super::Foundation::HGLOBAL) -> *mut core::ffi::c_void);
                 windows_link::link!("kernel32.dll" "system" fn GlobalSize(hmem : super::super::Foundation::HGLOBAL) -> usize);
                 windows_link::link!("kernel32.dll" "system" fn GlobalUnlock(hmem : super::super::Foundation::HGLOBAL) -> crate::core::BOOL);
+                windows_link::link!("kernel32.dll" "system" fn HeapSetInformation(heaphandle : super::super::Foundation::HANDLE, heapinformationclass : HEAP_INFORMATION_CLASS, heapinformation : *const core::ffi::c_void, heapinformationlength : usize) -> crate::core::BOOL);
                 windows_link::link!("kernel32.dll" "system" fn HeapSummary(hheap : super::super::Foundation::HANDLE, dwflags : u32, lpsummary : *mut HEAP_SUMMARY) -> crate::core::BOOL);
                 pub type GLOBAL_ALLOC_FLAGS = u32;
                 pub const GMEM_MOVEABLE: GLOBAL_ALLOC_FLAGS = 2;
+                pub type HEAP_INFORMATION_CLASS = i32;
                 #[repr(C)]
                 #[derive(Clone, Copy, Default)]
                 pub struct HEAP_SUMMARY {
@@ -1336,6 +1338,7 @@ pub mod Windows {
                     pub cbReserved: usize,
                     pub cbMaxReserve: usize,
                 }
+                pub const HeapOptimizeResources: HEAP_INFORMATION_CLASS = 3;
             }
             pub mod Ole {
                 windows_link::link!("ole32.dll" "system" fn OleFlushClipboard() -> crate::core::HRESULT);
@@ -1513,6 +1516,13 @@ pub mod Windows {
             pub mod SystemServices {
                 pub const GUID_POWER_SAVING_STATUS: crate::core::GUID =
                     crate::core::GUID::from_u128(0xe00958c0_c213_4ace_ac77_fecced2eeea5);
+                pub const HEAP_OPTIMIZE_RESOURCES_CURRENT_VERSION: u32 = 1;
+                #[repr(C)]
+                #[derive(Clone, Copy, Default)]
+                pub struct HEAP_OPTIMIZE_RESOURCES_INFORMATION {
+                    pub Version: u32,
+                    pub Flags: u32,
+                }
                 pub const MK_CONTROL: MODIFIERKEYS_FLAGS = 8;
                 pub const MK_LBUTTON: MODIFIERKEYS_FLAGS = 1;
                 pub const MK_MBUTTON: MODIFIERKEYS_FLAGS = 16;

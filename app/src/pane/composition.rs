@@ -743,6 +743,7 @@ impl Surface {
         dirty: Option<windows_sys::Win32::Foundation::RECT>,
         ink_retry: bool,
     ) -> Result<bool> {
+        super::menu_idle::note_activity();
         // DWM owns display synchronization. Never make the common UI thread wait
         // for every pane's vertical blank; a full queue retries the latest state.
         let result = if let Some(r) = dirty {

@@ -42,6 +42,7 @@ pub(super) struct GraphicsLifetime;
 impl Drop for GraphicsLifetime {
     fn drop(&mut self) {
         crate::pane::render_debug::render_trace(format_args!("shutdown: graphics caches begin"));
+        super::menu_idle::cancel();
         crate::plugins::shutdown();
         super::acrylic::clear_thread_cache();
         layer::clear_thread_cache();

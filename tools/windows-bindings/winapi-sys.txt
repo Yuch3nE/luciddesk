@@ -411,6 +411,8 @@ Windows.Win32.System.Memory.GlobalLock
 Windows.Win32.System.Memory.GlobalSize
 Windows.Win32.System.Memory.GlobalUnlock
 Windows.Win32.System.Memory.HEAP_SUMMARY
+Windows.Win32.System.Memory.HeapOptimizeResources
+Windows.Win32.System.Memory.HeapSetInformation
 Windows.Win32.System.Memory.HeapSummary
 Windows.Win32.System.Ole.CF_HDROP
 Windows.Win32.System.Ole.CF_UNICODETEXT
@@ -474,6 +476,8 @@ Windows.Win32.System.SystemInformation.GetSystemTime
 Windows.Win32.System.SystemInformation.GetTickCount
 Windows.Win32.System.SystemInformation.OSVERSIONINFOW
 Windows.Win32.System.SystemServices.GUID_POWER_SAVING_STATUS
+Windows.Win32.System.SystemServices.HEAP_OPTIMIZE_RESOURCES_CURRENT_VERSION
+Windows.Win32.System.SystemServices.HEAP_OPTIMIZE_RESOURCES_INFORMATION
 Windows.Win32.System.SystemServices.MK_CONTROL
 Windows.Win32.System.SystemServices.MK_LBUTTON
 Windows.Win32.System.SystemServices.MK_RBUTTON
