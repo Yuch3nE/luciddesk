@@ -222,7 +222,7 @@ cargo test -p luciddesk --bin luciddesk --locked --offline normal_interactions_d
 - 普通、文件夹、搜索面板的移动/缩放结束共用 `save_panel_geometry`，只更新面板矩形与显示器布局，以一个事务提交；无变化不产生行更新，不遍历桌面项目、不读写 TOML。失败回滚数据库及本次内存工作区修改。
 - 搜索面板继续使用 `panels.kind=search` 保存外观和布局；搜索词、分页结果、选择、滚动均为临时内存状态，不新增历史或结果表。文件夹导航和枚举结果同样不持久化。
 
-统一诊断日志默认 Error，桌面同步和 Debug 菜单诊断统一进入 `logs/diagnostic.log`，不再追加 `workspace.log` / `menu-presenter.log`。相同消息保留 30 秒去重；不同消息合计每 30 秒最多写 64 条，超出计数在下次允许写入时通过 `rate_limited` 报告，无后台定时落盘。日志目录不可写时退避 5 秒，下一个事件触发重试；日志头的系统信息在首次写入时缓存。显式启用的渲染跟踪仍为独立支持工具。
+统一诊断日志默认 Error，桌面同步和 Debug 菜单诊断统一进入 `logs/diagnostic.log`，不再追加 `workspace.log`。相同消息保留 30 秒去重；不同消息合计每 30 秒最多写 64 条，超出计数在下次允许写入时通过 `rate_limited` 报告，无后台定时落盘。日志目录不可写时退避 5 秒，下一个事件触发重试；日志头的系统信息在首次写入时缓存。显式启用的渲染跟踪仍为独立支持工具。
 
 
 ### 独立诊断接口
