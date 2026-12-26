@@ -30,6 +30,8 @@ pub(super) fn apply(
     }
     let old = s.workspace.clone();
     let defaults = s.workspace.appearance_or_default();
+    let global_options = s.workspace.pane_options();
+    let current_options = s.workspace.panel_options(target);
     let icons = s.workspace.icon_defaults();
     {
         let panel = s
@@ -46,7 +48,9 @@ pub(super) fn apply(
                     .clamp(0.0, luciddesk_core::PaneOptions::MAX_CORNER_RADIUS);
                 let (min, max) = luciddesk_core::PaneOptions::GRID_SCALE_RANGE;
                 options.grid_scale = options.grid_scale.round().clamp(min, max);
-                panel.set_pane_options(Some(options));
+                let mut overrides = panel.pane_options().unwrap_or_default();
+                overrides.update_diff(global_options, current_options, options);
+                panel.set_pane_options((!overrides.is_empty()).then_some(overrides));
             }
             Change::TabStyle(style) => panel.set_tab_style(style),
             Change::TabLeftAligned(value) => panel.set_tab_left_aligned(value),
@@ -186,27 +190,46 @@ mod tests {
     }
 
     #[test]
-    fn global_gestures_preserve_panel_options_in_memory_and_storage() {
+    fn global_gestures_preserve_overridden_fields_and_inherit_untouched_ones() {
         let _sta = crate::pane::test_support::apartment();
         let (state, id, custom) = custom_panel();
         create_view(&state, id).unwrap();
         {
             let mut s = state.borrow_mut();
             let original = s.workspace.pane_options();
+            // corner_radius was NOT overridden on `id`, so it inherits global preview.
             preview_radius(&mut s, 3.0);
-            assert_eq!(s.views[0].model.borrow().options, custom);
+            assert_eq!(s.views[0].model.borrow().options.corner_radius, 3.0);
             preview_radius(&mut s, original.corner_radius);
             commit_radius(&mut s, original.corner_radius).unwrap();
+            // grid_scale WAS overridden (200.0) on `id`, so global preview preserves it.
             preview_grid(&mut s, 150.0);
             commit_grid(&mut s, original.grid_scale).unwrap();
+            assert_eq!(s.views[0].model.borrow().options.grid_scale, custom.grid_scale);
             assert_eq!(s.workspace.panel_options(PanelId::new(2)).grid_scale, 150.0);
         }
+        // snap and text_protection were NOT overridden -> inherit global toggle!
         handle(&state, id, Event::ToggleSnap).unwrap();
+        handle(&state, id, Event::ToggleTextProtection).unwrap();
+        // text_shadow WAS overridden (On) -> preserves On even when global becomes Off!
         handle(&state, id, Event::SetTextShadow(luciddesk_core::TextShadow::Off)).unwrap();
         let s = state.borrow();
-        assert_eq!(s.views[0].model.borrow().options, custom);
+        let resolved = s.views[0].model.borrow().options;
+        assert_eq!(resolved.border, custom.border);
+        assert_eq!(resolved.grid_scale, custom.grid_scale);
+        assert_eq!(resolved.text_shadow, custom.text_shadow);
+        assert!(!resolved.snap);
+        assert!(resolved.text_protection);
         let loaded = s.store.load_workspace().unwrap();
-        assert_eq!(loaded.panel(id).unwrap().pane_options(), Some(custom));
+        assert_eq!(
+            loaded.panel(id).unwrap().pane_options(),
+            Some(luciddesk_core::PaneOptionsOverride {
+                border: Some(false),
+                grid_scale: Some(200.0),
+                text_shadow: Some(luciddesk_core::TextShadow::On),
+                ..Default::default()
+            })
+        );
         assert_eq!(loaded.pane_options().text_shadow, luciddesk_core::TextShadow::Off);
         assert_eq!(loaded.pane_options().grid_scale, 150.0);
     }
@@ -281,7 +304,10 @@ mod tests {
         app.workspace.set_appearance_defaults(PanelTheme::Dark, luciddesk_core::Backdrop::Acrylic);
         {
             let panel = app.workspace.panel_mut(target).unwrap();
-            panel.set_pane_options(Some(PaneOptions { border: true, ..options }));
+            panel.set_pane_options(Some(luciddesk_core::PaneOptionsOverride {
+                border: Some(true),
+                ..Default::default()
+            }));
             panel.set_tab_style(Some(PanelTabStyle::Button));
             panel.set_tab_left_aligned(Some(true));
             panel.set_header_divider(Some(false));

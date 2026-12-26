@@ -35,7 +35,9 @@ impl Workspace {
     }
     #[must_use]
     pub fn panel_options(&self, id: PanelId) -> PaneOptions {
-        self.panel(id).and_then(Panel::pane_options).unwrap_or(self.pane_options)
+        self.panel(id)
+            .and_then(Panel::pane_options)
+            .map_or(self.pane_options, |overrides| overrides.apply(self.pane_options))
     }
 
     pub const fn icon_defaults(&self) -> crate::IconDisplay { self.icon_defaults }

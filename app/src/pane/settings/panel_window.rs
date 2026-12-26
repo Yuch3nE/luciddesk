@@ -1449,7 +1449,10 @@ mod tests {
         let mut app = crate::pane::tests::test_state();
         let id = PanelId::new(1);
         let other = PanelId::new(2);
-        let custom = PaneOptions { grid_scale: 175.0, ..PaneOptions::DEFAULT };
+        let custom = luciddesk_core::PaneOptionsOverride {
+            grid_scale: Some(175.0),
+            ..Default::default()
+        };
         for target in [id, other] {
             app.workspace.panel_mut(target).unwrap().set_pane_options(Some(custom));
         }

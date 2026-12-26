@@ -1,5 +1,5 @@
 //! Pane state and presentation.
-use crate::{Backdrop, PaneOptions, PanelId, PanelTheme, RectDip};
+use crate::{Backdrop, PaneOptionsOverride, PanelId, PanelTheme, RectDip};
 use std::path::{Path, PathBuf};
 
 #[derive(serde::Serialize, serde::Deserialize, Clone, Debug, PartialEq)]
@@ -69,7 +69,7 @@ pub struct Panel {
     locked: bool,
     backdrop: Backdrop,
     #[serde(default)]
-    pane_options: Option<PaneOptions>,
+    pane_options: Option<PaneOptionsOverride>,
     #[serde(default)]
     tab_style: Option<PanelTabStyle>,
     #[serde(default)]
@@ -137,8 +137,10 @@ impl Panel {
         }
     }
 
-    pub fn pane_options(&self) -> Option<PaneOptions> { self.pane_options }
-    pub fn set_pane_options(&mut self, value: Option<PaneOptions>) { self.pane_options = value; }
+    pub fn pane_options(&self) -> Option<PaneOptionsOverride> { self.pane_options }
+    pub fn set_pane_options(&mut self, value: Option<PaneOptionsOverride>) {
+        self.pane_options = value.filter(|v| !v.is_empty());
+    }
     pub fn tab_style(&self) -> Option<PanelTabStyle> { self.tab_style }
     pub fn set_tab_style(&mut self, value: Option<PanelTabStyle>) { self.tab_style = value; }
     pub fn tab_left_aligned(&self) -> Option<bool> { self.tab_left_aligned }

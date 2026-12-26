@@ -231,6 +231,7 @@ impl WorkspaceStore {
     /// # Errors
     /// Returns an error for invalid persisted data or a database failure.
     pub fn load_workspace(&self) -> Result<Workspace, StoreError> {
+        let global_options = self.load_pane_options()?;
         let icon_defaults = luciddesk_core::IconDisplay {
             icon_only: self.preference("pane_icon_only")?.as_deref() == Some("true"),
             size: self.preference("pane_icon_size")?.as_deref()
@@ -295,10 +296,26 @@ impl WorkspaceStore {
 
         let mut panels = Vec::new();
         let mut legacy_icons = Vec::new();
+        let mut legacy_options = Vec::new();
         for row in rows {
-            let row = row?;
+            let mut row = row?;
             let missing_icons = row.icon_display.is_none();
-            let panel = row.into_panel(icon_defaults)?;
+            let saved = row.pane_options.take();
+            let mut panel = row.into_panel(icon_defaults)?;
+            if let Some(value) = saved {
+                let raw: serde_json::Value = serde_json::from_str(&value)
+                    .map_err(|_| StoreError::InvalidData("invalid panel options".into()))?;
+                let version = raw.get("v").and_then(serde_json::Value::as_u64).unwrap_or(0);
+                let mut options: luciddesk_core::PaneOptionsOverride = serde_json::from_value(raw)
+                    .map_err(|_| StoreError::InvalidData("invalid panel options".into()))?;
+                if version < 2 {
+                    // Old snapshots have no override markers. Preserve every difference
+                    // from this workspace, including values equal to factory defaults.
+                    options.prune_matching(global_options);
+                    legacy_options.push((panel.id(), value, options));
+                }
+                panel.set_pane_options(Some(options));
+            }
             if missing_icons {
                 legacy_icons.push(panel.id());
             }
@@ -344,6 +361,29 @@ impl WorkspaceStore {
             let backdrop = decode_backdrop(parts[1], Some(opacity), color)?;
             workspace.set_appearance(theme, backdrop);
         }
+        workspace.set_pane_options(global_options);
+        tabs::load(&self.connection, &mut workspace)?;
+        // Migrate once, before a later global-only edit can change the comparison.
+        // Leave any concurrently updated row alone.
+        if !legacy_options.is_empty() {
+            let tx = self.connection.unchecked_transaction()?;
+            for (id, original, options) in legacy_options {
+                let key = format!("panel_options:{id}");
+                if options.is_empty() {
+                    tx.execute("DELETE FROM metadata WHERE key=?1 AND value=?2", params![key, original])?;
+                } else {
+                    tx.execute(
+                        "UPDATE metadata SET value=?3 WHERE key=?1 AND value=?2",
+                        params![key, original, encode_panel_options(options)?],
+                    )?;
+                }
+            }
+            tx.commit()?;
+        }
+        Ok(workspace)
+    }
+
+    fn load_pane_options(&self) -> Result<luciddesk_core::PaneOptions, StoreError> {
         let options = self.preference("pane_options")?;
         if let Some(value) = options {
             let parts = value.split('|').collect::<Vec<_>>();
@@ -353,13 +393,19 @@ impl WorkspaceStore {
                 Some("off") => luciddesk_core::TextShadow::Off,
                 _ => return Err(StoreError::InvalidData("invalid text shadow".into())),
             };
-            let grid_scale = if (6..=7).contains(&parts.len()) {
+            let adaptive_text = match parts.get(7).copied() {
+                None | Some("panel") => luciddesk_core::AdaptiveText::Panel,
+                Some("off") => luciddesk_core::AdaptiveText::Off,
+                Some("local") => luciddesk_core::AdaptiveText::Local,
+                _ => return Err(StoreError::InvalidData("invalid adaptive text".into())),
+            };
+            let grid_scale = if (6..=8).contains(&parts.len()) {
                 let value: f32 = parts[5].parse().map_err(|_| StoreError::InvalidData("invalid grid scale".into()))?;
                 let (min, max) = luciddesk_core::PaneOptions::GRID_SCALE_RANGE;
                 if !(min..=max).contains(&value) { return Err(StoreError::InvalidData("invalid grid scale".into())); }
                 value
             } else { 100.0 };
-            let base = if (6..=7).contains(&parts.len()) { &parts[..5] } else { parts.as_slice() };
+            let base = if (6..=8).contains(&parts.len()) { &parts[..5] } else { parts.as_slice() };
             let [radius, border, snap, text @ ..] = base else {
                 return Err(StoreError::InvalidData("invalid pane options".into()));
             };
@@ -372,9 +418,10 @@ impl WorkspaceStore {
             if !(0.0..=luciddesk_core::PaneOptions::MAX_CORNER_RADIUS).contains(&corner_radius) {
                 return Err(invalid());
             }
-            workspace.set_pane_options(luciddesk_core::PaneOptions {
+            Ok(luciddesk_core::PaneOptions {
                 corner_radius,
                 grid_scale,
+                adaptive_text,
                 text_shadow,
                 border: border.parse().map_err(|_| invalid())?,
                 snap: snap.parse().map_err(|_| invalid())?,
@@ -389,10 +436,10 @@ impl WorkspaceStore {
                     [_, enabled] => enabled.parse().map_err(|_| invalid())?,
                     _ => return Err(invalid()),
                 },
-            });
+            })
+        } else {
+            Ok(luciddesk_core::PaneOptions::DEFAULT)
         }
-        tabs::load(&self.connection, &mut workspace)?;
-        Ok(workspace)
     }
 
     /// Updates only global pane options.
@@ -545,6 +592,12 @@ fn initialize_schema(connection: &Connection, check: SchemaCheck) -> Result<(), 
     Ok(())
 }
 
+fn encode_panel_options(options: luciddesk_core::PaneOptionsOverride) -> Result<String, StoreError> {
+    let mut value = serde_json::to_value(options).map_err(|e| StoreError::InvalidData(e.to_string()))?;
+    value["v"] = serde_json::Value::from(2);
+    serde_json::to_string(&value).map_err(|e| StoreError::InvalidData(e.to_string()))
+}
+
 fn save_panels(transaction: &Transaction<'_>, workspace: &Workspace) -> Result<(), StoreError> {
     let mut set = transaction.prepare_cached(
         "INSERT INTO metadata(key,value) VALUES (?1,?2)
@@ -575,9 +628,9 @@ fn save_panels(transaction: &Transaction<'_>, workspace: &Workspace) -> Result<(
             }
         }
         let key = format!("panel_options:{id}");
-        if let Some(options) = panel.pane_options() {
-            let value = serde_json::to_string(&options).map_err(|e| StoreError::InvalidData(e.to_string()))?;
-            set.execute([key.as_str(), value.as_str()])?;
+        if let Some(options) = panel.pane_options().filter(|o| !o.is_empty()) {
+            let encoded = encode_panel_options(options)?;
+            set.execute([key.as_str(), encoded.as_str()])?;
         } else {
             clear.execute([key])?;
         }
@@ -729,11 +782,6 @@ impl PersistedPanel {
         }
         panel.set_always_on_top(self.always_on_top);
         panel.set_auto_hide(self.auto_hide);
-        if let Some(value) = self.pane_options {
-            let options = serde_json::from_str(&value)
-                .map_err(|_| StoreError::InvalidData("invalid panel options".into()))?;
-            panel.set_pane_options(Some(options));
-        }
         if let Some(value) = self.tab_style {
             let style = luciddesk_core::PanelTabStyle::parse(&value)
                 .ok_or_else(|| StoreError::InvalidData("invalid panel tab style".into()))?;

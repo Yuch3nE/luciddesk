@@ -11,14 +11,19 @@ fn encode_panel_text(text: luciddesk_core::PanelText) -> &'static str {
 }
 
 pub(super) fn encode_pane_options(options: luciddesk_core::PaneOptions) -> String {
-    use luciddesk_core::TextShadow;
+    use luciddesk_core::{AdaptiveText, TextShadow};
     let shadow = match options.text_shadow {
         TextShadow::Auto => "auto",
         TextShadow::On => "on",
         TextShadow::Off => "off",
     };
+    let adaptive = match options.adaptive_text {
+        AdaptiveText::Off => "off",
+        AdaptiveText::Panel => "panel",
+        AdaptiveText::Local => "local",
+    };
     format!(
-        "{}|{}|{}|{}|{}|{}|{shadow}",
+        "{}|{}|{}|{}|{}|{}|{shadow}|{adaptive}",
         options.corner_radius, options.border, options.snap,
         encode_panel_text(options.text), options.text_protection, options.grid_scale
     )

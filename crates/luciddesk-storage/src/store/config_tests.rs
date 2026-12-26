@@ -121,12 +121,25 @@ fn text_shadow_is_independent_from_backing_and_defaults_to_auto() {
     use luciddesk_core::{PaneOptions, TextShadow};
     let (dir, store) = open();
     for mode in [TextShadow::On, TextShadow::Off, TextShadow::Auto] {
-        let options = PaneOptions { text_shadow: mode, text_protection: true, ..PaneOptions::DEFAULT };
-        store.save_pane_options(options).unwrap();
-        let reopened = WorkspaceStore::open(&dir.path().join("workspace.db")).unwrap();
-        assert_eq!(reopened.load_workspace().unwrap().pane_options(), options);
+        for adaptive in [
+            luciddesk_core::AdaptiveText::Off,
+            luciddesk_core::AdaptiveText::Panel,
+            luciddesk_core::AdaptiveText::Local,
+        ] {
+            let options = PaneOptions {
+                text_shadow: mode,
+                adaptive_text: adaptive,
+                text_protection: true,
+                ..PaneOptions::DEFAULT
+            };
+            store.save_pane_options(options).unwrap();
+            let reopened = WorkspaceStore::open(&dir.path().join("workspace.db")).unwrap();
+            assert_eq!(reopened.load_workspace().unwrap().pane_options(), options);
+        }
     }
     let invalid = "config_version=1\n[panel_defaults]\ntext_shadow='invalid'\n".parse().unwrap();
+    assert!(config::decode(&invalid).is_err());
+    let invalid = "config_version=1\n[panel_defaults]\nadaptive_text='invalid'\n".parse().unwrap();
     assert!(config::decode(&invalid).is_err());
 }
 
@@ -335,7 +348,7 @@ fn missing_fields_default_and_malformed_tables_do_not() {
         .parse()
         .unwrap();
     let values = config::decode(&doc).unwrap();
-    assert_eq!(values["pane_options"], "2.5|true|true|auto|false|100|auto");
+    assert_eq!(values["pane_options"], "2.5|true|true|auto|false|100|auto|panel");
     for invalid in [
         "config_version=1\nappearance=2",
         "config_version=1\n[appearance.solid]\ncolor='blue'",

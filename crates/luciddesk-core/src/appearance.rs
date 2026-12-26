@@ -80,6 +80,15 @@ pub enum PanelText {
 
 #[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
+pub enum AdaptiveText {
+    Off,
+    #[default]
+    Panel,
+    Local,
+}
+
+#[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
 pub enum TextShadow {
     #[default]
     Auto,
@@ -111,6 +120,8 @@ pub struct PaneOptions {
     pub border: bool,
     pub snap: bool,
     pub text: PanelText,
+    #[serde(default)]
+    pub adaptive_text: AdaptiveText,
     pub text_protection: bool,
     #[serde(default)]
     pub text_shadow: TextShadow,
@@ -125,6 +136,7 @@ impl PaneOptions {
         border: true,
         snap: true,
         text: PanelText::Auto,
+        adaptive_text: AdaptiveText::Panel,
         text_protection: false,
         text_shadow: TextShadow::Auto,
     };
@@ -133,6 +145,134 @@ impl PaneOptions {
 impl Default for PaneOptions {
     fn default() -> Self {
         Self::DEFAULT
+    }
+}
+
+/// Per-panel sparse overrides for [`PaneOptions`]. `None` fields inherit the
+/// workspace global value, so customizing one field (such as icon scale or
+/// corner radius) never freezes unrelated fields like text contrast backing.
+#[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, Default, PartialEq)]
+pub struct PaneOptionsOverride {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub corner_radius: Option<f32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub grid_scale: Option<f32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub border: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub snap: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text: Option<PanelText>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub adaptive_text: Option<AdaptiveText>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text_protection: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text_shadow: Option<TextShadow>,
+}
+
+impl PaneOptionsOverride {
+    #[must_use]
+    pub const fn is_empty(&self) -> bool {
+        self.corner_radius.is_none()
+            && self.grid_scale.is_none()
+            && self.border.is_none()
+            && self.snap.is_none()
+            && self.text.is_none()
+            && self.adaptive_text.is_none()
+            && self.text_protection.is_none()
+            && self.text_shadow.is_none()
+    }
+
+    #[must_use]
+    pub fn apply(self, base: PaneOptions) -> PaneOptions {
+        PaneOptions {
+            corner_radius: self.corner_radius.unwrap_or(base.corner_radius),
+            grid_scale: self.grid_scale.unwrap_or(base.grid_scale),
+            border: self.border.unwrap_or(base.border),
+            snap: self.snap.unwrap_or(base.snap),
+            text: self.text.unwrap_or(base.text),
+            adaptive_text: self.adaptive_text.unwrap_or(base.adaptive_text),
+            text_protection: self.text_protection.unwrap_or(base.text_protection),
+            text_shadow: self.text_shadow.unwrap_or(base.text_shadow),
+        }
+    }
+
+    /// Record only the fields that changed between `current` and `updated`,
+    /// clearing a field override back to inheritance when set equal to `global`.
+    pub fn update_diff(&mut self, global: PaneOptions, current: PaneOptions, updated: PaneOptions) {
+        if updated.corner_radius != current.corner_radius {
+            self.corner_radius = (updated.corner_radius != global.corner_radius)
+                .then_some(updated.corner_radius);
+        }
+        if updated.grid_scale != current.grid_scale {
+            self.grid_scale =
+                (updated.grid_scale != global.grid_scale).then_some(updated.grid_scale);
+        }
+        if updated.border != current.border {
+            self.border = (updated.border != global.border).then_some(updated.border);
+        }
+        if updated.snap != current.snap {
+            self.snap = (updated.snap != global.snap).then_some(updated.snap);
+        }
+        if updated.text != current.text {
+            self.text = (updated.text != global.text).then_some(updated.text);
+        }
+        if updated.adaptive_text != current.adaptive_text {
+            self.adaptive_text =
+                (updated.adaptive_text != global.adaptive_text).then_some(updated.adaptive_text);
+        }
+        if updated.text_protection != current.text_protection {
+            self.text_protection = (updated.text_protection != global.text_protection)
+                .then_some(updated.text_protection);
+        }
+        if updated.text_shadow != current.text_shadow {
+            self.text_shadow =
+                (updated.text_shadow != global.text_shadow).then_some(updated.text_shadow);
+        }
+    }
+
+    /// Clear fields matching `base` (used when migrating legacy full-snapshot panel rows).
+    pub fn prune_matching(&mut self, base: PaneOptions) {
+        if self.corner_radius == Some(base.corner_radius) {
+            self.corner_radius = None;
+        }
+        if self.grid_scale == Some(base.grid_scale) {
+            self.grid_scale = None;
+        }
+        if self.border == Some(base.border) {
+            self.border = None;
+        }
+        if self.snap == Some(base.snap) {
+            self.snap = None;
+        }
+        if self.text == Some(base.text) {
+            self.text = None;
+        }
+        if self.adaptive_text == Some(base.adaptive_text) {
+            self.adaptive_text = None;
+        }
+        if self.text_protection == Some(base.text_protection) {
+            self.text_protection = None;
+        }
+        if self.text_shadow == Some(base.text_shadow) {
+            self.text_shadow = None;
+        }
+    }
+}
+
+impl From<PaneOptions> for PaneOptionsOverride {
+    fn from(options: PaneOptions) -> Self {
+        Self {
+            corner_radius: Some(options.corner_radius),
+            grid_scale: Some(options.grid_scale),
+            border: Some(options.border),
+            snap: Some(options.snap),
+            text: Some(options.text),
+            adaptive_text: Some(options.adaptive_text),
+            text_protection: Some(options.text_protection),
+            text_shadow: Some(options.text_shadow),
+        }
     }
 }
 

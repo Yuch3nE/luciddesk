@@ -74,6 +74,7 @@ grid_scale = 100.0
 border = true
 snap = true
 text = "auto"
+adaptive_text = "panel"
 text_protection = false
 text_shadow = "auto"
 
@@ -244,9 +245,13 @@ pub(super) fn decode(doc: &DocumentMut) -> Result<BTreeMap<String, String>, Stor
         return Err(error("invalid appearance.theme"));
     }
     let text = s(&["panel_defaults", "text"])?;
+    let adaptive = s(&["panel_defaults", "adaptive_text"])?;
     let shadow = s(&["panel_defaults", "text_shadow"])?;
     if !["auto", "on", "off"].contains(&shadow.as_str()) {
         return Err(error("invalid panel_defaults.text_shadow"));
+    }
+    if !["off", "panel", "local"].contains(&adaptive.as_str()) {
+        return Err(error("invalid panel_defaults.adaptive_text"));
     }
     if !["auto", "light", "dark"].contains(&text.as_str()) {
         return Err(error("invalid panel_defaults.text"));
@@ -318,7 +323,7 @@ pub(super) fn decode(doc: &DocumentMut) -> Result<BTreeMap<String, String>, Stor
     map.insert(
         "pane_options".into(),
         format!(
-            "{}|{}|{}|{text}|{}|{}|{shadow}",
+            "{}|{}|{}|{text}|{}|{}|{shadow}|{adaptive}",
             n(&["panel_defaults", "corner_radius"], 24.0)?,
             b(&["panel_defaults", "border"])?,
             b(&["panel_defaults", "snap"])?,
@@ -381,7 +386,7 @@ fn update(doc: &mut DocumentMut, key: &str, raw: &str) -> Result<(), StoreError>
         "auto_check_updates" => { set(doc, &["updates", "auto_check"], value(flag(raw)?)); }
         "log_level" => { validate_log_level(raw)?; set(doc, &["diagnostics", "level"], value(raw)); }
         "language" => { validate_language(raw)?; set(doc, &["language"], value(raw)); }
-        "pane_options" if (3..=7).contains(&parts.len()) => {
+        "pane_options" if (3..=8).contains(&parts.len()) => {
             let radius = match parts[0] {
                 "true" => 7.0,
                 "false" => 0.0,
@@ -393,6 +398,7 @@ fn update(doc: &mut DocumentMut, key: &str, raw: &str) -> Result<(), StoreError>
                 ("border", value(flag(parts[1])?)),
                 ("snap", value(flag(parts[2])?)),
                 ("text", value(*parts.get(3).unwrap_or(&"auto"))),
+                ("adaptive_text", value(*parts.get(7).unwrap_or(&"panel"))),
                 ("text_shadow", value(*parts.get(6).unwrap_or(&"auto"))),
                 (
                     "text_protection",

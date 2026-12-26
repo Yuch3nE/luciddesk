@@ -1004,3 +1004,93 @@ fn newer_schema_is_rejected_before_writing() {
     assert_eq!(std::fs::read(&path).unwrap(), before);
     assert!(!path.with_file_name("config.toml").exists());
 }
+
+#[test]
+fn sparse_panel_options_round_trip_and_legacy_snapshots_inherit_matching_globals() {
+    use luciddesk_core::{PaneOptions, PaneOptionsOverride, Panel, PanelId, RectDip, TextShadow};
+    let mut store = WorkspaceStore::open_in_memory().unwrap();
+    let mut workspace = Workspace::new();
+    let mut p1 = Panel::new(PanelId::new(1), "Games", RectDip::default());
+    p1.set_pane_options(Some(PaneOptionsOverride {
+        grid_scale: Some(125.0),
+        text_protection: Some(false),
+        ..Default::default()
+    }));
+    let p2 = Panel::new(PanelId::new(2), "Legacy", RectDip::default());
+    workspace.add_panel(p1).unwrap();
+    workspace.add_panel(p2).unwrap();
+    workspace.set_pane_options(PaneOptions {
+        text_protection: true,
+        text_shadow: TextShadow::On,
+        ..PaneOptions::DEFAULT
+    });
+    store.save_workspace(&workspace).unwrap();
+
+    // Only grid_scale differs from the saved workspace settings.
+    store
+        .save_preference(
+            "panel_options:2",
+            r#"{"corner_radius":6.0,"grid_scale":140.0,"border":true,"snap":true,"text":"Auto","text_protection":true,"text_shadow":"on"}"#,
+        )
+        .unwrap();
+
+    let loaded = store.load_workspace().unwrap();
+    // v2 explicit false override on panel 1 stays false even though global is true.
+    assert!(!loaded.panel_options(PanelId::new(1)).text_protection);
+    assert_eq!(loaded.panel_options(PanelId::new(1)).grid_scale, 125.0);
+    assert_eq!(loaded.panel_options(PanelId::new(1)).text_shadow, TextShadow::On);
+
+    // Legacy snapshot on panel 2 keeps its custom grid_scale (140) and inherits global text_protection & text_shadow.
+    assert_eq!(
+        loaded.panel(PanelId::new(2)).unwrap().pane_options(),
+        Some(PaneOptionsOverride {
+            grid_scale: Some(140.0),
+            ..Default::default()
+        })
+    );
+    assert!(loaded.panel_options(PanelId::new(2)).text_protection);
+    assert_eq!(loaded.panel_options(PanelId::new(2)).grid_scale, 140.0);
+    assert_eq!(loaded.panel_options(PanelId::new(2)).text_shadow, TextShadow::On);
+
+    // A global-only save must not reclassify the original snapshot on next load.
+    store.save_pane_options(PaneOptions::DEFAULT).unwrap();
+    let again = store.load_workspace().unwrap();
+    assert_eq!(again.panel_options(PanelId::new(2)).text_shadow, TextShadow::Auto);
+    assert_eq!(again.panel_options(PanelId::new(2)).grid_scale, 140.0);
+    assert_eq!(again.panel(PanelId::new(1)).unwrap().pane_options().unwrap().text_protection, Some(false));
+}
+
+#[test]
+fn legacy_panel_keeps_factory_values_that_differ_from_workspace() {
+    use luciddesk_core::{PaneOptions, Panel, PanelId, RectDip, TextShadow};
+    let mut store = WorkspaceStore::open_in_memory().unwrap();
+    let mut workspace = Workspace::new();
+    let id = PanelId::new(1);
+    let inherited = PanelId::new(2);
+    for panel in [id, inherited] {
+        workspace.add_panel(Panel::new(panel, "Legacy", RectDip::default())).unwrap();
+    }
+    let global = PaneOptions {
+        border: false,
+        grid_scale: 150.0,
+        text_protection: true,
+        text_shadow: TextShadow::On,
+        ..PaneOptions::DEFAULT
+    };
+    workspace.set_pane_options(global);
+    store.save_workspace(&workspace).unwrap();
+    store.save_preference("panel_options:1",
+        r#"{"corner_radius":6.0,"grid_scale":100.0,"border":true,"snap":true,"text":"Auto","text_protection":false,"text_shadow":"auto"}"#,
+    ).unwrap();
+    store.save_preference("panel_options:2", &serde_json::to_string(&global).unwrap()).unwrap();
+
+    let loaded = store.load_workspace().unwrap();
+    assert_eq!(loaded.panel_options(id), PaneOptions::DEFAULT);
+    assert_eq!(loaded.panel(inherited).unwrap().pane_options(), None);
+    assert!(store.preference("panel_options:2").unwrap().is_none());
+    let saved: serde_json::Value = serde_json::from_str(&store.preference("panel_options:1").unwrap().unwrap()).unwrap();
+    assert_eq!(saved, serde_json::json!({
+        "v": 2, "border": true, "grid_scale": 100.0, "text_protection": false, "text_shadow": "auto"
+    }));
+    assert_eq!(store.load_workspace().unwrap().panel_options(id), PaneOptions::DEFAULT);
+}

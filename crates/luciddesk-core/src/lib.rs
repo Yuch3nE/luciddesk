@@ -25,8 +25,8 @@ mod panel;
 mod workspace;
 
 pub use appearance::{
-    Backdrop, BackdropKind, GraphicsPreferences, PaneOptions, PanelText, PanelTheme, RenderMode,
-    TextShadow, TunableMaterial,
+    AdaptiveText, Backdrop, BackdropKind, GraphicsPreferences, PaneOptions, PaneOptionsOverride,
+    PanelText, PanelTheme, RenderMode, TextShadow, TunableMaterial,
 };
 pub use geometry::{GridPosition, PointDip, RectDip};
 pub use identity::{MonitorId, PanelId, ShellIdentity, ShellIdentityIndex};
