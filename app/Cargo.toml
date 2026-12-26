@@ -25,6 +25,7 @@ luciddesk-core.workspace = true
 luciddesk-shell.workspace = true
 luciddesk-storage.workspace = true
 tempfile = "3"
+hashlink = "0.12.2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 toml_edit = "0.25"

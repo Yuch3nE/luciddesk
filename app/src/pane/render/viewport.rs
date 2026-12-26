@@ -133,6 +133,14 @@ impl ViewportKey {
     }
 }
 
+pub(super) struct ViewportFrame {
+    pub grid: Grid,
+    pub scroll: f32,
+    pub content_dy: f32,
+    pub scrolling: bool,
+    pub unchanged: bool,
+}
+
 struct Snapshot {
     key: ViewportKey,
     grid: Grid,
@@ -142,7 +150,7 @@ struct Snapshot {
 #[derive(Default)]
 pub(super) struct Viewport {
     snapshot: Option<Snapshot>,
-    motion: ScrollMotion,
+    pub motion: ScrollMotion,
     pub visible_items: Vec<(usize, f32, f32)>,
     pub images: HashMap<usize, ImageBitmap>,
     pub scaler: crate::pane::scaled_icons::Scaler,
@@ -166,52 +174,50 @@ impl Viewport {
         self.snapshot.as_ref().is_some_and(|s| s.key == *key)
     }
 
-    pub fn sample_scroll(&mut self, key: &ViewportKey, now: Instant, animate: bool) -> (f32, bool) {
-        let continuous = animate
-            && self
-                .snapshot
-                .as_ref()
-                .is_some_and(|s| s.key.layout == key.layout);
-        self.motion.sample(key.scroll as f32, now, continuous)
-    }
-
     pub fn sync(
         &mut self,
         key: ViewportKey,
         model: &GroupModel,
-        scroll_visual: f32,
-    ) -> (Grid, bool, f32) {
-        let list = matches!(key.layout.mode, ViewMode::List);
+        now: Instant,
+        animate: bool,
+    ) -> ViewportFrame {
+        let previous = self
+            .snapshot
+            .as_ref()
+            .filter(|s| s.key.layout == key.layout);
+        let continuous = animate && !model.scrollbar.dragging && previous.is_some();
+        let (scroll, scrolling) = self.motion.sample(key.scroll as f32, now, continuous);
         let width_dip = key.layout.width as f32 / key.layout.scale;
         let height_dip = key.layout.height as f32 / key.layout.scale;
-        let grid = match &self.snapshot {
-            Some(previous)
-                if previous.position.to_bits() == scroll_visual.to_bits()
-                    && previous.key == key =>
-            {
-                return (
-                    previous.grid,
-                    true,
-                    model.content_shift(previous.grid, scroll_visual),
-                );
-            }
-            Some(previous)
-                if previous.key.scroll == key.scroll && previous.key.layout == key.layout =>
-            {
-                previous.grid
-            }
-            _ => model.grid(width_dip, height_dip),
+        // The grid depends on the target row, not the animated position or image arrivals.
+        let previous = previous.filter(|s| s.key.scroll == key.scroll);
+        let grid = previous.map_or_else(|| model.grid(width_dip, height_dip), |s| s.grid);
+        let content_dy = model.content_shift(grid, scroll);
+        let unchanged = previous.is_some_and(|s| {
+            s.position.to_bits() == scroll.to_bits()
+                && s.key.scroll_x.to_bits() == key.scroll_x.to_bits()
+                && s.key.image_revision == key.image_revision
+        });
+        let frame = ViewportFrame {
+            grid,
+            scroll,
+            content_dy,
+            scrolling,
+            unchanged,
         };
-        let content_dy = model.content_shift(grid, scroll_visual);
+        if unchanged {
+            return frame;
+        }
+        let list = matches!(key.layout.mode, ViewMode::List);
         self.snapshot = Some(Snapshot {
             key,
             grid,
-            position: scroll_visual,
+            position: scroll,
         });
         self.visible_items.clear();
         if height_dip <= HEADER + 1.0 {
             self.images.clear();
-            return (grid, false, content_dy);
+            return frame;
         }
         // Retain already-uploaded textures one cell beyond the viewport. Do not
         // pre-upload hidden icons; cap the spare cache even for overlapping items
@@ -247,6 +253,6 @@ impl Viewport {
         }
         let mut spare = MAX_BUFFERED_IMAGES;
         self.images.retain(|_, image| image.retain(&mut spare));
-        (grid, false, content_dy)
+        frame
     }
 }

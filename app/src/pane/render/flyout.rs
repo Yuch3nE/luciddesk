@@ -278,27 +278,20 @@ impl FlyoutFrame<'_> {
         let dark = self.dark;
         let composition_clip = self.composition_clip;
         target.clear(ColorF::new(0.0, 0.0, 0.0, 0.0));
-        let outer = RoundedRect {
-            rect: Rect::from_xywh(0.0, 0.0, width, height_dip),
-            radius_x: menu::CORNER_RADIUS,
-            radius_y: menu::CORNER_RADIUS,
-        };
+        let outer = RoundedRect::uniform(
+            Rect::from_xywh(0.0, 0.0, width, height_dip),
+            menu::CORNER_RADIUS,
+        );
         // The composition surface owns the entire material, including its strength.
         if !self.native {
             let background = brush(target, Palette::rgba(palette.flyout, 1.0))?;
             if is_win11 {
                 // Match the inset of the composited material in the solid fallback.
                 let inset = menu::WIN11_BORDER_WIDTH;
-                let inner = RoundedRect {
-                    rect: Rect::from_xywh(
-                        inset,
-                        inset,
-                        width - 2.0 * inset,
-                        height_dip - 2.0 * inset,
-                    ),
-                    radius_x: outer.radius_x - inset,
-                    radius_y: outer.radius_y - inset,
-                };
+                let inner = RoundedRect::uniform(
+                    Rect::from_xywh(inset, inset, width - 2.0 * inset, height_dip - 2.0 * inset),
+                    outer.radius_x - inset,
+                );
                 target.fill_rounded_rect(&inner, &*background);
             } else if composition_clip {
                 target.fill_rect(&outer.rect, &*background);
@@ -345,16 +338,15 @@ impl FlyoutFrame<'_> {
                 let rect = menu::action_button_rect(bar, index, width, menu_height);
                 let hover = brush(target, self.hover_color(palette, progress))?;
                 target.fill_rounded_rect(
-                    &RoundedRect {
-                        rect: Rect::from_xywh(
+                    &RoundedRect::uniform(
+                        Rect::from_xywh(
                             rect.x + 2.0,
                             rect.y,
                             (rect.width - 4.0).max(0.0),
                             rect.height,
                         ),
-                        radius_x: 5.0,
-                        radius_y: 5.0,
-                    },
+                        5.0,
+                    ),
                     &*hover,
                 );
             }
@@ -446,8 +438,8 @@ impl FlyoutFrame<'_> {
             if progress > 0.0 {
                 let hover = brush(target, self.hover_color(palette, progress))?;
                 target.fill_rounded_rect(
-                    &RoundedRect {
-                        rect: Rect::from_xywh(
+                    &RoundedRect::uniform(
+                        Rect::from_xywh(
                             hover_inset,
                             if is_win11 {
                                 metrics.snap(top + hover_pad)
@@ -457,9 +449,8 @@ impl FlyoutFrame<'_> {
                             (width - 2.0 * hover_inset).max(0.0),
                             hover_height,
                         ),
-                        radius_x: 5.0,
-                        radius_y: 5.0,
-                    },
+                        5.0,
+                    ),
                     &*hover,
                 );
             }

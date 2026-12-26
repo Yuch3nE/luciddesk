@@ -1,6 +1,6 @@
 //! DirectWrite keeps shaping and trimming in a single layout. Only the
 //! horizontal spans covering emoji in a mixed, single-line title move.
-use super::{DrawPass, c, canvas_result, native_brush};
+use super::{DrawPass, c, native_brush};
 use windows::{
     Win32::Graphics::{
         Direct2D::{D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT, D2D1_DRAW_TEXT_OPTIONS_NONE},
@@ -208,44 +208,21 @@ impl DrawPass<'_> {
             }
         };
         let (width, height) = prepared.size;
-        self.push_clip(&c::Rect::from_xywh(x, y, width, height));
-        if prepared.spans.is_empty() {
-            draw(y);
-        } else {
-            for &Span {
-                left,
-                right,
-                offset,
-            } in &prepared.spans
-            {
-                self.push_clip(&c::Rect::from_xywh(x + left, y, right - left, height));
-                draw(y - offset);
-                self.pop_clip();
+        self.with_clip(&c::Rect::from_xywh(x, y, width, height), || {
+            if prepared.spans.is_empty() {
+                draw(y);
+            } else {
+                for &Span {
+                    left,
+                    right,
+                    offset,
+                } in &prepared.spans
+                {
+                    let clip = c::Rect::from_xywh(x + left, y, right - left, height);
+                    self.with_clip(&clip, || draw(y - offset));
+                }
             }
-        }
-        self.pop_clip();
-    }
-
-    pub(in crate::pane) fn clipped_color_text(
-        &self,
-        text: &str,
-        format: &c::TextFormat,
-        bounds: &c::Rect,
-        brush: &c::Brush,
-    ) -> Result<()> {
-        let size = (bounds.width(), bounds.height());
-        if text.is_empty() || size.0 <= 0.0 || size.1 <= 0.0 {
-            return Ok(());
-        }
-        if let Some(cache) = self.cache {
-            let prepared = cache.borrow_mut().color_text(text, format, size)?;
-            self.draw_color_layout(&prepared, bounds.left, bounds.top, brush);
-        } else {
-            let layout = canvas_result(c::TextLayout::new(text, format, size.0, size.1))?;
-            let prepared = ColorLayout::new(text, &layout, self.scale)?;
-            self.draw_color_layout(&prepared, bounds.left, bounds.top, brush);
-        }
-        Ok(())
+        });
     }
 }
 

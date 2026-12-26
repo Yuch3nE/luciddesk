@@ -1,7 +1,8 @@
 //! Renderer-owned, bounded scratch resources. No process/thread-global COM cache.
 use super::{ColorLayout, c, canvas_result, text_ink_center_offset};
+use hashlink::{LinkedHashMap, linked_hash_map::Entry};
 use luciddesk_window::control_style::ElevationGradient;
-use std::collections::{HashMap, VecDeque, hash_map::Entry};
+use std::collections::VecDeque;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::rc::Rc;
 use windows::Win32::Graphics::Direct2D::{
@@ -38,7 +39,6 @@ struct TextEntry {
     _format: c::TextFormat,
     layout: c::TextLayout,
     color: Option<Rc<ColorLayout>>,
-    used: u64,
     frame: u64,
 }
 
@@ -56,8 +56,7 @@ pub(crate) struct FrameCache {
     rounded_clip: Option<(D2D1_ROUNDED_RECT, ID2D1Geometry)>,
     pub(super) svg: Option<Box<super::svg::Cache>>,
     typography: Option<windows::Win32::Graphics::DirectWrite::IDWriteTypography>,
-    text: HashMap<TextKey, TextEntry>,
-    text_clock: u64,
+    text: LinkedHashMap<TextKey, TextEntry>,
     #[cfg(test)]
     creations: (usize, usize),
 }
@@ -82,9 +81,14 @@ impl FrameCache {
             self.clear_text();
             self.scale = scale;
         } else if self.text.len() > STALE_TEXT_THRESHOLD {
-            let frame = self.frame;
-            self.text
-                .retain(|_, entry| frame.wrapping_sub(entry.frame) <= STALE_TEXT_FRAMES);
+            // Hits move to the back, so all stale layouts form a prefix.
+            while self
+                .text
+                .front()
+                .is_some_and(|(_, entry)| self.frame.wrapping_sub(entry.frame) > STALE_TEXT_FRAMES)
+            {
+                self.text.pop_front();
+            }
         }
     }
 
@@ -109,49 +113,40 @@ impl FrameCache {
             text_hash: hasher.finish(),
             tabular,
         };
-        self.text_clock = self.text_clock.wrapping_add(1);
-        let clock = self.text_clock;
-        let frame = self.frame;
-        // Leave the common hit path at one table lookup. Check capacity before
-        // borrowing an entry so a collision replaces only its own layout.
-        if self.text.len() >= TEXT_LIMIT
-            && !self.text.contains_key(&key)
-            && let Some(oldest) = self
-                .text
-                .iter()
-                .min_by_key(|(_, entry)| entry.used)
-                .map(|(k, _)| *k)
-        {
-            self.text.remove(&oldest);
+        if self.text.len() >= TEXT_LIMIT && !self.text.contains_key(&key) {
+            self.text.pop_front();
         }
-        let slot = match self.text.entry(key) {
-            Entry::Occupied(entry) if entry.get().text == text => {
-                let cached = entry.into_mut();
-                cached.used = clock;
-                cached.frame = frame;
-                return Ok(cached);
+        let mut create = || -> windows_core::Result<_> {
+            let layout = c::TextLayout::new(text, format, size.0, size.1)?;
+            if tabular {
+                if self.typography.is_none() {
+                    self.typography = super::create_tabular_typography().ok();
+                }
+                if let Some(typography) = &self.typography {
+                    let _ = super::apply_tabular_figures(&layout, typography);
+                }
             }
-            slot => slot,
-        };
-        let layout = c::TextLayout::new(text, format, size.0, size.1)?;
-        if tabular {
-            if self.typography.is_none() {
-                self.typography = super::create_tabular_typography().ok();
-            }
-            if let Some(typography) = &self.typography {
-                let _ = super::apply_tabular_figures(&layout, typography);
-            }
-        }
-        Ok(slot
-            .insert_entry(TextEntry {
+            Ok(TextEntry {
                 text: text.into(),
                 _format: format.clone(),
                 layout,
                 color: None,
-                used: clock,
-                frame,
+                frame: self.frame,
             })
-            .into_mut())
+        };
+        match self.text.entry(key) {
+            Entry::Occupied(mut slot) => {
+                slot.to_back();
+                let cached = slot.into_mut();
+                // A hash collision must not reuse another string's layout.
+                if cached.text != text {
+                    *cached = create()?;
+                }
+                cached.frame = self.frame;
+                Ok(cached)
+            }
+            Entry::Vacant(slot) => Ok(slot.insert(create()?)),
+        }
     }
 
     pub fn text_layout(

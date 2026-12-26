@@ -1,8 +1,8 @@
 //! Paint the same tab geometry used by hit testing, without looking up
 //! each visible title in the model again.
 use super::{
-    ColorF, Frame, HEADER, Rect, Result, RoundedRect, canvas_result, chrome::paint_input_chrome,
-    header::Header, tabview,
+    ColorF, Frame, Glyphs, HEADER, Rect, Result, RoundedRect, Run, canvas_result, header::Header,
+    tabview,
 };
 use crate::pane::{interface_flags::TabStyle, layout, tabs, theme};
 use luciddesk_core::RectDip;
@@ -97,14 +97,7 @@ impl Frame<'_, '_> {
         )?;
         self.ink.restore(self.target);
         if let Some((bounds, invalid)) = edit {
-            paint_input_chrome(
-                self.target,
-                bounds,
-                if buttons { 5.0 } else { 4.0 },
-                self.scale,
-                self.contrast.light_text,
-                invalid,
-            )?;
+            self.input_chrome(bounds, if buttons { 5.0 } else { 4.0 }, invalid)?;
         }
         if let Some(last) = strip.bounds.last() {
             self.overflow(strip.overflow, last.x + last.width)?;
@@ -120,11 +113,7 @@ impl Frame<'_, '_> {
     ) -> Result<()> {
         let target = self.target;
         let radius = 5.0_f32.min(rect.width() * 0.5);
-        let shape = RoundedRect {
-            rect,
-            radius_x: radius,
-            radius_y: radius,
-        };
+        let shape = RoundedRect::uniform(rect, radius);
         let hover = feedback.hover * (1.0 - feedback.selected);
         if hover > 0.0 || feedback.selected > 0.0 {
             let blend = |active: f32, hovered: f32| {
@@ -157,14 +146,20 @@ impl Frame<'_, '_> {
         } else {
             &self.formats.tab_title
         };
-        if let Some(scene) = &mut self.scene {
-            return scene.tab(self.cache, probe, rect, color.a, text, format);
+        let size = (rect.width(), rect.height());
+        if text.is_empty() || size.0 <= 0.0 || size.1 <= 0.0 {
+            return Ok(());
         }
-        let caption = canvas_result(self.target.cached_solid_brush(color))?;
-        self.ink
-            .draw(self.target, probe, color.a, &caption, |brush| {
-                self.target.clipped_color_text(text, format, &rect, brush)
-            })
+        let layout = self.cache.borrow_mut().color_text(text, format, size)?;
+        self.run(
+            Run {
+                probe,
+                rect,
+                alpha: color.a,
+                glyphs: Glyphs::Color(layout),
+            },
+            None,
+        )
     }
 
     fn indicator(
@@ -243,23 +238,15 @@ impl Frame<'_, '_> {
         let (target, scale, ink) = (self.target, self.scale, self.contrast.ink());
         let stroke = 1.0 / scale;
         let inset = stroke * 0.5;
-        let snap = |v: f32| (v * scale).round() / scale;
-        let left = snap(bounds.x);
-        let top = snap(bounds.y);
-        let right = snap(bounds.x + bounds.width);
-        let bottom = snap(bounds.y + bounds.height);
+        let snapped = self.snapped_bounds(bounds);
         let rect = Rect::from_xywh(
-            left + inset,
-            top + inset,
-            ((right - left) - stroke).max(1.0),
-            ((bottom - top) - stroke).max(1.0),
+            snapped.left + inset,
+            snapped.top + inset,
+            (snapped.width() - stroke).max(1.0),
+            (snapped.height() - stroke).max(1.0),
         );
         let radius = 5.0_f32.min(rect.height() * 0.5);
-        let shape = RoundedRect {
-            rect,
-            radius_x: radius,
-            radius_y: radius,
-        };
+        let shape = RoundedRect::uniform(rect, radius);
         let fill = canvas_result(target.cached_solid_brush(if incoming {
             chrome.tab_incoming
         } else if active {

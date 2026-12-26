@@ -1,9 +1,9 @@
 //! CPU-only scaled pixels shared by renderers on the same UI thread.
 //! GPU textures remain local to each rendering context and viewport.
 use super::assets::{Pixels, copy_pixels};
+use hashlink::LinkedHashMap;
 use std::{
     cell::RefCell,
-    collections::HashMap,
     sync::{Arc, Weak},
 };
 use windows::Win32::Foundation::E_INVALIDARG;
@@ -20,13 +20,11 @@ type Key = (usize, u32, u32);
 struct Entry {
     source: Weak<Pixels>,
     pixels: Arc<Pixels>,
-    used: u64,
 }
 
 #[derive(Default)]
 struct Cache {
-    entries: HashMap<Key, Entry>,
-    clock: u64,
+    entries: LinkedHashMap<Key, Entry>,
     bytes: usize,
 }
 
@@ -34,9 +32,7 @@ impl Cache {
     fn get(&mut self, key: Key) -> Option<Arc<Pixels>> {
         // An outstanding Weak reserves the source allocation. A live Arc
         // with the same address cannot belong to a different image.
-        let entry = self.entries.get_mut(&key)?;
-        self.clock += 1;
-        entry.used = self.clock;
+        let entry = self.entries.to_back(&key)?;
         Some(Arc::clone(&entry.pixels))
     }
 
@@ -55,24 +51,18 @@ impl Cache {
             return;
         }
         while self.bytes + bytes > MAX_BYTES || self.entries.len() >= MAX_ENTRIES {
-            let Some(key) = self
+            let (_, oldest) = self
                 .entries
-                .iter()
-                .min_by_key(|(_, entry)| entry.used)
-                .map(|(key, _)| *key)
-            else {
-                break;
-            };
-            self.bytes -= self.entries.remove(&key).unwrap().pixels.data.capacity();
+                .pop_front()
+                .expect("an oversized cache is nonempty");
+            self.bytes -= oldest.pixels.data.capacity();
         }
-        self.clock += 1;
         self.bytes += bytes;
         self.entries.insert(
             key,
             Entry {
                 source: Arc::downgrade(source),
                 pixels,
-                used: self.clock,
             },
         );
     }
@@ -100,12 +90,12 @@ impl Scaler {
             return Ok(Arc::clone(source));
         }
         let key = (Arc::as_ptr(source) as usize, width, height);
-        if let Some(pixels) = CACHE.with(|cache| cache.borrow_mut().get(key)) {
+        if let Some(pixels) = CACHE.with_borrow_mut(|cache| cache.get(key)) {
             return Ok(pixels);
         }
         // WIC may enter COM; never hold a cache borrow across the call.
         let pixels = Arc::new(self.resample(source, width, height)?.into_owned());
-        CACHE.with(|cache| cache.borrow_mut().insert(key, source, Arc::clone(&pixels)));
+        CACHE.with_borrow_mut(|cache| cache.insert(key, source, Arc::clone(&pixels)));
         Ok(pixels)
     }
 
@@ -225,5 +215,13 @@ mod tests {
         assert_eq!(cache.entries.len(), MAX_ENTRIES);
         assert!(cache.get((2, 0, 1)).is_none());
         assert!(cache.get((2, 199, 1)).is_some());
+        // Reading the oldest surviving variant protects it from eviction.
+        let oldest = 200 - MAX_ENTRIES as u32;
+        assert!(cache.get((2, oldest, 1)).is_some());
+        cache.insert((2, 200, 1), &next, pixels(1));
+        assert!(cache.get((2, oldest, 1)).is_some());
+        assert!(cache.get((2, oldest + 1, 1)).is_none());
+        cache.insert((2, oldest, 1), &next, pixels(2));
+        assert_eq!(cache.bytes, (MAX_ENTRIES - 1) * 4 + 16);
     }
 }

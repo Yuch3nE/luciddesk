@@ -195,7 +195,6 @@ pub struct DrawPass<'a> {
     session: c::DrawingSession<'a>,
     native: &'a ID2D1DeviceContext,
     active: bool,
-    scale: f32,
     clips: std::cell::Cell<usize>,
 }
 
@@ -203,6 +202,15 @@ pub(super) struct BitmapBrush {
     brush: windows::Win32::Graphics::Direct2D::ID2D1BitmapBrush1,
     width: u32,
     height: u32,
+}
+
+#[must_use]
+pub(super) struct Clip<'a>(&'a DrawPass<'a>);
+
+impl Drop for Clip<'_> {
+    fn drop(&mut self) {
+        self.0.pop_clip();
+    }
 }
 
 pub(super) struct OpacityLayer<'a>(&'a ID2D1DeviceContext);
@@ -293,7 +301,6 @@ fn draw_inner<T>(
         session,
         native: target,
         active: true,
-        scale,
         clips: std::cell::Cell::new(0),
     })
 }
@@ -466,69 +473,6 @@ impl DrawPass<'_> {
         }
     }
 
-    pub(super) fn draw_bgra_bitmap(
-        &self,
-        pixels: &[u8],
-        width: u32,
-        height: u32,
-        dest: &c::Rect,
-        opacity: f32,
-    ) {
-        use windows::Win32::{
-            Graphics::{
-                Direct2D::{
-                    Common::{D2D_SIZE_U, D2D1_ALPHA_MODE_PREMULTIPLIED, D2D1_PIXEL_FORMAT},
-                    D2D1_BITMAP_PROPERTIES1, D2D1_INTERPOLATION_MODE_LINEAR,
-                },
-                Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM,
-            },
-        };
-        let Some(pitch) = width.checked_mul(4) else {
-            return;
-        };
-        if width == 0
-            || height == 0
-            || (pitch as usize).checked_mul(height as usize) != Some(pixels.len())
-        {
-            return;
-        }
-        let properties = D2D1_BITMAP_PROPERTIES1 {
-            pixelFormat: D2D1_PIXEL_FORMAT {
-                format: DXGI_FORMAT_B8G8R8A8_UNORM,
-                alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED,
-            },
-            dpiX: 96.0,
-            dpiY: 96.0,
-            ..Default::default()
-        };
-        let Ok(bitmap) = (unsafe {
-            self.native.CreateBitmap(
-                D2D_SIZE_U { width, height },
-                Some(pixels.as_ptr().cast()),
-                pitch,
-                &properties,
-            )
-        }) else {
-            return;
-        };
-        let dst = D2D_RECT_F {
-            left: dest.left,
-            top: dest.top,
-            right: dest.right,
-            bottom: dest.bottom,
-        };
-        unsafe {
-            self.native.DrawBitmap(
-                &bitmap,
-                Some(&dst),
-                opacity.clamp(0.0, 1.0),
-                D2D1_INTERPOLATION_MODE_LINEAR,
-                None,
-                None,
-            );
-        }
-    }
-
     pub(super) fn draw_elevation_border(
         &self,
         shape: &c::RoundedRect,
@@ -655,7 +599,7 @@ impl DrawPass<'_> {
         let y = (bounds.top + bounds.bottom) * 0.5;
         let (sin, cos) = radians.sin_cos();
         let mut previous = windows_numerics::Matrix3x2::default();
-        self.push_clip(bounds);
+        let _clip = self.clip(bounds);
         unsafe {
             self.native.GetTransform(&raw mut previous);
             let rotation = windows_numerics::Matrix3x2 {
@@ -668,9 +612,8 @@ impl DrawPass<'_> {
             };
             self.native.SetTransform(&rotation);
         }
+        let _restore = TransformGuard { native: self.native, previous };
         self.clipped_icon(text, format, bounds, brush);
-        unsafe { self.native.SetTransform(&previous) };
-        self.pop_clip();
     }
 
     pub fn cached_solid_brush(&self, color: c::ColorF) -> windows_core::Result<std::rc::Rc<c::Brush>> {
@@ -722,10 +665,10 @@ impl DrawPass<'_> {
             D2D1_DRAW_TEXT_OPTIONS_NONE
         };
         let origin = c::Vector2::new(bounds.left, bounds.top + offset);
-        self.push_clip(bounds);
-        self.shadow_layout(&layout, origin.x, origin.y);
-        unsafe { self.native.DrawTextLayout(origin, layout.raw(), native_brush(brush), options) };
-        self.pop_clip();
+        self.with_clip(bounds, || {
+            self.shadow_layout(&layout, origin.x, origin.y);
+            unsafe { self.native.DrawTextLayout(origin, layout.raw(), native_brush(brush), options) };
+        });
         Ok(())
     }
 
@@ -740,11 +683,9 @@ impl DrawPass<'_> {
             bounds.left + (ink.left - ink.right) * 0.5,
             bounds.top + (ink.top - ink.bottom) * 0.5,
         );
-        self.push_clip(bounds);
-        unsafe {
+        self.with_clip(bounds, || unsafe {
             self.native.DrawTextLayout(origin, layout, native_brush(brush), D2D1_DRAW_TEXT_OPTIONS_NONE);
-        }
-        self.pop_clip();
+        });
         Ok(())
     }
 
@@ -762,12 +703,10 @@ impl DrawPass<'_> {
         self.draw_plain_text(text, format, bounds, brush);
     }
 
-    fn draw_plain_text(
+    pub(super) fn draw_plain_text(
         &self, text: &str, format: &c::TextFormat, bounds: &c::Rect, brush: &c::Brush,
     ) {
-        self.push_clip(bounds);
-        c::draw_text(&self.session, text, format, bounds, brush);
-        self.pop_clip();
+        self.with_clip(bounds, || c::draw_text(&self.session, text, format, bounds, brush));
     }
 
     pub(super) fn clipped_cached_text(
@@ -793,29 +732,32 @@ impl DrawPass<'_> {
             cache.borrow_mut().text_layout(text, format, size, tabular).ok()
         });
         if let Some(layout) = layout {
-            self.push_clip(bounds);
-            self.shadow_layout(&layout, bounds.left, bounds.top);
-            c::draw_text_layout(&self.session, c::Vector2::new(bounds.left, bounds.top), &layout, brush);
-            self.pop_clip();
+            self.clipped_layout_in(&layout, bounds, brush);
         } else {
             self.draw_plain_text(text, format, bounds, brush);
         }
     }
     pub fn clipped_layout(&self, layout: &c::TextLayout, x: f32, y: f32, brush: &c::Brush) {
         let metrics = layout.metrics();
-        self.clipped_layout_with_size(layout, x, y, (metrics.layout_width, metrics.layout_height), brush);
+        let bounds = c::Rect::from_xywh(x, y, metrics.layout_width, metrics.layout_height);
+        self.clipped_layout_in(layout, &bounds, brush);
     }
-    pub(super) fn clipped_layout_with_size(
-        &self, layout: &c::TextLayout, x: f32, y: f32, size: (f32, f32), brush: &c::Brush,
-    ) {
-        self.push_clip(&c::Rect::from_xywh(x, y, size.0, size.1));
-        self.shadow_layout(layout, x, y);
-        c::draw_text_layout(&self.session, c::Vector2::new(x, y), layout, brush);
-        self.pop_clip();
+
+    pub(super) fn clipped_layout_in(&self, layout: &c::TextLayout, bounds: &c::Rect, brush: &c::Brush) {
+        self.with_clip(bounds, || {
+            self.shadow_layout(layout, bounds.left, bounds.top);
+            c::draw_text_layout(&self.session, c::Vector2::new(bounds.left, bounds.top), layout, brush);
+        });
     }
+
     pub(super) fn size_dip(&self) -> (f32, f32) {
         let size = unsafe { self.native.GetSize() };
         (size.width, size.height)
+    }
+
+    pub(super) fn clip(&self, rect: &c::Rect) -> Clip<'_> {
+        self.push_clip(rect);
+        Clip(self)
     }
 
     pub fn push_clip(&self, r: &c::Rect) {
@@ -838,6 +780,9 @@ impl DrawPass<'_> {
         self.clips.set(self.clips.get() - 1);
     }
     pub fn finish(mut self) -> Result<()> {
+        self.end_draw()
+    }
+    fn end_draw(&mut self) -> Result<()> {
         while self.clips.get() > 0 {
             self.pop_clip();
         }
@@ -903,12 +848,7 @@ fn create_elevation_gradient(
 impl Drop for DrawPass<'_> {
     fn drop(&mut self) {
         if self.active {
-            while self.clips.get() > 0 {
-                self.pop_clip();
-            }
-            unsafe {
-                let _ = self.native.EndDraw(None, None);
-            }
+            let _ = self.end_draw();
         }
     }
 }

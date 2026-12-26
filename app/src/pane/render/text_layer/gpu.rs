@@ -198,15 +198,7 @@ impl Pipeline {
         flat.begin(true, scale, tone, false, None);
         canvas::draw_cached(context, scale, &scene.cache, |target| {
             target.clear(ColorF::new(0., 0., 0., 0.));
-            for (clip, run) in &scene.runs {
-                if let Some(c) = clip {
-                    target.push_clip(c);
-                }
-                run.paint(&mut flat, &target, tone)?;
-                if clip.is_some() {
-                    target.pop_clip();
-                }
-            }
+            scene.draw_runs(&target, &mut flat, None)?;
             target.finish()
         })?;
         Ok(view.ok_or(E_FAIL)?)

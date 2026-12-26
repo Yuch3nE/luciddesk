@@ -1177,7 +1177,11 @@ fn animated_jump_limits_uploads_and_hits_the_presented_row() {
     // Sample deterministic intermediate frames, including the partial row at the end.
     let end = model.scroll as f32;
     for visual in [0.0, 71.25, end - 0.5, end] {
-        let (grid, _, dy) = renderer.viewport.sync(ViewportKey::new(600, 240, 1.0, &model), &model, visual);
+        let now = Instant::now();
+        renderer.viewport.motion.sample(visual, now, false);
+        let frame = renderer.viewport.sync(ViewportKey::new(600, 240, 1.0, &model), &model, now, true);
+        let (grid, dy) = (frame.grid, frame.content_dy);
+        assert_eq!(frame.scroll, visual);
         model.scrollbar.presented = renderer.frame_scroll();
         assert!(renderer.viewport.visible_items.len() <= page + 1);
         let bar = Bar::for_grid(&model, grid, 600.0, 240.0).unwrap();

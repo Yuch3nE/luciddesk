@@ -1,6 +1,6 @@
 //! Panel background, outlines and control chrome. Fixed brushes are reused
 //! across frames; the dynamic scrollbar and input colors use the frame cache.
-use super::{Brush, ColorF, Frame, Rect, Result, RoundedRect, canvas, canvas_result};
+use super::{Brush, ColorF, Frame, Rect, Result, RoundedRect, canvas_result};
 use crate::pane::{
     GroupModel, interface_flags, layout,
     scrollbar::Bar,
@@ -9,12 +9,14 @@ use crate::pane::{
 
 use luciddesk_window::control_style::Palette;
 
-pub(super) const BRUSH_COUNT: usize = 13;
+pub(super) const BRUSH_COUNT: usize = 15;
 
 pub(super) struct Colors<'a> {
     pub background: &'a Brush,
     pub text: &'a Brush,
     pub dim: &'a Brush,
+    pub meta: &'a Brush,
+    pub divider: &'a Brush,
     pub placeholder_fill: &'a Brush,
     pub placeholder_edge: &'a Brush,
     pub hidden_text: &'a Brush,
@@ -33,6 +35,8 @@ impl<'a> Colors<'a> {
             background,
             text,
             dim,
+            meta,
+            divider,
             placeholder_fill,
             placeholder_edge,
             hidden_text,
@@ -48,6 +52,8 @@ impl<'a> Colors<'a> {
             background,
             text,
             dim,
+            meta,
+            divider,
             placeholder_fill,
             placeholder_edge,
             hidden_text,
@@ -99,6 +105,8 @@ pub(super) fn palette(model: &GroupModel, contrast: &PanelContrast) -> [ColorF; 
         background(model, contrast),
         solid(1.0),
         solid(0.85),
+        solid(0.64),
+        theme::panel_divider(contrast.light_text, model.backdrop),
         solid(0.08),
         solid(0.48),
         solid(0.68),
@@ -110,6 +118,28 @@ pub(super) fn palette(model: &GroupModel, contrast: &PanelContrast) -> [ColorF; 
         highlight(61.0, 40.0),
         solid(if contrast.light_text { 0.72 } else { 0.65 }),
     ]
+}
+
+pub(super) fn snap_rect(rect: Rect, scale: f32) -> Rect {
+    let snap = |v: f32| (v * scale).round() / scale;
+    Rect {
+        left: snap(rect.left),
+        top: snap(rect.top),
+        right: snap(rect.right),
+        bottom: snap(rect.bottom),
+    }
+}
+
+/// Center the stroke inside a pixel-aligned rectangle.
+pub(super) fn inside_edge(rect: Rect, radius: f32, stroke: f32) -> RoundedRect {
+    let inset = stroke * 0.5;
+    let edge = Rect::from_xywh(
+        rect.left + inset,
+        rect.top + inset,
+        (rect.width() - stroke).max(0.0),
+        (rect.height() - stroke).max(0.0),
+    );
+    RoundedRect::uniform(edge, (radius - inset).max(0.0))
 }
 
 impl Frame<'_, '_> {
@@ -128,11 +158,7 @@ impl Frame<'_, '_> {
         let corner_radius = interface_flags::pane_corner_radius(model.options.corner_radius)
             .min(w * 0.5)
             .min(h * 0.5);
-        let rounded = RoundedRect {
-            rect: Rect::from_xywh(0.0, 0.0, w, h),
-            radius_x: corner_radius,
-            radius_y: corner_radius,
-        };
+        let rounded = RoundedRect::uniform(Rect::from_xywh(0.0, 0.0, w, h), corner_radius);
         // Damage confined to the flat interior touches neither the rim nor the
         // corner antialiasing. The existing axis-aligned clip bounds this fill.
         let inset = corner_radius + 2.0 / scale;
@@ -160,7 +186,7 @@ impl Frame<'_, '_> {
         (!clipped && corner_radius > 0.0).then_some(rounded)
     }
 
-    pub(super) fn divider(&self, top: f32) -> Result<()> {
+    pub(super) fn divider(&self, top: f32) {
         let inset = layout::HEADER_INSET;
         let y = ((top * self.scale).round() - 1.0).max(0.0) / self.scale;
         let bounds = Rect::from_xywh(
@@ -170,11 +196,8 @@ impl Frame<'_, '_> {
             1.0 / self.scale,
         );
         if self.intersects(bounds) {
-            let color = theme::panel_divider(self.contrast.light_text, self.model.backdrop);
-            let brush = canvas_result(self.target.cached_solid_brush(color))?;
-            self.target.fill_rect(&bounds, &*brush);
+            self.target.fill_rect(&bounds, self.colors.divider);
         }
-        Ok(())
     }
 
     pub(super) fn scrollbar(&self, bar: Bar) -> Result<()> {
@@ -188,11 +211,7 @@ impl Frame<'_, '_> {
         let fill = |top, height, width: f32, alpha| -> Result<()> {
             let radius = width * 0.5;
             let (x, y, w, h) = bar.rect(center - radius, top, width, height);
-            let shape = RoundedRect {
-                rect: Rect::from_xywh(x, y, w, h),
-                radius_x: radius,
-                radius_y: radius,
-            };
+            let shape = RoundedRect::uniform(Rect::from_xywh(x, y, w, h), radius);
             let brush = canvas_result(
                 self.target
                     .cached_solid_brush(ColorF::new(ink, ink, ink, alpha)),
@@ -216,103 +235,62 @@ impl Frame<'_, '_> {
         )
     }
 
-    pub(super) fn marquee(&self, rect: luciddesk_core::RectDip) -> Result<()> {
-        let target = self.target;
-        let scale = self.scale;
-        let contrast = &self.contrast;
-        let palette = Palette::for_theme(contrast.light_text);
-        let [ar, ag, ab] = Palette::unpack_rgb(palette.accent);
-        let stroke = 1.0 / scale;
-        let inset = stroke * 0.5;
-        let snap = |v: f32| (v * scale).round() / scale;
-        let left = snap(rect.x);
-        let top = snap(rect.y);
-        let right = snap(rect.x + rect.width);
-        let bottom = snap(rect.y + rect.height);
-        let mw = (right - left).max(0.0);
-        let mh = (bottom - top).max(0.0);
-        let radius = 3.0_f32.min(mw * 0.5).min(mh * 0.5);
-        let fill = canvas_result(target.cached_solid_brush(ColorF::new(ar, ag, ab, 0.16)))?;
-        let border = canvas_result(target.cached_solid_brush(ColorF::new(ar, ag, ab, 0.78)))?;
-        target.fill_rounded_rect(
-            &RoundedRect {
-                rect: Rect::from_xywh(left, top, mw, mh),
-                radius_x: radius,
-                radius_y: radius,
-            },
-            &*fill,
+    pub(super) fn snapped_bounds(&self, bounds: luciddesk_core::RectDip) -> Rect {
+        let rect = Rect::from_xywh(
+            bounds.x,
+            bounds.y,
+            bounds.width.max(0.0),
+            bounds.height.max(0.0),
         );
-        if mw > stroke && mh > stroke {
-            let edge_radius = (radius - inset).max(0.0);
-            target.draw_rounded_rect(
-                &RoundedRect {
-                    rect: Rect::from_xywh(left + inset, top + inset, mw - stroke, mh - stroke),
-                    radius_x: edge_radius,
-                    radius_y: edge_radius,
-                },
-                &*border,
-                stroke,
-            );
-        }
+        snap_rect(rect, self.scale)
+    }
 
+    pub(super) fn marquee(&self, bounds: luciddesk_core::RectDip) -> Result<()> {
+        let target = self.target;
+        let palette = Palette::for_theme(self.contrast.light_text);
+        let [ar, ag, ab] = Palette::unpack_rgb(palette.accent);
+        let stroke = 1.0 / self.scale;
+        let rect = self.snapped_bounds(bounds);
+        let radius = 3.0_f32.min(rect.width() * 0.5).min(rect.height() * 0.5);
+        let fill = canvas_result(target.cached_solid_brush(ColorF::new(ar, ag, ab, 0.16)))?;
+        target.fill_rounded_rect(&RoundedRect::uniform(rect, radius), &*fill);
+        if rect.width() > stroke && rect.height() > stroke {
+            let border = canvas_result(target.cached_solid_brush(ColorF::new(ar, ag, ab, 0.78)))?;
+            target.draw_rounded_rect(&inside_edge(rect, radius, stroke), &*border, stroke);
+        }
         Ok(())
     }
-}
 
-pub(super) fn paint_input_chrome(
-    target: &canvas::DrawPass<'_>,
-    bounds: luciddesk_core::RectDip,
-    control_radius: f32,
-    scale: f32,
-    light_text: bool,
-    invalid: bool,
-) -> Result<()> {
-    use luciddesk_window::control_style::Palette;
-    let snap = |v: f32| (v * scale).round() / scale;
-    let left = snap(bounds.x);
-    let top = snap(bounds.y);
-    let right = snap(bounds.x + bounds.width);
-    let bottom = snap(bounds.y + bounds.height);
-    let rect = Rect::from_xywh(left, top, (right - left).max(0.0), (bottom - top).max(0.0));
-    let radius = control_radius
-        .min(bounds.width * 0.5)
-        .min(bounds.height * 0.5);
-    let outer = RoundedRect {
-        rect,
-        radius_x: radius,
-        radius_y: radius,
-    };
-    let fill = canvas_result(target.cached_solid_brush(if light_text {
-        ColorF::new(1.0, 1.0, 1.0, 0.06)
-    } else {
-        ColorF::new(1.0, 1.0, 1.0, 0.70)
-    }))?;
-    target.fill_rounded_rect(&outer, &*fill);
-    let stroke = 1.0 / scale;
-    let inset = stroke * 0.5;
-    let edge_radius = (radius - inset).max(0.0);
-    let edge_color = if invalid {
-        let [r, g, b] = Palette::unpack_rgb(Palette::for_theme(light_text).danger);
-        ColorF::new(r, g, b, 0.88)
-    } else if light_text {
-        ColorF::new(1.0, 1.0, 1.0, 0.10)
-    } else {
-        ColorF::new(0.0, 0.0, 0.0, 0.10)
-    };
-    let edge = canvas_result(target.cached_solid_brush(edge_color))?;
-    target.draw_rounded_rect(
-        &RoundedRect {
-            rect: Rect::from_xywh(
-                rect.left + inset,
-                rect.top + inset,
-                (rect.right - rect.left - stroke).max(0.0),
-                (rect.bottom - rect.top - stroke).max(0.0),
-            ),
-            radius_x: edge_radius,
-            radius_y: edge_radius,
-        },
-        &*edge,
-        stroke,
-    );
-    Ok(())
+    pub(super) fn input_chrome(
+        &self,
+        bounds: luciddesk_core::RectDip,
+        control_radius: f32,
+        invalid: bool,
+    ) -> Result<()> {
+        let target = self.target;
+        let light_text = self.contrast.light_text;
+        let rect = self.snapped_bounds(bounds);
+        let radius = control_radius
+            .min(bounds.width * 0.5)
+            .min(bounds.height * 0.5);
+        let outer = RoundedRect::uniform(rect, radius);
+        let fill = canvas_result(target.cached_solid_brush(if light_text {
+            ColorF::new(1.0, 1.0, 1.0, 0.06)
+        } else {
+            ColorF::new(1.0, 1.0, 1.0, 0.70)
+        }))?;
+        target.fill_rounded_rect(&outer, &*fill);
+        let stroke = 1.0 / self.scale;
+        let edge_color = if invalid {
+            let [r, g, b] = Palette::unpack_rgb(Palette::for_theme(light_text).danger);
+            ColorF::new(r, g, b, 0.88)
+        } else if light_text {
+            ColorF::new(1.0, 1.0, 1.0, 0.10)
+        } else {
+            ColorF::new(0.0, 0.0, 0.0, 0.10)
+        };
+        let edge = canvas_result(target.cached_solid_brush(edge_color))?;
+        target.draw_rounded_rect(&inside_edge(rect, radius, stroke), &*edge, stroke);
+        Ok(())
+    }
 }

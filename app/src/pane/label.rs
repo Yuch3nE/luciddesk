@@ -1,8 +1,8 @@
 //! Shared DirectWrite layout for labels, selection geometry and drag previews.
 use super::{assets::Pixels, canvas, native_graphics::canvas_result};
+use hashlink::LruCache;
 use std::{
     cell::RefCell,
-    collections::HashMap,
     hash::{DefaultHasher, Hash, Hasher},
     rc::Rc,
 };
@@ -10,42 +10,6 @@ use windows::canvas::{ColorF, TextAlignment, TextFormat, TextLayout, WordWrappin
 use windows::core::Result;
 
 const LAYOUT_LIMIT: usize = 1024;
-
-struct LayoutCache<V> {
-    entries: HashMap<u64, (V, u64)>,
-    clock: u64,
-}
-
-impl<V> LayoutCache<V> {
-    fn new() -> Self {
-        Self {
-            entries: HashMap::new(),
-            clock: 0,
-        }
-    }
-
-    fn get(&mut self, key: u64) -> Option<&V> {
-        let (value, used) = self.entries.get_mut(&key)?;
-        self.clock = self.clock.wrapping_add(1);
-        *used = self.clock;
-        Some(value)
-    }
-
-    fn insert(&mut self, key: u64, value: V) {
-        if self.entries.len() >= LAYOUT_LIMIT
-            && !self.entries.contains_key(&key)
-            && let Some(old) = self
-                .entries
-                .iter()
-                .min_by_key(|(_, (_, used))| *used)
-                .map(|(&k, _)| k)
-        {
-            self.entries.remove(&old);
-        }
-        self.clock = self.clock.wrapping_add(1);
-        self.entries.insert(key, (value, self.clock));
-    }
-}
 
 pub struct Label {
     pub pixels: Pixels,
@@ -78,12 +42,12 @@ struct CachedLayout {
 }
 
 thread_local! {
-    static CACHE: RefCell<LayoutCache<CachedLayout>> = RefCell::new(LayoutCache::new());
+    static CACHE: RefCell<LruCache<u64, CachedLayout>> = RefCell::new(LruCache::new(LAYOUT_LIMIT));
     static FORMAT: RefCell<Option<LabelFormat>> = const { RefCell::new(None) };
 }
 
 pub(super) fn clear_thread_cache() {
-    CACHE.replace(LayoutCache::new());
+    CACHE.replace(LruCache::new(LAYOUT_LIMIT));
     FORMAT.take();
 }
 
@@ -156,7 +120,7 @@ pub(super) fn layout_with_font(
     // A digest alone must never select the wrong label or font.
     if let Some(hit) = CACHE.with_borrow_mut(|cache| {
         cache
-            .get(key)
+            .get(&key)
             .filter(|v| {
                 v.metrics == metrics && v.family.as_ref() == family && v.text.as_ref() == text
             })
@@ -380,7 +344,7 @@ pub fn scaled_content_height(text: &str, width: u32, dpi: u32, font_scale: f32) 
 
 #[cfg(test)]
 mod cache_tests {
-    use super::{LAYOUT_LIMIT, LayoutCache};
+    use super::{CACHE, LAYOUT_LIMIT};
 
     #[test]
     fn shutdown_releases_cached_formats_and_layouts() {
@@ -424,38 +388,23 @@ mod cache_tests {
 
     #[test]
     fn capacity_updates_preserve_hot_entries_and_evict_only_the_oldest() {
-        for (replacement, evicted) in [(None, 1), (Some(99), 2)] {
-            let mut cache = LayoutCache::new();
-            for key in 0..LAYOUT_LIMIT as u64 {
-                cache.insert(key, key);
-            }
-            if let Some(value) = replacement {
-                cache.insert(0, value);
-                assert_eq!(
-                    cache.entries.len(),
-                    LAYOUT_LIMIT,
-                    "replacement must not evict"
-                );
-            }
-            let expected = replacement.unwrap_or(0);
-            assert_eq!(cache.get(0).copied(), Some(expected));
-            if replacement.is_some() {
-                assert_eq!(
-                    cache.get(1).copied(),
-                    Some(1),
-                    "replacement must preserve other entries"
-                );
-            }
-            let next = LAYOUT_LIMIT as u64;
-            cache.insert(next, next);
-            assert_eq!(cache.entries.len(), LAYOUT_LIMIT);
-            assert_eq!(
-                cache.get(evicted).copied(),
-                None,
-                "replacement={replacement:?}"
-            );
-            assert_eq!(cache.get(0).copied(), Some(expected));
-            assert_eq!(cache.get(next - 1).copied(), Some(next - 1));
+        let _sta = crate::pane::test_support::apartment();
+        super::clear_thread_cache();
+        let layout = |i| {
+            super::layout_scaled(&format!("Item {i}"), 88, 96, 2, 1.0)
+                .unwrap()
+                .0
+        };
+        let hot = layout(0);
+        let oldest = layout(1);
+        for i in 2..LAYOUT_LIMIT {
+            layout(i);
         }
+        assert_eq!(layout(0).raw(), hot.raw());
+        layout(LAYOUT_LIMIT);
+        assert_eq!(CACHE.with_borrow(super::LruCache::len), LAYOUT_LIMIT);
+        assert_eq!(layout(0).raw(), hot.raw());
+        assert_ne!(layout(1).raw(), oldest.raw());
+        super::clear_thread_cache();
     }
 }

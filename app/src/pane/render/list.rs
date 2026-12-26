@@ -1,12 +1,9 @@
 //! Column geometry is computed once per frame for headers and rows.
-use super::{
-    Brush, Caption, ColorF, Frame, Glyphs, Rect, Result, RoundedRect, Run, canvas_result,
-    chrome::paint_input_chrome,
-};
-use crate::pane::{GroupModel, Item, columns, folder, layout, theme};
+use super::{Caption, ColorF, Frame, Glyphs, Rect, Result, RoundedRect, Run, canvas_result};
+use crate::pane::{GroupModel, Item, columns, folder, layout};
+use hashlink::LinkedHashMap;
 use luciddesk_api::FolderColumn;
 use luciddesk_window::controls::motion::Highlights;
-use std::collections::HashMap;
 
 pub(super) struct List {
     boundaries: [f32; 5],
@@ -30,15 +27,10 @@ impl List {
             {
                 return None;
             }
-            let inset = if field == FolderColumn::Name {
-                0.0
-            } else {
-                8.0
-            };
-            let right = if field == FolderColumn::Size && scrollbar {
-                16.0
-            } else {
-                8.0
+            let (inset, right) = match field {
+                FolderColumn::Name => (0.0, 8.0),
+                FolderColumn::Size if scrollbar => (8.0, 16.0),
+                _ => (8.0, 8.0),
             };
             Some(Cell {
                 field,
@@ -54,7 +46,7 @@ impl List {
     }
 }
 
-fn size_label<'a>(cache: &'a mut HashMap<u64, String>, item: &Item) -> &'a str {
+fn size_label<'a>(cache: &'a mut LinkedHashMap<u64, String>, item: &Item) -> &'a str {
     if item.details.folder {
         return "";
     }
@@ -62,7 +54,7 @@ fn size_label<'a>(cache: &'a mut HashMap<u64, String>, item: &Item) -> &'a str {
         return "—";
     };
     if cache.len() >= 512 && !cache.contains_key(&bytes) {
-        cache.clear();
+        cache.pop_front();
     }
     cache
         .entry(bytes)
@@ -77,19 +69,12 @@ impl Frame<'_, '_> {
     ) -> Result<()> {
         let model = self.model;
         let target = self.target;
-        let grid = self.grid;
+        let grid = self.layout.grid;
         let scale = self.scale;
-        let divider = canvas_result(target.cached_solid_brush(theme::panel_divider(
-            self.contrast.light_text,
-            model.backdrop,
-        )))?;
         let top = grid.content_top - layout::LIST_HEADER;
-        let mut hovers = [0.0; 4];
         let mut previous_hover = None;
         for (index, cell) in list.cells.iter().enumerate() {
-            if cell.is_none() {
-                continue;
-            }
+            let Some(cell) = cell else { continue };
             let feedback = highlights.sample(
                 &index,
                 model.hovered_column == Some(index),
@@ -99,98 +84,60 @@ impl Frame<'_, '_> {
                 self.animate,
             );
             self.playing |= feedback.playing;
-            hovers[index] = feedback.hover;
             if previous_hover.is_some_and(|hover| hover <= 0.25) && feedback.hover <= 0.25 {
                 let x = ((layout::PADDING + list.boundaries[index]) * scale).round() / scale;
                 target.fill_rect(
                     &Rect::from_xywh(x, top + 7.0, 1.0 / scale, layout::LIST_HEADER - 14.0),
-                    &*divider,
+                    self.colors.divider,
                 );
             }
             previous_hover = Some(feedback.hover);
-        }
-        for (index, cell) in list.cells.iter().enumerate() {
-            if let Some(cell) = cell {
-                self.column(list, index, cell, top, hovers[index])?;
+            let hover = feedback.hover;
+            if hover > 0.0 {
+                let ink = self.contrast.ink();
+                let fill = canvas_result(target.cached_solid_brush(ColorF::new(
+                    ink,
+                    ink,
+                    ink,
+                    0.06 * hover,
+                )))?;
+                let left = if cell.field == FolderColumn::Name {
+                    layout::PADDING
+                } else {
+                    layout::PADDING + list.boundaries[index] + 2.0
+                };
+                let right = layout::PADDING + list.boundaries[index + 1]
+                    - if cell.field == FolderColumn::Size && list.scrollbar {
+                        4.0
+                    } else {
+                        2.0
+                    };
+                let pill = Rect::from_xywh(
+                    left,
+                    top + 3.0,
+                    (right - left).max(0.0),
+                    layout::LIST_HEADER - 6.0,
+                );
+                target.fill_rounded_rect(&RoundedRect::uniform(pill, 4.0), &*fill);
+            }
+            if self.needs_text() {
+                self.column(index, cell, top, hover)?;
             }
         }
-        let inset = layout::HEADER_INSET;
-        let y = ((grid.content_top * scale).round() - 1.0).max(0.0) / scale;
-        target.fill_rect(
-            &Rect::from_xywh(inset, y, (self.width - inset * 2.0).max(0.0), 1.0 / scale),
-            &*divider,
-        );
+        self.divider(grid.content_top);
         Ok(())
     }
 
-    fn column_highlight(
-        &self,
-        list: &List,
-        column: usize,
-        cell: &Cell,
-        top: f32,
-        col_hover: f32,
-    ) -> Result<()> {
-        let columns = list.boundaries;
-        let list_scrollbar = list.scrollbar;
-        let field = cell.field;
-        let ink = self.contrast.ink();
-        let target = self.target;
-        let col_fill =
-            canvas_result(target.cached_solid_brush(ColorF::new(ink, ink, ink, 0.06 * col_hover)))?;
-        let pill_left = if field == FolderColumn::Name {
-            layout::PADDING
-        } else {
-            layout::PADDING + columns[column] + 2.0
-        };
-        let pill_right = layout::PADDING + columns[column + 1]
-            - if field == FolderColumn::Size && list_scrollbar {
-                4.0
-            } else {
-                2.0
-            };
-        target.fill_rounded_rect(
-            &RoundedRect {
-                rect: Rect::from_xywh(
-                    pill_left,
-                    top + 3.0,
-                    (pill_right - pill_left).max(0.0),
-                    layout::LIST_HEADER - 6.0,
-                ),
-                radius_x: 4.0,
-                radius_y: 4.0,
-            },
-            &*col_fill,
-        );
-        Ok(())
-    }
-
-    fn column(
-        &mut self,
-        list: &List,
-        column: usize,
-        cell: &Cell,
-        top: f32,
-        col_hover: f32,
-    ) -> Result<()> {
+    fn column(&mut self, column: usize, cell: &Cell, top: f32, hover: f32) -> Result<()> {
         let model = self.model;
-        if col_hover > 0.0 {
-            self.column_highlight(list, column, cell, top, col_hover)?;
-        }
         let field = cell.field;
-        if !self.needs_text() {
-            return Ok(());
-        }
         let name = columns::label(field);
         let left = layout::PADDING + cell.left;
         let available = cell.width;
         let sorted = model.folder_sort.0 as usize == column && available >= 30.0;
-        let header_alpha = if sorted {
-            0.90
-        } else {
-            0.60 + 0.26 * col_hover
-        };
-        let probe_width = self.formats.column_label_widths[column].min(available);
+        let header_alpha = if sorted { 0.90 } else { 0.60 + 0.26 * hover };
+        let label_width = self.formats.column_label_widths[column];
+        let probe_width = label_width.min(available);
         let probe_left = if field == FolderColumn::Size {
             left + available - probe_width
         } else {
@@ -221,7 +168,7 @@ impl Frame<'_, '_> {
             },
         )?;
         if sorted {
-            let label_width = self.formats.column_label_widths[column].min(text_width);
+            let label_width = label_width.min(text_width);
             let icon_left = if size_column {
                 (text_left + text_width - label_width - 18.0).max(left)
             } else {
@@ -243,7 +190,7 @@ impl Frame<'_, '_> {
                 },
             };
 
-            self.run(run)?;
+            self.run(run, None)?;
         }
         Ok(())
     }
@@ -251,13 +198,12 @@ impl Frame<'_, '_> {
     pub(super) fn list_row(
         &mut self,
         list: &List,
-        sizes: &mut HashMap<u64, String>,
+        sizes: &mut LinkedHashMap<u64, String>,
         item: &Item,
         x: f32,
         y: f32,
-        meta: Option<&Brush>,
     ) -> Result<()> {
-        let (model, target, grid) = (self.model, self.target, self.grid);
+        let (model, grid) = (self.model, self.layout.grid);
         let hidden = item.details.hidden;
         for cell in list.cells.iter().flatten() {
             let field = cell.field;
@@ -268,14 +214,7 @@ impl Frame<'_, '_> {
                     width: cell.width.max(24.0),
                     height: layout::LIST_ROW - 4.0,
                 };
-                paint_input_chrome(
-                    target,
-                    edit,
-                    4.0,
-                    self.scale,
-                    self.contrast.light_text,
-                    false,
-                )?;
+                self.input_chrome(edit, 4.0, false)?;
                 continue;
             }
             let rect = Rect::from_xywh(x + cell.left, y, cell.width, grid.cell_height);
@@ -293,7 +232,7 @@ impl Frame<'_, '_> {
             } else if field == FolderColumn::Name {
                 (1.0, Some(self.colors.text))
             } else {
-                (0.64, meta)
+                (0.64, Some(self.colors.meta))
             };
             let width = rect.width().min(160.0);
             let (left, format) = if field == FolderColumn::Size {

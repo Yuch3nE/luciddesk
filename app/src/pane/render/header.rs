@@ -1,8 +1,5 @@
 //! Single titles, header buttons and disclosure controls.
-use super::{
-    Frame, Glyphs, HEADER, Rect, Result, Run, canvas, chrome::paint_input_chrome, formats::Formats,
-    tabview,
-};
+use super::{Frame, Glyphs, HEADER, Rect, Result, Run, canvas, formats::Formats, tabview};
 use crate::pane::{control_style, interface_flags, layout};
 use luciddesk_window::controls::motion::Highlights;
 
@@ -107,7 +104,7 @@ impl Frame<'_, '_> {
         }
         self.tabs(header)?;
         if model.header_divider && !model.collapsed && self.height > model.content_header() + 1.0 {
-            self.divider(model.content_header())?;
+            self.divider(model.content_header());
         }
         header.buttons.finish_frame();
         header.tabs.finish_frame();
@@ -117,12 +114,9 @@ impl Frame<'_, '_> {
     fn title(&mut self, header: &mut Header) -> Result<()> {
         let (model, scale, w) = (self.model, self.scale, self.width);
         if let Some(editing) = model.title_editing {
-            return paint_input_chrome(
-                self.target,
+            return self.input_chrome(
                 model.title_edit_bounds(w, editing.target),
                 5.0,
-                scale,
-                self.contrast.light_text,
                 editing.invalid,
             );
         }
@@ -194,20 +188,15 @@ impl Frame<'_, '_> {
         }
         let x = group_left + icon_width;
         if self.intersects(Rect::from_xywh(x, 0.0, title_width, HEADER)) && self.needs_text() {
-            if let Some(scene) = &mut self.scene {
-                scene.add(Run {
+            self.run(
+                Run {
                     probe: [x, 0.0, title_width, HEADER],
                     rect: Rect::from_xywh(x, offset, title_width, HEADER),
                     alpha: 1.0,
                     glyphs: Glyphs::Color(layout.clone()),
-                });
-            } else {
-                self.ink
-                    .draw(target, [x, 0.0, title_width, HEADER], 1.0, white, |brush| {
-                        target.draw_color_layout(layout, x, offset, brush);
-                        Ok(())
-                    })?;
-            }
+                },
+                Some(white),
+            )?;
         }
         self.ink.restore(target);
 
@@ -266,7 +255,7 @@ impl Frame<'_, '_> {
                 },
             };
 
-            self.run(run)?;
+            self.run(run, None)?;
         }
         self.ink.restore(target);
         Ok(())

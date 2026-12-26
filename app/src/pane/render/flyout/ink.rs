@@ -67,14 +67,11 @@ impl FlyoutFrame<'_> {
         };
         let opacity = if row.enabled { 1.0 } else { 0.4 };
         if let Some(bitmap) = &row.bitmap {
-            if !shadow {
-                target.draw_bgra_bitmap(
-                    &bitmap.bgra,
-                    bitmap.width,
-                    bitmap.height,
-                    &image(),
-                    opacity,
-                );
+            if !shadow
+                && let Ok(image_bitmap) =
+                    target.create_bitmap(&bitmap.bgra, bitmap.width, bitmap.height)
+            {
+                target.draw_bitmap(&image_bitmap, &image(), opacity);
             }
             return;
         }

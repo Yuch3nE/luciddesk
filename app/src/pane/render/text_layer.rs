@@ -30,62 +30,48 @@ pub(super) struct Run {
 }
 
 impl Run {
-    pub fn paint(&self, ink: &mut Ink, target: &canvas::DrawPass<'_>, default: f32) -> Result<()> {
+    fn paint(
+        &self,
+        ink: &mut Ink,
+        target: &canvas::DrawPass<'_>,
+        fallback: Option<&Brush>,
+    ) -> Result<()> {
         let rect = self.rect;
-        let brush = |t, a| canvas_result(target.cached_solid_brush(ColorF::new(t, t, t, a)));
-        if let Glyphs::Button {
-            glyph,
-            format,
-            hover,
-            pressed,
-        } = &self.glyphs
-        {
-            let tone = ink.tone(target, self.probe);
-            let pill =
-                (0.035 + 0.024 * tone) * hover * (1. - pressed) + (0.024 + 0.015 * tone) * pressed;
-            if pill > 0. {
-                let fill = brush(tone, pill)?;
-                target.fill_rounded_rect(
-                    &RoundedRect {
-                        rect,
-                        radius_x: 4.,
-                        radius_y: 4.,
-                    },
-                    &*fill,
-                );
+        match &self.glyphs {
+            Glyphs::Label(layout) => {
+                ink.draw(target, self.probe, rect, self.alpha, fallback, |color| {
+                    target.clipped_layout_in(layout, &rect, color);
+                })
             }
-            let color = brush(tone, self.alpha)?;
-            let mut glyph_bounds = rect;
-            glyph_bounds.top += 0.5 * pressed;
-            glyph_bounds.bottom += 0.5 * pressed;
-            target.clipped_icon(glyph, format, &glyph_bounds, &color);
-            return Ok(());
-        }
-        let fallback = brush(default, self.alpha)?;
-        ink.draw_clipped(
-            target,
-            self.probe,
-            rect,
-            self.alpha,
-            &fallback,
-            |color| match &self.glyphs {
-                Glyphs::Color(layout) => {
+            Glyphs::Color(layout) => {
+                ink.draw(target, self.probe, rect, self.alpha, fallback, |color| {
                     target.draw_color_layout(layout, rect.left, rect.top, color);
-                    Ok(())
+                })
+            }
+            Glyphs::Button {
+                glyph,
+                format,
+                hover,
+                pressed,
+            } => {
+                let tone = ink.tone(target, self.probe);
+                let brush = |alpha| {
+                    canvas_result(target.cached_solid_brush(ColorF::new(tone, tone, tone, alpha)))
+                };
+                let pill = (0.035 + 0.024 * tone) * hover * (1. - pressed)
+                    + (0.024 + 0.015 * tone) * pressed;
+                if pill > 0. {
+                    let fill = brush(pill)?;
+                    target.fill_rounded_rect(&RoundedRect::uniform(rect, 4.), &*fill);
                 }
-                Glyphs::Label(layout) => {
-                    target.clipped_layout_with_size(
-                        layout,
-                        rect.left,
-                        rect.top,
-                        (rect.width(), rect.height()),
-                        color,
-                    );
-                    Ok(())
-                }
-                Glyphs::Button { .. } => unreachable!(),
-            },
-        )
+                let mut bounds = rect;
+                bounds.top += 0.5 * pressed;
+                bounds.bottom += 0.5 * pressed;
+                let color = brush(self.alpha)?;
+                target.clipped_icon(glyph, format, &bounds, &color);
+                Ok(())
+            }
+        }
     }
 }
 
@@ -100,6 +86,15 @@ pub(super) struct Caption<'a> {
 }
 
 impl Frame<'_, '_> {
+    pub(super) fn run(&mut self, run: Run, fallback: Option<&Brush>) -> Result<()> {
+        if let Some(scene) = &mut self.scene {
+            scene.add(run);
+            Ok(())
+        } else {
+            run.paint(self.ink, self.target, fallback)
+        }
+    }
+
     pub(super) fn caption(
         &mut self,
         probe: [f32; 4],
@@ -116,40 +111,27 @@ impl Frame<'_, '_> {
         if !self.needs_text() || text.is_empty() || rect.width() <= 0.0 || rect.height() <= 0.0 {
             return Ok(());
         }
-        if let Some(scene) = &mut self.scene {
-            let layout = canvas_result(self.cache.borrow_mut().text_layout(
-                text,
-                format,
-                (rect.width(), rect.height()),
-                tabular,
-            ))?;
-            scene.add(Run {
+        let size = (rect.width(), rect.height());
+        let layout = self
+            .cache
+            .borrow_mut()
+            .text_layout(text, format, size, tabular);
+        // Preserve the immediate path's plain DrawText fallback on a layout error.
+        if layout.is_err() && self.scene.is_none() {
+            let target = self.target;
+            return self.ink.draw(target, probe, rect, alpha, brush, |color| {
+                target.draw_plain_text(text, format, &rect, color);
+            });
+        }
+        self.run(
+            Run {
                 probe,
                 rect,
                 alpha,
-                glyphs: Glyphs::Label(layout),
-            });
-            return Ok(());
-        }
-        let target = self.target;
-        let temporary;
-        let fallback: &Brush = if let Some(brush) = brush {
-            brush
-        } else {
-            let ink = self.contrast.ink();
-            temporary =
-                canvas_result(target.cached_solid_brush(ColorF::new(ink, ink, ink, alpha)))?;
-            &temporary
-        };
-        self.ink
-            .draw_clipped(target, probe, rect, alpha, fallback, |brush| {
-                if tabular {
-                    target.clipped_tabular_text(text, format, &rect, brush);
-                } else {
-                    target.clipped_cached_text(text, format, &rect, brush);
-                }
-                Ok(())
-            })
+                glyphs: Glyphs::Label(canvas_result(layout)?),
+            },
+            brush,
+        )
     }
 }
 
@@ -194,28 +176,23 @@ impl Scene {
         }
     }
 
-    // Cache the shaped layout rather than remeasuring text as the wallpaper moves.
-    pub fn tab(
-        &mut self,
-        cache: &RefCell<canvas::FrameCache>,
-        probe: [f32; 4],
-        rect: Rect,
-        alpha: f32,
-        text: &str,
-        format: &TextFormat,
+    // The fallback surface and the GPU masks must use identical glyph clips.
+    fn draw_runs(
+        &self,
+        target: &canvas::DrawPass<'_>,
+        ink: &mut Ink,
+        clip: Option<Rect>,
     ) -> Result<()> {
-        if !self.recording || text.is_empty() || rect.width() <= 0. || rect.height() <= 0. {
-            return Ok(());
+        for (outer, run) in &self.runs {
+            let r = run.rect;
+            if clip.is_some_and(|c| {
+                r.right < c.left || r.left > c.right || r.bottom + 1. < c.top || r.top > c.bottom
+            }) {
+                continue;
+            }
+            let _clip = outer.as_ref().map(|r| target.clip(r));
+            run.paint(ink, target, None)?;
         }
-        let layout = cache
-            .borrow_mut()
-            .color_text(text, format, (rect.width(), rect.height()))?;
-        self.add(Run {
-            probe,
-            rect,
-            alpha,
-            glyphs: Glyphs::Color(layout),
-        });
         Ok(())
     }
 
@@ -238,41 +215,19 @@ impl Scene {
             animate.then(Instant::now),
         );
         let opacity = model.options.text_shadow.opacity(model.backdrop);
-        if let Some(damage) = dirty
-            && model.options.text_shadow != luciddesk_core::TextShadow::Off
-            && self.gpu.borrow_mut().paint(self, ink, damage, opacity)
-        {
-            if ink.finish() {
-                next.merge_ink(ink.pending);
-            }
-            return Ok(());
+        let drawn = model.options.text_shadow != luciddesk_core::TextShadow::Off
+            && dirty.is_some_and(|r| self.gpu.borrow_mut().paint(self, ink, r, opacity));
+        if !drawn {
+            canvas::draw_cached(&self.context, scale, &self.cache, |mut target| {
+                if let Some(clip) = &clip {
+                    target.push_clip(clip);
+                }
+                target.clear(ColorF::new(0., 0., 0., 0.));
+                target.set_text_shadow(contrast.light_text, opacity);
+                self.draw_runs(&target, ink, clip)?;
+                target.finish()
+            })?;
         }
-        canvas::draw_cached(&self.context, scale, &self.cache, |mut target| {
-            if let Some(clip) = &clip {
-                target.push_clip(clip);
-            }
-            target.clear(ColorF::new(0., 0., 0., 0.));
-            target.set_text_shadow(contrast.light_text, opacity);
-            for (outer, run) in &self.runs {
-                let r = run.rect;
-                if clip.is_some_and(|c| {
-                    r.right < c.left
-                        || r.left > c.right
-                        || r.bottom + 1. < c.top
-                        || r.top > c.bottom
-                }) {
-                    continue;
-                }
-                if let Some(outer) = outer {
-                    target.push_clip(outer);
-                }
-                run.paint(ink, &target, contrast.ink())?;
-                if outer.is_some() {
-                    target.pop_clip();
-                }
-            }
-            target.finish()
-        })?;
         if ink.finish() {
             next.merge_ink(ink.pending);
         }

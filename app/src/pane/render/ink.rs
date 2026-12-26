@@ -1,9 +1,9 @@
 //! Keep only the probes for visible text and header icons. A new wallpaper frame alone is
 //! not a reason to repaint the content swap chain.
-use std::collections::HashMap;
 use super::{Brush, ColorF, RECT, Rect, Redraw, Result, canvas, canvas_result};
 use crate::pane::acrylic::refraction::Sample;
 use luciddesk_window::controls::motion::ScalarMotion;
+use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
 const FADE: Duration = Duration::from_millis(180);
@@ -207,39 +207,24 @@ impl Ink {
         &mut self,
         target: &canvas::DrawPass<'_>,
         bounds: [f32; 4],
-        alpha: f32,
-        fallback: &Brush,
-        paint: impl FnMut(&Brush) -> Result<()>,
-    ) -> Result<()> {
-        let [x, y, w, h] = bounds;
-        self.draw_clipped(
-            target,
-            bounds,
-            Rect::from_xywh(x, y, w, h),
-            alpha,
-            fallback,
-            paint,
-        )
-    }
-
-    pub(super) fn draw_clipped(
-        &mut self,
-        target: &canvas::DrawPass<'_>,
-        bounds: [f32; 4],
         painted: Rect,
         alpha: f32,
-        fallback: &Brush,
-        mut paint: impl FnMut(&Brush) -> Result<()>,
+        fallback: Option<&Brush>,
+        paint: impl Fn(&Brush),
     ) -> Result<()> {
         let (tone, opacity, split) = self.style(bounds, Some(painted));
-        let mut draw = |tone: f32| {
+        let draw = |tone: f32| -> Result<()> {
             target.select_text_shadow(tone, opacity);
-            if tone == self.default_tone {
-                return paint(fallback);
+            if tone.to_bits() == self.default_tone.to_bits()
+                && let Some(brush) = fallback
+            {
+                paint(brush);
+            } else {
+                let color = ColorF::new(tone, tone, tone, alpha);
+                let brush = canvas_result(target.cached_solid_brush(color))?;
+                paint(&brush);
             }
-            let brush =
-                canvas_result(target.cached_solid_brush(ColorF::new(tone, tone, tone, alpha)))?;
-            paint(&brush)
+            Ok(())
         };
         let Some((edge, left_light)) = split else {
             return draw(tone);
@@ -248,15 +233,13 @@ impl Ink {
         // The probe may cover only part of a clipped cell. Extend to the outer clip.
         let (width, height) = target.size_dip();
         for (left, right, ink) in [(0., edge, left_tone), (edge, width, 1. - left_tone)] {
-            target.push_clip(&Rect {
+            let _clip = target.clip(&Rect {
                 left,
                 top: 0.,
                 right,
                 bottom: height,
             });
-            let result = draw(ink);
-            target.pop_clip();
-            result?;
+            draw(ink)?;
         }
         Ok(())
     }

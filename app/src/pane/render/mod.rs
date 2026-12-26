@@ -7,8 +7,8 @@
 use windows::canvas::{Brush, ColorF, Rect, RoundedRect, Vector2};
 
 use super::native_graphics::canvas_result;
+use super::theme::PanelContrast;
 use super::{GroupModel, assets, canvas, layout::HEADER};
-use super::{layout::Grid, theme::PanelContrast};
 use std::{
     cell::RefCell,
     time::{Duration, Instant},
@@ -65,17 +65,6 @@ impl Paint<'_> {
     fn viewport(self) -> ViewportKey {
         ViewportKey::new(self.width, self.height, self.scale, self.model)
     }
-}
-
-/// Geometry and damage agreed on before starting either D2D pass.
-struct FrameLayout {
-    now: Instant,
-    grid: Grid,
-    scroll: f32,
-    content_dy: f32,
-    enter: Option<(f32, f32, f32)>,
-    animating: bool,
-    dirty: Option<RECT>,
 }
 
 pub struct Renderer {
@@ -148,16 +137,18 @@ impl Renderer {
         self.viewport.frame_scroll()
     }
 
-    fn prepare_frame(
+    fn paint_to(
         &mut self,
         paint: Paint<'_>,
         key: ViewportKey,
+        budget: usize,
         dirty: Option<RECT>,
-    ) -> Result<FrameLayout> {
+    ) -> Result<(Redraw, Option<RECT>)> {
         let Paint {
             target,
             model,
             animate,
+            scale,
             ..
         } = paint;
         if !self.frame_cache.get_mut().matches_context(target) {
@@ -172,56 +163,25 @@ impl Renderer {
             self.monitor = Some(super::monitor::Drawing::new()?);
         }
         let now = Instant::now();
-        let (scroll, scrolling) =
-            self.viewport
-                .sample_scroll(&key, now, animate && !model.scrollbar.dragging);
-        let (grid, unchanged, content_dy) = self.viewport.sync(key, model, scroll);
-        let (enter, entering) = self
+        let layout = self.viewport.sync(key, model, now, animate);
+        let enter = self
             .tab_page
             .sample(now, animate, model.active_tab, &model.tabs);
-        // Merge any wallpaper damage received after invalidation. A new layout
-        // or a moving viewport requires the whole frame, including both layers.
+        let playing = enter.is_some() || layout.scrolling;
+
+        // Merge wallpaper damage only if both layers still have the same layout.
         let dirty = dirty
             .filter(|_| {
-                unchanged
-                    && !scrolling
-                    && !entering
-                    && content_dy.abs() < 0.01
+                layout.unchanged
+                    && !playing
+                    && layout.content_dy.abs() < 0.01
                     && model.monitor.is_none()
                     && !model.collapsed
                     && self.marquee.is_none()
                     && model.merge_preview.is_empty()
             })
             .and_then(|r| paint.damage(self.ink.pending, r));
-        Ok(FrameLayout {
-            now,
-            grid,
-            scroll,
-            content_dy,
-            enter,
-            animating: entering || scrolling,
-            dirty,
-        })
-    }
-
-    fn paint_to(
-        &mut self,
-        paint: Paint<'_>,
-        key: ViewportKey,
-        budget: usize,
-        dirty: Option<RECT>,
-    ) -> Result<(Redraw, Option<RECT>)> {
-        let layout = self.prepare_frame(paint, key, dirty)?;
-        let Paint {
-            target,
-            width,
-            height,
-            scale,
-            model,
-            animate,
-            composition_clip,
-        } = paint;
-        let clip = layout.dirty.map(|r| redraw::dip_rect(r, scale));
+        let clip = dirty.map(|r| redraw::dip_rect(r, scale));
         let contrast = panel_contrast(model);
         if let Some(scene) = &mut self.text_scene {
             scene.begin(clip.is_none(), model.hovered_item);
@@ -231,7 +191,7 @@ impl Renderer {
                 scale,
                 contrast.ink(),
                 model.options.text_shadow == luciddesk_core::TextShadow::Auto,
-                animate.then_some(layout.now),
+                animate.then_some(now),
             );
         }
         let (playing, mut next) =
@@ -248,13 +208,11 @@ impl Renderer {
                 let mut frame = Frame {
                     target: &pass,
                     model,
-                    grid: layout.grid,
+                    layout,
                     scale,
-                    width: width as f32 / scale,
-                    height: height as f32 / scale,
+                    width: paint.width as f32 / scale,
+                    height: paint.height as f32 / scale,
                     clip,
-                    content_dy: layout.content_dy,
-                    scroll: layout.scroll,
                     cache: &self.frame_cache,
                     formats: &self.formats,
                     colors: chrome::Colors::new(brushes),
@@ -262,40 +220,21 @@ impl Renderer {
                     ink: &mut self.ink,
                     scene: self.text_scene.as_mut(),
                     animate,
-                    now: layout.now,
-                    playing: layout.animating,
+                    item_menu_active: self.item_menu_active,
+                    uploads_left: budget,
+                    now,
+                    playing,
                     next: Redraw::Idle,
                 };
-                let mask = frame.background(composition_clip);
+                let mask = frame.background(paint.composition_clip);
                 frame.header(&mut self.header, mask)?;
-                {
-                    let _transition = frame.transition(layout.enter);
-                    if frame.height > model.content_header() + 1.0 {
-                        if let (Some(options), Some(monitor)) = (&model.monitor, &mut self.monitor)
-                        {
-                            monitor.paint(
-                                &pass,
-                                options,
-                                frame.monitor_bounds(),
-                                frame.contrast.light_text,
-                                frame.contrast.ink(),
-                            )?;
-                        } else {
-                            frame.items(
-                                &mut self.viewport,
-                                &mut self.items,
-                                budget,
-                                animate && self.marquee.is_none(),
-                                self.item_menu_active,
-                            )?;
-                        }
-                    }
-                }
-                self.items
-                    .finish_frame(clip.is_none_or(|r| r.top <= layout.grid.content_top));
-                if let Some(rect) = self.marquee.filter(|_| !model.collapsed) {
-                    frame.marquee(rect)?;
-                }
+                frame.content(
+                    &mut self.viewport,
+                    &mut self.items,
+                    self.monitor.as_mut(),
+                    enter,
+                    self.marquee,
+                )?;
                 #[cfg(test)]
                 super::test_support::draw_visibility_marker(&pass, model)?;
                 let result = (frame.playing, frame.next);
@@ -305,7 +244,7 @@ impl Renderer {
         if self.text_scene.is_none() && self.ink.finish() {
             next.merge_ink(self.ink.pending);
         }
-        Ok((if playing { Redraw::Full } else { next }, layout.dirty))
+        Ok((if playing { Redraw::Full } else { next }, dirty))
     }
 }
 
@@ -322,13 +261,11 @@ fn panel_contrast(model: &GroupModel) -> PanelContrast {
 struct Frame<'a, 'draw> {
     target: &'a canvas::DrawPass<'draw>,
     model: &'a GroupModel,
-    grid: Grid,
+    layout: viewport::ViewportFrame,
     width: f32,
     height: f32,
     scale: f32,
     clip: Option<Rect>,
-    content_dy: f32,
-    scroll: f32,
     cache: &'a RefCell<canvas::FrameCache>,
     formats: &'a Formats,
     colors: chrome::Colors<'a>,
@@ -337,64 +274,68 @@ struct Frame<'a, 'draw> {
     scene: Option<&'a mut text_layer::Scene>,
     now: Instant,
     animate: bool,
+    item_menu_active: bool,
+    uploads_left: usize,
     playing: bool,
     next: Redraw,
 }
 
-impl<'a, 'draw> Frame<'a, 'draw> {
+impl Frame<'_, '_> {
     fn intersects(&self, rect: Rect) -> bool {
         self.clip.is_none_or(|r| {
             rect.left < r.right && rect.right > r.left && rect.top < r.bottom && rect.bottom > r.top
         })
     }
 
-    fn monitor_bounds(&self) -> Rect {
-        let header = self.model.content_header();
-        Rect::from_xywh(
-            6.0,
-            header + 6.0,
-            (self.width - 12.0).max(1.0),
-            (self.height - header - 12.0).max(1.0),
-        )
+    fn content(
+        &mut self,
+        view: &mut Viewport,
+        items: &mut items::Items,
+        monitor: Option<&mut super::monitor::Drawing>,
+        enter: Option<(f32, f32, f32)>,
+        marquee: Option<luciddesk_core::RectDip>,
+    ) -> Result<()> {
+        let top = self.model.content_header();
+        let height = self.height - top;
+        if height > 1.0 {
+            // Reverse drop order restores the transform, opacity layer and clip.
+            let (_clip, _fade, _shift);
+            if let Some((dx, dy, opacity)) = enter {
+                let bounds = Rect::from_xywh(0.0, top, self.width, height);
+                _clip = self.target.clip(&bounds);
+                _fade = self.target.opacity_layer(&bounds, opacity);
+                _shift = self.target.translated(dx, dy);
+            }
+            if let (Some(options), Some(monitor)) = (&self.model.monitor, monitor) {
+                let bounds = Rect::from_xywh(
+                    6.0,
+                    top + 6.0,
+                    (self.width - 12.0).max(1.0),
+                    (height - 12.0).max(1.0),
+                );
+                monitor.paint(
+                    self.target,
+                    options,
+                    bounds,
+                    self.contrast.light_text,
+                    self.contrast.ink(),
+                )?;
+            } else {
+                self.items(view, items, self.animate && marquee.is_none())?;
+            }
+        }
+        items.finish_frame(
+            self.clip
+                .is_none_or(|r| r.top <= self.layout.grid.content_top),
+        );
+        if let Some(rect) = marquee.filter(|_| !self.model.collapsed) {
+            self.marquee(rect)?;
+        }
+        Ok(())
     }
 
     fn needs_text(&self) -> bool {
         self.scene.is_none() || self.clip.is_none()
-    }
-
-    fn run(&mut self, run: Run) -> Result<()> {
-        if let Some(scene) = &mut self.scene {
-            scene.add(run);
-            Ok(())
-        } else {
-            run.paint(self.ink, self.target, self.contrast.ink())
-        }
-    }
-
-    fn transition(&self, enter: Option<(f32, f32, f32)>) -> Option<Transition<'a, 'draw>> {
-        let (dx, dy, opacity) = enter?;
-        let top = self.model.content_header();
-        let bounds = Rect::from_xywh(0.0, top, self.width, (self.height - top).max(0.0));
-        self.target.push_clip(&bounds);
-        Some(Transition {
-            _clip: ContentClip(self.target),
-            _fade: self.target.opacity_layer(&bounds, opacity),
-            _shift: self.target.translated(dx, dy),
-        })
-    }
-}
-
-// Fields drop in declaration order, reversing the transform, layer and clip.
-struct Transition<'a, 'draw> {
-    _shift: Option<canvas::TransformGuard<'a>>,
-    _fade: Option<canvas::OpacityLayer<'a>>,
-    _clip: ContentClip<'a, 'draw>,
-}
-
-struct ContentClip<'a, 'b>(&'a canvas::DrawPass<'b>);
-impl Drop for ContentClip<'_, '_> {
-    fn drop(&mut self) {
-        self.0.pop_clip();
     }
 }
 

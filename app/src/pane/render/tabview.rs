@@ -81,14 +81,7 @@ pub(super) fn paint_indicator(
     )))?;
     let rect = Rect::from_xywh(left, bottom - INDICATOR_HEIGHT, width, INDICATOR_HEIGHT);
     let radius = (INDICATOR_HEIGHT * 0.5).min(width * 0.5);
-    target.fill_rounded_rect(
-        &RoundedRect {
-            rect,
-            radius_x: radius,
-            radius_y: radius,
-        },
-        &*brush,
-    );
+    target.fill_rounded_rect(&RoundedRect::uniform(rect, radius), &*brush);
     Ok(())
 }
 
@@ -193,34 +186,33 @@ impl PageEnter {
         animate: bool,
         active: luciddesk_core::PanelId,
         tabs: &[(luciddesk_core::PanelId, String)],
-    ) -> (Option<(f32, f32, f32)>, bool) {
-        if self.last != Some(active) {
-            let previous = self.last.replace(active);
-            let direction = match (
-                previous.and_then(|id| tabs.iter().position(|(tab, _)| *tab == id)),
-                tabs.iter().position(|(tab, _)| *tab == active),
-            ) {
-                (Some(from), Some(to)) => (to as f32 - from as f32).signum(),
-                _ => 0.0,
-            };
-            self.started =
-                (animate && previous.is_some() && tabs.len() > 1).then_some((now, direction));
-        }
-        let Some((started, direction)) = self.started else { return (None, false); };
+    ) -> Option<(f32, f32, f32)> {
+        let previous = self.last.replace(active);
         if !animate {
             self.started = None;
-            return (None, false);
+            return None;
         }
+        if previous != Some(active) {
+            self.started = previous.filter(|_| tabs.len() > 1).map(|from| {
+                let index = |id| tabs.iter().position(|(tab, _)| *tab == id);
+                let direction = match (index(from), index(active)) {
+                    (Some(from), Some(to)) => (to as f32 - from as f32).signum(),
+                    _ => 0.0,
+                };
+                (now, direction)
+            });
+        }
+        let (started, direction) = self.started?;
         let elapsed = now.saturating_duration_since(started);
         if elapsed >= PAGE_ENTER {
             self.started = None;
-            return (None, false);
+            return None;
         }
         let inv = 1.0 - elapsed.as_secs_f32() / PAGE_ENTER.as_secs_f32();
         let eased = 1.0 - inv * inv * inv;
         let dx = PAGE_SHIFT * direction * (1.0 - eased);
         let dy = if direction == 0.0 { 6.0 * (1.0 - eased) } else { 0.0 };
-        (Some((dx, dy, 0.35 + 0.65 * eased)), true)
+        Some((dx, dy, 0.35 + 0.65 * eased))
     }
 }
 
@@ -239,30 +231,22 @@ impl ScrollMotion {
             self.started = None;
             return (target, false);
         }
+        let elapsed = self.started
+            .map(|started| now.saturating_duration_since(started))
+            .filter(|&elapsed| elapsed < SCROLL_DURATION);
+        let current = elapsed.map_or(self.target, |time| {
+            let t = time.as_secs_f32() / SCROLL_DURATION.as_secs_f32();
+            self.from + (self.target - self.from) * decelerate_max(t)
+        });
         if (target - self.target).abs() > 0.0001 {
-            let current = self.position(now);
             self.from = current;
             self.target = target;
             self.started = Some(now);
-            return (current, true);
-        }
-        let Some(started) = self.started else { return (target, false); };
-        let elapsed = now.saturating_duration_since(started);
-        if elapsed >= SCROLL_DURATION {
-            self.from = target;
+        } else if elapsed.is_none() {
             self.started = None;
             return (target, false);
         }
-        let t = elapsed.as_secs_f32() / SCROLL_DURATION.as_secs_f32();
-        (self.from + (self.target - self.from) * decelerate_max(t), true)
-    }
-
-    fn position(&self, now: Instant) -> f32 {
-        let Some(started) = self.started else { return self.target; };
-        let elapsed = now.saturating_duration_since(started);
-        if elapsed >= SCROLL_DURATION { return self.target; }
-        let t = elapsed.as_secs_f32() / SCROLL_DURATION.as_secs_f32();
-        self.from + (self.target - self.from) * decelerate_max(t)
+        (current, true)
     }
 }
 
@@ -333,21 +317,18 @@ mod tests {
         let tabs = [(PanelId::new(1), "A".to_owned()), (PanelId::new(2), "B".to_owned()), (PanelId::new(3), "C".to_owned())];
         let start = Instant::now();
         let mut enter = PageEnter::default();
-        assert_eq!(enter.sample(start, true, PanelId::new(1), &tabs), (None, false));
+        assert_eq!(enter.sample(start, true, PanelId::new(1), &tabs), None);
 
-        let (frame, playing) = enter.sample(start, true, PanelId::new(3), &tabs);
-        let (dx, _, alpha) = frame.unwrap();
-        assert!(playing && dx > 15.0 && alpha < 0.4);
+        let (dx, _, alpha) = enter.sample(start, true, PanelId::new(3), &tabs).unwrap();
+        assert!(dx > 15.0 && alpha < 0.4);
 
-        let (frame, playing) = enter.sample(start + PAGE_ENTER / 2, true, PanelId::new(3), &tabs);
-        let (dx, _, alpha) = frame.unwrap();
-        assert!(playing && dx > 0.0 && dx < 2.5 && alpha > 0.9);
+        let (dx, _, alpha) = enter.sample(start + PAGE_ENTER / 2, true, PanelId::new(3), &tabs).unwrap();
+        assert!(dx > 0.0 && dx < 2.5 && alpha > 0.9);
 
-        assert_eq!(enter.sample(start + PAGE_ENTER, true, PanelId::new(3), &tabs), (None, false));
+        assert_eq!(enter.sample(start + PAGE_ENTER, true, PanelId::new(3), &tabs), None);
 
-        let (frame, playing) = enter.sample(start + PAGE_ENTER, true, PanelId::new(2), &tabs);
-        let (dx, dy, _) = frame.unwrap();
-        assert!(playing && dx < -15.0 && dy == 0.0);
-        assert_eq!(enter.sample(start + PAGE_ENTER * 2, false, PanelId::new(2), &tabs), (None, false));
+        let (dx, dy, _) = enter.sample(start + PAGE_ENTER, true, PanelId::new(2), &tabs).unwrap();
+        assert!(dx < -15.0 && dy == 0.0);
+        assert_eq!(enter.sample(start + PAGE_ENTER * 2, false, PanelId::new(2), &tabs), None);
     }
 }
