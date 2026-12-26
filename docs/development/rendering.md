@@ -17,7 +17,7 @@
 | `app/src/pane/composition/recovery.rs` | 普通/文件夹、搜索与设置窗口的有限失败重试 |
 | `app/src/pane/canvas.rs`、`canvas/target.rs` | 绘制作用域、交换链缓冲绑定、文字回退与离屏读回 |
 | `crates/luciddesk-window/src/composition/device.rs` | 选择渲染设备，创建同一适配器上的 D3D11 设备、Direct2D 上下文与 DXGI 交换链 |
-| `app/src/pane/settings/graphics.rs` | GPU 加速模式、渲染 GPU 选择和实际设备状态 |
+| `app/src/pane/settings/graphics.rs` | GPU 加速开关、渲染 GPU 选择和实际设备状态 |
 | `app/src/pane/composition.rs` | 窗口 Surface、交换链、尺寸调整与呈现重试 |
 | `app/src/pane/native_graphics/mod.rs` | 应用图形偏好、绑定转换与图形资源退出顺序 |
 | `app/src/pane/native_graphics/layer.rs` | DirectComposition 设备缓存与内容层 |
@@ -84,15 +84,15 @@ UI 线程复用 D3D/D2D 设备，同一 DXGI 设备还复用 DirectComposition �
 
 ## GPU 加速与渲染 GPU
 
-打开 **设置 → 通用 → 图形**。两个选项默认均为“自动”。“GPU 加速”决定渲染方式，“渲染 GPU”决定硬件绘制使用的显卡。选择“自动”时由 Windows 选择显卡。切换后立即生效，实际设备和回退状态显示在“GPU 加速”下方。
+在 **设置 → 通用 → 图形** 中，“GPU 加速”默认开启，“渲染 GPU”默认选“自动”，由 Windows 选择显卡。切换立即生效，开关下方显示实际设备和回退状态。关闭后隐藏显卡选择，保留已保存的显卡。
 
-| GPU 加速 | 主窗口与面板 | 独立监控窗口 |
-| --- | --- | --- |
-| 自动 | 优先使用硬件 | 优先使用 WARP，失败后尝试硬件 |
-| 硬件加速 | 优先使用硬件 | 优先使用硬件 |
-| 软件渲染（WARP） | 使用 CPU 光栅化 | 使用 CPU 光栅化 |
+| GPU 加速 | `graphics.mode` | 主窗口与面板 | 独立监控窗口 |
+| --- | --- | --- | --- |
+| 开启（默认） | `auto` | 优先使用硬件 | 优先使用 WARP，失败后尝试硬件 |
+| 关闭 | `software` | 使用 WARP | 使用 WARP |
+| 开启（通过配置或 CLI 指定） | `hardware` | 优先使用硬件 | 优先使用硬件 |
 
-- 选择指定显卡后，硬件绘制会先尝试该设备，失败后尝试系统默认设备。硬件不可用时回退到 WARP。软件模式隐藏显卡选择并保留已存的偏好。DWM 和系统材质仍由 Windows 合成。
+- 选择指定显卡后，硬件绘制会先尝试该设备，失败后尝试系统默认设备。硬件不可用时回退到 WARP。DWM 和系统材质仍由 Windows 合成。
 - 显卡列表通过 DXGI 枚举并排除软件适配器。优先保存物理设备的 PnP 标识，驱动未提供标识时使用硬件型号信息与同型号序号。窗口仅缓存标识和名称，在显示器或设备发生变化时刷新列表。
 - 更改设置会清除旧设备及关联的纹理缓存，现有窗口在下次绘制前释放旧表面。窗口句柄与工作区保持不变。退出时先关闭合成器，再释放线程的 COM 环境。
 - 调试时可在启动前设置 `LUCIDDESK_RENDERER=warp` 强制使用 WARP。移除环境变量并重启后恢复已保存的选择。该覆盖不会修改配置。

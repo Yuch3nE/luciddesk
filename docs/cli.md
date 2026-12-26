@@ -303,7 +303,9 @@ $retryArgs = [string[]]$result.data.recovery.retry_args
 `values` 使用稳定的命名字段（如 `diagnostics.level`、`search.enabled`、`panel_defaults.grid_scale`），保留字符串、布尔和数值类型。返回应用已加载的有效配置，包含缺省值；不读取外部尚未重新加载的编辑，不写入文件。
 `values` 为 TOML 全局设置；`workspace_values` 为数据库设置，两组均支持 `settings.update`，同一计划不能混合两组字段。开机启动通过独立的 `startup.get` / `startup.set` 控制。
 
-图形设置包含 `graphics.mode`（`auto`、`hardware`、`software`）和 `graphics.adapter`（`auto` 或显卡标识），两者均默认为 `auto`。可先在“设置 → 通用 → 图形”中选择渲染 GPU，再通过 `settings get` 读取设备标识。要恢复自动选择，提交 `{"op":"settings.update","values":{"graphics.mode":"auto","graphics.adapter":"auto"}}`。
+GPU 加速开关开启时写入 `graphics.mode = "auto"`（默认），关闭时写入 `software`。CLI 也支持 `hardware`，此时开关显示为开启，独立监控窗口也优先使用硬件。`graphics.adapter` 默认为 `auto`，关闭加速会保留已指定的显卡标识。
+
+可先在“设置 → 通用 → 图形”中选择渲染 GPU，再通过 `settings get` 读取设备标识。要恢复自动选择，提交 `{"op":"settings.update","values":{"graphics.mode":"auto","graphics.adapter":"auto"}}`。
 
 ## 设置修改
 

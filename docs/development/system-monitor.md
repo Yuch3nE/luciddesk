@@ -4,7 +4,7 @@
 
 ## 主进程、子进程与插件
 
-监控子进程接收主进程的图形设置。“GPU 加速”默认为“自动”，监控图表优先使用 WARP，避免为低频刷新窗口单独分配硬件驱动资源。WARP 初始化失败时尝试硬件设备。选择“硬件加速”后，监控窗口也优先使用指定显卡或系统默认显卡。选择“软件渲染”后两个进程都使用 WARP。切换与回退规则见[GPU 加速与渲染 GPU](rendering.md#gpu-加速与渲染-gpu)。
+监控子进程接收主进程的图形设置。GPU 加速默认开启（`graphics.mode = "auto"`）。低频刷新的监控图表优先使用 WARP，避免单独分配硬件驱动资源。WARP 初始化失败时尝试硬件设备。通过配置或 CLI 将 `graphics.mode` 设为 `hardware` 后，监控窗口也优先使用指定显卡或系统默认显卡。关闭 GPU 加速后，两个进程都使用 WARP。切换与回退规则见[GPU 加速与渲染 GPU](rendering.md#gpu-加速与渲染-gpu)。
 
 启动前设置 `LUCIDDESK_RENDERER=hardware` 可让自动模式下的监控进程优先使用硬件。`LUCIDDESK_RENDERER=warp` 会强制使用软件渲染。
 
