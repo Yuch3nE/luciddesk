@@ -129,9 +129,9 @@ ui-lock-panel = { "锁定面板" }
 # 自动收起
 ui-auto-collapse = { "自动收起" }
 # 折叠后悬停恢复
-ui-folding = { "折叠" }
+ui-folding = { "面板收起" }
 ui-hover-restore = { "悬停展开" }
-ui-hover-restore-description = { "指针停在已折叠的面板上时展开，离开后再次折叠。" }
+ui-hover-restore-description = { "鼠标悬停在已收起的面板上时自动展开，移开后重新收起。" }
 
 # 始终置顶
 ui-always-on-top = { "始终置顶" }
@@ -453,7 +453,7 @@ ui-export = { "导出…" }
 ui-delete = { "删除…" }
 
 # 无法初始化设置窗口边框
-ui-could-not-initialize-settings-window-frame = { "无法完成设置窗口的准备。\u000A\u000A错误详情：\u000A窗口边框处理设置失败。" }
+ui-could-not-initialize-settings-window-frame = { "无法初始化设置窗口。\u000A\u000A错误详情：\u000A窗口边框设置失败。" }
 
 tab-group-unavailable = { "找不到此标签组，无法继续操作。" }
 
@@ -482,12 +482,12 @@ panel-merge-dispatch-failed = { "无法合并所选面板。" }
 ui-tabs-a81a = { "+ " }{ $remaining }{ " 个标签页" }
 
 # 无法注册面板运行时通知
-ui-could-not-register-panel-notifications = { "无法完成应用准备。\u000A\u000A错误详情：\u000A无法接收后台任务的完成通知。" }
+ui-could-not-register-panel-notifications = { "无法注册后台通知。\u000A\u000A错误详情：\u000A无法接收后台任务的完成通知。" }
 
 # 面板渲染失败：{error}
 
 # 无法初始化无边框面板窗口
-ui-could-not-initialize-borderless-group-window = { "无法完成面板窗口的准备。\u000A\u000A错误详情：\u000A无边框窗口设置失败。" }
+ui-could-not-initialize-borderless-group-window = { "无法初始化面板窗口。\u000A\u000A错误详情：\u000A无边框窗口设置失败。" }
 
 # 桌面检查线程已退出，将重建检查线程
 ui-desktop-audit-thread-stopped-restarting = { "桌面检查线程已退出，将重建检查线程" }
@@ -657,7 +657,7 @@ ui-set-folder-navigation-and-the-default-view-for-new-folder-panels = 设置文�
 # 文件夹入口
 ui-folder-navigation = 浏览方式
 folder-title-icon-color = 彩色文件夹图标
-folder-title-icon-color-description = 以彩色 📁 图标显示文件夹面板标题图标，修改立即生效。
+folder-title-icon-color-description = 在文件夹面板标题栏显示彩色 📁 图标。
 
 pane-title-bold = 标题加粗
 pane-title-bold-description = 加粗普通面板的标题。
@@ -1042,13 +1042,13 @@ ui-view-details = { "查看详情" }
 ui-automatic-backups = { "自动备份" }
 
 # 按设定间隔保存配置和布局。
-ui-save-settings-and-layouts-at-the-chosen-interval = { "设置或布局变动时自动保存，内容无变化时不会重复备份。" }
+ui-save-settings-and-layouts-at-the-chosen-interval = { "设置或布局变更时自动备份，无变化时不重复创建。" }
 
 # 备份间隔
 ui-backup-interval = { "最短备份间隔" }
 
 # 自动备份的执行频率。
-ui-how-often-automatic-backups-run = { "控制两次自动备份的最短间隔；无改动时不会重复创建。" }
+ui-how-often-automatic-backups-run = { "两次自动备份之间的最短间隔。" }
 
 # {} 分钟
 
@@ -1056,7 +1056,7 @@ ui-how-often-automatic-backups-run = { "控制两次自动备份的最短间隔�
 ui-keep-automatic-backups = { "自动备份保留数量" }
 
 # 超出数量的旧自动备份会被清理。
-ui-older-automatic-backups-beyond-this-limit-are-removed = { "超出上限时自动清理较早的自动备份，手动备份不受影响。" }
+ui-older-automatic-backups-beyond-this-limit-are-removed = { "超出上限时自动清理较早备份，手动备份不受影响。" }
 
 # 最近 {} 份
 
@@ -1064,7 +1064,7 @@ ui-older-automatic-backups-beyond-this-limit-are-removed = { "超出上限时自
 ui-manual-actions = { "手动操作" }
 
 # 立即创建备份，或从已有备份文件恢复。
-ui-create-a-backup-now-or-restore-an-existing-one = { "立即创建一份新备份，或从已有备份文件恢复设置与布局。" }
+ui-create-a-backup-now-or-restore-an-existing-one = { "立即创建新备份，或从备份文件恢复设置与布局。" }
 
 # 立即备份
 ui-back-up-now = { "立即备份" }
@@ -1135,7 +1135,7 @@ ui-desktop-panel = { "桌面面板" }
 
 language-title = 语言
 
-language-description = 切换后立即生效；选择「跟随系统」时将自动适配 Windows 显示语言。
+language-description = 切换立即生效；「跟随系统」自动匹配 Windows 语言。
 
 language-system = 跟随系统
 
@@ -1184,7 +1184,7 @@ show-panels-enable = 启用全局快捷键
 
 show-panels-description = { "将所有面板唤出到屏幕前方，不改变各面板原有的置顶设置。" }
 
-show-panels-disabled = { "默认关闭；开启后可通过全局快捷键快速唤出所有面板。" }
+show-panels-disabled = { "开启后可通过全局快捷键将所有面板唤出到前方。" }
 
 font-search = 搜索字体名称
 font-search-empty = { "未找到匹配的字体，请尝试其他关键词或清空搜索。" }
@@ -1201,7 +1201,7 @@ tray-update-available = 有可用更新 (v{ $version })
 ui-rename-panel = { "重命名" }
 
 compact-menu-title = 使用 Windows 11 风格右键菜单
-compact-menu-description = { "对桌面面板、文件夹面板和搜索结果中的项目使用精简右键菜单。关闭后，下次打开时使用经典菜单。" }
+compact-menu-description = { "使用精简右键菜单；关闭后下次打开恢复经典菜单。" }
 # 手动更新
 update-title = 软件更新
 update-store-managed = 此版本由 Microsoft Store 管理更新。
@@ -1219,7 +1219,7 @@ update-auto-check = 自动检查更新
 
 # Login startup
 startup-general = 通用
-startup-description = 管理语言、图形加速、启动、桌面操作、自动化和诊断日志。
+startup-description = 管理语言、图形、启动项、桌面手势、自动化与诊断日志。
 startup-section = 启动
 startup-title = 登录时启动
 startup-status = 启动状态
@@ -1252,7 +1252,7 @@ startup-working = { "正在更新启动状态…" }
 startup-package-invalid = 无法确认应用包身份或 MSIX 标记，暂时无法读取或修改登录启动设置。
 
 title-emoji-rendering = { "彩色表情符号" }
-title-emoji-rendering-description = { "以彩色显示面板和标签页标题中的表情符号，修改立即生效。" }
+title-emoji-rendering-description = { "以彩色显示面板与标签页标题中的表情符号。" }
 
 ui-desktop-connection-warning = { "暂时无法使用桌面面板，文件夹面板和搜索仍可使用。\u000ALucidDesk 会自动尝试重新连接。\u000A\u000A连接详情：\u000A" }{ $error }{ "\u000A\u000A" }{ $log }
 ui-desktop-log-saved = { "诊断日志位置：\u000A" }{ $path }
@@ -1362,13 +1362,13 @@ update-download = 下载新版本
 
 
 ui-snap-gap = 吸附间距
-ui-snap-gap-description = 吸附后面板之间及与屏幕边缘的间距（单位：像素，0 表示紧贴）。
+ui-snap-gap-description = 面板之间及与屏幕边缘的吸附间距（像素，0 为紧贴）。
 
 
 ui-rendering-mode = 渲染模式
 ui-system-rendering = 系统渲染
 ui-custom-rendering = 自定义渲染
-ui-rendering-mode-description = 系统渲染使用 Windows 原生圆角与阴影；自定义渲染支持自由调节圆角（无阴影）。
+ui-rendering-mode-description = 系统渲染提供原生圆角与阴影；自定义渲染可自由调节圆角。
 
 ui-corner-style = 圆角样式
 ui-corners-standard = 常规圆角
@@ -1431,9 +1431,9 @@ organizer-window-title = 桌面整理
 organizer-open = 打开桌面整理
 organizer-rules = 规则管理
 organizer-preview-description = 按已保存的规则，预览当前桌面上未分组图标的整理方案。
-classification-description = 按规则将未分组的桌面图标归入对应分组，不会移动磁盘上的原文件。
+classification-description = 按规则将未分组的桌面图标归入对应面板，不会改动原文件。
 classification-auto = 自动整理新图标
-classification-auto-description = 仅自动归类此后新增的桌面图标；已有图标请使用「一键整理」预览并归类。
+classification-auto-description = 自动归类新增的桌面图标；已有图标可使用「一键整理」。
 classification-preview-title = 整理预览
 classification-preview-empty = 当前没有未分组的桌面图标。
 classification-preview-differences = 预览变更
