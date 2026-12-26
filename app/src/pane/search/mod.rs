@@ -52,6 +52,7 @@ pub(super) const FOCUS_INPUT: u32 = WM_APP + 130;
 pub(super) const RESTORE_LAYOUT: u32 = WM_APP + 129;
 pub(super) const CLEAR_SELECTION: u32 = WM_APP + 118;
 const POLL: usize = 38;
+const QUERY_DELAY: Duration = Duration::from_millis(250);
 const TOP: f32 = 56.0;
 const ROW: f32 = 48.0;
 const FOOTER: f32 = 32.0;
@@ -131,7 +132,7 @@ struct Request {
     cancel: everything::Cancellation,
 }
 enum Response {
-    Page(u64, Result<Page, String>),
+    Page(u64, everything::Cancellation, Result<Page, String>),
     Refresh(u64, everything::Cancellation),
 }
 
@@ -163,7 +164,7 @@ fn run_queries(
             }
             Err(error) => (Err(error), None),
         };
-        if responses.send(Response::Page(request.generation, result)).is_err() {
+        if responses.send(Response::Page(request.generation, request.cancel.clone(), result)).is_err() {
             break;
         }
         ready.notify();
@@ -214,6 +215,8 @@ struct Search {
     wake: super::wake::Wake,
     worker: Option<QueryWorker>,
     active_query: Option<everything::Cancellation>,
+    // Keep the observed total private until all matching chunks are verified.
+    check_total: Option<u32>,
     generation: u64,
     query: String,
     due: Option<Instant>,
@@ -242,6 +245,7 @@ impl Search {
             wake: Default::default(),
             worker: None,
             active_query: None,
+            check_total: None,
             generation: 0,
             query: String::new(),
             due: None,
@@ -293,20 +297,46 @@ impl Search {
         self.replacing = !self.query.is_empty();
         self.busy = !self.query.is_empty();
         self.status = self.busy.then(|| crate::i18n::text("ui-searching").into());
-        // The same one-shot timer debounces input or releases an idle client.
+        // One timer covers input, silent refresh and idle retirement.
         // Never retire a nonempty query: IPC3 may be watching it for changes.
         self.due = if self.busy {
-            Some(Instant::now() + Duration::from_millis(250))
+            Some(Instant::now() + QUERY_DELAY)
         } else {
             self.worker.as_ref().map(|_| Instant::now() + Duration::from_secs(60))
         };
     }
     fn cancel_query(&mut self) {
+        self.check_total = None;
         if let Some(cancel) = self.active_query.take() {
             cancel.cancel();
         }
     }
     fn request(&mut self, offset: u32) {
+        // Foreground work supersedes even a refresh still in its debounce period.
+        self.due = None;
+        self.busy = true;
+        // Everything executes a fresh query per page. Overlap the last row
+        // so a shifted boundary cannot silently duplicate or skip that row.
+        let (offset, limit) = if offset > 0 {
+            (offset - 1, everything::PAGE_SIZE + 1)
+        } else if self.preserve_selection {
+            (0, self.refresh_limit(0))
+        } else {
+            (0, everything::PAGE_SIZE)
+        };
+        self.send_request(offset, limit);
+    }
+    fn refresh_limit(&self, offset: u32) -> u32 {
+        let remaining = self.entries.len() as u32 - offset;
+        remaining.clamp(everything::PAGE_SIZE, everything::MAX_REFRESH_RESULTS)
+    }
+    fn check_results(&mut self, offset: u32, total: u32) {
+        self.send_request(offset, self.refresh_limit(offset));
+        if self.active_query.is_some() {
+            self.check_total = Some(total);
+        }
+    }
+    fn send_request(&mut self, offset: u32, limit: u32) {
         self.cancel_query();
         let cancel = match everything::Cancellation::new() {
             Ok(cancel) => cancel,
@@ -314,15 +344,6 @@ impl Search {
                 self.accept(self.generation, Err(error.to_string()));
                 return;
             }
-        };
-        // Everything executes a fresh query per page. Overlap the last row
-        // so a shifted boundary cannot silently duplicate or skip that row.
-        let (offset, limit) = if offset > 0 {
-            (offset - 1, everything::PAGE_SIZE + 1)
-        } else if self.preserve_selection {
-            (0, self.entries.len().clamp(everything::PAGE_SIZE as usize, everything::MAX_REFRESH_RESULTS as usize) as u32)
-        } else {
-            (0, everything::PAGE_SIZE)
         };
         let worker = match &mut self.worker {
             Some(worker) => worker,
@@ -351,30 +372,34 @@ impl Search {
             );
         } else {
             self.active_query = Some(cancel);
-            self.busy = true;
         }
     }
     fn replace_results(&mut self, page: Page) {
         let focus_was_visible = self.focused.is_some_and(|index| {
             (self.scroll..self.scroll + self.visible_rows).contains(&index)
         });
-        let old = std::mem::replace(&mut self.entries, page.entries);
+        // Keep a verified prefix in place when a later chunk has changed.
+        let start = if page.total == 0 { 0 } else { page.offset as usize };
         self.total = page.total;
         self.snapshot_id = luciddesk_api::request_id();
         if self.preserve_selection {
-            // Borrow the old paths only for this bounded refresh.
-            let selected: BTreeSet<_> = self.selection.iter()
-                .filter_map(|&i| old.get(i).map(|entry| &entry.path))
+            let selected: BTreeSet<_> = self.selection.range(start..)
+                .filter_map(|&i| self.entries.get(i).map(|entry| &entry.path))
                 .collect();
-            *self.selection_mut() = self
-                .entries
+            let restored: Vec<_> = page.entries
                 .iter()
                 .enumerate()
-                .filter_map(|(i, entry)| selected.contains(&entry.path).then_some(i))
+                .filter_map(|(i, entry)| selected.contains(&entry.path).then_some(start + i))
                 .collect();
+            let selection = self.selection_mut();
+            selection.retain(|&i| i < start);
+            selection.extend(restored);
             let find = |i| {
-                let entry: &Entry = old.get(i)?;
-                self.entries.iter().position(|e| e.path == entry.path)
+                if i < start {
+                    return Some(i);
+                }
+                let entry: &Entry = self.entries.get(i)?;
+                page.entries.iter().position(|e| e.path == entry.path).map(|j| start + j)
             };
             self.focused = self.focused.and_then(find);
             self.anchor = self.anchor.and_then(find);
@@ -383,10 +408,38 @@ impl Search {
             self.focused = None;
             self.anchor = None;
         }
+        if start == 0 {
+            self.entries = page.entries;
+        } else {
+            self.entries.truncate(start);
+            self.entries.extend(page.entries);
+        }
         self.scroll = self.scroll.min(self.entries.len().saturating_sub(self.visible_rows));
         if focus_was_visible && let Some(index) = self.focused {
             self.reveal(index);
         }
+    }
+
+    fn rows_changed(&mut self, page: &Page, expected_total: u32) -> bool {
+        let start = page.offset as usize;
+        let end = start + page.entries.len();
+        // A long list is checked in bounded chunks with a one-row overlap.
+        // If the boundary shifted mid-check, retry from the beginning.
+        if start > 0 && (page.total != expected_total || page.entries.first() != self.entries.get(start)) {
+            self.due = Some(Instant::now() + QUERY_DELAY);
+            return false;
+        }
+        if self.entries.get(start..end) == Some(page.entries.as_slice()) {
+            if end < self.entries.len().min(page.total as usize) && page.entries.len() > 1 {
+                self.check_results((end - 1) as u32, page.total);
+                return false;
+            }
+            if end == self.entries.len() {
+                self.total = page.total;
+                return false;
+            }
+        }
+        true
     }
 
     fn accept(&mut self, generation: u64, result: Result<Page, String>) -> bool {
@@ -394,9 +447,16 @@ impl Search {
             return false;
         }
         self.busy = false;
+        let check_total = self.check_total.take();
         match result {
             Ok(page) => {
-                if page.offset == 0 || page.total == 0 {
+                if let Some(total) = check_total {
+                    if !self.rows_changed(&page, total) {
+                        return false;
+                    }
+                    self.preserve_selection = true;
+                    self.replace_results(page);
+                } else if page.offset == 0 || page.total == 0 {
                     self.replace_results(page);
                 } else if page.total == self.total
                     && page.offset as usize == self.entries.len().saturating_sub(1)
@@ -449,16 +509,30 @@ impl Search {
                 self.worker = None;
                 return false;
             }
-            self.request(0);
-            changed = true;
+            if self.busy {
+                self.request(0);
+                changed = true;
+            } else {
+                self.check_results(0, self.total);
+            }
         }
         while let Some(worker) = &self.worker {
             match worker.receiver.try_recv() {
-                Ok(Response::Page(generation, result)) => changed |= self.accept(generation, result),
+                Ok(Response::Page(generation, cancel, result)) => {
+                    // Pagination can supersede a queued check in the same generation.
+                    if !cancel.is_cancelled() {
+                        changed |= self.accept(generation, result);
+                    }
+                }
                 Ok(Response::Refresh(generation, cancel)) => {
                     if generation == self.generation && !cancel.is_cancelled() && !self.query.is_empty() {
-                        self.change(self.query.clone());
-                        changed = true;
+                        if self.busy {
+                            // A provider switch during pagination requires a full reload.
+                            self.change(self.query.clone());
+                            changed = true;
+                        } else {
+                            self.due = Some(Instant::now() + QUERY_DELAY);
+                        }
                     }
                 }
                 Err(mpsc::TryRecvError::Empty) => break,
@@ -1226,12 +1300,17 @@ pub(super) fn create(
                     unsafe {
                         KillTimer(hwnd, POLL);
                     }
+                    let previous_total = state.total;
                     if state.tick() {
                         last_click = None;
                         if let Some(tip) = &mut tooltip {
                             tip.hide();
                         }
                         resize(hwnd, &mut state);
+                        sync_editor(&input, hwnd, &model);
+                    } else if state.total != previous_total || state.busy {
+                        // Count-only changes affect the footer, not the row interactions.
+                        invalidate(hwnd);
                     }
                     if let Some(due) = state.due {
                         let delay = due
@@ -1242,11 +1321,6 @@ pub(super) fn create(
                             SetTimer(hwnd, POLL, delay, None);
                         }
                     }
-                    if message == WM_TIMER && state.query.is_empty() {
-                        return Some(0);
-                    }
-                    invalidate(hwnd);
-                    sync_editor(&input, hwnd, &model);
                     return Some(0);
                 }
                 CLEAR_SELECTION => {

@@ -107,7 +107,7 @@ Copy diagnostics from **Settings → About** and look for `Folder thumbnail cach
 
 Settings checks the service as soon as you open the page. The version, protocol, and instance name may appear a moment later. With multiple instances running, LucidDesk prefers IPC3 and then the default instance within the same protocol.
 
-- Everything 1.5 over IPC3 refreshes results automatically when the instance supports change notifications. With Everything 1.4.1 over IPC2 or an instance without notifications, press `F5` to refresh.
+- With Everything 1.5 and IPC3 change notifications, the pane checks results in the background. You can keep using the list while it checks. The list updates only when its entries change. With Everything 1.4.1 over IPC2 or an instance without notifications, press `F5` to refresh.
 - Scroll down to load more results without losing your place. If a refresh shortens the list, the scroll position stays within the loaded results.
 
 Try `ext:pdf` for PDFs or `folder:` for folders. If no results appear, confirm Everything is running with IPC enabled and press `F5` to retry.

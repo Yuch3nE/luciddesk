@@ -34,7 +34,7 @@ fn empty_search_is_lazy_and_retyping_cancels_idle_retirement() {
     assert!(!state.tick());
     assert!(state.worker.is_none() && state.due.is_none());
     assert!(matches!(requests.try_recv(), Err(mpsc::TryRecvError::Disconnected)));
-    assert!(events.send(Response::Page(0, Err("stale".into()))).is_err());
+    assert!(events.send(Response::Page(0, first.cancel, Err("stale".into()))).is_err());
 }
 
 #[test]
@@ -66,6 +66,7 @@ fn worker_exit_after_delivering_page_preserves_successful_results() {
     sender
         .send(Response::Page(
             state.generation,
+            everything::Cancellation::new().unwrap(),
             Ok(Page {
                 offset: 0,
                 total: 0,
@@ -910,7 +911,9 @@ fn refresh_uses_one_bounded_request_and_restores_selection_in_that_range() {
     assert_eq!(state.entries.len(), 1600);
     assert_eq!(state.scroll, old_scroll);
     assert!(state.selected().is_empty());
-    responses.send(Response::Page(state.generation, Ok(Page { total: 2000, offset: 0, entries: refreshed }))).unwrap();
+    responses.send(Response::Page(state.generation, request.cancel, Ok(Page {
+        total: 2000, offset: 0, entries: refreshed,
+    }))).unwrap();
     assert!(state.tick());
     assert!(!state.replacing && !state.busy);
     assert_eq!(state.selection, (250..=260).collect());
@@ -1141,6 +1144,139 @@ fn shifted_boundary_or_stalled_page_reloads_once_before_enabling_actions() {
     }
 }
 
+fn monitored_search(total: u32, loaded: u32) -> (Search, mpsc::Receiver<Request>, mpsc::Sender<Response>) {
+    let mut state = Search::new();
+    let (requests, events) = attach_worker(&mut state);
+    state.change("x".into());
+    state.due = None;
+    state.accept(state.generation, Ok(result_page(0, total, 0..loaded)));
+    state.active_query = Some(everything::Cancellation::new().unwrap());
+    (state, requests, events)
+}
+
+fn notify_change(state: &mut Search, events: &mpsc::Sender<Response>) {
+    let monitor = state.active_query.clone().unwrap();
+    events.send(Response::Refresh(state.generation, monitor)).unwrap();
+    assert!(!state.tick());
+    assert!(state.due.is_some() && !state.busy && !state.replacing);
+}
+
+#[test]
+fn automatic_refresh_preserves_interactions_until_rows_change() {
+    let (mut state, requests, events) = monitored_search(500, 200);
+    state.select(50, false, false);
+    state.hovered = Some(49);
+    state.menu_selection = Some(Rc::new(()));
+    let generation = state.generation;
+    let snapshot = state.snapshot_id.clone();
+    let scroll = state.scroll;
+    for total in [500, 501] {
+        notify_change(&mut state, &events);
+        state.due = Some(Instant::now());
+        assert!(!state.tick());
+        let request = requests.try_recv().unwrap();
+        assert_eq!((request.offset, request.limit), (0, 200));
+        assert!(!state.busy && !state.replacing && state.status.is_none());
+        assert_eq!(state.row_at(TOP + ROW_INSET + 1.0), Some(scroll));
+        events.send(Response::Page(generation, request.cancel, Ok(result_page(0, total, 0..200)))).unwrap();
+        assert!(!state.tick());
+        assert_eq!(state.total, total);
+        assert_eq!(state.generation, generation);
+        assert_eq!(state.snapshot_id, snapshot);
+        assert_eq!(state.scroll, scroll);
+        assert_eq!(state.hovered, Some(49));
+        assert_eq!(state.focused, Some(50));
+        assert!(state.menu_selection.is_some());
+    }
+
+    notify_change(&mut state, &events);
+    state.due = Some(Instant::now());
+    assert!(!state.tick());
+    let request = requests.try_recv().unwrap();
+    state.select(52, false, false);
+    events.send(Response::Page(generation, request.cancel, Ok(result_page(0, 501, 1..201)))).unwrap();
+    assert!(state.tick());
+    assert_ne!(state.snapshot_id, snapshot);
+    assert_eq!(state.focused, Some(51));
+    assert!(state.selection.contains(&51) && state.menu_selection.is_none());
+    assert!(!state.busy && !state.replacing);
+}
+
+#[test]
+fn pagination_supersedes_pending_and_completed_background_checks() {
+    for in_flight in [false, true] {
+        let (mut state, requests, events) = monitored_search(201, 200);
+        notify_change(&mut state, &events);
+        if in_flight {
+            state.due = Some(Instant::now());
+            assert!(!state.tick());
+            let check = requests.try_recv().unwrap();
+            events.send(Response::Page(check.generation, check.cancel, Ok(result_page(0, 0, 0..0)))).unwrap();
+        }
+        state.load_more().unwrap();
+        let next = requests.try_recv().unwrap();
+        assert_eq!(next.offset, 199);
+        assert!(state.due.is_none() && state.busy && !state.replacing);
+        assert!(!state.tick());
+        assert!(state.busy && state.entries.len() == 200);
+        events.send(Response::Page(next.generation, next.cancel, Ok(result_page(199, 201, 199..201)))).unwrap();
+        assert!(state.tick());
+        assert_eq!(state.entries.len(), 201);
+    }
+}
+
+#[test]
+fn background_check_compares_loaded_rows_beyond_the_first_chunk() {
+    let (mut state, requests, events) = monitored_search(900, 600);
+    state.select(12, false, false);
+    state.select(500, true, false);
+    let snapshot = state.snapshot_id.clone();
+    for changed in [false, true] {
+        notify_change(&mut state, &events);
+        state.due = Some(Instant::now());
+        assert!(!state.tick());
+        let first = requests.try_recv().unwrap();
+        assert_eq!((first.offset, first.limit), (0, 400));
+        events.send(Response::Page(first.generation, first.cancel, Ok(result_page(0, 900, 0..400)))).unwrap();
+        assert!(!state.tick());
+        let next = requests.try_recv().unwrap();
+        assert_eq!((next.offset, next.limit), (399, 201));
+        let mut tail = result_page(399, 900, 399..600);
+        tail.entries[101].folder = changed;
+        events.send(Response::Page(next.generation, next.cancel, Ok(tail))).unwrap();
+        assert_eq!(state.tick(), changed);
+        assert_eq!(state.snapshot_id != snapshot, changed);
+        assert_eq!(state.entries.len(), 600);
+        assert_eq!(state.entries[500].folder, changed);
+        assert_eq!(state.focused, Some(500));
+        assert_eq!(state.selection, BTreeSet::from([12, 500]));
+        assert!(requests.try_recv().is_err());
+    }
+}
+
+#[test]
+fn background_check_retries_a_shifted_boundary_before_publishing_a_smaller_total() {
+    let (mut state, requests, events) = monitored_search(900, 600);
+    let snapshot = state.snapshot_id.clone();
+    notify_change(&mut state, &events);
+    for shifted in [true, false] {
+        state.due = Some(Instant::now());
+        assert!(!state.tick());
+        let first = requests.try_recv().unwrap();
+        events.send(Response::Page(first.generation, first.cancel, Ok(result_page(0, 450, 0..400)))).unwrap();
+        assert!(!state.tick());
+        let next = requests.try_recv().unwrap();
+        assert_eq!((state.total, state.entries.len()), (900, 600));
+        let rows = if shifted { 398..449 } else { 399..450 };
+        events.send(Response::Page(next.generation, next.cancel, Ok(result_page(399, 450, rows)))).unwrap();
+        assert_eq!(state.tick(), !shifted);
+        assert_eq!(state.snapshot_id == snapshot, shifted);
+        assert_eq!(state.due.is_some(), shifted);
+        assert!(!state.busy && !state.replacing);
+    }
+    assert_eq!((state.total, state.entries.len()), (450, 450));
+}
+
 #[test]
 fn late_change_notification_cannot_cancel_pagination_or_replace_new_input() {
     let mut state = populated_search();
@@ -1193,6 +1329,27 @@ fn live_ipc3_change_notifications() {
     eprintln!("Watching via {details}");
     std::fs::write(&path, b"fixture").unwrap();
     wait(&mut search, Some(&path));
+    // Metadata changes notify IPC3 even when the displayed path stays the same.
+    let snapshot = search.snapshot_id.clone();
+    let monitor = search.active_query.clone().unwrap();
+    std::fs::write(&path, b"updated fixture").unwrap();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !monitor.is_cancelled() {
+        assert!(!search.tick());
+        assert!(!search.busy && !search.replacing);
+        assert!(Instant::now() < deadline, "no IPC3 notification after write");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    // A second notification proves the first re-query completed and rearmed.
+    let monitor = search.active_query.clone().unwrap();
+    while !monitor.is_cancelled() {
+        std::fs::write(&path, b"another update").unwrap();
+        assert!(!search.tick());
+        assert!(!search.busy && !search.replacing);
+        assert!(Instant::now() < deadline, "monitor did not rearm");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    assert_eq!(search.snapshot_id, snapshot);
     std::fs::rename(&path, &renamed).unwrap();
     wait(&mut search, Some(&renamed));
     std::fs::remove_file(&renamed).unwrap();
