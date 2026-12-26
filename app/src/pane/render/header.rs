@@ -182,8 +182,21 @@ impl Frame<'_, '_> {
                             .clipped_emoji_icon("📁", format, &bounds, white)
                             .is_ok()
                     });
-            if !colored {
-                target.clipped_icon(control_style::FOLDER, &self.formats.icons, &bounds, dim);
+            if !colored && self.needs_text() {
+                self.run(
+                    Run {
+                        probe: [group_left, 0.0, 16.0, HEADER],
+                        rect: bounds,
+                        alpha: 0.85,
+                        glyphs: Glyphs::Button {
+                            glyph: control_style::FOLDER,
+                            format: self.formats.icons.clone(),
+                            hover: 0.0,
+                            pressed: 0.0,
+                        },
+                    },
+                    Some(dim),
+                )?;
             }
         }
         let x = group_left + icon_width;
@@ -239,13 +252,18 @@ impl Frame<'_, '_> {
                 _ => "\u{e80f}",
             };
             let rect = Rect::from_xywh(x, top, layout::HEADER_BUTTON_SIZE, button_height);
+            let disabled_alpha = if model.backdrop.base() == luciddesk_core::Backdrop::LiquidGlass {
+                0.48
+            } else {
+                0.36
+            };
             let run = Run {
                 probe: [x, top, rect.width(), rect.height()],
                 rect,
                 alpha: if enabled {
                     1.0 - 0.18 * feedback.selected
                 } else {
-                    0.36
+                    disabled_alpha
                 },
                 glyphs: Glyphs::Button {
                     glyph: glyph_char,

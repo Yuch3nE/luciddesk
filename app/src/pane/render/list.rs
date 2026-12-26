@@ -135,7 +135,14 @@ impl Frame<'_, '_> {
         let left = layout::PADDING + cell.left;
         let available = cell.width;
         let sorted = model.folder_sort.0 as usize == column && available >= 30.0;
-        let header_alpha = if sorted { 0.90 } else { 0.60 + 0.26 * hover };
+        let glass = model.backdrop.base() == luciddesk_core::Backdrop::LiquidGlass;
+        let header_alpha = if sorted {
+            if glass { 0.92 } else { 0.90 }
+        } else if glass {
+            0.74 + 0.18 * hover
+        } else {
+            0.60 + 0.26 * hover
+        };
         let label_width = self.formats.column_label_widths[column];
         let probe_width = label_width.min(available);
         let probe_left = if field == FolderColumn::Size {
@@ -227,10 +234,13 @@ impl Frame<'_, '_> {
                 FolderColumn::Modified => item.details.modified.as_str(),
                 FolderColumn::Size => size_label(sizes, item),
             };
+            let glass = model.backdrop.base() == luciddesk_core::Backdrop::LiquidGlass;
             let (alpha, brush) = if hidden {
                 (0.68, Some(self.colors.hidden_text))
             } else if field == FolderColumn::Name {
                 (1.0, Some(self.colors.text))
+            } else if glass {
+                (0.78, None)
             } else {
                 (0.64, Some(self.colors.meta))
             };
