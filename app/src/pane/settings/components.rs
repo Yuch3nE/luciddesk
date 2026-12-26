@@ -35,6 +35,9 @@ impl Tokens {
     pub const ROW_HEIGHT: f32 = 38.0;
     pub const SEARCH_HEIGHT: f32 = 36.0;
     pub const MAX_WIDTH: f32 = 1000.0;
+    const MIN_LABEL_WIDTH: f32 = 96.0;
+    const DESCRIPTION_HEIGHT: f32 = 18.0;
+    const INLINE_DESCRIPTION: usize = 0;
     pub const VALUE_TEXT: usize = 7;
     pub const CONTROL_TEXT: usize = 9;
     pub const STATUS_GOOD: usize = 10;
@@ -184,16 +187,15 @@ impl<'a> SettingsForm<'a> {
             .text(Rect::from_xywh(self.x, self.y, self.width, 22.0), title, Tokens::FORM_SECTION);
         self.y += 28.0;
     }
-    /// Reserve a common trailing column. Long descriptions use the full card width.
+    /// Only the space needed by the controls can force a second row.
     fn card(&mut self, title: &str, description: &str, action_width: f32) -> Rect {
-        self.card_layout(title, description, action_width, false, false)
+        self.card_layout(title, description, action_width, false)
     }
     fn card_layout(
         &mut self,
         title: &str,
         description: &str,
         action_width: f32,
-        force_stacked: bool,
         activity: bool,
     ) -> Rect {
         let badge = self.title_badge.take();
@@ -201,33 +203,11 @@ impl<'a> SettingsForm<'a> {
         let badge_natural = badge
             .as_ref()
             .map_or(0.0, |label| text_width(label, TitleBadge::TEXT_SIZE).ceil() + TitleBadge::HORIZONTAL_SPACE);
-        let inline_title_need = title_width
-            + if badge.is_some() {
-                Tokens::GAP + badge_natural
-            } else {
-                0.0
-            };
-        let trailing = if action_width >= 160.0 {
-            action_width.max(232.0)
-        } else {
-            action_width
-        };
-        let gutter = if action_width > 0.0 {
-            Tokens::INSET
-        } else {
-            0.0
-        };
-        let min_text = if description.is_empty() {
-            (inline_title_need + 8.0).clamp(112.0, 240.0)
-        } else {
-            220.0_f32.max(title_width.min(240.0))
-        };
-        let available_inline = self.width - 2.0 * Tokens::INSET - trailing - gutter;
-        let stacked = force_stacked
-            || (action_width > 0.0
-                && (available_inline < min_text || description.chars().count() > 60));
+        let inner = self.width - 2.0 * Tokens::INSET;
+        let available_inline = inner - action_width - Tokens::INSET;
+        let stacked = action_width > 0.0 && available_inline < Tokens::MIN_LABEL_WIDTH;
         let text_width = if stacked || action_width == 0.0 {
-            self.width - 2.0 * Tokens::INSET
+            inner
         } else {
             available_inline.max(1.0)
         };
@@ -247,8 +227,10 @@ impl<'a> SettingsForm<'a> {
         } else { 0.0 };
         let description_height = if description.is_empty() {
             0.0
+        } else if action_width > 0.0 {
+            Tokens::DESCRIPTION_HEIGHT
         } else {
-            text_height(description, 12.0, text_width).max(18.0)
+            text_height(description, 12.0, text_width).max(Tokens::DESCRIPTION_HEIGHT)
         };
         let text_height = title_height
             + if description.is_empty() {
@@ -296,16 +278,17 @@ impl<'a> SettingsForm<'a> {
             ), label, Tokens::TITLE_BADGE);
         }
         if !description.is_empty() {
-            self.scene.text(
-                Rect::from_xywh(
-                    self.x + Tokens::INSET,
-                    title_top + title_height + 3.0,
-                    text_width,
-                    description_height,
-                ),
-                description,
-                6,
+            let bounds = Rect::from_xywh(
+                self.x + Tokens::INSET,
+                title_top + title_height + 3.0,
+                text_width,
+                description_height,
             );
+            if action_width > 0.0 {
+                self.scene.inline_description(bounds, description, Tokens::INLINE_DESCRIPTION);
+            } else {
+                self.scene.text(bounds, description, 6);
+            }
         }
         let action_left = if stacked {
             self.x + Tokens::INSET
@@ -330,7 +313,7 @@ impl<'a> SettingsForm<'a> {
         self.card(title, description, 0.0);
     }
     pub fn busy(&mut self, title: &str, description: &str) {
-        self.card_layout(title, description, 0.0, false, true);
+        self.card_layout(title, description, 0.0, true);
     }
     pub fn toggle_enabled(
         &mut self,
@@ -342,9 +325,6 @@ impl<'a> SettingsForm<'a> {
     ) {
         self.toggle(title, description, selected, action);
         self.scene.controls.last_mut().unwrap().enabled = enabled;
-    }
-    pub fn actions(&mut self, title: &str, description: &str, actions: Vec<(&str, Action)>) {
-        self.action_group(title, description, actions, false);
     }
     pub fn primary_actions(
         &mut self,
@@ -635,23 +615,15 @@ impl<'a> SettingsForm<'a> {
         } else {
             (cell + gap) * actions.len() as f32 - gap
         };
-        let title_width = text_width(title, 14.0);
-        let min_text = 180.0_f32.max(title_width.min(220.0));
-        let available_inline = inner - badge_advance - action_width - 16.0;
-        let stacked = action_width > inner
-            || available_inline < min_text
-            || description.chars().count() > 60;
+        let available_inline = inner - badge_advance - action_width - Tokens::INSET;
+        let stacked = available_inline < Tokens::MIN_LABEL_WIDTH;
         let text_width = if stacked {
             (inner - badge_advance).max(1.0)
         } else {
             available_inline.max(1.0)
         };
         let title_h = text_height(title, 14.0, text_width).max(20.0);
-        let desc_h = if description.is_empty() {
-            0.0
-        } else {
-            text_height(description, 12.0, text_width).max(18.0)
-        };
+        let desc_h = if description.is_empty() { 0.0 } else { Tokens::DESCRIPTION_HEIGHT };
         let text_block_h = title_h + if desc_h > 0.0 { 3.0 + desc_h } else { 0.0 };
         let pad_y = 12.0;
         let (top_height, title_top, badge_top) = if stacked {
@@ -686,10 +658,10 @@ impl<'a> SettingsForm<'a> {
         }
         self.scene.text(Rect::from_xywh(text_left, title_top, text_width, title_h), title, 1);
         if desc_h > 0.0 {
-            self.scene.text(
+            self.scene.inline_description(
                 Rect::from_xywh(text_left, title_top + title_h + 3.0, text_width, desc_h),
                 description,
-                description_style,
+                if description_style == 6 { Tokens::INLINE_DESCRIPTION } else { description_style },
             );
         }
         let first_control = self.scene.controls.len();
@@ -780,16 +752,7 @@ impl<'a> SettingsForm<'a> {
         );
         self.y = footer_top + footer_height + self.row_gap();
     }
-    pub fn stacked_actions(&mut self, title: &str, description: &str, actions: Vec<(&str, Action)>) {
-        self.action_group(title, description, actions, true);
-    }
-    fn action_group(
-        &mut self,
-        title: &str,
-        description: &str,
-        actions: Vec<(&str, Action)>,
-        stacked: bool,
-    ) {
+    pub fn actions(&mut self, title: &str, description: &str, actions: Vec<(&str, Action)>) {
         let cell = actions
             .iter()
             .map(|(label, action)| {
@@ -806,7 +769,7 @@ impl<'a> SettingsForm<'a> {
             }
             return;
         }
-        let r = self.card_layout(title, description, width, stacked, false);
+        let r = self.card(title, description, width);
         let count = actions.len();
         let cell = (width - gap * (count - 1) as f32) / count as f32;
         for (i, (label, action)) in actions.into_iter().enumerate() {
@@ -1364,6 +1327,17 @@ impl<'a> SettingsForm<'a> {
 }
 
 impl Scene {
+    fn inline_description(&mut self, bounds: Rect, text: &str, style: usize) {
+        use windows::canvas::FontWeight;
+        let weight = if style == Tokens::STATUS_ACCENT_SMALL { FontWeight(500) } else { FontWeight::NORMAL };
+        let breaks = ['\r', '\n', '\u{2028}', '\u{2029}'];
+        let line = if text.contains(breaks) { text.replace(breaks, " ") } else { text.to_owned() };
+        if text_width_with_weight(&line, 12.0, weight) > bounds.right - bounds.left {
+            self.description_tips.push((self.text.len(), text.to_owned()));
+        }
+        self.text(bounds, line, style);
+    }
+
     pub fn page_title(&mut self, width: f32, label: impl Into<String>) {
         let available = (width - self.content_left - Tokens::MARGIN).min(Tokens::MAX_WIDTH);
         self.text(Rect::from_xywh(self.content_left, 20.0, available, 36.0), label, 3);

@@ -1,7 +1,52 @@
 //! Input shared by the settings hosts. The caller owns the action and its commit policy.
 use super::*;
 use std::time::{Duration, Instant};
-use windows_sys::Win32::Foundation::HWND;
+use windows_sys::Win32::Foundation::{HWND, RECT};
+
+#[derive(Default)]
+pub(super) struct HoverTip {
+    native: Option<crate::pane::tooltip::Tooltip>,
+    current: Option<([i32; 4], String)>,
+}
+
+impl HoverTip {
+    pub fn hide(&mut self) {
+        if self.current.take().is_some() && let Some(tip) = &mut self.native {
+            tip.hide();
+        }
+    }
+
+    pub fn on_message(&mut self, msg: u32) {
+        match msg {
+            WM_CLOSE | WM_DESTROY => *self = Self::default(),
+            WM_LBUTTONDOWN | WM_MOUSELEAVE | WM_NCMOUSEMOVE | WM_MOUSEWHEEL
+            | WM_SIZE | WM_DPICHANGED | WM_ACTIVATE | WM_KEYDOWN | WM_SYSKEYDOWN
+            | WM_SHOWWINDOW | WM_CANCELMODE | SELECT_PLUGIN | crate::i18n::CHANGED => self.hide(),
+            _ => {}
+        }
+    }
+
+    pub fn update(&mut self, hwnd: HWND, scale: f32, target: Option<(Rect, &str)>) {
+        let Some((bounds, text)) = target else {
+            self.hide();
+            return;
+        };
+        let pixels = [bounds.left, bounds.top, bounds.right, bounds.bottom]
+            .map(|v| (v * scale).round() as i32);
+        // Re-registering on every mouse move restarts the native hover delay.
+        if self.current.as_ref().is_some_and(|(r, label)| *r == pixels && label == text) {
+            return;
+        }
+        if self.native.is_none() {
+            self.native = crate::pane::tooltip::Tooltip::new(hwnd);
+        }
+        if let Some(tip) = &mut self.native {
+            let [left, top, right, bottom] = pixels;
+            tip.show(text, RECT { left, top, right, bottom });
+            self.current = Some((pixels, text.to_owned()));
+        }
+    }
+}
 
 pub(super) fn track_leave(hwnd: HWND) {
     let mut tracking = TRACKMOUSEEVENT {
@@ -43,6 +88,23 @@ impl GestureEnd {
 }
 
 impl Scene {
+    pub(super) fn description_tip(&self, x: f32, y: f32) -> Option<(Rect, &str)> {
+        self.description_tips.iter().find_map(|(index, full)| {
+            let mut bounds = self.text[*index].0;
+            if !contains(&bounds, x, y) {
+                return None;
+            }
+            let viewport = self.viewport.filter(|_| !self.fixed_list());
+            for clip in viewport.iter().chain(self.disclosure_text_clip(*index)) {
+                bounds.left = bounds.left.max(clip.left);
+                bounds.top = bounds.top.max(clip.top);
+                bounds.right = bounds.right.min(clip.right);
+                bounds.bottom = bounds.bottom.min(clip.bottom);
+            }
+            contains(&bounds, x, y).then_some((bounds, full.as_str()))
+        })
+    }
+
     pub(super) fn hit_test(
         &self,
         x: f32,

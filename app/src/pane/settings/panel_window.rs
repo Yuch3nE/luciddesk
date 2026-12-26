@@ -50,6 +50,7 @@ pub(in crate::pane) fn show(state: &Rc<RefCell<PaneApp>>, target: PanelId) -> Re
     let mut host = WindowHost::new("pane.panel-settings")?;
     let prepared = Rc::clone(&host.prepared);
     let mut hover: Option<usize> = None;
+    let mut hover_tip = interaction::HoverTip::default();
     let mut focus: Option<usize> = None;
     let mut keyboard_focus = false;
     let mut press: Option<PanelPress> = None;
@@ -74,6 +75,7 @@ pub(in crate::pane) fn show(state: &Rc<RefCell<PaneApp>>, target: PanelId) -> Re
         std::ptr::null_mut(),
         move |hwnd, msg, wp, lp| {
             let (msg, retry_setting) = controls::dropdown_owner_message(hwnd, msg, wp);
+            hover_tip.on_message(msg);
             let interrupted = GestureEnd::from_message(msg, wp) == Some(GestureEnd::Interrupted)
                 || (msg == WM_KEYDOWN && wp == VK_ESCAPE as usize && matches!(tab, COLORS | layout::TEXT_ADVANCED))
                 || matches!(msg, WM_SIZE | WM_DPICHANGED | crate::i18n::CHANGED);
@@ -327,6 +329,9 @@ pub(in crate::pane) fn show(state: &Rc<RefCell<PaneApp>>, target: PanelId) -> Re
                         return Some(0);
                     }
                     let hit = scene.hit_test(x, y, |_| true);
+                    if msg == WM_MOUSEMOVE && press.is_none() {
+                        hover_tip.update(hwnd, scale, scene.description_tip(x, y));
+                    }
                     if msg == WM_LBUTTONDOWN {
                         focus = hit;
                         keyboard_focus = false;
@@ -705,7 +710,7 @@ fn folder_tab(form: &mut SettingsForm<'_>, app: &PaneApp, panel: &Panel) {
     let open = (text("ui-open-in-file-explorer"), Action::Change(Event::OpenFolder));
     let change = (text("ui-change-folder"), Action::Change(Event::ChangeFolder));
     if root == current {
-        form.stacked_actions(text("panel-current-folder"), &root.to_string_lossy(), vec![open, change]);
+        form.actions(text("panel-current-folder"), &root.to_string_lossy(), vec![open, change]);
     } else {
         form.group(|form| {
             form.button(text("panel-current-folder"), &current.to_string_lossy(), open.0, open.1);

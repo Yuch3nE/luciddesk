@@ -1062,7 +1062,7 @@ fn scene_with_mica(
             if let Some(details) = everything_settings::connection_details().filter(|s| !s.is_empty()) {
                 status = format!("{status} · {details}");
             }
-            form.stacked_actions(crate::i18n::text("ui-status"), &status, vec![
+            form.actions(crate::i18n::text("ui-status"), &status, vec![
                 (crate::i18n::text("ui-refresh"), Action::RefreshProgramStatus),
             ]);
         });
@@ -1112,7 +1112,7 @@ pub(super) fn file_preview(
         let label = peek::cached_version(value.provider)
             .filter(|_| availability == Some(peek::Availability::Ready))
             .map(|version| format!("{status} · {version}"));
-        form.stacked_actions(crate::i18n::text("ui-status"), label.as_deref().unwrap_or(status), vec![
+        form.actions(crate::i18n::text("ui-status"), label.as_deref().unwrap_or(status), vec![
             (crate::i18n::text("ui-refresh"), Action::RefreshProgramStatus),
         ]);
     });

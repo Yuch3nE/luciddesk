@@ -171,6 +171,8 @@ struct Scene {
     scroll_max: f32,
     scroll_offset: f32,
     text: Vec<(Rect, String, usize)>,
+    // Text indices follow the final caption and scroll transforms.
+    description_tips: Vec<(usize, String)>,
     cards: Vec<Rect>,
     segment_tracks: Vec<SegmentTrack>,
     status_pills: Vec<(Rect, bool)>,
@@ -217,6 +219,7 @@ impl Scene {
             scroll_max: 0.0,
             scroll_offset: 0.0,
             text: Vec::new(),
+            description_tips: Vec::new(),
             cards: Vec::new(),
             segment_tracks: Vec::new(),
             status_pills: Vec::new(),

@@ -1,6 +1,5 @@
 //! One non-modal window for rules and the current organize operation.
 use super::*;
-use crate::pane::tooltip::Tooltip;
 use std::sync::mpsc::{self, Sender};
 use crate::pane::window::common::{self, client as client_bounds, invalidate as redraw, point as client_point};
 
@@ -37,6 +36,7 @@ pub(super) fn show(state: &Rc<RefCell<PaneApp>>, tab: Tab, source: Option<HWND>)
         .on_message(move |raw, msg, wp, lp| {
             let hwnd = raw.cast();
             let (msg, retry_setting) = controls::dropdown_owner_message(hwnd, msg, wp);
+            organizer.tip.on_message(msg);
             if msg == SELECT_TAB {
                 controls::cancel_dropdown(hwnd);
             }
@@ -151,7 +151,6 @@ pub(super) fn show(state: &Rc<RefCell<PaneApp>>, tab: Tab, source: Option<HWND>)
                     let closing = owner.organizer.take();
                     drop(owner);
                     organizer.editor.discard();
-                    organizer.tip = None;
                     lifecycle::stop_window(hwnd);
                     unsafe { KillTimer(hwnd, ORGANIZE_TIMER); }
                     drop(closing);
@@ -447,11 +446,10 @@ struct Organizer {
     switch_positions: HashMap<usize, f32>,
     grip_hover: Option<usize>,
     hover: Option<usize>,
-    hovered_destination: Option<(usize, usize)>,
     pressed: Option<usize>,
     focus: Option<usize>,
     keyboard_focus: bool,
-    tip: Option<Tooltip>,
+    tip: interaction::HoverTip,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
@@ -520,11 +518,10 @@ impl Organizer {
             switch_positions: HashMap::new(),
             grip_hover: None,
             hover: None,
-            hovered_destination: None,
             pressed: None,
             focus: None,
             keyboard_focus: false,
-            tip: None,
+            tip: interaction::HoverTip::default(),
         })
     }
 
@@ -819,10 +816,7 @@ impl Organizer {
         self.hover = None;
         self.grip_hover = None;
         self.scroll_hover = None;
-        self.hovered_destination = None;
-        if let Some(tip) = &mut self.tip {
-            tip.hide();
-        }
+        self.tip.hide();
     }
 
     fn visible_focus(&self, scene: &Scene) -> Option<usize> {
@@ -1000,12 +994,6 @@ impl Organizer {
         }
         let floating = scene.floating_rule_at(x, y).map(|index| &scene.rule_rows[index]);
         let hit = scene.hit_test(x, y, |index| floating.is_none_or(|row| row.controls.contains(&index)));
-        let destination = if msg == WM_MOUSEMOVE && hit.is_none() {
-            destination_tooltip(scene, x, y)
-        } else {
-            None
-        };
-        let destination_hit = destination.map(|(hit, _, _)| hit);
         let grip = (msg == WM_MOUSEMOVE).then(|| self.rule_grip_at(x, y)).flatten();
         let grip_hover = grip.map(|(index, _)| index);
         match msg {
@@ -1042,7 +1030,7 @@ impl Organizer {
                 }
                 return picked;
             }
-            WM_MOUSEMOVE if hit != self.hover || destination_hit != self.hovered_destination || grip_hover != self.grip_hover => {
+            WM_MOUSEMOVE => {
                 interaction::track_leave(hwnd);
                 let target = hit
                     .and_then(|index| scene.controls.get(index))
@@ -1058,24 +1046,12 @@ impl Organizer {
                         _ => false,
                     })
                     .map(|icon| (icon.bounds, icon.label.as_str()))
-                    .or_else(|| destination.map(|(_, bounds, name)| (bounds, name)))
-                    .or_else(|| grip.map(|(_, bounds)| (bounds, t("classification-reorder"))));
-                if let Some((bounds, label)) = target {
-                    if self.tip.is_none() {
-                        self.tip = Tooltip::new(hwnd);
-                    }
-                    if let Some(tip) = &mut self.tip {
-                        tip.show(label, RECT {
-                            left: (bounds.left * scale).round() as i32,
-                            top: (bounds.top * scale).round() as i32,
-                            right: (bounds.right * scale).round() as i32,
-                            bottom: (bounds.bottom * scale).round() as i32,
-                        });
-                    }
-                } else if let Some(tip) = &mut self.tip {
-                    tip.hide();
-                }
-                self.hovered_destination = destination_hit;
+                    .or_else(|| grip.map(|(_, bounds)| (bounds, t("classification-reorder"))))
+                    .or_else(|| {
+                        if hit.is_some() || floating.is_some() { return None; }
+                        destination_tooltip(scene, x, y).or_else(|| scene.description_tip(x, y))
+                    });
+                self.tip.update(hwnd, scale, target);
                 if self.hover != hit || self.grip_hover != grip_hover {
                     self.hover = hit;
                     self.grip_hover = grip_hover;
@@ -1272,18 +1248,17 @@ impl Organizer {
     }
 }
 
-fn destination_tooltip(scene: &Scene, x: f32, y: f32) -> Option<((usize, usize), Rect, &str)> {
+fn destination_tooltip(scene: &Scene, x: f32, y: f32) -> Option<(Rect, &str)> {
     let viewport = scene.viewport.filter(|viewport| contains(viewport, x, y))?;
-    let (row, change) = scene.destination_changes.iter().enumerate()
-        .find(|(_, change)| contains(&change.bounds, x, y))?;
-    change.destinations().into_iter().enumerate().find_map(|(side, (bounds, destination))| {
+    let change = scene.destination_changes.iter().find(|change| contains(&change.bounds, x, y))?;
+    change.destinations().into_iter().find_map(|(bounds, destination)| {
         let [mut group, _] = destination.cells(bounds);
         if !destination.truncated || !contains(&group, x, y) {
             return None;
         }
         group.top = group.top.max(viewport.top);
         group.bottom = group.bottom.min(viewport.bottom);
-        Some(((row, side), group, destination.group.as_str()))
+        Some((group, destination.group.as_str()))
     })
 }
 
@@ -1334,8 +1309,7 @@ fn clipped_destination_names_can_be_read_without_hiding_rule_numbers() {
         assert!(destination.truncated && group.right < rule.left);
         assert!(rule.right <= bounds.right);
         assert!(rule.right - rule.left >= components::text_width(&destination.rule, 12.0));
-        let (hit, tooltip, name) = destination_tooltip(&scene, group.left + 1.0, 60.0).unwrap();
-        assert_eq!(hit, (0, index));
+        let (tooltip, name) = destination_tooltip(&scene, group.left + 1.0, 60.0).unwrap();
         assert_eq!(name, [old, new][index]);
         assert_eq!(tooltip.top, 54.0);
         assert!(destination_tooltip(&scene, rule.left + 1.0, 60.0).is_none());

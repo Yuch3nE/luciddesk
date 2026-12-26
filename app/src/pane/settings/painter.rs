@@ -345,16 +345,16 @@ impl Painter {
         };
         // Scene labels index this table by Tokens. Roles that differ only in
         // color can share the same immutable DirectWrite format.
-        let supporting = label(12.0, 400, Leading, Wrap)?;
+        let inline = label(12.0, 400, Leading, NoWrap)?;
         let status = label(14.0, 600, Leading, Wrap)?;
         let formats = [
-            label(12.0, 400, Leading, NoWrap)?,
+            inline.clone(),
             label(14.0, 400, Leading, Wrap)?,
             label(20.0, 600, Leading, NoWrap)?,
             label(26.0, 600, Leading, NoWrap)?,
             icon(Style::ICON)?,
             icon(Style::NAV_ICON)?,
-            supporting.clone(),
+            label(12.0, 400, Leading, Wrap)?,
             label(Slider::VALUE_SIZE, Slider::VALUE_WEIGHT.0, Center, NoWrap)?,
             label(Style::NAV_HEADING, 600, Leading, NoWrap)?,
             label(Style::TEXT_SIZE, 400, Leading, NoWrap)?,
@@ -368,9 +368,9 @@ impl Painter {
             label(SectionHeader::TITLE_SIZE, SectionHeader::TITLE_WEIGHT.0, Leading, Wrap)?,
             status, // FORM_SECTION
             label(18.0, 400, Leading, NoWrap)?,
-            supporting.clone(), // STATUS_GOOD_SMALL
-            supporting, // STATUS_ERROR_SMALL
-            label(12.0, 500, Leading, Wrap)?,
+            inline.clone(), // STATUS_GOOD_SMALL
+            inline, // STATUS_ERROR_SMALL
+            label(12.0, 500, Leading, NoWrap)?,
             label(12.0, 500, Center, NoWrap)?,
             label(11.0, 500, Center, NoWrap)?,
         ];
@@ -1625,6 +1625,42 @@ fn compact_font_sample(preview: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn description_tips_match_directwrite_trimming_without_moving_controls() {
+        use windows::Win32::Graphics::DirectWrite::{DWRITE_LINE_METRICS, IDWriteTextLayout};
+        let _sta = crate::pane::test_support::apartment();
+        let painter = Painter::new().unwrap();
+        let mut scene = Scene::empty(Backdrop::Mica, 24.0, 0.0);
+        let mut form = SettingsForm::new(&mut scene, 520.0, "");
+        let long = "保持右侧控件的位置不变。".repeat(12);
+        let multiline = format!("First line\r\n{long}");
+        for description in ["Short", &long, &multiline] {
+            form.combo("Mode", description, "System", Action::Page(1));
+        }
+        for (i, original) in ["Short", &long, &multiline].into_iter().enumerate() {
+            let card = scene.cards[i];
+            let control = scene.controls[i].bounds;
+            let (bounds, label, style) = &scene.text[2 * i + 1];
+            assert_eq!(card.height(), scene.cards[0].height());
+            assert_eq!(control.left, scene.controls[0].bounds.left);
+            assert_eq!(control.top - card.top, scene.controls[0].bounds.top - scene.cards[0].top);
+            assert!(control.left > bounds.right && control.top < bounds.top);
+            let layout = windows::canvas::TextLayout::new(
+                label, &painter.formats[*style], bounds.width(), bounds.height(),
+            ).unwrap();
+            let native: IDWriteTextLayout = crate::pane::native_graphics::native_interface(layout.raw()).unwrap();
+            let mut lines = [DWRITE_LINE_METRICS::default(); 1];
+            let mut count = 0;
+            unsafe { native.GetLineMetrics(Some(&mut lines), &raw mut count).unwrap(); }
+            assert_eq!(count, 1);
+            let trimmed = lines[0].isTrimmed.as_bool();
+            assert_eq!(trimmed, i != 0);
+            let tip = scene.description_tip(bounds.left + 1.0, bounds.top + 1.0);
+            assert_eq!(tip.map(|(_, text)| text), trimmed.then_some(original));
+            assert!(scene.description_tip(control.left + 1.0, control.top + 1.0).is_none());
+        }
+    }
 
     #[test]
     fn settings_icon_upload_is_reused_and_released_when_not_visible() {

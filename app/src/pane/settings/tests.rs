@@ -1754,7 +1754,7 @@ fn settings_cards_align_and_long_paths_do_not_overlap_actions() {
         );
         form.button("按钮", "说明", "浏览", Action::RefreshProgramStatus);
         form.combo("下拉", "说明", "5 分钟", Action::BackupPolicy(recovery::Policy::default()));
-        form.stacked_actions(
+        form.actions(
             "程序路径",
             &path,
             vec![
@@ -1809,8 +1809,10 @@ fn settings_cards_align_and_long_paths_do_not_overlap_actions() {
                     && c.bounds.right <= path_card.right
                     && c.bounds.top >= path_card.top
                     && c.bounds.bottom <= path_card.bottom)
-                .all(|c| c.bounds.top >= path_bounds.bottom + 12.0)
+                .all(|c| c.bounds.left > path_bounds.right && c.bounds.top < path_bounds.top)
         );
+        let (_, tip) = s.description_tip(path_bounds.left + 1.0, path_bounds.top + 1.0).unwrap();
+        assert_eq!(tip, path);
         let shortcut = s
             .controls
             .iter()
@@ -1818,6 +1820,32 @@ fn settings_cards_align_and_long_paths_do_not_overlap_actions() {
             .unwrap();
         assert_eq!(shortcut.bounds.right - shortcut.bounds.left, 232.0);
     }
+}
+
+#[test]
+fn description_tips_follow_the_scrolled_text_and_clip_at_the_viewport() {
+    let _sta = crate::pane::test_support::apartment();
+    let mut scene = Scene::empty(Backdrop::Mica, 24.0, 48.0);
+    let description = "Detailed information ".repeat(12);
+    let mut form = SettingsForm::new(&mut scene, 520.0, "");
+    form.toggle("Switch", &description, true, Action::PeekEnable);
+    form.info("Information", &description);
+    let mut scene = with_titlebar(scene, 520.0, false);
+    let before = scene.text[1].0;
+    let mut offset = before.top - scene.content_top + 5.0;
+    scene.scroll_to(520.0, 170.0, &mut offset);
+    let bounds = scene.text[1].0;
+    let top = scene.viewport.unwrap().top;
+    assert!(bounds.top < top && top < bounds.bottom);
+    let x = bounds.left + 1.0;
+    assert!(scene.description_tip(x, top - 1.0).is_none());
+    let (visible, text) = scene.description_tip(x, top + 1.0).unwrap();
+    assert_eq!(text, description);
+    assert_eq!(visible.top, top);
+    assert_eq!(visible.bottom, bounds.bottom);
+    assert!(scene.description_tip(x, before.top + 1.0).is_none());
+    assert_eq!(scene.description_tips.len(), 1);
+    assert!(scene.text[3].0.height() > bounds.height());
 }
 
 #[test]

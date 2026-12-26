@@ -213,7 +213,7 @@ fn show_from(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: usize, sou
     let mut search_enabled = false;
     let mut selected = id;
     let mut hover = None;
-    let mut icon_tip: Option<super::super::tooltip::Tooltip> = None;
+    let mut hover_tip = interaction::HoverTip::default();
     let mut focus = None;
     let mut keyboard_focus = false;
     let mut pressed = None;
@@ -308,14 +308,7 @@ fn show_from(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: usize, sou
                 common::invalidate(hwnd);
                 return Some(0);
             }
-            if matches!(
-                msg,
-                WM_LBUTTONDOWN | WM_MOUSELEAVE | WM_NCMOUSEMOVE | WM_MOUSEWHEEL
-                    | WM_SIZE | WM_ACTIVATE | WM_KEYDOWN | WM_SYSKEYDOWN | SELECT_PLUGIN
-            ) && let Some(tip) = &mut icon_tip
-            {
-                tip.hide();
-            }
+            hover_tip.on_message(msg);
             #[cfg(test)]
             if msg == INSPECT_STARTUP {
                 return Some(isize::from(match wp {
@@ -494,7 +487,6 @@ fn show_from(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: usize, sou
                 return Some(0);
             }
             if msg == WM_CLOSE {
-                icon_tip = None;
                 if !lifecycle::close(&state, hwnd, &mut pending_styles) {
                     unsafe { PostMessageW(hwnd, WM_CLOSE, 0, 0); }
                 }
@@ -668,9 +660,7 @@ fn show_from(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: usize, sou
             }
             let scene_changed = snapshot_changed || scene_key.as_ref() != Some(&key);
             if scene_changed {
-                if let Some(tip) = &mut icon_tip {
-                    tip.hide();
-                }
+                hover_tip.hide();
                 let mut body = if let Some(id) = &selected_plugin {
                     layout::plugin_scene(w, h - TITLE_HEIGHT, id, appearance, options)
                 } else { scene(
@@ -857,25 +847,12 @@ fn show_from(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: usize, sou
                         return Some(0);
                     }
                     let hit = scene.hit_test(x, y, |_| true);
-                    if msg == WM_MOUSEMOVE && (hit != hover || scene_changed) {
-                        let icon = hit.and_then(|index| scene.controls.get(index))
-                            .filter(|control| matches!(control.kind, ControlKind::IconButton(_)));
-                        if let Some(control) = icon {
-                            if icon_tip.is_none() {
-                                icon_tip = super::super::tooltip::Tooltip::new(hwnd);
-                            }
-                            if let Some(tip) = &mut icon_tip {
-                                let bounds = control.bounds;
-                                tip.show(&control.label, RECT {
-                                    left: (bounds.left * scale).round() as i32,
-                                    top: (bounds.top * scale).round() as i32,
-                                    right: (bounds.right * scale).round() as i32,
-                                    bottom: (bounds.bottom * scale).round() as i32,
-                                });
-                            }
-                        } else if let Some(tip) = &mut icon_tip {
-                            tip.hide();
-                        }
+                    if msg == WM_MOUSEMOVE && pressed.is_none() {
+                        let target = hit.and_then(|index| scene.controls.get(index))
+                            .filter(|control| matches!(control.kind, ControlKind::IconButton(_)))
+                            .map(|control| (control.bounds, control.label.as_str()))
+                            .or_else(|| scene.description_tip(x, y));
+                        hover_tip.update(hwnd, scale, target);
                     }
                     hover = hit;
                     if msg == WM_LBUTTONDOWN {
