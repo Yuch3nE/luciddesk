@@ -7,11 +7,11 @@ static PANE_TITLE_BOLD: Flag = Flag::new("pane_title_bold", true);
 static FOLDER_TITLE_BOLD: Flag = Flag::new("folder_title_bold", true);
 pub(super) static FOLDER_TITLE_ICON_COLOR: Flag = Flag::new("folder_title_icon_color", false);
 pub(super) static COMPACT_MENU: Flag = Flag::new("pane_compact_menu", true);
-pub(super) static LIVE_REFRACTION: Flag = Flag::new("pane_live_refraction", false);
+pub(super) static LIVE_REFRACTION: Flag = Flag::new("pane_live_refraction", true);
 pub(super) fn refract_wallpaper() -> bool {
     LIVE_REFRACTION.get() || WALLPAPER_REFRACTION.get()
 }
-pub(super) static WALLPAPER_REFRACTION: Flag = Flag::new("pane_wallpaper_refraction", false);
+pub(super) static WALLPAPER_REFRACTION: Flag = Flag::new("pane_wallpaper_refraction", true);
 pub(super) static MENU_FOLLOWS_STRENGTH: Flag = Flag::new("pane_menu_follows_strength", false);
 // Defaults for newly created panels; rendering reads each panel's IconDisplay.
 pub(super) static ICON_ONLY: Flag = Flag::new("pane_icon_only", false);
@@ -78,9 +78,7 @@ pub(super) fn load(store: &WorkspaceStore) -> Result<(), String> {
     COMPACT_MENU.load(store)?;
     MENU_FOLLOWS_STRENGTH.load(store)?;
     WALLPAPER_REFRACTION.load(store)?;
-    // Only a persisted, explicit opt-in can start window capture.
-    let live = store.preference(LIVE_REFRACTION.key).map_err(|e| e.to_string())?;
-    LIVE_REFRACTION.value.store(live.as_deref() == Some("true"), Ordering::Relaxed);
+    LIVE_REFRACTION.load(store)?;
     TITLE_EMOJI.load(store)?;
     FOLDER_TITLE_ICON_COLOR.load(store)
 }

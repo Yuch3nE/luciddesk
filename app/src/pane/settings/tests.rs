@@ -1946,6 +1946,34 @@ fn color_channel_titles_align_with_slider_centers() {
 }
 
 #[test]
+fn global_refraction_toggles_are_both_available_and_keep_their_own_state() {
+    let _sta = crate::pane::test_support::apartment();
+    let mut s = Scene::empty(Backdrop::LiquidGlass, 220.0, 32.0);
+    layout::theme_materials(
+        &mut s,
+        940.0,
+        (PanelTheme::Dark, Backdrop::LiquidGlass),
+        Default::default(),
+        true,
+        None,
+    );
+    let live = s
+        .controls
+        .iter()
+        .find(|c| matches!(c.action, Action::Change(Event::ToggleLiveRefraction)))
+        .unwrap();
+    let fallback = s
+        .controls
+        .iter()
+        .find(|c| matches!(c.action, Action::Change(Event::ToggleWallpaperRefraction)))
+        .unwrap();
+    assert!(live.enabled && fallback.enabled);
+    assert!(live.bounds.bottom <= fallback.bounds.top);
+    assert_eq!(live.selected, interface_flags::LIVE_REFRACTION.get());
+    assert_eq!(fallback.selected, interface_flags::WALLPAPER_REFRACTION.get());
+}
+
+#[test]
 fn text_shadow_segments_select_the_saved_mode_on_global_and_panel_pages() {
     use luciddesk_core::{PaneOptions, TextShadow};
     let _sta = crate::pane::test_support::apartment();

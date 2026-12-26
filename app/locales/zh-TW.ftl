@@ -794,9 +794,9 @@ ui-window-material = { "視窗材質" }
 
 # 亚克力
 ui-glass-live = { "動態桌布折射" }
-ui-glass-live-description = { "擷取動態桌布所在的桌面圖層，即時顯示折射與色散。可能包含桌面圖示，系統也可能顯示擷取邊框。" }
+ui-glass-live-description = { "即時折射 Wallpaper Engine / Lively 等動態桌布，會略增顯卡負載。" }
 ui-glass-refraction = { "靜態桌布折射" }
-ui-glass-refraction-description = { "液態玻璃面板會折射系統桌布並顯示邊緣色散。使用動態桌布時請關閉。" }
+ui-glass-refraction-description = { "動態折射關閉或無法使用時，折射系統靜態桌布。" }
 ui-liquid-glass = { "液態玻璃" }
 ui-acrylic = { "壓克力" }
 

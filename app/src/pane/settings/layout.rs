@@ -859,26 +859,26 @@ pub(super) fn theme_materials(
         }
     });
     if panel.is_none() {
-        form.toggle(
-            crate::i18n::text("ui-glass-live"),
-            crate::i18n::text("ui-glass-live-description"),
-            interface_flags::LIVE_REFRACTION.get(),
-            Action::Change(Event::ToggleLiveRefraction),
-        );
-        if !interface_flags::LIVE_REFRACTION.get() {
+        form.group(|form| {
+            form.toggle(
+                crate::i18n::text("ui-glass-live"),
+                crate::i18n::text("ui-glass-live-description"),
+                interface_flags::LIVE_REFRACTION.get(),
+                Action::Change(Event::ToggleLiveRefraction),
+            );
             form.toggle(
                 crate::i18n::text("ui-glass-refraction"),
                 crate::i18n::text("ui-glass-refraction-description"),
                 interface_flags::WALLPAPER_REFRACTION.get(),
                 Action::Change(Event::ToggleWallpaperRefraction),
             );
-        }
-        form.toggle(
-            crate::i18n::text("ui-menu-follows-strength"),
-            crate::i18n::text("ui-menu-follows-strength-description"),
-            interface_flags::MENU_FOLLOWS_STRENGTH.get(),
-            Action::Change(Event::ToggleMenuFollowsStrength),
-        );
+            form.toggle(
+                crate::i18n::text("ui-menu-follows-strength"),
+                crate::i18n::text("ui-menu-follows-strength-description"),
+                interface_flags::MENU_FOLLOWS_STRENGTH.get(),
+                Action::Change(Event::ToggleMenuFollowsStrength),
+            );
+        });
     }
     text_readability(&mut form, options, panel.map(Panel::id));
 }

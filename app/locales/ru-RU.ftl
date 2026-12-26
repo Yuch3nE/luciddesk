@@ -794,9 +794,9 @@ ui-window-material = { "Материал окна" }
 
 # 亚克力
 ui-glass-live = { "Преломление живых обоев" }
-ui-glass-live-description = { "Захват слоя обоев для преломления и дисперсии в реальном времени. Могут быть видны значки рабочего стола и рамка захвата." }
+ui-glass-live-description = { "Преломление живых обоев (Wallpaper Engine, Lively) в реальном времени; немного повышает нагрузку на GPU." }
 ui-glass-refraction = { "Преломление статичных обоев" }
-ui-glass-refraction-description = { "В панелях Liquid Glass обои преломляются, а цвета разделяются по краям. Отключите для живых обоев." }
+ui-glass-refraction-description = { "Используется, если преломление живых обоев отключено или недоступно." }
 ui-liquid-glass = { "Liquid Glass" }
 ui-acrylic = { "Акрил" }
 

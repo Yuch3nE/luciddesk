@@ -794,9 +794,9 @@ ui-window-material = { "ウィンドウの背景" }
 
 # 亚克力
 ui-glass-live = { "動く壁紙の屈折" }
-ui-glass-live-description = { "壁紙レイヤーをキャプチャし、屈折と色分散をリアルタイムで表示します。デスクトップアイコンやキャプチャ枠が見える場合があります。" }
+ui-glass-live-description = { "Wallpaper Engine や Lively などの動く壁紙をリアルタイム屈折します（GPU 負荷がわずかに増加）。" }
 ui-glass-refraction = { "静止壁紙の屈折" }
-ui-glass-refraction-description = { "Liquid Glass パネルで壁紙の屈折と縁の色分散を表示します。動く壁紙ではオフにしてください。" }
+ui-glass-refraction-description = { "動く壁紙の屈折がオフまたは利用できないときに、静止壁紙を屈折させます。" }
 ui-liquid-glass = { "Liquid Glass" }
 ui-acrylic = { "アクリル" }
 

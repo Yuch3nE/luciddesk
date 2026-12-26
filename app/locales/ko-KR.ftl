@@ -794,9 +794,9 @@ ui-window-material = { "창 재질" }
 
 # 亚克力
 ui-glass-live = { "동적 배경 화면 굴절" }
-ui-glass-live-description = { "배경 화면 레이어를 캡처해 실시간 굴절과 색 분산을 표시합니다. 바탕 화면 아이콘과 캡처 테두리가 보일 수 있습니다." }
+ui-glass-live-description = { "Wallpaper Engine·Lively 등 동적 배경 화면을 실시간 굴절합니다(GPU 사용량 소폭 증가)." }
 ui-glass-refraction = { "정적 배경 화면 굴절" }
-ui-glass-refraction-description = { "Liquid Glass 패널에서 시스템 배경 화면을 굴절시키고 가장자리 색 분산을 표시합니다. 동적 배경 화면에서는 끄세요." }
+ui-glass-refraction-description = { "동적 배경 화면 굴절이 꺼져 있거나 사용할 수 없을 때 정적 배경 화면을 굴절합니다." }
 ui-liquid-glass = { "Liquid Glass" }
 ui-acrylic = { "아크릴" }
 

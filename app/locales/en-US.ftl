@@ -794,9 +794,9 @@ ui-window-material = { "Window material" }
 
 # 亚克力
 ui-glass-live = { "Live wallpaper refraction" }
-ui-glass-live-description = { "Capture the wallpaper layer for live refraction and dispersion. It may include desktop icons. Windows may show a capture border." }
+ui-glass-live-description = { "Refract live wallpapers (Wallpaper Engine, Lively) in real time; uses slightly more GPU." }
 ui-glass-refraction = { "Static wallpaper refraction" }
-ui-glass-refraction-description = { "Liquid Glass panels refract the system wallpaper and separate colors at the edges. Turn off for live wallpapers." }
+ui-glass-refraction-description = { "Refract the static wallpaper when live refraction is off or unavailable." }
 ui-liquid-glass = { "Liquid Glass" }
 ui-acrylic = { "Acrylic" }
 

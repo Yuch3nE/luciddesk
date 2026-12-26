@@ -794,9 +794,9 @@ ui-window-material = { "窗口材质" }
 
 # 亚克力
 ui-glass-live = { "动态壁纸折射" }
-ui-glass-live-description = { "捕获动态壁纸所在的桌面层，实时显示折射和色散。可能包含桌面图标，系统也可能显示捕获边框。" }
+ui-glass-live-description = { "实时折射 Wallpaper Engine / Lively 等动态壁纸，会略增显卡占用。" }
 ui-glass-refraction = { "静态壁纸折射" }
-ui-glass-refraction-description = { "液态玻璃面板会折射系统壁纸并显示边缘色散。使用动态壁纸时请关闭。" }
+ui-glass-refraction-description = { "动态折射关闭或不可用时，折射系统静态壁纸。" }
 ui-liquid-glass = { "液态玻璃" }
 ui-acrylic = { "亚克力" }
 

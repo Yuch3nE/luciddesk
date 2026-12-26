@@ -51,6 +51,7 @@ pub(super) fn handle(
                         ("pane_icon_size", "large"),
                         ("pane_system_corners", "round"),
                         ("pane_snap_gap", "5"),
+                        ("pane_wallpaper_refraction", "true"),
                         ("desktop_panel_layout", "compact"),
                     ])
                     .map_err(|e| e.to_string())?;

@@ -794,9 +794,9 @@ ui-window-material = { "Fenstermaterial" }
 
 # 亚克力
 ui-glass-live = { "Lichtbrechung bei animiertem Hintergrund" }
-ui-glass-live-description = { "Erfasst die Hintergrundebene für Lichtbrechung und Farbsäume in Echtzeit. Desktopsymbole und ein Aufnahmerahmen können sichtbar sein." }
+ui-glass-live-description = { "Bricht animierte Hintergründe (Wallpaper Engine, Lively) in Echtzeit; etwas mehr GPU-Last." }
 ui-glass-refraction = { "Lichtbrechung bei statischem Hintergrund" }
-ui-glass-refraction-description = { "Liquid Glass bricht das Hintergrundbild und trennt die Farben am Rand. Bei animierten Hintergründen ausschalten." }
+ui-glass-refraction-description = { "Greift, wenn die Lichtbrechung für animierte Hintergründe aus oder nicht verfügbar ist." }
 ui-liquid-glass = { "Liquid Glass" }
 ui-acrylic = { "Acryl" }
 
