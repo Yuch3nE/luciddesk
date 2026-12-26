@@ -376,7 +376,6 @@ fn settings_switches_renderers_on_the_same_window() {
     use crate::pane::native_graphics;
     use luciddesk_window::composition::{adapter_choices, graphics_status};
     let _sta = crate::pane::test_support::apartment();
-    let _graphics = native_graphics::GraphicsLifetime;
     let window = crate::window_visibility::HiddenWindow::create(
         "Graphics settings", (640, 420), WS_POPUP, WS_EX_TOOLWINDOW | WS_EX_NOREDIRECTIONBITMAP,
         std::ptr::null_mut(), |_, _, _, _| None,

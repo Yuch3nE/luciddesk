@@ -47,7 +47,7 @@ struct CompositorRuntime {
 }
 
 thread_local! {
-    static COMPOSITOR: RefCell<Option<Rc<CompositorRuntime>>> = const { RefCell::new(None) };
+    static COMPOSITOR: RefCell<Option<CompositorRuntime>> = const { RefCell::new(None) };
     static GPU_DEVICE: RefCell<Option<GpuDevice>> = const { RefCell::new(None) };
     static PREFER_WARP: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     static MASK_CACHE: RefCell<HashMap<(u32, u32), Weak<NineGridTexture>>> = RefCell::new(HashMap::new());
@@ -89,11 +89,12 @@ impl Drop for ComApartment {
 pub fn clear_thread_cache() {
     PREFER_WARP.set(false);
     device::clear_preferences();
-    MASK_CACHE.with(|slot| slot.borrow_mut().clear());
-    let compositor = COMPOSITOR.with(|slot| slot.borrow_mut().take());
-    drop(compositor);
-    let device = GPU_DEVICE.with(|slot| slot.borrow_mut().take());
-    drop(device);
+    MASK_CACHE.with_borrow_mut(HashMap::clear);
+    if let Some(runtime) = COMPOSITOR.take() {
+        // Close before COM drains pending dispatcher callbacks during STA teardown.
+        let _ = runtime.compositor.Close();
+    }
+    drop(GPU_DEVICE.take());
 }
 
 #[must_use]
@@ -133,11 +134,10 @@ pub fn compositor() -> Result<Compositor> {
             })?
         };
         let compositor = Compositor::new()?;
-        let runtime = Rc::new(CompositorRuntime {
+        *slot = Some(CompositorRuntime {
             compositor: compositor.clone(),
             _queue: queue,
         });
-        *slot = Some(runtime);
         Ok(compositor)
     })
 }
