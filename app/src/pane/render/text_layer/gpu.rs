@@ -1,7 +1,11 @@
 //! Live text-layer renderer. DirectWrite shapes and rasterizes each layout at
 //! its two endpoint colors once. Subsequent ink frames only update constants.
 use super::{ColorF, Glyphs, Ink, RECT, Scene, canvas};
-use std::sync::OnceLock;
+use std::{
+    cell::RefCell,
+    rc::{Rc, Weak},
+    sync::OnceLock,
+};
 use windows::{
     Win32::{
         Foundation::E_FAIL,
@@ -87,7 +91,7 @@ struct Masks {
     bounds: Vec<Quad>,
 }
 
-struct Pipeline {
+struct SharedPipeline {
     device: ID3D11Device,
     immediate: ID3D11DeviceContext,
     deferred: ID3D11DeviceContext,
@@ -95,11 +99,25 @@ struct Pipeline {
     ps: ID3D11PixelShader,
     sampler: ID3D11SamplerState,
     constants: ID3D11Buffer,
-    frame: Box<Frame>,
 }
 
-impl Pipeline {
-    fn new(texture: &ID3D11Texture2D, w: u32, h: u32, scale: f32) -> Result<Self> {
+impl SharedPipeline {
+    /// Share one D3D11 deferred context, shaders, sampler and constant buffer
+    /// across all live-wallpaper text layers on this device (~1-4 MB driver RAM
+    /// saved per additional desktop panel).
+    fn for_device(device: ID3D11Device) -> Result<Rc<Self>> {
+        thread_local! {
+            static SHARED: RefCell<Option<(usize, Weak<SharedPipeline>)>> =
+                const { RefCell::new(None) };
+        }
+        let key = device.as_raw() as usize;
+        if let Some(cached) = SHARED.with_borrow(|slot| {
+            slot.as_ref()
+                .filter(|(id, _)| *id == key)
+                .and_then(|(_, weak)| weak.upgrade())
+        }) {
+            return Ok(cached);
+        }
         static SHADERS: OnceLock<Result<(Vec<u8>, Vec<u8>)>> = OnceLock::new();
         let (vertex, pixel) = SHADERS
             .get_or_init(|| {
@@ -111,8 +129,7 @@ impl Pipeline {
             .as_ref()
             .map_err(Clone::clone)?;
         let (mut vs, mut ps, mut deferred, mut constants, mut sampler) = Default::default();
-        unsafe {
-            let device = texture.GetDevice()?;
+        let shared = unsafe {
             device.CreateDeferredContext(0, Some(&raw mut deferred))?;
             device.CreateVertexShader(vertex, None, Some(&raw mut vs))?;
             device.CreatePixelShader(pixel, None, Some(&raw mut ps))?;
@@ -139,7 +156,7 @@ impl Pipeline {
                 },
                 Some(&raw mut sampler),
             )?;
-            Ok(Self {
+            Rc::new(Self {
                 immediate: device.GetImmediateContext()?,
                 device,
                 deferred: deferred.ok_or(E_FAIL)?,
@@ -147,13 +164,29 @@ impl Pipeline {
                 ps: ps.ok_or(E_FAIL)?,
                 sampler: sampler.ok_or(E_FAIL)?,
                 constants: constants.ok_or(E_FAIL)?,
-                frame: Box::new(Frame {
-                    extent: [w as f32, h as f32, scale, 0.],
-                    dirty: [0.; 4],
-                    runs: [Params::default(); LIMIT],
-                }),
             })
-        }
+        };
+        SHARED.with_borrow_mut(|slot| *slot = Some((key, Rc::downgrade(&shared))));
+        Ok(shared)
+    }
+}
+
+struct Pipeline {
+    shared: Rc<SharedPipeline>,
+    frame: Box<Frame>,
+}
+
+impl Pipeline {
+    fn new(texture: &ID3D11Texture2D, w: u32, h: u32, scale: f32) -> Result<Self> {
+        let device = unsafe { texture.GetDevice()? };
+        Ok(Self {
+            shared: SharedPipeline::for_device(device)?,
+            frame: Box::new(Frame {
+                extent: [w as f32, h as f32, scale, 0.],
+                dirty: [0.; 4],
+                runs: [Params::default(); LIMIT],
+            }),
+        })
     }
 
     fn rasterize(&self, scene: &Scene, tone: f32) -> Result<ID3D11ShaderResourceView> {
@@ -171,10 +204,12 @@ impl Pipeline {
         let (mut texture, mut view) = (None, None);
         let context = &scene.context;
         let _restore = unsafe {
-            self.device
+            self.shared
+                .device
                 .CreateTexture2D(&raw const desc, None, Some(&raw mut texture))?;
             let texture = texture.ok_or(E_FAIL)?;
-            self.device
+            self.shared
+                .device
                 .CreateShaderResourceView(&texture, None, Some(&raw mut view))?;
             let surface: IDXGISurface = texture.cast()?;
             let bitmap = context.CreateBitmapFromDxgiSurface(
@@ -204,14 +239,16 @@ impl Pipeline {
     }
 
     fn submit(&self, texture: &ID3D11Texture2D, masks: &Masks, count: u32) -> Result<()> {
-        let ctx = &self.deferred;
+        let shared = &self.shared;
+        let ctx = &shared.deferred;
         let (mut rtv, mut commands) = (None, None);
         let [width, height, _, _] = self.frame.extent;
         unsafe {
-            self.device
+            shared
+                .device
                 .CreateRenderTargetView(texture, None, Some(&raw mut rtv))?;
             ctx.UpdateSubresource(
-                &self.constants,
+                &shared.constants,
                 0,
                 None,
                 std::ptr::from_ref(&*self.frame).cast(),
@@ -226,15 +263,16 @@ impl Pipeline {
                 ..Default::default()
             }]));
             ctx.IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
-            ctx.VSSetShader(&self.vs, None);
-            ctx.PSSetShader(&self.ps, None);
-            ctx.PSSetSamplers(0, Some(&[Some(self.sampler.clone())]));
+            ctx.VSSetShader(&shared.vs, None);
+            ctx.PSSetShader(&shared.ps, None);
+            ctx.PSSetSamplers(0, Some(&[Some(shared.sampler.clone())]));
             ctx.PSSetShaderResources(0, Some(&masks.views));
-            ctx.VSSetConstantBuffers(0, Some(&[Some(self.constants.clone())]));
-            ctx.PSSetConstantBuffers(0, Some(&[Some(self.constants.clone())]));
+            ctx.VSSetConstantBuffers(0, Some(&[Some(shared.constants.clone())]));
+            ctx.PSSetConstantBuffers(0, Some(&[Some(shared.constants.clone())]));
             ctx.DrawInstanced(6, count + 1, 0, 0);
             ctx.FinishCommandList(false, Some(&raw mut commands))?;
-            self.immediate
+            shared
+                .immediate
                 .ExecuteCommandList(&commands.ok_or(E_FAIL)?, true);
         }
         Ok(())
