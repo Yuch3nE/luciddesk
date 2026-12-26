@@ -91,6 +91,7 @@ pub(super) fn settings_backdrop(backdrop: Backdrop, dark: bool) -> Backdrop {
             color: if dark { 0x202020 } else { 0xf3f3f3 },
             opacity: 1.0,
         },
+        other if other.base() == Backdrop::LiquidGlass => other,
         other => other.base(),
     }
 }

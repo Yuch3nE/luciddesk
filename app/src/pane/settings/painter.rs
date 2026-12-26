@@ -311,6 +311,7 @@ struct CachedPreview {
     material: Backdrop,
     dark: bool,
     brush: canvas::BitmapBrush,
+    wallpaper: std::sync::Arc<preview::Wallpaper>,
 }
 
 pub(super) struct Painter {
@@ -329,7 +330,10 @@ pub(super) struct Painter {
     drag_handle: std::cell::OnceCell<Option<fonts::DragHandleFont>>,
 }
 impl Drop for Painter {
-    fn drop(&mut self) { super::components::release_text_metrics(); }
+    fn drop(&mut self) {
+        super::components::release_text_metrics();
+        crate::pane::menu_idle::request_trim();
+    }
 }
 
 impl Painter {
@@ -484,20 +488,40 @@ impl Painter {
                         ..color(palette.card)
                     };
                 }
+                let is_liquid_glass = s.material.base() == Backdrop::LiquidGlass;
                 if dark {
                     if !native {
                         chrome.card = color(palette.card);
+                    } else if is_liquid_glass {
+                        chrome.card.a = (chrome.card.a * 0.72).min(0.18);
                     }
                 } else {
                     // Give settings a stable surface hierarchy while retaining native translucency.
                     chrome.card = ColorF {
-                        a: if native { chrome.card.a.max(0.78) } else { 1.0 },
+                        a: if native {
+                            if is_liquid_glass {
+                                chrome.card.a.max(0.50)
+                            } else {
+                                chrome.card.a.max(0.78)
+                            }
+                        } else {
+                            1.0
+                        },
                         ..color(palette.card)
                     };
                 }
                 chrome.card_border = WidgetCanvas::color(palette.card_border_rgba(native));
                 let [nav_selection, nav_hover, nav_selection_hover] =
                     components::navigation_colors(s.material, dark);
+                let page_alpha = if !native {
+                    1.0
+                } else if is_liquid_glass {
+                    if dark { 0.05 } else { 0.22 }
+                } else if dark {
+                    0.12
+                } else {
+                    0.48
+                };
                 let window_colors = [
                     chrome.card,
                     chrome.card_border,
@@ -505,7 +529,7 @@ impl Painter {
                     nav_hover,
                     nav_selection_hover,
                     ColorF {
-                        a: if native { if dark { 0.12 } else { 0.48 } } else { 1.0 },
+                        a: page_alpha,
                         ..color(palette.page_background)
                     },
                     WidgetCanvas::color(palette.divider()),
@@ -1424,13 +1448,18 @@ impl Painter {
                                 || cached.material != *material
                                 || cached.dark != dark
                         }) {
-                            let pixels = preview::pixels(*material, dark);
+                            let wallpaper = cached
+                                .as_ref()
+                                .map(|c| c.wallpaper.clone())
+                                .unwrap_or_else(preview::wallpaper);
+                            let pixels = preview::pixels_with(&wallpaper, *material, dark);
                             let brush = t.bitmap_brush(&pixels, preview::BITMAP_WIDTH, preview::BITMAP_HEIGHT)?;
                             *cached = Some(CachedPreview {
                                 context: context.clone(),
                                 material: *material,
                                 dark,
                                 brush,
+                                wallpaper,
                             });
                         }
                         let preview_frame = RoundedRect::uniform(*r, Style::RADIUS);

@@ -1351,7 +1351,6 @@ where
                     Some(0)
                 }
                 WM_MOUSEMOVE => {
-                    if let Some(s) = &surface { s.glass_pointer(Some(point(lparam).x)); }
                     if let Some(selection) = &mut marquee {
                         let current = point(lparam);
                         let dpi = common::dpi(hwnd);
@@ -1484,7 +1483,6 @@ where
                     Some(0)
                 }
                 WM_MOUSELEAVE => {
-                    if let Some(s) = &surface { s.glass_pointer(None); }
                     update_pointer(hwnd, &model, None);
                     Some(0)
                 }

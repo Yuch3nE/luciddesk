@@ -1,7 +1,13 @@
 //! D3D11 wallpaper pass. Keep the application's Canvas context state intact.
+use super::wallpaper::Region;
 use crate::pane::{
     assets::Pixels,
     native_graphics::gpu_device,
+};
+use std::{
+    cell::RefCell,
+    rc::{Rc, Weak},
+    sync::OnceLock,
 };
 use windows::{
     UI::Composition::{CompositionBrush, Compositor},
@@ -17,10 +23,13 @@ use windows::{
         },
         System::WinRT::Composition::ICompositorInterop,
     },
-    core::{Interface, PCSTR, Result, s},
+    core::{Error, Interface, PCSTR, Result, s},
 };
 
-fn compile(entry: PCSTR, profile: PCSTR) -> Result<ID3DBlob> {
+// D3DCOMPILE_OPTIMIZATION_LEVEL3 = (1 << 15): emit tighter GPU instructions.
+const D3DCOMPILE_OPT_LEVEL3: u32 = 1 << 15;
+
+fn compile(entry: PCSTR, profile: PCSTR) -> Result<Vec<u8>> {
     let src = include_bytes!("glass.hlsl");
     let (mut code, mut diagnostics) = (None, None);
     let status = unsafe {
@@ -32,7 +41,7 @@ fn compile(entry: PCSTR, profile: PCSTR) -> Result<ID3DBlob> {
             None,
             entry,
             profile,
-            0,
+            D3DCOMPILE_OPT_LEVEL3,
             0,
             &raw mut code,
             Some(&raw mut diagnostics),
@@ -45,7 +54,22 @@ fn compile(entry: PCSTR, profile: PCSTR) -> Result<ID3DBlob> {
         ));
     }
     status?;
-    code.ok_or_else(|| E_FAIL.into())
+    let blob = code.ok_or_else(|| Error::from(E_FAIL))?;
+    Ok(bytes(&blob).to_vec())
+}
+
+// Compile the embedded HLSL once per process instead of repeating D3DCompile on
+// every wallpaper reload or live-capture stream restart.
+fn cached_bytecode() -> Result<&'static (Vec<u8>, Vec<u8>)> {
+    static BYTECODE: OnceLock<(Vec<u8>, Vec<u8>)> = OnceLock::new();
+    if let Some(cached) = BYTECODE.get() {
+        return Ok(cached);
+    }
+    let compiled = (
+        compile(s!("vertex"), s!("vs_4_0"))?,
+        compile(s!("pixel"), s!("ps_4_0"))?,
+    );
+    Ok(BYTECODE.get_or_init(|| compiled))
 }
 
 fn bytes(blob: &ID3DBlob) -> &[u8] {
@@ -66,15 +90,38 @@ pub(super) struct Pipeline {
 pub(super) type Params = [[f32; 4]; 4];
 
 impl Pipeline {
-    pub(super) fn new() -> Result<Self> {
+    /// Share one D3D11 deferred context, shaders, sampler and constant buffer
+    /// across static refraction and all live wallpaper streams on this thread.
+    pub(super) fn shared() -> Result<Rc<Self>> {
+        thread_local! {
+            static SHARED: RefCell<Option<(usize, Weak<Pipeline>)>> = const { RefCell::new(None) };
+        }
         let device = gpu_device()?.d3d_device().clone();
-        let vertex = compile(s!("vertex"), s!("vs_4_0"))?;
-        let pixel = compile(s!("pixel"), s!("ps_4_0"))?;
+        let key = device.as_raw() as usize;
+        if let Some(cached) = SHARED.with_borrow(|slot| {
+            slot.as_ref()
+                .filter(|(id, _)| *id == key)
+                .and_then(|(_, weak)| weak.upgrade())
+        }) {
+            return Ok(cached);
+        }
+        let pipeline = Rc::new(Self::new_for(device)?);
+        SHARED.with_borrow_mut(|slot| *slot = Some((key, Rc::downgrade(&pipeline))));
+        Ok(pipeline)
+    }
+
+    #[cfg(test)]
+    pub(super) fn new() -> Result<Self> {
+        Self::new_for(gpu_device()?.d3d_device().clone())
+    }
+
+    fn new_for(device: ID3D11Device) -> Result<Self> {
+        let (vertex, pixel) = cached_bytecode()?;
         let (mut vs, mut ps, mut deferred, mut constants, mut sampler) = Default::default();
         unsafe {
             device.CreateDeferredContext(0, Some(&raw mut deferred))?;
-            device.CreateVertexShader(bytes(&vertex), None, Some(&raw mut vs))?;
-            device.CreatePixelShader(bytes(&pixel), None, Some(&raw mut ps))?;
+            device.CreateVertexShader(vertex, None, Some(&raw mut vs))?;
+            device.CreatePixelShader(pixel, None, Some(&raw mut ps))?;
             device.CreateBuffer(
                 &D3D11_BUFFER_DESC {
                     ByteWidth: size_of::<Params>() as u32,
@@ -115,7 +162,10 @@ impl Pipeline {
         if w == 0 || h == 0 || w > 16384 || h > 16384 || pixels.data.len() != (w * h * 4) as usize {
             return Err(E_INVALIDARG.into());
         }
-        let (texture, view) = self.texture(w, h, 0)?;
+        // glass.hlsl only samples LOD <= ~3.5 (mips 0..=4); capping the mip chain
+        // avoids allocating & generating 7-8 unused deep mip levels on 4K wallpapers.
+        let levels = (w.max(h).ilog2() + 1).min(5);
+        let (texture, view) = self.texture(w, h, levels)?;
         unsafe {
             self.immediate.UpdateSubresource(
                 &texture,
@@ -171,11 +221,22 @@ impl Pipeline {
         }
     }
 
+    #[cfg(test)]
     fn draw(
         &self,
         swap: &IDXGISwapChain1,
         image: &ID3D11ShaderResourceView,
         params: &Params,
+    ) -> Result<ID3D11CommandList> {
+        self.draw_regions(swap, image, params, &[])
+    }
+
+    fn draw_regions(
+        &self,
+        swap: &IDXGISwapChain1,
+        image: &ID3D11ShaderResourceView,
+        params: &Params,
+        regions: &[Region],
     ) -> Result<ID3D11CommandList> {
         let ctx = &self.deferred;
         let (mut rtv, mut commands) = (None, None);
@@ -183,27 +244,103 @@ impl Pipeline {
             let buffer: ID3D11Texture2D = swap.GetBuffer(0)?;
             self.device
                 .CreateRenderTargetView(&buffer, None, Some(&raw mut rtv))?;
-            ctx.UpdateSubresource(&self.constants, 0, None, params.as_ptr().cast(), 0, 0);
+            if !regions.is_empty() {
+                // Staggered displays can leave gaps in the panel's bounding box.
+                ctx.ClearRenderTargetView(rtv.as_ref().ok_or(E_FAIL)?, &[0.; 4]);
+            }
             ctx.OMSetRenderTargets(Some(&[rtv]), None);
-            ctx.RSSetViewports(Some(&[D3D11_VIEWPORT {
-                Width: params[0][0],
-                Height: params[0][1],
-                MaxDepth: 1.,
-                ..Default::default()
-            }]));
             ctx.IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
             ctx.VSSetShader(&self.vs, None);
             ctx.PSSetShader(&self.ps, None);
             ctx.PSSetSamplers(0, Some(&[Some(self.sampler.clone())]));
             ctx.PSSetShaderResources(0, Some(&[Some(image.clone())]));
             ctx.PSSetConstantBuffers(0, Some(&[Some(self.constants.clone())]));
-            ctx.Draw(3, 0);
+            // SV_Position stays panel-relative, so the seam never becomes a glass edge.
+            let draw = |[left, top, right, bottom]: [f32; 4], constants: &Params| {
+                ctx.UpdateSubresource(&self.constants, 0, None, constants.as_ptr().cast(), 0, 0);
+                ctx.RSSetViewports(Some(&[D3D11_VIEWPORT {
+                    TopLeftX: left,
+                    TopLeftY: top,
+                    Width: right - left,
+                    Height: bottom - top,
+                    MaxDepth: 1.,
+                    ..Default::default()
+                }]));
+                ctx.Draw(3, 0);
+            };
+            if regions.is_empty() {
+                draw([0., 0., params[0][0], params[0][1]], params);
+            } else {
+                for region in regions {
+                    let mut local = *params;
+                    local[1] = region.mapping;
+                    local[3][0] += (params[1][2] / region.mapping[2]).log2();
+                    draw(region.bounds, &local);
+                }
+            }
             ctx.FinishCommandList(false, Some(&raw mut commands))?;
             let commands = commands.ok_or(E_FAIL)?;
             self.immediate.ExecuteCommandList(&commands, true);
             Ok(commands)
         }
     }
+}
+
+#[test]
+fn shared_wallpaper_matches_each_monitors_pixels_and_ink_across_the_seam() {
+    use super::{Sample, brightness::Grid, wallpaper::{Monitor, layout}};
+    use crate::pane::composition::Surface;
+    use windows::Win32::{Foundation::RECT, UI::Shell::DWPOS_STRETCH};
+
+    let _sta = crate::pane::test_support::apartment();
+    let pipeline = Pipeline::new().unwrap();
+    let monitor = |left, right| Monitor {
+        bounds: RECT { left, top: 0, right, bottom: 128 },
+        image: 0,
+        placement: DWPOS_STRETCH,
+    };
+    let monitors = [monitor(-256, 0), monitor(0, 128)];
+    let placement = layout(&monitors, [-64, 0], [128, 128], |_| [256., 128.]).unwrap();
+    let regions = placement.regions.unwrap();
+    let pixels = Pixels {
+        width: 256,
+        height: 128,
+        data: (0..256 * 128).flat_map(|i| {
+            let v = if i % 256 >= 128 { 255 } else { 0 };
+            [v, v, v, 255]
+        }).collect(),
+    };
+    let view = pipeline.upload(&pixels).unwrap();
+    let swap = gpu_device().unwrap().create_swap_chain(128, 128).unwrap();
+    let params = [
+        [128., 128., 8., 1.5],
+        placement.mapping,
+        [0.; 4],
+        [0., 1., -1., 0.],
+    ];
+    pipeline.draw_regions(&swap, &view, &params, &regions).unwrap();
+    let combined = Surface::read_swap(&pipeline.immediate, &swap).unwrap();
+    // Compare both halves to independent full-panel renders, including the seam
+    // and the outer rim. The smaller display needs a different texture LOD.
+    for (start, mapping, lod) in [
+        (0, [192., 0., 256., 128.], 0.),
+        (64, [-64., 0., 128., 128.], 1.),
+    ] {
+        let mut reference = params;
+        reference[1] = mapping;
+        reference[3][0] = lod;
+        pipeline.draw(&swap, &view, &reference).unwrap();
+        let expected = Surface::read_swap(&pipeline.immediate, &swap).unwrap();
+        for y in 0..128 {
+            let at = (y * 128 + start) * 4;
+            assert!(combined[at..at + 256] == expected[at..at + 256], "x={start}, y={y}");
+        }
+    }
+    let mut sample = Sample::new(Grid::still(&pixels), &params);
+    sample.regions = Some(regions);
+    // At 150% DPI the monitor boundary falls at 42.67 DIP.
+    assert!(!sample.evaluate_panel([30., 20., 12., 12.], None));
+    assert!(sample.evaluate_panel([43., 20., 12., 12.], None));
 }
 
 #[test]
@@ -266,12 +403,14 @@ fn replay_samples_new_frames_and_matches_the_full_mip_chain() {
 fn grayscale_stripes_bend_and_split_only_in_the_bevel() {
     let _sta = crate::pane::test_support::apartment();
     let pipeline = Pipeline::new().unwrap();
+    // Place the panel inside a larger striped wallpaper so outward convex
+    // refraction pulls real stripes across the rim just like on the desktop.
     let pixels = Pixels {
-        width: 128,
-        height: 128,
-        data: (0..128 * 128)
+        width: 192,
+        height: 192,
+        data: (0..192 * 192)
             .flat_map(|i| {
-                let value = if (i / 128) % 9 < 4 { 255 } else { 0 };
+                let value = if (i / 192) % 9 < 4 { 255 } else { 0 };
                 [value, value, value, 255]
             })
             .collect(),
@@ -280,27 +419,30 @@ fn grayscale_stripes_bend_and_split_only_in_the_bevel() {
     let native = gpu_device().unwrap().create_swap_chain(128, 128).unwrap();
     let params = [
         [128., 128., 16., 1.],
-        [0., 0., 128., 128.],
+        [32., 32., 192., 192.],
         [0.; 4],
         [0.; 4],
     ];
     pipeline.draw(&native, &view, &params).unwrap();
     let output =
         crate::pane::composition::Surface::read_swap(&pipeline.immediate, &native).unwrap();
-    let sample = |y: usize| {
-        let i = 4 * (y * 128 + 64);
-        (output[i], output[i + 1], output[i + 2], pixels.data[i])
+    let sample = |x: usize, y: usize| {
+        let i = 4 * (y * 128 + x);
+        let src = 4 * ((y + 32) * 192 + (x + 32));
+        (output[i], output[i + 1], output[i + 2], pixels.data[src])
     };
     let mut displaced = 0;
     let mut separated = 0;
-    for y in 0..26 {
-        let (blue, green, red, original) = sample(y);
+    for y in 0..38 {
+        let (_, green, _, original) = sample(64, y);
         displaced += usize::from(green.abs_diff(original) > 64);
-        separated += usize::from(blue.abs_diff(red) > 40);
+        // Check corner-focused 7-band dispersion near the curved top-left quadrant.
+        let (blue, _, red, _) = sample(24, y);
+        separated += usize::from(blue.abs_diff(red) > 32);
     }
-    assert!(displaced >= 4 && separated >= 2, "{displaced} displaced, {separated} dispersed");
-    for y in 26..102 {
-        let (blue, green, red, original) = sample(y);
+    assert!(displaced >= 6 && separated >= 3, "{displaced} displaced, {separated} dispersed");
+    for y in 42..86 {
+        let (blue, green, red, original) = sample(64, y);
         assert_eq!((blue, green, red), (original, original, original));
     }
 }
@@ -313,15 +455,17 @@ fn bevel_preserves_order_along_straight_edges_and_across_corners() {
 
     // Green increases with depth below the top edge. Blue increases across
     // the top-left diagonal, where the shortest-wavelength rays bend most.
+    // Place the 128x128 panel inside a 256x256 wallpaper so outward convex
+    // refraction samples real pixels around the edges without clamping to (0,0).
     let input = Pixels {
-        width: 128,
-        height: 128,
-        data: (0..128 * 128)
+        width: 256,
+        height: 256,
+        data: (0..256 * 256)
             .flat_map(|i: i32| {
-                let (x, y) = (i % 128, i / 128);
+                let (x, y) = (i % 256, i / 256);
                 [
                     (128 + (x - y) * 12).clamp(0, 255) as u8,
-                    (y * 6).min(255) as u8,
+                    (y * 2).min(255) as u8,
                     0,
                     255,
                 ]
@@ -329,30 +473,120 @@ fn bevel_preserves_order_along_straight_edges_and_across_corners() {
             .collect(),
     };
     let image = pipeline.upload(&input).unwrap();
-    for radius in [0., 6., 12., 22.] {
-        let params = [
-            [128., 128., radius, 1.],
-            [0., 0., 128., 128.],
-            [0.; 4],
-            [0.; 4],
-        ];
-        pipeline.draw(&native, &image, &params).unwrap();
-        let out =
-            crate::pane::composition::Surface::read_swap(&pipeline.immediate, &native).unwrap();
-        let channel = |x: usize, y: usize, c: usize| out[4 * (128 * y + x) + c];
-        for d in 1..32 {
-            assert!(
-                channel(64, d, 1) >= channel(64, d - 1, 1),
-                "edge {radius} at {d}"
-            );
-            if d as f32 >= radius * 0.3 {
-                assert!(
-                    channel(d + 1, d, 0) > channel(d, d + 1, 0),
-                    "corner {radius} at {d}"
-                );
+    for optics in [0., 0.30, 1.0, 1.32] {
+        for radius in [0., 6., 12., 22.] {
+            let params = [
+                [128., 128., radius, 1.],
+                [64., 64., 256., 256.],
+                [0.; 4],
+                [0., optics, 0., 0.],
+            ];
+            pipeline.draw(&native, &image, &params).unwrap();
+            let out =
+                crate::pane::composition::Surface::read_swap(&pipeline.immediate, &native).unwrap();
+            let channel = |x: usize, y: usize, c: usize| out[4 * (128 * y + x) + c];
+            for d in 1..48 {
+                if optics == 0.0 {
+                    assert!(
+                        channel(64, d, 1) >= channel(64, d - 1, 1),
+                        "edge optics={optics} radius={radius} at {d}"
+                    );
+                }
+                if d as f32 >= radius * 0.3 {
+                    assert!(
+                        channel(d + 1, d, 0) > channel(d, d + 1, 0),
+                        "corner optics={optics} radius={radius} at {d}"
+                    );
+                }
             }
         }
     }
+}
+
+#[test]
+fn strength_scales_refraction_and_keeps_uniform_neutrals_balanced() {
+    let _sta = crate::pane::test_support::apartment();
+    let pipeline = Pipeline::new().unwrap();
+    let native = gpu_device().unwrap().create_swap_chain(128, 128).unwrap();
+
+    // Uniform neutral gray must keep balanced R == G == B across the entire
+    // bevel under 5-tap dispersion (no chromatic cast).
+    let neutral = Pixels {
+        width: 128,
+        height: 128,
+        data: vec![128, 128, 128, 255].repeat(128 * 128),
+    };
+    let view = pipeline.upload(&neutral).unwrap();
+    let params = [
+        [128., 128., 16., 1.],
+        [0., 0., 128., 128.],
+        [0.; 4],
+        [0., 1.0, 0., 0.],
+    ];
+    pipeline.draw(&native, &view, &params).unwrap();
+    let out = crate::pane::composition::Surface::read_swap(&pipeline.immediate, &native).unwrap();
+    for pixel in out.chunks_exact(4) {
+        assert_eq!(pixel[0], pixel[1]);
+        assert_eq!(pixel[1], pixel[2]);
+        assert_eq!(pixel[3], 255);
+    }
+
+    // Stronger optics must increase bevel displacement on a smooth gradient.
+    let gradient = Pixels {
+        width: 192,
+        height: 192,
+        data: (0..192 * 192)
+            .flat_map(|i| {
+                let v = ((i / 192) * 2).min(255) as u8;
+                [v, v, v, 255]
+            })
+            .collect(),
+    };
+    let view = pipeline.upload(&gradient).unwrap();
+    let measure = |optics: f32| -> u32 {
+        let params = [
+            [128., 128., 16., 1.],
+            [32., 32., 192., 192.],
+            [0.; 4],
+            [0., optics, 0., 0.],
+        ];
+        pipeline.draw(&native, &view, &params).unwrap();
+        let out =
+            crate::pane::composition::Surface::read_swap(&pipeline.immediate, &native).unwrap();
+        (0..24)
+            .map(|y| {
+                u32::from(
+                    out[4 * (y * 128 + 64) + 1]
+                        .abs_diff(gradient.data[4 * ((y + 32) * 192 + 96) + 1]),
+                )
+            })
+            .sum()
+    };
+    let low = measure(0.30);
+    let mid = measure(1.0);
+    let high = measure(1.32);
+    assert!(low > 0 && low < mid && mid < high, "low={low} mid={mid} high={high}");
+
+    // Dark theme tint (-1) darkens a neutral gray backdrop while Light (+1) brightens it.
+    let view = pipeline.upload(&neutral).unwrap();
+    let sample_center = |theme_tint: f32| -> u8 {
+        let params = [
+            [128., 128., 16., 1.],
+            [0., 0., 128., 128.],
+            [0.; 4],
+            [0., 1.0, theme_tint, 0.],
+        ];
+        pipeline.draw(&native, &view, &params).unwrap();
+        let out =
+            crate::pane::composition::Surface::read_swap(&pipeline.immediate, &native).unwrap();
+        out[4 * (64 * 128 + 64) + 1]
+    };
+    let dark_center = sample_center(-1.0);
+    let light_center = sample_center(1.0);
+    assert!(
+        dark_center < 128 && light_center > 128,
+        "dark={dark_center} light={light_center}"
+    );
 }
 
 // A panel owns only its output. All inputs and shaders are shared.
@@ -361,6 +595,7 @@ pub(super) struct Output {
     swap: IDXGISwapChain1,
     size: (u32, u32),
     last: Option<(usize, Params)>,
+    regions: Option<Rc<[Region]>>,
     recorded: Option<(ID3D11ShaderResourceView, ID3D11CommandList)>,
 }
 
@@ -375,6 +610,7 @@ impl Output {
             swap,
             size: (w, h),
             last: None,
+            regions: None,
             recorded: None,
         })
     }
@@ -385,14 +621,16 @@ impl Output {
         index: usize,
         image: &ID3D11ShaderResourceView,
         params: Params,
+        regions: Option<Rc<[Region]>>,
     ) -> Result<()> {
-        if self.last == Some((index, params)) {
+        let same_layout = self.regions == regions;
+        if same_layout && self.last == Some((index, params)) {
             return Ok(());
         }
         let (w, h) = (params[0][0] as u32, params[0][1] as u32);
         // A live stream replaces the contents of one texture. Reuse the draw
         // only while its source, mapping and target buffer remain the same.
-        let repeat = self.last.is_some_and(|(_, previous)| previous == params);
+        let repeat = same_layout && self.last.is_some_and(|(_, previous)| previous == params);
         if !repeat
             || self
                 .recorded
@@ -413,7 +651,7 @@ impl Output {
         if let Some((_, commands)) = &self.recorded {
             unsafe { renderer.immediate.ExecuteCommandList(commands, true) };
         } else {
-            let commands = renderer.draw(swap, image, &params)?;
+            let commands = renderer.draw_regions(swap, image, &params, regions.as_deref().unwrap_or_default())?;
             // A still wallpaper or a moving window needs no retained list.
             if repeat {
                 self.recorded = Some((image.clone(), commands));
@@ -423,6 +661,7 @@ impl Output {
             swap.Present(0, Default::default()).ok()?;
         }
         self.last = Some((index, params));
+        self.regions = regions;
         Ok(())
     }
 }

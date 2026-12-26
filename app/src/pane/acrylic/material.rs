@@ -100,7 +100,24 @@ impl Acrylic {
             return Err(windows::Win32::Foundation::E_NOTIMPL.into());
         }
         if material.base() == Backdrop::LiquidGlass {
-            let brush = self.glass_brush(material.strength().unwrap_or(50))?;
+            let strength = material.strength().unwrap_or(50);
+            if self.floating_glass {
+                let mut slot = self.host_backdrop.borrow_mut();
+                let host = match slot.upgrade() {
+                    Some(host) => host,
+                    None => {
+                        let host = Arc::new(host::HostBackdrop::enable(self.hwnd)?);
+                        *slot = Arc::downgrade(&host);
+                        host
+                    }
+                };
+                let brush = self.glass_brush(strength, dark, true)?;
+                return Ok(Background {
+                    brush,
+                    host: Some(host),
+                });
+            }
+            let brush = self.glass_brush(strength, dark, false)?;
             return Ok(Background { brush, host: None });
         }
         #[cfg(test)]

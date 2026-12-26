@@ -1,6 +1,7 @@
 //! Small shared wallpaper samples. Static images are reduced on the decoder
 //! thread. A live host supplies one existing mip, never a full-size readback.
 use super::shader::{Params, Pipeline};
+use super::wallpaper::Region;
 use std::{
     cell::Cell,
     rc::Rc,
@@ -38,6 +39,21 @@ fn luminance([r, g, b]: [f32; 3]) -> f32 {
     };
     0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b)
 }
+
+// Perceptual ink-polarity brightness: saturated midtones (such as vivid emerald
+// green or bright cyan ribbons) stay far more legible and visually coherent in
+// crisp white text with subtle shadow than flipping to patchy dark text.
+fn effective_luminance(rgb: [f32; 3]) -> (f32, f32, f32) {
+    let luma = luminance(rgb);
+    let max_c = rgb[0].max(rgb[1]).max(rgb[2]);
+    let min_c = rgb[0].min(rgb[1]).min(rgb[2]);
+    let chroma = (max_c - min_c).clamp(0.0, 1.0);
+    let effective = luma * (1.0 - 0.38 * chroma);
+    (effective, luma, chroma)
+}
+
+const INK_CROSSOVER: f32 = 0.36;
+const INK_CROSSOVER_OFFSET: f32 = INK_CROSSOVER + 0.05;
 
 impl Grid {
     pub(super) fn still(pixels: &crate::pane::assets::Pixels) -> Arc<Self> {
@@ -84,6 +100,7 @@ pub(in crate::pane) struct Sample {
     grid: Arc<Grid>,
     activity: Option<Rc<Cell<Option<Instant>>>>,
     mapping: [f32; 4],
+    pub(super) regions: Option<Rc<[Region]>>,
     scale: f32,
     tile: bool,
     outside: [f32; 3],
@@ -99,6 +116,7 @@ impl Sample {
             grid,
             activity: None,
             mapping: params[1],
+            regions: None,
             scale: params[0][3],
             tile: tile > 0.,
             outside: [r, g, b],
@@ -147,6 +165,18 @@ impl Sample {
                     32.
                 };
             }
+            Backdrop::LiquidGlass => {
+                let alpha = crate::pane::acrylic::glass_tint_alpha(
+                    material.strength().unwrap_or(50),
+                    dark,
+                );
+                self.tint = if dark {
+                    [0.048, 0.060, 0.088, alpha]
+                } else {
+                    [0.976, 0.984, 0.998, alpha]
+                };
+                self.blur = 3.0;
+            }
             _ => {}
         }
         self
@@ -155,6 +185,7 @@ impl Sample {
     pub(in crate::pane) fn same(&self, other: &Self) -> bool {
         Arc::ptr_eq(&self.grid, &other.grid)
             && self.mapping == other.mapping
+            && self.regions == other.regions
             && self.scale == other.scale
             && self.tile == other.tile
             && self.outside == other.outside
@@ -163,8 +194,14 @@ impl Sample {
     }
 
     fn at(&self, x: f32, y: f32) -> Patch {
-        let [ox, oy, w, h] = self.mapping;
-        let (mut u, mut v) = ((ox + x * self.scale) / w, (oy + y * self.scale) / h);
+        let (px, py) = (x * self.scale, y * self.scale);
+        let [ox, oy, w, h] = self.regions.as_ref()
+            .and_then(|regions| regions.iter().find(|region| {
+                let [left, top, right, bottom] = region.bounds;
+                px >= left && px < right && py >= top && py < bottom
+            }))
+            .map_or(self.mapping, |region| region.mapping);
+        let (mut u, mut v) = ((ox + px) / w, (oy + py) / h);
         if self.tile {
             u = u.rem_euclid(1.);
             v = v.rem_euclid(1.);
@@ -180,7 +217,7 @@ impl Sample {
         grid.values[y * grid.width + x]
     }
 
-    fn background(&self, x: f32, y: f32) -> (f32, bool) {
+    fn background(&self, x: f32, y: f32) -> (f32, f32, f32, bool) {
         let patch = self.at(x, y);
         let mut rgb = patch.rgb;
         let r = self.blur;
@@ -197,11 +234,13 @@ impl Sample {
         for (c, tint) in rgb.iter_mut().zip(self.tint) {
             *c += (tint - *c) * alpha;
         }
-        (luminance(rgb), patch.detail && alpha < 0.35 && r == 0.)
+        let (effective, raw, chroma) = effective_luminance(rgb);
+        (effective, raw, chroma, patch.detail && alpha < 0.35 && r == 0.)
     }
 
-    // Look for one sustained change along the glyphs. Ignore ambiguous midtones,
-    // and keep a single ink on stripes or other alternating backgrounds.
+    // Look for one stark dark-to-light boundary along the glyphs. Ignore
+    // saturated midtones and subtle ribbons so filenames and dates stay a
+    // single cohesive ink instead of slicing characters in half.
     fn split(&self, [x, y, w, h]: [f32; 4]) -> Option<(f32, bool)> {
         if w < 24. {
             return None;
@@ -218,10 +257,10 @@ impl Sample {
         for col in 0..columns {
             let px = x + (col as f32 + 0.5) * step;
             let l = luma(px);
-            if (0.14..=0.24).contains(&l) {
+            if (0.18..=0.52).contains(&l) {
                 continue;
             }
-            let light = l < 0.14;
+            let light = l < 0.18;
             if *first.get_or_insert(light) == light {
                 if right.is_some() {
                     return None;
@@ -236,7 +275,7 @@ impl Sample {
         // Refine the equal-contrast crossing to a fraction of a DIP.
         while right - left > 0.5 {
             let middle = (left + right) * 0.5;
-            if (luma(middle) < 0.179) == light {
+            if (luma(middle) < INK_CROSSOVER) == light {
                 left = middle;
             } else {
                 right = middle;
@@ -247,7 +286,7 @@ impl Sample {
         // Estimate the fraction of each adjacent texel occupied by the left field
         // in approximate sRGB, so the split does not jump one whole tile at a time.
         let tile = self.mapping[2] / (self.grid.width as f32 * self.scale);
-        if tile <= 24. && self.blur == 0. {
+        if self.regions.is_none() && tile <= 24. && self.blur == 0. {
             let [a, b, c, d] = [-1.5, -0.5, 0.5, 1.5].map(|t| luma(edge + tile * t).sqrt());
             if (a - d).abs() > 0.35 && (a < d) == light {
                 let fraction = |v: f32| ((v - d) / (a - d)).clamp(0., 1.);
@@ -258,66 +297,98 @@ impl Sample {
         (edge >= x + 7. && edge <= x + w - 7.).then_some((edge, light))
     }
 
-    // Compare average log contrast for white and black over the text area.
-    // Keep the previous ink near equal contrast so moving detail doesn't flicker.
+    fn sample_grid(&self, [x, y, w, h]: [f32; 4]) -> GridStats {
+        let mut stats = GridStats::default();
+        let mut last = [0.0_f32; 7];
+        for row in 0..3 {
+            let py = y + h * (row as f32 + 0.5) / 3.0;
+            for col in 0..7 {
+                let (l, raw, chroma, textured) =
+                    self.background(x + w * (col as f32 + 0.5) / 7.0, py);
+                stats.detail += i32::from(textured);
+                let edge = |a: f32, b: f32| a.min(b) < 0.18 && a.max(b) > 0.52;
+                if row > 0 && edge(last[col], l) {
+                    stats.edges += 1;
+                }
+                if col > 0 && edge(last[col - 1], l) {
+                    stats.edges += 1;
+                }
+                last[col] = l;
+                stats.strong_low += i32::from(l < 0.18);
+                stats.strong_high += i32::from(l > 0.52);
+                // Continuous contrast-deficit scoring: avoid binary luminance cliffs
+                // on calm pastel/grey skies while still protecting labels over bright
+                // suns, clouds, or vivid saturated ribbons.
+                let white_base = ((raw - 0.22) / 0.56).clamp(0.0, 1.0);
+                let vivid_boost = ((chroma - 0.35) / 0.40).clamp(0.0, 1.0)
+                    * ((raw - 0.32) / 0.20).clamp(0.0, 1.0);
+                let white_deficit = (white_base + 0.58 * vivid_boost).clamp(0.0, 1.0);
+                let black_deficit = ((0.34 - raw) / 0.30).clamp(0.0, 1.0);
+                stats.record_deficit(white_deficit, black_deficit);
+                stats.score += ((l + 0.05) / INK_CROSSOVER_OFFSET).ln();
+            }
+        }
+        stats
+    }
+
+    // Compare average perceptual log contrast for white and black over the text
+    // area. Keep the previous ink near equal contrast so moving detail doesn't flicker.
     pub(in crate::pane) fn evaluate(
         &self,
-        [x, y, w, h]: [f32; 4],
+        area: [f32; 4],
         previous: Option<bool>,
         text: bool,
     ) -> (bool, f32, Option<(f32, bool)>) {
-        let mut score = 0.;
-        let mut low = 0;
-        let mut high = 0;
-        let mut detail = 0;
-        let mut edges = 0;
-        let mut last = [0.0_f32; 7];
-        for row in 0..3 {
-            for col in 0..7 {
-                let (l, textured) = self.background(
-                    x + w * (col as f32 + 0.5) / 7.,
-                    y + h * (row as f32 + 0.5) / 3.,
-                );
-                detail += i32::from(textured);
-                // Count strong transitions across the label separately from a single split.
-                let edge = |a: f32, b: f32| a.min(b) < 0.14 && a.max(b) > 0.26;
-                if row > 0 && edge(last[col], l) {
-                    edges += 1;
-                }
-                if col > 0 && edge(last[col - 1], l) {
-                    edges += 1;
-                }
-                last[col] = l;
-                low += i32::from(l < 0.15);
-                high += i32::from(l > 0.20);
-                score += ((l + 0.05) / 0.22913).ln();
-            }
-        }
+        let stats = self.sample_grid(area);
+        // Wider hysteresis (+/-0.24) prevents back-and-forth flickering when a
+        // moving wallpaper hovers near the light/dark contrast crossover.
         let threshold = match previous {
-            Some(true) => 0.16,
-            Some(false) => -0.16,
+            Some(true) => 0.24,
+            Some(false) => -0.24,
             None => 0.,
         };
-        let light = score < 21. * threshold;
-        let weak = if light { high } else { low };
-        let busy = edges >= 8 || detail >= 6;
-        let split = if text && !busy && low > 0 && high > 0 {
-            self.split([x, y, w, h])
+        let light = stats.score < 21. * threshold;
+        let busy = stats.busy();
+        let split = if text && !busy && stats.strong_low > 0 && stats.strong_high > 0 {
+            self.split(area)
         } else {
             None
         };
-        let shadow = if split.is_some() {
-            0.36
-        } else if busy {
-            0.92
-        } else if weak >= 3 || detail >= 2 {
-            0.61
-        } else if weak > 0 || detail > 0 {
-            0.36
-        } else {
-            0.0
-        };
+        let shadow = stats.shadow(light, split.is_some());
         (light, shadow, split)
+    }
+
+    /// Evaluate a single cohesive text polarity for an entire panel (Apple
+    /// Liquid Glass style). Uses a 7x5 grid across the panel with wider
+    /// hysteresis (+/-0.28) so the whole panel transitions cleanly in unison
+    /// without patchy per-row or mid-word polarity splits.
+    pub(in crate::pane) fn evaluate_panel(
+        &self,
+        [x, y, w, h]: [f32; 4],
+        previous: Option<bool>,
+    ) -> bool {
+        let mut score = 0.0_f32;
+        for row in 0..5 {
+            let py = y + h * (row as f32 + 0.5) / 5.0;
+            for col in 0..7 {
+                let (l, _, _, _) = self.background(x + w * (col as f32 + 0.5) / 7.0, py);
+                score += ((l + 0.05) / INK_CROSSOVER_OFFSET).ln();
+            }
+        }
+        let threshold = match previous {
+            Some(true) => 0.28,
+            Some(false) => -0.28,
+            None => 0.0,
+        };
+        score < 35.0 * threshold
+    }
+
+    /// Compute local adaptive shadow strength for an individual label/icon
+    /// when text polarity (`light`) is unified at the panel level. Keeps
+    /// typography cohesive across the panel while protecting rows crossing
+    /// bright ribbons or busy texture.
+    pub(in crate::pane) fn evaluate_shadow_for_ink(&self, area: [f32; 4], light: bool) -> f32 {
+        self.sample_grid(area).shadow(light, false)
     }
 
     #[cfg(test)]
@@ -333,11 +404,81 @@ impl Sample {
 }
 
 #[derive(Default)]
+struct GridStats {
+    score: f32,
+    white_sum: f32,
+    white_peak1: f32,
+    white_peak2: f32,
+    black_sum: f32,
+    black_peak1: f32,
+    black_peak2: f32,
+    strong_low: i32,
+    strong_high: i32,
+    detail: i32,
+    edges: i32,
+}
+
+impl GridStats {
+    fn record_deficit(&mut self, white: f32, black: f32) {
+        self.white_sum += white;
+        if white >= self.white_peak1 {
+            self.white_peak2 = self.white_peak1;
+            self.white_peak1 = white;
+        } else if white > self.white_peak2 {
+            self.white_peak2 = white;
+        }
+        self.black_sum += black;
+        if black >= self.black_peak1 {
+            self.black_peak2 = self.black_peak1;
+            self.black_peak1 = black;
+        } else if black > self.black_peak2 {
+            self.black_peak2 = black;
+        }
+    }
+
+    fn busy(&self) -> bool {
+        self.edges >= 8 || self.detail >= 6
+    }
+
+    // Smooth, continuous adaptive shadow strength driven by real contrast deficit
+    // (quantized to 0.05 steps). Keeps calm medium-dark skies clean without heavy
+    // shadows, ignores single stray bright specks (uses 2nd-highest sample), and
+    // scales smoothly over bright suns, vivid ribbons, and high-frequency detail.
+    fn shadow(&self, light: bool, split: bool) -> f32 {
+        let (mean, peak) = if light {
+            (self.white_sum / 21.0, self.white_peak2)
+        } else {
+            (self.black_sum / 21.0, self.black_peak2)
+        };
+        let raw = if split {
+            0.32
+        } else {
+            let contrast_p = (0.55 * mean + 0.45 * peak).clamp(0.0, 1.0);
+            let detail_p = ((self.detail - 2).max(0) as f32 / 12.0).clamp(0.0, 1.0);
+            let edge_p = ((self.edges - 4).max(0) as f32 / 7.0).clamp(0.0, 1.0);
+            let pressure = (contrast_p + detail_p * 0.65 + edge_p * 0.40).clamp(0.0, 1.0);
+            if self.busy() {
+                (0.55 + 0.30 * pressure).clamp(0.0, 0.85)
+            } else {
+                pressure * 0.68
+            }
+        };
+        let scaled = if light { raw } else { raw * 0.60 };
+        if scaled < 0.08 {
+            0.0
+        } else {
+            (scaled * 20.0).round() / 20.0
+        }
+    }
+}
+
+#[derive(Default)]
 pub(super) struct Readback {
     activity: Rc<Cell<Option<Instant>>>,
     staging: Option<ID3D11Texture2D>,
     requested: Option<Instant>,
     pending: bool,
+    last_version: usize,
     grid: Option<Arc<Grid>>,
 }
 
@@ -347,11 +488,13 @@ pub(super) fn grid_level(w: u32, h: u32) -> u32 {
 
 fn sample_period(quiet: Duration) -> Duration {
     Duration::from_millis(if quiet < Duration::from_millis(500) {
-        50
+        60
     } else if quiet < Duration::from_secs(2) {
-        83
+        100
+    } else if quiet < Duration::from_secs(5) {
+        160
     } else {
-        125
+        250
     })
 }
 
@@ -361,16 +504,24 @@ impl Readback {
         shader: &Pipeline,
         source: &ID3D11Texture2D,
         size: windows::Graphics::SizeInt32,
+        version: usize,
         params: &Params,
     ) -> Option<Sample> {
         // Failure to read brightness must never interrupt capture or refraction.
-        let _ = self.poll(shader, source, size.Width as u32, size.Height as u32);
+        let _ = self.poll(shader, source, size.Width as u32, size.Height as u32, version);
         let mut sample = Sample::new(self.grid.clone()?, params);
         sample.activity = Some(self.activity.clone());
         Some(sample)
     }
 
-    fn poll(&mut self, shader: &Pipeline, source: &ID3D11Texture2D, w: u32, h: u32) -> Result<()> {
+    fn poll(
+        &mut self,
+        shader: &Pipeline,
+        source: &ID3D11Texture2D,
+        w: u32,
+        h: u32,
+        version: usize,
+    ) -> Result<()> {
         let level = grid_level(w, h);
         let (width, height) = ((w >> level).max(1), (h >> level).max(1));
         if self.staging.is_none() {
@@ -409,29 +560,62 @@ impl Readback {
             }
             self.pending = false;
             result?;
-            let mut values = Vec::with_capacity((width * height) as usize);
-            // The staging texture is BGRA8; row pitch includes any driver padding.
-            unsafe {
-                for y in 0..height {
-                    let row = std::slice::from_raw_parts(
-                        mapped
-                            .pData
-                            .cast::<u8>()
-                            .add((y * mapped.RowPitch) as usize),
-                        width as usize * 4,
-                    );
-                    values.extend(row.chunks_exact(4).map(|p| Patch {
-                        rgb: [p[2], p[1], p[0]].map(|v| v as f32 / 255.),
-                        detail: false,
-                    }));
+            let (w_usize, h_usize) = (width as usize, height as usize);
+            // Compare directly against the previous Grid in-place before
+            // allocating (~130 KB at 1080p) so quiescent live frames do 0 heap
+            // allocations and preserve Arc::ptr_eq for Sample::same().
+            let unchanged = self.grid.as_ref().is_some_and(|prev| {
+                prev.width == w_usize
+                    && prev.height == h_usize
+                    && unsafe {
+                        (0..h_usize).all(|y| {
+                            let row = std::slice::from_raw_parts(
+                                mapped
+                                    .pData
+                                    .cast::<u8>()
+                                    .add(y * mapped.RowPitch as usize),
+                                w_usize * 4,
+                            );
+                            let prev_row = &prev.values[y * w_usize..(y + 1) * w_usize];
+                            row.chunks_exact(4).zip(prev_row).all(|(p, a)| {
+                                (f32::from(p[2]) - a.rgb[0] * 255.0).abs() <= 3.0
+                                    && (f32::from(p[1]) - a.rgb[1] * 255.0).abs() <= 3.0
+                                    && (f32::from(p[0]) - a.rgb[2] * 255.0).abs() <= 3.0
+                            })
+                        })
+                    }
+            });
+            if !unchanged {
+                let mut values = Vec::with_capacity(w_usize * h_usize);
+                // The staging texture is BGRA8; row pitch includes any driver padding.
+                unsafe {
+                    for y in 0..h_usize {
+                        let row = std::slice::from_raw_parts(
+                            mapped
+                                .pData
+                                .cast::<u8>()
+                                .add(y * mapped.RowPitch as usize),
+                            w_usize * 4,
+                        );
+                        values.extend(row.chunks_exact(4).map(|p| Patch {
+                            rgb: [p[2], p[1], p[0]].map(|v| f32::from(v) / 255.0),
+                            detail: false,
+                        }));
+                    }
                 }
+                self.grid = Some(Arc::new(Grid {
+                    width: w_usize,
+                    height: h_usize,
+                    values,
+                }));
+            }
+            unsafe {
                 ctx.Unmap(staging, 0);
             }
-            self.grid = Some(Arc::new(Grid {
-                width: width as usize,
-                height: height as usize,
-                values,
-            }));
+        }
+        // Skip GPU->CPU staging copies completely when no new live frame arrived.
+        if self.grid.is_some() && version == self.last_version {
+            return Ok(());
         }
         let quiet = self
             .activity
@@ -445,6 +629,7 @@ impl Readback {
                 ctx.CopySubresourceRegion(staging, 0, 0, 0, 0, source, level, None);
             }
             self.pending = true;
+            self.last_version = version;
             self.requested = Some(Instant::now());
         }
         Ok(())
@@ -491,9 +676,10 @@ mod tests {
     #[test]
     fn live_sampling_slows_only_when_all_subscribers_are_quiet() {
         let ms = Duration::from_millis;
-        assert_eq!(sample_period(ms(499)), ms(50));
-        assert_eq!(sample_period(ms(500)), ms(83));
-        assert_eq!(sample_period(ms(2000)), ms(125));
+        assert_eq!(sample_period(ms(499)), ms(60));
+        assert_eq!(sample_period(ms(500)), ms(100));
+        assert_eq!(sample_period(ms(2000)), ms(160));
+        assert_eq!(sample_period(ms(5000)), ms(250));
         let host = Readback::default();
         let mut a = Sample::split_at(100.);
         a.activity = Some(host.activity.clone());
@@ -642,15 +828,77 @@ mod tests {
     #[test]
     fn near_equal_contrast_keeps_previous_ink() {
         let params = [[32., 16., 0., 1.], [0., 0., 32., 16.], [0.; 4], [0.; 4]];
-        let sample = Sample::new(halves(115, 120), &params);
+        let sample = Sample::new(halves(158, 168), &params);
         for (x, initial) in [(0., true), (16., false)] {
             let area = [x, 0., 16., 16.];
             assert_eq!(sample.light(area, None), initial);
             assert!(sample.light(area, Some(true)));
             assert!(!sample.light(area, Some(false)));
         }
-        let sample = Sample::new(halves(75, 165), &params);
+        let sample = Sample::new(halves(110, 210), &params);
         assert!(sample.light([0., 0., 16., 16.], Some(false)));
         assert!(!sample.light([16., 0., 16., 16.], Some(true)));
+    }
+
+    #[test]
+    fn vivid_green_ribbon_keeps_unified_white_ink_with_shadow() {
+        // Dark blue next to a vivid emerald green ribbon (like Windows 11 wallpapers)
+        // must keep cohesive white text with protective shadow instead of slicing
+        // labels half-black / half-white.
+        let grid = Grid {
+            width: 4,
+            height: 1,
+            values: vec![
+                Patch { rgb: [0.08, 0.84, 0.37], detail: false },
+                Patch { rgb: [0.08, 0.84, 0.37], detail: false },
+                Patch { rgb: [0.04, 0.12, 0.36], detail: false },
+                Patch { rgb: [0.04, 0.12, 0.36], detail: false },
+            ],
+        };
+        let params = [[64., 16., 0., 1.], [0., 0., 64., 16.], [0.; 4], [0.; 4]];
+        let sample = Sample::new(Arc::new(grid), &params);
+        let (light, shadow, split) = sample.evaluate([0., 0., 64., 16.], None, true);
+        assert!(light, "vivid green ribbon should stay white ink");
+        assert!(shadow >= 0.45, "vivid green ribbon should get shadow support, got {shadow}");
+        assert_eq!(split, None, "vivid green ribbon must not slice a filename in half");
+    }
+
+    #[test]
+    fn panel_mode_unifies_polarity_and_protects_local_bright_bands() {
+        // Predominantly dark panel with a bright white band in one row.
+        let mut values = vec![Patch { rgb: [0.05, 0.08, 0.16], detail: false }; 16];
+        for col in 0..4 {
+            values[4 + col] = Patch { rgb: [0.95, 0.95, 0.95], detail: false };
+        }
+        let grid = Grid { width: 4, height: 4, values };
+        let params = [[64., 64., 0., 1.], [0., 0., 64., 64.], [0.; 4], [0.; 4]];
+        let sample = Sample::new(Arc::new(grid), &params);
+        let light = sample.evaluate_panel([0., 0., 64., 64.], None);
+        assert!(light, "predominantly dark panel should use unified white ink");
+        let clean_shadow = sample.evaluate_shadow_for_ink([0., 0., 64., 16.], light);
+        let band_shadow = sample.evaluate_shadow_for_ink([0., 16., 64., 16.], light);
+        assert_eq!(clean_shadow, 0.0, "clean dark row needs no shadow");
+        assert!(band_shadow >= 0.65, "row over bright band needs protective shadow, got {band_shadow}");
+    }
+
+    #[test]
+    fn calm_pastel_sky_stays_subtle_and_smooth_without_binary_cliff() {
+        let uniform = |rgb: [f32; 3]| {
+            let grid = Grid {
+                width: 2,
+                height: 2,
+                values: vec![Patch { rgb, detail: false }; 4],
+            };
+            let params = [[64., 16., 0., 1.], [0., 0., 64., 16.], [0.; 4], [0.; 4]];
+            Sample::new(Arc::new(grid), &params)
+        };
+        let dark = uniform([0.08, 0.10, 0.16]).evaluate_shadow_for_ink([0., 0., 64., 16.], true);
+        let sky_a = uniform([0.50, 0.54, 0.60]).evaluate_shadow_for_ink([0., 0., 64., 16.], true);
+        let sky_b = uniform([0.55, 0.59, 0.66]).evaluate_shadow_for_ink([0., 0., 64., 16.], true);
+        let sun = uniform([0.94, 0.91, 0.78]).evaluate_shadow_for_ink([0., 0., 64., 16.], true);
+        assert_eq!(dark, 0.0, "clean dark background needs no shadow");
+        assert!(sky_a <= 0.10 && sky_b <= 0.15, "hazy sky should stay subtle: {sky_a}, {sky_b}");
+        assert!((sky_b - sky_a).abs() <= 0.10, "adjacent sky shades must not cliff: {sky_a} vs {sky_b}");
+        assert!(sun >= 0.55, "bright sun still gets protective shadow: {sun}");
     }
 }

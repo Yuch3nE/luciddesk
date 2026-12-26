@@ -42,7 +42,11 @@ enum Loading {
     #[default]
     Empty,
     Pending(Vec<usize>),
-    Ready(Desktop, Vec<Arc<brightness::Grid>>),
+    Ready {
+        desktop: Desktop,
+        grids: Vec<Arc<brightness::Grid>>,
+        refract: bool,
+    },
 }
 
 #[derive(Default)]
@@ -52,7 +56,7 @@ struct Scene {
 }
 
 struct Renderer {
-    shader: Option<Pipeline>,
+    shader: Option<Rc<Pipeline>>,
     images: Vec<([f32; 2], f32, Option<ID3D11ShaderResourceView>)>,
     grids: Vec<Arc<brightness::Grid>>,
     monitors: Vec<Monitor>,
@@ -61,7 +65,7 @@ struct Renderer {
 
 impl Renderer {
     fn new(desktop: Desktop, grids: Vec<Arc<brightness::Grid>>, refract: bool) -> Result<Self> {
-        let shader = refract.then(Pipeline::new).transpose()?;
+        let shader = refract.then(Pipeline::shared).transpose()?;
         let images = desktop
             .images
             .into_iter()
@@ -73,6 +77,8 @@ impl Renderer {
                 ))
             })
             .collect::<Result<Vec<_>>>()?;
+        // Release the temporary WIC/Vec<u8> decode heap pages once quiet.
+        crate::pane::menu_idle::request_trim();
         Ok(Self {
             shader,
             images,
@@ -95,11 +101,17 @@ fn prepare(mut desktop: Desktop, refract: bool) -> Loading {
             grid
         })
         .collect();
-    Loading::Ready(desktop, grids)
+    Loading::Ready { desktop, grids, refract }
 }
 
 impl Scene {
     fn current(refract: bool) -> Rc<Self> {
+        // Brightness readers can share a refraction scene even while it is loading.
+        if !refract
+            && let Some(shared) = CURRENT.with_borrow(Weak::upgrade)
+        {
+            return shared;
+        }
         let cache = if refract { &CURRENT } else { &CLEAR };
         cache.with_borrow_mut(|cache| {
             if let Some(scene) = cache.upgrade() {
@@ -132,7 +144,7 @@ impl Scene {
         })
     }
 
-    fn get(&self, hwnd: HWND, refract: bool) -> Option<&Renderer> {
+    fn get(&self, hwnd: HWND) -> Option<&Renderer> {
         if let Some(cached) = self.renderer.get() {
             return cached.as_ref();
         }
@@ -146,15 +158,17 @@ impl Scene {
                 return None;
             }
             Loading::Empty => return None,
-            Loading::Ready(..) => {}
+            Loading::Ready { .. } => {}
         }
-        let Loading::Ready(data, grids) = std::mem::take(&mut *state) else {
+        // The decode request determines which resources the shared renderer needs.
+        // A brightness-only reader may be the first to paint after decoding.
+        let Loading::Ready { desktop, grids, refract } = std::mem::take(&mut *state) else {
             unreachable!()
         };
         drop(state);
         self.renderer
             .get_or_init(|| {
-                Renderer::new(data, grids, refract)
+                Renderer::new(desktop, grids, refract)
                     .inspect_err(|error| {
                         render_trace(format_args!("wallpaper glass unavailable: {error}"));
                     })
@@ -187,6 +201,7 @@ impl Refraction {
     }
 
     /// With no compositor, only collect the brightness sample for panel content.
+    #[allow(clippy::too_many_arguments)]
     pub(in crate::pane) fn update(
         &mut self,
         compositor: Option<&Compositor>,
@@ -194,9 +209,12 @@ impl Refraction {
         w: u32,
         h: u32,
         radius: f32,
+        optics: f32,
+        dark: bool,
         allow_live: bool,
     ) -> Result<Option<CompositionBrush>> {
         let refract = compositor.is_some();
+        let theme_tint = if dark { -1.0 } else { 1.0 };
         self.sample = None;
         let mut origin = windows_sys::Win32::Foundation::POINT::default();
         if unsafe { windows_sys::Win32::Graphics::Gdi::ClientToScreen(hwnd.0, &raw mut origin) }
@@ -206,12 +224,24 @@ impl Refraction {
         }
         let (x, y) = (origin.x, origin.y);
         if allow_live && crate::pane::interface_flags::LIVE_REFRACTION.get() {
-            self.scene = None;
-            self.output = None;
             let live = self.live.get_or_insert_with(|| capture::Live::new(hwnd));
-            return Ok(live.update(compositor, [x, y], [w, h], radius));
+            let brush = live.update(compositor, [x, y], [w, h], radius, optics, theme_tint);
+            if brush.is_some() || live.has_stream() {
+                self.scene = None;
+                self.output = None;
+                return Ok(brush);
+            }
+            // No live wallpaper player is running on this monitor: fall back to
+            // static wallpaper refraction if enabled (or auto-ink sampling when
+            // `compositor` is None), while keeping `self.live` ready to attach.
+            if refract && !crate::pane::interface_flags::WALLPAPER_REFRACTION.get() {
+                self.scene = None;
+                self.output = None;
+                return Ok(None);
+            }
+        } else {
+            self.live = None;
         }
-        self.live = None;
         let scene = Scene::current(refract);
         if self
             .scene
@@ -225,26 +255,28 @@ impl Refraction {
         if self.failed {
             return Ok(None);
         }
-        let Some(renderer) = scene.get(hwnd, refract) else {
+        let Some(renderer) = scene.get(hwnd) else {
             return Ok(None);
         };
-        // Across independent wallpapers there is no single continuous texture.
-        let Some(monitor) = renderer.monitors.iter().find(|m| m.contains(x, y, w, h)) else {
+        let Some(layout) = wallpaper::layout(&renderer.monitors, [x, y], [w, h], |i| {
+            renderer.images[i].0
+        }) else {
             self.output = None;
             return Ok(None);
         };
-        let (size, texels, image) = &renderer.images[monitor.image];
-        let mapping = monitor.mapping(x, y, *size);
+        let (_, texels, image) = &renderer.images[layout.image];
+        let mapping = layout.mapping;
         let scale = common::scale(hwnd.0);
         let [r, g, b] = renderer.color;
-        let tile = monitor.placement == windows::Win32::UI::Shell::DWPOS_TILE;
         let params = [
             [w as f32, h as f32, radius, scale],
             mapping,
-            [r, g, b, if tile { 1. } else { 0. }],
-            [(texels / mapping[2]).log2(), 0., 0., 0.],
+            [r, g, b, if layout.tile { 1. } else { 0. }],
+            [(texels / mapping[2]).log2(), optics, theme_tint, 0.],
         ];
-        self.sample = Some(Sample::new(renderer.grids[monitor.image].clone(), &params));
+        let mut sample = Sample::new(renderer.grids[layout.image].clone(), &params);
+        sample.regions = layout.regions.clone();
+        self.sample = Some(sample);
         let (Some(compositor), Some(shader), Some(image)) = (compositor, &renderer.shader, image)
         else {
             return Ok(None);
@@ -253,16 +285,68 @@ impl Refraction {
             self.output = Some(Output::new(compositor, w, h)?);
         }
         let output = self.output.as_mut().unwrap();
-        output.update(shader, monitor.image, image, params)?;
+        output.update(shader, layout.image, image, params, layout.regions)?;
         Ok(Some(output.brush.clone()))
     }
 }
 
 #[test]
+fn static_glass_survives_a_brightness_only_first_paint() {
+    use crate::pane::assets::Pixels;
+    use windows::Win32::{Foundation::RECT, UI::Shell::DWPOS_STRETCH};
+    use windows_sys::Win32::UI::WindowsAndMessaging::{WS_EX_NOREDIRECTIONBITMAP, WS_POPUP};
+
+    let _sta = crate::pane::test_support::apartment();
+    let window = windows_window::Window::new("Shared wallpaper")
+        .size(160, 120)
+        .style(WS_POPUP)
+        .ex_style(WS_EX_NOREDIRECTIONBITMAP)
+        .create()
+        .unwrap();
+    let hwnd = HWND(window.hwnd().cast());
+    let pane = super::Acrylic::new_with_opacity(hwnd, 1.).unwrap();
+    let mut bounds = RECT::default();
+    unsafe { windows::Win32::UI::WindowsAndMessaging::GetWindowRect(hwnd, &mut bounds) }.unwrap();
+    let desktop = Desktop {
+        monitors: vec![Monitor { bounds, image: 0, placement: DWPOS_STRETCH }],
+        images: vec![([32., 32.], Pixels { width: 32, height: 32, data: vec![255; 32 * 32 * 4] })],
+        color: [0.; 3],
+    };
+    // The glass pane requested a full decode, but a different pane paints first.
+    let scene = Rc::new(Scene::default());
+    *scene.loading.lock().unwrap() = prepare(desktop, true);
+    CURRENT.with_borrow_mut(|cache| *cache = Rc::downgrade(&scene));
+    let mut ink = Refraction::default();
+    let mut glass = Refraction::default();
+    assert!(ink.update(None, hwnd, 160, 120, 0., 1., true, false).unwrap().is_none());
+    assert!(ink.sample().is_some());
+    let brush = glass
+        .update(Some(&pane.runtime.compositor), hwnd, 160, 120, 0., 1., true, false)
+        .unwrap();
+    assert!(brush.is_some());
+    assert!(ink.sample().unwrap().same(&glass.sample().unwrap()));
+}
+
+#[test]
 #[ignore = "Requires a static Windows wallpaper on the primary monitor"]
 fn current_wallpaper_reaches_the_glass_brush() {
+    use crate::pane::interface_flags::LIVE_REFRACTION;
     use std::time::{Duration, Instant};
     use windows_sys::Win32::UI::WindowsAndMessaging::*;
+
+    // Exercise the static decoder even when a live wallpaper player is running.
+    struct RestoreLive(luciddesk_storage::WorkspaceStore, bool);
+    impl Drop for RestoreLive {
+        fn drop(&mut self) {
+            let _ = LIVE_REFRACTION.save(&self.0, self.1);
+        }
+    }
+    let restore = RestoreLive(
+        luciddesk_storage::WorkspaceStore::open_in_memory().unwrap(),
+        LIVE_REFRACTION.get(),
+    );
+    LIVE_REFRACTION.save(&restore.0, false).unwrap();
+
     let _sta = crate::pane::test_support::apartment();
     let window = windows_window::Window::new("Static wallpaper test")
         .size(160, 120)

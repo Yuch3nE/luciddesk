@@ -67,10 +67,11 @@ struct Stream {
     closed: i64,
     wake: Arc<Mutex<Wake>>,
     size: SizeInt32,
-    shader: Pipeline,
+    shader: Rc<Pipeline>,
     texture: ID3D11Texture2D,
     image: ID3D11ShaderResourceView,
     readback: RefCell<super::brightness::Readback>,
+    occluded: RefCell<HashMap<usize, bool>>,
     version: Cell<usize>,
 }
 
@@ -102,7 +103,7 @@ impl Stream {
         {
             return Err(E_FAIL.into());
         }
-        let shader = Pipeline::new()?;
+        let shader = Pipeline::shared()?;
         let dxgi: IDXGIDevice = shader.device.cast()?;
         let device: IDirect3DDevice =
             unsafe { CreateDirect3D11DeviceFromDXGIDevice(&dxgi)? }.cast()?;
@@ -119,7 +120,9 @@ impl Stream {
         )?;
         let session = pool.CreateCaptureSession(&item)?;
         session.SetIsCursorCaptureEnabled(false)?;
-        let _ = session.SetMinUpdateInterval(TimeSpan { Duration: 166_667 });
+        // Cap live wallpaper capture at ~30 FPS (33.3 ms) to cut GPU/DWM and
+        // UI-thread wakeups in half while keeping refracted motion fluid.
+        let _ = session.SetMinUpdateInterval(TimeSpan { Duration: 333_333 });
         let wake = Arc::new(Mutex::new(Wake::default()));
         let signal = wake.clone();
         let arrived = pool.FrameArrived(&TypedEventHandler::new(move |_, _| {
@@ -143,6 +146,7 @@ impl Stream {
             texture,
             image,
             readback: Default::default(),
+            occluded: RefCell::default(),
             version: Cell::new(0),
         });
         stream.session.StartCapture()?;
@@ -163,7 +167,12 @@ impl Stream {
         }
     }
 
-    fn advance(&self, pane: usize) -> Result<usize> {
+    fn advance(&self, pane: usize, occluded: bool) -> Result<usize> {
+        let all_occluded = {
+            let mut map = self.occluded.borrow_mut();
+            map.insert(pane, occluded);
+            map.values().all(|&v| v)
+        };
         let dirty = {
             let mut wake = self.wake.lock().unwrap();
             wake.pending.insert(pane, false);
@@ -177,6 +186,13 @@ impl Stream {
             if let Some(newest) = self.next_frame()? {
                 frame.Close()?;
                 frame = newest;
+            }
+            // When every subscribed pane is completely covered by a maximized or
+            // fullscreen opaque window, drop the captured frame without copying
+            // or generating mipmaps to keep idle/gaming GPU usage near zero.
+            if all_occluded && self.version.get() > 0 {
+                frame.Close()?;
+                return Ok(self.version.get());
             }
             if frame.ContentSize()? != self.size {
                 frame.Close()?;
@@ -212,6 +228,7 @@ struct Subscription {
 
 impl Drop for Subscription {
     fn drop(&mut self) {
+        self.stream.occluded.borrow_mut().remove(&self.pane);
         let closed = {
             let mut wake = self.stream.wake.lock().unwrap();
             wake.pending.remove(&self.pane);
@@ -246,10 +263,17 @@ impl Live {
         let sub = self.subscription.as_ref()?;
         let stream = &sub.stream;
         let params = sub.sample_params.as_ref()?;
-        stream
-            .readback
-            .borrow_mut()
-            .sample(&stream.shader, &stream.texture, stream.size, params)
+        stream.readback.borrow_mut().sample(
+            &stream.shader,
+            &stream.texture,
+            stream.size,
+            stream.version.get(),
+            params,
+        )
+    }
+
+    pub(super) fn has_stream(&self) -> bool {
+        self.subscription.is_some()
     }
 
     pub(super) fn new(hwnd: HWND) -> Self {
@@ -270,11 +294,13 @@ impl Live {
         origin: [i32; 2],
         size: [u32; 2],
         radius: f32,
+        optics: f32,
+        theme_tint: f32,
     ) -> Option<CompositionBrush> {
         if self.retry.is_some_and(|time| Instant::now() < time) {
             return None;
         }
-        match self.render(compositor, origin, size, radius) {
+        match self.render(compositor, origin, size, radius, optics, theme_tint) {
             Ok(brush) => brush,
             Err(err) => {
                 self.subscription = None;
@@ -291,6 +317,8 @@ impl Live {
         [x, y]: [i32; 2],
         [w, h]: [u32; 2],
         radius: f32,
+        optics: f32,
+        theme_tint: f32,
     ) -> Result<Option<CompositionBrush>> {
         let Some(target) = super::sources::find(x, y, w, h) else {
             self.subscription = None;
@@ -313,9 +341,18 @@ impl Live {
         }
         let sub = self.subscription.as_mut().unwrap();
         let stream = &sub.stream;
-        let version = stream.advance(self.pane)?;
+        let occluded = is_occluded_by_foreground(
+            self.pane as _,
+            [x, y],
+            [w, h],
+            target.bounds,
+        );
+        let version = stream.advance(self.pane, occluded)?;
         if version == 0 {
             return Ok(None);
+        }
+        if occluded && let Some(output) = &sub.output {
+            return Ok(Some(output.brush.clone()));
         }
         let scale = common::scale(self.pane as _);
         let r = target.bounds;
@@ -331,8 +368,8 @@ impl Live {
             [0.; 4],
             [
                 (1.5 * scale * stream.size.Width as f32 / width).log2(),
-                0.,
-                0.,
+                optics,
+                theme_tint,
                 0.,
             ],
         ];
@@ -344,7 +381,7 @@ impl Live {
             sub.output = Some(Output::new(compositor, w, h)?);
         }
         let output = sub.output.as_mut().unwrap();
-        output.update(&stream.shader, version, &stream.image, params)?;
+        output.update(&stream.shader, version, &stream.image, params, None)?;
         Ok(Some(output.brush.clone()))
     }
 }
@@ -354,6 +391,62 @@ impl Drop for Live {
         unsafe {
             KillTimer(self.pane as _, WATCH);
         }
+    }
+}
+
+/// Returns true when a non-topmost desktop panel is completely hidden behind an
+/// opaque maximized or fullscreen foreground window belonging to another app.
+fn is_occluded_by_foreground(
+    pane: windows_sys::Win32::Foundation::HWND,
+    [x, y]: [i32; 2],
+    [w, h]: [u32; 2],
+    monitor: windows_sys::Win32::Foundation::RECT,
+) -> bool {
+    unsafe {
+        if (GetWindowLongW(pane, GWL_EXSTYLE) as u32 & WS_EX_TOPMOST) != 0 {
+            return false;
+        }
+        let fg = GetForegroundWindow();
+        if fg.is_null() || fg == pane || fg == GetShellWindow() {
+            return false;
+        }
+        let mut fg_pid = 0u32;
+        GetWindowThreadProcessId(fg, &raw mut fg_pid);
+        if fg_pid == 0 || fg_pid == windows_sys::Win32::System::Threading::GetCurrentProcessId() {
+            return false;
+        }
+        if IsWindowVisible(fg) == 0 || IsIconic(fg) != 0 {
+            return false;
+        }
+        if (GetWindowLongW(fg, GWL_EXSTYLE) as u32 & WS_EX_LAYERED) != 0 {
+            return false;
+        }
+        let mut cloaked = 0u32;
+        if windows::Win32::Graphics::Dwm::DwmGetWindowAttribute(
+            HWND(fg),
+            windows::Win32::Graphics::Dwm::DWMWA_CLOAKED,
+            (&raw mut cloaked).cast(),
+            size_of::<u32>() as u32,
+        )
+        .is_ok()
+            && cloaked != 0
+        {
+            return false;
+        }
+        let mut fg_rect = windows_sys::Win32::Foundation::RECT::default();
+        if GetWindowRect(fg, &raw mut fg_rect) == 0 {
+            return false;
+        }
+        let fullscreen = fg_rect.left <= monitor.left
+            && fg_rect.top <= monitor.top
+            && fg_rect.right >= monitor.right
+            && fg_rect.bottom >= monitor.bottom;
+        if IsZoomed(fg) == 0 && !fullscreen {
+            return false;
+        }
+        let right = x.saturating_add_unsigned(w);
+        let bottom = y.saturating_add_unsigned(h);
+        fg_rect.left <= x && fg_rect.top <= y && fg_rect.right >= right && fg_rect.bottom >= bottom
     }
 }
 

@@ -1,5 +1,5 @@
-//! Clear glass over a transparent window or a refracted wallpaper surface.
-//! Only the edge lights and plate coverage are composited here.
+//! Clear or frosted liquid glass over a refracted wallpaper or live host backdrop.
+//! Only the static Apple-style directional rim and plate coverage are composited here.
 use super::Acrylic;
 use crate::pane::window::common;
 use luciddesk_window::composition::{
@@ -17,26 +17,22 @@ use windows::{
     UI::{
         Color,
         Composition::{
-            CompositionBrush, CompositionColorBrush, CompositionColorGradientStop,
-            CompositionEffectBrush, CompositionEffectFactory, CompositionEffectSourceParameter,
-            CompositionLinearGradientBrush, Compositor,
+            CompositionBrush, CompositionColorBrush, CompositionEffectBrush,
+            CompositionEffectFactory, CompositionEffectSourceParameter, Compositor,
         },
     },
     Win32::Graphics::Direct2D::CLSID_D2D1Composite,
-    core::{HSTRING, Interface, Result},
+    core::{GUID, HSTRING, Interface, Result},
 };
-use windows_numerics::Vector2;
+
+// D2D1 SaturationEffect CLSID ({5CB2D9CF-327D-459F-A0CE-40C0B2086BF7}).
+const CLSID_D2D1_SATURATION: GUID = GUID::from_u128(0x5cb2_d9cf_327d_459f_a0ce_40c0_b208_6bf7);
 
 #[derive(Default)]
 pub(super) struct Cache {
-    plate: RefCell<Option<CompositionEffectFactory>>,
+    frosted: RefCell<Option<CompositionEffectFactory>>,
     factories: [RefCell<Option<CompositionEffectFactory>>; 2],
-    tiles: RefCell<HashMap<(u32, u32, u32), Weak<Tiles>>>,
-}
-
-struct Tiles {
-    edge: NineGridTexture,
-    rim: NineGridTexture,
+    tiles: RefCell<HashMap<(u32, u32, u32, bool, bool), Weak<NineGridTexture>>>,
 }
 
 fn source(name: &str) -> Result<IGraphicsEffectSource> {
@@ -52,101 +48,305 @@ fn over(bottom: IGraphicsEffectSource, top: IGraphicsEffectSource) -> Result<IGr
     )
 }
 
-fn coverage_factory(compositor: &Compositor, masked: bool) -> Result<CompositionEffectFactory> {
-    let plate = mask(source("Lit")?, source("Strength")?)?;
+// Vibrant frosted glass body for floating windows (Settings, flyouts) that
+// overlap other windows and cannot rely on wallpaper-only refraction.
+fn frosted_factory(compositor: &Compositor) -> Result<CompositionEffectFactory> {
+    let vibrant = graph(
+        HSTRING::new(),
+        CLSID_D2D1_SATURATION,
+        vec![PropertyValue::CreateSingle(1.55)?.cast()?],
+        vec![source("Backdrop")?],
+    )?;
+    let veiled = over(vibrant.cast()?, source("Veil")?)?;
+    compositor.CreateEffectFactory(&veiled)
+}
+
+// Single <=4-source Composition graph: Strength scales only the specular rim so
+// an opaque refracted wallpaper body never ghosts against the desktop behind it.
+fn plate_factory(compositor: &Compositor, masked: bool) -> Result<CompositionEffectFactory> {
+    let lit_rim = mask(source("Rim")?, source("Strength")?)?;
+    let plate = over(source("Body")?, lit_rim.cast()?)?;
     if masked {
         return compositor.CreateEffectFactory(&mask(plate.cast()?, source("Mask")?)?);
     }
     compositor.CreateEffectFactory(&plate)
 }
 
-fn plate_factory(compositor: &Compositor) -> Result<CompositionEffectFactory> {
-    let glint = mask(source("Glint")?, source("Edge")?)?;
-    let rim = over(source("Body")?, source("Rim")?)?;
-    let result = over(rim.cast()?, glint.cast()?)?;
-    compositor.CreateEffectFactory(&result)
+/// Piecewise-linear 3-point curve mapping UI strength `0 (-50)` / `50 (0)` / `100 (+50)`
+/// to `low` / `mid` / `high`. Shared across desktop glass, floating glass, and contrast backing.
+pub(in crate::pane) fn strength_ramp(strength: u8, low: f32, mid: f32, high: f32) -> f32 {
+    let u = f32::from(strength.min(100)) * 0.01;
+    if u <= 0.5 {
+        low + (mid - low) * (u * 2.0)
+    } else {
+        mid + (high - mid) * ((u - 0.5) * 2.0)
+    }
 }
 
-// Distance inside a rounded rectangle and its outward normal. The outer
-// silhouette is clipped once by the existing antialiased panel mask.
+// Shared desktop Liquid Glass base tint alpha across -50 (0), 0 (50), and +50 (100):
+// Dark: 8% -> 28% -> 52%; Light: 10% -> 30% -> 54%.
+pub(in crate::pane) fn tint_alpha(strength: u8, dark: bool) -> f32 {
+    if dark {
+        strength_ramp(strength, 0.08, 0.28, 0.52)
+    } else {
+        strength_ramp(strength, 0.10, 0.30, 0.54)
+    }
+}
+
+fn floating_veil(dark: bool, strength: u8) -> Color {
+    // Track desktop Liquid Glass with a slight readability lift (+4%..+6%) so
+    // menus and settings separate cleanly from overlapping windows behind them.
+    let (alpha, r, g, b) = if dark {
+        (strength_ramp(strength, 0.14, 0.30, 0.56), 15, 19, 27)
+    } else {
+        (strength_ramp(strength, 0.18, 0.36, 0.62), 249, 251, 255)
+    };
+    Color {
+        A: (alpha * 255.0).round().clamp(24.0, 220.0) as u8,
+        R: r,
+        G: g,
+        B: b,
+    }
+}
+
+fn smoothstep(edge0: f32, edge1: f32, x: f32) -> f32 {
+    let t = ((x - edge0) / (edge1 - edge0)).clamp(0., 1.);
+    t * t * (3. - 2. * t)
+}
+
+struct EdgeGeometry {
+    depth: f32,
+    nx: f32,
+    ny: f32,
+    key: f32,
+    back: f32,
+}
+
+// Shared corner-continuous SDF normal & 45-degree directional lighting for both
+// desktop and floating Liquid Glass NineGrid optical rims.
+fn edge_geometry(
+    x: f32,
+    y: f32,
+    half: [f32; 2],
+    radius: f32,
+    scale: f32,
+    band: f32,
+    corner_ratio: f32,
+) -> Option<EdgeGeometry> {
+    let qx = x.abs() - half[0] + radius;
+    let qy = y.abs() - half[1] + radius;
+    let norm = qx.max(0.).hypot(qy.max(0.));
+    let depth = (radius - norm - qx.max(qy).min(0.)).max(0.) / scale;
+    if depth >= band {
+        return None;
+    }
+    let qx_dip = qx / scale;
+    let qy_dip = qy / scale;
+    let norm_dip = norm / scale;
+    let blend = smoothstep(-band, band, qx_dip - qy_dip);
+    let (cx, cy) = if norm_dip > 1e-4 {
+        (qx_dip.max(0.) / norm_dip, qy_dip.max(0.) / norm_dip)
+    } else {
+        (blend, 1. - blend)
+    };
+    let corner_w = smoothstep(0., band * corner_ratio, norm_dip);
+    let raw_nx = blend + (cx - blend) * corner_w;
+    let raw_ny = (1. - blend) + (cy - (1. - blend)) * corner_w;
+    let nlen = raw_nx.hypot(raw_ny).max(1e-4);
+    let (nx, ny) = (raw_nx / nlen, raw_ny / nlen);
+    let light = -0.64 * nx * x.signum() - 0.77 * ny * y.signum();
+    Some(EdgeGeometry {
+        depth,
+        nx,
+        ny,
+        key: light.max(0.),
+        back: (-light).max(0.),
+    })
+}
+
+// Crisp, static Apple-style directional specular rim around a rounded rectangle.
+// Returns premultiplied BGRA8 (positive = white highlight, negative = dark depth).
 pub(in crate::pane) fn profile(
     x: f32,
     y: f32,
     half: [f32; 2],
     radius: f32,
     scale: f32,
-) -> (u32, u32) {
-    let qx = x.abs() - half[0] + radius;
-    let qy = y.abs() - half[1] + radius;
-    let norm = qx.max(0.).hypot(qy.max(0.));
-    let depth = (radius - norm - qx.max(qy).min(0.)).max(0.) / scale;
-    let (nx, ny) = if norm > 0. {
-        (qx.max(0.) / norm, qy.max(0.) / norm)
-    } else if qx > qy {
-        (1., 0.)
-    } else {
-        (0., 1.)
+) -> u32 {
+    let Some(EdgeGeometry {
+        depth, key, back, ..
+    }) = edge_geometry(x, y, half, radius, scale, 6.0, 0.7)
+    else {
+        return 0;
     };
-    let light = -0.6 * nx * x.signum() - 0.8 * ny * y.signum();
-    let t = (1. - depth / 12.).clamp(0., 1.);
-    let edge = (205. * t * t * (3. - 2. * t)).round() as u32;
-    // One specular crest at the silhouette. A low, wide shadow fades
-    // beneath it without tracing another bright ring around the pane.
-    let arc = light.abs().powi(4);
-    let reflection = (0.24 + 0.53 * arc + 0.22 * light.max(0.))
-        * (-((depth - 0.6) / 0.77).powi(2)).exp()
-        + (0.045 + 0.18 * arc) * (-(depth / 3.8).powi(2)).exp();
-    let shadow = (0.04 + 0.045 * (-light).max(0.)) * (-(depth / 4.5).powi(2)).exp();
-    let v = ((reflection - shadow).clamp(-1., 1.) * 255.).round() as i32;
-    let rim = if v > 0 {
+    // Razor-sharp 1px Apple dual-arc specular rim: crisp cut-crystal highlight
+    // concentrated on the 45-degree top-left & bottom-right arcs, with a
+    // whisper-thin neutral edge and minimal dark recess (no thick plastic bevel).
+    let dual_arc = key.powi(3) + 0.58 * back.powi(4);
+    let crest = (0.07 + 0.54 * dual_arc + 0.22 * key)
+        * (-((depth - 0.50) / 0.56).powi(2)).exp();
+    let inner = (0.025 * key.powi(2) + 0.015 * back.powi(3))
+        * (-(depth / 1.3).powi(2)).exp();
+    let recess = (0.016 + 0.032 * (1. - key) * (1. - 0.5 * back.powi(2)))
+        * (-((depth - 1.8) / 1.1).powi(2)).exp();
+    let v = ((crest + inner - recess).clamp(-1., 1.) * 255.).round() as i32;
+    if v > 0 {
         v as u32 * 0x01010101
     } else {
         v.unsigned_abs() << 24
+    }
+}
+
+// 20 DIP Apple Liquid Glass optical bevel for floating windows (Menus & Settings):
+// combines a crisp 45-degree dual-arc specular crest, curved Fresnel bevel sheen,
+// subtle corner prismatic dispersion caustics, and a tight glass-thickness recess.
+pub(in crate::pane) fn floating_profile(
+    x: f32,
+    y: f32,
+    half: [f32; 2],
+    radius: f32,
+    scale: f32,
+    dark: bool,
+) -> u32 {
+    let band = 20.0_f32;
+    let Some(EdgeGeometry {
+        depth,
+        nx,
+        ny,
+        key,
+        back,
+    }) = edge_geometry(x, y, half, radius, scale, band, 0.65)
+    else {
+        return 0;
     };
-    (edge * 0x01010101, rim)
+    let dual_arc = key.powi(3) + 0.62 * back.powi(4);
+
+    // 1) Razor-sharp 1px luminous crystal crest at the outer lip.
+    let crest_scale = if dark { 1.0 } else { 0.88 };
+    let crest = crest_scale
+        * (0.08 + 0.56 * dual_arc + 0.22 * key)
+        * (-((depth - 0.50) / 0.56).powi(2)).exp();
+
+    // 2) Apple circleMap convex bevel sheen across the curved rim.
+    let t = (1.0 - depth / band).clamp(0.0, 1.0);
+    let curve = 1.0 - (1.0 - t * t).sqrt();
+    let bevel = (if dark { 0.065 } else { 0.10 })
+        * curve
+        * (0.28 + 0.72 * key + 0.32 * back);
+
+    // 3) Subtle Fresnel prismatic corner dispersion (cool cyan-sapphire outer
+    // fringe transitioning to warm champagne/rose inner caustic).
+    let corner = (nx.abs() * ny.abs() * 4.0).clamp(0.0, 1.0);
+    let prism_env = (-((depth - 3.2) / 3.2).powi(2)).exp() * (0.20 + 0.80 * corner);
+    let prism_strength = if dark { 0.12 } else { 0.09 };
+    let outer_w = smoothstep(5.2, 0.9, depth);
+    let inner_w = smoothstep(1.8, 6.2, depth);
+    let cool = prism_strength * prism_env * (0.35 + 0.65 * key) * outer_w;
+    let warm = prism_strength * prism_env * (0.30 + 0.70 * (back + 0.4 * key).min(1.0)) * inner_w;
+
+    let lit_r = (crest + bevel + cool * 0.35 + warm * 1.00).clamp(0.0, 1.0);
+    let lit_g = (crest + bevel + cool * 0.86 + warm * 0.68).clamp(0.0, 1.0);
+    let lit_b = (crest + bevel + cool * 1.00 + warm * 0.88).clamp(0.0, 1.0);
+    let lit_a = lit_r.max(lit_g).max(lit_b).clamp(0.0, 1.0);
+
+    // 4) Delicate glass-thickness recess inside the neutral/shadowed lip, plus a
+    // whisper-thin cool-slate outer silhouette in Light mode so floating menus and
+    // settings remain cleanly separated even over bright white wallpapers.
+    let recess_a = (if dark { 0.035 } else { 0.055 })
+        * (1.0 - 0.65 * key)
+        * (-((depth - 2.6) / 1.8).powi(2)).exp();
+    let light_outline_a = if dark {
+        0.0
+    } else {
+        0.14 * (1.0 - 0.55 * key) * (-((depth - 0.55) / 0.52).powi(2)).exp()
+    };
+    let dark_a = (recess_a + light_outline_a * (1.0 - recess_a)).clamp(0.0, 1.0);
+
+    let out_a = (lit_a + dark_a * (1.0 - lit_a)).clamp(0.0, 1.0);
+    let dark_w = dark_a * (1.0 - lit_a);
+    let a = (out_a * 255.0).round() as u32;
+    let r = ((lit_r + dark_w * 0.08).min(out_a) * 255.0).round() as u32;
+    let g = ((lit_g + dark_w * 0.12).min(out_a) * 255.0).round() as u32;
+    let b = ((lit_b + dark_w * 0.20).min(out_a) * 255.0).round() as u32;
+    (a << 24) | (r << 16) | (g << 8) | b
 }
 
 impl Cache {
-    fn tiles(&self, compositor: &Compositor, key: (u32, u32, u32)) -> Result<Rc<Tiles>> {
+    fn rim(
+        &self,
+        compositor: &Compositor,
+        key: (u32, u32, u32, bool, bool),
+    ) -> Result<Rc<NineGridTexture>> {
         let mut cache = self.tiles.borrow_mut();
-        if let Some(tiles) = cache.get(&key).and_then(Weak::upgrade) {
-            return Ok(tiles);
+        if let Some(tile) = cache.get(&key).and_then(Weak::upgrade) {
+            return Ok(tile);
         }
-        let (cap, radius, scale) = key;
+        let (cap, radius, scale, frosted, dark) = key;
         let side = cap * 2 + 2;
         let half = side as f32 / 2.;
-        let (edge, rim): (Vec<_>, Vec<_>) = (0..side * side)
+        let rim: Vec<u32> = (0..side * side)
             .map(|i| {
-                profile(
-                    (i % side) as f32 + 0.5 - half,
-                    (i / side) as f32 + 0.5 - half,
-                    [half; 2],
-                    f32::from_bits(radius),
-                    f32::from_bits(scale),
-                )
+                let x = (i % side) as f32 + 0.5 - half;
+                let y = (i / side) as f32 + 0.5 - half;
+                if frosted {
+                    floating_profile(
+                        x,
+                        y,
+                        [half; 2],
+                        f32::from_bits(radius),
+                        f32::from_bits(scale),
+                        dark,
+                    )
+                } else {
+                    profile(
+                        x,
+                        y,
+                        [half; 2],
+                        f32::from_bits(radius),
+                        f32::from_bits(scale),
+                    )
+                }
             })
-            .unzip();
-        let tiles = Rc::new(Tiles {
-            edge: NineGridTexture::upload(compositor, cap, &edge)?,
-            rim: NineGridTexture::upload(compositor, cap, &rim)?,
-        });
+            .collect();
+        let tile = Rc::new(NineGridTexture::upload(compositor, cap, &rim)?);
         cache.retain(|_, value| value.strong_count() > 0);
-        cache.insert(key, Rc::downgrade(&tiles));
-        Ok(tiles)
+        cache.insert(key, Rc::downgrade(&tile));
+        Ok(tile)
+    }
+}
+
+fn fallback_tint(dark: bool, strength: u8) -> Color {
+    let alpha = (tint_alpha(strength, dark) * 255.0).round().clamp(18.0, 150.0) as u8;
+    if dark {
+        Color {
+            A: alpha,
+            R: 14,
+            G: 17,
+            B: 24,
+        }
+    } else {
+        Color {
+            A: alpha,
+            R: 247,
+            G: 249,
+            B: 254,
+        }
     }
 }
 
 pub(super) struct Glass {
     pub(super) brush: CompositionBrush,
     coverage: CompositionColorBrush,
+    veil: Option<CompositionColorBrush>,
+    fallback: Option<CompositionColorBrush>,
+    strength: u8,
+    dark: bool,
     clear: CompositionBrush,
     source: CompositionBrush,
     wallpaper: super::refraction::Refraction,
-    effect: CompositionEffectBrush,
-    glint: CompositionLinearGradientBrush,
-    width: u32,
-    key: (u32, u32, u32),
-    tiles: Option<Rc<Tiles>>,
+    plate: CompositionEffectBrush,
+    key: (u32, u32, u32, bool, bool),
+    rim: Option<Rc<NineGridTexture>>,
 }
 
 impl Glass {
@@ -160,44 +360,45 @@ impl Glass {
         let scale = common::scale(pane.hwnd.0);
         let limit = width.min(height).saturating_sub(2) / 2;
         let radius = radius.clamp(0., limit as f32);
-        let cap = (radius.max(16. * scale).ceil() as u32)
+        let frosted = self.veil.is_some();
+        let min_cap = if frosted { 22.0 * scale } else { 10.0 * scale };
+        let cap = (radius.max(min_cap).ceil() as u32)
             .min(limit)
             .clamp(1, 256);
-        let key = (cap, radius.to_bits(), scale.to_bits());
+        let key = (cap, radius.to_bits(), scale.to_bits(), frosted, self.dark);
         if self.key != key {
-            let tiles = pane.runtime.glass.tiles(&pane.runtime.compositor, key)?;
-            self.effect
-                .SetSourceParameter(&HSTRING::from("Edge"), tiles.edge.brush())?;
-            self.effect
-                .SetSourceParameter(&HSTRING::from("Rim"), tiles.rim.brush())?;
-            self.tiles = Some(tiles);
+            let rim = pane.runtime.glass.rim(&pane.runtime.compositor, key)?;
+            self.plate
+                .SetSourceParameter(&HSTRING::from("Rim"), rim.brush())?;
+            self.rim = Some(rim);
             self.key = key;
         }
-        self.width = width;
         Ok(())
-    }
-
-    fn highlight(&self, fraction: f32) -> Result<()> {
-        self.glint.SetStartPoint(Vector2 {
-            x: fraction - 0.58,
-            y: 0.35,
-        })?;
-        self.glint.SetEndPoint(Vector2 {
-            x: fraction + 0.58,
-            y: 0.65,
-        })
     }
 }
 
 // Change the amount of visible optics, never the wallpaper's color.
 pub(in crate::pane) fn coverage(strength: u8) -> u8 {
     let s = strength.min(100) as f32 * 0.01;
-    (255. * (0.12 + 0.88 * s * (2. - s))).round() as u8
+    (255. * (0.14 + 0.86 * s * (2. - s))).round() as u8
+}
+
+// Scale shader refraction, dispersion, blur and Fresnel continuously with
+// strength. 50 matches the reference Apple Regular lens (1.0).
+pub(in crate::pane) fn optics_scale(strength: u8) -> f32 {
+    strength_ramp(strength, 0.30, 1.00, 1.30)
 }
 
 impl Acrylic {
     pub(in crate::pane) fn glass_sample(&self) -> Option<super::refraction::Sample> {
         self.glass.borrow().as_ref()?.wallpaper.sample()
+    }
+
+    pub(in crate::pane) fn resize_glass(&self, width: u32, height: u32, radius: f32) -> Result<()> {
+        if let Some(glass) = self.glass.borrow_mut().as_mut() {
+            glass.resize(self, width, height, radius)?;
+        }
+        Ok(())
     }
 
     pub(in crate::pane) fn update_refraction(
@@ -212,6 +413,8 @@ impl Acrylic {
         let Some(glass) = slot.as_mut() else {
             return Ok(false);
         };
+        let strength = optics_scale(glass.strength);
+        let dark = glass.dark;
         let next = if enabled || auto_ink {
             glass
                 .wallpaper
@@ -221,6 +424,8 @@ impl Acrylic {
                     w,
                     h,
                     radius,
+                    strength,
+                    dark,
                     enabled,
                 )
                 .unwrap_or_else(|error| {
@@ -237,23 +442,19 @@ impl Acrylic {
         let source = next.as_ref().unwrap_or(&glass.clear);
         if source != &glass.source {
             glass
-                .effect
+                .plate
                 .SetSourceParameter(&HSTRING::from("Body"), source)?;
             glass.source = source.clone();
         }
         Ok(next.is_some())
     }
 
-    pub(in crate::pane) fn glass_pointer(&self, x: Option<i32>) {
-        if let Some(glass) = self.glass.borrow().as_ref() {
-            let fraction = x.map_or(0.26, |v| {
-                (v as f32 / glass.width.max(1) as f32).clamp(0., 1.)
-            });
-            let _ = glass.highlight(fraction);
-        }
-    }
-
-    pub(super) fn glass_brush(&self, strength: u8) -> Result<CompositionBrush> {
+    pub(super) fn glass_brush(
+        &self,
+        strength: u8,
+        dark: bool,
+        frosted_host: bool,
+    ) -> Result<CompositionBrush> {
         let mut slot = self.glass.borrow_mut();
         let opacity = Color {
             A: coverage(strength),
@@ -261,81 +462,84 @@ impl Acrylic {
             G: 255,
             B: 255,
         };
-        if let Some(glass) = slot.as_ref() {
+        if let Some(glass) = slot.as_mut()
+            && glass.veil.is_some() == frosted_host
+        {
+            let theme_changed = glass.dark != dark;
+            glass.strength = strength;
+            glass.dark = dark;
             glass.coverage.SetColor(opacity)?;
+            if let Some(veil) = &glass.veil {
+                veil.SetColor(floating_veil(dark, strength))?;
+            }
+            if let Some(fallback) = &glass.fallback {
+                fallback.SetColor(fallback_tint(dark, strength))?;
+            }
+            if theme_changed && frosted_host {
+                let rect = common::client(self.hwnd.0);
+                let (w, h, r) = self
+                    .rounded_mask
+                    .bounds()
+                    .unwrap_or((rect.right as u32, rect.bottom as u32, 0.));
+                glass.resize(self, w, h, r)?;
+            }
             return Ok(glass.brush.clone());
         }
         let compositor = &self.runtime.compositor;
         let cache = &self.runtime.glass;
-        // A nearly transparent fill leaves the actual desktop visible while
-        // keeping the interior hit-testable even before the first frame.
-        let clear: CompositionBrush = compositor
-            .CreateColorBrushWithColor(Color {
-                A: 3,
-                R: 255,
-                G: 255,
-                B: 255,
-            })?
-            .cast()?;
-        let mut inner = cache.plate.borrow_mut();
-        if inner.is_none() {
-            *inner = Some(plate_factory(compositor)?);
+        let (clear, veil, fallback): (
+            CompositionBrush,
+            Option<CompositionColorBrush>,
+            Option<CompositionColorBrush>,
+        ) = if frosted_host {
+            let backdrop: CompositionBrush = compositor.CreateHostBackdropBrush()?.cast()?;
+            let veil_brush = compositor.CreateColorBrushWithColor(floating_veil(dark, strength))?;
+            let mut factory = cache.frosted.borrow_mut();
+            if factory.is_none() {
+                *factory = Some(frosted_factory(compositor)?);
+            }
+            let body = factory.as_ref().unwrap().CreateBrush()?;
+            body.SetSourceParameter(&HSTRING::from("Backdrop"), &backdrop)?;
+            body.SetSourceParameter(&HSTRING::from("Veil"), &veil_brush)?;
+            (body.cast()?, Some(veil_brush), None)
+        } else {
+            // A subtle theme-matched translucent fill keeps the interior
+            // hit-testable before the first refracted wallpaper frame arrives.
+            let fill = compositor.CreateColorBrushWithColor(fallback_tint(dark, strength))?;
+            (fill.cast()?, None, Some(fill))
+        };
+        let mut factory = cache.factories[usize::from(self.mask_in_effect)].borrow_mut();
+        if factory.is_none() {
+            *factory = Some(plate_factory(compositor, self.mask_in_effect)?);
         }
-        let effect = inner.as_ref().unwrap().CreateBrush()?;
-        effect.SetSourceParameter(&HSTRING::from("Body"), &clear)?;
-        let mut outer = cache.factories[usize::from(self.mask_in_effect)].borrow_mut();
-        if outer.is_none() {
-            *outer = Some(coverage_factory(compositor, self.mask_in_effect)?);
-        }
-        let plate = outer.as_ref().unwrap().CreateBrush()?;
+        let plate = factory.as_ref().unwrap().CreateBrush()?;
         let coverage = compositor.CreateColorBrushWithColor(opacity)?;
+        plate.SetSourceParameter(&HSTRING::from("Body"), &clear)?;
         plate.SetSourceParameter(&HSTRING::from("Strength"), &coverage)?;
-        plate.SetSourceParameter(&HSTRING::from("Lit"), &effect)?;
         if self.mask_in_effect {
             plate.SetSourceParameter(&HSTRING::from("Mask"), &self.runtime.opaque_mask()?)?;
         }
         let brush: CompositionBrush = plate.cast()?;
-        let glint = compositor.CreateLinearGradientBrush()?;
-        let stops = glint
-            .ColorStops()?
-            .cast::<windows_collections::IVector<CompositionColorGradientStop>>()?;
-        for (offset, alpha) in [
-            (0., 0),
-            (0.28, 0),
-            (0.47, 33),
-            (0.5, 59),
-            (0.57, 17),
-            (0.72, 0),
-            (1., 0),
-        ] {
-            let color = Color {
-                A: alpha,
-                R: 255,
-                G: 255,
-                B: 255,
-            };
-            stops.Append(&compositor.CreateColorGradientStopWithOffsetAndColor(offset, color)?)?;
-        }
-        effect.SetSourceParameter(&HSTRING::from("Glint"), &glint)?;
-        let mut glass = Glass {
-            brush: brush.clone(),
-            coverage,
-            source: clear.clone(),
-            clear,
-            wallpaper: Default::default(),
-            effect,
-            glint,
-            width: 0,
-            key: (0, 0, 0),
-            tiles: None,
-        };
         let rect = common::client(self.hwnd.0);
         let (w, h, r) =
             self.rounded_mask
                 .bounds()
                 .unwrap_or((rect.right as u32, rect.bottom as u32, 0.));
+        let mut glass = Glass {
+            brush: brush.clone(),
+            coverage,
+            veil,
+            fallback,
+            strength,
+            dark,
+            source: clear.clone(),
+            clear,
+            wallpaper: Default::default(),
+            plate,
+            key: (0, 0, 0, false, false),
+            rim: None,
+        };
         glass.resize(self, w, h, r)?;
-        glass.highlight(0.26)?;
         *slot = Some(glass);
         Ok(brush)
     }
@@ -347,13 +551,58 @@ mod tests {
 
     #[test]
     fn lens_has_clear_center_and_directional_rim() {
-        assert_eq!(profile(0., 0., [30.; 2], 18., 1.), (0, 0));
-        let (edge, top) = profile(0., -29., [30.; 2], 18., 1.);
-        let (_, bottom) = profile(0., 29., [30.; 2], 18., 1.);
-        assert!(edge > 0x80000000 && top > bottom);
+        assert_eq!(profile(0., 0., [30.; 2], 18., 1.), 0);
+        // Sample the 1px physical rim crest (depth = 0.5 DIP) on top vs bottom.
+        let top = profile(0., -29.5, [30.; 2], 18., 1.);
+        let bottom = profile(0., 29.5, [30.; 2], 18., 1.);
+        assert!(top > bottom && (top >> 24) >= 100, "top={top:#x} bottom={bottom:#x}");
         assert_eq!(
-            profile(0., -29., [30.; 2], 18., 1.),
-            profile(0., -58., [60.; 2], 36., 2.)
+            profile(0., -29.5, [30.; 2], 18., 1.),
+            profile(0., -59.0, [60.; 2], 36., 2.)
+        );
+    }
+
+    #[test]
+    fn small_radius_corner_normal_is_continuous_and_has_tight_recess() {
+        // Default 6 DIP corner radius must not show a 45-degree seam across x == y.
+        let a = profile(-28.2, -28.0, [30.; 2], 6., 1.);
+        let b = profile(-28.0, -28.2, [30.; 2], 6., 1.);
+        assert!((a >> 24).abs_diff(b >> 24) <= 6, "diagonal seam: {a:#x} vs {b:#x}");
+        // Neutral inner edge (depth ~2.5 DIP) carries a subtle tight recess without milky haze.
+        let shaded = profile(26.5, -26.5, [30.; 2], 6., 1.);
+        assert_eq!(shaded & 0x00ff_ffff, 0);
+        assert!((shaded >> 24) >= 4, "expected tight recessed shadow, got {shaded:#x}");
+        // Beyond 6 DIPs from the edge the rim is completely clear (no wide cloudy halo).
+        assert_eq!(profile(0., -23.0, [30.; 2], 6., 1.), 0);
+    }
+
+    #[test]
+    fn optics_scale_is_monotonic_and_unit_at_default() {
+        assert!((optics_scale(50) - 1.0).abs() < 1e-6);
+        assert!(optics_scale(0) > 0.0 && optics_scale(0) < 0.5);
+        assert!(optics_scale(100) > 1.2);
+        for s in 1..=100 {
+            assert!(optics_scale(s) >= optics_scale(s - 1));
+        }
+    }
+
+    #[test]
+    fn floating_profile_has_20_dip_prismatic_bevel_and_clear_center() {
+        assert_eq!(floating_profile(0., 0., [40.; 2], 8., 1., true), 0);
+        let crest = floating_profile(0., -39.4, [40.; 2], 8., 1., true);
+        let bevel = floating_profile(-36.0, -36.0, [40.; 2], 8., 1., true);
+        assert!((crest >> 24) >= 120, "expected crisp top specular crest, got {crest:#x}");
+        assert!((bevel >> 24) >= 10, "expected curved corner optical bevel, got {bevel:#x}");
+        // Outer top-left corner caustic carries subtle cool-blue/cyan dispersion (B > R).
+        let r = (bevel >> 16) & 255;
+        let b = bevel & 255;
+        assert!(b >= r, "expected cool corner dispersion, got r={r} b={b}");
+        // Light mode floating glass adds a crisp cool-slate neutral edge silhouette.
+        let dark_neutral = floating_profile(39.4, -39.4, [40.; 2], 8., 1., true);
+        let light_neutral = floating_profile(39.4, -39.4, [40.; 2], 8., 1., false);
+        assert!(
+            (light_neutral >> 24) > (dark_neutral >> 24),
+            "expected stronger light-mode outer edge separation: light={light_neutral:#x} dark={dark_neutral:#x}"
         );
     }
 }

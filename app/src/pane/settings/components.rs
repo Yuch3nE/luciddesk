@@ -71,10 +71,12 @@ pub(super) struct SettingsForm<'a> {
 // letting the gliding accent pill carry the active indicator cleanly.
 pub(super) fn navigation_colors(material: Backdrop, dark: bool) -> [ColorF; 3] {
     let (selected, hovered, selected_hovered) = match (material.base(), dark) {
+        (Backdrop::LiquidGlass, true) => (0.10, 0.065, 0.13),
         (Backdrop::Acrylic, true) => (0.08, 0.055, 0.105),
         (Backdrop::Mica, true) => (0.065, 0.045, 0.085),
         (Backdrop::MicaAlt, true) => (0.075, 0.05, 0.095),
         (_, true) => (0.07, 0.05, 0.09),
+        (Backdrop::LiquidGlass, false) => (0.075, 0.050, 0.095),
         (Backdrop::Acrylic, false) => (0.055, 0.038, 0.072),
         (Backdrop::Mica, false) => (0.042, 0.028, 0.058),
         (Backdrop::MicaAlt, false) => (0.048, 0.034, 0.064),

@@ -3,7 +3,10 @@
 mod effects;
 mod glass;
 pub(super) mod refraction;
-pub(super) use glass::{profile as glass_profile, coverage as glass_coverage};
+pub(super) use glass::{
+    coverage as glass_coverage, optics_scale as glass_optics_scale, profile as glass_profile,
+    strength_ramp as glass_strength_ramp, tint_alpha as glass_tint_alpha,
+};
 mod transition;
 use luciddesk_window::composition::host;
 mod runtime;
@@ -60,6 +63,7 @@ pub struct Acrylic {
     #[cfg(test)]
     effects_queries: std::cell::Cell<usize>,
     disable_backdrop: bool,
+    floating_glass: bool,
     glass: RefCell<Option<glass::Glass>>,
     material_brush: RefCell<Option<(bool, windows::UI::Composition::CompositionBrush)>>,
     // Only an installed background or a running fade owns the HWND policy.
@@ -191,6 +195,7 @@ impl Acrylic {
             #[cfg(test)]
             effects_queries: std::cell::Cell::new(0),
             disable_backdrop: false,
+            floating_glass: false,
             glass: RefCell::new(None),
             material_brush: RefCell::new(None),
             host_backdrop: RefCell::new(Weak::new()),
@@ -270,6 +275,10 @@ impl Acrylic {
 
     pub(super) fn disable_live_backdrop(&mut self) {
         self.disable_backdrop = true;
+    }
+
+    pub(super) fn enable_floating_glass(&mut self) {
+        self.floating_glass = true;
     }
 
     fn apply_rounded_mask(&mut self, width: u32, height: u32, radius: f32) -> Result<()> {

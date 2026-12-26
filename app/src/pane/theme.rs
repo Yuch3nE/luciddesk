@@ -112,7 +112,14 @@ pub(super) fn panel_border_gradient(
     light_text: bool,
     backdrop: luciddesk_core::Backdrop,
 ) -> luciddesk_window::control_style::ElevationGradient {
-    let opacity = stroke_opacity(backdrop);
+    // Liquid Glass renders its own razor-sharp 1px specular edge rim; keep the
+    // D2D fallback hairline whisper-light so it never doubles up on the crest.
+    let glass_scale = if backdrop.base() == luciddesk_core::Backdrop::LiquidGlass {
+        0.15
+    } else {
+        1.0
+    };
+    let opacity = stroke_opacity(backdrop) * glass_scale;
     let (ink, top, bottom) = if light_text {
         (1.0, 0.12, 0.09)
     } else {
@@ -131,7 +138,17 @@ pub(super) fn settings_border_gradient(
     dark: bool,
     backdrop: luciddesk_core::Backdrop,
 ) -> luciddesk_window::control_style::ElevationGradient {
-    luciddesk_window::control_style::panel_border_gradient(dark, stroke_opacity(backdrop))
+    // Floating Liquid Glass draws its own 1px crystal rim in glass.rs;
+    // keep the D2D fallback stroke whisper-light to avoid double borders.
+    let glass_scale = if backdrop.base() == luciddesk_core::Backdrop::LiquidGlass {
+        0.15
+    } else {
+        1.0
+    };
+    luciddesk_window::control_style::panel_border_gradient(
+        dark,
+        stroke_opacity(backdrop) * glass_scale,
+    )
 }
 
 pub(super) fn panel_divider(

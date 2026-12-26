@@ -1170,6 +1170,11 @@ fn settings_opacity_is_independent_and_rgb_preserves_other_channels() {
             assert_eq!(settings_backdrop(base.with_strength(strength), true), base);
         }
     }
+    for strength in [0, 50, 100] {
+        let glass = Backdrop::LiquidGlass.with_strength(strength);
+        assert_eq!(settings_backdrop(glass, true), glass);
+        assert_eq!(settings_backdrop(glass, false), glass);
+    }
     assert_eq!(color_channel(0x123456, 0, 255), 0xff3456);
     assert_eq!(color_channel(0x123456, 1, 0), 0x120056);
     assert_eq!(color_channel(0x123456, 2, 255), 0x1234ff);
@@ -1585,8 +1590,9 @@ fn settings_layout_and_rendering_at_multiple_scales() {
                                     alpha(center, 1), 0,
                                     "the native material must remain visible beneath the titlebar"
                                 );
-                                let card_at = ((((TITLE_HEIGHT + 158.0) * scale) as u32 * width
-                                    + (270.0 * scale) as u32)
+                                let first_card = s.cards[0];
+                                let card_at = ((((first_card.top + 8.0) * scale) as u32 * width
+                                    + ((first_card.left + 8.0) * scale) as u32)
                                     * 4) as usize;
                                 assert!(
                                     overlay[card_at + 3] > 0 && overlay[card_at + 3] < 255,

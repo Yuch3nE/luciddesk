@@ -75,6 +75,7 @@ impl Surface {
                 immediate.Flush();
             }
         }
+        super::menu_idle::request_trim();
     }
     /// Suppress the DWM non-client frame; forced system rounding can still cast a shadow.
     fn disable_window_shadow(hwnd: HWND) -> Result<()> {
@@ -112,6 +113,9 @@ impl Surface {
         Self::disable_window_shadow(hwnd)?;
         let mut surface = Self::create(hwnd, 1.0, gpu_device()?, true, false, DWMWCP_DONOTROUND)?;
         surface.disable_live_backdrop = !luciddesk_window::composition::transient_backdrop_enabled();
+        if let Some(acrylic) = &mut surface.acrylic {
+            acrylic.enable_floating_glass();
+        }
         surface.rounded_backdrop = Some(hwnd);
         surface.pane_corner_radius = 0.0;
         surface.settings_region = Some(if surface.layer.is_some() {
@@ -131,6 +135,9 @@ impl Surface {
         let mut surface = Self::create(hwnd, initial_opacity, gpu_device()?, true, true, DWMWCP_DONOTROUND)?;
         Self::disable_system_frame(hwnd)?;
         surface.disable_live_backdrop = !luciddesk_window::composition::transient_backdrop_enabled();
+        if let Some(acrylic) = &mut surface.acrylic {
+            acrylic.enable_floating_glass();
+        }
         surface.rounded_backdrop = Some(hwnd);
         surface.pane_corner_radius = super::menu::CORNER_RADIUS;
         Ok(surface)
@@ -412,12 +419,24 @@ impl Surface {
     pub(super) fn ink_sample(&self) -> Option<super::acrylic::refraction::Sample> {
         if !self.auto_ink { return None; }
         let acrylic = self.acrylic.as_ref()?;
-        if self.uses_glass() { return acrylic.glass_sample(); }
         let mut material = self.material?;
+        if self.uses_glass() {
+            return Some(acrylic.glass_sample()?.through(material, self.dark));
+        }
         if material.base() == Backdrop::Mica && acrylic.effect_uses_wallpaper() == Some(false) {
             material = Backdrop::Acrylic.with_strength(material.strength().unwrap_or(50));
         }
         Some(self.ink_source.as_ref()?.borrow().sample()?.through(material, self.dark))
+    }
+
+    fn glass_corner_radius(&self) -> f32 {
+        use super::interface_flags::SystemCorners;
+        match self.pane_shadow {
+            Some((true, _, SystemCorners::Round)) => 8.0,
+            Some((true, _, SystemCorners::Small)) => 4.0,
+            Some((true, _, SystemCorners::Square)) => 0.0,
+            _ => self.pane_corner_radius,
+        }
     }
 
     /// Position changes can also switch ink when the wallpaper contrast changes.
@@ -429,24 +448,18 @@ impl Surface {
             if let Some(source) = &self.ink_source {
                 // Mica samples Windows wallpaper, not a running desktop player.
                 let live = enabled && acrylic.effect_uses_wallpaper() != Some(true);
-                let _ = source.borrow_mut().update(None, self.hwnd, w, h, 0., live);
+                let _ = source.borrow_mut().update(None, self.hwnd, w, h, 0., 1., self.dark, live);
             }
             return Ok(false);
         }
-        let radius = self.pane_corner_radius * super::window::common::scale(self.hwnd.0);
-        acrylic.update_refraction(enabled, self.auto_ink, w, h, radius.clamp(0., w.min(h) as f32 * 0.5))
+        let radius = (self.glass_corner_radius() * super::window::common::scale(self.hwnd.0))
+            .clamp(0., w.min(h) as f32 * 0.5);
+        acrylic.resize_glass(w, h, radius)?;
+        acrylic.update_refraction(enabled, self.auto_ink, w, h, radius)
     }
 
     pub(super) fn uses_glass(&self) -> bool {
         self.material.is_some_and(|m| m.base() == Backdrop::LiquidGlass)
-    }
-
-    pub(super) fn glass_pointer(&self, x: Option<i32>) {
-        if self.uses_glass()
-            && let Some(acrylic) = &self.acrylic
-        {
-            acrylic.glass_pointer(x);
-        }
     }
 
     pub fn material(&mut self, hwnd: HWND, material: Backdrop) -> Result<()> {
@@ -496,18 +509,25 @@ impl Surface {
             ));
         }
         self.target.resize(width, height)?;
+        let uses_glass = self.uses_glass();
         if let (Some(hwnd), Some(acrylic)) = (self.rounded_backdrop, &mut self.acrylic) {
             let scale = super::window::common::scale(hwnd.0);
-            acrylic.round_corners(
-                width,
-                height,
-                if self.pane_shadow.is_some_and(|(enabled, _, _)| enabled) || self.pane_corner_radius == 0.0 {
-                    0.0
-                } else {
-                    self.pane_corner_radius * scale
-                },
-            )?;
-            self.refresh_refraction(super::interface_flags::refract_wallpaper())?;
+            let radius = if self.pane_shadow.is_some_and(|(enabled, _, _)| enabled)
+                || self.pane_corner_radius == 0.0
+            {
+                0.0
+            } else {
+                self.pane_corner_radius * scale
+            };
+            acrylic.round_corners(width, height, radius)?;
+            if self.pane_shadow.is_some() {
+                self.refresh_refraction(super::interface_flags::refract_wallpaper())?;
+            } else if uses_glass {
+                // Floating Liquid Glass (Settings, Flyouts) uses HostBackdrop
+                // rather than wallpaper refraction; keep its 20 DIP optical
+                // bevel rim synced to the live window dimensions and radius.
+                acrylic.resize_glass(width, height, radius)?;
+            }
         }
         Ok(())
     }

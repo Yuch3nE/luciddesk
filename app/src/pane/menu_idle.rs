@@ -60,6 +60,15 @@ pub(super) fn note_activity() {
     }
 }
 
+/// Schedule a debounced DXGI + process-heap trim after transient resource bursts
+/// (closing Settings, retiring hidden surfaces, finishing wallpaper decode).
+pub(super) fn request_trim() {
+    REQUESTED.set(true);
+    if !ACTIVE.get() && TIMER.get().is_none() {
+        arm(QUIET);
+    }
+}
+
 fn arm(delay: Duration) {
     let timer = unsafe { SetTimer(null_mut(), 0, delay.as_millis() as u32, Some(tick)) };
     if timer != 0 {
