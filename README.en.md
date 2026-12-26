@@ -69,13 +69,15 @@ See the [user manual](docs/usage.en.md) for everyday workflows, and the [online 
 
 | Feature | What you can do |
 | --- | --- |
-| Desktop panels and tabs | Group icons by project, merge panels into tabs or detach them, and choose between **Fill** and **Left aligned** tab bars |
+| Desktop panels and tabs | Group icons by project, merge or detach panels, and choose **Tab** or **Button** styling with **Fill** or **Left aligned** placement |
 | Automatic classification | Sort new icons automatically by extension, keyword, regex, or icon type; includes built-in templates, a dedicated **Organize now** preview window, and **Undo last organization** |
 | Arrangement and sorting | Use **Auto arrange icons**, **Align to grid**, or free placement; sort by name, modified date, type, or size |
-| Per-panel views | Choose **Icons and names**, **Icons only** (Small / Medium / Large), or **List** view independently for every desktop or folder panel |
+| Per-panel settings | Open **… → Settings for this panel** to change the layout, choose a view (**Icons and names**, **Icons only**, or **List**), or override the global theme and material independently |
 | Folder panels | Browse folders and subfolders directly on the desktop, syncing File Explorer's hidden-item and extension settings, with optional **Colored folder icon** headers and automatic refresh |
 | Search and preview | Find local files with Everything and press Space to preview a selection with QuickLook or PowerToys Peek |
-| Appearance and focus | Customize app theme, window material (Solid color / Acrylic / Mica / Mica Alt), corner rounding, fonts, **Bold titles**, and **Edge snapping**; **Collapse panel**, enable **Auto-collapse**, **Lock panel**, or pin **Always on top** |
+| Appearance and focus | Customize materials, corners, fonts, bold titles and edge snapping. Use **Auto-collapse** to save space. Lock panels, keep them on top, or use **Expand on hover** to peek inside a collapsed panel |
+| GPU acceleration | On by default. In **Settings → General → Graphics**, let Windows choose the GPU, select one yourself, or turn acceleration off for CPU rendering |
+| File context menus | Use the compact menu on Windows 11 or hold **Shift** and right-click a file in a panel or search results to open its classic menu |
 | Double-click to hide | Enable under **Settings → General → Desktop actions**, then double-click empty desktop space to hide or restore icons and panels |
 | Start at sign-in | Manage startup in **Settings → General → Startup**. If Windows has disabled the entry, open Windows Startup Apps from there to re-enable it |
 | Backup and restore | Back up settings and panel layouts automatically or manually, export copies, restore from history, and **Undo this restore** |

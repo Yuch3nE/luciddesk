@@ -31,6 +31,10 @@ Click **…** in the panel header or right-click empty panel space to open the p
 | Fix the panel’s position, size, and name | Enable **Lock panel** (you can still organize icons, sort, or switch tabs) |
 | Keep a panel above other windows | Enable **Always on top** |
 
+Choose **… → Settings for this panel** to adjust the layout and view. The theme and material can each follow the global setting or use a local choice. For example, keep the global theme and choose a solid background for just one folder panel. **Reset this panel** asks for confirmation before clearing its custom layout, view and appearance.
+
+Enable **Expand on hover** in **Settings → Panel layout** to peek inside a manually collapsed panel. Move the pointer away to collapse it again.
+
 With **Auto-collapse** enabled, the panel collapses about 600 ms after the pointer leaves and expands after about 120 ms over the title bar. If you collapse it manually with the pointer still on the title bar, move away and back to expand it. Turning off auto-collapse restores your last manual choice.
 
 You can drag files directly from a desktop panel into Windows Terminal and other apps (for example, to insert file paths). If you drag an icon over another window and return to a panel, it lands where you release it.
@@ -70,6 +74,8 @@ Combine related desktop panels into one window and switch between them using tab
 - **Merge:** Drag one desktop panel onto another’s header and release when the merge preview appears.
 - **Detach:** Right-click a tab and choose **Detach as panel**.
 - **Switch or close:** `Ctrl + Tab` moves to the next tab, `Ctrl + Shift + Tab` moves to the previous tab, and `Ctrl + W` closes the current tab.
+
+In **Settings → Panel layout → Tab style**, choose **Tab** or **Button**. Both styles support the same alignment options.
 
 Under **Settings → Panel layout → Tab alignment**, choose **Fill** (default) or **Left aligned**:
 - **Left aligned:** Sizes tabs to their titles while keeping the collapse and menu buttons visible; when space gets tight, tabs shrink evenly and full titles appear on hover.
@@ -136,6 +142,10 @@ In **Theme & materials** for all panels or an individual panel, set **Panel text
 **Text readability → Advanced options** keeps your existing overrides. **Text contrast backing** changes the entire panel background and disables local color selection. To use both automatic effects, turn backing off and set **Text shadow** to **Automatic**.
 
 Liquid Glass and translucent solid colors sample the wallpaper. Reduced-strength Acrylic and Mica also account for the material tint and approximate blur. Still images work with refraction off. Animated wallpapers require **Live wallpaper refraction**. Mica continues to use the Windows wallpaper. When sampling is unavailable, the panel uses the material and theme colors.
+
+### GPU acceleration
+
+In **Settings → General → Graphics**, **GPU acceleration** is on by default. **Rendering GPU** defaults to **Automatic**, so Windows chooses the GPU. You can also select a specific GPU. Turning acceleration off switches panels to CPU rendering (WARP) immediately. Turning it back on restores the previous GPU selection.
 
 ### Defaults and existing panels
 
