@@ -119,6 +119,19 @@ impl GpuDevice {
         Self::open(D3D_DRIVER_TYPE_WARP, None)
     }
 
+    fn hardware(id: &str, on_fallback: &mut impl FnMut(&windows_core::Error)) -> Result<Self> {
+        if id.is_empty() {
+            return Self::new();
+        }
+        Self::selected(id).or_else(|error| {
+            on_fallback(&error);
+            Ok(Self {
+                fallback: true,
+                ..Self::new()?
+            })
+        })
+    }
+
     fn selected(id: &str) -> Result<Self> {
         let (_, adapter) = adapters()?
             .into_iter()
@@ -232,13 +245,13 @@ fn invalidate_device() {
     drop(GPU_DEVICE.take());
 }
 
-/// Keep dormant adapter choices without restarting software or automatic devices.
+/// Keep the chosen GPU dormant while using software rendering.
 /// Returns true when existing surfaces need to be recreated.
 #[must_use]
 pub fn configure_graphics(preferences: GraphicsPreferences) -> bool {
     let changed = PREFERENCES.with_borrow_mut(|old| {
         let changed = old.mode != preferences.mode
-            || (preferences.mode == RenderMode::Hardware && old.adapter != preferences.adapter);
+            || (preferences.mode != RenderMode::Software && old.adapter != preferences.adapter);
         *old = preferences;
         changed
     });
@@ -258,34 +271,32 @@ fn create_device(mut on_fallback: impl FnMut(&windows_core::Error)) -> Result<Gp
         .as_deref()
         .is_some_and(|value| value.eq_ignore_ascii_case("warp"));
     let prefs = PREFERENCES.with_borrow(Clone::clone);
-    let mut fallback = false;
-    let mut device = if forced || prefs.mode == RenderMode::Software {
+    if forced || prefs.mode == RenderMode::Software {
+        return Ok(GpuDevice {
+            forced,
+            ..GpuDevice::new_warp()?
+        });
+    }
+
+    // Automatic acceleration keeps the low-refresh monitor on WARP. When
+    // hardware is used, the GPU selection applies independently of that policy.
+    let prefer_warp =
+        prefs.mode == RenderMode::Auto && PREFER_WARP.get() && override_value.is_none();
+    let preferred = if prefer_warp {
         GpuDevice::new_warp()
-    } else if prefs.mode == RenderMode::Auto && PREFER_WARP.get() && override_value.is_none() {
-        GpuDevice::new_warp().or_else(|error| {
-            fallback = true;
-            on_fallback(&error);
-            GpuDevice::new()
-        })
     } else {
-        if prefs.mode == RenderMode::Hardware && !prefs.adapter.is_empty() {
-            match GpuDevice::selected(&prefs.adapter) {
-                Ok(device) => return Ok(device),
-                Err(error) => {
-                    fallback = true;
-                    on_fallback(&error);
-                }
-            }
-        }
-        GpuDevice::new().or_else(|error| {
-            fallback = true;
-            on_fallback(&error);
-            GpuDevice::new_warp()
-        })
-    }?;
-    device.fallback = fallback;
-    device.forced = forced;
-    Ok(device)
+        GpuDevice::hardware(&prefs.adapter, &mut on_fallback)
+    };
+    preferred.or_else(|error| {
+        on_fallback(&error);
+        let mut backup = if prefer_warp {
+            GpuDevice::hardware(&prefs.adapter, &mut on_fallback)?
+        } else {
+            GpuDevice::new_warp()?
+        };
+        backup.fallback = true;
+        Ok(backup)
+    })
 }
 
 /// # Errors

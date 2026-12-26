@@ -503,6 +503,9 @@ fn graphics_defaults_survive_upgrades_and_gpu_changes_are_atomic() {
     std::fs::write(&file, "config_version = 1\n# existing configuration\n").unwrap();
     let store = super::WorkspaceStore::open(&path).unwrap();
     assert_eq!(store.graphics_preferences().unwrap(), GraphicsPreferences::default());
+    let defaults = store.settings().unwrap();
+    assert_eq!(defaults["graphics.mode"], Text("auto".into()));
+    assert_eq!(defaults["graphics.adapter"], Text("auto".into()));
     let gpu = r"pnp:pci\ven_10de&dev_2702\card1";
     store.save_preference("graphics_adapter", gpu).unwrap();
     for mode in [RenderMode::Hardware, RenderMode::Software, RenderMode::Auto] {
@@ -521,7 +524,9 @@ fn graphics_defaults_survive_upgrades_and_gpu_changes_are_atomic() {
     ])).is_err());
     assert_eq!(std::fs::read_to_string(&file).unwrap(), before);
     store.save_preference("graphics_adapter", "").unwrap();
-    assert_eq!(store.graphics_preferences().unwrap(), GraphicsPreferences::default());
+    assert_eq!(store.settings().unwrap()["graphics.adapter"], Text("auto".into()));
+    let reopened = super::WorkspaceStore::open(&path).unwrap();
+    assert_eq!(reopened.graphics_preferences().unwrap(), GraphicsPreferences::default());
 }
 
 #[test]

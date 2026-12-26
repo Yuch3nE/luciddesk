@@ -46,7 +46,7 @@ level = "error"
 
 [graphics]
 mode = "auto"
-adapter = ""
+adapter = "auto"
 
 [appearance]
 theme = "system"
@@ -376,7 +376,7 @@ fn update(doc: &mut DocumentMut, key: &str, raw: &str) -> Result<(), StoreError>
     let flag = |s: &str| s.parse::<bool>().map_err(io);
     match key {
         "graphics_mode" => set(doc, &["graphics", "mode"], value(raw)),
-        "graphics_adapter" => set(doc, &["graphics", "adapter"], value(raw)),
+        "graphics_adapter" => set(doc, &["graphics", "adapter"], value(if raw.is_empty() { "auto" } else { raw })),
         "cli_enabled" => { set(doc, &["cli", "enabled"], value(flag(raw)?)); }
         "auto_check_updates" => { set(doc, &["updates", "auto_check"], value(flag(raw)?)); }
         "log_level" => { validate_log_level(raw)?; set(doc, &["diagnostics", "level"], value(raw)); }
@@ -646,7 +646,9 @@ impl WorkspaceStore {
         let mode = self.preference("graphics_mode")?;
         Ok(GraphicsPreferences {
             mode: graphics_mode(mode.as_deref().unwrap_or("auto"))?,
-            adapter: self.preference("graphics_adapter")?.unwrap_or_default(),
+            adapter: self.preference("graphics_adapter")?
+                .filter(|id| id != "auto")
+                .unwrap_or_default(),
         })
     }
 

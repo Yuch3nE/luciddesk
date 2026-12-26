@@ -403,16 +403,18 @@ fn settings_switches_renderers_on_the_same_window() {
     draw("auto", "");
     assert!(draw("software", "").software);
     for choice in adapter_choices().unwrap() {
-        let status = draw("hardware", &choice.id);
-        if !status.fallback && !status.forced {
-            assert!(!status.software);
-            assert_eq!(status.name, choice.name);
+        for mode in ["auto", "hardware"] {
+            let status = draw(mode, &choice.id);
+            if !status.fallback && !status.forced {
+                assert!(!status.software);
+                assert_eq!(status.name, choice.name);
+            }
         }
     }
     let status = draw("hardware", "missing");
     assert!(status.fallback || status.forced);
     assert!(draw("software", "missing").software);
-    draw("auto", "missing");
+    draw("auto", "");
 }
 
 #[cfg(test)]
