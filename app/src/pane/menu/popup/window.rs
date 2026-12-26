@@ -62,7 +62,6 @@ impl Content {
 
 struct Input {
     metrics: RowMetrics,
-    menu_height: f32,
     focus: Option<MenuTarget>,
     down: Option<MenuTarget>,
     pointer: POINT,
@@ -135,7 +134,6 @@ pub(super) fn create(
     }
     let input = Input {
         metrics,
-        menu_height: metrics.menu_height(rows, level.action_bar.as_ref()),
         focus: selected.map(MenuTarget::Row),
         down: None,
         pointer,

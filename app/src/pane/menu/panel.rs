@@ -1,6 +1,7 @@
 //! Pane, tab, list-column and monitor commands. The rows and their actions
 //! share IDs and the same view, size and column tables.
 use super::{Entry, check_entry, entry};
+use crate::i18n::text;
 use crate::pane::{Event, GroupModel, ViewMode, columns, tabs};
 use luciddesk_core::{IconSize, PanelId};
 use std::cell::RefCell;
@@ -61,20 +62,24 @@ impl Checks {
     }
 }
 
+fn command(id: i32, key: &'static str) -> Entry {
+    entry(id, text(key), "", "")
+}
+
 fn view_entries(model: &GroupModel, show_arrangement: bool) -> Vec<Entry> {
     let list_view = model.is_list();
     let display = model.icon_display;
     let current = ViewMode::current(list_view, display);
     let mut rows: Vec<_> = ViewMode::CHOICES
         .into_iter()
-        .map(|(id, key, mode)| check_entry(id, crate::i18n::text(key), mode == current))
+        .map(|(id, key, mode)| check_entry(id, text(key), mode == current))
         .collect();
     if !list_view && display.icon_only {
         rows.push(entry(0, "", "", ""));
         rows.extend(
-            ICON_SIZES.into_iter().map(|(id, key, size)| {
-                check_entry(id, crate::i18n::text(key), display.size == size)
-            }),
+            ICON_SIZES
+                .into_iter()
+                .map(|(id, key, size)| check_entry(id, text(key), display.size == size)),
         );
     }
     if show_arrangement && !list_view && model.folder.is_none() {
@@ -82,12 +87,12 @@ fn view_entries(model: &GroupModel, show_arrangement: bool) -> Vec<Entry> {
             entry(0, "", "", ""),
             check_entry(
                 ALIGN_TO_GRID,
-                crate::i18n::text("ui-align-icons-to-grid"),
+                text("ui-align-icons-to-grid"),
                 !model.free_layout,
             ),
             check_entry(
                 AUTO_ARRANGE,
-                crate::i18n::text("ui-auto-arrange-icons"),
+                text("ui-auto-arrange-icons"),
                 !model.fixed_grid,
             ),
         ]);
@@ -110,13 +115,13 @@ pub(in crate::pane) fn pane_entries(
         .map(|index| (index, model.tabs.len()));
     let tab_menu = tab_context.is_some() && position.is_some();
     let folder = model.folder.is_some();
-    let mut rows = Vec::new();
+    let mut rows = Vec::with_capacity(22);
     let tabs = (!folder).then(|| tab_entries(&mut rows, position, model.locked, tab_menu, active));
 
     if !tab_menu || active {
         rows.push(Entry {
             children: view_entries(model, !tab_menu),
-            ..entry(22, crate::i18n::text("ui-view"), "", "")
+            ..command(22, "ui-view")
         });
     }
     let sort = if folder {
@@ -126,95 +131,70 @@ pub(in crate::pane) fn pane_entries(
     };
     rows.push(Entry {
         children: sort_entries(sort),
-        ..entry(51, crate::i18n::text("ui-sort-by"), "", "")
+        ..command(51, "ui-sort-by")
     });
     if folder {
         if model.is_list() {
             rows.push(Entry {
                 children: column_entries(model.folder_visible_columns),
-                ..entry(24, crate::i18n::text("ui-columns"), "", "")
+                ..command(24, "ui-columns")
             });
         }
         rows.extend([
             entry(0, "", "", ""),
-            entry(
-                OPEN_FOLDER,
-                crate::i18n::text("ui-open-in-file-explorer"),
-                "",
-                "",
-            ),
-            entry(CHANGE_FOLDER, crate::i18n::text("ui-change-folder"), "", ""),
+            command(OPEN_FOLDER, "ui-open-in-file-explorer"),
+            command(CHANGE_FOLDER, "ui-change-folder"),
         ]);
     }
     rows.extend([
-        entry(REFRESH, crate::i18n::text("ui-refresh"), "", "F5"),
+        entry(REFRESH, text("ui-refresh"), "", "F5"),
         entry(0, "", "", ""),
     ]);
     if !model.locked && !tab_menu {
-        rows.push(entry(RENAME, crate::i18n::text("ui-rename-panel"), "", ""));
+        rows.push(command(RENAME, "ui-rename-panel"));
     }
     rows.extend(window_controls(model, topmost));
     rows.push(Entry {
         children: vec![
-            entry(
-                NEW_PANE,
-                crate::i18n::text("ui-new-group-panel"),
-                "\u{e710}",
-                "",
-            ),
-            entry(
-                NEW_FOLDER,
-                crate::i18n::text("ui-new-folder-panel"),
-                "\u{e8f4}",
-                "",
-            ),
+            entry(NEW_PANE, text("ui-new-group-panel"), "\u{e710}", ""),
+            entry(NEW_FOLDER, text("ui-new-folder-panel"), "\u{e8f4}", ""),
         ],
-        ..entry(50, crate::i18n::text("ui-new-group"), "", "")
+        ..command(50, "ui-new-group")
     });
     rows.extend(tabs);
     rows.extend([
-        entry(
-            PANEL_SETTINGS,
-            crate::i18n::text("ui-panel-settings"),
-            "",
-            "",
-        ),
-        entry(SETTINGS, crate::i18n::text("ui-settings"), "", ""),
+        command(PANEL_SETTINGS, "ui-panel-settings"),
+        command(SETTINGS, "ui-settings"),
         entry(0, "", "", ""),
-        entry(CLOSE, crate::i18n::text("ui-close-panel"), "", ""),
+        command(CLOSE, "ui-close-panel"),
     ]);
     rows
 }
 
 fn window_controls(model: &GroupModel, topmost: bool) -> [Entry; 5] {
     [
-        entry(
+        command(
             COLLAPSE,
-            crate::i18n::text(if model.collapsed {
+            if model.collapsed {
                 "ui-expand-panel"
             } else {
                 "ui-collapse-panel"
-            }),
-            "",
-            "",
+            },
         ),
-        check_entry(
-            AUTO_HIDE,
-            crate::i18n::text("ui-auto-collapse"),
-            model.auto_hide,
-        ),
-        check_entry(LOCK, crate::i18n::text("ui-lock-panel"), model.locked),
-        check_entry(TOPMOST, crate::i18n::text("ui-always-on-top"), topmost),
+        check_entry(AUTO_HIDE, text("ui-auto-collapse"), model.auto_hide),
+        check_entry(LOCK, text("ui-lock-panel"), model.locked),
+        check_entry(TOPMOST, text("ui-always-on-top"), topmost),
         entry(0, "", "", ""),
     ]
 }
 
 pub(in crate::pane) fn monitor_entries(model: &GroupModel, topmost: bool) -> Vec<Entry> {
-    let mut rows = Vec::from(window_controls(model, topmost));
+    let mut rows = Vec::with_capacity(8);
+    rows.extend(window_controls(model, topmost));
     rows.extend([
-        entry(SETTINGS, crate::i18n::text("monitor-settings"), "", ""),
+        command(SETTINGS, "monitor-settings"),
         entry(0, "", "", ""),
-        entry(CLOSE, crate::i18n::text("ui-close-panel"), "", ""),
+        command(CLOSE, "ui-close-panel"),
     ]);
     rows
 }
@@ -226,54 +206,41 @@ fn tab_entries(
     tab_menu: bool,
     active: bool,
 ) -> Entry {
-    let create = entry(NEW_TAB, crate::i18n::text("ui-new-group-tab"), "", "");
+    let create = command(NEW_TAB, "ui-new-group-tab");
     let Some((index, count)) = position else {
         return create;
     };
+    let shortcut = |id, key, keys| entry(id, text(key), "", if active { keys } else { "" });
     let navigation = [
-        entry(
-            PREVIOUS_TAB,
-            crate::i18n::text("ui-previous-tab"),
-            "",
-            if active { "Ctrl+Shift+Tab" } else { "" },
-        ),
-        entry(
-            NEXT_TAB,
-            crate::i18n::text("ui-next-tab"),
-            "",
-            if active { "Ctrl+Tab" } else { "" },
-        ),
+        shortcut(PREVIOUS_TAB, "ui-previous-tab", "Ctrl+Shift+Tab"),
+        shortcut(NEXT_TAB, "ui-next-tab", "Ctrl+Tab"),
     ];
     let management = [
         Entry {
             enabled: index > 0,
-            ..entry(MOVE_LEFT, crate::i18n::text("ui-move-left"), "", "")
+            ..command(MOVE_LEFT, "ui-move-left")
         },
         Entry {
             enabled: index + 1 < count,
-            ..entry(MOVE_RIGHT, crate::i18n::text("ui-move-right"), "", "")
+            ..command(MOVE_RIGHT, "ui-move-right")
         },
         Entry {
             enabled: !locked,
-            ..entry(DETACH_TAB, crate::i18n::text("ui-detach-as-panel"), "", "")
+            ..command(DETACH_TAB, "ui-detach-as-panel")
         },
     ];
-    let close = entry(
-        CLOSE_TAB,
-        crate::i18n::text("ui-close-tab"),
-        "",
-        if active { "Ctrl+W" } else { "" },
-    );
+    let close = shortcut(CLOSE_TAB, "ui-close-tab", "Ctrl+W");
     let children = if tab_menu {
         rows.push(create);
         if !locked {
-            rows.push(entry(RENAME, crate::i18n::text("ui-rename-tab"), "", ""));
+            rows.push(command(RENAME, "ui-rename-tab"));
         }
         rows.extend(management);
         rows.extend([close, entry(0, "", "", "")]);
         Vec::from(navigation)
     } else {
-        let mut children = vec![create, entry(0, "", "", "")];
+        let mut children = Vec::with_capacity(9);
+        children.extend([create, entry(0, "", "", "")]);
         children.extend(navigation);
         children.extend(management);
         children.extend([entry(0, "", "", ""), close]);
@@ -281,7 +248,7 @@ fn tab_entries(
     };
     Entry {
         children,
-        ..entry(39, crate::i18n::text("ui-tabs"), "", "")
+        ..command(39, "ui-tabs")
     }
 }
 

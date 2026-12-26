@@ -2,8 +2,7 @@
 //! through the parent level for as long as its native window is alive.
 use super::{
     ActionBar, Anchor, Entry, FlyoutMaterial, Placement, RowMetrics, file_menu_origin,
-    flyout_height_styled, flyout_pixel_size, standard_menu_origin, submenu_origin,
-    tray_menu_origin,
+    flyout_pixel_size, standard_menu_origin, submenu_origin, tray_menu_origin,
 };
 use crate::{
     pane::{
@@ -252,12 +251,12 @@ fn show_level(
         _ => None,
     };
     let parent_row = submenu.as_ref().map(|child| child.parent_row);
-    let mut metrics = RowMetrics::new(action_bar.as_ref(), win11_style, scale);
     let downlevel = crate::pane::composition::downlevel_transient_windows();
     let animate = luciddesk_window::controls::motion::animations_enabled();
 
     let picker_anchor = picker_options.map(|options| options.anchor);
     let rows = entries.rows();
+    let mut metrics = RowMetrics::new(rows, action_bar.as_ref(), win11_style, scale);
     let (content, bounds) = if let Some(options) = picker_options {
         let Ok(picker) = dropdown::Popup::new(rows, options, work, scale) else {
             return 0;
@@ -335,9 +334,8 @@ fn command_bounds(
 ) -> RECT {
     let work = screen.work;
     let scale = screen.scale();
-    let height_dip = flyout_height_styled(rows, action_bar.as_ref(), *metrics);
     let (width, full_height) =
-        flyout_pixel_size(width_dip, height_dip, scale, action_bar.is_some());
+        flyout_pixel_size(width_dip, metrics.menu_height, scale, action_bar.is_some());
     let margin = (8.0 * scale).round() as i32;
     let width = width.min((work.right - work.left - 2 * margin).max(1));
     let height = full_height.min((work.bottom - work.top - 2 * margin).max(1));

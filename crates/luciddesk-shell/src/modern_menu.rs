@@ -608,34 +608,26 @@ fn find_raw_by_verb<'a>(raw_items: &'a [RawMenuItem], verbs: &[&str]) -> Option<
 fn find_share_with_index(raw_items: &[RawMenuItem]) -> Option<usize> {
     raw_items.iter().position(|r| {
         !r.submenu.0.is_null()
-            && (r.verb.as_deref().is_some_and(|v| {
-                v.eq_ignore_ascii_case("Windows.Share")
-                    || v.eq_ignore_ascii_case("sharing")
-                    || v.eq_ignore_ascii_case("share")
-                    || v.eq_ignore_ascii_case("giveaccessto")
-            }) || matches!(
-                normalize_menu_label(&r.label).as_str(),
-                "give access to"
-                    | "share with"
-                    | "共享对象"
-                    | "授予访问权限"
-                    | "授與存取權給"
-                    | "アクセスを許可する"
-                    | "액세스 권한 부여"
-                    | "zugriff gewähren auf"
-                    | "предоставить доступ к"
-            ))
+            && (matches_verb(r, &["Windows.Share", "sharing", "share", "giveaccessto"])
+                || matches!(
+                    normalize_menu_label(&r.label).as_str(),
+                    "give access to"
+                        | "share with"
+                        | "共享对象"
+                        | "授予访问权限"
+                        | "授與存取權給"
+                        | "アクセスを許可する"
+                        | "액세스 권한 부여"
+                        | "zugriff gewähren auf"
+                        | "предоставить доступ к"
+                ))
     })
 }
 
 fn find_open_with_index(raw_items: &[RawMenuItem]) -> Option<usize> {
     raw_items
         .iter()
-        .position(|r| {
-            r.verb
-                .as_deref()
-                .is_some_and(|v| v.eq_ignore_ascii_case("openas"))
-        })
+        .position(|r| matches_verb(r, &["openas"]))
         .or_else(|| {
             // Some Windows builds attach the "Open with" submenu with no canonical verb on the
             // parent popup row (verb lives only on its lazy children or label matches).
@@ -655,31 +647,26 @@ fn find_open_with_index(raw_items: &[RawMenuItem]) -> Option<usize> {
         })
 }
 
-fn selection_is_in_sync_root(selected: &[ShellIdentity], sync_roots: &[PathBuf]) -> bool {
-    if selected.is_empty() || sync_roots.is_empty() {
-        return false;
-    }
-    selected.iter().all(|id| {
-        let Some(path) = id.file_system_path() else {
-            return false;
-        };
-        path_is_under_any_root(path, sync_roots)
-    })
+fn selection_is_in_sync_root(selected: &[ShellIdentity], roots: &[PathBuf]) -> bool {
+    !selected.is_empty()
+        && !roots.is_empty()
+        && selected.iter().all(|item| {
+            item.file_system_path()
+                .is_some_and(|path| path_is_under_any_root(path, roots))
+        })
 }
 
 fn path_is_under_any_root(path: &Path, roots: &[PathBuf]) -> bool {
-    let norm_path = path.to_string_lossy().to_ascii_lowercase();
+    let path = path.to_string_lossy();
+    let path = path.as_bytes();
     roots.iter().any(|root| {
-        let norm_root = root
-            .to_string_lossy()
-            .trim_end_matches('\\')
-            .to_ascii_lowercase();
-        if norm_root.is_empty() {
-            return false;
-        }
-        norm_path == norm_root
-            || (norm_path.starts_with(&norm_root)
-                && norm_path.as_bytes().get(norm_root.len()) == Some(&b'\\'))
+        let root = root.to_string_lossy();
+        let root = root.trim_end_matches('\\').as_bytes();
+        !root.is_empty()
+            && matches!(path.get(root.len()), None | Some(b'\\'))
+            && path
+                .get(..root.len())
+                .is_some_and(|prefix| prefix.eq_ignore_ascii_case(root))
     })
 }
 
@@ -774,41 +761,7 @@ impl SelectionItemKind {
 }
 
 fn parse_guid(text: &str) -> Option<GUID> {
-    let trimmed = text.trim().trim_start_matches('{').trim_end_matches('}');
-    let parts: Vec<&str> = trimmed.split('-').collect();
-    if parts.len() != 5 {
-        return None;
-    }
-    let d1 = u32::from_str_radix(parts[0], 16).ok()?;
-    let d2 = u16::from_str_radix(parts[1], 16).ok()?;
-    let d3 = u16::from_str_radix(parts[2], 16).ok()?;
-    if parts[3].len() != 4 || parts[4].len() != 12 {
-        return None;
-    }
-    let mut d4 = [0u8; 8];
-    d4[0] = u8::from_str_radix(&parts[3][0..2], 16).ok()?;
-    d4[1] = u8::from_str_radix(&parts[3][2..4], 16).ok()?;
-    for i in 0..6 {
-        d4[2 + i] = u8::from_str_radix(&parts[4][i * 2..i * 2 + 2], 16).ok()?;
-    }
-    Some(GUID::from_values(d1, d2, d3, d4))
-}
-
-fn format_guid_braced(guid: &GUID) -> String {
-    format!(
-        "{{{:08X}-{:04X}-{:04X}-{:02X}{:02X}-{:02X}{:02X}{:02X}{:02X}{:02X}{:02X}}}",
-        guid.data1,
-        guid.data2,
-        guid.data3,
-        guid.data4[0],
-        guid.data4[1],
-        guid.data4[2],
-        guid.data4[3],
-        guid.data4[4],
-        guid.data4[5],
-        guid.data4[6],
-        guid.data4[7],
-    )
+    GUID::try_from(text.trim().trim_start_matches('{').trim_end_matches('}')).ok()
 }
 
 windows_core::link!("shlwapi.dll" "system" fn SHLoadIndirectString(
@@ -883,5 +836,21 @@ fn copy_paths_to_clipboard(owner: HWND, selected: &[ShellIdentity]) -> Result<()
         })();
         let _ = CloseClipboard();
         copy_result
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sync_roots_match_only_complete_path_components() {
+        let roots = [PathBuf::from(r"C:\Cloud\资料\")];
+        for path in [r"c:\cloud\资料", r"C:\CLOUD\资料\item.txt"] {
+            assert!(path_is_under_any_root(Path::new(path), &roots));
+        }
+        for path in [r"C:\Cloud", r"C:\Cloud\资料库", r"C:\Cloud\资料.txt"] {
+            assert!(!path_is_under_any_root(Path::new(path), &roots));
+        }
     }
 }

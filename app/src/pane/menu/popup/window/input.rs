@@ -3,8 +3,8 @@ use super::{Input, Window};
 use crate::pane::{
     dropdown,
     menu::{
-        MenuTarget, SubmenuHover, action_button_rect, cancel_submenu_hover, closes_menu,
-        keyboard_focus, pointer_hit_styled, pointer_row_styled,
+        MenuTarget, SubmenuHover, action_button_rect, closes_menu, keyboard_focus,
+        pointer_hit_styled, pointer_row_styled,
         popup::{Content, Level, PendingChild},
         row_top_styled, shift_f10_matches,
     },
@@ -19,13 +19,13 @@ use windows_sys::Win32::{
         Controls::WM_MOUSELEAVE,
         Input::KeyboardAndMouse::{
             GetKeyState, ReleaseCapture, SetCapture, TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent,
-            VK_DOWN, VK_END, VK_ESCAPE, VK_F4, VK_HOME, VK_LEFT, VK_NEXT, VK_PRIOR, VK_RETURN,
-            VK_RIGHT, VK_SHIFT, VK_SPACE, VK_TAB, VK_UP,
+            VK_DOWN, VK_END, VK_ESCAPE, VK_F4, VK_F10, VK_HOME, VK_LEFT, VK_NEXT, VK_PRIOR,
+            VK_RETURN, VK_RIGHT, VK_SHIFT, VK_SPACE, VK_TAB, VK_UP,
         },
         WindowsAndMessaging::{
-            GetCursorPos, PostMessageW, SetTimer, WM_CAPTURECHANGED, WM_CHAR, WM_KEYDOWN,
-            WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_SYSKEYDOWN, WM_TIMER,
-            WindowFromPoint,
+            GetCursorPos, KillTimer, PostMessageW, SetTimer, WM_CAPTURECHANGED, WM_CHAR,
+            WM_KEYDOWN, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_SYSKEYDOWN,
+            WM_TIMER, WindowFromPoint,
         },
     },
 };
@@ -33,12 +33,20 @@ use windows_sys::Win32::{
 const SUBMENU_DELAY_MS: u32 = 200;
 
 impl Input {
+    pub(super) fn cancel_hover(&mut self, hwnd: HWND) {
+        if let Some(hover) = self.submenu_hover.take() {
+            unsafe {
+                KillTimer(hwnd, hover.timer);
+            }
+        }
+    }
+
     fn update_action_tooltip(&mut self, hwnd: HWND, level: &Level) {
         let active = self.action();
         let action_bar = &level.action_bar;
         let scale = level.screen.scale();
         let width = level.bounds.right - level.bounds.left;
-        let menu_height = self.menu_height;
+        let menu_height = self.metrics.menu_height;
         let tip = &mut self.action_tip;
         if let (Some(bar), Some(idx)) = (action_bar.as_ref(), active)
             && let Some(button) = bar.buttons.get(idx)
@@ -71,11 +79,10 @@ impl Input {
         wparam: usize,
         lparam: isize,
     ) -> bool {
-        if self.metrics.viewport.is_none() {
+        if self.metrics.viewport.is_none() || !matches!(message, WM_MOUSEWHEEL | WM_LBUTTONDOWN) {
             return false;
         }
         let rows = level.entries.rows();
-        let scale = level.screen.scale();
         let step = match message {
             WM_MOUSEWHEEL => {
                 self.wheel_remainder += i32::from(((wparam >> 16) as u16).cast_signed());
@@ -87,13 +94,13 @@ impl Input {
                 Some(-3 * ticks as isize)
             }
             WM_LBUTTONDOWN => {
-                let y = f32::from(((lparam >> 16) as u16).cast_signed()) / scale;
+                let y = f32::from(((lparam >> 16) as u16).cast_signed()) / self.metrics.scale;
                 self.metrics.button_at(rows.len(), y)
             }
             _ => None,
         };
         if let Some(delta) = step {
-            cancel_submenu_hover(hwnd, &mut self.submenu_hover);
+            self.cancel_hover(hwnd);
             self.metrics.scroll(rows, delta);
             self.focus = None;
             self.down = None;
@@ -105,9 +112,9 @@ impl Input {
         false
     }
 
-    fn submenu_target(&mut self, hwnd: HWND, level: &Level, timer: usize) -> Option<MenuTarget> {
-        let hover = self.submenu_hover.filter(|hover| hover.timer == timer)?;
-        cancel_submenu_hover(hwnd, &mut self.submenu_hover);
+    fn submenu_target(&mut self, hwnd: HWND, level: &Level) -> Option<MenuTarget> {
+        let hover = self.submenu_hover?;
+        self.cancel_hover(hwnd);
         let mut cursor = POINT::default();
         unsafe {
             if GetCursorPos(&raw mut cursor) == 0
@@ -143,12 +150,13 @@ impl Window {
         if self.input.scroll(hwnd, level, message, wparam, lparam) {
             return Some(0);
         }
-        let mut activate = None;
         match message {
             WM_MOUSEMOVE | WM_LBUTTONDOWN | WM_LBUTTONUP => {
-                activate = self.pointer(hwnd, message, lparam);
+                if let Some(hit) = self.pointer(hwnd, message, lparam) {
+                    self.activate(hit, None);
+                }
             }
-            WM_MOUSEWHEEL if self.content.picker().is_some() => {
+            WM_MOUSEWHEEL => {
                 let popup = self.content.picker_mut()?;
                 if popup
                     .model
@@ -161,7 +169,7 @@ impl Window {
                     common::invalidate(hwnd);
                 }
             }
-            WM_CAPTURECHANGED if self.content.picker().is_some() => {
+            WM_CAPTURECHANGED => {
                 let popup = self.content.picker_mut()?;
                 popup.model.scroll.grab = None;
                 self.input.down = None;
@@ -169,7 +177,7 @@ impl Window {
             }
             WM_MOUSELEAVE => {
                 self.input.tracking_pointer = false;
-                cancel_submenu_hover(hwnd, &mut self.input.submenu_hover);
+                self.input.cancel_hover(hwnd);
                 self.input.down = None;
                 if let Some(tip) = &mut self.input.action_tip {
                     tip.hide();
@@ -182,8 +190,7 @@ impl Window {
                     common::invalidate(hwnd);
                 } else if self.input.pointer_selected && !level.child_active.get() {
                     self.input.pointer_selected = false;
-                    let changed = self.input.focus.take().is_some();
-                    if changed {
+                    if self.input.focus.take().is_some() {
                         common::invalidate(hwnd);
                     }
                 }
@@ -199,11 +206,12 @@ impl Window {
                     .submenu_hover
                     .is_some_and(|hover| hover.timer == wparam) =>
             {
-                activate = self.input.submenu_target(hwnd, level, wparam);
+                if let Some(hit) = self.input.submenu_target(hwnd, level) {
+                    self.activate(hit, None);
+                }
             }
             _ => return None,
         }
-        self.activate(activate, message, wparam);
         Some(0)
     }
 
@@ -327,7 +335,7 @@ impl Window {
 
         if self.input.focus != hit || !self.input.pointer_selected && message == WM_MOUSEMOVE {
             self.input.focus = hit;
-            cancel_submenu_hover(hwnd, &mut self.input.submenu_hover);
+            self.input.cancel_hover(hwnd);
             if message == WM_MOUSEMOVE {
                 self.input.update_action_tooltip(hwnd, level);
                 if let Some(MenuTarget::Row(row)) = hit
@@ -345,11 +353,11 @@ impl Window {
         }
         self.input.pointer_selected = true;
         if message == WM_LBUTTONDOWN {
-            cancel_submenu_hover(hwnd, &mut self.input.submenu_hover);
+            self.input.cancel_hover(hwnd);
             self.input.down = hit;
         }
         if message == WM_LBUTTONUP && self.input.down.take() == hit {
-            cancel_submenu_hover(hwnd, &mut self.input.submenu_hover);
+            self.input.cancel_hover(hwnd);
             return hit;
         }
 
@@ -364,35 +372,31 @@ impl Window {
         lparam: isize,
     ) -> Option<isize> {
         let level = &self.level;
-        let owner = level.owner;
-        let mut activate = None;
         let popup = self.content.picker_mut()?;
+        let mut activate = None;
         match message {
             WM_CHAR => {
-                if let Some(ch) = char::from_u32(wparam as u32) {
-                    popup.model.type_char(ch, Instant::now());
-                    self.input.pointer_selected = false;
-                    self.input.focus = popup.model.focus.map(MenuTarget::Row);
-                    popup.hide_tip();
-                    common::invalidate(hwnd);
-                }
+                let Some(ch) = char::from_u32(wparam as u32) else {
+                    return Some(0);
+                };
+                popup.model.type_char(ch, Instant::now());
             }
             WM_SYSKEYDOWN if matches!(wparam as u16, VK_UP | VK_DOWN) => {
                 level.done.set(true);
+                return Some(0);
             }
             WM_KEYDOWN => {
-                popup.hide_tip();
                 let page = i32::try_from(popup.model.visible.saturating_sub(1).max(1)).unwrap_or(1);
                 match wparam as u16 {
                     VK_ESCAPE | VK_F4 => level.done.set(true),
                     VK_TAB => {
                         level.done.set(true);
                         unsafe {
-                            PostMessageW(owner, WM_KEYDOWN, wparam, lparam);
+                            PostMessageW(level.owner, WM_KEYDOWN, wparam, lparam);
                         }
                     }
                     VK_RETURN | VK_SPACE => {
-                        activate = self.input.row().or(popup.model.focus).map(MenuTarget::Row);
+                        activate = self.input.row().or(popup.model.focus);
                     }
                     VK_UP => popup.model.step(-1),
                     VK_DOWN => popup.model.step(1),
@@ -402,93 +406,84 @@ impl Window {
                     VK_NEXT => popup.model.step(page),
                     _ => {}
                 }
-                self.input.pointer_selected = false;
-                self.input.focus = popup.model.focus.map(MenuTarget::Row);
-                common::invalidate(hwnd);
             }
-
             _ => return None,
         }
-        self.activate(activate, message, wparam);
+        popup.hide_tip();
+        self.input.pointer_selected = false;
+        self.input.focus = popup.model.focus.map(MenuTarget::Row);
+        common::invalidate(hwnd);
+        if let Some(index) = activate {
+            self.activate(MenuTarget::Row(index), Some(wparam as u16));
+        }
         Some(0)
     }
 
     fn key(&mut self, hwnd: HWND, message: u32, wparam: usize) -> Option<isize> {
         let level = &self.level;
         let rows = level.entries.rows();
-        let action_bar = &level.action_bar;
-        let parent_row = level.parent_row;
-        let show_more_command = level.appearance.style.more();
-        let mut activate = None;
+        let bar = level.action_bar.as_ref();
         let key = wparam as u16;
-        let shift_down = unsafe { GetKeyState(i32::from(VK_SHIFT)) } < 0;
-        if let Some(more_id) = shift_f10_matches(key, shift_down, show_more_command) {
-            cancel_submenu_hover(hwnd, &mut self.input.submenu_hover);
+        let shift_down = key == VK_F10 && unsafe { GetKeyState(i32::from(VK_SHIFT)) } < 0;
+        if let Some(more_id) = shift_f10_matches(key, shift_down, level.appearance.style.more()) {
+            self.input.cancel_hover(hwnd);
             level.select(more_id);
             return Some(0);
         }
         if message == WM_SYSKEYDOWN {
             return None;
         }
-        cancel_submenu_hover(hwnd, &mut self.input.submenu_hover);
-        let current_focus = self.input.focus;
-        if closes_menu(key, parent_row.is_some()) {
+        self.input.cancel_hover(hwnd);
+        let current = self.input.focus;
+        let horizontal = matches!(key, VK_LEFT | VK_RIGHT) && self.input.action().is_some();
+        let paging = self.input.metrics.viewport.is_some() && matches!(key, VK_PRIOR | VK_NEXT);
+        if closes_menu(key, level.parent_row.is_some()) {
             level.done.set(true);
-        } else if matches!(key, VK_LEFT | VK_RIGHT) && self.input.action().is_some() {
+        } else if horizontal || paging || matches!(key, VK_UP | VK_DOWN | VK_HOME | VK_END) {
             self.input.pointer_selected = false;
-            if let Some(MenuTarget::Action(idx)) =
-                keyboard_focus(rows, action_bar.as_ref(), current_focus, key)
-            {
-                self.input.focus = Some(MenuTarget::Action(idx));
-                self.input.update_action_tooltip(hwnd, level);
-                common::invalidate(hwnd);
-            }
-        } else if matches!(key, VK_RETURN | VK_SPACE | VK_RIGHT) {
-            self.input.pointer_selected = false;
-            activate = current_focus;
-        } else if matches!(key, VK_UP | VK_DOWN | VK_HOME | VK_END)
-            || self.input.metrics.viewport.is_some() && matches!(key, VK_PRIOR | VK_NEXT)
-        {
-            self.input.pointer_selected = false;
-            let next = if matches!(key, VK_PRIOR | VK_NEXT) {
+            self.input.focus = if paging {
                 self.input
                     .metrics
                     .page(rows, self.input.row(), key == VK_NEXT)
                     .map(MenuTarget::Row)
             } else {
-                keyboard_focus(rows, action_bar.as_ref(), current_focus, key)
+                keyboard_focus(rows, bar, current, key)
             };
-            self.input.focus = next;
-            if let Some(index) = self.input.row() {
-                self.input.metrics.reveal(rows, index);
-            } else if let Some(bar) = action_bar.as_ref() {
-                self.input
-                    .metrics
-                    .scroll(rows, if bar.bottom { isize::MAX } else { isize::MIN });
+            if !horizontal {
+                if let Some(index) = self.input.row() {
+                    self.input.metrics.reveal(rows, index);
+                } else if let Some(bar) = bar {
+                    self.input
+                        .metrics
+                        .scroll(rows, if bar.bottom { isize::MAX } else { isize::MIN });
+                }
             }
             self.input.update_action_tooltip(hwnd, level);
             common::invalidate(hwnd);
+        } else if matches!(key, VK_RETURN | VK_SPACE | VK_RIGHT) {
+            self.input.pointer_selected = false;
+            if let Some(hit) = current {
+                self.activate(hit, Some(key));
+            }
         }
-
-        self.activate(activate, message, wparam);
         Some(0)
     }
 
-    fn activate(&mut self, activate: Option<MenuTarget>, message: u32, wparam: usize) {
+    fn activate(&mut self, target: MenuTarget, key: Option<u16>) {
         let level = &self.level;
         let rows = level.entries.rows();
         let action_bar = &level.action_bar;
-        match activate {
-            Some(MenuTarget::Action(idx)) => {
+        match target {
+            MenuTarget::Action(idx) => {
                 if let Some(button) = action_bar.as_ref().and_then(|bar| bar.buttons.get(idx))
                     && button.enabled
                 {
                     level.select(button.id);
                 }
             }
-            Some(MenuTarget::Row(index)) if rows[index].enabled => {
+            MenuTarget::Row(index) if rows[index].selectable() => {
                 if rows[index].children.is_empty() {
-                    if message != WM_KEYDOWN || wparam as u16 != VK_RIGHT {
+                    if key != Some(VK_RIGHT) {
                         if let Some(popup) = self.content.picker_mut() {
                             popup.model.current = Some(index);
                         }
@@ -502,7 +497,7 @@ impl Window {
                     level.pending.set(Some(PendingChild {
                         renderer: Box::new(renderer.submenu()),
                         index,
-                        initial_focus: message == WM_KEYDOWN,
+                        initial_focus: key.is_some(),
                         row_y,
                     }));
                 }

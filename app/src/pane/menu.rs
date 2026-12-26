@@ -5,7 +5,7 @@
     clippy::cast_sign_loss
 )]
 use super::window::common;
-use luciddesk_core::{Backdrop, TextShadow};
+use luciddesk_core::{Backdrop, PanelTheme, TextShadow};
 use luciddesk_window::PlacementScreen;
 use std::cell::Cell;
 use windows_sys::Win32::{
@@ -15,7 +15,7 @@ use windows_sys::Win32::{
         Input::KeyboardAndMouse::{
             VK_DOWN, VK_END, VK_ESCAPE, VK_F10, VK_HOME, VK_LEFT, VK_RIGHT, VK_UP,
         },
-        WindowsAndMessaging::{KillTimer, MSG, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN},
+        WindowsAndMessaging::{MSG, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN},
     },
 };
 
@@ -32,15 +32,7 @@ mod tests;
 #[cfg(test)]
 pub(super) use tests::{flyout_height, row_top, row_top_with_bar};
 
-pub(super) const SCROLL_HEIGHT: f32 = viewport::SCROLL_HEIGHT;
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct BitmapIcon {
-    pub width: u32,
-    pub height: u32,
-    /// Premultiplied BGRA32 pixels (`width * height * 4` bytes).
-    pub bgra: std::sync::Arc<[u8]>,
-}
+pub(super) use viewport::SCROLL_HEIGHT;
 
 #[derive(Clone)]
 pub struct ActionButton {
@@ -68,14 +60,20 @@ pub struct ActionBar {
     pub bottom: bool,
 }
 
-#[derive(Clone)]
+impl ActionBar {
+    fn button_width(&self, width: f32) -> f32 {
+        (width - 2.0 * ACTION_BAR_INSET).max(ACTION_BUTTON_WIDTH) / self.buttons.len().max(1) as f32
+    }
+}
+
+#[derive(Clone, Default)]
 pub struct Entry {
     pub id: i32,
     pub enabled: bool,
     pub label: std::borrow::Cow<'static, str>,
     pub icon: &'static str,
     pub svg_icon: Option<&'static str>,
-    pub bitmap: Option<BitmapIcon>,
+    pub bitmap: Option<luciddesk_shell::MenuBitmap>,
     pub bold: bool,
     pub trailing: std::borrow::Cow<'static, str>,
     pub children: Vec<Entry>,
@@ -83,6 +81,10 @@ pub struct Entry {
     trailing_icon_slot: bool,
 }
 impl Entry {
+    fn selectable(&self) -> bool {
+        self.enabled && self.id != 0
+    }
+
     pub fn trailing_is_icon(&self) -> bool {
         self.trailing
             .chars()
@@ -200,6 +202,7 @@ fn submenu_origin(row: RECT, size: (i32, i32), work: RECT, scale: f32, win11: bo
 pub(super) struct RowMetrics {
     pub win11: bool,
     pub height: f32,
+    pub menu_height: f32,
     padding: f32,
     pub(super) separator: f32,
     pub(super) scale: f32,
@@ -207,7 +210,7 @@ pub(super) struct RowMetrics {
 }
 
 impl RowMetrics {
-    pub fn new(bar: Option<&ActionBar>, win11: bool, scale: f32) -> Self {
+    pub fn new(rows: &[Entry], bar: Option<&ActionBar>, win11: bool, scale: f32) -> Self {
         let root = bar.is_some_and(|b| !b.buttons.is_empty());
         let win11 = win11 || root;
         let (height, padding) = if root {
@@ -225,14 +228,24 @@ impl RowMetrics {
         } else {
             7.0
         };
-        Self {
+        let mut metrics = Self {
             win11,
             height,
             padding,
             separator,
             scale,
+            menu_height: 0.0,
             viewport: None,
+        };
+        // Rows are immutable for this level. Count separators once, including
+        // for a bottom toolbar whose position depends on the entire height.
+        let dividers = rows.iter().filter(|row| row.id == 0).count();
+        metrics.menu_height = metrics.span(rows.len(), dividers) + padding;
+        if root {
+            metrics.menu_height += ACTION_BAR_HEIGHT;
+            metrics.menu_height += ACTION_BAR_DIVIDER;
         }
+        metrics
     }
 
     pub(super) fn snap(self, dip: f32) -> f32 {
@@ -287,20 +300,6 @@ fn row_top_styled(
     metrics.row_top(preceding.len(), dividers, bar)
 }
 
-pub(super) fn flyout_height_styled(
-    rows: &[Entry],
-    bar: Option<&ActionBar>,
-    metrics: RowMetrics,
-) -> f32 {
-    let dividers = rows.iter().filter(|row| row.id == 0).count();
-    let base = metrics.span(rows.len(), dividers) + metrics.padding;
-    if bar.is_some_and(|b| !b.buttons.is_empty()) {
-        base + ACTION_BAR_HEIGHT + ACTION_BAR_DIVIDER
-    } else {
-        base
-    }
-}
-
 pub(super) fn action_bar_min_width(bar: &ActionBar) -> f32 {
     if bar.buttons.is_empty() {
         return 0.0;
@@ -343,20 +342,14 @@ pub(super) fn action_button_rect(
     menu_width: f32,
     height: f32,
 ) -> luciddesk_core::RectDip {
-    let count = bar.buttons.len().max(1);
-    let inner_left = ACTION_BAR_INSET;
-    let inner_width = (menu_width - 2.0 * inner_left).max(ACTION_BUTTON_WIDTH);
-    let step = inner_width / count as f32;
-    let x = inner_left + index as f32 * step;
+    let step = bar.button_width(menu_width);
+    let x = ACTION_BAR_INSET + index as f32 * step;
     let y = action_bar_top(height, bar) + (ACTION_BAR_HEIGHT - ACTION_BUTTON_HEIGHT) * 0.5;
     luciddesk_core::RectDip::from_bounds(x, y, step, ACTION_BUTTON_HEIGHT)
 }
 
 pub(super) fn action_bar_separator_x(bar: &ActionBar, index: usize, menu_width: f32) -> f32 {
-    let count = bar.buttons.len().max(1);
-    let inner_width = (menu_width - 2.0 * ACTION_BAR_INSET).max(ACTION_BUTTON_WIDTH);
-    let step = inner_width / count as f32;
-    ACTION_BAR_INSET + (index + 1) as f32 * step
+    ACTION_BAR_INSET + (index + 1) as f32 * bar.button_width(menu_width)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -388,7 +381,7 @@ fn pointer_row_styled(
         let row = &rows[index];
         // At fractional DPI adjacent ranges can overlap by a rounding unit.
         // A disabled row must not mask the enabled row at that boundary.
-        if row.enabled && row.id != 0 && y >= top && y < top + metrics.height {
+        if row.selectable() && y >= top && y < top + metrics.height {
             return Some(index);
         }
     }
@@ -402,7 +395,7 @@ fn pointer_action(
     x: f32,
     y: f32,
 ) -> Option<usize> {
-    let bar = bar.filter(|b| !b.buttons.is_empty())?;
+    let bar = bar?;
     bar.buttons.iter().enumerate().find_map(|(index, button)| {
         if !button.enabled {
             return None;
@@ -421,37 +414,26 @@ fn pointer_hit_styled(
     x: f32,
     y: f32,
 ) -> Option<MenuTarget> {
-    let height = metrics.menu_height(rows, bar);
-    if let Some(action) = pointer_action(height, bar, width, x, y) {
+    if let Some(action) = pointer_action(metrics.menu_height, bar, width, x, y) {
         return Some(MenuTarget::Action(action));
     }
     pointer_row_styled(rows, bar, metrics, width, x, y).map(MenuTarget::Row)
 }
 
-fn first_enabled_action(bar: &ActionBar) -> Option<usize> {
-    bar.buttons.iter().position(|b| b.enabled)
-}
-
-fn last_enabled_action(bar: &ActionBar) -> Option<usize> {
-    bar.buttons.iter().rposition(|b| b.enabled)
-}
-
-fn step_enabled_action(bar: &ActionBar, current: usize, forward: bool) -> Option<usize> {
-    let len = bar.buttons.len();
-    if len == 0 {
-        return None;
-    }
+// A single wrap around the slice, even when every entry is disabled.
+fn cycle_enabled<T>(
+    items: &[T],
+    selected: Option<usize>,
+    forward: bool,
+    enabled: impl Fn(&T) -> bool,
+) -> Option<usize> {
+    let end = items.len();
+    let pivot = selected.map_or(0, |i| i.saturating_add(usize::from(forward)).min(end));
+    let selectable = |&i: &usize| enabled(&items[i]);
     if forward {
-        let start = (current + 1).min(len);
-        (start..len)
-            .chain(0..start)
-            .find(|&i| bar.buttons[i].enabled)
+        (pivot..end).chain(0..pivot).find(selectable)
     } else {
-        let end = current.min(len);
-        (0..end)
-            .rev()
-            .chain((end..len).rev())
-            .find(|&i| bar.buttons[i].enabled)
+        (0..pivot).rev().chain((pivot..end).rev()).find(selectable)
     }
 }
 
@@ -462,16 +444,19 @@ fn keyboard_focus(
     key: u16,
 ) -> Option<MenuTarget> {
     use MenuTarget::{Action, Row};
-    let Some((bar, first)) =
-        bar.and_then(|bar| first_enabled_action(bar).map(|i| (bar, Action(i))))
-    else {
+    let Some((bar, first)) = bar.and_then(|bar| {
+        bar.buttons
+            .iter()
+            .position(|b| b.enabled)
+            .map(|i| (bar, Action(i)))
+    }) else {
         let row = match current {
             Some(Row(i)) => Some(i),
             _ => None,
         };
         return keyboard_selection(rows, row, key).map(Row);
     };
-    let last = || last_enabled_action(bar).map(Action);
+    let last = || bar.buttons.iter().rposition(|b| b.enabled).map(Action);
     let first_row = || keyboard_selection(rows, None, VK_HOME).map(Row);
     let last_row = || keyboard_selection(rows, None, VK_END).map(Row);
 
@@ -479,7 +464,7 @@ fn keyboard_focus(
     // toolbar as one row, while left and right move between enabled actions.
     match (key, current) {
         (VK_LEFT | VK_RIGHT, Some(Action(i))) => {
-            step_enabled_action(bar, i, key == VK_RIGHT).map(Action)
+            cycle_enabled(&bar.buttons, Some(i), key == VK_RIGHT, |b| b.enabled).map(Action)
         }
         (VK_LEFT, None) => last(),
         (VK_RIGHT, None) => Some(first),
@@ -507,23 +492,13 @@ fn keyboard_focus(
 }
 
 fn shift_f10_matches(key: u16, shift_down: bool, shift_f10_command: Option<i32>) -> Option<i32> {
-    (key == VK_F10 && shift_down)
-        .then_some(shift_f10_command)
-        .flatten()
+    shift_f10_command.filter(|_| key == VK_F10 && shift_down)
 }
 
 #[derive(Clone, Copy)]
 struct SubmenuHover {
     row: usize,
     timer: usize,
-}
-
-fn cancel_submenu_hover(hwnd: HWND, hover: &mut Option<SubmenuHover>) {
-    if let Some(hover) = hover.take() {
-        unsafe {
-            KillTimer(hwnd, hover.timer);
-        }
-    }
 }
 
 impl SubmenuHover {
@@ -556,13 +531,8 @@ pub(crate) fn entry(
         enabled: true,
         label: label.into(),
         icon,
-        svg_icon: None,
-        bitmap: None,
-        bold: false,
         trailing: trailing.into(),
-        children: Vec::new(),
-        checkable: false,
-        trailing_icon_slot: false,
+        ..Entry::default()
     }
 }
 
@@ -573,27 +543,25 @@ pub(super) fn check_entry(
 ) -> Entry {
     Entry {
         checkable: true,
-        ..entry(id, label, if checked { "\u{e73e}" } else { "" }, "")
+        ..entry(
+            id,
+            label,
+            if checked {
+                super::control_style::CHECK_MARK
+            } else {
+                ""
+            },
+            "",
+        )
     }
 }
 
 // Skip disabled commands and separators without allocating on every key.
 fn keyboard_selection(rows: &[Entry], selected: Option<usize>, key: u16) -> Option<usize> {
-    let enabled = |i: usize| rows[i].enabled && rows[i].id != 0;
     match key {
-        VK_HOME => (0..rows.len()).find(|&i| enabled(i)),
-        VK_END => (0..rows.len()).rev().find(|&i| enabled(i)),
-        VK_DOWN => {
-            let start = selected.filter(|&i| i < rows.len()).map_or(0, |i| i + 1);
-            (start..rows.len()).chain(0..start).find(|&i| enabled(i))
-        }
-        VK_UP => {
-            let end = selected.filter(|&i| i < rows.len()).unwrap_or(rows.len());
-            (0..end)
-                .rev()
-                .chain((end..rows.len()).rev())
-                .find(|&i| enabled(i))
-        }
+        VK_HOME => rows.iter().position(Entry::selectable),
+        VK_END => rows.iter().rposition(Entry::selectable),
+        VK_DOWN | VK_UP => cycle_enabled(rows, selected, key == VK_DOWN, Entry::selectable),
         _ => selected,
     }
 }
@@ -796,7 +764,7 @@ fn tray_menu_origin(
 pub(super) fn show_entries(
     owner: HWND,
     anchor: Anchor,
-    theme: luciddesk_core::PanelTheme,
+    theme: PanelTheme,
     backdrop: FlyoutMaterial,
     rows: Vec<Entry>,
 ) -> i32 {
@@ -811,32 +779,37 @@ pub(super) fn show_entries(
     )
 }
 
-pub(super) fn show_win11_menu(
-    owner: HWND,
-    anchor: Anchor,
-    theme: luciddesk_core::PanelTheme,
-    backdrop: FlyoutMaterial,
-    action_bar: Option<ActionBar>,
-    rows: Vec<Entry>,
-    show_more_command: Option<i32>,
-) -> i32 {
-    popup::show(
-        owner,
-        Placement::Menu(anchor),
-        theme,
-        backdrop,
-        rows,
-        action_bar,
-        popup::Style::File {
-            more: show_more_command,
-        },
-    )
+/// The worker sends an entire level, including the command for the classic handoff.
+pub(super) struct FileMenu {
+    pub actions: Option<ActionBar>,
+    pub rows: Vec<Entry>,
+    pub more: Option<i32>,
+}
+
+impl FileMenu {
+    pub(super) fn show(
+        self,
+        owner: HWND,
+        anchor: Anchor,
+        theme: PanelTheme,
+        backdrop: FlyoutMaterial,
+    ) -> i32 {
+        popup::show(
+            owner,
+            Placement::Menu(anchor),
+            theme,
+            backdrop,
+            self.rows,
+            self.actions,
+            popup::Style::File { more: self.more },
+        )
+    }
 }
 
 pub(crate) fn show_tray_entries(
     owner: HWND,
     anchor: POINT,
-    theme: luciddesk_core::PanelTheme,
+    theme: PanelTheme,
     backdrop: Backdrop,
     rows: Vec<Entry>,
 ) -> i32 {
@@ -853,7 +826,7 @@ pub(crate) fn show_tray_entries(
 
 pub(super) fn show_picker(
     owner: HWND,
-    appearance: (luciddesk_core::PanelTheme, Backdrop),
+    theme: PanelTheme,
     rows: Vec<Entry>,
     options: super::dropdown::Options,
 ) -> i32 {
@@ -861,7 +834,7 @@ pub(super) fn show_picker(
     popup::show(
         owner,
         Placement::Picker(options),
-        appearance.0,
+        theme,
         FlyoutMaterial::Picker,
         rows,
         None,
@@ -880,9 +853,11 @@ struct Submenu<'a> {
 }
 
 fn initial_menu_selection(rows: &[Entry], keyboard_submenu: bool) -> Option<usize> {
-    keyboard_submenu
-        .then(|| keyboard_selection(rows, None, VK_HOME))
-        .flatten()
+    if keyboard_submenu {
+        rows.iter().position(Entry::selectable)
+    } else {
+        None
+    }
 }
 
 fn is_toggle_press(message: &MSG, owner: HWND, button: RECT) -> bool {

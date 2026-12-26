@@ -1,9 +1,7 @@
 //! Keep Shell's temporary wait cursor on a separate input queue. The live
 //! `IContextMenu` and extension objects never leave their creating apartment.
-use super::{
-    ActionBar, Entry, ItemMenuAction, ModernMenuOptions, ShellIdentity, build_action_bar,
-    convert_item,
-};
+use super::{ItemMenuAction, ModernMenuOptions, ShellIdentity, build_action_bar, convert_item};
+use crate::pane::menu::FileMenu;
 use luciddesk_shell::{ModernContextMenu, ModernMenuContents as Contents, ModernMenuSession};
 use serde::{Deserialize, Serialize};
 use std::{
@@ -35,12 +33,6 @@ pub(crate) use host::run_menu_host;
 pub(in crate::pane) use worker::prewarm_host;
 use worker::{Warmup, Worker};
 pub(super) use worker::{has_worker, prewarm_catalog};
-
-pub(super) struct MenuView {
-    pub actions: Option<ActionBar>,
-    pub rows: Vec<Entry>,
-    pub more: i32,
-}
 
 fn event() -> Result<OwnedHandle, String> {
     let handle = unsafe { CreateEventW(null(), 0, 0, null()) };
@@ -134,7 +126,7 @@ struct Exchange {
     reply: OwnedHandle,
     finished: OwnedHandle,
     result: Mutex<Option<Result<Outcome, String>>>,
-    view: Mutex<Option<MenuView>>,
+    view: Mutex<Option<FileMenu>>,
     choice: OnceLock<Choice>,
     cancelled: AtomicBool,
     popup: OnceLock<host::ActivePopup>,
@@ -271,10 +263,10 @@ impl Request {
         if exchange.cancelled.load(Ordering::Acquire) {
             return Ok(Choice::default());
         }
-        let view = MenuView {
+        let view = FileMenu {
             actions: build_action_bar(contents.actions),
             rows: contents.rows.into_iter().map(convert_item).collect(),
-            more: contents.more.cast_signed(),
+            more: Some(contents.more.cast_signed()),
         };
         *exchange
             .view
@@ -377,8 +369,8 @@ pub(super) fn run_items(
     }
     // The flyout pumps window messages. Its command belongs only to the
     // selection it was built for, including when using the timeout fallback.
-    let show = |view| {
-        let id = menu.show_compact(view);
+    let show = |view: FileMenu| {
+        let id = view.show(owner, menu.anchor, menu.theme, menu.backdrop);
         if current() { id } else { 0 }
     };
     if ready == WAIT_TIMEOUT {
@@ -414,7 +406,7 @@ fn basic_menu(
     owner: HWND,
     identities: &[ShellIdentity],
     options: ModernMenuOptions<'static>,
-    show: impl FnOnce(MenuView) -> i32,
+    show: impl FnOnce(FileMenu) -> i32,
 ) -> Result<ItemMenuAction, String> {
     use crate::pane::menu::entry;
     use luciddesk_shell::{FileCommand, QuickAction, QuickActionKind};
@@ -444,25 +436,20 @@ fn basic_menu(
         id: id as u32,
         enabled: true,
         label: label.to_owned(),
-    })
-    .collect();
+    });
     let mut rows = Vec::new();
     if single {
         rows.push(entry(OPEN, crate::i18n::text("ui-open"), "", "Enter"));
         rows.push(entry(0, "", "", ""));
     }
-    let mut more = entry(
-        MORE,
-        options.show_more_options_label,
-        super::verb_fallback_glyph(Some("showmoreoptions")),
-        "",
-    );
-    more.svg_icon = super::verb_svg_icon(Some("showmoreoptions"));
+    let (glyph, svg) = super::MORE_ICONS;
+    let mut more = entry(MORE, options.show_more_options_label, glyph, "");
+    more.svg_icon = svg;
     rows.push(more);
-    let id = show(MenuView {
+    let id = show(FileMenu {
         actions: build_action_bar(actions),
         rows,
-        more: MORE,
+        more: Some(MORE),
     });
     match id {
         CUT | COPY if files => {

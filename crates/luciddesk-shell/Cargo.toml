@@ -13,6 +13,7 @@ desktop-filter-diagnostics = []
 luciddesk-diagnostics.workspace = true
 luciddesk-menu.workspace = true
 luciddesk-core.workspace = true
+quick-xml = { version = "0.41", default-features = false }
 serde = { version = "1", features = ["derive"] }
 windows.workspace = true
 windows-core = "=0.101.0"

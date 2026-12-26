@@ -531,26 +531,17 @@ pub(super) fn open_dropdown(
         {
             return;
         }
-        let rows = options
-            .iter()
-            .enumerate()
-            .map(|(index, (label, _, selected))| {
-                super::super::menu::entry(
-                    index as i32 + 1,
-                    label.clone(),
-                    if *selected { super::super::control_style::CHECK_MARK } else { "" },
-                    "",
-                )
-            })
+        // The picker assigns command IDs by position.
+        let rows = options.iter()
+            .map(|(label, _, selected)| super::super::menu::check_entry(0, label.clone(), *selected))
             .collect();
         request.phase.set(DropdownPhase::Open(bounds));
         super::super::window::common::invalidate(hwnd);
         let current = options.iter().position(|(_, _, selected)| *selected);
-        let command = super::super::dropdown::show(hwnd, anchor, appearance, rows, current)
-            .and_then(|index| i32::try_from(index + 1).ok())
-            .unwrap_or(0);
+        let selection = super::super::dropdown::show(hwnd, anchor, appearance.0, rows, current);
         if matches!(request.phase.get(), DropdownPhase::Open(_))
-            && let Some(action) = dropdown_action(&options, command) {
+            && let Some(index) = selection
+            && let Some(action) = dropdown_action(&options, index) {
             post_setting_action(hwnd, &sender, action);
         }
     });
@@ -583,10 +574,8 @@ pub(super) fn receive_setting_action(
     action
 }
 
-fn dropdown_action(options: &[(String, Action, bool)], command: i32) -> Option<Action> {
-    usize::try_from(command.checked_sub(1)?)
-        .ok()
-        .and_then(|index| options.get(index))
+fn dropdown_action(options: &[(String, Action, bool)], index: usize) -> Option<Action> {
+    options.get(index)
         // Repeating a sort field reverses its direction, just like the panel menu.
         .filter(|(_, action, selected)| !selected || matches!(action,
             Action::Change(super::Event::SortPaneColumn(..) | super::Event::SortFolder(_))))
@@ -664,16 +653,16 @@ mod tests {
             ("Current".into(), Action::Page(1), true),
             ("Next".into(), Action::Page(2), false),
         ];
-        for command in [i32::MIN, -1, 0, 1, 3, i32::MAX] {
-            assert!(dropdown_action(&options, command).is_none());
+        for index in [0, 2, usize::MAX] {
+            assert!(dropdown_action(&options, index).is_none());
         }
         assert!(matches!(
-            dropdown_action(&options, 2),
+            dropdown_action(&options, 1),
             Some(Action::Page(2))
         ));
-        assert!(dropdown_action(&[], 1).is_none());
+        assert!(dropdown_action(&[], 0).is_none());
         let sort = [("Name".into(), Action::Change(crate::pane::Event::SortFolder(0)), true)];
-        assert!(matches!(dropdown_action(&sort, 1), Some(Action::Change(crate::pane::Event::SortFolder(0)))));
+        assert!(matches!(dropdown_action(&sort, 0), Some(Action::Change(crate::pane::Event::SortFolder(0)))));
     }
 
     #[test]

@@ -612,10 +612,7 @@ fn native_popup_selects_current_navigates_scrolls_searches_and_cancels() {
                     right: point.x + 232,
                     bottom: point.y + 32,
                 },
-                (
-                    luciddesk_core::PanelTheme::Dark,
-                    luciddesk_core::Backdrop::Mica,
-                ),
+                luciddesk_core::PanelTheme::Dark,
                 entries,
                 Some(40),
             );

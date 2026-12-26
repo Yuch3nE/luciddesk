@@ -21,7 +21,7 @@ pub(super) struct Options {
 pub(super) fn show(
     owner: HWND,
     anchor: RECT,
-    appearance: (luciddesk_core::PanelTheme, luciddesk_core::Backdrop),
+    theme: luciddesk_core::PanelTheme,
     mut rows: Vec<Entry>,
     current: Option<usize>,
 ) -> Option<usize> {
@@ -33,7 +33,7 @@ pub(super) fn show(
         row.id = i32::try_from(index + 1).ok()?;
         row.children.clear();
     }
-    let command = super::menu::show_picker(owner, appearance, rows, Options { anchor, current });
+    let command = super::menu::show_picker(owner, theme, rows, Options { anchor, current });
     usize::try_from(command.checked_sub(1)?).ok()
 }
 
@@ -142,7 +142,7 @@ impl Model {
             .enumerate()
             .filter_map(|(i, row)| row.enabled.then_some(i))
             .collect();
-        let current = current.filter(|i| enabled.contains(i));
+        let current = current.filter(|&i| rows.get(i).is_some_and(|row| row.enabled));
         let mut value = Self {
             current,
             focus: current.or_else(|| enabled.first().copied()),
@@ -182,16 +182,14 @@ impl Model {
         }
         let index = self
             .focus
-            .and_then(|i| self.enabled.iter().position(|j| *j == i));
+            .and_then(|i| self.enabled.binary_search(&i).ok());
         let next = index.map_or_else(
             || {
                 if delta < 0 {
                     self.enabled.len() - 1
                 } else {
-                    self.enabled
-                        .iter()
-                        .position(|i| *i >= self.first)
-                        .unwrap_or(0)
+                    let first = self.enabled.partition_point(|&i| i < self.first);
+                    if first == self.enabled.len() { 0 } else { first }
                 }
             },
             |i| {

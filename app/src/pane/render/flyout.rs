@@ -36,51 +36,26 @@ impl Formats {
     fn new() -> Result<Self> {
         use windows::canvas::{FontWeight, ParagraphAlignment, TextAlignment, WordWrapping};
         let (family, size) = assets::font();
-        let regular_label = canvas_result(TextFormat::new(&family, size + 1.0))?
-            .with_paragraph_alignment(ParagraphAlignment::Center)
-            .with_word_wrapping(WordWrapping::NoWrap);
-        canvas::ellipsis(&regular_label)?;
-        let menu_bold = canvas_result(TextFormat::with_weight(
-            &family,
-            size + 1.0,
-            FontWeight(600),
-        ))?
-        .with_paragraph_alignment(ParagraphAlignment::Center)
-        .with_word_wrapping(WordWrapping::NoWrap);
-        canvas::ellipsis(&menu_bold)?;
-        let menu_shortcut = canvas_result(TextFormat::new(&family, 12.0))?
-            .with_alignment(TextAlignment::Trailing)
-            .with_paragraph_alignment(ParagraphAlignment::Center)
-            .with_word_wrapping(WordWrapping::NoWrap);
-        canvas::ellipsis(&menu_shortcut)?;
-        // Native Windows 11 WinUI 3 CommandBarFlyout fonts: Segoe UI Variable Text + locale CJK fallback
-        // (Microsoft YaHei UI for zh-CN, JhengHei UI for zh-TW, Yu Gothic UI for ja-JP, Malgun Gothic for ko-KR).
-        let win11_family = fonts::win11_menu_family();
-        let win11_menu_label = canvas_result(TextFormat::new(win11_family, 14.0))?
-            .with_paragraph_alignment(ParagraphAlignment::Center)
-            .with_word_wrapping(WordWrapping::NoWrap);
-        canvas::ellipsis(&win11_menu_label)?;
-        let win11_menu_shortcut = canvas_result(TextFormat::new(win11_family, 12.0))?
-            .with_alignment(TextAlignment::Leading)
-            .with_paragraph_alignment(ParagraphAlignment::Center)
-            .with_word_wrapping(WordWrapping::NoWrap);
-        canvas::ellipsis(&win11_menu_shortcut)?;
-        let win11_action_label = canvas_result(TextFormat::new(win11_family, 12.0))?
-            .with_alignment(TextAlignment::Center)
-            .with_paragraph_alignment(ParagraphAlignment::Center)
-            .with_word_wrapping(WordWrapping::NoWrap);
-        canvas::ellipsis(&win11_action_label)?;
+        let label = |family: &str, size, weight, alignment| {
+            let format = canvas_result(TextFormat::with_weight(family, size, FontWeight(weight)))?
+                .with_alignment(alignment)
+                .with_paragraph_alignment(ParagraphAlignment::Center)
+                .with_word_wrapping(WordWrapping::NoWrap);
+            canvas::ellipsis(&format)?;
+            Ok::<_, windows::core::Error>(format)
+        };
+        let win11 = fonts::win11_menu_family();
         let icon_family = fonts::icon_family();
         let glyph_format = |size| canvas::glyph_format(icon_family, size, TextAlignment::Center);
         Ok(Self {
-            regular_label,
-            menu_bold,
-            menu_shortcut,
+            regular_label: label(&family, size + 1.0, 400, TextAlignment::Leading)?,
+            menu_bold: label(&family, size + 1.0, 600, TextAlignment::Leading)?,
+            menu_shortcut: label(&family, 12.0, 400, TextAlignment::Trailing)?,
             menu_icons: glyph_format(12.0)?,
             action_bar_icons: glyph_format(16.0)?,
-            win11_menu_label,
-            win11_menu_shortcut,
-            win11_action_label,
+            win11_menu_label: label(win11, 14.0, 400, TextAlignment::Leading)?,
+            win11_menu_shortcut: label(win11, 12.0, 400, TextAlignment::Leading)?,
+            win11_action_label: label(win11, 12.0, 400, TextAlignment::Center)?,
             sort_icons: glyph_format(10.0)?,
         })
     }
@@ -233,15 +208,16 @@ impl FlyoutRenderer {
                 frame.action_backgrounds(&target, bar, &palette, &divider)?;
             }
             frame.row_backgrounds(&target, &self.fonts, &palette, &divider, &muted, &disabled)?;
-            let draw_ink = |text: &Brush, muted: &Brush, disabled: &Brush| {
-                frame.draw_ink(&target, &self.fonts, text, muted, disabled);
-            };
-            // Shell flyouts use crisp text. Only translucent standard menus need a shadow.
-            if frame.native && !win11 {
-                shadow.draw(&target, &bounds, frame.dark, draw_ink);
+            // Action bars belong to Win11 flyouts, which have no text shadow.
+            if let Some(bar) = frame.action_bar {
+                frame.draw_actions(&target, &self.fonts, bar, &text, &disabled);
             }
-            draw_ink(&text, &muted, &disabled);
-            frame.draw_bitmaps(&target, &self.fonts, &text, &disabled);
+            if frame.native && !win11 {
+                shadow.draw(&target, &bounds, frame.dark, |ink, muted, disabled| {
+                    frame.draw_ink(&target, &self.fonts, ink, muted, disabled, true);
+                });
+            }
+            frame.draw_ink(&target, &self.fonts, &text, &muted, &disabled, false);
             target.finish()
         })
     }
@@ -362,7 +338,7 @@ impl FlyoutFrame<'_> {
         let width = self.width();
         let hairline = self.hairline();
         let action_highlights = self.action_highlights;
-        let menu_height = self.metrics.menu_height(self.rows, Some(bar));
+        let menu_height = self.metrics.menu_height;
         for (index, button) in bar.buttons.iter().enumerate() {
             let progress = action_highlights.get(index).copied().unwrap_or(0.0);
             if button.enabled && progress > 0.0 {

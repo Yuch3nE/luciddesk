@@ -2,7 +2,7 @@
 //! visible range for drawing, hit testing and anchoring the next level.
 use super::{ACTION_BAR_DIVIDER, ACTION_BAR_HEIGHT, ActionBar, Entry, RowMetrics};
 
-pub(super) const SCROLL_HEIGHT: f32 = 18.0;
+pub(in crate::pane) const SCROLL_HEIGHT: f32 = 18.0;
 
 #[derive(Clone, Copy)]
 pub(super) struct Viewport {
@@ -10,17 +10,9 @@ pub(super) struct Viewport {
     end: usize,
     capacity: f32,
     top: f32,
-    pub(super) height: f32,
 }
 
 impl RowMetrics {
-    pub(in crate::pane) fn menu_height(self, rows: &[Entry], bar: Option<&ActionBar>) -> f32 {
-        self.viewport.map_or_else(
-            || super::flyout_height_styled(rows, bar, self),
-            |v| v.height,
-        )
-    }
-
     pub(super) fn constrain(&mut self, rows: &[Entry], bar: Option<&ActionBar>, height: f32) {
         let strip = if bar.is_some() {
             ACTION_BAR_HEIGHT + ACTION_BAR_DIVIDER
@@ -33,12 +25,12 @@ impl RowMetrics {
             } else {
                 0.0
             };
+        self.menu_height = height;
         self.viewport = Some(Viewport {
             first: 0,
             end: 0,
             capacity: (height - strip - 2.0 * (self.padding + SCROLL_HEIGHT)).max(self.height),
             top,
-            height,
         });
         self.scroll_to(rows, 0);
     }
@@ -110,7 +102,7 @@ impl RowMetrics {
     pub(super) fn page(self, rows: &[Entry], selected: Option<usize>, down: bool) -> Option<usize> {
         let visible = self.visible(rows);
         let step = visible.len().saturating_sub(1).max(1);
-        let enabled = |&i: &usize| rows[i].id != 0 && rows[i].enabled;
+        let enabled = |&i: &usize| rows[i].selectable();
         if down {
             let target = selected.map_or(visible.end.saturating_sub(1), |i| i.saturating_add(step));
             (target..rows.len())

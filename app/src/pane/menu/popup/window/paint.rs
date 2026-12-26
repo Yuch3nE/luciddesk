@@ -4,7 +4,7 @@ use crate::pane::{
     composition::Surface,
     dropdown,
     menu::{
-        CORNER_RADIUS, cancel_submenu_hover,
+        CORNER_RADIUS,
         popup::{Content, HOVER_TIMER, Level, REVEAL_TIMER, SUBMENU_SLIDE_MS, SUBMENU_SLIDE_TIMER},
         submenu_slide_offset,
     },
@@ -328,7 +328,7 @@ impl Window {
     pub(super) fn opacity(&mut self, hwnd: HWND, wparam: usize) -> isize {
         let scale = self.level.screen.scale();
         if wparam == 0 && !self.visual.dismissing {
-            cancel_submenu_hover(hwnd, &mut self.input.submenu_hover);
+            self.input.cancel_hover(hwnd);
             if let Some(tip) = &mut self.input.action_tip {
                 tip.hide();
             }

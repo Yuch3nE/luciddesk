@@ -416,7 +416,7 @@ fn flyout_shadow_is_local_to_glyphs_and_fades_on_both_themes() {
                         highlights: &[],
                         action_bar: None,
                         action_highlights: &[],
-                        metrics: menu::RowMetrics::new(None, false, scale),
+                        metrics: menu::RowMetrics::new(&rows, None, false, scale),
                         native: true,
                         dark,
                         composition_clip: false,

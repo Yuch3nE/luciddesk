@@ -1,14 +1,13 @@
 //! Common right-click routing for panes and search results. Non-default Shell
 //! handlers live in the menu host. The pane owns the Windows 11 flyout.
-use super::menu::{ActionBar, ActionButton, Anchor, BitmapIcon, Entry, FlyoutMaterial};
+use super::menu::{ActionBar, ActionButton, Anchor, Entry, FlyoutMaterial};
 use luciddesk_core::{PanelTheme, ShellIdentity};
 use luciddesk_shell::{
     ItemMenuAction, ModernContextMenu, ModernMenuItem, ModernMenuOptions, QuickActionKind,
 };
 use std::{
-    borrow::Cow,
     cell::{Cell, RefCell},
-    sync::{Arc, Once},
+    sync::Once,
 };
 use windows_sys::Win32::Foundation::HWND;
 
@@ -95,151 +94,50 @@ fn dispatch(action: impl FnOnce() + 'static) {
     }
 }
 
-fn quick_action_glyph(kind: QuickActionKind) -> &'static str {
-    match kind {
-        QuickActionKind::Cut => "\u{e8c6}",
-        QuickActionKind::Copy => "\u{e8c8}",
-        QuickActionKind::Rename => "\u{e8ac}",
-        QuickActionKind::Share => "\u{e72d}",
-        QuickActionKind::Delete => "\u{e74d}",
+// The view owns the verb. Fold it in place once for both the SVG and its
+// fallback glyph. The command table retains the original Shell spelling.
+fn verb_icons(mut verb: String) -> (&'static str, Option<&'static str>) {
+    verb.make_ascii_lowercase();
+    match verb.as_str() {
+        "open" | "explore" => ("\u{e8e5}", None),
+        "edit" => ("\u{e70f}", None),
+        "windows.sendtomyphone" | "sendtomyphone" => {
+            ("\u{e8ea}", Some("windows.sendtomyphone.svg"))
+        }
+        "windows.share" | "share" => ("\u{e72d}", Some("Windows.ModernShare.svg")),
+        "runas" => ("\u{ea18}", Some("RunAsAdmin.svg")),
+        "openas" => ("\u{e7ac}", Some("windows.openwith.svg")),
+        "opencontaining" | "openlocation" | "findtarget" | "openfilelocation" => {
+            ("\u{ed25}", Some("windows.shortcut.opencontaining.svg"))
+        }
+        "opennewwindow" => ("\u{e8a7}", Some("windows.opennewwindow.svg")),
+        "pintostartscreen" => ("\u{e718}", Some("PinToStartScreen.svg")),
+        "unpinfromstartscreen" => ("", Some("windows.unpinfromstartscreen.svg")),
+        "pintohome" => ("\u{e718}", Some("windows.pintohome.svg")),
+        "unpinfromhome" => ("", Some("windows.unpinfromhome.svg")),
+        "windows.pintohomefile"
+        | "pintohomefile"
+        | "unpinfromhomefile"
+        | "windows.addtofavorites"
+        | "addtofavorites" => ("\u{e734}", Some("windows.pintohomefile.svg")),
+        "windows.compressto" | "compress" | "windows.compressedfolder.compressto" => {
+            ("\u{f012}", Some("Windows.Zip.Action.svg"))
+        }
+        "extract" | "windows.compressedfolder.extractall" => {
+            ("\u{f012}", Some("windows.compressedfile.extract.svg"))
+        }
+        "copyaspath" | "windows.copyaspath" => ("\u{e756}", Some("windows.copyaspath.svg")),
+        "properties" => ("\u{e90f}", Some("windows.properties.svg")),
+        "print" => ("\u{e749}", Some("print.svg")),
+        "mount" => ("", Some("windows.mount.svg")),
+        "eject" => ("", Some("windows.eject.svg")),
+        "empty" => ("\u{e74d}", Some("windows.recyclebin.empty.svg")),
+        "showmoreoptions" => MORE_ICONS,
+        _ => ("", None),
     }
 }
 
-fn quick_action_svg(kind: QuickActionKind) -> &'static str {
-    match kind {
-        QuickActionKind::Cut => "windows.cut.svg",
-        QuickActionKind::Copy => "windows.copy.svg",
-        QuickActionKind::Rename => "windows.rename.svg",
-        QuickActionKind::Share => "Windows.ModernShare.svg",
-        QuickActionKind::Delete => "windows.recycle.svg",
-    }
-}
-
-fn verb_svg_icon(verb: Option<&str>) -> Option<&'static str> {
-    let verb = verb?;
-    if verb.eq_ignore_ascii_case("Windows.SendToMyPhone")
-        || verb.eq_ignore_ascii_case("sendtomyphone")
-    {
-        Some("windows.sendtomyphone.svg")
-    } else if verb.eq_ignore_ascii_case("Windows.Share") || verb.eq_ignore_ascii_case("share") {
-        Some("Windows.ModernShare.svg")
-    } else if verb.eq_ignore_ascii_case("runas") {
-        Some("RunAsAdmin.svg")
-    } else if verb.eq_ignore_ascii_case("openas") {
-        Some("windows.openwith.svg")
-    } else if verb.eq_ignore_ascii_case("opencontaining")
-        || verb.eq_ignore_ascii_case("openlocation")
-        || verb.eq_ignore_ascii_case("findtarget")
-        || verb.eq_ignore_ascii_case("openfilelocation")
-    {
-        Some("windows.shortcut.opencontaining.svg")
-    } else if verb.eq_ignore_ascii_case("opennewwindow") {
-        Some("windows.opennewwindow.svg")
-    } else if verb.eq_ignore_ascii_case("pintostartscreen") {
-        Some("PinToStartScreen.svg")
-    } else if verb.eq_ignore_ascii_case("unpinfromstartscreen") {
-        Some("windows.unpinfromstartscreen.svg")
-    } else if verb.eq_ignore_ascii_case("pintohome") {
-        Some("windows.pintohome.svg")
-    } else if verb.eq_ignore_ascii_case("unpinfromhome") {
-        Some("windows.unpinfromhome.svg")
-    } else if verb.eq_ignore_ascii_case("Windows.PinToHomeFile")
-        || verb.eq_ignore_ascii_case("pintohomefile")
-        || verb.eq_ignore_ascii_case("unpinfromhomefile")
-        || verb.eq_ignore_ascii_case("Windows.AddToFavorites")
-        || verb.eq_ignore_ascii_case("addtofavorites")
-    {
-        Some("windows.pintohomefile.svg")
-    } else if verb.eq_ignore_ascii_case("Windows.CompressTo")
-        || verb.eq_ignore_ascii_case("compress")
-        || verb.eq_ignore_ascii_case("Windows.CompressedFolder.CompressTo")
-    {
-        Some("Windows.Zip.Action.svg")
-    } else if verb.eq_ignore_ascii_case("extract")
-        || verb.eq_ignore_ascii_case("Windows.CompressedFolder.ExtractAll")
-    {
-        Some("windows.compressedfile.extract.svg")
-    } else if verb.eq_ignore_ascii_case("copyaspath")
-        || verb.eq_ignore_ascii_case("Windows.CopyAsPath")
-    {
-        Some("windows.copyaspath.svg")
-    } else if verb.eq_ignore_ascii_case("properties") {
-        Some("windows.properties.svg")
-    } else if verb.eq_ignore_ascii_case("print") {
-        Some("print.svg")
-    } else if verb.eq_ignore_ascii_case("mount") {
-        Some("windows.mount.svg")
-    } else if verb.eq_ignore_ascii_case("eject") {
-        Some("windows.eject.svg")
-    } else if verb.eq_ignore_ascii_case("empty") {
-        Some("windows.recyclebin.empty.svg")
-    } else if verb.eq_ignore_ascii_case("showmoreoptions") {
-        Some("expandtoclassic.svg")
-    } else {
-        None
-    }
-}
-
-fn verb_fallback_glyph(verb: Option<&str>) -> &'static str {
-    let Some(verb) = verb else {
-        return "";
-    };
-    if verb.eq_ignore_ascii_case("open") || verb.eq_ignore_ascii_case("explore") {
-        "\u{e8e5}"
-    } else if verb.eq_ignore_ascii_case("Windows.SendToMyPhone")
-        || verb.eq_ignore_ascii_case("sendtomyphone")
-    {
-        "\u{e8ea}"
-    } else if verb.eq_ignore_ascii_case("Windows.Share") || verb.eq_ignore_ascii_case("share") {
-        "\u{e72d}"
-    } else if verb.eq_ignore_ascii_case("runas") {
-        "\u{ea18}"
-    } else if verb.eq_ignore_ascii_case("opencontaining")
-        || verb.eq_ignore_ascii_case("openlocation")
-        || verb.eq_ignore_ascii_case("findtarget")
-        || verb.eq_ignore_ascii_case("openfilelocation")
-    {
-        "\u{ed25}"
-    } else if verb.eq_ignore_ascii_case("opennewwindow") {
-        "\u{e8a7}"
-    } else if verb.eq_ignore_ascii_case("openas") {
-        "\u{e7ac}"
-    } else if verb.eq_ignore_ascii_case("edit") {
-        "\u{e70f}"
-    } else if verb.eq_ignore_ascii_case("print") {
-        "\u{e749}"
-    } else if verb.eq_ignore_ascii_case("pintohome")
-        || verb.eq_ignore_ascii_case("pintostartscreen")
-    {
-        "\u{e718}"
-    } else if verb.eq_ignore_ascii_case("Windows.PinToHomeFile")
-        || verb.eq_ignore_ascii_case("pintohomefile")
-        || verb.eq_ignore_ascii_case("unpinfromhomefile")
-        || verb.eq_ignore_ascii_case("Windows.AddToFavorites")
-        || verb.eq_ignore_ascii_case("addtofavorites")
-    {
-        "\u{e734}"
-    } else if verb.eq_ignore_ascii_case("copyaspath")
-        || verb.eq_ignore_ascii_case("Windows.CopyAsPath")
-    {
-        "\u{e756}"
-    } else if verb.eq_ignore_ascii_case("Windows.CompressTo")
-        || verb.eq_ignore_ascii_case("extract")
-        || verb.eq_ignore_ascii_case("Windows.CompressedFolder.ExtractAll")
-        || verb.eq_ignore_ascii_case("compress")
-        || verb.eq_ignore_ascii_case("Windows.CompressedFolder.CompressTo")
-    {
-        "\u{f012}"
-    } else if verb.eq_ignore_ascii_case("properties") {
-        "\u{e90f}"
-    } else if verb.eq_ignore_ascii_case("empty") {
-        "\u{e74d}"
-    } else if verb.eq_ignore_ascii_case("showmoreoptions") {
-        "\u{e8a7}"
-    } else {
-        ""
-    }
-}
+const MORE_ICONS: (&str, Option<&str>) = ("\u{e8a7}", Some("expandtoclassic.svg"));
 
 fn convert_item(item: ModernMenuItem) -> Entry {
     match item {
@@ -255,33 +153,18 @@ fn convert_item(item: ModernMenuItem) -> Entry {
             trailing,
             children,
         } => {
-            let svg_icon = verb_svg_icon(canonical_verb.as_deref())
-                .filter(|name| super::win11_svg::has_svg(name));
-            // Prefer the crisp native Win11 dual-tone SVG (e.g. `RunAsAdmin.svg`) over a legacy
-            // stock bitmap when available; keep real colored app/extension bitmaps (like `open`
-            // and packaged `IExplorerCommand`s) intact.
-            let bitmap = if svg_icon.is_some() {
-                None
-            } else {
-                icon.map(|bmp| BitmapIcon {
-                    width: bmp.width,
-                    height: bmp.height,
-                    bgra: Arc::from(bmp.bgra),
-                })
-            };
+            let (fallback, svg) = verb_icons(canonical_verb.unwrap_or_default());
+            let svg_icon = svg.filter(|name| super::win11_svg::has_svg(name));
+            // Prefer a native two-tone SVG, otherwise move the Shell pixels directly.
+            let bitmap = icon.filter(|_| svg_icon.is_none());
             let glyph = if bitmap.is_some() {
                 ""
             } else if checked {
                 "\u{e73e}"
             } else {
-                verb_fallback_glyph(canonical_verb.as_deref())
+                fallback
             };
-            let mut row = super::menu::entry(
-                id.cast_signed(),
-                Cow::Owned(label),
-                glyph,
-                Cow::Owned(trailing),
-            );
+            let mut row = super::menu::entry(id.cast_signed(), label, glyph, trailing);
             row.enabled = enabled;
             row.svg_icon = svg_icon;
             row.bitmap = bitmap;
@@ -292,16 +175,27 @@ fn convert_item(item: ModernMenuItem) -> Entry {
     }
 }
 
-fn build_action_bar(actions: Vec<luciddesk_shell::QuickAction>) -> Option<ActionBar> {
-    let buttons: Vec<ActionButton> = actions
+fn build_action_bar(
+    actions: impl IntoIterator<Item = luciddesk_shell::QuickAction>,
+) -> Option<ActionBar> {
+    let buttons: Vec<_> = actions
         .into_iter()
-        .map(|action| ActionButton {
-            id: action.id.cast_signed(),
-            enabled: action.enabled,
-            icon: quick_action_glyph(action.kind),
-            svg_icon: Some(quick_action_svg(action.kind)),
-            shortcut: action.shortcut(),
-            label: Cow::Owned(action.label),
+        .map(|action| {
+            let (icon, svg) = match action.kind {
+                QuickActionKind::Cut => ("\u{e8c6}", "windows.cut.svg"),
+                QuickActionKind::Copy => ("\u{e8c8}", "windows.copy.svg"),
+                QuickActionKind::Rename => ("\u{e8ac}", "windows.rename.svg"),
+                QuickActionKind::Share => ("\u{e72d}", "Windows.ModernShare.svg"),
+                QuickActionKind::Delete => ("\u{e74d}", "windows.recycle.svg"),
+            };
+            ActionButton {
+                id: action.id.cast_signed(),
+                enabled: action.enabled,
+                icon,
+                svg_icon: Some(svg),
+                shortcut: action.shortcut(),
+                label: action.label.into(),
+            }
         })
         .collect();
     (!buttons.is_empty()).then_some(ActionBar {
@@ -438,18 +332,6 @@ impl ItemMenu<'_> {
             ItemMenuAction::Rename if !self.allow_rename || !current() => ItemMenuAction::None,
             _ => action,
         }
-    }
-
-    fn show_compact(&self, view: session::MenuView) -> i32 {
-        super::menu::show_win11_menu(
-            self.owner.hwnd(),
-            self.anchor,
-            self.theme,
-            self.backdrop,
-            view.actions,
-            view.rows,
-            Some(view.more),
-        )
     }
 
     fn open(

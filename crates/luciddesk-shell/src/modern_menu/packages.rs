@@ -1,6 +1,6 @@
 //! Discover packaged Shell commands and start matching local servers. Only
 //! registration metadata crosses threads. The menu STA binds the live commands.
-use super::{format_guid_braced, parse_guid, registry::Key};
+use super::{parse_guid, registry::Key};
 use std::{
     collections::{HashMap, HashSet},
     ffi::c_void,
@@ -189,11 +189,7 @@ fn request_factory_groups(classes: &[GUID]) {
 pub(super) fn discover_packaged_groups() -> Arc<[PackagedVerbGroup]> {
     let packages = enumerate_installed_packages();
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
-    for (name, root, ext) in &packages {
-        name.hash(&mut hasher);
-        root.hash(&mut hasher);
-        ext.hash(&mut hasher);
-    }
+    packages.hash(&mut hasher);
     let fingerprint = hasher.finish();
 
     if let Ok(guard) = EXTENSION_CACHE.lock()
@@ -249,79 +245,36 @@ fn indexed_folder_packages() -> Option<Vec<PackageLocation>> {
 // Keep partial folder discovery out of the compact menu's complete cache.
 fn read_packaged_groups(packages: Vec<PackageLocation>) -> Arc<[PackagedVerbGroup]> {
     let mut groups = Vec::new();
-    for (pkg_name, root, external_location) in packages {
-        let manifest_path = root.join("AppxManifest.xml");
-        let Ok(xml) = std::fs::read_to_string(&manifest_path) else {
+    for package in packages {
+        let Ok(xml) = std::fs::read_to_string(package.1.join("AppxManifest.xml")) else {
             continue;
         };
-        let has_explorer =
-            xml.contains("FileExplorerContextMenus") || xml.contains("fileExplorerContextMenus");
-        let has_cloud =
-            xml.contains("CloudFilesContextMenus") || xml.contains("cloudFilesContextMenus");
-        if !has_explorer && !has_cloud {
+        // Most installed packages have no menu declarations.
+        if !xml.contains("ContextMenus") {
             continue;
         }
-
-        let cleaned_xml = strip_xml_comments(&xml);
-        let explorer_parsed = if has_explorer {
-            parse_file_explorer_context_menus(&cleaned_xml)
-        } else {
-            Vec::new()
+        let Some(mut group) = parse_manifest(package, &xml) else {
+            continue;
         };
-        let mut by_clsid: HashMap<GUID, Vec<String>> = HashMap::new();
-        let mut order = Vec::new();
-        for (item_type, clsid) in explorer_parsed {
-            if !is_clsid_registered(&pkg_name, &clsid) {
-                continue;
-            }
-            if !by_clsid.contains_key(&clsid) {
-                order.push(clsid);
-            }
-            let types = by_clsid.entry(clsid).or_default();
-            if !types.iter().any(|t| t.eq_ignore_ascii_case(&item_type)) {
-                types.push(item_type);
-            }
+        // One class often handles many extensions. Query it once per package.
+        let mut registrations = HashMap::new();
+        let mut registered = |id: &GUID| {
+            *registrations
+                .entry(*id)
+                .or_insert_with(|| is_clsid_registered(&group.package_full_name, id))
+        };
+        group.explorer_verbs.retain(|(id, _)| registered(id));
+        group.cloud_verbs.retain(registered);
+        if !group.explorer_verbs.is_empty() || !group.cloud_verbs.is_empty() {
+            groups.push(group);
         }
-        let explorer_verbs: Vec<(GUID, Vec<String>)> = order
-            .into_iter()
-            .filter_map(|clsid| by_clsid.remove(&clsid).map(|types| (clsid, types)))
-            .collect();
-
-        let mut cloud_verbs = Vec::new();
-        if has_cloud {
-            for clsid in parse_cloud_files_context_menus(&cleaned_xml) {
-                if is_clsid_registered(&pkg_name, &clsid) && !cloud_verbs.contains(&clsid) {
-                    cloud_verbs.push(clsid);
-                }
-            }
-        }
-
-        if explorer_verbs.is_empty() && cloud_verbs.is_empty() {
-            continue;
-        }
-
-        let (display_name, logo_rel) = parse_package_properties(&cleaned_xml);
-        groups.push(PackagedVerbGroup {
-            package_full_name: pkg_name,
-            display_name,
-            logo_rel,
-            package_root: root,
-            external_location,
-            explorer_verbs,
-            cloud_verbs,
-        });
     }
-
-    // Sort by Package DisplayName (falling back to vendor-stripped package name when
-    // DisplayName is an unresolved ms-resource: URI), matching Windows 11 `LoadAppGroupMenu`.
-    groups.sort_by(|a, b| {
-        package_sort_key(a).cmp(&package_sort_key(b)).then_with(|| {
-            a.package_full_name
-                .to_ascii_lowercase()
-                .cmp(&b.package_full_name.to_ascii_lowercase())
-        })
+    groups.sort_by_cached_key(|pkg| {
+        (
+            package_sort_key(pkg),
+            pkg.package_full_name.to_ascii_lowercase(),
+        )
     });
-
     groups.into()
 }
 
@@ -329,261 +282,125 @@ fn read_packaged_groups(packages: Vec<PackageLocation>) -> Arc<[PackagedVerbGrou
 /// `DisplayName`; when absent (e.g. unresolved `ms-resource:`), strip any vendor prefix from
 /// the package name (`Microsoft.WindowsNotepad_...` -> `windowsnotepad`).
 fn package_sort_key(pkg: &PackagedVerbGroup) -> String {
-    if let Some(name) = pkg
-        .display_name
-        .as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-    {
+    if let Some(name) = &pkg.display_name {
         return name.to_ascii_lowercase();
     }
-    let base = pkg
-        .package_full_name
-        .split('_')
+    let base = pkg.package_full_name.split('_').next().unwrap_or_default();
+    base.rsplit('.')
         .next()
-        .unwrap_or(pkg.package_full_name.as_str());
-    let tail = base.rsplit('.').next().unwrap_or(base);
-    tail.to_ascii_lowercase()
+        .unwrap_or_default()
+        .to_ascii_lowercase()
 }
 
-/// Parses `<*:CloudFilesContextMenus>` verb CLSIDs in manifest declaration order.
-fn parse_cloud_files_context_menus(xml: &str) -> Vec<GUID> {
-    const TAG_CLOUD: &str = "cloudfilescontextmenus";
+/// Stream AppxManifest.xml once. Match local names because schema prefixes vary.
+fn parse_manifest(
+    (package_full_name, package_root, external_location): PackageLocation,
+    xml: &str,
+) -> Option<PackagedVerbGroup> {
+    use quick_xml::{
+        Reader,
+        events::{BytesStart, Event},
+    };
 
-    let cleaned = strip_xml_comments(xml);
-    let xml = cleaned.as_str();
-    let lower = xml.to_ascii_lowercase();
-    let mut results = Vec::new();
-    let mut cursor = 0;
-
-    while let Some((block_start, block_end, next_cursor)) =
-        find_xml_element_body(&lower, TAG_CLOUD, cursor)
-    {
-        let block = &xml[block_start..block_end];
-        for clsid_str in extract_all_xml_attrs(block, "Clsid") {
-            if let Some(guid) = parse_guid(&clsid_str) {
-                results.push(guid);
-            }
-        }
-        cursor = next_cursor;
+    fn attr(tag: &BytesStart<'_>, name: &[u8]) -> Option<String> {
+        let attr = tag
+            .attributes()
+            .flatten()
+            .find(|a| a.key.as_ref().eq_ignore_ascii_case(name))?;
+        Some(std::str::from_utf8(&attr.value).ok()?.to_owned())
     }
-    results
-}
+    fn resolved(value: &str) -> bool {
+        const RESOURCE: &str = "ms-resource:";
+        !value.is_empty()
+            && !value
+                .get(..RESOURCE.len())
+                .is_some_and(|s| s.eq_ignore_ascii_case(RESOURCE))
+    }
 
-/// Parses `<Properties><DisplayName>` and `<Properties><Logo>` from an `AppxManifest.xml`.
-fn parse_package_properties(xml: &str) -> (Option<String>, Option<String>) {
-    let lower = xml.to_ascii_lowercase();
+    let mut reader = Reader::from_str(xml);
+    reader.config_mut().expand_empty_elements = true;
+    let mut properties = false;
+    let mut explorer = false;
+    let mut cloud = false;
+    let mut item_type = None;
     let mut display_name = None;
-    let mut has_package_name = false;
-    let mut logo = None;
-    if let Some((props_start, props_end, _)) = find_xml_element_body(&lower, "properties", 0) {
-        let props = &xml[props_start..props_end];
-        let props_lower = &lower[props_start..props_end];
-        if let Some((s, e, _)) = find_xml_element_body(props_lower, "displayname", 0) {
-            let val = props[s..e].trim();
-            has_package_name = !val.is_empty();
-            if !val.is_empty() && !val.to_ascii_lowercase().starts_with("ms-resource:") {
-                display_name = Some(val.to_owned());
-            }
+    let mut fallback = None;
+    let mut logo_rel = None;
+    let mut explorer_verbs: Vec<(GUID, Vec<String>)> = Vec::new();
+    let mut cloud_verbs = Vec::new();
+    let mut indices = HashMap::new();
+    loop {
+        let event = reader.read_event().ok()?;
+        let (name, start) = match &event {
+            Event::Start(tag) => (tag.local_name(), Some(tag)),
+            Event::End(tag) => (tag.local_name(), None),
+            Event::Eof if properties || explorer || cloud => return None,
+            Event::Eof => break,
+            _ => continue,
+        };
+        let name = name.as_ref();
+        if name.eq_ignore_ascii_case(b"Properties") {
+            properties = start.is_some();
+        } else if name.eq_ignore_ascii_case(b"FileExplorerContextMenus") {
+            explorer = start.is_some();
+            continue;
+        } else if name.eq_ignore_ascii_case(b"CloudFilesContextMenus") {
+            cloud = start.is_some();
+            continue;
+        } else if explorer && name.eq_ignore_ascii_case(b"ItemType") {
+            item_type = start.and_then(|tag| attr(tag, b"Type"));
+            continue;
         }
-        if let Some((s, e, _)) = find_xml_element_body(props_lower, "logo", 0) {
-            let val = props[s..e].trim();
-            if !val.is_empty() {
-                logo = Some(val.to_owned());
-            }
-        }
-    }
-    // For unresolved package resources keep the package identity as the
-    // sort key. A later DisplayName attribute may describe a helper app.
-    if !has_package_name
-        && let Some(val) = extract_all_xml_attrs(xml, "DisplayName")
-            .into_iter()
-            .find(|v| !v.trim().is_empty() && !v.to_ascii_lowercase().starts_with("ms-resource:"))
-    {
-        display_name = Some(val.trim().to_owned());
-    }
-    (display_name, logo)
-}
-
-/// Parses `<*:FileExplorerContextMenus>` blocks inside an `AppxManifest.xml` without external XML crates.
-fn parse_file_explorer_context_menus(xml: &str) -> Vec<(String, GUID)> {
-    const TAG_MENUS: &str = "fileexplorercontextmenus";
-    const TAG_ITEM_TYPE: &str = "itemtype";
-
-    let cleaned = strip_xml_comments(xml);
-    let xml = cleaned.as_str();
-    let mut results = Vec::new();
-    let lower = xml.to_ascii_lowercase();
-    let mut cursor = 0;
-
-    while let Some((block_start, block_end, next_cursor)) =
-        find_xml_element_body(&lower, TAG_MENUS, cursor)
-    {
-        let block = &xml[block_start..block_end];
-        let block_lower = &lower[block_start..block_end];
-        let mut icur = 0;
-
-        while let Some((tag_open, body_start, body_end, next_icur)) =
-            find_xml_element_with_tag(block_lower, TAG_ITEM_TYPE, icur)
+        let Some(tag) = start else { continue };
+        if properties
+            && (name.eq_ignore_ascii_case(b"DisplayName") || name.eq_ignore_ascii_case(b"Logo"))
         {
-            let it_tag = &block[tag_open..body_start];
-            let it_body = &block[body_start..body_end];
-            if let Some(item_type) = extract_xml_attr(it_tag, "Type") {
-                for clsid_str in extract_all_xml_attrs(it_body, "Clsid") {
-                    if let Some(guid) = parse_guid(&clsid_str) {
-                        results.push((item_type.clone(), guid));
-                    }
-                }
+            let text = reader.read_text(tag.name()).ok()?;
+            let text = text.decode().ok()?;
+            let value = (!text.trim().is_empty()).then(|| text.trim().to_owned());
+            if name.eq_ignore_ascii_case(b"Logo") {
+                logo_rel = value;
+            } else {
+                display_name = value;
             }
-            icur = next_icur;
         }
-
-        cursor = next_cursor;
-    }
-
-    results
-}
-
-fn strip_xml_comments(xml: &str) -> String {
-    let mut out = String::with_capacity(xml.len());
-    let mut rest = xml;
-    while let Some(start) = rest.find("<!--") {
-        out.push_str(&rest[..start]);
-        let after = &rest[start + 4..];
-        if let Some(end) = after.find("-->") {
-            rest = &after[end + 3..];
-        } else {
-            return out;
+        if display_name.is_none() && fallback.is_none() {
+            fallback = attr(tag, b"DisplayName")
+                .map(|v| v.trim().to_owned())
+                .filter(|v| resolved(v));
         }
-    }
-    out.push_str(rest);
-    out
-}
-
-fn find_xml_element_body(
-    lower: &str,
-    local_name: &str,
-    from: usize,
-) -> Option<(usize, usize, usize)> {
-    let (_, body_start, body_end, next) = find_xml_element_with_tag(lower, local_name, from)?;
-    Some((body_start, body_end, next))
-}
-
-/// Finds the next `<[prefix:]local_name ...>body</[prefix:]local_name>` in lowercase XML.
-/// Returns `(open_tag_start, body_start, body_end, after_close_tag)`.
-fn find_xml_element_with_tag(
-    lower: &str,
-    local_name: &str,
-    mut from: usize,
-) -> Option<(usize, usize, usize, usize)> {
-    let bytes = lower.as_bytes();
-    while let Some(rel) = lower[from..].find(local_name) {
-        let name_start = from + rel;
-        let name_end = name_start + local_name.len();
-        from = name_end;
-
-        // Character right after the element name must be '>' or whitespace (not '"' or attribute text).
-        let Some(&after) = bytes.get(name_end) else {
-            break;
-        };
-        if after != b'>' && !after.is_ascii_whitespace() {
+        if !cloud && item_type.is_none() {
             continue;
         }
-        // Preceding character must be '<' or ':' (optional XML namespace prefix).
-        let Some(&before) = name_start.checked_sub(1).and_then(|i| bytes.get(i)) else {
+        let Some(id) = attr(tag, b"Clsid").as_deref().and_then(parse_guid) else {
             continue;
         };
-        if before != b'<' && before != b':' {
-            continue;
+        if cloud && !cloud_verbs.contains(&id) {
+            cloud_verbs.push(id);
         }
-        let Some(tag_open) = lower[..name_start].rfind('<') else {
-            continue;
-        };
-        // Reject closing tags `</...>` or text containing `"`/`=`/`>` between `<` and element name.
-        if bytes.get(tag_open + 1) == Some(&b'/') {
-            continue;
-        }
-        let prefix = &lower[tag_open + 1..name_start];
-        if !prefix
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b == b':' || b == b'_' || b == b'-')
-        {
-            continue;
-        }
-        let Some(open_end_rel) = lower[name_end..].find('>') else {
-            break;
-        };
-        let open_end = name_end + open_end_rel;
-        // Skip self-closing tags `<.../>`.
-        if bytes.get(open_end.saturating_sub(1)) == Some(&b'/') {
-            from = open_end + 1;
-            continue;
-        }
-        let body_start = open_end + 1;
-
-        // Find matching closing tag `</[prefix:]local_name>`.
-        let mut close_search = body_start;
-        while let Some(c_rel) = lower[close_search..].find(local_name) {
-            let c_start = close_search + c_rel;
-            let c_end = c_start + local_name.len();
-            close_search = c_end;
-            let Some(c_open) = lower[..c_start].rfind("</") else {
-                continue;
-            };
-            let c_prefix = &lower[c_open + 2..c_start];
-            if !c_prefix
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || b == b':' || b == b'_' || b == b'-')
-            {
-                continue;
-            }
-            if let Some(c_gt_rel) = lower[c_end..].find('>') {
-                let tail = &lower[c_end..c_end + c_gt_rel];
-                if tail.bytes().all(|b| b.is_ascii_whitespace()) {
-                    return Some((tag_open, body_start, c_open, c_end + c_gt_rel + 1));
-                }
+        if let Some(ty) = &item_type {
+            // Preserve the first declaration of each handler and item type.
+            let index = indices.entry(id).or_insert_with(|| {
+                explorer_verbs.push((id, Vec::new()));
+                explorer_verbs.len() - 1
+            });
+            let types = &mut explorer_verbs[*index].1;
+            if !types.iter().any(|s| s.eq_ignore_ascii_case(ty)) {
+                types.push(ty.clone());
             }
         }
     }
-    None
-}
-
-fn extract_xml_attr(tag: &str, attr: &str) -> Option<String> {
-    extract_all_xml_attrs(tag, attr).into_iter().next()
-}
-
-fn extract_all_xml_attrs(fragment: &str, attr: &str) -> Vec<String> {
-    let mut values = Vec::new();
-    let lower = fragment.to_ascii_lowercase();
-    let needle = format!("{}=", attr.to_ascii_lowercase());
-    let mut pos = 0;
-    while let Some(rel) = lower[pos..].find(&needle) {
-        let start = pos + rel;
-        // Ensure word boundary before attribute name
-        if start > 0 {
-            let prev = fragment.as_bytes()[start - 1];
-            if !prev.is_ascii_whitespace() && prev != b'<' {
-                pos = start + needle.len();
-                continue;
-            }
-        }
-        let after_eq = start + needle.len();
-        let bytes = fragment.as_bytes();
-        let Some(&quote) = bytes.get(after_eq) else {
-            break;
-        };
-        if quote != b'"' && quote != b'\'' {
-            pos = after_eq;
-            continue;
-        }
-        let val_start = after_eq + 1;
-        let Some(end_rel) = fragment[val_start..].find(quote as char) else {
-            break;
-        };
-        values.push(fragment[val_start..val_start + end_rel].to_owned());
-        pos = val_start + end_rel + 1;
-    }
-    values
+    // An unresolved package name must not be replaced by a helper app's label.
+    let display_name = display_name.or(fallback).filter(|s| resolved(s));
+    Some(PackagedVerbGroup {
+        package_full_name,
+        display_name,
+        logo_rel,
+        package_root,
+        external_location,
+        explorer_verbs,
+        cloud_verbs,
+    })
 }
 
 fn enumerate_external_locations() -> HashMap<u32, PathBuf> {
@@ -674,7 +491,7 @@ fn enumerate_installed_packages() -> Vec<PackageLocation> {
 }
 
 fn is_clsid_registered(package_full_name: &str, clsid: &GUID) -> bool {
-    let braced = format_guid_braced(clsid);
+    let braced = format!("{{{clsid:?}}}");
     let pkg_class = format!("PackagedCom\\Package\\{package_full_name}\\Class\\{braced}");
     if Key::classes(&pkg_class).is_some() {
         return true;
@@ -685,4 +502,60 @@ fn is_clsid_registered(package_full_name: &str, clsid: &GUID) -> bool {
     }
     let classic = format!("CLSID\\{braced}");
     Key::classes(&classic).is_some()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn parse(xml: &str) -> Option<PackagedVerbGroup> {
+        parse_manifest(("Acme.Tools_1".into(), PathBuf::new(), None), xml)
+    }
+
+    #[test]
+    fn manifest_groups_handlers_in_declaration_order_and_keeps_types_scoped() {
+        let xml = r#"<Package xmlns:a="urn:menu">
+            <Properties><DisplayName>ms-resource:Name</DisplayName><Logo> logo.png </Logo></Properties>
+            <Application DisplayName="Helper">
+                <a:FileExplorerContextMenus>
+                    <!-- <a:ItemType Type="*"><a:Verb Clsid="FEEDFACE-1111-2222-3333-000000000000"/></a:ItemType> -->
+                    <a:ItemType Type="Directory">
+                        <a:Verb Clsid="{11111111-AAAA-BBBB-CCCC-000000000000}"/>
+                        <a:Verb Clsid='00000000-0000-0000-0000-000000000002'/>
+                    </a:ItemType>
+                    <a:ItemType Type="directory"><a:Verb Clsid="11111111-aaaa-bbbb-cccc-000000000000"/></a:ItemType>
+                    <a:ItemType Type=".txt"><a:Verb Clsid="11111111-AAAA-BBBB-CCCC-000000000000"/></a:ItemType>
+                    <a:Verb Clsid="22222222-0000-0000-0000-000000000000"/>
+                </a:FileExplorerContextMenus>
+                <a:CloudFilesContextMenus>
+                    <a:Verb Clsid="invalid"/>
+                    <a:Verb Clsid="00000000-0000-0000-0000-000000000002"/>
+                    <a:Verb Clsid="00000000-0000-0000-0000-000000000002"/>
+                </a:CloudFilesContextMenus>
+            </Application>
+        </Package>"#;
+        let group = parse(xml).unwrap();
+        assert_eq!(group.display_name, None);
+        assert_eq!(group.logo_rel.as_deref(), Some("logo.png"));
+        let first = GUID::from_u128(0x11111111_aaaa_bbbb_cccc_000000000000);
+        let second = GUID::from_u128(2);
+        assert_eq!(
+            group.explorer_verbs,
+            [
+                (first, vec!["Directory".to_owned(), ".txt".to_owned()]),
+                (second, vec!["Directory".to_owned()])
+            ]
+        );
+        assert_eq!(group.cloud_verbs, [second]);
+    }
+
+    #[test]
+    fn manifest_uses_a_fallback_name_only_if_the_package_name_is_missing() {
+        let group = parse(r#"<Package><App DisplayName=" 工具 "/></Package>"#).unwrap();
+        assert_eq!(group.display_name.as_deref(), Some("工具"));
+        let group = parse(r#"<Package><Properties><DisplayName>主程序</DisplayName></Properties><App DisplayName="Tool"/></Package>"#).unwrap();
+        assert_eq!(group.display_name.as_deref(), Some("主程序"));
+        assert!(parse("<Package><FileExplorerContextMenus></Package>").is_none());
+        assert!(parse("<Package><CloudFilesContextMenus>").is_none());
+    }
 }

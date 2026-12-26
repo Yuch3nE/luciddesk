@@ -17,9 +17,9 @@ use windows_sys::Win32::UI::{
         DispatchMessageW, EnumThreadWindows, FindWindowW, GW_OWNER, GWL_EXSTYLE, GetClientRect,
         GetCursor, GetCursorPos, GetLastActivePopup, GetWindow, GetWindowLongW, GetWindowTextW,
         IDC_APPSTARTING, IDC_ARROW, IDC_IBEAM, IDC_SIZEWE, IDC_WAIT, IsWindow, IsWindowVisible,
-        LoadCursorW, PM_REMOVE, PeekMessageW, PostMessageW, SetCursor, SetCursorPos, SetTimer,
-        WM_CLOSE, WM_DESTROY, WM_KEYDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_TIMER, WS_EX_NOACTIVATE,
-        WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOPMOST, WS_POPUP,
+        KillTimer, LoadCursorW, PM_REMOVE, PeekMessageW, PostMessageW, SetCursor, SetCursorPos,
+        SetTimer, WM_CLOSE, WM_DESTROY, WM_KEYDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_TIMER,
+        WS_EX_NOACTIVATE, WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOPMOST, WS_POPUP,
     },
 };
 
@@ -32,11 +32,11 @@ pub(in crate::pane) fn row_top_with_bar(
     index: usize,
     bar: Option<&ActionBar>,
 ) -> f32 {
-    row_top_styled(rows, index, bar, RowMetrics::new(bar, false, 1.0))
+    row_top_styled(rows, index, bar, RowMetrics::new(rows, bar, false, 1.0))
 }
 
 pub(in crate::pane) fn flyout_height(rows: &[Entry], bar: Option<&ActionBar>) -> f32 {
-    flyout_height_styled(rows, bar, RowMetrics::new(bar, false, 1.0))
+    RowMetrics::new(rows, bar, false, 1.0).menu_height
 }
 
 fn pointer_hit(
@@ -46,7 +46,14 @@ fn pointer_hit(
     x: f32,
     y: f32,
 ) -> Option<MenuTarget> {
-    pointer_hit_styled(rows, bar, RowMetrics::new(bar, false, 1.0), width, x, y)
+    pointer_hit_styled(
+        rows,
+        bar,
+        RowMetrics::new(rows, bar, false, 1.0),
+        width,
+        x,
+        y,
+    )
 }
 
 #[test]
@@ -200,7 +207,7 @@ fn solid_panel_menu_ink_contrasts_with_the_actual_fill_without_a_scrim() {
                         highlights: &[0.0],
                         action_bar: None,
                         action_highlights: &[],
-                        metrics: RowMetrics::new(None, false, 1.0),
+                        metrics: RowMetrics::new(&rows, None, false, 1.0),
                         native: surface.native,
                         dark: policy.dark_palette(dark, surface.native),
                         composition_clip: surface.has_composition_clip(),
@@ -257,7 +264,7 @@ fn dark_win11_submenu_border_preserves_fractional_pixel_coverage() {
                         highlights: &[0.0],
                         action_bar: None,
                         action_highlights: &[],
-                        metrics: RowMetrics::new(None, true, scale),
+                        metrics: RowMetrics::new(&rows, None, true, scale),
                         native: true,
                         dark: true,
                         composition_clip: clipped,
@@ -318,7 +325,7 @@ fn panel_menu_content_leaves_the_composited_material_uncovered() {
                             highlights: &[0.0],
                             action_bar: None,
                             action_highlights: &[],
-                            metrics: RowMetrics::new(None, false, 1.0),
+                            metrics: RowMetrics::new(&rows, None, false, 1.0),
                             native: surface.native,
                             dark,
                             composition_clip: surface.has_composition_clip(),
@@ -841,14 +848,16 @@ fn long_menu_keyboard_scroll_opens_the_last_submenu() {
     unsafe {
         SetTimer(hwnd, 99, 650, None);
     }
-    let selected = show_win11_menu(
+    let selected = FileMenu {
+        actions: None,
+        rows,
+        more: None,
+    }
+    .show(
         hwnd,
         Anchor::Point(POINT { x: 160, y: 180 }),
         luciddesk_core::PanelTheme::Dark,
         FlyoutMaterial::Standard(Backdrop::Acrylic),
-        None,
-        rows,
-        None,
     );
     unsafe {
         KillTimer(hwnd, 99);
@@ -1159,7 +1168,7 @@ fn scrolling_keeps_actions_fixed_and_hit_tests_the_visible_commands() {
             }],
         });
         let bar = bar.as_ref();
-        let mut metrics = RowMetrics::new(bar, true, 1.5);
+        let mut metrics = RowMetrics::new(&rows, bar, true, 1.5);
         assert!(metrics.scroll_buttons(rows.len()).is_none());
         metrics.constrain(&rows, bar, 300.0);
         assert_eq!(metrics.visible(&rows).start, 0);
@@ -1396,7 +1405,7 @@ fn win11_submenu_uses_compact_width_row_height_and_overlap_gap() {
         (94.0..96.0).contains(&width),
         "Win11 submenu should tightly fit its labels, got {width}"
     );
-    let metrics = RowMetrics::new(None, true, 1.5);
+    let metrics = RowMetrics::new(&sub_rows, None, true, 1.5);
     assert_eq!((metrics.height * 1.5).round(), 47.0);
     let boundary = row_top_styled(&sub_rows, 1, None, metrics);
     for (x, hit) in [(5.9, None), (6.0, Some(1)), (width - 6.0, None)] {
@@ -1415,7 +1424,7 @@ fn win11_submenu_uses_compact_width_row_height_and_overlap_gap() {
     );
     let cascade = vec![entry(1, "CRC-32", "", ""); 11];
     assert_eq!(
-        (flyout_height_styled(&cascade, None, metrics) * 1.5).round(),
+        (RowMetrics::new(&cascade, None, true, 1.5).menu_height * 1.5).round(),
         525.0
     );
     let work = RECT {
@@ -1730,10 +1739,10 @@ fn flyout_with_action_bar_and_bitmap_icons_renders_colored_icons_and_bar() {
     let mut open_row = entry(10, "Open", "\u{e8e5}", "");
     open_row.bold = true;
     let mut ext_row = entry(11, "NanaZip", "", "");
-    ext_row.bitmap = Some(BitmapIcon {
+    ext_row.bitmap = Some(luciddesk_shell::MenuBitmap {
         width: 16,
         height: 16,
-        bgra: std::sync::Arc::from(green),
+        bgra: green,
     });
     let rows = [
         open_row,

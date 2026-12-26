@@ -25,7 +25,7 @@ impl FlyoutRenderer {
                 .map(|i| if selected_action == Some(i) { 1.0 } else { 0.0 })
                 .collect()
         });
-        let metrics = menu::RowMetrics::new(action_bar, action_bar.is_some(), scale);
+        let metrics = menu::RowMetrics::new(rows, action_bar, action_bar.is_some(), scale);
         self.paint(
             &bitmap.target,
             &FlyoutFrame {
