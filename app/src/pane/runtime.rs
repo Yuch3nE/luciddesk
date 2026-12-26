@@ -388,6 +388,7 @@ pub(super) fn reload(state: &Rc<RefCell<PaneApp>>) -> Result<(), String> {
         luciddesk_diagnostics::emit!(luciddesk_diagnostics::Level::Error, "desktop.visibility", "Reload restore: {error}");
     }
     load_log_level(&state.borrow().store)?;
+    native_graphics::load(&state.borrow().store)?;
     let children = std::mem::take(&mut state.borrow_mut().monitors);
     children.shutdown();
     crate::plugins::initialize(&state.borrow().store)?;

@@ -1047,6 +1047,10 @@ where
                         let s = scale(hwnd);
                         let radius = super::interface_flags::pane_corner_radius(model.borrow().options.corner_radius);
                         paint_recovery.paint(hwnd, &mut surface, "pane.window", |surface| {
+                            if let Some(old) = surface.take_if(|s| !s.is_current()) {
+                                renderer.release_device_resources();
+                                old.retire();
+                            }
                             if surface.is_none() {
                                 *surface = Some(gpu.new_surface(hwnd)?);
                             }

@@ -18,6 +18,7 @@ fn test_config(s: &PaneApp) -> Config {
         options: s.workspace.pane_options(),
         preferences: Preferences::default(),
         language: "en-US".into(),
+        graphics: luciddesk_core::GraphicsPreferences::default(),
         font: String::new(),
         flags: [false; 4],
         system_corners: interface_flags::SystemCorners::Round,

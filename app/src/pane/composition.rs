@@ -50,6 +50,10 @@ pub struct Surface {
 }
 
 impl Surface {
+    pub(super) fn is_current(&self) -> bool {
+        self.device.is_current()
+    }
+
     pub fn current_opacity(&self) -> f32 {
         self.opacity.get()
     }

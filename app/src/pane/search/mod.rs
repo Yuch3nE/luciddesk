@@ -1531,6 +1531,9 @@ pub(super) fn create(
                     }
                     if !gpu.can_paint(hwnd) { return Some(0); }
                     paint_recovery.paint(hwnd, &mut drawing, "pane.search", |drawing| {
+                        if let Some(old) = drawing.take_if(|d| !d.surface.is_current()) {
+                            old.retire();
+                        }
                         if drawing.is_none() {
                             *drawing = Some(Drawing::create(hwnd, &mut gpu)?);
                         }

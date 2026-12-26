@@ -106,7 +106,7 @@ pub(super) fn runtime(state: &PaneApp) -> serde_json::Value {
 }
 
 pub(super) fn present(state: &Rc<RefCell<PaneApp>>) -> Result<(), String> {
-    let (language_changed, search_enabled, preview_enabled) = {
+    let (language_changed, graphics_changed, search_enabled, preview_enabled) = {
         let mut s = state.borrow_mut();
         // Read persisted inheritance flags; copy only settings, never replace live inventory/layout.
         let loaded = s.store.load_workspace().map_err(|e| e.to_string())?;
@@ -129,6 +129,10 @@ pub(super) fn present(state: &Rc<RefCell<PaneApp>>) -> Result<(), String> {
         let language_changed = crate::i18n::initialize(&s.store)?;
         fonts::load(&s.store)?;
         interface_flags::load(&s.store)?;
+        let graphics_changed = native_graphics::load(&s.store)?;
+        if graphics_changed {
+            s.invalidate_organizer();
+        }
         for view in &s.views {
             {
                 let mut model = view.model.borrow_mut();
@@ -147,6 +151,7 @@ pub(super) fn present(state: &Rc<RefCell<PaneApp>>) -> Result<(), String> {
         let configured = s.store.settings().map_err(|e| e.to_string())?;
         (
             language_changed,
+            graphics_changed,
             configured["search.enabled"] == SettingValue::Boolean(true),
             configured["preview.enabled"] == SettingValue::Boolean(true),
         )
@@ -179,6 +184,9 @@ pub(super) fn present(state: &Rc<RefCell<PaneApp>>) -> Result<(), String> {
             .collect()
     };
     let mut errors = Vec::new();
+    if graphics_changed && let Err(error) = monitor::process::configure(state) {
+        errors.push(error);
+    }
     if search_enabled {
         if !everything_settings::running() {
             errors.push(crate::i18n::text("ui-start-everything-enable-ipc-then-refresh").into());

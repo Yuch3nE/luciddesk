@@ -128,6 +128,10 @@ impl WindowHost {
             &mut self.surface,
             self.component,
             |surface| -> windows::core::Result<bool> {
+                if let Some(old) = surface.take_if(|s| !s.is_current()) {
+                    old.retire();
+                    self.painter = Painter::new()?;
+                }
                 if surface.is_none() {
                     *surface = Some(composition::Surface::new_settings(raw)?);
                 }
@@ -364,6 +368,52 @@ fn typography_refresh_only_rebuilds_stale_formats() {
     }
     host.refresh_typography().unwrap();
     assert_eq!(host.language, initial);
+}
+
+#[cfg(test)]
+#[test]
+fn settings_switches_renderers_on_the_same_window() {
+    use crate::pane::native_graphics;
+    use luciddesk_window::composition::{adapter_choices, graphics_status};
+    let _sta = crate::pane::test_support::apartment();
+    let _graphics = native_graphics::GraphicsLifetime;
+    let window = crate::window_visibility::HiddenWindow::create(
+        "Graphics settings", (640, 420), WS_POPUP, WS_EX_TOOLWINDOW | WS_EX_NOREDIRECTIONBITMAP,
+        std::ptr::null_mut(), |_, _, _, _| None,
+    ).unwrap();
+    let mut host = WindowHost::new("test.graphics").unwrap();
+    let store = WorkspaceStore::open_in_memory().unwrap();
+    let scene = Scene::empty(Backdrop::Mica, 212.0, 32.0);
+    let mut draw = |mode: &str, adapter: &str| {
+        store.save_preference("graphics_adapter", adapter).unwrap();
+        store.save_preference("graphics_mode", mode).unwrap();
+        let changed = native_graphics::load(&store).unwrap();
+        if let Some(surface) = &host.surface {
+            assert_eq!(surface.is_current(), !changed);
+        }
+        host.paint(window.hwnd().cast(), SettingsFrame {
+            scene: &scene, bounds: RECT { right: 640, bottom: 420, ..RECT::default() },
+            scale: 1.0, dark: false, material: Backdrop::Mica, hover: None, focus: None,
+            toggles: &HashMap::new(), motion: &motions::MotionFrame::default(),
+        });
+        assert!(host.surface.as_ref().unwrap().is_current());
+        let status = graphics_status().unwrap();
+        eprintln!("Settings frame ({mode}): {status:?}");
+        status
+    };
+    draw("auto", "");
+    assert!(draw("software", "").software);
+    for choice in adapter_choices().unwrap() {
+        let status = draw("hardware", &choice.id);
+        if !status.fallback && !status.forced {
+            assert!(!status.software);
+            assert_eq!(status.name, choice.name);
+        }
+    }
+    let status = draw("hardware", "missing");
+    assert!(status.fallback || status.forced);
+    assert!(draw("software", "missing").software);
+    draw("auto", "missing");
 }
 
 #[cfg(test)]

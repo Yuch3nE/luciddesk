@@ -158,6 +158,9 @@ impl Window {
             BeginPaint(hwnd, &raw mut paint);
             EndPaint(hwnd, &raw const paint);
         }
+        if let Some(old) = self.visual.surface.take_if(|s| !s.is_current()) {
+            old.retire();
+        }
         let first_frame = self.visual.surface.is_none();
         let window = windows::Win32::Foundation::HWND(hwnd);
         let value = match &mut self.visual.surface {

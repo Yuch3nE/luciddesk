@@ -53,6 +53,21 @@ impl Drop for GraphicsLifetime {
     }
 }
 
+pub(super) fn load(store: &luciddesk_storage::WorkspaceStore) -> std::result::Result<bool, String> {
+    let preferences = store.graphics_preferences().map_err(|e| e.to_string())?;
+    Ok(configure(preferences))
+}
+
+pub(super) fn configure(preferences: luciddesk_core::GraphicsPreferences) -> bool {
+    if !luciddesk_window::composition::configure_graphics(preferences) {
+        return false;
+    }
+    // Discard shared textures and DComp devices, keeping the dispatcher and HWNDs alive.
+    super::acrylic::clear_thread_cache();
+    layer::clear_thread_cache();
+    true
+}
+
 /// All pane, flyout, settings, and dialog contexts on the UI thread share one graphics device.
 pub fn gpu_device() -> Result<GpuDevice> {
     luciddesk_window::composition::gpu_device_with_fallback_log(|error| {

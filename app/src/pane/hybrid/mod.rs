@@ -149,6 +149,7 @@ pub fn run(path: &Path, title: Option<String>) -> Result<(), String> {
     let first_run = !path.exists();
     let store = WorkspaceStore::open(path).map_err(|e| e.to_string())?;
     load_log_level(&store)?;
+    super::native_graphics::load(&store)?;
     crate::plugins::initialize(&store)?;
     crate::i18n::initialize(&store)?;
     super::peek::load(&store)?;

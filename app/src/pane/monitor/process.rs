@@ -21,6 +21,8 @@ struct Config {
     options: luciddesk_core::PaneOptions,
     preferences: Preferences,
     language: String,
+    #[serde(default)]
+    graphics: luciddesk_core::GraphicsPreferences,
     font: String,
     flags: [bool; 4],
     system_corners: interface_flags::SystemCorners,
@@ -106,6 +108,7 @@ impl Config {
                 .map_err(|e| e.to_string())?,
             options: s.workspace.pane_options(),
             language: crate::i18n::language().into(),
+            graphics: s.store.graphics_preferences().map_err(|e| e.to_string())?,
             font: fonts::family(),
             snap_gap: snap::gap(),
             snap_peers: SnapPeers::capture(&s.views),
@@ -832,6 +835,7 @@ fn apply_update(state: &Rc<RefCell<PaneApp>>, update: Update) -> Result<(), Stri
 
 fn apply_settings(state: &Rc<RefCell<PaneApp>>, config: &Config) -> Result<(), String> {
     let id = config.panel.id();
+    native_graphics::configure(config.graphics.clone());
     let initial = state.borrow().views.is_empty();
     let rect_changed;
     let fold_change;
@@ -987,7 +991,7 @@ pub(crate) fn run() -> Result<(), String> {
 fn run_inner() -> Result<(), String> {
     CHILD.store(true, std::sync::atomic::Ordering::Relaxed);
     let _graphics = native_graphics::GraphicsLifetime;
-    // This process draws one low-frequency chart. Avoid a second hardware driver heap.
+    // In Auto, keep this low-frequency chart off a second hardware driver heap.
     luciddesk_window::composition::prefer_warp_for_thread();
     let mut input = BufReader::new(std::io::stdin());
     let mut line = String::new();
