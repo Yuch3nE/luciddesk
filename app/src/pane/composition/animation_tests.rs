@@ -119,6 +119,30 @@ fn solid_transient_policy_keeps_themed_backdrops_opaque() {
 }
 
 #[test]
+fn split_settings_tree_attaches_floating_glass_on_first_material() {
+    use windows_sys::Win32::UI::WindowsAndMessaging::*;
+    if downlevel_transient_windows() {
+        return;
+    }
+    let _sta = crate::pane::test_support::apartment();
+    let window = windows_window::Window::new("Split settings background")
+        .size(240, 160)
+        .style(WS_POPUP)
+        .ex_style(WS_EX_NOREDIRECTIONBITMAP)
+        .create()
+        .unwrap();
+    let hwnd = HWND(window.hwnd().cast());
+    // Force the fallback with the same child-window ordering as new_settings.
+    let mut surface =
+        Surface::create(hwnd, 1.0, gpu_device().unwrap(), false, false, DWMWCP_DONOTROUND).unwrap();
+    surface.settings_region = Some(super::super::window::WindowShape::custom());
+    surface.rounded_backdrop = Some(hwnd);
+    assert!(surface.acrylic.is_none());
+    surface.material(hwnd, Backdrop::LiquidGlass).unwrap();
+    assert!(surface.has_host_backdrop());
+}
+
+#[test]
 fn failed_material_is_not_cached_and_same_request_can_recover() {
     use windows_sys::Win32::UI::WindowsAndMessaging::*;
     let _sta = crate::pane::test_support::apartment();

@@ -5,6 +5,7 @@ use std::cell::Cell;
 use windows_sys::Win32::Foundation::{HWND, RECT};
 
 enum Reveal {
+    WaitingForPaint { hidden: bool, started: std::time::Instant },
     Cloaked(PendingReveal),
     Hidden(PreparedReveal),
 }
@@ -15,6 +16,7 @@ pub(super) struct WindowHost {
     language: &'static str,
     pub surface: Option<composition::Surface>,
     recovery: composition::PaintRecovery,
+    presented: bool,
     reveal: Option<Reveal>,
     pub prepared: Rc<Cell<bool>>,
     component: &'static str,
@@ -45,6 +47,7 @@ impl WindowHost {
             language: crate::i18n::language(),
             surface: None,
             recovery: composition::PaintRecovery::default(),
+            presented: false,
             reveal: None,
             prepared: Rc::new(Cell::new(false)),
             component,
@@ -72,22 +75,35 @@ impl WindowHost {
     }
 
     pub fn reveal_message(&mut self, hwnd: HWND, msg: u32, wp: usize) -> bool {
-        let prepared = &self.prepared;
-        let surface = self.surface.as_ref();
         match msg {
-            PREPARE_REVEAL if wp != 0 => {
-                self.reveal = PreparedReveal::start(hwnd, surface).map(Reveal::Hidden);
-                if self.reveal.is_none() {
-                    show_prepared_window(hwnd, prepared);
+            PREPARE_REVEAL => {
+                // A compositor commit can complete even when DXGI deferred the
+                // first Present. Let the existing paint retry supply that frame.
+                let hidden = wp != 0;
+                if !self.presented
+                    && unsafe { SetTimer(hwnd, REVEAL_TIMER, USER_TIMER_MINIMUM, None) } != 0
+                {
+                    self.reveal = Some(Reveal::WaitingForPaint {
+                        hidden,
+                        started: std::time::Instant::now(),
+                    });
+                } else {
+                    self.start_reveal(hwnd, hidden);
                 }
             }
-            PREPARE_REVEAL => {
-                self.reveal = PendingReveal::start(hwnd, surface).map(Reveal::Cloaked);
-            }
             WM_TIMER if wp == REVEAL_TIMER => {
+                let surface = self.surface.as_ref();
                 let playing = match &mut self.reveal {
+                    Some(Reveal::WaitingForPaint { hidden, started }) => {
+                        if self.presented || started.elapsed().as_secs() >= 1 {
+                            let hidden = *hidden;
+                            unsafe { KillTimer(hwnd, REVEAL_TIMER) };
+                            self.start_reveal(hwnd, hidden);
+                        }
+                        return true;
+                    }
                     Some(Reveal::Cloaked(pending)) => pending.tick(hwnd, surface),
-                    Some(Reveal::Hidden(pending)) => pending.tick(hwnd, prepared, surface),
+                    Some(Reveal::Hidden(pending)) => pending.tick(hwnd, &self.prepared, surface),
                     None => false,
                 };
                 if !playing {
@@ -97,6 +113,18 @@ impl WindowHost {
             _ => return false,
         }
         true
+    }
+
+    fn start_reveal(&mut self, hwnd: HWND, hidden: bool) {
+        let surface = self.surface.as_ref();
+        if hidden {
+            self.reveal = PreparedReveal::start(hwnd, surface).map(Reveal::Hidden);
+            if self.reveal.is_none() {
+                show_prepared_window(hwnd, &self.prepared);
+            }
+        } else {
+            self.reveal = PendingReveal::start(hwnd, surface).map(Reveal::Cloaked);
+        }
     }
 
     pub fn acknowledge_paint(hwnd: HWND) {
@@ -133,11 +161,20 @@ impl WindowHost {
                     self.painter = Painter::new()?;
                 }
                 if surface.is_none() {
+                    self.presented = false;
                     *surface = Some(composition::Surface::new_settings(raw)?);
                 }
                 let surface = surface.as_mut().unwrap();
                 surface.theme(raw, dark);
-                surface.material(raw, material)?;
+                // A shared tree already exists. Give it the final clip before
+                // creating the glass rim so the first commit never references
+                // a provisional square texture. Split trees attach on material().
+                let prepare_glass = !self.presented
+                    && material.base() == Backdrop::LiquidGlass
+                    && surface.has_composition_clip();
+                if !prepare_glass {
+                    surface.material(raw, material)?;
+                }
                 let Some(target) = surface.try_begin_settings_frame(
                     bounds.right as u32,
                     bounds.bottom as u32,
@@ -147,6 +184,9 @@ impl WindowHost {
                 else {
                     return Ok(false);
                 };
+                if prepare_glass {
+                    surface.material(raw, material)?;
+                }
                 self.painter.paint_animated(
                     &target,
                     scene,
@@ -161,8 +201,9 @@ impl WindowHost {
                     motion,
                     surface.has_composition_clip(),
                 )?;
-                surface.end_frame()?;
-                Ok(true)
+                let accepted = surface.end_frame()?;
+                self.presented |= accepted;
+                Ok(accepted)
             },
         );
     }
@@ -179,8 +220,11 @@ impl PendingReveal {
         hwnd: windows_sys::Win32::Foundation::HWND,
         surface: Option<&composition::Surface>,
     ) -> Option<Self> {
-        let fade =
-            scrollbar::animations_enabled() && surface.is_some_and(|s| s.opacity(0.0).is_ok());
+        // Only a shared tree can fade its content and background together.
+        let fade = scrollbar::animations_enabled()
+            && surface.is_some_and(|s| {
+                s.has_composition_clip() && (s.uses_glass() || s.opacity(0.0).is_ok())
+            });
         let ready = surface
             .and_then(|s| s.commit_ready().ok())
             .unwrap_or_else(|| Box::new(|| true));
@@ -210,16 +254,29 @@ impl PendingReveal {
         if !(self.ready)() && !timed_out {
             return true;
         }
-        let fade = self.fade && !timed_out;
+        // Commit glass and content at their final size while still cloaked.
+        // Submit the fade on the same root and wait for that commit too, so
+        // DWM never reveals a transparent window before the animation starts.
+        if self.fade
+            && !timed_out
+            && let Some(surface) = surface.filter(|s| s.uses_glass())
+        {
+            self.fade = false;
+            if surface.fade_in().is_ok()
+                && let Ok(ready) = surface.commit_ready()
+            {
+                self.ready = ready;
+                return true;
+            }
+        }
         unsafe {
             KillTimer(hwnd, REVEAL_TIMER);
             let _ = cloak(hwnd, false);
             SetForegroundWindow(hwnd);
         }
-        // Start the fade after uncloaking the committed 0-opacity frame so
-        // waiting for backdrop sampling and commit does not consume the animation.
-        if let Some(surface) = surface
-            && (!fade || surface.fade_in().is_err())
+        if self.fade
+            && let Some(surface) = surface
+            && (timed_out || surface.fade_in().is_err())
         {
             let _ = surface.opacity(1.0);
         }
@@ -415,6 +472,64 @@ fn settings_switches_renderers_on_the_same_window() {
     assert!(status.fallback || status.forced);
     assert!(draw("software", "missing").software);
     draw("auto", "");
+}
+
+#[cfg(test)]
+#[test]
+fn settings_wait_for_accepted_glass_frame_before_reveal() {
+    use std::time::Duration;
+    let _sta = crate::pane::test_support::apartment();
+    let window = crate::window_visibility::HiddenWindow::create(
+        "Deferred glass reveal",
+        (320, 240),
+        WS_POPUP,
+        WS_EX_TOOLWINDOW | WS_EX_NOREDIRECTIONBITMAP,
+        std::ptr::null_mut(),
+        |_, _, _, _| None,
+    )
+    .unwrap();
+    let hwnd = window.hwnd().cast();
+    let mut host = WindowHost::new("settings.test").unwrap();
+    let surface =
+        composition::Surface::new_settings(windows::Win32::Foundation::HWND(hwnd)).unwrap();
+    surface.defer_frame_for_test(Duration::from_secs(1));
+    host.surface = Some(surface);
+    let mut scene = Scene::empty(Backdrop::LiquidGlass, 212.0, 32.0);
+    scene.window_border_radius = Some(8.0);
+    let paint = |host: &mut WindowHost| {
+        host.paint(
+            hwnd,
+            SettingsFrame {
+                scene: &scene,
+                bounds: RECT {
+                    right: 320,
+                    bottom: 240,
+                    ..RECT::default()
+                },
+                scale: 1.0,
+                dark: true,
+                material: Backdrop::LiquidGlass,
+                hover: None,
+                focus: None,
+                toggles: &HashMap::new(),
+                motion: &motions::MotionFrame::default(),
+            },
+        );
+    };
+    paint(&mut host);
+    assert!(!host.presented);
+    host.reveal_message(hwnd, PREPARE_REVEAL, 0);
+    host.reveal_message(hwnd, WM_TIMER, REVEAL_TIMER);
+    assert!(matches!(host.reveal, Some(Reveal::WaitingForPaint { .. })));
+    host.surface
+        .as_ref()
+        .unwrap()
+        .defer_frame_for_test(Duration::ZERO);
+    paint(&mut host);
+    assert!(host.presented);
+    host.reveal_message(hwnd, WM_TIMER, REVEAL_TIMER);
+    assert!(matches!(host.reveal, Some(Reveal::Cloaked(_))));
+    unsafe { KillTimer(hwnd, REVEAL_TIMER) };
 }
 
 #[cfg(test)]

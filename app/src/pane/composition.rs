@@ -317,7 +317,10 @@ impl Surface {
             let layer = if acrylic.is_some() {
                 None
             } else {
-                Some(create_layer(hwnd, &dxgi, &target.swap, initial_opacity, above_children)?)
+                // Split trees need both HWND targets. Reserve the lower slot for
+                // Acrylic::new_with_opacity, or the first material fails with
+                // DCOMPOSITION_ERROR_WINDOW_ALREADY_COMPOSED.
+                Some(create_layer(hwnd, &dxgi, &target.swap, initial_opacity, true)?)
             };
             crate::pane::render_trace(format_args!("hwnd={hwnd:?} surface created shared={} opacity={initial_opacity}", acrylic.is_some()));
             let margins = MARGINS {
@@ -485,8 +488,12 @@ impl Surface {
             Backdrop::Acrylic | Backdrop::LiquidGlass | Backdrop::Mica | Backdrop::MicaAlt | Backdrop::Solid { .. }
         ) {
             if self.acrylic.is_none() {
-                self.acrylic =
-                    Some(super::acrylic::Acrylic::new_with_opacity(hwnd, self.opacity.get())?);
+                let mut acrylic = super::acrylic::Acrylic::new_with_opacity(hwnd, self.opacity.get())?;
+                if self.settings_region.is_some() {
+                    // A split settings tree creates its background lazily.
+                    acrylic.enable_floating_glass();
+                }
+                self.acrylic = Some(acrylic);
             }
             let acrylic = self.acrylic.as_mut().unwrap();
             if self.disable_live_backdrop {

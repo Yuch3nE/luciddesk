@@ -580,10 +580,18 @@ impl Acrylic {
     pub fn fade_in(&self) -> Result<()> {
         let animation = self.runtime.compositor.CreateScalarKeyFrameAnimation()?;
         animation.InsertKeyFrame(0.0, 0.0)?;
-        // Cubic ease-out approximation (fast-out, smooth settle) without extra easing COM handles.
-        let (time, opacity) = luciddesk_window::controls::motion::WINDOW_FADE_MIDPOINT;
-        animation.InsertKeyFrame(time, opacity)?;
-        animation.InsertKeyFrame(1.0, 1.0)?;
+        if self.floating_glass && self.glass.borrow().is_some() {
+            // Ease the glass and content together on one continuous curve.
+            animation.InsertKeyFrameWithEasingFunction(
+                1.0,
+                1.0,
+                &transition::ease_out(&self.runtime.compositor)?,
+            )?;
+        } else {
+            let (time, opacity) = luciddesk_window::controls::motion::WINDOW_FADE_MIDPOINT;
+            animation.InsertKeyFrame(time, opacity)?;
+            animation.InsertKeyFrame(1.0, 1.0)?;
+        }
         animation.SetDuration(windows::Foundation::TimeSpan {
             Duration: (super::animation::SETTINGS_DURATION.as_nanos() / 100) as i64,
         })?;

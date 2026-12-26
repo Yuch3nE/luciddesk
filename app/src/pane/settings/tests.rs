@@ -3,6 +3,120 @@ use crate::pane::native_graphics::GpuDevice;
 use std::cell::Cell;
 
 #[test]
+#[ignore = "Samples the first visible frames of the settings window on an interactive desktop"]
+fn glass_settings_cold_open() {
+    let _sta = crate::pane::test_support::apartment();
+    let background = windows_window::Window::new("Settings background")
+        .style(WS_POPUP)
+        .ex_style(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE)
+        .on_message(|raw, message, _, _| {
+            if message != WM_PAINT {
+                return None;
+            }
+            unsafe {
+                let hwnd = raw.cast();
+                let mut paint = PAINTSTRUCT::default();
+                let dc = BeginPaint(hwnd, &raw mut paint);
+                let brush = CreateSolidBrush(0xd0d0d0);
+                FillRect(dc, &paint.rcPaint, brush);
+                DeleteObject(brush);
+                EndPaint(hwnd, &paint);
+            }
+            Some(0)
+        })
+        .create()
+        .unwrap();
+    let expected = centered_bounds(
+        opening_screen(None).unwrap(),
+        (DEFAULT_WIDTH, DEFAULT_HEIGHT),
+    );
+    let center = (expected.left + expected.right) / 2;
+    unsafe {
+        assert_ne!(
+            SetWindowPos(
+                background.hwnd().cast(),
+                HWND_TOPMOST,
+                center - 150,
+                expected.top - 120,
+                300,
+                300,
+                SWP_SHOWWINDOW | SWP_NOACTIVATE
+            ),
+            0
+        );
+        UpdateWindow(background.hwnd().cast());
+    }
+    for pass in 0..2 {
+        // Drop the graphics caches between the two openings, not just the HWND.
+        let _graphics = crate::pane::native_graphics::GraphicsLifetime;
+        let state = Rc::new(RefCell::new(super::super::tests::test_state()));
+        for _ in 0..16 {
+            windows_window::pump();
+            unsafe { windows::Win32::Graphics::Dwm::DwmFlush().unwrap() };
+        }
+        state
+            .borrow_mut()
+            .workspace
+            .set_appearance(PanelTheme::Dark, Backdrop::LiquidGlass);
+        host::show_at(&state, PanelId::new(1), GENERAL_PAGE).unwrap();
+        let hwnd = state.borrow().settings.as_ref().unwrap().hwnd().cast();
+        unsafe {
+            let mut bounds = windows_sys::Win32::Foundation::RECT::default();
+            assert_ne!(GetWindowRect(hwnd, &raw mut bounds), 0);
+            let x = (bounds.left + bounds.right) / 2;
+            let y = bounds.top + 22;
+            assert_ne!(
+                SetWindowPos(
+                    hwnd,
+                    HWND_TOPMOST,
+                    0,
+                    0,
+                    0,
+                    0,
+                    SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE
+                ),
+                0
+            );
+            let start = std::time::Instant::now();
+            let mut frames = Vec::new();
+            while start.elapsed().as_millis() < 450 {
+                windows_window::pump();
+                windows::Win32::Graphics::Dwm::DwmFlush().unwrap();
+                let dc = GetDC(std::ptr::null_mut());
+                let title = GetPixel(dc, x, y);
+                let page = GetPixel(dc, x, bounds.top + 105);
+                ReleaseDC(std::ptr::null_mut(), dc);
+                assert_ne!(title, u32::MAX);
+                assert_ne!(page, u32::MAX);
+                frames.push([title as u8, page as u8]);
+                std::thread::sleep(std::time::Duration::from_millis(3));
+            }
+            luciddesk_window::composition::set_window_transitions(hwnd, false);
+            SendMessageW(hwnd, WM_CLOSE, 0, 0);
+            windows_window::pump();
+            assert!(state.borrow().settings.is_none());
+            // The title has no page fill. If its glass source is missing,
+            // it stays at 208 while the page has already started darkening.
+            let [title, page] = *frames.last().unwrap();
+            assert!(
+                (125..=175).contains(&title) && page < 185,
+                "pass {pass}: {frames:?}"
+            );
+            for [t, p] in frames.iter().copied() {
+                assert!(!(p < 200 && t >= 206), "content before glass: {frames:?}");
+                assert!(t >= title.saturating_sub(5), "dark flash: {frames:?}");
+            }
+            assert!(
+                frames
+                    .windows(2)
+                    .all(|pair| pair[1][0] <= pair[0][0].saturating_add(5)),
+                "glass disappeared during reveal: {frames:?}"
+            );
+        }
+    }
+}
+
+#[test]
 #[ignore = "Samples composed window corners on the interactive desktop"]
 fn settings_organizer_and_desktop_pane_corners_blend_with_the_desktop() {
     let _sta = crate::pane::test_support::apartment();
