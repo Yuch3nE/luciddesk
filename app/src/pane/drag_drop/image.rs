@@ -28,15 +28,15 @@ pub fn list_item_pixels(
     name_left: f32,
 ) -> Option<Pixels> {
     use crate::pane::{canvas, native_graphics::{canvas_result, gpu_device}};
-    use windows::canvas::{ColorF, Rect, TextFormat, ParagraphAlignment, WordWrapping};
+    use windows::canvas::{ColorF, Rect, TextAlignment, WordWrapping};
     let width = (grid.cell_width * scale).round().max(1.0) as u32;
     let height = (grid.cell_height * scale).round().max(1.0) as u32;
     let device = gpu_device().ok()?;
     let bitmap = canvas::Offscreen::new(&device, width, height).ok()?;
-    let format = TextFormat::new(&crate::pane::fonts::family(), 12.0).ok()?
-        .with_paragraph_alignment(ParagraphAlignment::Center)
-        .with_word_wrapping(WordWrapping::NoWrap);
-    canvas::ellipsis(&format).ok()?;
+    let format = canvas::label_format(
+        &crate::pane::fonts::family(), 12.0, 400,
+        TextAlignment::Leading, WordWrapping::NoWrap, None,
+    ).ok()?;
     canvas::draw(&bitmap.target, scale, |frame| {
         frame.clear(ColorF::new(0.0, 0.0, 0.0, 0.0));
         if image.width > 0 && image.height > 0 {

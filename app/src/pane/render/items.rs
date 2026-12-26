@@ -1,10 +1,9 @@
 //! Visible item feedback, rows, grid labels, empty-state and scrollbars.
 use super::{
-    Caption, ColorF, Frame, Glyphs, Rect, Result, RoundedRect, Run, canvas_result,
-    chrome::{inside_edge, snap_rect},
-    list::List,
+    Caption, ColorF, Frame, Glyphs, Rect, Result, RoundedRect, Run, canvas_result, list::List,
     viewport::Viewport,
 };
+use crate::pane::canvas::{inside_edge, snap_rect};
 use crate::pane::{Item, label, layout, scrollbar::Bar, shell_menu};
 use hashlink::LinkedHashMap;
 use luciddesk_window::controls::motion::{Highlight, Highlights};

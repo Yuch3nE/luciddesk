@@ -1,9 +1,9 @@
 //! Viewport-owned D2D bitmaps and pixel-aligned placeholders.
 use super::{
     Frame, Rect, Result, RoundedRect, Vector2, assets, canvas, canvas_result,
-    chrome::{inside_edge, snap_rect},
     viewport::{ImageBitmap, Viewport},
 };
+use crate::pane::canvas::{inside_edge, snap_rect};
 use crate::pane::{Item, layout};
 use std::{collections::hash_map::Entry, sync::Arc};
 

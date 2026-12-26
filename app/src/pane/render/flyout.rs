@@ -34,15 +34,10 @@ struct Formats {
 
 impl Formats {
     fn new() -> Result<Self> {
-        use windows::canvas::{FontWeight, ParagraphAlignment, TextAlignment, WordWrapping};
+        use windows::canvas::{TextAlignment, WordWrapping};
         let (family, size) = assets::font();
         let label = |family: &str, size, weight, alignment| {
-            let format = canvas_result(TextFormat::with_weight(family, size, FontWeight(weight)))?
-                .with_alignment(alignment)
-                .with_paragraph_alignment(ParagraphAlignment::Center)
-                .with_word_wrapping(WordWrapping::NoWrap);
-            canvas::ellipsis(&format)?;
-            Ok::<_, windows::core::Error>(format)
+            canvas::label_format(family, size, weight, alignment, WordWrapping::NoWrap, None)
         };
         let win11 = fonts::win11_menu_family();
         let icon_family = fonts::icon_family();

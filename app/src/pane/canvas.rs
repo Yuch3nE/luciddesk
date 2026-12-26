@@ -22,6 +22,23 @@ pub fn ellipsis(format: &c::TextFormat) -> Result<()> {
     ellipsis_delimiter(format, 0)
 }
 
+/// Vertically centered UI text. Apply trimming after the last format setting.
+pub(super) fn label_format(
+    family: &str,
+    size: f32,
+    weight: i32,
+    alignment: c::TextAlignment,
+    wrapping: c::WordWrapping,
+    delimiter: Option<char>,
+) -> Result<c::TextFormat> {
+    let format = canvas_result(c::TextFormat::with_weight(family, size, c::FontWeight(weight)))?
+        .with_alignment(alignment)
+        .with_paragraph_alignment(c::ParagraphAlignment::Center)
+        .with_word_wrapping(wrapping);
+    ellipsis_delimiter(&format, delimiter.map_or(0, u32::from))?;
+    Ok(format)
+}
+
 /// Apply OpenType tabular figures (`tnum`) to a DirectWrite text layout so digits align vertically.
 pub(super) fn create_tabular_typography() -> Result<windows::Win32::Graphics::DirectWrite::IDWriteTypography> {
     use windows::Win32::Graphics::DirectWrite::{
@@ -62,7 +79,7 @@ pub fn text_ink_center_offset(layout: &c::TextLayout) -> Result<f32> {
 }
 
 /// Preserve the final path component or extension when trimming long labels.
-pub fn ellipsis_delimiter(format: &c::TextFormat, delimiter: u32) -> Result<()> {
+fn ellipsis_delimiter(format: &c::TextFormat, delimiter: u32) -> Result<()> {
     use windows::Win32::Graphics::DirectWrite::{
         DWRITE_FACTORY_TYPE_SHARED, DWRITE_TRIMMING, DWRITE_TRIMMING_GRANULARITY_CHARACTER,
         DWriteCreateFactory, IDWriteFactory,
@@ -185,6 +202,30 @@ fn shadow_taps(session: &c::DrawingSession<'_>, layout: &c::TextLayout, x: f32, 
             }
         }
     }
+}
+
+pub(super) fn snap_rect(rect: c::Rect, scale: f32) -> c::Rect {
+    let snap = |v: f32| (v * scale).round() / scale;
+    let left = snap(rect.left);
+    let top = snap(rect.top);
+    c::Rect {
+        left,
+        top,
+        right: snap(rect.right).max(left),
+        bottom: snap(rect.bottom).max(top),
+    }
+}
+
+/// Center the stroke inside a pixel-aligned rectangle.
+pub(super) fn inside_edge(rect: c::Rect, radius: f32, stroke: f32) -> c::RoundedRect {
+    let inset = stroke * 0.5;
+    let edge = c::Rect::from_xywh(
+        rect.left + inset,
+        rect.top + inset,
+        (rect.width() - stroke).max(0.0),
+        (rect.height() - stroke).max(0.0),
+    );
+    c::RoundedRect::uniform(edge, (radius - inset).max(0.0))
 }
 
 pub struct DrawPass<'a> {

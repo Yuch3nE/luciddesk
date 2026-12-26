@@ -1,30 +1,59 @@
 //! Search input, results, and status drawing.
 use super::*;
+use crate::pane::{canvas, fonts};
 use luciddesk_window::controls::motion::{self, ActivityMotion, Highlights};
+use windows::canvas::TextFormat;
 
 pub(super) struct Drawing {
-    frame_cache: std::cell::RefCell<crate::pane::canvas::FrameCache>,
-    brushes: crate::pane::canvas::Brushes<13>,
+    frame_cache: std::cell::RefCell<canvas::FrameCache>,
+    brushes: canvas::Brushes<13>,
     file_icons: icons::Icons,
-    family: String,
-    language: &'static str,
+    text: TextFormats,
     pub(super) surface: crate::pane::composition::Surface,
-    name: windows::canvas::TextFormat,
-    status_title: windows::canvas::TextFormat,
-    path: windows::canvas::TextFormat,
-    footer: windows::canvas::TextFormat,
-    footer_hint: windows::canvas::TextFormat,
-    button: windows::canvas::TextFormat,
-    search_icon: windows::canvas::TextFormat,
-    clear_icon: windows::canvas::TextFormat,
-    action_icon: windows::canvas::TextFormat,
-    fallback_icon: windows::canvas::TextFormat,
-    placeholder: windows::canvas::TextFormat,
+    search_icon: TextFormat,
+    clear_icon: TextFormat,
+    action_icon: TextFormat,
+    fallback_icon: TextFormat,
     rows: Highlights<std::path::PathBuf>,
     buttons: Highlights<Action>,
     row_buttons: [Highlights<std::path::PathBuf>; 2],
     activity: ActivityMotion,
     pub(super) controls_playing: bool,
+}
+
+struct TextFormats {
+    font_revision: u64,
+    language: &'static str,
+    name: TextFormat,
+    status_title: TextFormat,
+    path: TextFormat,
+    footer: TextFormat,
+    footer_hint: TextFormat,
+    button: TextFormat,
+    placeholder: TextFormat,
+}
+
+impl TextFormats {
+    fn new() -> windows::core::Result<Self> {
+        use windows::canvas::{TextAlignment::{Center, Leading, Trailing}, WordWrapping};
+        let font_revision = fonts::revision();
+        let language = crate::i18n::language();
+        let family = fonts::family();
+        let label = |size, weight, alignment, delimiter| {
+            canvas::label_format(&family, size, weight, alignment, WordWrapping::NoWrap, delimiter)
+        };
+        Ok(Self {
+            font_revision,
+            language,
+            name: label(14.0, 400, Leading, Some('.'))?,
+            status_title: label(14.0, 500, Leading, None)?,
+            path: label(11.5, 400, Leading, Some('\\'))?,
+            footer: label(11.5, 400, Leading, None)?,
+            footer_hint: label(11.5, 400, Trailing, None)?,
+            button: label(12.0, 400, Center, None)?,
+            placeholder: label(crate::pane::control_style::TEXT, 400, Leading, None)?,
+        })
+    }
 }
 
 #[cfg(test)]
@@ -38,7 +67,7 @@ mod tests {
         };
 
         let _sta = crate::pane::test_support::apartment();
-        let (name, _, path, ..) = build_text_formats(&crate::pane::fonts::family()).unwrap();
+        let TextFormats { name, path, .. } = TextFormats::new().unwrap();
         for (format, delimiter) in [(name, '.'), (path, '\\')] {
             let mut trimming = DWRITE_TRIMMING::default();
             let mut sign = None;
@@ -156,57 +185,6 @@ mod tests {
         assert!(has_trailing_hint, "footer shortcut hint must align flush to the right edge");
     }
 }
-fn build_text_formats(
-    family: &str,
-) -> Result<
-    (
-        windows::canvas::TextFormat,
-        windows::canvas::TextFormat,
-        windows::canvas::TextFormat,
-        windows::canvas::TextFormat,
-        windows::canvas::TextFormat,
-        windows::canvas::TextFormat,
-        windows::canvas::TextFormat,
-    ),
-    String,
-> {
-    use windows::canvas::{FontWeight, ParagraphAlignment, TextAlignment, TextFormat, WordWrapping};
-    let make = |size, weight, alignment| {
-        TextFormat::with_weight(family, size, weight)
-            .map(|format| {
-                format
-                    .with_alignment(alignment)
-                    .with_paragraph_alignment(ParagraphAlignment::Center)
-                    .with_word_wrapping(WordWrapping::NoWrap)
-            })
-            .map_err(|e| e.to_string())
-    };
-    let name = make(14.0, FontWeight::NORMAL, TextAlignment::Leading)?;
-    let status_title = make(14.0, FontWeight(500), TextAlignment::Leading)?;
-    let path = make(11.5, FontWeight::NORMAL, TextAlignment::Leading)?;
-    let footer = make(11.5, FontWeight::NORMAL, TextAlignment::Leading)?;
-    let footer_hint = make(11.5, FontWeight::NORMAL, TextAlignment::Trailing)?;
-    let button = make(12.0, FontWeight::NORMAL, TextAlignment::Center)?;
-    let placeholder = make(
-        crate::pane::control_style::TEXT,
-        FontWeight::NORMAL,
-        TextAlignment::Leading,
-    )?;
-    crate::pane::canvas::ellipsis_delimiter(&name, '.' as u32).map_err(|e| e.to_string())?;
-    crate::pane::canvas::ellipsis(&status_title).map_err(|e| e.to_string())?;
-    crate::pane::canvas::ellipsis_delimiter(&path, '\\' as u32).map_err(|e| e.to_string())?;
-    crate::pane::canvas::ellipsis(&footer).map_err(|e| e.to_string())?;
-    crate::pane::canvas::ellipsis(&footer_hint).map_err(|e| e.to_string())?;
-    crate::pane::canvas::ellipsis(&button).map_err(|e| e.to_string())?;
-    crate::pane::canvas::ellipsis(&placeholder).map_err(|e| e.to_string())?;
-    Ok((name, status_title, path, footer, footer_hint, button, placeholder))
-}
-
-fn build_icon_format(size: f32) -> Result<windows::canvas::TextFormat, String> {
-    crate::pane::canvas::glyph_format(
-        crate::pane::fonts::icon_family(), size, windows::canvas::TextAlignment::Center,
-    ).map_err(|e| e.to_string())
-}
 
 impl Drawing {
     pub(super) fn retire(self) {
@@ -226,9 +204,10 @@ impl Drawing {
     }
 
     pub(super) fn create(hwnd: HWND, gpu: &mut crate::pane::gpu_lifecycle::PaneGpu) -> Result<Self, String> {
-        let family = crate::pane::fonts::family();
-        let (name, status_title, path, footer, footer_hint, button, placeholder) =
-            build_text_formats(&family)?;
+        let icon = |size| {
+            canvas::glyph_format(fonts::icon_family(), size, windows::canvas::TextAlignment::Center)
+                .map_err(|e| e.to_string())
+        };
         Ok(Self {
             rows: Highlights::default(),
             buttons: Highlights::default(),
@@ -238,20 +217,12 @@ impl Drawing {
             frame_cache: Default::default(),
             brushes: Default::default(),
             file_icons: icons::Icons::new(hwnd),
-            family,
-            language: crate::i18n::language(),
+            text: TextFormats::new().map_err(|e| e.to_string())?,
             surface: gpu.new_surface(hwnd).map_err(|e| e.to_string())?,
-            name,
-            status_title,
-            path,
-            footer,
-            footer_hint,
-            button,
-            placeholder,
-            search_icon: build_icon_format(16.0)?,
-            clear_icon: build_icon_format(12.0)?,
-            action_icon: build_icon_format(14.0)?,
-            fallback_icon: build_icon_format(20.0)?,
+            search_icon: icon(16.0)?,
+            clear_icon: icon(12.0)?,
+            action_icon: icon(14.0)?,
+            fallback_icon: icon(20.0)?,
         })
     }
     pub(super) fn paint(
@@ -272,25 +243,16 @@ impl Drawing {
         model: &RefCell<GroupModel>,
         state: &Search,
     ) -> Result<bool, String> {
+        use crate::pane::canvas::{inside_edge, snap_rect};
         use crate::pane::native_graphics::canvas_result;
+        use windows::canvas::{ColorF, Rect, RoundedRect};
+
         self.controls_playing = false;
-        let family = crate::pane::fonts::family();
-        if family != self.family || self.language != crate::i18n::language() {
-            let (name, status_title, path, footer, footer_hint, button, placeholder) =
-                build_text_formats(&family)?;
-            self.name = name;
-            self.status_title = status_title;
-            self.path = path;
-            self.footer = footer;
-            self.footer_hint = footer_hint;
-            self.button = button;
-            self.placeholder = placeholder;
-            self.family = family;
-            self.language = crate::i18n::language();
+        if self.text.font_revision != fonts::revision() || self.text.language != crate::i18n::language() {
+            self.text = TextFormats::new().map_err(|e| e.to_string())?;
             self.frame_cache.borrow_mut().clear_text();
         }
 
-        use windows::canvas::{ColorF, Rect, RoundedRect};
         let s = scale(hwnd);
         let px = 1.0 / s;
         let snap = |v: f32| (v * s).round() / s;
@@ -322,7 +284,7 @@ impl Drawing {
         let list_focused = !focused_hwnd.is_null() && focused_hwnd == hwnd;
         let activity = self.activity.frame(state.busy, now, animate);
         let mut playing = activity.is_some() && animate;
-        crate::pane::canvas::draw_cached(&target, s, &self.frame_cache, |target| {
+        canvas::draw_cached(&target, s, &self.frame_cache, |target| {
             target.clear(ColorF::new(0.0, 0.0, 0.0, 0.0));
             let contrast = crate::pane::theme::panel_contrast(
                 model.backdrop,
@@ -373,11 +335,7 @@ impl Drawing {
                 crate::pane::interface_flags::pane_corner_radius(model.options.corner_radius)
                     .min(w * 0.5)
                     .min(h * 0.5);
-            let shape = RoundedRect {
-                rect: Rect::from_xywh(0.0, 0.0, w, h),
-                radius_x: corner_radius,
-                radius_y: corner_radius,
-            };
+            let shape = RoundedRect::uniform(Rect::from_xywh(0.0, 0.0, w, h), corner_radius);
             let clipped = composition_clip && corner_radius > 0.0;
             if clipped {
                 target.fill_rect(&shape.rect, background);
@@ -424,11 +382,7 @@ impl Drawing {
             let paint_action = |r: RectDip, pressed: bool, hover: f32, alpha: f32,
                                 icon: &str, format: &windows::canvas::TextFormat| -> windows::core::Result<()> {
                 target.fill_highlight(
-                    &RoundedRect {
-                        rect: Rect::from_xywh(r.x, r.y, r.width, r.height),
-                        radius_x: 5.0,
-                        radius_y: 5.0,
-                    },
+                    &RoundedRect::uniform(Rect::from_xywh(r.x, r.y, r.width, r.height), 5.0),
                     action_hover,
                     hover,
                 );
@@ -441,7 +395,7 @@ impl Drawing {
             if input_len == 0 {
                 target.clipped_text(
                     crate::i18n::text("ui-search-local-files"),
-                    &self.placeholder,
+                    &self.text.placeholder,
                     &Rect::from_xywh(44.0, 0.0, (w - 90.0).max(0.0), TOP),
                     subtle,
                 );
@@ -479,13 +433,13 @@ impl Drawing {
                         );
                         target.clipped_text(
                             title,
-                            &self.status_title,
+                            &self.text.status_title,
                             &Rect::from_xywh(42.0, TOP + 12.0, (w - 60.0).max(0.0), 22.0),
                             text,
                         );
                         target.clipped_text(
                             detail,
-                            &self.path,
+                            &self.text.path,
                             &Rect::from_xywh(18.0, TOP + 35.0, (w - 36.0).max(0.0), 19.0),
                             dim,
                         );
@@ -495,11 +449,7 @@ impl Drawing {
                             let hot = state.hovered_action == Some(action);
                             let feedback = self.buttons.sample(&action, hot, hot && pointer_down, false, now, animate);
                             playing |= feedback.playing;
-                            let shape = RoundedRect {
-                                rect,
-                                radius_x: crate::pane::control_style::RADIUS,
-                                radius_y: crate::pane::control_style::RADIUS,
-                            };
+                            let shape = RoundedRect::uniform(rect, crate::pane::control_style::RADIUS);
                             target.fill_highlight(&shape, hovered, 1.0 - feedback.hover);
                             target.fill_highlight(&shape, selected, feedback.hover);
                             let grad = palette.elevation_gradient(
@@ -515,7 +465,7 @@ impl Drawing {
                             );
                             target.clipped_text(
                                 crate::i18n::text("ui-retry-f5"),
-                                &self.button,
+                                &self.text.button,
                                 &Rect::from_xywh(r.x + 6.0, r.y, (r.width - 12.0).max(0.0), r.height),
                                 text,
                             );
@@ -523,11 +473,7 @@ impl Drawing {
                     } else {
                         let badge = Rect::from_xywh(18.0, TOP + 31.0, 34.0, 34.0);
                         target.fill_rounded_rect(
-                            &RoundedRect {
-                                rect: badge,
-                                radius_x: 17.0,
-                                radius_y: 17.0,
-                            },
+                            &RoundedRect::uniform(badge, 17.0),
                             hovered,
                         );
                         if let Some(angle) = activity {
@@ -542,13 +488,13 @@ impl Drawing {
                         }
                         target.clipped_text(
                             title,
-                            &self.status_title,
+                            &self.text.status_title,
                             &Rect::from_xywh(62.0, TOP + 27.0, (w - 80.0).max(0.0), 21.0),
                             text,
                         );
                         target.clipped_text(
                             detail,
-                            &self.path,
+                            &self.text.path,
                             &Rect::from_xywh(62.0, TOP + 49.0, (w - 80.0).max(0.0), 19.0),
                             dim,
                         );
@@ -577,21 +523,8 @@ impl Drawing {
                         animate_rows,
                     );
                     playing |= feedback.playing;
-                    let left = snap(6.0);
-                    let top = snap(y + 1.0);
-                    let right = snap(6.0 + row_width);
-                    let bottom = snap(y + 1.0 + ROW - 2.0);
-                    let card_rect = Rect::from_xywh(
-                        left,
-                        top,
-                        (right - left).max(0.0),
-                        (bottom - top).max(0.0),
-                    );
-                    let shape = RoundedRect {
-                        rect: card_rect,
-                        radius_x: 5.0,
-                        radius_y: 5.0,
-                    };
+                    let card_rect = snap_rect(Rect::from_xywh(6.0, y + 1.0, row_width, ROW - 2.0), s);
+                    let shape = RoundedRect::uniform(card_rect, 5.0);
                     target.fill_highlight(&shape, hovered, feedback.hover * (1.0 - feedback.selected));
                     target.fill_highlight(&shape, selected, feedback.selected);
                     if is_selected && !item_menu && feedback.hover > 0.0 {
@@ -600,11 +533,7 @@ impl Drawing {
                     if is_focused && is_selected {
                         if feedback.selected > 0.0 {
                             target.fill_highlight(
-                                &RoundedRect {
-                                    rect: Rect::from_xywh(8.0, y + 14.0, 3.0, 20.0),
-                                    radius_x: 1.5,
-                                    radius_y: 1.5,
-                                },
+                                &RoundedRect::uniform(Rect::from_xywh(8.0, y + 14.0, 3.0, 20.0), 1.5),
                                 accent,
                                 feedback.selected,
                             );
@@ -618,16 +547,15 @@ impl Drawing {
                             )))?;
                             let inset = px * 0.5;
                             target.draw_rounded_rect(
-                                &RoundedRect {
-                                    rect: Rect::from_xywh(
+                                &RoundedRect::uniform(
+                                    Rect::from_xywh(
                                         card_rect.left + inset,
                                         card_rect.top + inset,
                                         (row_width - px).max(0.0),
                                         (ROW - 2.0 - px).max(0.0),
                                     ),
-                                    radius_x: (5.0 - inset).max(0.0),
-                                    radius_y: (5.0 - inset).max(0.0),
-                                },
+                                    (5.0 - inset).max(0.0),
+                                ),
                                 &*focus_hairline,
                                 px,
                             );
@@ -635,25 +563,7 @@ impl Drawing {
                     } else if is_focused && !is_selected && list_focused {
                         // Ctrl+navigation moves focus without changing selection.
                         // Keep that keyboard target clearly visible on unselected rows.
-                        let left = snap(card_rect.left);
-                            let top = snap(card_rect.top);
-                            let right = snap(card_rect.right);
-                            let bottom = snap(card_rect.bottom);
-                            let inset = px * 0.5;
-                            target.draw_rounded_rect(
-                                &RoundedRect {
-                                    rect: Rect::from_xywh(
-                                        left + inset,
-                                        top + inset,
-                                        ((right - left) - px).max(0.0),
-                                        ((bottom - top) - px).max(0.0),
-                                    ),
-                                    radius_x: (5.0 - inset).max(0.0),
-                                    radius_y: (5.0 - inset).max(0.0),
-                                },
-                                accent,
-                                px,
-                            );
+                        target.draw_rounded_rect(&inside_edge(card_rect, 5.0, px), accent, px);
                     }
                     let show_actions = !state.replacing && (state.hovered == Some(row) || is_focused);
                     if show_actions {
@@ -701,13 +611,13 @@ impl Drawing {
                     let text_width = (w - 50.0 - right_pad).max(0.0);
                     target.clipped_cached_text(
                         &name,
-                        &self.name,
+                        &self.text.name,
                         &Rect::from_xywh(50.0, y + 5.0, text_width, 20.0),
                         if state.replacing { dim } else { text },
                     );
                     target.clipped_cached_text(
                         &path,
-                        &self.path,
+                        &self.text.path,
                         &Rect::from_xywh(50.0, y + 25.0, text_width, 17.0),
                         dim,
                     );
@@ -729,14 +639,14 @@ impl Drawing {
                         };
                         target.clipped_text(
                             &hint,
-                            &self.footer_hint,
+                            &self.text.footer_hint,
                             &Rect::from_xywh(w - hint_width - 14.0, y + 1.0, hint_width, FOOTER - 2.0),
                             subtle,
                         );
                     }
                     target.clipped_tabular_text(
                         &state.footer(),
-                        &self.footer,
+                        &self.text.footer,
                         &Rect::from_xywh(
                             14.0,
                             y + 1.0,
@@ -755,11 +665,7 @@ impl Drawing {
                         + (track - thumb) * state.scroll as f32
                             / (state.entries.len() - state.visible_rows) as f32;
                     target.fill_rounded_rect(
-                        &RoundedRect {
-                            rect: Rect::from_xywh(w - 6.5, y, 3.0, thumb),
-                            radius_x: 1.5,
-                            radius_y: 1.5,
-                        },
+                        &RoundedRect::uniform(Rect::from_xywh(w - 6.5, y, 3.0, thumb), 1.5),
                         scrollbar,
                     );
                 }

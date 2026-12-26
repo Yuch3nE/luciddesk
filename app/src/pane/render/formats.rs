@@ -2,9 +2,7 @@
 use super::{assets, canvas, canvas_result};
 use crate::pane::{columns, fonts, layout};
 use std::cell::OnceCell;
-use windows::canvas::{
-    FontWeight, ParagraphAlignment, TextAlignment, TextFormat, TextLayout, WordWrapping,
-};
+use windows::canvas::{TextAlignment, TextFormat, TextLayout, WordWrapping};
 use windows::core::Result;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -45,16 +43,9 @@ pub(super) struct Formats {
 impl Formats {
     pub fn new(key: FontKey) -> Result<Self> {
         let (family, size) = assets::font();
-        let format = |size, weight, alignment, wrapping| {
-            let format = canvas_result(TextFormat::with_weight(&family, size, FontWeight(weight)))?
-                .with_alignment(alignment)
-                .with_paragraph_alignment(ParagraphAlignment::Center)
-                .with_word_wrapping(wrapping);
-            canvas::ellipsis(&format)?;
-            Ok::<_, windows::core::Error>(format)
+        let single_line = |size, weight, alignment| {
+            canvas::label_format(&family, size, weight, alignment, WordWrapping::NoWrap, None)
         };
-        let single_line =
-            |size, weight, alignment| format(size, weight, alignment, WordWrapping::NoWrap);
         let details = single_line(12.0, 400, TextAlignment::Leading)?;
         let mut column_label_widths = [0.0; 4];
         for (width, column) in column_label_widths.iter_mut().zip(columns::ORDER) {
@@ -71,7 +62,14 @@ impl Formats {
         let glyph_format = |size| canvas::glyph_format(icon_family, size, TextAlignment::Center);
         Ok(Self {
             key,
-            labels: format(size, 400, TextAlignment::Center, WordWrapping::Wrap)?,
+            labels: canvas::label_format(
+                &family,
+                size,
+                400,
+                TextAlignment::Center,
+                WordWrapping::Wrap,
+                None,
+            )?,
             title: single_line(size + 1.0, 600, TextAlignment::Leading)?,
             regular_label: single_line(size + 1.0, 400, TextAlignment::Leading)?,
             details,

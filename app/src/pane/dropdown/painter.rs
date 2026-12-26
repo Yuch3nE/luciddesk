@@ -5,7 +5,7 @@ use crate::pane::{
     native_graphics::canvas_result,
 };
 use windows::canvas::{
-    ColorF, FontWeight, ParagraphAlignment, Rect, RoundedRect, TextFormat, TextLayout, WordWrapping,
+    ColorF, Rect, RoundedRect, TextAlignment, TextLayout, WordWrapping,
 };
 
 /// ComboBoxItemThemePadding 11 with the 5px item margin.
@@ -21,14 +21,10 @@ pub(super) struct Painter {
 }
 impl Painter {
     pub fn new(rows: &[Entry]) -> windows::core::Result<Self> {
-        let format = canvas_result(TextFormat::with_weight(
-            &crate::pane::fonts::family(),
-            crate::pane::control_style::TEXT,
-            FontWeight(400),
-        ))?
-        .with_paragraph_alignment(ParagraphAlignment::Center)
-        .with_word_wrapping(WordWrapping::NoWrap);
-        canvas::ellipsis(&format)?;
+        let format = canvas::label_format(
+            &crate::pane::fonts::family(), style::TEXT, 400,
+            TextAlignment::Leading, WordWrapping::NoWrap, None,
+        )?;
         let layouts: Vec<_> = rows
             .iter()
             .map(|row| canvas_result(TextLayout::new(&row.label, &format, 4096.0, ROW_HEIGHT)))
@@ -81,11 +77,7 @@ impl Painter {
             let [background, text, disabled, scrollbar, highlight, accent_brush] =
                 canvas_result(self.brushes.get(context, target, colors))?;
             target.clear(ColorF::new(0.0, 0.0, 0.0, 0.0));
-            let outer = RoundedRect {
-                rect: Rect::from_xywh(0.0, 0.0, width, height),
-                radius_x: style::WINDOW_RADIUS,
-                radius_y: style::WINDOW_RADIUS,
-            };
+            let outer = RoundedRect::uniform(Rect::from_xywh(0.0, 0.0, width, height), style::WINDOW_RADIUS);
             let splitting = band.start != 0 || band.end != bounds.bottom - bounds.top;
             let _split_clip = splitting.then(|| target.clip(&Rect::from_xywh(
                 0.0, band.start as f32 / scale, width, band.len() as f32 / scale,
@@ -109,16 +101,15 @@ impl Painter {
             let rows = target.clip(&Rect::from_xywh(0.0, PADDING, width, height - 2.0 * PADDING));
             for index in model.range() {
                 let top = PADDING + (index - model.first) as f32 * ROW_HEIGHT;
-                let row = RoundedRect {
-                    rect: Rect::from_xywh(
+                let row = RoundedRect::uniform(
+                    Rect::from_xywh(
                         style::ITEM_INSET,
                         top + 2.0,
                         row_width,
                         ROW_HEIGHT - 4.0,
                     ),
-                    radius_x: style::ITEM_RADIUS,
-                    radius_y: style::ITEM_RADIUS,
-                };
+                    style::ITEM_RADIUS,
+                );
                 let selected = model.current == Some(index);
                 let progress = highlights.get(index).copied().unwrap_or(0.0);
                 if selected || progress > 0.0 {
@@ -129,16 +120,15 @@ impl Painter {
                 }
                 if selected {
                     target.fill_rounded_rect(
-                        &RoundedRect {
-                            rect: Rect::from_xywh(
+                        &RoundedRect::uniform(
+                            Rect::from_xywh(
                                 style::ITEM_INSET,
                                 top + (ROW_HEIGHT - style::PILL_HEIGHT) / 2.0,
                                 style::PILL_WIDTH,
                                 style::PILL_HEIGHT,
                             ),
-                            radius_x: style::PILL_RADIUS,
-                            radius_y: style::PILL_RADIUS,
-                        },
+                            style::PILL_RADIUS,
+                        ),
                         accent_brush,
                     );
                 }
@@ -158,11 +148,10 @@ impl Painter {
                 }
                 scrollbar.set_color(color);
                 target.fill_rounded_rect(
-                    &RoundedRect {
-                        rect: Rect::from_xywh(width - 3.0 - thickness, y, thickness, thumb),
-                        radius_x: thickness / 2.0,
-                        radius_y: thickness / 2.0,
-                    },
+                    &RoundedRect::uniform(
+                        Rect::from_xywh(width - 3.0 - thickness, y, thickness, thumb),
+                        thickness / 2.0,
+                    ),
                     scrollbar,
                 );
             }

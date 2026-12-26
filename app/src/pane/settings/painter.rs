@@ -73,7 +73,7 @@ impl WidgetCanvas<'_, '_> {
             Tone::Selection => neutral(if dark { 0.082 } else { 0.06 }),
             Tone::DisabledSurface if dark => neutral(0.043),
             Tone::DisabledSurface => ColorF { r: 0.976, g: 0.976, b: 0.976, a: 0.30 },
-            Tone::Border => neutral(if dark { 0.08 } else { 0.08 }),
+            Tone::Border => neutral(0.08),
             Tone::HoverBorder => neutral(if dark { 0.12 } else { 0.14 }),
             Tone::DisabledBorder => neutral(if dark { 0.05 } else { 0.05 }),
             _ => ColorF { r, g, b, a: 1.0 },
@@ -88,37 +88,16 @@ impl WidgetCanvas<'_, '_> {
         ColorF { r: mix(a.r, b.r), g: mix(a.g, b.g), b: mix(a.b, b.b), a: mix(a.a, b.a) }
     }
 
-    fn snap(scale: f32, value: f32) -> f32 { (value * scale).round() / scale }
-
-    fn frame(bounds: widgets::Bounds, radius: f32, scale: f32) -> RoundedRect {
-        let left = Self::snap(scale, bounds.x);
-        let top = Self::snap(scale, bounds.y);
-        let right = Self::snap(scale, bounds.x + bounds.width);
-        let bottom = Self::snap(scale, bounds.y + bounds.height);
-        RoundedRect {
-            rect: Rect::from_xywh(left, top, (right - left).max(0.0), (bottom - top).max(0.0)),
-            radius_x: radius,
-            radius_y: radius,
-        }
+    fn frame(&self, bounds: widgets::Bounds, radius: f32) -> RoundedRect {
+        let rect = Rect::from_xywh(bounds.x, bounds.y, bounds.width, bounds.height);
+        RoundedRect::uniform(canvas::snap_rect(rect, self.scale), radius)
     }
 
-    fn inset_frame(bounds: widgets::Bounds, radius: f32, _thickness: f32, scale: f32) -> RoundedRect {
-        let stroke = 1.0 / scale;
-        let inset = stroke * 0.5;
-        let left = Self::snap(scale, bounds.x);
-        let top = Self::snap(scale, bounds.y);
-        let right = Self::snap(scale, bounds.x + bounds.width);
-        let bottom = Self::snap(scale, bounds.y + bounds.height);
-        RoundedRect {
-            rect: Rect::from_xywh(
-                left + inset,
-                top + inset,
-                ((right - left) - stroke).max(0.0),
-                ((bottom - top) - stroke).max(0.0),
-            ),
-            radius_x: (radius - inset).max(0.0),
-            radius_y: (radius - inset).max(0.0),
-        }
+    // The settings palette uses a single physical pixel for widget borders.
+    fn outline(&self, bounds: widgets::Bounds, radius: f32, brush: &windows::canvas::Brush) {
+        let stroke = 1.0 / self.scale;
+        let edge = canvas::inside_edge(self.frame(bounds, radius).rect, radius, stroke);
+        self.pass.draw_rounded_rect(&edge, brush, stroke);
     }
 
     fn color([r, g, b, a]: [f32; 4]) -> ColorF {
@@ -150,19 +129,19 @@ impl widgets::Canvas for WidgetCanvas<'_, '_> {
             Tone::Selection | Tone::Accent => self.selection,
             _ => 1.0,
         };
-        let shape = Self::frame(bounds, radius, self.scale);
+        let shape = self.frame(bounds, radius);
         self.pass.fill_highlight(&shape, self.brushes[tone as usize], opacity);
     }
 
     fn fill_rgb(&mut self, bounds: widgets::Bounds, radius: f32, [r, g, b]: [f32; 3]) -> Result<(), Self::Error> {
         let brush = canvas_result(self.pass.cached_solid_brush(ColorF { r, g, b, a: 1.0 }))?;
-        self.pass.fill_rounded_rect(&Self::frame(bounds, radius, self.scale), brush.as_ref());
+        self.pass.fill_rounded_rect(&self.frame(bounds, radius), brush.as_ref());
         Ok(())
     }
 
     fn fill_rgba(&mut self, bounds: widgets::Bounds, radius: f32, rgba: [f32; 4]) {
         if let Ok(brush) = self.pass.cached_solid_brush(Self::color(rgba)) {
-            self.pass.fill_rounded_rect(&Self::frame(bounds, radius, self.scale), brush.as_ref());
+            self.pass.fill_rounded_rect(&self.frame(bounds, radius), brush.as_ref());
         }
     }
 
@@ -193,28 +172,25 @@ impl widgets::Canvas for WidgetCanvas<'_, '_> {
         self.stroke_rgba(bounds, radius, thickness, [c.r, c.g, c.b, c.a]);
     }
 
-    fn stroke(&mut self, bounds: widgets::Bounds, radius: f32, thickness: f32, tone: widgets::Tone) {
-        let stroke = 1.0 / self.scale;
-        self.pass.draw_rounded_rect(&Self::inset_frame(bounds, radius, thickness, self.scale), self.brushes[tone as usize], stroke);
+    fn stroke(&mut self, bounds: widgets::Bounds, radius: f32, _thickness: f32, tone: widgets::Tone) {
+        self.outline(bounds, radius, self.brushes[tone as usize]);
     }
 
     fn stroke_rgb(
         &mut self,
         bounds: widgets::Bounds,
         radius: f32,
-        thickness: f32,
+        _thickness: f32,
         [r, g, b]: [f32; 3],
     ) -> Result<(), Self::Error> {
-        let stroke = 1.0 / self.scale;
         let brush = canvas_result(self.pass.cached_solid_brush(ColorF { r, g, b, a: 1.0 }))?;
-        self.pass.draw_rounded_rect(&Self::inset_frame(bounds, radius, thickness, self.scale), brush.as_ref(), stroke);
+        self.outline(bounds, radius, &brush);
         Ok(())
     }
 
-    fn stroke_rgba(&mut self, bounds: widgets::Bounds, radius: f32, thickness: f32, rgba: [f32; 4]) {
-        let stroke = 1.0 / self.scale;
+    fn stroke_rgba(&mut self, bounds: widgets::Bounds, radius: f32, _thickness: f32, rgba: [f32; 4]) {
         if let Ok(brush) = self.pass.cached_solid_brush(Self::color(rgba)) {
-            self.pass.draw_rounded_rect(&Self::inset_frame(bounds, radius, thickness, self.scale), brush.as_ref(), stroke);
+            self.outline(bounds, radius, &brush);
         }
     }
 
@@ -230,7 +206,7 @@ impl widgets::Canvas for WidgetCanvas<'_, '_> {
         let stable = kind == style::ElevationKind::TextField
             || (matches!(hover, 0.0 | 1.0) && matches!(press, 0.0 | 1.0));
         self.pass.draw_elevation_border(
-            &Self::frame(bounds, radius, self.scale),
+            &self.frame(bounds, radius),
             gradient,
             stable,
             1.0 / self.scale,
@@ -240,7 +216,7 @@ impl widgets::Canvas for WidgetCanvas<'_, '_> {
     fn fill_circle(&mut self, cx: f32, cy: f32, radius: f32, rgba: [f32; 4]) {
         if let Ok(brush) = self.pass.cached_solid_brush(Self::color(rgba)) {
             self.pass.fill_ellipse(
-                &Ellipse { center: Vector2 { x: cx, y: cy }, radius_x: radius, radius_y: radius },
+                &Ellipse::circle(Vector2::new(cx, cy), radius),
                 brush.as_ref(),
             );
         }
@@ -249,7 +225,7 @@ impl widgets::Canvas for WidgetCanvas<'_, '_> {
     fn stroke_circle(&mut self, cx: f32, cy: f32, radius: f32, _thickness: f32, rgba: [f32; 4]) {
         if let Ok(brush) = self.pass.cached_solid_brush(Self::color(rgba)) {
             self.pass.draw_ellipse(
-                &Ellipse { center: Vector2 { x: cx, y: cy }, radius_x: radius, radius_y: radius },
+                &Ellipse::circle(Vector2::new(cx, cy), radius),
                 brush.as_ref(),
                 1.0 / self.scale,
             );
@@ -344,7 +320,7 @@ pub(super) struct Painter {
     icon_bitmap: RefCell<Option<(ID2D1DeviceContext, windows::canvas::Bitmap)>>,
     #[cfg(test)]
     icon_uploads: std::cell::Cell<usize>,
-    formats: Vec<windows::canvas::TextFormat>,
+    formats: [windows::canvas::TextFormat; Tokens::NEUTRAL_BADGE + 1],
     button_format: windows::canvas::TextFormat,
     selected_button_format: windows::canvas::TextFormat,
     selected_nav_format: windows::canvas::TextFormat,
@@ -358,84 +334,46 @@ impl Drop for Painter {
 
 impl Painter {
     pub(super) fn new() -> windows::core::Result<Self> {
-        use windows::canvas::{FontWeight, ParagraphAlignment, TextFormat, WordWrapping};
+        use windows::canvas::{TextAlignment::{Center, Leading, Trailing}, WordWrapping::{NoWrap, Wrap}};
+
         let family = super::super::fonts::family();
-        let mut formats = vec![];
-        for (i, size) in [
-            12.0,
-            14.0,
-            20.0,
-            26.0,
-            Style::ICON,
-            Style::NAV_ICON,
-            12.0,
-            Slider::VALUE_SIZE,
-            Style::NAV_HEADING,
-            Style::TEXT_SIZE,
-            14.0,
-            14.0,
-            widgets::TitleBadge::TEXT_SIZE,
-            13.0,
-            12.0,
-            Tokens::SECTION_TITLE_SIZE,
-            12.0,
-            SectionHeader::TITLE_SIZE,
-            14.0,
-            18.0,
-            12.0,
-            12.0,
-            12.0,
-            12.0,
-            11.0,
-        ]
-        .iter()
-        .enumerate()
-        {
-            let format = canvas_result(TextFormat::with_weight(
-                if matches!(i, 4 | 5 | Tokens::CAPTION_ICON) {
-                    super::super::fonts::icon_family()
-                } else {
-                    &family
-                },
-                *size,
-                match i {
-                    Tokens::GROUP_TITLE => SectionHeader::TITLE_WEIGHT,
-                    Tokens::VALUE_TEXT => Slider::VALUE_WEIGHT,
-                    2 | 3 | 8 | Tokens::SECTION_TITLE | Tokens::FORM_SECTION | Tokens::STATUS_GOOD | Tokens::STATUS_ERROR => FontWeight(600),
-                    Tokens::STATUS_ACCENT_SMALL | Tokens::MONO_BADGE | Tokens::NEUTRAL_BADGE => FontWeight(500),
-                    _ => FontWeight::NORMAL,
-                },
-            ))?
-            .with_paragraph_alignment(ParagraphAlignment::Center)
-            .with_word_wrapping(if matches!(i, 1 | 6 | Tokens::STATUS_GOOD | Tokens::STATUS_ERROR | Tokens::STATUS_GOOD_SMALL | Tokens::STATUS_ERROR_SMALL | Tokens::STATUS_ACCENT_SMALL | Tokens::TITLE_BADGE | Tokens::SECTION_TITLE | Tokens::GROUP_TITLE | Tokens::FORM_SECTION) {
-                WordWrapping::Wrap
-            } else {
-                WordWrapping::NoWrap
-            });
-            let format = if matches!(i, 4 | 5 | Tokens::CAPTION_ICON | Tokens::VALUE_TEXT | Tokens::MONO_BADGE | Tokens::NEUTRAL_BADGE) {
-                format.with_alignment(windows::canvas::TextAlignment::Center)
-            } else if i == Tokens::CONTROL_TEXT {
-                format.with_alignment(windows::canvas::TextAlignment::Leading)
-            } else if i == Tokens::SECONDARY_VALUE {
-                format.with_alignment(windows::canvas::TextAlignment::Trailing)
-            } else {
-                format
-            };
-            super::super::canvas::ellipsis(&format)?;
-            formats.push(format);
-        }
-        let control_format = |alignment, weight| -> windows::core::Result<TextFormat> {
-            let format = canvas_result(TextFormat::with_weight(&family, Style::TEXT_SIZE, weight))?
-                .with_paragraph_alignment(ParagraphAlignment::Center)
-                .with_word_wrapping(WordWrapping::NoWrap)
-                .with_alignment(alignment);
-            super::super::canvas::ellipsis(&format)?;
-            Ok(format)
+        let label = |size, weight, alignment, wrapping| {
+            canvas::label_format(&family, size, weight, alignment, wrapping, None)
         };
-        let button_format = control_format(windows::canvas::TextAlignment::Center, FontWeight::NORMAL)?;
-        let selected_button_format = control_format(windows::canvas::TextAlignment::Center, FontWeight(500))?;
-        let selected_nav_format = control_format(windows::canvas::TextAlignment::Leading, FontWeight(500))?;
-        let new_group_format = control_format(windows::canvas::TextAlignment::Leading, DestinationChange::NEW_GROUP_WEIGHT)?;
+        let icon = |size| {
+            canvas::label_format(super::super::fonts::icon_family(), size, 400, Center, NoWrap, None)
+        };
+        // Scene labels index this table by Tokens. Roles that differ only in
+        // color can share the same immutable DirectWrite format.
+        let supporting = label(12.0, 400, Leading, Wrap)?;
+        let status = label(14.0, 600, Leading, Wrap)?;
+        let formats = [
+            label(12.0, 400, Leading, NoWrap)?,
+            label(14.0, 400, Leading, Wrap)?,
+            label(20.0, 600, Leading, NoWrap)?,
+            label(26.0, 600, Leading, NoWrap)?,
+            icon(Style::ICON)?,
+            icon(Style::NAV_ICON)?,
+            supporting.clone(),
+            label(Slider::VALUE_SIZE, Slider::VALUE_WEIGHT.0, Center, NoWrap)?,
+            label(Style::NAV_HEADING, 600, Leading, NoWrap)?,
+            label(Style::TEXT_SIZE, 400, Leading, NoWrap)?,
+            status.clone(), // STATUS_GOOD
+            status.clone(), // STATUS_ERROR
+            label(widgets::TitleBadge::TEXT_SIZE, 400, Leading, Wrap)?,
+            label(13.0, 400, Leading, NoWrap)?,
+            icon(12.0)?,
+            label(Tokens::SECTION_TITLE_SIZE, 600, Leading, Wrap)?,
+            label(12.0, 400, Trailing, NoWrap)?,
+            label(SectionHeader::TITLE_SIZE, SectionHeader::TITLE_WEIGHT.0, Leading, Wrap)?,
+            status, // FORM_SECTION
+            label(18.0, 400, Leading, NoWrap)?,
+            supporting.clone(), // STATUS_GOOD_SMALL
+            supporting, // STATUS_ERROR_SMALL
+            label(12.0, 500, Leading, Wrap)?,
+            label(12.0, 500, Center, NoWrap)?,
+            label(11.0, 500, Center, NoWrap)?,
+        ];
         Ok(Self {
             frame_cache: Default::default(),
             preview: RefCell::new(None),
@@ -444,10 +382,10 @@ impl Painter {
             #[cfg(test)]
             icon_uploads: std::cell::Cell::new(0),
             formats,
-            button_format,
-            selected_button_format,
-            selected_nav_format,
-            new_group_format,
+            button_format: label(Style::TEXT_SIZE, 400, Center, NoWrap)?,
+            selected_button_format: label(Style::TEXT_SIZE, 500, Center, NoWrap)?,
+            selected_nav_format: label(Style::TEXT_SIZE, 500, Leading, NoWrap)?,
+            new_group_format: label(Style::TEXT_SIZE, DestinationChange::NEW_GROUP_WEIGHT.0, Leading, NoWrap)?,
             font_preview_formats: RefCell::new(HashMap::new()),
             drag_handle: std::cell::OnceCell::new(),
         })
@@ -604,22 +542,8 @@ impl Painter {
                 );
                 let px = 1.0 / scale;
                 let snap = |v: f32| (v * scale).round() / scale;
-                let inset_rr = |rect: Rect, radius: f32, thickness: f32| {
-                    let left = snap(rect.left);
-                    let top = snap(rect.top);
-                    let right = snap(rect.right);
-                    let bottom = snap(rect.bottom);
-                    let inset = thickness * 0.5;
-                    RoundedRect {
-                        rect: Rect::from_xywh(
-                            left + inset,
-                            top + inset,
-                            ((right - left) - thickness).max(0.0),
-                            ((bottom - top) - thickness).max(0.0),
-                        ),
-                        radius_x: (radius - inset).max(0.0),
-                        radius_y: (radius - inset).max(0.0),
-                    }
+                let inset_rr = |rect, radius, thickness| {
+                    canvas::inside_edge(canvas::snap_rect(rect, scale), radius, thickness)
                 };
                 let widget_canvas = WidgetCanvas {
                     pass: t, painter: self, brushes: widget_brushes, leading_text: None,
@@ -657,11 +581,7 @@ impl Painter {
                         width - page_left + Tokens::CARD_RADIUS,
                         height - page_top + Tokens::CARD_RADIUS,
                     );
-                    let sheet = RoundedRect {
-                        rect: sheet_rect,
-                        radius_x: Tokens::CARD_RADIUS,
-                        radius_y: Tokens::CARD_RADIUS,
-                    };
+                    let sheet = RoundedRect::uniform(sheet_rect, Tokens::CARD_RADIUS);
                     t.fill_rounded_rect(&sheet, page_background);
                     t.draw_rounded_rect(&inset_rr(sheet_rect, Tokens::CARD_RADIUS, px), page_border, px);
                 } else {
@@ -862,11 +782,7 @@ impl Painter {
                             return Ok(());
                         }
                         ControlKind::ResourceTile(icon) => {
-                            let rr = RoundedRect {
-                                rect: c.bounds,
-                                radius_x: Tokens::CARD_RADIUS,
-                                radius_y: Tokens::CARD_RADIUS,
-                            };
+                            let rr = RoundedRect::uniform(c.bounds, Tokens::CARD_RADIUS);
                             t.fill_rounded_rect(&rr, card);
                             t.draw_rounded_rect(&inset_rr(c.bounds, Tokens::CARD_RADIUS, px), card_border, px);
                             widgets::ResourceTile::paint(
@@ -914,11 +830,7 @@ impl Painter {
                                             tag_w,
                                             20.0,
                                         );
-                                        let pill = RoundedRect {
-                                            rect: tag_rect,
-                                            radius_x: 10.0,
-                                            radius_y: 10.0,
-                                        };
+                                        let pill = RoundedRect::uniform(tag_rect, 10.0);
                                         t.fill_rounded_rect(&pill, specimen_fill);
                                         t.draw_rounded_rect(&inset_rr(tag_rect, 10.0, px), divider, px);
                                         t.clipped_cached_text(
@@ -1036,19 +948,8 @@ impl Painter {
                     let caption = matches!(c.kind, ControlKind::Caption);
                     let standard = matches!(c.kind, ControlKind::Button | ControlKind::Combo);
 
-                    let snapped_bounds = |rect: Rect| {
-                        let left = snap(rect.left);
-                        let top = snap(rect.top);
-                        let right = snap(rect.right);
-                        let bottom = snap(rect.bottom);
-                        Rect::from_xywh(left, top, (right - left).max(0.0), (bottom - top).max(0.0))
-                    };
-                    let rr = RoundedRect {
-                        rect: snapped_bounds(c.bounds),
-                        radius_x: if caption { 0.0 } else { Style::RADIUS },
-                        radius_y: if caption { 0.0 } else { Style::RADIUS },
-                    };
                     if !caption {
+                        let rr = RoundedRect::uniform(canvas::snap_rect(c.bounds, scale), Style::RADIUS);
                         t.fill_rounded_rect(
                             &rr,
                             if c.selected && c.enabled && hover == Some(i) {
@@ -1067,7 +968,7 @@ impl Painter {
                         );
                         if focus == Some(i) || c.selected {
                             t.draw_rounded_rect(
-                                &inset_rr(c.bounds, Style::RADIUS, px),
+                                &canvas::inside_edge(rr.rect, Style::RADIUS, px),
                                 accent,
                                 px,
                             );
@@ -1108,11 +1009,7 @@ impl Painter {
                             (c.bounds.right - c.bounds.left - inset * 2.0).max(1.0),
                             (c.bounds.bottom - c.bounds.top - inset * 2.0).max(1.0),
                         );
-                        let chip_rect = RoundedRect {
-                            rect: chip_bounds,
-                            radius_x: 3.5,
-                            radius_y: 3.5,
-                        };
+                        let chip_rect = RoundedRect::uniform(chip_bounds, 3.5);
                         t.fill_rounded_rect(&chip_rect, chip.as_ref());
                         let swatch_edge = canvas_result(t.cached_solid_brush(
                             WidgetCanvas::color(palette.neutral(if dark { 0.16 } else { 0.15 })),
@@ -1145,11 +1042,7 @@ impl Painter {
                         };
                         let swatch = canvas_result(t.cached_solid_brush(color(tint)))?;
                         t.fill_rounded_rect(
-                            &RoundedRect {
-                                rect: inner,
-                                radius_x: 5.0,
-                                radius_y: 5.0,
-                            },
+                            &RoundedRect::uniform(inner, 5.0),
                             swatch.as_ref(),
                         );
                         let glass = canvas_result(t.cached_solid_brush(ColorF {
@@ -1170,25 +1063,20 @@ impl Painter {
                             40.0,
                         );
                         t.fill_rounded_rect(
-                            &RoundedRect {
-                                rect: preview,
-                                radius_x: 5.0,
-                                radius_y: 5.0,
-                            },
+                            &RoundedRect::uniform(preview, 5.0),
                             glass.as_ref(),
                         );
                         let center_x = (preview.left + preview.right) * 0.5;
                         t.fill_rounded_rect(
-                            &RoundedRect {
-                                rect: Rect::from_xywh(
+                            &RoundedRect::uniform(
+                                Rect::from_xywh(
                                     center_x - 14.0,
                                     preview.top + 8.0,
                                     28.0,
                                     2.0,
                                 ),
-                                radius_x: 1.0,
-                                radius_y: 1.0,
-                            },
+                                1.0,
+                            ),
                             muted,
                         );
                         for (index, glyph) in [style::FOLDER, style::DOCUMENT, style::PHOTO].into_iter().enumerate() {
@@ -1326,7 +1214,7 @@ impl Painter {
                 }
                 if let Some(pill) = motion.nav_indicator {
                     let _navigation_clip = navigation_clip(true);
-                    let shape = |rect| RoundedRect { rect, radius_x: 1.5, radius_y: 1.5 };
+                    let shape = |rect| RoundedRect::uniform(rect, 1.5);
                     if let Some((tail, opacity)) = motion.nav_tail {
                         t.fill_highlight(&shape(tail), accent, opacity);
                     }
@@ -1356,20 +1244,12 @@ impl Painter {
 
                     for r in &s.cards {
                         if !show_item(r) { continue; }
-                        let rr = RoundedRect {
-                            rect: *r,
-                            radius_x: Tokens::CARD_RADIUS,
-                            radius_y: Tokens::CARD_RADIUS,
-                        };
+                        let rr = RoundedRect::uniform(*r, Tokens::CARD_RADIUS);
                         t.fill_rounded_rect(&rr, card);
                         t.draw_rounded_rect(&inset_rr(*r, Tokens::CARD_RADIUS, px), card_border, px);
                     }
                     if let Some(hero) = &s.hero_banner && show_item(hero) {
-                        let hero_rr = RoundedRect {
-                            rect: *hero,
-                            radius_x: Tokens::CARD_RADIUS,
-                            radius_y: Tokens::CARD_RADIUS,
-                        };
+                        let hero_rr = RoundedRect::uniform(*hero, Tokens::CARD_RADIUS);
                         let ambient = if dark {
                             style::ElevationGradient {
                                 top: [0.12, 0.78, 0.82, 0.11],
@@ -1411,7 +1291,7 @@ impl Painter {
                                 WidgetCanvas::color(palette.neutral(if dark { 0.042 } else { 0.036 })),
                             ))?;
                             for (index, rect) in [pane_left, pane_top_right, pane_bot_right].into_iter().enumerate() {
-                                let prr = RoundedRect { rect, radius_x: 6.0, radius_y: 6.0 };
+                                let prr = RoundedRect::uniform(rect, 6.0);
                                 t.fill_rounded_rect(&prr, if index == 0 { teal_fill.as_ref() } else { neutral_fill.as_ref() });
                                 t.draw_rounded_rect(&inset_rr(rect, 6.0, px), pane_edge.as_ref(), px);
                             }
@@ -1423,7 +1303,7 @@ impl Painter {
                                 (icon.right - icon.left) + 10.0,
                                 (icon.bottom - icon.top) + 10.0,
                             );
-                            let tile_rr = RoundedRect { rect: tile_rect, radius_x: 12.0, radius_y: 12.0 };
+                            let tile_rr = RoundedRect::uniform(tile_rect, 12.0);
                             let tile_fill = canvas_result(t.cached_solid_brush(ColorF::new(
                                 if dark { 1.0 } else { 1.0 },
                                 if dark { 1.0 } else { 1.0 },
@@ -1439,19 +1319,11 @@ impl Painter {
                     }
                     if fixed_list && let Some(r) = s.viewport {
                         viewport.clear();
-                        t.fill_rounded_rect(&RoundedRect {
-                            rect: r,
-                            radius_x: Tokens::CARD_RADIUS,
-                            radius_y: Tokens::CARD_RADIUS,
-                        }, card);
+                        t.fill_rounded_rect(&RoundedRect::uniform(r, Tokens::CARD_RADIUS), card);
                     }
                     for r in &s.specimen_boxes {
                         if !show_item(r) { continue; }
-                        let rr = RoundedRect {
-                            rect: *r,
-                            radius_x: Style::RADIUS,
-                            radius_y: Style::RADIUS,
-                        };
+                        let rr = RoundedRect::uniform(*r, Style::RADIUS);
                         t.fill_rounded_rect(&rr, specimen_fill);
                         t.draw_rounded_rect(&inset_rr(*r, Style::RADIUS, px), divider, px);
                     }
@@ -1561,11 +1433,7 @@ impl Painter {
                                 brush,
                             });
                         }
-                        let preview_frame = RoundedRect {
-                            rect: *r,
-                            radius_x: Style::RADIUS,
-                            radius_y: Style::RADIUS,
-                        };
+                        let preview_frame = RoundedRect::uniform(*r, Style::RADIUS);
                         t.fill_bitmap_rounded_rect(&preview_frame, &cached.as_ref().unwrap().brush);
                         drop(cached);
                         let stroke = px;
@@ -1595,11 +1463,7 @@ impl Painter {
                             ..color(if contrast.light_text { 0xffffff } else { 0x1b222c })
                         }))?;
                         t.draw_elevation_border(
-                            &RoundedRect {
-                                rect: panel,
-                                radius_x: preview::RADIUS * k,
-                                radius_y: preview::RADIUS * k,
-                            },
+                            &RoundedRect::uniform(panel, preview::RADIUS * k),
                             super::super::theme::panel_border_gradient(
                                 contrast.light_text,
                                 *material,
@@ -1628,9 +1492,7 @@ impl Painter {
                         let center = |index: f32| 8.0 + (index + 0.5) * cell;
                         let tile = |x, y, w, h, radius: f32, rgb| -> windows::core::Result<()> {
                             let brush = canvas_result(t.cached_solid_brush(color(rgb)))?;
-                            t.fill_rounded_rect(&RoundedRect {
-                                rect: local(x, y, w, h), radius_x: radius * k, radius_y: radius * k,
-                            }, brush.as_ref());
+                            t.fill_rounded_rect(&RoundedRect::uniform(local(x, y, w, h), radius * k), brush.as_ref());
                             Ok(())
                         };
                         let folder = center(0.0) - 13.0;
@@ -1647,11 +1509,10 @@ impl Painter {
                         }
                         for (i, width) in [26.0, 32.0, 22.0].into_iter().enumerate() {
                             t.fill_rounded_rect(
-                                &RoundedRect {
-                                    rect: local(center(i as f32) - width * 0.5, 81.0, width, 2.5),
-                                    radius_x: 1.25 * k,
-                                    radius_y: 1.25 * k,
-                                },
+                                &RoundedRect::uniform(
+                                    local(center(i as f32) - width * 0.5, 81.0, width, 2.5),
+                                    1.25 * k,
+                                ),
                                 preview_muted.as_ref(),
                             );
                         }
@@ -1688,7 +1549,7 @@ impl Painter {
                         && viewport.show(&row.visual_bounds(), true, 2.0)
                     {
                         let visual = row.visual_bounds();
-                        let surface = RoundedRect { rect: visual, radius_x: Style::RADIUS, radius_y: Style::RADIUS };
+                        let surface = RoundedRect::uniform(visual, Style::RADIUS);
                         t.fill_rounded_rect(&surface, brush(Tone::Selection));
                         t.draw_rounded_rect(&inset_rr(visual, Style::RADIUS, px), accent, px);
                         for index in row.controls.clone() {
@@ -1732,11 +1593,7 @@ impl Painter {
                     paint_scrollbar(bar, 1);
                 }
                 if let Some(radius) = s.window_border_radius {
-                    let outline = RoundedRect {
-                        rect: Rect::from_xywh(0.0, 0.0, width, height),
-                        radius_x: radius,
-                        radius_y: radius,
-                    };
+                    let outline = RoundedRect::uniform(Rect::from_xywh(0.0, 0.0, width, height), radius);
                     let gradient = super::super::theme::settings_border_gradient(
                         dark,
                         settings_backdrop(s.material, dark),

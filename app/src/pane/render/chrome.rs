@@ -2,7 +2,9 @@
 //! across frames; the dynamic scrollbar and input colors use the frame cache.
 use super::{Brush, ColorF, Frame, Rect, Result, RoundedRect, canvas_result};
 use crate::pane::{
-    GroupModel, interface_flags, layout,
+    GroupModel,
+    canvas::{inside_edge, snap_rect},
+    interface_flags, layout,
     scrollbar::Bar,
     theme::{self, PanelContrast},
 };
@@ -118,28 +120,6 @@ pub(super) fn palette(model: &GroupModel, contrast: &PanelContrast) -> [ColorF; 
         highlight(61.0, 40.0),
         solid(if contrast.light_text { 0.72 } else { 0.65 }),
     ]
-}
-
-pub(super) fn snap_rect(rect: Rect, scale: f32) -> Rect {
-    let snap = |v: f32| (v * scale).round() / scale;
-    Rect {
-        left: snap(rect.left),
-        top: snap(rect.top),
-        right: snap(rect.right),
-        bottom: snap(rect.bottom),
-    }
-}
-
-/// Center the stroke inside a pixel-aligned rectangle.
-pub(super) fn inside_edge(rect: Rect, radius: f32, stroke: f32) -> RoundedRect {
-    let inset = stroke * 0.5;
-    let edge = Rect::from_xywh(
-        rect.left + inset,
-        rect.top + inset,
-        (rect.width() - stroke).max(0.0),
-        (rect.height() - stroke).max(0.0),
-    );
-    RoundedRect::uniform(edge, (radius - inset).max(0.0))
 }
 
 impl Frame<'_, '_> {
