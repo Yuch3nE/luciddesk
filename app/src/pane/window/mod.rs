@@ -7,7 +7,7 @@ use super::{
     Event, GroupModel,
     composition::Surface,
     layout::{Grid, HEADER},
-    render::{Redraw, Renderer},
+    render::{Paint, Redraw, Renderer},
 };
 use luciddesk_core::RectDip;
 use std::{cell::RefCell, rc::Rc};
@@ -203,7 +203,7 @@ pub(super) fn raise_among_peers(hwnd: HWND) {
                 previous == after
             };
             if !in_place {
-                crate::pane::render_debug::render_trace(format_args!("hwnd={hwnd:?} raise among peers after={after:?} previous={previous:?}"));
+                crate::pane::render_trace(format_args!("hwnd={hwnd:?} raise among peers after={after:?} previous={previous:?}"));
                 SetWindowPos(hwnd, after, 0, 0, 0, 0,
                     SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER);
             }
@@ -316,12 +316,12 @@ pub(super) unsafe extern "system" fn borderless_proc(
     _data: usize,
 ) -> isize {
     if matches!(message, WM_ACTIVATE | WM_NCACTIVATE | WM_LBUTTONDOWN | WM_NCLBUTTONDOWN | WM_ENTERSIZEMOVE | WM_EXITSIZEMOVE) {
-        crate::pane::render_debug::render_trace(format_args!("hwnd={hwnd:?} message={message:#x} wparam={wparam:#x}"));
+        crate::pane::render_trace(format_args!("hwnd={hwnd:?} message={message:#x} wparam={wparam:#x}"));
     }
     if message == WM_WINDOWPOSCHANGING && lparam != 0 {
         let flags = unsafe { (*(lparam as *const WINDOWPOS)).flags };
         if flags & (SWP_SHOWWINDOW | SWP_HIDEWINDOW) != 0 {
-            crate::pane::render_debug::render_trace(format_args!("hwnd={hwnd:?} windowpos flags={flags:#x} visible={}", unsafe { IsWindowVisible(hwnd) }));
+            crate::pane::render_trace(format_args!("hwnd={hwnd:?} windowpos flags={flags:#x} visible={}", unsafe { IsWindowVisible(hwnd) }));
         }
     }
     if message == RUN_POSTED_ACTION {
@@ -398,7 +398,7 @@ pub(super) unsafe extern "system" fn borderless_proc(
                     // its existing position instead of repeatedly sinking it.
                     position.flags |= SWP_NOZORDER;
                 }
-                crate::pane::render_debug::render_trace(format_args!("hwnd={hwnd:?} desktop windowpos after={:?} flags={:#x}", position.hwndInsertAfter, position.flags));
+                crate::pane::render_trace(format_args!("hwnd={hwnd:?} desktop windowpos after={:?} flags={:#x}", position.hwndInsertAfter, position.flags));
             }
         }
         if message == WM_NCDESTROY {
@@ -1061,14 +1061,18 @@ where
                                 surface.fallback_corner_radius(radius), s);
                             renderer.sync_ink(surface);
                             renderer.item_menu_active = super::shell_menu::owns_item_menu(hwnd);
+                            let composition_clip = surface.has_composition_clip();
                             let (next, presented) = renderer.paint_surface(
                                 surface,
-                                &target,
-                                r.right as u32,
-                                r.bottom as u32,
-                                s,
-                                &model.borrow(),
-                                scrollbar_animated,
+                                Paint {
+                                    target: &target,
+                                    width: r.right as u32,
+                                    height: r.bottom as u32,
+                                    scale: s,
+                                    model: &model.borrow(),
+                                    animate: scrollbar_animated,
+                                    composition_clip,
+                                },
                                 moving_or_sizing,
                                 previous,
                                 update.filter(|_| gpu.active() && surface.partial_present()),
@@ -1086,6 +1090,11 @@ where
                             }
                             Ok(presented)
                         });
+                        // Recovery drops the surface on errors. Its renderer can
+                        // otherwise keep the failed context and textures alive.
+                        if surface.is_none() {
+                            renderer.release_device_resources();
+                        }
                     }
                     control_redraw.sync(hwnd, controls_playing);
                     if matches!(next_frame, Redraw::Ink(_)) && drawable(hwnd) {

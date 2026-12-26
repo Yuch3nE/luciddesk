@@ -175,7 +175,7 @@ cargo test -p luciddesk --bin luciddesk updates::tests::live_release_check --loc
 .\tools\package.ps1 -Portable -RenderDiagnostics -Offline
 ```
 
-诊断包提供三个桌面面板对照入口，具体开关与日志见[渲染诊断说明](../../tools/render-diagnostics/RENDER-TEST.md)。崩溃采集、可选转储配置及恢复步骤见[崩溃转储说明](../../tools/render-diagnostics/CRASH-DUMPS.md)。这些脚本不随常规便携包分发。请在重新构建前保存同次构建的 EXE、DLL 和 PDB，构建会覆盖 `target\production` 中的符号文件。
+诊断包附带 `Trace-Rendering.cmd`，用于记录默认渲染路径的日志。详见[渲染诊断说明](../../tools/render-diagnostics/RENDER-TRACE.md)和[崩溃转储说明](../../tools/render-diagnostics/CRASH-DUMPS.md)。常规便携包不分发这些脚本。重新构建会覆盖 `target\production` 中的符号文件，请提前保存同次构建的 EXE、DLL 和 PDB。
 
 ### MSIX
 

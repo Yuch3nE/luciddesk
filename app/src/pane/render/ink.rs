@@ -1,6 +1,7 @@
 //! Keep only the probes for visible text and header icons. A new wallpaper frame alone is
 //! not a reason to repaint the content swap chain.
-use super::{Brush, ColorF, HashMap, RECT, Rect, Redraw, Result, canvas, canvas_result};
+use std::collections::HashMap;
+use super::{Brush, ColorF, RECT, Rect, Redraw, Result, canvas, canvas_result};
 use crate::pane::acrylic::refraction::Sample;
 use luciddesk_window::controls::motion::ScalarMotion;
 use std::time::{Duration, Instant};

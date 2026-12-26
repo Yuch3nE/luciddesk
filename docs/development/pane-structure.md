@@ -18,6 +18,11 @@
 | `menu.rs`、`menu/viewport.rs` | 菜单项、键盘导航、命中区域、滚动范围与定位 |
 | `menu/popup.rs`、`menu/popup/tracking.rs` | 弹窗层级、消息循环、子菜单切换与关闭 |
 | `menu/popup/window.rs`、`menu/popup/window/` | 单个弹窗的窗口消息、输入处理、动画与绘制提交 |
+| `render/mod.rs`、`render/redraw.rs` | 协调帧绘制、更新区域和设备资源释放 |
+| `render/viewport.rs`、`render/icons.rs` | 缓存网格、可见项目和已上传位图，限制每帧上传数量 |
+| `render/chrome.rs`、`render/header.rs`、`render/tabs.rs`、`render/tabview.rs` | 颜色、背景、标题、标签栏和过渡动画 |
+| `render/items.rs`、`render/list.rs` | 网格与列表、项目反馈、列布局和滚动条 |
+| `render/formats.rs`、`render/ink.rs`、`render/text_layer.rs`、`render/text_layer/gpu.rs` | 字体、自动调色、独立文字层与 GPU 绘制 |
 | `render/flyout.rs`、`render/flyout/ink.rs` | 菜单布局测量、背景、文字和图标 |
 | `window/input.rs` | 指针、命中、网格、滚动条与拖动预览计算 |
 | `window/interaction.rs` | 图标拖动状态、预览释放和目标身份解析；原生捕获及事件分派仍由窗口入口协调 |
@@ -30,12 +35,15 @@
 | `control/content_layout/arrangement.rs` | 多列排列、共享窗口去重及工作区容量校验 |
 | `control/content_layout/tests.rs` | 布局与无写入回归测试，保留原测试模块路径 |
 | `composition/recovery.rs` | 绘制失败时释放窗口资源、有限延迟重试及错误去重 |
-| `canvas/brushes.rs` | 固定画刷数组复用，颜色更新及图形上下文失效重建 |
+| `canvas/brushes.rs`、`canvas/cache.rs` | 固定画刷和有界资源缓存，随上下文或缩放变化更新 |
+| `canvas/color_text.rs` | 管理彩色文字和混排 emoji 的字形对齐，保留 DirectWrite 分行与裁剪结果 |
+| `canvas/svg.rs` | 通过 Direct2D 解析和绘制菜单 SVG，复用同源同尺寸的文档 |
+| `diagnostics/render.rs` | 显式启用的渲染日志 |
 | `settings/` | 设置窗口、操作、外观转换、字体编辑框与生命周期 |
 
 ## 目录约定
 
-窗口和业务模块包含多个实现文件时使用 `<module>/mod.rs` 作为入口，入口与子模块放在同一目录，不使用 `#[path]` 维持分散的文件布局。`canvas.rs` 与 `composition.rs` 保留共享图形入口，专用的画刷和恢复帮助模块放在同名目录内。`pane/mod.rs` 按应用状态、内容配置、窗口交互、渲染资源分组声明模块；独立且没有子模块的小文件保留在顶层。
+窗口和业务模块包含多个实现文件时使用 `<module>/mod.rs` 作为入口，入口与子模块放在同一目录，不使用 `#[path]` 维持分散的文件布局。`canvas.rs` 与 `composition.rs` 保留共享图形入口，专用的绘图和恢复模块放在同名目录内。画布离屏测试位于 `canvas/tests.rs`，交换链回读、测试像素上传和窗口合成回归位于 `composition/animation_tests.rs`。`pane/mod.rs` 按应用状态、内容配置、窗口交互、渲染资源分组声明模块；独立且没有子模块的小文件保留在顶层。
 
 ```text
 pane/
@@ -48,14 +56,18 @@ pane/
 │   └── tests.rs        # 文件夹回归测试
 ├── hybrid/mod.rs       # 桌面同步与后台调度入口
 ├── render/
-│   ├── mod.rs          # Renderer 实现
+│   ├── mod.rs          # 帧协调与资源生命周期
+│   ├── viewport.rs     # 网格与图标驻留范围
+│   ├── text_layer.rs   # 独立的文字层
+│   ├── text_layer/
+│   │   └── gpu.rs      # 局部变色与 Direct2D 回退
 │   ├── tests.rs        # 绘制回归测试
 │   └── bench.rs        # 忽略的绘制性能测试
 ├── settings/mod.rs     # 设置组合入口
 └── window/mod.rs       # 原生窗口入口
 ```
 
-其余既有子模块省略。此次归组保留 Rust 模块路径和可见性，文件夹与渲染回归测试名称不变；渲染基准测试路径从 `pane::render_bench::` 调整为 `pane::render::bench::`。运行测试应按 Rust 模块路径筛选，而不是按文件名推断。
+上图省略了部分子模块。绘制回归测试按 `pane::render::tests::` 筛选，手动性能测量按 `pane::render::bench::` 筛选。
 
 ## 所有权约束
 
@@ -79,7 +91,7 @@ pane/
 
 ## 后续拆分原则
 
-500 行以上的文件、100 行以上的函数作为人工检查信号，不设机械截断。按完整职责提取，避免把大闭包搬到另一个文件后宣称复杂度已经消失。`window/mod.rs` 的原生消息协调、`render/mod.rs` 和 `search/mod.rs` 仍是后续重点；其消息顺序和渲染状态需要各自验证。
+超过 500 行的文件或超过 100 行的函数值得人工检查。拆分时按职责划分，保持消息顺序、帧状态和资源释放顺序可验证。原生消息协调见 `window/mod.rs`，搜索窗口入口见 `search/mod.rs`。
 
 涉及窗口层级、焦点和桌面全局状态的测试应关闭运行中的 Debug 后串行运行，完成后恢复应用。只读数据及纯布局测试可并行。专门标记为 ignored 的交互 / GDI 测试按各自说明单独执行，不能把未运行项计为通过。
 

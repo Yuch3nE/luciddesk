@@ -354,7 +354,7 @@ pub fn run(path: &Path, title: Option<String>) -> Result<(), String> {
     if let Err(error) = desktop_toggle::restore(&state) {
         luciddesk_diagnostics::emit!(luciddesk_diagnostics::Level::Error, "desktop.visibility", "Shutdown restore: {error}");
     }
-    crate::pane::render_debug::render_trace(format_args!("shutdown: stop supervisor"));
+    crate::pane::render_trace(format_args!("shutdown: stop supervisor"));
     let mut monitors = std::mem::take(&mut state.borrow_mut().monitors);
     monitors.begin_shutdown();
     drop(control);
@@ -363,9 +363,9 @@ pub fn run(path: &Path, title: Option<String>) -> Result<(), String> {
     // DETACH restores Explorer's Shell view and can synchronously call back
     // into our windows. Do not hold PaneApp's RefMut across native teardown.
     let session = state.borrow_mut().session.take();
-    crate::pane::render_debug::render_trace(format_args!("shutdown: detach Explorer begin"));
+    crate::pane::render_trace(format_args!("shutdown: detach Explorer begin"));
     drop(session);
-    crate::pane::render_debug::render_trace(format_args!("shutdown: detach Explorer returned"));
+    crate::pane::render_trace(format_args!("shutdown: detach Explorer returned"));
     monitors.shutdown();
     Ok(())
 }
@@ -417,13 +417,6 @@ pub(super) fn start_connection(
                 Some(0)
             } else if message == RECYCLE_CHANGE_MESSAGE {
                 work_ready.notify();
-                if luciddesk_diagnostics::enabled(luciddesk_diagnostics::Level::Debug) {
-                    luciddesk_diagnostics::log(
-                        luciddesk_diagnostics::Level::Debug,
-                        "pane.hybrid",
-                        &format!("recycle-notify event={:x}", lparam),
-                    );
-                }
                 icon_notify
                     .borrow_mut()
                     .add([icon_changes::Change::Name(RECYCLE_BIN_PARSING_NAME.into())]);
@@ -735,7 +728,7 @@ pub(super) fn register_drop(state: &Rc<RefCell<PaneApp>>, id: PanelId) -> Result
                 if let Err(error) = save_placement(&mut s, &keys) {
                     s.workspace = old;
                     let restored = sync(&mut s);
-                    crate::pane::render_debug::render_trace(format_args!(
+                    crate::pane::render_trace(format_args!(
                         "collection rollback: save={error}; restored={}", restored.is_ok()
                     ));
                     luciddesk_diagnostics::log(luciddesk_diagnostics::Level::Error, "pane.hybrid", &format!("Desktop collection rejected: {error}"));
@@ -914,7 +907,7 @@ pub(super) fn sync(s: &mut PaneApp) -> Result<(), String> {
             Ok(true) => {
                 h.membership_pending = None;
                 h.audit.invalidate();
-                crate::pane::render_debug::render_trace(format_args!(
+                crate::pane::render_trace(format_args!(
                     "membership confirmed elapsed={}ms",
                     started.elapsed().as_millis()
                 ));
@@ -965,7 +958,7 @@ pub(super) fn sync(s: &mut PaneApp) -> Result<(), String> {
         h.desktop_drops.clear();
         h.audit.invalidate_snapshot();
         h.membership_pending = Some(Instant::now());
-        crate::pane::render_debug::render_trace(format_args!(
+        crate::pane::render_trace(format_args!(
             "membership submitted count={}",
             names.len()
         ));

@@ -48,7 +48,7 @@ mod window;
 
 // Rendering and shared visual resources.
 mod render;
-pub(crate) use render::debug as render_debug;
+pub(crate) use diagnostics::render_trace;
 mod acrylic;
 mod animation;
 mod frame_clock;

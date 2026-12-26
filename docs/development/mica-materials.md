@@ -65,12 +65,18 @@ Mica 类材质反映壁纸来源，不能当作对窗口后方应用的实时模
 
 捕获不可用时保留透明底层和边缘高光。每两秒检查播放器是否重新出现，捕获失败时至少间隔四秒再试。播放暂停期间可继续使用最近一帧。
 
-在交互桌面单独运行以下测试，可用相同的条纹背景对比两种路径。测试窗口会在 12 秒后关闭。
+用离屏回归测试检查边缘折射、色散和实时纹理更新。以下命令不启动桌面捕获。
 
 ```text
-cargo test --locked -p luciddesk --bin luciddesk liquid_glass_static_preview -- --ignored --nocapture
-cargo test --locked -p luciddesk --bin luciddesk liquid_glass_live_preview -- --ignored --nocapture
-cargo test --locked -p luciddesk --bin luciddesk liquid_glass_ribbons_preview -- --ignored --nocapture
+cargo test --locked -p luciddesk --bin luciddesk pane::acrylic::refraction::shader:: -- --test-threads=1
+cargo test --locked -p luciddesk --bin luciddesk wallpaper_regions_match_full_frames -- --test-threads=1
+```
+
+在交互桌面验证系统接口时可以单独运行以下测试。第一项要求主显示器使用静态壁纸，第二项会为测试窗口启动 Windows Graphics Capture 并检查订阅释放。
+
+```text
+cargo test --locked -p luciddesk --bin luciddesk current_wallpaper_reaches_the_glass_brush -- --ignored --test-threads=1
+cargo test --locked -p luciddesk --bin luciddesk last_subscriber_hands_off_once_then_capture_stops -- --ignored --test-threads=1
 ```
 
 ## 模拟系统材质的配方
@@ -127,7 +133,7 @@ Windows 11 是优先维护平台。Windows 10 设置页只显示纯色和亚克�
 先准备[构建环境](build.md)，再按修改范围选择测试。以下命令分别检查配方及系统策略缓存：
 
 ```powershell
-cargo test -p luciddesk --bin luciddesk material_palettes_and_blend_contract --locked --offline -- --test-threads=1
+cargo test -p luciddesk --bin luciddesk material_palettes_and_strength --locked --offline -- --test-threads=1
 cargo test -p luciddesk --bin luciddesk system_policy_changes_invalidate_cached_material_and_restore_effects --locked --offline -- --test-threads=1
 ```
 

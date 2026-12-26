@@ -2,8 +2,8 @@
 //! layout replaces the retained glyph list. Wallpaper frames reuse its positions,
 //! DirectWrite layouts and clipping rectangles on a separate transparent visual.
 use super::{
-    ColorF, GroupModel, ID2D1DeviceContext, RECT, Rect, Redraw, Renderer, Result, RoundedRect,
-    canvas, canvas_result, ink::Ink,
+    Brush, ColorF, Frame, GroupModel, ID2D1DeviceContext, Paint, RECT, Rect, Redraw, Renderer,
+    Result, RoundedRect, canvas, canvas_result, ink::Ink,
 };
 use crate::pane::composition::Surface;
 use std::{cell::RefCell, rc::Rc, time::Instant};
@@ -70,7 +70,8 @@ impl Run {
             &fallback,
             |color| match &self.glyphs {
                 Glyphs::Color(layout) => {
-                    target.draw_color_layout(layout, rect.left, rect.top, color)
+                    target.draw_color_layout(layout, rect.left, rect.top, color);
+                    Ok(())
                 }
                 Glyphs::Label(layout) => {
                     target.clipped_layout_with_size(
@@ -88,9 +89,73 @@ impl Run {
     }
 }
 
+/// The same measured caption is used for immediate drawing and retained ink.
+#[derive(Clone, Copy)]
+pub(super) struct Caption<'a> {
+    pub text: &'a str,
+    pub format: &'a TextFormat,
+    pub tabular: bool,
+    pub alpha: f32,
+    pub brush: Option<&'a Brush>,
+}
+
+impl Frame<'_, '_> {
+    pub(super) fn caption(
+        &mut self,
+        probe: [f32; 4],
+        rect: Rect,
+        caption: Caption<'_>,
+    ) -> Result<()> {
+        let Caption {
+            text,
+            format,
+            tabular,
+            alpha,
+            brush,
+        } = caption;
+        if !self.needs_text() || text.is_empty() || rect.width() <= 0.0 || rect.height() <= 0.0 {
+            return Ok(());
+        }
+        if let Some(scene) = &mut self.scene {
+            let layout = canvas_result(self.cache.borrow_mut().text_layout(
+                text,
+                format,
+                (rect.width(), rect.height()),
+                tabular,
+            ))?;
+            scene.add(Run {
+                probe,
+                rect,
+                alpha,
+                glyphs: Glyphs::Label(layout),
+            });
+            return Ok(());
+        }
+        let target = self.target;
+        let temporary;
+        let fallback: &Brush = if let Some(brush) = brush {
+            brush
+        } else {
+            let ink = self.contrast.ink();
+            temporary =
+                canvas_result(target.cached_solid_brush(ColorF::new(ink, ink, ink, alpha)))?;
+            &temporary
+        };
+        self.ink
+            .draw_clipped(target, probe, rect, alpha, fallback, |brush| {
+                if tabular {
+                    target.clipped_tabular_text(text, format, &rect, brush);
+                } else {
+                    target.clipped_cached_text(text, format, &rect, brush);
+                }
+                Ok(())
+            })
+    }
+}
+
 pub(super) struct Scene {
     context: ID2D1DeviceContext,
-    gpu: Option<RefCell<gpu::State>>,
+    gpu: RefCell<gpu::State>,
     cache: RefCell<canvas::FrameCache>,
     runs: Vec<(Option<Rect>, Run)>,
     pub clip: Option<Rect>,
@@ -100,15 +165,11 @@ pub(super) struct Scene {
 }
 
 impl Scene {
-    pub fn new(context: ID2D1DeviceContext, scale: f32, cache_shadows: bool) -> Self {
+    pub fn new(context: ID2D1DeviceContext, scale: f32) -> Self {
         Self {
             context,
-            gpu: (!cache_shadows && super::debug::text_shadow_shader()).then(Default::default),
-            cache: RefCell::new(if cache_shadows {
-                canvas::FrameCache::text_layer()
-            } else {
-                canvas::FrameCache::default()
-            }),
+            gpu: RefCell::default(),
+            cache: RefCell::default(),
             runs: Vec::new(),
             clip: None,
             recording: true,
@@ -117,25 +178,13 @@ impl Scene {
         }
     }
 
-    #[cfg(test)]
-    pub(super) fn enable_shader(&mut self) {
-        self.gpu = Some(Default::default());
-    }
-
-    #[cfg(test)]
-    pub(super) fn shader_draws(&self) -> usize {
-        self.gpu.as_ref().map_or(0, |gpu| gpu.borrow().draws)
-    }
-
     pub fn begin(&mut self, full: bool, hover: Option<usize>) {
         self.hover = hover;
         self.recording = full;
         self.clip = None;
         if full {
             self.runs.clear();
-            if let Some(gpu) = &mut self.gpu {
-                gpu.get_mut().invalidate();
-            }
+            self.gpu.get_mut().invalidate();
         }
     }
 
@@ -170,34 +219,6 @@ impl Scene {
         Ok(())
     }
 
-    pub fn caption(
-        &mut self,
-        cache: &RefCell<canvas::FrameCache>,
-        probe: [f32; 4],
-        rect: Rect,
-        alpha: f32,
-        text: &str,
-        format: &TextFormat,
-        tabular: bool,
-    ) -> Result<()> {
-        if !self.recording || text.is_empty() || rect.width() <= 0. || rect.height() <= 0. {
-            return Ok(());
-        }
-        let layout = canvas_result(cache.borrow_mut().text_layout(
-            text,
-            format,
-            (rect.width(), rect.height()),
-            tabular,
-        ))?;
-        self.add(Run {
-            probe,
-            rect,
-            alpha,
-            glyphs: Glyphs::Label(layout),
-        });
-        Ok(())
-    }
-
     pub fn paint(
         &self,
         ink: &mut Ink,
@@ -206,19 +227,9 @@ impl Scene {
         dirty: Option<RECT>,
         next: &mut Redraw,
     ) -> Result<()> {
-        let contrast = crate::pane::theme::panel_contrast(
-            model.backdrop,
-            model.dark,
-            model.options.text,
-            model.native_material && model.show_background,
-        );
+        let contrast = super::panel_contrast(model);
         let scale = self.scale;
-        let clip = dirty.map(|r| Rect {
-            left: r.left as f32 / scale,
-            top: r.top as f32 / scale,
-            right: r.right as f32 / scale,
-            bottom: r.bottom as f32 / scale,
-        });
+        let clip = dirty.map(|r| super::redraw::dip_rect(r, scale));
         ink.begin(
             clip.is_none(),
             scale,
@@ -227,9 +238,9 @@ impl Scene {
             animate.then(Instant::now),
         );
         let opacity = model.options.text_shadow.opacity(model.backdrop);
-        if let (Some(gpu), Some(damage)) = (&self.gpu, dirty)
+        if let Some(damage) = dirty
             && model.options.text_shadow != luciddesk_core::TextShadow::Off
-            && gpu.borrow_mut().paint(self, ink, damage, opacity)
+            && self.gpu.borrow_mut().paint(self, ink, damage, opacity)
         {
             if ink.finish() {
                 next.merge_ink(ink.pending);
@@ -237,11 +248,6 @@ impl Scene {
             return Ok(());
         }
         canvas::draw_cached(&self.context, scale, &self.cache, |mut target| {
-            // A full layout can be a scroll, resize or one-off redraw. Only
-            // allocate shadow textures once local wallpaper animation needs them.
-            if dirty.is_none() {
-                self.cache.borrow_mut().reuse_shadows_only();
-            }
             if let Some(clip) = &clip {
                 target.push_clip(clip);
             }
@@ -274,21 +280,24 @@ impl Scene {
     }
 }
 impl Renderer {
-    /// Only ink-driven WM_PAINTs may skip the content pass. Hover/scroll and
+    /// Only ink-driven `WM_PAINT` messages may skip the content pass. Hover/scroll and
     /// model changes always visit the normal renderer, even with overlapping damage.
     pub(in crate::pane) fn paint_surface(
         &mut self,
         surface: &mut Surface,
-        target: &ID2D1DeviceContext,
-        width: u32,
-        height: u32,
-        scale: f32,
-        model: &GroupModel,
-        animate: bool,
+        paint: Paint<'_>,
         moving_or_sizing: bool,
         previous: Redraw,
         mut update: Option<RECT>,
     ) -> Result<(Redraw, bool)> {
+        let Paint {
+            target,
+            scale,
+            model,
+            animate,
+            ..
+        } = paint;
+        let key = paint.viewport();
         let eligible = !moving_or_sizing
             && surface.auto_ink
             && self.ink.has_live_sample()
@@ -304,13 +313,12 @@ impl Renderer {
                 .transitioning(model.active_tab, animate && model.tabs.len() > 1);
         let context = surface.text_target(eligible, scale)?;
         let rebuild = match (&self.text_scene, &context) {
-            (Some(old), Some(new)) => old.context != *new || old.scale != scale,
+            (Some(old), Some(new)) => old.context != *new || old.scale.to_bits() != scale.to_bits(),
             (None, None) => false,
             _ => true,
         };
         if rebuild {
-            self.text_scene = context
-                .map(|context| Scene::new(context, scale, super::debug::text_shadow_cache()));
+            self.text_scene = context.map(|context| Scene::new(context, scale));
             update = None;
         }
         let only_ink = matches!(previous, Redraw::Idle | Redraw::Ink(_))
@@ -318,13 +326,11 @@ impl Renderer {
                 .text_scene
                 .as_ref()
                 .is_some_and(|s| s.hover == model.hovered_item)
-            && self
-                .target
-                .as_ref()
-                .is_some_and(|(w, h, _, ctx)| *w == width && *h == height && ctx == target)
+            && self.frame_cache.get_mut().matches_context(target)
             && update.zip(self.ink.pending.region()).is_some_and(|(r, i)| {
                 i.left <= r.left && i.top <= r.top && i.right >= r.right && i.bottom >= r.bottom
-            });
+            })
+            && self.viewport.matches(&key);
         let (mut next, dirty) = if only_ink {
             #[cfg(test)]
             {
@@ -332,19 +338,11 @@ impl Renderer {
             }
             (
                 Redraw::Idle,
-                update.and_then(|r| self.ink.pending.update(r, width as i32, height as i32)),
+                update.and_then(|r| paint.damage(self.ink.pending, r)),
             )
         } else {
-            let (next, dirty) = self.paint_window(
-                target,
-                width,
-                height,
-                scale,
-                model,
-                animate,
-                surface.has_composition_clip(),
-                update,
-            )?;
+            let (next, dirty) =
+                self.paint_to(paint, key, super::IMAGE_UPLOADS_PER_FRAME, update)?;
             if !surface.end_pane_frame(dirty)? {
                 return Ok((Redraw::Full, false));
             }

@@ -1,6 +1,6 @@
 //! One shared wallpaper per UI graphics lifetime. Loading and failures leave
 //! the clear plate in place. A panel owns only its local output surface.
-use crate::pane::{render_debug::render_trace, window::common};
+use crate::pane::{render_trace, window::common};
 use shader::{Output, Pipeline};
 use std::{
     cell::{OnceCell, RefCell},
@@ -21,11 +21,7 @@ mod brightness;
 pub(in crate::pane) use brightness::Sample;
 mod capture;
 mod sources;
-#[cfg(test)]
-pub(in crate::pane) use capture::{COPIES, preview_subscribers};
 pub(in crate::pane) use capture::{FRAME, WATCH};
-#[cfg(test)]
-pub(in crate::pane) use sources::preview_live;
 mod shader;
 mod wallpaper;
 
@@ -161,8 +157,6 @@ impl Scene {
                 Renderer::new(data, grids, refract)
                     .inspect_err(|error| {
                         render_trace(format_args!("wallpaper glass unavailable: {error}"));
-                        #[cfg(test)]
-                        eprintln!("renderer: {error}");
                     })
                     .ok()
             })
@@ -211,7 +205,7 @@ impl Refraction {
             return Err(E_FAIL.into());
         }
         let (x, y) = (origin.x, origin.y);
-        if allow_live && sources::enabled() {
+        if allow_live && crate::pane::interface_flags::LIVE_REFRACTION.get() {
             self.scene = None;
             self.output = None;
             let live = self.live.get_or_insert_with(|| capture::Live::new(hwnd));
@@ -262,28 +256,6 @@ impl Refraction {
         output.update(shader, monitor.image, image, params)?;
         Ok(Some(output.brush.clone()))
     }
-}
-
-#[cfg(test)]
-pub(in crate::pane) fn preview_wallpaper(
-    bounds: windows::Win32::Foundation::RECT,
-    pixels: crate::pane::assets::Pixels,
-) -> impl Sized {
-    let scene = Rc::new(Scene::default());
-    *scene.loading.lock().unwrap() = prepare(
-        Desktop {
-            images: vec![([pixels.width as f32, pixels.height as f32], pixels)],
-            monitors: vec![Monitor {
-                bounds,
-                image: 0,
-                placement: windows::Win32::UI::Shell::DWPOS_STRETCH,
-            }],
-            color: [0.; 3],
-        },
-        true,
-    );
-    CURRENT.with_borrow_mut(|cache| *cache = Rc::downgrade(&scene));
-    scene
 }
 
 #[test]

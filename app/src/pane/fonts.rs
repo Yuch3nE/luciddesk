@@ -96,9 +96,7 @@ fn system_font_exists(name: &str) -> bool {
 /// DirectWrite family and glyph coverage before selecting the Windows 11 font.
 pub(super) fn icon_family() -> &'static str {
     static ICON_FAMILY: std::sync::LazyLock<&'static str> = std::sync::LazyLock::new(|| {
-        let family = choose_icon_family(|name| icon_coverage(name).unwrap_or(false));
-        crate::pane::render_debug::render_trace(format_args!("icon_font={family}"));
-        family
+        choose_icon_family(|name| icon_coverage(name).unwrap_or(false))
     });
     *ICON_FAMILY
 }

@@ -32833,6 +32833,9 @@ pub mod Windows {
                 #[repr(transparent)]
                 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
                 pub struct D2D1_GAMMA(pub i32);
+                #[repr(transparent)]
+                #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+                pub struct D2D1_GAMMA1(pub i32);
                 pub const D2D1_GAMMA_2_2: D2D1_GAMMA = D2D1_GAMMA(0);
                 #[repr(C)]
                 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
@@ -33123,6 +33126,15 @@ pub mod Windows {
                     pub rect: Common::D2D_RECT_F,
                     pub radiusX: f32,
                     pub radiusY: f32,
+                }
+                #[repr(C)]
+                #[derive(Clone, Copy, Debug, Default, PartialEq)]
+                pub struct D2D1_SIMPLE_COLOR_PROFILE {
+                    pub redPrimary: windows_numerics::Vector2,
+                    pub greenPrimary: windows_numerics::Vector2,
+                    pub bluePrimary: windows_numerics::Vector2,
+                    pub whitePointXZ: windows_numerics::Vector2,
+                    pub gamma: D2D1_GAMMA1,
                 }
                 #[repr(C)]
                 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -33614,6 +33626,33 @@ pub mod Windows {
                 }
                 unsafe impl Send for ID2D1ColorContext {}
                 unsafe impl Sync for ID2D1ColorContext {}
+                windows_core::imp::define_interface!(
+                    ID2D1ColorContext1,
+                    ID2D1ColorContext1_Vtbl,
+                    0x1ab42875_c57f_4be9_bd85_9cd78d6f55ee
+                );
+                impl core::ops::Deref for ID2D1ColorContext1 {
+                    type Target = ID2D1ColorContext;
+                    fn deref(&self) -> &Self::Target {
+                        unsafe { core::mem::transmute(self) }
+                    }
+                }
+                windows_core::imp::interface_hierarchy!(
+                    ID2D1ColorContext1,
+                    windows_core::IUnknown,
+                    ID2D1Resource,
+                    ID2D1ColorContext
+                );
+                #[repr(C)]
+                #[doc(hidden)]
+                pub struct ID2D1ColorContext1_Vtbl {
+                    pub base__: ID2D1ColorContext_Vtbl,
+                    GetColorContextType: usize,
+                    GetDXGIColorSpace: usize,
+                    GetSimpleColorProfile: usize,
+                }
+                unsafe impl Send for ID2D1ColorContext1 {}
+                unsafe impl Sync for ID2D1ColorContext1 {}
                 windows_core::imp::define_interface!(
                     ID2D1CommandList,
                     ID2D1CommandList_Vtbl,
@@ -34550,6 +34589,251 @@ pub mod Windows {
                 }
                 unsafe impl Send for ID2D1DeviceContext {}
                 unsafe impl Sync for ID2D1DeviceContext {}
+                windows_core::imp::define_interface!(
+                    ID2D1DeviceContext1,
+                    ID2D1DeviceContext1_Vtbl,
+                    0xd37f57e4_6908_459f_a199_e72f24f79987
+                );
+                impl core::ops::Deref for ID2D1DeviceContext1 {
+                    type Target = ID2D1DeviceContext;
+                    fn deref(&self) -> &Self::Target {
+                        unsafe { core::mem::transmute(self) }
+                    }
+                }
+                windows_core::imp::interface_hierarchy!(
+                    ID2D1DeviceContext1,
+                    windows_core::IUnknown,
+                    ID2D1Resource,
+                    ID2D1RenderTarget,
+                    ID2D1DeviceContext
+                );
+                #[repr(C)]
+                #[doc(hidden)]
+                pub struct ID2D1DeviceContext1_Vtbl {
+                    pub base__: ID2D1DeviceContext_Vtbl,
+                    CreateFilledGeometryRealization: usize,
+                    CreateStrokedGeometryRealization: usize,
+                    DrawGeometryRealization: usize,
+                }
+                unsafe impl Send for ID2D1DeviceContext1 {}
+                unsafe impl Sync for ID2D1DeviceContext1 {}
+                windows_core::imp::define_interface!(
+                    ID2D1DeviceContext2,
+                    ID2D1DeviceContext2_Vtbl,
+                    0x394ea6a3_0c34_4321_950b_6ca20f0be6c7
+                );
+                impl core::ops::Deref for ID2D1DeviceContext2 {
+                    type Target = ID2D1DeviceContext1;
+                    fn deref(&self) -> &Self::Target {
+                        unsafe { core::mem::transmute(self) }
+                    }
+                }
+                windows_core::imp::interface_hierarchy!(
+                    ID2D1DeviceContext2,
+                    windows_core::IUnknown,
+                    ID2D1Resource,
+                    ID2D1RenderTarget,
+                    ID2D1DeviceContext,
+                    ID2D1DeviceContext1
+                );
+                #[repr(C)]
+                #[doc(hidden)]
+                pub struct ID2D1DeviceContext2_Vtbl {
+                    pub base__: ID2D1DeviceContext1_Vtbl,
+                    CreateInk: usize,
+                    CreateInkStyle: usize,
+                    CreateGradientMesh: usize,
+                    CreateImageSourceFromWic: usize,
+                    CreateLookupTable3D: usize,
+                    CreateImageSourceFromDxgi: usize,
+                    GetGradientMeshWorldBounds: usize,
+                    DrawInk: usize,
+                    DrawGradientMesh: usize,
+                    DrawGdiMetafile: usize,
+                    CreateTransformedImageSource: usize,
+                }
+                unsafe impl Send for ID2D1DeviceContext2 {}
+                unsafe impl Sync for ID2D1DeviceContext2 {}
+                windows_core::imp::define_interface!(
+                    ID2D1DeviceContext3,
+                    ID2D1DeviceContext3_Vtbl,
+                    0x235a7496_8351_414c_bcd4_6672ab2d8e00
+                );
+                impl core::ops::Deref for ID2D1DeviceContext3 {
+                    type Target = ID2D1DeviceContext2;
+                    fn deref(&self) -> &Self::Target {
+                        unsafe { core::mem::transmute(self) }
+                    }
+                }
+                windows_core::imp::interface_hierarchy!(
+                    ID2D1DeviceContext3,
+                    windows_core::IUnknown,
+                    ID2D1Resource,
+                    ID2D1RenderTarget,
+                    ID2D1DeviceContext,
+                    ID2D1DeviceContext1,
+                    ID2D1DeviceContext2
+                );
+                #[repr(C)]
+                #[doc(hidden)]
+                pub struct ID2D1DeviceContext3_Vtbl {
+                    pub base__: ID2D1DeviceContext2_Vtbl,
+                    CreateSpriteBatch: usize,
+                    DrawSpriteBatch: usize,
+                }
+                unsafe impl Send for ID2D1DeviceContext3 {}
+                unsafe impl Sync for ID2D1DeviceContext3 {}
+                windows_core::imp::define_interface!(
+                    ID2D1DeviceContext4,
+                    ID2D1DeviceContext4_Vtbl,
+                    0x8c427831_3d90_4476_b647_c4fae349e4db
+                );
+                impl core::ops::Deref for ID2D1DeviceContext4 {
+                    type Target = ID2D1DeviceContext3;
+                    fn deref(&self) -> &Self::Target {
+                        unsafe { core::mem::transmute(self) }
+                    }
+                }
+                windows_core::imp::interface_hierarchy!(
+                    ID2D1DeviceContext4,
+                    windows_core::IUnknown,
+                    ID2D1Resource,
+                    ID2D1RenderTarget,
+                    ID2D1DeviceContext,
+                    ID2D1DeviceContext1,
+                    ID2D1DeviceContext2,
+                    ID2D1DeviceContext3
+                );
+                #[repr(C)]
+                #[doc(hidden)]
+                pub struct ID2D1DeviceContext4_Vtbl {
+                    pub base__: ID2D1DeviceContext3_Vtbl,
+                    CreateSvgGlyphStyle: usize,
+                    DrawText: usize,
+                    DrawTextLayout: usize,
+                    DrawColorBitmapGlyphRun: usize,
+                    DrawSvgGlyphRun: usize,
+                    GetColorBitmapGlyphImage: usize,
+                    GetSvgGlyphImage: usize,
+                }
+                unsafe impl Send for ID2D1DeviceContext4 {}
+                unsafe impl Sync for ID2D1DeviceContext4 {}
+                windows_core::imp::define_interface!(
+                    ID2D1DeviceContext5,
+                    ID2D1DeviceContext5_Vtbl,
+                    0x7836d248_68cc_4df6_b9e8_de991bf62eb7
+                );
+                impl core::ops::Deref for ID2D1DeviceContext5 {
+                    type Target = ID2D1DeviceContext4;
+                    fn deref(&self) -> &Self::Target {
+                        unsafe { core::mem::transmute(self) }
+                    }
+                }
+                windows_core::imp::interface_hierarchy!(
+                    ID2D1DeviceContext5,
+                    windows_core::IUnknown,
+                    ID2D1Resource,
+                    ID2D1RenderTarget,
+                    ID2D1DeviceContext,
+                    ID2D1DeviceContext1,
+                    ID2D1DeviceContext2,
+                    ID2D1DeviceContext3,
+                    ID2D1DeviceContext4
+                );
+                impl ID2D1DeviceContext5 {
+                    pub unsafe fn CreateSvgDocument<P0>(
+                        &self,
+                        inputxmlstream: P0,
+                        viewportsize: Common::D2D_SIZE_F,
+                    ) -> windows_core::Result<ID2D1SvgDocument>
+                    where
+                        P0: windows_core::Param<super::super::System::Com::IStream>,
+                    {
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(self).CreateSvgDocument)(
+                                windows_core::Interface::as_raw(self),
+                                inputxmlstream.param().abi(),
+                                viewportsize,
+                                &mut result__,
+                            )
+                            .and_then(|| windows_core::imp::from_abi(result__))
+                        }
+                    }
+                    pub unsafe fn DrawSvgDocument<P0>(&self, svgdocument: P0)
+                    where
+                        P0: windows_core::Param<ID2D1SvgDocument>,
+                    {
+                        unsafe {
+                            (windows_core::Interface::vtable(self).DrawSvgDocument)(
+                                windows_core::Interface::as_raw(self),
+                                svgdocument.param().abi(),
+                            );
+                        }
+                    }
+                    pub unsafe fn CreateColorContextFromDxgiColorSpace(
+                        &self,
+                        colorspace: super::Dxgi::Common::DXGI_COLOR_SPACE_TYPE,
+                    ) -> windows_core::Result<ID2D1ColorContext1> {
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(self)
+                                .CreateColorContextFromDxgiColorSpace)(
+                                windows_core::Interface::as_raw(self),
+                                colorspace,
+                                &mut result__,
+                            )
+                            .and_then(|| windows_core::imp::from_abi(result__))
+                        }
+                    }
+                    pub unsafe fn CreateColorContextFromSimpleColorProfile(
+                        &self,
+                        simpleprofile: *const D2D1_SIMPLE_COLOR_PROFILE,
+                    ) -> windows_core::Result<ID2D1ColorContext1> {
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(self)
+                                .CreateColorContextFromSimpleColorProfile)(
+                                windows_core::Interface::as_raw(self),
+                                simpleprofile,
+                                &mut result__,
+                            )
+                            .and_then(|| windows_core::imp::from_abi(result__))
+                        }
+                    }
+                }
+                #[repr(C)]
+                #[doc(hidden)]
+                pub struct ID2D1DeviceContext5_Vtbl {
+                    pub base__: ID2D1DeviceContext4_Vtbl,
+                    pub CreateSvgDocument: unsafe extern "system" fn(
+                        *mut core::ffi::c_void,
+                        *mut core::ffi::c_void,
+                        Common::D2D_SIZE_F,
+                        *mut *mut core::ffi::c_void,
+                    )
+                        -> windows_core::HRESULT,
+                    #[cfg(any())]
+                    CreateSvgDocument: usize,
+                    pub DrawSvgDocument:
+                        unsafe extern "system" fn(*mut core::ffi::c_void, *mut core::ffi::c_void),
+                    pub CreateColorContextFromDxgiColorSpace:
+                        unsafe extern "system" fn(
+                            *mut core::ffi::c_void,
+                            super::Dxgi::Common::DXGI_COLOR_SPACE_TYPE,
+                            *mut *mut core::ffi::c_void,
+                        ) -> windows_core::HRESULT,
+                    #[cfg(any())]
+                    CreateColorContextFromDxgiColorSpace: usize,
+                    pub CreateColorContextFromSimpleColorProfile:
+                        unsafe extern "system" fn(
+                            *mut core::ffi::c_void,
+                            *const D2D1_SIMPLE_COLOR_PROFILE,
+                            *mut *mut core::ffi::c_void,
+                        ) -> windows_core::HRESULT,
+                }
+                unsafe impl Send for ID2D1DeviceContext5 {}
+                unsafe impl Sync for ID2D1DeviceContext5 {}
                 windows_core::imp::define_interface!(
                     ID2D1DrawingStateBlock,
                     ID2D1DrawingStateBlock_Vtbl,
@@ -37010,6 +37294,40 @@ pub mod Windows {
                 }
                 unsafe impl Send for ID2D1StrokeStyle {}
                 unsafe impl Sync for ID2D1StrokeStyle {}
+                windows_core::imp::define_interface!(
+                    ID2D1SvgDocument,
+                    ID2D1SvgDocument_Vtbl,
+                    0x86b88e4d_afa4_4d7b_88e4_68a51c4a0aec
+                );
+                impl core::ops::Deref for ID2D1SvgDocument {
+                    type Target = ID2D1Resource;
+                    fn deref(&self) -> &Self::Target {
+                        unsafe { core::mem::transmute(self) }
+                    }
+                }
+                windows_core::imp::interface_hierarchy!(
+                    ID2D1SvgDocument,
+                    windows_core::IUnknown,
+                    ID2D1Resource
+                );
+                #[repr(C)]
+                #[doc(hidden)]
+                pub struct ID2D1SvgDocument_Vtbl {
+                    pub base__: ID2D1Resource_Vtbl,
+                    SetViewportSize: usize,
+                    GetViewportSize: usize,
+                    SetRoot: usize,
+                    GetRoot: usize,
+                    FindElementById: usize,
+                    Serialize: usize,
+                    Deserialize: usize,
+                    CreatePaint: usize,
+                    CreateStrokeDashArray: usize,
+                    CreatePointCollection: usize,
+                    CreatePathData: usize,
+                }
+                unsafe impl Send for ID2D1SvgDocument {}
+                unsafe impl Sync for ID2D1SvgDocument {}
                 windows_core::imp::define_interface!(
                     ID2D1TransformedGeometry,
                     ID2D1TransformedGeometry_Vtbl,
@@ -42174,6 +42492,17 @@ pub mod Windows {
                 #[repr(transparent)]
                 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
                 pub struct DWRITE_FONT_FACE_TYPE(pub i32);
+                #[repr(C)]
+                #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+                pub struct DWRITE_FONT_FEATURE {
+                    pub nameTag: DWRITE_FONT_FEATURE_TAG,
+                    pub parameter: u32,
+                }
+                #[repr(transparent)]
+                #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+                pub struct DWRITE_FONT_FEATURE_TAG(pub u32);
+                pub const DWRITE_FONT_FEATURE_TAG_TABULAR_FIGURES: DWRITE_FONT_FEATURE_TAG =
+                    DWRITE_FONT_FEATURE_TAG(1836412532);
                 #[repr(transparent)]
                 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
                 pub struct DWRITE_FONT_FILE_TYPE(pub i32);
@@ -47250,13 +47579,58 @@ pub mod Windows {
                     0x55f1112b_1dc2_4b3c_9541_f46894ed85b6
                 );
                 windows_core::imp::interface_hierarchy!(IDWriteTypography, windows_core::IUnknown);
+                impl IDWriteTypography {
+                    pub unsafe fn AddFontFeature(
+                        &self,
+                        fontfeature: DWRITE_FONT_FEATURE,
+                    ) -> windows_core::Result<()> {
+                        unsafe {
+                            (windows_core::Interface::vtable(self).AddFontFeature)(
+                                windows_core::Interface::as_raw(self),
+                                fontfeature,
+                            )
+                            .ok()
+                        }
+                    }
+                    pub unsafe fn GetFontFeatureCount(&self) -> u32 {
+                        unsafe {
+                            (windows_core::Interface::vtable(self).GetFontFeatureCount)(
+                                windows_core::Interface::as_raw(self),
+                            )
+                        }
+                    }
+                    pub unsafe fn GetFontFeature(
+                        &self,
+                        fontfeatureindex: u32,
+                    ) -> windows_core::Result<DWRITE_FONT_FEATURE> {
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(self).GetFontFeature)(
+                                windows_core::Interface::as_raw(self),
+                                fontfeatureindex,
+                                &mut result__,
+                            )
+                            .map(|| result__)
+                        }
+                    }
+                }
                 #[repr(C)]
                 #[doc(hidden)]
                 pub struct IDWriteTypography_Vtbl {
                     pub base__: windows_core::IUnknown_Vtbl,
-                    AddFontFeature: usize,
-                    GetFontFeatureCount: usize,
-                    GetFontFeature: usize,
+                    pub AddFontFeature: unsafe extern "system" fn(
+                        *mut core::ffi::c_void,
+                        DWRITE_FONT_FEATURE,
+                    )
+                        -> windows_core::HRESULT,
+                    pub GetFontFeatureCount:
+                        unsafe extern "system" fn(*mut core::ffi::c_void) -> u32,
+                    pub GetFontFeature: unsafe extern "system" fn(
+                        *mut core::ffi::c_void,
+                        u32,
+                        *mut DWRITE_FONT_FEATURE,
+                    )
+                        -> windows_core::HRESULT,
                 }
                 unsafe impl Send for IDWriteTypography {}
                 unsafe impl Sync for IDWriteTypography {}
@@ -47373,6 +47747,9 @@ pub mod Windows {
                     #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
                     pub struct DXGI_ALPHA_MODE(pub i32);
                     pub const DXGI_ALPHA_MODE_PREMULTIPLIED: DXGI_ALPHA_MODE = DXGI_ALPHA_MODE(1);
+                    #[repr(transparent)]
+                    #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+                    pub struct DXGI_COLOR_SPACE_TYPE(pub i32);
                     #[repr(transparent)]
                     #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
                     pub struct DXGI_FORMAT(pub i32);
@@ -58306,6 +58683,24 @@ pub mod Windows {
                             &mut result__,
                         )
                         .and_then(|| windows_core::imp::from_abi(result__))
+                    }
+                }
+                #[inline]
+                pub unsafe fn SHCreateMemStream(
+                    pinit: Option<&[u8]>,
+                ) -> Option<super::super::System::Com::IStream> {
+                    windows_core::link!("shlwapi.dll" "system" fn SHCreateMemStream(pinit : *const u8, cbinit : u32) -> Option < super::super::System::Com::IStream >);
+                    unsafe {
+                        SHCreateMemStream(
+                            core::mem::transmute(
+                                pinit
+                                    .as_deref()
+                                    .map_or(core::ptr::null(), |slice| slice.as_ptr()),
+                            ),
+                            pinit
+                                .as_deref()
+                                .map_or(0, |slice| slice.len().try_into().unwrap()),
+                        )
                     }
                 }
                 #[inline]

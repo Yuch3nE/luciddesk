@@ -224,7 +224,7 @@ impl Acrylic {
                     enabled,
                 )
                 .unwrap_or_else(|error| {
-                    crate::pane::render_debug::render_trace(format_args!(
+                    crate::pane::render_trace(format_args!(
                         "glass output unavailable: {error}"
                     ));
                     glass.wallpaper.disable_until_reload();

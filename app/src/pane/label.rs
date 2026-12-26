@@ -1,44 +1,48 @@
 //! Shared DirectWrite layout for labels, selection geometry and drag previews.
-use super::native_graphics::canvas_result;
-use super::{assets::Pixels, canvas};
-use windows::canvas::ColorF;
-
+use super::{assets::Pixels, canvas, native_graphics::canvas_result};
+use std::{
+    cell::RefCell,
+    collections::HashMap,
+    hash::{DefaultHasher, Hash, Hasher},
+    rc::Rc,
+};
+use windows::canvas::{ColorF, TextAlignment, TextFormat, TextLayout, WordWrapping};
 use windows::core::Result;
-use windows::canvas::{TextAlignment, TextFormat, TextLayout, WordWrapping};
 
-struct LayoutCache<K, V> {
-    entries: std::collections::HashMap<K, (V, u64)>,
+const LAYOUT_LIMIT: usize = 1024;
+
+struct LayoutCache<V> {
+    entries: HashMap<u64, (V, u64)>,
     clock: u64,
 }
 
-impl<K: Eq + std::hash::Hash + Clone, V: Clone> LayoutCache<K, V> {
+impl<V> LayoutCache<V> {
     fn new() -> Self {
         Self {
-            entries: Default::default(),
+            entries: HashMap::new(),
             clock: 0,
         }
     }
-    fn get_ref(&mut self, key: &K) -> Option<&V> {
-        self.clock += 1;
-        self.entries.get_mut(key).map(|(value, used)| {
-            *used = self.clock;
-            &*value
-        })
+
+    fn get(&mut self, key: u64) -> Option<&V> {
+        let (value, used) = self.entries.get_mut(&key)?;
+        self.clock = self.clock.wrapping_add(1);
+        *used = self.clock;
+        Some(value)
     }
-    #[cfg(test)]
-    fn get(&mut self, key: &K) -> Option<V> { self.get_ref(key).cloned() }
-    fn insert(&mut self, key: K, value: V) {
-        self.clock += 1;
-        if self.entries.len() >= 1024 && !self.entries.contains_key(&key) {
-            if let Some(old) = self
+
+    fn insert(&mut self, key: u64, value: V) {
+        if self.entries.len() >= LAYOUT_LIMIT
+            && !self.entries.contains_key(&key)
+            && let Some(old) = self
                 .entries
                 .iter()
                 .min_by_key(|(_, (_, used))| *used)
-                .map(|(key, _)| key.clone())
-            {
-                self.entries.remove(&old);
-            }
+                .map(|(&k, _)| k)
+        {
+            self.entries.remove(&old);
         }
+        self.clock = self.clock.wrapping_add(1);
         self.entries.insert(key, (value, self.clock));
     }
 }
@@ -51,8 +55,62 @@ pub struct Label {
 }
 
 #[derive(Clone)]
+struct LabelFormat {
+    family: Rc<str>,
+    size_bits: u32,
+    format: TextFormat,
+    line_height: f32,
+}
+
+#[derive(Clone, Copy, Hash, PartialEq, Eq)]
+struct Metrics {
+    width: u32,
+    dpi: u32,
+    lines: u32,
+    size_bits: u32,
+}
+
 struct CachedLayout {
-    family: String, text: String, metrics: (u32,u32,u32,u32), prepared: PreparedLabel,
+    family: Rc<str>,
+    text: Box<str>,
+    metrics: Metrics,
+    prepared: PreparedLabel,
+}
+
+thread_local! {
+    static CACHE: RefCell<LayoutCache<CachedLayout>> = RefCell::new(LayoutCache::new());
+    static FORMAT: RefCell<Option<LabelFormat>> = const { RefCell::new(None) };
+}
+
+pub(super) fn clear_thread_cache() {
+    CACHE.replace(LayoutCache::new());
+    FORMAT.take();
+}
+
+// Layouts in different panes can share a font. Keep DirectWrite calls outside
+// the cache borrow and allocate the family name once per format.
+fn label_format(family: &str, size: f32) -> Result<LabelFormat> {
+    let size_bits = size.to_bits();
+    if let Some(hit) = FORMAT.with_borrow(|slot| {
+        slot.as_ref()
+            .filter(|f| f.size_bits == size_bits && f.family.as_ref() == family)
+            .cloned()
+    }) {
+        return Ok(hit);
+    }
+    let format = canvas_result(TextFormat::new(family, size))?
+        .with_alignment(TextAlignment::Center)
+        .with_word_wrapping(WordWrapping::Wrap);
+    canvas::ellipsis(&format)?;
+    let probe = canvas_result(TextLayout::new("A", &format, 1000.0, 1000.0))?;
+    let current = LabelFormat {
+        family: Rc::from(family),
+        size_bits,
+        format,
+        line_height: probe.metrics().height,
+    };
+    FORMAT.replace(Some(current.clone()));
+    Ok(current)
 }
 
 #[derive(Clone)]
@@ -60,68 +118,86 @@ pub(super) struct PreparedLabel {
     pub(super) layout: TextLayout,
     pub(super) clip_size: (f32, f32),
     pub(super) text_bounds: [f32; 4],
-    height: f32,
+    pub(super) height: f32,
 }
 
-pub fn layout_scaled(text: &str, width: u32, dpi: u32, lines: u32, font_scale: f32) -> Result<(TextLayout, f32)> {
-    let prepared = prepared_layout(text, width, dpi, lines, font_scale)?;
+pub fn layout_scaled(
+    text: &str,
+    width: u32,
+    dpi: u32,
+    lines: u32,
+    font_scale: f32,
+) -> Result<(TextLayout, f32)> {
+    let prepared = super::assets::with_font(|family, size| {
+        layout_with_font(text, width, dpi, lines, font_scale, family, size)
+    })?;
     Ok((prepared.layout, prepared.height))
 }
-pub(super) fn prepared_layout(text: &str, width: u32, dpi: u32, lines: u32, font_scale: f32) -> Result<PreparedLabel> {
-    super::assets::with_font(|family, size| layout_with_font(text, width, dpi, lines, font_scale, family, size))
-}
-fn layout_with_font(text: &str, width: u32, dpi: u32, lines: u32, font_scale: f32, family: &str, size: f32) -> Result<PreparedLabel> {
-    use std::cell::RefCell;
-    thread_local! {
-        static CACHE: RefCell<LayoutCache<u64, CachedLayout>> = RefCell::new(LayoutCache::new());
-        static FORMAT: RefCell<Option<(String, u32, TextFormat, f32)>> = const { RefCell::new(None) };
-    }
+
+pub(super) fn layout_with_font(
+    text: &str,
+    width: u32,
+    dpi: u32,
+    lines: u32,
+    font_scale: f32,
+    family: &str,
+    size: f32,
+) -> Result<PreparedLabel> {
     let size = size * font_scale;
-    use std::hash::{Hash, Hasher};
-    let metrics = (width, dpi, lines, size.to_bits());
-    let mut hash = std::collections::hash_map::DefaultHasher::new();
+    let metrics = Metrics {
+        width,
+        dpi,
+        lines,
+        size_bits: size.to_bits(),
+    };
+    let mut hash = DefaultHasher::new();
     (family, text, metrics).hash(&mut hash);
     let key = hash.finish();
-    CACHE.with(|cache| {
-        if let Some(value) = cache.borrow_mut().get_ref(&key)
-            && value.family == family && value.text == text && value.metrics == metrics {
-            return Ok(value.prepared.clone());
-        }
-        let scale = dpi.max(48) as f32 / 96.0;
-        let (format, line_height) = FORMAT.with(|slot| -> Result<_> {
-            let mut slot = slot.borrow_mut();
-            if let Some((cached_family, key, format, height)) = slot.as_ref()
-                && *key == size.to_bits() && cached_family == family
-            {
-                return Ok((format.clone(), *height));
-            }
-            let format = canvas_result(TextFormat::new(&family, size))?
-                .with_alignment(TextAlignment::Center)
-                .with_word_wrapping(WordWrapping::Wrap);
-            canvas::ellipsis(&format)?;
-            let probe = canvas_result(TextLayout::new("A", &format, 1000.0, 1000.0))?;
-            let height = probe.metrics().height;
-            *slot = Some((family.to_owned(), size.to_bits(), format.clone(), height));
-            Ok((format, height))
-        })?;
-        let max_height = line_height * lines as f32;
-        let layout = canvas_result(TextLayout::new(
-            text,
-            &format,
-            (width as f32 / scale - 4.0).max(1.0),
-            max_height,
-        ))?;
-        let bounds = layout.metrics();
-        let prepared = PreparedLabel {
-            layout,
-            clip_size: (bounds.layout_width, bounds.layout_height),
-            text_bounds: [bounds.left, bounds.top, bounds.width.min(bounds.layout_width), bounds.height.min(max_height)],
-            height: (bounds.height.min(max_height) * scale).ceil(),
-        };
-        let mut cache = cache.borrow_mut();
-        cache.insert(key, CachedLayout { family: family.to_owned(), text: text.to_owned(), metrics, prepared: prepared.clone() });
-        Ok(prepared)
-    })
+    // A digest alone must never select the wrong label or font.
+    if let Some(hit) = CACHE.with_borrow_mut(|cache| {
+        cache
+            .get(key)
+            .filter(|v| {
+                v.metrics == metrics && v.family.as_ref() == family && v.text.as_ref() == text
+            })
+            .map(|v| v.prepared.clone())
+    }) {
+        return Ok(hit);
+    }
+    let style = label_format(family, size)?;
+    let scale = dpi.max(48) as f32 / 96.0;
+    let max_height = style.line_height * lines as f32;
+    let layout = canvas_result(TextLayout::new(
+        text,
+        &style.format,
+        (width as f32 / scale - 4.0).max(1.0),
+        max_height,
+    ))?;
+    let bounds = layout.metrics();
+    let height = bounds.height.min(max_height);
+    let prepared = PreparedLabel {
+        layout,
+        clip_size: (bounds.layout_width, bounds.layout_height),
+        text_bounds: [
+            bounds.left,
+            bounds.top,
+            bounds.width.min(bounds.layout_width),
+            height,
+        ],
+        height: (height * scale).ceil(),
+    };
+    CACHE.with_borrow_mut(|cache| {
+        cache.insert(
+            key,
+            CachedLayout {
+                family: style.family,
+                text: text.into(),
+                metrics,
+                prepared: prepared.clone(),
+            },
+        );
+    });
+    Ok(prepared)
 }
 
 // Drag images still need pixels, but their glyphs use the same DirectWrite
@@ -131,7 +207,13 @@ pub fn raster(text: &str, width: u32, dpi: u32, max_lines: u32) -> Option<Label>
     raster_scaled(text, width, dpi, max_lines, 1.0)
 }
 
-pub fn raster_scaled(text: &str, width: u32, dpi: u32, max_lines: u32, font_scale: f32) -> Option<Label> {
+pub fn raster_scaled(
+    text: &str,
+    width: u32,
+    dpi: u32,
+    max_lines: u32,
+    font_scale: f32,
+) -> Option<Label> {
     if !(8..=4096).contains(&width) || !(48..=768).contains(&dpi) || !(1..=8).contains(&max_lines) {
         return None;
     }
@@ -154,13 +236,17 @@ pub fn raster_scaled(text: &str, width: u32, dpi: u32, max_lines: u32, font_scal
         frame.finish()
     })
     .ok()?;
-    let data = bitmap.pixels().ok()?;
-    let mask: Vec<_> = data.chunks_exact(4).map(|pixel| pixel[3]).collect();
+    let mut data = bitmap.pixels().ok()?;
+    compose_shadow(
+        data.as_chunks_mut::<4>().0,
+        width as usize,
+        padding as usize,
+    );
     Some(Label {
         pixels: Pixels {
             width,
             height,
-            data: compose_shadow(&mask, width as usize, height as usize, padding as usize),
+            data,
         },
         #[cfg(test)]
         text_height,
@@ -168,43 +254,56 @@ pub fn raster_scaled(text: &str, width: u32, dpi: u32, max_lines: u32, font_scal
     })
 }
 
-fn compose_shadow(mask: &[u8], width: usize, height: usize, radius: usize) -> Vec<u8> {
-    let mut shadow: Vec<f32> = mask.iter().map(|p| f32::from(*p)).collect();
+// Blur only the coverage. A zero border keeps the nine samples in bounds,
+// including corners. Both buffers are reused across all passes.
+fn compose_shadow(pixels: &mut [[u8; 4]], width: usize, radius: usize) {
+    let height = pixels.len() / width;
+    let stride = width + 2;
+    let mut shadow = vec![0.0; (height + 2) * stride];
+    let mut scratch = vec![0.0; shadow.len()];
+    for (row, output) in pixels
+        .chunks_exact(width)
+        .zip(shadow.chunks_exact_mut(stride).skip(1))
+    {
+        for (p, a) in row.iter().zip(&mut output[1..]) {
+            *a = f32::from(p[3]);
+        }
+    }
     for _ in 0..radius {
-        let old = shadow.clone();
-        for y in 0..height {
-            for x in 0..width {
-                let sample = |dx: isize, dy: isize| {
-                    let (nx, ny) = (x as isize + dx, y as isize + dy);
-                    if nx < 0 || ny < 0 || nx >= width as isize || ny >= height as isize {
-                        0.0
-                    } else {
-                        old[ny as usize * width + nx as usize]
-                    }
-                };
-                shadow[y * width + x] = (sample(0, 0) * 4.0
-                    + sample(-1, 0) * 2.0
-                    + sample(1, 0) * 2.0
-                    + sample(0, -1) * 2.0
-                    + sample(0, 1) * 2.0
-                    + sample(-1, -1)
-                    + sample(1, -1)
-                    + sample(-1, 1)
-                    + sample(1, 1))
+        for y in 1..=height {
+            let start = y * stride;
+            let above = &shadow[start - stride..start];
+            let center = &shadow[start..start + stride];
+            let below = &shadow[start + stride..start + 2 * stride];
+            let output = &mut scratch[start..start + stride];
+            for x in 1..=width {
+                output[x] = (center[x] * 4.0
+                    + center[x - 1] * 2.0
+                    + center[x + 1] * 2.0
+                    + above[x] * 2.0
+                    + below[x] * 2.0
+                    + above[x - 1]
+                    + above[x + 1]
+                    + below[x - 1]
+                    + below[x + 1])
                     / 16.0;
             }
         }
+        std::mem::swap(&mut shadow, &mut scratch);
     }
-    let mut pixels = vec![0; mask.len() * 4];
-    for (at, p) in pixels.as_chunks_mut::<4>().0.iter_mut().enumerate() {
-        let ink = f32::from(mask[at]);
-        // A faint, centered halo preserves wallpaper contrast without a
-        // displaced second outline below the single antialiased glyph mask.
-        let shade = shadow[at] * 0.4;
-        let alpha = (ink + shade * (1.0 - ink / 255.0)).clamp(0.0, 255.0);
-        *p = [ink as u8, ink as u8, ink as u8, alpha.round() as u8];
+
+    // Preserve white glyph coverage, adding the faint black halo behind it.
+    for (row, blurred) in pixels
+        .chunks_exact_mut(width)
+        .zip(shadow.chunks_exact(stride).skip(1))
+    {
+        for (p, &shade) in row.iter_mut().zip(&blurred[1..]) {
+            let coverage = p[3];
+            let ink = f32::from(coverage);
+            let alpha = ink + shade * 0.4 * (1.0 - ink / 255.0);
+            *p = [coverage, coverage, coverage, alpha.round() as u8];
+        }
     }
-    pixels
 }
 
 #[cfg(test)]
@@ -239,30 +338,36 @@ mod tests {
 
     #[test]
     fn soft_shadow_preserves_glyph_alpha_and_centered_edges() {
-        let mut mask = vec![0; 81];
-        mask[40] = 255;
-        let pixels = compose_shadow(&mask, 9, 9, 2);
+        let mut pixels = [[0; 4]; 81];
+        pixels[40][3] = 255;
+        compose_shadow(&mut pixels, 9, 2);
         for y in 0..9 {
             for x in 0..9 {
                 let at = y * 9 + x;
-                assert_eq!(pixels[at * 4], mask[at], "glyph coverage is unchanged");
-                assert_eq!(pixels[at * 4 + 3], pixels[((8 - y) * 9 + x) * 4 + 3]);
-                assert_eq!(pixels[at * 4 + 3], pixels[(y * 9 + 8 - x) * 4 + 3]);
+                let p = pixels[at];
+                assert_eq!(p[0], if at == 40 { 255 } else { 0 });
+                assert_eq!(p[3], pixels[(8 - y) * 9 + x][3]);
+                assert_eq!(p[3], pixels[y * 9 + 8 - x][3]);
                 if at != 40 {
-                    assert!(pixels[at * 4 + 3] <= 102);
+                    assert!(p[3] <= 102);
                 }
             }
         }
-        assert_eq!(&pixels[160..164], &[255, 255, 255, 255]);
-        assert_eq!(&pixels[..4], &[0, 0, 0, 0]);
-        assert!(
-            pixels
-                .as_chunks::<4>()
-                .0
-                .iter()
-                .any(|p| p[0] == 0 && p[3] > 0)
+        assert_eq!(pixels[40], [255; 4]);
+        assert_eq!(pixels[0], [0; 4]);
+        assert!(pixels.iter().any(|p| p[0] == 0 && p[3] > 0));
+        assert!(pixels.iter().all(|p| p[0] <= p[3]));
+    }
+
+    #[test]
+    fn drag_shadow_does_not_wrap_at_row_boundaries() {
+        let mut pixels = [[0; 4]; 12];
+        pixels[3][3] = 255;
+        compose_shadow(&mut pixels, 4, 1);
+        assert_eq!(
+            pixels.map(|p| p[3]),
+            [0, 0, 13, 255, 0, 0, 6, 13, 0, 0, 0, 0]
         );
-        assert!(pixels.as_chunks::<4>().0.iter().all(|p| p[0] <= p[3]));
     }
 }
 
@@ -275,12 +380,28 @@ pub fn scaled_content_height(text: &str, width: u32, dpi: u32, font_scale: f32) 
 
 #[cfg(test)]
 mod cache_tests {
-    use super::LayoutCache;
+    use super::{LAYOUT_LIMIT, LayoutCache};
+
+    #[test]
+    fn shutdown_releases_cached_formats_and_layouts() {
+        let _sta = crate::pane::test_support::apartment();
+        let first = super::layout_scaled("Release", 80, 96, 2, 1.0).unwrap().0;
+        let family = super::FORMAT
+            .with_borrow(|slot| std::rc::Rc::downgrade(&slot.as_ref().unwrap().family));
+        super::clear_thread_cache();
+        assert!(family.upgrade().is_none());
+        let next = super::layout_scaled("Release", 80, 96, 2, 1.0).unwrap().0;
+        assert_ne!(first.raw(), next.raw());
+    }
+
     #[test]
     fn layout_cache_reuses_identical_inputs_and_separates_every_metric() {
         let _sta = crate::pane::test_support::apartment();
-        let layout = |text, width, dpi, lines, scale, family, size|
-            super::layout_with_font(text, width, dpi, lines, scale, family, size).unwrap().layout;
+        let layout = |text, width, dpi, lines, scale, family, size| {
+            super::layout_with_font(text, width, dpi, lines, scale, family, size)
+                .unwrap()
+                .layout
+        };
         let first = layout("Cache 测试", 88, 96, 2, 1.0, "Segoe UI", 12.0);
         let again = layout("Cache 测试", 88, 96, 2, 1.0, "Segoe UI", 12.0);
         assert_eq!(first.raw(), again.raw());
@@ -292,29 +413,49 @@ mod cache_tests {
             layout("Cache 测试", 88, 96, 2, 1.25, "Segoe UI", 12.0),
             layout("Cache 测试", 88, 96, 2, 1.0, "Arial", 12.0),
             layout("Cache 测试", 88, 96, 2, 1.0, "Segoe UI", 13.0),
-        ] { assert_ne!(first.raw(), changed.raw()); }
-        assert_eq!(first.raw(), layout("Cache 测试", 88, 96, 2, 1.0, "Segoe UI", 12.0).raw());
+        ] {
+            assert_ne!(first.raw(), changed.raw());
+        }
+        assert_eq!(
+            first.raw(),
+            layout("Cache 测试", 88, 96, 2, 1.0, "Segoe UI", 12.0).raw()
+        );
     }
 
     #[test]
     fn capacity_updates_preserve_hot_entries_and_evict_only_the_oldest() {
         for (replacement, evicted) in [(None, 1), (Some(99), 2)] {
             let mut cache = LayoutCache::new();
-            for key in 0..1024 { cache.insert(key, key); }
+            for key in 0..LAYOUT_LIMIT as u64 {
+                cache.insert(key, key);
+            }
             if let Some(value) = replacement {
                 cache.insert(0, value);
-                assert_eq!(cache.entries.len(), 1024, "replacement must not evict");
+                assert_eq!(
+                    cache.entries.len(),
+                    LAYOUT_LIMIT,
+                    "replacement must not evict"
+                );
             }
             let expected = replacement.unwrap_or(0);
-            assert_eq!(cache.get(&0), Some(expected));
+            assert_eq!(cache.get(0).copied(), Some(expected));
             if replacement.is_some() {
-                assert_eq!(cache.get(&1), Some(1), "replacement must preserve other entries");
+                assert_eq!(
+                    cache.get(1).copied(),
+                    Some(1),
+                    "replacement must preserve other entries"
+                );
             }
-            cache.insert(1024, 1024);
-            assert_eq!(cache.entries.len(), 1024);
-            assert_eq!(cache.get(&evicted), None, "replacement={replacement:?}");
-            assert_eq!(cache.get(&0), Some(expected));
-            assert_eq!(cache.get(&1023), Some(1023));
+            let next = LAYOUT_LIMIT as u64;
+            cache.insert(next, next);
+            assert_eq!(cache.entries.len(), LAYOUT_LIMIT);
+            assert_eq!(
+                cache.get(evicted).copied(),
+                None,
+                "replacement={replacement:?}"
+            );
+            assert_eq!(cache.get(0).copied(), Some(expected));
+            assert_eq!(cache.get(next - 1).copied(), Some(next - 1));
         }
     }
 }

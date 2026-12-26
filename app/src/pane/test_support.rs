@@ -111,3 +111,22 @@ fn winrt_factories_survive_sequential_sta_threads() {
         }).join().unwrap();
     }
 }
+
+/// Show Desktop regression tests sample an opaque pixel of the actual
+/// composition visual, independently of wallpaper and backdrop tint.
+pub(super) fn draw_visibility_marker(
+    target: &super::canvas::DrawPass<'_>,
+    model: &super::GroupModel,
+) -> windows::core::Result<()> {
+    use windows::canvas::{ColorF, Rect};
+    let bounds = match model.title.as_str() {
+        "Shell visibility regression" => Rect::from_xywh(10.0, 45.0, 30.0, 25.0),
+        "Shell search visibility regression" => Rect::from_xywh(8.0, 8.0, 20.0, 20.0),
+        _ => return Ok(()),
+    };
+    let marker = super::native_graphics::canvas_result(
+        target.cached_solid_brush(ColorF::new(1.0, 0.0, 1.0, 1.0)),
+    )?;
+    target.fill_rect(&bounds, &*marker);
+    Ok(())
+}

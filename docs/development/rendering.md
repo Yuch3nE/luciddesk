@@ -6,9 +6,14 @@
 
 | 入口 | 职责 |
 | --- | --- |
-| `app/src/pane/render/mod.rs` | 面板内容、图标、文字与局部绘制资源 |
+| `app/src/pane/window/mod.rs`、`render/mod.rs` | 处理绘制消息，协调帧、动画和设备资源 |
+| `render/viewport.rs`、`render/redraw.rs` | 计算可见项，判断何时允许局部重绘 |
+| `render/chrome.rs`、`render/header.rs`、`render/tabs.rs` | 绘制背景、边框、标题、标签栏和合并预览 |
+| `render/items.rs`、`render/list.rs`、`render/icons.rs` | 绘制网格与列表，按预算上传图标 |
+| `render/formats.rs`、`render/ink.rs`、`render/text_layer.rs` | 准备字体和字形，按壁纸亮度更新文字层 |
 | `app/src/pane/render/flyout.rs`、`render/flyout/ink.rs` | 菜单列宽、背景、文字、符号与彩色图标 |
-| `app/src/pane/canvas/brushes.rs` | 按绘制上下文复用固定数量的基础画刷 |
+| `app/src/pane/canvas/brushes.rs`、`canvas/cache.rs` | 按绘制上下文复用画刷、文字布局及圆角几何 |
+| `app/src/pane/canvas/color_text.rs`、`canvas/svg.rs` | 绘制彩色文字、混排 emoji 和菜单 SVG |
 | `app/src/pane/composition/recovery.rs` | 普通/文件夹、搜索与设置窗口的有限失败重试 |
 | `app/src/pane/canvas.rs` | 绘制作用域、裁剪、文字回退与离屏读回 |
 | `app/src/pane/composition.rs` | 窗口 Surface、交换链、尺寸调整与呈现重试 |
@@ -16,13 +21,15 @@
 | `app/src/pane/native_graphics/layer.rs` | DirectComposition 设备缓存与内容层 |
 | `app/src/pane/acrylic/mod.rs` | WinRT 材质视觉树及合成提交 |
 | `app/src/pane/settings/host.rs`、`settings/painter.rs` | 设置窗口首帧、绘制及材质编辑 |
-| `app/src/pane/scaled_icons.rs` | 线程内 CPU 图标缩放缓存 |
+| `app/src/pane/scaled_icons.rs` | 复用 WIC 缩放工厂，在同一线程共享缩放后的 CPU 像素 |
 
 ## 绘制边界
 
 菜单使用独立的渲染器。每一级弹窗在创建时测量一次行标签和快捷键列宽，后续悬停和滚动复用该级布局。子菜单共享根菜单的字体格式，各窗口独立持有绘制缓存。文字与符号可以参与阴影绘制，彩色位图和 SVG 在最后一遍绘制。
 
-应用直接使用 `windows_canvas` 的几何、颜色、画刷、文本格式、布局、位图和绘制上下文。绘制代码直接使用这些类型，绑定转换集中在互操作模块。
+菜单首次绘制 SVG 时才查询 `ID2D1DeviceContext5`。同一窗口按图标源的 `Arc` 身份与视口大小缓存最多 32 份已解析文档，移动或改变透明度时复用。绘制上下文或缩放变化时清空缓存。系统不支持 SVG 或文档解析失败时使用菜单原有的符号回退。
+
+面板使用 `windows::canvas` 提供的几何、颜色、画刷、位图和绘制上下文。应用的 Canvas 适配层通过 DirectWrite 创建可返回错误的文本格式和布局。
 
 `canvas::DrawPass` 管理绘制生命周期与错误，并解引用到 Canvas 的 `DrawingSession`。它保留以下当前实现所需的原生操作：
 
@@ -32,16 +39,20 @@
 - 文本省略号裁剪。
 - 离屏目标绑定及像素读回。
 
-`composition::Surface` 管理交换链与内容呈现，按窗口类型选择独立内容层或共享 WinRT 视觉树。面板、搜索、菜单与设置共用 Surface 接口；交换链按客户区尺寸创建，避免首帧先创建 1×1 缓冲再调整大小。
+`composition::Surface` 管理交换链与内容呈现。Windows 10 的桌面面板使用分离的合成树，Windows 11 优先让内容与背景共享 WinRT 视觉树。共享树创建失败时可回退到独立内容层。面板、搜索、菜单和设置共用 Surface 接口，按客户区尺寸创建交换链。
 
 ## 一帧的绘制与提交
 
-常规窗口绘制依次经过以下边界：
+桌面面板的一帧经过以下步骤。
 
-1. 状态变化使窗口失效，窗口消息处理读取当前模型并请求绘制。
-2. `Surface::try_begin_frame` 检查呈现重试期限；允许绘制时调整交换链尺寸并返回绘制上下文，等待期间返回 `None`。
-3. `canvas::draw` 按 DPI 设置上下文，调用 `BeginDraw`，绘制内容并通过 `DrawPass::finish` 结束绘制。
-4. 绘制成功后调用 `Surface::end_frame` 或 `Surface::end_pane_frame` 提交交换链，由 Windows 合成显示。`try_begin_frame` 返回 `None` 时跳过提交，保留待执行的刷新。搜索窗口的 `Drawing::paint` 内部完成提交，并用布尔值区分已绘制和暂缓绘制。
+1. 窗口处理 `WM_PAINT`，取得更新区域、模型、客户区尺寸和 DPI。
+2. `Surface::try_begin_frame` 检查呈现重试期限。允许绘制时调整交换链尺寸并返回上下文，等待期间保留待执行的刷新。
+3. `Renderer::paint_surface` 检查文字层是否可复用。需要绘制内容时，`paint_to` 同步视口和动画，合并更新区域，通过 `canvas::draw_cached` 和 `DrawPass::finish` 配对调用 `BeginDraw` 和 `EndDraw`。
+4. `Surface::end_pane_frame` 提交内容。启用独立文字层时按需绘制字形并调用 `end_text_frame`。搜索窗口则由 `Drawing::paint` 提交，返回值区分已经绘制和暂缓绘制。
+
+共享合成树上，符合条件的实时壁纸面板可以保存字形位置、裁剪范围和 DirectWrite 布局。仅有调色变化、更新区域被待调色区域覆盖、悬停项和视口仍一致时，才允许跳过内容层。尺寸、DPI、设备、字体、项目或图像版本变化会触发内容重绘。移动、缩放、编辑及自由布局等场景使用单层绘制。
+
+`render/text_layer/gpu.rs` 为非重叠的字形生成亮、暗两套掩码，后续局部变色复用掩码。布局重叠、超过 128 个绘制项、目标超过 1,048,576 像素或 GPU 路径不可用时，按原绘制次序使用 Direct2D。完整布局更新会丢弃旧掩码。
 
 `finish` 会清空裁剪栈并传播 `EndDraw` 错误。绘制中途返回错误时，`Drop` 同样清理裁剪和结束绘制，但析构中的 `EndDraw` 错误不会再次返回。因此，正常路径应显式调用 `finish`；结束绘制与成功呈现是两个不同步骤。
 
@@ -67,17 +78,17 @@ UI 线程复用 D3D/D2D 设备，同一 DXGI 设备还复用 DirectComposition �
 
 图形资源按“窗口与渲染器 → 图形线程缓存 → OLE/COM apartment”的顺序释放。`GraphicsLifetime` 显式清理缓存，不依赖进程退出时的 TLS 析构；见[启动与退出](architecture.md#退出与异常终止)。
 
-图标文字复用字体格式、行高和有界布局缓存，字体大小属于布局缓存键。普通窗口不经过 CPU 像素读回；读回只用于 Shell 拖拽图像与测试。
+图标文字在同一 UI 线程复用字体格式、行高和最多 1024 份 DirectWrite 布局。退出时由 `GraphicsLifetime` 在 COM 关闭前释放这些引用。图标网格中每行内容不超过单元格高度，计算页容量和滚动上限时最多只测量底部未放满的行与最后一行。普通绘制不读回整帧像素，Shell 拖拽图像和离屏回归测试按需读回。拖拽标签的阴影以字形透明度为输入，用零边界和两块交替使用的缓冲区处理模糊，结果写回原 BGRA 像素。
 
 ## 资源、刷新与软件回退
 
-- `canvas::Brushes<N>` 为每个渲染器保存固定画刷数组：普通/文件夹面板 9 项、搜索 8 项、设置 15 项。相同上下文复用画刷，颜色变化时仅调用 `set_color`；上下文变化时释放并重建。不以动画颜色为键累积缓存，动态局部画刷仍按需创建。
+- `canvas::Brushes<N>` 为每个渲染器保存固定画刷数组。桌面面板与搜索窗口各有 13 项，设置窗口按窗口和控件调色板的长度分配。颜色变化时仅调用 `set_color`，上下文变化时重建。每份 `FrameCache` 另保留至多 64 个动态纯色画刷、64 个符号布局、16 个渐变画刷、512 个文字布局及一个圆角裁剪几何。
 - 设置页应用图标每个上下文只上传一次，重复绘制与主题切换复用位图；离开含图标的页面时释放，下次显示或更换上下文时重新上传。材质预览继续使用独立缓存。
-- 只有选中或悬停的图标计算选区；命中测试仍按实际选区计算。标题保持既有省略号滞回规则，尺寸不变时不重设布局，普通文本跳过 emoji 集群分析，emoji 对齐不变。
-- 图标 GPU 纹理仅保留视口及相邻一行，滚动过的大目录不会一直累积已上传图标；原始 Shell 图标像素仍由数据层管理。选中状态纹理缓存仍限制为 64 项。
-- `scaled_icons.rs` 在每个绘图线程内共享纯 CPU 缩放缓存，最多 128 项、2 MiB 像素缓冲容量，按最近使用淘汰。缓存键包含源图像对象和目标物理尺寸，只弱引用源图像；源被替换后不会命中旧结果。清理失效源发生在后续插入时，缓存总量始终受限。同尺寸直接共享原 Arc，其他尺寸保持 WIC 原有插值和预乘透明度处理；不跨绘图上下文共享 COM 位图，也不扩大 GPU 纹理驻留范围。
+- 只有选中或悬停的图标计算选区；命中测试仍按实际选区计算。标题保持既有省略号滞回规则，尺寸不变时不重设布局。`canvas/color_text.rs` 只对单行混排的 emoji 做像素对齐。普通文本跳过簇分析，多行文字保留 DirectWrite 的原生基线。
+- 每帧最多上传 8 张图标位图。预算用尽时优先沿用已有位图，否则按项目设置显示占位图并请求下一帧。GPU 缓存保留可见图标，并在视口相邻区域最多额外保留 64 张已上传位图。不会提前上传隐藏图标。
+- `scaled_icons::Scaler` 在首次需要缩放时创建 WIC 工厂。相同尺寸直接共享原始像素。缩放结果在同一绘图线程内共享，按最近使用顺序淘汰，最多 128 项和 2 MiB。缓存键包括源图像身份和目标物理尺寸，弱引用仅保留源分配的身份。更换图像后旧结果无法命中，下一次插入时清理失效源。不同绘图上下文独立管理 COM 位图。
 - 硬件 D3D 设备创建失败时自动尝试 WARP。启动前设置 `LUCIDDESK_RENDERER=warp` 可强制验证软件路径；移除此环境变量并重启恢复默认模式。该入口不写入用户配置，不提供运行中无缝热切换保证。
-- WARP 是 CPU 软件光栅化；DWM 和亚克力仍由 Windows 合成，不等于整个窗口系统无 GPU。普通帧不做应用级整帧 CPU 往返拷贝；图标缩放、选中背景生成后需要 CPU→GPU 上传，Shell 拖拽文字需要 GPU→CPU 读回。
+- WARP 由 CPU 完成光栅化，DWM 和亚克力仍由 Windows 合成。新图标需要上传，选区由画刷绘制。
 
 桌面初次图标加载每批最多 32 项，同一会话仅允许一个在途批次，每批最多四个 Shell STA；刷新线程与初次加载批次不同时启动。批次完成后接续下一批，不等待下一次一秒维护。文件夹加载保留自身的三工作线程与有界结果通道。窗口刷新在复制文件夹项目、名称、元数据和图像 Arc 前先比较借用的快照，无变化时跳过复制。
 
@@ -94,7 +105,7 @@ UI 线程复用 D3D/D2D 设备，同一 DXGI 设备还复用 DirectComposition �
 | `create_layer()` | 借用已知 DXGI 接口构造内容层 |
 | `set_attribute()`、`extend_frame()` | 设置 DWM 属性与客户区扩展 |
 
-不通过裸指针转移源接口所有权，不在普通绘图调用中分散类型转换。
+`DrawPass` 直接借用已有的 D2D 上下文、画刷和 DirectWrite 布局。需要不同的接口时才查询 COM。等宽数字使用生成的 `IDWriteTypography::AddFontFeature` 和 `DWRITE_FONT_FEATURE_TAG_TABULAR_FIGURES`。
 
 ## 生成绑定
 
@@ -106,7 +117,7 @@ UI 线程复用 D3D/D2D 设备，同一 DXGI 设备还复用 DirectComposition �
 
 ## 材质与动画
 
-面板折叠、滚动条、面板与搜索窗口的淡入淡出及控件动画通过 `pane/frame_clock.rs` 请求帧。每个 UI 线程共享一个等待桌面合成时钟的后台线程，空闲时阻塞在请求队列上。UI 线程处理通知后才请求下一帧，按实际经过的时间采样。动画期间的 100 ms 定时器用于恢复被嵌套消息循环吞掉的通知。合成时钟不可用时回退到窗口定时器。手动基准 `animation_timer_cadence` 比较两种调度方式，统计 DXGI 接收提交的时间间隔。
+面板折叠、滚动条、面板与搜索窗口的淡入淡出及控件动画通过 `pane/frame_clock.rs` 请求帧。每个 UI 线程共享一个等待桌面合成时钟的后台线程，空闲时阻塞在请求队列上。UI 线程处理通知后才请求下一帧，按实际经过的时间采样。动画期间的 100 ms 定时器用于恢复被嵌套消息循环吞掉的通知。合成时钟不可用时回退到窗口定时器。帧调度与背压恢复分别由 `pane::frame_clock` 和 `pane::composition` 下的测试覆盖。
 
 背景使用 Windows.UI.Composition 与 HWND 桌面互操作，壁纸或 HostBackdrop 经过亮度和染色混合；实现与回退规则见 [背景材质与主题](mica-materials.md)。这不是完整原生 Mica 控制器。系统高级效果关闭或进入节电模式时，亚克力、Mica 和 Mica Alt 回退为随主题变化的不透明底色，保留材质设置。策略恢复会使材质缓存失效并重新应用效果。壁纸画刷单独不可用时可先回退亚克力，其他失败再回退纯色。
 
@@ -142,7 +153,7 @@ cargo test -p luciddesk --bin luciddesk wallpaper_regions_match_full_frames --lo
 cargo test -p luciddesk --bin luciddesk ink_animation_preserves_damage --locked --offline -- --test-threads=1
 
 # 同一离屏场景比较整帧与局部绘制耗时，不含窗口提交和显示延迟
-cargo test -p luciddesk --bin luciddesk pane::render::bench::paint_hot_path_latency --locked --offline -- --ignored --nocapture --test-threads=1
+cargo test --release -p luciddesk --bin luciddesk pane::render::bench::paint_hot_path_latency --locked --offline -- --ignored --nocapture --test-threads=1
 
 # 画刷复用、变色像素和上下文切换
 cargo test -p luciddesk --bin luciddesk palette_reuses_brushes_recolors_pixels_and_rebuilds_for_a_new_context --locked --offline -- --test-threads=1
@@ -159,10 +170,16 @@ cargo test -p luciddesk --bin luciddesk settings_icon_upload_is_reused_and_relea
 cargo test -p luciddesk --bin luciddesk warp_surface_draws_resizes_and_defers_without_losing_the_wakeup --locked --offline -- --test-threads=1
 cargo test -p luciddesk --bin luciddesk graphics_caches_release_before_apartment_and_process_exit --locked --offline -- --test-threads=1
 
-# 手动基准，无 CI 耗时阈值；离屏目标，不做逐帧 CPU 读回
-cargo test -p luciddesk --bin luciddesk warm_pane_draw_latency --locked --offline -- --ignored --test-threads=1 --nocapture
+# 手动测量预热后的网格与列表，不做逐帧 CPU 读回
+cargo test --release -p luciddesk --bin luciddesk pane::render::bench::warm_pane_draw_latency --locked --offline -- --ignored --test-threads=1 --nocapture
 
-# 菜单绘制与阴影回归
+# 标签布局释放、多行 emoji 与拖拽预览
+cargo test -p luciddesk --bin luciddesk pane::label:: --locked --offline -- --test-threads=1
+cargo test -p luciddesk --bin luciddesk pane::canvas::color_text:: --locked --offline -- --test-threads=1
+cargo test -p luciddesk --bin luciddesk pane::drag_drop::image:: --locked --offline -- --test-threads=1
+
+# 菜单 SVG 缓存、绘制与阴影回归
+cargo test -p luciddesk --bin luciddesk pane::canvas::svg:: --locked --offline -- --test-threads=1
 cargo test -p luciddesk --bin luciddesk flyout --locked --offline -- --test-threads=1
 ```
 

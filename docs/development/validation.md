@@ -201,7 +201,7 @@ PowerShell 侧载更新与 App Installer、Microsoft Store 自动更新分开记
 
 崩溃分析保留同次构建的 EXE、DLL 和 PDB；重新构建可能覆盖 `target/production` 中的符号。日志、转储和临时产物留在本地 `target` 或报告附件中，数据与隐私要求见[贡献指南](../../CONTRIBUTING.md)。
 
-诊断包提供 A（当前渲染路径）、B（共享合成树）、C（禁用背景特效）入口，开关与日志见[渲染诊断说明](../../tools/render-diagnostics/RENDER-TEST.md)；崩溃采集与恢复见[崩溃转储说明](../../tools/render-diagnostics/CRASH-DUMPS.md)。这些脚本不随常规便携包分发，诊断变体的结果应标明入口，不能直接当作默认发布路径的结论。
+使用诊断包中的 `Trace-Rendering.cmd` 运行同一份配置并复现问题。记录操作顺序、系统版本、DPI 和材质，按[渲染诊断说明](../../tools/render-diagnostics/RENDER-TRACE.md)保存日志。需要采集崩溃信息时见[崩溃转储说明](../../tools/render-diagnostics/CRASH-DUMPS.md)。这些脚本不随常规便携包分发。
 
 ## 历史记录
 

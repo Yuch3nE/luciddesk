@@ -3,7 +3,8 @@ use super::native_graphics::{canvas_result, native_interface};
 use luciddesk_window::control_style::ElevationGradient;
 use windows::Win32::Graphics::Direct2D::{
     Common::D2D_RECT_F, D2D1_ANTIALIAS_MODE_ALIASED, D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE,
-    ID2D1DeviceContext, ID2D1Image,
+    D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT, D2D1_DRAW_TEXT_OPTIONS_NONE,
+    ID2D1Brush, ID2D1DeviceContext, ID2D1Image,
 };
 use windows::core::Result;
 use windows::canvas as c;
@@ -11,8 +12,10 @@ use windows::canvas as c;
 mod brushes;
 pub(super) use brushes::Brushes;
 mod cache;
-mod shadow;
+mod color_text;
+mod svg;
 pub(super) use cache::FrameCache;
+pub(super) use color_text::{ColorLayout, emoji_character, emoji_cluster};
 
 /// Canvas does not expose ellipsis trimming; keep this native operation at the boundary.
 pub fn ellipsis(format: &c::TextFormat) -> Result<()> {
@@ -21,29 +24,17 @@ pub fn ellipsis(format: &c::TextFormat) -> Result<()> {
 
 /// Apply OpenType tabular figures (`tnum`) to a DirectWrite text layout so digits align vertically.
 pub(super) fn create_tabular_typography() -> Result<windows::Win32::Graphics::DirectWrite::IDWriteTypography> {
-    use windows::Win32::Graphics::DirectWrite::*;
-    use windows_core::{HRESULT, Interface};
-    #[repr(C)]
-    #[derive(Clone, Copy)]
-    struct FontFeature {
-        name_tag: u32,
-        parameter: u32,
-    }
-    type AddFontFeatureFn = unsafe extern "system" fn(*mut std::ffi::c_void, FontFeature) -> HRESULT;
+    use windows::Win32::Graphics::DirectWrite::{
+        DWRITE_FACTORY_TYPE_SHARED, DWRITE_FONT_FEATURE, DWRITE_FONT_FEATURE_TAG_TABULAR_FIGURES,
+        DWriteCreateFactory, IDWriteFactory,
+    };
     unsafe {
         let factory: IDWriteFactory = DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED)?;
         let typography = factory.CreateTypography()?;
-        let vtable = typography.vtable() as *const IDWriteTypography_Vtbl as *const usize;
-        // COM vtable slots: 0=QueryInterface, 1=AddRef, 2=Release, 3=AddFontFeature
-        let add_feature: AddFontFeatureFn = std::mem::transmute(*vtable.add(3));
-        add_feature(
-            typography.as_raw(),
-            FontFeature {
-                name_tag: u32::from_le_bytes(*b"tnum"),
-                parameter: 1,
-            },
-        )
-        .ok()?;
+        typography.AddFontFeature(DWRITE_FONT_FEATURE {
+            nameTag: DWRITE_FONT_FEATURE_TAG_TABULAR_FIGURES,
+            parameter: 1,
+        })?;
         Ok(typography)
     }
 }
@@ -52,42 +43,40 @@ pub(super) fn apply_tabular_figures(
     layout: &c::TextLayout,
     typography: &windows::Win32::Graphics::DirectWrite::IDWriteTypography,
 ) -> Result<()> {
-    use windows::Win32::Graphics::DirectWrite::{DWRITE_TEXT_RANGE, IDWriteTextLayout};
-    let native: IDWriteTextLayout = native_interface(layout.raw())?;
+    use windows::Win32::Graphics::DirectWrite::DWRITE_TEXT_RANGE;
     unsafe {
-        native
-            .SetTypography(
-                typography,
-                DWRITE_TEXT_RANGE {
-                    startPosition: 0,
-                    length: u32::MAX,
-                },
-            )
+        layout.raw().SetTypography(
+            typography,
+            DWRITE_TEXT_RANGE {
+                startPosition: 0,
+                length: u32::MAX,
+            },
+        )
     }
 }
 
 /// Center the visible glyphs, rather than the font's asymmetric line box.
 pub fn text_ink_center_offset(layout: &c::TextLayout) -> Result<f32> {
-    use windows::Win32::Graphics::DirectWrite::IDWriteTextLayout;
-    let native: IDWriteTextLayout = native_interface(layout.raw())?;
-    let ink = unsafe { native.GetOverhangMetrics()? };
+    let ink = unsafe { layout.raw().GetOverhangMetrics()? };
     Ok((ink.top - ink.bottom) * 0.5)
 }
 
 /// Preserve the final path component or extension when trimming long labels.
 pub fn ellipsis_delimiter(format: &c::TextFormat, delimiter: u32) -> Result<()> {
+    use windows::Win32::Graphics::DirectWrite::{
+        DWRITE_FACTORY_TYPE_SHARED, DWRITE_TRIMMING, DWRITE_TRIMMING_GRANULARITY_CHARACTER,
+        DWriteCreateFactory, IDWriteFactory,
+    };
     apply_fallback(format)?;
-    use windows::Win32::Graphics::DirectWrite::*;
     unsafe {
-        let native: IDWriteTextFormat = native_interface(format.raw())?;
+        let native = format.raw();
         let factory: IDWriteFactory = DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED)?;
-        let sign = factory.CreateEllipsisTrimmingSign(&native)?;
+        let sign = factory.CreateEllipsisTrimmingSign(native)?;
         native.SetTrimming(
             &DWRITE_TRIMMING {
                 granularity: DWRITE_TRIMMING_GRANULARITY_CHARACTER,
                 delimiter,
                 delimiterCount: u32::from(delimiter != 0),
-                ..Default::default()
             },
             &sign,
         )
@@ -128,7 +117,10 @@ pub(super) fn windows_text_glyph_format(
 /// Prefer the language default for missing text glyphs, then Windows fallback.
 /// The format owns the mapping; no COM objects survive in thread-local caches.
 pub fn apply_fallback(format: &c::TextFormat) -> Result<()> {
-    use windows::Win32::Graphics::DirectWrite::*;
+    use windows::Win32::Graphics::DirectWrite::{
+        DWRITE_FACTORY_TYPE_SHARED, DWRITE_UNICODE_RANGE, DWriteCreateFactory,
+        IDWriteFactory2, IDWriteTextFormat1,
+    };
     use windows::core::PCWSTR;
     unsafe {
         let factory: IDWriteFactory2 = DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED)?;
@@ -159,6 +151,15 @@ pub fn apply_fallback(format: &c::TextFormat) -> Result<()> {
         let native: IDWriteTextFormat1 = native_interface(format.raw())?;
         native.SetFontFallback(&builder.CreateFontFallback()?)
     }
+}
+
+/// Normalize source-over alpha for four axial, four diagonal and (when
+/// adaptive) eight outer taps. Both D2D and the GPU text layer use this kernel.
+pub(super) fn shadow_weights(opacity: f32, adaptive: bool) -> [f32; 3] {
+    let transmittance = 1.0 - opacity.clamp(0.0, 1.0);
+    let total = if adaptive { 8.0 } else { 6.0 };
+    let alpha = |weight: f32| 1.0 - transmittance.powf(weight / total);
+    [alpha(1.0), alpha(0.5), if adaptive { alpha(0.25) } else { 0.0 }]
 }
 
 struct ShadowBrushes {
@@ -192,7 +193,7 @@ pub struct DrawPass<'a> {
     shadow_style: std::cell::Cell<(f32, f32, bool)>,
     default_shadow: f32,
     session: c::DrawingSession<'a>,
-    native: ID2D1DeviceContext,
+    native: &'a ID2D1DeviceContext,
     active: bool,
     scale: f32,
     clips: std::cell::Cell<usize>,
@@ -278,11 +279,10 @@ fn draw_inner<T>(
     cache: Option<&std::cell::RefCell<FrameCache>>,
     paint: impl FnOnce(DrawPass<'_>) -> Result<T>,
 ) -> Result<T> {
-    let native: ID2D1DeviceContext = native_interface(target)?;
     unsafe {
-        native.SetDpi(96.0 * scale, 96.0 * scale);
-        native.SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
-        native.BeginDraw();
+        target.SetDpi(96.0 * scale, 96.0 * scale);
+        target.SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
+        target.BeginDraw();
     }
     let session = c::DrawingSession::from_borrowed_context(target, c::Matrix3x2::identity());
     paint(DrawPass {
@@ -291,7 +291,7 @@ fn draw_inner<T>(
         shadow_style: std::cell::Cell::new((-1.0, 0.0, false)),
         default_shadow: 0.0,
         session,
-        native,
+        native: target,
         active: true,
         scale,
         clips: std::cell::Cell::new(0),
@@ -323,16 +323,11 @@ impl DrawPass<'_> {
             return;
         }
         let tone = 1.0 - ink;
-        // Move a quarter of the adaptive shadow into a wider, faint outer ring.
-        // Normalize source-over weights so the extra taps don't darken the edge.
-        let weight_sum = if adaptive { 8.0 } else { 6.0 };
-        let brush = |weight: f32| {
-            let alpha = 1.0 - (1.0 - opacity).powf(weight / weight_sum);
-            self.cached_solid_brush(c::ColorF::new(tone, tone, tone, alpha))
-        };
-        self.text_shadow.replace(match (brush(1.0), brush(0.5)) {
+        let [axis, diagonal, feather] = shadow_weights(opacity, adaptive);
+        let brush = |alpha| self.cached_solid_brush(c::ColorF::new(tone, tone, tone, alpha));
+        self.text_shadow.replace(match (brush(axis), brush(diagonal)) {
             (Ok(axis), Ok(diagonal)) => Some(ShadowBrushes {
-                axis, diagonal, feather: if adaptive { brush(0.25).ok() } else { None },
+                axis, diagonal, feather: if adaptive { brush(feather).ok() } else { None },
             }),
             _ => None,
         });
@@ -341,9 +336,7 @@ impl DrawPass<'_> {
     fn shadow_layout(&self, layout: &c::TextLayout, x: f32, y: f32) {
         let shadow = self.text_shadow.borrow();
         let Some(brushes) = shadow.as_ref() else { return; };
-        if !self.cached_shadow(layout, x, y, brushes) {
-            shadow_taps(&self.session, layout, x, y, brushes);
-        }
+        shadow_taps(&self.session, layout, x, y, brushes);
     }
 
     pub(super) fn fill_highlight(&self, shape: &c::RoundedRect, brush: &c::Brush, amount: f32) {
@@ -362,7 +355,7 @@ impl DrawPass<'_> {
             ..Default::default()
         };
         unsafe { self.native.PushLayer(&parameters, None::<&ID2D1Layer>) };
-        Some(OpacityLayer(&self.native))
+        Some(OpacityLayer(self.native))
     }
 
     pub(super) fn rounded_clip_layer(&self, shape: &c::RoundedRect) -> Option<OpacityLayer<'_>> {
@@ -384,9 +377,14 @@ impl DrawPass<'_> {
             radiusX: shape.radius_x,
             radiusY: shape.radius_y,
         };
-        let factory = unsafe { self.native.GetFactory() }.ok()?;
-        let geometry: ID2D1Geometry =
-            unsafe { factory.CreateRoundedRectangleGeometry(&rounded) }.ok()?.into();
+        let create = || -> Option<ID2D1Geometry> {
+            let factory = unsafe { self.native.GetFactory() }.ok()?;
+            Some(unsafe { factory.CreateRoundedRectangleGeometry(&rounded) }.ok()?.into())
+        };
+        let geometry = match self.cache {
+            Some(cache) => cache.borrow_mut().rounded_clip(rounded, create)?,
+            None => create()?,
+        };
         let parameters = D2D1_LAYER_PARAMETERS1 {
             contentBounds: rect,
             geometricMask: ManuallyDrop::new(Some(geometry)),
@@ -402,7 +400,7 @@ impl DrawPass<'_> {
             self.native.PushLayer(&parameters, None::<&ID2D1Layer>);
             ManuallyDrop::into_inner(parameters.geometricMask);
         }
-        Some(OpacityLayer(&self.native))
+        Some(OpacityLayer(self.native))
     }
 
     pub(super) fn bitmap_brush(
@@ -531,114 +529,6 @@ impl DrawPass<'_> {
         }
     }
 
-    /// Renders an SVG document onto the Direct2D device context using `ID2D1DeviceContext5`
-    /// (`CreateSvgDocument` + `DrawSvgDocument`). Returns `false` if unsupported or invalid.
-    pub(super) fn draw_svg_bytes(&self, svg_bytes: &[u8], dest: &c::Rect, opacity: f32) -> bool {
-        use std::ffi::c_void;
-        use windows::Win32::Graphics::Direct2D::{
-            Common::D2D_SIZE_F, ID2D1DeviceContext_Vtbl,
-        };
-        use windows_core::{GUID, HRESULT, Interface};
-
-        const IID_ID2D1_DEVICE_CONTEXT5: GUID =
-            GUID::from_u128(0x7836_d248_68cc_4df6_b9e8_de99_1bf6_2eb7);
-        // ID2D1DeviceContext1 (+3) + 2 (+11) + 3 (+2) + 4 (+7) = +23 slots above ID2D1DeviceContext
-        const BASE_SLOTS: usize = size_of::<ID2D1DeviceContext_Vtbl>() / size_of::<usize>();
-        const SLOT_CREATE_SVG_DOCUMENT: usize = BASE_SLOTS + 23;
-        const SLOT_DRAW_SVG_DOCUMENT: usize = BASE_SLOTS + 24;
-
-        type ReleaseFn = unsafe extern "system" fn(*mut c_void) -> u32;
-        type CreateSvgDocFn = unsafe extern "system" fn(
-            *mut c_void,
-            *mut c_void,
-            D2D_SIZE_F,
-            *mut *mut c_void,
-        ) -> HRESULT;
-        type DrawSvgDocFn = unsafe extern "system" fn(*mut c_void, *mut c_void);
-
-        windows_core::link!("shlwapi.dll" "system" fn SHCreateMemStream(
-            p_init: *const u8,
-            cb_init: u32,
-        ) -> *mut c_void);
-
-        struct RawCom(*mut c_void);
-        impl Drop for RawCom {
-            fn drop(&mut self) {
-                if !self.0.is_null() {
-                    unsafe {
-                        let vtbl = *(self.0 as *const *const usize);
-                        let release: ReleaseFn = std::mem::transmute(*vtbl.add(2));
-                        release(self.0);
-                    }
-                }
-            }
-        }
-
-        let width = dest.right - dest.left;
-        let height = dest.bottom - dest.top;
-        if svg_bytes.is_empty() || width <= 0.0 || height <= 0.0 {
-            return false;
-        }
-        let Ok(len) = u32::try_from(svg_bytes.len()) else {
-            return false;
-        };
-
-        unsafe {
-            let mut ctx5_raw: *mut c_void = std::ptr::null_mut();
-            let qi_hr = (self.native.vtable().base__.base__.base__.QueryInterface)(
-                self.native.as_raw(),
-                &IID_ID2D1_DEVICE_CONTEXT5,
-                &raw mut ctx5_raw,
-            );
-            if qi_hr.is_err() || ctx5_raw.is_null() {
-                return false;
-            }
-            let ctx5 = RawCom(ctx5_raw);
-
-            let stream_raw = SHCreateMemStream(svg_bytes.as_ptr(), len);
-            if stream_raw.is_null() {
-                return false;
-            }
-            let stream = RawCom(stream_raw);
-
-            let vtbl = *(ctx5.0 as *const *const usize);
-            let create_svg: CreateSvgDocFn = std::mem::transmute(*vtbl.add(SLOT_CREATE_SVG_DOCUMENT));
-            let draw_svg: DrawSvgDocFn = std::mem::transmute(*vtbl.add(SLOT_DRAW_SVG_DOCUMENT));
-
-            let mut svg_raw: *mut c_void = std::ptr::null_mut();
-            let hr = create_svg(
-                ctx5.0,
-                stream.0,
-                D2D_SIZE_F { width, height },
-                &raw mut svg_raw,
-            );
-            if hr.is_err() || svg_raw.is_null() {
-                return false;
-            }
-            let svg_doc = RawCom(svg_raw);
-
-            let mut previous = windows_numerics::Matrix3x2::default();
-            self.native.GetTransform(&raw mut previous);
-            // Compose translation (dest.left, dest.top) before `previous` so DPI/world transforms stay intact.
-            let translated = windows_numerics::Matrix3x2 {
-                m11: previous.m11,
-                m12: previous.m12,
-                m21: previous.m21,
-                m22: previous.m22,
-                m31: dest.left * previous.m11 + dest.top * previous.m21 + previous.m31,
-                m32: dest.left * previous.m12 + dest.top * previous.m22 + previous.m32,
-            };
-            self.native.SetTransform(&translated);
-            let layer = (opacity < 0.999)
-                .then(|| self.opacity_layer(&c::Rect::from_xywh(0.0, 0.0, width, height), opacity))
-                .flatten();
-            draw_svg(ctx5.0, svg_doc.0);
-            drop(layer);
-            self.native.SetTransform(&previous);
-            true
-        }
-    }
-
     pub(super) fn draw_elevation_border(
         &self,
         shape: &c::RoundedRect,
@@ -679,8 +569,8 @@ impl DrawPass<'_> {
             return;
         }
         let gradient = match self.cache.filter(|_| stable) {
-            Some(cache) => cache.borrow_mut().gradient(&self.native, stops),
-            None => create_elevation_gradient(&self.native, stops),
+            Some(cache) => cache.borrow_mut().gradient(self.native, stops),
+            None => create_elevation_gradient(self.native, stops),
         };
         let Ok(gradient) = gradient else { return; };
         let half_w = (shape.rect.right - shape.rect.left) * 0.5;
@@ -720,8 +610,8 @@ impl DrawPass<'_> {
             return;
         }
         let gradient = match self.cache {
-            Some(cache) => cache.borrow_mut().gradient(&self.native, stops),
-            None => create_elevation_gradient(&self.native, stops),
+            Some(cache) => cache.borrow_mut().gradient(self.native, stops),
+            None => create_elevation_gradient(self.native, stops),
         };
         let Ok(gradient) = gradient else { return; };
         unsafe {
@@ -753,7 +643,7 @@ impl DrawPass<'_> {
             self.native.SetTransform(&next);
         }
         Some(TransformGuard {
-            native: &self.native,
+            native: self.native,
             previous,
         })
     }
@@ -794,63 +684,6 @@ impl DrawPass<'_> {
         self.native.as_raw()
     }
 
-    pub(super) fn draw_color_layout(
-        &self, prepared: &ColorLayout, x: f32, y: f32, brush: &c::Brush,
-    ) -> Result<()> {
-        use c::Paint;
-        use windows::Win32::Graphics::{
-            Direct2D::{D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT, D2D1_DRAW_TEXT_OPTIONS_NONE, ID2D1Brush},
-            DirectWrite::IDWriteTextLayout,
-        };
-        let layout: IDWriteTextLayout = native_interface(prepared.layout.raw())?;
-        let brush: ID2D1Brush = native_interface(brush.as_raw_brush())?;
-        let options = if super::interface_flags::TITLE_EMOJI.get() {
-            D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT
-        } else {
-            D2D1_DRAW_TEXT_OPTIONS_NONE
-        };
-        let draw = |y| {
-            self.shadow_layout(&prepared.layout, x, y);
-            unsafe { self.native.DrawTextLayout(windows_numerics::Vector2::new(x, y), &layout, &brush, options); }
-        };
-        let (width, height) = prepared.size;
-        self.push_clip(&c::Rect::from_xywh(x, y, width, height));
-        if prepared.spans.is_empty() {
-            draw(y);
-        } else {
-            for &(left, right, offset) in &prepared.spans {
-                self.push_clip(&c::Rect::from_xywh(x + left, y, right - left, height));
-                draw(y - offset);
-                self.pop_clip();
-            }
-        }
-        self.pop_clip();
-        Ok(())
-    }
-
-    #[cfg(test)]
-    pub(super) fn clipped_color_layout(
-        &self, text: &str, layout: &c::TextLayout, x: f32, y: f32, brush: &c::Brush,
-    ) -> Result<()> {
-        self.draw_color_layout(&ColorLayout::new(text, layout, self.scale)?, x, y, brush)
-    }
-
-    pub(super) fn clipped_color_text(
-        &self, text: &str, format: &c::TextFormat, bounds: &c::Rect, brush: &c::Brush,
-    ) -> Result<()> {
-        let size = (bounds.width(), bounds.height());
-        if text.is_empty() || size.0 <= 0.0 || size.1 <= 0.0 {
-            return Ok(());
-        }
-        if let Some(cache) = self.cache {
-            let prepared = cache.borrow_mut().color_text(text, format, size)?;
-            return self.draw_color_layout(&prepared, bounds.left, bounds.top, brush);
-        }
-        let layout = canvas_result(c::TextLayout::new(text, format, size.0, size.1))?;
-        let prepared = ColorLayout::new(text, &layout, self.scale)?;
-        self.draw_color_layout(&prepared, bounds.left, bounds.top, brush)
-    }
-
     /// Center the visible glyph, not the font's line box. MDL2's em-square
     /// placement differs from the UI text font and from Segoe Fluent Icons.
     pub fn clipped_icon(
@@ -883,34 +716,15 @@ impl DrawPass<'_> {
                 (layout, offset)
             }),
         })?;
-        if color {
-            use c::Paint;
-            use windows::Win32::Graphics::{
-                Direct2D::{D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT, ID2D1Brush},
-                DirectWrite::IDWriteTextLayout,
-            };
-            let native_layout: IDWriteTextLayout = native_interface(layout.raw())?;
-            let brush: ID2D1Brush = native_interface(brush.as_raw_brush())?;
-            self.push_clip(bounds);
-            self.shadow_layout(&layout, bounds.left, bounds.top + offset);
-            unsafe {
-                self.native.DrawTextLayout(
-                    windows_numerics::Vector2::new(bounds.left, bounds.top + offset),
-                    &native_layout,
-                    &brush,
-                    D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT,
-                );
-            }
+        let options = if color {
+            D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT
         } else {
-            self.push_clip(bounds);
-            self.shadow_layout(&layout, bounds.left, bounds.top + offset);
-            c::draw_text_layout(
-                &self.session,
-                c::Vector2::new(bounds.left, bounds.top + offset),
-                &layout,
-                brush,
-            );
-        }
+            D2D1_DRAW_TEXT_OPTIONS_NONE
+        };
+        let origin = c::Vector2::new(bounds.left, bounds.top + offset);
+        self.push_clip(bounds);
+        self.shadow_layout(&layout, origin.x, origin.y);
+        unsafe { self.native.DrawTextLayout(origin, layout.raw(), native_brush(brush), options) };
         self.pop_clip();
         Ok(())
     }
@@ -921,9 +735,6 @@ impl DrawPass<'_> {
         bounds: &c::Rect,
         brush: &c::Brush,
     ) -> Result<()> {
-        use c::Paint;
-        use windows::Win32::Graphics::Direct2D::{D2D1_DRAW_TEXT_OPTIONS_NONE, ID2D1Brush};
-        let native_brush: ID2D1Brush = native_interface(brush.as_raw_brush())?;
         let ink = unsafe { layout.GetOverhangMetrics()? };
         let origin = windows_numerics::Vector2::new(
             bounds.left + (ink.left - ink.right) * 0.5,
@@ -931,7 +742,7 @@ impl DrawPass<'_> {
         );
         self.push_clip(bounds);
         unsafe {
-            self.native.DrawTextLayout(origin, layout, &native_brush, D2D1_DRAW_TEXT_OPTIONS_NONE);
+            self.native.DrawTextLayout(origin, layout, native_brush(brush), D2D1_DRAW_TEXT_OPTIONS_NONE);
         }
         self.pop_clip();
         Ok(())
@@ -1035,143 +846,20 @@ impl DrawPass<'_> {
     }
 }
 
-/// DirectWrite shaping plus the clipped spans needed to center mixed emoji ink.
-pub(super) struct ColorLayout {
-    layout: c::TextLayout,
-    size: (f32, f32),
-    spans: Vec<(f32, f32, f32)>,
+// Canvas and the generated bindings expose the same ID2D1Brush interface.
+// Borrow it for the draw, just like the Canvas text functions.
+fn native_brush(brush: &c::Brush) -> &ID2D1Brush {
+    use c::Paint;
+    use windows_core::Interface;
+    brush.as_raw_brush().as_interface::<ID2D1Brush>()
 }
 
-impl ColorLayout {
-    pub(super) fn new(text: &str, layout: &c::TextLayout, scale: f32) -> Result<Self> {
-        use windows::Win32::Graphics::DirectWrite::{
-            DWRITE_CLUSTER_METRICS, DWRITE_FACTORY_TYPE_SHARED, DWRITE_HIT_TEST_METRICS,
-            DWRITE_LINE_METRICS, DWRITE_LINE_SPACING_METHOD_UNIFORM, DWriteCreateFactory,
-            IDWriteFactory, IDWriteTextLayout,
-        };
-
-        let size = layout.max_size();
-        let mut prepared = Self { layout: layout.clone(), size, spans: Vec::new() };
-        if !text.chars().any(emoji_character) {
-            return Ok(prepared);
-        }
-
-        let native_layout: IDWriteTextLayout = native_interface(layout.raw())?;
-        let (width, height) = size;
-        let ranges = unsafe {
-            // Keep shaping and trimming in one layout. Only move complete emoji
-            // clusters, including joined sequences, within their original columns.
-            let wide: Vec<_> = text.encode_utf16().collect();
-            let mut clusters = vec![DWRITE_CLUSTER_METRICS::default(); wide.len()];
-            let mut count = 0;
-            native_layout.GetClusterMetrics(Some(&mut clusters), &raw mut count)?;
-            let mut plain = Vec::new();
-            let mut at = 0;
-            let mut has_emoji = false;
-            for cluster in &clusters[..count as usize] {
-                let end = at + cluster.length as usize;
-                if emoji_cluster(&wide[at..end]) {
-                    has_emoji = true;
-                } else {
-                    plain.extend_from_slice(&wide[at..end]);
-                }
-                at = end;
-            }
-            if !has_emoji { return Ok(prepared); }
-            let factory: IDWriteFactory = DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED)?;
-            let mut line = [DWRITE_LINE_METRICS::default(); 1];
-            let mut lines = 0;
-            native_layout.GetLineMetrics(Some(&mut line), &raw mut lines)?;
-            let ink_center = |text: &[u16]| -> Result<f32> {
-                let probe = factory.CreateTextLayout(
-                    text,
-                    &native_layout,
-                    1_000_000.0,
-                    height,
-                )?;
-                // Keep the original mixed-font baseline when measuring each run.
-                probe.SetLineSpacing(
-                    DWRITE_LINE_SPACING_METHOD_UNIFORM,
-                    line[0].height,
-                    line[0].baseline,
-                )?;
-                let ink = probe.GetOverhangMetrics()?;
-                Ok((height + ink.bottom - ink.top) * 0.5)
-            };
-            let reference = if plain
-                .iter()
-                .all(|ch| matches!(*ch, 9 | 10 | 13 | 32 | 0x200d | 0xfe0e | 0xfe0f))
-            {
-                None
-            } else {
-                Some(ink_center(&plain)?)
-            };
-            let mut position = 0usize;
-            let mut ranges = Vec::new();
-            for cluster in &clusters[..count as usize] {
-                let end = position + cluster.length as usize;
-                if emoji_cluster(&wide[position..end]) {
-                    let mut hit = [DWRITE_HIT_TEST_METRICS::default(); 2];
-                    let mut hits = 0;
-                    native_layout.HitTestTextRange(
-                        position as u32,
-                        u32::from(cluster.length),
-                        0.0,
-                        0.0,
-                        Some(&mut hit),
-                        &raw mut hits,
-                    )?;
-                    for bounds in &hit[..hits as usize] {
-                        if bounds.isText.as_bool() && bounds.width > 0.0 {
-                            let left = bounds.left.clamp(0.0, width);
-                            let right =
-                                (bounds.left + bounds.width).clamp(left, width);
-                            let offset = if let Some(reference) = reference {
-                                ink_center(&wide[position..end])? - reference
-                            } else {
-                                0.0
-                            };
-                            ranges.push((left, right, offset));
-                        }
-                    }
-                }
-                position = end;
-            }
-            ranges.sort_by(|a, b| a.0.total_cmp(&b.0));
-            ranges
-        };
-
-        let mut left = 0.0;
-        let mut add_span = |start, end, offset| {
-            if end <= start { return; }
-            if let Some((_, last_end, last_offset)) = prepared.spans.last_mut()
-                && *last_end == start && *last_offset == offset
-            {
-                *last_end = end;
-            } else {
-                prepared.spans.push((start, end, offset));
-            }
-        };
-        for (start, end, offset) in ranges {
-            add_span(left, start, 0.0);
-            // Align visible glyph centers, snapped to physical pixels.
-            add_span(start.max(left), end, (offset * scale).round() / scale);
-            left = left.max(end);
-        }
-        add_span(left, width, 0.0);
-        if prepared.spans.as_slice() == [(0.0, width, 0.0)] {
-            prepared.spans.clear();
-        }
-        Ok(prepared)
-    }
-}
-
-struct BrushOpacityGuard {
-    native: windows::Win32::Graphics::Direct2D::ID2D1Brush,
+struct BrushOpacityGuard<'a> {
+    native: &'a ID2D1Brush,
     previous: f32,
 }
 
-impl Drop for BrushOpacityGuard {
+impl Drop for BrushOpacityGuard<'_> {
     fn drop(&mut self) {
         unsafe { self.native.SetOpacity(self.previous) };
     }
@@ -1179,13 +867,10 @@ impl Drop for BrushOpacityGuard {
 
 /// Fade one primitive while preserving the palette brush for its next draw.
 pub(super) fn with_brush_opacity(brush: &c::Brush, amount: f32, draw: impl FnOnce()) {
-    use c::Paint;
-    use windows::Win32::Graphics::Direct2D::ID2D1Brush;
     if amount >= 1.0 {
         draw();
-    } else if amount > 0.0
-        && let Ok(native) = native_interface::<ID2D1Brush>(brush.as_raw_brush())
-    {
+    } else if amount > 0.0 {
+        let native = native_brush(brush);
         let previous = unsafe { native.GetOpacity() };
         unsafe { native.SetOpacity(previous * amount) };
         let _restore = BrushOpacityGuard { native, previous };
@@ -1215,16 +900,6 @@ fn create_elevation_gradient(
     }
 }
 
-pub(super) fn emoji_cluster(wide: &[u16]) -> bool {
-    !wide.contains(&0xfe0e)
-        && char::decode_utf16(wide.iter().copied())
-            .filter_map(std::result::Result::ok)
-            .any(emoji_character)
-}
-
-pub(super) fn emoji_character(ch: char) -> bool {
-    matches!(ch as u32, 0x1f000..=0x1faff | 0x2600..=0x27bf | 0x20e3)
-}
 impl Drop for DrawPass<'_> {
     fn drop(&mut self) {
         if self.active {
@@ -1241,7 +916,6 @@ impl Drop for DrawPass<'_> {
 /// CPU readback for Shell drag images and tests; live windows draw directly to GPU surfaces.
 pub struct Offscreen {
     canvas: c::RenderTarget,
-    context: ID2D1DeviceContext,
     image: ID2D1Image,
     pub target: ID2D1DeviceContext,
 }
@@ -1253,418 +927,32 @@ impl Offscreen {
             captured = Some((|| -> Result<_> {
                 let context: ID2D1DeviceContext = session.as_interface::<ID2D1DeviceContext>().clone();
                 let image = unsafe { context.GetTarget()? };
-                Ok((context, image, session.as_interface::<ID2D1DeviceContext>().clone()))
+                Ok((context, image))
             })());
             Ok(())
         }))?;
-        let (context, image, target) =
+        let (target, image) =
             captured.expect("Canvas invokes the draw closure synchronously")?;
         unsafe {
-            context.SetTarget(&image);
+            target.SetTarget(&image);
         }
         Ok(Self {
             canvas,
-            context,
             image,
             target,
         })
     }
     pub fn pixels(&self) -> Result<Vec<u8>> {
         unsafe {
-            self.context.SetTarget(None::<&ID2D1Image>);
+            self.target.SetTarget(None::<&ID2D1Image>);
         }
         let result = canvas_result(self.canvas.read_pixels());
         unsafe {
-            self.context.SetTarget(&self.image);
+            self.target.SetTarget(&self.image);
         }
         result
     }
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn windows_text_failure_preserves_the_directwrite_error() {
-        let native = c::TextFormat::new("Segoe UI", -1.0).err().unwrap();
-        let error = glyph_format("Segoe UI", -1.0, c::TextAlignment::Center).err().unwrap();
-        assert_eq!(error.code(), native.code());
-    }
-
-    #[test]
-    fn adaptive_shadow_spreads_ink_without_a_hard_rim() {
-        let _sta = crate::pane::test_support::apartment();
-        let device = c::GpuDevice::new_warp().unwrap();
-        let format = c::TextFormat::new("Segoe UI", 14.0).unwrap();
-        let layout = c::TextLayout::new("Design resources", &format, 180.0, 30.0).unwrap();
-        for scale in [1.0, 1.5, 2.0] {
-            let surface = Offscreen::new(&device, (200.0 * scale) as u32, (48.0 * scale) as u32).unwrap();
-            let render = |local| {
-                draw(&surface.target, scale, |mut frame| {
-                    frame.clear(c::ColorF::default());
-                    frame.set_text_shadow(false, 0.6);
-                    frame.select_text_shadow(0.0, local);
-                    frame.shadow_layout(&layout, 10.0, 8.0);
-                    frame.finish()
-                }).unwrap();
-                surface.pixels().unwrap().into_iter().skip(3).step_by(4).collect::<Vec<_>>()
-            };
-            // At equal opacity, more faint pixels and less concentrated alpha.
-            let fixed = render(None);
-            let soft = render(Some(0.6));
-            let coverage = |a: &[u8]| a.iter().filter(|&&v| v > 0).count();
-            let energy = |a: &[u8]| a.iter().map(|&v| u64::from(v).pow(2)).sum::<u64>();
-            assert!(coverage(&soft) > coverage(&fixed), "scale {scale}");
-            assert!(energy(&soft) < energy(&fixed), "scale {scale}");
-            assert_eq!(coverage(&render(Some(0.0))), 0);
-        }
-    }
-
-    #[test]
-    fn clipped_window_border_keeps_coverage_at_the_round_outline() {
-        let _sta = crate::pane::test_support::apartment();
-        let device = c::GpuDevice::new_warp().unwrap();
-        let color = [1.0; 4];
-        let gradient = ElevationGradient { top: color, mid: color, bottom: color, stop: 0.5 };
-        let outline = c::RoundedRect {
-            rect: c::Rect::from_xywh(0.0, 0.0, 64.0, 48.0),
-            radius_x: 8.0,
-            radius_y: 8.0,
-        };
-        for scale in [1.0, 1.25, 1.5, 2.0] {
-            let width = (64.0 * scale) as usize;
-            let surface = Offscreen::new(&device, width as u32, (48.0 * scale) as u32).unwrap();
-            let paint = |clipped| {
-                draw(&surface.target, scale, |frame| {
-                    frame.clear(c::ColorF::default());
-                    if clipped {
-                        frame.draw_clipped_elevation_border(&outline, gradient, 1.0 / scale);
-                    } else {
-                        frame.draw_elevation_border(&outline, gradient, true, 1.0 / scale);
-                    }
-                    frame.finish()
-                }).unwrap();
-                surface.pixels().unwrap()
-            };
-            let inset = paint(false);
-            let clipped = paint(true);
-            let alpha = |pixels: &[u8], x, y| pixels[(y * width + x) * 4 + 3];
-            let radius = 8.0 * scale;
-            let mut samples = 0;
-            for y in 0..radius.ceil() as usize {
-                for x in 0..radius.ceil() as usize {
-                    let distance = (radius - x as f32 - 0.5).hypot(radius - y as f32 - 0.5) - radius;
-                    if distance.abs() <= 0.15 {
-                        assert!(alpha(&inset, x, y) < 220);
-                        assert!(alpha(&clipped, x, y) >= 240);
-                        samples += 1;
-                    }
-                }
-            }
-            assert!(samples > 0, "missing samples at scale {scale}");
-            assert_eq!(alpha(&clipped, width / 2, 0), 255);
-            assert_eq!(alpha(&clipped, width / 2, 1), 0);
-        }
-    }
-
-    #[test]
-    fn rounded_clip_layer_clips_interior_content_with_antialiased_corners() {
-        let _sta = crate::pane::test_support::apartment();
-        let device = c::GpuDevice::new_warp().unwrap();
-        let surface = Offscreen::new(&device, 64, 48).unwrap();
-        let outline = c::RoundedRect {
-            rect: c::Rect::from_xywh(0.0, 0.0, 64.0, 48.0),
-            radius_x: 12.0,
-            radius_y: 12.0,
-        };
-        draw(&surface.target, 1.0, |frame| {
-            frame.clear(c::ColorF::default());
-            let fill = canvas_result(frame.create_solid_brush(c::ColorF::new(1.0, 1.0, 1.0, 1.0)))?;
-            let _clip = frame.rounded_clip_layer(&outline).expect("rounded clip layer");
-            frame.fill_rect(&outline.rect, &fill);
-            drop(_clip);
-            frame.finish()
-        })
-        .unwrap();
-        let pixels = surface.pixels().unwrap();
-        let alpha = |x: usize, y: usize| pixels[(y * 64 + x) * 4 + 3];
-        assert_eq!(alpha(0, 0), 0);
-        assert_eq!(alpha(63, 0), 0);
-        assert_eq!(alpha(0, 47), 0);
-        assert_eq!(alpha(63, 47), 0);
-        assert_eq!(alpha(32, 24), 255);
-        assert!((1..255).contains(&alpha(3, 3)), "expected anti-aliased corner pixel, got {}", alpha(3, 3));
-    }
-
-    #[test]
-    fn title_folder_emoji_and_latin_text_have_aligned_visual_centers() {
-        let device = c::GpuDevice::new_warp().unwrap();
-        for family in ["Segoe UI", "Microsoft YaHei UI"] {
-            for scale in [1.0, 1.5, 2.0] {
-                let format = c::TextFormat::new(family, 14.0)
-                    .unwrap()
-                    .with_paragraph_alignment(c::ParagraphAlignment::Center)
-                    .with_word_wrapping(c::WordWrapping::NoWrap);
-                apply_fallback(&format).unwrap();
-                let layout = c::TextLayout::new("📁AI", &format, 100.0, 40.0).unwrap();
-                let boundary = (layout.caret_bounds(2, false).left * scale).round() as usize;
-                let width = (100.0 * scale) as u32;
-                let height = (40.0 * scale) as u32;
-                let surface = Offscreen::new(&device, width, height).unwrap();
-                draw(&surface.target, scale, |frame| {
-                    frame.clear(c::ColorF::default());
-                    let ink = canvas_result(frame.create_solid_brush(WHITE))?;
-                    frame.clipped_color_layout("📁AI", &layout, 0.0, 0.0, &ink)?;
-                    frame.finish()
-                })
-                .unwrap();
-                let pixels = surface.pixels().unwrap();
-                let center = |emoji: bool| {
-                    let rows: Vec<_> = (0..height as usize)
-                        .filter(|y| {
-                            pixels[*y * width as usize * 4..(*y + 1) * width as usize * 4]
-                                .chunks_exact(4)
-                                .enumerate()
-                                .any(|(x, p)| {
-                                    p[3] > 100
-                                        && if emoji {
-                                            x < boundary
-                                                && p[..3].iter().max().unwrap()
-                                                    - p[..3].iter().min().unwrap()
-                                                    > 40
-                                        } else {
-                                            x >= boundary && p[0] == p[1] && p[1] == p[2]
-                                        }
-                                })
-                        })
-                        .collect();
-                    (*rows.first().unwrap() + *rows.last().unwrap()) as f32 / 2.0
-                };
-                let (emoji, text) = (center(true), center(false));
-                assert!(
-                    (emoji - text).abs() <= 1.0,
-                    "{family} scale={scale}: emoji center={emoji}, text center={text}"
-                );
-            }
-        }
-    }
-
-    #[test]
-    fn text_uses_grayscale_on_both_opaque_and_transparent_surfaces() {
-        let device = windows::canvas::GpuDevice::new().unwrap();
-        let target = Offscreen::new(&device, 220, 50).unwrap();
-        let format = c::TextFormat::new(super::super::assets::UI_FONT, 17.0).unwrap();
-        for alpha in [0.0, 1.0] {
-            draw(&target.target, 1.0, |frame| {
-                frame.clear(c::ColorF {
-                    r: 0.0,
-                    g: 0.0,
-                    b: 0.0,
-                    a: alpha,
-                });
-                let ink = canvas_result(frame.create_solid_brush(WHITE))?;
-                frame.clipped_text(
-                    "Grayscale ABC 123",
-                    &format,
-                    &bounds(4.0, 4.0, 216.0, 46.0),
-                    &ink,
-                );
-                frame.finish()
-            })
-            .unwrap();
-            let pixels = target.pixels().unwrap();
-            assert!(pixels.chunks_exact(4).any(|p| p[0] > 0));
-            assert!(
-                pixels
-                    .chunks_exact(4)
-                    .all(|p| p[0] == p[1] && p[1] == p[2] && p[0] <= p[3])
-            );
-        }
-    }
-
-    fn bounds(left: f32, top: f32, right: f32, bottom: f32) -> c::Rect {
-        c::Rect {
-            left,
-            top,
-            right,
-            bottom,
-        }
-    }
-    const WHITE: c::ColorF = c::ColorF {
-        r: 1.0,
-        g: 1.0,
-        b: 1.0,
-        a: 1.0,
-    };
-
-    #[test]
-    fn icon_ink_stays_centered_for_mdl2_and_fluent_at_multiple_scales() {
-        let device = c::GpuDevice::new_warp().unwrap();
-        for family in ["Segoe MDL2 Assets", super::super::fonts::icon_family()] {
-            let native = c::TextFormat::new(family, 20.0)
-                .unwrap()
-                .with_alignment(c::TextAlignment::Center)
-                .with_paragraph_alignment(c::ParagraphAlignment::Center)
-                .with_word_wrapping(c::WordWrapping::NoWrap);
-            let format = glyph_format(family, 20.0, c::TextAlignment::Center).unwrap();
-            for scale in [1.0, 1.5, 2.0] {
-                let size = (64.0 * scale) as u32;
-                let surface = Offscreen::new(&device, size, size).unwrap();
-                for glyph in [
-                    "\u{e790}", "\u{f0e2}", "\u{e721}", "\u{e70d}", "\u{e70e}", "\u{e73e}",
-                    "\u{e8bb}", "\u{e713}", "\u{f2b7}", "\u{e8d2}", "\u{e8b7}",
-                    "\u{e890}", "\u{e81c}", "\u{e946}", "\u{e9d9}",
-                ] {
-                    let paint = |format| {
-                        draw(&surface.target, scale, |frame| {
-                            frame.clear(c::ColorF::new(0.0, 0.0, 0.0, 0.0));
-                            let ink = canvas_result(frame.create_solid_brush(WHITE))?;
-                            frame.clipped_icon(glyph, format, &bounds(8.0, 8.0, 48.0, 48.0), &ink);
-                            frame.finish()
-                        }).unwrap();
-                        surface.pixels().unwrap()
-                    };
-                    let pixels = paint(&format);
-                    assert_eq!(pixels, paint(&native), "{family} {glyph} scale={scale}");
-                    let rows: Vec<_> = (0..size as usize)
-                        .filter(|y| {
-                            pixels[y * size as usize * 4..(y + 1) * size as usize * 4]
-                                .chunks_exact(4)
-                                .any(|pixel| pixel[3] > 16)
-                        })
-                        .collect();
-                    let center = (*rows.first().unwrap() + *rows.last().unwrap() + 1) as f32 / 2.0;
-                    assert!(
-                        (center - 28.0 * scale).abs() <= 1.0,
-                        "{family} {glyph} scale={scale} ink center={center}"
-                    );
-                }
-            }
-        }
-    }
-
-    #[test]
-    fn failed_bitmap_upload_unwinds_clip_and_draw_before_next_frame() {
-        let device = c::GpuDevice::new_warp().unwrap();
-        let surface = Offscreen::new(&device, 64, 64).unwrap();
-        let failed = draw(&surface.target, 1.0, |frame| {
-            frame.push_clip(&bounds(0.0, 0.0, 8.0, 8.0));
-            canvas_result(frame.create_bitmap(&[0; 4], 4, 4))?;
-            frame.finish()
-        });
-        assert!(failed.is_err());
-        draw(&surface.target, 1.0, |frame| {
-            frame.clear(c::ColorF::default());
-            let brush = canvas_result(frame.create_solid_brush(WHITE))?;
-            frame.fill_rect(&bounds(0.0, 0.0, 64.0, 64.0), &brush);
-            frame.finish()
-        })
-        .unwrap();
-        assert!(
-            surface
-                .pixels()
-                .unwrap()
-                .as_chunks::<4>()
-                .0
-                .iter()
-                .all(|p| *p == [255; 4])
-        );
-    }
-
-    #[test]
-    fn text_remains_inside_its_bounds_at_multiple_dpi() {
-        let device = c::GpuDevice::new_warp().unwrap();
-        let format = c::TextFormat::new("Microsoft YaHei UI", 24.0).unwrap();
-        let format = format.with_word_wrapping(c::WordWrapping::NoWrap);
-        for (scale, edge) in [(1.0, 32usize), (1.5, 48), (2.0, 64)] {
-            let surface = Offscreen::new(&device, 192, 128).unwrap();
-            draw(&surface.target, scale, |frame| {
-                frame.clear(c::ColorF::default());
-                let brush = canvas_result(frame.create_solid_brush(WHITE))?;
-                frame.clipped_text(
-                    "中文名称 ABCDEFG",
-                    &format,
-                    &bounds(0.0, 0.0, 32.0, 32.0),
-                    &brush,
-                );
-                frame.finish()
-            })
-            .unwrap();
-            let pixels = surface.pixels().unwrap();
-            assert!(pixels.as_chunks::<4>().0.iter().any(|p| p[3] > 0));
-            for (index, pixel) in pixels.as_chunks::<4>().0.iter().enumerate() {
-                if index % 192 >= edge || index / 192 >= edge {
-                    assert_eq!(pixel[3], 0, "text escaped the clipping rectangle");
-                }
-            }
-        }
-    }
-
-    #[test]
-    fn primitive_fade_matches_layer_alpha_and_restores_the_brush() {
-        let _sta = crate::pane::test_support::apartment();
-        let device = c::GpuDevice::new_warp().unwrap();
-        let surface = Offscreen::new(&device, 96, 64).unwrap();
-        let render = |layered| {
-            draw(&surface.target, 1.25, |pass| {
-                pass.clear(c::ColorF::new(0.0, 0.0, 0.0, 0.0));
-                let ink = canvas_result(pass.create_solid_brush(c::ColorF::new(0.25, 0.5, 1.0, 0.5)))?;
-                let shape = c::RoundedRect {
-                    rect: c::Rect::from_xywh(8.0, 8.0, 24.0, 24.0), radius_x: 6.0, radius_y: 6.0,
-                };
-                if layered {
-                    let _fade = pass.opacity_layer(&shape.rect, 0.5);
-                    pass.fill_rounded_rect(&shape, &ink);
-                } else {
-                    pass.fill_highlight(&shape, &ink, 0.5);
-                }
-                pass.fill_rect(&c::Rect::from_xywh(40.0, 8.0, 24.0, 24.0), &ink);
-                pass.finish()
-            }).unwrap();
-            surface.pixels().unwrap()
-        };
-        let old = render(true);
-        let new = render(false);
-        let center = |x: usize| (25 * 96 + x) * 4 + 3;
-        assert_eq!(new[center(25)], 64);
-        assert_eq!(new[center(60)], 128);
-        assert!(new.iter().zip(old).all(|(a, b)| a.abs_diff(b) <= 1));
-    }
-
-    #[test]
-    fn rounded_bitmap_brush_preserves_the_preview_mapping() {
-        let _sta = crate::pane::test_support::apartment();
-        let device = c::GpuDevice::new_warp().unwrap();
-        let surface = Offscreen::new(&device, 96, 80).unwrap();
-        let pixels: Vec<u8> = (0..12).flat_map(|y| {
-            (0..16).flat_map(move |x| [x * 12, y * 16, 96, 255])
-        }).collect();
-        let shape = c::RoundedRect {
-            rect: c::Rect::from_xywh(8.0, 8.0, 48.0, 36.0),
-            radius_x: 8.0,
-            radius_y: 8.0,
-        };
-        let render = |rounded| {
-            draw(&surface.target, 1.25, |pass| {
-                pass.clear(c::ColorF::default());
-                if rounded {
-                    let brush = pass.bitmap_brush(&pixels, 16, 12)?;
-                    pass.fill_bitmap_rounded_rect(&shape, &brush);
-                } else {
-                    let bitmap = canvas_result(pass.create_bitmap(&pixels, 16, 12))?;
-                    pass.draw_bitmap(&bitmap, &shape.rect, 1.0);
-                }
-                pass.finish()
-            }).unwrap();
-            surface.pixels().unwrap()
-        };
-        let original = render(false);
-        let rounded = render(true);
-        assert_eq!(rounded[(10 * 96 + 10) * 4 + 3], 0);
-        for y in 20_usize..45 {
-            let interior = (y * 96 + 20) * 4..(y * 96 + 60) * 4;
-            assert!(rounded[interior.clone()].iter().zip(&original[interior]).all(|(a, b)| a.abs_diff(*b) <= 1));
-        }
-    }
-}
+mod tests;

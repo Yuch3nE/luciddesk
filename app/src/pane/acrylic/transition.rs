@@ -199,7 +199,7 @@ impl Acrylic {
             match self.crossfade(old, &next) {
                 Ok(prepared) => Some(prepared),
                 Err(error) => {
-                    crate::pane::render_debug::render_trace(format_args!(
+                    crate::pane::render_trace(format_args!(
                         "material transition unavailable: {error}"
                     ));
                     None
@@ -223,7 +223,7 @@ impl Acrylic {
             match self.install_background_locked(&mut state, fade) {
                 Ok(()) => Some(pending.id),
                 Err(error) => {
-                    crate::pane::render_debug::render_trace(format_args!(
+                    crate::pane::render_trace(format_args!(
                         "could not install material transition: {error}"
                     ));
                     None

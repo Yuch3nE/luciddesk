@@ -36,12 +36,10 @@ fn compile(entry: PCSTR, profile: PCSTR) -> Result<ID3DBlob> {
         )
     };
     if let Some(text) = diagnostics {
-        crate::pane::render_debug::render_trace(format_args!(
+        crate::pane::render_trace(format_args!(
             "glass shader: {}",
             String::from_utf8_lossy(bytes(&text))
         ));
-        #[cfg(test)]
-        eprintln!("{}", String::from_utf8_lossy(bytes(&text)));
     }
     status?;
     code.ok_or_else(|| E_FAIL.into())
@@ -298,8 +296,7 @@ fn grayscale_stripes_bend_and_split_only_in_the_bevel() {
         displaced += usize::from(green.abs_diff(original) > 64);
         separated += usize::from(blue.abs_diff(red) > 40);
     }
-    eprintln!("bevel scan: {displaced} displaced, {separated} dispersed");
-    assert!(displaced >= 4 && separated >= 2);
+    assert!(displaced >= 4 && separated >= 2, "{displaced} displaced, {separated} dispersed");
     for y in 26..102 {
         let (blue, green, red, original) = sample(y);
         assert_eq!((blue, green, red), (original, original, original));

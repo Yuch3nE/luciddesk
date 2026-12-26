@@ -75,8 +75,6 @@ struct Stream {
 }
 
 thread_local! {
-    #[cfg(test)]
-    pub(in crate::pane) static COPIES: Cell<usize> = const { Cell::new(0) };
     static STREAMS: RefCell<HashMap<usize, Weak<Stream>>> = RefCell::default();
     // Keep the weak host lookup usable across a synchronous pane rebuild.
     // The deferred callback must not itself own GPU resources at shutdown.
@@ -86,13 +84,6 @@ thread_local! {
 pub(super) fn release_retired() {
     // Closing a session may dispatch callbacks. Drop outside the TLS borrow.
     drop(RETIRING.with_borrow_mut(std::mem::take));
-}
-
-#[cfg(test)]
-pub(in crate::pane) fn preview_subscribers(host: usize) -> Option<usize> {
-    let stream = STREAMS.with_borrow(|map| map.get(&host).and_then(Weak::upgrade))?;
-    let subscribers = stream.wake.lock().unwrap().pending.len();
-    Some(subscribers)
 }
 
 impl Stream {
@@ -197,8 +188,6 @@ impl Stream {
             self.shader.copy_frame(&self.texture, &self.image, &src);
             frame.Close()?;
             self.version.set(self.version.get().wrapping_add(1));
-            #[cfg(test)]
-            COPIES.set(COPIES.get() + 1);
         }
         Ok(self.version.get())
     }
@@ -230,7 +219,7 @@ impl Drop for Subscription {
         };
         if closed
             || Rc::strong_count(&self.stream) != 1
-            || !super::sources::enabled()
+            || !crate::pane::interface_flags::LIVE_REFRACTION.get()
             || unsafe { IsWindowVisible(self.host as _) } == 0
         {
             return;
@@ -291,8 +280,6 @@ impl Live {
                 self.subscription = None;
                 self.retry = Some(Instant::now() + Duration::from_secs(4));
                 render_trace(format_args!("live wallpaper unavailable: {err}"));
-                #[cfg(test)]
-                eprintln!("live wallpaper: {err}");
                 None
             }
         }
@@ -373,6 +360,14 @@ impl Drop for Live {
 #[test]
 #[ignore = "Starts a real Windows Graphics Capture session on a test window"]
 fn last_subscriber_hands_off_once_then_capture_stops() {
+    use crate::pane::interface_flags::LIVE_REFRACTION;
+    struct Restore(luciddesk_storage::WorkspaceStore, bool);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            let _ = LIVE_REFRACTION.save(&self.0, self.1);
+        }
+    }
+
     let _sta = crate::pane::test_support::apartment();
     let window = windows_window::Window::new("Capture lifetime test")
         .size(96, 64)
@@ -382,7 +377,11 @@ fn last_subscriber_hands_off_once_then_capture_stops() {
         .unwrap();
     let host = window.hwnd() as usize;
     unsafe { ShowWindow(window.hwnd().cast(), SW_SHOWNOACTIVATE) };
-    super::preview_live(host);
+    let restore = Restore(
+        luciddesk_storage::WorkspaceStore::open_in_memory().unwrap(),
+        LIVE_REFRACTION.get(),
+    );
+    LIVE_REFRACTION.save(&restore.0, true).unwrap();
     let subscribe = || Subscription {
         pane: host,
         host,
@@ -417,8 +416,8 @@ fn last_subscriber_hands_off_once_then_capture_stops() {
         std::thread::sleep(Duration::from_millis(1));
     }
     let last = subscribe();
+    let stream = Rc::downgrade(&last.stream);
     unsafe { ShowWindow(window.hwnd().cast(), SW_HIDE) };
-    super::preview_live(0);
     drop(last);
-    assert_eq!(preview_subscribers(host), None);
+    assert!(stream.upgrade().is_none());
 }

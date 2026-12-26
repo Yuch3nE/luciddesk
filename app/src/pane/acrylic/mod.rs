@@ -189,7 +189,7 @@ impl Acrylic {
             effects_override: std::cell::Cell::new(Some(true)),
             #[cfg(test)]
             effects_queries: std::cell::Cell::new(0),
-            disable_backdrop: crate::pane::render_debug::disable_backdrop(),
+            disable_backdrop: false,
             glass: RefCell::new(None),
             material_brush: RefCell::new(None),
             host_backdrop: RefCell::new(Weak::new()),
@@ -227,7 +227,7 @@ impl Acrylic {
         }
         if self.use_rounded_mask {
             if self.transition_state.lock().unwrap().mask_failed {
-                crate::pane::render_debug::render_trace(format_args!(
+                crate::pane::render_trace(format_args!(
                     "hwnd={:?} effect mask unavailable, falling back to geometric clip",
                     self.hwnd
                 ));
@@ -235,7 +235,7 @@ impl Acrylic {
                 match self.apply_rounded_mask(width, height, radius) {
                     Ok(()) => return Ok(()),
                     Err(error) => {
-                        crate::pane::render_debug::render_trace(format_args!(
+                        crate::pane::render_trace(format_args!(
                             "hwnd={:?} rounded mask unavailable, falling back to geometric clip: {error}",
                             self.hwnd
                         ));

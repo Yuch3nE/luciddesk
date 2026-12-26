@@ -148,38 +148,13 @@ fn discover() -> Vec<Target> {
 
 thread_local! {
     static TARGETS: RefCell<Option<(Instant, Vec<Target>)>> = const { RefCell::new(None) };
-    #[cfg(test)]
-    static PREVIEW: std::cell::Cell<Option<usize>> = const { std::cell::Cell::new(None) };
 }
 
 pub(super) fn invalidate() {
     TARGETS.with_borrow_mut(|slot| *slot = None);
 }
 
-pub(super) fn enabled() -> bool {
-    #[cfg(test)]
-    if PREVIEW.get().is_some() {
-        return true;
-    }
-    crate::pane::interface_flags::LIVE_REFRACTION.get()
-}
-
-#[cfg(test)]
-pub(in crate::pane) fn preview_live(host: usize) {
-    PREVIEW.set((host != 0).then_some(host));
-}
-
 pub(super) fn find(x: i32, y: i32, w: u32, h: u32) -> Option<Target> {
-    #[cfg(test)]
-    if let Some(host) = PREVIEW.get() {
-        let bounds = visible(host as _)?;
-        return Some(Target {
-            host,
-            bounds,
-            player: bounds,
-        })
-        .filter(|t| t.covers(x, y, w, h));
-    }
     TARGETS.with_borrow_mut(|slot| {
         if slot
             .as_ref()

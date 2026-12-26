@@ -16,7 +16,7 @@ if ($All) {
     }
     $Installer = $true
 }
-if ($RenderDiagnostics -and -not $Portable) { throw 'Rendering comparison launchers require -Portable.' }
+if ($RenderDiagnostics -and -not $Portable) { throw 'Rendering diagnostics require -Portable.' }
 if ($Installer -and $Portable) { throw 'Installer and portable packages are separate channels.' }
 if ($PSBoundParameters.ContainsKey('InstallerFormat') -and -not $Installer) { throw 'Use -Installer with -InstallerFormat.' }
 if ($PSBoundParameters.ContainsKey('ExeCompression') -and (-not $Installer -or $InstallerFormat -eq 'Msi')) {

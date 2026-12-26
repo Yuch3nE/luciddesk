@@ -227,7 +227,7 @@ cargo test -p luciddesk --bin luciddesk --locked --offline normal_interactions_d
 
 ### 独立诊断接口
 
-`crates/luciddesk-diagnostics` 为独立、仅依赖标准库的日志核心，无数据库、GUI 或 Shell 依赖。主程序在确定数据目录后调用 `initialize`，注入应用版本、构建标识和惰性报告函数；初始化本身不创建日志文件。应用直接调用日志库；`app/src/system_info.rs` 提供系统报告，`app/src/clipboard.rs` 负责复制文本，`app/src/pane/render/debug.rs` 保留显式启用的渲染实验并调用诊断库的 `TraceFile`，桌面连接日志及提示归属 `pane/runtime.rs`。
+`crates/luciddesk-diagnostics` 为独立、仅依赖标准库的日志核心，无数据库、GUI 或 Shell 依赖。主程序在确定数据目录后调用 `initialize`，注入应用版本、构建标识和惰性报告函数；初始化本身不创建日志文件。应用直接调用日志库；`app/src/system_info.rs` 提供系统报告，`app/src/clipboard.rs` 负责复制文本，`app/src/pane/diagnostics/render.rs` 在指定 `LUCIDDESK_RENDER_TRACE` 时通过 `TraceFile` 记录渲染日志。桌面连接日志及提示归属 `pane/runtime.rs`。
 
 主程序和静态链接的底层库共用同一个进程级日志实例。底层库不得自行初始化或选择文件路径；通过 `luciddesk_diagnostics::emit!(Level::Trace, "shell.menu", "...", ...)` 发出事件，等级过滤发生在格式化参数求值之前。设置中的等级修改即时作用于所有接入模块。未初始化时仅允许 Error 走不抛出 panic 的 stderr 兜底，不自行创建默认目录。不同进程/DLL 不假定共享 Rust 静态变量；Explorer 内当前没有正式运行的直接日志出口，其测试输出不接入应用文件日志。
 

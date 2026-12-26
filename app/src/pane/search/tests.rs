@@ -731,18 +731,7 @@ fn compact_render_keeps_rows_and_border_inside_the_pane() {
             p[0] > 180 && p[1] > 180 && p[2] > 180 && p[3] > 200
         })), "missing text in result row {row}");
     }
-    if let Some(dir) = std::env::var_os("LUCIDDESK_RENDER_OUTPUT") {
-        let dir = std::path::PathBuf::from(dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        std::fs::write(dir.join("search.bgra"), pixels).unwrap();
-        std::fs::write(
-            dir.join("search-size.txt"),
-            format!("{} {}", r.right, r.bottom),
-        )
-        .unwrap();
-    }
-    // Native EDIT draws separately from the composition surface; validate its
-    // contents directly, and export the pane layer for visual review.
+    // Native EDIT draws separately. Check the editor and the composition surface.
     for dark in [false, true] {
         model.borrow_mut().dark = dark;
         editor.appearance(hwnd, dark);
@@ -782,23 +771,6 @@ fn compact_render_keeps_rows_and_border_inside_the_pane() {
                     GetClientRect(hwnd, &raw mut r);
                 }
                 assert_eq!(pixels.len(), (r.right * r.bottom * 4) as usize);
-                if let Some(dir) = std::env::var_os("LUCIDDESK_RENDER_OUTPUT") {
-                    let mut bmp = vec![0u8; 54];
-                    bmp[..2].copy_from_slice(b"BM");
-                    bmp[2..6].copy_from_slice(&(54 + pixels.len() as u32).to_le_bytes());
-                    bmp[10..14].copy_from_slice(&54u32.to_le_bytes());
-                    bmp[14..18].copy_from_slice(&40u32.to_le_bytes());
-                    bmp[18..22].copy_from_slice(&r.right.to_le_bytes());
-                    bmp[22..26].copy_from_slice(&(-r.bottom).to_le_bytes());
-                    bmp[26..28].copy_from_slice(&1u16.to_le_bytes());
-                    bmp[28..30].copy_from_slice(&32u16.to_le_bytes());
-                    bmp.extend(pixels);
-                    let path = std::path::PathBuf::from(dir).join(format!(
-                        "search-{scenario}-{width}-{}.bmp",
-                        if dark { "dark" } else { "light" }
-                    ));
-                    std::fs::write(path, bmp).unwrap();
-                }
             }
         }
     }

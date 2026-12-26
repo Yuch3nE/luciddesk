@@ -2,7 +2,7 @@ use super::{Entry, Model, PADDING, RECT, ROW_HEIGHT};
 use crate::pane::{
     canvas,
     control_style as style,
-    native_graphics::{canvas_result, native_interface},
+    native_graphics::canvas_result,
 };
 use windows::canvas::{
     ColorF, FontWeight, ParagraphAlignment, Rect, RoundedRect, TextFormat, TextLayout, WordWrapping,
@@ -51,11 +51,7 @@ impl Painter {
         let trailing = if scrollable { 20.0 } else { 16.0 };
         self.available = (width - TEXT_INSET - trailing).max(1.0);
         for layout in &self.layouts {
-            let native: windows::Win32::Graphics::DirectWrite::IDWriteTextLayout =
-                native_interface(layout.raw())?;
-            unsafe {
-                native.SetMaxWidth(self.available)?;
-            }
+            unsafe { layout.raw().SetMaxWidth(self.available)? };
         }
         Ok(())
     }

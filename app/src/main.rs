@@ -87,7 +87,7 @@ fn run() -> Result<(), String> {
         updates::check_recovery(root)?;
     }
     let _ = system_info::system();
-    pane::render_debug::render_trace(format_args!("startup"));
+    pane::render_trace(format_args!("startup"));
     let path = database_path()?;
     init_logging(&path);
     updates::cleanup_after_start();

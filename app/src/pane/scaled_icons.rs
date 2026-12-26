@@ -1,11 +1,17 @@
 //! CPU-only scaled pixels shared by renderers on the same UI thread.
 //! GPU textures remain local to each rendering context and viewport.
-use super::assets::Pixels;
+use super::assets::{Pixels, copy_pixels};
 use std::{
     cell::RefCell,
     collections::HashMap,
     sync::{Arc, Weak},
 };
+use windows::Win32::Foundation::E_INVALIDARG;
+use windows::Win32::Graphics::Imaging::{
+    CLSID_WICImagingFactory, GUID_WICPixelFormat32bppPBGRA, IWICImagingFactory,
+    WICBitmapInterpolationModeFant, WICBitmapInterpolationModeHighQualityCubic,
+};
+use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance};
 
 const MAX_BYTES: usize = 2 * 1024 * 1024;
 const MAX_ENTRIES: usize = 128;
@@ -25,15 +31,10 @@ struct Cache {
 }
 
 impl Cache {
-    fn get(&mut self, key: Key, source: &Arc<Pixels>) -> Option<Arc<Pixels>> {
+    fn get(&mut self, key: Key) -> Option<Arc<Pixels>> {
+        // An outstanding Weak reserves the source allocation. A live Arc
+        // with the same address cannot belong to a different image.
         let entry = self.entries.get_mut(&key)?;
-        if !entry
-            .source
-            .upgrade()
-            .is_some_and(|old| Arc::ptr_eq(&old, source))
-        {
-            return None;
-        }
         self.clock += 1;
         entry.used = self.clock;
         Some(Arc::clone(&entry.pixels))
@@ -81,22 +82,84 @@ thread_local! {
     static CACHE: RefCell<Cache> = RefCell::new(Cache::default());
 }
 
-pub(super) fn resample(
-    source: &Arc<Pixels>,
-    width: u32,
-    height: u32,
-) -> windows::core::Result<Arc<Pixels>> {
-    if (source.width, source.height) == (width, height) {
-        return Ok(Arc::clone(source));
+// The WIC factory belongs to the renderer and its COM apartment. Only CPU
+// pixels are shared across renderers, never a device or factory interface.
+#[derive(Default)]
+pub(super) struct Scaler {
+    factory: Option<IWICImagingFactory>,
+}
+
+impl Scaler {
+    pub fn cached(
+        &mut self,
+        source: &Arc<Pixels>,
+        width: u32,
+        height: u32,
+    ) -> windows::core::Result<Arc<Pixels>> {
+        if (source.width, source.height) == (width, height) {
+            return Ok(Arc::clone(source));
+        }
+        let key = (Arc::as_ptr(source) as usize, width, height);
+        if let Some(pixels) = CACHE.with(|cache| cache.borrow_mut().get(key)) {
+            return Ok(pixels);
+        }
+        // WIC may enter COM; never hold a cache borrow across the call.
+        let pixels = Arc::new(self.resample(source, width, height)?.into_owned());
+        CACHE.with(|cache| cache.borrow_mut().insert(key, source, Arc::clone(&pixels)));
+        Ok(pixels)
     }
-    let key = (Arc::as_ptr(source) as usize, width, height);
-    if let Some(pixels) = CACHE.with(|cache| cache.borrow_mut().get(key, source)) {
-        return Ok(pixels);
+
+    /// Scale premultiplied BGRA, borrowing unchanged images without copying.
+    pub fn resample<'a>(
+        &mut self,
+        source: &'a Pixels,
+        width: u32,
+        height: u32,
+    ) -> windows::core::Result<std::borrow::Cow<'a, Pixels>> {
+        if (source.width, source.height) == (width, height) {
+            return Ok(std::borrow::Cow::Borrowed(source));
+        }
+        unsafe {
+            let factory = match &self.factory {
+                Some(factory) => factory,
+                None => self.factory.insert(CoCreateInstance(
+                    &CLSID_WICImagingFactory,
+                    None,
+                    CLSCTX_INPROC_SERVER,
+                )?),
+            };
+            let image = factory.CreateBitmapFromMemory(
+                source.width,
+                source.height,
+                &GUID_WICPixelFormat32bppPBGRA,
+                source.width.checked_mul(4).ok_or(E_INVALIDARG)?,
+                &source.data,
+            )?;
+            let scaler = factory.CreateBitmapScaler()?;
+            scaler.Initialize(
+                &image,
+                width,
+                height,
+                if width < source.width || height < source.height {
+                    WICBitmapInterpolationModeFant
+                } else {
+                    WICBitmapInterpolationModeHighQualityCubic
+                },
+            )?;
+            let mut data = copy_pixels(&scaler, width, height)?;
+            // Cubic kernels can overshoot. Enforce the premultiplied contract at edges.
+            for [blue, green, red, alpha] in data.as_chunks_mut::<4>().0 {
+                *blue = (*blue).min(*alpha);
+                *green = (*green).min(*alpha);
+                *red = (*red).min(*alpha);
+            }
+            Ok(std::borrow::Cow::Owned(Pixels {
+                width,
+                height,
+                data,
+            }))
+        }
     }
-    // WIC may enter COM; never hold a cache borrow across the call.
-    let pixels = Arc::new(super::assets::resample(source, width, height)?.into_owned());
-    CACHE.with(|cache| cache.borrow_mut().insert(key, source, Arc::clone(&pixels)));
-    Ok(pixels)
 }
 
 #[cfg(test)]
@@ -115,19 +178,27 @@ mod tests {
     fn repeated_sizes_reuse_exact_pixels_and_changed_sources_do_not() {
         let _sta = crate::pane::test_support::apartment();
         let mut source = pixels(128);
-        assert!(Arc::ptr_eq(&source, &resample(&source, 128, 128).unwrap()));
-        let first = resample(&source, 48, 48).unwrap();
-        let other_size = resample(&source, 64, 64).unwrap();
+        let mut scaler = Scaler::default();
+        assert!(Arc::ptr_eq(
+            &source,
+            &scaler.cached(&source, 128, 128).unwrap()
+        ));
+        assert!(scaler.factory.is_none());
+        let first = scaler.cached(&source, 48, 48).unwrap();
+        let original_factory = scaler.factory.clone().unwrap();
+        let other_size = scaler.cached(&source, 64, 64).unwrap();
         assert_eq!(
             first.data,
-            super::super::assets::resample(&source, 48, 48)
-                .unwrap()
-                .data
+            Scaler::default().resample(&source, 48, 48).unwrap().data
         );
-        assert!(Arc::ptr_eq(&first, &resample(&source, 48, 48).unwrap()));
+        assert!(Arc::ptr_eq(
+            &first,
+            &scaler.cached(&source, 48, 48).unwrap()
+        ));
         assert!(!Arc::ptr_eq(&first, &other_size));
+        assert_eq!(scaler.factory.as_ref(), Some(&original_factory));
         Arc::make_mut(&mut source).data.fill(0);
-        let changed = resample(&source, 48, 48).unwrap();
+        let changed = scaler.cached(&source, 48, 48).unwrap();
         assert!(!Arc::ptr_eq(&first, &changed));
         assert!(changed.data.iter().all(|byte| *byte == 0));
     }
@@ -152,8 +223,7 @@ mod tests {
             cache.insert((2, variant, 1), &next, pixels(1));
         }
         assert_eq!(cache.entries.len(), MAX_ENTRIES);
-        assert!(cache.get((2, 0, 1), &next).is_none());
-        assert!(cache.get((2, 199, 1), &next).is_some());
+        assert!(cache.get((2, 0, 1)).is_none());
+        assert!(cache.get((2, 199, 1)).is_some());
     }
-
 }

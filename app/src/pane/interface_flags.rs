@@ -421,6 +421,7 @@ mod title_emoji_tests {
             .with_paragraph_alignment(ParagraphAlignment::Center);
         canvas::apply_fallback(&format).unwrap();
         let layout = TextLayout::new("📁 AI", &format, 140.0, 40.0).unwrap();
+        let prepared = canvas::ColorLayout::new("📁 AI", &layout, 1.0).unwrap();
         let surface = canvas::Offscreen::new(&device, 140, 40).unwrap();
         for enabled in [true, false] {
             FLAG.save(&store, enabled).unwrap();
@@ -430,7 +431,7 @@ mod title_emoji_tests {
             canvas::draw(&surface.target, 1.0, |frame| {
                 frame.clear(ColorF::default());
                 let brush = canvas_result(frame.create_solid_brush(ColorF::WHITE))?;
-                frame.clipped_color_layout("📁 AI", &layout, 0.0, 0.0, &brush)?;
+                frame.draw_color_layout(&prepared, 0.0, 0.0, &brush);
                 frame.finish()
             })
             .unwrap();
@@ -829,38 +830,14 @@ mod tab_alignment_tests {
                 assert!(bounds.x + bounds.width <= model.header_button_x(width, 0));
             }
         }
+        model.dark = true;
         let four_tabs = renderer.pixels(510, 360, 1.5, &model).unwrap();
         model.hovered_tab = Some(PanelId::new(3));
         let hovered = renderer.pixels(510, 360, 1.5, &model).unwrap();
         assert_ne!(four_tabs, hovered);
         model.dark = false;
-        let light = renderer.pixels(510, 360, 1.5, &model).unwrap();
+        assert_ne!(renderer.pixels(510, 360, 1.5, &model).unwrap(), hovered);
         model.tabs.truncate(2);
-        if let Some(directory) = std::env::var_os("LUCIDDESK_TAB_SNAPSHOT_DIR") {
-            let directory = std::path::PathBuf::from(directory);
-            std::fs::create_dir_all(&directory).unwrap();
-            std::fs::write(directory.join("tabs-fill.bgra"), filled).unwrap();
-            std::fs::write(directory.join("tabs-left.bgra"), left).unwrap();
-            std::fs::write(directory.join("tabs-four.bgra"), four_tabs).unwrap();
-            std::fs::write(directory.join("tabs-hover.bgra"), hovered).unwrap();
-            std::fs::write(directory.join("tabs-light.bgra"), light).unwrap();
-            model.tabs.extend([(PanelId::new(3), "网络与远程".into()), (PanelId::new(4), "其他工具".into())]);
-            for dark in [false, true] {
-                model.dark = dark;
-                for (name, material) in [
-                    ("acrylic", luciddesk_core::Backdrop::Acrylic),
-                    ("mica", luciddesk_core::Backdrop::Mica),
-                    ("mica-alt", luciddesk_core::Backdrop::MicaAlt),
-                    ("solid", luciddesk_core::Backdrop::solid_default(dark)),
-                    ("translucent", luciddesk_core::Backdrop::Translucent { opacity: 0.86 }),
-                ] {
-                    model.backdrop = material;
-                    let pixels = renderer.pixels(510, 360, 1.5, &model).unwrap();
-                    std::fs::write(directory.join(format!("{name}-{dark}.bgra")), pixels).unwrap();
-                }
-            }
-            model.tabs.truncate(2);
-        }
         events::handle(&state, PanelId::new(1), Event::ResetPaneOptions).unwrap();
         assert!(!TAB_LEFT_ALIGNED.get());
         tabs::sync_panel(&state.borrow().workspace, PanelId::new(1), &mut model);
@@ -889,11 +866,6 @@ mod tab_alignment_tests {
         tabs::sync_panel(&state.borrow().workspace, PanelId::new(1), &mut model);
         let button = renderer.pixels(600, 240, 1.0, &model).unwrap();
         assert_ne!(tab, button);
-        if let Some(directory) = std::env::var_os("LUCIDDESK_TAB_SNAPSHOT_DIR") {
-            let directory = std::path::PathBuf::from(directory);
-            std::fs::create_dir_all(&directory).unwrap();
-            std::fs::write(directory.join("tabs-button.bgra"), &button).unwrap();
-        }
         events::handle(&state, PanelId::new(1), Event::ResetPaneOptions).unwrap();
         assert_eq!(tab_style(), TabStyle::Tab);
         tabs::sync_panel(&state.borrow().workspace, PanelId::new(1), &mut model);

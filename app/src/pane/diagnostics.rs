@@ -2,6 +2,8 @@
 use super::*;
 use std::{fmt::Write, path::PathBuf};
 mod logs;
+mod render;
+pub(crate) use render::render_trace;
 mod stages;
 pub(super) use stages::{Operation, completed, failure};
 

@@ -309,6 +309,7 @@ Windows.Win32.Graphics.Direct2D.ID2D1BitmapBrush1
 Windows.Win32.Graphics.Direct2D.ID2D1Brush
 Windows.Win32.Graphics.Direct2D.ID2D1DCRenderTarget
 Windows.Win32.Graphics.Direct2D.ID2D1DeviceContext
+Windows.Win32.Graphics.Direct2D.ID2D1DeviceContext5
 Windows.Win32.Graphics.Direct2D.ID2D1Factory
 Windows.Win32.Graphics.Direct2D.ID2D1GeometrySink
 Windows.Win32.Graphics.Direct2D.ID2D1GradientStopCollection
@@ -347,6 +348,8 @@ Windows.Win32.Graphics.Direct3D11.ID3D11Texture2D
 Windows.Win32.Graphics.DirectWrite.DWRITE_CLUSTER_METRICS
 Windows.Win32.Graphics.DirectWrite.DWRITE_FACTORY_TYPE_ISOLATED
 Windows.Win32.Graphics.DirectWrite.DWRITE_FACTORY_TYPE_SHARED
+Windows.Win32.Graphics.DirectWrite.DWRITE_FONT_FEATURE
+Windows.Win32.Graphics.DirectWrite.DWRITE_FONT_FEATURE_TAG_TABULAR_FIGURES
 Windows.Win32.Graphics.DirectWrite.DWRITE_FONT_STRETCH_NORMAL
 Windows.Win32.Graphics.DirectWrite.DWRITE_FONT_STYLE_NORMAL
 Windows.Win32.Graphics.DirectWrite.DWRITE_FONT_WEIGHT
@@ -392,6 +395,7 @@ Windows.Win32.Graphics.DirectWrite.IDWriteInlineObject
 Windows.Win32.Graphics.DirectWrite.IDWriteTextFormat
 Windows.Win32.Graphics.DirectWrite.IDWriteTextFormat1
 Windows.Win32.Graphics.DirectWrite.IDWriteTextLayout
+Windows.Win32.Graphics.DirectWrite.IDWriteTypography
 Windows.Win32.Graphics.Dwm.DWMNCRENDERINGPOLICY
 Windows.Win32.Graphics.Dwm.DWMNCRP_DISABLED
 Windows.Win32.Graphics.Dwm.DWMNCRP_ENABLED
@@ -994,6 +998,7 @@ Windows.Win32.UI.Shell.SHCreateDataObject
 Windows.Win32.UI.Shell.SHCreateItemFromIDList
 Windows.Win32.UI.Shell.SHCreateItemFromParsingName
 Windows.Win32.UI.Shell.SHCreateItemWithParent
+Windows.Win32.UI.Shell.SHCreateMemStream
 Windows.Win32.UI.Shell.SHCreateShellItemArrayFromDataObject
 Windows.Win32.UI.Shell.SHCreateShellItemArrayFromIDLists
 Windows.Win32.UI.Shell.SHCreateShellItemArrayFromShellItem

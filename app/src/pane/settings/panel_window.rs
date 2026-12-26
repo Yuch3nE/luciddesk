@@ -1648,7 +1648,7 @@ mod tests {
         let painter = Painter::new().unwrap();
         let device = windows_canvas::GpuDevice::new_warp().unwrap();
         crate::i18n::with_locale(0, || {
-            for (index, tab) in (0..TABS.len()).chain([FOLDER_TAB, VIEW_TAB]).enumerate() {
+            for tab in (0..TABS.len()).chain([FOLDER_TAB, VIEW_TAB]) {
                 if tab == FOLDER_TAB {
                     let panel = app.workspace.panel_mut(PanelId::new(1)).unwrap();
                     panel.set_folder(Some(r"C:\Users\Public\Documents".into()));
@@ -1659,9 +1659,6 @@ mod tests {
                 painter.paint(&bitmap.target, &scene, 900.0, 600.0, 1.0, tab == THEME_TAB, false, None, None, &Default::default()).unwrap();
                 let pixels = bitmap.pixels().unwrap();
                 assert!(pixels.chunks_exact(4).all(|p| p[3] == 255));
-                if let Some(dir) = std::env::var_os("LUCIDDESK_PANEL_SNAPSHOT_DIR") {
-                    std::fs::write(std::path::PathBuf::from(dir).join(format!("panel-settings-{index}.bgra")), pixels).unwrap();
-                }
             }
         });
     }

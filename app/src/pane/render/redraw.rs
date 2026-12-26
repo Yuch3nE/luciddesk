@@ -13,7 +13,12 @@ pub(in crate::pane) enum Redraw {
 }
 
 impl Redraw {
-    pub(in crate::pane) fn hover(model: &GroupModel, grid: Grid, scale: f32, new: Option<usize>) -> Self {
+    pub(in crate::pane) fn hover(
+        model: &GroupModel,
+        grid: Grid,
+        scale: f32,
+        new: Option<usize>,
+    ) -> Self {
         let mut redraw = Self::Idle;
         for index in [model.hovered_item, new].into_iter().flatten() {
             if index >= model.items.len() {
@@ -38,7 +43,9 @@ impl Redraw {
     pub(super) fn include_rect(&mut self, rect: RECT) {
         match self {
             Self::Idle => *self = Self::Items(rect),
-            Self::Items(previous) | Self::Ink(previous) => *self = Self::Items(union(*previous, rect)),
+            Self::Items(previous) | Self::Ink(previous) => {
+                *self = Self::Items(union(*previous, rect));
+            }
             Self::Full => {}
         }
     }
@@ -53,7 +60,11 @@ impl Redraw {
     }
 
     pub(in crate::pane) fn region(&self) -> Option<&RECT> {
-        if let Self::Items(rect) | Self::Ink(rect) = self { Some(rect) } else { None }
+        if let Self::Items(rect) | Self::Ink(rect) = self {
+            Some(rect)
+        } else {
+            None
+        }
     }
 
     // Pointer input may arrive before the next animation tick. Include every
@@ -71,7 +82,8 @@ impl Redraw {
         r.top = r.top.max(0);
         r.right = r.right.min(width);
         r.bottom = r.bottom.min(height);
-        if r.left >= r.right || r.top >= r.bottom
+        if r.left >= r.right
+            || r.top >= r.bottom
             || (r.left == 0 && r.top == 0 && r.right == width && r.bottom == height)
         {
             return None;
@@ -86,5 +98,14 @@ fn union(a: RECT, b: RECT) -> RECT {
         top: a.top.min(b.top),
         right: a.right.max(b.right),
         bottom: a.bottom.max(b.bottom),
+    }
+}
+
+pub(super) fn dip_rect(rect: RECT, scale: f32) -> windows::canvas::Rect {
+    windows::canvas::Rect {
+        left: rect.left as f32 / scale,
+        top: rect.top as f32 / scale,
+        right: rect.right as f32 / scale,
+        bottom: rect.bottom as f32 / scale,
     }
 }

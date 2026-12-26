@@ -384,18 +384,11 @@ impl GroupModel {
         if !self.items.is_empty() {
             let count = self.content_rows(grid);
             let available = height - self.content_header() - layout::PADDING;
-            // Positive row heights mean only a viewport-sized suffix can fit at
-            // the end; measuring earlier labels cannot affect the scroll limit.
-            let candidates = (available.max(0.0) / grid.cell_height).ceil() as usize + 2;
-            let start = self.scroll.min(count - 1);
-            let visible: Vec<_> = (start..(start + candidates).min(count))
-                .map(|row| self.row_content(grid, row)).collect();
-            grid.visible_rows = layout::fitting_rows(&visible, grid.cell_height, available);
-            let tail_start = count.saturating_sub(candidates);
-            let tail: Vec<_> = (tail_start..count).map(|row| self.row_content(grid, row)).collect();
-            grid.scroll_limit = Some(tail_start + (0..tail.len())
-                .find(|start| layout::fitting_rows(&tail[*start..], grid.cell_height, available) >= tail.len() - start)
-                .unwrap_or(tail.len() - 1));
+            let (visible, limit) = layout::icon_page(grid, count, self.scroll, available, |row| {
+                self.row_content(grid, row)
+            });
+            grid.visible_rows = visible;
+            grid.scroll_limit = Some(limit);
         }
         grid
     }
@@ -569,24 +562,13 @@ impl GroupModel {
                 height: grid.cell_height - inset * 2.0,
             };
         }
-        let height = {
-            theme::selection_height(
-                grid.icon_size,
-                label::scaled_content_height(
-                    &self.items[index].label,
-                    (grid.cell_width * scale).round() as u32,
-                    (96.0 * scale).round() as u32,
-                    grid.text_scale,
-                ) / scale,
-                grid.cell_height,
-            )
-        };
-        RectDip {
-            x,
-            y,
-            width: grid.cell_width,
-            height,
-        }
+        let height = label::scaled_content_height(
+            &self.items[index].label,
+            (grid.cell_width * scale).round() as u32,
+            (96.0 * scale).round() as u32,
+            grid.text_scale,
+        ) / scale;
+        grid.label_bounds(x, y, height)
     }
 
     pub(super) fn hit(&self, grid: layout::Grid, x: f32, y: f32, scale: f32) -> Option<usize> {

@@ -41,13 +41,14 @@ pub(super) struct GraphicsLifetime;
 
 impl Drop for GraphicsLifetime {
     fn drop(&mut self) {
-        crate::pane::render_debug::render_trace(format_args!("shutdown: graphics caches begin"));
+        crate::pane::render_trace(format_args!("shutdown: graphics caches begin"));
         super::menu_idle::cancel();
         crate::plugins::shutdown();
+        super::label::clear_thread_cache();
         super::acrylic::clear_thread_cache();
         layer::clear_thread_cache();
         luciddesk_window::composition::clear_thread_cache();
-        crate::pane::render_debug::render_trace(format_args!("shutdown: graphics caches released"));
+        crate::pane::render_trace(format_args!("shutdown: graphics caches released"));
     }
 }
 
@@ -124,7 +125,7 @@ mod shutdown_tests {
                 let mut surface = if shared {
                     super::super::composition::Surface::new_settings(hwnd)
                 } else {
-                    super::super::composition::Surface::new_pane(hwnd)
+                    super::super::composition::Surface::new_with_opacity(hwnd, 1.0)
                 }
                 .unwrap();
                 surface.material(hwnd, luciddesk_core::Backdrop::Acrylic).unwrap();
@@ -141,7 +142,7 @@ mod shutdown_tests {
             let output = std::process::Command::new(std::env::current_exe().unwrap())
                 .args(["--exact", "pane::native_graphics::shutdown_tests::graphics_caches_release_before_apartment_and_process_exit",
                     "--test-threads=1", "--nocapture"])
-                .env(CHILD, "1").env("LUCIDDESK_SHARED_PANE_TREE", "0")
+                .env(CHILD, "1")
                 .output().unwrap();
             assert!(
                 output.status.success(),

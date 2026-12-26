@@ -31,7 +31,9 @@ fn fit_pixels(pixels: Pixels, limit: u32) -> windows::core::Result<Pixels> {
     if edge <= limit { return Ok(pixels); }
     let scaled = |length| ((u64::from(length) * u64::from(limit) + u64::from(edge) / 2)
         / u64::from(edge)).max(1) as u32;
-    Ok(resample(&pixels, scaled(pixels.width), scaled(pixels.height))?.into_owned())
+    Ok(super::scaled_icons::Scaler::default()
+        .resample(&pixels, scaled(pixels.width), scaled(pixels.height))?
+        .into_owned())
 }
 
 pub(super) fn icon_resolution(physical_size: f32) -> i32 {
@@ -103,12 +105,6 @@ fn recycle_icon(size: i32) -> windows::core::Result<Pixels> {
     };
     unsafe {
         SHQueryRecycleBinW(PCWSTR::null(), &raw mut info)?;
-    }
-    if luciddesk_diagnostics::enabled(luciddesk_diagnostics::Level::Trace) {
-        luciddesk_diagnostics::emit!(luciddesk_diagnostics::Level::Trace, "pane.assets",
-            "recycle-state items={} bytes={}",
-            info.i64NumItems, info.i64Size
-        );
     }
     // An empty file is still an item in the Recycle Bin.
     recycle_state_icon(info.i64NumItems > 0, size)
@@ -252,7 +248,7 @@ mod padding_tests {
             height: 2,
             data: pixel.repeat(4),
         };
-        let resized = super::resample(&source, 3, 3).unwrap();
+        let resized = crate::pane::scaled_icons::Scaler::default().resample(&source, 3, 3).unwrap();
         assert_eq!((resized.width, resized.height), (3, 3));
         assert_eq!(resized.data, pixel.repeat(9));
     }
@@ -272,61 +268,6 @@ mod padding_tests {
         }
         let address = source.data.as_ptr();
         assert_eq!(fit_pixels(source, 256).unwrap().data.as_ptr(), address);
-    }
-
-    #[test]
-    #[ignore = "Read-only diagnostic for the reported Downloads executable"]
-    fn reported_executable_has_visible_icon() {
-        let _sta = crate::pane::test_support::apartment();
-        let pixels = load(&ShellIdentity::FileSystem {
-            path: std::path::PathBuf::from(r"C:\Users\Yuchen\Downloads\Fences6_setup.exe"),
-            volume_id: None, file_id: None,
-        }, 128).unwrap();
-        let visible = pixels.data.chunks_exact(4).filter(|p| p[3] != 0).count();
-        eprintln!("Fences icon {}x{}, visible pixels {visible}", pixels.width, pixels.height);
-        assert!(visible > 0);
-    }
-
-    #[test]
-    #[ignore = "Read-only icon diagnostic; set LUCIDDESK_TEST_FOLDER and LUCIDDESK_ICON_OUTPUT"]
-    fn downloads_icons_preserve_transparency_and_fill_the_canvas() {
-        let _sta = crate::pane::test_support::apartment();
-        let root = std::path::PathBuf::from(std::env::var_os("LUCIDDESK_TEST_FOLDER").unwrap());
-        let output = std::path::PathBuf::from(std::env::var_os("LUCIDDESK_ICON_OUTPUT").unwrap());
-        std::fs::create_dir_all(&output).unwrap();
-        for name in [
-            "openfences.exe",
-            "wireguard-installer.exe",
-            "VC_redist.x64.exe",
-            "ArmouryCrateInstallTool",
-        ] {
-            let pixels = load(
-                &ShellIdentity::FileSystem {
-                    path: root.join(name),
-                    volume_id: None,
-                    file_id: None,
-                },
-                128,
-            )
-            .unwrap();
-            eprintln!(
-                "{name}: transparent pixels {}",
-                pixels
-                    .data
-                    .chunks_exact(4)
-                    .filter(|pixel| pixel[3] == 0)
-                    .count()
-            );
-            if name != "openfences.exe" {
-                assert!(pixels.data.chunks_exact(4).any(|pixel| pixel[3] == 0));
-            }
-            assert!(!is_padded_jumbo(&pixels), "{name}: padded jumbo icon");
-            let mut bytes = pixels.width.to_le_bytes().to_vec();
-            bytes.extend(pixels.height.to_le_bytes());
-            bytes.extend(&pixels.data);
-            std::fs::write(output.join(format!("{name}.bgra")), bytes).unwrap();
-            eprintln!("{name}: {}x{}", pixels.width, pixels.height);
-        }
     }
 
     #[test]
@@ -510,46 +451,4 @@ pub(super) fn copy_pixels(
     // Every caller supplies a 32-bit BGRA source and space for all its rows.
     unsafe { source.CopyPixels(std::ptr::null(), stride, &mut data)? };
     Ok(data)
-}
-
-/// Resample once in premultiplied BGRA; cache the resulting physical-pixel bitmap.
-pub fn resample(source: &Pixels, width: u32, height: u32) -> windows::core::Result<std::borrow::Cow<'_, Pixels>> {
-    use windows::Win32::Graphics::Imaging::*;
-    if (source.width, source.height) == (width, height) {
-        return Ok(std::borrow::Cow::Borrowed(source));
-    }
-    unsafe {
-        let factory: IWICImagingFactory =
-            CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER)?;
-        let image = factory.CreateBitmapFromMemory(
-            source.width,
-            source.height,
-            &GUID_WICPixelFormat32bppPBGRA,
-            source.width * 4,
-            &source.data,
-        )?;
-        let scaler = factory.CreateBitmapScaler()?;
-        scaler.Initialize(
-            &image,
-            width,
-            height,
-            if width < source.width || height < source.height {
-                WICBitmapInterpolationModeFant
-            } else {
-                WICBitmapInterpolationModeHighQualityCubic
-            },
-        )?;
-        let mut data = copy_pixels(&scaler, width, height)?;
-        // Cubic kernels can overshoot. Enforce the premultiplied contract at edges.
-        for p in data.chunks_exact_mut(4) {
-            for c in 0..3 {
-                p[c] = p[c].min(p[3]);
-            }
-        }
-        Ok(std::borrow::Cow::Owned(Pixels {
-            width,
-            height,
-            data,
-        }))
-    }
 }

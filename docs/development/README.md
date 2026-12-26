@@ -76,7 +76,7 @@
 | [MSIX 打包与运行](../msix.md) | 包身份、标记、签名、DLL 缓存及更新 |
 | [配置示例](../config.example.toml) | 可编辑 TOML 字段和默认值示例 |
 | [品牌规范](../brand.md) | 名称、标识与数据目录兼容规则 |
-| [渲染诊断](../../tools/render-diagnostics/RENDER-TEST.md) | 诊断变体、开关与日志 |
+| [渲染诊断](../../tools/render-diagnostics/RENDER-TRACE.md) | 默认渲染路径的日志采集与复现步骤 |
 | [崩溃转储](../../tools/render-diagnostics/CRASH-DUMPS.md) | 转储采集、符号与恢复步骤 |
 
 ## 文档维护约定

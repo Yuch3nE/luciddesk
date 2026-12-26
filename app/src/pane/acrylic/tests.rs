@@ -92,7 +92,7 @@ fn system_effects_hot_path_latency() {
 }
 
 #[test]
-fn diagnostic_bypass_never_enables_host_or_wallpaper_backdrops() {
+fn effects_policy_and_transient_backdrop_fallback_keep_content_visible() {
     let _sta = crate::pane::test_support::apartment();
     let window = windows_window::Window::new("Backdrop isolation")
         .size(96, 64)
@@ -103,9 +103,7 @@ fn diagnostic_bypass_never_enables_host_or_wallpaper_backdrops() {
     let swap = device.create_swap_chain(96, 64).unwrap();
     let native_swap = swap.to_interface::<windows::Win32::Graphics::Dxgi::IDXGISwapChain1>().unwrap();
     let mut acrylic = Acrylic::new_with_content(HWND(window.hwnd().cast()), 1.0, &native_swap, true).unwrap();
-    for disabled_by_policy in [false, true] {
-        acrylic.disable_backdrop = !disabled_by_policy;
-        acrylic.effects_override.set(Some(!disabled_by_policy));
+    let check_opaque = |acrylic: &mut Acrylic| {
         for dark in [true, false] {
             for material in [Backdrop::Acrylic, Backdrop::Mica, Backdrop::MicaAlt] {
                 for strength in [0, 50, 100] {
@@ -124,12 +122,17 @@ fn diagnostic_bypass_never_enables_host_or_wallpaper_backdrops() {
                 }
             }
         }
-    }
-    acrylic.disable_backdrop = false;
+    };
+    acrylic.effects_override.set(Some(false));
+    check_opaque(&mut acrylic);
     acrylic.effects_override.set(Some(true));
     acrylic.material(Backdrop::Acrylic, false).unwrap();
     acrylic.assert_material_effect();
     acrylic.assert_content_visible(true);
+
+    // Transient windows can opt out even after a live brush has been cached.
+    acrylic.disable_live_backdrop();
+    check_opaque(&mut acrylic);
 }
 
 #[test]

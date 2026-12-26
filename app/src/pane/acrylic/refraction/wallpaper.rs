@@ -169,11 +169,9 @@ fn read() -> Result<Desktop> {
             i
         } else {
             let Ok(pixels) = decode(&path, &mut budget).inspect_err(|e| {
-                crate::pane::render_debug::render_trace(format_args!(
+                crate::pane::render_trace(format_args!(
                     "wallpaper decode failed: {e}"
                 ));
-                #[cfg(test)]
-                eprintln!("decode: {e:?}");
             }) else {
                 continue;
             };

@@ -1,3 +1,42 @@
+//! Offscreen adapters and rendering regressions. All frames exercise the
+//! live drawing path; only the readback target and upload budget differ.
+impl Renderer {
+    pub(in crate::pane) fn pixels(
+        &mut self, width: u32, height: u32, scale: f32, model: &GroupModel,
+    ) -> Result<Vec<u8>> {
+        if self.offscreen.as_ref().is_none_or(|(w, h, _)| (*w, *h) != (width, height)) {
+            let device = crate::pane::native_graphics::gpu_device()?;
+            self.offscreen = Some((width, height, canvas::Offscreen::new(&device, width, height)?));
+        }
+        let target = self.offscreen.as_ref().unwrap().2.target.clone();
+        self.paint(&target, width, height, scale, model)?;
+        self.offscreen.as_ref().unwrap().2.pixels()
+    }
+
+    pub(in crate::pane) fn paint(
+        &mut self, target: &ID2D1DeviceContext, width: u32, height: u32, scale: f32, model: &GroupModel,
+    ) -> Result<()> {
+        let paint = Paint { target, width, height, scale, model, animate: false, composition_clip: false };
+        self.paint_to(paint, paint.viewport(), usize::MAX, None).map(|_| ())
+    }
+
+    pub(in crate::pane) fn paint_animated(
+        &mut self, target: &ID2D1DeviceContext, width: u32, height: u32, scale: f32,
+        model: &GroupModel, animate: bool, composition_clip: bool,
+    ) -> Result<bool> {
+        self.paint_window(target, width, height, scale, model, animate, composition_clip, None)
+            .map(|(next, _)| !matches!(next, Redraw::Idle))
+    }
+
+    pub(in crate::pane) fn paint_window(
+        &mut self, target: &ID2D1DeviceContext, width: u32, height: u32, scale: f32,
+        model: &GroupModel, animate: bool, composition_clip: bool, dirty: Option<RECT>,
+    ) -> Result<(Redraw, Option<RECT>)> {
+        let paint = Paint { target, width, height, scale, model, animate, composition_clip };
+        self.paint_to(paint, paint.viewport(), IMAGE_UPLOADS_PER_FRAME, dirty)
+    }
+}
+
 #[test]
 fn changing_the_title_weight_rebuilds_the_cached_layout() {
     use windows::Win32::Graphics::DirectWrite::{
@@ -6,7 +45,7 @@ fn changing_the_title_weight_rebuilds_the_cached_layout() {
     let _sta = crate::pane::test_support::apartment();
     let mut renderer = Renderer::new().unwrap();
     for (bold, expected) in [(true, DWRITE_FONT_WEIGHT_SEMI_BOLD), (false, DWRITE_FONT_WEIGHT_NORMAL), (true, DWRITE_FONT_WEIGHT_SEMI_BOLD)] {
-        let layout = renderer.layout_title("Workspace", 200.0, 1.25, bold).unwrap();
+        let layout = renderer.header.layout_title(&renderer.formats, "Workspace", 200.0, 1.25, bold).unwrap();
         let native: IDWriteTextLayout =
             super::super::native_graphics::native_interface(layout.raw()).unwrap();
         let mut weight = Default::default();
@@ -36,29 +75,29 @@ fn title_ellipsis_stays_stable_when_width_jitters_at_last_character() {
         for text in ["新建分组", "Project 项目文件夹与资料", "tinyMediaManager"] {
             let mut boundary = None;
             for width in (8..=600).rev() {
-                let title = renderer
-                    .layout_title(text, (width as f32 + 0.01) / scale, scale, true)
+                let title = renderer.header
+                    .layout_title(&renderer.formats, text, (width as f32 + 0.01) / scale, scale, true)
                     .unwrap();
-                if trimmed(&title) {
+                if trimmed(title) {
                     boundary = Some(width);
                     break;
                 }
             }
             let boundary = boundary.expect("title must cross its actual trimming boundary");
             for offset in [1, 0, 2, 1, 0, 1, 2, 0] {
-                let title = renderer
-                    .layout_title(text, ((boundary + offset) as f32 + 0.01) / scale, scale, true)
+                let title = renderer.header
+                    .layout_title(&renderer.formats, text, ((boundary + offset) as f32 + 0.01) / scale, scale, true)
                     .unwrap();
                 assert!(
-                    trimmed(&title),
+                    trimmed(title),
                     "ellipsis toggled at scale {scale}, offset {offset}"
                 );
             }
-            let title = renderer
-                .layout_title(text, (boundary as f32 + 4.01) / scale, scale, true)
+            let title = renderer.header
+                .layout_title(&renderer.formats, text, (boundary as f32 + 4.01) / scale, scale, true)
                 .unwrap();
             assert!(
-                !trimmed(&title),
+                !trimmed(title),
                 "full title must return when enough space is available"
             );
         }
@@ -75,8 +114,8 @@ fn title_trimming_does_not_reverse_while_shrinking() {
             let mut was_trimmed = false;
             let mut previous_end = u32::MAX;
             for width in (8..=600).rev() {
-                let title = renderer
-                    .layout_title(text, width as f32 / scale, scale, true)
+                let title = renderer.header
+                    .layout_title(&renderer.formats, text, width as f32 / scale, scale, true)
                     .unwrap();
                 let native: IDWriteTextLayout =
                     super::super::native_graphics::native_interface(title.raw()).unwrap();
@@ -198,10 +237,10 @@ fn folder_list_scroll_end_fills_the_viewport_and_clips_the_partial_row_below_the
         let end = renderer.pixels(width, height, scale, &model).unwrap();
         let header_bytes = ((grid.content_top * scale) as u32 * width * 4) as usize;
         assert_eq!(&start[..header_bytes], &end[..header_bytes]);
-        let &(first, _, first_top) = renderer.visible_items.first().unwrap();
+        let &(first, _, first_top) = renderer.viewport.visible_items.first().unwrap();
         assert_eq!(first, model.scroll - 1);
         assert!(first_top < grid.content_top && first_top + grid.cell_height > grid.content_top);
-        let &(last, _, last_top) = renderer.visible_items.last().unwrap();
+        let &(last, _, last_top) = renderer.viewport.visible_items.last().unwrap();
         assert_eq!(last, model.items.len() - 1);
         assert_eq!(last_top + grid.cell_height, 236.0 - super::super::layout::PADDING);
     }
@@ -287,7 +326,7 @@ fn icon_pixels_remain_sharp_at_fractional_dpi_and_invalidate_size_cache() {
         let (x, y) = model.cell(grid, 0);
         let size = (grid.icon_size * scale).round() as u32;
         let expected =
-            assets::resample(model.items[0].image.as_ref().unwrap(), size, size).unwrap();
+            crate::pane::scaled_icons::Scaler::default().resample(model.items[0].image.as_ref().unwrap(), size, size).unwrap();
         let left =
             ((x + (grid.cell_width - size as f32 / scale) / 2.0) * scale).round() as usize;
         let top =
@@ -492,20 +531,6 @@ fn tab_strip_renders_at_supported_dpi_and_widths() {
                 let mut blank = model.clone();
                 for (_, title) in &mut blank.tabs { title.clear(); }
                 assert_ne!(pixels, renderer.pixels(w, h, scale, &blank).unwrap());
-                if std::env::var_os("LUCIDDESK_TEST_EXPORT_SNAPSHOTS").is_some() && scale == 1.0 && width == 420 && dark {
-                    let mut bmp = vec![0u8; 54];
-                    bmp[..2].copy_from_slice(b"BM");
-                    bmp[2..6].copy_from_slice(&(54u32 + pixels.len() as u32).to_le_bytes());
-                    bmp[10..14].copy_from_slice(&54u32.to_le_bytes());
-                    bmp[14..18].copy_from_slice(&40u32.to_le_bytes());
-                    bmp[18..22].copy_from_slice(&(w as i32).to_le_bytes());
-                    bmp[22..26].copy_from_slice(&(-(h as i32)).to_le_bytes());
-                    bmp[26..28].copy_from_slice(&1u16.to_le_bytes());
-                    bmp[28..30].copy_from_slice(&32u16.to_le_bytes());
-                    bmp.extend_from_slice(&pixels);
-                    let output = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../target/tabs-preview.bmp");
-                    std::fs::write(output, bmp).unwrap();
-                }
             }
         }
     }
@@ -528,33 +553,20 @@ fn placeholders_render_without_textures_then_yield_to_loaded_icons() {
         model.items.push(folder);
         let mut renderer = Renderer::new().unwrap();
         for scale in [1.0, 1.5, 2.0] {
-            let pixels = renderer.pixels((320.0 * scale) as u32, (180.0 * scale) as u32, scale, &model).unwrap();
-            assert!(renderer.images.is_empty(), "placeholders must not upload textures");
-            if scale == 1.0 && std::env::var_os("LUCIDDESK_TEST_EXPORT_SNAPSHOTS").is_some() {
-                let mut bmp = vec![0u8; 54];
-                bmp[0..2].copy_from_slice(b"BM");
-                bmp[2..6].copy_from_slice(&(54 + pixels.len() as u32).to_le_bytes());
-                bmp[10..14].copy_from_slice(&54u32.to_le_bytes());
-                bmp[14..18].copy_from_slice(&40u32.to_le_bytes());
-                bmp[18..22].copy_from_slice(&320i32.to_le_bytes());
-                bmp[22..26].copy_from_slice(&(-180i32).to_le_bytes());
-                bmp[26..28].copy_from_slice(&1u16.to_le_bytes());
-                bmp[28..30].copy_from_slice(&32u16.to_le_bytes());
-                bmp.extend(pixels);
-                std::fs::write(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../target/placeholder-{dark}.bmp")), bmp).unwrap();
-            }
+            renderer.pixels((320.0 * scale) as u32, (180.0 * scale) as u32, scale, &model).unwrap();
+            assert!(renderer.viewport.images.is_empty(), "placeholders must not upload textures");
         }
         let placeholder = renderer.pixels(320, 180, 1.0, &model).unwrap();
         model.items[0].details.defer_placeholder = true;
         let pending_drop = renderer.pixels(320, 180, 1.0, &model).unwrap();
         assert_ne!(pending_drop, placeholder);
-        assert!(renderer.images.is_empty());
+        assert!(renderer.viewport.images.is_empty());
         model.items[0].details.defer_placeholder = false;
         assert_eq!(renderer.pixels(320, 180, 1.0, &model).unwrap(), placeholder);
         model.items[0].details.defer_placeholder = true;
         model.items[0].image = loaded;
         assert_ne!(renderer.pixels(320, 180, 1.0, &model).unwrap(), pending_drop);
-        assert_eq!(renderer.images.len(), 1);
+        assert_eq!(renderer.viewport.images.len(), 1);
     }
 }
 
@@ -1045,8 +1057,45 @@ fn vector_selection_keeps_neutral_state_colors_through_resize_and_dpi_changes() 
 #[test]
 fn same_size_upload_borrows_original_pixel_buffer() {
     let source = assets::Pixels { width: 32, height: 32, data: vec![255; 32 * 32 * 4] };
-    let pixels = assets::resample(&source, 32, 32).unwrap();
+    let pixels = crate::pane::scaled_icons::Scaler::default().resample(&source, 32, 32).unwrap();
     assert!(std::ptr::eq(pixels.data.as_ptr(), source.data.as_ptr()));
+}
+
+#[test]
+fn replacing_the_context_or_image_rebuilds_a_partial_frame() {
+    let _sta = crate::pane::test_support::apartment();
+    let device = windows::canvas::GpuDevice::new_warp().unwrap();
+    let first = canvas::Offscreen::new(&device, 360, 240).unwrap();
+    let second = canvas::Offscreen::new(&device, 360, 240).unwrap();
+    let mut renderer = Renderer::new().unwrap();
+    let mut model = sample_model();
+    let draw = |renderer: &mut Renderer, surface: &canvas::Offscreen, model: &GroupModel| {
+        let region = RECT { left: 280, top: 160, right: 320, bottom: 180 };
+        renderer.paint_window(
+            &surface.target, 360, 240, 1.0, model, false, false, Some(region),
+        ).unwrap().1
+    };
+    assert!(draw(&mut renderer, &first, &model).is_none());
+    assert!(draw(&mut renderer, &first, &model).is_some());
+    assert_eq!(renderer.viewport.image_uploads, 1);
+    assert!(draw(&mut renderer, &second, &model).is_none());
+    assert_eq!(renderer.viewport.image_uploads, 2);
+    let expected = first.pixels().unwrap();
+    assert!(second.pixels().unwrap() == expected);
+
+    let old = model.items[0].image.as_mut().unwrap();
+    Arc::make_mut(old).data.fill(0);
+    model.image_revision += 1;
+    assert!(draw(&mut renderer, &second, &model).is_none());
+    assert_eq!(renderer.viewport.image_uploads, 3);
+    assert!(second.pixels().unwrap() != expected);
+
+    renderer.release_device_resources();
+    assert!(!renderer.frame_cache.borrow().matches_context(&second.target));
+    assert!(renderer.viewport.images.is_empty());
+    assert!(renderer.frame_scroll().is_none());
+    assert!(draw(&mut renderer, &second, &model).is_none());
+    assert_eq!(renderer.viewport.image_uploads, 4);
 }
 
 #[test]
@@ -1058,15 +1107,15 @@ fn appearance_updates_preserve_uploaded_icons_and_refresh_text() {
     let mut renderer = Renderer::new().unwrap();
     renderer.paint(&bitmap.target, 600, 400, 1.0, &model).unwrap();
     let original = bitmap.pixels().unwrap();
-    let uploads = renderer.image_uploads;
+    let uploads = renderer.viewport.image_uploads;
     assert!(uploads > 0);
     let original_dark = model.dark;
     for dark in [!original_dark, original_dark] {
         model.dark = dark;
         assets::invalidate_font();
         renderer.paint(&bitmap.target, 600, 400, 1.0, &model).unwrap();
-        assert_eq!(renderer.font_revision, assets::font_revision());
-        assert_eq!(renderer.image_uploads, uploads, "appearance changes must reuse icon textures");
+        assert_eq!(renderer.formats.key.size, assets::font_revision());
+        assert_eq!(renderer.viewport.image_uploads, uploads, "appearance changes must reuse icon textures");
         if dark != original_dark {
             assert_ne!(bitmap.pixels().unwrap(), original, "theme colors must still update");
         } else {
@@ -1089,15 +1138,15 @@ fn identical_visible_icons_share_one_gpu_upload_and_changed_pixels_replace_it() 
     for scale in [1.0, 1.5, 2.0] {
         let bitmap = canvas::Offscreen::new(&device, (600.0 * scale) as u32, (400.0 * scale) as u32).unwrap();
         renderer.paint(&bitmap.target, (600.0 * scale) as u32, (400.0 * scale) as u32, scale, &model).unwrap();
-        assert_eq!(renderer.images.len(), 1, "shared pixels should upload only once");
+        assert_eq!(renderer.viewport.images.len(), 1, "shared pixels should upload only once");
     }
     let bitmap = canvas::Offscreen::new(&device, 600, 400).unwrap();
     Arc::make_mut(model.items[0].image.as_mut().unwrap()).data[0] ^= 1;
     renderer.paint(&bitmap.target, 600, 400, 1.0, &model).unwrap();
-    assert_eq!(renderer.images.len(), 2);
+    assert_eq!(renderer.viewport.images.len(), 2);
     model.items.remove(0);
     renderer.paint(&bitmap.target, 600, 400, 1.0, &model).unwrap();
-    assert_eq!(renderer.images.len(), 1);
+    assert_eq!(renderer.viewport.images.len(), 1);
 }
 
 #[test]
@@ -1118,23 +1167,23 @@ fn animated_jump_limits_uploads_and_hits_the_presented_row() {
     let grid = model.grid(600.0, 240.0);
     let last = model.items.len() - 1;
     renderer.paint_animated(&bitmap.target, 600, 240, 1.0, &model, true, false).unwrap();
-    let page = renderer.visible_items.len();
+    let page = renderer.viewport.visible_items.len();
     model.ensure_visible(grid, last, 1.0);
     assert!(renderer.paint_animated(&bitmap.target, 600, 240, 1.0, &model, true, false).unwrap());
     assert_eq!(renderer.frame_scroll(), Some(0.0));
-    assert_eq!(renderer.visible_items.len(), page);
-    assert_eq!(renderer.image_uploads, page);
+    assert_eq!(renderer.viewport.visible_items.len(), page);
+    assert_eq!(renderer.viewport.image_uploads, page);
 
     // Sample deterministic intermediate frames, including the partial row at the end.
     let end = model.scroll as f32;
     for visual in [0.0, 71.25, end - 0.5, end] {
-        let (grid, _, dy) = renderer.sync_viewport(600, 240, 1.0, &model, visual);
+        let (grid, _, dy) = renderer.viewport.sync(ViewportKey::new(600, 240, 1.0, &model), &model, visual);
         model.scrollbar.presented = renderer.frame_scroll();
-        assert!(renderer.visible_items.len() <= page + 1);
+        assert!(renderer.viewport.visible_items.len() <= page + 1);
         let bar = Bar::for_grid(&model, grid, 600.0, 240.0).unwrap();
         let drawn = Bar::for_grid_at(&model, grid, 600.0, 240.0, visual).unwrap();
         assert_eq!(bar.thumb_top, drawn.thumb_top);
-        for &(index, x, y) in &renderer.visible_items {
+        for &(index, x, y) in &renderer.viewport.visible_items {
             let top = (y + dy).max(grid.content_top);
             let bottom = (y + dy + grid.cell_height).min(234.0);
             if bottom <= top { continue; }
@@ -1145,8 +1194,8 @@ fn animated_jump_limits_uploads_and_hits_the_presented_row() {
     }
     renderer.paint_animated(&bitmap.target, 600, 240, 1.0, &model, false, false).unwrap();
     let image = model.items[last].image.as_ref().unwrap();
-    assert!(renderer.images.contains_key(&(Arc::as_ptr(image) as usize)));
-    assert!(renderer.image_uploads <= 2 * page + 1);
+    assert!(renderer.viewport.images.contains_key(&(Arc::as_ptr(image) as usize)));
+    assert!(renderer.viewport.image_uploads <= 2 * page + 1);
 }
 
 #[test]
@@ -1165,26 +1214,26 @@ fn budgeted_icon_uploads_finish_when_scrolling_stops_and_refresh_replaced_pixels
 
     let pending = renderer.paint_animated(&bitmap.target, 720, 520, 1.0, &model, false, false).unwrap();
     assert!(pending);
-    assert_eq!(renderer.image_uploads, super::IMAGE_UPLOADS_PER_FRAME);
+    assert_eq!(renderer.viewport.image_uploads, super::IMAGE_UPLOADS_PER_FRAME);
     model.scroll = 6;
     let (index, initial_uploads) = loop {
-        let before = renderer.image_uploads;
+        let before = renderer.viewport.image_uploads;
         let pending = renderer.paint_animated(&bitmap.target, 720, 520, 1.0, &model, false, false).unwrap();
-        assert!(renderer.image_uploads - before <= super::IMAGE_UPLOADS_PER_FRAME);
+        assert!(renderer.viewport.image_uploads - before <= super::IMAGE_UPLOADS_PER_FRAME);
         if !pending {
-            assert!(renderer.visible_items.iter().all(|(index, _, _)| {
+            assert!(renderer.viewport.visible_items.iter().all(|(index, _, _)| {
                 let image = model.items[*index].image.as_ref().unwrap();
-                renderer.images.contains_key(&(Arc::as_ptr(image) as usize))
+                renderer.viewport.images.contains_key(&(Arc::as_ptr(image) as usize))
             }));
-            break (renderer.visible_items[0].0, renderer.image_uploads);
+            break (renderer.viewport.visible_items[0].0, renderer.viewport.image_uploads);
         }
-        assert!(renderer.image_uploads > before && renderer.image_uploads <= model.items.len());
+        assert!(renderer.viewport.image_uploads > before && renderer.viewport.image_uploads <= model.items.len());
     };
     let old = model.items[index].image.replace(Arc::new((**template.image.as_ref().unwrap()).clone())).unwrap();
     model.image_revision = model.image_revision.wrapping_add(1);
     assert!(!renderer.paint_animated(&bitmap.target, 720, 520, 1.0, &model, false, false).unwrap());
-    assert!(!renderer.images.contains_key(&(Arc::as_ptr(&old) as usize)));
-    assert_eq!(renderer.image_uploads, initial_uploads + 1);
+    assert!(!renderer.viewport.images.contains_key(&(Arc::as_ptr(&old) as usize)));
+    assert_eq!(renderer.viewport.image_uploads, initial_uploads + 1);
 }
 
 #[test]
@@ -1210,11 +1259,11 @@ fn scrolling_releases_offscreen_icon_textures() {
         renderer
             .paint(&bitmap.target, 400, 240, 1.0, &model)
             .unwrap();
-        assert!(!renderer.images.is_empty());
+        assert!(!renderer.viewport.images.is_empty());
         assert!(
-            renderer.images.len() <= 32,
+            renderer.viewport.images.len() <= 32,
             "offscreen uploads accumulated: {}",
-            renderer.images.len()
+            renderer.viewport.images.len()
         );
     }
     model.scroll = 0;
@@ -1223,7 +1272,7 @@ fn scrolling_releases_offscreen_icon_textures() {
         .unwrap();
     assert!(
         renderer
-            .images
+            .viewport.images
             .contains_key(&(Arc::as_ptr(model.items[0].image.as_ref().unwrap()) as usize))
     );
 }
@@ -1257,15 +1306,15 @@ fn horizontal_texture_lifecycle_preserves_pixels_and_bounds_uploads() {
             for x in [0.0, cell + 12.0, 0.0, cell + 12.0, 0.0] {
                 model.scroll_x = x;
                 renderer.paint(&bitmap.target, width, height, scale, &model).unwrap();
-                assert_eq!(renderer.images.len(), 1);
-                assert_eq!(renderer.image_uploads, 1, "edge round trips must reuse the same upload");
+                assert_eq!(renderer.viewport.images.len(), 1);
+                assert_eq!(renderer.viewport.image_uploads, 1, "edge round trips must reuse the same upload");
             }
             model.scroll_x = cell * 3.0;
             renderer.paint(&bitmap.target, width, height, scale, &model).unwrap();
-            assert!(renderer.images.is_empty(), "distant textures must be released");
+            assert!(renderer.viewport.images.is_empty(), "distant textures must be released");
             model.scroll_x = 0.0;
             renderer.paint(&bitmap.target, width, height, scale, &model).unwrap();
-            assert_eq!(renderer.image_uploads, 2);
+            assert_eq!(renderer.viewport.image_uploads, 2);
 
             // Fresh renderer: an initially hidden icon must not upload until visible.
             let mut model = horizontal_icon_fixture(free, 8);
@@ -1274,8 +1323,8 @@ fn horizontal_texture_lifecycle_preserves_pixels_and_bounds_uploads() {
             let mut renderer = Renderer::new().unwrap();
             renderer.paint(&bitmap.target, width, height, scale, &model).unwrap();
             let hidden = bitmap.pixels().unwrap();
-            assert!(renderer.images.is_empty(), "offscreen icons must not be uploaded");
-            assert_eq!(renderer.image_uploads, 0);
+            assert!(renderer.viewport.images.is_empty(), "offscreen icons must not be uploaded");
+            assert_eq!(renderer.viewport.image_uploads, 0);
             let mut placeholder = model.clone();
             placeholder.items[0].image = None;
             let mut reference = Renderer::new().unwrap();
@@ -1284,17 +1333,17 @@ fn horizontal_texture_lifecycle_preserves_pixels_and_bounds_uploads() {
             model.scroll_x = model.horizontal_max(240.0);
             renderer.paint(&bitmap.target, width, height, scale, &model).unwrap();
             let visible = bitmap.pixels().unwrap();
-            assert_eq!(renderer.image_uploads, 1, "entering the viewport uploads once");
-            assert!(renderer.images.contains_key(&key));
+            assert_eq!(renderer.viewport.image_uploads, 1, "entering the viewport uploads once");
+            assert!(renderer.viewport.images.contains_key(&key));
             renderer.paint(&bitmap.target, width, height, scale, &model).unwrap();
-            assert_eq!(renderer.image_uploads, 1, "unchanged visible frame reuses texture");
+            assert_eq!(renderer.viewport.image_uploads, 1, "unchanged visible frame reuses texture");
             placeholder.scroll_x = model.scroll_x;
             reference.paint(&bitmap.target, width, height, scale, &placeholder).unwrap();
             assert_ne!(visible, bitmap.pixels().unwrap(), "loaded icon must appear after scrolling");
             model.scroll_x = 0.0;
             renderer.paint(&bitmap.target, width, height, scale, &model).unwrap();
-            assert_eq!(renderer.image_uploads, 1);
-            assert!(renderer.images.is_empty(), "leaving the viewport releases texture");
+            assert_eq!(renderer.viewport.image_uploads, 1);
+            assert!(renderer.viewport.images.is_empty(), "leaving the viewport releases texture");
             assert_eq!(hidden, bitmap.pixels().unwrap(), "round-trip scrolling must restore the original frame");
         }
     }
@@ -1314,6 +1363,15 @@ fn overlapping_icons_cannot_exceed_spare_cache_limit() {
         item.details.free_position = Some(luciddesk_core::PointDip::new(0.0, 0.0));
         item
     }).collect();
+    // The same two textures also occur in the visible area. Exercise both
+    // scan orders relative to their offscreen occurrences.
+    let mut first = model.items[0].clone();
+    let mut last = model.items[199].clone();
+    let shared = [&first, &last].map(|item| Arc::as_ptr(item.image.as_ref().unwrap()) as usize);
+    first.details.free_position = Some(luciddesk_core::PointDip::new(120.0, 0.0));
+    last.details.free_position = first.details.free_position;
+    model.items.insert(0, first);
+    model.items.push(last);
     let mut tail = template.clone();
     tail.image = None;
     tail.details.free_position = Some(luciddesk_core::PointDip::new(2000.0, 0.0));
@@ -1321,14 +1379,15 @@ fn overlapping_icons_cannot_exceed_spare_cache_limit() {
     let bitmap = canvas::Offscreen::new(&device, 240, 240).unwrap();
     let mut renderer = Renderer::new().unwrap();
     renderer.paint(&bitmap.target, 240, 240, 1.0, &model).unwrap();
-    assert_eq!(renderer.images.len(), 200, "visible icons must not evict each other");
+    assert_eq!(renderer.viewport.images.len(), 200, "visible icons must not evict each other");
     model.scroll_x = model.grid(240.0, 240.0).cell_width + 12.0;
     renderer.paint(&bitmap.target, 240, 240, 1.0, &model).unwrap();
-    assert_eq!(renderer.images.len(), 64);
-    assert_eq!(renderer.image_uploads, 200);
-    let retained: std::collections::HashSet<_> = renderer.images.keys().copied().collect();
+    assert!(shared.iter().all(|key| renderer.viewport.images.contains_key(key)));
+    assert_eq!(renderer.viewport.images.len(), 64 + shared.len());
+    assert_eq!(renderer.viewport.image_uploads, 200);
+    let retained: std::collections::HashSet<_> = renderer.viewport.images.keys().copied().collect();
     renderer.paint(&bitmap.target, 240, 240, 1.0, &model).unwrap();
-    assert_eq!(retained, renderer.images.keys().copied().collect(), "buffer selection must remain stable");
+    assert_eq!(retained, renderer.viewport.images.keys().copied().collect(), "buffer selection must remain stable");
 }
 
 #[test]
@@ -1352,12 +1411,12 @@ fn horizontal_scroll_bounds_gpu_cache_for_wide_rows() {
         let mut renderer = Renderer::new().unwrap();
         for x in [0.0, 50.0, 1000.0, 5000.0, 0.0] {
             model.scroll_x = x;
-            let previous: std::collections::HashSet<_> = renderer.images.keys().copied().collect();
-            let before = renderer.image_uploads;
+            let previous: std::collections::HashSet<_> = renderer.viewport.images.keys().copied().collect();
+            let before = renderer.viewport.image_uploads;
             renderer.paint(&bitmap.target, 240, 240, 1.0, &model).unwrap();
-            assert!(!renderer.images.is_empty());
-            assert!(renderer.images.len() <= 6, "viewport plus one column on each side stays cached");
-            assert!(renderer.image_uploads - before <= 4, "hidden columns must not upload");
+            assert!(!renderer.viewport.images.is_empty());
+            assert!(renderer.viewport.images.len() <= 6, "viewport plus one column on each side stays cached");
+            assert!(renderer.viewport.image_uploads - before <= 4, "hidden columns must not upload");
             let grid = model.grid(240.0, 240.0);
             for (index, item) in model.items.iter().enumerate() {
                 let (x, _) = model.cell(grid, index);
@@ -1365,7 +1424,7 @@ fn horizontal_scroll_bounds_gpu_cache_for_wide_rows() {
                 let visible = x + grid.cell_width > 6.0 && x < 234.0;
                 let buffered = previous.contains(&key) && x + grid.cell_width > 6.0 - grid.cell_width
                     && x < 234.0 + grid.cell_width;
-                assert_eq!(renderer.images.contains_key(&key), visible || buffered,
+                assert_eq!(renderer.viewport.images.contains_key(&key), visible || buffered,
                     "retain only visible or previously uploaded neighboring icons");
             }
         }
@@ -1394,10 +1453,10 @@ fn gpu_frames_preserve_colors_alpha_and_cached_images_across_resize() {
             let target = surface.begin_frame(width, height).unwrap();
             gpu.paint(&target, width, height, 1.0, &model).unwrap();
             assert!(
-                gpu.target.as_ref().unwrap().2.is_none(),
+                gpu.offscreen.is_none(),
                 "live rendering has no CPU frame bitmap"
             );
-            assert_eq!(gpu.images.len(), 1);
+            assert_eq!(gpu.viewport.images.len(), 1);
             let pixels = surface.readback().unwrap();
             let grid = model.grid(width as f32, height as f32);
             let (x, y) = model.cell(grid, 0);
@@ -1430,7 +1489,7 @@ fn gpu_frames_preserve_colors_alpha_and_cached_images_across_resize() {
             let at =
                 (((y + 20.0) as u32 * 400 + (x + grid.cell_width / 2.0) as u32) * 4) as usize;
             assert_eq!(&pixels[at..at + 4], &color);
-            assert_eq!(gpu.images.len(), 1);
+            assert_eq!(gpu.viewport.images.len(), 1);
             surface.end_frame().unwrap();
         }
         // An inventory or another pane can still own the pixels after this
@@ -1439,7 +1498,7 @@ fn gpu_frames_preserve_colors_alpha_and_cached_images_across_resize() {
         updated.items.clear();
         let target = surface.begin_frame(400, 240).unwrap();
         gpu.paint(&target, 400, 240, 1.0, &updated).unwrap();
-        assert!(gpu.images.is_empty());
+        assert!(gpu.viewport.images.is_empty());
         assert!(!retained_source.data.is_empty());
         surface.end_frame().unwrap();
         // Alternate the test-only CPU upload path with native drawing to catch lingering buffer
@@ -1575,7 +1634,7 @@ fn header_press_list_column_hover_and_tab_overflow_render_cleanly() {
         .map(|i| (luciddesk_core::PanelId::new(i), format!("标签 {i}")))
         .collect();
     tab_model.active_tab = luciddesk_core::PanelId::new(4);
-    assert_eq!(super::super::tabs::overflow(&tab_model, 260.0), (true, true));
+    assert_eq!(super::super::tabs::visible_strip(&tab_model, 260.0, tab_model.tab_left_aligned).overflow, (true, true));
     let pixels = renderer.pixels(260, 200, 1.0, &tab_model).unwrap();
     assert_eq!(pixels.len(), 260 * 200 * 4);
 }
@@ -1631,27 +1690,37 @@ fn live_ink_reuses_content_and_rebuilds_after_resize_or_source_loss() {
     let mut surface = Surface::new_pane(hwnd).unwrap();
     surface.auto_ink = true;
     let mut renderer = Renderer::new().unwrap();
-    let model = sample_model();
-    let mut draw = |renderer: &mut Renderer, width, sample, partial| {
+    let mut model = sample_model();
+    let mut draw = |renderer: &mut Renderer, model: &GroupModel, width, sample, partial| {
         renderer.ink.sync(Some(sample));
         let target = surface.begin_frame(width, 252).unwrap();
         let update = if partial { renderer.ink_redraw().region().copied() } else { None };
         let previous = if partial { Redraw::Idle } else { Redraw::Full };
-        renderer.paint_surface(&mut surface, &target, width, 252, 1.0,
-            &model, false, false, previous, update).unwrap()
+        let paint = Paint {
+            target: &target, width, height: 252, scale: 1.0, model,
+            animate: false, composition_clip: surface.has_composition_clip(),
+        };
+        renderer.paint_surface(&mut surface, paint, false, previous, update).unwrap()
     };
-    let (_, accepted) = draw(&mut renderer, 480, Sample::live_split_at(500.), false);
+    let (_, accepted) = draw(&mut renderer, &model, 480, Sample::live_split_at(500.), false);
     if !accepted || renderer.text_scene.is_none() {
         // A split composition tree or busy queue must still have a single-pass path.
-        draw(&mut renderer, 480, Sample::split_at(20.), false);
+        draw(&mut renderer, &model, 480, Sample::split_at(20.), false);
         assert!(renderer.text_scene.is_none());
         return;
     }
-    draw(&mut renderer, 480, Sample::live_split_at(230.), true);
+    draw(&mut renderer, &model, 480, Sample::live_split_at(230.), true);
     assert_eq!(renderer.layer_only_frames, 1);
-    draw(&mut renderer, 560, Sample::live_split_at(320.), true);
+    // A late image arrival must not be hidden by a smaller ink-only update.
+    let uploaded = renderer.viewport.image_uploads;
+    Arc::make_mut(model.items[0].image.as_mut().unwrap()).data.fill(0);
+    model.image_revision += 1;
+    draw(&mut renderer, &model, 480, Sample::live_split_at(10.), true);
     assert_eq!(renderer.layer_only_frames, 1);
-    draw(&mut renderer, 560, Sample::split_at(0.), true);
+    assert_eq!(renderer.viewport.image_uploads, uploaded + 1);
+    draw(&mut renderer, &model, 560, Sample::live_split_at(320.), true);
+    assert_eq!(renderer.layer_only_frames, 1);
+    draw(&mut renderer, &model, 560, Sample::split_at(0.), true);
     assert!(renderer.text_scene.is_none());
 }
 
@@ -1714,8 +1783,8 @@ fn check_wallpaper_regions(layered: bool, shader: bool) {
             model.selection.insert(1);
         }
         local.text_scene = overlay.as_ref().map(|layer| {
-            let mut scene = text_layer::Scene::new(layer.target.clone(), scale, !shader);
-            if shader { scene.enable_shader(); }
+            let mut scene = text_layer::Scene::new(layer.target.clone(), scale);
+            if !shader { scene.use_d2d_fallback(); }
             scene
         });
         let mut background = None;
@@ -1952,7 +2021,8 @@ fn folder_header_navigation_icons_use_button_bounds_across_scales() {
         let pixels = renderer.pixels(w, h, scale, &model).unwrap();
 
         let buttons = [(2, "\u{e72b}"), (3, "\u{e80f}")];
-        let (_, _, offscreen, target) = renderer.target.as_ref().unwrap();
+        let (_, _, offscreen) = renderer.offscreen.as_ref().unwrap();
+        let target = &offscreen.target;
         canvas::draw(target, scale, |target| {
             target.clear(ColorF::new(0.0, 0.0, 0.0, 0.0));
             let brush = canvas_result(target.create_solid_brush(ColorF::new(1.0, 1.0, 1.0, 1.0)))?;
@@ -1963,12 +2033,12 @@ fn folder_header_navigation_icons_use_button_bounds_across_scales() {
                     HEADER_BUTTON_SIZE,
                     HEADER_BUTTON_SIZE,
                 );
-                target.clipped_icon(icon, &renderer.icons, &bounds, &brush);
+                target.clipped_icon(icon, &renderer.formats.icons, &bounds, &brush);
             }
             target.finish()
         })
         .unwrap();
-        let expected = offscreen.as_ref().unwrap().pixels().unwrap();
+        let expected = offscreen.pixels().unwrap();
         for (button, _) in buttons {
             let left = model.header_button_x(width, button);
             let x0 = (left * scale).floor() as u32;
@@ -2167,28 +2237,6 @@ fn folder_list_visual_hierarchy_and_empty_state_clear_column_header() {
         &hovered[above_icon_slot..above_icon_slot + 4],
         "hovering Name column should highlight across the icon band on the left"
     );
-
-    if std::env::var_os("LUCIDDESK_TEST_EXPORT_SNAPSHOTS").is_some() {
-        model.hovered_column = None;
-        model.native_material = false;
-        for (dark, name) in [(true, "folder-list-dark.bmp"), (false, "folder-list-light.bmp")] {
-            model.dark = dark;
-            let (w, h) = (520u32, 260u32);
-            let pixels = renderer.pixels(w, h, 1.0, &model).unwrap();
-            let mut bmp = vec![0u8; 54];
-            bmp[..2].copy_from_slice(b"BM");
-            bmp[2..6].copy_from_slice(&(54u32 + pixels.len() as u32).to_le_bytes());
-            bmp[10..14].copy_from_slice(&54u32.to_le_bytes());
-            bmp[14..18].copy_from_slice(&40u32.to_le_bytes());
-            bmp[18..22].copy_from_slice(&(w as i32).to_le_bytes());
-            bmp[22..26].copy_from_slice(&(-(h as i32)).to_le_bytes());
-            bmp[26..28].copy_from_slice(&1u16.to_le_bytes());
-            bmp[28..30].copy_from_slice(&32u16.to_le_bytes());
-            bmp.extend_from_slice(&pixels);
-            let out = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../target").join(name);
-            std::fs::write(out, bmp).unwrap();
-        }
-    }
 }
 
 #[test]
@@ -2212,11 +2260,4 @@ fn tab_switch_slides_and_fades_content_then_settles() {
     let top = (model.content_header().ceil() as usize + 2) * 600 * 4;
     let diff = begin[top..].iter().zip(&end[top..]).filter(|(x, y)| x != y).count();
     assert!(diff > 2000, "entering content differs from settled by {diff} bytes");
-    if let Some(directory) = std::env::var_os("LUCIDDESK_TAB_SNAPSHOT_DIR") {
-        let directory = std::path::PathBuf::from(directory);
-        std::fs::create_dir_all(&directory).unwrap();
-        for (name, pixels) in [("tabs-enter-begin.bgra", &begin), ("tabs-enter-end.bgra", &end)] {
-            std::fs::write(directory.join(name), pixels).unwrap();
-        }
-    }
 }

@@ -4,7 +4,7 @@ use super::{ColorF, Glyphs, Ink, RECT, Scene, canvas};
 use std::sync::OnceLock;
 use windows::{
     Win32::{
-        Foundation::{E_FAIL, E_INVALIDARG},
+        Foundation::E_FAIL,
         Graphics::{
             Direct2D::{
                 Common::{D2D1_ALPHA_MODE_PREMULTIPLIED, D2D1_PIXEL_FORMAT},
@@ -12,7 +12,14 @@ use windows::{
                 ID2D1Image,
             },
             Direct3D::{D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST, Fxc::D3DCompile},
-            Direct3D11::*,
+            Direct3D11::{
+                D3D11_BIND_CONSTANT_BUFFER, D3D11_BIND_RENDER_TARGET, D3D11_BIND_SHADER_RESOURCE,
+                D3D11_BUFFER_DESC, D3D11_COMPARISON_NEVER, D3D11_FILTER_MIN_MAG_MIP_LINEAR,
+                D3D11_SAMPLER_DESC, D3D11_TEXTURE_ADDRESS_CLAMP, D3D11_TEXTURE2D_DESC,
+                D3D11_USAGE_DEFAULT, D3D11_VIEWPORT, ID3D11Buffer, ID3D11Device,
+                ID3D11DeviceContext, ID3D11PixelShader, ID3D11SamplerState,
+                ID3D11ShaderResourceView, ID3D11Texture2D, ID3D11VertexShader,
+            },
             Dxgi::{Common::DXGI_FORMAT_B8G8R8A8_UNORM, IDXGISurface},
         },
     },
@@ -57,9 +64,7 @@ fn compile(entry: PCSTR, profile: PCSTR) -> Result<Vec<u8>> {
                 info.GetBufferPointer().cast(),
                 info.GetBufferSize(),
             ));
-            crate::pane::render_debug::render_trace(format_args!("text shader: {message}"));
-            #[cfg(test)]
-            eprintln!("{message}");
+            crate::pane::render_trace(format_args!("text shader: {message}"));
         }
         result?;
         let blob = code.ok_or(E_FAIL)?;
@@ -82,7 +87,7 @@ struct Masks {
     bounds: Vec<Quad>,
 }
 
-pub(super) struct Pipeline {
+struct Pipeline {
     device: ID3D11Device,
     immediate: ID3D11DeviceContext,
     deferred: ID3D11DeviceContext,
@@ -91,7 +96,6 @@ pub(super) struct Pipeline {
     sampler: ID3D11SamplerState,
     constants: ID3D11Buffer,
     frame: Box<Frame>,
-    masks: Option<Masks>,
 }
 
 impl Pipeline {
@@ -148,7 +152,6 @@ impl Pipeline {
                     dirty: [0.; 4],
                     runs: [Params::default(); LIMIT],
                 }),
-                masks: None,
             })
         }
     }
@@ -169,7 +172,7 @@ impl Pipeline {
         let context = &scene.context;
         let _restore = unsafe {
             self.device
-                .CreateTexture2D(&desc, None, Some(&raw mut texture))?;
+                .CreateTexture2D(&raw const desc, None, Some(&raw mut texture))?;
             let texture = texture.ok_or(E_FAIL)?;
             self.device
                 .CreateShaderResourceView(&texture, None, Some(&raw mut view))?;
@@ -209,7 +212,7 @@ impl Pipeline {
         Ok(view.ok_or(E_FAIL)?)
     }
 
-    fn submit(&self, texture: &ID3D11Texture2D, count: u32) -> Result<()> {
+    fn submit(&self, texture: &ID3D11Texture2D, masks: &Masks, count: u32) -> Result<()> {
         let ctx = &self.deferred;
         let (mut rtv, mut commands) = (None, None);
         let [width, height, _, _] = self.frame.extent;
@@ -235,7 +238,7 @@ impl Pipeline {
             ctx.VSSetShader(&self.vs, None);
             ctx.PSSetShader(&self.ps, None);
             ctx.PSSetSamplers(0, Some(&[Some(self.sampler.clone())]));
-            ctx.PSSetShaderResources(0, Some(&self.masks.as_ref().unwrap().views));
+            ctx.PSSetShaderResources(0, Some(&masks.views));
             ctx.VSSetConstantBuffers(0, Some(&[Some(self.constants.clone())]));
             ctx.PSSetConstantBuffers(0, Some(&[Some(self.constants.clone())]));
             ctx.DrawInstanced(6, count + 1, 0, 0);
@@ -251,57 +254,56 @@ fn intersects(a: Quad, b: Quad) -> bool {
     a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3]
 }
 
-fn bounds(scene: &Scene, w: u32, h: u32) -> Option<Vec<Quad>> {
+fn bounds(scene: &Scene, width_px: u32, height_px: u32) -> Option<Vec<Quad>> {
     let mut result: Vec<Quad> = Vec::with_capacity(scene.runs.len());
-    for (i, (clip, run)) in scene.runs.iter().enumerate() {
-        let r = run.rect;
+    for (index, (clip, run)) in scene.runs.iter().enumerate() {
+        let rect = run.rect;
         if let Glyphs::Button { hover, pressed, .. } = &run.glyphs
             && (*hover != 0. || *pressed != 0.)
         {
             return None;
         }
         let px = |x: f32| (x * scene.scale - 0.5).ceil();
-        let mut b = [
-            px(r.left).max(0.),
-            px(r.top).max(0.),
-            px(r.right).min(w as f32),
-            px(r.bottom).min(h as f32),
+        let mut pixels = [
+            px(rect.left).max(0.),
+            px(rect.top).max(0.),
+            px(rect.right).min(width_px as f32),
+            px(rect.bottom).min(height_px as f32),
         ];
-        if let Some(c) = clip {
-            b = [
-                b[0].max(px(c.left)),
-                b[1].max(px(c.top)),
-                b[2].min(px(c.right)),
-                b[3].min(px(c.bottom)),
+        if let Some(outer) = clip {
+            pixels = [
+                pixels[0].max(px(outer.left)),
+                pixels[1].max(px(outer.top)),
+                pixels[2].min(px(outer.right)),
+                pixels[3].min(px(outer.bottom)),
             ];
         }
-        if b[2] <= b[0] || b[3] <= b[1] {
-            b = [0.; 4];
+        if pixels[2] <= pixels[0] || pixels[3] <= pixels[1] {
+            pixels = [0.; 4];
         }
         // A sort arrow lives in the trailing whitespace of the preceding
         // column caption. Its probe is tight even when the layout is wide.
         if matches!(run.glyphs, Glyphs::Button { .. })
             && let Some(prev) = result.last_mut()
-            && b[1] == prev[1]
-            && b[3] == prev[3]
-            && intersects(b, *prev)
+            && (pixels[1], pixels[3]) == (prev[1], prev[3])
+            && intersects(pixels, *prev)
         {
-            let caption = &scene.runs[i - 1].1;
+            let caption = &scene.runs[index - 1].1;
             if matches!(caption.glyphs, Glyphs::Label(_)) {
                 let [x, _, width, _] = caption.probe;
-                if px(x + width) <= b[0] {
-                    prev[2] = b[0];
-                } else if px(x) >= b[2] {
-                    prev[0] = b[2];
+                if px(x + width) <= pixels[0] {
+                    prev[2] = pixels[0];
+                } else if px(x) >= pixels[2] {
+                    prev[0] = pixels[2];
                 }
             }
         }
         // Each output pixel must have a single style owner. Preserve normal
         // Direct2D painter order for overlapping labels and pressed controls.
-        if result.iter().any(|&other| intersects(b, other)) {
+        if result.iter().any(|&other| intersects(pixels, other)) {
             return None;
         }
-        result.push(b);
+        result.push(pixels);
     }
     Some(result)
 }
@@ -309,6 +311,7 @@ fn bounds(scene: &Scene, w: u32, h: u32) -> Option<Vec<Quad>> {
 #[derive(Default)]
 pub(super) struct State {
     pipeline: Option<Pipeline>,
+    masks: Option<Masks>,
     unavailable: bool,
     skip_layout: bool,
     #[cfg(test)]
@@ -318,9 +321,7 @@ pub(super) struct State {
 impl State {
     pub fn invalidate(&mut self) {
         self.skip_layout = false;
-        if let Some(pipeline) = &mut self.pipeline {
-            pipeline.masks = None;
-        }
+        self.masks = None;
     }
 
     pub fn paint(&mut self, scene: &Scene, ink: &mut Ink, dirty: RECT, opacity: f32) -> bool {
@@ -341,12 +342,9 @@ impl State {
                 false
             }
             Err(error) => {
-                crate::pane::render_debug::render_trace(format_args!(
-                    "text shader unavailable: {error}"
-                ));
-                #[cfg(test)]
-                eprintln!("text shader unavailable: {error:?}");
+                crate::pane::render_trace(format_args!("text shader unavailable: {error}"));
                 self.unavailable = true;
+                self.masks = None;
                 self.pipeline = None;
                 false
             }
@@ -360,26 +358,36 @@ impl State {
         if w == 0 || h == 0 || w.saturating_mul(h) > 1024 * 1024 {
             return Ok(false);
         }
+        // Overlapping glyphs must use painter order. Reject that layout before
+        // touching the swap-chain texture or compiling the shader on first use.
+        let new_bounds = if self.masks.is_none() {
+            let Some(bounds) = bounds(scene, w, h) else {
+                return Ok(false);
+            };
+            Some(bounds)
+        } else {
+            None
+        };
         let texture: ID3D11Texture2D = unsafe {
             ctx.GetTarget()?
                 .cast::<ID2D1Bitmap1>()?
                 .GetSurface()?
                 .cast()?
         };
-        if self.pipeline.is_none() {
-            self.pipeline = Some(Pipeline::new(&texture, w, h, scene.scale)?);
-        }
-        let pipeline = self.pipeline.as_mut().ok_or(E_INVALIDARG)?;
-        if pipeline.masks.is_none() {
-            let Some(bounds) = bounds(scene, w, h) else {
-                return Ok(false);
-            };
+        let pipeline = match &mut self.pipeline {
+            Some(pipeline) => pipeline,
+            None => self
+                .pipeline
+                .insert(Pipeline::new(&texture, w, h, scene.scale)?),
+        };
+        if let Some(bounds) = new_bounds {
             let views = [
                 Some(pipeline.rasterize(scene, 0.)?),
                 Some(pipeline.rasterize(scene, 1.)?),
             ];
-            pipeline.masks = Some(Masks { views, bounds });
+            self.masks = Some(Masks { views, bounds });
         }
+        let masks = self.masks.as_ref().ok_or(E_FAIL)?;
         let damage = [
             dirty.left as f32,
             dirty.top as f32,
@@ -388,36 +396,43 @@ impl State {
         ];
         pipeline.frame.dirty = damage;
         let mut count = 0;
-        for ((_, run), &b) in scene
-            .runs
-            .iter()
-            .zip(&pipeline.masks.as_ref().unwrap().bounds)
-        {
+        let mut common_shadow = None;
+        for ((_, run), &b) in scene.runs.iter().zip(&masks.bounds) {
             if !intersects(b, damage) {
                 continue;
             }
             let layout = (!matches!(run.glyphs, Glyphs::Button { .. })).then_some(run.rect);
             let (tone, local, split) = ink.style(run.probe, layout);
             let (left, right, edge) = split.map_or((tone, tone, 0.), |(x, light)| {
-                let side = if light { 1. } else { 0. };
-                (side, 1. - side, x * scene.scale)
+                let left_ink = if light { 1. } else { 0. };
+                (left_ink, 1. - left_ink, x * scene.scale)
             });
-            let trans = 1. - local.unwrap_or(opacity).clamp(0., 1.);
-            let weight = |n: f32| 1. - trans.powf(n / if local.is_some() { 8. } else { 6. });
+            let [axis, diagonal, feather] = match local {
+                Some(opacity) => canvas::shadow_weights(opacity, true),
+                None => {
+                    *common_shadow.get_or_insert_with(|| canvas::shadow_weights(opacity, false))
+                }
+            };
             pipeline.frame.runs[count] = Params {
                 bounds: b,
                 ink: [left, right, edge, 1. / run.alpha.max(0.001)],
-                weights: [
-                    weight(1.),
-                    weight(0.5),
-                    if local.is_some() { weight(0.25) } else { 0. },
-                    0.,
-                ],
+                weights: [axis, diagonal, feather, 0.],
             };
             count += 1;
         }
-        pipeline.submit(&texture, count as u32)?;
+        pipeline.submit(&texture, masks, count as u32)?;
         Ok(true)
+    }
+}
+
+#[cfg(test)]
+impl Scene {
+    pub(in crate::pane::render) fn use_d2d_fallback(&mut self) {
+        self.gpu.get_mut().unavailable = true;
+    }
+
+    pub(in crate::pane::render) fn shader_draws(&self) -> usize {
+        self.gpu.borrow().draws
     }
 }
 
@@ -435,8 +450,7 @@ mod tests {
         let _sta = crate::pane::test_support::apartment();
         let device = GpuDevice::new_warp().unwrap();
         let surface = canvas::Offscreen::new(&device, 320, 100).unwrap();
-        let mut scene = Scene::new(surface.target.clone(), 1., false);
-        scene.enable_shader();
+        let mut scene = Scene::new(surface.target.clone(), 1.);
         let format = TextFormat::new("Segoe UI", 18.).unwrap();
         let make_run = |x: f32| Run {
             rect: Rect::from_xywh(x, 8., 140., 58.),
@@ -459,6 +473,13 @@ mod tests {
                 .unwrap();
             surface.pixels().unwrap()
         };
+        scene.begin(true, None);
+        scene.add(make_run(6.));
+        scene.add(make_run(30.));
+        render(&scene, &mut ink, left);
+        assert!(scene.gpu.borrow().pipeline.is_none());
+        assert!(scene.gpu.borrow().skip_layout);
+
         scene.begin(true, None);
         scene.add(make_run(6.));
         scene.add(make_run(166.));

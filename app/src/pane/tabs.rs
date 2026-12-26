@@ -607,33 +607,26 @@ pub(super) fn finish_move(
 }
 
 /// Drawing-only projection: never alters the real tabs, hit targets or active content.
-pub(super) fn merge_strip(model: &GroupModel, width: f32) -> Vec<(String, bool, bool, RectDip)> {
+pub(super) fn merge_strip(model: &GroupModel, width: f32) -> Vec<(std::borrow::Cow<'_, str>, bool, bool, RectDip)> {
+    use std::borrow::Cow;
     if model.merge_preview.is_empty() {
         return Vec::new();
     }
-    let existing = if model.tabs.is_empty() {
-        vec![(model.active_tab, model.title.clone())]
-    } else {
-        model.tabs.clone()
-    };
+    let existing_len = model.tabs.len().max(1);
     let inset = layout::HEADER_INSET;
     let available = (width - 2.0 * inset).max(1.0);
     let capacity = ((available / 72.0).floor() as usize).max(2);
-    let incoming_count = model.merge_preview.len().min(capacity - existing.len().min((capacity / 2).max(1)));
-    let existing_count = existing.len().min(capacity - incoming_count);
-    let active = existing
-        .iter()
-        .position(|(id, _)| *id == model.active_tab)
-        .unwrap_or(0);
-    let start = active
-        .saturating_sub(existing_count / 2)
-        .min(existing.len() - existing_count);
-    let mut labels: Vec<_> = existing
-        .iter()
-        .skip(start)
-        .take(existing_count)
-        .map(|(id, title)| (title.clone(), false, *id == model.active_tab))
-        .collect();
+    let incoming_count = model.merge_preview.len().min(capacity - existing_len.min((capacity / 2).max(1)));
+    let existing_count = existing_len.min(capacity - incoming_count);
+    let mut labels = Vec::with_capacity(existing_count + incoming_count);
+    if model.tabs.is_empty() {
+        labels.push((Cow::Borrowed(model.title.as_str()), false, true));
+    } else {
+        let start = visible_start(model, existing_count);
+        labels.extend(model.tabs[start..start + existing_count].iter().map(|(id, title)| {
+            (Cow::Borrowed(title.as_str()), false, *id == model.active_tab)
+        }));
+    }
     for (index, (_, title)) in model.merge_preview.iter().take(incoming_count).enumerate() {
         let remaining = model.merge_preview.len() - index;
         let text = if index + 1 == incoming_count && remaining > 1 {
@@ -641,10 +634,10 @@ pub(super) fn merge_strip(model: &GroupModel, width: f32) -> Vec<(String, bool, 
         } else {
             format!("＋ {title}")
         };
-        labels.push((text, true, false));
+        labels.push((Cow::Owned(text), true, false));
     }
     let bounds = tab_rects(
-        labels.iter().map(|(title, _, _)| title.as_str()),
+        labels.iter().map(|(title, _, _)| title.as_ref()),
         available,
         model.tab_left_aligned,
         model.tab_style,
@@ -659,53 +652,43 @@ pub(super) fn strip(model: &GroupModel, width: f32) -> Vec<(PanelId, RectDip)> {
     strip_with_alignment(model, width, model.tab_left_aligned)
 }
 
-pub(super) fn overflow(model: &GroupModel, width: f32) -> (bool, bool) {
-    let left_aligned = model.tab_left_aligned;
-    if model.tabs.len() < 2 || left_aligned {
-        return (false, false);
-    }
-    let (start, count) = strip_window(model, width, left_aligned);
-    (start > 0, start + count < model.tabs.len())
+pub(super) struct TabStrip<'a> {
+    pub tabs: &'a [(PanelId, String)],
+    pub bounds: Vec<RectDip>,
+    pub overflow: (bool, bool),
 }
 
-fn strip_window(model: &GroupModel, width: f32, left_aligned: bool) -> (usize, usize) {
+fn visible_start(model: &GroupModel, count: usize) -> usize {
+    if count >= model.tabs.len() {
+        return 0;
+    }
+    let active = model.tabs.iter().position(|(id, _)| *id == model.active_tab).unwrap_or(0);
+    active.saturating_sub(count / 2).min(model.tabs.len() - count)
+}
+
+pub(super) fn visible_strip(model: &GroupModel, width: f32, left_aligned: bool) -> TabStrip<'_> {
+    if model.tabs.len() < 2 {
+        return TabStrip { tabs: &[], bounds: Vec::new(), overflow: (false, false) };
+    }
     let right_buttons = layout::header_right_buttons_width(
         usize::from(model.folder.is_some()) + usize::from(left_aligned),
     );
-    let inset = layout::HEADER_INSET;
-    let available = (width - right_buttons - inset * 2.0).max(if left_aligned { 1.0 } else { 72.0 });
+    let available = (width - right_buttons - layout::HEADER_INSET * 2.0)
+        .max(if left_aligned { 1.0 } else { 72.0 });
     let count = if left_aligned {
         model.tabs.len()
     } else {
-        ((available / 72.0).floor() as usize)
-            .max(1)
-            .min(model.tabs.len())
+        ((available / 72.0).floor() as usize).clamp(1, model.tabs.len())
     };
-    let active = model
-        .tabs
-        .iter()
-        .position(|(id, _)| *id == model.active_tab)
-        .unwrap_or(0);
-    let start = active
-        .saturating_sub(count / 2)
-        .min(model.tabs.len() - count);
-    (start, count)
+    let start = visible_start(model, count);
+    let tabs = &model.tabs[start..start + count];
+    let bounds = tab_rects(tabs.iter().map(|(_, title)| title.as_str()), available, left_aligned, model.tab_style);
+    TabStrip { tabs, bounds, overflow: (start > 0, start + count < model.tabs.len()) }
 }
 
 fn strip_with_alignment(model: &GroupModel, width: f32, left_aligned: bool) -> Vec<(PanelId, RectDip)> {
-    if model.tabs.len() < 2 {
-        return Vec::new();
-    }
-    let right_buttons = layout::header_right_buttons_width(
-        usize::from(model.folder.is_some()) + usize::from(left_aligned),
-    );
-    // Use one inset for the top, left and right edges.
-    let inset = layout::HEADER_INSET;
-    let available = (width - right_buttons - inset * 2.0).max(if left_aligned { 1.0 } else { 72.0 });
-    let (start, count) = strip_window(model, width, left_aligned);
-    let visible = &model.tabs[start..start + count];
-    let bounds = tab_rects(visible.iter().map(|(_, title)| title.as_str()), available, left_aligned, model.tab_style);
-    visible.iter().zip(bounds).map(|((id, _), bounds)| (*id, bounds)).collect()
+    let strip = visible_strip(model, width, left_aligned);
+    strip.tabs.iter().zip(strip.bounds).map(|((id, _), bounds)| (*id, bounds)).collect()
 }
 
 // Match the renderer's 12-DIP tab titles and eight-DIP horizontal padding.

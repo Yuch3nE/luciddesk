@@ -64,9 +64,9 @@ app/
         ├── control/           # CLI 控制、计划、布局与回执
         ├── render/            # mod.rs 面板绘制；tests.rs、bench.rs
         ├── canvas.rs          # 绘制作用域、文字与离屏读回
-        ├── canvas/brushes.rs  # 固定数量的 GPU 画刷复用
+        ├── canvas/            # 画刷、布局、彩色文字与 SVG 文档缓存
         ├── composition.rs     # Surface、交换链与呈现背压
-        ├── composition/recovery.rs # 窗口绘制失败的有限重试
+        ├── composition/       # 失败恢复与合成回归测试
         ├── native_graphics/  # 图形绑定转换、合成层及 bindings/ 下的生成文件
         ├── scaled_icons.rs    # CPU 缩放图像缓存
         ├── assets.rs          # 图像资源入口
@@ -123,7 +123,7 @@ rg -n 'mod |pub.*use ' app/src/pane/mod.rs
 | `tools/ensure-inno.ps1`、`ensure-wix.ps1`、`build-msi.ps1`、`use-windows-toolchain.ps1` | 安装器编译器和 Windows 构建工具链准备 |
 | `tools/validation/check-locales.py` | 翻译资源与调用检查 |
 | `tools/validation/test-installer.ps1`、`test-package-lifecycle.py` | 安装器及真实应用生命周期回归 |
-| `tools/render-diagnostics/` | 渲染比较、崩溃转储配置和收集 |
+| `tools/render-diagnostics/` | 默认渲染路径日志、崩溃转储配置和收集 |
 | `tools/release/release-notes.py`、`refresh-release.py` | 发布说明与发布内容维护 |
 
 单元测试可内联在实现中，较大的测试模块拆到对应功能目录；例如 `app/src/pane/hybrid/icons/tests.rs`。跨模块集成测试位于各包的 `tests/`，独立探针通常位于 `examples/`。真实桌面和安装测试可能改变运行状态，执行要求见[验证与兼容边界](validation.md)。

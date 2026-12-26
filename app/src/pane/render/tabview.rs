@@ -1,4 +1,4 @@
-//! Fluent 2 small TabList chrome.
+//! Fluent tab indicators and page transitions.
 
 use super::super::canvas::DrawPass;
 use super::super::theme::PanelContrast;
@@ -32,8 +32,8 @@ impl TabListChrome {
     pub fn new(contrast: &PanelContrast) -> Self {
         let dark = contrast.light_text;
         Self {
-            indicator: rgb(if dark { 0x479e_f5 } else { 0x0f6c_bd }),
-            indicator_hover: rgb(if dark { 0x62ab_f5 } else { 0x115e_a3 }),
+            indicator: rgb(if dark { 0x47_9e_f5 } else { 0x0f_6c_bd }),
+            indicator_hover: rgb(if dark { 0x62_ab_f5 } else { 0x11_5e_a3 }),
             ink: contrast.ink(),
             secondary_alpha: if dark { 0xd6 as f32 / 255.0 } else { 1.0 - 0x42 as f32 / 255.0 },
         }
@@ -163,14 +163,14 @@ fn decelerate_max(t: f32) -> f32 {
     };
     let (mut low, mut high) = (0.0_f32, 1.0_f32);
     for _ in 0..20 {
-        let mid = (low + high) * 0.5;
+        let mid = low.midpoint(high);
         if x(mid) < t {
             low = mid;
         } else {
             high = mid;
         }
     }
-    y((low + high) * 0.5)
+    y(low.midpoint(high))
 }
 
 pub(super) const PAGE_ENTER: Duration = Duration::from_millis(200);
@@ -229,13 +229,11 @@ pub(super) struct ScrollMotion {
     from: f32,
     target: f32,
     started: Option<Instant>,
-    context: Option<u64>,
 }
 
 impl ScrollMotion {
-    pub fn sample(&mut self, target: f32, now: Instant, animate: bool, context: u64) -> (f32, bool) {
-        if !animate || self.context != Some(context) {
-            self.context = Some(context);
+    pub fn sample(&mut self, target: f32, now: Instant, animate: bool) -> (f32, bool) {
+        if !animate {
             self.from = target;
             self.target = target;
             self.started = None;
@@ -273,18 +271,18 @@ mod tests {
     use super::*;
 
     #[test]
-    fn scroll_motion_slides_to_target_and_resets_across_contexts() {
+    fn scroll_motion_slides_to_target_and_resets_when_disabled() {
         let start = Instant::now();
         let mut motion = ScrollMotion::default();
-        assert_eq!(motion.sample(0.0, start, true, 1), (0.0, false));
+        assert_eq!(motion.sample(0.0, start, false), (0.0, false));
         let at = |ms| start + Duration::from_millis(ms);
-        assert_eq!(motion.sample(2.0, at(10), true, 1), (0.0, true));
-        let mid = motion.sample(2.0, at(130), true, 1);
+        assert_eq!(motion.sample(2.0, at(10), true), (0.0, true));
+        let mid = motion.sample(2.0, at(130), true);
         assert!(mid.1 && mid.0 > 0.0 && mid.0 < 2.0);
-        assert_eq!(motion.sample(2.0, at(260), true, 1), (2.0, false));
-        let (snapped, playing) = motion.sample(5.0, at(270), true, 2);
+        assert_eq!(motion.sample(2.0, at(260), true), (2.0, false));
+        let (snapped, playing) = motion.sample(5.0, at(270), false);
         assert_eq!((snapped, playing), (5.0, false));
-        assert_eq!(motion.sample(5.0, at(280), false, 2), (5.0, false));
+        assert_eq!(motion.sample(5.0, at(280), false), (5.0, false));
     }
 
     #[test]

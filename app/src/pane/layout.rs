@@ -100,6 +100,16 @@ pub fn header_button(width: f32, x: f32, y: f32) -> Option<usize> {
 }
 
 impl Grid {
+    /// Use the same selection rectangle for a measured label and its hit test.
+    pub(super) fn label_bounds(self, x: f32, y: f32, text_height: f32) -> luciddesk_core::RectDip {
+        luciddesk_core::RectDip {
+            x,
+            y,
+            width: self.cell_width,
+            height: super::theme::selection_height(self.icon_size, text_height, self.cell_height),
+        }
+    }
+
     /// Icon offset shared by painting and drag previews.
     pub fn icon_top(self) -> f32 {
         if self.icon_only {
@@ -444,11 +454,20 @@ mod resize_tests {
 /// Row bounds shared by manual resizing and control-plan fitting (logical DPI).
 pub fn icon_row_height<'a>(grid: Grid, labels: impl Iterator<Item = &'a str>) -> f32 {
     if grid.icon_only { return grid.cell_height; }
-    labels.map(|text| super::theme::selection_height(
-        grid.icon_size,
-        super::label::scaled_content_height(text, grid.cell_width.round() as u32, 96, grid.text_scale),
-        grid.cell_height,
-    )).fold(grid.icon_size + LABEL_OFFSET + 1.0, f32::max)
+    let mut height = grid.icon_size + LABEL_OFFSET + 1.0;
+    let maximum = super::theme::selection_height(grid.icon_size, f32::INFINITY, grid.cell_height);
+    for text in labels {
+        let text_height = super::label::scaled_content_height(
+            text, grid.cell_width.round() as u32, 96, grid.text_scale,
+        );
+        height = height.max(super::theme::selection_height(
+            grid.icon_size, text_height, grid.cell_height,
+        ));
+        if height >= maximum {
+            break;
+        }
+    }
+    height
 }
 
 pub fn pane_minimum(cell: (f32, f32), collapsed: bool, tabbed: bool, first_row: Option<f32>) -> (f32, f32) {
@@ -489,6 +508,39 @@ fn snap_content_height(pixels: i32, step: f32, content: &[f32], scale: f32) -> i
     }
 }
 
+/// A row cannot exceed its cell. Only the partially visible row at the
+/// bottom can change the page size, and only the final row can change the
+/// last page. Avoid measuring two full pages of labels on every scroll.
+pub(super) fn icon_page(
+    grid: Grid,
+    count: usize,
+    scroll: usize,
+    available: f32,
+    mut measure: impl FnMut(usize) -> f32,
+) -> (usize, usize) {
+    let available = available + 0.01;
+    let whole = (available / grid.cell_height) as usize;
+    let start = scroll.min(count.saturating_sub(1));
+    let visible = whole.min(count - start).max(1);
+    let limit = count.saturating_sub(whole.max(1));
+    let bottom = whole as f32 * grid.cell_height;
+    let minimum_height = grid.icon_size + LABEL_OFFSET + 1.0;
+    if whole == 0 || limit == 0 || grid.icon_only || bottom + minimum_height > available
+    {
+        return (visible, limit);
+    }
+
+    let last_fits = bottom + measure(count - 1) <= available;
+    let next = start + visible;
+    let extra = next < count && if next == count - 1 {
+        last_fits
+    } else {
+        bottom + measure(next) <= available
+    };
+    (visible + usize::from(extra), limit - usize::from(last_fits))
+}
+
+#[cfg(test)]
 pub fn fitting_rows(content: &[f32], step: f32, available: f32) -> usize {
     content
         .iter()
@@ -501,6 +553,32 @@ pub fn fitting_rows(content: &[f32], step: f32, available: f32) -> usize {
 #[cfg(test)]
 mod content_tests {
     use super::*;
+    #[test]
+    fn only_partial_rows_need_measurement_even_on_large_pages() {
+        let grid = Grid::system(800.0, 600.0, 48.0, (88.0, 96.0));
+        let rows = [75.0, 94.0, 55.0, 87.0, 94.0, 74.0];
+        for height in -1..=600 {
+            for scroll in 0..=rows.len() {
+                let mut measured = Vec::new();
+                let available = height as f32;
+                let page = icon_page(grid, rows.len(), scroll, available, |row| {
+                    assert!(!measured.contains(&row));
+                    measured.push(row);
+                    rows[row]
+                });
+                let step = grid.cell_height;
+                let visible = fitting_rows(&rows[scroll.min(rows.len() - 1)..], step, available);
+                let limit = (0..rows.len()).find(|&start| {
+                    fitting_rows(&rows[start..], step, available) >= rows.len() - start
+                }).unwrap();
+                assert_eq!(page, (visible, limit));
+                assert!(measured.len() <= 2);
+            }
+        }
+        let page = icon_page(grid, 100_000, 0, 96.0 * 1000.0, |_| unreachable!());
+        assert_eq!(page, (1000, 99_000));
+    }
+
     #[test]
     fn last_row_gap_is_removed_and_padding_can_shrink_before_scrolling() {
         let content = [85.0, 69.0, 85.0];
