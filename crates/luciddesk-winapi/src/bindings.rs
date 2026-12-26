@@ -32655,6 +32655,11 @@ pub mod Windows {
                         Self(self.0.not())
                     }
                 }
+                pub const D2D1_BITMAP_OPTIONS_CANNOT_DRAW: D2D1_BITMAP_OPTIONS =
+                    D2D1_BITMAP_OPTIONS(2);
+                pub const D2D1_BITMAP_OPTIONS_CPU_READ: D2D1_BITMAP_OPTIONS =
+                    D2D1_BITMAP_OPTIONS(4);
+                pub const D2D1_BITMAP_OPTIONS_TARGET: D2D1_BITMAP_OPTIONS = D2D1_BITMAP_OPTIONS(1);
                 #[repr(C)]
                 #[derive(Clone, Copy, Debug, Default, PartialEq)]
                 pub struct D2D1_BITMAP_PROPERTIES {
@@ -32750,6 +32755,44 @@ pub mod Windows {
                 #[repr(transparent)]
                 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
                 pub struct D2D1_DEBUG_LEVEL(pub i32);
+                #[repr(transparent)]
+                #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+                pub struct D2D1_DEVICE_CONTEXT_OPTIONS(pub i32);
+                impl D2D1_DEVICE_CONTEXT_OPTIONS {
+                    pub const fn contains(&self, other: Self) -> bool {
+                        self.0 & other.0 == other.0
+                    }
+                }
+                impl core::ops::BitOr for D2D1_DEVICE_CONTEXT_OPTIONS {
+                    type Output = Self;
+                    fn bitor(self, other: Self) -> Self {
+                        Self(self.0 | other.0)
+                    }
+                }
+                impl core::ops::BitAnd for D2D1_DEVICE_CONTEXT_OPTIONS {
+                    type Output = Self;
+                    fn bitand(self, other: Self) -> Self {
+                        Self(self.0 & other.0)
+                    }
+                }
+                impl core::ops::BitOrAssign for D2D1_DEVICE_CONTEXT_OPTIONS {
+                    fn bitor_assign(&mut self, other: Self) {
+                        self.0.bitor_assign(other.0);
+                    }
+                }
+                impl core::ops::BitAndAssign for D2D1_DEVICE_CONTEXT_OPTIONS {
+                    fn bitand_assign(&mut self, other: Self) {
+                        self.0.bitand_assign(other.0);
+                    }
+                }
+                impl core::ops::Not for D2D1_DEVICE_CONTEXT_OPTIONS {
+                    type Output = Self;
+                    fn not(self) -> Self {
+                        Self(self.0.not())
+                    }
+                }
+                pub const D2D1_DEVICE_CONTEXT_OPTIONS_NONE: D2D1_DEVICE_CONTEXT_OPTIONS =
+                    D2D1_DEVICE_CONTEXT_OPTIONS(0);
                 #[repr(C)]
                 #[derive(Clone, Copy, Debug, Default, PartialEq)]
                 pub struct D2D1_DRAWING_STATE_DESCRIPTION {
@@ -32758,6 +32801,17 @@ pub mod Windows {
                     pub tag1: u64,
                     pub tag2: u64,
                     pub transform: windows_numerics::Matrix3x2,
+                }
+                #[repr(C)]
+                #[derive(Clone, Copy, Debug, Default, PartialEq)]
+                pub struct D2D1_DRAWING_STATE_DESCRIPTION1 {
+                    pub antialiasMode: D2D1_ANTIALIAS_MODE,
+                    pub textAntialiasMode: D2D1_TEXT_ANTIALIAS_MODE,
+                    pub tag1: u64,
+                    pub tag2: u64,
+                    pub transform: windows_numerics::Matrix3x2,
+                    pub primitiveBlend: D2D1_PRIMITIVE_BLEND,
+                    pub unitMode: D2D1_UNIT_MODE,
                 }
                 #[repr(transparent)]
                 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
@@ -33007,6 +33061,7 @@ pub mod Windows {
                         Self(self.0.not())
                     }
                 }
+                pub const D2D1_MAP_OPTIONS_READ: D2D1_MAP_OPTIONS = D2D1_MAP_OPTIONS(1);
                 #[repr(transparent)]
                 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
                 pub struct D2D1_OPACITY_MASK_CONTENT(pub i32);
@@ -33049,6 +33104,23 @@ pub mod Windows {
                 #[repr(transparent)]
                 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
                 pub struct D2D1_PRIMITIVE_BLEND(pub i32);
+                #[repr(C)]
+                #[derive(Clone, Copy, Debug, Default, PartialEq)]
+                pub struct D2D1_PRINT_CONTROL_PROPERTIES {
+                    pub fontSubset: D2D1_PRINT_FONT_SUBSET_MODE,
+                    pub rasterDPI: f32,
+                    pub colorSpace: D2D1_COLOR_SPACE,
+                }
+                #[repr(transparent)]
+                #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+                pub struct D2D1_PRINT_FONT_SUBSET_MODE(pub i32);
+                #[repr(C)]
+                #[derive(Clone, Copy, Debug, Default)]
+                pub struct D2D1_PROPERTY_BINDING {
+                    pub propertyName: windows_core::PCWSTR,
+                    pub setFunction: PD2D1_PROPERTY_SET_FUNCTION,
+                    pub getFunction: PD2D1_PROPERTY_GET_FUNCTION,
+                }
                 #[repr(C)]
                 #[derive(Clone, Copy, Debug, Default, PartialEq)]
                 pub struct D2D1_QUADRATIC_BEZIER_SEGMENT {
@@ -33147,6 +33219,21 @@ pub mod Windows {
                     pub dashStyle: D2D1_DASH_STYLE,
                     pub dashOffset: f32,
                 }
+                #[repr(C)]
+                #[derive(Clone, Copy, Debug, Default, PartialEq)]
+                pub struct D2D1_STROKE_STYLE_PROPERTIES1 {
+                    pub startCap: D2D1_CAP_STYLE,
+                    pub endCap: D2D1_CAP_STYLE,
+                    pub dashCap: D2D1_CAP_STYLE,
+                    pub lineJoin: D2D1_LINE_JOIN,
+                    pub miterLimit: f32,
+                    pub dashStyle: D2D1_DASH_STYLE,
+                    pub dashOffset: f32,
+                    pub transformType: D2D1_STROKE_TRANSFORM_TYPE,
+                }
+                #[repr(transparent)]
+                #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+                pub struct D2D1_STROKE_TRANSFORM_TYPE(pub i32);
                 #[repr(transparent)]
                 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
                 pub struct D2D1_SWEEP_DIRECTION(pub i32);
@@ -33743,15 +33830,94 @@ pub mod Windows {
                     windows_core::IUnknown,
                     ID2D1Resource
                 );
+                impl ID2D1Device {
+                    pub unsafe fn CreateDeviceContext(
+                        &self,
+                        options: D2D1_DEVICE_CONTEXT_OPTIONS,
+                    ) -> windows_core::Result<ID2D1DeviceContext> {
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(self).CreateDeviceContext)(
+                                windows_core::Interface::as_raw(self),
+                                options,
+                                &mut result__,
+                            )
+                            .and_then(|| windows_core::imp::from_abi(result__))
+                        }
+                    }
+                    pub unsafe fn CreatePrintControl<P0, P1>(
+                        &self,
+                        wicfactory: P0,
+                        documenttarget: P1,
+                        printcontrolproperties: Option<*const D2D1_PRINT_CONTROL_PROPERTIES>,
+                    ) -> windows_core::Result<ID2D1PrintControl>
+                    where
+                        P0: windows_core::Param<super::Imaging::IWICImagingFactory>,
+                        P1: windows_core::Param<
+                                super::super::Storage::Xps::Printing::IPrintDocumentPackageTarget,
+                            >,
+                    {
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(self).CreatePrintControl)(
+                                windows_core::Interface::as_raw(self),
+                                wicfactory.param().abi(),
+                                documenttarget.param().abi(),
+                                printcontrolproperties.unwrap_or(core::mem::zeroed()) as _,
+                                &mut result__,
+                            )
+                            .and_then(|| windows_core::imp::from_abi(result__))
+                        }
+                    }
+                    pub unsafe fn SetMaximumTextureMemory(&self, maximuminbytes: u64) {
+                        unsafe {
+                            (windows_core::Interface::vtable(self).SetMaximumTextureMemory)(
+                                windows_core::Interface::as_raw(self),
+                                maximuminbytes,
+                            );
+                        }
+                    }
+                    pub unsafe fn GetMaximumTextureMemory(&self) -> u64 {
+                        unsafe {
+                            (windows_core::Interface::vtable(self).GetMaximumTextureMemory)(
+                                windows_core::Interface::as_raw(self),
+                            )
+                        }
+                    }
+                    pub unsafe fn ClearResources(&self, millisecondssinceuse: u32) {
+                        unsafe {
+                            (windows_core::Interface::vtable(self).ClearResources)(
+                                windows_core::Interface::as_raw(self),
+                                millisecondssinceuse,
+                            );
+                        }
+                    }
+                }
                 #[repr(C)]
                 #[doc(hidden)]
                 pub struct ID2D1Device_Vtbl {
                     pub base__: ID2D1Resource_Vtbl,
-                    CreateDeviceContext: usize,
+                    pub CreateDeviceContext: unsafe extern "system" fn(
+                        *mut core::ffi::c_void,
+                        D2D1_DEVICE_CONTEXT_OPTIONS,
+                        *mut *mut core::ffi::c_void,
+                    )
+                        -> windows_core::HRESULT,
+                    pub CreatePrintControl: unsafe extern "system" fn(
+                        *mut core::ffi::c_void,
+                        *mut core::ffi::c_void,
+                        *mut core::ffi::c_void,
+                        *const D2D1_PRINT_CONTROL_PROPERTIES,
+                        *mut *mut core::ffi::c_void,
+                    )
+                        -> windows_core::HRESULT,
+                    #[cfg(any())]
                     CreatePrintControl: usize,
-                    SetMaximumTextureMemory: usize,
-                    GetMaximumTextureMemory: usize,
-                    ClearResources: usize,
+                    pub SetMaximumTextureMemory:
+                        unsafe extern "system" fn(*mut core::ffi::c_void, u64),
+                    pub GetMaximumTextureMemory:
+                        unsafe extern "system" fn(*mut core::ffi::c_void) -> u64,
+                    pub ClearResources: unsafe extern "system" fn(*mut core::ffi::c_void, u32),
                 }
                 unsafe impl Send for ID2D1Device {}
                 unsafe impl Sync for ID2D1Device {}
@@ -34862,6 +35028,32 @@ pub mod Windows {
                 unsafe impl Send for ID2D1DrawingStateBlock {}
                 unsafe impl Sync for ID2D1DrawingStateBlock {}
                 windows_core::imp::define_interface!(
+                    ID2D1DrawingStateBlock1,
+                    ID2D1DrawingStateBlock1_Vtbl,
+                    0x689f1f85_c72e_4e33_8f19_85754efd5ace
+                );
+                impl core::ops::Deref for ID2D1DrawingStateBlock1 {
+                    type Target = ID2D1DrawingStateBlock;
+                    fn deref(&self) -> &Self::Target {
+                        unsafe { core::mem::transmute(self) }
+                    }
+                }
+                windows_core::imp::interface_hierarchy!(
+                    ID2D1DrawingStateBlock1,
+                    windows_core::IUnknown,
+                    ID2D1Resource,
+                    ID2D1DrawingStateBlock
+                );
+                #[repr(C)]
+                #[doc(hidden)]
+                pub struct ID2D1DrawingStateBlock1_Vtbl {
+                    pub base__: ID2D1DrawingStateBlock_Vtbl,
+                    GetDescription: usize,
+                    SetDescription: usize,
+                }
+                unsafe impl Send for ID2D1DrawingStateBlock1 {}
+                unsafe impl Sync for ID2D1DrawingStateBlock1 {}
+                windows_core::imp::define_interface!(
                     ID2D1Effect,
                     ID2D1Effect_Vtbl,
                     0x28211a43_7d89_476f_8181_2d6159b220ad
@@ -35246,6 +35438,301 @@ pub mod Windows {
                 }
                 unsafe impl Send for ID2D1Factory {}
                 unsafe impl Sync for ID2D1Factory {}
+                windows_core::imp::define_interface!(
+                    ID2D1Factory1,
+                    ID2D1Factory1_Vtbl,
+                    0xbb12d362_daee_4b9a_aa1d_14ba401cfa1f
+                );
+                impl core::ops::Deref for ID2D1Factory1 {
+                    type Target = ID2D1Factory;
+                    fn deref(&self) -> &Self::Target {
+                        unsafe { core::mem::transmute(self) }
+                    }
+                }
+                windows_core::imp::interface_hierarchy!(
+                    ID2D1Factory1,
+                    windows_core::IUnknown,
+                    ID2D1Factory
+                );
+                impl ID2D1Factory1 {
+                    pub unsafe fn CreateDevice<P0>(
+                        &self,
+                        dxgidevice: P0,
+                    ) -> windows_core::Result<ID2D1Device>
+                    where
+                        P0: windows_core::Param<super::Dxgi::IDXGIDevice>,
+                    {
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(self).CreateDevice)(
+                                windows_core::Interface::as_raw(self),
+                                dxgidevice.param().abi(),
+                                &mut result__,
+                            )
+                            .and_then(|| windows_core::imp::from_abi(result__))
+                        }
+                    }
+                    pub unsafe fn CreateStrokeStyle(
+                        &self,
+                        strokestyleproperties: *const D2D1_STROKE_STYLE_PROPERTIES1,
+                        dashes: Option<&[f32]>,
+                    ) -> windows_core::Result<ID2D1StrokeStyle1> {
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(self).CreateStrokeStyle)(
+                                windows_core::Interface::as_raw(self),
+                                strokestyleproperties,
+                                core::mem::transmute(
+                                    dashes
+                                        .as_deref()
+                                        .map_or(core::ptr::null(), |slice| slice.as_ptr()),
+                                ),
+                                dashes
+                                    .as_deref()
+                                    .map_or(0, |slice| slice.len().try_into().unwrap()),
+                                &mut result__,
+                            )
+                            .and_then(|| windows_core::imp::from_abi(result__))
+                        }
+                    }
+                    pub unsafe fn CreatePathGeometry(
+                        &self,
+                    ) -> windows_core::Result<ID2D1PathGeometry1> {
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(self).CreatePathGeometry)(
+                                windows_core::Interface::as_raw(self),
+                                &mut result__,
+                            )
+                            .and_then(|| windows_core::imp::from_abi(result__))
+                        }
+                    }
+                    pub unsafe fn CreateDrawingStateBlock<P1>(
+                        &self,
+                        drawingstatedescription: Option<*const D2D1_DRAWING_STATE_DESCRIPTION1>,
+                        textrenderingparams: P1,
+                    ) -> windows_core::Result<ID2D1DrawingStateBlock1>
+                    where
+                        P1: windows_core::Param<super::DirectWrite::IDWriteRenderingParams>,
+                    {
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(self).CreateDrawingStateBlock)(
+                                windows_core::Interface::as_raw(self),
+                                drawingstatedescription.unwrap_or(core::mem::zeroed()) as _,
+                                textrenderingparams.param().abi(),
+                                &mut result__,
+                            )
+                            .and_then(|| windows_core::imp::from_abi(result__))
+                        }
+                    }
+                    pub unsafe fn CreateGdiMetafile<P0>(
+                        &self,
+                        metafilestream: P0,
+                    ) -> windows_core::Result<ID2D1GdiMetafile>
+                    where
+                        P0: windows_core::Param<super::super::System::Com::IStream>,
+                    {
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(self).CreateGdiMetafile)(
+                                windows_core::Interface::as_raw(self),
+                                metafilestream.param().abi(),
+                                &mut result__,
+                            )
+                            .and_then(|| windows_core::imp::from_abi(result__))
+                        }
+                    }
+                    pub unsafe fn RegisterEffectFromStream<P1>(
+                        &self,
+                        classid: *const windows_core::GUID,
+                        propertyxml: P1,
+                        bindings: Option<&[D2D1_PROPERTY_BINDING]>,
+                        effectfactory: PD2D1_EFFECT_FACTORY,
+                    ) -> windows_core::Result<()>
+                    where
+                        P1: windows_core::Param<super::super::System::Com::IStream>,
+                    {
+                        unsafe {
+                            (windows_core::Interface::vtable(self).RegisterEffectFromStream)(
+                                windows_core::Interface::as_raw(self),
+                                classid,
+                                propertyxml.param().abi(),
+                                core::mem::transmute(
+                                    bindings
+                                        .as_deref()
+                                        .map_or(core::ptr::null(), |slice| slice.as_ptr()),
+                                ),
+                                bindings
+                                    .as_deref()
+                                    .map_or(0, |slice| slice.len().try_into().unwrap()),
+                                effectfactory,
+                            )
+                            .ok()
+                        }
+                    }
+                    pub unsafe fn RegisterEffectFromString<P1>(
+                        &self,
+                        classid: *const windows_core::GUID,
+                        propertyxml: P1,
+                        bindings: Option<&[D2D1_PROPERTY_BINDING]>,
+                        effectfactory: PD2D1_EFFECT_FACTORY,
+                    ) -> windows_core::Result<()>
+                    where
+                        P1: windows_core::Param<windows_core::PCWSTR>,
+                    {
+                        unsafe {
+                            (windows_core::Interface::vtable(self).RegisterEffectFromString)(
+                                windows_core::Interface::as_raw(self),
+                                classid,
+                                propertyxml.param().abi(),
+                                core::mem::transmute(
+                                    bindings
+                                        .as_deref()
+                                        .map_or(core::ptr::null(), |slice| slice.as_ptr()),
+                                ),
+                                bindings
+                                    .as_deref()
+                                    .map_or(0, |slice| slice.len().try_into().unwrap()),
+                                effectfactory,
+                            )
+                            .ok()
+                        }
+                    }
+                    pub unsafe fn UnregisterEffect(
+                        &self,
+                        classid: *const windows_core::GUID,
+                    ) -> windows_core::Result<()> {
+                        unsafe {
+                            (windows_core::Interface::vtable(self).UnregisterEffect)(
+                                windows_core::Interface::as_raw(self),
+                                classid,
+                            )
+                            .ok()
+                        }
+                    }
+                    pub unsafe fn GetRegisteredEffects(
+                        &self,
+                        mut effects: Option<&mut [windows_core::GUID]>,
+                        effectsreturned: Option<*mut u32>,
+                        effectsregistered: Option<*mut u32>,
+                    ) -> windows_core::Result<()> {
+                        unsafe {
+                            (windows_core::Interface::vtable(self).GetRegisteredEffects)(
+                                windows_core::Interface::as_raw(self),
+                                core::mem::transmute(
+                                    effects
+                                        .as_deref_mut()
+                                        .map_or(core::ptr::null_mut(), |slice| slice.as_mut_ptr()),
+                                ),
+                                effects
+                                    .as_deref()
+                                    .map_or(0, |slice| slice.len().try_into().unwrap()),
+                                effectsreturned.unwrap_or(core::mem::zeroed()) as _,
+                                effectsregistered.unwrap_or(core::mem::zeroed()) as _,
+                            )
+                            .ok()
+                        }
+                    }
+                    pub unsafe fn GetEffectProperties(
+                        &self,
+                        effectid: *const windows_core::GUID,
+                    ) -> windows_core::Result<ID2D1Properties> {
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(self).GetEffectProperties)(
+                                windows_core::Interface::as_raw(self),
+                                effectid,
+                                &mut result__,
+                            )
+                            .and_then(|| windows_core::imp::from_abi(result__))
+                        }
+                    }
+                }
+                #[repr(C)]
+                #[doc(hidden)]
+                pub struct ID2D1Factory1_Vtbl {
+                    pub base__: ID2D1Factory_Vtbl,
+                    pub CreateDevice: unsafe extern "system" fn(
+                        *mut core::ffi::c_void,
+                        *mut core::ffi::c_void,
+                        *mut *mut core::ffi::c_void,
+                    )
+                        -> windows_core::HRESULT,
+                    #[cfg(any())]
+                    CreateDevice: usize,
+                    pub CreateStrokeStyle: unsafe extern "system" fn(
+                        *mut core::ffi::c_void,
+                        *const D2D1_STROKE_STYLE_PROPERTIES1,
+                        *const f32,
+                        u32,
+                        *mut *mut core::ffi::c_void,
+                    )
+                        -> windows_core::HRESULT,
+                    pub CreatePathGeometry: unsafe extern "system" fn(
+                        *mut core::ffi::c_void,
+                        *mut *mut core::ffi::c_void,
+                    )
+                        -> windows_core::HRESULT,
+                    pub CreateDrawingStateBlock: unsafe extern "system" fn(
+                        *mut core::ffi::c_void,
+                        *const D2D1_DRAWING_STATE_DESCRIPTION1,
+                        *mut core::ffi::c_void,
+                        *mut *mut core::ffi::c_void,
+                    )
+                        -> windows_core::HRESULT,
+                    #[cfg(any())]
+                    CreateDrawingStateBlock: usize,
+                    pub CreateGdiMetafile: unsafe extern "system" fn(
+                        *mut core::ffi::c_void,
+                        *mut core::ffi::c_void,
+                        *mut *mut core::ffi::c_void,
+                    )
+                        -> windows_core::HRESULT,
+                    #[cfg(any())]
+                    CreateGdiMetafile: usize,
+                    pub RegisterEffectFromStream:
+                        unsafe extern "system" fn(
+                            *mut core::ffi::c_void,
+                            *const windows_core::GUID,
+                            *mut core::ffi::c_void,
+                            *const D2D1_PROPERTY_BINDING,
+                            u32,
+                            PD2D1_EFFECT_FACTORY,
+                        ) -> windows_core::HRESULT,
+                    #[cfg(any())]
+                    RegisterEffectFromStream: usize,
+                    pub RegisterEffectFromString:
+                        unsafe extern "system" fn(
+                            *mut core::ffi::c_void,
+                            *const windows_core::GUID,
+                            windows_core::PCWSTR,
+                            *const D2D1_PROPERTY_BINDING,
+                            u32,
+                            PD2D1_EFFECT_FACTORY,
+                        ) -> windows_core::HRESULT,
+                    pub UnregisterEffect: unsafe extern "system" fn(
+                        *mut core::ffi::c_void,
+                        *const windows_core::GUID,
+                    )
+                        -> windows_core::HRESULT,
+                    pub GetRegisteredEffects: unsafe extern "system" fn(
+                        *mut core::ffi::c_void,
+                        *mut windows_core::GUID,
+                        u32,
+                        *mut u32,
+                        *mut u32,
+                    )
+                        -> windows_core::HRESULT,
+                    pub GetEffectProperties: unsafe extern "system" fn(
+                        *mut core::ffi::c_void,
+                        *const windows_core::GUID,
+                        *mut *mut core::ffi::c_void,
+                    )
+                        -> windows_core::HRESULT,
+                }
+                unsafe impl Send for ID2D1Factory1 {}
+                unsafe impl Sync for ID2D1Factory1 {}
                 windows_core::imp::define_interface!(
                     ID2D1GdiMetafile,
                     ID2D1GdiMetafile_Vtbl,
@@ -35909,6 +36396,47 @@ pub mod Windows {
                 }
                 unsafe impl Send for ID2D1PathGeometry {}
                 unsafe impl Sync for ID2D1PathGeometry {}
+                windows_core::imp::define_interface!(
+                    ID2D1PathGeometry1,
+                    ID2D1PathGeometry1_Vtbl,
+                    0x62baa2d2_ab54_41b7_b872_787e0106a421
+                );
+                impl core::ops::Deref for ID2D1PathGeometry1 {
+                    type Target = ID2D1PathGeometry;
+                    fn deref(&self) -> &Self::Target {
+                        unsafe { core::mem::transmute(self) }
+                    }
+                }
+                windows_core::imp::interface_hierarchy!(
+                    ID2D1PathGeometry1,
+                    windows_core::IUnknown,
+                    ID2D1Resource,
+                    ID2D1Geometry,
+                    ID2D1PathGeometry
+                );
+                #[repr(C)]
+                #[doc(hidden)]
+                pub struct ID2D1PathGeometry1_Vtbl {
+                    pub base__: ID2D1PathGeometry_Vtbl,
+                    ComputePointAndSegmentAtLength: usize,
+                }
+                unsafe impl Send for ID2D1PathGeometry1 {}
+                unsafe impl Sync for ID2D1PathGeometry1 {}
+                windows_core::imp::define_interface!(
+                    ID2D1PrintControl,
+                    ID2D1PrintControl_Vtbl,
+                    0x2c1d867d_c290_41c8_ae7e_34a98702e9a5
+                );
+                windows_core::imp::interface_hierarchy!(ID2D1PrintControl, windows_core::IUnknown);
+                #[repr(C)]
+                #[doc(hidden)]
+                pub struct ID2D1PrintControl_Vtbl {
+                    pub base__: windows_core::IUnknown_Vtbl,
+                    AddPage: usize,
+                    Close: usize,
+                }
+                unsafe impl Send for ID2D1PrintControl {}
+                unsafe impl Sync for ID2D1PrintControl {}
                 windows_core::imp::define_interface!(
                     ID2D1Properties,
                     ID2D1Properties_Vtbl,
@@ -37295,6 +37823,31 @@ pub mod Windows {
                 unsafe impl Send for ID2D1StrokeStyle {}
                 unsafe impl Sync for ID2D1StrokeStyle {}
                 windows_core::imp::define_interface!(
+                    ID2D1StrokeStyle1,
+                    ID2D1StrokeStyle1_Vtbl,
+                    0x10a72a66_e91c_43f4_993f_ddf4b82b0b4a
+                );
+                impl core::ops::Deref for ID2D1StrokeStyle1 {
+                    type Target = ID2D1StrokeStyle;
+                    fn deref(&self) -> &Self::Target {
+                        unsafe { core::mem::transmute(self) }
+                    }
+                }
+                windows_core::imp::interface_hierarchy!(
+                    ID2D1StrokeStyle1,
+                    windows_core::IUnknown,
+                    ID2D1Resource,
+                    ID2D1StrokeStyle
+                );
+                #[repr(C)]
+                #[doc(hidden)]
+                pub struct ID2D1StrokeStyle1_Vtbl {
+                    pub base__: ID2D1StrokeStyle_Vtbl,
+                    GetStrokeTransformType: usize,
+                }
+                unsafe impl Send for ID2D1StrokeStyle1 {}
+                unsafe impl Sync for ID2D1StrokeStyle1 {}
+                windows_core::imp::define_interface!(
                     ID2D1SvgDocument,
                     ID2D1SvgDocument_Vtbl,
                     0x86b88e4d_afa4_4d7b_88e4_68a51c4a0aec
@@ -37354,6 +37907,26 @@ pub mod Windows {
                 }
                 unsafe impl Send for ID2D1TransformedGeometry {}
                 unsafe impl Sync for ID2D1TransformedGeometry {}
+                pub type PD2D1_EFFECT_FACTORY = Option<
+                    unsafe extern "system" fn(
+                        effectimpl: windows_core::OutRef<windows_core::IUnknown>,
+                    ) -> windows_core::HRESULT,
+                >;
+                pub type PD2D1_PROPERTY_GET_FUNCTION = Option<
+                    unsafe extern "system" fn(
+                        effect: windows_core::Ref<windows_core::IUnknown>,
+                        data: *mut u8,
+                        datasize: u32,
+                        actualsize: *mut u32,
+                    ) -> windows_core::HRESULT,
+                >;
+                pub type PD2D1_PROPERTY_SET_FUNCTION = Option<
+                    unsafe extern "system" fn(
+                        effect: windows_core::Ref<windows_core::IUnknown>,
+                        data: *const u8,
+                        datasize: u32,
+                    ) -> windows_core::HRESULT,
+                >;
             }
             pub mod Direct3D {
                 pub mod Fxc {
@@ -37398,7 +37971,14 @@ pub mod Windows {
                 }
                 #[repr(transparent)]
                 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+                pub struct D3D_DRIVER_TYPE(pub i32);
+                pub const D3D_DRIVER_TYPE_HARDWARE: D3D_DRIVER_TYPE = D3D_DRIVER_TYPE(1);
+                pub const D3D_DRIVER_TYPE_UNKNOWN: D3D_DRIVER_TYPE = D3D_DRIVER_TYPE(0);
+                pub const D3D_DRIVER_TYPE_WARP: D3D_DRIVER_TYPE = D3D_DRIVER_TYPE(5);
+                #[repr(transparent)]
+                #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
                 pub struct D3D_FEATURE_LEVEL(pub i32);
+                pub const D3D_FEATURE_LEVEL_11_0: D3D_FEATURE_LEVEL = D3D_FEATURE_LEVEL(45056);
                 #[repr(transparent)]
                 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
                 pub struct D3D_PRIMITIVE_TOPOLOGY(pub i32);
@@ -37456,6 +38036,44 @@ pub mod Windows {
                 unsafe impl Sync for ID3DInclude {}
             }
             pub mod Direct3D11 {
+                #[inline]
+                pub unsafe fn D3D11CreateDevice<P0>(
+                    padapter: P0,
+                    drivertype: super::Direct3D::D3D_DRIVER_TYPE,
+                    software: super::super::Foundation::HMODULE,
+                    flags: D3D11_CREATE_DEVICE_FLAG,
+                    pfeaturelevels: Option<&[super::Direct3D::D3D_FEATURE_LEVEL]>,
+                    sdkversion: u32,
+                    ppdevice: Option<*mut Option<ID3D11Device>>,
+                    pfeaturelevel: Option<*mut super::Direct3D::D3D_FEATURE_LEVEL>,
+                    ppimmediatecontext: Option<*mut Option<ID3D11DeviceContext>>,
+                ) -> windows_core::Result<()>
+                where
+                    P0: windows_core::Param<super::Dxgi::IDXGIAdapter>,
+                {
+                    windows_core::link!("d3d11.dll" "system" fn D3D11CreateDevice(padapter : *mut core::ffi::c_void, drivertype : super::Direct3D::D3D_DRIVER_TYPE, software : super::super::Foundation::HMODULE, flags : D3D11_CREATE_DEVICE_FLAG, pfeaturelevels : *const super::Direct3D::D3D_FEATURE_LEVEL, featurelevels : u32, sdkversion : u32, ppdevice : *mut *mut core::ffi::c_void, pfeaturelevel : *mut super::Direct3D::D3D_FEATURE_LEVEL, ppimmediatecontext : *mut *mut core::ffi::c_void) -> windows_core::HRESULT);
+                    unsafe {
+                        D3D11CreateDevice(
+                            padapter.param().abi(),
+                            drivertype,
+                            software,
+                            flags,
+                            core::mem::transmute(
+                                pfeaturelevels
+                                    .as_deref()
+                                    .map_or(core::ptr::null(), |slice| slice.as_ptr()),
+                            ),
+                            pfeaturelevels
+                                .as_deref()
+                                .map_or(0, |slice| slice.len().try_into().unwrap()),
+                            sdkversion,
+                            ppdevice.unwrap_or(core::mem::zeroed()) as _,
+                            pfeaturelevel.unwrap_or(core::mem::zeroed()) as _,
+                            ppimmediatecontext.unwrap_or(core::mem::zeroed()) as _,
+                        )
+                        .ok()
+                    }
+                }
                 pub const D3D11_BIND_CONSTANT_BUFFER: D3D11_BIND_FLAG = D3D11_BIND_FLAG(4);
                 #[repr(transparent)]
                 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
@@ -37674,6 +38292,44 @@ pub mod Windows {
                 }
                 pub const D3D11_CPU_ACCESS_READ: D3D11_CPU_ACCESS_FLAG =
                     D3D11_CPU_ACCESS_FLAG(131072);
+                pub const D3D11_CREATE_DEVICE_BGRA_SUPPORT: D3D11_CREATE_DEVICE_FLAG =
+                    D3D11_CREATE_DEVICE_FLAG(32);
+                #[repr(transparent)]
+                #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+                pub struct D3D11_CREATE_DEVICE_FLAG(pub u32);
+                impl D3D11_CREATE_DEVICE_FLAG {
+                    pub const fn contains(&self, other: Self) -> bool {
+                        self.0 & other.0 == other.0
+                    }
+                }
+                impl core::ops::BitOr for D3D11_CREATE_DEVICE_FLAG {
+                    type Output = Self;
+                    fn bitor(self, other: Self) -> Self {
+                        Self(self.0 | other.0)
+                    }
+                }
+                impl core::ops::BitAnd for D3D11_CREATE_DEVICE_FLAG {
+                    type Output = Self;
+                    fn bitand(self, other: Self) -> Self {
+                        Self(self.0 & other.0)
+                    }
+                }
+                impl core::ops::BitOrAssign for D3D11_CREATE_DEVICE_FLAG {
+                    fn bitor_assign(&mut self, other: Self) {
+                        self.0.bitor_assign(other.0);
+                    }
+                }
+                impl core::ops::BitAndAssign for D3D11_CREATE_DEVICE_FLAG {
+                    fn bitand_assign(&mut self, other: Self) {
+                        self.0.bitand_assign(other.0);
+                    }
+                }
+                impl core::ops::Not for D3D11_CREATE_DEVICE_FLAG {
+                    type Output = Self;
+                    fn not(self) -> Self {
+                        Self(self.0.not())
+                    }
+                }
                 #[repr(transparent)]
                 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
                 pub struct D3D11_CULL_MODE(pub i32);
@@ -37902,6 +38558,7 @@ pub mod Windows {
                         unsafe { core::mem::zeroed() }
                     }
                 }
+                pub const D3D11_SDK_VERSION: u32 = 7;
                 #[repr(C)]
                 #[derive(Clone, Copy)]
                 pub struct D3D11_SHADER_RESOURCE_VIEW_DESC {
@@ -47754,6 +48411,7 @@ pub mod Windows {
                     #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
                     pub struct DXGI_FORMAT(pub i32);
                     pub const DXGI_FORMAT_B8G8R8A8_UNORM: DXGI_FORMAT = DXGI_FORMAT(87);
+                    pub const DXGI_FORMAT_UNKNOWN: DXGI_FORMAT = DXGI_FORMAT(0);
                     #[repr(C)]
                     #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
                     pub struct DXGI_MODE_DESC {
@@ -47856,6 +48514,8 @@ pub mod Windows {
                 pub const DXGI_ADAPTER_FLAG_SOFTWARE: DXGI_ADAPTER_FLAG = DXGI_ADAPTER_FLAG(2);
                 pub const DXGI_ERROR_INVALID_CALL: windows_core::HRESULT =
                     windows_core::HRESULT(0x887A0001_u32 as _);
+                pub const DXGI_ERROR_NOT_FOUND: windows_core::HRESULT =
+                    windows_core::HRESULT(0x887A0002_u32 as _);
                 pub const DXGI_ERROR_WAS_STILL_DRAWING: windows_core::HRESULT =
                     windows_core::HRESULT(0x887A000A_u32 as _);
                 #[repr(C)]
@@ -48648,6 +49308,284 @@ pub mod Windows {
                 }
                 unsafe impl Send for IDXGIFactory1 {}
                 unsafe impl Sync for IDXGIFactory1 {}
+                windows_core::imp::define_interface!(
+                    IDXGIFactory2,
+                    IDXGIFactory2_Vtbl,
+                    0x50c83a1c_e072_4c48_87b0_3630fa36a6d0
+                );
+                impl core::ops::Deref for IDXGIFactory2 {
+                    type Target = IDXGIFactory1;
+                    fn deref(&self) -> &Self::Target {
+                        unsafe { core::mem::transmute(self) }
+                    }
+                }
+                windows_core::imp::interface_hierarchy!(
+                    IDXGIFactory2,
+                    windows_core::IUnknown,
+                    IDXGIObject,
+                    IDXGIFactory,
+                    IDXGIFactory1
+                );
+                impl IDXGIFactory2 {
+                    pub unsafe fn IsWindowedStereoEnabled(&self) -> windows_core::BOOL {
+                        unsafe {
+                            (windows_core::Interface::vtable(self).IsWindowedStereoEnabled)(
+                                windows_core::Interface::as_raw(self),
+                            )
+                        }
+                    }
+                    pub unsafe fn CreateSwapChainForHwnd<P0, P4>(
+                        &self,
+                        pdevice: P0,
+                        hwnd: super::super::Foundation::HWND,
+                        pdesc: *const DXGI_SWAP_CHAIN_DESC1,
+                        pfullscreendesc: Option<*const DXGI_SWAP_CHAIN_FULLSCREEN_DESC>,
+                        prestricttooutput: P4,
+                    ) -> windows_core::Result<IDXGISwapChain1>
+                    where
+                        P0: windows_core::Param<windows_core::IUnknown>,
+                        P4: windows_core::Param<IDXGIOutput>,
+                    {
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(self).CreateSwapChainForHwnd)(
+                                windows_core::Interface::as_raw(self),
+                                pdevice.param().abi(),
+                                hwnd,
+                                pdesc,
+                                pfullscreendesc.unwrap_or(core::mem::zeroed()) as _,
+                                prestricttooutput.param().abi(),
+                                &mut result__,
+                            )
+                            .and_then(|| windows_core::imp::from_abi(result__))
+                        }
+                    }
+                    pub unsafe fn CreateSwapChainForCoreWindow<P0, P1, P3>(
+                        &self,
+                        pdevice: P0,
+                        pwindow: P1,
+                        pdesc: *const DXGI_SWAP_CHAIN_DESC1,
+                        prestricttooutput: P3,
+                    ) -> windows_core::Result<IDXGISwapChain1>
+                    where
+                        P0: windows_core::Param<windows_core::IUnknown>,
+                        P1: windows_core::Param<windows_core::IUnknown>,
+                        P3: windows_core::Param<IDXGIOutput>,
+                    {
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(self).CreateSwapChainForCoreWindow)(
+                                windows_core::Interface::as_raw(self),
+                                pdevice.param().abi(),
+                                pwindow.param().abi(),
+                                pdesc,
+                                prestricttooutput.param().abi(),
+                                &mut result__,
+                            )
+                            .and_then(|| windows_core::imp::from_abi(result__))
+                        }
+                    }
+                    pub unsafe fn GetSharedResourceAdapterLuid(
+                        &self,
+                        hresource: super::super::Foundation::HANDLE,
+                    ) -> windows_core::Result<super::super::Foundation::LUID> {
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(self).GetSharedResourceAdapterLuid)(
+                                windows_core::Interface::as_raw(self),
+                                hresource,
+                                &mut result__,
+                            )
+                            .map(|| result__)
+                        }
+                    }
+                    pub unsafe fn RegisterStereoStatusWindow(
+                        &self,
+                        windowhandle: super::super::Foundation::HWND,
+                        wmsg: u32,
+                    ) -> windows_core::Result<u32> {
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(self).RegisterStereoStatusWindow)(
+                                windows_core::Interface::as_raw(self),
+                                windowhandle,
+                                wmsg,
+                                &mut result__,
+                            )
+                            .map(|| result__)
+                        }
+                    }
+                    pub unsafe fn RegisterStereoStatusEvent(
+                        &self,
+                        hevent: super::super::Foundation::HANDLE,
+                    ) -> windows_core::Result<u32> {
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(self).RegisterStereoStatusEvent)(
+                                windows_core::Interface::as_raw(self),
+                                hevent,
+                                &mut result__,
+                            )
+                            .map(|| result__)
+                        }
+                    }
+                    pub unsafe fn UnregisterStereoStatus(&self, dwcookie: u32) {
+                        unsafe {
+                            (windows_core::Interface::vtable(self).UnregisterStereoStatus)(
+                                windows_core::Interface::as_raw(self),
+                                dwcookie,
+                            );
+                        }
+                    }
+                    pub unsafe fn RegisterOcclusionStatusWindow(
+                        &self,
+                        windowhandle: super::super::Foundation::HWND,
+                        wmsg: u32,
+                    ) -> windows_core::Result<u32> {
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(self).RegisterOcclusionStatusWindow)(
+                                windows_core::Interface::as_raw(self),
+                                windowhandle,
+                                wmsg,
+                                &mut result__,
+                            )
+                            .map(|| result__)
+                        }
+                    }
+                    pub unsafe fn RegisterOcclusionStatusEvent(
+                        &self,
+                        hevent: super::super::Foundation::HANDLE,
+                    ) -> windows_core::Result<u32> {
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(self).RegisterOcclusionStatusEvent)(
+                                windows_core::Interface::as_raw(self),
+                                hevent,
+                                &mut result__,
+                            )
+                            .map(|| result__)
+                        }
+                    }
+                    pub unsafe fn UnregisterOcclusionStatus(&self, dwcookie: u32) {
+                        unsafe {
+                            (windows_core::Interface::vtable(self).UnregisterOcclusionStatus)(
+                                windows_core::Interface::as_raw(self),
+                                dwcookie,
+                            );
+                        }
+                    }
+                    pub unsafe fn CreateSwapChainForComposition<P0, P2>(
+                        &self,
+                        pdevice: P0,
+                        pdesc: *const DXGI_SWAP_CHAIN_DESC1,
+                        prestricttooutput: P2,
+                    ) -> windows_core::Result<IDXGISwapChain1>
+                    where
+                        P0: windows_core::Param<windows_core::IUnknown>,
+                        P2: windows_core::Param<IDXGIOutput>,
+                    {
+                        unsafe {
+                            let mut result__ = core::mem::zeroed();
+                            (windows_core::Interface::vtable(self).CreateSwapChainForComposition)(
+                                windows_core::Interface::as_raw(self),
+                                pdevice.param().abi(),
+                                pdesc,
+                                prestricttooutput.param().abi(),
+                                &mut result__,
+                            )
+                            .and_then(|| windows_core::imp::from_abi(result__))
+                        }
+                    }
+                }
+                #[repr(C)]
+                #[doc(hidden)]
+                pub struct IDXGIFactory2_Vtbl {
+                    pub base__: IDXGIFactory1_Vtbl,
+                    pub IsWindowedStereoEnabled:
+                        unsafe extern "system" fn(*mut core::ffi::c_void) -> windows_core::BOOL,
+                    pub CreateSwapChainForHwnd: unsafe extern "system" fn(
+                        *mut core::ffi::c_void,
+                        *mut core::ffi::c_void,
+                        super::super::Foundation::HWND,
+                        *const DXGI_SWAP_CHAIN_DESC1,
+                        *const DXGI_SWAP_CHAIN_FULLSCREEN_DESC,
+                        *mut core::ffi::c_void,
+                        *mut *mut core::ffi::c_void,
+                    )
+                        -> windows_core::HRESULT,
+                    #[cfg(any())]
+                    CreateSwapChainForHwnd: usize,
+                    pub CreateSwapChainForCoreWindow:
+                        unsafe extern "system" fn(
+                            *mut core::ffi::c_void,
+                            *mut core::ffi::c_void,
+                            *mut core::ffi::c_void,
+                            *const DXGI_SWAP_CHAIN_DESC1,
+                            *mut core::ffi::c_void,
+                            *mut *mut core::ffi::c_void,
+                        ) -> windows_core::HRESULT,
+                    #[cfg(any())]
+                    CreateSwapChainForCoreWindow: usize,
+                    pub GetSharedResourceAdapterLuid:
+                        unsafe extern "system" fn(
+                            *mut core::ffi::c_void,
+                            super::super::Foundation::HANDLE,
+                            *mut super::super::Foundation::LUID,
+                        ) -> windows_core::HRESULT,
+                    #[cfg(any())]
+                    GetSharedResourceAdapterLuid: usize,
+                    pub RegisterStereoStatusWindow:
+                        unsafe extern "system" fn(
+                            *mut core::ffi::c_void,
+                            super::super::Foundation::HWND,
+                            u32,
+                            *mut u32,
+                        ) -> windows_core::HRESULT,
+                    #[cfg(any())]
+                    RegisterStereoStatusWindow: usize,
+                    pub RegisterStereoStatusEvent:
+                        unsafe extern "system" fn(
+                            *mut core::ffi::c_void,
+                            super::super::Foundation::HANDLE,
+                            *mut u32,
+                        ) -> windows_core::HRESULT,
+                    #[cfg(any())]
+                    RegisterStereoStatusEvent: usize,
+                    pub UnregisterStereoStatus:
+                        unsafe extern "system" fn(*mut core::ffi::c_void, u32),
+                    pub RegisterOcclusionStatusWindow:
+                        unsafe extern "system" fn(
+                            *mut core::ffi::c_void,
+                            super::super::Foundation::HWND,
+                            u32,
+                            *mut u32,
+                        ) -> windows_core::HRESULT,
+                    #[cfg(any())]
+                    RegisterOcclusionStatusWindow: usize,
+                    pub RegisterOcclusionStatusEvent:
+                        unsafe extern "system" fn(
+                            *mut core::ffi::c_void,
+                            super::super::Foundation::HANDLE,
+                            *mut u32,
+                        ) -> windows_core::HRESULT,
+                    #[cfg(any())]
+                    RegisterOcclusionStatusEvent: usize,
+                    pub UnregisterOcclusionStatus:
+                        unsafe extern "system" fn(*mut core::ffi::c_void, u32),
+                    pub CreateSwapChainForComposition:
+                        unsafe extern "system" fn(
+                            *mut core::ffi::c_void,
+                            *mut core::ffi::c_void,
+                            *const DXGI_SWAP_CHAIN_DESC1,
+                            *mut core::ffi::c_void,
+                            *mut *mut core::ffi::c_void,
+                        ) -> windows_core::HRESULT,
+                    #[cfg(any())]
+                    CreateSwapChainForComposition: usize,
+                }
+                unsafe impl Send for IDXGIFactory2 {}
+                unsafe impl Sync for IDXGIFactory2 {}
                 windows_core::imp::define_interface!(
                     IDXGIObject,
                     IDXGIObject_Vtbl,
@@ -53118,6 +54056,27 @@ pub mod Windows {
                 impl Default for WIN32_FIND_DATAW {
                     fn default() -> Self {
                         unsafe { core::mem::zeroed() }
+                    }
+                }
+            }
+            pub mod Xps {
+                pub mod Printing {
+                    windows_core::imp::define_interface!(
+                        IPrintDocumentPackageTarget,
+                        IPrintDocumentPackageTarget_Vtbl,
+                        0x1b8efec4_3019_4c27_964e_367202156906
+                    );
+                    windows_core::imp::interface_hierarchy!(
+                        IPrintDocumentPackageTarget,
+                        windows_core::IUnknown
+                    );
+                    #[repr(C)]
+                    #[doc(hidden)]
+                    pub struct IPrintDocumentPackageTarget_Vtbl {
+                        pub base__: windows_core::IUnknown_Vtbl,
+                        GetPackageTargetTypes: usize,
+                        GetPackageTarget: usize,
+                        Cancel: usize,
                     }
                 }
             }

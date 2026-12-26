@@ -3,6 +3,7 @@ mod bindings;
 pub mod apartment;
 pub mod canvas;
 pub mod checked;
+pub mod gpu;
 mod variant;
 
 pub use bindings::Windows::*;
