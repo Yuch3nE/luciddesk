@@ -275,15 +275,36 @@ impl NineGridTexture {
 
     /// Upload a square of premultiplied BGRA with a stretchable 2x2 center.
     pub fn upload(compositor: &Compositor, cap: u32, pixels: &[u32]) -> Result<Self> {
-        let side = cap.checked_mul(2).and_then(|v| v.checked_add(2))
-            .filter(|&v| v <= 16384 && (v * v) as usize == pixels.len())
+        Self::upload_insets(compositor, [cap, cap, cap, cap], false, pixels)
+    }
+
+    /// Upload a premultiplied BGRA nine-grid with asymmetric `[left, top, right, bottom]`
+    /// insets around a stretchable 2x2 center. Set `hollow` to skip center rasterization.
+    pub fn upload_insets(
+        compositor: &Compositor,
+        [left, top, right, bottom]: [u32; 4],
+        hollow: bool,
+        pixels: &[u32],
+    ) -> Result<Self> {
+        let width = left
+            .checked_add(right)
+            .and_then(|v| v.checked_add(2))
+            .filter(|&v| v <= 16384)
             .ok_or(windows::Win32::Foundation::E_INVALIDARG)?;
+        let height = top
+            .checked_add(bottom)
+            .and_then(|v| v.checked_add(2))
+            .filter(|&v| v <= 16384)
+            .ok_or(windows::Win32::Foundation::E_INVALIDARG)?;
+        if (width as usize).checked_mul(height as usize) != Some(pixels.len()) {
+            return Err(windows::Win32::Foundation::E_INVALIDARG.into());
+        }
         let device = gpu_device()?;
         let context = unsafe { device.d3d_device().GetImmediateContext()? };
-        let present = device.create_swap_chain(side, side)?;
+        let present = device.create_swap_chain(width, height)?;
         unsafe {
             let buffer: ID3D11Texture2D = present.GetBuffer(0)?;
-            context.UpdateSubresource(&buffer, 0, None, pixels.as_ptr().cast(), side * 4, 0);
+            context.UpdateSubresource(&buffer, 0, None, pixels.as_ptr().cast(), width * 4, 0);
             present.Present(0, Default::default()).ok()?;
         }
         let interop: ICompositorInterop = compositor.cast()?;
@@ -293,7 +314,10 @@ impl NineGridTexture {
         surface_brush.SetBitmapInterpolationMode(CompositionBitmapInterpolationMode::NearestNeighbor)?;
         let nine_grid = compositor.CreateNineGridBrush()?;
         nine_grid.SetSource(&surface_brush)?;
-        nine_grid.SetInsets(cap as f32)?;
+        nine_grid.SetInsetsWithValues(left as f32, top as f32, right as f32, bottom as f32)?;
+        if hollow {
+            nine_grid.SetIsCenterHollow(true)?;
+        }
         Ok(Self {
             _swap: present,
             context,

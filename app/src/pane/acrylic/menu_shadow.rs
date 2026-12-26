@@ -2,15 +2,192 @@
 //! without enlarging the menu's input or layout bounds.
 use super::Acrylic;
 use crate::window_visibility::HiddenWindow;
-use luciddesk_window::composition::RevealClip;
+use luciddesk_window::composition::{NineGridTexture, RevealClip};
+use std::{
+    cell::RefCell,
+    collections::HashMap,
+    rc::{Rc, Weak},
+};
 use windows::UI::Composition::{
-    ContainerVisual, Desktop::DesktopWindowTarget, ScalarKeyFrameAnimation,
+    Compositor, ContainerVisual, Desktop::DesktopWindowTarget, ScalarKeyFrameAnimation,
 };
 use windows::Win32::Foundation::HWND;
 use windows::Win32::System::WinRT::Composition::ICompositorDesktopInterop;
 use windows::core::{Error, HSTRING, Interface, Result};
 use windows_numerics::{Vector2, Vector3};
 use windows_sys::Win32::{Foundation::RECT, UI::WindowsAndMessaging::*};
+
+thread_local! {
+    static SHADOW_CACHE: RefCell<HashMap<(u32, u32), Weak<NineGridTexture>>> =
+        RefCell::new(HashMap::new());
+}
+
+fn rounded_rect_sdf(px: f32, py: f32, left: f32, top: f32, right: f32, bottom: f32, r: f32) -> f32 {
+    let cx = (left + right) * 0.5;
+    let cy = (top + bottom) * 0.5;
+    let hx = ((right - left) * 0.5).max(0.0);
+    let hy = ((bottom - top) * 0.5).max(0.0);
+    let r = r.min(hx).min(hy).max(0.0);
+    let qx = (px - cx).abs() - hx + r;
+    let qy = (py - cy).abs() - hy + r;
+    qx.max(0.0).hypot(qy.max(0.0)) + qx.max(qy).min(0.0) - r
+}
+
+fn rounded_rect_coverage(
+    x: u32,
+    y: u32,
+    left: f32,
+    top: f32,
+    right: f32,
+    bottom: f32,
+    r: f32,
+) -> f32 {
+    // 4x4 supersampled interior coverage for smooth rounded cutouts at any DPI.
+    let mut inside = 0.0_f32;
+    for sy in 0..4 {
+        let py = y as f32 + (sy as f32 + 0.5) * 0.25;
+        for sx in 0..4 {
+            let px = x as f32 + (sx as f32 + 0.5) * 0.25;
+            if rounded_rect_sdf(px, py, left, top, right, bottom, r) <= 0.0 {
+                inside += 1.0;
+            }
+        }
+    }
+    inside / 16.0
+}
+
+// Pre-render a hollow outer-only Gaussian drop shadow into a NineGrid texture.
+// Keeping the menu's interior 100% transparent prevents HostBackdropBrush on
+// translucent Liquid Glass file menus from sampling their own drop shadow.
+fn hollow_shadow_pixels(scale: f32, radius_dip: f32) -> ([u32; 4], Vec<u32>) {
+    let pad = Padding::at_scale(scale);
+    let radius = (radius_dip * scale).max(0.0);
+    let r_px = radius.ceil() as u32;
+    let insets = [
+        pad.side as u32 + r_px,
+        pad.top as u32 + r_px,
+        pad.side as u32 + r_px,
+        pad.bottom as u32 + r_px,
+    ];
+    let width = (insets[0] + insets[2] + 2) as usize;
+    let height = (insets[1] + insets[3] + 2) as usize;
+
+    // Exact menu silhouette inside the nine-grid texture.
+    let hole_l = pad.side as f32;
+    let hole_t = pad.top as f32;
+    let hole_r = width as f32 - pad.side as f32;
+    let hole_b = height as f32 - pad.bottom as f32;
+
+    // Caster silhouette shifted softly downward for Win11 menu elevation.
+    let caster_inset = 1.5 * scale;
+    let caster_l = hole_l + caster_inset;
+    let caster_r = hole_r - caster_inset;
+    let caster_t = (hole_t + 6.0 * scale).min(hole_b - 2.0);
+    let caster_b = hole_b + 5.0 * scale;
+    let caster_r_rad = (radius - caster_inset).max(0.0);
+
+    let mut mask = vec![0.0_f32; width * height];
+    for y in 0..height {
+        for x in 0..width {
+            mask[y * width + x] = rounded_rect_coverage(
+                x as u32,
+                y as u32,
+                caster_l,
+                caster_t,
+                caster_r,
+                caster_b,
+                caster_r_rad,
+            );
+        }
+    }
+
+    // Separable 2-pass Gaussian blur matching DWM/Composition 17 DIP shadow softness.
+    let sigma = (6.8 * scale).max(1.0);
+    let k_rad = (sigma * 3.0).ceil() as usize;
+    let mut kernel = Vec::with_capacity(k_rad * 2 + 1);
+    let mut sum = 0.0_f32;
+    for i in 0..=(k_rad * 2) {
+        let d = i as f32 - k_rad as f32;
+        let w = (-0.5 * (d / sigma).powi(2)).exp();
+        kernel.push(w);
+        sum += w;
+    }
+    for w in &mut kernel {
+        *w /= sum;
+    }
+
+    let mut temp = vec![0.0_f32; width * height];
+    for y in 0..height {
+        let row = y * width;
+        for x in 0..width {
+            let mut acc = 0.0_f32;
+            for (ki, &kw) in kernel.iter().enumerate() {
+                let sx = x as isize + ki as isize - k_rad as isize;
+                if sx >= 0 && (sx as usize) < width {
+                    acc += mask[row + sx as usize] * kw;
+                }
+            }
+            temp[row + x] = acc;
+        }
+    }
+
+    let mut pixels = vec![0u32; width * height];
+    let shadow_opacity = 0.255_f32;
+    for y in 0..height {
+        for x in 0..width {
+            let hole = rounded_rect_coverage(
+                x as u32,
+                y as u32,
+                hole_l,
+                hole_t,
+                hole_r,
+                hole_b,
+                radius,
+            );
+            if hole >= 1.0 {
+                continue;
+            }
+            let mut acc = 0.0_f32;
+            for (ki, &kw) in kernel.iter().enumerate() {
+                let sy = y as isize + ki as isize - k_rad as isize;
+                if sy >= 0 && (sy as usize) < height {
+                    acc += temp[sy as usize * width + x] * kw;
+                }
+            }
+            // Fade smoothly to zero at outer host window edges to prevent hard clips.
+            let edge_x = (x.min(width - 1 - x) as f32 / (2.0 * scale).max(1.0)).clamp(0.0, 1.0);
+            let edge_y = (y.min(height - 1 - y) as f32 / (2.0 * scale).max(1.0)).clamp(0.0, 1.0);
+            let alpha = (acc * shadow_opacity * (1.0 - hole) * edge_x * edge_y).clamp(0.0, 1.0);
+            pixels[y * width + x] = ((alpha * 255.0).round() as u32) << 24;
+        }
+    }
+    (insets, pixels)
+}
+
+pub(super) fn clear_thread_cache() {
+    SHADOW_CACHE.with(|cache| cache.borrow_mut().clear());
+}
+
+fn shared_shadow(
+    compositor: &Compositor,
+    scale: f32,
+    radius_dip: f32,
+) -> Result<Rc<NineGridTexture>> {
+    let key = (scale.to_bits(), radius_dip.to_bits());
+    SHADOW_CACHE.with(|cache| {
+        let mut cache = cache.borrow_mut();
+        if let Some(existing) = cache.get(&key).and_then(Weak::upgrade) {
+            return Ok(existing);
+        }
+        let (insets, pixels) = hollow_shadow_pixels(scale, radius_dip);
+        let texture = Rc::new(NineGridTexture::upload_insets(
+            compositor, insets, true, &pixels,
+        )?);
+        cache.retain(|_, weak| weak.strong_count() > 0);
+        cache.insert(key, Rc::downgrade(&texture));
+        Ok(texture)
+    })
+}
 
 // The lower edge has a longer falloff than the sides. These margins
 // include the faint tail of the blur, rounded outward at fractional DPI.
@@ -43,6 +220,7 @@ pub(super) struct MenuShadow {
     viewport: ContainerVisual,
     motion: ContainerVisual,
     clip: RevealClip,
+    _texture: Rc<NineGridTexture>,
     _target: DesktopWindowTarget,
     _window: HiddenWindow,
 }
@@ -118,25 +296,12 @@ impl Acrylic {
         }
         let motion = compositor.CreateContainerVisual()?;
         let caster = compositor.CreateSpriteVisual()?;
-        // Inset the caster independently of the menu mask. The silhouette
-        // starts 15 DIPs below the top and ends 7 DIPs past the bottom.
-        let inset = 1.5 * scale;
+        let texture = shared_shadow(compositor, scale, crate::pane::menu::CORNER_RADIUS)?;
         caster.SetSize(Vector2 {
-            x: (width as f32 - 2.0 * inset).max(1.0),
-            y: (height as f32 - 8.0 * scale).max(1.0),
+            x: host_width as f32,
+            y: host_height as f32,
         })?;
-        caster.SetOffset(Vector3 {
-            x: pad.side as f32 + inset,
-            y: pad.top as f32 + 15.0 * scale,
-            z: 0.0,
-        })?;
-        let shadow = compositor.CreateDropShadow()?;
-        shadow.SetBlurRadius(17.0 * scale)?;
-        shadow.SetOpacity(0.255)?;
-        if let Some(mask) = self.rounded_mask.mask_brush() {
-            shadow.SetMask(&mask)?;
-        }
-        caster.SetShadow(&shadow)?;
+        caster.SetBrush(texture.brush())?;
         motion.Children()?.InsertAtBottom(&caster)?;
         viewport.Children()?.InsertAtBottom(&motion)?;
         target.SetRoot(&viewport)?;
@@ -161,6 +326,7 @@ impl Acrylic {
             viewport,
             motion,
             clip,
+            _texture: texture,
             _target: target,
             _window: window,
         })
@@ -208,6 +374,28 @@ mod tests {
             assert_eq!(top, pad.top);
             assert_eq!(top + extent, pad.top + height + pad.bottom);
             assert_eq!(pad.reveal(height, distance), (0, pad.top + height));
+        }
+    }
+
+    #[test]
+    fn hollow_shadow_keeps_menu_interior_completely_clear() {
+        for scale in [1.0_f32, 1.5, 2.0] {
+            let (insets, pixels) = super::hollow_shadow_pixels(scale, 8.0);
+            let width = (insets[0] + insets[2] + 2) as usize;
+            let height = (insets[1] + insets[3] + 2) as usize;
+            // Center 2x2 stretchable interior must be completely transparent so
+            // HostBackdropBrush never samples dark shadow behind translucent glass.
+            for y in insets[1] as usize..insets[1] as usize + 2 {
+                for x in insets[0] as usize..insets[0] as usize + 2 {
+                    assert_eq!(pixels[y * width + x], 0, "interior pixel ({x},{y}) not transparent");
+                }
+            }
+            // Pixels just outside the bottom edge must carry a soft outer drop shadow.
+            let pad = Padding::at_scale(scale);
+            let bottom_y = height - pad.bottom as usize + (2.0 * scale).round() as usize;
+            let mid_x = width / 2;
+            let alpha = pixels[bottom_y * width + mid_x] >> 24;
+            assert!(alpha >= 10, "expected outer drop shadow below menu, got alpha={alpha}");
         }
     }
 }

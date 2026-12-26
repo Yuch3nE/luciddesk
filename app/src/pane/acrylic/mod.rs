@@ -43,6 +43,7 @@ impl Drop for PowerNotification {
 
 pub(super) fn clear_thread_cache() {
     refraction::invalidate_wallpaper();
+    menu_shadow::clear_thread_cache();
     runtime::clear_thread_cache();
 }
 
