@@ -9,7 +9,8 @@ use luciddesk_window::composition::{
 use std::{
     cell::RefCell,
     collections::HashMap,
-    rc::{Rc, Weak},
+    sync::{Arc, Weak},
+    time::{Duration, Instant},
 };
 use windows::{
     Foundation::PropertyValue,
@@ -21,9 +22,10 @@ use windows::{
             CompositionEffectFactory, CompositionEffectSourceParameter, Compositor,
         },
     },
-    Win32::Graphics::Direct2D::CLSID_D2D1Composite,
+    Win32::{Foundation::HWND, Graphics::Direct2D::CLSID_D2D1Composite},
     core::{GUID, HSTRING, Interface, Result},
 };
+use windows_sys::Win32::UI::WindowsAndMessaging::{KillTimer, SetTimer};
 
 // D2D1 SaturationEffect CLSID ({5CB2D9CF-327D-459F-A0CE-40C0B2086BF7}).
 const CLSID_D2D1_SATURATION: GUID = GUID::from_u128(0x5cb2_d9cf_327d_459f_a0ce_40c0_b208_6bf7);
@@ -276,7 +278,7 @@ impl Cache {
         &self,
         compositor: &Compositor,
         key: (u32, u32, u32, bool, bool),
-    ) -> Result<Rc<NineGridTexture>> {
+    ) -> Result<Arc<NineGridTexture>> {
         let mut cache = self.tiles.borrow_mut();
         if let Some(tile) = cache.get(&key).and_then(Weak::upgrade) {
             return Ok(tile);
@@ -308,9 +310,9 @@ impl Cache {
                 }
             })
             .collect();
-        let tile = Rc::new(NineGridTexture::upload(compositor, cap, &rim)?);
+        let tile = Arc::new(NineGridTexture::upload(compositor, cap, &rim)?);
         cache.retain(|_, value| value.strong_count() > 0);
-        cache.insert(key, Rc::downgrade(&tile));
+        cache.insert(key, Arc::downgrade(&tile));
         Ok(tile)
     }
 }
@@ -334,6 +336,41 @@ fn fallback_tint(dark: bool, strength: u8) -> Color {
     }
 }
 
+// A paused player might never deliver its first frame. Wake the normal paint
+// path once to crossfade to the tinted fallback instead of waiting indefinitely.
+struct FirstFrameWait {
+    hwnd: HWND,
+    deadline: Instant,
+}
+
+impl FirstFrameWait {
+    const TIMER: usize = 0x4c5204;
+    const TIMEOUT: Duration = Duration::from_millis(350);
+
+    fn new(hwnd: HWND) -> Option<Self> {
+        unsafe extern "system" fn wake(
+            hwnd: windows_sys::Win32::Foundation::HWND,
+            _: u32,
+            id: usize,
+            _: u32,
+        ) {
+            unsafe { KillTimer(hwnd, id) };
+            common::invalidate(hwnd);
+        }
+        let deadline = Instant::now() + Self::TIMEOUT;
+        let timer = unsafe {
+            SetTimer(hwnd.0, Self::TIMER, Self::TIMEOUT.as_millis() as u32, Some(wake))
+        };
+        (timer != 0).then_some(Self { hwnd, deadline })
+    }
+}
+
+impl Drop for FirstFrameWait {
+    fn drop(&mut self) {
+        unsafe { KillTimer(self.hwnd.0, Self::TIMER) };
+    }
+}
+
 pub(super) struct Glass {
     pub(super) brush: CompositionBrush,
     coverage: CompositionColorBrush,
@@ -346,10 +383,20 @@ pub(super) struct Glass {
     wallpaper: super::refraction::Refraction,
     plate: CompositionEffectBrush,
     key: (u32, u32, u32, bool, bool),
-    rim: Option<Rc<NineGridTexture>>,
+    pub(super) rim: Option<Arc<NineGridTexture>>,
+    pending: Option<FirstFrameWait>,
 }
 
 impl Glass {
+    pub(super) fn defer_transition(&mut self, hwnd: HWND, entering: bool) -> bool {
+        if !entering {
+            self.pending = None;
+        } else if self.pending.is_none() {
+            self.pending = FirstFrameWait::new(hwnd);
+        }
+        self.pending.is_some()
+    }
+
     pub(super) fn resize(
         &mut self,
         pane: &Acrylic,
@@ -439,12 +486,26 @@ impl Acrylic {
             glass.wallpaper = Default::default();
             None
         };
+        if enabled && next.is_none()
+            && glass.pending.as_ref().is_some_and(|wait| Instant::now() < wait.deadline)
+            && glass.wallpaper.awaiting_frame()
+        {
+            return Ok(false);
+        }
         let source = next.as_ref().unwrap_or(&glass.clear);
         if source != &glass.source {
             glass
                 .plate
                 .SetSourceParameter(&HSTRING::from("Body"), source)?;
             glass.source = source.clone();
+        }
+        if glass.pending.is_some() {
+            let background = super::material::Background { brush: glass.brush.clone(), host: None };
+            drop(slot);
+            self.replace_background(background, self.animate_material())?;
+            if let Some(glass) = self.glass.borrow_mut().as_mut() {
+                glass.pending = None;
+            }
         }
         Ok(next.is_some())
     }
@@ -538,6 +599,7 @@ impl Acrylic {
             plate,
             key: (0, 0, 0, false, false),
             rim: None,
+            pending: None,
         };
         glass.resize(self, w, h, r)?;
         *slot = Some(glass);

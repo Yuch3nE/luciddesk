@@ -54,6 +54,8 @@ Mica 类材质反映壁纸来源，不能当作对窗口后方应用的实时模
 
 已建立捕获流时，即使还在等待首帧，也不会切换到静态壁纸。没有可用折射画刷时，`acrylic/glass.rs` 使用半透明主题底色和边缘高光。关闭折射后，自动字色仍可单独读取壁纸亮度。
 
+启用系统动画时，液态玻璃与其他材质之间使用同一套 200 毫秒背景交叉淡化。切入面板或搜索框的液态玻璃时，旧背景保留到首帧就绪。若折射不可用或等待超过 350 毫秒，则淡入主题底色。切出时，旧玻璃的边缘纹理保留到动画完成或被取消。首次绘制和滑块预览直接应用材质。
+
 ### 材质与边缘
 
 `acrylic/refraction/glass.hlsl` 对整面玻璃使用五点采样和 mip 纹理进行模糊。以下为三个强度位置的基准值，实际底色还受垂直渐变和边缘位置影响。
@@ -107,11 +109,12 @@ cargo test --locked -p luciddesk --bin luciddesk pane::acrylic::refraction::shad
 cargo test --locked -p luciddesk --bin luciddesk wallpaper_regions_match_full_frames -- --test-threads=1
 ```
 
-在交互桌面验证系统接口时可以单独运行以下测试。第一项要求主显示器使用静态壁纸，第二项会为测试窗口启动 Windows Graphics Capture 并检查订阅释放。
+在交互桌面验证系统接口时可以单独运行以下测试。第一项要求主显示器使用静态壁纸，第二项会为测试窗口启动 Windows Graphics Capture 并检查订阅释放。第三项使用模拟壁纸，在可见测试窗口的中心采样，检查四种材质与液态玻璃之间的双向过渡。
 
 ```text
 cargo test --locked -p luciddesk --bin luciddesk current_wallpaper_reaches_the_glass_brush -- --ignored --test-threads=1
 cargo test --locked -p luciddesk --bin luciddesk last_subscriber_hands_off_once_then_capture_stops -- --ignored --test-threads=1
+cargo test --locked -p luciddesk --bin luciddesk glass_crossfade_keeps_the_background_visible_on_screen -- --ignored --test-threads=1
 ```
 
 ## 模拟系统材质的配方

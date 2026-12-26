@@ -494,7 +494,18 @@ impl Surface {
                 // a transient window attaches or releases its live backdrop.
                 acrylic.disable_live_backdrop();
             }
-            acrylic.set_material(material, self.dark, preview)?;
+            use super::acrylic::MaterialChange;
+            let change = if preview {
+                MaterialChange::Preview
+            } else if self.pane_shadow.is_some()
+                && material.base() == Backdrop::LiquidGlass
+                && super::interface_flags::refract_wallpaper()
+            {
+                MaterialChange::Refract
+            } else {
+                MaterialChange::Apply
+            };
+            acrylic.set_material(material, self.dark, change)?;
             self.native = true;
         } else if let Some(acrylic) = &self.acrylic {
             acrylic.visible(false)?;

@@ -313,7 +313,12 @@ impl Acrylic {
             state.next
         };
         let target = next.brush.clone();
-        let outgoing_host = Mutex::new(old.host.clone());
+        // NineGridTexture::drop disconnects its source. Keeping the effect
+        // brush alone would leave the entire fade graph with an empty input.
+        let rim = self.glass.borrow().as_ref()
+            .filter(|glass| glass.brush == old.brush)
+            .and_then(|glass| glass.rim.clone());
+        let outgoing = Mutex::new(Some((old.host.clone(), rim)));
         let completed = Arc::new(AtomicBool::new(false));
         let completion = completed.clone();
         let batch = compositor.CreateScopedBatch(CompositionBatchTypes::Animation)?;
@@ -328,7 +333,7 @@ impl Acrylic {
                 state.active = None;
                 drop(state);
                 // Release the outgoing backdrop as soon as the animation finishes.
-                drop(outgoing_host.lock().unwrap().take());
+                drop(outgoing.lock().unwrap().take());
             }
             Ok(())
         }));

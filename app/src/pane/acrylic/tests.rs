@@ -339,7 +339,7 @@ fn wallpaper_source_is_shared_across_windows_with_independent_effects() {
 
 impl Acrylic {
     fn material(&self, material: Backdrop, dark: bool) -> Result<()> {
-        self.set_material(material, dark, false)
+        self.set_material(material, dark, MaterialChange::Apply)
     }
 
     #[cfg(test)]
@@ -463,7 +463,7 @@ fn solid_preview_reuses_the_target_brush_and_settles_crossfade() {
     let target = acrylic.target_brush.borrow().as_ref().unwrap().brush.clone();
 
     for (color, opacity) in [(0xcab123, 1.0), (0xcab123, 0.35)] {
-        acrylic.set_material(Backdrop::Solid { color, opacity }, true, true).unwrap();
+        acrylic.set_material(Backdrop::Solid { color, opacity }, true, MaterialChange::Preview).unwrap();
         assert_eq!(acrylic.backdrop.Brush().unwrap(), target);
         acrylic.assert_solid_color(color, opacity);
         assert!(acrylic.transition.borrow().is_none());
@@ -492,7 +492,7 @@ fn failed_background_install_keeps_the_previous_fade_live() {
     assert_eq!(acrylic.backdrop.Brush().unwrap(), fade);
 
     acrylic.fail_brush_installs.set(1);
-    assert!(acrylic.set_material(solid, true, true).is_err());
+    assert!(acrylic.set_material(solid, true, MaterialChange::Preview).is_err());
     assert_eq!(acrylic.backdrop.Brush().unwrap(), fade);
 
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
@@ -502,6 +502,66 @@ fn failed_background_install_keeps_the_previous_fade_live() {
     }
     assert!(!acrylic.has_host_backdrop());
     acrylic.assert_solid_color(0x123456, 1.0);
+}
+
+#[test]
+fn glass_fades_hold_the_rim_until_completion_or_cancellation() {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{WS_EX_NOREDIRECTIONBITMAP, WS_POPUP};
+    let _sta = crate::pane::test_support::apartment();
+    let window = windows_window::Window::new("Glass resources")
+        .size(160, 100)
+        .style(WS_POPUP)
+        .ex_style(WS_EX_NOREDIRECTIONBITMAP)
+        .create().unwrap();
+    let mut pane = Acrylic::new_with_opacity(HWND(window.hwnd().cast()), 1.0).unwrap();
+    let solid = Backdrop::Solid { color: 0x123456, opacity: 1.0 };
+    pane.animations_override.set(Some(true));
+    pane.material(solid, true).unwrap();
+    let old = pane.backdrop.Brush().unwrap();
+    pane.set_material(Backdrop::LiquidGlass, true, MaterialChange::Refract).unwrap();
+    assert_eq!(pane.backdrop.Brush().unwrap(), old);
+    // Cancel before the first frame. A late refresh cannot restore glass.
+    pane.set_material(solid, true, MaterialChange::Preview).unwrap();
+    assert!(!pane.has_glass());
+    assert!(!pane.update_refraction(true, false, 160, 100, 0.).unwrap());
+    assert_eq!(pane.backdrop.Brush().unwrap(), old);
+
+    pane.animations_override.set(Some(false));
+    pane.set_material(Backdrop::LiquidGlass, true, MaterialChange::Refract).unwrap();
+    assert_ne!(pane.backdrop.Brush().unwrap(), old);
+    assert!(pane.transition.borrow().is_none());
+    pane.material(solid, true).unwrap();
+    assert!(!pane.has_glass());
+    assert!(pane.transition.borrow().is_none());
+    pane.animations_override.set(Some(true));
+
+    for floating in [false, true] {
+        if floating {
+            pane.enable_floating_glass();
+            pane.material(Backdrop::LiquidGlass, true).unwrap();
+        } else {
+            pane.set_material(Backdrop::LiquidGlass, true, MaterialChange::Refract).unwrap();
+            // A disabled or unavailable wallpaper must still fade to the tint.
+            assert!(!pane.update_refraction(false, false, 160, 100, 0.).unwrap());
+        }
+        assert!(pane.transition.borrow().is_some());
+        let rim = Arc::downgrade(pane.glass.borrow().as_ref().unwrap().rim.as_ref().unwrap());
+        pane.material(solid, true).unwrap();
+        assert!(!pane.has_glass());
+        assert!(rim.upgrade().is_some(), "the outgoing glass still samples its rim");
+        if floating {
+            pane.clear_transition().unwrap();
+        } else {
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+            while rim.upgrade().is_some() && std::time::Instant::now() < deadline {
+                windows_window::pump();
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+        }
+        assert!(rim.upgrade().is_none());
+        assert!(!pane.has_host_backdrop());
+        pane.assert_solid_color(0x123456, 1.);
+    }
 }
 
 #[test]
@@ -523,7 +583,7 @@ fn material_background_transitions_preserve_content() {
     acrylic.material(Backdrop::Acrylic.with_strength(75), false).unwrap();
     assert_eq!(original, acrylic.backdrop.Brush().unwrap(), "strength and theme reuse the graph");
     let preview = Backdrop::Acrylic.with_strength(25);
-    acrylic.set_material(preview, false, true).unwrap();
+    acrylic.set_material(preview, false, MaterialChange::Preview).unwrap();
     acrylic.assert_material_colors(preview, false);
     assert!(acrylic.transition.borrow().is_none());
     for material in [Backdrop::Mica, Backdrop::Acrylic, Backdrop::MicaAlt,

@@ -16,12 +16,20 @@ pub(super) struct Background {
     pub(super) host: Option<Arc<host::HostBackdrop>>,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(in crate::pane) enum MaterialChange {
+    Apply,
+    Preview,
+    Refract,
+}
+
 impl Acrylic {
-    pub(in crate::pane) fn set_material(&self, material: Backdrop, dark: bool, preview: bool) -> Result<()> {
+    pub(in crate::pane) fn set_material(&self, material: Backdrop, dark: bool, change: MaterialChange) -> Result<()> {
         #[cfg(test)]
         if self.fail_material_once.replace(false) {
             return Err(windows::Win32::Foundation::E_FAIL.into());
         }
+        let preview = change == MaterialChange::Preview;
         let animate = !preview && self.animate_material();
         let background = if let Backdrop::Solid { color, opacity } = material {
             let color = Color {
@@ -36,6 +44,7 @@ impl Acrylic {
                 if let Some(current) = current {
                     self.clear_transition()?;
                     current.SetColor(color)?;
+                    self.glass.borrow_mut().take();
                     self.material_brush.borrow_mut().take();
                     return self.visible(true);
                 }
@@ -44,8 +53,20 @@ impl Acrylic {
         } else {
             self.material_or_fallback(material, dark, animate)?
         };
-        let keep_glass = material.base() == Backdrop::LiquidGlass
-            && self.glass.borrow().as_ref().is_some_and(|glass| glass.brush == background.brush);
+        let keep_glass = if let Some(glass) = self.glass.borrow_mut().as_mut()
+            && glass.brush == background.brush
+        {
+            // Keep the installed material (including its host guard) until the
+            // desktop lens has an actual frame to fade to. First paint stays immediate.
+            let entering = animate && change == MaterialChange::Refract
+                && self.target_brush.borrow().as_ref().is_some_and(|old| old.brush != background.brush);
+            if glass.defer_transition(self.hwnd, entering) {
+                return Ok(());
+            }
+            true
+        } else {
+            false
+        };
         self.replace_background(background, animate)?;
         if !keep_glass {
             self.glass.borrow_mut().take();

@@ -188,6 +188,16 @@ pub(in crate::pane) struct Refraction {
 }
 
 impl Refraction {
+    // Called only when update returned no brush. A ready decode may have
+    // completed between registering for the repaint and this check.
+    pub(super) fn awaiting_frame(&self) -> bool {
+        !self.failed && (self.live.as_ref().is_some_and(capture::Live::has_stream)
+            || self.scene.as_ref().is_some_and(|scene| {
+                scene.renderer.get().is_none()
+                    && !matches!(*scene.loading.lock().unwrap(), Loading::Empty)
+            }))
+    }
+
     pub(in crate::pane) fn sample(&self) -> Option<Sample> {
         self.live
             .as_ref()
@@ -327,13 +337,9 @@ fn static_glass_survives_a_brightness_only_first_paint() {
     assert!(ink.sample().unwrap().same(&glass.sample().unwrap()));
 }
 
-#[test]
-#[ignore = "Requires a static Windows wallpaper on the primary monitor"]
-fn current_wallpaper_reaches_the_glass_brush() {
+#[cfg(test)]
+fn static_wallpaper_only() -> impl Drop {
     use crate::pane::interface_flags::LIVE_REFRACTION;
-    use std::time::{Duration, Instant};
-    use windows_sys::Win32::UI::WindowsAndMessaging::*;
-
     // Exercise the static decoder even when a live wallpaper player is running.
     struct RestoreLive(luciddesk_storage::WorkspaceStore, bool);
     impl Drop for RestoreLive {
@@ -346,7 +352,110 @@ fn current_wallpaper_reaches_the_glass_brush() {
         LIVE_REFRACTION.get(),
     );
     LIVE_REFRACTION.save(&restore.0, false).unwrap();
+    restore
+}
 
+#[test]
+#[ignore = "Samples a small visible test window on an interactive desktop"]
+fn glass_crossfade_keeps_the_background_visible_on_screen() {
+    use super::{Acrylic, MaterialChange};
+    use crate::pane::assets::Pixels;
+    use luciddesk_core::Backdrop;
+    use windows::Win32::{Foundation::RECT, UI::Shell::DWPOS_STRETCH};
+    use windows_sys::Win32::{
+        Graphics::Gdi::{GetDC, GetPixel, ReleaseDC},
+        UI::WindowsAndMessaging::*,
+    };
+    let _restore = static_wallpaper_only();
+    let _sta = crate::pane::test_support::apartment();
+    let window = windows_window::Window::new("Glass crossfade")
+        .size(128, 128)
+        .style(WS_POPUP)
+        .ex_style(WS_EX_NOREDIRECTIONBITMAP | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE)
+        .create().unwrap();
+    let hwnd = window.hwnd().cast();
+    let pane = Acrylic::new_with_opacity(HWND(hwnd), 1.0).unwrap();
+    pane.animations_override.set(Some(true));
+    let solid = Backdrop::Solid { color: 0xe03030, opacity: 1.0 };
+    pane.set_material(solid, true, MaterialChange::Apply).unwrap();
+    unsafe {
+        assert_ne!(SetWindowPos(hwnd, HWND_TOPMOST, 80, 80, 128, 128, SWP_NOACTIVATE | SWP_SHOWWINDOW), 0);
+    }
+    let sample = || {
+        windows_window::pump();
+        unsafe {
+            windows::Win32::Graphics::Dwm::DwmFlush().unwrap();
+            let dc = GetDC(std::ptr::null_mut());
+            let pixel = GetPixel(dc, 144, 144);
+            ReleaseDC(std::ptr::null_mut(), dc);
+            assert_ne!(pixel, 0xffff_ffff);
+            let [r, g, b, _] = pixel.to_le_bytes();
+            [r, g, b]
+        }
+    };
+    let mut bounds = RECT::default();
+    unsafe { windows::Win32::UI::WindowsAndMessaging::GetWindowRect(HWND(hwnd), &mut bounds) }.unwrap();
+    let scene = Rc::new(Scene::default());
+    *scene.loading.lock().unwrap() = Loading::Pending(Vec::new());
+    CURRENT.with_borrow_mut(|cache| *cache = Rc::downgrade(&scene));
+    let desktop = Desktop {
+        monitors: vec![Monitor { bounds, image: 0, placement: DWPOS_STRETCH }],
+        images: vec![([32., 32.], Pixels { width: 32, height: 32, data: [255, 72, 32, 255].repeat(32 * 32) })],
+        color: [0.; 3],
+    };
+    let mut delayed = Some(prepare(desktop, true));
+    for material in [solid, Backdrop::Acrylic, Backdrop::Mica, Backdrop::MicaAlt] {
+        pane.set_material(material, true, MaterialChange::Preview).unwrap();
+        for _ in 0..12 { sample(); }
+        for next in [Backdrop::LiquidGlass, material] {
+            let before = sample();
+            if next == Backdrop::LiquidGlass {
+                pane.set_material(next, true, MaterialChange::Refract).unwrap();
+                if let Some(ready) = delayed.take() {
+                    assert!(!pane.update_refraction(true, false, 128, 128, 0.).unwrap());
+                    for _ in 0..4 { assert_eq!(sample(), before); }
+                    *scene.loading.lock().unwrap() = ready;
+                }
+                assert!(pane.update_refraction(true, false, 128, 128, 0.).unwrap());
+            } else {
+                pane.set_material(next, true, MaterialChange::Apply).unwrap();
+            }
+            let start = std::time::Instant::now();
+            let mut frames = vec![];
+            while start.elapsed().as_millis() < 350 {
+                let color = sample();
+                if frames.last() != Some(&color) {
+                    frames.push(color);
+                }
+                std::thread::sleep(std::time::Duration::from_millis(4));
+            }
+            // The synthetic wallpaper has a strong blue channel. It must
+            // interpolate in both directions, never jump via the desktop.
+            let after = *frames.last().unwrap();
+            let (lo, hi) = (before[2].min(after[2]), before[2].max(after[2]));
+            assert!(hi - lo > 50, "test requires contrasting endpoints: {before:?} {after:?}");
+            assert!(
+                frames.iter().filter(|c| c[2] > lo + 8 && c[2] < hi - 8).count() >= 2,
+                "missing intermediate colors for {next:?}: {frames:?}"
+            );
+            for pixel in &frames {
+                for i in 0..3 {
+                    let lower = before[i].min(after[i]).saturating_sub(6);
+                    let upper = before[i].max(after[i]).saturating_add(6);
+                    assert!((lower..=upper).contains(&pixel[i]), "flash for {next:?}: {frames:?}");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+#[ignore = "Requires a static Windows wallpaper on the primary monitor"]
+fn current_wallpaper_reaches_the_glass_brush() {
+    use std::time::{Duration, Instant};
+    use windows_sys::Win32::UI::WindowsAndMessaging::*;
+
+    let _restore = static_wallpaper_only();
     let _sta = crate::pane::test_support::apartment();
     let window = windows_window::Window::new("Static wallpaper test")
         .size(160, 120)
@@ -367,7 +476,7 @@ fn current_wallpaper_reaches_the_glass_brush() {
         );
     }
     let mut pane = super::Acrylic::new_with_opacity(hwnd, 1.).unwrap();
-    pane.set_material(luciddesk_core::Backdrop::LiquidGlass, true, false)
+    pane.set_material(luciddesk_core::Backdrop::LiquidGlass, true, super::MaterialChange::Apply)
         .unwrap();
     pane.round_corners(160, 120, 16.).unwrap();
     let start = Instant::now();

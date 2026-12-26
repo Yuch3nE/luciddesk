@@ -12,6 +12,7 @@ use luciddesk_window::composition::host;
 mod runtime;
 mod menu_shadow;
 mod material;
+pub(super) use material::MaterialChange;
 use runtime::Runtime;
 
 use std::{
