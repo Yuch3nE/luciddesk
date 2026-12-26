@@ -1681,6 +1681,33 @@ fn panel_shadow_follows_material_threshold_without_tinting_the_panel() {
 }
 
 #[test]
+fn switching_to_auto_shadow_matches_a_fresh_panel_on_static_wallpaper() {
+    use crate::pane::acrylic::refraction::Sample;
+    use luciddesk_core::{AdaptiveText, Backdrop, TextShadow};
+
+    let _sta = crate::pane::test_support::apartment();
+    let mut model = sample_model();
+    model.items.clear();
+    model.backdrop = Backdrop::LiquidGlass;
+    model.dark = true;
+    model.options.adaptive_text = AdaptiveText::Panel;
+    model.options.text_protection = false;
+    // The panel uses white ink, but the right-hand buttons are over a bright strip.
+    let sample = Sample::split_at(300.).through(model.backdrop, model.dark);
+    let mut draw = |renderer: &mut Renderer, mode| {
+        model.options.text_shadow = mode;
+        renderer.ink.sync(Some(sample.clone()));
+        renderer.pixels(400, 240, 1., &model).unwrap()
+    };
+    let expected = draw(&mut Renderer::new().unwrap(), TextShadow::Auto);
+    for mode in [TextShadow::Off, TextShadow::On] {
+        let mut renderer = Renderer::new().unwrap();
+        assert!(draw(&mut renderer, mode) != expected);
+        assert!(draw(&mut renderer, TextShadow::Auto) == expected, "switching from {mode:?}");
+    }
+}
+
+#[test]
 fn live_ink_reuses_content_and_rebuilds_after_resize_or_source_loss() {
     use crate::pane::{acrylic::refraction::Sample, composition::Surface};
     use windows_sys::Win32::UI::WindowsAndMessaging::{WS_EX_NOREDIRECTIONBITMAP, WS_POPUP};
@@ -1762,6 +1789,7 @@ fn check_wallpaper_regions(layered: bool, shader: bool) {
         model.title = "设计资源 Design resources".into();
         model.backdrop = luciddesk_core::Backdrop::LiquidGlass;
         model.options.text_protection = false;
+        model.options.adaptive_text = luciddesk_core::AdaptiveText::Local;
         model.options.text_shadow = luciddesk_core::TextShadow::Auto;
         // A concurrent settings test toggles the process-wide DWM border.
         // Keep that decoration identical across the two render targets.
@@ -1808,7 +1836,16 @@ fn check_wallpaper_regions(layered: bool, shader: bool) {
                     local.paint_window(&partial.target, w, h, scale, &model, false, clip, region).unwrap()
                 };
                 if let Some(scene) = &local.text_scene {
-                    scene.paint(&mut local.ink, &model, false, dirty, &mut next).unwrap();
+                    scene
+                        .paint(
+                            &mut local.ink,
+                            &model,
+                            (w as f32 / scale, h as f32 / scale),
+                            false,
+                            dirty,
+                            &mut next,
+                        )
+                        .unwrap();
                 }
                 assert!(matches!(next, Redraw::Idle));
                 regions += usize::from(dirty.is_some());
@@ -1858,6 +1895,49 @@ fn check_wallpaper_regions(layered: bool, shader: bool) {
 }
 
 #[test]
+fn text_protection_toggle_animates_background_scrim_smoothly() {
+    let _sta = crate::pane::test_support::apartment();
+    let device = GpuDevice::new_warp().unwrap();
+    let bitmap = canvas::Offscreen::new(&device, 120, 80).unwrap();
+    let mut renderer = Renderer::new().unwrap();
+    let mut model = sample_model();
+    model.items.clear();
+    model.backdrop = luciddesk_core::Backdrop::LiquidGlass;
+    model.native_material = true;
+    model.options.border = false;
+    model.options.text_protection = false;
+    // Initial frame settles at 0 scrim without playing.
+    let (next, _) = renderer
+        .paint_window(&bitmap.target, 120, 80, 1.0, &model, true, false, None)
+        .unwrap();
+    assert!(matches!(next, Redraw::Idle));
+    let sample_alpha = || bitmap.pixels().unwrap()[(60 * 120 + 8) * 4 + 3];
+    assert_eq!(sample_alpha(), 0);
+
+    // Toggling text_protection ON starts a smooth fade returning Redraw::Full.
+    model.options.text_protection = true;
+    let (next, _) = renderer
+        .paint_window(&bitmap.target, 120, 80, 1.0, &model, true, false, None)
+        .unwrap();
+    assert!(matches!(next, Redraw::Full));
+    std::thread::sleep(std::time::Duration::from_millis(80));
+    let (mid_next, _) = renderer
+        .paint_window(&bitmap.target, 120, 80, 1.0, &model, true, false, None)
+        .unwrap();
+    let mid = sample_alpha();
+    assert!(mid > 0, "expected animated intermediate scrim alpha, got {mid}");
+    assert!(matches!(mid_next, Redraw::Full));
+
+    // Disabling animation settles immediately to full target scrim.
+    let (settled, _) = renderer
+        .paint_window(&bitmap.target, 120, 80, 1.0, &model, false, false, None)
+        .unwrap();
+    let end = sample_alpha();
+    assert!(end > mid, "expected settled scrim ({end}) > mid ({mid})");
+    assert!(matches!(settled, Redraw::Idle));
+}
+
+#[test]
 fn pointer_animation_keeps_its_clock_when_ink_also_changes() {
     let hover = RECT { left: 10, top: 60, right: 120, bottom: 200 };
     let caption = RECT { left: 60, top: 0, right: 240, bottom: 40 };
@@ -1880,6 +1960,7 @@ fn ink_animation_preserves_damage_across_partial_frames_and_merges_new_samples()
     let mut renderer = Renderer::new().unwrap();
     let mut model = sample_model();
     model.items.clear();
+    model.options.adaptive_text = luciddesk_core::AdaptiveText::Local;
     model.options.text_shadow = luciddesk_core::TextShadow::Off;
     model.backdrop = luciddesk_core::Backdrop::LiquidGlass;
     renderer.ink.sync(Some(Sample::split_at(620.)));
@@ -1913,6 +1994,7 @@ fn glass_title_uses_two_inks_without_changing_glyph_coverage() {
     let mut model = sample_model();
     model.title = "设计资源 Design resources".into();
     model.backdrop = luciddesk_core::Backdrop::LiquidGlass;
+    model.options.adaptive_text = luciddesk_core::AdaptiveText::Local;
     model.options.text_shadow = luciddesk_core::TextShadow::Off;
     model.options.text_protection = false;
     let scale = 1.5;
@@ -1949,6 +2031,7 @@ fn glass_header_buttons_follow_local_contrast_and_repaint_independently() {
     let mut renderer = Renderer::new().unwrap();
     let mut model = sample_model();
     model.backdrop = luciddesk_core::Backdrop::LiquidGlass;
+    model.options.adaptive_text = luciddesk_core::AdaptiveText::Local;
     model.options.text_shadow = luciddesk_core::TextShadow::Off;
     model.folder = Some(std::path::PathBuf::from(r"C:\Documents"));
     model.folder_navigation = [false, true];

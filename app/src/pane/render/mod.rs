@@ -40,6 +40,7 @@ use text_layer::{Caption, Glyphs, Run};
 use viewport::{Viewport, ViewportKey};
 
 const IMAGE_UPLOADS_PER_FRAME: usize = 8;
+const PROTECTION_FADE: Duration = Duration::from_millis(220);
 
 /// Parameters shared by the content swap chain and the retained text layer.
 #[derive(Clone, Copy)]
@@ -78,6 +79,7 @@ pub struct Renderer {
     ink: ink::Ink,
     text_scene: Option<text_layer::Scene>,
     tab_page: tabview::PageEnter,
+    protection_scrim: Option<luciddesk_window::controls::motion::ScalarMotion>,
     pub(super) marquee: Option<luciddesk_core::RectDip>,
     pub(super) item_menu_active: bool,
     #[cfg(test)]
@@ -99,6 +101,7 @@ impl Renderer {
             ink: ink::Ink::default(),
             text_scene: None,
             tab_page: tabview::PageEnter::default(),
+            protection_scrim: None,
             marquee: None,
             item_menu_active: false,
             #[cfg(test)]
@@ -131,6 +134,7 @@ impl Renderer {
         self.brushes = canvas::Brushes::default();
         *self.frame_cache.get_mut() = canvas::FrameCache::default();
         self.monitor = None;
+        self.protection_scrim = None;
     }
 
     pub(super) fn frame_scroll(&self) -> Option<f32> {
@@ -167,7 +171,20 @@ impl Renderer {
         let enter = self
             .tab_page
             .sample(now, animate, model.active_tab, &model.tabs);
-        let playing = enter.is_some() || layout.scrolling;
+        let contrast = panel_contrast(model);
+        let target_scrim = if model.show_background && model.native_material && model.options.text_protection {
+            contrast.scrim
+        } else {
+            0.0
+        };
+        let (scrim, scrim_playing) = match (&mut self.protection_scrim, animate && model.show_background && model.native_material) {
+            (Some(motion), true) => motion.retarget(target_scrim, now, true, PROTECTION_FADE),
+            _ => {
+                self.protection_scrim = Some(luciddesk_window::controls::motion::ScalarMotion::settled(target_scrim));
+                (target_scrim, false)
+            }
+        };
+        let playing = enter.is_some() || layout.scrolling || scrim_playing;
 
         // Merge wallpaper damage only if both layers still have the same layout.
         let dirty = dirty
@@ -182,27 +199,37 @@ impl Renderer {
             })
             .and_then(|r| paint.damage(self.ink.pending, r));
         let clip = dirty.map(|r| redraw::dip_rect(r, scale));
-        let contrast = panel_contrast(model);
+        let backing_active = scrim > 0.001;
         if let Some(scene) = &mut self.text_scene {
             scene.begin(clip.is_none(), model.hovered_item);
         } else {
+            self.ink.set_shadow_scale(super::theme::adaptive_shadow_scale(
+                backing_active,
+                scrim,
+            ));
             self.ink.begin(
                 clip.is_none(),
                 scale,
                 contrast.ink(),
                 model.options.text_shadow == luciddesk_core::TextShadow::Auto,
+                model.options.adaptive_text,
+                (paint.width as f32 / scale, paint.height as f32 / scale),
                 animate.then_some(now),
             );
         }
+        let shadow_opacity = super::theme::panel_shadow_opacity(
+            model.options.text_shadow,
+            model.backdrop,
+            contrast.light_text,
+            backing_active,
+            scrim,
+        );
         let (playing, mut next) = canvas::draw_cached(target, scale, &self.frame_cache, |pass| {
-            pass.set_text_shadow(
-                contrast.light_text,
-                model.options.text_shadow.opacity(model.backdrop),
-            );
+            pass.set_text_shadow(contrast.light_text, shadow_opacity);
             let brushes = canvas_result(self.brushes.get(
                 target,
                 pass,
-                chrome::palette(model, &contrast),
+                chrome::palette(model, &contrast, scrim),
             ))?;
             let mut frame = Frame {
                 target: pass,

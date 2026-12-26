@@ -368,8 +368,11 @@ impl Surface {
             self.pane_corner_radius = super::interface_flags::pane_corner_radius(m.options.corner_radius);
             self.pane_border = m.options.border;
             // Explicit contrast backing already guarantees contrast against its own tint.
-            self.auto_ink = m.show_background && m.options.text == luciddesk_core::PanelText::Auto
-                && !m.options.text_protection && match m.backdrop.base() {
+            self.auto_ink = m.show_background
+                && m.options.text == luciddesk_core::PanelText::Auto
+                && m.options.adaptive_text != luciddesk_core::AdaptiveText::Off
+                && !m.options.text_protection
+                && match m.backdrop.base() {
                     Backdrop::LiquidGlass => true,
                     Backdrop::Solid { opacity, .. } => opacity < 1.0,
                     Backdrop::Acrylic | Backdrop::Mica => m.backdrop.strength().unwrap_or(50) < 50,

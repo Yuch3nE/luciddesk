@@ -174,11 +174,27 @@ pub fn apply_fallback(format: &c::TextFormat) -> Result<()> {
 
 /// Normalize source-over alpha for four axial, four diagonal and (when
 /// adaptive) eight outer taps. Both D2D and the GPU text layer use this kernel.
+/// Attenuate text shadow opacity proportionally for semi-transparent glyphs
+/// (such as disabled `←`/`🏠` header buttons or muted column metadata) so a
+/// dark drop shadow never bleeds through a translucent stroke and turns it gray.
+pub(super) fn shadow_alpha_scale(alpha: f32) -> f32 {
+    if alpha >= 0.999 {
+        1.0
+    } else {
+        ((alpha - 0.30) / 0.70).clamp(0.0, 1.0).powi(2)
+    }
+}
+
 pub(super) fn shadow_weights(opacity: f32, adaptive: bool) -> [f32; 3] {
     let transmittance = 1.0 - opacity.clamp(0.0, 1.0);
-    let total = if adaptive { 8.0 } else { 6.0 };
-    let alpha = |weight: f32| 1.0 - transmittance.powf(weight / total);
-    [alpha(1.0), alpha(0.5), if adaptive { alpha(0.25) } else { 0.0 }]
+    if adaptive {
+        // Softer Gaussian balance: less harsh inner outline, smoother outer halo.
+        let alpha = |weight: f32| 1.0 - transmittance.powf(weight / 10.0);
+        [alpha(0.90), alpha(0.55), alpha(0.35)]
+    } else {
+        let alpha = |weight: f32| 1.0 - transmittance.powf(weight / 6.0);
+        [alpha(1.0), alpha(0.5), 0.0]
+    }
 }
 
 struct ShadowBrushes {
@@ -189,6 +205,9 @@ struct ShadowBrushes {
 
 fn shadow_taps(session: &c::DrawingSession<'_>, layout: &c::TextLayout, x: f32, y: f32, brushes: &ShadowBrushes) {
     let ShadowBrushes { axis, diagonal, feather } = brushes;
+    // Adaptive shadows use a gentle downward drop-shadow bias so glyphs lift
+    // cleanly off glass without a heavy dark stroke along their top edge.
+    let y = if feather.is_some() { y + 0.45 } else { y };
     for (dx, dy) in [(1.0, 0.0), (0.0, 1.0), (-1.0, 0.0), (0.0, -1.0)] {
         let origin = c::Vector2::new(x + dx, y + dy);
         c::draw_text_layout(session, origin, layout, &**axis);
@@ -197,8 +216,8 @@ fn shadow_taps(session: &c::DrawingSession<'_>, layout: &c::TextLayout, x: f32, 
         if let Some(outer) = feather {
             for offset in [-0.7, 0.7] {
                 let position = c::Vector2::new(
-                    x + 1.85 * dx - offset * dy,
-                    y + 1.85 * dy + offset * dx,
+                    x + 1.75 * dx - offset * dy,
+                    y + 1.75 * dy + offset * dx,
                 );
                 c::draw_text_layout(session, position, layout, &**outer);
             }
@@ -367,7 +386,11 @@ impl DrawPass<'_> {
     }
 
     pub(super) fn select_text_shadow(&self, ink: f32, local: Option<f32>) {
-        let opacity = local.unwrap_or(self.default_shadow);
+        self.select_text_shadow_scaled(ink, local, 1.0);
+    }
+
+    pub(super) fn select_text_shadow_scaled(&self, ink: f32, local: Option<f32>, glyph_alpha: f32) {
+        let opacity = local.unwrap_or(self.default_shadow) * shadow_alpha_scale(glyph_alpha);
         let adaptive = local.is_some();
         let style = (ink, opacity, adaptive);
         if self.shadow_style.replace(style) == style { return; }

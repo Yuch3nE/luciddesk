@@ -70,17 +70,12 @@ impl<'a> Colors<'a> {
     }
 }
 
-fn background(model: &GroupModel, contrast: &PanelContrast) -> ColorF {
+fn background(model: &GroupModel, contrast: &PanelContrast, scrim: f32) -> ColorF {
     if !model.show_background {
         return ColorF::new(0.0, 0.0, 0.0, 0.0);
     }
     let base = contrast.base();
     if model.native_material {
-        let scrim = if model.options.text_protection {
-            contrast.scrim
-        } else {
-            0.0
-        };
         return ColorF::new(base, base, base, scrim);
     }
     if let Some(fallback) = theme::mica_fallback(model.backdrop, model.dark) {
@@ -98,26 +93,39 @@ fn background(model: &GroupModel, contrast: &PanelContrast) -> ColorF {
     ColorF::new(base, base, base, 1.0)
 }
 
-pub(super) fn palette(model: &GroupModel, contrast: &PanelContrast) -> [ColorF; BRUSH_COUNT] {
+pub(super) fn palette(
+    model: &GroupModel,
+    contrast: &PanelContrast,
+    scrim: f32,
+) -> [ColorF; BRUSH_COUNT] {
     let ink = contrast.ink();
     let solid = |alpha| ColorF::new(ink, ink, ink, alpha);
-    let highlight =
-        |light: f32, dark: f32| solid((if contrast.light_text { light } else { dark }) / 255.0);
+    let is_glass = model.backdrop.base() == luciddesk_core::Backdrop::LiquidGlass;
+    let highlight = |light: f32, dark: f32, glass_dark: f32| {
+        let level = if contrast.light_text {
+            light
+        } else if is_glass {
+            glass_dark
+        } else {
+            dark
+        };
+        solid(level / 255.0)
+    };
     [
-        background(model, contrast),
+        background(model, contrast, scrim),
         solid(1.0),
         solid(0.85),
-        solid(0.64),
+        solid(if is_glass { 0.70 } else { 0.64 }),
         theme::panel_divider(contrast.light_text, model.backdrop),
         solid(0.08),
         solid(0.48),
         solid(0.68),
         solid(0.04),
         solid(0.24),
-        highlight(26.0, 16.0),
-        highlight(54.0, 32.0),
-        highlight(43.0, 22.0),
-        highlight(61.0, 40.0),
+        highlight(26.0, 16.0, 22.0),
+        highlight(54.0, 32.0, 42.0),
+        highlight(43.0, 22.0, 30.0),
+        highlight(61.0, 40.0, 50.0),
         solid(if contrast.light_text { 0.72 } else { 0.65 }),
     ]
 }

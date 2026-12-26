@@ -155,10 +155,49 @@ pub(super) fn panel_divider(
     dark: bool,
     backdrop: luciddesk_core::Backdrop,
 ) -> windows_canvas::ColorF {
-    stroke_color(
-        if dark { 0x15ffffff } else { 0x0f000000 },
-        stroke_opacity(backdrop),
-    )
+    let argb = if backdrop.base() == luciddesk_core::Backdrop::LiquidGlass {
+        if dark { 0x1cffffff } else { 0x18000000 }
+    } else if dark {
+        0x15ffffff
+    } else {
+        0x0f000000
+    };
+    stroke_color(argb, stroke_opacity(backdrop))
+}
+
+/// Attenuation factor for adaptive text shadows when a D2D contrast scrim is
+/// already drawn on top of the backdrop (the refraction readback does not see
+/// the D2D scrim, so scale down to avoid piling heavy shadows onto a dark veil).
+pub(super) fn adaptive_shadow_scale(text_protection: bool, scrim: f32) -> f32 {
+    if text_protection && scrim > 0.0 {
+        (1.0 - scrim * 1.4).clamp(0.45, 1.0)
+    } else {
+        1.0
+    }
+}
+
+/// Coordinated non-adaptive / fallback text shadow opacity for panels and search:
+/// - Scales with backdrop density via [`TextShadow::opacity`].
+/// - Attenuates automatic shadow when contrast backing (`text_protection`) is active.
+/// - Softens automatic white halos behind dark ink in Light mode to avoid chalky outlines.
+pub(super) fn panel_shadow_opacity(
+    mode: luciddesk_core::TextShadow,
+    backdrop: luciddesk_core::Backdrop,
+    light_text: bool,
+    text_protection: bool,
+    scrim: f32,
+) -> f32 {
+    let base = mode.opacity(backdrop);
+    if base <= 0.0 || mode != luciddesk_core::TextShadow::Auto {
+        return base;
+    }
+    let polarity = if light_text { 1.0 } else { 0.62 };
+    let backing = if text_protection && scrim > 0.0 {
+        (1.0 - scrim * 1.65).clamp(0.35, 1.0)
+    } else {
+        1.0
+    };
+    base * polarity * backing
 }
 
 /// Content-only colors. Never changes the material's theme or samples the desktop.
@@ -216,6 +255,18 @@ pub fn panel_contrast(
             scrim: 0.0,
         };
     }
+    if backdrop.base() == Backdrop::LiquidGlass {
+        // Higher Liquid Glass strength already carries a thicker smoky/frosted
+        // base tint, so taper the extra contrast backing smoothly from -50 to +50.
+        let light = forced.unwrap_or(dark);
+        let strength = backdrop.strength().unwrap_or(50);
+        let scrim = if light {
+            super::acrylic::glass_strength_ramp(strength, 0.32, 0.22, 0.10)
+        } else {
+            super::acrylic::glass_strength_ramp(strength, 0.36, 0.26, 0.12)
+        };
+        return PanelContrast { light_text: light, scrim };
+    }
     let (low, high, nominal) = if let Backdrop::Solid { color, opacity } = backdrop {
         let rgb = [
             (color >> 16 & 255) as f32 / 255.0,
@@ -228,9 +279,6 @@ pub fn panel_contrast(
             rgb.map(|c| c * alpha + 1.0 - alpha),
             rgb,
         )
-    } else if backdrop.base() == Backdrop::LiquidGlass {
-        // Opt-in text protection must handle any wallpaper color at all strengths.
-        ([0.; 3], [1.; 3], [if dark { 0. } else { 1. }; 3])
     } else {
         // Estimate how far a weakened native recipe can depart from its theme
         // base. This changes continuously with strength, rather than jumping
@@ -545,7 +593,40 @@ mod tests {
             );
             assert_eq!(forced.light_text, !dark);
             assert!(forced.scrim > 0.0);
+            let glass = panel_contrast(Backdrop::LiquidGlass, dark, PanelText::Auto, true);
+            assert_eq!(glass.light_text, dark);
+            assert!(
+                (0.20..=0.30).contains(&glass.scrim),
+                "default Liquid Glass backing should stay a translucent frosted veil, got {}",
+                glass.scrim
+            );
+            let light_glass =
+                panel_contrast(Backdrop::LiquidGlass.with_strength(0), dark, PanelText::Auto, true);
+            let dense_glass = panel_contrast(
+                Backdrop::LiquidGlass.with_strength(100),
+                dark,
+                PanelText::Auto,
+                true,
+            );
+            assert!(light_glass.scrim > glass.scrim && glass.scrim > dense_glass.scrim);
         }
+    }
+
+    #[test]
+    fn liquid_glass_auto_shadow_adapts_to_strength_backing_and_polarity() {
+        use luciddesk_core::{Backdrop, TextShadow};
+        let clear = TextShadow::Auto.opacity(Backdrop::LiquidGlass.with_strength(0));
+        let default = TextShadow::Auto.opacity(Backdrop::LiquidGlass);
+        let dense = TextShadow::Auto.opacity(Backdrop::LiquidGlass.with_strength(100));
+        assert!(clear > default && default > dense && dense > 0.1);
+
+        let dark_plain = panel_shadow_opacity(TextShadow::Auto, Backdrop::LiquidGlass, true, false, 0.22);
+        let light_plain = panel_shadow_opacity(TextShadow::Auto, Backdrop::LiquidGlass, false, false, 0.26);
+        let dark_backed = panel_shadow_opacity(TextShadow::Auto, Backdrop::LiquidGlass, true, true, 0.22);
+        assert!(light_plain < dark_plain, "light mode halo should be softer: {light_plain} vs {dark_plain}");
+        assert!(dark_backed < dark_plain, "contrast backing should attenuate auto shadow: {dark_backed} vs {dark_plain}");
+        assert!((adaptive_shadow_scale(false, 0.25) - 1.0).abs() < 1e-6);
+        assert!(adaptive_shadow_scale(true, 0.25) < 0.8);
     }
 
     #[test]

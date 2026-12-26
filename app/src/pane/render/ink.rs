@@ -2,13 +2,22 @@
 //! not a reason to repaint the content swap chain.
 use super::{Brush, ColorF, RECT, Rect, Redraw, Result, canvas, canvas_result};
 use crate::pane::acrylic::refraction::Sample;
+use luciddesk_core::AdaptiveText;
 use luciddesk_window::controls::motion::ScalarMotion;
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
-const FADE: Duration = Duration::from_millis(180);
-const EDGE_SLIDE: Duration = Duration::from_millis(32);
-const SHADOW_FADE: Duration = Duration::from_millis(100);
+const FADE: Duration = Duration::from_millis(240);
+const EDGE_SLIDE: Duration = Duration::from_millis(80);
+const SHADOW_FADE: Duration = Duration::from_millis(220);
+const SHADOW_RELEASE: Duration = Duration::from_millis(550);
+const SHADOW_HOLD: Duration = Duration::from_millis(750);
+
+enum ShadowUpdate {
+    None,
+    Changed,
+    Hold(Instant),
+}
 
 // Contrast hysteresis uses the destination, never the intermediate gray.
 struct Probe {
@@ -18,12 +27,64 @@ struct Probe {
     tone: f32,
     fade: Option<(Instant, f32)>,
     shadow: f32,
+    desired_shadow: f32,
+    shadow_hold_until: Option<Instant>,
+    shadow_duration: Duration,
     opacity: ScalarMotion,
     split: Option<(f32, bool)>,
     edge: ScalarMotion,
 }
 
 impl Probe {
+    fn update_shadow(&mut self, next: f32, live: bool, now: Instant) -> ShadowUpdate {
+        self.desired_shadow = next;
+        if !live {
+            self.shadow_hold_until = None;
+            self.shadow_duration = SHADOW_FADE;
+            if (next - self.shadow).abs() > 1e-4 {
+                self.shadow = next;
+                return ShadowUpdate::Changed;
+            }
+            return ShadowUpdate::None;
+        }
+        // Live wallpaper asymmetric attack/hold/release with deadband:
+        // rise responsively for legibility, hold through brief dark gaps so
+        // fast-moving textures never flicker shadows on/off, then release slowly.
+        if next > self.shadow {
+            let significant = if self.shadow == 0.0 {
+                next >= 0.15
+            } else {
+                next - self.shadow >= 0.10
+            };
+            if significant {
+                self.shadow = next;
+                self.shadow_hold_until = Some(now + SHADOW_HOLD);
+                self.shadow_duration = SHADOW_FADE;
+                return ShadowUpdate::Changed;
+            }
+            if self.shadow > 0.0 {
+                self.shadow_hold_until = Some(now + SHADOW_HOLD);
+            }
+            return ShadowUpdate::None;
+        }
+        if self.shadow > 0.0 && next >= self.shadow - 0.05 {
+            self.shadow_hold_until = Some(now + SHADOW_HOLD);
+            return ShadowUpdate::None;
+        }
+        if let Some(until) = self.shadow_hold_until
+            && now < until
+        {
+            return ShadowUpdate::Hold(until);
+        }
+        if next == 0.0 || self.shadow - next >= 0.10 {
+            self.shadow = next;
+            self.shadow_hold_until = None;
+            self.shadow_duration = SHADOW_RELEASE;
+            return ShadowUpdate::Changed;
+        }
+        ShadowUpdate::None
+    }
+
     fn frame(&mut self, now: Option<Instant>) -> f32 {
         let goal = if self.light { 1.0 } else { 0.0 };
         if let Some(now) = now
@@ -32,8 +93,9 @@ impl Probe {
             let (start, from) = *self.fade.get_or_insert((now, self.tone));
             let t = now.saturating_duration_since(start).as_secs_f32() / FADE.as_secs_f32();
             if t < 1.0 {
-                // Ease both ends so even the first frame stays close to the last visible tone.
-                self.tone = from + (goal - from) * t * t * (3.0 - 2.0 * t);
+                // C2-continuous smootherstep avoids start/stop jerk during 60 FPS fades.
+                let eased = t * t * t * (t * (t * 6.0 - 15.0) + 10.0);
+                self.tone = from + (goal - from) * eased;
                 return self.tone;
             }
         }
@@ -49,6 +111,7 @@ type Area = [i32; 4];
 #[derive(Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord)]
 enum Motion {
     #[default]
+    Hold,
     Shadow,
     Tone,
     Edge,
@@ -57,29 +120,57 @@ enum Motion {
 impl Motion {
     fn interval(self, busy: bool) -> Duration {
         let ms = match (self, busy) {
-            (Self::Edge, false) => 16,
-            (Self::Tone, false) | (Self::Edge, true) => 33,
-            (Self::Shadow, false) | (Self::Tone, true) => 50,
-            (Self::Shadow, true) => 67,
+            (Self::Edge | Self::Tone, false) => 16,
+            (Self::Shadow | Self::Hold, false) => 24,
+            (Self::Edge | Self::Tone, true) => 33,
+            (Self::Shadow | Self::Hold, true) => 50,
         };
         Duration::from_millis(ms)
     }
 }
 
-#[derive(Default)]
 pub(super) struct Ink {
     sample: Option<Sample>,
     areas: HashMap<(Area, bool), Probe>,
     previous: HashMap<(Area, bool), Probe>,
     pub(super) pending: Redraw,
     motion: Motion,
+    hold_until: Option<Instant>,
     last_paint: Option<Instant>,
     busy_until: Option<Instant>,
     scale: f32,
     default_tone: f32,
     adaptive_shadow: bool,
+    shadow_scale: f32,
+    mode: AdaptiveText,
+    panel_bounds: [f32; 4],
+    panel_light: Option<bool>,
     frame: Option<Instant>,
     from_theme: Option<f32>,
+}
+
+impl Default for Ink {
+    fn default() -> Self {
+        Self {
+            sample: None,
+            areas: HashMap::new(),
+            previous: HashMap::new(),
+            pending: Redraw::Idle,
+            motion: Motion::Hold,
+            hold_until: None,
+            last_paint: None,
+            busy_until: None,
+            scale: 1.0,
+            default_tone: 1.0,
+            adaptive_shadow: false,
+            shadow_scale: 1.0,
+            mode: AdaptiveText::Local,
+            panel_bounds: [0.0, 0.0, 1.0, 1.0],
+            panel_light: None,
+            frame: None,
+            from_theme: None,
+        }
+    }
 }
 
 impl Ink {
@@ -93,16 +184,149 @@ impl Ink {
     }
 
     pub(super) fn delay(&self, now: Instant) -> Duration {
-        let Some(last) = self.last_paint else {
-            return Duration::ZERO;
-        };
         if !matches!(self.pending, Redraw::Items(_)) {
             return Duration::ZERO;
         }
+        if self.motion == Motion::Hold
+            && let Some(until) = self.hold_until
+        {
+            return until.saturating_duration_since(now);
+        }
+        let Some(last) = self.last_paint else {
+            return Duration::ZERO;
+        };
         let busy = self.busy_until.is_some_and(|until| now < until);
         self.motion
             .interval(busy)
             .saturating_sub(now.saturating_duration_since(last))
+    }
+
+    pub(super) fn set_shadow_scale(&mut self, scale: f32) {
+        let scale = scale.clamp(0.0, 1.0);
+        if (self.shadow_scale - scale).abs() <= 1e-4 {
+            return;
+        }
+        self.shadow_scale = scale;
+        if let Some(sample) = self.sample.clone() {
+            self.apply_sample_to_areas(&sample);
+        }
+    }
+
+    fn evaluate_target(
+        sample: &Sample,
+        mode: AdaptiveText,
+        panel_light: Option<bool>,
+        bounds: [f32; 4],
+        previous: Option<bool>,
+        text: bool,
+        adaptive_shadow: bool,
+        shadow_scale: f32,
+    ) -> (bool, f32, Option<(f32, bool)>) {
+        let (light, raw_shadow, split) = if mode == AdaptiveText::Panel {
+            let light = panel_light.unwrap_or_else(|| sample.evaluate_panel(bounds, previous));
+            let shadow = if adaptive_shadow {
+                sample.evaluate_shadow_for_ink(bounds, light)
+            } else {
+                0.0
+            };
+            (light, shadow, None)
+        } else {
+            sample.evaluate(bounds, previous, text)
+        };
+        let shadow = if shadow_scale < 0.999 {
+            (raw_shadow * shadow_scale * 20.0).round() / 20.0
+        } else {
+            raw_shadow
+        };
+        (light, shadow, split)
+    }
+
+    fn apply_sample_to_areas(&mut self, sample: &Sample) -> bool {
+        let mut changed = false;
+        let prev_panel = self.panel_light;
+        self.panel_light = (self.mode == AdaptiveText::Panel)
+            .then(|| sample.evaluate_panel(self.panel_bounds, prev_panel));
+        // Fast path: in Panel mode with fixed shadows, unchanged whole-panel polarity
+        // means zero probes can change — O(1) across the entire panel.
+        if self.mode == AdaptiveText::Panel
+            && !self.adaptive_shadow
+            && prev_panel.is_some()
+            && self.panel_light == prev_panel
+            && self.areas.values().all(|p| p.split.is_none() && Some(p.light) == self.panel_light)
+        {
+            return false;
+        }
+        let mode = self.mode;
+        let panel_light = self.panel_light;
+        let adaptive_shadow = self.adaptive_shadow;
+        let shadow_scale = self.shadow_scale;
+        let live = sample.is_live();
+        let now = self
+            .frame
+            .map_or_else(Instant::now, |frame| frame.max(Instant::now()));
+        for (&(area, text), probe) in &mut self.areas {
+            let bounds = area.map(|n| n as f32);
+            let (light, shadow, split) = Self::evaluate_target(
+                sample,
+                mode,
+                panel_light,
+                bounds,
+                Some(probe.light),
+                text,
+                adaptive_shadow,
+                shadow_scale,
+            );
+            let mut probe_changed =
+                split != probe.split || (split.is_none() && light != probe.light);
+            if adaptive_shadow {
+                match probe.update_shadow(shadow, live, now) {
+                    ShadowUpdate::Changed => {
+                        self.motion = self.motion.max(Motion::Shadow);
+                        probe_changed = true;
+                    }
+                    ShadowUpdate::Hold(until) => {
+                        if self.hold_until.is_none_or(|prev| until < prev) {
+                            self.hold_until = Some(until);
+                            self.pending.include_rect(probe.painted);
+                            changed = true;
+                        }
+                    }
+                    ShadowUpdate::None => {}
+                }
+            } else {
+                probe.desired_shadow = shadow;
+                probe.shadow = shadow;
+                probe.shadow_hold_until = None;
+            }
+            if probe_changed {
+                self.pending.include_rect(probe.painted);
+                changed = true;
+            }
+            if split != probe.split {
+                self.motion = Motion::Edge;
+                // Small steps already look continuous. Keep up with the wallpaper
+                // and snap on large jumps such as moving a pane to another screen.
+                if let Some((x, side)) = split
+                    && probe.split.is_none_or(|(prev, old)| {
+                        side != old || !(5.0..=18.0).contains(&(prev - x).abs())
+                    })
+                {
+                    probe.edge = ScalarMotion::settled(x);
+                }
+                // A moving boundary already transitions the line. Never fade
+                // the whole line through gray while it enters or leaves.
+                probe.tone = if light { 1. } else { 0. };
+                probe.fade = None;
+                probe.split = split;
+            }
+            if light != probe.light {
+                self.motion = self.motion.max(Motion::Tone);
+                // Retarget from the last displayed tone, including mid-fade reversals.
+                probe.light = light;
+                probe.fade = None;
+            }
+        }
+        changed
     }
 
     pub(super) fn sync(&mut self, sample: Option<Sample>) -> bool {
@@ -111,46 +335,11 @@ impl Ink {
             (Some(old), Some(new)) if old.same(new) => false,
             (Some(_), Some(new)) => {
                 // Sample once per wallpaper update. Animation frames only interpolate.
-                let mut changed = false;
-                for (&(area, text), probe) in &mut self.areas {
-                    let bounds = area.map(|n| n as f32);
-                    let (light, shadow, split) = new.evaluate(bounds, Some(probe.light), text);
-                    if split != probe.split
-                        || (split.is_none() && light != probe.light)
-                        || (self.adaptive_shadow && shadow != probe.shadow)
-                    {
-                        self.pending.include_rect(probe.painted);
-                        changed = true;
-                    }
-                    if split != probe.split {
-                        self.motion = Motion::Edge;
-                        // Small steps already look continuous. Keep up with the wallpaper
-                        // and snap on large jumps such as moving a pane to another screen.
-                        if let Some((x, side)) = split
-                            && probe.split.is_none_or(|(prev, old)| {
-                                side != old || !(5.0..=18.0).contains(&(prev - x).abs())
-                            })
-                        {
-                            probe.edge = ScalarMotion::settled(x);
-                        }
-                        // A moving boundary already transitions the line. Never fade
-                        // the whole line through gray while it enters or leaves.
-                        probe.tone = if light { 1. } else { 0. };
-                        probe.fade = None;
-                        probe.split = split;
-                    }
-                    probe.shadow = shadow;
-                    if light != probe.light {
-                        self.motion = self.motion.max(Motion::Tone);
-                        // Retarget from the last displayed tone, including mid-fade reversals.
-                        probe.light = light;
-                        probe.fade = None;
-                    }
-                }
-                changed
+                self.apply_sample_to_areas(new)
             }
             _ => {
                 // Gaining or losing the source can change every visible probe.
+                self.panel_light = None;
                 self.pending = Redraw::Full;
                 true
             }
@@ -159,7 +348,10 @@ impl Ink {
             // The wallpaper decoder finished after the initial theme-colored frame.
             self.from_theme = Some(self.default_tone);
         }
-        if changed && let Some(sample) = &sample {
+        if changed
+            && self.motion != Motion::Hold
+            && let Some(sample) = &sample
+        {
             sample.ink_changed();
         }
         self.sample = sample;
@@ -172,8 +364,28 @@ impl Ink {
         scale: f32,
         default_tone: f32,
         adaptive_shadow: bool,
+        mode: AdaptiveText,
+        panel_size: (f32, f32),
         frame: Option<Instant>,
     ) {
+        let bounds = [0.0, 0.0, panel_size.0.max(1.0), panel_size.1.max(1.0)];
+        // Fixed shadows skip local contrast sampling in panel mode. Refresh cached
+        // probes when Auto returns, even if the wallpaper and layout are unchanged.
+        let retarget = self.mode != mode
+            || (adaptive_shadow && !self.adaptive_shadow)
+            || (mode == AdaptiveText::Panel
+                && (self.panel_bounds != bounds || self.panel_light.is_none()));
+        self.mode = mode;
+        self.panel_bounds = bounds;
+        self.adaptive_shadow = adaptive_shadow;
+        if retarget {
+            if mode != AdaptiveText::Panel {
+                self.panel_light = None;
+            }
+            if let Some(sample) = self.sample.clone() {
+                self.apply_sample_to_areas(&sample);
+            }
+        }
         if full {
             std::mem::swap(&mut self.areas, &mut self.previous);
             self.areas.clear();
@@ -184,11 +396,11 @@ impl Ink {
         // paint_to includes all pending probes in this frame, even if Windows
         // originally requested a smaller hover region. Collect only future ticks.
         self.pending = Redraw::Idle;
-        self.motion = Motion::Shadow;
+        self.motion = Motion::Hold;
+        self.hold_until = None;
         self.last_paint = Some(frame.unwrap_or_else(Instant::now));
         self.scale = scale;
         self.default_tone = default_tone;
-        self.adaptive_shadow = adaptive_shadow;
         self.frame = frame;
     }
 
@@ -214,7 +426,7 @@ impl Ink {
     ) -> Result<()> {
         let (tone, opacity, split) = self.style(bounds, Some(painted));
         let draw = |tone: f32| -> Result<()> {
-            target.select_text_shadow(tone, opacity);
+            target.select_text_shadow_scaled(tone, opacity, alpha);
             if tone.to_bits() == self.default_tone.to_bits()
                 && let Some(brush) = fallback
             {
@@ -244,9 +456,14 @@ impl Ink {
         Ok(())
     }
 
-    pub(super) fn tone(&mut self, target: &canvas::DrawPass<'_>, bounds: [f32; 4]) -> f32 {
+    pub(super) fn tone_for_alpha(
+        &mut self,
+        target: &canvas::DrawPass<'_>,
+        bounds: [f32; 4],
+        alpha: f32,
+    ) -> f32 {
         let (tone, opacity) = self.sample_style(bounds);
-        target.select_text_shadow(tone, opacity);
+        target.select_text_shadow_scaled(tone, opacity, alpha);
         tone
     }
 
@@ -267,14 +484,32 @@ impl Ink {
         let area = key.map(|n| n as f32);
         let text = layout.is_some();
         let key = (key, text);
+        let mode = self.mode;
+        let panel_light = self.panel_light;
+        let adaptive_shadow = self.adaptive_shadow;
+        let shadow_scale = self.shadow_scale;
         let probe = self.areas.entry(key).or_insert_with(|| {
             self.previous.remove(&key).unwrap_or_else(|| {
-                let (light, shadow, split) = sample.evaluate(area, None, text);
+                let (light, shadow, split) = Self::evaluate_target(
+                    sample,
+                    mode,
+                    panel_light,
+                    area,
+                    None,
+                    text,
+                    adaptive_shadow,
+                    shadow_scale,
+                );
                 let tone = if light { 1.0 } else { 0.0 };
                 let tone = if split.is_some() {
                     tone
                 } else {
                     self.from_theme.unwrap_or(tone)
+                };
+                let initial_hold = if sample.is_live() && shadow > 0.0 {
+                    self.frame.map(|now| now + SHADOW_HOLD)
+                } else {
+                    None
                 };
                 Probe {
                     painted: RECT::default(),
@@ -282,17 +517,21 @@ impl Ink {
                     tone,
                     fade: None,
                     shadow,
+                    desired_shadow: shadow,
+                    shadow_hold_until: initial_hold,
+                    shadow_duration: SHADOW_FADE,
                     opacity: ScalarMotion::settled(shadow),
                     split,
                     edge: ScalarMotion::settled(split.map_or(0., |s| s.0)),
                 }
             })
         });
-        // Cover shadow taps, subpixel alignment and the pressed button offset.
+        // Cover shadow taps (including downward adaptive bias), subpixel alignment
+        // and the pressed button offset.
         let [x, y, w, h] = bounds;
         let rect = layout.unwrap_or_else(|| Rect::from_xywh(x, y, w, h));
         let scale = self.scale;
-        let pad = 2.0 * scale + 1.0;
+        let pad = 2.6 * scale + 1.0;
         probe.painted = RECT {
             left: (rect.left * scale - pad).floor() as i32,
             top: (rect.top * scale - pad).floor() as i32,
@@ -306,11 +545,33 @@ impl Ink {
         }
         let opacity = self.adaptive_shadow.then(|| {
             if let Some(now) = self.frame {
+                if let Some(until) = probe.shadow_hold_until
+                    && probe.desired_shadow < probe.shadow
+                {
+                    if now >= until {
+                        probe.shadow_hold_until = None;
+                        if probe.desired_shadow == 0.0
+                            || probe.shadow - probe.desired_shadow >= 0.10
+                        {
+                            probe.shadow = probe.desired_shadow;
+                            probe.shadow_duration = SHADOW_RELEASE;
+                        }
+                    } else {
+                        self.hold_until =
+                            Some(self.hold_until.map_or(until, |prev| prev.min(until)));
+                        self.pending.include_rect(probe.painted);
+                    }
+                }
                 let (opacity, playing) =
-                    probe.opacity.retarget(probe.shadow, now, true, SHADOW_FADE);
+                    probe.opacity.retarget(probe.shadow, now, true, probe.shadow_duration);
+                if playing {
+                    self.motion = self.motion.max(Motion::Shadow);
+                }
                 animating |= playing;
                 opacity
             } else {
+                probe.shadow = probe.desired_shadow;
+                probe.shadow_hold_until = None;
                 probe.opacity = ScalarMotion::settled(probe.shadow);
                 probe.shadow
             }
@@ -338,8 +599,12 @@ impl Ink {
 mod tests {
     use super::*;
 
+    fn begin_local(ink: &mut Ink, full: bool, shadow: bool, now: Option<Instant>) {
+        ink.begin(full, 1., 1.0, shadow, AdaptiveText::Local, (240., 120.), now);
+    }
+
     fn frame(ink: &mut Ink, now: Option<Instant>) -> (f32, bool) {
-        ink.begin(true, 1., 1.0, true, now);
+        begin_local(ink, true, true, now);
         let tone = ink.sample_style([80., 0., 40., 20.]).0;
         // This label stays on the dark half for the entire test.
         let expected = ink.sample.as_ref().map(|_| 0.0);
@@ -355,7 +620,7 @@ mod tests {
         let area = [0., 0., 100., 24.];
         let text = Some(Rect::from_xywh(0., 0., 100., 24.));
         ink.sync(Some(Sample::split_at(120.)));
-        ink.begin(true, 1., 1., true, Some(now));
+        begin_local(&mut ink, true, true, Some(now));
         ink.style(area, None);
         ink.style([120., 0., 100., 24.], text);
         assert!(!ink.finish());
@@ -363,9 +628,9 @@ mod tests {
 
         // A change to the supporting shadow alone is the least urgent.
         assert!(ink.sync(Some(Sample::split_at(75.))));
-        assert_eq!(ink.delay(now), ms(50));
+        assert_eq!(ink.delay(now), ms(24));
         assert!(ink.sync(Some(Sample::split_at(-10.))));
-        assert_eq!(ink.delay(now + ms(10)), ms(23));
+        assert_eq!(ink.delay(now + ms(10)), ms(6));
         // New samples cannot postpone a scheduled paint. A moving split takes priority.
         assert!(ink.sync(Some(Sample::split_at(175.))));
         assert_eq!(ink.delay(now + ms(10)), ms(6));
@@ -373,7 +638,7 @@ mod tests {
         assert_eq!(ink.delay(now + ms(10)), ms(23));
         assert_eq!(ink.delay(now + ms(33)), Duration::ZERO);
         let later = now + ms(310);
-        ink.begin(false, 1., 1., true, Some(later));
+        begin_local(&mut ink, false, true, Some(later));
         ink.style([120., 0., 100., 24.], text);
         ink.style(area, None);
         ink.finish();
@@ -392,7 +657,7 @@ mod tests {
         ink.sync(Some(Sample::split_at(50.)));
         let start = now;
         let mut previous = 1.;
-        for _ in 0..8 {
+        for _ in 0..20 {
             let (tone, active) = frame(&mut ink, Some(now));
             assert!(tone <= previous);
             previous = tone;
@@ -403,7 +668,7 @@ mod tests {
                 return;
             }
             let delay = ink.delay(now);
-            assert_eq!(delay, Duration::from_millis(33));
+            assert_eq!(delay, Duration::from_millis(16));
             now += delay;
         }
         panic!("fade never settled");
@@ -415,7 +680,7 @@ mod tests {
         let now = Instant::now();
         let area = [0., 0., 100., 24.];
         ink.sync(Some(Sample::split_at(65.)));
-        ink.begin(true, 1., 1., false, Some(now));
+        begin_local(&mut ink, true, false, Some(now));
         assert_eq!(
             ink.style(area, Some(Rect::from_xywh(0., 0., 100., 24.))).2,
             Some((65., true))
@@ -423,20 +688,20 @@ mod tests {
         assert_eq!(ink.style(area, None).2, None);
         assert!(!ink.finish());
         assert!(ink.sync(Some(Sample::split_at(75.))));
-        ink.begin(true, 1., 1., false, Some(now));
+        begin_local(&mut ink, true, false, Some(now));
         assert_eq!(
             ink.style(area, Some(Rect::from_xywh(0., 0., 100., 24.))).2,
             Some((65., true))
         );
         assert!(ink.finish());
-        ink.begin(true, 1., 1., false, Some(now + EDGE_SLIDE / 2));
+        begin_local(&mut ink, true, false, Some(now + EDGE_SLIDE / 2));
         let (edge, light) = ink
             .style(area, Some(Rect::from_xywh(0., 0., 100., 24.)))
             .2
             .unwrap();
         assert!(light && edge > 65. && edge < 75.);
         assert!(ink.finish());
-        ink.begin(true, 1., 1., false, None);
+        begin_local(&mut ink, true, false, None);
         assert_eq!(
             ink.style(area, Some(Rect::from_xywh(0., 0., 100., 24.))).2,
             Some((75., true))
@@ -444,7 +709,7 @@ mod tests {
         assert!(!ink.finish());
         assert!(!ink.sync(Some(Sample::split_at(75.))));
         assert!(ink.sync(Some(Sample::split_at(105.))));
-        ink.begin(true, 1., 1., false, Some(now + FADE));
+        begin_local(&mut ink, true, false, Some(now + FADE));
         assert_eq!(
             ink.style(area, Some(Rect::from_xywh(0., 0., 100., 24.))),
             (1., None, None)
@@ -458,23 +723,64 @@ mod tests {
         let area = [0., 0., 100., 24.];
         let now = Instant::now();
         ink.sync(Some(Sample::split_at(120.)));
-        ink.begin(true, 1., 1., true, Some(now));
+        begin_local(&mut ink, true, true, Some(now));
         assert_eq!(ink.sample_style(area), (1., Some(0.)));
         assert!(!ink.finish());
         assert!(ink.sync(Some(Sample::split_at(75.))));
-        ink.begin(true, 1., 1., true, Some(now));
+        begin_local(&mut ink, true, true, Some(now));
         assert_eq!(ink.sample_style(area), (1., Some(0.)));
         assert!(ink.finish());
-        ink.begin(true, 1., 1., true, Some(now + SHADOW_FADE));
+        begin_local(&mut ink, true, true, Some(now + SHADOW_FADE));
         let (tone, shadow) = ink.sample_style(area);
         assert_eq!(tone, 1.);
         assert!(shadow.unwrap() > 0.);
         assert!(!ink.finish());
         // Fixed shadow on or off uses the canvas setting and needs no shadow-only frames.
-        ink.begin(true, 1., 1., false, Some(now + SHADOW_FADE));
+        begin_local(&mut ink, true, false, Some(now + SHADOW_FADE));
         assert_eq!(ink.sample_style(area), (1., None));
         assert!(!ink.finish());
         assert!(!ink.sync(Some(Sample::split_at(120.))));
+    }
+
+    #[test]
+    fn panel_mode_keeps_all_labels_unified_and_fades_in_unison() {
+        let mut ink = Ink::default();
+        let now = Instant::now();
+        // Split at x=180 on a 240-wide panel: 75% dark, 25% bright -> panel stays white ink.
+        ink.sync(Some(Sample::split_at(180.)));
+        ink.begin(true, 1., 1.0, true, AdaptiveText::Panel, (240., 120.), Some(now));
+        let left = ink.style([10., 0., 80., 24.], Some(Rect::from_xywh(10., 0., 80., 24.)));
+        let right = ink.style([185., 0., 50., 24.], Some(Rect::from_xywh(185., 0., 50., 24.)));
+        assert_eq!(left.0, 1.0);
+        assert_eq!(right.0, 1.0, "right label stays unified white ink in Panel mode");
+        assert_eq!(left.2, None);
+        assert_eq!(right.2, None, "Panel mode never splits labels mid-word");
+        assert_eq!(left.1, Some(0.0));
+        assert!(right.1.unwrap() > 0.5, "bright-side label still gets local protective shadow");
+        assert!(!ink.finish());
+
+        // Wallpaper becomes mostly bright (split at x=40): entire panel fades to dark ink together.
+        assert!(ink.sync(Some(Sample::split_at(40.))));
+        ink.begin(true, 1., 1.0, true, AdaptiveText::Panel, (240., 120.), Some(now));
+        assert_eq!(
+            ink.style([10., 0., 80., 24.], Some(Rect::from_xywh(10., 0., 80., 24.))).0,
+            1.0
+        );
+        assert_eq!(
+            ink.style([185., 0., 50., 24.], Some(Rect::from_xywh(185., 0., 50., 24.))).0,
+            1.0
+        );
+        assert!(ink.finish());
+
+        ink.begin(true, 1., 1.0, true, AdaptiveText::Panel, (240., 120.), Some(now + FADE));
+        assert_eq!(
+            ink.style([10., 0., 80., 24.], Some(Rect::from_xywh(10., 0., 80., 24.))).0,
+            0.0
+        );
+        assert_eq!(
+            ink.style([185., 0., 50., 24.], Some(Rect::from_xywh(185., 0., 50., 24.))).0,
+            0.0
+        );
     }
 
     #[test]
@@ -496,6 +802,50 @@ mod tests {
         let (lighter, playing) = frame(&mut ink, Some(midway + FADE / 2));
         assert!(playing && lighter > gray && lighter < 1.0);
         assert_eq!(frame(&mut ink, Some(midway + FADE)), (1.0, false));
+    }
+
+    #[test]
+    fn live_shadow_holds_through_brief_gaps_and_releases_smoothly() {
+        let start = Instant::now();
+        let mut probe = Probe {
+            painted: RECT::default(),
+            light: true,
+            tone: 1.0,
+            fade: None,
+            shadow: 0.0,
+            desired_shadow: 0.0,
+            shadow_hold_until: None,
+            shadow_duration: SHADOW_FADE,
+            opacity: ScalarMotion::settled(0.0),
+            split: None,
+            edge: ScalarMotion::settled(0.0),
+        };
+        // Small noise below deadband on live wallpaper is ignored.
+        assert!(matches!(
+            probe.update_shadow(0.10, true, start),
+            ShadowUpdate::None
+        ));
+        assert_eq!(probe.shadow, 0.0);
+        // Sustained bright area triggers attack and arms hold.
+        assert!(matches!(
+            probe.update_shadow(0.55, true, start),
+            ShadowUpdate::Changed
+        ));
+        assert_eq!(probe.shadow, 0.55);
+        assert_eq!(probe.shadow_duration, SHADOW_FADE);
+        // Brief dark gap inside SHADOW_HOLD must hold steady instead of flickering off.
+        assert!(matches!(
+            probe.update_shadow(0.0, true, start + Duration::from_millis(200)),
+            ShadowUpdate::Hold(_)
+        ));
+        assert_eq!(probe.shadow, 0.55);
+        // Once SHADOW_HOLD expires, shadow releases slowly over SHADOW_RELEASE.
+        assert!(matches!(
+            probe.update_shadow(0.0, true, start + SHADOW_HOLD),
+            ShadowUpdate::Changed
+        ));
+        assert_eq!(probe.shadow, 0.0);
+        assert_eq!(probe.shadow_duration, SHADOW_RELEASE);
     }
 
     #[test]

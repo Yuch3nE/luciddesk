@@ -397,7 +397,7 @@ fn pane_shadow_switches_system_corners_and_restores_custom_clipping() {
 
 #[test]
 fn wallpaper_ink_respects_panel_text_and_backing() {
-    use luciddesk_core::PanelText;
+    use luciddesk_core::{AdaptiveText, PanelText};
     use windows_sys::Win32::UI::WindowsAndMessaging::*;
     let _sta = crate::pane::test_support::apartment();
     let window = windows_window::Window::new("Glass label contrast")
@@ -410,14 +410,17 @@ fn wallpaper_ink_respects_panel_text_and_backing() {
     let mut surface = Surface::new_pane(hwnd).unwrap();
     let model = std::cell::RefCell::new(crate::pane::tests::test_model("Contrast"));
     model.borrow_mut().backdrop = Backdrop::LiquidGlass;
-    for (text, backing, expected) in [
-        (PanelText::Auto, false, true),
-        (PanelText::Light, false, false),
-        (PanelText::Dark, false, false),
-        (PanelText::Auto, true, false),
-        (PanelText::Auto, false, true),
+    for (text, adaptive, backing, expected) in [
+        (PanelText::Auto, AdaptiveText::Panel, false, true),
+        (PanelText::Auto, AdaptiveText::Local, false, true),
+        (PanelText::Auto, AdaptiveText::Off, false, false),
+        (PanelText::Light, AdaptiveText::Panel, false, false),
+        (PanelText::Dark, AdaptiveText::Local, false, false),
+        (PanelText::Auto, AdaptiveText::Panel, true, false),
+        (PanelText::Auto, AdaptiveText::Panel, false, true),
     ] {
         model.borrow_mut().options.text = text;
+        model.borrow_mut().options.adaptive_text = adaptive;
         model.borrow_mut().options.text_protection = backing;
         surface.apply_pane(hwnd, &model).unwrap();
         assert_eq!(surface.auto_ink, expected);

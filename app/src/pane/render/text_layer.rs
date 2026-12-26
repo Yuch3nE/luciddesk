@@ -54,7 +54,7 @@ impl Run {
                 hover,
                 pressed,
             } => {
-                let tone = ink.tone(target, self.probe);
+                let tone = ink.tone_for_alpha(target, self.probe, self.alpha);
                 let brush = |alpha| {
                     canvas_result(target.cached_solid_brush(ColorF::new(tone, tone, tone, alpha)))
                 };
@@ -200,21 +200,35 @@ impl Scene {
         &self,
         ink: &mut Ink,
         model: &GroupModel,
+        panel_size: (f32, f32),
         animate: bool,
         dirty: Option<RECT>,
         next: &mut Redraw,
     ) -> Result<()> {
         let contrast = super::panel_contrast(model);
+        let shadow_scrim = if model.native_material { contrast.scrim } else { 0.0 };
         let scale = self.scale;
         let clip = dirty.map(|r| super::redraw::dip_rect(r, scale));
+        ink.set_shadow_scale(crate::pane::theme::adaptive_shadow_scale(
+            model.options.text_protection,
+            shadow_scrim,
+        ));
         ink.begin(
             clip.is_none(),
             scale,
             contrast.ink(),
             model.options.text_shadow == luciddesk_core::TextShadow::Auto,
+            model.options.adaptive_text,
+            panel_size,
             animate.then(Instant::now),
         );
-        let opacity = model.options.text_shadow.opacity(model.backdrop);
+        let opacity = crate::pane::theme::panel_shadow_opacity(
+            model.options.text_shadow,
+            model.backdrop,
+            contrast.light_text,
+            model.options.text_protection,
+            shadow_scrim,
+        );
         let drawn = model.options.text_shadow != luciddesk_core::TextShadow::Off
             && dirty.is_some_and(|r| self.gpu.borrow_mut().paint(self, ink, r, opacity));
         if !drawn {
@@ -253,6 +267,8 @@ impl Renderer {
         let eligible = !moving_or_sizing
             && surface.auto_ink
             && self.ink.has_live_sample()
+            && (model.options.adaptive_text == luciddesk_core::AdaptiveText::Local
+                || model.options.text_shadow == luciddesk_core::TextShadow::Auto)
             && self.marquee.is_none()
             && model.monitor.is_none()
             && !model.free_layout
@@ -303,7 +319,14 @@ impl Renderer {
         if let Some(scene) = &self.text_scene
             && (dirty.is_none() || !matches!(self.ink.pending, Redraw::Idle))
         {
-            scene.paint(&mut self.ink, model, animate, dirty, &mut next)?;
+            scene.paint(
+                &mut self.ink,
+                model,
+                (paint.width as f32 / scale, paint.height as f32 / scale),
+                animate,
+                dirty,
+                &mut next,
+            )?;
             if !surface.end_text_frame(only_ink, dirty)? {
                 if only_ink
                     && surface.partial_present()

@@ -48,15 +48,17 @@ float4 pixel(Vertex input) : SV_Target {
     float4 glyph = lerp(dark.Load(at), light.Load(at), tone);
     if (r.weights.x <= 0 || glyph.a >= 1) return glyph;
     float shade = 1 - tone;
+    // Match canvas.rs downward drop-shadow bias on adaptive shadows.
+    float2 sp = r.weights.z > 0 ? (p - float2(0, 0.45 * extent.z)) : p;
     float transmittance = 1;
     float2 axis = float2(1,0);
     [unroll] for (int i = 0; i < 4; ++i) {
         float2 side = float2(-axis.y, axis.x);
-        transmittance *= 1 - r.weights.x * coverage(p + extent.z*axis, r.bounds, shade, r.ink.w);
-        transmittance *= 1 - r.weights.y * coverage(p + extent.z*0.7*(axis + side), r.bounds, shade, r.ink.w);
+        transmittance *= 1 - r.weights.x * coverage(sp + extent.z*axis, r.bounds, shade, r.ink.w);
+        transmittance *= 1 - r.weights.y * coverage(sp + extent.z*0.7*(axis + side), r.bounds, shade, r.ink.w);
         if (r.weights.z > 0) {
-            transmittance *= 1 - r.weights.z * coverage(p + extent.z*(1.85*axis + 0.7*side), r.bounds, shade, r.ink.w);
-            transmittance *= 1 - r.weights.z * coverage(p + extent.z*(1.85*axis - 0.7*side), r.bounds, shade, r.ink.w);
+            transmittance *= 1 - r.weights.z * coverage(sp + extent.z*(1.75*axis + 0.7*side), r.bounds, shade, r.ink.w);
+            transmittance *= 1 - r.weights.z * coverage(sp + extent.z*(1.75*axis - 0.7*side), r.bounds, shade, r.ink.w);
         }
         axis = side;
     }

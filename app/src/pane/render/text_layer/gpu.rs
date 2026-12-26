@@ -230,7 +230,15 @@ impl Pipeline {
             restore
         };
         let mut flat = Ink::default();
-        flat.begin(true, scale, tone, false, None);
+        flat.begin(
+            true,
+            scale,
+            tone,
+            false,
+            luciddesk_core::AdaptiveText::Off,
+            (1.0, 1.0),
+            None,
+        );
         canvas::draw_cached(context, scale, &scene.cache, |target| {
             target.clear(ColorF::new(0., 0., 0., 0.));
             scene.draw_runs(target, &mut flat, None)
@@ -425,7 +433,6 @@ impl State {
         ];
         pipeline.frame.dirty = damage;
         let mut count = 0;
-        let mut common_shadow = None;
         for ((_, run), &b) in scene.runs.iter().zip(&masks.bounds) {
             if !intersects(b, damage) {
                 continue;
@@ -436,11 +443,10 @@ impl State {
                 let left_ink = if light { 1. } else { 0. };
                 (left_ink, 1. - left_ink, x * scene.scale)
             });
+            let alpha_scale = canvas::shadow_alpha_scale(run.alpha);
             let [axis, diagonal, feather] = match local {
-                Some(opacity) => canvas::shadow_weights(opacity, true),
-                None => {
-                    *common_shadow.get_or_insert_with(|| canvas::shadow_weights(opacity, false))
-                }
+                Some(opacity) => canvas::shadow_weights(opacity * alpha_scale, true),
+                None => canvas::shadow_weights(opacity * alpha_scale, false),
             };
             pipeline.frame.runs[count] = Params {
                 bounds: b,
@@ -490,6 +496,7 @@ mod tests {
         };
         let mut model = crate::pane::tests::test_model("Manual shadows");
         model.options.text_shadow = luciddesk_core::TextShadow::On;
+        model.options.adaptive_text = luciddesk_core::AdaptiveText::Local;
         let mut ink = Ink::default();
         let left = Some(RECT {
             left: 0,
@@ -499,7 +506,7 @@ mod tests {
         });
         let render = |scene: &Scene, ink: &mut Ink, region| {
             scene
-                .paint(ink, &model, false, region, &mut Redraw::Idle)
+                .paint(ink, &model, (200.0, 100.0), false, region, &mut Redraw::Idle)
                 .unwrap();
             surface.pixels().unwrap()
         };

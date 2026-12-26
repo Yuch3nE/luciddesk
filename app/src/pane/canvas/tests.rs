@@ -12,6 +12,15 @@ fn windows_text_failure_preserves_the_directwrite_error() {
 }
 
 #[test]
+fn shadow_alpha_scale_suppresses_bleed_through_dim_icons() {
+    assert!((shadow_alpha_scale(1.0) - 1.0).abs() < 1e-6);
+    assert!(shadow_alpha_scale(0.85) > 0.5 && shadow_alpha_scale(0.85) < 0.75);
+    assert!(shadow_alpha_scale(0.48) < 0.10);
+    assert!(shadow_alpha_scale(0.36) < 0.02);
+    assert_eq!(shadow_alpha_scale(0.25), 0.0);
+}
+
+#[test]
 fn adaptive_shadow_spreads_ink_without_a_hard_rim() {
     let _sta = crate::pane::test_support::apartment();
     let device = GpuDevice::new_warp().unwrap();

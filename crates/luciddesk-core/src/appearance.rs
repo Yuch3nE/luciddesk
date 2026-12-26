@@ -102,8 +102,12 @@ impl TextShadow {
         match self {
             Self::Off => 0.0,
             Self::On => 0.6,
-            // A clear lens leaves the underlying image unchanged beneath captions.
-            Self::Auto if material.base() == Backdrop::LiquidGlass => 0.55,
+            // Scale automatic Liquid Glass text shadow inversely with glass thickness:
+            // -50 (clear crystal): 0.54 -> 0 (default frost): 0.36 -> +50 (dense frost): 0.18.
+            Self::Auto if material.base() == Backdrop::LiquidGlass => {
+                let u = f32::from(material.strength().unwrap_or(50).min(100)) * 0.01;
+                0.54 - 0.36 * u
+            }
             // Stored 20 is slider -30.
             Self::Auto => match material.strength() {
                 Some(value) if value < 20 => 0.6 * f32::from(50 - value) / 50.0,

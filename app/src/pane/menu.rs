@@ -588,7 +588,18 @@ impl FlyoutMaterial {
 
     fn shadow_opacity(self) -> f32 {
         match self {
-            Self::Panel(material, mode) => mode.opacity(material),
+            Self::Panel(material, mode) => {
+                let base = mode.opacity(material);
+                // Floating Liquid Glass menus already carry HostBackdrop blur and a
+                // frosted veil, so keep automatic text shadow lighter than desktop panes.
+                if mode == luciddesk_core::TextShadow::Auto
+                    && material.base() == Backdrop::LiquidGlass
+                {
+                    base * 0.65
+                } else {
+                    base
+                }
+            }
             Self::Standard(_) | Self::Picker => 0.0,
         }
     }

@@ -28,7 +28,10 @@ impl FlyoutShadow {
             if self.cached.is_none() { self.opacity = 0.0; }
         }
         if let Some((_, mask)) = &self.cached {
-            target.draw_bitmap(mask, bounds, self.opacity);
+            // Light mode dark ink needs a subtler white halo than dark mode
+            // white ink needs a black drop shadow.
+            let effective = if dark { self.opacity } else { self.opacity * 0.62 };
+            target.draw_bitmap(mask, bounds, effective);
         }
     }
 
@@ -49,21 +52,31 @@ impl FlyoutShadow {
             draw_ink(&ink, &ink, &disabled);
         });
 
-        // Two symmetric passes in DIPs keep the halo centered at every DPI.
-        // Source-over softens thin strokes, with final opacity applied just once.
-        let soften = |src: &Bitmap, dst: &Bitmap, dx: f32, dy: f32| {
+        // Two-pass DIP blur with a gentle downward drop-shadow bias keeps menu
+        // captions grounded at every DPI without a top-heavy outline.
+        let soften = |src: &Bitmap, dst: &Bitmap, dx: f32, dy: f32, taps: &[(f32, f32)]| {
             target.with_target(dst, || {
                 target.clear(clear);
-                for (offset, alpha) in [
-                    (-1.0, 0.35), (-0.5, 0.55), (0.0, 0.88), (0.5, 0.55), (1.0, 0.35),
-                ] {
+                for &(offset, alpha) in taps {
                     let rect = Rect::from_xywh(dx * offset, dy * offset, bounds.width(), bounds.height());
                     target.draw_bitmap(src, &rect, alpha);
                 }
             });
         };
-        soften(&mask, &scratch, 1.0, 0.0);
-        soften(&scratch, &mask, 0.0, 1.0);
+        soften(
+            &mask,
+            &scratch,
+            1.0,
+            0.0,
+            &[(-1.0, 0.35), (-0.5, 0.55), (0.0, 0.88), (0.5, 0.55), (1.0, 0.35)],
+        );
+        soften(
+            &scratch,
+            &mask,
+            0.0,
+            1.0,
+            &[(-0.8, 0.30), (-0.3, 0.55), (0.2, 0.88), (0.7, 0.60), (1.2, 0.36)],
+        );
         Ok(mask)
     }
 }
