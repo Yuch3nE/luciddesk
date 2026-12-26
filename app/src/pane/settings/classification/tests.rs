@@ -1,4 +1,5 @@
 use super::*;
+use crate::pane::native_graphics::GpuDevice;
 
 pub(super) fn test_state() -> (tempfile::TempDir, Rc<RefCell<PaneApp>>) {
     let state = Rc::new(RefCell::new(crate::pane::tests::test_state()));
@@ -559,7 +560,7 @@ fn classification_stages_align_and_render() {
         name_regex: None,
     });
     settings.insert(KEY.into(), SettingValue::Text(encode(&rules).unwrap()));
-    let device = windows_canvas::GpuDevice::new_warp().unwrap();
+    let device = GpuDevice::new_warp().unwrap();
     let export = std::env::var_os("LUCIDDESK_TEST_EXPORT_SNAPSHOTS").is_some();
     for locale in 0..crate::i18n::LANGUAGES.len() - 1 {
         crate::i18n::with_locale(locale, || {
@@ -1462,7 +1463,7 @@ fn rule_presence_shrinks_and_regrows_the_original_slot() {
     assert_eq!(restoring.rule_rows[2].bounds.top, slot.top + slot.height() * 0.5);
 
     let painter = Painter::new().unwrap();
-    let device = windows_canvas::GpuDevice::new_warp().unwrap();
+    let device = GpuDevice::new_warp().unwrap();
     let target = canvas::Offscreen::new(&device, 780, 560).unwrap();
     for mut scene in [removing, restoring] {
         for row in &scene.rule_transitions {

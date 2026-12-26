@@ -29,7 +29,7 @@ fn plugin_content_draws_through_host_context_and_preserves_the_header() {
         client.tick(true, &Preferences::default());
         std::thread::sleep(std::time::Duration::from_millis(250));
     }
-    let device = windows_canvas::GpuDevice::new_warp().unwrap();
+    let device = crate::pane::native_graphics::GpuDevice::new_warp().unwrap();
     let mut drawing = Drawing::new().unwrap();
     for compact in [false, true] {
         let (width, height) = if compact { (320.0, 280.0) } else { (360.0, 600.0) };

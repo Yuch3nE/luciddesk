@@ -33,6 +33,7 @@ mod dwm {
 
 mod layer;
 pub(super) use layer::Layer;
+pub(super) use luciddesk_window::composition::GpuDevice;
 
 /// Declare after the COM/OLE apartment and before any windows or renderers.
 /// DXGI may unload helper DLLs on final release; doing that from a Windows TLS
@@ -53,12 +54,12 @@ impl Drop for GraphicsLifetime {
 }
 
 /// All pane, flyout, settings, and dialog contexts on the UI thread share one graphics device.
-pub fn gpu_device() -> Result<windows_canvas::GpuDevice> {
+pub fn gpu_device() -> Result<GpuDevice> {
     luciddesk_window::composition::gpu_device_with_fallback_log(|error| {
         luciddesk_diagnostics::log(
             luciddesk_diagnostics::Level::Warn,
             "pane.native_graphics",
-            &format!("Hardware rendering unavailable, using WARP: {error}"),
+            &format!("Preferred graphics device unavailable, trying fallback: {error}"),
         );
     })
 }

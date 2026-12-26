@@ -1,4 +1,5 @@
 use super::*;
+use crate::pane::native_graphics::GpuDevice;
 use std::cell::Cell;
 
 #[test]
@@ -306,7 +307,7 @@ fn settings_snapshot_skips_pointer_animation_and_erase_until_preferences_change(
 #[ignore = "Manual offscreen benchmark; timings are not CI assertions"]
 fn rendering_hot_paths_latency() {
     let _sta = crate::pane::test_support::apartment();
-    let device = windows_canvas::GpuDevice::new().unwrap();
+    let device = GpuDevice::new().unwrap();
     let surface = canvas::Offscreen::new(&device, 1000, 700).unwrap();
     let painter = Painter::new().unwrap();
     let frames = (0..24).map(|step| {
@@ -1345,7 +1346,7 @@ fn settings_layout_and_rendering_at_multiple_scales() {
     let painter = Painter::new().unwrap();
     let export_snapshots = std::env::var_os("LUCIDDESK_TEST_EXPORT_SNAPSHOTS").is_some();
     {
-        let device = windows_canvas::GpuDevice::new_warp().unwrap();
+        let device = GpuDevice::new_warp().unwrap();
         for (viewport_width, viewport_height) in [(800.0, 560.0), (940.0, 620.0)] {
             for at_bottom in [false, true] {
                 for scale in [1.0, 1.5, 2.0] {
@@ -1940,7 +1941,7 @@ fn text_shadow_segments_select_the_saved_mode_on_global_and_panel_pages() {
 #[test]
 fn title_badge_icon_and_text_share_a_visible_center() {
     let _sta = crate::pane::test_support::apartment();
-    let device = windows_canvas::GpuDevice::new_warp().unwrap();
+    let device = GpuDevice::new_warp().unwrap();
     let painter = Painter::new().unwrap();
     let mut scene = Scene::empty(Backdrop::Mica, 24.0, 0.0);
     // Exercise both whole and half-DIP origins from centered card layouts.
@@ -2063,7 +2064,7 @@ fn material_preview_fits_the_card_with_wrapped_text_and_narrow_windows() {
 fn material_choices_reach_the_preview_with_their_strength() {
     let _apartment = crate::pane::test_support::apartment();
     let painter = Painter::new().unwrap();
-    let device = windows_canvas::GpuDevice::new_warp().unwrap();
+    let device = GpuDevice::new_warp().unwrap();
     for dark in [false, true] {
         for (name, material) in [
             ("mica", Backdrop::Mica),
@@ -2438,7 +2439,7 @@ pub(in crate::pane) fn solid_settings_edit_preview_save_and_remember_style() {
 #[test]
 fn all_languages_layout_and_render_without_control_overflow() {
     let _apartment = crate::pane::test_support::apartment();
-    let device = windows_canvas::GpuDevice::new_warp().unwrap();
+    let device = GpuDevice::new_warp().unwrap();
     for locale in 0..7 {
         crate::i18n::with_locale(locale, || {
             let painter = Painter::new().unwrap();
@@ -3290,7 +3291,7 @@ fn available_update_keeps_the_title_and_emphasizes_view_in_all_languages() {
                 if locale == 0 && width == 940.0 {
                     let _apartment = crate::pane::test_support::apartment();
                     let painter = Painter::new().unwrap();
-                    let device = windows_canvas::GpuDevice::new_warp().unwrap();
+                    let device = GpuDevice::new_warp().unwrap();
                     let mut scene = with_titlebar(body, width, false);
                     scene.scroll_to(width, 700.0, &mut 0.0);
                     for dark in [false, true] {

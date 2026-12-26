@@ -1,4 +1,5 @@
 use super::*;
+use crate::pane::native_graphics::GpuDevice;
 use windows_sys::Win32::{
     Graphics::Gdi::ClientToScreen,
     UI::{Input::KeyboardAndMouse::*, WindowsAndMessaging::*},
@@ -170,7 +171,7 @@ fn type_ahead_matches_prefix_cycles_and_expires_without_changing_value() {
 #[test]
 fn cached_layouts_render_visible_rows_and_selection_at_multiple_scales() {
     let _sta = crate::pane::test_support::apartment();
-    let device = windows_canvas::GpuDevice::new_warp().unwrap();
+    let device = GpuDevice::new_warp().unwrap();
     let mut entries = rows(80);
     entries[40].label =
         "NVIDIA GeForce RTX 4080 SUPER — very long device description for overflow validation"
@@ -267,7 +268,7 @@ fn scrollbar_expands_smoothly_and_stays_open_during_capture() {
 #[test]
 fn selection_hover_and_scrollbar_drag_have_distinct_contrast() {
     let _sta = crate::pane::test_support::apartment();
-    let device = windows_canvas::GpuDevice::new_warp().unwrap();
+    let device = GpuDevice::new_warp().unwrap();
     let entries = rows(40);
     let anchor = RECT { left: 20, top: 384, right: 252, bottom: 416 };
     let work = RECT { left: 0, top: 0, right: 800, bottom: 800 };
@@ -325,7 +326,7 @@ fn split_open_reveals_from_the_current_row_and_closes_on_the_chosen_row() {
     assert_eq!(split_open(1.0), 1.0);
     assert!(split_open(0.5) > 0.8);
     let _sta = crate::pane::test_support::apartment();
-    let device = windows_canvas::GpuDevice::new_warp().unwrap();
+    let device = GpuDevice::new_warp().unwrap();
     let entries = rows(4);
     let work = RECT { left: 0, top: 0, right: 400, bottom: 400 };
     let highlights = vec![0.0; entries.len()];

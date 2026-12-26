@@ -118,7 +118,7 @@ mod tests {
             return;
         }
         let painter = Painter::new().unwrap();
-        let device = windows_canvas::GpuDevice::new_warp().unwrap();
+        let device = crate::pane::native_graphics::GpuDevice::new_warp().unwrap();
         for plugin in pages {
             for width in [800.0, 940.0] {
                 for scale in [1.0, 1.5, 2.0] {

@@ -299,6 +299,7 @@ fn grid_scale_changes_icon_and_text_size_together() {
     }
 }
 use super::*;
+use crate::pane::native_graphics::GpuDevice;
 
 #[test]
 fn icon_pixels_remain_sharp_at_fractional_dpi_and_invalidate_size_cache() {
@@ -596,7 +597,7 @@ fn sample_model() -> GroupModel {
 #[test]
 fn classic_menu_settles_previous_item_before_popup_then_resumes_animation() {
     let _sta = crate::pane::test_support::apartment();
-    let device = windows::canvas::GpuDevice::new_warp().unwrap();
+    let device = GpuDevice::new_warp().unwrap();
     let (w, h) = (520, 260);
     let bitmap = canvas::Offscreen::new(&device, w, h).unwrap();
     let mut model = sample_model();
@@ -630,7 +631,7 @@ fn classic_menu_settles_previous_item_before_popup_then_resumes_animation() {
 #[test]
 fn item_menu_keeps_selection_color_across_focus_changes_and_restores_inactive_color() {
     let _sta = crate::pane::test_support::apartment();
-    let device = windows::canvas::GpuDevice::new_warp().unwrap();
+    let device = GpuDevice::new_warp().unwrap();
     let (w, h) = (520, 260);
     let bitmap = canvas::Offscreen::new(&device, w, h).unwrap();
     let mut model = sample_model();
@@ -664,7 +665,7 @@ fn item_menu_keeps_selection_color_across_focus_changes_and_restores_inactive_co
 #[test]
 fn item_redraw_matches_full_frames_at_fractional_dpi() {
     let _sta = crate::pane::test_support::apartment();
-    let device = windows::canvas::GpuDevice::new_warp().unwrap();
+    let device = GpuDevice::new_warp().unwrap();
     let (w, h) = (777, 481);
     let bitmap = canvas::Offscreen::new(&device, w, h).unwrap();
     let mut renderer = Renderer::new().unwrap();
@@ -1015,7 +1016,7 @@ fn vector_selection_keeps_neutral_state_colors_through_resize_and_dpi_changes() 
     let _sta = crate::pane::test_support::apartment();
     let mut model = sample_model();
     model.list_view = true;
-    let device = windows::canvas::GpuDevice::new_warp().unwrap();
+    let device = GpuDevice::new_warp().unwrap();
     let mut renderer = Renderer::new().unwrap();
     let bitmap = canvas::Offscreen::new(&device, 960, 480).unwrap();
     for (width, scale) in [(320, 1.0), (480, 1.25), (960, 2.0), (400, 1.0)] {
@@ -1064,7 +1065,7 @@ fn same_size_upload_borrows_original_pixel_buffer() {
 #[test]
 fn replacing_the_context_or_image_rebuilds_a_partial_frame() {
     let _sta = crate::pane::test_support::apartment();
-    let device = windows::canvas::GpuDevice::new_warp().unwrap();
+    let device = GpuDevice::new_warp().unwrap();
     let first = canvas::Offscreen::new(&device, 360, 240).unwrap();
     let second = canvas::Offscreen::new(&device, 360, 240).unwrap();
     let mut renderer = Renderer::new().unwrap();
@@ -1102,7 +1103,7 @@ fn replacing_the_context_or_image_rebuilds_a_partial_frame() {
 fn appearance_updates_preserve_uploaded_icons_and_refresh_text() {
     let _sta = crate::pane::test_support::apartment();
     let mut model = sample_model();
-    let device = windows::canvas::GpuDevice::new_warp().unwrap();
+    let device = GpuDevice::new_warp().unwrap();
     let bitmap = canvas::Offscreen::new(&device, 600, 400).unwrap();
     let mut renderer = Renderer::new().unwrap();
     renderer.paint(&bitmap.target, 600, 400, 1.0, &model).unwrap();
@@ -1133,7 +1134,7 @@ fn identical_visible_icons_share_one_gpu_upload_and_changed_pixels_replace_it() 
         identity: ShellIdentity::Namespace { parsing_name: format!("shared:{index}") },
         ..template.clone()
     }).collect();
-    let device = windows::canvas::GpuDevice::new_warp().unwrap();
+    let device = GpuDevice::new_warp().unwrap();
     let mut renderer = Renderer::new().unwrap();
     for scale in [1.0, 1.5, 2.0] {
         let bitmap = canvas::Offscreen::new(&device, (600.0 * scale) as u32, (400.0 * scale) as u32).unwrap();
@@ -1153,7 +1154,7 @@ fn identical_visible_icons_share_one_gpu_upload_and_changed_pixels_replace_it() 
 fn animated_jump_limits_uploads_and_hits_the_presented_row() {
     use crate::pane::scrollbar::Bar;
     let _sta = crate::pane::test_support::apartment();
-    let device = windows::canvas::GpuDevice::new_warp().unwrap();
+    let device = GpuDevice::new_warp().unwrap();
     let bitmap = canvas::Offscreen::new(&device, 600, 240).unwrap();
     let mut renderer = Renderer::new().unwrap();
     let mut model = sample_model();
@@ -1205,7 +1206,7 @@ fn animated_jump_limits_uploads_and_hits_the_presented_row() {
 #[test]
 fn budgeted_icon_uploads_finish_when_scrolling_stops_and_refresh_replaced_pixels() {
     let _sta = crate::pane::test_support::apartment();
-    let device = windows::canvas::GpuDevice::new_warp().unwrap();
+    let device = GpuDevice::new_warp().unwrap();
     let bitmap = canvas::Offscreen::new(&device, 720, 520).unwrap();
     let mut renderer = Renderer::new().unwrap();
     let mut model = sample_model();
@@ -1255,7 +1256,7 @@ fn scrolling_releases_offscreen_icon_textures() {
             details: Default::default(),
         })
         .collect();
-    let device = windows::canvas::GpuDevice::new().unwrap();
+    let device = GpuDevice::new().unwrap();
     let bitmap = canvas::Offscreen::new(&device, 400, 240).unwrap();
     let mut renderer = Renderer::new().unwrap();
     for row in (0..150).step_by(5) {
@@ -1294,7 +1295,7 @@ fn horizontal_icon_fixture(free: bool, column: u32) -> GroupModel {
 #[test]
 fn horizontal_texture_lifecycle_preserves_pixels_and_bounds_uploads() {
     let _sta = crate::pane::test_support::apartment();
-    let device = windows::canvas::GpuDevice::new_warp().unwrap();
+    let device = GpuDevice::new_warp().unwrap();
     for free in [false, true] {
         for scale in [1.0, 1.25, 1.5, 2.0] {
             let mut model = horizontal_icon_fixture(free, 0);
@@ -1356,7 +1357,7 @@ fn horizontal_texture_lifecycle_preserves_pixels_and_bounds_uploads() {
 #[test]
 fn overlapping_icons_cannot_exceed_spare_cache_limit() {
     let _sta = crate::pane::test_support::apartment();
-    let device = windows::canvas::GpuDevice::new_warp().unwrap();
+    let device = GpuDevice::new_warp().unwrap();
     let mut model = sample_model();
     model.fixed_grid = true;
     model.free_layout = true;
@@ -1397,7 +1398,7 @@ fn overlapping_icons_cannot_exceed_spare_cache_limit() {
 #[test]
 fn horizontal_scroll_bounds_gpu_cache_for_wide_rows() {
     let _sta = crate::pane::test_support::apartment();
-    let device = windows::canvas::GpuDevice::new_warp().unwrap();
+    let device = GpuDevice::new_warp().unwrap();
     for free in [false, true] {
         let mut model = sample_model();
         model.fixed_grid = true;
@@ -1746,7 +1747,7 @@ fn gpu_shadow_tracks_ink_at_fractional_dpi() {
 fn check_wallpaper_regions(layered: bool, shader: bool) {
     use crate::pane::acrylic::refraction::Sample;
     let _sta = crate::pane::test_support::apartment();
-    let device = windows::canvas::GpuDevice::new_warp().unwrap();
+    let device = GpuDevice::new_warp().unwrap();
     let (w, h) = (731, 359);
     let partial = canvas::Offscreen::new(&device, w, h).unwrap();
     let full = canvas::Offscreen::new(&device, w, h).unwrap();
@@ -1873,7 +1874,7 @@ fn pointer_animation_keeps_its_clock_when_ink_also_changes() {
 fn ink_animation_preserves_damage_across_partial_frames_and_merges_new_samples() {
     use crate::pane::acrylic::refraction::Sample;
     let _sta = crate::pane::test_support::apartment();
-    let device = windows::canvas::GpuDevice::new_warp().unwrap();
+    let device = GpuDevice::new_warp().unwrap();
     let (w, h) = (600, 300);
     let bitmap = canvas::Offscreen::new(&device, w, h).unwrap();
     let mut renderer = Renderer::new().unwrap();
@@ -2246,7 +2247,7 @@ fn folder_list_visual_hierarchy_and_empty_state_clear_column_header() {
 #[test]
 fn tab_switch_slides_and_fades_content_then_settles() {
     let _sta = crate::pane::test_support::apartment();
-    let device = windows::canvas::GpuDevice::new_warp().unwrap();
+    let device = GpuDevice::new_warp().unwrap();
     let bitmap = canvas::Offscreen::new(&device, 600, 240).unwrap();
     let mut renderer = Renderer::new().unwrap();
     let mut model = sample_model();

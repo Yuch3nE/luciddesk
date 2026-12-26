@@ -434,7 +434,8 @@ mod tests {
         acrylic::refraction::Sample,
         render::{Redraw, text_layer::Run},
     };
-    use windows::canvas::{GpuDevice, Rect, TextFormat, TextLayout};
+    use crate::pane::native_graphics::GpuDevice;
+    use windows::canvas::{Rect, TextFormat, TextLayout};
 
     #[test]
     fn damage_stays_local_and_a_new_layout_discards_the_masks() {

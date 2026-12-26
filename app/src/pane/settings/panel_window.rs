@@ -1646,7 +1646,7 @@ mod tests {
         let _sta = crate::pane::test_support::apartment();
         let mut app = crate::pane::tests::test_state();
         let painter = Painter::new().unwrap();
-        let device = windows_canvas::GpuDevice::new_warp().unwrap();
+        let device = crate::pane::native_graphics::GpuDevice::new_warp().unwrap();
         crate::i18n::with_locale(0, || {
             for tab in (0..TABS.len()).chain([FOLDER_TAB, VIEW_TAB]) {
                 if tab == FOLDER_TAB {

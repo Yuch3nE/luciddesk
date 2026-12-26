@@ -1,4 +1,5 @@
 use super::*;
+use crate::pane::native_graphics::GpuDevice;
 use crate::pane::{canvas, native_graphics::canvas_result};
 use std::cell::RefCell;
 
@@ -39,7 +40,7 @@ fn frame(
 #[test]
 fn cached_frames_match_pixels_and_reuse_objects_across_animation() {
     let _sta = crate::pane::test_support::apartment();
-    let device = c::GpuDevice::new_warp().unwrap();
+    let device = GpuDevice::new_warp().unwrap();
     let surface = canvas::Offscreen::new(&device, 480, 120).unwrap();
     let format = c::TextFormat::new("Segoe Fluent Icons", 16.0).unwrap();
     let cache = RefCell::new(FrameCache::default());
@@ -73,7 +74,7 @@ fn cached_frames_match_pixels_and_reuse_objects_across_animation() {
 #[test]
 fn rounded_clip_follows_shape_scale_and_context() {
     let _sta = crate::pane::test_support::apartment();
-    let device = c::GpuDevice::new_warp().unwrap();
+    let device = GpuDevice::new_warp().unwrap();
     let surface = canvas::Offscreen::new(&device, 80, 50).unwrap();
     let other = canvas::Offscreen::new(&device, 80, 50).unwrap();
     let cache = RefCell::new(FrameCache::default());
@@ -102,7 +103,7 @@ fn rounded_clip_follows_shape_scale_and_context() {
 #[test]
 fn caches_are_bounded_and_icon_keys_include_format_and_bounds() {
     let _sta = crate::pane::test_support::apartment();
-    let device = c::GpuDevice::new_warp().unwrap();
+    let device = GpuDevice::new_warp().unwrap();
     let surface = canvas::Offscreen::new(&device, 4, 4).unwrap();
     let format = c::TextFormat::new("Segoe Fluent Icons", 16.0).unwrap();
     let other = c::TextFormat::new("Segoe MDL2 Assets", 20.0).unwrap();
@@ -165,7 +166,7 @@ fn caches_are_bounded_and_icon_keys_include_format_and_bounds() {
 #[test]
 fn cached_row_text_matches_draw_text_at_fractional_dpi() {
     let _sta = crate::pane::test_support::apartment();
-    let device = c::GpuDevice::new_warp().unwrap();
+    let device = GpuDevice::new_warp().unwrap();
     let surface = canvas::Offscreen::new(&device, 360, 150).unwrap();
     let cache = RefCell::new(FrameCache::default());
     for alignment in [c::TextAlignment::Leading, c::TextAlignment::Trailing] {
@@ -216,7 +217,7 @@ fn cached_row_text_matches_draw_text_at_fractional_dpi() {
 #[test]
 fn text_cache_keys_content_format_and_bounds_and_releases_on_scale_change() {
     let _sta = crate::pane::test_support::apartment();
-    let device = c::GpuDevice::new_warp().unwrap();
+    let device = GpuDevice::new_warp().unwrap();
     let surface = canvas::Offscreen::new(&device, 4, 4).unwrap();
     let mut cache = FrameCache::default();
     cache.begin(&surface.target, 1.0);
@@ -278,7 +279,7 @@ fn text_cache_keys_content_format_and_bounds_and_releases_on_scale_change() {
 #[test]
 fn tabular_figures_equalize_digit_widths() {
     let _sta = crate::pane::test_support::apartment();
-    let device = c::GpuDevice::new_warp().unwrap();
+    let device = GpuDevice::new_warp().unwrap();
     let surface = canvas::Offscreen::new(&device, 4, 4).unwrap();
     let mut cache = FrameCache::default();
     cache.begin(&surface.target, 1.0);
@@ -302,7 +303,7 @@ fn reused_elevation_gradient_renders_each_border_with_its_own_bounds() {
     use luciddesk_window::control_style::{ElevationKind, Palette};
 
     let _sta = crate::pane::test_support::apartment();
-    let device = c::GpuDevice::new_warp().unwrap();
+    let device = GpuDevice::new_warp().unwrap();
     let surface = canvas::Offscreen::new(&device, 220, 170).unwrap();
     let cache = RefCell::new(FrameCache::default());
     let stops = Palette::for_theme(false).elevation_gradient(ElevationKind::Control, 0.0, 0.0);

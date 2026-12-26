@@ -1,7 +1,7 @@
 //! D3D11 wallpaper pass. Keep the application's Canvas context state intact.
 use crate::pane::{
     assets::Pixels,
-    native_graphics::{canvas_result, gpu_device},
+    native_graphics::gpu_device,
 };
 use windows::{
     UI::Composition::{CompositionBrush, Compositor},
@@ -10,7 +10,10 @@ use windows::{
         Graphics::{
             Direct3D::{D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST, Fxc::D3DCompile, ID3DBlob},
             Direct3D11::*,
-            Dxgi::{Common::DXGI_FORMAT_B8G8R8A8_UNORM, IDXGISwapChain1},
+            Dxgi::{
+                Common::{DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_FORMAT_UNKNOWN},
+                DXGI_SWAP_CHAIN_FLAG, IDXGISwapChain1,
+            },
         },
         System::WinRT::Composition::ICompositorInterop,
     },
@@ -64,7 +67,7 @@ pub(super) type Params = [[f32; 4]; 4];
 
 impl Pipeline {
     pub(super) fn new() -> Result<Self> {
-        let device: ID3D11Device = gpu_device()?.d3d_device().cast()?;
+        let device = gpu_device()?.d3d_device().clone();
         let vertex = compile(s!("vertex"), s!("vs_4_0"))?;
         let pixel = compile(s!("pixel"), s!("ps_4_0"))?;
         let (mut vs, mut ps, mut deferred, mut constants, mut sampler) = Default::default();
@@ -210,10 +213,8 @@ fn replay_samples_new_frames_and_matches_the_full_mip_chain() {
     let _sta = crate::pane::test_support::apartment();
     let pipeline = Pipeline::new().unwrap();
     let device = gpu_device().unwrap();
-    let mut swap = device.create_swap_chain(128, 128).unwrap();
-    let native: IDXGISwapChain1 = swap.to_interface().unwrap();
-    let reference = device.create_swap_chain(128, 128).unwrap();
-    let full: IDXGISwapChain1 = reference.to_interface().unwrap();
+    let native = device.create_swap_chain(128, 128).unwrap();
+    let full = device.create_swap_chain(128, 128).unwrap();
     let levels = super::brightness::grid_level(128, 128) + 1;
     let (texture, image) = pipeline.texture(128, 128, levels).unwrap();
     let params = [
@@ -256,7 +257,9 @@ fn replay_samples_new_frames_and_matches_the_full_mip_chain() {
         unsafe { native.Present(0, Default::default()).ok().unwrap() };
     }
     drop(recorded);
-    swap.resize(144, 96).unwrap();
+    unsafe {
+        native.ResizeBuffers(0, 144, 96, DXGI_FORMAT_UNKNOWN, DXGI_SWAP_CHAIN_FLAG::default()).unwrap();
+    }
 }
 
 #[test]
@@ -274,8 +277,7 @@ fn grayscale_stripes_bend_and_split_only_in_the_bevel() {
             .collect(),
     };
     let view = pipeline.upload(&pixels).unwrap();
-    let swap = gpu_device().unwrap().create_swap_chain(128, 128).unwrap();
-    let native: IDXGISwapChain1 = swap.to_interface().unwrap();
+    let native = gpu_device().unwrap().create_swap_chain(128, 128).unwrap();
     let params = [
         [128., 128., 16., 1.],
         [0., 0., 128., 128.],
@@ -307,8 +309,7 @@ fn grayscale_stripes_bend_and_split_only_in_the_bevel() {
 fn bevel_preserves_order_along_straight_edges_and_across_corners() {
     let _sta = crate::pane::test_support::apartment();
     let pipeline = Pipeline::new().unwrap();
-    let swap = gpu_device().unwrap().create_swap_chain(128, 128).unwrap();
-    let native: IDXGISwapChain1 = swap.to_interface().unwrap();
+    let native = gpu_device().unwrap().create_swap_chain(128, 128).unwrap();
 
     // Green increases with depth below the top edge. Blue increases across
     // the top-left diagonal, where the shortest-wavelength rays bend most.
@@ -357,21 +358,22 @@ fn bevel_preserves_order_along_straight_edges_and_across_corners() {
 // A panel owns only its output. All inputs and shaders are shared.
 pub(super) struct Output {
     pub brush: CompositionBrush,
-    swap: windows_canvas::SwapChain,
+    swap: IDXGISwapChain1,
+    size: (u32, u32),
     last: Option<(usize, Params)>,
     recorded: Option<(ID3D11ShaderResourceView, ID3D11CommandList)>,
 }
 
 impl Output {
     pub(super) fn new(compositor: &Compositor, w: u32, h: u32) -> Result<Self> {
-        let swap = canvas_result(gpu_device()?.create_swap_chain(w, h))?;
-        let native: IDXGISwapChain1 = swap.to_interface()?;
+        let swap = gpu_device()?.create_swap_chain(w, h)?;
         let interop: ICompositorInterop = compositor.cast()?;
-        let surface = unsafe { interop.CreateCompositionSurfaceForSwapChain(&native)? };
+        let surface = unsafe { interop.CreateCompositionSurfaceForSwapChain(&swap)? };
         let brush = compositor.CreateSurfaceBrushWithSurface(&surface)?.cast()?;
         Ok(Self {
             brush,
             swap,
+            size: (w, h),
             last: None,
             recorded: None,
         })
@@ -399,12 +401,15 @@ impl Output {
         {
             self.recorded = None;
         }
-        if (self.swap.width(), self.swap.height()) != (w, h) {
+        if self.size != (w, h) {
             // Recorded commands retain the render target view of buffer zero.
             self.recorded = None;
-            canvas_result(self.swap.resize(w, h))?;
+            unsafe {
+                self.swap.ResizeBuffers(0, w, h, DXGI_FORMAT_UNKNOWN, DXGI_SWAP_CHAIN_FLAG::default())?;
+            }
+            self.size = (w, h);
         }
-        let swap = self.swap.as_interface::<IDXGISwapChain1>();
+        let swap = &self.swap;
         if let Some((_, commands)) = &self.recorded {
             unsafe { renderer.immediate.ExecuteCommandList(commands, true) };
         } else {

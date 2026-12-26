@@ -29,7 +29,7 @@ impl Surface {
         }
         self.resize(width, height)?;
         unsafe {
-            let buffer: ID3D11Texture2D = self.present.GetBuffer(0)?;
+            let buffer: ID3D11Texture2D = self.target.swap.GetBuffer(0)?;
             self.immediate_context()?.UpdateSubresource(
                 &buffer,
                 0,
@@ -48,7 +48,7 @@ impl Surface {
 
     /// Read buffer zero before `Present` rotates the swap chain.
     pub fn readback(&self) -> Result<Vec<u8>> {
-        Self::read_swap(&self.immediate_context()?, &self.present)
+        Self::read_swap(&self.immediate_context()?, &self.target.swap)
     }
 
     pub(in crate::pane) fn read_swap(

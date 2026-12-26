@@ -681,7 +681,7 @@ mod tests {
     #[test]
     fn controls_transition_then_settle_without_system_animation() {
         let _sta = crate::pane::test_support::apartment();
-        let device = windows_canvas::GpuDevice::new_warp().unwrap();
+        let device = crate::pane::native_graphics::GpuDevice::new_warp().unwrap();
         let target = canvas::Offscreen::new(&device, 640, 400).unwrap();
         let painter = Painter::new().unwrap();
         let mut scene = Scene::empty(Backdrop::Mica, 16.0, 48.0);

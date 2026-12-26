@@ -1629,7 +1629,7 @@ mod tests {
     #[test]
     fn settings_icon_upload_is_reused_and_released_when_not_visible() {
         let _sta = crate::pane::test_support::apartment();
-        let device = windows::canvas::GpuDevice::new_warp().unwrap();
+        let device = crate::pane::native_graphics::GpuDevice::new_warp().unwrap();
         let first = super::super::super::canvas::Offscreen::new(&device, 800, 600).unwrap();
         let second = super::super::super::canvas::Offscreen::new(&device, 800, 600).unwrap();
         let painter = Painter::new().unwrap();

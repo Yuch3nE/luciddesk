@@ -127,7 +127,7 @@ mod tests {
     #[test]
     fn svg_cache_releases_evicted_sources() {
         let _sta = crate::pane::test_support::apartment();
-        let device = c::GpuDevice::new_warp().unwrap();
+        let device = crate::pane::native_graphics::GpuDevice::new_warp().unwrap();
         let surface = canvas::Offscreen::new(&device, 8, 8).unwrap();
         let mut cache = Cache::new(&surface.target);
         if cache.context.is_none() {
@@ -154,7 +154,7 @@ mod tests {
     #[test]
     fn cached_svg_respects_transform_opacity_size_and_context() {
         let _sta = crate::pane::test_support::apartment();
-        let device = c::GpuDevice::new_warp().unwrap();
+        let device = crate::pane::native_graphics::GpuDevice::new_warp().unwrap();
         let first = canvas::Offscreen::new(&device, 48, 32).unwrap();
         let second = canvas::Offscreen::new(&device, 48, 32).unwrap();
         let cache = RefCell::new(canvas::FrameCache::default());

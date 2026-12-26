@@ -4,7 +4,7 @@ use luciddesk_window::control_style::ElevationGradient;
 use windows::Win32::Graphics::Direct2D::{
     Common::D2D_RECT_F, D2D1_ANTIALIAS_MODE_ALIASED, D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE,
     D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT, D2D1_DRAW_TEXT_OPTIONS_NONE,
-    ID2D1Brush, ID2D1DeviceContext, ID2D1Image,
+    ID2D1Brush, ID2D1DeviceContext,
 };
 use windows::core::Result;
 use windows::canvas as c;
@@ -14,6 +14,8 @@ pub(super) use brushes::Brushes;
 mod cache;
 mod color_text;
 mod svg;
+mod target;
+pub(super) use target::{Offscreen, SwapTarget};
 pub(super) use cache::FrameCache;
 pub(super) use color_text::{ColorLayout, emoji_character, emoji_cluster};
 
@@ -458,24 +460,16 @@ impl DrawPass<'_> {
         &self, pixels: &[u8], width: u32, height: u32,
     ) -> Result<BitmapBrush> {
         use windows::Win32::Graphics::Direct2D::{
-            Common::{D2D_SIZE_U, D2D1_ALPHA_MODE_PREMULTIPLIED, D2D1_PIXEL_FORMAT},
-            D2D1_BITMAP_BRUSH_PROPERTIES1, D2D1_BITMAP_PROPERTIES1, D2D1_INTERPOLATION_MODE_LINEAR,
+            Common::D2D_SIZE_U, D2D1_BITMAP_BRUSH_PROPERTIES1, D2D1_BITMAP_OPTIONS,
+            D2D1_INTERPOLATION_MODE_LINEAR,
         };
-        use windows::Win32::{Foundation::E_INVALIDARG, Graphics::Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM};
+        use windows::Win32::Foundation::E_INVALIDARG;
         let invalid = || windows::core::Error::from_hresult(E_INVALIDARG);
         let pitch = width.checked_mul(4).ok_or_else(invalid)?;
         if width == 0 || height == 0 || (pitch as usize).checked_mul(height as usize) != Some(pixels.len()) {
             return Err(invalid());
         }
-        let bitmap_properties = D2D1_BITMAP_PROPERTIES1 {
-            pixelFormat: D2D1_PIXEL_FORMAT {
-                format: DXGI_FORMAT_B8G8R8A8_UNORM,
-                alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED,
-            },
-            dpiX: 96.0,
-            dpiY: 96.0,
-            ..Default::default()
-        };
+        let bitmap_properties = target::bitmap_properties(D2D1_BITMAP_OPTIONS::default());
         let brush_properties = D2D1_BITMAP_BRUSH_PROPERTIES1 {
             interpolationMode: D2D1_INTERPOLATION_MODE_LINEAR,
             ..Default::default()
@@ -876,47 +870,6 @@ impl Drop for DrawPass<'_> {
         if self.active {
             let _ = self.end_draw();
         }
-    }
-}
-
-/// CPU readback for Shell drag images and tests; live windows draw directly to GPU surfaces.
-pub struct Offscreen {
-    canvas: c::RenderTarget,
-    image: ID2D1Image,
-    pub target: ID2D1DeviceContext,
-}
-impl Offscreen {
-    pub fn new(device: &c::GpuDevice, width: u32, height: u32) -> Result<Self> {
-        let canvas = canvas_result(device.create_render_target(width, height))?;
-        let mut captured = None;
-        canvas_result(canvas.draw(|session| {
-            captured = Some((|| -> Result<_> {
-                let context: ID2D1DeviceContext = session.as_interface::<ID2D1DeviceContext>().clone();
-                let image = unsafe { context.GetTarget()? };
-                Ok((context, image))
-            })());
-            Ok(())
-        }))?;
-        let (target, image) =
-            captured.expect("Canvas invokes the draw closure synchronously")?;
-        unsafe {
-            target.SetTarget(&image);
-        }
-        Ok(Self {
-            canvas,
-            image,
-            target,
-        })
-    }
-    pub fn pixels(&self) -> Result<Vec<u8>> {
-        unsafe {
-            self.target.SetTarget(None::<&ID2D1Image>);
-        }
-        let result = canvas_result(self.canvas.read_pixels());
-        unsafe {
-            self.target.SetTarget(&self.image);
-        }
-        result
     }
 }
 

@@ -485,7 +485,6 @@ dependencies = [
  "luciddesk-core",
  "luciddesk-winapi",
  "luciddesk-winapi-sys",
- "windows-canvas",
  "windows-core 0.101.0",
  "windows-numerics 0.101.0",
  "windows-version",

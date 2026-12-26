@@ -1,4 +1,6 @@
 use super::*;
+use crate::pane::native_graphics::GpuDevice;
+use windows::Win32::Graphics::Direct2D::ID2D1Image;
 
 #[test]
 fn windows_text_failure_preserves_the_directwrite_error() {
@@ -12,7 +14,7 @@ fn windows_text_failure_preserves_the_directwrite_error() {
 #[test]
 fn adaptive_shadow_spreads_ink_without_a_hard_rim() {
     let _sta = crate::pane::test_support::apartment();
-    let device = c::GpuDevice::new_warp().unwrap();
+    let device = GpuDevice::new_warp().unwrap();
     let format = c::TextFormat::new("Segoe UI", 14.0).unwrap();
     let layout = c::TextLayout::new("Design resources", &format, 180.0, 30.0).unwrap();
     for scale in [1.0, 1.5, 2.0] {
@@ -49,7 +51,7 @@ fn adaptive_shadow_spreads_ink_without_a_hard_rim() {
 #[test]
 fn clipped_window_border_keeps_coverage_at_the_round_outline() {
     let _sta = crate::pane::test_support::apartment();
-    let device = c::GpuDevice::new_warp().unwrap();
+    let device = GpuDevice::new_warp().unwrap();
     let color = [1.0; 4];
     let gradient = ElevationGradient {
         top: color,
@@ -102,7 +104,7 @@ fn clipped_window_border_keeps_coverage_at_the_round_outline() {
 #[test]
 fn rounded_clip_layer_clips_interior_content_with_antialiased_corners() {
     let _sta = crate::pane::test_support::apartment();
-    let device = c::GpuDevice::new_warp().unwrap();
+    let device = GpuDevice::new_warp().unwrap();
     let surface = Offscreen::new(&device, 64, 48).unwrap();
     let outline = c::RoundedRect {
         rect: c::Rect::from_xywh(0.0, 0.0, 64.0, 48.0),
@@ -135,7 +137,7 @@ fn rounded_clip_layer_clips_interior_content_with_antialiased_corners() {
 
 #[test]
 fn title_folder_emoji_and_latin_text_have_aligned_visual_centers() {
-    let device = c::GpuDevice::new_warp().unwrap();
+    let device = GpuDevice::new_warp().unwrap();
     for family in ["Segoe UI", "Microsoft YaHei UI"] {
         for scale in [1.0, 1.5, 2.0] {
             let format = c::TextFormat::new(family, 14.0)
@@ -189,7 +191,7 @@ fn title_folder_emoji_and_latin_text_have_aligned_visual_centers() {
 
 #[test]
 fn text_uses_grayscale_on_both_opaque_and_transparent_surfaces() {
-    let device = windows::canvas::GpuDevice::new().unwrap();
+    let device = GpuDevice::new().unwrap();
     let target = Offscreen::new(&device, 220, 50).unwrap();
     let format = c::TextFormat::new(super::super::assets::UI_FONT, 17.0).unwrap();
     for alpha in [0.0, 1.0] {
@@ -237,7 +239,7 @@ const WHITE: c::ColorF = c::ColorF {
 
 #[test]
 fn icon_ink_stays_centered_for_mdl2_and_fluent_at_multiple_scales() {
-    let device = c::GpuDevice::new_warp().unwrap();
+    let device = GpuDevice::new_warp().unwrap();
     for family in ["Segoe MDL2 Assets", super::super::fonts::icon_family()] {
         let native = c::TextFormat::new(family, 20.0)
             .unwrap()
@@ -284,7 +286,7 @@ fn icon_ink_stays_centered_for_mdl2_and_fluent_at_multiple_scales() {
 
 #[test]
 fn draw_reports_deferred_errors_and_recovers_on_the_next_frame() {
-    let device = c::GpuDevice::new_warp().unwrap();
+    let device = GpuDevice::new_warp().unwrap();
     let surface = Offscreen::new(&device, 4, 4).unwrap();
     let clear = || {
         draw(&surface.target, 1.0, |frame| {
@@ -301,7 +303,7 @@ fn draw_reports_deferred_errors_and_recovers_on_the_next_frame() {
 
 #[test]
 fn failed_bitmap_upload_unwinds_clip_and_draw_before_next_frame() {
-    let device = c::GpuDevice::new_warp().unwrap();
+    let device = GpuDevice::new_warp().unwrap();
     let surface = Offscreen::new(&device, 64, 64).unwrap();
     let failed = draw(&surface.target, 1.0, |frame| {
         let _clip = frame.clip(&bounds(0.0, 0.0, 8.0, 8.0));
@@ -329,7 +331,7 @@ fn failed_bitmap_upload_unwinds_clip_and_draw_before_next_frame() {
 
 #[test]
 fn text_remains_inside_its_bounds_at_multiple_dpi() {
-    let device = c::GpuDevice::new_warp().unwrap();
+    let device = GpuDevice::new_warp().unwrap();
     let format = c::TextFormat::new("Microsoft YaHei UI", 24.0).unwrap();
     let format = format.with_word_wrapping(c::WordWrapping::NoWrap);
     for (scale, edge) in [(1.0, 32usize), (1.5, 48), (2.0, 64)] {
@@ -359,7 +361,7 @@ fn text_remains_inside_its_bounds_at_multiple_dpi() {
 #[test]
 fn primitive_fade_matches_layer_alpha_and_restores_the_brush() {
     let _sta = crate::pane::test_support::apartment();
-    let device = c::GpuDevice::new_warp().unwrap();
+    let device = GpuDevice::new_warp().unwrap();
     let surface = Offscreen::new(&device, 96, 64).unwrap();
     let render = |layered| {
         draw(&surface.target, 1.25, |pass| {
@@ -393,7 +395,7 @@ fn primitive_fade_matches_layer_alpha_and_restores_the_brush() {
 #[test]
 fn rounded_bitmap_brush_preserves_the_preview_mapping() {
     let _sta = crate::pane::test_support::apartment();
-    let device = c::GpuDevice::new_warp().unwrap();
+    let device = GpuDevice::new_warp().unwrap();
     let surface = Offscreen::new(&device, 96, 80).unwrap();
     let pixels: Vec<u8> = (0..12)
         .flat_map(|y| (0..16).flat_map(move |x| [x * 12, y * 16, 96, 255]))

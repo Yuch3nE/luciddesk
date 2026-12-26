@@ -45,8 +45,7 @@ fn content_stays_at_native_size_and_origin_while_the_window_resizes() {
     // The compositor can still be displaying a smaller buffer after the HWND resizes.
     let device = super::super::native_graphics::gpu_device().unwrap();
     let swap = device.create_swap_chain(96, 64).unwrap();
-    let native_swap = swap.to_interface::<windows::Win32::Graphics::Dxgi::IDXGISwapChain1>().unwrap();
-    let acrylic = Acrylic::new_with_content(HWND(window.hwnd().cast()), 1.0, &native_swap, true).unwrap();
+    let acrylic = Acrylic::new_with_content(HWND(window.hwnd().cast()), 1.0, &swap, true).unwrap();
     let brush: CompositionSurfaceBrush = acrylic.content_brush.as_ref().unwrap().cast().unwrap();
     assert_eq!(brush.Stretch().unwrap(), CompositionStretch::None);
     assert_eq!(brush.HorizontalAlignmentRatio().unwrap(), 0.0);
@@ -101,8 +100,7 @@ fn effects_policy_and_transient_backdrop_fallback_keep_content_visible() {
         .create().unwrap();
     let device = super::super::native_graphics::gpu_device().unwrap();
     let swap = device.create_swap_chain(96, 64).unwrap();
-    let native_swap = swap.to_interface::<windows::Win32::Graphics::Dxgi::IDXGISwapChain1>().unwrap();
-    let mut acrylic = Acrylic::new_with_content(HWND(window.hwnd().cast()), 1.0, &native_swap, true).unwrap();
+    let mut acrylic = Acrylic::new_with_content(HWND(window.hwnd().cast()), 1.0, &swap, true).unwrap();
     let check_opaque = |acrylic: &mut Acrylic| {
         for dark in [true, false] {
             for material in [Backdrop::Acrylic, Backdrop::Mica, Backdrop::MicaAlt] {
@@ -146,10 +144,8 @@ fn missing_wallpaper_uses_acrylic_then_opaque_color_without_hiding_content() {
         .unwrap();
     let device = super::super::native_graphics::gpu_device().unwrap();
     let swap = device.create_swap_chain(96, 64).unwrap();
-    let native_swap =
-        swap.to_interface::<windows::Win32::Graphics::Dxgi::IDXGISwapChain1>().unwrap();
     let acrylic =
-        Acrylic::new_with_content(HWND(window.hwnd().cast()), 1.0, &native_swap, true).unwrap();
+        Acrylic::new_with_content(HWND(window.hwnd().cast()), 1.0, &swap, true).unwrap();
     acrylic.unavailable_backdrops.set((true, false));
     for dark in [false, true] {
         for requested in [Backdrop::Mica, Backdrop::MicaAlt] {
@@ -510,8 +506,7 @@ fn material_background_transitions_preserve_content() {
         .create().unwrap();
     let device = super::super::native_graphics::gpu_device().unwrap();
     let swap = device.create_swap_chain(160, 100).unwrap();
-    let native_swap = swap.to_interface::<windows::Win32::Graphics::Dxgi::IDXGISwapChain1>().unwrap();
-    let acrylic = Acrylic::new_with_content(HWND(window.hwnd().cast()), 1.0, &native_swap, true).unwrap();
+    let acrylic = Acrylic::new_with_content(HWND(window.hwnd().cast()), 1.0, &swap, true).unwrap();
     acrylic.animations_override.set(Some(true));
     acrylic.material(Backdrop::Acrylic, true).unwrap();
     assert!(acrylic.transition.borrow().is_none(), "first frame must not fade from an empty background");
@@ -570,8 +565,7 @@ fn geometric_clip_fallback_rounds_acrylic_without_mask_brush() {
         .unwrap();
     let device = super::super::native_graphics::gpu_device().unwrap();
     let swap = device.create_swap_chain(160, 100).unwrap();
-    let native_swap = swap.to_interface::<windows::Win32::Graphics::Dxgi::IDXGISwapChain1>().unwrap();
-    let mut acrylic = Acrylic::new_with_content(HWND(window.hwnd().cast()), 1.0, &native_swap, true).unwrap();
+    let mut acrylic = Acrylic::new_with_content(HWND(window.hwnd().cast()), 1.0, &swap, true).unwrap();
     acrylic.material(Backdrop::Acrylic, true).unwrap();
     acrylic.reveal(160, 100, &(34..66)).unwrap();
     acrylic.transition_state.lock().unwrap().mask_failed = true;
@@ -608,9 +602,8 @@ fn effect_graph_mask_rounds_acrylic_and_solid_without_wrapping_effect_in_mask_br
         .unwrap();
     let device = super::super::native_graphics::gpu_device().unwrap();
     let swap = device.create_swap_chain(180, 120).unwrap();
-    let native_swap = swap.to_interface::<windows::Win32::Graphics::Dxgi::IDXGISwapChain1>().unwrap();
     let mut acrylic =
-        Acrylic::new_with_content(HWND(window.hwnd().cast()), 1.0, &native_swap, true).unwrap();
+        Acrylic::new_with_content(HWND(window.hwnd().cast()), 1.0, &swap, true).unwrap();
     acrylic.set_mask_in_effect_for_test(true).unwrap();
 
     // Acrylic uses Composite(DestinationIn) inside the EffectBrush instead of CompositionMaskBrush.

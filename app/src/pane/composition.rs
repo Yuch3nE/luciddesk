@@ -1,13 +1,12 @@
 //! Transparent content surface over the system-owned backdrop; no whole-window alpha.
 #![allow(clippy::wildcard_imports)]
-use super::native_graphics::*;
+use super::{canvas::SwapTarget, native_graphics::*};
 use luciddesk_core::Backdrop;
 use windows::Win32::Foundation::HWND;
 
-use windows::Win32::Graphics::Direct3D11::{ID3D11Device, ID3D11DeviceContext};
+use windows::Win32::Graphics::Direct3D11::ID3D11DeviceContext;
 use windows::Win32::Graphics::Dxgi::*;
 use windows::core::{Error, Interface, Result};
-use windows_canvas::{GpuDevice, SwapChain};
 use windows::Win32::Graphics::Direct2D::ID2D1DeviceContext;
 
 mod recovery;
@@ -20,22 +19,9 @@ pub(super) use luciddesk_window::composition::windows_before_11 as downlevel_tra
 
 struct TextSurface {
     visual: windows::UI::Composition::SpriteVisual,
-    drawing: ID2D1DeviceContext,
-    present: IDXGISwapChain1,
-    swap: SwapChain,
+    target: SwapTarget,
     radius: f32,
     shown: std::cell::Cell<bool>,
-}
-
-impl Drop for TextSurface {
-    fn drop(&mut self) {
-        // The renderer may retain the context through a resize or device reset.
-        // Release its reference to the old swap chain buffer immediately.
-        use windows::Win32::Graphics::Direct2D::ID2D1Image;
-        if let Ok(context) = native_interface::<ID2D1DeviceContext>(&self.drawing) {
-            unsafe { context.SetTarget(None::<&ID2D1Image>) };
-        }
-    }
 }
 
 pub struct Surface {
@@ -43,7 +29,6 @@ pub struct Surface {
     text_failed: bool,
     retry_at: std::cell::Cell<Option<std::time::Instant>>,
     hwnd: HWND,
-    present: IDXGISwapChain1,
     partial_present: std::cell::Cell<bool>,
     rounded_backdrop: Option<HWND>,
     settings_region: Option<super::window::WindowShape>,
@@ -57,9 +42,8 @@ pub struct Surface {
     opacity: std::cell::Cell<f32>,
     acrylic: Option<super::acrylic::Acrylic>,
     device: GpuDevice,
-    drawing: ID2D1DeviceContext,
     layer: Option<Layer>,
-    swap: SwapChain,
+    target: SwapTarget,
     material: Option<Backdrop>,
     effects_enabled: Option<bool>,
     pub native: bool,
@@ -71,8 +55,7 @@ impl Surface {
     }
 
     fn immediate_context(&self) -> Result<ID3D11DeviceContext> {
-        let device = native_interface::<ID3D11Device>(self.device.d3d_device())?;
-        unsafe { device.GetImmediateContext() }
+        unsafe { self.device.d3d_device().GetImmediateContext() }
     }
 
     pub(super) fn retire(self) {
@@ -301,22 +284,14 @@ impl Surface {
         corner: DWM_WINDOW_CORNER_PREFERENCE,
     ) -> Result<Self> {
         unsafe {
-            let d3d: ID3D11Device = native_interface(device.d3d_device())?;
-            let dxgi: IDXGIDevice = d3d.cast()?;
+            let dxgi: IDXGIDevice = device.d3d_device().cast()?;
             let mut bounds = windows_sys::Win32::Foundation::RECT::default();
             windows_sys::Win32::UI::WindowsAndMessaging::GetClientRect(hwnd.0, &raw mut bounds);
-            let mut swap = canvas_result(
-                device.create_swap_chain(bounds.right.max(1) as u32, bounds.bottom.max(1) as u32),
+            let target = SwapTarget::new(
+                &device, bounds.right.max(1) as u32, bounds.bottom.max(1) as u32,
             )?;
-            // Obtain Canvas's persistent context once. Subsequent frames keep the
-            // renderer's explicit BeginDraw/EndDraw so all drawing errors propagate.
-            let drawing: ID2D1DeviceContext = {
-                let session = canvas_result(swap.begin_draw())?;
-                session.as_interface::<ID2D1DeviceContext>().clone()
-            };
-            let native_swap: IDXGISwapChain1 = swap.to_interface()?;
             let acrylic = if shared_tree {
-                match super::acrylic::Acrylic::new_with_content(hwnd, initial_opacity, &native_swap, above_children)
+                match super::acrylic::Acrylic::new_with_content(hwnd, initial_opacity, &target.swap, above_children)
                 {
                     Ok(material) => Some(material),
                     Err(error) => {
@@ -331,7 +306,7 @@ impl Surface {
             let layer = if acrylic.is_some() {
                 None
             } else {
-                Some(create_layer(hwnd, &dxgi, &native_swap, initial_opacity, above_children)?)
+                Some(create_layer(hwnd, &dxgi, &target.swap, initial_opacity, above_children)?)
             };
             crate::pane::render_trace(format_args!("hwnd={hwnd:?} surface created shared={} opacity={initial_opacity}", acrylic.is_some()));
             let margins = MARGINS {
@@ -352,7 +327,6 @@ impl Surface {
                 text_failed: false,
                 retry_at: std::cell::Cell::new(None),
                 hwnd,
-                present: native_swap,
                 partial_present: std::cell::Cell::new(true),
                 rounded_backdrop: None,
                 settings_region: None,
@@ -367,9 +341,8 @@ impl Surface {
                 effects_enabled: None,
                 acrylic,
                 device,
-                drawing,
                 layer,
-                swap,
+                target,
                 material: None,
                 native: false,
             })
@@ -447,7 +420,7 @@ impl Surface {
     pub(super) fn refresh_refraction(&self, enabled: bool) -> Result<bool> {
         if self.pane_shadow.is_none() { return Ok(false); }
         let Some(acrylic) = &self.acrylic else { return Ok(false) };
-        let (w, h) = (self.swap.width(), self.swap.height());
+        let (w, h) = self.target.size;
         if !self.uses_glass() {
             if let Some(source) = &self.ink_source {
                 // Mica samples Windows wallpaper, not a running desktop player.
@@ -518,9 +491,7 @@ impl Surface {
                 windows::Win32::Foundation::E_INVALIDARG,
             ));
         }
-        if (self.swap.width(), self.swap.height()) != (width, height) {
-            canvas_result(self.swap.resize(width, height))?;
-        }
+        self.target.resize(width, height)?;
         if let (Some(hwnd), Some(acrylic)) = (self.rounded_backdrop, &mut self.acrylic) {
             let scale = super::window::common::scale(hwnd.0);
             acrylic.round_corners(
@@ -537,10 +508,9 @@ impl Surface {
         Ok(())
     }
 
-    /// Canvas owns buffer binding and resizing; the renderer owns the draw bracket.
     pub fn begin_frame(&mut self, width: u32, height: u32) -> Result<ID2D1DeviceContext> {
         self.resize(width, height)?;
-        Ok(self.drawing.clone())
+        Ok(self.target.drawing.clone())
     }
 
     /// Backpressure before rasterization, rather than drawing frames a full
@@ -586,7 +556,8 @@ impl Surface {
     /// WinUI SplitOpen reveal applied to the whole material and content tree.
     pub(super) fn reveal(&mut self, band: &std::ops::Range<i32>) -> Result<()> {
         if let Some(acrylic) = self.acrylic.as_mut() {
-            acrylic.reveal(self.swap.width(), self.swap.height(), band)?;
+            let (w, h) = self.target.size;
+            acrylic.reveal(w, h, band)?;
         }
         Ok(())
     }
@@ -615,7 +586,7 @@ impl Surface {
     }
 
     pub(super) fn end_pane_frame(&self, dirty: Option<windows_sys::Win32::Foundation::RECT>) -> Result<bool> {
-        self.submit(&self.present, dirty, false)
+        self.submit(&self.target.swap, dirty, false)
     }
 
     pub(super) fn text_target(
@@ -627,15 +598,15 @@ impl Surface {
         let Some(acrylic) = self.acrylic.as_ref() else {
             return Ok(None);
         };
-        let (w, h) = (self.swap.width(), self.swap.height());
+        let (w, h) = self.target.size;
         let radius = if self.pane_shadow.is_some_and(|(enabled, _, _)| enabled) {
             0.0
         } else {
             self.pane_corner_radius * scale
         };
         if let Some(text) = &self.text {
-            if enabled && (text.swap.width(), text.swap.height(), text.radius) == (w, h, radius) {
-                return Ok(Some(text.drawing.clone()));
+            if enabled && (text.target.size, text.radius) == ((w, h), radius) {
+                return Ok(Some(text.target.drawing.clone()));
             }
             acrylic.remove_text_visual(&text.visual)?;
             self.text = None;
@@ -644,25 +615,18 @@ impl Surface {
             return Ok(None);
         }
         let create = || -> Result<TextSurface> {
-            let mut swap = canvas_result(self.device.create_swap_chain(w, h))?;
-            let drawing = {
-                let session = canvas_result(swap.begin_draw())?;
-                session.as_interface::<ID2D1DeviceContext>().clone()
-            };
-            let present = swap.to_interface()?;
-            let visual = acrylic.add_text_visual(&present)?;
+            let target = SwapTarget::new(&self.device, w, h)?;
+            let visual = acrylic.add_text_visual(&target.swap)?;
             Ok(TextSurface {
                 visual,
-                drawing,
-                present,
-                swap,
+                target,
                 radius,
                 shown: std::cell::Cell::new(false),
             })
         };
         match create() {
             Ok(text) => {
-                let target = text.drawing.clone();
+                let target = text.target.drawing.clone();
                 self.text = Some(text);
                 Ok(Some(target))
             }
@@ -684,7 +648,7 @@ impl Surface {
         let Some(text) = &self.text else {
             return Ok(false);
         };
-        let accepted = self.submit(&text.present, dirty, ink_retry)?;
+        let accepted = self.submit(&text.target.swap, dirty, ink_retry)?;
         if accepted && !text.shown.get() {
             text.visual.SetOpacity(1.)?;
             text.shown.set(true);
@@ -772,13 +736,9 @@ unsafe extern "system" fn retry_present(
 }
 impl Drop for Surface {
     fn drop(&mut self) {
-        use windows::Win32::Graphics::Direct2D::{ID2D1DeviceContext, ID2D1Image};
         crate::pane::render_trace(format_args!("hwnd={:?} surface dropped", self.hwnd));
         unsafe {
             windows_sys::Win32::UI::WindowsAndMessaging::KillTimer(self.hwnd.0, PRESENT_RETRY);
-            if let Ok(context) = native_interface::<ID2D1DeviceContext>(&self.drawing) {
-                context.SetTarget(None::<&ID2D1Image>);
-            }
         }
     }
 }
