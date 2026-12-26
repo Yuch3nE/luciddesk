@@ -1131,6 +1131,32 @@ language-description = Changes apply immediately. System default follows your Wi
 
 language-system = System default
 
+graphics-section = Graphics
+
+graphics-mode = GPU acceleration
+
+graphics-auto = Automatic
+
+graphics-hardware = Hardware
+
+graphics-software = Software (WARP)
+
+graphics-mode-hint = Automatic mode uses hardware or software rendering depending on the window.
+
+graphics-active = Using { $device }.
+
+graphics-fallback = The preferred device is unavailable. Using { $device }.
+
+graphics-forced = The LUCIDDESK_RENDERER environment variable forces WARP.
+
+graphics-adapter = Rendering GPU
+
+graphics-adapter-hint = Automatic lets Windows choose the GPU. Changes apply immediately.
+
+graphics-no-adapters = No hardware GPUs detected.
+
+graphics-missing = Selected GPU unavailable
+
 font-description = Choose an interface font. Changes apply immediately.
 
 font-unavailable = Font not installed or missing characters required for this language
@@ -1187,7 +1213,7 @@ update-auto-check = Automatically check for updates
 
 # Login startup
 startup-general = General
-startup-description = Manage language, startup, desktop actions, automation, and diagnostic logging.
+startup-description = Manage language, graphics, startup, desktop actions, automation, and diagnostic logging.
 startup-section = Startup
 startup-title = Start at sign-in
 startup-status = Startup status

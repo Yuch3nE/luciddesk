@@ -1131,6 +1131,32 @@ language-description = 切換後立即生效；選擇「跟隨系統」時將自
 
 language-system = 跟隨系統
 
+graphics-section = 圖形
+
+graphics-mode = GPU 加速
+
+graphics-auto = 自動
+
+graphics-hardware = 硬體加速
+
+graphics-software = 軟體算繪（WARP）
+
+graphics-mode-hint = 自動模式會依視窗選擇硬體或軟體算繪。
+
+graphics-active = 目前使用 { $device }。
+
+graphics-fallback = 偏好的裝置無法使用，已切換至 { $device }。
+
+graphics-forced = 環境變數 LUCIDDESK_RENDERER 已強制啟用 WARP。
+
+graphics-adapter = 算繪 GPU
+
+graphics-adapter-hint = 預設由 Windows 選擇，也可手動指定。
+
+graphics-no-adapters = 未偵測到可用的硬體顯示卡。
+
+graphics-missing = 所選顯示卡無法使用
+
 font-description = 選擇介面字型，變更立即生效。
 
 font-unavailable = 此字型未安裝，或不支援目前介面所需字元
@@ -1187,7 +1213,7 @@ update-auto-check = 自動檢查更新
 
 # Login startup
 startup-general = 一般
-startup-description = 管理語言、啟動、桌面操作、自動化控制和診斷記錄。
+startup-description = 管理語言、圖形加速、啟動、桌面操作、自動化和診斷記錄。
 startup-section = 啟動
 startup-title = 登入時啟動
 startup-status = 啟動狀態

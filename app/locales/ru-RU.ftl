@@ -1131,6 +1131,32 @@ language-description = Изменения применяются сразу. В 
 
 language-system = Как в системе
 
+graphics-section = Графика
+
+graphics-mode = Ускорение на GPU
+
+graphics-auto = Автоматически
+
+graphics-hardware = Аппаратное
+
+graphics-software = Программное (WARP)
+
+graphics-mode-hint = В автоматическом режиме способ отрисовки зависит от окна.
+
+graphics-active = Используется { $device }.
+
+graphics-fallback = Выбранное устройство недоступно. Используется { $device }.
+
+graphics-forced = Переменная окружения LUCIDDESK_RENDERER принудительно включает WARP.
+
+graphics-adapter = GPU для отрисовки
+
+graphics-adapter-hint = В автоматическом режиме GPU выбирает Windows. Изменения применяются сразу.
+
+graphics-no-adapters = Доступные видеокарты не найдены.
+
+graphics-missing = Видеокарта недоступна
+
 font-description = Выберите шрифт интерфейса. Изменения применяются сразу.
 
 font-unavailable = Шрифт не установлен или не поддерживает символы текущего языка.
@@ -1187,7 +1213,7 @@ update-auto-check = Автоматически проверять обновле
 
 # Login startup
 startup-general = Общие
-startup-description = Управление языком, запуском, действиями на рабочем столе, автоматизацией и диагностическими журналами.
+startup-description = Управление языком, графикой, запуском, действиями на рабочем столе, автоматизацией и журналами диагностики.
 startup-section = Запуск
 startup-title = Запускать при входе
 startup-status = Состояние автозапуска

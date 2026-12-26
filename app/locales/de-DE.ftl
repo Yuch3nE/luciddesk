@@ -1131,6 +1131,32 @@ language-description = Änderungen gelten sofort. Bei „Systemeinstellung“ wi
 
 language-system = Systemeinstellung
 
+graphics-section = Grafik
+
+graphics-mode = GPU-Beschleunigung
+
+graphics-auto = Automatisch
+
+graphics-hardware = Hardware
+
+graphics-software = Software (WARP)
+
+graphics-mode-hint = Im Automatikmodus wird je nach Fenster Hardware oder Software verwendet.
+
+graphics-active = Aktiv ist { $device }.
+
+graphics-fallback = Das bevorzugte Gerät ist nicht verfügbar. Verwendet wird { $device }.
+
+graphics-forced = Die Umgebungsvariable LUCIDDESK_RENDERER erzwingt WARP.
+
+graphics-adapter = GPU für das Rendering
+
+graphics-adapter-hint = Bei „Automatisch“ wählt Windows die GPU. Änderungen gelten sofort.
+
+graphics-no-adapters = Keine Hardware-GPU erkannt.
+
+graphics-missing = Gewählte GPU nicht verfügbar
+
 font-description = Schriftart wählen. Änderungen gelten sofort.
 
 font-unavailable = Schriftart nicht installiert oder unterstützt die aktuelle Sprache nicht.
@@ -1187,7 +1213,7 @@ update-auto-check = Automatisch nach Updates suchen
 
 # Login startup
 startup-general = Allgemein
-startup-description = Sprache, Start, Desktop-Aktionen, Automatisierung und Diagnoseprotokolle verwalten.
+startup-description = Sprache, Grafik, Start, Desktop-Aktionen, Automatisierung und Diagnoseprotokolle verwalten.
 startup-section = Start
 startup-title = Bei Anmeldung starten
 startup-status = Autostartstatus

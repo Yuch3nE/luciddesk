@@ -1131,6 +1131,32 @@ language-description = 선택 즉시 적용됩니다. ‘시스템 설정 사용
 
 language-system = 시스템 설정 사용
 
+graphics-section = 그래픽
+
+graphics-mode = GPU 가속
+
+graphics-auto = 자동
+
+graphics-hardware = 하드웨어
+
+graphics-software = 소프트웨어(WARP)
+
+graphics-mode-hint = 자동 모드에서는 창에 따라 하드웨어 또는 소프트웨어로 렌더링합니다.
+
+graphics-active = { $device } 사용 중.
+
+graphics-fallback = 선호하는 장치를 사용할 수 없어 { $device } 장치로 전환했습니다.
+
+graphics-forced = 환경 변수 LUCIDDESK_RENDERER에 의해 WARP가 강제로 적용되었습니다.
+
+graphics-adapter = 렌더링 GPU
+
+graphics-adapter-hint = 자동으로 설정하면 Windows가 GPU를 선택합니다. 변경 사항은 즉시 적용됩니다.
+
+graphics-no-adapters = 사용 가능한 하드웨어 GPU가 없습니다.
+
+graphics-missing = 선택한 GPU 사용 불가
+
 font-description = 인터페이스 글꼴을 선택합니다. 변경 사항은 즉시 적용됩니다.
 
 font-unavailable = 글꼴이 설치되지 않았거나 현재 언어에 필요한 문자를 지원하지 않습니다.
@@ -1187,7 +1213,7 @@ update-auto-check = 자동으로 업데이트 확인
 
 # Login startup
 startup-general = 일반
-startup-description = 언어, 시작, 바탕 화면 동작, 자동화 제어 및 진단 로그를 관리합니다.
+startup-description = 언어, 그래픽, 시작, 바탕 화면 동작, 자동화 및 진단 로그를 관리합니다.
 startup-section = 시작
 startup-title = 로그인 시 시작
 startup-status = 시작 상태

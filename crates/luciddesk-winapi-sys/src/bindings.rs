@@ -3479,6 +3479,7 @@ pub mod Windows {
                 pub const WM_CTLCOLORSTATIC: u32 = 312;
                 pub const WM_CUT: u32 = 768;
                 pub const WM_DESTROY: u32 = 2;
+                pub const WM_DEVICECHANGE: u32 = 537;
                 pub const WM_DISPLAYCHANGE: u32 = 126;
                 pub const WM_DPICHANGED: u32 = 736;
                 pub const WM_DRAWITEM: u32 = 43;

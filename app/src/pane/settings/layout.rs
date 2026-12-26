@@ -9,6 +9,7 @@ pub(super) struct GeneralSettings<'a> {
     pub cli_enabled: bool,
     pub skill_prompt_copied: bool,
     pub language: &'a str,
+    pub graphics: graphics::View<'a>,
 }
 
 pub(super) fn general(s: &mut Scene, width: f32, settings: GeneralSettings<'_>) {
@@ -23,6 +24,7 @@ pub(super) fn general(s: &mut Scene, width: f32, settings: GeneralSettings<'_>) 
             Action::Language(code), settings.language == code,
         )).collect(),
     );
+    settings.graphics.draw(&mut form);
     form.section(crate::i18n::text("startup-section"));
     form.group(|form| {
         let description = if settings.startup_busy {
@@ -129,6 +131,7 @@ mod compatibility_tests {
             cli_enabled: true,
             skill_prompt_copied: false,
             language: "system",
+            graphics: graphics::View::default(),
         }
     }
 

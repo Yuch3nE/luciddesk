@@ -1131,6 +1131,32 @@ language-description = 選択後すぐに反映されます。「システムに
 
 language-system = システムに従う
 
+graphics-section = グラフィックス
+
+graphics-mode = GPU アクセラレーション
+
+graphics-auto = 自動
+
+graphics-hardware = ハードウェア
+
+graphics-software = ソフトウェア（WARP）
+
+graphics-mode-hint = 自動モードではウィンドウに応じてハードウェアまたはソフトウェアを使用します。
+
+graphics-active = { $device } を使用中です。
+
+graphics-fallback = 優先デバイスを使用できないため、{ $device } に切り替えました。
+
+graphics-forced = 環境変数 LUCIDDESK_RENDERER により WARP が強制されています。
+
+graphics-adapter = 描画用 GPU
+
+graphics-adapter-hint = 「自動」では Windows が GPU を選択します。変更はすぐに反映されます。
+
+graphics-no-adapters = 使用可能なハードウェア GPU がありません。
+
+graphics-missing = 選択した GPU は使用不可
+
 font-description = 表示フォントを選択します。変更はすぐに反映されます。
 
 font-unavailable = このフォントは未インストールか、現在の言語の文字に対応していません。
@@ -1187,7 +1213,7 @@ update-auto-check = 更新を自動的に確認
 
 # Login startup
 startup-general = 全般
-startup-description = 言語、起動、デスクトップ操作、自動化制御、診断ログを管理します。
+startup-description = 言語、グラフィックス、起動、デスクトップ操作、自動化、診断ログを管理します。
 startup-section = 起動
 startup-title = サインイン時に起動
 startup-status = 起動状態

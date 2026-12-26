@@ -199,6 +199,8 @@ fn show_from(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: usize, sou
     let mut plugin_document: Option<(String, Result<serde_json::Value, String>)> = None;
     let mut plugin_dirty = true;
     let mut preference_revision = None;
+    let mut graphics_preferences = luciddesk_core::GraphicsPreferences::default();
+    let mut graphics_adapters = None;
     let mut resolved_theme = None;
     #[cfg(test)]
     let mut snapshot_reads = 0_isize;
@@ -294,6 +296,10 @@ fn show_from(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: usize, sou
                 pending_styles.finish(&state, hwnd);
             }
             let page_before = page;
+            if matches!(msg, WM_DISPLAYCHANGE | WM_DEVICECHANGE) && graphics_adapters.take().is_some() {
+                scene_key = None;
+                common::invalidate(hwnd);
+            }
             if msg == REFRESH_SNAPSHOT {
                 preference_revision = None;
                 plugin_dirty = true;
@@ -584,6 +590,10 @@ fn show_from(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: usize, sou
                     let language = state.store.preference("language").ok().flatten().unwrap_or_else(|| "system".into());
                     snapshot_changed |= chosen_language != language;
                     chosen_language = language;
+                    if let Ok(preferences) = state.store.graphics_preferences() {
+                        snapshot_changed |= preferences != graphics_preferences;
+                        graphics_preferences = preferences;
+                    }
                     snapshot_changed |= previous != (cli_enabled, auto_check_updates, desktop_double_click, backup_policy,
                         folder_defaults, layout_defaults, folder_entry_mode, show_panels_enabled,
                         show_panels_shortcut, classification_summary);
@@ -688,6 +698,7 @@ fn show_from(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: usize, sou
                         cli_enabled,
                         skill_prompt_copied,
                         language: &chosen_language,
+                        graphics: graphics::View::capture(&graphics_preferences, &mut graphics_adapters),
                     });
                 }
                 if page == 1 {

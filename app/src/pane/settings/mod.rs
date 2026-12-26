@@ -90,6 +90,8 @@ enum Action {
     Window(u32),
     Page(usize),
     Language(&'static str),
+    GraphicsMode(luciddesk_core::RenderMode),
+    GraphicsAdapter(String),
     Change(Event),
     Radius(f32),
     SnapGap(u32),
@@ -141,6 +143,7 @@ use window_host::{WindowHost, SettingsFrame};
 mod lifecycle;
 use lifecycle::*;
 mod font_search;
+mod graphics;
 use font_search::*;
 mod appearance;
 use appearance::*;

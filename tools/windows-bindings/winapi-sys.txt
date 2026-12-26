@@ -1199,6 +1199,7 @@ Windows.Win32.UI.WindowsAndMessaging.WM_CTLCOLOREDIT
 Windows.Win32.UI.WindowsAndMessaging.WM_CTLCOLORSTATIC
 Windows.Win32.UI.WindowsAndMessaging.WM_CUT
 Windows.Win32.UI.WindowsAndMessaging.WM_DESTROY
+Windows.Win32.UI.WindowsAndMessaging.WM_DEVICECHANGE
 Windows.Win32.UI.WindowsAndMessaging.WM_DISPLAYCHANGE
 Windows.Win32.UI.WindowsAndMessaging.WM_DPICHANGED
 Windows.Win32.UI.WindowsAndMessaging.WM_DRAWITEM

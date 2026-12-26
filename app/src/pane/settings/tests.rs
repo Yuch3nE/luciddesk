@@ -564,6 +564,7 @@ fn native_log_level_dropdown_cancels_and_saves_after_the_popup_returns() {
         &mut body,
         900.0,
         layout::GeneralSettings {
+            graphics: graphics::View::default(),
             startup: (if unsafe { SendMessageW(hwnd, INSPECT_STARTUP, 1, 0) } != 0 {
                 crate::startup::Status::Off
             } else {
@@ -1441,6 +1442,7 @@ fn settings_layout_and_rendering_at_multiple_scales() {
                                     &mut body,
                                     viewport_width,
                                     layout::GeneralSettings {
+                                        graphics: graphics::View::default(),
                                         startup: crate::startup::Status::DisabledByWindows.into(),
                                         startup_busy: false,
                                         desktop_double_click: false,
@@ -2488,6 +2490,7 @@ fn all_languages_layout_and_render_without_control_overflow() {
                         &mut body,
                         width,
                         layout::GeneralSettings {
+                            graphics: graphics::View::default(),
                             startup: crate::startup::Status::DisabledByWindows.into(),
                             startup_busy: false,
                             desktop_double_click: false,
@@ -2605,6 +2608,7 @@ fn show_panels_shortcut_collapses_when_off_and_is_accessible_in_every_language()
                     &mut body,
                     800.0,
                     layout::GeneralSettings {
+                        graphics: graphics::View::default(),
                         startup: crate::startup::Status::Off.into(),
                         startup_busy: false,
                         desktop_double_click: false,
@@ -2661,6 +2665,7 @@ fn general_page_orders_desktop_actions_before_automation_and_collapses_agent_ski
                     &mut body,
                     800.0,
                     layout::GeneralSettings {
+                        graphics: graphics::View::default(),
                         startup: crate::startup::Status::Off.into(),
                         startup_busy: false,
                         desktop_double_click: false,
@@ -3648,6 +3653,71 @@ fn switch_motion_does_not_transfer_to_a_different_or_moved_control() {
 }
 
 #[test]
+fn graphics_controls_preserve_choices_and_show_missing_adapters() {
+    use luciddesk_core::{GraphicsPreferences, RenderMode};
+    use luciddesk_window::composition::AdapterChoice;
+    let _sta = crate::pane::test_support::apartment();
+    let long_name = "Example Graphics Professional 8000 Mobile";
+    let mut adapters = Some(vec![
+        AdapterChoice { id: "first".into(), name: "Integrated GPU".into() },
+        AdapterChoice { id: "second".into(), name: long_name.into() },
+    ]);
+    let mut scene = |mode, id: &str| {
+        let preferences = GraphicsPreferences { mode, adapter: id.into() };
+        let mut body = Scene::empty(Backdrop::Mica, 212.0, 32.0);
+        graphics::View::capture(&preferences, &mut adapters)
+            .draw(&mut SettingsForm::new(&mut body, 800.0, ""));
+        body
+    };
+    for mode in [RenderMode::Auto, RenderMode::Software, RenderMode::Hardware] {
+        let body = scene(mode, "second");
+        assert_eq!(body.controls.len(), if mode == RenderMode::Software { 1 } else { 2 });
+        let Action::Dropdown(modes) = &body.controls[0].action else { panic!() };
+        assert_eq!(modes.len(), 3);
+        assert!(modes.iter().all(|(_, action, checked)| {
+            matches!(action, Action::GraphicsMode(value) if *checked == (*value == mode))
+        }));
+    }
+    let body = scene(RenderMode::Hardware, "second");
+    let Action::Dropdown(options) = &body.controls[1].action else { panic!() };
+    assert_eq!(options.len(), 3);
+    assert!(matches!(&options[0].1, Action::GraphicsAdapter(id) if id.is_empty()));
+    assert!(matches!(&options[2].1, Action::GraphicsAdapter(id) if id == "second"));
+    assert!(options[2].2);
+    assert_eq!(body.controls[1].label, long_name);
+    let bounds = body.controls[1].bounds;
+    let padding = control_style::COMBO_TEXT_INSET + control_style::COMBO_CHEVRON_INSET
+        + control_style::ICON_SIZE + control_style::ICON_GAP;
+    assert!(bounds.right - bounds.left >= components::text_width(long_name, control_style::TEXT) + padding);
+    let missing = scene(RenderMode::Hardware, "unplugged");
+    assert_eq!(missing.controls[1].label, crate::i18n::text("graphics-missing"));
+    let reset = scene(RenderMode::Auto, "");
+    for control in &reset.controls {
+        assert_eq!(control.label, crate::i18n::text("graphics-auto"));
+    }
+}
+
+#[test]
+fn graphics_actions_apply_immediately_and_keep_the_saved_adapter() {
+    let _sta = crate::pane::test_support::apartment();
+    let state = Rc::new(RefCell::new(super::super::tests::test_state()));
+    graphics::save(&state, "graphics_mode", "software").unwrap();
+    let device = native_graphics::gpu_device().unwrap();
+    assert!(luciddesk_window::composition::graphics_status().unwrap().software);
+    graphics::save(&state, "graphics_adapter", "unplugged").unwrap();
+    assert!(device.is_current());
+    graphics::save(&state, "graphics_mode", "hardware").unwrap();
+    assert!(!device.is_current());
+    native_graphics::gpu_device().unwrap();
+    let status = luciddesk_window::composition::graphics_status().unwrap();
+    assert!(status.fallback || status.forced);
+    graphics::save(&state, "graphics_mode", "auto").unwrap();
+    assert_eq!(state.borrow().store.graphics_preferences().unwrap().adapter, "unplugged");
+    graphics::save(&state, "graphics_adapter", "").unwrap();
+    assert_eq!(state.borrow().store.graphics_preferences().unwrap(), luciddesk_core::GraphicsPreferences::default());
+}
+
+#[test]
 fn general_language_dropdown_preserves_selected_preference_and_native_names() {
     for &(selected, _) in crate::i18n::LANGUAGES.iter() {
         let mut body = scene(800.0, 560.0, 13, false,
@@ -3656,6 +3726,7 @@ fn general_language_dropdown_preserves_selected_preference_and_native_names() {
             &mut body,
             800.0,
             layout::GeneralSettings {
+                graphics: graphics::View::default(),
                 startup: crate::startup::Status::Off.into(),
                 startup_busy: false,
                 desktop_double_click: false,

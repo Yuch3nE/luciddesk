@@ -271,6 +271,18 @@ pub(super) fn execute(context: Context<'_>, action: &Action, bounds: Option<Rect
             }
             invalidate = true;
         }
+        Action::GraphicsMode(mode) => {
+            if let Err(error) = graphics::save(state, "graphics_mode", mode.as_str()) {
+                window::error_for(hwnd, &error);
+            }
+            invalidate = true;
+        }
+        Action::GraphicsAdapter(id) => {
+            if let Err(error) = graphics::save(state, "graphics_adapter", id) {
+                window::error_for(hwnd, &error);
+            }
+            invalidate = true;
+        }
         Action::Language(code) => {
             let result = state.borrow().store.save_preference("language", code);
             if let Err(error) = result {

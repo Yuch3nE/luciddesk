@@ -859,7 +859,12 @@ impl<'a> SettingsForm<'a> {
         self.scene.controls.last_mut().unwrap().bounds = r;
     }
     pub fn combo(&mut self, title: &str, description: &str, label: &str, action: Action) {
-        let width = (self.width - 2.0 * Tokens::INSET).clamp(1.0, 232.0);
+        // Keep the standard column for short labels and let card_layout stack
+        // the control when a long model name does not fit beside the description.
+        let padding = style::COMBO_TEXT_INSET + style::COMBO_CHEVRON_INSET
+            + style::ICON_SIZE + style::ICON_GAP;
+        let desired = (text_width(label, style::TEXT).ceil() + padding).max(232.0);
+        let width = (self.width - 2.0 * Tokens::INSET).clamp(1.0, desired);
         let r = self.card(title, description, width);
         self.scene
             .control(ControlKind::Combo, r, label, action, false);
