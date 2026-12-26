@@ -1,5 +1,40 @@
 //! Panel materials, themes, and presentation options.
 
+/// Global rendering policy. Automatic mode respects low-refresh window defaults.
+#[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum RenderMode {
+    #[default]
+    Auto,
+    Hardware,
+    Software,
+}
+
+impl RenderMode {
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Auto => "auto",
+            Self::Hardware => "hardware",
+            Self::Software => "software",
+        }
+    }
+
+    #[must_use]
+    pub fn parse(value: &str) -> Option<Self> {
+        [Self::Auto, Self::Hardware, Self::Software]
+            .into_iter()
+            .find(|mode| mode.as_str() == value)
+    }
+}
+
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug, Default, PartialEq, Eq)]
+pub struct GraphicsPreferences {
+    pub mode: RenderMode,
+    /// Empty selects the system GPU. Remember the choice even in automatic or software mode.
+    pub adapter: String,
+}
+
 /// Materials that support a strength adjustment in [`Backdrop::Tuned`].
 #[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, PartialEq)]
 pub enum TunableMaterial {

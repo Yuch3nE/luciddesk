@@ -494,6 +494,37 @@ fn desktop_double_click_defaults_off_and_roundtrips_through_config_and_settings(
 }
 
 #[test]
+fn graphics_defaults_survive_upgrades_and_gpu_changes_are_atomic() {
+    use crate::SettingValue::Text;
+    use luciddesk_core::{GraphicsPreferences, RenderMode};
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("workspace.db");
+    let file = dir.path().join("config.toml");
+    std::fs::write(&file, "config_version = 1\n# existing configuration\n").unwrap();
+    let store = super::WorkspaceStore::open(&path).unwrap();
+    assert_eq!(store.graphics_preferences().unwrap(), GraphicsPreferences::default());
+    let gpu = r"pnp:pci\ven_10de&dev_2702\card1";
+    store.save_preference("graphics_adapter", gpu).unwrap();
+    for mode in [RenderMode::Hardware, RenderMode::Software, RenderMode::Auto] {
+        store.save_preference("graphics_mode", mode.as_str()).unwrap();
+        let saved = super::WorkspaceStore::open(&path).unwrap().graphics_preferences().unwrap();
+        assert_eq!(saved, GraphicsPreferences { mode, adapter: gpu.into() });
+    }
+    let before = std::fs::read_to_string(&file).unwrap();
+    assert!(before.contains("# existing configuration"));
+    for (key, val) in [("graphics_mode", "invalid"), ("graphics_adapter", "bad\nid")] {
+        assert!(store.save_preference(key, val).is_err());
+    }
+    assert!(store.save_settings(&std::collections::BTreeMap::from([
+        ("graphics.mode".into(), Text("hardware".into())),
+        ("graphics.adapter".into(), Text(" bad ".into())),
+    ])).is_err());
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), before);
+    store.save_preference("graphics_adapter", "").unwrap();
+    assert_eq!(store.graphics_preferences().unwrap(), GraphicsPreferences::default());
+}
+
+#[test]
 fn log_level_defaults_persists_and_rejects_unknown_values() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("workspace.db");

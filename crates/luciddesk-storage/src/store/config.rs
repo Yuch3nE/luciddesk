@@ -1,5 +1,6 @@
 //! Editable global preferences. The application preference API is adapted to named TOML fields.
 use super::{StoreError, WorkspaceStore};
+use luciddesk_core::{GraphicsPreferences, RenderMode};
 use std::{cell::RefCell, collections::BTreeMap, io::Write, sync::LazyLock};
 use std::{
     fmt,
@@ -10,6 +11,8 @@ use toml_edit::{DocumentMut, Item, value};
 pub(super) const KEYS: &[&str] = &[
     "language",
     "log_level",
+    "graphics_mode",
+    "graphics_adapter",
     "cli_enabled",
     "auto_check_updates",
     "appearance",
@@ -40,6 +43,10 @@ classification = '{"enabled":false,"rules":[]}'
 
 [diagnostics]
 level = "error"
+
+[graphics]
+mode = "auto"
+adapter = ""
 
 [appearance]
 theme = "system"
@@ -214,6 +221,7 @@ pub(super) fn decode(doc: &DocumentMut) -> Result<BTreeMap<String, String>, Stor
         &["desktop"],
         &["show_panels"],
         &["diagnostics"],
+        &["graphics"],
         &["appearance"],
         &["panel_defaults"],
         &["search"],
@@ -252,6 +260,14 @@ pub(super) fn decode(doc: &DocumentMut) -> Result<BTreeMap<String, String>, Stor
     let log_level = s(&["diagnostics", "level"])?;
     validate_log_level(&log_level)?;
     map.insert("log_level".into(), log_level);
+    let mode = s(&["graphics", "mode"])?;
+    let adapter = s(&["graphics", "adapter"])?;
+    graphics_mode(&mode)?;
+    if adapter.len() > 8192 || adapter.trim() != adapter || adapter.chars().any(char::is_control) {
+        return Err(error("invalid graphics.adapter"));
+    }
+    map.insert("graphics_mode".into(), mode);
+    map.insert("graphics_adapter".into(), adapter);
     map.insert("cli_enabled".into(), b(&["cli", "enabled"])?.to_string());
     map.insert("auto_check_updates".into(), b(&["updates", "auto_check"])?.to_string());
     for material in ["acrylic", "liquid_glass", "mica"] {
@@ -340,6 +356,10 @@ fn grid_dimension(doc: &DocumentMut, defaults: &DocumentMut, name: &str, range: 
     Ok(value)
 }
 
+fn graphics_mode(raw: &str) -> Result<RenderMode, StoreError> {
+    RenderMode::parse(raw).ok_or_else(|| error("graphics.mode must be auto, hardware or software"))
+}
+
 fn validate_log_level(value: &str) -> Result<(), StoreError> {
     if ["error", "warn", "info", "debug", "trace"].contains(&value) { Ok(()) }
     else { Err(error("unsupported diagnostics.level")) }
@@ -355,6 +375,8 @@ fn update(doc: &mut DocumentMut, key: &str, raw: &str) -> Result<(), StoreError>
     let f = |s: &str| s.parse::<f64>().map_err(io);
     let flag = |s: &str| s.parse::<bool>().map_err(io);
     match key {
+        "graphics_mode" => set(doc, &["graphics", "mode"], value(raw)),
+        "graphics_adapter" => set(doc, &["graphics", "adapter"], value(raw)),
         "cli_enabled" => { set(doc, &["cli", "enabled"], value(flag(raw)?)); }
         "auto_check_updates" => { set(doc, &["updates", "auto_check"], value(flag(raw)?)); }
         "log_level" => { validate_log_level(raw)?; set(doc, &["diagnostics", "level"], value(raw)); }
@@ -618,6 +640,16 @@ pub(super) fn atomic_write(path: &Path, source: &str) -> Result<(), StoreError> 
 }
 
 impl WorkspaceStore {
+    /// # Errors
+    /// Returns an error if the configuration is invalid or the store cannot be read.
+    pub fn graphics_preferences(&self) -> Result<GraphicsPreferences, StoreError> {
+        let mode = self.preference("graphics_mode")?;
+        Ok(GraphicsPreferences {
+            mode: graphics_mode(mode.as_deref().unwrap_or("auto"))?,
+            adapter: self.preference("graphics_adapter")?.unwrap_or_default(),
+        })
+    }
+
     // Retire the replay marker before any later TOML write, outside workspace
     // transactions. A rollback of such a transaction must not revive the marker.
     pub(super) fn finish_config_restore(&self) -> Result<(), StoreError> {

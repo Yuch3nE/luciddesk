@@ -24,7 +24,10 @@ mod item;
 mod panel;
 mod workspace;
 
-pub use appearance::{Backdrop, BackdropKind, PaneOptions, PanelText, PanelTheme, TextShadow, TunableMaterial};
+pub use appearance::{
+    Backdrop, BackdropKind, GraphicsPreferences, PaneOptions, PanelText, PanelTheme, RenderMode,
+    TextShadow, TunableMaterial,
+};
 pub use geometry::{GridPosition, PointDip, RectDip};
 pub use identity::{MonitorId, PanelId, ShellIdentity, ShellIdentityIndex};
 pub use item::{DesktopItem, DesktopPlacement};
