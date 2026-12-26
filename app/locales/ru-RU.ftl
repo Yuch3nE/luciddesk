@@ -1137,11 +1137,9 @@ graphics-mode = Ускорение на GPU
 
 graphics-auto = Автоматически
 
-graphics-hardware = Аппаратное
-
 graphics-software = Программное (WARP)
 
-graphics-mode-hint = В автоматическом режиме способ отрисовки зависит от окна.
+graphics-mode-hint = Если включено, используется доступный графический процессор. Если выключено, отрисовку выполняет ЦП.
 
 graphics-active = Используется { $device }.
 

@@ -58,7 +58,7 @@ impl<'a> View<'a> {
             return text("graphics-forced").into();
         }
         let device = if active.software {
-            "WARP".into()
+            text("graphics-software").into()
         } else {
             active.name.clone()
         };
@@ -73,20 +73,18 @@ impl<'a> View<'a> {
     pub(super) fn draw(&self, form: &mut SettingsForm<'_>) {
         form.section(text("graphics-section"));
         form.group(|form| {
-            let modes = [
-                (RenderMode::Auto, "graphics-auto"),
-                (RenderMode::Hardware, "graphics-hardware"),
-                (RenderMode::Software, "graphics-software"),
-            ];
-            form.dropdown(
+            let enabled = self.mode != RenderMode::Software;
+            form.toggle(
                 text("graphics-mode"),
                 &self.description(),
-                modes
-                    .into_iter()
-                    .map(|(mode, key)| (text(key), Action::GraphicsMode(mode), mode == self.mode))
-                    .collect(),
+                enabled,
+                Action::GraphicsMode(if enabled {
+                    RenderMode::Software
+                } else {
+                    RenderMode::Auto
+                }),
             );
-            if self.mode == RenderMode::Software {
+            if !enabled {
                 return;
             }
             let mut options = vec![(

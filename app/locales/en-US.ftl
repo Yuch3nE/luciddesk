@@ -1137,11 +1137,9 @@ graphics-mode = GPU acceleration
 
 graphics-auto = Automatic
 
-graphics-hardware = Hardware
-
 graphics-software = Software (WARP)
 
-graphics-mode-hint = Automatic mode uses hardware or software rendering depending on the window.
+graphics-mode-hint = Use the GPU when available. Turn off to render with the CPU.
 
 graphics-active = Using { $device }.
 

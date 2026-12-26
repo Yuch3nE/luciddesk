@@ -1137,11 +1137,9 @@ graphics-mode = GPU 加速
 
 graphics-auto = 自動
 
-graphics-hardware = 硬體加速
-
 graphics-software = 軟體算繪（WARP）
 
-graphics-mode-hint = 自動模式會依視窗選擇硬體或軟體算繪。
+graphics-mode-hint = 開啟後優先使用顯示卡，關閉後使用 CPU 算繪。
 
 graphics-active = 目前使用 { $device }。
 

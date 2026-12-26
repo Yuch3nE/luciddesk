@@ -1137,11 +1137,9 @@ graphics-mode = GPU 가속
 
 graphics-auto = 자동
 
-graphics-hardware = 하드웨어
-
 graphics-software = 소프트웨어(WARP)
 
-graphics-mode-hint = 자동 모드에서는 창에 따라 하드웨어 또는 소프트웨어로 렌더링합니다.
+graphics-mode-hint = 켜면 GPU를 우선 사용하고, 끄면 CPU로 렌더링합니다.
 
 graphics-active = { $device } 사용 중.
 

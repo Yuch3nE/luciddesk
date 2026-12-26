@@ -1137,11 +1137,9 @@ graphics-mode = GPU アクセラレーション
 
 graphics-auto = 自動
 
-graphics-hardware = ハードウェア
-
 graphics-software = ソフトウェア（WARP）
 
-graphics-mode-hint = 自動モードではウィンドウに応じてハードウェアまたはソフトウェアを使用します。
+graphics-mode-hint = オンの場合は GPU を優先し、オフの場合は CPU で描画します。
 
 graphics-active = { $device } を使用中です。
 

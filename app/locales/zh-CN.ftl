@@ -1137,11 +1137,9 @@ graphics-mode = GPU 加速
 
 graphics-auto = 自动
 
-graphics-hardware = 硬件加速
-
 graphics-software = 软件渲染（WARP）
 
-graphics-mode-hint = 自动模式会根据窗口选择硬件或软件渲染。
+graphics-mode-hint = 开启后优先使用显卡，关闭后使用 CPU 渲染。
 
 graphics-active = 当前使用 { $device }
 

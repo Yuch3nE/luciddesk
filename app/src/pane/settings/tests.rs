@@ -3672,11 +3672,11 @@ fn graphics_controls_preserve_choices_and_show_missing_adapters() {
     for mode in [RenderMode::Auto, RenderMode::Software, RenderMode::Hardware] {
         let body = scene(mode, "second");
         assert_eq!(body.controls.len(), if mode == RenderMode::Software { 1 } else { 2 });
-        let Action::Dropdown(modes) = &body.controls[0].action else { panic!() };
-        assert_eq!(modes.len(), 3);
-        assert!(modes.iter().all(|(_, action, checked)| {
-            matches!(action, Action::GraphicsMode(value) if *checked == (*value == mode))
-        }));
+        let toggle = &body.controls[0];
+        assert!(toggle.is_toggle());
+        assert_eq!(toggle.selected, mode != RenderMode::Software);
+        let next = if toggle.selected { RenderMode::Software } else { RenderMode::Auto };
+        assert!(matches!(toggle.action, Action::GraphicsMode(value) if value == next));
     }
     let body = scene(RenderMode::Hardware, "second");
     let Action::Dropdown(options) = &body.controls[1].action else { panic!() };
@@ -3691,10 +3691,10 @@ fn graphics_controls_preserve_choices_and_show_missing_adapters() {
     assert!(bounds.right - bounds.left >= components::text_width(long_name, control_style::TEXT) + padding);
     let missing = scene(RenderMode::Hardware, "unplugged");
     assert_eq!(missing.controls[1].label, crate::i18n::text("graphics-missing"));
-    let reset = scene(RenderMode::Auto, "");
-    for control in &reset.controls {
-        assert_eq!(control.label, crate::i18n::text("graphics-auto"));
-    }
+    let defaults = GraphicsPreferences::default();
+    let reset = scene(defaults.mode, &defaults.adapter);
+    assert!(reset.controls[0].selected);
+    assert_eq!(reset.controls[1].label, crate::i18n::text("graphics-auto"));
 }
 
 #[test]
@@ -3706,12 +3706,11 @@ fn graphics_actions_apply_immediately_and_keep_the_saved_adapter() {
     assert!(luciddesk_window::composition::graphics_status().unwrap().software);
     graphics::save(&state, "graphics_adapter", "unplugged").unwrap();
     assert!(device.is_current());
-    graphics::save(&state, "graphics_mode", "hardware").unwrap();
+    graphics::save(&state, "graphics_mode", "auto").unwrap();
     assert!(!device.is_current());
     native_graphics::gpu_device().unwrap();
     let status = luciddesk_window::composition::graphics_status().unwrap();
     assert!(status.fallback || status.forced);
-    graphics::save(&state, "graphics_mode", "auto").unwrap();
     assert_eq!(state.borrow().store.graphics_preferences().unwrap().adapter, "unplugged");
     graphics::save(&state, "graphics_adapter", "").unwrap();
     assert_eq!(state.borrow().store.graphics_preferences().unwrap(), luciddesk_core::GraphicsPreferences::default());
