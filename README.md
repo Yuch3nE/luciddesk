@@ -12,7 +12,7 @@
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-2EA44F?style=flat-square&labelColor=374151)](LICENSE)
 [![CI status](https://img.shields.io/github/actions/workflow/status/Yuch3nE/luciddesk/build.yml?style=flat-square&label=CI&labelColor=374151)](https://github.com/Yuch3nE/luciddesk/actions/workflows/build.yml)
-[![Version: 0.30.2](https://img.shields.io/badge/Version-0.30.2-8250DF?style=flat-square&labelColor=374151)](CHANGELOG.md)
+[![Version: 0.31.0](https://img.shields.io/badge/Version-0.31.0-8250DF?style=flat-square&labelColor=374151)](CHANGELOG.md)
 [![Windows: 10 / 11](https://img.shields.io/badge/Windows-10%20%2F%2011-0078D4?style=flat-square&labelColor=374151)](#系统与兼容性)
 [![Arch: x64](https://img.shields.io/badge/Arch-x64-64748B?style=flat-square&labelColor=374151)](docs/portable.md)
 
@@ -37,7 +37,14 @@ LucidDesk 是一款免费、开源的原生 Windows 桌面整理工具。你可�
 
 [开始使用](#开始使用) · [功能](#功能) · [界面截图](#界面截图) · [升级与备份](#升级与备份) · [常见问题](#常见问题)
 
-> **0.30.1 → 0.30.2** 选择「跟随系统」后，搜索面板会随 Windows 切换深浅色。设置页与 CLI 显示相同的登录启动状态。MSIX 版会引导你通过原安装来源更新。详见[更新记录](CHANGELOG.md#0302--2026-12-20)。
+## 0.31.0 版本亮点
+
+- **全新的 Windows 11 文件右键菜单** 覆盖桌面面板、文件夹面板和搜索结果。菜单向上展开时，剪切、复制等常用操作会移到底部，方便就近点击。OneDrive 等应用也有自己的子菜单。
+- **每个面板都能单独设置**。例如，只给工作文件夹换上纯色背景，其他面板保留原来的材质。开启「悬停展开」后，把指针移到已收起的面板上就能临时查看内容。
+- **液态玻璃** 支持静态和动态壁纸折射。**面板文字** 可自动适应背景明暗，同一个文件名也能在壁纸亮处显示黑字、暗处显示白字。
+- **GPU 加速默认开启**。Windows 自动选择显卡，多显卡设备也可手动指定渲染 GPU，切换后立即生效。
+
+[查看 0.31.0 完整更新记录](CHANGELOG.md#0310--2026-12-26)
 
 <a id="开始使用"></a>
 
@@ -75,9 +82,10 @@ LucidDesk 是一款免费、开源的原生 Windows 桌面整理工具。你可�
 | 单独设置面板 | 打开 **… → 此面板的设置**，调整布局，切换 **图标与名称**、**仅图标** 或 **列表** 视图。主题和材质可分别跟随全局设置或单独指定 |
 | 文件夹面板 | 在桌面直接浏览常用文件夹与子目录，同步资源管理器隐藏项与扩展名设置，支持标题 **彩色文件夹图标** 与自动刷新 |
 | 搜索与空格预览 | 用 Everything 搜索本地文件，选中文件后按空格调用 QuickLook 或 PowerToys Peek |
+| 液态玻璃 | 在 **设置 → 主题与材质** 中调整效果强度，按需开启静态壁纸或动态壁纸折射。将 **面板文字** 设为 **自动**，文字颜色会随背景明暗变化 |
 | 外观与专注 | 自定义材质、圆角、字体、标题加粗与边缘吸附，支持锁定、置顶和自动收起。开启 **悬停展开** 后，指针移入收起的面板即可查看内容，移开后再次收起 |
 | GPU 加速 | 默认开启。在 **设置 → 通用 → 图形** 中可让 Windows 自动选择显卡、手动指定显卡，或关闭加速改用 CPU 渲染 |
-| 文件右键菜单 | Windows 11 支持精简菜单。在面板或搜索结果中按住 **Shift** 右键单击文件，可直接打开经典菜单 |
+| 文件右键菜单 | 在 Windows 11 菜单中选择打开方式、压缩文件或复制路径。选择 **显示更多选项** 或按住 **Shift** 右键单击文件，可直接打开经典菜单 |
 | 双击隐藏桌面 | 在 **设置 → 通用 → 桌面操作** 开启后，双击桌面空白处隐藏所有图标与面板，再次双击恢复 |
 | 登录时启动 | 在 **设置 → 通用 → 启动** 中管理。若 Windows 已禁用启动项，可从这里打开 Windows 启动应用重新启用 |
 | 备份与恢复 | 支持自动或手动备份设置与面板布局，支持导出副本、从历史记录恢复以及 **撤销本次恢复** |

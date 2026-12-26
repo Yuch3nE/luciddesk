@@ -2,9 +2,35 @@
 
 [简体中文](CHANGELOG.md) · English
 
-Current version is **0.30.2**. Features, improvements, and fixes are grouped by release.
+Current version is **0.31.0**. Features, improvements, and fixes are grouped by release.
 
 Exit the app before upgrading a portable installation and keep its `data` folder. See the [portable guide](docs/portable.md) (Chinese).
+
+## 0.31.0 · 2026-12-26
+
+### New Windows 11 file context menus
+
+- Desktop panels, folder panels, and search results now share a redesigned Windows 11 menu. Icons, keyboard shortcuts, and submenu layouts follow File Explorer more closely.
+- **Cut, Copy, Rename, Share, and Delete** sit in one row. Near the bottom of the screen, the menu opens upward and moves that row to the bottom, keeping common actions close to the pointer.
+- Depending on the selection, the menu offers commands such as **Open with**, **Compress to**, and **Extract All**. Supported apps can add commands directly to the compact menu. In a synced OneDrive folder, for example, open the OneDrive submenu for cloud actions.
+- Choose **Show more options** or hold **Shift** and right-click a file to open the classic menu. Selected files stay highlighted while you switch menus.
+
+### Settings for individual panels
+
+- Open **… → Settings for this panel** to change its layout, view, theme, or material. For example, give a folder panel a solid background while keeping it in sync with the global light or dark theme. You can also right-click a tab to configure its panel.
+- Turn on **Expand on hover** to peek inside a manually collapsed panel. It collapses again when you move the pointer away.
+- Choose **Tab** or **Button** styling for the tab bar. Switching tabs and scrolling through files now feel smoother.
+
+### Liquid Glass and text readability
+
+- **Liquid Glass** is now available under **Theme & materials**. With wallpaper refraction enabled, the wallpaper bends at the edges as you move the panel. Still and live wallpapers have separate controls. Live refraction is off by default.
+- Panel text can now adapt to the background beneath each part of a label. A single filename can show black text over a bright area and white text over a dark area. You can also turn text shadows on or off independently.
+
+### GPU acceleration and fixes
+
+- **GPU acceleration is on by default**, and Windows chooses the GPU automatically. If you have multiple GPUs, go to **Settings → General → Graphics** to select one and see which device is in use. Turning acceleration off switches to CPU rendering and preserves your GPU choice for next time.
+- Fixed double-clicks opening the wrong file after scrolling and icons landing away from the drop point. Collecting or restoring desktop icons in batches preserves their sort order.
+- Fixed misplaced settings windows, dialogs, and menus on monitors with different scaling settings.
 
 ## 0.30.2 · 2026-12-20
 

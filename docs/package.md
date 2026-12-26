@@ -1,4 +1,4 @@
-<!-- release-doc-version: 0.30.2 -->
+<!-- release-doc-version: 0.31.0 -->
 
 # LucidDesk 免安装版
 

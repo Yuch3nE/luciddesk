@@ -12,7 +12,7 @@ Desktop panels · Automatic classification · Folder panels · Everything search
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-2EA44F?style=flat-square&labelColor=374151)](LICENSE)
 [![CI status](https://img.shields.io/github/actions/workflow/status/Yuch3nE/luciddesk/build.yml?style=flat-square&label=CI&labelColor=374151)](https://github.com/Yuch3nE/luciddesk/actions/workflows/build.yml)
-[![Version: 0.30.2](https://img.shields.io/badge/Version-0.30.2-8250DF?style=flat-square&labelColor=374151)](CHANGELOG.en.md)
+[![Version: 0.31.0](https://img.shields.io/badge/Version-0.31.0-8250DF?style=flat-square&labelColor=374151)](CHANGELOG.en.md)
 [![Windows: 10 / 11](https://img.shields.io/badge/Windows-10%20%2F%2011-0078D4?style=flat-square&labelColor=374151)](#compatibility)
 [![Arch: x64](https://img.shields.io/badge/Arch-x64-64748B?style=flat-square&labelColor=374151)](docs/portable.md)
 
@@ -37,7 +37,14 @@ LucidDesk is a free, open-source, native desktop organizer for Windows. Group de
 
 [Get started](#getting-started) · [Features](#features) · [Screenshots](#screenshots) · [Upgrading](#upgrading-and-backups) · [FAQ](#troubleshooting)
 
-> **0.30.1 → 0.30.2** The search panel now follows Windows theme changes when **System default** is selected. Settings and the CLI show the same startup status. MSIX builds now direct you to the original installation source for updates. See the [changelog](CHANGELOG.en.md#0302--2026-12-20).
+## What’s new in 0.31.0
+
+- **New Windows 11 file context menus** work across desktop panels, folder panels, and search results. When the menu opens upward, actions like Cut and Copy move to the bottom to stay near the pointer. Apps such as OneDrive can group commands in their own submenus.
+- **Per-panel settings** let you give a work folder a solid background while keeping other panels unchanged. Turn on **Expand on hover** to peek inside a collapsed panel.
+- **Liquid Glass** supports refraction for still and live wallpapers. **Adaptive text** lets a single filename appear black over a bright area and white over a dark one.
+- **GPU acceleration is on by default**. Windows chooses the GPU automatically. On a multi-GPU system, you can select a specific GPU without restarting LucidDesk.
+
+[See all changes in 0.31.0](CHANGELOG.en.md#0310--2026-12-26)
 
 <a id="getting-started"></a>
 
@@ -75,9 +82,10 @@ See the [user manual](docs/usage.en.md) for everyday workflows, and the [online 
 | Per-panel settings | Open **… → Settings for this panel** to change the layout, choose a view (**Icons and names**, **Icons only**, or **List**), or override the global theme and material independently |
 | Folder panels | Browse folders and subfolders directly on the desktop, syncing File Explorer's hidden-item and extension settings, with optional **Colored folder icon** headers and automatic refresh |
 | Search and preview | Find local files with Everything and press Space to preview a selection with QuickLook or PowerToys Peek |
+| Liquid Glass | In **Settings → Theme & materials**, adjust the effect strength and enable refraction for still or supported live wallpapers. Set **Panel text** to **Automatic** to adapt text to the background |
 | Appearance and focus | Customize materials, corners, fonts, bold titles and edge snapping. Use **Auto-collapse** to save space. Lock panels, keep them on top, or use **Expand on hover** to peek inside a collapsed panel |
 | GPU acceleration | On by default. In **Settings → General → Graphics**, let Windows choose the GPU, select one yourself, or turn acceleration off for CPU rendering |
-| File context menus | Use the compact menu on Windows 11 or hold **Shift** and right-click a file in a panel or search results to open its classic menu |
+| File context menus | Open a file with another app, compress it, or copy its path from the Windows 11 menu. Choose **Show more options** or hold **Shift** and right-click for the classic menu |
 | Double-click to hide | Enable under **Settings → General → Desktop actions**, then double-click empty desktop space to hide or restore icons and panels |
 | Start at sign-in | Manage startup in **Settings → General → Startup**. If Windows has disabled the entry, open Windows Startup Apps from there to re-enable it |
 | Backup and restore | Back up settings and panel layouts automatically or manually, export copies, restore from history, and **Undo this restore** |
