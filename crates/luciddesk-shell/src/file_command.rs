@@ -1,13 +1,29 @@
 //! Canonical Shell verbs preserve Explorer clipboard formats and file dialogs.
+use crate::native_menu::{
+    Menu,
+    commands::{LAST_SHELL_MENU_COMMAND_ID, find_menu_command, menu_invocation},
+};
 use luciddesk_core::ShellIdentity;
-use std::{cell::RefCell, rc::Rc};
+use std::cell::RefCell;
 use windows::{
     Win32::{
-        Foundation::{HWND, POINT, S_OK},
+        Foundation::{HWND, S_OK},
         System::{Com::IDataObject, Ole::OleFlushClipboard},
-        UI::{Shell::*, WindowsAndMessaging::*},
+        UI::{
+            Shell::{
+                BHID_DataObject, BHID_SFObject, BHID_SFUIObject, BHID_SFViewObject,
+                CFSTR_PREFERREDDROPEFFECT, CMF_NORMAL, CMINVOKECOMMANDINFO,
+                COPYENGINE_E_USER_CANCELLED, Common, FOF_ALLOWUNDO, FOF_WANTNUKEWARNING,
+                FOFX_RECYCLEONDELETE, FOLDERID_Desktop, FOLDERID_RecycleBinFolder, FileOperation,
+                IContextMenu, IFileOperation, IShellFolder, IShellItem, IShellItemArray,
+                IShellView, KF_FLAG_DEFAULT, SHCreateItemFromParsingName,
+                SHCreateShellItemArrayFromIDLists, SHDoDragDrop, SHGetIDListFromObject,
+                SHGetKnownFolderItem, SHOpenFolderAndSelectItems,
+            },
+            WindowsAndMessaging::SW_SHOWNORMAL,
+        },
     },
-    core::{HSTRING, Interface, PCSTR, PCWSTR, PSTR, Result},
+    core::{HSTRING, Interface, PCSTR, Result},
 };
 
 thread_local! {
@@ -129,18 +145,18 @@ fn paste_into_item(owner: HWND, item: &IShellItem) -> Result<bool> {
     unsafe {
         let folder: IShellFolder = item.BindToHandler(None, &BHID_SFObject)?;
         let context: IContextMenu = folder.CreateViewObject(owner)?;
-        let menu = Menu(windows::checked::create_popup_menu()?);
+        let menu = Menu::new()?;
         context
-            .QueryContextMenu(menu.0, 0, 1, 0x7fff, CMF_NORMAL)
+            .QueryContextMenu(menu.0, 0, 1, LAST_SHELL_MENU_COMMAND_ID, CMF_NORMAL)
             .ok()?;
         let info = CMINVOKECOMMANDINFO {
-            cbSize: size_of::<CMINVOKECOMMANDINFO>() as u32,
+            cbSize: size_of::<CMINVOKECOMMANDINFO>().try_into().unwrap(),
             hwnd: owner,
-            lpVerb: PCSTR(b"paste\0".as_ptr()),
+            lpVerb: PCSTR(c"paste".as_ptr().cast()),
             nShow: SW_SHOWNORMAL.0,
             ..Default::default()
         };
-        command_completed(context.InvokeCommand(&info))
+        command_completed(context.InvokeCommand(&raw const info))
     }
 }
 
@@ -205,494 +221,10 @@ pub fn drag_file_items(
     FileDrag::new(selected)?.run(owner, image)
 }
 
-struct MenuMessageState {
-    context: IContextMenu,
-}
-
-pub(super) struct MenuMessages {
-    state: Rc<MenuMessageState>,
-    owner: HWND,
-}
-
-impl MenuMessages {
-    pub(super) fn install(owner: HWND, context: &IContextMenu) -> Result<Self> {
-        let state = Rc::new(MenuMessageState {
-            context: context.clone(),
-        });
-        // Use the address of the owned reference as the subclass ID. A stale
-        // guard cannot detach another registration on a reused owner HWND.
-        let registered = Rc::into_raw(Rc::clone(&state));
-        if unsafe {
-            windows_sys::Win32::UI::Shell::SetWindowSubclass(
-                owner.0,
-                Some(menu_messages),
-                registered as usize,
-                registered as usize,
-            )
-        } == 0
-        {
-            let error = windows::core::Error::from_thread();
-            unsafe { drop(Rc::from_raw(registered)) };
-            return Err(error);
-        }
-        Ok(Self { state, owner })
-    }
-}
-
-impl Drop for MenuMessages {
-    fn drop(&mut self) {
-        unsafe {
-            detach_menu_messages(self.owner.0, Rc::as_ptr(&self.state));
-        }
-    }
-}
-
-unsafe fn detach_menu_messages(
-    hwnd: windows_sys::Win32::Foundation::HWND,
-    registered: *const MenuMessageState,
-) {
-    unsafe {
-        if windows_sys::Win32::UI::Shell::RemoveWindowSubclass(
-            hwnd,
-            Some(menu_messages),
-            registered as usize,
-        ) != 0
-        {
-            drop(Rc::from_raw(registered));
-        }
-    }
-}
-
-unsafe extern "system" fn menu_messages(
-    hwnd: windows_sys::Win32::Foundation::HWND,
-    msg: u32,
-    wp: usize,
-    lp: isize,
-    _id: usize,
-    data: usize,
-) -> isize {
-    unsafe {
-        let registered = data as *const MenuMessageState;
-        Rc::increment_strong_count(registered);
-        let state = Rc::from_raw(registered);
-        if msg == WM_NCDESTROY {
-            detach_menu_messages(hwnd, registered);
-        }
-        if let Some(result) = luciddesk_menu::dispatch_shell_menu_message(&state.context, msg, wp, lp) {
-            return result;
-        }
-        windows_sys::Win32::UI::Shell::DefSubclassProc(hwnd, msg, wp, lp)
-    }
-}
-
-pub(super) const LAST_SHELL_MENU_COMMAND_ID: u32 = 0x7fff;
-
-pub(super) fn shell_menu_command_offset(chosen: i32) -> Option<usize> {
-    (1..=LAST_SHELL_MENU_COMMAND_ID as i32)
-        .contains(&chosen)
-        .then(|| chosen as usize - 1)
-}
-
-/// Shows the local filesystem menu. Returns true for inline rename.
-/// # Errors
-/// Returns errors creating the Shell menu or invoking its selected command.
-pub fn show_file_items_menu(
-    owner: HWND,
-    selected: &[ShellIdentity],
-    point: POINT,
-    open_location_label: &str,
-) -> Result<bool> {
-    show_local_classic_menu(owner, selected, point, open_location_label, || Ok(()))?
-        .finish(owner, selected)
-}
-
-/// Shows the classic menu directly or after the compact menu closes.
-/// Prefers Explorer and falls back to [`show_file_items_menu`] when unavailable.
-/// Only the local fallback can return true for inline rename.
-///
-/// # Errors
-/// Returns errors invoking a command or displaying the fallback menu.
-pub fn show_more_options(
-    owner: HWND,
-    selected: &[ShellIdentity],
-    point: POINT,
-    open_location_label: &str,
-) -> Result<bool> {
-    show_classic_on_sta(owner, selected, point, open_location_label)?.finish(owner, selected)
-}
-
-/// Work remaining on the pane's UI thread after a classic menu closes.
-#[derive(Debug, PartialEq, Eq)]
-#[must_use]
-pub enum ClassicMenuAction {
-    Done,
-    Rename,
-    Clipboard(FileCommand),
-}
-
-impl ClassicMenuAction {
-    fn finish(self, owner: HWND, selected: &[ShellIdentity]) -> Result<bool> {
-        if let Self::Clipboard(command) = self {
-            invoke_file_commands(owner, selected, command)?;
-        }
-        Ok(self == Self::Rename)
-    }
-}
-
 pub(super) fn clipboard_verb(verb: Option<&str>) -> Option<FileCommand> {
     [FileCommand::Copy, FileCommand::Cut]
         .into_iter()
         .find(|command| verb.is_some_and(|v| v.eq_ignore_ascii_case(command.verb())))
-}
-
-/// Show the classic menu on a menu STA, leaving clipboard and rename work to the UI.
-/// # Errors
-/// Returns errors displaying the menu or invoking the selected command.
-pub fn show_classic_on_sta(
-    owner: HWND,
-    selected: &[ShellIdentity],
-    point: POINT,
-    open_location_label: &str,
-) -> Result<ClassicMenuAction> {
-    if try_show_explorer_menu(owner, selected, point)? {
-        return Ok(ClassicMenuAction::Done);
-    }
-    show_local_classic_menu(owner, selected, point, open_location_label, || Ok(()))
-}
-
-/// Only an unavailable Explorer site should lead to a second, local attempt.
-/// Cancellation and successful invocation both count as handled.
-///
-/// # Errors
-/// Returns an error on reentry or a failed Explorer operation.
-pub fn try_show_explorer_menu(owner: HWND, selected: &[ShellIdentity], point: POINT) -> Result<bool> {
-    if selected.is_empty() {
-        return Ok(true);
-    }
-    let _active = crate::native_menu::ActiveMenu::acquire()?;
-    crate::native_menu::expanded::try_show(owner, selected, point)
-}
-
-/// A stationary pointer may never receive `WM_SETCURSOR` during menu handoff.
-/// Only reset temporary busy cursors on the calling input queue. Preserve
-/// hidden, text, resize and custom pointers for keyboard-initiated menus.
-pub fn clear_file_menu_busy_cursor() {
-    use std::ptr::null_mut;
-    use windows_sys::Win32::UI::WindowsAndMessaging::{
-        GetCursor, IDC_APPSTARTING, IDC_ARROW, IDC_WAIT, LoadCursorW, SetCursor,
-    };
-    unsafe {
-        let cursor = GetCursor();
-        if !cursor.is_null()
-            && (cursor == LoadCursorW(null_mut(), IDC_WAIT)
-                || cursor == LoadCursorW(null_mut(), IDC_APPSTARTING))
-        {
-            let arrow = LoadCursorW(null_mut(), IDC_ARROW);
-            if !arrow.is_null() {
-                SetCursor(arrow);
-            }
-        }
-    }
-}
-
-// SetWindowSubclass and TrackPopupMenuEx need a same-thread owner. Only
-// attach to the pane's input queue after Shell has finished building the menu.
-pub(super) struct PopupOwner(pub(super) windows_sys::Win32::Foundation::HWND);
-
-impl PopupOwner {
-    pub(super) fn for_thread(owner: HWND) -> Result<Option<Self>> {
-        use windows_sys::Win32::{
-            System::Threading::GetCurrentThreadId,
-            UI::WindowsAndMessaging::{CreateWindowExW, GetWindowThreadProcessId, WS_POPUP},
-        };
-        unsafe {
-            let thread = GetWindowThreadProcessId(owner.0, std::ptr::null_mut());
-            if thread == 0 {
-                return Err(windows::core::Error::from_thread());
-            }
-            if thread == GetCurrentThreadId() {
-                return Ok(None);
-            }
-            let hwnd = CreateWindowExW(
-                0, windows_sys::w!("STATIC"), std::ptr::null(), WS_POPUP, 0, 0, 0, 0,
-                owner.0, std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null(),
-            );
-            if hwnd.is_null() {
-                return Err(windows::core::Error::from_thread());
-            }
-            Ok(Some(Self(hwnd)))
-        }
-    }
-}
-
-impl Drop for PopupOwner {
-    fn drop(&mut self) {
-        unsafe { windows_sys::Win32::UI::WindowsAndMessaging::DestroyWindow(self.0); }
-    }
-}
-
-/// Display a local popup on the calling STA, including the isolated menu host.
-/// Report readiness before entering the unbounded modal loop.
-///
-/// # Errors
-/// Returns menu construction, readiness callback, or command invocation errors.
-pub fn show_local_classic_menu(
-    owner: HWND,
-    selected: &[ShellIdentity],
-    point: POINT,
-    open_location_label: &str,
-    ready: impl FnOnce() -> Result<()>,
-) -> Result<ClassicMenuAction> {
-    if selected.is_empty() {
-        return Ok(ClassicMenuAction::Done);
-    }
-    let _active = crate::native_menu::ActiveMenu::acquire()?;
-    let theme = luciddesk_menu::apply_scoped_theme(owner.0);
-    unsafe {
-        let context: IContextMenu = shell_items(selected)?.BindToHandler(None, &BHID_SFUIObject)?;
-        let menu = Menu(windows::checked::create_popup_menu()?);
-        context
-            .QueryContextMenu(
-                menu.0,
-                0,
-                1,
-                LAST_SHELL_MENU_COMMAND_ID,
-                CMF_NORMAL | CMF_CANRENAME,
-            )
-            .ok()?;
-        add_location_command(menu.0, selected, open_location_label)?;
-        clear_file_menu_busy_cursor();
-        let proxy = PopupOwner::for_thread(owner)?;
-        let on_worker = proxy.is_some();
-        let popup = proxy.as_ref().map_or(owner, |window| HWND(window.0));
-        let messages = MenuMessages::install(popup, &context)?;
-        let frame = luciddesk_menu::MenuFrame::install_with_theme(
-            owner.0,
-            windows_sys::Win32::Foundation::POINT { x: point.x, y: point.y },
-            theme.as_ref(),
-        );
-        ready()?;
-        let chosen = TrackPopupMenuEx(
-            menu.0,
-            (TPM_RETURNCMD | TPM_RIGHTBUTTON).0,
-            point.x,
-            point.y,
-            popup,
-            None,
-        )
-        .0;
-        let command = shell_menu_command_offset(chosen)
-            .map(|offset| (offset, menu_invocation(owner, offset, Some(point))));
-        drop(frame);
-        drop(messages);
-        drop(proxy);
-        drop(theme);
-        if chosen as usize == OPEN_LOCATION {
-            open_location(&selected[0])?;
-            return Ok(ClassicMenuAction::Done);
-        }
-        let Some((offset, command)) = command else {
-            return Ok(ClassicMenuAction::Done);
-        };
-        let verb = canonical_verb(&context, offset);
-        if selected.len() == 1
-            && verb.as_deref().is_some_and(|verb| verb.eq_ignore_ascii_case("rename"))
-        {
-            return Ok(ClassicMenuAction::Rename);
-        }
-        // The cached menu STA can exit after five seconds. Keep clipboard
-        // ownership on the long-lived UI apartment as in the compact menu.
-        if on_worker && let Some(command) = clipboard_verb(verb.as_deref()) {
-            return Ok(ClassicMenuAction::Clipboard(command));
-        }
-        let result = context.InvokeCommand((&raw const command).cast());
-        if verb.as_deref().is_some_and(|verb| verb.eq_ignore_ascii_case("delete")) {
-            file_command_completed(FileCommand::Delete, result)?;
-        } else {
-            command_completed(result)?;
-        }
-        Ok(ClassicMenuAction::Done)
-    }
-}
-
-pub(super) fn menu_invocation(
-    owner: HWND,
-    offset: usize,
-    point: Option<POINT>,
-) -> CMINVOKECOMMANDINFOEX {
-    use windows_sys::Win32::UI::{
-        Input::KeyboardAndMouse::{GetKeyState, VK_CONTROL, VK_SHIFT},
-        WindowsAndMessaging::GetWindowThreadProcessId,
-    };
-    let mut flags = SEE_MASK_UNICODE;
-    // A disposable host must not exit while Shell is still starting the verb.
-    let mut owner_pid = 0;
-    if unsafe { GetWindowThreadProcessId(owner.0, &raw mut owner_pid) } != 0
-        && owner_pid != std::process::id()
-    {
-        flags |= SEE_MASK_NOASYNC;
-    }
-    if point.is_some() {
-        flags |= CMIC_MASK_PTINVOKE;
-        if unsafe { GetKeyState(i32::from(VK_SHIFT)) } < 0 {
-            flags |= CMIC_MASK_SHIFT_DOWN;
-        }
-        if unsafe { GetKeyState(i32::from(VK_CONTROL)) } < 0 {
-            flags |= CMIC_MASK_CONTROL_DOWN;
-        }
-    }
-    CMINVOKECOMMANDINFOEX {
-        cbSize: size_of::<CMINVOKECOMMANDINFOEX>() as u32,
-        fMask: flags,
-        hwnd: owner,
-        lpVerb: PCSTR(offset as *const u8),
-        lpVerbW: PCWSTR(offset as *const u16),
-        nShow: SW_SHOWNORMAL.0,
-        ptInvoke: point.unwrap_or_default(),
-        ..Default::default()
-    }
-}
-
-pub(crate) fn canonical_verb(context: &IContextMenu, offset: usize) -> Option<String> {
-    let mut wide = [0u16; 256];
-    if unsafe {
-        context.GetCommandString(
-            offset, GCS_VERBW, None, PSTR(wide.as_mut_ptr().cast()), wide.len() as u32,
-        )
-    }.is_ok()
-        && let Some(end) = wide.iter().position(|&unit| unit == 0).filter(|&end| end != 0)
-        && let Ok(verb) = String::from_utf16(&wide[..end])
-    {
-        return Some(verb);
-    }
-
-    let mut ansi = [0u8; 256];
-    unsafe {
-        context.GetCommandString(offset, GCS_VERBA, None, PSTR(ansi.as_mut_ptr()), ansi.len() as u32)
-    }.ok()?;
-    let end = ansi.iter().position(|&byte| byte == 0).filter(|&end| end != 0)?;
-    // The canonical verbs we recognize contain only ASCII.
-    std::str::from_utf8(&ansi[..end]).ok().map(str::to_owned)
-}
-
-// Outside the range assigned to Shell extensions by QueryContextMenu.
-const OPEN_LOCATION: usize = 0x8000;
-
-pub(crate) fn normalize_menu_label(label: &str) -> String {
-    let without_hotkey = label.split('\t').next().unwrap_or(label).replace('&', "");
-    let trimmed = without_hotkey.trim();
-    let stripped = trimmed
-        .strip_suffix(')')
-        .and_then(|rest| rest.rsplit_once('('))
-        .filter(|(_, key)| key.len() == 1 && key.bytes().all(|b| b.is_ascii_alphanumeric()))
-        .map_or(trimmed, |(prefix, _)| prefix.trim_end());
-    stripped.to_lowercase()
-}
-
-fn menu_item_is_separator(menu: HMENU, position: u32) -> bool {
-    let mut item = MENUITEMINFOW {
-        cbSize: size_of::<MENUITEMINFOW>() as u32,
-        fMask: MIIM_FTYPE,
-        ..Default::default()
-    };
-    unsafe { GetMenuItemInfoW(menu, position, true, &raw mut item) }.is_ok()
-        && (item.fType & MFT_SEPARATOR).0 != 0
-}
-
-fn menu_has_label(menu: HMENU, label: &str) -> bool {
-    const MIIM_STRING_FLAG: MENU_ITEM_MASK = MENU_ITEM_MASK(0x0000_0040);
-    let count = unsafe { GetMenuItemCount(Some(menu)) };
-    if count <= 0 {
-        return false;
-    }
-    let target = normalize_menu_label(label);
-    for position in 0..count as u32 {
-        let mut item = MENUITEMINFOW {
-            cbSize: size_of::<MENUITEMINFOW>() as u32,
-            fMask: MIIM_FTYPE | MIIM_STRING_FLAG,
-            ..Default::default()
-        };
-        if !unsafe { GetMenuItemInfoW(menu, position, true, &raw mut item) }.is_ok()
-            || (item.fType & MFT_SEPARATOR).0 != 0
-            || item.cch == 0
-        {
-            continue;
-        }
-        let mut buffer = vec![0u16; item.cch as usize + 1];
-        item.dwTypeData = windows::core::PWSTR(buffer.as_mut_ptr());
-        item.cch += 1;
-        if unsafe { GetMenuItemInfoW(menu, position, true, &raw mut item) }.is_ok() {
-            let text = String::from_utf16_lossy(&buffer[..item.cch as usize]);
-            if normalize_menu_label(&text) == target {
-                return true;
-            }
-        }
-    }
-    false
-}
-
-fn add_location_command(menu: HMENU, selected: &[ShellIdentity], label: &str) -> Result<()> {
-    if selected.len() != 1 {
-        return Ok(());
-    }
-    let Some(path) = selected[0]
-        .file_system_path()
-        .filter(|path| path.parent().is_some())
-    else {
-        return Ok(());
-    };
-    // Shell shortcuts already provide a native "Open file location" pointing to
-    // the shortcut target; skip injecting a conflicting same-named entry.
-    if path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("lnk"))
-        || menu_has_label(menu, label)
-    {
-        return Ok(());
-    }
-    unsafe {
-        let count = GetMenuItemCount(Some(menu)).max(0) as u32;
-        let insert_at = 1.min(count);
-        let needs_separator = insert_at < count && !menu_item_is_separator(menu, insert_at);
-        let label = HSTRING::from(label);
-        InsertMenuW(menu, insert_at, MF_BYPOSITION | MF_STRING, OPEN_LOCATION, &label)?;
-        if needs_separator {
-            InsertMenuW(menu, insert_at + 1, MF_BYPOSITION | MF_SEPARATOR, 0, None)?;
-        }
-    }
-    Ok(())
-}
-
-fn find_menu_command(
-    menu: HMENU,
-    last_id: u32,
-    matches: &mut impl FnMut(usize) -> bool,
-) -> Result<Option<(usize, bool)>> {
-    let count = unsafe { GetMenuItemCount(Some(menu)) };
-    if count < 0 {
-        return Err(windows::core::Error::from_thread());
-    }
-    for position in 0..count as u32 {
-        let mut item = MENUITEMINFOW {
-            cbSize: size_of::<MENUITEMINFOW>() as u32,
-            fMask: MIIM_FTYPE | MIIM_ID | MIIM_STATE | MIIM_SUBMENU,
-            ..Default::default()
-        };
-        unsafe { GetMenuItemInfoW(menu, position, true, &raw mut item) }?;
-        if (item.fType & MFT_SEPARATOR).0 != 0 {
-            continue;
-        }
-        let enabled = (item.fState & (MFS_DISABLED | MFS_GRAYED)).0 == 0;
-        if !item.hSubMenu.0.is_null() {
-            if let Some((offset, child_enabled)) = find_menu_command(item.hSubMenu, last_id, matches)? {
-                return Ok(Some((offset, enabled && child_enabled)));
-            }
-        } else if (1..=last_id).contains(&item.wID) {
-            let offset = item.wID as usize - 1;
-            if matches(offset) {
-                return Ok(Some((offset, enabled)));
-            }
-        }
-    }
-    Ok(None)
 }
 
 pub(crate) fn open_location(identity: &ShellIdentity) -> Result<()> {
@@ -704,15 +236,6 @@ pub(crate) fn open_location(identity: &ShellIdentity) -> Result<()> {
         let result = SHOpenFolderAndSelectItems(pidl, None, 0);
         windows::Win32::System::Com::CoTaskMemFree(Some(pidl.cast()));
         result
-    }
-}
-
-pub(super) struct Menu(pub(super) HMENU);
-impl Drop for Menu {
-    fn drop(&mut self) {
-        unsafe {
-            let _ = DestroyMenu(self.0);
-        }
     }
 }
 
@@ -864,13 +387,11 @@ pub fn invoke_file_commands(
             return invoke_with_shell_items(owner, selected, command);
         }
         let context: IContextMenu = shell_item(identity)?.BindToHandler(None, &BHID_SFUIObject)?;
-        let menu = Menu(windows::checked::create_popup_menu()?);
-        let result = context.QueryContextMenu(menu.0, 0, 1, 0x7fff, CMF_NORMAL);
+        let menu = Menu::new()?;
+        let result = context.QueryContextMenu(menu.0, 0, 1, LAST_SHELL_MENU_COMMAND_ID, CMF_NORMAL);
         result.ok()?;
-        let Some((offset, true)) = find_menu_command(menu.0, result.0 as u32 & 0xffff, &mut |offset| {
-            canonical_verb(&context, offset)
-                .is_some_and(|verb| verb.eq_ignore_ascii_case(command.verb()))
-        })? else {
+        let last_id = result.0.cast_unsigned() & 0xffff;
+        let Some((offset, true)) = find_menu_command(menu.0, &context, last_id, command.verb())? else {
             return Ok(false);
         };
         let info = menu_invocation(owner, offset, None);
@@ -880,96 +401,8 @@ pub fn invoke_file_commands(
 
 #[cfg(test)]
 mod tests {
-    #[windows::core::implement(IContextMenu)]
-    struct VerbProvider(bool);
-
-    impl IContextMenu_Impl for VerbProvider_Impl {
-        fn QueryContextMenu(&self, _: HMENU, _: u32, _: u32, _: u32, _: u32) -> windows::core::HRESULT {
-            S_OK
-        }
-
-        fn InvokeCommand(&self, _: *const CMINVOKECOMMANDINFO) -> Result<()> {
-            Ok(())
-        }
-
-        fn GetCommandString(&self, _: usize, kind: u32, _: *const u32, text: PSTR, max: u32) -> Result<()> {
-            if kind == GCS_VERBW && self.0 {
-                let verb: Vec<u16> = "ReNaMe\0".encode_utf16().collect();
-                assert!(max as usize >= verb.len());
-                unsafe { std::ptr::copy_nonoverlapping(verb.as_ptr(), text.as_ptr().cast(), verb.len()) };
-            } else if kind == GCS_VERBA {
-                let verb = b"DeLeTe\0";
-                assert!(max as usize >= verb.len());
-                unsafe { std::ptr::copy_nonoverlapping(verb.as_ptr(), text.as_ptr(), verb.len()) };
-            } else {
-                return Err(windows::Win32::Foundation::E_NOTIMPL.into());
-            }
-            Ok(())
-        }
-    }
-
-    #[test]
-    fn menu_clipboard_rejects_other_commands_before_binding_the_selection() {
-        let items = [ShellIdentity::Namespace { parsing_name: "::{invalid}".into() }];
-        for command in [FileCommand::Paste, FileCommand::Delete] {
-            let error = invoke_menu_clipboard(HWND::default(), &items, command).unwrap_err();
-            assert_eq!(error.code(), windows::Win32::Foundation::E_INVALIDARG);
-        }
-    }
-
-    #[test]
-    fn canonical_verbs_prefer_unicode_and_fall_back_to_ansi() {
-        let unicode: IContextMenu = VerbProvider(true).into();
-        let ansi: IContextMenu = VerbProvider(false).into();
-        assert!(canonical_verb(&unicode, 0).unwrap().eq_ignore_ascii_case("rename"));
-        assert!(canonical_verb(&ansi, 0).unwrap().eq_ignore_ascii_case("delete"));
-    }
-
-    #[test]
-    fn overlapping_menu_guards_release_only_their_own_subclass_reference() {
-        use std::ptr::{null, null_mut};
-        use windows_sys::Win32::UI::WindowsAndMessaging::{CreateWindowExW, DestroyWindow, WS_POPUP};
-
-        let context: IContextMenu = VerbProvider(true).into();
-        let owner = HWND(unsafe {
-            CreateWindowExW(
-                0, windows_sys::w!("STATIC"), null(), WS_POPUP, 0, 0, 1, 1,
-                null_mut(), null_mut(), null_mut(), null(),
-            )
-        });
-        assert!(!owner.0.is_null());
-        assert!(PopupOwner::for_thread(owner).unwrap().is_none());
-        let first = MenuMessages::install(owner, &context).unwrap();
-        let second = MenuMessages::install(owner, &context).unwrap();
-        let old = Rc::downgrade(&first.state);
-        let live = Rc::downgrade(&second.state);
-        drop(first);
-        assert_eq!(old.strong_count(), 0);
-        assert_eq!(live.strong_count(), 2);
-        assert_ne!(unsafe { DestroyWindow(owner.0) }, 0);
-        assert_eq!(live.strong_count(), 1);
-        drop(second);
-        assert_eq!(live.strong_count(), 0);
-    }
-
-    #[test]
-    fn classic_menu_defers_only_cut_and_copy_to_the_ui() {
-        assert_eq!(clipboard_verb(Some("CuT")), Some(FileCommand::Cut));
-        assert_eq!(clipboard_verb(Some("copy")), Some(FileCommand::Copy));
-        for verb in [None, Some("paste"), Some("copyaspath"), Some("rename"), Some("delete")] {
-            assert_eq!(clipboard_verb(verb), None);
-        }
-    }
-
-    #[test]
-    fn popup_selection_only_accepts_shell_command_ids() {
-        let last = LAST_SHELL_MENU_COMMAND_ID as i32;
-        assert_eq!(shell_menu_command_offset(1), Some(0));
-        assert_eq!(shell_menu_command_offset(last), Some(last as usize - 1));
-        for invalid in [-1, 0, OPEN_LOCATION as i32, i32::MAX] {
-            assert_eq!(shell_menu_command_offset(invalid), None);
-        }
-    }
+    use super::*;
+    use windows::Win32::UI::WindowsAndMessaging::{DispatchMessageW, MSG, PM_REMOVE, PeekMessageW};
 
     #[test]
     fn tracked_file_clipboard_is_released_when_the_last_apartment_guard_drops() {
@@ -987,28 +420,6 @@ mod tests {
         assert!(FILE_CLIPBOARD.with(|clipboard| clipboard.borrow().is_some()));
         drop(second);
         assert!(FILE_CLIPBOARD.with(|clipboard| clipboard.borrow().is_none()));
-    }
-
-    #[test]
-    fn shortcut_lookup_only_queries_real_menu_commands() {
-        use super::*;
-
-        unsafe {
-            let menu = Menu(windows::checked::create_popup_menu().unwrap());
-            let label = windows::core::w!("Item");
-            AppendMenuW(menu.0, MF_STRING, 2, label).unwrap();
-            AppendMenuW(menu.0, MF_SEPARATOR, 0, None).unwrap();
-            AppendMenuW(menu.0, MF_STRING | MF_GRAYED, 9, label).unwrap();
-            AppendMenuW(menu.0, MF_STRING, 14, label).unwrap();
-
-            let mut queried = Vec::new();
-            let command = find_menu_command(menu.0, 9, &mut |offset| {
-                queried.push(offset);
-                offset == 8
-            }).unwrap();
-            assert_eq!(command, Some((8, false)));
-            assert_eq!(queried, [1, 8]);
-        }
     }
 
     #[test]
@@ -1044,7 +455,7 @@ mod tests {
         ] {
             assert!(!super::command_completed(Err(Error::from_hresult(code))).unwrap());
         }
-        for code in [E_ACCESSDENIED, E_ABORT, super::COPYENGINE_E_CANCELLED] {
+        for code in [E_ACCESSDENIED, E_ABORT, windows::Win32::UI::Shell::COPYENGINE_E_CANCELLED] {
             assert_eq!(super::command_completed(Err(Error::from_hresult(code))).unwrap_err().code(), code);
         }
     }
@@ -1075,68 +486,7 @@ mod tests {
     }
 
     #[test]
-    fn location_command_preserves_shell_ids_and_avoids_duplicates_or_extra_separators() {
-        use super::*;
-        let item = ShellIdentity::FileSystem {
-            path: r"C:\Folder\file.txt".into(), volume_id: None, file_id: None,
-        };
-        let shortcut = ShellIdentity::FileSystem {
-            path: r"C:\Folder\app.lnk".into(), volume_id: None, file_id: None,
-        };
-        unsafe {
-            // Multiple Shell entries get OPEN_LOCATION followed by a separator.
-            let menu = Menu(windows::checked::create_popup_menu().unwrap());
-            AppendMenuW(menu.0, MF_STRING, 1, windows::core::w!("Open")).unwrap();
-            AppendMenuW(menu.0, MF_STRING, 2, windows::core::w!("Properties")).unwrap();
-            add_location_command(menu.0, std::slice::from_ref(&item), "Open file location").unwrap();
-            assert_eq!(GetMenuItemCount(Some(menu.0)), 4);
-            assert_eq!(GetMenuItemID(menu.0, 0), 1);
-            assert_eq!(GetMenuItemID(menu.0, 1), OPEN_LOCATION as u32);
-            assert!(menu_item_is_separator(menu.0, 2));
-            assert_eq!(GetMenuItemID(menu.0, 3), 2);
-
-            // A single existing Shell entry does not get a dangling trailing separator.
-            let single = Menu(windows::checked::create_popup_menu().unwrap());
-            AppendMenuW(single.0, MF_STRING, 1, windows::core::w!("Shell command")).unwrap();
-            add_location_command(single.0, std::slice::from_ref(&item), "Open file location").unwrap();
-            assert_eq!(GetMenuItemCount(Some(single.0)), 2);
-            assert_eq!(GetMenuItemID(single.0, 1), OPEN_LOCATION as u32);
-
-            // An existing separator at position 1 is reused rather than doubled.
-            let separated = Menu(windows::checked::create_popup_menu().unwrap());
-            AppendMenuW(separated.0, MF_STRING, 1, windows::core::w!("Open")).unwrap();
-            AppendMenuW(separated.0, MF_SEPARATOR, 0, None).unwrap();
-            AppendMenuW(separated.0, MF_STRING, 2, windows::core::w!("Properties")).unwrap();
-            add_location_command(separated.0, std::slice::from_ref(&item), "Open file location").unwrap();
-            assert_eq!(GetMenuItemCount(Some(separated.0)), 4);
-            assert_eq!(GetMenuItemID(separated.0, 1), OPEN_LOCATION as u32);
-            assert!(menu_item_is_separator(separated.0, 2));
-            assert_eq!(GetMenuItemID(separated.0, 3), 2);
-
-            // Existing native "Open file location" (including CJK access keys) and .lnk shortcuts are skipped.
-            let duplicate = Menu(windows::checked::create_popup_menu().unwrap());
-            AppendMenuW(duplicate.0, MF_STRING, 1, windows::core::w!("打开")).unwrap();
-            AppendMenuW(duplicate.0, MF_STRING, 2, windows::core::w!("打开文件位置(&I)")).unwrap();
-            add_location_command(duplicate.0, std::slice::from_ref(&item), "打开文件位置").unwrap();
-            assert_eq!(GetMenuItemCount(Some(duplicate.0)), 2);
-
-            let link_menu = Menu(windows::checked::create_popup_menu().unwrap());
-            AppendMenuW(link_menu.0, MF_STRING, 1, windows::core::w!("Open")).unwrap();
-            add_location_command(link_menu.0, std::slice::from_ref(&shortcut), "Open file location").unwrap();
-            assert_eq!(GetMenuItemCount(Some(link_menu.0)), 1);
-
-            for items in [vec![], vec![item.clone(), item], vec![ShellIdentity::Namespace { parsing_name: "virtual".into() }]] {
-                let menu = Menu(windows::checked::create_popup_menu().unwrap());
-                add_location_command(menu.0, &items, "Open file location").unwrap();
-                assert_eq!(GetMenuItemCount(Some(menu.0)), 0);
-            }
-        }
-    }
-
-    use super::*;
-
-    #[test]
-    fn folder_item_menu_copy_and_missing_paste_destination() {
+    fn folder_copy_and_missing_paste_destination() {
         let _apartment = crate::ShellApartment::initialize_sta().unwrap();
         let root = std::env::temp_dir().join(format!(
             "luciddesk-folder-shell-{}-{}",
@@ -1161,17 +511,6 @@ mod tests {
                 file_id: None,
             })
             .collect();
-        unsafe {
-            let context: IContextMenu = shell_items(&items)
-                .unwrap()
-                .BindToHandler(None, &BHID_SFUIObject)
-                .unwrap();
-            let menu = Menu(windows::checked::create_popup_menu().unwrap());
-            context
-                .QueryContextMenu(menu.0, 0, 1, 0x7fff, CMF_NORMAL)
-                .ok()
-                .unwrap();
-        }
         copy_to_folder(HWND::default(), &items, &destination).unwrap();
         for path in &paths {
             assert_eq!(std::fs::read(path).unwrap(), b"folder copy");

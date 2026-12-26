@@ -147,6 +147,20 @@ fn new_panes_and_tabs_copy_layout_defaults_without_changing_existing_panes() {
     assert_eq!(saved.panel(tab.id()), Some(tab));
 }
 
+pub(super) fn dispatch_sort_menu(
+    model: &RefCell<GroupModel>,
+    tab_context: Option<PanelId>,
+    column: u8,
+    event: impl FnOnce(Event),
+) {
+    use super::menu::panel::{Checks, dispatch_command, sort_id};
+    let checks = Checks::capture(&model.borrow(), false);
+    dispatch_command(sort_id(column), tab_context, checks, model, |action| {
+        event(action);
+        false
+    });
+}
+
 #[test]
 fn menu_sort_saves_once_and_preserves_other_panes() {
     let _sta = crate::pane::test_support::apartment();
@@ -163,7 +177,7 @@ fn menu_sort_saves_once_and_preserves_other_panes() {
     create_view(&state, PanelId::new(1)).unwrap();
     let model = state.borrow().views[0].model.clone();
     let before = state.borrow().store.change_count();
-    window::dispatch_sort_menu(&model, None, 0, |event| {
+    dispatch_sort_menu(&model, None, 0, |event| {
         assert!(model.try_borrow_mut().is_ok(), "menu must release the model before dispatch");
         handle(&state, PanelId::new(1), event).unwrap();
     });
@@ -177,7 +191,7 @@ fn menu_sort_saves_once_and_preserves_other_panes() {
     tabs::add(&state, PanelId::new(1)).unwrap();
     let active = model.borrow().active_tab;
     assert_ne!(active, PanelId::new(1));
-    window::dispatch_sort_menu(&model, Some(PanelId::new(1)), 0, |event| {
+    dispatch_sort_menu(&model, Some(PanelId::new(1)), 0, |event| {
         assert!(model.try_borrow_mut().is_ok());
         handle(&state, active, event).unwrap();
     });

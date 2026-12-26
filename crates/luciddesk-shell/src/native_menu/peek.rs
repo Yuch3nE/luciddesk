@@ -1,7 +1,8 @@
 //! Use Peek's resident Shell entry point, preserving display names and virtual items.
-use super::*;
+use super::{ActiveMenu, lifetime, selection};
 use luciddesk_core::ShellIdentity;
 use std::time::{Duration, Instant};
+use windows::Win32::Foundation::HWND;
 use windows::Win32::System::Com::{CLSCTX_ALL, CoCreateInstance};
 use windows::Win32::UI::Shell::{
     IFolderView2, IShellWindows, SVGIO_SELECTION, SVSI_DESELECTOTHERS, SVSI_FOCUSED, SVSI_SELECT,
@@ -16,8 +17,31 @@ use windows_sys::Win32::{
         EVENT_MODIFY_STATE, OpenEventW, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
         QueryFullProcessImageNameW, SetEvent,
     },
-    UI::WindowsAndMessaging::*,
+    UI::WindowsAndMessaging::{
+        AllowSetForegroundWindow, GA_ROOT, GetAncestor, GetForegroundWindow, GetWindowTextW,
+        GetWindowThreadProcessId, IsWindowVisible, MWMO_INPUTAVAILABLE,
+        MsgWaitForMultipleObjectsEx, QS_ALLINPUT, SetForegroundWindow,
+    },
 };
+
+struct ReturnFocus {
+    owner: HWND,
+    desktop: HWND,
+}
+impl Drop for ReturnFocus {
+    fn drop(&mut self) {
+        unsafe {
+            // A command may have opened Properties or another app, or the user
+            // may have switched away. Never steal focus from that destination.
+            if !self.owner.0.is_null()
+                && IsWindowVisible(self.owner.0) != 0
+                && GetForegroundWindow() == self.desktop.0
+            {
+                SetForegroundWindow(self.owner.0);
+            }
+        }
+    }
+}
 
 struct EventHandle(HANDLE);
 impl Drop for EventHandle {
@@ -40,11 +64,19 @@ pub enum PeekError {
 impl std::fmt::Display for PeekError {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::Unavailable(error) => write!(formatter, "Open the PowerToys Peek signal: {error}"),
-            Self::SelectionMismatch => formatter.write_str("The desktop selection does not match the Peek target"),
-            Self::ForegroundUnavailable => formatter.write_str("The desktop could not take foreground focus for Peek"),
+            Self::Unavailable(error) => {
+                write!(formatter, "Open the PowerToys Peek signal: {error}")
+            }
+            Self::SelectionMismatch => {
+                formatter.write_str("The desktop selection does not match the Peek target")
+            }
+            Self::ForegroundUnavailable => {
+                formatter.write_str("The desktop could not take foreground focus for Peek")
+            }
             Self::Cancelled => formatter.write_str("The preview was cancelled"),
-            Self::TimedOut => formatter.write_str("Peek did not acknowledge the requested desktop item"),
+            Self::TimedOut => {
+                formatter.write_str("Peek did not acknowledge the requested desktop item")
+            }
             Self::Provider(error) => formatter.write_str(error),
             Self::Shell(error) => error.fmt(formatter),
         }
@@ -95,12 +127,13 @@ fn peek_has_item(name: &str, file_name: Option<&str>, path: &mut [u16]) -> bool 
 }
 
 fn matches_peek_title(title: &str, name: &str, file_name: Option<&str>) -> bool {
-    let matches_name = |candidate: &str| !candidate.is_empty()
-        && (candidate == name || file_name == Some(candidate));
+    let matches_name = |candidate: &str| {
+        !candidate.is_empty() && (candidate == name || file_name == Some(candidate))
+    };
     matches_name(title)
-        || title.rsplit_once(" - ").is_some_and(|(item, suffix)| {
-            !suffix.is_empty() && matches_name(item)
-        })
+        || title
+            .rsplit_once(" - ")
+            .is_some_and(|(item, suffix)| !suffix.is_empty() && matches_name(item))
 }
 
 /// Preview a desktop item after running a caller check immediately before signalling Peek.
@@ -127,18 +160,23 @@ pub fn peek_desktop_item_with_check(
         let folder: IFolderView2 = view.cast()?;
         let index = selection::resolve(&folder, identity.activation_name())?;
         let item = selection::item_at(&folder, index)?;
-        let name = crate::namespace::shell_item_name(&item, SIGDN_NORMALDISPLAY)
-            .map_err(|error| match error {
-                crate::ShellError::Com(error) => crate::error::com_context(error, "Read Peek target display name"),
-                other => Error::new(E_FAIL, other.to_string()),
+        let name =
+            crate::namespace::shell_item_name(&item, SIGDN_NORMALDISPLAY).map_err(|error| {
+                match error {
+                    crate::ShellError::Com(error) => {
+                        crate::error::com_context(error, "Read Peek target display name")
+                    }
+                    other => Error::new(E_FAIL, other.to_string()),
+                }
             })?;
         let name = name.to_string_lossy();
         let path = crate::namespace::shell_item_path(&item);
-        let file_name = path.as_deref()
+        let file_name = path
+            .as_deref()
             .and_then(std::path::Path::file_name)
             .map(std::ffi::OsStr::to_string_lossy);
         let hwnd = view.GetWindow()?.0;
-        let restore = selection::RestoreSelection::deselect_on_close(&folder);
+        let mut selection = selection::TemporarySelection::new(&folder);
         let _focus = ReturnFocus {
             owner,
             desktop: HWND(GetAncestor(hwnd, GA_ROOT)),
@@ -162,13 +200,15 @@ pub fn peek_desktop_item_with_check(
         view.UIActivate(SVUIA_ACTIVATE_FOCUS.0 as u32)?;
         before_signal()?;
         if SetEvent(signal.0) == 0 {
-            return Err(crate::error::com_context(Error::from_thread(), "Signal PowerToys Peek").into());
+            return Err(
+                crate::error::com_context(Error::from_thread(), "Signal PowerToys Peek").into(),
+            );
         }
         let mut process_path = vec![0u16; 32768];
         let deadline = Instant::now() + Duration::from_secs(5);
         while Instant::now() < deadline {
             if peek_has_item(&name, file_name.as_deref(), &mut process_path) {
-                return Ok(restore.finish()?);
+                return Ok(selection.clear()?);
             }
             if !lifetime::pump_messages() {
                 return Err(PeekError::Cancelled);
@@ -189,8 +229,16 @@ mod tests {
         let file_name = Some("report - draft.txt");
         assert!(matches_peek_title(name, name, file_name));
         assert!(matches_peek_title("report - draft - Peek", name, file_name));
-        assert!(matches_peek_title("report - draft.txt - Peek", name, file_name));
-        assert!(!matches_peek_title("report - draft - other.txt - Peek", name, file_name));
+        assert!(matches_peek_title(
+            "report - draft.txt - Peek",
+            name,
+            file_name
+        ));
+        assert!(!matches_peek_title(
+            "report - draft - other.txt - Peek",
+            name,
+            file_name
+        ));
         assert!(!matches_peek_title("Peek", "", None));
     }
 }

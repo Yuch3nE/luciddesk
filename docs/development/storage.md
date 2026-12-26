@@ -231,7 +231,7 @@ cargo test -p luciddesk --bin luciddesk --locked --offline normal_interactions_d
 
 主程序和静态链接的底层库共用同一个进程级日志实例。底层库不得自行初始化或选择文件路径；通过 `luciddesk_diagnostics::emit!(Level::Trace, "shell.menu", "...", ...)` 发出事件，等级过滤发生在格式化参数求值之前。设置中的等级修改即时作用于所有接入模块。未初始化时仅允许 Error 走不抛出 panic 的 stderr 兜底，不自行创建默认目录。不同进程/DLL 不假定共享 Rust 静态变量；Explorer 内当前没有正式运行的直接日志出口，其测试输出不接入应用文件日志。
 
-菜单焦点、生命周期、选择及图标细节使用 Trace，菜单耗时使用 Debug。旧 `LUCIDDESK_MENU_TRACE`、`LUCIDDESK_MENU_PERF` 和 `LUCIDDESK_ICON_TRACE` 不再绕过设置；通过设置选择 Trace/Debug。实验菜单计时仍需要其原有编译特性。不会另建 `menu-focus.log` 或 `menu-performance.log`。测试/基准的控制台输出及 CLI 的协议输出保持独立。
+菜单构建超时使用 Warn，扩展激活失败的细节使用 Debug。菜单和图标诊断遵循设置中的日志等级，不单独写入日志文件。CLI 协议输出保持独立。
 
 ### 普通面板排序状态
 

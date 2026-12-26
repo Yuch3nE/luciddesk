@@ -712,7 +712,9 @@ Windows.Win32.System.SystemServices.MK_LBUTTON
 Windows.Win32.System.SystemServices.MK_RBUTTON
 Windows.Win32.System.SystemServices.MK_SHIFT
 Windows.Win32.System.SystemServices.MODIFIERKEYS_FLAGS
+Windows.Win32.System.SystemServices.SFGAO_CANCOPY
 Windows.Win32.System.SystemServices.SFGAO_CANDELETE
+Windows.Win32.System.SystemServices.SFGAO_CANMOVE
 Windows.Win32.System.SystemServices.SFGAO_CANRENAME
 Windows.Win32.System.SystemServices.SFGAO_FILESYSTEM
 Windows.Win32.System.SystemServices.SFGAO_FOLDER
@@ -817,6 +819,7 @@ Windows.Win32.UI.Shell.BHID_SFViewObject
 Windows.Win32.UI.Shell.CFSTR_DROPDESCRIPTION
 Windows.Win32.UI.Shell.CFSTR_PREFERREDDROPEFFECT
 Windows.Win32.UI.Shell.CLSID_DragDropHelper
+Windows.Win32.UI.Shell.CMF_ASYNCVERBSTATE
 Windows.Win32.UI.Shell.CMF_CANRENAME
 Windows.Win32.UI.Shell.CMF_DEFAULTONLY
 Windows.Win32.UI.Shell.CMF_EXTENDEDVERBS
@@ -1030,6 +1033,7 @@ Windows.Win32.UI.Shell.SHParseDisplayName
 Windows.Win32.UI.Shell.SHQUERYRBINFO
 Windows.Win32.UI.Shell.SHQueryRecycleBinW
 Windows.Win32.UI.Shell.SHSTOCKICONINFO
+Windows.Win32.UI.Shell.SIATTRIBFLAGS_AND
 Windows.Win32.UI.Shell.SICHINT_CANONICAL
 Windows.Win32.UI.Shell.SICHINT_TEST_FILESYSPATH_IF_NOT_EQUAL
 Windows.Win32.UI.Shell.SID_STopLevelBrowser
@@ -1085,6 +1089,7 @@ Windows.Win32.UI.WindowsAndMessaging.DLGC_WANTCHARS
 Windows.Win32.UI.WindowsAndMessaging.DLGTEMPLATE
 Windows.Win32.UI.WindowsAndMessaging.DM_SETDEFID
 Windows.Win32.UI.WindowsAndMessaging.DefWindowProcW
+Windows.Win32.UI.WindowsAndMessaging.DeleteMenu
 Windows.Win32.UI.WindowsAndMessaging.DestroyIcon
 Windows.Win32.UI.WindowsAndMessaging.DestroyMenu
 Windows.Win32.UI.WindowsAndMessaging.DestroyWindow
@@ -1296,6 +1301,7 @@ Windows.Win32.UI.WindowsAndMessaging.SM_CYDOUBLECLK
 Windows.Win32.UI.WindowsAndMessaging.SM_CYDRAG
 Windows.Win32.UI.WindowsAndMessaging.SM_CYICON
 Windows.Win32.UI.WindowsAndMessaging.SM_CYSMICON
+Windows.Win32.UI.WindowsAndMessaging.SM_MENUDROPALIGNMENT
 Windows.Win32.UI.WindowsAndMessaging.SM_XVIRTUALSCREEN
 Windows.Win32.UI.WindowsAndMessaging.SPI_GETCLIENTAREAANIMATION
 Windows.Win32.UI.WindowsAndMessaging.SPI_GETHIGHCONTRAST
@@ -1333,7 +1339,9 @@ Windows.Win32.UI.WindowsAndMessaging.SetWindowsHookExW
 Windows.Win32.UI.WindowsAndMessaging.ShowCaret
 Windows.Win32.UI.WindowsAndMessaging.ShowWindow
 Windows.Win32.UI.WindowsAndMessaging.SystemParametersInfoW
+Windows.Win32.UI.WindowsAndMessaging.TPM_NOANIMATION
 Windows.Win32.UI.WindowsAndMessaging.TPM_RETURNCMD
+Windows.Win32.UI.WindowsAndMessaging.TPM_RIGHTALIGN
 Windows.Win32.UI.WindowsAndMessaging.TPM_RIGHTBUTTON
 Windows.Win32.UI.WindowsAndMessaging.TrackPopupMenuEx
 Windows.Win32.UI.WindowsAndMessaging.TranslateMessage

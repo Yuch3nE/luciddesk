@@ -50,6 +50,7 @@ fn main() {
             "Windows.Win32.System.Ole.IDropSource",
             "Windows.Win32.System.Ole.IDropTarget",
             "Windows.Win32.System.Ole.IObjectWithSite",
+        "Windows.Win32.System.Ole.IOleWindow",
             "Windows.Win32.System.WinRT.Graphics.Direct2D.IGraphicsEffectD2D1Interop",
             "Windows.Win32.UI.Shell.IContextMenu",
             "Windows.Win32.UI.Shell.IContextMenu2",

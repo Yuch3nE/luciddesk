@@ -58,7 +58,7 @@ Explorer 继续负责未收纳图标的绘制、排列、命中和原生交互�
 | `luciddesk-core` | Shell 身份、坐标、面板与工作区模型 |
 | `luciddesk-storage` | 配置与数据库读取、编解码和事务式保存 |
 | `luciddesk-shell` | Shell 查询、通知、菜单、文件操作和 OLE 能力 |
-| `luciddesk-menu` | 经典菜单的主题与边框，不依赖 Shell 或 Explorer 实现 |
+| `luciddesk-menu` | 原生菜单主题、边框和菜单消息转发，独立于文件枚举和菜单宿主 |
 | `luciddesk-explorer` | 控制端会话、IPC、DLL 引导、成员过滤与控制端存活监测 |
 | `app/src/pane/native_graphics/` | 图形设备与合成层的生命周期、绑定转换和生成绑定 |
 | `luciddesk-window` | 显示器枚举、原生控件与对话框 |

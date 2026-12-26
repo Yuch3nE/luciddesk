@@ -61,9 +61,6 @@ impl MenuOwner {
     }
 }
 
-#[cfg(test)]
-pub(super) use context_menu::dispatch_sort_menu;
-
 pub const ANIMATE_FOLD: u32 = WM_APP + 10;
 
 /// Native EDIT popups have their own surface above the composition canvas.
@@ -777,7 +774,7 @@ where
                     Some(0)
                 }
                 WM_RBUTTONDOWN => {
-                    if super::shell_menu::use_compact() && !super::rename::active(hwnd) {
+                    if !super::rename::active(hwnd) {
                         context_menu::prepare(hwnd, point(lparam), &model.borrow());
                     }
                     None
@@ -1396,10 +1393,14 @@ where
                         invalidate(hwnd);
                         return Some(0);
                     }
-                    update_pointer(hwnd, &model, Some(point(lparam)));
+                    let item_changed = update_pointer(hwnd, &model, Some(point(lparam)));
                     track_client_leave(hwnd);
                     if item_drag.press.is_none() {
-                        item_tooltip.update(hwnd, &model.borrow());
+                        let m = model.borrow();
+                        if item_changed && menu_requests.get() == 0 {
+                            super::shell_menu::press::hover(hwnd, m.hovered_item.is_some(), wparam);
+                        }
+                        item_tooltip.update(hwnd, &m);
                     }
                     if let Some((index, start, moved)) = item_drag.press.as_mut() {
                         let current = item_drag.identity.as_ref().and_then(|identity| {
@@ -1763,7 +1764,6 @@ where
                     Some(0)
                 }
                 WM_CONTEXTMENU => {
-                    let press = super::shell_menu::press::claim(hwnd, lparam);
                     if lparam == -1 && menu_requests.get() != 0 {
                         return Some(0);
                     }
@@ -1771,15 +1771,13 @@ where
                     auto_hide.cancel(hwnd);
                     let model = Rc::clone(&model);
                     let events = Rc::clone(&events);
-                    let owner = MenuOwner::capture(hwnd);
-                    let target = context_menu::Target::capture(&model.borrow());
-                    if !defer_action(move || super::shell_menu::dispatch(move || {
+                    let request =
+                        context_menu::Request::capture(hwnd, wparam, lparam, &model.borrow());
+                    super::shell_menu::defer(move || {
                         let _activity = activity;
-                        context_menu::show(owner, lparam, wparam, &model, &events, target, press);
+                        request.show(&model, &events);
                         desktop_owner::check_after_menu();
-                    })) {
-                        error("Could not schedule the pane menu");
-                    }
+                    });
                     Some(0)
                 }
                 WM_CLOSE => {

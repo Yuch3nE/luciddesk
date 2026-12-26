@@ -155,6 +155,7 @@ After sign-in, LucidDesk waits for the Windows desktop to become ready and retri
   - When switching installations, EXE and ZIP builds only take over entries that use the standard startup command. The Windows enabled or disabled state is preserved. Renamed portable copies must have verifiable version information on a local drive. Custom commands and unrecognized entries are left untouched.
   - If LucidDesk can confirm the startup path but cannot read the Windows startup state, the switch is temporarily unavailable. Check Windows Startup Apps, then return to **General**.
 - **Use Windows 11 context menus** is available on Windows 11 under **Settings → Panel layout**. Desktop panels, folder panels and search results use the same compact menu for items. Choose **Show more options** to open the classic menu, or turn off this setting to open it directly next time.
+- Hold **Shift** and right-click an item to open its classic menu with any available extended commands. For files selected across folders, the menu offers only the Cut, Copy and Delete actions supported by every item.
 
 If an option is missing, verify your version and OS details in **Settings → About**.
 

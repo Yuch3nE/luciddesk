@@ -62,13 +62,12 @@ Remove-Item Env:LUCIDDESK_DATA_DIR -ErrorAction SilentlyContinue
 
 | Feature | 所属包 | 用途 |
 | --- | --- | --- |
-| `desktop-menu-diagnostics` | luciddesk-shell | 在真实桌面选择项目的菜单诊断入口，默认关闭 |
+| `desktop-filter-diagnostics` | luciddesk-shell | 桌面过滤接口诊断，默认关闭 |
 
-诊断构建使用独立目录，避免与发布产物混用。菜单探针会操作真实桌面选择，应在可中断的交互会话中运行。
+使用独立目录构建桌面过滤诊断工具和配套 DLL，避免与发布产物混用。使用场景见[混合桌面](hybrid-desktop.md)。
 
 ```powershell
-# 真实桌面菜单诊断入口
-cargo build -p luciddesk-shell --example desktop_menu_service_probe --features desktop-menu-diagnostics --target-dir target\desktop-menu-diagnostics --locked --offline
+cargo build -p luciddesk-shell --example desktop_filter_probe --example desktop_filter_probe_hook --features desktop-filter-diagnostics --target-dir target\desktop-filter-diagnostics --locked --offline
 ```
 
 `tools/package.ps1` 在 `target\production` 构建并取件，显式禁用默认 feature；不要用 `--all-features` 生成发布包，以免启用诊断入口和计时。

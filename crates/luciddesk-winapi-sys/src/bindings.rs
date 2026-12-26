@@ -1078,6 +1078,7 @@ pub mod Windows {
                 windows_link::link!("ole32.dll" "system" fn CoInitializeEx(pvreserved : *const core::ffi::c_void, dwcoinit : u32) -> crate::core::HRESULT);
                 windows_link::link!("combase.dll" "system" fn CoTaskMemFree(pv : *const core::ffi::c_void));
                 windows_link::link!("ole32.dll" "system" fn CoUninitialize());
+                windows_link::link!("ole32.dll" "system" fn CoWaitForMultipleHandles(dwflags : u32, dwtimeout : u32, chandles : u32, phandles : *const super::super::Foundation::HANDLE, lpdwindex : *mut u32) -> crate::core::HRESULT);
                 pub type APTTYPE = i32;
                 pub type APTTYPEQUALIFIER = i32;
                 pub const APTTYPEQUALIFIER_APPLICATION_STA: APTTYPEQUALIFIER = 6;
@@ -1100,6 +1101,8 @@ pub mod Windows {
                 pub type COINIT = i32;
                 pub const COINIT_APARTMENTTHREADED: COINIT = 2;
                 pub const COINIT_MULTITHREADED: COINIT = 0;
+                pub const COWAIT_DEFAULT: COWAIT_FLAGS = 0;
+                pub type COWAIT_FLAGS = i32;
                 pub type CO_MTA_USAGE_COOKIE = *mut core::ffi::c_void;
                 pub type DVASPECT = u32;
                 pub const DVASPECT_CONTENT: DVASPECT = 1;

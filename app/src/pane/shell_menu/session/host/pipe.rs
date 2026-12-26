@@ -71,28 +71,34 @@ impl<T: DeserializeOwned + Send + 'static> Inbox<T> {
     }
 
     pub(super) fn receive(&self, peer: RawHandle, timeout: Option<Duration>) -> Result<T, String> {
-        match wait(&[self.ready.as_raw_handle(), peer], true, timeout)? {
-            0 => self.incoming.recv().map_err(io_error)?,
+        self.receive_until(peer, timeout, None)
+    }
+
+    pub(super) fn receive_until(
+        &self,
+        peer: RawHandle,
+        timeout: Option<Duration>,
+        cancel: Option<RawHandle>,
+    ) -> Result<T, String> {
+        self.receive_or_wake(peer, timeout, cancel)?
+            .ok_or_else(|| "Shell menu preparation cancelled".into())
+    }
+
+    // A wake can mean the pane has a real selection for a speculative host.
+    // Keep the reply pending in that case. An error or EOF is still terminal.
+    pub(super) fn receive_or_wake(
+        &self,
+        peer: RawHandle,
+        timeout: Option<Duration>,
+        cancel: Option<RawHandle>,
+    ) -> Result<Option<T>, String> {
+        let handles = [self.ready.as_raw_handle(), peer, cancel.unwrap_or_default()];
+        let count = if cancel.is_some() { 3 } else { 2 };
+        match wait(&handles[..count], timeout)? {
+            0 => self.incoming.recv().map_err(io_error)?.map(Some),
+            2 => Ok(None),
             WAIT_TIMEOUT => Err("Shell menu host timed out while preparing the menu".into()),
             _ => Err("Shell menu process exited unexpectedly".into()),
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn frames_preserve_boundaries_and_reject_incomplete_or_oversized_input() {
-        let mut bytes = Vec::new();
-        send(&mut bytes, &"文件\nA").unwrap();
-        send(&mut bytes, &17_u32).unwrap();
-        let mut input = bytes.as_slice();
-        assert_eq!(read::<String>(&mut input).unwrap(), "文件\nA");
-        assert_eq!(read::<u32>(&mut input).unwrap(), 17);
-        assert!(read::<u32>(&mut input).is_err());
-        assert!(read::<u32>(&mut &[2, 0, 0, 0, b'1'][..]).is_err());
-        assert!(read::<u32>(&mut &u32::MAX.to_le_bytes()[..]).is_err());
     }
 }

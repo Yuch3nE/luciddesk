@@ -55077,6 +55077,65 @@ pub mod Windows {
                     )
                         -> windows_core::HRESULT,
                 }
+                pub trait IOleWindow_Impl: windows_core::IUnknownImpl {
+                    fn GetWindow(&self) -> windows_core::Result<super::super::Foundation::HWND>;
+                    fn ContextSensitiveHelp(
+                        &self,
+                        fentermode: windows_core::BOOL,
+                    ) -> windows_core::Result<()>;
+                }
+                impl IOleWindow_Vtbl {
+                    pub const fn new<Identity: IOleWindow_Impl, const OFFSET: isize>() -> Self {
+                        unsafe extern "system" fn GetWindow<
+                            Identity: IOleWindow_Impl,
+                            const OFFSET: isize,
+                        >(
+                            this: *mut core::ffi::c_void,
+                            phwnd: *mut super::super::Foundation::HWND,
+                        ) -> windows_core::HRESULT {
+                            unsafe {
+                                let this: &Identity = &*((this as *const *const ()).offset(OFFSET)
+                                    as *const Identity);
+                                match IOleWindow_Impl::GetWindow(this) {
+                                    Ok(ok__) => {
+                                        phwnd.write(ok__);
+                                        windows_core::HRESULT(0)
+                                    }
+                                    Err(err) => {
+                                        phwnd.write_bytes(0, 1);
+                                        err.into()
+                                    }
+                                }
+                            }
+                        }
+                        unsafe extern "system" fn ContextSensitiveHelp<
+                            Identity: IOleWindow_Impl,
+                            const OFFSET: isize,
+                        >(
+                            this: *mut core::ffi::c_void,
+                            fentermode: windows_core::BOOL,
+                        ) -> windows_core::HRESULT {
+                            unsafe {
+                                let this: &Identity = &*((this as *const *const ()).offset(OFFSET)
+                                    as *const Identity);
+                                IOleWindow_Impl::ContextSensitiveHelp(
+                                    this,
+                                    core::mem::transmute_copy(&fentermode),
+                                )
+                                .into()
+                            }
+                        }
+                        Self {
+                            base__: windows_core::IUnknown_Vtbl::new::<Identity, OFFSET>(),
+                            GetWindow: GetWindow::<Identity, OFFSET>,
+                            ContextSensitiveHelp: ContextSensitiveHelp::<Identity, OFFSET>,
+                        }
+                    }
+                    pub fn matches(iid: &windows_core::GUID) -> bool {
+                        iid == &<IOleWindow as windows_core::Interface>::IID
+                    }
+                }
+                impl windows_core::RuntimeName for IOleWindow {}
                 windows_core::imp::define_interface!(
                     IRecordInfo,
                     IRecordInfo_Vtbl,
@@ -55826,7 +55885,9 @@ pub mod Windows {
                         Self(self.0.not())
                     }
                 }
+                pub const SFGAO_CANCOPY: SFGAO_FLAGS = SFGAO_FLAGS(1);
                 pub const SFGAO_CANDELETE: SFGAO_FLAGS = SFGAO_FLAGS(32);
+                pub const SFGAO_CANMOVE: SFGAO_FLAGS = SFGAO_FLAGS(2);
                 pub const SFGAO_CANRENAME: SFGAO_FLAGS = SFGAO_FLAGS(16);
                 pub const SFGAO_FILESYSTEM: SFGAO_FLAGS = SFGAO_FLAGS(1073741824);
                 #[repr(transparent)]
@@ -58639,6 +58700,7 @@ pub mod Windows {
                     windows_core::w!("Preferred DropEffect");
                 pub const CLSID_DragDropHelper: windows_core::GUID =
                     windows_core::GUID::from_u128(0x4657278a_411b_11d2_839a_00c04fd918d0);
+                pub const CMF_ASYNCVERBSTATE: u32 = 1024;
                 pub const CMF_CANRENAME: u32 = 16;
                 pub const CMF_DEFAULTONLY: u32 = 1;
                 pub const CMF_EXTENDEDVERBS: u32 = 256;
@@ -70042,6 +70104,7 @@ pub mod Windows {
                         Self(self.0.not())
                     }
                 }
+                pub const SIATTRIBFLAGS_AND: SIATTRIBFLAGS = SIATTRIBFLAGS(1);
                 pub const SICHINT_CANONICAL: _SICHINTF = _SICHINTF(268435456);
                 pub const SICHINT_TEST_FILESYSPATH_IF_NOT_EQUAL: _SICHINTF = _SICHINTF(536870912);
                 pub const SID_STopLevelBrowser: windows_core::GUID =
@@ -70352,6 +70415,15 @@ pub mod Windows {
                 ) -> super::super::Foundation::LRESULT {
                     windows_core::link!("user32.dll" "system" fn DefWindowProcW(hwnd : super::super::Foundation::HWND, msg : u32, wparam : super::super::Foundation::WPARAM, lparam : super::super::Foundation::LPARAM) -> super::super::Foundation::LRESULT);
                     unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
+                }
+                #[inline]
+                pub unsafe fn DeleteMenu(
+                    hmenu: HMENU,
+                    uposition: u32,
+                    uflags: MENU_ITEM_FLAGS,
+                ) -> windows_core::Result<()> {
+                    windows_core::link!("user32.dll" "system" fn DeleteMenu(hmenu : HMENU, uposition : u32, uflags : MENU_ITEM_FLAGS) -> windows_core::BOOL);
+                    unsafe { DeleteMenu(hmenu, uposition, uflags).ok() }
                 }
                 #[inline]
                 pub unsafe fn DestroyIcon(hicon: HICON) -> windows_core::Result<()> {
@@ -72528,6 +72600,7 @@ pub mod Windows {
                 pub const SM_CYDRAG: SYSTEM_METRICS_INDEX = SYSTEM_METRICS_INDEX(69);
                 pub const SM_CYICON: SYSTEM_METRICS_INDEX = SYSTEM_METRICS_INDEX(12);
                 pub const SM_CYSMICON: SYSTEM_METRICS_INDEX = SYSTEM_METRICS_INDEX(50);
+                pub const SM_MENUDROPALIGNMENT: SYSTEM_METRICS_INDEX = SYSTEM_METRICS_INDEX(40);
                 pub const SM_XVIRTUALSCREEN: SYSTEM_METRICS_INDEX = SYSTEM_METRICS_INDEX(76);
                 pub const SPI_GETCLIENTAREAANIMATION: SYSTEM_PARAMETERS_INFO_ACTION =
                     SYSTEM_PARAMETERS_INFO_ACTION(4162);
@@ -72639,7 +72712,9 @@ pub mod Windows {
                     pub cbSize: u32,
                     pub rcExclude: super::super::Foundation::RECT,
                 }
+                pub const TPM_NOANIMATION: TRACK_POPUP_MENU_FLAGS = TRACK_POPUP_MENU_FLAGS(16384);
                 pub const TPM_RETURNCMD: TRACK_POPUP_MENU_FLAGS = TRACK_POPUP_MENU_FLAGS(256);
+                pub const TPM_RIGHTALIGN: TRACK_POPUP_MENU_FLAGS = TRACK_POPUP_MENU_FLAGS(8);
                 pub const TPM_RIGHTBUTTON: TRACK_POPUP_MENU_FLAGS = TRACK_POPUP_MENU_FLAGS(2);
                 #[repr(transparent)]
                 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]

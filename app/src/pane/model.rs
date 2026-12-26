@@ -244,12 +244,15 @@ impl GroupModel {
         }
     }
 
-    pub(super) fn selected_identities(&self) -> Vec<ShellIdentity> {
+    pub(super) fn selected_identity_refs(&self) -> impl Iterator<Item = &ShellIdentity> {
         self.selection
             .iter()
             .filter_map(|&index| self.items.get(index))
-            .map(|item| item.identity.clone())
-            .collect()
+            .map(|item| &item.identity)
+    }
+
+    pub(super) fn selected_identities(&self) -> Vec<ShellIdentity> {
+        self.selected_identity_refs().cloned().collect()
     }
 
     pub(super) fn replace_items(&mut self, items: Vec<Item>) {

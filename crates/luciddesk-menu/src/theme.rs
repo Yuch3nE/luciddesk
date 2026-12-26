@@ -136,7 +136,7 @@ fn select_mode(high_contrast: bool, read_dark: impl FnOnce() -> Option<bool>) ->
     }
 }
 
-pub(super) fn system_mode() -> Option<Mode> {
+fn system_mode() -> Option<Mode> {
     api()?;
     let mut contrast = HIGHCONTRASTW {
         cbSize: struct_size::<HIGHCONTRASTW>(),
@@ -166,12 +166,6 @@ fn configure(owner: HWND, mode: Mode) -> Option<i32> {
         (api.flush)();
         Some(preferred)
     }
-}
-
-pub fn apply(owner: HWND) -> Option<bool> {
-    let mode = system_mode()?;
-    configure(owner, mode)?;
-    Some(mode == Mode::Dark)
 }
 
 pub struct ScopedTheme {

@@ -105,7 +105,7 @@ pub(super) fn prewarm() {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::pane::{menu, render::Renderer};
+    use crate::pane::{menu, render::FlyoutRenderer};
 
     const DUAL_TONE_BLUE_ACCENT_SVGS: &[&str] = &[
         "windows.cut.svg",
@@ -128,7 +128,7 @@ mod tests {
             // Gracefully skip on downlevel Windows builds without FileExp SVG assets.
             return;
         };
-        let mut renderer = Renderer::new().unwrap();
+        let renderer = FlyoutRenderer::new().unwrap();
         let bar = menu::ActionBar {
             bottom: false,
             buttons: vec![menu::ActionButton {
@@ -150,7 +150,7 @@ mod tests {
                 let mut row = menu::entry(10, svg_name, "", "");
                 row.svg_icon = Some(svg_name);
                 let rows = [row];
-                let width = renderer.menu_width_with_bar(&rows, Some(&bar)).round() as u32;
+                let width = renderer.measure(&rows, Some(&bar), true).width.round() as u32;
                 let height = menu::flyout_height(&rows, Some(&bar)).round() as u32;
                 let pixels = renderer
                     .flyout_with_bar(width, height, 1.0, &rows, None, Some(&bar), None, false, dark)

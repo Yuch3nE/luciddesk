@@ -427,7 +427,6 @@ dependencies = [
  "luciddesk-menu",
  "luciddesk-winapi",
  "luciddesk-winapi-sys",
- "luciddesk-window",
  "serde",
  "serde_json",
  "windows-core 0.101.0",

@@ -7,6 +7,7 @@
 | 入口 | 职责 |
 | --- | --- |
 | `app/src/pane/render/mod.rs` | 面板内容、图标、文字与局部绘制资源 |
+| `app/src/pane/render/flyout.rs`、`render/flyout/ink.rs` | 菜单列宽、背景、文字、符号与彩色图标 |
 | `app/src/pane/canvas/brushes.rs` | 按绘制上下文复用固定数量的基础画刷 |
 | `app/src/pane/composition/recovery.rs` | 普通/文件夹、搜索与设置窗口的有限失败重试 |
 | `app/src/pane/canvas.rs` | 绘制作用域、裁剪、文字回退与离屏读回 |
@@ -18,6 +19,8 @@
 | `app/src/pane/scaled_icons.rs` | 线程内 CPU 图标缩放缓存 |
 
 ## 绘制边界
+
+菜单使用独立的渲染器。每一级弹窗在创建时测量一次行标签和快捷键列宽，后续悬停和滚动复用该级布局。子菜单共享根菜单的字体格式，各窗口独立持有绘制缓存。文字与符号可以参与阴影绘制，彩色位图和 SVG 在最后一遍绘制。
 
 应用直接使用 `windows_canvas` 的几何、颜色、画刷、文本格式、布局、位图和绘制上下文。绘制代码直接使用这些类型，绑定转换集中在互操作模块。
 
@@ -159,8 +162,8 @@ cargo test -p luciddesk --bin luciddesk graphics_caches_release_before_apartment
 # 手动基准，无 CI 耗时阈值；离屏目标，不做逐帧 CPU 读回
 cargo test -p luciddesk --bin luciddesk warm_pane_draw_latency --locked --offline -- --ignored --test-threads=1 --nocapture
 
-# 单独执行：会显示四个 GPU 窗口，默认跳过
-cargo test -p luciddesk --bin luciddesk multi_window_render_latency --locked --offline -- --ignored --test-threads=1 --nocapture
+# 菜单绘制与阴影回归
+cargo test -p luciddesk --bin luciddesk flyout --locked --offline -- --test-threads=1
 ```
 
 `warm_pane_draw_latency` 使用 640×480 目标、48 个共享图标、网格和列表视图，每种视图预热 20 帧后采样 300 帧并改变悬停项。记录 p50/p95，比较时保持硬件、渲染路径、编译配置、DPI 和后台负载一致，前后版本交替多轮执行。测量包括 CPU 绘制命令准备与提交，不是 GPU 时间戳或整机占用；Debug 结果不能当作 Release 性能承诺。

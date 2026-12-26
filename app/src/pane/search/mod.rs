@@ -1,5 +1,6 @@
 //! Compact search pane using the same composition backdrop as icon panes.
 #![allow(clippy::wildcard_imports, clippy::too_many_lines)]
+mod context_menu;
 mod drawing;
 mod icons;
 pub(super) mod control;
@@ -96,43 +97,6 @@ fn path_text(items: &[ShellIdentity]) -> String {
     items.iter().filter_map(ShellIdentity::file_system_path)
         .map(|p| p.to_string_lossy()).collect::<Vec<_>>().join("\r\n")
 }
-fn peek_menu_shortcut() -> Option<String> {
-    let settings = super::peek::settings();
-    settings
-        .enabled
-        .then(|| super::peek::shortcut_label(&settings).replace(" + ", "+"))
-}
-fn result_menu(count: usize, peek_shortcut: Option<&str>, include_panel_actions: bool) -> Vec<super::menu::Entry> {
-    use std::borrow::Cow;
-    let item = |id: usize, key: &'static str, icon: &'static str, shortcut: Cow<'static, str>| {
-        let mut entry = super::menu::entry(id as i32, crate::i18n::text(key), icon, shortcut);
-        entry.enabled = action_enabled(id, count);
-        entry
-    };
-    let mut rows = Vec::new();
-    if count > 0 {
-        rows.push(item(OPEN, "ui-open", "\u{e8e5}", Cow::Borrowed("Enter")));
-        rows.push(item(LOCATION, "ui-open-file-location", "\u{e838}", Cow::Borrowed("Ctrl+Enter")));
-        rows.push(super::menu::entry(0, "", "", ""));
-        if let Some(shortcut) = peek_shortcut {
-            rows.push(item(PEEK, "ui-preview", "\u{e890}", Cow::Owned(shortcut.to_owned())));
-        }
-        rows.push(item(COPY_PATH, "ui-search-copy-path", "\u{e71b}", Cow::Borrowed("Ctrl+Shift+C")));
-        rows.push(super::menu::entry(0, "", "", ""));
-        rows.push(item(COPY, "ui-copy", "\u{e8c8}", Cow::Borrowed("Ctrl+C")));
-        rows.push(item(CUT, "ui-cut", "\u{e8c6}", Cow::Borrowed("Ctrl+X")));
-        rows.push(item(DELETE, "ui-delete-8907", "\u{e74d}", Cow::Borrowed("Del")));
-    }
-    if include_panel_actions {
-        if !rows.is_empty() {
-            rows.push(super::menu::entry(0, "", "", ""));
-        }
-        rows.push(super::menu::entry(201, crate::i18n::text("ui-settings"), "\u{e713}", ""));
-        rows.push(super::menu::entry(0, "", "", ""));
-        rows.push(super::menu::entry(202, crate::i18n::text("ui-close-search-panel"), super::menu::CLOSE_ICON, ""));
-    }
-    rows
-}
 fn keyboard_menu_point(focused: Option<usize>, scroll: usize, client: RECT, dpi: f32) -> POINT {
     let x = (50.0 * dpi).round().clamp(0.0, client.right.max(0) as f32) as i32;
     let offset = focused.unwrap_or(scroll).saturating_sub(scroll) as f32;
@@ -140,61 +104,6 @@ fn keyboard_menu_point(focused: Option<usize>, scroll: usize, client: RECT, dpi:
         .round()
         .clamp(0.0, client.bottom.max(0) as f32) as i32;
     POINT { x, y }
-}
-fn show_result_menu(hwnd: HWND, anchor: super::menu::Anchor, items: Vec<ShellIdentity>, model: &GroupModel,
-    include_panel_actions: bool, event: Rc<RefCell<impl FnMut(Event) -> bool + 'static>>,
-    press: Option<super::shell_menu::press::Prepared>) {
-    let (theme, backdrop) = (model.theme, super::menu::FlyoutMaterial::panel(model));
-    let peek_shortcut = peek_menu_shortcut();
-    let owner = super::window::MenuOwner::capture(hwnd);
-    super::window::defer_action(move || super::shell_menu::dispatch(move || {
-        if !owner.is_current() { return; }
-        if !items.is_empty() {
-            let _highlight = super::shell_menu::ItemMenuHighlight::begin(&owner);
-            if !super::shell_menu::use_compact() {
-                drop(press);
-                super::shell_menu::show_classic_items_menu(hwnd, anchor, &items);
-                return;
-            }
-            match super::shell_menu::show_modern_items_menu(
-                hwnd,
-                anchor,
-                &items,
-                theme,
-                backdrop,
-                false,
-                press,
-            ) {
-                Ok(super::shell_menu::ModernOutcome::ShowMoreOptions) => {
-                    if owner.is_current() {
-                        super::shell_menu::show_classic_items_menu(hwnd, anchor, &items);
-                    }
-                }
-                Ok(super::shell_menu::ModernOutcome::Finished { deleted: true, .. }) => {
-                    if owner.is_current() {
-                        unsafe { PostMessageW(hwnd, WM_COMMAND, REFRESH, 0); }
-                    }
-                }
-                Ok(super::shell_menu::ModernOutcome::Finished { deleted: false, .. }) => {}
-                Err(message) => crate::error_report::error_in(0, "shell.menu", &message),
-            }
-            return;
-        }
-        drop(press);
-        let command = super::menu::show_entries(
-            hwnd,
-            anchor,
-            theme,
-            backdrop,
-            result_menu(items.len(), peek_shortcut.as_deref(), include_panel_actions),
-        );
-        if !owner.is_current() { return; }
-        match command {
-            201 => { (event.borrow_mut())(Event::Settings); }
-            202 => unsafe { PostMessageW(hwnd, WM_CLOSE, 0, 0); },
-            _ => action(hwnd, command as usize, items),
-        }
-    }));
 }
 const EDIT_PROPERTY: windows_sys::core::PCWSTR = windows_sys::w!("LucidDesk.SearchInput");
 #[cfg(test)]
@@ -313,6 +222,7 @@ struct Search {
     snapshot_id: String,
     entries: Vec<Entry>,
     selection: BTreeSet<usize>,
+    menu_selection: Option<Rc<()>>,
     focused: Option<usize>,
     anchor: Option<usize>,
     scroll: usize,
@@ -340,6 +250,7 @@ impl Search {
             snapshot_id: String::new(),
             entries: Vec::new(),
             selection: BTreeSet::new(),
+            menu_selection: None,
             focused: None,
             anchor: None,
             scroll: 0,
@@ -354,7 +265,13 @@ impl Search {
             copied: false,
         }
     }
+    // Changing the result set or its selection invalidates deferred item commands.
+    fn selection_mut(&mut self) -> &mut BTreeSet<usize> {
+        self.menu_selection = None;
+        &mut self.selection
+    }
     fn change(&mut self, value: String) {
+        self.menu_selection = None;
         self.cancel_query();
         self.wake.notify();
         self.generation += 1;
@@ -362,7 +279,7 @@ impl Search {
         self.preserve_selection = value.trim() == self.query;
         self.query = value.trim().into();
         if !self.preserve_selection || self.query.is_empty() {
-            self.selection.clear();
+            self.selection_mut().clear();
             self.focused = None;
             self.anchor = None;
             self.scroll = 0;
@@ -449,7 +366,10 @@ impl Search {
             let selected: BTreeSet<_> = self.selection.iter()
                 .filter_map(|&i| old.get(i).map(|entry| &entry.path))
                 .collect();
-            self.selection = self.entries.iter().enumerate()
+            *self.selection_mut() = self
+                .entries
+                .iter()
+                .enumerate()
                 .filter_map(|(i, entry)| selected.contains(&entry.path).then_some(i))
                 .collect();
             let find = |i| {
@@ -459,7 +379,7 @@ impl Search {
             self.focused = self.focused.and_then(find);
             self.anchor = self.anchor.and_then(find);
         } else {
-            self.selection.clear();
+            self.selection_mut().clear();
             self.focused = None;
             self.anchor = None;
         }
@@ -488,6 +408,7 @@ impl Search {
                     // The index changed between pages. Block old actions and
                     // cursors, then reload once under the same query generation.
                     self.snapshot_id.clear();
+                    self.menu_selection = None;
                     self.replacing = true;
                     self.preserve_selection = true;
                     self.hovered = None;
@@ -509,7 +430,7 @@ impl Search {
                 self.failed = true;
                 if self.replacing {
                     self.entries = Vec::new();
-                    self.selection.clear();
+                    self.selection_mut().clear();
                     self.focused = None;
                     self.anchor = None;
                     self.total = 0;
@@ -591,18 +512,20 @@ impl Search {
         }
         if shift {
             let anchor = self.anchor.unwrap_or(index);
+            let selection = self.selection_mut();
             if !ctrl {
-                self.selection.clear();
+                selection.clear();
             }
-            self.selection.extend(anchor.min(index)..=anchor.max(index));
+            selection.extend(anchor.min(index)..=anchor.max(index));
         } else {
+            let selection = self.selection_mut();
             if ctrl {
-                if !self.selection.remove(&index) {
-                    self.selection.insert(index);
+                if !selection.remove(&index) {
+                    selection.insert(index);
                 }
             } else {
-                self.selection.clear();
-                self.selection.insert(index);
+                selection.clear();
+                selection.insert(index);
             }
             self.anchor = Some(index);
         }
@@ -1327,7 +1250,7 @@ pub(super) fn create(
                     return Some(0);
                 }
                 CLEAR_SELECTION => {
-                    state.selection.clear();
+                    state.selection_mut().clear();
                     state.focused = None;
                     state.anchor = None;
                     last_click = None;
@@ -1356,14 +1279,10 @@ pub(super) fn create(
                         unsafe {
                             SetFocus(hwnd);
                         }
-                        if !state.selection.contains(&row) {
-                            state.select(row, false, false);
-                        }
+                        state.select_for_menu(row);
                         (callback.borrow_mut())(Event::PaneItemFocus);
                         invalidate(hwnd);
-                        if super::shell_menu::use_compact() {
-                            super::shell_menu::press::begin(hwnd, &state.selected(), false);
-                        }
+                        super::shell_menu::press::begin(hwnd, state.selected(), false);
                     }
                     return Some(0);
                 }
@@ -1389,7 +1308,7 @@ pub(super) fn create(
                     }
                     if let Some((row, button)) = row_action_at(&state, width, x, y) {
                         last_click = None;
-                        if !state.selection.contains(&row) { state.select(row, false, false); }
+                        state.select_for_menu(row);
                         unsafe { SetFocus(hwnd); }
                         (callback.borrow_mut())(Event::PaneItemFocus);
                         if button == RowAction::Location {
@@ -1398,7 +1317,7 @@ pub(super) fn create(
                             button, width, TOP + ROW_INSET + (row - state.scroll) as f32 * ROW,
                         ) {
                             let anchor = super::menu::screen_button(hwnd, bounds, dpi_scale);
-                            show_result_menu(hwnd, anchor, state.selected(), &model.borrow(), false, Rc::clone(&callback), None);
+                            state.show_item_menu(hwnd, anchor, &model.borrow(), None);
                         }
                         if let Some(tip) = &mut tooltip { tip.hide(); }
                         invalidate(hwnd);
@@ -1461,7 +1380,8 @@ pub(super) fn create(
                     }
                     if mods.ctrl && key == 0x41 {
                         if !state.replacing {
-                            state.selection.extend(0..state.entries.len());
+                            let rows = 0..state.entries.len();
+                            state.selection_mut().extend(rows);
                         }
                         (callback.borrow_mut())(Event::PaneItemFocus);
                         invalidate(hwnd);
@@ -1553,6 +1473,9 @@ pub(super) fn create(
                     let action_changed = row_action != state.hovered_row_action;
                     if action_changed { state.hovered_row_action = row_action; invalidate(hwnd); }
                     let hovered = state.row_at(y);
+                    if hovered != state.hovered {
+                        super::shell_menu::press::hover(hwnd, hovered.is_some(), wp);
+                    }
                     let show_error = state.failed
                         && state.entries.is_empty()
                         && (TOP + 10.0..TOP + 56.0).contains(&y);
@@ -1595,25 +1518,8 @@ pub(super) fn create(
                     }
                 }
                 WM_CONTEXTMENU => {
-                    let mut point = common::point(lp);
-                    if lp != -1 {
-                        let mut local = point;
-                        unsafe { ScreenToClient(hwnd, &raw mut local); }
-                        if let Some(row) = state.row_at(local.y as f32 / scale(hwnd)) {
-                            if !state.selection.contains(&row) { state.select(row, false, false); }
-                        } else { state.selection.clear(); }
-                    } else {
-                        let mut rect = RECT::default();
-                        unsafe {
-                            GetClientRect(hwnd, &raw mut rect);
-                            point = keyboard_menu_point(state.focused, state.scroll, rect, scale(hwnd));
-                            ClientToScreen(hwnd, &raw mut point);
-                        }
-                    }
                     if let Some(tip) = &mut tooltip { tip.hide(); }
-                    invalidate(hwnd);
-                    let press = super::shell_menu::press::claim(hwnd, lp);
-                    show_result_menu(hwnd, super::menu::Anchor::Point(point), state.selected(), &model.borrow(), true, Rc::clone(&callback), press);
+                    state.show_context_menu(hwnd, lp, &model.borrow(), &callback);
                     return Some(0);
                 }
                 WM_PAINT => {

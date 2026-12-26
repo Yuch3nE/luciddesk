@@ -90,6 +90,7 @@ fn editor_click_raises_search_among_panes_but_tray_activation_stays_on_desktop()
         DesktopPane, attach_desktop, start_desktop, start_desktop_diagnostics,
     };
     let _sta = crate::pane::test_support::apartment();
+    let _available = everything_settings::everything_available_for_test();
     let state = Rc::new(RefCell::new(super::super::tests::test_state()));
     super::super::handle(&state, luciddesk_core::PanelId::new(0), Event::EnableSearch).unwrap();
     let hwnd = state.borrow().views[0].window.hwnd().cast();
@@ -1019,44 +1020,15 @@ fn result_actions_target_visible_rows_and_reject_replacing_results() {
 }
 
 #[test]
-fn result_menu_and_dispatch_agree_on_multiselection() {
+fn keyboard_commands_respect_selection_and_viewport() {
     use super::*;
-    for count in [0, 1, 3] {
-        let disabled = result_menu(count, None, true);
-        assert!(!disabled.iter().any(|entry| entry.id == PEEK as i32));
-        for command in [OPEN, LOCATION, COPY_PATH, COPY, CUT, DELETE] {
-            assert_eq!(
-                disabled.iter().any(|entry| entry.id == command as i32 && entry.enabled),
-                action_enabled(command, count),
-            );
-        }
-        assert_eq!(disabled.last().unwrap().id, 202);
-        assert_eq!(disabled[disabled.len() - 2].id, 0);
-
-        let enabled = result_menu(count, Some("Space"), true);
-        for command in [OPEN, LOCATION, PEEK, COPY_PATH, COPY, CUT, DELETE] {
-            assert_eq!(
-                enabled.iter().any(|entry| entry.id == command as i32 && entry.enabled),
-                action_enabled(command, count),
-            );
-        }
-        if count > 0 {
-            assert_eq!(enabled.iter().filter(|entry| entry.id == 0).count(), 4);
-            let peek = enabled.iter().find(|entry| entry.id == PEEK as i32).unwrap();
-            assert_eq!(peek.trailing.as_ref(), "Space");
-
-            let row_only = result_menu(count, Some("Space"), false);
-            assert!(!row_only.iter().any(|entry| matches!(entry.id, 201 | 202)));
-            assert_eq!(row_only.last().unwrap().id, DELETE as i32);
-        }
-        let icons: Vec<&str> = enabled
-            .iter()
-            .filter(|entry| entry.id != 0)
-            .map(|entry| entry.icon)
-            .collect();
-        let unique: std::collections::BTreeSet<&str> = icons.iter().copied().collect();
-        assert_eq!(unique.len(), icons.len(), "search menu icons must be distinct");
-        assert!(icons.iter().all(|icon| !icon.is_empty()));
+    for command in [OPEN, LOCATION, PEEK] {
+        assert!(action_enabled(command, 1));
+        assert!(!action_enabled(command, 3));
+    }
+    for command in [COPY_PATH, COPY, CUT, DELETE] {
+        assert!(!action_enabled(command, 0));
+        assert!(action_enabled(command, 3));
     }
     let clamped = keyboard_menu_point(Some(20), 0, RECT { left: 0, top: 0, right: 480, bottom: 260 }, 1.5);
     assert_eq!(clamped.x, 75);

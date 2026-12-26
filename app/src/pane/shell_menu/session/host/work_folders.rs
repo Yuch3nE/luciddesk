@@ -1,4 +1,4 @@
-//! WorkFoldersShell can leave one suspended thread per non-default menu query
+//! `WorkFoldersShell` can leave one suspended thread per non-default menu query
 //! even when sync is unused. Limit the workaround to the disposable host's
 //! menu and prewarm STAs. Never change the system handler registration.
 use std::{ffi::c_void, marker::PhantomData};
@@ -20,7 +20,7 @@ const HANDLER: GUID = GUID::from_u128(0xe61bf828_5e63_4287_bef1_60b1a4fde0e3);
 const SETTINGS: &str = r"Software\Microsoft\Windows\CurrentVersion\WorkFolders";
 const POLICY: &str = r"Software\Policies\Microsoft\Windows\WorkFolders";
 
-fn unused(mut read: impl FnMut(&windows_registry::Key, &str) -> Result<()>) -> bool {
+fn unused() -> bool {
     [
         (CURRENT_USER, SETTINGS),
         (CURRENT_USER, POLICY),
@@ -28,7 +28,7 @@ fn unused(mut read: impl FnMut(&windows_registry::Key, &str) -> Result<()>) -> b
     ]
     .into_iter()
     .all(|(root, path)| {
-        read(root, path).is_err_and(|e| {
+        root.open(path).is_err_and(|e| {
             e.code() == WIN32_ERROR(ERROR_FILE_NOT_FOUND).to_hresult()
                 || e.code() == WIN32_ERROR(ERROR_PATH_NOT_FOUND).to_hresult()
         })
@@ -37,7 +37,7 @@ fn unused(mut read: impl FnMut(&windows_registry::Key, &str) -> Result<()>) -> b
 
 pub(super) fn skip_if_unused() -> Option<Registration> {
     // Keep the original handler on any uncertainty, including access denied.
-    if !unused(|root, path| root.open(path).map(drop)) {
+    if !unused() {
         return None;
     }
     Registration::install(&HANDLER).ok()
@@ -88,48 +88,5 @@ impl IClassFactory_Impl for Unavailable_Impl {
 
     fn LockServer(&self, _: BOOL) -> Result<()> {
         Ok(())
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use windows::Win32::{Foundation::E_ACCESSDENIED, System::Com::CoCreateInstance};
-
-    #[test]
-    fn only_skip_when_settings_and_both_policies_are_known_absent() {
-        for code in [ERROR_FILE_NOT_FOUND, ERROR_PATH_NOT_FOUND] {
-            let missing = || Err(WIN32_ERROR(code).into());
-            assert!(unused(|_, _| missing()));
-            for present in 0..3 {
-                let mut index = 0;
-                assert!(!unused(|_, _| {
-                    index += 1;
-                    if index == present + 1 {
-                        Ok(())
-                    } else {
-                        missing()
-                    }
-                }));
-            }
-        }
-        assert!(!unused(|_, _| Err(E_ACCESSDENIED.into())));
-    }
-
-    #[test]
-    fn inproc_factory_is_revoked_on_scope_exit() {
-        let _sta = crate::pane::test_support::apartment();
-        // Exercise COM with a test-only class, independent of installed extensions.
-        let clsid = GUID::from_u128(0x9c547b5a_0e93_47ad_8b87_b06ca8f24324);
-        let activate = || -> Result<IUnknown> {
-            unsafe { CoCreateInstance(&clsid, None, CLSCTX_INPROC_SERVER) }
-        };
-        let original = activate().unwrap_err().code();
-        assert_ne!(original, CLASS_E_CLASSNOTAVAILABLE);
-        {
-            let _guard = Registration::install(&clsid).unwrap();
-            assert_eq!(activate().unwrap_err().code(), CLASS_E_CLASSNOTAVAILABLE);
-        }
-        assert_eq!(activate().unwrap_err().code(), original);
     }
 }

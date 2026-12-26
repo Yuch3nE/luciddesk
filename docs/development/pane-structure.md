@@ -11,7 +11,14 @@
 | `events/shell.rs` | 复制 Shell 操作所需数据，延迟执行文件操作 |
 | `events/tab_events.rs` | 标签命令，复用现有 `tabs` 业务实现 |
 | `window/mod.rs` | 原生窗口创建与消息顺序协调 |
-| `window/context_menu.rs` | 菜单内容路由与事件提交 |
+| `window/context_menu.rs`、`search/context_menu.rs` | 捕获目标与选择，区分文件、文件夹空白区和应用内菜单 |
+| `shell_menu.rs`、`shell_menu/press.rs` | 串行分派文件菜单，在按下右键时预备请求，在松开或取消时核对和释放 |
+| `shell_menu/session.rs`、`shell_menu/session/` | STA 工作线程、单次答复、宿主协议与进程回收 |
+| `menu/panel.rs` | 面板、标签页、列和监控菜单的命令与事件 |
+| `menu.rs`、`menu/viewport.rs` | 菜单项、键盘导航、命中区域、滚动范围与定位 |
+| `menu/popup.rs`、`menu/popup/tracking.rs` | 弹窗层级、消息循环、子菜单切换与关闭 |
+| `menu/popup/window.rs`、`menu/popup/window/` | 单个弹窗的窗口消息、输入处理、动画与绘制提交 |
+| `render/flyout.rs`、`render/flyout/ink.rs` | 菜单布局测量、背景、文字和图标 |
 | `window/input.rs` | 指针、命中、网格、滚动条与拖动预览计算 |
 | `window/interaction.rs` | 图标拖动状态、预览释放和目标身份解析；原生捕获及事件分派仍由窗口入口协调 |
 | `window/scheduling.rs` | 延迟回调队列、执行和取消 |

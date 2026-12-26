@@ -356,12 +356,14 @@ Windows.Win32.System.Com.CLSCTX_INPROC_SERVER
 Windows.Win32.System.Com.CLSCTX_LOCAL_SERVER
 Windows.Win32.System.Com.COINIT_APARTMENTTHREADED
 Windows.Win32.System.Com.COINIT_MULTITHREADED
+Windows.Win32.System.Com.COWAIT_DEFAULT
 Windows.Win32.System.Com.CoCreateInstance
 Windows.Win32.System.Com.CoGetApartmentType
 Windows.Win32.System.Com.CoIncrementMTAUsage
 Windows.Win32.System.Com.CoInitializeEx
 Windows.Win32.System.Com.CoTaskMemFree
 Windows.Win32.System.Com.CoUninitialize
+Windows.Win32.System.Com.CoWaitForMultipleHandles
 Windows.Win32.System.Com.DVASPECT_CONTENT
 Windows.Win32.System.Com.FORMATETC
 Windows.Win32.System.Com.STGMEDIUM

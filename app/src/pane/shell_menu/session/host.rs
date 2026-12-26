@@ -2,110 +2,63 @@
 //! and unattached HMENUs even after their final Release. Reuse a small number of
 //! menus on the same host STA, then release the entire process with the worker.
 mod pipe;
+mod protocol;
+mod server;
 mod work_folders;
 
-use super::{Contents, MenuKind, Outcome, Request, present};
-use luciddesk_shell::{ClassicMenuAction, FolderMenuResult, ModernMenuSession, ShellIdentity};
+pub(crate) use server::run_menu_host;
+
+use super::{MenuKind, Outcome, Request, Warmup, Worker};
 use pipe::{Inbox, send};
-use serde::{Deserialize, Serialize};
+use protocol::{Completion, Outgoing as ToHost, ToPane};
 use std::{
-    ffi::OsString,
-    io::{self, Write},
     os::windows::{
-        ffi::{OsStrExt, OsStringExt},
-        io::{AsRawHandle, FromRawHandle, OwnedHandle, RawHandle},
+        io::{AsRawHandle, RawHandle},
         process::CommandExt,
     },
     process::{Child, Command, Stdio},
-    time::Duration,
+    time::{Duration, Instant},
 };
-use windows::Win32::Foundation::{E_ABORT, HWND, POINT};
+use windows::Win32::Foundation::HWND;
 use windows_sys::Win32::{
-    System::{
-        Pipes::GetNamedPipeServerProcessId,
-        Threading::{CREATE_NO_WINDOW, OpenProcess, PROCESS_SYNCHRONIZE},
+    System::Threading::CREATE_NO_WINDOW,
+    UI::WindowsAndMessaging::{
+        AllowSetForegroundWindow, GetForegroundWindow, GetWindowThreadProcessId, PostMessageW,
+        WM_CANCELMODE,
     },
-    UI::WindowsAndMessaging::{EnumWindows, GetWindowThreadProcessId, IsWindowVisible},
 };
 
 // The worker's five-second idle expiry handles occasional use. Also bound a
 // continuous right-click session where the idle timeout may never fire.
 const MAX_MENUS: u32 = 16;
 const BUILD_LIMIT: Duration = Duration::from_secs(15);
-
-#[derive(Serialize, Deserialize)]
-enum Target {
-    File(Vec<u16>),
-    Namespace(String),
-}
-
-impl From<&ShellIdentity> for Target {
-    fn from(value: &ShellIdentity) -> Self {
-        match value {
-            ShellIdentity::FileSystem { path, .. } => {
-                Self::File(path.as_os_str().encode_wide().collect())
-            }
-            ShellIdentity::Namespace { parsing_name } => Self::Namespace(parsing_name.clone()),
-        }
-    }
-}
-
-impl From<Target> for ShellIdentity {
-    fn from(value: Target) -> Self {
-        match value {
-            Target::File(wide) => Self::FileSystem {
-                path: OsString::from_wide(&wide).into(),
-                volume_id: None,
-                file_id: None,
-            },
-            Target::Namespace(parsing_name) => Self::Namespace { parsing_name },
-        }
-    }
-}
-
-#[derive(Serialize, Deserialize)]
-struct Open {
-    owner: isize,
-    x: i32,
-    y: i32,
-    selected: Vec<Target>,
-    // Own the localized strings while MenuKind borrows them on the host STA.
-    menu: serde_json::Value,
-}
-
-#[derive(Serialize, Deserialize)]
-enum ToHost {
-    Warm,
-    Open(Open),
-    Select(super::Choice),
-    Stop,
-}
-
-#[derive(Serialize, Deserialize)]
-enum ToPane {
-    Connected,
-    Tracking,
-    View(Contents),
-    Finished(Completion),
-}
-
-#[derive(Serialize, Deserialize)]
-struct Completion {
-    result: Result<Outcome, String>,
-    dialog_open: bool,
-}
+// First launch of a newly installed executable can spend much of the
+// first second in process creation. A pending click has its own shorter cap.
+const WARM_LIMIT: Duration = Duration::from_secs(2);
+// Once a real gesture arrives allow only the current stage to finish.
+// A broken handler must never hold the click for the full warm-up budget.
+const TAKEOVER_LIMIT: Duration = Duration::from_millis(550);
 
 #[derive(Default)]
 pub(super) struct Cache(Option<Client>);
 
 impl Cache {
-    pub(super) fn prewarm(&mut self) {
-        let Ok(mut client) = Client::start() else {
-            return;
-        };
-        if client.send(&ToHost::Warm).is_ok() {
-            self.0 = Some(client);
+    pub(super) fn prewarm(&mut self, worker: &Worker, mode: Warmup) -> bool {
+        if !worker.is_warming() {
+            return false;
         }
+        let started = Instant::now();
+        let Ok(mut client) = Client::spawn() else {
+            return false;
+        };
+        if client.warm(worker, mode, started).is_err() {
+            // No Open or command has been sent. A pending request may safely
+            // start a clean process even after a timeout or extension crash.
+            let _ = client.child.kill();
+            return false;
+        }
+        self.0 = Some(client);
+        true
     }
 
     pub(super) fn retire(&mut self) {
@@ -122,13 +75,17 @@ impl Cache {
         {
             self.0 = None;
         }
-        let mut client = match self.0.take() {
-            Some(client) => client,
-            None => Client::start()?,
+        // Before the host gets Track or Select it has no authority to invoke a
+        // command. A superseded gesture can interrupt a stalled query safely.
+        let cancel = request.exchange.reply.as_raw_handle();
+        let mut client = if let Some(client) = self.0.take() {
+            client
+        } else {
+            Client::start(cancel)?
         };
         // No retry on a broken connection. The extension may already have
         // executed a non-idempotent command before its response was lost.
-        let completion = match client.execute(request) {
+        let completion = match client.execute(request, cancel) {
             Ok(completion) => completion,
             Err(error) => {
                 let _ = client.child.kill();
@@ -161,42 +118,14 @@ struct Client {
 }
 
 impl Client {
-    fn start() -> Result<Self, String> {
-        let mut command = Command::new(std::env::current_exe().map_err(|e| e.to_string())?);
-        #[cfg(not(test))]
-        command
-            .arg("--shell-menu-host")
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null());
-        // Run this build's actual child code under libtest. Its test progress
-        // goes to stdout, so keep the binary frames on the other pipe.
-        #[cfg(test)]
-        command
-            .args([
-                "--exact",
-                "pane::shell_menu::session::host::tests::menu_host_process",
-                "--ignored",
-            ])
-            .env("LUCIDDESK_TEST_MENU_PIPE", "1")
-            .stdout(Stdio::null())
-            .stderr(Stdio::piped());
-
-        let mut child = command
-            .creation_flags(CREATE_NO_WINDOW)
-            .stdin(Stdio::piped())
-            .spawn()
-            .map_err(|e| format!("Start Shell menu host: {e}"))?;
-        #[cfg(not(test))]
-        let output = child.stdout.take().unwrap();
-        #[cfg(test)]
-        let output = child.stderr.take().unwrap();
-        let replies = Inbox::new(output)?;
-        let mut client = Self {
-            child,
-            replies,
-            served: 0,
-        };
-        match client.receive(Some(BUILD_LIMIT)) {
+    fn start(cancel: RawHandle) -> Result<Self, String> {
+        let started = Instant::now();
+        let mut client = Self::spawn()?;
+        match client.replies.receive_until(
+            client.child.as_raw_handle(),
+            Some(BUILD_LIMIT.saturating_sub(started.elapsed())),
+            Some(cancel),
+        ) {
             Ok(ToPane::Connected) => Ok(client),
             other => {
                 let _ = client.child.kill();
@@ -207,35 +136,149 @@ impl Client {
         }
     }
 
-    fn receive(&self, limit: Option<Duration>) -> Result<ToPane, String> {
-        self.replies.receive(self.child.as_raw_handle(), limit)
+    fn spawn() -> Result<Self, String> {
+        let mut child = Command::new(std::env::current_exe().map_err(|e| e.to_string())?)
+            .arg("--shell-menu-host")
+            .creation_flags(CREATE_NO_WINDOW)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .map_err(|e| format!("Start Shell menu host: {e}"))?;
+        let output = child.stdout.take().ok_or("Shell menu output closed")?;
+        let replies = Inbox::new(output).inspect_err(|_| {
+            let _ = child.kill();
+        })?;
+        Ok(Self {
+            child,
+            replies,
+            served: 0,
+        })
+    }
+
+    fn warm(&mut self, worker: &Worker, mode: Warmup, started: Instant) -> Result<(), String> {
+        let stages: &[ToHost] = match mode {
+            Warmup::Compact => &[ToHost::Warm],
+            Warmup::Classic => &[ToHost::WarmCatalog, ToHost::WarmClassic],
+            Warmup::Catalog => &[ToHost::WarmCatalog],
+        };
+        // A click during the handshake can take this very process directly
+        // to Open. Never discard a healthy child just because wake won the race.
+        if !matches!(self.warm_reply(worker, started)?, ToPane::Connected) {
+            return Err("Invalid Shell menu host handshake".into());
+        }
+        for stage in stages {
+            if !worker.is_warming() {
+                break;
+            }
+            self.send(stage)?;
+            if !matches!(self.warm_reply(worker, started)?, ToPane::Warmed) {
+                return Err("Expected a Shell menu warm-up response".into());
+            }
+        }
+        Ok(())
+    }
+
+    fn warm_reply(&self, worker: &Worker, started: Instant) -> Result<ToPane, String> {
+        let peer = self.child.as_raw_handle();
+        let remaining = || WARM_LIMIT.saturating_sub(started.elapsed());
+        if let Some(reply) =
+            self.replies
+                .receive_or_wake(peer, Some(remaining()), Some(worker.wake_handle()))?
+        {
+            return Ok(reply);
+        }
+        let exchange = worker
+            .pending_exchange()
+            .ok_or("Shell menu warm-up superseded")?;
+        self.replies.receive_until(
+            peer,
+            Some(remaining().min(TAKEOVER_LIMIT)),
+            Some(exchange.reply.as_raw_handle()),
+        )
     }
 
     fn send(&mut self, message: &ToHost) -> Result<(), String> {
-        send(self.child.stdin.as_mut().unwrap(), message)
+        let input = self.child.stdin.as_mut().ok_or("Shell menu input closed")?;
+        send(input, message)
     }
 
-    fn execute(&mut self, request: &Request) -> Result<Completion, String> {
-        self.send(&ToHost::Open(Open {
-            owner: request.owner,
-            x: request.point.x,
-            y: request.point.y,
-            selected: request.selected.iter().map(Target::from).collect(),
-            menu: serde_json::to_value(request.kind).map_err(|e| e.to_string())?,
-        }))?;
-        match self.receive(Some(BUILD_LIMIT))? {
-            ToPane::View(contents) if matches!(request.kind, MenuKind::Compact(_)) => {
+    fn execute(&mut self, request: &Request, cancel: RawHandle) -> Result<Completion, String> {
+        let kind = request.exchange.kind;
+        self.send(&ToHost::from(request))?;
+        // Before View or Prepared, only cancellation can signal reply. Once
+        // ready, the same event hands off a command or the final popup point.
+        match self.replies.receive_until(
+            self.child.as_raw_handle(),
+            Some(BUILD_LIMIT),
+            Some(cancel),
+        )? {
+            ToPane::View(contents) if matches!(kind, MenuKind::Compact(_)) => {
                 self.send(&ToHost::Select(request.choose(contents)?))?;
             }
-            ToPane::Tracking if !matches!(request.kind, MenuKind::Compact(_)) => {}
+            ToPane::Prepared { popup } if !matches!(kind, MenuKind::Compact(_)) => {
+                let active = ActivePopup {
+                    hwnd: popup,
+                    pid: self.child.id(),
+                };
+                if !owner_matches(HWND(popup as _), active.pid) {
+                    return Err("Invalid Shell popup owner".into());
+                }
+                let point = request.confirm_popup(active)?;
+                if point.is_some() {
+                    // The foreground grant can expire on the next user input.
+                    // Limit it to this verified host immediately before tracking.
+                    unsafe { AllowSetForegroundWindow(self.child.id()) };
+                }
+                self.send(&ToHost::Track(point))?;
+            }
             ToPane::Finished(completion) => return Ok(completion),
             _ => return Err("Unexpected Shell menu host response".into()),
         }
         // Never apply a build timeout to the user or a command dialog.
-        match self.receive(None)? {
+        match self.replies.receive(self.child.as_raw_handle(), None)? {
             ToPane::Finished(completion) => Ok(completion),
             _ => Err("Expected a Shell menu result".into()),
         }
+    }
+}
+
+pub(super) struct ActivePopup {
+    hwnd: isize,
+    pid: u32,
+}
+
+impl ActivePopup {
+    pub(super) fn dismiss(&self) {
+        let owner = HWND(self.hwnd as _);
+        if owner_matches(owner, self.pid) {
+            // A fresh, unowned HWND per popup scopes cancellation to this menu.
+            // Never synthesize input or end another application's menu loop.
+            unsafe { PostMessageW(owner.0, WM_CANCELMODE, 0, 0) };
+        }
+    }
+}
+
+impl Request {
+    fn confirm_popup(&self, active: ActivePopup) -> Result<Option<(i32, i32)>, String> {
+        let exchange = &self.exchange;
+        exchange
+            .popup
+            .set(active)
+            .map_err(|_| "Shell popup already prepared")?;
+        // A speculative button-down may have completed before button-up. Only
+        // a matching, claimed request supplies the final screen coordinates.
+        let Some(choice) = exchange.await_reply(Some(BUILD_LIMIT))? else {
+            return Ok(None);
+        };
+        if !owner_matches(HWND(self.owner as _), std::process::id()) {
+            return Ok(None);
+        }
+        let foreground = unsafe { GetForegroundWindow() } as isize;
+        if foreground != 0 && foreground != self.foreground && foreground != self.owner {
+            return Ok(None);
+        }
+        Ok(Some((choice.x, choice.y)))
     }
 }
 
@@ -243,240 +286,4 @@ fn owner_matches(owner: HWND, pid: u32) -> bool {
     let mut actual = 0;
     unsafe { GetWindowThreadProcessId(owner.0, &raw mut actual) };
     actual != 0 && actual == pid
-}
-
-// Some handlers return from InvokeCommand before their modeless UI closes.
-// Keep pumping that UI, but do not let hidden Shell helper windows hold a
-// retired host open or delay the next right click in the pane.
-fn has_visible_window() -> bool {
-    unsafe extern "system" fn check(
-        hwnd: windows_sys::Win32::Foundation::HWND,
-        found: isize,
-    ) -> i32 {
-        if owner_matches(HWND(hwnd), std::process::id()) && unsafe { IsWindowVisible(hwnd) } != 0 {
-            unsafe { *(found as *mut bool) = true };
-            return 0;
-        }
-        1
-    }
-    let mut found = false;
-    unsafe { EnumWindows(Some(check), (&raw mut found) as isize) };
-    found
-}
-
-impl Open {
-    fn execute(
-        self,
-        pid: u32,
-        session: &mut ModernMenuSession,
-        input: &Inbox<ToHost>,
-        parent: RawHandle,
-        output: &mut impl Write,
-    ) -> Result<Outcome, String> {
-        let owner = HWND(self.owner as _);
-        let point = POINT {
-            x: self.x,
-            y: self.y,
-        };
-        if !owner_matches(owner, pid) {
-            return Err("Shell menu owner is no longer available".into());
-        }
-        let selected: Vec<_> = self.selected.into_iter().map(ShellIdentity::from).collect();
-        let kind = MenuKind::deserialize(&self.menu).map_err(|e| e.to_string())?;
-        let _filter = work_folders::skip_if_unused();
-        let ready = || {
-            if !owner_matches(owner, pid) {
-                return Err(E_ABORT.into());
-            }
-            send(output, &ToPane::Tracking).map_err(|_| windows::core::Error::from_hresult(E_ABORT))
-        };
-        match kind {
-            MenuKind::Compact(options) => {
-                let menu = session
-                    .build(&selected, options)
-                    .map_err(|e| e.to_string())?;
-                present(menu, owner, |contents| {
-                    send(output, &ToPane::View(contents))?;
-                    match input.receive(parent, None)? {
-                        ToHost::Select(choice) if owner_matches(owner, pid) => Ok(choice),
-                        ToHost::Select(_) => Ok(super::Choice::default()),
-                        _ => Err("Expected a Shell menu selection".into()),
-                    }
-                })
-            }
-            MenuKind::Classic(label) => {
-                let action =
-                    luciddesk_shell::show_local_classic_menu(owner, &selected, point, label, ready)
-                        .map_err(|e| e.to_string())?;
-                Ok(match action {
-                    ClassicMenuAction::Clipboard(command) => Outcome::Clipboard(command),
-                    ClassicMenuAction::Rename => Outcome::Done(super::ModernMenuAction::Rename),
-                    ClassicMenuAction::Done => Outcome::Done(super::ModernMenuAction::None),
-                })
-            }
-            MenuKind::Folder => {
-                let [ShellIdentity::FileSystem { path, .. }] = selected.as_slice() else {
-                    return Err("Expected one directory for the folder menu".into());
-                };
-                let result = luciddesk_shell::show_folder_menu_on_sta(owner, path, point, ready)
-                    .map_err(|e| e.to_string())?;
-                Ok(match result {
-                    FolderMenuResult::Cancelled => Outcome::Done(super::ModernMenuAction::None),
-                    FolderMenuResult::Invoked { created: None } => {
-                        Outcome::Done(super::ModernMenuAction::Invoked)
-                    }
-                    FolderMenuResult::Invoked {
-                        created: Some(path),
-                    } => Outcome::Created(path.as_os_str().encode_wide().collect()),
-                })
-            }
-        }
-    }
-}
-
-pub(crate) fn run_menu_host() -> Result<(), String> {
-    use windows_sys::Win32::UI::HiDpi::{
-        DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetProcessDpiAwarenessContext,
-    };
-    let input = io::stdin();
-    let mut pid = 0;
-    if unsafe { GetNamedPipeServerProcessId(input.as_raw_handle(), &raw mut pid) } == 0 || pid == 0
-    {
-        return Err("Missing Shell menu parent pipe".into());
-    }
-    let raw = unsafe { OpenProcess(PROCESS_SYNCHRONIZE, 0, pid) };
-    if raw.is_null() {
-        return Err(io::Error::last_os_error().to_string());
-    }
-    let parent = unsafe { OwnedHandle::from_raw_handle(raw) };
-    unsafe { SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
-    let _sta = luciddesk_shell::ShellApartment::initialize_sta().map_err(|e| e.to_string())?;
-    let input = Inbox::new(input)?;
-    #[cfg(not(test))]
-    let mut output = io::stdout().lock();
-    #[cfg(test)]
-    let mut output = io::stderr().lock();
-    let mut session = None;
-    send(&mut output, &ToPane::Connected)?;
-    loop {
-        match input.receive(parent.as_raw_handle(), None)? {
-            ToHost::Warm => {
-                // A click can arrive while third-party handlers are still starting.
-                // Keep the host's request STA free to service it immediately.
-                let _ = std::thread::Builder::new()
-                    .name("menu-verb-prewarm".into())
-                    .spawn(|| {
-                        let Ok(_sta) = luciddesk_shell::ShellApartment::initialize_sta() else {
-                            return;
-                        };
-                        let _filter = work_folders::skip_if_unused();
-                        let _ = luciddesk_shell::ModernContextMenu::prewarm_host();
-                    });
-            }
-            ToHost::Open(open) => {
-                let result = open.execute(
-                    pid,
-                    session.get_or_insert_with(ModernMenuSession::default),
-                    &input,
-                    parent.as_raw_handle(),
-                    &mut output,
-                );
-                let completion = Completion {
-                    result,
-                    dialog_open: has_visible_window(),
-                };
-                send(&mut output, &ToPane::Finished(completion))?;
-            }
-            ToHost::Stop => break,
-            ToHost::Select(_) => return Err("Unexpected Shell menu selection".into()),
-        }
-    }
-    drop(session);
-    while has_visible_window() {
-        if super::wait(
-            &[parent.as_raw_handle()],
-            true,
-            Some(Duration::from_millis(250)),
-        )? == 0
-        {
-            break;
-        }
-    }
-    Ok(())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    #[ignore = "internal pipe endpoint launched by menu integration tests"]
-    fn menu_host_process() {
-        if std::env::var_os("LUCIDDESK_TEST_MENU_PIPE").is_some() {
-            run_menu_host().unwrap();
-        }
-    }
-
-    #[test]
-    fn inherited_pipes_accept_only_the_parent_window_and_exit_on_stop() {
-        let _sta = crate::pane::test_support::apartment();
-        let mut client = Client::start().unwrap();
-        let pid = client.child.id();
-        assert_ne!(pid, std::process::id());
-        client
-            .send(&ToHost::Open(Open {
-                owner: 0,
-                x: 0,
-                y: 0,
-                selected: Vec::new(),
-                menu: serde_json::to_value(MenuKind::Folder).unwrap(),
-            }))
-            .unwrap();
-        assert!(matches!(
-            client.receive(Some(BUILD_LIMIT)).unwrap(),
-            ToPane::Finished(Completion {
-                result: Err(_),
-                dialog_open: false
-            })
-        ));
-        client.send(&ToHost::Stop).unwrap();
-        assert_eq!(
-            super::super::wait(
-                &[client.child.as_raw_handle()],
-                true,
-                Some(Duration::from_secs(5))
-            )
-            .unwrap(),
-            0
-        );
-        assert!(client.child.wait().unwrap().success());
-    }
-
-    #[test]
-    fn a_dead_host_wakes_the_sta_even_without_a_reply() {
-        let _sta = crate::pane::test_support::apartment();
-        let mut client = Client::start().unwrap();
-        client.child.kill().unwrap();
-        let error = client.receive(Some(Duration::from_secs(5))).err().unwrap();
-        assert!(!error.contains("timed out"), "{error}");
-        assert!(!client.child.wait().unwrap().success());
-    }
-
-    #[test]
-    fn targets_keep_windows_paths_and_namespace_names_distinct() {
-        let wide = [0x43, 0x3a, 0x5c, 0xd800, 0x6c49];
-        let file = ShellIdentity::FileSystem {
-            path: OsString::from_wide(&wide).into(),
-            volume_id: None,
-            file_id: None,
-        };
-        let ns = ShellIdentity::Namespace {
-            parsing_name: "shell:Desktop".into(),
-        };
-        for item in [file, ns] {
-            let bytes = serde_json::to_vec(&Target::from(&item)).unwrap();
-            let decoded: Target = serde_json::from_slice(&bytes).unwrap();
-            assert_eq!(ShellIdentity::from(decoded), item);
-        }
-    }
 }

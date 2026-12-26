@@ -154,6 +154,9 @@ pub fn run(path: &Path, title: Option<String>) -> Result<(), String> {
     super::peek::load(&store)?;
     fonts::load(&store)?;
     interface_flags::load(&store)?;
+    // Overlap the isolated host's cold start with workspace loading and
+    // window creation. Local compact metadata and SVGs still wait for startup.
+    super::shell_menu::prewarm_host();
     let mut workspace = store.load_workspace().map_err(|e| e.to_string())?;
     let (message_theme, message_backdrop) = workspace.appearance_or_default();
     theme::set_message_appearance(message_theme, message_backdrop);

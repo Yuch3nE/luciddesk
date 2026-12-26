@@ -17,17 +17,16 @@ pub use activation::{drag_shell_identities, open_shell_identity};
 pub use apartment::ShellApartment;
 pub use desktop::desktop_icons_hidden;
 pub use drag_image::FileDragImage;
-pub use luciddesk_core::ShellIdentity;
 pub use error::ShellError;
 pub use file_command::{
-    ClassicMenuAction, FileCommand, FileDrag, copy_to_folder, drag_file_items, flush_file_clipboard,
-    clear_file_menu_busy_cursor, invoke_file_commands, invoke_menu_clipboard, paste_into_folder, show_classic_on_sta,
-    show_file_items_menu, show_local_classic_menu, show_more_options, try_show_explorer_menu,
+    FileCommand, FileDrag, copy_to_folder, drag_file_items, flush_file_clipboard,
+    invoke_file_commands, invoke_menu_clipboard, paste_into_folder,
 };
-pub use folder_menu::{FolderMenuResult, show_folder_menu, show_folder_menu_on_sta};
+pub use folder_menu::{FolderMenuResult, show_folder_menu};
+pub use luciddesk_core::ShellIdentity;
 pub use modern_menu::{
-    MenuBitmap, ModernContextMenu, ModernMenuAction, ModernMenuItem, ModernMenuOptions, ModernMenuSession,
-    QuickAction, QuickActionKind,
+    MenuBitmap, MenuHost, ModernContextMenu, ModernMenuContents, ModernMenuItem, ModernMenuOptions,
+    ModernMenuSession, QuickAction, QuickActionKind,
 };
 pub use namespace::{
     ShellAttributes, ShellEntry, enumerate_desktop_source, enumerate_folder,
@@ -37,14 +36,15 @@ pub use native_layout::{
     NativeDesktopError, NativeDesktopReader, NativeDesktopRevision, NativeDesktopSnapshot,
     native_desktop_snapshot,
 };
-#[cfg(feature = "desktop-menu-diagnostics")]
-#[doc(hidden)]
-pub use native_menu::selection as desktop_menu_diagnostics;
 pub use native_menu::{PeekError, peek_desktop_item_with_check};
+pub use native_menu::{
+    batch::{BatchMenuLabels, selection_spans_folders},
+    classic::ClassicMenuOptions,
+    commands::ItemMenuAction,
+    popup::clear_file_menu_busy_cursor,
+};
 pub use notification::DesktopChangeSubscription;
 pub use rename::{CommittedRename, RenameError, commit_shell_rename, rename_shell_identity};
 
 #[cfg(test)]
 mod tests;
-#[cfg(test)]
-mod menu_theme_tests;

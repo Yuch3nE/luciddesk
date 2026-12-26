@@ -1199,7 +1199,7 @@ fn menu_sort_uses_loaded_and_externally_updated_folder_rule() {
     ensure(&mut app, id).unwrap();
     let state = Rc::new(RefCell::new(app));
     let model = RefCell::new(super::super::create_model(&state.borrow(), id).unwrap());
-    super::super::window::dispatch_sort_menu(&model, None, 0, |event| {
+    super::super::tests::dispatch_sort_menu(&model, None, 0, |event| {
         assert!(model.try_borrow_mut().is_ok());
         super::super::handle(&state, id, event).unwrap();
     });
@@ -1209,7 +1209,7 @@ fn menu_sort_uses_loaded_and_externally_updated_folder_rule() {
         s.store.save_preference("panel_folder_sort:2", "2:desc").unwrap();
         apply_saved_preferences(&mut s, id).unwrap();
     }
-    super::super::window::dispatch_sort_menu(&model, None, 2, |event| {
+    super::super::tests::dispatch_sort_menu(&model, None, 2, |event| {
         super::super::handle(&state, id, event).unwrap();
     });
     assert_eq!(state.borrow().folders[&id].sort, (2, false));

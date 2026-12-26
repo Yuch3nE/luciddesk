@@ -18,7 +18,6 @@ mod wake;
 // Panel content and configuration.
 mod fixed_grid;
 mod folder;
-mod folder_context;
 mod free_layout;
 mod layout_defaults;
 mod monitor;

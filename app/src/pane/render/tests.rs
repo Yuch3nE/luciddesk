@@ -310,7 +310,7 @@ fn icon_pixels_remain_sharp_at_fractional_dpi_and_invalidate_size_cache() {
 #[test]
 fn canvas_flyout_retains_transparency_and_hover_after_resize() {
     let _apartment = crate::pane::test_support::apartment();
-    let mut renderer = Renderer::new().unwrap();
+    let renderer = FlyoutRenderer::new().unwrap();
     let entries = [super::super::menu::entry(1, "返回上个文件夹", "", "Alt + ←")];
     for (width, height, scale) in [
         (240, 48, 1.0),
@@ -319,16 +319,28 @@ fn canvas_flyout_retains_transparency_and_hover_after_resize() {
         (240, 48, 1.0),
     ] {
         let pixels = renderer
-            .flyout(width, height, scale, &entries, None, true, true)
+            .flyout_with_bar(width, height, scale, &entries, None, None, None, true, true)
             .unwrap();
         let selected = renderer
-            .flyout(width, height, scale, &entries, Some(0), true, true)
+            .flyout_with_bar(
+                width,
+                height,
+                scale,
+                &entries,
+                Some(0),
+                None,
+                None,
+                true,
+                true,
+            )
             .unwrap();
         let at = (((12.0 * scale) as u32 * width + (12.0 * scale) as u32) * 4) as usize;
         assert_eq!(pixels[at + 3], 0);
         assert!(selected[at + 3] > 0 && selected[at + 3] < 255);
         let opaque = renderer
-            .flyout(width, height, scale, &entries, None, false, false)
+            .flyout_with_bar(
+                width, height, scale, &entries, None, None, None, false, false,
+            )
             .unwrap();
         assert_eq!(opaque[at + 3], 255);
         for (x, y) in [(0, 0), (width - 1, 0), (0, height - 1), (width - 1, height - 1)] {
@@ -341,7 +353,7 @@ fn canvas_flyout_retains_transparency_and_hover_after_resize() {
 fn flyout_shadow_is_local_to_glyphs_and_fades_on_both_themes() {
     use crate::pane::menu;
     let _sta = crate::pane::test_support::apartment();
-    let mut renderer = Renderer::new().unwrap();
+    let renderer = FlyoutRenderer::new().unwrap();
     let mut parent = menu::entry(2, "视图", "", "");
     parent.children.push(menu::entry(3, "列表", "", ""));
     let rows = [
@@ -352,13 +364,28 @@ fn flyout_shadow_is_local_to_glyphs_and_fades_on_both_themes() {
     for scale in [1.0_f32, 1.5, 2.0] {
         let width = (240.0 * scale) as u32;
         let height = ((menu::row_top(&rows, rows.len()) + 4.0) * scale).ceil() as u32;
-        renderer.prepare(width, height, scale).unwrap();
-        let (_, _, bitmap, target) = renderer.target.as_ref().unwrap();
+        let device = crate::pane::native_graphics::gpu_device().unwrap();
+        let bitmap = canvas::Offscreen::new(&device, width, height).unwrap();
         let render = |dark, shadow: &mut FlyoutShadow| {
-            renderer.paint_flyout(
-                target, width, height, scale, &rows, &[], true, dark, false, shadow,
-            ).unwrap();
-            bitmap.as_ref().unwrap().pixels().unwrap()
+            renderer
+                .paint(
+                    &bitmap.target,
+                    &FlyoutFrame {
+                        layout: &renderer.measure(&rows, None, false),
+                        size: (width, height),
+                        rows: &rows,
+                        highlights: &[],
+                        action_bar: None,
+                        action_highlights: &[],
+                        metrics: menu::RowMetrics::new(None, false, scale),
+                        native: true,
+                        dark,
+                        composition_clip: false,
+                    },
+                    shadow,
+                )
+                .unwrap();
+            bitmap.pixels().unwrap()
         };
         let mut strong = FlyoutShadow::new(0.6);
         for dark in [true, false] {
@@ -397,7 +424,7 @@ fn flyout_shadow_is_local_to_glyphs_and_fades_on_both_themes() {
 fn flyout_close_icon_uses_a_smaller_optical_size() {
     use crate::pane::menu;
     let _apartment = crate::pane::test_support::apartment();
-    let mut renderer = Renderer::new().unwrap();
+    let renderer = FlyoutRenderer::new().unwrap();
     let rows = [
         menu::entry(201, "设置", "\u{e713}", ""),
         menu::entry(0, "", "", ""),
@@ -407,7 +434,7 @@ fn flyout_close_icon_uses_a_smaller_optical_size() {
         let width = (216.0 * scale) as u32;
         let height = (menu::row_top(&rows, rows.len()) * scale).ceil() as u32 + 8;
         let pixels = renderer
-            .flyout(width, height, scale, &rows, None, true, true)
+            .flyout_with_bar(width, height, scale, &rows, None, None, None, true, true)
             .unwrap();
         let icon_height = |row| {
             let top = (menu::row_top(&rows, row) * scale).ceil() as u32;

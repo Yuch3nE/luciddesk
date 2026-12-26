@@ -33,7 +33,12 @@ pub(super) fn track_client_leave(hwnd: HWND) {
     }
 }
 
-pub(super) fn update_pointer(hwnd: HWND, model: &RefCell<GroupModel>, pointer: Option<POINT>) {
+/// Returns whether the item under the pointer changed.
+pub(super) fn update_pointer(
+    hwnd: HWND,
+    model: &RefCell<GroupModel>,
+    pointer: Option<POINT>,
+) -> bool {
     let mut m = model.borrow_mut();
     let viewport = Viewport::read(hwnd);
     let grid = viewport.grid(&m);
@@ -75,7 +80,8 @@ pub(super) fn update_pointer(hwnd: HWND, model: &RefCell<GroupModel>, pointer: O
     };
     let chrome_changed = (m.hovered_button, m.hovered_column, m.scrollbar.hovered, m.hovered_tab)
         != (button, column, hovered, tab);
-    if chrome_changed || m.hovered_item != item {
+    let item_changed = m.hovered_item != item;
+    if chrome_changed || item_changed {
         let redraw = if chrome_changed {
             Redraw::Full
         } else {
@@ -89,6 +95,7 @@ pub(super) fn update_pointer(hwnd: HWND, model: &RefCell<GroupModel>, pointer: O
         drop(m);
         unsafe { InvalidateRect(hwnd, redraw.region().map_or(std::ptr::null(), std::ptr::from_ref), 0); }
     }
+    item_changed
 }
 
 pub(super) fn tab_drag_threshold(origin: POINT, current: POINT, dpi: u32) -> bool {

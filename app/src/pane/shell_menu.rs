@@ -1,16 +1,21 @@
-//! Windows 11-style Fluent 2 menus. Isolate non-default Shell handlers in a menu host.
+//! Common right-click routing for panes and search results. Non-default Shell
+//! handlers live in the menu host. The pane owns the Windows 11 flyout.
 use super::menu::{ActionBar, ActionButton, Anchor, BitmapIcon, Entry, FlyoutMaterial};
 use luciddesk_core::{PanelTheme, ShellIdentity};
 use luciddesk_shell::{
-    ModernContextMenu, ModernMenuAction, ModernMenuItem, ModernMenuOptions, QuickActionKind,
+    ItemMenuAction, ModernContextMenu, ModernMenuItem, ModernMenuOptions, QuickActionKind,
 };
-use std::{borrow::Cow, cell::{Cell, RefCell}, sync::{Arc, Once}};
-use windows_sys::Win32::Foundation::{HWND, POINT};
+use std::{
+    borrow::Cow,
+    cell::{Cell, RefCell},
+    sync::{Arc, Once},
+};
+use windows_sys::Win32::Foundation::HWND;
 
 pub(super) mod press;
 mod session;
 pub(crate) use session::run_menu_host;
-pub(super) use session::run_folder;
+pub(super) use session::{prewarm_host, run_folder};
 
 type MenuAction = Box<dyn FnOnce()>;
 
@@ -26,43 +31,48 @@ thread_local! {
     static ITEM_MENU_OWNER: Cell<HWND> = const { Cell::new(std::ptr::null_mut()) };
 }
 
+/// Read the owning input queue before deferred dispatch or a trip to the host.
+pub(super) fn extended_requested() -> bool {
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetKeyState, VK_SHIFT};
+    unsafe { GetKeyState(i32::from(VK_SHIFT)) < 0 }
+}
+
 pub(super) fn use_compact() -> bool {
     super::interface_flags::COMPACT_MENU.get()
 }
 
-/// Never wait for Shell extensions on startup or gate a real click on this job.
-/// Disabled menus must not consume the one opportunity to warm up on enable.
+/// The host may have expired when the user switches menu mode. Its worker
+/// already coalesces startup calls. Only in-process metadata is once per run.
 pub(super) fn prewarm_if_enabled() {
-    static STARTED: Once = Once::new();
+    static COMPACT: Once = Once::new();
+    session::prewarm_host();
     if !use_compact() {
         return;
     }
-    STARTED.call_once(|| {
-        session::prewarm_host();
+    COMPACT.call_once(|| {
         let _ = std::thread::Builder::new()
             .name("menu-prewarm".into())
             .spawn(|| {
-                let Ok(_sta) = luciddesk_shell::ShellApartment::initialize_sta() else { return };
-                let started = std::time::Instant::now();
+                let Ok(_sta) = luciddesk_shell::ShellApartment::initialize_sta() else {
+                    return;
+                };
                 super::win11_svg::prewarm();
-                let result = ModernContextMenu::prewarm();
-                luciddesk_diagnostics::emit!(
-                    luciddesk_diagnostics::Level::Debug, "shell.menu",
-                    "prewarm success={} elapsed_ms={}", result.is_ok(), started.elapsed().as_millis(),
-                );
+                let _ = ModernContextMenu::prewarm();
             });
     });
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum ModernOutcome {
-    Finished { rename: bool, deleted: bool },
-    ShowMoreOptions,
+/// Leave the window procedure before a popup can pump messages back into it.
+pub(super) fn defer(action: impl FnOnce() + 'static) {
+    if !super::window::defer_action(move || dispatch(action)) {
+        super::window::error("Could not schedule the context menu");
+    }
 }
 
 /// Native and composition menu loops pump pane messages. Serialize deferred
 /// requests so the latest right-click runs cleanly after the active menu closes.
-pub(super) fn dispatch(action: impl FnOnce() + 'static) {
+fn dispatch(action: impl FnOnce() + 'static) {
+    session::dismiss_native();
     let mut action: Option<MenuAction> = Some(Box::new(action));
     let replaced = MENUS.with(|menus| {
         let mut menus = menus.borrow_mut();
@@ -300,26 +310,19 @@ fn build_action_bar(actions: Vec<luciddesk_shell::QuickAction>) -> Option<Action
     })
 }
 
-fn anchor_point(anchor: Anchor) -> POINT {
-    match anchor {
-        Anchor::Point(pt) => pt,
-        Anchor::Button(rect) => POINT {
-            x: rect.right,
-            y: rect.bottom,
-        },
-    }
-}
-
-// The flyout and Explorer both take foreground focus. Keep the owner's selected
+// The flyout and menu host both take foreground focus. Keep the owner's selected
 // rows visually active through focus changes and the handoff to the classic menu.
-pub(super) struct ItemMenuHighlight<'a> {
+struct ItemMenuHighlight<'a> {
     owner: &'a super::window::MenuOwner,
     previous: HWND,
 }
 
 impl<'a> ItemMenuHighlight<'a> {
-    pub(super) fn begin(owner: &'a super::window::MenuOwner) -> Self {
-        Self { owner, previous: ITEM_MENU_OWNER.replace(owner.hwnd()) }
+    fn begin(owner: &'a super::window::MenuOwner) -> Self {
+        Self {
+            owner,
+            previous: ITEM_MENU_OWNER.replace(owner.hwnd()),
+        }
     }
 }
 
@@ -340,7 +343,7 @@ pub(super) fn animate_item_highlights() -> bool {
     !SETTLING_ITEMS.get()
 }
 
-// Explorer's modal call can suspend animation ticks. Paint the final hover and
+// The native menu loop can suspend animation ticks. Paint the final hover and
 // selection now, restoring normal motion before either menu starts pumping messages.
 pub(super) fn with_settled_item_highlights<T>(paint: impl FnOnce() -> T) -> T {
     struct Restore(bool);
@@ -351,36 +354,6 @@ pub(super) fn with_settled_item_highlights<T>(paint: impl FnOnce() -> T) -> T {
     }
     let _restore = Restore(SETTLING_ITEMS.replace(true));
     paint()
-}
-
-/// Direct right-click and "Show more options" share Explorer's verb set and fallback.
-/// Only the local fallback can request the panel's inline rename editor.
-pub(super) fn show_classic_items_menu(
-    owner: HWND,
-    anchor: Anchor,
-    items: &[ShellIdentity],
-) -> bool {
-    let point = anchor_point(anchor);
-    super::window::common::invalidate(owner);
-    with_settled_item_highlights(|| unsafe {
-        windows_sys::Win32::Graphics::Gdi::UpdateWindow(owner);
-    });
-    super::menu::clear_file_menu_busy_cursor();
-    let result = session::run_classic(
-        owner,
-        point,
-        items,
-        crate::i18n::text("ui-open-file-location"),
-    );
-    // Detaching the temporary owner can restore the worker's old wait cursor.
-    super::menu::clear_file_menu_busy_cursor();
-    match result {
-        Ok(rename) => rename,
-        Err(error) => {
-            crate::error_report::error_in(0, "shell.menu.classic", &error);
-            false
-        }
-    }
 }
 
 fn menu_options(allow_rename: bool) -> ModernMenuOptions<'static> {
@@ -399,184 +372,114 @@ fn menu_options(allow_rename: bool) -> ModernMenuOptions<'static> {
     }
 }
 
-/// The pane owns the flyout even when its commands live in a menu host.
-pub(super) fn show_modern_items_menu(
-    owner: HWND,
-    anchor: Anchor,
-    identities: &[ShellIdentity],
-    theme: PanelTheme,
-    backdrop: FlyoutMaterial,
+/// Both button-down prediction and the actual request must use the same
+/// routing rules. A cross-folder selection always uses the batch commands.
+fn item_kind(
+    items: &[ShellIdentity],
     allow_rename: bool,
-    prepared: Option<press::Prepared>,
-) -> Result<ModernOutcome, String> {
-    if identities.is_empty() {
-        return Ok(ModernOutcome::Finished {
-            rename: false,
-            deleted: false,
-        });
+    extended: bool,
+) -> session::MenuKind<'static> {
+    let batch = luciddesk_shell::selection_spans_folders(items);
+    if use_compact() && !extended && !batch {
+        session::MenuKind::Compact(menu_options(allow_rename))
+    } else {
+        classic_kind(allow_rename, extended, batch)
     }
-    let options = menu_options(allow_rename);
-    super::menu::clear_file_menu_busy_cursor();
-    let result = session::run(owner, anchor_point(anchor), identities, options, prepared, |view| {
-        super::menu::show_win11_menu(
-            owner, anchor, theme, backdrop, view.actions, view.rows, Some(view.more),
-        )
-    })?;
+}
 
-    Ok(match result {
-        ModernMenuAction::ShowMoreOptions => ModernOutcome::ShowMoreOptions,
-        ModernMenuAction::Rename => ModernOutcome::Finished {
-            rename: true,
-            deleted: false,
-        },
-        ModernMenuAction::Deleted => ModernOutcome::Finished {
-            rename: false,
-            deleted: true,
-        },
-        ModernMenuAction::Invoked | ModernMenuAction::None => ModernOutcome::Finished {
-            rename: false,
-            deleted: false,
-        },
+fn classic_kind(allow_rename: bool, extended: bool, batch: bool) -> session::MenuKind<'static> {
+    session::MenuKind::Classic(luciddesk_shell::ClassicMenuOptions {
+        open_location_label: crate::i18n::text("ui-open-file-location"),
+        allow_rename,
+        extended,
+        batch: batch.then(|| luciddesk_shell::BatchMenuLabels {
+            cut: crate::i18n::text("ui-cut"),
+            copy: crate::i18n::text("ui-copy"),
+            delete: crate::i18n::text("ui-delete-8907"),
+        }),
     })
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use std::{cell::Cell, rc::Rc};
+/// Snapshot pane data before entering a message loop. Never keep a model
+/// borrow across the flyout, an extension call or the native popup.
+pub(super) struct ItemMenu<'a> {
+    pub owner: &'a super::window::MenuOwner,
+    pub anchor: Anchor,
+    pub items: &'a [ShellIdentity],
+    pub theme: PanelTheme,
+    pub backdrop: FlyoutMaterial,
+    pub allow_rename: bool,
+    pub extended: bool,
+}
 
-    #[test]
-    fn file_favorite_shell_verbs_use_the_same_star_as_command_store() {
-        let reference = Some("Windows.PinToHomeFile");
-        for verb in ["PinToHomeFile", "UnpinFromHomeFile"] {
-            assert_eq!(verb_svg_icon(Some(verb)), verb_svg_icon(reference));
-            assert_eq!(verb_fallback_glyph(Some(verb)), verb_fallback_glyph(reference));
+impl ItemMenu<'_> {
+    pub(super) fn show(
+        &self,
+        prepared: Option<press::Prepared>,
+        selection_is_current: impl Fn() -> bool,
+    ) -> ItemMenuAction {
+        let current = || self.owner.is_current() && selection_is_current();
+        if self.items.is_empty() || !current() {
+            return ItemMenuAction::None;
         }
-        assert_ne!(verb_svg_icon(Some("pintohome")), verb_svg_icon(reference));
-    }
-
-    #[test]
-    fn menu_highlight_only_tracks_the_current_owner_and_releases_on_return() {
-        let _sta = crate::pane::test_support::apartment();
-        let first = windows_window::Window::new("Menu owner").create().unwrap();
-        let second = windows_window::Window::new("Other pane").create().unwrap();
-        let first = super::super::window::MenuOwner::capture(first.hwnd().cast());
-        let second = super::super::window::MenuOwner::capture(second.hwnd().cast());
-        {
-            let _menu = ItemMenuHighlight::begin(&first);
-            assert!(owns_item_menu(first.hwnd()));
-            assert!(!owns_item_menu(second.hwnd()));
-            {
-                let _nested = ItemMenuHighlight::begin(&second);
-                assert!(!owns_item_menu(first.hwnd()));
-                assert!(owns_item_menu(second.hwnd()));
-            }
-            assert!(owns_item_menu(first.hwnd()));
+        let _highlight = ItemMenuHighlight::begin(self.owner);
+        let kind = item_kind(self.items, self.allow_rename, self.extended);
+        let mut action = self.open(kind, prepared, &current);
+        if action == ItemMenuAction::ShowMoreOptions && current() {
+            // The flyout has closed. Sample Shift again for the new gesture.
+            action = self.open(
+                classic_kind(self.allow_rename, extended_requested(), false),
+                None,
+                &current,
+            );
         }
-        assert!(!owns_item_menu(first.hwnd()));
-        assert!(!owns_item_menu(second.hwnd()));
-    }
-
-    #[test]
-    fn queued_menu_waits_for_active_callback_and_replaces_older_pending_click() {
-        let phase = Rc::new(Cell::new(0));
-        let observed = phase.clone();
-
-        dispatch(move || {
-            dispatch(|| panic!("the latest right-click should replace this request"));
-            let next = observed.clone();
-            dispatch(move || {
-                assert_eq!(next.get(), 1, "the first pane must finish its menu first");
-                next.set(2);
-            });
-            assert_eq!(observed.get(), 0);
-            observed.set(1);
-        });
-
-        assert_eq!(phase.get(), 2);
-        assert!(!MENUS.with(|menus| menus.borrow().running));
-    }
-
-    #[test]
-    fn shell_sta_returns_commands_to_the_owner_and_exits_on_build_failure() {
-        let _sta = crate::pane::test_support::apartment();
-        let owner = windows_window::Window::new("Menu session test")
-            .on_message(|_, msg, _, _| {
-                (msg == windows_sys::Win32::UI::WindowsAndMessaging::WM_DESTROY).then_some(0)
-            }).create().unwrap();
-        let hwnd = owner.hwnd().cast();
-        let here = std::thread::current().id();
-        let options = menu_options(true);
-        assert!(session::run(hwnd, POINT::default(), &[], options, None, |_| panic!("empty selection")).is_err());
-        let item = ShellIdentity::FileSystem {
-            path: std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("Cargo.toml"),
-            volume_id: None,
-            file_id: None,
-        };
-        for expected in [ModernMenuAction::Rename, ModernMenuAction::ShowMoreOptions, ModernMenuAction::None] {
-            let result = session::run(hwnd, POINT::default(), std::slice::from_ref(&item), options, None, |view| {
-                assert_eq!(std::thread::current().id(), here);
-                match expected {
-                    ModernMenuAction::Rename => view.actions.unwrap().buttons.into_iter()
-                        .find(|b| b.enabled && b.shortcut == "F2").unwrap().id,
-                    ModernMenuAction::ShowMoreOptions => view.more,
-                    _ => 0,
-                }
-            });
-            assert_eq!(result.unwrap(), expected);
+        match action {
+            ItemMenuAction::ShowMoreOptions => ItemMenuAction::None,
+            ItemMenuAction::Rename if !self.allow_rename || !current() => ItemMenuAction::None,
+            _ => action,
         }
     }
 
-    #[test]
-    fn modern_menu_conversion_preserves_action_bar_bitmaps_and_bold_default() {
-        let _sta = crate::pane::test_support::apartment();
-        let dir = std::env::temp_dir().join(format!("luciddesk-ui-modern-{}", std::process::id()));
-        let _ = std::fs::create_dir_all(&dir);
-        let file = dir.join("test.txt");
-        std::fs::write(&file, "test").unwrap();
-
-        let id = ShellIdentity::FileSystem {
-            path: file.clone(),
-            volume_id: None,
-            file_id: None,
-        };
-        let mut modern = ModernContextMenu::build(
-            &[id],
-            ModernMenuOptions {
-                cut_label: "Cut",
-                copy_label: "Copy",
-                rename_label: "Rename",
-                share_label: "Share",
-                delete_label: "Delete",
-                open_location_label: "Open file location",
-                copy_as_path_label: "Copy as path",
-                show_more_options_label: "Show more options",
-                allow_rename: true,
-                include_open_location: true,
-                include_copy_as_path: true,
-            },
+    fn show_compact(&self, view: session::MenuView) -> i32 {
+        super::menu::show_win11_menu(
+            self.owner.hwnd(),
+            self.anchor,
+            self.theme,
+            self.backdrop,
+            view.actions,
+            view.rows,
+            Some(view.more),
         )
-        .unwrap();
+    }
 
-        let bar = build_action_bar(modern.quick_actions().to_vec()).unwrap();
-        let entries: Vec<Entry> = modern.take_items().into_iter().map(convert_item).collect();
-        assert!(modern.items().is_empty());
-        assert_eq!(bar.buttons.len(), 5);
-        for action in modern.quick_actions().iter().filter(|a| a.enabled) {
-            let expected = match action.kind {
-                QuickActionKind::Cut => Some(luciddesk_shell::FileCommand::Cut),
-                QuickActionKind::Copy => Some(luciddesk_shell::FileCommand::Copy),
-                _ => None,
-            };
-            assert_eq!(modern.clipboard_command(action.id), expected);
+    fn open(
+        &self,
+        kind: session::MenuKind<'static>,
+        prepared: Option<press::Prepared>,
+        current: &impl Fn() -> bool,
+    ) -> ItemMenuAction {
+        let owner = self.owner.hwnd();
+        let classic = matches!(kind, session::MenuKind::Classic(_));
+        super::window::common::invalidate(owner);
+        if classic {
+            with_settled_item_highlights(|| unsafe {
+                windows_sys::Win32::Graphics::Gdi::UpdateWindow(owner);
+            });
         }
-        assert!(bar.buttons.iter().all(|b| !b.icon.is_empty()));
-
-        assert!(entries.iter().any(|e| e.trailing == "Enter" && !e.bold));
-        assert_eq!(entries.last().unwrap().id, modern.show_more_options_id() as i32);
-        assert_eq!(entries.last().unwrap().trailing, "");
-
-        let _ = std::fs::remove_file(&file);
-        let _ = std::fs::remove_dir(&dir);
+        luciddesk_shell::clear_file_menu_busy_cursor();
+        let result = session::run_items(self, kind, prepared, current);
+        // Detaching the temporary owner may restore the worker's wait cursor.
+        if classic {
+            luciddesk_shell::clear_file_menu_busy_cursor();
+        }
+        result.unwrap_or_else(|error| {
+            let area = if classic {
+                "shell.menu.classic"
+            } else {
+                "shell.menu"
+            };
+            crate::error_report::error_in(0, area, &error);
+            ItemMenuAction::None
+        })
     }
 }

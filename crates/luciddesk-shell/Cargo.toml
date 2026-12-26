@@ -7,15 +7,7 @@ license.workspace = true
 
 [features]
 default = []
-desktop-menu-diagnostics = []
-
-[[example]]
-name = "desktop_menu_service_probe"
-required-features = ["desktop-menu-diagnostics"]
-
-[[example]]
-name = "folder_menu_bridge_probe"
-required-features = ["desktop-menu-diagnostics"]
+desktop-filter-diagnostics = []
 
 [dependencies]
 luciddesk-diagnostics.workspace = true
@@ -30,17 +22,16 @@ windows-sys.workspace = true
 serde_json = "1"
 windows-window.workspace = true
 luciddesk-explorer.workspace = true
-luciddesk-window.workspace = true
 
 [lints]
 workspace = true
 
 [[example]]
 name = "desktop_filter_probe_hook"
-required-features = ["desktop-menu-diagnostics"]
+required-features = ["desktop-filter-diagnostics"]
 path = "examples/support/desktop_filter_probe_hook.rs"
 crate-type = ["cdylib"]
 
 [[example]]
 name = "desktop_filter_probe"
-required-features = ["desktop-menu-diagnostics"]
+required-features = ["desktop-filter-diagnostics"]

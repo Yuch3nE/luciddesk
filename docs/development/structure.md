@@ -106,7 +106,7 @@ rg -n 'mod |pub.*use ' app/src/pane/mod.rs
 | `luciddesk-storage` | `src/store/` 管理配置、数据库、编解码、标签、显示器布局与恢复；公共错误位于 `src/error.rs` |
 | `luciddesk-shell` | `src/` 按身份、桌面查询、通知、激活、COM/OLE、文件操作和菜单划分 |
 | `luciddesk-explorer` | `src/discovery.rs` 负责发现与冲突检测；`filter.rs`、`filter/` 包含控制端、IPC 和 Explorer 端实现 |
-| `luciddesk-menu` | `theme.rs`、`frame.rs` 提供经典菜单外观 |
+| `luciddesk-menu` | `theme.rs`、`frame.rs` 提供原生菜单外观，`shell.rs` 处理菜单消息转发 |
 | `luciddesk-window` | `src/lib.rs` 与 `src/monitors.rs` 提供错误提示及显示器能力 |
 
 各库公共入口与依赖边界见 [crates 导航](../../crates/README.md)。`luciddesk-explorer` 同时包含控制端和 DLL 侧代码，定位问题时应先确认执行进程与线程，不能只按 crate 名判断运行位置。
