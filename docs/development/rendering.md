@@ -15,9 +15,11 @@
 | `app/src/pane/canvas/brushes.rs`、`canvas/cache.rs` | 按绘制上下文复用画刷、文字布局及圆角几何 |
 | `app/src/pane/canvas/color_text.rs`、`canvas/svg.rs` | 绘制彩色文字、混排 emoji 和菜单 SVG |
 | `app/src/pane/composition/recovery.rs` | 普通/文件夹、搜索与设置窗口的有限失败重试 |
-| `app/src/pane/canvas.rs` | 绘制作用域、裁剪、文字回退与离屏读回 |
+| `app/src/pane/canvas.rs`、`canvas/target.rs` | 绘制作用域、交换链缓冲绑定、文字回退与离屏读回 |
+| `crates/luciddesk-window/src/composition/device.rs` | 选择渲染设备，创建同一适配器上的 D3D11 设备、Direct2D 上下文与 DXGI 交换链 |
+| `app/src/pane/settings/graphics.rs` | GPU 加速模式、渲染 GPU 选择和实际设备状态 |
 | `app/src/pane/composition.rs` | 窗口 Surface、交换链、尺寸调整与呈现重试 |
-| `app/src/pane/native_graphics/mod.rs` | 设备缓存、绑定转换与图形资源退出顺序 |
+| `app/src/pane/native_graphics/mod.rs` | 应用图形偏好、绑定转换与图形资源退出顺序 |
 | `app/src/pane/native_graphics/layer.rs` | DirectComposition 设备缓存与内容层 |
 | `app/src/pane/acrylic/mod.rs` | WinRT 材质视觉树及合成提交 |
 | `app/src/pane/settings/host.rs`、`settings/painter.rs` | 设置窗口首帧、绘制及材质编辑 |
@@ -47,7 +49,7 @@
 
 1. 窗口处理 `WM_PAINT`，取得更新区域、模型、客户区尺寸和 DPI。
 2. `Surface::try_begin_frame` 检查呈现重试期限。允许绘制时调整交换链尺寸并返回上下文，等待期间保留待执行的刷新。
-3. `Renderer::paint_surface` 检查文字层是否可复用。需要绘制内容时，`paint_to` 同步视口和动画，合并更新区域，通过 `canvas::draw_cached` 和 `DrawPass::finish` 配对调用 `BeginDraw` 和 `EndDraw`。
+3. `Renderer::paint_surface` 检查文字层是否可复用。需要绘制内容时，`paint_to` 同步视口和动画，合并更新区域，由 `canvas::draw_cached` 进入统一的 `draw_inner` 绘制作用域，配对调用 `BeginDraw` 和 `EndDraw`。
 4. `Surface::end_pane_frame` 提交内容。启用独立文字层时按需绘制字形并调用 `end_text_frame`。搜索窗口则由 `Drawing::paint` 提交，返回值区分已经绘制和暂缓绘制。
 
 共享合成树上，符合条件的实时壁纸面板可以保存字形位置、裁剪范围和 DirectWrite 布局。仅有调色变化、更新区域被待调色区域覆盖、悬停项和视口仍一致时，才允许跳过内容层。尺寸、DPI、设备、字体、项目或图像版本变化会触发内容重绘。移动、缩放、编辑及自由布局等场景使用单层绘制。
@@ -80,15 +82,28 @@ UI 线程复用 D3D/D2D 设备，同一 DXGI 设备还复用 DirectComposition �
 
 图标文字在同一 UI 线程复用字体格式、行高和最多 1024 份 DirectWrite 布局。退出时由 `GraphicsLifetime` 在 COM 关闭前释放这些引用。图标网格中每行内容不超过单元格高度，计算页容量和滚动上限时最多只测量底部未放满的行与最后一行。普通绘制不读回整帧像素，Shell 拖拽图像和离屏回归测试按需读回。拖拽标签的阴影以字形透明度为输入，用零边界和两块交替使用的缓冲区处理模糊，结果写回原 BGRA 像素。
 
-## 资源、刷新与软件回退
+## GPU 加速与渲染 GPU
+
+打开 **设置 → 通用 → 图形**。两个选项默认均为“自动”。“GPU 加速”决定渲染方式，“渲染 GPU”决定硬件绘制使用的显卡。选择“自动”时由 Windows 选择显卡。切换后立即生效，实际设备和回退状态显示在“GPU 加速”下方。
+
+| GPU 加速 | 主窗口与面板 | 独立监控窗口 |
+| --- | --- | --- |
+| 自动 | 优先使用硬件 | 优先使用 WARP，失败后尝试硬件 |
+| 硬件加速 | 优先使用硬件 | 优先使用硬件 |
+| 软件渲染（WARP） | 使用 CPU 光栅化 | 使用 CPU 光栅化 |
+
+- 选择指定显卡后，硬件绘制会先尝试该设备，失败后尝试系统默认设备。硬件不可用时回退到 WARP。软件模式隐藏显卡选择并保留已存的偏好。DWM 和系统材质仍由 Windows 合成。
+- 显卡列表通过 DXGI 枚举并排除软件适配器。优先保存物理设备的 PnP 标识，驱动未提供标识时使用硬件型号信息与同型号序号。窗口仅缓存标识和名称，在显示器或设备发生变化时刷新列表。
+- 更改设置会清除旧设备及关联的纹理缓存，现有窗口在下次绘制前释放旧表面。窗口句柄与工作区保持不变。退出时先关闭合成器，再释放线程的 COM 环境。
+- 调试时可在启动前设置 `LUCIDDESK_RENDERER=warp` 强制使用 WARP。移除环境变量并重启后恢复已保存的选择。该覆盖不会修改配置。
+
+## 资源与刷新
 
 - `canvas::Brushes<N>` 为每个渲染器保存固定画刷数组。桌面面板与搜索窗口各有 13 项，设置窗口按窗口和控件调色板的长度分配。颜色变化时仅调用 `set_color`，上下文变化时重建。每份 `FrameCache` 另保留至多 64 个动态纯色画刷、64 个符号布局、16 个渐变画刷、512 个文字布局及一个圆角裁剪几何。
 - 设置页应用图标每个上下文只上传一次，重复绘制与主题切换复用位图；离开含图标的页面时释放，下次显示或更换上下文时重新上传。材质预览继续使用独立缓存。
 - 只有选中或悬停的图标计算选区；命中测试仍按实际选区计算。标题保持既有省略号滞回规则，尺寸不变时不重设布局。`canvas/color_text.rs` 只对单行混排的 emoji 做像素对齐。普通文本跳过簇分析，多行文字保留 DirectWrite 的原生基线。
 - 每帧最多上传 8 张图标位图。预算用尽时优先沿用已有位图，否则按项目设置显示占位图并请求下一帧。GPU 缓存保留可见图标，并在视口相邻区域最多额外保留 64 张已上传位图。不会提前上传隐藏图标。
 - `scaled_icons::Scaler` 在首次需要缩放时创建 WIC 工厂。相同尺寸直接共享原始像素。缩放结果在同一绘图线程内共享，按最近使用顺序淘汰，最多 128 项和 2 MiB。缓存键包括源图像身份和目标物理尺寸，弱引用仅保留源分配的身份。更换图像后旧结果无法命中，下一次插入时清理失效源。不同绘图上下文独立管理 COM 位图。
-- 硬件 D3D 设备创建失败时自动尝试 WARP。启动前设置 `LUCIDDESK_RENDERER=warp` 可强制验证软件路径；移除此环境变量并重启恢复默认模式。该入口不写入用户配置，不提供运行中无缝热切换保证。
-- WARP 由 CPU 完成光栅化，DWM 和亚克力仍由 Windows 合成。新图标需要上传，选区由画刷绘制。
 
 桌面初次图标加载每批最多 32 项，同一会话仅允许一个在途批次，每批最多四个 Shell STA；刷新线程与初次加载批次不同时启动。批次完成后接续下一批，不等待下一次一秒维护。文件夹加载保留自身的三工作线程与有界结果通道。窗口刷新在复制文件夹项目、名称、元数据和图像 Arc 前先比较借用的快照，无变化时跳过复制。
 
@@ -166,7 +181,12 @@ cargo test -p luciddesk --bin luciddesk early_callback_preserves_wakeup_and_defe
 cargo test -p luciddesk --bin luciddesk deferred_search_frame_keeps_pending_redraw_until_it_is_painted --locked --offline -- --test-threads=1
 cargo test -p luciddesk --bin luciddesk settings_icon_upload_is_reused_and_released_when_not_visible --locked --offline -- --test-threads=1
 
-# WARP 交换链尺寸变化与重绘唤醒；退出资源顺序
+# 核对真实设备、运行中切换和配置默认值
+cargo test -p luciddesk-window composition::device::tests -- --nocapture
+cargo test -p luciddesk-storage graphics_defaults
+cargo test -p luciddesk --bin luciddesk -- graphics_ settings_switches_renderers --test-threads=1
+
+# WARP 交换链尺寸变化与重绘唤醒及退出资源顺序
 cargo test -p luciddesk --bin luciddesk warp_surface_draws_resizes_and_defers_without_losing_the_wakeup --locked --offline -- --test-threads=1
 cargo test -p luciddesk --bin luciddesk graphics_caches_release_before_apartment_and_process_exit --locked --offline -- --test-threads=1
 

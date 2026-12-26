@@ -31,6 +31,7 @@ CLI 设置接口显式写入缺省的纯色值时也要保存这个选择；之�
 | 节 | 内容 |
 | --- | --- |
 | `appearance` | 默认主题和材质；每种材质分别保存强度、颜色或不透明度 |
+| `graphics` | `mode` 为 `auto`、`hardware` 或 `software`，`adapter` 为 `auto` 或显卡标识。两项默认为 `auto`，见[图形设置](rendering.md#gpu-加速与渲染-gpu) |
 | `panel_defaults` | 圆角、图标网格缩放、边框、吸附、文字模式、底色保护 |
 | `show_panels` | 显示面板快捷键的启用状态与组合键 |
 | `search` | Everything 开关、路径、可读快捷键 |
