@@ -1031,9 +1031,14 @@ fn editor_light_text(model: &GroupModel) -> bool {
     super::theme::panel_contrast(model.backdrop, model.dark, model.options.text, true).light_text
 }
 
-fn sync_editor(input: &RefCell<Option<Editor>>, hwnd: HWND, model: &RefCell<GroupModel>) {
+fn sync_editor(
+    input: &RefCell<Option<Editor>>,
+    hwnd: HWND,
+    model: &RefCell<GroupModel>,
+    override_light: Option<bool>,
+) {
     if let Some(input) = input.borrow_mut().as_mut() {
-        let light_text = editor_light_text(&model.borrow());
+        let light_text = override_light.unwrap_or_else(|| editor_light_text(&model.borrow()));
         input.appearance(hwnd, light_text);
     }
 }
@@ -1112,6 +1117,23 @@ pub(super) fn create(
             }) { return Some(0); }
             if let Some(result) = super::theme::handle_pane_message(hwnd, msg, surface, &model) {
                 return Some(result);
+            }
+            let refract = super::interface_flags::refract_wallpaper();
+            let auto_ink = surface.as_ref().is_some_and(|s| s.auto_ink);
+            if refract || auto_ink {
+                use super::acrylic::refraction::{FRAME, WATCH};
+                let live_update = super::interface_flags::LIVE_REFRACTION.get()
+                    && (msg == FRAME || (msg == WM_TIMER && wp == WATCH));
+                if msg == WM_DISPLAYCHANGE || (msg == WM_SETTINGCHANGE && wp == 0x14) {
+                    super::acrylic::refraction::invalidate_wallpaper();
+                    invalidate(hwnd);
+                } else if (msg == WM_MOVE || live_update)
+                    && gpu.active()
+                    && let Some(drawing) = drawing.as_mut()
+                    && drawing.refresh_wallpaper(refract)
+                {
+                    invalidate(hwnd);
+                }
             }
             if msg == control::MESSAGE {control::receive(hwnd,&mut state,&control_mailbox);return Some(0);}
             match msg {
@@ -1265,7 +1287,7 @@ pub(super) fn create(
                     )));
                 }
                 WM_DPICHANGED => {
-                    sync_editor(&input, hwnd, &model);
+                    sync_editor(&input, hwnd, &model, drawing.as_ref().and_then(Drawing::resolved_light));
                     if lp != 0 {
                         let mut bounds = unsafe { *(lp as *const RECT) };
                         bounds.bottom = bounds.top + (state.height() * scale(hwnd)) as i32;
@@ -1307,7 +1329,7 @@ pub(super) fn create(
                             tip.hide();
                         }
                         resize(hwnd, &mut state);
-                        sync_editor(&input, hwnd, &model);
+                        sync_editor(&input, hwnd, &model, drawing.as_ref().and_then(Drawing::resolved_light));
                     } else if state.total != previous_total || state.busy {
                         // Count-only changes affect the footer, not the row interactions.
                         invalidate(hwnd);
@@ -1597,13 +1619,15 @@ pub(super) fn create(
                     return Some(0);
                 }
                 WM_PAINT => {
-                    sync_editor(&input, hwnd, &model);
                     let mut ps = PAINTSTRUCT::default();
                     unsafe {
                         BeginPaint(hwnd, &raw mut ps);
                         EndPaint(hwnd, &ps);
                     }
-                    if !gpu.can_paint(hwnd) { return Some(0); }
+                    if !gpu.can_paint(hwnd) {
+                        sync_editor(&input, hwnd, &model, drawing.as_ref().and_then(Drawing::resolved_light));
+                        return Some(0);
+                    }
                     paint_recovery.paint(hwnd, &mut drawing, "pane.search", |drawing| {
                         if let Some(old) = drawing.take_if(|d| !d.surface.is_current()) {
                             old.retire();
@@ -1613,6 +1637,7 @@ pub(super) fn create(
                         }
                         let drawing = drawing.as_mut().unwrap();
                         let presented = drawing.paint(hwnd, &model, &state)?;
+                        sync_editor(&input, hwnd, &model, drawing.resolved_light());
                         if presented && !gpu.active() {
                             gpu.presented(hwnd, &drawing.surface, &mut visibility, super::scrollbar::animations_enabled())
                                 .map_err(|e| e.to_string())?;

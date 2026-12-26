@@ -1,8 +1,11 @@
 //! Search input, results, and status drawing.
 use super::*;
+use crate::pane::acrylic::refraction::Sample;
 use crate::pane::{canvas, fonts};
-use luciddesk_window::controls::motion::{self, ActivityMotion, Highlights};
+use luciddesk_window::controls::motion::{self, ActivityMotion, Highlights, ScalarMotion};
 use windows::canvas::TextFormat;
+
+const PROTECTION_FADE: Duration = Duration::from_millis(220);
 
 pub(super) struct Drawing {
     frame_cache: std::cell::RefCell<canvas::FrameCache>,
@@ -18,7 +21,61 @@ pub(super) struct Drawing {
     buttons: Highlights<Action>,
     row_buttons: [Highlights<std::path::PathBuf>; 2],
     activity: ActivityMotion,
+    protection_scrim: Option<ScalarMotion>,
     pub(super) controls_playing: bool,
+    wallpaper: WallpaperInk,
+}
+
+#[derive(Default)]
+struct WallpaperInk {
+    sample: Option<Sample>,
+    panel: [f32; 4],
+    light: Option<bool>,
+    shadow_scale: f32,
+    shadows: Vec<([f32; 4], f32)>,
+}
+
+impl WallpaperInk {
+    fn begin(&mut self, sample: Option<Sample>, panel: [f32; 4]) {
+        self.panel = panel;
+        self.light = sample.as_ref().map(|s| s.evaluate_panel(panel, self.light));
+        self.sample = sample;
+        self.shadows.clear();
+    }
+
+    fn opacity(&self, sample: &Sample, bounds: [f32; 4], light: bool) -> f32 {
+        let raw = sample.evaluate_shadow_for_ink(bounds, light);
+        (raw * self.shadow_scale * 20.0).round() / 20.0
+    }
+
+    // Track only the labels actually drawn. Consecutive labels may share a probe.
+    fn shadow(&mut self, bounds: [f32; 4]) -> Option<f32> {
+        if let Some(&(area, opacity)) = self.shadows.last()
+            && area == bounds
+        {
+            return Some(opacity);
+        }
+        let opacity = self.opacity(self.sample.as_ref()?, bounds, self.light?);
+        self.shadows.push((bounds, opacity));
+        Some(opacity)
+    }
+
+    fn needs_repaint(&mut self, next: Option<Sample>) -> bool {
+        let Some(sample) = next else { return self.light.is_some() };
+        if self.sample.as_ref().is_some_and(|old| old.same(&sample)) {
+            return false;
+        }
+        let light = sample.evaluate_panel(self.panel, self.light);
+        if self.light != Some(light)
+            || self.shadows.iter().any(|&(area, old)| self.opacity(&sample, area, light) != old)
+        {
+            sample.ink_changed();
+            return true;
+        }
+        // Skip subsequent frame notifications for an already checked brightness grid.
+        self.sample = Some(sample);
+        false
+    }
 }
 
 struct TextFormats {
@@ -59,6 +116,33 @@ impl TextFormats {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn search_repaints_when_only_a_visible_rows_shadow_changes() {
+        let mut ink = WallpaperInk::default();
+        let panel = [0., 0., 240., 120.];
+        let row = [195., 10., 30., 18.];
+        let dark = Sample::live_split_at(235.);
+        let stripe = Sample::live_split_at(180.);
+        ink.begin(Some(dark.clone()), panel);
+        ink.shadow_scale = 1.;
+        assert_eq!(ink.light, Some(true));
+        assert!(stripe.evaluate_panel(panel, ink.light));
+        assert_eq!(ink.shadow(row), Some(0.));
+        assert!(!ink.needs_repaint(Some(dark.clone())));
+        assert!(ink.needs_repaint(Some(stripe.clone())));
+        ink.begin(Some(stripe.clone()), panel);
+        assert!(ink.shadow(row).unwrap() > 0.);
+        assert!(ink.needs_repaint(Some(dark.clone())));
+        // After scrolling, the old row must no longer drive repaints.
+        ink.begin(Some(dark), panel);
+        ink.shadow([0., 10., 30., 18.]);
+        assert!(!ink.needs_repaint(Some(stripe)));
+        assert!(ink.needs_repaint(None));
+        ink.begin(None, panel);
+        assert!(!ink.needs_repaint(None));
+        assert!(ink.needs_repaint(Some(Sample::split_at(180.))));
+    }
 
     #[test]
     fn search_trimming_preserves_extension_and_final_path_component() {
@@ -187,6 +271,15 @@ mod tests {
 }
 
 impl Drawing {
+    pub(super) fn resolved_light(&self) -> Option<bool> {
+        self.wallpaper.light
+    }
+
+    pub(super) fn refresh_wallpaper(&mut self, refract: bool) -> bool {
+        self.surface.refresh_refraction(refract).is_err()
+            || (self.surface.auto_ink && self.wallpaper.needs_repaint(self.surface.ink_sample()))
+    }
+
     pub(super) fn retire(self) {
         drop(self.file_icons);
         drop(self.brushes);
@@ -213,7 +306,9 @@ impl Drawing {
             buttons: Highlights::default(),
             row_buttons: Default::default(),
             activity: ActivityMotion::default(),
+            protection_scrim: None,
             controls_playing: false,
+            wallpaper: WallpaperInk::default(),
             frame_cache: Default::default(),
             brushes: Default::default(),
             file_icons: icons::Icons::new(hwnd),
@@ -284,20 +379,70 @@ impl Drawing {
         let list_focused = !focused_hwnd.is_null() && focused_hwnd == hwnd;
         let activity = self.activity.frame(state.busy, now, animate);
         let mut playing = activity.is_some() && animate;
+        self.wallpaper.begin(self.surface.ink_sample(), [0., 0., w, h]);
+        let mut contrast = crate::pane::theme::panel_contrast(
+            model.backdrop,
+            model.dark,
+            model.options.text,
+            native,
+        );
+        if let Some(light) = self.wallpaper.light {
+            contrast.light_text = light;
+        }
+        let target_scrim = if native && model.options.text_protection {
+            contrast.scrim
+        } else {
+            0.0
+        };
+        let (scrim, scrim_playing) = match (&mut self.protection_scrim, animate && native) {
+            (Some(motion), true) => motion.retarget(target_scrim, now, true, PROTECTION_FADE),
+            _ => {
+                self.protection_scrim = Some(ScalarMotion::settled(target_scrim));
+                (target_scrim, false)
+            }
+        };
+        playing |= scrim_playing;
         canvas::draw_cached(&target, s, &self.frame_cache, |target| {
             target.clear(ColorF::new(0.0, 0.0, 0.0, 0.0));
-            let contrast = crate::pane::theme::panel_contrast(
+            let is_glass = native && model.backdrop.base() == luciddesk_core::Backdrop::LiquidGlass;
+            let ink = contrast.ink();
+            let base = contrast.base();
+            let auto_shadow = model.options.text_shadow == luciddesk_core::TextShadow::Auto;
+            let backing_active = scrim > 0.001;
+            let default_shadow = crate::pane::theme::panel_shadow_opacity(
+                model.options.text_shadow,
                 model.backdrop,
-                model.dark,
-                model.options.text,
-                native,
+                contrast.light_text,
+                backing_active,
+                scrim,
             );
-            target.set_text_shadow(contrast.light_text, model.options.text_shadow.opacity(model.backdrop));
+            self.wallpaper.shadow_scale = crate::pane::theme::adaptive_shadow_scale(backing_active, scrim);
+            let mut select_shadow = |target: &canvas::DrawPass<'_>, bounds: [f32; 4], alpha: f32| {
+                let local = if auto_shadow {
+                    self.wallpaper.shadow(bounds).or_else(|| is_glass.then_some(default_shadow))
+                } else {
+                    None
+                };
+                target.select_text_shadow_scaled(ink, local, alpha);
+            };
+            target.set_text_shadow(contrast.light_text, default_shadow);
             let palette = luciddesk_window::control_style::Palette::for_theme(contrast.light_text);
             let [ar, ag, ab] = luciddesk_window::control_style::Palette::unpack_rgb(palette.accent);
             let [air, aig, aib] = luciddesk_window::control_style::Palette::unpack_rgb(palette.accent_ink);
-            let ink = contrast.ink();
-            let base = contrast.base();
+            let dim_alpha = if is_glass {
+                if contrast.light_text { 0.80 } else { 0.74 }
+            } else if contrast.light_text {
+                0.60
+            } else {
+                0.56
+            };
+            let subtle_alpha = if is_glass {
+                if contrast.light_text { 0.74 } else { 0.70 }
+            } else if contrast.light_text {
+                0.46
+            } else {
+                0.44
+            };
             let [
                 background,
                 text,
@@ -313,10 +458,10 @@ impl Drawing {
                 action_hover,
                 scrollbar,
             ] = canvas_result(self.brushes.get(context, target, [
-                ColorF::new(base, base, base, if !native { 1.0 } else if model.options.text_protection { contrast.scrim } else { 0.0 }),
+                ColorF::new(base, base, base, if !native { 1.0 } else { scrim }),
                 ColorF::new(ink, ink, ink, 1.0),
-                ColorF::new(ink, ink, ink, if contrast.light_text { 0.60 } else { 0.56 }),
-                ColorF::new(ink, ink, ink, if contrast.light_text { 0.46 } else { 0.44 }),
+                ColorF::new(ink, ink, ink, dim_alpha),
+                ColorF::new(ink, ink, ink, subtle_alpha),
                 crate::pane::theme::panel_divider(contrast.light_text, model.backdrop),
                 ColorF::new(ink, ink, ink, if contrast.light_text { 0.11 } else { 0.08 }),
                 ColorF::new(ink, ink, ink, if contrast.light_text { 0.065 } else { 0.05 }),
@@ -357,12 +502,24 @@ impl Drawing {
                 .then(|| target.rounded_clip_layer(&shape))
                 .flatten();
             let search_icon_rect = Rect::from_xywh(14.0, 0.0, 24.0, TOP);
+            let search_icon_alpha = if input_focused {
+                if is_glass { 0.94 } else { 0.84 }
+            } else if is_glass {
+                if contrast.light_text { 0.82 } else { 0.76 }
+            } else if contrast.light_text {
+                0.62
+            } else {
+                0.58
+            };
             let search_icon_brush = canvas_result(target.cached_solid_brush(ColorF::new(
                 ink,
                 ink,
                 ink,
-                if input_focused { 0.84 } else if contrast.light_text { 0.62 } else { 0.58 },
+                search_icon_alpha,
             )))?;
+            // Keep placeholder and icon shadows proportional to their glyph alpha
+            // and sampled locally over the search input bar.
+            select_shadow(target, [0.0, 0.0, w, TOP], subtle_alpha);
             if let Some(angle) = activity {
                 target.rotated_icon(
                     motion::ACTIVITY_GLYPH,
@@ -405,6 +562,7 @@ impl Drawing {
                 let feedback = self.buttons.sample(&Action::Clear, hot, pressed, false, now, animate);
                 playing |= feedback.playing;
                 let alpha = (0.56 + 0.40 * feedback.hover - if pressed { 0.16 } else { 0.0 }).clamp(0.4, 1.0);
+                select_shadow(target, [r.x, r.y, r.width, r.height], alpha);
                 paint_action(r, pressed, feedback.hover, alpha, crate::pane::control_style::CLEAR_ICON, &self.clear_icon)?;
             }
             if !state.query.is_empty() {
@@ -425,6 +583,8 @@ impl Drawing {
                         crate::i18n::text("ui-try-shorter-keywords-or-check-your-filters")
                     };
                     if state.failed {
+                        let status_area = [18.0, TOP + 12.0, (w - 36.0).max(1.0), 42.0];
+                        select_shadow(target, status_area, 1.0);
                         target.clipped_icon(
                             crate::pane::control_style::WARNING,
                             &self.search_icon,
@@ -437,6 +597,7 @@ impl Drawing {
                             &Rect::from_xywh(42.0, TOP + 12.0, (w - 60.0).max(0.0), 22.0),
                             text,
                         );
+                        select_shadow(target, status_area, dim_alpha);
                         target.clipped_text(
                             detail,
                             &self.text.path,
@@ -463,6 +624,7 @@ impl Drawing {
                                 matches!(feedback.hover, 0.0 | 1.0),
                                 px,
                             );
+                            select_shadow(target, [r.x, r.y, r.width, r.height], 1.0);
                             target.clipped_text(
                                 crate::i18n::text("ui-retry-f5"),
                                 &self.text.button,
@@ -471,11 +633,13 @@ impl Drawing {
                             );
                         }
                     } else {
+                        let empty_area = [18.0, TOP + 27.0, (w - 36.0).max(1.0), 42.0];
                         let badge = Rect::from_xywh(18.0, TOP + 31.0, 34.0, 34.0);
                         target.fill_rounded_rect(
                             &RoundedRect::uniform(badge, 17.0),
                             hovered,
                         );
+                        select_shadow(target, [badge.left, badge.top, badge.width(), badge.height()], dim_alpha * 0.75);
                         if let Some(angle) = activity {
                             target.rotated_icon(motion::ACTIVITY_GLYPH, &self.search_icon, &badge, dim, angle);
                         } else {
@@ -486,12 +650,14 @@ impl Drawing {
                                 dim,
                             );
                         }
+                        select_shadow(target, empty_area, 1.0);
                         target.clipped_text(
                             title,
                             &self.text.status_title,
                             &Rect::from_xywh(62.0, TOP + 27.0, (w - 80.0).max(0.0), 21.0),
                             text,
                         );
+                        select_shadow(target, empty_area, dim_alpha);
                         target.clipped_text(
                             detail,
                             &self.text.path,
@@ -575,6 +741,7 @@ impl Drawing {
                             playing |= feedback.playing;
                             let alpha = (0.54 + 0.42 * feedback.hover - if pressed { 0.16 } else { 0.0 }).clamp(0.38, 1.0);
                             let icon = if button == RowAction::More { "\u{e712}" } else { crate::pane::control_style::FOLDER };
+                            select_shadow(target, [r.x, r.y, r.width, r.height], alpha);
                             paint_action(r, pressed, feedback.hover, alpha, icon, &self.action_icon)?;
                         }
                     }
@@ -609,12 +776,15 @@ impl Drawing {
                         16.0
                     };
                     let text_width = (w - 50.0 - right_pad).max(0.0);
+                    let title_alpha = if state.replacing { dim_alpha } else { 1.0 };
+                    select_shadow(target, [50.0, y + 5.0, text_width.max(1.0), 20.0], title_alpha);
                     target.clipped_cached_text(
                         &name,
                         &self.text.name,
                         &Rect::from_xywh(50.0, y + 5.0, text_width, 20.0),
                         if state.replacing { dim } else { text },
                     );
+                    select_shadow(target, [50.0, y + 25.0, text_width.max(1.0), 17.0], dim_alpha);
                     target.clipped_cached_text(
                         &path,
                         &self.text.path,
@@ -624,6 +794,7 @@ impl Drawing {
                 }
                 if !state.entries.is_empty() {
                     let y = h - FOOTER;
+                    let footer_area = [14.0, y + 1.0, (w - 28.0).max(1.0), FOOTER - 2.0];
                     target.fill_rect(&Rect::from_xywh(6.0, snap(y), (w - 12.0).max(0.0), px), line);
                     let hint_width = if w >= 420.0 && !state.replacing && state.selection.len() == 1 {
                         200.0
@@ -637,6 +808,7 @@ impl Drawing {
                         } else {
                             format!("Enter {}", crate::i18n::text("ui-open"))
                         };
+                        select_shadow(target, footer_area, subtle_alpha);
                         target.clipped_text(
                             &hint,
                             &self.text.footer_hint,
@@ -644,6 +816,7 @@ impl Drawing {
                             subtle,
                         );
                     }
+                    select_shadow(target, footer_area, if state.failed { 1.0 } else { dim_alpha });
                     target.clipped_tabular_text(
                         &state.footer(),
                         &self.text.footer,
