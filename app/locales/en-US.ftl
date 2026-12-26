@@ -891,7 +891,8 @@ ui-text-icons = { "Text appearance" }
 ui-panel-text = { "Panel text" }
 
 # 自动模式根据面板背景选择明暗。
-ui-automatic-mode-selects-text-brightness-for-the-background = { "Automatic adjusts text and button icons to the brightness behind each one." }
+ui-automatic-mode-selects-text-brightness-for-the-background = { "Choose the base text color. Follow theme switches automatically with light and dark mode." }
+ui-follow-theme = { "Follow theme" }
 
 # 浅色文字
 ui-light-text = { "Light text" }
@@ -899,16 +900,23 @@ ui-light-text = { "Light text" }
 # 深色文字
 ui-dark-text = { "Dark text" }
 
+# 按壁纸动态变色
+ui-adaptive-text = { "Dynamic wallpaper ink" }
+ui-adaptive-text-description = { "Adapt text color to the wallpaper. Panel keeps one cohesive tone; Local adapts each item." }
+ui-adaptive-text-off = { "Off" }
+ui-adaptive-text-panel = { "Panel" }
+ui-adaptive-text-local = { "Local" }
+
 # 明暗底色保护
 ui-text-contrast-backing = { "Text contrast backing" }
 
 # 提高文字可读性；关闭后保留原始通透效果。
 ui-menu-follows-strength = { "Match context menu strength to the panel" }
-ui-menu-follows-strength-description = { "Context menus and submenus use the panel’s material strength. When off, they use the default strength (0)." }
+ui-menu-follows-strength-description = { "Context menus follow the panel’s material strength instead of the default." }
 ui-text-readability = { "Text readability" }
-ui-improve-text-readability-disable-to-preserve-full-transparency = { "Apply a light or dark backing to the whole panel. This disables local wallpaper contrast." }
+ui-improve-text-readability-disable-to-preserve-full-transparency = { "Add a subtle frosted backing for legibility; disables dynamic wallpaper ink." }
 ui-text-shadow = { "Text shadow" }
-ui-text-shadow-description = { "Automatic adds soft shadows across light and dark areas and stronger shadows over busy patterns." }
+ui-text-shadow-description = { "Automatic adds soft shadows only over bright or busy areas." }
 ui-text-shadow-on = { "On" }
 ui-text-shadow-off = { "Off" }
 

@@ -1373,9 +1373,10 @@ impl Painter {
                         let pill = motion.segment_pills.get(&track_index).copied()
                             .or_else(|| selected_idx.map(|idx| s.controls[idx].bounds));
                         let is_highlighted = |idx: usize| {
-                            s.controls[idx].selected
-                                || hover == Some(idx)
-                                || motion.controls.get(&idx).and_then(|m| m.hover).is_some_and(|v| v > 0.25)
+                            s.controls[idx].enabled
+                                && (s.controls[idx].selected
+                                    || hover == Some(idx)
+                                    || motion.controls.get(&idx).and_then(|m| m.hover).is_some_and(|v| v > 0.25))
                         };
                         for (a, b) in track.members.clone().zip(track.members.clone().skip(1)) {
                             if !is_highlighted(a) && !is_highlighted(b) {

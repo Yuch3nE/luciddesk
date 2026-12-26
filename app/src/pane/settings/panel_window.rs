@@ -77,7 +77,7 @@ pub(in crate::pane) fn show(state: &Rc<RefCell<PaneApp>>, target: PanelId) -> Re
             let (msg, retry_setting) = controls::dropdown_owner_message(hwnd, msg, wp);
             hover_tip.on_message(msg);
             let interrupted = GestureEnd::from_message(msg, wp) == Some(GestureEnd::Interrupted)
-                || (msg == WM_KEYDOWN && wp == VK_ESCAPE as usize && matches!(tab, COLORS | layout::TEXT_ADVANCED))
+                || (msg == WM_KEYDOWN && wp == VK_ESCAPE as usize && tab == COLORS)
                 || matches!(msg, WM_SIZE | WM_DPICHANGED | crate::i18n::CHANGED);
             if interrupted && msg != WM_CLOSE {
                 scroll_drag.cancel(hwnd);
@@ -132,7 +132,7 @@ pub(in crate::pane) fn show(state: &Rc<RefCell<PaneApp>>, target: PanelId) -> Re
                     _ => {}
                 }
             }
-            if msg == WM_KEYDOWN && wp == VK_ESCAPE as usize && matches!(tab, COLORS | layout::TEXT_ADVANCED) {
+            if msg == WM_KEYDOWN && wp == VK_ESCAPE as usize && tab == COLORS {
                 tab = THEME_TAB;
                 scroll.jump(0.0);
                 hover = None;
@@ -385,9 +385,9 @@ pub(in crate::pane) fn show(state: &Rc<RefCell<PaneApp>>, target: PanelId) -> Re
                         }
                     }
                     Action::Window(command) => window_command(hwnd, command),
-                    Action::Page(page) if page <= COLORS || page == layout::TEXT_ADVANCED => {
+                    Action::Page(page) if page <= COLORS => {
                         if tab != page { toggle_motion.clear(); }
-                        if matches!(tab, COLORS | layout::TEXT_ADVANCED) || matches!(page, COLORS | layout::TEXT_ADVANCED) { focus = None; }
+                        if tab == COLORS || page == COLORS { focus = None; }
                         tab = page;
                         scroll.jump(0.0);
                         hover = None;
@@ -592,7 +592,7 @@ fn build_scene(
         .appearance()
         .map(|a| appearance::settings_backdrop(a.1, dark))
         .unwrap_or(Backdrop::Mica);
-    let selected = if matches!(tab, COLORS | layout::TEXT_ADVANCED) { THEME_TAB } else { tab };
+    let selected = if tab == COLORS { THEME_TAB } else { tab };
     let mut entries: Vec<_> = TABS.iter().enumerate()
         .filter(|(index, _)| *index != VIEW_TAB || panel.supports_tabs() || panel.folder().is_some())
         .map(|(index, &(key, icon))| layout::Navigation {
@@ -635,9 +635,7 @@ fn build_scene(
         Action::Change(Event::PanelResetSettings(target)),
         false,
     );
-    s.page_title(width, if tab == layout::TEXT_ADVANCED {
-        crate::i18n::text("ui-advanced-options")
-    } else if tab == COLORS {
+    s.page_title(width, if tab == COLORS {
         crate::i18n::text("ui-colors")
     } else {
         &entries.iter().find(|entry| matches!(entry.action, Action::Page(id) if id == tab))?.label
@@ -651,9 +649,6 @@ fn build_scene(
         _ => panel.backdrop(),
     };
     match tab {
-        layout::TEXT_ADVANCED => layout::advanced_text(
-            &mut s, width, options, Some(target), Action::Page(THEME_TAB),
-        ),
         COLORS => layout::color_editor(&mut s, width, backdrop, Action::Page(THEME_TAB)),
         THEME_TAB => layout::theme_materials(
             &mut s, width, (panel.theme(), backdrop), options, supports_mica(), Some(panel),
@@ -1672,8 +1667,8 @@ mod tests {
     }
 
     #[test]
-    fn readability_settings_are_separate_and_only_on_theme_pages() {
-        use luciddesk_core::TextShadow;
+    fn readability_settings_are_flat_and_only_on_theme_pages() {
+        use luciddesk_core::{AdaptiveText, TextShadow};
         let _sta = crate::pane::test_support::apartment();
         let app = crate::pane::tests::test_state();
         let id = app.workspace.panels()[0].id();
@@ -1684,11 +1679,6 @@ mod tests {
                     (PanelTheme::Dark, Backdrop::Mica), options);
                 let local = |page| build_scene(&app, id, (900.0, 600.0), false, page, &mut 0.0, None).unwrap();
                 let (theme, panel) = (global(0), local(THEME_TAB));
-                for main in [&theme, &panel] {
-                    assert!(main.controls.iter().any(|c| matches!(c.action, Action::Page(layout::TEXT_ADVANCED))));
-                    assert!(main.text.iter().any(|(_, text, _)| text == crate::i18n::text("ui-panel-text")));
-                    assert!(!main.text.iter().any(|(_, text, _)| text == crate::i18n::text("ui-text-shadow")));
-                }
                 let menu_strength = |s: &Scene| s.controls.iter().filter(|c|
                     matches!(c.action, Action::Change(Event::ToggleMenuFollowsStrength))).count();
                 assert_eq!(menu_strength(&theme), 1);
@@ -1696,12 +1686,15 @@ mod tests {
                 for key in ["ui-menu-follows-strength", "ui-menu-follows-strength-description"] {
                     assert!(theme.text.iter().any(|(_, text, _)| text == crate::i18n::text(key)), "{locale} {key}");
                 }
-                let (theme, panel) = (global(layout::TEXT_ADVANCED), local(layout::TEXT_ADVANCED));
-                assert!(theme.controls.iter().any(|c| matches!(c.action, Action::Page(0))));
-                assert!(panel.controls.iter().any(|c| matches!(c.action, Action::Page(THEME_TAB))));
-                let description = "ui-text-shadow-description";
-                for key in ["ui-text-contrast-backing", "ui-text-shadow", description,
-                    "ui-improve-text-readability-disable-to-preserve-full-transparency"] {
+                for key in [
+                    "ui-panel-text",
+                    "ui-adaptive-text",
+                    "ui-adaptive-text-description",
+                    "ui-text-shadow",
+                    "ui-text-shadow-description",
+                    "ui-text-contrast-backing",
+                    "ui-improve-text-readability-disable-to-preserve-full-transparency",
+                ] {
                     let contains = |s: &Scene| s.text.iter().any(|(_, text, _)| text == crate::i18n::text(key));
                     assert!(contains(&theme) && contains(&panel), "{locale} {key}");
                 }
@@ -1709,6 +1702,13 @@ mod tests {
                     assert!(!old.text.iter().any(|(_, text, _)| text == crate::i18n::text("ui-text-contrast-backing")));
                 }
                 assert!(theme.controls.iter().any(|c| matches!(c.action, Action::Change(Event::ToggleTextProtection))));
+                for mode in [AdaptiveText::Off, AdaptiveText::Panel, AdaptiveText::Local] {
+                    assert!(items(&theme).any(|(_, action, _)| matches!(*action,
+                        Action::Change(Event::SetAdaptiveText(value)) if value == mode)));
+                    assert!(items(&panel).any(|(_, action, _)| matches!(*action,
+                        Action::Change(Event::PanelOptions(target, value)) if target == id
+                            && value.adaptive_text == mode && value.text_protection == options.text_protection)));
+                }
                 for mode in [TextShadow::Auto, TextShadow::On, TextShadow::Off] {
                     assert!(items(&theme).any(|(_, action, _)| matches!(*action,
                         Action::Change(Event::SetTextShadow(value)) if value == mode)));

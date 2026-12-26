@@ -891,13 +891,21 @@ ui-text-icons = { "Оформление текста" }
 ui-panel-text = { "Текст панели" }
 
 # 自动模式根据面板背景选择明暗。
-ui-automatic-mode-selects-text-brightness-for-the-background = { "Автоматический режим подбирает цвет текста и значков кнопок по яркости фона под ними." }
+ui-automatic-mode-selects-text-brightness-for-the-background = { "Базовый цвет текста. Режим «По теме» автоматически следует светлой или тёмной теме." }
+ui-follow-theme = { "По теме" }
 
 # 浅色文字
 ui-light-text = { "Светлый текст" }
 
 # 深色文字
 ui-dark-text = { "Тёмный текст" }
+
+# 按壁纸动态变色
+ui-adaptive-text = { "Адаптивный цвет текста" }
+ui-adaptive-text-description = { "Подбирает цвет текста под обои: «Панель» — единый цвет, «Локально» — для каждого элемента." }
+ui-adaptive-text-off = { "Выкл." }
+ui-adaptive-text-panel = { "Панель" }
+ui-adaptive-text-local = { "Локально" }
 
 # 明暗底色保护
 ui-text-contrast-backing = { "Подложка для текста" }
@@ -906,9 +914,9 @@ ui-text-contrast-backing = { "Подложка для текста" }
 ui-menu-follows-strength = { "Интенсивность материала как у панели" }
 ui-menu-follows-strength-description = { "Контекстные меню и подменю используют интенсивность материала панели. Если отключено, используется значение по умолчанию (0)." }
 ui-text-readability = { "Читаемость текста" }
-ui-improve-text-readability-disable-to-preserve-full-transparency = { "Добавляет светлую или тёмную подложку на всю панель и отключает подбор цвета по участкам обоев." }
+ui-improve-text-readability-disable-to-preserve-full-transparency = { "Добавляет светлую или тёмную подложку на всю панель и отключает адаптивный цвет текста." }
 ui-text-shadow = { "Тень текста" }
-ui-text-shadow-description = { "В автоматическом режиме на границах света и тени появляется мягкая тень, а на пёстром фоне она становится заметнее." }
+ui-text-shadow-description = { "«Авто» добавляет мягкую тень только там, где фон слишком яркий или пёстрый." }
 ui-text-shadow-on = { "Вкл." }
 ui-text-shadow-off = { "Выкл." }
 

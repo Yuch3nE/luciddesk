@@ -116,6 +116,7 @@ pub(super) enum OptionChange {
     CornerRadius(f32),
     IconGrid(f32),
     PanelText(luciddesk_core::PanelText),
+    AdaptiveText(luciddesk_core::AdaptiveText),
     TextShadow(luciddesk_core::TextShadow),
     ToggleTextProtection,
     ToggleBorder,
@@ -151,6 +152,7 @@ pub(super) fn options(state: &Rc<RefCell<PaneApp>>, change: OptionChange) -> Res
         }
         OptionChange::ToggleBorder => options.border = !options.border,
         OptionChange::PanelText(text) => options.text = text,
+        OptionChange::AdaptiveText(mode) => options.adaptive_text = mode,
         OptionChange::TextShadow(mode) => options.text_shadow = mode,
         OptionChange::ToggleTextProtection => options.text_protection = !options.text_protection,
         OptionChange::ToggleSnap => options.snap = !options.snap,

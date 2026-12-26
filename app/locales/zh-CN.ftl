@@ -891,7 +891,8 @@ ui-text-icons = { "文字外观" }
 ui-panel-text = { "面板文字" }
 
 # 自动模式根据面板背景选择明暗。
-ui-automatic-mode-selects-text-brightness-for-the-background = { "自动根据每处背景的明暗调整文字和按钮图标。" }
+ui-automatic-mode-selects-text-brightness-for-the-background = { "选择默认文字颜色，「跟随主题」随深浅模式自动切换。" }
+ui-follow-theme = { "跟随主题" }
 
 # 浅色文字
 ui-light-text = { "浅色文字" }
@@ -899,16 +900,23 @@ ui-light-text = { "浅色文字" }
 # 深色文字
 ui-dark-text = { "深色文字" }
 
+# 按壁纸动态变色
+ui-adaptive-text = { "按壁纸动态变色" }
+ui-adaptive-text-description = { "随壁纸明暗自动切换字色。「整面板」统一省电，「逐项」按局部适配。" }
+ui-adaptive-text-off = { "关闭" }
+ui-adaptive-text-panel = { "整面板" }
+ui-adaptive-text-local = { "逐项" }
+
 # 明暗底色保护
 ui-text-contrast-backing = { "增强文字对比度" }
 
 # 提高文字可读性；关闭后保留原始通透效果。
 ui-menu-follows-strength = { "右键菜单跟随面板材质强度" }
-ui-menu-follows-strength-description = { "开启后，右键菜单和子菜单使用所在面板的材质强度。关闭时使用默认强度（0）。" }
+ui-menu-follows-strength-description = { "右键菜单沿用所在面板的材质强度，关闭时使用默认强度。" }
 ui-text-readability = { "文字可读性" }
-ui-improve-text-readability-disable-to-preserve-full-transparency = { "为整个面板添加深色或浅色底层。开启后不再按壁纸局部选色。" }
+ui-improve-text-readability-disable-to-preserve-full-transparency = { "叠加柔和磨砂衬底提升可读性，开启后固定跟随主题字色。" }
 ui-text-shadow = { "文字阴影" }
-ui-text-shadow-description = { "自动模式在明暗交界处添加柔和阴影，背景纹理复杂时加深阴影。" }
+ui-text-shadow-description = { "「自动」仅在背景较亮或复杂处补充柔和阴影。" }
 ui-text-shadow-on = { "开启" }
 ui-text-shadow-off = { "关闭" }
 

@@ -552,52 +552,60 @@ pub(super) fn scene(
     )
 }
 
-pub(super) const TEXT_ADVANCED: usize = 17;
-
 fn text_readability(
-    form: &mut SettingsForm<'_>, options: luciddesk_core::PaneOptions,
+    form: &mut SettingsForm<'_>,
+    options: luciddesk_core::PaneOptions,
     panel: Option<luciddesk_core::PanelId>,
 ) {
-    use luciddesk_core::{PaneOptions, PanelText};
-    form.section(crate::i18n::text("ui-text-readability"));
-    form.dropdown(
-        crate::i18n::text("ui-panel-text"),
-        crate::i18n::text("ui-automatic-mode-selects-text-brightness-for-the-background"),
-        [
-            ("ui-automatic", PanelText::Auto),
-            ("ui-light-text", PanelText::Light),
-            ("ui-dark-text", PanelText::Dark),
-        ].into_iter().map(|(label, text)| {
-            let event = match panel {
-                Some(id) => Event::PanelOptions(id, PaneOptions { text, ..options }),
-                None => Event::SetPanelText(text),
-            };
-            (crate::i18n::text(label), Action::Change(event), options.text == text)
-        }).collect(),
-    );
-    form.footer_link(crate::i18n::text("ui-advanced-options"), Action::Page(TEXT_ADVANCED));
-}
-
-pub(super) fn advanced_text(
-    scene: &mut Scene, width: f32, options: luciddesk_core::PaneOptions,
-    panel: Option<luciddesk_core::PanelId>, back: Action,
-) {
-    use luciddesk_core::{PaneOptions, TextShadow};
-    let mut form = SettingsForm::new(scene, width, "");
-    form.back(back);
+    use luciddesk_core::{AdaptiveText, PaneOptions, PanelText, TextShadow};
     form.section(crate::i18n::text("ui-text-readability"));
     form.group(|form| {
-        let protection = match panel {
-            Some(id) => Event::PanelOptions(id, PaneOptions {
-                text_protection: !options.text_protection, ..options
-            }),
-            None => Event::ToggleTextProtection,
-        };
-        form.toggle(
-            crate::i18n::text("ui-text-contrast-backing"),
-            crate::i18n::text("ui-improve-text-readability-disable-to-preserve-full-transparency"),
-            options.text_protection,
-            Action::Change(protection),
+        form.dropdown(
+            crate::i18n::text("ui-panel-text"),
+            crate::i18n::text("ui-automatic-mode-selects-text-brightness-for-the-background"),
+            [
+                ("ui-follow-theme", PanelText::Auto),
+                ("ui-light-text", PanelText::Light),
+                ("ui-dark-text", PanelText::Dark),
+            ]
+            .into_iter()
+            .map(|(label, text)| {
+                let event = match panel {
+                    Some(id) => Event::PanelOptions(id, PaneOptions { text, ..options }),
+                    None => Event::SetPanelText(text),
+                };
+                (crate::i18n::text(label), Action::Change(event), options.text == text)
+            })
+            .collect(),
+        );
+        form.choices_enabled(
+            crate::i18n::text("ui-adaptive-text"),
+            crate::i18n::text("ui-adaptive-text-description"),
+            [
+                ("ui-adaptive-text-off", AdaptiveText::Off),
+                ("ui-adaptive-text-panel", AdaptiveText::Panel),
+                ("ui-adaptive-text-local", AdaptiveText::Local),
+            ]
+            .into_iter()
+            .map(|(label, mode)| {
+                let event = match panel {
+                    Some(id) => Event::PanelOptions(
+                        id,
+                        PaneOptions {
+                            adaptive_text: mode,
+                            ..options
+                        },
+                    ),
+                    None => Event::SetAdaptiveText(mode),
+                };
+                (
+                    crate::i18n::text(label),
+                    Action::Change(event),
+                    options.adaptive_text == mode,
+                )
+            })
+            .collect(),
+            options.text == PanelText::Auto && !options.text_protection,
         );
         form.choices(
             crate::i18n::text("ui-text-shadow"),
@@ -606,13 +614,42 @@ pub(super) fn advanced_text(
                 ("ui-automatic", TextShadow::Auto),
                 ("ui-text-shadow-on", TextShadow::On),
                 ("ui-text-shadow-off", TextShadow::Off),
-            ].into_iter().map(|(label, mode)| {
+            ]
+            .into_iter()
+            .map(|(label, mode)| {
                 let event = match panel {
-                    Some(id) => Event::PanelOptions(id, PaneOptions { text_shadow: mode, ..options }),
+                    Some(id) => Event::PanelOptions(
+                        id,
+                        PaneOptions {
+                            text_shadow: mode,
+                            ..options
+                        },
+                    ),
                     None => Event::SetTextShadow(mode),
                 };
-                (crate::i18n::text(label), Action::Change(event), options.text_shadow == mode)
-            }).collect(),
+                (
+                    crate::i18n::text(label),
+                    Action::Change(event),
+                    options.text_shadow == mode,
+                )
+            })
+            .collect(),
+        );
+        let protection = match panel {
+            Some(id) => Event::PanelOptions(
+                id,
+                PaneOptions {
+                    text_protection: !options.text_protection,
+                    ..options
+                },
+            ),
+            None => Event::ToggleTextProtection,
+        };
+        form.toggle(
+            crate::i18n::text("ui-text-contrast-backing"),
+            crate::i18n::text("ui-improve-text-readability-disable-to-preserve-full-transparency"),
+            options.text_protection,
+            Action::Change(protection),
         );
     });
 }
@@ -898,20 +935,16 @@ fn scene_with_mica(
     let entries = navigation();
     sidebar(&mut s, content_x, height, &entries, |action| match action {
         Action::PluginPage(id) => plugin == Some(id.as_str()),
-        Action::Page(id) => plugin.is_none() && (page == *id || (matches!(page, 7 | TEXT_ADVANCED) && *id == 0) || (matches!(page, 9 | 10) && *id == 6)),
+        Action::Page(id) => plugin.is_none() && (page == *id || (page == 7 && *id == 0) || (matches!(page, 9 | 10) && *id == 6)),
         _ => false,
     });
     s.page_title(
         width,
         plugin.and_then(|id| entries.iter().find(|entry| matches!(&entry.action, Action::PluginPage(target) if target == id)).map(|entry| entry.label.clone())).unwrap_or_else(|| pages().iter().find(|(id, _, _)| *id == page).map_or(
-            match page { 9 => crate::i18n::text("ui-manage-backups"), 10 | TEXT_ADVANCED => crate::i18n::text("ui-advanced-options"), _ => crate::i18n::text("ui-colors") },
+            match page { 9 => crate::i18n::text("ui-manage-backups"), 10 => crate::i18n::text("ui-advanced-options"), _ => crate::i18n::text("ui-colors") },
             |(_, name, _)| *name).to_owned()),
     );
     if plugin.is_some() { return s; }
-    if page == TEXT_ADVANCED {
-        advanced_text(&mut s, width, options, None, Action::Page(0));
-        return s;
-    }
     if page == 7 {
         color_editor(&mut s, width, appearance.1, Action::Page(0));
         return s;

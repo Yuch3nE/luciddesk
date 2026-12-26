@@ -891,13 +891,21 @@ ui-text-icons = { "텍스트 모양" }
 ui-panel-text = { "패널 텍스트" }
 
 # 自动模式根据面板背景选择明暗。
-ui-automatic-mode-selects-text-brightness-for-the-background = { "자동 모드에서는 각 위치의 배경 밝기에 따라 글자와 버튼 아이콘 색을 조절합니다." }
+ui-automatic-mode-selects-text-brightness-for-the-background = { "기본 글자색을 선택합니다. ‘테마 따름’은 밝은/어두운 테마에 맞춰 자동 전환됩니다." }
+ui-follow-theme = { "테마 따름" }
 
 # 浅色文字
 ui-light-text = { "밝은 텍스트" }
 
 # 深色文字
 ui-dark-text = { "어두운 텍스트" }
+
+# 按壁纸动态变色
+ui-adaptive-text = { "배경 화면 연동 글자색" }
+ui-adaptive-text-description = { "배경 밝기에 맞춰 글자색을 자동 전환합니다. ‘패널’은 통일·절전, ‘개별’은 항목별 적용." }
+ui-adaptive-text-off = { "끄기" }
+ui-adaptive-text-panel = { "패널" }
+ui-adaptive-text-local = { "개별" }
 
 # 明暗底色保护
 ui-text-contrast-backing = { "텍스트 배경 대비" }
@@ -906,9 +914,9 @@ ui-text-contrast-backing = { "텍스트 배경 대비" }
 ui-menu-follows-strength = { "우클릭 메뉴에 패널 재질 강도 적용" }
 ui-menu-follows-strength-description = { "우클릭 메뉴와 하위 메뉴에 해당 패널의 재질 강도를 적용합니다. 끄면 기본 강도(0)를 사용합니다." }
 ui-text-readability = { "텍스트 가독성" }
-ui-improve-text-readability-disable-to-preserve-full-transparency = { "패널 전체에 밝거나 어두운 배경을 덧씌우고 위치별 배경 화면 색상 조절을 끕니다." }
+ui-improve-text-readability-disable-to-preserve-full-transparency = { "패널 전체에 밝거나 어두운 배경을 덧씌웁니다. 켜면 배경 화면 연동 글자색은 꺼집니다." }
 ui-text-shadow = { "텍스트 그림자" }
-ui-text-shadow-description = { "자동 모드에서는 명암 경계에 부드러운 그림자를 넣고 복잡한 무늬 위에서는 그림자를 짙게 합니다." }
+ui-text-shadow-description = { "‘자동’은 배경이 밝거나 무늬가 복잡한 곳에만 부드러운 그림자를 더합니다." }
 ui-text-shadow-on = { "켜기" }
 ui-text-shadow-off = { "끄기" }
 

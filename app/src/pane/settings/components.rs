@@ -1172,6 +1172,15 @@ impl<'a> SettingsForm<'a> {
         self.y = bottom + self.row_gap();
     }
     pub fn choices(&mut self, title: &str, description: &str, choices: Vec<(&str, Action, bool)>) {
+        self.choices_enabled(title, description, choices, true);
+    }
+    pub fn choices_enabled(
+        &mut self,
+        title: &str,
+        description: &str,
+        choices: Vec<(&str, Action, bool)>,
+        enabled: bool,
+    ) {
         let track_pad = 3.0;
         let segment_gap = 2.0;
         let cell = choices
@@ -1184,7 +1193,11 @@ impl<'a> SettingsForm<'a> {
             + segment_gap * choices.len().saturating_sub(1) as f32
             + 2.0 * track_pad;
         if needed > self.width - 2.0 * Tokens::INSET {
+            let start = self.scene.controls.len();
             self.dropdown_with_placeholder(title, description, choices, "—");
+            for control in &mut self.scene.controls[start..] {
+                control.enabled = enabled;
+            }
             return;
         }
         let r = self.card(title, description, needed);
@@ -1205,6 +1218,7 @@ impl<'a> SettingsForm<'a> {
                 action,
                 selected,
             );
+            self.scene.controls.last_mut().unwrap().enabled = enabled;
         }
         self.scene.segment_tracks.push(SegmentTrack {
             bounds: r,

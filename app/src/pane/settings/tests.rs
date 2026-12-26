@@ -1356,7 +1356,7 @@ fn settings_layout_and_rendering_at_multiple_scales() {
         for (viewport_width, viewport_height) in [(800.0, 560.0), (940.0, 620.0)] {
             for at_bottom in [false, true] {
                 for scale in [1.0, 1.5, 2.0] {
-                    for page in [0, 1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, layout::TEXT_ADVANCED] {
+                    for page in [0, 1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15] {
                         for dark in [false, true] {
                             let mut body = scene(
                                 viewport_width,
@@ -1527,8 +1527,6 @@ fn settings_layout_and_rendering_at_multiple_scales() {
                                 let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
                                     .join("../target")
                                     .join(match (page, dark) {
-                                        (layout::TEXT_ADVANCED, true) => "settings-text-dark.bmp",
-                                        (layout::TEXT_ADVANCED, false) => "settings-text-light.bmp",
                                         (15, true) => "settings-plugins-dark.bmp",
                                         (15, false) => "settings-plugins-light.bmp",
                                         (13, true) => "settings-general-dark.bmp",
@@ -1646,7 +1644,7 @@ fn font_picker_fits_minimum_window_and_exposes_list_and_reset() {
 
 #[test]
 fn setting_cards_scroll_without_moving_navigation_or_hitting_caption() {
-    for page in [0, 1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, layout::TEXT_ADVANCED] {
+    for page in [0, 1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15] {
         for width in [800.0, 940.0, 1440.0] {
             let build = || {
                 let mut body = scene(
@@ -1974,31 +1972,117 @@ fn global_refraction_toggles_are_both_available_and_keep_their_own_state() {
 }
 
 #[test]
-fn text_shadow_segments_select_the_saved_mode_on_global_and_panel_pages() {
-    use luciddesk_core::{PaneOptions, TextShadow};
+fn text_shadow_and_adaptive_segments_select_the_saved_mode_on_global_and_panel_pages() {
+    use luciddesk_core::{AdaptiveText, PaneOptions, TextShadow};
     let _sta = crate::pane::test_support::apartment();
     let app = crate::pane::tests::test_state();
     let panel = &app.workspace.panels()[0];
-    let modes = [TextShadow::Auto, TextShadow::On, TextShadow::Off];
+    let shadows = [
+        (TextShadow::Auto, crate::i18n::text("ui-automatic")),
+        (TextShadow::On, crate::i18n::text("ui-text-shadow-on")),
+        (TextShadow::Off, crate::i18n::text("ui-text-shadow-off")),
+    ];
+    let adaptives = [
+        (AdaptiveText::Off, crate::i18n::text("ui-adaptive-text-off")),
+        (AdaptiveText::Panel, crate::i18n::text("ui-adaptive-text-panel")),
+        (AdaptiveText::Local, crate::i18n::text("ui-adaptive-text-local")),
+    ];
     for target in [None, Some(panel)] {
-        for mode in modes {
+        for (mode, _) in shadows {
             let options = PaneOptions { text_shadow: mode, ..Default::default() };
             let mut s = Scene::empty(Backdrop::Mica, 220.0, 32.0);
-            layout::advanced_text(&mut s, 940.0, options, target.map(|p| p.id()), Action::Page(0));
-            let buttons = s.controls.iter().filter_map(|c| match (&c.action, target) {
-                (Action::Change(Event::SetTextShadow(value)), None) => Some((c, *value)),
-                (Action::Change(Event::PanelOptions(id, value)), Some(p))
-                    if *id == p.id() && value.text_protection == options.text_protection =>
-                    Some((c, value.text_shadow)),
-                _ => None,
+            layout::theme_materials(
+                &mut s, 940.0, (PanelTheme::Dark, Backdrop::Mica), options, true, target,
+            );
+            let shadow_labels = shadows.map(|(_, label)| label);
+            let buttons = s.controls.iter().filter_map(|c| {
+                if !matches!(c.kind, ControlKind::Segment) || !shadow_labels.contains(&c.label.as_str()) {
+                    return None;
+                }
+                match (&c.action, target) {
+                    (Action::Change(Event::SetTextShadow(value)), None) => Some((c, *value)),
+                    (Action::Change(Event::PanelOptions(id, value)), Some(p))
+                        if *id == p.id()
+                            && value.text_protection == options.text_protection
+                            && value.adaptive_text == options.adaptive_text
+                            && value.text == options.text =>
+                        Some((c, value.text_shadow)),
+                    _ => None,
+                }
             }).collect::<Vec<_>>();
-            assert_eq!(buttons.len(), modes.len());
-            for ((control, value), expected) in buttons.into_iter().zip(modes) {
-                assert!(matches!(control.kind, ControlKind::Segment));
+            assert_eq!(buttons.len(), shadows.len());
+            for ((control, value), (expected, _)) in buttons.into_iter().zip(shadows) {
                 assert_eq!(value, expected);
                 assert_eq!(control.selected, mode == expected);
             }
         }
+        for (mode, _) in adaptives {
+            let options = PaneOptions { adaptive_text: mode, ..Default::default() };
+            let mut s = Scene::empty(Backdrop::Mica, 220.0, 32.0);
+            layout::theme_materials(
+                &mut s, 940.0, (PanelTheme::Dark, Backdrop::Mica), options, true, target,
+            );
+            let adaptive_labels = adaptives.map(|(_, label)| label);
+            let buttons = s.controls.iter().filter_map(|c| {
+                if !matches!(c.kind, ControlKind::Segment) || !adaptive_labels.contains(&c.label.as_str()) {
+                    return None;
+                }
+                match (&c.action, target) {
+                    (Action::Change(Event::SetAdaptiveText(value)), None) => Some((c, *value)),
+                    (Action::Change(Event::PanelOptions(id, value)), Some(p))
+                        if *id == p.id()
+                            && value.text_protection == options.text_protection
+                            && value.text_shadow == options.text_shadow
+                            && value.text == options.text =>
+                        Some((c, value.adaptive_text)),
+                    _ => None,
+                }
+            }).collect::<Vec<_>>();
+            assert_eq!(buttons.len(), adaptives.len());
+            for ((control, value), (expected, _)) in buttons.into_iter().zip(adaptives) {
+                assert_eq!(value, expected);
+                assert_eq!(control.selected, mode == expected);
+                assert!(control.enabled);
+            }
+        }
+        // Toggling text_protection or switching PanelText must keep layout height
+        // and the contrast-backing toggle position stable, disabling adaptive-text instead of hiding it.
+        let build = |options: PaneOptions| {
+            let mut s = Scene::empty(Backdrop::LiquidGlass, 220.0, 32.0);
+            layout::theme_materials(
+                &mut s, 940.0, (PanelTheme::Dark, Backdrop::LiquidGlass), options, true, target,
+            );
+            s
+        };
+        let off = build(PaneOptions { text_protection: false, ..Default::default() });
+        let on = build(PaneOptions { text_protection: true, ..Default::default() });
+        let forced = build(PaneOptions { text: luciddesk_core::PanelText::Light, text_protection: false, ..Default::default() });
+        assert_eq!(off.cards.len(), on.cards.len());
+        assert_eq!(off.cards.len(), forced.cards.len());
+        assert!((off.cards.last().unwrap().bottom - on.cards.last().unwrap().bottom).abs() < 0.01);
+        assert!((off.cards.last().unwrap().bottom - forced.cards.last().unwrap().bottom).abs() < 0.01);
+        let toggle_y = |s: &Scene| {
+            s.controls
+                .iter()
+                .find(|c| matches!(c.kind, ControlKind::Toggle) && (
+                    matches!(c.action, Action::Change(Event::ToggleTextProtection))
+                        || matches!(c.action, Action::Change(Event::PanelOptions(_, _)))
+                ))
+                .unwrap()
+                .bounds
+                .top
+        };
+        assert!((toggle_y(&off) - toggle_y(&on)).abs() < 0.01);
+        let adaptive_labels = adaptives.map(|(_, label)| label);
+        let adaptive_enabled = |s: &Scene| {
+            s.controls
+                .iter()
+                .filter(|c| matches!(c.kind, ControlKind::Segment) && adaptive_labels.contains(&c.label.as_str()))
+                .all(|c| c.enabled)
+        };
+        assert!(adaptive_enabled(&off));
+        assert!(!adaptive_enabled(&on));
+        assert!(!adaptive_enabled(&forced));
     }
 }
 
@@ -2507,7 +2591,7 @@ fn all_languages_layout_and_render_without_control_overflow() {
     for locale in 0..7 {
         crate::i18n::with_locale(locale, || {
             let painter = Painter::new().unwrap();
-            for page in [0, 1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 16, layout::TEXT_ADVANCED] {
+            for page in [0, 1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 16] {
                 let width = 800.0;
                 let height = MIN_HEIGHT;
                 let material = if page == 7 {

@@ -891,13 +891,21 @@ ui-text-icons = { "Textdarstellung" }
 ui-panel-text = { "Paneltext" }
 
 # 自动模式根据面板背景选择明暗。
-ui-automatic-mode-selects-text-brightness-for-the-background = { "Automatisch passt Text und Schaltflächensymbole an die Helligkeit des jeweiligen Hintergrunds an." }
+ui-automatic-mode-selects-text-brightness-for-the-background = { "Wählt die Basisfarbe für Text. „Wie Design“ folgt automatisch dem hellen oder dunklen Design." }
+ui-follow-theme = { "Wie Design" }
 
 # 浅色文字
 ui-light-text = { "Heller Text" }
 
 # 深色文字
 ui-dark-text = { "Dunkler Text" }
+
+# 按壁纸动态变色
+ui-adaptive-text = { "Dynamische Textfarbe" }
+ui-adaptive-text-description = { "Passt die Textfarbe an den Hintergrund an: „Panel“ einheitlich, „Lokal“ je Element." }
+ui-adaptive-text-off = { "Aus" }
+ui-adaptive-text-panel = { "Panel" }
+ui-adaptive-text-local = { "Lokal" }
 
 # 明暗底色保护
 ui-text-contrast-backing = { "Kontrasthintergrund" }
@@ -906,9 +914,9 @@ ui-text-contrast-backing = { "Kontrasthintergrund" }
 ui-menu-follows-strength = { "Materialstärke des Panels übernehmen" }
 ui-menu-follows-strength-description = { "Kontextmenüs und Untermenüs verwenden die Materialstärke des Panels. Wenn deaktiviert, gilt der Standardwert (0)." }
 ui-text-readability = { "Lesbarkeit" }
-ui-improve-text-readability-disable-to-preserve-full-transparency = { "Hinterlegt das gesamte Panel hell oder dunkel und deaktiviert die lokale Farbanpassung." }
+ui-improve-text-readability-disable-to-preserve-full-transparency = { "Hinterlegt das gesamte Panel hell oder dunkel und deaktiviert die dynamische Textfarbe." }
 ui-text-shadow = { "Textschatten" }
-ui-text-shadow-description = { "Automatisch fügt an Hell-Dunkel-Grenzen weiche Schatten hinzu und verstärkt sie bei unruhigen Mustern." }
+ui-text-shadow-description = { "„Automatisch“ ergänzt weiche Schatten nur dort, wo der Hintergrund hell oder unruhig ist." }
 ui-text-shadow-on = { "Ein" }
 ui-text-shadow-off = { "Aus" }
 

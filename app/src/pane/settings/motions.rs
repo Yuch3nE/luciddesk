@@ -580,7 +580,7 @@ impl InterfaceMotion {
         // Sliding horizontal pill for each segmented control track.
         for (track_index, track) in scene.segment_tracks.iter().enumerate() {
             let members = &scene.controls[track.members.clone()];
-            if let Some(selected) = members.iter().rfind(|control| control.selected) {
+            if let Some(selected) = members.iter().rfind(|control| control.selected && control.enabled) {
                 let count = members.len();
                 let bounds = selected.bounds;
                 let target = (bounds.left - track.bounds.left, bounds.right - bounds.left);

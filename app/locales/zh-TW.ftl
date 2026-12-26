@@ -891,7 +891,8 @@ ui-text-icons = { "文字外觀" }
 ui-panel-text = { "面板文字" }
 
 # 自动模式根据面板背景选择明暗。
-ui-automatic-mode-selects-text-brightness-for-the-background = { "自動依各處背景亮度調整文字與按鈕圖示。" }
+ui-automatic-mode-selects-text-brightness-for-the-background = { "選擇文字基礎配色，「跟隨主題」會隨面板深淺模式自動切換。" }
+ui-follow-theme = { "跟隨主題" }
 
 # 浅色文字
 ui-light-text = { "淺色文字" }
@@ -899,16 +900,23 @@ ui-light-text = { "淺色文字" }
 # 深色文字
 ui-dark-text = { "深色文字" }
 
+# 按壁纸动态变色
+ui-adaptive-text = { "依桌布動態變色" }
+ui-adaptive-text-description = { "依桌布明暗自動切換字色。「整面板」統一省電，「逐項」依局部適配。" }
+ui-adaptive-text-off = { "關閉" }
+ui-adaptive-text-panel = { "整面板" }
+ui-adaptive-text-local = { "逐項" }
+
 # 明暗底色保护
 ui-text-contrast-backing = { "明暗底色保護" }
 
 # 提高文字可读性；关闭后保留原始通透效果。
 ui-menu-follows-strength = { "右鍵選單跟隨面板材質強度" }
-ui-menu-follows-strength-description = { "開啟後，右鍵選單和子選單使用所在面板的材質強度。關閉時使用預設強度（0）。" }
+ui-menu-follows-strength-description = { "右鍵選單沿用所在面板的材質強度，關閉時使用預設強度。" }
 ui-text-readability = { "文字可讀性" }
-ui-improve-text-readability-disable-to-preserve-full-transparency = { "為整個面板加上深色或淺色底層。開啟後不再依桌布局部選色。" }
+ui-improve-text-readability-disable-to-preserve-full-transparency = { "疊加柔和磨砂襯底提升可讀性，開啟後固定跟隨主題字色。" }
 ui-text-shadow = { "文字陰影" }
-ui-text-shadow-description = { "自動模式會在明暗交界處加上柔和陰影，背景紋理複雜時加深陰影。" }
+ui-text-shadow-description = { "「自動」僅在背景較亮或複雜處補充柔和陰影。" }
 ui-text-shadow-on = { "開啟" }
 ui-text-shadow-off = { "關閉" }
 

@@ -389,6 +389,9 @@ pub(super) fn handle(
         Event::SetPanelText(text) => {
             appearance::options(state, appearance::OptionChange::PanelText(text))
         }
+        Event::SetAdaptiveText(mode) => {
+            appearance::options(state, appearance::OptionChange::AdaptiveText(mode))
+        }
         Event::SetTextShadow(mode) => {
             appearance::options(state, appearance::OptionChange::TextShadow(mode))
         }

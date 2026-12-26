@@ -891,13 +891,21 @@ ui-text-icons = { "文字の表示" }
 ui-panel-text = { "パネルの文字" }
 
 # 自动模式根据面板背景选择明暗。
-ui-automatic-mode-selects-text-brightness-for-the-background = { "自動では背景の明るさに応じて文字とボタンのアイコンの色を個別に調整します。" }
+ui-automatic-mode-selects-text-brightness-for-the-background = { "基本の文字色を選びます。「テーマに従う」ではライト・ダーク設定に合わせて切り替わります。" }
+ui-follow-theme = { "テーマに従う" }
 
 # 浅色文字
 ui-light-text = { "明るい文字" }
 
 # 深色文字
 ui-dark-text = { "暗い文字" }
+
+# 按壁纸动态变色
+ui-adaptive-text = { "壁紙連動の文字色" }
+ui-adaptive-text-description = { "壁紙の明るさに合わせて文字色を調整。「パネル」は統一省電力、「個別」は項目ごとに調整。" }
+ui-adaptive-text-off = { "オフ" }
+ui-adaptive-text-panel = { "パネル" }
+ui-adaptive-text-local = { "個別" }
 
 # 明暗底色保护
 ui-text-contrast-backing = { "文字の背景補助" }
@@ -906,9 +914,9 @@ ui-text-contrast-backing = { "文字の背景補助" }
 ui-menu-follows-strength = { "右クリックメニューの素材の強度をパネルに合わせる" }
 ui-menu-follows-strength-description = { "オンにすると、右クリックメニューとサブメニューにパネルの素材の強度を適用します。オフの場合は既定値（0）を使います。" }
 ui-text-readability = { "文字の読みやすさ" }
-ui-improve-text-readability-disable-to-preserve-full-transparency = { "パネル全体に明るい色または暗い色を重ねます。壁紙に応じた個別の色調整は無効になります。" }
+ui-improve-text-readability-disable-to-preserve-full-transparency = { "パネル全体に明るい色または暗い色を重ねます。オンにすると壁紙連動の文字色は無効になります。" }
 ui-text-shadow = { "文字の影" }
-ui-text-shadow-description = { "自動では明暗の境目に薄い影を付け、模様の細かい背景では影を濃くします。" }
+ui-text-shadow-description = { "「自動」は背景が明るい箇所や模様の細かい箇所だけに柔らかな影を補います。" }
 ui-text-shadow-on = { "オン" }
 ui-text-shadow-off = { "オフ" }
 

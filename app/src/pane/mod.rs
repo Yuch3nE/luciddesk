@@ -294,6 +294,7 @@ enum Event {
     SetCornerRadius(f32),
     SetIconGrid(f32),
     SetPanelText(luciddesk_core::PanelText),
+    SetAdaptiveText(luciddesk_core::AdaptiveText),
     SetTextShadow(luciddesk_core::TextShadow),
     ToggleTextProtection,
     ToggleBorder,
