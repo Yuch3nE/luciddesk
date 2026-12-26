@@ -151,9 +151,6 @@ impl Frame<'_, '_> {
         let contrast = &self.contrast;
         // Clear and redraw every pixel submitted to Present1, including
         // transparent background. Back buffers rotate between frames.
-        if let Some(rect) = &self.clip {
-            target.push_clip(rect);
-        }
         target.clear(ColorF::new(0.0, 0.0, 0.0, 0.0));
         let corner_radius = interface_flags::pane_corner_radius(model.options.corner_radius)
             .min(w * 0.5)

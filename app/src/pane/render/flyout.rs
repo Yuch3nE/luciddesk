@@ -185,40 +185,40 @@ impl FlyoutRenderer {
         canvas::draw_cached(target, frame.metrics.scale, &self.frame_cache, |target| {
             let palette = Palette::for_theme(frame.dark);
             let win11 = frame.metrics.win11;
-            let text = brush(&target, Palette::rgba(palette.ink, 1.0))?;
+            let text = brush(target, Palette::rgba(palette.ink, 1.0))?;
             let muted = if win11 {
                 brush(
-                    &target,
+                    target,
                     Palette::rgba(palette.ink, if frame.dark { 0.82 } else { 0.70 }),
                 )?
             } else {
-                brush(&target, Palette::rgba(palette.muted, 1.0))?
+                brush(target, Palette::rgba(palette.muted, 1.0))?
             };
-            let disabled = brush(&target, Palette::rgba(palette.disabled, 1.0))?;
+            let disabled = brush(target, Palette::rgba(palette.disabled, 1.0))?;
             let divider = brush(
-                &target,
+                target,
                 if win11 && frame.dark {
                     palette.neutral(0.08)
                 } else {
                     palette.divider()
                 },
             )?;
-            let bounds = frame.background(&target, &palette)?;
+            let bounds = frame.background(target, &palette)?;
             if let Some(bar) = frame.action_bar {
-                frame.action_backgrounds(&target, bar, &palette, &divider)?;
+                frame.action_backgrounds(target, bar, &palette, &divider)?;
             }
-            frame.row_backgrounds(&target, &self.fonts, &palette, &divider, &muted, &disabled)?;
+            frame.row_backgrounds(target, &self.fonts, &palette, &divider, &muted, &disabled)?;
             // Action bars belong to Win11 flyouts, which have no text shadow.
             if let Some(bar) = frame.action_bar {
-                frame.draw_actions(&target, &self.fonts, bar, &text, &disabled);
+                frame.draw_actions(target, &self.fonts, bar, &text, &disabled);
             }
             if frame.native && !win11 {
-                shadow.draw(&target, &bounds, frame.dark, |ink, muted, disabled| {
-                    frame.draw_ink(&target, &self.fonts, ink, muted, disabled, true);
+                shadow.draw(target, &bounds, frame.dark, |ink, muted, disabled| {
+                    frame.draw_ink(target, &self.fonts, ink, muted, disabled, true);
                 });
             }
-            frame.draw_ink(&target, &self.fonts, &text, &muted, &disabled, false);
-            target.finish()
+            frame.draw_ink(target, &self.fonts, &text, &muted, &disabled, false);
+            Ok(())
         })
     }
 }

@@ -991,7 +991,7 @@ fn warp_surface_draws_resizes_and_defers_without_losing_the_wakeup() {
         let target = surface.try_begin_frame(width, height).unwrap().unwrap();
         super::super::canvas::draw(&target, 1.0, |frame| {
             frame.clear(windows_canvas::ColorF::new(1.0, 0.0, 0.0, 1.0));
-            frame.finish()
+            Ok(())
         })
         .unwrap();
         let pixels = surface.readback().unwrap();
@@ -1006,9 +1006,9 @@ fn warp_surface_draws_resizes_and_defers_without_losing_the_wakeup() {
     // Exercise the flip-sequential dirty-rectangle path on a real swap chain.
     let target = surface.begin_frame(96, 64).unwrap();
     super::super::canvas::draw(&target, 1.0, |frame| {
-        frame.push_clip(&windows_canvas::Rect::from_xywh(8.0, 42.0, 40.0, 16.0));
-        frame.clear(windows_canvas::ColorF::new(0.0, 1.0, 0.0, 1.0));
-        frame.finish()
+        let dirty = windows_canvas::Rect::from_xywh(8.0, 42.0, 40.0, 16.0);
+        frame.with_clip(&dirty, || frame.clear(windows_canvas::ColorF::new(0.0, 1.0, 0.0, 1.0)));
+        Ok(())
     })
     .unwrap();
     let dirty = windows_sys::Win32::Foundation::RECT {

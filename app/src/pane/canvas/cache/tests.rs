@@ -9,7 +9,7 @@ fn frame(
     scale: f32,
     phase: usize,
 ) {
-    let paint = |pass: canvas::DrawPass<'_>| {
+    let paint = |pass: &mut canvas::DrawPass<'_>| {
         pass.clear(c::ColorF::new(0.0, 0.0, 0.0, 0.0));
         for index in 0..16 {
             let brush = canvas_result(pass.cached_solid_brush(c::ColorF::new(
@@ -27,7 +27,7 @@ fn frame(
             pass.fill_rect(&rect, &*brush);
             pass.clipped_icon("\u{e712}", format, &rect, &brush);
         }
-        pass.finish()
+        Ok(())
     };
     match cache {
         Some(cache) => canvas::draw_cached(&surface.target, scale, cache, paint),
@@ -84,9 +84,8 @@ fn rounded_clip_follows_shape_scale_and_context() {
                 radius_x: radius,
                 radius_y: radius,
             };
-            let layer = pass.rounded_clip_layer(&shape).unwrap();
-            drop(layer);
-            pass.finish()
+            let _layer = pass.rounded_clip_layer(&shape).unwrap();
+            Ok(())
         })
         .unwrap();
         cache.borrow().rounded_clip.as_ref().unwrap().1.clone()
@@ -114,7 +113,7 @@ fn caches_are_bounded_and_icon_keys_include_format_and_bounds() {
             let same = canvas_result(pass.cached_solid_brush(c::ColorF::new(1.0, 0.0, 0.0, 1.0)))?;
             assert!(Rc::ptr_eq(&first, &same));
         }
-        pass.finish()
+        Ok(())
     })
     .unwrap();
     assert_eq!(cache.borrow().brushes.len(), 1);
@@ -140,7 +139,7 @@ fn caches_are_bounded_and_icon_keys_include_format_and_bounds() {
             "a brush still borrowed in the current pass must never be recolored"
         );
         drop(pinned);
-        pass.finish()
+        Ok(())
     })
     .unwrap();
     let mut cache = cache.borrow_mut();
@@ -197,7 +196,7 @@ fn cached_row_text_matches_draw_text_at_fractional_dpi() {
                             pass.clipped_text(text, &format, &bounds, &ink);
                         }
                     }
-                    pass.finish()
+                    Ok(())
                 })
                 .unwrap();
                 surface.pixels().unwrap()
@@ -319,7 +318,7 @@ fn reused_elevation_gradient_renders_each_border_with_its_own_bounds() {
                 };
                 pass.draw_elevation_border(&shape, stops, stable, 1.0);
             }
-            pass.finish()
+            Ok(())
         })
         .unwrap();
         surface.pixels().unwrap()

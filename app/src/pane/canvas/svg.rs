@@ -170,7 +170,6 @@ mod tests {
                 };
                 let brush = super::super::canvas_result(pass.create_solid_brush(c::ColorF::WHITE))?;
                 pass.fill_rect(&c::Rect::from_xywh(0.0, 0.0, 2.0, 2.0), &brush);
-                pass.finish()?;
                 Ok(drawn)
             })
             .unwrap()

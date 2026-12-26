@@ -151,7 +151,7 @@ mod components;
 mod controls;
 mod motions;
 mod preview;
-use components::{ContentClip, SettingsForm, Tokens};
+use components::{SettingsForm, Tokens};
 use controls::{Control, ControlKind, DestinationChange, SectionHeader, Slider, Style};
 struct Scene {
     content_left: f32,

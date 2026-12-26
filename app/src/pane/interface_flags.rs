@@ -432,7 +432,7 @@ mod title_emoji_tests {
                 frame.clear(ColorF::default());
                 let brush = canvas_result(frame.create_solid_brush(ColorF::WHITE))?;
                 frame.draw_color_layout(&prepared, 0.0, 0.0, &brush);
-                frame.finish()
+                Ok(())
             })
             .unwrap();
             let pixels = surface.pixels().unwrap();

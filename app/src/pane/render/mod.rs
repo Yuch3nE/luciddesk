@@ -194,53 +194,51 @@ impl Renderer {
                 animate.then_some(now),
             );
         }
-        let (playing, mut next) =
-            canvas::draw_cached(target, scale, &self.frame_cache, |mut pass| {
-                pass.set_text_shadow(
-                    contrast.light_text,
-                    model.options.text_shadow.opacity(model.backdrop),
-                );
-                let brushes = canvas_result(self.brushes.get(
-                    target,
-                    &pass,
-                    chrome::palette(model, &contrast),
-                ))?;
-                let mut frame = Frame {
-                    target: &pass,
-                    model,
-                    layout,
-                    scale,
-                    width: paint.width as f32 / scale,
-                    height: paint.height as f32 / scale,
-                    clip,
-                    cache: &self.frame_cache,
-                    formats: &self.formats,
-                    colors: chrome::Colors::new(brushes),
-                    contrast,
-                    ink: &mut self.ink,
-                    scene: self.text_scene.as_mut(),
-                    animate,
-                    item_menu_active: self.item_menu_active,
-                    uploads_left: budget,
-                    now,
-                    playing,
-                    next: Redraw::Idle,
-                };
-                let mask = frame.background(paint.composition_clip);
-                frame.header(&mut self.header, mask)?;
-                frame.content(
-                    &mut self.viewport,
-                    &mut self.items,
-                    self.monitor.as_mut(),
-                    enter,
-                    self.marquee,
-                )?;
-                #[cfg(test)]
-                super::test_support::draw_visibility_marker(&pass, model)?;
-                let result = (frame.playing, frame.next);
-                pass.finish()?;
-                Ok(result)
-            })?;
+        let (playing, mut next) = canvas::draw_cached(target, scale, &self.frame_cache, |pass| {
+            pass.set_text_shadow(
+                contrast.light_text,
+                model.options.text_shadow.opacity(model.backdrop),
+            );
+            let brushes = canvas_result(self.brushes.get(
+                target,
+                pass,
+                chrome::palette(model, &contrast),
+            ))?;
+            let mut frame = Frame {
+                target: pass,
+                model,
+                layout,
+                scale,
+                width: paint.width as f32 / scale,
+                height: paint.height as f32 / scale,
+                clip,
+                cache: &self.frame_cache,
+                formats: &self.formats,
+                colors: chrome::Colors::new(brushes),
+                contrast,
+                ink: &mut self.ink,
+                scene: self.text_scene.as_mut(),
+                animate,
+                item_menu_active: self.item_menu_active,
+                uploads_left: budget,
+                now,
+                playing,
+                next: Redraw::Idle,
+            };
+            let _damage = clip.as_ref().map(|rect| pass.clip(rect));
+            let mask = frame.background(paint.composition_clip);
+            frame.header(&mut self.header, mask)?;
+            frame.content(
+                &mut self.viewport,
+                &mut self.items,
+                self.monitor.as_mut(),
+                enter,
+                self.marquee,
+            )?;
+            #[cfg(test)]
+            super::test_support::draw_visibility_marker(pass, model)?;
+            Ok((frame.playing, frame.next))
+        })?;
         if self.text_scene.is_none() && self.ink.finish() {
             next.merge_ink(self.ink.pending);
         }

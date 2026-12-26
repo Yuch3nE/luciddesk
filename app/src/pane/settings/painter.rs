@@ -11,7 +11,7 @@ const WIDGET_BRUSH_COUNT: usize = Tone::ALL.len();
 struct PaintViewport<'a, 'b> {
     pass: &'a canvas::DrawPass<'b>,
     bounds: Option<Rect>,
-    clip: RefCell<Option<ContentClip<'a, 'b>>>,
+    clip: RefCell<Option<canvas::Clip<'a>>>,
 }
 
 impl PaintViewport<'_, '_> {
@@ -31,7 +31,7 @@ impl PaintViewport<'_, '_> {
         // when a fixed element or the font-list frame must draw outside it.
         let mut clip = self.clip.borrow_mut();
         match (viewport, clip.is_some()) {
-            (Some(viewport), false) => *clip = Some(ContentClip::rect(self.pass, &viewport)),
+            (Some(viewport), false) => *clip = Some(self.pass.clip(&viewport)),
             (None, true) => *clip = None,
             _ => {}
         }
@@ -590,7 +590,7 @@ impl Painter {
                         )
                     }
                 });
-                let brushes = canvas_result(brushes.get(context, &t, colors))?;
+                let brushes = canvas_result(brushes.get(context, t, colors))?;
                 let [
                     card, card_border, nav_selected, nav_hovered, nav_selected_hovered,
                     page_background, divider, page_border, specimen_fill,
@@ -622,7 +622,7 @@ impl Painter {
                     }
                 };
                 let widget_canvas = WidgetCanvas {
-                    pass: &t, painter: self, brushes: widget_brushes, leading_text: None,
+                    pass: t, painter: self, brushes: widget_brushes, leading_text: None,
                     bold_leading: false, motion: ControlMotion::default(), palette: &palette,
                     selection: 1.0, combo: false, scale, glass,
                 };
@@ -717,12 +717,14 @@ impl Painter {
                         && (!fixed_list || Scene::list_row(control))
                 };
                 let clip_text = |bounds: &Rect, size: usize| size != Tokens::CAPTION_TEXT && clip_item(bounds);
-                let row_clip = |transition: &RuleRowTransition| ContentClip::rect(&t, &transition.row.visual_bounds());
+                let navigation_clip = |active| s.navigation_viewport.filter(|_| active).map(|rect| t.clip(&rect));
+                let content_clip = |active| s.viewport.filter(|_| active).map(|rect| t.clip(&rect));
+                let row_clip = |transition: &RuleRowTransition| t.clip(&transition.row.visual_bounds());
                 let row_opacity = |transition: &RuleRowTransition| t.opacity_layer(&transition.row.visual_bounds(), transition.opacity);
                 let floating = s.floating_rule.map(|index| &s.rule_rows[index]);
                 let mut grip_canvas = WidgetCanvas { ..widget_canvas };
                 let paint_control = |i: usize, c: &Control, raised: bool| -> windows::core::Result<()> {
-                    let _navigation_clip = matches!(c.kind, ControlKind::Navigation(_)).then(|| ContentClip::navigation(&t, s));
+                    let _navigation_clip = navigation_clip(matches!(c.kind, ControlKind::Navigation(_)));
                     let transition = s.rule_transition(i, |row| &row.controls);
                     let _row_clip = transition.map(row_clip);
                     let _row_opacity = transition.and_then(row_opacity);
@@ -1252,8 +1254,8 @@ impl Painter {
                     Ok(())
                 };
                 let paint_text = |index: usize, (r, text, size): &(Rect, String, usize)| {
-                    let _navigation_clip = s.navigation_text.contains(&index).then(|| ContentClip::navigation(&t, s));
-                    let _disclosure = s.disclosure_text_clip(index).map(|clip| ContentClip::rect(&t, clip));
+                    let _navigation_clip = navigation_clip(s.navigation_text.contains(&index));
+                    let _disclosure = s.disclosure_text_clip(index).map(|clip| t.clip(clip));
                     let transition = s.rule_transition(index, |row| &row.text);
                     let _row_clip = transition.map(row_clip);
                     let _row_opacity = transition.and_then(row_opacity);
@@ -1318,12 +1320,12 @@ impl Painter {
                 }
                 for (index, control) in s.controls.iter().enumerate() {
                     if matches!(control.kind, ControlKind::Navigation(_) | ControlKind::Tab(_) | ControlKind::Caption) {
-                        let _clip = ContentClip::new(&t, s, clip_control(control));
+                        let _clip = content_clip(clip_control(control));
                         paint_control(index, control, false)?;
                     }
                 }
                 if let Some(pill) = motion.nav_indicator {
-                    let _navigation_clip = ContentClip::navigation(&t, s);
+                    let _navigation_clip = navigation_clip(true);
                     let shape = |rect| RoundedRect { rect, radius_x: 1.5, radius_y: 1.5 };
                     if let Some((tail, opacity)) = motion.nav_tail {
                         t.fill_highlight(&shape(tail), accent, opacity);
@@ -1332,7 +1334,7 @@ impl Painter {
                 }
                 for (index, text) in s.text.iter().enumerate() {
                     if s.navigation_text.contains(&index) || text.2 == Tokens::CAPTION_TEXT {
-                        let _clip = ContentClip::new(&t, s, clip_text(&text.0, text.2));
+                        let _clip = content_clip(clip_text(&text.0, text.2));
                         paint_text(index, text);
                     }
                 }
@@ -1346,10 +1348,10 @@ impl Painter {
                         (width - page_left).max(1.0),
                         (height - s.footer_height - page_top).max(1.0),
                     );
-                    let _enter_clip = enter.map(|_| ContentClip::rect(&t, &sheet_bounds));
+                    let _enter_clip = enter.map(|_| t.clip(&sheet_bounds));
                     let _enter_fade = enter.and_then(|(_, opacity)| t.opacity_layer(&sheet_bounds, opacity));
                     let _enter_shift = enter.and_then(|(dy, _)| t.translated(0.0, dy));
-                    let viewport = PaintViewport { pass: &t, bounds: s.viewport, clip: RefCell::default() };
+                    let viewport = PaintViewport { pass: t, bounds: s.viewport, clip: RefCell::default() };
                     let show_item = |bounds: &Rect| viewport.show(bounds, clip_item(bounds), 2.0);
 
                     for r in &s.cards {
@@ -1503,7 +1505,7 @@ impl Painter {
                     }
                     for (index, r) in s.separators.iter().enumerate() {
                         if !show_item(r) { continue; }
-                        let _disclosure = s.disclosure_separator_clip(index).map(|clip| ContentClip::rect(&t, clip));
+                        let _disclosure = s.disclosure_separator_clip(index).map(|clip| t.clip(clip));
                         let transition = s.rule_transition(index, |row| &row.separators);
                         let _row_clip = transition.map(row_clip);
                         let _row_opacity = transition.and_then(row_opacity);
@@ -1745,7 +1747,7 @@ impl Painter {
                         t.draw_elevation_border(&outline, gradient, true, px);
                     }
                 }
-                t.finish()
+                Ok(())
             })
         }
     }

@@ -195,7 +195,6 @@ pub struct DrawPass<'a> {
     session: c::DrawingSession<'a>,
     native: &'a ID2D1DeviceContext,
     active: bool,
-    clips: std::cell::Cell<usize>,
 }
 
 pub(super) struct BitmapBrush {
@@ -205,11 +204,11 @@ pub(super) struct BitmapBrush {
 }
 
 #[must_use]
-pub(super) struct Clip<'a>(&'a DrawPass<'a>);
+pub(super) struct Clip<'a>(&'a ID2D1DeviceContext);
 
 impl Drop for Clip<'_> {
     fn drop(&mut self) {
-        self.0.pop_clip();
+        unsafe { self.0.PopAxisAlignedClip() };
     }
 }
 
@@ -266,7 +265,7 @@ impl Drop for OpacityLayer<'_> {
 pub fn draw<T>(
     target: &ID2D1DeviceContext,
     scale: f32,
-    paint: impl FnOnce(DrawPass<'_>) -> Result<T>,
+    paint: impl FnOnce(&mut DrawPass<'_>) -> Result<T>,
 ) -> Result<T> {
     draw_inner(target, scale, None, paint)
 }
@@ -275,7 +274,7 @@ pub(super) fn draw_cached<T>(
     target: &ID2D1DeviceContext,
     scale: f32,
     cache: &std::cell::RefCell<FrameCache>,
-    paint: impl FnOnce(DrawPass<'_>) -> Result<T>,
+    paint: impl FnOnce(&mut DrawPass<'_>) -> Result<T>,
 ) -> Result<T> {
     cache.borrow_mut().begin(target, scale);
     draw_inner(target, scale, Some(cache), paint)
@@ -285,7 +284,7 @@ fn draw_inner<T>(
     target: &ID2D1DeviceContext,
     scale: f32,
     cache: Option<&std::cell::RefCell<FrameCache>>,
-    paint: impl FnOnce(DrawPass<'_>) -> Result<T>,
+    paint: impl FnOnce(&mut DrawPass<'_>) -> Result<T>,
 ) -> Result<T> {
     unsafe {
         target.SetDpi(96.0 * scale, 96.0 * scale);
@@ -293,7 +292,7 @@ fn draw_inner<T>(
         target.BeginDraw();
     }
     let session = c::DrawingSession::from_borrowed_context(target, c::Matrix3x2::identity());
-    paint(DrawPass {
+    let mut pass = DrawPass {
         cache,
         text_shadow: Default::default(),
         shadow_style: std::cell::Cell::new((-1.0, 0.0, false)),
@@ -301,8 +300,12 @@ fn draw_inner<T>(
         session,
         native: target,
         active: true,
-        clips: std::cell::Cell::new(0),
-    })
+    };
+    // Scope clips and layers to the callback. On error or panic, Drop still
+    // closes the pass without masking the original failure.
+    let value = paint(&mut pass)?;
+    pass.end_draw()?;
+    Ok(value)
 }
 
 impl<'a> std::ops::Deref for DrawPass<'a> {
@@ -755,37 +758,19 @@ impl DrawPass<'_> {
         (size.width, size.height)
     }
 
+    /// The clip must be released before the draw pass can call `EndDraw`.
     pub(super) fn clip(&self, rect: &c::Rect) -> Clip<'_> {
-        self.push_clip(rect);
-        Clip(self)
-    }
-
-    pub fn push_clip(&self, r: &c::Rect) {
+        let c::Rect { left, top, right, bottom } = *rect;
         unsafe {
             self.native.PushAxisAlignedClip(
-                &D2D_RECT_F {
-                    left: r.left,
-                    top: r.top,
-                    right: r.right,
-                    bottom: r.bottom,
-                },
+                &D2D_RECT_F { left, top, right, bottom },
                 D2D1_ANTIALIAS_MODE_ALIASED,
             );
-        };
-        self.clips.set(self.clips.get() + 1);
-    }
-    pub fn pop_clip(&self) {
-        assert!(self.clips.get() > 0);
-        unsafe { self.native.PopAxisAlignedClip() };
-        self.clips.set(self.clips.get() - 1);
-    }
-    pub fn finish(mut self) -> Result<()> {
-        self.end_draw()
-    }
-    fn end_draw(&mut self) -> Result<()> {
-        while self.clips.get() > 0 {
-            self.pop_clip();
         }
+        Clip(self.native)
+    }
+
+    fn end_draw(&mut self) -> Result<()> {
         self.active = false;
         unsafe { self.native.EndDraw(None, None) }
     }

@@ -49,7 +49,7 @@ pub fn list_item_pixels(
         let ink = canvas_result(frame.create_solid_brush(ColorF::WHITE))?;
         let name_width = (grid.cell_width - name_left - 8.0).max(1.0);
         frame.clipped_text(name, &format, &Rect::from_xywh(name_left, 0.0, name_width, grid.cell_height), &ink);
-        frame.finish()
+        Ok(())
     }).ok()?;
     Some(Pixels { width, height, data: bitmap.pixels().ok()? })
 }

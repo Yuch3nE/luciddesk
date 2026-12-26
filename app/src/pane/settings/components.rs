@@ -1532,36 +1532,6 @@ impl Scene {
     }
 }
 
-pub(super) struct ContentClip<'a, 'b> {
-    pass: &'a canvas::DrawPass<'b>,
-    active: bool,
-}
-impl<'a, 'b> ContentClip<'a, 'b> {
-    pub fn rect(pass: &'a canvas::DrawPass<'b>, rect: &Rect) -> Self {
-        pass.push_clip(rect);
-        Self { pass, active: true }
-    }
-
-    pub fn navigation(pass: &'a canvas::DrawPass<'b>, scene: &Scene) -> Self {
-        if let Some(viewport) = &scene.navigation_viewport { pass.push_clip(viewport); }
-        Self { pass, active: scene.navigation_viewport.is_some() }
-    }
-    pub fn new(pass: &'a canvas::DrawPass<'b>, scene: &Scene, content: bool) -> Self {
-        let active = content && scene.viewport.is_some();
-        if active {
-            pass.push_clip(&scene.viewport.unwrap());
-        }
-        Self { pass, active }
-    }
-}
-impl Drop for ContentClip<'_, '_> {
-    fn drop(&mut self) {
-        if self.active {
-            self.pass.pop_clip();
-        }
-    }
-}
-
 pub(super) fn text_width(text: &str, size: f32) -> f32 {
     text_width_with_weight(text, size, windows::canvas::FontWeight::NORMAL)
 }

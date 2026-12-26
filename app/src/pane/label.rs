@@ -197,7 +197,7 @@ pub fn raster_scaled(
         });
         let ink = canvas_result(frame.create_solid_brush(ColorF::WHITE))?;
         frame.clipped_layout(&layout, 2.0, padding as f32 / scale, &ink);
-        frame.finish()
+        Ok(())
     })
     .ok()?;
     let mut data = bitmap.pixels().ok()?;

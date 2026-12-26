@@ -218,14 +218,11 @@ impl Scene {
         let drawn = model.options.text_shadow != luciddesk_core::TextShadow::Off
             && dirty.is_some_and(|r| self.gpu.borrow_mut().paint(self, ink, r, opacity));
         if !drawn {
-            canvas::draw_cached(&self.context, scale, &self.cache, |mut target| {
-                if let Some(clip) = &clip {
-                    target.push_clip(clip);
-                }
-                target.clear(ColorF::new(0., 0., 0., 0.));
+            canvas::draw_cached(&self.context, scale, &self.cache, |target| {
                 target.set_text_shadow(contrast.light_text, opacity);
-                self.draw_runs(&target, ink, clip)?;
-                target.finish()
+                let _damage = clip.as_ref().map(|rect| target.clip(rect));
+                target.clear(ColorF::new(0., 0., 0., 0.));
+                self.draw_runs(target, ink, clip)
             })?;
         }
         if ink.finish() {

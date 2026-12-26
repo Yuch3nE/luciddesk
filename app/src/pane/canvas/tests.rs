@@ -19,12 +19,12 @@ fn adaptive_shadow_spreads_ink_without_a_hard_rim() {
         let surface =
             Offscreen::new(&device, (200.0 * scale) as u32, (48.0 * scale) as u32).unwrap();
         let render = |local| {
-            draw(&surface.target, scale, |mut frame| {
+            draw(&surface.target, scale, |frame| {
                 frame.clear(c::ColorF::default());
                 frame.set_text_shadow(false, 0.6);
                 frame.select_text_shadow(0.0, local);
                 frame.shadow_layout(&layout, 10.0, 8.0);
-                frame.finish()
+                Ok(())
             })
             .unwrap();
             surface
@@ -73,7 +73,7 @@ fn clipped_window_border_keeps_coverage_at_the_round_outline() {
                 } else {
                     frame.draw_elevation_border(&outline, gradient, true, 1.0 / scale);
                 }
-                frame.finish()
+                Ok(())
             })
             .unwrap();
             surface.pixels().unwrap()
@@ -116,8 +116,7 @@ fn rounded_clip_layer_clips_interior_content_with_antialiased_corners() {
             .rounded_clip_layer(&outline)
             .expect("rounded clip layer");
         frame.fill_rect(&outline.rect, &fill);
-        drop(_clip);
-        frame.finish()
+        Ok(())
     })
     .unwrap();
     let pixels = surface.pixels().unwrap();
@@ -154,7 +153,7 @@ fn title_folder_emoji_and_latin_text_have_aligned_visual_centers() {
                 let ink = canvas_result(frame.create_solid_brush(WHITE))?;
                 let title = ColorLayout::new("📁AI", &layout, scale)?;
                 frame.draw_color_layout(&title, 0.0, 0.0, &ink);
-                frame.finish()
+                Ok(())
             })
             .unwrap();
             let pixels = surface.pixels().unwrap();
@@ -208,7 +207,7 @@ fn text_uses_grayscale_on_both_opaque_and_transparent_surfaces() {
                 &bounds(4.0, 4.0, 216.0, 46.0),
                 &ink,
             );
-            frame.finish()
+            Ok(())
         })
         .unwrap();
         let pixels = target.pixels().unwrap();
@@ -259,7 +258,7 @@ fn icon_ink_stays_centered_for_mdl2_and_fluent_at_multiple_scales() {
                         frame.clear(c::ColorF::new(0.0, 0.0, 0.0, 0.0));
                         let ink = canvas_result(frame.create_solid_brush(WHITE))?;
                         frame.clipped_icon(glyph, format, &bounds(8.0, 8.0, 48.0, 48.0), &ink);
-                        frame.finish()
+                        Ok(())
                     })
                     .unwrap();
                     surface.pixels().unwrap()
@@ -284,20 +283,37 @@ fn icon_ink_stays_centered_for_mdl2_and_fluent_at_multiple_scales() {
 }
 
 #[test]
+fn draw_reports_deferred_errors_and_recovers_on_the_next_frame() {
+    let device = c::GpuDevice::new_warp().unwrap();
+    let surface = Offscreen::new(&device, 4, 4).unwrap();
+    let clear = || {
+        draw(&surface.target, 1.0, |frame| {
+            frame.clear(c::ColorF::default());
+            Ok(())
+        })
+    };
+    // Clear has no return value. A missing target is reported by EndDraw.
+    unsafe { surface.target.SetTarget(None::<&ID2D1Image>) };
+    assert!(clear().is_err());
+    unsafe { surface.target.SetTarget(&surface.image) };
+    clear().unwrap();
+}
+
+#[test]
 fn failed_bitmap_upload_unwinds_clip_and_draw_before_next_frame() {
     let device = c::GpuDevice::new_warp().unwrap();
     let surface = Offscreen::new(&device, 64, 64).unwrap();
     let failed = draw(&surface.target, 1.0, |frame| {
-        frame.push_clip(&bounds(0.0, 0.0, 8.0, 8.0));
+        let _clip = frame.clip(&bounds(0.0, 0.0, 8.0, 8.0));
         canvas_result(frame.create_bitmap(&[0; 4], 4, 4))?;
-        frame.finish()
+        Ok(())
     });
     assert!(failed.is_err());
     draw(&surface.target, 1.0, |frame| {
         frame.clear(c::ColorF::default());
         let brush = canvas_result(frame.create_solid_brush(WHITE))?;
         frame.fill_rect(&bounds(0.0, 0.0, 64.0, 64.0), &brush);
-        frame.finish()
+        Ok(())
     })
     .unwrap();
     assert!(
@@ -327,7 +343,7 @@ fn text_remains_inside_its_bounds_at_multiple_dpi() {
                 &bounds(0.0, 0.0, 32.0, 32.0),
                 &brush,
             );
-            frame.finish()
+            Ok(())
         })
         .unwrap();
         let pixels = surface.pixels().unwrap();
@@ -361,7 +377,7 @@ fn primitive_fade_matches_layer_alpha_and_restores_the_brush() {
                 pass.fill_highlight(&shape, &ink, 0.5);
             }
             pass.fill_rect(&c::Rect::from_xywh(40.0, 8.0, 24.0, 24.0), &ink);
-            pass.finish()
+            Ok(())
         })
         .unwrap();
         surface.pixels().unwrap()
@@ -397,7 +413,7 @@ fn rounded_bitmap_brush_preserves_the_preview_mapping() {
                 let bitmap = canvas_result(pass.create_bitmap(&pixels, 16, 12))?;
                 pass.draw_bitmap(&bitmap, &shape.rect, 1.0);
             }
-            pass.finish()
+            Ok(())
         })
         .unwrap();
         surface.pixels().unwrap()

@@ -100,7 +100,7 @@ mod tests {
             let target = surface.begin_frame(96, 64)?;
             crate::pane::canvas::draw(&target, 1.0, |pass| {
                 pass.clear(windows_canvas::ColorF::new(0.0, 0.0, 0.0, 0.0));
-                pass.finish()
+                Ok(())
             })?;
             surface.end_frame()?;
             Ok(true)

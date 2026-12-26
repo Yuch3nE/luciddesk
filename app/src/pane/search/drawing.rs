@@ -322,7 +322,7 @@ impl Drawing {
         let list_focused = !focused_hwnd.is_null() && focused_hwnd == hwnd;
         let activity = self.activity.frame(state.busy, now, animate);
         let mut playing = activity.is_some() && animate;
-        crate::pane::canvas::draw_cached(&target, s, &self.frame_cache, |mut target| {
+        crate::pane::canvas::draw_cached(&target, s, &self.frame_cache, |target| {
             target.clear(ColorF::new(0.0, 0.0, 0.0, 0.0));
             let contrast = crate::pane::theme::panel_contrast(
                 model.backdrop,
@@ -350,7 +350,7 @@ impl Drawing {
                 warning,
                 action_hover,
                 scrollbar,
-            ] = canvas_result(self.brushes.get(context, &target, [
+            ] = canvas_result(self.brushes.get(context, target, [
                 ColorF::new(base, base, base, if !native { 1.0 } else if model.options.text_protection { contrast.scrim } else { 0.0 }),
                 ColorF::new(ink, ink, ink, 1.0),
                 ColorF::new(ink, ink, ink, if contrast.light_text { 0.60 } else { 0.56 }),
@@ -765,9 +765,8 @@ impl Drawing {
                 }
             }
             #[cfg(test)]
-            crate::pane::test_support::draw_visibility_marker(&target, &model)?;
-            drop(_content_clip);
-            target.finish()
+            crate::pane::test_support::draw_visibility_marker(target, &model)?;
+            Ok(())
         })
         .map_err(|e| e.to_string())?;
         self.rows.finish_frame();

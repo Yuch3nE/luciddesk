@@ -50,10 +50,9 @@ mod tests {
         let mut palette = Brushes::<1>::default();
         let mut draw = |surface: &canvas::Offscreen, color| {
             canvas::draw(&surface.target, 1.0, |frame| {
-                let [brush] = canvas_result(palette.get(&surface.target, &frame, [color]))?;
+                let [brush] = canvas_result(palette.get(&surface.target, frame, [color]))?;
                 let identity = brush.as_raw_brush().clone();
                 frame.fill_rect(&Rect::from_xywh(0.0, 0.0, 4.0, 4.0), brush);
-                frame.finish()?;
                 Ok(identity)
             }).unwrap()
         };

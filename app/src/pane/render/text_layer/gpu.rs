@@ -198,8 +198,7 @@ impl Pipeline {
         flat.begin(true, scale, tone, false, None);
         canvas::draw_cached(context, scale, &scene.cache, |target| {
             target.clear(ColorF::new(0., 0., 0., 0.));
-            scene.draw_runs(&target, &mut flat, None)?;
-            target.finish()
+            scene.draw_runs(target, &mut flat, None)
         })?;
         Ok(view.ok_or(E_FAIL)?)
     }

@@ -2039,7 +2039,7 @@ fn folder_header_navigation_icons_use_button_bounds_across_scales() {
                 );
                 target.clipped_icon(icon, &renderer.formats.icons, &bounds, &brush);
             }
-            target.finish()
+            Ok(())
         })
         .unwrap();
         let expected = offscreen.pixels().unwrap();

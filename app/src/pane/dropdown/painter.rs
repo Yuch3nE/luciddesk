@@ -79,7 +79,7 @@ impl Painter {
             let height = (bounds.bottom - bounds.top) as f32 / scale;
             let colors = colors(dark);
             let [background, text, disabled, scrollbar, highlight, accent_brush] =
-                canvas_result(self.brushes.get(context, &target, colors))?;
+                canvas_result(self.brushes.get(context, target, colors))?;
             target.clear(ColorF::new(0.0, 0.0, 0.0, 0.0));
             let outer = RoundedRect {
                 rect: Rect::from_xywh(0.0, 0.0, width, height),
@@ -87,11 +87,9 @@ impl Painter {
                 radius_y: style::WINDOW_RADIUS,
             };
             let splitting = band.start != 0 || band.end != bounds.bottom - bounds.top;
-            if splitting {
-                target.push_clip(&Rect::from_xywh(
-                    0.0, band.start as f32 / scale, width, band.len() as f32 / scale,
-                ));
-            }
+            let _split_clip = splitting.then(|| target.clip(&Rect::from_xywh(
+                0.0, band.start as f32 / scale, width, band.len() as f32 / scale,
+            )));
             if !native {
                 if composition_clip {
                     target.fill_rect(&outer.rect, background);
@@ -108,7 +106,7 @@ impl Painter {
             let bar = model.scrollbar(height);
             let row_right = if bar.is_some() { super::SCROLL_HIT_WIDTH } else { style::ITEM_INSET };
             let row_width = (width - style::ITEM_INSET - row_right).max(0.0);
-            target.push_clip(&Rect::from_xywh(0.0, PADDING, width, height - 2.0 * PADDING));
+            let rows = target.clip(&Rect::from_xywh(0.0, PADDING, width, height - 2.0 * PADDING));
             for index in model.range() {
                 let top = PADDING + (index - model.first) as f32 * ROW_HEIGHT;
                 let row = RoundedRect {
@@ -151,7 +149,7 @@ impl Painter {
                     if self.enabled[index] { text } else { disabled },
                 );
             }
-            target.pop_clip();
+            drop(rows);
             if let Some((y, thumb)) = bar {
                 let thickness = model.scroll.width();
                 let mut color = colors[3];
@@ -168,10 +166,7 @@ impl Painter {
                     scrollbar,
                 );
             }
-            if splitting {
-                target.pop_clip();
-            }
-            target.finish()
+            Ok(())
         })
     }
 }

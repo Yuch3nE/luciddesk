@@ -50,13 +50,13 @@ fn plugin_content_draws_through_host_context_and_preserves_the_header() {
                     let bg = if dark { 0.12549 } else { 1.0 };
                     target.clear(windows_canvas::ColorF::new(bg, bg, bg, 1.0));
                     drawing.paint(
-                        &target,
+                        target,
                         &options,
                         windows_canvas::Rect::from_xywh(0.0, 50.0, width, height - 50.0),
                         dark,
                         if dark { 1.0 } else { 0.0 },
                     )?;
-                    target.finish()
+                    Ok(())
                 })
                 .unwrap();
                 let pixels = bitmap.pixels().unwrap();
