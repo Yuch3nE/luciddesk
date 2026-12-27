@@ -163,6 +163,96 @@ impl<'a> SettingsForm<'a> {
             self.y = bottom + Tokens::GAP;
         }
     }
+    /// Conditionally reveal one or more rows with smooth height, clip, and fade.
+    pub fn reveal(
+        &mut self,
+        key: &'static str,
+        visible: bool,
+        content: impl FnOnce(&mut Self),
+    ) {
+        let progress = motions::RevealMotions::progress(key, visible).clamp(0.0, 1.0);
+        if progress <= 0.001 {
+            return;
+        }
+        if visible && progress >= 0.999 {
+            content(self);
+            return;
+        }
+        let top = self.y;
+        let cards_start = self.scene.cards.len();
+        let controls_start = self.scene.controls.len();
+        let text_start = self.scene.text.len();
+        let separators_start = self.scene.separators.len();
+        let tracks_start = self.scene.segment_tracks.len();
+        let pills_start = self.scene.status_pills.len();
+        let badges_start = self.scene.icon_badges.len();
+        content(self);
+        let full_height = (self.y - top).max(0.0);
+        if full_height <= 0.0 {
+            return;
+        }
+        let visible_height = full_height * progress;
+        let slide_y = -(1.0 - progress) * full_height.min(8.0);
+        let shift = |r: &mut Rect| {
+            r.top += slide_y;
+            r.bottom += slide_y;
+        };
+        if self.in_group {
+            // Convert internal multi-row borders into clipped separators inside this reveal.
+            if self.scene.cards.len() > cards_start {
+                for card in &self.scene.cards[cards_start + 1..] {
+                    self.scene.separators.push(Rect::from_xywh(
+                        card.left + Tokens::INSET,
+                        card.top,
+                        card.right - card.left - 2.0 * Tokens::INSET,
+                        1.0,
+                    ));
+                }
+                self.scene.cards.truncate(cards_start + 1);
+                self.scene.cards[cards_start].top = top;
+                self.scene.cards[cards_start].bottom = top + visible_height;
+            }
+        } else {
+            for card in &mut self.scene.cards[cards_start..] {
+                shift(card);
+            }
+        }
+        for control in &mut self.scene.controls[controls_start..] {
+            shift(&mut control.bounds);
+        }
+        for (bounds, _, _) in &mut self.scene.text[text_start..] {
+            shift(bounds);
+        }
+        for separator in &mut self.scene.separators[separators_start..] {
+            shift(separator);
+        }
+        for track in &mut self.scene.segment_tracks[tracks_start..] {
+            shift(&mut track.bounds);
+        }
+        for (bounds, _) in &mut self.scene.status_pills[pills_start..] {
+            shift(bounds);
+        }
+        for (bounds, _, _) in &mut self.scene.icon_badges[badges_start..] {
+            shift(bounds);
+        }
+        self.y = top + visible_height;
+        let opacity = ((progress - 0.06) / 0.94).clamp(0.0, 1.0);
+        let cards_range = if self.in_group {
+            0..0
+        } else {
+            cards_start..self.scene.cards.len()
+        };
+        self.scene.reveal_regions.push(RevealRegion {
+            bounds: Rect::from_xywh(self.x, top, self.width, visible_height),
+            opacity,
+            leaving: !visible,
+            cards: cards_range,
+            controls: controls_start..self.scene.controls.len(),
+            text: text_start..self.scene.text.len(),
+            separators: separators_start..self.scene.separators.len(),
+            segment_tracks: tracks_start..self.scene.segment_tracks.len(),
+        });
+    }
     /// A secondary link belongs to the preceding setting, without another card.
     pub fn footer_link(&mut self, label: &str, action: Action) {
         let card = self.scene.cards.last_mut().unwrap();
@@ -1405,20 +1495,30 @@ impl Scene {
             .filter(|(_, (bounds, _, style))| *style != Tokens::CAPTION_TEXT && bounds.left >= self.content_left)
             .map(|(index, (bounds, _, _))| {
                 let bottom = self.disclosure_text_clip(index).map_or(bounds.bottom, |clip| bounds.bottom.min(clip.bottom));
+                let bottom = self.reveal_region(index, |region| &region.text)
+                    .map_or(bottom, |region| bottom.min(region.bounds.bottom));
                 self.rule_transition(index, |row| &row.text)
                     .map_or(bottom, |transition| bottom.min(transition.row.bounds.bottom))
             })
             .fold(self.content_top, f32::max);
-        self.cards.iter()
-            .chain(self.section_headers.iter().map(|header| &header.bounds))
+        let cards_bottom = self.cards.iter().enumerate()
+            .filter(|(_, r)| r.left >= self.content_left)
+            .map(|(index, r)| {
+                self.reveal_region(index, |region| &region.cards)
+                    .map_or(r.bottom, |region| r.bottom.min(region.bounds.bottom))
+            })
+            .fold(text_bottom, f32::max);
+        self.section_headers.iter().map(|header| &header.bounds)
             .chain(self.destination_changes.iter().map(|change| &change.bounds))
             .chain(self.controls.iter().enumerate().filter(|(index, control)| !Self::fixed_control(control)
-                && self.rule_transition(*index, |row| &row.controls).is_none())
+                && self.rule_transition(*index, |row| &row.controls).is_none()
+                && self.reveal_region(*index, |region| &region.controls).is_none())
                 .map(|(_, control)| &control.bounds))
+            .chain(self.reveal_regions.iter().map(|region| &region.bounds))
             .filter(|r| r.left >= self.content_left)
             .map(|r| r.bottom)
             .chain(self.app_icon.iter().map(|r| r.bottom))
-            .fold(text_bottom, f32::max)
+            .fold(cards_bottom, f32::max)
     }
 
     pub fn disclosure_text_clip(&self, index: usize) -> Option<&Rect> {
@@ -1496,6 +1596,7 @@ impl Scene {
             .chain(self.rule_rows.iter_mut().map(|row| &mut row.bounds))
             .chain(self.rule_transitions.iter_mut().map(|transition| &mut transition.row.bounds))
             .chain(self.disclosure_clips.iter_mut().map(|clip| &mut clip.bounds))
+            .chain(self.reveal_regions.iter_mut().map(|region| &mut region.bounds))
             .chain(self.activity.iter_mut())
         {
             translate(r);

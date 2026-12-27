@@ -240,6 +240,7 @@ fn show_from(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: usize, sou
     let mut timer = motions::FrameTimer::default();
     let mut toggle_motion = motions::ToggleMotions::default();
     let mut interface_motion = motions::InterfaceMotion::default();
+    let mut reveal_motions = motions::RevealMotions::default();
     let mut glass_warmup: Option<super::acrylic::refraction::GlassWarmup> = None;
     let mut scroll_hover = None;
     let prepared = Rc::clone(&host.prepared);
@@ -254,6 +255,10 @@ fn show_from(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: usize, sou
             #[cfg(test)]
             if msg == INSPECT_SNAPSHOT_READS {
                 return Some(snapshot_reads);
+            }
+            #[cfg(test)]
+            if msg == INSPECT_REVEAL {
+                return Some(reveal_motions.is_playing() as isize);
             }
             if msg == WM_TIMER && wp == CONTROL_MOTION_TIMER {
                 if timer.tick(hwnd) {
@@ -495,6 +500,7 @@ fn show_from(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: usize, sou
             }
             if msg == WM_DESTROY {
                 glass_warmup = None;
+                reveal_motions.clear();
                 timer.sync(hwnd, false);
                 unsafe {
                     KillTimer(hwnd, UPDATE_TIMER);
@@ -656,62 +662,69 @@ fn show_from(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: usize, sou
             }
             if msg == WM_SIZE { reveal_navigation = true; }
             let previous_offset = scroll.offset;
-            let scroll_playing = scroll.frame(std::time::Instant::now(), scrollbar::animations_enabled());
+            let frame_now = std::time::Instant::now();
+            let anim_enabled = scrollbar::animations_enabled();
+            let scroll_playing = scroll.frame(frame_now, anim_enabled);
             if (previous_offset - scroll.offset).abs() > 0.001 {
                 scene_key = None;
             }
-            let scene_changed = snapshot_changed || scene_key.as_ref() != Some(&key);
+            let scene_changed = snapshot_changed
+                || scene_key.as_ref() != Some(&key)
+                || (msg == WM_PAINT && reveal_motions.is_playing());
             if scene_changed {
                 hover_tip.hide();
-                let mut body = if let Some(id) = &selected_plugin {
-                    layout::plugin_scene(w, h - TITLE_HEIGHT, id, appearance, options)
-                } else { scene(
-                        w,
-                        h - TITLE_HEIGHT,
-                        page,
-                        search_enabled,
-                        appearance,
-                        options,
-                    ) };
-                if let Some(id) = &selected_plugin {
-                    if let Some((loaded, document)) = &plugin_document && loaded == id {
-                        plugin_content::draw(&mut body, w, id, document.clone());
+                let body = reveal_motions.scope(page, frame_now, anim_enabled, || {
+                    let mut body = if let Some(id) = &selected_plugin {
+                        layout::plugin_scene(w, h - TITLE_HEIGHT, id, appearance, options)
+                    } else { scene(
+                            w,
+                            h - TITLE_HEIGHT,
+                            page,
+                            search_enabled,
+                            appearance,
+                            options,
+                        ) };
+                    if let Some(id) = &selected_plugin {
+                        if let Some((loaded, document)) = &plugin_document && loaded == id {
+                            plugin_content::draw(&mut body, w, id, document.clone());
+                        }
+                    } else if page == 15 {
+                        plugin_page::draw(&mut body, w);
                     }
-                } else if page == 15 {
-                    plugin_page::draw(&mut body, w);
-                }
-                if page == GENERAL_PAGE {
-                    layout::general(&mut body, w, layout::GeneralSettings {
-                        startup: startup_state,
-                        startup_busy,
-                        desktop_double_click,
-                        show_panels_enabled,
-                        show_panels_shortcut,
-                        cli_enabled,
-                        skill_prompt_copied,
-                        language: &chosen_language,
-                        graphics: graphics::View::capture(&graphics_preferences, &mut graphics_adapters),
-                    });
-                }
-                if page == 1 {
-                    layout::desktop_defaults(&mut body, w, layout_defaults);
-                    layout::panel_reset(&mut body, w);
-                }
-                if page == 16 {
-                    classification::settings_entry(&mut body, w, classification_summary);
-                }
-                if page == 11 { layout::fonts_status(&mut body, w, &font_choices, if !fonts_loaded { Some("font-loading") } else if font_load_failed { Some("font-load-failed") } else { None }); }
-                if page == 8 { layout::folder_defaults(&mut body, w, folder_defaults, folder_entry_mode); }
-                if matches!(page,6|9|10) {
-                    if page == 9 {
-                        layout::backup_history(&mut body, w, &backup_view, backup_offset);
-                    } else {
-                        layout::backup_page(&mut body, w, &backup_view, backup_policy, page == 10, reload_succeeded.get());
+                    if page == GENERAL_PAGE {
+                        layout::general(&mut body, w, layout::GeneralSettings {
+                            startup: startup_state,
+                            startup_busy,
+                            desktop_double_click,
+                            show_panels_enabled,
+                            show_panels_shortcut,
+                            cli_enabled,
+                            skill_prompt_copied,
+                            language: &chosen_language,
+                            graphics: graphics::View::capture(&graphics_preferences, &mut graphics_adapters),
+                        });
                     }
-                }
-                if page == 5 {
-                    layout::about_updates(&mut body, w, desktop_connected, diagnostics_copied, &updates.borrow(), auto_check_updates);
-                }
+                    if page == 1 {
+                        layout::desktop_defaults(&mut body, w, layout_defaults);
+                        layout::panel_reset(&mut body, w);
+                    }
+                    if page == 16 {
+                        classification::settings_entry(&mut body, w, classification_summary);
+                    }
+                    if page == 11 { layout::fonts_status(&mut body, w, &font_choices, if !fonts_loaded { Some("font-loading") } else if font_load_failed { Some("font-load-failed") } else { None }); }
+                    if page == 8 { layout::folder_defaults(&mut body, w, folder_defaults, folder_entry_mode); }
+                    if matches!(page,6|9|10) {
+                        if page == 9 {
+                            layout::backup_history(&mut body, w, &backup_view, backup_offset);
+                        } else {
+                            layout::backup_page(&mut body, w, &backup_view, backup_policy, page == 10, reload_succeeded.get());
+                        }
+                    }
+                    if page == 5 {
+                        layout::about_updates(&mut body, w, desktop_connected, diagnostics_copied, &updates.borrow(), auto_check_updates);
+                    }
+                    body
+                });
                 let mut full = with_titlebar(body, w, maximized);
                 full.scroll_to(w, h, &mut scroll.offset);
                 scroll.constrain(full.scroll_max);
@@ -724,7 +737,7 @@ fn show_from(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: usize, sou
                     hover = hover.filter(|&index| full.general_pointer_still_valid(old, index));
                 }
                 cached_scene = Some(full);
-                scene_key = Some(key);
+                scene_key = (!reveal_motions.is_playing()).then_some(key);
             }
             if recording_peek || recording_show_panels {
                 for control in &mut cached_scene.as_mut().unwrap().controls {
@@ -785,7 +798,7 @@ fn show_from(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: usize, sou
                         now,
                         enabled,
                     });
-                    timer.sync(hwnd, scroll_playing || toggling || playing);
+                    timer.sync(hwnd, scroll_playing || toggling || playing || reveal_motions.is_playing());
                     WindowHost::acknowledge_paint(hwnd);
                     host.paint(hwnd, SettingsFrame {
                         scene, bounds, scale, dark,

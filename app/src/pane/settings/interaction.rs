@@ -94,6 +94,15 @@ impl Scene {
             if !contains(&bounds, x, y) {
                 return None;
             }
+            if let Some(region) = self.reveal_region(*index, |r| &r.text) {
+                if region.leaving {
+                    return None;
+                }
+                bounds.left = bounds.left.max(region.bounds.left);
+                bounds.top = bounds.top.max(region.bounds.top);
+                bounds.right = bounds.right.min(region.bounds.right);
+                bounds.bottom = bounds.bottom.min(region.bounds.bottom);
+            }
             let viewport = self.viewport.filter(|_| !self.fixed_list());
             for clip in viewport.iter().chain(self.disclosure_text_clip(*index)) {
                 bounds.left = bounds.left.max(clip.left);
@@ -115,7 +124,14 @@ impl Scene {
             .iter()
             .enumerate()
             .find_map(|(index, control)| {
-                (allowed(index) && control.enabled && self.accepts_pointer(control, x, y))
+                let reveal_ok = match self.reveal_region(index, |r| &r.controls) {
+                    Some(region) => !region.leaving && contains(&region.bounds, x, y),
+                    None => true,
+                };
+                (allowed(index)
+                    && control.enabled
+                    && reveal_ok
+                    && self.accepts_pointer(control, x, y))
                     .then_some(index)
             })
     }
@@ -138,7 +154,12 @@ impl Scene {
                     (at + step) % n
                 }
             })
-            .find(|&index| self.controls[index].enabled)
+            .find(|&index| {
+                self.controls[index].enabled
+                    && self
+                        .reveal_region(index, |r| &r.controls)
+                        .is_none_or(|region| !region.leaving)
+            })
     }
 }
 

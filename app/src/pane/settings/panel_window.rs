@@ -63,6 +63,7 @@ pub(in crate::pane) fn show(state: &Rc<RefCell<PaneApp>>, target: PanelId) -> Re
     let mut scroll_hover: Option<usize> = None;
     let mut toggle_motion = motions::ToggleMotions::default();
     let mut interface_motion = motions::InterfaceMotion::default();
+    let mut reveal_motions = motions::RevealMotions::default();
     let mut timer = motions::FrameTimer::default();
     let mut glass_warmup: Option<super::acrylic::refraction::GlassWarmup> = None;
     let mut native_title = title.clone();
@@ -154,6 +155,7 @@ pub(in crate::pane) fn show(state: &Rc<RefCell<PaneApp>>, target: PanelId) -> Re
                         let window = app.panel_settings.take();
                         drop(app);
                         glass_warmup = None;
+                        reveal_motions.clear();
                         timer.sync(hwnd, false);
                         lifecycle::stop_window(hwnd);
                         drop(window);
@@ -220,7 +222,9 @@ pub(in crate::pane) fn show(state: &Rc<RefCell<PaneApp>>, target: PanelId) -> Re
                     let (scene, dark) = {
                         let app = state.try_borrow().ok()?;
                         (
-                            build_scene(&app, target, (w, h), maximized, tab, &mut scroll.offset, press.as_ref().and_then(|p| p.preview.as_ref())),
+                            reveal_motions.scope(tab, now, enabled, || {
+                                build_scene(&app, target, (w, h), maximized, tab, &mut scroll.offset, press.as_ref().and_then(|p| p.preview.as_ref()))
+                            }),
                             scene_dark(&app, target),
                         )
                     };
@@ -247,7 +251,7 @@ pub(in crate::pane) fn show(state: &Rc<RefCell<PaneApp>>, target: PanelId) -> Re
                             now,
                             enabled,
                         });
-                        timer.sync(hwnd, toggling || playing || (scroll_playing && (scroll.offset - scroll.target).abs() > 0.01));
+                        timer.sync(hwnd, toggling || playing || reveal_motions.is_playing() || (scroll_playing && (scroll.offset - scroll.target).abs() > 0.01));
                         host.paint(hwnd, SettingsFrame {
                             scene: &scene, bounds, scale, dark, material: scene.material,
                             hover, focus: if keyboard_focus { focus } else { None },
@@ -273,7 +277,9 @@ pub(in crate::pane) fn show(state: &Rc<RefCell<PaneApp>>, target: PanelId) -> Re
                     let key = wp as u16;
                     let scene = {
                         let app = state.try_borrow().ok()?;
-                        build_scene(&app, target, (w, h), maximized, tab, &mut scroll.offset, None)?
+                        reveal_motions.sample_scope(|| {
+                            build_scene(&app, target, (w, h), maximized, tab, &mut scroll.offset, None)
+                        })?
                     };
                     let current = focus.and_then(|i| scene.controls.get(i)).filter(|c| c.enabled);
                     let open_combo = controls::combo_shortcut(current, msg, key);
@@ -324,7 +330,9 @@ pub(in crate::pane) fn show(state: &Rc<RefCell<PaneApp>>, target: PanelId) -> Re
                     }
                     let scene = {
                         let app = state.borrow();
-                        build_scene(&app, target, (w, h), maximized, tab, &mut scroll.offset, press.as_ref().and_then(|p| p.preview.as_ref()))
+                        reveal_motions.sample_scope(|| {
+                            build_scene(&app, target, (w, h), maximized, tab, &mut scroll.offset, press.as_ref().and_then(|p| p.preview.as_ref()))
+                        })
                     };
                     let Some(scene) = scene else { return Some(0); };
                     scroll_max = scene.scroll_max;

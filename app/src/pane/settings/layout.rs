@@ -78,7 +78,7 @@ pub(super) fn general(s: &mut Scene, width: f32, settings: GeneralSettings<'_>) 
             settings.show_panels_enabled,
             Action::ShowPanelsEnable,
         );
-        if settings.show_panels_enabled {
+        form.reveal("show-panels-shortcut", settings.show_panels_enabled, |form| {
             let status = show_hotkey::status();
             form.shortcut(
                 crate::i18n::text("ui-global-shortcut"),
@@ -91,7 +91,7 @@ pub(super) fn general(s: &mut Scene, width: f32, settings: GeneralSettings<'_>) 
                 Action::ShowPanelsShortcut,
                 Action::ShowPanelsReset,
             );
-        }
+        });
     });
     form.section(crate::i18n::text("agent-section"));
     form.group(|form| {
@@ -101,7 +101,7 @@ pub(super) fn general(s: &mut Scene, width: f32, settings: GeneralSettings<'_>) 
             settings.cli_enabled,
             Action::CliEnabled(!settings.cli_enabled),
         );
-        if settings.cli_enabled {
+        form.reveal("agent-skill", settings.cli_enabled, |form| {
             form.button(
                 crate::i18n::text("agent-skill-title"),
                 crate::i18n::text("agent-skill-description"),
@@ -112,7 +112,7 @@ pub(super) fn general(s: &mut Scene, width: f32, settings: GeneralSettings<'_>) 
                 }),
                 Action::CopySkillPrompt,
             );
-        }
+        });
     });
     form.diagnostics();
 }
@@ -865,22 +865,31 @@ pub(super) fn theme_materials(
             _ => crate::i18n::text("ui-acrylic-frosted-glass"),
         };
         form.material_preview(name, appearance.1);
-        if let Backdrop::Solid { color, opacity } = appearance.1 {
-            form.color_button(
-                crate::i18n::text("ui-background-color"),
-                color,
-            );
-            let value = (opacity * 100.0).round() as u8;
-            form.slider(
-                crate::i18n::text("ui-panel-opacity"),
-                crate::i18n::text("ui-lower-values-make-the-background-more-transparent"),
-                Slider::linear(f32::from(value), 100.0),
-                &format!("{value}%"),
-                Action::Opacity(value),
-            );
-            form.footer_link(crate::i18n::text("ui-reset-solid-color"), Action::SolidReset);
-        }
-        if let Some(value) = material_strength {
+        let (solid_color, solid_opacity) = match appearance.1 {
+            Backdrop::Solid { color, opacity } => (color, opacity),
+            _ => match Backdrop::solid_default(theme::is_dark(appearance.0)) {
+                Backdrop::Solid { color, opacity } => (color, opacity),
+                _ => (0x202020, 0.85),
+            },
+        };
+        form.reveal(
+            "solid-style",
+            matches!(appearance.1, Backdrop::Solid { .. }),
+            |form| {
+                form.color_button(crate::i18n::text("ui-background-color"), solid_color);
+                let value = (solid_opacity * 100.0).round() as u8;
+                form.slider(
+                    crate::i18n::text("ui-panel-opacity"),
+                    crate::i18n::text("ui-lower-values-make-the-background-more-transparent"),
+                    Slider::linear(f32::from(value), 100.0),
+                    &format!("{value}%"),
+                    Action::Opacity(value),
+                );
+                form.footer_link(crate::i18n::text("ui-reset-solid-color"), Action::SolidReset);
+            },
+        );
+        form.reveal("material-strength", material_strength.is_some(), |form| {
+            let value = material_strength.unwrap_or(50);
             form.slider(
                 crate::i18n::text("ui-effect-strength"),
                 crate::i18n::text("ui-from-transparent-to-dense-the-center-is-the-default"),
@@ -893,7 +902,7 @@ pub(super) fn theme_materials(
                 Action::Strength(value),
             );
             form.footer_link(crate::i18n::text("ui-reset-material"), Action::StrengthReset);
-        }
+        });
     });
     if panel.is_none() {
         form.group(|form| {
@@ -1149,7 +1158,7 @@ pub(super) fn file_preview(
             (crate::i18n::text("ui-refresh"), Action::RefreshProgramStatus),
         ]);
     });
-    if value.enabled {
+    form.reveal("peek-shortcut", value.enabled, |form| {
         form.section(crate::i18n::text("ui-keyboard-shortcut"));
         form.shortcut(
             crate::i18n::text("ui-preview-shortcut"),
@@ -1158,7 +1167,7 @@ pub(super) fn file_preview(
             Action::PeekShortcut,
             Action::PeekReset,
         );
-    }
+    });
 }
 
 // Shared by the live page and raster tests so status and actions use the same layout.
@@ -1338,7 +1347,7 @@ pub(super) fn backup_page(
                 policy.enabled,
                 Action::BackupPolicy(recovery::Policy { enabled: !policy.enabled, ..policy }),
             );
-            if policy.enabled {
+            form.reveal("backup-policy", policy.enabled, |form| {
                 form.dropdown(
                     crate::i18n::text("ui-backup-interval"),
                     crate::i18n::text("ui-how-often-automatic-backups-run"),
@@ -1372,7 +1381,7 @@ pub(super) fn backup_page(
                     ))
                     .collect(),
                 );
-            }
+            });
         });
         form.section(crate::i18n::text("ui-backup-restore"));
         form.group(|form| {

@@ -47,6 +47,115 @@ pub(super) struct ToggleMotions {
     pub positions: HashMap<usize, f32>,
 }
 
+/// Animates conditional setting blocks (expand/collapse height + fade) per page.
+#[derive(Default)]
+pub(super) struct RevealMotions {
+    page: Option<usize>,
+    tracks: HashMap<&'static str, (ScalarMotion, f32)>,
+    seen: Vec<&'static str>,
+    now: Option<Instant>,
+    enabled: bool,
+    playing: bool,
+}
+
+#[derive(Clone, Copy)]
+struct ActiveReveal {
+    ptr: *mut RevealMotions,
+    readonly: bool,
+}
+
+thread_local! {
+    static ACTIVE_REVEAL: std::cell::Cell<Option<ActiveReveal>> = const { std::cell::Cell::new(None) };
+}
+
+impl RevealMotions {
+    pub fn clear(&mut self) {
+        self.page = None;
+        self.tracks.clear();
+        self.seen.clear();
+        self.playing = false;
+    }
+
+    pub fn is_playing(&self) -> bool {
+        self.playing
+    }
+
+    /// Evaluate conditional blocks during a paint/layout rebuild, advancing animations.
+    pub fn scope<R>(
+        &mut self,
+        page: usize,
+        now: Instant,
+        enabled: bool,
+        build: impl FnOnce() -> R,
+    ) -> R {
+        if self.page != Some(page) {
+            self.page = Some(page);
+            self.tracks.clear();
+        }
+        self.seen.clear();
+        self.now = Some(now);
+        self.enabled = enabled;
+        self.playing = false;
+        let previous = ACTIVE_REVEAL.replace(Some(ActiveReveal {
+            ptr: std::ptr::from_mut(self),
+            readonly: false,
+        }));
+        struct Guard(Option<ActiveReveal>);
+        impl Drop for Guard {
+            fn drop(&mut self) {
+                ACTIVE_REVEAL.set(self.0.take());
+            }
+        }
+        let _guard = Guard(previous);
+        let result = build();
+        self.tracks.retain(|key, _| self.seen.contains(key));
+        result
+    }
+
+    /// Sample the last painted reveal progress without starting or advancing animations.
+    pub fn sample_scope<R>(&self, build: impl FnOnce() -> R) -> R {
+        let previous = ACTIVE_REVEAL.replace(Some(ActiveReveal {
+            ptr: std::ptr::from_ref(self).cast_mut(),
+            readonly: true,
+        }));
+        struct Guard(Option<ActiveReveal>);
+        impl Drop for Guard {
+            fn drop(&mut self) {
+                ACTIVE_REVEAL.set(self.0.take());
+            }
+        }
+        let _guard = Guard(previous);
+        build()
+    }
+
+    pub fn progress(key: &'static str, visible: bool) -> f32 {
+        let target = f32::from(u8::from(visible));
+        let Some(active) = ACTIVE_REVEAL.get() else {
+            return target;
+        };
+        if active.readonly {
+            let motions = unsafe { &*active.ptr };
+            return motions.tracks.get(key).map_or(target, |(_, value)| *value);
+        }
+        let motions = unsafe { &mut *active.ptr };
+        if !motions.seen.contains(&key) {
+            motions.seen.push(key);
+        }
+        let now = motions.now.unwrap_or_else(Instant::now);
+        let enabled = motions.enabled;
+        let (motion, last) = motions
+            .tracks
+            .entry(key)
+            .or_insert_with(|| (ScalarMotion::settled(target), target));
+        let (value, moving) = motion.retarget(target, now, enabled, SETTINGS_DURATION);
+        *last = value;
+        if moving || (value - target).abs() > 0.0001 {
+            motions.playing = true;
+        }
+        value
+    }
+}
+
 impl ToggleMotions {
     pub fn clear(&mut self) {
         self.tracks.clear();

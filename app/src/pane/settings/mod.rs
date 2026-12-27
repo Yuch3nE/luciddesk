@@ -41,6 +41,8 @@ const SELECT_TEST_PAGE: u32 = WM_APP + 199;
 const INSPECT_SNAPSHOT_READS: u32 = WM_APP + 200;
 #[cfg(test)]
 const INSPECT_PAGE: u32 = WM_APP + 201;
+#[cfg(test)]
+const INSPECT_REVEAL: u32 = WM_APP + 202;
 
 pub(super) fn refresh_snapshot(hwnd: windows_sys::Win32::Foundation::HWND) {
     unsafe { PostMessageW(hwnd, REFRESH_SNAPSHOT, 0, 0); }
@@ -185,6 +187,7 @@ struct Scene {
     rule_rows: Vec<RuleRow>,
     rule_transitions: Vec<RuleRowTransition>,
     disclosure_clips: Vec<DisclosureClip>,
+    reveal_regions: Vec<RevealRegion>,
     activity: Option<Rect>,
     rule_grip_hover: Option<usize>,
     rule_grip_pressed: Option<usize>,
@@ -232,6 +235,7 @@ impl Scene {
             rule_rows: Vec::new(),
             rule_transitions: Vec::new(),
             disclosure_clips: Vec::new(),
+            reveal_regions: Vec::new(),
             activity: None,
             rule_grip_hover: None,
             rule_grip_pressed: None,
@@ -251,6 +255,25 @@ impl Scene {
         let next = self.rule_transitions.partition_point(|row| range(&row.row).end <= index);
         self.rule_transitions.get(next).filter(|row| range(&row.row).contains(&index))
     }
+
+    fn reveal_region(
+        &self, index: usize, range: fn(&RevealRegion) -> &std::ops::Range<usize>,
+    ) -> Option<&RevealRegion> {
+        self.reveal_regions
+            .iter()
+            .find(|region| range(region).contains(&index))
+    }
+}
+
+struct RevealRegion {
+    bounds: Rect,
+    opacity: f32,
+    leaving: bool,
+    cards: std::ops::Range<usize>,
+    controls: std::ops::Range<usize>,
+    text: std::ops::Range<usize>,
+    separators: std::ops::Range<usize>,
+    segment_tracks: std::ops::Range<usize>,
 }
 
 struct DisclosureClip {

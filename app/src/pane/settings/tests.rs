@@ -2465,6 +2465,14 @@ fn control_position(
     fraction: f32,
 ) -> isize {
     unsafe {
+        // The reference scene below uses the final row bounds. Advance the
+        // native layout until its conditional rows match those bounds.
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+        while SendMessageW(hwnd, INSPECT_REVEAL, 0, 0) != 0 {
+            assert!(std::time::Instant::now() < deadline, "settings rows never settled");
+            std::thread::sleep(std::time::Duration::from_millis(8));
+            SendMessageW(hwnd, WM_PAINT, 0, 0);
+        }
         // Reset actual scrolling, then locate the semantic control in the current layout.
         let scale = GetDpiForWindow(hwnd).max(96) as f32 / 96.0;
         let mut pointer = windows_sys::Win32::Foundation::POINT {

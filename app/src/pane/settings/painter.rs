@@ -665,6 +665,8 @@ impl Painter {
                 let content_clip = |active| s.viewport.filter(|_| active).map(|rect| t.clip(&rect));
                 let row_clip = |transition: &RuleRowTransition| t.clip(&transition.row.visual_bounds());
                 let row_opacity = |transition: &RuleRowTransition| t.opacity_layer(&transition.row.visual_bounds(), transition.opacity);
+                let reveal_clip = |region: &RevealRegion| t.clip(&region.bounds);
+                let reveal_opacity = |region: &RevealRegion| t.opacity_layer(&region.bounds, region.opacity);
                 let floating = s.floating_rule.map(|index| &s.rule_rows[index]);
                 let mut grip_canvas = WidgetCanvas { ..widget_canvas };
                 let paint_control = |i: usize, c: &Control, raised: bool| -> windows::core::Result<()> {
@@ -672,7 +674,10 @@ impl Painter {
                     let transition = s.rule_transition(i, |row| &row.controls);
                     let _row_clip = transition.map(row_clip);
                     let _row_opacity = transition.and_then(row_opacity);
-                    let interactive = !raised && transition.is_none();
+                    let reveal = s.reveal_region(i, |region| &region.controls);
+                    let _reveal_clip = reveal.map(reveal_clip);
+                    let _reveal_opacity = reveal.and_then(reveal_opacity);
+                    let interactive = !raised && transition.is_none() && reveal.is_none_or(|region| !region.leaving);
                     let animation = motion.controls.get(&i).copied().filter(|_| interactive).unwrap_or_default();
                     let mut widget_canvas = WidgetCanvas {
                         motion: animation,
@@ -1171,6 +1176,9 @@ impl Painter {
                     let transition = s.rule_transition(index, |row| &row.text);
                     let _row_clip = transition.map(row_clip);
                     let _row_opacity = transition.and_then(row_opacity);
+                    let reveal = s.reveal_region(index, |region| &region.text);
+                    let _reveal_clip = reveal.map(reveal_clip);
+                    let _reveal_opacity = reveal.and_then(reveal_opacity);
                     if *size == Tokens::TITLE_BADGE {
                         // Snap the entire badge before positioning its glyphs. At fractional
                         // DPI the icon and body fonts can round their baselines differently.
@@ -1266,8 +1274,11 @@ impl Painter {
                     let viewport = PaintViewport { pass: t, bounds: s.viewport, clip: RefCell::default() };
                     let show_item = |bounds: &Rect| viewport.show(bounds, clip_item(bounds), 2.0);
 
-                    for r in &s.cards {
+                    for (index, r) in s.cards.iter().enumerate() {
                         if !show_item(r) { continue; }
+                        let reveal = s.reveal_region(index, |region| &region.cards);
+                        let _reveal_clip = reveal.map(reveal_clip);
+                        let _reveal_opacity = reveal.and_then(reveal_opacity);
                         let rr = RoundedRect::uniform(*r, Tokens::CARD_RADIUS);
                         t.fill_rounded_rect(&rr, card);
                         t.draw_rounded_rect(&inset_rr(*r, Tokens::CARD_RADIUS, px), card_border, px);
@@ -1366,6 +1377,9 @@ impl Painter {
                     for (track_index, track) in s.segment_tracks.iter().enumerate() {
                         let r = &track.bounds;
                         if !show_item(r) { continue; }
+                        let reveal = s.reveal_region(track_index, |region| &region.segment_tracks);
+                        let _reveal_clip = reveal.map(reveal_clip);
+                        let _reveal_opacity = reveal.and_then(reveal_opacity);
                         let mut canvas = WidgetCanvas { ..widget_canvas };
                         widgets::SegmentedTrack::paint_track(&mut canvas, components::widget_bounds(*r));
                         let selected_idx = track.members.clone()
@@ -1406,6 +1420,9 @@ impl Painter {
                         let transition = s.rule_transition(index, |row| &row.separators);
                         let _row_clip = transition.map(row_clip);
                         let _row_opacity = transition.and_then(row_opacity);
+                        let reveal = s.reveal_region(index, |region| &region.separators);
+                        let _reveal_clip = reveal.map(reveal_clip);
+                        let _reveal_opacity = reveal.and_then(reveal_opacity);
                         t.fill_rect(
                             &Rect::from_xywh(
                                 r.left,
