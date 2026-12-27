@@ -343,7 +343,7 @@ backup-workspace-save-pending = 工作區仍有變更等待儲存，請稍後再
 backup-source-path-invalid = 請選擇使用絕對路徑的備份檔案。路徑不能包含控制字元或替代資料流。
 backup-source-path-reserved = 請選擇獨立的備份檔案。無法使用目前的資料庫或設定檔。
 backup-source-not-standalone = 請選擇獨立的備份檔案。檔案不能附帶 WAL 記錄檔（-wal）。
-backup-source-size-limit = 備份檔案超過 64 MiB 上限。
+backup-insufficient-space = 磁碟空間不足。需要 { $required } 位元組，可用 { $available } 位元組。
 configuration-reloaded = 已重新載入並套用設定。
 
 # 正在导出…

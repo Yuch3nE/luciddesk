@@ -12,7 +12,7 @@ mod monitor_layout;
 #[cfg(test)]
 mod system_monitor_tests;
 mod recovery;
-pub use recovery::RestoreStatus;
+pub use recovery::{BackupCapture, RestoreStatus};
 mod schema;
 mod tabs;
 
@@ -29,6 +29,8 @@ use desktop_items::{DesktopWrite, load_desktop_items, write_desktop_items};
 /// Stores workspace state and, for file-backed stores, application preferences.
 pub struct WorkspaceStore {
     connection: Connection,
+    // Dropped after the connection closes, including on Windows.
+    snapshot_directory: Option<tempfile::TempDir>,
     config: Option<std::cell::RefCell<config::ConfigFile>>,
     on_change: Option<Box<dyn Fn() + Send>>,
     committed_changes: std::cell::Cell<u64>,
@@ -193,6 +195,7 @@ impl WorkspaceStore {
         initialize_schema(&connection, schema_check)?;
         Ok(Self {
             connection,
+            snapshot_directory: None,
             config: None,
             on_change: None,
             committed_changes: std::cell::Cell::new(0),

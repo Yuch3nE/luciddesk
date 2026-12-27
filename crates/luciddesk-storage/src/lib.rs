@@ -3,7 +3,9 @@
 //! Open a [`WorkspaceStore`] to load and save domain values from `luciddesk-core`.
 //! Failures are reported through [`StoreError`].
 mod error;
+mod space;
 mod store;
 
 pub use error::StoreError;
-pub use store::{FolderPreferences, RestoreStatus, SettingValue, WorkspaceStore};
+pub use space::check_backup_space;
+pub use store::{BackupCapture, FolderPreferences, RestoreStatus, SettingValue, WorkspaceStore};

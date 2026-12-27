@@ -343,7 +343,7 @@ backup-workspace-save-pending = ワークスペースの変更を保存中です
 backup-source-path-invalid = 絶対パスでバックアップファイルを指定してください。制御文字や代替データストリームは使用できません。
 backup-source-path-reserved = 単独のバックアップファイルを選択してください。現在のデータベースや設定ファイルは使用できません。
 backup-source-not-standalone = WAL ファイル（-wal）が付属していない、単独のバックアップファイルを選択してください。
-backup-source-size-limit = バックアップファイルが上限の 64 MiB を超えています。
+backup-insufficient-space = ディスクの空き容量が不足しています。必要な容量は { $required } バイト、空き容量は { $available } バイトです。
 configuration-reloaded = 設定を再読み込みして適用しました。
 
 # 正在导出…

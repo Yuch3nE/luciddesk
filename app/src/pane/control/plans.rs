@@ -218,12 +218,15 @@ impl Plans {
             } => backup.staged_bytes,
             _ => 0,
         };
-        let mut bytes = staged(&plan) + self.pending.iter().map(staged).sum::<u64>();
-        while bytes > MAX_STAGED_BYTES {
+        // This is an eviction budget, not a source-size limit. A large preview
+        // may hold the budget alone until it expires, is applied or is replaced.
+        let incoming = staged(&plan);
+        let mut bytes: u128 = self.pending.iter().map(|p| u128::from(staged(p))).sum();
+        while incoming > 0 && bytes > u128::from(MAX_STAGED_BYTES.saturating_sub(incoming)) {
             let Some(index) = self.pending.iter().position(|p| staged(p) > 0) else {
                 break;
             };
-            bytes -= staged(&self.pending.remove(index).unwrap());
+            bytes -= u128::from(staged(&self.pending.remove(index).unwrap()));
         }
         if self.pending.len() == 64 {
             self.pending.pop_front();

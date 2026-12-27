@@ -1,6 +1,6 @@
 //! Configuration backup history and serialized background operations.
 use super::*;
-use luciddesk_storage::RestoreStatus;
+use luciddesk_storage::{BackupCapture, RestoreStatus, check_backup_space};
 use std::{
     path::PathBuf,
     sync::mpsc,
@@ -107,6 +107,11 @@ impl From<luciddesk_storage::StoreError> for Message {
     fn from(error: luciddesk_storage::StoreError) -> Self {
         match error {
             luciddesk_storage::StoreError::MissingBackupConfig => Self::key("backup-config-missing"),
+            luciddesk_storage::StoreError::InsufficientBackupSpace { required, available } => {
+                Self::format("backup-insufficient-space", [
+                    ("required", required.to_string().into()), ("available", available.to_string().into()),
+                ])
+            }
             other => other.to_string().into(),
         }
     }
@@ -202,7 +207,6 @@ pub(super) fn directory(s: &PaneApp) -> Result<PathBuf, Message> {
         .ok_or_else(|| Message::key("configuration-directory-path-unavailable"))
 }
 
-const MAX_BACKUP_BYTES: u64 = 64 * 1024 * 1024;
 pub(super) const STAGED_BACKUP: &str = "restore.db";
 
 pub(super) fn validate_backup_path(path: &Path) -> Result<(), Message> {
@@ -254,8 +258,8 @@ impl BackupPaths {
         self.stage_with_source(path).map(|(temporary, _)| temporary)
     }
 
-    fn stage_with_source(&self, path: &Path) -> Result<(tempfile::TempDir, std::fs::File), Message> {
-        use std::{io::Read, os::windows::fs::OpenOptionsExt};
+    fn open_source(&self, path: &Path) -> Result<std::fs::File, Message> {
+        use std::os::windows::fs::OpenOptionsExt;
         use windows_sys::Win32::Storage::FileSystem::FILE_SHARE_READ;
 
         validate_backup_path(path)?;
@@ -268,7 +272,7 @@ impl BackupPaths {
         }
         // Hold a read-only share while copying the source. An open writer or a
         // replacement at this path must not race with the frozen snapshot.
-        let mut input = std::fs::OpenOptions::new().read(true).share_mode(FILE_SHARE_READ)
+        let input = std::fs::OpenOptions::new().read(true).share_mode(FILE_SHARE_READ)
             .open(&resolved).map_err(|error| error.to_string())?;
         let metadata = input.metadata().map_err(|error| error.to_string())?;
         let mut wal = resolved.into_os_string();
@@ -276,28 +280,44 @@ impl BackupPaths {
         if !metadata.is_file() || Path::new(&wal).try_exists().map_err(|error| error.to_string())? {
             return Err(Message::key("backup-source-not-standalone"));
         }
-        if metadata.len() > MAX_BACKUP_BYTES {
-            return Err(Message::key("backup-source-size-limit"));
-        }
+        Ok(input)
+    }
+
+    fn stage_with_source(&self, path: &Path) -> Result<(tempfile::TempDir, std::fs::File), Message> {
+        use std::io::{BufReader, Read};
+        let input = self.open_source(path)?;
+        let expected = input.metadata().map_err(|error| error.to_string())?.len();
         let temporary = tempfile::tempdir().map_err(|error| error.to_string())?;
+        check_backup_space(temporary.path(), expected)?;
         let mut output = std::fs::File::create(temporary.path().join(STAGED_BACKUP))
             .map_err(|error| error.to_string())?;
-        let copied = std::io::copy(&mut (&mut input).take(MAX_BACKUP_BYTES + 1), &mut output)
+        let mut reader = BufReader::with_capacity(256 * 1024, (&input).take(expected));
+        let copied = std::io::copy(&mut reader, &mut output)
             .map_err(|error| error.to_string())?;
-        if copied > MAX_BACKUP_BYTES {
-            return Err(Message::key("backup-source-size-limit"));
+        if copied != expected || input.metadata().map_err(|error| error.to_string())?.len() != expected {
+            return Err(Message::key("backup-source-not-standalone"));
         }
         Ok((temporary, input))
+    }
+
+    fn matches_snapshot(&self, path: &Path, snapshot: &WorkspaceStore) -> Result<bool, Message> {
+        let (staged, _source) = self.stage_with_source(path)?;
+        let (backup, _) = WorkspaceStore::validate_backup(&staged.path().join(STAGED_BACKUP))?;
+        Ok(backup.same_backup_content(snapshot)?)
     }
 }
 
 const MANIFEST_VERSION: &str = "backup_manifest_version";
 
-pub(super) fn snapshot(store: &WorkspaceStore) -> Result<WorkspaceStore, String> {
-    let snapshot = store.backup_snapshot().map_err(|error| error.to_string())?;
-    snapshot.save_preference(MANIFEST_VERSION, env!("CARGO_PKG_VERSION"))
-        .map_err(|error| error.to_string())?;
+pub(super) fn finish_snapshot(capture: BackupCapture) -> Result<WorkspaceStore, luciddesk_storage::StoreError> {
+    let snapshot = capture.finish()?;
+    snapshot.save_preference(MANIFEST_VERSION, env!("CARGO_PKG_VERSION"))?;
     Ok(snapshot)
+}
+
+#[cfg(test)]
+fn snapshot(store: &WorkspaceStore) -> Result<WorkspaceStore, luciddesk_storage::StoreError> {
+    finish_snapshot(store.capture_backup()?)
 }
 
 fn require_saved_workspace(state: &PaneApp) -> Result<(), Message> {
@@ -346,10 +366,18 @@ pub(super) fn records(directory: &Path) -> std::io::Result<Vec<Record>> {
         }
         let name = entry.file_name();
         let name = name.to_string_lossy();
-        let kind = if name.starts_with("auto-") {
+        let candidate = if name.starts_with("auto-") {
             BackupKind::Automatic
         } else if name.starts_with("before-restore-") {
             BackupKind::BeforeRestore
+        } else {
+            BackupKind::Manual
+        };
+        // Older files, renamed copies and unreadable manifests stay user-owned.
+        let kind = if candidate != BackupKind::Manual
+            && WorkspaceStore::is_managed_backup(&path).unwrap_or(false)
+        {
+            candidate
         } else {
             BackupKind::Manual
         };
@@ -364,25 +392,34 @@ pub(super) fn records(directory: &Path) -> std::io::Result<Vec<Record>> {
     result.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| b.1.path.cmp(&a.1.path)));
     Ok(result.into_iter().map(|(_, r)| r).collect())
 }
-fn cleanup(directory: &Path, prefix: &str, keep: usize) -> Option<Message> {
+fn cleanup(directory: &Path, kind: BackupKind, keep: usize, protected: &Path) -> Option<Message> {
+    let warning = |failed: usize| Message::format("ui-old-backups-not-removed", [("failed", failed.to_string().into())]);
+    let Ok(history) = records(directory) else { return Some(warning(1)); };
+    if kind == BackupKind::Manual || !history.iter().any(|r| r.kind == kind && r.path == protected) {
+        return None;
+    }
+    // Reserve a slot explicitly. File times can go backwards between snapshots.
     let mut failed = 0;
-    for record in records(directory).unwrap_or_default()
-        .into_iter()
-        .filter(|r| r.path.file_name().is_some_and(|name| name.to_string_lossy().starts_with(prefix)))
-        .skip(keep)
+    for record in history.into_iter()
+        .filter(|r| r.kind == kind && r.path != protected)
+        .skip(keep.saturating_sub(1))
     {
         if std::fs::remove_file(record.path).is_err() {
             failed += 1;
         }
     }
-    (failed > 0).then(|| Message::format("ui-old-backups-not-removed", [("failed", failed.to_string().into())]))
+    (failed > 0).then(|| warning(failed))
 }
 fn save_snapshot(
     store: &WorkspaceStore,
     directory: &Path,
-    label: &str,
-    keep: usize,
-) -> Result<(PathBuf, Option<Message>), String> {
+    kind: BackupKind,
+) -> Result<PathBuf, Message> {
+    let label = match kind {
+        BackupKind::Automatic => "auto",
+        BackupKind::Manual => "manual",
+        BackupKind::BeforeRestore => "before-restore",
+    };
     std::fs::create_dir_all(directory).map_err(|e| e.to_string())?;
     let mut path = directory.join(name(label));
     // Never overwrite another snapshot, even when the clock moves backwards.
@@ -395,13 +432,11 @@ fn save_snapshot(
                 .as_nanos()
         ));
     }
-    store.export_backup(&path).map_err(|e| e.to_string())?;
-    let warning = match label {
-        "auto" => cleanup(directory, "auto-", keep),
-        "before-restore" => cleanup(directory, "before-restore-", 5),
-        _ => None,
-    };
-    Ok((path, warning))
+    match kind {
+        BackupKind::Manual => store.export_backup(&path)?,
+        _ => store.export_managed_backup(&path)?,
+    }
+    Ok(path)
 }
 fn begin(
     state: &Rc<RefCell<PaneApp>>,
@@ -678,34 +713,27 @@ fn create(state: &Rc<RefCell<PaneApp>>, automatic: bool) -> Result<(), Message> 
     if view(&state.borrow()).busy {
         return Err(Message::key("ui-a-backup-task-is-running-please-wait"));
     }
-    let (snapshot, policy, revision) = {
+    let (capture, policy, revision, paths) = {
         let s = state.borrow();
         require_saved_workspace(&s)?;
         (
-            snapshot(&s.store)?,
+            s.store.capture_backup()?,
             Policy::load(&s.store)?,
             s.store.change_count(),
+            BackupPaths::new(&s),
         )
     };
     begin(state, "ui-creating-backup", move |directory| {
-        if automatic {
-            if let Some(previous) = records(&directory).unwrap_or_default().first() {
-                if WorkspaceStore::backup_file_content(&previous.path)
-                    .ok()
-                    .as_ref()
-                    == Some(&snapshot.backup_content().map_err(|e| e.to_string())?)
-                {
-                    return Ok(Outcome::Unchanged(revision));
-                }
-            }
+        let snapshot = finish_snapshot(capture)?;
+        if automatic
+            && let Some(previous) = records(&directory).unwrap_or_default().first()
+            && paths.matches_snapshot(&previous.path, &snapshot).unwrap_or(false)
+        {
+            return Ok(Outcome::Unchanged(revision));
         }
-        let (_, warning) = save_snapshot(
-            &snapshot,
-            &directory,
-            if automatic { "auto" } else { "manual" },
-            policy.keep,
-        )?;
         let kind = if automatic { BackupKind::Automatic } else { BackupKind::Manual };
+        let path = save_snapshot(&snapshot, &directory, kind)?;
+        let warning = if automatic { cleanup(&directory, kind, policy.keep, &path) } else { None };
         let message = Message::format("ui-backup-completed", [
             ("arg0", Message::key(kind.key())),
             ("warning", warning.unwrap_or_else(|| String::new().into())),
@@ -810,13 +838,14 @@ fn confirm_restore(state: &Rc<RefCell<PaneApp>>, input: RestoreInput) {
         .view
         .busy = false;
     let result = (|| {
-        let (snapshot, revision) = {
+        let (capture, revision) = {
             let s = state.borrow();
             require_saved_workspace(&s)?;
-            (snapshot(&s.store)?, s.store.change_count())
+            (s.store.capture_backup()?, s.store.change_count())
         };
         begin(state, "ui-backing-up-current-state", move |directory| {
-            let (rollback, _) = save_snapshot(&snapshot, &directory, "before-restore", 5)?;
+            let snapshot = finish_snapshot(capture)?;
+            let rollback = save_snapshot(&snapshot, &directory, BackupKind::BeforeRestore)?;
             Ok(Outcome::ReadyRestore(input, rollback, revision))
         })
     })();
@@ -889,6 +918,11 @@ pub(super) fn restore_and_reload(
     rollback: &std::path::Path,
     mut reload: impl FnMut(&Rc<RefCell<PaneApp>>) -> Result<(), String>,
 ) -> Result<(), RestoreFailure> {
+    // Keep the rollback file available until reload (or rollback) has finished.
+    let _rollback_guard = BackupPaths::new(&state.borrow()).open_source(rollback)
+        .map_err(|error| RestoreFailure {
+            status: RestoreStatus::NotCommitted, error: error.render(), rollback_error: None,
+        })?;
     let restore = |path: &std::path::Path| {
         state.borrow_mut().store.restore_backup_tracked(path)
             .map_err(|(status, error)| RestoreFailure { status, error: error.to_string(), rollback_error: None })
@@ -913,12 +947,24 @@ fn apply_restore_with(
     rollback: PathBuf,
     reload: impl FnMut(&Rc<RefCell<PaneApp>>) -> Result<(), String>,
 ) {
-    let status = match restore_and_reload(state, &input.path(), &rollback, reload) {
-        Ok(()) => Status::Info(Message::key("ui-restored-you-can-undo-this-restore")),
-        Err(failure) => Status::Failed(failure.message(&rollback)),
-    };
+    let result = restore_and_reload(state, &input.path(), &rollback, reload);
     state.borrow_mut().runtime.as_mut().unwrap().backup.view.busy = false;
-    set_status(state, status);
+    if let Err(failure) = result {
+        set_status(state, Status::Failed(failure.message(&rollback)));
+        return;
+    }
+    // Only the GUI prunes previous undo points, and only after a successful reload.
+    const RESTORED: &str = "ui-restored-you-can-undo-this-restore";
+    if begin(state, RESTORED, move |directory| {
+        let message = Message::key(RESTORED);
+        let warning = cleanup(&directory, BackupKind::BeforeRestore, 5, &rollback);
+        Ok(Outcome::Saved(match warning {
+            Some(warning) => format!("{}{}", message.render(), warning.render()).into(),
+            None => message,
+        }))
+    }).is_err() {
+        set_status(state, Status::Info(Message::key(RESTORED)));
+    }
 }
 pub(super) fn request(state: &Rc<RefCell<PaneApp>>, event: &Event) {
     request_with_success(state, event, || {});
@@ -1054,7 +1100,7 @@ fn execute(state: &Rc<RefCell<PaneApp>>, event: &Event) -> Result<(), Message> {
 
 enum BackupExport {
     History(PathBuf),
-    Snapshot(WorkspaceStore),
+    Snapshot(BackupCapture),
 }
 
 fn export(state: &Rc<RefCell<PaneApp>>, source: Option<&Path>, path: PathBuf) -> Result<(), Message> {
@@ -1064,7 +1110,7 @@ fn export(state: &Rc<RefCell<PaneApp>>, source: Option<&Path>, path: PathBuf) ->
     } else {
         let state = state.borrow();
         require_saved_workspace(&state)?;
-        BackupExport::Snapshot(snapshot(&state.store)?)
+        BackupExport::Snapshot(state.store.capture_backup()?)
     };
     begin(state, "ui-exporting", move |_| {
         validate_backup_path(&path)?;
@@ -1078,7 +1124,7 @@ fn export(state: &Rc<RefCell<PaneApp>>, source: Option<&Path>, path: PathBuf) ->
                 let (snapshot, _) = WorkspaceStore::validate_backup(&staged.path().join(STAGED_BACKUP))?;
                 (snapshot, Some(source_file))
             }
-            BackupExport::Snapshot(snapshot) => (snapshot, None),
+            BackupExport::Snapshot(capture) => (finish_snapshot(capture)?, None),
         };
         snapshot.export_backup_replace(&path)?;
         Ok(Outcome::Saved(Message::format("ui-exported", [("arg0", path.display().to_string().into())])))
@@ -1234,8 +1280,7 @@ mod tests {
         let state = state(root.path());
         let directory = directory(&state.borrow()).unwrap();
         std::fs::create_dir(&directory).unwrap();
-        let undo = directory.join("before-restore-1.db");
-        std::fs::write(&undo, b"previous").unwrap();
+        let undo = save_snapshot(&state.borrow().store, &directory, BackupKind::BeforeRestore).unwrap();
         state.borrow_mut().runtime.as_mut().unwrap().backup.view.undo = Some(undo.clone());
         let wait = || {
             let deadline = Instant::now() + Duration::from_secs(5);
@@ -1304,7 +1349,7 @@ mod tests {
     }
 
     #[test]
-    fn backup_paths_reject_live_data_wal_and_oversized_files() {
+    fn backup_paths_reject_live_data_and_wal_and_accept_large_snapshots() {
         let root = tempfile::tempdir().unwrap();
         let state = state(root.path());
         let paths = BackupPaths::new(&state.borrow());
@@ -1323,8 +1368,16 @@ mod tests {
         let staged = paths.stage(&backup).unwrap();
         assert_eq!(WorkspaceStore::inspect_backup(&staged.path().join(STAGED_BACKUP)).unwrap(), 2);
         let large = root.path().join("large.db");
-        std::fs::File::create(&large).unwrap().set_len(MAX_BACKUP_BYTES + 1).unwrap();
-        assert_eq!(paths.stage(&large).unwrap_err(), Message::key("backup-source-size-limit"));
+        let source = snapshot(&state.borrow().store).unwrap();
+        let chunk = "x".repeat(1024 * 1024);
+        for i in 0..65 {
+            source.save_preference(&format!("large_{i}"), &chunk).unwrap();
+        }
+        source.export_managed_backup(&large).unwrap();
+        assert!(large.metadata().unwrap().len() > 64 * 1024 * 1024);
+        assert!(paths.matches_snapshot(&large, &source).unwrap());
+        source.save_preference("large_64", "modified").unwrap();
+        assert!(!paths.matches_snapshot(&large, &source).unwrap());
     }
 
     #[test]
@@ -1477,31 +1530,123 @@ mod tests {
         assert_eq!(Policy::load(&state.borrow().store).unwrap(), policy);
     }
     #[test]
+    fn automatic_deduplication_requires_a_restorable_source() {
+        let root = tempfile::tempdir().unwrap();
+        let state = state(root.path());
+        create(&state, true).unwrap();
+        finish(&state);
+        let previous = view(&state.borrow()).records[0].path.clone();
+        std::fs::write(previous.with_extension("db-wal"), b"").unwrap();
+        create(&state, true).unwrap();
+        finish(&state);
+        let history = view(&state.borrow()).records;
+        assert_eq!(history.len(), 2);
+        let paths = BackupPaths::new(&state.borrow());
+        let snapshot = snapshot(&state.borrow().store).unwrap();
+        assert_eq!(paths.matches_snapshot(&previous, &snapshot), Err(Message::key("backup-source-not-standalone")));
+        let fresh = &history.iter().find(|record| record.path != previous).unwrap().path;
+        assert!(paths.matches_snapshot(fresh, &snapshot).unwrap());
+    }
+
+    fn future_snapshot(store: &WorkspaceStore, directory: &Path, kind: BackupKind) -> PathBuf {
+        let path = save_snapshot(store, directory, kind).unwrap();
+        std::fs::File::options().write(true).open(&path).unwrap()
+            .set_modified(SystemTime::now() + Duration::from_secs(86400)).unwrap();
+        path
+    }
+
+    #[test]
+    fn retention_protects_the_new_file_and_user_exports_with_history_names() {
+        let root = tempfile::tempdir().unwrap();
+        let state = state(root.path());
+        let dir = directory(&state.borrow()).unwrap();
+        let store = snapshot(&state.borrow().store).unwrap();
+        let source = future_snapshot(&store, &dir, BackupKind::Automatic);
+        let renamed = dir.join("auto-family.db");
+        std::fs::copy(&source, &renamed).unwrap();
+        let manual = dir.join("auto-20261212-010204-123.db");
+        export(&state, Some(&source), manual.clone()).unwrap();
+        finish(&state);
+        let rollback_copy = dir.join("before-restore-20261212-010204-123.db");
+        export(&state, None, rollback_copy.clone()).unwrap();
+        finish(&state);
+        for kind in [BackupKind::Automatic, BackupKind::BeforeRestore] {
+            future_snapshot(&store, &dir, kind);
+            let newest = save_snapshot(&store, &dir, kind).unwrap();
+            assert_eq!(cleanup(&dir, kind, 1, &newest), None);
+            assert!(newest.exists());
+            assert_eq!(records(&dir).unwrap().iter().filter(|r| r.kind == kind).count(), 1);
+        }
+        let history = records(&dir).unwrap();
+        for path in [manual, rollback_copy, renamed] {
+            assert!(history.iter().any(|r| r.kind == BackupKind::Manual && r.path == path));
+            WorkspaceStore::inspect_backup(&path).unwrap();
+        }
+    }
+
+    #[test]
+    fn restore_prunes_only_after_reload_and_keeps_the_current_undo_point() {
+        let root = tempfile::tempdir().unwrap();
+        let state = state(root.path());
+        let dir = directory(&state.borrow()).unwrap();
+        let store = snapshot(&state.borrow().store).unwrap();
+        for _ in 0..5 {
+            future_snapshot(&store, &dir, BackupKind::BeforeRestore);
+        }
+        let rollback = save_snapshot(&store, &dir, BackupKind::BeforeRestore).unwrap();
+        assert_eq!(records(&dir).unwrap().len(), 6);
+        let input = staged_input(&std::fs::read(&rollback).unwrap());
+        apply_restore_with(&state, input, rollback.clone(), |_| {
+            assert_eq!(records(&dir).unwrap().len(), 6);
+            Ok(())
+        });
+        finish(&state);
+        let current = view(&state.borrow());
+        assert_eq!(current.records.len(), 5);
+        assert_eq!(current.undo.as_ref(), Some(&rollback));
+        assert!(rollback.exists());
+    }
+
+    #[test]
+    fn missing_rollback_stops_restore_before_replacing_live_data() {
+        let root = tempfile::tempdir().unwrap();
+        let state = state(root.path());
+        let input = root.path().join("input.db");
+        state.borrow().store.export_backup(&input).unwrap();
+        state.borrow().store.save_preference("sentinel", "new").unwrap();
+        let result = restore_and_reload(&state, &input, &root.path().join("missing.db"), |_| panic!("must not reload"));
+        assert_eq!(result.unwrap_err().status, RestoreStatus::NotCommitted);
+        assert_eq!(state.borrow().store.preference("sentinel").unwrap().as_deref(), Some("new"));
+    }
+
+    #[test]
     fn retention_preserves_manual_snapshots_and_reports_cleanup_failure_separately() {
         let root = tempfile::tempdir().unwrap();
         let store = WorkspaceStore::open_in_memory().unwrap();
-        for _ in 0..12 {
-            save_snapshot(&store, root.path(), "auto", 10).unwrap();
-        }
-        for _ in 0..7 {
-            save_snapshot(&store, root.path(), "before-restore", 5).unwrap();
+        for (kind, keep) in [(BackupKind::Automatic, 10), (BackupKind::BeforeRestore, 5)] {
+            for _ in 0..keep + 2 {
+                let path = save_snapshot(&store, root.path(), kind).unwrap();
+                assert_eq!(cleanup(root.path(), kind, keep, &path), None);
+            }
         }
         for _ in 0..3 {
-            save_snapshot(&store, root.path(), "manual", 10).unwrap();
+            save_snapshot(&store, root.path(), BackupKind::Manual).unwrap();
         }
         let rows = records(root.path()).unwrap();
         assert_eq!(rows.iter().filter(|r| r.kind == BackupKind::Automatic).count(), 10);
         assert_eq!(rows.iter().filter(|r| r.kind == BackupKind::BeforeRestore).count(), 5);
         assert_eq!(rows.iter().filter(|r| r.kind == BackupKind::Manual).count(), 3);
-        let path = rows.iter().find(|r| r.kind == BackupKind::Automatic).unwrap().path.clone();
+        let mut automatic = rows.iter().filter(|r| r.kind == BackupKind::Automatic);
+        let path = &automatic.next().unwrap().path;
+        let protected = &automatic.next().unwrap().path;
         use std::os::windows::fs::OpenOptionsExt;
         let held = std::fs::OpenOptions::new()
             .read(true)
             .share_mode(1)
-            .open(&path)
+            .open(path)
             .unwrap();
         assert!(
-            cleanup(root.path(), "auto-", 0)
+            cleanup(root.path(), BackupKind::Automatic, 1, protected)
                 .unwrap()
                 .render()
                 .contains("清理失败")
@@ -1517,8 +1662,11 @@ mod tests {
             .store
             .save_preference("search_enabled", "0")
             .unwrap();
-        let rollback = root.path().join("rollback.db");
-        state.borrow().store.export_backup(&rollback).unwrap();
+        let dir = directory(&state.borrow()).unwrap();
+        for _ in 0..5 {
+            future_snapshot(&state.borrow().store, &dir, BackupKind::BeforeRestore);
+        }
+        let rollback = save_snapshot(&state.borrow().store, &dir, BackupKind::BeforeRestore).unwrap();
         state
             .borrow()
             .store
@@ -1546,6 +1694,7 @@ mod tests {
             }
         });
         assert_eq!(attempts, 2);
+        assert_eq!(records(&dir).unwrap().len(), 6, "failed reload must not prune undo points");
         assert_eq!(
             state
                 .borrow()

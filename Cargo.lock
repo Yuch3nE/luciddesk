@@ -449,7 +449,9 @@ dependencies = [
 name = "luciddesk-storage"
 version = "0.31.0"
 dependencies = [
+ "libc",
  "luciddesk-core",
+ "luciddesk-winapi-sys",
  "rusqlite",
  "serde_json",
  "tempfile",

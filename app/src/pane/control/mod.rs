@@ -236,7 +236,7 @@ impl Snapshot {
                     "writes": true, "plans": true, "concurrency_tokens": true,
                     "backup": {
                         "operations": ["create", "export", "restore"], "overwrite": false,
-                        "max_source_bytes": 67108864, "restore_source": "frozen_at_preview"
+                        "max_source_bytes": null, "restore_source": "frozen_at_preview"
                     },
                     "pane_geometry": true, "pane_sort_columns": columns::ORDER,
                     "pane_arrangement": true, "item_position": true,

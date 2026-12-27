@@ -44,7 +44,7 @@ CLI 窗口使用 `wake::protect_message_dispatch` 保护无参数队列通知，
 
 `control/plans.rs` 负责冲突检查、计划保留和提交事务。`plans/preview.rs` 构造候选工作区，`panes.rs` 处理面板属性、文件夹和几何修改，`items.rs` 按需建立项目索引，`receipts.rs` 处理异步结果。索引只在一次预览内复用。移动项目后按最新归属重排受影响的面板。
 
-备份导出和恢复预览在权限、目录和版本检查后交给单个后台线程。UI 收到完成通知时重新校验请求和忙碌状态，已过期的请求不会发布 token。保留的预览副本总额上限为 128 MiB，按最早持有副本的计划优先淘汰。控制窗口按最近的到期时间设置定时器，等待异步任务期间沿用短间隔轮询。
+备份导出和恢复预览在权限、目录和版本检查后交给单个后台线程。UI 收到完成通知时重新校验请求和忙碌状态，已过期的请求不会发布 token。预览副本共用 128 MiB 缓存预算，优先淘汰最早持有副本的计划。单份超过预算的预览可以独占缓存，直到被提交、过期或由后续文件预览替换。控制窗口按最近的到期时间设置定时器，等待异步任务期间沿用短间隔轮询。
 
 ## CLI 与 IPC 开销
 
@@ -395,7 +395,7 @@ CLI、文档、schema 和 Skill 已纳入普通/便携 ZIP、Inno EXE、MSI 和 
 
 ## CLI 备份与恢复（2026-10-24，未发布）
 
-新增 `backup.list` 查询及 `backup.create/export/restore` 单操作计划。备份预览使用私有临时副本，最大 64 MiB，校验完整性、配置和兼容性；不会修改工作区或用户源文件。Prepared 持有副本，提交时移动到回执对应任务，淘汰时释放。导出父目录必须存在，禁止现有目标、活动配置路径和 ADS 路径；写入复用存储层的临时文件、sync_all、persist_noclobber，避免检查后目标被抢先创建的覆盖风险。
+新增 `backup.list` 查询及 `backup.create/export/restore` 单操作计划。备份预览先检查临时目录可用空间，再分块复制源文件并校验完整性、配置和兼容性。单个来源没有固定大小上限，能力查询返回 `max_source_bytes: null`。Prepared 持有副本，提交时移动到回执对应任务，淘汰时释放。导出父目录必须存在，禁止现有目标、活动配置路径和 ADS 路径。写入复用存储层的临时文件、sync_all、persist_noclobber，避免检查后目标被抢先创建的覆盖风险。
 
 应用 UI 线程捕获一致性快照，后台线程写备份或导出。CLI 和 GUI 共用 backup.view.busy；控制窗口定时收取结果并更新原回执，无需客户端持续在线。恢复后台先保存 before-restore 快照，回到 UI 线程后重检存储修订、完整工作区和待保存状态，再调用已有 restore_backup 与 runtime::reload；只有恢复成功而加载失败时才回滚，回退文件不在此次操作中清理。回执区分 pending/completed/failed 及 not_committed/committed/rolled_back/unknown；不把请求被接受当作恢复完成。
 

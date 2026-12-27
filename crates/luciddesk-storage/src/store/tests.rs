@@ -490,7 +490,7 @@ fn size_sort_upgrades_existing_databases_and_survives_reopen() {
         }
         // Seed through the old store directly so the upgrade is exercised with
         // real mappings, view options, and pre-existing sort values.
-        let mut old = WorkspaceStore { connection, config: None, on_change: None, committed_changes: std::cell::Cell::new(0) };
+        let mut old = WorkspaceStore { connection, snapshot_directory: None, config: None, on_change: None, committed_changes: std::cell::Cell::new(0) };
         let mut panel = Panel::new(PanelId::new(2), "Folder", RectDip::default());
         panel.set_folder(Some(std::path::PathBuf::from(r"C:\Downloads")));
         panel.set_list_view(false);

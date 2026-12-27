@@ -343,7 +343,7 @@ backup-workspace-save-pending = Workspace changes are waiting to be saved. Pleas
 backup-source-path-invalid = Choose a backup file with an absolute path. Control characters and alternate data streams are unsupported.
 backup-source-path-reserved = Choose a standalone backup file. The current database and configuration files are reserved.
 backup-source-not-standalone = Choose a standalone backup file without a companion WAL file (-wal).
-backup-source-size-limit = The backup exceeds the 64 MiB limit.
+backup-insufficient-space = Insufficient disk space. { $required } bytes required, { $available } bytes available.
 configuration-reloaded = Configuration reloaded and applied.
 
 # 正在导出…

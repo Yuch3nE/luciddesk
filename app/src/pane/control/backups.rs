@@ -252,7 +252,7 @@ impl Control {
             let directory = recovery::directory(&s).map_err(|error| error.render())?;
             let revision = s.store.change_count();
             let workspace = s.workspace.clone();
-            let snapshot = needs_snapshot.then(|| recovery::snapshot(&s.store)).transpose()?;
+            let capture = needs_snapshot.then(|| s.store.capture_backup()).transpose().map_err(|e| e.to_string())?;
             let label = if restore {
                 "ui-backing-up-current-state"
             } else if prepared.destination.is_some() {
@@ -265,13 +265,14 @@ impl Control {
                 .name("cli-backup".into())
                 .spawn(move || {
                     let run = || -> Result<CompletedJob, String> {
+                        let snapshot = capture.map(recovery::finish_snapshot).transpose().map_err(|e| e.to_string())?;
                         if restore {
                             std::fs::create_dir_all(&directory).map_err(|e| e.to_string())?;
                             // Do not prune rollback snapshots as part of restoring.
                             let path = directory
                                 .join(format!("before-restore-{}.db", luciddesk_api::request_id()));
                             snapshot.expect("restore requires a rollback snapshot")
-                                .export_backup(&path).map_err(|e| e.to_string())?;
+                                .export_managed_backup(&path).map_err(|e| e.to_string())?;
                             return Ok(CompletedJob {
                                 path,
                                 source: prepared.source,
@@ -409,6 +410,33 @@ mod tests {
     }
     fn backup(state: &Rc<RefCell<PaneApp>>, path: &Path) {
         state.borrow().store.export_backup(path).unwrap();
+    }
+
+    #[test]
+    fn restore_accepts_a_frozen_source_larger_than_the_preview_cache_budget() {
+        let root = tempfile::tempdir().unwrap();
+        let state = state(root.path());
+        let path = root.path().join("large.db");
+        let chunk = "x".repeat(1024 * 1024);
+        {
+            let fixture = tempfile::tempdir().unwrap();
+            let store = WorkspaceStore::open(&fixture.path().join("workspace.db")).unwrap();
+            for n in 1..=129 {
+                store.save_preference(&format!("payload_{n}"), &chunk).unwrap();
+            }
+            store.export_backup(&path).unwrap();
+        }
+        let prepared = prepare(&state.borrow(), &Operation::BackupRestore {
+            path: path.display().to_string(),
+        }).unwrap();
+        assert!(prepared.staged_bytes > 128 * 1024 * 1024);
+        std::fs::remove_file(&path).unwrap();
+        let mut control = Control::default();
+        let pending = control.apply(&state, "large-restore", prepared);
+        assert_eq!(pending["operation_status"], "pending");
+        let done = finish(&mut control, &state, reload);
+        assert_eq!(done["commit_status"], "committed", "{done}");
+        assert_eq!(state.borrow().store.preference("payload_129").unwrap().unwrap(), chunk);
     }
     #[test]
     fn deferred_restore_rechecks_state_and_drops_stale_files() {
@@ -653,14 +681,24 @@ mod tests {
         let done = finish(&mut c, &s, reload);
         assert_eq!(done["operation_status"], "completed");
         assert_eq!(s.borrow().store.preference("sentinel").unwrap(), None);
+        let rollback = Path::new(done["rollback_path"].as_str().unwrap());
+        assert!(WorkspaceStore::is_managed_backup(rollback).unwrap());
         assert_eq!(
-            WorkspaceStore::read_backup(Path::new(done["rollback_path"].as_str().unwrap()))
+            WorkspaceStore::read_backup(rollback)
                 .unwrap()
                 .preference("sentinel")
                 .unwrap()
                 .as_deref(),
             Some("newer")
         );
+        let copy = rollback.with_file_name("before-restore-20261212-010204-123.db");
+        let prepared = prepare(&s.borrow(), &Operation::BackupExport {
+            path: copy.display().to_string(), source: Some(rollback.display().to_string()),
+        }).unwrap();
+        c.apply(&s, "export-rollback", prepared);
+        assert_eq!(finish(&mut c, &s, reload)["operation_status"], "completed");
+        assert!(!WorkspaceStore::is_managed_backup(&copy).unwrap());
+        assert!(WorkspaceStore::is_managed_backup(rollback).unwrap());
     }
     #[test]
     fn reload_failure_rolls_back_and_reports_double_failure() {

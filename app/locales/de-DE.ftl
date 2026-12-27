@@ -343,7 +343,7 @@ backup-workspace-save-pending = Änderungen am Arbeitsbereich müssen noch gespe
 backup-source-path-invalid = Bitte eine Sicherungsdatei mit absolutem Pfad auswählen. Steuerzeichen und alternative Datenströme werden nicht unterstützt.
 backup-source-path-reserved = Bitte eine eigenständige Sicherungsdatei auswählen. Die aktuelle Datenbank und Konfigurationsdatei sind reserviert.
 backup-source-not-standalone = Bitte eine eigenständige Sicherungsdatei ohne zugehörige WAL-Datei (-wal) auswählen.
-backup-source-size-limit = Die Sicherungsdatei überschreitet das Limit von 64 MiB.
+backup-insufficient-space = Nicht genügend Speicherplatz. { $required } Byte erforderlich, { $available } Byte verfügbar.
 configuration-reloaded = Die Konfiguration wurde neu geladen und angewendet.
 
 # 正在导出…

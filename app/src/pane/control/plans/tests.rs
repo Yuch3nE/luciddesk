@@ -66,8 +66,17 @@ fn preview_that_only_fits_without_wire_fields_never_enters_the_cache() {
 fn staged_previews_have_a_byte_budget_and_expire_without_another_request() {
     let mut plans = Plans::default();
     let now = Instant::now();
-    let mut paths = Vec::new();
-    for n in 1..=3 {
+    let mut paths = Vec::<std::path::PathBuf>::new();
+    for n in 1..=5 {
+        if n == 4 {
+            assert!(!paths[0].exists());
+            assert!(paths[1].exists() && paths[2].exists());
+            assert_eq!(plans.next_expiry(), Some(now + Duration::from_secs(2)));
+        }
+        if n == 5 {
+            assert!(paths[..3].iter().all(|path| !path.exists()));
+            assert!(paths[3].exists(), "an oversized preview must remain usable");
+        }
         let temp = tempfile::tempdir().unwrap();
         paths.push(temp.path().to_owned());
         let op = Operation::BackupRestore { path: "fixture.db".into() };
@@ -78,14 +87,15 @@ fn staged_previews_have_a_byte_budget_and_expire_without_another_request() {
             expires: now + Duration::from_secs(n),
             refs: HashMap::new(), diff: json!({}),
             action: PreparedAction::Runtime { operation: op, backup: Some(
-                super::super::backups::Prepared::for_budget_test(temp, MAX_STAGED_BYTES / 2)
+                super::super::backups::Prepared::for_budget_test(temp, if n == 4 {
+                    MAX_STAGED_BYTES + 1
+                } else { MAX_STAGED_BYTES / 2 })
             ) },
         });
     }
-    assert!(!paths[0].exists());
-    assert!(paths[1].exists() && paths[2].exists());
-    assert_eq!(plans.next_expiry(), Some(now + Duration::from_secs(2)));
-    plans.expire(now + Duration::from_secs(3));
+    assert!(!paths[3].exists() && paths[4].exists());
+    assert_eq!(plans.next_expiry(), Some(now + Duration::from_secs(5)));
+    plans.expire(now + Duration::from_secs(5));
     assert!(plans.next_expiry().is_none());
     assert!(paths.iter().all(|path| !path.exists()));
 }

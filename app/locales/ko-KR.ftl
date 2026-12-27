@@ -343,7 +343,7 @@ backup-workspace-save-pending = 저장 대기 중인 작업 공간 변경 사항
 backup-source-path-invalid = 절대 경로로 백업 파일을 선택하세요. 제어 문자나 대체 데이터 스트림은 사용할 수 없습니다.
 backup-source-path-reserved = 독립된 백업 파일을 선택하세요. 현재 데이터베이스와 설정 파일은 사용할 수 없습니다.
 backup-source-not-standalone = 함께 있는 WAL 파일(-wal)이 없는 독립된 백업 파일을 선택하세요.
-backup-source-size-limit = 백업 파일이 64 MiB 제한을 초과합니다.
+backup-insufficient-space = 디스크 공간이 부족합니다. { $required }바이트가 필요하며 { $available }바이트를 사용할 수 있습니다.
 configuration-reloaded = 설정을 다시 불러와 적용했습니다.
 
 # 正在导出…
