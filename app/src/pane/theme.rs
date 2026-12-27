@@ -191,15 +191,27 @@ pub(super) const GLASS_HINT_ALPHA: f32 = 0.74;
 /// Manual shadows stay softer behind dark ink.
 pub(in crate::pane) const DARK_INK_SHADOW_SCALE: f32 = 0.34;
 
-/// Smoothly scale text shadow strength by ink polarity (`1.0` = white ink, `0.0` = dark ink).
-pub(in crate::pane) fn shadow_ink_scale(ink: f32) -> f32 {
-    DARK_INK_SHADOW_SCALE + (1.0 - DARK_INK_SHADOW_SCALE) * ink.clamp(0.0, 1.0)
+/// Resolve after the ink animation and separately for each half of a split
+/// label. Only Auto supplies a sample. A held or fading sample must never
+/// turn into a white halo when the glyphs switch to dark ink.
+pub(super) fn glyph_shadow_opacity(
+    default_light: bool,
+    default_opacity: f32,
+    ink: f32,
+    sampled: Option<f32>,
+) -> f32 {
+    if let Some(local) = sampled {
+        return local * (2.0 * ink - 1.0).clamp(0.0, 1.0);
+    }
+    let scale = |tone: f32| DARK_INK_SHADOW_SCALE + (1.0 - DARK_INK_SHADOW_SCALE) * tone;
+    let base = if default_light { default_opacity } else { default_opacity / DARK_INK_SHADOW_SCALE };
+    base * scale(ink.clamp(0.0, 1.0))
 }
 
 /// Coordinated non-adaptive / fallback text shadow opacity for panels and search:
 /// - Scales with backdrop density via [`TextShadow::opacity`].
 /// - Attenuates automatic shadow when contrast backing (`text_protection`) is active.
-/// - Strongly softens white shadows behind dark ink in both Auto and On modes.
+/// - Reserve white shadows behind dark ink for explicit On mode.
 pub(super) fn panel_shadow_opacity(
     mode: luciddesk_core::TextShadow,
     backdrop: luciddesk_core::Backdrop,
@@ -207,6 +219,9 @@ pub(super) fn panel_shadow_opacity(
     text_protection: bool,
     scrim: f32,
 ) -> f32 {
+    if mode == luciddesk_core::TextShadow::Auto && !light_text {
+        return 0.0;
+    }
     let base = mode.opacity(backdrop);
     if base <= 0.0 {
         return 0.0;
@@ -804,8 +819,8 @@ mod tests {
         let dark_backed = panel_shadow_opacity(TextShadow::Auto, Backdrop::LiquidGlass, true, true, 0.22);
         let dark_on = panel_shadow_opacity(TextShadow::On, Backdrop::LiquidGlass, true, false, 0.22);
         let light_on = panel_shadow_opacity(TextShadow::On, Backdrop::LiquidGlass, false, false, 0.26);
-        assert!(light_plain < dark_plain * 0.4, "light mode shadow should be strongly attenuated: {light_plain} vs {dark_plain}");
-        assert!(light_on < dark_on * 0.4, "manual dark-ink shadow should be strongly attenuated: {light_on} vs {dark_on}");
+        assert_eq!(light_plain, 0.0);
+        assert!(light_on > 0.0 && light_on < dark_on * 0.4);
         assert!(dark_backed < dark_plain, "contrast backing should attenuate auto shadow: {dark_backed} vs {dark_plain}");
         assert!((adaptive_shadow_scale(false, 0.25) - 1.0).abs() < 1e-6);
         assert!(adaptive_shadow_scale(true, 0.25) < 0.8);

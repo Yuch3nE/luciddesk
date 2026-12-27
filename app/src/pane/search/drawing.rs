@@ -51,12 +51,16 @@ impl WallpaperInk {
 
     // Track only the labels actually drawn. Consecutive labels may share a probe.
     fn shadow(&mut self, bounds: [f32; 4]) -> Option<f32> {
+        let light = self.light?;
+        if !light {
+            return Some(0.0);
+        }
         if let Some(&(area, opacity)) = self.shadows.last()
             && area == bounds
         {
             return Some(opacity);
         }
-        let opacity = self.opacity(self.sample.as_ref()?, bounds, self.light?);
+        let opacity = self.opacity(self.sample.as_ref()?, bounds, light);
         self.shadows.push((bounds, opacity));
         Some(opacity)
     }
@@ -137,6 +141,20 @@ mod tests {
             assert_eq!(protection.update(false, &contrast, area, Some(hard)), 0.0);
             assert!(!protection.needs_repaint(Some(hard)));
         }
+    }
+
+    #[test]
+    fn dark_search_text_skips_shadow_probes_until_the_ink_changes() {
+        let mut ink = WallpaperInk::default();
+        let panel = [0., 0., 240., 120.];
+        let row = [5., 10., 30., 18.];
+        ink.begin(Some(Sample::live_split_at(60.)), panel);
+        ink.shadow_scale = 1.0;
+        assert_eq!(ink.light, Some(false));
+        assert_eq!(ink.shadow(row), Some(0.0));
+        assert!(ink.shadows.is_empty());
+        assert!(!ink.needs_repaint(Some(Sample::live_split_at(0.))));
+        assert!(ink.needs_repaint(Some(Sample::live_split_at(220.))));
     }
 
     #[test]

@@ -1688,6 +1688,9 @@ fn panel_shadow_follows_material_threshold_without_tinting_the_panel() {
     use luciddesk_core::{Backdrop, TextShadow};
     let _sta = crate::pane::test_support::apartment();
     let mut model = sample_model();
+    model.dark = true;
+    model.show_background = true;
+    model.options.text = luciddesk_core::PanelText::Auto;
     let mut renderer = Renderer::new().unwrap();
     for (material, auto) in [
         (Backdrop::Mica.with_strength(19), true),
@@ -1695,7 +1698,9 @@ fn panel_shadow_follows_material_threshold_without_tinting_the_panel() {
         (Backdrop::Acrylic.with_strength(0), true),
         (Backdrop::Acrylic.with_strength(20), false),
         (Backdrop::MicaAlt, false),
-        (Backdrop::Solid { color: 0xffffff, opacity: 0.1 }, true),
+        (Backdrop::Solid { color: 0xffffff, opacity: 0.1 }, false),
+        (Backdrop::Solid { color: 0x202020, opacity: 0.1 }, true),
+        (Backdrop::LiquidGlass, true),
         (Backdrop::Solid { color: 0xffffff, opacity: 0.5 }, false),
     ] {
         model.backdrop = material;
@@ -1717,6 +1722,27 @@ fn panel_shadow_follows_material_threshold_without_tinting_the_panel() {
                 assert_eq!(&on[(78 * 400 + 59) * 4..][..4], [80, 100, 200, 255]);
             }
         }
+    }
+}
+
+#[test]
+fn auto_shadow_leaves_dark_glass_text_clean_even_without_a_wallpaper_sample() {
+    use luciddesk_core::{Backdrop, PanelText, TextShadow};
+    let _sta = crate::pane::test_support::apartment();
+    let mut renderer = Renderer::new().unwrap();
+    let mut model = sample_model();
+    model.show_background = true;
+    model.backdrop = Backdrop::LiquidGlass;
+    for (dark, text) in [(false, PanelText::Auto), (true, PanelText::Dark)] {
+        model.dark = dark;
+        model.options.text = text;
+        let mut render = |mode| {
+            model.options.text_shadow = mode;
+            renderer.pixels(400, 240, 1.0, &model).unwrap()
+        };
+        let off = render(TextShadow::Off);
+        assert!(render(TextShadow::Auto) == off);
+        assert!(render(TextShadow::On) != off);
     }
 }
 

@@ -453,13 +453,6 @@ impl State {
             luciddesk_core::TextShadowStyle::Soft => 1.0,
         };
         pipeline.frame.dirty = damage;
-        let base_opacity = if opacity <= 0.0 {
-            0.0
-        } else if default_light {
-            opacity
-        } else {
-            opacity / crate::pane::theme::DARK_INK_SHADOW_SCALE
-        };
         let mut count = 0;
         for ((_, run), &b) in scene.runs.iter().zip(&masks.bounds) {
             if !intersects(b, damage) {
@@ -473,12 +466,8 @@ impl State {
             });
             let alpha_scale = canvas::shadow_alpha_scale(run.alpha);
             let op_for = |side_ink: f32| {
-                let raw = match local {
-                    Some(v) if split.is_some() => v * crate::pane::theme::shadow_ink_scale(side_ink),
-                    Some(v) => v,
-                    None => base_opacity * crate::pane::theme::shadow_ink_scale(side_ink),
-                };
-                raw * alpha_scale
+                crate::pane::theme::glyph_shadow_opacity(default_light, opacity, side_ink, local)
+                    * alpha_scale
             };
             pipeline.frame.runs[count] = Params {
                 bounds: b,

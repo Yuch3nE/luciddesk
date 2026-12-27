@@ -451,8 +451,7 @@ impl Ink {
                 right,
                 bottom: height,
             });
-            let side_opacity = opacity.map(|v| v * crate::pane::theme::shadow_ink_scale(ink));
-            draw(ink, side_opacity)?;
+            draw(ink, opacity)?;
         }
         Ok(())
     }
@@ -545,7 +544,14 @@ impl Ink {
             self.motion = self.motion.max(Motion::Tone);
         }
         let opacity = self.adaptive_shadow.then(|| {
-            if let Some(now) = self.frame {
+            // Once this entire run has faded to dark ink, a held light-ink
+            // shadow can no longer be visible. Stop scheduling its fade.
+            if probe.split.is_none() && !probe.light && tone <= 0.5 {
+                probe.shadow = 0.0;
+                probe.shadow_hold_until = None;
+                probe.opacity = ScalarMotion::settled(0.0);
+                0.0
+            } else if let Some(now) = self.frame {
                 if let Some(until) = probe.shadow_hold_until
                     && probe.desired_shadow < probe.shadow
                 {
@@ -716,6 +722,25 @@ mod tests {
             (1., None, None)
         );
         assert!(!ink.finish());
+    }
+
+    #[test]
+    fn switching_to_dark_ink_cancels_a_held_automatic_shadow() {
+        let mut ink = Ink::default();
+        let now = Instant::now();
+        let area = [190., 0., 40., 24.];
+        let frame = |ink: &mut Ink, time| {
+            ink.begin(true, 1., 1.0, true, AdaptiveText::Panel, (240., 120.), Some(time));
+            let style = ink.sample_style(area);
+            (style, ink.finish())
+        };
+        ink.sync(Some(Sample::live_split_at(180.)));
+        let ((tone, opacity), _) = frame(&mut ink, now);
+        assert_eq!(tone, 1.0);
+        assert!(opacity.unwrap() > 0.5);
+        assert!(ink.sync(Some(Sample::live_split_at(0.))));
+        assert!(frame(&mut ink, now).1);
+        assert_eq!(frame(&mut ink, now + FADE), ((0., Some(0.)), false));
     }
 
     #[test]

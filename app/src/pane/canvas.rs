@@ -473,21 +473,9 @@ impl DrawPass<'_> {
     }
 
     pub(super) fn select_text_shadow_scaled(&self, ink: f32, local: Option<f32>, glyph_alpha: f32) {
-        let base_opacity = match local {
-            Some(opacity) => opacity,
-            None => {
-                if self.default_shadow <= 0.0 {
-                    0.0
-                } else {
-                    let unpolarized = if self.default_light {
-                        self.default_shadow
-                    } else {
-                        self.default_shadow / super::theme::DARK_INK_SHADOW_SCALE
-                    };
-                    unpolarized * super::theme::shadow_ink_scale(ink)
-                }
-            }
-        };
+        let base_opacity = super::theme::glyph_shadow_opacity(
+            self.default_light, self.default_shadow, ink, local,
+        );
         let opacity = base_opacity * shadow_alpha_scale(glyph_alpha);
         let style_kind = self.shadow_style_kind;
         let state = (ink, opacity, style_kind);

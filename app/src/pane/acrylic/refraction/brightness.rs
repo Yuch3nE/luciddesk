@@ -399,20 +399,14 @@ impl Sample {
                 last[col] = l;
                 stats.strong_low += i32::from(l < 0.18);
                 stats.strong_high += i32::from(l > 0.52);
-                // Continuous WCAG 2.1 contrast-deficit scoring: measure real
-                // contrast ratio against white/black ink and map deficits below
-                // 4.5:1 (AA normal text) smoothly into [0.0, 1.0]. Avoids binary
-                // luminance cliffs on calm skies and unnecessary white halos on
-                // high-contrast light backgrounds, while protecting labels over
-                // bright suns, clouds, or vivid saturated ribbons.
+                // Only light glyphs need a local shadow estimate. Both colors
+                // still participate in the contrast score for ink selection.
                 let cr_white = 1.05 / (raw + 0.05);
-                let cr_black = (raw + 0.05) * 20.0;
                 let white_base = contrast_deficit(cr_white);
                 let vivid_boost = ((chroma - 0.35) / 0.40).clamp(0.0, 1.0)
                     * ((raw - 0.32) / 0.20).clamp(0.0, 1.0);
                 let white_deficit = (white_base + 0.58 * vivid_boost).clamp(0.0, 1.0);
-                let black_deficit = contrast_deficit(cr_black);
-                stats.record_deficit(white_deficit, black_deficit);
+                stats.record_deficit(white_deficit);
                 stats.score += ink_log_contrast(l);
             }
         }
@@ -442,7 +436,14 @@ impl Sample {
         } else {
             None
         };
-        let shadow = stats.shadow(light, split.is_some());
+        // The renderer applies a split label's shadow only on its light side.
+        let shadow = if split.is_some() {
+            0.30
+        } else if light {
+            stats.shadow()
+        } else {
+            0.0
+        };
         (light, shadow, split)
     }
 
@@ -476,7 +477,7 @@ impl Sample {
     /// typography cohesive across the panel while protecting rows crossing
     /// bright ribbons or busy texture.
     pub(in crate::pane) fn evaluate_shadow_for_ink(&self, area: [f32; 4], light: bool) -> f32 {
-        self.sample_grid(area).shadow(light, false)
+        if light { self.sample_grid(area).shadow() } else { 0.0 }
     }
 
     #[cfg(test)]
@@ -506,9 +507,6 @@ struct GridStats {
     white_sum: f32,
     white_peak1: f32,
     white_peak2: f32,
-    black_sum: f32,
-    black_peak1: f32,
-    black_peak2: f32,
     strong_low: i32,
     strong_high: i32,
     detail: i32,
@@ -516,20 +514,13 @@ struct GridStats {
 }
 
 impl GridStats {
-    fn record_deficit(&mut self, white: f32, black: f32) {
+    fn record_deficit(&mut self, white: f32) {
         self.white_sum += white;
         if white >= self.white_peak1 {
             self.white_peak2 = self.white_peak1;
             self.white_peak1 = white;
         } else if white > self.white_peak2 {
             self.white_peak2 = white;
-        }
-        self.black_sum += black;
-        if black >= self.black_peak1 {
-            self.black_peak2 = self.black_peak1;
-            self.black_peak1 = black;
-        } else if black > self.black_peak2 {
-            self.black_peak2 = black;
         }
     }
 
@@ -541,37 +532,21 @@ impl GridStats {
     // (quantized to 0.05 steps). Keeps calm medium-dark skies clean without heavy
     // shadows, ignores single stray bright specks (uses 2nd-highest sample), and
     // scales smoothly over bright suns, vivid ribbons, and high-frequency detail.
-    fn shadow(&self, light: bool, split: bool) -> f32 {
-        let (mean, peak) = if light {
-            (self.white_sum / 21.0, self.white_peak2)
+    fn shadow(&self) -> f32 {
+        let mean = self.white_sum / 21.0;
+        let contrast_p = (0.55 * mean + 0.45 * self.white_peak2).clamp(0.0, 1.0);
+        let detail_p = ((self.detail - 2).max(0) as f32 / 12.0).clamp(0.0, 1.0);
+        let edge_p = ((self.edges - 4).max(0) as f32 / 7.0).clamp(0.0, 1.0);
+        let pressure = (contrast_p + detail_p * 0.65 + edge_p * 0.40).clamp(0.0, 1.0);
+        let raw = if self.busy() {
+            (0.55 + 0.30 * pressure).clamp(0.0, 0.85)
         } else {
-            (self.black_sum / 21.0, self.black_peak2)
+            pressure * 0.68
         };
-        let raw = if split {
-            0.32
-        } else {
-            let contrast_p = (0.55 * mean + 0.45 * peak).clamp(0.0, 1.0);
-            let detail_p = ((self.detail - 2).max(0) as f32 / 12.0).clamp(0.0, 1.0);
-            let edge_p = ((self.edges - 4).max(0) as f32 / 7.0).clamp(0.0, 1.0);
-            let pressure = (contrast_p + detail_p * 0.65 + edge_p * 0.40).clamp(0.0, 1.0);
-            if self.busy() {
-                (0.55 + 0.30 * pressure).clamp(0.0, 0.85)
-            } else {
-                pressure * 0.68
-            }
-        };
-        // Split labels carry both white and dark ink; polarity attenuation is
-        // applied per half during drawing so white text stays anchored while
-        // dark text gets a lighter shadow.
-        let scaled = if split || light {
-            raw
-        } else {
-            raw * crate::pane::theme::DARK_INK_SHADOW_SCALE
-        };
-        if scaled < 0.08 {
+        if raw < 0.08 {
             0.0
         } else {
-            (scaled * 20.0).round() / 20.0
+            (raw * 20.0).round() / 20.0
         }
     }
 }

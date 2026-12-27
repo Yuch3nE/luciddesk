@@ -64,8 +64,13 @@ fn shadow_styles_are_unified_across_modes_and_weaker_for_dark_ink() {
             let local = render(true, 1.0, Some(0.6), style);
             assert_eq!(fixed, local, "style={style:?} scale={scale}");
             assert_eq!(sum(&render(true, 1.0, Some(0.0), style)), 0);
-            // Switching ink from white to dark strongly attenuates the shadow.
+            // The adaptive sample may still be held during a polarity flip.
+            assert_eq!(sum(&render(true, 0.0, Some(0.6), style)), 0);
+            assert_eq!(sum(&render(true, 0.5, Some(0.6), style)), 0);
+            assert_eq!(render(false, 1.0, Some(0.6), style), fixed);
+            // Manual mode still draws a softer white shadow.
             let dark_ink = render(true, 0.0, None, style);
+            assert!(sum(&dark_ink) > 0);
             assert!(sum(&dark_ink) * 2 < sum(&fixed), "dark ink shadow too strong: style={style:?} scale={scale}");
         }
         // Windows drop shadow sits noticeably lower than the Soft halo.

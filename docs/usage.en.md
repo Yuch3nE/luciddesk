@@ -144,7 +144,9 @@ Effect strength applies to panels, the search box, and the material preview. Set
 
 ### Panel text and shadows
 
-In **Theme & materials** for all panels or an individual panel, set **Panel text** to **Automatic**. Titles, header icons, tabs and file names adapt independently. On even backgrounds the text has no shadow. Shadows appear across light and dark areas and become stronger on busy patterns.
+Under **Theme & materials** for all panels or an individual panel, set **Panel text** to **Automatic**. When colors adapt per item, titles, header icons, tabs and file names can change independently.
+
+With **Text shadow** set to **Automatic**, panels, search and menus add shadows only to light text when needed. Dark text stays shadow-free. Select **On** to give dark text a soft light shadow.
 
 Open **Settings for this panel → Theme & materials → Text readability → Advanced options** to customize **Text shadow** and **Text contrast backing**. Backing changes the entire panel background and disables local color selection. To use both automatic effects, turn backing off and set **Text shadow** to **Automatic**. Global settings for both options and **Shadow style** are on the main **Theme & materials** page.
 
