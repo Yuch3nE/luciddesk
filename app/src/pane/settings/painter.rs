@@ -66,16 +66,18 @@ impl WidgetCanvas<'_, '_> {
             ColorF { r: 0.0, g: 0.0, b: 0.0, a: alpha }
         };
         match tone {
-            Tone::Surface if dark => neutral(0.06),
-            Tone::Surface => ColorF { r: 1.0, g: 1.0, b: 1.0, a: 0.70 },
-            Tone::Hover if dark => neutral(0.082),
-            Tone::Hover => ColorF { r: 0.976, g: 0.976, b: 0.976, a: 0.50 },
-            Tone::Selection => neutral(if dark { 0.082 } else { 0.06 }),
+            Tone::Surface if dark => neutral(0.065),
+            Tone::Surface => ColorF { r: 1.0, g: 1.0, b: 1.0, a: 0.74 },
+            Tone::Hover if dark => neutral(0.095),
+            // Keep light-mode hover brighter and higher opacity than rest so
+            // dark wallpapers showing through Acrylic/LiquidGlass never muddy controls.
+            Tone::Hover => ColorF { r: 0.965, g: 0.973, b: 0.980, a: 0.86 },
+            Tone::Selection => neutral(if dark { 0.088 } else { 0.06 }),
             Tone::DisabledSurface if dark => neutral(0.043),
-            Tone::DisabledSurface => ColorF { r: 0.976, g: 0.976, b: 0.976, a: 0.30 },
+            Tone::DisabledSurface => ColorF { r: 0.976, g: 0.976, b: 0.976, a: 0.42 },
             Tone::Border => neutral(0.08),
-            Tone::HoverBorder => neutral(if dark { 0.12 } else { 0.14 }),
-            Tone::DisabledBorder => neutral(if dark { 0.05 } else { 0.05 }),
+            Tone::HoverBorder => neutral(if dark { 0.13 } else { 0.15 }),
+            Tone::DisabledBorder => neutral(0.05),
             _ => ColorF { r, g, b, a: 1.0 },
         }
     }
@@ -475,52 +477,51 @@ impl Painter {
                 let palette = components::Palette::for_theme(dark);
                 let bg = color(palette.background);
                 let mut chrome = super::super::theme::material_chrome(s.material, dark);
-                if !matches!(
-                    s.material.base(),
-                    Backdrop::Acrylic | Backdrop::LiquidGlass | Backdrop::Mica | Backdrop::MicaAlt
-                ) {
-                    chrome.card = ColorF {
-                        a: if native {
-                            if dark { 0.68 } else { 0.80 }
-                        } else {
-                            1.0
-                        },
-                        ..color(palette.card)
+                let base = s.material.base();
+                if !native {
+                    chrome.card = color(palette.card);
+                } else if dark {
+                    // WinUI 3 CardBackgroundFillColorDefault: subtle luminous white
+                    // overlay so Mica, MicaAlt, Acrylic, LiquidGlass and Solid each
+                    // keep their true backdrop character without milky gray cards.
+                    let card_alpha = match base {
+                        Backdrop::LiquidGlass => 0.055,
+                        Backdrop::Acrylic => 0.062,
+                        Backdrop::Mica => 0.052,
+                        Backdrop::MicaAlt => 0.068,
+                        _ => 0.058,
                     };
-                }
-                let is_liquid_glass = s.material.base() == Backdrop::LiquidGlass;
-                if dark {
-                    if !native {
-                        chrome.card = color(palette.card);
-                    } else if is_liquid_glass {
-                        chrome.card.a = (chrome.card.a * 0.72).min(0.18);
-                    }
+                    chrome.card = ColorF::new(1.0, 1.0, 1.0, card_alpha);
                 } else {
-                    // Give settings a stable surface hierarchy while retaining native translucency.
-                    chrome.card = ColorF {
-                        a: if native {
-                            if is_liquid_glass {
-                                chrome.card.a.max(0.50)
-                            } else {
-                                chrome.card.a.max(0.78)
-                            }
-                        } else {
-                            1.0
-                        },
-                        ..color(palette.card)
+                    // Preserve distinct material translucency across light Acrylic,
+                    // Mica, MicaAlt, LiquidGlass and Solid while keeping crisp contrast.
+                    let card_alpha = match base {
+                        Backdrop::LiquidGlass => 0.56,
+                        Backdrop::Acrylic => 0.64,
+                        Backdrop::Mica => 0.72,
+                        Backdrop::MicaAlt => 0.80,
+                        _ => 0.86,
                     };
+                    chrome.card = ColorF { a: card_alpha, ..color(palette.card) };
                 }
                 chrome.card_border = WidgetCanvas::color(palette.card_border_rgba(native));
                 let [nav_selection, nav_hover, nav_selection_hover] =
                     components::navigation_colors(s.material, dark);
                 let page_alpha = if !native {
                     1.0
-                } else if is_liquid_glass {
-                    if dark { 0.05 } else { 0.22 }
-                } else if dark {
-                    0.12
                 } else {
-                    0.48
+                    match (base, dark) {
+                        (Backdrop::LiquidGlass, true) => 0.05,
+                        (Backdrop::Acrylic, true) => 0.09,
+                        (Backdrop::Mica, true) => 0.08,
+                        (Backdrop::MicaAlt, true) => 0.13,
+                        (_, true) => 0.10,
+                        (Backdrop::LiquidGlass, false) => 0.24,
+                        (Backdrop::Acrylic, false) => 0.36,
+                        (Backdrop::Mica, false) => 0.44,
+                        (Backdrop::MicaAlt, false) => 0.52,
+                        (_, false) => 0.50,
+                    }
                 };
                 let window_colors = [
                     chrome.card,
@@ -536,11 +537,10 @@ impl Painter {
                     WidgetCanvas::color(palette.page_border()),
                     WidgetCanvas::color(palette.specimen_fill()),
                 ];
-                let glass = native
-                    && matches!(
-                        s.material.base(),
-                        Backdrop::Acrylic | Backdrop::LiquidGlass | Backdrop::Mica | Backdrop::MicaAlt
-                    );
+                // Use unified Fluent 2 translucent control overlays on every native
+                // composition backdrop, including Solid, so Solid never drops to a
+                // mismatched opaque-control aesthetic.
+                let glass = native;
                 let colors = std::array::from_fn(|index| {
                     if index < WINDOW_BRUSH_COUNT {
                         window_colors[index]

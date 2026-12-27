@@ -245,13 +245,6 @@ pub(super) fn material(state: &Rc<RefCell<PaneApp>>, change: MaterialChange) -> 
         return Err(error);
     }
     theme::set_message_appearance(theme, backdrop);
-    for view in &s.views {
-        let mut model = view.model.borrow_mut();
-        let Some(panel) = s.workspace.panel(model.active_tab) else { continue; };
-        model.apply_appearance(panel.theme(), panel.backdrop());
-        drop(model);
-        window::common::invalidate(view.window.hwnd().cast());
-    }
     if let Some(window) = &s.settings {
         unsafe {
             InvalidateRect(window.hwnd().cast(), std::ptr::null(), 0);
@@ -259,6 +252,13 @@ pub(super) fn material(state: &Rc<RefCell<PaneApp>>, change: MaterialChange) -> 
     }
     if let Some((_, window)) = &s.panel_settings {
         window::common::invalidate(window.hwnd().cast());
+    }
+    for view in &s.views {
+        let mut model = view.model.borrow_mut();
+        let Some(panel) = s.workspace.panel(model.active_tab) else { continue; };
+        model.apply_appearance(panel.theme(), panel.backdrop());
+        drop(model);
+        window::common::invalidate(view.window.hwnd().cast());
     }
     s.invalidate_organizer();
     return Ok(false);

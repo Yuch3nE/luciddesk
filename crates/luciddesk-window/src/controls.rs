@@ -1002,8 +1002,14 @@ impl SegmentedTrack {
     }
 
     pub fn paint_pill(canvas: &mut impl Canvas, bounds: Bounds, hover: f32, press: f32) {
+        let hover = hover.clamp(0.0, 1.0);
         if canvas.translucent_fills() {
-            canvas.fill(bounds, style::RADIUS, Tone::Surface);
+            let fill = if canvas.palette().dark {
+                [1.0, 1.0, 1.0, 0.115 + 0.025 * hover]
+            } else {
+                [1.0, 1.0, 1.0, 0.88 + 0.08 * hover]
+            };
+            canvas.fill_rgba(bounds, style::RADIUS, fill);
         } else {
             let fill = Palette::unpack_rgb(canvas.palette().segment_active);
             let _ = canvas.fill_rgb(bounds, style::RADIUS, fill);
@@ -1086,10 +1092,10 @@ impl SliderControl {
     ) {
         let palette = canvas.palette();
         let dark = palette.dark;
-        let track_color = palette.neutral(if dark { 0.20 } else { 0.16 });
-        let thumb_border = palette.neutral(if dark { 0.12 } else { 0.09 });
-        let thumb_fill = Palette::rgba(palette.slider_thumb, if dark { 0.58 } else { 0.74 });
-        let edge = palette.neutral(if dark { 0.09 } else { 0.08 });
+        let track_color = palette.neutral(if dark { 0.22 } else { 0.16 });
+        let thumb_border = palette.neutral(if dark { 0.16 } else { 0.15 });
+        let thumb_fill = Palette::rgba(palette.slider_thumb, if dark { 0.94 } else { 0.96 });
+        let edge = palette.neutral(if dark { 0.08 } else { 0.05 });
         let ink_rgb = match self.channel {
             Some(0) => palette.danger,
             Some(1) => palette.success,
@@ -2141,7 +2147,8 @@ mod tests {
                 canvas.colors.clear();
                 SegmentedTrack::paint_pill(&mut canvas, item, 0.0, 0.0);
                 if glass {
-                    assert_eq!(canvas.fills, [(item, Tone::Surface)]);
+                    let expected = [1.0, 1.0, 1.0, if dark { 0.115 } else { 0.88 }];
+                    assert_eq!(canvas.colors, [(item, expected)]);
                 } else {
                     let neutral = if dark { 0x3e3e3e } else { 0xffffff };
                     assert_eq!(canvas.colors, [(item, Palette::rgba(neutral, 1.0))]);

@@ -254,28 +254,43 @@ impl Frame<'_, '_> {
     ) -> Result<()> {
         let target = self.target;
         let light_text = self.contrast.light_text;
+        let palette = Palette::for_theme(light_text);
         let rect = self.snapped_bounds(bounds);
         let radius = control_radius
             .min(bounds.width * 0.5)
             .min(bounds.height * 0.5);
         let outer = RoundedRect::uniform(rect, radius);
         let fill = canvas_result(target.cached_solid_brush(if light_text {
-            ColorF::new(1.0, 1.0, 1.0, 0.06)
+            ColorF::new(1.0, 1.0, 1.0, 0.08)
         } else {
-            ColorF::new(1.0, 1.0, 1.0, 0.70)
+            ColorF::new(1.0, 1.0, 1.0, 0.80)
         }))?;
         target.fill_rounded_rect(&outer, &*fill);
         let stroke = 1.0 / self.scale;
-        let edge_color = if invalid {
-            let [r, g, b] = Palette::unpack_rgb(Palette::for_theme(light_text).danger);
-            ColorF::new(r, g, b, 0.88)
-        } else if light_text {
-            ColorF::new(1.0, 1.0, 1.0, 0.10)
+        if invalid {
+            let [r, g, b] = Palette::unpack_rgb(palette.danger);
+            let edge = canvas_result(target.cached_solid_brush(ColorF::new(r, g, b, 0.88)))?;
+            target.draw_rounded_rect(&inside_edge(rect, radius, stroke), &*edge, stroke);
         } else {
-            ColorF::new(0.0, 0.0, 0.0, 0.10)
-        };
-        let edge = canvas_result(target.cached_solid_brush(edge_color))?;
-        target.draw_rounded_rect(&inside_edge(rect, radius, stroke), &*edge, stroke);
+            let grad = palette.elevation_gradient(
+                luciddesk_window::control_style::ElevationKind::TextField,
+                0.0,
+                0.0,
+            );
+            target.draw_elevation_border(&outer, grad, true, stroke);
+        }
+        // Fluent 2 focused TextBox 2-DIP bottom accent (or danger) indicator bar.
+        let bar_h = (2.0_f32).min(rect.height() * 0.25);
+        let [br, bg, bb] = Palette::unpack_rgb(if invalid { palette.danger } else { palette.accent });
+        let bar_brush = canvas_result(target.cached_solid_brush(ColorF::new(br, bg, bb, 0.96)))?;
+        let inset = (radius * 0.45).min(rect.width() * 0.25);
+        let bar = Rect::from_xywh(
+            rect.left + inset,
+            rect.bottom - bar_h,
+            (rect.width() - inset * 2.0).max(0.0),
+            bar_h,
+        );
+        target.fill_rounded_rect(&RoundedRect::uniform(bar, bar_h * 0.5), &*bar_brush);
         Ok(())
     }
 }

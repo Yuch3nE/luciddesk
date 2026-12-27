@@ -99,15 +99,18 @@ fn stroke_color(argb: u32, opacity: f32) -> windows_canvas::ColorF {
 fn stroke_opacity(backdrop: luciddesk_core::Backdrop) -> f32 {
     use luciddesk_core::Backdrop;
     match backdrop {
+        // Preserve a crisp hairline on low-opacity Solid/Translucent panels when
+        // the user explicitly keeps borders enabled, while still reaching 0 at 0%.
         Backdrop::Solid { opacity, .. } | Backdrop::Translucent { opacity } => {
-            opacity.clamp(0.0, 1.0)
+            opacity.clamp(0.0, 1.0).powf(0.55)
         }
         _ => (f32::from(backdrop.strength().unwrap_or(50)) / 50.0).min(1.0),
     }
 }
 
 /// Keep adjacent pane edges close in contrast. Only the stroke opacity
-/// varies vertically, with a slightly lighter top in both themes.
+/// varies vertically, with a slightly lighter top in dark mode and firmer
+/// separation in light mode so bright panels stay crisp over light wallpapers.
 pub(super) fn panel_border_gradient(
     light_text: bool,
     backdrop: luciddesk_core::Backdrop,
@@ -120,15 +123,15 @@ pub(super) fn panel_border_gradient(
         1.0
     };
     let opacity = stroke_opacity(backdrop) * glass_scale;
-    let (ink, top, bottom) = if light_text {
-        (1.0, 0.12, 0.09)
+    let (ink, top, mid, bottom) = if light_text {
+        (1.0, 0.14, 0.10, 0.09)
     } else {
-        (0.0, 0.09, 0.12)
+        (0.0, 0.13, 0.15, 0.18)
     };
     let stroke = |alpha: f32| [ink, ink, ink, alpha * opacity];
     luciddesk_window::control_style::ElevationGradient {
         top: stroke(top),
-        mid: stroke(0.10),
+        mid: stroke(mid),
         bottom: stroke(bottom),
         stop: 0.5,
     }
@@ -582,7 +585,7 @@ mod tests {
                 opacity: 1.0,
             },
         );
-        for opacity in [0.0, 0.25, 0.5, 1.0] {
+        for opacity in [0.0_f32, 0.25, 0.5, 1.0] {
             let border = panel_border_gradient(
                 true,
                 Backdrop::Solid {
@@ -590,7 +593,7 @@ mod tests {
                     opacity,
                 },
             );
-            assert!((border.top[3] - full.top[3] * opacity).abs() < 0.00001);
+            assert!((border.top[3] - full.top[3] * opacity.powf(0.55)).abs() < 0.00001);
             assert_eq!(&border.top[..3], &full.top[..3]);
         }
         for material in [Backdrop::Acrylic, Backdrop::Mica] {

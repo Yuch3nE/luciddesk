@@ -821,7 +821,7 @@ fn pane_rim_is_one_pixel_and_even_across_stacked_edges() {
                 let i = (y * w + x) * 4;
                 &pixels[i..i + 4]
             };
-            let (top, bottom) = if dark { (31, 23) } else { (23, 31) };
+            let (top, bottom) = if dark { (36, 23) } else { (33, 46) };
             for (edge, inside, alpha) in [(0, 1, top), (h - 1, h - 2, bottom)] {
                 for x in [w / 8, w / 2, w * 7 / 8] {
                     let bgra = pixel(x, edge);
@@ -2218,14 +2218,23 @@ fn title_editor_chrome_renders_fluent_focus_bar_and_clears_folder_buttons() {
         let editing = renderer.pixels(420, 120, 1.0, &model).unwrap();
         assert_ne!(idle, editing, "title editing must render Fluent 2 input chrome");
 
-        // Normal focused state uses a neutral border without a colored bottom underline.
+        // Normal focused state renders a Fluent 2 bottom accent indicator bar.
         let bounds = model.title_edit_bounds(420.0, None);
         let mid_x = (bounds.x + bounds.width * 0.5) as usize;
         let bar_y = (bounds.y + bounds.height - 1.0) as usize;
         let at = (bar_y * 420 + mid_x) * 4;
+        let [ar, ag, ab] = luciddesk_window::control_style::Palette::unpack_rgb(
+            luciddesk_window::control_style::Palette::for_theme(dark).accent,
+        );
+        let expected_b = (ab * 255.0).round() as u8;
+        let expected_g = (ag * 255.0).round() as u8;
+        let expected_r = (ar * 255.0).round() as u8;
         assert!(
-            editing[at].abs_diff(editing[at + 2]) <= 12,
-            "focused title chrome should keep a neutral border without an accent underline (dark={dark}): bgra={:?}",
+            editing[at + 3] >= 220
+                && editing[at].abs_diff(expected_b) <= 28
+                && editing[at + 1].abs_diff(expected_g) <= 28
+                && editing[at + 2].abs_diff(expected_r) <= 28,
+            "focused title chrome should render the Fluent 2 bottom accent bar (dark={dark}): bgra={:?} expected=[{expected_b},{expected_g},{expected_r}]",
             &editing[at..at + 4]
         );
 
