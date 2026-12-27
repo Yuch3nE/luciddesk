@@ -146,14 +146,6 @@ fn mix_rgb(a: u32, b: u32, t: f32) -> u32 {
     (mix(16) << 16) | (mix(8) << 8) | mix(0)
 }
 
-fn on_accent_for(rgb: u32) -> u32 {
-    if rgb_luma(rgb) >= 0.42 {
-        0x0b141c
-    } else {
-        0xffffff
-    }
-}
-
 fn relative_luminance(rgb: u32) -> f32 {
     let [r, g, b] = Palette::unpack_rgb(rgb).map(|v| {
         if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) }
@@ -161,27 +153,72 @@ fn relative_luminance(rgb: u32) -> f32 {
     0.2126 * r + 0.7152 * g + 0.0722 * b
 }
 
-// The foreground stays fixed throughout the hover animation. Custom hover
-// candidates only lighten the fill, so protect white ink across the whole ramp.
-fn custom_hover_and_ink(fill: u32, hover: u32) -> (u32, u32) {
+fn contrast_ratio(a: u32, b: u32) -> f32 {
+    let la = relative_luminance(a);
+    let lb = relative_luminance(b);
+    (la.max(lb) + 0.05) / (la.min(lb) + 0.05)
+}
+
+fn ramp_meets_contrast(fill: u32, hover: u32, ink: u32, min_ratio: f32) -> bool {
+    [0.0, 0.5, 1.0]
+        .into_iter()
+        .all(|t| contrast_ratio(mix_rgb(fill, hover, t), ink) >= min_ratio)
+}
+
+// The foreground stays fixed throughout the hover animation. Verify both
+// endpoints and midpoint so custom and Windows system accents keep >= 4.5:1
+// contrast across the entire ramp, and avoid zero-feedback hover on #000/#FFF.
+fn accent_hover_and_ink(fill: u32, candidate_hover: u32) -> (u32, u32) {
     const MIN_RATIO: f32 = 4.5;
+    const WHITE: u32 = 0xffffff;
     const DARK: u32 = 0x0b141c;
-    let luminance = relative_luminance(fill);
-    if 1.05 / (luminance + 0.05) >= MIN_RATIO {
-        let hover = if 1.05 / (relative_luminance(hover) + 0.05) >= MIN_RATIO {
-            hover
+    const BLACK: u32 = 0x000000;
+
+    if contrast_ratio(fill, WHITE) >= MIN_RATIO {
+        let hover = if candidate_hover != fill
+            && ramp_meets_contrast(fill, candidate_hover, WHITE, MIN_RATIO)
+        {
+            candidate_hover
         } else {
-            mix_rgb(fill, 0, 0.10)
+            let darkened = mix_rgb(fill, BLACK, 0.10);
+            if darkened != fill && ramp_meets_contrast(fill, darkened, WHITE, MIN_RATIO) {
+                darkened
+            } else {
+                let lifted = mix_rgb(fill, WHITE, 0.14);
+                if ramp_meets_contrast(fill, lifted, WHITE, MIN_RATIO) {
+                    lifted
+                } else {
+                    fill
+                }
+            }
         };
-        (hover, 0xffffff)
-    } else {
-        let ink = if (luminance + 0.05) / (relative_luminance(DARK) + 0.05) >= MIN_RATIO {
-            DARK
-        } else {
-            0
-        };
-        (hover, ink)
+        return (hover, WHITE);
     }
+
+    let preferred_ink = if contrast_ratio(fill, DARK) >= MIN_RATIO {
+        DARK
+    } else {
+        BLACK
+    };
+    if candidate_hover != fill {
+        if ramp_meets_contrast(fill, candidate_hover, preferred_ink, MIN_RATIO) {
+            return (candidate_hover, preferred_ink);
+        }
+        if preferred_ink != BLACK
+            && ramp_meets_contrast(fill, candidate_hover, BLACK, MIN_RATIO)
+        {
+            return (candidate_hover, BLACK);
+        }
+    }
+    let lifted = mix_rgb(fill, WHITE, 0.14);
+    if lifted != fill && ramp_meets_contrast(fill, lifted, preferred_ink, MIN_RATIO) {
+        return (lifted, preferred_ink);
+    }
+    let darkened = mix_rgb(fill, BLACK, 0.10);
+    if darkened != fill && ramp_meets_contrast(fill, darkened, preferred_ink, MIN_RATIO) {
+        return (darkened, preferred_ink);
+    }
+    (fill, preferred_ink)
 }
 
 fn custom_accent_palette(rgb: u32) -> AccentPalette {
@@ -195,7 +232,7 @@ fn custom_accent_palette(rgb: u32) -> AccentPalette {
     };
     let dark_accent = mix_rgb(base, 0xffffff, dark_lift);
     let (dark_hover, dark_on_accent) =
-        custom_hover_and_ink(dark_accent, mix_rgb(dark_accent, 0xffffff, 0.14));
+        accent_hover_and_ink(dark_accent, mix_rgb(dark_accent, 0xffffff, 0.14));
     let dark_ink = mix_rgb(dark_accent, 0xffffff, 0.28);
 
     // Keep custom light-theme accents grounded enough over white cards.
@@ -207,7 +244,7 @@ fn custom_accent_palette(rgb: u32) -> AccentPalette {
     let light_accent = mix_rgb(base, 0x000000, light_darken);
     let light_ink = mix_rgb(light_accent, 0x000000, 0.16);
     let (light_hover, light_on_accent) =
-        custom_hover_and_ink(light_accent, mix_rgb(light_accent, base, 0.55));
+        accent_hover_and_ink(light_accent, mix_rgb(light_accent, base, 0.55));
 
     AccentPalette {
         base,
@@ -217,6 +254,29 @@ fn custom_accent_palette(rgb: u32) -> AccentPalette {
         dark_on_accent,
         light_accent,
         light_ink,
+        light_hover,
+        light_on_accent,
+    }
+}
+
+fn system_accent_palette(
+    base: u32,
+    light1: u32,
+    light2: u32,
+    light3: u32,
+    dark1: u32,
+    dark2: u32,
+) -> AccentPalette {
+    let (dark_hover, dark_on_accent) = accent_hover_and_ink(light2, light1);
+    let (light_hover, light_on_accent) = accent_hover_and_ink(dark1, base);
+    AccentPalette {
+        base,
+        dark_accent: light2,
+        dark_ink: light3,
+        dark_hover,
+        dark_on_accent,
+        light_accent: dark1,
+        light_ink: dark2,
         light_hover,
         light_on_accent,
     }
@@ -235,17 +295,7 @@ fn query_system_accent() -> Option<AccentPalette> {
     let light3 = color(UIColorType::AccentLight3).unwrap_or(light2);
     let dark1 = color(UIColorType::AccentDark1).unwrap_or(base);
     let dark2 = color(UIColorType::AccentDark2).unwrap_or(dark1);
-    Some(AccentPalette {
-        base,
-        dark_accent: light2,
-        dark_ink: light3,
-        dark_hover: light1,
-        dark_on_accent: on_accent_for(light2),
-        light_accent: dark1,
-        light_ink: dark2,
-        light_hover: base,
-        light_on_accent: on_accent_for(dark1),
-    })
+    Some(system_accent_palette(base, light1, light2, light3, dark1, dark2))
 }
 
 /// Re-read the Windows system accent color after `WM_SETTINGCHANGE` / `WM_THEMECHANGED`.
@@ -563,11 +613,38 @@ mod tests {
                 (p.light_accent, p.light_hover, p.light_on_accent),
                 (p.dark_accent, p.dark_hover, p.dark_on_accent),
             ] {
+                assert_ne!(fill, hover, "accent #{rgb:06X} must keep visible hover feedback");
                 for step in 0..=10 {
-                    let bg = relative_luminance(mix_rgb(fill, hover, step as f32 / 10.0));
-                    let fg = relative_luminance(ink);
-                    let ratio = (bg.max(fg) + 0.05) / (bg.min(fg) + 0.05);
+                    let ratio = contrast_ratio(mix_rgb(fill, hover, step as f32 / 10.0), ink);
                     assert!(ratio >= 4.5, "accent #{rgb:06X}, step {step}, ratio {ratio}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn system_accent_keeps_text_legible_across_darkening_and_brightening_hover() {
+        // Representative Windows UISettings accent ramps, including bright greens,
+        // oranges, cyans, and border-luminance blues where Light2 -> Light1 darkens
+        // in dark mode and Dark1 -> Base brightens in light mode.
+        let ramps = [
+            // (base, light1, light2, light3, dark1, dark2)
+            (0x0078d4, 0x2b88d8, 0x71afe5, 0xc7e0f4, 0x005a9e, 0x004578),
+            (0x107c10, 0x2b9e2b, 0x6ccb5f, 0x9fd89f, 0x0b5a0b, 0x074007),
+            (0xf7630c, 0xff8c00, 0xffb900, 0xffe499, 0xca5010, 0x8e380b),
+            (0x00b7c3, 0x2dd4df, 0x7ee9f0, 0xc4f6f9, 0x008b94, 0x00646b),
+            (0x881798, 0xb146c2, 0xd88ce3, 0xf2ccf8, 0x6b1078, 0x4f0b59),
+        ];
+        for (base, l1, l2, l3, d1, d2) in ramps {
+            let p = system_accent_palette(base, l1, l2, l3, d1, d2);
+            for (fill, hover, ink) in [
+                (p.light_accent, p.light_hover, p.light_on_accent),
+                (p.dark_accent, p.dark_hover, p.dark_on_accent),
+            ] {
+                assert_ne!(fill, hover, "system accent #{base:06X} must keep visible hover feedback");
+                for step in 0..=10 {
+                    let ratio = contrast_ratio(mix_rgb(fill, hover, step as f32 / 10.0), ink);
+                    assert!(ratio >= 4.5, "system accent #{base:06X}, step {step}, ratio {ratio}");
                 }
             }
         }
