@@ -139,7 +139,9 @@ impl Frame<'_, '_> {
         let header_alpha = if sorted {
             if glass { 0.92 } else { 0.90 }
         } else if glass {
-            0.74 + 0.18 * hover
+            crate::pane::theme::GLASS_HINT_ALPHA + 0.18 * hover
+        } else if !self.contrast.light_text {
+            crate::pane::theme::DARK_INK_HINT_ALPHA + 0.18 * hover
         } else {
             0.60 + 0.26 * hover
         };
@@ -239,10 +241,8 @@ impl Frame<'_, '_> {
                 (0.68, Some(self.colors.hidden_text))
             } else if field == FolderColumn::Name {
                 (1.0, Some(self.colors.text))
-            } else if glass {
-                (0.78, None)
             } else {
-                (0.64, Some(self.colors.meta))
+                (self.contrast.detail_alpha(glass), Some(self.colors.meta))
             };
             let width = rect.width().min(160.0);
             let (left, format) = if field == FolderColumn::Size {

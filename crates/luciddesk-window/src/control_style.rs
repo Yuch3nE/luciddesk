@@ -571,8 +571,10 @@ impl Palette {
                 card_border: 0xe4e4e4,
                 flyout: 0xfcfcfc,
                 ink: 0x1a1a1a,
-                muted: 0x5d5d5d,
-                disabled: 0x969696,
+                // Keep secondary labels legible on both tinted glass and white
+                // cards, with a distinct quieter tone for unavailable actions.
+                muted: 0x43_43_43,
+                disabled: 0x6e_6e_6e,
                 disabled_surface: 0xf3f3f3,
                 disabled_border: 0xe2e2e2,
                 border: 0xd4d4d4,
@@ -759,6 +761,21 @@ pub const fn colorref(rgb: u32) -> u32 {
 mod tests {
     use super::*;
     use luciddesk_core::AccentColor;
+
+    #[test]
+    fn light_text_roles_remain_distinct_on_cards_and_on_glass_over_black() {
+        let palette = Palette::defaults(false);
+        let veil = crate::composition::materials::window_glass_veil(false);
+        let channel = |v: u8| (u32::from(v) * u32::from(veil.A) + 127) / 255;
+        let glass = channel(veil.R) << 16 | channel(veil.G) << 8 | channel(veil.B);
+        for bg in [glass, palette.page_background, palette.card, palette.flyout] {
+            let primary = contrast_ratio(palette.ink, bg);
+            let secondary = contrast_ratio(palette.muted, bg);
+            let disabled = contrast_ratio(palette.disabled, bg);
+            assert!(primary > secondary && secondary > disabled);
+            assert!(secondary >= 4.5 && disabled >= 3.0, "background #{bg:06x}");
+        }
+    }
 
     struct RestoreAccent(AccentColor);
     impl Drop for RestoreAccent {

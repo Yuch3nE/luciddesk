@@ -111,7 +111,7 @@ pub(super) fn palette(model: &GroupModel, contrast: &PanelContrast) -> [ColorF; 
         background(model, contrast),
         solid(1.0),
         solid(0.85),
-        solid(if is_glass { 0.70 } else { 0.64 }),
+        solid(contrast.detail_alpha(is_glass)),
         theme::panel_divider(contrast.light_text, model.backdrop),
         solid(0.08),
         solid(0.48),

@@ -548,7 +548,7 @@ impl Drawing {
             } else if contrast.light_text {
                 0.62
             } else {
-                0.58
+                subtle_alpha
             };
             let search_icon_brush = canvas_result(target.cached_solid_brush(ColorF::new(
                 ink,
@@ -897,15 +897,11 @@ impl Drawing {
 
 fn search_text_alphas(is_glass: bool, light_text: bool) -> (f32, f32) {
     if is_glass {
-        if light_text {
-            (0.80, 0.74)
-        } else {
-            (0.74, 0.70)
-        }
+        (crate::pane::theme::GLASS_SECONDARY_ALPHA, crate::pane::theme::GLASS_HINT_ALPHA)
     } else if light_text {
         (0.68, 0.58)
     } else {
-        (0.66, 0.56)
+        (crate::pane::theme::DARK_INK_SECONDARY_ALPHA, crate::pane::theme::DARK_INK_HINT_ALPHA)
     }
 }
 

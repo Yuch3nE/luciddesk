@@ -301,7 +301,13 @@ impl Frame<'_, '_> {
                 text,
                 format: &self.formats.labels,
                 tabular: false,
-                alpha: 0.58,
+                alpha: if self.contrast.light_text {
+                    0.58
+                } else if model.backdrop.base() == luciddesk_core::Backdrop::LiquidGlass {
+                    crate::pane::theme::GLASS_HINT_ALPHA
+                } else {
+                    crate::pane::theme::DARK_INK_HINT_ALPHA
+                },
                 brush: None,
             },
         )

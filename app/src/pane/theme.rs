@@ -179,8 +179,16 @@ pub(super) fn adaptive_shadow_scale(text_protection: bool, scrim: f32) -> f32 {
     }
 }
 
-/// Stronger attenuation for white shadows behind dark ink so Light themes and
-/// bright wallpaper areas never look chalky or heavily outlined.
+/// Neutral black coverage for text drawn directly on a light surface.
+/// The secondary level matches the control palette's #434343 on white.
+pub(super) const DARK_INK_SECONDARY_ALPHA: f32 = 0.74;
+pub(super) const DARK_INK_HINT_ALPHA: f32 = 0.68;
+
+/// Keep secondary text readable over the shifting colors behind Liquid Glass.
+pub(super) const GLASS_SECONDARY_ALPHA: f32 = 0.80;
+pub(super) const GLASS_HINT_ALPHA: f32 = 0.74;
+
+/// Manual shadows stay softer behind dark ink.
 pub(in crate::pane) const DARK_INK_SHADOW_SCALE: f32 = 0.34;
 
 /// Smoothly scale text shadow strength by ink polarity (`1.0` = white ink, `0.0` = dark ink).
@@ -219,6 +227,15 @@ pub struct PanelContrast {
 }
 
 impl PanelContrast {
+    pub(super) fn detail_alpha(&self, glass: bool) -> f32 {
+        match (self.light_text, glass) {
+            (true, true) => 0.78,
+            (true, false) => 0.64,
+            (false, true) => GLASS_SECONDARY_ALPHA,
+            (false, false) => DARK_INK_SECONDARY_ALPHA,
+        }
+    }
+
     pub fn ink(&self) -> f32 {
         if self.light_text { 1.0 } else { 0.0 }
     }
