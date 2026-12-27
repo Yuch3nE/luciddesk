@@ -148,7 +148,7 @@ pub(super) fn build_packaged_extensions(
     items: &IShellItemArray,
     bindings: &mut CommandTable,
     seen_labels: &mut HashSet<String>,
-) -> Vec<ModernMenuItem> {
+) -> (Vec<ModernMenuItem>, HashSet<GUID>) {
     let mut group = Vec::new();
     let mut visited_clsids = HashSet::new();
 
@@ -274,7 +274,7 @@ pub(super) fn build_packaged_extensions(
     // Preserve the Win11 `LoadAppGroupMenu` package display-name ordering established in
     // `discover_packaged_groups()` (e.g. Bandizip -> NanaZip -> OneDrive -> PowerToys ->
     // QQ -> Thunder -> VS Code -> Windows Notepad).
-    group
+    (group, visited_clsids)
 }
 
 fn load_package_logo(pkg: &PackagedVerbGroup) -> Option<MenuBitmap> {

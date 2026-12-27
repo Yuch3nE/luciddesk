@@ -1,6 +1,6 @@
 //! In-process Windows 11-style context menu built exclusively on public Shell APIs:
 //! `IContextMenu` (`BHID_SFUIObject`), `IContextMenu2`/`IContextMenu3` lazy submenu
-//! population, and packaged MSIX / Sparse `IExplorerCommand` extensions.
+//! population, and registered `IExplorerCommand` extensions.
 #![allow(
     non_snake_case,
     clippy::cast_possible_truncation,
@@ -15,12 +15,14 @@ mod host;
 mod icons;
 mod packages;
 mod query;
+mod registrations;
 mod registry;
 use extensions::{CommandStore, build_packaged_extensions};
 pub use host::MenuHost;
 use icons::extract_hbitmap_bgra;
 use packages::PackageScan;
 use query::{SelectionCommands, ShellMenu};
+pub(crate) use registrations::ExplorerVerbs;
 
 use crate::file_command::{command_completed, open_location, shell_items};
 use crate::native_menu::{
@@ -287,6 +289,12 @@ impl ModernContextMenu {
         if route == Query::Documents && (!split || !query::document_kinds(&kinds)) {
             return Ok(None);
         }
+        let explorer_verbs = ExplorerVerbs::for_kinds(&kinds);
+        // Named ExplorerCommandHandlers need a non-default Shell query. Keep
+        // their in-process servers on the disposable host's STA.
+        if route == Query::Documents && !explorer_verbs.is_empty() {
+            return Ok(None);
+        }
         let items = shell_items(selected)?;
         let image = query::image_extension(&kinds)
             .filter(|_| options.include_copy_as_path)
@@ -303,7 +311,7 @@ impl ModernContextMenu {
                 };
                 commands
             }
-            Query::Host => query::host_commands(&items, &kinds, split)?,
+            Query::Host => query::host_commands(&items, &kinds, split, !explorer_verbs.is_empty())?,
         };
         let SelectionCommands {
             selection_menu,
@@ -321,14 +329,12 @@ impl ModernContextMenu {
             options,
             &mut bindings,
         );
-        let primary =
+        let mut entries =
             compose::PrimaryMenu::new(&selection_menu.context, &mut bindings, &mut seen_labels)
                 .build(session, selected, &items, &mut raw_items, options);
-        let mut entries = primary;
-        drop(raw_items);
 
         let (packages, sync_roots) = discovery.finish();
-        let extensions = build_packaged_extensions(
+        let (extensions, packaged_classes) = build_packaged_extensions(
             session,
             &packages,
             &kinds,
@@ -339,6 +345,10 @@ impl ModernContextMenu {
         );
         entries.push(ModernMenuItem::Separator);
         entries.extend(extensions);
+        entries.extend(
+            compose::PrimaryMenu::new(&selection_menu.context, &mut bindings, &mut seen_labels)
+                .named_extensions(&mut raw_items, &explorer_verbs, &packaged_classes),
+        );
 
         // Shift+F10 uses the same command ID as the footer.
         let show_more_id = bindings.add(Some(CommandBinding::ShowMoreOptions));

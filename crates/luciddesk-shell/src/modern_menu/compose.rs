@@ -175,6 +175,29 @@ impl<'a> PrimaryMenu<'a> {
         self.push(row, "", None)
     }
 
+    // Use only Shell-approved rows with an explicit ExplorerCommandHandler.
+    // Keep their original positions for lazy cascades and offsets for invocation.
+    pub(super) fn named_extensions(
+        mut self,
+        raw: &mut [RawMenuItem],
+        verbs: &super::ExplorerVerbs,
+        packaged_classes: &HashSet<windows::core::GUID>,
+    ) -> Vec<ModernMenuItem> {
+        for row in raw {
+            if !matches!(row.offset, Some(MenuOffset::Selection(_))) {
+                continue;
+            }
+            let Some(id) = row.verb.as_deref().and_then(|name| verbs.handler(name)) else {
+                continue;
+            };
+            if packaged_classes.contains(&id) {
+                continue;
+            }
+            self.submenu(row);
+        }
+        self.rows
+    }
+
     fn store_verb(
         &mut self,
         store: &mut CommandStore,

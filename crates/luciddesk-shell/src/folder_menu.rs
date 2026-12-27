@@ -1,7 +1,9 @@
 //! Native Shell background menu for the current directory.
 use crate::native_menu::{
     Menu,
-    commands::{LAST_SHELL_MENU_COMMAND_ID, menu_invocation, shell_menu_command_offset},
+    commands::{
+        LAST_SHELL_MENU_COMMAND_ID, menu_invocation, prune_background, shell_menu_command_offset,
+    },
     popup::PopupOwner,
     site::SiteBinding,
 };
@@ -133,6 +135,7 @@ pub fn show_folder_menu(
                     },
             )
             .ok()?;
+        prune_background(menu.0, &context);
         let Some((chosen, point)) = popup.track(menu.0, Some(&context), ready)? else {
             return Ok(FolderMenuResult::Cancelled);
         };

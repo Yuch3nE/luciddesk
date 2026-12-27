@@ -16,9 +16,25 @@
 - [弹窗](../app/src/pane/menu/popup.rs)持有整棵命令树。子菜单通过父级和行号读取子项。[消息循环](../app/src/pane/menu/popup/tracking.rs)负责展开和关闭各级菜单，根窗口保留键盘焦点。
 - [输入处理](../app/src/pane/menu/popup/window/input.rs)和[绘制](../app/src/pane/menu/popup/window/paint.rs)使用相同的焦点与可见范围。拖动滚动条时，松开鼠标不会误选下方命令。高亮动画只更新可见行和操作栏。
 
+## 两种菜单如何分配扩展
+
+系统基础操作和 LucidDesk 自带命令在两种菜单中都可用。第三方扩展按[注册方式](../crates/luciddesk-shell/src/modern_menu/registrations.rs)和 Windows 针对当前选择提供的命令分配。
+
+| 当前可用的扩展 | 经典菜单 | Windows 11 风格菜单 |
+|---|---|---|
+| 同时提供两种 | 优先保留传统入口 | 新版入口 |
+| 仅提供传统扩展 | 传统入口 | 不显示 |
+| 仅提供新版扩展 | 保留 Shell 返回的新版入口 | 新版入口 |
+
+Windows 11 风格菜单按应用包清单加载 `IExplorerCommand`。直接在文件关联中注册的 `ExplorerCommandHandler` 由宿主按规范命令名匹配，保留 Shell 提供的状态、图标和调用方式。同一 CLSID 已由应用包处理时跳过重复入口。
+
+经典菜单根据规范命令名查询 `PackagedCom\ClassIndex` 或文件关联注册。只有当前菜单中存在可用的传统命令，且命令文字和注册路径都能对应时，才移除新版入口。比较文字时忽略快捷键标记，平铺命令还可通过文字中独立出现的子菜单名称匹配。路径检查覆盖同目录和相邻父子目录中的扩展 DLL 或关联程序。传统入口被禁用、来源不明或无法匹配时保留新版入口。
+
+经典菜单只检查顶层条目，不主动展开子菜单。普通右键、Shift 右键和“显示更多选项”保留各自的原始命令 ID，使用同一套去重规则。
+
 ## Windows 11 风格菜单
 
-- [查询模块](../crates/luciddesk-shell/src/modern_menu/query.rs)分别校验文档、应用和文件夹的命令。普通文件夹优先用 `CMF_DEFAULTONLY | CMF_VERBSONLY` 取得打开和快速访问命令，用 `CMF_NOVERBS` 取得文件操作。固定到开始、文件夹权限等命令保留各自的处理程序。
+- [查询模块](../crates/luciddesk-shell/src/modern_menu/query.rs)分别校验文档、应用和文件夹的命令。普通文件夹优先用 `CMF_DEFAULTONLY | CMF_VERBSONLY` 取得打开和快速访问命令，用 `CMF_NOVERBS` 取得文件操作。存在具名 `ExplorerCommandHandler` 时，改由独立宿主使用 `CMF_VERBSONLY` 查询关联命令，避免默认查询遗漏扩展。
 - 关键命令缺失、状态不明确或偏移量不可靠时，宿主回退到完整查询。回退复用本次的 Shell 选择和扩展扫描，菜单项和子菜单仍由各自的处理程序提供。
 - [菜单组装](../crates/luciddesk-shell/src/modern_menu/compose.rs)按显示顺序组织快捷按钮和常用命令。所有行共用本次打开的命令表，编号从 1 开始，0 表示取消。禁用按钮和子菜单标题保留编号，查表时不会执行命令。Shell 偏移量只在分配它的处理程序内有效。
 - [扩展绑定](../crates/luciddesk-shell/src/modern_menu/extensions.rs)按当前选择创建命令。[注册表](../crates/luciddesk-shell/src/modern_menu/registry.rs)负责只读访问，[图标](../crates/luciddesk-shell/src/modern_menu/icons.rs)负责位图、资源和图像文件的解码。GDI 位图句柄可能发生符号扩展，不能按正负判断有效性。
@@ -35,7 +51,7 @@
 ## 预热和回收
 
 - [`MenuHost`](../crates/luciddesk-shell/src/modern_menu/host.rs)为两种菜单管理同一个宿主会话。首次请求可来自预热、经典菜单或精简菜单。切换时复用共享目标的发现结果和已发出的文件夹类工厂请求，每次打开都重新绑定当前选择。
-- 读取设置后，[工作线程](../app/src/pane/shell_menu/session/worker.rs)可并行启动宿主。经典模式先用程序自身初始化共享目标，再查询一次不可见的示例菜单。只有示例菜单使用 `CMF_ASYNCVERBSTATE`，以免实际菜单丢失 Bandizip 等扩展。鼠标悬停 60 毫秒且需要经典菜单时，可在没有工作线程的情况下仅预热共享目录。悬停不传文件路径，45 秒内最多触发一次。
+- 读取设置后，[工作线程](../app/src/pane/shell_menu/session/worker.rs)可并行启动宿主。经典模式先用程序自身初始化共享目标，再查询一次不可见的示例菜单。只有示例菜单使用 `CMF_ASYNCVERBSTATE`，这个标志不参与扩展分类。鼠标悬停 60 毫秒且需要经典菜单时，可在没有工作线程的情况下仅预热共享目录。悬停不传文件路径，45 秒内最多触发一次。
 - 启动和预热共用 2 秒预算。真实点击可以接手当前宿主，跳过后续预热。当前阶段最多再等 550 毫秒。只有在发送真实请求前才允许放弃失败的预热进程并重新启动。
 - Windows 11 上，冷启动时共享目标发现与真实选择的绑定并行。精简菜单只在需要共享子菜单时等待。经典文件夹菜单通过[窗口站点](../crates/luciddesk-shell/src/native_menu/site.rs)在 Shell 查询 `SID_STopLevelBrowser` 时等待，无法绑定站点时改在菜单查询前等待。两条路径共享一次最长 550 毫秒的等待。[扩展发现模块](../crates/luciddesk-shell/src/modern_menu/packages.rs)只用目录索引提前请求类工厂，索引缺失时回退到完整扫描。
 - 首次使用前，经典和悬停宿主最多待命 45 秒，精简宿主最多待命 15 秒。使用后空闲 5 秒退出，每个宿主连续处理至多 16 次。出现调用失败或独立对话框时停止复用。已打开的对话框可继续响应，直到窗口关闭或父进程退出。

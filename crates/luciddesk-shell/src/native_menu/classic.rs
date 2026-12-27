@@ -43,8 +43,8 @@ pub struct ClassicMenuOptions<'a> {
 
 impl ClassicMenuOptions<'_> {
     fn flags(self, count: usize) -> u32 {
-        // Some packaged handlers omit their whole submenu when queried with
-        // CMF_ASYNCVERBSTATE (e.g. Bandizip). Use it only on the warm-up menu.
+        // Keep asynchronous state evaluation confined to the warm-up. It does
+        // not reliably distinguish the two kinds of Shell extension.
         let mut flags = CMF_ITEMMENU;
         if self.allow_rename && count == 1 {
             flags |= CMF_CANRENAME;
@@ -169,7 +169,8 @@ pub(crate) fn show(
             catalog.disarm();
         }
         result.ok()?;
-        prune(menu.0, &context);
+        let verbs = crate::modern_menu::ExplorerVerbs::for_items(selected);
+        prune(menu.0, &context, &verbs);
         add_location_command(menu.0, selected, options.open_location_label)?;
         let Some((chosen, point)) = popup.track(menu.0, Some(&context), ready)? else {
             return Ok(ItemMenuAction::None);

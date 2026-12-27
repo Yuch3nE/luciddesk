@@ -311,7 +311,7 @@ fn folder_commands(items: &IShellItemArray, single: bool) -> Option<SelectionCom
     Some(commands)
 }
 
-fn split_selection_commands(
+fn default_selection_commands(
     items: &IShellItemArray,
     kinds: &[SelectionItemKind],
 ) -> Option<SelectionCommands> {
@@ -321,14 +321,32 @@ fn split_selection_commands(
     {
         return Some(commands);
     }
-    let mut commands = if kinds
+    if kinds
         .first()
         .is_some_and(SelectionItemKind::is_plain_folder)
         && let Some(folder) = folder_commands(items, kinds.len() == 1)
     {
-        folder
+        return Some(folder);
+    }
+    if kinds.iter().all(supports_document_query)
+        && let Some(menu) = document_commands(items, kinds)
+    {
+        return Some(menu);
+    }
+    association_commands(items, kinds)
+}
+
+fn split_selection_commands(
+    items: &IShellItemArray,
+    kinds: &[SelectionItemKind],
+    named_extensions: bool,
+) -> Option<SelectionCommands> {
+    // CMF_DEFAULTONLY skips ExplorerCommandHandler verbs. Let Shell evaluate
+    // the registered verbs on the selection without activating them by hand.
+    let mut commands = if named_extensions {
+        association_commands(items, kinds)?
     } else {
-        file_commands(items, kinds)?
+        default_selection_commands(items, kinds)?
     };
     if kinds.iter().all(SelectionItemKind::is_directory)
         && find_share_with_index(&commands.raw_items).is_none()
@@ -342,8 +360,9 @@ pub(super) fn host_commands(
     items: &IShellItemArray,
     kinds: &[SelectionItemKind],
     split: bool,
+    named_extensions: bool,
 ) -> Result<SelectionCommands> {
-    if split && let Some(commands) = split_selection_commands(items, kinds) {
+    if split && let Some(commands) = split_selection_commands(items, kinds, named_extensions) {
         return Ok(commands);
     }
     let selection_menu = ShellMenu::query(items, CMF_NORMAL)?;
@@ -407,15 +426,10 @@ pub(super) fn document_kinds(kinds: &[SelectionItemKind]) -> bool {
             .all(|k| k.is_plain_folder() || supports_document_query(k))
 }
 
-fn file_commands(
+fn association_commands(
     items: &IShellItemArray,
     kinds: &[SelectionItemKind],
 ) -> Option<SelectionCommands> {
-    if kinds.iter().all(supports_document_query)
-        && let Some(menu) = document_commands(items, kinds)
-    {
-        return Some(menu);
-    }
     let shortcut = matches!(kinds, [kind] if kind.extension() == Some(".lnk"));
     if shortcut {
         let attributes = unsafe { items.GetItemAt(0).ok()?.GetAttributes(SFGAO_LINK) }.ok()?;
