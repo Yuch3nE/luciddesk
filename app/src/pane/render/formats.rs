@@ -1,6 +1,6 @@
 //! DirectWrite formats and measurements share one invalidation key.
 use super::{assets, canvas, canvas_result};
-use crate::pane::{columns, fonts, layout};
+use crate::pane::{columns, fonts, layout, tabs};
 use std::cell::OnceCell;
 use windows::canvas::{TextAlignment, TextFormat, TextLayout, WordWrapping};
 use windows::core::Result;
@@ -73,8 +73,8 @@ impl Formats {
             title: single_line(size + 1.0, 600, TextAlignment::Leading)?,
             regular_label: single_line(size + 1.0, 400, TextAlignment::Leading)?,
             details,
-            tab_title: single_line(12.0, 400, TextAlignment::Center)?,
-            tab_title_active: single_line(12.0, 500, TextAlignment::Center)?,
+            tab_title: tabs::title_format(&family, false)?,
+            tab_title_active: tabs::title_format(&family, true)?,
             trailing_text: single_line(12.0, 400, TextAlignment::Trailing)?,
             family,
             size,

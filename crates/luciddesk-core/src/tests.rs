@@ -220,3 +220,31 @@ fn folder_panels_cannot_join_tab_groups() {
     }]).is_err());
     assert_eq!(workspace, before);
 }
+
+#[test]
+fn sync_tab_windows_shares_tab_chrome_without_clobbering_tab_appearance() {
+    use crate::{PanelTabStyle, PanelTheme};
+    let mut workspace = Workspace::new();
+    let [one, two] = [1, 2].map(PanelId::new);
+    for id in [one, two] {
+        workspace.add_panel(Panel::new(id, format!("Tab {}", id.get()), RectDip::default())).unwrap();
+    }
+    {
+        let active = workspace.panel_mut(one).unwrap();
+        active.set_theme(PanelTheme::Dark);
+        active.set_tab_style(Some(PanelTabStyle::Button));
+        active.set_tab_left_aligned(Some(true));
+        active.set_header_divider(Some(false));
+        active.set_auto_hide_hover(Some(false));
+    }
+    workspace.panel_mut(two).unwrap().set_theme(PanelTheme::Light);
+    workspace
+        .set_tab_groups(vec![PaneTabs { members: vec![one, two], active: one }])
+        .unwrap();
+    let synced = workspace.panel(two).unwrap();
+    assert_eq!(synced.tab_style(), Some(PanelTabStyle::Button));
+    assert_eq!(synced.tab_left_aligned(), Some(true));
+    assert_eq!(synced.header_divider(), Some(false));
+    assert_eq!(synced.auto_hide_hover(), Some(false));
+    assert_eq!(synced.theme(), PanelTheme::Light);
+}

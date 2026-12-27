@@ -473,24 +473,42 @@ fn is_current(app: &PaneApp, hwnd: HWND, target: PanelId) -> bool {
         && app.workspace.panel(target).is_some()
 }
 
+fn reset_message(panel: &Panel, grouped: bool) -> String {
+    let mut body = crate::i18n::format("ui-reset-panel-confirm", &[("panel", panel.title().to_owned())]);
+    if grouped {
+        body.push_str("\n\n");
+        body.push_str(crate::i18n::text("ui-reset-panel-shared"));
+    }
+    body
+}
+
 fn confirm_reset(state: &Rc<RefCell<PaneApp>>, hwnd: HWND, target: PanelId) {
     let current = |app: &PaneApp| is_current(app, hwnd, target);
-    let body = {
+    let (body, members) = {
         let app = state.borrow();
         if !current(&app) { return; }
         let panel = app.workspace.panel(target).unwrap();
         theme::set_message_appearance(panel.theme(), panel.backdrop());
-        crate::i18n::format("ui-reset-panel-confirm", &[("panel", panel.title().to_owned())])
+        let members = app.workspace.tab_members(&target);
+        (reset_message(panel, members.len() > 1), members.to_vec())
     };
-    if crate::error_report::confirm_action(
+    if !crate::error_report::confirm_action(
         hwnd as isize,
         crate::i18n::text("ui-reset-panel-settings"),
         &body,
         crate::i18n::text("ui-reset"),
-    ) && current(&state.borrow()) {
-        dispatch(state, target, Event::PanelResetSettings(target));
-        common::invalidate(hwnd);
+    ) {
+        return;
     }
+    // The modal loop can process a merge or detach. Never reset newly added tabs.
+    {
+        let app = state.borrow();
+        if !current(&app) || app.workspace.tab_members(&target) != members {
+            return;
+        }
+    }
+    dispatch(state, target, Event::PanelResetSettings(target));
+    common::invalidate(hwnd);
 }
 
 fn dispatch(state: &Rc<RefCell<PaneApp>>, target: PanelId, event: Event) {
@@ -1419,14 +1437,25 @@ mod tests {
         unsafe {
             SetWindowPos(owner, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
         }
-        for material in [Backdrop::Acrylic, Backdrop::Mica] {
+        for (material, grouped) in [
+            (Backdrop::Acrylic, false),
+            (Backdrop::Mica, false),
+            (Backdrop::Acrylic, true),
+            (Backdrop::Mica, true),
+        ] {
+            if grouped {
+                state.borrow_mut().workspace.set_tab_groups(vec![luciddesk_core::PaneTabs {
+                    members: vec![id, PanelId::new(2)],
+                    active: id,
+                }]).unwrap();
+            }
             state.borrow_mut().workspace.panel_mut(id).unwrap().set_backdrop(material);
             let timer = unsafe { SetTimer(null_mut(), 0, 10, Some(sample)) };
             assert_ne!(timer, 0);
             confirm_reset(&state, owner, id);
             unsafe { KillTimer(null_mut(), timer); }
             let frames = FRAMES.take();
-            assert!(frames.iter().all(|f| f.centered), "{material:?} {frames:?}");
+            assert!(frames.iter().all(|f| f.centered), "{material:?} grouped={grouped} {frames:?}");
             let button = frames.last().unwrap().button;
             let distance = |pixel: u32| pixel.to_le_bytes().into_iter().zip(button.to_le_bytes())
                 .map(|(a, b)| u32::from(a.abs_diff(b))).sum::<u32>();
@@ -1435,6 +1464,21 @@ mod tests {
             assert!(frames.iter().all(|f| distance(f.displaced) > 60), "{material:?} {frames:?}");
         }
         unsafe { SendMessageW(owner, WM_CLOSE, 0, 0); }
+    }
+
+    #[test]
+    fn reset_warning_mentions_shared_settings_only_for_grouped_panels() {
+        let panel = Panel::new(PanelId::new(1), "Project", RectDip::default());
+        for locale in 0..7 {
+            crate::i18n::with_locale(locale, || {
+                let shared = crate::i18n::text("ui-reset-panel-shared");
+                assert_ne!(shared, "ui-reset-panel-shared");
+                let single = reset_message(&panel, false);
+                assert!(single.contains(panel.title()));
+                assert!(!single.contains(shared));
+                assert_eq!(reset_message(&panel, true), format!("{single}\n\n{shared}"));
+            });
+        }
     }
 
     #[test]

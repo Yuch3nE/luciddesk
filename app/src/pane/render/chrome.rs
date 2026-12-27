@@ -226,7 +226,7 @@ impl Frame<'_, '_> {
         snap_rect(rect, self.scale)
     }
 
-    fn control_palette(&self) -> Palette {
+    pub(super) fn control_palette(&self) -> Palette {
         let visible = self.model.show_background && self.model.native_material;
         self.contrast.control_palette(visible.then_some(self.model.backdrop))
     }

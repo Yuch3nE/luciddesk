@@ -22,6 +22,14 @@ pub(super) fn apply(
 ) -> Result<bool, String> {
     let restore = matches!(change, Change::AutoHideHover(_) | Change::Reset);
     let reset = matches!(change, Change::Reset);
+    let shared_group = matches!(
+        change,
+        Change::TabStyle(_)
+            | Change::TabLeftAligned(_)
+            | Change::HeaderDivider(_)
+            | Change::AutoHideHover(_)
+            | Change::Reset
+    );
     let mut s = state.borrow_mut();
     if let Change::Options(options) = &change
         && *options == s.workspace.panel_options(target)
@@ -33,47 +41,100 @@ pub(super) fn apply(
     let global_options = s.workspace.pane_options();
     let current_options = s.workspace.panel_options(target);
     let icons = s.workspace.icon_defaults();
+    let group_members: Vec<PanelId> = if shared_group {
+        s.workspace.tab_members(&target).to_vec()
+    } else {
+        vec![target]
+    };
     {
         let panel = s
             .workspace
-            .panel_mut(target)
+            .panel(target)
             .ok_or_else(|| crate::i18n::text("ui-panel-closed").to_owned())?;
         if panel.is_monitor() {
             return Ok(false);
         }
-        match change {
-            Change::Options(mut options) => {
-                options.corner_radius = options
-                    .corner_radius
-                    .clamp(0.0, luciddesk_core::PaneOptions::MAX_CORNER_RADIUS);
-                let (min, max) = luciddesk_core::PaneOptions::GRID_SCALE_RANGE;
-                options.grid_scale = options.grid_scale.round().clamp(min, max);
-                let mut overrides = panel.pane_options().unwrap_or_default();
-                overrides.update_diff(global_options, current_options, options);
-                panel.set_pane_options((!overrides.is_empty()).then_some(overrides));
+    }
+    match change {
+        Change::TabStyle(style) => {
+            let value = style.filter(|&style| {
+                interface_flags::panel_tab_style(Some(style)) != interface_flags::tab_style()
+            });
+            for &member in &group_members {
+                if let Some(panel) = s.workspace.panel_mut(member) {
+                    panel.set_tab_style(value);
+                }
             }
-            Change::TabStyle(style) => panel.set_tab_style(style),
-            Change::TabLeftAligned(value) => panel.set_tab_left_aligned(value),
-            Change::HeaderDivider(value) => panel.set_header_divider(value),
-            Change::ShowBackground(value) => panel.set_show_background(value),
-            Change::AutoHideHover(value) => panel.set_auto_hide_hover(value),
-            Change::Theme(value) => panel.set_theme(value),
-            Change::Material(value) => panel.set_backdrop(value),
-            Change::InheritTheme => panel.inherit_theme(defaults.0),
-            Change::InheritMaterial => panel.inherit_backdrop(defaults.1),
-            Change::Reset => {
-                // Back to every global default: per-panel overrides are cleared, inherited values follow the workspace.
-                panel.set_pane_options(None);
+        }
+        Change::TabLeftAligned(value) => {
+            let value = value.filter(|&enabled| enabled != interface_flags::TAB_LEFT_ALIGNED.get());
+            for &member in &group_members {
+                if let Some(panel) = s.workspace.panel_mut(member) {
+                    panel.set_tab_left_aligned(value);
+                }
+            }
+        }
+        Change::HeaderDivider(value) => {
+            let value = value.filter(|&enabled| enabled != interface_flags::HEADER_DIVIDER.get());
+            for &member in &group_members {
+                if let Some(panel) = s.workspace.panel_mut(member) {
+                    panel.set_header_divider(value);
+                }
+            }
+        }
+        Change::AutoHideHover(value) => {
+            let value = value.filter(|&enabled| enabled != interface_flags::AUTO_HIDE_HOVER.get());
+            for &member in &group_members {
+                if let Some(panel) = s.workspace.panel_mut(member) {
+                    panel.set_auto_hide_hover(value);
+                }
+            }
+        }
+        Change::Reset => {
+            for &member in &group_members {
+                let Some(panel) = s.workspace.panel_mut(member) else { continue; };
                 panel.set_tab_style(None);
                 panel.set_tab_left_aligned(None);
                 panel.set_header_divider(None);
-                panel.set_show_background(true);
                 panel.set_auto_hide_hover(None);
-                panel.inherit_theme(defaults.0);
-                panel.inherit_backdrop(defaults.1);
-                panel.set_icon_display(icons);
-                panel.set_list_view(false);
-                panel.set_fixed_grid(false);
+                if member == target {
+                    // Back to every global default: per-panel overrides are cleared, inherited values follow the workspace.
+                    panel.set_pane_options(None);
+                    panel.set_show_background(true);
+                    panel.inherit_theme(defaults.0);
+                    panel.inherit_backdrop(defaults.1);
+                    panel.set_icon_display(icons);
+                    panel.set_list_view(false);
+                    panel.set_fixed_grid(false);
+                }
+            }
+        }
+        other => {
+            let panel = s
+                .workspace
+                .panel_mut(target)
+                .ok_or_else(|| crate::i18n::text("ui-panel-closed").to_owned())?;
+            match other {
+                Change::Options(mut options) => {
+                    options.corner_radius = options
+                        .corner_radius
+                        .clamp(0.0, luciddesk_core::PaneOptions::MAX_CORNER_RADIUS);
+                    let (min, max) = luciddesk_core::PaneOptions::GRID_SCALE_RANGE;
+                    options.grid_scale = options.grid_scale.round().clamp(min, max);
+                    let mut overrides = panel.pane_options().unwrap_or_default();
+                    overrides.update_diff(global_options, current_options, options);
+                    panel.set_pane_options((!overrides.is_empty()).then_some(overrides));
+                }
+                Change::ShowBackground(value) => panel.set_show_background(value),
+                Change::Theme(value) => panel.set_theme(value),
+                Change::Material(value) => panel.set_backdrop(value),
+                Change::InheritTheme => panel.inherit_theme(defaults.0),
+                Change::InheritMaterial => panel.inherit_backdrop(defaults.1),
+                Change::TabStyle(_)
+                | Change::TabLeftAligned(_)
+                | Change::HeaderDivider(_)
+                | Change::AutoHideHover(_)
+                | Change::Reset => unreachable!(),
             }
         }
     }
@@ -86,11 +147,12 @@ pub(super) fn apply(
     }
     for view in &s.views {
         let mut model = view.model.borrow_mut();
-        if model.active_tab != target {
+        let active = model.active_tab;
+        if !group_members.contains(&active) {
             continue;
         }
-        tabs::sync_panel(&s.workspace, target, &mut model);
-        if reset && let Some(panel) = s.workspace.panel(target) {
+        tabs::sync_panel(&s.workspace, active, &mut model);
+        if reset && active == target && let Some(panel) = s.workspace.panel(target) {
             model.icon_display = panel.icon_display();
             model.list_view = panel.list_view();
             model.fixed_grid = panel.fixed_grid();
@@ -335,5 +397,84 @@ mod tests {
         assert_eq!(panel.icon_display(), icons);
         assert!(!panel.list_view());
         assert!(!panel.fixed_grid() && !panel.free_layout());
+    }
+
+    #[test]
+    fn inactive_tab_chrome_edits_sync_group_live_view_and_restore_global_inheritance() {
+        let _sta = crate::pane::test_support::apartment();
+        let mut app = crate::pane::tests::test_state();
+        let [active, inactive] = [1, 2].map(PanelId::new);
+        app.workspace.panel_mut(active).unwrap().set_theme(PanelTheme::Dark);
+        app.workspace.panel_mut(inactive).unwrap().set_theme(PanelTheme::Light);
+        app.workspace
+            .set_tab_groups(vec![luciddesk_core::PaneTabs {
+                members: vec![active, inactive],
+                active,
+            }])
+            .unwrap();
+        let state = Rc::new(RefCell::new(app));
+        create_view(&state, active).unwrap();
+
+        let global_style = interface_flags::tab_style();
+        let (other_style, global_panel_style) = if global_style == interface_flags::TabStyle::Tab {
+            (PanelTabStyle::Button, PanelTabStyle::Tab)
+        } else {
+            (PanelTabStyle::Tab, PanelTabStyle::Button)
+        };
+        let global_left = interface_flags::TAB_LEFT_ALIGNED.get();
+        let global_divider = interface_flags::HEADER_DIVIDER.get();
+        let global_hover = interface_flags::AUTO_HIDE_HOVER.get();
+
+        // Editing tab-bar settings from the inactive tab updates both tabs and the live window.
+        handle(&state, inactive, Event::PanelTabStyle(inactive, Some(other_style))).unwrap();
+        handle(&state, inactive, Event::PanelTabLeftAligned(inactive, Some(!global_left))).unwrap();
+        handle(&state, inactive, Event::PanelHeaderDivider(inactive, Some(!global_divider))).unwrap();
+        handle(&state, inactive, Event::PanelAutoHideHover(inactive, Some(!global_hover))).unwrap();
+        {
+            let s = state.borrow();
+            for id in [active, inactive] {
+                let panel = s.workspace.panel(id).unwrap();
+                assert_eq!(panel.tab_style(), Some(other_style));
+                assert_eq!(panel.tab_left_aligned(), Some(!global_left));
+                assert_eq!(panel.header_divider(), Some(!global_divider));
+                assert_eq!(panel.auto_hide_hover(), Some(!global_hover));
+            }
+            let model = s.views[0].model.borrow();
+            assert_eq!(model.tab_style, interface_flags::panel_tab_style(Some(other_style)));
+            assert_eq!(model.tab_left_aligned, !global_left);
+            assert_eq!(model.header_divider, !global_divider);
+            assert_eq!(model.auto_hide_hover, !global_hover);
+        }
+
+        // Selecting the global value clears per-panel overrides back to None across the group.
+        handle(&state, inactive, Event::PanelTabStyle(inactive, Some(global_panel_style))).unwrap();
+        handle(&state, inactive, Event::PanelTabLeftAligned(inactive, Some(global_left))).unwrap();
+        handle(&state, inactive, Event::PanelHeaderDivider(inactive, Some(global_divider))).unwrap();
+        handle(&state, inactive, Event::PanelAutoHideHover(inactive, Some(global_hover))).unwrap();
+        {
+            let s = state.borrow();
+            for id in [active, inactive] {
+                let panel = s.workspace.panel(id).unwrap();
+                assert_eq!(panel.tab_style(), None);
+                assert_eq!(panel.tab_left_aligned(), None);
+                assert_eq!(panel.header_divider(), None);
+                assert_eq!(panel.auto_hide_hover(), None);
+            }
+            let model = s.views[0].model.borrow();
+            assert_eq!(model.tab_style, global_style);
+            assert_eq!(model.tab_left_aligned, global_left);
+            assert_eq!(model.header_divider, global_divider);
+            assert_eq!(model.auto_hide_hover, global_hover);
+        }
+
+        // Resetting the inactive tab clears shared tab-bar overrides and refreshes the live view
+        // without wiping the active tab's own theme override.
+        handle(&state, active, Event::PanelTabStyle(active, Some(other_style))).unwrap();
+        handle(&state, inactive, Event::PanelResetSettings(inactive)).unwrap();
+        let s = state.borrow();
+        assert_eq!(s.workspace.panel(active).unwrap().tab_style(), None);
+        assert_eq!(s.workspace.panel(inactive).unwrap().tab_style(), None);
+        assert_eq!(s.workspace.panel(active).unwrap().theme(), PanelTheme::Dark);
+        assert_eq!(s.views[0].model.borrow().tab_style, global_style);
     }
 }

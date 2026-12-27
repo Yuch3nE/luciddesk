@@ -1,24 +1,25 @@
-//! Fluent tab indicators and page transitions.
+//! Fluent 2 tab indicators and page transitions.
 
+use super::super::animation::CubicBezier;
 use super::super::canvas::DrawPass;
 use super::super::theme::PanelContrast;
 use super::{ColorF, Rect, Result, RoundedRect, canvas_result};
 use luciddesk_core::RectDip;
+use luciddesk_window::control_style::Palette;
 use std::time::{Duration, Instant};
 
-const INDICATOR_HEIGHT: f32 = 2.0;
-const INDICATOR_INSET: f32 = 6.0;
-const SLIDE: Duration = Duration::from_millis(333);
+/// WinUI 3 / Fluent 2 SelectorBar selection indicator thickness (3 DIP circular pill).
+const INDICATOR_HEIGHT: f32 = 3.0;
+const INDICATOR_INSET: f32 = 10.0;
+const SLIDE: Duration = Duration::from_millis(280);
+static INDICATOR_LEAD: CubicBezier = CubicBezier::new(0.1, 0.9, 0.2, 1.0);
+static INDICATOR_TRAIL: CubicBezier = CubicBezier::new(0.75, 0.0, 0.45, 1.0);
 
 const SCROLL_DURATION: Duration = Duration::from_millis(240);
 
 fn rgb(hex: u32) -> ColorF {
-    ColorF::new(
-        ((hex >> 16) & 0xff) as f32 / 255.0,
-        ((hex >> 8) & 0xff) as f32 / 255.0,
-        (hex & 0xff) as f32 / 255.0,
-        1.0,
-    )
+    let [r, g, b] = Palette::unpack_rgb(hex);
+    ColorF::new(r, g, b, 1.0)
 }
 
 pub(super) struct TabListChrome {
@@ -26,22 +27,43 @@ pub(super) struct TabListChrome {
     indicator_hover: ColorF,
     ink: f32,
     secondary_alpha: f32,
+    hover_text_alpha: f32,
+    hover_fill_alpha: f32,
+    hover_indicator_alpha: f32,
 }
 
 impl TabListChrome {
-    pub fn new(contrast: &PanelContrast) -> Self {
+    pub fn new(contrast: &PanelContrast, controls: &Palette) -> Self {
         let dark = contrast.light_text;
         Self {
-            indicator: rgb(if dark { 0x47_9e_f5 } else { 0x0f_6c_bd }),
-            indicator_hover: rgb(if dark { 0x62_ab_f5 } else { 0x11_5e_a3 }),
+            indicator: rgb(controls.accent),
+            indicator_hover: rgb(controls.primary_hover),
             ink: contrast.ink(),
-            secondary_alpha: if dark { 0xd6 as f32 / 255.0 } else { 1.0 - 0x42 as f32 / 255.0 },
+            // Fluent 2 TextFillColorSecondary / SubtleFillColorSecondary tokens.
+            secondary_alpha: if dark { 0.72 } else { 0.62 },
+            hover_text_alpha: if dark { 0.90 } else { 0.86 },
+            hover_fill_alpha: if dark { 0.0605 } else { 0.0373 },
+            hover_indicator_alpha: if dark { 0.26 } else { 0.20 },
         }
     }
 
-    pub fn text(&self, emphasis: f32) -> ColorF {
-        let alpha = self.secondary_alpha + (1.0 - self.secondary_alpha) * emphasis.clamp(0.0, 1.0);
+    pub fn text(&self, selected: f32, hover: f32) -> ColorF {
+        let s = selected.clamp(0.0, 1.0);
+        let h = hover.clamp(0.0, 1.0) * (1.0 - s);
+        let rest = self.secondary_alpha + (self.hover_text_alpha - self.secondary_alpha) * h;
+        let alpha = rest + (1.0 - rest) * s;
         ColorF::new(self.ink, self.ink, self.ink, alpha)
+    }
+
+    pub fn hover_fill(&self, hover: f32) -> Option<ColorF> {
+        let h = hover.clamp(0.0, 1.0);
+        (h > 0.001).then(|| ColorF::new(self.ink, self.ink, self.ink, self.hover_fill_alpha * h))
+    }
+
+    pub fn hover_indicator(&self, hover: f32) -> Option<ColorF> {
+        let h = hover.clamp(0.0, 1.0);
+        (h > 0.001)
+            .then(|| ColorF::new(self.ink, self.ink, self.ink, self.hover_indicator_alpha * h))
     }
 
     pub fn indicator(&self, hover: f32) -> ColorF {
@@ -56,7 +78,7 @@ impl TabListChrome {
 }
 
 pub(super) fn indicator_span(bounds: RectDip) -> (f32, f32) {
-    // Preserve at least a dot on compressed left-aligned tabs.
+    // Preserve at least a circular dot on compressed left-aligned tabs.
     let inset = INDICATOR_INSET.min((bounds.width - INDICATOR_HEIGHT).max(0.0) * 0.5);
     (bounds.x + inset, bounds.x + bounds.width - inset)
 }
@@ -66,6 +88,7 @@ pub(super) fn paint_indicator(
     left: f32,
     bottom: f32,
     right: f32,
+    scale: f32,
     opacity: f32,
     color: ColorF,
 ) -> Result<()> {
@@ -73,14 +96,18 @@ pub(super) fn paint_indicator(
     if width <= 0.0 || opacity <= 0.0 {
         return Ok(());
     }
+    let snap = |v: f32| (v * scale).round() / scale;
+    let snapped_bottom = snap(bottom);
+    let top = snap(bottom - INDICATOR_HEIGHT);
+    let height = (snapped_bottom - top).max(1.0 / scale);
     let brush = canvas_result(target.cached_solid_brush(ColorF::new(
         color.r,
         color.g,
         color.b,
         color.a * opacity,
     )))?;
-    let rect = Rect::from_xywh(left, bottom - INDICATOR_HEIGHT, width, INDICATOR_HEIGHT);
-    let radius = (INDICATOR_HEIGHT * 0.5).min(width * 0.5);
+    let rect = Rect::from_xywh(left, top, width, height);
+    let radius = (height * 0.5).min(width * 0.5);
     target.fill_rounded_rect(&RoundedRect::uniform(rect, radius), &*brush);
     Ok(())
 }
@@ -135,35 +162,27 @@ impl IndicatorSlide {
             return (self.target, false);
         }
         let t = elapsed.as_secs_f32() / SLIDE.as_secs_f32();
-        let eased = decelerate_max(t);
+        let lead = INDICATOR_LEAD.sample(t);
+        let trail = INDICATOR_TRAIL.sample(t);
+        let from_center = (self.from.0 + self.from.1) * 0.5;
+        let target_center = (self.target.0 + self.target.1) * 0.5;
+        let (left_t, right_t) = if target_center > from_center + 0.25 {
+            (trail, lead)
+        } else if target_center < from_center - 0.25 {
+            (lead, trail)
+        } else {
+            (lead, lead)
+        };
         let span = (
-            self.from.0 + (self.target.0 - self.from.0) * eased,
-            self.from.1 + (self.target.1 - self.from.1) * eased,
+            self.from.0 + (self.target.0 - self.from.0) * left_t,
+            self.from.1 + (self.target.1 - self.from.1) * right_t,
         );
         (span, true)
     }
 }
 
 fn decelerate_max(t: f32) -> f32 {
-    let t = t.clamp(0.0, 1.0);
-    let x = |u: f32| {
-        let v = 1.0 - u;
-        3.0 * v * v * u * 0.1 + 3.0 * v * u * u * 0.2 + u * u * u
-    };
-    let y = |u: f32| {
-        let v = 1.0 - u;
-        3.0 * v * v * u * 0.9 + 3.0 * v * u * u + u * u * u
-    };
-    let (mut low, mut high) = (0.0_f32, 1.0_f32);
-    for _ in 0..20 {
-        let mid = low.midpoint(high);
-        if x(mid) < t {
-            low = mid;
-        } else {
-            high = mid;
-        }
-    }
-    y(low.midpoint(high))
+    INDICATOR_LEAD.sample(t)
 }
 
 pub(super) const PAGE_ENTER: Duration = Duration::from_millis(200);
@@ -304,11 +323,42 @@ mod tests {
         let midway = slide.sample(Some((110.0, 190.0)), start + SLIDE / 2, true).0.unwrap();
         assert!(midway.0 > 10.0 && midway.0 < 110.0);
         assert!(midway.1 > 50.0 && midway.1 < 190.0);
+        // Elastic Fluent 2 slide stretches wider than either endpoint mid-flight.
+        assert!(midway.1 - midway.0 > 80.0);
 
         let (span, playing) = slide.sample(Some((110.0, 190.0)), start + SLIDE, true);
         assert_eq!(span, Some((110.0, 190.0)));
         assert!(!playing);
         assert!(!slide.sample(Some((110.0, 190.0)), start + SLIDE * 2, true).1);
+
+        // Reversing leftward stretches the left edge ahead of the right edge.
+        let (_, playing) = slide.sample(Some((10.0, 50.0)), start + SLIDE * 2, true);
+        assert!(playing);
+        let back = slide.sample(Some((10.0, 50.0)), start + SLIDE * 2 + SLIDE / 2, true).0.unwrap();
+        assert!(back.0 > 10.0 && back.0 < 110.0);
+        assert!(back.1 > 50.0 && back.1 < 190.0);
+        assert!(back.1 - back.0 > 80.0);
+    }
+
+    #[test]
+    fn tab_list_chrome_follows_control_palette_accent_and_hover_tokens() {
+        for dark in [false, true] {
+            let contrast = PanelContrast { light_text: dark, scrim: 0.0 };
+            let mut palette = Palette::for_theme(dark);
+            palette.accent = 0x12_34_56;
+            palette.primary_hover = 0x65_43_21;
+            let chrome = TabListChrome::new(&contrast, &palette);
+            let rest = chrome.indicator(0.0);
+            let hover = chrome.indicator(1.0);
+            assert!((rest.r - 0x12 as f32 / 255.0).abs() < 0.002);
+            assert!((rest.g - 0x34 as f32 / 255.0).abs() < 0.002);
+            assert!((rest.b - 0x56 as f32 / 255.0).abs() < 0.002);
+            assert!((hover.r - 0x65 as f32 / 255.0).abs() < 0.002);
+            assert!(chrome.text(1.0, 0.0).a > chrome.text(0.0, 1.0).a);
+            assert!(chrome.text(0.0, 1.0).a > chrome.text(0.0, 0.0).a);
+            assert!(chrome.hover_fill(0.0).is_none() && chrome.hover_fill(1.0).is_some());
+            assert!(chrome.hover_indicator(0.0).is_none() && chrome.hover_indicator(1.0).is_some());
+        }
     }
 
     #[test]

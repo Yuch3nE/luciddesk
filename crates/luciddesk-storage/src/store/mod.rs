@@ -640,16 +640,11 @@ fn save_panels(transaction: &Transaction<'_>, workspace: &Workspace) -> Result<(
         } else {
             clear.execute([key])?;
         }
-        for (prefix, value) in [
-            ("panel_tab_style", panel.tab_style().map(|v| v.name().to_owned())),
-            ("panel_tab_aligned", panel.tab_left_aligned().map(|v| if v { "1" } else { "0" }.to_owned())),
-            ("panel_header_divider", panel.header_divider().map(|v| if v { "1" } else { "0" }.to_owned())),
-            ("panel_show_background", (!panel.show_background()).then(|| "0".to_owned())),
-            ("panel_auto_hide_hover", panel.auto_hide_hover().map(|v| if v { "1" } else { "0" }.to_owned())),
-        ] {
+        let background = ("panel_show_background", (!panel.show_background()).then_some("0"));
+        for (prefix, value) in tabs::shared_settings(panel).into_iter().chain([background]) {
             let key = format!("{prefix}:{id}");
             if let Some(value) = value {
-                set.execute([key.as_str(), value.as_str()])?;
+                set.execute([key.as_str(), value])?;
             } else {
                 clear.execute([key])?;
             }

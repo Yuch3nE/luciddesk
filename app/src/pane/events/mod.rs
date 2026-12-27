@@ -165,6 +165,7 @@ pub(super) fn handle(
                 drop(model);
                 unsafe { InvalidateRect(view.window.hwnd().cast(), std::ptr::null(), 0); }
             }
+            s.refresh_panel_settings();
             Ok(false)
         }
         Event::SetTabStyle(style) => {
@@ -179,6 +180,7 @@ pub(super) fn handle(
                 drop(model);
                 unsafe { InvalidateRect(view.window.hwnd().cast(), std::ptr::null(), 0); }
             }
+            s.refresh_panel_settings();
             Ok(false)
         }
         Event::ToggleHeaderDivider => {
@@ -195,6 +197,7 @@ pub(super) fn handle(
                     InvalidateRect(view.window.hwnd().cast(), std::ptr::null(), 0);
                 }
             }
+            s.refresh_panel_settings();
             Ok(false)
         }
         Event::ToggleAutoHideHover => {
@@ -213,6 +216,7 @@ pub(super) fn handle(
                     PostMessageW(view.window.hwnd().cast(), window::SYNC_POINTER, 0, 0);
                 }
             }
+            s.refresh_panel_settings();
             Ok(false)
         }
         toggle @ (Event::ToggleWallpaperRefraction | Event::ToggleLiveRefraction) => {

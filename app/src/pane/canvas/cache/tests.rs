@@ -3,6 +3,12 @@ use crate::pane::native_graphics::GpuDevice;
 use crate::pane::{canvas, native_graphics::canvas_result};
 use std::cell::RefCell;
 
+impl FrameCache {
+    pub(in crate::pane) fn gradient_count(&self) -> usize {
+        self.gradients.len()
+    }
+}
+
 fn frame(
     surface: &canvas::Offscreen,
     cache: Option<&RefCell<FrameCache>>,

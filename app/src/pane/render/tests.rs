@@ -521,6 +521,33 @@ use std::sync::Arc;
 static PANEL_SHADOW_RENDER: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 #[test]
+fn button_tabs_cache_only_settled_border_gradients() {
+    let _sta = crate::pane::test_support::apartment();
+    let device = GpuDevice::new_warp().unwrap();
+    let (w, h) = (520, 260);
+    let bitmap = canvas::Offscreen::new(&device, w, h).unwrap();
+    let mut renderer = Renderer::new().unwrap();
+    let mut model = sample_model();
+    let [one, two] = [1, 2].map(luciddesk_core::PanelId::new);
+    model.tabs = vec![(one, "One".into()), (two, "Two".into())];
+    model.active_tab = one;
+    model.tab_style = crate::pane::interface_flags::TabStyle::Button;
+
+    // Warm both endpoints, then sample an in-flight hover on the active tab.
+    renderer.paint(&bitmap.target, w, h, 1.0, &model).unwrap();
+    let rest = renderer.frame_cache.borrow().gradient_count();
+    model.hovered_tab = Some(one);
+    renderer.paint(&bitmap.target, w, h, 1.0, &model).unwrap();
+    let settled = renderer.frame_cache.borrow().gradient_count();
+    assert_eq!(settled, rest + 1);
+    let start = Instant::now() - Duration::from_millis(40);
+    renderer.header.tabs.sample(&one, false, false, true, start, true);
+    model.hovered_tab = None;
+    renderer.paint_animated(&bitmap.target, w, h, 1.0, &model, true, false).unwrap();
+    assert_eq!(renderer.frame_cache.borrow().gradient_count(), settled);
+}
+
+#[test]
 fn tab_strip_renders_at_supported_dpi_and_widths() {
     let _shadow = PANEL_SHADOW_RENDER.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     let _sta = crate::pane::test_support::apartment();

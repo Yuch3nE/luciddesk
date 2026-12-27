@@ -40,6 +40,7 @@ ui-free-layout = { "Free arrangement" }
 ui-free-layout-description = { "Drag icons freely inside the panel." }
 ui-reset-panel-settings = { "Reset this panel" }
 ui-reset-panel-confirm = Reset “{ $panel }” to its defaults? This will clear its custom layout, view, and appearance settings.
+ui-reset-panel-shared = All tabs in this window will also use the global settings for tab style, tab alignment, title divider, and expand on hover.
 
 # 退出 LucidDesk
 ui-exit-luciddesk = { "Exit LucidDesk" }

@@ -40,6 +40,7 @@ ui-free-layout = { "자유 배치" }
 ui-free-layout-description = { "패널 안에서 아이콘을 자유롭게 드래그할 수 있습니다." }
 ui-reset-panel-settings = { "이 패널 초기화" }
 ui-reset-panel-confirm = ‘{ $panel }’ 패널을 기본값으로 복원할까요? 이 패널의 사용자 지정 레이아웃, 보기 및 모양 설정이 삭제됩니다.
+ui-reset-panel-shared = 이 창의 모든 탭에서 탭 스타일, 탭 정렬, 제목 구분선, 마우스 오버 시 펼치기도 전역 설정으로 돌아갑니다.
 
 # 退出 LucidDesk
 ui-exit-luciddesk = { "LucidDesk 종료" }

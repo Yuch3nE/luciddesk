@@ -691,7 +691,26 @@ fn strip_with_alignment(model: &GroupModel, width: f32, left_aligned: bool) -> V
     strip.tabs.iter().zip(strip.bounds).map(|((id, _), bounds)| (*id, bounds)).collect()
 }
 
-// Match the renderer's 12-DIP tab titles and eight-DIP horizontal padding.
+const TITLE_PADDING: f32 = 8.0;
+
+pub(super) fn title_padding(width: f32, buttons: bool) -> f32 {
+    TITLE_PADDING.min(width * if buttons { 0.15 } else { 0.2 })
+}
+
+pub(super) fn title_format(
+    family: &str,
+    active: bool,
+) -> windows::core::Result<windows::canvas::TextFormat> {
+    canvas::label_format(
+        family,
+        12.0,
+        if active { 600 } else { 400 },
+        windows::canvas::TextAlignment::Center,
+        windows::canvas::WordWrapping::NoWrap,
+        None,
+    )
+}
+
 // Cache only measured widths, never COM objects, and bound user-provided titles.
 thread_local! {
     static TITLE_WIDTHS: RefCell<HashMap<(String, String, &'static str), f32>> = RefCell::new(HashMap::new());
@@ -702,16 +721,18 @@ fn title_width(title: &str) -> f32 {
     if let Some(width) = TITLE_WIDTHS.with(|cache| cache.borrow().get(&key).copied()) {
         return width;
     }
-    let measured = (|| {
-        let format = windows::canvas::TextFormat::new(&family, 12.0).ok()?
-            .with_word_wrapping(windows::canvas::WordWrapping::NoWrap);
-        canvas::apply_fallback(&format).ok()?;
+    // Reserve both weights so changing selection never moves or trims a fitting title.
+    let measure = |active| {
+        let format = title_format(&family, active).ok()?;
         let text = windows::canvas::TextLayout::new(title, &format, 10000.0, 100.0).ok()?;
-        Some(text.metrics().width)
-    })();
+        let width = text.metrics().width;
+        width.is_finite().then_some(width)
+    };
     // Do not cache a transient DirectWrite failure; a later paint can retry.
-    let Some(width) = measured.filter(|width| width.is_finite()) else { return 120.0; };
-    let width = (width.ceil() + 16.0).clamp(56.0, 200.0);
+    let Some((normal, active)) = measure(false).zip(measure(true)) else {
+        return 120.0;
+    };
+    let width = (normal.max(active).ceil() + 2.0 * TITLE_PADDING).clamp(56.0, 200.0);
     TITLE_WIDTHS.with(|cache| {
         let mut cache = cache.borrow_mut();
         if cache.len() >= 512 { cache.clear(); }
@@ -1096,6 +1117,34 @@ mod tests {
             ] {
                 assert!(!header_contains(bounds, dpi, point));
             }
+        }
+    }
+
+    #[test]
+    fn natural_tab_width_fits_normal_and_selected_titles() {
+        use windows::Win32::Graphics::DirectWrite::DWRITE_LINE_METRICS;
+        let _sta = crate::pane::test_support::apartment();
+        for locale in [0, 2] {
+            crate::i18n::with_locale(locale, || {
+                for title in ["临时文件 123", "Development", "Project documentation"] {
+                    let width = title_width(title);
+                    for active in [false, true] {
+                        let format = title_format(&fonts::family(), active).unwrap();
+                        let layout = windows::canvas::TextLayout::new(
+                            title,
+                            &format,
+                            width - 2.0 * title_padding(width, false),
+                            layout::HEADER - 2.0 * layout::HEADER_INSET,
+                        ).unwrap();
+                        let mut lines = [DWRITE_LINE_METRICS::default()];
+                        let mut count = 0;
+                        unsafe { layout.raw().GetLineMetrics(Some(&mut lines), &raw mut count) }.unwrap();
+                        assert_eq!(count, 1);
+                        assert!(!lines[0].isTrimmed.as_bool(), "{title} {active} {width}");
+                    }
+                }
+                assert_eq!(title_width(&"W".repeat(128)), 200.0);
+            });
         }
     }
 

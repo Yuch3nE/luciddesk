@@ -207,7 +207,7 @@ impl Workspace {
         Ok(())
     }
 
-    /// Share window state while retaining each tab's own appearance and overrides.
+    /// Share window state and tab-bar chrome while retaining each tab's own appearance and overrides.
     pub fn sync_tab_windows(&mut self) {
         for group in self.tabs.clone() {
             let Some(source) = self.panel(group.active).cloned() else { continue; };
@@ -218,6 +218,10 @@ impl Workspace {
                     panel.set_locked(source.locked());
                     panel.set_auto_hide(source.auto_hide());
                     panel.set_always_on_top(source.always_on_top());
+                    panel.set_tab_style(source.tab_style());
+                    panel.set_tab_left_aligned(source.tab_left_aligned());
+                    panel.set_header_divider(source.header_divider());
+                    panel.set_auto_hide_hover(source.auto_hide_hover());
                 }
             }
         }

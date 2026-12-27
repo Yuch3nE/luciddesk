@@ -40,6 +40,7 @@ ui-free-layout = { "自由排列" }
 ui-free-layout-description = { "可在面板內自由拖曳圖示位置。" }
 ui-reset-panel-settings = { "恢復此面板預設" }
 ui-reset-panel-confirm = 要將「{ $panel }」還原為預設設定嗎？此面板的自訂配置、檢視和外觀設定將被清除。
+ui-reset-panel-shared = 此視窗中所有分頁的標籤樣式、分頁列對齊方式、標題分隔線和滑鼠移入時展開也將還原為全域設定。
 
 # 退出 LucidDesk
 ui-exit-luciddesk = { "結束 LucidDesk" }
