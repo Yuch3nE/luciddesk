@@ -204,7 +204,7 @@ impl Dialog<'_> {
         if self.backdrop.base() != Backdrop::LiquidGlass {
             return None;
         }
-        let veil = backdrop::liquid_glass_veil(self.dark);
+        let veil = crate::composition::materials::window_glass_veil(self.dark);
         let glass = [
             f32::from(veil.R) / 255.0,
             f32::from(veil.G) / 255.0,
@@ -2873,7 +2873,7 @@ mod tests {
                 button_motion: RefCell::default(),
                 button_press: RefCell::default(),
             };
-            let veil = backdrop::liquid_glass_veil(dark);
+            let veil = crate::composition::materials::window_glass_veil(dark);
             let glass_rgba = [
                 f32::from(veil.R) / 255.0,
                 f32::from(veil.G) / 255.0,

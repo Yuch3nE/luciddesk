@@ -1,6 +1,6 @@
 //! Clear or frosted liquid glass over a refracted wallpaper or live host backdrop.
 //! Only the static Apple-style directional rim and plate coverage are composited here.
-use super::Acrylic;
+use super::{Acrylic, FloatingGlass};
 use crate::pane::window::common;
 use luciddesk_window::composition::{
     NineGridTexture,
@@ -50,13 +50,15 @@ fn over(bottom: IGraphicsEffectSource, top: IGraphicsEffectSource) -> Result<IGr
     )
 }
 
+const FROSTED_SATURATION: f32 = 1.55;
+
 // Vibrant frosted glass body for floating windows (Settings, flyouts) that
 // overlap other windows and cannot rely on wallpaper-only refraction.
 fn frosted_factory(compositor: &Compositor) -> Result<CompositionEffectFactory> {
     let vibrant = graph(
         HSTRING::new(),
         CLSID_D2D1_SATURATION,
-        vec![PropertyValue::CreateSingle(1.55)?.cast()?],
+        vec![PropertyValue::CreateSingle(FROSTED_SATURATION)?.cast()?],
         vec![source("Backdrop")?],
     )?;
     let veiled = over(vibrant.cast()?, source("Veil")?)?;
@@ -571,8 +573,16 @@ impl Acrylic {
         &self,
         strength: u8,
         dark: bool,
-        frosted_host: bool,
     ) -> Result<CompositionBrush> {
+        // Pin both the body and the rim, including when reusing an existing brush.
+        let (strength, veil_color) = match self.floating_glass {
+            Some(FloatingGlass::Window) => (
+                50,
+                Some(luciddesk_window::composition::materials::window_glass_veil(dark)),
+            ),
+            Some(FloatingGlass::Menu) => (strength, Some(floating_veil(dark, strength))),
+            None => (strength, None),
+        };
         let mut slot = self.glass.borrow_mut();
         let opacity = Color {
             A: coverage(strength),
@@ -581,19 +591,19 @@ impl Acrylic {
             B: 255,
         };
         if let Some(glass) = slot.as_mut()
-            && glass.veil.is_some() == frosted_host
+            && glass.veil.is_some() == veil_color.is_some()
         {
             let theme_changed = glass.dark != dark;
             glass.strength = strength;
             glass.dark = dark;
             glass.coverage.SetColor(opacity)?;
-            if let Some(veil) = &glass.veil {
-                veil.SetColor(floating_veil(dark, strength))?;
+            if let (Some(veil), Some(color)) = (&glass.veil, veil_color) {
+                veil.SetColor(color)?;
             }
             if let Some(fallback) = &glass.fallback {
                 fallback.SetColor(fallback_tint(dark, strength))?;
             }
-            if theme_changed && frosted_host {
+            if theme_changed && veil_color.is_some() {
                 let rect = common::client(self.hwnd.0);
                 let (w, h, r) = self
                     .rounded_mask
@@ -609,9 +619,9 @@ impl Acrylic {
             CompositionBrush,
             Option<CompositionColorBrush>,
             Option<CompositionColorBrush>,
-        ) = if frosted_host {
+        ) = if let Some(color) = veil_color {
             let backdrop: CompositionBrush = compositor.CreateHostBackdropBrush()?.cast()?;
-            let veil_brush = compositor.CreateColorBrushWithColor(floating_veil(dark, strength))?;
+            let veil_brush = compositor.CreateColorBrushWithColor(color)?;
             let mut factory = cache.frosted.borrow_mut();
             if factory.is_none() {
                 *factory = Some(frosted_factory(compositor)?);

@@ -166,6 +166,17 @@ pub fn masked_factory(compositor: &Compositor) -> Result<CompositionEffectFactor
     compositor.CreateEffectFactory(&masked)
 }
 
+/// Fixed tint over HostBackdrop for settings, their pickers and message dialogs.
+/// Keep this identical to the surface used for dialog text contrast.
+#[must_use]
+pub const fn window_glass_veil(dark: bool) -> Color {
+    if dark {
+        Color { A: 199, R: 15, G: 19, B: 27 }
+    } else {
+        Color { A: 204, R: 249, G: 251, B: 255 }
+    }
+}
+
 pub fn mica_palette(dark: bool, alt: bool) -> (Color, Color) {
     // Verified against MicaController Base/BaseAlt on Windows App Runtime
     // 1.6.618 (CBS 6000.900.156.100); see docs/development/mica-materials.md.

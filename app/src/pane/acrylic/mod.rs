@@ -51,6 +51,12 @@ pub(super) fn clear_thread_cache() {
     runtime::clear_thread_cache();
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum FloatingGlass {
+    Window,
+    Menu,
+}
+
 pub struct Acrylic {
     #[cfg(test)]
     pub(super) fail_material_once: std::cell::Cell<bool>,
@@ -64,7 +70,7 @@ pub struct Acrylic {
     #[cfg(test)]
     effects_queries: std::cell::Cell<usize>,
     disable_backdrop: bool,
-    floating_glass: bool,
+    pub(super) floating_glass: Option<FloatingGlass>,
     glass: RefCell<Option<glass::Glass>>,
     material_brush: RefCell<Option<(bool, windows::UI::Composition::CompositionBrush)>>,
     // Only an installed background or a running fade owns the HWND policy.
@@ -196,7 +202,7 @@ impl Acrylic {
             #[cfg(test)]
             effects_queries: std::cell::Cell::new(0),
             disable_backdrop: false,
-            floating_glass: false,
+            floating_glass: None,
             glass: RefCell::new(None),
             material_brush: RefCell::new(None),
             host_backdrop: RefCell::new(Weak::new()),
@@ -278,10 +284,6 @@ impl Acrylic {
 
     pub(super) fn disable_live_backdrop(&mut self) {
         self.disable_backdrop = true;
-    }
-
-    pub(super) fn enable_floating_glass(&mut self) {
-        self.floating_glass = true;
     }
 
     fn apply_rounded_mask(&mut self, width: u32, height: u32, radius: f32) -> Result<()> {
@@ -587,7 +589,7 @@ impl Acrylic {
     pub fn fade_in(&self) -> Result<()> {
         let animation = self.runtime.compositor.CreateScalarKeyFrameAnimation()?;
         animation.InsertKeyFrame(0.0, 0.0)?;
-        if self.floating_glass && self.glass.borrow().is_some() {
+        if self.floating_glass.is_some() && self.glass.borrow().is_some() {
             // Ease the glass and content together on one continuous curve.
             animation.InsertKeyFrameWithEasingFunction(
                 1.0,

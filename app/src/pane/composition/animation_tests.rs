@@ -119,12 +119,14 @@ fn solid_transient_policy_keeps_themed_backdrops_opaque() {
 
 #[test]
 fn split_settings_and_menu_trees_attach_floating_glass_on_first_material() {
+    use super::super::acrylic::FloatingGlass;
     use windows_sys::Win32::UI::WindowsAndMessaging::*;
     if downlevel_transient_windows() {
         return;
     }
     let _sta = crate::pane::test_support::apartment();
-    for menu in [false, true] {
+    for role in [FloatingGlass::Window, FloatingGlass::Menu] {
+        let menu = role != FloatingGlass::Window;
         let window = windows_window::Window::new("Split floating background")
             .size(240, 160)
             .style(WS_POPUP)
@@ -145,10 +147,12 @@ fn split_settings_and_menu_trees_attach_floating_glass_on_first_material() {
         if !menu {
             surface.settings_region = Some(super::super::window::WindowShape::custom());
         }
+        surface.floating_glass = Some(role);
         surface.rounded_backdrop = Some(hwnd);
         assert!(surface.acrylic.is_none());
         surface.material(hwnd, Backdrop::LiquidGlass).unwrap();
         assert!(surface.has_host_backdrop());
+        assert_eq!(surface.acrylic.as_ref().unwrap().floating_glass, Some(role));
     }
 }
 

@@ -13,7 +13,7 @@ fn liquid_glass_installs_a_live_lens_and_respects_policy() {
     for masked in [false, true] {
         pane.set_mask_in_effect_for_test(masked).unwrap();
         pane.round_corners(320, 180, 18.).unwrap();
-        let brush = pane.glass_brush(50, true, false).unwrap();
+        let brush = pane.glass_brush(50, true).unwrap();
         pane.material(Backdrop::LiquidGlass, true).unwrap();
         assert!(pane.has_glass());
         assert!(!pane.has_host_backdrop());
@@ -29,7 +29,7 @@ fn liquid_glass_installs_a_live_lens_and_respects_policy() {
     }
 
     // Floating windows (Settings, flyouts) use a live frosted HostBackdrop glass body.
-    pane.enable_floating_glass();
+    pane.floating_glass = Some(FloatingGlass::Window);
     pane.material(Backdrop::LiquidGlass, true).unwrap();
     assert!(pane.has_glass());
     assert!(pane.has_host_backdrop());
@@ -537,7 +537,7 @@ fn glass_fades_hold_the_rim_until_completion_or_cancellation() {
 
     for floating in [false, true] {
         if floating {
-            pane.enable_floating_glass();
+            pane.floating_glass = Some(FloatingGlass::Window);
             pane.material(Backdrop::LiquidGlass, true).unwrap();
         } else {
             pane.set_material(Backdrop::LiquidGlass, true, MaterialChange::Refract).unwrap();

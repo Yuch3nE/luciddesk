@@ -124,7 +124,7 @@ impl Acrylic {
         }
         if material.base() == Backdrop::LiquidGlass {
             let strength = material.strength().unwrap_or(50);
-            if self.floating_glass {
+            if self.floating_glass.is_some() {
                 let mut slot = self.host_backdrop.borrow_mut();
                 let host = match slot.upgrade() {
                     Some(host) => host,
@@ -134,13 +134,13 @@ impl Acrylic {
                         host
                     }
                 };
-                let brush = self.glass_brush(strength, dark, true)?;
+                let brush = self.glass_brush(strength, dark)?;
                 return Ok(Background {
                     brush,
                     host: Some(host),
                 });
             }
-            let brush = self.glass_brush(strength, dark, false)?;
+            let brush = self.glass_brush(strength, dark)?;
             return Ok(Background { brush, host: None });
         }
         #[cfg(test)]

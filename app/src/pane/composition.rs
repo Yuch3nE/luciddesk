@@ -32,6 +32,7 @@ pub struct Surface {
     partial_present: std::cell::Cell<bool>,
     rounded_backdrop: Option<HWND>,
     settings_region: Option<super::window::WindowShape>,
+    floating_glass: Option<super::acrylic::FloatingGlass>,
     disable_live_backdrop: bool,
     pane_shadow: Option<(bool, bool, super::interface_flags::SystemCorners)>,
     pub pane_border: bool,
@@ -115,9 +116,7 @@ impl Surface {
         Self::disable_window_shadow(hwnd)?;
         let mut surface = Self::create(hwnd, 1.0, gpu_device()?, true, false, DWMWCP_DONOTROUND)?;
         surface.disable_live_backdrop = !luciddesk_window::composition::transient_backdrop_enabled();
-        if let Some(acrylic) = &mut surface.acrylic {
-            acrylic.enable_floating_glass();
-        }
+        surface.floating_glass = Some(super::acrylic::FloatingGlass::Window);
         surface.rounded_backdrop = Some(hwnd);
         surface.pane_corner_radius = 0.0;
         surface.settings_region = Some(if surface.layer.is_some() {
@@ -133,13 +132,19 @@ impl Surface {
     }
 
     pub fn new_flyout(hwnd: HWND, initial_opacity: f32) -> Result<Self> {
+        Self::new_flyout_with_glass(hwnd, initial_opacity, super::acrylic::FloatingGlass::Menu)
+    }
+
+    pub(super) fn new_flyout_with_glass(
+        hwnd: HWND,
+        initial_opacity: f32,
+        glass: super::acrylic::FloatingGlass,
+    ) -> Result<Self> {
         luciddesk_window::composition::disable_window_transitions(hwnd.0);
         let mut surface = Self::create(hwnd, initial_opacity, gpu_device()?, true, true, DWMWCP_DONOTROUND)?;
         Self::disable_system_frame(hwnd)?;
         surface.disable_live_backdrop = !luciddesk_window::composition::transient_backdrop_enabled();
-        if let Some(acrylic) = &mut surface.acrylic {
-            acrylic.enable_floating_glass();
-        }
+        surface.floating_glass = Some(glass);
         surface.rounded_backdrop = Some(hwnd);
         surface.pane_corner_radius = super::menu::CORNER_RADIUS;
         Ok(surface)
@@ -345,6 +350,7 @@ impl Surface {
                 hwnd,
                 partial_present: std::cell::Cell::new(true),
                 rounded_backdrop: None,
+                floating_glass: None,
                 settings_region: None,
                 disable_live_backdrop: false,
                 pane_shadow: None,
@@ -518,14 +524,12 @@ impl Surface {
             Backdrop::Acrylic | Backdrop::LiquidGlass | Backdrop::Mica | Backdrop::MicaAlt | Backdrop::Solid { .. }
         ) {
             if self.acrylic.is_none() {
-                let mut acrylic = super::acrylic::Acrylic::new_with_opacity(hwnd, self.opacity.get())?;
-                if self.rounded_backdrop.is_some() && self.pane_shadow.is_none() {
-                    // Split settings and popup trees create their background lazily.
-                    acrylic.enable_floating_glass();
-                }
-                self.acrylic = Some(acrylic);
+                self.acrylic = Some(super::acrylic::Acrylic::new_with_opacity(hwnd, self.opacity.get())?);
             }
             let acrylic = self.acrylic.as_mut().unwrap();
+            // Split composition trees create the backdrop lazily. Apply the
+            // window's role for both eager and deferred creation.
+            acrylic.floating_glass = self.floating_glass;
             if self.disable_live_backdrop {
                 // The pre-Win11 host accent can repaint the desktop whenever
                 // a transient window attaches or releases its live backdrop.
