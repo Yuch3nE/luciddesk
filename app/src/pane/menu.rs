@@ -644,7 +644,6 @@ impl FlyoutMaterial {
                     opacity: 0.96,
                 },
                 Backdrop::Translucent { .. } => Backdrop::Acrylic,
-                Backdrop::LiquidGlass => material,
                 other => other,
             },
         }

@@ -8,7 +8,7 @@ use crate::controls::{
     gdi::{self, GdiCanvas},
     motion::{PointerMotion, ScalarMotion, animations_enabled},
 };
-use luciddesk_core::BackdropKind;
+use luciddesk_core::{Backdrop, BackdropKind};
 mod backdrop;
 mod corners;
 mod material;
@@ -46,15 +46,16 @@ const COPIED_FEEDBACK_MS: u32 = 1800;
 const EM_LINESCROLL: u32 = 0x00b6;
 const MK_LBUTTON: usize = 0x0001;
 const APP_ICON_RESOURCE: u16 = 1;
-const CARD_PAD_X: i32 = 14;
+const CARD_PAD_X: i32 = 16;
 const CARD_PAD_Y: i32 = 12;
 const PADDING: i32 = 24;
-const HEADING_ICON_SIZE: i32 = 20;
-const HEADING_ICON_GAP: f32 = 10.0;
+const HEADING_ICON_SIZE: i32 = 24;
+const HEADING_GLYPH_SIZE: f32 = 13.0;
+const HEADING_ICON_GAP: f32 = 12.0;
 const PROGRESS_STATUS_HEIGHT: i32 = 18;
 const PROGRESS_TRACK_GAP: i32 = 8;
-const PROGRESS_TRACK_HEIGHT: i32 = 6;
-const FOOTER_PADDING: i32 = 16;
+const PROGRESS_TRACK_HEIGHT: i32 = 4;
+const FOOTER_PADDING: i32 = 18;
 const PROGRESS_BAR_DURATION: Duration = Duration::from_millis(220);
 const COPIED_MOTION_DURATION: Duration = Duration::from_millis(160);
 static THEME: AtomicI8 = AtomicI8::new(-1);
@@ -155,7 +156,7 @@ struct Dialog<'a> {
     compact: bool,
     dark: bool,
     kind: MessageKind,
-    backdrop: BackdropKind,
+    backdrop: Backdrop,
     progress: Option<Progress<'a>>,
     details: Option<Details>,
     scrollbar: BodyScrollbar,
@@ -194,16 +195,127 @@ fn button_index(id: i32) -> Option<usize> {
     }
 }
 impl Dialog<'_> {
+    fn pack_rgba(color: [f32; 4]) -> u32 {
+        let ch = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u32;
+        (ch(color[0]) << 16) | (ch(color[1]) << 8) | ch(color[2])
+    }
+
+    fn liquid_glass_worst_content(&self) -> Option<[f32; 4]> {
+        if self.backdrop.base() != Backdrop::LiquidGlass {
+            return None;
+        }
+        let veil = backdrop::liquid_glass_veil(self.dark);
+        let glass = [
+            f32::from(veil.R) / 255.0,
+            f32::from(veil.G) / 255.0,
+            f32::from(veil.B) / 255.0,
+            f32::from(veil.A) / 255.0,
+        ];
+        let worst_behind = if self.dark { [1.0, 1.0, 1.0, 1.0] } else { [0.0, 0.0, 0.0, 1.0] };
+        Some(material::source_over(glass, worst_behind))
+    }
+
+    fn palette_for(&self, surface_rgb: u32) -> Palette {
+        let palette = Palette::for_theme(self.dark);
+        match self.backdrop {
+            Backdrop::Solid { .. } => palette.with_background(surface_rgb),
+            _ => palette,
+        }
+    }
+
+    fn content_palette(&self) -> Palette {
+        if let Some(content) = self.liquid_glass_worst_content() {
+            return Palette::for_theme(self.dark).with_background(Self::pack_rgba(content));
+        }
+        self.palette_for(self.content_rgb())
+    }
+
+    fn card_palette(&self) -> Palette {
+        if let Some(content) = self.liquid_glass_worst_content() {
+            let card = material::source_over(self.details_card_fill(), content);
+            return Palette::for_theme(self.dark).with_background(Self::pack_rgba(card));
+        }
+        self.palette_for(self.card_rgb())
+    }
+
+    fn footer_palette(&self) -> Palette {
+        if let Some(content) = self.liquid_glass_worst_content() {
+            let footer = material::source_over(self.footer_veil(), content);
+            return Palette::for_theme(self.dark).with_background(Self::pack_rgba(footer));
+        }
+        self.palette_for(self.footer_rgb())
+    }
+
+    fn button_palette(&self, kind: ButtonKind, enabled: bool, hover: f32, press: f32) -> Palette {
+        if matches!(kind, ButtonKind::Primary) && enabled {
+            return self.footer_palette();
+        }
+        let fill = ButtonKind::material_fill(self.dark, enabled, hover, press);
+        if let Some(content) = self.liquid_glass_worst_content() {
+            let footer = material::source_over(self.footer_veil(), content);
+            let button = material::source_over(fill, footer);
+            return Palette::for_theme(self.dark).with_background(Self::pack_rgba(button));
+        }
+        match self.backdrop {
+            Backdrop::Solid { .. } => {
+                // Composite the button's exact material fill (enabled or disabled)
+                // over the solid footer before adapting text/disabled contrast.
+                let button_surface = mix_rgb(self.footer_rgb(), Self::pack_rgba(fill), fill[3]);
+                self.palette_for(button_surface)
+            }
+            _ => Palette::for_theme(self.dark),
+        }
+    }
+
     fn has_material(&self) -> bool {
         self.material_color().is_some()
     }
 
     fn material_color(&self) -> Option<u32> {
         let palette = Palette::for_theme(self.dark);
-        match self.backdrop {
+        match self.backdrop.kind() {
             BackdropKind::Acrylic | BackdropKind::LiquidGlass | BackdropKind::Mica => Some(palette.background),
             BackdropKind::MicaAlt => Some(palette.page_background),
             BackdropKind::Solid | BackdropKind::Translucent => None,
+        }
+    }
+
+    fn content_rgb(&self) -> u32 {
+        match self.backdrop {
+            Backdrop::Solid { color, .. } => color & 0x00ff_ffff,
+            _ => self.material_color().unwrap_or(Palette::for_theme(self.dark).page_background),
+        }
+    }
+
+    fn card_rgb(&self) -> u32 {
+        match self.backdrop {
+            Backdrop::Solid { color, .. } => {
+                let color = color & 0x00ff_ffff;
+                if style::relative_luminance(color) > 0.92 {
+                    mix_rgb(color, 0x000000, 0.025)
+                } else if self.dark {
+                    mix_rgb(color, 0xffffff, 0.06)
+                } else {
+                    mix_rgb(color, 0xffffff, 0.55)
+                }
+            }
+            _ => Palette::for_theme(self.dark).card,
+        }
+    }
+
+    fn footer_rgb(&self) -> u32 {
+        match self.backdrop {
+            Backdrop::Solid { color, .. } => {
+                let color = color & 0x00ff_ffff;
+                if style::relative_luminance(color) < 0.008 {
+                    mix_rgb(color, 0xffffff, 0.05)
+                } else if self.dark {
+                    mix_rgb(color, 0x000000, 0.16)
+                } else {
+                    mix_rgb(color, 0x000000, 0.045)
+                }
+            }
+            _ => Palette::for_theme(self.dark).background,
         }
     }
 
@@ -216,12 +328,48 @@ impl Dialog<'_> {
         )
     }
 
-    fn surface_or(&self, solid_rgb: u32) -> [f32; 4] {
+    fn footer_veil(&self) -> [f32; 4] {
+        if self.dark {
+            [0.0, 0.0, 0.0, 0.16]
+        } else {
+            [0.0, 0.0, 0.0, 0.035]
+        }
+    }
+
+    fn footer_material_surface(&self) -> [f32; 4] {
+        material::source_over(self.footer_veil(), self.material_surface())
+    }
+
+    fn content_surface(&self) -> [f32; 4] {
         if self.has_material() {
             self.material_surface()
         } else {
-            material::opaque_surface(solid_rgb)
+            material::opaque_surface(self.content_rgb())
         }
+    }
+
+    fn footer_surface(&self) -> [f32; 4] {
+        if self.has_material() {
+            self.footer_material_surface()
+        } else {
+            material::opaque_surface(self.footer_rgb())
+        }
+    }
+
+    fn details_card_fill(&self) -> [f32; 4] {
+        if self.details.is_some() && self.has_material() {
+            if self.dark {
+                [1.0, 1.0, 1.0, 0.055]
+            } else {
+                [1.0, 1.0, 1.0, 0.72]
+            }
+        } else {
+            Palette::rgba(self.card_rgb(), 1.0)
+        }
+    }
+
+    fn details_card_surface(&self) -> [f32; 4] {
+        material::source_over(self.details_card_fill(), self.content_surface())
     }
 
     fn uses_card(&self) -> bool {
@@ -258,23 +406,18 @@ impl Dialog<'_> {
     }
 
     fn background_color(&self) -> u32 {
-        colorref(self.material_color().unwrap_or(Palette::for_theme(self.dark).page_background))
+        colorref(self.content_rgb())
     }
     fn card_background_color(&self) -> u32 {
-        colorref(Palette::for_theme(self.dark).card)
+        colorref(self.card_rgb())
     }
     fn footer_background_color(&self) -> u32 {
-        let palette = Palette::for_theme(self.dark);
-        colorref(if self.compact {
-            palette.page_background
-        } else {
-            palette.background
-        })
+        colorref(self.footer_rgb())
     }
 
     fn paint_footer_control(&self, dc: HDC, rect: RECT, draw: impl Fn(HDC, RECT, bool)) {
         if self.has_material()
-            && material::paint_over_backdrop(dc, rect, self.material_surface(), |dc, local| {
+            && material::paint_over_backdrop(dc, rect, self.footer_material_surface(), |dc, local| {
                 draw(dc, local, true)
             })
         {
@@ -287,8 +430,40 @@ impl Dialog<'_> {
             });
         }
     }
+    fn content_contrast_rgb(&self) -> Option<u32> {
+        if let Some(content) = self.liquid_glass_worst_content() {
+            Some(Self::pack_rgba(content))
+        } else if matches!(self.backdrop, Backdrop::Solid { .. }) {
+            Some(self.content_rgb())
+        } else {
+            None
+        }
+    }
+    fn body_ink_rgb_for(&self, surface_rgb: u32) -> u32 {
+        let base = if self.dark { 0xe6e6e6 } else { 0x2b2b2b };
+        if matches!(self.backdrop, Backdrop::Solid { .. }) || self.backdrop.base() == Backdrop::LiquidGlass {
+            let toward = if style::contrast_ratio(surface_rgb, 0xffffff)
+                >= style::contrast_ratio(surface_rgb, 0x000000)
+            {
+                0xffffff
+            } else {
+                0x000000
+            };
+            style::ensure_contrast(base, surface_rgb, toward, 4.5)
+        } else {
+            base
+        }
+    }
+    fn content_body_ink_rgb(&self) -> u32 {
+        let surface = self.content_contrast_rgb().unwrap_or_else(|| self.content_rgb());
+        self.body_ink_rgb_for(surface)
+    }
     fn body_ink_rgb(&self) -> u32 {
-        if self.dark { 0xe6e6e6 } else { 0x2b2b2b }
+        if self.uses_card() {
+            self.body_ink_rgb_for(self.card_rgb())
+        } else {
+            self.content_body_ink_rgb()
+        }
     }
     fn body_ink_color(&self) -> u32 {
         colorref(self.body_ink_rgb())
@@ -298,17 +473,20 @@ impl Dialog<'_> {
             .as_ref()
             .map_or(ProgressStatusTone::Neutral, |progress| progress.state.borrow().status_tone)
     }
-    fn progress_status_color(&self) -> u32 {
-        let palette = Palette::for_theme(self.dark);
-        colorref(match self.progress_tone() {
+    fn progress_status_rgb(&self) -> u32 {
+        let palette = self.footer_palette();
+        match self.progress_tone() {
             ProgressStatusTone::Danger => palette.danger,
             ProgressStatusTone::Success => palette.success,
             ProgressStatusTone::Accent => palette.ink,
             ProgressStatusTone::Neutral => palette.muted,
-        })
+        }
+    }
+    fn progress_status_color(&self) -> u32 {
+        colorref(self.progress_status_rgb())
     }
     fn heading_icon(&self) -> (&'static str, u32) {
-        let palette = Palette::for_theme(self.dark);
+        let palette = self.content_palette();
         if self.progress.is_some() {
             return match self.progress_tone() {
                 ProgressStatusTone::Success => (style::CHECK_MARK, palette.success),
@@ -318,29 +496,43 @@ impl Dialog<'_> {
         }
         match self.kind {
             MessageKind::Error => (style::ERROR_BADGE, palette.danger),
-            MessageKind::Warning => (style::WARNING, if self.dark { 0xf4c468 } else { 0x9d5d00 }),
+            MessageKind::Warning => {
+                let base = if self.dark { 0xf4c468 } else { 0x9d5d00 };
+                let color = if let Some(bg) = self.content_contrast_rgb() {
+                    let toward = if style::contrast_ratio(bg, 0xffffff)
+                        >= style::contrast_ratio(bg, 0x000000)
+                    {
+                        0xffffff
+                    } else {
+                        0x000000
+                    };
+                    style::ensure_contrast(base, bg, toward, 4.5)
+                } else {
+                    base
+                };
+                (style::WARNING, color)
+            }
             MessageKind::Information => (style::INFO, palette.accent_ink),
         }
     }
     fn horizontal_padding(&self) -> i32 {
-        self.px(if self.compact { 20 } else { PADDING })
+        self.px(PADDING)
     }
-    fn vertical_padding(&self) -> i32 {
-        self.px(if self.compact { 16 } else { PADDING })
-    }
-
     fn heading_top(&self) -> i32 {
-        self.dip(style::CAPTION_HEIGHT) + self.vertical_padding()
+        // The 40 DIP caption band already gives visual breathing room above the heading.
+        self.dip(style::CAPTION_HEIGHT) + self.px(if self.compact { 8 } else { 12 })
     }
 
     fn heading_icon_bounds(&self) -> RECT {
         let left = self.horizontal_padding();
-        let top = self.heading_top() + self.px(2);
+        let size = self.px(HEADING_ICON_SIZE);
+        let row = self.heading_row_height.get().max(size);
+        let top = self.heading_top() + (row - size) / 2;
         RECT {
             left,
             top,
-            right: left + self.px(HEADING_ICON_SIZE),
-            bottom: top + self.heading_row_height.get(),
+            right: left + size,
+            bottom: top + size,
         }
     }
 
@@ -475,7 +667,9 @@ fn show_dialog(
     progress: Option<Progress<'_>>,
     structured_details: Option<Details>,
 ) -> bool {
+    let dark = message_is_dark();
     let _apartment = backdrop::Backdrop::requested(backdrop).then(crate::composition::ComApartment::enter);
+    let backdrop = backdrop.window_backdrop(dark);
     let _antialiasing = gdi::Antialiasing::start();
     let confirmation = !matches!(buttons, Buttons::Dismiss(_));
     let details = match &buttons {
@@ -497,7 +691,7 @@ fn show_dialog(
         family: FONT_FAMILY.with(|family| family.borrow().clone()),
         confirmation,
         compact,
-        dark: message_is_dark(),
+        dark,
         kind,
         backdrop,
         progress,
@@ -628,7 +822,14 @@ unsafe extern "system" fn control_proc(
             if let Some(dialog) = dialog.as_ref() {
                 if id == BODY_SCROLLBAR {
                     if let Some(result) = dialog.scrollbar.message(
-                        hwnd, GetDlgItem(parent, BODY), dialog.dark, msg, wp, lp,
+                        hwnd,
+                        GetDlgItem(parent, BODY),
+                        dialog.dark,
+                        dialog.card_rgb(),
+                        dialog.card_palette().scroll_thumb,
+                        msg,
+                        wp,
+                        lp,
                     ) {
                         return result;
                     }
@@ -799,7 +1000,7 @@ unsafe fn set_progress_notes(edit: HWND, dialog: &Dialog<'_>, notes: &[ProgressD
     unsafe {
         if dialog.is_rich_edit()
             && notes::set_text(edit, notes, &dialog.family, dialog.body_ink_color(),
-                colorref(Palette::for_theme(dialog.dark).ink), dialog.card_background_color())
+                colorref(dialog.card_palette().ink), dialog.card_background_color())
         {
             return;
         }
@@ -810,7 +1011,7 @@ unsafe fn set_progress_notes(edit: HWND, dialog: &Dialog<'_>, notes: &[ProgressD
 unsafe fn paint_progress_status(hwnd: HWND, dc: HDC, dialog: &Dialog<'_>, progress: &Progress<'_>) {
     let mut rect = RECT::default();
     let state = progress.state.borrow();
-    let palette = Palette::for_theme(dialog.dark);
+    let palette = dialog.footer_palette();
     let bar_tone = if state.status_tone == ProgressStatusTone::Success {
         Tone::Success
     } else {
@@ -1029,10 +1230,14 @@ unsafe fn layout_details(
 unsafe fn paint_material_label(hwnd: HWND, dc: HDC, dialog: &Dialog<'_>, id: i32) {
     let mut rect = RECT::default();
     unsafe { GetClientRect(hwnd, &raw mut rect); }
-    let palette = Palette::for_theme(dialog.dark);
+    let palette = dialog.content_palette();
     let (text, font, rgb) = match id {
         HEADING => (dialog.title.as_slice(), dialog.heading_font.get(), palette.ink),
-        BODY_LABEL => (dialog.body.as_slice(), dialog.font.get(), colorref(dialog.body_ink_color())),
+        BODY_LABEL => (
+            dialog.body.as_slice(),
+            dialog.font.get(),
+            dialog.content_body_ink_rgb(),
+        ),
         _ => (dialog.progress.as_ref().unwrap().subtitle.as_slice(), dialog.subtitle_font.get(), palette.muted),
     };
     let draw = |target, mut bounds: RECT, color| unsafe {
@@ -1099,24 +1304,17 @@ fn mix_rgb(from: u32, to: u32, progress: f32) -> u32 {
     (blend(16) << 16) | (blend(8) << 8) | blend(0)
 }
 
-fn paint_frame_border(dc: HDC, bounds: RECT, dialog: &Dialog<'_>, palette: &Palette) {
+fn paint_frame_border(dc: HDC, bounds: RECT, dialog: &Dialog<'_>) {
     let split = dialog.footer_top.get();
-    let footer_rgb = if dialog.compact { palette.page_background } else { palette.background };
-    let material = dialog.has_material();
-    let tint = dialog.material_surface();
+    let top_surface = dialog.content_surface();
+    let bottom_surface = dialog.footer_surface();
     material::paint_frame_rim(
         dc,
         bounds,
         style::WINDOW_RADIUS * dialog.scale.get(),
         1.0,
         style::panel_border_gradient(dialog.dark, 1.0),
-        |y| {
-            if material {
-                tint
-            } else {
-                material::opaque_surface(if y < split { palette.page_background } else { footer_rgb })
-            }
-        },
+        |y| if y < split { top_surface } else { bottom_surface },
     );
 }
 
@@ -1173,19 +1371,13 @@ fn present_corners(hwnd: HWND, dialog: &Dialog<'_>) {
         corners.hide();
         return;
     }
-    let palette = Palette::for_theme(dialog.dark);
-    let footer = if dialog.compact { palette.page_background } else { palette.background };
     let radius = style::WINDOW_RADIUS * dialog.scale.get();
     if !corners.present(
         bounds,
         radius,
         dialog.window_motion.opacity(),
         style::panel_border_gradient(dialog.dark, 1.0),
-        [palette.page_background, footer].map(|color| {
-            if dialog.live_backdrop.get() { [0.0; 4] } else {
-                material::opaque_surface(dialog.material_color().unwrap_or(color))
-            }
-        }),
+        [dialog.content_surface(), dialog.footer_surface()],
         dialog.close_fill.get(),
     ) {
         *corners = corners::Corners::default();
@@ -1392,7 +1584,7 @@ unsafe fn layout(hwnd: HWND, dialog: &Dialog<'_>, dpi: u32, work: RECT, center: 
         };
         let old_font = dialog.font.replace(font(style::TEXT, FW_NORMAL as i32));
         let old_heading = dialog.heading_font.replace(font(20.0, FW_SEMIBOLD as i32));
-        let old_subtitle = dialog.subtitle_font.replace(font(12.5, FW_NORMAL as i32));
+        let old_subtitle = dialog.subtitle_font.replace(font(12.0, FW_NORMAL as i32));
         let old_notes = dialog.notes_font.replace(font(style::TEXT, FW_NORMAL as i32));
         for id in [IDOK, IDCANCEL, COPY, BODY, HEADING, SUBTITLE, PROGRESS_STATUS] {
             let child = GetDlgItem(hwnd, id);
@@ -1415,7 +1607,7 @@ unsafe fn layout(hwnd: HWND, dialog: &Dialog<'_>, dpi: u32, work: RECT, center: 
         DeleteObject(old_subtitle);
         DeleteObject(old_notes);
         let width = dialog
-            .px(if dialog.progress.is_some() { 580 } else if dialog.compact { 400 } else { 520 })
+            .px(if dialog.progress.is_some() { 580 } else if dialog.compact { 420 } else { 520 })
             .min((work.right - work.left - dialog.px(32)).max(dialog.px(240)));
         let padding = dialog.horizontal_padding();
         let header_top = dialog.heading_top();
@@ -1471,7 +1663,7 @@ unsafe fn layout(hwnd: HWND, dialog: &Dialog<'_>, dpi: u32, work: RECT, center: 
             ReleaseDC(hwnd, dc);
             let control_height = dialog.dip(style::HEIGHT);
             let footer_padding = dialog.px(FOOTER_PADDING);
-            let divider = content_bottom + dialog.px(18);
+            let divider = content_bottom + dialog.px(20);
             let bottom = divider + footer_padding;
             let height = bottom + control_height + footer_padding;
             dialog.body_scrolls.set(false);
@@ -1498,8 +1690,8 @@ unsafe fn layout(hwnd: HWND, dialog: &Dialog<'_>, dpi: u32, work: RECT, center: 
             let card_top = subtitle_top + subtitle_height + dialog.px(16);
             (subtitle_top, card_top, padding + card_pad_x, card_top + card_pad_y, width - 2 * padding - 2 * card_pad_x)
         } else {
-            let body_top = header_top + heading_height + dialog.px(if dialog.compact { 4 } else { 8 });
-            let card_top = header_top + heading_height + dialog.px(if dialog.compact { 12 } else { 16 });
+            let body_top = header_top + heading_height + dialog.px(8);
+            let card_top = header_top + heading_height + dialog.px(16);
             (body_top, card_top, heading_left, body_top, heading_width)
         };
         let work_height = work.bottom - work.top;
@@ -1555,15 +1747,15 @@ unsafe fn layout(hwnd: HWND, dialog: &Dialog<'_>, dpi: u32, work: RECT, center: 
             dialog.card_rect.set(card);
             dialog.body_rect.set(card);
             if is_progress {
-                dialog.footer_top.set(card.bottom + dialog.px(16));
+                dialog.footer_top.set(card.bottom + dialog.px(18));
                 layout_progress_footer(hwnd, dialog, width, work, center);
             } else {
                 let control_height = dialog.dip(style::HEIGHT);
                 let footer_padding = dialog.px(FOOTER_PADDING);
-                let divider = card.bottom + dialog.px(16);
-                let bottom = if dialog.compact { divider } else { divider + footer_padding };
-                let height = bottom + control_height + if dialog.compact { dialog.vertical_padding() } else { footer_padding };
-                dialog.footer_top.set(if dialog.compact { height } else { divider });
+                let divider = card.bottom + dialog.px(20);
+                let bottom = divider + footer_padding;
+                let height = bottom + control_height + footer_padding;
+                dialog.footer_top.set(divider);
                 position_dialog(hwnd, dialog, width, height, work, center);
                 layout_buttons(hwnd, dialog, width, bottom);
             }
@@ -1577,10 +1769,10 @@ unsafe fn layout(hwnd: HWND, dialog: &Dialog<'_>, dpi: u32, work: RECT, center: 
             });
             let control_height = dialog.dip(style::HEIGHT);
             let footer_padding = dialog.px(FOOTER_PADDING);
-            let divider = body_top + body_height + dialog.px(16);
-            let bottom = if dialog.compact { divider } else { divider + footer_padding };
-            let height = bottom + control_height + if dialog.compact { dialog.vertical_padding() } else { footer_padding };
-            dialog.footer_top.set(if dialog.compact { height } else { divider });
+            let divider = body_top + body_height + dialog.px(20);
+            let bottom = divider + footer_padding;
+            let height = bottom + control_height + footer_padding;
+            dialog.footer_top.set(divider);
             position_dialog(hwnd, dialog, width, height, work, center);
             layout_buttons(hwnd, dialog, width, bottom);
         }
@@ -1762,8 +1954,9 @@ unsafe extern "system" fn procedure(hwnd: HWND, msg: u32, wp: usize, lp: isize) 
                 };
                 SetWindowTextW(hwnd, windows_sys::w!("LucidDesk"));
                 material::configure_frame(hwnd, dialog.dark);
-                if backdrop::Backdrop::requested(dialog.backdrop)
-                    && let Ok(background) = backdrop::Backdrop::new(hwnd, dialog.backdrop, dialog.dark)
+                let kind = dialog.backdrop.kind();
+                if backdrop::Backdrop::requested(kind)
+                    && let Ok(background) = backdrop::Backdrop::new(hwnd, kind, dialog.dark)
                     && backdrop::redirect_foreground(hwnd, true)
                 {
                     dialog.live_backdrop.set(true);
@@ -1989,14 +2182,14 @@ unsafe extern "system" fn procedure(hwnd: HWND, msg: u32, wp: usize, lp: isize) 
                     SetBkColor(wp as HDC, dialog.card_background_color());
                     dialog.card_background as isize
                 } else if is_progress && target == GetDlgItem(hwnd, SUBTITLE) {
-                    SetTextColor(wp as HDC, colorref(Palette::for_theme(dialog.dark).muted));
+                    SetTextColor(wp as HDC, colorref(dialog.content_palette().muted));
                     SetBkColor(wp as HDC, dialog.background_color());
                     dialog.background as isize
                 } else {
                     let text_color = if target == GetDlgItem(hwnd, BODY) {
                         dialog.body_ink_color()
                     } else {
-                        colorref(Palette::for_theme(dialog.dark).ink)
+                        colorref(dialog.content_palette().ink)
                     };
                     SetTextColor(wp as HDC, text_color);
                     SetBkColor(wp as HDC, dialog.background_color());
@@ -2006,15 +2199,20 @@ unsafe extern "system" fn procedure(hwnd: HWND, msg: u32, wp: usize, lp: isize) 
             WM_ERASEBKGND => {
                 let mut rect = RECT::default();
                 GetClientRect(hwnd, &raw mut rect);
+                let split = dialog.footer_top.get().clamp(rect.top, rect.bottom);
+                let content = RECT { bottom: split, ..rect };
                 if dialog.has_material() {
-                    let surface = dialog.material_surface();
-                    if !material::fill_surface(wp as HDC, rect, surface) {
-                        FillRect(wp as HDC, &rect, dialog.background);
+                    if !material::fill_surface(wp as HDC, content, dialog.material_surface()) {
+                        FillRect(wp as HDC, &content, dialog.background);
+                    }
+                    if split < rect.bottom {
+                        let footer = RECT { top: split, ..rect };
+                        if !material::fill_surface(wp as HDC, footer, dialog.footer_material_surface()) {
+                            FillRect(wp as HDC, &footer, dialog.footer_background);
+                        }
                     }
                     return 1;
                 }
-                let split = dialog.footer_top.get().clamp(rect.top, rect.bottom);
-                let content = RECT { bottom: split, ..rect };
                 FillRect(wp as HDC, &content, dialog.background);
                 if split < rect.bottom {
                     let footer = RECT { top: split, ..rect };
@@ -2025,21 +2223,27 @@ unsafe extern "system" fn procedure(hwnd: HWND, msg: u32, wp: usize, lp: isize) 
             WM_PAINT => {
                 let mut paint = PAINTSTRUCT::default();
                 let dc = BeginPaint(hwnd, &raw mut paint);
-                let palette = Palette::for_theme(dialog.dark);
+                let palette = dialog.content_palette();
+                let card_palette = dialog.card_palette();
                 let mut client = RECT::default();
                 GetClientRect(hwnd, &raw mut client);
                 paint_caption(dc, client.right, dialog, &palette);
                 let scale = dialog.scale.get();
-                let canvas = GdiCanvas { dc, scale, palette: &palette };
                 let (glyph, rgb) = dialog.heading_icon();
                 let bounds = dialog.heading_icon_bounds();
-                if !dialog.has_material()
-                    || !material::paint_mask(dc, bounds, rgb, dialog.material_surface(), |dc, rect, mask_rgb| {
+                if !material::paint_icon_badge(
+                    dc,
+                    bounds,
+                    rgb,
+                    dialog.dark,
+                    dialog.content_surface(),
+                    |dc, rect| {
                         GdiCanvas { dc, scale, palette: &palette }
-                            .icons(HEADING_ICON_SIZE as f32, [(rect, glyph, mask_rgb)]);
-                    })
-                {
-                    canvas.icons(HEADING_ICON_SIZE as f32, [(bounds, glyph, rgb)]);
+                            .icons(HEADING_GLYPH_SIZE, [(rect, glyph, 0xffffff)]);
+                    },
+                ) {
+                    GdiCanvas { dc, scale, palette: &palette }
+                        .icons(HEADING_GLYPH_SIZE, [(bounds, glyph, rgb)]);
                 }
                 if dialog.uses_card() {
                     material::paint_card(
@@ -2047,23 +2251,21 @@ unsafe extern "system" fn procedure(hwnd: HWND, msg: u32, wp: usize, lp: isize) 
                         dialog.card_rect.get(),
                         style::CARD_RADIUS * scale,
                         1.0,
-                        Palette::rgba(palette.card, 1.0),
-                        palette.card_border_rgba(dialog.has_material()),
-                        dialog.surface_or(palette.page_background),
+                        dialog.details_card_fill(),
+                        palette.card_border_rgba(dialog.has_material() || matches!(dialog.backdrop, Backdrop::Solid { .. })),
+                        dialog.content_surface(),
                     );
                 }
                 if let Some(details) = &dialog.details {
                     let plan = details.layout.borrow();
                     let bg_surface = dialog.has_material().then(|| dialog.material_surface());
-                    let card_surface = dialog
-                        .has_material()
-                        .then(|| material::opaque_surface(palette.card));
+                    let card_surface = dialog.details_card_surface();
                     paint_text_block(
                         dc,
                         plan.intro,
                         &details.intro,
                         dialog.font.get(),
-                        dialog.body_ink_rgb(),
+                        dialog.content_body_ink_rgb(),
                         DT_WORDBREAK | DT_NOPREFIX,
                         bg_surface,
                     );
@@ -2077,8 +2279,8 @@ unsafe extern "system" fn procedure(hwnd: HWND, msg: u32, wp: usize, lp: isize) 
                                     right: row_layout.label.right,
                                     bottom: divider_y + 1,
                                 },
-                                palette.divider(),
-                                material::opaque_surface(palette.card),
+                                card_palette.divider(),
+                                card_surface,
                             );
                         }
                         paint_text_block(
@@ -2086,18 +2288,18 @@ unsafe extern "system" fn procedure(hwnd: HWND, msg: u32, wp: usize, lp: isize) 
                             row_layout.label,
                             &row.label,
                             dialog.subtitle_font.get(),
-                            palette.muted,
+                            card_palette.muted,
                             DT_WORDBREAK | DT_NOPREFIX,
-                            card_surface,
+                            Some(card_surface),
                         );
                         paint_text_block(
                             dc,
                             row_layout.value,
                             &row.value,
                             dialog.font.get(),
-                            palette.ink,
+                            card_palette.ink,
                             BODY_LABEL_FORMAT,
-                            card_surface,
+                            Some(card_surface),
                         );
                     }
                     paint_text_block(
@@ -2110,16 +2312,16 @@ unsafe extern "system" fn procedure(hwnd: HWND, msg: u32, wp: usize, lp: isize) 
                         bg_surface,
                     );
                 }
-                if !dialog.compact {
-                    let divider_y = dialog.footer_top.get();
+                let divider_y = dialog.footer_top.get();
+                if divider_y > 0 && divider_y < client.bottom {
                     material::paint_divider(
                         dc,
                         RECT { left: 1, top: divider_y, right: (client.right - 1).max(1), bottom: divider_y + 1 },
                         palette.divider(),
-                        dialog.surface_or(palette.background),
+                        dialog.footer_surface(),
                     );
                 }
-                paint_frame_border(dc, client, dialog, &palette);
+                paint_frame_border(dc, client, dialog);
                 present_corners(hwnd, dialog);
                 EndPaint(hwnd, &paint);
                 1
@@ -2177,7 +2379,7 @@ unsafe extern "system" fn procedure(hwnd: HWND, msg: u32, wp: usize, lp: isize) 
                 if item.CtlID as i32 == CLOSE {
                     let rect = item.rcItem;
                     let scale = dialog.scale.get();
-                    let palette = Palette::for_theme(dialog.dark);
+                    let palette = dialog.content_palette();
                     let red = mix_rgb(style::CAPTION_CLOSE_HOVER, 0xa82518, press);
                     let opacity = (hover.max(press)).clamp(0.0, 1.0);
                     let rest_ink = if enabled { palette.ink } else { palette.disabled };
@@ -2197,7 +2399,7 @@ unsafe extern "system" fn procedure(hwnd: HWND, msg: u32, wp: usize, lp: isize) 
                         fill,
                         style::panel_border_gradient(dialog.dark, 1.0),
                         ink,
-                        dialog.surface_or(palette.page_background),
+                        dialog.content_surface(),
                         |dc, rect| {
                             GdiCanvas { dc, scale, palette: &palette }
                                 .icons(style::ICON_SIZE, [(rect, "\u{e8bb}", 0xffffff)]);
@@ -2216,7 +2418,7 @@ unsafe extern "system" fn procedure(hwnd: HWND, msg: u32, wp: usize, lp: isize) 
                 };
                 dialog.paint_footer_control(item.hDC, item.rcItem, |target_dc, paint_rect, over_material| {
                     let font = SelectObject(target_dc, dialog.font.get());
-                    let palette = Palette::for_theme(dialog.dark);
+                    let palette = dialog.button_palette(kind, enabled, hover, press);
                     let mut canvas = GdiCanvas {
                         dc: target_dc,
                         scale: dialog.scale.get(),
@@ -2225,7 +2427,7 @@ unsafe extern "system" fn procedure(hwnd: HWND, msg: u32, wp: usize, lp: isize) 
                     let bounds = canvas.bounds(paint_rect);
                     let show_check = index == 2 && copied_amount >= 0.5;
                     let label = if show_check { "" } else { dialog.label(index) };
-                    if over_material {
+                    if over_material || matches!(dialog.backdrop, Backdrop::Solid { .. }) {
                         kind.paint_on_material(&mut canvas, bounds, label, state, hover, press);
                     } else {
                         kind.paint_animated(&mut canvas, bounds, label, state, hover, press);
@@ -2327,7 +2529,7 @@ mod tests {
             compact: false,
             dark: false,
             kind: MessageKind::Information,
-            backdrop: BackdropKind::Mica,
+            backdrop: Backdrop::Mica,
             progress: None,
             details: Some(details),
             scrollbar: BodyScrollbar::default(),
@@ -2388,6 +2590,362 @@ mod tests {
         }
     }
 
+    #[test]
+    fn fluent_dialog_surfaces_separate_content_footer_and_translucent_details_card() {
+        for dark in [false, true] {
+            let mut dialog = Dialog {
+                title: wide("Confirm"),
+                body: wide("Body"),
+                copy_text: wide("Body"),
+                labels: ["OK".into(), "Cancel".into(), "Copy".into()],
+                family: wide("Segoe UI"),
+                confirmation: true,
+                compact: true,
+                dark,
+                kind: MessageKind::Warning,
+                backdrop: Backdrop::LiquidGlass,
+                progress: None,
+                details: Some(Details {
+                    intro: wide(""),
+                    rows: Vec::new(),
+                    note: wide(""),
+                    layout: RefCell::new(DetailsLayout::default()),
+                }),
+                scrollbar: BodyScrollbar::default(),
+                window_motion: motion::DialogMotion::default(),
+                backdrop_surface: RefCell::default(),
+                live_backdrop: Cell::new(true),
+                corners: RefCell::default(),
+                close_fill: Cell::default(),
+                background: null_mut(),
+                card_background: null_mut(),
+                footer_background: null_mut(),
+                font: Cell::new(null_mut()),
+                heading_font: Cell::new(null_mut()),
+                subtitle_font: Cell::new(null_mut()),
+                notes_font: Cell::new(null_mut()),
+                caption_icon: Cell::new(null_mut()),
+                heading_row_height: Cell::new(26),
+                card_rect: Cell::new(RECT::default()),
+                footer_top: Cell::new(0),
+                body_rect: Cell::new(RECT::default()),
+                body_scrolls: Cell::new(false),
+                copied: Cell::new(false),
+                copied_motion: RefCell::new(ScalarMotion::settled(0.0)),
+                scale: Cell::new(1.0),
+                button_hovered: [const { Cell::new(false) }; 4],
+                button_motion: RefCell::default(),
+                button_press: RefCell::default(),
+            };
+            // Live material: content stays transparent, footer gets recessed veil, details card is translucent.
+            assert_eq!(dialog.material_surface(), [0.0; 4]);
+            let footer = dialog.footer_surface();
+            assert!(footer[3] > 0.0 && footer[3] < 0.25);
+            let card_fill = dialog.details_card_fill();
+            assert!(card_fill[3] > 0.0 && card_fill[3] < 1.0);
+            // Custom solid color drives content, footer, and card surfaces distinctly.
+            let custom = if dark { 0x162438 } else { 0xf4efe6 };
+            dialog.backdrop = Backdrop::Solid { color: custom, opacity: 1.0 };
+            dialog.live_backdrop.set(false);
+            assert_eq!(dialog.content_rgb(), custom);
+            assert_ne!(dialog.footer_rgb(), custom);
+            assert_ne!(dialog.card_rgb(), custom);
+            assert_eq!(dialog.details_card_fill()[3], 1.0);
+        }
+        // Extreme solid surfaces (including cross-polarity colors) still separate footer and card cleanly.
+        for (dark, color) in [(true, 0x000000), (false, 0xffffff), (true, 0xffffff), (false, 0x000000)] {
+            let dialog = Dialog {
+                title: wide(""),
+                body: wide(""),
+                copy_text: wide(""),
+                labels: ["OK".into(), "Cancel".into(), "Copy".into()],
+                family: wide("Segoe UI"),
+                confirmation: true,
+                compact: true,
+                dark,
+                kind: MessageKind::Information,
+                backdrop: Backdrop::Solid { color, opacity: 1.0 },
+                progress: None,
+                details: None,
+                scrollbar: BodyScrollbar::default(),
+                window_motion: motion::DialogMotion::default(),
+                backdrop_surface: RefCell::default(),
+                live_backdrop: Cell::new(false),
+                corners: RefCell::default(),
+                close_fill: Cell::default(),
+                background: null_mut(),
+                card_background: null_mut(),
+                footer_background: null_mut(),
+                font: Cell::new(null_mut()),
+                heading_font: Cell::new(null_mut()),
+                subtitle_font: Cell::new(null_mut()),
+                notes_font: Cell::new(null_mut()),
+                caption_icon: Cell::new(null_mut()),
+                heading_row_height: Cell::new(26),
+                card_rect: Cell::new(RECT::default()),
+                footer_top: Cell::new(0),
+                body_rect: Cell::new(RECT::default()),
+                body_scrolls: Cell::new(false),
+                copied: Cell::new(false),
+                copied_motion: RefCell::new(ScalarMotion::settled(0.0)),
+                scale: Cell::new(1.0),
+                button_hovered: [const { Cell::new(false) }; 4],
+                button_motion: RefCell::default(),
+                button_press: RefCell::default(),
+            };
+            assert_ne!(dialog.footer_rgb(), color);
+            assert_ne!(dialog.card_rgb(), color);
+        }
+    }
+
+    #[test]
+    fn dialog_background_depends_only_on_material_kind_and_theme() {
+        for dark in [false, true] {
+            for base in [Backdrop::LiquidGlass, Backdrop::Acrylic, Backdrop::Mica, Backdrop::MicaAlt] {
+                for strength in [0, 50, 100] {
+                    assert_eq!(base.with_strength(strength).kind().window_backdrop(dark), base);
+                }
+            }
+            let solid = Backdrop::Solid { color: if dark { 0xffffff } else { 0 }, opacity: 0.2 };
+            assert_eq!(
+                solid.kind().window_backdrop(dark),
+                Backdrop::Solid { color: if dark { 0x202020 } else { 0xf3f3f3 }, opacity: 1.0 },
+            );
+        }
+    }
+
+    #[test]
+    fn custom_solid_surfaces_keep_content_card_and_footer_text_legible() {
+        for color in [0x777777, 0x676767, 0x666666, 0x767676, 0x888888, 0x000000, 0xffffff, 0x2e8b57, 0xf4efe6] {
+            for dark in [false, true] {
+            let dialog = Dialog {
+                title: wide("Update"),
+                body: wide("Body"),
+                copy_text: wide("Body"),
+                labels: ["OK".into(), "Cancel".into(), "Copy".into()],
+                family: wide("Segoe UI"),
+                confirmation: true,
+                compact: false,
+                dark,
+                kind: MessageKind::Warning,
+                backdrop: Backdrop::Solid { color, opacity: 1.0 },
+                progress: None,
+                details: Some(Details {
+                    intro: wide(""),
+                    rows: Vec::new(),
+                    note: wide(""),
+                    layout: RefCell::new(DetailsLayout::default()),
+                }),
+                scrollbar: BodyScrollbar::default(),
+                window_motion: motion::DialogMotion::default(),
+                backdrop_surface: RefCell::default(),
+                live_backdrop: Cell::new(false),
+                corners: RefCell::default(),
+                close_fill: Cell::default(),
+                background: null_mut(),
+                card_background: null_mut(),
+                footer_background: null_mut(),
+                font: Cell::new(null_mut()),
+                heading_font: Cell::new(null_mut()),
+                subtitle_font: Cell::new(null_mut()),
+                notes_font: Cell::new(null_mut()),
+                caption_icon: Cell::new(null_mut()),
+                heading_row_height: Cell::new(26),
+                card_rect: Cell::new(RECT::default()),
+                footer_top: Cell::new(0),
+                body_rect: Cell::new(RECT::default()),
+                body_scrolls: Cell::new(false),
+                copied: Cell::new(false),
+                copied_motion: RefCell::new(ScalarMotion::settled(0.0)),
+                scale: Cell::new(1.0),
+                button_hovered: [const { Cell::new(false) }; 4],
+                button_motion: RefCell::default(),
+                button_press: RefCell::default(),
+            };
+            let content_bg = dialog.content_rgb();
+            let content_pal = dialog.content_palette();
+            assert!(style::contrast_ratio(content_pal.ink, content_bg) >= 4.5);
+            assert!(style::contrast_ratio(content_pal.muted, content_bg) >= 4.5);
+            assert!(style::contrast_ratio(dialog.body_ink_rgb_for(content_bg), content_bg) >= 4.5);
+            assert!(style::contrast_ratio(dialog.heading_icon().1, content_bg) >= 4.5);
+
+            let card_bg = dialog.card_rgb();
+            let card_pal = dialog.card_palette();
+            assert!(style::contrast_ratio(card_pal.ink, card_bg) >= 4.5);
+            assert!(style::contrast_ratio(card_pal.muted, card_bg) >= 4.5);
+            assert!(style::contrast_ratio(card_pal.scroll_thumb, card_bg) >= 3.0);
+            for (hover, dragging, min_ratio) in [
+                (0.0f32, false, 3.0f32),
+                (0.5, false, 3.0),
+                (1.0, false, 4.5),
+                (0.0, true, 4.5),
+            ] {
+                let rgba = scrollbar::thumb_rgba(card_bg, card_pal.scroll_thumb, dark, hover, dragging);
+                let painted = mix_rgb(card_bg, Dialog::pack_rgba(rgba), rgba[3]);
+                assert!(
+                    style::contrast_ratio(painted, card_bg) >= min_ratio,
+                    "composited scrollbar thumb contrast too low on #{color:06X} (dark={dark}, card=#{card_bg:06X}, hover={hover}, dragging={dragging}, painted=#{painted:06X})"
+                );
+            }
+            assert!(style::contrast_ratio(dialog.body_ink_rgb_for(card_bg), card_bg) >= 4.5);
+
+            let footer_bg = dialog.footer_rgb();
+            let footer_pal = dialog.footer_palette();
+            assert!(style::contrast_ratio(footer_pal.ink, footer_bg) >= 4.5);
+            assert!(style::contrast_ratio(footer_pal.muted, footer_bg) >= 4.5);
+            assert!(style::contrast_ratio(footer_pal.success, footer_bg) >= 4.5);
+            assert!(style::contrast_ratio(footer_pal.danger, footer_bg) >= 4.5);
+
+            for (hover, press) in [(0.0f32, 0.0f32), (1.0, 0.0), (1.0, 1.0)] {
+                let sec_fill = ButtonKind::material_fill(dark, true, hover, press);
+                let sec_fill_rgb = (((sec_fill[0] * 255.0).round() as u32) << 16)
+                    | (((sec_fill[1] * 255.0).round() as u32) << 8)
+                    | ((sec_fill[2] * 255.0).round() as u32);
+                let secondary_bg = mix_rgb(footer_bg, sec_fill_rgb, sec_fill[3]);
+                let secondary_pal = dialog.button_palette(ButtonKind::Secondary, true, hover, press);
+                assert!(
+                    style::contrast_ratio(secondary_pal.ink, secondary_bg) >= 4.5,
+                    "secondary button contrast too low on #{color:06X} (hover={hover}, press={press}, bg=#{secondary_bg:06X})"
+                );
+            }
+
+            // Disabled Primary and Secondary buttons compute contrast against their actual disabled fill.
+            let disabled_fill = ButtonKind::material_fill(dark, false, 0.0, 0.0);
+            let disabled_fill_rgb = (((disabled_fill[0] * 255.0).round() as u32) << 16)
+                | (((disabled_fill[1] * 255.0).round() as u32) << 8)
+                | ((disabled_fill[2] * 255.0).round() as u32);
+            let disabled_bg = mix_rgb(footer_bg, disabled_fill_rgb, disabled_fill[3]);
+            for kind in [ButtonKind::Primary, ButtonKind::Secondary] {
+                let disabled_pal = dialog.button_palette(kind, false, 0.0, 0.0);
+                assert!(
+                    style::contrast_ratio(disabled_pal.disabled, disabled_bg) >= 3.0,
+                    "disabled button contrast too low on #{color:06X} (bg=#{disabled_bg:06X})"
+                );
+            }
+            }
+        }
+    }
+
+    #[test]
+    fn liquid_glass_dialog_maintains_contrast_across_content_card_footer_and_buttons() {
+        for dark in [false, true] {
+            let dialog = Dialog {
+                title: wide("Switch startup"),
+                body: wide(""),
+                copy_text: wide(""),
+                labels: ["OK".into(), "Cancel".into(), "Copy".into()],
+                family: wide("Segoe UI"),
+                confirmation: true,
+                compact: false,
+                dark,
+                kind: MessageKind::Information,
+                backdrop: BackdropKind::LiquidGlass.window_backdrop(dark),
+                progress: None,
+                details: Some(Details {
+                    intro: wide(""),
+                    rows: Vec::new(),
+                    note: wide(""),
+                    layout: RefCell::new(DetailsLayout::default()),
+                }),
+                scrollbar: BodyScrollbar::default(),
+                window_motion: motion::DialogMotion::default(),
+                backdrop_surface: RefCell::default(),
+                live_backdrop: Cell::new(true),
+                corners: RefCell::default(),
+                close_fill: Cell::default(),
+                background: null_mut(),
+                card_background: null_mut(),
+                footer_background: null_mut(),
+                font: Cell::new(null_mut()),
+                heading_font: Cell::new(null_mut()),
+                subtitle_font: Cell::new(null_mut()),
+                notes_font: Cell::new(null_mut()),
+                caption_icon: Cell::new(null_mut()),
+                heading_row_height: Cell::new(26),
+                card_rect: Cell::new(RECT::default()),
+                footer_top: Cell::new(0),
+                body_rect: Cell::new(RECT::default()),
+                body_scrolls: Cell::new(false),
+                copied: Cell::new(false),
+                copied_motion: RefCell::new(ScalarMotion::settled(0.0)),
+                scale: Cell::new(1.0),
+                button_hovered: [const { Cell::new(false) }; 4],
+                button_motion: RefCell::default(),
+                button_press: RefCell::default(),
+            };
+            let veil = backdrop::liquid_glass_veil(dark);
+            let glass_rgba = [
+                f32::from(veil.R) / 255.0,
+                f32::from(veil.G) / 255.0,
+                f32::from(veil.B) / 255.0,
+                f32::from(veil.A) / 255.0,
+            ];
+            let content_pal = dialog.content_palette();
+            let card_pal = dialog.card_palette();
+            let footer_pal = dialog.footer_palette();
+            let body_rgb = dialog.content_body_ink_rgb();
+            for behind in [[0.0, 0.0, 0.0, 1.0], [1.0; 4]] {
+                let after_veil = material::source_over(glass_rgba, behind);
+                let content_rgb = Dialog::pack_rgba(after_veil);
+                assert!(
+                    style::contrast_ratio(content_pal.ink, content_rgb) >= 4.5,
+                    "heading contrast too low (dark={dark}, content=#{content_rgb:06X})"
+                );
+                assert!(
+                    style::contrast_ratio(body_rgb, content_rgb) >= 4.5,
+                    "body contrast too low (dark={dark}, content=#{content_rgb:06X})"
+                );
+                assert!(
+                    style::contrast_ratio(content_pal.muted, content_rgb) >= 4.5,
+                    "note/subtitle contrast too low (dark={dark}, content=#{content_rgb:06X})"
+                );
+
+                let card_rgb = Dialog::pack_rgba(material::source_over(dialog.details_card_fill(), after_veil));
+                assert!(
+                    style::contrast_ratio(card_pal.ink, card_rgb) >= 4.5,
+                    "path contrast too low (dark={dark}, card=#{card_rgb:06X})"
+                );
+                assert!(
+                    style::contrast_ratio(card_pal.muted, card_rgb) >= 4.5,
+                    "label contrast too low (dark={dark}, card=#{card_rgb:06X})"
+                );
+
+                let after_footer = material::source_over(dialog.footer_veil(), after_veil);
+                let footer_rgb = Dialog::pack_rgba(after_footer);
+                assert!(
+                    style::contrast_ratio(footer_pal.muted, footer_rgb) >= 4.5,
+                    "footer status contrast too low (dark={dark}, footer=#{footer_rgb:06X})"
+                );
+                assert!(
+                    style::contrast_ratio(footer_pal.success, footer_rgb) >= 4.5,
+                    "footer success contrast too low (dark={dark}, footer=#{footer_rgb:06X})"
+                );
+                assert!(
+                    style::contrast_ratio(footer_pal.danger, footer_rgb) >= 4.5,
+                    "footer danger contrast too low (dark={dark}, footer=#{footer_rgb:06X})"
+                );
+
+                let cancel_fill = ButtonKind::material_fill(dark, true, 0.0, 0.0);
+                let cancel_rgb = Dialog::pack_rgba(material::source_over(cancel_fill, after_footer));
+                let cancel_pal = dialog.button_palette(ButtonKind::Secondary, true, 0.0, 0.0);
+                assert!(
+                    style::contrast_ratio(cancel_pal.ink, cancel_rgb) >= 4.5,
+                    "cancel button contrast too low (dark={dark}, btn=#{cancel_rgb:06X})"
+                );
+
+                let disabled_fill = ButtonKind::material_fill(dark, false, 0.0, 0.0);
+                let disabled_rgb = Dialog::pack_rgba(material::source_over(disabled_fill, after_footer));
+                for kind in [ButtonKind::Primary, ButtonKind::Secondary] {
+                    let disabled_pal = dialog.button_palette(kind, false, 0.0, 0.0);
+                    assert!(
+                        style::contrast_ratio(disabled_pal.disabled, disabled_rgb) >= 3.0,
+                        "disabled button contrast too low (dark={dark}, btn=#{disabled_rgb:06X})"
+                    );
+                }
+            }
+        }
+    }
+
     fn child_is_shown(hwnd: HWND) -> bool {
         // Startup show state can hide the modal's parent in a test process.
         // The child style still records the layout's visibility decision.
@@ -2445,6 +3003,7 @@ mod tests {
     use std::cell::Cell;
     thread_local! {
         static OBSERVED: Cell<bool> = const { Cell::new(false) };
+        static PROGRESS_BACKDROP: Cell<Option<Backdrop>> = const { Cell::new(None) };
         static ACTION: Cell<u32> = const { Cell::new(0) };
         static DEFAULT_CANCEL: Cell<bool> = const { Cell::new(false) };
         static BODY_PRESENT: Cell<bool> = const { Cell::new(false) };
@@ -2670,21 +3229,25 @@ mod tests {
             let heading = client_bounds(GetDlgItem(hwnd, HEADING));
             let confirm = client_bounds(GetDlgItem(hwnd, IDOK));
             COMPACT_ALIGNMENT.with(|value| {
+                let divider_gap = dialog.px(20);
+                let footer_pad = dialog.px(FOOTER_PADDING);
                 if scrolls {
                     let card = dialog.card_rect.get();
                     value.set(
                         card.left == dialog.horizontal_padding()
                             && card.right == confirm.right
-                            && card.top - heading.bottom == (12.0 * scale).round() as i32
-                            && confirm.top - card.bottom == (16.0 * scale).round() as i32,
+                            && card.top - heading.bottom == (16.0 * scale).round() as i32
+                            && dialog.footer_top.get() - card.bottom == divider_gap
+                            && confirm.top - dialog.footer_top.get() == footer_pad,
                     );
                 } else {
                     let body = client_bounds(label);
                     value.set(
                         heading.left == body.left && heading.right == body.right
                             && body.right == confirm.right
-                            && body.top - heading.bottom == (4.0 * scale).round() as i32
-                            && confirm.top - body.bottom == (16.0 * scale).round() as i32,
+                            && body.top - heading.bottom == (8.0 * scale).round() as i32
+                            && dialog.footer_top.get() - body.bottom == divider_gap
+                            && confirm.top - dialog.footer_top.get() == footer_pad,
                     );
                 }
             });
@@ -2723,7 +3286,7 @@ mod tests {
             let (copy, native, themed, compact_height, lines) = inspect(short, true);
             assert!(!copy && !native && !themed);
             assert_eq!(lines, 1);
-            assert!(compact_height + 40 < standard_height);
+            assert!(compact_height < standard_height);
             let (copy, native, themed, wrapped_height, lines) = inspect(&wrapped, true);
             assert!(!copy && !native && !themed);
             assert!(lines > 1 && wrapped_height > compact_height);
@@ -2826,8 +3389,10 @@ mod tests {
                 && windows::UI::ViewManagement::UISettings::new()
                     .and_then(|settings| settings.AdvancedEffectsEnabled()).unwrap_or(true);
             let mut acrylic_sample = None;
-            for (dark, backdrop) in [(false, BackdropKind::Mica), (true, BackdropKind::Solid),
-                (true, BackdropKind::Acrylic), (true, BackdropKind::Mica), (true, BackdropKind::MicaAlt)] {
+            for (dark, backdrop) in [
+                (false, BackdropKind::Mica), (true, BackdropKind::Solid), (false, BackdropKind::Solid),
+                (true, BackdropKind::Acrylic), (true, BackdropKind::Mica), (true, BackdropKind::MicaAlt),
+            ] {
                 set_message_theme(Some(dark));
                 set_message_backdrop(backdrop);
                 CORNER_PIXELS.set(None);
@@ -2840,6 +3405,9 @@ mod tests {
                 assert_eq!(background, 0xffffff, "white fixture for {backdrop:?}");
                 assert_eq!([corner, diagonal], [background; 2], "transparent corner for {backdrop:?}");
                 assert_ne!(interior, background, "dialog interior for {backdrop:?}");
+                if backdrop == BackdropKind::Solid {
+                    assert_eq!(interior, if dark { 0x202020 } else { 0xf3f3f3 });
+                }
                 if dark {
                     assert!(pixels.blended_edge, "intermediate alpha in the corner for {backdrop:?}");
                 }
@@ -2898,7 +3466,8 @@ mod tests {
                 hwnd, DWMWA_SYSTEMBACKDROP_TYPE as u32,
                 (&raw mut backdrop).cast(), size_of::<DWM_SYSTEMBACKDROP_TYPE>() as u32,
             ) >= 0;
-            let material_matches = dialog.has_material()
+            PROGRESS_BACKDROP.set(Some(dialog.backdrop));
+            let material_matches = dialog.has_material() == !matches!(dialog.backdrop, Backdrop::Solid { .. } | Backdrop::Translucent { .. })
                 && (!backdrop_supported || backdrop == DWMSBT_NONE);
             let primary = GetDlgItem(hwnd, IDOK);
             let report = |id| {
@@ -2937,8 +3506,11 @@ mod tests {
             let icon = dialog.heading_icon_bounds();
             let heading = child_bounds(GetDlgItem(hwnd, HEADING));
             let subtitle = child_bounds(GetDlgItem(hwnd, SUBTITLE));
-            let shared_header = heading.0 == dialog.horizontal_padding() + dialog.dip(30.0)
-                && heading.1 == dialog.heading_top() && icon.top == heading.1 + dialog.px(2)
+            let shared_header = heading.0 == dialog.horizontal_padding()
+                + dialog.dip(HEADING_ICON_SIZE as f32 + HEADING_ICON_GAP)
+                && heading.1 == dialog.heading_top()
+                && icon.bottom - icon.top == dialog.px(HEADING_ICON_SIZE)
+                && icon.top >= heading.1
                 && subtitle.0 == heading.0 && subtitle.1 > heading.3
                 && dialog.heading_icon().0 == style::DOWNLOAD_ICON;
             let client_height = || {
@@ -2957,17 +3529,12 @@ mod tests {
                     SendMessageW(target, msg, dc as usize, lp);
                 })
             };
-            let palette = Palette::for_theme(message_is_dark());
+            let palette = dialog.footer_palette();
             let card_bgra = {
-                let [b, g, r, _] = palette.card.to_le_bytes();
+                let [b, g, r, _] = dialog.card_rgb().to_le_bytes();
                 [b, g, r, 255]
             };
-            let footer_bgra = if dialog.has_material() {
-                material::encode_bgra(dialog.material_surface())
-            } else {
-                let [b, g, r, _] = palette.background.to_le_bytes();
-                [b, g, r, 255]
-            };
+            let footer_bgra = material::encode_bgra(dialog.footer_surface());
             let (bw, bh, bar_pixels) = capture_dib(bar, WM_PRINTCLIENT, PRF_CLIENT as isize);
             let bar_sample = ((bh / 2) * bw * 4) as usize;
             let gutter_is_themed = GetWindowLongW(edit, GWL_STYLE) as u32 & WS_VSCROLL == 0
@@ -3055,7 +3622,10 @@ mod tests {
     #[ignore = "Interactive modal layout and command test; run alone on a Windows desktop"]
     fn progress_dialog_updates_the_same_window_and_guards_disabled_actions() {
         let prior_theme = THEME.load(Ordering::Relaxed);
-        for (dark, backdrop) in [(false, BackdropKind::Acrylic), (true, BackdropKind::Mica), (false, BackdropKind::MicaAlt)] {
+        for (dark, backdrop) in [
+            (false, BackdropKind::Acrylic), (true, BackdropKind::Mica), (false, BackdropKind::MicaAlt),
+            (true, BackdropKind::LiquidGlass), (false, BackdropKind::Solid), (true, BackdropKind::Solid),
+        ] {
             set_message_font(if dark { "苹方-简" } else { "Segoe UI" });
             set_message_theme(Some(dark));
             OBSERVED.with(|value| value.set(false));
@@ -3104,7 +3674,8 @@ mod tests {
                 },
             ));
             assert_eq!(phase, 3);
-            assert!(OBSERVED.with(Cell::get));
+            assert_eq!(PROGRESS_BACKDROP.take(), Some(backdrop.window_backdrop(dark)));
+            assert!(OBSERVED.with(Cell::get), "progress dialog for {backdrop:?}, dark={dark}");
         }
         THEME.store(prior_theme, Ordering::Relaxed);
     }

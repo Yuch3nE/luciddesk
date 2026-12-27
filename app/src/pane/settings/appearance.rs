@@ -86,14 +86,7 @@ pub(super) fn edited_solid(backdrop: Backdrop, percentage: bool, text: &str) -> 
 }
 
 pub(super) fn settings_backdrop(backdrop: Backdrop, dark: bool) -> Backdrop {
-    match backdrop {
-        Backdrop::Solid { .. } => Backdrop::Solid {
-            color: if dark { 0x202020 } else { 0xf3f3f3 },
-            opacity: 1.0,
-        },
-        other if other.base() == Backdrop::LiquidGlass => other,
-        other => other.base(),
-    }
+    backdrop.kind().window_backdrop(dark)
 }
 
 pub(super) fn supports_mica() -> bool {

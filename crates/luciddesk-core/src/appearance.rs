@@ -443,6 +443,23 @@ pub enum BackdropKind {
 }
 
 impl BackdropKind {
+    /// Settings and dialogs inherit the material kind and theme only.
+    /// Panel tint, opacity and strength stay local to the panel and its preview.
+    #[must_use]
+    pub const fn window_backdrop(self, dark: bool) -> Backdrop {
+        match self {
+            Self::Mica => Backdrop::Mica,
+            Self::MicaAlt => Backdrop::MicaAlt,
+            Self::Acrylic => Backdrop::Acrylic,
+            Self::LiquidGlass => Backdrop::LiquidGlass,
+            Self::Translucent => Backdrop::Translucent { opacity: 1.0 },
+            Self::Solid => Backdrop::Solid {
+                color: if dark { 0x202020 } else { 0xf3f3f3 },
+                opacity: 1.0,
+            },
+        }
+    }
+
     #[must_use]
     pub const fn label(self) -> &'static str {
         match self {

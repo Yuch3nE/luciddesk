@@ -221,7 +221,8 @@ impl Scene {
             navigation_text: 0..0,
             navigation_max: 0.0,
             navigation_offset: 0.0,
-            material,
+            // Window chrome stays at default strength. Preview tiles carry their own material.
+            material: material.base(),
             viewport: None,
             footer_height: 0.0,
             footer_status: None,

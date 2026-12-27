@@ -82,10 +82,8 @@ pub(super) fn navigation_colors(material: Backdrop, dark: bool) -> [ColorF; 3] {
         (Backdrop::MicaAlt, false) => (0.048, 0.034, 0.064),
         (_, false) => (0.045, 0.032, 0.060),
     };
-    let strength = f32::from(material.strength().unwrap_or(50)) / 100.0;
-    let factor = 0.92 + strength * 0.16;
     let tint = if dark { 1.0 } else { 0.0 };
-    let fill = |alpha: f32| ColorF::new(tint, tint, tint, alpha * factor);
+    let fill = |alpha: f32| ColorF::new(tint, tint, tint, alpha);
     [
         fill(selected),
         fill(hovered),

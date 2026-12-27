@@ -22,6 +22,15 @@ use windows::{
 
 const CLSID_D2D1_SATURATION: GUID = GUID::from_u128(0x5cb2_d9cf_327d_459f_a0ce_40c0_b208_6bf7);
 
+/// Fixed dialog defaults shared by the compositor and the contrast calculation.
+pub(super) fn liquid_glass_veil(dark: bool) -> Color {
+    if dark {
+        Color { A: 199, R: 15, G: 19, B: 27 }
+    } else {
+        Color { A: 204, R: 249, G: 251, B: 255 }
+    }
+}
+
 fn liquid_glass_brush(
     compositor: &Compositor,
     backdrop: &CompositionBrush,
@@ -44,12 +53,7 @@ fn liquid_glass_brush(
     )?;
     let factory = compositor.CreateEffectFactory(&veiled)?;
     let brush = factory.CreateBrush()?;
-    let veil_color = if dark {
-        Color { A: 82, R: 15, G: 19, B: 27 }
-    } else {
-        Color { A: 97, R: 249, G: 251, B: 255 }
-    };
-    let veil = compositor.CreateColorBrushWithColor(veil_color)?;
+    let veil = compositor.CreateColorBrushWithColor(liquid_glass_veil(dark))?;
     brush.SetSourceParameter(&HSTRING::from("Backdrop"), backdrop)?;
     brush.SetSourceParameter(&HSTRING::from("Veil"), &veil)?;
     brush.cast()

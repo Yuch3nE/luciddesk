@@ -292,6 +292,22 @@ impl ButtonKind {
         self.paint_surface(canvas, bounds, label, state, hover, press, 1.0);
     }
 
+    pub(crate) fn material_fill(dark: bool, enabled: bool, hover: f32, press: f32) -> [f32; 4] {
+        let hover = hover.clamp(0.0, 1.0);
+        let press = press.clamp(0.0, 1.0);
+        if !enabled {
+            if dark { [1.0, 1.0, 1.0, 0.0419] } else { [0.976, 0.976, 0.976, 0.30] }
+        } else if dark {
+            let base = 0.0605 + (0.0837 - 0.0605) * hover;
+            let alpha = base + (0.0326 - base) * press;
+            [1.0, 1.0, 1.0, alpha]
+        } else {
+            let base = 0.70 + (0.52 - 0.70) * hover;
+            let alpha = base + (0.32 - base) * press;
+            [1.0, 1.0, 1.0, alpha]
+        }
+    }
+
     pub(crate) fn paint_on_material(
         self,
         canvas: &mut impl Canvas,
@@ -301,8 +317,39 @@ impl ButtonKind {
         hover: f32,
         press: f32,
     ) {
-        let opacity = if state.enabled && matches!(self, Self::Primary) { 0.9 } else { 0.35 };
-        self.paint_surface(canvas, bounds, label, state, hover, press, opacity);
+        let hover = hover.clamp(0.0, 1.0);
+        let press = press.clamp(0.0, 1.0);
+        let dark = canvas.palette().dark;
+        let primary = matches!(self, Self::Primary);
+        if primary && state.enabled {
+            // WinUI 3 AccentFillColorDefault: crisp opaque fill on material surfaces.
+            self.paint_surface(canvas, bounds, label, state, hover, press, 1.0);
+            return;
+        }
+        // WinUI 3 ControlFillColorDefault / Secondary / Tertiary / Disabled on Mica/Acrylic/Glass.
+        let fill = Self::material_fill(dark, state.enabled, hover, press);
+        canvas.fill_rgba(bounds, style::RADIUS, fill);
+        if !state.enabled {
+            canvas.stroke_rgba(
+                bounds,
+                style::RADIUS,
+                1.0,
+                canvas.palette().neutral(if dark { 0.0698 } else { 0.0578 }),
+            );
+        } else if state.focused {
+            canvas.stroke(bounds, style::RADIUS, style::FOCUS_STROKE, Tone::Accent);
+        } else {
+            canvas.elevation_border(
+                bounds,
+                style::RADIUS,
+                style::ElevationKind::Control,
+                hover,
+                press,
+            );
+        }
+        let text = if state.enabled { Tone::Ink } else { Tone::Disabled };
+        let text_bounds = Bounds { y: bounds.y + 0.5 * press, ..bounds };
+        canvas.text(text_bounds, label, Alignment::Center, text);
     }
 
     #[allow(clippy::too_many_arguments)]

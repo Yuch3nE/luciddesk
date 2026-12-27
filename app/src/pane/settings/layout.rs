@@ -285,8 +285,24 @@ mod compatibility_tests {
                             .iter()
                             .all(|(_, value)| value.base() == Backdrop::Acrylic)
                     );
-                    assert_eq!(page.material.strength(), material.strength().or(Some(50)));
+                    assert_eq!(page.material, Backdrop::Acrylic);
+                    assert_eq!(page.previews[0].1.strength(), material.strength().or(Some(50)));
                 }
+            }
+        }
+    }
+
+    #[test]
+    fn settings_chrome_uses_default_strength_while_preview_tracks_the_slider() {
+        for base in [Backdrop::Mica, Backdrop::Acrylic, Backdrop::LiquidGlass] {
+            for strength in [0, 50, 100] {
+                let tuned = base.with_strength(strength);
+                let page = scene_with_mica(
+                    900.0, 700.0, 0, false, (PanelTheme::Dark, tuned),
+                    luciddesk_core::PaneOptions::default(), true, None,
+                );
+                assert_eq!(page.material, base);
+                assert_eq!(page.previews[0].1, tuned);
             }
         }
     }

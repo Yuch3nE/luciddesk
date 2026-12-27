@@ -616,7 +616,7 @@ impl Palette {
         palette
     }
 
-    /// Ensure accent and semantic tokens maintain WCAG contrast against a
+    /// Ensure text, accent and semantic tokens maintain WCAG contrast against a
     /// custom solid surface (`0xRRGGBB`), leaving non-clashing tokens untouched.
     pub fn with_background(mut self, background: u32) -> Self {
         let background = background & 0x00ff_ffff;
@@ -632,8 +632,13 @@ impl Palette {
             self.primary_hover = hover;
             self.on_accent = on_accent;
         }
+        self.ink = ensure_contrast(self.ink, background, toward, 4.5);
+        self.muted = ensure_contrast(self.muted, background, toward, 4.5);
+        self.disabled = ensure_contrast(self.disabled, background, toward, 3.0);
+        self.scroll_thumb = ensure_contrast(self.scroll_thumb, background, toward, 3.0);
         self.accent_ink = ensure_contrast(self.accent_ink, background, toward, 4.5);
         self.info = ensure_contrast(self.info, background, toward, 4.5);
+        self.success = ensure_contrast(self.success, background, toward, 4.5);
         self.danger = ensure_contrast(self.danger, background, toward, 4.5);
         self
     }
@@ -908,11 +913,33 @@ mod tests {
             (false, 0xFFE066),
             (true, 0x882222),
             (false, 0xC42B1C),
+            (false, 0x777777),
+            (true, 0x727272),
         ] {
             let adapted = Palette::for_theme(dark).with_background(solid_bg);
             assert!(
                 contrast_ratio(adapted.accent, solid_bg) >= 3.0,
                 "accent clash on #{solid_bg:06X} (dark={dark})"
+            );
+            assert!(
+                contrast_ratio(adapted.ink, solid_bg) >= 4.5,
+                "ink clash on #{solid_bg:06X} (dark={dark})"
+            );
+            assert!(
+                contrast_ratio(adapted.muted, solid_bg) >= 4.5,
+                "muted clash on #{solid_bg:06X} (dark={dark})"
+            );
+            assert!(
+                contrast_ratio(adapted.disabled, solid_bg) >= 3.0,
+                "disabled clash on #{solid_bg:06X} (dark={dark})"
+            );
+            assert!(
+                contrast_ratio(adapted.scroll_thumb, solid_bg) >= 3.0,
+                "scroll_thumb clash on #{solid_bg:06X} (dark={dark})"
+            );
+            assert!(
+                contrast_ratio(adapted.success, solid_bg) >= 4.5,
+                "success clash on #{solid_bg:06X} (dark={dark})"
             );
             assert!(
                 contrast_ratio(adapted.accent_ink, solid_bg) >= 4.5,

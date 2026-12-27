@@ -418,7 +418,7 @@ pub(super) fn execute(context: Context<'_>, action: &Action, bounds: Option<Rect
             if !window::defer_action(move || {
                 if unsafe { IsWindow(hwnd) == 0 || IsWindowEnabled(hwnd) == 0 } { return; }
                 let owner = hwnd as isize;
-                let result = crate::updates::dialog::show(owner, &updates, settings_backdrop(appearance.1, dark).kind()).and_then(|open_download| {
+                let result = crate::updates::dialog::show(owner, &updates, appearance.1.kind()).and_then(|open_download| {
                     if open_download { crate::updates::dialog::open_release_page(owner) } else { Ok(()) }
                 });
                 if unsafe { IsWindow(hwnd) } == 0 { return; }

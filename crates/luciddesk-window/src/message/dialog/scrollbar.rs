@@ -1,4 +1,4 @@
-use crate::control_style::{Palette, colorref};
+use crate::control_style::{self as style, Palette, colorref};
 use crate::controls::{Bounds, Canvas as _, Scrollbar, gdi, motion::PointerMotion};
 use std::{
     cell::{Cell, RefCell},
@@ -129,6 +129,8 @@ impl BodyScrollbar {
         bar: HWND,
         edit: HWND,
         dark: bool,
+        card_rgb: u32,
+        thumb_rgb: u32,
         msg: u32,
         wp: usize,
         lp: isize,
@@ -143,12 +145,12 @@ impl BodyScrollbar {
                 WM_PAINT => {
                     let mut paint = PAINTSTRUCT::default();
                     let dc = BeginPaint(bar, &raw mut paint);
-                    self.paint(bar, edit, dc, dark, scale);
+                    self.paint(bar, edit, dc, dark, card_rgb, thumb_rgb, scale);
                     EndPaint(bar, &paint);
                     return Some(0);
                 }
                 WM_PRINTCLIENT => {
-                    self.paint(bar, edit, wp as HDC, dark, scale);
+                    self.paint(bar, edit, wp as HDC, dark, card_rgb, thumb_rgb, scale);
                     return Some(0);
                 }
                 WM_MOUSEWHEEL => {
@@ -199,14 +201,23 @@ impl BodyScrollbar {
         }
     }
 
-    fn paint(&self, bar: HWND, edit: HWND, dc: HDC, dark: bool, scale: f32) {
+    fn paint(
+        &self,
+        bar: HWND,
+        edit: HWND,
+        dc: HDC,
+        dark: bool,
+        card_rgb: u32,
+        thumb_rgb: u32,
+        scale: f32,
+    ) {
         unsafe {
             let palette = Palette::for_theme(dark);
             let mut rect = RECT::default();
             GetClientRect(bar, &raw mut rect);
             let geometry = self.geometry(bar, edit, scale);
             gdi::paint_opaque_buffered(dc, rect, |dc, rect| {
-                let background = CreateSolidBrush(colorref(palette.card));
+                let background = CreateSolidBrush(colorref(card_rgb));
                 FillRect(dc, &rect, background);
                 DeleteObject(background);
                 if let Some(geometry) = geometry {
@@ -226,18 +237,49 @@ impl BodyScrollbar {
                     let growth = Scrollbar::thumb_growth(hover);
                     thumb.x -= growth / 2.0;
                     thumb.width += growth;
-                    let opacity = if dark {
-                        0.34 + 0.36 * hover
-                    } else {
-                        0.32 + 0.36 * hover
-                    };
                     canvas.fill_rgba(
                         thumb,
                         thumb.width / 2.0,
-                        Palette::rgba(palette.scroll_thumb, opacity),
+                        thumb_rgba(card_rgb, thumb_rgb, dark, hover, dragging),
                     );
                 }
             });
         }
     }
+}
+
+/// Compute the final composited scrollbar thumb color over `card_rgb`, ensuring
+/// >= 3:1 contrast at rest and >= 4.5:1 on hover/drag instead of letting low
+/// rest opacity wash out contrast on mid-tone or extreme custom solid cards.
+pub(super) fn thumb_rgba(
+    card_rgb: u32,
+    thumb_rgb: u32,
+    dark: bool,
+    hover: f32,
+    dragging: bool,
+) -> [f32; 4] {
+    let card_rgb = card_rgb & 0x00ff_ffff;
+    let hover = if dragging { 1.0 } else { hover.clamp(0.0, 1.0) };
+    let rest_alpha = if dark { 0.34 } else { 0.32 };
+    let hover_alpha = rest_alpha + 0.36;
+    let toward = if style::contrast_ratio(card_rgb, 0xffffff)
+        >= style::contrast_ratio(card_rgb, 0x000000)
+    {
+        0xffffff
+    } else {
+        0x000000
+    };
+    let rest = style::ensure_contrast(
+        style::mix_rgb(card_rgb, thumb_rgb, rest_alpha),
+        card_rgb,
+        toward,
+        3.0,
+    );
+    let active = style::ensure_contrast(
+        style::mix_rgb(card_rgb, thumb_rgb, hover_alpha),
+        card_rgb,
+        toward,
+        4.5,
+    );
+    Palette::rgba(style::mix_rgb(rest, active, hover), 1.0)
 }

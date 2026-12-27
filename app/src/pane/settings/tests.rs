@@ -1353,19 +1353,16 @@ fn settings_opacity_is_independent_and_rgb_preserves_other_channels() {
             }
         }
     }
-    assert_eq!(
-        settings_backdrop(Backdrop::Acrylic, true),
-        Backdrop::Acrylic
-    );
-    for base in [Backdrop::Acrylic, Backdrop::Mica, Backdrop::MicaAlt] {
-        for strength in [0, 50, 100] {
-            assert_eq!(settings_backdrop(base.with_strength(strength), true), base);
+    for dark in [false, true] {
+        for base in [Backdrop::Acrylic, Backdrop::Mica, Backdrop::MicaAlt, Backdrop::LiquidGlass] {
+            for strength in [0, 50, 100] {
+                assert_eq!(settings_backdrop(base.with_strength(strength), dark), base);
+            }
         }
-    }
-    for strength in [0, 50, 100] {
-        let glass = Backdrop::LiquidGlass.with_strength(strength);
-        assert_eq!(settings_backdrop(glass, true), glass);
-        assert_eq!(settings_backdrop(glass, false), glass);
+        assert_eq!(
+            settings_backdrop(Backdrop::Translucent { opacity: 0.1 }, dark),
+            Backdrop::Translucent { opacity: 1.0 },
+        );
     }
     assert_eq!(color_channel(0x123456, 0, 255), 0xff3456);
     assert_eq!(color_channel(0x123456, 1, 0), 0x120056);

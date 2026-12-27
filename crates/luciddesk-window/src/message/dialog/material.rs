@@ -303,6 +303,55 @@ fn fill_card_pixels(
     }
 }
 
+/// Paint a crisp antialiased circular Fluent 2 status badge with a centered
+/// semantic icon glyph in exact 32-bit premultiplied BGRA.
+pub(super) fn paint_icon_badge(
+    dc: HDC,
+    rect: RECT,
+    rgb: u32,
+    dark: bool,
+    surface: [f32; 4],
+    draw_icon: impl FnOnce(HDC, RECT),
+) -> bool {
+    let [blue, green, red, _] = rgb.to_le_bytes();
+    let tint = [f32::from(red) / 255.0, f32::from(green) / 255.0, f32::from(blue) / 255.0];
+    let fill_alpha = if dark { 0.14 } else { 0.11 };
+    let ring_alpha = if dark { 0.24 } else { 0.20 };
+    paint_dib(dc, rect, |dib, width, height| {
+        dib.pixels().fill(0);
+        let local = RECT { left: 0, top: 0, right: width, bottom: height };
+        dib.draw(|memory| draw_icon(memory, local));
+        let cx = width as f32 * 0.5;
+        let cy = height as f32 * 0.5;
+        let radius = cx.min(cy) - 0.5;
+        let pixels = dib.pixels();
+        for y in 0..height as usize {
+            let py = y as f32 + 0.5;
+            let row = y * width as usize;
+            for x in 0..width as usize {
+                let px = x as f32 + 0.5;
+                let [b, g, r, _] = pixels[row + x].to_le_bytes();
+                let glyph_a = f32::from(b.max(g).max(r)) / 255.0;
+                let d = (px - cx).hypot(py - cy) - radius;
+                let fill_cov = (0.5 - d).clamp(0.0, 1.0);
+                let inner_cov = (0.5 - (d + 1.0)).clamp(0.0, 1.0);
+                let ring_cov = (fill_cov - inner_cov).clamp(0.0, 1.0);
+                let mut dst = surface;
+                if fill_cov > 0.0 {
+                    dst = source_over([tint[0], tint[1], tint[2], fill_alpha * fill_cov], dst);
+                }
+                if ring_cov > 0.0 {
+                    dst = source_over([tint[0], tint[1], tint[2], ring_alpha * ring_cov], dst);
+                }
+                if glyph_a > 0.0 {
+                    dst = source_over([tint[0], tint[1], tint[2], glyph_a], dst);
+                }
+                pixels[row + x] = u32::from_le_bytes(encode_bgra(dst));
+            }
+        }
+    })
+}
+
 /// Paint an antialiased rounded card with a crisp concentric stroke in exact
 /// 32-bit premultiplied BGRA so corners blend cleanly over the supplied surface.
 pub(super) fn paint_card(
@@ -445,6 +494,38 @@ pub(super) fn paint_close_button(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn icon_badge_paints_antialiased_circle_with_transparent_corners() {
+        let mut pixels = Vec::new();
+        let size = 24;
+        assert!(with_dib(null_mut(), size, size, |dib| {
+            dib.pixels().fill(0);
+            let rect = RECT { left: 0, top: 0, right: size, bottom: size };
+            assert!(paint_icon_badge(dib.dc, rect, 0x4f_b3_f6, true, [0.0; 4], |dc, local| {
+                let brush = unsafe { CreateSolidBrush(0x00ff_ffff) };
+                let inner = RECT {
+                    left: local.right / 2 - 2,
+                    top: local.bottom / 2 - 2,
+                    right: local.right / 2 + 2,
+                    bottom: local.bottom / 2 + 2,
+                };
+                unsafe {
+                    FillRect(dc, &inner, brush);
+                    DeleteObject(brush);
+                }
+            }));
+            pixels = dib.pixels().to_vec();
+            true
+        }));
+        // Outer corner outside circle remains transparent over live backdrop.
+        assert_eq!(pixels[0], 0);
+        // Interior ring/fill has partial alpha; center glyph is fully opaque.
+        let fill_px = pixels[(4 * size + size / 2) as usize].to_le_bytes();
+        assert!(fill_px[3] > 10 && fill_px[3] < 120);
+        let center_px = pixels[((size / 2) * size + size / 2) as usize].to_le_bytes();
+        assert_eq!(center_px[3], 255);
+    }
 
     #[test]
     fn mask_preserves_dark_and_light_ink_and_transparent_background() {

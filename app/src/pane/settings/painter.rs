@@ -477,8 +477,8 @@ impl Painter {
                 };
                 let palette = components::Palette::for_theme(dark);
                 let bg = color(palette.background);
-                let mut chrome = super::super::theme::material_chrome(s.material, dark);
-                let base = s.material.base();
+                let base = settings_backdrop(s.material, dark);
+                let mut chrome = super::super::theme::material_chrome(base, dark);
                 if !native {
                     chrome.card = color(palette.card);
                 } else if dark {
@@ -507,7 +507,7 @@ impl Painter {
                 }
                 chrome.card_border = WidgetCanvas::color(palette.card_border_rgba(native));
                 let [nav_selection, nav_hover, nav_selection_hover] =
-                    components::navigation_colors(s.material, dark);
+                    components::navigation_colors(base, dark);
                 let page_alpha = if !native {
                     1.0
                 } else {
@@ -1656,10 +1656,7 @@ impl Painter {
                 }
                 if let Some(radius) = s.window_border_radius {
                     let outline = RoundedRect::uniform(Rect::from_xywh(0.0, 0.0, width, height), radius);
-                    let gradient = super::super::theme::settings_border_gradient(
-                        dark,
-                        settings_backdrop(s.material, dark),
-                    );
+                    let gradient = super::super::theme::settings_border_gradient(dark, base);
                     if composition_clip && radius > 0.0 {
                         t.draw_clipped_elevation_border(&outline, gradient, px);
                     } else {

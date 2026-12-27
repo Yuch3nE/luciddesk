@@ -126,9 +126,14 @@ fn panel_menu_shadows_use_effective_strength_while_tray_and_picker_keep_their_de
                 );
             }
         }
-        assert_eq!(FlyoutMaterial::Picker(Backdrop::Acrylic).resolve(dark), Backdrop::Acrylic);
-        assert_eq!(FlyoutMaterial::Picker(Backdrop::Mica).resolve(dark), Backdrop::Mica);
-        assert_eq!(FlyoutMaterial::Picker(Backdrop::LiquidGlass).resolve(dark), Backdrop::LiquidGlass);
+        for base in [Backdrop::Acrylic, Backdrop::Mica, Backdrop::LiquidGlass] {
+            for strength in [0, 50, 100] {
+                let tuned = base.with_strength(strength);
+                assert_eq!(FlyoutMaterial::Picker(tuned).resolve(dark), base);
+                assert_eq!(FlyoutMaterial::Standard(tuned).resolve(dark), base);
+                assert_eq!(FlyoutMaterial::Panel(tuned, TextShadow::Auto, TextShadowStyle::Windows).resolve(dark), tuned);
+            }
+        }
         assert_eq!(FlyoutMaterial::Picker(Backdrop::Acrylic).shadow_opacity(), 0.0);
         assert_eq!(
             FlyoutMaterial::Panel(Backdrop::MicaAlt, TextShadow::Auto, TextShadowStyle::Windows).resolve(dark),

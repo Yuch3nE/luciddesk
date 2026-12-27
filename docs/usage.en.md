@@ -135,6 +135,8 @@ Configure rendering mode, app theme, and window material in **Settings → Theme
 - **Rendering mode:** **Custom rendering** (default) lets you adjust outer panel corner rounding and border visibility (no system shadows). **System rendering** uses native Windows shadows and provides **Square corners**, **Small corners**, or **Standard corners** under **Corner style**.
 - **Edge snapping & snap gap:** When snapping is enabled, set the pixel gap between snapped panels and screen edges under **Moving and snapping** (`0` for no gap).
 
+Effect strength applies to panels, the search box, and the material preview. Settings and dialogs use their own default strength. In solid color mode, they use the background color of the current theme. You can also set panel context menus to follow the panel's material strength.
+
 ### Panel text and shadows
 
 In **Theme & materials** for all panels or an individual panel, set **Panel text** to **Automatic**. Titles, header icons, tabs and file names adapt independently. On even backgrounds the text has no shadow. Shadows appear across light and dark areas and become stronger on busy patterns.
