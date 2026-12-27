@@ -185,41 +185,77 @@ pub(super) fn shadow_alpha_scale(alpha: f32) -> f32 {
     }
 }
 
-pub(super) fn shadow_weights(opacity: f32, adaptive: bool) -> [f32; 3] {
-    let transmittance = 1.0 - opacity.clamp(0.0, 1.0);
-    if adaptive {
-        // Softer Gaussian balance: less harsh inner outline, smoother outer halo.
-        let alpha = |weight: f32| 1.0 - transmittance.powf(weight / 10.0);
-        [alpha(0.90), alpha(0.55), alpha(0.35)]
-    } else {
-        let alpha = |weight: f32| 1.0 - transmittance.powf(weight / 6.0);
-        [alpha(1.0), alpha(0.5), 0.0]
+/// Normalize source-over alpha for the active text shadow style.
+/// Both Auto and On modes share the same kernel shape for a given style, and
+/// both D2D and the GPU text layer use this exact curve.
+pub(super) fn shadow_weights(opacity: f32, style: luciddesk_core::TextShadowStyle) -> [f32; 4] {
+    let transmittance = (1.0 - opacity.clamp(0.0, 1.0)).max(1e-6);
+    match style {
+        luciddesk_core::TextShadowStyle::Windows => {
+            // 13-tap directional drop shadow centered at (+0.5, +1.0) DIP,
+            // calibrated against native Windows DrawShadowText(2, 2).
+            let alpha = |weight: f32| 1.0 - transmittance.powf(weight / 6.5);
+            [alpha(1.5), alpha(1.15), alpha(0.80), alpha(0.45)]
+        }
+        luciddesk_core::TextShadowStyle::Soft => {
+            // 16-tap soft halo with a gentle downward drop-shadow bias (+0.45 DIP).
+            let alpha = |weight: f32| 1.0 - transmittance.powf(weight / 10.0);
+            [0.0, alpha(0.90), alpha(0.55), alpha(0.35)]
+        }
     }
 }
 
 struct ShadowBrushes {
+    style: luciddesk_core::TextShadowStyle,
+    core: Option<std::rc::Rc<c::Brush>>,
     axis: std::rc::Rc<c::Brush>,
     diagonal: std::rc::Rc<c::Brush>,
-    feather: Option<std::rc::Rc<c::Brush>>,
+    outer: std::rc::Rc<c::Brush>,
 }
 
-fn shadow_taps(session: &c::DrawingSession<'_>, layout: &c::TextLayout, x: f32, y: f32, brushes: &ShadowBrushes) {
-    let ShadowBrushes { axis, diagonal, feather } = brushes;
-    // Adaptive shadows use a gentle downward drop-shadow bias so glyphs lift
-    // cleanly off glass without a heavy dark stroke along their top edge.
-    let y = if feather.is_some() { y + 0.45 } else { y };
-    for (dx, dy) in [(1.0, 0.0), (0.0, 1.0), (-1.0, 0.0), (0.0, -1.0)] {
-        let origin = c::Vector2::new(x + dx, y + dy);
-        c::draw_text_layout(session, origin, layout, &**axis);
-        let corner = c::Vector2::new(x + (dx - dy) * 0.7, y + (dy + dx) * 0.7);
-        c::draw_text_layout(session, corner, layout, &**diagonal);
-        if let Some(outer) = feather {
-            for offset in [-0.7, 0.7] {
-                let position = c::Vector2::new(
-                    x + 1.75 * dx - offset * dy,
-                    y + 1.75 * dy + offset * dx,
-                );
-                c::draw_text_layout(session, position, layout, &**outer);
+fn shadow_taps(
+    session: &c::DrawingSession<'_>,
+    layout: &c::TextLayout,
+    x: f32,
+    y: f32,
+    brushes: &ShadowBrushes,
+) {
+    let ShadowBrushes {
+        style,
+        core,
+        axis,
+        diagonal,
+        outer,
+    } = brushes;
+    match style {
+        luciddesk_core::TextShadowStyle::Windows => {
+            let (cx, cy) = (x + 0.5, y + 1.0);
+            if let Some(core) = core {
+                c::draw_text_layout(session, c::Vector2::new(cx, cy), layout, &**core);
+            }
+            for (dx, dy) in [(1.0, 0.0), (0.0, 1.0), (-1.0, 0.0), (0.0, -1.0)] {
+                let origin = c::Vector2::new(cx + dx, cy + dy);
+                c::draw_text_layout(session, origin, layout, &**axis);
+                let corner = c::Vector2::new(cx + (dx - dy) * 0.9, cy + (dy + dx) * 0.9);
+                c::draw_text_layout(session, corner, layout, &**diagonal);
+                let far = c::Vector2::new(cx + 1.8 * dx, cy + 1.8 * dy);
+                c::draw_text_layout(session, far, layout, &**outer);
+            }
+        }
+        luciddesk_core::TextShadowStyle::Soft => {
+            let y = y + 0.45;
+            for (dx, dy) in [(1.0, 0.0), (0.0, 1.0), (-1.0, 0.0), (0.0, -1.0)] {
+                let origin = c::Vector2::new(x + dx, y + dy);
+                c::draw_text_layout(session, origin, layout, &**axis);
+                let corner = c::Vector2::new(x + (dx - dy) * 0.7, y + (dy + dx) * 0.7);
+                c::draw_text_layout(session, corner, layout, &**diagonal);
+                for offset in [-0.7, 0.7] {
+                    let position = c::Vector2::new(
+                        x + 1.75 * dx - offset * dy,
+                        y + 1.75 * dy + offset * dx,
+                    );
+                    c::draw_text_layout(session, position, layout, &**outer);
+                }
             }
         }
     }
@@ -252,8 +288,10 @@ pub(super) fn inside_edge(rect: c::Rect, radius: f32, stroke: f32) -> c::Rounded
 pub struct DrawPass<'a> {
     cache: Option<&'a std::cell::RefCell<FrameCache>>,
     text_shadow: std::cell::RefCell<Option<ShadowBrushes>>,
-    shadow_style: std::cell::Cell<(f32, f32, bool)>,
+    shadow_state: std::cell::Cell<(f32, f32, luciddesk_core::TextShadowStyle)>,
+    shadow_style_kind: luciddesk_core::TextShadowStyle,
     default_shadow: f32,
+    default_light: bool,
     session: c::DrawingSession<'a>,
     native: &'a ID2D1DeviceContext,
     active: bool,
@@ -357,8 +395,10 @@ fn draw_inner<T>(
     let mut pass = DrawPass {
         cache,
         text_shadow: Default::default(),
-        shadow_style: std::cell::Cell::new((-1.0, 0.0, false)),
+        shadow_state: std::cell::Cell::new((-1.0, 0.0, luciddesk_core::TextShadowStyle::Windows)),
+        shadow_style_kind: luciddesk_core::TextShadowStyle::Windows,
         default_shadow: 0.0,
+        default_light: true,
         session,
         native: target,
         active: true,
@@ -380,8 +420,15 @@ impl<'a> std::ops::Deref for DrawPass<'a> {
 impl DrawPass<'_> {
     /// Panels scroll and repaint in small clips. Reuse each visible layout
     /// directly instead of allocating a full-window mask on every frame.
-    pub(super) fn set_text_shadow(&mut self, light_text: bool, opacity: f32) {
+    pub(super) fn set_text_shadow(
+        &mut self,
+        light_text: bool,
+        opacity: f32,
+        style: luciddesk_core::TextShadowStyle,
+    ) {
         self.default_shadow = opacity;
+        self.default_light = light_text;
+        self.shadow_style_kind = style;
         self.select_text_shadow(if light_text { 1.0 } else { 0.0 }, None);
     }
 
@@ -390,20 +437,42 @@ impl DrawPass<'_> {
     }
 
     pub(super) fn select_text_shadow_scaled(&self, ink: f32, local: Option<f32>, glyph_alpha: f32) {
-        let opacity = local.unwrap_or(self.default_shadow) * shadow_alpha_scale(glyph_alpha);
-        let adaptive = local.is_some();
-        let style = (ink, opacity, adaptive);
-        if self.shadow_style.replace(style) == style { return; }
+        let base_opacity = match local {
+            Some(opacity) => opacity,
+            None => {
+                if self.default_shadow <= 0.0 {
+                    0.0
+                } else {
+                    let unpolarized = if self.default_light {
+                        self.default_shadow
+                    } else {
+                        self.default_shadow / super::theme::DARK_INK_SHADOW_SCALE
+                    };
+                    unpolarized * super::theme::shadow_ink_scale(ink)
+                }
+            }
+        };
+        let opacity = base_opacity * shadow_alpha_scale(glyph_alpha);
+        let style_kind = self.shadow_style_kind;
+        let state = (ink, opacity, style_kind);
+        if self.shadow_state.replace(state) == state {
+            return;
+        }
         if opacity <= 0.0 {
             self.text_shadow.replace(None);
             return;
         }
         let tone = 1.0 - ink;
-        let [axis, diagonal, feather] = shadow_weights(opacity, adaptive);
+        let [core, axis, diagonal, outer] = shadow_weights(opacity, style_kind);
         let brush = |alpha| self.cached_solid_brush(c::ColorF::new(tone, tone, tone, alpha));
-        self.text_shadow.replace(match (brush(axis), brush(diagonal)) {
-            (Ok(axis), Ok(diagonal)) => Some(ShadowBrushes {
-                axis, diagonal, feather: if adaptive { brush(feather).ok() } else { None },
+        let core_brush = if core > 0.0 { brush(core).ok() } else { None };
+        self.text_shadow.replace(match (brush(axis), brush(diagonal), brush(outer)) {
+            (Ok(axis), Ok(diagonal), Ok(outer)) => Some(ShadowBrushes {
+                style: style_kind,
+                core: core_brush,
+                axis,
+                diagonal,
+                outer,
             }),
             _ => None,
         });
@@ -757,7 +826,7 @@ impl DrawPass<'_> {
         bounds: &c::Rect,
         brush: &c::Brush,
     ) {
-        if self.shadow_style.get().1 > 0.0 {
+        if self.shadow_state.get().1 > 0.0 {
             self.clipped_cached_text(text, format, bounds, brush);
             return;
         }
@@ -808,6 +877,20 @@ impl DrawPass<'_> {
         self.with_clip(bounds, || {
             self.shadow_layout(layout, bounds.left, bounds.top);
             c::draw_text_layout(&self.session, c::Vector2::new(bounds.left, bounds.top), layout, brush);
+        });
+    }
+
+    pub(super) fn layout_with_shadow(
+        &self,
+        layout: &c::TextLayout,
+        x: f32,
+        y: f32,
+        clip: &c::Rect,
+        brush: &c::Brush,
+    ) {
+        self.with_clip(clip, || {
+            self.shadow_layout(layout, x, y);
+            c::draw_text_layout(&self.session, c::Vector2::new(x, y), layout, brush);
         });
     }
 

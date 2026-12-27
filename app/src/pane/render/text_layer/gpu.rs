@@ -37,7 +37,7 @@ type Quad = [f32; 4];
 struct Params {
     bounds: Quad,
     ink: Quad,
-    weights: Quad,
+    shadow: Quad,
 }
 #[repr(C)]
 struct Frame {
@@ -361,12 +361,20 @@ impl State {
         self.masks = None;
     }
 
-    pub fn paint(&mut self, scene: &Scene, ink: &mut Ink, dirty: RECT, opacity: f32) -> bool {
+    pub fn paint(
+        &mut self,
+        scene: &Scene,
+        ink: &mut Ink,
+        dirty: RECT,
+        default_light: bool,
+        opacity: f32,
+        style: luciddesk_core::TextShadowStyle,
+    ) -> bool {
         if self.unavailable || self.skip_layout || scene.runs.is_empty() || scene.runs.len() > LIMIT
         {
             return false;
         }
-        match self.draw(scene, ink, dirty, opacity) {
+        match self.draw(scene, ink, dirty, default_light, opacity, style) {
             Ok(true) => {
                 #[cfg(test)]
                 {
@@ -388,7 +396,15 @@ impl State {
         }
     }
 
-    fn draw(&mut self, scene: &Scene, ink: &mut Ink, dirty: RECT, opacity: f32) -> Result<bool> {
+    fn draw(
+        &mut self,
+        scene: &Scene,
+        ink: &mut Ink,
+        dirty: RECT,
+        default_light: bool,
+        opacity: f32,
+        style: luciddesk_core::TextShadowStyle,
+    ) -> Result<bool> {
         let ctx = &scene.context;
         let size = unsafe { ctx.GetPixelSize() };
         let (w, h) = (size.width, size.height);
@@ -431,7 +447,18 @@ impl State {
             dirty.right as f32,
             dirty.bottom as f32,
         ];
+        pipeline.frame.extent[3] = match style {
+            luciddesk_core::TextShadowStyle::Windows => 0.0,
+            luciddesk_core::TextShadowStyle::Soft => 1.0,
+        };
         pipeline.frame.dirty = damage;
+        let base_opacity = if opacity <= 0.0 {
+            0.0
+        } else if default_light {
+            opacity
+        } else {
+            opacity / crate::pane::theme::DARK_INK_SHADOW_SCALE
+        };
         let mut count = 0;
         for ((_, run), &b) in scene.runs.iter().zip(&masks.bounds) {
             if !intersects(b, damage) {
@@ -444,14 +471,18 @@ impl State {
                 (left_ink, 1. - left_ink, x * scene.scale)
             });
             let alpha_scale = canvas::shadow_alpha_scale(run.alpha);
-            let [axis, diagonal, feather] = match local {
-                Some(opacity) => canvas::shadow_weights(opacity * alpha_scale, true),
-                None => canvas::shadow_weights(opacity * alpha_scale, false),
+            let op_for = |side_ink: f32| {
+                let raw = match local {
+                    Some(v) if split.is_some() => v * crate::pane::theme::shadow_ink_scale(side_ink),
+                    Some(v) => v,
+                    None => base_opacity * crate::pane::theme::shadow_ink_scale(side_ink),
+                };
+                raw * alpha_scale
             };
             pipeline.frame.runs[count] = Params {
                 bounds: b,
                 ink: [left, right, edge, 1. / run.alpha.max(0.001)],
-                weights: [axis, diagonal, feather, 0.],
+                shadow: [op_for(left), op_for(right), 0., 0.],
             };
             count += 1;
         }

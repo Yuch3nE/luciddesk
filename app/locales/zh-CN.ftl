@@ -891,7 +891,9 @@ ui-text-icons = { "文字外观" }
 ui-panel-text = { "面板文字" }
 
 # 自动模式根据面板背景选择明暗。
-ui-automatic-mode-selects-text-brightness-for-the-background = { "选择默认文字颜色，「跟随主题」随深浅模式自动切换。" }
+ui-automatic-mode-selects-text-brightness-for-the-background = { "选择面板文字颜色，支持按壁纸自动适配或跟随主题。" }
+ui-panel-text-adaptive-panel = { "按壁纸自动（整面板）" }
+ui-panel-text-adaptive-local = { "按壁纸自动（逐项）" }
 ui-follow-theme = { "跟随主题" }
 
 # 浅色文字
@@ -919,6 +921,10 @@ ui-text-shadow = { "文字阴影" }
 ui-text-shadow-description = { "「自动」仅在背景较亮或复杂处补充柔和阴影。" }
 ui-text-shadow-on = { "开启" }
 ui-text-shadow-off = { "关闭" }
+ui-text-shadow-style = { "阴影风格" }
+ui-text-shadow-style-description = { "Windows 风格对齐系统桌面图标投影，柔和风格为轻柔晕影。" }
+ui-text-shadow-style-windows = { "Windows" }
+ui-text-shadow-style-soft = { "柔和" }
 ui-accent-color = { "主题色" }
 ui-accent-color-description = { "跟随 Windows 主题色，或自定义全局强调色。" }
 ui-accent-custom = { "自定义" }

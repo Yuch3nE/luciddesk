@@ -21,19 +21,21 @@ fn shadow_alpha_scale_suppresses_bleed_through_dim_icons() {
 }
 
 #[test]
-fn adaptive_shadow_spreads_ink_without_a_hard_rim() {
+fn shadow_styles_are_unified_across_modes_and_weaker_for_dark_ink() {
+    use luciddesk_core::TextShadowStyle;
     let _sta = crate::pane::test_support::apartment();
     let device = GpuDevice::new_warp().unwrap();
     let format = c::TextFormat::new("Segoe UI", 14.0).unwrap();
     let layout = c::TextLayout::new("Design resources", &format, 180.0, 30.0).unwrap();
     for scale in [1.0, 1.5, 2.0] {
-        let surface =
-            Offscreen::new(&device, (200.0 * scale) as u32, (48.0 * scale) as u32).unwrap();
-        let render = |local| {
+        let width = (200.0 * scale) as u32;
+        let height = (48.0 * scale) as u32;
+        let surface = Offscreen::new(&device, width, height).unwrap();
+        let render = |light_text: bool, ink: f32, local: Option<f32>, style: TextShadowStyle| {
             draw(&surface.target, scale, |frame| {
                 frame.clear(c::ColorF::default());
-                frame.set_text_shadow(false, 0.6);
-                frame.select_text_shadow(0.0, local);
+                frame.set_text_shadow(light_text, 0.6, style);
+                frame.select_text_shadow(ink, local);
                 frame.shadow_layout(&layout, 10.0, 8.0);
                 Ok(())
             })
@@ -46,14 +48,31 @@ fn adaptive_shadow_spreads_ink_without_a_hard_rim() {
                 .step_by(4)
                 .collect::<Vec<_>>()
         };
-        // At equal opacity, more faint pixels and less concentrated alpha.
-        let fixed = render(None);
-        let soft = render(Some(0.6));
-        let coverage = |a: &[u8]| a.iter().filter(|&&v| v > 0).count();
-        let energy = |a: &[u8]| a.iter().map(|&v| u64::from(v).pow(2)).sum::<u64>();
-        assert!(coverage(&soft) > coverage(&fixed), "scale {scale}");
-        assert!(energy(&soft) < energy(&fixed), "scale {scale}");
-        assert_eq!(coverage(&render(Some(0.0))), 0);
+        let sum = |a: &[u8]| a.iter().map(|&v| u64::from(v)).sum::<u64>();
+        let centroid_y = |a: &[u8]| {
+            let (mut sy, mut sw) = (0.0_f64, 0.0_f64);
+            for (i, &v) in a.iter().enumerate() {
+                let y = (i / width as usize) as f64;
+                sy += y * f64::from(v);
+                sw += f64::from(v);
+            }
+            sy / sw
+        };
+        for style in [TextShadowStyle::Windows, TextShadowStyle::Soft] {
+            // Fixed (On) and local (Auto) at equal opacity render identically.
+            let fixed = render(true, 1.0, None, style);
+            let local = render(true, 1.0, Some(0.6), style);
+            assert_eq!(fixed, local, "style={style:?} scale={scale}");
+            assert_eq!(sum(&render(true, 1.0, Some(0.0), style)), 0);
+            // Switching ink from white to dark strongly attenuates the shadow.
+            let dark_ink = render(true, 0.0, None, style);
+            assert!(sum(&dark_ink) * 2 < sum(&fixed), "dark ink shadow too strong: style={style:?} scale={scale}");
+        }
+        // Windows drop shadow sits noticeably lower than the Soft halo.
+        let win = render(true, 1.0, None, TextShadowStyle::Windows);
+        let soft = render(true, 1.0, None, TextShadowStyle::Soft);
+        assert_ne!(win, soft);
+        assert!(centroid_y(&win) > centroid_y(&soft), "Windows shadow should drop lower at scale {scale}");
     }
 }
 

@@ -5,7 +5,7 @@
     clippy::cast_sign_loss
 )]
 use super::window::common;
-use luciddesk_core::{Backdrop, PanelTheme, TextShadow};
+use luciddesk_core::{Backdrop, PanelTheme, TextShadow, TextShadowStyle};
 use luciddesk_window::PlacementScreen;
 use std::cell::Cell;
 use windows_sys::Win32::{
@@ -569,7 +569,7 @@ fn keyboard_selection(rows: &[Entry], selected: Option<usize>, key: u16) -> Opti
 // Carry the root's policy through submenus. Resolve theme-dependent colors at paint time.
 #[derive(Clone, Copy)]
 pub(super) enum FlyoutMaterial {
-    Panel(Backdrop, TextShadow),
+    Panel(Backdrop, TextShadow, TextShadowStyle),
     Standard(Backdrop),
     Picker,
 }
@@ -583,12 +583,16 @@ impl FlyoutMaterial {
             } else {
                 model.backdrop.base()
             };
-        Self::Panel(material, model.options.text_shadow)
+        Self::Panel(
+            material,
+            model.options.text_shadow,
+            model.options.text_shadow_style,
+        )
     }
 
     fn shadow_opacity(self) -> f32 {
         match self {
-            Self::Panel(material, mode) => {
+            Self::Panel(material, mode, _) => {
                 let base = mode.opacity(material);
                 // Floating Liquid Glass menus already carry HostBackdrop blur and a
                 // frosted veil, so keep automatic text shadow lighter than desktop panes.
@@ -604,11 +608,18 @@ impl FlyoutMaterial {
         }
     }
 
+    fn shadow_style(self) -> TextShadowStyle {
+        match self {
+            Self::Panel(_, _, style) => style,
+            Self::Standard(_) | Self::Picker => TextShadowStyle::default(),
+        }
+    }
+
     fn dark_palette(self, dark: bool, native: bool) -> bool {
         // A solid panel can be white in dark mode or black in light mode.
         // Keep the material intact and adapt the ink, hover and shadow together.
         match self {
-            Self::Panel(solid @ Backdrop::Solid { .. }, _) if native => {
+            Self::Panel(solid @ Backdrop::Solid { .. }, _, _) if native => {
                 super::theme::panel_contrast(solid, dark, luciddesk_core::PanelText::Auto, true)
                     .light_text
             }
@@ -618,7 +629,7 @@ impl FlyoutMaterial {
 
     fn resolve(self, dark: bool) -> Backdrop {
         match self {
-            Self::Panel(material, _) => material,
+            Self::Panel(material, _, _) => material,
             Self::Standard(material) => match material.base() {
                 Backdrop::Solid { .. } => Backdrop::Solid {
                     color: luciddesk_window::control_style::Palette::for_theme(dark).flyout,

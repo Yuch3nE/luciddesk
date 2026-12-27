@@ -26,9 +26,10 @@ pub fn list_item_pixels(
     scale: f32,
     icon_left: f32,
     name_left: f32,
+    shadow_style: luciddesk_core::TextShadowStyle,
 ) -> Option<Pixels> {
     use crate::pane::{canvas, native_graphics::{canvas_result, gpu_device}};
-    use windows::canvas::{ColorF, Rect, TextAlignment, WordWrapping};
+    use windows::canvas::{ColorF, Rect, TextAlignment, TextLayout, WordWrapping};
     let width = (grid.cell_width * scale).round().max(1.0) as u32;
     let height = (grid.cell_height * scale).round().max(1.0) as u32;
     let device = gpu_device().ok()?;
@@ -37,6 +38,8 @@ pub fn list_item_pixels(
         &crate::pane::fonts::family(), 12.0, 400,
         TextAlignment::Leading, WordWrapping::NoWrap, None,
     ).ok()?;
+    let name_width = (grid.cell_width - name_left - 8.0).max(1.0);
+    let layout = canvas_result(TextLayout::new(name, &format, name_width, grid.cell_height)).ok()?;
     canvas::draw(&bitmap.target, scale, |frame| {
         frame.clear(ColorF::new(0.0, 0.0, 0.0, 0.0));
         if image.width > 0 && image.height > 0 {
@@ -46,9 +49,10 @@ pub fn list_item_pixels(
             let icon = canvas_result(frame.create_bitmap(&image.data, image.width, image.height))?;
             frame.draw_bitmap(&icon, &Rect::from_xywh(icon_left, (grid.cell_height - ih) / 2.0, iw, ih), 1.0);
         }
+        frame.set_text_shadow(true, 0.6, shadow_style);
         let ink = canvas_result(frame.create_solid_brush(ColorF::WHITE))?;
-        let name_width = (grid.cell_width - name_left - 8.0).max(1.0);
-        frame.clipped_text(name, &format, &Rect::from_xywh(name_left, 0.0, name_width, grid.cell_height), &ink);
+        let text_rect = Rect::from_xywh(name_left, 0.0, name_width, grid.cell_height);
+        frame.clipped_layout_in(&layout, &text_rect, &ink);
         Ok(())
     }).ok()?;
     Some(Pixels { width, height, data: bitmap.pixels().ok()? })
@@ -60,6 +64,7 @@ pub fn item_pixels(
     name: &str,
     grid: crate::pane::layout::Grid,
     scale: f32,
+    shadow_style: luciddesk_core::TextShadowStyle,
 ) -> Option<Pixels> {
     if image.width == 0 || image.height == 0 {
         return None;
@@ -68,7 +73,14 @@ pub fn item_pixels(
     let label = if grid.icon_only {
         None
     } else {
-        Some(crate::pane::label::raster_scaled(name, width, (96.0 * scale).round() as u32, 2, grid.text_scale)?)
+        Some(crate::pane::label::raster_scaled(
+            name,
+            width,
+            (96.0 * scale).round() as u32,
+            2,
+            grid.text_scale,
+            shadow_style,
+        )?)
     };
     let label_y = ((grid.icon_size + crate::pane::layout::LABEL_OFFSET) * scale).round() as u32
         - label.as_ref().map_or(0, |label| label.padding);
@@ -321,8 +333,14 @@ mod tests {
                         height,
                         data: [60, 120, 240, 255].repeat((width * height) as usize),
                     };
-                    let preview = item_pixels(&source, "微信 Music", grid, scale)
-                        .expect("icon and label preview");
+                    let preview = item_pixels(
+                        &source,
+                        "微信 Music",
+                        grid,
+                        scale,
+                        luciddesk_core::TextShadowStyle::Windows,
+                    )
+                    .expect("icon and label preview");
                     let label_start = ((grid.icon_size + crate::pane::layout::LABEL_OFFSET) * scale)
                         .ceil() as u32;
                     assert!(
@@ -358,9 +376,10 @@ mod tests {
                 height: 16,
                 data: color.repeat(256),
             };
-            let first = item_pixels(&icon([0, 0, 255, 255]), "First", grid, scale).unwrap();
-            let second = item_pixels(&icon([0, 255, 0, 255]), "Second", grid, scale).unwrap();
-            let third = item_pixels(&icon([255, 0, 0, 255]), "Third", grid, scale).unwrap();
+            let style = luciddesk_core::TextShadowStyle::Windows;
+            let first = item_pixels(&icon([0, 0, 255, 255]), "First", grid, scale, style).unwrap();
+            let second = item_pixels(&icon([0, 255, 0, 255]), "Second", grid, scale, style).unwrap();
+            let third = item_pixels(&icon([255, 0, 0, 255]), "Third", grid, scale, style).unwrap();
             let origin = POINT {
                 x: (12.0 * scale) as i32,
                 y: (-40.0 * scale) as i32,

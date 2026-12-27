@@ -210,10 +210,22 @@ pub(super) fn drag_preview(
             let image = item.image.as_deref().unwrap_or(&placeholder);
             let pixels = if let Some((icon_left, name_left)) = list_offsets {
                 crate::pane::drag_drop::image::list_item_pixels(
-                    image, &item.label, grid, s, icon_left, name_left,
+                    image,
+                    &item.label,
+                    grid,
+                    s,
+                    icon_left,
+                    name_left,
+                    m.options.text_shadow_style,
                 )
             } else {
-                crate::pane::drag_drop::image::item_pixels(image, &item.label, grid, s)
+                crate::pane::drag_drop::image::item_pixels(
+                    image,
+                    &item.label,
+                    grid,
+                    s,
+                    m.options.text_shadow_style,
+                )
             }?;
             let (x, y) = m.visual_cell(grid, index);
             Some((

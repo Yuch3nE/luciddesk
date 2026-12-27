@@ -167,9 +167,9 @@ pub(super) fn accent_color(
 pub(super) enum OptionChange {
     CornerRadius(f32),
     IconGrid(f32),
-    PanelText(luciddesk_core::PanelText),
-    AdaptiveText(luciddesk_core::AdaptiveText),
+    TextColor(luciddesk_core::PanelText, Option<luciddesk_core::AdaptiveText>),
     TextShadow(luciddesk_core::TextShadow),
+    TextShadowStyle(luciddesk_core::TextShadowStyle),
     ToggleTextProtection,
     ToggleBorder,
     ToggleSnap,
@@ -203,9 +203,14 @@ pub(super) fn options(state: &Rc<RefCell<PaneApp>>, change: OptionChange) -> Res
             options.grid_scale = value;
         }
         OptionChange::ToggleBorder => options.border = !options.border,
-        OptionChange::PanelText(text) => options.text = text,
-        OptionChange::AdaptiveText(mode) => options.adaptive_text = mode,
+        OptionChange::TextColor(text, adaptive) => {
+            options.text = text;
+            if let Some(mode) = adaptive {
+                options.adaptive_text = mode;
+            }
+        }
         OptionChange::TextShadow(mode) => options.text_shadow = mode,
+        OptionChange::TextShadowStyle(style) => options.text_shadow_style = style,
         OptionChange::ToggleTextProtection => options.text_protection = !options.text_protection,
         OptionChange::ToggleSnap => options.snap = !options.snap,
         OptionChange::Reset => options = luciddesk_core::PaneOptions::default(),

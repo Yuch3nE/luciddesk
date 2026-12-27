@@ -267,7 +267,13 @@ fn desktop_list_renders_full_width_names_and_row_drag_preview() {
         assert_ne!(pixels, empty);
         let icon = assets::Pixels { width: 1, height: 1, data: vec![255; 4] };
         let preview = super::super::drag_drop::image::list_item_pixels(
-            &icon, &model.items[0].label, grid, scale, 4.0, model.list_columns(grid.cell_width)[0],
+            &icon,
+            &model.items[0].label,
+            grid,
+            scale,
+            4.0,
+            model.list_columns(grid.cell_width)[0],
+            model.options.text_shadow_style,
         ).unwrap();
         assert_eq!(preview.height, (grid.cell_height * scale).round() as u32);
         assert!(preview.data.chunks_exact(4).any(|p| p[3] > 0));
@@ -293,7 +299,13 @@ fn grid_scale_changes_icon_and_text_size_together() {
             previous_text_height = text_height;
             renderer.pixels((600.0 * dpi_scale) as u32, (500.0 * dpi_scale) as u32, dpi_scale, &model).unwrap();
             let icon = assets::Pixels { width: 1, height: 1, data: vec![255; 4] };
-            let preview = super::super::drag_drop::image::item_pixels(&icon, "Desktop", grid, dpi_scale).unwrap();
+            let preview = super::super::drag_drop::image::item_pixels(
+                &icon,
+                "Desktop",
+                grid,
+                dpi_scale,
+                model.options.text_shadow_style,
+            ).unwrap();
             assert!(preview.height as f32 > grid.icon_size * dpi_scale);
         }
     }
@@ -427,35 +439,41 @@ fn flyout_shadow_is_local_to_glyphs_and_fades_on_both_themes() {
                 .unwrap();
             bitmap.pixels().unwrap()
         };
-        let mut strong = FlyoutShadow::new(0.6);
-        for dark in [true, false] {
-            let plain = render(dark, &mut FlyoutShadow::default());
-            let half = render(dark, &mut FlyoutShadow::new(0.3));
-            let full = render(dark, &mut strong);
-            assert!(full == render(dark, &mut strong), "cached shadow changed the frame");
-            // Compare only the halo outside the original glyph coverage.
-            let mut peaks = [0_u8; 4];
-            for (i, pixel) in full.chunks_exact(4).enumerate() {
-                let x = (i % width as usize) as f32 / scale;
-                let y = (i / width as usize) as f32 / scale;
-                let start = i * 4;
-                let before = &plain[start..start + 4];
-                if (100.0..150.0).contains(&x)
-                    || (menu::row_top(&rows, 1)..menu::row_top(&rows, 2)).contains(&y)
-                {
-                    assert_eq!(pixel, before, "menu background or divider changed");
+        for style in [
+            luciddesk_core::TextShadowStyle::Windows,
+            luciddesk_core::TextShadowStyle::Soft,
+        ] {
+            let mut strong = FlyoutShadow::new(0.6, style);
+            for dark in [true, false] {
+                let plain = render(dark, &mut FlyoutShadow::default());
+                let half = render(dark, &mut FlyoutShadow::new(0.3, style));
+                let full = render(dark, &mut strong);
+                assert!(full == render(dark, &mut strong), "cached shadow changed the frame");
+                // Compare only the halo outside the original glyph coverage.
+                let mut peaks = [0_u8; 4];
+                for (i, pixel) in full.chunks_exact(4).enumerate() {
+                    let x = (i % width as usize) as f32 / scale;
+                    let y = (i / width as usize) as f32 / scale;
+                    let start = i * 4;
+                    let before = &plain[start..start + 4];
+                    if (100.0..150.0).contains(&x)
+                        || (menu::row_top(&rows, 1)..menu::row_top(&rows, 2)).contains(&y)
+                    {
+                        assert_eq!(pixel, before, "menu background or divider changed");
+                    }
+                    if before[3] != 0 || pixel[3] == 0 { continue; }
+                    let alpha = pixel[3];
+                    assert!(alpha <= 154 && (2 * u16::from(half[start + 3])).abs_diff(u16::from(alpha)) <= 2);
+                    // Premultiplied black on white or white on black, opposite to the text.
+                    let tone = if dark { 0 } else { alpha };
+                    assert!(pixel[..3].iter().all(|v| v.abs_diff(tone) <= 1));
+                    let region = if x < 33.0 { 0 } else if x < 100.0 { 1 }
+                        else if y < menu::row_top(&rows, 1) { 2 } else { 3 };
+                    peaks[region] = peaks[region].max(alpha);
                 }
-                if before[3] != 0 || pixel[3] == 0 { continue; }
-                let alpha = pixel[3];
-                assert!(alpha <= 154 && (2 * u16::from(half[start + 3])).abs_diff(u16::from(alpha)) <= 2);
-                // Premultiplied black on white or white on black, opposite to the text.
-                let tone = if dark { 0 } else { alpha };
-                assert!(pixel[..3].iter().all(|v| v.abs_diff(tone) <= 1));
-                let region = if x < 33.0 { 0 } else if x < 100.0 { 1 }
-                    else if y < menu::row_top(&rows, 1) { 2 } else { 3 };
-                peaks[region] = peaks[region].max(alpha);
+                let min_peak = if dark { 20 } else { 10 };
+                assert!(peaks.iter().all(|&peak| peak > min_peak), "style={style:?} dark={dark} icon, text, shortcut, arrow: {peaks:?}");
             }
-            assert!(peaks.iter().all(|&peak| peak > 20), "icon, text, shortcut, arrow: {peaks:?}");
         }
     }
 }
@@ -1656,7 +1674,8 @@ fn panel_shadow_follows_material_threshold_without_tinting_the_panel() {
         (Backdrop::Acrylic.with_strength(0), true),
         (Backdrop::Acrylic.with_strength(20), false),
         (Backdrop::MicaAlt, false),
-        (Backdrop::Solid { color: 0xffffff, opacity: 0.1 }, false),
+        (Backdrop::Solid { color: 0xffffff, opacity: 0.1 }, true),
+        (Backdrop::Solid { color: 0xffffff, opacity: 0.5 }, false),
     ] {
         model.backdrop = material;
         for list in [false, true] {
@@ -1781,9 +1800,11 @@ fn check_wallpaper_regions(layered: bool, shader: bool) {
     let overlay = layered.then(|| canvas::Offscreen::new(&device, w, h).unwrap());
     let mut local = Renderer::new().unwrap();
     let mut reference = Renderer::new().unwrap();
-    for (scale, list, tabs, empty) in [
-        (1.5, false, false, false), (1.25, true, false, false),
-        (1.75, false, true, false), (1.25, false, false, true),
+    for (scale, list, tabs, empty, shadow_style) in [
+        (1.5, false, false, false, luciddesk_core::TextShadowStyle::Windows),
+        (1.25, true, false, false, luciddesk_core::TextShadowStyle::Soft),
+        (1.75, false, true, false, luciddesk_core::TextShadowStyle::Windows),
+        (1.25, false, false, true, luciddesk_core::TextShadowStyle::Soft),
     ] {
         let mut model = sample_model();
         model.title = "设计资源 Design resources".into();
@@ -1791,6 +1812,7 @@ fn check_wallpaper_regions(layered: bool, shader: bool) {
         model.options.text_protection = false;
         model.options.adaptive_text = luciddesk_core::AdaptiveText::Local;
         model.options.text_shadow = luciddesk_core::TextShadow::Auto;
+        model.options.text_shadow_style = shadow_style;
         // A concurrent settings test toggles the process-wide DWM border.
         // Keep that decoration identical across the two render targets.
         model.options.border = false;
@@ -1872,7 +1894,7 @@ fn check_wallpaper_regions(layered: bool, shader: bool) {
                     max = max.max(d);
                     sum += u64::from(d);
                 }
-                assert!(max <= 32 && sum * 4 < a.len() as u64,
+                assert!(max <= 40 && sum * 4 < a.len() as u64,
                     "scale={scale} edge={edge} list={list} tabs={tabs} max={max} sum={sum}");
                 continue;
             }

@@ -110,7 +110,7 @@ fn panel_menu_shadows_use_effective_strength_while_tray_and_picker_keep_their_de
         for base in [Backdrop::Mica, Backdrop::Acrylic] {
             for strength in 0..=100 {
                 let tuned = base.with_strength(strength);
-                let panel = FlyoutMaterial::Panel(tuned, TextShadow::Auto);
+                let panel = FlyoutMaterial::Panel(tuned, TextShadow::Auto, TextShadowStyle::Windows);
                 assert_eq!(panel.resolve(dark), tuned);
                 assert_eq!(FlyoutMaterial::Standard(tuned).resolve(dark), base);
                 assert_eq!(FlyoutMaterial::Standard(tuned).shadow_opacity(), 0.0);
@@ -121,7 +121,7 @@ fn panel_menu_shadows_use_effective_strength_while_tray_and_picker_keep_their_de
                 };
                 assert!((panel.shadow_opacity() - expected).abs() < 1e-6);
                 assert_eq!(
-                    FlyoutMaterial::Panel(tuned, TextShadow::Off).shadow_opacity(),
+                    FlyoutMaterial::Panel(tuned, TextShadow::Off, TextShadowStyle::Windows).shadow_opacity(),
                     0.0
                 );
             }
@@ -129,7 +129,7 @@ fn panel_menu_shadows_use_effective_strength_while_tray_and_picker_keep_their_de
         assert_eq!(FlyoutMaterial::Picker.resolve(dark), Backdrop::Acrylic);
         assert_eq!(FlyoutMaterial::Picker.shadow_opacity(), 0.0);
         assert_eq!(
-            FlyoutMaterial::Panel(Backdrop::MicaAlt, TextShadow::Auto).resolve(dark),
+            FlyoutMaterial::Panel(Backdrop::MicaAlt, TextShadow::Auto, TextShadowStyle::Windows).resolve(dark),
             Backdrop::MicaAlt
         );
         let solid = Backdrop::Solid {
@@ -137,15 +137,22 @@ fn panel_menu_shadows_use_effective_strength_while_tray_and_picker_keep_their_de
             opacity: 0.3,
         };
         assert_eq!(
-            FlyoutMaterial::Panel(solid, TextShadow::Auto).resolve(dark),
+            FlyoutMaterial::Panel(solid, TextShadow::Auto, TextShadowStyle::Windows).resolve(dark),
             solid
         );
+        assert!(
+            FlyoutMaterial::Panel(solid, TextShadow::Auto, TextShadowStyle::Windows).shadow_opacity() > 0.0
+        );
+        let opaque_solid = Backdrop::Solid {
+            color: 0x112233,
+            opacity: 0.5,
+        };
         assert_eq!(
-            FlyoutMaterial::Panel(solid, TextShadow::Auto).shadow_opacity(),
+            FlyoutMaterial::Panel(opaque_solid, TextShadow::Auto, TextShadowStyle::Windows).shadow_opacity(),
             0.0
         );
         assert_eq!(
-            FlyoutMaterial::Panel(solid, TextShadow::On).shadow_opacity(),
+            FlyoutMaterial::Panel(solid, TextShadow::On, TextShadowStyle::Windows).shadow_opacity(),
             0.6
         );
         assert_eq!(
@@ -157,7 +164,7 @@ fn panel_menu_shadows_use_effective_strength_while_tray_and_picker_keep_their_de
         );
         let translucent = Backdrop::Translucent { opacity: 0.4 };
         assert_eq!(
-            FlyoutMaterial::Panel(translucent, TextShadow::Auto).resolve(dark),
+            FlyoutMaterial::Panel(translucent, TextShadow::Auto, TextShadowStyle::Windows).resolve(dark),
             translucent
         );
         assert_eq!(
@@ -186,7 +193,7 @@ fn solid_panel_menu_ink_contrasts_with_the_actual_fill_without_a_scrim() {
                 color,
                 opacity: 1.0,
             };
-            let policy = FlyoutMaterial::Panel(solid, TextShadow::Auto);
+            let policy = FlyoutMaterial::Panel(solid, TextShadow::Auto, TextShadowStyle::Windows);
             assert_eq!(policy.resolve(dark), solid);
             assert_eq!(policy.dark_palette(dark, false), dark);
             assert_eq!(
@@ -212,7 +219,7 @@ fn solid_panel_menu_ink_contrasts_with_the_actual_fill_without_a_scrim() {
                         dark: policy.dark_palette(dark, surface.native),
                         composition_clip: surface.has_composition_clip(),
                     },
-                    &mut FlyoutShadow::new(policy.shadow_opacity()),
+                    &mut FlyoutShadow::new(policy.shadow_opacity(), policy.shadow_style()),
                 )
                 .unwrap();
             // Present rotates the swap chain. Inspect the frame we just drew.
@@ -269,7 +276,7 @@ fn dark_win11_submenu_border_preserves_fractional_pixel_coverage() {
                         dark: true,
                         composition_clip: clipped,
                     },
-                    &mut FlyoutShadow::new(0.0),
+                    &mut FlyoutShadow::new(0.0, TextShadowStyle::Windows),
                 )
                 .unwrap();
             let pixels = surface.readback().unwrap();
@@ -310,7 +317,7 @@ fn panel_menu_content_leaves_the_composited_material_uncovered() {
         surface.theme(hwnd, dark);
         for base in [Backdrop::Mica, Backdrop::Acrylic] {
             for strength in [0, 10, 49, 50, 100] {
-                let policy = FlyoutMaterial::Panel(base.with_strength(strength), TextShadow::Auto);
+                let policy = FlyoutMaterial::Panel(base.with_strength(strength), TextShadow::Auto, TextShadowStyle::Windows);
                 let material = policy.resolve(dark);
                 surface.material(hwnd, material).unwrap();
                 let target = surface.begin_frame(240, 48).unwrap();
@@ -330,7 +337,7 @@ fn panel_menu_content_leaves_the_composited_material_uncovered() {
                             dark,
                             composition_clip: surface.has_composition_clip(),
                         },
-                        &mut FlyoutShadow::new(policy.shadow_opacity()),
+                        &mut FlyoutShadow::new(policy.shadow_opacity(), policy.shadow_style()),
                     )
                     .unwrap();
                 // Only glyphs, their shadows and borders sit above the material.
@@ -799,7 +806,7 @@ fn columns_submenu_opens_on_hover_and_keyboard() {
             hwnd,
             Anchor::Point(POINT { x: 100, y: 100 }),
             luciddesk_core::PanelTheme::Dark,
-            FlyoutMaterial::Panel(Backdrop::Acrylic, TextShadow::Auto),
+            FlyoutMaterial::Panel(Backdrop::Acrylic, TextShadow::Auto, TextShadowStyle::Windows),
             vec![parent, other],
         );
         unsafe {
@@ -941,7 +948,7 @@ fn owner_menu_button_dismisses_without_rearming() {
             hwnd,
             screen_button(hwnd, bounds, scale),
             luciddesk_core::PanelTheme::Dark,
-            FlyoutMaterial::Panel(Backdrop::Acrylic, TextShadow::Auto),
+            FlyoutMaterial::Panel(Backdrop::Acrylic, TextShadow::Auto, TextShadowStyle::Windows),
             pane_entries(&model, false, None),
         ),
         0

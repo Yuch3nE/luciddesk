@@ -124,7 +124,10 @@ impl Visuals {
         Self {
             surface: None,
             shape: WindowShape::default(),
-            shadow: FlyoutShadow::new(level.appearance.backdrop.shadow_opacity()),
+            shadow: FlyoutShadow::new(
+                level.appearance.backdrop.shadow_opacity(),
+                level.appearance.backdrop.shadow_style(),
+            ),
             dark: theme::is_dark(level.appearance.theme),
             prepare_first_frame: downlevel,
             opacity,

@@ -176,10 +176,19 @@ pub(super) fn adaptive_shadow_scale(text_protection: bool, scrim: f32) -> f32 {
     }
 }
 
+/// Stronger attenuation for white shadows behind dark ink so Light themes and
+/// bright wallpaper areas never look chalky or heavily outlined.
+pub(in crate::pane) const DARK_INK_SHADOW_SCALE: f32 = 0.34;
+
+/// Smoothly scale text shadow strength by ink polarity (`1.0` = white ink, `0.0` = dark ink).
+pub(in crate::pane) fn shadow_ink_scale(ink: f32) -> f32 {
+    DARK_INK_SHADOW_SCALE + (1.0 - DARK_INK_SHADOW_SCALE) * ink.clamp(0.0, 1.0)
+}
+
 /// Coordinated non-adaptive / fallback text shadow opacity for panels and search:
 /// - Scales with backdrop density via [`TextShadow::opacity`].
 /// - Attenuates automatic shadow when contrast backing (`text_protection`) is active.
-/// - Softens automatic white halos behind dark ink in Light mode to avoid chalky outlines.
+/// - Strongly softens white shadows behind dark ink in both Auto and On modes.
 pub(super) fn panel_shadow_opacity(
     mode: luciddesk_core::TextShadow,
     backdrop: luciddesk_core::Backdrop,
@@ -188,11 +197,11 @@ pub(super) fn panel_shadow_opacity(
     scrim: f32,
 ) -> f32 {
     let base = mode.opacity(backdrop);
-    if base <= 0.0 || mode != luciddesk_core::TextShadow::Auto {
-        return base;
+    if base <= 0.0 {
+        return 0.0;
     }
-    let polarity = if light_text { 1.0 } else { 0.62 };
-    let backing = if text_protection && scrim > 0.0 {
+    let polarity = if light_text { 1.0 } else { DARK_INK_SHADOW_SCALE };
+    let backing = if mode == luciddesk_core::TextShadow::Auto && text_protection && scrim > 0.0 {
         (1.0 - scrim * 1.65).clamp(0.35, 1.0)
     } else {
         1.0
@@ -764,7 +773,10 @@ mod tests {
         let dark_plain = panel_shadow_opacity(TextShadow::Auto, Backdrop::LiquidGlass, true, false, 0.22);
         let light_plain = panel_shadow_opacity(TextShadow::Auto, Backdrop::LiquidGlass, false, false, 0.26);
         let dark_backed = panel_shadow_opacity(TextShadow::Auto, Backdrop::LiquidGlass, true, true, 0.22);
-        assert!(light_plain < dark_plain, "light mode halo should be softer: {light_plain} vs {dark_plain}");
+        let dark_on = panel_shadow_opacity(TextShadow::On, Backdrop::LiquidGlass, true, false, 0.22);
+        let light_on = panel_shadow_opacity(TextShadow::On, Backdrop::LiquidGlass, false, false, 0.26);
+        assert!(light_plain < dark_plain * 0.4, "light mode shadow should be strongly attenuated: {light_plain} vs {dark_plain}");
+        assert!(light_on < dark_on * 0.4, "manual dark-ink shadow should be strongly attenuated: {light_on} vs {dark_on}");
         assert!(dark_backed < dark_plain, "contrast backing should attenuate auto shadow: {dark_backed} vs {dark_plain}");
         assert!((adaptive_shadow_scale(false, 0.25) - 1.0).abs() < 1e-6);
         assert!(adaptive_shadow_scale(true, 0.25) < 0.8);

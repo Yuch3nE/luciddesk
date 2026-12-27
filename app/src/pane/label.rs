@@ -164,11 +164,11 @@ pub(super) fn layout_with_font(
     Ok(prepared)
 }
 
-// Drag images still need pixels, but their glyphs use the same DirectWrite
-// layout as live panes. Transparent drag bitmaps always use grayscale.
+// Drag images still need pixels, but their glyphs and shadows use the same
+// DirectWrite layout and shadow kernel as live panes.
 #[cfg(test)]
 pub fn raster(text: &str, width: u32, dpi: u32, max_lines: u32) -> Option<Label> {
-    raster_scaled(text, width, dpi, max_lines, 1.0)
+    raster_scaled(text, width, dpi, max_lines, 1.0, luciddesk_core::TextShadowStyle::default())
 }
 
 pub fn raster_scaled(
@@ -177,17 +177,24 @@ pub fn raster_scaled(
     dpi: u32,
     max_lines: u32,
     font_scale: f32,
+    shadow_style: luciddesk_core::TextShadowStyle,
 ) -> Option<Label> {
     if !(8..=4096).contains(&width) || !(48..=768).contains(&dpi) || !(1..=8).contains(&max_lines) {
         return None;
     }
     let (layout, height) = layout_scaled(text, width, dpi, max_lines, font_scale).ok()?;
     let scale = dpi as f32 / 96.0;
-    let padding = (2.0 * scale).ceil() as u32;
+    let padding = (3.0 * scale).ceil() as u32;
     let text_height = height as u32;
     let height = text_height + padding * 2;
     let device = super::native_graphics::gpu_device().ok()?;
     let bitmap = canvas::Offscreen::new(&device, width, height).ok()?;
+    let clip = windows::canvas::Rect::from_xywh(
+        0.0,
+        0.0,
+        width as f32 / scale,
+        height as f32 / scale,
+    );
     canvas::draw(&bitmap.target, scale, |frame| {
         frame.clear(ColorF {
             r: 0.0,
@@ -195,17 +202,13 @@ pub fn raster_scaled(
             b: 0.0,
             a: 0.0,
         });
+        frame.set_text_shadow(true, 0.6, shadow_style);
         let ink = canvas_result(frame.create_solid_brush(ColorF::WHITE))?;
-        frame.clipped_layout(&layout, 2.0, padding as f32 / scale, &ink);
+        frame.layout_with_shadow(&layout, 2.0, padding as f32 / scale, &clip, &ink);
         Ok(())
     })
     .ok()?;
-    let mut data = bitmap.pixels().ok()?;
-    compose_shadow(
-        data.as_chunks_mut::<4>().0,
-        width as usize,
-        padding as usize,
-    );
+    let data = bitmap.pixels().ok()?;
     Some(Label {
         pixels: Pixels {
             width,
@@ -216,58 +219,6 @@ pub fn raster_scaled(
         text_height,
         padding,
     })
-}
-
-// Blur only the coverage. A zero border keeps the nine samples in bounds,
-// including corners. Both buffers are reused across all passes.
-fn compose_shadow(pixels: &mut [[u8; 4]], width: usize, radius: usize) {
-    let height = pixels.len() / width;
-    let stride = width + 2;
-    let mut shadow = vec![0.0; (height + 2) * stride];
-    let mut scratch = vec![0.0; shadow.len()];
-    for (row, output) in pixels
-        .chunks_exact(width)
-        .zip(shadow.chunks_exact_mut(stride).skip(1))
-    {
-        for (p, a) in row.iter().zip(&mut output[1..]) {
-            *a = f32::from(p[3]);
-        }
-    }
-    for _ in 0..radius {
-        for y in 1..=height {
-            let start = y * stride;
-            let above = &shadow[start - stride..start];
-            let center = &shadow[start..start + stride];
-            let below = &shadow[start + stride..start + 2 * stride];
-            let output = &mut scratch[start..start + stride];
-            for x in 1..=width {
-                output[x] = (center[x] * 4.0
-                    + center[x - 1] * 2.0
-                    + center[x + 1] * 2.0
-                    + above[x] * 2.0
-                    + below[x] * 2.0
-                    + above[x - 1]
-                    + above[x + 1]
-                    + below[x - 1]
-                    + below[x + 1])
-                    / 16.0;
-            }
-        }
-        std::mem::swap(&mut shadow, &mut scratch);
-    }
-
-    // Preserve white glyph coverage, adding the faint black halo behind it.
-    for (row, blurred) in pixels
-        .chunks_exact_mut(width)
-        .zip(shadow.chunks_exact(stride).skip(1))
-    {
-        for (p, &shade) in row.iter_mut().zip(&blurred[1..]) {
-            let coverage = p[3];
-            let ink = f32::from(coverage);
-            let alpha = ink + shade * 0.4 * (1.0 - ink / 255.0);
-            *p = [coverage, coverage, coverage, alpha.round() as u8];
-        }
-    }
 }
 
 #[cfg(test)]
@@ -301,37 +252,19 @@ mod tests {
     }
 
     #[test]
-    fn soft_shadow_preserves_glyph_alpha_and_centered_edges() {
-        let mut pixels = [[0; 4]; 81];
-        pixels[40][3] = 255;
-        compose_shadow(&mut pixels, 9, 2);
-        for y in 0..9 {
-            for x in 0..9 {
-                let at = y * 9 + x;
-                let p = pixels[at];
-                assert_eq!(p[0], if at == 40 { 255 } else { 0 });
-                assert_eq!(p[3], pixels[(8 - y) * 9 + x][3]);
-                assert_eq!(p[3], pixels[y * 9 + 8 - x][3]);
-                if at != 40 {
-                    assert!(p[3] <= 102);
-                }
-            }
+    fn drag_label_shadow_matches_selected_style() {
+        use luciddesk_core::TextShadowStyle;
+        let width = 96;
+        let win = raster_scaled("Design", width, 96, 2, 1.0, TextShadowStyle::Windows).unwrap();
+        let soft = raster_scaled("Design", width, 96, 2, 1.0, TextShadowStyle::Soft).unwrap();
+        assert_ne!(win.pixels.data, soft.pixels.data);
+        for label in [&win, &soft] {
+            let pixels = label.pixels.data.as_chunks::<4>().0;
+            // Pure shadow pixels exist (dark rgb with positive alpha).
+            assert!(pixels.iter().any(|p| p[0] == 0 && p[3] > 0));
+            // Premultiplied BGRA invariant holds everywhere.
+            assert!(pixels.iter().all(|p| p[0] <= p[3] && p[0] == p[1] && p[1] == p[2]));
         }
-        assert_eq!(pixels[40], [255; 4]);
-        assert_eq!(pixels[0], [0; 4]);
-        assert!(pixels.iter().any(|p| p[0] == 0 && p[3] > 0));
-        assert!(pixels.iter().all(|p| p[0] <= p[3]));
-    }
-
-    #[test]
-    fn drag_shadow_does_not_wrap_at_row_boundaries() {
-        let mut pixels = [[0; 4]; 12];
-        pixels[3][3] = 255;
-        compose_shadow(&mut pixels, 4, 1);
-        assert_eq!(
-            pixels.map(|p| p[3]),
-            [0, 0, 13, 255, 0, 0, 6, 13, 0, 0, 0, 0]
-        );
     }
 }
 

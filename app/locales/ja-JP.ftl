@@ -891,7 +891,9 @@ ui-text-icons = { "文字の表示" }
 ui-panel-text = { "パネルの文字" }
 
 # 自动模式根据面板背景选择明暗。
-ui-automatic-mode-selects-text-brightness-for-the-background = { "基本の文字色を選びます。「テーマに従う」ではライト・ダーク設定に合わせて切り替わります。" }
+ui-automatic-mode-selects-text-brightness-for-the-background = { "文字色を選びます。壁紙の明るさ連動またはテーマ追従に対応します。" }
+ui-panel-text-adaptive-panel = { "壁紙連動（パネル）" }
+ui-panel-text-adaptive-local = { "壁紙連動（個別）" }
 ui-follow-theme = { "テーマに従う" }
 
 # 浅色文字
@@ -919,6 +921,10 @@ ui-text-shadow = { "文字の影" }
 ui-text-shadow-description = { "「自動」は背景が明るい箇所や模様の細かい箇所だけに柔らかな影を補います。" }
 ui-text-shadow-on = { "オン" }
 ui-text-shadow-off = { "オフ" }
+ui-text-shadow-style = { "影のスタイル" }
+ui-text-shadow-style-description = { "Windows はデスクトップ標準のドロップシャドウに合わせ、ソフトは柔らかな光彩を添えます。" }
+ui-text-shadow-style-windows = { "Windows" }
+ui-text-shadow-style-soft = { "ソフト" }
 ui-accent-color = { "アクセントカラー" }
 ui-accent-color-description = { "Windows のアクセントカラーに合わせるか、カスタム色を指定します。" }
 ui-accent-custom = { "カスタム" }

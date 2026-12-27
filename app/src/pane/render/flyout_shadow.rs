@@ -1,4 +1,5 @@
 use super::canvas;
+use luciddesk_core::TextShadowStyle;
 use windows::canvas::{Bitmap, Brush, ColorF, Rect};
 
 /// One instance per popup. Its rows, scale and surface stay fixed until dismissal.
@@ -6,12 +7,17 @@ use windows::canvas::{Bitmap, Brush, ColorF, Rect};
 #[derive(Default)]
 pub(in crate::pane) struct FlyoutShadow {
     opacity: f32,
-    cached: Option<(bool, Bitmap)>,
+    style: TextShadowStyle,
+    cached: Option<(bool, TextShadowStyle, Bitmap)>,
 }
 
 impl FlyoutShadow {
-    pub(in crate::pane) fn new(opacity: f32) -> Self {
-        Self { opacity, cached: None }
+    pub(in crate::pane) fn new(opacity: f32, style: TextShadowStyle) -> Self {
+        Self {
+            opacity,
+            style,
+            cached: None,
+        }
     }
 
     pub(super) fn draw(
@@ -21,16 +27,30 @@ impl FlyoutShadow {
         dark: bool,
         draw_ink: impl FnOnce(&Brush, &Brush, &Brush),
     ) {
-        if self.opacity <= 0.0 { return; }
-        if self.cached.as_ref().is_none_or(|(theme, _)| *theme != dark) {
-            // A shadow is optional. A failed allocation must not close the menu.
-            self.cached = Self::prepare(target, bounds, dark, draw_ink).ok().map(|mask| (dark, mask));
-            if self.cached.is_none() { self.opacity = 0.0; }
+        if self.opacity <= 0.0 {
+            return;
         }
-        if let Some((_, mask)) = &self.cached {
-            // Light mode dark ink needs a subtler white halo than dark mode
-            // white ink needs a black drop shadow.
-            let effective = if dark { self.opacity } else { self.opacity * 0.62 };
+        if self
+            .cached
+            .as_ref()
+            .is_none_or(|(theme, style, _)| *theme != dark || *style != self.style)
+        {
+            // A shadow is optional. A failed allocation must not close the menu.
+            self.cached = Self::prepare(target, bounds, dark, self.style, draw_ink)
+                .ok()
+                .map(|mask| (dark, self.style, mask));
+            if self.cached.is_none() {
+                self.opacity = 0.0;
+            }
+        }
+        if let Some((_, _, mask)) = &self.cached {
+            // Strongly soften white shadows behind dark ink in Light mode so
+            // menu captions stay crisp without chalky outlines.
+            let effective = if dark {
+                self.opacity
+            } else {
+                self.opacity * crate::pane::theme::DARK_INK_SHADOW_SCALE
+            };
             target.draw_bitmap(mask, bounds, effective);
         }
     }
@@ -39,6 +59,7 @@ impl FlyoutShadow {
         target: &canvas::DrawPass<'_>,
         bounds: &Rect,
         dark: bool,
+        style: TextShadowStyle,
         draw_ink: impl FnOnce(&Brush, &Brush, &Brush),
     ) -> windows_core::Result<Bitmap> {
         let mask = target.create_bitmap_target()?;
@@ -52,31 +73,35 @@ impl FlyoutShadow {
             draw_ink(&ink, &ink, &disabled);
         });
 
-        // Two-pass DIP blur with a gentle downward drop-shadow bias keeps menu
-        // captions grounded at every DPI without a top-heavy outline.
+        // Two-pass separable DIP blur aligned with the panel's TextShadowStyle.
         let soften = |src: &Bitmap, dst: &Bitmap, dx: f32, dy: f32, taps: &[(f32, f32)]| {
             target.with_target(dst, || {
                 target.clear(clear);
                 for &(offset, alpha) in taps {
-                    let rect = Rect::from_xywh(dx * offset, dy * offset, bounds.width(), bounds.height());
+                    let rect = Rect::from_xywh(
+                        dx * offset,
+                        dy * offset,
+                        bounds.width(),
+                        bounds.height(),
+                    );
                     target.draw_bitmap(src, &rect, alpha);
                 }
             });
         };
-        soften(
-            &mask,
-            &scratch,
-            1.0,
-            0.0,
-            &[(-1.0, 0.35), (-0.5, 0.55), (0.0, 0.88), (0.5, 0.55), (1.0, 0.35)],
-        );
-        soften(
-            &scratch,
-            &mask,
-            0.0,
-            1.0,
-            &[(-0.8, 0.30), (-0.3, 0.55), (0.2, 0.88), (0.7, 0.60), (1.2, 0.36)],
-        );
+        let (horizontal, vertical): (&[(f32, f32)], &[(f32, f32)]) = match style {
+            TextShadowStyle::Windows => (
+                // Centered at +0.5 DIP horizontally, +1.0 DIP vertically.
+                &[(-1.0, 0.25), (-0.25, 0.55), (0.5, 0.90), (1.25, 0.55), (2.0, 0.25)],
+                &[(-0.5, 0.20), (0.25, 0.55), (1.0, 0.92), (1.75, 0.55), (2.5, 0.22)],
+            ),
+            TextShadowStyle::Soft => (
+                // Centered horizontally with gentle +0.45 DIP downward bias.
+                &[(-1.4, 0.30), (-0.7, 0.52), (0.0, 0.82), (0.7, 0.52), (1.4, 0.30)],
+                &[(-0.95, 0.26), (-0.25, 0.50), (0.45, 0.82), (1.15, 0.52), (1.85, 0.28)],
+            ),
+        };
+        soften(&mask, &scratch, 1.0, 0.0, horizontal);
+        soften(&scratch, &mask, 0.0, 1.0, vertical);
         Ok(mask)
     }
 }

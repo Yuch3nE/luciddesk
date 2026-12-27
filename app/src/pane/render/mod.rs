@@ -237,7 +237,11 @@ impl Renderer {
             scrim,
         );
         let (playing, mut next) = canvas::draw_cached(target, scale, &self.frame_cache, |pass| {
-            pass.set_text_shadow(contrast.light_text, shadow_opacity);
+            pass.set_text_shadow(
+                contrast.light_text,
+                shadow_opacity,
+                model.options.text_shadow_style,
+            );
             let brushes = canvas_result(self.brushes.get(
                 target,
                 pass,

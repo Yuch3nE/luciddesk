@@ -891,7 +891,9 @@ ui-text-icons = { "Оформление текста" }
 ui-panel-text = { "Текст панели" }
 
 # 自动模式根据面板背景选择明暗。
-ui-automatic-mode-selects-text-brightness-for-the-background = { "Базовый цвет текста. Режим «По теме» автоматически следует светлой или тёмной теме." }
+ui-automatic-mode-selects-text-brightness-for-the-background = { "Выбор цвета текста: адаптация под обои или следование теме." }
+ui-panel-text-adaptive-panel = { "По обоям (Панель)" }
+ui-panel-text-adaptive-local = { "По обоям (Локально)" }
 ui-follow-theme = { "По теме" }
 
 # 浅色文字
@@ -919,6 +921,10 @@ ui-text-shadow = { "Тень текста" }
 ui-text-shadow-description = { "«Авто» добавляет мягкую тень только там, где фон слишком яркий или пёстрый." }
 ui-text-shadow-on = { "Вкл." }
 ui-text-shadow-off = { "Выкл." }
+ui-text-shadow-style = { "Стиль тени" }
+ui-text-shadow-style-description = { "Windows повторяет тень значков рабочего стола, а «Мягкий» добавляет лёгкий ореол." }
+ui-text-shadow-style-windows = { "Windows" }
+ui-text-shadow-style-soft = { "Мягкий" }
 ui-accent-color = { "Акцентный цвет" }
 ui-accent-color-description = { "Использовать системный акцентный цвет Windows или выбрать свой." }
 ui-accent-custom = { "Свой" }

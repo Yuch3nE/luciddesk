@@ -1958,7 +1958,7 @@ fn pane_options_apply_globally_and_can_disable_snapping() {
     handle(
         &state,
         id,
-        Event::SetPanelText(luciddesk_core::PanelText::Light),
+        Event::SetTextColor(luciddesk_core::PanelText::Light, None),
     )
     .unwrap();
     assert_eq!(

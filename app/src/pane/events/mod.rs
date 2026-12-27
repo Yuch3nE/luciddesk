@@ -386,16 +386,16 @@ pub(super) fn handle(
         Event::SetIconGrid(value) => {
             appearance::options(state, appearance::OptionChange::IconGrid(value))
         }
-        Event::SetAccentColor(color) => appearance::accent_color(state, color),
-        Event::SetPanelText(text) => {
-            appearance::options(state, appearance::OptionChange::PanelText(text))
-        }
-        Event::SetAdaptiveText(mode) => {
-            appearance::options(state, appearance::OptionChange::AdaptiveText(mode))
+        Event::SetTextColor(text, adaptive) => {
+            appearance::options(state, appearance::OptionChange::TextColor(text, adaptive))
         }
         Event::SetTextShadow(mode) => {
             appearance::options(state, appearance::OptionChange::TextShadow(mode))
         }
+        Event::SetTextShadowStyle(style) => {
+            appearance::options(state, appearance::OptionChange::TextShadowStyle(style))
+        }
+        Event::SetAccentColor(color) => appearance::accent_color(state, color),
         Event::ToggleTextProtection => {
             appearance::options(state, appearance::OptionChange::ToggleTextProtection)
         }

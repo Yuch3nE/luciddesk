@@ -475,7 +475,11 @@ impl Drawing {
                 };
                 target.select_text_shadow_scaled(ink, local, alpha);
             };
-            target.set_text_shadow(contrast.light_text, default_shadow);
+            target.set_text_shadow(
+                contrast.light_text,
+                default_shadow,
+                model.options.text_shadow_style,
+            );
             let palette = luciddesk_window::control_style::Palette::for_theme(contrast.light_text);
             let [ar, ag, ab] = luciddesk_window::control_style::Palette::unpack_rgb(palette.accent);
             let [air, aig, aib] = luciddesk_window::control_style::Palette::unpack_rgb(palette.accent_ink);

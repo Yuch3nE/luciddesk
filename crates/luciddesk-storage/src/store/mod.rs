@@ -399,13 +399,18 @@ impl WorkspaceStore {
                 Some("local") => luciddesk_core::AdaptiveText::Local,
                 _ => return Err(StoreError::InvalidData("invalid adaptive text".into())),
             };
-            let grid_scale = if (6..=8).contains(&parts.len()) {
+            let text_shadow_style = match parts.get(8).copied() {
+                None | Some("windows") => luciddesk_core::TextShadowStyle::Windows,
+                Some("soft") => luciddesk_core::TextShadowStyle::Soft,
+                _ => return Err(StoreError::InvalidData("invalid text shadow style".into())),
+            };
+            let grid_scale = if (6..=9).contains(&parts.len()) {
                 let value: f32 = parts[5].parse().map_err(|_| StoreError::InvalidData("invalid grid scale".into()))?;
                 let (min, max) = luciddesk_core::PaneOptions::GRID_SCALE_RANGE;
                 if !(min..=max).contains(&value) { return Err(StoreError::InvalidData("invalid grid scale".into())); }
                 value
             } else { 100.0 };
-            let base = if (6..=8).contains(&parts.len()) { &parts[..5] } else { parts.as_slice() };
+            let base = if (6..=9).contains(&parts.len()) { &parts[..5] } else { parts.as_slice() };
             let [radius, border, snap, text @ ..] = base else {
                 return Err(StoreError::InvalidData("invalid pane options".into()));
             };
@@ -423,6 +428,7 @@ impl WorkspaceStore {
                 grid_scale,
                 adaptive_text,
                 text_shadow,
+                text_shadow_style,
                 border: border.parse().map_err(|_| invalid())?,
                 snap: snap.parse().map_err(|_| invalid())?,
                 text: match text {

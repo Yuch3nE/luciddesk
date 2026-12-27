@@ -557,55 +557,58 @@ fn text_readability(
     options: luciddesk_core::PaneOptions,
     panel: Option<luciddesk_core::PanelId>,
 ) {
-    use luciddesk_core::{AdaptiveText, PaneOptions, PanelText, TextShadow};
+    use luciddesk_core::{AdaptiveText, PaneOptions, PanelText, TextShadow, TextShadowStyle};
     form.section(crate::i18n::text("ui-text-readability"));
     form.group(|form| {
+        let color_event = |text: PanelText, adaptive: Option<AdaptiveText>| match panel {
+            Some(id) => Event::PanelOptions(
+                id,
+                PaneOptions {
+                    text,
+                    adaptive_text: adaptive.unwrap_or(options.adaptive_text),
+                    ..options
+                },
+            ),
+            None => Event::SetTextColor(text, adaptive),
+        };
+        let mut color_choices = Vec::with_capacity(5);
+        if !options.text_protection {
+            color_choices.push((
+                crate::i18n::text("ui-panel-text-adaptive-panel"),
+                Action::Change(color_event(PanelText::Auto, Some(AdaptiveText::Panel))),
+                options.text == PanelText::Auto && options.adaptive_text == AdaptiveText::Panel,
+            ));
+            color_choices.push((
+                crate::i18n::text("ui-panel-text-adaptive-local"),
+                Action::Change(color_event(PanelText::Auto, Some(AdaptiveText::Local))),
+                options.text == PanelText::Auto && options.adaptive_text == AdaptiveText::Local,
+            ));
+            color_choices.push((
+                crate::i18n::text("ui-follow-theme"),
+                Action::Change(color_event(PanelText::Auto, Some(AdaptiveText::Off))),
+                options.text == PanelText::Auto && options.adaptive_text == AdaptiveText::Off,
+            ));
+        } else {
+            color_choices.push((
+                crate::i18n::text("ui-follow-theme"),
+                Action::Change(color_event(PanelText::Auto, None)),
+                options.text == PanelText::Auto,
+            ));
+        }
+        color_choices.push((
+            crate::i18n::text("ui-light-text"),
+            Action::Change(color_event(PanelText::Light, None)),
+            options.text == PanelText::Light,
+        ));
+        color_choices.push((
+            crate::i18n::text("ui-dark-text"),
+            Action::Change(color_event(PanelText::Dark, None)),
+            options.text == PanelText::Dark,
+        ));
         form.dropdown(
             crate::i18n::text("ui-panel-text"),
             crate::i18n::text("ui-automatic-mode-selects-text-brightness-for-the-background"),
-            [
-                ("ui-follow-theme", PanelText::Auto),
-                ("ui-light-text", PanelText::Light),
-                ("ui-dark-text", PanelText::Dark),
-            ]
-            .into_iter()
-            .map(|(label, text)| {
-                let event = match panel {
-                    Some(id) => Event::PanelOptions(id, PaneOptions { text, ..options }),
-                    None => Event::SetPanelText(text),
-                };
-                (crate::i18n::text(label), Action::Change(event), options.text == text)
-            })
-            .collect(),
-        );
-        form.choices_enabled(
-            crate::i18n::text("ui-adaptive-text"),
-            crate::i18n::text("ui-adaptive-text-description"),
-            [
-                ("ui-adaptive-text-off", AdaptiveText::Off),
-                ("ui-adaptive-text-panel", AdaptiveText::Panel),
-                ("ui-adaptive-text-local", AdaptiveText::Local),
-            ]
-            .into_iter()
-            .map(|(label, mode)| {
-                let event = match panel {
-                    Some(id) => Event::PanelOptions(
-                        id,
-                        PaneOptions {
-                            adaptive_text: mode,
-                            ..options
-                        },
-                    ),
-                    None => Event::SetAdaptiveText(mode),
-                };
-                (
-                    crate::i18n::text(label),
-                    Action::Change(event),
-                    options.adaptive_text == mode,
-                )
-            })
-            .collect(),
-            options.text == PanelText::Auto && !options.text_protection,
+            color_choices,
         );
         form.choices(
             crate::i18n::text("ui-text-shadow"),
@@ -635,6 +638,35 @@ fn text_readability(
             })
             .collect(),
         );
+        form.reveal("text-shadow-style", options.text_shadow != TextShadow::Off, |form| {
+            form.choices(
+                crate::i18n::text("ui-text-shadow-style"),
+                crate::i18n::text("ui-text-shadow-style-description"),
+                [
+                    ("ui-text-shadow-style-windows", TextShadowStyle::Windows),
+                    ("ui-text-shadow-style-soft", TextShadowStyle::Soft),
+                ]
+                .into_iter()
+                .map(|(label, style)| {
+                    let event = match panel {
+                        Some(id) => Event::PanelOptions(
+                            id,
+                            PaneOptions {
+                                text_shadow_style: style,
+                                ..options
+                            },
+                        ),
+                        None => Event::SetTextShadowStyle(style),
+                    };
+                    (
+                        crate::i18n::text(label),
+                        Action::Change(event),
+                        options.text_shadow_style == style,
+                    )
+                })
+                .collect(),
+            );
+        });
         let protection = match panel {
             Some(id) => Event::PanelOptions(
                 id,

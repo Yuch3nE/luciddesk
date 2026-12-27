@@ -2087,7 +2087,7 @@ fn global_refraction_toggles_are_both_available_and_keep_their_own_state() {
 
 #[test]
 fn text_shadow_and_adaptive_segments_select_the_saved_mode_on_global_and_panel_pages() {
-    use luciddesk_core::{AdaptiveText, PaneOptions, TextShadow};
+    use luciddesk_core::{AdaptiveText, PaneOptions, PanelText, TextShadow, TextShadowStyle};
     let _sta = crate::pane::test_support::apartment();
     let app = crate::pane::tests::test_state();
     let panel = &app.workspace.panels()[0];
@@ -2096,11 +2096,24 @@ fn text_shadow_and_adaptive_segments_select_the_saved_mode_on_global_and_panel_p
         (TextShadow::On, crate::i18n::text("ui-text-shadow-on")),
         (TextShadow::Off, crate::i18n::text("ui-text-shadow-off")),
     ];
-    let adaptives = [
-        (AdaptiveText::Off, crate::i18n::text("ui-adaptive-text-off")),
-        (AdaptiveText::Panel, crate::i18n::text("ui-adaptive-text-panel")),
-        (AdaptiveText::Local, crate::i18n::text("ui-adaptive-text-local")),
+    let styles = [
+        (TextShadowStyle::Windows, crate::i18n::text("ui-text-shadow-style-windows")),
+        (TextShadowStyle::Soft, crate::i18n::text("ui-text-shadow-style-soft")),
     ];
+    fn find_text_dropdown(s: &Scene) -> (&Control, &[(String, Action, bool)]) {
+        s.controls
+            .iter()
+            .find_map(|c| {
+                let Action::Dropdown(items) = &c.action else {
+                    return None;
+                };
+                items
+                    .iter()
+                    .any(|(label, _, _)| label == crate::i18n::text("ui-follow-theme"))
+                    .then_some((c, items.as_ref()))
+            })
+            .expect("merged text color dropdown")
+    }
     for target in [None, Some(panel)] {
         for (mode, _) in shadows {
             let options = PaneOptions { text_shadow: mode, ..Default::default() };
@@ -2129,38 +2142,83 @@ fn text_shadow_and_adaptive_segments_select_the_saved_mode_on_global_and_panel_p
                 assert_eq!(value, expected);
                 assert_eq!(control.selected, mode == expected);
             }
+            let style_labels = styles.map(|(_, label)| label);
+            let style_buttons = s.controls.iter().filter_map(|c| {
+                if !matches!(c.kind, ControlKind::Segment) || !style_labels.contains(&c.label.as_str()) {
+                    return None;
+                }
+                match (&c.action, target) {
+                    (Action::Change(Event::SetTextShadowStyle(value)), None) => Some((c, *value)),
+                    (Action::Change(Event::PanelOptions(id, value)), Some(p))
+                        if *id == p.id()
+                            && value.text_shadow == options.text_shadow
+                            && value.text_protection == options.text_protection =>
+                        Some((c, value.text_shadow_style)),
+                    _ => None,
+                }
+            }).collect::<Vec<_>>();
+            if mode == TextShadow::Off {
+                assert!(style_buttons.is_empty(), "shadow style row should hide when shadow is Off");
+            } else {
+                assert_eq!(style_buttons.len(), styles.len());
+                for ((control, value), (expected, _)) in style_buttons.into_iter().zip(styles) {
+                    assert_eq!(value, expected);
+                    assert!(control.enabled);
+                }
+            }
         }
-        for (mode, _) in adaptives {
-            let options = PaneOptions { adaptive_text: mode, ..Default::default() };
+        for (style, _) in styles {
+            let options = PaneOptions { text_shadow_style: style, ..Default::default() };
             let mut s = Scene::empty(Backdrop::Mica, 220.0, 32.0);
             layout::theme_materials(
                 &mut s, 940.0, (PanelTheme::Dark, Backdrop::Mica), options, true, target,
             );
-            let adaptive_labels = adaptives.map(|(_, label)| label);
+            let style_labels = styles.map(|(_, label)| label);
             let buttons = s.controls.iter().filter_map(|c| {
-                if !matches!(c.kind, ControlKind::Segment) || !adaptive_labels.contains(&c.label.as_str()) {
+                if !matches!(c.kind, ControlKind::Segment) || !style_labels.contains(&c.label.as_str()) {
                     return None;
                 }
                 match (&c.action, target) {
-                    (Action::Change(Event::SetAdaptiveText(value)), None) => Some((c, *value)),
+                    (Action::Change(Event::SetTextShadowStyle(value)), None) => Some((c, *value)),
                     (Action::Change(Event::PanelOptions(id, value)), Some(p))
-                        if *id == p.id()
-                            && value.text_protection == options.text_protection
-                            && value.text_shadow == options.text_shadow
-                            && value.text == options.text =>
-                        Some((c, value.adaptive_text)),
+                        if *id == p.id() && value.text_shadow == options.text_shadow =>
+                        Some((c, value.text_shadow_style)),
                     _ => None,
                 }
             }).collect::<Vec<_>>();
-            assert_eq!(buttons.len(), adaptives.len());
-            for ((control, value), (expected, _)) in buttons.into_iter().zip(adaptives) {
+            assert_eq!(buttons.len(), styles.len());
+            for ((control, value), (expected, _)) in buttons.into_iter().zip(styles) {
                 assert_eq!(value, expected);
-                assert_eq!(control.selected, mode == expected);
+                assert_eq!(control.selected, style == expected);
                 assert!(control.enabled);
             }
         }
-        // Toggling text_protection or switching PanelText must keep layout height
-        // and the contrast-backing toggle position stable, disabling adaptive-text instead of hiding it.
+        for (text, adaptive, expected_label) in [
+            (PanelText::Auto, AdaptiveText::Panel, "ui-panel-text-adaptive-panel"),
+            (PanelText::Auto, AdaptiveText::Local, "ui-panel-text-adaptive-local"),
+            (PanelText::Auto, AdaptiveText::Off, "ui-follow-theme"),
+            (PanelText::Light, AdaptiveText::Panel, "ui-light-text"),
+            (PanelText::Dark, AdaptiveText::Local, "ui-dark-text"),
+        ] {
+            let options = PaneOptions {
+                text,
+                adaptive_text: adaptive,
+                text_protection: false,
+                ..Default::default()
+            };
+            let mut s = Scene::empty(Backdrop::Mica, 220.0, 32.0);
+            layout::theme_materials(
+                &mut s, 940.0, (PanelTheme::Dark, Backdrop::Mica), options, true, target,
+            );
+            let (combo, items) = find_text_dropdown(&s);
+            assert_eq!(items.len(), 5);
+            assert_eq!(combo.label, crate::i18n::text(expected_label));
+            assert_eq!(items.iter().filter(|(_, _, selected)| *selected).count(), 1);
+            assert!(items.iter().any(|(label, _, selected)| *selected && label == crate::i18n::text(expected_label)));
+        }
+        // Toggling text_protection or switching text color keeps layout height and
+        // contrast-backing toggle position stable, narrowing the text-color menu to
+        // theme/fixed options without discarding the saved adaptive mode.
         let build = |options: PaneOptions| {
             let mut s = Scene::empty(Backdrop::LiquidGlass, 220.0, 32.0);
             layout::theme_materials(
@@ -2170,7 +2228,7 @@ fn text_shadow_and_adaptive_segments_select_the_saved_mode_on_global_and_panel_p
         };
         let off = build(PaneOptions { text_protection: false, ..Default::default() });
         let on = build(PaneOptions { text_protection: true, ..Default::default() });
-        let forced = build(PaneOptions { text: luciddesk_core::PanelText::Light, text_protection: false, ..Default::default() });
+        let forced = build(PaneOptions { text: PanelText::Light, text_protection: false, ..Default::default() });
         assert_eq!(off.cards.len(), on.cards.len());
         assert_eq!(off.cards.len(), forced.cards.len());
         assert!((off.cards.last().unwrap().bottom - on.cards.last().unwrap().bottom).abs() < 0.01);
@@ -2187,17 +2245,18 @@ fn text_shadow_and_adaptive_segments_select_the_saved_mode_on_global_and_panel_p
                 .top
         };
         assert!((toggle_y(&off) - toggle_y(&on)).abs() < 0.01);
-        let adaptive_labels = adaptives.map(|(_, label)| label);
-        let adaptive_enabled = |s: &Scene| {
-            s.controls
-                .iter()
-                .filter(|c| matches!(c.kind, ControlKind::Segment) && adaptive_labels.contains(&c.label.as_str()))
-                .all(|c| c.enabled)
-        };
-        assert!(adaptive_enabled(&off));
-        assert!(!adaptive_enabled(&on));
-        assert!(!adaptive_enabled(&forced));
+        let (combo_on, items_on) = find_text_dropdown(&on);
+        assert_eq!(items_on.len(), 3);
+        assert_eq!(combo_on.label, crate::i18n::text("ui-follow-theme"));
     }
+    let state = Rc::new(RefCell::new(super::super::tests::test_state()));
+    let id = PanelId::new(1);
+    events::handle(&state, id, Event::SetTextColor(PanelText::Auto, Some(AdaptiveText::Local))).unwrap();
+    let opts = state.borrow().workspace.pane_options();
+    assert_eq!((opts.text, opts.adaptive_text), (PanelText::Auto, AdaptiveText::Local));
+    events::handle(&state, id, Event::SetTextColor(PanelText::Light, None)).unwrap();
+    let opts = state.borrow().workspace.pane_options();
+    assert_eq!((opts.text, opts.adaptive_text), (PanelText::Light, AdaptiveText::Local));
 }
 
 #[test]
@@ -4258,6 +4317,72 @@ fn accent_color_settings_follow_system_or_custom_and_persist() {
         .any(|c| matches!(c.action, Action::AccentReset)));
 }
 
+#[test]
+fn reveal_motions_animate_conditional_rows_with_clip_opacity_and_hit_blocking() {
+    use luciddesk_core::{PaneOptions, TextShadow};
+    use std::time::{Duration, Instant};
+
+    let mut reveals = motions::RevealMotions::default();
+    let t0 = Instant::now();
+    let build = |reveals: &mut motions::RevealMotions, shadow: TextShadow, now: Instant| {
+        reveals.scope(0, now, true, || {
+            scene(
+                800.0,
+                700.0,
+                0,
+                false,
+                (PanelTheme::Dark, Backdrop::Mica),
+                PaneOptions {
+                    text_shadow: shadow,
+                    ..Default::default()
+                },
+            )
+        })
+    };
+
+    // Initial paint on a page must settle immediately without playing an entrance.
+    let initial = build(&mut reveals, TextShadow::Auto, t0);
+    assert!(!reveals.is_playing());
+    assert!(initial.reveal_regions.is_empty());
+    let initial_bottom = initial.content_bottom();
+
+    // Turning text shadow off starts a collapse reveal for "text-shadow-style".
+    let collapse_start = build(&mut reveals, TextShadow::Off, t0);
+    assert!(reveals.is_playing());
+    assert!(collapse_start.reveal_regions[0].leaving);
+    let collapse_mid = build(&mut reveals, TextShadow::Off, t0 + Duration::from_millis(80));
+    assert!(reveals.is_playing());
+    assert_eq!(collapse_mid.reveal_regions.len(), 1);
+    let region = &collapse_mid.reveal_regions[0];
+    assert!(region.leaving);
+    assert!(region.opacity > 0.0 && region.opacity < 1.0);
+    assert!(collapse_mid.content_bottom() < initial_bottom);
+    // Collapsing controls must reject pointer hit-testing.
+    let style_ctrl = &collapse_mid.controls[region.controls.start];
+    let cx = (style_ctrl.bounds.left + style_ctrl.bounds.right) * 0.5;
+    let cy = (style_ctrl.bounds.top + style_ctrl.bounds.bottom) * 0.5;
+    assert_eq!(collapse_mid.hit_test(cx, cy, |_| true), None);
+
+    // After duration completes, the block disappears cleanly and timer can stop.
+    let collapsed = build(&mut reveals, TextShadow::Off, t0 + Duration::from_millis(300));
+    assert!(!reveals.is_playing());
+    assert!(collapsed.reveal_regions.is_empty());
+    assert!(collapsed.content_bottom() < collapse_mid.content_bottom());
+    assert!(collapse_start.content_bottom() >= collapse_mid.content_bottom());
+
+    // Turning text shadow back on animates expansion smoothly back to initial_bottom.
+    let _expand_start = build(&mut reveals, TextShadow::Auto, t0 + Duration::from_millis(300));
+    let expand_mid = build(&mut reveals, TextShadow::Auto, t0 + Duration::from_millis(380));
+    assert!(reveals.is_playing());
+    assert_eq!(expand_mid.reveal_regions.len(), 1);
+    assert!(!expand_mid.reveal_regions[0].leaving);
+    assert!(expand_mid.content_bottom() > collapsed.content_bottom());
+    assert!(expand_mid.content_bottom() < initial_bottom);
+    let expanded = build(&mut reveals, TextShadow::Auto, t0 + Duration::from_millis(600));
+    assert!(!reveals.is_playing());
+    assert!(expanded.reveal_regions.is_empty());
+    assert!((expanded.content_bottom() - initial_bottom).abs() < 0.01);
+}
 #[test]
 #[ignore = "Manual settings message benchmark; run alone on an interactive desktop"]
 fn settings_pointer_hot_path_latency() {

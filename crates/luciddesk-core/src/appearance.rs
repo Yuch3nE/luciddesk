@@ -133,6 +133,14 @@ pub enum TextShadow {
     Off,
 }
 
+#[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum TextShadowStyle {
+    #[default]
+    Windows,
+    Soft,
+}
+
 impl TextShadow {
     #[must_use]
     pub fn opacity(self, material: Backdrop) -> f32 {
@@ -145,10 +153,18 @@ impl TextShadow {
                 let u = f32::from(material.strength().unwrap_or(50).min(100)) * 0.01;
                 0.54 - 0.36 * u
             }
-            // Stored 20 is slider -30.
-            Self::Auto => match material.strength() {
-                Some(value) if value < 20 => 0.6 * f32::from(50 - value) / 50.0,
-                _ => 0.0,
+            // Protect transparent Solid / Translucent panels below 40% opacity
+            // smoothly down to 0, mirroring the tuned-material strength threshold.
+            Self::Auto => match material {
+                Backdrop::Solid { opacity, .. } | Backdrop::Translucent { opacity }
+                    if opacity < 0.40 =>
+                {
+                    0.6 * (1.0 - opacity.clamp(0.0, 0.40) / 0.40)
+                }
+                _ => match material.strength() {
+                    Some(value) if value < 20 => 0.6 * f32::from(50 - value) / 50.0,
+                    _ => 0.0,
+                },
             },
         }
     }
@@ -166,6 +182,8 @@ pub struct PaneOptions {
     pub text_protection: bool,
     #[serde(default)]
     pub text_shadow: TextShadow,
+    #[serde(default)]
+    pub text_shadow_style: TextShadowStyle,
 }
 
 impl PaneOptions {
@@ -180,6 +198,7 @@ impl PaneOptions {
         adaptive_text: AdaptiveText::Panel,
         text_protection: false,
         text_shadow: TextShadow::Auto,
+        text_shadow_style: TextShadowStyle::Windows,
     };
 }
 
@@ -210,6 +229,8 @@ pub struct PaneOptionsOverride {
     pub text_protection: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub text_shadow: Option<TextShadow>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text_shadow_style: Option<TextShadowStyle>,
 }
 
 impl PaneOptionsOverride {
@@ -223,6 +244,7 @@ impl PaneOptionsOverride {
             && self.adaptive_text.is_none()
             && self.text_protection.is_none()
             && self.text_shadow.is_none()
+            && self.text_shadow_style.is_none()
     }
 
     #[must_use]
@@ -236,6 +258,7 @@ impl PaneOptionsOverride {
             adaptive_text: self.adaptive_text.unwrap_or(base.adaptive_text),
             text_protection: self.text_protection.unwrap_or(base.text_protection),
             text_shadow: self.text_shadow.unwrap_or(base.text_shadow),
+            text_shadow_style: self.text_shadow_style.unwrap_or(base.text_shadow_style),
         }
     }
 
@@ -271,6 +294,10 @@ impl PaneOptionsOverride {
             self.text_shadow =
                 (updated.text_shadow != global.text_shadow).then_some(updated.text_shadow);
         }
+        if updated.text_shadow_style != current.text_shadow_style {
+            self.text_shadow_style = (updated.text_shadow_style != global.text_shadow_style)
+                .then_some(updated.text_shadow_style);
+        }
     }
 
     /// Clear fields matching `base` (used when migrating legacy full-snapshot panel rows).
@@ -299,6 +326,9 @@ impl PaneOptionsOverride {
         if self.text_shadow == Some(base.text_shadow) {
             self.text_shadow = None;
         }
+        if self.text_shadow_style == Some(base.text_shadow_style) {
+            self.text_shadow_style = None;
+        }
     }
 }
 
@@ -313,6 +343,7 @@ impl From<PaneOptions> for PaneOptionsOverride {
             adaptive_text: Some(options.adaptive_text),
             text_protection: Some(options.text_protection),
             text_shadow: Some(options.text_shadow),
+            text_shadow_style: Some(options.text_shadow_style),
         }
     }
 }

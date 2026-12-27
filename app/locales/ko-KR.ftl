@@ -891,7 +891,9 @@ ui-text-icons = { "텍스트 모양" }
 ui-panel-text = { "패널 텍스트" }
 
 # 自动模式根据面板背景选择明暗。
-ui-automatic-mode-selects-text-brightness-for-the-background = { "기본 글자색을 선택합니다. ‘테마 따름’은 밝은/어두운 테마에 맞춰 자동 전환됩니다." }
+ui-automatic-mode-selects-text-brightness-for-the-background = { "패널 글자색을 선택합니다. 배경 화면 자동 맞춤 또는 테마 따름을 지원합니다." }
+ui-panel-text-adaptive-panel = { "배경 자동 (패널)" }
+ui-panel-text-adaptive-local = { "배경 자동 (개별)" }
 ui-follow-theme = { "테마 따름" }
 
 # 浅色文字
@@ -919,6 +921,10 @@ ui-text-shadow = { "텍스트 그림자" }
 ui-text-shadow-description = { "‘자동’은 배경이 밝거나 무늬가 복잡한 곳에만 부드러운 그림자를 더합니다." }
 ui-text-shadow-on = { "켜기" }
 ui-text-shadow-off = { "끄기" }
+ui-text-shadow-style = { "그림자 스타일" }
+ui-text-shadow-style-description = { "Windows는 기본 바탕 화면 아이콘 그림자에 맞추고, 부드러움은 은은한 후광을 더합니다." }
+ui-text-shadow-style-windows = { "Windows" }
+ui-text-shadow-style-soft = { "부드러움" }
 ui-accent-color = { "강조 색" }
 ui-accent-color-description = { "Windows 강조 색을 따르거나 사용자 지정 강조 색을 선택합니다." }
 ui-accent-custom = { "사용자 지정" }

@@ -79,6 +79,7 @@ text = "auto"
 adaptive_text = "panel"
 text_protection = false
 text_shadow = "auto"
+text_shadow_style = "windows"
 
 [show_panels]
 enabled = false
@@ -253,8 +254,12 @@ pub(super) fn decode(doc: &DocumentMut) -> Result<BTreeMap<String, String>, Stor
     let text = s(&["panel_defaults", "text"])?;
     let adaptive = s(&["panel_defaults", "adaptive_text"])?;
     let shadow = s(&["panel_defaults", "text_shadow"])?;
+    let shadow_style = s(&["panel_defaults", "text_shadow_style"])?;
     if !["auto", "on", "off"].contains(&shadow.as_str()) {
         return Err(error("invalid panel_defaults.text_shadow"));
+    }
+    if !["windows", "soft"].contains(&shadow_style.as_str()) {
+        return Err(error("invalid panel_defaults.text_shadow_style"));
     }
     if !["off", "panel", "local"].contains(&adaptive.as_str()) {
         return Err(error("invalid panel_defaults.adaptive_text"));
@@ -330,7 +335,7 @@ pub(super) fn decode(doc: &DocumentMut) -> Result<BTreeMap<String, String>, Stor
     map.insert(
         "pane_options".into(),
         format!(
-            "{}|{}|{}|{text}|{}|{}|{shadow}|{adaptive}",
+            "{}|{}|{}|{text}|{}|{}|{shadow}|{adaptive}|{shadow_style}",
             n(&["panel_defaults", "corner_radius"], 24.0)?,
             b(&["panel_defaults", "border"])?,
             b(&["panel_defaults", "snap"])?,
@@ -393,7 +398,7 @@ fn update(doc: &mut DocumentMut, key: &str, raw: &str) -> Result<(), StoreError>
         "auto_check_updates" => { set(doc, &["updates", "auto_check"], value(flag(raw)?)); }
         "log_level" => { validate_log_level(raw)?; set(doc, &["diagnostics", "level"], value(raw)); }
         "language" => { validate_language(raw)?; set(doc, &["language"], value(raw)); }
-        "pane_options" if (3..=8).contains(&parts.len()) => {
+        "pane_options" if (3..=9).contains(&parts.len()) => {
             let radius = match parts[0] {
                 "true" => 7.0,
                 "false" => 0.0,
@@ -407,6 +412,7 @@ fn update(doc: &mut DocumentMut, key: &str, raw: &str) -> Result<(), StoreError>
                 ("text", value(*parts.get(3).unwrap_or(&"auto"))),
                 ("adaptive_text", value(*parts.get(7).unwrap_or(&"panel"))),
                 ("text_shadow", value(*parts.get(6).unwrap_or(&"auto"))),
+                ("text_shadow_style", value(*parts.get(8).unwrap_or(&"windows"))),
                 (
                     "text_protection",
                     value(parts.get(4).map(|v| flag(v)).transpose()?.unwrap_or(false)),

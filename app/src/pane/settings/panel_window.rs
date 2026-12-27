@@ -1683,7 +1683,7 @@ mod tests {
 
     #[test]
     fn readability_settings_are_flat_and_only_on_theme_pages() {
-        use luciddesk_core::{AdaptiveText, TextShadow};
+        use luciddesk_core::{AdaptiveText, TextShadow, TextShadowStyle};
         let _sta = crate::pane::test_support::apartment();
         let app = crate::pane::tests::test_state();
         let id = app.workspace.panels()[0].id();
@@ -1703,26 +1703,30 @@ mod tests {
                 }
                 for key in [
                     "ui-panel-text",
-                    "ui-adaptive-text",
-                    "ui-adaptive-text-description",
                     "ui-text-shadow",
                     "ui-text-shadow-description",
+                    "ui-text-shadow-style",
+                    "ui-text-shadow-style-description",
                     "ui-text-contrast-backing",
                     "ui-improve-text-readability-disable-to-preserve-full-transparency",
                 ] {
                     let contains = |s: &Scene| s.text.iter().any(|(_, text, _)| text == crate::i18n::text(key));
                     assert!(contains(&theme) && contains(&panel), "{locale} {key}");
                 }
+                assert!(!theme.text.iter().any(|(_, text, _)| text == crate::i18n::text("ui-adaptive-text")));
+                assert!(!panel.text.iter().any(|(_, text, _)| text == crate::i18n::text("ui-adaptive-text")));
                 for old in [global(1), local(LAYOUT_TAB)] {
                     assert!(!old.text.iter().any(|(_, text, _)| text == crate::i18n::text("ui-text-contrast-backing")));
                 }
                 assert!(theme.controls.iter().any(|c| matches!(c.action, Action::Change(Event::ToggleTextProtection))));
                 for mode in [AdaptiveText::Off, AdaptiveText::Panel, AdaptiveText::Local] {
                     assert!(items(&theme).any(|(_, action, _)| matches!(*action,
-                        Action::Change(Event::SetAdaptiveText(value)) if value == mode)));
+                        Action::Change(Event::SetTextColor(luciddesk_core::PanelText::Auto, Some(value))) if value == mode)));
                     assert!(items(&panel).any(|(_, action, _)| matches!(*action,
                         Action::Change(Event::PanelOptions(target, value)) if target == id
-                            && value.adaptive_text == mode && value.text_protection == options.text_protection)));
+                            && value.text == luciddesk_core::PanelText::Auto
+                            && value.adaptive_text == mode
+                            && value.text_protection == options.text_protection)));
                 }
                 for mode in [TextShadow::Auto, TextShadow::On, TextShadow::Off] {
                     assert!(items(&theme).any(|(_, action, _)| matches!(*action,
@@ -1730,6 +1734,13 @@ mod tests {
                     assert!(items(&panel).any(|(_, action, _)| matches!(*action,
                         Action::Change(Event::PanelOptions(target, value)) if target == id
                             && value.text_shadow == mode && value.text_protection == options.text_protection)));
+                }
+                for style in [TextShadowStyle::Windows, TextShadowStyle::Soft] {
+                    assert!(items(&theme).any(|(_, action, _)| matches!(*action,
+                        Action::Change(Event::SetTextShadowStyle(value)) if value == style)));
+                    assert!(items(&panel).any(|(_, action, _)| matches!(*action,
+                        Action::Change(Event::PanelOptions(target, value)) if target == id
+                            && value.text_shadow_style == style && value.text_shadow == options.text_shadow)));
                 }
                 assert!(panel.controls.iter().any(|c| matches!(c.action,
                     Action::Change(Event::PanelOptions(target, value)) if target == id

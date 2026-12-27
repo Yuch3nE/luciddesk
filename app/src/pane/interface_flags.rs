@@ -332,7 +332,7 @@ mod event_tests {
         let state = Rc::new(RefCell::new(test_state()));
         let mut model = crate::pane::tests::test_model("Menu strength");
         let material = |m: &crate::pane::GroupModel| match FlyoutMaterial::panel(m) {
-            FlyoutMaterial::Panel(backdrop, TextShadow::Auto) => backdrop,
+            FlyoutMaterial::Panel(backdrop, TextShadow::Auto, _) => backdrop,
             _ => panic!("expected panel menu with automatic shadows"),
         };
         flag.load(&state.borrow().store).unwrap();
@@ -599,8 +599,9 @@ mod icon_only_tests {
         assert_ne!(shown, hidden);
         let image = crate::pane::assets::Pixels { width: 1, height: 1, data: vec![20, 40, 80, 255] };
         for scale in [1.0, 1.25, 2.0] {
-            let preview = crate::pane::drag_drop::image::item_pixels(&image, "filename", grid, scale).unwrap();
-            let renamed = crate::pane::drag_drop::image::item_pixels(&image, "other name", grid, scale).unwrap();
+            let style = luciddesk_core::TextShadowStyle::Windows;
+            let preview = crate::pane::drag_drop::image::item_pixels(&image, "filename", grid, scale, style).unwrap();
+            let renamed = crate::pane::drag_drop::image::item_pixels(&image, "other name", grid, scale, style).unwrap();
             assert_eq!(preview.data, renamed.data);
             assert_eq!(preview.data.len(), (preview.width * preview.height * 4) as usize);
             assert_eq!(preview.height, (grid.cell_height * scale).ceil() as u32);

@@ -488,7 +488,14 @@ impl GridStats {
                 pressure * 0.68
             }
         };
-        let scaled = if light { raw } else { raw * 0.60 };
+        // Split labels carry both white and dark ink; polarity attenuation is
+        // applied per half during drawing so white text stays anchored while
+        // dark text gets a lighter shadow.
+        let scaled = if split || light {
+            raw
+        } else {
+            raw * crate::pane::theme::DARK_INK_SHADOW_SCALE
+        };
         if scaled < 0.08 {
             0.0
         } else {

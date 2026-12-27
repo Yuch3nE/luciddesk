@@ -425,8 +425,8 @@ impl Ink {
         paint: impl Fn(&Brush),
     ) -> Result<()> {
         let (tone, opacity, split) = self.style(bounds, Some(painted));
-        let draw = |tone: f32| -> Result<()> {
-            target.select_text_shadow_scaled(tone, opacity, alpha);
+        let draw = |tone: f32, local: Option<f32>| -> Result<()> {
+            target.select_text_shadow_scaled(tone, local, alpha);
             if tone.to_bits() == self.default_tone.to_bits()
                 && let Some(brush) = fallback
             {
@@ -439,7 +439,7 @@ impl Ink {
             Ok(())
         };
         let Some((edge, left_light)) = split else {
-            return draw(tone);
+            return draw(tone, opacity);
         };
         let left_tone = if left_light { 1. } else { 0. };
         // The probe may cover only part of a clipped cell. Extend to the outer clip.
@@ -451,7 +451,8 @@ impl Ink {
                 right,
                 bottom: height,
             });
-            draw(ink)?;
+            let side_opacity = opacity.map(|v| v * crate::pane::theme::shadow_ink_scale(ink));
+            draw(ink, side_opacity)?;
         }
         Ok(())
     }
@@ -526,12 +527,12 @@ impl Ink {
                 }
             })
         });
-        // Cover shadow taps (including downward adaptive bias), subpixel alignment
-        // and the pressed button offset.
+        // Cover shadow taps (including Windows +1.0/+2.8 DIP drop reach), subpixel
+        // alignment and the pressed button offset.
         let [x, y, w, h] = bounds;
         let rect = layout.unwrap_or_else(|| Rect::from_xywh(x, y, w, h));
         let scale = self.scale;
-        let pad = 2.6 * scale + 1.0;
+        let pad = 3.2 * scale + 1.0;
         probe.painted = RECT {
             left: (rect.left * scale - pad).floor() as i32,
             top: (rect.top * scale - pad).floor() as i32,

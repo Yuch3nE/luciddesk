@@ -891,7 +891,9 @@ ui-text-icons = { "Textdarstellung" }
 ui-panel-text = { "Paneltext" }
 
 # 自动模式根据面板背景选择明暗。
-ui-automatic-mode-selects-text-brightness-for-the-background = { "Wählt die Basisfarbe für Text. „Wie Design“ folgt automatisch dem hellen oder dunklen Design." }
+ui-automatic-mode-selects-text-brightness-for-the-background = { "Wählt die Textfarbe: automatisch nach Hintergrundbild oder wie Design." }
+ui-panel-text-adaptive-panel = { "Hintergrund (Panel)" }
+ui-panel-text-adaptive-local = { "Hintergrund (Lokal)" }
 ui-follow-theme = { "Wie Design" }
 
 # 浅色文字
@@ -919,6 +921,10 @@ ui-text-shadow = { "Textschatten" }
 ui-text-shadow-description = { "„Automatisch“ ergänzt weiche Schatten nur dort, wo der Hintergrund hell oder unruhig ist." }
 ui-text-shadow-on = { "Ein" }
 ui-text-shadow-off = { "Aus" }
+ui-text-shadow-style = { "Schattenstil" }
+ui-text-shadow-style-description = { "Windows entspricht dem Desktop-Schlagschatten; Weich erzeugt einen sanften Schein." }
+ui-text-shadow-style-windows = { "Windows" }
+ui-text-shadow-style-soft = { "Weich" }
 ui-accent-color = { "Akzentfarbe" }
 ui-accent-color-description = { "Folgt der Windows-Akzentfarbe oder verwendet eine eigene Farbe." }
 ui-accent-custom = { "Benutzerdefiniert" }
