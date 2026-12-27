@@ -915,12 +915,12 @@ ui-adaptive-text-local = { "개별" }
 ui-text-contrast-backing = { "텍스트 배경 대비" }
 
 # 提高文字可读性；关闭后保留原始通透效果。
-ui-menu-follows-strength = { "우클릭 메뉴에 패널 재질 강도 적용" }
-ui-menu-follows-strength-description = { "우클릭 메뉴와 하위 메뉴에 해당 패널의 재질 강도를 적용합니다. 끄면 기본 강도(0)를 사용합니다." }
+ui-menu-immersive = { "몰입형 바로 가기 메뉴" }
+ui-menu-immersive-description = { "패널의 재질 강도와 텍스트 스타일을 사용합니다. 배경에 따라 글자가 잘 보이지 않을 수 있습니다." }
 ui-text-readability = { "텍스트 가독성" }
 ui-improve-text-readability-disable-to-preserve-full-transparency = { "패널 전체에 밝거나 어두운 배경을 덧씌웁니다. 켜면 배경 화면 연동 글자색은 꺼집니다." }
 ui-text-shadow = { "텍스트 그림자" }
-ui-text-shadow-description = { "‘자동’은 배경이 밝거나 무늬가 복잡한 곳에만 부드러운 그림자를 더합니다." }
+ui-text-shadow-description = { "‘자동’은 필요할 때 밝은 글자에만 그림자를 추가합니다." }
 ui-text-shadow-on = { "켜기" }
 ui-text-shadow-off = { "끄기" }
 ui-text-shadow-style = { "그림자 스타일" }

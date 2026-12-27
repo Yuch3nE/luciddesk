@@ -131,6 +131,7 @@ impl Surface {
         Ok(surface)
     }
 
+    #[cfg(test)]
     pub fn new_flyout(hwnd: HWND, initial_opacity: f32) -> Result<Self> {
         Self::new_flyout_with_glass(hwnd, initial_opacity, super::acrylic::FloatingGlass::Menu)
     }

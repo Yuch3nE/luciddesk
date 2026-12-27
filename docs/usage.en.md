@@ -140,7 +140,16 @@ Configure rendering mode, app theme, and window material in **Settings → Theme
 - **Rendering mode:** **Custom rendering** (default) lets you adjust outer panel corner rounding and border visibility (no system shadows). **System rendering** uses native Windows shadows and provides **Square corners**, **Small corners**, or **Standard corners** under **Corner style**.
 - **Edge snapping & snap gap:** When snapping is enabled, set the pixel gap between snapped panels and screen edges under **Moving and snapping** (`0` for no gap).
 
-Effect strength applies to panels, the search box, and the material preview. Settings and dialogs use their own default strength. In solid color mode, they use the background color of the current theme. You can also set panel context menus to follow the panel's material strength.
+Effect strength applies to panels, the search box, and the material preview. Settings and dialogs use their own default strength. In solid color mode they use the theme background.
+
+**Immersive context menus** is off by default. The switch applies to Windows 11 file menus, panel backgrounds, tabs, the search box and their submenus. Classic file menus keep the configured light or dark theme.
+
+- With the switch off, menus use the panel’s theme and material type at the default menu strength. Solid menus use the theme background.
+- With the switch on, menus use the panel’s material strength, custom solid color, opacity, text color, shadow and contrast settings. Text may be harder to read over mixed backgrounds.
+
+Immersive menus and their submenus share the text color chosen when the menu opens. Local adaptive text uses the area around the click. Liquid Glass blurs the content behind the menu.
+
+When upgrading or restoring a backup, the former Follow panel setting resets to the standard appearance. An explicit Immersive selection stays enabled.
 
 ### Panel text and shadows
 

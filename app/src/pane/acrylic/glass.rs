@@ -97,20 +97,11 @@ pub(in crate::pane) fn tint_alpha(strength: u8, dark: bool) -> f32 {
     }
 }
 
-fn floating_veil(dark: bool, strength: u8) -> Color {
-    // Track desktop Liquid Glass with a slight readability lift (+4%..+6%) so
-    // menus and settings separate cleanly from overlapping windows behind them.
-    let (alpha, r, g, b) = if dark {
-        (strength_ramp(strength, 0.14, 0.30, 0.56), 15, 19, 27)
-    } else {
-        (strength_ramp(strength, 0.18, 0.36, 0.62), 249, 251, 255)
-    };
-    Color {
-        A: (alpha * 255.0).round().clamp(24.0, 220.0) as u8,
-        R: r,
-        G: g,
-        B: b,
-    }
+pub(in crate::pane) fn menu_veil(dark: bool) -> Color {
+    // Standard menus keep their default tint even across a panel edge.
+    let mut veil = luciddesk_window::composition::materials::window_glass_veil(dark);
+    veil.A = if dark { 222 } else { 204 };
+    veil
 }
 
 fn smoothstep(edge0: f32, edge1: f32, x: f32) -> f32 {
@@ -580,7 +571,8 @@ impl Acrylic {
                 50,
                 Some(luciddesk_window::composition::materials::window_glass_veil(dark)),
             ),
-            Some(FloatingGlass::Menu) => (strength, Some(floating_veil(dark, strength))),
+            Some(FloatingGlass::Menu) => (50, Some(menu_veil(dark))),
+            Some(FloatingGlass::Immersive) => (strength, Some(fallback_tint(dark, strength))),
             None => (strength, None),
         };
         let mut slot = self.glass.borrow_mut();
@@ -669,6 +661,37 @@ impl Acrylic {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_immersive_glass_menus_follow_the_panel_tint_and_rim() {
+        use windows_sys::Win32::UI::WindowsAndMessaging::{WS_EX_NOREDIRECTIONBITMAP, WS_POPUP};
+        let _sta = crate::pane::test_support::apartment();
+        let window = windows_window::Window::new("Glass strength")
+            .size(160, 96)
+            .style(WS_POPUP)
+            .ex_style(WS_EX_NOREDIRECTIONBITMAP)
+            .create().unwrap();
+        let mut tree = Acrylic::new_with_opacity(HWND(window.hwnd().cast()), 1.0).unwrap();
+        for role in [FloatingGlass::Window, FloatingGlass::Menu, FloatingGlass::Immersive] {
+            tree.floating_glass = Some(role);
+            for dark in [false, true] {
+                for strength in [0, 50, 100] {
+                    tree.glass_brush(strength, dark).unwrap();
+                    let slot = tree.glass.borrow();
+                    let glass = slot.as_ref().unwrap();
+                    let (expected, alpha) = match role {
+                        FloatingGlass::Window => (
+                            luciddesk_window::composition::materials::window_glass_veil(dark), coverage(50),
+                        ),
+                        FloatingGlass::Menu => (menu_veil(dark), coverage(50)),
+                        FloatingGlass::Immersive => (fallback_tint(dark, strength), coverage(strength)),
+                    };
+                    assert_eq!(glass.veil.as_ref().unwrap().Color().unwrap(), expected);
+                    assert_eq!(glass.coverage.Color().unwrap().A, alpha);
+                }
+            }
+        }
+    }
 
     #[test]
     fn lens_has_clear_center_and_directional_rim() {

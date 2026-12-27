@@ -2,6 +2,8 @@
 //! backdrop transparency through accessibility settings and power policy.
 mod effects;
 mod glass;
+#[cfg(test)]
+pub(super) use glass::menu_veil as glass_menu_veil;
 pub(super) mod refraction;
 pub(super) use glass::{
     coverage as glass_coverage, optics_scale as glass_optics_scale, profile as glass_profile,
@@ -55,6 +57,7 @@ pub(super) fn clear_thread_cache() {
 pub(super) enum FloatingGlass {
     Window,
     Menu,
+    Immersive,
 }
 
 pub struct Acrylic {

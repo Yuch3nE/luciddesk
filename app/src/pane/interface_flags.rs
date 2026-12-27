@@ -12,7 +12,30 @@ pub(super) fn refract_wallpaper() -> bool {
     LIVE_REFRACTION.get() || WALLPAPER_REFRACTION.get()
 }
 pub(super) static WALLPAPER_REFRACTION: Flag = Flag::new("pane_wallpaper_refraction", true);
-pub(super) static MENU_FOLLOWS_STRENGTH: Flag = Flag::new("pane_menu_follows_strength", false);
+// Keep the existing key so backups load without a rewrite. The former
+// "true" meant bounded following, never an opt-in to immersive rendering.
+pub(super) const MENU_APPEARANCE_KEY: &str = "pane_menu_follows_strength";
+static IMMERSIVE_MENU: AtomicBool = AtomicBool::new(false);
+
+pub(super) fn immersive_menu() -> bool {
+    IMMERSIVE_MENU.load(Ordering::Relaxed)
+}
+
+pub(super) fn read_immersive_menu(store: &WorkspaceStore) -> Result<bool, String> {
+    let value = store.preference(MENU_APPEARANCE_KEY).map_err(|e| e.to_string())?;
+    Ok(value.as_deref() == Some("immersive"))
+}
+
+pub(super) fn stored_menu_appearance(enabled: bool) -> &'static str {
+    if enabled { "immersive" } else { "false" }
+}
+
+pub(super) fn save_immersive_menu(store: &WorkspaceStore, enabled: bool) -> Result<(), String> {
+    store.save_preference(MENU_APPEARANCE_KEY, stored_menu_appearance(enabled))
+        .map_err(|e| e.to_string())?;
+    IMMERSIVE_MENU.store(enabled, Ordering::Relaxed);
+    Ok(())
+}
 // Defaults for newly created panels; rendering reads each panel's IconDisplay.
 pub(super) static ICON_ONLY: Flag = Flag::new("pane_icon_only", false);
 pub(super) static TAB_LEFT_ALIGNED: Flag = Flag::new("pane_tab_left_aligned", false);
@@ -131,7 +154,7 @@ pub(super) fn load(store: &WorkspaceStore) -> Result<(), String> {
     load_accent_color(store)?;
     super::snap::load_gap(store)?;
     COMPACT_MENU.load(store)?;
-    MENU_FOLLOWS_STRENGTH.load(store)?;
+    IMMERSIVE_MENU.store(read_immersive_menu(store)?, Ordering::Relaxed);
     WALLPAPER_REFRACTION.load(store)?;
     LIVE_REFRACTION.load(store)?;
     TITLE_EMOJI.load(store)?;
@@ -197,7 +220,7 @@ pub(super) struct DisplayPreferences {
     folder_title_bold: bool,
     folder_title_icon_color: bool,
     compact_menu: bool,
-    menu_follows_strength: bool,
+    immersive_menu: bool,
     header_divider: bool,
     tab_left_aligned: bool,
     tab_style: TabStyle,
@@ -214,7 +237,7 @@ pub(super) fn display_preferences() -> DisplayPreferences {
         folder_title_bold: FOLDER_TITLE_BOLD.get(),
         folder_title_icon_color: FOLDER_TITLE_ICON_COLOR.get(),
         compact_menu: COMPACT_MENU.get(),
-        menu_follows_strength: MENU_FOLLOWS_STRENGTH.get(),
+        immersive_menu: immersive_menu(),
         header_divider: HEADER_DIVIDER.get(),
         tab_left_aligned: TAB_LEFT_ALIGNED.get(),
         tab_style: tab_style(),
@@ -318,46 +341,53 @@ mod event_tests {
     }
 
     #[test]
-    fn menu_strength_defaults_off_and_reloads_after_each_toggle() {
-        use crate::pane::menu::FlyoutMaterial;
-        use luciddesk_core::{Backdrop, TextShadow};
+    fn immersive_menu_requires_explicit_opt_in_and_survives_reload() {
+        use crate::pane::{acrylic::FloatingGlass, menu::FlyoutMaterial};
+        use luciddesk_core::Backdrop;
         struct Restore(bool);
         impl Drop for Restore {
             fn drop(&mut self) {
-                MENU_FOLLOWS_STRENGTH.value.store(self.0, Ordering::Relaxed);
+                IMMERSIVE_MENU.store(self.0, Ordering::Relaxed);
             }
         }
-        let flag = &MENU_FOLLOWS_STRENGTH;
-        let _restore = Restore(flag.get());
+        let _restore = Restore(immersive_menu());
         let state = Rc::new(RefCell::new(test_state()));
-        let mut model = crate::pane::tests::test_model("Menu strength");
-        let material = |m: &crate::pane::GroupModel| match FlyoutMaterial::panel(m) {
-            FlyoutMaterial::Panel(backdrop, TextShadow::Auto, _) => backdrop,
-            _ => panic!("expected panel menu with automatic shadows"),
-        };
-        flag.load(&state.borrow().store).unwrap();
-        assert!(!flag.get());
-        for follow in [false, true, false] {
-            if flag.get() != follow {
-                events::handle(&state, model.active_tab, Event::ToggleMenuFollowsStrength).unwrap();
-                assert_eq!(flag.get(), follow);
-                flag.value.store(!follow, Ordering::Relaxed);
-                flag.load(&state.borrow().store).unwrap();
-                assert_eq!(flag.get(), follow);
-            }
-            for base in [Backdrop::Mica, Backdrop::Acrylic] {
-                for strength in [0, 19, 20, 50, 100] {
+        let mut model = crate::pane::tests::test_model("Immersive menu");
+        load(&state.borrow().store).unwrap();
+        assert!(!immersive_menu());
+        for raw in ["immersive", "false", "follow", "standard", "unknown", "true"] {
+            let app = state.borrow();
+            app.store.save_preference(MENU_APPEARANCE_KEY, raw).unwrap();
+            load(&app.store).unwrap();
+            assert_eq!(immersive_menu(), raw == "immersive");
+        }
+        for enabled in [true, false] {
+            events::handle(&state, model.active_tab, Event::ToggleImmersiveMenu).unwrap();
+            assert_eq!(immersive_menu(), enabled);
+            IMMERSIVE_MENU.store(!enabled, Ordering::Relaxed);
+            load(&state.borrow().store).unwrap();
+            assert_eq!(immersive_menu(), enabled);
+            for base in [Backdrop::Mica, Backdrop::Acrylic, Backdrop::LiquidGlass] {
+                for strength in [0, 19, 50, 100] {
                     let tuned = base.with_strength(strength);
                     model.backdrop = tuned;
-                    assert_eq!(material(&model), if follow { tuned } else { base });
-                    assert_eq!(model.backdrop, tuned);
-                    model.monitor = Some(Default::default());
-                    assert_eq!(material(&model), tuned);
-                    model.monitor = None;
+                    for monitor in [false, true] {
+                        model.monitor = monitor.then(Default::default);
+                        let menu = FlyoutMaterial::panel(&model, || {
+                            assert!(enabled, "standard menus do not sample panel ink");
+                            crate::pane::menu::MenuInk::default()
+                        });
+                        if enabled {
+                            assert!(matches!(menu, FlyoutMaterial::Immersive { material, .. } if material == tuned));
+                            assert_eq!(menu.floating_glass(), FloatingGlass::Immersive);
+                        } else {
+                            assert!(matches!(menu, FlyoutMaterial::Panel { material, .. } if material == base));
+                            assert_eq!(menu.floating_glass(), FloatingGlass::Menu);
+                        }
+                        assert_eq!(model.backdrop, tuned);
+                    }
                 }
             }
-            model.backdrop = Backdrop::Solid { color: 0x123456, opacity: 0.4 };
-            assert_eq!(material(&model), model.backdrop);
         }
     }
 
@@ -735,7 +765,7 @@ mod display_cache_tests {
     #[test]
     fn settings_snapshot_tracks_each_display_preference() {
         let baseline = display_preferences();
-        for flag in [&TITLE_EMOJI, &COMPACT_MENU, &MENU_FOLLOWS_STRENGTH, &HEADER_DIVIDER, &PANEL_SHADOW, &ICON_ONLY, &TAB_LEFT_ALIGNED] {
+        for flag in [&TITLE_EMOJI, &COMPACT_MENU, &HEADER_DIVIDER, &PANEL_SHADOW, &ICON_ONLY, &TAB_LEFT_ALIGNED] {
             let original = flag.get();
             flag.value.store(!original, Ordering::Relaxed);
             let changed = display_preferences();
@@ -743,6 +773,11 @@ mod display_cache_tests {
             assert_ne!(changed, baseline);
             assert_eq!(display_preferences(), baseline);
         }
+        let original = immersive_menu();
+        IMMERSIVE_MENU.store(!original, Ordering::Relaxed);
+        let changed = display_preferences();
+        IMMERSIVE_MENU.store(original, Ordering::Relaxed);
+        assert_ne!(changed, baseline);
         let original = icon_size();
         let alternate = if original == IconSize::Small { IconSize::Large } else { IconSize::Small };
         ICON_SIZE.store(alternate as u8, Ordering::Relaxed);

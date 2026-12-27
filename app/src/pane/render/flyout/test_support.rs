@@ -38,6 +38,7 @@ impl FlyoutRenderer {
                 metrics,
                 native,
                 dark,
+                immersive: None,
                 glass: false,
                 composition_clip: false,
             },

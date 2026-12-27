@@ -915,12 +915,12 @@ ui-adaptive-text-local = { "Local" }
 ui-text-contrast-backing = { "Text contrast backing" }
 
 # 提高文字可读性；关闭后保留原始通透效果。
-ui-menu-follows-strength = { "Match context menu strength to the panel" }
-ui-menu-follows-strength-description = { "Context menus follow the panel’s material strength instead of the default." }
+ui-menu-immersive = { "Immersive context menus" }
+ui-menu-immersive-description = { "Use the panel’s material strength and text style. Some backgrounds may make text harder to read." }
 ui-text-readability = { "Text readability" }
 ui-improve-text-readability-disable-to-preserve-full-transparency = { "Add a subtle frosted backing for legibility; disables dynamic wallpaper ink." }
 ui-text-shadow = { "Text shadow" }
-ui-text-shadow-description = { "Automatic adds soft shadows only over bright or busy areas." }
+ui-text-shadow-description = { "Automatic adds shadows to light text only when needed." }
 ui-text-shadow-on = { "On" }
 ui-text-shadow-off = { "Off" }
 ui-text-shadow-style = { "Shadow style" }

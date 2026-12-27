@@ -915,12 +915,12 @@ ui-adaptive-text-local = { "逐项" }
 ui-text-contrast-backing = { "增强文字对比度" }
 
 # 提高文字可读性；关闭后保留原始通透效果。
-ui-menu-follows-strength = { "右键菜单跟随面板材质强度" }
-ui-menu-follows-strength-description = { "右键菜单沿用所在面板的材质强度，关闭时使用默认强度。" }
+ui-menu-immersive = { "沉浸式右键菜单" }
+ui-menu-immersive-description = { "让右键菜单沿用面板的材质强度和文字样式，部分背景下可能影响可读性。" }
 ui-text-readability = { "文字可读性" }
 ui-improve-text-readability-disable-to-preserve-full-transparency = { "叠加柔和磨砂衬底提升可读性，开启后固定跟随主题字色。" }
 ui-text-shadow = { "文字阴影" }
-ui-text-shadow-description = { "「自动」仅在背景较亮或复杂处补充柔和阴影。" }
+ui-text-shadow-description = { "「自动」仅在需要时为浅色文字添加阴影。" }
 ui-text-shadow-on = { "开启" }
 ui-text-shadow-off = { "关闭" }
 ui-text-shadow-style = { "阴影风格" }

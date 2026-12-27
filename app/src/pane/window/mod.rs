@@ -1834,7 +1834,7 @@ where
                     let model = Rc::clone(&model);
                     let events = Rc::clone(&events);
                     let request =
-                        context_menu::Request::capture(hwnd, wparam, lparam, &model.borrow());
+                        context_menu::Request::capture(hwnd, wparam, lparam, &model.borrow(), &renderer);
                     super::shell_menu::defer(move || {
                         let _activity = activity;
                         request.show(&model, &events);

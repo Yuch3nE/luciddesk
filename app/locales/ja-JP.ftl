@@ -915,12 +915,12 @@ ui-adaptive-text-local = { "個別" }
 ui-text-contrast-backing = { "文字の背景補助" }
 
 # 提高文字可读性；关闭后保留原始通透效果。
-ui-menu-follows-strength = { "右クリックメニューの素材の強度をパネルに合わせる" }
-ui-menu-follows-strength-description = { "オンにすると、右クリックメニューとサブメニューにパネルの素材の強度を適用します。オフの場合は既定値（0）を使います。" }
+ui-menu-immersive = { "没入型コンテキストメニュー" }
+ui-menu-immersive-description = { "パネルと同じ素材の強度と文字スタイルを使います。背景によっては文字が読みにくくなります。" }
 ui-text-readability = { "文字の読みやすさ" }
 ui-improve-text-readability-disable-to-preserve-full-transparency = { "パネル全体に明るい色または暗い色を重ねます。オンにすると壁紙連動の文字色は無効になります。" }
 ui-text-shadow = { "文字の影" }
-ui-text-shadow-description = { "「自動」は背景が明るい箇所や模様の細かい箇所だけに柔らかな影を補います。" }
+ui-text-shadow-description = { "「自動」では、必要なときに明るい文字だけに影を付けます。" }
 ui-text-shadow-on = { "オン" }
 ui-text-shadow-off = { "オフ" }
 ui-text-shadow-style = { "影のスタイル" }

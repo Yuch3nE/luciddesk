@@ -182,12 +182,16 @@ pub(super) struct Request {
     target: Target,
     destination: Destination,
     anchor: Anchor,
+    backdrop: FlyoutMaterial,
     extended: bool,
     prepared: Option<press::Prepared>,
 }
 
 impl Request {
-    pub(super) fn capture(hwnd: HWND, wparam: usize, lparam: isize, model: &GroupModel) -> Self {
+    pub(super) fn capture(
+        hwnd: HWND, wparam: usize, lparam: isize, model: &GroupModel,
+        renderer: &crate::pane::render::Renderer,
+    ) -> Self {
         let viewport = Viewport::read(hwnd);
         let (destination, anchor) = if lparam == -1 {
             // Only the header button posts WM_CONTEXTMENU with no source HWND.
@@ -205,11 +209,17 @@ impl Request {
         };
         let prepared =
             press::claim(hwnd, lparam).filter(|_| matches!(destination, Destination::Items(_)));
+        let backdrop = FlyoutMaterial::panel(model, || {
+            let mut point = anchor.point();
+            unsafe { ScreenToClient(hwnd, &raw mut point) };
+            renderer.menu_ink([point.x as f32 / viewport.scale, point.y as f32 / viewport.scale])
+        });
         Self {
             owner: MenuOwner::capture(hwnd),
             target: Target::capture(model),
             destination,
             anchor,
+            backdrop,
             extended: shell_menu::extended_requested(),
             prepared,
         }
@@ -264,15 +274,14 @@ impl Request {
             }
         };
 
-        let (theme, backdrop, checks) = {
+        let (theme, checks) = {
             let m = model.borrow();
             (
                 m.theme,
-                FlyoutMaterial::panel(&m),
                 Checks::capture(&m, pinned),
             )
         };
-        let command = menu::show_entries(hwnd, self.anchor, theme, backdrop, rows);
+        let command = menu::show_entries(hwnd, self.anchor, theme, self.backdrop, rows);
         if !self.current(model) {
             return;
         }
@@ -298,7 +307,7 @@ impl Request {
                 anchor: self.anchor,
                 items: &items.identities,
                 theme: m.theme,
-                backdrop: FlyoutMaterial::panel(&m),
+                backdrop: self.backdrop,
                 allow_rename: true,
                 extended: self.extended,
             }

@@ -915,12 +915,12 @@ ui-adaptive-text-local = { "Lokal" }
 ui-text-contrast-backing = { "Kontrasthintergrund" }
 
 # 提高文字可读性；关闭后保留原始通透效果。
-ui-menu-follows-strength = { "Materialstärke des Panels übernehmen" }
-ui-menu-follows-strength-description = { "Kontextmenüs und Untermenüs verwenden die Materialstärke des Panels. Wenn deaktiviert, gilt der Standardwert (0)." }
+ui-menu-immersive = { "Immersive Kontextmenüs" }
+ui-menu-immersive-description = { "Materialstärke und Textstil des Panels übernehmen. Manche Hintergründe erschweren das Lesen." }
 ui-text-readability = { "Lesbarkeit" }
 ui-improve-text-readability-disable-to-preserve-full-transparency = { "Hinterlegt das gesamte Panel hell oder dunkel und deaktiviert die dynamische Textfarbe." }
 ui-text-shadow = { "Textschatten" }
-ui-text-shadow-description = { "„Automatisch“ ergänzt weiche Schatten nur dort, wo der Hintergrund hell oder unruhig ist." }
+ui-text-shadow-description = { "„Automatisch“ schattiert nur helle Schrift und nur bei Bedarf." }
 ui-text-shadow-on = { "Ein" }
 ui-text-shadow-off = { "Aus" }
 ui-text-shadow-style = { "Schattenstil" }

@@ -178,21 +178,38 @@ impl FlyoutRenderer {
         shadow: &mut FlyoutShadow,
     ) -> Result<()> {
         canvas::draw_cached(target, frame.metrics.scale, &self.frame_cache, |target| {
-            let palette = Palette::for_theme(frame.dark);
+            let light = frame.light_ink();
+            let palette = Palette::for_theme(light);
             let win11 = frame.metrics.win11;
-            let text = brush(target, Palette::rgba(palette.ink, 1.0))?;
-            let muted = if win11 {
-                brush(
-                    target,
-                    Palette::rgba(palette.ink, if frame.dark { 0.82 } else { 0.70 }),
-                )?
+            // Fixed Windows grays can disappear over a tinted glass backdrop.
+            // Share a neutral foreground, varying coverage for each text role.
+            let [primary, secondary, disabled] = if let Some(contrast) = &frame.immersive {
+                [
+                    palette.neutral(1.0),
+                    palette.neutral(contrast.detail_alpha(frame.glass)),
+                    palette.neutral(0.45),
+                ]
+            } else if frame.native && frame.glass && !light {
+                [
+                    palette.neutral(0.96),
+                    palette.neutral(crate::pane::theme::GLASS_SECONDARY_ALPHA),
+                    palette.neutral(0.48),
+                ]
             } else {
-                brush(target, Palette::rgba(palette.muted, 1.0))?
+                let secondary = if win11 && light {
+                    Palette::rgba(palette.ink, 0.82)
+                } else {
+                    Palette::rgba(palette.muted, 1.0)
+                };
+                [Palette::rgba(palette.ink, 1.0), secondary, Palette::rgba(palette.disabled, 1.0)]
             };
-            let disabled = brush(target, Palette::rgba(palette.disabled, 1.0))?;
+            let text = brush(target, primary)?;
+            let muted = brush(target, secondary)?;
+            let disabled = brush(target, disabled)?;
+            let ink = InkBrushes { primary: &text, muted: &muted, disabled: &disabled };
             let divider = brush(
                 target,
-                if win11 && frame.dark {
+                if win11 && light {
                     palette.neutral(0.08)
                 } else {
                     palette.divider()
@@ -203,16 +220,19 @@ impl FlyoutRenderer {
                 frame.action_backgrounds(target, bar, &palette, &divider)?;
             }
             frame.row_backgrounds(target, &self.fonts, &palette, &divider, &muted, &disabled)?;
-            // Action bars belong to Win11 flyouts, which have no text shadow.
-            if let Some(bar) = frame.action_bar {
-                frame.draw_actions(target, &self.fonts, bar, &text, &disabled);
-            }
-            if frame.native && !win11 {
-                shadow.draw(target, &bounds, frame.dark, |ink, muted, disabled| {
-                    frame.draw_ink(target, &self.fonts, ink, muted, disabled, true);
+            if frame.native && (!win11 || frame.immersive.is_some()) {
+                shadow.draw(target, &bounds, light, |ink, muted, disabled| {
+                    let mask = InkBrushes { primary: ink, muted, disabled };
+                    if let Some(bar) = frame.action_bar {
+                        frame.draw_actions(target, &self.fonts, bar, mask, true);
+                    }
+                    frame.draw_ink(target, &self.fonts, mask, true);
                 });
             }
-            frame.draw_ink(target, &self.fonts, &text, &muted, &disabled, false);
+            if let Some(bar) = frame.action_bar {
+                frame.draw_actions(target, &self.fonts, bar, ink, false);
+            }
+            frame.draw_ink(target, &self.fonts, ink, false);
             Ok(())
         })
     }
@@ -226,6 +246,13 @@ pub(in crate::pane) struct FlyoutLayout {
     columns: Option<Win11Columns>,
 }
 
+#[derive(Clone, Copy)]
+struct InkBrushes<'a> {
+    primary: &'a Brush,
+    muted: &'a Brush,
+    disabled: &'a Brush,
+}
+
 pub(in crate::pane) struct FlyoutFrame<'a> {
     pub layout: &'a FlyoutLayout,
     pub size: (u32, u32),
@@ -236,6 +263,7 @@ pub(in crate::pane) struct FlyoutFrame<'a> {
     pub metrics: menu::RowMetrics,
     pub native: bool,
     pub dark: bool,
+    pub immersive: Option<crate::pane::theme::PanelContrast>,
     pub glass: bool,
     pub composition_clip: bool,
 }
@@ -260,11 +288,15 @@ impl FlyoutFrame<'_> {
     }
 
     fn hover_color(&self, palette: &Palette, progress: f32) -> [f32; 4] {
-        if self.metrics.win11 && self.dark {
+        if self.metrics.win11 && self.light_ink() {
             palette.neutral(0.06 * progress.clamp(0.0, 1.0))
         } else {
             palette.flyout_hover(progress)
         }
+    }
+
+    fn light_ink(&self) -> bool {
+        self.immersive.as_ref().map_or(self.dark, |ink| ink.light_text)
     }
 
     fn background(&self, target: &canvas::DrawPass<'_>, palette: &Palette) -> Result<Rect> {
@@ -278,9 +310,14 @@ impl FlyoutFrame<'_> {
             Rect::from_xywh(0.0, 0.0, width, height_dip),
             menu::CORNER_RADIUS,
         );
-        // The composition surface owns the entire material, including its strength.
-        if !self.native {
-            let background = brush(target, Palette::rgba(palette.flyout, 1.0))?;
+        // The composition surface supplies the material. Only explicit panel
+        // text protection adds a backing to a native immersive menu.
+        let scrim = self.immersive.as_ref().filter(|ink| ink.scrim > 0.001);
+        if !self.native || scrim.is_some() {
+            let fill = scrim.map_or_else(|| Palette::rgba(palette.flyout, 1.0), |ink| {
+                [ink.base(), ink.base(), ink.base(), ink.scrim]
+            });
+            let background = brush(target, fill)?;
             if is_win11 {
                 // Match the inset of the composited material in the solid fallback.
                 let inset = menu::WIN11_BORDER_WIDTH;

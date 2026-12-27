@@ -1,5 +1,15 @@
 //! Draw each visible row once. The optional shadow mask omits full-color images.
-use super::{Brush, FlyoutFrame, Formats, Rect, Win11Columns, canvas, menu, win11_svg};
+use super::{Brush, FlyoutFrame, Formats, InkBrushes, Rect, Win11Columns, canvas, menu, win11_svg};
+
+impl<'a> InkBrushes<'a> {
+    fn primary(self, enabled: bool) -> &'a Brush {
+        if enabled { self.primary } else { self.disabled }
+    }
+
+    fn secondary(self, enabled: bool) -> &'a Brush {
+        if enabled { self.muted } else { self.disabled }
+    }
+}
 
 impl FlyoutFrame<'_> {
     pub(super) fn draw_actions(
@@ -7,22 +17,29 @@ impl FlyoutFrame<'_> {
         target: &canvas::DrawPass<'_>,
         fonts: &Formats,
         bar: &menu::ActionBar,
-        text: &Brush,
-        disabled: &Brush,
+        ink: InkBrushes<'_>,
+        shadow: bool,
     ) {
         for (index, button) in bar.buttons.iter().enumerate() {
             let rect = menu::action_button_rect(bar, index, self.width(), self.metrics.menu_height);
-            let brush = if button.enabled { text } else { disabled };
             let svg = button
                 .svg_icon
-                .and_then(|name| win11_svg::load_svg_bytes(name, self.dark));
+                .and_then(|name| win11_svg::load_svg_bytes(name, self.light_ink()));
             if !svg.is_some_and(|bytes| {
+                if shadow {
+                    return true;
+                }
                 let slot =
                     Rect::from_xywh(rect.x + (rect.width - 16.0) * 0.5, rect.y + 9.0, 16.0, 16.0);
                 target.draw_svg_bytes(&bytes, &slot, if button.enabled { 1.0 } else { 0.4 })
             }) {
                 let slot = Rect::from_xywh(rect.x, rect.y + 6.0, rect.width, 20.0);
-                target.clipped_icon(button.icon, &fonts.action_bar_icons, &slot, brush);
+                target.clipped_icon(
+                    button.icon,
+                    &fonts.action_bar_icons,
+                    &slot,
+                    ink.primary(button.enabled),
+                );
             }
             let label = Rect::from_xywh(
                 rect.x + 2.0,
@@ -30,7 +47,12 @@ impl FlyoutFrame<'_> {
                 (rect.width - 4.0).max(0.0),
                 18.0,
             );
-            target.clipped_cached_text(&button.label, &fonts.win11_action_label, &label, brush);
+            target.clipped_cached_text(
+                &button.label,
+                &fonts.win11_action_label,
+                &label,
+                ink.primary(button.enabled),
+            );
         }
     }
 
@@ -77,7 +99,7 @@ impl FlyoutFrame<'_> {
         }
         if let Some(bytes) = row
             .svg_icon
-            .and_then(|name| win11_svg::load_svg_bytes(name, self.dark))
+            .and_then(|name| win11_svg::load_svg_bytes(name, self.light_ink()))
         {
             if !shadow && !target.draw_svg_bytes(&bytes, &image(), opacity) && !row.icon.is_empty()
             {
@@ -108,7 +130,7 @@ impl FlyoutFrame<'_> {
         fonts: &Formats,
         row: &menu::Entry,
         top: f32,
-        secondary: &Brush,
+        ink: InkBrushes<'_>,
     ) {
         let width = self.width();
         let metrics = self.metrics;
@@ -135,9 +157,10 @@ impl FlyoutFrame<'_> {
                 glyph,
                 font,
                 &Rect::from_xywh(width - inset, top, 14.0, row_h),
-                secondary,
+                ink.secondary(row.enabled),
             );
         } else if !row.trailing.is_empty() {
+            let secondary = ink.secondary(row.enabled);
             if let Some(columns) = &self.layout.columns {
                 target.clipped_cached_text(
                     row.trailing.as_ref(),
@@ -165,9 +188,7 @@ impl FlyoutFrame<'_> {
         &self,
         target: &canvas::DrawPass<'_>,
         fonts: &Formats,
-        text: &Brush,
-        muted: &Brush,
-        disabled: &Brush,
+        ink: InkBrushes<'_>,
         shadow: bool,
     ) {
         let width = self.width();
@@ -187,8 +208,6 @@ impl FlyoutFrame<'_> {
             if row.id == 0 {
                 continue;
             }
-            let primary = if row.enabled { text } else { disabled };
-            let secondary = if row.enabled { muted } else { disabled };
             let label_right_pad = if let Some(columns) = columns {
                 columns.label_right_pad(row)
             } else {
@@ -200,7 +219,7 @@ impl FlyoutFrame<'_> {
                 }
             };
             if has_leading_icon {
-                self.draw_leading(target, fonts, row, top, primary, shadow);
+                self.draw_leading(target, fonts, row, top, ink.primary(row.enabled), shadow);
             }
             let label_format = if is_win11 {
                 &fonts.win11_menu_label
@@ -218,9 +237,9 @@ impl FlyoutFrame<'_> {
                     (width - label_left - label_right_pad).max(0.0),
                     row_h,
                 ),
-                primary,
+                ink.primary(row.enabled),
             );
-            self.draw_trailing(target, fonts, row, top, secondary);
+            self.draw_trailing(target, fonts, row, top, ink);
         }
     }
 }

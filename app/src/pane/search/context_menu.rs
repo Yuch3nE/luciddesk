@@ -45,16 +45,17 @@ impl Search {
         hwnd: HWND,
         position: isize,
         model: &GroupModel,
+        drawing: Option<&super::Drawing>,
         event: &Rc<RefCell<impl FnMut(Event) -> bool + 'static>>,
     ) {
         let anchor = Anchor::Point(self.menu_point(hwnd, position));
         invalidate(hwnd);
         let prepared = press::claim(hwnd, position);
         if !self.replacing && !self.selection.is_empty() {
-            self.show_item_menu(hwnd, anchor, model, prepared);
+            self.show_item_menu(hwnd, anchor, model, drawing, prepared);
         } else {
             drop(prepared);
-            show_background(hwnd, anchor, model, Rc::clone(event));
+            show_background(hwnd, anchor, model, drawing, Rc::clone(event));
         }
     }
 
@@ -63,6 +64,7 @@ impl Search {
         hwnd: HWND,
         anchor: Anchor,
         model: &GroupModel,
+        drawing: Option<&super::Drawing>,
         prepared: Option<press::Prepared>,
     ) {
         let items = self.selected();
@@ -74,7 +76,7 @@ impl Search {
         let selection = Rc::downgrade(self.menu_selection.insert(Rc::new(())));
         let owner = MenuOwner::capture(hwnd);
         let theme = model.theme;
-        let backdrop = FlyoutMaterial::panel(model);
+        let backdrop = FlyoutMaterial::panel(model, || drawing.map_or_else(Default::default, super::Drawing::menu_ink));
         let extended = shell_menu::extended_requested();
         shell_menu::defer(move || {
             let menu = ItemMenu {
@@ -99,13 +101,14 @@ fn show_background(
     hwnd: HWND,
     anchor: Anchor,
     model: &GroupModel,
+    drawing: Option<&super::Drawing>,
     event: Rc<RefCell<impl FnMut(Event) -> bool + 'static>>,
 ) {
     const SETTINGS: i32 = 201;
     const CLOSE: i32 = 202;
     let owner = MenuOwner::capture(hwnd);
     let theme = model.theme;
-    let backdrop = FlyoutMaterial::panel(model);
+    let backdrop = FlyoutMaterial::panel(model, || drawing.map_or_else(Default::default, super::Drawing::menu_ink));
     shell_menu::defer(move || {
         if !owner.is_current() {
             return;

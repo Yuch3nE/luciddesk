@@ -8,7 +8,7 @@ use crate::pane::{
         popup::{Content, HOVER_TIMER, Level, PopupFrame, REVEAL_TIMER, SUBMENU_SLIDE_MS, SUBMENU_SLIDE_TIMER},
         submenu_slide_offset,
     },
-    render::{FlyoutFrame, FlyoutShadow},
+    render::FlyoutFrame,
     theme,
     window::{WindowShape, common},
 };
@@ -124,10 +124,7 @@ impl Visuals {
         Self {
             surface: None,
             shape: WindowShape::default(),
-            shadow: FlyoutShadow::new(
-                level.appearance.backdrop.shadow_opacity(),
-                level.appearance.backdrop.shadow_style(),
-            ),
+            shadow: level.appearance.backdrop.text_shadow(),
             dark: theme::is_dark(level.appearance.theme),
             prepare_first_frame: downlevel,
             opacity,
@@ -149,7 +146,6 @@ impl Window {
     pub(super) fn paint(&mut self, hwnd: HWND) -> windows::core::Result<()> {
         let level = &self.level;
         let owner = level.owner;
-        let backdrop = level.appearance.backdrop;
         let rows = level.entries.rows();
         let action_bar = &level.action_bar;
         let metrics = self.input.metrics;
@@ -169,17 +165,22 @@ impl Window {
         }
         let first_frame = self.visual.surface.is_none();
         let window = windows::Win32::Foundation::HWND(hwnd);
+        let backdrop = level.appearance.backdrop;
+        let dark = self.visual.dark;
         let value = match &mut self.visual.surface {
             Some(surface) => surface,
             slot @ None => {
                 if let Some(popup) = self.content.picker_mut() {
                     popup.watch_owner(owner, hwnd)?;
                 }
-                slot.insert(Surface::new_flyout(window, self.visual.opacity)?)
+                slot.insert(Surface::new_flyout_with_glass(
+                    window, self.visual.opacity, backdrop.floating_glass(),
+                )?)
             }
         };
-        value.theme(window, self.visual.dark);
-        value.material(window, backdrop.resolve(self.visual.dark))?;
+        value.theme(window, dark);
+        let material = backdrop.resolve(dark);
+        value.material(window, material)?;
         if first_frame && metrics.win11 {
             value.inset_file_menu_material(width as u32, height as u32, scale);
         }
@@ -206,6 +207,14 @@ impl Window {
         );
         let clipped = value.has_composition_clip();
         let glass = value.uses_glass();
+        // An opaque system fallback uses theme colors even for immersive menus.
+        let immersive = if value.native && (value.has_live_backdrop()
+            || matches!(material, luciddesk_core::Backdrop::Solid { .. }))
+        {
+            backdrop.immersive_ink()
+        } else {
+            None
+        };
 
         match &mut self.content {
             Content::Picker(popup) => popup.paint(
@@ -213,7 +222,7 @@ impl Window {
                 scale,
                 &self.visual.highlights.rows,
                 value.native,
-                self.visual.dark,
+                dark,
                 glass,
                 clipped,
                 self.visual.reveal,
@@ -229,7 +238,8 @@ impl Window {
                     action_highlights: &self.visual.highlights.actions,
                     metrics,
                     native: value.native,
-                    dark: backdrop.dark_palette(self.visual.dark, value.native),
+                    dark,
+                    immersive,
                     glass,
                     composition_clip: clipped,
                 },

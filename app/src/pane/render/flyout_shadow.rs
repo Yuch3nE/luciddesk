@@ -1,19 +1,21 @@
 use super::canvas;
-use luciddesk_core::TextShadowStyle;
+use luciddesk_core::{TextShadow, TextShadowStyle};
 use windows::canvas::{Bitmap, Brush, ColorF, Rect};
 
 /// One instance per popup. Its rows, scale and surface stay fixed until dismissal.
 /// Hover and keyboard selection change the background, never the glyph mask.
 #[derive(Default)]
 pub(in crate::pane) struct FlyoutShadow {
+    mode: TextShadow,
     opacity: f32,
     style: TextShadowStyle,
     cached: Option<(bool, TextShadowStyle, Bitmap)>,
 }
 
 impl FlyoutShadow {
-    pub(in crate::pane) fn new(opacity: f32, style: TextShadowStyle) -> Self {
+    pub(in crate::pane) fn new(mode: TextShadow, opacity: f32, style: TextShadowStyle) -> Self {
         Self {
+            mode,
             opacity,
             style,
             cached: None,
@@ -27,7 +29,9 @@ impl FlyoutShadow {
         dark: bool,
         draw_ink: impl FnOnce(&Brush, &Brush, &Brush),
     ) {
-        if self.opacity <= 0.0 {
+        // Resolve against the actual foreground on each paint. A solid
+        // background or a theme change can reverse it while the popup is open.
+        if self.opacity <= 0.0 || self.mode == TextShadow::Off || (self.mode == TextShadow::Auto && !dark) {
             return;
         }
         if self
@@ -44,8 +48,7 @@ impl FlyoutShadow {
             }
         }
         if let Some((_, _, mask)) = &self.cached {
-            // Strongly soften white shadows behind dark ink in Light mode so
-            // menu captions stay crisp without chalky outlines.
+            // Dark ink reaches this branch only for manually enabled shadows.
             let effective = if dark {
                 self.opacity
             } else {

@@ -113,9 +113,8 @@ pub(super) fn handle(
             shell_menu::prewarm_if_enabled();
             Ok(false)
         }
-        Event::ToggleMenuFollowsStrength => {
-            let flag = &interface_flags::MENU_FOLLOWS_STRENGTH;
-            flag.save(&state.borrow().store, !flag.get())?;
+        Event::ToggleImmersiveMenu => {
+            interface_flags::save_immersive_menu(&state.borrow().store, !interface_flags::immersive_menu())?;
             Ok(false)
         }
         Event::SetPanelIconDisplay(target, display) => {

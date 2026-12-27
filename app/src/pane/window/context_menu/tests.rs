@@ -538,7 +538,8 @@ fn right_clicking_another_pane_clears_its_predecessors_selection() {
         assert_ne!(SetTimer(hwnd, 98, 50, Some(dismiss_menu)), 0);
     }
     let point = (usize::from(anchor.x as u16) | (usize::from(anchor.y as u16) << 16)).cast_signed();
-    let request = Request::capture(hwnd, hwnd as usize, point, &current.borrow());
+    let renderer = crate::pane::render::Renderer::new().unwrap();
+    let request = Request::capture(hwnd, hwnd as usize, point, &current.borrow(), &renderer);
     request.show(&current, &events);
     unsafe {
         KillTimer(hwnd, 98);

@@ -184,6 +184,24 @@ impl Ink {
         self.sample.as_ref().is_some_and(Sample::is_live)
     }
 
+    pub(super) fn menu_ink(&self, anchor: [f32; 2]) -> Option<(bool, f32)> {
+        let sample = self.sample.as_ref()?;
+        let [x, y] = anchor;
+        let area = [x - 12., y - 8., 24., 16.];
+        match self.mode {
+            AdaptiveText::Off => None,
+            AdaptiveText::Panel => {
+                let light = self.panel_light.unwrap_or_else(|| sample.evaluate_panel(self.panel_bounds, None));
+                Some((light, sample.evaluate_shadow_for_ink(area, light)))
+            }
+            AdaptiveText::Local => {
+                // Freeze the tone under the invoking item for the whole menu tree.
+                let (light, shadow, _) = sample.evaluate(area, None, false);
+                Some((light, shadow))
+            }
+        }
+    }
+
     pub(super) fn queue_busy(&mut self, now: Instant) {
         // The surface owns the actual retry. Ease the following ink-only frames.
         self.busy_until = Some(now + Duration::from_millis(300));
@@ -831,6 +849,23 @@ mod tests {
         assert_eq!(ink.sample_style(area), (1., None));
         assert!(!ink.finish());
         assert!(!ink.sync(Some(Sample::split_at(120.))));
+    }
+
+    #[test]
+    fn immersive_menu_uses_the_current_panel_or_anchor_tone() {
+        let mut ink = Ink::default();
+        assert!(ink.menu_ink([210., 30.]).is_none());
+        ink.sync(Some(Sample::split_at(180.)));
+        for mode in [AdaptiveText::Panel, AdaptiveText::Local, AdaptiveText::Off] {
+            ink.begin(true, 1., 1., true, mode, (240., 120.), None);
+            let left = ink.menu_ink([30., 30.]).map(|pair| pair.0);
+            let right = ink.menu_ink([210., 30.]).map(|pair| pair.0);
+            match mode {
+                AdaptiveText::Panel => assert_eq!((left, right), (Some(true), Some(true))),
+                AdaptiveText::Local => assert_eq!((left, right), (Some(true), Some(false))),
+                AdaptiveText::Off => assert_eq!((left, right), (None, None)),
+            }
+        }
     }
 
     #[test]

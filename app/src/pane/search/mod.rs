@@ -1412,7 +1412,7 @@ pub(super) fn create(
                             button, width, TOP + ROW_INSET + (row - state.scroll) as f32 * ROW,
                         ) {
                             let anchor = super::menu::screen_button(hwnd, bounds, dpi_scale);
-                            state.show_item_menu(hwnd, anchor, &model.borrow(), None);
+                            state.show_item_menu(hwnd, anchor, &model.borrow(), drawing.as_ref(), None);
                         }
                         if let Some(tip) = &mut tooltip { tip.hide(); }
                         invalidate(hwnd);
@@ -1614,7 +1614,7 @@ pub(super) fn create(
                 }
                 WM_CONTEXTMENU => {
                     if let Some(tip) = &mut tooltip { tip.hide(); }
-                    state.show_context_menu(hwnd, lp, &model.borrow(), &callback);
+                    state.show_context_menu(hwnd, lp, &model.borrow(), drawing.as_ref(), &callback);
                     return Some(0);
                 }
                 WM_PAINT => {

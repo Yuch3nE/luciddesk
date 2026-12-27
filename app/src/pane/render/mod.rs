@@ -124,6 +124,13 @@ impl Renderer {
         self.protection.needs_repaint(self.protection_sample.as_ref())
     }
 
+    pub(super) fn menu_ink(&self, anchor: [f32; 2]) -> super::menu::MenuInk {
+        super::menu::MenuInk {
+            adaptive: self.ink.menu_ink(anchor),
+            protection: self.protection.target(),
+        }
+    }
+
     pub(super) fn ink_redraw(&self) -> Redraw {
         self.ink.pending
     }

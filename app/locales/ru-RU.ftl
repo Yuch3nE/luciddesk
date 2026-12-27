@@ -915,12 +915,12 @@ ui-adaptive-text-local = { "Локально" }
 ui-text-contrast-backing = { "Подложка для текста" }
 
 # 提高文字可读性；关闭后保留原始通透效果。
-ui-menu-follows-strength = { "Интенсивность материала как у панели" }
-ui-menu-follows-strength-description = { "Контекстные меню и подменю используют интенсивность материала панели. Если отключено, используется значение по умолчанию (0)." }
+ui-menu-immersive = { "Иммерсивные контекстные меню" }
+ui-menu-immersive-description = { "Применять интенсивность материала и стиль текста панели. На некоторых фонах текст может быть плохо виден." }
 ui-text-readability = { "Читаемость текста" }
 ui-improve-text-readability-disable-to-preserve-full-transparency = { "Добавляет светлую или тёмную подложку на всю панель и отключает адаптивный цвет текста." }
 ui-text-shadow = { "Тень текста" }
-ui-text-shadow-description = { "«Авто» добавляет мягкую тень только там, где фон слишком яркий или пёстрый." }
+ui-text-shadow-description = { "«Авто» добавляет тень только к светлому тексту и лишь при необходимости." }
 ui-text-shadow-on = { "Вкл." }
 ui-text-shadow-off = { "Выкл." }
 ui-text-shadow-style = { "Стиль тени" }

@@ -125,7 +125,7 @@ fn split_settings_and_menu_trees_attach_floating_glass_on_first_material() {
         return;
     }
     let _sta = crate::pane::test_support::apartment();
-    for role in [FloatingGlass::Window, FloatingGlass::Menu] {
+    for role in [FloatingGlass::Window, FloatingGlass::Menu, FloatingGlass::Immersive] {
         let menu = role != FloatingGlass::Window;
         let window = windows_window::Window::new("Split floating background")
             .size(240, 160)

@@ -425,6 +425,7 @@ fn flyout_shadow_is_local_to_glyphs_and_fades_on_both_themes() {
                         metrics: menu::RowMetrics::new(&rows, None, false, scale),
                         native: true,
                         dark,
+                        immersive: None,
                         glass: false,
                         composition_clip: false,
                     },
@@ -437,10 +438,10 @@ fn flyout_shadow_is_local_to_glyphs_and_fades_on_both_themes() {
             luciddesk_core::TextShadowStyle::Windows,
             luciddesk_core::TextShadowStyle::Soft,
         ] {
-            let mut strong = FlyoutShadow::new(0.6, style);
+            let mut strong = FlyoutShadow::new(luciddesk_core::TextShadow::On, 0.6, style);
             for dark in [true, false] {
                 let plain = render(dark, &mut FlyoutShadow::default());
-                let half = render(dark, &mut FlyoutShadow::new(0.3, style));
+                let half = render(dark, &mut FlyoutShadow::new(luciddesk_core::TextShadow::On, 0.3, style));
                 let full = render(dark, &mut strong);
                 assert!(full == render(dark, &mut strong), "cached shadow changed the frame");
                 // Compare only the halo outside the original glyph coverage.

@@ -295,6 +295,10 @@ pub(super) struct ProtectionScrim {
 }
 
 impl ProtectionScrim {
+    pub(super) fn target(&self) -> f32 {
+        self.target
+    }
+
     fn resolve(&self, sample: Option<&super::acrylic::refraction::Sample>) -> f32 {
         if self.base > 0.0 && let Some(sample) = sample {
             let worst = sample.worst_rgb(self.bounds, self.light_text);

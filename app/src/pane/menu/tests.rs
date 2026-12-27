@@ -104,85 +104,282 @@ fn icon_menu_matches_active_panel_and_preserves_list_mode() {
     }
 }
 
+fn panel_material(material: Backdrop, mode: TextShadow) -> FlyoutMaterial {
+    FlyoutMaterial::Panel { material, mode, style: TextShadowStyle::Windows }
+}
+
 #[test]
-fn panel_menu_shadows_use_effective_strength_while_tray_and_picker_keep_their_defaults() {
-    for dark in [true, false] {
-        for base in [Backdrop::Mica, Backdrop::Acrylic] {
-            for strength in 0..=100 {
-                let tuned = base.with_strength(strength);
-                let panel = FlyoutMaterial::Panel(tuned, TextShadow::Auto, TextShadowStyle::Windows);
-                assert_eq!(panel.resolve(dark), tuned);
-                assert_eq!(FlyoutMaterial::Standard(tuned).resolve(dark), base);
-                assert_eq!(FlyoutMaterial::Standard(tuned).shadow_opacity(), 0.0);
-                let expected = if strength < 20 {
-                    0.6 - f32::from(strength) * 0.012
-                } else {
-                    0.0
-                };
-                assert!((panel.shadow_opacity() - expected).abs() < 1e-6);
-                assert_eq!(
-                    FlyoutMaterial::Panel(tuned, TextShadow::Off, TextShadowStyle::Windows).shadow_opacity(),
-                    0.0
-                );
-            }
+fn immersive_material_preserves_panel_values_and_respects_text_overrides() {
+    use luciddesk_core::{AdaptiveText, PanelText};
+    let mut model = test_model("Immersive");
+    model.dark = false;
+    model.options.text = PanelText::Auto;
+    model.options.text_shadow = TextShadow::Auto;
+    model.options.adaptive_text = AdaptiveText::Panel;
+    model.options.text_protection = false;
+    let source = MenuInk { adaptive: Some((true, 0.35)), protection: 0.55 };
+    for material in [
+        Backdrop::Acrylic.with_strength(0), Backdrop::Mica.with_strength(5),
+        Backdrop::LiquidGlass.with_strength(0), Backdrop::MicaAlt,
+        Backdrop::Solid { color: 0x0012_3456, opacity: 0.23 },
+    ] {
+        model.backdrop = material;
+        let policy = FlyoutMaterial::immersive(&model, source);
+        assert_eq!(policy.resolve(true), material);
+        assert_eq!(policy.resolve(false), material);
+        assert_eq!(policy.floating_glass(), crate::pane::acrylic::FloatingGlass::Immersive);
+        let ink = policy.immersive_ink().unwrap();
+        assert!(ink.light_text);
+        assert_eq!(ink.scrim, 0.);
+        assert_eq!(policy.shadow_opacity(), 0.35);
+    }
+    assert!(FlyoutMaterial::immersive(&model, MenuInk::default()).immersive_ink().unwrap().light_text);
+    model.backdrop = Backdrop::LiquidGlass.with_strength(0);
+    for text in [PanelText::Dark, PanelText::Light, PanelText::Auto] {
+        model.options.text = text;
+        for protect in [false, true] {
+            model.options.text_protection = protect;
+            let policy = FlyoutMaterial::immersive(&model, source);
+            let ink = policy.immersive_ink().unwrap();
+            let base = crate::pane::theme::panel_contrast(model.backdrop, false, text, true);
+            let sampled = !protect && text == PanelText::Auto;
+            assert_eq!(ink.light_text, sampled || base.light_text);
+            assert_eq!(ink.scrim, if protect { base.scrim.max(0.55) } else { 0. });
+            let expected = crate::pane::theme::panel_shadow_opacity(
+                TextShadow::Auto, model.backdrop, ink.light_text, protect, ink.scrim,
+            );
+            assert_eq!(policy.shadow_opacity(), if sampled { 0.35 } else { expected });
         }
-        for base in [Backdrop::Acrylic, Backdrop::Mica, Backdrop::LiquidGlass] {
-            for strength in [0, 50, 100] {
-                let tuned = base.with_strength(strength);
-                assert_eq!(FlyoutMaterial::Picker(tuned).resolve(dark), base);
-                assert_eq!(FlyoutMaterial::Standard(tuned).resolve(dark), base);
-                assert_eq!(FlyoutMaterial::Panel(tuned, TextShadow::Auto, TextShadowStyle::Windows).resolve(dark), tuned);
-            }
-        }
-        assert_eq!(FlyoutMaterial::Picker(Backdrop::Acrylic).shadow_opacity(), 0.0);
-        assert_eq!(
-            FlyoutMaterial::Panel(Backdrop::MicaAlt, TextShadow::Auto, TextShadowStyle::Windows).resolve(dark),
-            Backdrop::MicaAlt
-        );
-        let solid = Backdrop::Solid {
-            color: 0x112233,
-            opacity: 0.3,
-        };
-        assert_eq!(
-            FlyoutMaterial::Panel(solid, TextShadow::Auto, TextShadowStyle::Windows).resolve(dark),
-            solid
-        );
-        assert!(
-            FlyoutMaterial::Panel(solid, TextShadow::Auto, TextShadowStyle::Windows).shadow_opacity() > 0.0
-        );
-        let opaque_solid = Backdrop::Solid {
-            color: 0x112233,
-            opacity: 0.5,
-        };
-        assert_eq!(
-            FlyoutMaterial::Panel(opaque_solid, TextShadow::Auto, TextShadowStyle::Windows).shadow_opacity(),
-            0.0
-        );
-        assert_eq!(
-            FlyoutMaterial::Panel(solid, TextShadow::On, TextShadowStyle::Windows).shadow_opacity(),
-            0.6
-        );
-        assert_eq!(
-            FlyoutMaterial::Standard(solid).resolve(dark),
-            Backdrop::Solid {
-                color: luciddesk_window::control_style::Palette::for_theme(dark).flyout,
-                opacity: 0.85,
-            }
-        );
-        let translucent = Backdrop::Translucent { opacity: 0.4 };
-        assert_eq!(
-            FlyoutMaterial::Panel(translucent, TextShadow::Auto, TextShadowStyle::Windows).resolve(dark),
-            translucent
-        );
-        assert_eq!(
-            FlyoutMaterial::Standard(translucent).resolve(dark),
-            Backdrop::Translucent { opacity: 1.0 }
-        );
     }
 }
 
 #[test]
-fn solid_panel_menu_ink_contrasts_with_the_actual_fill_without_a_scrim() {
+fn immersive_win11_uses_panel_ink_for_actions_rows_and_svg_and_draws_protection() {
+    use luciddesk_core::PanelText;
+    let _sta = apartment();
+    let mut model = test_model("Immersive");
+    model.backdrop = Backdrop::LiquidGlass;
+    model.dark = false;
+    let renderer = FlyoutRenderer::new().unwrap();
+    let rows = [entry(1, "Open", "", "Enter")];
+    let bar = ActionBar {
+        bottom: false,
+        buttons: vec![ActionButton {
+            id: 2, enabled: true, icon: "\u{e8c8}", svg_icon: Some("windows.copy.svg"),
+            label: "Copy".into(), shortcut: "",
+        }],
+    };
+    let metrics = RowMetrics::new(&rows, Some(&bar), true, 1.);
+    let layout = renderer.measure(&rows, Some(&bar), true);
+    let (width, height) = (240, metrics.menu_height.ceil() as u32);
+    let device = crate::pane::native_graphics::gpu_device().unwrap();
+    let bitmap = crate::pane::canvas::Offscreen::new(&device, width, height).unwrap();
+    let render = |text, protection, shadow| {
+        let mut options = model.options;
+        options.text = text;
+        options.text_protection = protection;
+        options.text_shadow = shadow;
+        let mut panel = test_model("Menu");
+        panel.backdrop = model.backdrop;
+        panel.dark = model.dark;
+        panel.options = options;
+        let policy = FlyoutMaterial::immersive(&panel, MenuInk::default());
+        let frame = FlyoutFrame {
+            layout: &layout, size: (width, height), rows: &rows, highlights: &[],
+            action_bar: Some(&bar), action_highlights: &[], metrics, native: true,
+            dark: false, glass: true, immersive: policy.immersive_ink(), composition_clip: false,
+        };
+        renderer.paint(&bitmap.target, &frame, &mut policy.text_shadow()).unwrap();
+        bitmap.pixels().unwrap()
+    };
+    let dark = render(PanelText::Dark, false, TextShadow::Off);
+    let light = render(PanelText::Light, false, TextShadow::Off);
+    let protected = render(PanelText::Light, true, TextShadow::Off);
+    let shadowed = render(PanelText::Light, false, TextShadow::On);
+    let row_top = metrics.row_top(0, 0, Some(&bar)) as usize;
+    let at = |x, y| (y * width as usize + x) * 4;
+    let peak = |pixels: &[u8], y: std::ops::Range<usize>| {
+        pixels[at(12, y.start)..at(12, y.end)].as_chunks::<4>().0.iter()
+            .max_by_key(|p| p[3]).copied().unwrap()
+    };
+    for y in [30..row_top - 4, row_top..row_top + metrics.height as usize] {
+        assert!(peak(&light, y.clone())[1] > 160);
+        assert!(peak(&dark, y.clone())[1] < 80);
+        let range = at(0, y.start)..at(0, y.end);
+        assert_ne!(&light[range.clone()], &shadowed[range]);
+    }
+    let icon = at(0, 10)..at(0, 29);
+    assert_ne!(&light[icon.clone()], &dark[icon]);
+    let blank = at(15, 25);
+    assert_eq!(light[blank + 3], 0);
+    assert!(protected[blank + 3] > 0 && protected[blank + 1] == 0);
+}
+
+#[test]
+fn standard_menus_ignore_panel_strength_and_remain_readable_over_extreme_backgrounds() {
+    use crate::pane::acrylic::{glass_menu_veil, material_colors};
+    use luciddesk_window::control_style::{Palette, relative_luminance, relative_luminance_f32};
+
+    for dark in [false, true] {
+        let palette = Palette::defaults(dark);
+        // Shortcuts have less contrast than commands. Test each side of a
+        // black/white boundary separately, even under the hover highlight.
+        let check = |rgb: [u8; 3], coverage: f32| {
+            let ink = relative_luminance(palette.muted);
+            for behind in [0., 1.] {
+                for hover in [0., palette.flyout_hover(1.)[3]] {
+                    let bg = rgb.map(|c| {
+                        let value = f32::from(c) / 255. * coverage + behind * (1. - coverage);
+                        value * (1. - hover) + if dark { hover } else { 0. }
+                    });
+                    let luma = relative_luminance_f32(bg);
+                    let ratio = (ink.max(luma) + 0.05) / (ink.min(luma) + 0.05);
+                    assert!(ratio >= 4.5, "dark={dark} bg={bg:?} contrast={ratio}");
+                }
+            }
+        };
+        for base in [Backdrop::Acrylic, Backdrop::Mica, Backdrop::LiquidGlass] {
+            for strength in 0..=100 {
+                let requested = base.with_strength(strength);
+                let menu = panel_material(requested, TextShadow::Auto);
+                assert_eq!(menu.resolve(dark), base);
+                assert_eq!(menu.shadow_opacity(), panel_material(base, TextShadow::Auto).shadow_opacity());
+            }
+            if base == Backdrop::LiquidGlass {
+                let veil = glass_menu_veil(dark);
+                assert_eq!(veil.A, if dark { 222 } else { 204 });
+                check([veil.R, veil.G, veil.B], f32::from(veil.A) / 255.);
+            } else {
+                let (luminosity, tint) = material_colors(base, dark);
+                let transmitted = (1. - f32::from(luminosity.A) / 255.) * (1. - f32::from(tint.A) / 255.);
+                check([tint.R, tint.G, tint.B], 1. - transmitted);
+            }
+        }
+        let solid = Backdrop::Solid { color: 0x0012_3456, opacity: 0. };
+        let Backdrop::Solid { color, opacity } = panel_material(solid, TextShadow::Auto).resolve(dark) else {
+            panic!("expected a solid menu");
+        };
+        assert_eq!(color, palette.flyout);
+        assert_eq!(opacity, 0.96);
+        check([(color >> 16) as u8, (color >> 8) as u8, color as u8], opacity);
+    }
+}
+
+#[test]
+fn menus_keep_manual_shadows_and_window_defaults() {
+    use crate::pane::acrylic::FloatingGlass;
+    for base in [Backdrop::Mica, Backdrop::MicaAlt, Backdrop::Acrylic, Backdrop::LiquidGlass] {
+        let tuned = base.with_strength(0);
+        for policy in [FlyoutMaterial::Standard(tuned), FlyoutMaterial::Picker(tuned)] {
+            assert_eq!(policy.floating_glass(), FloatingGlass::Window);
+            assert_eq!(policy.resolve(false), base);
+            assert_eq!(policy.shadow_opacity(), 0.);
+        }
+        assert_eq!(panel_material(tuned, TextShadow::Off).shadow_opacity(), 0.);
+        assert_eq!(panel_material(tuned, TextShadow::On).shadow_opacity(), 0.6);
+        if base != Backdrop::LiquidGlass {
+            assert_eq!(panel_material(tuned, TextShadow::Auto).shadow_opacity(), 0.);
+        }
+    }
+    let translucent = Backdrop::Translucent { opacity: 0. };
+    assert_eq!(panel_material(translucent, TextShadow::Auto).resolve(false),
+        Backdrop::Translucent { opacity: 1. });
+}
+
+#[test]
+fn both_menu_styles_use_the_configured_theme_for_labels_and_shortcuts() {
+    let _sta = apartment();
+    let renderer = FlyoutRenderer::new().unwrap();
+    let rows = [entry(1, "打开", "", "Enter")];
+    let bar = ActionBar {
+        bottom: false,
+        buttons: vec![ActionButton {
+            id: 2, enabled: true, icon: "", svg_icon: None, label: "复制".into(), shortcut: "",
+        }],
+    };
+    for action_bar in [None, Some(&bar)] {
+        let metrics = RowMetrics::new(&rows, action_bar, action_bar.is_some(), 1.);
+        let (width, height) = (240, metrics.menu_height.ceil() as u32);
+        let device = crate::pane::native_graphics::gpu_device().unwrap();
+        let bitmap = crate::pane::canvas::Offscreen::new(&device, width, height).unwrap();
+        for dark in [false, true] {
+            let frame = FlyoutFrame {
+                layout: &renderer.measure(&rows, action_bar, metrics.win11),
+                size: (width, height), rows: &rows, highlights: &[],
+                action_bar, action_highlights: &[], metrics,
+                native: true, dark, immersive: None, glass: true, composition_clip: false,
+            };
+            renderer.paint(&bitmap.target, &frame, &mut FlyoutShadow::default()).unwrap();
+            let pixels = bitmap.pixels().unwrap();
+            let check = |x: std::ops::Range<usize>, y: std::ops::Range<usize>| {
+                let peak = pixels.chunks_exact(width as usize * 4)
+                    .skip(y.start).take(y.len())
+                    .flat_map(|line| line[x.start * 4..x.end * 4].as_chunks::<4>().0)
+                    .max_by_key(|pixel| pixel[3]).unwrap();
+                assert!(peak[3] > 100 && (peak[1] > peak[3] / 2) == dark, "dark={dark} peak={peak:?}");
+            };
+            let top = metrics.row_top(0, 0, action_bar) as usize;
+            check(10..115, top..top + metrics.height as usize);
+            check(125..231, top..top + metrics.height as usize);
+            if action_bar.is_some() {
+                check(20..220, 25..top - 4);
+            }
+        }
+    }
+}
+
+#[test]
+fn glass_menu_auto_shadows_follow_ink_and_keep_shortcuts_and_disabled_labels_distinct() {
+    let _sta = apartment();
+    let renderer = FlyoutRenderer::new().unwrap();
+    let mut disabled = entry(3, "向右移动", "", "");
+    disabled.enabled = false;
+    let rows = [
+        entry(1, "新建标签页", "", ""),
+        entry(2, "向左移动", "", ""),
+        disabled,
+        entry(4, "分离为独立面板", "", ""),
+        entry(5, "关闭标签页", "", "Ctrl+W"),
+        entry(6, "刷新", "", "F5"),
+    ];
+    let scale = 1.5;
+    let metrics = RowMetrics::new(&rows, None, false, scale);
+    let (width, height) = (324, (metrics.menu_height * scale).ceil() as u32);
+    let device = crate::pane::native_graphics::gpu_device().unwrap();
+    let bitmap = crate::pane::canvas::Offscreen::new(&device, width, height).unwrap();
+    let layout = renderer.measure(&rows, None, false);
+    let render = |dark, glass, shadow: &mut FlyoutShadow| {
+        let frame = FlyoutFrame {
+            layout: &layout, size: (width, height), rows: &rows, highlights: &[],
+            action_bar: None, action_highlights: &[], metrics, native: true,
+            dark, immersive: None, glass, composition_clip: false,
+        };
+        renderer.paint(&bitmap.target, &frame, shadow).unwrap();
+        bitmap.pixels().unwrap()
+    };
+    let policy = |mode| panel_material(Backdrop::LiquidGlass, mode);
+    let mut auto = policy(TextShadow::Auto).text_shadow();
+    // Reuse one popup across a theme flip, including its cached dark-theme mask.
+    assert!(render(true, true, &mut auto) != render(true, true, &mut FlyoutShadow::default()));
+    let after = render(false, true, &mut auto);
+    assert!(after == render(false, true, &mut FlyoutShadow::default()));
+    assert!(after != render(false, true, &mut policy(TextShadow::On).text_shadow()));
+    assert!(after != render(false, false, &mut auto));
+    let peak = |row: usize, start: usize, end: usize| {
+        let y = (metrics.row_top(row, 0, None) * scale) as usize;
+        after.chunks_exact(width as usize * 4)
+            .skip(y).take((metrics.height * scale) as usize)
+            .flat_map(|line| line[start * 4..end * 4].chunks_exact(4))
+            .map(|pixel| pixel[3]).max().unwrap()
+    };
+    let primary = peak(1, 12, 200);
+    let disabled = peak(2, 12, 200);
+    let shortcut = peak(4, 210, 312);
+    assert!(primary > shortcut && shortcut > disabled && disabled > 90);
+}
+
+#[test]
+fn solid_panel_menu_uses_theme_colors_even_when_the_panel_is_the_opposite_color() {
     let _sta = apartment();
     let window = windows_window::Window::new("Solid menu contrast")
         .size(240, 48)
@@ -200,16 +397,14 @@ fn solid_panel_menu_ink_contrasts_with_the_actual_fill_without_a_scrim() {
                 color,
                 opacity: 1.0,
             };
-            let policy = FlyoutMaterial::Panel(solid, TextShadow::Auto, TextShadowStyle::Windows);
-            assert_eq!(policy.resolve(dark), solid);
-            assert_eq!(policy.dark_palette(dark, false), dark);
-            assert_eq!(
-                FlyoutMaterial::Standard(solid).dark_palette(dark, true),
-                dark
-            );
-            assert_eq!(FlyoutMaterial::Picker(solid).dark_palette(dark, true), dark);
+            let policy = panel_material(solid, TextShadow::Auto);
+            let fill = policy.resolve(dark);
+            assert_eq!(fill, Backdrop::Solid {
+                color: luciddesk_window::control_style::Palette::for_theme(dark).flyout,
+                opacity: 0.96,
+            });
             surface.theme(hwnd, dark);
-            surface.material(hwnd, solid).unwrap();
+            surface.material(hwnd, fill).unwrap();
             let target = surface.begin_frame(240, 48).unwrap();
             renderer
                 .paint(
@@ -223,11 +418,12 @@ fn solid_panel_menu_ink_contrasts_with_the_actual_fill_without_a_scrim() {
                         action_highlights: &[],
                         metrics: RowMetrics::new(&rows, None, false, 1.0),
                         native: surface.native,
-                        dark: policy.dark_palette(dark, surface.native),
+                        dark,
+                        immersive: None,
                         glass: false,
                         composition_clip: surface.has_composition_clip(),
                     },
-                    &mut FlyoutShadow::new(policy.shadow_opacity(), policy.shadow_style()),
+                    &mut policy.text_shadow(),
                 )
                 .unwrap();
             // Present rotates the swap chain. Inspect the frame we just drew.
@@ -242,7 +438,7 @@ fn solid_panel_menu_ink_contrasts_with_the_actual_fill_without_a_scrim() {
             assert!(interior.clone().all(|row| row[150 * 4 + 3] == 0));
             assert!(
                 peak[3] > 200
-                    && if color == 0 {
+                    && if dark {
                         peak[1] > 170
                     } else {
                         peak[1] < 80
@@ -282,10 +478,11 @@ fn dark_win11_submenu_border_preserves_fractional_pixel_coverage() {
                         metrics: RowMetrics::new(&rows, None, true, scale),
                         native: true,
                         dark: true,
+                        immersive: None,
                         glass: false,
                         composition_clip: clipped,
                     },
-                    &mut FlyoutShadow::new(0.0, TextShadowStyle::Windows),
+                    &mut FlyoutShadow::default(),
                 )
                 .unwrap();
             let pixels = surface.readback().unwrap();
@@ -326,7 +523,7 @@ fn panel_menu_content_leaves_the_composited_material_uncovered() {
         surface.theme(hwnd, dark);
         for base in [Backdrop::Mica, Backdrop::Acrylic] {
             for strength in [0, 10, 49, 50, 100] {
-                let policy = FlyoutMaterial::Panel(base.with_strength(strength), TextShadow::Auto, TextShadowStyle::Windows);
+                let policy = panel_material(base.with_strength(strength), TextShadow::Auto);
                 let material = policy.resolve(dark);
                 surface.material(hwnd, material).unwrap();
                 let target = surface.begin_frame(240, 48).unwrap();
@@ -344,10 +541,11 @@ fn panel_menu_content_leaves_the_composited_material_uncovered() {
                             metrics: RowMetrics::new(&rows, None, false, 1.0),
                             native: surface.native,
                             dark,
+                            immersive: None,
                             glass: false,
                             composition_clip: surface.has_composition_clip(),
                         },
-                        &mut FlyoutShadow::new(policy.shadow_opacity(), policy.shadow_style()),
+                        &mut policy.text_shadow(),
                     )
                     .unwrap();
                 // Only glyphs, their shadows and borders sit above the material.
@@ -816,7 +1014,7 @@ fn columns_submenu_opens_on_hover_and_keyboard() {
             hwnd,
             Anchor::Point(POINT { x: 100, y: 100 }),
             luciddesk_core::PanelTheme::Dark,
-            FlyoutMaterial::Panel(Backdrop::Acrylic, TextShadow::Auto, TextShadowStyle::Windows),
+            panel_material(Backdrop::Acrylic, TextShadow::Auto),
             vec![parent, other],
         );
         unsafe {
@@ -958,7 +1156,7 @@ fn owner_menu_button_dismisses_without_rearming() {
             hwnd,
             screen_button(hwnd, bounds, scale),
             luciddesk_core::PanelTheme::Dark,
-            FlyoutMaterial::Panel(Backdrop::Acrylic, TextShadow::Auto, TextShadowStyle::Windows),
+            panel_material(Backdrop::Acrylic, TextShadow::Auto),
             pane_entries(&model, false, None),
         ),
         0

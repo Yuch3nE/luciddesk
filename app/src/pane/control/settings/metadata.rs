@@ -2,10 +2,12 @@
 use super::*;
 use luciddesk_api::FolderColumn;
 use SettingValue::{Boolean, Number, Text};
-const FLAGS: [(&str, &str, bool); 7] = [
+
+const MENU_MODE: &str = "interface.menu_appearance";
+const LEGACY_FOLLOW: &str = "interface.menu_follows_strength";
+const FLAGS: [(&str, &str, bool); 6] = [
     ("interface.title_emoji_color", "pane_title_emoji_color", true),
     ("interface.compact_menu", "pane_compact_menu", true),
-    ("interface.menu_follows_strength", "pane_menu_follows_strength", false),
     ("panel_defaults.icon_only", "pane_icon_only", false),
     ("interface.header_divider", "pane_header_divider", true),
     ("interface.tab_left_aligned", "pane_tab_left_aligned", false),
@@ -21,7 +23,7 @@ pub(super) fn contains(key: &str) -> bool {
         || FOLDER_COLUMN_FLAGS.iter().any(|&(_, name)| name == key)
         || matches!(
             key,
-            "interface.system_corners"
+            MENU_MODE | LEGACY_FOLLOW | "interface.system_corners"
                 | "interface.tab_style"
                 | "panel_defaults.icon_size"
                 | "interface.snap_gap"
@@ -33,8 +35,18 @@ pub(super) fn contains(key: &str) -> bool {
                 | "backup.keep"
         )
 }
+pub(super) fn menu_name(immersive: bool) -> &'static str {
+    if immersive { "immersive" } else { "standard" }
+}
+
+fn set_menu(values: &mut BTreeMap<String, SettingValue>, immersive: bool) {
+    values.insert(MENU_MODE.into(), Text(menu_name(immersive).into()));
+    values.insert(LEGACY_FOLLOW.into(), Boolean(immersive));
+}
+
 pub(super) fn read(store: &WorkspaceStore) -> Result<BTreeMap<String, SettingValue>, String> {
     let mut values = BTreeMap::new();
+    set_menu(&mut values, interface_flags::read_immersive_menu(store)?);
     values.insert("panel_defaults.icon_size".into(), Text(interface_flags::read_icon_size(store)?.name().into()));
     values.insert("interface.system_corners".into(), Text(interface_flags::read_system_corners(store)?.name().into()));
     values.insert("interface.tab_style".into(), Text(interface_flags::read_tab_style(store)?.name().into()));
@@ -92,6 +104,7 @@ pub(super) fn patch(
             return Err(format!("invalid setting type: {key}"));
         }
         let valid = match (key.as_str(), value) {
+            (MENU_MODE, Text(name)) => matches!(name.as_str(), "standard" | "immersive" | "follow"),
             ("panel_defaults.icon_size", Text(name)) => interface_flags::IconSize::parse(name).is_some(),
             ("interface.system_corners", Text(name)) => interface_flags::SystemCorners::parse(name).is_some(),
             ("interface.tab_style", Text(name)) => interface_flags::TabStyle::parse(name).is_some(),
@@ -112,6 +125,18 @@ pub(super) fn patch(
         }
         after.insert(key.clone(), value.clone());
     }
+    if let Some(Text(name)) = updates.get(MENU_MODE) {
+        // Validate the original pair before migrating old follow/true snapshots.
+        if let Some(Boolean(follow)) = updates.get(LEGACY_FOLLOW)
+            && *follow != (name != "standard")
+        {
+            return Err("conflicting menu appearance settings".into());
+        }
+        set_menu(&mut after, name == "immersive");
+    } else if updates.contains_key(LEGACY_FOLLOW) {
+        // Neither value of the former switch opted into immersive menus.
+        set_menu(&mut after, false);
+    }
     Ok(after)
 }
 fn encode(values: &BTreeMap<String, SettingValue>) -> BTreeMap<String, String> {
@@ -125,6 +150,10 @@ fn encode(values: &BTreeMap<String, SettingValue>) -> BTreeMap<String, String> {
         _ => unreachable!(),
     };
     let mut result = BTreeMap::new();
+    result.insert(
+        interface_flags::MENU_APPEARANCE_KEY.into(),
+        interface_flags::stored_menu_appearance(text(MENU_MODE) == "immersive").into(),
+    );
     result.insert("pane_icon_size".into(), text("panel_defaults.icon_size"));
     result.insert("pane_system_corners".into(), text("interface.system_corners"));
     result.insert("pane_tab_style".into(), text("interface.tab_style"));
@@ -176,6 +205,54 @@ mod tests {
         assert_eq!(read(&store).unwrap()["interface.tab_left_aligned"], Boolean(true));
     }
     #[test]
+    fn menu_appearance_and_legacy_flag_share_one_preference() {
+        let store = WorkspaceStore::open_in_memory().unwrap();
+        let patch_mode = |mode: &str| BTreeMap::from([(MENU_MODE.into(), Text(mode.into()))]);
+        assert_eq!(read(&store).unwrap()[MENU_MODE], Text("standard".into()));
+        super::super::save(&store, &patch_mode("immersive")).unwrap();
+        let before = read(&store).unwrap();
+        assert_eq!(before[MENU_MODE], Text("immersive".into()));
+        assert_eq!(before[LEGACY_FOLLOW], Boolean(true));
+        assert!(patch(&before, &patch_mode("unknown")).is_err());
+        let mut both = patch_mode("immersive");
+        both.insert(LEGACY_FOLLOW.into(), Boolean(false));
+        assert!(patch(&before, &both).is_err());
+        both.insert(LEGACY_FOLLOW.into(), Boolean(true));
+        assert_eq!(patch(&before, &both).unwrap(), before);
+        both.insert(MENU_MODE.into(), Text("follow".into()));
+        let migrated = patch(&before, &both).unwrap();
+        assert_eq!(migrated[MENU_MODE], Text("standard".into()));
+        assert_eq!(migrated[LEGACY_FOLLOW], Boolean(false));
+        assert_eq!(patch(&before, &patch_mode("follow")).unwrap(), migrated);
+        for follow in [true, false] {
+            super::super::save(&store, &patch_mode("immersive")).unwrap();
+            super::super::save(&store, &BTreeMap::from([(LEGACY_FOLLOW.into(), Boolean(follow))])).unwrap();
+            assert_eq!(read(&store).unwrap(), migrated);
+        }
+    }
+
+    #[test]
+    fn menu_appearance_restored_from_backups_requires_explicit_opt_in() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut source = WorkspaceStore::open_in_memory().unwrap();
+        source.save_workspace(&luciddesk_core::Workspace::new()).unwrap();
+        let mut target = WorkspaceStore::open_in_memory().unwrap();
+        for (raw, expected) in [
+            ("immersive", "immersive"),
+            ("true", "standard"),
+            ("follow", "standard"),
+            ("false", "standard"),
+        ] {
+            let path = dir.path().join(format!("{raw}.db"));
+            source.save_preference(interface_flags::MENU_APPEARANCE_KEY, raw).unwrap();
+            source.export_backup(&path).unwrap();
+            target.restore_backup(&path).unwrap();
+            assert_eq!(read(&target).unwrap()[MENU_MODE], Text(expected.into()));
+            assert_eq!(interface_flags::read_immersive_menu(&target).unwrap(), raw == "immersive");
+        }
+    }
+
+    #[test]
     fn tab_style_metadata_accepts_tab_and_button_only() {
         let store = WorkspaceStore::open_in_memory().unwrap();
         assert_eq!(read(&store).unwrap()["interface.tab_style"], Text("tab".into()));
@@ -206,7 +283,7 @@ mod tests {
             ("interface.header_divider".into(), Boolean(false)),
             ("panel_defaults.icon_size".into(), Text("small".into())),
             ("interface.panel_shadow".into(), Boolean(true)),
-            ("interface.menu_follows_strength".into(), Boolean(true)),
+            (MENU_MODE.into(), Text("immersive".into())),
             ("interface.snap_gap".into(), Number(32.0)),
             ("interface.system_corners".into(), Text("square".into())),
             ("folder_defaults.show_type".into(), Boolean(false)),

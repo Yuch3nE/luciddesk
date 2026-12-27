@@ -1033,10 +1033,10 @@ pub(super) fn theme_materials(
                 Action::Change(Event::ToggleWallpaperRefraction),
             );
             form.toggle(
-                crate::i18n::text("ui-menu-follows-strength"),
-                crate::i18n::text("ui-menu-follows-strength-description"),
-                interface_flags::MENU_FOLLOWS_STRENGTH.get(),
-                Action::Change(Event::ToggleMenuFollowsStrength),
+                crate::i18n::text("ui-menu-immersive"),
+                crate::i18n::text("ui-menu-immersive-description"),
+                interface_flags::immersive_menu(),
+                Action::Change(Event::ToggleImmersiveMenu),
             );
         });
     }

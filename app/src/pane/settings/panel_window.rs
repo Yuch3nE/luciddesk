@@ -1892,11 +1892,15 @@ mod tests {
                     assert!(contains(&global, key) && contains(&advanced, key));
                     assert!(!contains(&theme, key) && !contains(&layout, key));
                 }
-                for key in ["ui-menu-follows-strength", "ui-menu-follows-strength-description",
+                for key in ["ui-menu-immersive", "ui-menu-immersive-description",
                     "ui-text-shadow-style", "ui-text-shadow-style-description"] {
                     assert!(contains(&global, key));
                     assert!(!contains(&theme, key) && !contains(&advanced, key));
                 }
+                assert!(global.controls.iter().any(|control|
+                    matches!(control.action, Action::Change(Event::ToggleImmersiveMenu))
+                        && matches!(control.kind, ControlKind::Toggle)
+                ));
                 assert!(items(&theme).any(|(label, a, _)| label == crate::i18n::text("ui-advanced-options")
                     && matches!(a, Action::Page(TEXT_ADVANCED))));
                 assert!(items(&advanced).any(|(_, a, _)| matches!(a, Action::Page(THEME_TAB))));

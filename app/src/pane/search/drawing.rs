@@ -337,6 +337,12 @@ impl Drawing {
         self.wallpaper.light
     }
 
+    pub(super) fn menu_ink(&self) -> crate::pane::menu::MenuInk {
+        let adaptive = self.wallpaper.light.zip(self.wallpaper.sample.as_ref())
+            .map(|(light, sample)| (light, self.wallpaper.opacity(sample, self.wallpaper.panel, light)));
+        crate::pane::menu::MenuInk { adaptive, protection: self.protection.target() }
+    }
+
     pub(super) fn refresh_wallpaper(&mut self, refract: bool) -> bool {
         let was_switching = self.surface.awaiting_glass_switch();
         self.surface.refresh_refraction(refract).is_err()

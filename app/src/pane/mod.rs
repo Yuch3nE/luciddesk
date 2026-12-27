@@ -265,7 +265,7 @@ enum Event {
     SetSystemRendering(bool),
     SetSystemCorners(interface_flags::SystemCorners),
     ToggleCompactMenu,
-    ToggleMenuFollowsStrength,
+    ToggleImmersiveMenu,
     ToggleWallpaperRefraction,
     ToggleLiveRefraction,
     SetTitleEmojiColor(bool),

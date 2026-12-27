@@ -566,74 +566,123 @@ fn keyboard_selection(rows: &[Entry], selected: Option<usize>, key: u16) -> Opti
     }
 }
 
-// Carry the root's policy through submenus. Resolve theme-dependent colors at paint time.
+/// Only the owning panel's resolved values cross the deferred menu boundary.
+#[derive(Clone, Copy, Default)]
+pub(super) struct MenuInk {
+    pub adaptive: Option<(bool, f32)>,
+    pub protection: f32,
+}
+
+// Carry the root's policy through submenus. Never sample the popup's surroundings.
 #[derive(Clone, Copy)]
 pub(super) enum FlyoutMaterial {
-    Panel(Backdrop, TextShadow, TextShadowStyle),
+    Panel {
+        material: Backdrop,
+        mode: TextShadow,
+        style: TextShadowStyle,
+    },
+    Immersive {
+        material: Backdrop,
+        light_text: bool,
+        scrim: f32,
+        mode: TextShadow,
+        style: TextShadowStyle,
+        shadow: f32,
+    },
     Standard(Backdrop),
     Picker(Backdrop),
 }
 
 impl FlyoutMaterial {
-    pub(super) fn panel(model: &super::GroupModel) -> Self {
-        // Resolve once for the entire menu tree, including automatic text shadows.
-        let material =
-            if model.monitor.is_some() || super::interface_flags::MENU_FOLLOWS_STRENGTH.get() {
-                model.backdrop
-            } else {
-                model.backdrop.base()
-            };
-        Self::Panel(
+    pub(super) fn panel(model: &super::GroupModel, source: impl FnOnce() -> MenuInk) -> Self {
+        if super::interface_flags::immersive_menu() {
+            return Self::immersive(model, source());
+        }
+        Self::Panel {
+            material: model.backdrop.base(),
+            mode: model.options.text_shadow,
+            style: model.options.text_shadow_style,
+        }
+    }
+
+    fn immersive(model: &super::GroupModel, source: MenuInk) -> Self {
+        use luciddesk_core::{AdaptiveText, PanelText};
+        let options = &model.options;
+        let material = model.backdrop;
+        let mut contrast = super::theme::panel_contrast(material, model.dark, options.text, true);
+        let mut sampled_shadow = None;
+        if options.text_protection {
+            contrast.scrim = contrast.scrim.max(source.protection);
+        } else {
+            contrast.scrim = 0.;
+            if options.text == PanelText::Auto && options.adaptive_text != AdaptiveText::Off
+                && let Some((light, opacity)) = source.adaptive
+            {
+                contrast.light_text = light;
+                sampled_shadow = Some(opacity);
+            }
+        }
+        let mode = options.text_shadow;
+        // FlyoutShadow applies the manual dark-ink attenuation at draw time.
+        let shadow = if mode == TextShadow::Auto {
+            sampled_shadow.unwrap_or_else(|| super::theme::panel_shadow_opacity(
+                mode, material, contrast.light_text, options.text_protection, contrast.scrim,
+            ))
+        } else {
+            mode.opacity(material)
+        };
+        Self::Immersive {
             material,
-            model.options.text_shadow,
-            model.options.text_shadow_style,
-        )
+            light_text: contrast.light_text,
+            scrim: contrast.scrim,
+            mode,
+            style: options.text_shadow_style,
+            shadow,
+        }
+    }
+
+    fn immersive_ink(self) -> Option<super::theme::PanelContrast> {
+        match self {
+            Self::Immersive { light_text, scrim, .. } => Some(super::theme::PanelContrast { light_text, scrim }),
+            _ => None,
+        }
+    }
+
+    pub(super) fn floating_glass(self) -> super::acrylic::FloatingGlass {
+        use super::acrylic::FloatingGlass;
+        match self {
+            Self::Panel { .. } => FloatingGlass::Menu,
+            Self::Immersive { .. } => FloatingGlass::Immersive,
+            Self::Standard(_) | Self::Picker(_) => FloatingGlass::Window,
+        }
     }
 
     fn shadow_opacity(self) -> f32 {
         match self {
-            Self::Panel(material, mode, _) => {
-                let base = mode.opacity(material);
-                // Floating Liquid Glass menus already carry HostBackdrop blur and a
-                // frosted veil, so keep automatic text shadow lighter than desktop panes.
-                if mode == luciddesk_core::TextShadow::Auto
-                    && material.base() == Backdrop::LiquidGlass
-                {
-                    base * 0.65
-                } else {
-                    base
-                }
-            }
-            Self::Standard(_) | Self::Picker(_) => 0.0,
+            Self::Immersive { shadow, .. } => shadow,
+            Self::Panel { material, mode: TextShadow::Auto, .. }
+                if material.base() == Backdrop::LiquidGlass => TextShadow::Auto.opacity(Backdrop::LiquidGlass) * 0.65,
+            Self::Panel { mode: TextShadow::On, material, .. } => TextShadow::On.opacity(material),
+            _ => 0.0,
         }
     }
 
-    fn shadow_style(self) -> TextShadowStyle {
+    fn text_shadow(self) -> super::render::FlyoutShadow {
         match self {
-            Self::Panel(_, _, style) => style,
-            Self::Standard(_) | Self::Picker(_) => TextShadowStyle::default(),
-        }
-    }
-
-    fn dark_palette(self, dark: bool, native: bool) -> bool {
-        // A solid panel can be white in dark mode or black in light mode.
-        // Keep the material intact and adapt the ink, hover and shadow together.
-        match self {
-            Self::Panel(solid @ Backdrop::Solid { .. }, _, _) if native => {
-                super::theme::panel_contrast(solid, dark, luciddesk_core::PanelText::Auto, true)
-                    .light_text
+            Self::Panel { mode, style, .. } | Self::Immersive { mode, style, .. } => {
+                super::render::FlyoutShadow::new(mode, self.shadow_opacity(), style)
             }
-            _ => dark,
+            Self::Standard(_) | Self::Picker(_) => Default::default(),
         }
     }
 
     fn resolve(self, dark: bool) -> Backdrop {
         match self {
-            Self::Panel(material, _, _) => material,
-            Self::Standard(material) => match material.base() {
+            Self::Immersive { material, .. } => material,
+            Self::Panel { material, .. } | Self::Standard(material) => match material.base() {
                 Backdrop::Solid { .. } => Backdrop::Solid {
                     color: luciddesk_window::control_style::Palette::for_theme(dark).flyout,
-                    opacity: 0.85,
+                    opacity: if matches!(self, Self::Panel { .. }) { 0.96 } else { 0.85 },
                 },
                 Backdrop::Translucent { .. } => Backdrop::Translucent { opacity: 1.0 },
                 other => other,
