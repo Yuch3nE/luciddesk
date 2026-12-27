@@ -7,6 +7,9 @@ use std::{
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
+mod wallpaper;
+pub(super) use wallpaper::listener as wallpaper_listener;
+
 pub(super) struct State {
     pub path: PathBuf,
     pub desktop_error: Option<String>,
@@ -471,6 +474,7 @@ pub(super) fn supervisor(state: &Rc<RefCell<PaneApp>>) -> Result<windows_window:
     let mut language_dirty = false;
     let mut layout_dirty = false;
     let mut reconnect_hint = false;
+    let mut wallpaper = wallpaper_listener(state);
     let window = windows_window::Window::new("LucidDesk Runtime")
         .quit_on_close(false)
         .size(1, 1)
@@ -478,6 +482,9 @@ pub(super) fn supervisor(state: &Rc<RefCell<PaneApp>>) -> Result<windows_window:
         .ex_style(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE)
         .on_message(move |raw, msg, wp, lp| {
             if unsafe { crate::window_visibility::defer_show(msg, lp, false) } {
+                return Some(0);
+            }
+            if wallpaper(raw.cast(), msg, wp) {
                 return Some(0);
             }
             if msg == REFRESH_HOTKEYS {

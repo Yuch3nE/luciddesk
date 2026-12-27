@@ -1123,10 +1123,7 @@ pub(super) fn create(
                 use super::acrylic::refraction::{FRAME, WATCH};
                 let live_update = super::interface_flags::LIVE_REFRACTION.get()
                     && (msg == FRAME || (msg == WM_TIMER && wp == WATCH));
-                if msg == WM_DISPLAYCHANGE || (msg == WM_SETTINGCHANGE && wp == 0x14) {
-                    super::acrylic::refraction::invalidate_wallpaper();
-                    invalidate(hwnd);
-                } else if live_update && !gpu.active() && surface.is_some_and(|s| s.awaiting_first_glass()) {
+                if live_update && !gpu.active() && surface.is_some_and(|s| s.awaiting_first_glass()) {
                     invalidate(hwnd);
                 } else if (msg == WM_MOVE || live_update)
                     && gpu.active()

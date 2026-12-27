@@ -32,6 +32,12 @@ thread_local! {
 
 pub(in crate::pane) fn invalidate_wallpaper() {
     capture::release_retired();
+    desktop_changed();
+}
+
+/// A desktop notification only expires lookups. Closing capture sessions
+/// can pump COM callbacks, so leave that to their usual retirement path.
+pub(in crate::pane) fn desktop_changed() {
     sources::invalidate();
     CURRENT.with_borrow_mut(|cache| *cache = Weak::new());
     CLEAR.with_borrow_mut(|cache| *cache = Weak::new());
@@ -341,24 +347,43 @@ fn static_glass_survives_a_brightness_only_first_paint() {
     let pane = super::Acrylic::new_with_opacity(hwnd, 1.).unwrap();
     let mut bounds = RECT::default();
     unsafe { windows::Win32::UI::WindowsAndMessaging::GetWindowRect(hwnd, &mut bounds) }.unwrap();
-    let desktop = Desktop {
+    let desktop = |pixel: [u8; 4]| Desktop {
         monitors: vec![Monitor { bounds, image: 0, placement: DWPOS_STRETCH }],
-        images: vec![([32., 32.], Pixels { width: 32, height: 32, data: vec![255; 32 * 32 * 4] })],
+        images: vec![([32., 32.], Pixels { width: 32, height: 32, data: pixel.repeat(32 * 32) })],
         color: [0.; 3],
     };
     // The glass pane requested a full decode, but a different pane paints first.
     let scene = Rc::new(Scene::default());
-    *scene.loading.lock().unwrap() = prepare(desktop, true);
+    *scene.loading.lock().unwrap() = prepare(desktop([255; 4]), true);
     CURRENT.with_borrow_mut(|cache| *cache = Rc::downgrade(&scene));
     let mut ink = Refraction::default();
     let mut glass = Refraction::default();
     assert!(ink.update(None, hwnd, 160, 120, 0., 1., true, false).unwrap().is_none());
     assert!(ink.sample().is_some());
-    let brush = glass
-        .update(Some(&pane.runtime.compositor), hwnd, 160, 120, 0., 1., true, false)
-        .unwrap();
-    assert!(brush.is_some());
+    let paint = |glass: &mut Refraction| {
+        glass.update(Some(&pane.runtime.compositor), hwnd, 160, 120, 0., 1., true, false).unwrap()
+    };
+    let brush = paint(&mut glass).unwrap();
     assert!(ink.sample().unwrap().same(&glass.sample().unwrap()));
+
+    // Do not reuse the old texture or ink grid just because the replacement
+    // wallpaper has the exact same dimensions, image slot and monitor.
+    let old = glass.sample().unwrap();
+    desktop_changed();
+    assert!(CURRENT.with_borrow(Weak::upgrade).is_none());
+    let next = Rc::new(Scene::default());
+    *next.loading.lock().unwrap() = Loading::Pending(Vec::new());
+    CURRENT.with_borrow_mut(|cache| *cache = Rc::downgrade(&next));
+    assert!(paint(&mut glass).is_none());
+    assert!(glass.awaiting_frame());
+    *next.loading.lock().unwrap() = prepare(desktop([0, 0, 0, 255]), true);
+    assert_ne!(brush, paint(&mut glass).unwrap());
+    ink.update(None, hwnd, 160, 120, 0., 1., true, false).unwrap();
+    let sample = glass.sample().unwrap();
+    assert!(sample.same(&ink.sample().unwrap()));
+    let rect = [10., 10., 20., 20.];
+    assert!(old.worst_rgb(rect, true)[0] > 0.9);
+    assert!(sample.worst_rgb(rect, true)[0] < 0.1);
 }
 
 #[cfg(test)]

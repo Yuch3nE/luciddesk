@@ -563,11 +563,8 @@ where
                 use super::acrylic::refraction::{FRAME, WATCH};
                 let live_update = super::interface_flags::LIVE_REFRACTION.get()
                     && (message == FRAME || (message == WM_TIMER && wparam == WATCH));
-                // SPI_SETDESKWALLPAPER. A move alone normally needs no client paint.
-                if message == WM_DISPLAYCHANGE || (message == WM_SETTINGCHANGE && wparam == 0x14) {
-                    super::acrylic::refraction::invalidate_wallpaper();
-                    invalidate(hwnd);
-                } else if live_update && !gpu.active() && surface.as_ref().is_some_and(Surface::awaiting_first_glass) {
+                // The runtime refreshes the shared wallpaper once for all panes.
+                if live_update && !gpu.active() && surface.as_ref().is_some_and(Surface::awaiting_first_glass) {
                     invalidate(hwnd);
                 } else if (message == WM_MOVE || live_update)
                     && let Some(surface) = visible_surface

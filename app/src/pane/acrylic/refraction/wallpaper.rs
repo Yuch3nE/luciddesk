@@ -11,7 +11,10 @@ use windows::{
             DWPOS_TILE, DesktopWallpaper, IDesktopWallpaper,
         },
     },
-    core::{Interface, PCWSTR, PWSTR, Result},
+    core::{Interface, PCWSTR, PWSTR, Result, WIN32_ERROR},
+};
+use windows_sys::Win32::Foundation::{
+    ERROR_FILE_NOT_FOUND, ERROR_LOCK_VIOLATION, ERROR_SHARING_VIOLATION,
 };
 
 pub(super) struct Desktop {
@@ -208,16 +211,17 @@ fn take_string(value: PWSTR) -> Option<Vec<u16>> {
     }
 }
 
-fn read() -> Result<Desktop> {
+struct Source {
+    placement: DESKTOP_WALLPAPER_POSITION,
+    color: u32,
+    monitors: Vec<(RECT, Vec<u16>)>,
+}
+
+fn source() -> Result<Source> {
     let wallpaper: IDesktopWallpaper =
         unsafe { CoCreateInstance(&DesktopWallpaper, None, CLSCTX_ALL)? };
     let placement = unsafe { wallpaper.GetPosition()? };
     let color = unsafe { wallpaper.GetBackgroundColor()? }.0;
-    let mut desktop = Desktop {
-        monitors: Vec::new(),
-        images: Vec::new(),
-        color: [0, 8, 16].map(|shift| ((color >> shift) & 255u32) as f32 / 255.),
-    };
     let mut raw_monitors: Vec<(RECT, Vec<u16>)> = Vec::new();
     for index in 0..unsafe { wallpaper.GetMonitorDevicePathCount()? } {
         let Some(id) = take_string(unsafe { wallpaper.GetMonitorDevicePathAt(index)? }) else {
@@ -238,6 +242,43 @@ fn read() -> Result<Desktop> {
         };
         raw_monitors.push((bounds, path));
     }
+    Ok(Source { placement, color, monitors: raw_monitors })
+}
+
+fn switching(monitors: &[(RECT, Vec<u16>)], expected: &str) -> bool {
+    // Windows has only one global WallPaper value. Never use it to
+    // override a per-monitor image or as a path to decode.
+    match monitors {
+        [] => !expected.is_empty(),
+        [(_, path)] => !String::from_utf16_lossy(path.strip_suffix(&[0]).unwrap_or(path))
+            .eq_ignore_ascii_case(expected),
+        _ => false,
+    }
+}
+
+fn read() -> Result<Desktop> {
+    // The settings write and Explorer's COM update are not atomic. Allow
+    // one more query on this worker before decoding a potentially old file.
+    let current = source();
+    let expected = windows_registry::CURRENT_USER
+        .open(r"Control Panel\Desktop")
+        .and_then(|key| key.get_string("WallPaper"))
+        .ok();
+    let retry = match &current {
+        Ok(s) => expected.as_deref().is_some_and(|path| switching(&s.monitors, path)),
+        Err(_) => true,
+    };
+    let Source { placement, color, monitors: mut raw_monitors } = if retry {
+        std::thread::sleep(std::time::Duration::from_millis(400));
+        source().or(current)?
+    } else {
+        current?
+    };
+    let mut desktop = Desktop {
+        monitors: Vec::new(),
+        images: Vec::new(),
+        color: [0, 8, 16].map(|shift| ((color >> shift) & 255u32) as f32 / 255.),
+    };
     if placement == DWPOS_SPAN
         && let Some((first_bounds, _)) = raw_monitors.first().cloned()
     {
@@ -271,7 +312,18 @@ fn read() -> Result<Desktop> {
     let mut budget = 8192 * 4096;
     let mut decoded_index: Vec<Option<usize>> = Vec::with_capacity(paths.len());
     for (path, max_side) in &paths {
-        match decode(path, *max_side, &mut budget) {
+        let mut decoded = decode(path, *max_side, &mut budget);
+        // A file may still be getting replaced. Only retry transient I/O
+        // failures; invalid images and texture budget failures are final.
+        if let Err(error) = &decoded
+            && [ERROR_FILE_NOT_FOUND, ERROR_LOCK_VIOLATION, ERROR_SHARING_VIOLATION]
+                .into_iter()
+                .any(|code| error.code() == WIN32_ERROR(code).to_hresult())
+        {
+            std::thread::sleep(std::time::Duration::from_millis(250));
+            decoded = decode(path, *max_side, &mut budget);
+        }
+        match decoded {
             Ok(pixels) => {
                 decoded_index.push(Some(desktop.images.len()));
                 desktop.images.push(pixels);
@@ -311,6 +363,16 @@ pub(super) fn load() -> Result<Desktop> {
 mod tests {
     use super::*;
     use windows::Win32::UI::Shell::DWPOS_CENTER;
+
+    #[test]
+    fn stale_single_monitor_source_is_rechecked_without_overriding_individual_wallpapers() {
+        let image = |path: &str| (RECT::default(), path.encode_utf16().chain([0]).collect::<Vec<_>>());
+        assert!(switching(&[image("red.jpg")], "blue.jpg"));
+        assert!(switching(&[], "blue.jpg"));
+        assert!(!switching(&[], ""));
+        assert!(!switching(&[image("BLUE.jpg")], "blue.jpg"));
+        assert!(!switching(&[image("red.jpg"), image("green.jpg")], "blue.jpg"));
+    }
 
     #[test]
     fn high_resolution_wallpapers_fit_the_texture_budget() {

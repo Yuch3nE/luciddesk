@@ -928,12 +928,16 @@ fn create_controller(
     commands: mpsc::Receiver<Result<Update, String>>,
 ) -> Result<windows_window::Window, String> {
     let weak = Rc::downgrade(state);
+    let mut wallpaper = runtime::wallpaper_listener(state);
     let window = windows_window::Window::new("LucidDesk monitor controller")
         .size(1, 1)
         .style(WS_POPUP)
         .ex_style(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE)
         .on_message(move |raw, msg, wp, lp| {
             if unsafe { crate::window_visibility::defer_show(msg, lp, false) } {
+                return Some(0);
+            }
+            if wallpaper(raw.cast(), msg, wp) {
                 return Some(0);
             }
             if msg == WM_DESTROY {
