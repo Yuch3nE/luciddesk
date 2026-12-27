@@ -6,8 +6,12 @@ use std::collections::VecDeque;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::rc::Rc;
 use windows::Win32::Graphics::Direct2D::{
-    D2D1_ROUNDED_RECT, ID2D1DeviceContext, ID2D1Geometry, ID2D1LinearGradientBrush,
+    Common::{D2D_SIZE_U, D2D1_ALPHA_MODE_PREMULTIPLIED, D2D1_COLOR_F, D2D1_PIXEL_FORMAT},
+    D2D1_BITMAP_OPTIONS_TARGET, D2D1_BITMAP_PROPERTIES1, D2D1_DEVICE_CONTEXT_OPTIONS_NONE,
+    D2D1_DRAW_TEXT_OPTIONS_NONE, D2D1_ROUNDED_RECT, ID2D1Bitmap1, ID2D1DeviceContext,
+    ID2D1Geometry, ID2D1LinearGradientBrush, ID2D1SolidColorBrush,
 };
+use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM;
 
 const BRUSH_LIMIT: usize = 64;
 const ICON_LIMIT: usize = 64;
@@ -15,6 +19,11 @@ const GRADIENT_LIMIT: usize = 16;
 const TEXT_LIMIT: usize = 512;
 const STALE_TEXT_THRESHOLD: usize = 128;
 const STALE_TEXT_FRAMES: u64 = 2;
+const SHADOW_LIMIT: usize = 192;
+const STALE_SHADOW_THRESHOLD: usize = 48;
+const STALE_SHADOW_FRAMES: u64 = 2;
+const MAX_SHADOW_BITMAP_W: u32 = 2048;
+const MAX_SHADOW_BITMAP_H: u32 = 512;
 
 struct Icon {
     text: String,
@@ -42,6 +51,39 @@ struct TextEntry {
     frame: u64,
 }
 
+#[derive(Clone, Copy, Hash, Eq, PartialEq)]
+struct ShadowKey {
+    layout: usize,
+    max_size: [u32; 2],
+    tone: u32,
+    opacity: u32,
+    style: u8,
+}
+
+pub(super) struct CachedShadow {
+    pub(super) bitmap: ID2D1Bitmap1,
+    pub(super) offset_x: f32,
+    pub(super) offset_y: f32,
+    pub(super) width_dip: f32,
+    pub(super) height_dip: f32,
+}
+
+struct ShadowEntry {
+    // Retain the layout COM object so its raw address cannot be recycled while cached.
+    _layout: c::TextLayout,
+    bitmap: ID2D1Bitmap1,
+    offset_x: f32,
+    offset_y: f32,
+    width_dip: f32,
+    height_dip: f32,
+    frame: u64,
+}
+
+struct ShadowScratch {
+    context: ID2D1DeviceContext,
+    brush: ID2D1SolidColorBrush,
+}
+
 #[cfg(test)]
 mod tests;
 
@@ -57,8 +99,12 @@ pub(crate) struct FrameCache {
     pub(super) svg: Option<Box<super::svg::Cache>>,
     typography: Option<windows::Win32::Graphics::DirectWrite::IDWriteTypography>,
     text: LinkedHashMap<TextKey, TextEntry>,
+    shadow_scratch: Option<ShadowScratch>,
+    shadows: LinkedHashMap<ShadowKey, ShadowEntry>,
     #[cfg(test)]
     creations: (usize, usize),
+    #[cfg(test)]
+    pub(super) shadow_bakes: usize,
 }
 
 impl FrameCache {
@@ -72,28 +118,43 @@ impl FrameCache {
         if context_changed {
             self.brushes.clear();
             self.gradients.clear();
+            self.shadow_scratch = None;
+            self.shadows.clear();
             self.context = Some(context.clone());
         }
         if context_changed || self.scale.to_bits() != scale.to_bits() {
             self.svg = None;
             self.rounded_clip = None;
             self.icons.clear();
+            self.shadows.clear();
             self.clear_text();
             self.scale = scale;
-        } else if self.text.len() > STALE_TEXT_THRESHOLD {
-            // Hits move to the back, so all stale layouts form a prefix.
-            while self
-                .text
-                .front()
-                .is_some_and(|(_, entry)| self.frame.wrapping_sub(entry.frame) > STALE_TEXT_FRAMES)
-            {
-                self.text.pop_front();
+        } else {
+            if self.text.len() > STALE_TEXT_THRESHOLD {
+                // Hits move to the back, so all stale layouts form a prefix.
+                while self
+                    .text
+                    .front()
+                    .is_some_and(|(_, entry)| self.frame.wrapping_sub(entry.frame) > STALE_TEXT_FRAMES)
+                {
+                    self.text.pop_front();
+                }
+            }
+            if self.shadows.len() > STALE_SHADOW_THRESHOLD {
+                while self
+                    .shadows
+                    .front()
+                    .is_some_and(|(_, entry)| self.frame.wrapping_sub(entry.frame) > STALE_SHADOW_FRAMES)
+                {
+                    self.shadows.pop_front();
+                }
             }
         }
     }
 
     pub fn clear_text(&mut self) {
         self.text.clear();
+        self.shadows.clear();
     }
 
     fn text_entry(
@@ -291,5 +352,210 @@ impl FrameCache {
             offset,
         });
         Ok((layout, offset))
+    }
+
+    /// Return a cached GPU bitmap containing the pre-rendered multi-tap shadow
+    /// for `layout`, baking it once onto an offscreen target on cache miss so
+    /// subsequent frames replace 13-16 DirectWrite draws with a single `DrawBitmap`.
+    pub(super) fn shadow_bitmap(
+        &mut self,
+        main: &ID2D1DeviceContext,
+        layout: &c::TextLayout,
+        (x, y): (f32, f32),
+        tone: f32,
+        opacity: f32,
+        style: luciddesk_core::TextShadowStyle,
+    ) -> Option<CachedShadow> {
+        use windows_core::Interface as _;
+        let scale = self.scale;
+        // A fractional destination resamples the bitmap and can shift snapped
+        // glyphs. Keep DirectWrite's own positioning for these origins.
+        if scale <= 0.0 || (x * scale).fract() != 0.0 || (y * scale).fract() != 0.0 {
+            return None;
+        }
+        // DirectWrite snaps text differently under a world transform, even for
+        // a translation. Draw animation frames directly until it is removed.
+        let mut transform = windows_numerics::Matrix3x2::default();
+        unsafe { main.GetTransform(&raw mut transform) };
+        if transform != windows_numerics::Matrix3x2::identity() {
+            return None;
+        }
+        // Header resizing mutates the same DirectWrite layout in place.
+        let (width, height) = layout.max_size();
+        let key = ShadowKey {
+            layout: layout.raw().as_raw() as usize,
+            max_size: [width.to_bits(), height.to_bits()],
+            tone: tone.to_bits(),
+            opacity: opacity.to_bits(),
+            style: match style {
+                luciddesk_core::TextShadowStyle::Windows => 0,
+                luciddesk_core::TextShadowStyle::Soft => 1,
+            },
+        };
+        if let Entry::Occupied(mut slot) = self.shadows.entry(key) {
+            slot.to_back();
+            let entry = slot.into_mut();
+            entry.frame = self.frame;
+            return Some(CachedShadow {
+                bitmap: entry.bitmap.clone(),
+                offset_x: entry.offset_x,
+                offset_y: entry.offset_y,
+                width_dip: entry.width_dip,
+                height_dip: entry.height_dip,
+            });
+        }
+
+        // Compute tight glyph ink bounds (including overhanging glyphs) plus shadow reach.
+        let metrics = layout.metrics();
+        let (ink_left, ink_top, ink_right, ink_bottom) =
+            if let Ok(overhang) = unsafe { layout.raw().GetOverhangMetrics() } {
+                let left = -overhang.left;
+                let top = -overhang.top;
+                let right = metrics.layout_width + overhang.right;
+                let bottom = metrics.layout_height + overhang.bottom;
+                if right > left && bottom > top {
+                    (left, top, right, bottom)
+                } else {
+                    (
+                        metrics.left,
+                        metrics.top,
+                        metrics.left + metrics.width_including_trailing_whitespace,
+                        metrics.top + metrics.height,
+                    )
+                }
+            } else {
+                (
+                    metrics.left,
+                    metrics.top,
+                    metrics.left + metrics.width_including_trailing_whitespace,
+                    metrics.top + metrics.height,
+                )
+            };
+        if ink_right <= ink_left || ink_bottom <= ink_top {
+            return None;
+        }
+        // Align the padded bounds to physical pixels to blit the bitmap 1:1.
+        let offset_px_x = ((ink_left - 3.5) * scale).floor();
+        let offset_px_y = ((ink_top - 3.5) * scale).floor();
+        let end_px_x = ((ink_right + 4.0) * scale).ceil();
+        let end_px_y = ((ink_bottom + 4.5) * scale).ceil();
+        let offset_x = offset_px_x / scale;
+        let offset_y = offset_px_y / scale;
+        let px_w = (end_px_x - offset_px_x).max(0.0) as u32;
+        let px_h = (end_px_y - offset_px_y).max(0.0) as u32;
+        if px_w == 0 || px_h == 0 || px_w > MAX_SHADOW_BITMAP_W || px_h > MAX_SHADOW_BITMAP_H {
+            return None;
+        }
+
+        if self.shadow_scratch.is_none() {
+            let scratch = unsafe {
+                let device = main.GetDevice().ok()?;
+                let ctx = device
+                    .CreateDeviceContext(D2D1_DEVICE_CONTEXT_OPTIONS_NONE)
+                    .ok()?;
+                let brush = ctx
+                    .CreateSolidColorBrush(
+                        &D2D1_COLOR_F {
+                            r: 0.0,
+                            g: 0.0,
+                            b: 0.0,
+                            a: 1.0,
+                        },
+                        None,
+                    )
+                    .ok()?;
+                ShadowScratch { context: ctx, brush }
+            };
+            self.shadow_scratch = Some(scratch);
+        }
+        let scratch = self.shadow_scratch.as_ref()?;
+        let weights = super::shadow_weights(opacity, style);
+        let props = D2D1_BITMAP_PROPERTIES1 {
+            pixelFormat: D2D1_PIXEL_FORMAT {
+                format: DXGI_FORMAT_B8G8R8A8_UNORM,
+                alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED,
+            },
+            dpiX: scale * 96.0,
+            dpiY: scale * 96.0,
+            bitmapOptions: D2D1_BITMAP_OPTIONS_TARGET,
+            ..Default::default()
+        };
+        let bitmap = unsafe {
+            let bmp = scratch
+                .context
+                .CreateBitmap(D2D_SIZE_U { width: px_w, height: px_h }, None, 0, &props)
+                .ok()?;
+            scratch.context.SetDpi(scale * 96.0, scale * 96.0);
+            scratch
+                .context
+                .SetTextAntialiasMode(main.GetTextAntialiasMode());
+            scratch.context.SetTarget(&bmp);
+            scratch.context.BeginDraw();
+            scratch.context.Clear(Some(&D2D1_COLOR_F {
+                r: 0.0,
+                g: 0.0,
+                b: 0.0,
+                a: 0.0,
+            }));
+            // Same-color premultiplied source-over is commutative, so batch by ring
+            // (3-4 SetColor calls total instead of 13-16).
+            let raw_layout = layout.raw();
+            let origin_x = -offset_x;
+            let origin_y = -offset_y;
+            for (ring, &alpha) in weights.iter().enumerate() {
+                if alpha <= 0.0 {
+                    continue;
+                }
+                scratch.brush.SetColor(&D2D1_COLOR_F {
+                    r: tone,
+                    g: tone,
+                    b: tone,
+                    a: alpha,
+                });
+                super::for_each_shadow_tap(origin_x, origin_y, style, |tap_ring, tx, ty| {
+                    if tap_ring == ring {
+                        scratch.context.DrawTextLayout(
+                            windows_numerics::Vector2::new(tx, ty),
+                            raw_layout,
+                            &scratch.brush,
+                            D2D1_DRAW_TEXT_OPTIONS_NONE,
+                        );
+                    }
+                });
+            }
+            let ended = scratch.context.EndDraw(None, None);
+            scratch.context.SetTarget(None);
+            ended.ok()?;
+            bmp
+        };
+
+        #[cfg(test)]
+        {
+            self.shadow_bakes += 1;
+        }
+        let width_dip = px_w as f32 / scale;
+        let height_dip = px_h as f32 / scale;
+        if self.shadows.len() >= SHADOW_LIMIT {
+            self.shadows.pop_front();
+        }
+        self.shadows.insert(
+            key,
+            ShadowEntry {
+                _layout: layout.clone(),
+                bitmap: bitmap.clone(),
+                offset_x,
+                offset_y,
+                width_dip,
+                height_dip,
+                frame: self.frame,
+            },
+        );
+        Some(CachedShadow {
+            bitmap,
+            offset_x,
+            offset_y,
+            width_dip,
+            height_dip,
+        })
     }
 }

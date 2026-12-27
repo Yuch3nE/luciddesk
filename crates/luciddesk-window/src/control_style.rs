@@ -1,4 +1,8 @@
 //! Shared metrics and colors for the canvas controls and native dialogs.
+use std::cell::Cell;
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicU64, Ordering};
+
 pub const HEIGHT: f32 = 32.0;
 pub const TEXT: f32 = 14.0;
 pub const RADIUS: f32 = 4.0;
@@ -128,15 +132,20 @@ struct AccentPalette {
     light_on_accent: u32,
 }
 
-static SYSTEM_ACCENT: std::sync::RwLock<Option<AccentPalette>> = std::sync::RwLock::new(None);
-static ACCENT_OVERRIDE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(u32::MAX);
-
-fn rgb_luma(rgb: u32) -> f32 {
-    let [r, g, b] = Palette::unpack_rgb(rgb);
-    0.2126 * r + 0.7152 * g + 0.0722 * b
+#[derive(Default)]
+struct SystemAccentCache {
+    palette: Mutex<Option<AccentPalette>>,
+    version: AtomicU64,
 }
 
-fn mix_rgb(a: u32, b: u32, t: f32) -> u32 {
+static SYSTEM_ACCENT: SystemAccentCache = SystemAccentCache {
+    palette: Mutex::new(None),
+    version: AtomicU64::new(0),
+};
+static ACCENT_OVERRIDE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(u32::MAX);
+
+/// Interpolate two packed sRGB colors (`0xRRGGBB`), clamping `t` to [0, 1].
+pub fn mix_rgb(a: u32, b: u32, t: f32) -> u32 {
     let t = t.clamp(0.0, 1.0);
     let mix = |shift: u32| {
         let ca = ((a >> shift) & 255) as f32;
@@ -209,7 +218,9 @@ pub fn swatch_checkmark_color(rgb: u32) -> u32 {
     }
 }
 
-fn ensure_contrast(color: u32, background: u32, toward: u32, min_ratio: f32) -> u32 {
+/// Blend `color` toward `toward` by the smallest factor needed to reach at
+/// least `min_ratio` WCAG 2.1 contrast against `background`.
+pub fn ensure_contrast(color: u32, background: u32, toward: u32, min_ratio: f32) -> u32 {
     if contrast_ratio(color, background) >= min_ratio {
         return color;
     }
@@ -291,7 +302,7 @@ fn custom_accent_palette(rgb: u32) -> AccentPalette {
     const DARK_CARD: u32 = Palette::defaults(true).card;
     const LIGHT_CARD: u32 = Palette::defaults(false).card;
     let base = rgb & 0x00ff_ffff;
-    let luma = rgb_luma(base);
+    let luma = relative_luminance(base).sqrt();
     // Keep custom dark-theme accents luminous enough (>= 3:1 UI, >= 4.5:1 ink) over dark cards.
     let dark_lift = if luma < 0.44 {
         ((0.44 - luma) / (1.0 - luma).max(0.05)).clamp(0.18, 0.62)
@@ -392,11 +403,46 @@ fn query_system_accent() -> Option<AccentPalette> {
     Some(system_accent_palette(base, light1, light2, light3, dark1, dark2))
 }
 
+impl SystemAccentCache {
+    fn refresh(&self, palette: Option<AccentPalette>) {
+        if let Ok(mut guard) = self.palette.lock() {
+            *guard = palette;
+            self.version.fetch_add(1, Ordering::Release);
+        }
+    }
+
+    fn get(
+        &self,
+        local: &Cell<Option<(u64, AccentPalette)>>,
+        query: impl FnOnce() -> Option<AccentPalette>,
+    ) -> Option<AccentPalette> {
+        let version = self.version.load(Ordering::Acquire);
+        if let Some((cached_version, palette)) = local.get()
+            && cached_version == version
+        {
+            return Some(palette);
+        }
+        let mut guard = self.palette.lock().ok()?;
+        if guard.is_none() {
+            // Query Windows outside the lock. A concurrent refresh or successful
+            // lookup takes precedence over this potentially stale result.
+            drop(guard);
+            let queried = query();
+            guard = self.palette.lock().ok()?;
+            if guard.is_none() && self.version.load(Ordering::Relaxed) == version {
+                *guard = queried;
+            }
+        }
+        // A transient failure must leave the next call free to retry.
+        let palette = (*guard)?;
+        local.set(Some((self.version.load(Ordering::Relaxed), palette)));
+        Some(palette)
+    }
+}
+
 /// Re-read the Windows system accent color after `WM_SETTINGCHANGE` / `WM_THEMECHANGED`.
 pub fn refresh_system_accent() {
-    if let Ok(mut guard) = SYSTEM_ACCENT.write() {
-        *guard = query_system_accent();
-    }
+    SYSTEM_ACCENT.refresh(query_system_accent());
 }
 
 /// Active global accent policy (`System` follows Windows; `Custom` derives dark/light shades).
@@ -423,16 +469,10 @@ pub fn system_accent_rgb() -> u32 {
 }
 
 fn system_accent() -> Option<AccentPalette> {
-    if let Ok(guard) = SYSTEM_ACCENT.read()
-        && let Some(cached) = *guard
-    {
-        return Some(cached);
+    thread_local! {
+        static LOCAL: Cell<Option<(u64, AccentPalette)>> = const { Cell::new(None) };
     }
-    let queried = query_system_accent();
-    if let Ok(mut guard) = SYSTEM_ACCENT.write() {
-        *guard = queried;
-    }
-    queried
+    LOCAL.with(|local| SYSTEM_ACCENT.get(local, query_system_accent))
 }
 
 fn active_accent() -> Option<AccentPalette> {
@@ -576,6 +616,28 @@ impl Palette {
         palette
     }
 
+    /// Ensure accent and semantic tokens maintain WCAG contrast against a
+    /// custom solid surface (`0xRRGGBB`), leaving non-clashing tokens untouched.
+    pub fn with_background(mut self, background: u32) -> Self {
+        let background = background & 0x00ff_ffff;
+        let toward = if contrast_ratio(background, 0xffffff) >= contrast_ratio(background, 0x000000) {
+            0xffffff
+        } else {
+            0x000000
+        };
+        let adapted_accent = ensure_contrast(self.accent, background, toward, 3.0);
+        if adapted_accent != self.accent {
+            self.accent = adapted_accent;
+            let (hover, on_accent) = accent_hover_and_ink(adapted_accent, self.primary_hover);
+            self.primary_hover = hover;
+            self.on_accent = on_accent;
+        }
+        self.accent_ink = ensure_contrast(self.accent_ink, background, toward, 4.5);
+        self.info = ensure_contrast(self.info, background, toward, 4.5);
+        self.danger = ensure_contrast(self.danger, background, toward, 4.5);
+        self
+    }
+
     pub const fn unpack_rgb(rgb: u32) -> [f32; 3] {
         [
             ((rgb >> 16) & 255) as f32 / 255.0,
@@ -700,6 +762,26 @@ mod tests {
     }
 
     #[test]
+    fn system_accent_retries_failures_and_respects_refresh_during_query() {
+        let cache = SystemAccentCache::default();
+        let local = Cell::new(None);
+        let blue = custom_accent_palette(0x0078d4);
+        let orange = custom_accent_palette(0xd87a00);
+        assert!(cache.get(&local, || None).is_none());
+        assert_eq!(cache.get(&local, || Some(blue)).unwrap().base, blue.base);
+        assert_eq!(cache.get(&local, || panic!("cache miss")).unwrap().base, blue.base);
+
+        cache.refresh(None);
+        let current = cache.get(&local, || {
+            cache.refresh(Some(orange));
+            Some(blue)
+        });
+        assert_eq!(current.unwrap().base, orange.base);
+        let other = Cell::new(None);
+        assert_eq!(cache.get(&other, || panic!("cache miss")).unwrap().base, orange.base);
+    }
+
+    #[test]
     fn custom_accent_keeps_text_legible_across_hover_in_both_themes() {
         let dark_card = Palette::defaults(true).card;
         let light_card = Palette::defaults(false).card;
@@ -797,7 +879,7 @@ mod tests {
         let dark = Palette::for_theme(true);
         let light = Palette::for_theme(false);
         assert_ne!(dark.accent, light.accent);
-        assert!(rgb_luma(dark.accent) > rgb_luma(light.accent));
+        assert!(relative_luminance(dark.accent) > relative_luminance(light.accent));
         assert_eq!(dark.info, dark.accent_ink);
         assert_eq!(light.info, light.accent);
 
@@ -813,5 +895,49 @@ mod tests {
 
         set_accent_color(AccentColor::System);
         assert_eq!(accent_color(), AccentColor::System);
+    }
+
+    #[test]
+    fn with_background_resolves_custom_solid_accent_clashes() {
+        let _restore = RestoreAccent(accent_color());
+        set_accent_color(AccentColor::Custom(0x0078D4));
+        for (dark, solid_bg) in [
+            (true, 0x0078D4),
+            (false, 0x0078D4),
+            (true, 0x102060),
+            (false, 0xFFE066),
+            (true, 0x882222),
+            (false, 0xC42B1C),
+        ] {
+            let adapted = Palette::for_theme(dark).with_background(solid_bg);
+            assert!(
+                contrast_ratio(adapted.accent, solid_bg) >= 3.0,
+                "accent clash on #{solid_bg:06X} (dark={dark})"
+            );
+            assert!(
+                contrast_ratio(adapted.accent_ink, solid_bg) >= 4.5,
+                "accent_ink clash on #{solid_bg:06X} (dark={dark})"
+            );
+            assert!(
+                contrast_ratio(adapted.info, solid_bg) >= 4.5,
+                "info clash on #{solid_bg:06X} (dark={dark})"
+            );
+            assert!(
+                contrast_ratio(adapted.danger, solid_bg) >= 4.5,
+                "danger clash on #{solid_bg:06X} (dark={dark})"
+            );
+            assert!(
+                contrast_ratio(adapted.accent, adapted.on_accent) >= 4.5,
+                "on_accent legibility after adaptation on #{solid_bg:06X} (dark={dark})"
+            );
+        }
+        // Standard dark/light card surfaces already satisfy WCAG and remain unchanged.
+        for dark in [true, false] {
+            let base = Palette::for_theme(dark);
+            let same = Palette::for_theme(dark).with_background(base.card);
+            assert_eq!(same.accent, base.accent);
+            assert_eq!(same.accent_ink, base.accent_ink);
+            assert_eq!(same.danger, base.danger);
+        }
     }
 }

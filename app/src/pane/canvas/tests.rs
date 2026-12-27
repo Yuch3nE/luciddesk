@@ -77,6 +77,116 @@ fn shadow_styles_are_unified_across_modes_and_weaker_for_dark_ink() {
 }
 
 #[test]
+fn cached_gpu_shadow_bitmap_reuses_bake_and_matches_direct_taps() {
+    use luciddesk_core::TextShadowStyle;
+    let _sta = crate::pane::test_support::apartment();
+    let device = GpuDevice::new_warp().unwrap();
+    let format = c::TextFormat::new("Segoe UI", 14.0).unwrap();
+    let layout = c::TextLayout::new("Design resources", &format, 180.0, 30.0).unwrap();
+
+    for scale in [1.0_f32, 1.5, 2.0] {
+        let width = (200.0 * scale) as u32;
+        let height = (48.0 * scale) as u32;
+        let surface = Offscreen::new(&device, width, height).unwrap();
+        let cache = std::cell::RefCell::new(FrameCache::default());
+
+        for style in [TextShadowStyle::Windows, TextShadowStyle::Soft] {
+            draw(&surface.target, scale, |frame| {
+                frame.clear(c::ColorF::default());
+                frame.set_text_shadow(true, 0.6, style);
+                frame.shadow_layout(&layout, 10.0, 8.0);
+                Ok(())
+            })
+            .unwrap();
+            let direct = surface.pixels().unwrap();
+
+            let bakes_before = cache.borrow().shadow_bakes;
+            let mut cached_pixels = Vec::new();
+            for _ in 0..3 {
+                draw_cached(&surface.target, scale, &cache, |frame| {
+                    frame.clear(c::ColorF::default());
+                    frame.set_text_shadow(true, 0.6, style);
+                    frame.shadow_layout(&layout, 10.0, 8.0);
+                    Ok(())
+                })
+                .unwrap();
+                cached_pixels = surface.pixels().unwrap();
+            }
+            assert_eq!(
+                cache.borrow().shadow_bakes,
+                bakes_before + 1,
+                "shadow bitmap must be baked once and reused across frames (style={style:?} scale={scale})"
+            );
+            assert_eq!(direct.len(), cached_pixels.len());
+            let max_diff = direct
+                .iter()
+                .zip(&cached_pixels)
+                .map(|(&a, &b)| a.abs_diff(b))
+                .max()
+                .unwrap_or(0);
+            assert!(
+                max_diff <= 4,
+                "cached shadow bitmap diverged from direct taps: max_diff={max_diff} style={style:?} scale={scale}"
+            );
+        }
+    }
+}
+
+#[test]
+fn shadow_cache_tracks_layout_size_and_fractional_pixel_origin() {
+    use luciddesk_core::TextShadowStyle;
+    let _sta = crate::pane::test_support::apartment();
+    let device = GpuDevice::new_warp().unwrap();
+    let surface = Offscreen::new(&device, 520, 120).unwrap();
+    let format = label_format(
+        "Segoe UI", 14.0, 400, c::TextAlignment::Leading, c::WordWrapping::NoWrap, None,
+    )
+    .unwrap();
+    let layout =
+        c::TextLayout::new("Design resources and archived files", &format, 64.0, 30.0).unwrap();
+    for scale in [1.0, 1.25, 1.5, 1.75] {
+        for style in [TextShadowStyle::Windows, TextShadowStyle::Soft] {
+            let cache = std::cell::RefCell::new(FrameCache::default());
+            for (width, height, x, y, dy) in [
+                (64.0, 30.0, 8.0, 8.0, 0.0),
+                (240.0, 30.0, 8.0, 8.0, 0.0),
+                (240.0, 40.0, 8.0, 8.0, 0.0),
+                (240.0, 30.0, 10.0, 8.0, 0.0),
+                (240.0, 30.0, 10.0, 10.0, 0.0),
+                (240.0, 30.0, 10.0, 9.0, 0.0),
+                (240.0, 30.0, 8.0, 8.0, 1.0),
+                (64.0, 30.0, 12.0, 8.0, 0.0),
+            ] {
+                layout.set_max_size(width, height);
+                let paint = |frame: &mut DrawPass| {
+                    frame.clear(c::ColorF::default());
+                    frame.set_text_shadow(true, 0.6, style);
+                    let _shift = frame.translated(0.0, dy);
+                    frame.shadow_layout(&layout, x, y);
+                    Ok(())
+                };
+                draw(&surface.target, scale, paint).unwrap();
+                let direct = surface.pixels().unwrap();
+                draw_cached(&surface.target, scale, &cache, paint).unwrap();
+                let cached = surface.pixels().unwrap();
+                let diff = direct
+                    .iter()
+                    .zip(cached)
+                    .map(|(a, b)| a.abs_diff(b))
+                    .max()
+                    .unwrap();
+                assert!(
+                    diff <= 4,
+                    "diff={diff} style={style:?} scale={scale} size={width}x{height} x={x} y={y} dy={dy}"
+                );
+            }
+            // Only the three distinct sizes should produce bitmaps.
+            assert_eq!(cache.borrow().shadow_bakes, 3, "scale={scale}");
+        }
+    }
+}
+
+#[test]
 fn clipped_window_border_keeps_coverage_at_the_round_outline() {
     let _sta = crate::pane::test_support::apartment();
     let device = GpuDevice::new_warp().unwrap();

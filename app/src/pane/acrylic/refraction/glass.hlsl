@@ -3,18 +3,41 @@
 // entire glass surface -> circleMap convex lens with 3D radial curvature &
 // 5-band corner-focused spectral dispersion -> vibrancy, Light/Dark crystal
 // tint, colored dual-arc glare and Fresnel rim.
+// Frame-uniform terms (blur LOD, bevel geometry, theme ramp, reciprocals) are
+// precomputed once per panel on CPU in shader.rs::GlassConstants.
 cbuffer Glass : register(b0) {
-    float2 size;
+    float2 halfSize;
     float radius;
-    float dpi;
+    float invHeight;
+
     float2 origin;       // panel top-left relative to the placed wallpaper
-    float2 imageSize;    // displayed size, after fit/fill/stretch
+    float2 invImageSize; // 1.0 / displayed imageSize
+
     float3 letterbox;
     float tile;
-    float blurLevel;
-    float optics;        // <= 0 selects crisp test mode (optics = 1.0, zero blur/tint)
-    float themeTint;     // +1.0 = Light glass, -1.0 = Dark smoky glass, 0.0 = neutral
-    float padding;
+
+    float bevel;
+    float invBevel;
+    float gradRadius;
+    float refractionAmount;
+
+    float glassBlur;
+    float softLod;
+    float baseLod;
+    float bodySat;
+
+    float3 themeColor;
+    float themeBase;
+
+    float themeGradSigned;
+    float skySheenCurve;
+    float skySheenConst;
+    float satStrength;
+
+    float opticsEnabled; // 1.0 for normal Liquid Glass, 0.0 for crisp test mode
+    float invHalfArea;
+    float glareFactor;
+    float darkRimFactor;
 };
 Texture2D wallpaper : register(t0);
 SamplerState linearClamp : register(s0);
@@ -23,7 +46,7 @@ float4 vertex(uint id : SV_VertexID) : SV_Position {
     return float4(id == 2 ? 3 : -1, id == 1 ? 3 : -1, 0, 1);
 }
 
-float3 sampleWallpaper(float2 pixel, float2 invImageSize, float lod, bool clampEdge) {
+float3 sampleWallpaper(float2 pixel, float lod, bool clampEdge) {
     float2 uv = (origin + pixel) * invImageSize;
     if (tile > 0) {
         uv = frac(uv);
@@ -36,24 +59,16 @@ float3 sampleWallpaper(float2 pixel, float2 invImageSize, float lod, bool clampE
     return c.rgb + (1 - c.a) * letterbox;
 }
 
-float blurLod(float blurPx, float baseLod) {
-    return blurPx > 0.35
-        ? baseLod + clamp(log2(max(1.0, blurPx * 0.55)), 0.0, 1.35)
-        : baseLod;
-}
-
 // Fast 5-tap mip-assisted quincunx Gaussian filter. Also returns the center
 // tap so the bevel dispersion path avoids a redundant 10th texture fetch.
 float3 sampleSoft(
     float2 pixel,
-    float2 invImageSize,
-    float blurPx,
     float lod,
     bool clampEdge,
     out float3 centerSample
 ) {
-    centerSample = sampleWallpaper(pixel, invImageSize, lod, clampEdge);
-    if (blurPx <= 0.35) return centerSample;
+    centerSample = sampleWallpaper(pixel, lod, clampEdge);
+    if (glassBlur <= 0.35) return centerSample;
     float3 sum = centerSample * 0.28;
     static const float2 ring[4] = {
         float2( 0.7206,  0.2985),
@@ -63,7 +78,7 @@ float3 sampleSoft(
     };
     [unroll]
     for (int i = 0; i < 4; ++i) {
-        sum += sampleWallpaper(pixel + ring[i] * blurPx, invImageSize, lod, clampEdge) * 0.18;
+        sum += sampleWallpaper(pixel + ring[i] * glassBlur, lod, clampEdge) * 0.18;
     }
     return sum;
 }
@@ -80,7 +95,6 @@ float circleMap(float t) {
 }
 
 float4 pixel(float4 position : SV_Position) : SV_Target {
-    float2 halfSize = size * 0.5;
     float2 p = position.xy - halfSize;
     float2 q = abs(p) - halfSize + radius;
     float2 corner = max(q, 0);
@@ -89,67 +103,30 @@ float4 pixel(float4 position : SV_Position) : SV_Target {
 
     // Check whether the unrefracted pixel sits inside the wallpaper image so
     // refracted rays clamp smoothly at monitor edges instead of pulling black.
-    float2 invImageSize = 1.0 / imageSize;
     float2 baseUv = (origin + position.xy) * invImageSize;
     bool insideImage = (tile > 0) || (all(baseUv >= 0) && all(baseUv <= 1));
 
-    // Tighter Apple Liquid Glass bevel: 14-22 DIP convex optical lip that hugs
-    // the edge cleanly instead of forming a wide pillowy inner frame.
-    float bevel = min(clamp(radius * 2.1, 14 * dpi, 22 * dpi), min(size.x, size.y) * 0.36);
-    float t = saturate(1.0 - depth / max(bevel, 1.0));
-    float strength = optics > 0 ? optics : 1.0;
-    float clear = smoothstep(0.02, 0.96, t);
-    float baseLod = max(0, blurLevel);
+    float t = saturate(1.0 - depth * invBevel);
+    float vy = saturate(position.y * invHeight);
+    float themeAlpha = saturate(themeBase + themeGradSigned * (vy * 2.0 - 1.0));
+    float invVy = 1.0 - vy;
+    float skySheen = skySheenCurve * invVy * invVy + skySheenConst;
 
-    // Map optics_scale (0.30 / 1.00 / 1.30) back to normalized strength u (0 / 0.5 / 1.0)
-    // so -50, 0 (default), and +50 deliver a clean, perceptually linear thickness ramp:
-    //   Dark:  8% (-50) -> 28% (0) -> 52% (+50)
-    //   Light: 10% (-50) -> 30% (0) -> 54% (+50)
-    float u = optics > 0
-        ? (strength <= 1.0
-            ? saturate((strength - 0.30) / 0.70) * 0.5
-            : 0.5 + saturate((strength - 1.00) / 0.30) * 0.5)
-        : 0.0;
-    float blurDip = u <= 0.5
-        ? lerp(1.2, 3.0, u * 2.0)
-        : lerp(3.0, 4.4, (u - 0.5) * 2.0);
-    float glassBlur = (optics > 0 ? blurDip : 0.0) * dpi;
-    float bodySat = optics > 0 ? (1.0 + 0.40 * saturate(strength)) : 1.0;
-    float vy = saturate(position.y / max(size.y, 1.0));
-    float3 themeColor = themeTint < 0
-        ? float3(0.048, 0.060, 0.088)
-        : float3(0.976, 0.984, 0.998);
-    float darkBase = u <= 0.5
-        ? lerp(0.08, 0.28, u * 2.0)
-        : lerp(0.28, 0.52, (u - 0.5) * 2.0);
-    float lightBase = u <= 0.5
-        ? lerp(0.10, 0.30, u * 2.0)
-        : lerp(0.30, 0.54, (u - 0.5) * 2.0);
-    float gradSpan = 0.025 * (0.5 + 0.5 * u);
-    float themeAlpha = optics > 0
-        ? (themeTint < 0
-            ? saturate(darkBase + gradSpan * (vy * 2.0 - 1.0))
-            : (themeTint > 0 ? saturate(lightBase + gradSpan * (1.0 - vy * 2.0)) : 0.0))
-        : 0.0;
-    float skySheen = optics > 0
-        ? ((themeTint < 0 ? 0.038 : 0.058) * (1.0 - vy) * (1.0 - vy) + (themeTint == 0 ? 0.018 : 0.0)) * (0.45 + 0.55 * u)
-        : 0.0;
-
-    float softLod = blurLod(glassBlur, baseLod);
     if (t <= 0) {
         float3 unusedCenter;
-        float3 body = sampleSoft(position.xy, invImageSize, glassBlur, softLod, insideImage, unusedCenter);
-        if (optics > 0) {
+        float3 body = sampleSoft(position.xy, softLod, insideImage, unusedCenter);
+        if (opticsEnabled > 0.5) {
             body = applyVibrancy(body, bodySat);
-            body = lerp(body, themeColor, saturate(themeAlpha));
+            body = lerp(body, themeColor, themeAlpha);
             body = lerp(body, float3(1, 1, 1), skySheen);
         }
         return float4(body, 1);
     }
 
+    float clear = smoothstep(0.02, 0.96, t);
+
     // Continuous outward SDF gradient with 3D radial depthEffect curvature
     // (inspired by Kyant0/AndroidLiquidGlass), smooth across all corner radii.
-    float gradRadius = min(max(radius * 1.5, 10 * dpi), min(halfSize.x, halfSize.y));
     float2 qg = abs(p) - halfSize + gradRadius;
     float2 cg = max(qg, 0);
     float lg = length(cg);
@@ -161,23 +138,22 @@ float4 pixel(float4 position : SV_Position) : SV_Target {
 
     // Outward convex lens sampling (coord + d * grad) pulls external scenery
     // smoothly around the curved glass lip and is strictly fold-free at any strength.
-    float refractionAmount = bevel * 1.38 * clamp(strength, 0.28, 1.32);
     float d = circleMap(t) * refractionAmount;
     float2 refractedPos = position.xy + grad * d;
 
     // Uniformly blurred base sample + 5-band chromatic dispersion delta reusing
     // sampleSoft's center tap (9 taps total in bevel, zero redundant fetches).
     float3 center;
-    float3 base = sampleSoft(refractedPos, invImageSize, glassBlur, softLod, insideImage, center);
+    float3 base = sampleSoft(refractedPos, softLod, insideImage, center);
 
-    float quadrant = abs(p.x * p.y) / max(halfSize.x * halfSize.y, 1.0);
-    float dispersionScale = (0.14 + 0.34 * quadrant) * saturate(strength);
+    float quadrant = abs(p.x * p.y) * invHalfArea;
+    float dispersionScale = (0.14 + 0.34 * quadrant) * satStrength;
     float2 dispersed = grad * (d * dispersionScale);
 
-    float3 cRed    = sampleWallpaper(refractedPos + dispersed,        invImageSize, softLod, insideImage);
-    float3 cYellow = sampleWallpaper(refractedPos + dispersed * 0.45, invImageSize, softLod, insideImage);
-    float3 cCyan   = sampleWallpaper(refractedPos - dispersed * 0.45, invImageSize, softLod, insideImage);
-    float3 cBlue   = sampleWallpaper(refractedPos - dispersed,        invImageSize, softLod, insideImage);
+    float3 cRed    = sampleWallpaper(refractedPos + dispersed,        softLod, insideImage);
+    float3 cYellow = sampleWallpaper(refractedPos + dispersed * 0.45, softLod, insideImage);
+    float3 cCyan   = sampleWallpaper(refractedPos - dispersed * 0.45, softLod, insideImage);
+    float3 cBlue   = sampleWallpaper(refractedPos - dispersed,        softLod, insideImage);
 
     float3 spectral = float3(
         0.60 * cRed.r + 0.40 * cYellow.r,
@@ -187,7 +163,7 @@ float4 pixel(float4 position : SV_Position) : SV_Target {
     float3 ray = saturate(base + (spectral - center));
 
     // Apply vibrancy (continuous with interior body at t -> 0, subtle jewel lift at rim).
-    ray = applyVibrancy(ray, bodySat + 0.18 * clear * saturate(strength));
+    ray = applyVibrancy(ray, bodySat + 0.18 * clear * satStrength);
 
     // Reuse integer/cheap powers of t instead of multiple transcendental pow() calls.
     float t2 = t * t;
@@ -200,11 +176,11 @@ float4 pixel(float4 position : SV_Position) : SV_Target {
     float fresnelGeo = t4 * sqrt(t);
     float2 mirror = position.xy + grad * (bevel * 0.65 * t);
     float envLod = max(0, baseLod + 1.25 * (1.0 - 0.3 * t));
-    float3 environment = sampleWallpaper(mirror, invImageSize, envLod, insideImage);
-    float fresnel = (0.03 + 0.32 * fresnelGeo) * saturate(strength);
+    float3 environment = sampleWallpaper(mirror, envLod, insideImage);
+    float fresnel = (0.03 + 0.32 * fresnelGeo) * satStrength;
     float3 color = lerp(ray, environment, clear * fresnel);
 
-    if (optics > 0) {
+    if (opticsEnabled > 0.5) {
         // Keep the crystal tint seamless from interior into the bevel, easing
         // gently only at the outer lip (t^3) so no inner frame seam appears.
         color = lerp(color, themeColor, saturate(themeAlpha * (1.0 - 0.16 * t3)));
@@ -217,15 +193,13 @@ float4 pixel(float4 position : SV_Position) : SV_Target {
         float negDot2 = negDot * negDot;
         float backArc = negDot2 * negDot2 * 0.58;
         float glareGeo = t6 * sqrt(t);
-        float glareStrength = themeTint < 0 ? 0.28 : 0.36;
-        float glareWeight = (keyArc + backArc) * glareGeo * glareStrength * saturate(strength);
+        float glareWeight = (keyArc + backArc) * glareGeo * glareFactor;
         float3 coloredGlare = saturate(lerp(applyVibrancy(ray, 1.35) * 1.60 + 0.26, float3(1, 1, 1), 0.48));
         color = lerp(color, coloredGlare, glareWeight);
 
         // Whisper-thin dark silhouette contour along neutral edges (crisper in
         // Light mode so glass panes separate cleanly over bright wallpapers).
-        float darkRimStrength = themeTint > 0 ? 0.10 : 0.05;
-        float darkRim = (1.0 - abs(lightDot)) * t8 * darkRimStrength * saturate(strength);
+        float darkRim = (1.0 - abs(lightDot)) * t8 * darkRimFactor;
         color *= 1.0 - darkRim;
 
         // Smooth top-down translucent glass sheen matching the interior body.

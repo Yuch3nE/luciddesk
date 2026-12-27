@@ -50,6 +50,7 @@ fn compile(entry: PCSTR, profile: PCSTR) -> Result<Vec<u8>> {
     let src = include_bytes!("shadow.hlsl");
     let (mut code, mut diagnostics) = (None, None);
     unsafe {
+        // D3DCOMPILE_OPTIMIZATION_LEVEL3 = (1 << 15): emit tighter GPU instructions.
         let result = D3DCompile(
             src.as_ptr().cast(),
             src.len(),
@@ -58,7 +59,7 @@ fn compile(entry: PCSTR, profile: PCSTR) -> Result<Vec<u8>> {
             None,
             entry,
             profile,
-            0,
+            1 << 15,
             0,
             &raw mut code,
             Some(&raw mut diagnostics),

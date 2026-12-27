@@ -314,6 +314,7 @@ struct CachedPreview {
     dark: bool,
     brush: canvas::BitmapBrush,
     wallpaper: std::sync::Arc<preview::Wallpaper>,
+    pixels: Vec<u8>,
 }
 
 pub(super) struct Painter {
@@ -1461,16 +1462,29 @@ impl Painter {
                         // Keep only the current image. Theme, strength, custom color or
                         // device/context changes invalidate it; hover and scroll do not.
                         let mut cached = self.preview.borrow_mut();
-                        if cached.as_ref().is_none_or(|cached| {
-                            cached.context != *context
-                                || cached.material != *material
-                                || cached.dark != dark
-                        }) {
+                        if cached.as_ref().is_some_and(|c| c.context == *context) {
+                            let entry = cached.as_mut().unwrap();
+                            if entry.material != *material || entry.dark != dark {
+                                let dirty = preview::fill_pixels_with(
+                                    &entry.wallpaper,
+                                    *material,
+                                    dark,
+                                    &mut entry.pixels,
+                                );
+                                entry.brush.update_rect(&entry.pixels, dirty)?;
+                                entry.material = *material;
+                                entry.dark = dark;
+                            }
+                        } else {
                             let wallpaper = cached
                                 .as_ref()
                                 .map(|c| c.wallpaper.clone())
                                 .unwrap_or_else(preview::wallpaper);
-                            let pixels = preview::pixels_with(&wallpaper, *material, dark);
+                            let mut pixels = cached
+                                .as_mut()
+                                .map(|c| std::mem::take(&mut c.pixels))
+                                .unwrap_or_default();
+                            preview::fill_pixels_with(&wallpaper, *material, dark, &mut pixels);
                             let brush = t.bitmap_brush(&pixels, preview::BITMAP_WIDTH, preview::BITMAP_HEIGHT)?;
                             *cached = Some(CachedPreview {
                                 context: context.clone(),
@@ -1478,6 +1492,7 @@ impl Painter {
                                 dark,
                                 brush,
                                 wallpaper,
+                                pixels,
                             });
                         }
                         let preview_frame = RoundedRect::uniform(*r, Style::RADIUS);

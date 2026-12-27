@@ -225,6 +225,24 @@ impl PanelContrast {
     pub fn base(&self) -> f32 {
         if self.light_text { 0.0 } else { 1.0 }
     }
+
+    /// Only an opaque, visible solid has a known color independent of the wallpaper.
+    /// Include the protection scrim at its current animation opacity.
+    pub(super) fn control_palette(
+        &self,
+        surface: Option<luciddesk_core::Backdrop>,
+    ) -> luciddesk_window::control_style::Palette {
+        use luciddesk_window::control_style::{Palette, mix_rgb};
+        let palette = Palette::for_theme(self.light_text);
+        if let Some(luciddesk_core::Backdrop::Solid { color, opacity }) = surface
+            && opacity >= 1.0
+        {
+            let scrim = if self.light_text { 0x000000 } else { 0xffffff };
+            palette.with_background(mix_rgb(color, scrim, self.scrim))
+        } else {
+            palette
+        }
+    }
 }
 
 /// The last painted area and target, shared by desktop and search panes.
@@ -781,6 +799,40 @@ mod tests {
         assert!((selection_height(48.0, 16.0, 98.0) - 71.0).abs() < f32::EPSILON);
         assert!((selection_height(48.0, 32.0, 98.0) - 87.0).abs() < f32::EPSILON);
         assert!(selection_height(48.0, 64.0, 98.0) < 98.0);
+    }
+
+    #[test]
+    fn panel_palette_adapts_only_for_opaque_solid_surfaces() {
+        use luciddesk_core::Backdrop;
+        use luciddesk_window::control_style::{Palette, contrast_ratio};
+        let solid = |color, opacity| Some(Backdrop::Solid { color, opacity });
+        for light_text in [true, false] {
+            let contrast = PanelContrast { light_text, scrim: 0.0 };
+            let base = Palette::for_theme(light_text);
+            let clashing = base.accent;
+            let adapted = contrast.control_palette(solid(clashing, 1.0));
+            assert!(contrast_ratio(adapted.accent, clashing) >= 3.0);
+            assert!(contrast_ratio(adapted.accent_ink, clashing) >= 4.5);
+
+            for surface in [
+                None,
+                Some(Backdrop::Acrylic),
+                solid(0xa0a0a0, 0.35),
+                solid(clashing, 0.15),
+                solid(clashing, 0.85),
+                solid(clashing, 0.99),
+            ] {
+                let unchanged = contrast.control_palette(surface);
+                assert_eq!(unchanged.accent, base.accent);
+                assert_eq!(unchanged.accent_ink, base.accent_ink);
+            }
+
+            let protected = PanelContrast { light_text, scrim: 0.5 };
+            let color = if light_text { 0xffffff } else { 0x000000 };
+            let adapted = protected.control_palette(solid(color, 1.0));
+            assert!(contrast_ratio(adapted.accent, 0x808080) >= 3.0);
+            assert!(contrast_ratio(adapted.accent_ink, 0x808080) >= 4.5);
+        }
     }
 }
 

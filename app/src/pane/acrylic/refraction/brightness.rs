@@ -49,6 +49,27 @@ fn effective_luminance(rgb: [f32; 3]) -> (f32, f32, f32) {
 const INK_CROSSOVER: f32 = 0.36;
 const INK_CROSSOVER_OFFSET: f32 = INK_CROSSOVER + 0.05;
 
+static INK_LOG_LUT: std::sync::LazyLock<[f32; 514]> = std::sync::LazyLock::new(|| {
+    let mut lut = [0.0f32; 514];
+    for (i, slot) in lut.iter_mut().take(513).enumerate() {
+        let l = i as f32 / 512.0;
+        *slot = ((l + 0.05) / INK_CROSSOVER_OFFSET).ln();
+    }
+    lut[513] = lut[512];
+    lut
+});
+
+/// Fast 2 KB L1-resident LUT for `((l + 0.05) / INK_CROSSOVER_OFFSET).ln()`
+/// over `l in [0.0, 1.0]` (< 2e-4 worst-case error at l=0, zero `ln` calls).
+#[inline]
+fn ink_log_contrast(l: f32) -> f32 {
+    let lut = &*INK_LOG_LUT;
+    let scaled = l.clamp(0.0, 1.0) * 512.0;
+    let i = scaled as usize;
+    let frac = scaled - i as f32;
+    lut[i] + (lut[i + 1] - lut[i]) * frac
+}
+
 impl Grid {
     pub(super) fn still(pixels: &crate::pane::assets::Pixels) -> Arc<Self> {
         let (w, h) = (pixels.width as usize, pixels.height as usize);
@@ -94,6 +115,12 @@ pub(in crate::pane) struct Sample {
     grid: Arc<Grid>,
     activity: Option<Rc<Cell<Option<Instant>>>>,
     mapping: [f32; 4],
+    // Precomputed single-region UV mapping (`u = offset_u + x * scale_u`) to
+    // avoid per-tap divisions inside hot 21x5 / 35x5 sampling loops.
+    offset_u: f32,
+    offset_v: f32,
+    scale_u: f32,
+    scale_v: f32,
     pub(super) regions: Option<Rc<[Region]>>,
     scale: f32,
     tile: bool,
@@ -106,12 +133,20 @@ pub(in crate::pane) struct Sample {
 impl Sample {
     pub(super) fn new(grid: Arc<Grid>, params: &Params) -> Self {
         let [r, g, b, tile] = params[2];
+        let mapping = params[1];
+        let scale = params[0][3];
+        let inv_w = if mapping[2] != 0.0 { 1.0 / mapping[2] } else { 0.0 };
+        let inv_h = if mapping[3] != 0.0 { 1.0 / mapping[3] } else { 0.0 };
         Self {
             grid,
             activity: None,
-            mapping: params[1],
+            mapping,
+            offset_u: mapping[0] * inv_w,
+            offset_v: mapping[1] * inv_h,
+            scale_u: scale * inv_w,
+            scale_v: scale * inv_h,
             regions: None,
-            scale: params[0][3],
+            scale,
             tile: tile > 0.,
             outside: [r, g, b],
             tint: [0.; 4],
@@ -187,15 +222,8 @@ impl Sample {
             && self.blur == other.blur
     }
 
-    fn at(&self, x: f32, y: f32) -> Patch {
-        let (px, py) = (x * self.scale, y * self.scale);
-        let [ox, oy, w, h] = self.regions.as_ref()
-            .and_then(|regions| regions.iter().find(|region| {
-                let [left, top, right, bottom] = region.bounds;
-                px >= left && px < right && py >= top && py < bottom
-            }))
-            .map_or(self.mapping, |region| region.mapping);
-        let (mut u, mut v) = ((ox + px) / w, (oy + py) / h);
+    #[inline]
+    fn at_uv(&self, mut u: f32, mut v: f32) -> Patch {
         if self.tile {
             u = u.rem_euclid(1.);
             v = v.rem_euclid(1.);
@@ -211,19 +239,55 @@ impl Sample {
         grid.values[y * grid.width + x]
     }
 
-    fn background_rgb(&self, x: f32, y: f32) -> ([f32; 3], bool) {
-        let patch = self.at(x, y);
-        let mut rgb = patch.rgb;
-        let r = self.blur;
-        if r > 0. {
-            for (dx, dy) in [(r, 0.), (-r, 0.), (0., r), (0., -r)] {
-                let other = self.at(x + dx, y + dy);
-                for (c, v) in rgb.iter_mut().zip(other.rgb) {
-                    *c += v;
-                }
-            }
-            rgb = rgb.map(|v| v * 0.2);
+    fn at(&self, x: f32, y: f32) -> Patch {
+        if let Some(regions) = &self.regions {
+            let (px, py) = (x * self.scale, y * self.scale);
+            let [ox, oy, w, h] = regions
+                .iter()
+                .find(|region| {
+                    let [left, top, right, bottom] = region.bounds;
+                    px >= left && px < right && py >= top && py < bottom
+                })
+                .map_or(self.mapping, |region| region.mapping);
+            self.at_uv((ox + px) / w, (oy + py) / h)
+        } else {
+            self.at_uv(self.offset_u + x * self.scale_u, self.offset_v + y * self.scale_v)
         }
+    }
+
+    fn background_rgb(&self, x: f32, y: f32) -> ([f32; 3], bool) {
+        let r = self.blur;
+        let (patch, mut rgb) = if self.regions.is_none() {
+            let u = self.offset_u + x * self.scale_u;
+            let v = self.offset_v + y * self.scale_v;
+            let patch = self.at_uv(u, v);
+            let mut rgb = patch.rgb;
+            if r > 0. {
+                let du = r * self.scale_u;
+                let dv = r * self.scale_v;
+                for (nu, nv) in [(u + du, v), (u - du, v), (u, v + dv), (u, v - dv)] {
+                    let other = self.at_uv(nu, nv);
+                    rgb[0] += other.rgb[0];
+                    rgb[1] += other.rgb[1];
+                    rgb[2] += other.rgb[2];
+                }
+                rgb = rgb.map(|v| v * 0.2);
+            }
+            (patch, rgb)
+        } else {
+            let patch = self.at(x, y);
+            let mut rgb = patch.rgb;
+            if r > 0. {
+                for (dx, dy) in [(r, 0.), (-r, 0.), (0., r), (0., -r)] {
+                    let other = self.at(x + dx, y + dy);
+                    rgb[0] += other.rgb[0];
+                    rgb[1] += other.rgb[1];
+                    rgb[2] += other.rgb[2];
+                }
+                rgb = rgb.map(|v| v * 0.2);
+            }
+            (patch, rgb)
+        };
         let alpha = self.tint[3];
         for (c, tint) in rgb.iter_mut().zip(self.tint) {
             *c += (tint - *c) * alpha;
@@ -335,16 +399,21 @@ impl Sample {
                 last[col] = l;
                 stats.strong_low += i32::from(l < 0.18);
                 stats.strong_high += i32::from(l > 0.52);
-                // Continuous contrast-deficit scoring: avoid binary luminance cliffs
-                // on calm pastel/grey skies while still protecting labels over bright
-                // suns, clouds, or vivid saturated ribbons.
-                let white_base = ((raw - 0.22) / 0.56).clamp(0.0, 1.0);
+                // Continuous WCAG 2.1 contrast-deficit scoring: measure real
+                // contrast ratio against white/black ink and map deficits below
+                // 4.5:1 (AA normal text) smoothly into [0.0, 1.0]. Avoids binary
+                // luminance cliffs on calm skies and unnecessary white halos on
+                // high-contrast light backgrounds, while protecting labels over
+                // bright suns, clouds, or vivid saturated ribbons.
+                let cr_white = 1.05 / (raw + 0.05);
+                let cr_black = (raw + 0.05) * 20.0;
+                let white_base = contrast_deficit(cr_white);
                 let vivid_boost = ((chroma - 0.35) / 0.40).clamp(0.0, 1.0)
                     * ((raw - 0.32) / 0.20).clamp(0.0, 1.0);
                 let white_deficit = (white_base + 0.58 * vivid_boost).clamp(0.0, 1.0);
-                let black_deficit = ((0.34 - raw) / 0.30).clamp(0.0, 1.0);
+                let black_deficit = contrast_deficit(cr_black);
                 stats.record_deficit(white_deficit, black_deficit);
-                stats.score += ((l + 0.05) / INK_CROSSOVER_OFFSET).ln();
+                stats.score += ink_log_contrast(l);
             }
         }
         stats
@@ -391,7 +460,7 @@ impl Sample {
             let py = y + h * (row as f32 + 0.5) / 5.0;
             for col in 0..7 {
                 let (l, _, _, _) = self.background(x + w * (col as f32 + 0.5) / 7.0, py);
-                score += ((l + 0.05) / INK_CROSSOVER_OFFSET).ln();
+                score += ink_log_contrast(l);
             }
         }
         let threshold = match previous {
@@ -420,6 +489,15 @@ impl Sample {
     fn light(&self, area: [f32; 4], previous: Option<bool>) -> bool {
         self.assess(area, previous).0
     }
+}
+
+/// Map a WCAG 2.1 contrast ratio into a smooth `[0.0, 1.0]` shadow deficit.
+/// Zero at or above AA normal text (`4.5:1`), gentle through `3.0:1` (AA large
+/// text), and full strength near `1.2:1`.
+#[inline]
+fn contrast_deficit(cr: f32) -> f32 {
+    let u = ((4.5 - cr) / 3.3).clamp(0.0, 1.0);
+    u * u * (0.25 + 0.75 * u)
 }
 
 #[derive(Default)]
@@ -926,5 +1004,42 @@ mod tests {
         assert!(sky_a <= 0.10 && sky_b <= 0.15, "hazy sky should stay subtle: {sky_a}, {sky_b}");
         assert!((sky_b - sky_a).abs() <= 0.10, "adjacent sky shades must not cliff: {sky_a} vs {sky_b}");
         assert!(sun >= 0.55, "bright sun still gets protective shadow: {sun}");
+    }
+
+    #[test]
+    fn wcag_contrast_deficit_is_zero_above_aa_and_avoids_halo_on_light_gray() {
+        assert_eq!(contrast_deficit(4.5), 0.0);
+        assert_eq!(contrast_deficit(7.8), 0.0);
+        assert!(contrast_deficit(3.0) > 0.0 && contrast_deficit(3.0) < 0.2);
+        assert!(contrast_deficit(1.5) > 0.7);
+        assert_eq!(contrast_deficit(1.0), 1.0);
+
+        // Dark ink over a light-gray backdrop (sRGB ~0.62, L ~0.34, WCAG 7.8:1)
+        // has ample contrast and must not receive a white halo shadow.
+        let grid = Grid {
+            width: 2,
+            height: 2,
+            values: vec![Patch { rgb: [0.62, 0.62, 0.62], detail: false }; 4],
+        };
+        let params = [[64., 16., 0., 1.], [0., 0., 64., 16.], [0.; 4], [0.; 4]];
+        let sample = Sample::new(Arc::new(grid), &params);
+        assert_eq!(
+            sample.evaluate_shadow_for_ink([0., 0., 64., 16.], false),
+            0.0,
+            "high-contrast light gray needs no dark-ink halo"
+        );
+    }
+
+    #[test]
+    fn ink_log_lut_matches_exact_natural_log() {
+        for i in 0..=1000u32 {
+            let l = i as f32 / 1000.0;
+            let exact = ((l + 0.05) / INK_CROSSOVER_OFFSET).ln();
+            let approx = ink_log_contrast(l);
+            assert!(
+                (approx - exact).abs() < 2e-4,
+                "LUT error too large at l={l}: approx={approx} exact={exact}"
+            );
+        }
     }
 }

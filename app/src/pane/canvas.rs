@@ -213,6 +213,35 @@ struct ShadowBrushes {
     outer: std::rc::Rc<c::Brush>,
 }
 
+pub(super) fn for_each_shadow_tap(
+    x: f32,
+    y: f32,
+    style: luciddesk_core::TextShadowStyle,
+    mut draw: impl FnMut(usize, f32, f32),
+) {
+    match style {
+        luciddesk_core::TextShadowStyle::Windows => {
+            let (cx, cy) = (x + 0.5, y + 1.0);
+            draw(0, cx, cy);
+            for (dx, dy) in [(1.0, 0.0), (0.0, 1.0), (-1.0, 0.0), (0.0, -1.0)] {
+                draw(1, cx + dx, cy + dy);
+                draw(2, cx + (dx - dy) * 0.9, cy + (dy + dx) * 0.9);
+                draw(3, cx + 1.8 * dx, cy + 1.8 * dy);
+            }
+        }
+        luciddesk_core::TextShadowStyle::Soft => {
+            let y = y + 0.45;
+            for (dx, dy) in [(1.0, 0.0), (0.0, 1.0), (-1.0, 0.0), (0.0, -1.0)] {
+                draw(1, x + dx, y + dy);
+                draw(2, x + (dx - dy) * 0.7, y + (dy + dx) * 0.7);
+                for offset in [-0.7, 0.7] {
+                    draw(3, x + 1.75 * dx - offset * dy, y + 1.75 * dy + offset * dx);
+                }
+            }
+        }
+    }
+}
+
 fn shadow_taps(
     session: &c::DrawingSession<'_>,
     layout: &c::TextLayout,
@@ -220,45 +249,17 @@ fn shadow_taps(
     y: f32,
     brushes: &ShadowBrushes,
 ) {
-    let ShadowBrushes {
-        style,
-        core,
-        axis,
-        diagonal,
-        outer,
-    } = brushes;
-    match style {
-        luciddesk_core::TextShadowStyle::Windows => {
-            let (cx, cy) = (x + 0.5, y + 1.0);
-            if let Some(core) = core {
-                c::draw_text_layout(session, c::Vector2::new(cx, cy), layout, &**core);
-            }
-            for (dx, dy) in [(1.0, 0.0), (0.0, 1.0), (-1.0, 0.0), (0.0, -1.0)] {
-                let origin = c::Vector2::new(cx + dx, cy + dy);
-                c::draw_text_layout(session, origin, layout, &**axis);
-                let corner = c::Vector2::new(cx + (dx - dy) * 0.9, cy + (dy + dx) * 0.9);
-                c::draw_text_layout(session, corner, layout, &**diagonal);
-                let far = c::Vector2::new(cx + 1.8 * dx, cy + 1.8 * dy);
-                c::draw_text_layout(session, far, layout, &**outer);
-            }
+    for_each_shadow_tap(x, y, brushes.style, |ring, tx, ty| {
+        let brush = match ring {
+            0 => brushes.core.as_deref(),
+            1 => Some(&*brushes.axis),
+            2 => Some(&*brushes.diagonal),
+            _ => Some(&*brushes.outer),
+        };
+        if let Some(brush) = brush {
+            c::draw_text_layout(session, c::Vector2::new(tx, ty), layout, brush);
         }
-        luciddesk_core::TextShadowStyle::Soft => {
-            let y = y + 0.45;
-            for (dx, dy) in [(1.0, 0.0), (0.0, 1.0), (-1.0, 0.0), (0.0, -1.0)] {
-                let origin = c::Vector2::new(x + dx, y + dy);
-                c::draw_text_layout(session, origin, layout, &**axis);
-                let corner = c::Vector2::new(x + (dx - dy) * 0.7, y + (dy + dx) * 0.7);
-                c::draw_text_layout(session, corner, layout, &**diagonal);
-                for offset in [-0.7, 0.7] {
-                    let position = c::Vector2::new(
-                        x + 1.75 * dx - offset * dy,
-                        y + 1.75 * dy + offset * dx,
-                    );
-                    c::draw_text_layout(session, position, layout, &**outer);
-                }
-            }
-        }
-    }
+    });
 }
 
 pub(super) fn snap_rect(rect: c::Rect, scale: f32) -> c::Rect {
@@ -298,9 +299,44 @@ pub struct DrawPass<'a> {
 }
 
 pub(super) struct BitmapBrush {
+    bitmap: windows::Win32::Graphics::Direct2D::ID2D1Bitmap1,
     brush: windows::Win32::Graphics::Direct2D::ID2D1BitmapBrush1,
     width: u32,
     height: u32,
+}
+
+impl BitmapBrush {
+    /// Upload either the full image or a dirty sub-rectangle into the existing
+    /// GPU bitmap via `CopyFromMemory`, avoiding COM bitmap/brush reallocation.
+    pub(super) fn update_rect(
+        &self,
+        pixels: &[u8],
+        rect: Option<(u32, u32, u32, u32)>,
+    ) -> Result<()> {
+        use windows::Win32::Foundation::E_INVALIDARG;
+        use windows::Win32::Graphics::Direct2D::Common::D2D_RECT_U;
+        let invalid = || windows::core::Error::from_hresult(E_INVALIDARG);
+        let pitch = self.width.checked_mul(4).ok_or_else(invalid)?;
+        if (pitch as usize).checked_mul(self.height as usize) != Some(pixels.len()) {
+            return Err(invalid());
+        }
+        if let Some((left, top, right, bottom)) = rect {
+            if left >= right || top >= bottom || right > self.width || bottom > self.height {
+                return Ok(());
+            }
+            let dst = D2D_RECT_U { left, top, right, bottom };
+            let offset = (top as usize * self.width as usize + left as usize) * 4;
+            unsafe {
+                self.bitmap.CopyFromMemory(
+                    Some(&dst),
+                    pixels.as_ptr().add(offset).cast(),
+                    pitch,
+                )
+            }
+        } else {
+            unsafe { self.bitmap.CopyFromMemory(None, pixels.as_ptr().cast(), pitch) }
+        }
+    }
 }
 
 #[must_use]
@@ -458,27 +494,57 @@ impl DrawPass<'_> {
         if self.shadow_state.replace(state) == state {
             return;
         }
-        if opacity <= 0.0 {
-            self.text_shadow.replace(None);
-            return;
-        }
-        let tone = 1.0 - ink;
-        let [core, axis, diagonal, outer] = shadow_weights(opacity, style_kind);
-        let brush = |alpha| self.cached_solid_brush(c::ColorF::new(tone, tone, tone, alpha));
-        let core_brush = if core > 0.0 { brush(core).ok() } else { None };
-        self.text_shadow.replace(match (brush(axis), brush(diagonal), brush(outer)) {
-            (Ok(axis), Ok(diagonal), Ok(outer)) => Some(ShadowBrushes {
-                style: style_kind,
-                core: core_brush,
-                axis,
-                diagonal,
-                outer,
-            }),
-            _ => None,
-        });
+        // Invalidate lazy direct-tap fallback brushes; cached passes blit a GPU
+        // shadow bitmap and never allocate per-ring brushes unless falling back.
+        self.text_shadow.replace(None);
     }
 
     fn shadow_layout(&self, layout: &c::TextLayout, x: f32, y: f32) {
+        let (ink, opacity, style_kind) = self.shadow_state.get();
+        if opacity <= 0.0 {
+            return;
+        }
+        let tone = 1.0 - ink;
+        if let Some(cache) = self.cache
+            && let Some(cached) =
+                cache
+                    .borrow_mut()
+                    .shadow_bitmap(self.native, layout, (x, y), tone, opacity, style_kind)
+        {
+            use windows::Win32::Graphics::Direct2D::D2D1_INTERPOLATION_MODE_LINEAR;
+            let dest = D2D_RECT_F {
+                left: x + cached.offset_x,
+                top: y + cached.offset_y,
+                right: x + cached.offset_x + cached.width_dip,
+                bottom: y + cached.offset_y + cached.height_dip,
+            };
+            unsafe {
+                self.native.DrawBitmap(
+                    &cached.bitmap,
+                    Some(&dest),
+                    1.0,
+                    D2D1_INTERPOLATION_MODE_LINEAR,
+                    None,
+                    None,
+                );
+            }
+            return;
+        }
+        if self.text_shadow.borrow().is_none() {
+            let [core, axis, diagonal, outer] = shadow_weights(opacity, style_kind);
+            let brush = |alpha| self.cached_solid_brush(c::ColorF::new(tone, tone, tone, alpha));
+            let core_brush = if core > 0.0 { brush(core).ok() } else { None };
+            self.text_shadow.replace(match (brush(axis), brush(diagonal), brush(outer)) {
+                (Ok(axis), Ok(diagonal), Ok(outer)) => Some(ShadowBrushes {
+                    style: style_kind,
+                    core: core_brush,
+                    axis,
+                    diagonal,
+                    outer,
+                }),
+                _ => None,
+            });
+        }
         let shadow = self.text_shadow.borrow();
         let Some(brushes) = shadow.as_ref() else { return; };
         shadow_taps(&self.session, layout, x, y, brushes);
@@ -566,13 +632,14 @@ impl DrawPass<'_> {
             interpolationMode: D2D1_INTERPOLATION_MODE_LINEAR,
             ..Default::default()
         };
-        let brush = unsafe {
+        let (bitmap, brush) = unsafe {
             let bitmap = self.native.CreateBitmap(
                 D2D_SIZE_U { width, height }, Some(pixels.as_ptr().cast()), pitch, &bitmap_properties,
             )?;
-            self.native.CreateBitmapBrush(&bitmap, Some(&brush_properties), None)?
+            let brush = self.native.CreateBitmapBrush(&bitmap, Some(&brush_properties), None)?;
+            (bitmap, brush)
         };
-        Ok(BitmapBrush { brush, width, height })
+        Ok(BitmapBrush { bitmap, brush, width, height })
     }
 
     pub(super) fn fill_bitmap_rounded_rect(

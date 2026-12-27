@@ -451,6 +451,7 @@ impl Drawing {
                 (target_scrim, false)
             }
         };
+        contrast.scrim = scrim;
         playing |= scrim_playing;
         canvas::draw_cached(&target, s, &self.frame_cache, |target| {
             target.clear(ColorF::new(0.0, 0.0, 0.0, 0.0));
@@ -480,23 +481,11 @@ impl Drawing {
                 default_shadow,
                 model.options.text_shadow_style,
             );
-            let palette = luciddesk_window::control_style::Palette::for_theme(contrast.light_text);
+            let surface = (native && model.show_background).then_some(model.backdrop);
+            let palette = contrast.control_palette(surface);
             let [ar, ag, ab] = luciddesk_window::control_style::Palette::unpack_rgb(palette.accent);
             let [air, aig, aib] = luciddesk_window::control_style::Palette::unpack_rgb(palette.accent_ink);
-            let dim_alpha = if is_glass {
-                if contrast.light_text { 0.80 } else { 0.74 }
-            } else if contrast.light_text {
-                0.60
-            } else {
-                0.56
-            };
-            let subtle_alpha = if is_glass {
-                if contrast.light_text { 0.74 } else { 0.70 }
-            } else if contrast.light_text {
-                0.46
-            } else {
-                0.44
-            };
+            let (dim_alpha, subtle_alpha) = search_text_alphas(is_glass, contrast.light_text);
             let [
                 background,
                 text,
@@ -522,11 +511,7 @@ impl Drawing {
                 ColorF::new(ar, ag, ab, 1.0),
                 ColorF::new(air, aig, aib, 1.0),
                 ColorF::new(0.95, 0.70, 0.20, 1.0),
-                if contrast.light_text {
-                    ColorF::new(0.95, 0.72, 0.24, 1.0)
-                } else {
-                    ColorF::new(0.76, 0.47, 0.04, 1.0)
-                },
+                search_warning_color(contrast.light_text),
                 ColorF::new(ink, ink, ink, if contrast.light_text { 0.11 } else { 0.075 }),
                 ColorF::new(ink, ink, ink, if contrast.light_text { 0.28 } else { 0.22 }),
             ]))?;
@@ -907,5 +892,72 @@ impl Drawing {
         for buttons in &mut self.row_buttons { buttons.finish_frame(); }
         self.controls_playing = playing;
         Ok(true)
+    }
+}
+
+fn search_text_alphas(is_glass: bool, light_text: bool) -> (f32, f32) {
+    if is_glass {
+        if light_text {
+            (0.80, 0.74)
+        } else {
+            (0.74, 0.70)
+        }
+    } else if light_text {
+        (0.68, 0.58)
+    } else {
+        (0.66, 0.56)
+    }
+}
+
+fn search_warning_color(light_text: bool) -> windows_canvas::ColorF {
+    if light_text {
+        windows_canvas::ColorF::new(0.95, 0.72, 0.24, 1.0)
+    } else {
+        windows_canvas::ColorF::new(0.60, 0.35, 0.0, 1.0)
+    }
+}
+
+#[cfg(test)]
+mod wcag_tests {
+    use super::*;
+    use luciddesk_window::control_style::relative_luminance_f32;
+
+    fn contrast(fg: [f32; 3], bg: [f32; 3]) -> f32 {
+        let l1 = relative_luminance_f32(fg);
+        let l2 = relative_luminance_f32(bg);
+        (l1.max(l2) + 0.05) / (l1.min(l2) + 0.05)
+    }
+
+    #[test]
+    fn search_warning_and_non_glass_subtle_text_meet_wcag_aa() {
+        let dark_bg = [0x2c as f32 / 255.0; 3];
+        let light_bg = [0xf2 as f32 / 255.0; 3];
+
+        let dark_warn = search_warning_color(true);
+        let light_warn = search_warning_color(false);
+        assert!(
+            contrast([dark_warn.r, dark_warn.g, dark_warn.b], dark_bg) >= 4.5,
+            "dark warning must meet WCAG AA"
+        );
+        assert!(
+            contrast([light_warn.r, light_warn.g, light_warn.b], light_bg) >= 4.5,
+            "light warning must meet WCAG AA"
+        );
+
+        for (light_text, bg) in [(true, dark_bg), (false, light_bg)] {
+            let (dim, subtle) = search_text_alphas(false, light_text);
+            assert!(dim > subtle, "dim alpha must stay visually above subtle alpha");
+            let ink = if light_text { 1.0 } else { 0.0 };
+            let blended = [
+                bg[0] + (ink - bg[0]) * subtle,
+                bg[1] + (ink - bg[1]) * subtle,
+                bg[2] + (ink - bg[2]) * subtle,
+            ];
+            let ratio = contrast(blended, bg);
+            assert!(
+                ratio >= 4.5,
+                "non-glass subtle text (light_text={light_text}) contrast {ratio:.2} < 4.5"
+            );
+        }
     }
 }

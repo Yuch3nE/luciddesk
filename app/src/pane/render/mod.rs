@@ -182,7 +182,7 @@ impl Renderer {
         let enter = self
             .tab_page
             .sample(now, animate, model.active_tab, &model.tabs);
-        let contrast = panel_contrast(model);
+        let mut contrast = panel_contrast(model);
         let target_scrim = self.protection.update(
             model.show_background && model.native_material && model.options.text_protection,
             &contrast,
@@ -196,6 +196,7 @@ impl Renderer {
                 (target_scrim, false)
             }
         };
+        contrast.scrim = scrim;
         let playing = enter.is_some() || layout.scrolling || scrim_playing;
 
         // Merge wallpaper damage only if both layers still have the same layout.
@@ -245,7 +246,7 @@ impl Renderer {
             let brushes = canvas_result(self.brushes.get(
                 target,
                 pass,
-                chrome::palette(model, &contrast, scrim),
+                chrome::palette(model, &contrast),
             ))?;
             let mut frame = Frame {
                 target: pass,

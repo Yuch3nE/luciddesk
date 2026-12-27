@@ -96,6 +96,125 @@ pub(super) struct Pipeline {
 
 pub(super) type Params = [[f32; 4]; 4];
 
+// Precomputed frame-uniform constant buffer matching `cbuffer Glass` in glass.hlsl.
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct GlassConstants([[f32; 4]; 8]);
+
+impl GlassConstants {
+    fn from_params(params: &Params) -> Self {
+        let [size_x, size_y, radius, dpi] = params[0];
+        let [origin_x, origin_y, image_w, image_h] = params[1];
+        let [lb_r, lb_g, lb_b, tile] = params[2];
+        let [blur_level, optics, theme_tint, _] = params[3];
+
+        let half_x = size_x * 0.5;
+        let half_y = size_y * 0.5;
+        let inv_height = 1.0 / size_y.max(1.0);
+        let inv_image_w = if image_w != 0.0 { 1.0 / image_w } else { 0.0 };
+        let inv_image_h = if image_h != 0.0 { 1.0 / image_h } else { 0.0 };
+
+        let bevel = (radius * 2.1)
+            .clamp(14.0 * dpi, 22.0 * dpi)
+            .min(size_x.min(size_y) * 0.36);
+        let inv_bevel = 1.0 / bevel.max(1.0);
+        let grad_radius = (radius * 1.5).max(10.0 * dpi).min(half_x.min(half_y));
+
+        let optics_on = optics > 0.0;
+        let strength = if optics_on { optics } else { 1.0 };
+        let sat_strength = strength.clamp(0.0, 1.0);
+        let refraction_amount = bevel * 1.38 * strength.clamp(0.28, 1.32);
+
+        let lerp = |a: f32, b: f32, t: f32| a + (b - a) * t;
+        let u = if optics_on {
+            if strength <= 1.0 {
+                ((strength - 0.30) / 0.70).clamp(0.0, 1.0) * 0.5
+            } else {
+                0.5 + ((strength - 1.00) / 0.30).clamp(0.0, 1.0) * 0.5
+            }
+        } else {
+            0.0
+        };
+        let blur_dip = if u <= 0.5 {
+            lerp(1.2, 3.0, u * 2.0)
+        } else {
+            lerp(3.0, 4.4, (u - 0.5) * 2.0)
+        };
+        let glass_blur = if optics_on { blur_dip * dpi } else { 0.0 };
+        let base_lod = blur_level.max(0.0);
+        let soft_lod = if glass_blur > 0.35 {
+            base_lod + (glass_blur * 0.55).max(1.0).log2().clamp(0.0, 1.35)
+        } else {
+            base_lod
+        };
+        let body_sat = if optics_on {
+            1.0 + 0.40 * sat_strength
+        } else {
+            1.0
+        };
+
+        let theme_color = if theme_tint < 0.0 {
+            [0.048, 0.060, 0.088]
+        } else {
+            [0.976, 0.984, 0.998]
+        };
+        let dark_base = if u <= 0.5 {
+            lerp(0.08, 0.28, u * 2.0)
+        } else {
+            lerp(0.28, 0.52, (u - 0.5) * 2.0)
+        };
+        let light_base = if u <= 0.5 {
+            lerp(0.10, 0.30, u * 2.0)
+        } else {
+            lerp(0.30, 0.54, (u - 0.5) * 2.0)
+        };
+        let grad_span = 0.025 * (0.5 + 0.5 * u);
+        let (theme_base, theme_grad_signed) = if !optics_on {
+            (0.0, 0.0)
+        } else if theme_tint < 0.0 {
+            (dark_base, grad_span)
+        } else if theme_tint > 0.0 {
+            (light_base, -grad_span)
+        } else {
+            (0.0, 0.0)
+        };
+
+        let sheen_weight = 0.45 + 0.55 * u;
+        let (sky_sheen_curve, sky_sheen_const) = if optics_on {
+            (
+                (if theme_tint < 0.0 { 0.038 } else { 0.058 }) * sheen_weight,
+                if theme_tint == 0.0 {
+                    0.018 * sheen_weight
+                } else {
+                    0.0
+                },
+            )
+        } else {
+            (0.0, 0.0)
+        };
+
+        let inv_half_area = 1.0 / (half_x * half_y).max(1.0);
+        let glare_factor = (if theme_tint < 0.0 { 0.28 } else { 0.36 }) * sat_strength;
+        let dark_rim_factor = (if theme_tint > 0.0 { 0.10 } else { 0.05 }) * sat_strength;
+
+        Self([
+            [half_x, half_y, radius, inv_height],
+            [origin_x, origin_y, inv_image_w, inv_image_h],
+            [lb_r, lb_g, lb_b, tile],
+            [bevel, inv_bevel, grad_radius, refraction_amount],
+            [glass_blur, soft_lod, base_lod, body_sat],
+            [theme_color[0], theme_color[1], theme_color[2], theme_base],
+            [theme_grad_signed, sky_sheen_curve, sky_sheen_const, sat_strength],
+            [
+                if optics_on { 1.0 } else { 0.0 },
+                inv_half_area,
+                glare_factor,
+                dark_rim_factor,
+            ],
+        ])
+    }
+}
+
 impl Pipeline {
     /// Share one D3D11 deferred context, shaders, sampler and constant buffer
     /// across static refraction and all live wallpaper streams on this thread.
@@ -131,7 +250,7 @@ impl Pipeline {
             device.CreatePixelShader(pixel, None, Some(&raw mut ps))?;
             device.CreateBuffer(
                 &D3D11_BUFFER_DESC {
-                    ByteWidth: size_of::<Params>() as u32,
+                    ByteWidth: size_of::<GlassConstants>() as u32,
                     BindFlags: D3D11_BIND_CONSTANT_BUFFER.0 as u32,
                     Usage: D3D11_USAGE_DEFAULT,
                     ..Default::default()
@@ -264,7 +383,8 @@ impl Pipeline {
             ctx.PSSetConstantBuffers(0, Some(&[Some(self.constants.clone())]));
             // SV_Position stays panel-relative, so the seam never becomes a glass edge.
             let draw = |[left, top, right, bottom]: [f32; 4], constants: &Params| {
-                ctx.UpdateSubresource(&self.constants, 0, None, constants.as_ptr().cast(), 0, 0);
+                let packed = GlassConstants::from_params(constants);
+                ctx.UpdateSubresource(&self.constants, 0, None, packed.0.as_ptr().cast(), 0, 0);
                 ctx.RSSetViewports(Some(&[D3D11_VIEWPORT {
                     TopLeftX: left,
                     TopLeftY: top,

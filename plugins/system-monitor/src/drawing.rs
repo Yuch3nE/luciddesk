@@ -643,11 +643,7 @@ impl Drawing {
                 options.interval
             )
         };
-        let status_color = if idle || self.snapshot.unavailable {
-            ColorF::new(0.92, 0.66, 0.25, 1.0)
-        } else {
-            ColorF::new(0.24, 0.78, 0.52, 1.0)
-        };
+        let status_color = status_color(idle || self.snapshot.unavailable, dark);
         let status = canvas_result(self.brush(target, status_color))?;
         let status_halo = canvas_result(self.brush(
             target,
@@ -1498,6 +1494,15 @@ fn draw_segment(
     target.stroke_smooth_curve(points, accent, 1.85, Some(round_stroke))?;
     Ok(())
 }
+fn status_color(idle: bool, dark: bool) -> ColorF {
+    match (idle, dark) {
+        (true, true) => ColorF::new(0.92, 0.66, 0.25, 1.0),
+        (true, false) => ColorF::new(0.62, 0.36, 0.0, 1.0),
+        (false, true) => ColorF::new(0.24, 0.78, 0.52, 1.0),
+        (false, false) => ColorF::new(0.05, 0.49, 0.28, 1.0),
+    }
+}
+
 fn color(metric: Metric, dark: bool) -> ColorF {
     let (r, g, b) = match metric {
         Metric::Cpu => {
@@ -2150,6 +2155,33 @@ mod tests {
                     .join(format!("monitor-standard-{tag}.bmp"));
                 std::fs::write(path, bmp).unwrap();
             }
+        }
+    }
+
+    #[test]
+    fn status_indicator_colors_meet_wcag_aa_in_both_themes() {
+        let linear = |c: f32| {
+            if c <= 0.04045 {
+                c / 12.92
+            } else {
+                ((c + 0.055) / 1.055).powf(2.4)
+            }
+        };
+        let lum = |r: f32, g: f32, b: f32| {
+            0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b)
+        };
+        let contrast = |fg: ColorF, bg: [f32; 3]| {
+            let l1 = lum(fg.r, fg.g, fg.b);
+            let l2 = lum(bg[0], bg[1], bg[2]);
+            (l1.max(l2) + 0.05) / (l1.min(l2) + 0.05)
+        };
+        let dark_card = [0x2c as f32 / 255.0; 3];
+        let light_surface = [0xf2 as f32 / 255.0; 3];
+        for idle in [true, false] {
+            let dark_cr = contrast(status_color(idle, true), dark_card);
+            let light_cr = contrast(status_color(idle, false), light_surface);
+            assert!(dark_cr >= 4.5, "dark status (idle={idle}) contrast {dark_cr:.2} < 4.5");
+            assert!(light_cr >= 4.5, "light status (idle={idle}) contrast {light_cr:.2} < 4.5");
         }
     }
 }

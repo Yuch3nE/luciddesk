@@ -31,11 +31,11 @@ Vertex vertex(uint v : SV_VertexID, uint id : SV_InstanceID) {
     o.id = id;
     return o;
 }
-float coverage(float2 p, float4 bounds, float shade, float inverseAlpha) {
+float coverage(float2 p, float4 bounds, float shade, float inverseAlpha, float2 invExtent) {
     // Keep a neighbouring label outside the convolution, even in dense lists.
     float2 q = clamp(p, bounds.xy + 0.5, bounds.zw - 0.5);
     float2 fade = saturate(1 - abs(p - q));
-    float2 uv = q / extent.xy;
+    float2 uv = q * invExtent;
     float a = lerp(dark.SampleLevel(linearClamp,uv,0).a, light.SampleLevel(linearClamp,uv,0).a, shade);
     return saturate(a * inverseAlpha) * fade.x * fade.y;
 }
@@ -50,6 +50,7 @@ float4 pixel(Vertex input) : SV_Target {
     float op = leftSide ? r.shadow.x : r.shadow.y;
     if (op <= 0 || glyph.a >= 1) return glyph;
     float shade = 1 - tone;
+    float2 invExtent = 1.0 / extent.xy;
     float t = max(1 - saturate(op), 1e-6);
     float transmittance = 1;
     float2 axis = float2(1,0);
@@ -60,12 +61,12 @@ float4 pixel(Vertex input) : SV_Target {
         float wDiag = 1 - pow(t, 0.80 / 6.5);
         float wOuter = 1 - pow(t, 0.45 / 6.5);
         float2 sp = p - extent.z * float2(0.5, 1.0);
-        transmittance *= 1 - wCore * coverage(sp, r.bounds, shade, r.ink.w);
+        transmittance *= 1 - wCore * coverage(sp, r.bounds, shade, r.ink.w, invExtent);
         [unroll] for (int i = 0; i < 4; ++i) {
             float2 side = float2(-axis.y, axis.x);
-            transmittance *= 1 - wAxis * coverage(sp + extent.z*axis, r.bounds, shade, r.ink.w);
-            transmittance *= 1 - wDiag * coverage(sp + extent.z*0.9*(axis + side), r.bounds, shade, r.ink.w);
-            transmittance *= 1 - wOuter * coverage(sp + extent.z*1.8*axis, r.bounds, shade, r.ink.w);
+            transmittance *= 1 - wAxis * coverage(sp + extent.z*axis, r.bounds, shade, r.ink.w, invExtent);
+            transmittance *= 1 - wDiag * coverage(sp + extent.z*0.9*(axis + side), r.bounds, shade, r.ink.w, invExtent);
+            transmittance *= 1 - wOuter * coverage(sp + extent.z*1.8*axis, r.bounds, shade, r.ink.w, invExtent);
             axis = side;
         }
     } else {
@@ -76,10 +77,10 @@ float4 pixel(Vertex input) : SV_Target {
         float2 sp = p - float2(0, 0.45 * extent.z);
         [unroll] for (int i = 0; i < 4; ++i) {
             float2 side = float2(-axis.y, axis.x);
-            transmittance *= 1 - wAxis * coverage(sp + extent.z*axis, r.bounds, shade, r.ink.w);
-            transmittance *= 1 - wDiag * coverage(sp + extent.z*0.7*(axis + side), r.bounds, shade, r.ink.w);
-            transmittance *= 1 - wOuter * coverage(sp + extent.z*(1.75*axis + 0.7*side), r.bounds, shade, r.ink.w);
-            transmittance *= 1 - wOuter * coverage(sp + extent.z*(1.75*axis - 0.7*side), r.bounds, shade, r.ink.w);
+            transmittance *= 1 - wAxis * coverage(sp + extent.z*axis, r.bounds, shade, r.ink.w, invExtent);
+            transmittance *= 1 - wDiag * coverage(sp + extent.z*0.7*(axis + side), r.bounds, shade, r.ink.w, invExtent);
+            transmittance *= 1 - wOuter * coverage(sp + extent.z*(1.75*axis + 0.7*side), r.bounds, shade, r.ink.w, invExtent);
+            transmittance *= 1 - wOuter * coverage(sp + extent.z*(1.75*axis - 0.7*side), r.bounds, shade, r.ink.w, invExtent);
             axis = side;
         }
     }

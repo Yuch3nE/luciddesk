@@ -70,13 +70,13 @@ impl<'a> Colors<'a> {
     }
 }
 
-fn background(model: &GroupModel, contrast: &PanelContrast, scrim: f32) -> ColorF {
+fn background(model: &GroupModel, contrast: &PanelContrast) -> ColorF {
     if !model.show_background {
         return ColorF::new(0.0, 0.0, 0.0, 0.0);
     }
     let base = contrast.base();
     if model.native_material {
-        return ColorF::new(base, base, base, scrim);
+        return ColorF::new(base, base, base, contrast.scrim);
     }
     if let Some(fallback) = theme::mica_fallback(model.backdrop, model.dark) {
         return fallback;
@@ -93,11 +93,7 @@ fn background(model: &GroupModel, contrast: &PanelContrast, scrim: f32) -> Color
     ColorF::new(base, base, base, 1.0)
 }
 
-pub(super) fn palette(
-    model: &GroupModel,
-    contrast: &PanelContrast,
-    scrim: f32,
-) -> [ColorF; BRUSH_COUNT] {
+pub(super) fn palette(model: &GroupModel, contrast: &PanelContrast) -> [ColorF; BRUSH_COUNT] {
     let ink = contrast.ink();
     let solid = |alpha| ColorF::new(ink, ink, ink, alpha);
     let is_glass = model.backdrop.base() == luciddesk_core::Backdrop::LiquidGlass;
@@ -112,7 +108,7 @@ pub(super) fn palette(
         solid(level / 255.0)
     };
     [
-        background(model, contrast, scrim),
+        background(model, contrast),
         solid(1.0),
         solid(0.85),
         solid(if is_glass { 0.70 } else { 0.64 }),
@@ -230,9 +226,14 @@ impl Frame<'_, '_> {
         snap_rect(rect, self.scale)
     }
 
+    fn control_palette(&self) -> Palette {
+        let visible = self.model.show_background && self.model.native_material;
+        self.contrast.control_palette(visible.then_some(self.model.backdrop))
+    }
+
     pub(super) fn marquee(&self, bounds: luciddesk_core::RectDip) -> Result<()> {
         let target = self.target;
-        let palette = Palette::for_theme(self.contrast.light_text);
+        let palette = self.control_palette();
         let [ar, ag, ab] = Palette::unpack_rgb(palette.accent);
         let stroke = 1.0 / self.scale;
         let rect = self.snapped_bounds(bounds);
@@ -254,7 +255,7 @@ impl Frame<'_, '_> {
     ) -> Result<()> {
         let target = self.target;
         let light_text = self.contrast.light_text;
-        let palette = Palette::for_theme(light_text);
+        let palette = self.control_palette();
         let rect = self.snapped_bounds(bounds);
         let radius = control_radius
             .min(bounds.width * 0.5)

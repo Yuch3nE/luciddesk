@@ -227,7 +227,24 @@ pub(super) fn pixels(material: Backdrop, dark: bool) -> Vec<u8> {
     pixels_with(&wallpaper(), material, dark)
 }
 
-pub(super) fn pixels_with(wallpaper: &Wallpaper, material: Backdrop, dark: bool) -> Vec<u8> {
+#[cfg(test)]
+fn pixels_with(wallpaper: &Wallpaper, material: Backdrop, dark: bool) -> Vec<u8> {
+    let mut pixels = Vec::new();
+    fill_pixels_with(wallpaper, material, dark, &mut pixels);
+    pixels
+}
+
+/// Render the preview image into a reusable BGRA8 buffer. On the first call
+/// (when `pixels` is uninitialized), fills the entire bitmap and returns `None`;
+/// on subsequent calls (e.g. dragging strength/opacity sliders), updates only
+/// the inner panel rectangle in place and returns its dirty pixel rect
+/// `(left, top, right, bottom)`.
+pub(super) fn fill_pixels_with(
+    wallpaper: &Wallpaper,
+    material: Backdrop,
+    dark: bool,
+    pixels: &mut Vec<u8>,
+) -> Option<(u32, u32, u32, u32)> {
     let (luminosity, tint) = if material.base() == Backdrop::LiquidGlass {
         Default::default()
     } else {
@@ -250,13 +267,10 @@ pub(super) fn pixels_with(wallpaper: &Wallpaper, material: Backdrop, dark: bool)
     } else {
         [249.0, 251.0, 255.0]
     };
-    let samples = &wallpaper.0;
-    let mut pixels = Vec::with_capacity(samples.len() * 4);
-    for sample in samples {
+    let shade = |sample: &Sample| -> [u8; 4] {
         let [r, g, b] = sample.background;
         if sample.coverage == 0.0 {
-            pixels.extend([b, g, r, 255]);
-            continue;
+            return [b, g, r, 255];
         }
         let background = sample.background.map(f32::from);
         let color = if let Backdrop::Solid { color, opacity } = material {
@@ -284,9 +298,36 @@ pub(super) fn pixels_with(wallpaper: &Wallpaper, material: Backdrop, dark: bool)
             )
         };
         let [r, g, b] = mix(background, color, sample.coverage).map(|v| v.round() as u8);
-        pixels.extend([b, g, r, 255]);
+        [b, g, r, 255]
+    };
+
+    let samples = &wallpaper.0;
+    let total_bytes = samples.len() * 4;
+    if pixels.len() != total_bytes {
+        pixels.clear();
+        pixels.reserve(total_bytes);
+        for sample in samples {
+            pixels.extend_from_slice(&shade(sample));
+        }
+        return None;
     }
-    pixels
+
+    // Outer background pixels have coverage == 0 and never depend on material/theme.
+    // Update only the inner rounded panel bounding box (+2px AA safety margin).
+    let left = ((PANEL_X * SCALE).floor() as u32).saturating_sub(2);
+    let top = ((PANEL_Y * SCALE).floor() as u32).saturating_sub(2);
+    let right = (((PANEL_X + PANEL_WIDTH) * SCALE).ceil() as u32 + 2).min(BITMAP_WIDTH);
+    let bottom = (((PANEL_Y + PANEL_HEIGHT) * SCALE).ceil() as u32 + 2).min(BITMAP_HEIGHT);
+    let stride = BITMAP_WIDTH as usize;
+    for y in top..bottom {
+        let row_start = y as usize * stride;
+        for x in left..right {
+            let idx = row_start + x as usize;
+            let dst = idx * 4;
+            pixels[dst..dst + 4].copy_from_slice(&shade(&samples[idx]));
+        }
+    }
+    Some((left, top, right, bottom))
 }
 
 #[cfg(test)]
@@ -375,5 +416,31 @@ mod tests {
             assert_eq!(&solid[center..center + 4], &[0x56, 0x34, 0x12, 255]);
         }
         assert_ne!(pixels(Backdrop::Mica, true), pixels(Backdrop::Mica, false));
+    }
+
+    #[test]
+    fn incremental_fill_reuses_buffer_and_matches_full_render_exactly() {
+        let wp = wallpaper();
+        let mut reused = Vec::new();
+        assert_eq!(fill_pixels_with(&wp, Backdrop::Acrylic, true, &mut reused), None);
+        assert_eq!(reused, pixels_with(&wp, Backdrop::Acrylic, true));
+
+        let ptr = reused.as_ptr();
+        for (material, dark) in [
+            (Backdrop::LiquidGlass.with_strength(20), true),
+            (Backdrop::LiquidGlass.with_strength(80), false),
+            (Backdrop::MicaAlt.with_strength(65), false),
+            (Backdrop::Solid { color: 0x336699, opacity: 0.75 }, true),
+        ] {
+            let dirty = fill_pixels_with(&wp, material, dark, &mut reused)
+                .expect("subsequent update should return dirty sub-rect");
+            let (l, t, r, b) = dirty;
+            assert!(
+                (r - l) * (b - t) < BITMAP_WIDTH * BITMAP_HEIGHT,
+                "dirty rect must be strictly smaller than full bitmap: {dirty:?}"
+            );
+            assert_eq!(reused.as_ptr(), ptr, "buffer must be reused with zero reallocation");
+            assert_eq!(reused, pixels_with(&wp, material, dark));
+        }
     }
 }
