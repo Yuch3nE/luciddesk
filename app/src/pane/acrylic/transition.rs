@@ -1,9 +1,11 @@
 //! Crossfade background brushes without fading the content visual.
 use super::{Acrylic, effects, material::Background};
+use luciddesk_core::Backdrop;
 use std::sync::{
     Arc, Mutex,
     atomic::{AtomicBool, Ordering},
 };
+use std::time::Instant;
 use windows::{
     Foundation::{TimeSpan, TypedEventHandler},
     UI::Composition::{
@@ -17,11 +19,12 @@ use windows_numerics::Vector2;
 pub(super) const DURATION: TimeSpan = TimeSpan {
     Duration: 2_000_000,
 }; // 200 ms
+const EASE_X: f32 = 0.58;
 
 pub(super) fn ease_out(compositor: &Compositor) -> Result<CubicBezierEasingFunction> {
     compositor.CreateCubicBezierEasingFunction(
         Vector2 { x: 0.0, y: 0.0 },
-        Vector2 { x: 0.58, y: 1.0 },
+        Vector2 { x: EASE_X, y: 1.0 },
     )
 }
 
@@ -30,6 +33,39 @@ pub(super) struct Pending {
     batch: CompositionScopedBatch,
     id: u64,
     completed: Arc<AtomicBool>,
+    from: Backdrop,
+    started: Instant,
+    initial: f32,
+    duration: TimeSpan,
+}
+
+// Invert the x coordinate of the compositor's (0,0)-(0.58,1) easing
+// curve only when reversing a running fade. No per-frame CPU polling.
+fn reverse_weight(initial: f32, elapsed: f32) -> f32 {
+    if elapsed >= 1.0 {
+        return 0.0;
+    }
+    let (mut lo, mut hi) = (0.0, 1.0);
+    for _ in 0..14 {
+        let t = (lo + hi) * 0.5;
+        if t * t * (3.0 * (1.0 - t) * EASE_X + t) < elapsed {
+            lo = t;
+        } else {
+            hi = t;
+        }
+    }
+    (1.0 - initial) * (1.0 - lo * lo * (3.0 - 2.0 * lo))
+}
+
+#[test]
+fn reversing_twice_preserves_the_intermediate_mix() {
+    // At curve parameter 0.5, x is elapsed time and y is exactly 0.5.
+    let halfway = 0.375 * EASE_X + 0.125;
+    assert!((reverse_weight(0.0, halfway) - 0.5).abs() < 0.001);
+    let back = reverse_weight(0.5, halfway);
+    assert!((back - 0.25).abs() < 0.001);
+    assert!((reverse_weight(back, 0.0) - 0.75).abs() < 0.001);
+    assert_eq!(reverse_weight(back, 1.0), 0.0);
 }
 
 impl Drop for Pending {
@@ -174,7 +210,7 @@ impl TransitionState {
 
 impl Acrylic {
     pub(super) fn animate_material(&self) -> bool {
-        if !self.material_initialized.get() || !self.effects_enabled() || self.disable_backdrop {
+        if self.target_material.get().is_none() || !self.effects_enabled() || self.disable_backdrop {
             return false;
         }
         #[cfg(test)]
@@ -186,17 +222,18 @@ impl Acrylic {
             .is_some_and(|settings| settings.AnimationsEnabled().unwrap_or(false))
     }
 
-    pub(super) fn replace_background(&self, next: Background, animate: bool) -> Result<()> {
+    pub(super) fn replace_background(&self, next: Background, material: Backdrop, animate: bool) -> Result<()> {
         let old = self.target_brush.borrow().clone();
         if old.as_ref().is_some_and(|old| old.brush == next.brush) {
             if !animate {
                 self.clear_transition()?;
             }
+            self.target_material.set(Some(material));
             return Ok(());
         }
-        let prepared = if animate && let Some(old) = old.as_ref() {
+        let prepared = if animate && let (Some(old), Some(from)) = (old.as_ref(), self.target_material.get()) {
             // Never nest transition graphs. Animation failure must not hide the material.
-            match self.crossfade(old, &next) {
+            match self.crossfade(old, &next, from, material) {
                 Ok(prepared) => Some(prepared),
                 Err(error) => {
                     crate::pane::render_trace(format_args!(
@@ -242,7 +279,7 @@ impl Acrylic {
             .filter(|_| active.is_some())
             .map(|(_, pending)| pending);
         *self.target_brush.borrow_mut() = Some(next);
-        self.material_initialized.set(true);
+        self.target_material.set(Some(material));
         Ok(())
     }
 
@@ -268,7 +305,7 @@ impl Acrylic {
         state.apply_brush(&self.runtime.compositor, &self.backdrop, brush)
     }
 
-    fn crossfade(&self, old: &Background, next: &Background) -> Result<(CompositionBrush, Pending)> {
+    fn crossfade(&self, old: &Background, next: &Background, from: Backdrop, to: Backdrop) -> Result<(CompositionBrush, Pending)> {
         let compositor = &self.runtime.compositor;
         let fade = if self.mask_in_effect {
             let mut factory = self.runtime.masked_transition_factory.borrow_mut();
@@ -301,9 +338,19 @@ impl Acrylic {
         fade.SetSourceParameter(&HSTRING::from("From"), &old.brush)?;
         fade.SetSourceParameter(&HSTRING::from("To"), &next.brush)?;
         let animation = compositor.CreateScalarKeyFrameAnimation()?;
-        animation.InsertKeyFrame(0.0, 0.0)?;
+        let initial = self.transition.borrow().as_ref()
+            .filter(|p| from != to && p.from == to && !p.completed.load(Ordering::Relaxed))
+            .map_or(0.0, |p| {
+                let t = p.started.elapsed().as_secs_f32() * 10_000_000.0 / p.duration.Duration as f32;
+                reverse_weight(p.initial, t)
+            });
+        // Scale the return time by remaining distance, with a 16 ms minimum.
+        let duration = TimeSpan {
+            Duration: ((1.0 - initial) * DURATION.Duration as f32).max(160_000.0) as i64,
+        };
+        animation.InsertKeyFrame(0.0, initial)?;
         animation.InsertKeyFrameWithEasingFunction(1.0, 1.0, &ease_out(compositor)?)?;
-        animation.SetDuration(DURATION)?;
+        animation.SetDuration(duration)?;
         let visual = self.backdrop.clone();
         let completion_compositor = compositor.clone();
         let transition_state = self.transition_state.clone();
@@ -349,6 +396,10 @@ impl Acrylic {
             batch,
             id,
             completed,
+            from,
+            started: Instant::now(),
+            initial,
+            duration,
         };
         // Prepare and end the batch before exposing its brush to the visual.
         let started = fade.StartAnimation(&HSTRING::from("Fade.Weight"), &animation);

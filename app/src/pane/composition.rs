@@ -46,6 +46,7 @@ pub struct Surface {
     target: SwapTarget,
     material: Option<Backdrop>,
     effects_enabled: Option<bool>,
+    backdrop_policy_cleared: bool,
     pub native: bool,
 }
 
@@ -358,6 +359,7 @@ impl Surface {
                 layer,
                 target,
                 material: None,
+                backdrop_policy_cleared: false,
                 native: false,
             })
         }
@@ -480,17 +482,20 @@ impl Surface {
         // Cache only a completed application. Errors reach the window's bounded
         // PaintRecovery path, which discards this composition tree before retrying.
         self.material = None;
-        let kind = DWMSBT_NONE;
-        self.native = unsafe { set_attribute(hwnd, DWMWA_SYSTEMBACKDROP_TYPE, &kind).is_ok() }
-            && kind != DWMSBT_NONE;
+        if !self.backdrop_policy_cleared {
+            let kind = DWMSBT_NONE;
+            let _ = unsafe { set_attribute(hwnd, DWMWA_SYSTEMBACKDROP_TYPE, &kind) };
+            self.backdrop_policy_cleared = true;
+        }
+        self.native = false;
         if matches!(
             material.base(),
             Backdrop::Acrylic | Backdrop::LiquidGlass | Backdrop::Mica | Backdrop::MicaAlt | Backdrop::Solid { .. }
         ) {
             if self.acrylic.is_none() {
                 let mut acrylic = super::acrylic::Acrylic::new_with_opacity(hwnd, self.opacity.get())?;
-                if self.settings_region.is_some() {
-                    // A split settings tree creates its background lazily.
+                if self.rounded_backdrop.is_some() && self.pane_shadow.is_none() {
+                    // Split settings and popup trees create their background lazily.
                     acrylic.enable_floating_glass();
                 }
                 self.acrylic = Some(acrylic);
@@ -577,7 +582,28 @@ impl Surface {
                 return Ok(None);
             }
         }
-        self.begin_frame(width, height).map(Some)
+        let target = self.begin_frame(width, height)?;
+        // resize() drives refraction. Never submit content alone on cold start
+        // or prematurely repaint Liquid Glass chrome while the previous material
+        // is still held awaiting the first refracted lens frame.
+        Ok((!self.awaiting_first_glass() && !self.awaiting_glass_switch()).then_some(target))
+    }
+
+    pub(super) fn awaiting_first_glass(&self) -> bool {
+        self.pane_shadow.is_some() && self.uses_glass()
+            && self.acrylic.as_ref().is_some_and(super::acrylic::Acrylic::awaiting_first_glass)
+    }
+
+    pub(super) fn awaiting_glass_switch(&self) -> bool {
+        self.pane_shadow.is_some() && self.uses_glass()
+            && self.acrylic.as_ref().is_some_and(super::acrylic::Acrylic::awaiting_glass_switch)
+    }
+
+    #[cfg(test)]
+    pub(super) fn set_animations_for_test(&self, enabled: bool) {
+        if let Some(acrylic) = &self.acrylic {
+            acrylic.set_animations_for_test(enabled);
+        }
     }
 
     pub(super) fn try_begin_settings_frame(
@@ -768,6 +794,20 @@ impl Surface {
 }
 
 const PRESENT_RETRY: usize = 0x4c50_4750;
+const GLASS_RETRY: usize = 0x4c50_4751;
+
+// A successful foreground Present must not cancel a pending wallpaper retry.
+pub(super) fn retry_glass(hwnd: HWND) -> Result<()> {
+    if unsafe {
+        windows_sys::Win32::UI::WindowsAndMessaging::SetTimer(
+            hwnd.0, GLASS_RETRY, 16, Some(retry_present),
+        )
+    } == 0 {
+        return Err(Error::from_thread());
+    }
+    Ok(())
+}
+
 unsafe extern "system" fn retry_present(
     hwnd: windows_sys::Win32::Foundation::HWND,
     _: u32,
@@ -783,6 +823,7 @@ impl Drop for Surface {
     fn drop(&mut self) {
         crate::pane::render_trace(format_args!("hwnd={:?} surface dropped", self.hwnd));
         unsafe {
+            windows_sys::Win32::UI::WindowsAndMessaging::KillTimer(self.hwnd.0, GLASS_RETRY);
             windows_sys::Win32::UI::WindowsAndMessaging::KillTimer(self.hwnd.0, PRESENT_RETRY);
         }
     }

@@ -37,6 +37,27 @@ pub(in crate::pane) fn invalidate_wallpaper() {
     CLEAR.with_borrow_mut(|cache| *cache = Weak::new());
 }
 
+/// Holds the decoded wallpaper scene warm while the Settings Theme page is open
+/// so switching between materials and Liquid Glass never re-decodes or stalls
+/// the UI thread, and releases immediately on leaving the Theme page.
+pub(in crate::pane) struct GlassWarmup {
+    _scene: Option<Rc<Scene>>,
+}
+
+pub(in crate::pane) fn warm_for_theme_page() -> GlassWarmup {
+    if crate::pane::interface_flags::WALLPAPER_REFRACTION.get() {
+        return GlassWarmup {
+            _scene: Some(Scene::current(true)),
+        };
+    }
+    if crate::pane::interface_flags::LIVE_REFRACTION.get() {
+        let _ = std::thread::Builder::new()
+            .name("glass-shader".into())
+            .spawn(shader::warm_bytecode);
+    }
+    GlassWarmup { _scene: None }
+}
+
 #[derive(Default)]
 enum Loading {
     #[default]
@@ -124,6 +145,9 @@ impl Scene {
             let job = std::thread::Builder::new()
                 .name("glass-wallpaper".into())
                 .spawn(move || {
+                    if refract {
+                        shader::warm_bytecode();
+                    }
                     let desktop = wallpaper::load();
                     let Some(state) = weak.upgrade() else { return };
                     let next = match desktop {
@@ -191,7 +215,8 @@ impl Refraction {
     // Called only when update returned no brush. A ready decode may have
     // completed between registering for the repaint and this check.
     pub(super) fn awaiting_frame(&self) -> bool {
-        !self.failed && (self.live.as_ref().is_some_and(capture::Live::has_stream)
+        !self.failed && (self.output.is_some()
+            || self.live.as_ref().is_some_and(capture::Live::has_stream)
             || self.scene.as_ref().is_some_and(|scene| {
                 scene.renderer.get().is_none()
                     && !matches!(*scene.loading.lock().unwrap(), Loading::Empty)
@@ -292,11 +317,10 @@ impl Refraction {
             return Ok(None);
         };
         if self.output.is_none() {
-            self.output = Some(Output::new(compositor, w, h)?);
+            self.output = Some(Output::new(compositor, hwnd, w, h)?);
         }
         let output = self.output.as_mut().unwrap();
-        output.update(shader, layout.image, image, params, layout.regions)?;
-        Ok(Some(output.brush.clone()))
+        output.update(shader, layout.image, image, params, layout.regions)
     }
 }
 
@@ -353,6 +377,142 @@ fn static_wallpaper_only() -> impl Drop {
     );
     LIVE_REFRACTION.save(&restore.0, false).unwrap();
     restore
+}
+
+#[cfg(test)]
+pub(in crate::pane) fn delayed_wallpaper(hwnd: HWND) -> impl FnOnce() {
+    use crate::pane::assets::Pixels;
+    use windows::Win32::{Foundation::RECT, UI::Shell::DWPOS_STRETCH};
+    // Keep the synthetic monitor outside live players' bounds without
+    // changing process-wide refraction flags in parallel tests.
+    unsafe {
+        use windows_sys::Win32::UI::WindowsAndMessaging::{
+            SWP_NOACTIVATE, SWP_NOZORDER, SetWindowPos,
+        };
+        assert_ne!(
+            SetWindowPos(
+                hwnd.0,
+                std::ptr::null_mut(),
+                -30000,
+                -30000,
+                160,
+                120,
+                SWP_NOACTIVATE | SWP_NOZORDER
+            ),
+            0
+        );
+    }
+    let mut bounds = RECT::default();
+    unsafe { windows::Win32::UI::WindowsAndMessaging::GetWindowRect(hwnd, &mut bounds) }.unwrap();
+    let scene = Rc::new(Scene::default());
+    *scene.loading.lock().unwrap() = Loading::Pending(Vec::new());
+    CURRENT.with_borrow_mut(|cache| *cache = Rc::downgrade(&scene));
+    let desktop = Desktop {
+        monitors: vec![Monitor {
+            bounds,
+            image: 0,
+            placement: DWPOS_STRETCH,
+        }],
+        images: vec![(
+            [32., 32.],
+            Pixels {
+                width: 32,
+                height: 32,
+                data: vec![255; 32 * 32 * 4],
+            },
+        )],
+        color: [0.; 3],
+    };
+    move || *scene.loading.lock().unwrap() = prepare(desktop, true)
+}
+
+#[test]
+fn cold_glass_waits_for_a_lens_before_submitting_content() {
+    use crate::pane::composition::Surface;
+    use windows_sys::Win32::UI::WindowsAndMessaging::{WS_EX_NOREDIRECTIONBITMAP, WS_POPUP};
+
+    let _sta = crate::pane::test_support::apartment();
+    let window = windows_window::Window::new("Delayed glass")
+        .size(160, 120)
+        .style(WS_POPUP)
+        .ex_style(WS_EX_NOREDIRECTIONBITMAP)
+        .create()
+        .unwrap();
+    let hwnd = HWND(window.hwnd().cast());
+    let finish = delayed_wallpaper(hwnd);
+    let mut surface = Surface::new_pane(hwnd).unwrap();
+    surface
+        .material(hwnd, luciddesk_core::Backdrop::LiquidGlass)
+        .unwrap();
+    assert!(surface.try_begin_frame(160, 120).unwrap().is_none());
+    assert!(surface.awaiting_first_glass());
+    finish();
+    shader::BUSY_ONCE.set(true);
+    assert!(surface.try_begin_frame(160, 120).unwrap().is_none());
+    assert!(!shader::BUSY_ONCE.get());
+    assert!(surface.awaiting_first_glass());
+    assert!(surface.try_begin_frame(160, 120).unwrap().is_some());
+    assert!(!surface.awaiting_first_glass());
+}
+
+#[test]
+fn live_switch_to_glass_defers_foreground_without_hiding_pane_until_lens_arrives() {
+    use crate::pane::composition::Surface;
+    use luciddesk_core::Backdrop;
+    use windows_sys::Win32::UI::WindowsAndMessaging::*;
+    let _restore = static_wallpaper_only();
+    let _sta = crate::pane::test_support::apartment();
+    let window = windows_window::Window::new("Live glass switch")
+        .size(160, 120)
+        .style(WS_POPUP)
+        .ex_style(WS_EX_NOREDIRECTIONBITMAP)
+        .create()
+        .unwrap();
+    let hwnd = HWND(window.hwnd().cast());
+    let mut surface = Surface::new_pane(hwnd).unwrap();
+    let solid = Backdrop::Solid {
+        color: 0x202020,
+        opacity: 1.0,
+    };
+    surface.material(hwnd, solid).unwrap();
+    assert!(surface.try_begin_frame(160, 120).unwrap().is_some());
+    assert!(!surface.awaiting_first_glass());
+    assert!(!surface.awaiting_glass_switch());
+
+    let finish = delayed_wallpaper(hwnd);
+    // Enable animations so switching Solid -> LiquidGlass defers until the lens is ready.
+    surface.set_animations_for_test(true);
+    surface.material(hwnd, Backdrop::LiquidGlass).unwrap();
+    assert!(surface.awaiting_glass_switch());
+    assert!(!surface.awaiting_first_glass());
+    // Must not prematurely paint Liquid Glass foreground over the old Solid backdrop.
+    assert!(surface.try_begin_frame(160, 120).unwrap().is_none());
+    assert!(surface.awaiting_glass_switch());
+
+    finish();
+    assert!(surface.try_begin_frame(160, 120).unwrap().is_some());
+    assert!(!surface.awaiting_glass_switch());
+}
+
+#[test]
+fn theme_page_warmup_keeps_scene_alive_until_dropped() {
+    let _restore = static_wallpaper_only();
+    let _sta = crate::pane::test_support::apartment();
+    let scene = Rc::new(Scene::default());
+    *scene.loading.lock().unwrap() = Loading::Pending(Vec::new());
+    CURRENT.with_borrow_mut(|cache| *cache = Rc::downgrade(&scene));
+
+    let warmup = warm_for_theme_page();
+    drop(scene);
+    assert!(
+        CURRENT.with_borrow(Weak::upgrade).is_some(),
+        "warmup guard must keep the shared scene alive while on the Theme page"
+    );
+    drop(warmup);
+    assert!(
+        CURRENT.with_borrow(Weak::upgrade).is_none(),
+        "dropping warmup must release the scene immediately"
+    );
 }
 
 #[test]
@@ -445,8 +605,54 @@ fn glass_crossfade_keeps_the_background_visible_on_screen() {
                     assert!((lower..=upper).contains(&pixel[i]), "flash for {next:?}: {frames:?}");
                 }
             }
+            if material == solid && next == Backdrop::LiquidGlass {
+                // Replacing the decoder must not detach the last good output.
+                let loading = Rc::new(Scene::default());
+                *loading.loading.lock().unwrap() = Loading::Pending(Vec::new());
+                CURRENT.with_borrow_mut(|cache| *cache = Rc::downgrade(&loading));
+                assert!(!pane.update_refraction(true, false, 128, 128, 0.).unwrap());
+                for _ in 0..8 { assert_eq!(sample(), after); }
+                let green = Desktop {
+                    monitors: vec![Monitor { bounds, image: 0, placement: DWPOS_STRETCH }],
+                    images: vec![([32., 32.], Pixels {
+                        width: 32, height: 32, data: [32, 255, 32, 255].repeat(32 * 32),
+                    })],
+                    color: [0.; 3],
+                };
+                *loading.loading.lock().unwrap() = prepare(green, true);
+                assert!(pane.update_refraction(true, false, 128, 128, 0.).unwrap());
+                let start = std::time::Instant::now();
+                let mut mixed = false;
+                while start.elapsed().as_millis() < 300 {
+                    let [_, g, b] = sample();
+                    mixed |= g > 85 && b > 85;
+                }
+                assert!(mixed, "wallpaper replacement skipped its crossfade");
+                assert!(sample()[1] > 150);
+                CURRENT.with_borrow_mut(|cache| *cache = Rc::downgrade(&scene));
+                assert!(pane.update_refraction(true, false, 128, 128, 0.).unwrap());
+                let start = std::time::Instant::now();
+                while start.elapsed().as_millis() < 300 { sample(); }
+                assert_eq!(sample(), after);
+            }
         }
     }
+
+    pane.set_material(solid, true, MaterialChange::Preview).unwrap();
+    for _ in 0..10 { sample(); }
+    let red = sample();
+    pane.set_material(Backdrop::LiquidGlass, true, MaterialChange::Refract).unwrap();
+    assert!(pane.update_refraction(true, false, 128, 128, 0.).unwrap());
+    let start = std::time::Instant::now();
+    let mut turning = sample();
+    while start.elapsed().as_millis() < 48 { turning = sample(); }
+    pane.set_material(solid, true, MaterialChange::Apply).unwrap();
+    let mut reverse = Vec::new();
+    while start.elapsed().as_millis() < 350 { reverse.push(sample()); }
+    assert!(turning[2] > red[2] && turning[2] < 160, "turning={turning:?}");
+    assert!(reverse.iter().all(|rgb| rgb[2] <= turning[2].saturating_add(30)),
+        "jump on reversal: {turning:?} -> {reverse:?}");
+    assert_eq!(reverse.last(), Some(&red));
 }
 
 #[test]

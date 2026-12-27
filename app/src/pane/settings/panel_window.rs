@@ -64,6 +64,7 @@ pub(in crate::pane) fn show(state: &Rc<RefCell<PaneApp>>, target: PanelId) -> Re
     let mut toggle_motion = motions::ToggleMotions::default();
     let mut interface_motion = motions::InterfaceMotion::default();
     let mut timer = motions::FrameTimer::default();
+    let mut glass_warmup: Option<super::acrylic::refraction::GlassWarmup> = None;
     let mut native_title = title.clone();
     let (action_sender, action_receiver) = std::sync::mpsc::channel();
 
@@ -152,6 +153,7 @@ pub(in crate::pane) fn show(state: &Rc<RefCell<PaneApp>>, target: PanelId) -> Re
                     if app.panel_settings.as_ref().is_some_and(|(_, win)| win.hwnd() == hwnd) {
                         let window = app.panel_settings.take();
                         drop(app);
+                        glass_warmup = None;
                         timer.sync(hwnd, false);
                         lifecycle::stop_window(hwnd);
                         drop(window);
@@ -204,6 +206,11 @@ pub(in crate::pane) fn show(state: &Rc<RefCell<PaneApp>>, target: PanelId) -> Re
                     }
                 }
                 WM_PAINT => {
+                    if tab == THEME_TAB {
+                        glass_warmup.get_or_insert_with(super::acrylic::refraction::warm_for_theme_page);
+                    } else {
+                        glass_warmup = None;
+                    }
                     WindowHost::acknowledge_paint(hwnd);
                     if bounds.right <= 0 || bounds.bottom <= 0 { return Some(0); }
                     let _ = host.refresh_typography();

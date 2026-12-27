@@ -83,9 +83,10 @@ pub struct Acrylic {
     target_brush: RefCell<Option<material::Background>>,
     #[cfg(test)]
     animations_override: std::cell::Cell<Option<bool>>,
-    material_initialized: std::cell::Cell<bool>,
+    target_material: std::cell::Cell<Option<luciddesk_core::Backdrop>>,
     mask_in_effect: bool,
     use_rounded_mask: bool,
+    last_corner_radius: std::cell::Cell<f32>,
     rounded_mask: luciddesk_window::composition::RoundedMask,
     geometric_clip: luciddesk_window::composition::GeometricClip,
     reveal_clip: luciddesk_window::composition::RevealClip,
@@ -215,9 +216,10 @@ impl Acrylic {
             target_brush: RefCell::new(None),
             #[cfg(test)]
             animations_override: std::cell::Cell::new(Some(false)),
-            material_initialized: std::cell::Cell::new(false),
+            target_material: std::cell::Cell::new(None),
             mask_in_effect,
             use_rounded_mask: true,
+            last_corner_radius: std::cell::Cell::new(0.0),
             rounded_mask: luciddesk_window::composition::RoundedMask::default(),
             geometric_clip: luciddesk_window::composition::GeometricClip::default(),
             reveal_clip: luciddesk_window::composition::RevealClip::default(),
@@ -229,6 +231,7 @@ impl Acrylic {
     }
 
     pub fn round_corners(&mut self, width: u32, height: u32, radius: f32) -> Result<()> {
+        self.last_corner_radius.set(radius);
         if let Some(glass) = self.glass.borrow_mut().as_mut() {
             glass.resize(self, width, height, radius)?;
         }
@@ -371,6 +374,11 @@ impl Acrylic {
         self.effects_override.set(Some(enabled));
     }
 
+    #[cfg(test)]
+    pub(super) fn set_animations_for_test(&self, enabled: bool) {
+        self.animations_override.set(Some(enabled));
+    }
+
     pub fn visible(&self, visible: bool) -> Result<()> {
         // Content can share this tree; switching to a plain background must
         // hide only the material, never the application's content visual.
@@ -380,7 +388,7 @@ impl Acrylic {
             self.clear_backdrop_brush()?;
             self.target_brush.borrow_mut().take();
             self.glass.borrow_mut().take();
-            self.material_initialized.set(false);
+            self.target_material.set(None);
         }
         Ok(())
     }

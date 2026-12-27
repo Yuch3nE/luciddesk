@@ -12,13 +12,14 @@ use std::{
 use windows::{
     UI::Composition::{CompositionBrush, Compositor},
     Win32::{
-        Foundation::{E_FAIL, E_INVALIDARG},
+        Foundation::{E_FAIL, E_INVALIDARG, HWND},
         Graphics::{
             Direct3D::{D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST, Fxc::D3DCompile, ID3DBlob},
             Direct3D11::*,
             Dxgi::{
                 Common::{DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_FORMAT_UNKNOWN},
-                DXGI_SWAP_CHAIN_FLAG, IDXGISwapChain1,
+                DXGI_ERROR_WAS_STILL_DRAWING, DXGI_PRESENT_DO_NOT_WAIT, DXGI_SWAP_CHAIN_FLAG,
+                IDXGISwapChain1,
             },
         },
         System::WinRT::Composition::ICompositorInterop,
@@ -70,6 +71,12 @@ fn cached_bytecode() -> Result<&'static (Vec<u8>, Vec<u8>)> {
         compile(s!("pixel"), s!("ps_4_0"))?,
     );
     Ok(BYTECODE.get_or_init(|| compiled))
+}
+
+/// Pre-compile the embedded glass HLSL on a worker thread so the first switch
+/// into Liquid Glass never stalls the UI thread.
+pub(super) fn warm_bytecode() {
+    let _ = cached_bytecode();
 }
 
 fn bytes(blob: &ID3DBlob) -> &[u8] {
@@ -589,9 +596,15 @@ fn strength_scales_refraction_and_keeps_uniform_neutrals_balanced() {
     );
 }
 
+#[cfg(test)]
+thread_local! {
+    pub(super) static BUSY_ONCE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
 // A panel owns only its output. All inputs and shaders are shared.
 pub(super) struct Output {
-    pub brush: CompositionBrush,
+    hwnd: HWND,
+    brush: CompositionBrush,
     swap: IDXGISwapChain1,
     size: (u32, u32),
     last: Option<(usize, Params)>,
@@ -600,12 +613,13 @@ pub(super) struct Output {
 }
 
 impl Output {
-    pub(super) fn new(compositor: &Compositor, w: u32, h: u32) -> Result<Self> {
+    pub(super) fn new(compositor: &Compositor, hwnd: HWND, w: u32, h: u32) -> Result<Self> {
         let swap = gpu_device()?.create_swap_chain(w, h)?;
         let interop: ICompositorInterop = compositor.cast()?;
         let surface = unsafe { interop.CreateCompositionSurfaceForSwapChain(&swap)? };
         let brush = compositor.CreateSurfaceBrushWithSurface(&surface)?.cast()?;
         Ok(Self {
+            hwnd,
             brush,
             swap,
             size: (w, h),
@@ -615,6 +629,10 @@ impl Output {
         })
     }
 
+    pub(super) fn presented_brush(&self) -> Option<CompositionBrush> {
+        self.last.map(|_| self.brush.clone())
+    }
+
     pub(super) fn update(
         &mut self,
         renderer: &Pipeline,
@@ -622,10 +640,10 @@ impl Output {
         image: &ID3D11ShaderResourceView,
         params: Params,
         regions: Option<Rc<[Region]>>,
-    ) -> Result<()> {
+    ) -> Result<Option<CompositionBrush>> {
         let same_layout = self.regions == regions;
         if same_layout && self.last == Some((index, params)) {
-            return Ok(());
+            return Ok(self.presented_brush());
         }
         let (w, h) = (params[0][0] as u32, params[0][1] as u32);
         // A live stream replaces the contents of one texture. Reuse the draw
@@ -645,6 +663,10 @@ impl Output {
             unsafe {
                 self.swap.ResizeBuffers(0, w, h, DXGI_FORMAT_UNKNOWN, DXGI_SWAP_CHAIN_FLAG::default())?;
             }
+            // ResizeBuffers discards the previously presented buffers, even
+            // if the next request happens to return to the old dimensions.
+            self.last = None;
+            self.regions = None;
             self.size = (w, h);
         }
         let swap = &self.swap;
@@ -657,11 +679,20 @@ impl Output {
                 self.recorded = Some((image.clone(), commands));
             }
         }
-        unsafe {
-            swap.Present(0, Default::default()).ok()?;
+        let present = || unsafe { swap.Present(0, DXGI_PRESENT_DO_NOT_WAIT) };
+        #[cfg(test)]
+        let result = if BUSY_ONCE.replace(false) { DXGI_ERROR_WAS_STILL_DRAWING } else { present() };
+        #[cfg(not(test))]
+        let result = present();
+        if result == DXGI_ERROR_WAS_STILL_DRAWING {
+            // Static wallpapers and the last frame of a move may never get
+            // another notification. Keep the installed image until retry.
+            crate::pane::composition::retry_glass(self.hwnd)?;
+            return Ok(None);
         }
+        result.ok()?;
         self.last = Some((index, params));
         self.regions = regions;
-        Ok(())
+        Ok(self.presented_brush())
     }
 }

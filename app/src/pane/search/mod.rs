@@ -1127,6 +1127,8 @@ pub(super) fn create(
                 if msg == WM_DISPLAYCHANGE || (msg == WM_SETTINGCHANGE && wp == 0x14) {
                     super::acrylic::refraction::invalidate_wallpaper();
                     invalidate(hwnd);
+                } else if live_update && !gpu.active() && surface.is_some_and(|s| s.awaiting_first_glass()) {
+                    invalidate(hwnd);
                 } else if (msg == WM_MOVE || live_update)
                     && gpu.active()
                     && let Some(drawing) = drawing.as_mut()
@@ -1637,6 +1639,9 @@ pub(super) fn create(
                         }
                         let drawing = drawing.as_mut().unwrap();
                         let presented = drawing.paint(hwnd, &model, &state)?;
+                        if !presented {
+                            gpu.defer_glass(&drawing.surface).map_err(|e| e.to_string())?;
+                        }
                         sync_editor(&input, hwnd, &model, drawing.resolved_light());
                         if presented && !gpu.active() {
                             gpu.presented(hwnd, &drawing.surface, &mut visibility, super::scrollbar::animations_enabled())

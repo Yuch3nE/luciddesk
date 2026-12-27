@@ -44,6 +44,7 @@ impl Acrylic {
                 if let Some(current) = current {
                     self.clear_transition()?;
                     current.SetColor(color)?;
+                    self.target_material.set(Some(material));
                     self.glass.borrow_mut().take();
                     self.material_brush.borrow_mut().take();
                     return self.visible(true);
@@ -56,10 +57,11 @@ impl Acrylic {
         let keep_glass = if let Some(glass) = self.glass.borrow_mut().as_mut()
             && glass.brush == background.brush
         {
-            // Keep the installed material (including its host guard) until the
-            // desktop lens has an actual frame to fade to. First paint stays immediate.
-            let entering = animate && change == MaterialChange::Refract
-                && self.target_brush.borrow().as_ref().is_some_and(|old| old.brush != background.brush);
+            // On a cold start keep the whole pane hidden. During a switch keep
+            // the previous material and its host guard until the lens is ready.
+            let entering = change == MaterialChange::Refract
+                && self.target_brush.borrow().as_ref()
+                    .is_none_or(|old| animate && old.brush != background.brush);
             if glass.defer_transition(self.hwnd, entering) {
                 return Ok(());
             }
@@ -67,7 +69,7 @@ impl Acrylic {
         } else {
             false
         };
-        self.replace_background(background, animate)?;
+        self.replace_background(background, material.base(), animate)?;
         if !keep_glass {
             self.glass.borrow_mut().take();
         }

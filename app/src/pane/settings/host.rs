@@ -240,6 +240,7 @@ fn show_from(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: usize, sou
     let mut timer = motions::FrameTimer::default();
     let mut toggle_motion = motions::ToggleMotions::default();
     let mut interface_motion = motions::InterfaceMotion::default();
+    let mut glass_warmup: Option<super::acrylic::refraction::GlassWarmup> = None;
     let mut scroll_hover = None;
     let prepared = Rc::clone(&host.prepared);
     let window = crate::window_visibility::HiddenWindow::create(
@@ -493,6 +494,7 @@ fn show_from(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: usize, sou
                 return Some(0);
             }
             if msg == WM_DESTROY {
+                glass_warmup = None;
                 timer.sync(hwnd, false);
                 unsafe {
                     KillTimer(hwnd, UPDATE_TIMER);
@@ -767,6 +769,11 @@ fn show_from(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: usize, sou
                     return Some(0);
                 }
                 WM_PAINT => {
+                    if page == 0 {
+                        glass_warmup.get_or_insert_with(super::acrylic::refraction::warm_for_theme_page);
+                    } else {
+                        glass_warmup = None;
+                    }
                     let now = std::time::Instant::now();
                     let enabled = scrollbar::animations_enabled();
                     let toggling = toggle_motion.frame(scene, now, enabled);

@@ -12,7 +12,6 @@ use crate::{
     },
     window_visibility::HiddenWindow,
 };
-use luciddesk_window::composition::FirstFrame;
 use std::{cell::Cell, ptr::null_mut, rc::Rc, time::Instant};
 use windows_sys::Win32::{
     Foundation::{HWND, POINT, RECT},
@@ -43,8 +42,12 @@ pub(super) fn track(level: &Rc<Level>, window: HiddenWindow, submenu: Option<Sub
         return 0;
     }
 
-    let waiting = level.first_frame.borrow().is_some()
-        && unsafe { SetTimer(hwnd, FIRST_FRAME_TIMER, USER_TIMER_MINIMUM, None) != 0 };
+    let started = Instant::now();
+    if !level.first_frame.borrow().ready()
+        && unsafe { SetTimer(hwnd, FIRST_FRAME_TIMER, USER_TIMER_MINIMUM, None) } == 0
+    {
+        return 0;
+    }
     let previous = (level.appearance.style.win11() && submenu.is_none())
         .then(|| FILE_MENU_ROOT.replace(Some((hwnd, unsafe { GetMessageTime() } as u32))));
     let active = || !level.done.get() && !root_done.get();
@@ -52,14 +55,8 @@ pub(super) fn track(level: &Rc<Level>, window: HiddenWindow, submenu: Option<Sub
     let mut running = true;
     let mut message = MSG::default();
     while active() {
-        if !shown
-            && (!waiting
-                || level
-                    .first_frame
-                    .borrow()
-                    .as_ref()
-                    .is_none_or(FirstFrame::ready))
-        {
+        if !shown && level.first_frame.borrow().ready() {
+            *level.first_frame.borrow_mut() = super::PopupFrame::Ready;
             reveal(hwnd, level);
             shown = true;
         }
@@ -70,6 +67,19 @@ pub(super) fn track(level: &Rc<Level>, window: HiddenWindow, submenu: Option<Sub
                 unsafe { PostQuitMessage((message.wParam as u32).cast_signed()) };
             }
             break;
+        }
+        if !shown && message.hwnd == hwnd && message.message == WM_TIMER
+            && message.wParam == FIRST_FRAME_TIMER
+        {
+            // Hidden HWNDs may not receive an invalidated paint until shown.
+            // A stalled device must not trap the nested popup loop.
+            if matches!(*level.first_frame.borrow(), super::PopupFrame::AwaitingPaint) {
+                if started.elapsed().as_secs() >= 1 {
+                    break;
+                }
+                unsafe { SendMessageW(hwnd, WM_PAINT, 0, 0) };
+            }
+            continue;
         }
         if let Some((owner, button)) = level.root_button
             && is_toggle_press(&message, owner, button)

@@ -159,6 +159,34 @@ struct PendingChild {
     row_y: f32,
 }
 
+enum PopupFrame {
+    AwaitingPaint,
+    Committing(FirstFrame),
+    Ready,
+}
+
+impl PopupFrame {
+    fn ready(&self) -> bool {
+        match self {
+            Self::AwaitingPaint => false,
+            Self::Committing(commit) => commit.ready(),
+            Self::Ready => true,
+        }
+    }
+}
+
+#[test]
+fn popup_waits_for_both_presentation_and_composition() {
+    let ready = Rc::new(Cell::new(false));
+    let flag = Rc::clone(&ready);
+    let mut frame = PopupFrame::AwaitingPaint;
+    assert!(!frame.ready());
+    frame = PopupFrame::Committing(FirstFrame::new(Box::new(move || flag.get())));
+    assert!(!frame.ready());
+    ready.set(true);
+    assert!(frame.ready());
+}
+
 // The message loop and the window procedure share a single allocation.
 // No mutable borrow spans DispatchMessage or a recursive child popup.
 struct Level {
@@ -179,7 +207,7 @@ struct Level {
     external_cancel: Cell<bool>,
     child_active: Cell<bool>,
     pending: Cell<Option<PendingChild>>,
-    first_frame: RefCell<Option<FirstFrame>>,
+    first_frame: RefCell<PopupFrame>,
     reveal_start: Cell<Instant>,
 }
 
@@ -301,7 +329,7 @@ fn show_level(
         external_cancel: Cell::new(false),
         child_active: Cell::new(false),
         pending: Cell::new(None),
-        first_frame: RefCell::new(None),
+        first_frame: RefCell::new(PopupFrame::AwaitingPaint),
         reveal_start: Cell::new(Instant::now()),
     });
     let Ok(window) = window::create(

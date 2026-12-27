@@ -118,6 +118,15 @@ impl PaneGpu {
         Ok(surface)
     }
 
+    /// Share the restore fade with a newly created pane awaiting its first lens.
+    pub fn defer_glass(&mut self, surface: &Surface) -> windows::core::Result<()> {
+        if self.active() && surface.awaiting_first_glass() {
+            surface.opacity(0.0)?;
+            self.state = State::Restoring;
+        }
+        Ok(())
+    }
+
     pub fn presented(
         &mut self,
         hwnd: HWND,

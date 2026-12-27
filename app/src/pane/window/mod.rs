@@ -557,10 +557,16 @@ where
                 if message == WM_DISPLAYCHANGE || (message == WM_SETTINGCHANGE && wparam == 0x14) {
                     super::acrylic::refraction::invalidate_wallpaper();
                     invalidate(hwnd);
+                } else if live_update && !gpu.active() && surface.as_ref().is_some_and(Surface::awaiting_first_glass) {
+                    invalidate(hwnd);
                 } else if (message == WM_MOVE || live_update)
                     && let Some(surface) = visible_surface
                 {
+                    let was_switching = surface.awaiting_glass_switch();
                     if let Ok(refracted) = surface.refresh_refraction(refract) {
+                        if was_switching && !surface.awaiting_glass_switch() {
+                            invalidate(hwnd);
+                        }
                         if refracted && live_update {
                             ink_timer.after_refraction(hwnd, renderer.ink_redraw());
                         }
@@ -1059,6 +1065,7 @@ where
                             let Some(target) =
                                 surface.try_begin_frame(r.right as u32, r.bottom as u32)?
                             else {
+                                gpu.defer_glass(surface)?;
                                 return Ok::<_, windows::core::Error>(false);
                             };
                             drag_clipped.update(hwnd, r.right, r.bottom,

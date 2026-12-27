@@ -352,7 +352,7 @@ impl Live {
             return Ok(None);
         }
         if occluded && let Some(output) = &sub.output {
-            return Ok(Some(output.brush.clone()));
+            return Ok(output.presented_brush());
         }
         let scale = common::scale(self.pane as _);
         let r = target.bounds;
@@ -378,11 +378,10 @@ impl Live {
             return Ok(None);
         };
         if sub.output.is_none() {
-            sub.output = Some(Output::new(compositor, w, h)?);
+            sub.output = Some(Output::new(compositor, windows::Win32::Foundation::HWND(self.pane as _), w, h)?);
         }
         let output = sub.output.as_mut().unwrap();
-        output.update(&stream.shader, version, &stream.image, params, None)?;
-        Ok(Some(output.brush.clone()))
+        output.update(&stream.shader, version, &stream.image, params, None)
     }
 }
 

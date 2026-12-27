@@ -5,7 +5,7 @@ use crate::pane::{
     dropdown,
     menu::{
         CORNER_RADIUS,
-        popup::{Content, HOVER_TIMER, Level, REVEAL_TIMER, SUBMENU_SLIDE_MS, SUBMENU_SLIDE_TIMER},
+        popup::{Content, HOVER_TIMER, Level, PopupFrame, REVEAL_TIMER, SUBMENU_SLIDE_MS, SUBMENU_SLIDE_TIMER},
         submenu_slide_offset,
     },
     render::{FlyoutFrame, FlyoutShadow},
@@ -160,6 +160,9 @@ impl Window {
         }
         if let Some(old) = self.visual.surface.take_if(|s| !s.is_current()) {
             old.retire();
+            if matches!(*level.first_frame.borrow(), PopupFrame::Committing(_)) {
+                *level.first_frame.borrow_mut() = PopupFrame::AwaitingPaint;
+            }
         }
         let first_frame = self.visual.surface.is_none();
         let window = windows::Win32::Foundation::HWND(hwnd);
@@ -234,9 +237,11 @@ impl Window {
         if let Some(popup) = self.content.picker() {
             self.visual.painted_band = popup.band(self.visual.reveal);
         }
-        if self.visual.prepare_first_frame {
-            self.visual.prepare_first_frame = false;
-            *level.first_frame.borrow_mut() = value.commit_ready().ok().map(FirstFrame::new);
+        if matches!(*level.first_frame.borrow(), PopupFrame::AwaitingPaint) {
+            let commit = (self.visual.prepare_first_frame || value.uses_glass())
+                .then(|| value.commit_ready().ok()).flatten();
+            *level.first_frame.borrow_mut() = commit
+                .map_or(PopupFrame::Ready, |ready| PopupFrame::Committing(FirstFrame::new(ready)));
         }
         Ok(())
     }

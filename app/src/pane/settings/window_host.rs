@@ -99,6 +99,9 @@ impl WindowHost {
                             let hidden = *hidden;
                             unsafe { KillTimer(hwnd, REVEAL_TIMER) };
                             self.start_reveal(hwnd, hidden);
+                        } else if *hidden {
+                            // Invalidation alone need not paint an invisible HWND.
+                            unsafe { PostMessageW(hwnd, WM_PAINT, 0, 0) };
                         }
                         return true;
                     }
@@ -151,6 +154,7 @@ impl WindowHost {
             return;
         }
         let raw = windows::Win32::Foundation::HWND(hwnd);
+        let mut recreated = false;
         self.recovery.paint(
             hwnd,
             &mut self.surface,
@@ -161,6 +165,7 @@ impl WindowHost {
                     self.painter = Painter::new()?;
                 }
                 if surface.is_none() {
+                    recreated = true;
                     self.presented = false;
                     *surface = Some(composition::Surface::new_settings(raw)?);
                 }
@@ -206,6 +211,22 @@ impl WindowHost {
                 Ok(accepted)
             },
         );
+        if self.surface.is_none() {
+            self.presented = false;
+        }
+        // The pending commit belongs to the retired tree. Even if its replacement
+        // painted immediately, request a new commit before uncovering the HWND.
+        if recreated || self.surface.is_none() {
+            let hidden = match &self.reveal {
+                Some(Reveal::Cloaked(_)) => false,
+                Some(Reveal::Hidden(pending)) if pending.first_frame.is_some() => true,
+                _ => return,
+            };
+            self.reveal = Some(Reveal::WaitingForPaint {
+                hidden,
+                started: std::time::Instant::now(),
+            });
+        }
     }
 }
 
@@ -527,6 +548,16 @@ fn settings_wait_for_accepted_glass_frame_before_reveal() {
         .defer_frame_for_test(Duration::ZERO);
     paint(&mut host);
     assert!(host.presented);
+    host.reveal_message(hwnd, WM_TIMER, REVEAL_TIMER);
+    assert!(matches!(host.reveal, Some(Reveal::Cloaked(_))));
+    host.surface.as_mut().unwrap().fail_next_material_for_test();
+    paint(&mut host);
+    assert!(host.surface.is_none());
+    assert!(!host.presented);
+    host.reveal_message(hwnd, WM_TIMER, REVEAL_TIMER);
+    assert!(matches!(host.reveal, Some(Reveal::WaitingForPaint { hidden: false, .. })));
+    host.recovery = composition::PaintRecovery::default();
+    paint(&mut host);
     host.reveal_message(hwnd, WM_TIMER, REVEAL_TIMER);
     assert!(matches!(host.reveal, Some(Reveal::Cloaked(_))));
     unsafe { KillTimer(hwnd, REVEAL_TIMER) };

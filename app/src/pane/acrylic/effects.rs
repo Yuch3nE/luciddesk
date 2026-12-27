@@ -13,7 +13,7 @@ fn crossfade_graph() -> Result<windows::Graphics::Effects::IGraphicsEffect> {
     graph(
         HSTRING::from("Fade"),
         windows::Win32::Graphics::Direct2D::CLSID_D2D1CrossFade,
-        vec![PropertyValue::CreateSingle(1.0)?.cast()?],
+        vec![PropertyValue::CreateSingle(0.0)?.cast()?],
         vec![
             CompositionEffectSourceParameter::Create(&HSTRING::from("From"))?.cast()?,
             CompositionEffectSourceParameter::Create(&HSTRING::from("To"))?.cast()?,

@@ -194,6 +194,28 @@ mod tests {
     }
 
     #[test]
+    fn search_repaints_deferred_foreground_when_glass_is_ready_without_auto_ink() {
+        use luciddesk_core::Backdrop;
+        let _sta = crate::pane::test_support::apartment();
+        let window = windows_window::Window::new("Search material switch").size(160, 120)
+            .style(WS_POPUP).ex_style(WS_EX_NOREDIRECTIONBITMAP).create().unwrap();
+        let hwnd = windows::Win32::Foundation::HWND(window.hwnd().cast());
+        let mut drawing = Drawing::new(hwnd.0).unwrap();
+        let surface = &mut drawing.surface;
+        surface.material(hwnd, Backdrop::Solid { color: 0x202020, opacity: 1.0 }).unwrap();
+        assert!(surface.try_begin_frame(160, 120).unwrap().is_some());
+        let finish = crate::pane::acrylic::refraction::delayed_wallpaper(hwnd);
+        surface.set_animations_for_test(true);
+        surface.material(hwnd, Backdrop::LiquidGlass).unwrap();
+        assert!(surface.try_begin_frame(160, 120).unwrap().is_none());
+        assert!(!surface.auto_ink && surface.awaiting_glass_switch());
+        finish();
+        assert!(drawing.refresh_wallpaper(true));
+        assert!(!drawing.surface.awaiting_glass_switch());
+        assert!(!drawing.refresh_wallpaper(true));
+    }
+
+    #[test]
     fn deferred_search_frame_keeps_pending_redraw_until_it_is_painted() {
         let _sta = crate::pane::test_support::apartment();
         let window = windows_window::Window::new("Search frame retry").size(320, 200)
@@ -276,7 +298,9 @@ impl Drawing {
     }
 
     pub(super) fn refresh_wallpaper(&mut self, refract: bool) -> bool {
+        let was_switching = self.surface.awaiting_glass_switch();
         self.surface.refresh_refraction(refract).is_err()
+            || (was_switching && !self.surface.awaiting_glass_switch())
             || (self.surface.auto_ink && self.wallpaper.needs_repaint(self.surface.ink_sample()))
     }
 

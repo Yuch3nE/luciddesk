@@ -442,10 +442,21 @@ impl Acrylic {
     }
 
     pub(in crate::pane) fn resize_glass(&self, width: u32, height: u32, radius: f32) -> Result<()> {
+        self.last_corner_radius.set(radius);
         if let Some(glass) = self.glass.borrow_mut().as_mut() {
             glass.resize(self, width, height, radius)?;
         }
         Ok(())
+    }
+
+    pub(in crate::pane) fn awaiting_first_glass(&self) -> bool {
+        self.target_material.get().is_none()
+            && self.glass.borrow().as_ref().is_some_and(|glass| glass.pending.is_some())
+    }
+
+    pub(in crate::pane) fn awaiting_glass_switch(&self) -> bool {
+        self.target_material.get().is_some()
+            && self.glass.borrow().as_ref().is_some_and(|glass| glass.pending.is_some())
     }
 
     pub(in crate::pane) fn update_refraction(
@@ -486,13 +497,40 @@ impl Acrylic {
             glass.wallpaper = Default::default();
             None
         };
-        if enabled && next.is_none()
-            && glass.pending.as_ref().is_some_and(|wait| Instant::now() < wait.deadline)
-            && glass.wallpaper.awaiting_frame()
-        {
-            return Ok(false);
+        if enabled && next.is_none() && glass.wallpaper.awaiting_frame() {
+            // Reloads replace the decoder/stream before the next output exists.
+            // The installed surface brush still owns the last presented image.
+            if glass.source != glass.clear || glass.pending.as_ref()
+                .is_some_and(|wait| Instant::now() < wait.deadline)
+            {
+                return Ok(false);
+            }
         }
         let source = next.as_ref().unwrap_or(&glass.clear);
+        if source == &glass.source && glass.pending.is_none() {
+            return Ok(next.is_some());
+        }
+        // A new swap chain replaces a wallpaper (or upgrades the post-timeout
+        // clear tint), while ordinary video frames reuse the existing brush.
+        // Fade only replacements, keeping the same rim and strength.
+        if let Some(source) = next.as_ref()
+            && source != &glass.source
+            && glass.pending.is_none() && self.animate_material()
+            && let Some(rim) = glass.rim.as_ref()
+            && let Ok(plate) = self.glass_plate(source, &glass.coverage)
+            && plate.SetSourceParameter(&HSTRING::from("Rim"), rim.brush()).is_ok()
+        {
+            let brush: CompositionBrush = plate.cast()?;
+            let background = super::material::Background { brush: brush.clone(), host: None };
+            drop(slot);
+            self.replace_background(background, luciddesk_core::Backdrop::LiquidGlass, true)?;
+            if let Some(glass) = self.glass.borrow_mut().as_mut() {
+                glass.plate = plate;
+                glass.brush = brush;
+                glass.source = source.clone();
+            }
+            return Ok(true);
+        }
         if source != &glass.source {
             glass
                 .plate
@@ -502,12 +540,31 @@ impl Acrylic {
         if glass.pending.is_some() {
             let background = super::material::Background { brush: glass.brush.clone(), host: None };
             drop(slot);
-            self.replace_background(background, self.animate_material())?;
+            self.replace_background(background, luciddesk_core::Backdrop::LiquidGlass, self.animate_material())?;
+            self.visible(true)?;
             if let Some(glass) = self.glass.borrow_mut().as_mut() {
                 glass.pending = None;
             }
         }
         Ok(next.is_some())
+    }
+
+    fn glass_plate(
+        &self,
+        body: &CompositionBrush,
+        coverage: &CompositionColorBrush,
+    ) -> Result<CompositionEffectBrush> {
+        let mut factory = self.runtime.glass.factories[usize::from(self.mask_in_effect)].borrow_mut();
+        if factory.is_none() {
+            *factory = Some(plate_factory(&self.runtime.compositor, self.mask_in_effect)?);
+        }
+        let plate = factory.as_ref().unwrap().CreateBrush()?;
+        plate.SetSourceParameter(&HSTRING::from("Body"), body)?;
+        plate.SetSourceParameter(&HSTRING::from("Strength"), coverage)?;
+        if self.mask_in_effect {
+            plate.SetSourceParameter(&HSTRING::from("Mask"), &self.runtime.opaque_mask()?)?;
+        }
+        Ok(plate)
     }
 
     pub(super) fn glass_brush(
@@ -569,23 +626,15 @@ impl Acrylic {
             let fill = compositor.CreateColorBrushWithColor(fallback_tint(dark, strength))?;
             (fill.cast()?, None, Some(fill))
         };
-        let mut factory = cache.factories[usize::from(self.mask_in_effect)].borrow_mut();
-        if factory.is_none() {
-            *factory = Some(plate_factory(compositor, self.mask_in_effect)?);
-        }
-        let plate = factory.as_ref().unwrap().CreateBrush()?;
         let coverage = compositor.CreateColorBrushWithColor(opacity)?;
-        plate.SetSourceParameter(&HSTRING::from("Body"), &clear)?;
-        plate.SetSourceParameter(&HSTRING::from("Strength"), &coverage)?;
-        if self.mask_in_effect {
-            plate.SetSourceParameter(&HSTRING::from("Mask"), &self.runtime.opaque_mask()?)?;
-        }
+        let plate = self.glass_plate(&clear, &coverage)?;
         let brush: CompositionBrush = plate.cast()?;
         let rect = common::client(self.hwnd.0);
-        let (w, h, r) =
-            self.rounded_mask
-                .bounds()
-                .unwrap_or((rect.right as u32, rect.bottom as u32, 0.));
+        let (w, h, r) = self.rounded_mask.bounds().unwrap_or((
+            rect.right as u32,
+            rect.bottom as u32,
+            self.last_corner_radius.get(),
+        ));
         let mut glass = Glass {
             brush: brush.clone(),
             coverage,

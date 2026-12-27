@@ -620,7 +620,7 @@ fn material_background_transitions_preserve_content() {
     assert!(acrylic.transition.borrow().is_none());
     acrylic.assert_solid_color(0x2c2c2c, 1.0);
     acrylic.visible(false).unwrap();
-    assert!(!acrylic.material_initialized.get());
+    assert!(acrylic.target_material.get().is_none());
 }
 
 #[test]
