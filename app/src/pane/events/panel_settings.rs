@@ -2,10 +2,9 @@
 use super::*;
 
 pub(super) enum Change {
-    Options(luciddesk_core::PaneOptions),
+    Options(PanelOption),
     TabStyle(Option<luciddesk_core::PanelTabStyle>),
     TabLeftAligned(Option<bool>),
-    HeaderDivider(Option<bool>),
     AutoHideHover(Option<bool>),
     ShowBackground(bool),
     Theme(luciddesk_core::PanelTheme),
@@ -26,20 +25,12 @@ pub(super) fn apply(
         change,
         Change::TabStyle(_)
             | Change::TabLeftAligned(_)
-            | Change::HeaderDivider(_)
             | Change::AutoHideHover(_)
             | Change::Reset
     );
     let mut s = state.borrow_mut();
-    if let Change::Options(options) = &change
-        && *options == s.workspace.panel_options(target)
-    {
-        return Ok(false);
-    }
     let old = s.workspace.clone();
     let defaults = s.workspace.appearance_or_default();
-    let global_options = s.workspace.pane_options();
-    let current_options = s.workspace.panel_options(target);
     let icons = s.workspace.icon_defaults();
     let group_members: Vec<PanelId> = if shared_group {
         s.workspace.tab_members(&target).to_vec()
@@ -56,10 +47,8 @@ pub(super) fn apply(
         }
     }
     match change {
-        Change::TabStyle(style) => {
-            let value = style.filter(|&style| {
-                interface_flags::panel_tab_style(Some(style)) != interface_flags::tab_style()
-            });
+        // Explicit tab choices stay pinned even when they match the current global value.
+        Change::TabStyle(value) => {
             for &member in &group_members {
                 if let Some(panel) = s.workspace.panel_mut(member) {
                     panel.set_tab_style(value);
@@ -67,23 +56,13 @@ pub(super) fn apply(
             }
         }
         Change::TabLeftAligned(value) => {
-            let value = value.filter(|&enabled| enabled != interface_flags::TAB_LEFT_ALIGNED.get());
             for &member in &group_members {
                 if let Some(panel) = s.workspace.panel_mut(member) {
                     panel.set_tab_left_aligned(value);
                 }
             }
         }
-        Change::HeaderDivider(value) => {
-            let value = value.filter(|&enabled| enabled != interface_flags::HEADER_DIVIDER.get());
-            for &member in &group_members {
-                if let Some(panel) = s.workspace.panel_mut(member) {
-                    panel.set_header_divider(value);
-                }
-            }
-        }
         Change::AutoHideHover(value) => {
-            let value = value.filter(|&enabled| enabled != interface_flags::AUTO_HIDE_HOVER.get());
             for &member in &group_members {
                 if let Some(panel) = s.workspace.panel_mut(member) {
                     panel.set_auto_hide_hover(value);
@@ -95,10 +74,9 @@ pub(super) fn apply(
                 let Some(panel) = s.workspace.panel_mut(member) else { continue; };
                 panel.set_tab_style(None);
                 panel.set_tab_left_aligned(None);
-                panel.set_header_divider(None);
                 panel.set_auto_hide_hover(None);
                 if member == target {
-                    // Back to every global default: per-panel overrides are cleared, inherited values follow the workspace.
+                    panel.set_header_divider(None);
                     panel.set_pane_options(None);
                     panel.set_show_background(true);
                     panel.inherit_theme(defaults.0);
@@ -115,15 +93,21 @@ pub(super) fn apply(
                 .panel_mut(target)
                 .ok_or_else(|| crate::i18n::text("ui-panel-closed").to_owned())?;
             match other {
-                Change::Options(mut options) => {
-                    options.corner_radius = options
-                        .corner_radius
-                        .clamp(0.0, luciddesk_core::PaneOptions::MAX_CORNER_RADIUS);
-                    let (min, max) = luciddesk_core::PaneOptions::GRID_SCALE_RANGE;
-                    options.grid_scale = options.grid_scale.round().clamp(min, max);
+                Change::Options(option) => {
                     let mut overrides = panel.pane_options().unwrap_or_default();
-                    overrides.update_diff(global_options, current_options, options);
-                    panel.set_pane_options((!overrides.is_empty()).then_some(overrides));
+                    match option {
+                        PanelOption::Border(value) => overrides.border = value,
+                        PanelOption::GridScale(value) => {
+                            let (min, max) = luciddesk_core::PaneOptions::GRID_SCALE_RANGE;
+                            overrides.grid_scale = value.map(|v| v.round().clamp(min, max));
+                        }
+                        PanelOption::Text(choice) => {
+                            (overrides.text, overrides.adaptive_text) = choice.unzip();
+                        }
+                        PanelOption::TextShadow(value) => overrides.text_shadow = value,
+                        PanelOption::TextProtection(value) => overrides.text_protection = value,
+                    }
+                    panel.set_pane_options(Some(overrides));
                 }
                 Change::ShowBackground(value) => panel.set_show_background(value),
                 Change::Theme(value) => panel.set_theme(value),
@@ -132,7 +116,6 @@ pub(super) fn apply(
                 Change::InheritMaterial => panel.inherit_backdrop(defaults.1),
                 Change::TabStyle(_)
                 | Change::TabLeftAligned(_)
-                | Change::HeaderDivider(_)
                 | Change::AutoHideHover(_)
                 | Change::Reset => unreachable!(),
             }
@@ -193,7 +176,13 @@ mod tests {
             border: false, grid_scale: 200.0, text_shadow: luciddesk_core::TextShadow::On,
             ..PaneOptions::DEFAULT
         };
-        apply(&state, id, Change::Options(options)).unwrap();
+        for choice in [
+            PanelOption::Border(Some(options.border)),
+            PanelOption::GridScale(Some(options.grid_scale)),
+            PanelOption::TextShadow(Some(options.text_shadow)),
+        ] {
+            apply(&state, id, Change::Options(choice)).unwrap();
+        }
         (state, id, options)
     }
 
@@ -297,6 +286,56 @@ mod tests {
     }
 
     #[test]
+    fn explicit_panel_choices_survive_global_changes_and_clear_independently() {
+        use luciddesk_core::{AdaptiveText, PaneOptionsOverride, PanelText, TextShadow, TextShadowStyle};
+        let _sta = crate::pane::test_support::apartment();
+        let mut app = crate::pane::tests::test_state();
+        let [id, other] = [1, 2].map(PanelId::new);
+        let legacy = PaneOptionsOverride {
+            corner_radius: Some(22.0), snap: Some(false),
+            text_shadow_style: Some(TextShadowStyle::Soft), ..Default::default()
+        };
+        app.workspace.panel_mut(id).unwrap().set_pane_options(Some(legacy));
+        let state = Rc::new(RefCell::new(app));
+        create_view(&state, id).unwrap();
+        let current = || state.borrow().views[0].model.borrow().options;
+        assert_eq!(current(), PaneOptions::DEFAULT);
+        let edit = |choice| handle(&state, id, Event::PanelOptions(id, choice)).unwrap();
+        edit(PanelOption::Border(Some(true)));
+        edit(PanelOption::GridScale(Some(100.0)));
+        edit(PanelOption::Text(Some((PanelText::Auto, AdaptiveText::Local))));
+        edit(PanelOption::TextShadow(Some(TextShadow::Auto)));
+        edit(PanelOption::TextProtection(Some(false)));
+        for event in [
+            Event::ToggleBorder, Event::SetIconGrid(150.0),
+            Event::SetTextColor(PanelText::Dark, None), Event::SetTextShadow(TextShadow::Off),
+            Event::ToggleTextProtection, Event::SetCornerRadius(12.0),
+        ] {
+            handle(&state, id, event).unwrap();
+        }
+        let saved = state.borrow().store.load_workspace().unwrap();
+        let global = saved.pane_options();
+        assert_eq!(saved.panel_options(other), global);
+        assert_eq!(global.text, PanelText::Dark);
+        assert_eq!(current(), PaneOptions {
+            corner_radius: 12.0, adaptive_text: AdaptiveText::Local, ..PaneOptions::DEFAULT
+        });
+        assert_eq!(saved.panel_options(id), current());
+        edit(PanelOption::Text(None));
+        assert_eq!(current().text, PanelText::Dark);
+        assert_eq!(current().adaptive_text, global.adaptive_text);
+        assert_eq!(current().grid_scale, 100.0);
+        edit(PanelOption::GridScale(None));
+        edit(PanelOption::TextProtection(None));
+        edit(PanelOption::TextShadow(None));
+        edit(PanelOption::Border(None));
+        assert_eq!(current(), global);
+        let saved = state.borrow().store.load_workspace().unwrap();
+        assert_eq!(saved.panel(id).unwrap().pane_options(), Some(legacy));
+        assert_eq!(saved.panel_options(id), global);
+    }
+
+    #[test]
     fn scaled_fixed_grid_drop_uses_rendered_columns() {
         let _sta = crate::pane::test_support::apartment();
         let (state, id, _) = custom_panel();
@@ -314,12 +353,12 @@ mod tests {
     }
 
     #[test]
-    fn moving_uses_the_panel_snap_override_in_both_directions() {
+    fn moving_uses_global_snap_even_with_a_legacy_override() {
         use windows_sys::Win32::Graphics::Gdi::{
             GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromPoint,
         };
         let _sta = crate::pane::test_support::apartment();
-        let (state, id, custom) = custom_panel();
+        let (state, id, _) = custom_panel();
         create_view(&state, id).unwrap();
         let mut info = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
         unsafe {
@@ -328,8 +367,10 @@ mod tests {
         }
         let edge = info.rcWork.left + snap::gap_px();
         for enabled in [false, true] {
-            state.borrow_mut().workspace.set_pane_options(PaneOptions { snap: !enabled, ..PaneOptions::DEFAULT });
-            apply(&state, id, Change::Options(PaneOptions { snap: enabled, ..custom })).unwrap();
+            state.borrow_mut().workspace.set_pane_options(PaneOptions { snap: enabled, ..PaneOptions::DEFAULT });
+            state.borrow_mut().workspace.panel_mut(id).unwrap().set_pane_options(
+                Some(luciddesk_core::PaneOptionsOverride { snap: Some(!enabled), ..Default::default() }),
+            );
             let mut rect = RECT { left: edge + 2, top: 80, right: edge + 302, bottom: 280 };
             handle(&state, id, Event::Moving(&raw mut rect)).unwrap();
             assert_eq!(rect.left, if enabled { edge } else { edge + 2 });
@@ -406,6 +447,8 @@ mod tests {
         let [active, inactive] = [1, 2].map(PanelId::new);
         app.workspace.panel_mut(active).unwrap().set_theme(PanelTheme::Dark);
         app.workspace.panel_mut(inactive).unwrap().set_theme(PanelTheme::Light);
+        let global_divider = interface_flags::HEADER_DIVIDER.get();
+        app.workspace.panel_mut(active).unwrap().set_header_divider(Some(!global_divider));
         app.workspace
             .set_tab_groups(vec![luciddesk_core::PaneTabs {
                 members: vec![active, inactive],
@@ -422,13 +465,11 @@ mod tests {
             (PanelTabStyle::Tab, PanelTabStyle::Button)
         };
         let global_left = interface_flags::TAB_LEFT_ALIGNED.get();
-        let global_divider = interface_flags::HEADER_DIVIDER.get();
         let global_hover = interface_flags::AUTO_HIDE_HOVER.get();
 
         // Editing tab-bar settings from the inactive tab updates both tabs and the live window.
         handle(&state, inactive, Event::PanelTabStyle(inactive, Some(other_style))).unwrap();
         handle(&state, inactive, Event::PanelTabLeftAligned(inactive, Some(!global_left))).unwrap();
-        handle(&state, inactive, Event::PanelHeaderDivider(inactive, Some(!global_divider))).unwrap();
         handle(&state, inactive, Event::PanelAutoHideHover(inactive, Some(!global_hover))).unwrap();
         {
             let s = state.borrow();
@@ -436,28 +477,43 @@ mod tests {
                 let panel = s.workspace.panel(id).unwrap();
                 assert_eq!(panel.tab_style(), Some(other_style));
                 assert_eq!(panel.tab_left_aligned(), Some(!global_left));
-                assert_eq!(panel.header_divider(), Some(!global_divider));
+                assert_eq!(panel.header_divider(), (id == active).then_some(!global_divider));
                 assert_eq!(panel.auto_hide_hover(), Some(!global_hover));
             }
             let model = s.views[0].model.borrow();
             assert_eq!(model.tab_style, interface_flags::panel_tab_style(Some(other_style)));
             assert_eq!(model.tab_left_aligned, !global_left);
-            assert_eq!(model.header_divider, !global_divider);
+            assert_eq!(model.header_divider, global_divider);
             assert_eq!(model.auto_hide_hover, !global_hover);
         }
 
-        // Selecting the global value clears per-panel overrides back to None across the group.
+        // An explicit match is persisted for both members until each option is cleared.
         handle(&state, inactive, Event::PanelTabStyle(inactive, Some(global_panel_style))).unwrap();
         handle(&state, inactive, Event::PanelTabLeftAligned(inactive, Some(global_left))).unwrap();
-        handle(&state, inactive, Event::PanelHeaderDivider(inactive, Some(global_divider))).unwrap();
         handle(&state, inactive, Event::PanelAutoHideHover(inactive, Some(global_hover))).unwrap();
+        let saved = state.borrow().store.load_workspace().unwrap();
+        for id in [active, inactive] {
+            let panel = saved.panel(id).unwrap();
+            assert_eq!(panel.tab_style(), Some(global_panel_style));
+            assert_eq!(panel.tab_left_aligned(), Some(global_left));
+            assert_eq!(panel.auto_hide_hover(), Some(global_hover));
+        }
+        handle(&state, inactive, Event::PanelTabStyle(inactive, None)).unwrap();
+        let saved = state.borrow().store.load_workspace().unwrap();
+        for id in [active, inactive] {
+            let panel = saved.panel(id).unwrap();
+            assert_eq!(panel.tab_style(), None);
+            assert_eq!(panel.tab_left_aligned(), Some(global_left));
+        }
+        handle(&state, inactive, Event::PanelTabLeftAligned(inactive, None)).unwrap();
+        handle(&state, inactive, Event::PanelAutoHideHover(inactive, None)).unwrap();
         {
             let s = state.borrow();
             for id in [active, inactive] {
                 let panel = s.workspace.panel(id).unwrap();
                 assert_eq!(panel.tab_style(), None);
                 assert_eq!(panel.tab_left_aligned(), None);
-                assert_eq!(panel.header_divider(), None);
+                assert_eq!(panel.header_divider(), (id == active).then_some(!global_divider));
                 assert_eq!(panel.auto_hide_hover(), None);
             }
             let model = s.views[0].model.borrow();

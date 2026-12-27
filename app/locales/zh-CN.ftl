@@ -40,7 +40,8 @@ ui-free-layout = { "自由排列" }
 ui-free-layout-description = { "可在面板内自由拖动图标位置。" }
 ui-reset-panel-settings = { "恢复此面板默认" }
 ui-reset-panel-confirm = 将“{ $panel }”恢复为默认设置吗？此面板的自定义布局、视图和外观设置将被清除。
-ui-reset-panel-shared = 此窗口中所有标签页的标签样式、标签栏对齐、标题分隔线和悬停展开也将恢复为全局设置。
+ui-reset-panel-shared = 此窗口中所有标签页的标签样式、标签栏对齐和悬停展开也将恢复为全局设置。
+panel-pin-scale = 固定当前缩放比例
 
 # 退出 LucidDesk
 ui-exit-luciddesk = { "退出 LucidDesk" }

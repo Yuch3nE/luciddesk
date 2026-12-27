@@ -209,8 +209,7 @@ impl Default for PaneOptions {
 }
 
 /// Per-panel sparse overrides for [`PaneOptions`]. `None` fields inherit the
-/// workspace global value, so customizing one field (such as icon scale or
-/// corner radius) never freezes unrelated fields like text contrast backing.
+/// workspace global value. Text color and its adaptive mode form one choice.
 #[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, Default, PartialEq)]
 pub struct PaneOptionsOverride {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -248,55 +247,28 @@ impl PaneOptionsOverride {
     }
 
     #[must_use]
+    pub const fn inherits_text(&self) -> bool {
+        self.text.is_none() && self.adaptive_text.is_none()
+    }
+
+    #[must_use]
     pub fn apply(self, base: PaneOptions) -> PaneOptions {
+        // Older panels could store just the adaptive mode when Auto matched the
+        // global text color. Keep that choice intact if the global color changes.
+        let text = match (self.text, self.adaptive_text) {
+            (Some(text), _) => text,
+            (None, Some(_)) => PanelText::Auto,
+            (None, None) => base.text,
+        };
         PaneOptions {
-            corner_radius: self.corner_radius.unwrap_or(base.corner_radius),
             grid_scale: self.grid_scale.unwrap_or(base.grid_scale),
             border: self.border.unwrap_or(base.border),
-            snap: self.snap.unwrap_or(base.snap),
-            text: self.text.unwrap_or(base.text),
+            text,
             adaptive_text: self.adaptive_text.unwrap_or(base.adaptive_text),
             text_protection: self.text_protection.unwrap_or(base.text_protection),
             text_shadow: self.text_shadow.unwrap_or(base.text_shadow),
-            text_shadow_style: self.text_shadow_style.unwrap_or(base.text_shadow_style),
-        }
-    }
-
-    /// Record only the fields that changed between `current` and `updated`,
-    /// clearing a field override back to inheritance when set equal to `global`.
-    pub fn update_diff(&mut self, global: PaneOptions, current: PaneOptions, updated: PaneOptions) {
-        if updated.corner_radius != current.corner_radius {
-            self.corner_radius = (updated.corner_radius != global.corner_radius)
-                .then_some(updated.corner_radius);
-        }
-        if updated.grid_scale != current.grid_scale {
-            self.grid_scale =
-                (updated.grid_scale != global.grid_scale).then_some(updated.grid_scale);
-        }
-        if updated.border != current.border {
-            self.border = (updated.border != global.border).then_some(updated.border);
-        }
-        if updated.snap != current.snap {
-            self.snap = (updated.snap != global.snap).then_some(updated.snap);
-        }
-        if updated.text != current.text {
-            self.text = (updated.text != global.text).then_some(updated.text);
-        }
-        if updated.adaptive_text != current.adaptive_text {
-            self.adaptive_text =
-                (updated.adaptive_text != global.adaptive_text).then_some(updated.adaptive_text);
-        }
-        if updated.text_protection != current.text_protection {
-            self.text_protection = (updated.text_protection != global.text_protection)
-                .then_some(updated.text_protection);
-        }
-        if updated.text_shadow != current.text_shadow {
-            self.text_shadow =
-                (updated.text_shadow != global.text_shadow).then_some(updated.text_shadow);
-        }
-        if updated.text_shadow_style != current.text_shadow_style {
-            self.text_shadow_style = (updated.text_shadow_style != global.text_shadow_style)
-                .then_some(updated.text_shadow_style);
+            // Keep legacy radius, snap and shadow style in storage only.
+            ..base
         }
     }
 
@@ -314,10 +286,10 @@ impl PaneOptionsOverride {
         if self.snap == Some(base.snap) {
             self.snap = None;
         }
-        if self.text == Some(base.text) {
+        if self.text.is_none_or(|v| v == base.text)
+            && self.adaptive_text.is_none_or(|v| v == base.adaptive_text)
+        {
             self.text = None;
-        }
-        if self.adaptive_text == Some(base.adaptive_text) {
             self.adaptive_text = None;
         }
         if self.text_protection == Some(base.text_protection) {

@@ -3,12 +3,11 @@ use super::StoreError;
 use luciddesk_core::{PaneTabs, Panel, PanelId, Workspace};
 use rusqlite::{Connection, OptionalExtension};
 
-pub(super) fn shared_settings(panel: &Panel) -> [(&'static str, Option<&'static str>); 4] {
+pub(super) fn shared_settings(panel: &Panel) -> [(&'static str, Option<&'static str>); 3] {
     let flag = |enabled| if enabled { "1" } else { "0" };
     [
         ("panel_tab_style", panel.tab_style().map(|style| style.name())),
         ("panel_tab_aligned", panel.tab_left_aligned().map(flag)),
-        ("panel_header_divider", panel.header_divider().map(flag)),
         ("panel_auto_hide_hover", panel.auto_hide_hover().map(flag)),
     ]
 }
@@ -171,7 +170,7 @@ mod tests {
         for panel in loaded.panels() {
             assert_eq!(panel.tab_style(), Some(PanelTabStyle::Button));
             assert_eq!(panel.tab_left_aligned(), Some(false));
-            assert_eq!(panel.header_divider(), None);
+            assert_eq!(panel.header_divider(), (panel.id() == one).then_some(false));
             assert_eq!(panel.auto_hide_hover(), Some(true));
             assert_eq!(panel.show_background(), panel.id() == two);
         }
@@ -185,13 +184,13 @@ mod tests {
         assert_eq!(store.preference("panel_tab_style:1").unwrap().as_deref(), Some("tab"));
         store.save_preference("pane_tabs_v1", "2:1,2").unwrap();
         store.connection.execute_batch(
-            "CREATE TEMP TRIGGER reject_divider BEFORE DELETE ON metadata
-             WHEN OLD.key='panel_header_divider:1' BEGIN SELECT RAISE(ABORT,'test failure'); END;"
+            "CREATE TEMP TRIGGER reject_hover BEFORE INSERT ON metadata
+             WHEN NEW.key='panel_auto_hide_hover:1' BEGIN SELECT RAISE(ABORT,'test failure'); END;"
         ).unwrap();
         assert!(store.load_workspace().is_err());
         assert_eq!(store.preference("panel_tab_style:1").unwrap().as_deref(), Some("tab"));
         assert_eq!(store.preference("panel_tab_aligned:1").unwrap(), None);
-        store.connection.execute_batch("DROP TRIGGER reject_divider").unwrap();
+        store.connection.execute_batch("DROP TRIGGER reject_hover").unwrap();
         store.load_workspace().unwrap();
         assert_eq!(store.preference("panel_tab_style:1").unwrap().as_deref(), Some("button"));
     }

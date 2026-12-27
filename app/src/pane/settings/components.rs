@@ -136,6 +136,27 @@ impl<'a> SettingsForm<'a> {
         self.title_badge = Some(label.to_owned());
         self
     }
+    /// When inheriting, show the effective choice in the title and select "Use global".
+    pub fn add_global_choice(
+        &mut self, choices: &mut Vec<(&str, Action, bool)>, event: Event, follows: bool,
+    ) {
+        if follows && let Some((label, _, selected)) = choices.iter_mut().find(|choice| choice.2) {
+            self.title_badge(label);
+            *selected = false;
+        }
+        choices.insert(0, (crate::i18n::text("ui-follow-global"), Action::Change(event), follows));
+    }
+    pub fn inherited_bool(
+        &mut self, title: &str, description: &str, local: Option<bool>, effective: bool,
+        event: impl Fn(Option<bool>) -> Event,
+    ) {
+        let mut choices = vec![
+            (crate::i18n::text("ui-text-shadow-on"), Action::Change(event(Some(true))), effective),
+            (crate::i18n::text("ui-text-shadow-off"), Action::Change(event(Some(false))), !effective),
+        ];
+        self.add_global_choice(&mut choices, event(None), local.is_none());
+        self.dropdown(title, description, choices);
+    }
     /// Group related setting rows in one card with inset separators.
     pub fn group(&mut self, content: impl FnOnce(&mut Self)) {
         let start = self.scene.cards.len();

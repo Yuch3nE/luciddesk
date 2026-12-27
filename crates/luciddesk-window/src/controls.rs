@@ -1479,6 +1479,7 @@ impl BackButton {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LinkIcon {
     Reset,
+    Pin,
     Forward,
     External,
 }
@@ -1530,6 +1531,9 @@ impl FooterLink {
         match icon {
             LinkIcon::Reset => {
                 canvas.icon_transformed(slot, style::RESET_ICON, tone, 0.0, 0.0, -0.48 * motion);
+            }
+            LinkIcon::Pin => {
+                canvas.icon_transformed(slot, style::PIN_ICON, tone, 0.0, motion, 0.0);
             }
             LinkIcon::Forward => {
                 canvas.icon_transformed(slot, style::CHEVRON_RIGHT, tone, 2.5 * motion, 0.0, 0.0);

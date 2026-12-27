@@ -802,7 +802,9 @@ impl Painter {
                         }
                         ControlKind::FooterLink => {
                             let icon = match c.action {
-                                Action::SolidReset | Action::StrengthReset => widgets::LinkIcon::Reset,
+                                Action::SolidReset | Action::StrengthReset
+                                | Action::Change(Event::PanelOptions(_, PanelOption::GridScale(None))) => widgets::LinkIcon::Reset,
+                                Action::Change(Event::PanelOptions(_, PanelOption::GridScale(Some(_)))) => widgets::LinkIcon::Pin,
                                 Action::BackupAdvanced | Action::Page(_) => widgets::LinkIcon::Forward,
                                 _ => widgets::LinkIcon::External,
                             };

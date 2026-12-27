@@ -315,6 +315,15 @@ impl WorkspaceStore {
                     // Old snapshots have no override markers. Preserve every difference
                     // from this workspace, including values equal to factory defaults.
                     options.prune_matching(global_options);
+                }
+                // Older builds stored only the changed half of an automatic text choice.
+                // Capture its effective mode before the global preference can change.
+                let missing_mode = version <= 2 && options.text == Some(luciddesk_core::PanelText::Auto)
+                    && options.adaptive_text.is_none();
+                if missing_mode {
+                    options.adaptive_text = Some(global_options.adaptive_text);
+                }
+                if version < 2 || missing_mode {
                     legacy_options.push((panel.id(), value, options));
                 }
                 panel.set_pane_options(Some(options));
@@ -644,7 +653,9 @@ fn save_panels(transaction: &Transaction<'_>, workspace: &Workspace) -> Result<(
             clear.execute([key])?;
         }
         let background = ("panel_show_background", (!panel.show_background()).then_some("0"));
-        for (prefix, value) in tabs::shared_settings(panel).into_iter().chain([background]) {
+        // Retain old divider choices without copying them between tabs.
+        let divider = ("panel_header_divider", panel.header_divider().map(|v| if v { "1" } else { "0" }));
+        for (prefix, value) in tabs::shared_settings(panel).into_iter().chain([background, divider]) {
             let key = format!("{prefix}:{id}");
             if let Some(value) = value {
                 set.execute([key.as_str(), value])?;

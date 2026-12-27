@@ -236,6 +236,7 @@ pub(super) enum ControlId {
     Change(std::mem::Discriminant<super::Event>),
     Dropdown(Option<std::mem::Discriminant<Action>>),
     ChangeDropdown(std::mem::Discriminant<super::Event>),
+    PanelDropdown(std::mem::Discriminant<super::PanelOption>),
     Channel(u8),
     AccentChannel(u8),
     Other(std::mem::Discriminant<Action>),
@@ -251,6 +252,8 @@ impl Control {
             Action::Classification(command) => ControlId::Command(*command),
             Action::Change(event) => ControlId::Change(discriminant(event)),
             Action::Dropdown(options) => match options.first().map(|o| &o.1) {
+                Some(Action::Change(super::Event::PanelOptions(_, option))) =>
+                    ControlId::PanelDropdown(discriminant(option)),
                 Some(Action::Change(event)) => ControlId::ChangeDropdown(discriminant(event)),
                 first => ControlId::Dropdown(first.map(discriminant)),
             },

@@ -189,9 +189,7 @@ pub(super) fn handle(
             interface_flags::HEADER_DIVIDER.save(&s.store, value)?;
             for view in &s.views {
                 let mut model = view.model.borrow_mut();
-                model.header_divider = s.workspace.panel(model.active_tab)
-                    .and_then(Panel::header_divider)
-                    .unwrap_or(value);
+                model.header_divider = value;
                 drop(model);
                 unsafe {
                     InvalidateRect(view.window.hwnd().cast(), std::ptr::null(), 0);
@@ -416,7 +414,6 @@ pub(super) fn handle(
         Event::PanelOptions(target, value) => panel_settings::apply(state, target, panel_settings::Change::Options(value)),
         Event::PanelTabStyle(target, value) => panel_settings::apply(state, target, panel_settings::Change::TabStyle(value)),
         Event::PanelTabLeftAligned(target, value) => panel_settings::apply(state, target, panel_settings::Change::TabLeftAligned(value)),
-        Event::PanelHeaderDivider(target, value) => panel_settings::apply(state, target, panel_settings::Change::HeaderDivider(value)),
         Event::PanelAutoHideHover(target, value) => panel_settings::apply(state, target, panel_settings::Change::AutoHideHover(value)),
         Event::PanelShowBackground(target, value) => panel_settings::apply(state, target, panel_settings::Change::ShowBackground(value)),
         Event::PanelTheme(target, value) => panel_settings::apply(state, target, panel_settings::Change::Theme(value)),

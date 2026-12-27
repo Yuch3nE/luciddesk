@@ -571,23 +571,18 @@ pub(super) fn scene(
 fn text_readability(
     form: &mut SettingsForm<'_>,
     options: luciddesk_core::PaneOptions,
-    panel: Option<luciddesk_core::PanelId>,
+    panel: Option<&Panel>,
 ) {
-    use luciddesk_core::{AdaptiveText, PaneOptions, PanelText, TextShadow, TextShadowStyle};
+    use luciddesk_core::{AdaptiveText, PanelText};
     form.section(crate::i18n::text("ui-text-readability"));
     form.group(|form| {
         let color_event = |text: PanelText, adaptive: Option<AdaptiveText>| match panel {
-            Some(id) => Event::PanelOptions(
-                id,
-                PaneOptions {
-                    text,
-                    adaptive_text: adaptive.unwrap_or(options.adaptive_text),
-                    ..options
-                },
+            Some(panel) => Event::PanelOptions(
+                panel.id(), PanelOption::Text(Some((text, adaptive.unwrap_or(AdaptiveText::Off)))),
             ),
             None => Event::SetTextColor(text, adaptive),
         };
-        let mut color_choices = Vec::with_capacity(5);
+        let mut color_choices = Vec::with_capacity(6);
         if !options.text_protection {
             color_choices.push((
                 crate::i18n::text("ui-panel-text-adaptive-panel"),
@@ -621,85 +616,81 @@ fn text_readability(
             Action::Change(color_event(PanelText::Dark, None)),
             options.text == PanelText::Dark,
         ));
+        if let Some(panel) = panel {
+            form.add_global_choice(
+                &mut color_choices,
+                Event::PanelOptions(panel.id(), PanelOption::Text(None)),
+                panel.pane_options().unwrap_or_default().inherits_text(),
+            );
+        }
         form.dropdown(
             crate::i18n::text("ui-panel-text"),
             crate::i18n::text("ui-automatic-mode-selects-text-brightness-for-the-background"),
             color_choices,
         );
-        form.choices(
-            crate::i18n::text("ui-text-shadow"),
-            crate::i18n::text("ui-text-shadow-description"),
-            [
-                ("ui-automatic", TextShadow::Auto),
-                ("ui-text-shadow-on", TextShadow::On),
-                ("ui-text-shadow-off", TextShadow::Off),
-            ]
-            .into_iter()
-            .map(|(label, mode)| {
-                let event = match panel {
-                    Some(id) => Event::PanelOptions(
-                        id,
-                        PaneOptions {
-                            text_shadow: mode,
-                            ..options
-                        },
-                    ),
-                    None => Event::SetTextShadow(mode),
-                };
-                (
-                    crate::i18n::text(label),
-                    Action::Change(event),
-                    options.text_shadow == mode,
-                )
-            })
-            .collect(),
-        );
-        form.reveal("text-shadow-style", options.text_shadow != TextShadow::Off, |form| {
-            form.choices(
-                crate::i18n::text("ui-text-shadow-style"),
-                crate::i18n::text("ui-text-shadow-style-description"),
-                [
-                    ("ui-text-shadow-style-windows", TextShadowStyle::Windows),
-                    ("ui-text-shadow-style-soft", TextShadowStyle::Soft),
-                ]
-                .into_iter()
-                .map(|(label, style)| {
-                    let event = match panel {
-                        Some(id) => Event::PanelOptions(
-                            id,
-                            PaneOptions {
-                                text_shadow_style: style,
-                                ..options
-                            },
-                        ),
-                        None => Event::SetTextShadowStyle(style),
-                    };
-                    (
-                        crate::i18n::text(label),
-                        Action::Change(event),
-                        options.text_shadow_style == style,
-                    )
-                })
-                .collect(),
+        if panel.is_some() {
+            form.footer_link(
+                crate::i18n::text("ui-advanced-options"),
+                Action::Page(panel_window::TEXT_ADVANCED),
             );
-        });
-        let protection = match panel {
-            Some(id) => Event::PanelOptions(
-                id,
-                PaneOptions {
-                    text_protection: !options.text_protection,
-                    ..options
-                },
-            ),
-            None => Event::ToggleTextProtection,
+        } else {
+            text_effects(form, options, None);
+        }
+    });
+}
+
+pub(super) fn text_effects(
+    form: &mut SettingsForm<'_>, options: luciddesk_core::PaneOptions, panel: Option<&Panel>,
+) {
+    use luciddesk_core::{TextShadow, TextShadowStyle};
+    let mut shadows = [
+        ("ui-automatic", TextShadow::Auto),
+        ("ui-text-shadow-on", TextShadow::On),
+        ("ui-text-shadow-off", TextShadow::Off),
+    ].into_iter().map(|(label, mode)| {
+        let event = match panel {
+            Some(p) => Event::PanelOptions(p.id(), PanelOption::TextShadow(Some(mode))),
+            None => Event::SetTextShadow(mode),
         };
-        form.toggle(
-            crate::i18n::text("ui-text-contrast-backing"),
-            crate::i18n::text("ui-improve-text-readability-disable-to-preserve-full-transparency"),
-            options.text_protection,
-            Action::Change(protection),
+        (crate::i18n::text(label), Action::Change(event), options.text_shadow == mode)
+    }).collect();
+    let shadow_title = crate::i18n::text("ui-text-shadow");
+    let shadow_description = crate::i18n::text("ui-text-shadow-description");
+    let protection_title = crate::i18n::text("ui-text-contrast-backing");
+    let protection_description = crate::i18n::text("ui-improve-text-readability-disable-to-preserve-full-transparency");
+    if let Some(panel) = panel {
+        let local = panel.pane_options().unwrap_or_default();
+        form.add_global_choice(
+            &mut shadows,
+            Event::PanelOptions(panel.id(), PanelOption::TextShadow(None)),
+            local.text_shadow.is_none(),
+        );
+        form.dropdown(shadow_title, shadow_description, shadows);
+        form.inherited_bool(
+            protection_title, protection_description, local.text_protection, options.text_protection,
+            |value| Event::PanelOptions(panel.id(), PanelOption::TextProtection(value)),
+        );
+        return;
+    }
+    form.choices(shadow_title, shadow_description, shadows);
+    form.reveal("text-shadow-style", options.text_shadow != TextShadow::Off, |form| {
+        form.choices(
+            crate::i18n::text("ui-text-shadow-style"),
+            crate::i18n::text("ui-text-shadow-style-description"),
+            [
+                ("ui-text-shadow-style-windows", TextShadowStyle::Windows),
+                ("ui-text-shadow-style-soft", TextShadowStyle::Soft),
+            ].into_iter().map(|(label, style)| (
+                crate::i18n::text(label),
+                Action::Change(Event::SetTextShadowStyle(style)),
+                options.text_shadow_style == style,
+            )).collect(),
         );
     });
+    form.toggle(
+        protection_title, protection_description, options.text_protection,
+        Action::Change(Event::ToggleTextProtection),
+    );
 }
 
 pub(super) fn sidebar(
@@ -847,11 +838,7 @@ fn appearance_choices(
     mut choices: Vec<(&'static str, Action, bool)>,
 ) {
     if let Some((event, follows)) = inheritance {
-        if follows && let Some((label, _, selected)) = choices.iter_mut().find(|choice| choice.2) {
-            form.title_badge(label);
-            *selected = false;
-        }
-        choices.insert(0, (crate::i18n::text("ui-follow-global"), Action::Change(event), follows));
+        form.add_global_choice(&mut choices, event, follows);
     }
     form.choices(title, "", choices);
 }
@@ -1053,7 +1040,7 @@ pub(super) fn theme_materials(
             );
         });
     }
-    text_readability(&mut form, options, panel.map(Panel::id));
+    text_readability(&mut form, options, panel);
 }
 
 fn scene_with_mica(
@@ -1130,13 +1117,13 @@ fn scene_with_mica(
                     &format!("{:.1}", options.corner_radius),
                     Action::Radius(options.corner_radius),
                 );
-                form.toggle(
-                    crate::i18n::text("ui-show-border"),
-                    crate::i18n::text("ui-separate-panels-from-the-desktop-with-a-thin-border"),
-                    options.border,
-                    Action::Change(Event::ToggleBorder),
-                );
             }
+            form.toggle(
+                crate::i18n::text("ui-show-border"),
+                crate::i18n::text("ui-separate-panels-from-the-desktop-with-a-thin-border"),
+                options.border,
+                Action::Change(Event::ToggleBorder),
+            );
             form.dropdown(
                 crate::i18n::text("ui-tab-style"),
                 crate::i18n::text("ui-tab-style-description"),

@@ -231,6 +231,16 @@ impl ViewMode {
     }
 }
 
+/// A local edit touches only the selected setting. None restores inheritance.
+#[derive(Clone, Copy)]
+enum PanelOption {
+    Border(Option<bool>),
+    GridScale(Option<f32>),
+    Text(Option<(luciddesk_core::PanelText, luciddesk_core::AdaptiveText)>),
+    TextShadow(Option<luciddesk_core::TextShadow>),
+    TextProtection(Option<bool>),
+}
+
 #[derive(Clone)]
 enum Event {
     FolderViewport,
@@ -265,10 +275,9 @@ enum Event {
     SetTitle(String),
     ClosePane,
     PanelSettings(PanelId),
-    PanelOptions(PanelId, luciddesk_core::PaneOptions),
+    PanelOptions(PanelId, PanelOption),
     PanelTabStyle(PanelId, Option<luciddesk_core::PanelTabStyle>),
     PanelTabLeftAligned(PanelId, Option<bool>),
-    PanelHeaderDivider(PanelId, Option<bool>),
     PanelAutoHideHover(PanelId, Option<bool>),
     PanelShowBackground(PanelId, bool),
     PanelTheme(PanelId, luciddesk_core::PanelTheme),
@@ -497,7 +506,7 @@ fn create_model(state: &PaneApp, id: PanelId) -> Result<GroupModel, String> {
         options: state.workspace.panel_options(panel.id()),
         tab_style: interface_flags::panel_tab_style(panel.tab_style()),
         tab_left_aligned: panel.tab_left_aligned().unwrap_or_else(|| interface_flags::TAB_LEFT_ALIGNED.get()),
-        header_divider: panel.header_divider().unwrap_or_else(|| interface_flags::HEADER_DIVIDER.get()),
+        header_divider: interface_flags::HEADER_DIVIDER.get(),
         show_background: panel.show_background(),
         theme: panel.theme(),
         dark: theme::is_dark(panel.theme()),

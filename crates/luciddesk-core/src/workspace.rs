@@ -220,7 +220,6 @@ impl Workspace {
                     panel.set_always_on_top(source.always_on_top());
                     panel.set_tab_style(source.tab_style());
                     panel.set_tab_left_aligned(source.tab_left_aligned());
-                    panel.set_header_divider(source.header_divider());
                     panel.set_auto_hide_hover(source.auto_hide_hover());
                 }
             }

@@ -816,8 +816,48 @@ mod panel_icon_defaults_tests {
 #[cfg(test)]
 mod tab_alignment_tests {
     use super::*;
-    use crate::pane::{Event, PanelId, create_model, events, tabs, tests::test_state};
+    use crate::pane::{Event, PanelId, create_model, create_view, events, tabs, tests::test_state};
+    use luciddesk_core::PanelTabStyle;
     use std::{cell::RefCell, rc::Rc};
+
+    #[test]
+    fn live_panels_inherit_tab_style_and_alignment_independently() {
+        let _sta = crate::pane::test_support::apartment();
+        struct Restore(TabStyle, bool);
+        impl Drop for Restore {
+            fn drop(&mut self) {
+                TAB_STYLE.store(self.0 as u8, Ordering::Relaxed);
+                TAB_LEFT_ALIGNED.value.store(self.1, Ordering::Relaxed);
+            }
+        }
+        let _restore = Restore(tab_style(), TAB_LEFT_ALIGNED.get());
+        let state = Rc::new(RefCell::new(test_state()));
+        let [one, two] = [1, 2].map(PanelId::new);
+        events::handle(&state, one, Event::SetTabStyle(TabStyle::Tab)).unwrap();
+        events::handle(&state, one, Event::SetTabLeftAligned(false)).unwrap();
+        create_view(&state, one).unwrap();
+        create_view(&state, two).unwrap();
+        let current = |id| {
+            let app = state.borrow();
+            let model = app.views.iter().find(|v| v.id == id).unwrap().model.borrow();
+            (model.tab_style, model.tab_left_aligned)
+        };
+        events::handle(&state, one, Event::PanelTabStyle(one, Some(PanelTabStyle::Tab))).unwrap();
+        events::handle(&state, two, Event::PanelTabLeftAligned(two, Some(false))).unwrap();
+        events::handle(&state, one, Event::SetTabStyle(TabStyle::Button)).unwrap();
+        events::handle(&state, one, Event::SetTabLeftAligned(true)).unwrap();
+        assert_eq!(current(one), (TabStyle::Tab, true));
+        assert_eq!(current(two), (TabStyle::Button, false));
+
+        events::handle(&state, one, Event::PanelTabStyle(one, None)).unwrap();
+        events::handle(&state, two, Event::PanelTabLeftAligned(two, None)).unwrap();
+        let saved = state.borrow().store.load_workspace().unwrap();
+        for id in [one, two] {
+            assert_eq!(current(id), (TabStyle::Button, true));
+            let panel = saved.panel(id).unwrap();
+            assert_eq!((panel.tab_style(), panel.tab_left_aligned()), (None, None));
+        }
+    }
 
     #[test]
     fn tab_alignment_persists_renders_and_resets_without_changing_selection() {

@@ -31,7 +31,9 @@ Click **…** in the panel header or right-click empty panel space to open the p
 | Fix the panel’s position, size, and name | Enable **Lock panel** (you can still organize icons, sort, or switch tabs) |
 | Keep a panel above other windows | Enable **Always on top** |
 
-Choose **… → Settings for this panel** to adjust the layout and view. The theme and material can each follow the global setting or use a local choice. For example, keep the global theme and choose a solid background for just one folder panel. **Reset this panel** asks for confirmation before clearing its custom layout, view and appearance.
+Choose **… → Settings for this panel** to adjust the layout and view. Theme, material, border visibility, overall scale, panel text, text shadow and text contrast backing follow the global settings by default. Expand on hover, tab style and tab alignment also follow global settings and are shared by all tabs in the window. Each explicit choice stays fixed even when it matches the current global value. Select **Use global** to resume following that setting.
+
+Under **Panel layout → Overall scale**, drag the slider or select **Keep the current scale for this panel**. Corner radius, edge snapping, header divider and shadow style apply globally. **Reset this panel** asks for confirmation before clearing custom layout and appearance settings.
 
 Enable **Expand on hover** in **Settings → Panel layout** to peek inside a manually collapsed panel. Move the pointer away to collapse it again.
 
@@ -80,6 +82,8 @@ In **Settings → Panel layout → Tab style**, choose **Tab** or **Button**. Bo
 Under **Settings → Panel layout → Tab alignment**, choose **Fill** (default) or **Left aligned**:
 - **Left aligned:** Sizes tabs to their titles while keeping the collapse and menu buttons visible; when space gets tight, tabs shrink evenly and full titles appear on hover.
 - **Fill:** Keeps the active tab visible on overflow; switch other tabs via the context menu or keyboard shortcuts.
+
+Under **Settings for this panel → Panel layout → Tabs**, you can set either option independently. For example, choose **Button** and leave alignment on **Use global**.
 
 > Only desktop panels support tabs; folder and search panels cannot merge. Closing a tab does not delete files, and closing the window closes all tabs inside it.
 
@@ -141,7 +145,7 @@ Effect strength applies to panels, the search box, and the material preview. Set
 
 In **Theme & materials** for all panels or an individual panel, set **Panel text** to **Automatic**. Titles, header icons, tabs and file names adapt independently. On even backgrounds the text has no shadow. Shadows appear across light and dark areas and become stronger on busy patterns.
 
-**Text readability → Advanced options** keeps your existing overrides. **Text contrast backing** changes the entire panel background and disables local color selection. To use both automatic effects, turn backing off and set **Text shadow** to **Automatic**.
+Open **Settings for this panel → Theme & materials → Text readability → Advanced options** to customize **Text shadow** and **Text contrast backing**. Backing changes the entire panel background and disables local color selection. To use both automatic effects, turn backing off and set **Text shadow** to **Automatic**. Global settings for both options and **Shadow style** are on the main **Theme & materials** page.
 
 Liquid Glass and translucent solid colors sample the wallpaper. Reduced-strength Acrylic and Mica also account for the material tint and approximate blur. Still images work with refraction off. Animated wallpapers require **Live wallpaper refraction**. Mica continues to use the Windows wallpaper. When sampling is unavailable, the panel uses the material and theme colors.
 

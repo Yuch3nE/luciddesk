@@ -1061,6 +1061,41 @@ fn sparse_panel_options_round_trip_and_legacy_snapshots_inherit_matching_globals
 }
 
 #[test]
+fn partial_panel_text_choices_keep_their_adaptive_mode_across_global_edits() {
+    use luciddesk_core::{AdaptiveText, PaneOptions, Panel, PanelId, PanelText, RectDip};
+    let mut store = WorkspaceStore::open_in_memory().unwrap();
+    let [one, two] = [1, 2].map(PanelId::new);
+    let mut workspace = Workspace::new();
+    for id in [one, two] {
+        workspace.add_panel(Panel::new(id, "Text", RectDip::default())).unwrap();
+    }
+    workspace.set_pane_options(PaneOptions {
+        text: PanelText::Dark, adaptive_text: AdaptiveText::Local, ..PaneOptions::DEFAULT
+    });
+    store.save_workspace(&workspace).unwrap();
+    store.save_preference("panel_options:1", r#"{"v":2,"text":"Auto","snap":false}"#).unwrap();
+    let partial = luciddesk_core::PaneOptionsOverride {
+        adaptive_text: Some(AdaptiveText::Panel), ..Default::default()
+    };
+    store.save_preference("panel_options:2", &super::encode_panel_options(partial).unwrap()).unwrap();
+    let mut loaded = store.load_workspace().unwrap();
+    let before = store.connection.total_changes();
+    assert_eq!(store.load_workspace().unwrap(), loaded);
+    assert_eq!(store.connection.total_changes(), before);
+    loaded.set_pane_options(PaneOptions {
+        text: PanelText::Light, adaptive_text: AdaptiveText::Off, ..PaneOptions::DEFAULT
+    });
+    store.save_workspace(&loaded).unwrap();
+    let reloaded = store.load_workspace().unwrap();
+    for (id, mode) in [(one, AdaptiveText::Local), (two, AdaptiveText::Panel)] {
+        let resolved = reloaded.panel_options(id);
+        assert_eq!((resolved.text, resolved.adaptive_text), (PanelText::Auto, mode));
+        assert!(resolved.snap);
+    }
+    assert_eq!(reloaded.panel(one).unwrap().pane_options().unwrap().snap, Some(false));
+}
+
+#[test]
 fn legacy_panel_keeps_factory_values_that_differ_from_workspace() {
     use luciddesk_core::{PaneOptions, Panel, PanelId, RectDip, TextShadow};
     let mut store = WorkspaceStore::open_in_memory().unwrap();

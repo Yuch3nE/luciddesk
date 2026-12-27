@@ -244,7 +244,8 @@ fn sync_tab_windows_shares_tab_chrome_without_clobbering_tab_appearance() {
     let synced = workspace.panel(two).unwrap();
     assert_eq!(synced.tab_style(), Some(PanelTabStyle::Button));
     assert_eq!(synced.tab_left_aligned(), Some(true));
-    assert_eq!(synced.header_divider(), Some(false));
+    assert_eq!(synced.header_divider(), None);
+    assert_eq!(workspace.panel(one).unwrap().header_divider(), Some(false));
     assert_eq!(synced.auto_hide_hover(), Some(false));
     assert_eq!(synced.theme(), PanelTheme::Light);
 }

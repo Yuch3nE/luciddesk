@@ -40,7 +40,8 @@ ui-free-layout = { "自由配置" }
 ui-free-layout-description = { "パネル内でアイコンの位置を自由にドラッグできます。" }
 ui-reset-panel-settings = { "このパネルをリセット" }
 ui-reset-panel-confirm = 「{ $panel }」を既定の設定に戻しますか？ このパネルのレイアウト、表示、外観のカスタム設定が消去されます。
-ui-reset-panel-shared = このウィンドウのすべてのタブで、タブのスタイルと配置、タイトルの区切り線、ホバーで展開の設定も全体設定に戻ります。
+ui-reset-panel-shared = このウィンドウのすべてのタブで、タブのスタイルと配置、ホバーで展開の設定も全体設定に戻ります。
+panel-pin-scale = このパネルの拡大率を現在の値に固定
 
 # 退出 LucidDesk
 ui-exit-luciddesk = { "LucidDesk を終了" }

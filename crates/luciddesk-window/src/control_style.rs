@@ -48,6 +48,7 @@ pub const DOCUMENT: &str = "\u{e8a5}";
 pub const PHOTO: &str = "\u{e91b}";
 pub const BACK_ARROW: &str = "\u{e72b}";
 pub const RESET_ICON: &str = "\u{e777}";
+pub const PIN_ICON: &str = "\u{e718}";
 pub const EXTERNAL_LINK: &str = "\u{e8a7}";
 pub const SEARCH_ICON: &str = "\u{e721}";
 pub const CLEAR_ICON: &str = "\u{e711}";

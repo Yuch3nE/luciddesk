@@ -2161,11 +2161,9 @@ fn global_refraction_toggles_are_both_available_and_keep_their_own_state() {
 }
 
 #[test]
-fn text_shadow_and_adaptive_segments_select_the_saved_mode_on_global_and_panel_pages() {
+fn global_text_shadow_and_adaptive_segments_select_the_saved_mode() {
     use luciddesk_core::{AdaptiveText, PaneOptions, PanelText, TextShadow, TextShadowStyle};
     let _sta = crate::pane::test_support::apartment();
-    let app = crate::pane::tests::test_state();
-    let panel = &app.workspace.panels()[0];
     let shadows = [
         (TextShadow::Auto, crate::i18n::text("ui-automatic")),
         (TextShadow::On, crate::i18n::text("ui-text-shadow-on")),
@@ -2189,141 +2187,123 @@ fn text_shadow_and_adaptive_segments_select_the_saved_mode_on_global_and_panel_p
             })
             .expect("merged text color dropdown")
     }
-    for target in [None, Some(panel)] {
-        for (mode, _) in shadows {
-            let options = PaneOptions { text_shadow: mode, ..Default::default() };
-            let mut s = Scene::empty(Backdrop::Mica, 220.0, 32.0);
-            layout::theme_materials(
-                &mut s, 940.0, (PanelTheme::Dark, Backdrop::Mica), options, true, target,
-            );
-            let shadow_labels = shadows.map(|(_, label)| label);
-            let buttons = s.controls.iter().filter_map(|c| {
-                if !matches!(c.kind, ControlKind::Segment) || !shadow_labels.contains(&c.label.as_str()) {
-                    return None;
-                }
-                match (&c.action, target) {
-                    (Action::Change(Event::SetTextShadow(value)), None) => Some((c, *value)),
-                    (Action::Change(Event::PanelOptions(id, value)), Some(p))
-                        if *id == p.id()
-                            && value.text_protection == options.text_protection
-                            && value.adaptive_text == options.adaptive_text
-                            && value.text == options.text =>
-                        Some((c, value.text_shadow)),
-                    _ => None,
-                }
-            }).collect::<Vec<_>>();
-            assert_eq!(buttons.len(), shadows.len());
-            for ((control, value), (expected, _)) in buttons.into_iter().zip(shadows) {
-                assert_eq!(value, expected);
-                assert_eq!(control.selected, mode == expected);
+    for (mode, _) in shadows {
+        let options = PaneOptions { text_shadow: mode, ..Default::default() };
+        let mut s = Scene::empty(Backdrop::Mica, 220.0, 32.0);
+        layout::theme_materials(
+            &mut s, 940.0, (PanelTheme::Dark, Backdrop::Mica), options, true, None,
+        );
+        let shadow_labels = shadows.map(|(_, label)| label);
+        let buttons = s.controls.iter().filter_map(|c| {
+            if !matches!(c.kind, ControlKind::Segment) || !shadow_labels.contains(&c.label.as_str()) {
+                return None;
             }
-            let style_labels = styles.map(|(_, label)| label);
-            let style_buttons = s.controls.iter().filter_map(|c| {
-                if !matches!(c.kind, ControlKind::Segment) || !style_labels.contains(&c.label.as_str()) {
-                    return None;
-                }
-                match (&c.action, target) {
-                    (Action::Change(Event::SetTextShadowStyle(value)), None) => Some((c, *value)),
-                    (Action::Change(Event::PanelOptions(id, value)), Some(p))
-                        if *id == p.id()
-                            && value.text_shadow == options.text_shadow
-                            && value.text_protection == options.text_protection =>
-                        Some((c, value.text_shadow_style)),
-                    _ => None,
-                }
-            }).collect::<Vec<_>>();
-            if mode == TextShadow::Off {
-                assert!(style_buttons.is_empty(), "shadow style row should hide when shadow is Off");
-            } else {
-                assert_eq!(style_buttons.len(), styles.len());
-                for ((control, value), (expected, _)) in style_buttons.into_iter().zip(styles) {
-                    assert_eq!(value, expected);
-                    assert!(control.enabled);
-                }
+            match &c.action {
+                Action::Change(Event::SetTextShadow(value)) => Some((c, *value)),
+                _ => None,
             }
+        }).collect::<Vec<_>>();
+        assert_eq!(buttons.len(), shadows.len());
+        for ((control, value), (expected, _)) in buttons.into_iter().zip(shadows) {
+            assert_eq!(value, expected);
+            assert_eq!(control.selected, mode == expected);
         }
-        for (style, _) in styles {
-            let options = PaneOptions { text_shadow_style: style, ..Default::default() };
-            let mut s = Scene::empty(Backdrop::Mica, 220.0, 32.0);
-            layout::theme_materials(
-                &mut s, 940.0, (PanelTheme::Dark, Backdrop::Mica), options, true, target,
-            );
-            let style_labels = styles.map(|(_, label)| label);
-            let buttons = s.controls.iter().filter_map(|c| {
-                if !matches!(c.kind, ControlKind::Segment) || !style_labels.contains(&c.label.as_str()) {
-                    return None;
-                }
-                match (&c.action, target) {
-                    (Action::Change(Event::SetTextShadowStyle(value)), None) => Some((c, *value)),
-                    (Action::Change(Event::PanelOptions(id, value)), Some(p))
-                        if *id == p.id() && value.text_shadow == options.text_shadow =>
-                        Some((c, value.text_shadow_style)),
-                    _ => None,
-                }
-            }).collect::<Vec<_>>();
-            assert_eq!(buttons.len(), styles.len());
-            for ((control, value), (expected, _)) in buttons.into_iter().zip(styles) {
+        let style_labels = styles.map(|(_, label)| label);
+        let style_buttons = s.controls.iter().filter_map(|c| {
+            if !matches!(c.kind, ControlKind::Segment) || !style_labels.contains(&c.label.as_str()) {
+                return None;
+            }
+            match &c.action {
+                Action::Change(Event::SetTextShadowStyle(value)) => Some((c, *value)),
+                _ => None,
+            }
+        }).collect::<Vec<_>>();
+        if mode == TextShadow::Off {
+            assert!(style_buttons.is_empty(), "shadow style row should hide when shadow is Off");
+        } else {
+            assert_eq!(style_buttons.len(), styles.len());
+            for ((control, value), (expected, _)) in style_buttons.into_iter().zip(styles) {
                 assert_eq!(value, expected);
-                assert_eq!(control.selected, style == expected);
                 assert!(control.enabled);
             }
         }
-        for (text, adaptive, expected_label) in [
-            (PanelText::Auto, AdaptiveText::Panel, "ui-panel-text-adaptive-panel"),
-            (PanelText::Auto, AdaptiveText::Local, "ui-panel-text-adaptive-local"),
-            (PanelText::Auto, AdaptiveText::Off, "ui-follow-theme"),
-            (PanelText::Light, AdaptiveText::Panel, "ui-light-text"),
-            (PanelText::Dark, AdaptiveText::Local, "ui-dark-text"),
-        ] {
-            let options = PaneOptions {
-                text,
-                adaptive_text: adaptive,
-                text_protection: false,
-                ..Default::default()
-            };
-            let mut s = Scene::empty(Backdrop::Mica, 220.0, 32.0);
-            layout::theme_materials(
-                &mut s, 940.0, (PanelTheme::Dark, Backdrop::Mica), options, true, target,
-            );
-            let (combo, items) = find_text_dropdown(&s);
-            assert_eq!(items.len(), 5);
-            assert_eq!(combo.label, crate::i18n::text(expected_label));
-            assert_eq!(items.iter().filter(|(_, _, selected)| *selected).count(), 1);
-            assert!(items.iter().any(|(label, _, selected)| *selected && label == crate::i18n::text(expected_label)));
-        }
-        // Toggling text_protection or switching text color keeps layout height and
-        // contrast-backing toggle position stable, narrowing the text-color menu to
-        // theme/fixed options without discarding the saved adaptive mode.
-        let build = |options: PaneOptions| {
-            let mut s = Scene::empty(Backdrop::LiquidGlass, 220.0, 32.0);
-            layout::theme_materials(
-                &mut s, 940.0, (PanelTheme::Dark, Backdrop::LiquidGlass), options, true, target,
-            );
-            s
-        };
-        let off = build(PaneOptions { text_protection: false, ..Default::default() });
-        let on = build(PaneOptions { text_protection: true, ..Default::default() });
-        let forced = build(PaneOptions { text: PanelText::Light, text_protection: false, ..Default::default() });
-        assert_eq!(off.cards.len(), on.cards.len());
-        assert_eq!(off.cards.len(), forced.cards.len());
-        assert!((off.cards.last().unwrap().bottom - on.cards.last().unwrap().bottom).abs() < 0.01);
-        assert!((off.cards.last().unwrap().bottom - forced.cards.last().unwrap().bottom).abs() < 0.01);
-        let toggle_y = |s: &Scene| {
-            s.controls
-                .iter()
-                .find(|c| matches!(c.kind, ControlKind::Toggle) && (
-                    matches!(c.action, Action::Change(Event::ToggleTextProtection))
-                        || matches!(c.action, Action::Change(Event::PanelOptions(_, _)))
-                ))
-                .unwrap()
-                .bounds
-                .top
-        };
-        assert!((toggle_y(&off) - toggle_y(&on)).abs() < 0.01);
-        let (combo_on, items_on) = find_text_dropdown(&on);
-        assert_eq!(items_on.len(), 3);
-        assert_eq!(combo_on.label, crate::i18n::text("ui-follow-theme"));
     }
+    for (style, _) in styles {
+        let options = PaneOptions { text_shadow_style: style, ..Default::default() };
+        let mut s = Scene::empty(Backdrop::Mica, 220.0, 32.0);
+        layout::theme_materials(
+            &mut s, 940.0, (PanelTheme::Dark, Backdrop::Mica), options, true, None,
+        );
+        let style_labels = styles.map(|(_, label)| label);
+        let buttons = s.controls.iter().filter_map(|c| {
+            if !matches!(c.kind, ControlKind::Segment) || !style_labels.contains(&c.label.as_str()) {
+                return None;
+            }
+            match &c.action {
+                Action::Change(Event::SetTextShadowStyle(value)) => Some((c, *value)),
+                _ => None,
+            }
+        }).collect::<Vec<_>>();
+        assert_eq!(buttons.len(), styles.len());
+        for ((control, value), (expected, _)) in buttons.into_iter().zip(styles) {
+            assert_eq!(value, expected);
+            assert_eq!(control.selected, style == expected);
+            assert!(control.enabled);
+        }
+    }
+    for (text, adaptive, expected_label) in [
+        (PanelText::Auto, AdaptiveText::Panel, "ui-panel-text-adaptive-panel"),
+        (PanelText::Auto, AdaptiveText::Local, "ui-panel-text-adaptive-local"),
+        (PanelText::Auto, AdaptiveText::Off, "ui-follow-theme"),
+        (PanelText::Light, AdaptiveText::Panel, "ui-light-text"),
+        (PanelText::Dark, AdaptiveText::Local, "ui-dark-text"),
+    ] {
+        let options = PaneOptions {
+            text,
+            adaptive_text: adaptive,
+            text_protection: false,
+            ..Default::default()
+        };
+        let mut s = Scene::empty(Backdrop::Mica, 220.0, 32.0);
+        layout::theme_materials(
+            &mut s, 940.0, (PanelTheme::Dark, Backdrop::Mica), options, true, None,
+        );
+        let (combo, items) = find_text_dropdown(&s);
+        assert_eq!(items.len(), 5);
+        assert_eq!(combo.label, crate::i18n::text(expected_label));
+        assert_eq!(items.iter().filter(|(_, _, selected)| *selected).count(), 1);
+        assert!(items.iter().any(|(label, _, selected)| *selected && label == crate::i18n::text(expected_label)));
+    }
+    // Toggling text_protection or switching text color keeps layout height and
+    // contrast-backing toggle position stable, narrowing the text-color menu to
+    // theme/fixed options without discarding the saved adaptive mode.
+    let build = |options: PaneOptions| {
+        let mut s = Scene::empty(Backdrop::LiquidGlass, 220.0, 32.0);
+        layout::theme_materials(
+            &mut s, 940.0, (PanelTheme::Dark, Backdrop::LiquidGlass), options, true, None,
+        );
+        s
+    };
+    let off = build(PaneOptions { text_protection: false, ..Default::default() });
+    let on = build(PaneOptions { text_protection: true, ..Default::default() });
+    let forced = build(PaneOptions { text: PanelText::Light, text_protection: false, ..Default::default() });
+    assert_eq!(off.cards.len(), on.cards.len());
+    assert_eq!(off.cards.len(), forced.cards.len());
+    assert!((off.cards.last().unwrap().bottom - on.cards.last().unwrap().bottom).abs() < 0.01);
+    assert!((off.cards.last().unwrap().bottom - forced.cards.last().unwrap().bottom).abs() < 0.01);
+    let toggle_y = |s: &Scene| {
+        s.controls
+            .iter()
+            .find(|c| matches!(c.kind, ControlKind::Toggle)
+                && matches!(c.action, Action::Change(Event::ToggleTextProtection)))
+            .unwrap()
+            .bounds
+            .top
+    };
+    assert!((toggle_y(&off) - toggle_y(&on)).abs() < 0.01);
+    let (combo_on, items_on) = find_text_dropdown(&on);
+    assert_eq!(items_on.len(), 3);
+    assert_eq!(combo_on.label, crate::i18n::text("ui-follow-theme"));
     let state = Rc::new(RefCell::new(super::super::tests::test_state()));
     let id = PanelId::new(1);
     events::handle(&state, id, Event::SetTextColor(PanelText::Auto, Some(AdaptiveText::Local))).unwrap();

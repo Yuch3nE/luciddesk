@@ -398,8 +398,8 @@ GPU 加速开关开启时写入 `graphics.mode = "auto"`（默认），关闭时
 | `interface.compact_menu` | 布尔，紧凑菜单 |
 | `interface.menu_follows_strength` | 布尔，面板右键菜单及子菜单跟随面板材质强度。默认关闭，使用材质的默认强度。 |
 | `interface.header_divider` | 布尔，标题分隔线 |
-| `interface.tab_left_aligned` | 布尔，标签栏左对齐；默认 `false`（铺满） |
-| `interface.tab_style` | `tab` / `button`，标签样式；默认 `tab`（Fluent 标签栏），`button` 为按钮式标签 |
+| `interface.tab_left_aligned` | 布尔，全局标签栏左对齐，默认 `false`（铺满）。仅影响对齐方式跟随全局的面板 |
+| `interface.tab_style` | `tab` / `button`，全局标签样式，默认 `tab`（Fluent 标签栏），`button` 为按钮式标签。仅影响标签样式跟随全局的面板 |
 | `interface.panel_shadow` | 布尔，系统渲染（圆角与阴影），默认关闭 |
 | `interface.system_corners` | `square` / `round` / `small`，系统圆角样式，默认 `round` |
 | `interface.snap_gap` | 整数，吸附后的间距 0–64 个物理像素，默认 5，0 表示无间隙 |

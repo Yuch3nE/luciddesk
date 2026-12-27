@@ -40,7 +40,8 @@ ui-free-layout = { "Freie Anordnung" }
 ui-free-layout-description = { "Symbole im Panel frei verschieben." }
 ui-reset-panel-settings = { "Dieses Panel zurücksetzen" }
 ui-reset-panel-confirm = „{ $panel }“ auf die Standardwerte zurücksetzen? Die benutzerdefinierten Einstellungen für Layout, Ansicht und Darstellung dieses Panels werden gelöscht.
-ui-reset-panel-shared = Für alle Tabs in diesem Fenster gelten dann auch wieder die globalen Einstellungen für Tab-Stil, Tab-Ausrichtung, Titeltrennlinie und Aufklappen beim Zeigen.
+ui-reset-panel-shared = Für alle Tabs in diesem Fenster gelten dann auch wieder die globalen Einstellungen für Tab-Stil, Tab-Ausrichtung und Aufklappen beim Zeigen.
+panel-pin-scale = Aktuelle Skalierung für dieses Panel beibehalten
 
 # 退出 LucidDesk
 ui-exit-luciddesk = { "LucidDesk beenden" }

@@ -18,6 +18,7 @@ const TABS: [(&str, &str); 4] = [
 ];
 const FOLDER_TAB: usize = TABS.len();
 const COLORS: usize = FOLDER_TAB + 1;
+pub(super) const TEXT_ADVANCED: usize = COLORS + 1;
 
 fn window_title(panel: &Panel) -> String {
     format!("{} - {}", crate::i18n::text("ui-panel-settings"), panel.title())
@@ -79,7 +80,7 @@ pub(in crate::pane) fn show(state: &Rc<RefCell<PaneApp>>, target: PanelId) -> Re
             let (msg, retry_setting) = controls::dropdown_owner_message(hwnd, msg, wp);
             hover_tip.on_message(msg);
             let interrupted = GestureEnd::from_message(msg, wp) == Some(GestureEnd::Interrupted)
-                || (msg == WM_KEYDOWN && wp == VK_ESCAPE as usize && tab == COLORS)
+                || (msg == WM_KEYDOWN && wp == VK_ESCAPE as usize && matches!(tab, COLORS | TEXT_ADVANCED))
                 || matches!(msg, WM_SIZE | WM_DPICHANGED | crate::i18n::CHANGED);
             if interrupted && msg != WM_CLOSE {
                 scroll_drag.cancel(hwnd);
@@ -134,7 +135,7 @@ pub(in crate::pane) fn show(state: &Rc<RefCell<PaneApp>>, target: PanelId) -> Re
                     _ => {}
                 }
             }
-            if msg == WM_KEYDOWN && wp == VK_ESCAPE as usize && tab == COLORS {
+            if msg == WM_KEYDOWN && wp == VK_ESCAPE as usize && matches!(tab, COLORS | TEXT_ADVANCED) {
                 tab = THEME_TAB;
                 scroll.jump(0.0);
                 hover = None;
@@ -305,7 +306,9 @@ pub(in crate::pane) fn show(state: &Rc<RefCell<PaneApp>>, target: PanelId) -> Re
                         VK_LEFT | VK_RIGHT | VK_HOME | VK_END => {
                             let value = current?.action.slider_step(key)?;
                             let event = slider_event(&state.borrow(), target, &value)?;
-                            activate = Some(Action::Change(event));
+                            if slider_changed(&state.borrow(), target, &event) {
+                                activate = Some(Action::Change(event));
+                            }
                         }
                         _ => return None,
                     }
@@ -365,7 +368,9 @@ pub(in crate::pane) fn show(state: &Rc<RefCell<PaneApp>>, target: PanelId) -> Re
                             let valid = scene.controls.get(held.index)
                                 .filter(|c| c.enabled && c.id() == held.id);
                             if let Some(event) = held.preview {
-                                if valid.is_some() { dispatch(&state, target, event); }
+                                if valid.is_some() && slider_changed(&state.borrow(), target, &event) {
+                                    dispatch(&state, target, event);
+                                }
                                 restore_preview(&state, target);
                             } else if hit == Some(held.index) {
                                 anchor = valid.map(|control| scroll.activation_bounds(&scene, control, false));
@@ -400,9 +405,9 @@ pub(in crate::pane) fn show(state: &Rc<RefCell<PaneApp>>, target: PanelId) -> Re
                         }
                     }
                     Action::Window(command) => window_command(hwnd, command),
-                    Action::Page(page) if page <= COLORS => {
+                    Action::Page(page) if page <= TEXT_ADVANCED => {
                         if tab != page { toggle_motion.clear(); }
-                        if tab == COLORS || page == COLORS { focus = None; }
+                        if tab >= COLORS || page >= COLORS { focus = None; }
                         tab = page;
                         scroll.jump(0.0);
                         hover = None;
@@ -531,9 +536,10 @@ fn show_preview(app: &PaneApp, target: PanelId, event: Option<&Event>) {
         let mut model = view.model.borrow_mut();
         if model.active_tab != target { continue; }
         match event {
-            Some(Event::PanelOptions(_, options)) => {
+            Some(Event::PanelOptions(_, PanelOption::GridScale(Some(grid_scale)))) => {
                 let old = model.options;
-                model.apply_options(*options, old, model::GridScroll::PreserveHorizontal);
+                let options = PaneOptions { grid_scale: *grid_scale, ..app.workspace.panel_options(target) };
+                model.apply_options(options, old, model::GridScroll::PreserveHorizontal);
             }
             Some(Event::PanelMaterial(_, backdrop)) => {
                 model.backdrop = *backdrop;
@@ -567,7 +573,6 @@ fn material_action(app: &PaneApp, target: PanelId, action: &Action) -> Option<Ev
 
 fn preview_slider(app: &PaneApp, target: PanelId, action: &Action, fraction: f32) -> Option<Event> {
     let value = match action {
-        Action::Radius(_) => Action::Radius((fraction * PaneOptions::MAX_CORNER_RADIUS).round()),
         Action::GridSize(_) => Action::GridSize(grid_slider_value(fraction)),
         Action::Strength(_) => Action::Strength((fraction * 100.0).round() as u8),
         Action::Opacity(_) => Action::Opacity((fraction * 100.0).round() as u8),
@@ -579,12 +584,21 @@ fn preview_slider(app: &PaneApp, target: PanelId, action: &Action, fraction: f32
     Some(event)
 }
 
+// A click or a drag back to the original value must not pin an inherited setting.
+fn slider_changed(app: &PaneApp, target: PanelId, event: &Event) -> bool {
+    match event {
+        Event::PanelOptions(_, PanelOption::GridScale(Some(scale))) =>
+            app.workspace.panel_options(target).grid_scale != *scale,
+        Event::PanelMaterial(_, value) =>
+            app.workspace.panel(target).is_some_and(|panel| panel.backdrop() != *value),
+        _ => false,
+    }
+}
+
 fn slider_event(app: &PaneApp, target: PanelId, value: &Action) -> Option<Event> {
     let panel = app.workspace.panel(target)?;
-    let options = app.workspace.panel_options(target);
     Some(match *value {
-        Action::Radius(corner_radius) => Event::PanelOptions(target, PaneOptions { corner_radius, ..options }),
-        Action::GridSize(grid_scale) => Event::PanelOptions(target, PaneOptions { grid_scale, ..options }),
+        Action::GridSize(grid_scale) => Event::PanelOptions(target, PanelOption::GridScale(Some(grid_scale))),
         Action::Strength(strength) => {
             let backdrop = panel.backdrop();
             backdrop.strength()?;
@@ -626,7 +640,7 @@ fn build_scene(
         .appearance()
         .map(|a| appearance::settings_backdrop(a.1, dark))
         .unwrap_or(Backdrop::Mica);
-    let selected = if tab == COLORS { THEME_TAB } else { tab };
+    let selected = if matches!(tab, COLORS | TEXT_ADVANCED) { THEME_TAB } else { tab };
     let mut entries: Vec<_> = TABS.iter().enumerate()
         .filter(|(index, _)| *index != VIEW_TAB || panel.supports_tabs() || panel.folder().is_some())
         .map(|(index, &(key, icon))| layout::Navigation {
@@ -669,21 +683,27 @@ fn build_scene(
         Action::Change(Event::PanelResetSettings(target)),
         false,
     );
-    s.page_title(width, if tab == COLORS {
-        crate::i18n::text("ui-colors")
-    } else {
-        &entries.iter().find(|entry| matches!(entry.action, Action::Page(id) if id == tab))?.label
+    s.page_title(width, match tab {
+        COLORS => crate::i18n::text("ui-colors"),
+        TEXT_ADVANCED => crate::i18n::text("ui-advanced-options"),
+        _ => &entries.iter().find(|entry| matches!(entry.action, Action::Page(id) if id == tab))?.label,
     });
-    let options = match preview {
-        Some(Event::PanelOptions(_, options)) => *options,
-        _ => app.workspace.panel_options(target),
-    };
+    let mut options = app.workspace.panel_options(target);
+    if let Some(Event::PanelOptions(_, PanelOption::GridScale(Some(scale)))) = preview {
+        options.grid_scale = *scale;
+    }
     let backdrop = match preview {
         Some(Event::PanelMaterial(_, backdrop)) => *backdrop,
         _ => panel.backdrop(),
     };
     match tab {
         COLORS => layout::color_editor(&mut s, width, backdrop, Action::Page(THEME_TAB)),
+        TEXT_ADVANCED => {
+            let mut form = SettingsForm::new(&mut s, width, "");
+            form.back(Action::Page(THEME_TAB));
+            form.section(crate::i18n::text("ui-text-readability"));
+            form.group(|form| layout::text_effects(form, options, Some(panel)));
+        }
         THEME_TAB => layout::theme_materials(
             &mut s, width, (panel.theme(), backdrop), options, supports_mica(), Some(panel),
         ),
@@ -723,11 +743,12 @@ fn general_tab(form: &mut SettingsForm<'_>, app: &PaneApp, panel: &Panel) {
     form.group(|form| {
         form.toggle(text("ui-auto-collapse"), "", panel.auto_hide(), Action::Change(Event::SetAutoHide(!panel.auto_hide())));
         let hover = interface_flags::panel_auto_hide_hover(panel.auto_hide_hover());
-        form.toggle(
+        form.inherited_bool(
             crate::i18n::text("ui-hover-restore"),
             crate::i18n::text("ui-hover-restore-description"),
+            panel.auto_hide_hover(),
             hover,
-            Action::Change(Event::PanelAutoHideHover(target, Some(!hover))),
+            |value| Event::PanelAutoHideHover(target, value),
         );
     });
 }
@@ -749,100 +770,81 @@ fn folder_tab(form: &mut SettingsForm<'_>, app: &PaneApp, panel: &Panel) {
 }
 
 fn layout_tab(form: &mut SettingsForm<'_>, panel: &Panel, target: PanelId, options: PaneOptions) {
-    form.group(|form| {
-        form.slider(
-            crate::i18n::text("ui-corner-radius"),
-            crate::i18n::text("ui-adjust-corner-rounding-for-panels-and-tabs"),
-            Slider::linear(options.corner_radius, PaneOptions::MAX_CORNER_RADIUS),
-            &format!("{:.1}", options.corner_radius),
-            Action::Radius(options.corner_radius),
-        );
-        form.toggle(
-            crate::i18n::text("ui-show-border"),
-            crate::i18n::text("ui-separate-panels-from-the-desktop-with-a-thin-border"),
-            options.border,
-            Action::Change(Event::PanelOptions(
-                target,
-                PaneOptions {
-                    border: !options.border,
-                    ..options
-                },
-            )),
-        );
-        form.toggle(
-            crate::i18n::text("ui-edge-snapping"),
-            crate::i18n::text("ui-snap-to-nearby-panels-and-screen-edges-when-moving"),
-            options.snap,
-            Action::Change(Event::PanelOptions(
-                target,
-                PaneOptions {
-                    snap: !options.snap,
-                    ..options
-                },
-            )),
-        );
-    });
+    form.inherited_bool(
+        crate::i18n::text("ui-show-border"),
+        crate::i18n::text("ui-separate-panels-from-the-desktop-with-a-thin-border"),
+        panel.pane_options().and_then(|o| o.border),
+        options.border,
+        |value| Event::PanelOptions(target, PanelOption::Border(value)),
+    );
     if panel.supports_tabs() {
         form.section(crate::i18n::text("ui-tabs"));
         form.group(|form| {
             let style = interface_flags::panel_tab_style(panel.tab_style());
+            let mut styles = vec![
+                (
+                    crate::i18n::text("ui-tab-style-tab"),
+                    Action::Change(Event::PanelTabStyle(target, Some(PanelTabStyle::Tab))),
+                    style == interface_flags::TabStyle::Tab,
+                ),
+                (
+                    crate::i18n::text("ui-tab-style-button"),
+                    Action::Change(Event::PanelTabStyle(target, Some(PanelTabStyle::Button))),
+                    style == interface_flags::TabStyle::Button,
+                ),
+            ];
+            form.add_global_choice(
+                &mut styles, Event::PanelTabStyle(target, None), panel.tab_style().is_none(),
+            );
             form.dropdown(
                 crate::i18n::text("ui-tab-style"),
                 crate::i18n::text("ui-tab-style-description"),
-                vec![
-                    (
-                        crate::i18n::text("ui-tab-style-tab"),
-                        Action::Change(Event::PanelTabStyle(target, Some(PanelTabStyle::Tab))),
-                        style == interface_flags::TabStyle::Tab,
-                    ),
-                    (
-                        crate::i18n::text("ui-tab-style-button"),
-                        Action::Change(Event::PanelTabStyle(target, Some(PanelTabStyle::Button))),
-                        style == interface_flags::TabStyle::Button,
-                    ),
-                ],
+                styles,
             );
             let left = panel
                 .tab_left_aligned()
                 .unwrap_or_else(|| interface_flags::TAB_LEFT_ALIGNED.get());
+            let mut alignments = vec![
+                (
+                    crate::i18n::text("ui-tab-alignment-fill"),
+                    Action::Change(Event::PanelTabLeftAligned(target, Some(false))),
+                    !left,
+                ),
+                (
+                    crate::i18n::text("ui-tab-alignment-left"),
+                    Action::Change(Event::PanelTabLeftAligned(target, Some(true))),
+                    left,
+                ),
+            ];
+            form.add_global_choice(
+                &mut alignments, Event::PanelTabLeftAligned(target, None), panel.tab_left_aligned().is_none(),
+            );
             form.dropdown(
                 crate::i18n::text("ui-tab-alignment"),
                 crate::i18n::text("ui-tab-alignment-description"),
-                vec![
-                    (
-                        crate::i18n::text("ui-tab-alignment-fill"),
-                        Action::Change(Event::PanelTabLeftAligned(target, Some(false))),
-                        !left,
-                    ),
-                    (
-                        crate::i18n::text("ui-tab-alignment-left"),
-                        Action::Change(Event::PanelTabLeftAligned(target, Some(true))),
-                        left,
-                    ),
-                ],
+                alignments,
             );
         });
     }
-    form.group(|form| {
-        let divider = panel
-            .header_divider()
-            .unwrap_or_else(|| interface_flags::HEADER_DIVIDER.get());
-        form.toggle(
-            crate::i18n::text("ui-header-divider"),
-            crate::i18n::text("ui-show-a-thin-line-between-the-header-and-content"),
-            divider,
-            Action::Change(Event::PanelHeaderDivider(target, Some(!divider))),
-        );
-    });
     if !panel.supports_tabs() && panel.folder().is_none() { return; }
     form.section(crate::i18n::text("panel-arrangement"));
     form.group(|form| {
+        let follows = panel.pane_options().and_then(|o| o.grid_scale).is_none();
+        if follows {
+            form.title_badge(crate::i18n::text("ui-follow-global"));
+        }
         form.slider(
             crate::i18n::text("ui-icon-grid-scale"),
             crate::i18n::text("ui-adjust-icon-size-and-spacing-together"),
             Slider::centered(grid_slider_position(options.grid_scale), 1.0),
             &format!("{}%", options.grid_scale.round() as i32),
             Action::GridSize(options.grid_scale),
+        );
+        form.footer_link(
+            crate::i18n::text(if follows { "panel-pin-scale" } else { "ui-follow-global" }),
+            Action::Change(Event::PanelOptions(
+                target, PanelOption::GridScale(follows.then_some(options.grid_scale)),
+            )),
         );
     });
 }
@@ -967,6 +969,89 @@ mod tests {
             assert!(label == entry.label || scene.text.iter().any(|(_, text, _)| *text == entry.label));
             assert_eq!(selected, !entry.icon.is_empty(), "{}", entry.label);
         }
+    }
+
+    #[test]
+    fn tab_dropdowns_distinguish_inheritance_from_explicit_choices() {
+        let _sta = crate::pane::test_support::apartment();
+        let mut app = crate::pane::tests::test_state();
+        let id = PanelId::new(1);
+        let follow = crate::i18n::text("ui-follow-global");
+        for (style, left) in [
+            (None, None), (Some(PanelTabStyle::Button), None),
+            (None, Some(false)), (Some(PanelTabStyle::Tab), Some(true)),
+        ] {
+            let panel = app.workspace.panel_mut(id).unwrap();
+            panel.set_tab_style(style);
+            panel.set_tab_left_aligned(left);
+            let scene = page(&app, id, LAYOUT_TAB);
+            let mut styles = Vec::new();
+            let mut alignments = Vec::new();
+            for (label, action, selected) in items(&scene) {
+                match action {
+                    Action::Change(Event::PanelTabStyle(target, value)) if *target == id => {
+                        assert_eq!(label == follow, value.is_none());
+                        if selected { styles.push(*value); }
+                    }
+                    Action::Change(Event::PanelTabLeftAligned(target, value)) if *target == id => {
+                        assert_eq!(label == follow, value.is_none());
+                        if selected { alignments.push(*value); }
+                    }
+                    _ => {}
+                }
+            }
+            assert_eq!(styles, [style]);
+            assert_eq!(alignments, [left]);
+        }
+    }
+
+    #[test]
+    fn panel_dropdowns_pin_matching_values_and_offer_inheritance_again() {
+        use luciddesk_core::{AdaptiveText, PanelText, TextShadow};
+        let _sta = crate::pane::test_support::apartment();
+        let state = Rc::new(RefCell::new(crate::pane::tests::test_state()));
+        let id = PanelId::new(1);
+        let follow = crate::i18n::text("ui-follow-global");
+        let hover = interface_flags::AUTO_HIDE_HOVER.get();
+        for (tab, title, key) in [
+            (0, "ui-hover-restore", if hover { "ui-text-shadow-on" } else { "ui-text-shadow-off" }),
+            (LAYOUT_TAB, "ui-show-border", "ui-text-shadow-on"),
+            (THEME_TAB, "ui-panel-text", "ui-panel-text-adaptive-panel"),
+            (TEXT_ADVANCED, "ui-text-shadow", "ui-automatic"),
+            (TEXT_ADVANCED, "ui-text-contrast-backing", "ui-text-shadow-off"),
+        ] {
+            let matches_setting = |action: &Action| match action {
+                Action::Change(Event::PanelAutoHideHover(_, _)) => title == "ui-hover-restore",
+                Action::Change(Event::PanelOptions(_, option)) => matches!((title, option),
+                    ("ui-show-border", PanelOption::Border(_))
+                    | ("ui-panel-text", PanelOption::Text(_))
+                    | ("ui-text-shadow", PanelOption::TextShadow(_))
+                    | ("ui-text-contrast-backing", PanelOption::TextProtection(_))),
+                _ => false,
+            };
+            let value = crate::i18n::text(key);
+            for (selected, next) in [(follow, value), (value, follow), (follow, value)] {
+                let scene = page(&state.borrow(), id, tab);
+                let choices = items(&scene).filter(|(_, a, _)| matches_setting(a)).collect::<Vec<_>>();
+                let checked = choices.iter().filter(|c| c.2).map(|c| c.0).collect::<Vec<_>>();
+                assert_eq!(checked, [selected], "{title}");
+                if selected == follow {
+                    assert!(scene.text.iter().any(|(_, label, _)| label == value), "{title}");
+                }
+                let (_, Action::Change(event), _) = choices.into_iter().find(|c| c.0 == next).unwrap()
+                    else { unreachable!() };
+                dispatch(&state, id, event.clone());
+            }
+        }
+        let saved = state.borrow().store.load_workspace().unwrap();
+        let panel = saved.panel(id).unwrap();
+        assert_eq!(panel.auto_hide_hover(), Some(hover));
+        let options = panel.pane_options().unwrap();
+        assert_eq!(options.border, Some(true));
+        assert_eq!(options.text, Some(PanelText::Auto));
+        assert_eq!(options.adaptive_text, Some(AdaptiveText::Panel));
+        assert_eq!(options.text_shadow, Some(TextShadow::Auto));
+        assert_eq!(options.text_protection, Some(false));
     }
 
     #[test]
@@ -1098,9 +1183,9 @@ mod tests {
         let bounds = common::client(hwnd);
         let size = (bounds.right as f32 / scale, bounds.bottom as f32 / scale);
         let scene = select_layout(&state, id, hwnd, size);
-        let slider = scene.controls.iter().find(|c| matches!(c.action, Action::Radius(_))).unwrap();
+        let slider = scene.controls.iter().find(|c| matches!(c.action, Action::GridSize(_))).unwrap();
         let before = state.borrow().workspace.panel_options(id);
-        let x = if before.corner_radius > 0.0 { slider.bounds.left + 2.0 } else { slider.bounds.right - 2.0 };
+        let x = slider.bounds.left + 2.0;
         let y = (slider.bounds.top + slider.bounds.bottom) * 0.5;
         let point = (((y * scale).round() as isize) << 16) | (x * scale).round() as isize;
         let view_options = || state.borrow().views[0].model.borrow().options;
@@ -1110,7 +1195,7 @@ mod tests {
                 (WM_CAPTURECHANGED, 0), (WM_ACTIVATE, WA_INACTIVE as usize),
             ] {
                 SendMessageW(hwnd, WM_LBUTTONDOWN, 1, point);
-                assert_ne!(view_options().corner_radius, before.corner_radius);
+                assert_ne!(view_options().grid_scale, before.grid_scale);
                 SendMessageW(hwnd, msg, wp, 0);
                 SendMessageW(hwnd, WM_LBUTTONUP, 0, point);
                 assert_eq!(view_options(), before);
@@ -1119,7 +1204,7 @@ mod tests {
             }
             SendMessageW(hwnd, WM_LBUTTONDOWN, 1, point);
             SendMessageW(hwnd, WM_LBUTTONUP, 0, point);
-            assert_ne!(state.borrow().workspace.panel_options(id).corner_radius, before.corner_radius);
+            assert_ne!(state.borrow().workspace.panel_options(id).grid_scale, before.grid_scale);
             SendMessageW(hwnd, WM_CLOSE, 0, 0);
         }
     }
@@ -1197,12 +1282,12 @@ mod tests {
             for _ in 0..scene.controls.len() {
                 focus = scene.next_focus(focus, VK_DOWN);
                 SendMessageW(hwnd, WM_KEYDOWN, VK_DOWN as usize, 0);
-                if matches!(scene.controls[focus.unwrap()].action, Action::Radius(_)) { break; }
+                if matches!(scene.controls[focus.unwrap()].action, Action::GridSize(_)) { break; }
             }
             SendMessageW(hwnd, WM_KEYDOWN, VK_END as usize, 0);
             SendMessageW(hwnd, WM_KEYDOWN, VK_LEFT as usize, 0);
             let saved = state.borrow().store.load_workspace().unwrap();
-            assert!((saved.panel_options(id).corner_radius - (PaneOptions::MAX_CORNER_RADIUS - 0.1)).abs() < 0.001);
+            assert_eq!(saved.panel_options(id).grid_scale, PaneOptions::GRID_SCALE_RANGE.1 - 1.0);
             SendMessageW(hwnd, WM_CLOSE, 0, 0);
         }
     }
@@ -1280,8 +1365,46 @@ mod tests {
             let inset = controls::Style::SLIDER_INSET;
             let x = b.left + inset + (b.right - b.left - 2.0 * inset) * slider.value / slider.max;
             let event = preview_slider(&state.borrow(), id, &control.action, controls::slider_fraction(b, x)).unwrap();
-            events::handle(&state, id, event).unwrap();
+            assert!(!slider_changed(&state.borrow(), id, &event));
             assert_eq!(state.borrow().workspace.panel(id).unwrap().pane_options(), None);
+        }
+    }
+
+    #[test]
+    fn scale_can_be_pinned_at_the_global_value_and_released_without_dragging() {
+        let _sta = crate::pane::test_support::apartment();
+        let state = Rc::new(RefCell::new(crate::pane::tests::test_state()));
+        let id = PanelId::new(1);
+        let click = |key| {
+            let scene = page(&state.borrow(), id, LAYOUT_TAB);
+            let link = scene.controls.iter().find(|c| matches!(c.kind, ControlKind::FooterLink)
+                && c.label == crate::i18n::text(key)).unwrap();
+            let Action::Change(event) = &link.action else { panic!("missing scale action") };
+            dispatch(&state, id, event.clone());
+        };
+        click("panel-pin-scale");
+        events::handle(&state, id, Event::SetIconGrid(150.0)).unwrap();
+        assert_eq!(state.borrow().workspace.panel_options(id).grid_scale, 100.0);
+        click("ui-follow-global");
+        assert_eq!(state.borrow().workspace.panel_options(id).grid_scale, 150.0);
+        assert_eq!(state.borrow().store.load_workspace().unwrap().panel(id).unwrap().pane_options(), None);
+    }
+
+    #[test]
+    fn returning_a_material_slider_to_its_start_keeps_inheritance() {
+        let _sta = crate::pane::test_support::apartment();
+        let mut app = crate::pane::tests::test_state();
+        let id = PanelId::new(1);
+        for (material, action) in [
+            (Backdrop::Acrylic, Action::Strength(50)),
+            (Backdrop::Solid { color: 0x888888, opacity: 0.5 }, Action::Opacity(50)),
+        ] {
+            app.workspace.set_appearance(PanelTheme::Light, material);
+            let changed = preview_slider(&app, id, &action, 0.75).unwrap();
+            let unchanged = preview_slider(&app, id, &action, 0.5).unwrap();
+            assert!(slider_changed(&app, id, &changed));
+            assert!(!slider_changed(&app, id, &unchanged));
+            assert!(app.workspace.panel(id).unwrap().inherits_backdrop());
         }
     }
 
@@ -1733,7 +1856,7 @@ mod tests {
         let painter = Painter::new().unwrap();
         let device = crate::pane::native_graphics::GpuDevice::new_warp().unwrap();
         crate::i18n::with_locale(0, || {
-            for tab in (0..TABS.len()).chain([FOLDER_TAB, VIEW_TAB]) {
+            for tab in (0..TABS.len()).chain([TEXT_ADVANCED, FOLDER_TAB, VIEW_TAB]) {
                 if tab == FOLDER_TAB {
                     let panel = app.workspace.panel_mut(PanelId::new(1)).unwrap();
                     panel.set_folder(Some(r"C:\Users\Public\Documents".into()));
@@ -1749,69 +1872,50 @@ mod tests {
     }
 
     #[test]
-    fn readability_settings_are_flat_and_only_on_theme_pages() {
-        use luciddesk_core::{AdaptiveText, TextShadow, TextShadowStyle};
+    fn panel_text_effects_are_in_advanced_options_and_shadow_style_is_global() {
+        use luciddesk_core::{AdaptiveText, PanelText, TextShadow, TextShadowStyle};
         let _sta = crate::pane::test_support::apartment();
         let app = crate::pane::tests::test_state();
         let id = app.workspace.panels()[0].id();
-        let options = app.workspace.panel_options(id);
         for locale in 0..7 {
             crate::i18n::with_locale(locale, || {
-                let global = |page| layout::scene(900.0, 600.0, page, false,
-                    (PanelTheme::Dark, Backdrop::Mica), options);
-                let local = |page| build_scene(&app, id, (900.0, 600.0), false, page, &mut 0.0, None).unwrap();
-                let (theme, panel) = (global(0), local(THEME_TAB));
-                let menu_strength = |s: &Scene| s.controls.iter().filter(|c|
-                    matches!(c.action, Action::Change(Event::ToggleMenuFollowsStrength))).count();
-                assert_eq!(menu_strength(&theme), 1);
-                assert_eq!(menu_strength(&panel), 0);
-                for key in ["ui-menu-follows-strength", "ui-menu-follows-strength-description"] {
-                    assert!(theme.text.iter().any(|(_, text, _)| text == crate::i18n::text(key)), "{locale} {key}");
+                let global = layout::scene(900.0, 600.0, 0, false,
+                    (PanelTheme::Dark, Backdrop::Mica), app.workspace.pane_options());
+                let theme = page(&app, id, THEME_TAB);
+                let advanced = page(&app, id, TEXT_ADVANCED);
+                let layout = page(&app, id, LAYOUT_TAB);
+                let contains = |scene: &Scene, key| scene.text.iter().any(|(_, s, _)| s == crate::i18n::text(key));
+                for key in ["ui-corner-radius", "ui-edge-snapping", "ui-header-divider"] {
+                    assert!(!contains(&layout, key));
                 }
-                for key in [
-                    "ui-panel-text",
-                    "ui-text-shadow",
-                    "ui-text-shadow-description",
-                    "ui-text-shadow-style",
-                    "ui-text-shadow-style-description",
-                    "ui-text-contrast-backing",
-                    "ui-improve-text-readability-disable-to-preserve-full-transparency",
-                ] {
-                    let contains = |s: &Scene| s.text.iter().any(|(_, text, _)| text == crate::i18n::text(key));
-                    assert!(contains(&theme) && contains(&panel), "{locale} {key}");
+                for key in ["ui-text-shadow", "ui-text-contrast-backing"] {
+                    assert!(contains(&global, key) && contains(&advanced, key));
+                    assert!(!contains(&theme, key) && !contains(&layout, key));
                 }
-                assert!(!theme.text.iter().any(|(_, text, _)| text == crate::i18n::text("ui-adaptive-text")));
-                assert!(!panel.text.iter().any(|(_, text, _)| text == crate::i18n::text("ui-adaptive-text")));
-                for old in [global(1), local(LAYOUT_TAB)] {
-                    assert!(!old.text.iter().any(|(_, text, _)| text == crate::i18n::text("ui-text-contrast-backing")));
+                for key in ["ui-menu-follows-strength", "ui-menu-follows-strength-description",
+                    "ui-text-shadow-style", "ui-text-shadow-style-description"] {
+                    assert!(contains(&global, key));
+                    assert!(!contains(&theme, key) && !contains(&advanced, key));
                 }
-                assert!(theme.controls.iter().any(|c| matches!(c.action, Action::Change(Event::ToggleTextProtection))));
+                assert!(items(&theme).any(|(label, a, _)| label == crate::i18n::text("ui-advanced-options")
+                    && matches!(a, Action::Page(TEXT_ADVANCED))));
+                assert!(items(&advanced).any(|(_, a, _)| matches!(a, Action::Page(THEME_TAB))));
                 for mode in [AdaptiveText::Off, AdaptiveText::Panel, AdaptiveText::Local] {
-                    assert!(items(&theme).any(|(_, action, _)| matches!(*action,
-                        Action::Change(Event::SetTextColor(luciddesk_core::PanelText::Auto, Some(value))) if value == mode)));
-                    assert!(items(&panel).any(|(_, action, _)| matches!(*action,
-                        Action::Change(Event::PanelOptions(target, value)) if target == id
-                            && value.text == luciddesk_core::PanelText::Auto
-                            && value.adaptive_text == mode
-                            && value.text_protection == options.text_protection)));
+                    assert!(items(&global).any(|(_, a, _)| matches!(*a,
+                        Action::Change(Event::SetTextColor(PanelText::Auto, Some(v))) if v == mode)));
+                    assert!(items(&theme).any(|(_, a, _)| matches!(*a,
+                        Action::Change(Event::PanelOptions(target, PanelOption::Text(Some((PanelText::Auto, v)))))
+                        if target == id && v == mode)));
                 }
                 for mode in [TextShadow::Auto, TextShadow::On, TextShadow::Off] {
-                    assert!(items(&theme).any(|(_, action, _)| matches!(*action,
-                        Action::Change(Event::SetTextShadow(value)) if value == mode)));
-                    assert!(items(&panel).any(|(_, action, _)| matches!(*action,
-                        Action::Change(Event::PanelOptions(target, value)) if target == id
-                            && value.text_shadow == mode && value.text_protection == options.text_protection)));
+                    assert!(items(&advanced).any(|(_, a, _)| matches!(*a,
+                        Action::Change(Event::PanelOptions(target, PanelOption::TextShadow(Some(v))))
+                        if target == id && v == mode)));
                 }
                 for style in [TextShadowStyle::Windows, TextShadowStyle::Soft] {
-                    assert!(items(&theme).any(|(_, action, _)| matches!(*action,
-                        Action::Change(Event::SetTextShadowStyle(value)) if value == style)));
-                    assert!(items(&panel).any(|(_, action, _)| matches!(*action,
-                        Action::Change(Event::PanelOptions(target, value)) if target == id
-                            && value.text_shadow_style == style && value.text_shadow == options.text_shadow)));
+                    assert!(items(&global).any(|(_, a, _)| matches!(*a,
+                        Action::Change(Event::SetTextShadowStyle(v)) if v == style)));
                 }
-                assert!(panel.controls.iter().any(|c| matches!(c.action,
-                    Action::Change(Event::PanelOptions(target, value)) if target == id
-                        && value.text_shadow == options.text_shadow && value.text_protection != options.text_protection)));
             });
         }
     }
