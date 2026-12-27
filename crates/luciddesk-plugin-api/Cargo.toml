@@ -15,3 +15,6 @@ crate-type = ["cdylib"]
 [[example]]
 name = "settings"
 crate-type = ["cdylib"]
+
+[lints]
+workspace = true

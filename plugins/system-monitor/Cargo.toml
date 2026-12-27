@@ -24,3 +24,6 @@ windows-sys.workspace = true
 
 [package.metadata.luciddesk]
 plugin = "system-monitor"
+
+[lints]
+workspace = true
