@@ -272,17 +272,24 @@ fn item_kind(
     items: &[ShellIdentity],
     allow_rename: bool,
     extended: bool,
+    theme: PanelTheme,
 ) -> session::MenuKind<'static> {
     let batch = luciddesk_shell::selection_spans_folders(items);
     if use_compact() && !extended && !batch {
         session::MenuKind::Compact(menu_options(allow_rename))
     } else {
-        classic_kind(allow_rename, extended, batch)
+        classic_kind(allow_rename, extended, batch, theme)
     }
 }
 
-fn classic_kind(allow_rename: bool, extended: bool, batch: bool) -> session::MenuKind<'static> {
+fn classic_kind(
+    allow_rename: bool,
+    extended: bool,
+    batch: bool,
+    theme: PanelTheme,
+) -> session::MenuKind<'static> {
     session::MenuKind::Classic(luciddesk_shell::ClassicMenuOptions {
+        theme,
         open_location_label: crate::i18n::text("ui-open-file-location"),
         allow_rename,
         extended,
@@ -317,12 +324,12 @@ impl ItemMenu<'_> {
             return ItemMenuAction::None;
         }
         let _highlight = ItemMenuHighlight::begin(self.owner);
-        let kind = item_kind(self.items, self.allow_rename, self.extended);
+        let kind = item_kind(self.items, self.allow_rename, self.extended, self.theme);
         let mut action = self.open(kind, prepared, &current);
         if action == ItemMenuAction::ShowMoreOptions && current() {
             // The flyout has closed. Sample Shift again for the new gesture.
             action = self.open(
-                classic_kind(self.allow_rename, extended_requested(), false),
+                classic_kind(self.allow_rename, extended_requested(), false, self.theme),
                 None,
                 &current,
             );
@@ -363,5 +370,41 @@ impl ItemMenu<'_> {
             crate::error_report::error_in(0, area, &error);
             ItemMenuAction::None
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde::Deserialize;
+
+    #[test]
+    fn classic_file_theme_survives_prediction_handoff_and_host_serialization() {
+        let item = |path: &str| ShellIdentity::FileSystem {
+            path: path.into(),
+            file_id: None,
+            volume_id: None,
+        };
+        let items = [item(r"C:\One\a.txt"), item(r"C:\Two\b.txt")];
+        for theme in [PanelTheme::System, PanelTheme::Light, PanelTheme::Dark] {
+            for kind in [
+                item_kind(&items[..1], true, true, theme),
+                item_kind(&items, false, false, theme),
+                classic_kind(false, false, false, theme),
+            ] {
+                let message = serde_json::to_value(kind).unwrap();
+                let received = session::MenuKind::deserialize(&message).unwrap();
+                let session::MenuKind::Classic(options) = received else {
+                    panic!("expected the classic host menu");
+                };
+                assert_eq!(options.theme, theme);
+                assert!(kind == received);
+            }
+        }
+        // Prepared::matches compares the full kind, including the saved theme.
+        assert!(
+            item_kind(&items, false, false, PanelTheme::Light)
+                != item_kind(&items, false, false, PanelTheme::Dark)
+        );
     }
 }

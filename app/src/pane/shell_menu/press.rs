@@ -72,13 +72,18 @@ fn take() -> Option<Prepared> {
     Some(prepared)
 }
 
-pub(in crate::pane) fn begin(owner: HWND, items: Vec<ShellIdentity>, allow_rename: bool) {
+pub(in crate::pane) fn begin(
+    owner: HWND,
+    items: Vec<ShellIdentity>,
+    allow_rename: bool,
+    theme: luciddesk_core::PanelTheme,
+) {
     if MENUS.with_borrow(|menus| menus.running) {
         return;
     }
     // A release outside the pane may never reach it. Don't capture the mouse
     // or leave the host waiting indefinitely in that case.
-    let kind = item_kind(&items, allow_rename, super::extended_requested());
+    let kind = item_kind(&items, allow_rename, super::extended_requested(), theme);
     let Some(prepared) = session::prepare(owner, items.into(), kind) else {
         return;
     };

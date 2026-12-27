@@ -60,14 +60,24 @@ pub(crate) struct PopupOwner {
 }
 
 impl PopupOwner {
-    pub(crate) fn new(pane: HWND) -> Result<Self> {
+    pub(crate) fn new(pane: HWND, theme: luciddesk_core::PanelTheme) -> Result<Self> {
+        use luciddesk_core::PanelTheme;
         use windows_sys::Win32::UI::WindowsAndMessaging::GetWindowThreadProcessId;
 
         let mut pane_pid = 0;
         if unsafe { GetWindowThreadProcessId(pane.0, &raw mut pane_pid) } == 0 {
             return Err(windows::core::Error::from_thread());
         }
-        Self::proxy(pane, pane_pid, luciddesk_menu::apply_scoped_theme(pane.0))
+        let dark = match theme {
+            PanelTheme::System => None,
+            PanelTheme::Light => Some(false),
+            PanelTheme::Dark => Some(true),
+        };
+        Self::proxy(
+            pane,
+            pane_pid,
+            luciddesk_menu::apply_scoped_theme(pane.0, dark),
+        )
     }
 
     pub(super) fn for_warmup() -> Result<Self> {

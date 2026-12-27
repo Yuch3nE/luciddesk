@@ -173,7 +173,7 @@ impl Destination {
 pub(super) fn prepare(hwnd: HWND, local: POINT, model: &GroupModel) {
     // A press only predicts the selection. It must never move focus or select a row.
     if let Destination::Items(items) = Destination::pointer(model, Viewport::read(hwnd), local) {
-        press::begin(hwnd, items.identities, true);
+        press::begin(hwnd, items.identities, true, model.theme);
     }
 }
 

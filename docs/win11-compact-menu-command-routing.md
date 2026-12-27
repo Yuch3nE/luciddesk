@@ -44,6 +44,7 @@ Windows 11 风格菜单按应用包清单加载 `IExplorerCommand`。直接在�
 
 ## 经典菜单
 
+- 经典文件菜单把所在面板的 `PanelTheme` 随 `ClassicMenuOptions` 传给宿主。按下右键时预构建的菜单只有在主题也匹配时才能复用。“显示更多选项”、Shift 右键、跨目录多选和搜索结果共用这条路径。宿主仅在“跟随系统”时读取 Windows 应用颜色，高对比度始终优先。菜单及其子菜单关闭后恢复宿主原有配色。文件夹空白处的原生背景菜单保留系统主题。
 - [同目录项目](../crates/luciddesk-shell/src/native_menu/classic.rs)优先通过 `IShellFolder::GetUIObjectOf` 获取菜单，失败时尝试 `BHID_SFUIObject`。[跨目录多选](../crates/luciddesk-shell/src/native_menu/batch.rs)通过 `SIATTRIBFLAGS_AND` 判断共同支持的剪切、复制与删除。[文件夹空白区域](../crates/luciddesk-shell/src/folder_menu.rs)使用目录的背景菜单和 `INewMenuClient`。
 - [原生弹窗](../crates/luciddesk-shell/src/native_menu/popup.rs)用独立隐藏窗口接收菜单消息，使用[共享转发逻辑](../crates/luciddesk-menu/src/shell.rs)优先调用 `IContextMenu3`，不支持时使用 `IContextMenu2`。精简菜单读取延迟加载的子菜单也复用这套处理。只有原面板可以授权当前宿主获得前台。宿主释放菜单站点后销毁窗口，新的面板输入通过 `WM_CANCELMODE` 关闭本次弹窗。
 - `QueryContextMenu` 按需带上 `CMF_EXTENDEDVERBS` 和 `CMF_CANRENAME`。按规范命令名过滤已知依赖 Explorer 的固定命令，保留第三方命令 ID 和动态子菜单。菜单遵循系统的左右对齐偏好。构建耗时达到 250 毫秒时跳过本次开场动画，等待松开按钮的时间不计入构建耗时。

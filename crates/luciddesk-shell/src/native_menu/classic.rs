@@ -34,6 +34,9 @@ use windows::{
 /// The pane captures keyboard state before handing the request to the menu STA.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct ClassicMenuOptions<'a> {
+    /// Part of the button-down prediction so changing themes invalidates it.
+    #[serde(default)]
+    pub theme: luciddesk_core::PanelTheme,
     pub open_location_label: &'a str,
     pub allow_rename: bool,
     pub extended: bool,
@@ -155,7 +158,7 @@ pub(crate) fn show(
         return Ok(ItemMenuAction::None);
     }
     let _active = ActiveMenu::acquire()?;
-    let mut popup = PopupOwner::new(owner)?;
+    let mut popup = PopupOwner::new(owner, options.theme)?;
     if let Some(labels) = options.batch {
         return batch::show(&mut popup, selected, labels, ready);
     }

@@ -125,18 +125,22 @@ fn app_uses_dark() -> Option<bool> {
     Some(foreground_is_light(color.R, color.G, color.B))
 }
 
-fn select_mode(high_contrast: bool, read_dark: impl FnOnce() -> Option<bool>) -> Option<Mode> {
+fn select_mode(
+    high_contrast: bool,
+    dark_override: Option<bool>,
+    read_dark: impl FnOnce() -> Option<bool>,
+) -> Option<Mode> {
     if high_contrast {
         // Preserve the accessibility theme even if WinRT isn't available.
         Some(Mode::Default)
-    } else if read_dark()? {
+    } else if dark_override.or_else(read_dark)? {
         Some(Mode::Dark)
     } else {
         Some(Mode::Light)
     }
 }
 
-fn system_mode() -> Option<Mode> {
+fn menu_mode(dark_override: Option<bool>) -> Option<Mode> {
     api()?;
     let mut contrast = HIGHCONTRASTW {
         cbSize: struct_size::<HIGHCONTRASTW>(),
@@ -153,7 +157,11 @@ fn system_mode() -> Option<Mode> {
     {
         return None;
     }
-    select_mode(contrast.dwFlags & HCF_HIGHCONTRASTON != 0, app_uses_dark)
+    select_mode(
+        contrast.dwFlags & HCF_HIGHCONTRASTON != 0,
+        dark_override,
+        app_uses_dark,
+    )
 }
 
 fn configure(owner: HWND, mode: Mode) -> Option<i32> {
@@ -173,8 +181,10 @@ pub struct ScopedTheme {
     pub(super) mode: Mode,
 }
 
-pub fn apply_scoped(owner: HWND) -> Option<ScopedTheme> {
-    system_mode()?.apply_scoped(owner)
+/// An explicit pane preference applies only to this popup tree. With no
+/// override, resolve the Windows app theme when the host builds the menu.
+pub fn apply_scoped(owner: HWND, dark_override: Option<bool>) -> Option<ScopedTheme> {
+    menu_mode(dark_override)?.apply_scoped(owner)
 }
 
 impl Mode {
@@ -209,23 +219,21 @@ pub(super) fn dark_frame_fallback(popup: HWND) {
 }
 
 // Shell extensions can change the process mode during the popup loop.
-pub(super) fn dark_popup_paint(popup: HWND) -> Option<ScopedTheme> {
+pub(super) fn popup_paint(popup: HWND, dark: bool) -> Option<ScopedTheme> {
     let api = api()?;
+    let mode = if dark { Mode::Dark } else { Mode::Light };
     unsafe {
-        let preferred = (api.preferred)(Mode::Dark as i32);
-        if preferred == Mode::Dark as i32 {
+        let preferred = (api.preferred)(mode as i32);
+        if preferred == mode as i32 {
             return None;
         }
         if let Some(allow) = api.allow_window {
-            allow(popup, true);
-        } else {
+            allow(popup, dark);
+        } else if dark {
             dark_frame_fallback(popup);
         }
         (api.flush)();
-        Some(ScopedTheme {
-            preferred,
-            mode: Mode::Dark,
-        })
+        Some(ScopedTheme { preferred, mode })
     }
 }
 
@@ -266,14 +274,25 @@ mod tests {
     }
 
     #[test]
-    fn high_contrast_uses_default_without_a_color_query() {
-        assert_eq!(
-            select_mode(true, || panic!("unexpected query")),
-            Some(Mode::Default)
-        );
-        assert_eq!(select_mode(false, || None), None);
-        assert_eq!(select_mode(false, || Some(true)), Some(Mode::Dark));
-        assert_eq!(select_mode(false, || Some(false)), Some(Mode::Light));
+    fn high_contrast_takes_priority_over_forced_and_system_themes() {
+        for preference in [None, Some(false), Some(true)] {
+            assert_eq!(
+                select_mode(true, preference, || panic!("unexpected query")),
+                Some(Mode::Default)
+            );
+        }
+    }
+
+    #[test]
+    fn only_a_system_theme_reads_windows_colors() {
+        for (dark, mode) in [(false, Mode::Light), (true, Mode::Dark)] {
+            assert_eq!(select_mode(false, None, || Some(dark)), Some(mode));
+            assert_eq!(
+                select_mode(false, Some(dark), || panic!("unexpected query")),
+                Some(mode)
+            );
+        }
+        assert_eq!(select_mode(false, None, || None), None);
     }
 
     #[test]
@@ -294,6 +313,38 @@ mod tests {
 
     #[test]
     #[ignore = "changes only the test process theme; run in a standalone native test process"]
+    fn explicit_theme_survives_extension_paint_and_restores_the_host() {
+        let Some(api) = api() else { return };
+        let hwnd = std::ptr::null_mut();
+        unsafe {
+            let _restore = ScopedTheme {
+                preferred: (api.preferred)(1),
+                mode: Mode::Default,
+            };
+            for (dark, mode, other) in [
+                (false, Mode::Light, Mode::Dark),
+                (true, Mode::Dark, Mode::Light),
+            ] {
+                let scope = apply_scoped(hwnd, Some(dark)).unwrap();
+                if scope.mode == Mode::Default {
+                    // Windows high contrast wins over the requested appearance.
+                    return;
+                }
+                assert_eq!(scope.mode, mode);
+                assert_eq!((api.preferred)(other as i32), mode as i32);
+                let paint = popup_paint(hwnd, dark).unwrap();
+                assert_eq!(paint.mode, mode);
+                assert!(popup_paint(hwnd, dark).is_none());
+                drop(paint);
+                assert_eq!((api.preferred)(mode as i32), other as i32);
+                drop(scope);
+                assert_eq!((api.preferred)(1), 1);
+            }
+        }
+    }
+
+    #[test]
+    #[ignore = "changes only the test process theme; run in a standalone native test process"]
     fn scoped_theme_reads_system_preference_and_restores_previous_process_mode() {
         let Some(api) = api() else { return };
         unsafe {
@@ -301,10 +352,10 @@ mod tests {
                 preferred: (api.preferred)(1),
                 mode: Mode::Default,
             };
-            let expected = system_mode().unwrap();
+            let expected = menu_mode(None).unwrap();
             for prior in [2, 3] {
                 (api.preferred)(prior);
-                let scope = apply_scoped(std::ptr::null_mut()).unwrap();
+                let scope = apply_scoped(std::ptr::null_mut(), None).unwrap();
                 assert_eq!(
                     scope.mode, expected,
                     "process preference must not change the user's mode"

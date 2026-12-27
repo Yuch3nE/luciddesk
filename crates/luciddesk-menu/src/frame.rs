@@ -48,10 +48,11 @@ struct FrameState {
 
 impl FrameState {
     fn dark(&self) -> Option<bool> {
-        self.theme
-            .borrow()
-            .as_ref()
-            .map(|scope| scope.mode == Mode::Dark)
+        match self.theme.borrow().as_ref()?.mode {
+            Mode::Default => None,
+            Mode::Dark => Some(true),
+            Mode::Light => Some(false),
+        }
     }
 
     fn release_theme_if_idle(&self) {
@@ -220,17 +221,17 @@ unsafe extern "system" fn frame(
         let shown = msg == WM_WINDOWPOSCHANGED
             && lp != 0
             && (*(lp as *const WINDOWPOS)).flags & SWP_SHOWWINDOW != 0;
-        let dark = (painted || shown)
-            && popup
-                .frame
-                .upgrade()
-                .is_some_and(|state| state.dark() == Some(true));
-        if shown && dark {
+        let dark = if painted || shown {
+            popup.frame.upgrade().and_then(|state| state.dark())
+        } else {
+            None
+        };
+        if shown && dark == Some(true) {
             theme::dark_frame_fallback(hwnd);
         }
-        let _paint_theme = (painted && dark)
-            .then(|| theme::dark_popup_paint(hwnd))
-            .flatten();
+        let _paint_theme = dark
+            .filter(|_| painted)
+            .and_then(|dark| theme::popup_paint(hwnd, dark));
         let result = DefSubclassProc(hwnd, msg, wp, lp);
         if msg == WM_NCCALCSIZE && lp != 0 {
             // RECT is also the first field of NCCALCSIZE_PARAMS (wParam != 0).

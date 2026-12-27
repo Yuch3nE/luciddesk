@@ -1376,7 +1376,8 @@ pub(super) fn create(
                         state.select_for_menu(row);
                         (callback.borrow_mut())(Event::PaneItemFocus);
                         invalidate(hwnd);
-                        super::shell_menu::press::begin(hwnd, state.selected(), false);
+                        let theme = model.borrow().theme;
+                        super::shell_menu::press::begin(hwnd, state.selected(), false, theme);
                     }
                     return Some(0);
                 }
