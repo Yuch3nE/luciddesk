@@ -14,17 +14,45 @@ use luciddesk_window::{
 const TAB_CORNER_RADIUS: f32 = 4.0;
 const INDICATOR_BOTTOM: f32 = HEADER - 2.0;
 
+/// Reserve the lifted tab's footprint in the strip. Its translucent fill
+/// should reveal the panel material, without a second label behind it.
+fn exposed(mut bounds: RectDip, raised: RectDip) -> RectDip {
+    let left = bounds.x;
+    let right = left + bounds.width;
+    let before = raised.x;
+    let after = before + raised.width;
+    let overlap = right.min(after) - left.max(before);
+    if overlap > 0.0 {
+        let gap = (overlap * 0.5).min(2.0);
+        if before - left > right - after {
+            bounds.width = (before - left - gap).max(0.0);
+        } else {
+            bounds.x = after + gap;
+            bounds.width = (right - bounds.x).max(0.0);
+        }
+    }
+    bounds
+}
+
 impl Frame<'_, '_> {
     pub(super) fn tabs(&mut self, header: &mut Header) -> Result<()> {
         let model = self.model;
         if !model.merge_preview.is_empty() {
+            header.reorder = tabview::Reorder::default();
             return self.merge_preview(header);
         }
         if model.tabs.len() < 2 {
+            header.reorder = tabview::Reorder::default();
             header.slide.sample(None, self.now, false);
             return Ok(());
         }
-        let strip = tabs::visible_strip(model, self.width, model.tab_left_aligned);
+        let mut strip = tabs::visible_strip(model, self.width, model.tab_left_aligned);
+        let strip_end = strip.bounds.last().map(|r| r.x + r.width);
+        let motion = header.reorder.frame(
+            model, &mut strip, self.width, header.lift, self.now, self.animate,
+        );
+        self.playing |= motion.playing;
+        let lifted = motion.raised;
         let buttons = model.tab_style == TabStyle::Button;
         let chrome = buttons.then(|| theme::material_chrome(model.backdrop, model.dark));
         let controls = self.control_palette();
@@ -33,7 +61,15 @@ impl Frame<'_, '_> {
         let mut edit = None;
         let mut active_hover = 0.0;
         let ink = self.contrast.ink();
-        for ((id, text), &bounds) in strip.tabs.iter().zip(&strip.bounds) {
+        for ((id, text), &original) in strip.tabs.iter().zip(&strip.bounds) {
+            let held = lifted.is_some_and(|(tab, _)| tab == *id);
+            let bounds = match lifted {
+                Some((_, raised)) if !held => exposed(original, raised),
+                _ => original,
+            };
+            if bounds.width <= 0.0 {
+                continue;
+            }
             let active = *id == model.active_tab;
             if active {
                 active_bounds = Some(bounds);
@@ -49,7 +85,7 @@ impl Frame<'_, '_> {
             }
             let feedback = header.tabs.sample(
                 id,
-                model.hovered_tab == Some(*id),
+                if header.lift.is_some() { held } else { model.hovered_tab == Some(*id) },
                 false,
                 active,
                 self.now,
@@ -66,35 +102,29 @@ impl Frame<'_, '_> {
             if !self.intersects(rect) {
                 continue;
             }
-            let (color, y_offset) = if let Some(chrome) = &chrome {
+            if held {
+                // Keep the same material, text contrast and selection chrome.
+                // Add a light touch of the tab's own tint as it rises.
+                let tone = chrome.as_ref().map_or(ink, |c| c.tab_active.r);
+                let tint = ColorF::new(tone, tone, tone, 0.045 * motion.elevation);
+                let fill = canvas_result(self.target.cached_solid_brush(tint))?;
+                let shape = RoundedRect::uniform(
+                    self.snapped_bounds(bounds),
+                    TAB_CORNER_RADIUS.min(bounds.width * 0.5),
+                );
+                self.target.fill_rounded_rect(&shape, &*fill);
+            }
+            let alpha = if let Some(chrome) = &chrome {
                 self.button_fill(bounds, chrome, &controls, &feedback)?;
-                let alpha = if active {
-                    1.0
-                } else {
-                    0.62 + 0.26 * feedback.hover
-                };
-                (ColorF::new(ink, ink, ink, alpha), 0.0)
+                if active { 1.0 } else { 0.62 + 0.26 * feedback.hover }
             } else {
                 self.tab_hover_chrome(bounds, &palette, active, &feedback)?;
-                let color = palette.text(feedback.selected, feedback.hover);
-                (color, -1.0)
+                palette.text(feedback.selected, feedback.hover).a
             };
             if !self.needs_text() {
                 continue;
             }
-            let padding = tabs::title_padding(bounds.width, buttons);
-            let text_width = bounds.width - padding * 2.0;
-            let text_rect = Rect::from_xywh(
-                rect.left + padding,
-                rect.top + y_offset,
-                if buttons {
-                    text_width
-                } else {
-                    text_width.max(1.0)
-                },
-                bounds.height,
-            );
-            self.tab_caption(bounds, text_rect, text, active, color)?;
+            self.tab_caption(bounds, original.width, text, active, alpha)?;
         }
         self.indicator(
             header,
@@ -105,8 +135,8 @@ impl Frame<'_, '_> {
         if let Some((bounds, invalid)) = edit {
             self.input_chrome(bounds, TAB_CORNER_RADIUS, invalid)?;
         }
-        if let Some(last) = strip.bounds.last() {
-            self.overflow(strip.overflow, last.x + last.width)?;
+        if let Some(end) = strip_end {
+            self.overflow(strip.overflow, end)?;
         }
         Ok(())
     }
@@ -132,7 +162,7 @@ impl Frame<'_, '_> {
             tabview::paint_indicator(
                 self.target,
                 left,
-                INDICATOR_BOTTOM,
+                INDICATOR_BOTTOM + (bounds.y - layout::HEADER_INSET),
                 right,
                 self.scale,
                 1.0,
@@ -182,10 +212,10 @@ impl Frame<'_, '_> {
     fn tab_caption(
         &mut self,
         area: RectDip,
-        rect: Rect,
+        full_width: f32,
         text: &str,
         bold: bool,
-        color: ColorF,
+        mut alpha: f32,
     ) -> Result<()> {
         let probe = [area.x, area.y, area.width, area.height];
         let format = if bold {
@@ -193,16 +223,34 @@ impl Frame<'_, '_> {
         } else {
             &self.formats.tab_title
         };
-        let size = (rect.width(), rect.height());
+        let buttons = self.model.tab_style == TabStyle::Button;
+        let width = full_width - 2.0 * tabs::title_padding(full_width, buttons);
+        let size = (if buttons { width } else { width.max(1.0) }, area.height);
         if text.is_empty() || size.0 <= 0.0 || size.1 <= 0.0 {
             return Ok(());
         }
         let layout = self.cache.borrow_mut().color_text(text, format, size)?;
+        // Keep the same shaped text while a neighbor passes. Shrinking the
+        // layout every pixel repeatedly changes the ellipsis and cache key.
+        if area.width < full_width {
+            let measured = layout.text_width();
+            let fade = (full_width - measured).clamp(1.0, 12.0);
+            alpha *= ((area.width - measured) / fade).clamp(0.0, 1.0);
+            if alpha <= 0.0 {
+                return Ok(());
+            }
+        }
+        let rect = Rect::from_xywh(
+            area.x + (area.width - size.0) * 0.5,
+            area.y + if buttons { 0.0 } else { -1.0 },
+            size.0,
+            size.1,
+        );
         self.run(
             Run {
                 probe,
                 rect,
-                alpha: color.a,
+                alpha,
                 glyphs: Glyphs::Color(layout),
             },
             None,
@@ -216,13 +264,13 @@ impl Frame<'_, '_> {
         color: ColorF,
     ) -> Result<()> {
         let target = active.map(tabview::indicator_span);
-        let (indicator, sliding) = header.slide.sample(target, self.now, self.animate);
+        let (indicator, sliding) = header.slide.sample(target, self.now, self.animate && !header.reorder.active());
         self.playing |= sliding;
-        if let (Some((left, right)), Some(_)) = (indicator, active) {
+        if let (Some((left, right)), Some(bounds)) = (indicator, active) {
             tabview::paint_indicator(
                 self.target,
                 left,
-                INDICATOR_BOTTOM,
+                INDICATOR_BOTTOM + (bounds.y - layout::HEADER_INSET),
                 right,
                 self.scale,
                 1.0,
@@ -241,26 +289,17 @@ impl Frame<'_, '_> {
         let mut indicator = None;
         for (text, incoming, active, bounds) in tabs::merge_strip(model, self.width) {
             let emphasized = active || incoming;
-            let padding = tabs::title_padding(bounds.width, chrome.is_some());
-            let (color, bold, y_offset) = if let Some(chrome) = &chrome {
+            let (alpha, bold) = if let Some(chrome) = &chrome {
                 self.preview_button(bounds, chrome, active, incoming)?;
-                let ink = self.contrast.ink();
-                let color = ColorF::new(ink, ink, ink, if emphasized { 1.0 } else { 0.85 });
-                (color, false, 0.0)
+                (if emphasized { 1.0 } else { 0.85 }, false)
             } else {
                 if active {
                     indicator = Some(bounds);
                 }
                 let color = palette.text(if active { 1.0 } else { 0.0 }, if incoming { 1.0 } else { 0.0 });
-                (color, active, -1.0)
+                (color.a, active)
             };
-            let rect = Rect::from_xywh(
-                bounds.x + padding,
-                bounds.y + y_offset,
-                (bounds.width - padding * 2.0).max(1.0),
-                bounds.height,
-            );
-            self.tab_caption(bounds, rect, &text, bold, color)?;
+            self.tab_caption(bounds, bounds.width, &text, bold, alpha)?;
             if chrome.is_none() && incoming {
                 let (left, right) = tabview::indicator_span(bounds);
                 tabview::paint_indicator(

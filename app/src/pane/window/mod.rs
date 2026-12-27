@@ -444,7 +444,7 @@ where
     let mut move_origin: Option<super::snap::DragOrigin> = None;
     let mut auto_hide = super::auto_hide::AutoHide::default();
     let mut moving_or_sizing = false;
-    let mut tab_press: Option<(luciddesk_core::PanelId, POINT)> = None;
+    let mut tab_press: Option<interaction::TabPress> = None;
     let menu_requests = Rc::new(std::cell::Cell::new(0));
     let mut paint_recovery = super::composition::PaintRecovery::default();
     let folder_viewport_pending = Rc::new(std::cell::Cell::new(false));
@@ -486,6 +486,16 @@ where
             if message == WM_DESTROY || (message == WM_SHOWWINDOW && wparam == 0) {
                 ink_timer.cancel(hwnd);
                 control_redraw.sync(hwnd, false);
+            }
+            if tab_press.is_some() && (matches!(message, WM_KILLFOCUS | WM_DESTROY | WM_RBUTTONDOWN)
+                || (message == WM_SHOWWINDOW && wparam == 0)
+                || (message == WM_KEYDOWN && wparam == 0x1b))
+            {
+                tab_press = None;
+                unsafe {
+                    if windows_sys::Win32::UI::Input::KeyboardAndMouse::GetCapture() == hwnd { ReleaseCapture(); }
+                }
+                if message == WM_KEYDOWN { return Some(0); }
             }
             if message == TAB_CHANGED { folder_viewport.set(None); }
             if matches!(message, WM_PAINT | WM_WINDOWPOSCHANGED | WM_SHOWWINDOW | WM_SIZE | WM_DPICHANGED | TAB_CHANGED)
@@ -822,6 +832,19 @@ where
                     clip_drag(hwnd, false, &mut drag_clipped);
                     Some(0)
                 }
+                WM_TIMER if wparam == interaction::TAB_HOLD => {
+                    if let Some(press) = &mut tab_press
+                        && press.preview.is_none()
+                        && press.held(std::time::Instant::now())
+                        && unsafe { windows_sys::Win32::UI::Input::KeyboardAndMouse::GetCapture() } == hwnd
+                    {
+                        let mut screen = press.origin;
+                        if unsafe { ClientToScreen(hwnd, &raw mut screen) } != 0 {
+                            event(press.track(screen));
+                        }
+                    }
+                    Some(0)
+                }
                 WM_TIMER if wparam == ink_timer::TIMER => {
                     ink_timer.fire(hwnd, renderer.ink_redraw());
                     Some(0)
@@ -1053,7 +1076,15 @@ where
                     let mut scroll_changed = false;
                     if r.right > 0 && r.bottom > 0 && gpu.can_paint(hwnd) {
                         let s = scale(hwnd);
-                        let radius = super::interface_flags::pane_corner_radius(model.borrow().options.corner_radius);
+                        // Keep the real view and its event target intact while painting
+                        // the siblings left behind by a temporarily detached tab.
+                        let (lift, projected) = tab_press.as_ref()
+                            .and_then(|p| p.preview.as_ref())
+                            .map(|p| { let p = p.borrow(); (p.lift, p.source()) })
+                            .unwrap_or_default();
+                        renderer.lift_tab(lift);
+                        let drawing = projected.as_ref().unwrap_or(&model);
+                        let radius = super::interface_flags::pane_corner_radius(drawing.borrow().options.corner_radius);
                         paint_recovery.paint(hwnd, &mut surface, "pane.window", |surface| {
                             if let Some(old) = surface.take_if(|s| !s.is_current()) {
                                 renderer.release_device_resources();
@@ -1063,7 +1094,7 @@ where
                                 *surface = Some(gpu.new_surface(hwnd)?);
                             }
                             let surface = surface.as_mut().unwrap();
-                            surface.apply_pane(windows::Win32::Foundation::HWND(hwnd), &model)?;
+                            surface.apply_pane(windows::Win32::Foundation::HWND(hwnd), drawing)?;
                             let Some(target) =
                                 surface.try_begin_frame(r.right as u32, r.bottom as u32)?
                             else {
@@ -1082,17 +1113,17 @@ where
                                     width: r.right as u32,
                                     height: r.bottom as u32,
                                     scale: s,
-                                    model: &model.borrow(),
-                                    animate: scrollbar_animated,
+                                    model: &drawing.borrow(),
+                                    animate: scrollbar_animated && projected.is_none(),
                                     composition_clip,
                                 },
-                                moving_or_sizing,
+                                moving_or_sizing || lift.is_some() || projected.is_some(),
                                 previous,
                                 update.filter(|_| gpu.active() && surface.partial_present()),
                             )?;
                             next_frame = next;
                             if presented {
-                                if let Some(position) = renderer.frame_scroll() {
+                                if projected.is_none() && let Some(position) = renderer.frame_scroll() {
                                     let old = model.borrow_mut().scrollbar.presented.replace(position);
                                     scroll_changed = old.is_some_and(|previous| previous != position);
                                 }
@@ -1217,7 +1248,7 @@ where
                     let r = client(hwnd);
                     let hit = super::tabs::hit(&model.borrow(), r.right as f32 / s, p.x as f32 / s, p.y as f32 / s);
                     if let Some(hit) = hit {
-                        tab_press = Some((hit, p));
+                        tab_press = Some(interaction::TabPress::new(hwnd, hit, p, s));
                         unsafe { SetFocus(hwnd); SetCapture(hwnd); }
                         return Some(0);
                     }
@@ -1370,20 +1401,25 @@ where
                         }
                         return Some(0);
                     }
-                    if let Some((_, origin)) = tab_press {
+                    if let Some(press) = &mut tab_press {
                         let current = point(lparam);
-                        let dpi = common::dpi(hwnd);
-                        let crossed = tab_drag_threshold(origin, current, dpi);
-                        if crossed && !model.borrow().locked && wparam as u32 & 1 != 0 {
-                            // Clear the pending click before handing off to the native move loop.
-                            // Posting avoids re-entering this window callback while it is borrowed.
+                        if wparam as u32 & 1 == 0 || (!press.moved
+                            && !tab_drag_threshold(press.origin, current, common::dpi(hwnd)))
+                        {
+                            return Some(0);
+                        }
+                        let mut screen = current;
+                        if unsafe { ClientToScreen(hwnd, &raw mut screen) } == 0 { return Some(0); }
+                        if press.held(std::time::Instant::now()) {
+                            press.moved = true;
+                            event(press.track(screen));
+                        } else {
+                            // Once movement wins the hold race, never change gesture mid-drag.
                             tab_press = None;
-                            unsafe {
-                                ReleaseCapture();
-                                let mut screen = current;
-                                ClientToScreen(hwnd, &raw mut screen);
+                            unsafe { ReleaseCapture(); }
+                            if !model.borrow().locked {
                                 let position = (screen.x as u16 as usize | ((screen.y as u16 as usize) << 16)) as isize;
-                                PostMessageW(hwnd, WM_NCLBUTTONDOWN, HTCAPTION as usize, position);
+                                unsafe { PostMessageW(hwnd, WM_NCLBUTTONDOWN, HTCAPTION as usize, position); }
                             }
                         }
                         return Some(0);
@@ -1505,12 +1541,21 @@ where
                         invalidate(hwnd);
                         return Some(0);
                     }
-                    if let Some((pressed, _)) = tab_press.take() {
+                    if let Some(press) = tab_press.take() {
+                        let (dragging, tab, grab) = (press.moved, press.tab, press.grab);
+                        drop(press);
                         unsafe { ReleaseCapture(); }
-                        let p = point(lparam);
+                        let mut p = point(lparam);
+                        if dragging {
+                            if unsafe { ClientToScreen(hwnd, &raw mut p) } != 0 {
+                                event(Event::DropTab(tab, p, grab));
+                            }
+                            unsafe { PostMessageW(hwnd, SYNC_POINTER, 0, 0); }
+                            return Some(0);
+                        }
                         let scale = scale(hwnd);
                         let hit = super::tabs::hit(&model.borrow(), client(hwnd).right as f32 / scale, p.x as f32 / scale, p.y as f32 / scale);
-                        if hit == Some(pressed) { event(Event::SelectTab(pressed)); }
+                        if hit == Some(tab) { event(Event::SelectTab(tab)); }
                         return Some(0);
                     }
                     if scrollbar_drag.take().is_some() {

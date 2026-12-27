@@ -16,6 +16,14 @@ pub(super) fn route(
         return Ok(Some(false));
     }
     match *event {
+        Event::PreviewTabDrag(point, ref preview) => {
+            preview.borrow_mut().update(&state.borrow(), id, point);
+            return Ok(Some(false));
+        }
+        Event::DropTab(moved, point, grab) => {
+            tabs::drag::finish(state, id, moved, point, grab)?;
+            return Ok(Some(false));
+        }
         Event::DetachTab(target) => {
             tabs::detach(state, target)?;
             return Ok(Some(false));

@@ -26,6 +26,8 @@ pub(super) fn handle(
         | Event::FinishPaneMove(_)
         | Event::RenameTab(_)
         | Event::MoveTabId(..)
+        | Event::PreviewTabDrag(..)
+        | Event::DropTab(..)
         | Event::NewTab
         | Event::SelectTab(_)
         | Event::CloseTabId(_)

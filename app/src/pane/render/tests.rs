@@ -13,13 +13,6 @@ impl Renderer {
         self.offscreen.as_ref().unwrap().2.pixels()
     }
 
-    pub(in crate::pane) fn paint(
-        &mut self, target: &ID2D1DeviceContext, width: u32, height: u32, scale: f32, model: &GroupModel,
-    ) -> Result<()> {
-        let paint = Paint { target, width, height, scale, model, animate: false, composition_clip: false };
-        self.paint_to(paint, paint.viewport(), usize::MAX, None).map(|_| ())
-    }
-
     pub(in crate::pane) fn paint_animated(
         &mut self, target: &ID2D1DeviceContext, width: u32, height: u32, scale: f32,
         model: &GroupModel, animate: bool, composition_clip: bool,

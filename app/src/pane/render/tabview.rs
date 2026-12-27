@@ -4,8 +4,14 @@ use super::super::animation::CubicBezier;
 use super::super::canvas::DrawPass;
 use super::super::theme::PanelContrast;
 use super::{ColorF, Rect, Result, RoundedRect, canvas_result};
-use luciddesk_core::RectDip;
+use crate::pane::{
+    GroupModel,
+    tabs::{TabStrip, drag::Lift},
+};
+use luciddesk_core::{PanelId, RectDip};
 use luciddesk_window::control_style::Palette;
+use luciddesk_window::controls::motion::ScalarMotion;
+use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
 /// WinUI 3 / Fluent 2 SelectorBar selection indicator thickness (3 DIP circular pill).
@@ -16,6 +22,88 @@ static INDICATOR_LEAD: CubicBezier = CubicBezier::new(0.1, 0.9, 0.2, 1.0);
 static INDICATOR_TRAIL: CubicBezier = CubicBezier::new(0.75, 0.0, 0.45, 1.0);
 
 const SCROLL_DURATION: Duration = Duration::from_millis(240);
+const LIFT_DURATION: Duration = Duration::from_millis(110);
+const REORDER_DURATION: Duration = Duration::from_millis(160);
+
+/// Retain positions by identity through the index change on mouse-up.
+/// Reversing direction retargets each neighbor from its current position.
+#[derive(Default)]
+pub(super) struct Reorder {
+    raised: Option<PanelId>,
+    elevation: ScalarMotion,
+    positions: HashMap<PanelId, ScalarMotion>,
+}
+
+#[derive(Default)]
+pub(super) struct ReorderFrame {
+    pub raised: Option<(PanelId, RectDip)>,
+    pub elevation: f32,
+    pub playing: bool,
+}
+
+impl Reorder {
+    pub fn active(&self) -> bool {
+        self.raised.is_some()
+    }
+
+    pub fn frame(
+        &mut self,
+        model: &GroupModel,
+        strip: &mut TabStrip<'_>,
+        width: f32,
+        lift: Option<Lift>,
+        now: Instant,
+        animate: bool,
+    ) -> ReorderFrame {
+        if lift.is_none() && !self.active() {
+            return ReorderFrame::default();
+        }
+        let same_tabs = self.positions.len() == strip.tabs.len()
+            && strip.tabs.iter().all(|(id, _)| self.positions.contains_key(id));
+        if !same_tabs || lift.is_some_and(|l| self.raised != Some(l.tab)) {
+            *self = Self::default();
+            let Some(lift) = lift.filter(|l| strip.tabs.iter().any(|(id, _)| *id == l.tab)) else {
+                return ReorderFrame::default();
+            };
+            self.raised = Some(lift.tab);
+            self.positions.extend(
+                strip.tabs.iter().zip(&strip.bounds)
+                    .map(|((id, _), r)| (*id, ScalarMotion::settled(r.x))),
+            );
+        }
+        let (elevation, mut playing) = self.elevation.retarget(
+            if lift.is_some() { 1.0 } else { 0.0 },
+            now,
+            animate,
+            LIFT_DURATION,
+        );
+        if let Some(lift) = lift {
+            lift.arrange(model, strip, width, elevation);
+        }
+        let mut raised = None;
+        for ((id, _), rect) in strip.tabs.iter().zip(&mut strip.bounds) {
+            let floating = self.raised == Some(*id);
+            let motion = self.positions.get_mut(id).unwrap();
+            // Never ease the pointer itself. After release, settle the dragged
+            // tab into the chosen gap, even if the user released very early.
+            let follow = floating && lift.is_some();
+            let (x, moving) = motion.retarget(rect.x, now, animate && !follow, REORDER_DURATION);
+            rect.x = x;
+            playing |= moving;
+            if floating {
+                if !follow {
+                    rect.y -= Lift::RISE * elevation;
+                }
+                raised = Some((*id, *rect));
+            }
+        }
+        if lift.is_none() && !playing {
+            *self = Self::default();
+            return ReorderFrame::default();
+        }
+        ReorderFrame { raised, elevation, playing }
+    }
+}
 
 fn rgb(hex: u32) -> ColorF {
     let [r, g, b] = Palette::unpack_rgb(hex);
@@ -272,6 +360,48 @@ impl ScrollMotion {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn neighbors_retarget_without_jumps_and_finish_after_early_release() {
+        use crate::pane::{tabs::visible_strip, tests::test_model};
+        let _sta = crate::pane::test_support::apartment();
+        let mut model = test_model("A");
+        let [a, b, c] = [1, 2, 3].map(PanelId::new);
+        model.tabs = vec![(a, "A".into()), (b, "B".into()), (c, "C".into())];
+        let width = 420.0;
+        let mut motion = Reorder::default();
+        let start = Instant::now();
+        let mut tick = |model: &GroupModel, lift, ms, animate| {
+            let mut strip = visible_strip(model, width, false);
+            let frame = motion.frame(model, &mut strip, width, lift, start + Duration::from_millis(ms), animate);
+            (strip.bounds, frame.playing)
+        };
+        let (rest, _) = tick(&model, None, 0, true);
+        let right = Some(Lift::new(a, 2, 60.0));
+        let (first, moving) = tick(&model, right, 10, true);
+        assert!(moving);
+        assert_eq!(first[0].x, rest[0].x + 60.0);
+        assert_eq!(first[1].x, rest[1].x);
+        let (mid, moving) = tick(&model, right, 50, true);
+        assert!(moving && mid[1].x > rest[0].x && mid[1].x < rest[1].x);
+        let back = Some(Lift::new(a, 1, 15.0));
+        let (reversed, _) = tick(&model, back, 50, true);
+        assert_eq!(reversed[1].x, mid[1].x);
+        assert_eq!(reversed[0].x, rest[0].x + 15.0);
+        let (returning, _) = tick(&model, back, 90, true);
+        assert!(returning[1].x > reversed[1].x);
+        let (last, _) = tick(&model, right, 110, true);
+        model.tabs.swap(0, 1);
+        let (released, moving) = tick(&model, None, 110, true);
+        assert!(moving);
+        assert_eq!(released[0].x, last[1].x);
+        assert_eq!(released[1].x, last[0].x);
+        assert_eq!(tick(&model, None, 300, true), (rest.clone(), false));
+        let (instant, moving) = tick(&model, Some(Lift::new(b, 2, 60.0)), 400, false);
+        assert!(!moving);
+        assert!((instant[1].x - rest[0].x).abs() < 0.01);
+        assert_eq!(tick(&model, None, 410, false), (rest, false));
+    }
 
     #[test]
     fn scroll_motion_slides_to_target_and_resets_when_disabled() {

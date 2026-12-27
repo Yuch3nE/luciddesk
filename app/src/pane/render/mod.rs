@@ -152,6 +152,18 @@ impl Renderer {
         self.viewport.frame_scroll()
     }
 
+    /// The temporary pane needs a complete, static frame before it can be shown.
+    pub(in crate::pane) fn paint(
+        &mut self, target: &ID2D1DeviceContext, width: u32, height: u32, scale: f32, model: &GroupModel,
+    ) -> Result<()> {
+        let paint = Paint { target, width, height, scale, model, animate: false, composition_clip: false };
+        self.paint_to(paint, paint.viewport(), usize::MAX, None).map(|_| ())
+    }
+
+    pub(super) fn lift_tab(&mut self, lift: Option<super::tabs::drag::Lift>) {
+        self.header.lift = lift;
+    }
+
     fn paint_to(
         &mut self,
         paint: Paint<'_>,

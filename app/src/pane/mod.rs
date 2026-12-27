@@ -249,6 +249,8 @@ enum Event {
     CloseTab,
     CloseTabId(PanelId),
     MoveTabId(PanelId, i8),
+    PreviewTabDrag(POINT, Rc<RefCell<tabs::drag::Preview>>),
+    DropTab(PanelId, POINT, luciddesk_core::PointDip),
     RenameTab(PanelId),
     DetachTab(PanelId),
     FinishPaneMove(bool),
@@ -606,7 +608,8 @@ fn create_view(state: &Rc<RefCell<PaneApp>>, id: PanelId) -> Result<(), String> 
             }
         }
         let closing = matches!(event, Event::ClosePane);
-        let wake_needed = !matches!(&event, Event::Moving(_) | Event::Sizing(..) | Event::FolderViewport);
+        let wake_needed = !matches!(&event, Event::Moving(_) | Event::Sizing(..)
+            | Event::FolderViewport | Event::PreviewTabDrag(..));
         let child = state.borrow().monitor_child
             && state.borrow().workspace.panel(event_target.get()).is_some_and(Panel::is_monitor);
         if child && matches!(event, Event::Settings) {

@@ -8,6 +8,8 @@ pub(super) struct Header {
     title_layout: Option<TitleLayout>,
     buttons: Highlights<usize>,
     pub tabs: Highlights<luciddesk_core::PanelId>,
+    pub lift: Option<crate::pane::tabs::drag::Lift>,
+    pub reorder: tabview::Reorder,
     pub slide: tabview::IndicatorSlide,
 }
 

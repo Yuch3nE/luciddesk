@@ -73,8 +73,9 @@ Use the **Desktop organization** window to automatically sort newly added icons 
 Combine related desktop panels into one window and switch between them using tabs.
 
 - **Create:** Choose **New panel tab** from the panel menu or press `Ctrl + T`.
-- **Merge:** Drag one desktop panel onto another’s header and release when the merge preview appears.
-- **Detach:** Right-click a tab and choose **Detach as panel**.
+- **Move the whole panel** by dragging its header or a tab immediately. To merge the entire group, drag it onto another desktop panel’s header and release when the merge preview appears.
+- **Move one tab** by holding the left mouse button on it for 0.3 seconds. When the tab lifts, drag sideways and release as soon as the neighboring tab starts sliding aside. Drag outside the header to see a temporary panel showing that tab’s contents. Drag back to keep reordering, release over another desktop panel’s header to move the tab there, or release on the desktop to detach it. Press `Esc` to cancel. Locked panels allow reordering within the same panel.
+- You can also right-click a tab and choose **Detach as panel**.
 - **Switch or close:** `Ctrl + Tab` moves to the next tab, `Ctrl + Shift + Tab` moves to the previous tab, and `Ctrl + W` closes the current tab.
 
 In **Settings → Panel layout → Tab style**, choose **Tab** or **Button**. Both styles support the same alignment options.

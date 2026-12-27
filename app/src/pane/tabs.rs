@@ -3,6 +3,8 @@ use super::*;
 use luciddesk_core::PaneTabs;
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
+pub(super) mod drag;
+
 /// Non-tabbed panels (folder, search, monitor) remain available when Explorer reconnects.
 pub(super) fn independent(workspace: &Workspace, id: PanelId) -> bool {
     workspace
@@ -57,7 +59,7 @@ pub(super) fn select(
     select_impl(state, from, to, true)
 }
 
-/// Reconcile a committed CLI selection without saving the same change again.
+/// Switch the live view without separately persisting a CLI or layout change.
 pub(super) fn present_selection(state: &Rc<RefCell<PaneApp>>, from: PanelId, to: PanelId) -> Result<(), String> {
     select_impl(state, from, to, false)
 }
@@ -72,7 +74,7 @@ fn select_impl(state: &Rc<RefCell<PaneApp>>, from: PanelId, to: PanelId, persist
             return Err(crate::i18n::text("ui-target-tab-does-not-belong-to-this-panel").into());
         }
         let view = s.views.iter().find(|v| v.id == from).ok_or(crate::i18n::text("ui-panel-closed"))?;
-        (view.window.hwnd().cast(), s.workspace.clone())
+        (view.window.hwnd().cast(), persist.then(|| s.workspace.clone()))
     };
     rename::cancel(hwnd);
     {
@@ -81,7 +83,7 @@ fn select_impl(state: &Rc<RefCell<PaneApp>>, from: PanelId, to: PanelId, persist
             Some(model) => model.clone(),
             None => create_model(&s, to)?,
         };
-        if persist {
+        if let Some(previous) = previous {
             s.workspace.sync_tab_windows();
             let mut groups = s.workspace.tab_groups().to_vec();
             groups
@@ -183,23 +185,20 @@ pub(super) fn add(
     select(state, id, next)
 }
 
+/// When the active tab leaves, prefer its right neighbor, then its left.
+fn replacement_tab(group: &PaneTabs, leaving: PanelId) -> Option<PanelId> {
+    if group.active != leaving { return None; }
+    let at = group.members.iter().position(|member| *member == leaving)?;
+    group.members.get(at + 1).or_else(|| group.members.get(at.checked_sub(1)?)).copied()
+}
+
 pub(super) fn close(state: &Rc<RefCell<PaneApp>>, id: PanelId) -> Result<(), String> {
     let group = state.borrow().workspace.tab_group(id).cloned();
     let Some(group) = group else {
         handle(state, id, Event::ClosePane)?;
         return Ok(());
     };
-    if group.active == id {
-        let at = group
-            .members
-            .iter()
-            .position(|member| *member == id)
-            .unwrap();
-        let next = if at + 1 < group.members.len() {
-            group.members[at + 1]
-        } else {
-            group.members[at - 1]
-        };
+    if let Some(next) = replacement_tab(&group, id) {
         select(state, id, next)?;
     }
     let mut s = state.borrow_mut();
@@ -254,70 +253,108 @@ pub(super) fn reorder(
 
 /// Split one content ID out without changing its desktop membership.
 pub(super) fn detach(state: &Rc<RefCell<PaneApp>>, id: PanelId) -> Result<(), String> {
-    let group = {
+    relocate(state, id, Destination::Offset)
+}
+
+enum Destination {
+    Offset,
+    Desktop { logical: RectDip, physical: RectDip },
+    Group { active: PanelId, slot: usize },
+}
+
+/// A transfer never creates an intermediate detached window. Keep the old
+/// workspace and selection recoverable until the new layout is saved.
+fn relocate(state: &Rc<RefCell<PaneApp>>, id: PanelId, destination: Destination) -> Result<(), String> {
+    let (mut workspace, replacement, positions) = {
         let s = state.borrow();
-        if s.workspace.panel(id).is_none_or(Panel::locked) {
+        let Some(group) = s.workspace.tab_group(id) else { return Ok(()); };
+        if s.workspace.panel(group.active).is_none_or(Panel::locked) {
             return Err(crate::i18n::text("ui-unlock-the-panel-first").into());
         }
-        s.workspace.tab_group(id).cloned()
+        if let Destination::Group { active, slot } = destination
+            && (group.members.contains(&active)
+                || !s.views.iter().any(|v| v.id == active)
+                || !s.workspace.tab_visible(active)
+                || s.workspace.panel(active).is_none_or(|p| !p.supports_tabs())
+                || slot > s.workspace.tab_members(&active).len())
+        {
+            return Ok(());
+        }
+        (s.workspace.clone(), replacement_tab(group, id), s.runtime.as_ref().map(|r| r.layouts.positions.clone()))
     };
-    let Some(group) = group else {
-        return Ok(());
-    };
-    if group.active == id {
-        let next = *group.members.iter().find(|member| **member != id).unwrap();
-        select(state, id, next)?;
+    workspace.sync_tab_windows();
+    let mut groups = workspace.tab_groups().to_vec();
+    let source = groups.iter_mut().find(|g| g.members.contains(&id)).unwrap();
+    source.members.retain(|member| *member != id);
+    if let Some(next) = replacement { source.active = next; }
+    groups.retain(|g| g.members.len() > 1);
+    match destination {
+        Destination::Group { active, slot } => {
+            let mut members = workspace.tab_members(&active).to_vec();
+            members.insert(slot, id);
+            groups.retain(|g| g.active != active);
+            groups.push(PaneTabs { active, members });
+        }
+        Destination::Desktop { logical, .. } => workspace.panel_mut(id).unwrap().set_rect(logical),
+        Destination::Offset => {
+            let panel = workspace.panel_mut(id).unwrap();
+            let mut rect = panel.rect();
+            rect.x += 32.0;
+            rect.y += 32.0;
+            panel.set_rect(rect);
+        }
     }
-    let previous = state.borrow().workspace.clone();
-    {
-        let mut s = state.borrow_mut();
-        s.workspace.sync_tab_windows();
-        let groups = s
-            .workspace
-            .tab_groups()
-            .iter()
-            .cloned()
-            .filter_map(|mut g| {
-                g.members.retain(|member| *member != id);
-                (g.members.len() > 1).then_some(g)
-            })
-            .collect();
-        s.workspace
-            .set_tab_groups(groups)
-            .map_err(|e| e.to_string())?;
-        let panel = s.workspace.panel_mut(id).unwrap();
-        let mut rect = panel.rect();
-        rect.x += 32.0;
-        rect.y += 32.0;
-        panel.set_rect(rect);
-    }
-    let previous_position = state
-        .borrow_mut()
-        .runtime
-        .as_mut()
-        .and_then(|runtime| runtime.layouts.positions.remove(&id));
-    let result = create_view(state, id).and_then(|()| {
-        let mut s = state.borrow_mut();
-        let workspace = s.workspace.clone();
-        s.store
-            .save_workspace(&workspace)
-            .map_err(|e| e.to_string())
-    });
-    if let Err(error) = result {
-        let view = {
+    workspace.set_tab_groups(groups).map_err(|e| e.to_string())?;
+
+    // Switch the source window while both IDs still belong to it. Do not
+    // persist an intermediate active tab or lose the outgoing cached model.
+    let detached = !matches!(destination, Destination::Group { .. });
+    let mut previous = None;
+    let result = (|| {
+        if let Some(next) = replacement { present_selection(state, id, next)?; }
+        {
             let mut s = state.borrow_mut();
-            s.workspace = previous;
-            if let (Some(runtime), Some(position)) = (&mut s.runtime, previous_position) {
-                runtime.layouts.positions.insert(id, position);
+            previous = Some(std::mem::replace(&mut s.workspace, workspace));
+            if let Some(runtime) = &mut s.runtime {
+                let positions = &mut runtime.layouts.positions;
+                let new_position = match destination {
+                    Destination::Desktop { physical, .. } => Some(physical),
+                    Destination::Group { active, .. } => positions.get(&active).copied(),
+                    Destination::Offset => None,
+                };
+                positions.remove(&id);
+                if let Some(position) = new_position { positions.insert(id, position); }
             }
-            take_view(&mut s, id)
+        }
+        if detached { create_view(state, id)?; }
+        let mut s = state.borrow_mut();
+        let layout = display_layout::capture(&mut s);
+        let PaneApp { store, workspace, .. } = &mut *s;
+        store.save_workspace_with_layout(workspace, layout.as_ref().map(|(key, rects)| (key.as_str(), rects.as_slice())))
+            .map_err(|e| e.to_string())
+    })();
+    if let Err(error) = result {
+        let (view, switched) = {
+            let mut s = state.borrow_mut();
+            let switched = replacement.filter(|next| s.views.iter().any(|v| v.id == *next));
+            let view = if let Some(previous) = previous {
+                s.workspace = previous;
+                if detached { take_view(&mut s, id) } else { None }
+            } else { None };
+            (view, switched)
         };
         drop(view);
+        let restored = switched.map(|next| present_selection(state, next, id)).transpose();
+        if let (Some(runtime), Some(positions)) = (&mut state.borrow_mut().runtime, positions) {
+            runtime.layouts.positions = positions;
+        }
+        restored?;
         return Err(error);
     }
     let mut s = state.borrow_mut();
-    restore_cached_model(&mut s, id);
+    if detached { restore_cached_model(&mut s, id); }
     refresh_changed_views(&mut s, true);
+    s.refresh_panel_settings();
     s.wake.notify();
     Ok(())
 }

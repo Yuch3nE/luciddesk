@@ -27,6 +27,10 @@ pub(in crate::pane) struct ColorLayout {
 }
 
 impl ColorLayout {
+    pub(in crate::pane) fn text_width(&self) -> f32 {
+        self.layout.metrics().width.min(self.size.0)
+    }
+
     pub(in crate::pane) fn new(text: &str, layout: &c::TextLayout, scale: f32) -> Result<Self> {
         let size = layout.max_size();
         let spans = if text.chars().any(emoji_character) {
