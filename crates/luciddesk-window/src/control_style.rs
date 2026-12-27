@@ -146,14 +146,51 @@ fn mix_rgb(a: u32, b: u32, t: f32) -> u32 {
     (mix(16) << 16) | (mix(8) << 8) | mix(0)
 }
 
-fn relative_luminance(rgb: u32) -> f32 {
-    let [r, g, b] = Palette::unpack_rgb(rgb).map(|v| {
-        if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) }
-    });
-    0.2126 * r + 0.7152 * g + 0.0722 * b
+static SRGB_LINEAR_LUT: std::sync::LazyLock<[f32; 257]> = std::sync::LazyLock::new(|| {
+    let mut lut = [0.0f32; 257];
+    for (i, slot) in lut.iter_mut().take(256).enumerate() {
+        let v = i as f32 / 255.0;
+        *slot = if v <= 0.04045 {
+            v / 12.92
+        } else {
+            ((v + 0.055) / 1.055).powf(2.4)
+        };
+    }
+    lut[256] = 1.0;
+    lut
+});
+
+/// Fast WCAG sRGB-to-linear transfer via a 1 KB L1-resident LUT (exact for
+/// 8-bit inputs, < 1e-5 error for interpolated floats, zero `powf` calls).
+#[inline]
+pub fn srgb_channel_to_linear(c: f32) -> f32 {
+    let lut = &*SRGB_LINEAR_LUT;
+    let scaled = c.clamp(0.0, 1.0) * 255.0;
+    let i = scaled as usize;
+    let frac = scaled - i as f32;
+    lut[i] + (lut[i + 1] - lut[i]) * frac
 }
 
-fn contrast_ratio(a: u32, b: u32) -> f32 {
+/// WCAG 2.1 relative luminance for normalized sRGB `[r, g, b]` in `0.0..=1.0`.
+#[inline]
+pub fn relative_luminance_f32([r, g, b]: [f32; 3]) -> f32 {
+    0.2126 * srgb_channel_to_linear(r)
+        + 0.7152 * srgb_channel_to_linear(g)
+        + 0.0722 * srgb_channel_to_linear(b)
+}
+
+/// Exact WCAG 2.1 relative luminance for packed `0xRRGGBB`.
+#[inline]
+pub fn relative_luminance(rgb: u32) -> f32 {
+    let lut = &*SRGB_LINEAR_LUT;
+    0.2126 * lut[((rgb >> 16) & 255) as usize]
+        + 0.7152 * lut[((rgb >> 8) & 255) as usize]
+        + 0.0722 * lut[(rgb & 255) as usize]
+}
+
+/// WCAG 2.1 contrast ratio (`1.0..=21.0`) between two packed `0xRRGGBB` colors.
+#[inline]
+pub fn contrast_ratio(a: u32, b: u32) -> f32 {
     let la = relative_luminance(a);
     let lb = relative_luminance(b);
     (la.max(lb) + 0.05) / (la.min(lb) + 0.05)
@@ -619,6 +656,28 @@ mod tests {
                     assert!(ratio >= 4.5, "accent #{rgb:06X}, step {step}, ratio {ratio}");
                 }
             }
+        }
+    }
+
+    #[test]
+    fn srgb_lut_matches_exact_wcag_transfer_function() {
+        let exact = |v: f32| {
+            if v <= 0.04045 {
+                v / 12.92
+            } else {
+                ((v + 0.055) / 1.055).powf(2.4)
+            }
+        };
+        for i in 0..=255u32 {
+            let v = i as f32 / 255.0;
+            assert!((srgb_channel_to_linear(v) - exact(v)).abs() < 1e-6);
+        }
+        for i in 0..=1000u32 {
+            let v = i as f32 / 1000.0;
+            assert!(
+                (srgb_channel_to_linear(v) - exact(v)).abs() < 2e-5,
+                "interpolated LUT error too large at {v}"
+            );
         }
     }
 

@@ -265,18 +265,9 @@ impl ProtectionScrim {
     }
 }
 
+#[inline]
 fn luminance(rgb: [f32; 3]) -> f32 {
-    rgb.into_iter()
-        .zip([0.2126, 0.7152, 0.0722])
-        .map(|(c, weight)| {
-            weight
-                * if c <= 0.04045 {
-                    c / 12.92
-                } else {
-                    ((c + 0.055) / 1.055).powf(2.4)
-                }
-        })
-        .sum()
+    luciddesk_window::control_style::relative_luminance_f32(rgb)
 }
 
 fn solve_scrim(worst: [f32; 3], light: bool, target_contrast: f32) -> f32 {
