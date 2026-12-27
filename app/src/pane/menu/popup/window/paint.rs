@@ -205,6 +205,7 @@ impl Window {
             self.visual.dismissing,
         );
         let clipped = value.has_composition_clip();
+        let glass = value.uses_glass();
 
         match &mut self.content {
             Content::Picker(popup) => popup.paint(
@@ -213,6 +214,7 @@ impl Window {
                 &self.visual.highlights.rows,
                 value.native,
                 self.visual.dark,
+                glass,
                 clipped,
                 self.visual.reveal,
             )?,
@@ -228,6 +230,7 @@ impl Window {
                     metrics,
                     native: value.native,
                     dark: backdrop.dark_palette(self.visual.dark, value.native),
+                    glass,
                     composition_clip: clipped,
                 },
                 &mut self.visual.shadow,

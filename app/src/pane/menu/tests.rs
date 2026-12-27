@@ -126,8 +126,10 @@ fn panel_menu_shadows_use_effective_strength_while_tray_and_picker_keep_their_de
                 );
             }
         }
-        assert_eq!(FlyoutMaterial::Picker.resolve(dark), Backdrop::Acrylic);
-        assert_eq!(FlyoutMaterial::Picker.shadow_opacity(), 0.0);
+        assert_eq!(FlyoutMaterial::Picker(Backdrop::Acrylic).resolve(dark), Backdrop::Acrylic);
+        assert_eq!(FlyoutMaterial::Picker(Backdrop::Mica).resolve(dark), Backdrop::Mica);
+        assert_eq!(FlyoutMaterial::Picker(Backdrop::LiquidGlass).resolve(dark), Backdrop::LiquidGlass);
+        assert_eq!(FlyoutMaterial::Picker(Backdrop::Acrylic).shadow_opacity(), 0.0);
         assert_eq!(
             FlyoutMaterial::Panel(Backdrop::MicaAlt, TextShadow::Auto, TextShadowStyle::Windows).resolve(dark),
             Backdrop::MicaAlt
@@ -200,7 +202,7 @@ fn solid_panel_menu_ink_contrasts_with_the_actual_fill_without_a_scrim() {
                 FlyoutMaterial::Standard(solid).dark_palette(dark, true),
                 dark
             );
-            assert_eq!(FlyoutMaterial::Picker.dark_palette(dark, true), dark);
+            assert_eq!(FlyoutMaterial::Picker(solid).dark_palette(dark, true), dark);
             surface.theme(hwnd, dark);
             surface.material(hwnd, solid).unwrap();
             let target = surface.begin_frame(240, 48).unwrap();
@@ -217,6 +219,7 @@ fn solid_panel_menu_ink_contrasts_with_the_actual_fill_without_a_scrim() {
                         metrics: RowMetrics::new(&rows, None, false, 1.0),
                         native: surface.native,
                         dark: policy.dark_palette(dark, surface.native),
+                        glass: false,
                         composition_clip: surface.has_composition_clip(),
                     },
                     &mut FlyoutShadow::new(policy.shadow_opacity(), policy.shadow_style()),
@@ -274,6 +277,7 @@ fn dark_win11_submenu_border_preserves_fractional_pixel_coverage() {
                         metrics: RowMetrics::new(&rows, None, true, scale),
                         native: true,
                         dark: true,
+                        glass: false,
                         composition_clip: clipped,
                     },
                     &mut FlyoutShadow::new(0.0, TextShadowStyle::Windows),
@@ -335,6 +339,7 @@ fn panel_menu_content_leaves_the_composited_material_uncovered() {
                             metrics: RowMetrics::new(&rows, None, false, 1.0),
                             native: surface.native,
                             dark,
+                            glass: false,
                             composition_clip: surface.has_composition_clip(),
                         },
                         &mut FlyoutShadow::new(policy.shadow_opacity(), policy.shadow_style()),

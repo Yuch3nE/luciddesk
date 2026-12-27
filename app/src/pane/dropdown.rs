@@ -22,6 +22,7 @@ pub(super) fn show(
     owner: HWND,
     anchor: RECT,
     theme: luciddesk_core::PanelTheme,
+    backdrop: luciddesk_core::Backdrop,
     mut rows: Vec<Entry>,
     current: Option<usize>,
 ) -> Option<usize> {
@@ -33,7 +34,7 @@ pub(super) fn show(
         row.id = i32::try_from(index + 1).ok()?;
         row.children.clear();
     }
-    let command = super::menu::show_picker(owner, theme, rows, Options { anchor, current });
+    let command = super::menu::show_picker(owner, theme, backdrop, rows, Options { anchor, current });
     usize::try_from(command.checked_sub(1)?).ok()
 }
 
@@ -419,6 +420,7 @@ impl Popup {
             self.tooltip_row = Some(index);
         }
     }
+    #[allow(clippy::too_many_arguments)]
     pub fn paint(
         &mut self,
         target: &windows::Win32::Graphics::Direct2D::ID2D1DeviceContext,
@@ -426,6 +428,7 @@ impl Popup {
         highlights: &[f32],
         native: bool,
         dark: bool,
+        glass: bool,
         composition_clip: bool,
         reveal: f32,
     ) -> windows::core::Result<()> {
@@ -435,7 +438,7 @@ impl Popup {
             scale,
             &self.model,
             highlights,
-            (native, dark),
+            (native, dark, glass),
             composition_clip,
             self.band(reveal),
         )

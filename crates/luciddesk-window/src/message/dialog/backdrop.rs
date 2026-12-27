@@ -4,16 +4,56 @@ use crate::composition::{self, RoundedMask, host::HostBackdrop, materials};
 use luciddesk_core::BackdropKind;
 use std::ptr::{null, null_mut};
 use windows::{
-    UI::Composition::{
-        CompositionBrush, CompositionMaskBrush, Compositor, ContainerVisual,
-        Desktop::DesktopWindowTarget, SpriteVisual, Visual,
+    Foundation::PropertyValue,
+    UI::{
+        Color,
+        Composition::{
+            CompositionBrush, CompositionEffectSourceParameter, CompositionMaskBrush, Compositor,
+            ContainerVisual, Desktop::DesktopWindowTarget, SpriteVisual, Visual,
+        },
     },
     Win32::{
         Foundation::{E_FAIL, HWND as NativeHwnd},
+        Graphics::Direct2D::CLSID_D2D1Composite,
         System::WinRT::Composition::ICompositorDesktopInterop,
     },
-    core::{Interface, Result},
+    core::{GUID, HSTRING, Interface, Result},
 };
+
+const CLSID_D2D1_SATURATION: GUID = GUID::from_u128(0x5cb2_d9cf_327d_459f_a0ce_40c0_b208_6bf7);
+
+fn liquid_glass_brush(
+    compositor: &Compositor,
+    backdrop: &CompositionBrush,
+    dark: bool,
+) -> Result<CompositionBrush> {
+    let source = |name: &str| {
+        CompositionEffectSourceParameter::Create(&HSTRING::from(name))?.cast()
+    };
+    let vibrant = materials::graph(
+        HSTRING::new(),
+        CLSID_D2D1_SATURATION,
+        vec![PropertyValue::CreateSingle(1.55)?.cast()?],
+        vec![source("Backdrop")?],
+    )?;
+    let veiled = materials::graph(
+        HSTRING::new(),
+        CLSID_D2D1Composite,
+        vec![PropertyValue::CreateUInt32(0)?.cast()?],
+        vec![vibrant.cast()?, source("Veil")?],
+    )?;
+    let factory = compositor.CreateEffectFactory(&veiled)?;
+    let brush = factory.CreateBrush()?;
+    let veil_color = if dark {
+        Color { A: 82, R: 15, G: 19, B: 27 }
+    } else {
+        Color { A: 97, R: 249, G: 251, B: 255 }
+    };
+    let veil = compositor.CreateColorBrushWithColor(veil_color)?;
+    brush.SetSourceParameter(&HSTRING::from("Backdrop"), backdrop)?;
+    brush.SetSourceParameter(&HSTRING::from("Veil"), &veil)?;
+    brush.cast()
+}
 use windows_numerics::Vector2;
 use windows_sys::Win32::{
     Foundation::{HWND, RECT},
@@ -85,30 +125,42 @@ impl Backdrop {
         }
         let window = Window(hwnd);
         material::configure_frame(hwnd, dark);
-        let wallpaper = if matches!(kind, BackdropKind::Acrylic | BackdropKind::LiquidGlass) {
-            None
-        } else {
-            compositor
-                .TryCreateBlurredWallpaperBackdropBrush()
-                .and_then(|brush| brush.cast())
-                .ok()
-        };
-        let (source, (luminosity, tint), host) = if let Some(wallpaper) = wallpaper {
-            (
-                wallpaper,
-                materials::mica_palette(dark, kind == BackdropKind::MicaAlt),
-                None,
-            )
-        } else {
+        let (brush, host) = if kind == BackdropKind::LiquidGlass {
             let host = HostBackdrop::enable(NativeHwnd(hwnd))?;
-            (
-                compositor.CreateHostBackdropBrush()?.cast()?,
-                materials::acrylic_palette(dark),
-                Some(host),
-            )
+            let source: CompositionBrush = compositor.CreateHostBackdropBrush()?.cast()?;
+            let brush = liquid_glass_brush(&compositor, &source, dark).or_else(|_| {
+                let factory = materials::factory(&compositor)?;
+                let (luminosity, tint) = materials::acrylic_palette(dark);
+                materials::brush(&compositor, &factory, &source, luminosity, tint)
+            })?;
+            (brush, Some(host))
+        } else {
+            let wallpaper = if kind == BackdropKind::Acrylic {
+                None
+            } else {
+                compositor
+                    .TryCreateBlurredWallpaperBackdropBrush()
+                    .and_then(|brush| brush.cast())
+                    .ok()
+            };
+            let (source, (luminosity, tint), host) = if let Some(wallpaper) = wallpaper {
+                (
+                    wallpaper,
+                    materials::mica_palette(dark, kind == BackdropKind::MicaAlt),
+                    None,
+                )
+            } else {
+                let host = HostBackdrop::enable(NativeHwnd(hwnd))?;
+                (
+                    compositor.CreateHostBackdropBrush()?.cast()?,
+                    materials::acrylic_palette(dark),
+                    Some(host),
+                )
+            };
+            let factory = materials::factory(&compositor)?;
+            let brush = materials::brush(&compositor, &factory, &source, luminosity, tint)?;
+            (brush, host)
         };
-        let factory = materials::factory(&compositor)?;
-        let brush = materials::brush(&compositor, &factory, &source, luminosity, tint)?;
         let desktop: ICompositorDesktopInterop = compositor.cast()?;
         let target = unsafe { desktop.CreateDesktopWindowTarget(NativeHwnd(hwnd), false)? };
         let root = compositor.CreateContainerVisual()?;

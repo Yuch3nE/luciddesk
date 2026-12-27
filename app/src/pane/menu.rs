@@ -571,7 +571,7 @@ fn keyboard_selection(rows: &[Entry], selected: Option<usize>, key: u16) -> Opti
 pub(super) enum FlyoutMaterial {
     Panel(Backdrop, TextShadow, TextShadowStyle),
     Standard(Backdrop),
-    Picker,
+    Picker(Backdrop),
 }
 
 impl FlyoutMaterial {
@@ -604,14 +604,14 @@ impl FlyoutMaterial {
                     base
                 }
             }
-            Self::Standard(_) | Self::Picker => 0.0,
+            Self::Standard(_) | Self::Picker(_) => 0.0,
         }
     }
 
     fn shadow_style(self) -> TextShadowStyle {
         match self {
             Self::Panel(_, _, style) => style,
-            Self::Standard(_) | Self::Picker => TextShadowStyle::default(),
+            Self::Standard(_) | Self::Picker(_) => TextShadowStyle::default(),
         }
     }
 
@@ -638,7 +638,15 @@ impl FlyoutMaterial {
                 Backdrop::Translucent { .. } => Backdrop::Translucent { opacity: 1.0 },
                 other => other,
             },
-            Self::Picker => Backdrop::Acrylic,
+            Self::Picker(material) => match material.base() {
+                Backdrop::Solid { .. } => Backdrop::Solid {
+                    color: luciddesk_window::control_style::Palette::for_theme(dark).flyout,
+                    opacity: 0.96,
+                },
+                Backdrop::Translucent { .. } => Backdrop::Acrylic,
+                Backdrop::LiquidGlass => material,
+                other => other,
+            },
         }
     }
 }
@@ -849,15 +857,15 @@ pub(crate) fn show_tray_entries(
 pub(super) fn show_picker(
     owner: HWND,
     theme: PanelTheme,
+    backdrop: Backdrop,
     rows: Vec<Entry>,
     options: super::dropdown::Options,
 ) -> i32 {
-    // Dropdowns always use standard acrylic, independent of the pane material.
     popup::show(
         owner,
         Placement::Picker(options),
         theme,
-        FlyoutMaterial::Picker,
+        FlyoutMaterial::Picker(backdrop),
         rows,
         None,
         popup::Style::Standard,

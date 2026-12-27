@@ -236,6 +236,7 @@ pub(in crate::pane) struct FlyoutFrame<'a> {
     pub metrics: menu::RowMetrics,
     pub native: bool,
     pub dark: bool,
+    pub glass: bool,
     pub composition_clip: bool,
 }
 
@@ -306,7 +307,7 @@ impl FlyoutFrame<'_> {
             };
             (gradient, menu::WIN11_BORDER_WIDTH)
         } else {
-            (panel_border_gradient(dark, 1.0), self.hairline())
+            (panel_border_gradient(dark, if self.glass { 0.15 } else { 1.0 }), self.hairline())
         };
         if composition_clip {
             target.draw_clipped_elevation_border(&outer, border_grad, border_width);

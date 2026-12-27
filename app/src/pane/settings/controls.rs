@@ -540,7 +540,14 @@ pub(super) fn open_dropdown(
         request.phase.set(DropdownPhase::Open(bounds));
         super::super::window::common::invalidate(hwnd);
         let current = options.iter().position(|(_, _, selected)| *selected);
-        let selection = super::super::dropdown::show(hwnd, anchor, appearance.0, rows, current);
+        let selection = super::super::dropdown::show(
+            hwnd,
+            anchor,
+            appearance.0,
+            appearance.1,
+            rows,
+            current,
+        );
         if matches!(request.phase.get(), DropdownPhase::Open(_))
             && let Some(index) = selection
             && let Some(action) = dropdown_action(&options, index) {

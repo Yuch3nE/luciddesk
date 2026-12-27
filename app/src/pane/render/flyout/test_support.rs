@@ -38,6 +38,7 @@ impl FlyoutRenderer {
                 metrics,
                 native,
                 dark,
+                glass: false,
                 composition_clip: false,
             },
             &mut FlyoutShadow::default(),

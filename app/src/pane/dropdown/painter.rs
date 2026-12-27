@@ -64,11 +64,11 @@ impl Painter {
         scale: f32,
         model: &Model,
         highlights: &[f32],
-        appearance: (bool, bool),
+        appearance: (bool, bool, bool),
         composition_clip: bool,
         band: std::ops::Range<i32>,
     ) -> windows::core::Result<()> {
-        let (native, dark) = appearance;
+        let (native, dark, glass) = appearance;
         canvas::draw(context, scale, |target| {
             let px = 1.0 / scale;
             let width = (bounds.right - bounds.left) as f32 / scale;
@@ -89,7 +89,7 @@ impl Painter {
                     target.fill_rounded_rect(&outer, background);
                 }
             }
-            let border_grad = style::flyout_stroke(dark, 1.0);
+            let border_grad = style::flyout_stroke(dark, if glass { 0.15 } else { 1.0 });
             if composition_clip {
                 target.draw_clipped_elevation_border(&outer, border_grad, px);
             } else {

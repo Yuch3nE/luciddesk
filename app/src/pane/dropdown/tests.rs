@@ -210,12 +210,12 @@ fn cached_layouts_render_visible_rows_and_selection_at_multiple_scales() {
             let mut highlights = vec![0.0; entries.len()];
             highlights[41] = 1.0;
             popup
-                .paint(&bitmap.target, scale, &highlights, false, dark, false, 1.0)
+                .paint(&bitmap.target, scale, &highlights, false, dark, false, false, 1.0)
                 .unwrap();
             let first = bitmap.pixels().unwrap();
             // Idle redraws reuse the exact text layouts and palette.
             popup
-                .paint(&bitmap.target, scale, &highlights, false, dark, false, 1.0)
+                .paint(&bitmap.target, scale, &highlights, false, dark, false, false, 1.0)
                 .unwrap();
             assert_eq!(first, bitmap.pixels().unwrap());
             if std::env::var_os("LUCIDDESK_TEST_EXPORT_SNAPSHOTS").is_some() && scale == 1.0 {
@@ -286,7 +286,7 @@ fn selection_hover_and_scrollbar_drag_have_distinct_contrast() {
             popup.model.scroll.frame(Instant::now(), false);
             let mut highlights = vec![0.0; entries.len()];
             highlights[focus] = 1.0;
-            popup.paint(&bitmap.target, 1.0, &highlights, false, dark, false, 1.0).unwrap();
+            popup.paint(&bitmap.target, 1.0, &highlights, false, dark, false, false, 1.0).unwrap();
             let pixels = bitmap.pixels().unwrap();
             let contrast = |x: usize, y: usize| {
                 pixels[4 * (y * width + x)].abs_diff(pixels[4 * (20 * width + 150)])
@@ -336,7 +336,7 @@ fn split_open_reveals_from_the_current_row_and_closes_on_the_chosen_row() {
         let r = popup.bounds;
         let (w, h) = ((r.right - r.left) as u32, (r.bottom - r.top) as u32);
         let bitmap = crate::pane::canvas::Offscreen::new(&device, w, h).unwrap();
-        popup.paint(&bitmap.target, 1.0, &highlights, false, true, false, reveal).unwrap();
+        popup.paint(&bitmap.target, 1.0, &highlights, false, true, false, false, reveal).unwrap();
         let pixels = bitmap.pixels().unwrap();
         let alpha = move |y: u32| pixels[((y * w + w / 2) * 4 + 3) as usize];
         [20, 52, 84, 116].map(|y| alpha(y) > 0)
@@ -614,6 +614,7 @@ fn native_popup_selects_current_navigates_scrolls_searches_and_cancels() {
                     bottom: point.y + 32,
                 },
                 luciddesk_core::PanelTheme::Dark,
+                luciddesk_core::Backdrop::Acrylic,
                 entries,
                 Some(40),
             );
