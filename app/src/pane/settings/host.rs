@@ -249,7 +249,7 @@ fn show_from(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: usize, sou
         WS_EX_APPWINDOW | WS_EX_NOREDIRECTIONBITMAP | WS_EX_NOACTIVATE, std::ptr::null_mut(),
         move |hwnd, msg, wp, lp| {
             let (msg, retry_setting) = controls::dropdown_owner_message(hwnd, msg, wp);
-            if let Some(result) = WindowHost::frame_message(msg) {
+            if let Some(result) = host.frame_message(hwnd, msg, lp) {
                 return Some(result);
             }
             #[cfg(test)]

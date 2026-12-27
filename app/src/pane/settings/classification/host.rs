@@ -53,7 +53,7 @@ pub(super) fn show(state: &Rc<RefCell<PaneApp>>, tab: Tab, source: Option<HWND>)
             if organizer.host.reveal_message(hwnd, msg, wp) {
                 return Some(0);
             }
-            if let Some(result) = WindowHost::frame_message(msg) {
+            if let Some(result) = organizer.host.frame_message(hwnd, msg, lp) {
                 return Some(result);
             }
             let scale = common::scale(hwnd);

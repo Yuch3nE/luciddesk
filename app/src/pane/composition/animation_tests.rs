@@ -8,12 +8,6 @@ impl Surface {
         self.acrylic.as_ref().unwrap().fail_material_once.set(true);
     }
 
-    pub(in crate::pane) fn has_host_backdrop(&self) -> bool {
-        self.acrylic
-            .as_ref()
-            .is_some_and(crate::pane::acrylic::Acrylic::has_host_backdrop)
-    }
-
     pub(in crate::pane) fn defer_frame_for_test(&self, duration: std::time::Duration) {
         self.retry_at
             .set(Some(std::time::Instant::now() + duration));

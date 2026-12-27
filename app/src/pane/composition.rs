@@ -483,6 +483,12 @@ impl Surface {
         self.material.is_some_and(|m| m.base() == Backdrop::LiquidGlass)
     }
 
+    pub(super) fn has_host_backdrop(&self) -> bool {
+        self.acrylic
+            .as_ref()
+            .is_some_and(super::acrylic::Acrylic::has_host_backdrop)
+    }
+
     pub(super) fn has_live_backdrop(&self) -> bool {
         self.acrylic.as_ref().is_some_and(|tree| {
             tree.has_host_backdrop() || tree.effect_uses_wallpaper() == Some(true)

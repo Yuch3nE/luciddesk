@@ -144,11 +144,30 @@ fn settings_reopen_over_changed_background() {
             .workspace
             .set_appearance(PanelTheme::Dark, material);
         let mut backgrounds = Vec::new();
-        // Restore the same HWND over blue, then open a new HWND over red.
-        for (pass, color) in [RED, BLUE, RED].into_iter().enumerate() {
+        // Restore over blue, reopen over red, then cover only part of the
+        // visible window and bring it back to the front without minimizing.
+        let colors = [RED, BLUE, RED, BLUE, RED];
+        for (pass, color) in colors.into_iter().enumerate() {
             backgrounds.push(settings_background(color));
+            let previous = state.borrow().settings.as_ref().map(|window| window.hwnd());
+            if pass > 2 {
+                let hwnd = previous.unwrap();
+                assert_eq!(unsafe { IsIconic(hwnd) }, 0);
+                assert_ne!(unsafe { IsWindowVisible(hwnd) }, 0);
+                let mut rect = windows_sys::Win32::Foundation::RECT::default();
+                unsafe {
+                    assert_ne!(GetWindowRect(hwnd, &raw mut rect), 0);
+                    let dc = GetDC(std::ptr::null_mut());
+                    let pixel = GetPixel(dc, (rect.left + rect.right) / 2, rect.top + 22);
+                    ReleaseDC(std::ptr::null_mut(), dc);
+                    assert_eq!(pixel, color, "expected a partial cover before activation");
+                }
+            }
             host::show_at(&state, PanelId::new(1), GENERAL_PAGE).unwrap();
             let hwnd = state.borrow().settings.as_ref().unwrap().hwnd().cast();
+            if let Some(previous) = previous {
+                assert_eq!(previous, hwnd);
+            }
             let frames = sample_settings_frames(hwnd);
             assert!(
                 frames.iter().flatten().all(|pixel| {
@@ -166,7 +185,7 @@ fn settings_reopen_over_changed_background() {
             if pass == 0 {
                 unsafe { ShowWindow(hwnd, SW_MINIMIZE) };
                 assert_ne!(unsafe { IsIconic(hwnd) }, 0);
-            } else {
+            } else if pass == 1 || pass == colors.len() - 1 {
                 unsafe { SendMessageW(hwnd, WM_CLOSE, 0, 0) };
                 windows_window::pump();
                 assert!(state.borrow().settings.is_none());

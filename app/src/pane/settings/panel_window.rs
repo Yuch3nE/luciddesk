@@ -101,7 +101,7 @@ pub(in crate::pane) fn show(state: &Rc<RefCell<PaneApp>>, target: PanelId) -> Re
                 common::invalidate(hwnd);
                 return Some(0);
             }
-            if let Some(result) = WindowHost::frame_message(msg) {
+            if let Some(result) = host.frame_message(hwnd, msg, lp) {
                 return Some(result);
             }
             if let Some((percentage, text)) = &mut style_input {
@@ -582,12 +582,13 @@ fn slider_event(app: &PaneApp, target: PanelId, value: &Action) -> Option<Event>
 }
 
 fn scene_dark(app: &PaneApp, target: PanelId) -> bool {
-    let panel = app.workspace.panel(target);
-    let theme = panel
+    // Inherited themes are resolved by the workspace. System is also an
+    // explicit panel choice and must track Windows even with a global override.
+    let theme = app
+        .workspace
+        .panel(target)
         .map(|p| p.theme())
-        .filter(|theme| !matches!(theme, PanelTheme::System))
-        .or_else(|| app.workspace.appearance().map(|a| a.0))
-        .unwrap_or(PanelTheme::System);
+        .unwrap_or_else(|| app.workspace.appearance_or_default().0);
     theme::is_dark(theme)
 }
 
@@ -1544,6 +1545,28 @@ mod tests {
             click(SC_CLOSE);
             assert_eq!(IsWindow(hwnd), 0);
             assert!(state.borrow().panel_settings.is_none());
+        }
+    }
+
+    #[test]
+    fn panel_settings_distinguish_system_theme_from_inheriting_global_theme() {
+        let _sta = crate::pane::test_support::apartment();
+        let mut app = crate::pane::tests::test_state();
+        let id = PanelId::new(1);
+        let dark = theme::is_dark(PanelTheme::System);
+        let opposite = if dark { PanelTheme::Light } else { PanelTheme::Dark };
+        let solid = Backdrop::solid_default(!dark);
+        app.workspace.panel_mut(id).unwrap().set_theme(PanelTheme::System);
+        app.workspace.set_appearance(opposite, solid);
+        for inherit in [false, true] {
+            if inherit {
+                app.workspace.panel_mut(id).unwrap().inherit_theme(opposite);
+            }
+            let expected = if inherit { !dark } else { dark };
+            assert_eq!(scene_dark(&app, id), expected);
+            let scene =
+                build_scene(&app, id, (900.0, 600.0), false, THEME_TAB, &mut 0.0, None).unwrap();
+            assert_eq!(scene.material, appearance::settings_backdrop(solid, expected));
         }
     }
 

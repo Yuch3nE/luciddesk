@@ -4,6 +4,8 @@ use luciddesk_window::{composition::FirstFrame, controls::motion::ScalarMotion};
 use std::cell::Cell;
 use windows_sys::Win32::Foundation::{HWND, RECT};
 
+const FINISH_RAISE: u32 = WM_APP + 218;
+
 enum Reveal {
     WaitingForPaint { hidden: bool, started: std::time::Instant },
     Cloaked(PendingReveal),
@@ -18,6 +20,7 @@ pub(super) struct WindowHost {
     recovery: composition::PaintRecovery,
     presented: bool,
     skip_restore_snapshot: bool,
+    raising: bool,
     reveal: Option<Reveal>,
     pub prepared: Rc<Cell<bool>>,
     component: &'static str,
@@ -50,6 +53,7 @@ impl WindowHost {
             recovery: composition::PaintRecovery::default(),
             presented: false,
             skip_restore_snapshot: false,
+            raising: false,
             reveal: None,
             prepared: Rc::new(Cell::new(false)),
             component,
@@ -68,10 +72,42 @@ impl WindowHost {
         Ok(true)
     }
 
-    pub fn frame_message(msg: u32) -> Option<isize> {
+    pub fn frame_message(&mut self, hwnd: HWND, msg: u32, lp: isize) -> Option<isize> {
         match msg {
             WM_NCCALCSIZE | WM_NCPAINT => Some(0),
             WM_NCACTIVATE | WM_ERASEBKGND => Some(1),
+            WM_WINDOWPOSCHANGING if lp != 0 && !self.raising => {
+                // A partially occluded HostBackdrop can retain its old input
+                // across a z-order change, even if the client is repainted.
+                let pos = unsafe { *(lp as *const WINDOWPOS) };
+                if is_raise(&pos)
+                    && self.presented
+                    && self.reveal.is_none()
+                    && !self.skip_restore_snapshot
+                    && self
+                        .surface
+                        .as_ref()
+                        .is_some_and(composition::Surface::has_host_backdrop)
+                    && raises_over_window(hwnd, pos.hwndInsertAfter)
+                {
+                    // A canceled position change need not send WINDOWPOSCHANGED.
+                    self.raising = unsafe {
+                        PostMessageW(hwnd, FINISH_RAISE, 0, 0) != 0 && cloak(hwnd, true).is_ok()
+                    };
+                }
+                None
+            }
+            WM_WINDOWPOSCHANGED | FINISH_RAISE => {
+                if self.raising {
+                    // Uncloaking in the same composition pass can reuse the old
+                    // sample. Wait for DWM to apply the new stacking order first.
+                    unsafe {
+                        let _ = windows::Win32::Graphics::Dwm::DwmFlush();
+                        self.raising = cloak(hwnd, false).is_err();
+                    }
+                }
+                (msg == FINISH_RAISE).then_some(0)
+            }
             _ => None,
         }
     }
@@ -255,6 +291,77 @@ impl WindowHost {
                 started: std::time::Instant::now(),
             });
         }
+    }
+}
+
+fn is_raise(pos: &WINDOWPOS) -> bool {
+    let excluded = SWP_NOZORDER | SWP_SHOWWINDOW | SWP_HIDEWINDOW | SWP_FRAMECHANGED;
+    let stationary = SWP_NOMOVE | SWP_NOSIZE;
+    pos.flags & (excluded | stationary) == stationary
+        && pos.hwndInsertAfter != HWND_BOTTOM
+        && pos.hwndInsertAfter != HWND_NOTOPMOST
+}
+
+fn cloaked(hwnd: HWND) -> bool {
+    use windows_sys::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DwmGetWindowAttribute};
+    let mut flags = 0u32;
+    unsafe {
+        DwmGetWindowAttribute(
+            hwnd,
+            DWMWA_CLOAKED as u32,
+            (&raw mut flags).cast(),
+            size_of::<u32>() as u32,
+        );
+    }
+    flags != 0
+}
+
+fn raises_over_window(hwnd: HWND, after: HWND) -> bool {
+    unsafe {
+        let mut rect = RECT::default();
+        if IsWindowVisible(hwnd) == 0
+            || IsIconic(hwnd) != 0
+            || cloaked(hwnd)
+            || GetWindowRect(hwnd, &raw mut rect) == 0
+        {
+            return false;
+        }
+        let top = after == HWND_TOP || after == HWND_TOPMOST;
+        let topmost = after == HWND_TOPMOST
+            || GetWindowLongW(hwnd, GWL_EXSTYLE) as u32 & WS_EX_TOPMOST != 0;
+        let mut above = hwnd;
+        let mut overlaps = false;
+        // Bound the walk in case other applications rearrange their windows.
+        for _ in 0..128 {
+            above = GetWindow(above, GW_HWNDPREV);
+            if above == after {
+                return overlaps;
+            }
+            if above.is_null() || above == hwnd {
+                break;
+            }
+            if overlaps {
+                continue;
+            }
+            let mut bounds = RECT::default();
+            if IsWindowVisible(above) != 0
+                && IsIconic(above) == 0
+                && GetAncestor(above, GA_ROOTOWNER) != hwnd
+                && (topmost || GetWindowLongW(above, GWL_EXSTYLE) as u32 & WS_EX_TOPMOST == 0)
+                && GetWindowRect(above, &raw mut bounds) != 0
+                && bounds.left < rect.right
+                && bounds.right > rect.left
+                && bounds.top < rect.bottom
+                && bounds.bottom > rect.top
+                && !cloaked(above)
+            {
+                if top {
+                    return true;
+                }
+                overlaps = true;
+            }
+        }
+        false
     }
 }
 
@@ -521,6 +628,61 @@ fn settings_switches_renderers_on_the_same_window() {
     assert!(status.fallback || status.forced);
     assert!(draw("software", "missing").software);
     draw("auto", "");
+}
+
+#[cfg(test)]
+#[test]
+fn only_stationary_raises_need_a_new_background_sample() {
+    let flags = SWP_NOMOVE | SWP_NOSIZE;
+    let mut pos = WINDOWPOS {
+        flags,
+        hwndInsertAfter: HWND_TOP,
+        ..Default::default()
+    };
+    assert!(is_raise(&pos));
+    for excluded in [SWP_NOZORDER, SWP_SHOWWINDOW, SWP_HIDEWINDOW, SWP_FRAMECHANGED] {
+        pos.flags = flags | excluded;
+        assert!(!is_raise(&pos));
+    }
+    for change in [SWP_NOMOVE, SWP_NOSIZE, 0] {
+        pos.flags = change;
+        assert!(!is_raise(&pos));
+    }
+    pos.flags = flags;
+    for below in [HWND_BOTTOM, HWND_NOTOPMOST] {
+        pos.hwndInsertAfter = below;
+        assert!(!is_raise(&pos));
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn canceled_settings_raise_releases_its_cloak() {
+    if composition::downlevel_transient_windows() {
+        return;
+    }
+    let _sta = crate::pane::test_support::apartment();
+    let window = crate::window_visibility::HiddenWindow::create(
+        "Canceled settings raise",
+        (96, 64),
+        WS_POPUP,
+        WS_EX_TOOLWINDOW | WS_EX_NOREDIRECTIONBITMAP,
+        std::ptr::null_mut(),
+        |_, _, _, _| None,
+    )
+    .unwrap();
+    let hwnd = window.hwnd();
+    let mut host = WindowHost::new("settings.test").unwrap();
+    unsafe { cloak(hwnd, true).unwrap() };
+    host.raising = true;
+    assert_eq!(host.frame_message(hwnd, FINISH_RAISE, 0), Some(0));
+    assert!(!host.raising);
+    assert!(!cloaked(hwnd));
+    // The fallback posted for a finished raise must not undo a later cloak.
+    unsafe { cloak(hwnd, true).unwrap() };
+    assert_eq!(host.frame_message(hwnd, FINISH_RAISE, 0), Some(0));
+    assert!(cloaked(hwnd));
+    unsafe { cloak(hwnd, false).unwrap() };
 }
 
 #[cfg(test)]
