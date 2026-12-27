@@ -196,6 +196,35 @@ pub fn contrast_ratio(a: u32, b: u32) -> f32 {
     (la.max(lb) + 0.05) / (la.min(lb) + 0.05)
 }
 
+/// Choose a WCAG >= 4.5:1 checkmark color for a color swatch of `0xRRGGBB`.
+pub fn swatch_checkmark_color(rgb: u32) -> u32 {
+    const WHITE: u32 = 0xffffff;
+    const DARK: u32 = 0x1b222c;
+    if contrast_ratio(rgb, WHITE) >= 4.5 {
+        WHITE
+    } else if contrast_ratio(rgb, DARK) >= 4.5 {
+        DARK
+    } else {
+        0x000000
+    }
+}
+
+fn ensure_contrast(color: u32, background: u32, toward: u32, min_ratio: f32) -> u32 {
+    if contrast_ratio(color, background) >= min_ratio {
+        return color;
+    }
+    let (mut lo, mut hi) = (0.0f32, 1.0f32);
+    for _ in 0..10 {
+        let mid = (lo + hi) * 0.5;
+        if contrast_ratio(mix_rgb(color, toward, mid), background) >= min_ratio {
+            hi = mid;
+        } else {
+            lo = mid;
+        }
+    }
+    mix_rgb(color, toward, hi)
+}
+
 fn ramp_meets_contrast(fill: u32, hover: u32, ink: u32, min_ratio: f32) -> bool {
     [0.0, 0.5, 1.0]
         .into_iter()
@@ -259,27 +288,49 @@ fn accent_hover_and_ink(fill: u32, candidate_hover: u32) -> (u32, u32) {
 }
 
 fn custom_accent_palette(rgb: u32) -> AccentPalette {
+    const DARK_CARD: u32 = Palette::defaults(true).card;
+    const LIGHT_CARD: u32 = Palette::defaults(false).card;
     let base = rgb & 0x00ff_ffff;
     let luma = rgb_luma(base);
-    // Keep custom dark-theme accents luminous enough over dark surfaces.
+    // Keep custom dark-theme accents luminous enough (>= 3:1 UI, >= 4.5:1 ink) over dark cards.
     let dark_lift = if luma < 0.44 {
         ((0.44 - luma) / (1.0 - luma).max(0.05)).clamp(0.18, 0.62)
     } else {
         0.12
     };
-    let dark_accent = mix_rgb(base, 0xffffff, dark_lift);
+    let dark_accent = ensure_contrast(
+        mix_rgb(base, 0xffffff, dark_lift),
+        DARK_CARD,
+        0xffffff,
+        3.0,
+    );
     let (dark_hover, dark_on_accent) =
         accent_hover_and_ink(dark_accent, mix_rgb(dark_accent, 0xffffff, 0.14));
-    let dark_ink = mix_rgb(dark_accent, 0xffffff, 0.28);
+    let dark_ink = ensure_contrast(
+        mix_rgb(dark_accent, 0xffffff, 0.28),
+        DARK_CARD,
+        0xffffff,
+        4.5,
+    );
 
-    // Keep custom light-theme accents grounded enough over white cards.
+    // Keep custom light-theme accents grounded enough (>= 3:1 UI, >= 4.5:1 ink) over white cards.
     let light_darken = if luma > 0.36 {
         ((luma - 0.32) / luma.max(0.05)).clamp(0.14, 0.52)
     } else {
         0.08
     };
-    let light_accent = mix_rgb(base, 0x000000, light_darken);
-    let light_ink = mix_rgb(light_accent, 0x000000, 0.16);
+    let light_accent = ensure_contrast(
+        mix_rgb(base, 0x000000, light_darken),
+        LIGHT_CARD,
+        0x000000,
+        3.0,
+    );
+    let light_ink = ensure_contrast(
+        mix_rgb(light_accent, 0x000000, 0.16),
+        LIGHT_CARD,
+        0x000000,
+        4.5,
+    );
     let (light_hover, light_on_accent) =
         accent_hover_and_ink(light_accent, mix_rgb(light_accent, base, 0.55));
 
@@ -304,16 +355,22 @@ fn system_accent_palette(
     dark1: u32,
     dark2: u32,
 ) -> AccentPalette {
-    let (dark_hover, dark_on_accent) = accent_hover_and_ink(light2, light1);
-    let (light_hover, light_on_accent) = accent_hover_and_ink(dark1, base);
+    const DARK_CARD: u32 = Palette::defaults(true).card;
+    const LIGHT_CARD: u32 = Palette::defaults(false).card;
+    let dark_accent = ensure_contrast(light2, DARK_CARD, 0xffffff, 3.0);
+    let dark_ink = ensure_contrast(light3, DARK_CARD, 0xffffff, 4.5);
+    let (dark_hover, dark_on_accent) = accent_hover_and_ink(dark_accent, light1);
+    let light_accent = ensure_contrast(dark1, LIGHT_CARD, 0x000000, 3.0);
+    let light_ink = ensure_contrast(dark2, LIGHT_CARD, 0x000000, 4.5);
+    let (light_hover, light_on_accent) = accent_hover_and_ink(light_accent, base);
     AccentPalette {
         base,
-        dark_accent: light2,
-        dark_ink: light3,
+        dark_accent,
+        dark_ink,
         dark_hover,
         dark_on_accent,
-        light_accent: dark1,
-        light_ink: dark2,
+        light_accent,
+        light_ink,
         light_hover,
         light_on_accent,
     }
@@ -644,8 +701,30 @@ mod tests {
 
     #[test]
     fn custom_accent_keeps_text_legible_across_hover_in_both_themes() {
+        let dark_card = Palette::defaults(true).card;
+        let light_card = Palette::defaults(false).card;
         for rgb in [0x00ffff, 0x00ff00, 0xffff00, 0xff00ff, 0x0078d4, 0xd87a00, 0, 0xffffff] {
             let p = custom_accent_palette(rgb);
+            assert!(
+                contrast_ratio(p.dark_accent, dark_card) >= 3.0,
+                "dark accent #{rgb:06X} UI contrast"
+            );
+            assert!(
+                contrast_ratio(p.dark_ink, dark_card) >= 4.5,
+                "dark ink #{rgb:06X} text contrast"
+            );
+            assert!(
+                contrast_ratio(p.light_accent, light_card) >= 3.0,
+                "light accent #{rgb:06X} UI contrast"
+            );
+            assert!(
+                contrast_ratio(p.light_ink, light_card) >= 4.5,
+                "light ink #{rgb:06X} text contrast"
+            );
+            assert!(
+                contrast_ratio(rgb, swatch_checkmark_color(rgb)) >= 4.5,
+                "swatch checkmark #{rgb:06X} contrast"
+            );
             for (fill, hover, ink) in [
                 (p.light_accent, p.light_hover, p.light_on_accent),
                 (p.dark_accent, p.dark_hover, p.dark_on_accent),

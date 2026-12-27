@@ -1048,11 +1048,8 @@ impl Painter {
                         ))?;
                         t.draw_rounded_rect(&inset_rr(chip_bounds, 3.5, px), swatch_edge.as_ref(), px);
                         if c.selected {
-                            let luma = 0.2126 * ((value >> 16) & 255) as f32
-                                + 0.7152 * ((value >> 8) & 255) as f32
-                                + 0.0722 * (value & 255) as f32;
                             let mark = canvas_result(t.cached_solid_brush(color(
-                                if luma > 155.0 { 0x1b222c } else { 0xffffff },
+                                style::swatch_checkmark_color(value),
                             )))?;
                             t.clipped_icon(style::CHECK_MARK, &self.formats[4], &chip_rect.rect, mark.as_ref());
                         }
