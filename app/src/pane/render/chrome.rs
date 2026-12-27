@@ -253,6 +253,16 @@ impl Frame<'_, '_> {
         control_radius: f32,
         invalid: bool,
     ) -> Result<()> {
+        self.input_chrome_with_focus(bounds, control_radius, invalid, None)
+    }
+
+    pub(super) fn input_chrome_with_focus(
+        &self,
+        bounds: luciddesk_core::RectDip,
+        control_radius: f32,
+        invalid: bool,
+        focus: Option<ColorF>,
+    ) -> Result<()> {
         let target = self.target;
         let light_text = self.contrast.light_text;
         let palette = self.control_palette();
@@ -280,10 +290,15 @@ impl Frame<'_, '_> {
             );
             target.draw_elevation_border(&outer, grad, true, stroke);
         }
-        // Fluent 2 focused TextBox 2-DIP bottom accent (or danger) indicator bar.
+        // Tab titles supply their neutral selection color. Errors take precedence.
         let bar_h = (2.0_f32).min(rect.height() * 0.25);
-        let [br, bg, bb] = Palette::unpack_rgb(if invalid { palette.danger } else { palette.accent });
-        let bar_brush = canvas_result(target.cached_solid_brush(ColorF::new(br, bg, bb, 0.96)))?;
+        let color = if let Some(color) = focus && !invalid {
+            color
+        } else {
+            let [r, g, b] = Palette::unpack_rgb(if invalid { palette.danger } else { palette.accent });
+            ColorF::new(r, g, b, 0.96)
+        };
+        let bar_brush = canvas_result(target.cached_solid_brush(color))?;
         let inset = (radius * 0.45).min(rect.width() * 0.25);
         let bar = Rect::from_xywh(
             rect.left + inset,

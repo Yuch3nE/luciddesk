@@ -107,6 +107,12 @@ impl Probe {
 
 type Area = [i32; 4];
 
+#[derive(Clone, Copy, Hash, PartialEq, Eq)]
+enum ProbeKind {
+    Text,
+    Icon,
+}
+
 // The most time-sensitive change wins when several labels share a paint.
 #[derive(Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord)]
 enum Motion {
@@ -131,8 +137,8 @@ impl Motion {
 
 pub(super) struct Ink {
     sample: Option<Sample>,
-    areas: HashMap<(Area, bool), Probe>,
-    previous: HashMap<(Area, bool), Probe>,
+    areas: HashMap<(Area, ProbeKind), Probe>,
+    previous: HashMap<(Area, ProbeKind), Probe>,
     pub(super) pending: Redraw,
     motion: Motion,
     hold_until: Option<Instant>,
@@ -218,7 +224,7 @@ impl Ink {
         panel_light: Option<bool>,
         bounds: [f32; 4],
         previous: Option<bool>,
-        text: bool,
+        kind: ProbeKind,
         adaptive_shadow: bool,
         shadow_scale: f32,
     ) -> (bool, f32, Option<(f32, bool)>) {
@@ -231,7 +237,7 @@ impl Ink {
             };
             (light, shadow, None)
         } else {
-            sample.evaluate(bounds, previous, text)
+            sample.evaluate(bounds, previous, kind == ProbeKind::Text)
         };
         let shadow = if shadow_scale < 0.999 {
             (raw_shadow * shadow_scale * 20.0).round() / 20.0
@@ -264,7 +270,7 @@ impl Ink {
         let now = self
             .frame
             .map_or_else(Instant::now, |frame| frame.max(Instant::now()));
-        for (&(area, text), probe) in &mut self.areas {
+        for (&(area, kind), probe) in &mut self.areas {
             let bounds = area.map(|n| n as f32);
             let (light, shadow, split) = Self::evaluate_target(
                 sample,
@@ -272,7 +278,7 @@ impl Ink {
                 panel_light,
                 bounds,
                 Some(probe.light),
-                text,
+                kind,
                 adaptive_shadow,
                 shadow_scale,
             );
@@ -472,6 +478,16 @@ impl Ink {
         (tone, opacity)
     }
 
+    pub(super) fn indicator_tone(&mut self, bounds: [f32; 4], rect: Rect) -> f32 {
+        // Share the caption's history and transition. If its glyphs straddle a
+        // hard edge, use the center's ink for the whole mark, without a shadow.
+        let (tone, _, split) = self.style(bounds, Some(rect));
+        split.map_or(tone, |(edge, left_light)| {
+            let on_left = bounds[0] + bounds[2] * 0.5 < edge;
+            if on_left == left_light { 1.0 } else { 0.0 }
+        })
+    }
+
     pub(super) fn style(
         &mut self,
         bounds: [f32; 4],
@@ -480,23 +496,40 @@ impl Ink {
         let Some(sample) = &self.sample else {
             return (self.default_tone, None, None);
         };
+        let kind = if layout.is_some() { ProbeKind::Text } else { ProbeKind::Icon };
         let key = bounds.map(|n| n.round() as i32);
         let area = key.map(|n| n as f32);
-        let text = layout.is_some();
-        let key = (key, text);
+        let key = (key, kind);
         let mode = self.mode;
         let panel_light = self.panel_light;
         let adaptive_shadow = self.adaptive_shadow;
         let shadow_scale = self.shadow_scale;
-        let probe = self.areas.entry(key).or_insert_with(|| {
-            self.previous.remove(&key).unwrap_or_else(|| {
+        // Cover shadow taps, subpixel alignment and the pressed button offset.
+        let [x, y, w, h] = bounds;
+        let rect = layout.unwrap_or_else(|| Rect::from_xywh(x, y, w, h));
+        let scale = self.scale;
+        let pad = 3.2 * scale + 1.0;
+        let painted = RECT {
+            left: (rect.left * scale - pad).floor() as i32,
+            top: (rect.top * scale - pad).floor() as i32,
+            right: (rect.right * scale + pad).ceil() as i32,
+            bottom: (rect.bottom * scale + pad).ceil() as i32,
+        };
+        // Multiple runs can share a probe. Keep all their damage until the
+        // next full layout, including when only one run was repainted.
+        let probe = self.areas.entry(key)
+            .and_modify(|p| p.painted = super::redraw::union(p.painted, painted))
+            .or_insert_with(|| {
+                if let Some(previous) = self.previous.remove(&key) {
+                    return Probe { painted, ..previous };
+                }
                 let (light, shadow, split) = Self::evaluate_target(
                     sample,
                     mode,
                     panel_light,
                     area,
                     None,
-                    text,
+                    kind,
                     adaptive_shadow,
                     shadow_scale,
                 );
@@ -512,7 +545,7 @@ impl Ink {
                     None
                 };
                 Probe {
-                    painted: RECT::default(),
+                    painted,
                     light,
                     tone,
                     fade: None,
@@ -524,20 +557,7 @@ impl Ink {
                     split,
                     edge: ScalarMotion::settled(split.map_or(0., |s| s.0)),
                 }
-            })
-        });
-        // Cover shadow taps (including Windows +1.0/+2.8 DIP drop reach), subpixel
-        // alignment and the pressed button offset.
-        let [x, y, w, h] = bounds;
-        let rect = layout.unwrap_or_else(|| Rect::from_xywh(x, y, w, h));
-        let scale = self.scale;
-        let pad = 3.2 * scale + 1.0;
-        probe.painted = RECT {
-            left: (rect.left * scale - pad).floor() as i32,
-            top: (rect.top * scale - pad).floor() as i32,
-            right: (rect.right * scale + pad).ceil() as i32,
-            bottom: (rect.bottom * scale + pad).ceil() as i32,
-        };
+            });
         let tone = probe.frame(self.frame.filter(|_| probe.split.is_none()));
         let mut animating = probe.fade.is_some();
         if animating {
@@ -617,6 +637,51 @@ mod tests {
         let expected = ink.sample.as_ref().map(|_| 0.0);
         assert_eq!(ink.sample_style([0., 0., 20., 20.]), (1.0, expected));
         (tone, ink.finish())
+    }
+
+    #[test]
+    fn underline_shares_caption_fades_and_invalidation_even_while_sliding() {
+        let mut ink = Ink::default();
+        let now = Instant::now();
+        let tab = [120., 6., 120., 28.];
+        let title = Rect::from_xywh(128., 5., 104., 28.);
+        let mark = Rect::from_xywh(46., 34.5, 28., 2.5);
+        ink.sync(Some(Sample::split_at(300.)));
+        begin_local(&mut ink, true, false, Some(now));
+        assert_eq!(ink.style(tab, Some(title)).0, 1.);
+        assert_eq!(ink.indicator_tone(tab, mark), 1.);
+        assert_eq!(ink.areas.len(), 1);
+        // A caption-only partial redraw must retain the sliding mark's bounds.
+        begin_local(&mut ink, false, false, Some(now));
+        ink.style(tab, Some(title));
+        assert!(ink.sync(Some(Sample::split_at(0.))));
+        let damage = ink.pending.region().unwrap();
+        assert!(damage.left <= 46 && damage.right >= 232 && damage.top <= 5 && damage.bottom >= 37);
+        for elapsed in [Duration::ZERO, FADE / 2, FADE] {
+            begin_local(&mut ink, false, false, Some(now + elapsed));
+            let tone = ink.style(tab, Some(title)).0;
+            assert_eq!(ink.indicator_tone(tab, mark), tone);
+            if elapsed == FADE / 2 {
+                assert!(tone > 0. && tone < 1.);
+            }
+        }
+        begin_local(&mut ink, true, false, None);
+        assert_eq!(ink.style(tab, Some(title)).0, 0.);
+        assert!(ink.sync(Some(Sample::split_at(300.))));
+        assert!(ink.pending.region().unwrap().left > 100);
+    }
+
+    #[test]
+    fn underline_uses_one_tone_at_the_center_of_a_split_caption() {
+        let mut ink = Ink::default();
+        let tab = [0., 6., 200., 28.];
+        let mark = Rect::from_xywh(20., 34.5, 28., 2.5);
+        for (edge, expected) in [(72., 0.), (132., 1.)] {
+            ink.sync(Some(Sample::split_at(edge)));
+            begin_local(&mut ink, true, false, None);
+            assert!(ink.style(tab, Some(Rect::from_xywh(8., 5., 184., 28.))).2.is_some());
+            assert_eq!(ink.indicator_tone(tab, mark), expected);
+        }
     }
 
     #[test]

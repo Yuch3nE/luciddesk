@@ -458,8 +458,11 @@ impl State {
             if !intersects(b, damage) {
                 continue;
             }
-            let layout = (!matches!(run.glyphs, Glyphs::Button { .. })).then_some(run.rect);
-            let (tone, local, split) = ink.style(run.probe, layout);
+            let (tone, local, split) = match run.glyphs {
+                Glyphs::TabIndicator => (ink.indicator_tone(run.probe, run.rect), Some(0.0), None),
+                Glyphs::Button { .. } => ink.style(run.probe, None),
+                Glyphs::Color(_) | Glyphs::Label(_) => ink.style(run.probe, Some(run.rect)),
+            };
             let (left, right, edge) = split.map_or((tone, tone, 0.), |(x, light)| {
                 let left_ink = if light { 1. } else { 0. };
                 (left_ink, 1. - left_ink, x * scene.scale)

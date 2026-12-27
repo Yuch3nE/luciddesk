@@ -243,6 +243,8 @@ fn preview_is_transparent_to_header_hits_and_release_moves_only_one_tab() {
         preview.update(&s, a, point);
         assert!(preview.floating.is_some());
         let marker = preview.marker.as_ref().unwrap().0;
+        let [blue, green, red, _] = marker.color.to_le_bytes();
+        assert_eq!([blue, red], [green; 2]);
         let line_hit = target(&s, POINT { x: marker.x, y: marker.y + 1 }, a, b, grab).unwrap();
         assert_eq!(line_hit.active, d);
         assert_eq!(line_hit.slot, 0);

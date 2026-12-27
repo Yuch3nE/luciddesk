@@ -7,12 +7,21 @@
 
 /// Local surfaces only: never fill the pane body with these colors.
 pub(super) struct MaterialChrome {
+    pub tab_dark: bool,
     pub tab_active: windows_canvas::ColorF,
     pub tab_hover: windows_canvas::ColorF,
     pub tab_inactive: windows_canvas::ColorF,
     pub tab_incoming: windows_canvas::ColorF,
     pub card: windows_canvas::ColorF,
     pub card_border: windows_canvas::ColorF,
+}
+
+pub(super) fn tab_surface_dark(backdrop: luciddesk_core::Backdrop, dark: bool) -> bool {
+    if let luciddesk_core::Backdrop::Solid { color, .. } = backdrop {
+        luminance(luciddesk_window::control_style::Palette::unpack_rgb(color)) < 0.179
+    } else {
+        dark
+    }
 }
 
 pub(super) fn material_chrome(backdrop: luciddesk_core::Backdrop, dark: bool) -> MaterialChrome {
@@ -45,20 +54,17 @@ pub(super) fn material_chrome(backdrop: luciddesk_core::Backdrop, dark: bool) ->
     let edge_channel = if dark { 0.6 } else { 0.0 };
     // Use one subtle selection baseline with small material-specific corrections.
     // Material strength changes the cue gently; transparent panels still retain it.
-    let tab_dark = if let Backdrop::Solid { color, .. } = backdrop {
-        luminance([
-            (color >> 16 & 255) as f32 / 255.0,
-            (color >> 8 & 255) as f32 / 255.0,
-            (color & 255) as f32 / 255.0,
-        ]) < 0.179
-    } else { dark };
-    let tab_base = if tab_dark { 0.10 } else { 0.09 };
-    let material_weight = match backdrop.base() {
-        Backdrop::Acrylic | Backdrop::LiquidGlass => 1.08,
-        Backdrop::Mica => 1.0,
-        Backdrop::MicaAlt => 1.04,
-        Backdrop::Translucent { .. } => 1.12,
-        _ => 0.96,
+    let tab_dark = tab_surface_dark(backdrop, dark);
+    let tab_base = if tab_dark { 0.125 } else { 0.075 };
+    // Glass uses a neutral gradient. Its alpha is the peak at the upper
+    // highlight, not a black fill when a light theme sits on a dark photo.
+    let tab_peak = match backdrop.base() {
+        Backdrop::LiquidGlass => if tab_dark { 0.19 } else { 0.24 },
+        Backdrop::Acrylic => tab_base * 1.08,
+        Backdrop::Mica => tab_base,
+        Backdrop::MicaAlt => tab_base * 1.04,
+        Backdrop::Translucent { .. } => tab_base * 1.12,
+        _ => tab_base * 0.96,
     };
     let strength_weight = match backdrop {
         Backdrop::Solid { opacity, .. } | Backdrop::Translucent { opacity } => {
@@ -67,10 +73,11 @@ pub(super) fn material_chrome(backdrop: luciddesk_core::Backdrop, dark: bool) ->
         _ if backdrop.strength().is_some() => 0.9 + strength * 0.2,
         _ => 1.0,
     };
-    let tab_alpha = tab_base * material_weight * strength_weight;
-    let tab_channel = if tab_dark { 1.0 } else { 0.0 };
+    let tab_alpha = tab_peak * strength_weight;
+    let tab_channel = if tab_dark || backdrop.base() == Backdrop::LiquidGlass { 1.0 } else { 0.0 };
     let tab_fill = |alpha| ColorF::new(tab_channel, tab_channel, tab_channel, alpha);
     MaterialChrome {
+        tab_dark,
         tab_active: tab_fill(tab_alpha),
         tab_hover: tab_fill(tab_alpha * 0.4),
         tab_inactive: tab_fill(tab_alpha * 0.12),
@@ -560,8 +567,8 @@ mod tests {
                 let selected = material_chrome(Backdrop::Solid {
                     color: if dark { 0x202020 } else { 0xe9edf2 }, opacity,
                 }, dark).tab_active;
-                assert!(selected.a >= if dark { 0.085 } else { 0.077 });
-                assert!(selected.a <= if dark { 0.10 } else { 0.09 });
+                let range = if dark { 0.107..=0.125 } else { 0.064..=0.075 };
+                assert!(range.contains(&selected.a));
             }
         }
     }

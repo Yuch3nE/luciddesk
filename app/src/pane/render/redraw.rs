@@ -92,7 +92,7 @@ impl Redraw {
     }
 }
 
-fn union(a: RECT, b: RECT) -> RECT {
+pub(super) fn union(a: RECT, b: RECT) -> RECT {
     RECT {
         left: a.left.min(b.left),
         top: a.top.min(b.top),

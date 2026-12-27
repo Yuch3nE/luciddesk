@@ -2,21 +2,21 @@
 
 use super::super::animation::CubicBezier;
 use super::super::canvas::DrawPass;
-use super::super::theme::PanelContrast;
+use super::super::theme::{self, PanelContrast};
 use super::{ColorF, Rect, Result, RoundedRect, canvas_result};
 use crate::pane::{
     GroupModel,
     tabs::{TabStrip, drag::Lift},
 };
-use luciddesk_core::{PanelId, RectDip};
-use luciddesk_window::control_style::Palette;
+use luciddesk_core::{Backdrop, PanelId, RectDip};
+use luciddesk_window::control_style::ElevationGradient;
 use luciddesk_window::controls::motion::ScalarMotion;
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
-/// WinUI 3 / Fluent 2 SelectorBar selection indicator thickness (3 DIP circular pill).
-const INDICATOR_HEIGHT: f32 = 3.0;
-const INDICATOR_INSET: f32 = 10.0;
+const INDICATOR_HEIGHT: f32 = 2.5;
+const INDICATOR_WIDTH: f32 = 28.0;
+const GLASS_INDICATOR_WIDTH: f32 = 23.0;
 const SLIDE: Duration = Duration::from_millis(280);
 static INDICATOR_LEAD: CubicBezier = CubicBezier::new(0.1, 0.9, 0.2, 1.0);
 static INDICATOR_TRAIL: CubicBezier = CubicBezier::new(0.75, 0.0, 0.45, 1.0);
@@ -105,97 +105,129 @@ impl Reorder {
     }
 }
 
-fn rgb(hex: u32) -> ColorF {
-    let [r, g, b] = Palette::unpack_rgb(hex);
-    ColorF::new(r, g, b, 1.0)
-}
-
-pub(super) struct TabListChrome {
-    indicator: ColorF,
-    indicator_hover: ColorF,
+/// Both tab styles share a neutral text hierarchy. The surface follows
+/// the backdrop, while labels and the selection mark follow text contrast.
+pub(super) struct TabChrome {
+    pub buttons: bool,
+    pub glass: bool,
+    pub radius: f32,
+    pub material: theme::MaterialChrome,
     ink: f32,
-    secondary_alpha: f32,
-    hover_text_alpha: f32,
-    hover_fill_alpha: f32,
-    hover_indicator_alpha: f32,
+    text: [f32; 3],
+    indicator_alpha: f32,
 }
 
-impl TabListChrome {
-    pub fn new(contrast: &PanelContrast, controls: &Palette) -> Self {
-        let dark = contrast.light_text;
+impl TabChrome {
+    pub fn new(contrast: &PanelContrast, backdrop: Backdrop, dark: bool, buttons: bool) -> Self {
+        let glass = backdrop.base() == Backdrop::LiquidGlass;
         Self {
-            indicator: rgb(controls.accent),
-            indicator_hover: rgb(controls.primary_hover),
+            buttons,
+            glass,
+            radius: if buttons { 9.0 } else { 6.0 },
+            material: theme::material_chrome(backdrop, dark),
             ink: contrast.ink(),
-            // Fluent 2 TextFillColorSecondary / SubtleFillColorSecondary tokens.
-            secondary_alpha: if dark { 0.72 } else { 0.62 },
-            hover_text_alpha: if dark { 0.90 } else { 0.86 },
-            hover_fill_alpha: if dark { 0.0605 } else { 0.0373 },
-            hover_indicator_alpha: if dark { 0.26 } else { 0.20 },
+            text: if glass {
+                // Adaptive ink can switch polarity independently of the theme.
+                [0.78, 0.91, 1.0]
+            } else if contrast.light_text {
+                [0.73, 0.89, 0.98]
+            } else {
+                [theme::DARK_INK_HINT_ALPHA, 0.84, 0.93]
+            },
+            indicator_alpha: if glass { 0.90 } else if contrast.light_text { 0.86 } else { 0.72 },
         }
     }
 
-    pub fn text(&self, selected: f32, hover: f32) -> ColorF {
-        let s = selected.clamp(0.0, 1.0);
-        let h = hover.clamp(0.0, 1.0) * (1.0 - s);
-        let rest = self.secondary_alpha + (self.hover_text_alpha - self.secondary_alpha) * h;
-        let alpha = rest + (1.0 - rest) * s;
-        ColorF::new(self.ink, self.ink, self.ink, alpha)
-    }
-
-    pub fn hover_fill(&self, hover: f32) -> Option<ColorF> {
-        let h = hover.clamp(0.0, 1.0);
-        (h > 0.001).then(|| ColorF::new(self.ink, self.ink, self.ink, self.hover_fill_alpha * h))
-    }
-
-    pub fn hover_indicator(&self, hover: f32) -> Option<ColorF> {
-        let h = hover.clamp(0.0, 1.0);
-        (h > 0.001)
-            .then(|| ColorF::new(self.ink, self.ink, self.ink, self.hover_indicator_alpha * h))
+    pub fn text_alpha(&self, selected: f32, hover: f32) -> f32 {
+        let [rest, over, active] = self.text;
+        let base = rest + (over - rest) * hover;
+        base + (active - base) * selected
     }
 
     pub fn indicator(&self, hover: f32) -> ColorF {
-        let t = hover.clamp(0.0, 1.0);
-        ColorF::new(
-            self.indicator.r + (self.indicator_hover.r - self.indicator.r) * t,
-            self.indicator.g + (self.indicator_hover.g - self.indicator.g) * t,
-            self.indicator.b + (self.indicator_hover.b - self.indicator.b) * t,
-            1.0,
-        )
+        ColorF::new(self.ink, self.ink, self.ink, self.indicator_alpha + 0.09 * hover)
+    }
+
+    pub fn fill(&self, selected: f32, hover: f32, lift: f32) -> ColorF {
+        let mut tint = self.material.tab_active;
+        let selected = if self.buttons { selected } else { 0.0 };
+        let rest = self.material.tab_hover.a * hover;
+        if self.glass {
+            tint.a = rest + (tint.a * (1.0 + 0.09 * hover) - rest) * selected + 0.05 * lift;
+            return tint;
+        }
+        tint.a = rest + (tint.a - rest) * selected + 0.034 * lift;
+        tint
+    }
+
+    pub fn paint_fill(&self, target: &DrawPass<'_>, shape: &RoundedRect, tint: ColorF) -> Result<()> {
+        if self.glass {
+            // A bright lip and a translucent neutral body keep the wallpaper
+            // visible. The lower half still reads against nearly white glass.
+            const FROST: ElevationGradient = ElevationGradient {
+                top: [0.94, 0.94, 0.94, 1.0],
+                mid: [0.69, 0.69, 0.69, 0.82],
+                bottom: [0.61, 0.61, 0.61, 0.72],
+                stop: 0.28,
+            };
+            target.fill_linear_gradient_rounded_rect(shape, FROST, false, tint.a);
+        } else {
+            let brush = canvas_result(target.cached_solid_brush(tint))?;
+            target.fill_rounded_rect(shape, &*brush);
+        }
+        Ok(())
+    }
+
+    pub fn border(&self, selected: f32, hover: f32) -> ElevationGradient {
+        if self.glass {
+            return ElevationGradient {
+                top: [1.0, 1.0, 1.0, (0.41 + 0.10 * hover) * selected],
+                mid: [1.0, 1.0, 1.0, 0.15 * selected],
+                bottom: [0.10, 0.10, 0.10, 0.15 * selected],
+                stop: 0.46,
+            };
+        }
+        let tone = self.material.tab_active.r;
+        let (top, side, bottom, stop) = if self.material.tab_dark {
+            (0.17, 0.095, 0.055, 0.25)
+        } else {
+            (0.04, 0.065, 0.13, 0.75)
+        };
+        let edge = |a: f32| [tone, tone, tone, (a + 0.04 * hover) * selected];
+        ElevationGradient {
+            top: edge(top),
+            mid: edge(side),
+            bottom: edge(bottom),
+            stop,
+        }
     }
 }
 
-pub(super) fn indicator_span(bounds: RectDip) -> (f32, f32) {
-    // Preserve at least a circular dot on compressed left-aligned tabs.
-    let inset = INDICATOR_INSET.min((bounds.width - INDICATOR_HEIGHT).max(0.0) * 0.5);
-    (bounds.x + inset, bounds.x + bounds.width - inset)
+pub(super) fn indicator_span(bounds: RectDip, glass: bool) -> (f32, f32) {
+    let maximum = if glass { GLASS_INDICATOR_WIDTH } else { INDICATOR_WIDTH };
+    let width = (bounds.width - 12.0)
+        .clamp(INDICATOR_HEIGHT, maximum)
+        .min(bounds.width);
+    let center = bounds.x + bounds.width * 0.5;
+    (center - width * 0.5, center + width * 0.5)
 }
 
-pub(super) fn paint_indicator(
-    target: &DrawPass<'_>,
+pub(super) fn indicator_rect(
     left: f32,
     bottom: f32,
     right: f32,
     scale: f32,
-    opacity: f32,
-    color: ColorF,
-) -> Result<()> {
-    let width = right - left;
-    if width <= 0.0 || opacity <= 0.0 {
-        return Ok(());
-    }
+) -> Rect {
     let snap = |v: f32| (v * scale).round() / scale;
     let snapped_bottom = snap(bottom);
     let top = snap(bottom - INDICATOR_HEIGHT);
     let height = (snapped_bottom - top).max(1.0 / scale);
-    let brush = canvas_result(target.cached_solid_brush(ColorF::new(
-        color.r,
-        color.g,
-        color.b,
-        color.a * opacity,
-    )))?;
-    let rect = Rect::from_xywh(left, top, width, height);
-    let radius = (height * 0.5).min(width * 0.5);
+    Rect::from_xywh(left, top, right - left, height)
+}
+
+pub(super) fn paint_indicator(target: &DrawPass<'_>, rect: Rect, color: ColorF) -> Result<()> {
+    let brush = canvas_result(target.cached_solid_brush(color))?;
+    let radius = rect.height().min(rect.width()) * 0.5;
     target.fill_rounded_rect(&RoundedRect::uniform(rect, radius), &*brush);
     Ok(())
 }
@@ -420,12 +452,40 @@ mod tests {
 
     #[test]
     fn compressed_tabs_retain_a_visible_indicator() {
-        for width in [1.0_f32, 2.0, 8.0, 11.5, 12.0, 14.0, 72.0] {
-            let bounds = RectDip { x: 20.0, y: 6.0, width, height: 28.0 };
-            let (left, right) = indicator_span(bounds);
-            assert!(left >= bounds.x && right <= bounds.x + width);
-            assert!(right - left >= width.min(INDICATOR_HEIGHT));
-            assert_eq!((left + right) * 0.5, bounds.x + width * 0.5);
+        for glass in [false, true] {
+            for width in [1.0_f32, 2.0, 8.0, 11.5, 12.0, 14.0, 72.0] {
+                let bounds = RectDip { x: 20.0, y: 6.0, width, height: 28.0 };
+                let (left, right) = indicator_span(bounds, glass);
+                assert!(left >= bounds.x && right <= bounds.x + width);
+                assert!(right - left >= width.min(INDICATOR_HEIGHT));
+                assert_eq!((left + right) * 0.5, bounds.x + width * 0.5);
+            }
+        }
+    }
+
+    #[test]
+    fn glass_changes_the_finish_but_keeps_the_shared_tab_geometry() {
+        for dark in [false, true] {
+            let contrast = PanelContrast { light_text: dark, scrim: 0.0 };
+            for buttons in [false, true] {
+                let acrylic = TabChrome::new(&contrast, Backdrop::Acrylic, dark, buttons);
+                for strength in [0, 50, 100] {
+                    let glass = Backdrop::LiquidGlass.with_strength(strength);
+                    let chrome = TabChrome::new(&contrast, glass, dark, buttons);
+                    assert_eq!(chrome.radius, acrylic.radius);
+                    let idle = chrome.fill(0.0, 0.0, 0.0).a;
+                    let hover = chrome.fill(0.0, 1.0, 0.0).a;
+                    let active = chrome.fill(1.0, 0.0, 0.0).a;
+                    let lift = chrome.fill(1.0, 1.0, 1.0).a;
+                    assert_eq!(idle, 0.0);
+                    assert!(hover > idle && lift > hover && lift < 0.35);
+                    if buttons {
+                        assert!(active > hover && lift > active);
+                    } else {
+                        assert_eq!(active, 0.0);
+                    }
+                }
+            }
         }
     }
 
@@ -471,23 +531,26 @@ mod tests {
     }
 
     #[test]
-    fn tab_list_chrome_follows_control_palette_accent_and_hover_tokens() {
+    fn tab_states_keep_a_neutral_hierarchy_on_both_surfaces() {
         for dark in [false, true] {
-            let contrast = PanelContrast { light_text: dark, scrim: 0.0 };
-            let mut palette = Palette::for_theme(dark);
-            palette.accent = 0x12_34_56;
-            palette.primary_hover = 0x65_43_21;
-            let chrome = TabListChrome::new(&contrast, &palette);
-            let rest = chrome.indicator(0.0);
-            let hover = chrome.indicator(1.0);
-            assert!((rest.r - 0x12 as f32 / 255.0).abs() < 0.002);
-            assert!((rest.g - 0x34 as f32 / 255.0).abs() < 0.002);
-            assert!((rest.b - 0x56 as f32 / 255.0).abs() < 0.002);
-            assert!((hover.r - 0x65 as f32 / 255.0).abs() < 0.002);
-            assert!(chrome.text(1.0, 0.0).a > chrome.text(0.0, 1.0).a);
-            assert!(chrome.text(0.0, 1.0).a > chrome.text(0.0, 0.0).a);
-            assert!(chrome.hover_fill(0.0).is_none() && chrome.hover_fill(1.0).is_some());
-            assert!(chrome.hover_indicator(0.0).is_none() && chrome.hover_indicator(1.0).is_some());
+            for buttons in [false, true] {
+                let contrast = PanelContrast { light_text: dark, scrim: 0.0 };
+                let chrome = TabChrome::new(&contrast, luciddesk_core::Backdrop::Mica, dark, buttons);
+                let rest = chrome.text_alpha(0.0, 0.0);
+                let hover = chrome.text_alpha(0.0, 1.0);
+                let active = chrome.text_alpha(1.0, 0.0);
+                assert!(rest < hover && hover < active);
+                assert_eq!(chrome.fill(0.0, 0.0, 0.0).a, 0.0);
+                assert_eq!(chrome.fill(1.0, 0.0, 0.0).a > 0.0, buttons);
+                for t in [0.0, 0.3, 1.0] {
+                    let line = chrome.indicator(t);
+                    assert_eq!(line.r, contrast.ink());
+                    for c in [line, chrome.fill(t, 1.0, 0.0), chrome.fill(t, 1.0, 1.0)] {
+                        assert_eq!([c.r, c.b], [c.g; 2]);
+                        assert!((0.0..1.0).contains(&c.a));
+                    }
+                }
+            }
         }
     }
 

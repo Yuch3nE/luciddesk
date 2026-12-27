@@ -516,6 +516,12 @@ static PANEL_SHADOW_RENDER: std::sync::Mutex<()> = std::sync::Mutex::new(());
 #[test]
 fn button_tabs_cache_only_settled_border_gradients() {
     let _sta = crate::pane::test_support::apartment();
+    for backdrop in [luciddesk_core::Backdrop::Acrylic, luciddesk_core::Backdrop::LiquidGlass] {
+        check_tab_gradient_cache(backdrop);
+    }
+}
+
+fn check_tab_gradient_cache(backdrop: luciddesk_core::Backdrop) {
     let device = GpuDevice::new_warp().unwrap();
     let (w, h) = (520, 260);
     let bitmap = canvas::Offscreen::new(&device, w, h).unwrap();
@@ -524,6 +530,7 @@ fn button_tabs_cache_only_settled_border_gradients() {
     let [one, two] = [1, 2].map(luciddesk_core::PanelId::new);
     model.tabs = vec![(one, "One".into()), (two, "Two".into())];
     model.active_tab = one;
+    model.backdrop = backdrop;
     model.tab_style = crate::pane::interface_flags::TabStyle::Button;
 
     // Warm both endpoints, then sample an in-flight hover on the active tab.
@@ -538,6 +545,149 @@ fn button_tabs_cache_only_settled_border_gradients() {
     model.hovered_tab = None;
     renderer.paint_animated(&bitmap.target, w, h, 1.0, &model, true, false).unwrap();
     assert_eq!(renderer.frame_cache.borrow().gradient_count(), settled);
+}
+
+#[test]
+fn tab_underline_follows_the_active_caption_across_materials_and_themes() {
+    use crate::pane::{acrylic::refraction::Sample, interface_flags::TabStyle, tabs};
+    use luciddesk_core::{AdaptiveText, Backdrop, PanelId, PanelText, TextShadow};
+    let _sta = crate::pane::test_support::apartment();
+    let mut model = sample_model();
+    let [a, b] = [1, 2].map(PanelId::new);
+    model.tabs = vec![(a, "游戏".into()), (b, "社交娱乐".into())];
+    model.active_tab = b;
+    model.tab_left_aligned = false;
+    model.tab_style = TabStyle::Tab;
+    model.options.text = PanelText::Auto;
+    model.options.text_protection = false;
+    model.options.text_shadow = TextShadow::Off;
+    model.items.clear();
+    let mut renderer = Renderer::new().unwrap();
+    let bounds = tabs::strip(&model, 464.0)[1].1;
+    let x = ((bounds.x + bounds.width * 0.5) * 1.5) as usize;
+    for material in [
+        Backdrop::Acrylic.with_strength(0),
+        Backdrop::Mica.with_strength(0),
+        Backdrop::Solid { color: 0x0080_8080, opacity: 0.1 },
+        Backdrop::LiquidGlass,
+    ] {
+        model.backdrop = material;
+        let y = if material == Backdrop::LiquidGlass { 51 } else { 54 };
+        for (mode, dark, edge, light) in [
+            (AdaptiveText::Local, false, 500., true),
+            (AdaptiveText::Local, true, 0., false),
+            (AdaptiveText::Panel, false, 500., true),
+            (AdaptiveText::Panel, true, 0., false),
+        ] {
+            model.dark = dark;
+            model.options.adaptive_text = mode;
+            renderer.ink.sync(Some(Sample::split_at(edge)));
+            let pixels = renderer.pixels(696, 60, 1.5, &model).unwrap();
+            let pixel = |x: usize, y: usize| &pixels[(y * 696 + x) * 4..][..4];
+            let title = (18..40).flat_map(|j| (x - 30..x + 30).map(move |i| pixel(i, j)))
+                .max_by_key(|p| p[3]).unwrap();
+            assert!(title[3] > 200);
+            assert_eq!(title[0] > 128, light);
+            let mark = pixel(x, y);
+            assert!(mark[3] > 165);
+            assert_eq!(mark[0] > 128, light, "{material:?}, {mode:?}, dark={dark}, {mark:?}");
+            assert_eq!(mark[..3], [mark[0]; 3]);
+        }
+    }
+}
+
+#[test]
+fn glass_tab_indicator_tracks_local_ink_and_buttons_keep_a_translucent_rim() {
+    use crate::pane::{acrylic::refraction::Sample, interface_flags::TabStyle, tabs};
+    use luciddesk_core::{AdaptiveText, Backdrop, PanelId, TextShadow};
+
+    let _sta = crate::pane::test_support::apartment();
+    let mut model = sample_model();
+    let [a, b] = [1, 2].map(PanelId::new);
+    model.tabs = vec![(a, "游戏".into()), (b, "社交娱乐".into())];
+    model.active_tab = a;
+    model.tab_left_aligned = false;
+    model.backdrop = Backdrop::LiquidGlass;
+    model.options.text_protection = false;
+    model.options.text_shadow = TextShadow::Auto;
+    model.options.adaptive_text = AdaptiveText::Local;
+    model.items.clear();
+    let mut renderer = Renderer::new().unwrap();
+    for dark in [false, true] {
+        model.dark = dark;
+        model.tab_style = TabStyle::Tab;
+        let bounds = tabs::strip(&model, 464.0)[0].1;
+        let center = ((bounds.x + bounds.width * 0.5) * 1.5) as usize;
+        for (split, light) in [(500.0, true), (0.0, false), (500.0, true)] {
+            renderer.ink.sync(Some(Sample::split_at(split)));
+            let pixels = renderer.pixels(696, 60, 1.5, &model).unwrap();
+            let i = (51 * 696 + center) * 4;
+            let p = &pixels[i..i + 4];
+            assert!(p[3] > 210);
+            assert_eq!(p[0], if light { p[3] } else { 0 });
+        }
+        model.tab_style = TabStyle::Button;
+        let pixels = renderer.pixels(464, 40, 1.0, &model).unwrap();
+        let sample = |y: usize| {
+            let i = (y * 464 + 32) * 4;
+            (pixels[i], pixels[i + 3])
+        };
+        let (highlight, rim) = sample(6);
+        let (gray, body) = sample(20);
+        assert!(rim > body && highlight > gray && gray > 0);
+        assert!((25..75).contains(&body) && rim < 190);
+    }
+}
+
+#[test]
+fn tab_overlays_are_neutral_across_styles_materials_and_interactions() {
+    use crate::pane::{interface_flags::TabStyle, model::TitleEditing, tabs::drag::Lift};
+    use luciddesk_core::{Backdrop, PanelId};
+
+    let _sta = crate::pane::test_support::apartment();
+    let [a, b, c] = [1, 2, 3].map(PanelId::new);
+    let mut model = sample_model();
+    model.items.clear();
+    model.tabs = vec![(a, "Work".into()), (b, "Notes".into())];
+    model.tab_left_aligned = false;
+    model.active_tab = a;
+    model.hovered_tab = Some(b);
+    model.show_background = true;
+    let mut renderer = Renderer::new().unwrap();
+    for dark in [false, true] {
+        model.dark = dark;
+        for backdrop in [
+            Backdrop::Mica, Backdrop::MicaAlt, Backdrop::Acrylic, Backdrop::LiquidGlass,
+            Backdrop::Translucent { opacity: 0.5 },
+            Backdrop::solid_default(!dark),
+        ] {
+            model.backdrop = backdrop;
+            for style in [TabStyle::Tab, TabStyle::Button] {
+                model.tab_style = style;
+                // Read the transparent header layer before desktop composition.
+                let check = |renderer: &mut Renderer, model: &GroupModel| {
+                    let pixels = renderer.pixels(360, HEADER as u32, 1.0, model).unwrap();
+                    assert!(pixels.chunks_exact(4).any(|p| p[3] > 150));
+                    for p in pixels.chunks_exact(4) {
+                        assert!(
+                            p[0].abs_diff(p[1]) <= 1 && p[2].abs_diff(p[1]) <= 1,
+                            "unexpected color {p:?} for {style:?}, {backdrop:?}, dark={dark}"
+                        );
+                    }
+                };
+                check(&mut renderer, &model);
+                renderer.lift_tab(Some(Lift::new(a, 0, 24.0)));
+                check(&mut renderer, &model);
+                renderer.lift_tab(None);
+                model.title_editing = Some(TitleEditing { target: Some(a), invalid: false });
+                check(&mut renderer, &model);
+                model.title_editing = None;
+                model.merge_preview.push((c, "More".into()));
+                check(&mut renderer, &model);
+                model.merge_preview.clear();
+            }
+        }
+    }
 }
 
 #[test]
@@ -1839,6 +1989,7 @@ fn gpu_shadow_tracks_ink_at_fractional_dpi() {
 
 fn check_wallpaper_regions(layered: bool, shader: bool) {
     use crate::pane::acrylic::refraction::Sample;
+    use luciddesk_core::{Backdrop, TextShadowStyle};
     let _sta = crate::pane::test_support::apartment();
     let device = GpuDevice::new_warp().unwrap();
     let (w, h) = (731, 359);
@@ -1847,15 +1998,16 @@ fn check_wallpaper_regions(layered: bool, shader: bool) {
     let overlay = layered.then(|| canvas::Offscreen::new(&device, w, h).unwrap());
     let mut local = Renderer::new().unwrap();
     let mut reference = Renderer::new().unwrap();
-    for (scale, list, tabs, empty, shadow_style) in [
-        (1.5, false, false, false, luciddesk_core::TextShadowStyle::Windows),
-        (1.25, true, false, false, luciddesk_core::TextShadowStyle::Soft),
-        (1.75, false, true, false, luciddesk_core::TextShadowStyle::Windows),
-        (1.25, false, false, true, luciddesk_core::TextShadowStyle::Soft),
+    for (scale, list, tabs, empty, shadow_style, material) in [
+        (1.5, false, false, false, TextShadowStyle::Windows, Backdrop::LiquidGlass),
+        (1.25, true, false, false, TextShadowStyle::Soft, Backdrop::LiquidGlass),
+        (1.75, false, true, false, TextShadowStyle::Windows, Backdrop::LiquidGlass),
+        (1.5, false, true, false, TextShadowStyle::Soft, Backdrop::Acrylic.with_strength(0)),
+        (1.25, false, false, true, TextShadowStyle::Soft, Backdrop::LiquidGlass),
     ] {
         let mut model = sample_model();
         model.title = "设计资源 Design resources".into();
-        model.backdrop = luciddesk_core::Backdrop::LiquidGlass;
+        model.backdrop = material;
         model.options.text_protection = false;
         model.options.adaptive_text = luciddesk_core::AdaptiveText::Local;
         model.options.text_shadow = luciddesk_core::TextShadow::Auto;
@@ -1869,6 +2021,7 @@ fn check_wallpaper_regions(layered: bool, shader: bool) {
             model.folder = Some(std::path::PathBuf::from(r"C:\Documents"));
         }
         if tabs {
+            model.tab_style = crate::pane::interface_flags::TabStyle::Tab;
             model.tabs = vec![(luciddesk_core::PanelId::new(1), "工作".into()),
                 (luciddesk_core::PanelId::new(2), "Design resources".into())];
             model.active_tab = luciddesk_core::PanelId::new(1);

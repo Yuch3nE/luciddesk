@@ -14,6 +14,7 @@ mod gpu;
 pub(super) enum Glyphs {
     Color(Rc<canvas::ColorLayout>),
     Label(TextLayout),
+    TabIndicator,
     Button {
         glyph: &'static str,
         format: TextFormat,
@@ -38,6 +39,10 @@ impl Run {
     ) -> Result<()> {
         let rect = self.rect;
         match &self.glyphs {
+            Glyphs::TabIndicator => {
+                let tone = ink.indicator_tone(self.probe, rect);
+                super::tabview::paint_indicator(target, rect, ColorF::new(tone, tone, tone, self.alpha))
+            }
             Glyphs::Label(layout) => {
                 ink.draw(target, self.probe, rect, self.alpha, fallback, |color| {
                     target.clipped_layout_in(layout, &rect, color);
