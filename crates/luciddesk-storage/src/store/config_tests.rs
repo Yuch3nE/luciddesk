@@ -786,3 +786,28 @@ fn allocated_panel_counter_keeps_a_real_last_id_after_deletion() {
     let store = WorkspaceStore::open(&dir.path().join("workspace.db")).unwrap();
     assert_eq!(store.panel_id_high_water().unwrap(), id.get());
 }
+
+#[test]
+fn accent_color_defaults_to_system_round_trips_and_rejects_invalid_values() {
+    let (dir, store) = open();
+    assert_eq!(store.preference("accent_color").unwrap().as_deref(), Some("system"));
+
+    store.save_preference("accent_color", "#E3008C").unwrap();
+    drop(store);
+    let reopened = WorkspaceStore::open(&dir.path().join("workspace.db")).unwrap();
+    assert_eq!(reopened.preference("accent_color").unwrap().as_deref(), Some("#E3008C"));
+    let toml = std::fs::read_to_string(dir.path().join("config.toml")).unwrap();
+    assert!(toml.contains("accent = \"#E3008C\""));
+
+    reopened.save_preference("accent_color", "system").unwrap();
+    drop(reopened);
+    let reopened = WorkspaceStore::open(&dir.path().join("workspace.db")).unwrap();
+    assert_eq!(reopened.preference("accent_color").unwrap().as_deref(), Some("system"));
+
+    for invalid in ["'auto'", "'#123'", "'0078D4'", "'#GGGGGG'", "123"] {
+        let doc = format!("config_version = 1\n[appearance]\naccent = {invalid}\n")
+            .parse()
+            .unwrap();
+        assert!(config::decode(&doc).is_err(), "expected invalid accent {invalid}");
+    }
+}

@@ -1015,11 +1015,14 @@ impl Painter {
                         t.draw_rounded_rect(&inset_rr(c.bounds, 0.0, px), accent, px);
                     }
                     let swatch = match c.action {
-                        Action::ColorPreset(value) => Some(value),
+                        Action::ColorPreset(value) | Action::AccentPreset(value) => Some(value),
                         // A panel's preview can differ from the settings window's material.
                         Action::SolidColor if c.label.is_empty() => s.previews.iter().find_map(|(_, material)| {
                             if let Backdrop::Solid { color, .. } = material { Some(*color) } else { None }
                         }),
+                        Action::AccentColorEdit if c.label.is_empty() => {
+                            Some(super::super::interface_flags::last_custom_accent())
+                        }
                         _ => None,
                     };
                     if let Some(value) = swatch {

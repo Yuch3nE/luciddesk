@@ -21,7 +21,7 @@ pub const COMBO_FOCUS_RADIUS: f32 = 7.0;
 pub const PILL_WIDTH: f32 = 3.0;
 pub const PILL_HEIGHT: f32 = 16.0;
 pub const PILL_RADIUS: f32 = 1.5;
-pub const ITEM_RADIUS: f32 = 3.0;
+pub const ITEM_RADIUS: f32 = 4.0;
 pub const ITEM_INSET: f32 = 5.0;
 pub const ITEM_TEXT_INSET: f32 = 11.0;
 pub const CAPTION_HEIGHT: f32 = 40.0;
@@ -95,11 +95,218 @@ pub fn panel_border_gradient(dark: bool, opacity: f32) -> ElevationGradient {
     }
 }
 
-/// WinUI `SurfaceStrokeColorFlyout`: one flat hairline around overlay surfaces.
+/// Fluent 2 subtle elevation rim shared by dropdown pickers and overlay flyouts.
 pub fn flyout_stroke(dark: bool, opacity: f32) -> ElevationGradient {
-    let alpha = if dark { 0.06 } else { 0.20 } * opacity.clamp(0.0, 1.0);
-    let stop = [0.0, 0.0, 0.0, alpha];
-    ElevationGradient { top: stop, mid: stop, bottom: stop, stop: 0.5 }
+    let opacity = opacity.clamp(0.0, 1.0);
+    if dark {
+        ElevationGradient {
+            top: [1.0, 1.0, 1.0, 0.12 * opacity],
+            mid: [1.0, 1.0, 1.0, 0.08 * opacity],
+            bottom: [0.0, 0.0, 0.0, 0.18 * opacity],
+            stop: 0.20,
+        }
+    } else {
+        ElevationGradient {
+            top: [0.0, 0.0, 0.0, 0.09 * opacity],
+            mid: [0.0, 0.0, 0.0, 0.11 * opacity],
+            bottom: [0.0, 0.0, 0.0, 0.17 * opacity],
+            stop: 0.80,
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+struct AccentPalette {
+    base: u32,
+    dark_accent: u32,
+    dark_ink: u32,
+    dark_hover: u32,
+    dark_on_accent: u32,
+    light_accent: u32,
+    light_ink: u32,
+    light_hover: u32,
+    light_on_accent: u32,
+}
+
+static SYSTEM_ACCENT: std::sync::RwLock<Option<AccentPalette>> = std::sync::RwLock::new(None);
+static ACCENT_OVERRIDE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(u32::MAX);
+
+fn rgb_luma(rgb: u32) -> f32 {
+    let [r, g, b] = Palette::unpack_rgb(rgb);
+    0.2126 * r + 0.7152 * g + 0.0722 * b
+}
+
+fn mix_rgb(a: u32, b: u32, t: f32) -> u32 {
+    let t = t.clamp(0.0, 1.0);
+    let mix = |shift: u32| {
+        let ca = ((a >> shift) & 255) as f32;
+        let cb = ((b >> shift) & 255) as f32;
+        (ca + (cb - ca) * t).round().clamp(0.0, 255.0) as u32
+    };
+    (mix(16) << 16) | (mix(8) << 8) | mix(0)
+}
+
+fn on_accent_for(rgb: u32) -> u32 {
+    if rgb_luma(rgb) >= 0.42 {
+        0x0b141c
+    } else {
+        0xffffff
+    }
+}
+
+fn relative_luminance(rgb: u32) -> f32 {
+    let [r, g, b] = Palette::unpack_rgb(rgb).map(|v| {
+        if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) }
+    });
+    0.2126 * r + 0.7152 * g + 0.0722 * b
+}
+
+// The foreground stays fixed throughout the hover animation. Custom hover
+// candidates only lighten the fill, so protect white ink across the whole ramp.
+fn custom_hover_and_ink(fill: u32, hover: u32) -> (u32, u32) {
+    const MIN_RATIO: f32 = 4.5;
+    const DARK: u32 = 0x0b141c;
+    let luminance = relative_luminance(fill);
+    if 1.05 / (luminance + 0.05) >= MIN_RATIO {
+        let hover = if 1.05 / (relative_luminance(hover) + 0.05) >= MIN_RATIO {
+            hover
+        } else {
+            mix_rgb(fill, 0, 0.10)
+        };
+        (hover, 0xffffff)
+    } else {
+        let ink = if (luminance + 0.05) / (relative_luminance(DARK) + 0.05) >= MIN_RATIO {
+            DARK
+        } else {
+            0
+        };
+        (hover, ink)
+    }
+}
+
+fn custom_accent_palette(rgb: u32) -> AccentPalette {
+    let base = rgb & 0x00ff_ffff;
+    let luma = rgb_luma(base);
+    // Keep custom dark-theme accents luminous enough over dark surfaces.
+    let dark_lift = if luma < 0.44 {
+        ((0.44 - luma) / (1.0 - luma).max(0.05)).clamp(0.18, 0.62)
+    } else {
+        0.12
+    };
+    let dark_accent = mix_rgb(base, 0xffffff, dark_lift);
+    let (dark_hover, dark_on_accent) =
+        custom_hover_and_ink(dark_accent, mix_rgb(dark_accent, 0xffffff, 0.14));
+    let dark_ink = mix_rgb(dark_accent, 0xffffff, 0.28);
+
+    // Keep custom light-theme accents grounded enough over white cards.
+    let light_darken = if luma > 0.36 {
+        ((luma - 0.32) / luma.max(0.05)).clamp(0.14, 0.52)
+    } else {
+        0.08
+    };
+    let light_accent = mix_rgb(base, 0x000000, light_darken);
+    let light_ink = mix_rgb(light_accent, 0x000000, 0.16);
+    let (light_hover, light_on_accent) =
+        custom_hover_and_ink(light_accent, mix_rgb(light_accent, base, 0.55));
+
+    AccentPalette {
+        base,
+        dark_accent,
+        dark_ink,
+        dark_hover,
+        dark_on_accent,
+        light_accent,
+        light_ink,
+        light_hover,
+        light_on_accent,
+    }
+}
+
+fn query_system_accent() -> Option<AccentPalette> {
+    use windows::UI::ViewManagement::{UIColorType, UISettings};
+    let settings = UISettings::new().ok()?;
+    let color = |kind| -> Option<u32> {
+        let c = settings.GetColorValue(kind).ok()?;
+        Some((u32::from(c.R) << 16) | (u32::from(c.G) << 8) | u32::from(c.B))
+    };
+    let base = color(UIColorType::Accent)?;
+    let light1 = color(UIColorType::AccentLight1).unwrap_or(base);
+    let light2 = color(UIColorType::AccentLight2).unwrap_or(light1);
+    let light3 = color(UIColorType::AccentLight3).unwrap_or(light2);
+    let dark1 = color(UIColorType::AccentDark1).unwrap_or(base);
+    let dark2 = color(UIColorType::AccentDark2).unwrap_or(dark1);
+    Some(AccentPalette {
+        base,
+        dark_accent: light2,
+        dark_ink: light3,
+        dark_hover: light1,
+        dark_on_accent: on_accent_for(light2),
+        light_accent: dark1,
+        light_ink: dark2,
+        light_hover: base,
+        light_on_accent: on_accent_for(dark1),
+    })
+}
+
+/// Re-read the Windows system accent color after `WM_SETTINGCHANGE` / `WM_THEMECHANGED`.
+pub fn refresh_system_accent() {
+    if let Ok(mut guard) = SYSTEM_ACCENT.write() {
+        *guard = query_system_accent();
+    }
+}
+
+/// Active global accent policy (`System` follows Windows; `Custom` derives dark/light shades).
+pub fn accent_color() -> luciddesk_core::AccentColor {
+    let raw = ACCENT_OVERRIDE.load(std::sync::atomic::Ordering::Relaxed);
+    if raw == u32::MAX {
+        luciddesk_core::AccentColor::System
+    } else {
+        luciddesk_core::AccentColor::Custom(raw & 0x00ff_ffff)
+    }
+}
+
+pub fn set_accent_color(value: luciddesk_core::AccentColor) {
+    let raw = match value {
+        luciddesk_core::AccentColor::System => u32::MAX,
+        luciddesk_core::AccentColor::Custom(rgb) => rgb & 0x00ff_ffff,
+    };
+    ACCENT_OVERRIDE.store(raw, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Current Windows system base accent RGB (falling back to Win11 default blue).
+pub fn system_accent_rgb() -> u32 {
+    system_accent().map_or(luciddesk_core::AccentColor::DEFAULT_CUSTOM, |a| a.base)
+}
+
+fn system_accent() -> Option<AccentPalette> {
+    if let Ok(guard) = SYSTEM_ACCENT.read()
+        && let Some(cached) = *guard
+    {
+        return Some(cached);
+    }
+    let queried = query_system_accent();
+    if let Ok(mut guard) = SYSTEM_ACCENT.write() {
+        *guard = queried;
+    }
+    queried
+}
+
+fn active_accent() -> Option<AccentPalette> {
+    match accent_color() {
+        luciddesk_core::AccentColor::System => system_accent(),
+        luciddesk_core::AccentColor::Custom(rgb) => {
+            // Palette lookup runs for every control. Recompute only on color changes.
+            thread_local! {
+                static CUSTOM: std::cell::Cell<Option<AccentPalette>> = const { std::cell::Cell::new(None) };
+            }
+            if let Some(palette) = CUSTOM.get().filter(|p| p.base == rgb) {
+                return Some(palette);
+            }
+            let palette = custom_accent_palette(rgb);
+            CUSTOM.set(Some(palette));
+            Some(palette)
+        }
+    }
 }
 
 /// Colors are stored as 0xRRGGBB, independent of either renderer.
@@ -136,7 +343,8 @@ pub struct Palette {
 }
 
 impl Palette {
-    pub const fn for_theme(dark: bool) -> Self {
+    /// Static Win11 baseline palette used as fallback when system accent lookup is unavailable.
+    pub const fn defaults(dark: bool) -> Self {
         if dark {
             Self {
                 dark: true,
@@ -167,7 +375,7 @@ impl Palette {
                 toggle_off_border_hover: 0xb2b2b2,
                 toggle_off_thumb: 0xcacaca,
                 segment_active: 0x3e3e3e,
-                slider_thumb: 0x4a4a4a,
+                slider_thumb: 0x454545,
             }
         } else {
             Self {
@@ -202,6 +410,26 @@ impl Palette {
                 slider_thumb: 0xffffff,
             }
         }
+    }
+
+    pub fn for_theme(dark: bool) -> Self {
+        let mut palette = Self::defaults(dark);
+        if let Some(sys) = active_accent() {
+            if dark {
+                palette.accent = sys.dark_accent;
+                palette.accent_ink = sys.dark_ink;
+                palette.primary_hover = sys.dark_hover;
+                palette.on_accent = sys.dark_on_accent;
+                palette.info = sys.dark_ink;
+            } else {
+                palette.accent = sys.light_accent;
+                palette.accent_ink = sys.light_ink;
+                palette.primary_hover = sys.light_hover;
+                palette.on_accent = sys.light_on_accent;
+                palette.info = sys.light_accent;
+            }
+        }
+        palette
     }
 
     pub const fn unpack_rgb(rgb: u32) -> [f32; 3] {
@@ -313,4 +541,62 @@ impl Palette {
 
 pub const fn colorref(rgb: u32) -> u32 {
     ((rgb & 0xff) << 16) | (rgb & 0xff00) | (rgb >> 16)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use luciddesk_core::AccentColor;
+
+    struct RestoreAccent(AccentColor);
+    impl Drop for RestoreAccent {
+        fn drop(&mut self) {
+            set_accent_color(self.0);
+        }
+    }
+
+    #[test]
+    fn custom_accent_keeps_text_legible_across_hover_in_both_themes() {
+        for rgb in [0x00ffff, 0x00ff00, 0xffff00, 0xff00ff, 0x0078d4, 0xd87a00, 0, 0xffffff] {
+            let p = custom_accent_palette(rgb);
+            for (fill, hover, ink) in [
+                (p.light_accent, p.light_hover, p.light_on_accent),
+                (p.dark_accent, p.dark_hover, p.dark_on_accent),
+            ] {
+                for step in 0..=10 {
+                    let bg = relative_luminance(mix_rgb(fill, hover, step as f32 / 10.0));
+                    let fg = relative_luminance(ink);
+                    let ratio = (bg.max(fg) + 0.05) / (bg.min(fg) + 0.05);
+                    assert!(ratio >= 4.5, "accent #{rgb:06X}, step {step}, ratio {ratio}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn custom_accent_color_derives_dark_and_light_palettes_with_contrast() {
+        let _restore = RestoreAccent(accent_color());
+
+        set_accent_color(AccentColor::Custom(0xE3008C));
+        assert_eq!(accent_color(), AccentColor::Custom(0xE3008C));
+        let dark = Palette::for_theme(true);
+        let light = Palette::for_theme(false);
+        assert_ne!(dark.accent, light.accent);
+        assert!(rgb_luma(dark.accent) > rgb_luma(light.accent));
+        assert_eq!(dark.info, dark.accent_ink);
+        assert_eq!(light.info, light.accent);
+
+        // Bright yellow custom accent should use dark ink on accent surfaces.
+        set_accent_color(AccentColor::Custom(0xF7D748));
+        let bright_dark = Palette::for_theme(true);
+        assert_eq!(bright_dark.on_accent, 0x0b141c);
+
+        // Deep navy custom accent should use light ink on light-theme accent surfaces.
+        set_accent_color(AccentColor::Custom(0x102060));
+        let deep_light = Palette::for_theme(false);
+        assert_eq!(deep_light.on_accent, 0xffffff);
+
+        set_accent_color(AccentColor::System);
+        assert_eq!(accent_color(), AccentColor::System);
+    }
 }

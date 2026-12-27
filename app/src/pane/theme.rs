@@ -353,6 +353,9 @@ pub(super) fn handle_system_message(
             if message == WM_SETTINGCHANGE {
                 luciddesk_window::controls::motion::refresh_animations_enabled();
             }
+            if matches!(message, WM_SETTINGCHANGE | WM_THEMECHANGED) {
+                luciddesk_window::control_style::refresh_system_accent();
+            }
             refresh_theme();
         }
         WM_POWERBROADCAST | super::composition::SYSTEM_EFFECTS_CHANGED => {}

@@ -209,6 +209,36 @@ pub(super) fn execute(context: Context<'_>, action: &Action, bounds: Option<Rect
             *context.hover = None;
             invalidate = true;
         }
+        Action::AccentColorEdit => {
+            *context.page = ACCENT_COLOR_PAGE;
+            *context.focus = None;
+            *context.hover = None;
+            invalidate = true;
+        }
+        Action::AccentPreset(color) => {
+            if let Err(error) = handle(
+                &state,
+                selected,
+                Event::SetAccentColor(luciddesk_core::AccentColor::Custom(*color)),
+            ) {
+                window::error_for(hwnd, &error);
+            }
+        }
+        Action::AccentReset => {
+            match handle(
+                &state,
+                selected,
+                Event::SetAccentColor(luciddesk_core::AccentColor::System),
+            ) {
+                Ok(_) => {
+                    *context.page = 0;
+                    *context.focus = None;
+                    *context.hover = None;
+                    invalidate = true;
+                }
+                Err(error) => window::error_for(hwnd, &error),
+            }
+        }
         Action::ColorPreset(color) => {
             if let Backdrop::Solid { opacity, .. } = appearance.1 {
                 if let Err(error) = handle(
@@ -568,7 +598,8 @@ pub(super) fn execute(context: Context<'_>, action: &Action, bounds: Option<Rect
         | Action::SnapGap(_)
         | Action::Opacity(_)
         | Action::Strength(_)
-        | Action::Channel(_, _) => {}
+        | Action::Channel(_, _)
+        | Action::AccentChannel(_, _) => {}
         Action::Change(Event::Material(value)) if value.strength().is_some() => {
             let backdrop = material_style(&state.borrow().store, *value);
             if let Err(error) = handle(&state, selected, Event::Material(backdrop)) {

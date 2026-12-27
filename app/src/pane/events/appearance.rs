@@ -112,6 +112,58 @@ pub(in crate::pane) fn commit_material(
     Ok(())
 }
 
+fn invalidate_accent_surfaces(state: &PaneApp) {
+    for view in &state.views {
+        window::common::invalidate(view.window.hwnd().cast());
+    }
+    if let Some(window) = &state.settings {
+        window::common::invalidate(window.hwnd().cast());
+    }
+    if let Some((_, window)) = &state.panel_settings {
+        window::common::invalidate(window.hwnd().cast());
+    }
+    state.invalidate_organizer();
+}
+
+pub(in crate::pane) fn preview_accent_color(
+    state: &mut PaneApp,
+    color: luciddesk_core::AccentColor,
+) {
+    if interface_flags::accent_color() == color {
+        return;
+    }
+    interface_flags::preview_accent_color(color);
+    invalidate_accent_surfaces(state);
+}
+
+pub(in crate::pane) fn commit_accent_color(
+    state: &mut PaneApp,
+    original: luciddesk_core::AccentColor,
+) -> Result<(), String> {
+    let current = interface_flags::accent_color();
+    if current == original {
+        return Ok(());
+    }
+    if let Err(error) = interface_flags::save_accent_color(&state.store, current) {
+        preview_accent_color(state, original);
+        return Err(error);
+    }
+    Ok(())
+}
+
+pub(super) fn accent_color(
+    state: &Rc<RefCell<PaneApp>>,
+    value: luciddesk_core::AccentColor,
+) -> Result<bool, String> {
+    let s = state.borrow();
+    if interface_flags::accent_color() == value {
+        return Ok(false);
+    }
+    interface_flags::save_accent_color(&s.store, value)?;
+    invalidate_accent_surfaces(&s);
+    Ok(false)
+}
+
 pub(super) enum OptionChange {
     CornerRadius(f32),
     IconGrid(f32),

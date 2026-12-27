@@ -43,13 +43,18 @@ pub(super) fn start_login_operation(
 #[derive(Default)]
 pub(super) struct PendingStyles {
     pub material: Option<Backdrop>,
+    pub accent: Option<luciddesk_core::AccentColor>,
     pub radius: Option<f32>,
     pub grid: Option<f32>,
 }
 
 impl PendingStyles {
     pub fn finish(&mut self, state: &Rc<RefCell<PaneApp>>, hwnd: windows_sys::Win32::Foundation::HWND) {
-        if self.material.is_none() && self.radius.is_none() && self.grid.is_none() {
+        if self.material.is_none()
+            && self.accent.is_none()
+            && self.radius.is_none()
+            && self.grid.is_none()
+        {
             return;
         }
         // A nested message can arrive during another workspace operation.
@@ -70,6 +75,11 @@ impl PendingStyles {
         let mut errors = Vec::new();
         if let Some(original) = self.material.take() {
             if let Err(error) = events::commit_material(owner, original) {
+                errors.push(error);
+            }
+        }
+        if let Some(original) = self.accent.take() {
+            if let Err(error) = events::commit_accent_color(owner, original) {
                 errors.push(error);
             }
         }

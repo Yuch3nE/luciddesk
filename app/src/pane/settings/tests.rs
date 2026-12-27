@@ -4140,6 +4140,124 @@ fn tab_alignment_dropdown_exposes_both_modes_and_current_selection() {
         assert_eq!(*selected, *left == interface_flags::TAB_LEFT_ALIGNED.get());
     }
 }
+
+#[test]
+fn accent_color_settings_follow_system_or_custom_and_persist() {
+    use luciddesk_core::AccentColor;
+
+    struct RestoreAccent {
+        accent: AccentColor,
+        last_custom: u32,
+    }
+    impl Drop for RestoreAccent {
+        fn drop(&mut self) {
+            interface_flags::preview_accent_color(AccentColor::Custom(self.last_custom));
+            interface_flags::preview_accent_color(self.accent);
+        }
+    }
+    let _restore = RestoreAccent {
+        accent: interface_flags::accent_color(),
+        last_custom: interface_flags::last_custom_accent(),
+    };
+
+    let state = Rc::new(RefCell::new(super::super::tests::test_state()));
+    let panel_id = PanelId::new(1);
+
+    events::handle(&state, panel_id, Event::SetAccentColor(AccentColor::System)).unwrap();
+    assert_eq!(interface_flags::accent_color(), AccentColor::System);
+    let system_page = scene(
+        800.0,
+        700.0,
+        0,
+        false,
+        (PanelTheme::Dark, Backdrop::Mica),
+        Default::default(),
+    );
+    let accent_choices: Vec<_> = system_page
+        .controls
+        .iter()
+        .filter_map(|control| match control.action {
+            Action::Change(Event::SetAccentColor(color)) => Some((color, control.selected)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(accent_choices.len(), 2);
+    assert_eq!(accent_choices[0], (AccentColor::System, true));
+    assert!(matches!(accent_choices[1], (AccentColor::Custom(_), false)));
+    assert!(!system_page
+        .controls
+        .iter()
+        .any(|c| matches!(c.action, Action::AccentPreset(_) | Action::AccentColorEdit)));
+
+    events::handle(
+        &state,
+        panel_id,
+        Event::SetAccentColor(AccentColor::Custom(0xC239B3)),
+    )
+    .unwrap();
+    assert_eq!(interface_flags::accent_color(), AccentColor::Custom(0xC239B3));
+    assert_eq!(interface_flags::last_custom_accent(), 0xC239B3);
+    interface_flags::preview_accent_color(AccentColor::System);
+    interface_flags::load_accent_color(&state.borrow().store).unwrap();
+    assert_eq!(interface_flags::accent_color(), AccentColor::Custom(0xC239B3));
+
+    let custom_page = scene(
+        800.0,
+        700.0,
+        0,
+        false,
+        (PanelTheme::Dark, Backdrop::Mica),
+        Default::default(),
+    );
+    let presets: Vec<_> = custom_page
+        .controls
+        .iter()
+        .filter(|c| matches!(c.action, Action::AccentPreset(_)))
+        .collect();
+    assert_eq!(presets.len(), 8);
+    assert!(presets
+        .iter()
+        .any(|c| matches!(c.action, Action::AccentPreset(0xC239B3)) && c.selected));
+    assert!(custom_page
+        .controls
+        .iter()
+        .any(|c| matches!(c.action, Action::AccentColorEdit)));
+
+    let editor_page = scene(
+        800.0,
+        700.0,
+        ACCENT_COLOR_PAGE,
+        false,
+        (PanelTheme::Dark, Backdrop::Mica),
+        Default::default(),
+    );
+    assert_eq!(
+        editor_page
+            .controls
+            .iter()
+            .filter(|c| matches!(c.action, Action::AccentPreset(_)))
+            .count(),
+        8
+    );
+    let channels: Vec<_> = editor_page
+        .controls
+        .iter()
+        .filter_map(|c| match c.action {
+            Action::AccentChannel(channel, value) => Some((channel, value)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(channels, vec![(0, 0xC2), (1, 0x39), (2, 0xB3)]);
+    assert!(editor_page
+        .controls
+        .iter()
+        .any(|c| matches!(c.action, Action::StyleInput(false)) && c.label == "#C239B3"));
+    assert!(editor_page
+        .controls
+        .iter()
+        .any(|c| matches!(c.action, Action::AccentReset)));
+}
+
 #[test]
 #[ignore = "Manual settings message benchmark; run alone on an interactive desktop"]
 fn settings_pointer_hot_path_latency() {

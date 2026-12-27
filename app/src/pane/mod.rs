@@ -301,6 +301,7 @@ enum Event {
     ToggleSnap,
     ResetPaneOptions,
     Theme(luciddesk_core::PanelTheme),
+    SetAccentColor(luciddesk_core::AccentColor),
     // Hover-driven window visibility; never persisted as the manual fold preference.
     AutoHideCollapsed(bool),
     Moving(*mut RECT),

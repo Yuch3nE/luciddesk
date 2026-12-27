@@ -1171,6 +1171,26 @@ impl<'a> SettingsForm<'a> {
             );
         }
     }
+    pub fn accent_presets(&mut self, color: u32) {
+        let r = self.card(
+            crate::i18n::text("ui-color-presets"),
+            crate::i18n::text("ui-preview-colors-as-you-select-them"),
+            352.0,
+        );
+        for (i, value) in [
+            0x0078d4, 0x008b8b, 0x107c10, 0xd87a00, 0xd13438, 0xc239b3, 0x744da9, 0x515c6b,
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            self.scene.button(
+                Rect::from_xywh(r.left + i as f32 * 45.0, r.top, 37.0, 32.0),
+                "",
+                Action::AccentPreset(value),
+                color == value,
+            );
+        }
+    }
     pub fn toggle(&mut self, title: &str, description: &str, selected: bool, action: Action) {
         let r = self.card(title, description, 46.0);
         self.scene.toggle(
@@ -1368,6 +1388,16 @@ impl<'a> SettingsForm<'a> {
         self.scene.button(
             Rect::from_xywh(r.left + 36.0, r.top, r.right - r.left - 36.0, Tokens::CONTROL_HEIGHT),
             crate::i18n::text("ui-edit-colors"), Action::SolidColor, false,
+        );
+    }
+    pub fn accent_color_button(&mut self, title: &str, value: u32) {
+        let r = self.card(title, &format!("#{value:06X}"), 212.0);
+        self.scene.control(ControlKind::Button,
+            Rect::from_xywh(r.left, r.top + 2.0, 28.0, 28.0),
+            "", Action::AccentColorEdit, false);
+        self.scene.button(
+            Rect::from_xywh(r.left + 36.0, r.top, r.right - r.left - 36.0, Tokens::CONTROL_HEIGHT),
+            crate::i18n::text("ui-edit-colors"), Action::AccentColorEdit, false,
         );
     }
     pub fn material_preview(&mut self, name: &str, material: Backdrop) {

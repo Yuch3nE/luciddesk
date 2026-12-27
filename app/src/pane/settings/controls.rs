@@ -237,6 +237,7 @@ pub(super) enum ControlId {
     Dropdown(Option<std::mem::Discriminant<Action>>),
     ChangeDropdown(std::mem::Discriminant<super::Event>),
     Channel(u8),
+    AccentChannel(u8),
     Other(std::mem::Discriminant<Action>),
 }
 
@@ -254,6 +255,7 @@ impl Control {
                 first => ControlId::Dropdown(first.map(discriminant)),
             },
             Action::Channel(channel, _) => ControlId::Channel(*channel),
+            Action::AccentChannel(channel, _) => ControlId::AccentChannel(*channel),
             action => ControlId::Other(discriminant(action)),
         }
     }

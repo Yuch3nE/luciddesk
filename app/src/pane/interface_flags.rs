@@ -63,6 +63,60 @@ pub(super) fn title_bold(folder: bool) -> &'static Flag {
     if folder { &FOLDER_TITLE_BOLD } else { &PANE_TITLE_BOLD }
 }
 
+static LAST_CUSTOM_ACCENT: std::sync::atomic::AtomicU32 =
+    std::sync::atomic::AtomicU32::new(u32::MAX);
+
+pub(super) fn accent_color() -> luciddesk_core::AccentColor {
+    luciddesk_window::control_style::accent_color()
+}
+
+pub(super) fn last_custom_accent() -> u32 {
+    if let luciddesk_core::AccentColor::Custom(rgb) = accent_color() {
+        return rgb;
+    }
+    let stored = LAST_CUSTOM_ACCENT.load(Ordering::Relaxed);
+    if stored != u32::MAX {
+        return stored;
+    }
+    luciddesk_window::control_style::system_accent_rgb()
+}
+
+pub(super) fn read_accent_color(store: &WorkspaceStore) -> Result<luciddesk_core::AccentColor, String> {
+    Ok(store
+        .preference("accent_color")
+        .map_err(|e| e.to_string())?
+        .as_deref()
+        .and_then(luciddesk_core::AccentColor::parse)
+        .unwrap_or_default())
+}
+
+pub(in crate::pane) fn load_accent_color(store: &WorkspaceStore) -> Result<(), String> {
+    let value = read_accent_color(store)?;
+    if let luciddesk_core::AccentColor::Custom(rgb) = value {
+        LAST_CUSTOM_ACCENT.store(rgb & 0x00ff_ffff, Ordering::Relaxed);
+    }
+    luciddesk_window::control_style::set_accent_color(value);
+    Ok(())
+}
+
+pub(super) fn preview_accent_color(value: luciddesk_core::AccentColor) {
+    if let luciddesk_core::AccentColor::Custom(rgb) = value {
+        LAST_CUSTOM_ACCENT.store(rgb & 0x00ff_ffff, Ordering::Relaxed);
+    }
+    luciddesk_window::control_style::set_accent_color(value);
+}
+
+pub(super) fn save_accent_color(
+    store: &WorkspaceStore,
+    value: luciddesk_core::AccentColor,
+) -> Result<(), String> {
+    store
+        .save_preference("accent_color", &value.encode())
+        .map_err(|e| e.to_string())?;
+    preview_accent_color(value);
+    Ok(())
+}
+
 pub(super) fn load(store: &WorkspaceStore) -> Result<(), String> {
     HEADER_DIVIDER.load(store)?;
     TAB_LEFT_ALIGNED.load(store)?;
@@ -74,6 +128,7 @@ pub(super) fn load(store: &WorkspaceStore) -> Result<(), String> {
     PANEL_SHADOW.load(store)?;
     AUTO_HIDE_HOVER.load(store)?;
     load_system_corners(store)?;
+    load_accent_color(store)?;
     super::snap::load_gap(store)?;
     COMPACT_MENU.load(store)?;
     MENU_FOLLOWS_STRENGTH.load(store)?;
@@ -150,6 +205,7 @@ pub(super) struct DisplayPreferences {
     icon_only: bool,
     icon_size: IconSize,
     system_corners: SystemCorners,
+    accent_color: luciddesk_core::AccentColor,
 }
 pub(super) fn display_preferences() -> DisplayPreferences {
     DisplayPreferences {
@@ -166,6 +222,7 @@ pub(super) fn display_preferences() -> DisplayPreferences {
         icon_only: ICON_ONLY.get(),
         icon_size: icon_size(),
         system_corners: system_corners(),
+        accent_color: accent_color(),
     }
 }
 

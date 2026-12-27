@@ -919,6 +919,12 @@ ui-text-shadow = { "文字の影" }
 ui-text-shadow-description = { "「自動」は背景が明るい箇所や模様の細かい箇所だけに柔らかな影を補います。" }
 ui-text-shadow-on = { "オン" }
 ui-text-shadow-off = { "オフ" }
+ui-accent-color = { "アクセントカラー" }
+ui-accent-color-description = { "Windows のアクセントカラーに合わせるか、カスタム色を指定します。" }
+ui-accent-custom = { "カスタム" }
+ui-accent-custom-color = { "カスタムアクセントカラー" }
+ui-reset-accent-color = { "システム設定に戻す" }
+ui-reset-accent-color-description = { "Windows のシステムアクセントカラーに戻します。" }
 
 # 图标网格缩放
 ui-icon-grid-scale = { "全体の拡大率" }

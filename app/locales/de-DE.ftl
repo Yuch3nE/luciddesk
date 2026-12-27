@@ -919,6 +919,12 @@ ui-text-shadow = { "Textschatten" }
 ui-text-shadow-description = { "„Automatisch“ ergänzt weiche Schatten nur dort, wo der Hintergrund hell oder unruhig ist." }
 ui-text-shadow-on = { "Ein" }
 ui-text-shadow-off = { "Aus" }
+ui-accent-color = { "Akzentfarbe" }
+ui-accent-color-description = { "Folgt der Windows-Akzentfarbe oder verwendet eine eigene Farbe." }
+ui-accent-custom = { "Benutzerdefiniert" }
+ui-accent-custom-color = { "Eigene Akzentfarbe" }
+ui-reset-accent-color = { "Systemfarbe verwenden" }
+ui-reset-accent-color-description = { "Stellt die Windows-Systemakzentfarbe wieder her." }
 
 # 图标网格缩放
 ui-icon-grid-scale = { "Gesamtskalierung" }

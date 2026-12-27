@@ -919,6 +919,12 @@ ui-text-shadow = { "文字阴影" }
 ui-text-shadow-description = { "「自动」仅在背景较亮或复杂处补充柔和阴影。" }
 ui-text-shadow-on = { "开启" }
 ui-text-shadow-off = { "关闭" }
+ui-accent-color = { "主题色" }
+ui-accent-color-description = { "跟随 Windows 主题色，或自定义全局强调色。" }
+ui-accent-custom = { "自定义" }
+ui-accent-custom-color = { "自定义主题色" }
+ui-reset-accent-color = { "恢复跟随系统" }
+ui-reset-accent-color-description = { "恢复使用 Windows 系统主题色。" }
 
 # 图标网格缩放
 ui-icon-grid-scale = { "整体缩放" }

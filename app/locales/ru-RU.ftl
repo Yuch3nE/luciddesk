@@ -919,6 +919,12 @@ ui-text-shadow = { "Тень текста" }
 ui-text-shadow-description = { "«Авто» добавляет мягкую тень только там, где фон слишком яркий или пёстрый." }
 ui-text-shadow-on = { "Вкл." }
 ui-text-shadow-off = { "Выкл." }
+ui-accent-color = { "Акцентный цвет" }
+ui-accent-color-description = { "Использовать системный акцентный цвет Windows или выбрать свой." }
+ui-accent-custom = { "Свой" }
+ui-accent-custom-color = { "Свой акцентный цвет" }
+ui-reset-accent-color = { "Использовать системный" }
+ui-reset-accent-color-description = { "Восстановить системный акцентный цвет Windows." }
 
 # 图标网格缩放
 ui-icon-grid-scale = { "Общий масштаб" }

@@ -7,8 +7,8 @@ mod panel;
 mod panel_settings;
 mod shell;
 mod tab_events;
-pub(super) use appearance::{commit_grid, commit_material, commit_radius};
-pub(super) use appearance::{preview_grid, preview_material, preview_radius};
+pub(super) use appearance::{commit_accent_color, commit_grid, commit_material, commit_radius};
+pub(super) use appearance::{preview_accent_color, preview_grid, preview_material, preview_radius};
 pub(super) use panel::drop_from_ole;
 pub(super) use shell::activate_item_with;
 
@@ -386,6 +386,7 @@ pub(super) fn handle(
         Event::SetIconGrid(value) => {
             appearance::options(state, appearance::OptionChange::IconGrid(value))
         }
+        Event::SetAccentColor(color) => appearance::accent_color(state, color),
         Event::SetPanelText(text) => {
             appearance::options(state, appearance::OptionChange::PanelText(text))
         }

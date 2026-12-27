@@ -919,6 +919,12 @@ ui-text-shadow = { "Text shadow" }
 ui-text-shadow-description = { "Automatic adds soft shadows only over bright or busy areas." }
 ui-text-shadow-on = { "On" }
 ui-text-shadow-off = { "Off" }
+ui-accent-color = { "Accent color" }
+ui-accent-color-description = { "Follow the Windows accent color or choose a custom accent." }
+ui-accent-custom = { "Custom" }
+ui-accent-custom-color = { "Custom accent color" }
+ui-reset-accent-color = { "Follow system accent" }
+ui-reset-accent-color-description = { "Restore the Windows system accent color." }
 
 # 图标网格缩放
 ui-icon-grid-scale = { "Overall scale" }

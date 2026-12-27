@@ -24,6 +24,7 @@ const STARTUP_TIMER: usize = 0x4c5354;
 const SELECT_SETTING_TIMER: usize = 0x4c5341;
 const ORGANIZE_TIMER: usize = 0x4c4f52;
 const GENERAL_PAGE: usize = 13;
+const ACCENT_COLOR_PAGE: usize = 17;
 const PANEL_LAYOUT_PAGE: usize = 1;
 const FOLDER_PANELS_PAGE: usize = 8;
 const EVERYTHING_SEARCH_PAGE: usize = 4;
@@ -105,6 +106,10 @@ enum Action {
     ColorPreset(u32),
     SolidColor,
     SolidReset,
+    AccentChannel(u8, u8),
+    AccentPreset(u32),
+    AccentColorEdit,
+    AccentReset,
     StyleInput(bool),
     PeekEnable,
     PreviewProvider(peek::Provider),
@@ -128,6 +133,7 @@ impl Action {
         };
         Some(match *self {
             Self::Channel(channel, v) => Self::Channel(channel, step(f32::from(v), (0.0, 255.0), 1.0)? as u8),
+            Self::AccentChannel(channel, v) => Self::AccentChannel(channel, step(f32::from(v), (0.0, 255.0), 1.0)? as u8),
             Self::Opacity(v) => Self::Opacity(step(f32::from(v), (0.0, 100.0), 1.0)? as u8),
             Self::Strength(v) => Self::Strength(step(f32::from(v), (0.0, 100.0), 1.0)? as u8),
             Self::GridSize(v) => Self::GridSize(step(v, grid_range(), 1.0)?),

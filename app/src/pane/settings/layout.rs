@@ -746,6 +746,52 @@ pub(super) fn color_editor(s: &mut Scene, width: f32, material: Backdrop, back: 
     });
 }
 
+pub(super) fn accent_color_editor(s: &mut Scene, width: f32, back: Action) {
+    let color = interface_flags::last_custom_accent();
+    let mut form = SettingsForm::new(
+        s,
+        width,
+        crate::i18n::text("ui-choose-a-preset-or-adjust-rgb-changes-apply-immediately"),
+    );
+    form.back(back);
+    form.accent_presets(color);
+    form.section(crate::i18n::text("ui-custom-color"));
+    form.group(|form| {
+        for (channel, name) in [
+            crate::i18n::text("ui-red-r"),
+            crate::i18n::text("ui-green-g"),
+            crate::i18n::text("ui-blue-b"),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let value = ((color >> ((2 - channel) * 8)) & 255) as u8;
+            form.slider(
+                name,
+                "",
+                Slider {
+                    channel: Some(channel as u8),
+                    ..Slider::linear(f32::from(value), 255.0)
+                },
+                &value.to_string(),
+                Action::AccentChannel(channel as u8, value),
+            );
+        }
+        form.button(
+            crate::i18n::text("ui-hex-color"),
+            crate::i18n::text("ui-enter-a-six-digit-hex-color-and-press-enter"),
+            &format!("#{color:06X}"),
+            Action::StyleInput(false),
+        );
+        form.button(
+            crate::i18n::text("ui-reset-accent-color"),
+            crate::i18n::text("ui-reset-accent-color-description"),
+            crate::i18n::text("ui-reset"),
+            Action::AccentReset,
+        );
+    });
+}
+
 fn appearance_choices(
     form: &mut SettingsForm<'_>,
     title: &str,
@@ -812,6 +858,39 @@ pub(super) fn theme_materials(
             })
             .collect(),
         );
+        if panel.is_none() {
+            let current_accent = interface_flags::accent_color();
+            let custom_rgb = interface_flags::last_custom_accent();
+            form.choices(
+                crate::i18n::text("ui-accent-color"),
+                crate::i18n::text("ui-accent-color-description"),
+                vec![
+                    (
+                        crate::i18n::text("ui-system-default"),
+                        Action::Change(Event::SetAccentColor(luciddesk_core::AccentColor::System)),
+                        current_accent == luciddesk_core::AccentColor::System,
+                    ),
+                    (
+                        crate::i18n::text("ui-accent-custom"),
+                        Action::Change(Event::SetAccentColor(luciddesk_core::AccentColor::Custom(
+                            custom_rgb,
+                        ))),
+                        matches!(current_accent, luciddesk_core::AccentColor::Custom(_)),
+                    ),
+                ],
+            );
+            form.reveal(
+                "accent-custom",
+                matches!(current_accent, luciddesk_core::AccentColor::Custom(_)),
+                |form| {
+                    form.accent_presets(custom_rgb);
+                    form.accent_color_button(
+                        crate::i18n::text("ui-accent-custom-color"),
+                        custom_rgb,
+                    );
+                },
+            );
+        }
         let solid = if matches!(appearance.1, Backdrop::Solid { .. }) {
             appearance.1
         } else {
@@ -944,18 +1023,32 @@ fn scene_with_mica(
     let entries = navigation();
     sidebar(&mut s, content_x, height, &entries, |action| match action {
         Action::PluginPage(id) => plugin == Some(id.as_str()),
-        Action::Page(id) => plugin.is_none() && (page == *id || (page == 7 && *id == 0) || (matches!(page, 9 | 10) && *id == 6)),
+        Action::Page(id) => {
+            plugin.is_none()
+                && (page == *id
+                    || (matches!(page, 7 | ACCENT_COLOR_PAGE) && *id == 0)
+                    || (matches!(page, 9 | 10) && *id == 6))
+        }
         _ => false,
     });
     s.page_title(
         width,
         plugin.and_then(|id| entries.iter().find(|entry| matches!(&entry.action, Action::PluginPage(target) if target == id)).map(|entry| entry.label.clone())).unwrap_or_else(|| pages().iter().find(|(id, _, _)| *id == page).map_or(
-            match page { 9 => crate::i18n::text("ui-manage-backups"), 10 => crate::i18n::text("ui-advanced-options"), _ => crate::i18n::text("ui-colors") },
+            match page {
+                9 => crate::i18n::text("ui-manage-backups"),
+                10 => crate::i18n::text("ui-advanced-options"),
+                ACCENT_COLOR_PAGE => crate::i18n::text("ui-accent-color"),
+                _ => crate::i18n::text("ui-colors"),
+            },
             |(_, name, _)| *name).to_owned()),
     );
     if plugin.is_some() { return s; }
     if page == 7 {
         color_editor(&mut s, width, appearance.1, Action::Page(0));
+        return s;
+    }
+    if page == ACCENT_COLOR_PAGE {
+        accent_color_editor(&mut s, width, Action::Page(0));
         return s;
     }
     if page == 0 {

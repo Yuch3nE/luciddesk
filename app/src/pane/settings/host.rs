@@ -427,7 +427,21 @@ fn show_from(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: usize, sou
                 if msg == WM_KEYDOWN {
                     if wp == VK_ESCAPE as usize { style_input = None; }
                     else if wp == VK_RETURN as usize {
-                        if let Some(value) = edited_solid(appearance.1, *percentage, text) {
+                        if page == ACCENT_COLOR_PAGE {
+                            let hex = text.trim().trim_prefix('#');
+                            if let Some(color) = luciddesk_core::AccentColor::parse_rgb(hex) {
+                                if let Err(error) = handle(
+                                    &state,
+                                    selected,
+                                    Event::SetAccentColor(color),
+                                ) {
+                                    window::error_for(hwnd, &error);
+                                }
+                                style_input = None;
+                            } else {
+                                window::error_for(hwnd, crate::i18n::text("ui-enter-a-six-digit-hex-color-and-press-enter"));
+                            }
+                        } else if let Some(value) = edited_solid(appearance.1, *percentage, text) {
                             if let Err(error) = handle(&state, selected, Event::Material(value)) { window::error_for(hwnd, &error); }
                             style_input = None;
                         } else { window::error_for(hwnd, crate::i18n::text("ui-enter-a-six-digit-hex-color-or-a-percentage-from-0-to-100")); }
@@ -766,6 +780,7 @@ fn show_from(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: usize, sou
             let mut opacity_change = None;
             let mut strength_change = None;
             let mut channel_change = None;
+            let mut accent_channel_change = None;
             match msg {
                 SELECT_SETTING => {}
                 WM_MOUSEWHEEL if scene.viewport.is_some() => {
@@ -889,6 +904,10 @@ fn show_from(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: usize, sou
                             let fraction = controls::slider_fraction(control.bounds, x);
                             channel_change = Some((channel, (fraction * 255.0).round() as u8));
                         }
+                        if let Action::AccentChannel(channel, _) = control.action {
+                            let fraction = controls::slider_fraction(control.bounds, x);
+                            accent_channel_change = Some((channel, (fraction * 255.0).round() as u8));
+                        }
                         if matches!(control.action, Action::Strength(_)) {
                             strength_change = Some((controls::slider_fraction(control.bounds, x) * 100.0).round() as u8);
                         }
@@ -950,7 +969,7 @@ fn show_from(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: usize, sou
                     let open_combo = controls::combo_shortcut(current, msg, wp as u16);
                     if msg == WM_SYSKEYDOWN && !open_combo { return None; }
                     if wp == VK_ESCAPE as usize {
-                        if page == 7 {
+                        if matches!(page, 7 | ACCENT_COLOR_PAGE) {
                             page = 0; scene_key = None; focus = None;
                             common::invalidate(hwnd);
                             return Some(0);
@@ -966,6 +985,7 @@ fn show_from(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: usize, sou
                     {
                         match value {
                             Action::Channel(channel, value) => channel_change = Some((channel, value)),
+                            Action::AccentChannel(channel, value) => accent_channel_change = Some((channel, value)),
                             Action::Strength(value) => strength_change = Some(value),
                             Action::Opacity(value) => opacity_change = Some(value),
                             Action::GridSize(value) => grid_change = Some(value),
@@ -1016,6 +1036,19 @@ fn show_from(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: usize, sou
                 if let Backdrop::Solid { color, opacity } = appearance.1 {
                     let backdrop = Backdrop::Solid { color: color_channel(color, channel, value), opacity };
                     apply_material(backdrop);
+                }
+            }
+            if let Some((channel, value)) = accent_channel_change.filter(|_| available) {
+                let current = interface_flags::accent_color();
+                let base = interface_flags::last_custom_accent();
+                let next = luciddesk_core::AccentColor::Custom(color_channel(base, channel, value));
+                if msg == WM_KEYDOWN {
+                    if let Err(error) = handle(&state, selected, Event::SetAccentColor(next)) {
+                        window::error_for(hwnd, &error);
+                    }
+                } else {
+                    pending_styles.accent.get_or_insert(current);
+                    events::preview_accent_color(&mut state.borrow_mut(), next);
                 }
             }
             if let Some(value) = strength_change.filter(|_| available) {

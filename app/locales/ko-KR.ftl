@@ -919,6 +919,12 @@ ui-text-shadow = { "텍스트 그림자" }
 ui-text-shadow-description = { "‘자동’은 배경이 밝거나 무늬가 복잡한 곳에만 부드러운 그림자를 더합니다." }
 ui-text-shadow-on = { "켜기" }
 ui-text-shadow-off = { "끄기" }
+ui-accent-color = { "강조 색" }
+ui-accent-color-description = { "Windows 강조 색을 따르거나 사용자 지정 강조 색을 선택합니다." }
+ui-accent-custom = { "사용자 지정" }
+ui-accent-custom-color = { "사용자 지정 강조 색" }
+ui-reset-accent-color = { "시스템 강조 색 따르기" }
+ui-reset-accent-color-description = { "Windows 시스템 강조 색으로 되돌립니다." }
 
 # 图标网格缩放
 ui-icon-grid-scale = { "전체 배율" }

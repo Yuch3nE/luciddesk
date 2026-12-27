@@ -1730,8 +1730,8 @@ mod tests {
 
     impl Canvas for RecordingCanvas {
         fn palette(&self) -> &Palette {
-            static LIGHT: Palette = Palette::for_theme(false);
-            static DARK: Palette = Palette::for_theme(true);
+            static LIGHT: Palette = Palette::defaults(false);
+            static DARK: Palette = Palette::defaults(true);
             if self.dark { &DARK } else { &LIGHT }
         }
         type Error = std::convert::Infallible;

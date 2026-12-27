@@ -16,6 +16,7 @@ pub(super) const KEYS: &[&str] = &[
     "cli_enabled",
     "auto_check_updates",
     "appearance",
+    "accent_color",
     "pane_options",
     "solid_style",
     "material_strength_acrylic",
@@ -51,6 +52,7 @@ adapter = "auto"
 [appearance]
 theme = "system"
 material = "mica"
+accent = "system"
 
 [appearance.acrylic]
 strength = 50
@@ -244,6 +246,10 @@ pub(super) fn decode(doc: &DocumentMut) -> Result<BTreeMap<String, String>, Stor
     if !["system", "light", "dark"].contains(&theme.as_str()) {
         return Err(error("invalid appearance.theme"));
     }
+    let accent = s(&["appearance", "accent"])?;
+    let accent = luciddesk_core::AccentColor::parse(&accent)
+        .ok_or_else(|| error("invalid appearance.accent"))?
+        .encode();
     let text = s(&["panel_defaults", "text"])?;
     let adaptive = s(&["panel_defaults", "adaptive_text"])?;
     let shadow = s(&["panel_defaults", "text_shadow"])?;
@@ -320,6 +326,7 @@ pub(super) fn decode(doc: &DocumentMut) -> Result<BTreeMap<String, String>, Stor
         _ => return Err(error("invalid appearance.material")),
     };
     map.insert("appearance".into(), appearance);
+    map.insert("accent_color".into(), accent);
     map.insert(
         "pane_options".into(),
         format!(
@@ -438,6 +445,12 @@ fn update(doc: &mut DocumentMut, key: &str, raw: &str) -> Result<(), StoreError>
                     value(format!("#{color:06X}")),
                 );
             }
+        }
+        "accent_color" => {
+            let normalized = luciddesk_core::AccentColor::parse(raw)
+                .ok_or_else(|| error("invalid appearance.accent"))?
+                .encode();
+            set(doc, &["appearance", "accent"], value(normalized));
         }
         "solid_style" if parts.len() == 2 => {
             let color: u32 = parts[0].parse().map_err(io)?;

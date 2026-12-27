@@ -71,6 +71,43 @@ pub enum PanelTheme {
 }
 
 #[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum AccentColor {
+    #[default]
+    System,
+    Custom(u32),
+}
+
+impl AccentColor {
+    pub const DEFAULT_CUSTOM: u32 = 0x0078D4;
+
+    #[must_use]
+    pub fn parse(raw: &str) -> Option<Self> {
+        let trimmed = raw.trim();
+        if trimmed.eq_ignore_ascii_case("system") {
+            return Some(Self::System);
+        }
+        Self::parse_rgb(trimmed.strip_prefix('#')?)
+    }
+
+    /// Six RGB digits without a prefix or sign.
+    #[must_use]
+    pub fn parse_rgb(hex: &str) -> Option<Self> {
+        if hex.len() != 6 || !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return None;
+        }
+        u32::from_str_radix(hex, 16).ok().map(Self::Custom)
+    }
+
+    #[must_use]
+    pub fn encode(self) -> String {
+        match self {
+            Self::System => "system".to_owned(),
+            Self::Custom(color) => format!("#{:06X}", color & 0x00ff_ffff),
+        }
+    }
+}
+
+#[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum PanelText {
     #[default]
     Auto,
@@ -384,6 +421,33 @@ impl BackdropKind {
             Self::LiquidGlass => "Liquid Glass",
             Self::Translucent => "Translucent",
             Self::Solid => "Solid",
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::AccentColor;
+
+    #[test]
+    fn accent_color_parses_and_encodes_system_and_hex() {
+        assert_eq!(AccentColor::parse("system"), Some(AccentColor::System));
+        assert_eq!(AccentColor::parse(" SYSTEM "), Some(AccentColor::System));
+        assert_eq!(AccentColor::System.encode(), "system");
+
+        assert_eq!(
+            AccentColor::parse("#0078d4"),
+            Some(AccentColor::Custom(0x0078D4))
+        );
+        assert_eq!(
+            AccentColor::parse(" #E3008C "),
+            Some(AccentColor::Custom(0xE3008C))
+        );
+        assert_eq!(AccentColor::Custom(0x0078D4).encode(), "#0078D4");
+        assert_eq!(AccentColor::Custom(0xFF123456).encode(), "#123456");
+
+        for invalid in ["", "auto", "0078D4", "#0078D", "#0078D44", "#ZZZZZZ", "#0078d😀", "#+12345", "##123456"] {
+            assert_eq!(AccentColor::parse(invalid), None, "invalid={invalid:?}");
         }
     }
 }
