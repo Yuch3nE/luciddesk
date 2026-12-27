@@ -142,11 +142,13 @@ UI 线程复用 D3D/D2D 设备，同一 DXGI 设备还复用 DirectComposition �
 
 这些操作仍受 UI 消息循环调度，不代表已经实现独立合成线程动画。窗口可见、淡入完成和系统背景采样完成是三个不同时间点；检查恢复闪烁应按 [Hook 验证指南](hook-validation.md)采集像素，而不是只检查 `IsWindowVisible`。
 
-## 设置窗口首帧
+## 设置窗口首帧与最小化恢复
 
 设置窗口在同一 WinRT 视觉树中组合材质与交换链。Windows 11 上先使用 `DWMWA_CLOAK` 隐藏画面，再以不激活方式显示窗口。若交换链暂时无法接收首帧，窗口会等待重绘成功，再通过 `RequestCommitAsync` 确认合成提交。液态玻璃按最终尺寸和圆角创建。启用动画时，窗口在隐藏期间提交玻璃与内容共用的淡入动画，待提交完成后再解除隐藏并激活。
 
 首帧绘制和合成提交各有一秒的等待上限。若显示前发生渲染错误或设备重建，窗口会丢弃旧的提交状态，等待新资源完成首帧。创建定时器失败时直接显示，避免窗口永久不可见。系统背景采样的完成时间可能因驱动而异。可在交互桌面运行 `cargo test --locked -p luciddesk --bin luciddesk glass_settings_cold_open -- --ignored --test-threads=1`，逐帧检查首次打开和释放图形资源后重开的标题栏与内容区。
+
+窗口最小化时，DWM 会保留当时的合成画面。如果后方应用或壁纸发生变化，原生恢复动画可能短暂显示旧背景。使用实时背景的设置窗口在收到 `SIZE_MINIMIZED` 后暂时禁用原生过渡，恢复时重新启用，并在系统允许动画时用当前材质和内容一起淡入。纯色和不透明回退背景保留原生动画。可在交互桌面运行 `cargo test --locked -p luciddesk --bin luciddesk settings_reopen_over_changed_background -- --ignored --test-threads=1`，检查亚克力和液态玻璃在红蓝背景之间切换时的恢复及重开画面。
 
 ## 纯色背景
 

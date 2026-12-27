@@ -114,7 +114,6 @@ impl Acrylic {
         self.glass.borrow().is_some()
     }
 
-    #[cfg(test)]
     pub(super) fn has_host_backdrop(&self) -> bool {
         self.host_backdrop.borrow().upgrade().is_some()
     }

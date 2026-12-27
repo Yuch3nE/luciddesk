@@ -17,6 +17,7 @@ pub(super) struct WindowHost {
     pub surface: Option<composition::Surface>,
     recovery: composition::PaintRecovery,
     presented: bool,
+    skip_restore_snapshot: bool,
     reveal: Option<Reveal>,
     pub prepared: Rc<Cell<bool>>,
     component: &'static str,
@@ -48,6 +49,7 @@ impl WindowHost {
             surface: None,
             recovery: composition::PaintRecovery::default(),
             presented: false,
+            skip_restore_snapshot: false,
             reveal: None,
             prepared: Rc::new(Cell::new(false)),
             component,
@@ -76,6 +78,32 @@ impl WindowHost {
 
     pub fn reveal_message(&mut self, hwnd: HWND, msg: u32, wp: usize) -> bool {
         match msg {
+            WM_SIZE if wp == SIZE_MINIMIZED as usize => {
+                // DWM's restore animation replays the scene behind the window
+                // at minimization. Let the compositor sample the current scene.
+                if !self.skip_restore_snapshot
+                    && self
+                        .surface
+                        .as_ref()
+                        .is_some_and(composition::Surface::has_live_backdrop)
+                {
+                    luciddesk_window::composition::disable_window_transitions(hwnd);
+                    self.skip_restore_snapshot = true;
+                }
+                return false;
+            }
+            WM_SIZE if self.skip_restore_snapshot && unsafe { IsIconic(hwnd) == 0 } => {
+                // Keep native transitions for subsequent minimize and close.
+                self.skip_restore_snapshot = false;
+                luciddesk_window::composition::set_window_transitions(hwnd, true);
+                if self.reveal.is_none()
+                    && scrollbar::animations_enabled()
+                    && let Some(surface) = &self.surface
+                {
+                    let _ = surface.fade_in();
+                }
+                return false;
+            }
             PREPARE_REVEAL => {
                 // A compositor commit can complete even when DXGI deferred the
                 // first Present. Let the existing paint retry supply that frame.
@@ -493,6 +521,43 @@ fn settings_switches_renderers_on_the_same_window() {
     assert!(status.fallback || status.forced);
     assert!(draw("software", "missing").software);
     draw("auto", "");
+}
+
+#[cfg(test)]
+#[test]
+fn only_live_settings_backdrops_skip_the_minimized_snapshot() {
+    let _sta = crate::pane::test_support::apartment();
+    let window = crate::window_visibility::HiddenWindow::create(
+        "Settings restore",
+        (320, 240),
+        WS_POPUP,
+        WS_EX_TOOLWINDOW | WS_EX_NOREDIRECTIONBITMAP,
+        std::ptr::null_mut(),
+        |_, _, _, _| None,
+    )
+    .unwrap();
+    let hwnd = window.hwnd();
+    let raw = windows::Win32::Foundation::HWND(hwnd);
+    let mut host = WindowHost::new("settings.test").unwrap();
+    host.surface = Some(composition::Surface::new_settings(raw).unwrap());
+
+    for material in [
+        Backdrop::solid_default(true),
+        Backdrop::Mica,
+        Backdrop::Acrylic,
+        Backdrop::LiquidGlass,
+    ] {
+        host.surface.as_mut().unwrap().material(raw, material).unwrap();
+        let live = !composition::downlevel_transient_windows()
+            && !matches!(material, Backdrop::Solid { .. });
+        // WM_SIZE must still reach the normal layout handler.
+        assert!(!host.reveal_message(hwnd, WM_SIZE, 0));
+        assert!(!host.skip_restore_snapshot);
+        assert!(!host.reveal_message(hwnd, WM_SIZE, SIZE_MINIMIZED as usize));
+        assert_eq!(host.skip_restore_snapshot, live, "{material:?}");
+        assert!(!host.reveal_message(hwnd, WM_SIZE, 0));
+        assert!(!host.skip_restore_snapshot);
+    }
 }
 
 #[cfg(test)]

@@ -2,14 +2,11 @@ use super::*;
 use crate::pane::native_graphics::GpuDevice;
 use std::cell::Cell;
 
-#[test]
-#[ignore = "Samples the first visible frames of the settings window on an interactive desktop"]
-fn glass_settings_cold_open() {
-    let _sta = crate::pane::test_support::apartment();
+fn settings_background(color: u32) -> windows_window::Window {
     let background = windows_window::Window::new("Settings background")
         .style(WS_POPUP)
         .ex_style(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE)
-        .on_message(|raw, message, _, _| {
+        .on_message(move |raw, message, _, _| {
             if message != WM_PAINT {
                 return None;
             }
@@ -17,7 +14,7 @@ fn glass_settings_cold_open() {
                 let hwnd = raw.cast();
                 let mut paint = PAINTSTRUCT::default();
                 let dc = BeginPaint(hwnd, &raw mut paint);
-                let brush = CreateSolidBrush(0xd0d0d0);
+                let brush = CreateSolidBrush(color);
                 FillRect(dc, &paint.rcPaint, brush);
                 DeleteObject(brush);
                 EndPaint(hwnd, &paint);
@@ -46,72 +43,134 @@ fn glass_settings_cold_open() {
         );
         UpdateWindow(background.hwnd().cast());
     }
+    for _ in 0..16 {
+        windows_window::pump();
+        unsafe { windows::Win32::Graphics::Dwm::DwmFlush().unwrap() };
+    }
+    background
+}
+
+fn sample_settings_frames(hwnd: windows_sys::Win32::Foundation::HWND) -> Vec<[u32; 2]> {
+    unsafe {
+        let mut bounds = windows_sys::Win32::Foundation::RECT::default();
+        assert_ne!(GetWindowRect(hwnd, &raw mut bounds), 0);
+        let x = (bounds.left + bounds.right) / 2;
+        let y = bounds.top + 22;
+        assert_ne!(
+            SetWindowPos(
+                hwnd,
+                HWND_TOPMOST,
+                0,
+                0,
+                0,
+                0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE
+            ),
+            0
+        );
+        let start = std::time::Instant::now();
+        let mut frames = Vec::new();
+        while start.elapsed().as_millis() < 450 {
+            windows_window::pump();
+            windows::Win32::Graphics::Dwm::DwmFlush().unwrap();
+            let dc = GetDC(std::ptr::null_mut());
+            let title = GetPixel(dc, x, y);
+            let page = GetPixel(dc, x, bounds.top + 105);
+            ReleaseDC(std::ptr::null_mut(), dc);
+            assert_ne!(title, u32::MAX);
+            assert_ne!(page, u32::MAX);
+            frames.push([title, page]);
+            std::thread::sleep(std::time::Duration::from_millis(3));
+        }
+        frames
+    }
+}
+
+#[test]
+#[ignore = "Samples the first visible frames of the settings window on an interactive desktop"]
+fn glass_settings_cold_open() {
+    let _sta = crate::pane::test_support::apartment();
     for pass in 0..2 {
         // Drop the graphics caches between the two openings, not just the HWND.
         let _graphics = crate::pane::native_graphics::GraphicsLifetime;
         let state = Rc::new(RefCell::new(super::super::tests::test_state()));
-        for _ in 0..16 {
-            windows_window::pump();
-            unsafe { windows::Win32::Graphics::Dwm::DwmFlush().unwrap() };
-        }
+        let _background = settings_background(0xd0d0d0);
         state
             .borrow_mut()
             .workspace
             .set_appearance(PanelTheme::Dark, Backdrop::LiquidGlass);
         host::show_at(&state, PanelId::new(1), GENERAL_PAGE).unwrap();
         let hwnd = state.borrow().settings.as_ref().unwrap().hwnd().cast();
+        let frames = sample_settings_frames(hwnd);
         unsafe {
-            let mut bounds = windows_sys::Win32::Foundation::RECT::default();
-            assert_ne!(GetWindowRect(hwnd, &raw mut bounds), 0);
-            let x = (bounds.left + bounds.right) / 2;
-            let y = bounds.top + 22;
-            assert_ne!(
-                SetWindowPos(
-                    hwnd,
-                    HWND_TOPMOST,
-                    0,
-                    0,
-                    0,
-                    0,
-                    SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE
-                ),
-                0
-            );
-            let start = std::time::Instant::now();
-            let mut frames = Vec::new();
-            while start.elapsed().as_millis() < 450 {
-                windows_window::pump();
-                windows::Win32::Graphics::Dwm::DwmFlush().unwrap();
-                let dc = GetDC(std::ptr::null_mut());
-                let title = GetPixel(dc, x, y);
-                let page = GetPixel(dc, x, bounds.top + 105);
-                ReleaseDC(std::ptr::null_mut(), dc);
-                assert_ne!(title, u32::MAX);
-                assert_ne!(page, u32::MAX);
-                frames.push([title as u8, page as u8]);
-                std::thread::sleep(std::time::Duration::from_millis(3));
-            }
             luciddesk_window::composition::set_window_transitions(hwnd, false);
             SendMessageW(hwnd, WM_CLOSE, 0, 0);
-            windows_window::pump();
-            assert!(state.borrow().settings.is_none());
-            // The title has no page fill. If its glass source is missing,
-            // it stays at 208 while the page has already started darkening.
-            let [title, page] = *frames.last().unwrap();
+        }
+        windows_window::pump();
+        assert!(state.borrow().settings.is_none());
+        // The title has no page fill. If its glass source is missing,
+        // it stays at 208 while the page has already started darkening.
+        let frames: Vec<_> = frames.iter().map(|&[t, p]| [t as u8, p as u8]).collect();
+        let [title, page] = *frames.last().unwrap();
+        assert!(
+            (125..=175).contains(&title) && page < 185,
+            "pass {pass}: {frames:?}"
+        );
+        for [t, p] in frames.iter().copied() {
+            assert!(!(p < 200 && t >= 206), "content before glass: {frames:?}");
+            assert!(t >= title.saturating_sub(5), "dark flash: {frames:?}");
+        }
+        assert!(
+            frames
+                .windows(2)
+                .all(|pair| pair[1][0] <= pair[0][0].saturating_add(5)),
+            "glass disappeared during reveal: {frames:?}"
+        );
+    }
+}
+
+#[test]
+#[ignore = "Samples live settings backdrops on an interactive desktop"]
+fn settings_reopen_over_changed_background() {
+    let _sta = crate::pane::test_support::apartment();
+    let _graphics = crate::pane::native_graphics::GraphicsLifetime;
+    // GDI COLORREF stores red in the low byte.
+    const RED: u32 = 0x3030e0;
+    const BLUE: u32 = 0xe03030;
+    for material in [Backdrop::Acrylic, Backdrop::LiquidGlass] {
+        let state = Rc::new(RefCell::new(super::super::tests::test_state()));
+        state
+            .borrow_mut()
+            .workspace
+            .set_appearance(PanelTheme::Dark, material);
+        let mut backgrounds = Vec::new();
+        // Restore the same HWND over blue, then open a new HWND over red.
+        for (pass, color) in [RED, BLUE, RED].into_iter().enumerate() {
+            backgrounds.push(settings_background(color));
+            host::show_at(&state, PanelId::new(1), GENERAL_PAGE).unwrap();
+            let hwnd = state.borrow().settings.as_ref().unwrap().hwnd().cast();
+            let frames = sample_settings_frames(hwnd);
             assert!(
-                (125..=175).contains(&title) && page < 185,
-                "pass {pass}: {frames:?}"
+                frames.iter().flatten().all(|pixel| {
+                    let red = *pixel as u8;
+                    let blue = (*pixel >> 16) as u8;
+                    if color == RED { red > blue } else { blue > red }
+                }),
+                "{material:?} pass {pass}: {frames:06x?}"
             );
-            for [t, p] in frames.iter().copied() {
-                assert!(!(p < 200 && t >= 206), "content before glass: {frames:?}");
-                assert!(t >= title.saturating_sub(5), "dark flash: {frames:?}");
+            assert_ne!(
+                *frames.last().unwrap(),
+                [color; 2],
+                "settings never became visible"
+            );
+            if pass == 0 {
+                unsafe { ShowWindow(hwnd, SW_MINIMIZE) };
+                assert_ne!(unsafe { IsIconic(hwnd) }, 0);
+            } else {
+                unsafe { SendMessageW(hwnd, WM_CLOSE, 0, 0) };
+                windows_window::pump();
+                assert!(state.borrow().settings.is_none());
             }
-            assert!(
-                frames
-                    .windows(2)
-                    .all(|pair| pair[1][0] <= pair[0][0].saturating_add(5)),
-                "glass disappeared during reveal: {frames:?}"
-            );
         }
     }
 }
