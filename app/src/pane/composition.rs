@@ -36,6 +36,7 @@ pub struct Surface {
     pane_shadow: Option<(bool, bool, super::interface_flags::SystemCorners)>,
     pub pane_border: bool,
     pub(super) auto_ink: bool,
+    pub(super) glass_protection: bool,
     ink_source: Option<std::cell::RefCell<super::acrylic::refraction::Refraction>>,
     pub pane_corner_radius: f32,
     dark: bool,
@@ -349,6 +350,7 @@ impl Surface {
                 pane_shadow: None,
                 pane_border: true,
                 auto_ink: false,
+                glass_protection: false,
                 ink_source: None,
                 pane_corner_radius: luciddesk_core::PaneOptions::DEFAULT.corner_radius,
                 dark: true,
@@ -383,6 +385,9 @@ impl Surface {
                     Backdrop::Acrylic | Backdrop::Mica => m.backdrop.strength().unwrap_or(50) < 50,
                     _ => false,
                 };
+            self.glass_protection = m.show_background
+                && m.options.text_protection
+                && m.backdrop.base() == Backdrop::LiquidGlass;
             (m.dark, m.backdrop, m.material_preview == Some(m.backdrop), m.show_background)
         };
         if !show_background {
@@ -437,6 +442,14 @@ impl Surface {
         Some(self.ink_source.as_ref()?.borrow().sample()?.through(material, self.dark))
     }
 
+    pub(super) fn glass_protection_sample(&self) -> Option<super::acrylic::refraction::Sample> {
+        if !self.glass_protection || !self.uses_glass() {
+            return None;
+        }
+        let material = self.material?;
+        Some(self.acrylic.as_ref()?.glass_sample()?.through(material, self.dark))
+    }
+
     fn glass_corner_radius(&self) -> f32 {
         use super::interface_flags::SystemCorners;
         match self.pane_shadow {
@@ -463,7 +476,7 @@ impl Surface {
         let radius = (self.glass_corner_radius() * super::window::common::scale(self.hwnd.0))
             .clamp(0., w.min(h) as f32 * 0.5);
         acrylic.resize_glass(w, h, radius)?;
-        acrylic.update_refraction(enabled, self.auto_ink, w, h, radius)
+        acrylic.update_refraction(enabled, self.auto_ink || self.glass_protection, w, h, radius)
     }
 
     pub(super) fn uses_glass(&self) -> bool {

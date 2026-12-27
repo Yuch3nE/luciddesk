@@ -22,6 +22,7 @@ pub(super) struct Drawing {
     row_buttons: [Highlights<std::path::PathBuf>; 2],
     activity: ActivityMotion,
     protection_scrim: Option<ScalarMotion>,
+    protection: crate::pane::theme::ProtectionScrim,
     pub(super) controls_playing: bool,
     wallpaper: WallpaperInk,
 }
@@ -116,6 +117,27 @@ impl TextFormats {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn protected_search_repaints_on_contrast_changes_for_both_text_colors() {
+        use crate::pane::theme::{PanelContrast, ProtectionScrim};
+
+        let area = [0., 0., 240., 120.];
+        let dark = Sample::live_split_at(300.);
+        let bright = Sample::live_split_at(-20.);
+        for (light_text, easy, hard) in [(true, &dark, &bright), (false, &bright, &dark)] {
+            let contrast = PanelContrast { light_text, scrim: 0.22 };
+            let mut protection = ProtectionScrim::default();
+            assert_eq!(protection.update(true, &contrast, area, Some(easy)), contrast.scrim);
+            assert!(!protection.needs_repaint(Some(easy)));
+            assert!(protection.needs_repaint(Some(hard)));
+            assert!(protection.update(true, &contrast, area, Some(hard)) > contrast.scrim);
+            assert!(!protection.needs_repaint(Some(hard)));
+            assert!(protection.needs_repaint(Some(easy)));
+            assert_eq!(protection.update(false, &contrast, area, Some(hard)), 0.0);
+            assert!(!protection.needs_repaint(Some(hard)));
+        }
+    }
 
     #[test]
     fn search_repaints_when_only_a_visible_rows_shadow_changes() {
@@ -302,6 +324,8 @@ impl Drawing {
         self.surface.refresh_refraction(refract).is_err()
             || (was_switching && !self.surface.awaiting_glass_switch())
             || (self.surface.auto_ink && self.wallpaper.needs_repaint(self.surface.ink_sample()))
+            || (self.surface.glass_protection
+                && self.protection.needs_repaint(self.surface.glass_protection_sample().as_ref()))
     }
 
     pub(super) fn retire(self) {
@@ -331,6 +355,7 @@ impl Drawing {
             row_buttons: Default::default(),
             activity: ActivityMotion::default(),
             protection_scrim: None,
+            protection: Default::default(),
             controls_playing: false,
             wallpaper: WallpaperInk::default(),
             frame_cache: Default::default(),
@@ -413,11 +438,12 @@ impl Drawing {
         if let Some(light) = self.wallpaper.light {
             contrast.light_text = light;
         }
-        let target_scrim = if native && model.options.text_protection {
-            contrast.scrim
-        } else {
-            0.0
-        };
+        let target_scrim = self.protection.update(
+            native && model.show_background && model.options.text_protection,
+            &contrast,
+            [0., 0., w, h],
+            self.surface.glass_protection_sample().as_ref(),
+        );
         let (scrim, scrim_playing) = match (&mut self.protection_scrim, animate && native) {
             (Some(motion), true) => motion.retarget(target_scrim, now, true, PROTECTION_FADE),
             _ => {

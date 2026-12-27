@@ -217,7 +217,7 @@ impl Sample {
         grid.values[y * grid.width + x]
     }
 
-    fn background(&self, x: f32, y: f32) -> (f32, f32, f32, bool) {
+    fn background_rgb(&self, x: f32, y: f32) -> ([f32; 3], bool) {
         let patch = self.at(x, y);
         let mut rgb = patch.rgb;
         let r = self.blur;
@@ -234,8 +234,33 @@ impl Sample {
         for (c, tint) in rgb.iter_mut().zip(self.tint) {
             *c += (tint - *c) * alpha;
         }
+        (rgb, patch.detail && alpha < 0.35 && r == 0.)
+    }
+
+    fn background(&self, x: f32, y: f32) -> (f32, f32, f32, bool) {
+        let (rgb, textured) = self.background_rgb(x, y);
         let (effective, raw, chroma) = effective_luminance(rgb);
-        (effective, raw, chroma, patch.detail && alpha < 0.35 && r == 0.)
+        (effective, raw, chroma, textured)
+    }
+
+    /// Sample the hardest-to-read background patch across `rect` (brightest for
+    /// white text, darkest for dark text) after blending the material tint.
+    pub(in crate::pane) fn worst_rgb(&self, [x, y, w, h]: [f32; 4], light_text: bool) -> [f32; 3] {
+        let mut worst = self.background_rgb(x + w * 0.5, y + h * 0.5).0;
+        let mut worst_luma = luminance(worst);
+        for row in 0..3 {
+            let py = y + h * (row as f32 + 0.5) / 3.0;
+            for col in 0..5 {
+                let px = x + w * (col as f32 + 0.5) / 5.0;
+                let rgb = self.background_rgb(px, py).0;
+                let luma = luminance(rgb);
+                if (light_text && luma > worst_luma) || (!light_text && luma < worst_luma) {
+                    worst = rgb;
+                    worst_luma = luma;
+                }
+            }
+        }
+        worst
     }
 
     // Look for one stark dark-to-light boundary along the glyphs. Ignore

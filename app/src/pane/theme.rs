@@ -215,6 +215,44 @@ impl PanelContrast {
     }
 }
 
+/// The last painted area and target, shared by desktop and search panes.
+/// Compare incoming samples with that target, not with an in-flight fade.
+#[derive(Default)]
+pub(super) struct ProtectionScrim {
+    bounds: [f32; 4],
+    light_text: bool,
+    base: f32,
+    target: f32,
+}
+
+impl ProtectionScrim {
+    fn resolve(&self, sample: Option<&super::acrylic::refraction::Sample>) -> f32 {
+        if self.base > 0.0 && let Some(sample) = sample {
+            let worst = sample.worst_rgb(self.bounds, self.light_text);
+            return protect_glass_scrim(self.base, worst, self.light_text);
+        }
+        self.base
+    }
+
+    pub(super) fn update(
+        &mut self,
+        enabled: bool,
+        contrast: &PanelContrast,
+        bounds: [f32; 4],
+        sample: Option<&super::acrylic::refraction::Sample>,
+    ) -> f32 {
+        self.bounds = bounds;
+        self.light_text = contrast.light_text;
+        self.base = if enabled { contrast.scrim } else { 0.0 };
+        self.target = self.resolve(sample);
+        self.target
+    }
+
+    pub(super) fn needs_repaint(&self, sample: Option<&super::acrylic::refraction::Sample>) -> bool {
+        (self.resolve(sample) - self.target).abs() > 0.015
+    }
+}
+
 fn luminance(rgb: [f32; 3]) -> f32 {
     rgb.into_iter()
         .zip([0.2126, 0.7152, 0.0722])
@@ -227,6 +265,38 @@ fn luminance(rgb: [f32; 3]) -> f32 {
                 }
         })
         .sum()
+}
+
+fn solve_scrim(worst: [f32; 3], light: bool, target_contrast: f32) -> f32 {
+    let contrast = |alpha: f32| {
+        let background =
+            luminance(worst.map(|c| c * (1.0 - alpha) + if light { 0.0 } else { alpha }));
+        if light {
+            1.05 / (background + 0.05)
+        } else {
+            (background + 0.05) / 0.05
+        }
+    };
+    if contrast(0.0) >= target_contrast {
+        return 0.0;
+    }
+    let (mut lower, mut upper) = (0.0, 1.0);
+    for _ in 0..16 {
+        let mid = (lower + upper) * 0.5;
+        if contrast(mid) >= target_contrast {
+            upper = mid;
+        } else {
+            lower = mid;
+        }
+    }
+    upper
+}
+
+/// Keep Liquid Glass's light frosted veil on ordinary wallpapers while ensuring
+/// WCAG AA (4.5:1) minimum contrast when a panel sits over an extreme opposite
+/// wallpaper patch (e.g. Dark theme + clear glass over pure white wallpaper).
+pub(super) fn protect_glass_scrim(base_scrim: f32, worst_rgb: [f32; 3], light_text: bool) -> f32 {
+    base_scrim.max(solve_scrim(worst_rgb, light_text, 4.5))
 }
 
 pub fn panel_contrast(
@@ -256,10 +326,31 @@ pub fn panel_contrast(
         };
     }
     if backdrop.base() == Backdrop::LiquidGlass {
-        // Higher Liquid Glass strength already carries a thicker smoky/frosted
-        // base tint, so taper the extra contrast backing smoothly from -50 to +50.
         let light = forced.unwrap_or(dark);
         let strength = backdrop.strength().unwrap_or(50);
+        // When the user explicitly forces opposite-polarity text (e.g. white text
+        // on a Light glass theme), thicker glass tint works *against* the text
+        // instead of helping it. Solve against the actual worst-case glass tint.
+        if light != dark {
+            let alpha = super::acrylic::glass_tint_alpha(strength, dark);
+            let tint = if dark {
+                [0.048, 0.060, 0.088]
+            } else {
+                [0.976, 0.984, 0.998]
+            };
+            let worst = if light {
+                tint.map(|c| c * alpha + 1.0 - alpha)
+            } else {
+                tint.map(|c| c * alpha)
+            };
+            return PanelContrast {
+                light_text: light,
+                scrim: solve_scrim(worst, light, 7.0),
+            };
+        }
+        // Higher Liquid Glass strength already carries a thicker same-polarity
+        // base tint, so keep the baseline backing translucent and let
+        // `protect_glass_scrim` deepen it dynamically only over extreme wallpapers.
         let scrim = if light {
             super::acrylic::glass_strength_ramp(strength, 0.32, 0.22, 0.10)
         } else {
@@ -294,34 +385,11 @@ pub fn panel_contrast(
     };
     let light = forced.unwrap_or_else(|| luminance(nominal) < 0.179);
     let worst = if light { high } else { low };
-    let contrast = |alpha: f32| {
-        let background =
-            luminance(worst.map(|c| c * (1.0 - alpha) + if light { 0.0 } else { alpha }));
-        if light {
-            1.05 / (background + 0.05)
-        } else {
-            (background + 0.05) / 0.05
-        }
-    };
     // Leave contrast headroom for secondary text and selection fills, including
     // black/white content behind a transparent solid material.
-    let mut lower = 0.0;
-    let mut upper = 1.0;
-    if contrast(0.0) >= 7.0 {
-        upper = 0.0;
-    } else {
-        for _ in 0..16 {
-            let mid = (lower + upper) * 0.5;
-            if contrast(mid) >= 7.0 {
-                upper = mid;
-            } else {
-                lower = mid;
-            }
-        }
-    }
     PanelContrast {
         light_text: light,
-        scrim: upper,
+        scrim: solve_scrim(worst, light, 7.0),
     }
 }
 
@@ -613,6 +681,76 @@ mod tests {
             );
             assert!(light_glass.scrim > glass.scrim && glass.scrim > dense_glass.scrim);
         }
+    }
+
+    #[test]
+    fn liquid_glass_contrast_protects_opposite_manual_ink_and_extreme_wallpapers() {
+        use luciddesk_core::{Backdrop, PanelText};
+        let contrast_ratio = |bg: [f32; 3], scrim: f32, light_text: bool| {
+            let composited = bg.map(|c| c * (1.0 - scrim) + if light_text { 0.0 } else { scrim });
+            let l = luminance(composited);
+            if light_text {
+                1.05 / (l + 0.05)
+            } else {
+                (l + 0.05) / 0.05
+            }
+        };
+
+        // 1. Opposite-polarity manual text (Light theme + +50 glass + manual white text over pure white).
+        let white_on_light = panel_contrast(
+            Backdrop::LiquidGlass.with_strength(100),
+            false,
+            PanelText::Light,
+            true,
+        );
+        assert!(white_on_light.light_text);
+        let light_tint_white_wall = [0.976, 0.984, 0.998].map(|c| c * 0.54 + 0.46);
+        assert!(
+            contrast_ratio(light_tint_white_wall, white_on_light.scrim, true) >= 6.95,
+            "manual white text on dense light glass must reach ~7:1, got scrim={}",
+            white_on_light.scrim
+        );
+
+        // Opposite mirror: Dark theme + +50 glass + manual dark text over pure black.
+        let dark_on_dark = panel_contrast(
+            Backdrop::LiquidGlass.with_strength(100),
+            true,
+            PanelText::Dark,
+            true,
+        );
+        assert!(!dark_on_dark.light_text);
+        let dark_tint_black_wall = [0.048, 0.060, 0.088].map(|c| c * 0.52);
+        assert!(
+            contrast_ratio(dark_tint_black_wall, dark_on_dark.scrim, false) >= 6.95,
+            "manual dark text on dense dark glass must reach ~7:1, got scrim={}",
+            dark_on_dark.scrim
+        );
+
+        // 2. Same-polarity Liquid Glass keeps light veil on normal wallpapers,
+        //    and dynamically lifts to >= 4.5:1 (WCAG AA) over extreme pure-white/black wallpapers.
+        let clear_dark = panel_contrast(Backdrop::LiquidGlass.with_strength(0), true, PanelText::Auto, true);
+        let normal_dark_bg = [0.25 * 0.92 + 0.06 * 0.08; 3];
+        assert_eq!(
+            protect_glass_scrim(clear_dark.scrim, normal_dark_bg, true),
+            clear_dark.scrim,
+            "ordinary dark/mid wallpapers must preserve the light translucent glass veil"
+        );
+        let white_wall_clear_dark = [0.048, 0.060, 0.088].map(|c| c * 0.08 + 0.92);
+        let lifted = protect_glass_scrim(clear_dark.scrim, white_wall_clear_dark, true);
+        assert!(lifted > clear_dark.scrim);
+        assert!(
+            contrast_ratio(white_wall_clear_dark, lifted, true) >= 4.49,
+            "clear dark glass over pure white wallpaper must reach WCAG AA 4.5:1, got scrim={lifted}"
+        );
+
+        let clear_light = panel_contrast(Backdrop::LiquidGlass.with_strength(0), false, PanelText::Auto, true);
+        let black_wall_clear_light = [0.976, 0.984, 0.998].map(|c| c * 0.10);
+        let lifted_light = protect_glass_scrim(clear_light.scrim, black_wall_clear_light, false);
+        assert!(lifted_light > clear_light.scrim);
+        assert!(
+            contrast_ratio(black_wall_clear_light, lifted_light, false) >= 4.49,
+            "clear light glass over pure black wallpaper must reach WCAG AA 4.5:1, got scrim={lifted_light}"
+        );
     }
 
     #[test]

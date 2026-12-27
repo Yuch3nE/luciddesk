@@ -80,6 +80,8 @@ pub struct Renderer {
     text_scene: Option<text_layer::Scene>,
     tab_page: tabview::PageEnter,
     protection_scrim: Option<luciddesk_window::controls::motion::ScalarMotion>,
+    protection_sample: Option<super::acrylic::refraction::Sample>,
+    protection: super::theme::ProtectionScrim,
     pub(super) marquee: Option<luciddesk_core::RectDip>,
     pub(super) item_menu_active: bool,
     #[cfg(test)]
@@ -102,6 +104,8 @@ impl Renderer {
             text_scene: None,
             tab_page: tabview::PageEnter::default(),
             protection_scrim: None,
+            protection_sample: None,
+            protection: Default::default(),
             marquee: None,
             item_menu_active: false,
             #[cfg(test)]
@@ -112,7 +116,12 @@ impl Renderer {
     }
 
     pub(super) fn sync_ink(&mut self, surface: &super::composition::Surface) -> bool {
+        self.protection_sample = surface.glass_protection_sample();
         self.ink.sync(surface.ink_sample())
+    }
+
+    pub(super) fn protection_scrim_changed(&self) -> bool {
+        self.protection.needs_repaint(self.protection_sample.as_ref())
     }
 
     pub(super) fn ink_redraw(&self) -> Redraw {
@@ -135,6 +144,8 @@ impl Renderer {
         *self.frame_cache.get_mut() = canvas::FrameCache::default();
         self.monitor = None;
         self.protection_scrim = None;
+        self.protection_sample = None;
+        self.protection = Default::default();
     }
 
     pub(super) fn frame_scroll(&self) -> Option<f32> {
@@ -172,11 +183,12 @@ impl Renderer {
             .tab_page
             .sample(now, animate, model.active_tab, &model.tabs);
         let contrast = panel_contrast(model);
-        let target_scrim = if model.show_background && model.native_material && model.options.text_protection {
-            contrast.scrim
-        } else {
-            0.0
-        };
+        let target_scrim = self.protection.update(
+            model.show_background && model.native_material && model.options.text_protection,
+            &contrast,
+            [0., 0., paint.width as f32 / scale, paint.height as f32 / scale],
+            self.protection_sample.as_ref(),
+        );
         let (scrim, scrim_playing) = match (&mut self.protection_scrim, animate && model.show_background && model.native_material) {
             (Some(motion), true) => motion.retarget(target_scrim, now, true, PROTECTION_FADE),
             _ => {
