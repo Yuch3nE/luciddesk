@@ -404,6 +404,7 @@ pub(super) fn handle(
                 rename::show_title(
                     owner,
                     model,
+                    None,
                     Box::new(move |title| handle(&state, id, Event::SetTitle(title)).map(|_| ())),
                 )?;
             }

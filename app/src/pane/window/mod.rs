@@ -670,7 +670,10 @@ where
                     match wparam {
                         0x09 => {
                             let step = if unsafe { windows_sys::Win32::UI::Input::KeyboardAndMouse::GetKeyState(0x10) } < 0 { -1 } else { 1 };
-                            let next = super::tabs::adjacent(&model.borrow(), step);
+                            let next = {
+                                let model = model.borrow();
+                                super::tabs::adjacent_from(&model, model.active_tab, step)
+                            };
                             if let Some(next) = next { event(Event::SelectTab(next)); }
                         }
                         0x54 => { if model.borrow().folder.is_none() { event(Event::NewTab); } }

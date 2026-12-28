@@ -47,7 +47,7 @@ fn native_other_windows_memory_lifecycle() {
                 "canvas must still support normal keyboard activation");
         }
         if kind == "rename" {
-            rename::show_title(hwnd, model.clone(), Box::new(|_| Ok(()))).unwrap();
+            rename::show_title(hwnd, model.clone(), None, Box::new(|_| Ok(()))).unwrap();
             let editor = unsafe { GetPropW(hwnd, windows_sys::w!("LucidDesk.RenameEdit")) };
             assert!(!editor.is_null());
             unsafe {

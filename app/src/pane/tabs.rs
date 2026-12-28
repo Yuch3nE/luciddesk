@@ -825,10 +825,6 @@ pub(super) fn hit(model: &GroupModel, width: f32, x: f32, y: f32) -> Option<Pane
         .map(|(hit, _)| hit)
 }
 
-pub(super) fn adjacent(model: &GroupModel, step: i8) -> Option<PanelId> {
-    adjacent_from(model, model.active_tab, step)
-}
-
 pub(super) fn adjacent_from(model: &GroupModel, target: PanelId, step: i8) -> Option<PanelId> {
     let at = model
         .tabs

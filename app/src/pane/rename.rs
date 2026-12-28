@@ -127,12 +127,7 @@ impl Editor {
 pub(super) fn show_title(
     owner: HWND,
     model: Rc<RefCell<GroupModel>>,
-    commit: Box<dyn Fn(String) -> Result<(), String>>,
-) -> Result<(), String> {
-    show_tab_title(owner, model, None, commit)
-}
-pub(super) fn show_tab_title(
-    owner: HWND, model: Rc<RefCell<GroupModel>>, target: Option<luciddesk_core::PanelId>,
+    target: Option<luciddesk_core::PanelId>,
     commit: Box<dyn Fn(String) -> Result<(), String>>,
 ) -> Result<(), String> {
     let title = {
@@ -1151,6 +1146,7 @@ mod tests {
             show_title(
                 owner,
                 model.clone(),
+                None,
                 Box::new(move |title| {
                     *saved.borrow_mut() = title;
                     Ok(())
@@ -1263,7 +1259,7 @@ mod tests {
                 m.tabs = vec![(luciddesk_core::PanelId::new(1), "工作".into()), (luciddesk_core::PanelId::new(2), "资料".into())];
                 m.active_tab = luciddesk_core::PanelId::new(2);
             }
-            show_tab_title(
+            show_title(
                 owner,
                 model.clone(),
                 Some(luciddesk_core::PanelId::new(1)),

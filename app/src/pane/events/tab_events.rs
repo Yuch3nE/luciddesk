@@ -50,7 +50,7 @@ pub(super) fn route(
                 (view.window.hwnd().cast(), view.model.clone())
             };
             let state = Rc::clone(state);
-            rename::show_tab_title(
+            rename::show_title(
                 owner,
                 model,
                 Some(target),
