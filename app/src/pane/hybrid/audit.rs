@@ -384,7 +384,7 @@ mod tests {
     fn live_deadline_audit_tracks_hidden_member_rename_write_and_deletion() {
         use std::{
             fs::{self, FileTimes},
-            os::windows::ffi::{OsStrExt, OsStringExt},
+            os::windows::ffi::OsStringExt,
             path::{Path, PathBuf},
             time::SystemTime,
         };
@@ -408,7 +408,7 @@ mod tests {
                 .into_temp_path()
         };
         let original = fixture();
-        let wide: Vec<_> = original.as_os_str().encode_wide().chain(Some(0)).collect();
+        let wide = windows_sys::wide(&original);
         assert_ne!(
             unsafe { SetFileAttributesW(wide.as_ptr(), FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_SYSTEM) },
             0,

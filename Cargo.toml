@@ -44,7 +44,7 @@ windows-window = "0.101.0"
 windows-numerics = "=0.101.0"
 windows-registry = "=0.101.0"
 windows-version = "=0.101.0"
-windows-sys = { package = "luciddesk-winapi-sys", path = "crates/luciddesk-winapi-sys" }
+windows-sys = { package = "luciddesk-winapi-sys", path = "crates/luciddesk-winapi-sys", features = ["std"] }
 windows = { package = "luciddesk-winapi", path = "crates/luciddesk-winapi" }
 
 [workspace.lints.rust]

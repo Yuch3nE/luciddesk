@@ -1,5 +1,6 @@
 //! Shared Win32 EDIT primitives. The host owns input, focus and IME policy.
 use windows::{Win32::Graphics::Gdi::HFONT as Font, core::Owned};
+use windows_sys::wide;
 use windows_sys::Win32::{
     Foundation::HWND,
     Graphics::Gdi::{
@@ -11,10 +12,6 @@ use windows_sys::Win32::{
         SendMessageW, SetLayeredWindowAttributes, WM_SETFONT,
     },
 };
-
-pub(super) fn wide(value: &str) -> Vec<u16> {
-    value.encode_utf16().chain([0]).collect()
-}
 
 pub(super) fn text(hwnd: HWND) -> String {
     if hwnd.is_null() {

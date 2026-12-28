@@ -425,9 +425,8 @@ fn wait_for_change(handles: &[windows_sys::Win32::Foundation::HANDLE], timeout: 
 }
 impl Watch {
     fn new(path: &Path) -> Option<Self> {
-        use std::os::windows::ffi::OsStrExt;
         use windows_sys::Win32::Storage::FileSystem::*;
-        let path: Vec<_> = path.as_os_str().encode_wide().chain(Some(0)).collect();
+        let path = windows_sys::wide(path);
         let handle = unsafe {
             FindFirstChangeNotificationW(
                 path.as_ptr(),
@@ -935,9 +934,9 @@ pub(super) fn sort_items(items: &mut Vec<Item>, sort: (u8, bool)) -> bool {
             // on the UI thread (especially for network folders).
             let folder = item.details.folder;
             let modified = item.details.modified_time;
-            let name = item.label.encode_utf16().chain(Some(0)).collect::<Vec<_>>();
+            let name = windows_sys::wide(&item.label);
             let kind = if column == Some(FolderColumn::Type) {
-                item.details.kind.encode_utf16().chain(Some(0)).collect::<Vec<_>>()
+                windows_sys::wide(&item.details.kind)
             } else { Vec::new() };
             (folder, name, kind, modified, item, index)
         })

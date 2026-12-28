@@ -7,6 +7,7 @@ use std::{
     sync::Arc,
     time::{Duration, Instant},
 };
+use windows_sys::wide;
 use windows_sys::Win32::{
     Foundation::*,
     Security::Authorization::*,
@@ -25,9 +26,6 @@ unsafe fn owned(h: HANDLE) -> io::Result<OwnedHandle> {
 }
 fn manual_reset_event() -> io::Result<OwnedHandle> {
     unsafe { owned(CreateEventW(ptr::null(), 1, 0, ptr::null())) }
-}
-fn wide(s: &str) -> Vec<u16> {
-    s.encode_utf16().chain(Some(0)).collect()
 }
 fn identity(pid: u32) -> io::Result<(String, u32)> {
     unsafe {
@@ -434,7 +432,7 @@ impl Server {
         reuse: bool,
     ) -> io::Result<Self> {
         let (sid, _) = identity(std::process::id())?;
-        let sddl = wide(&format!("D:P(A;;GA;;;{sid})"));
+        let sddl = wide(format!("D:P(A;;GA;;;{sid})"));
         let mut descriptor = ptr::null_mut();
         if unsafe {
             ConvertStringSecurityDescriptorToSecurityDescriptorW(

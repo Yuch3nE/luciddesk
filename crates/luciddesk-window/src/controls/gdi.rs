@@ -137,7 +137,7 @@ impl GdiCanvas<'_> {
     pub(crate) fn icons<const N: usize>(&self, size: f32, icons: [(RECT, &str, u32); N]) {
         let characters = icons.map(|(_, icon, _)| icon.encode_utf16().next().unwrap());
         for family in [style::FLUENT_ICON_FONT, style::MDL2_ICON_FONT] {
-            let face: Vec<_> = family.encode_utf16().chain(Some(0)).collect();
+            let face = windows_sys::wide(family);
             unsafe {
                 let font = CreateFontW(
                     -self.px(size),

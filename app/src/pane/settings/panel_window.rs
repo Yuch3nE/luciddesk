@@ -238,7 +238,7 @@ pub(in crate::pane) fn show(state: &Rc<RefCell<PaneApp>>, target: PanelId) -> Re
                             && title != &native_title
                         {
                             native_title.clone_from(title);
-                            let text: Vec<u16> = title.encode_utf16().chain([0]).collect();
+                            let text = windows_sys::wide(title);
                             unsafe { SetWindowTextW(hwnd, text.as_ptr()); }
                         }
                         scroll_max = scene.scroll_max;

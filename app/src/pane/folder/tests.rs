@@ -805,7 +805,6 @@ fn first_snapshot_includes_all_visible_children_before_loading_images() {
 
 #[test]
 fn folder_scan_follows_visibility_settings_and_preserves_hidden_style() {
-    use std::os::windows::ffi::OsStrExt;
     use windows_sys::Win32::Storage::FileSystem::{
         FILE_ATTRIBUTE_HIDDEN, FILE_ATTRIBUTE_SYSTEM, SetFileAttributesW,
     };
@@ -821,7 +820,7 @@ fn folder_scan_follows_visibility_settings_and_preserves_hidden_style() {
         ("hidden-dir", FILE_ATTRIBUTE_HIDDEN),
     ] {
         let path = root.path().join(name);
-        let wide: Vec<_> = path.as_os_str().encode_wide().chain(Some(0)).collect();
+        let wide = windows_sys::wide(&path);
         assert_ne!(unsafe { SetFileAttributesW(wide.as_ptr(), flags) }, 0);
     }
 
@@ -847,7 +846,6 @@ fn file_name(item: &Item) -> &str {
 
 #[test]
 fn folder_scan_matches_shell_file_names_and_keeps_directory_suffixes() {
-    use std::os::windows::ffi::OsStrExt;
     use windows_sys::Win32::UI::Shell::{SHFILEINFOW, SHGFI_DISPLAYNAME, SHGetFileInfoW};
 
     let _sta = crate::pane::test_support::apartment();
@@ -864,7 +862,7 @@ fn folder_scan_matches_shell_file_names_and_keeps_directory_suffixes() {
             continue;
         }
         let path = item.identity.file_system_path().unwrap();
-        let wide: Vec<_> = path.as_os_str().encode_wide().chain(Some(0)).collect();
+        let wide = windows_sys::wide(path);
         let mut info = SHFILEINFOW::default();
         assert_ne!(unsafe {
             SHGetFileInfoW(
@@ -1233,13 +1231,12 @@ fn transient_scan_error_keeps_last_snapshot_until_success() {
 
 #[test]
 fn enumeration_preserves_native_type_hidden_and_size_attributes() {
-    use std::os::windows::ffi::OsStrExt;
     use windows_sys::Win32::Storage::FileSystem::*;
     let root = tempfile::tempdir().unwrap();
     std::fs::create_dir(root.path().join("dir")).unwrap();
     let file = root.path().join("hidden.txt");
     std::fs::write(&file, b"data").unwrap();
-    let wide: Vec<_> = file.as_os_str().encode_wide().chain(Some(0)).collect();
+    let wide = windows_sys::wide(&file);
     assert_ne!(unsafe { SetFileAttributesW(wide.as_ptr(), FILE_ATTRIBUTE_HIDDEN) }, 0);
     let entries = luciddesk_shell::enumerate_folder(root.path()).unwrap();
     let hidden = entries.iter().find(|e| e.display_name == "hidden.txt").unwrap();

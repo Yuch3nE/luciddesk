@@ -1,5 +1,5 @@
 //! Read bounded Win32 version resources without launching the executable.
-use std::{fmt::Write, os::windows::ffi::OsStrExt, path::Path, ptr};
+use std::{fmt::Write, path::Path, ptr};
 use windows_sys::Win32::Storage::FileSystem::{
     GetFileVersionInfoSizeW, GetFileVersionInfoW, VerQueryValueW,
 };
@@ -8,7 +8,7 @@ pub(crate) struct FileVersion(Vec<u32>);
 
 impl FileVersion {
     pub(crate) fn read(path: &Path) -> Option<Self> {
-        let path: Vec<_> = path.as_os_str().encode_wide().chain(Some(0)).collect();
+        let path = windows_sys::wide(path);
         let size = unsafe { GetFileVersionInfoSizeW(path.as_ptr(), ptr::null_mut()) };
         if !(1..=4 * 1024 * 1024).contains(&size) {
             return None;
@@ -36,10 +36,7 @@ impl FileVersion {
 
     pub(crate) fn matches_string(&self, field: &str, expected: &str) -> bool {
         // app/assets/app.rc uses US English and Unicode for all builds.
-        let name: Vec<_> = format!(r"\StringFileInfo\040904B0\{field}")
-            .encode_utf16()
-            .chain([0])
-            .collect();
+        let name = windows_sys::wide(format!(r"\StringFileInfo\040904B0\{field}"));
         let Some((offset, len)) = self.query(name.as_ptr()) else {
             return false;
         };

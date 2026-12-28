@@ -58,13 +58,10 @@ pub(crate) fn update_gate_name(directory: &Path) -> io::Result<Vec<u16>> {
     if unsafe { GetFileInformationByHandle(handle.as_raw_handle(), &raw mut info) } == 0 {
         return Err(io::Error::last_os_error());
     }
-    Ok(format!(
+    Ok(windows_sys::wide(format!(
         r"Global\LucidDesk.UpdateApplying.{:08x}.{:08x}{:08x}",
         info.dwVolumeSerialNumber, info.nFileIndexHigh, info.nFileIndexLow
-    )
-    .encode_utf16()
-    .chain(Some(0))
-    .collect())
+    )))
 }
 
 

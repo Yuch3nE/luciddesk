@@ -48,7 +48,7 @@ fn load_shell(identity: &ShellIdentity, size: i32) -> windows::core::Result<Pixe
     if name.eq_ignore_ascii_case(RECYCLE_BIN_PARSING_NAME) {
         return recycle_icon(size);
     }
-    let name: Vec<_> = name.encode_utf16().chain(Some(0)).collect();
+    let name = windows_sys::wide(&name);
     unsafe {
         let item: IShellItem = SHCreateItemFromParsingName(PCWSTR(name.as_ptr()), None)?;
         if item

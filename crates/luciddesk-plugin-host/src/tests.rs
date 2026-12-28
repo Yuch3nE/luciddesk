@@ -1,7 +1,6 @@
 use super::*;
 use luciddesk_plugin_api::{PROTOCOL_VERSION, PluginError, Reply, serve_json};
 use std::cell::{Cell, RefCell};
-use std::os::windows::ffi::OsStrExt;
 
 thread_local! {
     static CALLS: RefCell<Vec<Value>> = const { RefCell::new(Vec::new()) };
@@ -324,7 +323,7 @@ fn real_dll_routes_and_duplicate_rejection_releases_only_the_rejected_reference(
     std::fs::copy(plugins.join("echo-example.dll"), &path).unwrap();
     let error = runtime.load(&path, "en-US").unwrap_err();
     assert!(error.contains("duplicate plugin ID example.echo"));
-    let wide: Vec<u16> = path.as_os_str().encode_wide().chain(Some(0)).collect();
+    let wide = windows_sys::wide(&path);
     assert!(
         unsafe { windows_sys::Win32::System::LibraryLoader::GetModuleHandleW(wide.as_ptr()) }
             .is_null()
@@ -359,7 +358,7 @@ fn real_configuration_failure_keeps_module_loaded_and_other_plugins_available() 
     assert!(info.error.is_some());
     assert_eq!(std::fs::read_to_string(&config).unwrap(), invalid);
     assert!(!runtime.supports("system-monitor", "system-monitor.v1"));
-    let wide: Vec<u16> = info.path.as_os_str().encode_wide().chain(Some(0)).collect();
+    let wide = windows_sys::wide(&info.path);
     assert!(
         !unsafe { windows_sys::Win32::System::LibraryLoader::GetModuleHandleW(wide.as_ptr()) }
             .is_null()

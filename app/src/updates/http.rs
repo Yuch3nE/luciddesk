@@ -3,6 +3,7 @@ use std::{
     ffi::c_void,
     ptr::null,
 };
+use windows_sys::wide;
 use windows_sys::Win32::Networking::WinHttp::{
     WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_ACCESS_TYPE_NAMED_PROXY,
     WINHTTP_AUTOLOGON_SECURITY_LEVEL_HIGH, WINHTTP_FLAG_SECURE, WINHTTP_OPTION_AUTOLOGON_POLICY,
@@ -36,15 +37,11 @@ fn check(result: i32) -> Result<(), String> {
         Ok(())
     }
 }
-fn wide(value: &str) -> Vec<u16> {
-    value.encode_utf16().chain(Some(0)).collect()
-}
-
 fn explicit_proxy() -> Option<Vec<u16>> {
     std::env::var("HTTPS_PROXY")
         .or_else(|_| std::env::var("https_proxy"))
         .ok()
-        .and_then(|s| proxy_address(&s).map(|s| wide(&s)))
+        .and_then(|s| proxy_address(&s).map(wide))
 }
 
 fn proxy_address(value: &str) -> Option<String> {
@@ -97,7 +94,7 @@ pub(super) fn download(
     let request = Handle::new(unsafe {
         WinHttpOpenRequest(
             connection.0,
-            wide("GET").as_ptr(),
+            windows_sys::w!("GET"),
             wide(path).as_ptr(),
             null(),
             null(),
@@ -124,9 +121,8 @@ pub(super) fn download(
             4,
         )
     })?;
-    let headers = wide("Accept: */*\r\n");
     let started = std::time::Instant::now();
-    check(unsafe { WinHttpSendRequest(request.0, headers.as_ptr(), u32::MAX, null(), 0, 0, 0) })?;
+    check(unsafe { WinHttpSendRequest(request.0, windows_sys::w!("Accept: */*\r\n"), u32::MAX, null(), 0, 0, 0) })?;
     check(unsafe { WinHttpReceiveResponse(request.0, std::ptr::null_mut()) })?;
     let mut status = 0u32;
     let mut size = 4u32;

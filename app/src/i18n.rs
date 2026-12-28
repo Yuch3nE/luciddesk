@@ -73,7 +73,7 @@ fn catalog(i: usize) -> Catalog {
         assert!(errors.is_empty(), "{id}: {errors:?}");
         wide.insert(
             id.to_owned(),
-            rendered.encode_utf16().chain(Some(0)).collect(),
+            windows_sys::wide(&rendered),
         );
         text.insert(id.to_owned(), rendered);
     }

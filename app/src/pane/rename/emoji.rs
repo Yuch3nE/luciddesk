@@ -275,7 +275,7 @@ mod tests {
                     lfWeight: 400,
                     ..Default::default()
                 };
-                let family: Vec<_> = "Segoe UI\0".encode_utf16().collect();
+                let family = windows_sys::wide("Segoe UI");
                 font.lfFaceName[..family.len()].copy_from_slice(&family);
                 let painter = Painter::new(&font).unwrap();
                 let native_font = CreateFontIndirectW(&raw const font);
@@ -321,7 +321,7 @@ mod tests {
                 let old = SelectObject(dc, bitmap);
                 for label in ["🎮 游戏", "👩🏽‍💻 工作", "🇨🇳 中文", "1️⃣ 分类", "末尾🎮"]
                 {
-                    let value: Vec<_> = label.encode_utf16().chain([0]).collect();
+                    let value = windows_sys::wide(label);
                     SetWindowTextW(edit, value.as_ptr());
                     for selected in [false, true] {
                         SendMessageW(edit, EM_SETSEL, 0, if selected { -1 } else { 0 });

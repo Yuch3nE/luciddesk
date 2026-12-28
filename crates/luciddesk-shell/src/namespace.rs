@@ -117,11 +117,10 @@ pub fn enumerate_managed_desktop_source(
 /// # Errors
 /// Returns an I/O error if the folder cannot be opened or enumerated.
 pub fn enumerate_folder(path: &Path) -> Result<Vec<ShellEntry>, ShellError> {
-    use std::os::windows::ffi::OsStrExt;
     use windows_sys::Win32::{Foundation::{INVALID_HANDLE_VALUE, ERROR_FILE_NOT_FOUND, ERROR_NO_MORE_FILES, GetLastError}, Storage::FileSystem::*};
     // Find data contains type/hidden attributes and timestamps in the same read.
     // No per-child metadata fallback can turn an unknown directory into a file.
-    let pattern: Vec<_> = path.join("*").as_os_str().encode_wide().chain(Some(0)).collect();
+    let pattern = windows_sys::wide(path.join("*"));
     let mut data = WIN32_FIND_DATAW::default();
     let handle = unsafe { FindFirstFileW(pattern.as_ptr(), &raw mut data) };
     if handle == INVALID_HANDLE_VALUE {

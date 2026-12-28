@@ -146,7 +146,7 @@ fn editor_click_raises_search_among_panes_but_tray_activation_stays_on_desktop()
             "editor must leave the topmost band with its pane");
         assert!(above(app_hwnd, edit(hwnd)));
         SetFocus(edit(hwnd));
-        SetWindowTextW(edit(hwnd), wide("搜索 regression").as_ptr());
+        SetWindowTextW(edit(hwnd), windows_sys::w!("搜索 regression"));
         assert_eq!(text(edit(hwnd)), "搜索 regression");
         assert_eq!(GetFocus(), edit(hwnd));
         assert_ne!(IsWindowVisible(edit(hwnd)), 0);
@@ -322,7 +322,7 @@ fn clear_button_keeps_fixed_input_and_ime_escape_is_not_intercepted() {
         let context = ImmGetContext(edit(hwnd));
         assert!(!context.is_null(), "search editor must retain IME composition");
         ImmReleaseContext(edit(hwnd), context);
-        SetWindowTextW(edit(hwnd), wide("query").as_ptr());
+        SetWindowTextW(edit(hwnd), windows_sys::w!("query"));
         SendMessageW(hwnd, INPUT, 0, 0);
         let mut bounds = RECT::default();
         GetClientRect(hwnd, &raw mut bounds);
@@ -347,7 +347,7 @@ fn clear_button_keeps_fixed_input_and_ime_escape_is_not_intercepted() {
         GetClientRect(hwnd, &raw mut bounds);
         assert_eq!(bounds.bottom, (TOP * scale(hwnd)).round() as i32);
         assert_ne!(IsWindowVisible(hwnd), 0);
-        SetWindowTextW(edit(hwnd), wide("正在输入").as_ptr());
+        SetWindowTextW(edit(hwnd), windows_sys::w!("正在输入"));
         SendMessageW(edit(hwnd), WM_IME_STARTCOMPOSITION, 0, 0);
         SendMessageW(edit(hwnd), WM_KEYDOWN, VK_ESCAPE as usize, 0);
         assert_eq!(text(edit(hwnd)), "正在输入");
@@ -396,7 +396,7 @@ fn retired_search_preserves_editor_and_applies_pending_material_on_restore() {
     let opacity = || unsafe { SendMessageW(hwnd, TEST_SURFACE_OPACITY, 0, 0) };
     wait_for_pane(hwnd, 5, || opacity() == 1000);
     unsafe {
-        SetWindowTextW(editor, wide("搜索 test").as_ptr());
+        SetWindowTextW(editor, windows_sys::w!("搜索 test"));
         SendMessageW(editor, EM_SETSEL, 1, 3);
     }
     desktop_toggle::child_visibility(true, &[hwnd]);
@@ -621,7 +621,7 @@ fn live_compact_query_and_clear() {
             SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
         );
     }
-    let query = wide(&format!("path:\"{}\" Cargo.toml", root.display()));
+    let query = windows_sys::wide(format!("path:\"{}\" Cargo.toml", root.display()));
     unsafe {
         SetWindowTextW(edit(hwnd), query.as_ptr());
     }
@@ -700,7 +700,7 @@ fn compact_render_keeps_rows_and_border_inside_the_pane() {
     let mut editor = Editor::new(hwnd).unwrap();
     editor.appearance(hwnd, true);
     unsafe {
-        SetWindowTextW(editor.hwnd, wide("LucidDesk").as_ptr());
+        SetWindowTextW(editor.hwnd, windows_sys::w!("LucidDesk"));
     }
     resize(hwnd, &mut state);
     let mut drawing = Drawing::new(hwnd).unwrap();
@@ -740,7 +740,7 @@ fn compact_render_keeps_rows_and_border_inside_the_pane() {
             for scenario in ["results", "empty", "error"] {
                 state.change("项目".into());
                 unsafe {
-                    SetWindowTextW(editor.hwnd, wide("项目").as_ptr());
+                    SetWindowTextW(editor.hwnd, windows_sys::w!("项目"));
                     SetWindowPos(
                         hwnd,
                         std::ptr::null_mut(),

@@ -1,6 +1,6 @@
 //! The only platform loader boundary. Rejected DLLs are owned; accepted ones are pinned.
 use luciddesk_plugin_api::{ABI_VERSION, ENTRY_NAME, Entry, Invoke, read_entry};
-use std::{os::windows::ffi::OsStrExt, path::Path};
+use std::path::Path;
 use windows_sys::Win32::{
     Foundation::HMODULE,
     System::LibraryLoader::{
@@ -13,7 +13,7 @@ pub(super) struct Module(HMODULE);
 
 impl Module {
     pub(super) fn open(path: &Path) -> Result<Self, String> {
-        let wide: Vec<u16> = path.as_os_str().encode_wide().chain(Some(0)).collect();
+        let wide = windows_sys::wide(path);
         // An absolute path and restricted dependency search avoid CWD/PATH resolution.
         let module = unsafe {
             LoadLibraryExW(

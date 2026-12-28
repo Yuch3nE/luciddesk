@@ -100,7 +100,7 @@ pub(super) fn availability() -> Availability {
 
 fn pipe_available(name: &str) -> bool {
     const ERROR_SEM_TIMEOUT: i32 = 121;
-    let wide: Vec<_> = name.encode_utf16().chain([0]).collect();
+    let wide = windows_sys::wide(name);
     // A busy pipe still counts as available. Poll without opening a connection:
     // some QuickLook versions stop their listener after reading an empty request.
     (unsafe { WaitNamedPipeW(wide.as_ptr(), 1) != 0 })
@@ -311,7 +311,7 @@ mod tests {
         use windows_sys::Win32::System::Threading::CreateMutexW;
 
         let name = format!(r"Local\LucidDesk.QuickLook.Mutex.{}", std::process::id());
-        let wide: Vec<_> = name.encode_utf16().chain([0]).collect();
+        let wide = windows_sys::wide(&name);
         assert!(!instance_exists(wide.as_ptr()));
         let raw = unsafe { CreateMutexW(std::ptr::null(), 0, wide.as_ptr()) };
         assert!(!raw.is_null());
@@ -343,7 +343,7 @@ mod tests {
             System::Pipes::{CreateNamedPipeW, PIPE_TYPE_BYTE},
         };
 
-        let wide: Vec<_> = name.encode_utf16().chain([0]).collect();
+        let wide = windows_sys::wide(name);
         let server = unsafe {
             CreateNamedPipeW(
                 wide.as_ptr(),

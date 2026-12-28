@@ -4,7 +4,7 @@ use super::{MenuBitmap, resolve_indirect_string};
 use crate::file_command::shell_item;
 use luciddesk_core::ShellIdentity;
 use std::{
-    os::windows::ffi::OsStrExt,
+
     path::{Path, PathBuf},
 };
 use windows_sys::Win32::Graphics::Gdi::{BITMAPINFO, DIB_RGB_COLORS, GetDIBits};
@@ -264,7 +264,7 @@ fn decode_icon(resolved: &Path, index: Option<i32>) -> Option<MenuBitmap> {
         return Some(bitmap);
     }
 
-    let wide: Vec<u16> = resolved.as_os_str().encode_wide().chain(Some(0)).collect();
+    let wide = windows_sys::wide(resolved);
     let mut hicon = Owned::<HICON>::default();
     let hr = unsafe {
         SHDefExtractIconW(

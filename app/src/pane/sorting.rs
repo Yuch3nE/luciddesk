@@ -338,9 +338,8 @@ impl TypeCache {
 
 /// Ask for the file's own registered type via attributes; never touches disk or resolves shortcuts.
 fn query_file_type(path: &Path) -> String {
-    use std::os::windows::ffi::OsStrExt;
     use windows_sys::Win32::{Storage::FileSystem::FILE_ATTRIBUTE_NORMAL, UI::Shell::*};
-    let wide: Vec<_> = path.as_os_str().encode_wide().chain(Some(0)).collect();
+    let wide = windows_sys::wide(path);
     let mut info = SHFILEINFOW::default();
     if unsafe {
         SHGetFileInfoW(

@@ -41,7 +41,7 @@ impl HiddenWindow {
         if atom == 0 {
             return Err(std::io::Error::last_os_error());
         }
-        let title: Vec<u16> = title.encode_utf16().chain(Some(0)).collect();
+        let title = windows_sys::wide(title);
         let hwnd = unsafe {
             CreateWindowExW(
                 ex_style,

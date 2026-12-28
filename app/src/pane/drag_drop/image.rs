@@ -210,14 +210,13 @@ impl DragImage {
         }
         let data = resize(pixels, size.cx as u32, size.cy as u32);
         unsafe {
-            let class: Vec<_> = "STATIC\0".encode_utf16().collect();
             let hwnd = CreateWindowExW(
                 WS_EX_LAYERED
                     | WS_EX_TRANSPARENT
                     | WS_EX_NOACTIVATE
                     | WS_EX_TOOLWINDOW
                     | WS_EX_TOPMOST,
-                class.as_ptr(),
+                windows_sys::w!("STATIC"),
                 std::ptr::null(),
                 WS_POPUP,
                 0,

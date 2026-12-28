@@ -3,7 +3,8 @@ use crate::{
     ShellError, ShellIdentity,
     namespace::{shell_identity_from_names, shell_item_name, shell_item_path},
 };
-use std::{borrow::Cow, ffi::OsStr, os::windows::ffi::OsStrExt, path::Path, ptr};
+use std::{borrow::Cow, path::Path, ptr};
+use windows_sys::wide;
 use windows_sys::Win32::{
     Foundation::{ERROR_CANCELLED, ERROR_NO_ASSOCIATION, GetLastError, HWND},
     UI::{
@@ -69,14 +70,14 @@ pub fn open_shell_identity(owner: isize, identity: &ShellIdentity) -> Result<(),
             }
         })
         .transpose()?;
-    let target = wide_null(
+    let target = wide(
         path.as_deref()
             .map_or_else(|| identity.activation_name(), Path::as_os_str),
     );
     let directory = path
         .as_deref()
         .and_then(Path::parent)
-        .map(|parent| wide_null(parent.as_os_str()));
+        .map(wide);
     let mut mask = SEE_MASK_FLAG_NO_UI;
     if matches!(identity, ShellIdentity::Namespace { .. }) {
         // A fully qualified parsing name can invoke the namespace handler directly.
@@ -120,10 +121,6 @@ fn finish_failed_open(
         Err(error) if error.code() == windows::core::WIN32_ERROR(ERROR_CANCELLED).to_hresult() => Ok(()),
         result => result.map_err(Into::into),
     }
-}
-
-fn wide_null(value: &OsStr) -> Vec<u16> {
-    value.encode_wide().chain(std::iter::once(0)).collect()
 }
 
 #[cfg(test)]

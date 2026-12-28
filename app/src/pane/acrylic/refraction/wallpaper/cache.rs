@@ -105,13 +105,13 @@ pub(super) fn sample(
 mod tests {
     use super::*;
     use crate::pane::acrylic::refraction::wallpaper::{DWPOS_FILL, DWPOS_FIT};
-    use std::{cell::Cell, fs, os::windows::ffi::OsStrExt};
+    use std::{cell::Cell, fs};
 
     #[test]
     fn cache_tracks_replacement_rewrites_and_display_changes() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("image");
-        let wide: Vec<_> = path.as_os_str().encode_wide().chain([0]).collect();
+        let wide = windows_sys::wide(&path);
         fs::write(&path, b"aaa").unwrap();
         let screen = RECT {
             left: 0,

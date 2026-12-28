@@ -303,7 +303,7 @@ mod tests {
             );
             assert!(!view.is_null());
             ShowWindow(root, SW_SHOWNOACTIVATE);
-            let mut label: Vec<_> = "Fixture\0".encode_utf16().collect();
+            let mut label = windows_sys::wide("Fixture");
             let item = LVITEMW {
                 mask: LVIF_TEXT,
                 pszText: label.as_mut_ptr(),

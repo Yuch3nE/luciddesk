@@ -130,6 +130,8 @@ Canvas 的 `Result` 可直接用 `?` 传播，保留原始错误和 HRESULT。`n
 
 `tools/windows-bindings` 是独立工具。`winapi.txt` 和 `winapi-sys.txt` 分别筛选带类型的 Win32、COM、WinRT API 和原始 Win32 API。输出位于 `crates/luciddesk-winapi` 与 `crates/luciddesk-winapi-sys`，工作区分别以 `windows`、`windows-sys` 为依赖别名。第三方 crate 仍使用自己声明的依赖版本。
 
+工作区为 `luciddesk-winapi-sys` 启用 `std` 特性。向 Win32 传递以 NUL 结尾的 UTF-16 文本时，字面量可用 `windows_sys::w!` 直接获取只读指针。运行时字符串、Windows 路径和需要可写缓冲区的文本使用 `windows_sys::wide`。它保留原始码元和内嵌 NUL，调用方需保证缓冲区在原生接口使用期间有效。按长度传输的缓冲区仍遵循各自的协议。
+
 三套绑定均使用 `windows-bindgen` 0.101.0。Win32 通用绑定读取固定版本的 Windows 元数据，使用上游的包式兼容投影，再把过滤出的命名空间合并为独立的 Rust 文件。DWM 复用 `luciddesk-winapi-sys` 的原始声明。DComp 保持精简输出，位于 `app/src/pane/native_graphics/bindings/`。WIC 和 DirectWrite 的缓冲区通过切片传入，Shell 菜单和 OLE 拖放保留带状态的成功 HRESULT。
 
 不要手工修改生成结果。变更 API 清单后重新生成并运行 `--check`；命令见[构建与验证](build.md)。生成器不参与每次应用构建，API 清单、工具锁文件和生成源码应保持一致。

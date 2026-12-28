@@ -1,15 +1,16 @@
 use crate::Result;
 use std::{
-    ffi::{OsStr, OsString},
+    ffi::OsString,
     io,
     mem::size_of,
     os::windows::{
-        ffi::{OsStrExt, OsStringExt},
+        ffi::OsStringExt,
         io::{AsRawHandle, FromRawHandle, OwnedHandle},
     },
     path::{Path, PathBuf},
     ptr::{null, null_mut},
 };
+use windows_sys::wide;
 use windows_sys::Win32::{
     Foundation::*,
     Security::{
@@ -19,9 +20,6 @@ use windows_sys::Win32::{
     UI::{Shell::*, WindowsAndMessaging::*},
 };
 
-fn wide(s: impl AsRef<OsStr>) -> Vec<u16> {
-    s.as_ref().encode_wide().chain(Some(0)).collect()
-}
 fn handle(h: HANDLE) -> io::Result<OwnedHandle> {
     if h.is_null() {
         Err(io::Error::last_os_error())

@@ -107,8 +107,6 @@ fn keyboard_menu_point(focused: Option<usize>, scroll: usize, client: RECT, dpi:
     POINT { x, y }
 }
 const EDIT_PROPERTY: windows_sys::core::PCWSTR = windows_sys::w!("LucidDesk.SearchInput");
-#[cfg(test)]
-use super::native_editor::wide;
 fn edit(hwnd: HWND) -> HWND {
     unsafe { GetPropW(hwnd, EDIT_PROPERTY) }
 }

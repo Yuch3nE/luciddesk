@@ -537,10 +537,7 @@ mod tests {
             PathBuf::from,
         );
         let instance = if let Ok(name) = std::env::var("LUCIDDESK_EVERYTHING_TEST_INSTANCE") {
-            let class: Vec<u16> = format!("{INSTANCE_PREFIX}{name})")
-                .encode_utf16()
-                .chain(Some(0))
-                .collect();
+            let class = windows_sys::wide(format!("{INSTANCE_PREFIX}{name})"));
             from_window(unsafe { FindWindowW(class.as_ptr(), ptr::null()) }).unwrap()
         } else {
             discover(&Cancellation::new().unwrap()).unwrap().0.instance

@@ -21,9 +21,9 @@ fn ensure_space(required: u64, available: u64) -> Result<(), StoreError> {
 
 #[cfg(windows)]
 fn available_bytes(directory: &Path) -> io::Result<u64> {
-    use std::{os::windows::ffi::OsStrExt, ptr::null_mut};
+    use std::ptr::null_mut;
     use windows_sys::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
-    let path: Vec<u16> = directory.canonicalize()?.as_os_str().encode_wide().chain([0]).collect();
+    let path = windows_sys::wide(directory.canonicalize()?);
     let mut available = 0;
     // SAFETY: path is NUL-terminated and available is writable for the duration of the call.
     if unsafe { GetDiskFreeSpaceExW(path.as_ptr(), &raw mut available, null_mut(), null_mut()) } == 0 {

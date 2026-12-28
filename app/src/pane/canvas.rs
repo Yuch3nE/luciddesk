@@ -143,10 +143,7 @@ pub fn apply_fallback(format: &c::TextFormat) -> Result<()> {
     unsafe {
         let factory: IDWriteFactory2 = DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED)?;
         let builder = factory.CreateFontFallbackBuilder()?;
-        let wide: Vec<u16> = crate::i18n::default_font()
-            .encode_utf16()
-            .chain(Some(0))
-            .collect();
+        let wide = windows_sys::wide(crate::i18n::default_font());
         // Private-use icons keep their dedicated font mapping.
         builder.AddMapping(
             &[

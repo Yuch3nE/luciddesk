@@ -414,7 +414,7 @@ mod tests {
 
     #[test]
     fn stale_single_monitor_source_is_rechecked_without_overriding_individual_wallpapers() {
-        let image = |path: &str| (RECT::default(), path.encode_utf16().chain([0]).collect::<Vec<_>>());
+        let image = |path: &str| (RECT::default(), windows_sys::wide(path));
         assert!(switching(&[image("red.jpg")], "blue.jpg"));
         assert!(switching(&[], "blue.jpg"));
         assert!(!switching(&[], ""));

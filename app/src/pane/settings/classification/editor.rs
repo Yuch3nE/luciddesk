@@ -1,6 +1,7 @@
 //! Native text inputs hosted by the settings window, positioned by its scene.
 use super::*;
-use crate::pane::native_editor::{self, EditFont, wide};
+use crate::pane::native_editor::{self, EditFont};
+use windows_sys::wide;
 use windows::{
     Win32::{Foundation::HWND as Window, Graphics::Gdi as gdi},
     core::Owned,

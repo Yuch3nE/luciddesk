@@ -30,6 +30,7 @@ use windows::{
     },
     core::Owned,
 };
+use windows_sys::wide;
 use windows_sys::Win32::{
     Foundation::*,
     Graphics::Gdi::*,
@@ -97,9 +98,6 @@ pub fn message_is_dark() -> bool {
                 value.ty() == windows_registry::Type::U32 && u32::try_from(value).ok() == Some(0)
             }),
     }
-}
-fn wide(value: &str) -> Vec<u16> {
-    value.encode_utf16().chain(Some(0)).collect()
 }
 pub(super) enum Buttons<'a> {
     Dismiss(Option<&'a str>),
@@ -682,7 +680,7 @@ fn show_dialog(
     let mut dialog = Dialog {
         title: wide(title),
         body: wide(body),
-        copy_text: wide(&copy_text(title, body, details)),
+        copy_text: wide(copy_text(title, body, details)),
         labels,
         family: FONT_FAMILY.with(|family| family.borrow().clone()),
         confirmation,
@@ -1002,7 +1000,7 @@ unsafe fn set_progress_notes(edit: HWND, dialog: &Dialog<'_>, notes: &[ProgressD
         {
             return;
         }
-        SetWindowTextW(edit, wide(&notes::plain_text(notes)).as_ptr());
+        SetWindowTextW(edit, wide(notes::plain_text(notes)).as_ptr());
     }
 }
 
@@ -1045,7 +1043,7 @@ unsafe fn paint_progress_status(hwnd: HWND, dc: HDC, dialog: &Dialog<'_>, progre
         GetClientRect(hwnd, &raw mut rect);
         dialog.paint_footer_control(dc, rect, |mem_dc, local, _| {
             if !state.status.is_empty() {
-                let text = wide(&normalized(&state.status));
+                let text = wide(normalized(&state.status));
                 let mut label = RECT { bottom: local.top + dialog.px(PROGRESS_STATUS_HEIGHT), ..local };
                 let old = SelectObject(mem_dc, dialog.subtitle_font());
                 SetBkMode(mem_dc, TRANSPARENT as i32);
@@ -1839,7 +1837,7 @@ unsafe fn refresh_progress(hwnd: HWND, dialog: &Dialog<'_>, event: Option<Progre
         let body = old.filter(|old| old.details != state.details)
             .map(|_| state.details.clone());
         let status = old.is_none_or(|old| old.status != state.status)
-            .then(|| wide(&normalized(&state.status)));
+            .then(|| wide(normalized(&state.status)));
         let tone_changed = old.is_none_or(|old| old.status_tone != state.status_tone);
         let progress_changed = old.is_none_or(|old| old.download_percent != state.download_percent);
         let footer_changed = old.is_some_and(|old| old.primary != state.primary || old.cancel != state.cancel

@@ -172,7 +172,7 @@ impl Pending {
                 if images.is_empty() {
                     return false;
                 }
-                let name: Vec<_> = name.encode_utf16().chain(Some(0)).collect();
+                let name = windows_sys::wide(&name);
                 let mut info = SHFILEINFOW::default();
                 unsafe {
                     // Namespace parsing names need PIDL lookup; no bitmap is loaded here.
@@ -275,7 +275,7 @@ mod tests {
         let _sta = crate::pane::test_support::apartment();
         let recycle = "::{645FF040-5081-101B-9F08-00AA002F954E}";
         let computer = "::{20D04FE0-3AEA-1069-A2D8-08002B30309D}";
-        let wide: Vec<_> = recycle.encode_utf16().chain(Some(0)).collect();
+        let wide = windows_sys::wide(recycle);
         let changes = unsafe {
             let item: IShellItem =
                 SHCreateItemFromParsingName(PCWSTR(wide.as_ptr()), None).unwrap();

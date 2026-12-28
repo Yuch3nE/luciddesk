@@ -41,7 +41,7 @@ impl Counters {
     pub(super) fn retry_missing(&mut self) {
         let query = self.query;
         let add = |path: &str| {
-            let path: Vec<u16> = path.encode_utf16().chain(Some(0)).collect();
+            let path = windows_sys::wide(path);
             let mut counter = ptr::null_mut();
             (unsafe { PdhAddEnglishCounterW(query, path.as_ptr(), 0, &mut counter) } == 0)
                 .then_some(counter)

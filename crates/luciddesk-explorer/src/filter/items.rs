@@ -898,7 +898,7 @@ fn exists(name: &str) -> Result<bool> {
     }
     // No file content is opened. A deleted/renamed file must never be resurrected
     // as a stale Shell item when its membership is released.
-    let wide: Vec<_> = name.encode_utf16().chain(Some(0)).collect();
+    let wide = windows_sys::wide(name);
     unsafe {
         let attributes = windows_sys::Win32::Storage::FileSystem::GetFileAttributesW(wide.as_ptr());
         if attributes != windows_sys::Win32::Storage::FileSystem::INVALID_FILE_ATTRIBUTES {

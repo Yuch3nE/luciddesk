@@ -138,10 +138,9 @@ fn query_icon(key: &Key, specific: bool) -> windows::core::Result<Pixels> {
             SHGetFileInfoW,
         },
     };
-    use std::os::windows::ffi::OsStrExt;
     let generic=format!("luciddesk.{}",key.extension);
     let path=if specific {key.path.as_deref().unwrap().as_os_str()} else {std::ffi::OsStr::new(&generic)};
-    let name:Vec<u16>=path.encode_wide().chain(Some(0)).collect();
+    let name = windows_sys::wide(path);
     let mut info=SHFILEINFOW::default();
     unsafe {
         let found=SHGetFileInfoW(windows::core::PCWSTR(name.as_ptr()),
@@ -227,8 +226,7 @@ mod tests {
 
         use windows::Win32::{System::Com::{CoCreateInstance,IPersistFile,CLSCTX_INPROC_SERVER}, UI::Shell::{ShellLink,IShellLinkW}};
         use windows::core::{Interface,PCWSTR};
-        use std::os::windows::ffi::OsStrExt;
-        let wide=|p:&std::path::Path|p.as_os_str().encode_wide().chain(Some(0)).collect::<Vec<_>>();
+        use windows_sys::wide;
         let library=system.join("System32/shell32.dll");
         let shortcut=root.path().join("custom.lnk");
         unsafe {

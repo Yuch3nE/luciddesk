@@ -10,7 +10,7 @@ use std::{
     collections::HashSet,
     fs::{self, File},
     io::{self, Read, Seek},
-    os::windows::{ffi::OsStrExt, fs::OpenOptionsExt, io::AsRawHandle},
+    os::windows::{fs::OpenOptionsExt, io::AsRawHandle},
     path::Path,
     time::{Duration, Instant},
 };
@@ -22,12 +22,7 @@ use windows_sys::Win32::Storage::FileSystem::{
 fn wide_path(path: &Path) -> io::Result<Vec<u16>> {
     // Canonicalize the parent for Win32 long path support, even if the target is absent.
     let parent = path.parent().unwrap().canonicalize()?;
-    Ok(parent
-        .join(path.file_name().unwrap())
-        .as_os_str()
-        .encode_wide()
-        .chain(Some(0))
-        .collect())
+    Ok(windows_sys::wide(parent.join(path.file_name().unwrap())))
 }
 
 fn move_marker(from: &Path, to: &Path) -> io::Result<()> {

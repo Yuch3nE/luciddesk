@@ -63,7 +63,7 @@ pub(in crate::pane) fn execute(hwnd: HWND, action: Action) -> Result<serde_json:
     let mailbox = mailbox(hwnd)?;
     // SetWindowText synchronously notifies the parent. Do it before entering its search handler.
     if let Action::Query(query) = &action {
-        let wide: Vec<u16> = query.encode_utf16().chain(Some(0)).collect();
+        let wide = windows_sys::wide(query);
         if unsafe { SetWindowTextW(edit(hwnd), wide.as_ptr()) } == 0 {
             return Err(std::io::Error::last_os_error().to_string());
         }

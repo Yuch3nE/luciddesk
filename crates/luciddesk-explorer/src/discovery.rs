@@ -196,7 +196,7 @@ fn is_component_module(name: &str) -> bool {
 #[cfg(test)]
 mod component_tests {
     use super::*;
-    use std::{os::windows::ffi::OsStrExt, path::PathBuf};
+    use std::path::PathBuf;
     use windows::Win32::Foundation::HMODULE;
     use windows_sys::Win32::System::{
         LibraryLoader::LoadLibraryExW, Threading::GetCurrentProcessId,
@@ -215,7 +215,7 @@ mod component_tests {
         for name in ["luciddesk_explorer.dll", "luciddesk_desktop.dll"] {
             let dll = directory.path().join(name);
             std::fs::copy(&payload, &dll).unwrap();
-            let path: Vec<u16> = dll.as_os_str().encode_wide().chain(Some(0)).collect();
+            let path = windows_sys::wide(&dll);
             unsafe {
                 let module =
                     LoadLibraryExW(path.as_ptr(), null_mut(), DONT_RESOLVE_DLL_REFERENCES);

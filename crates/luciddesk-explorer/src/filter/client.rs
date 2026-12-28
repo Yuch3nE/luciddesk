@@ -204,11 +204,7 @@ impl FilterSession {
             }
             let modules = started.elapsed();
             let path = std::fs::canonicalize(dll).map_err(|e| format!("桌面组件路径解析失败 ({}): {e}", dll.display()))?;
-            let path: Vec<u16> = path
-                .to_string_lossy()
-                .encode_utf16()
-                .chain(Some(0))
-                .collect();
+            let path = windows_sys::wide(path);
             diagnostics::reset(view);
             diagnostics::stage(view, diagnostics::Stage::LoadLibrary);
             let module = LoadLibraryExW(

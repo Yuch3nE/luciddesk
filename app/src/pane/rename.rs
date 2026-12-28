@@ -5,11 +5,11 @@
     clippy::cast_sign_loss,
     clippy::cast_precision_loss
 )]
-use super::GroupModel;
-use super::native_editor::{self, wide};
+use super::{GroupModel, native_editor};
 use luciddesk_core::ShellIdentity;
 use std::{cell::RefCell, rc::Rc};
 use windows::{Win32::Graphics::Gdi as gdi, core::Owned};
+use windows_sys::wide;
 use windows_sys::Win32::{
     Foundation::{HWND, POINT, RECT},
     Graphics::Gdi::*,
@@ -432,7 +432,7 @@ unsafe fn icon_editor_size(edit: HWND, font: HFONT, maximum: i32) -> (i32, i32) 
         let old = SelectObject(dc, font);
         let mut metrics = TEXTMETRICW::default();
         GetTextMetricsW(dc, &raw mut metrics);
-        let mut value = wide(&text(edit));
+        let mut value = wide(text(edit));
         let mut bounds = RECT {
             right: (maximum - 8).max(12),
             bottom: 4096,

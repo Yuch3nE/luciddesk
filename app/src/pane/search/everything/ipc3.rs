@@ -285,7 +285,7 @@ fn open(name: &str, cancel: &Cancellation) -> io::Result<Option<File>> {
                 if wait.is_zero() {
                     return Err(ErrorKind::TimedOut.into());
                 }
-                let wide: Vec<_> = name.encode_utf16().chain(Some(0)).collect();
+                let wide = windows_sys::wide(name);
                 unsafe {
                     WaitNamedPipeW(wide.as_ptr(), wait.as_millis().clamp(1, 25) as u32);
                 }
@@ -532,7 +532,7 @@ mod tests {
             r"\\.\pipe\LucidDesk.Everything.CancelTest.{}",
             std::process::id()
         );
-        let wide: Vec<_> = name.encode_utf16().chain(Some(0)).collect();
+        let wide = windows_sys::wide(&name);
         let server = unsafe {
             CreateNamedPipeW(
                 wide.as_ptr(),
