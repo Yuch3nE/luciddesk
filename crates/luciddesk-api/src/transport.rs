@@ -542,35 +542,6 @@ impl Drop for Server {
 mod tests {
     use super::*;
     #[test]
-    #[ignore = "manual local IPC timing; no production endpoint"]
-    fn ipc_timing_probe() {
-        fn measure(label: &str, mut action: impl FnMut()) {
-            for _ in 0..30 { action(); }
-            let mut samples = Vec::new();
-            for _ in 0..500 {
-                let start = Instant::now(); action(); samples.push(start.elapsed().as_nanos());
-            }
-            samples.sort_unstable();
-            println!("{label}: median={}ns p95={}ns", samples[250], samples[475]);
-        }
-        let request: Request = serde_json::from_value(serde_json::json!({
-            "protocol_version": 1, "request_id": "timing", "command": "status"
-        })).unwrap();
-        measure("identity", || { std::hint::black_box(identity(std::process::id()).unwrap()); });
-        measure("serialize", || { std::hint::black_box(encode_frame(&request).unwrap()); });
-        let bytes = serde_json::to_vec(&request).unwrap();
-        measure("single_parse_decode", || { std::hint::black_box(crate::decode_json::<Request>(&bytes).unwrap()); });
-        let name = format!("{}-timing-{}", endpoint().unwrap(), crate::request_id());
-        let _server = Server::start_at(&name, |r| Response::success(
-            &r.request_id, serde_json::json!({}), serde_json::json!({"ready":true}),
-        )).unwrap();
-        measure("pipe_round_trip", || {
-            assert!(call_at(&name, &request, Duration::from_secs(2)).unwrap().ok);
-        });
-        let mut client = Client::at(&name);
-        measure("reused_round_trip", || { assert!(client.call(&request, Duration::from_secs(2)).unwrap().ok); });
-    }
-    #[test]
     fn reusable_client_negotiates_and_rotates_without_replaying() {
         for reuse in [false, true] {
             let name = format!("{}-session-{}", endpoint().unwrap(), crate::request_id());

@@ -1,7 +1,7 @@
 //! Paint the same tab geometry used by hit testing, without looking up
 //! each visible title in the model again.
 use super::{
-    ColorF, Frame, Glyphs, HEADER, Rect, Result, RoundedRect, Run, canvas_result, header::Header,
+    ColorF, Frame, Glyphs, HEADER, Rect, Result, RoundedRect, Run, header::Header,
     tabview,
 };
 use crate::pane::{interface_flags::TabStyle, layout, tabs};
@@ -173,7 +173,7 @@ impl Frame<'_, '_> {
         }
         let rect = self.snapped_bounds(chrome.surface_bounds(bounds));
         let radius = tabview::TAB_RADIUS.min(rect.width() * 0.5).min(rect.height() * 0.5);
-        let brush = canvas_result(self.target.cached_solid_brush(tint))?;
+        let brush = self.target.cached_solid_brush(tint)?;
         self.target.fill_rounded_rect(&RoundedRect::uniform(rect, radius), &*brush);
         Ok(())
     }
@@ -299,10 +299,7 @@ impl Frame<'_, '_> {
             return Ok(());
         }
         let ink = self.contrast.ink();
-        let chevron = canvas_result(
-            self.target
-                .cached_solid_brush(ColorF::new(ink, ink, ink, 0.48)),
-        )?;
+        let chevron = self.target.cached_solid_brush(ColorF::new(ink, ink, ink, 0.48))?;
         let top = layout::HEADER_INSET;
         let height = HEADER - top * 2.0;
         let draw = |x, text| {

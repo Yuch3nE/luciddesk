@@ -263,7 +263,6 @@ impl State {
     }
 
     fn restore(&mut self) -> bool {
-        let _sample = diagnostics::Sample::start(self.hwnd, diagnostics::Metric::Restore);
         if self.phase != Phase::Closing {
             self.phase = Phase::Recovering;
         }
@@ -416,7 +415,6 @@ fn combine_restore(
 }
 
 fn remove_registration(hwnd: HWND) {
-    diagnostics::clear(hwnd);
     unsafe {
         KillTimer(hwnd, TIMER);
         KillTimer(hwnd, RECOVERY_TIMER);
@@ -591,7 +589,6 @@ unsafe extern "system" fn subclass(
                     }
                     return Some(0);
                 }
-                let _sample = diagnostics::Sample::start(hwnd, diagnostics::Metric::Paint);
                 if !state.start_batch(Completion::Background, true) {
                     unsafe {
                         windows_sys::Win32::Graphics::Gdi::ValidateRect(hwnd, std::ptr::null());
@@ -661,7 +658,6 @@ unsafe extern "system" fn subclass(
                     // Do not restore all members on a cleanup/read error. Normal
                     // filtering will retry; presentation must always be released.
                     state.phase = Phase::Active;
-                    let _sample = diagnostics::Sample::start(hwnd, diagnostics::Metric::Background);
                     state.start_batch(Completion::Update { begin: sequence, ack: None }, false);
                     return Some(0);
                 }
@@ -670,7 +666,6 @@ unsafe extern "system" fn subclass(
                     return Some(0);
                 }
                 let request = state.pending.take();
-                let _sample = request.as_ref().and_then(|_| diagnostics::Sample::start(hwnd, diagnostics::Metric::Request));
                 if request.is_some() {
                     unsafe {
                         RemovePropW(hwnd, REQUEST_ERROR);
@@ -742,7 +737,6 @@ unsafe extern "system" fn subclass(
                             SetPropW(hwnd, ACK, request.sequence as usize as _);
                         }
                     } else if state.phase == Phase::Active || state.read_retry.pending() {
-                        let _sample = diagnostics::Sample::start(state.hwnd, diagnostics::Metric::Background);
                         state.start_batch(Completion::Background, true);
                     }
                 }

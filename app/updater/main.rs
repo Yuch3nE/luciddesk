@@ -10,8 +10,7 @@ mod distribution;
 mod handoff;
 #[path = "../src/updates/http.rs"]
 mod http;
-#[path = "../src/msix.rs"]
-#[allow(dead_code, reason = "The updater only inspects the target directory's MSIX marker")]
+#[path = "../src/msix/marker.rs"]
 mod msix;
 mod package;
 mod platform;
@@ -117,7 +116,7 @@ fn run(failed: &mut String, inline_failure: &mut Option<PathBuf>) -> Result<()> 
         *failed = appearance.failed;
         luciddesk_window::set_message_labels(&appearance.confirm, &appearance.cancel, &appearance.copy);
         luciddesk_window::set_message_theme(Some(appearance.dark));
-        if let Some(backdrop) = appearance.backdrop.as_deref().and_then(handoff::parse_backdrop) {
+        if let Some(backdrop) = appearance.backdrop {
             luciddesk_window::set_message_backdrop(backdrop);
         }
         if let Some(font) = appearance.font.as_deref().filter(|font| !font.is_empty()) {

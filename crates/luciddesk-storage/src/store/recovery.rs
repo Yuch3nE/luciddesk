@@ -116,25 +116,24 @@ pub(super) fn unique_backup_path(path: &Path, label: &str) -> PathBuf {
 mod tests {
     use super::*;
     #[test]
-    fn compact_backup_content_is_order_independent_typed_and_binary_safe() {
+    fn backup_comparison_is_order_independent_typed_and_binary_safe() {
         let store = WorkspaceStore::open_in_memory().unwrap();
         store.connection.execute_batch("CREATE TABLE memory_payload (value); INSERT INTO memory_payload VALUES (1), ('1'), (NULL), (1.5);").unwrap();
-        let first = store.backup_content().unwrap();
         let reference = store.backup_snapshot().unwrap();
         store.connection.execute_batch("DELETE FROM memory_payload; INSERT INTO memory_payload VALUES (1.5), (NULL), ('1'), (1);").unwrap();
-        assert_eq!(first, store.backup_content().unwrap());
         assert!(store.same_backup_content(&reference).unwrap());
         store.connection.execute_batch("DELETE FROM memory_payload WHERE typeof(value)='text'; INSERT INTO memory_payload VALUES (x'31');").unwrap();
-        assert_ne!(first, store.backup_content().unwrap());
         assert!(!store.same_backup_content(&reference).unwrap());
         store.connection.execute_batch("DELETE FROM memory_payload;").unwrap();
-        let baseline = store.backup_content().unwrap().len();
         let blob = vec![255u8; 1024 * 1024];
         store.connection.execute("INSERT INTO memory_payload VALUES (?1)", [&blob]).unwrap();
-        let bytes = store.backup_content().unwrap();
-        assert!(bytes.len() - baseline < blob.len() + 64, "binary content must not expand into debug strings");
+        let reference = store.backup_snapshot().unwrap();
         store.save_preference("backup_manifest_version", "test").unwrap();
-        assert_eq!(bytes, store.backup_content().unwrap());
+        assert!(store.same_backup_content(&reference).unwrap());
+        let mut changed = blob;
+        *changed.last_mut().unwrap() = 0;
+        store.connection.execute("UPDATE memory_payload SET value = ?1", [&changed]).unwrap();
+        assert!(!store.same_backup_content(&reference).unwrap());
     }
 
     fn temp(label: &str) -> PathBuf {
@@ -477,9 +476,6 @@ impl WorkspaceStore {
         let source = Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
         Self::isolated_copy(&source, SchemaCheck::Full)
     }
-    pub fn backup_file_content(path: &Path) -> Result<Vec<u8>, StoreError> {
-        Self::read_backup(path)?.backup_content()
-    }
 
     /// Only snapshots published under their original managed name are eligible
     /// for retention. Do not migrate or copy databases during a history scan.
@@ -532,7 +528,8 @@ impl WorkspaceStore {
     /// Captures a consistent, independent snapshot synchronously.
     /// # Errors
     /// Reports failures capturing or copying the workspace.
-    pub fn backup_snapshot(&self) -> Result<Self, StoreError> {
+    #[cfg(test)]
+    pub(super) fn backup_snapshot(&self) -> Result<Self, StoreError> {
         self.capture_backup()?.finish()
     }
 
@@ -597,53 +594,6 @@ impl WorkspaceStore {
             }
         }
         Ok(true)
-    }
-
-    /// Compares logical rows rather than database pages or write counters.
-    pub fn backup_content(&self) -> Result<Vec<u8>, StoreError> {
-        use rusqlite::types::ValueRef;
-
-        fn field(output: &mut Vec<u8>, value: &[u8]) {
-            output.extend_from_slice(&(value.len() as u64).to_le_bytes());
-            output.extend_from_slice(value);
-        }
-
-        let mut result = Vec::new();
-        for table in self.backup_tables()? {
-            let quoted = table.replace('"', "\"\"");
-            let mut statement = self.connection.prepare(&format!("SELECT * FROM \"{quoted}\""))?;
-            let columns = statement.column_count();
-            let mut records = Vec::new();
-            let mut rows = statement.query([])?;
-            while let Some(row) = rows.next()? {
-                if table == "metadata" && row.get::<_, String>(0)?.starts_with("backup_manifest_") {
-                    continue;
-                }
-                let mut record = Vec::new();
-                for column in 0..columns {
-                    match row.get_ref(column)? {
-                        ValueRef::Null => record.push(0),
-                        ValueRef::Integer(value) => {
-                            record.push(1);
-                            record.extend_from_slice(&value.to_le_bytes());
-                        }
-                        ValueRef::Real(value) => {
-                            record.push(2);
-                            record.extend_from_slice(&value.to_bits().to_le_bytes());
-                        }
-                        ValueRef::Text(value) => { record.push(3); field(&mut record, value); }
-                        ValueRef::Blob(value) => { record.push(4); field(&mut record, value); }
-                    }
-                }
-                records.push(record);
-            }
-            records.sort_unstable();
-            field(&mut result, table.as_bytes());
-            result.extend_from_slice(&(columns as u64).to_le_bytes());
-            result.extend_from_slice(&(records.len() as u64).to_le_bytes());
-            for record in records { field(&mut result, &record); }
-        }
-        Ok(result)
     }
 
     /// Validates a portable backup without modifying the live store.
@@ -796,7 +746,8 @@ impl WorkspaceStore {
     /// Validates a backup in isolation before replacing the live database atomically.
     /// # Errors
     /// Use `restore_backup_tracked` to distinguish errors after replacement.
-    pub fn restore_backup(&mut self, path: &Path) -> Result<(), StoreError> {
+    #[cfg(test)]
+    pub(super) fn restore_backup(&mut self, path: &Path) -> Result<(), StoreError> {
         self.restore_backup_tracked(path).map_err(|(_, error)| error)
     }
 

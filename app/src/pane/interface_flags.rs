@@ -493,7 +493,7 @@ mod title_emoji_tests {
 
     #[test]
     fn title_emoji_mode_persists_and_changes_rendered_pixels() {
-        use crate::pane::{canvas, native_graphics::canvas_result};
+        use crate::pane::canvas;
         use crate::pane::native_graphics::GpuDevice;
         use windows::canvas::{ColorF, ParagraphAlignment, TextFormat, TextLayout};
         struct Restore(bool);
@@ -521,7 +521,7 @@ mod title_emoji_tests {
             assert_eq!(FLAG.get(), enabled);
             canvas::draw(&surface.target, 1.0, |frame| {
                 frame.clear(ColorF::default());
-                let brush = canvas_result(frame.create_solid_brush(ColorF::WHITE))?;
+                let brush = frame.create_solid_brush(ColorF::WHITE)?;
                 frame.draw_color_layout(&prepared, 0.0, 0.0, &brush);
                 Ok(())
             })
@@ -535,7 +535,9 @@ mod title_emoji_tests {
         }
         assert_eq!(
             store
-                .backup_snapshot()
+                .capture_backup()
+                .unwrap()
+                .finish()
                 .unwrap()
                 .preference(FLAG.key)
                 .unwrap()
@@ -587,7 +589,7 @@ mod header_divider_tests {
         assert_ne!(shown, renderer.pixels(420, 300, 1.0, &model).unwrap());
         FLAG.value.store(true, Ordering::Relaxed);
         FLAG.load(&store).unwrap(); assert!(!FLAG.get());
-        assert_eq!(store.backup_snapshot().unwrap().preference(FLAG.key).unwrap().as_deref(), Some("false"));
+        assert_eq!(store.capture_backup().unwrap().finish().unwrap().preference(FLAG.key).unwrap().as_deref(), Some("false"));
     }
 }
 

@@ -449,7 +449,6 @@ impl Drawing {
         state: &Search,
     ) -> Result<bool, String> {
         use crate::pane::canvas::{inside_edge, snap_rect};
-        use crate::pane::native_graphics::canvas_result;
         use windows::canvas::{ColorF, Rect, RoundedRect};
 
         self.controls_playing = false;
@@ -542,7 +541,7 @@ impl Drawing {
                 target.select_text_shadow_scaled(ink, local, alpha);
                 alpha
             };
-            let label_brush = |alpha| canvas_result(target.cached_solid_brush(ColorF::new(ink, ink, ink, alpha)));
+            let label_brush = |alpha| target.cached_solid_brush(ColorF::new(ink, ink, ink, alpha));
             let surface = (native && model.show_background).then_some(model.backdrop);
             let palette = contrast.control_palette(surface);
             let [ar, ag, ab] = luciddesk_window::control_style::Palette::unpack_rgb(palette.accent);
@@ -563,7 +562,7 @@ impl Drawing {
                 warning,
                 action_hover,
                 scrollbar,
-            ] = canvas_result(self.brushes.get(context, target, [
+            ] = self.brushes.get(context, target, [
                 ColorF::new(base, base, base, if !native { 1.0 } else { scrim }),
                 ColorF::new(ink, ink, ink, 1.0),
                 ColorF::new(ink, ink, ink, dim_alpha),
@@ -576,7 +575,7 @@ impl Drawing {
                 search_warning_color(contrast.light_text),
                 ColorF::new(ink, ink, ink, if contrast.light_text { 0.11 } else { 0.075 }),
                 ColorF::new(ink, ink, ink, if contrast.light_text { 0.28 } else { 0.22 }),
-            ]))?;
+            ])?;
             let corner_radius =
                 crate::pane::interface_flags::pane_corner_radius(model.options.corner_radius)
                     .min(w * 0.5)
@@ -612,12 +611,12 @@ impl Drawing {
             } else {
                 subtle_alpha
             };
-            let search_icon_brush = canvas_result(target.cached_solid_brush(ColorF::new(
+            let search_icon_brush = target.cached_solid_brush(ColorF::new(
                 ink,
                 ink,
                 ink,
                 search_icon_alpha,
-            )))?;
+            ))?;
             // Keep placeholder and icon shadows proportional to their glyph alpha
             // and sampled locally over the search input bar.
             select([14., 0., 24., TOP], search_icon_alpha, false);
@@ -644,7 +643,7 @@ impl Drawing {
                     action_hover,
                     hover,
                 );
-                let glyph = canvas_result(target.cached_solid_brush(ColorF::new(ink, ink, ink, alpha)))?;
+                let glyph = target.cached_solid_brush(ColorF::new(ink, ink, ink, alpha))?;
                 let icon_rect = Rect::from_xywh(r.x, r.y + if pressed { 0.5 } else { 0.0 }, r.width, r.height);
                 target.clipped_icon(icon, format, &icon_rect, &glyph);
                 Ok(())
@@ -808,12 +807,12 @@ impl Drawing {
                             );
                         }
                         if list_focused {
-                            let focus_hairline = canvas_result(target.cached_solid_brush(ColorF::new(
+                            let focus_hairline = target.cached_solid_brush(ColorF::new(
                                 ink,
                                 ink,
                                 ink,
                                 if contrast.light_text { 0.14 } else { 0.12 },
-                            )))?;
+                            ))?;
                             let inset = px * 0.5;
                             target.draw_rounded_rect(
                                 &RoundedRect::uniform(
@@ -857,7 +856,7 @@ impl Drawing {
                     let path = parent;
                     let slot = Rect::from_xywh(17.0, y + 12.0, 24.0, 24.0);
                     if let Some(bitmap) = self.file_icons.bitmap(entry, icon_size, |pixels|
-                        canvas_result(target.create_bitmap(&pixels.data, pixels.width, pixels.height)))? {
+                        target.create_bitmap(&pixels.data, pixels.width, pixels.height))? {
                         target.draw_bitmap(bitmap, &slot, 1.0);
                     } else {
                         target.clipped_icon(

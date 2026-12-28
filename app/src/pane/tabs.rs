@@ -1160,7 +1160,7 @@ mod tests {
 
     #[test]
     fn natural_tab_width_fits_normal_and_selected_titles() {
-        use windows::Win32::Graphics::DirectWrite::DWRITE_LINE_METRICS;
+        use crate::pane::test_support::single_line_trimmed;
         let _sta = crate::pane::test_support::apartment();
         for locale in [0, 2] {
             crate::i18n::with_locale(locale, || {
@@ -1174,11 +1174,7 @@ mod tests {
                             width - 2.0 * title_padding(width, false),
                             layout::HEADER - 2.0 * layout::HEADER_INSET,
                         ).unwrap();
-                        let mut lines = [DWRITE_LINE_METRICS::default()];
-                        let mut count = 0;
-                        unsafe { layout.raw().GetLineMetrics(Some(&mut lines), &raw mut count) }.unwrap();
-                        assert_eq!(count, 1);
-                        assert!(!lines[0].isTrimmed.as_bool(), "{title} {active} {width}");
+                        assert!(!single_line_trimmed(&layout), "{title} {active} {width}");
                     }
                 }
                 assert_eq!(title_width(&"W".repeat(128)), 200.0);

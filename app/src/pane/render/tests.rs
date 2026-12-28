@@ -33,36 +33,22 @@ impl Renderer {
 #[test]
 fn changing_the_title_weight_rebuilds_the_cached_layout() {
     use windows::Win32::Graphics::DirectWrite::{
-        DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_WEIGHT_SEMI_BOLD, IDWriteTextLayout,
+        DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_WEIGHT_SEMI_BOLD,
     };
     let _sta = crate::pane::test_support::apartment();
     let mut renderer = Renderer::new().unwrap();
     for (bold, expected) in [(true, DWRITE_FONT_WEIGHT_SEMI_BOLD), (false, DWRITE_FONT_WEIGHT_NORMAL), (true, DWRITE_FONT_WEIGHT_SEMI_BOLD)] {
         let layout = renderer.header.layout_title(&renderer.formats, "Workspace", 200.0, 1.25, bold).unwrap();
-        let native: IDWriteTextLayout =
-            super::super::native_graphics::native_interface(layout.raw()).unwrap();
         let mut weight = Default::default();
-        unsafe { native.GetFontWeight(0, &raw mut weight, None).unwrap(); }
+        unsafe { layout.raw().GetFontWeight(0, &raw mut weight, None).unwrap(); }
         assert_eq!(weight, expected);
     }
 }
 
 #[test]
 fn title_ellipsis_stays_stable_when_width_jitters_at_last_character() {
-    use windows::Win32::Graphics::DirectWrite::{DWRITE_LINE_METRICS, IDWriteTextLayout};
+    use crate::pane::test_support::single_line_trimmed;
     let _sta = crate::pane::test_support::apartment();
-    let trimmed = |title: &windows::canvas::TextLayout| {
-        let native: IDWriteTextLayout =
-            super::super::native_graphics::native_interface(title.raw()).unwrap();
-        let mut lines = [DWRITE_LINE_METRICS::default(); 1];
-        let mut count = 0;
-        unsafe {
-            native
-                .GetLineMetrics(Some(&mut lines), &raw mut count)
-                .unwrap();
-        }
-        lines[0].isTrimmed.as_bool()
-    };
     let mut renderer = Renderer::new().unwrap();
     for scale in [1.0, 1.25, 1.5, 2.0] {
         for text in ["新建分组", "Project 项目文件夹与资料", "tinyMediaManager"] {
@@ -71,7 +57,7 @@ fn title_ellipsis_stays_stable_when_width_jitters_at_last_character() {
                 let title = renderer.header
                     .layout_title(&renderer.formats, text, (width as f32 + 0.01) / scale, scale, true)
                     .unwrap();
-                if trimmed(title) {
+                if single_line_trimmed(title) {
                     boundary = Some(width);
                     break;
                 }
@@ -82,7 +68,7 @@ fn title_ellipsis_stays_stable_when_width_jitters_at_last_character() {
                     .layout_title(&renderer.formats, text, ((boundary + offset) as f32 + 0.01) / scale, scale, true)
                     .unwrap();
                 assert!(
-                    trimmed(title),
+                    single_line_trimmed(title),
                     "ellipsis toggled at scale {scale}, offset {offset}"
                 );
             }
@@ -90,7 +76,7 @@ fn title_ellipsis_stays_stable_when_width_jitters_at_last_character() {
                 .layout_title(&renderer.formats, text, (boundary as f32 + 4.01) / scale, scale, true)
                 .unwrap();
             assert!(
-                !trimmed(title),
+                !single_line_trimmed(title),
                 "full title must return when enough space is available"
             );
         }
@@ -99,7 +85,7 @@ fn title_ellipsis_stays_stable_when_width_jitters_at_last_character() {
 
 #[test]
 fn title_trimming_does_not_reverse_while_shrinking() {
-    use windows::Win32::Graphics::DirectWrite::{DWRITE_LINE_METRICS, IDWriteTextLayout};
+    use windows::Win32::Graphics::DirectWrite::DWRITE_HIT_TEST_METRICS;
     let _sta = crate::pane::test_support::apartment();
     let mut renderer = Renderer::new().unwrap();
     for scale in [1.0, 1.25, 1.5, 2.0] {
@@ -110,23 +96,24 @@ fn title_trimming_does_not_reverse_while_shrinking() {
                 let title = renderer.header
                     .layout_title(&renderer.formats, text, width as f32 / scale, scale, true)
                     .unwrap();
-                let native: IDWriteTextLayout =
-                    super::super::native_graphics::native_interface(title.raw()).unwrap();
-                let mut lines = [DWRITE_LINE_METRICS::default(); 1];
-                let mut count = 0;
-                unsafe {
-                    native
-                        .GetLineMetrics(Some(&mut lines), &raw mut count)
-                        .unwrap();
-                }
-                let trimmed = lines[0].isTrimmed.as_bool();
+                let trimmed = crate::pane::test_support::single_line_trimmed(title);
                 assert!(
                     !was_trimmed || trimmed,
                     "ellipsis reverted at {width}px, scale {scale}"
                 );
-                let end = title
-                    .hit_test_point(Vector2::new(title.max_size().0 - 0.25, HEADER / 2.0))
-                    .text_position;
+                let mut hit = DWRITE_HIT_TEST_METRICS::default();
+                let mut trailing = windows_core::BOOL::default();
+                let mut inside = windows_core::BOOL::default();
+                unsafe {
+                    title.raw().HitTestPoint(
+                        title.max_size().0 - 0.25,
+                        HEADER / 2.0,
+                        &raw mut trailing,
+                        &raw mut inside,
+                        &raw mut hit,
+                    ).unwrap();
+                }
+                let end = hit.textPosition;
                 assert!(
                     end <= previous_end,
                     "shrinking revealed characters at {width}px"
@@ -2609,7 +2596,7 @@ fn folder_header_navigation_icons_use_button_bounds_across_scales() {
         let target = &offscreen.target;
         canvas::draw(target, scale, |target| {
             target.clear(ColorF::new(0.0, 0.0, 0.0, 0.0));
-            let brush = canvas_result(target.create_solid_brush(ColorF::new(1.0, 1.0, 1.0, 1.0)))?;
+            let brush = target.create_solid_brush(ColorF::new(1.0, 1.0, 1.0, 1.0))?;
             for (button, icon) in buttons {
                 let bounds = Rect::from_xywh(
                     model.header_button_x(width, button),

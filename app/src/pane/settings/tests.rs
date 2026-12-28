@@ -496,39 +496,6 @@ fn settings_snapshot_skips_pointer_animation_and_erase_until_preferences_change(
 }
 
 #[test]
-#[ignore = "Manual offscreen benchmark; timings are not CI assertions"]
-fn rendering_hot_paths_latency() {
-    let _sta = crate::pane::test_support::apartment();
-    let device = GpuDevice::new().unwrap();
-    let surface = canvas::Offscreen::new(&device, 1000, 700).unwrap();
-    let painter = Painter::new().unwrap();
-    let frames = (0..24).map(|step| {
-        let mut scene = Scene::empty(Backdrop::Mica, 24.0, 48.0);
-        let mut form = SettingsForm::continuation(&mut scene, 800.0, 48.0);
-        for _ in 0..24 {
-            form.toggle("Show panels", "Keep organized desktop items visible.", true, Action::Page(1));
-            form.choices("Layout", "Choose how the panel displays its items.", vec![
-                ("Grid", Action::Page(1), true),
-                ("List", Action::Page(2), false),
-            ]);
-        }
-        let mut scene = with_titlebar(scene, 800.0, false);
-        scene.scroll_to(800.0, 560.0, &mut (step as f32 * 31.0));
-        scene
-    }).collect::<Vec<_>>();
-    let toggles = HashMap::new();
-    let mut times = Vec::with_capacity(360);
-    for frame in 0..384 {
-        let start = std::time::Instant::now();
-        painter.paint(&surface.target, &frames[frame % frames.len()], 800.0, 560.0, 1.25,
-            true, true, None, None, &toggles).unwrap();
-        if frame >= 24 { times.push(start.elapsed().as_micros()); }
-    }
-    times.sort_unstable();
-    println!("settings_scroll p50_us={} p95_us={}", times[180], times[342]);
-}
-
-#[test]
 fn reorder_uses_icon_fonts_and_preserves_enabled_actions() {
     use luciddesk_window::control_style::{ARROW_DOWN, ARROW_UP};
 
@@ -547,80 +514,6 @@ fn reorder_uses_icon_fonts_and_preserves_enabled_actions() {
     assert!(matches!(second_up.kind, ControlKind::IconButton(ARROW_UP)) && second_up.enabled);
     assert!(matches!(second_up.action, Action::Page(9)));
     assert!(matches!(second_down.kind, ControlKind::IconButton(ARROW_DOWN)) && !second_down.enabled);
-}
-
-#[test]
-#[ignore = "Requires an operator to inspect and navigate a real settings window"]
-fn sidebar_interactive_validation() {
-    let _sta = crate::pane::test_support::apartment();
-    let directory = tempfile::tempdir().unwrap();
-    let state = Rc::new(RefCell::new(super::super::tests::test_state()));
-    state.borrow_mut().store =
-        WorkspaceStore::open(&directory.path().join("workspace.db")).unwrap();
-    host::show_at(&state, PanelId::new(1), 13).unwrap();
-    let hwnd = state.borrow().settings.as_ref().unwrap().hwnd().cast();
-    unsafe {
-        ShowWindow(hwnd, SW_SHOWNOACTIVATE);
-        let scale = GetDpiForWindow(hwnd).max(96) as f32 / 96.0;
-        SetWindowPos(hwnd, std::ptr::null_mut(), 0, 0,
-            (800.0 * scale) as i32, (600.0 * scale) as i32,
-            SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
-        println!("sidebar validation dpi={}", GetDpiForWindow(hwnd));
-    }
-    // Use real pointer input to scroll the sidebar, visit its last and first
-    // pages, resize the window, then close it. No production data is used.
-    let started = std::time::Instant::now();
-    while unsafe { IsWindow(hwnd) } != 0 && started.elapsed().as_secs() < 240 {
-        windows_window::pump();
-        std::thread::sleep(std::time::Duration::from_millis(10));
-    }
-    assert_eq!(unsafe { IsWindow(hwnd) }, 0, "operator must close the settings fixture");
-}
-
-#[test]
-#[ignore = "Interactive update preview with a temporary workspace and simulated checks and installation"]
-fn update_dialog_manual_preview() {
-    let _sta = crate::pane::test_support::apartment();
-    let directory = tempfile::tempdir().unwrap();
-    let mut app = super::super::tests::test_state();
-    let database = directory.path().join("workspace.db");
-    let mut runtime = runtime::State::new(database.clone());
-    runtime.updates = Rc::new(RefCell::new(crate::updates::Controller::update_preview()));
-    let updates = Rc::clone(&runtime.updates);
-    app.store = WorkspaceStore::open(&database).unwrap();
-    app.store.save_preference("auto_check_updates", "false").unwrap();
-    app.runtime = Some(runtime);
-    let state = Rc::new(RefCell::new(app));
-    crate::i18n::with_locale(0, || {
-        host::show_at(&state, PanelId::new(1), 5).unwrap();
-        let hwnd = state.borrow().settings.as_ref().unwrap().hwnd().cast();
-        unsafe {
-            SetWindowTextW(hwnd, windows_sys::w!("LucidDesk 设置 · 更新测试预览"));
-            ShowWindow(hwnd, SW_SHOW);
-            SetForegroundWindow(hwnd);
-        }
-        println!("Update preview ready, HWND {}", hwnd as usize);
-        while unsafe { IsWindow(hwnd) } != 0 {
-            windows_window::pump();
-            let enabled = crate::updates::automatic_enabled(&state.borrow().store);
-            let changed = {
-                let mut updates = updates.borrow_mut();
-                let before = updates.status();
-                updates.maintain(enabled, std::time::Instant::now());
-                before != updates.status()
-            };
-            if changed {
-                refresh_snapshot(hwnd);
-            }
-            std::thread::sleep(std::time::Duration::from_millis(10));
-        }
-    });
-    updates.borrow_mut().cancel_install().unwrap();
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
-    while updates.borrow().busy() && std::time::Instant::now() < deadline {
-        updates.borrow_mut().poll();
-        std::thread::sleep(std::time::Duration::from_millis(25));
-    }
 }
 
 #[test]
@@ -3541,15 +3434,7 @@ fn search_font_lifetime_survives_detached_callback_and_releases_on_close() {
 #[test]
 #[ignore = "Native window memory measurement; run alone on an interactive desktop"]
 fn native_daily_memory_lifecycle() {
-    // Diagnostic isolation applies only to this test thread, never the application.
-    if std::env::var_os("LUCIDDESK_SETTINGS_MEMORY_DISABLE_IME").is_some() {
-        unsafe { windows_sys::Win32::UI::Input::Ime::ImmDisableIME(0); }
-    }
-    let observe_only = std::env::var_os("LUCIDDESK_SETTINGS_MEMORY_OBSERVE_ONLY").is_some();
-    if observe_only {
-        println!("SETTINGS observation mode: handle growth is recorded, not asserted; memory and lifetime checks remain enabled");
-    }
-    use windows_sys::Win32::System::{ProcessStatus::*, Threading::*};
+    use crate::pane::test_support::{ProcessResources, assert_memory_stable};
     let _sta = crate::pane::test_support::apartment();
     let state = Rc::new(RefCell::new(super::super::tests::test_state()));
     let settle = || {
@@ -3565,28 +3450,9 @@ fn native_daily_memory_lifecycle() {
             std::thread::sleep(std::time::Duration::from_millis(10));
         }
     };
-    let sample = |phase: &str, cycle| unsafe {
-        let process = GetCurrentProcess();
-        let mut memory = PROCESS_MEMORY_COUNTERS_EX::default();
-        memory.cb = std::mem::size_of::<PROCESS_MEMORY_COUNTERS_EX>() as u32;
-        assert_ne!(GetProcessMemoryInfo(process, (&raw mut memory).cast(), memory.cb), 0);
-        let mut handles = 0;
-        assert_ne!(GetProcessHandleCount(process, &mut handles), 0);
-        let gdi = GetGuiResources(process, GR_GDIOBJECTS);
-        let user = GetGuiResources(process, GR_USEROBJECTS);
-        println!("SETTINGS {phase} cycle={cycle} private_kib={} working_kib={} handles={handles} gdi={gdi} user={user}",
-            memory.PrivateUsage / 1024, memory.WorkingSetSize / 1024);
-        (gdi, user, handles, memory.PrivateUsage, memory.WorkingSetSize)
-    };
-    sample("before", 0);
-    let mut warm = None;
-    let cycles = std::env::var("LUCIDDESK_SETTINGS_MEMORY_CYCLES").ok()
-        .and_then(|value| value.parse::<usize>().ok()).unwrap_or(60).max(20);
-    let mut closed_memory = Vec::with_capacity(cycles);
-    let pages: Vec<usize> = std::env::var("LUCIDDESK_SETTINGS_MEMORY_PAGES").unwrap_or_else(|_| "13,0,1,8,11,5,3".into())
-        .split(',').map(|value| value.parse().unwrap()).collect();
-    for cycle in 1..=cycles {
-        for &page in &pages {
+    let mut closed = Vec::with_capacity(60);
+    for _ in 0..60 {
+        for page in [GENERAL_PAGE, 0, PANEL_LAYOUT_PAGE, FOLDER_PANELS_PAGE, 11, 5, 3] {
             host::show_at(&state, PanelId::new(1), page).unwrap();
             let hwnd = state.borrow().settings.as_ref().unwrap().hwnd().cast();
             unsafe {
@@ -3598,7 +3464,6 @@ fn native_daily_memory_lifecycle() {
             assert_eq!(!editor.is_null() && unsafe { IsWindowVisible(editor) } != 0, page == 11,
                 "font editor visibility must match the actual page");
         }
-        sample("open", cycle);
         let hwnd = state.borrow().settings.as_ref().unwrap().hwnd().cast();
         let editor = unsafe { GetPropW(hwnd, windows_sys::w!("LucidDesk.FontSearch")) };
         unsafe { SendMessageW(hwnd, WM_CLOSE, 0, 0); }
@@ -3607,29 +3472,19 @@ fn native_daily_memory_lifecycle() {
         assert!(state.borrow().settings.is_none());
         assert_eq!(unsafe { IsWindow(hwnd) }, 0);
         assert_eq!(Rc::strong_count(&state), 1);
-        let resources = sample("closed", cycle);
-        closed_memory.push((resources.3, resources.4));
-        if cycle == 12 { warm = Some(resources); }
-        if cycle > 12 && !observe_only {
-            let (gdi, user, handles, _, _) = warm.unwrap();
-            // Input services may initialize lazily; allow bounded setup, not per-cycle growth.
-            assert!(resources.0 <= gdi + 1 && resources.1 <= user + 2 && resources.2 <= handles + 8,
-                "native resources accumulated: warm={:?}, current={resources:?}", warm.unwrap());
+        let current = ProcessResources::current();
+        closed.push(current);
+        if closed.len() > 12 {
+            let warm = closed[11];
+            // Input services may initialize lazily during the first few cycles.
+            assert!(current.gdi <= warm.gdi + 1 && current.user <= warm.user + 2 && current.handles <= warm.handles + 8,
+                "native resources accumulated: warm={warm:?}, current={current:?}");
         }
     }
-    let mean = |range: std::ops::Range<usize>, field: usize| {
-        closed_memory[range].iter().map(|&(private, working)| if field == 0 { private } else { working }).sum::<usize>() / 10
-    };
-    for (field, name) in [(0, "private"), (1, "working")] {
-        let warm = mean(if cycles >= 60 { 20..30 } else { 0..10 }, field);
-        let late = mean(cycles - 10..cycles, field);
-        println!("SETTINGS trend {name} warm_mean_kib={} late_mean_kib={} delta_kib={}",
-            warm / 1024, late / 1024, (late as i64 - warm as i64) / 1024);
-        // Compare ten-sample windows after warmup, without trimming the process working set.
-        assert!(late <= warm + 8 * 1024 * 1024, "settings {name} grew by more than 8 MiB after warmup");
-    }
+    assert_memory_stable("settings", &closed, 20..30);
+
     // Exercise the real pane window, model, and renderer with 8 MiB of icons.
-    for cycle in 1..=8 {
+    for _ in 0..8 {
         create_view(&state, PanelId::new(1)).unwrap();
         let model = state.borrow().views[0].model.clone();
         let weak_model = Rc::downgrade(&model);
@@ -3649,16 +3504,13 @@ fn native_daily_memory_lifecycle() {
         let hwnd = state.borrow().views[0].window.hwnd().cast();
         unsafe { InvalidateRect(hwnd, std::ptr::null(), 0); }
         settle();
-        sample("pane_open", cycle);
         drop(model);
         let view = state.borrow_mut().views.remove(0);
         drop(view);
         settle();
         assert!(weak_model.upgrade().is_none(), "pane callback retained the model");
         assert!(images.iter().all(|image| image.upgrade().is_none()), "renderer retained closed pane icons");
-        sample("pane_closed", cycle);
     }
-
 }
 #[test]
 fn grouped_navigation_keeps_routes_selection_and_scrolling_in_all_languages() {
@@ -4557,36 +4409,4 @@ fn reveal_motions_animate_conditional_rows_with_clip_opacity_and_hit_blocking() 
     assert!(!reveals.is_playing());
     assert!(expanded.reveal_regions.is_empty());
     assert!((expanded.content_bottom() - initial_bottom).abs() < 0.01);
-}
-#[test]
-#[ignore = "Manual settings message benchmark; run alone on an interactive desktop"]
-fn settings_pointer_hot_path_latency() {
-    let _sta = crate::pane::test_support::apartment();
-    let _graphics = crate::pane::native_graphics::GraphicsLifetime;
-    let root = tempfile::tempdir().unwrap();
-    for file_backed in [true, false] {
-        let state = Rc::new(RefCell::new(super::super::tests::test_state()));
-        if file_backed {
-            state.borrow_mut().store = WorkspaceStore::open(&root.path().join("workspace.db")).unwrap();
-        }
-        host::show_at(&state, PanelId::new(1), 13).unwrap();
-        let hwnd = state.borrow().settings.as_ref().unwrap().hwnd().cast();
-        unsafe {
-            SendMessageW(hwnd, WM_PAINT, 0, 0);
-            for (name, message, param) in [
-                ("settings_mousemove", WM_MOUSEMOVE, (130 << 16) | 400),
-                ("settings_erase", WM_ERASEBKGND, 0),
-            ] {
-                let mut times = Vec::with_capacity(1500);
-                for i in 0..1600 {
-                    let start = std::time::Instant::now();
-                    SendMessageW(hwnd, message, 0, param);
-                    if i >= 100 { times.push(start.elapsed()); }
-                }
-                times.sort_unstable();
-                println!("{name} file_backed={file_backed} n={} p50_ns={} p95_ns={}", times.len(), times[750].as_nanos(), times[1425].as_nanos());
-            }
-            SendMessageW(hwnd, WM_CLOSE, 0, 0);
-        }
-    }
 }

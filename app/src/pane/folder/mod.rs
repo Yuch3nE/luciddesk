@@ -1234,5 +1234,3 @@ pub(super) fn request_picker(
 
 #[cfg(test)]
 mod tests;
-#[cfg(test)]
-mod memory_bench;

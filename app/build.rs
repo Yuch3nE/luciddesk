@@ -96,8 +96,7 @@ fn main() {
         let rc = resource.replace("@BINARY@", bin).replace("@DESCRIPTION@", description);
         compile_resources(&out_dir.join(format!("{bin}.rc")), &rc, bin);
     }
-    // Declare modern Windows compatibility for composited native child editors,
-    // and use the same v6 controls in the app and backdrop fixtures.
+    // Declare modern Windows compatibility for composited native child editors.
     if std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc") {
         let manifest = std::path::PathBuf::from(std::env::var_os("CARGO_MANIFEST_DIR").unwrap())
             .join("app.manifest");
@@ -107,11 +106,6 @@ fn main() {
         println!("cargo:rustc-link-arg-bin=luciddesk=/MANIFEST:EMBED");
         println!(
             "cargo:rustc-link-arg-bin=luciddesk=/MANIFESTINPUT:{}",
-            manifest.display()
-        );
-        println!("cargo:rustc-link-arg-examples=/MANIFEST:EMBED");
-        println!(
-            "cargo:rustc-link-arg-examples=/MANIFESTINPUT:{}",
             manifest.display()
         );
     }

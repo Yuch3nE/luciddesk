@@ -10,19 +10,12 @@ fn main() {
     fs::create_dir_all(&temporary).unwrap();
 
     let graphics = root.join("app/src/pane/native_graphics/bindings");
-    for name in ["dwm", "dcomp"] {
-        let path = temporary.join(format!("{name}.rs"));
-        let mut bindings = windows_bindgen::builder();
-        bindings
-            .output(&path)
-            .filter_file(tool.join(format!("{name}.txt")));
-        if name == "dwm" {
-            bindings.sys();
-        }
-        bindings.write();
-        let generated = fs::read_to_string(&path).unwrap();
-        publish(&graphics.join(format!("{name}.rs")), &generated, check);
-    }
+    let dcomp = temporary.join("dcomp.rs");
+    windows_bindgen::builder()
+        .output(&dcomp)
+        .filter_file(tool.join("dcomp.txt"))
+        .write();
+    publish(&graphics.join("dcomp.rs"), &fs::read_to_string(dcomp).unwrap(), check);
 
     let metadata = root.join("target/windows-bindings-metadata");
     let win32 = metadata.join("Windows.Win32.winmd");

@@ -191,8 +191,6 @@ impl Drop for Work {
 pub struct Controller {
     channel: Channel,
     installer: Option<install::Running>,
-    #[cfg(test)]
-    preview: bool,
     install_failed: bool,
     work: Option<Work>,
     available: Option<AvailableRelease>,
@@ -269,13 +267,6 @@ impl Controller {
     }
 
     #[cfg(test)]
-    pub(crate) fn update_preview() -> Self {
-        Self {
-            preview: true,
-            ..Self::with_available_version("0.28.1")
-        }
-    }
-    #[cfg(test)]
     pub(crate) fn with_release(version: &str, installable: bool) -> Self {
         Self {
             available: Some(AvailableRelease {
@@ -320,11 +311,7 @@ impl Controller {
     }
     pub fn install(&mut self) -> Result<(), String> {
         if let Some(version) = self.available_version().filter(|_| self.can_install()) {
-            #[cfg(test)]
-            let installer = if self.preview { install::launch_preview() } else { install::launch(version) };
-            #[cfg(not(test))]
-            let installer = install::launch(version);
-            self.installer = Some(installer?);
+            self.installer = Some(install::launch(version)?);
             self.install_failed = false;
             self.error = None;
         }
@@ -422,28 +409,6 @@ impl Controller {
     fn check_with_mode(&mut self, automatic: bool, now: Instant) -> Result<(), String> {
         if self.channel != Channel::GitHub {
             return Err(self.status());
-        }
-        #[cfg(test)]
-        if self.preview {
-            const PREVIEW_VERSION: &str = "0.28.2";
-            let retry = self.available.as_ref().is_some_and(|release| release.version == PREVIEW_VERSION);
-            return self.start(automatic, now, move |cancel| {
-                // Leave enough time to toggle the preference while the simulated check is running.
-                for _ in 0..12 {
-                    if cancel.load(Ordering::Relaxed) {
-                        return Err("Update canceled".into());
-                    }
-                    std::thread::sleep(Duration::from_millis(250));
-                }
-                Ok(Some(AvailableRelease {
-                    version: PREVIEW_VERSION.into(),
-                    install: if retry {
-                        InstallAvailability::Ready
-                    } else {
-                        InstallAvailability::Failed("模拟更新包校验失败".into())
-                    },
-                }))
-            });
         }
         self.start(automatic, now, |cancel| {
             let canceled = || cancel.load(Ordering::Relaxed);

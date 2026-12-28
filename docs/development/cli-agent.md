@@ -58,21 +58,6 @@ CLI 窗口使用 `wake::protect_message_dispatch` 保护无参数队列通知，
 
 服务端保留每次请求的显示器枚举和运行状态读取，直接比较显示器描述及结构化文件夹/搜索指纹，移除仅为比较而构造的完整调试字符串。未加入基于时间的缓存，因此外部显示配置、目录内容和搜索 generation 变化仍参与原有冲突检测。
 
-### 2026-10-29 本地测量
-
-基线为本轮事件复用和结构化比较之前的代码（已包含轻量 status 和连续帧写入）。Windows 本机 Debug 测试，预热 30 次、采样 500 次；独立测试管道和临时工作区，不访问运行中的用户工作区。数值受系统调度影响，不是 Release 性能保证，也不代表 UI 排队或真实大工作区负载。
-
-| 阶段 | 优化前中位数 / P95 | 优化后中位数 / P95 |
-| --- | --- | --- |
-| 独立管道往返 | 164.5 / 212.0 µs | 154.1 / 203.9 µs |
-| status 处理（不含 UI 排队） | 18.4 / 31.3 µs | 17.8 / 26.1 µs |
-| 显示器枚举 | 2.1 / 3.8 µs | 2.1 / 2.2 µs |
-| 运行状态指纹（基础测试工作区） | 0.2 / 0.2 µs | 0.1 / 0.1 µs |
-
-传输探针还分别测量身份读取、请求序列化与严格校验/解码，以区分管道之外的成本。可用 `cargo test -p luciddesk-api ipc_timing_probe -- --ignored --nocapture` 重跑；服务端探针为 `cargo test -p luciddesk --bin luciddesk control_timing_probe -- --ignored --nocapture --test-threads=1`。原生命名管道测试需要正常用户权限，沙箱可能返回拒绝访问。
-
-验证覆盖 14 项 API、25 项 CLI、72 项控制层测试，包括取消后事件复用、大响应、断连恢复、请求回执、目录同数量重命名及搜索变化。真实 Everything 后端测试需单独配置后运行；耗时探针默认忽略，手动测量时显式启用。
-
 ### 严格 JSON 与连接复用
 
 IPC 和 CLI JSON 输入先通过 `parse_json` 生成严格值树，拒绝嵌套重复键（包括转义后的同名键）、非法数字、尾随内容和过深嵌套，再由 `from_value` 消费值树并执行类型/未知字段校验；不再扫描两次 JSON 文本。仅需校验的调用仍可使用不构造值树的 `validate_json`。错误码和结构化恢复指引保持不变；类型错误的文本位置描述可能不同，不应解析错误消息来判断状态。
@@ -397,7 +382,7 @@ CLI、文档、schema 和 Skill 已纳入普通/便携 ZIP、Inno EXE、MSI 和 
 
 新增 `backup.list` 查询及 `backup.create/export/restore` 单操作计划。备份预览先检查临时目录可用空间，再分块复制源文件并校验完整性、配置和兼容性。单个来源没有固定大小上限，能力查询返回 `max_source_bytes: null`。Prepared 持有副本，提交时移动到回执对应任务，淘汰时释放。导出父目录必须存在，禁止现有目标、活动配置路径和 ADS 路径。写入复用存储层的临时文件、sync_all、persist_noclobber，避免检查后目标被抢先创建的覆盖风险。
 
-应用 UI 线程捕获一致性快照，后台线程写备份或导出。CLI 和 GUI 共用 backup.view.busy；控制窗口定时收取结果并更新原回执，无需客户端持续在线。恢复后台先保存 before-restore 快照，回到 UI 线程后重检存储修订、完整工作区和待保存状态，再调用已有 restore_backup 与 runtime::reload；只有恢复成功而加载失败时才回滚，回退文件不在此次操作中清理。回执区分 pending/completed/failed 及 not_committed/committed/rolled_back/unknown；不把请求被接受当作恢复完成。
+应用 UI 线程捕获一致性快照，后台线程写备份或导出。CLI 和 GUI 共用 backup.view.busy；控制窗口定时收取结果并更新原回执，无需客户端持续在线。恢复后台先保存 before-restore 快照，回到 UI 线程后重检存储修订、完整工作区和待保存状态，再调用 `restore_backup_tracked` 与 `runtime::reload`；只有恢复成功而加载失败时才回滚，回退文件不在此次操作中清理。回执区分 pending/completed/failed 及 not_committed/committed/rolled_back/unknown；不把请求被接受当作恢复完成。
 
 测试覆盖：固定预览源、损坏输入、活动路径、已有目标、导出竞争、默认与指定源导出、GUI/CLI 忙碌互斥、恢复期间修改、成功恢复、加载失败回滚及二次失败、回执仅执行一次。私有管道验证创建、导出、轮询和重放。恢复测试使用临时数据库及注入的加载函数，未恢复用户工作区；原有 GUI 恢复及存储层回归另行验证。
 

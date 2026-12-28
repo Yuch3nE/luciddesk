@@ -6,7 +6,6 @@
 )]
 use windows::canvas::{Brush, ColorF, Rect, RoundedRect, Vector2};
 
-use super::native_graphics::canvas_result;
 use super::theme::PanelContrast;
 use super::{GroupModel, assets, canvas, layout::HEADER};
 use std::{
@@ -276,11 +275,11 @@ impl Renderer {
                 shadow_opacity,
                 model.options.text_shadow_style,
             );
-            let brushes = canvas_result(self.brushes.get(
+            let brushes = self.brushes.get(
                 target,
                 pass,
                 chrome::palette(model, &contrast),
-            ))?;
+            )?;
             let mut frame = Frame {
                 target: pass,
                 model,
@@ -414,7 +413,5 @@ impl Frame<'_, '_> {
     }
 }
 
-#[cfg(test)]
-mod bench;
 #[cfg(test)]
 mod tests;

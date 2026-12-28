@@ -2,7 +2,7 @@ use super::{
     Metric, Preferences,
     sampling::{self, Device, Frame, Snapshot},
 };
-use crate::graphics::{DrawPass, canvas_result};
+use crate::graphics::DrawPass;
 use std::sync::{Arc, LazyLock};
 use windows::Win32::Graphics::Direct2D::ID2D1StrokeStyle;
 use windows::canvas::{Brush, ColorF, Ellipse, Rect, RoundedRect, Vector2};
@@ -351,44 +351,44 @@ impl Drawing {
         target.push_clip(&bounds);
         let width = (bounds.right - bounds.left - 8.0).max(1.0);
         let height = bounds.bottom - bounds.top;
-        let text = canvas_result(self.brush(target, ColorF::new(ink, ink, ink, 0.96)))?;
-        let dim = canvas_result(self.brush(target, ColorF::new(ink, ink, ink, 0.86)))?;
-        let compact_title = canvas_result(self.brush(
+        let text = self.brush(target, ColorF::new(ink, ink, ink, 0.96))?;
+        let dim = self.brush(target, ColorF::new(ink, ink, ink, 0.86))?;
+        let compact_title = self.brush(
             target,
             ColorF::new(ink, ink, ink, if dark { 0.72 } else { 0.68 }),
-        ))?;
-        let track = canvas_result(self.brush(
+        )?;
+        let track = self.brush(
             target,
             ColorF::new(ink, ink, ink, if dark { 0.115 } else { 0.095 }),
-        ))?;
-        let grid = canvas_result(self.brush(
+        )?;
+        let grid = self.brush(
             target,
             ColorF::new(ink, ink, ink, if dark { 0.09 } else { 0.08 }),
-        ))?;
-        let baseline_brush = canvas_result(self.brush(
+        )?;
+        let baseline_brush = self.brush(
             target,
             ColorF::new(ink, ink, ink, if dark { 0.11 } else { 0.10 }),
-        ))?;
-        let divider = canvas_result(self.brush(
+        )?;
+        let divider = self.brush(
             target,
             ColorF::new(ink, ink, ink, if dark { 0.09 } else { 0.085 }),
-        ))?;
-        let secondary = canvas_result(self.brush(
+        )?;
+        let secondary = self.brush(
             target,
             ColorF::new(ink, ink, ink, if dark { 0.60 } else { 0.56 }),
-        ))?;
-        let axis_label = canvas_result(self.brush(
+        )?;
+        let axis_label = self.brush(
             target,
             ColorF::new(ink, ink, ink, if dark { 0.45 } else { 0.46 }),
-        ))?;
-        let muted = canvas_result(self.brush(
+        )?;
+        let muted = self.brush(
             target,
             ColorF::new(ink, ink, ink, if dark { 0.36 } else { 0.34 }),
-        ))?;
-        let specular = canvas_result(self.brush(
+        )?;
+        let specular = self.brush(
             target,
             ColorF::new(1.0, 1.0, 1.0, if dark { 0.88 } else { 0.96 }),
-        ))?;
+        )?;
         let round_stroke = self.round_stroke(target)?;
         let dashed_stroke = self.dashed_stroke(target)?;
         if options.metrics.is_empty() {
@@ -449,11 +449,11 @@ impl Drawing {
                 let y = top + 5.0;
                 let w = (card_width - 24.0).max(1.0);
                 let color = color(*metric, dark);
-                let accent = canvas_result(self.brush(target, color))?;
+                let accent = self.brush(target, color)?;
                 let device = selected_device(&self.snapshot, *metric, options);
                 if options.compact {
                     let (value, detail) = presentation(&self.snapshot, *metric, device);
-                    let glow = canvas_result(self.brush(
+                    let glow = self.brush(
                         target,
                         ColorF::new(
                             color.r,
@@ -461,11 +461,11 @@ impl Drawing {
                             color.b,
                             if dark { 0.16 } else { 0.11 },
                         ),
-                    ))?;
+                    )?;
                     let alt_accent = match metric {
-                        Metric::Disk => Some(canvas_result(self.brush(target, write_color(dark)))?),
+                        Metric::Disk => Some(self.brush(target, write_color(dark))?),
                         Metric::Network => {
-                            Some(canvas_result(self.brush(target, upload_color(dark)))?)
+                            Some(self.brush(target, upload_color(dark))?)
                         }
                         _ => None,
                     };
@@ -644,11 +644,11 @@ impl Drawing {
             )
         };
         let status_color = status_color(idle || self.snapshot.unavailable, dark);
-        let status = canvas_result(self.brush(target, status_color))?;
-        let status_halo = canvas_result(self.brush(
+        let status = self.brush(target, status_color)?;
+        let status_halo = self.brush(
             target,
             ColorF::new(status_color.r, status_color.g, status_color.b, 0.22),
-        ))?;
+        )?;
         let footer_top = bounds.bottom - 22.0;
         let status_center = Vector2::new(bounds.left + 12.0, footer_top + 10.0);
         target.fill_ellipse(&Ellipse::circle(status_center, 5.0), &*status_halo);
@@ -979,7 +979,7 @@ impl Drawing {
             secondary,
         );
         let write_tint = write_color(dark);
-        let write = canvas_result(self.brush(target, write_tint))?;
+        let write = self.brush(target, write_tint)?;
         let pair = width >= 220.0;
         let label_width = self.measure_disk_label_width();
         let readings = device.and_then(|d| d.rate);
@@ -1196,7 +1196,7 @@ impl Drawing {
                 label,
             );
         }
-        let halo = canvas_result(self.brush(
+        let halo = self.brush(
             target,
             ColorF::new(
                 accent_color.r,
@@ -1204,7 +1204,7 @@ impl Drawing {
                 accent_color.b,
                 if dark { 0.28 } else { 0.22 },
             ),
-        ))?;
+        )?;
         let area_stops = [
             (
                 0.0,
@@ -1244,11 +1244,11 @@ impl Drawing {
         if metric == Metric::Disk {
             let c = write_color(dark);
             // Write series uses a distinct blue; both directions share one scale.
-            let stroke = canvas_result(self.brush(target, c))?;
-            let write_halo = canvas_result(self.brush(
+            let stroke = self.brush(target, c)?;
+            let write_halo = self.brush(
                 target,
                 ColorF::new(c.r, c.g, c.b, if dark { 0.28 } else { 0.22 }),
-            ))?;
+            )?;
             let write_stops = [
                 (
                     0.0,

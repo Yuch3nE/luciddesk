@@ -15,7 +15,6 @@ mod rename;
 
 pub use activation::{drag_shell_identities, open_shell_identity};
 pub use apartment::ShellApartment;
-pub use desktop::desktop_icons_hidden;
 pub use drag_image::FileDragImage;
 pub use error::ShellError;
 pub use file_command::{
@@ -29,7 +28,7 @@ pub use modern_menu::{
     ModernMenuSession, QuickAction, QuickActionKind,
 };
 pub use namespace::{
-    ShellAttributes, ShellEntry, enumerate_desktop_source, enumerate_folder,
+    ShellAttributes, ShellEntry, enumerate_folder,
     enumerate_managed_desktop_source, local_app_data_path,
 };
 pub use native_layout::{
@@ -45,6 +44,3 @@ pub use native_menu::{
 };
 pub use notification::DesktopChangeSubscription;
 pub use rename::{CommittedRename, RenameError, commit_shell_rename, rename_shell_identity};
-
-#[cfg(test)]
-mod tests;

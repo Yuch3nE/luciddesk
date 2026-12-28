@@ -242,10 +242,7 @@ fn monitor_window_reuses_native_panel_lifecycle_without_registering_shell_drop()
 #[ignore = "Interactive native windows; requires monitor DLL built with test-diagnostics"]
 fn single_monitor_releases_resources_after_repeated_close() {
     use std::time::{Duration, Instant};
-    use windows_sys::Win32::{
-        System::{ProcessStatus::*, Threading::*},
-        UI::WindowsAndMessaging::*,
-    };
+    use windows_sys::Win32::UI::WindowsAndMessaging::*;
     let _sta = crate::pane::test_support::apartment();
     assert!(available());
     let state = Rc::new(RefCell::new(crate::pane::tests::test_state()));
@@ -267,88 +264,7 @@ fn single_monitor_releases_resources_after_repeated_close() {
             std::thread::sleep(Duration::from_millis(10));
         }
     };
-    let measure = |cycle, phase| unsafe {
-        let process = GetCurrentProcess();
-        let mut memory = PROCESS_MEMORY_COUNTERS_EX::default();
-        memory.cb = size_of::<PROCESS_MEMORY_COUNTERS_EX>() as u32;
-        assert_ne!(
-            GetProcessMemoryInfo(process, (&raw mut memory).cast(), memory.cb),
-            0
-        );
-        if std::env::var_os("LUCIDDESK_MEMORY_HEAPS").is_some() {
-            use windows_sys::Win32::System::Memory::*;
-            let mut heaps =
-                vec![std::ptr::null_mut(); GetProcessHeaps(0, std::ptr::null_mut()) as usize];
-            let count = GetProcessHeaps(heaps.len() as u32, heaps.as_mut_ptr());
-            heaps.truncate(count as usize);
-            let mut allocated = 0;
-            let mut committed = 0;
-            for heap in heaps {
-                let mut summary = HEAP_SUMMARY {
-                    cb: size_of::<HEAP_SUMMARY>() as u32,
-                    ..Default::default()
-                };
-                assert_ne!(HeapSummary(heap, 0, &raw mut summary), 0);
-                allocated += summary.cbAllocated;
-                committed += summary.cbCommitted;
-            }
-            println!(
-                "heaps cycle={cycle} phase={phase} allocated_kib={} committed_kib={}",
-                allocated / 1024,
-                committed / 1024
-            );
-            let mut modules = vec![std::ptr::null_mut(); 1024];
-            let mut needed = 0;
-            if EnumProcessModulesEx(
-                process,
-                modules.as_mut_ptr(),
-                (modules.len() * size_of::<usize>()) as u32,
-                &raw mut needed,
-                LIST_MODULES_ALL,
-            ) != 0
-            {
-                modules.truncate(needed as usize / size_of::<usize>());
-                let names: Vec<_> = modules
-                    .into_iter()
-                    .map(|module| {
-                        let mut name = [0u16; 512];
-                        let len = GetModuleBaseNameW(
-                            process,
-                            module,
-                            name.as_mut_ptr(),
-                            name.len() as u32,
-                        );
-                        String::from_utf16_lossy(&name[..len as usize])
-                    })
-                    .collect();
-                println!("modules cycle={cycle} phase={phase} {names:?}");
-            }
-        }
-        let mut handles = 0;
-        assert_ne!(GetProcessHandleCount(process, &raw mut handles), 0);
-        println!(
-            "cycle={cycle} phase={phase} private_kib={} working_kib={} handles={} gdi={} user={} plugin={}",
-            memory.PrivateUsage / 1024,
-            memory.WorkingSetSize / 1024,
-            handles,
-            GetGuiResources(process, GR_GDIOBJECTS),
-            GetGuiResources(process, GR_USEROBJECTS),
-            diagnostics()
-        );
-    };
-    // Warm the same host window/graphics path without starting monitoring.
-    super::super::handle(&state, PanelId::new(0), Event::New).unwrap();
-    let ordinary = state.borrow().views[0].id;
-    pump(500);
-    super::super::handle(&state, ordinary, Event::ClosePane).unwrap();
-    pump(300);
-    measure(0, "host-warm");
-    let trace_wait = std::env::var("LUCIDDESK_MEMORY_TRACE_WAIT_MS")
-        .map(|value| value.parse::<u64>().unwrap()).unwrap_or(0);
-    pump(trace_wait);
-    let metrics: Vec<Metric> = std::env::var("LUCIDDESK_MEMORY_METRICS")
-        .map(|s| serde_json::from_str(&s).unwrap())
-        .unwrap_or_else(|_| Preferences::default().metrics);
+    let metrics = Preferences::default().metrics;
     let cycles: u32 = std::env::var("LUCIDDESK_MEMORY_CYCLES")
         .map(|s| s.parse().unwrap())
         .unwrap_or(10);
@@ -383,7 +299,6 @@ fn single_monitor_releases_resources_after_repeated_close() {
         assert_eq!(active["drawings"], 1);
         assert_eq!(active["service"], true);
         assert!(metrics.is_empty() || active["frames"].as_u64().unwrap() > 0);
-        measure(cycle, "open");
         if cycle % 2 == 0 {
             super::super::handle(
                 &state,
@@ -398,8 +313,6 @@ fn single_monitor_releases_resources_after_repeated_close() {
             assert_ne!(unsafe { PostMessageW(hwnd, WM_CLOSE, 0, 0) }, 0);
         }
         pump(400);
-        measure(cycle, "closed");
-        pump(trace_wait);
         assert_eq!(unsafe { IsWindow(hwnd) }, 0);
         assert!(model.upgrade().is_none(), "closed model is still retained");
         assert_eq!(

@@ -1,6 +1,6 @@
 use super::*;
 use crate::pane::native_graphics::GpuDevice;
-use crate::pane::{canvas, native_graphics::canvas_result};
+use crate::pane::canvas;
 use std::cell::RefCell;
 
 impl FrameCache {
@@ -19,12 +19,12 @@ fn frame(
     let paint = |pass: &mut canvas::DrawPass<'_>| {
         pass.clear(c::ColorF::new(0.0, 0.0, 0.0, 0.0));
         for index in 0..16 {
-            let brush = canvas_result(pass.cached_solid_brush(c::ColorF::new(
+            let brush = pass.cached_solid_brush(c::ColorF::new(
                 (phase % 10) as f32 / 10.0,
                 index as f32 / 16.0,
                 0.7,
                 0.8,
-            )))?;
+            ))?;
             let rect = c::Rect::from_xywh(
                 (index % 8 * 30 + phase % 3) as f32,
                 (index / 8 * 30) as f32,
@@ -115,9 +115,9 @@ fn caches_are_bounded_and_icon_keys_include_format_and_bounds() {
     let other = c::TextFormat::new("Segoe MDL2 Assets", 20.0).unwrap();
     let cache = RefCell::new(FrameCache::default());
     canvas::draw_cached(&surface.target, 1.0, &cache, |pass| {
-        let first = canvas_result(pass.cached_solid_brush(c::ColorF::new(1.0, 0.0, 0.0, 1.0)))?;
+        let first = pass.cached_solid_brush(c::ColorF::new(1.0, 0.0, 0.0, 1.0))?;
         for _ in 0..100 {
-            let same = canvas_result(pass.cached_solid_brush(c::ColorF::new(1.0, 0.0, 0.0, 1.0)))?;
+            let same = pass.cached_solid_brush(c::ColorF::new(1.0, 0.0, 0.0, 1.0))?;
             assert!(Rc::ptr_eq(&first, &same));
         }
         Ok(())
@@ -126,14 +126,14 @@ fn caches_are_bounded_and_icon_keys_include_format_and_bounds() {
     assert_eq!(cache.borrow().brushes.len(), 1);
     assert_eq!(cache.borrow().creations.0, 1);
     canvas::draw_cached(&surface.target, 1.0, &cache, |pass| {
-        let pinned = canvas_result(pass.cached_solid_brush(c::ColorF::new(1.0, 0.0, 0.0, 1.0)))?;
+        let pinned = pass.cached_solid_brush(c::ColorF::new(1.0, 0.0, 0.0, 1.0))?;
         for index in 1..=100 {
-            canvas_result(pass.cached_solid_brush(c::ColorF::new(
+            pass.cached_solid_brush(c::ColorF::new(
                 index as f32 / 100.0,
                 0.5,
                 0.25,
                 1.0,
-            )))?;
+            ))?;
         }
         assert!(
             cache
@@ -187,7 +187,7 @@ fn cached_row_text_matches_draw_text_at_fractional_dpi() {
                 canvas::draw_cached(&surface.target, scale, &cache, |pass| {
                     pass.clear(c::ColorF::new(0.0, 0.0, 0.0, 0.0));
                     let ink =
-                        canvas_result(pass.cached_solid_brush(c::ColorF::new(1.0, 1.0, 1.0, 1.0)))?;
+                        pass.cached_solid_brush(c::ColorF::new(1.0, 1.0, 1.0, 1.0))?;
                     for (row, text) in [
                         "A long document name · 项目资料",
                         "مرحبا · Project",

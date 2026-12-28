@@ -1,5 +1,5 @@
 //! Column geometry is computed once per frame for headers and rows.
-use super::{Caption, ColorF, Frame, Glyphs, Rect, Result, RoundedRect, Run, canvas_result};
+use super::{Caption, ColorF, Frame, Glyphs, Rect, Result, RoundedRect, Run};
 use crate::pane::{GroupModel, Item, columns, folder, layout};
 use hashlink::LinkedHashMap;
 use luciddesk_api::FolderColumn;
@@ -95,12 +95,12 @@ impl Frame<'_, '_> {
             let hover = feedback.hover;
             if hover > 0.0 {
                 let ink = self.contrast.ink();
-                let fill = canvas_result(target.cached_solid_brush(ColorF::new(
+                let fill = target.cached_solid_brush(ColorF::new(
                     ink,
                     ink,
                     ink,
                     0.06 * hover,
-                )))?;
+                ))?;
                 let left = if cell.field == FolderColumn::Name {
                     layout::PADDING
                 } else {

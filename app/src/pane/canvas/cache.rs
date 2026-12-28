@@ -1,5 +1,5 @@
 //! Renderer-owned, bounded scratch resources. No process/thread-global COM cache.
-use super::{ColorLayout, c, canvas_result, text_ink_center_offset};
+use super::{ColorLayout, c, text_ink_center_offset};
 use hashlink::{LinkedHashMap, linked_hash_map::Entry};
 use luciddesk_window::control_style::ElevationGradient;
 use std::collections::VecDeque;
@@ -227,7 +227,7 @@ impl FrameCache {
         size: (f32, f32),
     ) -> windows::core::Result<Rc<ColorLayout>> {
         let scale = self.scale;
-        let entry = canvas_result(self.text_entry(text, format, size, false))?;
+        let entry = self.text_entry(text, format, size, false)?;
         if let Some(prepared) = &entry.color {
             return Ok(prepared.clone());
         }

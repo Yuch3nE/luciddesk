@@ -511,7 +511,7 @@ mod tests {
         let backup = root.path().join("backup.db");
         store.export_backup(&backup).unwrap();
         configure(&store, false);
-        store.restore_backup(&backup).unwrap();
+        store.restore_backup_tracked(&backup).unwrap();
         let (_, restored) = store.classification().unwrap();
         assert!(restored.enabled);
         let mut reconnected = Automatic::default();

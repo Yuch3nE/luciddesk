@@ -41,7 +41,7 @@ impl Header {
             .as_ref()
             .is_none_or(|cached| cached.text != text || cached.bold != bold)
         {
-            let layout = super::canvas_result(windows::canvas::TextLayout::new(
+            let layout = windows::canvas::TextLayout::new(
                 text,
                 if bold {
                     &formats.title
@@ -50,7 +50,7 @@ impl Header {
                 },
                 1_000_000.0,
                 HEADER,
-            ))?;
+            )?;
             self.title_layout = Some(TitleLayout {
                 text: text.into(),
                 bold,

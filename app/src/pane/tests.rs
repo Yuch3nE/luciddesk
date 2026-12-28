@@ -4,8 +4,8 @@ use super::*;
 #[test]
 #[ignore = "Repeated native window measurement; run alone on an interactive desktop"]
 fn native_other_windows_memory_lifecycle() {
-    use windows_sys::Win32::{System::{ProcessStatus::*, Threading::*},
-        UI::{Input::KeyboardAndMouse::SetFocus, WindowsAndMessaging::*}};
+    use crate::pane::test_support::{ProcessResources, assert_memory_stable};
+    use windows_sys::Win32::UI::{Input::KeyboardAndMouse::SetFocus, WindowsAndMessaging::*};
     let _sta = crate::pane::test_support::apartment();
     let kind = std::env::var("LUCIDDESK_WINDOW_PROBE").unwrap_or_else(|_| "pane".into());
     assert!(["pane", "folder", "search", "rename", "tooltip", "drag"].contains(&kind.as_str()));
@@ -34,7 +34,7 @@ fn native_other_windows_memory_lifecycle() {
     let mut samples = Vec::new();
     let cycles = std::env::var("LUCIDDESK_WINDOW_CYCLES").ok()
         .and_then(|value| value.parse::<usize>().ok()).unwrap_or(120).max(60);
-    for cycle in 1..=cycles {
+    for _ in 0..cycles {
         if !persistent_owner { create_view(&state, PanelId::new(1)).unwrap(); }
         let hwnd = state.borrow().views[0].window.hwnd().cast();
         let model = state.borrow().views[0].model.clone();
@@ -93,36 +93,14 @@ fn native_other_windows_memory_lifecycle() {
             assert!(weak.upgrade().is_none(), "window retained its model");
         }
         pump();
-        unsafe {
-            let process = GetCurrentProcess();
-            let mut memory = PROCESS_MEMORY_COUNTERS_EX::default();
-            memory.cb = size_of::<PROCESS_MEMORY_COUNTERS_EX>() as u32;
-            assert_ne!(GetProcessMemoryInfo(process, (&raw mut memory).cast(), memory.cb), 0);
-            let mut handles = 0;
-            assert_ne!(GetProcessHandleCount(process, &mut handles), 0);
-            let sample = (memory.PrivateUsage, memory.WorkingSetSize, handles,
-                GetGuiResources(process, GR_GDIOBJECTS), GetGuiResources(process, GR_USEROBJECTS));
-            if cycle % 10 == 0 { println!("WINDOW {kind} cycle={cycle} private_kib={} working_kib={} handles={} gdi={} user={}", sample.0/1024, sample.1/1024, sample.2, sample.3, sample.4); }
-            samples.push(sample);
-        }
+        samples.push(ProcessResources::current());
     }
     let warm = samples[29];
     let last = samples[cycles - 1];
-    assert!(last.2 <= warm.2 + 8 && last.3 <= warm.3 + 2 && last.4 <= warm.4 + 2,
+    assert!(last.handles <= warm.handles + 8 && last.gdi <= warm.gdi + 2 && last.user <= warm.user + 2,
         "{kind} native resources accumulated: warm={warm:?}, last={last:?}");
-    for working in [false, true] {
-        let mean = |range: std::ops::Range<usize>| {
-            let count = range.len();
-            samples[range].iter().map(|s| if working { s.1 } else { s.0 }).sum::<usize>() / count
-        };
-        // Long text-editor runs have transient text-service/font allocations.
-        // Average sixty cycles rather than one short peak or trough.
-        let (early, late) = if cycles >= 240 {
-            (mean(60..120), mean(cycles - 60..cycles))
-        } else { (mean(20..30), mean(cycles - 10..cycles)) };
-        println!("WINDOW {kind} working={working} warm_mean_kib={} late_mean_kib={}", early/1024, late/1024);
-        assert!(late <= early + 8 * 1024 * 1024, "{kind} memory kept growing");
-    }
+    // Longer editor runs can include transient text service and font allocations.
+    assert_memory_stable(&kind, &samples, if cycles >= 240 { 60..120 } else { 20..30 });
 }
 
 #[test]

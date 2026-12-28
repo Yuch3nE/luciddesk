@@ -1,5 +1,4 @@
 //! Canvas draw-pass lifetime, clipping and the few native operations absent from Canvas.
-use super::native_graphics::{canvas_result, native_interface};
 use luciddesk_window::control_style::ElevationGradient;
 use windows::Win32::Graphics::Direct2D::{
     Common::D2D_RECT_F, D2D1_ANTIALIAS_MODE_ALIASED, D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE,
@@ -33,7 +32,7 @@ pub(super) fn label_format(
     wrapping: c::WordWrapping,
     delimiter: Option<char>,
 ) -> Result<c::TextFormat> {
-    let format = canvas_result(c::TextFormat::with_weight(family, size, c::FontWeight(weight)))?
+    let format = c::TextFormat::with_weight(family, size, c::FontWeight(weight))?
         .with_alignment(alignment)
         .with_paragraph_alignment(c::ParagraphAlignment::Center)
         .with_word_wrapping(wrapping);
@@ -140,7 +139,7 @@ pub fn apply_fallback(format: &c::TextFormat) -> Result<()> {
         DWRITE_FACTORY_TYPE_SHARED, DWRITE_UNICODE_RANGE, DWriteCreateFactory,
         IDWriteFactory2, IDWriteTextFormat1,
     };
-    use windows::core::PCWSTR;
+    use windows::core::{Interface, PCWSTR};
     unsafe {
         let factory: IDWriteFactory2 = DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED)?;
         let builder = factory.CreateFontFallbackBuilder()?;
@@ -167,7 +166,7 @@ pub fn apply_fallback(format: &c::TextFormat) -> Result<()> {
             1.0,
         )?;
         builder.AddMappings(&factory.GetSystemFontFallback()?)?;
-        let native: IDWriteTextFormat1 = native_interface(format.raw())?;
+        let native: IDWriteTextFormat1 = format.raw().cast()?;
         native.SetFontFallback(&builder.CreateFontFallback()?)
     }
 }
@@ -837,13 +836,13 @@ impl DrawPass<'_> {
         color: bool,
     ) -> Result<()> {
         let size = (bounds.width(), bounds.height());
-        let (layout, offset) = canvas_result(match self.cache {
+        let (layout, offset) = match self.cache {
             Some(cache) => cache.borrow_mut().icon(text, format, size),
             None => c::TextLayout::new(text, format, size.0, size.1).map(|layout| {
                 let offset = text_ink_center_offset(&layout).unwrap_or(0.0);
                 (layout, offset)
             }),
-        })?;
+        }?;
         let options = if color {
             D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT
         } else {

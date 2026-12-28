@@ -112,6 +112,65 @@ fn winrt_factories_survive_sequential_sta_threads() {
     }
 }
 
+#[derive(Clone, Copy, Debug)]
+pub(super) struct ProcessResources {
+    pub(super) private: usize,
+    pub(super) working_set: usize,
+    pub(super) handles: u32,
+    pub(super) gdi: u32,
+    pub(super) user: u32,
+}
+
+impl ProcessResources {
+    pub(super) fn current() -> Self {
+        Self::read(unsafe { windows_sys::Win32::System::Threading::GetCurrentProcess() })
+    }
+
+    pub(super) fn read(process: windows_sys::Win32::Foundation::HANDLE) -> Self {
+        use windows_sys::Win32::System::{ProcessStatus::*, Threading::*};
+        let mut memory = PROCESS_MEMORY_COUNTERS_EX {
+            cb: size_of::<PROCESS_MEMORY_COUNTERS_EX>() as u32,
+            ..Default::default()
+        };
+        let mut handles = 0;
+        unsafe {
+            assert_ne!(GetProcessMemoryInfo(process, (&raw mut memory).cast(), memory.cb), 0);
+            assert_ne!(GetProcessHandleCount(process, &raw mut handles), 0);
+            Self {
+                private: memory.PrivateUsage,
+                working_set: memory.WorkingSetSize,
+                handles,
+                gdi: GetGuiResources(process, GR_GDIOBJECTS),
+                user: GetGuiResources(process, GR_USEROBJECTS),
+            }
+        }
+    }
+}
+
+pub(super) fn assert_memory_stable(name: &str, samples: &[ProcessResources], warm: std::ops::Range<usize>) {
+    let last = samples.len() - warm.len()..samples.len();
+    for (label, working_set) in [("private", false), ("working set", true)] {
+        let mean = |range: std::ops::Range<usize>| {
+            let values = &samples[range];
+            values.iter().map(|s| if working_set { s.working_set } else { s.private })
+                .sum::<usize>() / values.len()
+        };
+        let baseline = mean(warm.clone());
+        let current = mean(last.clone());
+        assert!(current <= baseline + 8 * 1024 * 1024,
+            "{name} {label} grew after warmup from {baseline} to {current} bytes");
+    }
+}
+
+pub(super) fn single_line_trimmed(layout: &windows::canvas::TextLayout) -> bool {
+    use windows::Win32::Graphics::DirectWrite::DWRITE_LINE_METRICS;
+    let mut line = [DWRITE_LINE_METRICS::default()];
+    let mut count = 0;
+    unsafe { layout.raw().GetLineMetrics(Some(&mut line), &raw mut count) }.unwrap();
+    assert_eq!(count, 1);
+    line[0].isTrimmed.as_bool()
+}
+
 /// Show Desktop regression tests sample an opaque pixel of the actual
 /// composition visual, independently of wallpaper and backdrop tint.
 pub(super) fn draw_visibility_marker(
@@ -124,9 +183,7 @@ pub(super) fn draw_visibility_marker(
         "Shell search visibility regression" => Rect::from_xywh(8.0, 8.0, 20.0, 20.0),
         _ => return Ok(()),
     };
-    let marker = super::native_graphics::canvas_result(
-        target.cached_solid_brush(ColorF::new(1.0, 0.0, 1.0, 1.0)),
-    )?;
+    let marker = target.cached_solid_brush(ColorF::new(1.0, 0.0, 1.0, 1.0))?;
     target.fill_rect(&bounds, &*marker);
     Ok(())
 }

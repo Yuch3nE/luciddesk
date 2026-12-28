@@ -1,6 +1,6 @@
 //! Panel background, outlines and control chrome. Fixed brushes are reused
 //! across frames; the dynamic scrollbar and input colors use the frame cache.
-use super::{Brush, ColorF, Frame, Rect, Result, RoundedRect, canvas_result};
+use super::{Brush, ColorF, Frame, Rect, Result, RoundedRect};
 use crate::pane::{
     GroupModel,
     canvas::{inside_edge, snap_rect},
@@ -195,10 +195,7 @@ impl Frame<'_, '_> {
             let radius = width * 0.5;
             let (x, y, w, h) = bar.rect(center - radius, top, width, height);
             let shape = RoundedRect::uniform(Rect::from_xywh(x, y, w, h), radius);
-            let brush = canvas_result(
-                self.target
-                    .cached_solid_brush(ColorF::new(ink, ink, ink, alpha)),
-            )?;
+            let brush = self.target.cached_solid_brush(ColorF::new(ink, ink, ink, alpha))?;
             self.target.fill_rounded_rect(&shape, &*brush);
             Ok(())
         };
@@ -240,10 +237,10 @@ impl Frame<'_, '_> {
         let stroke = 1.0 / self.scale;
         let rect = self.snapped_bounds(bounds);
         let radius = 3.0_f32.min(rect.width() * 0.5).min(rect.height() * 0.5);
-        let fill = canvas_result(target.cached_solid_brush(ColorF::new(ar, ag, ab, 0.16)))?;
+        let fill = target.cached_solid_brush(ColorF::new(ar, ag, ab, 0.16))?;
         target.fill_rounded_rect(&RoundedRect::uniform(rect, radius), &*fill);
         if rect.width() > stroke && rect.height() > stroke {
-            let border = canvas_result(target.cached_solid_brush(ColorF::new(ar, ag, ab, 0.78)))?;
+            let border = target.cached_solid_brush(ColorF::new(ar, ag, ab, 0.78))?;
             target.draw_rounded_rect(&inside_edge(rect, radius, stroke), &*border, stroke);
         }
         Ok(())
@@ -273,16 +270,16 @@ impl Frame<'_, '_> {
             .min(bounds.width * 0.5)
             .min(bounds.height * 0.5);
         let outer = RoundedRect::uniform(rect, radius);
-        let fill = canvas_result(target.cached_solid_brush(if light_text {
+        let fill = target.cached_solid_brush(if light_text {
             ColorF::new(1.0, 1.0, 1.0, 0.08)
         } else {
             ColorF::new(1.0, 1.0, 1.0, 0.80)
-        }))?;
+        })?;
         target.fill_rounded_rect(&outer, &*fill);
         let stroke = 1.0 / self.scale;
         if invalid {
             let [r, g, b] = Palette::unpack_rgb(palette.danger);
-            let edge = canvas_result(target.cached_solid_brush(ColorF::new(r, g, b, 0.88)))?;
+            let edge = target.cached_solid_brush(ColorF::new(r, g, b, 0.88))?;
             target.draw_rounded_rect(&inside_edge(rect, radius, stroke), &*edge, stroke);
         } else {
             let grad = palette.elevation_gradient(
@@ -300,7 +297,7 @@ impl Frame<'_, '_> {
             let [r, g, b] = Palette::unpack_rgb(if invalid { palette.danger } else { palette.accent });
             ColorF::new(r, g, b, 0.96)
         };
-        let bar_brush = canvas_result(target.cached_solid_brush(color))?;
+        let bar_brush = target.cached_solid_brush(color)?;
         let inset = (radius * 0.45).min(rect.width() * 0.25);
         let bar = Rect::from_xywh(
             rect.left + inset,

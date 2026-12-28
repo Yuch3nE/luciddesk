@@ -68,7 +68,7 @@ API 应区分“操作失败”“用户取消”和“成功但无变化”，�
 
 ## Windows 绑定与 unsafe 边界
 
-不同版本的 Windows Rust 绑定即使使用相同 ABI，也不是相同 Rust 类型。图形接口转换集中在 `app/src/pane/native_graphics/`；`native_interface` 通过 QueryInterface 获取独立引用，`create_layer` 借用调用方接口。不能把借用指针当成所有权转移，转换后的错误通过 `canvas_result` 回到应用侧类型。
+应用和 Canvas 共用同一版 `windows-core`，错误直接通过 `?` 传播。读取同一接口时借用 `raw()`，需要其他 COM 接口时使用 `Interface::cast` 获取独立引用。`app/src/pane/native_graphics/` 的 `create_layer` 借用调用方接口，调用方保留所有权。
 
 每处 `unsafe` 应能回答以下问题：
 

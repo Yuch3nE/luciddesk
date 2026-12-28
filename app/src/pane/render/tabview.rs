@@ -3,7 +3,7 @@
 use super::super::animation::CubicBezier;
 use super::super::canvas::DrawPass;
 use super::super::theme::{self, PanelContrast};
-use super::{ColorF, Rect, Result, RoundedRect, canvas_result};
+use super::{ColorF, Rect, Result, RoundedRect};
 use crate::pane::{
     GroupModel,
     tabs::{TabStrip, drag::Lift},
@@ -195,7 +195,7 @@ pub(super) fn indicator_rect(
 }
 
 pub(super) fn paint_indicator(target: &DrawPass<'_>, rect: Rect, color: ColorF) -> Result<()> {
-    let brush = canvas_result(target.cached_solid_brush(color))?;
+    let brush = target.cached_solid_brush(color)?;
     let radius = rect.height().min(rect.width()) * 0.5;
     target.fill_rounded_rect(&RoundedRect::uniform(rect, radius), &*brush);
     Ok(())

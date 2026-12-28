@@ -482,7 +482,7 @@ fn restored_database_and_changed_inventory_invalidate_old_plans() {
     let p = preview(&mut snapshot, &mut state, json!([
         {"op":"pane.update","pane_id":"1","title":"stale before restore"}
     ]));
-    state.store.restore_backup(&backup).unwrap();
+    state.store.restore_backup_tracked(&backup).unwrap();
     state.workspace = state.store.load_workspace().unwrap();
     let restored = state.store.change_count();
     assert_eq!(snapshot.respond(&mut state, &apply(&p)).error.unwrap().code, "CONFLICT");

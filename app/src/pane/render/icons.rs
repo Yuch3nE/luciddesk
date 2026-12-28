@@ -1,6 +1,6 @@
 //! Viewport-owned D2D bitmaps and pixel-aligned placeholders.
 use super::{
-    Frame, Rect, Result, RoundedRect, Vector2, assets, canvas, canvas_result,
+    Frame, Rect, Result, RoundedRect, Vector2, assets, canvas,
     viewport::{ImageBitmap, Viewport},
 };
 use crate::pane::canvas::{inside_edge, snap_rect};
@@ -44,11 +44,11 @@ impl Frame<'_, '_> {
             _ => {}
         }
         let pixels = view.scaler.cached(image, size.0, size.1)?;
-        let bitmap = canvas_result(self.target.create_bitmap(
+        let bitmap = self.target.create_bitmap(
             &pixels.data,
             pixels.width,
             pixels.height,
-        ))?;
+        )?;
         self.uploads_left -= 1;
         #[cfg(test)]
         {

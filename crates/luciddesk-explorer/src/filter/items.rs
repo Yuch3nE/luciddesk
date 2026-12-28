@@ -3,7 +3,7 @@ mod sync;
 pub(super) use sync::{Batch, Goal};
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
-use super::diagnostics::{Stage, Sample, Metric};
+use super::diagnostics::Stage;
 use super::wire::DesktopDrop;
 use windows::{
     Win32::{
@@ -111,7 +111,6 @@ impl View for ShellView<'_> {
         Ok(read_snapshot(self.folder, positions)?.items)
     }
     fn release_layout(&mut self, current: &[Item], released: &[&Item]) -> Result<Vec<Item>> {
-        let _sample = Sample::phase(Metric::Snapshot);
         let names = current.iter().chain(released.iter().copied())
             .map(|row| Ok((pidl_data(row)?, row.parsing_name.as_str())))
             .collect::<Result<BTreeMap<_, _>>>()?;
@@ -122,7 +121,6 @@ impl View for ShellView<'_> {
         }).map(|snapshot| snapshot.items)
     }
     fn present(&mut self, targets: &[&Item], known: &[Item]) -> Result<BTreeSet<String>> {
-        let _sample = Sample::phase(Metric::Present);
         let identities = PresenceIndex::build(targets, known, self.clean)?;
         // Verify identities without invoking unrelated metadata or layout reads.
         unsafe {
@@ -143,10 +141,9 @@ impl View for ShellView<'_> {
         }
     }
     fn exists(&mut self, name: &str) -> Result<bool> { exists(name) }
-    fn add(&mut self, row: &Item) -> Result<()> { let _sample = Sample::phase(Metric::Add); unsafe { self.objects.AddObject(row.pidl).map(|_| ()) } }
-    fn remove(&mut self, row: &Item) -> Result<()> { let _sample = Sample::phase(Metric::Remove); unsafe { self.objects.RemoveObject(Some(row.pidl)).map(|_| ()) } }
+    fn add(&mut self, row: &Item) -> Result<()> { unsafe { self.objects.AddObject(row.pidl).map(|_| ()) } }
+    fn remove(&mut self, row: &Item) -> Result<()> { unsafe { self.objects.RemoveObject(Some(row.pidl)).map(|_| ()) } }
     fn position(&mut self, rows: &[(*const ITEMIDLIST, POINT)]) -> Result<()> {
-        let _sample = Sample::phase(Metric::Position);
         let ids: Vec<_> = rows.iter().map(|(id, _)| *id).collect();
         let points: Vec<_> = rows.iter().map(|(_, point)| *point).collect();
         unsafe { self.folder.SelectAndPositionItems(ids.len() as u32, ids.as_ptr(), Some(points.as_ptr()), SVSI_POSITIONITEM.0.cast_unsigned()) }
@@ -601,13 +598,8 @@ fn same_view(
 // Paint checks and sorted automatic layouts only need identities.
 // Any plan that uses coordinates validates them on both passes.
 fn read_snapshot(folder: &IFolderView2, positions: bool) -> Result<Snapshot> {
-    let _sample = Sample::phase(Metric::Snapshot);
-    let parent: IShellFolder = {
-        let _sample = Sample::phase(Metric::Folder);
-        unsafe { folder.GetFolder()? }
-    };
+    let parent: IShellFolder = unsafe { folder.GetFolder()? };
     read_rows(folder, positions, |pidl, _| {
-        let _sample = Sample::phase(Metric::Names);
         unsafe {
             let item: IShellItem = SHCreateItemWithParent(None, &parent, pidl)?;
             let raw = item.GetDisplayName(SIGDN_DESKTOPABSOLUTEPARSING)?;
@@ -649,12 +641,8 @@ fn read_rows(
         let mut result = Vec::with_capacity(capacity);
         let mut before = Vec::with_capacity(capacity);
         for index in 0..count {
-            let (mut row, revision) = {
-                let _sample = Sample::phase(Metric::Read);
-                let row = read_item(folder, index, positions)?;
-                let revision = row_revision(&row)?;
-                (row, revision)
-            };
+            let mut row = read_item(folder, index, positions)?;
+            let revision = row_revision(&row)?;
             row.parsing_name = name(row.pidl, &revision.id)?;
             row.name = key(&row.parsing_name);
             result.push(row);
@@ -663,7 +651,6 @@ fn read_rows(
         // Names may invoke Shell extensions and reenter Explorer. Verify the
         // ordered PIDLs and any requested positions before using a write plan
         // or restoration baseline. These reads never freeze or mutate the view.
-        let _validate_sample = Sample::phase(Metric::Validate);
         let mut names = BTreeSet::new();
         if result.iter().any(|row| !row.name.is_empty() && !names.insert(row.name.as_str())) {
             return Err(changed_snapshot());
@@ -754,7 +741,6 @@ impl Membership {
 
     pub fn paint_is_clean(&mut self, folder: &IFolderView2) -> std::result::Result<bool, ApplyError> {
         self.check_paint(|cached| {
-            let _sample = Sample::phase(Metric::Validate);
             same_view(cached, || unsafe { folder.ItemCount(SVGIO_ALLVIEW) }, |index, id| {
                 Ok(pidl_data(&read_item(folder, index, false)?)? == id)
             })
@@ -1971,26 +1957,12 @@ mod tests {
             let browser: IShellBrowser = provider.QueryService(&SID_STopLevelBrowser).unwrap();
             let folder: IFolderView2 = browser.QueryActiveShellView().unwrap().cast().unwrap();
             let rows = snapshot(&folder).unwrap();
-            // Compare repeated read-only paint checks on the same live view.
-            // No writes or timing thresholds: Explorer latency varies by machine.
             let mut membership = Membership::default();
             membership.set_desired(&["not-a-real-desktop-item".into()], vec![]);
             membership.layout.baseline.insert("baseline".into(), POINT::default());
             assert!(membership.paint_is_clean(&folder).unwrap());
-            let mut cold = Vec::new();
-            let mut warm = Vec::new();
-            for _ in 0..11 {
-                let start = std::time::Instant::now();
-                let full = read_snapshot(&folder, false).unwrap();
-                cold.push(start.elapsed().as_micros());
-                assert_eq!(full.items.len(), rows.len());
-                let start = std::time::Instant::now();
-                assert!(membership.paint_is_clean(&folder).unwrap());
-                warm.push(start.elapsed().as_micros());
-            }
-            cold.sort_unstable();
-            warm.sort_unstable();
-            eprintln!("items={} median full={}us cached={}us", rows.len(), cold[5], warm[5]);
+            // A second check reuses the validated view without changing membership.
+            assert!(membership.paint_is_clean(&folder).unwrap());
             assert!(
                 rows.iter()
                     .all(|row| !row.pidl.is_null() && !row.name.is_empty())

@@ -207,16 +207,13 @@ pub mod Windows {
                 windows_link::link!("gdi32.dll" "system" fn EnumObjects(hdc : HDC, ntype : OBJ_TYPE, lpfunc : GOBJENUMPROC, lparam : super::super::Foundation::LPARAM) -> i32);
                 windows_link::link!("gdi32.dll" "system" fn ExtTextOutW(hdc : HDC, x : i32, y : i32, options : ETO_OPTIONS, lprect : *const super::super::Foundation::RECT, lpstring : crate::core::PCWSTR, c : u32, lpdx : *const i32) -> crate::core::BOOL);
                 windows_link::link!("user32.dll" "system" fn FillRect(hdc : HDC, lprc : *const super::super::Foundation::RECT, hbr : HBRUSH) -> i32);
-                windows_link::link!("gdi32.dll" "system" fn FrameRgn(hdc : HDC, hrgn : HRGN, hbr : HBRUSH, w : i32, h : i32) -> crate::core::BOOL);
                 windows_link::link!("gdi32.dll" "system" fn GdiFlush() -> crate::core::BOOL);
                 windows_link::link!("gdi32.dll" "system" fn GetBkColor(hdc : HDC) -> super::super::Foundation::COLORREF);
                 windows_link::link!("user32.dll" "system" fn GetDC(hwnd : super::super::Foundation::HWND) -> HDC);
                 windows_link::link!("gdi32.dll" "system" fn GetDCBrushColor(hdc : HDC) -> super::super::Foundation::COLORREF);
-                windows_link::link!("gdi32.dll" "system" fn GetDeviceCaps(hdc : HDC, index : i32) -> i32);
                 windows_link::link!("gdi32.dll" "system" fn GetGlyphIndicesW(hdc : HDC, lpstr : crate::core::PCWSTR, c : i32, pgi : *mut u16, fl : u32) -> u32);
                 windows_link::link!("gdi32.dll" "system" fn GetGlyphOutlineW(hdc : HDC, uchar : u32, fuformat : GET_GLYPH_OUTLINE_FORMAT, lpgm : *mut GLYPHMETRICS, cjbuffer : u32, pvbuffer : *mut core::ffi::c_void, lpmat2 : *const MAT2) -> u32);
                 windows_link::link!("user32.dll" "system" fn GetMonitorInfoW(hmonitor : HMONITOR, lpmi : *mut MONITORINFO) -> crate::core::BOOL);
-                windows_link::link!("gdi32.dll" "system" fn GetObjectType(h : HGDIOBJ) -> u32);
                 windows_link::link!("gdi32.dll" "system" fn GetObjectW(h : HGDIOBJ, c : i32, pv : *mut core::ffi::c_void) -> i32);
                 windows_link::link!("gdi32.dll" "system" fn GetPixel(hdc : HDC, x : i32, y : i32) -> super::super::Foundation::COLORREF);
                 windows_link::link!("gdi32.dll" "system" fn GetRgnBox(hrgn : HRGN, lprc : *mut super::super::Foundation::RECT) -> GDI_REGION_TYPE);
@@ -224,7 +221,6 @@ pub mod Windows {
                 windows_link::link!("user32.dll" "system" fn GetSysColor(nindex : SYS_COLOR_INDEX) -> u32);
                 windows_link::link!("gdi32.dll" "system" fn GetTextMetricsW(hdc : HDC, lptm : *mut TEXTMETRICW) -> crate::core::BOOL);
                 windows_link::link!("user32.dll" "system" fn GetUpdateRect(hwnd : super::super::Foundation::HWND, lprect : *mut super::super::Foundation::RECT, berase : crate::core::BOOL) -> crate::core::BOOL);
-                windows_link::link!("user32.dll" "system" fn GetWindowDC(hwnd : super::super::Foundation::HWND) -> HDC);
                 windows_link::link!("user32.dll" "system" fn GetWindowRgn(hwnd : super::super::Foundation::HWND, hrgn : HRGN) -> GDI_REGION_TYPE);
                 windows_link::link!("user32.dll" "system" fn InvalidateRect(hwnd : super::super::Foundation::HWND, lprect : *const super::super::Foundation::RECT, berase : crate::core::BOOL) -> crate::core::BOOL);
                 windows_link::link!("user32.dll" "system" fn MapWindowPoints(hwndfrom : super::super::Foundation::HWND, hwndto : super::super::Foundation::HWND, lppoints : *mut super::super::Foundation::POINT, cpoints : u32) -> i32);
@@ -241,7 +237,6 @@ pub mod Windows {
                 windows_link::link!("gdi32.dll" "system" fn SetBkColor(hdc : HDC, color : super::super::Foundation::COLORREF) -> super::super::Foundation::COLORREF);
                 windows_link::link!("gdi32.dll" "system" fn SetBkMode(hdc : HDC, mode : i32) -> i32);
                 windows_link::link!("gdi32.dll" "system" fn SetDCBrushColor(hdc : HDC, color : super::super::Foundation::COLORREF) -> super::super::Foundation::COLORREF);
-                windows_link::link!("user32.dll" "system" fn SetRect(lprc : *mut super::super::Foundation::RECT, xleft : i32, ytop : i32, xright : i32, ybottom : i32) -> crate::core::BOOL);
                 windows_link::link!("gdi32.dll" "system" fn SetTextAlign(hdc : HDC, align : TEXT_ALIGN_OPTIONS) -> u32);
                 windows_link::link!("gdi32.dll" "system" fn SetTextColor(hdc : HDC, color : super::super::Foundation::COLORREF) -> super::super::Foundation::COLORREF);
                 windows_link::link!("user32.dll" "system" fn SetWindowRgn(hwnd : super::super::Foundation::HWND, hrgn : HRGN, bredraw : crate::core::BOOL) -> i32);
@@ -313,7 +308,6 @@ pub mod Windows {
                 pub const CLEARTYPE_QUALITY: FONT_QUALITY = 5;
                 pub const COLOR_HIGHLIGHT: SYS_COLOR_INDEX = 13;
                 pub const COLOR_HIGHLIGHTTEXT: SYS_COLOR_INDEX = 14;
-                pub const COLOR_WINDOW: SYS_COLOR_INDEX = 5;
                 pub const COMPLEXREGION: GDI_REGION_TYPE = 3;
                 pub const DC_BRUSH: GET_STOCK_OBJECT_FLAGS = 18;
                 pub const DEFAULT_CHARSET: FONT_CHARSET = 1;
@@ -364,7 +358,6 @@ pub mod Windows {
                 pub const FW_SEMIBOLD: FONT_WEIGHT = 600;
                 pub const GDI_ERROR: i32 = -1;
                 pub type GDI_REGION_TYPE = i32;
-                pub type GET_DEVICE_CAPS_INDEX = u32;
                 pub type GET_GLYPH_OUTLINE_FORMAT = u32;
                 pub type GET_STOCK_OBJECT_FLAGS = i32;
                 pub const GGI_MARK_NONEXISTING_GLYPHS: u32 = 1;
@@ -459,7 +452,6 @@ pub mod Windows {
                 pub type MONITOR_FROM_FLAGS = u32;
                 pub const NULLREGION: GDI_REGION_TYPE = 1;
                 pub const NULL_PEN: GET_STOCK_OBJECT_FLAGS = 8;
-                pub const OBJ_MEMDC: OBJ_TYPE = 10;
                 pub type OBJ_TYPE = i32;
                 #[repr(C)]
                 #[derive(Clone, Copy)]
@@ -490,7 +482,6 @@ pub mod Windows {
                     pub rgbRed: u8,
                     pub rgbReserved: u8,
                 }
-                pub const RGN_AND: RGN_COMBINE_MODE = 1;
                 pub type RGN_COMBINE_MODE = i32;
                 pub type ROP_CODE = u32;
                 pub const SRCCOPY: ROP_CODE = 13369376;
@@ -526,7 +517,6 @@ pub mod Windows {
                 pub type TMPF_FLAGS = u8;
                 pub const TRANSPARENT: BACKGROUND_MODE = 1;
                 pub const TRUETYPE_FONTTYPE: u32 = 4;
-                pub const VREFRESH: GET_DEVICE_CAPS_INDEX = 116;
             }
             pub mod GdiPlus {
                 windows_link::link!("gdiplus.dll" "system" fn GdipAddPathArc(path : *mut GpPath, x : f32, y : f32, width : f32, height : f32, startangle : f32, sweepangle : f32) -> Status);
@@ -1325,32 +1315,19 @@ pub mod Windows {
                 windows_link::link!("kernel32.dll" "system" fn GetProcAddress(hmodule : super::super::Foundation::HMODULE, lpprocname : crate::core::PCSTR) -> super::super::Foundation::FARPROC);
                 windows_link::link!("kernel32.dll" "system" fn LoadLibraryExW(lplibfilename : crate::core::PCWSTR, hfile : super::super::Foundation::HANDLE, dwflags : LOAD_LIBRARY_FLAGS) -> super::super::Foundation::HMODULE);
                 pub const GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS: u32 = 4;
-                pub const GET_MODULE_HANDLE_EX_FLAG_PIN: u32 = 1;
-                pub const GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT: u32 = 2;
                 pub type LOAD_LIBRARY_FLAGS = u32;
                 pub const LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR: LOAD_LIBRARY_FLAGS = 256;
                 pub const LOAD_LIBRARY_SEARCH_SYSTEM32: LOAD_LIBRARY_FLAGS = 2048;
             }
             pub mod Memory {
-                windows_link::link!("kernel32.dll" "system" fn GetProcessHeaps(numberofheaps : u32, processheaps : *mut super::super::Foundation::HANDLE) -> u32);
                 windows_link::link!("kernel32.dll" "system" fn GlobalAlloc(uflags : GLOBAL_ALLOC_FLAGS, dwbytes : usize) -> super::super::Foundation::HGLOBAL);
                 windows_link::link!("kernel32.dll" "system" fn GlobalLock(hmem : super::super::Foundation::HGLOBAL) -> *mut core::ffi::c_void);
                 windows_link::link!("kernel32.dll" "system" fn GlobalSize(hmem : super::super::Foundation::HGLOBAL) -> usize);
                 windows_link::link!("kernel32.dll" "system" fn GlobalUnlock(hmem : super::super::Foundation::HGLOBAL) -> crate::core::BOOL);
                 windows_link::link!("kernel32.dll" "system" fn HeapSetInformation(heaphandle : super::super::Foundation::HANDLE, heapinformationclass : HEAP_INFORMATION_CLASS, heapinformation : *const core::ffi::c_void, heapinformationlength : usize) -> crate::core::BOOL);
-                windows_link::link!("kernel32.dll" "system" fn HeapSummary(hheap : super::super::Foundation::HANDLE, dwflags : u32, lpsummary : *mut HEAP_SUMMARY) -> crate::core::BOOL);
                 pub type GLOBAL_ALLOC_FLAGS = u32;
                 pub const GMEM_MOVEABLE: GLOBAL_ALLOC_FLAGS = 2;
                 pub type HEAP_INFORMATION_CLASS = i32;
-                #[repr(C)]
-                #[derive(Clone, Copy, Default)]
-                pub struct HEAP_SUMMARY {
-                    pub cb: u32,
-                    pub cbAllocated: usize,
-                    pub cbCommitted: usize,
-                    pub cbReserved: usize,
-                    pub cbMaxReserve: usize,
-                }
                 pub const HeapOptimizeResources: HEAP_INFORMATION_CLASS = 3;
             }
             pub mod Ole {
@@ -1454,12 +1431,7 @@ pub mod Windows {
                 }
             }
             pub mod ProcessStatus {
-                windows_link::link!("psapi.dll" "system" fn EnumProcessModulesEx(hprocess : super::super::Foundation::HANDLE, lphmodule : *mut super::super::Foundation::HMODULE, cb : u32, lpcbneeded : *mut u32, dwfilterflag : ENUM_PROCESS_MODULES_EX_FLAGS) -> crate::core::BOOL);
-                windows_link::link!("psapi.dll" "system" fn EnumProcesses(lpidprocess : *mut u32, cb : u32, lpcbneeded : *mut u32) -> crate::core::BOOL);
-                windows_link::link!("psapi.dll" "system" fn GetModuleBaseNameW(hprocess : super::super::Foundation::HANDLE, hmodule : super::super::Foundation::HMODULE, lpbasename : crate::core::PWSTR, nsize : u32) -> u32);
                 windows_link::link!("psapi.dll" "system" fn GetProcessMemoryInfo(process : super::super::Foundation::HANDLE, ppsmemcounters : *mut PROCESS_MEMORY_COUNTERS, cb : u32) -> crate::core::BOOL);
-                pub type ENUM_PROCESS_MODULES_EX_FLAGS = u32;
-                pub const LIST_MODULES_ALL: ENUM_PROCESS_MODULES_EX_FLAGS = 3;
                 #[repr(C)]
                 #[derive(Clone, Copy, Default)]
                 pub struct PROCESS_MEMORY_COUNTERS {
@@ -1669,105 +1641,9 @@ pub mod Windows {
                 >;
             }
             pub mod Controls {
-                pub mod Dialogs {
-                    windows_link::link!("comdlg32.dll" "system" fn CommDlgExtendedError() -> COMMON_DLG_ERRORS);
-                    windows_link::link!("comdlg32.dll" "system" fn GetOpenFileNameW(param0 : *mut OPENFILENAMEW) -> crate::core::BOOL);
-                    pub type COMMON_DLG_ERRORS = u32;
-                    pub type LPOFNHOOKPROC = Option<
-                        unsafe extern "system" fn(
-                            param0: super::super::super::Foundation::HWND,
-                            param1: u32,
-                            param2: super::super::super::Foundation::WPARAM,
-                            param3: super::super::super::Foundation::LPARAM,
-                        ) -> usize,
-                    >;
-                    pub const OFN_FILEMUSTEXIST: OPEN_FILENAME_FLAGS = 4096;
-                    pub const OFN_NOCHANGEDIR: OPEN_FILENAME_FLAGS = 8;
-                    pub const OFN_PATHMUSTEXIST: OPEN_FILENAME_FLAGS = 2048;
-                    #[repr(C, packed(1))]
-                    #[cfg(target_arch = "x86")]
-                    #[derive(Clone, Copy)]
-                    pub struct OPENFILENAMEW {
-                        pub lStructSize: u32,
-                        pub hwndOwner: super::super::super::Foundation::HWND,
-                        pub hInstance: super::super::super::Foundation::HINSTANCE,
-                        pub lpstrFilter: crate::core::PCWSTR,
-                        pub lpstrCustomFilter: crate::core::PWSTR,
-                        pub nMaxCustFilter: u32,
-                        pub nFilterIndex: u32,
-                        pub lpstrFile: crate::core::PWSTR,
-                        pub nMaxFile: u32,
-                        pub lpstrFileTitle: crate::core::PWSTR,
-                        pub nMaxFileTitle: u32,
-                        pub lpstrInitialDir: crate::core::PCWSTR,
-                        pub lpstrTitle: crate::core::PCWSTR,
-                        pub Flags: OPEN_FILENAME_FLAGS,
-                        pub nFileOffset: u16,
-                        pub nFileExtension: u16,
-                        pub lpstrDefExt: crate::core::PCWSTR,
-                        pub lCustData: super::super::super::Foundation::LPARAM,
-                        pub lpfnHook: LPOFNHOOKPROC,
-                        pub lpTemplateName: crate::core::PCWSTR,
-                        pub pvReserved: *mut core::ffi::c_void,
-                        pub dwReserved: u32,
-                        pub FlagsEx: OPEN_FILENAME_FLAGS_EX,
-                    }
-                    #[cfg(target_arch = "x86")]
-                    impl Default for OPENFILENAMEW {
-                        fn default() -> Self {
-                            unsafe { core::mem::zeroed() }
-                        }
-                    }
-                    #[repr(C)]
-                    #[cfg(any(
-                        target_arch = "aarch64",
-                        target_arch = "arm64ec",
-                        target_arch = "x86_64"
-                    ))]
-                    #[derive(Clone, Copy)]
-                    pub struct OPENFILENAMEW {
-                        pub lStructSize: u32,
-                        pub hwndOwner: super::super::super::Foundation::HWND,
-                        pub hInstance: super::super::super::Foundation::HINSTANCE,
-                        pub lpstrFilter: crate::core::PCWSTR,
-                        pub lpstrCustomFilter: crate::core::PWSTR,
-                        pub nMaxCustFilter: u32,
-                        pub nFilterIndex: u32,
-                        pub lpstrFile: crate::core::PWSTR,
-                        pub nMaxFile: u32,
-                        pub lpstrFileTitle: crate::core::PWSTR,
-                        pub nMaxFileTitle: u32,
-                        pub lpstrInitialDir: crate::core::PCWSTR,
-                        pub lpstrTitle: crate::core::PCWSTR,
-                        pub Flags: OPEN_FILENAME_FLAGS,
-                        pub nFileOffset: u16,
-                        pub nFileExtension: u16,
-                        pub lpstrDefExt: crate::core::PCWSTR,
-                        pub lCustData: super::super::super::Foundation::LPARAM,
-                        pub lpfnHook: LPOFNHOOKPROC,
-                        pub lpTemplateName: crate::core::PCWSTR,
-                        pub pvReserved: *mut core::ffi::c_void,
-                        pub dwReserved: u32,
-                        pub FlagsEx: OPEN_FILENAME_FLAGS_EX,
-                    }
-                    #[cfg(any(
-                        target_arch = "aarch64",
-                        target_arch = "arm64ec",
-                        target_arch = "x86_64"
-                    ))]
-                    impl Default for OPENFILENAMEW {
-                        fn default() -> Self {
-                            unsafe { core::mem::zeroed() }
-                        }
-                    }
-                    pub type OPEN_FILENAME_FLAGS = u32;
-                    pub type OPEN_FILENAME_FLAGS_EX = u32;
-                }
                 windows_link::link!("comctl32.dll" "system" fn InitCommonControlsEx(picce : *const INITCOMMONCONTROLSEX) -> crate::core::BOOL);
-                windows_link::link!("user32.dll" "system" fn ShowScrollBar(hwnd : super::super::Foundation::HWND, wbar : super::WindowsAndMessaging::SCROLLBAR_CONSTANTS, bshow : crate::core::BOOL) -> crate::core::BOOL);
                 pub const CDDS_PREPAINT: NMCUSTOMDRAW_DRAW_STAGE = 1;
                 pub const CDRF_SKIPDEFAULT: u32 = 4;
-                pub type COMBOBOXINFO_BUTTON_STATE = u32;
                 #[repr(C)]
                 #[derive(Clone, Copy)]
                 pub struct DRAWITEMSTRUCT {
@@ -1821,15 +1697,8 @@ pub mod Windows {
                 }
                 pub type LVHITTESTINFO_FLAGS = u32;
                 pub const LVIF_TEXT: LIST_VIEW_ITEM_FLAGS = 1;
-                pub const LVIR_ICON: u32 = 1;
                 pub const LVIS_FOCUSED: LIST_VIEW_ITEM_STATE_FLAGS = 1;
                 pub const LVIS_SELECTED: LIST_VIEW_ITEM_STATE_FLAGS = 2;
-                #[repr(C)]
-                #[derive(Clone, Copy, Default)]
-                pub struct LVITEMINDEX {
-                    pub iItem: i32,
-                    pub iGroup: i32,
-                }
                 #[repr(C)]
                 #[derive(Clone, Copy)]
                 pub struct LVITEMW {
@@ -1854,16 +1723,13 @@ pub mod Windows {
                         unsafe { core::mem::zeroed() }
                     }
                 }
-                pub const LVM_ARRANGE: u32 = 4118;
                 pub const LVM_DELETEALLITEMS: u32 = 4105;
                 pub const LVM_DELETEITEM: u32 = 4104;
                 pub const LVM_GETEDITCONTROL: u32 = 4120;
                 pub const LVM_GETITEMCOUNT: u32 = 4100;
-                pub const LVM_GETITEMPOSITION: u32 = 4112;
                 pub const LVM_GETITEMRECT: u32 = 4110;
                 pub const LVM_HITTEST: u32 = 4114;
                 pub const LVM_INSERTITEMW: u32 = 4173;
-                pub const LVM_SETEXTENDEDLISTVIEWSTYLE: u32 = 4150;
                 pub const LVM_SETITEMCOUNT: u32 = 4143;
                 pub const LVM_SETITEMSTATE: u32 = 4139;
                 pub const LVM_SORTITEMS: u32 = 4144;
@@ -1873,9 +1739,7 @@ pub mod Windows {
                 pub const LVN_DELETEALLITEMS: u32 = 4294967192;
                 pub const LVN_DELETEITEM: u32 = 4294967193;
                 pub const LVN_INSERTITEM: u32 = 4294967194;
-                pub const LVS_AUTOARRANGE: u32 = 256;
                 pub const LVS_ICON: u32 = 0;
-                pub const LVS_OWNERDATA: u32 = 4096;
                 #[repr(C)]
                 #[derive(Clone, Copy, Default)]
                 pub struct MARGINS {
@@ -1921,8 +1785,6 @@ pub mod Windows {
                 pub const ODS_FOCUS: ODS_FLAGS = 16;
                 pub const ODS_NOFOCUSRECT: ODS_FLAGS = 512;
                 pub const ODS_SELECTED: ODS_FLAGS = 1;
-                pub const STATE_SYSTEM_PRESSED: COMBOBOXINFO_BUTTON_STATE = 8;
-                pub const STATE_SYSTEM_UNAVAILABLE: COMBOBOXINFO_BUTTON_STATE = 1;
                 pub const TOOLTIPS_CLASSW: crate::core::PCWSTR =
                     crate::core::w!("tooltips_class32");
                 pub type TOOLTIP_FLAGS = u32;
@@ -1956,7 +1818,6 @@ pub mod Windows {
                 pub const WM_MOUSELEAVE: u32 = 675;
             }
             pub mod HiDpi {
-                windows_link::link!("user32.dll" "system" fn AdjustWindowRectExForDpi(lprect : *mut super::super::Foundation::RECT, dwstyle : super::WindowsAndMessaging::WINDOW_STYLE, bmenu : crate::core::BOOL, dwexstyle : super::WindowsAndMessaging::WINDOW_EX_STYLE, dpi : u32) -> crate::core::BOOL);
                 windows_link::link!("api-ms-win-shcore-scaling-l1-1-1.dll" "system" fn GetDpiForMonitor(hmonitor : super::super::Graphics::Gdi::HMONITOR, dpitype : MONITOR_DPI_TYPE, dpix : *mut u32, dpiy : *mut u32) -> crate::core::HRESULT);
                 windows_link::link!("user32.dll" "system" fn GetDpiForSystem() -> u32);
                 windows_link::link!("user32.dll" "system" fn GetDpiForWindow(hwnd : super::super::Foundation::HWND) -> u32);
@@ -1973,7 +1834,6 @@ pub mod Windows {
             pub mod Input {
                 pub mod Ime {
                     windows_link::link!("imm32.dll" "system" fn ImmAssociateContextEx(param0 : super::super::super::Foundation::HWND, param1 : HIMC, param2 : u32) -> crate::core::BOOL);
-                    windows_link::link!("imm32.dll" "system" fn ImmDisableIME(param0 : u32) -> crate::core::BOOL);
                     windows_link::link!("imm32.dll" "system" fn ImmGetContext(param0 : super::super::super::Foundation::HWND) -> HIMC);
                     windows_link::link!("imm32.dll" "system" fn ImmReleaseContext(param0 : super::super::super::Foundation::HWND, param1 : HIMC) -> crate::core::BOOL);
                     pub type HIMC = *mut core::ffi::c_void;
@@ -1998,7 +1858,6 @@ pub mod Windows {
                     windows_link::link!("user32.dll" "system" fn SetKeyboardState(lpkeystate : *const u8) -> crate::core::BOOL);
                     windows_link::link!("user32.dll" "system" fn TrackMouseEvent(lpeventtrack : *mut TRACKMOUSEEVENT) -> crate::core::BOOL);
                     windows_link::link!("user32.dll" "system" fn UnregisterHotKey(hwnd : super::super::super::Foundation::HWND, id : i32) -> crate::core::BOOL);
-                    windows_link::link!("user32.dll" "system" fn keybd_event(bvk : u8, bscan : u8, dwflags : KEYBD_EVENT_FLAGS, dwextrainfo : usize));
                     #[repr(C)]
                     #[derive(Clone, Copy, Default)]
                     pub struct HARDWAREINPUT {
@@ -2139,7 +1998,6 @@ pub mod Windows {
                     }
                 }
                 windows_link::link!("comctl32.dll" "system" fn DefSubclassProc(hwnd : super::super::Foundation::HWND, umsg : u32, wparam : super::super::Foundation::WPARAM, lparam : super::super::Foundation::LPARAM) -> super::super::Foundation::LRESULT);
-                windows_link::link!("comctl32.dll" "system" fn GetWindowSubclass(hwnd : super::super::Foundation::HWND, pfnsubclass : SUBCLASSPROC, uidsubclass : usize, pdwrefdata : *mut usize) -> crate::core::BOOL);
                 windows_link::link!("shell32.dll" "system" fn ILGetSize(pidl : *const Common::ITEMIDLIST) -> u32);
                 windows_link::link!("shell32.dll" "system" fn ILIsEqual(pidl1 : *const Common::ITEMIDLIST, pidl2 : *const Common::ITEMIDLIST) -> crate::core::BOOL);
                 windows_link::link!("comctl32.dll" "system" fn RemoveWindowSubclass(hwnd : super::super::Foundation::HWND, pfnsubclass : SUBCLASSPROC, uidsubclass : usize) -> crate::core::BOOL);
@@ -2152,7 +2010,6 @@ pub mod Windows {
                 windows_link::link!("shell32.dll" "system" fn SHCreateItemWithParent(pidlparent : *const Common::ITEMIDLIST, psfparent : *mut core::ffi::c_void, pidl : *const Common::ITEMIDLIST, riid : *const crate::core::GUID, ppvitem : *mut *mut core::ffi::c_void) -> crate::core::HRESULT);
                 windows_link::link!("shell32.dll" "system" fn SHCreateShellItemArrayFromDataObject(pdo : *mut core::ffi::c_void, riid : *const crate::core::GUID, ppv : *mut *mut core::ffi::c_void) -> crate::core::HRESULT);
                 windows_link::link!("shell32.dll" "system" fn SHCreateShellItemArrayFromIDLists(cidl : u32, rgpidl : *const *const Common::ITEMIDLIST, ppsiitemarray : *mut *mut core::ffi::c_void) -> crate::core::HRESULT);
-                windows_link::link!("shell32.dll" "system" fn SHCreateShellItemArrayFromShellItem(psi : *mut core::ffi::c_void, riid : *const crate::core::GUID, ppv : *mut *mut core::ffi::c_void) -> crate::core::HRESULT);
                 windows_link::link!("shell32.dll" "system" fn SHDefExtractIconW(psziconfile : crate::core::PCWSTR, iindex : i32, uflags : u32, phiconlarge : *mut super::WindowsAndMessaging::HICON, phiconsmall : *mut super::WindowsAndMessaging::HICON, niconsize : u32) -> crate::core::HRESULT);
                 windows_link::link!("shell32.dll" "system" fn SHDoDragDrop(hwnd : super::super::Foundation::HWND, pdata : *mut core::ffi::c_void, pdsrc : *mut core::ffi::c_void, dweffect : super::super::System::Ole::DROPEFFECT, pdweffect : *mut super::super::System::Ole::DROPEFFECT) -> crate::core::HRESULT);
                 windows_link::link!("shell32.dll" "system" fn SHGetDesktopFolder(ppshf : *mut *mut core::ffi::c_void) -> crate::core::HRESULT);
@@ -2262,16 +2119,13 @@ pub mod Windows {
                 pub const DROPIMAGE_NOIMAGE: DROPIMAGETYPE = 8;
                 pub const DSH_ALLOWDROPDESCRIPTIONTEXT: DSH_FLAGS = 1;
                 pub type DSH_FLAGS = i32;
-                pub const EBF_NODROPTARGET: EXPLORER_BROWSER_FILL_FLAGS = 512;
                 pub const EBO_NAVIGATEONCE: EXPLORER_BROWSER_OPTIONS = 1;
                 pub const EBO_NOTRAVELLOG: EXPLORER_BROWSER_OPTIONS = 8;
-                pub type EXPLORER_BROWSER_FILL_FLAGS = i32;
                 pub type EXPLORER_BROWSER_OPTIONS = i32;
                 pub const ExplorerBrowser: crate::core::GUID =
                     crate::core::GUID::from_u128(0x71f96385_ddd6_48d3_a0c1_ae06e8b055fb);
                 pub type FILEOPENDIALOGOPTIONS = u32;
                 pub type FILEOPERATION_FLAGS = u32;
-                pub const FLVM_ICONS: FOLDERLOGICALVIEWMODE = 3;
                 pub const FOFX_RECYCLEONDELETE: FILEOPERATION_FLAGS = 524288;
                 pub const FOF_ALLOWUNDO: FILEOPERATION_FLAGS = 64;
                 pub const FOF_WANTNUKEWARNING: FILEOPERATION_FLAGS = 16384;
@@ -2282,7 +2136,6 @@ pub mod Windows {
                     crate::core::GUID::from_u128(0xf1b32785_6fba_4fcf_9d55_7b8e7f157091);
                 pub const FOLDERID_RecycleBinFolder: crate::core::GUID =
                     crate::core::GUID::from_u128(0xb7534046_3ecb_4c18_be4e_64cd4cb7d6ac);
-                pub type FOLDERLOGICALVIEWMODE = i32;
                 #[repr(C)]
                 #[derive(Clone, Copy, Default)]
                 pub struct FOLDERSETTINGS {
@@ -2329,7 +2182,6 @@ pub mod Windows {
                 pub const NIM_MODIFY: NOTIFY_ICON_MESSAGE = 1;
                 pub const NIM_SETFOCUS: NOTIFY_ICON_MESSAGE = 3;
                 pub const NIM_SETVERSION: NOTIFY_ICON_MESSAGE = 4;
-                pub const NINF_KEY: u32 = 1;
                 pub const NIN_SELECT: u32 = 1024;
                 pub const NMCII_FOLDERS: _NMCII_FLAGS = 2;
                 pub const NMCII_ITEMS: _NMCII_FLAGS = 1;
@@ -2521,7 +2373,6 @@ pub mod Windows {
                 pub const OS_WINDOWS: OS = 0;
                 pub const OS_WOW6432: OS = 30;
                 pub const OS_XPORGREATER: OS = 18;
-                pub const SBSP_ABSOLUTE: u32 = 0;
                 pub const SBSP_SAMEBROWSER: u32 = 1;
                 pub const SEE_MASK_FLAG_NO_UI: u32 = 1024;
                 pub const SEE_MASK_INVOKEIDLIST: u32 = 12;
@@ -2872,12 +2723,8 @@ pub mod Windows {
                 pub type SVUIA_STATUS = i32;
                 pub const SWC_DESKTOP: ShellWindowTypeConstants = 8;
                 pub const SWFO_NEEDDISPATCH: ShellWindowFindWindowOptions = 1;
-                pub const SearchFolderItemFactory: crate::core::GUID =
-                    crate::core::GUID::from_u128(0x14010e02_bbbd_41f0_88e3_eda371216584);
                 pub const Shell: crate::core::GUID =
                     crate::core::GUID::from_u128(0x13709620_c279_11ce_a49e_444553540000);
-                pub const ShellBrowserWindow: crate::core::GUID =
-                    crate::core::GUID::from_u128(0xc08afd90_f2a1_11d1_8455_00a0c91f3880);
                 pub const ShellLink: crate::core::GUID =
                     crate::core::GUID::from_u128(0x00021401_0000_0000_c000_000000000046);
                 pub type ShellWindowFindWindowOptions = i32;
@@ -2907,14 +2754,12 @@ pub mod Windows {
                 windows_link::link!("user32.dll" "system" fn DispatchMessageW(lpmsg : *const MSG) -> super::super::Foundation::LRESULT);
                 windows_link::link!("user32.dll" "system" fn DrawIconEx(hdc : super::super::Graphics::Gdi::HDC, xleft : i32, ytop : i32, hicon : HICON, cxwidth : i32, cywidth : i32, istepifanicur : u32, hbrflickerfreedraw : super::super::Graphics::Gdi::HBRUSH, diflags : DI_FLAGS) -> crate::core::BOOL);
                 windows_link::link!("user32.dll" "system" fn EndDialog(hdlg : super::super::Foundation::HWND, nresult : isize) -> crate::core::BOOL);
-                windows_link::link!("user32.dll" "system" fn EndMenu() -> crate::core::BOOL);
                 windows_link::link!("user32.dll" "system" fn EnumChildWindows(hwndparent : super::super::Foundation::HWND, lpenumfunc : WNDENUMPROC, lparam : super::super::Foundation::LPARAM) -> crate::core::BOOL);
                 windows_link::link!("user32.dll" "system" fn EnumThreadWindows(dwthreadid : u32, lpfn : WNDENUMPROC, lparam : super::super::Foundation::LPARAM) -> crate::core::BOOL);
                 windows_link::link!("user32.dll" "system" fn EnumWindows(lpenumfunc : WNDENUMPROC, lparam : super::super::Foundation::LPARAM) -> crate::core::BOOL);
                 windows_link::link!("user32.dll" "system" fn FindWindowExW(hwndparent : super::super::Foundation::HWND, hwndchildafter : super::super::Foundation::HWND, lpszclass : crate::core::PCWSTR, lpszwindow : crate::core::PCWSTR) -> super::super::Foundation::HWND);
                 windows_link::link!("user32.dll" "system" fn FindWindowW(lpclassname : crate::core::PCWSTR, lpwindowname : crate::core::PCWSTR) -> super::super::Foundation::HWND);
                 windows_link::link!("user32.dll" "system" fn GetAncestor(hwnd : super::super::Foundation::HWND, gaflags : GET_ANCESTOR_FLAGS) -> super::super::Foundation::HWND);
-                windows_link::link!("user32.dll" "system" fn GetClassInfoW(hinstance : super::super::Foundation::HINSTANCE, lpclassname : crate::core::PCWSTR, lpwndclass : *mut WNDCLASSW) -> crate::core::BOOL);
                 #[cfg(any(
                     target_arch = "aarch64",
                     target_arch = "arm64ec",
@@ -2928,23 +2773,17 @@ pub mod Windows {
                 windows_link::link!("user32.dll" "system" fn GetDlgCtrlID(hwnd : super::super::Foundation::HWND) -> i32);
                 windows_link::link!("user32.dll" "system" fn GetDlgItem(hdlg : super::super::Foundation::HWND, niddlgitem : i32) -> super::super::Foundation::HWND);
                 windows_link::link!("user32.dll" "system" fn GetForegroundWindow() -> super::super::Foundation::HWND);
-                windows_link::link!("user32.dll" "system" fn GetGUIThreadInfo(idthread : u32, pgui : *mut GUITHREADINFO) -> crate::core::BOOL);
                 windows_link::link!("user32.dll" "system" fn GetIconInfo(hicon : HICON, piconinfo : *mut ICONINFO) -> crate::core::BOOL);
                 windows_link::link!("user32.dll" "system" fn GetLastActivePopup(hwnd : super::super::Foundation::HWND) -> super::super::Foundation::HWND);
                 windows_link::link!("user32.dll" "system" fn GetLayeredWindowAttributes(hwnd : super::super::Foundation::HWND, pcrkey : *mut super::super::Foundation::COLORREF, pbalpha : *mut u8, pdwflags : *mut LAYERED_WINDOW_ATTRIBUTES_FLAGS) -> crate::core::BOOL);
-                windows_link::link!("user32.dll" "system" fn GetMenuBarInfo(hwnd : super::super::Foundation::HWND, idobject : OBJECT_IDENTIFIER, iditem : i32, pmbi : *mut MENUBARINFO) -> crate::core::BOOL);
                 windows_link::link!("user32.dll" "system" fn GetMenuItemCount(hmenu : HMENU) -> i32);
-                windows_link::link!("user32.dll" "system" fn GetMenuItemID(hmenu : HMENU, npos : i32) -> u32);
                 windows_link::link!("user32.dll" "system" fn GetMenuItemInfoW(hmenu : HMENU, item : u32, fbyposition : crate::core::BOOL, lpmii : *mut MENUITEMINFOW) -> crate::core::BOOL);
-                windows_link::link!("user32.dll" "system" fn GetMenuItemRect(hwnd : super::super::Foundation::HWND, hmenu : HMENU, uitem : u32, lprcitem : *mut super::super::Foundation::RECT) -> crate::core::BOOL);
                 windows_link::link!("user32.dll" "system" fn GetMessageTime() -> i32);
                 windows_link::link!("user32.dll" "system" fn GetMessageW(lpmsg : *mut MSG, hwnd : super::super::Foundation::HWND, wmsgfiltermin : u32, wmsgfiltermax : u32) -> crate::core::BOOL);
                 windows_link::link!("user32.dll" "system" fn GetNextDlgTabItem(hdlg : super::super::Foundation::HWND, hctl : super::super::Foundation::HWND, bprevious : crate::core::BOOL) -> super::super::Foundation::HWND);
                 windows_link::link!("user32.dll" "system" fn GetParent(hwnd : super::super::Foundation::HWND) -> super::super::Foundation::HWND);
                 windows_link::link!("user32.dll" "system" fn GetPropW(hwnd : super::super::Foundation::HWND, lpstring : crate::core::PCWSTR) -> super::super::Foundation::HANDLE);
                 windows_link::link!("user32.dll" "system" fn GetQueueStatus(flags : QUEUE_STATUS_FLAGS) -> u32);
-                windows_link::link!("user32.dll" "system" fn GetScrollBarInfo(hwnd : super::super::Foundation::HWND, idobject : OBJECT_IDENTIFIER, psbi : *mut SCROLLBARINFO) -> crate::core::BOOL);
-                windows_link::link!("user32.dll" "system" fn GetScrollInfo(hwnd : super::super::Foundation::HWND, nbar : SCROLLBAR_CONSTANTS, lpsi : *mut SCROLLINFO) -> crate::core::BOOL);
                 windows_link::link!("user32.dll" "system" fn GetShellWindow() -> super::super::Foundation::HWND);
                 windows_link::link!("user32.dll" "system" fn GetSystemMetrics(nindex : SYSTEM_METRICS_INDEX) -> i32);
                 windows_link::link!("user32.dll" "system" fn GetTopWindow(hwnd : super::super::Foundation::HWND) -> super::super::Foundation::HWND);
@@ -2965,7 +2804,6 @@ pub mod Windows {
                 windows_link::link!("user32.dll" "system" fn HideCaret(hwnd : super::super::Foundation::HWND) -> crate::core::BOOL);
                 windows_link::link!("user32.dll" "system" fn InSendMessageEx(lpreserved : *const core::ffi::c_void) -> u32);
                 windows_link::link!("user32.dll" "system" fn InsertMenuW(hmenu : HMENU, uposition : u32, uflags : MENU_ITEM_FLAGS, uidnewitem : usize, lpnewitem : crate::core::PCWSTR) -> crate::core::BOOL);
-                windows_link::link!("user32.dll" "system" fn IsChild(hwndparent : super::super::Foundation::HWND, hwnd : super::super::Foundation::HWND) -> crate::core::BOOL);
                 windows_link::link!("user32.dll" "system" fn IsIconic(hwnd : super::super::Foundation::HWND) -> crate::core::BOOL);
                 windows_link::link!("user32.dll" "system" fn IsWindow(hwnd : super::super::Foundation::HWND) -> crate::core::BOOL);
                 windows_link::link!("user32.dll" "system" fn IsWindowVisible(hwnd : super::super::Foundation::HWND) -> crate::core::BOOL);
@@ -2995,7 +2833,6 @@ pub mod Windows {
                 windows_link::link!("user32.dll" "system" fn SetCursorPos(x : i32, y : i32) -> crate::core::BOOL);
                 windows_link::link!("user32.dll" "system" fn SetForegroundWindow(hwnd : super::super::Foundation::HWND) -> crate::core::BOOL);
                 windows_link::link!("user32.dll" "system" fn SetLayeredWindowAttributes(hwnd : super::super::Foundation::HWND, crkey : super::super::Foundation::COLORREF, balpha : u8, dwflags : LAYERED_WINDOW_ATTRIBUTES_FLAGS) -> crate::core::BOOL);
-                windows_link::link!("user32.dll" "system" fn SetMenuDefaultItem(hmenu : HMENU, uitem : u32, fbypos : u32) -> crate::core::BOOL);
                 windows_link::link!("user32.dll" "system" fn SetParent(hwndchild : super::super::Foundation::HWND, hwndnewparent : super::super::Foundation::HWND) -> super::super::Foundation::HWND);
                 windows_link::link!("user32.dll" "system" fn SetPropW(hwnd : super::super::Foundation::HWND, lpstring : crate::core::PCWSTR, hdata : super::super::Foundation::HANDLE) -> crate::core::BOOL);
                 windows_link::link!("user32.dll" "system" fn SetTimer(hwnd : super::super::Foundation::HWND, nidevent : usize, uelapse : u32, lptimerfunc : TIMERPROC) -> usize);
@@ -3028,29 +2865,7 @@ pub mod Windows {
                     pub cbSize: u32,
                     pub ExtStatus: MSGFLTINFO_STATUS,
                 }
-                #[repr(C)]
-                #[derive(Clone, Copy)]
-                pub struct CREATESTRUCTW {
-                    pub lpCreateParams: *mut core::ffi::c_void,
-                    pub hInstance: super::super::Foundation::HINSTANCE,
-                    pub hMenu: HMENU,
-                    pub hwndParent: super::super::Foundation::HWND,
-                    pub cy: i32,
-                    pub cx: i32,
-                    pub y: i32,
-                    pub x: i32,
-                    pub style: i32,
-                    pub lpszName: crate::core::PCWSTR,
-                    pub lpszClass: crate::core::PCWSTR,
-                    pub dwExStyle: WINDOW_EX_STYLE,
-                }
-                impl Default for CREATESTRUCTW {
-                    fn default() -> Self {
-                        unsafe { core::mem::zeroed() }
-                    }
-                }
                 pub const CS_DBLCLKS: WNDCLASS_STYLES = 8;
-                pub const CW_USEDEFAULT: i32 = -2147483648;
                 pub const DEVICE_NOTIFY_WINDOW_HANDLE: REGISTER_NOTIFICATION_FLAGS = 0;
                 pub type DI_FLAGS = u32;
                 pub const DI_NORMAL: DI_FLAGS = 3;
@@ -3088,13 +2903,10 @@ pub mod Windows {
                 pub const ES_READONLY: i32 = 2048;
                 pub const EVENT_OBJECT_CREATE: u32 = 32768;
                 pub const EVENT_OBJECT_DESTROY: u32 = 32769;
-                pub const EVENT_OBJECT_HIDE: u32 = 32771;
                 pub const EVENT_OBJECT_NAMECHANGE: u32 = 32780;
                 pub const EVENT_OBJECT_PARENTCHANGE: u32 = 32783;
                 pub const EVENT_OBJECT_REORDER: u32 = 32772;
-                pub const EVENT_OBJECT_SHOW: u32 = 32770;
                 pub const EVENT_SYSTEM_FOREGROUND: u32 = 3;
-                pub const EVENT_SYSTEM_MENUPOPUPSTART: u32 = 6;
                 pub const EVENT_SYSTEM_MINIMIZEEND: u32 = 23;
                 pub const GA_ROOT: GET_ANCESTOR_FLAGS = 2;
                 pub const GA_ROOTOWNER: GET_ANCESTOR_FLAGS = 3;
@@ -3104,27 +2916,6 @@ pub mod Windows {
                 pub type GET_ANCESTOR_FLAGS = u32;
                 pub type GET_CLASS_LONG_INDEX = i32;
                 pub type GET_WINDOW_CMD = u32;
-                #[repr(C)]
-                #[derive(Clone, Copy)]
-                pub struct GUITHREADINFO {
-                    pub cbSize: u32,
-                    pub flags: GUITHREADINFO_FLAGS,
-                    pub hwndActive: super::super::Foundation::HWND,
-                    pub hwndFocus: super::super::Foundation::HWND,
-                    pub hwndCapture: super::super::Foundation::HWND,
-                    pub hwndMenuOwner: super::super::Foundation::HWND,
-                    pub hwndMoveSize: super::super::Foundation::HWND,
-                    pub hwndCaret: super::super::Foundation::HWND,
-                    pub rcCaret: super::super::Foundation::RECT,
-                }
-                impl Default for GUITHREADINFO {
-                    fn default() -> Self {
-                        unsafe { core::mem::zeroed() }
-                    }
-                }
-                pub type GUITHREADINFO_FLAGS = u32;
-                pub const GUI_INMENUMODE: GUITHREADINFO_FLAGS = 4;
-                pub const GUI_POPUPMENUMODE: GUITHREADINFO_FLAGS = 16;
                 pub const GWLP_HWNDPARENT: WINDOW_LONG_PTR_INDEX = -8;
                 pub const GWLP_USERDATA: WINDOW_LONG_PTR_INDEX = -21;
                 pub const GWL_EXSTYLE: WINDOW_LONG_PTR_INDEX = -20;
@@ -3157,7 +2948,6 @@ pub mod Windows {
                 pub const HTTOPLEFT: u32 = 13;
                 pub const HTTOPRIGHT: u32 = 14;
                 pub const HTTRANSPARENT: i32 = -1;
-                pub const HTVSCROLL: u32 = 7;
                 pub const HWND_BOTTOM: super::super::Foundation::HWND = 1 as _;
                 pub const HWND_BROADCAST: super::super::Foundation::HWND = 65535 as _;
                 pub const HWND_NOTOPMOST: super::super::Foundation::HWND = -2 as _;
@@ -3213,20 +3003,6 @@ pub mod Windows {
                 pub const MB_OKCANCEL: MESSAGEBOX_STYLE = 1;
                 #[repr(C)]
                 #[derive(Clone, Copy)]
-                pub struct MENUBARINFO {
-                    pub cbSize: u32,
-                    pub rcBar: super::super::Foundation::RECT,
-                    pub hMenu: HMENU,
-                    pub hwndMenu: super::super::Foundation::HWND,
-                    pub _bitfield: i32,
-                }
-                impl Default for MENUBARINFO {
-                    fn default() -> Self {
-                        unsafe { core::mem::zeroed() }
-                    }
-                }
-                #[repr(C)]
-                #[derive(Clone, Copy)]
                 pub struct MENUITEMINFOW {
                     pub cbSize: u32,
                     pub fMask: MENU_ITEM_MASK,
@@ -3270,7 +3046,6 @@ pub mod Windows {
                 pub const MFT_SEPARATOR: MENU_ITEM_TYPE = 2048;
                 pub const MFT_STRING: MENU_ITEM_TYPE = 0;
                 pub const MF_BYPOSITION: MENU_ITEM_FLAGS = 1024;
-                pub const MF_GRAYED: MENU_ITEM_FLAGS = 1;
                 pub const MF_SEPARATOR: MENU_ITEM_FLAGS = 2048;
                 pub const MF_STRING: MENU_ITEM_FLAGS = 0;
                 pub const MIIM_FTYPE: MENU_ITEM_MASK = 256;
@@ -3306,29 +3081,14 @@ pub mod Windows {
                 pub const MSGFLT_ALLOW: WINDOW_MESSAGE_FILTER_ACTION = 1;
                 pub type MSG_WAIT_FOR_MULTIPLE_OBJECTS_EX_FLAGS = u32;
                 pub const MWMO_INPUTAVAILABLE: MSG_WAIT_FOR_MULTIPLE_OBJECTS_EX_FLAGS = 4;
-                #[repr(C)]
-                #[derive(Clone, Copy)]
-                pub struct NCCALCSIZE_PARAMS {
-                    pub rgrc: [super::super::Foundation::RECT; 3],
-                    pub lppos: *mut WINDOWPOS,
-                }
-                impl Default for NCCALCSIZE_PARAMS {
-                    fn default() -> Self {
-                        unsafe { core::mem::zeroed() }
-                    }
-                }
                 pub type OBJECT_IDENTIFIER = i32;
                 pub const OBJID_CLIENT: OBJECT_IDENTIFIER = -4;
-                pub const OBJID_MENU: OBJECT_IDENTIFIER = -3;
-                pub const OBJID_VSCROLL: OBJECT_IDENTIFIER = -5;
                 pub const OBJID_WINDOW: OBJECT_IDENTIFIER = 0;
                 pub type PEEK_MESSAGE_REMOVE_TYPE = u32;
                 pub const PM_NOREMOVE: PEEK_MESSAGE_REMOVE_TYPE = 0;
                 pub const PM_QS_SENDMESSAGE: PEEK_MESSAGE_REMOVE_TYPE = 4194304;
                 pub const PM_REMOVE: PEEK_MESSAGE_REMOVE_TYPE = 1;
-                pub const PRF_CHECKVISIBLE: i32 = 1;
                 pub const PRF_CLIENT: i32 = 4;
-                pub const PRF_NONCLIENT: i32 = 2;
                 pub const QS_ALLINPUT: QUEUE_STATUS_FLAGS = 1279;
                 pub const QS_INPUT: QUEUE_STATUS_FLAGS = 1031;
                 pub const QS_SENDMESSAGE: QUEUE_STATUS_FLAGS = 64;
@@ -3339,37 +3099,7 @@ pub mod Windows {
                 pub const SB_LINEUP: SCROLLBAR_COMMAND = 0;
                 pub const SB_PAGEDOWN: SCROLLBAR_COMMAND = 3;
                 pub const SB_TOP: SCROLLBAR_COMMAND = 6;
-                pub const SB_VERT: SCROLLBAR_CONSTANTS = 1;
-                #[repr(C)]
-                #[derive(Clone, Copy)]
-                pub struct SCROLLBARINFO {
-                    pub cbSize: u32,
-                    pub rcScrollBar: super::super::Foundation::RECT,
-                    pub dxyLineButton: i32,
-                    pub xyThumbTop: i32,
-                    pub xyThumbBottom: i32,
-                    pub reserved: i32,
-                    pub rgstate: [u32; 6],
-                }
-                impl Default for SCROLLBARINFO {
-                    fn default() -> Self {
-                        unsafe { core::mem::zeroed() }
-                    }
-                }
                 pub type SCROLLBAR_COMMAND = i32;
-                pub type SCROLLBAR_CONSTANTS = i32;
-                #[repr(C)]
-                #[derive(Clone, Copy, Default)]
-                pub struct SCROLLINFO {
-                    pub cbSize: u32,
-                    pub fMask: SCROLLINFO_MASK,
-                    pub nMin: i32,
-                    pub nMax: i32,
-                    pub nPage: u32,
-                    pub nPos: i32,
-                    pub nTrackPos: i32,
-                }
-                pub type SCROLLINFO_MASK = u32;
                 pub const SC_CLOSE: u32 = 61536;
                 pub const SC_MAXIMIZE: u32 = 61488;
                 pub const SC_MINIMIZE: u32 = 61472;
@@ -3379,9 +3109,6 @@ pub mod Windows {
                 pub type SEND_MESSAGE_TIMEOUT_FLAGS = u32;
                 pub type SET_WINDOW_POS_FLAGS = u32;
                 pub type SHOW_WINDOW_CMD = i32;
-                pub const SIF_PAGE: SCROLLINFO_MASK = 2;
-                pub const SIF_POS: SCROLLINFO_MASK = 4;
-                pub const SIF_RANGE: SCROLLINFO_MASK = 1;
                 pub const SIZE_MINIMIZED: u32 = 1;
                 pub const SMTO_ABORTIFHUNG: SEND_MESSAGE_TIMEOUT_FLAGS = 2;
                 pub const SMTO_BLOCK: SEND_MESSAGE_TIMEOUT_FLAGS = 1;
@@ -3390,7 +3117,6 @@ pub mod Windows {
                 pub const SM_CXDRAG: SYSTEM_METRICS_INDEX = 68;
                 pub const SM_CXICON: SYSTEM_METRICS_INDEX = 11;
                 pub const SM_CXSMICON: SYSTEM_METRICS_INDEX = 49;
-                pub const SM_CXVIRTUALSCREEN: SYSTEM_METRICS_INDEX = 78;
                 pub const SM_CYDOUBLECLK: SYSTEM_METRICS_INDEX = 37;
                 pub const SM_CYDRAG: SYSTEM_METRICS_INDEX = 69;
                 pub const SM_CYICON: SYSTEM_METRICS_INDEX = 12;
@@ -3493,7 +3219,6 @@ pub mod Windows {
                 pub const WM_DISPLAYCHANGE: u32 = 126;
                 pub const WM_DPICHANGED: u32 = 736;
                 pub const WM_DRAWITEM: u32 = 43;
-                pub const WM_ENTERIDLE: u32 = 289;
                 pub const WM_ENTERSIZEMOVE: u32 = 561;
                 pub const WM_ERASEBKGND: u32 = 20;
                 pub const WM_EXITSIZEMOVE: u32 = 562;
@@ -3509,8 +3234,6 @@ pub mod Windows {
                 pub const WM_INITDIALOG: u32 = 272;
                 pub const WM_INITMENUPOPUP: u32 = 279;
                 pub const WM_KEYDOWN: u32 = 256;
-                pub const WM_KEYFIRST: u32 = 256;
-                pub const WM_KEYLAST: u32 = 265;
                 pub const WM_KEYUP: u32 = 257;
                 pub const WM_KILLFOCUS: u32 = 8;
                 pub const WM_LBUTTONDBLCLK: u32 = 515;
@@ -3527,7 +3250,6 @@ pub mod Windows {
                 pub const WM_MOVING: u32 = 534;
                 pub const WM_NCACTIVATE: u32 = 134;
                 pub const WM_NCCALCSIZE: u32 = 131;
-                pub const WM_NCCREATE: u32 = 129;
                 pub const WM_NCDESTROY: u32 = 130;
                 pub const WM_NCHITTEST: u32 = 132;
                 pub const WM_NCLBUTTONDBLCLK: u32 = 163;
@@ -3541,8 +3263,6 @@ pub mod Windows {
                 pub const WM_NULL: u32 = 0;
                 pub const WM_PAINT: u32 = 15;
                 pub const WM_PASTE: u32 = 770;
-                pub const WM_POINTERDOWN: u32 = 582;
-                pub const WM_POINTERUP: u32 = 583;
                 pub const WM_POWERBROADCAST: u32 = 536;
                 pub const WM_PRINT: u32 = 791;
                 pub const WM_PRINTCLIENT: u32 = 792;
@@ -3616,7 +3336,6 @@ pub mod Windows {
                 pub const WS_EX_TOOLWINDOW: WINDOW_EX_STYLE = 128;
                 pub const WS_EX_TOPMOST: WINDOW_EX_STYLE = 8;
                 pub const WS_EX_TRANSPARENT: WINDOW_EX_STYLE = 32;
-                pub const WS_OVERLAPPED: WINDOW_STYLE = 0;
                 pub const WS_OVERLAPPEDWINDOW: WINDOW_STYLE = 13565952;
                 pub const WS_POPUP: WINDOW_STYLE = 2147483648;
                 pub const WS_SYSMENU: WINDOW_STYLE = 524288;

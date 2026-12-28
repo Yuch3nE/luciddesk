@@ -136,7 +136,7 @@ impl widgets::Canvas for WidgetCanvas<'_, '_> {
     }
 
     fn fill_rgb(&mut self, bounds: widgets::Bounds, radius: f32, [r, g, b]: [f32; 3]) -> Result<(), Self::Error> {
-        let brush = canvas_result(self.pass.cached_solid_brush(ColorF { r, g, b, a: 1.0 }))?;
+        let brush = self.pass.cached_solid_brush(ColorF { r, g, b, a: 1.0 })?;
         self.pass.fill_rounded_rect(&self.frame(bounds, radius), brush.as_ref());
         Ok(())
     }
@@ -185,7 +185,7 @@ impl widgets::Canvas for WidgetCanvas<'_, '_> {
         _thickness: f32,
         [r, g, b]: [f32; 3],
     ) -> Result<(), Self::Error> {
-        let brush = canvas_result(self.pass.cached_solid_brush(ColorF { r, g, b, a: 1.0 }))?;
+        let brush = self.pass.cached_solid_brush(ColorF { r, g, b, a: 1.0 })?;
         self.outline(bounds, radius, &brush);
         Ok(())
     }
@@ -419,12 +419,12 @@ impl Painter {
         Some(format)
     }
     pub(super) fn label_width(&self, text: &str) -> windows::core::Result<f32> {
-        let layout = canvas_result(windows::canvas::TextLayout::new(
+        let layout = windows::canvas::TextLayout::new(
             text,
             &self.formats[1],
             4096.0,
             64.0,
-        ))?;
+        )?;
         Ok(layout.metrics().width)
     }
     #[cfg(test)]
@@ -553,7 +553,7 @@ impl Painter {
                         )
                     }
                 });
-                let brushes = canvas_result(brushes.get(context, t, colors))?;
+                let brushes = brushes.get(context, t, colors)?;
                 let [
                     card, card_border, nav_selected, nav_hovered, nav_selected_hovered,
                     page_background, divider, page_border, specimen_fill,
@@ -646,9 +646,9 @@ impl Painter {
                         let pixels = super::super::assets::icon_pixels(
                             windows::Win32::UI::WindowsAndMessaging::HICON(icon.0),
                         )?;
-                        *cached = Some((context.clone(), canvas_result(t.create_bitmap(
+                        *cached = Some((context.clone(), t.create_bitmap(
                             &pixels.data, pixels.width, pixels.height,
-                        ))?));
+                        )?));
                         #[cfg(test)]
                         self.icon_uploads.set(self.icon_uploads.get() + 1);
                     }
@@ -1032,7 +1032,7 @@ impl Painter {
                         if c.selected {
                             t.draw_rounded_rect(&inset_rr(c.bounds, Style::RADIUS, px), accent, px);
                         }
-                        let chip = canvas_result(t.cached_solid_brush(color(value)))?;
+                        let chip = t.cached_solid_brush(color(value))?;
                         let inset = if state.enabled {
                             (4.0 - 0.8 * hover_amount + 0.8 * animation.press).clamp(2.8, 5.2)
                         } else {
@@ -1046,14 +1046,14 @@ impl Painter {
                         );
                         let chip_rect = RoundedRect::uniform(chip_bounds, 3.5);
                         t.fill_rounded_rect(&chip_rect, chip.as_ref());
-                        let swatch_edge = canvas_result(t.cached_solid_brush(
+                        let swatch_edge = t.cached_solid_brush(
                             WidgetCanvas::color(palette.neutral(if dark { 0.16 } else { 0.15 })),
-                        ))?;
+                        )?;
                         t.draw_rounded_rect(&inset_rr(chip_bounds, 3.5, px), swatch_edge.as_ref(), px);
                         if c.selected {
-                            let mark = canvas_result(t.cached_solid_brush(color(
+                            let mark = t.cached_solid_brush(color(
                                 style::swatch_checkmark_color(value),
-                            )))?;
+                            ))?;
                             t.clipped_icon(style::CHECK_MARK, &self.formats[4], &chip_rect.rect, mark.as_ref());
                         }
                     }
@@ -1072,12 +1072,12 @@ impl Painter {
                             Action::Change(Event::Material(Backdrop::Solid { color, .. })) => color,
                             _ => 0x7e718d,
                         };
-                        let swatch = canvas_result(t.cached_solid_brush(color(tint)))?;
+                        let swatch = t.cached_solid_brush(color(tint))?;
                         t.fill_rounded_rect(
                             &RoundedRect::uniform(inner, 5.0),
                             swatch.as_ref(),
                         );
-                        let glass = canvas_result(t.cached_solid_brush(ColorF {
+                        let glass = t.cached_solid_brush(ColorF {
                             a: if matches!(
                                 c.action,
                                 Action::Change(Event::Material(Backdrop::Acrylic | Backdrop::LiquidGlass))
@@ -1087,7 +1087,7 @@ impl Painter {
                                 0.88
                             },
                             ..color(if dark { 0x242832 } else { 0xf1f5fb })
-                        }))?;
+                        })?;
                         let preview = Rect::from_xywh(
                             inner.left + 8.0,
                             inner.top + 8.0,
@@ -1140,17 +1140,17 @@ impl Painter {
                         let is_close = matches!(c.action, Action::Window(SC_CLOSE));
                         if caption_hover > 0.0 {
                             if is_close {
-                                let close_red = canvas_result(t.cached_solid_brush(ColorF {
+                                let close_red = t.cached_solid_brush(ColorF {
                                     a: caption_hover,
                                     ..color(style::CAPTION_CLOSE_HOVER)
-                                }))?;
+                                })?;
                                 t.fill_rect(&c.bounds, close_red.as_ref());
                             } else {
                                 canvas::with_brush_opacity(hovered, caption_hover, || t.fill_rect(&c.bounds, hovered));
                             }
                         }
                         let white = (is_close && caption_hover > 0.35)
-                            .then(|| canvas_result(t.cached_solid_brush(color(0xffffff))))
+                            .then(|| t.cached_solid_brush(color(0x00ff_ffff)))
                             .transpose()?;
                         let brush = white.as_deref().unwrap_or(ink);
                         if let Action::Window(command) = c.action {
@@ -1316,18 +1316,18 @@ impl Painter {
                             let pane_left = Rect::from_xywh(pane_base_x, pane_base_y, 40.0, 56.0);
                             let pane_top_right = Rect::from_xywh(pane_base_x + 46.0, pane_base_y, 44.0, 25.0);
                             let pane_bot_right = Rect::from_xywh(pane_base_x + 46.0, pane_base_y + 31.0, 44.0, 25.0);
-                            let teal_fill = canvas_result(t.cached_solid_brush(ColorF::new(
+                            let teal_fill = t.cached_solid_brush(ColorF::new(
                                 if dark { 0.16 } else { 0.05 },
                                 if dark { 0.80 } else { 0.64 },
                                 if dark { 0.84 } else { 0.72 },
                                 if dark { 0.05 } else { 0.045 },
-                            )))?;
-                            let neutral_fill = canvas_result(t.cached_solid_brush(
+                            ))?;
+                            let neutral_fill = t.cached_solid_brush(
                                 WidgetCanvas::color(palette.neutral(if dark { 0.025 } else { 0.022 })),
-                            ))?;
-                            let pane_edge = canvas_result(t.cached_solid_brush(
+                            )?;
+                            let pane_edge = t.cached_solid_brush(
                                 WidgetCanvas::color(palette.neutral(if dark { 0.042 } else { 0.036 })),
-                            ))?;
+                            )?;
                             for (index, rect) in [pane_left, pane_top_right, pane_bot_right].into_iter().enumerate() {
                                 let prr = RoundedRect::uniform(rect, 6.0);
                                 t.fill_rounded_rect(&prr, if index == 0 { teal_fill.as_ref() } else { neutral_fill.as_ref() });
@@ -1342,15 +1342,15 @@ impl Painter {
                                 (icon.bottom - icon.top) + 10.0,
                             );
                             let tile_rr = RoundedRect::uniform(tile_rect, 12.0);
-                            let tile_fill = canvas_result(t.cached_solid_brush(ColorF::new(
+                            let tile_fill = t.cached_solid_brush(ColorF::new(
                                 if dark { 1.0 } else { 1.0 },
                                 if dark { 1.0 } else { 1.0 },
                                 if dark { 1.0 } else { 1.0 },
                                 if dark { 0.055 } else { 0.72 },
-                            )))?;
-                            let tile_edge = canvas_result(t.cached_solid_brush(
-                                WidgetCanvas::color(palette.neutral(if dark { 0.12 } else { 0.08 })),
                             ))?;
+                            let tile_edge = t.cached_solid_brush(
+                                WidgetCanvas::color(palette.neutral(if dark { 0.12 } else { 0.08 })),
+                            )?;
                             t.fill_rounded_rect(&tile_rr, tile_fill.as_ref());
                             t.draw_rounded_rect(&inset_rr(tile_rect, 12.0, px), tile_edge.as_ref(), px);
                         }
@@ -1517,16 +1517,16 @@ impl Painter {
                             luciddesk_core::PanelText::Auto,
                             true,
                         );
-                        let preview_divider = canvas_result(t.cached_solid_brush(
+                        let preview_divider = t.cached_solid_brush(
                             super::super::theme::panel_divider(contrast.light_text, *material),
-                        ))?;
-                        let preview_ink = canvas_result(t.cached_solid_brush(color(
+                        )?;
+                        let preview_ink = t.cached_solid_brush(color(
                             if contrast.light_text { 0xf4f5f7 } else { 0x1b222c },
-                        )))?;
-                        let preview_muted = canvas_result(t.cached_solid_brush(ColorF {
+                        ))?;
+                        let preview_muted = t.cached_solid_brush(ColorF {
                             a: if contrast.light_text { 0.45 } else { 0.35 },
                             ..color(if contrast.light_text { 0xffffff } else { 0x1b222c })
-                        }))?;
+                        })?;
                         t.draw_elevation_border(
                             &RoundedRect::uniform(panel, preview::RADIUS * k),
                             super::super::theme::panel_border_gradient(
@@ -1556,7 +1556,7 @@ impl Painter {
                         let cell = (preview::PANEL_WIDTH - 16.0) / 3.0;
                         let center = |index: f32| 8.0 + (index + 0.5) * cell;
                         let tile = |x, y, w, h, radius: f32, rgb| -> windows::core::Result<()> {
-                            let brush = canvas_result(t.cached_solid_brush(color(rgb)))?;
+                            let brush = t.cached_solid_brush(color(rgb))?;
                             t.fill_rounded_rect(&RoundedRect::uniform(local(x, y, w, h), radius * k), brush.as_ref());
                             Ok(())
                         };
@@ -1690,7 +1690,6 @@ mod tests {
 
     #[test]
     fn description_tips_match_directwrite_trimming_without_moving_controls() {
-        use windows::Win32::Graphics::DirectWrite::{DWRITE_LINE_METRICS, IDWriteTextLayout};
         let _sta = crate::pane::test_support::apartment();
         let painter = Painter::new().unwrap();
         let mut scene = Scene::empty(Backdrop::Mica, 24.0, 0.0);
@@ -1711,12 +1710,7 @@ mod tests {
             let layout = windows::canvas::TextLayout::new(
                 label, &painter.formats[*style], bounds.width(), bounds.height(),
             ).unwrap();
-            let native: IDWriteTextLayout = crate::pane::native_graphics::native_interface(layout.raw()).unwrap();
-            let mut lines = [DWRITE_LINE_METRICS::default(); 1];
-            let mut count = 0;
-            unsafe { native.GetLineMetrics(Some(&mut lines), &raw mut count).unwrap(); }
-            assert_eq!(count, 1);
-            let trimmed = lines[0].isTrimmed.as_bool();
+            let trimmed = crate::pane::test_support::single_line_trimmed(&layout);
             assert_eq!(trimmed, i != 0);
             let tip = scene.description_tip(bounds.left + 1.0, bounds.top + 1.0);
             assert_eq!(tip.map(|(_, text)| text), trimmed.then_some(original));

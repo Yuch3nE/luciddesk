@@ -182,23 +182,6 @@ pub(super) fn launch(version: &str) -> Result<Running, String> {
     stage_and_launch(version).map_err(|e| e.to_string())
 }
 
-#[cfg(test)]
-pub(super) fn launch_preview() -> Result<Running, String> {
-    use std::os::windows::process::CommandExt;
-    use windows_sys::Win32::System::Threading::CREATE_NO_WINDOW;
-
-    (|| -> io::Result<Running> {
-        let directory = tempfile::Builder::new().prefix("luciddesk-update-preview-").tempdir()?;
-        fs::File::create(directory.path().join(LEASE))?;
-        let child = Command::new(std::env::current_exe()?)
-            .args(["--ignored", "--exact", "updates::install::tests::update_preview_worker"])
-            .env("LUCIDDESK_UPDATE_PREVIEW_SESSION", directory.path())
-            .creation_flags(CREATE_NO_WINDOW)
-            .spawn()?;
-        Ok(Running::new(child, directory.keep()))
-    })().map_err(|error| error.to_string())
-}
-
 fn stage_and_launch(version: &str) -> io::Result<Running> {
     let exe = std::env::current_exe()?;
     let updater = exe.with_file_name("updater.exe");
@@ -230,7 +213,7 @@ fn stage_and_launch(version: &str) -> io::Result<Running> {
             copy: crate::i18n::text("ui-copy").into(),
             dark: luciddesk_window::message_is_dark(),
             failed: crate::i18n::text("update-install-failed").into(),
-            backdrop: Some(handoff::backdrop_name(luciddesk_window::message_backdrop()).into()),
+            backdrop: Some(luciddesk_window::message_backdrop()),
             font,
         })?);
     let directory = work.path().to_path_buf();
@@ -265,39 +248,6 @@ fn stage_and_launch(version: &str) -> io::Result<Running> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    #[ignore = "Child process for the interactive update preview"]
-    fn update_preview_worker() {
-        use std::time::{Duration, Instant};
-        let directory = PathBuf::from(std::env::var_os("LUCIDDESK_UPDATE_PREVIEW_SESSION").unwrap());
-        let canceled = || directory.join(handoff::DECISION).exists();
-        let stage = |stage, millis| {
-            let next = directory.join(handoff::NEXT_STATUS);
-            fs::write(&next, serde_json::to_vec(&stage).unwrap()).unwrap();
-            fs::rename(next, directory.join(handoff::STATUS)).unwrap();
-            std::thread::sleep(Duration::from_millis(millis));
-        };
-        stage(Stage::Preparing, 500);
-        for percent in (0..=100).step_by(5) {
-            if canceled() { return; }
-            stage(Stage::Downloading(percent), 220);
-        }
-        if canceled() { return; }
-        stage(Stage::Verifying, 1200);
-        if canceled() { return; }
-        stage(Stage::Extracting, 1200);
-        if canceled() { return; }
-        stage(Stage::Ready, 0);
-        let deadline = Instant::now() + Duration::from_secs(1800);
-        while !canceled() && Instant::now() < deadline {
-            if directory.join(handoff::APPROVAL).exists() {
-                stage(Stage::Applying, 1500);
-                break;
-            }
-            std::thread::sleep(Duration::from_millis(50));
-        }
-    }
 
     #[test]
     fn preparing_can_be_canceled_without_waiting_for_the_launcher() {

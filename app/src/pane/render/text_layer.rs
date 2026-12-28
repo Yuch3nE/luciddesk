@@ -3,7 +3,7 @@
 //! DirectWrite layouts and clipping rectangles on a separate transparent visual.
 use super::{
     Brush, ColorF, Frame, GroupModel, ID2D1DeviceContext, Paint, RECT, Rect, Redraw, Renderer,
-    Result, RoundedRect, canvas, canvas_result, ink::Ink,
+    Result, RoundedRect, canvas, ink::Ink,
 };
 use crate::pane::composition::Surface;
 use std::{cell::RefCell, rc::Rc, time::Instant};
@@ -70,7 +70,7 @@ impl Run {
             } => {
                 let tone = ink.tone_for_alpha(target, self.probe, self.alpha);
                 let brush = |alpha| {
-                    canvas_result(target.cached_solid_brush(ColorF::new(tone, tone, tone, alpha)))
+                    target.cached_solid_brush(ColorF::new(tone, tone, tone, alpha))
                 };
                 let pill = (0.035 + 0.024 * tone) * hover * (1. - pressed)
                     + (0.024 + 0.015 * tone) * pressed;
@@ -142,7 +142,7 @@ impl Frame<'_, '_> {
                 probe,
                 rect,
                 alpha,
-                glyphs: Glyphs::Label(canvas_result(layout)?),
+                glyphs: Glyphs::Label(layout?),
             },
             brush,
         )

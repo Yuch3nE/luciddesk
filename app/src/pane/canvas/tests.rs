@@ -256,7 +256,7 @@ fn rounded_clip_layer_clips_interior_content_with_antialiased_corners() {
     };
     draw(&surface.target, 1.0, |frame| {
         frame.clear(c::ColorF::default());
-        let fill = canvas_result(frame.create_solid_brush(c::ColorF::new(1.0, 1.0, 1.0, 1.0)))?;
+        let fill = frame.create_solid_brush(c::ColorF::new(1.0, 1.0, 1.0, 1.0))?;
         let _clip = frame
             .rounded_clip_layer(&outline)
             .expect("rounded clip layer");
@@ -280,6 +280,7 @@ fn rounded_clip_layer_clips_interior_content_with_antialiased_corners() {
 
 #[test]
 fn title_folder_emoji_and_latin_text_have_aligned_visual_centers() {
+    use windows::Win32::Graphics::DirectWrite::DWRITE_HIT_TEST_METRICS;
     let device = GpuDevice::new_warp().unwrap();
     for family in ["Segoe UI", "Microsoft YaHei UI"] {
         for scale in [1.0, 1.5, 2.0] {
@@ -289,13 +290,20 @@ fn title_folder_emoji_and_latin_text_have_aligned_visual_centers() {
                 .with_word_wrapping(c::WordWrapping::NoWrap);
             apply_fallback(&format).unwrap();
             let layout = c::TextLayout::new("📁AI", &format, 100.0, 40.0).unwrap();
-            let boundary = (layout.caret_bounds(2, false).left * scale).round() as usize;
+            let (mut caret_x, mut caret_y) = (0.0, 0.0);
+            let mut hit = DWRITE_HIT_TEST_METRICS::default();
+            unsafe {
+                layout.raw().HitTestTextPosition(
+                    2, false, &raw mut caret_x, &raw mut caret_y, &raw mut hit,
+                ).unwrap();
+            }
+            let boundary = (caret_x * scale).round() as usize;
             let width = (100.0 * scale) as u32;
             let height = (40.0 * scale) as u32;
             let surface = Offscreen::new(&device, width, height).unwrap();
             draw(&surface.target, scale, |frame| {
                 frame.clear(c::ColorF::default());
-                let ink = canvas_result(frame.create_solid_brush(WHITE))?;
+                let ink = frame.create_solid_brush(WHITE)?;
                 let title = ColorLayout::new("📁AI", &layout, scale)?;
                 frame.draw_color_layout(&title, 0.0, 0.0, &ink);
                 Ok(())
@@ -345,7 +353,7 @@ fn text_uses_grayscale_on_both_opaque_and_transparent_surfaces() {
                 b: 0.0,
                 a: alpha,
             });
-            let ink = canvas_result(frame.create_solid_brush(WHITE))?;
+            let ink = frame.create_solid_brush(WHITE)?;
             frame.clipped_text(
                 "Grayscale ABC 123",
                 &format,
@@ -401,7 +409,7 @@ fn icon_ink_stays_centered_for_mdl2_and_fluent_at_multiple_scales() {
                 let paint = |format| {
                     draw(&surface.target, scale, |frame| {
                         frame.clear(c::ColorF::new(0.0, 0.0, 0.0, 0.0));
-                        let ink = canvas_result(frame.create_solid_brush(WHITE))?;
+                        let ink = frame.create_solid_brush(WHITE)?;
                         frame.clipped_icon(glyph, format, &bounds(8.0, 8.0, 48.0, 48.0), &ink);
                         Ok(())
                     })
@@ -450,13 +458,13 @@ fn failed_bitmap_upload_unwinds_clip_and_draw_before_next_frame() {
     let surface = Offscreen::new(&device, 64, 64).unwrap();
     let failed = draw(&surface.target, 1.0, |frame| {
         let _clip = frame.clip(&bounds(0.0, 0.0, 8.0, 8.0));
-        canvas_result(frame.create_bitmap(&[0; 4], 4, 4))?;
+        frame.create_bitmap(&[0; 4], 4, 4)?;
         Ok(())
     });
     assert!(failed.is_err());
     draw(&surface.target, 1.0, |frame| {
         frame.clear(c::ColorF::default());
-        let brush = canvas_result(frame.create_solid_brush(WHITE))?;
+        let brush = frame.create_solid_brush(WHITE)?;
         frame.fill_rect(&bounds(0.0, 0.0, 64.0, 64.0), &brush);
         Ok(())
     })
@@ -481,7 +489,7 @@ fn text_remains_inside_its_bounds_at_multiple_dpi() {
         let surface = Offscreen::new(&device, 192, 128).unwrap();
         draw(&surface.target, scale, |frame| {
             frame.clear(c::ColorF::default());
-            let brush = canvas_result(frame.create_solid_brush(WHITE))?;
+            let brush = frame.create_solid_brush(WHITE)?;
             frame.clipped_text(
                 "中文名称 ABCDEFG",
                 &format,
@@ -509,7 +517,7 @@ fn primitive_fade_matches_layer_alpha_and_restores_the_brush() {
     let render = |layered| {
         draw(&surface.target, 1.25, |pass| {
             pass.clear(c::ColorF::new(0.0, 0.0, 0.0, 0.0));
-            let ink = canvas_result(pass.create_solid_brush(c::ColorF::new(0.25, 0.5, 1.0, 0.5)))?;
+            let ink = pass.create_solid_brush(c::ColorF::new(0.25, 0.5, 1.0, 0.5))?;
             let shape = c::RoundedRect {
                 rect: c::Rect::from_xywh(8.0, 8.0, 24.0, 24.0),
                 radius_x: 6.0,
@@ -555,7 +563,7 @@ fn rounded_bitmap_brush_preserves_the_preview_mapping() {
                 let brush = pass.bitmap_brush(&pixels, 16, 12)?;
                 pass.fill_bitmap_rounded_rect(&shape, &brush);
             } else {
-                let bitmap = canvas_result(pass.create_bitmap(&pixels, 16, 12))?;
+                let bitmap = pass.create_bitmap(&pixels, 16, 12)?;
                 pass.draw_bitmap(&bitmap, &shape.rect, 1.0);
             }
             Ok(())

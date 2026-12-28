@@ -6,9 +6,6 @@ use windows::Win32::Graphics::{
 use windows::core::{Interface, Result};
 use windows::canvas as c;
 
-pub fn canvas_result<T>(r: windows::core::Result<T>) -> Result<T> {
-    r.map_err(|e| windows::core::Error::from_hresult(windows::core::HRESULT(e.code().0)))
-}
 /// Renderer-local, bounded solid colors and cached stroke styles; no resources cross the plugin boundary.
 #[derive(Default)]
 pub(crate) struct Brushes {

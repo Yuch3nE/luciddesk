@@ -1,6 +1,6 @@
 //! Visible item feedback, rows, grid labels, empty-state and scrollbars.
 use super::{
-    Caption, ColorF, Frame, Glyphs, Rect, Result, RoundedRect, Run, canvas_result, list::List,
+    Caption, ColorF, Frame, Glyphs, Rect, Result, RoundedRect, Run, list::List,
     viewport::Viewport,
 };
 use crate::pane::canvas::{inside_edge, snap_rect};
@@ -271,13 +271,13 @@ impl Frame<'_, '_> {
         let center_y = empty_top + empty_height * 0.5;
         let probe_y = center_y + if empty_height >= 88.0 { 12.0 } else { -14.0 };
         let bounds = if empty_height >= 88.0 {
-            let badge_fill = canvas_result(target.cached_solid_brush(ColorF::new(
+            let badge_fill = target.cached_solid_brush(ColorF::new(
                 ink,
                 ink,
                 ink,
                 if contrast.light_text { 0.06 } else { 0.045 },
-            )))?;
-            let glyph = canvas_result(target.cached_solid_brush(ColorF::new(ink, ink, ink, 0.50)))?;
+            ))?;
+            let glyph = target.cached_solid_brush(ColorF::new(ink, ink, ink, 0.50))?;
             let badge = Rect::from_xywh(((w - 40.0) * 0.5).max(8.0), center_y - 34.0, 40.0, 40.0);
             target.fill_rounded_rect(&RoundedRect::uniform(badge, 20.0), &*badge_fill);
             target.clipped_icon(

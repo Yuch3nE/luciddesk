@@ -330,10 +330,10 @@ mod tests {
 
     #[test]
     #[ignore = "reads the current interactive Explorer desktop"]
-    fn live_audit_profiles_empty_and_managed_membership() {
+    fn live_audit_only_checks_sources_for_managed_items() {
         let directory = tempfile::tempdir().unwrap();
         let log = directory.path().join("desktop-audit.log");
-        luciddesk_diagnostics::initialize_file(&log, "test", "audit-profile", String::new);
+        luciddesk_diagnostics::initialize_file(&log, "test", "audit-test", String::new);
         luciddesk_diagnostics::set_level(Level::Info);
 
         let mut empty_audit = DesktopAudit::start(wake::Wake::default()).unwrap();
@@ -345,10 +345,9 @@ mod tests {
         }];
         assert!(audit_once(&mut empty_audit, &[]).is_some());
         assert!(audit_once(&mut managed_audit, &managed).is_some());
-        for _ in 0..20 {
-            audit_once(&mut empty_audit, &[]);
-            audit_once(&mut managed_audit, &managed);
-        }
+        // The next deadline checks only the sources that can affect each inventory.
+        audit_once(&mut empty_audit, &[]);
+        audit_once(&mut managed_audit, &managed);
         empty_audit.invalidate();
         assert!(audit_once(&mut empty_audit, &[]).is_some());
 
@@ -358,7 +357,6 @@ mod tests {
         let mut initial_samples = 0;
         let mut forced_samples = 0;
         for row in contents.lines().filter(|row| row.contains("desktop.audit.read_result")) {
-            println!("{row}");
             let initial = row.contains("capture_reason=initial");
             let forced = row.contains("capture_reason=forced");
             if initial || forced || row.contains("capture_reason=source") {
@@ -379,7 +377,7 @@ mod tests {
                 managed_samples += 1;
             }
         }
-        assert!(empty_samples > 1 && managed_samples > 1);
+        assert_eq!((empty_samples, managed_samples), (3, 2));
         assert_eq!(initial_samples, 2);
         assert_eq!(forced_samples, 1);
     }

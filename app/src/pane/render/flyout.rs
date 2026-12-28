@@ -1,7 +1,7 @@
 //! Drawing a menu does not require the desktop pane's icon, text-layer or
 //! scrolling state. Cascades reuse text formats and keep their own GPU cache.
 use super::FlyoutShadow;
-use crate::pane::{assets, canvas, fonts, menu, native_graphics::canvas_result, win11_svg};
+use crate::pane::{assets, canvas, fonts, menu, win11_svg};
 use luciddesk_window::control_style::{Palette, panel_border_gradient};
 use std::{cell::RefCell, rc::Rc};
 use windows::{
@@ -269,7 +269,7 @@ pub(in crate::pane) struct FlyoutFrame<'a> {
 }
 
 fn brush(target: &canvas::DrawPass<'_>, [r, g, b, a]: [f32; 4]) -> Result<Rc<Brush>> {
-    canvas_result(target.cached_solid_brush(ColorF::new(r, g, b, a)))
+    target.cached_solid_brush(ColorF::new(r, g, b, a))
 }
 
 impl FlyoutFrame<'_> {

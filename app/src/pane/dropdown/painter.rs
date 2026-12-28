@@ -2,7 +2,6 @@ use super::{Entry, Model, PADDING, RECT, ROW_HEIGHT};
 use crate::pane::{
     canvas,
     control_style as style,
-    native_graphics::canvas_result,
 };
 use windows::canvas::{
     ColorF, Rect, RoundedRect, TextAlignment, TextLayout, WordWrapping,
@@ -27,7 +26,7 @@ impl Painter {
         )?;
         let layouts: Vec<_> = rows
             .iter()
-            .map(|row| canvas_result(TextLayout::new(&row.label, &format, 4096.0, ROW_HEIGHT)))
+            .map(|row| TextLayout::new(&row.label, &format, 4096.0, ROW_HEIGHT))
             .collect::<windows::core::Result<_>>()?;
         let widths: Vec<_> = layouts
             .iter()
@@ -75,7 +74,7 @@ impl Painter {
             let height = (bounds.bottom - bounds.top) as f32 / scale;
             let colors = colors(dark);
             let [background, text, disabled, scrollbar, highlight, accent_brush] =
-                canvas_result(self.brushes.get(context, target, colors))?;
+                self.brushes.get(context, target, colors)?;
             target.clear(ColorF::new(0.0, 0.0, 0.0, 0.0));
             let outer = RoundedRect::uniform(Rect::from_xywh(0.0, 0.0, width, height), style::WINDOW_RADIUS);
             let splitting = band.start != 0 || band.end != bounds.bottom - bounds.top;

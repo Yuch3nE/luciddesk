@@ -2,7 +2,6 @@ name: Build CI
 on:
   push:
     tags: ['**']
-    branches: ['codex/ci-compare-*']
   workflow_dispatch:
 permissions:
   contents: read
@@ -91,9 +90,8 @@ jobs:
           pane::snap::tests::desktop_corners_respect_work_area_and_negative_monitor_coordinates
           --test-threads=1 --skip marquee_window_messages_commit_cancel_and_ignore_mapped_folders
       # Other targets are compiled by the test, plugin and release steps below.
-      # Keep diagnostic examples and otherwise untested library test targets covered.
-      - name: Check diagnostic examples
-        run: cargo check -p luciddesk -p luciddesk-shell -p luciddesk-explorer --examples --locked --offline
+      - name: Check desktop snapshot used by integration tests
+        run: cargo check -p luciddesk-shell --example desktop_snapshot --locked --offline
       - name: Check remaining library test targets
         run: cargo check -p luciddesk-explorer -p luciddesk-menu -p luciddesk-window --tests --locked --offline
       - name: Test CLI, protocol, workspace rules, storage and diagnostics

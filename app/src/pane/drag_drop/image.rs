@@ -27,7 +27,7 @@ pub fn list_item_pixels(
     name_left: f32,
     shadow_style: luciddesk_core::TextShadowStyle,
 ) -> Option<Pixels> {
-    use crate::pane::{canvas, native_graphics::{canvas_result, gpu_device}};
+    use crate::pane::{canvas, native_graphics::gpu_device};
     use windows::canvas::{ColorF, Rect, TextAlignment, TextLayout, WordWrapping};
     let width = (grid.cell_width * scale).round().max(1.0) as u32;
     let height = (grid.cell_height * scale).round().max(1.0) as u32;
@@ -38,19 +38,19 @@ pub fn list_item_pixels(
         TextAlignment::Leading, WordWrapping::NoWrap, None,
     ).ok()?;
     let name_width = (grid.cell_width - name_left - 8.0).max(1.0);
-    let layout = canvas_result(TextLayout::new(name, &format, name_width, grid.cell_height)).ok()?;
+    let layout = TextLayout::new(name, &format, name_width, grid.cell_height).ok()?;
     canvas::draw(&bitmap.target, scale, |frame| {
         frame.clear(ColorF::new(0.0, 0.0, 0.0, 0.0));
         if image.width > 0 && image.height > 0 {
             let ratio = grid.icon_size / image.width.max(image.height) as f32;
             let iw = image.width as f32 * ratio;
             let ih = image.height as f32 * ratio;
-            let icon = canvas_result(frame.create_bitmap(&image.data, image.width, image.height))?;
+            let icon = frame.create_bitmap(&image.data, image.width, image.height)?;
             let left = crate::pane::layout::LIST_ICON_INSET;
             frame.draw_bitmap(&icon, &Rect::from_xywh(left, (grid.cell_height - ih) / 2.0, iw, ih), 1.0);
         }
         frame.set_text_shadow(true, 0.6, shadow_style);
-        let ink = canvas_result(frame.create_solid_brush(ColorF::WHITE))?;
+        let ink = frame.create_solid_brush(ColorF::WHITE)?;
         let text_rect = Rect::from_xywh(name_left, 0.0, name_width, grid.cell_height);
         frame.clipped_layout_in(&layout, &text_rect, &ink);
         Ok(())

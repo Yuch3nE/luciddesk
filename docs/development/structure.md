@@ -33,7 +33,6 @@ app/
 ├── build.rs                   # 应用构建脚本
 ├── assets/                    # 内嵌图标等资源与资源说明
 ├── locales/                   # 内嵌 Fluent 翻译资源
-├── examples/                  # 应用相关探针与示例
 ├── tests/
 │   └── canvas_compat.rs        # Canvas 兼容性集成测试
 └── src/
@@ -62,7 +61,7 @@ app/
         ├── settings/          # mod.rs 入口；host、painter、布局、插件分组、通用插件页面、Agent 设置及测试
         ├── window/            # mod.rs 窗口入口；输入、菜单、调度及测试
         ├── control/           # CLI 控制、计划、布局与回执
-        ├── render/            # mod.rs 面板绘制；tests.rs、bench.rs
+        ├── render/            # mod.rs 面板绘制，tests.rs 绘制回归
         ├── canvas.rs          # 绘制作用域、文字与离屏读回
         ├── canvas/            # 画刷、布局、彩色文字与 SVG 文档缓存
         ├── composition.rs     # Surface、交换链与呈现背压
@@ -126,7 +125,7 @@ rg -n 'mod |pub.*use ' app/src/pane/mod.rs
 | `tools/render-diagnostics/` | 默认渲染路径日志、崩溃转储配置和收集 |
 | `tools/release/release-notes.py`、`refresh-release.py` | 发布说明与发布内容维护 |
 
-单元测试可内联在实现中，较大的测试模块拆到对应功能目录；例如 `app/src/pane/hybrid/icons/tests.rs`。跨模块集成测试位于各包的 `tests/`，独立探针通常位于 `examples/`。真实桌面和安装测试可能改变运行状态，执行要求见[验证与兼容边界](validation.md)。
+单元测试可内联在实现中，较大的测试模块拆到对应功能目录；例如 `app/src/pane/hybrid/icons/tests.rs`。跨模块集成测试位于各包的 `tests/`。桌面集成测试使用 `crates/luciddesk-shell/examples/desktop_snapshot.rs` 读取 Explorer 快照。真实桌面和安装测试可能改变运行状态，执行要求见[验证与兼容边界](validation.md)。
 
 `target/production`、`target/packages`、`target/portable`、`target/installers`、`target/msix` 等保存构建或打包输出。本地一次性探针与报告放在 `target/`；需要长期复用的验证工具应整理进 `tools/`，明确参数、作用范围和清理行为。
 

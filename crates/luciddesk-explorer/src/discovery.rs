@@ -246,10 +246,12 @@ mod component_tests {
                     null_mut(),
                 );
                 assert!(!window.is_null());
-                let result =
-                    crate::filter::FilterSession::connect(window as isize, window as isize, &dll);
+                let result = crate::filter::FilterSession::connect_checked(
+                    window as isize, window as isize, &dll,
+                );
                 windows_sys::Win32::UI::WindowsAndMessaging::DestroyWindow(window);
-                assert!(result.err().unwrap().contains("旧桌面组件尚未释放"));
+                assert!(matches!(result, Err(crate::filter::AttachError::Failed(message))
+                    if message.contains("旧桌面组件尚未释放")));
                 drop(module);
                 assert!(component_released_in(GetCurrentProcessId()).unwrap());
             }

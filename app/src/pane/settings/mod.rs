@@ -7,7 +7,6 @@
 )]
 use windows_canvas::{ColorF, Ellipse, Rect, RoundedRect, Vector2};
 
-use super::native_graphics::canvas_result;
 use super::search::everything_settings;
 use super::*;
 use luciddesk_core::{Backdrop, PanelTheme};

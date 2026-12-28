@@ -115,12 +115,10 @@ UI 线程复用 D3D/D2D 设备，同一 DXGI 设备还复用 DirectComposition �
 
 应用的本地类型化绑定、Canvas 和 DComp 共享 `windows-core` 0.101.0。DWM 使用生成的原始 Win32 声明。面板、搜索和下拉勾选图标共用 `windows-text` 格式创建入口，生成的格式交给现有 DirectWrite 布局。格式创建发生 panic 时重试 DirectWrite 以保留 HRESULT 错误，彩色文件夹图标失败时沿用单色图标。分隔符省略号、按字符范围配置的字体回退及 UTF-16 命中索引继续使用 DirectWrite。系统监控使用 `windows-text` 排版和测量，绘制通过 Direct2D 使用宿主的画布和裁剪。
 
-`native_graphics` 模块集中处理以下转换。
+Canvas 的 `Result` 可直接用 `?` 传播，保留原始错误和 HRESULT。`native_graphics` 模块负责合成层和窗口属性。
 
 | 入口 | 用途 |
 | --- | --- |
-| `native_interface()` | 通过 QueryInterface 获取带独立引用计数的应用侧接口 |
-| `canvas_result()` | 按 HRESULT 统一渲染错误 |
 | `create_layer()` | 借用已知 DXGI 接口构造内容层 |
 | `set_attribute()`、`extend_frame()` | 设置 DWM 属性与客户区扩展 |
 
@@ -130,7 +128,7 @@ UI 线程复用 D3D/D2D 设备，同一 DXGI 设备还复用 DirectComposition �
 
 `tools/windows-bindings` 是独立工具。`winapi.txt` 和 `winapi-sys.txt` 分别筛选带类型的 Win32、COM、WinRT API 和原始 Win32 API。输出位于 `crates/luciddesk-winapi` 与 `crates/luciddesk-winapi-sys`，工作区分别以 `windows`、`windows-sys` 为依赖别名。第三方 crate 仍使用自己声明的依赖版本。
 
-四套绑定均使用 `windows-bindgen` 0.101.0。Win32 通用绑定读取固定版本的 Windows 元数据，使用上游的包式兼容投影，再把过滤出的命名空间合并为独立的 Rust 文件。DWM 与 DComp 保持精简输出，位于 `app/src/pane/native_graphics/bindings/`。WIC 和 DirectWrite 的缓冲区通过切片传入，Shell 菜单和 OLE 拖放保留带状态的成功 HRESULT。
+三套绑定均使用 `windows-bindgen` 0.101.0。Win32 通用绑定读取固定版本的 Windows 元数据，使用上游的包式兼容投影，再把过滤出的命名空间合并为独立的 Rust 文件。DWM 复用 `luciddesk-winapi-sys` 的原始声明。DComp 保持精简输出，位于 `app/src/pane/native_graphics/bindings/`。WIC 和 DirectWrite 的缓冲区通过切片传入，Shell 菜单和 OLE 拖放保留带状态的成功 HRESULT。
 
 不要手工修改生成结果。变更 API 清单后重新生成并运行 `--check`；命令见[构建与验证](build.md)。生成器不参与每次应用构建，API 清单、工具锁文件和生成源码应保持一致。
 
@@ -179,9 +177,6 @@ cargo test -p luciddesk --bin luciddesk item_redraw_matches_full_frames --locked
 cargo test -p luciddesk --bin luciddesk wallpaper_regions_match_full_frames --locked --offline -- --test-threads=1
 cargo test -p luciddesk --bin luciddesk ink_animation_preserves_damage --locked --offline -- --test-threads=1
 
-# 同一离屏场景比较整帧与局部绘制耗时，不含窗口提交和显示延迟
-cargo test --release -p luciddesk --bin luciddesk pane::render::bench::paint_hot_path_latency --locked --offline -- --ignored --nocapture --test-threads=1
-
 # 画刷复用、变色像素和上下文切换
 cargo test -p luciddesk --bin luciddesk palette_reuses_brushes_recolors_pixels_and_rebuilds_for_a_new_context --locked --offline -- --test-threads=1
 
@@ -202,9 +197,6 @@ cargo test -p luciddesk --bin luciddesk -- graphics_ settings_switches_renderers
 cargo test -p luciddesk --bin luciddesk warp_surface_draws_resizes_and_defers_without_losing_the_wakeup --locked --offline -- --test-threads=1
 cargo test -p luciddesk --bin luciddesk graphics_caches_release_before_apartment_and_process_exit --locked --offline -- --test-threads=1
 
-# 手动测量预热后的网格与列表，不做逐帧 CPU 读回
-cargo test --release -p luciddesk --bin luciddesk pane::render::bench::warm_pane_draw_latency --locked --offline -- --ignored --test-threads=1 --nocapture
-
 # 标签布局释放、多行 emoji 与拖拽预览
 cargo test -p luciddesk --bin luciddesk pane::label:: --locked --offline -- --test-threads=1
 cargo test -p luciddesk --bin luciddesk pane::canvas::color_text:: --locked --offline -- --test-threads=1
@@ -214,8 +206,6 @@ cargo test -p luciddesk --bin luciddesk pane::drag_drop::image:: --locked --offl
 cargo test -p luciddesk --bin luciddesk pane::canvas::svg:: --locked --offline -- --test-threads=1
 cargo test -p luciddesk --bin luciddesk flyout --locked --offline -- --test-threads=1
 ```
-
-`warm_pane_draw_latency` 使用 640×480 目标、48 个共享图标、网格和列表视图，每种视图预热 20 帧后采样 300 帧并改变悬停项。记录 p50/p95，比较时保持硬件、渲染路径、编译配置、DPI 和后台负载一致，前后版本交替多轮执行。测量包括 CPU 绘制命令准备与提交，不是 GPU 时间戳或整机占用；Debug 结果不能当作 Release 性能承诺。
 
 手动检查以下场景：
 

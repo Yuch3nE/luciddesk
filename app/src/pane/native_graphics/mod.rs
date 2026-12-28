@@ -1,14 +1,16 @@
 //! Application graphics and interoperation with the Canvas and generated bindings.
+use windows_sys::Win32::Graphics::Dwm as dwm;
+pub(super) use windows_sys::Win32::UI::Controls::MARGINS;
 pub use dwm::{
     DWM_WINDOW_CORNER_PREFERENCE,
     DWMNCRP_DISABLED, DWMSBT_NONE, DWMWA_BORDER_COLOR, DWMWA_NCRENDERING_POLICY,
     DWMWA_SYSTEMBACKDROP_TYPE, DWMWA_USE_IMMERSIVE_DARK_MODE,
-    DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DONOTROUND, DWMWCP_ROUND, MARGINS,
+    DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DONOTROUND, DWMWCP_ROUND,
 };
 #[cfg(test)]
 pub use dwm::DWMWA_USE_HOSTBACKDROPBRUSH;
 use windows::Win32::Foundation::HWND;
-use windows::core::{Error, HRESULT, Interface, Result};
+use windows::core::{HRESULT, Result};
 
 #[allow(
     dead_code,
@@ -19,16 +21,6 @@ use windows::core::{Error, HRESULT, Interface, Result};
 )]
 mod dcomp {
     include!("bindings/dcomp.rs");
-}
-
-#[allow(
-    dead_code,
-    non_snake_case,
-    non_upper_case_globals,
-    non_camel_case_types
-)]
-mod dwm {
-    include!("bindings/dwm.rs");
 }
 
 mod layer;
@@ -84,7 +76,7 @@ pub fn gpu_device() -> Result<GpuDevice> {
 pub unsafe fn set_attribute<T>(hwnd: HWND, attribute: i32, value: &T) -> Result<()> {
     HRESULT(unsafe {
         dwm::DwmSetWindowAttribute(
-            hwnd.0.cast(),
+            hwnd.0,
             attribute as u32,
             std::ptr::from_ref(value).cast(),
             size_of::<T>() as u32,
@@ -96,7 +88,7 @@ pub unsafe fn set_attribute<T>(hwnd: HWND, attribute: i32, value: &T) -> Result<
 /// # Safety
 /// The HWND must belong to a live window.
 pub unsafe fn extend_frame(hwnd: HWND, margins: &MARGINS) -> Result<()> {
-    HRESULT(unsafe { dwm::DwmExtendFrameIntoClientArea(hwnd.0.cast(), margins) }).ok()
+    HRESULT(unsafe { dwm::DwmExtendFrameIntoClientArea(hwnd.0, margins) }).ok()
 }
 
 pub(super) fn create_layer(
@@ -107,15 +99,6 @@ pub(super) fn create_layer(
     above_children: bool,
 ) -> Result<Layer> {
     unsafe { Layer::new(hwnd.0, dxgi.into(), content.into(), opacity, above_children) }
-}
-
-/// QueryInterface returns an owned reference without transferring the source's ownership.
-pub fn native_interface<T: Interface>(source: &impl windows_core::Interface) -> Result<T> {
-    source.cast()
-}
-
-pub fn canvas_result<T>(result: windows_core::Result<T>) -> Result<T> {
-    result.map_err(|error| Error::from_hresult(HRESULT(error.code().0)))
 }
 
 #[cfg(test)]

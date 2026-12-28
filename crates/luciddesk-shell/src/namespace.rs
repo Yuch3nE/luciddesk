@@ -3,7 +3,7 @@ use crate::{ShellError, ShellIdentity};
 use luciddesk_core::ShellIdentityIndex;
 use std::os::windows::{ffi::{OsStrExt, OsStringExt}, fs::OpenOptionsExt, io::AsRawHandle};
 use std::{
-    ffi::{OsString, c_void},
+    ffi::OsString,
     fs::{self, OpenOptions},
     path::{Path, PathBuf},
     ptr,
@@ -98,30 +98,6 @@ impl Drop for TaskMemWide {
     }
 }
 
-/// Enumerates the Windows Desktop Shell Namespace, including virtual Shell items.
-///
-/// Unlike reading the user and public desktop directories separately, this follows the
-/// Shell's unified Desktop Folder and can return items such as Recycle Bin or This PC.
-/// The calling thread must own a [`crate::ShellApartment`].
-///
-/// # Errors
-///
-/// Returns a COM or Shell error when the Desktop Folder cannot be enumerated.
-#[cfg(test)]
-pub(crate) fn enumerate_desktop_namespace(owner: isize) -> Result<Vec<ShellEntry>, ShellError> {
-    let desktop = unsafe { SHGetDesktopFolder() }?;
-    enumerate_shell_folder(&desktop, owner, false, None)
-}
-
-/// Reads the source independently of the filtered Explorer view, including hidden
-/// items. Callers must restrict this to their existing managed membership.
-/// # Errors
-/// Any unresolved item aborts the capture so it cannot look like a deletion.
-pub fn enumerate_desktop_source() -> Result<Vec<ShellEntry>, ShellError> {
-    let desktop = unsafe { SHGetDesktopFolder() }?;
-    enumerate_shell_folder(&desktop, 0, true, None)
-}
-
 /// Reads only source entries that match managed desktop identities, including hidden items.
 ///
 /// # Errors
@@ -132,9 +108,25 @@ pub fn enumerate_managed_desktop_source(
     if managed.is_empty() {
         return Ok(Vec::new());
     }
-    let desktop = unsafe { SHGetDesktopFolder() }?;
-    let index = managed.iter().collect();
-    enumerate_shell_folder(&desktop, 0, true, Some(&index))
+    use windows::Win32::UI::Shell::{SHCONTF_INCLUDEHIDDEN, SHCONTF_INCLUDESUPERHIDDEN};
+
+    let index: ShellIdentityIndex = managed.iter().collect();
+    let hidden = SHCONTF_INCLUDEHIDDEN.0 | SHCONTF_INCLUDESUPERHIDDEN.0;
+    enumerate_shell_folder(hidden, |item| {
+        let parsing = shell_item_name(item, SIGDN_DESKTOPABSOLUTEPARSING)?;
+        let path = shell_item_path(item);
+        let identity = shell_item_identity(Ok(parsing), path.as_deref())?;
+        if index.position(&identity).is_none() {
+            return Ok(None);
+        }
+        let display_name = shell_item_name(item, SIGDN_NORMALDISPLAY)?;
+        Ok(Some(shell_entry_with_identity(
+            item,
+            identity,
+            display_name.to_string_lossy().into_owned(),
+            path.as_deref(),
+        )))
+    })
 }
 
 /// Enumerates every direct filesystem child, including hidden and system entries.
@@ -202,7 +194,6 @@ pub fn enumerate_folder(path: &Path) -> Result<Vec<ShellEntry>, ShellError> {
 
 fn enum_objects(
     folder: &IShellFolder,
-    owner: WindowsHwnd,
     flags: u32,
 ) -> windows::core::Result<Option<IEnumIDList>> {
     use windows::core::Interface;
@@ -212,7 +203,7 @@ fn enum_objects(
     unsafe {
         (folder.vtable().EnumObjects)(
             folder.as_raw(),
-            owner,
+            WindowsHwnd::default(),
             flags,
             (&raw mut enumerator).cast(),
         )
@@ -222,20 +213,12 @@ fn enum_objects(
 }
 
 fn enumerate_shell_folder(
-    desktop: &IShellFolder,
-    owner: isize,
-    complete_source: bool,
-    managed: Option<&ShellIdentityIndex>,
+    extra_flags: i32,
+    resolve: impl Fn(&IShellItem) -> Result<Option<ShellEntry>, ShellError>,
 ) -> Result<Vec<ShellEntry>, ShellError> {
-    let flags = (SHCONTF_FOLDERS.0
-        | SHCONTF_NONFOLDERS.0
-        | if complete_source {
-            windows::Win32::UI::Shell::SHCONTF_INCLUDEHIDDEN.0
-                | windows::Win32::UI::Shell::SHCONTF_INCLUDESUPERHIDDEN.0
-        } else {
-            0
-        }) as u32;
-    let enumerator = enum_objects(desktop, WindowsHwnd(owner as *mut c_void), flags)?;
+    let desktop = unsafe { SHGetDesktopFolder() }?;
+    let flags = (SHCONTF_FOLDERS.0 | SHCONTF_NONFOLDERS.0 | extra_flags) as u32;
+    let enumerator = enum_objects(&desktop, flags)?;
     let Some(enumerator) = enumerator else {
         return Ok(Vec::new());
     };
@@ -251,31 +234,10 @@ fn enumerate_shell_folder(
             }
             break;
         }
-        let resolved = (|| -> Result<Option<ShellEntry>, ShellError> {
-            let child = unsafe { Pidl::new(child[0]) }?;
-            let shell_item: IShellItem =
-                unsafe { SHCreateItemWithParent(None, desktop, child.as_ptr()) }?;
-            let parsing = shell_item_name(&shell_item, SIGDN_DESKTOPABSOLUTEPARSING)?;
-            if let Some(managed) = managed {
-                let path = shell_item_path(&shell_item);
-                let identity = shell_item_identity(Ok(parsing), path.as_deref())?;
-                if managed.position(&identity).is_none() {
-                    return Ok(None);
-                }
-                let display_name = shell_item_name(&shell_item, SIGDN_NORMALDISPLAY)?;
-                return Ok(Some(shell_entry_with_identity(
-                    &shell_item,
-                    identity,
-                    display_name.to_string_lossy().into_owned(),
-                    path.as_deref(),
-                )));
-            }
-            shell_entry_with_parsing_name(&shell_item, None, Ok(parsing)).map(Some)
-        })();
-        match resolved {
-            Ok(Some(item)) => items.push(item),
-            Err(error) if complete_source => return Err(error),
-            _ => {}
+        let child = unsafe { Pidl::new(child[0]) }?;
+        let shell_item: IShellItem = unsafe { SHCreateItemWithParent(None, &desktop, child.as_ptr()) }?;
+        if let Some(entry) = resolve(&shell_item)? {
+            items.push(entry);
         }
     }
 
@@ -297,18 +259,7 @@ pub(crate) fn shell_entry_with_display_fallback(
     item: &IShellItem,
     fallback: Option<&str>,
 ) -> Result<ShellEntry, ShellError> {
-    shell_entry_with_parsing_name(
-        item,
-        fallback,
-        shell_item_name(item, SIGDN_DESKTOPABSOLUTEPARSING),
-    )
-}
-
-fn shell_entry_with_parsing_name(
-    item: &IShellItem,
-    fallback: Option<&str>,
-    parsing_name: Result<OsString, ShellError>,
-) -> Result<ShellEntry, ShellError> {
+    let parsing_name = shell_item_name(item, SIGDN_DESKTOPABSOLUTEPARSING);
     let display_name = shell_item_name(item, SIGDN_NORMALDISPLAY)
         .map(|name| name.to_string_lossy().into_owned())
         .or_else(|error| fallback.map(str::to_owned).ok_or(error))?;
@@ -506,6 +457,17 @@ impl Drop for Pidl {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn desktop_namespace_provides_stable_shell_identities() {
+        let _apartment = crate::ShellApartment::initialize_sta().unwrap();
+        let items = enumerate_shell_folder(0, |item| Ok(shell_entry(item).ok())).unwrap();
+        assert!(!items.is_empty());
+        let keys: std::collections::HashSet<_> =
+            items.iter().map(|item| item.identity.persistent_key()).collect();
+        assert_eq!(keys.len(), items.len());
+        assert!(items.iter().all(|item| !item.display_name.is_empty()));
+    }
 
     #[test]
     fn null_pidl_is_rejected_before_reading_its_size() {

@@ -58,19 +58,7 @@ Remove-Item Env:LUCIDDESK_DATA_DIR -ErrorAction SilentlyContinue
 
 插件无需额外 helper EXE；主程序使用同一构建的私有 `--monitor-child` 入口承载监控。SDK 与 DLL 的 `0.1.0` 包版本独立于应用版本，C ABI 和 JSON 协议当前均为 1。接口和部署约束见[插件开发指南](plugins.md)。
 
-## 诊断构建
-
-| Feature | 所属包 | 用途 |
-| --- | --- | --- |
-| `desktop-filter-diagnostics` | luciddesk-shell | 桌面过滤接口诊断，默认关闭 |
-
-使用独立目录构建桌面过滤诊断工具和配套 DLL，避免与发布产物混用。使用场景见[混合桌面](hybrid-desktop.md)。
-
-```powershell
-cargo build -p luciddesk-shell --example desktop_filter_probe --example desktop_filter_probe_hook --features desktop-filter-diagnostics --target-dir target\desktop-filter-diagnostics --locked --offline
-```
-
-`tools/package.ps1` 在 `target\production` 构建并取件，显式禁用默认 feature；不要用 `--all-features` 生成发布包，以免启用诊断入口和计时。
+`tools/package.ps1` 在 `target\production` 构建并取件，显式禁用默认 feature。插件的 `test-diagnostics` 仅用于验收。
 
 `LUCIDDESK_DATA_DIR` 仅影响该环境下启动的程序。无需自定义目录时，在启动前移除该环境变量；若仍有旧变量或 `portable` 标记，则继续按数据路径优先级选择目录，见[存储](storage.md)。
 
@@ -227,27 +215,15 @@ cargo run --locked --offline --manifest-path tools/windows-bindings/Cargo.toml -
 
 先获取并校验固定版本的 Windows SDK 元数据，随后可离线生成 `crates/luciddesk-winapi*` 和 `app/src/pane/native_graphics/bindings/` 下的源码。`--check` 生成到临时目录并逐字节核对，Windows CI 也运行此检查。修改 API 筛选清单时，同时提交筛选文件、工具锁文件和生成结果。边界说明见[绘图与绑定](rendering.md)。
 
-## 探针与真实桌面验证
+## 真实桌面验证
 
-自动测试不能代替实际拖入、拖出、排序、重命名、退出恢复及混合 DPI 检查。检查范围见[验证与兼容边界](validation.md)。
-
-### 视图过滤后端回归
-
-退出 LucidDesk 后运行。探针会临时移除两个原生桌面项目，验证刷新、暂停与恢复、坐标恢复和测试控制进程退出后的恢复，不修改磁盘文件。
-
-```powershell
-cargo build -p luciddesk-explorer --locked
-cargo build -p luciddesk-shell --example filter_backend_probe --locked
-.\target\debug\examples\filter_backend_probe.exe
-```
-
-检查要求及兼容边界见[验证与兼容边界](validation.md)。
+自动测试不能代替实际拖入、拖出、排序、重命名、退出恢复及混合 DPI 检查。检查范围见[验证与兼容边界](validation.md)。过滤、排序和退出恢复的实机测试见[成员过滤](hybrid-desktop.md#过滤回归)。
 
 数据目录仅支持 `LUCIDDESK_DATA_DIR` 覆盖、便携标记和默认 `%LOCALAPPDATA%\LucidDesk`；详见[品牌规范](../brand.md)。
 
 ## GitHub Release
 
-Build CI 在推送标签或 `codex/ci-compare-*` 比较分支时运行，不限定 `v` 前缀；普通分支推送和 PR 不触发，手动启动用于比较构建产物，仅上传 Actions 附件，不发布 Release。发布标签支持 `<版本>` 和 `v<版本>`（例如 `0.14.0` 或 `v0.14.0`）。公开仓库 `Yuch3nE/luciddesk` 核对标签与应用 Cargo 版本，完成检查与普通包、便携包及安装包打包，再发布对应 GitHub Release；其他标签会在版本校验阶段报错。同步本地仓库时需要一并同步标签；已触发的运行可在 Actions 页面重新运行。
+Build CI 在推送标签或手动启动时运行。普通分支推送和 PR 不触发。手动构建仅上传 Actions 附件，不发布 Release。发布标签支持 `<版本>` 和 `v<版本>`（例如 `0.14.0` 或 `v0.14.0`）。公开仓库 `Yuch3nE/luciddesk` 核对标签与应用 Cargo 版本，完成检查与普通包、便携包及安装包打包，再发布对应 GitHub Release；其他标签会在版本校验阶段报错。同步本地仓库时需要一并同步标签；已触发的运行可在 Actions 页面重新运行。
 
 CI Release 包含 `-setup.exe`、`-standard.zip`、`-portable.zip`、各自的 `.sha256` 和 `version.json`，共七个附件。Release 正文先说明文件用途，再列出中英文更新记录。更新器和官网仍识别历史普通 ZIP 名称，同一版本只能保留一套普通 ZIP 及其校验文件。发布任务先验证校验值；正文从标签对应源码中的 `CHANGELOG.md` 和 `CHANGELOG.en.md` 分别提取匹配版本章节，按中文、英文顺序合并，中间使用分隔线，不添加语言大标题，只显示一次版本标题与日期。新增功能和问题修复分别放在 `feat`、`fix` 分类下，更新说明聚焦应用行为；保留完整内容，并将相对链接转换为该标签下的 GitHub 链接。任一语言的章节缺失、重复或为空时中止发布；构建阶段会运行双语提取测试。重跑时同步更新正文与同名附件。发布权限仅授予独立的 Release 任务。
 

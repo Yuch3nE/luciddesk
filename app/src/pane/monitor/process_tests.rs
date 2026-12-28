@@ -2,7 +2,7 @@ use super::*;
 use std::time::{Duration, Instant};
 use windows_sys::Win32::{
     Foundation::{CloseHandle, WAIT_OBJECT_0, WAIT_TIMEOUT},
-    System::{ProcessStatus::*, Threading::*},
+    System::Threading::*,
 };
 
 thread_local! {
@@ -519,24 +519,15 @@ fn monitor_and_host_snap_to_each_others_live_windows() {
 }
 
 fn measure(cycle: usize, phase: &str, process: windows_sys::Win32::Foundation::HANDLE) {
-    unsafe {
-        let mut memory = PROCESS_MEMORY_COUNTERS_EX::default();
-        memory.cb = size_of::<PROCESS_MEMORY_COUNTERS_EX>() as u32;
-        assert_ne!(
-            GetProcessMemoryInfo(process, (&raw mut memory).cast(), memory.cb),
-            0
-        );
-        let mut handles = 0;
-        assert_ne!(GetProcessHandleCount(process, &mut handles), 0);
-        println!(
-            "cycle={cycle} phase={phase} private_kib={} working_kib={} handles={} gdi={} user={}",
-            memory.PrivateUsage / 1024,
-            memory.WorkingSetSize / 1024,
-            handles,
-            GetGuiResources(process, GR_GDIOBJECTS),
-            GetGuiResources(process, GR_USEROBJECTS)
-        );
-    }
+    let sample = crate::pane::test_support::ProcessResources::read(process);
+    println!(
+        "cycle={cycle} phase={phase} private_kib={} working_kib={} handles={} gdi={} user={}",
+        sample.private / 1024,
+        sample.working_set / 1024,
+        sample.handles,
+        sample.gdi,
+        sample.user
+    );
 }
 #[test]
 #[ignore = "Real monitor child, interactive desktop, built luciddesk.exe and diagnostic plugin required"]

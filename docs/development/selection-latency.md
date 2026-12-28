@@ -93,10 +93,10 @@ Hook 的桌面输入通知携带桌面 HWND 和事件时间。接收端核验 HW
 
 INFO 日志中的 `desktop.audit.read_result` 包含触发原因、完整快照的读取原因、成员数和读取耗时。`deadline` 表示定时兜底，`invalidated` 表示通知或状态变更后重读，`urgent` 表示上层显式强制读取。`view_elapsed_cpu_us`、`source_elapsed_cpu_us` 和 `snapshot_elapsed_cpu_us` 依次记录原生视图修订、定时检查中对受管成员来源的预读和完整快照的「经过时间/线程 CPU 时间」，单位均为微秒。完整快照在校验原生视图后重新采集成员来源。`skipped` 表示该阶段未执行，`unavailable` 表示系统没有返回 CPU 时间。长时间空闲对照可使用默认 ERROR 日志，并直接读取审计线程的累计 CPU 时间。
 
-在交互式 Explorer 桌面用 Release 运行以下只读探针，可交替测量空成员和有成员的审计路径。探针使用合成成员身份和临时诊断文件，输出每次读取的分段计时。
+在交互式 Explorer 桌面运行以下只读回归，检查空成员跳过来源枚举、有成员时检查来源和主动刷新时读取完整快照。测试使用临时日志和合成成员身份。
 
 ```powershell
-cargo test -p luciddesk --bin luciddesk --release --locked --offline pane::hybrid::audit::tests::live_audit_profiles_empty_and_managed_membership -- --ignored --exact --nocapture
+cargo test -p luciddesk --bin luciddesk --release --locked --offline pane::hybrid::audit::tests::live_audit_only_checks_sources_for_managed_items -- --ignored --exact
 ```
 
 先按[构建与验证](build.md)准备 Windows 环境。以下测试验证时间排序、退避、结果丢弃、清单合并及发布恢复逻辑：

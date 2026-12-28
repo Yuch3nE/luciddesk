@@ -5,7 +5,7 @@ use crate::Win32::Graphics::{
     Direct2D::{self, Common::D2D_RECT_F, D2D1_DRAW_TEXT_OPTIONS_NONE},
     DirectWrite::*,
 };
-use windows_core::{BOOL, Interface, PCWSTR};
+use windows_core::{Interface, PCWSTR};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum TextAlignment {
@@ -129,15 +129,6 @@ pub struct TextMetrics {
     pub line_count: u32,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct HitTest {
-    /// UTF-16 code-unit index, matching the native edit controls.
-    pub text_position: u32,
-    pub is_trailing_hit: bool,
-    pub is_inside: bool,
-    pub bounds: Rect,
-}
-
 #[derive(Clone)]
 pub struct TextLayout(IDWriteTextLayout);
 
@@ -165,33 +156,6 @@ impl TextLayout {
             layout_height: metrics.layoutHeight,
             line_count: metrics.lineCount,
         }
-    }
-
-    pub fn hit_test_point(&self, point: Vector2) -> HitTest {
-        let mut trailing = BOOL::default();
-        let mut inside = BOOL::default();
-        let mut metrics = DWRITE_HIT_TEST_METRICS::default();
-        let _ = unsafe {
-            self.0
-                .HitTestPoint(point.x, point.y, &mut trailing, &mut inside, &mut metrics)
-        };
-        HitTest {
-            text_position: metrics.textPosition,
-            is_trailing_hit: trailing.as_bool(),
-            is_inside: inside.as_bool(),
-            bounds: Rect::from_xywh(metrics.left, metrics.top, metrics.width, metrics.height),
-        }
-    }
-
-    pub fn caret_bounds(&self, position: u32, trailing: bool) -> Rect {
-        let mut x = 0.0;
-        let mut y = 0.0;
-        let mut metrics = DWRITE_HIT_TEST_METRICS::default();
-        let _ = unsafe {
-            self.0
-                .HitTestTextPosition(position, trailing, &mut x, &mut y, &mut metrics)
-        };
-        Rect::from_xywh(x, y, 0.0, metrics.height)
     }
 
     pub fn max_size(&self) -> (f32, f32) {

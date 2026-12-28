@@ -22,7 +22,7 @@ use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use std::{collections::HashSet, path::{Path, PathBuf}};
 
 use codec::{
-    decode_backdrop, encode_backdrop, encode_pane_options, workspace_preferences,
+    decode_backdrop, encode_backdrop, workspace_preferences,
 };
 use desktop_items::{DesktopWrite, load_desktop_items, write_desktop_items};
 
@@ -489,8 +489,9 @@ impl WorkspaceStore {
     ///
     /// # Errors
     /// Returns an error if the metadata update fails.
-    pub fn save_pane_options(&self, options: luciddesk_core::PaneOptions) -> Result<(), StoreError> {
-        self.save_preference("pane_options", &encode_pane_options(options))
+    #[cfg(test)]
+    fn save_pane_options(&self, options: luciddesk_core::PaneOptions) -> Result<(), StoreError> {
+        self.save_preference("pane_options", &codec::encode_pane_options(options))
     }
 
     /// Replaces the persisted workspace in one transaction.

@@ -1,6 +1,6 @@
 //! Keep only the probes for visible text and header icons. A new wallpaper frame alone is
 //! not a reason to repaint the content swap chain.
-use super::{Brush, ColorF, RECT, Rect, Redraw, Result, canvas, canvas_result};
+use super::{Brush, ColorF, RECT, Rect, Redraw, Result, canvas};
 use crate::pane::acrylic::refraction::Sample;
 use luciddesk_core::AdaptiveText;
 use luciddesk_window::controls::motion::ScalarMotion;
@@ -493,7 +493,7 @@ impl Ink {
                 paint(brush);
             } else {
                 let color = ColorF::new(tone, tone, tone, alpha);
-                let brush = canvas_result(target.cached_solid_brush(color))?;
+                let brush = target.cached_solid_brush(color)?;
                 paint(&brush);
             }
             Ok(())

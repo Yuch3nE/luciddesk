@@ -250,7 +250,7 @@ mod tests {
             let path = dir.path().join(format!("{raw}.db"));
             source.save_preference(interface_flags::MENU_APPEARANCE_KEY, raw).unwrap();
             source.export_backup(&path).unwrap();
-            target.restore_backup(&path).unwrap();
+            target.restore_backup_tracked(&path).unwrap();
             assert_eq!(read(&target).unwrap()[MENU_MODE], Text(expected.into()));
             assert_eq!(interface_flags::read_immersive_menu(&target).unwrap(), raw == "immersive");
         }

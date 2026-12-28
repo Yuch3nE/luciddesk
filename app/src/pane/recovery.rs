@@ -1326,9 +1326,10 @@ mod tests {
         let rollback = root.path().join("rollback.db");
         state.borrow().store.export_backup(&rollback).unwrap();
         state.borrow().store.save_preference("sentinel", "new").unwrap();
-        let before = state.borrow().store.backup_snapshot().unwrap().backup_content().unwrap();
+        let snapshot = || state.borrow().store.capture_backup().unwrap().finish().unwrap();
+        let before = snapshot();
         apply_restore_with(&state, staged_input(b"corrupt"), rollback, |_| panic!("invalid backup must not reload or roll back"));
-        assert_eq!(state.borrow().store.backup_snapshot().unwrap().backup_content().unwrap(), before);
+        assert!(snapshot().same_backup_content(&before).unwrap());
         assert!(!view(&state.borrow()).busy);
     }
 
@@ -1675,7 +1676,7 @@ mod tests {
         let temporary = tempfile::tempdir().unwrap();
         let staged = temporary.path().join("restore.db");
         state.borrow().store.export_backup(&staged).unwrap();
-        state.borrow_mut().store.restore_backup(&rollback).unwrap();
+        state.borrow_mut().store.restore_backup_tracked(&rollback).unwrap();
         let input = RestoreInput {
             original: staged,
             temporary,

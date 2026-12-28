@@ -168,17 +168,6 @@ fn wait_for_attach_with(
     Err(format!("Explorer 在 3 秒内未确认桌面过滤连接; {}", diagnostics::summary(target.view)))
 }
 impl FilterSession {
-    /// # Errors
-    /// Fails if Explorer does not expose the required COM interface on its UI thread.
-    pub fn connect(view: isize, owner: isize, dll: &Path) -> Result<Self, String> {
-        Self::connect_checked(view, owner, dll)
-            .map(|(session, _)| session)
-            .map_err(|error| match error {
-                AttachError::ConflictingExtension => "Another desktop organizer is active".into(),
-                AttachError::Failed(message) => message,
-            })
-    }
-
     /// Connects and reports the native module check and handshake timings.
     /// # Errors
     /// Returns an error if the desktop is unavailable, guarded, or changed during attachment.

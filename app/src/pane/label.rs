@@ -1,5 +1,5 @@
 //! Shared DirectWrite layout for labels, selection geometry and drag previews.
-use super::{assets::Pixels, canvas, native_graphics::canvas_result};
+use super::{assets::Pixels, canvas};
 use hashlink::LruCache;
 use std::{
     cell::RefCell,
@@ -62,11 +62,11 @@ fn label_format(family: &str, size: f32) -> Result<LabelFormat> {
     }) {
         return Ok(hit);
     }
-    let format = canvas_result(TextFormat::new(family, size))?
+    let format = TextFormat::new(family, size)?
         .with_alignment(TextAlignment::Center)
         .with_word_wrapping(WordWrapping::Wrap);
     canvas::ellipsis(&format)?;
-    let probe = canvas_result(TextLayout::new("A", &format, 1000.0, 1000.0))?;
+    let probe = TextLayout::new("A", &format, 1000.0, 1000.0)?;
     let current = LabelFormat {
         family: Rc::from(family),
         size_bits,
@@ -131,12 +131,12 @@ pub(super) fn layout_with_font(
     let style = label_format(family, size)?;
     let scale = dpi.max(48) as f32 / 96.0;
     let max_height = style.line_height * lines as f32;
-    let layout = canvas_result(TextLayout::new(
+    let layout = TextLayout::new(
         text,
         &style.format,
         (width as f32 / scale - 4.0).max(1.0),
         max_height,
-    ))?;
+    )?;
     let bounds = layout.metrics();
     let height = bounds.height.min(max_height);
     let prepared = PreparedLabel {
@@ -203,7 +203,7 @@ pub fn raster_scaled(
             a: 0.0,
         });
         frame.set_text_shadow(true, 0.6, shadow_style);
-        let ink = canvas_result(frame.create_solid_brush(ColorF::WHITE))?;
+        let ink = frame.create_solid_brush(ColorF::WHITE)?;
         frame.layout_with_shadow(&layout, 2.0, padding as f32 / scale, &clip, &ink);
         Ok(())
     })

@@ -641,8 +641,8 @@ fn sizes_format_and_sort_numerically_with_empty_values() {
 
 #[test]
 fn name_type_and_size_match_explorer_view_order() {
-    // Captured from IFolderView2 with folder_sort_probe on this Windows
-    // installation. In particular, descending type and size do not reverse ties.
+    // Explorer's IFolderView2 keeps ties in name order even when sorting
+    // by type or size in descending order.
     let make = |name: &str, kind: &str, size| Item {
         identity: ShellIdentity::Namespace { parsing_name: name.into() },
         label: name.into(), image: None,

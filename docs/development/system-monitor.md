@@ -114,15 +114,6 @@ cargo test -p luciddesk-monitor --lib --locked --offline native_sampling_cadence
 
 脚本构建实际 EXE 与带 `test-diagnostics` 的 DLL，结束时恢复普通 DLL。诊断功能仅查询资源状态，不主动释放资源；测试使用独立内存工作区，不改已安装程序的布局。原有进程内窗口测试仍用于检查组件释放，不替代上述子进程验收。
 
-需要单独研究 PDH 查询关闭后的保留时，可使用现有 `pdh-memory-probe.cpp`（Windows SDK Developer PowerShell）：
-
-```powershell
-./tools/use-windows-toolchain.ps1
-cl.exe /nologo /EHsc /MT /O2 tools/validation/pdh-memory-probe.cpp /Fetarget/pdh-memory-probe.exe /Fotarget/pdh-memory-probe.obj /link pdh.lib psapi.lib
-./target/pdh-memory-probe.exe cpu
-./target/pdh-memory-probe.exe gpu
-```
-
 ## PDH 子进程实现实测（2026-10-19）
 
 使用 `test-monitor-process.ps1`，真实 EXE、原生窗口和 PDH 数据源；主进程测试宿主先暖机普通分组窗口与插件设置描述，然后第一次启动监控。单面板开关 10 轮，首次采样 63 秒，其余每轮 2.2 秒。

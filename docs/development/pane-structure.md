@@ -61,13 +61,12 @@ pane/
 │   ├── text_layer.rs   # 独立的文字层
 │   ├── text_layer/
 │   │   └── gpu.rs      # 局部变色与 Direct2D 回退
-│   ├── tests.rs        # 绘制回归测试
-│   └── bench.rs        # 忽略的绘制性能测试
+│   └── tests.rs        # 绘制回归测试
 ├── settings/mod.rs     # 设置组合入口
 └── window/mod.rs       # 原生窗口入口
 ```
 
-上图省略了部分子模块。绘制回归测试按 `pane::render::tests::` 筛选，手动性能测量按 `pane::render::bench::` 筛选。
+上图省略了部分子模块。绘制回归测试按 `pane::render::tests::` 筛选。
 
 ## 所有权约束
 

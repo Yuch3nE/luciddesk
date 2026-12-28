@@ -342,16 +342,16 @@ fn background_snapshot_is_independent_and_export_replaces_only_when_requested() 
     let (dir, store) = open();
     store.save_preference("search_enabled", "0").unwrap();
     let snapshot = store.backup_snapshot().unwrap();
-    let content = snapshot.backup_content().unwrap();
+    let original = store.backup_snapshot().unwrap();
     store.save_preference("search_enabled", "1").unwrap();
-    assert_eq!(snapshot.backup_content().unwrap(), content);
+    assert!(snapshot.same_backup_content(&original).unwrap());
     let path = dir.path().join("export.db");
     snapshot.export_backup(&path).unwrap();
-    assert_eq!(WorkspaceStore::backup_file_content(&path).unwrap(), content);
+    assert!(WorkspaceStore::read_backup(&path).unwrap().same_backup_content(&original).unwrap());
     assert_eq!(WorkspaceStore::inspect_backup(&path).unwrap(), 0);
     assert!(store.export_backup(&path).is_err());
     store.export_backup_replace(&path).unwrap();
-    assert_ne!(WorkspaceStore::backup_file_content(&path).unwrap(), content);
+    assert!(!WorkspaceStore::read_backup(&path).unwrap().same_backup_content(&original).unwrap());
     let original = std::fs::read(&path).unwrap();
     std::fs::write(store.config_path().unwrap(), "invalid configuration").unwrap();
     assert!(store.export_backup_replace(&path).is_err());
@@ -387,7 +387,7 @@ fn restore_config_write_failure_rolls_back_database_and_preserves_source() {
     store.export_backup(&backup).unwrap();
     let source = std::fs::read(&backup).unwrap();
     store.save_preference("search_enabled", "1").unwrap();
-    let before = store.backup_snapshot().unwrap().backup_content().unwrap();
+    let before = store.backup_snapshot().unwrap();
     let config_path = store.config_path().unwrap();
     let config = std::fs::read(&config_path).unwrap();
     let revision = store.change_count();
@@ -396,7 +396,7 @@ fn restore_config_write_failure_rolls_back_database_and_preserves_source() {
     assert!(store.restore_backup(&backup).is_err());
     drop(locked);
     assert_eq!(store.change_count(), revision);
-    assert_eq!(store.backup_snapshot().unwrap().backup_content().unwrap(), before);
+    assert!(store.backup_snapshot().unwrap().same_backup_content(&before).unwrap());
     assert_eq!(std::fs::read(&config_path).unwrap(), config);
     assert_eq!(std::fs::read(&backup).unwrap(), source);
     drop(store);

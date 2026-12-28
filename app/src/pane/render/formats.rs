@@ -1,5 +1,5 @@
 //! DirectWrite formats and measurements share one invalidation key.
-use super::{assets, canvas, canvas_result};
+use super::{assets, canvas};
 use crate::pane::{columns, fonts, layout, tabs};
 use std::cell::OnceCell;
 use windows::canvas::{TextAlignment, TextFormat, TextLayout, WordWrapping};
@@ -49,12 +49,12 @@ impl Formats {
         let details = single_line(12.0, 400, TextAlignment::Leading)?;
         let mut column_label_widths = [0.0; 4];
         for (width, column) in column_label_widths.iter_mut().zip(columns::ORDER) {
-            *width = canvas_result(TextLayout::new(
+            *width = TextLayout::new(
                 columns::label(column),
                 &details,
                 256.0,
                 layout::LIST_HEADER,
-            ))?
+            )?
             .metrics()
             .width_including_trailing_whitespace;
         }

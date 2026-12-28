@@ -64,8 +64,6 @@
 
 `IShellFolderView` 仍是需要兼容性验证的旧接口；使用它不代表获得跨 Windows 版本保证。所有增删与恢复都在 Explorer 桌面 STA 执行，不创建替代桌面视图。
 
-在目标 Windows 版本上排查接口时，使用 `desktop_filter_probe` 的 `--in-process` 模式核对 Explorer 内部的查询结果。跨进程查询返回 `E_NOINTERFACE` 时，还需确认 Explorer 进程内是否提供该接口。
-
 - 文件存在性检查只把 `ERROR_FILE_NOT_FOUND`、`ERROR_PATH_NOT_FOUND` 视为确认不存在。权限、网络及其他错误保留恢复记录并中止本批写入。
 - `RemoveObject` 前保存恢复 PIDL，避免调用发生部分副作用后返回错误时丢失记录。刷新后再次隐藏时使用新快照中的 PIDL。
 - `AddObject` 返回成功后仍需在视图中观察到项目；整个释放集合验证通过才删除恢复记录。移除批次同样检查目标确实消失。无关项目的增删不作为这两个目标集合校验的失败条件；底层快照仍要求读取一致。
@@ -75,7 +73,24 @@
 
 故障测试使用与 COM 路径共用的成员事务和恢复调度逻辑，注入属性访问失败、Add 失败或无效成功、Remove 写入后报错或无效成功、验证读取失败、Refresh 失败及延迟恢复。运行 `cargo test -p luciddesk-explorer --lib filter:: -- --test-threads=1`。
 
-实机验收：先关闭已授权的调试实例，构建 `luciddesk`、`luciddesk-explorer`、`luciddesk-cli` 和 `luciddesk-shell --example desktop_snapshot`，再运行 `tools/validation/test-filter-recovery.ps1`。脚本使用隔离工作区和唯一测试文件，验证正常／强制退出、每种场景三轮收纳释放、原生视图可见性、源文件内容及坐标。它不向真实 Explorer 注入故障，也不覆盖其他 Windows 构建的兼容性。
+## 过滤回归
+
+在交互式 Windows 会话中可以单独运行原生排序与只读快照检查。
+
+```powershell
+cargo test --locked -p luciddesk-explorer --lib native_sorted_batch_release_and_detach -- --ignored --test-threads=1
+cargo test --locked -p luciddesk-explorer --lib live_filter_snapshot_reads_without_mutating_desktop -- --ignored --test-threads=1
+```
+
+排序测试在临时文件夹中创建 1,000 个空文件，通过隐藏的 `IExplorerBrowser` 检查隐藏、切换排序方向、解除过滤与退出后的图标顺序和坐标。快照检查读取当前桌面，核对项目身份和缓存复用，不写入桌面。
+
+`tools/validation/test-hook-membership.ps1` 在运行中的应用里创建唯一命名的测试文件与临时面板，验证反复收纳、刷新与恢复。它使用独立的 `desktop_snapshot` 工具检查可见性和坐标。以下命令把工具放到脚本默认读取的位置。
+
+```powershell
+cargo build -p luciddesk-shell --example desktop_snapshot --locked --offline --target-dir target
+```
+
+验证控制进程退出后的恢复时，先关闭 LucidDesk，构建 `luciddesk`、`luciddesk-explorer`、`luciddesk-cli` 和 `luciddesk-shell --example desktop_snapshot`，再运行 `tools/validation/test-filter-recovery.ps1`。脚本使用隔离工作区和唯一测试文件，验证正常／强制退出、每种场景三轮收纳释放、原生视图可见性、源文件内容及坐标。它不向真实 Explorer 注入故障，也不覆盖其他 Windows 构建的兼容性。
 
 ## 收纳与显示
 

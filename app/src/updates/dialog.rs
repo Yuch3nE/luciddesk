@@ -36,14 +36,6 @@ pub(crate) fn show(
         return Ok(false);
     };
     let title = i18n::format("update-available", &[("version", format!("v{version}"))]);
-    #[cfg(test)]
-    let preview = controller.borrow().preview;
-    #[cfg(test)]
-    let title = if preview {
-        format!("测试预览 · {title}")
-    } else {
-        title
-    };
     let mut subtitle = i18n::format(
         "update-dialog-version",
         &[("version", format!("v{}", env!("CARGO_PKG_VERSION")))],
@@ -52,18 +44,9 @@ pub(crate) fn show(
         subtitle.push(' ');
         subtitle.push_str(i18n::text("update-dialog-restart"));
     }
-    #[cfg(test)]
-    let mut notes = if preview {
-        Notes::preview()
-    } else {
-        Notes::start(&version, i18n::language().starts_with("zh-"))
-    };
-    #[cfg(not(test))]
     let mut notes = Notes::start(&version, i18n::language().starts_with("zh-"));
     let mut open_download = false;
     let mut action_failed = false;
-    #[cfg(test)]
-    let mut preview_applying = false;
     let view = |updates: &Controller, details: &Arc<[Note]>, action_failed| {
         let ready = updates.ready_to_install();
         let running = updates.installer_running();
@@ -117,16 +100,9 @@ pub(crate) fn show(
         notes.poll();
         let mut updates = controller.borrow_mut();
         updates.poll();
-        #[cfg(test)]
-        if preview_applying && !updates.busy() {
-            return None;
-        }
         match event {
             Event::Poll => {}
             Event::Primary => {
-                #[cfg(test)]
-                let preview_approval =
-                    preview && matches!(action, Action::Install) && updates.ready_to_install();
                 let result = match action {
                     Action::Install if updates.ready_to_install() => updates.approve_install(),
                     Action::Download
@@ -141,10 +117,6 @@ pub(crate) fn show(
                     }
                     _ => Ok(()),
                 };
-                #[cfg(test)]
-                if preview_approval && result.is_ok() {
-                    preview_applying = true;
-                }
                 action_failed = result.is_err();
                 if let Err(error) = result {
                     let component = match action {
@@ -199,21 +171,6 @@ struct Notes {
 }
 
 impl Notes {
-    #[cfg(test)]
-    fn preview() -> Self {
-        let mut notes = release_section(
-            include_str!("../../../CHANGELOG.md"),
-            env!("CARGO_PKG_VERSION"),
-        )
-        .unwrap_or_default();
-        notes.insert(0, Note::Paragraph("这是本地测试环境。下载、校验和重启均为模拟。".into()));
-        Self {
-            text: notes.into(),
-            result: None,
-            cancel: Arc::default(),
-        }
-    }
-
     fn start(version: &str, chinese: bool) -> Self {
         let cancel = Arc::new(AtomicBool::new(false));
         let canceled = Arc::clone(&cancel);

@@ -38,7 +38,7 @@ impl<const N: usize> Brushes<N> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::pane::{canvas, native_graphics::canvas_result};
+    use crate::pane::canvas;
     use windows_canvas::{Paint, Rect};
 
     #[test]
@@ -50,7 +50,7 @@ mod tests {
         let mut palette = Brushes::<1>::default();
         let mut draw = |surface: &canvas::Offscreen, color| {
             canvas::draw(&surface.target, 1.0, |frame| {
-                let [brush] = canvas_result(palette.get(&surface.target, frame, [color]))?;
+                let [brush] = palette.get(&surface.target, frame, [color])?;
                 let identity = brush.as_raw_brush().clone();
                 frame.fill_rect(&Rect::from_xywh(0.0, 0.0, 4.0, 4.0), brush);
                 Ok(identity)

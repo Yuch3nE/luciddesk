@@ -314,7 +314,6 @@ dependencies = [
  "serde_json",
  "tempfile",
  "toml_edit",
- "unic-langid",
  "windows-animation",
  "windows-canvas",
  "windows-collections 0.101.0",
@@ -424,7 +423,6 @@ version = "0.31.0"
 dependencies = [
  "luciddesk-core",
  "luciddesk-diagnostics",
- "luciddesk-explorer",
  "luciddesk-menu",
  "luciddesk-winapi",
  "luciddesk-winapi-sys",
@@ -432,7 +430,6 @@ dependencies = [
  "serde",
  "serde_json",
  "windows-core 0.101.0",
- "windows-window",
 ]
 
 [[package]]

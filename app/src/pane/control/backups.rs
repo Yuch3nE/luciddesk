@@ -589,10 +589,9 @@ mod tests {
         let prepared = prepare(&s.borrow(), &op).unwrap();
         c.apply(&s, "export", prepared);
         assert_eq!(finish(&mut c, &s, reload)["operation_status"], "completed");
-        assert_eq!(
-            WorkspaceStore::backup_file_content(Path::new(source)).unwrap(),
-            WorkspaceStore::backup_file_content(&dest).unwrap()
-        );
+        let original = WorkspaceStore::read_backup(Path::new(source)).unwrap();
+        let exported = WorkspaceStore::read_backup(&dest).unwrap();
+        assert!(original.same_backup_content(&exported).unwrap());
         let live = root.path().join("current-workspace.db");
         let prepared = prepare(&s.borrow(), &Operation::BackupExport {
             path: live.display().to_string(), source: None,
