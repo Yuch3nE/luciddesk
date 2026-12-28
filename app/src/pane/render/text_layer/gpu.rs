@@ -527,16 +527,16 @@ impl State {
             if !intersects(b, damage) {
                 continue;
             }
-            let (tone, local, split) = match run.glyphs {
-                Glyphs::TabIndicator => (ink.indicator_tone(run.probe, run.rect), Some(0.0), None),
-                Glyphs::Button { .. } => ink.style(run.probe, None),
-                Glyphs::Color { .. } | Glyphs::Label(_) => ink.style(run.probe, Some(run.rect)),
+            let ((tone, local, split), alpha) = match run.glyphs {
+                Glyphs::TabIndicator => ((ink.indicator_tone(run.probe, run.rect), Some(0.0), None), run.alpha),
+                Glyphs::Button { .. } => (ink.style(run.probe, None), run.alpha),
+                Glyphs::Color { .. } | Glyphs::Label(_) => ink.label_style(run.probe, Some(run.rect), run.alpha),
             };
             let (left, right, edge) = split.map_or((tone, tone, 0.), |(x, light)| {
                 let left_ink = if light { 1. } else { 0. };
                 (left_ink, 1. - left_ink, x * scene.scale)
             });
-            let alpha_scale = canvas::shadow_alpha_scale(run.alpha);
+            let alpha_scale = canvas::shadow_alpha_scale(alpha);
             let op_for = |side_ink: f32| {
                 crate::pane::theme::glyph_shadow_opacity(default_light, opacity, side_ink, local)
                     * alpha_scale
@@ -544,7 +544,7 @@ impl State {
             pipeline.frame.runs[count] = Params {
                 bounds: b,
                 ink: [left, right, edge, 1. / run.alpha.max(0.001)],
-                shadow: [op_for(left), op_for(right), 1., geometry.pad],
+                shadow: [op_for(left), op_for(right), alpha / run.alpha.max(0.001), geometry.pad],
                 baseline: geometry.baseline,
             };
             count += 1;
@@ -652,6 +652,41 @@ mod tests {
             geometry.sort_by(|a, b| a.bounds[1].total_cmp(&b.bounds[1]));
             assert_eq!([geometry[0].pad, geometry[1].pad], [1., 0.]);
         }
+    }
+
+    #[test]
+    fn dim_label_opacity_changes_reuse_masks_and_match_direct2d() {
+        let _sta = crate::pane::test_support::apartment();
+        let device = GpuDevice::new_warp().unwrap();
+        let surface = canvas::Offscreen::new(&device, 200, 80).unwrap();
+        let mut scene = Scene::new(surface.target.clone(), 1.);
+        let format = TextFormat::new("Segoe UI", 28.).unwrap();
+        scene.begin(true, None);
+        scene.add(Run {
+            rect: Rect::from_xywh(10., 10., 170., 54.),
+            probe: [10., 10., 170., 54.],
+            alpha: 0.64,
+            glyphs: Glyphs::Label(TextLayout::new("Details", &format, 170., 54.).unwrap()),
+        });
+        let mut model = crate::pane::tests::test_model("Secondary text");
+        model.options.text_shadow = luciddesk_core::TextShadow::Auto;
+        model.options.adaptive_text = luciddesk_core::AdaptiveText::Panel;
+        let mut ink = Ink::default();
+        let dirty = Some(RECT { left: 0, top: 0, right: 200, bottom: 80 });
+        let render = |ink: &mut Ink, area| {
+            scene.paint(ink, &model, (200., 80.), false, area, &mut Redraw::Idle).unwrap();
+            surface.pixels().unwrap().as_chunks::<4>().0.iter().map(|p| p[3]).max().unwrap()
+        };
+        ink.sync(Some(Sample::uniform([255; 3])));
+        let initial = render(&mut ink, None);
+        assert!((160..=165).contains(&initial), "expected a dim glyph, got {initial}");
+        assert!(ink.sync(Some(Sample::uniform([118; 3]))));
+        let enhanced = render(&mut ink, dirty);
+        assert!(enhanced >= 253, "expected a solid glyph, got {enhanced}");
+        assert!(render(&mut ink, None).abs_diff(enhanced) <= 1);
+        assert!(ink.sync(Some(Sample::uniform([255; 3]))));
+        assert!(render(&mut ink, dirty).abs_diff(initial) <= 1);
+        assert_eq!(scene.shader_draws(), 2);
     }
 
     #[test]

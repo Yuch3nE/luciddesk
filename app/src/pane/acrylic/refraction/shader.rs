@@ -125,73 +125,15 @@ impl GlassConstants {
         let sat_strength = strength.clamp(0.0, 1.0);
         let refraction_amount = bevel * 1.38 * strength.clamp(0.28, 1.32);
 
-        let lerp = |a: f32, b: f32, t: f32| a + (b - a) * t;
-        let u = if optics_on {
-            if strength <= 1.0 {
-                ((strength - 0.30) / 0.70).clamp(0.0, 1.0) * 0.5
-            } else {
-                0.5 + ((strength - 1.00) / 0.30).clamp(0.0, 1.0) * 0.5
-            }
-        } else {
-            0.0
-        };
-        let blur_dip = if u <= 0.5 {
-            lerp(1.2, 3.0, u * 2.0)
-        } else {
-            lerp(3.0, 4.4, (u - 0.5) * 2.0)
-        };
-        let glass_blur = if optics_on { blur_dip * dpi } else { 0.0 };
+        let body = super::super::tone::GlassBody::new(optics, theme_tint);
+        let glass_blur = body.blur * dpi;
         let base_lod = blur_level.max(0.0);
         let soft_lod = if glass_blur > 0.35 {
             base_lod + (glass_blur * 0.55).max(1.0).log2().clamp(0.0, 1.35)
         } else {
             base_lod
         };
-        let body_sat = if optics_on {
-            1.0 + 0.40 * sat_strength
-        } else {
-            1.0
-        };
-
-        let theme_color = if theme_tint < 0.0 {
-            [0.048, 0.060, 0.088]
-        } else {
-            [0.976, 0.984, 0.998]
-        };
-        let dark_base = if u <= 0.5 {
-            lerp(0.08, 0.28, u * 2.0)
-        } else {
-            lerp(0.28, 0.52, (u - 0.5) * 2.0)
-        };
-        let light_base = if u <= 0.5 {
-            lerp(0.10, 0.30, u * 2.0)
-        } else {
-            lerp(0.30, 0.54, (u - 0.5) * 2.0)
-        };
-        let grad_span = 0.025 * (0.5 + 0.5 * u);
-        let (theme_base, theme_grad_signed) = if !optics_on {
-            (0.0, 0.0)
-        } else if theme_tint < 0.0 {
-            (dark_base, grad_span)
-        } else if theme_tint > 0.0 {
-            (light_base, -grad_span)
-        } else {
-            (0.0, 0.0)
-        };
-
-        let sheen_weight = 0.45 + 0.55 * u;
-        let (sky_sheen_curve, sky_sheen_const) = if optics_on {
-            (
-                (if theme_tint < 0.0 { 0.038 } else { 0.058 }) * sheen_weight,
-                if theme_tint == 0.0 {
-                    0.018 * sheen_weight
-                } else {
-                    0.0
-                },
-            )
-        } else {
-            (0.0, 0.0)
-        };
+        let [red, green, blue] = body.tint;
 
         let inv_half_area = 1.0 / (half_x * half_y).max(1.0);
         let glare_factor = (if theme_tint < 0.0 { 0.28 } else { 0.36 }) * sat_strength;
@@ -202,9 +144,9 @@ impl GlassConstants {
             [origin_x, origin_y, inv_image_w, inv_image_h],
             [lb_r, lb_g, lb_b, tile],
             [bevel, inv_bevel, grad_radius, refraction_amount],
-            [glass_blur, soft_lod, base_lod, body_sat],
-            [theme_color[0], theme_color[1], theme_color[2], theme_base],
-            [theme_grad_signed, sky_sheen_curve, sky_sheen_const, sat_strength],
+            [glass_blur, soft_lod, base_lod, body.saturation],
+            [red, green, blue, body.opacity],
+            [body.gradient, body.sheen, body.ambient, sat_strength],
             [
                 if optics_on { 1.0 } else { 0.0 },
                 inv_half_area,
@@ -624,6 +566,49 @@ fn bevel_preserves_order_along_straight_edges_and_across_corners() {
                         channel(d + 1, d, 0) > channel(d, d + 1, 0),
                         "corner optics={optics} radius={radius} at {d}"
                     );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn sampled_body_matches_glass_pixels_across_tints_strengths_and_heights() {
+    use super::{Sample, brightness::Grid};
+    use crate::pane::{acrylic::glass_optics_scale, composition::Surface};
+    use luciddesk_core::Backdrop;
+
+    let _sta = crate::pane::test_support::apartment();
+    let pipeline = Pipeline::new().unwrap();
+    let swap = gpu_device().unwrap().create_swap_chain(128, 128).unwrap();
+    for [r, g, b] in [[0, 0, 0], [255; 3], [118; 3], [226, 51, 24], [13, 86, 209]] {
+        let pixels = Pixels {
+            width: 128,
+            height: 128,
+            data: [b, g, r, 255].repeat(128 * 128),
+        };
+        let grid = Grid::still(&pixels);
+        let view = pipeline.upload(&pixels).unwrap();
+        for dark in [false, true] {
+            for strength in [0, 25, 50, 75, 100] {
+                let params = [
+                    [128., 128., 8., 1.],
+                    [0., 0., 128., 128.],
+                    [0.; 4],
+                    [0., glass_optics_scale(strength), if dark { -1. } else { 1. }, 0.],
+                ];
+                pipeline.draw(&swap, &view, &params).unwrap();
+                let frame = Surface::read_swap(&pipeline.immediate, &swap).unwrap();
+                let sample = Sample::new(grid.clone(), &params)
+                    .through(Backdrop::LiquidGlass.with_strength(strength), dark);
+                for y in [28, 64, 99] {
+                    let bg = sample.panel_grid([64., y as f32 + 0.5, 0., 0.])[0];
+                    let at = 4 * (y * 128 + 64);
+                    let actual = [frame[at + 2], frame[at + 1], frame[at]];
+                    for (v, byte) in bg.into_iter().zip(actual) {
+                        assert!((v * 255. - f32::from(byte)).abs() <= 1.01,
+                            "{r},{g},{b} dark={dark} strength={strength} y={y} {bg:?} vs {actual:?}");
+                    }
                 }
             }
         }

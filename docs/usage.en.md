@@ -153,13 +153,18 @@ When upgrading or restoring a backup, the former Follow panel setting resets to 
 
 ### Panel text and shadows
 
-Under **Theme & materials** for all panels or an individual panel, set **Panel text** to **Automatic**. When colors adapt per item, titles, header icons, tabs and file names can change independently.
+Under **Theme & materials** for all panels or an individual panel, both **Panel text** wallpaper options estimate the background using the panel theme, material, strength and wallpaper colors. They target a contrast ratio of 4.5:1 for normal text. If only one text color meets the target, it takes priority. If both do, keeping the current color reduces flicker. File dates, sizes, inactive tabs and search result paths can become more opaque to improve readability.
+
+- **Wallpaper (Panel)** chooses one text color for the whole panel. If some areas remain hard to read on a mixed background, try the local option.
+- **Wallpaper (Local)** chooses colors independently for titles, tabs, file names and buttons. A label crossing a distinct boundary can use black text on the bright side and white text on the dark side. Labels over dense stripes and individual button icons keep a single color.
+
+Choose **Follow theme** to stop switching text colors with the wallpaper, or select a fixed light or dark text color.
 
 With **Text shadow** set to **Automatic**, panels, search and menus add shadows only to light text when needed. Dark text stays shadow-free. Select **On** to give dark text a soft light shadow.
 
-Open **Settings for this panel → Theme & materials → Text readability → Advanced options** to customize **Text shadow** and **Text contrast backing**. Backing changes the entire panel background and disables local color selection. To use both automatic effects, turn backing off and set **Text shadow** to **Automatic**. Global settings for both options and **Shadow style** are on the main **Theme & materials** page.
+Open **Settings for this panel → Theme & materials → Text readability → Advanced options** to customize **Text shadow** and **Text contrast backing**. With backing on, the panel uses one text color based on the theme, solid fill or your manual choice. It darkens or lightens the background only when sampled contrast is low. Global settings for both options and **Shadow style** are on the main **Theme & materials** page.
 
-Liquid Glass and translucent solid colors sample the wallpaper. Reduced-strength Acrylic and Mica also account for the material tint and approximate blur. Still images work with refraction off. Animated wallpapers require **Live wallpaper refraction**. Mica continues to use the Windows wallpaper. When sampling is unavailable, the panel uses the material and theme colors.
+Liquid Glass and translucent solid colors sample the wallpaper. Acrylic and Mica sample it when the current theme and material strength allow it to affect readability. Still images work with refraction off. Animated wallpapers require **Live wallpaper refraction**. Mica continues to use the Windows wallpaper. When sampling is unavailable, the panel uses the material and theme colors. Fine patterns, moving content and other windows can cause actual contrast to differ from the estimate.
 
 ### GPU acceleration
 

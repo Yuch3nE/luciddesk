@@ -382,8 +382,8 @@ fn static_glass_survives_a_brightness_only_first_paint() {
     let sample = glass.sample().unwrap();
     assert!(sample.same(&ink.sample().unwrap()));
     let rect = [10., 10., 20., 20.];
-    assert!(old.worst_rgb(rect, true)[0] > 0.9);
-    assert!(sample.worst_rgb(rect, true)[0] < 0.1);
+    assert!(old.panel_grid(rect).iter().all(|rgb| rgb[0] > 0.9));
+    assert!(sample.panel_grid(rect).iter().all(|rgb| rgb[0] < 0.1));
 }
 
 #[cfg(test)]
@@ -720,6 +720,8 @@ fn current_wallpaper_reaches_the_glass_brush() {
     }
     assert!(pane.update_refraction(true, true, 240, 150, 20.).unwrap());
     assert!(pane.glass_sample().is_some());
+    let glass = luciddesk_core::Backdrop::LiquidGlass;
+    assert_eq!(pane.ink_material(glass, true), glass);
     let start = Instant::now();
     loop {
         assert!(!pane.update_refraction(false, true, 240, 150, 20.).unwrap());
@@ -732,6 +734,8 @@ fn current_wallpaper_reaches_the_glass_brush() {
         );
         std::thread::sleep(Duration::from_millis(20));
     }
+    assert!(matches!(pane.ink_material(glass, true),
+        luciddesk_core::Backdrop::Solid { opacity, .. } if (opacity - 0.28).abs() < 1. / 255.));
     assert!(!pane.update_refraction(false, false, 240, 150, 20.).unwrap());
     assert!(pane.glass_sample().is_none());
     assert!(pane.has_glass());

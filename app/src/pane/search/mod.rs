@@ -1119,7 +1119,7 @@ pub(super) fn create(
                 return Some(result);
             }
             let refract = super::interface_flags::refract_wallpaper();
-            if refract || surface.is_some_and(|s| s.auto_ink || s.glass_protection) {
+            if refract || surface.is_some_and(|s| s.auto_ink || s.protect_text) {
                 use super::acrylic::refraction::{FRAME, WATCH};
                 let live_update = super::interface_flags::LIVE_REFRACTION.get()
                     && (msg == FRAME || (msg == WM_TIMER && wp == WATCH));

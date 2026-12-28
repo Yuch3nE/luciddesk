@@ -23,7 +23,33 @@ pub(in crate::pane) enum MaterialChange {
     Refract,
 }
 
+pub(super) fn solid_backdrop(tint: Color) -> Backdrop {
+    Backdrop::Solid {
+        color: u32::from_be_bytes([0, tint.R, tint.G, tint.B]),
+        opacity: f32::from(tint.A) / 255.,
+    }
+}
+
 impl Acrylic {
+    /// Match what the pane actually displays, including the non-refracting
+    /// glass tint, Mica's acrylic fallback and the opaque system fallback.
+    pub(in crate::pane) fn ink_material(&self, material: Backdrop, dark: bool) -> Backdrop {
+        let effective = match material.base() {
+            Backdrop::LiquidGlass => self.glass_ink_material(),
+            Backdrop::Acrylic | Backdrop::Mica | Backdrop::MicaAlt => {
+                self.effect_uses_wallpaper().map(|wallpaper| {
+                    if wallpaper {
+                        material
+                    } else {
+                        Backdrop::Acrylic.with_strength(material.strength().unwrap_or(50))
+                    }
+                })
+            }
+            _ => Some(material),
+        };
+        effective.unwrap_or_else(|| solid_backdrop(effects::fallback_color(material, dark)))
+    }
+
     pub(in crate::pane) fn set_material(&self, material: Backdrop, dark: bool, change: MaterialChange) -> Result<()> {
         #[cfg(test)]
         if self.fail_material_once.replace(false) {

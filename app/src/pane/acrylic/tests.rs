@@ -167,6 +167,10 @@ fn missing_wallpaper_uses_acrylic_then_opaque_color_without_hiding_content() {
                     Backdrop::Acrylic.with_strength(requested.strength().unwrap_or(50)),
                     dark,
                 );
+                assert_eq!(
+                    acrylic.ink_material(requested, dark),
+                    Backdrop::Acrylic.with_strength(requested.strength().unwrap_or(50))
+                );
                 acrylic.assert_content_visible(true);
             }
         }
@@ -174,6 +178,11 @@ fn missing_wallpaper_uses_acrylic_then_opaque_color_without_hiding_content() {
         acrylic.unavailable_backdrops.set((true, true));
         acrylic.material(Backdrop::Mica, dark).unwrap();
         acrylic.assert_solid_color(if dark { 0x0020_2020 } else { 0x00f3_f3f3 }, 1.0);
+        let effective = acrylic.ink_material(Backdrop::Mica, dark);
+        assert_eq!(effective, Backdrop::Solid {
+            color: if dark { 0x0020_2020 } else { 0x00f3_f3f3 }, opacity: 1.,
+        });
+        assert!(!super::tone::MaterialTone::new(effective, dark).needs_wallpaper(dark));
         assert!(acrylic.material_brush.borrow().is_none());
         assert!(!acrylic.has_host_backdrop());
         acrylic.assert_content_visible(true);

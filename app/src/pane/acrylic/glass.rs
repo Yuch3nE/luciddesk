@@ -434,6 +434,18 @@ impl Acrylic {
         self.glass.borrow().as_ref()?.wallpaper.sample()
     }
 
+    pub(super) fn glass_ink_material(&self) -> Option<luciddesk_core::Backdrop> {
+        let slot = self.glass.borrow();
+        let glass = slot.as_ref()?;
+        Some(if glass.source == glass.clear {
+            // With refraction off we still sample for ink, but the actual
+            // desktop is covered only by the flat fallback tint.
+            super::material::solid_backdrop(fallback_tint(glass.dark, glass.strength))
+        } else {
+            luciddesk_core::Backdrop::LiquidGlass.with_strength(glass.strength)
+        })
+    }
+
     pub(in crate::pane) fn resize_glass(&self, width: u32, height: u32, radius: f32) -> Result<()> {
         self.last_corner_radius.set(radius);
         if let Some(glass) = self.glass.borrow_mut().as_mut() {

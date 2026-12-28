@@ -5,6 +5,8 @@
     clippy::cast_sign_loss
 )]
 
+pub(super) mod readability;
+
 /// Local surfaces only: never fill the pane body with these colors.
 pub(super) struct MaterialChrome {
     pub tab_active: windows_canvas::ColorF,
@@ -287,27 +289,25 @@ impl PanelContrast {
     }
 }
 
-/// The last painted area and target, shared by desktop and search panes.
-/// Compare incoming samples with that target, not with an in-flight fade.
+/// Desktop and search panes share one backing policy. Keep the target separate
+/// from its animation, so a fade never makes a static wallpaper look dirty.
 #[derive(Default)]
 pub(super) struct ProtectionScrim {
     bounds: [f32; 4],
     light_text: bool,
-    base: f32,
-    target: f32,
+    enabled: bool,
+    sample: Option<super::acrylic::refraction::Sample>,
+    backing: readability::Backing,
+    motion: Option<luciddesk_window::controls::motion::ScalarMotion>,
 }
 
 impl ProtectionScrim {
     pub(super) fn target(&self) -> f32 {
-        self.target
+        self.backing.scrim
     }
 
-    fn resolve(&self, sample: Option<&super::acrylic::refraction::Sample>) -> f32 {
-        if self.base > 0.0 && let Some(sample) = sample {
-            let worst = sample.worst_rgb(self.bounds, self.light_text);
-            return protect_glass_scrim(self.base, worst, self.light_text);
-        }
-        self.base
+    fn sampled(&self, sample: &super::acrylic::refraction::Sample) -> readability::Backing {
+        readability::Backing::for_backgrounds(&sample.panel_grid(self.bounds), self.light_text)
     }
 
     pub(super) fn update(
@@ -317,53 +317,100 @@ impl ProtectionScrim {
         bounds: [f32; 4],
         sample: Option<&super::acrylic::refraction::Sample>,
     ) -> f32 {
+        let sample = sample.filter(|_| enabled);
+        if let (Some(old), Some(new)) = (&self.sample, sample)
+            && self.bounds.map(f32::to_bits) == bounds.map(f32::to_bits)
+            && self.light_text == contrast.light_text && old.same(new)
+        {
+            return self.target();
+        }
+        self.enabled = enabled;
         self.bounds = bounds;
         self.light_text = contrast.light_text;
-        self.base = if enabled { contrast.scrim } else { 0.0 };
-        self.target = self.resolve(sample);
-        self.target
+        self.sample = sample.cloned();
+        self.backing = match sample {
+            Some(s) => self.sampled(s),
+            None => readability::Backing {
+                scrim: if enabled { contrast.scrim } else { 0. },
+                min_alpha: 0.,
+            },
+        };
+        self.target()
     }
 
-    pub(super) fn needs_repaint(&self, sample: Option<&super::acrylic::refraction::Sample>) -> bool {
-        (self.resolve(sample) - self.target).abs() > 0.015
+    pub(super) fn paint(
+        &mut self,
+        enabled: bool,
+        contrast: &mut PanelContrast,
+        bounds: [f32; 4],
+        sample: Option<&super::acrylic::refraction::Sample>,
+        animate: Option<std::time::Instant>,
+    ) -> bool {
+        use luciddesk_window::controls::motion::ScalarMotion;
+        const FADE: std::time::Duration = std::time::Duration::from_millis(220);
+        let was_enabled = self.enabled;
+        let old = self.target();
+        let target = self.update(enabled, contrast, bounds, sample);
+        // Preserve the toggle animation. If the wallpaper gets harder to read
+        // while protection is on, increase coverage immediately.
+        let (scrim, playing) = match (&mut self.motion, animate) {
+            (Some(motion), Some(now)) if !was_enabled || target <= old => {
+                motion.retarget(target, now, true, FADE)
+            }
+            _ => {
+                self.motion = Some(ScalarMotion::settled(target));
+                (target, false)
+            }
+        };
+        contrast.scrim = scrim;
+        playing
+    }
+
+    /// Adaptive labels have their own probes. Fixed text and opaque materials
+    /// use the effective backing, or a conservative bound for a missing sample.
+    pub(super) fn min_alpha(
+        &self, contrast: &PanelContrast, material: luciddesk_core::Backdrop, dark: bool,
+    ) -> f32 {
+        if self.sample.is_some() {
+            return self.backing.min_alpha;
+        }
+        let light = contrast.light_text;
+        let tone = super::acrylic::tone::MaterialTone::new(material, dark);
+        if light && contrast.scrim <= 0. && let Some(peak) = tone.dark_native_ceiling() {
+            // White at this opacity over black is a lower bound for the glyph.
+            return readability::required_alpha([0.; 3], peak, true, 0.);
+        }
+        let worst = tone.limit(light);
+        let bg = readability::blend(worst, !light, contrast.scrim);
+        readability::required_alpha(bg, luminance(readability::painted(bg)), light, 0.)
+    }
+
+    pub(super) fn needs_repaint(&mut self, sample: Option<&super::acrylic::refraction::Sample>) -> bool {
+        if !self.enabled {
+            return false;
+        }
+        let (Some(old), Some(new)) = (&self.sample, sample) else {
+            return self.sample.is_some() != sample.is_some();
+        };
+        if old.same(new) {
+            return false;
+        }
+        let next = self.sampled(new);
+        let delta = next.scrim - self.target();
+        if next.min_alpha.to_bits() != self.backing.min_alpha.to_bits() || delta > 0. || delta < -0.015 {
+            new.ink_changed();
+            return true;
+        }
+        // Keep the last painted target for hysteresis, but release the old
+        // grid and skip all further notifications for this checked frame.
+        self.sample = Some(new.clone());
+        false
     }
 }
 
 #[inline]
 fn luminance(rgb: [f32; 3]) -> f32 {
     luciddesk_window::control_style::relative_luminance_f32(rgb)
-}
-
-fn solve_scrim(worst: [f32; 3], light: bool, target_contrast: f32) -> f32 {
-    let contrast = |alpha: f32| {
-        let background =
-            luminance(worst.map(|c| c * (1.0 - alpha) + if light { 0.0 } else { alpha }));
-        if light {
-            1.05 / (background + 0.05)
-        } else {
-            (background + 0.05) / 0.05
-        }
-    };
-    if contrast(0.0) >= target_contrast {
-        return 0.0;
-    }
-    let (mut lower, mut upper) = (0.0, 1.0);
-    for _ in 0..16 {
-        let mid = (lower + upper) * 0.5;
-        if contrast(mid) >= target_contrast {
-            upper = mid;
-        } else {
-            lower = mid;
-        }
-    }
-    upper
-}
-
-/// Keep Liquid Glass's light frosted veil on ordinary wallpapers while ensuring
-/// WCAG AA (4.5:1) minimum contrast when a panel sits over an extreme opposite
-/// wallpaper patch (e.g. Dark theme + clear glass over pure white wallpaper).
-pub(super) fn protect_glass_scrim(base_scrim: f32, worst_rgb: [f32; 3], light_text: bool) -> f32 {
-    base_scrim.max(solve_scrim(worst_rgb, light_text, 4.5))
 }
 
 pub fn panel_contrast(
@@ -373,91 +420,28 @@ pub fn panel_contrast(
     native: bool,
 ) -> PanelContrast {
     use luciddesk_core::{Backdrop, PanelText};
-    let forced = match mode {
-        PanelText::Auto => None,
-        PanelText::Light => Some(true),
-        PanelText::Dark => Some(false),
-    };
-    // Standard material recipes already provide a stable theme-colored base.
-    // Add protection for custom transparency/strength and manual overrides.
-    if !native
-        || (backdrop.base() != Backdrop::LiquidGlass && !matches!(
-            backdrop,
-            Backdrop::Solid { .. } | Backdrop::Translucent { .. }
-        ) && backdrop.strength().unwrap_or(50) >= 50
-            && forced.is_none_or(|light| light == dark))
-    {
-        return PanelContrast {
-            light_text: forced.unwrap_or(dark),
-            scrim: 0.0,
-        };
-    }
-    if backdrop.base() == Backdrop::LiquidGlass {
-        let light = forced.unwrap_or(dark);
-        let strength = backdrop.strength().unwrap_or(50);
-        // When the user explicitly forces opposite-polarity text (e.g. white text
-        // on a Light glass theme), thicker glass tint works *against* the text
-        // instead of helping it. Solve against the actual worst-case glass tint.
-        if light != dark {
-            let alpha = super::acrylic::glass_tint_alpha(strength, dark);
-            let tint = if dark {
-                [0.048, 0.060, 0.088]
-            } else {
-                [0.976, 0.984, 0.998]
-            };
-            let worst = if light {
-                tint.map(|c| c * alpha + 1.0 - alpha)
-            } else {
-                tint.map(|c| c * alpha)
-            };
-            return PanelContrast {
-                light_text: light,
-                scrim: solve_scrim(worst, light, 7.0),
-            };
-        }
-        // Higher Liquid Glass strength already carries a thicker same-polarity
-        // base tint, so keep the baseline backing translucent and let
-        // `protect_glass_scrim` deepen it dynamically only over extreme wallpapers.
-        let scrim = if light {
-            super::acrylic::glass_strength_ramp(strength, 0.32, 0.22, 0.10)
-        } else {
-            super::acrylic::glass_strength_ramp(strength, 0.36, 0.26, 0.12)
-        };
-        return PanelContrast { light_text: light, scrim };
-    }
-    let (low, high, nominal) = if let Backdrop::Solid { color, opacity } = backdrop {
-        let rgb = [
-            (color >> 16 & 255) as f32 / 255.0,
-            (color >> 8 & 255) as f32 / 255.0,
-            (color & 255) as f32 / 255.0,
-        ];
-        let alpha = opacity.clamp(0.0, 1.0);
-        (
-            rgb.map(|c| c * alpha),
-            rgb.map(|c| c * alpha + 1.0 - alpha),
-            rgb,
-        )
+    use readability::{TEXT_CONTRAST, ratios, solve_scrim};
+    let nominal = if native && let Backdrop::Solid { color, .. } = backdrop.base() {
+        let (white, black) = ratios(luciddesk_window::control_style::relative_luminance(color));
+        white > black
     } else {
-        // Estimate how far a weakened native recipe can depart from its theme
-        // base. This changes continuously with strength, rather than jumping
-        // from a full scrim to none at the default value. Solid colors above
-        // use exact compositing bounds; native effects remain an estimate.
-        let base = if dark { 32.0 / 255.0 } else { 243.0 / 255.0 };
-        let coverage = (f32::from(backdrop.strength().unwrap_or(0)) / 50.0).min(1.0);
-        (
-            [base * coverage; 3],
-            [base * coverage + 1.0 - coverage; 3],
-            [base; 3],
-        )
+        dark
     };
-    let light = forced.unwrap_or_else(|| luminance(nominal) < 0.179);
-    let worst = if light { high } else { low };
-    // Leave contrast headroom for secondary text and selection fills, including
-    // black/white content behind a transparent solid material.
-    PanelContrast {
-        light_text: light,
-        scrim: solve_scrim(worst, light, 7.0),
-    }
+    let light_text = match mode {
+        PanelText::Auto => nominal,
+        PanelText::Light => true,
+        PanelText::Dark => false,
+    };
+    // An unsampled pane needs a safe starting point. Once the grid arrives
+    // the backing is solved against only the colors underneath this pane.
+    let scrim = if native {
+        let worst = super::acrylic::tone::MaterialTone::new(backdrop, dark).limit(light_text);
+        let target = if light_text == nominal { TEXT_CONTRAST } else { 7. };
+        solve_scrim(worst, light_text, target, 0.)
+    } else {
+        0.
+    };
+    PanelContrast { light_text, scrim }
 }
 
 /// Both pane hosts keep the resolved theme in the model between paints.
@@ -673,7 +657,8 @@ mod tests {
                     for behind in [0.0, 1.0] {
                         let rgb = [16, 8, 0].map(|shift| {
                             let c = ((color >> shift) & 255) as f32 / 255.0;
-                            (c * opacity + behind * (1.0 - opacity)) * (1.0 - style.scrim)
+                            let alpha = (opacity * 255.).round() / 255.;
+                            (c * alpha + behind * (1.0 - alpha)) * (1.0 - style.scrim)
                                 + style.base() * style.scrim
                         });
                         let l = luminance(rgb);
@@ -733,11 +718,11 @@ mod tests {
             assert!(forced.scrim > 0.0);
             let glass = panel_contrast(Backdrop::LiquidGlass, dark, PanelText::Auto, true);
             assert_eq!(glass.light_text, dark);
-            assert!(
-                (0.20..=0.30).contains(&glass.scrim),
-                "default Liquid Glass backing should stay a translucent frosted veil, got {}",
-                glass.scrim
-            );
+            let worst = super::super::acrylic::tone::MaterialTone::new(Backdrop::LiquidGlass, dark)
+                .limit(dark);
+            let guarded = readability::blend(worst, !dark, glass.scrim);
+            let (white, black) = readability::ratios(luminance(guarded));
+            assert!((if dark { white } else { black }) >= readability::TEXT_CONTRAST);
             let light_glass =
                 panel_contrast(Backdrop::LiquidGlass.with_strength(0), dark, PanelText::Auto, true);
             let dense_glass = panel_contrast(
@@ -793,18 +778,18 @@ mod tests {
             dark_on_dark.scrim
         );
 
-        // 2. Same-polarity Liquid Glass keeps light veil on normal wallpapers,
-        //    and dynamically lifts to >= 4.5:1 (WCAG AA) over extreme pure-white/black wallpapers.
+        // 2. An actual sample replaces the conservative startup estimate.
+        // A readable wallpaper needs no backing, even at the lowest strength.
         let clear_dark = panel_contrast(Backdrop::LiquidGlass.with_strength(0), true, PanelText::Auto, true);
         let normal_dark_bg = [0.25 * 0.92 + 0.06 * 0.08; 3];
         assert_eq!(
-            protect_glass_scrim(clear_dark.scrim, normal_dark_bg, true),
-            clear_dark.scrim,
-            "ordinary dark/mid wallpapers must preserve the light translucent glass veil"
+            readability::Backing::for_backgrounds(&[normal_dark_bg], true).scrim,
+            0.,
+            "ordinary dark/mid wallpapers must preserve the original material"
         );
         let white_wall_clear_dark = [0.048, 0.060, 0.088].map(|c| c * 0.08 + 0.92);
-        let lifted = protect_glass_scrim(clear_dark.scrim, white_wall_clear_dark, true);
-        assert!(lifted > clear_dark.scrim);
+        let lifted = readability::Backing::for_backgrounds(&[white_wall_clear_dark], true).scrim;
+        assert!(lifted > 0. && lifted <= clear_dark.scrim);
         assert!(
             contrast_ratio(white_wall_clear_dark, lifted, true) >= 4.49,
             "clear dark glass over pure white wallpaper must reach WCAG AA 4.5:1, got scrim={lifted}"
@@ -812,8 +797,8 @@ mod tests {
 
         let clear_light = panel_contrast(Backdrop::LiquidGlass.with_strength(0), false, PanelText::Auto, true);
         let black_wall_clear_light = [0.976, 0.984, 0.998].map(|c| c * 0.10);
-        let lifted_light = protect_glass_scrim(clear_light.scrim, black_wall_clear_light, false);
-        assert!(lifted_light > clear_light.scrim);
+        let lifted_light = readability::Backing::for_backgrounds(&[black_wall_clear_light], false).scrim;
+        assert!(lifted_light > 0. && lifted_light <= clear_light.scrim);
         assert!(
             contrast_ratio(black_wall_clear_light, lifted_light, false) >= 4.49,
             "clear light glass over pure black wallpaper must reach WCAG AA 4.5:1, got scrim={lifted_light}"

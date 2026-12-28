@@ -462,6 +462,7 @@ fn wallpaper_ink_respects_panel_text_and_backing() {
         model.borrow_mut().options.text_protection = backing;
         surface.apply_pane(hwnd, &model).unwrap();
         assert_eq!(surface.auto_ink, expected);
+        assert_eq!(surface.protect_text, backing);
     }
     model.borrow_mut().backdrop = Backdrop::Acrylic;
     surface.apply_pane(hwnd, &model).unwrap();
@@ -473,7 +474,18 @@ fn wallpaper_ink_respects_panel_text_and_backing() {
         };
         surface.apply_pane(hwnd, &model).unwrap();
         assert_eq!(surface.ink_source.is_some(), opacity < 1.0);
+        model.borrow_mut().options.text_protection = true;
+        surface.apply_pane(hwnd, &model).unwrap();
+        assert!(!surface.auto_ink);
+        assert_eq!(surface.protect_text, opacity < 1.0);
+        assert_eq!(surface.ink_source.is_some(), surface.protect_text);
+        model.borrow_mut().options.text_protection = false;
     }
+    model.borrow_mut().show_background = false;
+    model.borrow_mut().options.text_protection = true;
+    model.borrow_mut().backdrop = Backdrop::LiquidGlass;
+    surface.apply_pane(hwnd, &model).unwrap();
+    assert!(!surface.auto_ink && !surface.protect_text && surface.ink_source.is_none());
 }
 
 #[test]

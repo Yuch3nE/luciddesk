@@ -13,6 +13,9 @@ const SHADOW_FADE: Duration = Duration::from_millis(220);
 const SHADOW_RELEASE: Duration = Duration::from_millis(550);
 const SHADOW_HOLD: Duration = Duration::from_millis(750);
 
+type GlyphStyle = (f32, Option<f32>, Option<(f32, bool)>);
+type InkTarget = (bool, f32, Option<(f32, bool)>, f32);
+
 enum ShadowUpdate {
     None,
     Changed,
@@ -24,6 +27,10 @@ struct Probe {
     // A luminance probe can be narrower than the layout it colors.
     painted: RECT,
     light: bool,
+    // Zero until a secondary label uses the probe. Opaque labels avoid
+    // the extra compositing work on every live wallpaper frame.
+    min_alpha: f32,
+    base_alpha: f32,
     tone: f32,
     fade: Option<(Instant, f32)>,
     shadow: f32,
@@ -36,6 +43,31 @@ struct Probe {
 }
 
 impl Probe {
+    fn new(
+        painted: RECT,
+        (light, shadow, split, min_alpha): InkTarget,
+        base_alpha: f32,
+        from_theme: Option<f32>,
+        live_frame: Option<Instant>,
+    ) -> Self {
+        let tone = if light { 1. } else { 0. };
+        Self {
+            painted,
+            light,
+            min_alpha,
+            base_alpha,
+            tone: if split.is_some() { tone } else { from_theme.unwrap_or(tone) },
+            fade: None,
+            shadow,
+            desired_shadow: shadow,
+            shadow_hold_until: live_frame.filter(|_| shadow > 0.).map(|now| now + SHADOW_HOLD),
+            shadow_duration: SHADOW_FADE,
+            opacity: ScalarMotion::settled(shadow),
+            split,
+            edge: ScalarMotion::settled(split.map_or(0., |s| s.0)),
+        }
+    }
+
     fn update_shadow(&mut self, next: f32, live: bool, now: Instant) -> ShadowUpdate {
         self.desired_shadow = next;
         if !live {
@@ -146,6 +178,7 @@ pub(super) struct Ink {
     busy_until: Option<Instant>,
     scale: f32,
     default_tone: f32,
+    pub(super) default_min_alpha: f32,
     adaptive_shadow: bool,
     shadow_scale: f32,
     mode: AdaptiveText,
@@ -168,6 +201,7 @@ impl Default for Ink {
             busy_until: None,
             scale: 1.0,
             default_tone: 1.0,
+            default_min_alpha: 0.,
             adaptive_shadow: false,
             shadow_scale: 1.0,
             mode: AdaptiveText::Local,
@@ -180,6 +214,10 @@ impl Default for Ink {
 }
 
 impl Ink {
+    pub(super) fn has_sample(&self) -> bool {
+        self.sample.is_some()
+    }
+
     pub(super) fn has_live_sample(&self) -> bool {
         self.sample.as_ref().is_some_and(Sample::is_live)
     }
@@ -238,31 +276,27 @@ impl Ink {
 
     fn evaluate_target(
         sample: &Sample,
-        mode: AdaptiveText,
         panel_light: Option<bool>,
         bounds: [f32; 4],
         previous: Option<bool>,
         kind: ProbeKind,
         adaptive_shadow: bool,
         shadow_scale: f32,
-    ) -> (bool, f32, Option<(f32, bool)>) {
-        let (light, raw_shadow, split) = if mode == AdaptiveText::Panel {
-            let light = panel_light.unwrap_or_else(|| sample.evaluate_panel(bounds, previous));
-            let shadow = if adaptive_shadow {
-                sample.evaluate_shadow_for_ink(bounds, light)
-            } else {
-                0.0
-            };
-            (light, shadow, None)
-        } else {
-            sample.evaluate(bounds, previous, kind == ProbeKind::Text)
-        };
+        dim: bool,
+    ) -> InkTarget {
+        if let Some(light) = panel_light
+            && !dim && (!adaptive_shadow || !light)
+        {
+            return (light, 0., None, 0.);
+        }
+        let (light, raw_shadow, split, min_alpha) =
+            sample.label(bounds, previous, kind == ProbeKind::Text, panel_light, dim);
         let shadow = if shadow_scale < 0.999 {
             (raw_shadow * shadow_scale * 20.0).round() / 20.0
         } else {
             raw_shadow
         };
-        (light, shadow, split)
+        (light, shadow, split, min_alpha)
     }
 
     fn apply_sample_to_areas(&mut self, sample: &Sample) -> bool {
@@ -270,17 +304,15 @@ impl Ink {
         let prev_panel = self.panel_light;
         self.panel_light = (self.mode == AdaptiveText::Panel)
             .then(|| sample.evaluate_panel(self.panel_bounds, prev_panel));
-        // Fast path: in Panel mode with fixed shadows, unchanged whole-panel polarity
-        // means zero probes can change — O(1) across the entire panel.
+        // With fixed shadows, opaque labels can skip the individual comparisons.
         if self.mode == AdaptiveText::Panel
             && !self.adaptive_shadow
             && prev_panel.is_some()
             && self.panel_light == prev_panel
-            && self.areas.values().all(|p| p.split.is_none() && Some(p.light) == self.panel_light)
+            && self.areas.values().all(|p| p.base_alpha >= 1. && p.split.is_none() && Some(p.light) == self.panel_light)
         {
             return false;
         }
-        let mode = self.mode;
         let panel_light = self.panel_light;
         let adaptive_shadow = self.adaptive_shadow;
         let shadow_scale = self.shadow_scale;
@@ -290,18 +322,20 @@ impl Ink {
             .map_or_else(Instant::now, |frame| frame.max(Instant::now()));
         for (&(area, kind), probe) in &mut self.areas {
             let bounds = area.map(|n| n as f32);
-            let (light, shadow, split) = Self::evaluate_target(
+            let (light, shadow, split, min_alpha) = Self::evaluate_target(
                 sample,
-                mode,
                 panel_light,
                 bounds,
                 Some(probe.light),
                 kind,
                 adaptive_shadow,
                 shadow_scale,
+                probe.base_alpha < 1.,
             );
-            let mut probe_changed =
-                split != probe.split || (split.is_none() && light != probe.light);
+            let visible = |floor: f32| floor.max(probe.base_alpha).to_bits();
+            let mut probe_changed = visible(min_alpha) != visible(probe.min_alpha)
+                || split != probe.split || (split.is_none() && light != probe.light);
+            probe.min_alpha = min_alpha;
             if adaptive_shadow {
                 match probe.update_shadow(shadow, live, now) {
                     ShadowUpdate::Changed => {
@@ -448,7 +482,9 @@ impl Ink {
         fallback: Option<&Brush>,
         paint: impl Fn(&Brush),
     ) -> Result<()> {
-        let (tone, opacity, split) = self.style(bounds, Some(painted));
+        let ((tone, opacity, split), adjusted) = self.label_style(bounds, Some(painted), alpha);
+        let fallback = fallback.filter(|_| adjusted.to_bits() == alpha.to_bits());
+        let alpha = adjusted;
         let draw = |tone: f32, local: Option<f32>| -> Result<()> {
             target.select_text_shadow_scaled(tone, local, alpha);
             if tone.to_bits() == self.default_tone.to_bits()
@@ -510,72 +546,71 @@ impl Ink {
         &mut self,
         bounds: [f32; 4],
         layout: Option<Rect>,
-    ) -> (f32, Option<f32>, Option<(f32, bool)>) {
-        let Some(sample) = &self.sample else {
-            return (self.default_tone, None, None);
-        };
-        let kind = if layout.is_some() { ProbeKind::Text } else { ProbeKind::Icon };
-        let key = bounds.map(|n| n.round() as i32);
-        let area = key.map(|n| n as f32);
-        let key = (key, kind);
-        let mode = self.mode;
-        let panel_light = self.panel_light;
-        let adaptive_shadow = self.adaptive_shadow;
-        let shadow_scale = self.shadow_scale;
+    ) -> GlyphStyle {
+        self.label_style(bounds, layout, 1.).0
+    }
+
+    fn painted_bounds(&self, [x, y, w, h]: [f32; 4], layout: Option<Rect>) -> RECT {
         // Cover shadow taps, subpixel alignment and the pressed button offset.
-        let [x, y, w, h] = bounds;
         let rect = layout.unwrap_or_else(|| Rect::from_xywh(x, y, w, h));
         let scale = self.scale;
         let pad = 3.2 * scale + 1.0;
-        let painted = RECT {
+        RECT {
             left: (rect.left * scale - pad).floor() as i32,
             top: (rect.top * scale - pad).floor() as i32,
             right: (rect.right * scale + pad).ceil() as i32,
             bottom: (rect.bottom * scale + pad).ceil() as i32,
+        }
+    }
+
+    pub(super) fn label_style(
+        &mut self,
+        bounds: [f32; 4],
+        layout: Option<Rect>,
+        alpha: f32,
+    ) -> (GlyphStyle, f32) {
+        let dim = layout.is_some() && alpha > 0. && alpha < 1.;
+        let Some(sample) = &self.sample else {
+            let alpha = if dim { alpha.max(self.default_min_alpha) } else { alpha };
+            return ((self.default_tone, None, None), alpha);
         };
+        let kind = if layout.is_some() { ProbeKind::Text } else { ProbeKind::Icon };
+        let base_alpha = if dim { alpha } else { 1. };
+        let key = bounds.map(|n| n.round() as i32);
+        let area = key.map(|n| n as f32);
+        let key = (key, kind);
+        let panel_light = self.panel_light;
+        let adaptive_shadow = self.adaptive_shadow;
+        let shadow_scale = self.shadow_scale;
+        let painted = self.painted_bounds(bounds, layout);
         // Multiple runs can share a probe. Keep all their damage until the
         // next full layout, including when only one run was repainted.
         let probe = self.areas.entry(key)
-            .and_modify(|p| p.painted = super::redraw::union(p.painted, painted))
+            .and_modify(|p| {
+                p.painted = super::redraw::union(p.painted, painted);
+                p.base_alpha = p.base_alpha.min(base_alpha);
+            })
             .or_insert_with(|| {
                 if let Some(previous) = self.previous.remove(&key) {
-                    return Probe { painted, ..previous };
+                    let min_alpha = if dim { previous.min_alpha } else { 0. };
+                    return Probe { painted, min_alpha, base_alpha, ..previous };
                 }
-                let (light, shadow, split) = Self::evaluate_target(
+                let target = Self::evaluate_target(
                     sample,
-                    mode,
                     panel_light,
                     area,
                     None,
                     kind,
                     adaptive_shadow,
                     shadow_scale,
+                    dim,
                 );
-                let tone = if light { 1.0 } else { 0.0 };
-                let tone = if split.is_some() {
-                    tone
-                } else {
-                    self.from_theme.unwrap_or(tone)
-                };
-                let initial_hold = if sample.is_live() && shadow > 0.0 {
-                    self.frame.map(|now| now + SHADOW_HOLD)
-                } else {
-                    None
-                };
-                Probe {
-                    painted,
-                    light,
-                    tone,
-                    fade: None,
-                    shadow,
-                    desired_shadow: shadow,
-                    shadow_hold_until: initial_hold,
-                    shadow_duration: SHADOW_FADE,
-                    opacity: ScalarMotion::settled(shadow),
-                    split,
-                    edge: ScalarMotion::settled(split.map_or(0., |s| s.0)),
-                }
+                Probe::new(painted, target, base_alpha, self.from_theme, self.frame.filter(|_| sample.is_live()))
             });
+        if dim && probe.min_alpha == 0. {
+            // A previously opaque tab can become inactive without moving.
+            probe.min_alpha = sample.label(area, Some(probe.light), true, panel_light, true).3;
+        }
         let tone = probe.frame(self.frame.filter(|_| probe.split.is_none()));
         let mut animating = probe.fade.is_some();
         if animating {
@@ -636,7 +671,7 @@ impl Ink {
         if animating {
             self.pending.include_rect(probe.painted);
         }
-        (tone, opacity, split)
+        ((tone, opacity, split), if dim { alpha.max(probe.min_alpha) } else { alpha })
     }
 }
 
@@ -655,6 +690,27 @@ mod tests {
         let expected = ink.sample.as_ref().map(|_| 0.0);
         assert_eq!(ink.sample_style([0., 0., 20., 20.]), (1.0, expected));
         (tone, ink.finish())
+    }
+
+    #[test]
+    fn dim_text_invalidates_only_for_visible_alpha_changes() {
+        let mut ink = Ink::default();
+        let area = [30., 20., 130., 25.];
+        let layout = Some(Rect::from_xywh(30., 20., 130., 25.));
+        let render = |ink: &mut Ink, alpha| {
+            ink.begin(true, 1., 0., false, AdaptiveText::Panel, (200., 100.), None);
+            let (_, adjusted) = ink.label_style(area, layout, alpha);
+            assert!(!ink.finish());
+            adjusted
+        };
+        ink.sync(Some(Sample::uniform([255; 3])));
+        assert_eq!(render(&mut ink, 0.74), 0.74);
+        assert!(!ink.sync(Some(Sample::uniform([180; 3]))));
+        assert!(ink.sync(Some(Sample::uniform([118; 3]))));
+        assert_eq!(render(&mut ink, 0.74), 1.);
+        assert_eq!(render(&mut ink, 1.), 1.);
+        assert!(!ink.sync(Some(Sample::uniform([255; 3]))));
+        assert_eq!(render(&mut ink, 0.74), 0.74);
     }
 
     #[test]
@@ -936,6 +992,8 @@ mod tests {
         let mut probe = Probe {
             painted: RECT::default(),
             light: true,
+            min_alpha: 0.,
+            base_alpha: 1.,
             tone: 1.0,
             fade: None,
             shadow: 0.0,

@@ -2,6 +2,8 @@
 //! thread. A live host supplies one existing mip, never a full-size readback.
 use super::shader::{Params, Pipeline};
 use super::wallpaper::Region;
+use super::super::tone::MaterialTone;
+use crate::pane::theme::readability::{TEXT_CONTRAST, TextOpacity, painted, ratios};
 use std::{
     cell::Cell,
     rc::Rc,
@@ -34,40 +36,59 @@ fn luminance(rgb: [f32; 3]) -> f32 {
     luciddesk_window::control_style::relative_luminance_f32(rgb)
 }
 
-// Perceptual ink-polarity brightness: saturated midtones (such as vivid emerald
-// green or bright cyan ribbons) stay far more legible and visually coherent in
-// crisp white text with subtle shadow than flipping to patchy dark text.
-fn effective_luminance(rgb: [f32; 3]) -> (f32, f32, f32) {
-    let luma = luminance(rgb);
-    let max_c = rgb[0].max(rgb[1]).max(rgb[2]);
-    let min_c = rgb[0].min(rgb[1]).min(rgb[2]);
-    let chroma = (max_c - min_c).clamp(0.0, 1.0);
-    let effective = luma * (1.0 - 0.38 * chroma);
-    (effective, luma, chroma)
+// Black and white have equal contrast at sqrt(21):1 (relative luminance ~0.179).
+// Cap the reward there so excellent contrast in one spot cannot hide poor contrast elsewhere.
+const EQUAL_CONTRAST: f32 = 4.582_576;
+const INK_CROSSOVER: f32 = (EQUAL_CONTRAST - 1.) * 0.05;
+
+#[derive(Default)]
+struct Deficits {
+    sum: f32,
+    worst: f32,
+    second: f32,
 }
 
-const INK_CROSSOVER: f32 = 0.36;
-const INK_CROSSOVER_OFFSET: f32 = INK_CROSSOVER + 0.05;
-
-static INK_LOG_LUT: std::sync::LazyLock<[f32; 514]> = std::sync::LazyLock::new(|| {
-    let mut lut = [0.0f32; 514];
-    for (i, slot) in lut.iter_mut().take(513).enumerate() {
-        let l = i as f32 / 512.0;
-        *slot = ((l + 0.05) / INK_CROSSOVER_OFFSET).ln();
+impl Deficits {
+    fn record(&mut self, value: f32) {
+        self.sum += value;
+        self.second = self.second.max(self.worst.min(value));
+        self.worst = self.worst.max(value);
     }
-    lut[513] = lut[512];
-    lut
-});
+}
 
-/// Fast 2 KB L1-resident LUT for `((l + 0.05) / INK_CROSSOVER_OFFSET).ln()`
-/// over `l in [0.0, 1.0]` (< 2e-4 worst-case error at l=0, zero `ln` calls).
-#[inline]
-fn ink_log_contrast(l: f32) -> f32 {
-    let lut = &*INK_LOG_LUT;
-    let scaled = l.clamp(0.0, 1.0) * 512.0;
-    let i = scaled as usize;
-    let frac = scaled - i as f32;
-    lut[i] + (lut[i + 1] - lut[i]) * frac
+#[derive(Default)]
+struct InkContrast {
+    white: Deficits,
+    black: Deficits,
+}
+
+impl InkContrast {
+    fn record(&mut self, (white, black): (f32, f32)) {
+        self.white.record((EQUAL_CONTRAST - white).max(0.));
+        self.black.record((EQUAL_CONTRAST - black).max(0.));
+    }
+
+    fn light(&self, count: f32, previous: Option<bool>, margin: f32) -> bool {
+        // Hysteresis must never keep a failing color when the other meets AA
+        // throughout the measured region. Do not round ratios at the boundary.
+        let clears = |loss: &Deficits| loss.worst <= EQUAL_CONTRAST - TEXT_CONTRAST;
+        match (clears(&self.white), clears(&self.black), previous) {
+            (true, false, _) => return true,
+            (false, true, _) => return false,
+            (true, true, Some(light)) => return light,
+            _ => {}
+        }
+        // Add the second-worst point's shortfall below 3:1. A single stray
+        // highlight or dark speck contributes only to the average.
+        let cost = |loss: &Deficits| {
+            loss.sum / count + (loss.second - (EQUAL_CONTRAST - 3.)).max(0.)
+        };
+        let difference = cost(&self.white) - cost(&self.black);
+        match previous {
+            Some(light) if difference.abs() <= margin => light,
+            _ => difference < 0.,
+        }
+    }
 }
 
 impl Grid {
@@ -125,9 +146,8 @@ pub(in crate::pane) struct Sample {
     scale: f32,
     tile: bool,
     outside: [f32; 3],
-    // Approximate the material over the wallpaper without reading the composed desktop.
-    tint: [f32; 4],
-    blur: f32,
+    material: MaterialTone,
+    inv_height: f32,
 }
 
 impl Sample {
@@ -149,8 +169,8 @@ impl Sample {
             scale,
             tile: tile > 0.,
             outside: [r, g, b],
-            tint: [0.; 4],
-            blur: 0.,
+            material: MaterialTone::CLEAR,
+            inv_height: scale / params[0][1].max(1.),
         }
     }
     // Only capture-backed samples change continuously. A still wallpaper
@@ -171,43 +191,7 @@ impl Sample {
         material: luciddesk_core::Backdrop,
         dark: bool,
     ) -> Self {
-        use luciddesk_core::Backdrop;
-        match material.base() {
-            Backdrop::Solid { color, opacity } => {
-                let [_, r, g, b] = color.to_be_bytes();
-                self.tint = [
-                    r as f32 / 255.,
-                    g as f32 / 255.,
-                    b as f32 / 255.,
-                    opacity.clamp(0., 1.),
-                ];
-            }
-            Backdrop::Acrylic | Backdrop::Mica | Backdrop::MicaAlt => {
-                let (base, tint) = crate::pane::acrylic::material_colors(material, dark);
-                // Both layers in these recipes use the same neutral channel.
-                let coverage = 1. - (1. - base.A as f32 / 255.) * (1. - tint.A as f32 / 255.);
-                let c = tint.R as f32 / 255.;
-                self.tint = [c, c, c, coverage];
-                self.blur = if material.base() == Backdrop::Acrylic {
-                    12.
-                } else {
-                    32.
-                };
-            }
-            Backdrop::LiquidGlass => {
-                let alpha = crate::pane::acrylic::glass_tint_alpha(
-                    material.strength().unwrap_or(50),
-                    dark,
-                );
-                self.tint = if dark {
-                    [0.048, 0.060, 0.088, alpha]
-                } else {
-                    [0.976, 0.984, 0.998, alpha]
-                };
-                self.blur = 3.0;
-            }
-            _ => {}
-        }
+        self.material = MaterialTone::new(material, dark);
         self
     }
 
@@ -218,8 +202,8 @@ impl Sample {
             && self.scale == other.scale
             && self.tile == other.tile
             && self.outside == other.outside
-            && self.tint == other.tint
-            && self.blur == other.blur
+            && self.material == other.material
+            && self.inv_height == other.inv_height
     }
 
     #[inline]
@@ -239,6 +223,7 @@ impl Sample {
         grid.values[y * grid.width + x]
     }
 
+    #[inline]
     fn at(&self, x: f32, y: f32) -> Patch {
         if let Some(regions) = &self.regions {
             let (px, py) = (x * self.scale, y * self.scale);
@@ -256,80 +241,49 @@ impl Sample {
     }
 
     fn background_rgb(&self, x: f32, y: f32) -> ([f32; 3], bool) {
-        let r = self.blur;
-        let (patch, mut rgb) = if self.regions.is_none() {
-            let u = self.offset_u + x * self.scale_u;
-            let v = self.offset_v + y * self.scale_v;
-            let patch = self.at_uv(u, v);
-            let mut rgb = patch.rgb;
-            if r > 0. {
-                let du = r * self.scale_u;
-                let dv = r * self.scale_v;
-                for (nu, nv) in [(u + du, v), (u - du, v), (u, v + dv), (u, v - dv)] {
-                    let other = self.at_uv(nu, nv);
-                    rgb[0] += other.rgb[0];
-                    rgb[1] += other.rgb[1];
-                    rgb[2] += other.rgb[2];
-                }
-                rgb = rgb.map(|v| v * 0.2);
-            }
-            (patch, rgb)
-        } else {
-            let patch = self.at(x, y);
-            let mut rgb = patch.rgb;
-            if r > 0. {
-                for (dx, dy) in [(r, 0.), (-r, 0.), (0., r), (0., -r)] {
-                    let other = self.at(x + dx, y + dy);
-                    rgb[0] += other.rgb[0];
-                    rgb[1] += other.rgb[1];
-                    rgb[2] += other.rgb[2];
-                }
-                rgb = rgb.map(|v| v * 0.2);
-            }
-            (patch, rgb)
-        };
-        let alpha = self.tint[3];
-        for (c, tint) in rgb.iter_mut().zip(self.tint) {
-            *c += (tint - *c) * alpha;
-        }
-        (rgb, patch.detail && alpha < 0.35 && r == 0.)
-    }
-
-    fn background(&self, x: f32, y: f32) -> (f32, f32, f32, bool) {
-        let (rgb, textured) = self.background_rgb(x, y);
-        let (effective, raw, chroma) = effective_luminance(rgb);
-        (effective, raw, chroma, textured)
-    }
-
-    /// Sample the hardest-to-read background patch across `rect` (brightest for
-    /// white text, darkest for dark text) after blending the material tint.
-    pub(in crate::pane) fn worst_rgb(&self, [x, y, w, h]: [f32; 4], light_text: bool) -> [f32; 3] {
-        let mut worst = self.background_rgb(x + w * 0.5, y + h * 0.5).0;
-        let mut worst_luma = luminance(worst);
-        for row in 0..3 {
-            let py = y + h * (row as f32 + 0.5) / 3.0;
-            for col in 0..5 {
-                let px = x + w * (col as f32 + 0.5) / 5.0;
-                let rgb = self.background_rgb(px, py).0;
-                let luma = luminance(rgb);
-                if (light_text && luma > worst_luma) || (!light_text && luma < worst_luma) {
-                    worst = rgb;
-                    worst_luma = luma;
+        let patch = self.at(x, y);
+        let mut rgb = patch.rgb;
+        let radius = self.material.blur();
+        if radius > 0. {
+            // Use the same rotated ring and center weight as sampleSoft in
+            // glass.hlsl. The Windows blur is approximated by an axial cross.
+            let (a, b, weight) = if matches!(self.material, MaterialTone::Glass(_)) {
+                (0.7206 * radius, 0.2985 * radius, 0.18)
+            } else {
+                (radius, 0., 0.20)
+            };
+            for (dx, dy) in [(a, b), (-b, a), (-a, -b), (b, -a)] {
+                let tap = self.at(x + dx, y + dy);
+                for (i, channel) in rgb.iter_mut().enumerate() {
+                    *channel += (tap.rgb[i] - patch.rgb[i]) * weight;
                 }
             }
         }
-        worst
+        let detailed = patch.detail && matches!(
+            self.material, MaterialTone::Flat { alpha, .. } if alpha < 0.35
+        );
+        (painted(self.material.color(rgb, y * self.inv_height)), detailed)
+    }
+
+    /// Shared grid for a uniform panel ink and the optional contrast backing.
+    /// Keep the RGB samples: tinting a colorful background is nonlinear in luma.
+    pub(in crate::pane) fn panel_grid(&self, [x, y, w, h]: [f32; 4]) -> [[f32; 3]; 35] {
+        std::array::from_fn(|i| {
+            let px = x + w * ((i % 7) as f32 + 0.5) / 7.;
+            let py = y + h * ((i / 7) as f32 + 0.5) / 5.;
+            self.background_rgb(px, py).0
+        })
     }
 
     // Look for one stark dark-to-light boundary along the glyphs. Ignore
-    // saturated midtones and subtle ribbons so filenames and dates stay a
-    // single cohesive ink instead of slicing characters in half.
+    // subtle transitions so filenames and dates normally keep a single ink.
     fn split(&self, [x, y, w, h]: [f32; 4]) -> Option<(f32, bool)> {
         if w < 24. {
             return None;
         }
         let luma = |px| {
-            let [a, b, c] = [0.36, 0.5, 0.64].map(|row| self.background(px, y + h * row).0);
+            let [a, b, c] = [0.36, 0.5, 0.64]
+                .map(|row| luminance(self.background_rgb(px, y + h * row).0));
             a.min(b).max(a.max(b).min(c))
         };
         let columns = ((w / 4.).ceil() as usize).clamp(8, 96);
@@ -340,10 +294,10 @@ impl Sample {
         for col in 0..columns {
             let px = x + (col as f32 + 0.5) * step;
             let l = luma(px);
-            if (0.18..=0.52).contains(&l) {
+            if (INK_CROSSOVER..=0.52).contains(&l) {
                 continue;
             }
-            let light = l < 0.18;
+            let light = l < INK_CROSSOVER;
             if *first.get_or_insert(light) == light {
                 if right.is_some() {
                     return None;
@@ -369,7 +323,7 @@ impl Sample {
         // Estimate the fraction of each adjacent texel occupied by the left field
         // in approximate sRGB, so the split does not jump one whole tile at a time.
         let tile = self.mapping[2] / (self.grid.width as f32 * self.scale);
-        if self.regions.is_none() && tile <= 24. && self.blur == 0. {
+        if self.regions.is_none() && tile <= 24. && self.material.blur() == 0. {
             let [a, b, c, d] = [-1.5, -0.5, 0.5, 1.5].map(|t| luma(edge + tile * t).sqrt());
             if (a - d).abs() > 0.35 && (a < d) == light {
                 let fraction = |v: f32| ((v - d) / (a - d)).clamp(0., 1.);
@@ -380,16 +334,26 @@ impl Sample {
         (edge >= x + 7. && edge <= x + w - 7.).then_some((edge, light))
     }
 
-    fn sample_grid(&self, [x, y, w, h]: [f32; 4]) -> GridStats {
+    fn sample_grid(&self, [x, y, w, h]: [f32; 4], uniform: Option<bool>, dim: bool) -> GridStats {
         let mut stats = GridStats::default();
         let mut last = [0.0_f32; 7];
         for row in 0..3 {
             let py = y + h * (row as f32 + 0.5) / 3.0;
             for col in 0..7 {
-                let (l, raw, chroma, textured) =
-                    self.background(x + w * (col as f32 + 0.5) / 7.0, py);
+                let (rgb, textured) = self.background_rgb(x + w * (col as f32 + 0.5) / 7.0, py);
+                let l = luminance(rgb);
+                if dim {
+                    stats.opacity.record(rgb, l, uniform);
+                }
+                if uniform == Some(false) {
+                    // Fixed black ink uses neither a split nor an auto shadow.
+                    if stats.opacity.minimum(false) >= 1. {
+                        return stats;
+                    }
+                    continue;
+                }
                 stats.detail += i32::from(textured);
-                let edge = |a: f32, b: f32| a.min(b) < 0.18 && a.max(b) > 0.52;
+                let edge = |a: f32, b: f32| a.min(b) < INK_CROSSOVER && a.max(b) > 0.52;
                 if row > 0 && edge(last[col], l) {
                     stats.edges += 1;
                 }
@@ -397,41 +361,49 @@ impl Sample {
                     stats.edges += 1;
                 }
                 last[col] = l;
-                stats.strong_low += i32::from(l < 0.18);
+                stats.strong_low += i32::from(l < INK_CROSSOVER);
                 stats.strong_high += i32::from(l > 0.52);
-                // Only light glyphs need a local shadow estimate. Both colors
-                // still participate in the contrast score for ink selection.
-                let cr_white = 1.05 / (raw + 0.05);
-                let white_base = contrast_deficit(cr_white);
+                let ratios = ratios(l);
+                if uniform.is_none() {
+                    stats.contrast.record(ratios);
+                }
+                // Saturation can strengthen a white glyph's shadow, never bias ink selection.
+                let chroma = rgb[0].max(rgb[1]).max(rgb[2]) - rgb[0].min(rgb[1]).min(rgb[2]);
+                let white_base = contrast_deficit(ratios.0);
                 let vivid_boost = ((chroma - 0.35) / 0.40).clamp(0.0, 1.0)
-                    * ((raw - 0.32) / 0.20).clamp(0.0, 1.0);
+                    * ((l - 0.32) / 0.20).clamp(0.0, 1.0);
                 let white_deficit = (white_base + 0.58 * vivid_boost).clamp(0.0, 1.0);
-                stats.record_deficit(white_deficit);
-                stats.score += ink_log_contrast(l);
+                stats.shadow_deficits.record(white_deficit);
             }
         }
         stats
     }
 
-    // Compare average perceptual log contrast for white and black over the text
-    // area. Keep the previous ink near equal contrast so moving detail doesn't flicker.
+    // Keep the previous ink near equal contrast so moving detail doesn't flicker.
     pub(in crate::pane) fn evaluate(
         &self,
         area: [f32; 4],
         previous: Option<bool>,
         text: bool,
     ) -> (bool, f32, Option<(f32, bool)>) {
-        let stats = self.sample_grid(area);
-        // Wider hysteresis (+/-0.24) prevents back-and-forth flickering when a
-        // moving wallpaper hovers near the light/dark contrast crossover.
-        let threshold = match previous {
-            Some(true) => 0.24,
-            Some(false) => -0.24,
-            None => 0.,
-        };
-        let light = stats.score < 21. * threshold;
+        let (light, shadow, split, _) = self.label(area, previous, text, None, false);
+        (light, shadow, split)
+    }
+
+    /// A single pass supplies local ink, shadow, split and the minimum label
+    /// opacity. Uniform panel ink still needs opacity over each dim label.
+    pub(in crate::pane) fn label(
+        &self,
+        area: [f32; 4],
+        previous: Option<bool>,
+        text: bool,
+        uniform: Option<bool>,
+        dim: bool,
+    ) -> (bool, f32, Option<(f32, bool)>, f32) {
+        let stats = self.sample_grid(area, uniform, dim);
+        let light = uniform.unwrap_or_else(|| stats.contrast.light(21., previous, 0.24));
         let busy = stats.busy();
-        let split = if text && !busy && stats.strong_low > 0 && stats.strong_high > 0 {
+        let split = if uniform.is_none() && text && !busy && stats.strong_low > 0 && stats.strong_high > 0 {
             self.split(area)
         } else {
             None
@@ -444,32 +416,21 @@ impl Sample {
         } else {
             0.0
         };
-        (light, shadow, split)
+        (light, shadow, split, stats.opacity.minimum(light))
     }
 
-    /// Evaluate a single cohesive text polarity for an entire panel (Apple
-    /// Liquid Glass style). Uses a 7x5 grid across the panel with wider
-    /// hysteresis (+/-0.28) so the whole panel transitions cleanly in unison
-    /// without patchy per-row or mid-word polarity splits.
+    /// Use the same comparison on a 7x5 grid, with a wider margin before
+    /// switching every label on a panel at once.
     pub(in crate::pane) fn evaluate_panel(
         &self,
-        [x, y, w, h]: [f32; 4],
+        bounds: [f32; 4],
         previous: Option<bool>,
     ) -> bool {
-        let mut score = 0.0_f32;
-        for row in 0..5 {
-            let py = y + h * (row as f32 + 0.5) / 5.0;
-            for col in 0..7 {
-                let (l, _, _, _) = self.background(x + w * (col as f32 + 0.5) / 7.0, py);
-                score += ink_log_contrast(l);
-            }
+        let mut contrast = InkContrast::default();
+        for rgb in self.panel_grid(bounds) {
+            contrast.record(ratios(luminance(rgb)));
         }
-        let threshold = match previous {
-            Some(true) => 0.28,
-            Some(false) => -0.28,
-            None => 0.0,
-        };
-        score < 35.0 * threshold
+        contrast.light(35., previous, 0.28)
     }
 
     /// Compute local adaptive shadow strength for an individual label/icon
@@ -477,7 +438,7 @@ impl Sample {
     /// typography cohesive across the panel while protecting rows crossing
     /// bright ribbons or busy texture.
     pub(in crate::pane) fn evaluate_shadow_for_ink(&self, area: [f32; 4], light: bool) -> f32 {
-        if light { self.sample_grid(area).shadow() } else { 0.0 }
+        if light { self.sample_grid(area, Some(true), false).shadow() } else { 0.0 }
     }
 
     #[cfg(test)]
@@ -503,10 +464,9 @@ fn contrast_deficit(cr: f32) -> f32 {
 
 #[derive(Default)]
 struct GridStats {
-    score: f32,
-    white_sum: f32,
-    white_peak1: f32,
-    white_peak2: f32,
+    contrast: InkContrast,
+    opacity: TextOpacity,
+    shadow_deficits: Deficits,
     strong_low: i32,
     strong_high: i32,
     detail: i32,
@@ -514,16 +474,6 @@ struct GridStats {
 }
 
 impl GridStats {
-    fn record_deficit(&mut self, white: f32) {
-        self.white_sum += white;
-        if white >= self.white_peak1 {
-            self.white_peak2 = self.white_peak1;
-            self.white_peak1 = white;
-        } else if white > self.white_peak2 {
-            self.white_peak2 = white;
-        }
-    }
-
     fn busy(&self) -> bool {
         self.edges >= 8 || self.detail >= 6
     }
@@ -533,8 +483,8 @@ impl GridStats {
     // shadows, ignores single stray bright specks (uses 2nd-highest sample), and
     // scales smoothly over bright suns, vivid ribbons, and high-frequency detail.
     fn shadow(&self) -> f32 {
-        let mean = self.white_sum / 21.0;
-        let contrast_p = (0.55 * mean + 0.45 * self.white_peak2).clamp(0.0, 1.0);
+        let mean = self.shadow_deficits.sum / 21.0;
+        let contrast_p = (0.55 * mean + 0.45 * self.shadow_deficits.second).clamp(0.0, 1.0);
         let detail_p = ((self.detail - 2).max(0) as f32 / 12.0).clamp(0.0, 1.0);
         let edge_p = ((self.edges - 4).max(0) as f32 / 7.0).clamp(0.0, 1.0);
         let pressure = (contrast_p + detail_p * 0.65 + edge_p * 0.40).clamp(0.0, 1.0);
@@ -734,6 +684,17 @@ mod tests {
     }
 
     impl Sample {
+        pub(in crate::pane) fn uniform([r, g, b]: [u8; 3]) -> Self {
+            let patch = Patch {
+                rgb: [r, g, b].map(|c| f32::from(c) / 255.),
+                detail: false,
+            };
+            Self::new(
+                Arc::new(Grid { width: 1, height: 1, values: vec![patch] }),
+                &[[512., 256., 0., 1.], [64., 64., 640., 384.], [0.; 4], [0.; 4]],
+            )
+        }
+
         pub(in crate::pane) fn live_split_at(x: f32) -> Self {
             let mut sample = Self::split_at(x);
             sample.activity = Some(Default::default());
@@ -834,7 +795,7 @@ mod tests {
         let split = Sample::split_at(48.);
         assert_eq!(split.assess([0., 0., 32., 24.], None), (true, 0.));
         assert_eq!(split.assess([60., 0., 32., 24.], None), (false, 0.));
-        let edge = split.assess([0., 0., 96., 24.], None).1;
+        let edge = split.evaluate_shadow_for_ink([0., 0., 96., 24.], true);
         let pixels = crate::pane::assets::Pixels {
             width: 32,
             height: 16,
@@ -847,8 +808,7 @@ mod tests {
         };
         let params = [[32., 16., 0., 1.], [0., 0., 32., 16.], [0.; 4], [0.; 4]];
         let busy = Sample::new(Grid::still(&pixels), &params)
-            .assess([0., 0., 32., 16.], None)
-            .1;
+            .evaluate_shadow_for_ink([0., 0., 32., 16.], true);
         assert!(0. < edge && edge < busy);
     }
 
@@ -905,25 +865,44 @@ mod tests {
     }
 
     #[test]
+    fn glass_ink_invalidates_on_resize_theme_and_strength_even_with_the_same_grid() {
+        use luciddesk_core::Backdrop;
+        let source = Sample::uniform([118; 3]);
+        let glass = Backdrop::LiquidGlass;
+        let base = source.clone().through(glass, false);
+        assert!(base.same(&source.clone().through(glass, false)));
+        assert!(!base.same(&source.clone().through(glass, true)));
+        assert!(!base.same(&source.through(glass.with_strength(75), false)));
+        let mut taller = base.clone();
+        taller.inv_height *= 0.5;
+        assert!(!base.same(&taller));
+        assert_ne!(base.background_rgb(60., 225.).0, taller.background_rgb(60., 225.).0);
+    }
+
+    #[test]
     fn near_equal_contrast_keeps_previous_ink() {
         let params = [[32., 16., 0., 1.], [0., 0., 32., 16.], [0.; 4], [0.; 4]];
-        let sample = Sample::new(halves(158, 168), &params);
+        let sample = Sample::new(halves(117, 118), &params);
         for (x, initial) in [(0., true), (16., false)] {
             let area = [x, 0., 16., 16.];
             assert_eq!(sample.light(area, None), initial);
             assert!(sample.light(area, Some(true)));
             assert!(!sample.light(area, Some(false)));
+            assert_eq!(sample.evaluate_panel(area, None), initial);
+            assert!(sample.evaluate_panel(area, Some(true)));
+            assert!(!sample.evaluate_panel(area, Some(false)));
         }
-        let sample = Sample::new(halves(110, 210), &params);
+        // Only one color passes at #747474 and #777777. The previous
+        // color must yield even inside the usual hysteresis band.
+        let sample = Sample::new(halves(116, 119), &params);
         assert!(sample.light([0., 0., 16., 16.], Some(false)));
         assert!(!sample.light([16., 0., 16., 16.], Some(true)));
+        assert!(sample.evaluate_panel([0., 0., 16., 16.], Some(false)));
+        assert!(!sample.evaluate_panel([16., 0., 16., 16.], Some(true)));
     }
 
     #[test]
-    fn vivid_green_ribbon_keeps_unified_white_ink_with_shadow() {
-        // Dark blue next to a vivid emerald green ribbon (like Windows 11 wallpapers)
-        // must keep cohesive white text with protective shadow instead of slicing
-        // labels half-black / half-white.
+    fn vivid_green_uses_dark_ink_but_mixed_labels_keep_shadow_support() {
         let grid = Grid {
             width: 4,
             height: 1,
@@ -936,8 +915,11 @@ mod tests {
         };
         let params = [[64., 16., 0., 1.], [0., 0., 64., 16.], [0.; 4], [0.; 4]];
         let sample = Sample::new(Arc::new(grid), &params);
+        let green = [0., 0., 32., 16.];
+        assert_eq!(sample.evaluate(green, Some(true), true), (false, 0., None));
+        assert!(!sample.evaluate_panel(green, Some(true)));
         let (light, shadow, split) = sample.evaluate([0., 0., 64., 16.], None, true);
-        assert!(light, "vivid green ribbon should stay white ink");
+        assert!(light, "the navy side would be unreadable with dark ink");
         assert!(shadow >= 0.45, "vivid green ribbon should get shadow support, got {shadow}");
         assert_eq!(split, None, "vivid green ribbon must not slice a filename in half");
     }
@@ -1006,15 +988,57 @@ mod tests {
     }
 
     #[test]
-    fn ink_log_lut_matches_exact_natural_log() {
-        for i in 0..=1000u32 {
-            let l = i as f32 / 1000.0;
-            let exact = ((l + 0.05) / INK_CROSSOVER_OFFSET).ln();
-            let approx = ink_log_contrast(l);
-            assert!(
-                (approx - exact).abs() < 2e-4,
-                "LUT error too large at l={l}: approx={approx} exact={exact}"
-            );
+    fn uniform_backgrounds_choose_the_higher_contrast_ink_in_both_modes() {
+        use luciddesk_window::control_style::contrast_ratio;
+        let params = [[32., 16., 0., 1.], [0., 0., 32., 16.], [0.; 4], [0.; 4]];
+        let area = [0., 0., 32., 16.];
+        for gray in 0..=255u8 {
+            let sample = Sample::new(halves(gray, gray), &params);
+            let bg = u32::from(gray) * 0x0001_0101;
+            let white = contrast_ratio(bg, 0x00ff_ffff);
+            let black = contrast_ratio(bg, 0);
+            assert_eq!(sample.light(area, None), white > black, "local gray {gray}");
+            assert_eq!(sample.evaluate_panel(area, None), white > black, "panel gray {gray}");
+        }
+    }
+
+    #[test]
+    fn glass_tint_changes_ink_on_the_same_wallpaper() {
+        use luciddesk_core::Backdrop;
+        let params = [[32., 16., 0., 1.], [0., 0., 32., 16.], [0.; 4], [0.; 4]];
+        let area = [4., 4., 24., 8.];
+        let wallpaper = Sample::new(halves(96, 96), &params);
+        for dark in [false, true] {
+            let glass = wallpaper.clone().through(Backdrop::LiquidGlass, dark);
+            assert_eq!(glass.evaluate_panel(area, Some(!dark)), dark);
+            assert_eq!(glass.light(area, Some(!dark)), dark);
+        }
+    }
+
+    #[test]
+    fn repeated_poor_contrast_outweighs_marginal_gains_but_a_speck_does_not() {
+        // Each gray mildly favors one ink, but the spots would bring that ink
+        // below 2:1. The other ink clears 3:1 across the entire area.
+        for (base, spot, initial) in [(0.42, 0.80, true), (0.50, 0.15, false)] {
+            for rows in [3, 5] {
+                let h = rows as f32 * 16.;
+                let params = [[112., h, 0., 1.], [0., 0., 112., h], [0.; 4], [0.; 4]];
+                let area = [0., 0., 112., h];
+                for spots in 1..=2 {
+                    let mut values = vec![Patch { rgb: [base; 3], detail: false }; 7 * rows];
+                    values[..spots].fill(Patch { rgb: [spot; 3], detail: false });
+                    let grid = Grid { width: 7, height: rows, values };
+                    let sample = Sample::new(Arc::new(grid), &params);
+                    for previous in [None, Some(initial)] {
+                        let light = if rows == 3 {
+                            sample.light(area, previous)
+                        } else {
+                            sample.evaluate_panel(area, previous)
+                        };
+                        assert_eq!(light, if spots == 1 { initial } else { !initial });
+                    }
+                }
+            }
         }
     }
 }

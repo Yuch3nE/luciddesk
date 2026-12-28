@@ -12,23 +12,6 @@ fn rgb(value: u32) -> [f32; 3] {
         (value & 255) as f32,
     ]
 }
-// Non-separable luminosity/color blend, with gamut clipping preserving luminance.
-fn luminance(c: [f32; 3]) -> f32 {
-    0.3 * c[0] + 0.59 * c[1] + 0.11 * c[2]
-}
-fn set_luminance(c: [f32; 3], value: f32) -> [f32; 3] {
-    let delta = value - luminance(c);
-    let mut result = c.map(|v| v + delta);
-    let min = result.into_iter().fold(f32::INFINITY, f32::min);
-    if min < 0.0 {
-        result = result.map(|v| value + (v - value) * value / (value - min));
-    }
-    let max = result.into_iter().fold(f32::NEG_INFINITY, f32::max);
-    if max > 255.0 {
-        result = result.map(|v| value + (v - value) * (255.0 - value) / (max - value));
-    }
-    result
-}
 
 // Layout and bitmap sampling share the same logical coordinates.
 pub(super) const WIDTH: f32 = 240.0;
@@ -245,17 +228,7 @@ pub(super) fn fill_pixels_with(
     dark: bool,
     pixels: &mut Vec<u8>,
 ) -> Option<(u32, u32, u32, u32)> {
-    let (luminosity, tint) = if material.base() == Backdrop::LiquidGlass {
-        Default::default()
-    } else {
-        super::super::acrylic::material_colors(material, dark)
-    };
-    let lum = luminance([
-        luminosity.R as f32,
-        luminosity.G as f32,
-        luminosity.B as f32,
-    ]);
-    let neutral = [tint.R as f32, tint.G as f32, tint.B as f32];
+    let tone = super::super::acrylic::tone::MaterialTone::new(material, dark);
     let base = material.base();
     let strength = material.strength().unwrap_or(50);
     let glass_alpha = f32::from(super::super::acrylic::glass_coverage(strength)) / 255.;
@@ -288,14 +261,7 @@ pub(super) fn fill_pixels_with(
                 sample.mica
             }
             .map(f32::from);
-            // Same luminosity and tint blend as the native composition graph.
-            let toned = set_luminance(source, lum);
-            let result = mix(source, toned, luminosity.A as f32 / 255.0);
-            mix(
-                result,
-                set_luminance(neutral, luminance(result)),
-                tint.A as f32 / 255.0,
-            )
+            tone.color(source.map(|v| v / 255.), 0.5).map(|v| v * 255.)
         };
         let [r, g, b] = mix(background, color, sample.coverage).map(|v| v.round() as u8);
         [b, g, r, 255]

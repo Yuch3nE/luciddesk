@@ -559,7 +559,7 @@ where
                 return Some(0);
             }
             let refract = super::interface_flags::refract_wallpaper();
-            if refract || visible_surface.is_some_and(|s| s.auto_ink || s.glass_protection) {
+            if refract || visible_surface.is_some_and(|s| s.auto_ink || s.protect_text) {
                 use super::acrylic::refraction::{FRAME, WATCH};
                 let live_update = super::interface_flags::LIVE_REFRACTION.get()
                     && (message == FRAME || (message == WM_TIMER && wparam == WATCH));
@@ -586,7 +586,7 @@ where
                                 ink_timer::wallpaper_delay(redraw, refracted, delay)
                             };
                             ink_timer.request(hwnd, redraw, delay);
-                        } else if surface.glass_protection && renderer.protection_scrim_changed() {
+                        } else if surface.protect_text && renderer.protection_scrim_changed() {
                             invalidate(hwnd);
                         }
                     } else {

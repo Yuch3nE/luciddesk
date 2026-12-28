@@ -40,7 +40,6 @@ use text_layer::{Caption, Glyphs, Run};
 use viewport::{Viewport, ViewportKey};
 
 const IMAGE_UPLOADS_PER_FRAME: usize = 8;
-const PROTECTION_FADE: Duration = Duration::from_millis(220);
 
 /// Parameters shared by the content swap chain and the retained text layer.
 #[derive(Clone, Copy)]
@@ -79,7 +78,7 @@ pub struct Renderer {
     ink: ink::Ink,
     text_scene: Option<text_layer::Scene>,
     tab_page: tabview::PageEnter,
-    protection_scrim: Option<luciddesk_window::controls::motion::ScalarMotion>,
+    ink_material: Option<luciddesk_core::Backdrop>,
     protection_sample: Option<super::acrylic::refraction::Sample>,
     protection: super::theme::ProtectionScrim,
     pub(super) marquee: Option<luciddesk_core::RectDip>,
@@ -103,7 +102,7 @@ impl Renderer {
             ink: ink::Ink::default(),
             text_scene: None,
             tab_page: tabview::PageEnter::default(),
-            protection_scrim: None,
+            ink_material: None,
             protection_sample: None,
             protection: Default::default(),
             marquee: None,
@@ -116,11 +115,12 @@ impl Renderer {
     }
 
     pub(super) fn sync_ink(&mut self, surface: &super::composition::Surface) -> bool {
-        self.protection_sample = surface.glass_protection_sample();
+        self.ink_material = surface.ink_material();
+        self.protection_sample = surface.protection_sample();
         self.ink.sync(surface.ink_sample())
     }
 
-    pub(super) fn protection_scrim_changed(&self) -> bool {
+    pub(super) fn protection_scrim_changed(&mut self) -> bool {
         self.protection.needs_repaint(self.protection_sample.as_ref())
     }
 
@@ -150,7 +150,7 @@ impl Renderer {
         self.brushes = canvas::Brushes::default();
         *self.frame_cache.get_mut() = canvas::FrameCache::default();
         self.monitor = None;
-        self.protection_scrim = None;
+        self.ink_material = None;
         self.protection_sample = None;
         self.protection = Default::default();
     }
@@ -169,6 +169,32 @@ impl Renderer {
 
     pub(super) fn lift_tab(&mut self, lift: Option<super::tabs::drag::Lift>) {
         self.header.lift = lift;
+    }
+
+    fn frame_contrast(&mut self, paint: Paint<'_>, now: Instant) -> (PanelContrast, bool, bool) {
+        let model = paint.model;
+        let native = model.show_background && model.native_material;
+        let material = self.ink_material.unwrap_or(model.backdrop);
+        let mut contrast = super::theme::panel_contrast(material, model.dark, model.options.text, native);
+        let old_target = self.protection.target();
+        let old_alpha = self.ink.default_min_alpha;
+        let playing = self.protection.paint(
+            native && model.options.text_protection,
+            &mut contrast,
+            [0., 0., paint.width as f32 / paint.scale, paint.height as f32 / paint.scale],
+            self.protection_sample.as_ref(),
+            (paint.animate && native).then_some(now),
+        );
+        self.ink.default_min_alpha = if native && !self.ink.has_sample() {
+            self.protection.min_alpha(&contrast, material, model.dark)
+        } else {
+            0.
+        };
+        // A new backing or a panel-wide opacity change can coincide with a
+        // partial hover redraw, even if the backing settled without a fade.
+        let changed = self.protection.target().to_bits() != old_target.to_bits()
+            || self.ink.default_min_alpha.to_bits() != old_alpha.to_bits();
+        (contrast, playing, changed)
     }
 
     fn paint_to(
@@ -197,25 +223,12 @@ impl Renderer {
             self.monitor = Some(super::monitor::Drawing::new()?);
         }
         let now = Instant::now();
+        let (contrast, scrim_playing, contrast_changed) = self.frame_contrast(paint, now);
         let layout = self.viewport.sync(key, model, now, animate);
         let enter = self
             .tab_page
             .sample(now, animate, model.active_tab, &model.tabs);
-        let mut contrast = panel_contrast(model);
-        let target_scrim = self.protection.update(
-            model.show_background && model.native_material && model.options.text_protection,
-            &contrast,
-            [0., 0., paint.width as f32 / scale, paint.height as f32 / scale],
-            self.protection_sample.as_ref(),
-        );
-        let (scrim, scrim_playing) = match (&mut self.protection_scrim, animate && model.show_background && model.native_material) {
-            (Some(motion), true) => motion.retarget(target_scrim, now, true, PROTECTION_FADE),
-            _ => {
-                self.protection_scrim = Some(luciddesk_window::controls::motion::ScalarMotion::settled(target_scrim));
-                (target_scrim, false)
-            }
-        };
-        contrast.scrim = scrim;
+        let scrim = contrast.scrim;
         let playing = enter.is_some() || layout.scrolling || scrim_playing;
 
         // Merge wallpaper damage only if both layers still have the same layout.
@@ -223,6 +236,7 @@ impl Renderer {
             .filter(|_| {
                 layout.unchanged
                     && !playing
+                    && !contrast_changed
                     && layout.content_dy.abs() < 0.01
                     && model.monitor.is_none()
                     && !model.collapsed

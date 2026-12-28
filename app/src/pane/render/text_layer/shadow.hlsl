@@ -3,7 +3,7 @@
 struct Run {
     float4 bounds;
     float4 ink;     // left and right tone, split x, inverse label opacity
-    float4 shadow;  // left opacity, right opacity, unused, mask top padding
+    float4 shadow;  // left opacity, right opacity, glyph opacity scale, mask top padding
     float4 baseline; // signed offsets from snapped baselines, line boundary, enabled
 };
 cbuffer Frame : register(b0) {
@@ -75,6 +75,9 @@ float4 pixel(Vertex input) : SV_Target {
     float tone = leftSide ? r.ink.x : r.ink.y;
     int3 at = int3(int2(p),0);
     float4 glyph = lerp(dark.Load(at), light.Load(at), tone);
+    // Both cached masks contain the original text opacity. Scale premultiplied
+    // color with alpha, preserving opaque color glyphs and the shadow coverage.
+    if (r.shadow.z > 1) glyph *= min(r.shadow.z, rcp(max(glyph.a, 0.0001)));
     float op = leftSide ? r.shadow.x : r.shadow.y;
     if (op <= 0 || glyph.a >= 1) return glyph;
     float shade = 1 - tone;

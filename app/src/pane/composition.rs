@@ -37,7 +37,7 @@ pub struct Surface {
     pane_shadow: Option<(bool, bool, super::interface_flags::SystemCorners)>,
     pub pane_border: bool,
     pub(super) auto_ink: bool,
-    pub(super) glass_protection: bool,
+    pub(super) protect_text: bool,
     ink_source: Option<std::cell::RefCell<super::acrylic::refraction::Refraction>>,
     pub pane_corner_radius: f32,
     dark: bool,
@@ -357,7 +357,7 @@ impl Surface {
                 pane_shadow: None,
                 pane_border: true,
                 auto_ink: false,
-                glass_protection: false,
+                protect_text: false,
                 ink_source: None,
                 pane_corner_radius: luciddesk_core::PaneOptions::DEFAULT.corner_radius,
                 dark: true,
@@ -377,36 +377,29 @@ impl Surface {
     /// Apply the same material, preview and frame policy to every pane. Release
     /// the model borrow before calling DWM, which can dispatch window messages.
     pub(super) fn apply_pane(&mut self, hwnd: HWND, model: &std::cell::RefCell<super::GroupModel>) -> Result<()> {
-        let (dark, mut backdrop, preview, show_background) = {
+        let (dark, mut backdrop, preview, show_background, adaptive, protected) = {
             let m = model.borrow();
             self.pane_corner_radius = super::interface_flags::pane_corner_radius(m.options.corner_radius);
             self.pane_border = m.options.border;
-            // Explicit contrast backing already guarantees contrast against its own tint.
-            self.auto_ink = m.show_background
-                && m.options.text == luciddesk_core::PanelText::Auto
-                && m.options.adaptive_text != luciddesk_core::AdaptiveText::Off
-                && !m.options.text_protection
-                && match m.backdrop.base() {
-                    Backdrop::LiquidGlass => true,
-                    Backdrop::Solid { opacity, .. } => opacity < 1.0,
-                    Backdrop::Acrylic | Backdrop::Mica => m.backdrop.strength().unwrap_or(50) < 50,
-                    _ => false,
-                };
-            self.glass_protection = m.show_background
-                && m.options.text_protection
-                && m.backdrop.base() == Backdrop::LiquidGlass;
-            (m.dark, m.backdrop, m.material_preview == Some(m.backdrop), m.show_background)
+            let adaptive = m.options.text == luciddesk_core::PanelText::Auto
+                && m.options.adaptive_text != luciddesk_core::AdaptiveText::Off;
+            (m.dark, m.backdrop, m.material_preview == Some(m.backdrop), m.show_background,
+                adaptive, m.options.text_protection)
         };
         if !show_background {
             backdrop = Backdrop::Translucent { opacity: 0.0 };
         }
         self.theme(hwnd, dark);
         self.set_material(hwnd, backdrop, preview)?;
-        if matches!(backdrop.base(), Backdrop::Acrylic | Backdrop::Mica) {
-            // An opaque system fallback has no wallpaper contribution.
-            self.auto_ink &= self.acrylic.as_ref().and_then(|a| a.effect_uses_wallpaper()).is_some();
-        }
-        if self.auto_ink && !self.uses_glass() {
+        // The effective brush can differ from the request on older Windows or
+        // with transparency effects disabled. Only track a visible source.
+        let sample = show_background && (adaptive || protected)
+            && self.ink_material().is_some_and(|material| {
+                super::acrylic::tone::MaterialTone::new(material, dark).needs_wallpaper(dark)
+            });
+        self.auto_ink = sample && adaptive && !protected;
+        self.protect_text = sample && protected;
+        if sample && !self.uses_glass() {
             self.ink_source.get_or_insert_with(Default::default);
         } else {
             self.ink_source = None;
@@ -436,25 +429,26 @@ impl Surface {
         }
     }
 
-    pub(super) fn ink_sample(&self) -> Option<super::acrylic::refraction::Sample> {
-        if !self.auto_ink { return None; }
-        let acrylic = self.acrylic.as_ref()?;
-        let mut material = self.material?;
-        if self.uses_glass() {
-            return Some(acrylic.glass_sample()?.through(material, self.dark));
-        }
-        if material.base() == Backdrop::Mica && acrylic.effect_uses_wallpaper() == Some(false) {
-            material = Backdrop::Acrylic.with_strength(material.strength().unwrap_or(50));
-        }
-        Some(self.ink_source.as_ref()?.borrow().sample()?.through(material, self.dark))
+    pub(super) fn ink_material(&self) -> Option<Backdrop> {
+        if !self.native { return None; }
+        Some(self.acrylic.as_ref()?.ink_material(self.material?, self.dark))
     }
 
-    pub(super) fn glass_protection_sample(&self) -> Option<super::acrylic::refraction::Sample> {
-        if !self.glass_protection || !self.uses_glass() {
-            return None;
-        }
-        let material = self.material?;
-        Some(self.acrylic.as_ref()?.glass_sample()?.through(material, self.dark))
+    fn material_sample(&self) -> Option<super::acrylic::refraction::Sample> {
+        let source = if self.uses_glass() {
+            self.acrylic.as_ref()?.glass_sample()?
+        } else {
+            self.ink_source.as_ref()?.borrow().sample()?
+        };
+        Some(source.through(self.ink_material()?, self.dark))
+    }
+
+    pub(super) fn ink_sample(&self) -> Option<super::acrylic::refraction::Sample> {
+        if self.auto_ink { self.material_sample() } else { None }
+    }
+
+    pub(super) fn protection_sample(&self) -> Option<super::acrylic::refraction::Sample> {
+        if self.protect_text { self.material_sample() } else { None }
     }
 
     fn glass_corner_radius(&self) -> f32 {
@@ -483,7 +477,7 @@ impl Surface {
         let radius = (self.glass_corner_radius() * super::window::common::scale(self.hwnd.0))
             .clamp(0., w.min(h) as f32 * 0.5);
         acrylic.resize_glass(w, h, radius)?;
-        acrylic.update_refraction(enabled, self.auto_ink || self.glass_protection, w, h, radius)
+        acrylic.update_refraction(enabled, self.auto_ink || self.protect_text, w, h, radius)
     }
 
     pub(super) fn uses_glass(&self) -> bool {
