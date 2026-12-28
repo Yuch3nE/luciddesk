@@ -60,7 +60,7 @@ fn system_font(name: &str) -> Option<windows_text::FontFace> {
     use windows_text::{FontCollection, FontStyle, FontWeight};
 
     std::panic::catch_unwind(|| {
-        FontCollection::system().find(name, FontWeight::NORMAL, FontStyle::Normal)
+        FontCollection::system().find(name, FontWeight::NORMAL, FontStyle::Normal).ok()
     })
     .ok()
     .flatten()

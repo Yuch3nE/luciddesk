@@ -40,7 +40,7 @@ windows-window.workspace = true
 windows-pickers = { version = "=0.101.0", default-features = false }
 windows-numerics.workspace = true
 windows-canvas = { version = "=0.101.0", default-features = false }
-windows-text = "=0.101.0"
+windows-text = "=0.102.0"
 windows-animation = "=0.101.0"
 windows-version.workspace = true
 windows-registry.workspace = true

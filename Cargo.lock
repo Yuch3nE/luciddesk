@@ -323,7 +323,7 @@ dependencies = [
  "windows-numerics 0.101.0",
  "windows-pickers",
  "windows-registry",
- "windows-text",
+ "windows-text 0.102.0",
  "windows-version",
  "windows-window",
  "zip",
@@ -399,7 +399,7 @@ dependencies = [
  "tempfile",
  "toml",
  "windows-canvas",
- "windows-text",
+ "windows-text 0.102.0",
 ]
 
 [[package]]
@@ -1096,7 +1096,7 @@ checksum = "c54d9ce4c0f760ed6895cb1d1b3bb68759302bed57385a802a9ace8d869be0fd"
 dependencies = [
  "windows-core 0.101.0",
  "windows-numerics 0.101.0",
- "windows-text",
+ "windows-text 0.101.0",
 ]
 
 [[package]]
@@ -1354,6 +1354,16 @@ name = "windows-text"
 version = "0.101.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "051e974f103f1be4e3d6dedbb616e594d7729125ecb34034e6cd69023c72e7a0"
+dependencies = [
+ "windows-core 0.101.0",
+ "windows-numerics 0.101.0",
+]
+
+[[package]]
+name = "windows-text"
+version = "0.102.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c774d8a00c3d6558177bbec7578b0fcd12e18df8de08f366827647aab9824a6c"
 dependencies = [
  "windows-core 0.101.0",
  "windows-numerics 0.101.0",
