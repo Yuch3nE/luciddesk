@@ -1,5 +1,5 @@
 //! Column geometry is computed once per frame for headers and rows.
-use super::{Caption, ColorF, Frame, Glyphs, Rect, Result, RoundedRect, Run};
+use super::{Caption, Frame, Glyphs, Rect, Result, RoundedRect, Run};
 use crate::pane::{GroupModel, Item, columns, folder, layout};
 use hashlink::LinkedHashMap;
 use luciddesk_api::FolderColumn;
@@ -94,13 +94,9 @@ impl Frame<'_, '_> {
             previous_hover = Some(feedback.hover);
             let hover = feedback.hover;
             if hover > 0.0 {
-                let ink = self.contrast.ink();
-                let fill = target.cached_solid_brush(ColorF::new(
-                    ink,
-                    ink,
-                    ink,
-                    0.06 * hover,
-                ))?;
+                let outer_radius =
+                    crate::pane::interface_flags::effective_panel_radius(model.options.corner_radius);
+                let pill_radius = crate::pane::theme::selection_radius(outer_radius, true);
                 let left = if cell.field == FolderColumn::Name {
                     layout::PADDING
                 } else {
@@ -118,7 +114,11 @@ impl Frame<'_, '_> {
                     (right - left).max(0.0),
                     layout::LIST_HEADER - 6.0,
                 );
-                target.fill_rounded_rect(&RoundedRect::uniform(pill, 4.0), &*fill);
+                target.fill_highlight(
+                    &RoundedRect::uniform(pill, pill_radius.min(pill.height() * 0.5)),
+                    self.colors.hover,
+                    hover,
+                );
             }
             if self.needs_text() {
                 self.column(index, cell, top, hover)?;

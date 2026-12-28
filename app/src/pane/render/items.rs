@@ -185,7 +185,10 @@ impl Frame<'_, '_> {
             (bounds.width - right_trim).max(1.0),
             (bounds.height - inset_y * 2.0).max(1.0),
         );
-        let radius = (if list { 4.0_f32 } else { 5.0_f32 }).min(rect.height() * 0.5);
+        let outer_radius =
+            crate::pane::interface_flags::effective_panel_radius(model.options.corner_radius);
+        let radius =
+            crate::pane::theme::selection_radius(outer_radius, list).min(rect.height() * 0.5);
         let shape = RoundedRect::uniform(rect, radius);
         let hot = if model.focused && !self.item_menu_active {
             feedback.hover

@@ -1409,21 +1409,30 @@ fn light_icon_selection_stays_distinct_from_hover_when_unfocused() {
     model.options.text_protection = false;
     let glass = Backdrop::LiquidGlass;
     let solid = Backdrop::Solid { color: 0x00f5_f6f8, opacity: 1.0 };
-    for (material, dark, text, list, levels) in [
-        (solid, false, PanelText::Auto, false, [16, 38, 48, 56]),
-        (Backdrop::Acrylic, false, PanelText::Auto, false, [16, 38, 48, 56]),
-        (glass, false, PanelText::Auto, false, [22, 44, 54, 62]),
-        (glass.with_strength(0), false, PanelText::Dark, false, [22, 44, 54, 62]),
-        (Backdrop::Acrylic, false, PanelText::Auto, true, [16, 22, 32, 40]),
-        (glass, false, PanelText::Auto, true, [22, 30, 42, 50]),
-        (glass, true, PanelText::Auto, false, [26, 43, 54, 61]),
-        (glass, true, PanelText::Dark, false, [22, 30, 42, 50]),
-        (solid, false, PanelText::Light, false, [26, 43, 54, 61]),
+    for (material, dark, text, list) in [
+        (solid, false, PanelText::Auto, false),
+        (Backdrop::Acrylic, false, PanelText::Auto, false),
+        (Backdrop::MicaAlt, false, PanelText::Auto, false),
+        (glass, false, PanelText::Auto, false),
+        (glass.with_strength(0), false, PanelText::Dark, false),
+        (Backdrop::Acrylic, false, PanelText::Auto, true),
+        (glass, false, PanelText::Auto, true),
+        (glass, true, PanelText::Auto, false),
+        (glass, true, PanelText::Dark, false),
+        (solid, false, PanelText::Light, false),
     ] {
         model.backdrop = material;
         model.dark = dark;
         model.options.text = text;
         model.list_view = list;
+        let light_text = super::super::theme::text_polarity(material, dark, text, true);
+        let expected = super::super::theme::item_selection(
+            material,
+            dark,
+            light_text,
+            list,
+            model.show_background && model.native_material,
+        );
         for (scale, icons_only) in [(1.0, false), (1.5, true)] {
             model.icon_display.icon_only = icons_only && !list;
             let grid = model.grid(480.0 / scale, 240.0 / scale);
@@ -1432,21 +1441,34 @@ fn light_icon_selection_stays_distinct_from_hover_when_unfocused() {
             let x = bounds.x + if list { bounds.width * 0.75 } else { 8.0 };
             let y = bounds.y + 16.0;
             let at = ((y * scale) as usize * 480 + (x * scale) as usize) * 4;
-            let [hover, inactive, selected, hot] = levels;
-            for (focus, select, over, alpha) in [
-                (true, false, true, hover),
-                (false, true, false, inactive),
-                (true, true, false, selected),
-                (true, true, true, hot),
+            let mut prev_alpha = 0u8;
+            for (focus, select, over, color) in [
+                (true, false, true, expected.hover),
+                (false, true, false, expected.inactive),
+                (true, true, false, expected.selected),
+                (true, true, true, expected.hot_selected),
             ] {
                 model.focused = focus;
                 model.hovered_item = over.then_some(0);
                 model.selection.clear();
                 if select { model.selection.insert(0); }
                 let pixels = renderer.pixels(480, 240, scale, &model).unwrap();
-                let ink = if super::super::theme::text_polarity(material, dark, text, true) { alpha } else { 0 };
-                assert_eq!(&pixels[at..at + 4], &[ink, ink, ink, alpha],
-                    "{material:?}, dark={dark}, list={list}, scale={scale}, text={text:?}");
+                let alpha = (color.a * 255.0).round() as u8;
+                let premul = (color.r * color.a * 255.0).round() as u8;
+                let actual = &pixels[at..at + 4];
+                assert!(
+                    actual[0] == actual[1] && actual[1] == actual[2],
+                    "selection must stay neutral: {actual:?} for {material:?}"
+                );
+                assert!(
+                    actual[0].abs_diff(premul) <= 1 && actual[3].abs_diff(alpha) <= 1,
+                    "{material:?}, dark={dark}, list={list}, scale={scale}, text={text:?}: got {actual:?}, expected [{premul}, {premul}, {premul}, {alpha}]"
+                );
+                assert!(
+                    actual[3] > prev_alpha,
+                    "state alpha must step up monotonically for {material:?}, dark={dark}, list={list}: {actual:?} vs prev {prev_alpha}"
+                );
+                prev_alpha = actual[3];
             }
         }
     }
@@ -1457,6 +1479,19 @@ fn vector_selection_keeps_neutral_state_colors_through_resize_and_dpi_changes() 
     let _sta = crate::pane::test_support::apartment();
     let mut model = sample_model();
     model.list_view = true;
+    let light_text = super::super::theme::text_polarity(
+        model.backdrop,
+        model.dark,
+        model.options.text,
+        model.native_material,
+    );
+    let expected_sel = super::super::theme::item_selection(
+        model.backdrop,
+        model.dark,
+        light_text,
+        true,
+        model.show_background && model.native_material,
+    );
     let device = GpuDevice::new_warp().unwrap();
     let mut renderer = Renderer::new().unwrap();
     let bitmap = canvas::Offscreen::new(&device, 960, 480).unwrap();
@@ -1475,18 +1510,24 @@ fn vector_selection_keeps_neutral_state_colors_through_resize_and_dpi_changes() 
         model.hovered_item = None;
         model.focused = false;
         let background = draw(&model);
-        for (focused, selected, hovered, alpha) in [
-            (false, false, true, 26.0),
-            (false, true, false, 43.0),
-            (true, true, false, 54.0),
-            (true, true, true, 61.0),
+        for (focused, selected, hovered, color) in [
+            (false, false, true, expected_sel.hover),
+            (false, true, false, expected_sel.inactive),
+            (true, true, false, expected_sel.selected),
+            (true, true, true, expected_sel.hot_selected),
         ] {
             model.focused = focused;
             model.hovered_item = hovered.then_some(0);
             if selected { model.selection.insert(0); }
-            for (actual, base) in draw(&model).into_iter().zip(background) {
-                let expected = (f32::from(base) + (255.0 - f32::from(base)) * alpha / 255.0).round() as u8;
-                assert!(actual.abs_diff(expected) <= 1, "width={width} scale={scale} alpha={alpha}: {actual} vs {expected}");
+            let actual = draw(&model);
+            for (idx, (got, base)) in actual.into_iter().zip(background).enumerate() {
+                let src = if idx == 3 { 255.0 } else { color.r * 255.0 };
+                let expected = (f32::from(base) * (1.0 - color.a) + src * color.a).round() as u8;
+                assert!(
+                    got.abs_diff(expected) <= 1,
+                    "width={width} scale={scale} ch={idx} a={}: {got} vs {expected}",
+                    color.a
+                );
             }
         }
         model.selection.clear();

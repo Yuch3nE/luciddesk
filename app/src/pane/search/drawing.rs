@@ -7,7 +7,7 @@ use windows::canvas::TextFormat;
 
 pub(super) struct Drawing {
     frame_cache: std::cell::RefCell<canvas::FrameCache>,
-    brushes: canvas::Brushes<12>,
+    brushes: canvas::Brushes<13>,
     file_icons: icons::Icons,
     text: TextFormats,
     pub(super) surface: crate::pane::composition::Surface,
@@ -559,6 +559,16 @@ impl Drawing {
             let (dim_alpha, subtle_alpha) = search_text_alphas(is_glass, contrast.light_text);
             let dim_alpha = dim_alpha.max(min_alpha);
             let subtle_alpha = subtle_alpha.max(min_alpha);
+            let sel = crate::pane::theme::search_selection(
+                material,
+                model.dark,
+                contrast.light_text,
+                native && model.show_background,
+            );
+            let outer_radius =
+                crate::pane::interface_flags::effective_panel_radius(model.options.corner_radius);
+            let row_radius = crate::pane::theme::selection_radius(outer_radius, false);
+            let action_radius = crate::pane::theme::selection_radius(outer_radius, true);
             let [
                 background,
                 text,
@@ -566,6 +576,7 @@ impl Drawing {
                 line,
                 selected,
                 hovered,
+                hot_selected,
                 accent,
                 accent_ink,
                 folder_icon,
@@ -577,13 +588,14 @@ impl Drawing {
                 ColorF::new(ink, ink, ink, 1.0),
                 ColorF::new(ink, ink, ink, dim_alpha),
                 crate::pane::theme::panel_divider(contrast.light_text, material),
-                ColorF::new(ink, ink, ink, if contrast.light_text { 0.11 } else { 0.08 }),
-                ColorF::new(ink, ink, ink, if contrast.light_text { 0.065 } else { 0.05 }),
+                sel.selected,
+                sel.hover,
+                sel.hot_selected,
                 ColorF::new(ar, ag, ab, 1.0),
                 ColorF::new(air, aig, aib, 1.0),
                 ColorF::new(0.95, 0.70, 0.20, 1.0),
                 search_warning_color(contrast.light_text),
-                ColorF::new(ink, ink, ink, if contrast.light_text { 0.11 } else { 0.075 }),
+                sel.action_hover,
                 ColorF::new(ink, ink, ink, if contrast.light_text { 0.28 } else { 0.22 }),
             ])?;
             let corner_radius =
@@ -649,7 +661,10 @@ impl Drawing {
             let paint_action = |r: RectDip, pressed: bool, hover: f32, alpha: f32,
                                 icon: &str, format: &windows::canvas::TextFormat| -> windows::core::Result<()> {
                 target.fill_highlight(
-                    &RoundedRect::uniform(Rect::from_xywh(r.x, r.y, r.width, r.height), 5.0),
+                    &RoundedRect::uniform(
+                        Rect::from_xywh(r.x, r.y, r.width, r.height),
+                        action_radius.min(r.height * 0.5),
+                    ),
                     action_hover,
                     hover,
                 );
@@ -802,11 +817,40 @@ impl Drawing {
                     );
                     playing |= feedback.playing;
                     let card_rect = snap_rect(Rect::from_xywh(6.0, y + 1.0, row_width, ROW - 2.0), s);
-                    let shape = RoundedRect::uniform(card_rect, 5.0);
+                    let row_r = row_radius.min(card_rect.height() * 0.5);
+                    let shape = RoundedRect::uniform(card_rect, row_r);
+                    let hot = if is_selected && !item_menu { feedback.hover } else { 0.0 };
                     target.fill_highlight(&shape, hovered, feedback.hover * (1.0 - feedback.selected));
-                    target.fill_highlight(&shape, selected, feedback.selected);
-                    if is_selected && !item_menu && feedback.hover > 0.0 {
-                        target.fill_highlight(&shape, hovered, feedback.hover * 0.5);
+                    target.fill_highlight(&shape, selected, feedback.selected * (1.0 - hot));
+                    target.fill_highlight(&shape, hot_selected, feedback.selected * hot);
+                    let border_color = if is_focused && is_selected && list_focused {
+                        Some(ColorF::new(
+                            ink,
+                            ink,
+                            ink,
+                            if contrast.light_text { 0.18 } else { 0.15 },
+                        ))
+                    } else if feedback.selected > 0.01 {
+                        sel.border.map(|c| ColorF::new(c.r, c.g, c.b, c.a * feedback.selected))
+                    } else {
+                        None
+                    };
+                    if let Some(color) = border_color {
+                        let rim_brush = target.cached_solid_brush(color)?;
+                        let inset = px * 0.5;
+                        target.draw_rounded_rect(
+                            &RoundedRect::uniform(
+                                Rect::from_xywh(
+                                    card_rect.left + inset,
+                                    card_rect.top + inset,
+                                    (row_width - px).max(0.0),
+                                    (ROW - 2.0 - px).max(0.0),
+                                ),
+                                (row_r - inset).max(0.0),
+                            ),
+                            &*rim_brush,
+                            px,
+                        );
                     }
                     if is_focused && is_selected {
                         if feedback.selected > 0.0 {
@@ -816,32 +860,10 @@ impl Drawing {
                                 feedback.selected,
                             );
                         }
-                        if list_focused {
-                            let focus_hairline = target.cached_solid_brush(ColorF::new(
-                                ink,
-                                ink,
-                                ink,
-                                if contrast.light_text { 0.14 } else { 0.12 },
-                            ))?;
-                            let inset = px * 0.5;
-                            target.draw_rounded_rect(
-                                &RoundedRect::uniform(
-                                    Rect::from_xywh(
-                                        card_rect.left + inset,
-                                        card_rect.top + inset,
-                                        (row_width - px).max(0.0),
-                                        (ROW - 2.0 - px).max(0.0),
-                                    ),
-                                    (5.0 - inset).max(0.0),
-                                ),
-                                &*focus_hairline,
-                                px,
-                            );
-                        }
                     } else if is_focused && !is_selected && list_focused {
                         // Ctrl+navigation moves focus without changing selection.
                         // Keep that keyboard target clearly visible on unselected rows.
-                        target.draw_rounded_rect(&inside_edge(card_rect, 5.0, px), accent, px);
+                        target.draw_rounded_rect(&inside_edge(card_rect, row_r, px), accent, px);
                     }
                     let show_actions = !state.replacing && (state.hovered == Some(row) || is_focused);
                     if show_actions {

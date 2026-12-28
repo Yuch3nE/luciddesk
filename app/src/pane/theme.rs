@@ -20,6 +20,276 @@ pub(super) struct MaterialChrome {
     pub card_border: windows_canvas::ColorF,
 }
 
+/// Neutral state fills for desktop/folder grid icons and list rows, calibrated
+/// to the effective material, theme polarity, text contrast and strength.
+#[derive(Clone, Copy)]
+pub(super) struct ItemSelection {
+    pub hover: windows_canvas::ColorF,
+    pub inactive: windows_canvas::ColorF,
+    pub selected: windows_canvas::ColorF,
+    pub hot_selected: windows_canvas::ColorF,
+}
+
+/// Neutral state fills and optional crisp hairline for search result rows.
+#[derive(Clone, Copy)]
+pub(super) struct SearchSelection {
+    pub hover: windows_canvas::ColorF,
+    pub selected: windows_canvas::ColorF,
+    pub hot_selected: windows_canvas::ColorF,
+    pub border: Option<windows_canvas::ColorF>,
+    pub action_hover: windows_canvas::ColorF,
+}
+
+/// Inner selection corner radius linked smoothly to the outer panel corner
+/// radius so square, default, and large-radius panels stay geometrically cohesive.
+pub(super) fn selection_radius(panel_radius: f32, compact: bool) -> f32 {
+    let r = panel_radius.max(0.0);
+    let max_r = if compact { 6.0 } else { 8.0 };
+    if r <= 4.0 {
+        r * if compact { 0.625 } else { 0.75 }
+    } else if r <= 8.0 {
+        let low = if compact { 2.5 } else { 3.0 };
+        let mid = if compact { 4.0 } else { 5.0 };
+        low + (mid - low) * ((r - 4.0) / 4.0)
+    } else {
+        let mid = if compact { 4.0 } else { 5.0 };
+        (mid + (r - 8.0) * if compact { 0.25 } else { 0.375 }).min(max_r)
+    }
+}
+
+pub(super) fn item_selection(
+    backdrop: luciddesk_core::Backdrop,
+    dark: bool,
+    light_text: bool,
+    list: bool,
+    native: bool,
+) -> ItemSelection {
+    use luciddesk_core::Backdrop;
+    use windows_canvas::ColorF;
+    let fill = |ch: f32, a: f32| ColorF::new(ch, ch, ch, a);
+    let (ch, levels) = if !native {
+        let ch = if light_text { 1.0 } else { 0.0 };
+        let levels = if light_text {
+            [0.095, 0.160, 0.198, 0.228]
+        } else if list {
+            [0.058, 0.106, 0.142, 0.170]
+        } else {
+            [0.062, 0.138, 0.175, 0.205]
+        };
+        (ch, levels)
+    } else {
+        match backdrop.base() {
+            Backdrop::MicaAlt if !dark && !light_text => {
+                // Light MicaAlt (#DADADA) is deep enough for crisp elevated white highlights.
+                (1.0, [0.28, 0.42, 0.56, 0.66])
+            }
+            Backdrop::LiquidGlass => {
+                let s = f32::from(backdrop.strength().unwrap_or(50)) / 100.0;
+                // Dual-tone neutral wash stays readable over shifting wallpaper,
+                // tightening slightly as the glass frost increases.
+                let ch = if light_text {
+                    0.78 + 0.16 * s
+                } else {
+                    0.34 - 0.24 * s
+                };
+                let levels = if light_text {
+                    [0.115 - 0.015 * s, 0.180 - 0.020 * s, 0.230 - 0.030 * s, 0.260 - 0.030 * s]
+                } else if list {
+                    [0.088 - 0.010 * s, 0.140 - 0.015 * s, 0.185 - 0.025 * s, 0.215 - 0.025 * s]
+                } else {
+                    [0.095 - 0.010 * s, 0.175 - 0.020 * s, 0.220 - 0.030 * s, 0.255 - 0.030 * s]
+                };
+                (ch, levels)
+            }
+            Backdrop::Acrylic | Backdrop::Mica | Backdrop::MicaAlt => {
+                let base = backdrop.base();
+                let s = if base == Backdrop::MicaAlt {
+                    0.5
+                } else {
+                    f32::from(backdrop.strength().unwrap_or(50)) / 100.0
+                };
+                let low_boost = 1.0 + 0.12 * (1.0 - (s / 0.5).min(1.0));
+                let mat_scale = match base {
+                    Backdrop::Acrylic => 1.07,
+                    Backdrop::MicaAlt => 1.10,
+                    _ => 1.0,
+                };
+                let (ch, raw) = if light_text {
+                    let ch = 0.88 + 0.12 * (s / 0.45).min(1.0);
+                    (ch, [0.098, 0.165, 0.205, 0.235])
+                } else {
+                    let ch = 0.14 * (1.0 - (s / 0.30).min(1.0));
+                    let raw = if list {
+                        [0.060, 0.110, 0.148, 0.176]
+                    } else {
+                        [0.064, 0.142, 0.180, 0.212]
+                    };
+                    (ch, raw)
+                };
+                (ch, raw.map(|v| (v * mat_scale * low_boost).min(0.32)))
+            }
+            Backdrop::Solid { color, opacity } => {
+                let op = opacity.clamp(0.0, 1.0);
+                let luma = luminance(luciddesk_window::control_style::Palette::unpack_rgb(color));
+                let mid = 1.0 - ((luma - 0.18).abs() / 0.22).min(1.0);
+                let mid_boost = 1.0 + 0.30 * mid * op;
+                let low_boost = 1.0 + 0.14 * (1.0 - (op / 0.5).min(1.0));
+                let ch = if light_text { 1.0 } else { 0.0 };
+                let raw = if light_text {
+                    [0.095, 0.160, 0.198, 0.228]
+                } else if list {
+                    [0.058, 0.106, 0.142, 0.170]
+                } else {
+                    [0.062, 0.138, 0.175, 0.205]
+                };
+                (ch, raw.map(|v| (v * low_boost * mid_boost).min(0.32)))
+            }
+            Backdrop::Translucent { .. } | Backdrop::Tuned { .. } => {
+                let op = match backdrop {
+                    Backdrop::Translucent { opacity } => opacity.clamp(0.0, 1.0),
+                    _ => f32::from(backdrop.strength().unwrap_or(50)) / 100.0,
+                };
+                let low_boost = 1.0 + 0.14 * (1.0 - (op / 0.5).min(1.0));
+                let ch = if light_text { 1.0 } else { 0.0 };
+                let raw = if light_text {
+                    [0.095, 0.160, 0.198, 0.228]
+                } else if list {
+                    [0.058, 0.106, 0.142, 0.170]
+                } else {
+                    [0.062, 0.138, 0.175, 0.205]
+                };
+                (ch, raw.map(|v| (v * low_boost).min(0.32)))
+            }
+        }
+    };
+    let [hover, inactive, selected, hot_selected] = levels.map(|a| fill(ch, a));
+    ItemSelection { hover, inactive, selected, hot_selected }
+}
+
+pub(super) fn search_selection(
+    backdrop: luciddesk_core::Backdrop,
+    dark: bool,
+    light_text: bool,
+    native: bool,
+) -> SearchSelection {
+    use luciddesk_core::Backdrop;
+    use windows_canvas::ColorF;
+    let fill = |ch: f32, a: f32| ColorF::new(ch, ch, ch, a);
+    let ink = if light_text { 1.0 } else { 0.0 };
+    if !native {
+        let (hover_a, sel_a, hot_a, act_a) = if light_text {
+            (0.068, 0.125, 0.155, 0.115)
+        } else {
+            (0.052, 0.098, 0.124, 0.082)
+        };
+        return SearchSelection {
+            hover: fill(ink, hover_a),
+            selected: fill(ink, sel_a),
+            hot_selected: fill(ink, hot_a),
+            border: None,
+            action_hover: fill(ink, act_a),
+        };
+    }
+    match backdrop.base() {
+        Backdrop::MicaAlt if !dark && !light_text => SearchSelection {
+            hover: fill(1.0, 0.30),
+            selected: fill(1.0, 0.58),
+            hot_selected: fill(1.0, 0.68),
+            border: Some(fill(0.0, 0.09)),
+            action_hover: fill(0.0, 0.085),
+        },
+        Backdrop::LiquidGlass => {
+            let s = f32::from(backdrop.strength().unwrap_or(50)) / 100.0;
+            let ch = if light_text { 0.78 + 0.16 * s } else { 0.34 - 0.24 * s };
+            let (hover_a, sel_a, hot_a, rim_ch, rim_a, act_a) = if light_text {
+                (0.105 - 0.015 * s, 0.195 - 0.030 * s, 0.230 - 0.030 * s, 1.0, 0.16 - 0.03 * s, 0.145 - 0.015 * s)
+            } else {
+                (0.085 - 0.010 * s, 0.165 - 0.025 * s, 0.197 - 0.025 * s, 0.0, 0.13 - 0.02 * s, 0.115 - 0.015 * s)
+            };
+            SearchSelection {
+                hover: fill(ch, hover_a),
+                selected: fill(ch, sel_a),
+                hot_selected: fill(ch, hot_a),
+                border: Some(fill(rim_ch, rim_a)),
+                action_hover: fill(ink, act_a),
+            }
+        }
+        Backdrop::Acrylic | Backdrop::Mica | Backdrop::MicaAlt => {
+            let base = backdrop.base();
+            let s = if base == Backdrop::MicaAlt {
+                0.5
+            } else {
+                f32::from(backdrop.strength().unwrap_or(50)) / 100.0
+            };
+            let low = 1.0 - (s / 0.5).min(1.0);
+            let low_boost = 1.0 + 0.18 * low;
+            let mat_scale = match base {
+                Backdrop::Acrylic => 1.08,
+                Backdrop::MicaAlt => 1.14,
+                _ => 1.0,
+            };
+            let (ch, hover_b, sel_b, hot_b, act_b, rim_cutoff, rim_max) = if light_text {
+                (0.88 + 0.12 * (s / 0.45).min(1.0), 0.072, 0.130, 0.162, 0.115, 0.45, 0.11)
+            } else {
+                (0.14 * (1.0 - (s / 0.30).min(1.0)), 0.056, 0.102, 0.128, 0.082, 0.35, 0.10)
+            };
+            let border = (s < rim_cutoff).then(|| {
+                let t = 1.0 - s / rim_cutoff;
+                fill(ink, rim_max * (0.45 + 0.55 * t))
+            });
+            SearchSelection {
+                hover: fill(ch, (hover_b * mat_scale * low_boost).min(0.24)),
+                selected: fill(ch, (sel_b * mat_scale * low_boost).min(0.28)),
+                hot_selected: fill(ch, (hot_b * mat_scale * low_boost).min(0.32)),
+                border,
+                action_hover: fill(ink, (act_b * (1.0 + 0.12 * low)).min(0.18)),
+            }
+        }
+        Backdrop::Solid { color, opacity } => {
+            let op = opacity.clamp(0.0, 1.0);
+            let luma = luminance(luciddesk_window::control_style::Palette::unpack_rgb(color));
+            let mid = 1.0 - ((luma - 0.18).abs() / 0.22).min(1.0);
+            let mid_boost = 1.0 + 0.30 * mid * op;
+            let low = 1.0 - (op / 0.5).min(1.0);
+            let low_boost = 1.0 + 0.18 * low;
+            let (hover_b, sel_b, hot_b, act_b, rim_max) = if light_text {
+                (0.068, 0.125, 0.155, 0.112, 0.11)
+            } else {
+                (0.052, 0.098, 0.124, 0.080, 0.095)
+            };
+            let border = (op < 0.45).then(|| fill(ink, rim_max * (0.45 + 0.55 * (1.0 - op / 0.45))));
+            SearchSelection {
+                hover: fill(ink, (hover_b * low_boost * mid_boost).min(0.24)),
+                selected: fill(ink, (sel_b * low_boost * mid_boost).min(0.28)),
+                hot_selected: fill(ink, (hot_b * low_boost * mid_boost).min(0.32)),
+                border,
+                action_hover: fill(ink, (act_b * (1.0 + 0.12 * low)).min(0.18)),
+            }
+        }
+        Backdrop::Translucent { .. } | Backdrop::Tuned { .. } => {
+            let op = match backdrop {
+                Backdrop::Translucent { opacity } => opacity.clamp(0.0, 1.0),
+                _ => f32::from(backdrop.strength().unwrap_or(50)) / 100.0,
+            };
+            let low = 1.0 - (op / 0.5).min(1.0);
+            let low_boost = 1.0 + 0.18 * low;
+            let (hover_b, sel_b, hot_b, act_b, rim_max) = if light_text {
+                (0.068, 0.125, 0.155, 0.112, 0.11)
+            } else {
+                (0.052, 0.098, 0.124, 0.080, 0.095)
+            };
+            let border = (op < 0.45).then(|| fill(ink, rim_max * (0.45 + 0.55 * (1.0 - op / 0.45))));
+            SearchSelection {
+                hover: fill(ink, (hover_b * low_boost).min(0.24)),
+                selected: fill(ink, (sel_b * low_boost).min(0.28)),
+                hot_selected: fill(ink, (hot_b * low_boost).min(0.32)),
+                border,
+                action_hover: fill(ink, (act_b * (1.0 + 0.12 * low)).min(0.18)),
+            }
+        }
+    }
+}
+
 pub(super) fn tab_surface_dark(backdrop: luciddesk_core::Backdrop, dark: bool) -> bool {
     if let luciddesk_core::Backdrop::Solid { color, .. } = backdrop {
         luminance(luciddesk_window::control_style::Palette::unpack_rgb(color)) < 0.179
@@ -1070,6 +1340,157 @@ mod tests {
             assert!(contrast_ratio(adapted.accent, 0x808080) >= 3.0);
             assert!(contrast_ratio(adapted.accent_ink, 0x808080) >= 4.5);
         }
+    }
+
+    #[test]
+    fn selection_radius_scales_smoothly_with_panel_outer_radius() {
+        assert_eq!(selection_radius(0.0, false), 0.0);
+        assert_eq!(selection_radius(0.0, true), 0.0);
+        assert!((selection_radius(4.0, false) - 3.0).abs() < 1e-6);
+        assert!((selection_radius(4.0, true) - 2.5).abs() < 1e-6);
+        assert!((selection_radius(8.0, false) - 5.0).abs() < 1e-6);
+        assert!((selection_radius(8.0, true) - 4.0).abs() < 1e-6);
+        assert!((selection_radius(16.0, false) - 8.0).abs() < 1e-6);
+        assert!((selection_radius(16.0, true) - 6.0).abs() < 1e-6);
+        assert_eq!(selection_radius(24.0, false), 8.0);
+        assert_eq!(selection_radius(24.0, true), 6.0);
+        let mut prev_grid = -1.0_f32;
+        let mut prev_compact = -1.0_f32;
+        for step in 0..=24 {
+            let r = step as f32;
+            let grid = selection_radius(r, false);
+            let compact = selection_radius(r, true);
+            assert!(grid >= prev_grid && compact >= prev_compact);
+            assert!(compact <= grid);
+            prev_grid = grid;
+            prev_compact = compact;
+        }
+    }
+
+    #[test]
+    fn item_selection_scales_neutrally_across_materials_themes_and_strengths() {
+        use luciddesk_core::Backdrop;
+        let assert_neutral = |c: windows_canvas::ColorF| {
+            assert_eq!(c.r, c.g);
+            assert_eq!(c.g, c.b);
+            assert!((0.0..=1.0).contains(&c.r) && (0.0..=1.0).contains(&c.a));
+        };
+        let materials = [
+            Backdrop::Mica,
+            Backdrop::Mica.with_strength(0),
+            Backdrop::Mica.with_strength(100),
+            Backdrop::MicaAlt,
+            Backdrop::Acrylic,
+            Backdrop::Acrylic.with_strength(0),
+            Backdrop::Acrylic.with_strength(100),
+            Backdrop::LiquidGlass,
+            Backdrop::LiquidGlass.with_strength(0),
+            Backdrop::LiquidGlass.with_strength(100),
+            Backdrop::Solid { color: 0x0020_2020, opacity: 1.0 },
+            Backdrop::Solid { color: 0x0078_7878, opacity: 1.0 },
+            Backdrop::Solid { color: 0x00f5_f6f8, opacity: 0.2 },
+            Backdrop::Translucent { opacity: 0.0 },
+            Backdrop::Translucent { opacity: 0.6 },
+        ];
+        for backdrop in materials {
+            for dark in [false, true] {
+                for light_text in [false, true] {
+                    for list in [false, true] {
+                        for native in [false, true] {
+                            let s = item_selection(backdrop, dark, light_text, list, native);
+                            for c in [s.hover, s.inactive, s.selected, s.hot_selected] {
+                                assert_neutral(c);
+                            }
+                            assert!(
+                                s.hover.a < s.inactive.a
+                                    && s.inactive.a < s.selected.a
+                                    && s.selected.a < s.hot_selected.a,
+                                "monotonic alphas failed for {backdrop:?} dark={dark} light_text={light_text} list={list} native={native}"
+                            );
+                        }
+                    }
+                }
+            }
+        }
+        // Light MicaAlt uses crisp elevated white selection highlights on its #DADADA surface.
+        let light_mica_alt = item_selection(Backdrop::MicaAlt, false, false, false, true);
+        assert_eq!(light_mica_alt.selected.r, 1.0);
+        assert!(light_mica_alt.selected.a >= 0.50);
+        // Non-native fallback keeps dark ink on white background.
+        let light_mica_alt_fallback = item_selection(Backdrop::MicaAlt, false, false, false, false);
+        assert_eq!(light_mica_alt_fallback.selected.r, 0.0);
+
+        // Low-strength Acrylic & LiquidGlass boost alpha relative to high strength.
+        let acrylic_clear = item_selection(Backdrop::Acrylic.with_strength(0), true, true, false, true);
+        let acrylic_dense = item_selection(Backdrop::Acrylic.with_strength(100), true, true, false, true);
+        assert!(acrylic_clear.selected.a > acrylic_dense.selected.a);
+        assert!(acrylic_clear.selected.r < acrylic_dense.selected.r);
+
+        let glass_clear = item_selection(Backdrop::LiquidGlass.with_strength(0), false, false, false, true);
+        let glass_dense = item_selection(Backdrop::LiquidGlass.with_strength(100), false, false, false, true);
+        assert!(glass_clear.selected.a > glass_dense.selected.a);
+        assert!(glass_clear.selected.r > glass_dense.selected.r);
+
+        // Mid-tone solid color boosts selection alpha relative to near-black / near-white solid.
+        let solid_mid = item_selection(Backdrop::Solid { color: 0x0078_7878, opacity: 1.0 }, true, true, false, true);
+        let solid_dark = item_selection(Backdrop::Solid { color: 0x0018_1818, opacity: 1.0 }, true, true, false, true);
+        assert!(solid_mid.selected.a > solid_dark.selected.a);
+    }
+
+    #[test]
+    fn search_selection_calibrates_fills_and_borders_by_material() {
+        use luciddesk_core::Backdrop;
+        let materials = [
+            Backdrop::Mica,
+            Backdrop::Mica.with_strength(0),
+            Backdrop::MicaAlt,
+            Backdrop::Acrylic,
+            Backdrop::Acrylic.with_strength(0),
+            Backdrop::Acrylic.with_strength(100),
+            Backdrop::LiquidGlass,
+            Backdrop::LiquidGlass.with_strength(0),
+            Backdrop::LiquidGlass.with_strength(100),
+            Backdrop::Solid { color: 0x0078_7878, opacity: 1.0 },
+            Backdrop::Solid { color: 0x00f5_f6f8, opacity: 0.2 },
+            Backdrop::Translucent { opacity: 0.1 },
+            Backdrop::Translucent { opacity: 0.8 },
+        ];
+        for backdrop in materials {
+            for dark in [false, true] {
+                for light_text in [false, true] {
+                    for native in [false, true] {
+                        let s = search_selection(backdrop, dark, light_text, native);
+                        for c in [s.hover, s.selected, s.hot_selected, s.action_hover] {
+                            assert_eq!(c.r, c.g);
+                            assert_eq!(c.g, c.b);
+                        }
+                        if let Some(b) = s.border {
+                            assert_eq!(b.r, b.g);
+                            assert_eq!(b.g, b.b);
+                            assert!(b.a > 0.0 && b.a <= 0.20);
+                        }
+                        assert!(
+                            s.hover.a < s.selected.a && s.selected.a < s.hot_selected.a,
+                            "monotonic search selection failed for {backdrop:?} dark={dark} light_text={light_text} native={native}"
+                        );
+                    }
+                }
+            }
+        }
+        // LiquidGlass and Light MicaAlt always carry a crisp neutral border for selected rows.
+        assert!(search_selection(Backdrop::LiquidGlass, true, true, true).border.is_some());
+        assert!(search_selection(Backdrop::LiquidGlass, false, false, true).border.is_some());
+        let light_mica_alt = search_selection(Backdrop::MicaAlt, false, false, true);
+        assert_eq!(light_mica_alt.selected.r, 1.0);
+        assert!(light_mica_alt.border.is_some());
+
+        // Low-strength Acrylic adds a subtle border; dense Acrylic stays borderless.
+        assert!(search_selection(Backdrop::Acrylic.with_strength(0), true, true, true).border.is_some());
+        assert!(search_selection(Backdrop::Acrylic.with_strength(100), true, true, true).border.is_none());
+        assert!(
+            search_selection(Backdrop::Acrylic.with_strength(0), true, true, true).selected.a
+                > search_selection(Backdrop::Acrylic.with_strength(100), true, true, true).selected.a
+        );
     }
 }
 

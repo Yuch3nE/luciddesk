@@ -97,18 +97,13 @@ pub(super) fn palette(model: &GroupModel, contrast: &PanelContrast, material: lu
     let ink = contrast.ink();
     let solid = |alpha| ColorF::new(ink, ink, ink, alpha);
     let is_glass = material.base() == luciddesk_core::Backdrop::LiquidGlass;
-    // A light grid needs a clear step from hover to an unfocused selection.
-    // Keep list rows and dark panels at their existing coverage.
-    let levels = if contrast.light_text {
-        [26, 43, 54, 61]
-    } else if !model.dark && !model.is_list() {
-        if is_glass { [22, 44, 54, 62] } else { [16, 38, 48, 56] }
-    } else if is_glass {
-        [22, 30, 42, 50]
-    } else {
-        [16, 22, 32, 40]
-    };
-    let [hover, inactive, selected, hot_selected] = levels.map(|level: u8| solid(f32::from(level) / 255.0));
+    let selection = theme::item_selection(
+        material,
+        model.dark,
+        contrast.light_text,
+        model.is_list(),
+        model.show_background && model.native_material,
+    );
     [
         background(model, contrast),
         solid(1.0),
@@ -120,10 +115,10 @@ pub(super) fn palette(model: &GroupModel, contrast: &PanelContrast, material: lu
         solid(0.68),
         solid(0.04),
         solid(0.24),
-        hover,
-        selected,
-        inactive,
-        hot_selected,
+        selection.hover,
+        selection.selected,
+        selection.inactive,
+        selection.hot_selected,
         solid(if contrast.light_text { 0.72 } else { 0.65 }),
     ]
 }
