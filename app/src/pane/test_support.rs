@@ -1,7 +1,26 @@
-//! COM and graphics lifetimes for in-process native UI tests.
+//! Resources and input state for in-process native UI tests.
 use luciddesk_shell::ShellApartment;
 use std::sync::OnceLock;
 use super::native_graphics::GraphicsLifetime;
+
+/// Set the keys observed by `GetKeyState` on this test thread only.
+/// Restore the original state even if an assertion fails during dispatch.
+#[must_use]
+pub(super) fn pressed_keys(keys: &[u16]) -> impl Drop {
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetKeyboardState, SetKeyboardState};
+
+    let mut saved = [0; 256];
+    assert_ne!(unsafe { GetKeyboardState(saved.as_mut_ptr()) }, 0);
+    let mut state = [0; 256];
+    for &key in keys {
+        state[usize::from(key)] = 0x80;
+    }
+    assert_ne!(unsafe { SetKeyboardState(state.as_ptr()) }, 0);
+    std::mem::DropGuard::new(saved, |saved| {
+        let restored = unsafe { SetKeyboardState(saved.as_ptr()) };
+        assert!(restored != 0 || std::thread::panicking());
+    })
+}
 
 // Concurrent Shell lookups of This PC from independent STAs can return
 // 0x80073B02. Keep the two native icon fixtures independent of test scheduling.

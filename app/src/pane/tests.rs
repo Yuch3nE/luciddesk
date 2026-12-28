@@ -1088,6 +1088,12 @@ fn snapped_content_bottom_and_scrollbar_use_the_same_row_metrics() {
 
 #[test]
 fn unrelated_keys_do_not_select_first_icon_or_emit_pane_focus() {
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{VK_CONTROL, VK_SHIFT};
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        DispatchMessageW, MSG, PM_REMOVE, PeekMessageW,
+        SendMessageW, WM_KEYDOWN, WM_KILLFOCUS, WM_SETFOCUS,
+    };
+
     // Real focus/default-key dispatch interacts with process-wide windowing
     // state left by other live UI fixtures. Exercise it in a fresh process,
     // while still requiring all of the native message assertions to pass.
@@ -1133,10 +1139,6 @@ fn unrelated_keys_do_not_select_first_icon_or_emit_pane_focus() {
         };
         SetErrorMode(GetErrorMode() | SEM_NOGPFAULTERRORBOX);
     }
-    use windows_sys::Win32::UI::WindowsAndMessaging::{
-        DispatchMessageW, MSG, PM_REMOVE, PeekMessageW,
-        SendMessageW, WM_KEYDOWN, WM_KILLFOCUS, WM_SETFOCUS,
-    };
     let _apartment = crate::pane::test_support::apartment();
     let model = Rc::new(RefCell::new(test_model("Keyboard regression")));
     model.borrow_mut().items = (0..6)
@@ -1207,6 +1209,7 @@ fn unrelated_keys_do_not_select_first_icon_or_emit_pane_focus() {
         wait_for_pane(hwnd, 5, || opacity() == 1000);
         assert_eq!(opacity(), 1000);
     }
+    let _keys = test_support::pressed_keys(&[]);
     for selected in [None, Some(3)] {
         model.borrow_mut().selected = selected;
         model.borrow_mut().selection = selected.into_iter().collect();
@@ -1304,47 +1307,35 @@ fn unrelated_keys_do_not_select_first_icon_or_emit_pane_focus() {
         SendMessageW(hwnd, WM_KEYDOWN, 0x41, 0);
     }
     assert_eq!(model.borrow().selected, None);
-    // Set modifiers only in this disposable UI test thread and restore them
-    // before returning. No synthetic global keyboard input is sent.
-    let chord = |key: usize, ctrl: bool, shift: bool| unsafe {
-        use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetKeyboardState, SetKeyboardState};
-        let mut saved = [0u8; 256];
-        assert_ne!(GetKeyboardState(saved.as_mut_ptr()), 0);
-        let mut pressed = saved;
-        for key in [0x10, 0x11, 0xa0, 0xa1, 0xa2, 0xa3] {
-            pressed[key] = 0;
-        }
-        pressed[0x11] = if ctrl { 0x80 } else { 0 };
-        pressed[0x10] = if shift { 0x80 } else { 0 };
-        assert_ne!(SetKeyboardState(pressed.as_ptr()), 0);
-        SendMessageW(hwnd, WM_KEYDOWN, key, 0);
-        assert_ne!(SetKeyboardState(saved.as_ptr()), 0);
+    let chord = |key, modifiers: &[u16]| {
+        let _keys = test_support::pressed_keys(modifiers);
+        unsafe { SendMessageW(hwnd, WM_KEYDOWN, key, 0); }
     };
-    chord(0x41, true, false);
+    chord(0x41, &[VK_CONTROL]);
     assert_eq!(
         model.borrow().selection.iter().copied().collect::<Vec<_>>(),
         (0..6).collect::<Vec<_>>()
     );
-    chord(0x24, false, false); // Home resets selection.
-    chord(0x27, false, true); // Shift+Right extends range.
+    chord(0x24, &[]); // Home resets selection.
+    chord(0x27, &[VK_SHIFT]); // Shift+Right extends range.
     assert_eq!(
         model.borrow().selection.iter().copied().collect::<Vec<_>>(),
         vec![0, 1]
     );
-    chord(0x27, true, false); // Ctrl+Right moves focus, not selection.
+    chord(0x27, &[VK_CONTROL]); // Ctrl+Right moves focus, not selection.
     assert_eq!(model.borrow().selected, Some(2));
     assert_eq!(
         model.borrow().selection.iter().copied().collect::<Vec<_>>(),
         vec![0, 1]
     );
-    chord(0x20, true, false); // Ctrl+Space toggles focused item.
+    chord(0x20, &[VK_CONTROL]); // Ctrl+Space toggles focused item.
     assert_eq!(
         model.borrow().selection.iter().copied().collect::<Vec<_>>(),
         vec![0, 1, 2]
     );
-    chord(0x23, true, true); // Ctrl+Shift+End adds the range.
+    chord(0x23, &[VK_CONTROL, VK_SHIFT]); // Ctrl+Shift+End adds the range.
     assert_eq!(model.borrow().selection.len(), 6);
-    chord(0x1b, false, false);
+    chord(0x1b, &[]);
     assert!(model.borrow().selection.is_empty());
     // Client hover must appear immediately, then clear on either a
     // non-client border move or a leave notification without re-arming.
@@ -2290,31 +2281,26 @@ fn pane_menu_keys_post_once_and_respect_modifiers_and_rename() {
     let model = Rc::new(RefCell::new(test_model("Keyboard menu")));
     let pane = window::create(RectDip::new(40.0, 40.0, 300.0, 200.0), model.clone(), |_| false).unwrap();
     let hwnd = pane.hwnd().cast();
-    let mut saved = [0; 256];
-    assert_ne!(unsafe { GetKeyboardState(saved.as_mut_ptr()) }, 0);
-    for (key, shift, ctrl, editing, count) in [
-        (VK_APPS, false, false, false, 1),
-        (VK_F10, true, false, false, 1),
-        (VK_F10, false, false, false, 0),
-        (VK_F10, true, true, false, 0),
-        (VK_APPS, false, false, true, 0),
+    for (key, modifiers, editing, count) in [
+        (VK_APPS, &[][..], false, 1),
+        (VK_F10, &[VK_SHIFT], false, 1),
+        (VK_F10, &[], false, 0),
+        (VK_F10, &[VK_SHIFT, VK_CONTROL], false, 0),
+        (VK_APPS, &[], true, 0),
     ] {
         model.borrow_mut().renaming = editing.then(|| ShellIdentity::Namespace { parsing_name: "fixture".into() });
-        let mut state = [0; 256];
-        state[usize::from(VK_SHIFT)] = if shift { 0x80 } else { 0 };
-        state[usize::from(VK_CONTROL)] = if ctrl { 0x80 } else { 0 };
         unsafe {
-            assert_ne!(SetKeyboardState(state.as_ptr()), 0);
+            let keys = test_support::pressed_keys(modifiers);
             SendMessageW(hwnd, WM_KEYDOWN, usize::from(key), 0);
             SendMessageW(hwnd, WM_KEYDOWN, usize::from(key), 1 << 30);
-            assert_ne!(SetKeyboardState(saved.as_ptr()), 0);
+            drop(keys);
             let mut requests = 0;
             let mut message = MSG::default();
             while PeekMessageW(&raw mut message, hwnd, WM_CONTEXTMENU, WM_CONTEXTMENU, PM_REMOVE) != 0 {
                 assert_eq!((message.wParam, message.lParam), (hwnd as usize, -1));
                 requests += 1;
             }
-            assert_eq!(requests, count, "key={key} shift={shift} ctrl={ctrl} editing={editing}");
+            assert_eq!(requests, count, "key={key} modifiers={modifiers:?} editing={editing}");
         }
     }
 }

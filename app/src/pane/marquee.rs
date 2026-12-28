@@ -256,6 +256,7 @@ mod tests {
             };
             let start = position(2.0, crate::pane::layout::HEADER + 1.0);
             let end = position(second.x + second.width, second.y + second.height);
+            let _keys = crate::pane::test_support::pressed_keys(&[]);
             model.borrow_mut().select_item(8, false, false);
             SendMessageW(hwnd, WM_LBUTTONDOWN, 0, start);
             SendMessageW(hwnd, WM_MOUSEMOVE, 1, end);
@@ -277,7 +278,7 @@ mod tests {
                 SendMessageW(hwnd, WM_MOUSEMOVE, 1, end);
                 assert_eq!(model.borrow().selection, BTreeSet::from([0, 1]));
                 SendMessageW(hwnd, message, key, 0);
-                assert_eq!(model.borrow().selection, BTreeSet::from([8]));
+                assert_eq!(model.borrow().selection, BTreeSet::from([8]), "cancel message {message:#x}");
                 SendMessageW(hwnd, WM_LBUTTONUP, 0, end);
             }
             SendMessageW(hwnd, WM_LBUTTONDOWN, 0, start);
