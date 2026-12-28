@@ -1,8 +1,9 @@
 use super::{ProgressDialogNote, normalized};
 use crate::control_style as style;
 use std::{fmt::Write, ptr::null_mut};
+use windows::{Win32::Foundation::HMODULE, core::Owned};
 use windows_sys::Win32::{
-    Foundation::{COLORREF, FreeLibrary, HMODULE, HWND},
+    Foundation::{COLORREF, HWND},
     System::LibraryLoader::{LOAD_LIBRARY_SEARCH_SYSTEM32, LoadLibraryExW},
     UI::WindowsAndMessaging::SendMessageW,
 };
@@ -29,19 +30,15 @@ pub(super) struct CharacterFormat {
     face: [u16; 32],
 }
 
-pub(super) struct Library(HMODULE);
-
-impl Library {
-    pub fn load() -> Option<Self> {
-        let handle = unsafe { LoadLibraryExW(windows_sys::w!("Msftedit.dll"), null_mut(), LOAD_LIBRARY_SEARCH_SYSTEM32) };
-        (!handle.is_null()).then(|| Self(handle))
-    }
-}
-
-impl Drop for Library {
-    fn drop(&mut self) {
-        unsafe { FreeLibrary(self.0); }
-    }
+pub(super) fn load_library() -> Option<Owned<HMODULE>> {
+    let handle = unsafe {
+        LoadLibraryExW(
+            windows_sys::w!("Msftedit.dll"),
+            null_mut(),
+            LOAD_LIBRARY_SEARCH_SYSTEM32,
+        )
+    };
+    (!handle.is_null()).then(|| unsafe { Owned::new(HMODULE(handle)) })
 }
 
 pub(super) fn plain_text(notes: &[ProgressDialogNote]) -> String {
@@ -159,7 +156,7 @@ mod tests {
 
     #[test]
     fn localized_font_names_stay_out_of_release_notes() {
-        let _library = Library::load().expect("Msftedit.dll");
+        let _library = load_library().expect("Msftedit.dll");
         let edit = unsafe {
             CreateWindowExW(
                 0, windows_sys::w!("RICHEDIT50W"), null(),

@@ -12,7 +12,6 @@ pub mod Windows {
             windows_link::link!("kernel32.dll" "system" fn CloseHandle(hobject : HANDLE) -> crate::core::BOOL);
             windows_link::link!("kernel32.dll" "system" fn FreeLibrary(hlibmodule : HMODULE) -> crate::core::BOOL);
             windows_link::link!("kernel32.dll" "system" fn GetLastError() -> WIN32_ERROR);
-            windows_link::link!("kernel32.dll" "system" fn GlobalFree(hmem : HGLOBAL) -> HGLOBAL);
             windows_link::link!("kernel32.dll" "system" fn LocalFree(hmem : HLOCAL) -> HLOCAL);
             windows_link::link!("kernel32.dll" "system" fn SetLastError(dwerrcode : WIN32_ERROR));
             pub const APPMODEL_ERROR_NO_PACKAGE: WIN32_ERROR = 15700;
@@ -185,7 +184,6 @@ pub mod Windows {
                 windows_link::link!("user32.dll" "system" fn BeginPaint(hwnd : super::super::Foundation::HWND, lppaint : *mut PAINTSTRUCT) -> HDC);
                 windows_link::link!("gdi32.dll" "system" fn BitBlt(hdc : HDC, x : i32, y : i32, cx : i32, cy : i32, hdcsrc : HDC, x1 : i32, y1 : i32, rop : ROP_CODE) -> crate::core::BOOL);
                 windows_link::link!("user32.dll" "system" fn ClientToScreen(hwnd : super::super::Foundation::HWND, lppoint : *mut super::super::Foundation::POINT) -> crate::core::BOOL);
-                windows_link::link!("gdi32.dll" "system" fn CombineRgn(hrgndst : HRGN, hrgnsrc1 : HRGN, hrgnsrc2 : HRGN, imode : RGN_COMBINE_MODE) -> GDI_REGION_TYPE);
                 windows_link::link!("gdi32.dll" "system" fn CreateBitmap(nwidth : i32, nheight : i32, nplanes : u32, nbitcount : u32, lpbits : *const core::ffi::c_void) -> HBITMAP);
                 windows_link::link!("gdi32.dll" "system" fn CreateCompatibleBitmap(hdc : HDC, cx : i32, cy : i32) -> HBITMAP);
                 windows_link::link!("gdi32.dll" "system" fn CreateCompatibleDC(hdc : HDC) -> HDC);
@@ -194,7 +192,6 @@ pub mod Windows {
                 windows_link::link!("gdi32.dll" "system" fn CreateFontW(cheight : i32, cwidth : i32, cescapement : i32, corientation : i32, cweight : i32, bitalic : u32, bunderline : u32, bstrikeout : u32, icharset : u32, ioutprecision : u32, iclipprecision : u32, iquality : u32, ipitchandfamily : u32, pszfacename : crate::core::PCWSTR) -> HFONT);
                 windows_link::link!("gdi32.dll" "system" fn CreatePen(istyle : PEN_STYLE, cwidth : i32, color : super::super::Foundation::COLORREF) -> HPEN);
                 windows_link::link!("gdi32.dll" "system" fn CreateRectRgn(x1 : i32, y1 : i32, x2 : i32, y2 : i32) -> HRGN);
-                windows_link::link!("gdi32.dll" "system" fn CreateRoundRectRgn(x1 : i32, y1 : i32, x2 : i32, y2 : i32, w : i32, h : i32) -> HRGN);
                 windows_link::link!("gdi32.dll" "system" fn CreateSolidBrush(color : super::super::Foundation::COLORREF) -> HBRUSH);
                 windows_link::link!("gdi32.dll" "system" fn DeleteDC(hdc : HDC) -> crate::core::BOOL);
                 windows_link::link!("gdi32.dll" "system" fn DeleteObject(ho : HGDIOBJ) -> crate::core::BOOL);
@@ -482,7 +479,6 @@ pub mod Windows {
                     pub rgbRed: u8,
                     pub rgbReserved: u8,
                 }
-                pub type RGN_COMBINE_MODE = i32;
                 pub type ROP_CODE = u32;
                 pub const SRCCOPY: ROP_CODE = 13369376;
                 pub const SYMBOL_CHARSET: FONT_CHARSET = 2;
@@ -1168,11 +1164,6 @@ pub mod Windows {
                 pub const TYMED_HGLOBAL: TYMED = 1;
             }
             pub mod DataExchange {
-                windows_link::link!("user32.dll" "system" fn CloseClipboard() -> crate::core::BOOL);
-                windows_link::link!("user32.dll" "system" fn EmptyClipboard() -> crate::core::BOOL);
-                windows_link::link!("user32.dll" "system" fn OpenClipboard(hwndnewowner : super::super::Foundation::HWND) -> crate::core::BOOL);
-                windows_link::link!("user32.dll" "system" fn RegisterClipboardFormatW(lpszformat : crate::core::PCWSTR) -> u32);
-                windows_link::link!("user32.dll" "system" fn SetClipboardData(uformat : u32, hmem : super::super::Foundation::HANDLE) -> super::super::Foundation::HANDLE);
                 #[repr(C)]
                 #[derive(Clone, Copy)]
                 pub struct COPYDATASTRUCT {
@@ -1322,14 +1313,8 @@ pub mod Windows {
             }
             pub mod Memory {
                 windows_link::link!("kernel32.dll" "system" fn CreateMemoryResourceNotification(notificationtype : MEMORY_RESOURCE_NOTIFICATION_TYPE) -> super::super::Foundation::HANDLE);
-                windows_link::link!("kernel32.dll" "system" fn GlobalAlloc(uflags : GLOBAL_ALLOC_FLAGS, dwbytes : usize) -> super::super::Foundation::HGLOBAL);
-                windows_link::link!("kernel32.dll" "system" fn GlobalLock(hmem : super::super::Foundation::HGLOBAL) -> *mut core::ffi::c_void);
-                windows_link::link!("kernel32.dll" "system" fn GlobalSize(hmem : super::super::Foundation::HGLOBAL) -> usize);
-                windows_link::link!("kernel32.dll" "system" fn GlobalUnlock(hmem : super::super::Foundation::HGLOBAL) -> crate::core::BOOL);
                 windows_link::link!("kernel32.dll" "system" fn HeapSetInformation(heaphandle : super::super::Foundation::HANDLE, heapinformationclass : HEAP_INFORMATION_CLASS, heapinformation : *const core::ffi::c_void, heapinformationlength : usize) -> crate::core::BOOL);
                 windows_link::link!("kernel32.dll" "system" fn QueryMemoryResourceNotification(resourcenotificationhandle : super::super::Foundation::HANDLE, resourcestate : *mut crate::core::BOOL) -> crate::core::BOOL);
-                pub type GLOBAL_ALLOC_FLAGS = u32;
-                pub const GMEM_MOVEABLE: GLOBAL_ALLOC_FLAGS = 2;
                 pub type HEAP_INFORMATION_CLASS = i32;
                 pub const HeapOptimizeResources: HEAP_INFORMATION_CLASS = 3;
                 pub const LowMemoryResourceNotification: MEMORY_RESOURCE_NOTIFICATION_TYPE = 0;
@@ -1346,7 +1331,6 @@ pub mod Windows {
                 windows_link::link!("ole32.dll" "system" fn ReleaseStgMedium(param0 : *mut super::Com::STGMEDIUM));
                 windows_link::link!("ole32.dll" "system" fn RevokeDragDrop(hwnd : super::super::Foundation::HWND) -> crate::core::HRESULT);
                 pub const CF_HDROP: CLIPBOARD_FORMAT = 15;
-                pub const CF_UNICODETEXT: CLIPBOARD_FORMAT = 13;
                 pub type CLIPBOARD_FORMAT = u16;
                 pub type DROPEFFECT = u32;
                 pub const DROPEFFECT_COPY: DROPEFFECT = 1;
@@ -2716,7 +2700,6 @@ pub mod Windows {
                 windows_link::link!("user32.dll" "system" fn CreatePopupMenu() -> HMENU);
                 windows_link::link!("user32.dll" "system" fn CreateWindowExW(dwexstyle : WINDOW_EX_STYLE, lpclassname : crate::core::PCWSTR, lpwindowname : crate::core::PCWSTR, dwstyle : WINDOW_STYLE, x : i32, y : i32, nwidth : i32, nheight : i32, hwndparent : super::super::Foundation::HWND, hmenu : HMENU, hinstance : super::super::Foundation::HINSTANCE, lpparam : *const core::ffi::c_void) -> super::super::Foundation::HWND);
                 windows_link::link!("user32.dll" "system" fn DefWindowProcW(hwnd : super::super::Foundation::HWND, msg : u32, wparam : super::super::Foundation::WPARAM, lparam : super::super::Foundation::LPARAM) -> super::super::Foundation::LRESULT);
-                windows_link::link!("user32.dll" "system" fn DestroyIcon(hicon : HICON) -> crate::core::BOOL);
                 windows_link::link!("user32.dll" "system" fn DestroyWindow(hwnd : super::super::Foundation::HWND) -> crate::core::BOOL);
                 windows_link::link!("user32.dll" "system" fn DialogBoxIndirectParamW(hinstance : super::super::Foundation::HINSTANCE, hdialogtemplate : *const DLGTEMPLATE, hwndparent : super::super::Foundation::HWND, lpdialogfunc : DLGPROC, dwinitparam : super::super::Foundation::LPARAM) -> isize);
                 windows_link::link!("user32.dll" "system" fn DispatchMessageW(lpmsg : *const MSG) -> super::super::Foundation::LRESULT);

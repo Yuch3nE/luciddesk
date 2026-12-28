@@ -25,7 +25,10 @@
 | `ShellApartment` | 由 `initialize_sta` 创建，不可直接构造、克隆、Send 或 Sync；每次成功初始化对应一次 `OleUninitialize` |
 | COM 接口 | 使用所属绑定的拥有型接口管理引用；跨绑定转换通过 QueryInterface 取得独立引用 |
 | HWND 与回调数据 | 核对窗口何时销毁、回调数据何时释放，以及失败分支是否撤销注册或归还所有权 |
-| 应用图标 | `app_icon::Icon` 释放其拥有的 HICON；窗口使用的缓存图标须存活至窗口退出 |
+| 窗口、菜单及 GDI 资源 | `Owned<T>` 持有需要释放的句柄。窗口借用的图标、字体和画刷要保留到控件替换或销毁之后，系统库存对象由系统管理 |
+| 剪贴板、拖放和裁剪区域 | `windows::checked` 在接收方成功接管资源后调用 `Owned::into_raw`，失败时由原持有者释放 |
+| 跨线程内核句柄 | 管道、文件夹和 Explorer 退出事件使用 `OwnedHandle`，需要共享同一个句柄时通过 `Arc` 保持有效 |
+| Shell 文件标识与字符串 | `windows::checked` 中的 `Pidl` 和 `TaskMemWide` 只接管 COM 任务分配器返回的内存。通知回调提供的借用指针只在回调内读取或复制 |
 | 后台结果 | 传递项目快照、像素等可共享数据；Shell 工作者在自己的线程初始化 apartment |
 | 唤醒目标 | `Wake` 同步通知与解绑，防止销毁后仍向旧 HWND 投递工作通知 |
 
@@ -67,6 +70,8 @@ API 应区分“操作失败”“用户取消”和“成功但无变化”，�
 新增多步骤操作应写清提交点、失败后保留的状态，以及是否需要刷新或重试。避免无条件重试已经产生外部副作用的步骤。
 
 ## Windows 绑定与 unsafe 边界
+
+Shell 菜单和弹窗通过 `windows-registry` 读取注册表，保留原始值类型和路径中的环境变量。系统版本通过 `windows-version` 查询。独立 STA 使用 `windows_core::init_sta` 配对释放。进程级 `init_mta` 用于维持缓存工厂的生命周期，需要 OLE 或线程级 COM 初始化的路径仍由所属线程管理。
 
 应用和 Canvas 共用同一版 `windows-core`，错误直接通过 `?` 传播。读取同一接口时借用 `raw()`，需要其他 COM 接口时使用 `Interface::cast` 获取独立引用。`app/src/pane/native_graphics/` 的 `create_layer` 借用调用方接口，调用方保留所有权。
 

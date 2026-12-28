@@ -1,5 +1,9 @@
 use crate::control_style::ElevationGradient;
 use std::{mem::size_of, ptr::null_mut};
+use windows::{
+    Win32::{Foundation::HWND as Window, Graphics::Gdi as gdi},
+    core::Owned,
+};
 use windows_sys::Win32::{
     Foundation::{HWND, RECT},
     Graphics::{Dwm::*, Gdi::*},
@@ -34,17 +38,34 @@ pub(super) fn fill_surface(dc: HDC, rect: RECT, surface: [f32; 4]) -> bool {
 /// Keep partially covered pixels outside the main HWND when the corner
 /// surfaces can blend them with the desktop.
 pub(super) fn apply_rounded_region(hwnd: HWND, width: i32, height: i32, radius: f32, antialias: bool) -> bool {
-    const RGN_OR: RGN_COMBINE_MODE = 2;
+    rounded_region(width, height, radius, antialias)
+        .is_some_and(|region| windows::checked::set_window_region(Window(hwnd), region))
+}
+
+fn rounded_region(
+    width: i32,
+    height: i32,
+    radius: f32,
+    antialias: bool,
+) -> Option<Owned<gdi::HRGN>> {
     if width <= 0 || height <= 0 {
-        return false;
+        return None;
     }
     let frame = RECT { left: 0, top: 0, right: width, bottom: height };
     let cap = (radius.ceil() as i32).clamp(0, height / 2);
     let limit = if antialias { -0.5 } else { 0.0 };
     unsafe {
-        let region = CreateRectRgn(0, cap, width, (height - cap).max(cap));
-        if region.is_null() {
-            return false;
+        let region = Owned::new(gdi::CreateRectRgn(0, cap, width, (height - cap).max(cap)));
+        if region.is_invalid() {
+            return None;
+        }
+        if cap == 0 {
+            return Some(region);
+        }
+        // Reuse one scratch region across all top and bottom scanlines.
+        let row = Owned::new(gdi::CreateRectRgn(0, 0, 0, 0));
+        if row.is_invalid() {
+            return None;
         }
         let max_x = width / 2;
         for y in 0..cap {
@@ -56,19 +77,16 @@ pub(super) fn apply_rounded_region(hwnd: HWND, width: i32, height: i32, radius: 
             let right = (width - left).max(left);
             if right > left {
                 for row_y in [y, height - 1 - y] {
-                    let row = CreateRectRgn(left, row_y, right, row_y + 1);
-                    if !row.is_null() {
-                        CombineRgn(region, region, row, RGN_OR);
-                        DeleteObject(row);
+                    if !gdi::SetRectRgn(*row, left, row_y, right, row_y + 1).as_bool()
+                        || gdi::CombineRgn(Some(*region), Some(*region), Some(*row), gdi::RGN_OR).0
+                            == 0
+                    {
+                        return None;
                     }
                 }
             }
         }
-        if SetWindowRgn(hwnd, region, 1) == 0 {
-            DeleteObject(region);
-            return false;
-        }
-        true
+        Some(region)
     }
 }
 
@@ -494,6 +512,33 @@ pub(super) fn paint_close_button(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rounded_region_matches_the_painted_corners() {
+        let (width, height) = (49u16, 32u16);
+        let frame = RECT {
+            left: 0,
+            top: 0,
+            right: i32::from(width),
+            bottom: i32::from(height),
+        };
+        for radius in [0.0, 4.0, 9.5, 16.0] {
+            for antialias in [false, true] {
+                let region = rounded_region(frame.right, frame.bottom, radius, antialias).unwrap();
+                let limit = if antialias { -0.5 } else { 0.0 };
+                for y in 0..height {
+                    for x in 0..width {
+                        let d = rounded_sdf(f32::from(x) + 0.5, f32::from(y) + 0.5, frame, radius);
+                        assert_eq!(
+                            unsafe { PtInRegion(region.0, i32::from(x), i32::from(y)) } != 0,
+                            d <= limit,
+                            "point ({x}, {y}), radius {radius}, antialias {antialias}",
+                        );
+                    }
+                }
+            }
+        }
+    }
 
     #[test]
     fn icon_badge_paints_antialiased_circle_with_transparent_corners() {

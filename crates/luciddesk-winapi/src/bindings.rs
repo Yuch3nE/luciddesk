@@ -49225,6 +49225,17 @@ pub mod Windows {
                     unsafe { SetDCBrushColor(hdc, color) }
                 }
                 #[inline]
+                pub unsafe fn SetRectRgn(
+                    hrgn: HRGN,
+                    left: i32,
+                    top: i32,
+                    right: i32,
+                    bottom: i32,
+                ) -> windows_core::BOOL {
+                    windows_core::link!("gdi32.dll" "system" fn SetRectRgn(hrgn : HRGN, left : i32, top : i32, right : i32, bottom : i32) -> windows_core::BOOL);
+                    unsafe { SetRectRgn(hrgn, left, top, right, bottom) }
+                }
+                #[inline]
                 pub unsafe fn SetTextAlign(hdc: HDC, align: TEXT_ALIGN_OPTIONS) -> u32 {
                     windows_core::link!("gdi32.dll" "system" fn SetTextAlign(hdc : HDC, align : TEXT_ALIGN_OPTIONS) -> u32);
                     unsafe { SetTextAlign(hdc, align) }
@@ -49960,6 +49971,7 @@ pub mod Windows {
                 #[repr(transparent)]
                 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
                 pub struct RGN_COMBINE_MODE(pub i32);
+                pub const RGN_OR: RGN_COMBINE_MODE = RGN_COMBINE_MODE(2);
                 #[repr(transparent)]
                 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
                 pub struct ROP_CODE(pub u32);

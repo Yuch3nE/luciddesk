@@ -551,6 +551,7 @@ Windows.Win32.Graphics.Gdi.PtInRegion
 Windows.Win32.Graphics.Gdi.RDW_ALLCHILDREN
 Windows.Win32.Graphics.Gdi.RDW_INVALIDATE
 Windows.Win32.Graphics.Gdi.RDW_UPDATENOW
+Windows.Win32.Graphics.Gdi.RGN_OR
 Windows.Win32.Graphics.Gdi.RedrawWindow
 Windows.Win32.Graphics.Gdi.ReleaseDC
 Windows.Win32.Graphics.Gdi.RoundRect
@@ -561,6 +562,7 @@ Windows.Win32.Graphics.Gdi.SelectObject
 Windows.Win32.Graphics.Gdi.SetBkColor
 Windows.Win32.Graphics.Gdi.SetBkMode
 Windows.Win32.Graphics.Gdi.SetDCBrushColor
+Windows.Win32.Graphics.Gdi.SetRectRgn
 Windows.Win32.Graphics.Gdi.SetTextAlign
 Windows.Win32.Graphics.Gdi.SetTextColor
 Windows.Win32.Graphics.Gdi.SetWindowRgn

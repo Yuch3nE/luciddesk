@@ -1,6 +1,10 @@
 //! Native text inputs hosted by the settings window, positioned by its scene.
 use super::*;
 use crate::pane::native_editor::{self, EditFont, wide};
+use windows::{
+    Win32::{Foundation::HWND as Window, Graphics::Gdi as gdi},
+    core::Owned,
+};
 use windows_sys::Win32::UI::{
     Controls::{EM_SETCUEBANNER, EM_SETSEL},
     Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass},
@@ -223,13 +227,9 @@ impl Inputs {
                     continue;
                 }
                 if self.clips[index] != Some(clip) {
-                    let region = CreateRectRgn(clip[0], clip[1], clip[2], clip[3]);
-                    if !region.is_null() {
-                        if SetWindowRgn(hwnd, region, 1) == 0 {
-                            DeleteObject(region);
-                        } else {
-                            self.clips[index] = Some(clip);
-                        }
+                    let region = Owned::new(gdi::CreateRectRgn(clip[0], clip[1], clip[2], clip[3]));
+                    if windows::checked::set_window_region(Window(hwnd), region) {
+                        self.clips[index] = Some(clip);
                     }
                 }
                 if self.positions[index] != Some(position) {

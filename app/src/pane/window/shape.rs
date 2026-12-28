@@ -1,5 +1,9 @@
 //! HWND clipping for custom corners and the legacy host-backdrop accent.
-use windows_sys::Win32::{Foundation::HWND, Graphics::Gdi::*};
+use windows::{
+    Win32::{Foundation::HWND as Window, Graphics::Gdi as gdi},
+    core::Owned,
+};
+use windows_sys::Win32::Foundation::HWND;
 
 #[derive(Default)]
 pub(in crate::pane) struct WindowShape {
@@ -54,24 +58,13 @@ impl WindowShape {
     fn apply(hwnd: HWND, bounds: Option<(i32, i32, i32)>, hidden: bool) -> bool {
         unsafe {
             let region = if hidden {
-                CreateRectRgn(0, 0, 0, 0)
+                gdi::CreateRectRgn(0, 0, 0, 0)
             } else if let Some((width, height, diameter)) = bounds {
-                CreateRoundRectRgn(0, 0, width + 1, height + 1, diameter, diameter)
+                gdi::CreateRoundRectRgn(0, 0, width + 1, height + 1, diameter, diameter)
             } else {
-                std::ptr::null_mut()
+                return gdi::SetWindowRgn(Window(hwnd), None, true) != 0;
             };
-            if (hidden || bounds.is_some()) && region.is_null() {
-                return false;
-            }
-            if SetWindowRgn(hwnd, region, 1) != 0 {
-                // A successful call transfers ownership to the window manager.
-                true
-            } else {
-                if !region.is_null() {
-                    DeleteObject(region);
-                }
-                false
-            }
+            windows::checked::set_window_region(Window(hwnd), Owned::new(region))
         }
     }
 }
@@ -79,7 +72,7 @@ impl WindowShape {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use windows_sys::Win32::UI::WindowsAndMessaging::*;
+    use windows_sys::Win32::{Graphics::Gdi::*, UI::WindowsAndMessaging::*};
 
     #[test]
     fn downlevel_corners_follow_resize_dpi_and_drag_visibility() {
@@ -99,6 +92,12 @@ mod tests {
             assert_eq!(GetWindowRgn(hwnd, region), COMPLEXREGION);
             assert_eq!(PtInRegion(region, 0, 0), 0);
             assert_ne!(PtInRegion(region, 120, 0), 0);
+            // A failed region allocation must not clear the current clip.
+            assert!(!windows::checked::set_window_region(
+                Window(hwnd),
+                Owned::default()
+            ));
+            assert_eq!(GetWindowRgn(hwnd, region), COMPLEXREGION);
             shape.hide(hwnd, true);
             assert_eq!(GetWindowRgn(hwnd, region), NULLREGION);
             shape.update(hwnd, 320, 200, 20.0, 2.0);

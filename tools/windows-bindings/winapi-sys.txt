@@ -34,9 +34,7 @@ Windows.Win32.Foundation.FreeLibrary
 Windows.Win32.Foundation.GENERIC_READ
 Windows.Win32.Foundation.GENERIC_WRITE
 Windows.Win32.Foundation.GetLastError
-Windows.Win32.Foundation.GlobalFree
 Windows.Win32.Foundation.HANDLE
-Windows.Win32.Foundation.HGLOBAL
 Windows.Win32.Foundation.HMODULE
 Windows.Win32.Foundation.HWND
 Windows.Win32.Foundation.INVALID_HANDLE_VALUE
@@ -101,7 +99,6 @@ Windows.Win32.Graphics.Gdi.COLOR_HIGHLIGHT
 Windows.Win32.Graphics.Gdi.COLOR_HIGHLIGHTTEXT
 Windows.Win32.Graphics.Gdi.COMPLEXREGION
 Windows.Win32.Graphics.Gdi.ClientToScreen
-Windows.Win32.Graphics.Gdi.CombineRgn
 Windows.Win32.Graphics.Gdi.CreateBitmap
 Windows.Win32.Graphics.Gdi.CreateCompatibleBitmap
 Windows.Win32.Graphics.Gdi.CreateCompatibleDC
@@ -110,7 +107,6 @@ Windows.Win32.Graphics.Gdi.CreateFontIndirectW
 Windows.Win32.Graphics.Gdi.CreateFontW
 Windows.Win32.Graphics.Gdi.CreatePen
 Windows.Win32.Graphics.Gdi.CreateRectRgn
-Windows.Win32.Graphics.Gdi.CreateRoundRectRgn
 Windows.Win32.Graphics.Gdi.CreateSolidBrush
 Windows.Win32.Graphics.Gdi.DC_BRUSH
 Windows.Win32.Graphics.Gdi.DEFAULT_CHARSET
@@ -363,11 +359,6 @@ Windows.Win32.System.Com.FORMATETC
 Windows.Win32.System.Com.STGMEDIUM
 Windows.Win32.System.Com.TYMED_HGLOBAL
 Windows.Win32.System.DataExchange.COPYDATASTRUCT
-Windows.Win32.System.DataExchange.CloseClipboard
-Windows.Win32.System.DataExchange.EmptyClipboard
-Windows.Win32.System.DataExchange.OpenClipboard
-Windows.Win32.System.DataExchange.RegisterClipboardFormatW
-Windows.Win32.System.DataExchange.SetClipboardData
 Windows.Win32.System.Diagnostics.Debug.GetErrorMode
 Windows.Win32.System.Diagnostics.Debug.SEM_NOGPFAULTERRORBOX
 Windows.Win32.System.Diagnostics.Debug.SetErrorMode
@@ -398,18 +389,12 @@ Windows.Win32.System.LibraryLoader.GetProcAddress
 Windows.Win32.System.LibraryLoader.LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR
 Windows.Win32.System.LibraryLoader.LOAD_LIBRARY_SEARCH_SYSTEM32
 Windows.Win32.System.LibraryLoader.LoadLibraryExW
-Windows.Win32.System.Memory.GMEM_MOVEABLE
-Windows.Win32.System.Memory.GlobalAlloc
-Windows.Win32.System.Memory.GlobalLock
-Windows.Win32.System.Memory.GlobalSize
-Windows.Win32.System.Memory.GlobalUnlock
 Windows.Win32.System.Memory.CreateMemoryResourceNotification
 Windows.Win32.System.Memory.HeapOptimizeResources
 Windows.Win32.System.Memory.HeapSetInformation
 Windows.Win32.System.Memory.LowMemoryResourceNotification
 Windows.Win32.System.Memory.QueryMemoryResourceNotification
 Windows.Win32.System.Ole.CF_HDROP
-Windows.Win32.System.Ole.CF_UNICODETEXT
 Windows.Win32.System.Ole.DROPEFFECT
 Windows.Win32.System.Ole.DROPEFFECT_COPY
 Windows.Win32.System.Ole.DROPEFFECT_LINK
@@ -856,7 +841,6 @@ Windows.Win32.UI.WindowsAndMessaging.DWLP_MSGRESULT
 Windows.Win32.UI.WindowsAndMessaging.DrawIconEx
 Windows.Win32.UI.WindowsAndMessaging.DM_SETDEFID
 Windows.Win32.UI.WindowsAndMessaging.DefWindowProcW
-Windows.Win32.UI.WindowsAndMessaging.DestroyIcon
 Windows.Win32.UI.WindowsAndMessaging.DestroyWindow
 Windows.Win32.UI.WindowsAndMessaging.DialogBoxIndirectParamW
 Windows.Win32.UI.WindowsAndMessaging.DispatchMessageW

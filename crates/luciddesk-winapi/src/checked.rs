@@ -5,6 +5,7 @@ pub use task_mem::{Pidl, TaskMemWide};
 use crate::{
     Win32::{
         Foundation::{E_INVALIDARG, HANDLE, HGLOBAL, HWND},
+        Graphics::Gdi::{HRGN, SetWindowRgn},
         System::{
             Com::{
                 DVASPECT_CONTENT, FORMATETC, IDataObject, STGMEDIUM, STGMEDIUM_0, TYMED_HGLOBAL,
@@ -25,6 +26,17 @@ use crate::{
 /// Returns the system error if Windows cannot create a popup menu.
 pub fn create_popup_menu() -> Result<Owned<HMENU>> {
     unsafe { Ok(Owned::new(CreatePopupMenu()?)) }
+}
+
+/// Transfer a new clipping region to the window on success. A failed allocation
+/// must leave the existing clip intact, since a null region would remove it.
+#[must_use]
+pub fn set_window_region(hwnd: HWND, region: Owned<HRGN>) -> bool {
+    if region.is_invalid() || unsafe { SetWindowRgn(hwnd, Some(*region), true) } == 0 {
+        return false;
+    }
+    let _ = Owned::into_raw(region);
+    true
 }
 
 fn global_copy<T: Copy>(value: &[T]) -> Result<Owned<HGLOBAL>> {

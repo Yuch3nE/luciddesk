@@ -23,10 +23,17 @@ use std::{
     sync::atomic::{AtomicI8, Ordering},
     time::{Duration, Instant},
 };
+use windows::{
+    Win32::{
+        Graphics::Gdi::{HBRUSH as Brush, HFONT as Font},
+        UI::WindowsAndMessaging::HICON as Icon,
+    },
+    core::Owned,
+};
 use windows_sys::Win32::{
     Foundation::*,
     Graphics::Gdi::*,
-    System::{DataExchange::*, LibraryLoader::GetModuleHandleW, Memory::*},
+    System::LibraryLoader::GetModuleHandleW,
     UI::{Controls::*, HiDpi::*, Input::KeyboardAndMouse::*, Shell::*, WindowsAndMessaging::*},
 };
 
@@ -134,6 +141,20 @@ struct Details {
     layout: RefCell<DetailsLayout>,
 }
 
+#[derive(Default)]
+struct DialogBrushes {
+    background: Owned<Brush>,
+    card: Owned<Brush>,
+    footer: Owned<Brush>,
+}
+
+#[derive(Default)]
+struct DialogFonts {
+    body: Owned<Font>,
+    heading: Owned<Font>,
+    subtitle: Owned<Font>,
+}
+
 struct Dialog<'a> {
     title: Vec<u16>,
     body: Vec<u16>,
@@ -153,14 +174,9 @@ struct Dialog<'a> {
     live_backdrop: Cell<bool>,
     corners: RefCell<corners::Corners>,
     close_fill: Cell<[f32; 4]>,
-    background: HBRUSH,
-    card_background: HBRUSH,
-    footer_background: HBRUSH,
-    font: Cell<HFONT>,
-    heading_font: Cell<HFONT>,
-    subtitle_font: Cell<HFONT>,
-    notes_font: Cell<HFONT>,
-    caption_icon: Cell<HICON>,
+    brushes: DialogBrushes,
+    fonts: RefCell<DialogFonts>,
+    caption_icon: RefCell<Owned<Icon>>,
     heading_row_height: Cell<i32>,
     card_rect: Cell<RECT>,
     footer_top: Cell<i32>,
@@ -183,6 +199,18 @@ fn button_index(id: i32) -> Option<usize> {
     }
 }
 impl Dialog<'_> {
+    fn body_font(&self) -> HFONT {
+        self.fonts.borrow().body.0
+    }
+
+    fn heading_font(&self) -> HFONT {
+        self.fonts.borrow().heading.0
+    }
+
+    fn subtitle_font(&self) -> HFONT {
+        self.fonts.borrow().subtitle.0
+    }
+
     fn pack_rgba(color: [f32; 4]) -> u32 {
         let ch = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u32;
         (ch(color[0]) << 16) | (ch(color[1]) << 8) | ch(color[2])
@@ -413,7 +441,7 @@ impl Dialog<'_> {
         }
         unsafe {
             gdi::paint_opaque_buffered(dc, rect, |dc, local| {
-                FillRect(dc, &local, self.footer_background);
+                FillRect(dc, &raw const local, self.brushes.footer.0);
                 draw(dc, local, false);
             });
         }
@@ -537,10 +565,7 @@ impl Dialog<'_> {
             );
             if !icon.is_null() {
                 SendMessageW(hwnd, WM_SETICON, ICON_SMALL as usize, icon as isize);
-                let previous = self.caption_icon.replace(icon);
-                if !previous.is_null() {
-                    DestroyIcon(previous);
-                }
+                self.caption_icon.replace(Owned::new(Icon(icon)));
             }
         }
     }
@@ -552,23 +577,6 @@ impl Dialog<'_> {
         (value * self.scale.get()).round() as i32
     }
 }
-impl Drop for Dialog<'_> {
-    fn drop(&mut self) {
-        unsafe {
-            DeleteObject(self.background);
-            DeleteObject(self.card_background);
-            DeleteObject(self.footer_background);
-            DeleteObject(self.font.get());
-            DeleteObject(self.heading_font.get());
-            DeleteObject(self.subtitle_font.get());
-            DeleteObject(self.notes_font.get());
-            if !self.caption_icon.get().is_null() {
-                DestroyIcon(self.caption_icon.get());
-            }
-        }
-    }
-}
-
 #[repr(C, align(4))]
 struct Template {
     header: DLGTEMPLATE,
@@ -630,7 +638,7 @@ pub(super) fn show_progress(
     initial: ProgressDialogState,
     update: &mut dyn FnMut(ProgressDialogEvent) -> Option<ProgressDialogState>,
 ) -> bool {
-    let library = notes::Library::load();
+    let library = notes::load_library();
     let body = notes::plain_text(&initial.details);
     let initial_fill = initial
         .download_percent
@@ -690,14 +698,9 @@ fn show_dialog(
         live_backdrop: Cell::new(false),
         corners: RefCell::default(),
         close_fill: Cell::default(),
-        background: null_mut(),
-        card_background: null_mut(),
-        footer_background: null_mut(),
-        font: Cell::new(null_mut()),
-        heading_font: Cell::new(null_mut()),
-        subtitle_font: Cell::new(null_mut()),
-        notes_font: Cell::new(null_mut()),
-        caption_icon: Cell::new(null_mut()),
+        brushes: DialogBrushes::default(),
+        fonts: RefCell::default(),
+        caption_icon: RefCell::default(),
         heading_row_height: Cell::new(0),
         card_rect: Cell::new(RECT::default()),
         footer_top: Cell::new(0),
@@ -710,9 +713,12 @@ fn show_dialog(
         button_motion: RefCell::default(),
         button_press: RefCell::default(),
     };
-    dialog.background = unsafe { CreateSolidBrush(dialog.background_color()) };
-    dialog.card_background = unsafe { CreateSolidBrush(dialog.card_background_color()) };
-    dialog.footer_background = unsafe { CreateSolidBrush(dialog.footer_background_color()) };
+    let brush = |color| unsafe { Owned::new(Brush(CreateSolidBrush(color))) };
+    dialog.brushes = DialogBrushes {
+        background: brush(dialog.background_color()),
+        card: brush(dialog.card_background_color()),
+        footer: brush(dialog.footer_background_color()),
+    };
     let template = Template {
         header: DLGTEMPLATE {
             style: WS_POPUP | WS_CLIPCHILDREN,
@@ -976,7 +982,11 @@ unsafe fn paint_material_edit(hwnd: HWND, dc: HDC, dialog: &Dialog<'_>) {
     let mut rect = RECT::default();
     unsafe {
         GetClientRect(hwnd, &raw mut rect);
-        let background = if dialog.uses_card() { dialog.card_background } else { dialog.background };
+        let background = if dialog.uses_card() {
+            dialog.brushes.card.0
+        } else {
+            dialog.brushes.background.0
+        };
         gdi::paint_opaque_buffered(dc, rect, |mem_dc, local| {
             FillRect(mem_dc, &local, background);
             DefSubclassProc(hwnd, WM_PRINTCLIENT, mem_dc as usize, PRF_CLIENT as isize);
@@ -1037,7 +1047,7 @@ unsafe fn paint_progress_status(hwnd: HWND, dc: HDC, dialog: &Dialog<'_>, progre
             if !state.status.is_empty() {
                 let text = wide(&normalized(&state.status));
                 let mut label = RECT { bottom: local.top + dialog.px(PROGRESS_STATUS_HEIGHT), ..local };
-                let old = SelectObject(mem_dc, dialog.subtitle_font.get());
+                let old = SelectObject(mem_dc, dialog.subtitle_font());
                 SetBkMode(mem_dc, TRANSPARENT as i32);
                 SetTextColor(mem_dc, dialog.progress_status_color());
                 DrawTextW(
@@ -1118,7 +1128,7 @@ unsafe fn layout_details(
     let intro_h = unsafe {
         measure_text_height(
             dc,
-            dialog.font.get(),
+            dialog.body_font(),
             &details.intro,
             heading_width,
             DT_WORDBREAK | DT_NOPREFIX,
@@ -1153,7 +1163,7 @@ unsafe fn layout_details(
         let label_h = unsafe {
             measure_text_height(
                 dc,
-                dialog.subtitle_font.get(),
+                dialog.subtitle_font(),
                 &row.label,
                 inner_width,
                 DT_WORDBREAK | DT_NOPREFIX,
@@ -1169,7 +1179,13 @@ unsafe fn layout_details(
             y += label_h + dialog.px(3);
         }
         let value_h = unsafe {
-            measure_text_height(dc, dialog.font.get(), &row.value, inner_width, BODY_LABEL_FORMAT)
+            measure_text_height(
+                dc,
+                dialog.body_font(),
+                &row.value,
+                inner_width,
+                BODY_LABEL_FORMAT,
+            )
         };
         let value = RECT {
             left: inner_left,
@@ -1193,7 +1209,7 @@ unsafe fn layout_details(
     let note_h = unsafe {
         measure_text_height(
             dc,
-            dialog.subtitle_font.get(),
+            dialog.subtitle_font(),
             &details.note,
             (card_right - card_left).max(1),
             DT_WORDBREAK | DT_NOPREFIX,
@@ -1220,13 +1236,17 @@ unsafe fn paint_material_label(hwnd: HWND, dc: HDC, dialog: &Dialog<'_>, id: i32
     unsafe { GetClientRect(hwnd, &raw mut rect); }
     let palette = dialog.content_palette();
     let (text, font, rgb) = match id {
-        HEADING => (dialog.title.as_slice(), dialog.heading_font.get(), palette.ink),
+        HEADING => (dialog.title.as_slice(), dialog.heading_font(), palette.ink),
         BODY_LABEL => (
             dialog.body.as_slice(),
-            dialog.font.get(),
+            dialog.body_font(),
             dialog.content_body_ink_rgb(),
         ),
-        _ => (dialog.progress.as_ref().unwrap().subtitle.as_slice(), dialog.subtitle_font.get(), palette.muted),
+        _ => (
+            dialog.progress.as_ref().unwrap().subtitle.as_slice(),
+            dialog.subtitle_font(),
+            palette.muted,
+        ),
     };
     let draw = |target, mut bounds: RECT, color| unsafe {
         let old = SelectObject(target, font);
@@ -1243,7 +1263,7 @@ unsafe fn paint_material_label(hwnd: HWND, dc: HDC, dialog: &Dialog<'_>, id: i32
         SelectObject(target, old);
     };
     if !dialog.has_material() || !material::paint_mask(dc, rect, rgb, dialog.material_surface(), draw) {
-        unsafe { FillRect(dc, &rect, dialog.background); }
+        unsafe { FillRect(dc, &raw const rect, dialog.brushes.background.0); }
         draw(dc, rect, rgb);
     }
 }
@@ -1252,12 +1272,12 @@ fn paint_caption(dc: HDC, width: i32, dialog: &Dialog<'_>, palette: &Palette) {
     let size = dialog.px(16);
     let height = dialog.dip(style::CAPTION_HEIGHT);
     let left = dialog.px(12);
-    let icon = dialog.caption_icon.get();
+    let icon = dialog.caption_icon.borrow().0;
     let text_left = if icon.is_null() { left } else { left + size + dialog.px(8) };
     let bounds = RECT { left: text_left, top: 1,
         right: dialog.close_bounds(width).left - dialog.px(12), bottom: height };
     let draw = |dc, mut rect: RECT, ink| unsafe {
-        let font = SelectObject(dc, dialog.subtitle_font.get());
+        let font = SelectObject(dc, dialog.subtitle_font());
         SetBkMode(dc, TRANSPARENT as i32);
         SetTextColor(dc, colorref(ink));
         DrawTextW(dc, windows_sys::w!("LucidDesk"), -1, &raw mut rect,
@@ -1312,31 +1332,6 @@ unsafe fn invalidate_scrollbar(dialog: HWND) {
         if !bar.is_null() {
             InvalidateRect(bar, null(), 0);
         }
-    }
-}
-
-unsafe fn clipboard(hwnd: HWND, value: &[u16]) -> bool {
-    unsafe {
-        if OpenClipboard(hwnd) == 0 {
-            return false;
-        }
-        let mut copied = false;
-        let memory = GlobalAlloc(GMEM_MOVEABLE, std::mem::size_of_val(value));
-        if !memory.is_null() {
-            let address = GlobalLock(memory);
-            if !address.is_null() {
-                std::ptr::copy_nonoverlapping(value.as_ptr(), address.cast(), value.len());
-                GlobalUnlock(memory);
-                copied = EmptyClipboard() != 0 && !SetClipboardData(13, memory).is_null();
-                if !copied {
-                    GlobalFree(memory);
-                }
-            } else {
-                GlobalFree(memory);
-            }
-        }
-        CloseClipboard();
-        copied
     }
 }
 
@@ -1466,7 +1461,7 @@ unsafe fn layout_buttons(hwnd: HWND, dialog: &Dialog<'_>, width: i32, top: i32) 
         let padding = dialog.horizontal_padding();
         let control_height = dialog.dip(style::HEIGHT);
         let dc = GetDC(hwnd);
-        let old = SelectObject(dc, dialog.font.get());
+        let old = SelectObject(dc, dialog.body_font());
         // Labels may be considerably wider in translated locales.
         let gap = dialog.dip(style::BUTTON_GAP);
         let measure_button = |index: usize, min_w: i32, pad_x: f32| {
@@ -1553,7 +1548,7 @@ unsafe fn layout(hwnd: HWND, dialog: &Dialog<'_>, dpi: u32, work: RECT, center: 
         dialog.scale.set(dpi as f32 / 96.0);
         dialog.update_caption_icon(hwnd, dpi);
         let font = |height, weight| {
-            CreateFontW(
+            Owned::new(Font(CreateFontW(
                 -dialog.dip(height),
                 0,
                 0,
@@ -1568,12 +1563,14 @@ unsafe fn layout(hwnd: HWND, dialog: &Dialog<'_>, dpi: u32, work: RECT, center: 
                 CLEARTYPE_QUALITY as u32,
                 0,
                 dialog.family.as_ptr(),
-            )
+            )))
         };
-        let old_font = dialog.font.replace(font(style::TEXT, FW_NORMAL as i32));
-        let old_heading = dialog.heading_font.replace(font(20.0, FW_SEMIBOLD as i32));
-        let old_subtitle = dialog.subtitle_font.replace(font(12.0, FW_NORMAL as i32));
-        let old_notes = dialog.notes_font.replace(font(style::TEXT, FW_NORMAL as i32));
+        // Keep the previous fonts alive until all controls have switched.
+        let previous = dialog.fonts.replace(DialogFonts {
+            body: font(style::TEXT, FW_NORMAL.cast_signed()),
+            heading: font(20.0, FW_SEMIBOLD.cast_signed()),
+            subtitle: font(12.0, FW_NORMAL.cast_signed()),
+        });
         for id in [IDOK, IDCANCEL, COPY, BODY, HEADING, SUBTITLE, PROGRESS_STATUS] {
             let child = GetDlgItem(hwnd, id);
             if child.is_null() {
@@ -1583,17 +1580,13 @@ unsafe fn layout(hwnd: HWND, dialog: &Dialog<'_>, dpi: u32, work: RECT, center: 
                 continue;
             }
             let handle = match id {
-                HEADING => dialog.heading_font.get(),
-                SUBTITLE | PROGRESS_STATUS => dialog.subtitle_font.get(),
-                BODY if dialog.progress.is_some() => dialog.notes_font.get(),
-                _ => dialog.font.get(),
+                HEADING => dialog.heading_font(),
+                SUBTITLE | PROGRESS_STATUS => dialog.subtitle_font(),
+                _ => dialog.body_font(),
             };
             SendMessageW(child, WM_SETFONT, handle as usize, 1);
         }
-        DeleteObject(old_font);
-        DeleteObject(old_heading);
-        DeleteObject(old_subtitle);
-        DeleteObject(old_notes);
+        drop(previous);
         let width = dialog
             .px(if dialog.progress.is_some() { 580 } else if dialog.compact { 420 } else { 520 })
             .min((work.right - work.left - dialog.px(32)).max(dialog.px(240)));
@@ -1604,7 +1597,7 @@ unsafe fn layout(hwnd: HWND, dialog: &Dialog<'_>, dpi: u32, work: RECT, center: 
         let heading_left = padding + heading_inset;
         let heading_width = (width - heading_left - padding).max(1);
         let dc = GetDC(hwnd);
-        let old = SelectObject(dc, dialog.heading_font.get());
+        let old = SelectObject(dc, dialog.heading_font());
         let mut metrics = TEXTMETRICW::default();
         GetTextMetricsW(dc, &raw mut metrics);
         // Keep the icon centered on the first heading line in every dialog.
@@ -1625,13 +1618,13 @@ unsafe fn layout(hwnd: HWND, dialog: &Dialog<'_>, dpi: u32, work: RECT, center: 
             DT_CALCRECT | DT_WORDBREAK | DT_NOPREFIX,
         );
         let subtitle_height = dialog.progress.as_ref().map_or(0, |progress| {
-            SelectObject(dc, dialog.subtitle_font.get());
+            SelectObject(dc, dialog.subtitle_font());
             let mut rect = RECT { right: heading_width, ..RECT::default() };
             DrawTextW(dc, progress.subtitle.as_ptr(), -1, &raw mut rect,
                 DT_CALCRECT | DT_WORDBREAK | DT_NOPREFIX);
             rect.bottom
         });
-        SelectObject(dc, if is_progress { dialog.notes_font.get() } else { dialog.font.get() });
+        SelectObject(dc, dialog.body_font());
         GetTextMetricsW(dc, &raw mut metrics);
         SelectObject(dc, old);
         ReleaseDC(hwnd, dc);
@@ -2063,7 +2056,11 @@ unsafe extern "system" fn procedure(hwnd: HWND, msg: u32, wp: usize, lp: isize) 
                     }
                     CLOSE => { SendMessageW(hwnd, WM_CLOSE, 0, 0); }
                     COPY if dialog.has_copy() => {
-                        let copied = clipboard(hwnd, &dialog.copy_text);
+                        let copied = windows::checked::copy_wide_text(
+                            windows::Win32::Foundation::HWND(hwnd),
+                            &dialog.copy_text,
+                        )
+                        .is_ok();
                         dialog.copied.set(copied);
                         if copied {
                             SetTimer(hwnd, COPIED_TIMER, COPIED_FEEDBACK_MS, None);
@@ -2158,9 +2155,9 @@ unsafe extern "system" fn procedure(hwnd: HWND, msg: u32, wp: usize, lp: isize) 
                 0
             }
             WM_CTLCOLORBTN => if dialog.has_material() {
-                dialog.background as isize
+                dialog.brushes.background.0 as isize
             } else {
-                dialog.footer_background as isize
+                dialog.brushes.footer.0 as isize
             },
             WM_CTLCOLORSTATIC | WM_CTLCOLOREDIT => {
                 let target = lp as HWND;
@@ -2168,11 +2165,11 @@ unsafe extern "system" fn procedure(hwnd: HWND, msg: u32, wp: usize, lp: isize) 
                 if dialog.uses_card() && target == GetDlgItem(hwnd, BODY) {
                     SetTextColor(wp as HDC, dialog.body_ink_color());
                     SetBkColor(wp as HDC, dialog.card_background_color());
-                    dialog.card_background as isize
+                    dialog.brushes.card.0 as isize
                 } else if is_progress && target == GetDlgItem(hwnd, SUBTITLE) {
                     SetTextColor(wp as HDC, colorref(dialog.content_palette().muted));
                     SetBkColor(wp as HDC, dialog.background_color());
-                    dialog.background as isize
+                    dialog.brushes.background.0 as isize
                 } else {
                     let text_color = if target == GetDlgItem(hwnd, BODY) {
                         dialog.body_ink_color()
@@ -2181,7 +2178,7 @@ unsafe extern "system" fn procedure(hwnd: HWND, msg: u32, wp: usize, lp: isize) 
                     };
                     SetTextColor(wp as HDC, text_color);
                     SetBkColor(wp as HDC, dialog.background_color());
-                    dialog.background as isize
+                    dialog.brushes.background.0 as isize
                 }
             }
             WM_ERASEBKGND => {
@@ -2191,20 +2188,20 @@ unsafe extern "system" fn procedure(hwnd: HWND, msg: u32, wp: usize, lp: isize) 
                 let content = RECT { bottom: split, ..rect };
                 if dialog.has_material() {
                     if !material::fill_surface(wp as HDC, content, dialog.material_surface()) {
-                        FillRect(wp as HDC, &content, dialog.background);
+                        FillRect(wp as HDC, &raw const content, dialog.brushes.background.0);
                     }
                     if split < rect.bottom {
                         let footer = RECT { top: split, ..rect };
                         if !material::fill_surface(wp as HDC, footer, dialog.footer_material_surface()) {
-                            FillRect(wp as HDC, &footer, dialog.footer_background);
+                            FillRect(wp as HDC, &raw const footer, dialog.brushes.footer.0);
                         }
                     }
                     return 1;
                 }
-                FillRect(wp as HDC, &content, dialog.background);
+                FillRect(wp as HDC, &raw const content, dialog.brushes.background.0);
                 if split < rect.bottom {
                     let footer = RECT { top: split, ..rect };
-                    FillRect(wp as HDC, &footer, dialog.footer_background);
+                    FillRect(wp as HDC, &raw const footer, dialog.brushes.footer.0);
                 }
                 1
             }
@@ -2252,7 +2249,7 @@ unsafe extern "system" fn procedure(hwnd: HWND, msg: u32, wp: usize, lp: isize) 
                         dc,
                         plan.intro,
                         &details.intro,
-                        dialog.font.get(),
+                        dialog.body_font(),
                         dialog.content_body_ink_rgb(),
                         DT_WORDBREAK | DT_NOPREFIX,
                         bg_surface,
@@ -2275,7 +2272,7 @@ unsafe extern "system" fn procedure(hwnd: HWND, msg: u32, wp: usize, lp: isize) 
                             dc,
                             row_layout.label,
                             &row.label,
-                            dialog.subtitle_font.get(),
+                            dialog.subtitle_font(),
                             card_palette.muted,
                             DT_WORDBREAK | DT_NOPREFIX,
                             Some(card_surface),
@@ -2284,7 +2281,7 @@ unsafe extern "system" fn procedure(hwnd: HWND, msg: u32, wp: usize, lp: isize) 
                             dc,
                             row_layout.value,
                             &row.value,
-                            dialog.font.get(),
+                            dialog.body_font(),
                             card_palette.ink,
                             BODY_LABEL_FORMAT,
                             Some(card_surface),
@@ -2294,7 +2291,7 @@ unsafe extern "system" fn procedure(hwnd: HWND, msg: u32, wp: usize, lp: isize) 
                         dc,
                         plan.note,
                         &details.note,
-                        dialog.subtitle_font.get(),
+                        dialog.subtitle_font(),
                         palette.muted,
                         DT_WORDBREAK | DT_NOPREFIX,
                         bg_surface,
@@ -2405,7 +2402,7 @@ unsafe extern "system" fn procedure(hwnd: HWND, msg: u32, wp: usize, lp: isize) 
                     focused: item.itemState & ODS_FOCUS != 0 && item.itemState & ODS_NOFOCUSRECT == 0,
                 };
                 dialog.paint_footer_control(item.hDC, item.rcItem, |target_dc, paint_rect, over_material| {
-                    let font = SelectObject(target_dc, dialog.font.get());
+                    let font = SelectObject(target_dc, dialog.body_font());
                     let palette = dialog.button_palette(kind, enabled, hover, press);
                     let mut canvas = GdiCanvas {
                         dc: target_dc,
@@ -2526,14 +2523,9 @@ mod tests {
             live_backdrop: Cell::new(false),
             corners: RefCell::default(),
             close_fill: Cell::default(),
-            background: null_mut(),
-            card_background: null_mut(),
-            footer_background: null_mut(),
-            font: Cell::new(null_mut()),
-            heading_font: Cell::new(null_mut()),
-            subtitle_font: Cell::new(null_mut()),
-            notes_font: Cell::new(null_mut()),
-            caption_icon: Cell::new(null_mut()),
+            brushes: DialogBrushes::default(),
+            fonts: RefCell::default(),
+            caption_icon: RefCell::default(),
             heading_row_height: Cell::new(0),
             card_rect: Cell::new(RECT::default()),
             footer_top: Cell::new(0),
@@ -2605,14 +2597,9 @@ mod tests {
                 live_backdrop: Cell::new(true),
                 corners: RefCell::default(),
                 close_fill: Cell::default(),
-                background: null_mut(),
-                card_background: null_mut(),
-                footer_background: null_mut(),
-                font: Cell::new(null_mut()),
-                heading_font: Cell::new(null_mut()),
-                subtitle_font: Cell::new(null_mut()),
-                notes_font: Cell::new(null_mut()),
-                caption_icon: Cell::new(null_mut()),
+                brushes: DialogBrushes::default(),
+                fonts: RefCell::default(),
+                caption_icon: RefCell::default(),
                 heading_row_height: Cell::new(26),
                 card_rect: Cell::new(RECT::default()),
                 footer_top: Cell::new(0),
@@ -2661,14 +2648,9 @@ mod tests {
                 live_backdrop: Cell::new(false),
                 corners: RefCell::default(),
                 close_fill: Cell::default(),
-                background: null_mut(),
-                card_background: null_mut(),
-                footer_background: null_mut(),
-                font: Cell::new(null_mut()),
-                heading_font: Cell::new(null_mut()),
-                subtitle_font: Cell::new(null_mut()),
-                notes_font: Cell::new(null_mut()),
-                caption_icon: Cell::new(null_mut()),
+                brushes: DialogBrushes::default(),
+                fonts: RefCell::default(),
+                caption_icon: RefCell::default(),
                 heading_row_height: Cell::new(26),
                 card_rect: Cell::new(RECT::default()),
                 footer_top: Cell::new(0),
@@ -2730,14 +2712,9 @@ mod tests {
                 live_backdrop: Cell::new(false),
                 corners: RefCell::default(),
                 close_fill: Cell::default(),
-                background: null_mut(),
-                card_background: null_mut(),
-                footer_background: null_mut(),
-                font: Cell::new(null_mut()),
-                heading_font: Cell::new(null_mut()),
-                subtitle_font: Cell::new(null_mut()),
-                notes_font: Cell::new(null_mut()),
-                caption_icon: Cell::new(null_mut()),
+                brushes: DialogBrushes::default(),
+                fonts: RefCell::default(),
+                caption_icon: RefCell::default(),
                 heading_row_height: Cell::new(26),
                 card_rect: Cell::new(RECT::default()),
                 footer_top: Cell::new(0),
@@ -2841,14 +2818,9 @@ mod tests {
                 live_backdrop: Cell::new(true),
                 corners: RefCell::default(),
                 close_fill: Cell::default(),
-                background: null_mut(),
-                card_background: null_mut(),
-                footer_background: null_mut(),
-                font: Cell::new(null_mut()),
-                heading_font: Cell::new(null_mut()),
-                subtitle_font: Cell::new(null_mut()),
-                notes_font: Cell::new(null_mut()),
-                caption_icon: Cell::new(null_mut()),
+                brushes: DialogBrushes::default(),
+                fonts: RefCell::default(),
+                caption_icon: RefCell::default(),
                 heading_row_height: Cell::new(26),
                 card_rect: Cell::new(RECT::default()),
                 footer_top: Cell::new(0),
