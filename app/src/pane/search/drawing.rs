@@ -30,7 +30,6 @@ struct LabelProbe {
     base: f32,
     alpha: f32,
     shadow: Option<f32>,
-    backing: f32,
 }
 
 #[derive(Default)]
@@ -61,7 +60,6 @@ impl WallpaperInk {
             bounds,
             base,
             alpha: base.max(ink.min_alpha),
-            backing: ink.backing,
             shadow: auto.then(|| (ink.shadow * self.shadow_scale * 20.).round() / 20.),
         }
     }
@@ -69,22 +67,22 @@ impl WallpaperInk {
     // One polarity for the whole search pane. Only the visible paths, footer
     // and placeholder need a local opacity floor. An off-row stripe can't
     // force every other row to full opacity or trigger a repaint.
-    fn style(&mut self, bounds: [f32; 4], base: f32, auto: bool) -> (Option<f32>, f32, f32) {
+    fn style(&mut self, bounds: [f32; 4], base: f32, auto: bool) -> (Option<f32>, f32) {
         let (Some(light), Some(sample)) = (self.light, &self.sample) else {
-            return (None, base, 0.);
+            return (None, base);
         };
         if base >= 1. && !auto {
-            return (None, base, 0.);
+            return (None, base);
         }
         if let Some(last) = self.labels.last()
             && last.bounds.map(f32::to_bits) == bounds.map(f32::to_bits)
             && last.base.to_bits() == base.to_bits() && last.shadow.is_some() == auto
         {
-            return (last.shadow, last.alpha, last.backing);
+            return (last.shadow, last.alpha);
         }
         let p = self.probe(sample, light, bounds, base, auto);
         self.labels.push(p);
-        (p.shadow, p.alpha, p.backing)
+        (p.shadow, p.alpha)
     }
 
     fn needs_repaint(&mut self, next: Option<Sample>) -> bool {
@@ -169,17 +167,15 @@ mod tests {
     }
 
     #[test]
-    fn dark_search_text_tracks_backing_without_a_white_shadow() {
+    fn dark_search_text_has_no_white_shadow_and_repaints_on_polarity_flip() {
         let mut ink = WallpaperInk::default();
         let panel = [0., 0., 240., 120.];
         let row = [5., 10., 30., 18.];
         ink.begin(Some(Sample::live_split_at(60.)), panel);
         ink.shadow_scale = 1.0;
         assert_eq!(ink.light, Some(false));
-        let (shadow, alpha, backing) = ink.style(row, 1., true);
-        assert_eq!((shadow, alpha), (Some(0.0), 1.));
-        assert!(backing > 0.);
-        assert!(ink.needs_repaint(Some(Sample::live_split_at(0.))));
+        assert_eq!(ink.style(row, 1., true), (Some(0.0), 1.));
+        assert!(!ink.needs_repaint(Some(Sample::live_split_at(0.))));
         assert!(ink.needs_repaint(Some(Sample::live_split_at(220.))));
     }
 
@@ -189,11 +185,11 @@ mod tests {
         let panel = [0., 0., 240., 120.];
         let row = [5., 10., 30., 18.];
         ink.begin(Some(Sample::uniform([255; 3])), panel);
-        assert_eq!(ink.style(row, 0.68, false), (None, 0.68, 0.));
+        assert_eq!(ink.style(row, 0.68, false), (None, 0.68));
         let gray = Sample::uniform([118; 3]);
         assert!(ink.needs_repaint(Some(gray.clone())));
         ink.begin(Some(gray), panel);
-        assert_eq!(ink.style(row, 0.68, false), (None, 1., 0.));
+        assert_eq!(ink.style(row, 0.68, false), (None, 1.));
         assert_eq!(ink.light, Some(false));
         assert!(!ink.needs_repaint(Some(Sample::uniform([117; 3]))));
     }
@@ -538,14 +534,7 @@ impl Drawing {
             );
             let mut select = |bounds: [f32; 4], alpha: f32, secondary: bool| -> windows::core::Result<f32> {
                 let base = if secondary { alpha } else { 1. };
-                // Buttons use their own surfaces. Only back text, never icons.
-                let (shadow, adjusted, backing) = self.wallpaper.style(bounds, base,
-                    auto_shadow && (secondary || contrast.light_text));
-                if backing > 0. {
-                    let [x, y, w, h] = bounds;
-                    let fill = target.cached_solid_brush(ColorF::new(1., 1., 1., backing))?;
-                    target.fill_rounded_rect(&RoundedRect::uniform(Rect::from_xywh(x - 2., y, w + 4., h), 3.), &*fill);
-                }
+                let (shadow, adjusted) = self.wallpaper.style(bounds, base, auto_shadow && contrast.light_text);
                 let alpha = if secondary { adjusted } else { alpha };
                 let local = shadow.or_else(|| (auto_shadow && is_glass).then_some(default_shadow));
                 target.select_text_shadow_scaled(ink, local, alpha);

@@ -3,7 +3,7 @@
 use super::shader::{Params, Pipeline};
 use super::wallpaper::Region;
 use super::super::tone::MaterialTone;
-use crate::pane::theme::readability::{TEXT_CONTRAST, TextOpacity, painted, ratios, solve_scrim};
+use crate::pane::theme::readability::{TEXT_CONTRAST, TextOpacity, painted, ratios};
 use luciddesk_window::control_style::relative_luminance_f32 as luminance;
 use std::{
     cell::Cell,
@@ -397,7 +397,7 @@ impl Sample {
     }
 
     fn sample_grid(&self, [x, y, w, h]: [f32; 4], uniform: Option<bool>, dim: bool) -> GridStats {
-        let mut stats = GridStats { darkest_luma: 1., ..Default::default() };
+        let mut stats = GridStats::default();
         let mut last = [0.0_f32; 7];
         for row in 0..3 {
             let py = y + h * (row as f32 + 0.5) / 3.0;
@@ -418,14 +418,10 @@ impl Sample {
                         stats.opacity.record(rgb, l, uniform);
                     }
                 }
-                if uniform != Some(true) && l < stats.darkest_luma {
-                    stats.darkest = rgb;
-                    stats.darkest_luma = l;
-                }
-                stats.detail += i32::from(textured);
                 if uniform == Some(false) {
                     continue;
                 }
+                stats.detail += i32::from(textured);
                 let edge = |a: f32, b: f32| a.min(b) < INK_CROSSOVER && a.max(b) > 0.52;
                 if row > 0 && edge(last[col], l) {
                     stats.edges += 1;
@@ -489,23 +485,7 @@ impl Sample {
         } else {
             0.0
         };
-        // Only rescue unsplit black labels over a genuinely dark patch.
-        // Ramp in around 2.5:1 and quantize to avoid repainting for tiny changes.
-        let backing = if text && !light && split.is_none() {
-            // A tile mean can hide alternating near-black and bright strokes.
-            let (rgb, luma) = if stats.detail >= 6 {
-                let low = self.material.color([0.; 3], (area[1] + area[3] * 0.5) * self.inv_height);
-                (low, luminance(low))
-            } else {
-                (stats.darkest, stats.darkest_luma)
-            };
-            let pressure = (3. - ratios(luma).1).clamp(0., 1.);
-            let needed = if pressure > 0. { solve_scrim(rgb, false, TEXT_CONTRAST, 0.) } else { 0. };
-            (needed * pressure * 40.).ceil() / 40.
-        } else {
-            0.
-        };
-        LabelInk { light, shadow, split, min_alpha: stats.opacity.minimum(light), backing }
+        LabelInk { light, shadow, split, min_alpha: stats.opacity.minimum(light) }
     }
 
     /// Use the same comparison on a 7x5 grid, with a wider margin before
@@ -557,13 +537,10 @@ pub(in crate::pane) struct LabelInk {
     pub shadow: f32,
     pub split: Option<(f32, bool)>,
     pub min_alpha: f32,
-    pub backing: f32,
 }
 
 #[derive(Default)]
 struct GridStats {
-    darkest_luma: f32,
-    darkest: [f32; 3],
     contrast: InkContrast,
     opacity: TextOpacity,
     shadow_deficits: Deficits,

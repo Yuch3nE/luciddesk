@@ -29,7 +29,6 @@ struct Probe {
     // Zero until a secondary label uses the probe. Opaque labels avoid
     // the extra compositing work on every live wallpaper frame.
     min_alpha: f32,
-    backing: f32,
     base_alpha: f32,
     tone: f32,
     fade: Option<(Instant, f32)>,
@@ -45,7 +44,7 @@ struct Probe {
 impl Probe {
     fn new(
         painted: RECT,
-        LabelInk { light, shadow, split, min_alpha, backing }: LabelInk,
+        LabelInk { light, shadow, split, min_alpha }: LabelInk,
         base_alpha: f32,
         from_theme: Option<f32>,
         live_frame: Option<Instant>,
@@ -55,7 +54,6 @@ impl Probe {
             painted,
             light,
             min_alpha,
-            backing,
             base_alpha,
             tone: if split.is_some() { tone } else { from_theme.unwrap_or(tone) },
             fade: None,
@@ -293,17 +291,12 @@ impl Ink {
         shadow_scale: f32,
         dim: bool,
     ) -> LabelInk {
-        if let Some(light) = panel_light
-            && !dim && (!adaptive_shadow || (!light && kind != ProbeKind::Text))
-        {
+        if let Some(light) = panel_light && !dim && (!adaptive_shadow || !light) {
             return LabelInk { light, ..Default::default() };
         }
         let mut ink = sample.label(bounds, previous, kind == ProbeKind::Text, panel_light, dim);
         if shadow_scale < 0.999 {
             ink.shadow = (ink.shadow * shadow_scale * 20.0).round() / 20.0;
-        }
-        if !adaptive_shadow {
-            ink.backing = 0.;
         }
         ink
     }
@@ -336,7 +329,7 @@ impl Ink {
             .map_or_else(Instant::now, |frame| frame.max(Instant::now()));
         for (&(area, kind), probe) in &mut self.areas {
             let bounds = area.map(|n| n as f32);
-            let LabelInk { light, shadow, split, min_alpha, backing } = Self::evaluate_target(
+            let LabelInk { light, shadow, split, min_alpha } = Self::evaluate_target(
                 sample,
                 panel_light,
                 bounds,
@@ -347,11 +340,9 @@ impl Ink {
                 probe.base_alpha < 1.,
             );
             let visible = |floor: f32| floor.max(probe.base_alpha).to_bits();
-            let mut probe_changed = backing.to_bits() != probe.backing.to_bits()
-                || visible(min_alpha) != visible(probe.min_alpha)
+            let mut probe_changed = visible(min_alpha) != visible(probe.min_alpha)
                 || split != probe.split || (split.is_none() && light != probe.light);
             probe.min_alpha = min_alpha;
-            probe.backing = backing;
             if adaptive_shadow {
                 match probe.update_shadow(shadow, live, now) {
                     ShadowUpdate::Changed => {
@@ -504,23 +495,6 @@ impl Ink {
         target.select_text_shadow(self.default_tone, None);
     }
 
-    pub(super) fn backing_rect([x, y, w, h]: [f32; 4], clip: Rect) -> Rect {
-        Rect {
-            left: (x - 2.).max(clip.left),
-            right: (x + w + 2.).min(clip.right),
-            top: y.max(clip.top),
-            bottom: (y + h).min(clip.bottom),
-        }
-    }
-
-    pub(super) fn backing(&self, bounds: [f32; 4]) -> f32 {
-        if !self.adaptive_shadow || self.sample.is_none() {
-            return 0.;
-        }
-        let key = (bounds.map(|v| v.round() as i32), ProbeKind::Text);
-        self.areas.get(&key).map_or(0., |p| p.backing)
-    }
-
     // Paint one shaped layout twice through complementary aliased clips.
     // Even a glyph crossing the edge retains its original advances and coverage.
     pub(super) fn draw(
@@ -533,15 +507,6 @@ impl Ink {
         paint: impl Fn(&Brush),
     ) -> Result<()> {
         let ((tone, opacity, split), adjusted) = self.label_style(bounds, Some(painted), alpha);
-        let backing = self.backing(bounds);
-        if backing > 0. && tone < 0.5 {
-            let rect = Self::backing_rect(bounds, painted);
-            let brush = target.cached_solid_brush(ColorF::new(1., 1., 1., backing * (1. - 2. * tone)))?;
-            target.fill_rounded_rect(
-                &super::RoundedRect::uniform(rect, 3.),
-                &*brush,
-            );
-        }
         let fallback = fallback.filter(|_| adjusted.to_bits() == alpha.to_bits());
         let alpha = adjusted;
         let draw = |tone: f32, local: Option<f32>| -> Result<()> {
@@ -739,7 +704,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn mixed_panel_rescues_dark_labels_without_a_white_shadow() {
+    fn mixed_panel_keeps_dark_labels_clean_without_white_shadow() {
         let mut ink = Ink::default();
         let glass = luciddesk_core::Backdrop::LiquidGlass.with_strength(0);
         ink.sync(Some(Sample::split_at(205.).through(glass, false)));
@@ -749,10 +714,6 @@ mod tests {
         assert_eq!(ink.panel_light(), Some(false));
         let ((tone, shadow, _), _) = ink.label_style(area, rect, 1.);
         assert_eq!((tone, shadow), (0., Some(0.)));
-        assert!(ink.backing(area) > 0.25);
-        ink.begin(true, 1., 0., false, AdaptiveText::Panel, (512., 256.), None);
-        ink.label_style(area, rect, 1.);
-        assert_eq!(ink.backing(area), 0.);
         assert!(ink.sync(Some(Sample::uniform([0; 3]))));
         assert!(matches!(ink.pending, Redraw::Full));
     }
@@ -1091,7 +1052,6 @@ mod tests {
             painted: RECT::default(),
             light: true,
             min_alpha: 0.,
-            backing: 0.,
             base_alpha: 1.,
             tone: 1.0,
             fade: None,
