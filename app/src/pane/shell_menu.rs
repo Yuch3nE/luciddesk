@@ -289,7 +289,7 @@ fn classic_kind(
     theme: PanelTheme,
 ) -> session::MenuKind<'static> {
     session::MenuKind::Classic(luciddesk_shell::ClassicMenuOptions {
-        theme,
+        theme: super::theme::resolved(theme),
         open_location_label: crate::i18n::text("ui-open-file-location"),
         allow_rename,
         extended,
@@ -386,7 +386,7 @@ mod tests {
             volume_id: None,
         };
         let items = [item(r"C:\One\a.txt"), item(r"C:\Two\b.txt")];
-        for theme in [PanelTheme::System, PanelTheme::Light, PanelTheme::Dark] {
+        for theme in [PanelTheme::System, PanelTheme::Light, PanelTheme::Dark, PanelTheme::Wallpaper] {
             for kind in [
                 item_kind(&items[..1], true, true, theme),
                 item_kind(&items, false, false, theme),
@@ -397,7 +397,8 @@ mod tests {
                 let session::MenuKind::Classic(options) = received else {
                     panic!("expected the classic host menu");
                 };
-                assert_eq!(options.theme, theme);
+                assert_eq!(options.theme, crate::pane::theme::resolved(theme));
+                assert_ne!(options.theme, PanelTheme::Wallpaper);
                 assert!(kind == received);
             }
         }

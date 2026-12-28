@@ -133,6 +133,10 @@ Choose a shortcut that does not conflict with Show all panels, file commands, or
 
 Configure rendering mode, app theme, and window material in **Settings → Theme & materials**. Adjust outer panel corners, borders, tabs, text appearance (including **Color emoji**), and snapping in **Settings → Panel layout** (Mica and Mica Alt require Windows 11).
 
+**Follow wallpaper** uses a light theme for bright wallpapers and a dark theme for dim ones. LucidDesk measures the visible wallpaper on the primary display and limits the influence of isolated highlights and shadows. When light and dark areas nearly balance, it keeps the last theme to avoid frequent switches during slideshows.
+
+LucidDesk checks each time the wallpaper changes. If it cannot read the image, it follows the system theme. With third-party animated wallpapers, it uses the underlying Windows wallpaper.
+
 - **Solid color:** Choose a preset or fine-tune RGB / HEX values and panel opacity; click **Reset solid color** to restore defaults.
 - **Liquid Glass** shows the desktop through a clear surface. The strength slider adjusts refraction and edge highlights. For a still image, turn on **Static wallpaper refraction** in the global theme settings. Move a panel to see bending and color separation at the edges. For animation, enable **Live wallpaper refraction** on the same page. Turning it off restores the previous static setting.
 - Live mode is off by default. It looks for Wallpaper Engine and selected Lively players and captures their desktop layer, which may include desktop icons. Windows may show a capture border. Panels keep a clear surface and edge highlights if no matching player is found, capture fails, or the panel spans separate wallpapers.

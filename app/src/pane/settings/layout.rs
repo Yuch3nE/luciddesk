@@ -877,6 +877,7 @@ pub(super) fn theme_materials(
             panel.map(|p| (Event::PanelInheritTheme(p.id()), p.inherits_theme())),
             [
                 (crate::i18n::text("ui-system-default"), PanelTheme::System),
+                (crate::i18n::text("ui-theme-wallpaper"), PanelTheme::Wallpaper),
                 (crate::i18n::text("ui-light"), PanelTheme::Light),
                 (crate::i18n::text("ui-dark"), PanelTheme::Dark),
             ]

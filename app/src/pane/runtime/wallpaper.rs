@@ -20,10 +20,14 @@ use windows_sys::Win32::{
     },
 };
 
+mod palette;
+pub(in crate::pane) use palette::wallpaper_dark;
+
 const CHANGED: u32 = WM_APP + 0x4c6;
 const SETTLE: usize = 0x004c_5204;
 const SETTLE_MS: u32 = 250;
 const SPI_SETDESKWALLPAPER: usize = 0x14;
+const WM_SYSCOLORCHANGE: u32 = 0x0015;
 const DESKTOP: &str = r"Control Panel\Desktop";
 
 // Only compare wallpaper values. Desktop also receives unrelated writes for
@@ -100,7 +104,10 @@ pub(in crate::pane) fn listener(
     let weak = Rc::downgrade(state);
     let mut watch = None;
     move |hwnd, msg, wp| {
-        let watch = watch.get_or_insert_with(|| Watch::with_key(hwnd, CURRENT_USER.open(DESKTOP).ok()));
+        let watch = watch.get_or_insert_with(|| {
+            palette::attach(hwnd);
+            Watch::with_key(hwnd, CURRENT_USER.open(DESKTOP).ok())
+        });
         watch.message(hwnd, msg, wp, &weak)
     }
 }
@@ -123,8 +130,20 @@ impl Watch {
     fn message(&mut self, hwnd: HWND, msg: u32, wp: usize, state: &Weak<RefCell<PaneApp>>) -> bool {
         match msg {
             WM_DESTROY => {
+                palette::detach(hwnd);
                 self.subscription = None;
                 return false;
+            }
+            WM_TIMER if wp == palette::TIMER => {
+                // A change can arrive while the previous image is decoding.
+                // Let the settled desktop decide whether that result is stale.
+                if !self.pending
+                    && let Some(state) = state.upgrade()
+                    && let Ok(app) = state.try_borrow()
+                {
+                    palette::complete(hwnd, &app);
+                }
+                return true;
             }
             CHANGED => {
                 // RegNotify is one-shot. Re-arm before reading so a rapid
@@ -135,10 +154,10 @@ impl Watch {
                     self.subscription = None;
                 }
             }
-            WM_SETTINGCHANGE | WM_DISPLAYCHANGE | WM_THEMECHANGED => {
+            WM_SETTINGCHANGE | WM_DISPLAYCHANGE | WM_SYSCOLORCHANGE | WM_THEMECHANGED => {
                 // An explicit broadcast can replace the image at the same path.
-                self.force |=
-                    msg == WM_DISPLAYCHANGE || (msg == WM_SETTINGCHANGE && wp == SPI_SETDESKWALLPAPER);
+                self.force |= matches!(msg, WM_DISPLAYCHANGE | WM_SYSCOLORCHANGE)
+                    || (msg == WM_SETTINGCHANGE && wp == SPI_SETDESKWALLPAPER);
             }
             WM_TIMER if wp == SETTLE => {
                 self.flush(hwnd, state);
@@ -179,6 +198,7 @@ impl Watch {
             return;
         };
         refraction::desktop_changed();
+        palette::desktop_changed(&app);
         for view in &app.views {
             common::invalidate(view.window.hwnd().cast());
         }

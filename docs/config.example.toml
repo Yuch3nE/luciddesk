@@ -17,7 +17,7 @@ language = "system"
 double_click_hide = false
 
 [appearance]
-# system / light / dark：跟随系统 / 浅色 / 深色。
+# 应用主题可选 system、wallpaper、light 或 dark。
 theme = "system"
 # acrylic / liquid_glass / mica / mica_alt / solid / translucent。
 # mica_alt 使用固定预设；translucent 为解析器支持的半透明配置值。

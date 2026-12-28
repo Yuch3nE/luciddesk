@@ -638,11 +638,12 @@ fn show_from(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: usize, sou
             if let Some(p) = panel {
                 selected = p.id();
             }
+            let palette = theme::resolved(appearance.0);
             let dark = match resolved_theme {
-                Some((mode, dark)) if mode == appearance.0 => dark,
+                Some((mode, dark)) if mode == palette => dark,
                 _ => {
-                    let dark = theme::is_dark(appearance.0);
-                    resolved_theme = Some((appearance.0, dark));
+                    let dark = theme::is_dark(palette);
+                    resolved_theme = Some((palette, dark));
                     dark
                 }
             };
@@ -657,7 +658,7 @@ fn show_from(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: usize, sou
                 h.to_bits(),
                 page,
                 selected,
-                appearance,
+                (appearance, dark),
                 options,
                 peek::settings(),
                 (recording_peek,

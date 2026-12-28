@@ -80,6 +80,8 @@ CLI 几何 schema 仅要求宽高为正数，实际最小尺寸由主程序根�
 
 ### 兼容性与限定升级
 
+数据库 v1 的 `panels.theme` 仅允许 `system`、`light` 和 `dark`。跟随壁纸的面板将该列存为 `system`，并在同一事务内保存 `metadata.panel_wallpaper_theme:<id>=1`。切换到其他主题或删除面板时清除标记。
+
 打开已有数据库时，`schema::validate_and_upgrade` 将必需表和索引的 SQL 定义与当前结构比较，忽略空白和大小写。它不是通用迁移框架，也不是任意旧结构的兼容承诺。
 
 已知升级包括将 `panel_folder_settings.sort_column` 的 `0..2` 约束扩展到 `0..3`、补齐 `desktop_items` 的自由坐标约束，以及补建缺失的 `monitor_layouts_panel` 索引和 `panel_folder_view` 表。所有必需结构通过校验后，在同一事务中保留既有数据并吸收旧列设置。其他不匹配结构报告错误。

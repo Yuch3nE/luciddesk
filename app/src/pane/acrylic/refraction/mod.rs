@@ -24,6 +24,7 @@ mod sources;
 pub(in crate::pane) use capture::{FRAME, WATCH};
 mod shader;
 mod wallpaper;
+pub(in crate::pane) use wallpaper::primary_is_dark;
 
 thread_local! {
     static CLEAR: RefCell<Weak<Scene>> = const {RefCell::new(Weak::new())};

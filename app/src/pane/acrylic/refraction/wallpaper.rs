@@ -17,6 +17,10 @@ use windows_sys::Win32::Foundation::{
     ERROR_FILE_NOT_FOUND, ERROR_LOCK_VIOLATION, ERROR_SHARING_VIOLATION,
 };
 
+mod cache;
+mod tone;
+use tone::Tone;
+
 pub(super) struct Desktop {
     pub monitors: Vec<Monitor>,
     pub images: Vec<([f32; 2], Pixels)>,
@@ -144,7 +148,12 @@ fn texture_size_capped(width: u32, height: u32, max_side: u32) -> (u32, u32) {
     (scaled(width), scaled(height))
 }
 
-fn decode(path: &[u16], max_side: u32, budget: &mut u64) -> Result<([f32; 2], Pixels)> {
+fn decode_scaled<T>(
+    path: &[u16],
+    max_side: u32,
+    budget: u64,
+    read: impl FnOnce(&IWICBitmapSource, [f32; 2], u32, u32) -> Result<T>,
+) -> Result<T> {
     unsafe {
         let factory: IWICImagingFactory =
             CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER)?;
@@ -163,7 +172,7 @@ fn decode(path: &[u16], max_side: u32, budget: &mut u64) -> Result<([f32; 2], Pi
         let original = [width as f32, height as f32];
         let (tw, th) = texture_size_capped(width, height, max_side);
         let count = u64::from(tw) * u64::from(th);
-        if count > *budget {
+        if count > budget {
             return Err(E_INVALIDARG.into());
         }
         let source: IWICBitmapSource = if (tw, th) != (width, height) {
@@ -182,17 +191,16 @@ fn decode(path: &[u16], max_side: u32, budget: &mut u64) -> Result<([f32; 2], Pi
             0.,
             WICBitmapPaletteTypeCustom,
         )?;
-        let data = copy_pixels(&converter, tw, th)?;
-        *budget -= count;
-        Ok((
-            original,
-            Pixels {
-                width: tw,
-                height: th,
-                data,
-            },
-        ))
+        read(&converter, original, tw, th)
     }
+}
+
+fn decode(path: &[u16], max_side: u32, budget: &mut u64) -> Result<([f32; 2], Pixels)> {
+    decode_scaled(path, max_side, *budget, |source, original, width, height| {
+        let data = copy_pixels(source, width, height)?;
+        *budget -= u64::from(width) * u64::from(height);
+        Ok((original, Pixels { width, height, data }))
+    })
 }
 
 // Both IDesktopWallpaper string getters return a CoTaskMem allocation.
@@ -234,13 +242,11 @@ fn source() -> Result<Source> {
         if bounds.right <= bounds.left || bounds.bottom <= bounds.top {
             continue;
         }
-        let Some(path) = unsafe { wallpaper.GetWallpaper(monitor) }
-            .ok()
-            .and_then(take_string)
-        else {
+        let Ok(path) = (unsafe { wallpaper.GetWallpaper(monitor) }) else {
             continue;
         };
-        raw_monitors.push((bounds, path));
+        // An empty path is a valid solid desktop, distinct from a failed query.
+        raw_monitors.push((bounds, take_string(path).unwrap_or_default()));
     }
     Ok(Source { placement, color, monitors: raw_monitors })
 }
@@ -256,7 +262,7 @@ fn switching(monitors: &[(RECT, Vec<u16>)], expected: &str) -> bool {
     }
 }
 
-fn read() -> Result<Desktop> {
+fn settled_source() -> Result<Source> {
     // The settings write and Explorer's COM update are not atomic. Allow
     // one more query on this worker before decoding a potentially old file.
     let current = source();
@@ -268,28 +274,54 @@ fn read() -> Result<Desktop> {
         Ok(s) => expected.as_deref().is_some_and(|path| switching(&s.monitors, path)),
         Err(_) => true,
     };
-    let Source { placement, color, monitors: mut raw_monitors } = if retry {
+    if retry {
         std::thread::sleep(std::time::Duration::from_millis(400));
-        source().or(current)?
+        source().or(current)
     } else {
-        current?
-    };
+        current
+    }
+}
+
+fn decode_with_retry<T>(mut read: impl FnMut() -> Result<T>) -> Result<T> {
+    let mut decoded = read();
+    // A file may still be getting replaced. Only retry transient I/O
+    // failures; invalid images and texture budget failures are final.
+    if let Err(error) = &decoded
+        && [ERROR_FILE_NOT_FOUND, ERROR_LOCK_VIOLATION, ERROR_SHARING_VIOLATION]
+            .into_iter()
+            .any(|code| error.code() == WIN32_ERROR(code).to_hresult())
+    {
+        std::thread::sleep(std::time::Duration::from_millis(250));
+        decoded = read();
+    }
+    decoded
+}
+
+fn span(monitors: &[(RECT, Vec<u16>)]) -> RECT {
+    let mut bounds = monitors[0].0;
+    for (r, _) in &monitors[1..] {
+        bounds.left = bounds.left.min(r.left);
+        bounds.top = bounds.top.min(r.top);
+        bounds.right = bounds.right.max(r.right);
+        bounds.bottom = bounds.bottom.max(r.bottom);
+    }
+    bounds
+}
+
+fn background(color: u32) -> [f32; 3] {
+    [0, 8, 16].map(|shift| ((color >> shift) & 255u32) as f32 / 255.)
+}
+
+fn read() -> Result<Desktop> {
+    let Source { placement, color, monitors: mut raw_monitors } = settled_source()?;
+    raw_monitors.retain(|(_, path)| !path.is_empty());
     let mut desktop = Desktop {
         monitors: Vec::new(),
         images: Vec::new(),
-        color: [0, 8, 16].map(|shift| ((color >> shift) & 255u32) as f32 / 255.),
+        color: background(color),
     };
-    if placement == DWPOS_SPAN
-        && let Some((first_bounds, _)) = raw_monitors.first().cloned()
-    {
-        let mut spanned = first_bounds;
-        for (bounds, _) in raw_monitors.iter().skip(1) {
-            spanned.left = spanned.left.min(bounds.left);
-            spanned.top = spanned.top.min(bounds.top);
-            spanned.right = spanned.right.max(bounds.right);
-            spanned.bottom = spanned.bottom.max(bounds.bottom);
-        }
-        raw_monitors[0].0 = spanned;
+    if placement == DWPOS_SPAN && !raw_monitors.is_empty() {
+        raw_monitors[0].0 = span(&raw_monitors);
         raw_monitors.truncate(1);
     }
     // Decode each unique wallpaper capped to the largest monitor displaying it
@@ -312,18 +344,7 @@ fn read() -> Result<Desktop> {
     let mut budget = 8192 * 4096;
     let mut decoded_index: Vec<Option<usize>> = Vec::with_capacity(paths.len());
     for (path, max_side) in &paths {
-        let mut decoded = decode(path, *max_side, &mut budget);
-        // A file may still be getting replaced. Only retry transient I/O
-        // failures; invalid images and texture budget failures are final.
-        if let Err(error) = &decoded
-            && [ERROR_FILE_NOT_FOUND, ERROR_LOCK_VIOLATION, ERROR_SHARING_VIOLATION]
-                .into_iter()
-                .any(|code| error.code() == WIN32_ERROR(code).to_hresult())
-        {
-            std::thread::sleep(std::time::Duration::from_millis(250));
-            decoded = decode(path, *max_side, &mut budget);
-        }
-        match decoded {
+        match decode_with_retry(|| decode(path, *max_side, &mut budget)) {
             Ok(pixels) => {
                 decoded_index.push(Some(desktop.images.len()));
                 desktop.images.push(pixels);
@@ -348,7 +369,7 @@ fn read() -> Result<Desktop> {
     Ok(desktop)
 }
 
-pub(super) fn load() -> Result<Desktop> {
+fn in_apartment<T>(read: impl FnOnce() -> Result<T>) -> Result<T> {
     unsafe {
         CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok()?;
     }
@@ -357,6 +378,48 @@ pub(super) fn load() -> Result<Desktop> {
         CoUninitialize();
     }
     result
+}
+
+pub(super) fn load() -> Result<Desktop> {
+    in_apartment(read)
+}
+
+fn decode_tone(path: &[u16], screen: RECT, monitor: &Monitor, base: [f32; 3]) -> Result<Tone> {
+    let budget = u64::from(tone::SIDE).pow(2);
+    decode_scaled(path, tone::SIDE, budget, |source, original, width, height| {
+        Tone::sample(screen, monitor, original, [width, height], base, |first, rows, buffer| {
+            // Every dimension is capped to tone::SIDE. The buffer holds
+            // exactly these rows of the converter's 32-bit PBGRA output.
+            let region = WICRect {
+                X: 0,
+                Y: first.cast_signed(),
+                Width: width.cast_signed(),
+                Height: rows.cast_signed(),
+            };
+            unsafe { source.CopyPixels(&raw const region, width * 4, buffer) }
+        })
+    })
+}
+
+// Resolve one application-wide tone from the primary screen. Do not include
+// material tint, window contents or live video frames in the decision.
+pub(in crate::pane) fn primary_is_dark(previous: Option<bool>) -> Result<bool> {
+    in_apartment(|| {
+        let Source { placement, color, monitors } = settled_source()?;
+        let (screen, path) = monitors.iter()
+            .find(|(r, _)| r.left == 0 && r.top == 0)
+            .ok_or(E_INVALIDARG)?;
+        let base = background(color);
+        if path.is_empty() {
+            return Ok(Tone::color(base).is_dark(previous));
+        }
+        let bounds = if placement == DWPOS_SPAN { span(&monitors) } else { *screen };
+        let monitor = Monitor { bounds, image: 0, placement };
+        let tone = cache::sample(path, *screen, &monitor, color, || {
+            decode_with_retry(|| decode_tone(path, *screen, &monitor, base))
+        })?;
+        Ok(tone.is_dark(previous))
+    })
 }
 
 #[cfg(test)]

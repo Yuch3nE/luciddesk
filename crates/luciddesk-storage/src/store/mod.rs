@@ -244,7 +244,9 @@ impl WorkspaceStore {
             "SELECT p.id, p.title, p.x, p.y, p.width, p.height, p.collapsed, p.locked,
                     CASE WHEN glass.value='1' AND p.backdrop_kind IN ('acrylic','acrylic_tuned')
                          THEN replace(p.backdrop_kind,'acrylic','liquid_glass')
-                         ELSE p.backdrop_kind END, p.opacity, p.color, p.theme, p.always_on_top, p.auto_hide,
+                         ELSE p.backdrop_kind END, p.opacity, p.color,
+                    CASE WHEN wallpaper.value='1' AND p.theme='system' THEN 'wallpaper' ELSE p.theme END,
+                    p.always_on_top, p.auto_hide,
                     p.kind, p.inherit_theme, p.inherit_backdrop, f.path, f.view, icons.value,
                     grid.value, free.value, list.value, opts.value, tabstyle.value, tabalign.value,
                     divider.value, showbg.value, hover.value
@@ -259,6 +261,7 @@ impl WorkspaceStore {
              LEFT JOIN metadata tabalign ON tabalign.key='panel_tab_aligned:' || p.id
              LEFT JOIN metadata divider ON divider.key='panel_header_divider:' || p.id
              LEFT JOIN metadata glass ON glass.key='panel_liquid_glass:' || p.id
+             LEFT JOIN metadata wallpaper ON wallpaper.key='panel_wallpaper_theme:' || p.id
              LEFT JOIN metadata showbg ON showbg.key='panel_show_background:' || p.id
              LEFT JOIN metadata hover ON hover.key='panel_auto_hide_hover:' || p.id
              ORDER BY p.id",
@@ -356,11 +359,7 @@ impl WorkspaceStore {
             if parts.len() != 3 && parts.len() != 4 {
                 return Err(StoreError::InvalidData("invalid appearance".into()));
             }
-            let theme = match parts[0] {
-                "light" => luciddesk_core::PanelTheme::Light,
-                "dark" => luciddesk_core::PanelTheme::Dark,
-                _ => luciddesk_core::PanelTheme::System,
-            };
+            let theme = luciddesk_core::PanelTheme::parse(parts[0]).unwrap_or_default();
             let opacity = parts[2]
                 .parse()
                 .map_err(|_| StoreError::InvalidData("invalid opacity".into()))?;
@@ -540,7 +539,7 @@ impl WorkspaceStore {
             if !live_panels.contains(&id) {
                 transaction.prepare_cached("DELETE FROM panels WHERE id=?1")?.execute( [id])?;
                 transaction.prepare_cached(
-                    "DELETE FROM metadata WHERE key IN (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13)",
+                    "DELETE FROM metadata WHERE key IN (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14)",
                 )?.execute(params![
                     format!("panel_icon_display:{id}"),
                     format!("panel_fixed_grid:{id}"),
@@ -554,6 +553,7 @@ impl WorkspaceStore {
                     format!("panel_header_divider:{id}"),
                     format!("panel_show_background:{id}"),
                     format!("panel_liquid_glass:{id}"),
+                    format!("panel_wallpaper_theme:{id}"),
                     format!("panel_auto_hide_hover:{id}"),
                 ])?;
             }
@@ -637,6 +637,7 @@ fn save_panels(transaction: &Transaction<'_>, workspace: &Workspace) -> Result<(
             ("panel_fixed_grid", panel.fixed_grid()),
             ("panel_free_layout", panel.free_layout()),
             ("panel_liquid_glass", panel.backdrop().base() == Backdrop::LiquidGlass),
+            ("panel_wallpaper_theme", panel.theme() == luciddesk_core::PanelTheme::Wallpaper),
         ] {
             let key = format!("{prefix}:{id}");
             if enabled {
@@ -677,8 +678,12 @@ fn insert_panel(
     }
     let id = i64::try_from(panel.id().get())
         .map_err(|_| StoreError::InvalidData("panel id exceeds SQLite range".into()))?;
-    // The v1 CHECK constraint only knows Acrylic. Keep a usable base material
-    // in panels and store the glass variant alongside the other panel options.
+    // Keep v1-compatible fallbacks in the constrained columns. The corresponding
+    // glass and wallpaper flags are saved with the panel options in this transaction.
+    let theme = match panel.theme() {
+        luciddesk_core::PanelTheme::Wallpaper => luciddesk_core::PanelTheme::System,
+        other => other,
+    };
     let material = panel.backdrop();
     let base = if material.base() == Backdrop::LiquidGlass {
         Backdrop::Acrylic.with_strength(material.strength().unwrap_or(50))
@@ -706,7 +711,7 @@ fn insert_panel(
             backdrop_kind,
             opacity,
             color,
-            match panel.theme() { luciddesk_core::PanelTheme::System=>"system",luciddesk_core::PanelTheme::Light=>"light",luciddesk_core::PanelTheme::Dark=>"dark" },
+            theme.as_str(),
             panel.always_on_top(),panel.auto_hide(),if panel.is_search(){"search"}else if panel.folder().is_some(){"folder"}else{"desktop"},
             panel.inherits_theme(),
             panel.inherits_backdrop(),
@@ -784,12 +789,8 @@ impl PersistedPanel {
             icon_defaults
         };
         panel.set_icon_display(display);
-        let theme = match self.theme.as_str() {
-            "light" => luciddesk_core::PanelTheme::Light,
-            "dark" => luciddesk_core::PanelTheme::Dark,
-            "system" => luciddesk_core::PanelTheme::System,
-            _ => return Err(StoreError::InvalidData("invalid panel theme".into())),
-        };
+        let theme = luciddesk_core::PanelTheme::parse(&self.theme)
+            .ok_or_else(|| StoreError::InvalidData("invalid panel theme".into()))?;
         if self.inherit_theme {
             panel.inherit_theme(theme);
         } else {

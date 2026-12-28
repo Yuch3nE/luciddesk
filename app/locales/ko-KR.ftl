@@ -778,8 +778,6 @@ panel-sort-direction = 정렬 방향
 panel-sort-ascending = 오름차순
 panel-sort-descending = 내림차순
 
-# 选择浅色、深色或跟随系统。
-
 # 跟随系统
 ui-system-default = { "시스템 설정 사용" }
 
@@ -788,6 +786,9 @@ ui-light = { "밝게" }
 
 # 深色
 ui-dark = { "어둡게" }
+
+# 跟随壁纸
+ui-theme-wallpaper = { "배경 화면에 맞춤" }
 
 # 窗口材质
 ui-window-material = { "창 재질" }

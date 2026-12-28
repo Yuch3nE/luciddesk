@@ -69,7 +69,7 @@ impl PopupOwner {
             return Err(windows::core::Error::from_thread());
         }
         let dark = match theme {
-            PanelTheme::System => None,
+            PanelTheme::System | PanelTheme::Wallpaper => None,
             PanelTheme::Light => Some(false),
             PanelTheme::Dark => Some(true),
         };

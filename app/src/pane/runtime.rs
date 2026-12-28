@@ -8,7 +8,7 @@ use std::{
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
 mod wallpaper;
-pub(super) use wallpaper::listener as wallpaper_listener;
+pub(super) use wallpaper::{listener as wallpaper_listener, wallpaper_dark};
 
 pub(super) struct State {
     pub path: PathBuf,

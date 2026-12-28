@@ -381,6 +381,7 @@ fn workspace_round_trips() {
         (luciddesk_core::PanelTheme::System, Backdrop::MicaAlt),
         (luciddesk_core::PanelTheme::Light, Backdrop::Translucent { opacity: 0.72 }),
         (luciddesk_core::PanelTheme::Dark, Backdrop::Mica),
+        (luciddesk_core::PanelTheme::Wallpaper, Backdrop::Acrylic),
     ] {
         let panel = workspace.panel_mut(PanelId::new(42)).unwrap();
         panel.set_theme(theme);
@@ -388,6 +389,40 @@ fn workspace_round_trips() {
         store.save_workspace(&workspace).unwrap();
         assert_eq!(store.load_workspace().unwrap(), workspace);
     }
+}
+
+#[test]
+fn wallpaper_theme_preserves_global_and_explicit_choices_through_backup() {
+    use luciddesk_core::PanelTheme;
+    let dir = tempfile::tempdir().unwrap();
+    let backup = dir.path().join("wallpaper.db");
+    let mut store = WorkspaceStore::open(&dir.path().join("workspace.db")).unwrap();
+    let mut workspace = Workspace::new();
+    let [one, two] = [1, 2].map(PanelId::new);
+    for id in [one, two] {
+        workspace.add_panel(Panel::new(id, "Panel", RectDip::default())).unwrap();
+    }
+    workspace.set_appearance(PanelTheme::Wallpaper, Backdrop::Acrylic);
+    workspace.panel_mut(two).unwrap().set_theme(PanelTheme::Wallpaper);
+    store.save_workspace(&workspace).unwrap();
+    store.export_backup(&backup).unwrap();
+    workspace.set_appearance(PanelTheme::Dark, Backdrop::Mica);
+    workspace.panel_mut(two).unwrap().set_theme(PanelTheme::Light);
+    store.save_workspace(&workspace).unwrap();
+    store.restore_backup(&backup).unwrap();
+    let mut loaded = store.load_workspace().unwrap();
+    assert_eq!(loaded.appearance_or_default().0, PanelTheme::Wallpaper);
+    assert_eq!(loaded.panel(one).unwrap().theme(), PanelTheme::Wallpaper);
+    loaded.set_appearance(PanelTheme::Light, Backdrop::Mica);
+    assert_eq!(loaded.panel(one).unwrap().theme(), PanelTheme::Light);
+    assert_eq!(loaded.panel(two).unwrap().theme(), PanelTheme::Wallpaper);
+    loaded.panel_mut(one).unwrap().set_theme(PanelTheme::System);
+    loaded.remove_panel(two);
+    store.save_workspace(&loaded).unwrap();
+    for id in [one, two] {
+        assert_eq!(store.preference(&format!("panel_wallpaper_theme:{id}")).unwrap(), None);
+    }
+    assert_eq!(store.load_workspace().unwrap().panel(one).unwrap().theme(), PanelTheme::System);
 }
 
 #[test]

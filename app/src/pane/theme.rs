@@ -5,6 +5,7 @@
     clippy::cast_sign_loss
 )]
 
+use luciddesk_core::PanelTheme;
 pub(super) mod readability;
 
 /// Local surfaces only: never fill the pane body with these colors.
@@ -487,29 +488,50 @@ pub(super) fn handle_system_message(
     Some(isize::from(message == WM_POWERBROADCAST))
 }
 
-pub(super) fn set_message_appearance(theme: luciddesk_core::PanelTheme, backdrop: luciddesk_core::Backdrop) {
-    use luciddesk_core::PanelTheme;
-    luciddesk_window::set_message_theme(match theme {
-        PanelTheme::System => None,
-        PanelTheme::Dark => Some(true),
-        PanelTheme::Light => Some(false),
-    });
+thread_local! {
+    static MESSAGE_THEME: std::cell::Cell<PanelTheme> = const { std::cell::Cell::new(PanelTheme::System) };
+}
+
+pub(super) fn set_message_appearance(theme: PanelTheme, backdrop: luciddesk_core::Backdrop) {
+    MESSAGE_THEME.set(theme);
+    luciddesk_window::set_message_theme(fixed_dark(theme));
     luciddesk_window::set_message_backdrop(backdrop.kind());
 }
 
-pub fn is_dark(theme: luciddesk_core::PanelTheme) -> bool {
-    match theme {
-        luciddesk_core::PanelTheme::Dark => true,
-        luciddesk_core::PanelTheme::Light => false,
-        luciddesk_core::PanelTheme::System => {
-            use windows::UI::ViewManagement::{UIColorType, UISettings};
-            UISettings::new()
-                .and_then(|s| s.GetColorValue(UIColorType::Foreground))
-                .map_or(true, |c| {
-                    u32::from(c.R) + u32::from(c.G) + u32::from(c.B) > 384
-                })
-        }
+pub(super) fn refresh_wallpaper_dialogs() {
+    if MESSAGE_THEME.get() == PanelTheme::Wallpaper {
+        luciddesk_window::set_message_theme(fixed_dark(PanelTheme::Wallpaper));
     }
+}
+
+fn fixed_dark(theme: PanelTheme) -> Option<bool> {
+    match theme {
+        PanelTheme::Dark => Some(true),
+        PanelTheme::Light => Some(false),
+        PanelTheme::System => None,
+        PanelTheme::Wallpaper => super::runtime::wallpaper_dark(),
+    }
+}
+
+/// Native popup hosts and cached settings scenes need the current palette,
+/// while the workspace must keep the user's original selection.
+pub(super) fn resolved(theme: PanelTheme) -> PanelTheme {
+    match fixed_dark(theme) {
+        Some(true) => PanelTheme::Dark,
+        Some(false) => PanelTheme::Light,
+        None => PanelTheme::System,
+    }
+}
+
+pub fn is_dark(theme: PanelTheme) -> bool {
+    fixed_dark(theme).unwrap_or_else(|| {
+        use windows::UI::ViewManagement::{UIColorType, UISettings};
+        UISettings::new()
+            .and_then(|s| s.GetColorValue(UIColorType::Foreground))
+            .map_or(true, |c| {
+                u32::from(c.R) + u32::from(c.G) + u32::from(c.B) > 384
+            })
+    })
 }
 
 /// Fits the highlight to icon and measured label, excluding the inter-row gap.

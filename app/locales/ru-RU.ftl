@@ -778,8 +778,6 @@ panel-sort-direction = Порядок сортировки
 panel-sort-ascending = По возрастанию
 panel-sort-descending = По убыванию
 
-# 选择浅色、深色或跟随系统。
-
 # 跟随系统
 ui-system-default = { "Как в системе" }
 
@@ -788,6 +786,9 @@ ui-light = { "Светлая" }
 
 # 深色
 ui-dark = { "Тёмная" }
+
+# 跟随壁纸
+ui-theme-wallpaper = { "По обоям" }
 
 # 窗口材质
 ui-window-material = { "Материал окна" }

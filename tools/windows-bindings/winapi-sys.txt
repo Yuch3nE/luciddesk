@@ -304,6 +304,7 @@ Windows.Win32.Storage.FileSystem.FILE_ATTRIBUTE_NORMAL
 Windows.Win32.Storage.FileSystem.FILE_ATTRIBUTE_READONLY
 Windows.Win32.Storage.FileSystem.FILE_ATTRIBUTE_REPARSE_POINT
 Windows.Win32.Storage.FileSystem.FILE_ATTRIBUTE_SYSTEM
+Windows.Win32.Storage.FileSystem.FILE_BASIC_INFO
 Windows.Win32.Storage.FileSystem.FILE_FLAGS_AND_ATTRIBUTES
 Windows.Win32.Storage.FileSystem.FILE_FLAG_BACKUP_SEMANTICS
 Windows.Win32.Storage.FileSystem.FILE_FLAG_FIRST_PIPE_INSTANCE
@@ -320,6 +321,7 @@ Windows.Win32.Storage.FileSystem.FILE_RENAME_INFO
 Windows.Win32.Storage.FileSystem.FILE_SHARE_DELETE
 Windows.Win32.Storage.FileSystem.FILE_SHARE_READ
 Windows.Win32.Storage.FileSystem.FILE_SHARE_WRITE
+Windows.Win32.Storage.FileSystem.FileBasicInfo
 Windows.Win32.Storage.FileSystem.FileIdInfo
 Windows.Win32.Storage.FileSystem.FileRenameInfo
 Windows.Win32.Storage.FileSystem.FindClose

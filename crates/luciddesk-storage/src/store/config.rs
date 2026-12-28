@@ -244,7 +244,7 @@ pub(super) fn decode(doc: &DocumentMut) -> Result<BTreeMap<String, String>, Stor
     let b = |p: &[&str]| boolean(doc, defaults, p);
     let n = |p: &[&str], max| number(doc, defaults, p, max);
     let theme = s(&["appearance", "theme"])?;
-    if !["system", "light", "dark"].contains(&theme.as_str()) {
+    if luciddesk_core::PanelTheme::parse(&theme).is_none() {
         return Err(error("invalid appearance.theme"));
     }
     let accent = s(&["appearance", "accent"])?;

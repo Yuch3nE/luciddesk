@@ -958,6 +958,15 @@ pub mod Windows {
                 pub const FILE_ATTRIBUTE_TEMPORARY: FILE_FLAGS_AND_ATTRIBUTES = 256;
                 pub const FILE_ATTRIBUTE_UNPINNED: FILE_FLAGS_AND_ATTRIBUTES = 1048576;
                 pub const FILE_ATTRIBUTE_VIRTUAL: FILE_FLAGS_AND_ATTRIBUTES = 65536;
+                #[repr(C)]
+                #[derive(Clone, Copy, Default)]
+                pub struct FILE_BASIC_INFO {
+                    pub CreationTime: i64,
+                    pub LastAccessTime: i64,
+                    pub LastWriteTime: i64,
+                    pub ChangeTime: i64,
+                    pub FileAttributes: u32,
+                }
                 pub type FILE_CREATION_DISPOSITION = u32;
                 pub type FILE_FLAGS_AND_ATTRIBUTES = u32;
                 pub const FILE_FLAG_BACKUP_SEMANTICS: FILE_FLAGS_AND_ATTRIBUTES = 33554432;
@@ -1024,6 +1033,7 @@ pub mod Windows {
                 pub type FILE_SHARE_MODE = u32;
                 pub const FILE_SHARE_READ: FILE_SHARE_MODE = 1;
                 pub const FILE_SHARE_WRITE: FILE_SHARE_MODE = 2;
+                pub const FileBasicInfo: FILE_INFO_BY_HANDLE_CLASS = 0;
                 pub const FileIdInfo: FILE_INFO_BY_HANDLE_CLASS = 18;
                 pub const FileRenameInfo: FILE_INFO_BY_HANDLE_CLASS = 3;
                 pub const INVALID_FILE_ATTRIBUTES: u32 = 4294967295;
