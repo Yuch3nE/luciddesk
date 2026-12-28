@@ -726,7 +726,10 @@ impl Drawing {
                             let hot = state.hovered_action == Some(action);
                             let feedback = self.buttons.sample(&action, hot, hot && pointer_down, false, now, animate);
                             playing |= feedback.playing;
-                            let shape = RoundedRect::uniform(rect, crate::pane::control_style::RADIUS);
+                            let shape = RoundedRect::uniform(
+                                rect,
+                                action_radius.min(rect.height() * 0.5),
+                            );
                             target.fill_highlight(&shape, hovered, 1.0 - feedback.hover);
                             target.fill_highlight(&shape, selected, feedback.hover);
                             let grad = palette.elevation_gradient(
