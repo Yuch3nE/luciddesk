@@ -9,11 +9,11 @@ use crate::pane::{
     tabs::{TabStrip, drag::Lift},
 };
 use luciddesk_core::{Backdrop, PanelId, RectDip};
-use luciddesk_window::control_style::ElevationGradient;
 use luciddesk_window::controls::motion::ScalarMotion;
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
+pub(super) const TAB_RADIUS: f32 = 6.0;
 const INDICATOR_HEIGHT: f32 = 2.5;
 const INDICATOR_WIDTH: f32 = 28.0;
 const GLASS_INDICATOR_WIDTH: f32 = 23.0;
@@ -110,8 +110,7 @@ impl Reorder {
 pub(super) struct TabChrome {
     pub buttons: bool,
     pub glass: bool,
-    pub radius: f32,
-    pub material: theme::MaterialChrome,
+    material: theme::MaterialChrome,
     ink: f32,
     text: [f32; 3],
     indicator_alpha: f32,
@@ -123,7 +122,6 @@ impl TabChrome {
         Self {
             buttons,
             glass,
-            radius: if buttons { 9.0 } else { 6.0 },
             material: theme::material_chrome(backdrop, dark),
             ink: contrast.ink(),
             text: if glass {
@@ -152,54 +150,25 @@ impl TabChrome {
         let mut tint = self.material.tab_active;
         let selected = if self.buttons { selected } else { 0.0 };
         let rest = self.material.tab_hover.a * hover;
-        if self.glass {
-            tint.a = rest + (tint.a * (1.0 + 0.09 * hover) - rest) * selected + 0.05 * lift;
-            return tint;
-        }
-        tint.a = rest + (tint.a - rest) * selected + 0.034 * lift;
+        let active = tint.a * (1.0 + 0.08 * hover);
+        tint.a = rest + (active - rest) * selected + 0.03 * lift;
         tint
     }
 
-    pub fn paint_fill(&self, target: &DrawPass<'_>, shape: &RoundedRect, tint: ColorF) -> Result<()> {
-        if self.glass {
-            // A bright lip and a translucent neutral body keep the wallpaper
-            // visible. The lower half still reads against nearly white glass.
-            const FROST: ElevationGradient = ElevationGradient {
-                top: [0.94, 0.94, 0.94, 1.0],
-                mid: [0.69, 0.69, 0.69, 0.82],
-                bottom: [0.61, 0.61, 0.61, 0.72],
-                stop: 0.28,
-            };
-            target.fill_linear_gradient_rounded_rect(shape, FROST, false, tint.a);
+    pub fn preview_fill(&self, active: bool, incoming: bool) -> ColorF {
+        if active || !self.buttons {
+            self.fill(f32::from(active), f32::from(incoming), 0.0)
+        } else if incoming {
+            self.material.tab_incoming
         } else {
-            let brush = canvas_result(target.cached_solid_brush(tint))?;
-            target.fill_rounded_rect(shape, &*brush);
+            self.material.tab_inactive
         }
-        Ok(())
     }
 
-    pub fn border(&self, selected: f32, hover: f32) -> ElevationGradient {
-        if self.glass {
-            return ElevationGradient {
-                top: [1.0, 1.0, 1.0, (0.41 + 0.10 * hover) * selected],
-                mid: [1.0, 1.0, 1.0, 0.15 * selected],
-                bottom: [0.10, 0.10, 0.10, 0.15 * selected],
-                stop: 0.46,
-            };
-        }
-        let tone = self.material.tab_active.r;
-        let (top, side, bottom, stop) = if self.material.tab_dark {
-            (0.17, 0.095, 0.055, 0.25)
-        } else {
-            (0.04, 0.065, 0.13, 0.75)
-        };
-        let edge = |a: f32| [tone, tone, tone, (a + 0.04 * hover) * selected];
-        ElevationGradient {
-            top: edge(top),
-            mid: edge(side),
-            bottom: edge(bottom),
-            stop,
-        }
+    // Only inset the paint. Keep the full header target for text, clicks and dragging.
+    pub fn surface_bounds(&self, bounds: RectDip) -> RectDip {
+        let top = if self.buttons { 2.0 } else { 1.0 };
+        RectDip { y: bounds.y + top, height: bounds.height - top - 2.0, ..bounds }
     }
 }
 
@@ -465,6 +434,7 @@ mod tests {
 
     #[test]
     fn glass_changes_the_finish_but_keeps_the_shared_tab_geometry() {
+        let bounds = RectDip { x: 6.0, y: 6.0, width: 72.0, height: 28.0 };
         for dark in [false, true] {
             let contrast = PanelContrast { light_text: dark, scrim: 0.0 };
             for buttons in [false, true] {
@@ -472,7 +442,7 @@ mod tests {
                 for strength in [0, 50, 100] {
                     let glass = Backdrop::LiquidGlass.with_strength(strength);
                     let chrome = TabChrome::new(&contrast, glass, dark, buttons);
-                    assert_eq!(chrome.radius, acrylic.radius);
+                    assert_eq!(chrome.surface_bounds(bounds), acrylic.surface_bounds(bounds));
                     let idle = chrome.fill(0.0, 0.0, 0.0).a;
                     let hover = chrome.fill(0.0, 1.0, 0.0).a;
                     let active = chrome.fill(1.0, 0.0, 0.0).a;
@@ -481,6 +451,10 @@ mod tests {
                     assert!(hover > idle && lift > hover && lift < 0.35);
                     if buttons {
                         assert!(active > hover && lift > active);
+                        assert_eq!(chrome.preview_fill(true, false).a, active);
+                        let incoming = chrome.preview_fill(false, true).a;
+                        assert!(hover < incoming && incoming < active);
+                        assert!(chrome.preview_fill(false, false).a < hover);
                     } else {
                         assert_eq!(active, 0.0);
                     }

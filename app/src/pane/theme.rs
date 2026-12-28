@@ -7,7 +7,6 @@
 
 /// Local surfaces only: never fill the pane body with these colors.
 pub(super) struct MaterialChrome {
-    pub tab_dark: bool,
     pub tab_active: windows_canvas::ColorF,
     pub tab_hover: windows_canvas::ColorF,
     pub tab_inactive: windows_canvas::ColorF,
@@ -55,11 +54,9 @@ pub(super) fn material_chrome(backdrop: luciddesk_core::Backdrop, dark: bool) ->
     // Use one subtle selection baseline with small material-specific corrections.
     // Material strength changes the cue gently; transparent panels still retain it.
     let tab_dark = tab_surface_dark(backdrop, dark);
-    let tab_base = if tab_dark { 0.125 } else { 0.075 };
-    // Glass uses a neutral gradient. Its alpha is the peak at the upper
-    // highlight, not a black fill when a light theme sits on a dark photo.
+    let tab_base = if tab_dark { 0.10 } else { 0.068 };
     let tab_peak = match backdrop.base() {
-        Backdrop::LiquidGlass => if tab_dark { 0.19 } else { 0.24 },
+        Backdrop::LiquidGlass => if tab_dark { 0.13 } else { 0.16 },
         Backdrop::Acrylic => tab_base * 1.08,
         Backdrop::Mica => tab_base,
         Backdrop::MicaAlt => tab_base * 1.04,
@@ -74,10 +71,16 @@ pub(super) fn material_chrome(backdrop: luciddesk_core::Backdrop, dark: bool) ->
         _ => 1.0,
     };
     let tab_alpha = tab_peak * strength_weight;
-    let tab_channel = if tab_dark || backdrop.base() == Backdrop::LiquidGlass { 1.0 } else { 0.0 };
+    // A single gray wash lifts dark wallpaper and shades bright wallpaper,
+    // even when the glass theme and the photo have opposite tones.
+    let tab_channel = match (backdrop.base(), tab_dark) {
+        (Backdrop::LiquidGlass, true) => 0.72,
+        (Backdrop::LiquidGlass, false) => 0.58,
+        (_, true) => 1.0,
+        (_, false) => 0.0,
+    };
     let tab_fill = |alpha| ColorF::new(tab_channel, tab_channel, tab_channel, alpha);
     MaterialChrome {
-        tab_dark,
         tab_active: tab_fill(tab_alpha),
         tab_hover: tab_fill(tab_alpha * 0.4),
         tab_inactive: tab_fill(tab_alpha * 0.12),
@@ -571,7 +574,7 @@ mod tests {
                 let selected = material_chrome(Backdrop::Solid {
                     color: if dark { 0x202020 } else { 0xe9edf2 }, opacity,
                 }, dark).tab_active;
-                let range = if dark { 0.107..=0.125 } else { 0.064..=0.075 };
+                let range = if dark { 0.086..=0.10 } else { 0.058..=0.068 };
                 assert!(range.contains(&selected.a));
             }
         }

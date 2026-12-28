@@ -543,7 +543,7 @@ use std::sync::Arc;
 static PANEL_SHADOW_RENDER: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 #[test]
-fn button_tabs_cache_only_settled_border_gradients() {
+fn button_tabs_do_not_allocate_gradients_on_hover() {
     let _sta = crate::pane::test_support::apartment();
     for backdrop in [luciddesk_core::Backdrop::Acrylic, luciddesk_core::Backdrop::LiquidGlass] {
         check_tab_gradient_cache(backdrop);
@@ -562,13 +562,13 @@ fn check_tab_gradient_cache(backdrop: luciddesk_core::Backdrop) {
     model.backdrop = backdrop;
     model.tab_style = crate::pane::interface_flags::TabStyle::Button;
 
-    // Warm both endpoints, then sample an in-flight hover on the active tab.
+    // Hover only changes the translucent fill, including during the animation.
     renderer.paint(&bitmap.target, w, h, 1.0, &model).unwrap();
     let rest = renderer.frame_cache.borrow().gradient_count();
     model.hovered_tab = Some(one);
     renderer.paint(&bitmap.target, w, h, 1.0, &model).unwrap();
     let settled = renderer.frame_cache.borrow().gradient_count();
-    assert_eq!(settled, rest + 1);
+    assert_eq!(settled, rest);
     let start = Instant::now() - Duration::from_millis(40);
     renderer.header.tabs.sample(&one, false, false, true, start, true);
     model.hovered_tab = None;
@@ -661,10 +661,13 @@ fn glass_tab_indicator_tracks_local_ink_and_buttons_keep_a_translucent_rim() {
             let i = (y * 464 + 32) * 4;
             (pixels[i], pixels[i + 3])
         };
-        let (highlight, rim) = sample(6);
-        let (gray, body) = sample(20);
-        assert!(rim > body && highlight > gray && gray > 0);
-        assert!((25..75).contains(&body) && rim < 190);
+        let body = sample(20);
+        assert!((25..45).contains(&body.1) && body.0 > 0 && body.0 < body.1);
+        for y in 6..34 {
+            let expected = if (8..32).contains(&y) { body } else { (0, 0) };
+            assert_eq!(sample(y), expected, "unexpected button edge at y={y}");
+            assert_eq!(tabs::hit(&model, 464.0, 32.0, y as f32 + 0.5), Some(a));
+        }
     }
 }
 

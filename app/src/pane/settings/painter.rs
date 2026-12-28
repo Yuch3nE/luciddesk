@@ -1303,7 +1303,7 @@ impl Painter {
                                 stop: 0.42,
                             }
                         };
-                        t.fill_linear_gradient_rounded_rect(&hero_rr, ambient, true, 1.0);
+                        t.fill_linear_gradient_rounded_rect(&hero_rr, ambient, true);
                         // Soft atmospheric 3-pane glass watermark echoing the LucidDesk icon on wide banners.
                         let pane_base_x = hero.right - 106.0;
                         let clear_of_pills = s

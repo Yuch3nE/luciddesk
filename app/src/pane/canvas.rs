@@ -727,7 +727,6 @@ impl DrawPass<'_> {
         shape: &c::RoundedRect,
         stops: ElevationGradient,
         horizontal: bool,
-        opacity: f32,
     ) {
         use windows::Win32::Graphics::Direct2D::D2D1_ROUNDED_RECT;
         let rect = D2D_RECT_F {
@@ -756,11 +755,7 @@ impl DrawPass<'_> {
                 radiusX: shape.radius_x,
                 radiusY: shape.radius_y,
             };
-            // A tab's hover animation can reuse one set of stops. Restore
-            // the shared brush for other fills or strokes in this frame.
-            gradient.SetOpacity(opacity);
             self.native.FillRoundedRectangle(&rounded, &*gradient);
-            gradient.SetOpacity(1.);
         }
     }
 

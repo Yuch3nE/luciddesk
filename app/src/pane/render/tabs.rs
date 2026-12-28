@@ -6,7 +6,6 @@ use super::{
 };
 use crate::pane::{interface_flags::TabStyle, layout, tabs};
 use luciddesk_core::RectDip;
-use luciddesk_window::controls::motion::Highlight;
 
 const INDICATOR_BOTTOM: f32 = HEADER - 3.0;
 
@@ -92,7 +91,7 @@ impl Frame<'_, '_> {
                 continue;
             }
             let lift = if held { motion.elevation } else { 0.0 };
-            self.tab_surface(bounds, &chrome, &feedback, lift)?;
+            self.tab_surface(bounds, &chrome, chrome.fill(feedback.selected, feedback.hover, lift))?;
             let alpha = chrome.text_alpha(feedback.selected, feedback.hover);
             if !self.needs_text() {
                 continue;
@@ -107,7 +106,7 @@ impl Frame<'_, '_> {
         )?;
         self.ink.restore(self.target);
         if let Some((bounds, invalid)) = edit {
-            self.input_chrome_with_focus(bounds, chrome.radius, invalid, Some(chrome.indicator(1.0)))?;
+            self.input_chrome_with_focus(bounds, tabview::TAB_RADIUS, invalid, Some(chrome.indicator(1.0)))?;
         }
         if let Some(end) = strip_end {
             self.overflow(strip.overflow, end)?;
@@ -128,30 +127,15 @@ impl Frame<'_, '_> {
         &self,
         bounds: RectDip,
         chrome: &tabview::TabChrome,
-        feedback: &Highlight,
-        lift: f32,
+        tint: ColorF,
     ) -> Result<()> {
-        let tint = chrome.fill(feedback.selected, feedback.hover, lift);
         if tint.a <= 0.0 {
             return Ok(());
         }
-        let bounds = if chrome.buttons {
-            bounds
-        } else {
-            RectDip { y: bounds.y + 1.0, height: bounds.height - 3.0, ..bounds }
-        };
-        let rect = self.snapped_bounds(bounds);
-        let radius = chrome.radius.min(rect.width() * 0.5).min(rect.height() * 0.5);
-        let shape = RoundedRect::uniform(rect, radius);
-        chrome.paint_fill(self.target, &shape, tint)?;
-        if chrome.buttons && feedback.selected > 0.01 {
-            self.target.draw_elevation_border(
-                &shape,
-                chrome.border(feedback.selected, feedback.hover),
-                !feedback.playing,
-                1.0 / self.scale,
-            );
-        }
+        let rect = self.snapped_bounds(chrome.surface_bounds(bounds));
+        let radius = tabview::TAB_RADIUS.min(rect.width() * 0.5).min(rect.height() * 0.5);
+        let brush = canvas_result(self.target.cached_solid_brush(tint))?;
+        self.target.fill_rounded_rect(&RoundedRect::uniform(rect, radius), &*brush);
         Ok(())
     }
 
@@ -249,8 +233,6 @@ impl Frame<'_, '_> {
         let chrome = self.tab_chrome();
         let mut indicator = None;
         for (text, incoming, active, bounds) in tabs::merge_strip(model, self.width) {
-            let selected = if active { 1.0 } else { 0.0 };
-            let hover = if incoming { 1.0 } else { 0.0 };
             if active && !chrome.buttons {
                 indicator = Some(bounds);
             }
@@ -258,46 +240,12 @@ impl Frame<'_, '_> {
                 let span = tabview::indicator_span(bounds, chrome.glass);
                 self.tab_mark(&chrome, span, bounds, chrome.indicator(0.0).a * 0.48)?;
             }
-            if active || !chrome.buttons {
-                self.tab_surface(bounds, &chrome, &Highlight { selected, hover, playing: false }, 0.0)?;
-            } else {
-                self.preview_button(bounds, &chrome, incoming)?;
-            }
-            self.tab_caption(bounds, bounds.width, &text, active, chrome.text_alpha(selected, hover))?;
+            self.tab_surface(bounds, &chrome, chrome.preview_fill(active, incoming))?;
+            let alpha = chrome.text_alpha(f32::from(active), f32::from(incoming));
+            self.tab_caption(bounds, bounds.width, &text, active, alpha)?;
         }
         self.indicator(header, indicator, &chrome, 0.0)?;
         self.ink.restore(self.target);
-        Ok(())
-    }
-
-    fn preview_button(
-        &self,
-        bounds: RectDip,
-        chrome: &tabview::TabChrome,
-        incoming: bool,
-    ) -> Result<()> {
-        let stroke = 1.0 / self.scale;
-        let inset = stroke * 0.5;
-        let snapped = self.snapped_bounds(bounds);
-        let rect = Rect::from_xywh(
-            snapped.left + inset,
-            snapped.top + inset,
-            (snapped.width() - stroke).max(1.0),
-            (snapped.height() - stroke).max(1.0),
-        );
-        let radius = chrome.radius.min(rect.height() * 0.5).min(rect.width() * 0.5);
-        let shape = RoundedRect::uniform(rect, radius);
-        let tint = if incoming {
-            chrome.material.tab_incoming
-        } else {
-            chrome.material.tab_inactive
-        };
-        chrome.paint_fill(self.target, &shape, tint)?;
-        if incoming {
-            let ink = self.contrast.ink();
-            let edge = canvas_result(self.target.cached_solid_brush(ColorF::new(ink, ink, ink, 0.28)))?;
-            self.target.draw_rounded_rect(&shape, &*edge, stroke);
-        }
         Ok(())
     }
 
