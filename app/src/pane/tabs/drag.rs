@@ -140,7 +140,12 @@ fn target(s: &PaneApp, point: POINT, from: PanelId, tab: PanelId, grab: PointDip
             y: bounds.top + ((layout::HEADER_INSET + 2.0) * scale).round() as i32,
             width: (3.0 * scale).round().max(2.0) as i32,
             height: ((layout::HEADER_BUTTON_SIZE - 4.0) * scale).round().max(4.0) as i32,
-            color: Palette::defaults(crate::pane::theme::tab_surface_dark(model.backdrop, model.dark)).ink,
+            color: Palette::defaults(crate::pane::theme::effective_tab_dark(
+                model.backdrop,
+                model.dark,
+                model.presented_light.unwrap_or(model.dark),
+            ))
+            .ink,
         },
     })
 }

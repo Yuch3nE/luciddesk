@@ -298,7 +298,37 @@ pub(super) fn tab_surface_dark(backdrop: luciddesk_core::Backdrop, dark: bool) -
     }
 }
 
+pub(super) fn effective_tab_dark(
+    backdrop: luciddesk_core::Backdrop,
+    dark: bool,
+    light_text: bool,
+) -> bool {
+    match backdrop {
+        luciddesk_core::Backdrop::MicaAlt => dark,
+        luciddesk_core::Backdrop::Solid { color, opacity } if opacity >= 0.70 => {
+            luminance(luciddesk_window::control_style::Palette::unpack_rgb(color)) < 0.179
+        }
+        _ => light_text,
+    }
+}
+
 pub(super) fn material_chrome(backdrop: luciddesk_core::Backdrop, dark: bool) -> MaterialChrome {
+    material_chrome_with_tab_polarity(backdrop, dark, tab_surface_dark(backdrop, dark))
+}
+
+pub(super) fn tab_material_chrome(
+    backdrop: luciddesk_core::Backdrop,
+    dark: bool,
+    light_text: bool,
+) -> MaterialChrome {
+    material_chrome_with_tab_polarity(backdrop, dark, effective_tab_dark(backdrop, dark, light_text))
+}
+
+fn material_chrome_with_tab_polarity(
+    backdrop: luciddesk_core::Backdrop,
+    dark: bool,
+    tab_dark: bool,
+) -> MaterialChrome {
     use luciddesk_core::Backdrop;
     use luciddesk_window::control_style::ElevationGradient;
     use windows_canvas::ColorF;
@@ -337,7 +367,6 @@ pub(super) fn material_chrome(backdrop: luciddesk_core::Backdrop, dark: bool) ->
     };
     // Calibrate neutral tab pills and 1px rims to each material's optical
     // depth, theme polarity, and strength/opacity so every surface stays crisp.
-    let tab_dark = tab_surface_dark(backdrop, dark);
     let (tab_channel, tab_alpha, hover_ratio, tab_border) = match backdrop.base() {
         Backdrop::LiquidGlass => {
             // Dual-tone neutral wash: shifts toward luminous frost as glass

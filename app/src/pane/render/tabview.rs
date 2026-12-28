@@ -287,13 +287,14 @@ impl TabChrome {
                 }
             }
         };
+        let effective_dark = theme::effective_tab_dark(backdrop, dark, contrast.light_text);
         Self {
             buttons,
             glass,
             radius,
-            dark_surface: theme::tab_surface_dark(backdrop, dark),
+            dark_surface: effective_dark,
             indicator_width,
-            material: theme::material_chrome(backdrop, dark),
+            material: theme::tab_material_chrome(backdrop, dark, contrast.light_text),
             ink: contrast.ink(),
             text,
             indicator_alpha,
@@ -902,5 +903,57 @@ mod tests {
         let (dx, dy, _) = enter.sample(start + PAGE_ENTER, true, PanelId::new(2), &tabs).unwrap();
         assert!(dx < -15.0 && dy == 0.0);
         assert_eq!(enter.sample(start + PAGE_ENTER * 2, false, PanelId::new(2), &tabs), None);
+    }
+
+    #[test]
+    fn adaptive_text_flip_aligns_transmissive_tab_chrome_without_affecting_opaque_surfaces() {
+        use luciddesk_core::Backdrop;
+        // Light low-strength Acrylic over a dark wallpaper flips contrast.light_text = true;
+        // tab pill fill must flip to luminous light instead of staying invisible dark ink.
+        let flipped_light = PanelContrast { light_text: true, scrim: 0.0 };
+        let light_acrylic_over_dark = TabChrome::new(
+            &flipped_light,
+            Backdrop::Acrylic.with_strength(10),
+            false,
+            true,
+            8.0,
+        );
+        assert!(light_acrylic_over_dark.dark_surface);
+        assert!(light_acrylic_over_dark.fill(1.0, 0.0, 0.0).r > 0.8);
+
+        // Dark low-strength Acrylic over a white wallpaper flips contrast.light_text = false;
+        // tab pill fill must flip to dark ink instead of staying invisible white.
+        let flipped_dark = PanelContrast { light_text: false, scrim: 0.0 };
+        let dark_acrylic_over_white = TabChrome::new(
+            &flipped_dark,
+            Backdrop::Acrylic.with_strength(10),
+            true,
+            true,
+            8.0,
+        );
+        assert!(!dark_acrylic_over_white.dark_surface);
+        assert!(dark_acrylic_over_white.fill(1.0, 0.0, 0.0).r < 0.2);
+
+        // Opaque Light MicaAlt and opaque Light Solid keep their own surface polarity.
+        let light_mica_alt = TabChrome::new(&flipped_light, Backdrop::MicaAlt, false, true, 8.0);
+        assert!(!light_mica_alt.dark_surface);
+        let opaque_white_solid = TabChrome::new(
+            &flipped_light,
+            Backdrop::Solid { color: 0x00f5_f6f8, opacity: 1.0 },
+            false,
+            true,
+            8.0,
+        );
+        assert!(!opaque_white_solid.dark_surface);
+        // Low-opacity white Solid over dark wallpaper follows adaptive light_text.
+        let clear_white_solid = TabChrome::new(
+            &flipped_light,
+            Backdrop::Solid { color: 0x00f5_f6f8, opacity: 0.15 },
+            false,
+            true,
+            8.0,
+        );
+        assert!(clear_white_solid.dark_surface);
+        assert!(clear_white_solid.fill(1.0, 0.0, 0.0).r > 0.8);
     }
 }
