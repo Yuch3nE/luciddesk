@@ -1706,14 +1706,14 @@ fn action(hwnd: HWND, command: usize, items: Vec<ShellIdentity>) {
         if !window.is_current() {
             return;
         }
-        let owner = hwnd as isize;
+        let owner = windows::Win32::Foundation::HWND(hwnd);
         let result = match command {
-            OPEN => luciddesk_shell::open_shell_identity(owner, &items[0]).map_err(|e| e.to_string()),
+            OPEN => luciddesk_shell::open_shell_identity(hwnd as isize, &items[0]).map_err(|e| e.to_string()),
             LOCATION => show_location(&items[0]),
-            PEEK => super::peek::open_path(owner, &items[0]),
-            COPY_PATH => crate::clipboard::copy(owner, &path_text(&items)).map_err(|e| e.to_string()),
+            PEEK => super::peek::open_path(hwnd as isize, &items[0]),
+            COPY_PATH => windows::checked::copy_text(owner, &path_text(&items)).map_err(|e| e.to_string()),
             COPY | CUT | DELETE => luciddesk_shell::invoke_file_commands(
-                windows::Win32::Foundation::HWND(owner as _),
+                owner,
                 &items,
                 match command {
                     COPY => luciddesk_shell::FileCommand::Copy,
@@ -1727,14 +1727,14 @@ fn action(hwnd: HWND, command: usize, items: Vec<ShellIdentity>) {
         };
         if !window.is_current() { return; }
         if result.is_ok() && command == COPY_PATH {
-            unsafe { PostMessageW(owner as HWND, COPIED, 0, 0); }
+            unsafe { PostMessageW(hwnd, COPIED, 0, 0); }
         }
         if let Err(error) = result {
-            super::window::error_for(owner as _, &error);
+            super::window::error_for(hwnd, &error);
         }
         if command == DELETE {
             unsafe {
-                PostMessageW(owner as HWND, WM_COMMAND, REFRESH, 0);
+                PostMessageW(hwnd, WM_COMMAND, REFRESH, 0);
             }
         }
     });

@@ -1,5 +1,6 @@
 //! Execute settings controls; local UI changes stay separate from app borrows.
 use super::*;
+use windows::{Win32::Foundation::HWND as WindowHandle, checked::copy_text};
 
 pub(super) struct Context<'a> {
     pub action_sender: &'a std::sync::mpsc::Sender<Action>,
@@ -283,7 +284,7 @@ pub(super) fn execute(context: Context<'_>, action: &Action, bounds: Option<Rect
         }
         Action::CopySkillPrompt => {
             let result = agent::installation_prompt().and_then(|prompt| {
-                crate::clipboard::copy(hwnd as isize, &prompt).map_err(|e| e.to_string())
+                copy_text(WindowHandle(hwnd), &prompt).map_err(|e| e.to_string())
             });
             match result {
                 Ok(()) => *context.skill_prompt_copied = true,
@@ -389,7 +390,7 @@ pub(super) fn execute(context: Context<'_>, action: &Action, bounds: Option<Rect
         Action::CopyDiagnostics => {
             let snapshot = diagnostics::Snapshot::capture(&state.borrow());
             let report = snapshot.report();
-            match crate::clipboard::copy(hwnd as isize, &report) {
+            match copy_text(WindowHandle(hwnd), &report) {
                 Ok(()) => {
                     *context.diagnostics_copied = true;
                     invalidate = true;

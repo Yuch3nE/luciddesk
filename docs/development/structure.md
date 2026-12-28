@@ -40,7 +40,7 @@ app/
     ├── desktop_component.rs   # 包标记与桌面 DLL 部署
     ├── app_icon.rs            # 应用图标资源访问
     ├── system_info.rs         # 系统信息与诊断报告
-    ├── clipboard.rs           # Unicode 文本剪贴板
+    ├── error_report.rs        # 错误记录与弹窗提示
     ├── i18n.rs                # 语言解析、资源与格式化
     ├── plugins.rs             # 插件运行时与应用语言、持久化偏好的桥接
     ├── tray.rs                # 托盘入口与生命周期
