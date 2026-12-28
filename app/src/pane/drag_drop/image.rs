@@ -24,7 +24,6 @@ pub fn list_item_pixels(
     name: &str,
     grid: crate::pane::layout::Grid,
     scale: f32,
-    icon_left: f32,
     name_left: f32,
     shadow_style: luciddesk_core::TextShadowStyle,
 ) -> Option<Pixels> {
@@ -47,7 +46,8 @@ pub fn list_item_pixels(
             let iw = image.width as f32 * ratio;
             let ih = image.height as f32 * ratio;
             let icon = canvas_result(frame.create_bitmap(&image.data, image.width, image.height))?;
-            frame.draw_bitmap(&icon, &Rect::from_xywh(icon_left, (grid.cell_height - ih) / 2.0, iw, ih), 1.0);
+            let left = crate::pane::layout::LIST_ICON_INSET;
+            frame.draw_bitmap(&icon, &Rect::from_xywh(left, (grid.cell_height - ih) / 2.0, iw, ih), 1.0);
         }
         frame.set_text_shadow(true, 0.6, shadow_style);
         let ink = canvas_result(frame.create_solid_brush(ColorF::WHITE))?;

@@ -213,6 +213,35 @@ fn list_view_columns_render_and_share_scrolled_hit_geometry() {
     }
 }
 #[test]
+fn folder_list_highlight_leaves_space_before_the_icon_without_moving_it() {
+    let _sta = crate::pane::test_support::apartment();
+    let mut renderer = Renderer::new().unwrap();
+    let mut model = sample_model();
+    model.folder = Some(r"C:\Documents".into());
+    model.list_view = true;
+    model.options.text_protection = false;
+    let grid = model.grid(480., 240.);
+    let (x, y) = model.cell(grid, 0);
+    let name_left = model.list_columns(grid.cell_width)[0];
+    assert_eq!(name_left - grid.icon_size, 10., "5 DIP on each side of the icon");
+    for scale in [1.0, 1.25, 1.5, 2.0] {
+        let width = (480. * scale) as u32;
+        let row = ((y + grid.cell_height * 0.5) * scale).round() as usize;
+        let left = (x * scale).round() as usize;
+        let icon = ((x + 5.) * scale).round() as usize;
+        for (hover, selected) in [(false, false), (true, false), (false, true)] {
+            model.hovered_item = hover.then_some(0);
+            model.selection.clear();
+            if selected { model.selection.insert(0); }
+            let pixels = renderer.pixels(width, (240. * scale) as u32, scale, &model).unwrap();
+            let alpha = |col| pixels[(row * width as usize + col) * 4 + 3];
+            assert_eq!((left..=icon).find(|&col| alpha(col) == 255), Some(icon));
+            assert_eq!(alpha(left + 1) > 0, hover || selected);
+        }
+    }
+}
+
+#[test]
 fn folder_list_scroll_end_fills_the_viewport_and_clips_the_partial_row_below_the_header() {
     let _sta = crate::pane::test_support::apartment();
     let mut model = sample_model();
@@ -264,7 +293,6 @@ fn desktop_list_renders_full_width_names_and_row_drag_preview() {
             &model.items[0].label,
             grid,
             scale,
-            4.0,
             model.list_columns(grid.cell_width)[0],
             model.options.text_shadow_style,
         ).unwrap();
@@ -938,7 +966,7 @@ fn folder_hidden_items_have_fainter_icons_placeholders_and_names() {
         let (icon_x, icon_y, text_x, text_y) = if list {
             let columns = super::super::layout::list_columns(grid.cell_width);
             (
-                x + super::super::layout::FOLDER_LIST_ICON_INSET,
+                x + super::super::layout::LIST_ICON_INSET,
                 y + (grid.cell_height - grid.icon_size) / 2.0,
                 x + columns[0],
                 y,

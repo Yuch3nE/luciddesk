@@ -64,12 +64,7 @@ impl Frame<'_, '_> {
         let grid = self.layout.grid;
         let list = self.model.is_list();
         let (left, top) = if list {
-            let inset = if self.model.folder.is_some() {
-                layout::FOLDER_LIST_ICON_INSET
-            } else {
-                5.0
-            };
-            (x + inset, y + (grid.cell_height - grid.icon_size) * 0.5)
+            (x + layout::LIST_ICON_INSET, y + (grid.cell_height - grid.icon_size) * 0.5)
         } else {
             (
                 x + (grid.cell_width - grid.icon_size) * 0.5,
