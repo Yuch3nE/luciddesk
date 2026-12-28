@@ -1081,7 +1081,7 @@ pub(super) fn create(
             if unsafe { common::defer_pane_show(hwnd, msg, lp, show_prepared.get()) } {
                 return Some(0);
             }
-            if let Some(visible) = super::gpu_lifecycle::visibility_change(hwnd, msg, wp) {
+            if let Some(visible) = super::visibility::from_message(hwnd, msg, wp) {
                 gpu.visibility_changed(hwnd, visible, show_prepared.get());
                 if msg == super::visibility::RECHECK_VISIBILITY && !visible && !edit(hwnd).is_null() {
                     unsafe { ShowWindow(edit(hwnd), SW_HIDE); }

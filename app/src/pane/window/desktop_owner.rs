@@ -283,7 +283,7 @@ fn reveal_interrupted(panes: &[usize], order: &WindowOrder, foreground: HWND) ->
     let Some(app) = order.rank(foreground) else { return false; };
     panes.iter().any(|&pane| {
         let hwnd = pane as HWND;
-        is_revealed(hwnd) && visible_pane(hwnd)
+        is_revealed(hwnd) && drawable(hwnd)
             && (native_topmost(hwnd) || order.rank(hwnd).is_some_and(|rank| app < rank))
     })
 }
@@ -495,12 +495,8 @@ fn update_host(hwnd: HWND, view: HWND, owner: HWND) -> bool {
     }
 }
 
-fn visible_pane(hwnd: HWND) -> bool {
-    unsafe { IsWindowVisible(hwnd) != 0 && IsIconic(hwnd) == 0 }
-}
-
 fn is_visible_unpinned(hwnd: HWND) -> bool {
-    visible_pane(hwnd) && !is_pinned(hwnd) && !native_topmost(hwnd)
+    drawable(hwnd) && !is_pinned(hwnd) && !native_topmost(hwnd)
 }
 
 pub(super) fn managed_pane(hwnd: HWND) -> bool {
@@ -598,7 +594,7 @@ pub(in crate::pane) fn window_order() -> Option<WindowOrder> {
 
 pub(super) fn application_boundary(hwnd: HWND) -> bool {
     unsafe {
-        if IsWindowVisible(hwnd) == 0 || IsIconic(hwnd) != 0 || hwnd == GetShellWindow() {
+        if !drawable(hwnd) || hwnd == GetShellWindow() {
             return false;
         }
         // WS_VISIBLE also describes zero-area and entirely offscreen helpers

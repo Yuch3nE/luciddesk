@@ -24,7 +24,7 @@ pub(super) struct FrameTimer {
 
 impl FrameTimer {
     pub fn sync(&mut self, hwnd: windows_sys::Win32::Foundation::HWND, active: bool) -> bool {
-        let active = active && unsafe { IsWindowVisible(hwnd) != 0 && IsIconic(hwnd) == 0 };
+        let active = active && visibility::drawable(hwnd);
         if active != self.running {
             self.running = if active {
                 unsafe { SetTimer(hwnd, CONTROL_MOTION_TIMER, USER_TIMER_MINIMUM, None) != 0 }

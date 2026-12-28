@@ -1,13 +1,11 @@
 //! Keep the first frame warm, retire hidden panes after a grace period and
 //! restore them transparently until the first successful presentation.
-use super::{composition::Surface, visibility::Transition, window::common::invalidate};
+use super::{composition::Surface, visibility::{Transition, drawable}, window::common::invalidate};
 use std::time::{Duration, Instant};
 use windows_sys::Win32::{
     Foundation::HWND,
     UI::WindowsAndMessaging::{
-        IsIconic, IsWindowVisible, KillTimer, PostMessageW, SIZE_MINIMIZED, SetTimer,
-        USER_TIMER_MINIMUM, WM_DESTROY, WM_PAINT, WM_SHOWWINDOW, WM_SIZE, WM_TIMER,
-        WM_WINDOWPOSCHANGED,
+        KillTimer, PostMessageW, SetTimer, USER_TIMER_MINIMUM, WM_DESTROY, WM_PAINT, WM_TIMER,
     },
 };
 
@@ -26,21 +24,6 @@ enum State {
 pub(super) struct PaneGpu {
     idle_at: Option<Instant>,
     state: State,
-}
-
-pub(super) fn drawable(hwnd: HWND) -> bool {
-    unsafe { IsWindowVisible(hwnd) != 0 && IsIconic(hwnd) == 0 }
-}
-
-pub(super) fn visibility_change(hwnd: HWND, msg: u32, wp: usize) -> Option<bool> {
-    match msg {
-        WM_SHOWWINDOW => Some(wp != 0 && unsafe { IsIconic(hwnd) == 0 }),
-        WM_SIZE if wp == SIZE_MINIMIZED as usize => Some(false),
-        WM_WINDOWPOSCHANGED | WM_SIZE | super::visibility::RECHECK_VISIBILITY => {
-            Some(drawable(hwnd))
-        }
-        _ => None,
-    }
 }
 
 impl PaneGpu {

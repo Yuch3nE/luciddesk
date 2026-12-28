@@ -131,10 +131,7 @@ pub(super) fn apply(
                 .filter(|view| view.id != id)
                 .map(|view| view.window.hwnd().cast())
                 .chain(s.monitors.snap_peers())
-                .filter(|&hwnd| unsafe {
-                    use windows_sys::Win32::UI::WindowsAndMessaging::{IsIconic, IsWindowVisible};
-                    IsWindowVisible(hwnd) != 0 && IsIconic(hwnd) == 0
-                })
+                .filter(|&hwnd| visibility::drawable(hwnd))
                 .filter_map(|hwnd| {
                     let mut bounds = RECT::default();
                     (unsafe { GetWindowRect(hwnd, &raw mut bounds) } != 0)

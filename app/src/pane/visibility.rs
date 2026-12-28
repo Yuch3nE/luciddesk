@@ -1,4 +1,4 @@
-//! Short, event-driven opacity transitions shared by every pane type.
+//! Window visibility checks and opacity transitions shared by pane hosts.
 use super::{animation::PANE_SHOW_DURATION, composition::Surface};
 use luciddesk_window::controls::motion::ScalarMotion;
 use std::time::Instant;
@@ -12,6 +12,20 @@ pub(super) const RESTORE: u32 = WM_APP + 196;
 pub(super) const CLOSED: u32 = WM_APP + 197;
 const TIMER: usize = 0x4c5056;
 const CLOSE_STATE: windows_sys::core::PCWSTR = windows_sys::w!("LucidDesk.CloseAnimation");
+
+pub(super) fn drawable(hwnd: HWND) -> bool {
+    unsafe { IsWindowVisible(hwnd) != 0 && IsIconic(hwnd) == 0 }
+}
+
+pub(super) fn from_message(hwnd: HWND, msg: u32, wp: usize) -> Option<bool> {
+    match msg {
+        // WM_SHOWWINDOW can precede the visibility style change.
+        WM_SHOWWINDOW => Some(wp != 0 && unsafe { IsIconic(hwnd) == 0 }),
+        WM_SIZE if wp == SIZE_MINIMIZED as usize => Some(false),
+        WM_WINDOWPOSCHANGED | WM_SIZE | RECHECK_VISIBILITY => Some(drawable(hwnd)),
+        _ => None,
+    }
+}
 
 pub(super) fn request_close(hwnd: HWND) -> bool {
     let phase = unsafe { GetPropW(hwnd, CLOSE_STATE) } as usize;

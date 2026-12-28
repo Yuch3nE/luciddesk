@@ -644,10 +644,7 @@ pub(in crate::pane) fn start_when_due(state: &Rc<RefCell<PaneApp>>) -> Result<()
         if now < deadline {
             let desktop_visible = s.views.iter().any(|view| {
                 s.workspace.panel(view.id).is_some_and(Panel::supports_tabs)
-                    && unsafe {
-                        let hwnd = view.window.hwnd().cast();
-                        IsWindowVisible(hwnd) != 0 && IsIconic(hwnd) == 0
-                    }
+                    && visibility::drawable(view.window.hwnd().cast())
             });
             if desktop_visible {
                 // Let the message loop present the just-created desktop pane first.

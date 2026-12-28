@@ -481,7 +481,7 @@ impl Drawing {
         self.file_icons.refresh(&state.entries[start..end], icon_size);
         let context = &target;
         let now = Instant::now();
-        let animate = unsafe { IsWindowVisible(hwnd) != 0 && IsIconic(hwnd) == 0 } && motion::animations_enabled();
+        let animate = crate::pane::visibility::drawable(hwnd) && motion::animations_enabled();
         let pointer_down = unsafe { GetKeyState(VK_LBUTTON as i32) } < 0;
         let focused_hwnd = unsafe { GetFocus() };
         let input_focused = !focused_hwnd.is_null() && focused_hwnd == edit(hwnd);

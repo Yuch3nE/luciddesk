@@ -831,10 +831,9 @@ impl ViewportKey {
     pub(super) fn read(hwnd: windows_sys::Win32::Foundation::HWND, model: &GroupModel) -> Self {
         use windows_sys::Win32::UI::WindowsAndMessaging::*;
         let mut bounds = RECT::default();
-        let visible = !model.collapsed && !model.merge_occluded && unsafe {
-            IsWindowVisible(hwnd) != 0 && IsIconic(hwnd) == 0
-                && GetClientRect(hwnd, &raw mut bounds) != 0
-        };
+        let visible = !model.collapsed && !model.merge_occluded
+            && super::visibility::drawable(hwnd)
+            && unsafe { GetClientRect(hwnd, &raw mut bounds) != 0 };
         Self {
             tab: model.active_tab,
             visible: visible.then(|| VisibleViewport {

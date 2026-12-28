@@ -26,7 +26,8 @@ use windows_sys::Win32::UI::WindowsAndMessaging::*;
 use windows_window::Window;
 pub(super) mod common;
 use common::{client, invalidate, point, scale};
-use super::gpu_lifecycle::{PaneGpu, drawable, visibility_change};
+use super::gpu_lifecycle::PaneGpu;
+use super::visibility::{self, drawable};
 mod shape;
 mod context_menu;
 mod input;
@@ -467,7 +468,7 @@ where
             if unsafe { common::defer_pane_show(hwnd, message, lparam, show_prepared.get()) } {
                 return Some(0);
             }
-            if let Some(visible) = visibility_change(hwnd, message, wparam) {
+            if let Some(visible) = visibility::from_message(hwnd, message, wparam) {
                 if let Some(client) = &mut monitor
                     && let Ok(m) = model.try_borrow()
                     && client.sync(hwnd, visible, &m, false)

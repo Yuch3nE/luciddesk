@@ -601,7 +601,7 @@ fn create_view(state: &Rc<RefCell<PaneApp>>, id: PanelId) -> Result<(), String> 
                     // Background closes must not steal focus or restore minimized settings.
                     let foreground = GetForegroundWindow();
                     if (foreground == hwnd || GetAncestor(foreground, GA_ROOTOWNER) == hwnd)
-                        && IsWindowVisible(settings) != 0 && IsIconic(settings) == 0
+                        && visibility::drawable(settings)
                     {
                         SetForegroundWindow(settings);
                     }

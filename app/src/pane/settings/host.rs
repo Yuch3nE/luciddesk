@@ -49,13 +49,9 @@ struct ProgramProbes {
 
 impl ProgramProbes {
     fn sync(&mut self, hwnd: HWND, page: usize, msg: u32, wp: usize) {
-        let visible = matches!(page, 3 | 4) && match msg {
-            WM_CLOSE | WM_DESTROY | WM_NCDESTROY => false,
-            // WM_SHOWWINDOW can precede the visibility style change.
-            WM_SHOWWINDOW => wp != 0 && unsafe { IsIconic(hwnd) == 0 },
-            WM_SIZE if wp == SIZE_MINIMIZED as usize => false,
-            _ => unsafe { IsWindowVisible(hwnd) != 0 && IsIconic(hwnd) == 0 },
-        };
+        let visible = matches!(page, 3 | 4)
+            && !matches!(msg, WM_CLOSE | WM_DESTROY | WM_NCDESTROY)
+            && visibility::from_message(hwnd, msg, wp).unwrap_or_else(|| visibility::drawable(hwnd));
         let next = visible.then_some(page);
         // Foreground activation during reveal can occur inside the window callback.
         let active = visible && match msg {

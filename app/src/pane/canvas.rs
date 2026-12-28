@@ -379,8 +379,7 @@ impl ControlRedraw {
     }
 
     pub fn sync(&mut self, hwnd: windows_sys::Win32::Foundation::HWND, playing: bool) {
-        use windows_sys::Win32::UI::WindowsAndMessaging::{IsIconic, IsWindowVisible};
-        if playing && unsafe { IsWindowVisible(hwnd) != 0 && IsIconic(hwnd) == 0 } {
+        if playing && super::visibility::drawable(hwnd) {
             self.0.start(hwnd);
         } else {
             self.0.stop(hwnd);
