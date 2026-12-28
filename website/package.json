@@ -12,22 +12,22 @@
   "devDependencies": {
     "@astrojs/check": "^0.9.12",
     "@tailwindcss/vite": "^4.3.5",
-    "@types/react": "^19.3.3",
+    "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
     "tailwindcss": "^4.3.5",
     "typescript": "^6.0.3"
   },
   "dependencies": {
-    "@astrojs/react": "^7.1.9",
-    "@radix-ui/react-accordion": "^1.3.4",
-    "@radix-ui/react-slot": "^1.5.3",
-    "astro": "^7.4.14",
+    "@astrojs/react": "^7.1.11",
+    "@radix-ui/react-accordion": "^1.3.8",
+    "@radix-ui/react-slot": "^1.5.6",
+    "astro": "^7.5.3",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
-    "lucide-react": "^1.89.0",
+    "lucide-react": "^1.96.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "tailwind-merge": "^3.7.3",
-    "tw-animate-css": "^1.4.0"
+    "tw-animate-css": "^1.5.0"
   }
 }
