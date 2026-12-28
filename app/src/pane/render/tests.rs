@@ -626,7 +626,61 @@ fn tab_underline_follows_the_active_caption_across_materials_and_themes() {
 }
 
 #[test]
-fn glass_tab_indicator_tracks_local_ink_and_buttons_keep_a_translucent_rim() {
+fn tab_underline_uses_the_panel_accent_without_recoloring_titles_or_buttons() {
+    use crate::pane::{interface_flags::TabStyle, tabs};
+    use luciddesk_core::{AccentColor, Backdrop, PanelId, PanelText, TextShadow};
+    use luciddesk_window::control_style::{Palette, accent_color, set_accent_color};
+
+    struct Restore(AccentColor);
+    impl Drop for Restore {
+        fn drop(&mut self) { set_accent_color(self.0); }
+    }
+    let _sta = crate::pane::test_support::apartment();
+    let _restore = Restore(accent_color());
+    let [first, active] = [1, 2].map(PanelId::new);
+    let mut model = sample_model();
+    model.items.clear();
+    model.tabs = vec![(first, "游戏".into()), (active, "社交娱乐".into())];
+    model.active_tab = active;
+    model.options.text = PanelText::Auto;
+    model.options.text_protection = false;
+    model.options.text_shadow = TextShadow::Off;
+    model.options.border = false;
+    let mut renderer = Renderer::new().unwrap();
+    for accent in [AccentColor::System, AccentColor::Custom(0xc2_39_b3), AccentColor::Custom(0x00_90_78)] {
+        set_accent_color(accent);
+        for (dark, backdrop, y) in [(true, Backdrop::LiquidGlass, 51), (false, Backdrop::Acrylic, 54)] {
+            model.dark = dark;
+            model.backdrop = backdrop;
+            let [red, green, blue] = Palette::unpack_rgb(Palette::for_theme(dark).accent);
+            for style in [TabStyle::Tab, TabStyle::Button] {
+                model.tab_style = style;
+                model.tab_underline_accent = false;
+                let neutral = renderer.pixels(696, 60, 1.5, &model).unwrap();
+                model.tab_underline_accent = true;
+                let themed = renderer.pixels(696, 60, 1.5, &model).unwrap();
+                if style == TabStyle::Button {
+                    assert!(neutral == themed, "button tabs must stay neutral");
+                    continue;
+                }
+                let bounds = tabs::strip(&model, 464.0)[1].1;
+                let x = ((bounds.x + bounds.width * 0.5) * 1.5) as usize;
+                let at = (y * 696 + x) * 4;
+                let pixel = &themed[at..at + 4];
+                assert!(pixel[3] > 160);
+                for (actual, channel) in pixel.iter().zip([blue, green, red]) {
+                    let expected = (channel * f32::from(pixel[3])).round() as u8;
+                    assert!(actual.abs_diff(expected) <= 1, "{accent:?}, {backdrop:?}, {pixel:?}");
+                }
+                assert!(neutral[..46 * 696 * 4] == themed[..46 * 696 * 4]);
+                assert_eq!(neutral[at + 3], themed[at + 3]);
+            }
+        }
+    }
+}
+
+#[test]
+fn glass_tab_indicator_tracks_local_ink_and_buttons_have_a_flat_inset_fill() {
     use crate::pane::{acrylic::refraction::Sample, interface_flags::TabStyle, tabs};
     use luciddesk_core::{AdaptiveText, Backdrop, PanelId, TextShadow};
 
@@ -2202,9 +2256,13 @@ fn check_wallpaper_regions(layered: bool, shader: bool) {
     for (scale, list, tab, empty, shadow_style, material) in [
         (1.5, false, None, false, TextShadowStyle::Windows, Backdrop::LiquidGlass),
         (1.25, true, None, false, TextShadowStyle::Soft, Backdrop::LiquidGlass),
-        (1.75, false, Some(0.0), false, TextShadowStyle::Windows, Backdrop::LiquidGlass),
-        (1.5, false, Some(0.0), false, TextShadowStyle::Soft, Backdrop::Acrylic.with_strength(0)),
-        (1.5, false, Some(-126.0), false, TextShadowStyle::Soft, Backdrop::LiquidGlass),
+        (1.75, false, Some((0.0, false)), false, TextShadowStyle::Windows, Backdrop::LiquidGlass),
+        (1.5, false, Some((0.0, false)), false, TextShadowStyle::Soft, Backdrop::Acrylic.with_strength(0)),
+        (1.5, false, Some((-126.0, false)), false, TextShadowStyle::Soft, Backdrop::LiquidGlass),
+        (1.5, false, Some((-126.0, true)), false, TextShadowStyle::Soft, Backdrop::LiquidGlass),
+        (1.75, false, Some((0.0, true)), false, TextShadowStyle::Windows, Backdrop::LiquidGlass),
+        (1.25, false, Some((0.0, false)), true, TextShadowStyle::Windows, Backdrop::Acrylic),
+        (1.25, false, Some((0.0, true)), true, TextShadowStyle::Windows, Backdrop::Acrylic),
         (1.25, false, None, true, TextShadowStyle::Soft, Backdrop::LiquidGlass),
     ] {
         let tabs = tab.is_some();
@@ -2223,15 +2281,16 @@ fn check_wallpaper_regions(layered: bool, shader: bool) {
         if list {
             model.folder = Some(std::path::PathBuf::from(r"C:\Documents"));
         }
-        if tab.is_some() {
+        if let Some((_, accent)) = tab {
             model.tab_style = crate::pane::interface_flags::TabStyle::Tab;
+            model.tab_underline_accent = accent;
             model.tab_left_aligned = false;
             model.tabs = vec![(luciddesk_core::PanelId::new(1), "工作".into()),
                 (luciddesk_core::PanelId::new(2), "Design resources".into())];
             model.active_tab = luciddesk_core::PanelId::new(1);
         }
         // The floating tab cuts across the active title and its underline.
-        let lift = tab.filter(|&dx| dx != 0.0).map(|dx| {
+        let lift = tab.filter(|&(dx, _)| dx != 0.0).map(|(dx, _)| {
             crate::pane::tabs::drag::Lift::new(model.tabs[1].0, 1, dx)
         });
         local.lift_tab(lift);

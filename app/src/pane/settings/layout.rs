@@ -1132,6 +1132,12 @@ fn scene_with_mica(
                     (crate::i18n::text("ui-tab-style-button"), Action::Change(Event::SetTabStyle(interface_flags::TabStyle::Button)), interface_flags::tab_style() == interface_flags::TabStyle::Button),
                 ],
             );
+            form.toggle(
+                crate::i18n::text("ui-tab-underline-accent"),
+                crate::i18n::text("ui-tab-underline-accent-description"),
+                interface_flags::TAB_UNDERLINE_ACCENT.get(),
+                Action::Change(Event::ToggleTabUnderlineAccent),
+            );
             form.dropdown(
                 crate::i18n::text("ui-tab-alignment"),
                 crate::i18n::text("ui-tab-alignment-description"),

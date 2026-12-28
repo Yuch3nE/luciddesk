@@ -39,6 +39,7 @@ pub(super) fn save_immersive_menu(store: &WorkspaceStore, enabled: bool) -> Resu
 // Defaults for newly created panels; rendering reads each panel's IconDisplay.
 pub(super) static ICON_ONLY: Flag = Flag::new("pane_icon_only", false);
 pub(super) static TAB_LEFT_ALIGNED: Flag = Flag::new("pane_tab_left_aligned", false);
+pub(super) static TAB_UNDERLINE_ACCENT: Flag = Flag::new("pane_tab_underline_accent", false);
 static TAB_STYLE: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
 pub(super) static HEADER_DIVIDER: Flag = Flag::new("pane_header_divider", true);
 
@@ -143,6 +144,7 @@ pub(super) fn save_accent_color(
 pub(super) fn load(store: &WorkspaceStore) -> Result<(), String> {
     HEADER_DIVIDER.load(store)?;
     TAB_LEFT_ALIGNED.load(store)?;
+    TAB_UNDERLINE_ACCENT.load(store)?;
     load_tab_style(store)?;
     PANE_TITLE_BOLD.load(store)?;
     FOLDER_TITLE_BOLD.load(store)?;
@@ -223,6 +225,7 @@ pub(super) struct DisplayPreferences {
     immersive_menu: bool,
     header_divider: bool,
     tab_left_aligned: bool,
+    tab_underline_accent: bool,
     tab_style: TabStyle,
     panel_shadow: bool,
     icon_only: bool,
@@ -240,6 +243,7 @@ pub(super) fn display_preferences() -> DisplayPreferences {
         immersive_menu: immersive_menu(),
         header_divider: HEADER_DIVIDER.get(),
         tab_left_aligned: TAB_LEFT_ALIGNED.get(),
+        tab_underline_accent: TAB_UNDERLINE_ACCENT.get(),
         tab_style: tab_style(),
         panel_shadow: PANEL_SHADOW.get(),
         icon_only: ICON_ONLY.get(),
@@ -765,7 +769,10 @@ mod display_cache_tests {
     #[test]
     fn settings_snapshot_tracks_each_display_preference() {
         let baseline = display_preferences();
-        for flag in [&TITLE_EMOJI, &COMPACT_MENU, &HEADER_DIVIDER, &PANEL_SHADOW, &ICON_ONLY, &TAB_LEFT_ALIGNED] {
+        for flag in [
+            &TITLE_EMOJI, &COMPACT_MENU, &HEADER_DIVIDER, &PANEL_SHADOW,
+            &ICON_ONLY, &TAB_LEFT_ALIGNED, &TAB_UNDERLINE_ACCENT,
+        ] {
             let original = flag.get();
             flag.value.store(!original, Ordering::Relaxed);
             let changed = display_preferences();
@@ -974,6 +981,42 @@ mod tab_alignment_tests {
         assert!(!TAB_LEFT_ALIGNED.get());
         tabs::sync_panel(&state.borrow().workspace, PanelId::new(1), &mut model);
         assert_eq!(tabs::strip(&model, 600.0), filled_geometry);
+    }
+
+    #[test]
+    fn tab_underline_accent_persists_across_tab_changes_and_resets_to_neutral() {
+        struct Restore(bool);
+        impl Drop for Restore {
+            fn drop(&mut self) { TAB_UNDERLINE_ACCENT.value.store(self.0, Ordering::Relaxed); }
+        }
+        let _sta = crate::pane::test_support::apartment();
+        let flag = &TAB_UNDERLINE_ACCENT;
+        let _restore = Restore(flag.get());
+        let mut app = test_state();
+        let [first, second] = [1, 2].map(PanelId::new);
+        app.workspace.set_tab_groups(vec![luciddesk_core::PaneTabs {
+            active: first, members: vec![first, second],
+        }]).unwrap();
+        app.store.save_workspace(&app.workspace).unwrap();
+        flag.load(&app.store).unwrap();
+        let state = Rc::new(RefCell::new(app));
+        create_view(&state, first).unwrap();
+        let current = || state.borrow().views[0].model.borrow().tab_underline_accent;
+        assert!(!flag.get() && !current());
+        events::handle(&state, first, Event::ToggleTabUnderlineAccent).unwrap();
+        assert!(current());
+        flag.value.store(false, Ordering::Relaxed);
+        load(&state.borrow().store).unwrap();
+        assert!(flag.get());
+        tabs::select(&state, first, second).unwrap();
+        assert!(current());
+        events::handle(&state, second, Event::ToggleTabUnderlineAccent).unwrap();
+        tabs::select(&state, second, first).unwrap();
+        assert!(!current());
+        events::handle(&state, first, Event::ToggleTabUnderlineAccent).unwrap();
+        events::handle(&state, first, Event::ResetPaneOptions).unwrap();
+        assert!(!flag.get() && !current());
+        assert_eq!(state.borrow().store.preference(flag.key).unwrap().as_deref(), Some("false"));
     }
 
     #[test]

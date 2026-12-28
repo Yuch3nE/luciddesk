@@ -5,12 +5,13 @@ use SettingValue::{Boolean, Number, Text};
 
 const MENU_MODE: &str = "interface.menu_appearance";
 const LEGACY_FOLLOW: &str = "interface.menu_follows_strength";
-const FLAGS: [(&str, &str, bool); 6] = [
+const FLAGS: [(&str, &str, bool); 7] = [
     ("interface.title_emoji_color", "pane_title_emoji_color", true),
     ("interface.compact_menu", "pane_compact_menu", true),
     ("panel_defaults.icon_only", "pane_icon_only", false),
     ("interface.header_divider", "pane_header_divider", true),
     ("interface.tab_left_aligned", "pane_tab_left_aligned", false),
+    ("interface.tab_underline_accent", "pane_tab_underline_accent", false),
     ("interface.panel_shadow", "pane_shadow", false),
 ];
 const FOLDER_COLUMN_FLAGS: [(FolderColumn, &str); 3] = [
@@ -195,13 +196,16 @@ pub(super) fn encode_changes(
 mod tests {
     use super::*;
     #[test]
-    fn tab_alignment_metadata_is_boolean_and_round_trips() {
+    fn tab_alignment_and_underline_are_independent_boolean_preferences() {
         let store = WorkspaceStore::open_in_memory().unwrap();
-        let updates = BTreeMap::from([("interface.tab_left_aligned".into(), Boolean(true))]);
-        super::super::save(&store, &updates).unwrap();
-        assert_eq!(read(&store).unwrap()["interface.tab_left_aligned"], Boolean(true));
-        let invalid = BTreeMap::from([("interface.tab_left_aligned".into(), Text("left".into()))]);
-        assert!(super::super::save(&store, &invalid).is_err());
+        for key in ["interface.tab_left_aligned", "interface.tab_underline_accent"] {
+            assert_eq!(read(&store).unwrap()[key], Boolean(false));
+            let updates = BTreeMap::from([(key.into(), Boolean(true))]);
+            super::super::save(&store, &updates).unwrap();
+            let invalid = BTreeMap::from([(key.into(), Text("true".into()))]);
+            assert!(super::super::save(&store, &invalid).is_err());
+            assert_eq!(read(&store).unwrap()[key], Boolean(true));
+        }
         assert_eq!(read(&store).unwrap()["interface.tab_left_aligned"], Boolean(true));
     }
     #[test]

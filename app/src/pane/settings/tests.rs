@@ -4227,6 +4227,10 @@ fn classification_settings_page_displays_rule_summary_and_toggles_auto_organize(
 #[test]
 fn tab_style_dropdown_exposes_tab_and_button() {
     let body = scene(800.0, 600.0, 1, false, (PanelTheme::Light, Backdrop::Mica), Default::default());
+    let underline = body.controls.iter().find(|control| {
+        matches!(control.action, Action::Change(Event::ToggleTabUnderlineAccent))
+    }).expect("tab underline accent switch");
+    assert_eq!(underline.selected, interface_flags::TAB_UNDERLINE_ACCENT.get());
     let options = body.controls.iter().find_map(|control| {
         let Action::Dropdown(options) = &control.action else { return None; };
         options.iter().any(|(_, action, _)| matches!(action, Action::Change(Event::SetTabStyle(_))))

@@ -78,7 +78,7 @@ Combine related desktop panels into one window and switch between them using tab
 - You can also right-click a tab and choose **Detach as panel**.
 - **Switch or close:** `Ctrl + Tab` moves to the next tab, `Ctrl + Shift + Tab` moves to the previous tab, and `Ctrl + W` closes the current tab.
 
-Under **Settings → Panel layout → Tab style**, choose **Tab** for a short underline that switches between light and dark with the current title. Choose **Button** for a translucent rounded background. Both styles use neutral tones and support the same alignment options.
+Under **Settings → Panel layout → Tab style**, choose **Tab** for a short underline that matches the current title color by default. Turn on **Use accent color for tab underlines** to use the Windows or custom accent color on every panel with the **Tab** style. The **Button** style keeps its neutral, translucent rounded background. Both styles support the same alignment options.
 
 Under **Settings → Panel layout → Tab alignment**, choose **Fill** (default) or **Left aligned**:
 - **Left aligned:** Sizes tabs to their titles while keeping the collapse and menu buttons visible; when space gets tight, tabs shrink evenly and full titles appear on hover.

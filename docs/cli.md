@@ -401,6 +401,7 @@ GPU 加速开关开启时写入 `graphics.mode = "auto"`（默认），关闭时
 | `interface.header_divider` | 布尔，标题分隔线 |
 | `interface.tab_left_aligned` | 布尔，全局标签栏左对齐，默认 `false`（铺满）。仅影响对齐方式跟随全局的面板 |
 | `interface.tab_style` | `tab` / `button`，全局标签样式，默认 `tab`（Fluent 标签栏），`button` 为按钮式标签。仅影响标签样式跟随全局的面板 |
+| `interface.tab_underline_accent` | 布尔，默认 `false`，下划线随标题文字取色。设为 `true` 后所有使用 `tab` 样式的面板都使用主题色下划线 |
 | `interface.panel_shadow` | 布尔，系统渲染（圆角与阴影），默认关闭 |
 | `interface.system_corners` | `square` / `round` / `small`，系统圆角样式，默认 `round` |
 | `interface.snap_gap` | 整数，吸附后的间距 0–64 个物理像素，默认 5，0 表示无间隙 |

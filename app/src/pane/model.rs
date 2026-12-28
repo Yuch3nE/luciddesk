@@ -73,6 +73,7 @@ pub struct GroupModel {
     pub backdrop: luciddesk_core::Backdrop,
     pub native_material: bool,
     pub tab_style: interface_flags::TabStyle,
+    pub tab_underline_accent: bool,
     pub tab_left_aligned: bool,
     pub header_divider: bool,
     pub show_background: bool,

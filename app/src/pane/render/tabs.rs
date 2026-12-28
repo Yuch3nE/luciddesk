@@ -6,6 +6,7 @@ use super::{
 };
 use crate::pane::{interface_flags::TabStyle, layout, tabs};
 use luciddesk_core::RectDip;
+use luciddesk_window::control_style::Palette;
 
 const INDICATOR_BOTTOM: f32 = HEADER - 3.0;
 const LIFT_GAP: f32 = 2.0;
@@ -252,12 +253,18 @@ impl Frame<'_, '_> {
         }
         let rise = bounds.y - layout::HEADER_INSET;
         let bottom = INDICATOR_BOTTOM + rise - if chrome.glass { 1.5 } else { 0.0 };
-        // The sliding mask has its own geometry, but its color belongs to
-        // the destination caption, including during a wallpaper transition.
+        // Both color modes share the sliding indicator's pixel-aligned geometry.
         let snap = |x: f32| (x * self.scale).round() / self.scale;
         let x = snap(left);
         let end = snap(right).max(x + 1.0 / self.scale);
         let rect = tabview::indicator_rect(x, bottom, end, self.scale);
+        if self.model.tab_underline_accent {
+            // The retained ink layer recolors its masks from the wallpaper.
+            // Keep a themed underline with the other colored panel controls.
+            let [r, g, b] = Palette::unpack_rgb(self.control_palette().accent);
+            return tabview::paint_indicator(self.target, rect, ColorF::new(r, g, b, alpha));
+        }
+        // Neutral indicators follow the destination caption through ink transitions.
         self.run(Run {
             probe: tab_probe(bounds),
             rect,

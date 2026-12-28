@@ -49,6 +49,7 @@ pub(super) fn handle(
                         ("pane_auto_hide_hover", "true"),
                         ("pane_tab_left_aligned", "false"),
                         ("pane_tab_style", "tab"),
+                        ("pane_tab_underline_accent", "false"),
                         ("pane_icon_only", "false"),
                         ("pane_icon_size", "large"),
                         ("pane_system_corners", "round"),
@@ -182,6 +183,22 @@ pub(super) fn handle(
                 unsafe { InvalidateRect(view.window.hwnd().cast(), std::ptr::null(), 0); }
             }
             s.refresh_panel_settings();
+            Ok(false)
+        }
+        Event::ToggleTabUnderlineAccent => {
+            let s = state.borrow();
+            let enabled = !interface_flags::TAB_UNDERLINE_ACCENT.get();
+            interface_flags::TAB_UNDERLINE_ACCENT.save(&s.store, enabled)?;
+            for view in &s.views {
+                let mut model = view.model.borrow_mut();
+                model.tab_underline_accent = enabled;
+                let visible = model.tab_style == interface_flags::TabStyle::Tab
+                    && (model.tabs.len() > 1 || !model.merge_preview.is_empty());
+                drop(model);
+                if visible {
+                    window::common::invalidate(view.window.hwnd().cast());
+                }
+            }
             Ok(false)
         }
         Event::ToggleHeaderDivider => {
