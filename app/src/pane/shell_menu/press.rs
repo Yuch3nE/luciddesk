@@ -1,6 +1,6 @@
 //! At most one button-down prediction on the pane UI thread. The actual
 //! context-menu message still decides the selection and whether to show a menu.
-use super::{MENUS, ShellIdentity, item_kind, session};
+use super::{COMPACT_MENU, MENUS, ShellIdentity, item_kind, session};
 use std::{
     cell::{Cell, RefCell},
     time::{Duration, Instant},
@@ -40,7 +40,7 @@ fn cancel_hint() {
 }
 
 fn can_hint() -> bool {
-    (!super::use_compact() || super::extended_requested())
+    (!COMPACT_MENU.get() || super::extended_requested())
         && !MENUS.with_borrow(|menus| menus.running)
         && PRESS.with_borrow(Option::is_none)
         && !session::has_worker()

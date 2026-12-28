@@ -1,6 +1,7 @@
 //! One reusable STA per pane UI thread. The worker is checked out while the
 //! UI owns a pending request, so a nested menu cannot wait on its own reply.
 use super::{Exchange, Request, event, host, wait};
+use crate::pane::interface_flags::COMPACT_MENU;
 use luciddesk_shell::ModernMenuSession;
 use std::{
     cell::Cell,
@@ -46,7 +47,7 @@ pub(super) struct Worker {
 }
 
 pub(in crate::pane) fn prewarm_host() {
-    let mode = if super::super::use_compact() {
+    let mode = if COMPACT_MENU.get() {
         Warmup::Compact
     } else {
         Warmup::Classic

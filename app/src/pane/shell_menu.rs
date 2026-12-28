@@ -1,5 +1,6 @@
 //! Common right-click routing for panes and search results. Non-default Shell
 //! handlers live in the menu host. The pane owns the Windows 11 flyout.
+use super::interface_flags::COMPACT_MENU;
 use super::menu::{ActionBar, ActionButton, Anchor, Entry, FlyoutMaterial};
 use luciddesk_core::{PanelTheme, ShellIdentity};
 use luciddesk_shell::{
@@ -36,16 +37,12 @@ pub(super) fn extended_requested() -> bool {
     unsafe { GetKeyState(i32::from(VK_SHIFT)) < 0 }
 }
 
-pub(super) fn use_compact() -> bool {
-    super::interface_flags::COMPACT_MENU.get()
-}
-
 /// The host may have expired when the user switches menu mode. Its worker
 /// already coalesces startup calls. Only in-process metadata is once per run.
 pub(super) fn prewarm_if_enabled() {
     static COMPACT: Once = Once::new();
     session::prewarm_host();
-    if !use_compact() {
+    if !COMPACT_MENU.get() {
         return;
     }
     COMPACT.call_once(|| {
@@ -275,7 +272,7 @@ fn item_kind(
     theme: PanelTheme,
 ) -> session::MenuKind<'static> {
     let batch = luciddesk_shell::selection_spans_folders(items);
-    if use_compact() && !extended && !batch {
+    if COMPACT_MENU.get() && !extended && !batch {
         session::MenuKind::Compact(menu_options(allow_rename))
     } else {
         classic_kind(allow_rename, extended, batch, theme)
