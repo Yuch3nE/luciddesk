@@ -1528,7 +1528,7 @@ fn skipped_disclosure_only_shows_focus_after_keyboard_interaction() {
     let mut organizer = Organizer::new().unwrap();
     organizer.tab = Tab::Organize;
     organizer.editor.preview = Some(hybrid::OrganizePreview::fixture(vec![hybrid::PreviewEntry::Skip {
-        identity: ShellIdentity::FileSystem { path: "Draft.txt".into(), volume_id: None, file_id: None },
+        identity: ShellIdentity::from_path("Draft.txt"),
         item_name: "Draft.txt".into(),
         reason: hybrid::SkipReason::NoMatch,
     }], None));
@@ -1560,16 +1560,11 @@ fn skipped_disclosure_only_shows_focus_after_keyboard_interaction() {
 
 #[cfg(test)]
 fn long_preview() -> hybrid::OrganizePreview {
-    let identity = |path: String| ShellIdentity::FileSystem {
-        path: path.into(),
-        volume_id: None,
-        file_id: None,
-    };
     let moves: Vec<_> = (0..24)
         .map(|index| {
             let item_name = format!("Report {index}.pdf");
             hybrid::PreviewEntry::Move(hybrid::OrganizeMove {
-                identity: identity(item_name.clone()),
+                identity: ShellIdentity::from_path(&item_name),
                 item_name,
                 target: PanelId::new(1),
                 target_name: "Reports".into(),
@@ -1579,7 +1574,7 @@ fn long_preview() -> hybrid::OrganizePreview {
         .collect();
     let changes = vec![hybrid::PreviewChange::Added(moves[0].clone())];
     let skipped = hybrid::PreviewEntry::Skip {
-        identity: identity("Draft.txt".into()),
+        identity: ShellIdentity::from_path("Draft.txt"),
         item_name: "Draft.txt".into(),
         reason: hybrid::SkipReason::NoMatch,
     };
@@ -1771,7 +1766,7 @@ fn stale_preview_shows_refresh_notice_when_saved_rules_changed() {
     save(&state.borrow(), &updated).unwrap();
 
     let item = hybrid::PreviewEntry::Skip {
-        identity: ShellIdentity::FileSystem { path: "Report.pdf".into(), volume_id: None, file_id: None },
+        identity: ShellIdentity::from_path("Report.pdf"),
         item_name: "Report.pdf".into(),
         reason: hybrid::SkipReason::NoMatch,
     };

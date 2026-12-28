@@ -210,11 +210,7 @@ fn start_share_discovery() -> Option<PendingShareTargets> {
 fn prime_share(store: &mut CommandStore) -> Result<IShellItemArray> {
     let path =
         std::env::current_exe().map_err(|_| windows::core::Error::from_hresult(E_INVALIDARG))?;
-    let items = shell_items(&[ShellIdentity::FileSystem {
-        path,
-        volume_id: None,
-        file_id: None,
-    }])?;
+    let items = shell_items(&[ShellIdentity::from_path(path)])?;
     // On a cold process Windows initializes its share targets on the first
     // enumeration, not on GetState. Do not cache a target or invoke it.
     let share = initialized_share_command(store, "Windows.ModernShareFlyout");

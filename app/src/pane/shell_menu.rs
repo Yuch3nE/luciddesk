@@ -380,12 +380,10 @@ mod tests {
 
     #[test]
     fn classic_file_theme_survives_prediction_handoff_and_host_serialization() {
-        let item = |path: &str| ShellIdentity::FileSystem {
-            path: path.into(),
-            file_id: None,
-            volume_id: None,
-        };
-        let items = [item(r"C:\One\a.txt"), item(r"C:\Two\b.txt")];
+        let items = [
+            ShellIdentity::from_path(r"C:\One\a.txt"),
+            ShellIdentity::from_path(r"C:\Two\b.txt"),
+        ];
         for theme in [PanelTheme::System, PanelTheme::Light, PanelTheme::Dark, PanelTheme::Wallpaper] {
             for kind in [
                 item_kind(&items[..1], true, true, theme),

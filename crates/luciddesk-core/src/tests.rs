@@ -101,11 +101,7 @@ fn workspace_rejects_duplicate_ids() {
 
 #[test]
 fn desktop_reconciliation_preserves_membership_without_moving_files() {
-    let identity = ShellIdentity::FileSystem {
-        path: PathBuf::from(r"C:\Users\Test\Desktop\Editor.lnk"),
-        volume_id: None,
-        file_id: None,
-    };
+    let identity = ShellIdentity::from_path(r"C:\Users\Test\Desktop\Editor.lnk");
     let mut existing = DesktopItem::new(identity.clone(), "Old Editor Name");
     existing.set_placement(DesktopPlacement::Pane {
         pane_id: PanelId::new(7),

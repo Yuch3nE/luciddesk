@@ -124,7 +124,7 @@ mod tests {
 
         let _apartment = luciddesk_shell::ShellApartment::initialize_sta().unwrap();
         let file = tempfile::NamedTempFile::new().unwrap();
-        let identity = ShellIdentity::FileSystem { path: file.path().to_owned(), volume_id: None, file_id: None };
+        let identity = ShellIdentity::from_path(file.path());
         let items = vec![identity.clone()];
         let data = FileDrag::new(&items).unwrap();
         let pane = PaneDrag {

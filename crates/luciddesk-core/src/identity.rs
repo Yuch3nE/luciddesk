@@ -31,6 +31,16 @@ pub enum ShellIdentity {
 }
 
 impl ShellIdentity {
+    /// A file or folder known only by its path. No filesystem lookup is performed.
+    #[must_use]
+    pub fn from_path(path: impl Into<PathBuf>) -> Self {
+        Self::FileSystem {
+            path: path.into(),
+            volume_id: None,
+            file_id: None,
+        }
+    }
+
     fn stable_id(&self) -> Option<(u64, u128)> {
         match self {
             Self::FileSystem { volume_id: Some(volume), file_id: Some(file), .. } => {

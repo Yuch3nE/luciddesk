@@ -307,7 +307,7 @@ fn classification_shows_saved_batch_undo_and_reports_the_outcome() {
         (2, "Images", "Photo.png"),
         (1, "Documents", "Notes.docx"),
     ].into_iter().map(|(id, group, name)| hybrid::OrganizeMove {
-        identity: ShellIdentity::FileSystem { path: name.into(), volume_id: None, file_id: None },
+        identity: ShellIdentity::from_path(name),
         item_name: name.into(),
         target: PanelId::new(id),
         target_name: group.into(),
@@ -359,7 +359,7 @@ fn preview_keeps_distinct_targets_with_the_same_name() {
     let title = "Reference documents for the new desktop organization workflow";
     let entries = [(1, "One.pdf"), (2, "Two.pdf"), (1, "Three.pdf")]
         .map(|(target, name)| hybrid::PreviewEntry::Move(hybrid::OrganizeMove {
-            identity: ShellIdentity::FileSystem { path: name.into(), volume_id: None, file_id: None },
+            identity: ShellIdentity::from_path(name),
             item_name: name.into(),
             target: PanelId::new(target),
             target_name: title.into(),
@@ -384,7 +384,7 @@ fn apply_enqueue_failure_keeps_confirmed_preview_and_expanded_skipped_items() {
     let window = windows_window::Window::new("Organize enqueue failure").create().unwrap();
     let hwnd = window.hwnd().cast();
     let item = hybrid::PreviewEntry::Move(hybrid::OrganizeMove {
-        identity: ShellIdentity::FileSystem { path: "report.pdf".into(), volume_id: None, file_id: None },
+        identity: ShellIdentity::from_path("report.pdf"),
         item_name: "report.pdf".into(), target: PanelId::new(1), target_name: "Documents".into(), rule: 1,
     });
     let entries = vec![item.clone(), hybrid::PreviewEntry::Skip {
@@ -412,11 +412,8 @@ fn apply_enqueue_failure_keeps_confirmed_preview_and_expanded_skipped_items() {
 fn reconfirm_keeps_rule_changes_and_expandable_skip_reasons() {
     let _sta = crate::pane::test_support::apartment();
     let (_directory, state) = test_state();
-    let identity = |path: &str| ShellIdentity::FileSystem {
-        path: path.into(), volume_id: None, file_id: None,
-    };
     let item = hybrid::OrganizeMove {
-        identity: identity("Report.pdf"),
+        identity: ShellIdentity::from_path("Report.pdf"),
         item_name: "Report.pdf".into(),
         target: PanelId::new(1),
         target_name: "Documents".into(),
@@ -424,7 +421,7 @@ fn reconfirm_keeps_rule_changes_and_expandable_skip_reasons() {
     };
     let moved = hybrid::PreviewEntry::Move(item.clone());
     let skipped = hybrid::PreviewEntry::Skip {
-        identity: identity("Draft.docx"),
+        identity: ShellIdentity::from_path("Draft.docx"),
         item_name: "Draft.docx".into(),
         reason: hybrid::SkipReason::TemporaryFile,
     };
@@ -468,12 +465,9 @@ fn classification_stages_align_and_render() {
     draft.execute(&state, hwnd, Command::AddTemplate(Template::Documents));
     assert!(draft.editing());
 
-    let identity = |path: &str| ShellIdentity::FileSystem {
-        path: path.into(), volume_id: None, file_id: None,
-    };
     let move_to = |name: &str, target, target_name: &str, rule| {
         hybrid::PreviewEntry::Move(hybrid::OrganizeMove {
-            identity: identity(name),
+            identity: ShellIdentity::from_path(name),
             item_name: name.into(),
             target: PanelId::new(target),
             target_name: target_name.into(),
@@ -484,7 +478,7 @@ fn classification_stages_align_and_render() {
     let image = move_to("项目封面.png", 2, "项目素材", 2);
     let notes = move_to("会议纪要.docx", 1, "文档", 3);
     let skipped = hybrid::PreviewEntry::Skip {
-        identity: identity("预算草稿.docx"),
+        identity: ShellIdentity::from_path("预算草稿.docx"),
         item_name: "预算草稿.docx".into(),
         reason: hybrid::SkipReason::NoMatch,
     };
@@ -1004,9 +998,7 @@ fn skipped_preview_animates_the_visible_rows_and_reverses_without_jumping() {
     let preview = hybrid::OrganizePreview::fixture((1..=8).map(|index| {
         let item_name = format!("Draft {index}.txt");
         hybrid::PreviewEntry::Skip {
-            identity: ShellIdentity::FileSystem {
-                path: item_name.clone().into(), volume_id: None, file_id: None,
-            },
+            identity: ShellIdentity::from_path(&item_name),
             item_name,
             reason: hybrid::SkipReason::NoMatch,
         }
@@ -1577,11 +1569,7 @@ fn skipped_only_preview_defaults_collapsed_and_rule_table_shows_condition_summar
     // 1. Skip-only preview (0 moves) defaults to collapsed until toggled.
     let skip_only = hybrid::OrganizePreview::fixture(
         vec![hybrid::PreviewEntry::Skip {
-            identity: ShellIdentity::FileSystem {
-                path: "Loose.tmp".into(),
-                volume_id: None,
-                file_id: None,
-            },
+            identity: ShellIdentity::from_path("Loose.tmp"),
             item_name: "Loose.tmp".into(),
             reason: hybrid::SkipReason::NoMatch,
         }],

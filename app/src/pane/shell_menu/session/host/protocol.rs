@@ -31,11 +31,7 @@ impl From<&ShellIdentity> for Target {
 impl From<Target> for ShellIdentity {
     fn from(value: Target) -> Self {
         match value {
-            Target::File(wide) => Self::FileSystem {
-                path: OsString::from_wide(&wide).into(),
-                volume_id: None,
-                file_id: None,
-            },
+            Target::File(wide) => Self::from_path(OsString::from_wide(&wide)),
             Target::Namespace(parsing_name) => Self::Namespace { parsing_name },
         }
     }

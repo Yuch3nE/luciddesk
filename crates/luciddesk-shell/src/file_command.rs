@@ -357,12 +357,8 @@ mod tests {
     fn tracked_file_clipboard_is_released_when_the_last_apartment_guard_drops() {
         let first = crate::ShellApartment::initialize_sta().unwrap();
         let second = crate::ShellApartment::initialize_sta().unwrap();
-        let data = FileDrag::new(&[ShellIdentity::FileSystem {
-            path: std::env::current_exe().unwrap(),
-            volume_id: None,
-            file_id: None,
-        }])
-        .unwrap();
+        let data = FileDrag::new(&[ShellIdentity::from_path(std::env::current_exe().unwrap())])
+            .unwrap();
         // Track an object without publishing it to the system clipboard.
         FILE_CLIPBOARD.replace(Some(data.0));
         drop(first);
@@ -413,9 +409,7 @@ mod tests {
         use super::*;
         use windows::Win32::System::Com::{DVASPECT_CONTENT, FORMATETC, IDataObject, TYMED_HGLOBAL};
         let _apartment = crate::ShellApartment::initialize_sta().unwrap();
-        let selected = [ShellIdentity::FileSystem {
-            path: std::env::current_exe().unwrap(), volume_id: None, file_id: None,
-        }];
+        let selected = [ShellIdentity::from_path(std::env::current_exe().unwrap())];
         unsafe {
             let data: IDataObject = shell_items(&selected).unwrap().BindToHandler(None, &BHID_DataObject).unwrap();
             let file_format = FORMATETC {
@@ -452,14 +446,7 @@ mod tests {
         for path in &paths {
             std::fs::write(path, b"folder copy").unwrap();
         }
-        let items: Vec<_> = paths
-            .iter()
-            .map(|path| ShellIdentity::FileSystem {
-                path: path.clone(),
-                volume_id: None,
-                file_id: None,
-            })
-            .collect();
+        let items: Vec<_> = paths.iter().map(ShellIdentity::from_path).collect();
         copy_to_folder(HWND::default(), &items, &destination).unwrap();
         for path in &paths {
             assert_eq!(std::fs::read(path).unwrap(), b"folder copy");
@@ -509,13 +496,8 @@ mod tests {
         std::fs::create_dir_all(&moved).unwrap();
         let source = root.join("fixture.txt");
         std::fs::write(&source, b"clipboard regression").unwrap();
-        let identity = |path| ShellIdentity::FileSystem {
-            path,
-            volume_id: None,
-            file_id: None,
-        };
         let paste = |path| {
-            let selected = [identity(path)];
+            let selected = [ShellIdentity::from_path(path)];
             let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
             loop {
                 // Let clipboard listeners finish requesting delayed data from this STA.
@@ -541,7 +523,7 @@ mod tests {
             (FileCommand::Cut, copied.join("fixture.txt"), moved.clone()),
         ] {
             assert!(
-                invoke_file_commands(HWND::default(), &[identity(from.clone())], command)
+                invoke_file_commands(HWND::default(), &[ShellIdentity::from_path(&from)], command)
                     .unwrap()
             );
             let tracked = FILE_CLIPBOARD.with(|clipboard| clipboard.borrow().clone());
@@ -575,7 +557,7 @@ mod tests {
                 moved.clone(),
             ),
         ] {
-            let selected: Vec<_> = paths.iter().cloned().map(&identity).collect();
+            let selected: Vec<_> = paths.iter().map(ShellIdentity::from_path).collect();
             assert!(invoke_file_commands(HWND::default(), &selected, command).unwrap());
             assert!(paste(target.clone()));
             for path in &paths {

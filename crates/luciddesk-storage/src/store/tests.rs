@@ -324,9 +324,7 @@ fn missing_shortcuts_are_not_persisted_or_restored_after_reopen() {
     let mut store = WorkspaceStore::open(&path).unwrap();
     let mut workspace = store.load_workspace().unwrap();
     workspace.add_panel(Panel::new(PanelId::new(42), "Music", RectDip::default())).unwrap();
-    let identity = ShellIdentity::FileSystem {
-        path: "Music.lnk".into(), volume_id: None, file_id: None,
-    };
+    let identity = ShellIdentity::from_path("Music.lnk");
     let mut item = DesktopItem::new(identity.clone(), "Music");
     item.set_placement(DesktopPlacement::Pane { pane_id: PanelId::new(42), position: GridPosition::new(2, 3) });
     workspace.reconcile_desktop_items([item]);

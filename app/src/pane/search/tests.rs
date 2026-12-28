@@ -1008,7 +1008,7 @@ fn keyboard_commands_respect_selection_and_viewport() {
     let clamped = keyboard_menu_point(Some(20), 0, RECT { left: 0, top: 0, right: 480, bottom: 260 }, 1.5);
     assert_eq!(clamped.x, 75);
     assert_eq!(clamped.y, 260);
-    let items = vec![identity("C:/测试/a file.txt".into()), identity("D:/b.txt".into())];
+    let items = vec![ShellIdentity::from_path("C:/测试/a file.txt"), ShellIdentity::from_path("D:/b.txt")];
     assert_eq!(path_text(&items), "C:/测试/a file.txt\r\nD:/b.txt");
     assert_eq!(path_text(&[]), "");
 }

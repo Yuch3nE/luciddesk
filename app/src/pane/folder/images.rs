@@ -393,11 +393,7 @@ mod tests {
 
     fn item(name: &str) -> Item {
         Item {
-            identity: ShellIdentity::FileSystem {
-                path: PathBuf::from(format!(r"C:\test\{name}")),
-                volume_id: None,
-                file_id: None,
-            },
+            identity: ShellIdentity::from_path(format!(r"C:\test\{name}")),
             label: name.into(),
             image: None,
             details: ItemDetails {

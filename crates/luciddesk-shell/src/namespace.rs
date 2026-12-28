@@ -163,7 +163,7 @@ pub fn enumerate_folder(path: &Path) -> Result<Vec<ShellEntry>, ShellError> {
                 size: (!folder).then_some((u64::from(data.nFileSizeHigh) << 32) | u64::from(data.nFileSizeLow)),
                 created: file_time(data.ftCreationTime),
                 modified: file_time(data.ftLastWriteTime),
-                identity: ShellIdentity::FileSystem { path: child, volume_id: None, file_id: None },
+                identity: ShellIdentity::from_path(child),
             });
         }
         if unsafe { FindNextFileW(handle, &raw mut data) } == 0 {
@@ -304,11 +304,7 @@ pub(crate) fn shell_identity_from_names(
     })
         && let Some(path) = file_system_path()
     {
-        return Ok(ShellIdentity::FileSystem {
-            path,
-            volume_id: None,
-            file_id: None,
-        });
+        return Ok(ShellIdentity::from_path(path));
     }
     let parsing_name = parsing_name?.into_string().map_err(|_| {
         windows::core::Error::new(

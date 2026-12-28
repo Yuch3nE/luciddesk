@@ -302,7 +302,7 @@ mod tests {
         let identities = ["A", "B", "C"].map(|name| {
             let path = directory.path().join(format!("{name} test.txt"));
             std::fs::write(&path, []).unwrap();
-            ShellIdentity::FileSystem { path, volume_id: None, file_id: None }
+            ShellIdentity::from_path(path)
         });
         let source = PanelId::new(1);
         let mut app = test_state();

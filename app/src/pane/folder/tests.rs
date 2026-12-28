@@ -63,7 +63,7 @@ fn folder_type_follows_live_language_despite_cached_shell_name() {
 
 fn patch_item() -> Item {
     Item {
-        identity: identity(PathBuf::from(r"C:\test\image.png")),
+        identity: ShellIdentity::from_path(r"C:\test\image.png"),
         label: "image.png".into(),
         image: Some(Arc::new(assets::Pixels { width: 1, height: 1, data: vec![0; 4] })),
         details: ItemDetails {
@@ -93,8 +93,8 @@ fn viewport_keeps_only_requested_pixels_and_reuses_them_from_the_shared_budget()
     let source = app.folders.get_mut(&ids[0]).unwrap();
     let mut first = patch_item();
     let mut second = patch_item();
-    first.identity = identity(root.path().join("first.png"));
-    second.identity = identity(root.path().join("second.png"));
+    first.identity = ShellIdentity::from_path(root.path().join("first.png"));
+    second.identity = ShellIdentity::from_path(root.path().join("second.png"));
     let first_pixels = Arc::downgrade(first.image.as_ref().unwrap());
     source.cache.lock().unwrap().insert(&first, 128);
     source.cache.lock().unwrap().insert(&second, 128);
@@ -128,7 +128,7 @@ fn stationary_paints_skip_viewport_posts_and_same_count_reorders_post() {
     initial.folder = Some(PathBuf::from(r"C:\test"));
     initial.list_view = true;
     let mut second = patch_item();
-    second.identity = identity(PathBuf::from(r"C:\test\second.png"));
+    second.identity = ShellIdentity::from_path(r"C:\test\second.png");
     initial.replace_items(vec![patch_item(), second]);
     let model = Rc::new(RefCell::new(initial));
     let posts = Rc::new(Cell::new(0));
@@ -175,7 +175,7 @@ fn coalesced_viewport_post_syncs_again_when_scroll_returns_to_queued_key() {
     initial.folder = Some(PathBuf::from(r"C:\test"));
     initial.list_view = true;
     initial.replace_items((0..20).map(|row| Item {
-        identity: identity(PathBuf::from(format!(r"C:\test\{row}.png"))),
+        identity: ShellIdentity::from_path(format!(r"C:\test\{row}.png")),
         label: format!("Row {row}"),
         image: None,
         details: ItemDetails::default(),
@@ -228,7 +228,7 @@ fn viewport_pixel_changes_invalidate_the_render_cache_once() {
     source.updates.recv_timeout(Duration::from_secs(5)).unwrap().unwrap();
     let first = patch_item();
     let mut second = patch_item();
-    second.identity = identity(root.path().join("second.png"));
+    second.identity = ShellIdentity::from_path(root.path().join("second.png"));
     let items = vec![first, second];
     let demand = Some((128, items.iter().map(|item| item.identity.clone()).collect()));
     source.apply_scan(Ok(items.clone()));
@@ -343,7 +343,7 @@ fn reordered_types_do_not_replace_another_panes_items_or_hover() {
     let mut first = patch_item();
     first.details.kind = "A".into();
     let mut second = patch_item();
-    second.identity = identity(root.path().join("second.png"));
+    second.identity = ShellIdentity::from_path(root.path().join("second.png"));
     second.details.kind = "B".into();
     let a = state.folders.get_mut(&ids[0]).unwrap();
     a.sort = (1, false);
@@ -443,7 +443,7 @@ fn image_patch_rejects_renamed_modified_replaced_and_changed_metadata() {
         let mut delayed = patch_item();
         delayed.details.kind = "stale".into();
         match case {
-            0 => item.identity = identity(PathBuf::from(r"C:\test\renamed.png")),
+            0 => item.identity = ShellIdentity::from_path(r"C:\test\renamed.png"),
             1 => item.details.modified_time = Some(std::time::UNIX_EPOCH + Duration::from_secs(1)),
             2 => item.details.size = Some(8),
             3 => item.details.folder = true,
@@ -950,7 +950,7 @@ fn sorting_uses_snapshot_metadata_without_accessing_paths() {
 #[test]
 fn metadata_sort_keeps_unknowns_last_and_ties_natural() {
     let make = |name: &str, kind: &str, seconds: Option<u64>| Item {
-        identity: identity(PathBuf::from(name)), label: name.into(), image: None,
+        identity: ShellIdentity::from_path(name), label: name.into(), image: None,
         details: ItemDetails { kind: kind.into(), modified_time: seconds.map(|s| std::time::UNIX_EPOCH + Duration::from_secs(s)), ..Default::default() },
     };
     let original = vec![make("file10", "Text", Some(10)), make("file2", "Text", Some(10)),
@@ -1171,11 +1171,11 @@ fn folder_watch_tracks_children_and_recovers_after_missing_directory() {
 fn folder_copy_rejects_self_recursive_and_virtual_sources() {
     let destination = Path::new(r"C:\Data\Folder");
     assert!(accepts_copy(
-        &[identity(PathBuf::from(r"C:\Other\file.txt"))],
+        &[ShellIdentity::from_path(r"C:\Other\file.txt")],
         destination
     ));
     for path in [r"C:\Data", r"C:\Data\Folder", r"C:\Data\Folder\file.txt"] {
-        assert!(!accepts_copy(&[identity(PathBuf::from(path))], destination));
+        assert!(!accepts_copy(&[ShellIdentity::from_path(path)], destination));
     }
     assert!(!accepts_copy(
         &[ShellIdentity::Namespace {

@@ -177,7 +177,7 @@ fn metadata_sort_preview_uses_file_properties_without_writing() {
     for (index, (name, size)) in [("Large.lnk",100), ("Small.txt",2), ("Medium.txt",10)].into_iter().enumerate() {
         let path = root.path().join(name);
         std::fs::write(&path, vec![0; size]).unwrap();
-        let mut item = luciddesk_core::DesktopItem::new(ShellIdentity::FileSystem {path, volume_id:None, file_id:None}, name);
+        let mut item = luciddesk_core::DesktopItem::new(ShellIdentity::from_path(path), name);
         item.set_placement(DesktopPlacement::Pane { pane_id:PanelId::new(1), position:GridPosition::new(index as u32,0) });
         items.push(item);
     }

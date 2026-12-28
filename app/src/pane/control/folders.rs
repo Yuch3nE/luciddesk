@@ -151,7 +151,7 @@ mod tests {
 
     fn item(name: &str, path: std::path::PathBuf) -> Item {
         Item {
-            identity: ShellIdentity::FileSystem { path, volume_id: None, file_id: None },
+            identity: ShellIdentity::from_path(path),
             label: name.into(),
             details: Default::default(),
             image: None,

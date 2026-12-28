@@ -156,11 +156,7 @@ mod tests {
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap()
             .as_nanos();
-        let identity = ShellIdentity::FileSystem {
-            path: std::env::temp_dir().join(format!("luciddesk-missing-{suffix}.exe")),
-            volume_id: None,
-            file_id: None,
-        };
+        let identity = ShellIdentity::from_path(std::env::temp_dir().join(format!("luciddesk-missing-{suffix}.exe")));
         assert!(matches!(
             open_shell_identity(0, &identity),
             Err(ShellError::Execute(code))

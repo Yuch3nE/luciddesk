@@ -153,7 +153,7 @@ pub(super) fn open_folder(state: &Rc<RefCell<PaneApp>>, id: PanelId) -> Result<b
                     .iter()
                     .find(|v| v.id == id)
                     .map_or(0, |v| v.window.hwnd() as isize),
-                folder::identity(path.to_path_buf()),
+                ShellIdentity::from_path(path),
             )
         })
     };

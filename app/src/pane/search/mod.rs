@@ -110,14 +110,6 @@ const EDIT_PROPERTY: windows_sys::core::PCWSTR = windows_sys::w!("LucidDesk.Sear
 fn edit(hwnd: HWND) -> HWND {
     unsafe { GetPropW(hwnd, EDIT_PROPERTY) }
 }
-fn identity(path: std::path::PathBuf) -> ShellIdentity {
-    ShellIdentity::FileSystem {
-        path,
-        volume_id: None,
-        file_id: None,
-    }
-}
-
 fn same_click_target(last: Option<&(std::path::PathBuf, Instant)>, path: &std::path::Path, interval: Duration) -> bool {
     last.is_some_and(|(previous, time)| previous == path && time.elapsed() < interval)
 }
@@ -618,7 +610,7 @@ impl Search {
         self.selection
             .iter()
             .filter_map(|i| self.entries.get(*i))
-            .map(|e| identity(e.path.clone()))
+            .map(|e| ShellIdentity::from_path(&e.path))
             .collect()
     }
     fn move_focus(&mut self, index: usize, ctrl: bool, shift: bool) {
@@ -1405,7 +1397,7 @@ pub(super) fn create(
                         unsafe { SetFocus(hwnd); }
                         (callback.borrow_mut())(Event::PaneItemFocus);
                         if button == RowAction::Location {
-                            action(hwnd, LOCATION, vec![identity(state.entries[row].path.clone())]);
+                            action(hwnd, LOCATION, vec![ShellIdentity::from_path(&state.entries[row].path)]);
                         } else if let Some(bounds) = row_action_rect(
                             button, width, TOP + ROW_INSET + (row - state.scroll) as f32 * ROW,
                         ) {

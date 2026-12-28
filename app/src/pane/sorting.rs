@@ -691,7 +691,7 @@ mod tests {
         for (index, (name, size)) in [("Large.lnk", 100), ("Small.txt", 2), ("Medium.txt", 10)].into_iter().enumerate() {
             let path = root.path().join(name);
             std::fs::write(&path, vec![0; size]).unwrap();
-            let identity = ShellIdentity::FileSystem { path, volume_id: None, file_id: None };
+            let identity = ShellIdentity::from_path(path);
             assert_eq!(file_details(&identity).size, Some(size as u64));
             let mut item = luciddesk_core::DesktopItem::new(identity, name);
             item.set_placement(DesktopPlacement::Pane { pane_id: id, position: GridPosition::new(index as u32, 0) });
@@ -699,7 +699,7 @@ mod tests {
         }
         let dir_path = root.path().join("Folder");
         std::fs::create_dir(&dir_path).unwrap();
-        let dir_details = file_details(&ShellIdentity::FileSystem { path: dir_path, volume_id: None, file_id: None });
+        let dir_details = file_details(&ShellIdentity::from_path(dir_path));
         assert!(dir_details.folder && dir_details.kind.is_empty() && dir_details.size.is_none());
 
         state.workspace.reconcile_desktop_items(items);

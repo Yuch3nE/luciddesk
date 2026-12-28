@@ -1083,14 +1083,6 @@ fn choose(owner: isize) -> Result<Option<PathBuf>, String> {
         .map_err(|error| error.to_string())
 }
 
-pub(super) fn identity(path: PathBuf) -> ShellIdentity {
-    ShellIdentity::FileSystem {
-        path,
-        volume_id: None,
-        file_id: None,
-    }
-}
-
 fn file_type_cached(identity: &ShellIdentity, types: &mut super::sorting::TypeCache) -> String {
     let Some(path) = identity.file_system_path() else {
         return "—".into();

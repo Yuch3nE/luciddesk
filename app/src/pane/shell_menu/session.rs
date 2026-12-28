@@ -480,11 +480,7 @@ pub(in crate::pane) fn run_folder(
     current: impl Fn() -> bool,
 ) -> Result<luciddesk_shell::FolderMenuResult, String> {
     use luciddesk_shell::FolderMenuResult;
-    let item = ShellIdentity::FileSystem {
-        path: path.to_owned(),
-        file_id: None,
-        volume_id: None,
-    };
+    let item = ShellIdentity::from_path(path);
     let theme = crate::pane::theme::resolved(theme);
     let result = Pending::start(owner, Arc::from([item]), MenuKind::Folder { extended, theme })
         .and_then(|pending| pending.finish_native(point, &current));

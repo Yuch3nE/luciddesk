@@ -48,8 +48,7 @@ impl ShortcutRetention {
                 continue;
             }
             // A recreated file has a new file ID. Remember only its path.
-            let path = item.identity().file_system_path().unwrap().to_owned();
-            let identity = ShellIdentity::FileSystem { path, volume_id: None, file_id: None };
+            let identity = ShellIdentity::from_path(item.identity().file_system_path().unwrap());
             let key = identity.persistent_key();
             let mut remembered = DesktopItem::new(identity, item.display_name());
             remembered.copy_placement_from(item);

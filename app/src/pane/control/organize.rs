@@ -62,11 +62,7 @@ mod tests {
     #[test]
     fn preview_groups_by_target_and_reports_stable_skip_reasons() {
         let move_to = |panel, rule, name: &str| PreviewEntry::Move(hybrid::OrganizeMove {
-            identity: ShellIdentity::FileSystem {
-                path: Path::new(r"C:\Desktop").join(name),
-                volume_id: None,
-                file_id: None,
-            },
+            identity: ShellIdentity::from_path(Path::new(r"C:\Desktop").join(name)),
             item_name: name.into(),
             target: PanelId::new(panel),
             target_name: format!("Pane {panel}"),

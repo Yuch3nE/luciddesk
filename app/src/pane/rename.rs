@@ -969,11 +969,7 @@ mod tests {
     }
 
     fn identity(name: &str) -> ShellIdentity {
-        ShellIdentity::FileSystem {
-            path: std::env::temp_dir().join(name),
-            volume_id: None,
-            file_id: None,
-        }
+        ShellIdentity::from_path(std::env::temp_dir().join(name))
     }
     #[test]
     fn hidden_extensions_are_preserved_and_visible_extensions_are_not_preselected() {

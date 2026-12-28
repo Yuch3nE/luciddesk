@@ -335,11 +335,7 @@ mod tests {
 
         let mut empty_audit = DesktopAudit::start(wake::Wake::default()).unwrap();
         let mut managed_audit = DesktopAudit::start(wake::Wake::default()).unwrap();
-        let managed = vec![ShellIdentity::FileSystem {
-            path: directory.path().join("missing.lnk"),
-            volume_id: None,
-            file_id: None,
-        }];
+        let managed = vec![ShellIdentity::from_path(directory.path().join("missing.lnk"))];
         assert!(audit_once(&mut empty_audit, &[]).is_some());
         assert!(audit_once(&mut managed_audit, &managed).is_some());
         // The next deadline checks only the sources that can affect each inventory.
@@ -414,11 +410,7 @@ mod tests {
             0,
         );
         let original_path: &Path = original.as_ref();
-        let legacy_identity = ShellIdentity::FileSystem {
-            path: original_path.to_owned(),
-            volume_id: None,
-            file_id: None,
-        };
+        let legacy_identity = ShellIdentity::from_path(original_path);
         let source = inventory::managed_source(&[legacy_identity]).unwrap();
         assert_eq!(source.len(), 1);
         let identity = source[0].identity.clone();

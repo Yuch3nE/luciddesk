@@ -196,11 +196,7 @@ mod tests {
 
     fn report() -> DesktopItem {
         DesktopItem::new(
-            ShellIdentity::FileSystem {
-                path: "Report.PDF".into(),
-                volume_id: None,
-                file_id: None,
-            },
+            ShellIdentity::from_path("Report.PDF"),
             "Report",
         )
     }

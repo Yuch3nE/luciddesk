@@ -122,11 +122,7 @@ pub(crate) fn prewarm() -> Result<()> {
     let _active = ActiveMenu::acquire()?;
     let path = std::env::current_exe()
         .map_err(|_| windows::core::Error::from_hresult(windows::Win32::Foundation::E_FAIL))?;
-    let sample = ShellIdentity::FileSystem {
-        path,
-        file_id: None,
-        volume_id: None,
-    };
+    let sample = ShellIdentity::from_path(path);
     let popup = PopupOwner::for_warmup()?;
     let context = local_item_context(popup.hwnd, &[sample])?;
     let _site = SiteBinding::for_popup(&context, popup.hwnd);

@@ -981,7 +981,7 @@ fn execute(state: &Rc<RefCell<PaneApp>>, event: &Event) -> Result<(), Message> {
                 .ok_or_else(|| Message::key("configuration-directory-path-unavailable"))?
         };
         std::fs::create_dir_all(&path).map_err(|e| e.to_string())?;
-        return open_shell_identity(owner, &folder::identity(path)).map_err(|e| e.to_string().into());
+        return open_shell_identity(owner, &ShellIdentity::from_path(path)).map_err(|e| e.to_string().into());
     }
     match event {
         Event::CreateBackup => create(state, false),
