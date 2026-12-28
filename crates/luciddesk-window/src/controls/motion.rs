@@ -36,59 +36,24 @@ pub fn animations_enabled() -> bool {
     }
 }
 
+/// Zero-allocation scalar transition using Fluent 2 cubic ease-out (`1 - (1 - t)^3`).
 #[derive(Default)]
-struct Amount {
+pub struct ScalarMotion {
     from: f32,
     target: f32,
     started: Option<Instant>,
 }
 
-/// Zero-allocation scalar transition using Fluent 2 cubic ease-out (`1 - (1 - t)^3`).
-#[derive(Default)]
-pub struct ScalarMotion(Amount);
-
 impl ScalarMotion {
     pub fn settled(value: f32) -> Self {
-        Self(Amount {
+        Self {
             from: value,
             target: value,
             started: None,
-        })
+        }
     }
 
     pub fn retarget(
-        &mut self,
-        target: f32,
-        now: Instant,
-        animate: bool,
-        duration: Duration,
-    ) -> (f32, bool) {
-        self.0.frame(target, now, animate, duration)
-    }
-}
-
-#[derive(Default)]
-pub struct PointerMotion(Amount);
-
-impl PointerMotion {
-    pub fn frame(
-        &mut self,
-        hovered: bool,
-        pressed: bool,
-        now: Instant,
-        animate: bool,
-    ) -> (f32, bool) {
-        let target = if pressed {
-            0.65
-        } else {
-            f32::from(u8::from(hovered))
-        };
-        self.0.frame(target, now, animate, DURATION)
-    }
-}
-
-impl Amount {
-    fn frame(
         &mut self,
         target: f32,
         now: Instant,
@@ -131,18 +96,35 @@ impl Amount {
 }
 
 #[derive(Default)]
-pub struct SelectionMotion(Amount);
+pub struct PointerMotion(ScalarMotion);
+
+impl PointerMotion {
+    pub fn frame(
+        &mut self,
+        hovered: bool,
+        pressed: bool,
+        now: Instant,
+        animate: bool,
+    ) -> (f32, bool) {
+        let target = if pressed {
+            0.65
+        } else {
+            f32::from(u8::from(hovered))
+        };
+        self.0.retarget(target, now, animate, DURATION)
+    }
+}
+
+#[derive(Default)]
+pub struct SelectionMotion(ScalarMotion);
 
 impl SelectionMotion {
     pub fn settled(selected: bool) -> Self {
-        Self(Amount {
-            target: f32::from(u8::from(selected)),
-            ..Amount::default()
-        })
+        Self(ScalarMotion::settled(f32::from(u8::from(selected))))
     }
 
     pub fn frame(&mut self, selected: bool, now: Instant, animate: bool) -> (f32, bool) {
-        self.0.frame(
+        self.0.retarget(
             f32::from(u8::from(selected)),
             now,
             animate,
@@ -223,7 +205,7 @@ impl<K: Eq + Hash + Clone> Highlights<K> {
 #[derive(Default)]
 pub struct SliderMotion {
     hover: PointerMotion,
-    press: Amount,
+    press: ScalarMotion,
 }
 
 #[derive(Clone, Copy)]
@@ -252,7 +234,7 @@ impl SliderMotion {
         let (hover, hover_playing) = self.hover.frame(hovered || pressed, false, now, animate);
         let (press, press_playing) =
             self.press
-                .frame(f32::from(u8::from(pressed)), now, animate, DURATION);
+                .retarget(f32::from(u8::from(pressed)), now, animate, DURATION);
         let mut thumb = SliderThumb::default();
         thumb.outer += 1.5 * hover;
         thumb.inner -= press;

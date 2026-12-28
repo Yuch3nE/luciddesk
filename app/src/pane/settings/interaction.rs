@@ -240,7 +240,7 @@ impl ScrollState {
 
     pub fn request(&mut self, target: f32, max: f32) {
         self.target = target.clamp(0.0, max);
-        if cfg!(test) || !scrollbar::animations_enabled() {
+        if cfg!(test) || !animations_enabled() {
             self.jump(self.target);
         }
     }

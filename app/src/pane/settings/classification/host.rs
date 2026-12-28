@@ -45,7 +45,7 @@ pub(super) fn show(state: &Rc<RefCell<PaneApp>>, tab: Tab, source: Option<HWND>)
             }
             let state = weak.upgrade()?;
             if let Some(result) = theme::handle_system_message(hwnd, msg, organizer.host.surface.as_ref(), || {}) {
-                if msg == WM_SETTINGCHANGE && !scrollbar::animations_enabled() {
+                if msg == WM_SETTINGCHANGE && !animations_enabled() {
                     organizer.finish_animations(hwnd);
                 }
                 return Some(result);
@@ -571,7 +571,7 @@ impl Organizer {
                     let switch_toggled = pending_switch.is_some_and(|command| {
                         RuleSwitch::saved_change(command, self.rules.as_ref(), rules.as_ref()).is_some()
                     });
-                    if self.update_switch_motion(pending_switch, rules.as_ref(), Instant::now(), scrollbar::animations_enabled()) {
+                    if self.update_switch_motion(pending_switch, rules.as_ref(), Instant::now(), animations_enabled()) {
                         self.schedule_animations(hwnd);
                     }
                     self.rules = rules;
@@ -616,7 +616,7 @@ impl Organizer {
                 let drag = self.rule_drag.as_ref().filter(|drag| drag.active);
                 if drag.is_some() || self.rule_motion.release.is_some() || !self.rule_motion.offsets.is_empty() {
                     let now = Instant::now();
-                    self.rule_motion.place(&mut scene, drag, now, scrollbar::animations_enabled());
+                    self.rule_motion.place(&mut scene, drag, now, animations_enabled());
                     if self.rule_motion.playing(now) {
                         self.schedule_animations(hwnd);
                     }
@@ -663,7 +663,7 @@ impl Organizer {
             pressed: self.pressed,
             scrollbar: self.scroll_grab.active().or(self.scroll_hover),
             now,
-            enabled: scrollbar::animations_enabled(),
+            enabled: animations_enabled(),
         });
         self.interface_playing = playing && self.timer.sync(hwnd, true);
         self.host.paint(hwnd, SettingsFrame {
@@ -777,13 +777,13 @@ impl Organizer {
             self.pending_switch = Some(command);
         }
         if matches!(command, Command::ToggleDetails(_)) && previous != self.editor.expanded
-            && scrollbar::animations_enabled()
+            && animations_enabled()
         {
             self.editor.animate_details(previous, Instant::now());
             self.schedule_animations(hwnd);
         }
         if let Some(previous) = previous_skipped {
-            if self.editor.animate_skipped(previous, Instant::now(), scrollbar::animations_enabled()) {
+            if self.editor.animate_skipped(previous, Instant::now(), animations_enabled()) {
                 self.schedule_animations(hwnd);
             }
         }
@@ -879,7 +879,7 @@ impl Organizer {
                     let saved = drag.drop_target(scene).filter(|&to| {
                         state.try_borrow().is_ok_and(|owner| self.editor.drop_rule(&owner, drag.from, to, expected))
                     });
-                    if scrollbar::animations_enabled() {
+                    if animations_enabled() {
                         let mut tops: Vec<_> = scene.rule_rows.iter()
                             .map(|row| row.visual_bounds().top + scene.scroll_offset).collect();
                         let mut floating = drag.from;
@@ -1228,7 +1228,7 @@ impl Organizer {
             .try_borrow()
             .is_ok_and(|owner| self.editor.drop_rule(&owner, from, to, expected));
         if saved {
-            if scrollbar::animations_enabled() {
+            if animations_enabled() {
                 let mut tops: Vec<_> = scene
                     .rule_rows
                     .iter()

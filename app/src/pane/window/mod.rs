@@ -10,6 +10,7 @@ use super::{
     render::{Paint, Redraw, Renderer},
 };
 use luciddesk_core::RectDip;
+use luciddesk_window::controls::motion::animations_enabled;
 use std::{cell::RefCell, rc::Rc};
 use windows_sys::Win32::Foundation::{HWND, POINT, RECT};
 use windows_sys::Win32::Graphics::Gdi::{
@@ -434,7 +435,7 @@ where
     let mut scrollbar_motion = super::animation::Motion::settled(0.0, std::time::Instant::now());
     let mut scrollbar_timer = super::frame_clock::FrameTimer::<4>::default();
     let mut fold_timer = super::frame_clock::FrameTimer::<2>::default();
-    let mut scrollbar_animated = super::scrollbar::animations_enabled();
+    let mut scrollbar_animated = animations_enabled();
     let mut wheel_accum = 0.0_f32;
     let mut control_redraw = super::canvas::ControlRedraw::default();
     let mut ink_timer = ink_timer::InkTimer::default();
@@ -596,7 +597,7 @@ where
                 }
             }
             if let Some(result) = super::theme::handle_pane_message(hwnd, message, surface.as_ref(), &model) {
-                scrollbar_animated = super::scrollbar::animations_enabled();
+                scrollbar_animated = animations_enabled();
                 return Some(result);
             }
             if message == super::visibility::CLOSED {
@@ -885,7 +886,7 @@ where
                     // A newer request may already have reversed this transition.
                     let collapsed = wparam != 0;
                     if collapsed != model.borrow().collapsed { return Some(0); }
-                    let enabled = super::scrollbar::animations_enabled();
+                    let enabled = animations_enabled();
                     let target_height = f32::from_bits(lparam as u32);
                     let target_reveal = if collapsed { 0.0 } else { 1.0 };
                     if !enabled || !fold_timer.start(hwnd) {

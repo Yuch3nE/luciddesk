@@ -13,7 +13,7 @@ use luciddesk_core::{Backdrop, PanelTheme};
 use luciddesk_window::{
     composition::windows_before_11,
     control_style::accent_color,
-    controls::NavigationItem,
+    controls::{NavigationItem, motion::animations_enabled},
 };
 use windows::Win32::Graphics::Direct2D::ID2D1DeviceContext;
 use windows_sys::Win32::{

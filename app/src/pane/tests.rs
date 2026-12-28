@@ -1,5 +1,6 @@
 use super::search::everything_settings;
 use super::*;
+use luciddesk_window::controls::motion::animations_enabled;
 use std::collections::HashSet;
 
 #[test]
@@ -387,7 +388,7 @@ fn all_pane_types_fade_and_close_after_the_transition() {
             std::thread::sleep(std::time::Duration::from_millis(2));
         }
     };
-    if scrollbar::animations_enabled() {
+    if animations_enabled() {
         for &hwnd in &windows { assert_eq!(unsafe { SendMessageW(hwnd, window::TEST_SURFACE_OPACITY, 0, 0) }, 0); }
     }
     pump(300);
@@ -395,7 +396,7 @@ fn all_pane_types_fade_and_close_after_the_transition() {
     let saved = state.borrow().store.load_workspace().unwrap().panels().len();
     desktop_toggle::child_visibility(true, &windows);
     pump(60);
-    if scrollbar::animations_enabled() {
+    if animations_enabled() {
         for &hwnd in &windows {
             assert_ne!(unsafe { IsWindowVisible(hwnd) }, 0);
             assert!((1..1000).contains(&unsafe { SendMessageW(hwnd, window::TEST_SURFACE_OPACITY, 0, 0) }));
@@ -413,7 +414,7 @@ fn all_pane_types_fade_and_close_after_the_transition() {
     for &hwnd in &windows { assert_eq!(unsafe { IsWindowVisible(hwnd) }, 0); }
     desktop_toggle::child_visibility(false, &windows);
     pump(60);
-    if scrollbar::animations_enabled() {
+    if animations_enabled() {
         for &hwnd in &windows {
             assert!((1..1000).contains(&unsafe { SendMessageW(hwnd, window::TEST_SURFACE_OPACITY, 0, 0) }));
         }
@@ -424,7 +425,7 @@ fn all_pane_types_fade_and_close_after_the_transition() {
         assert_eq!(unsafe { SendMessageW(hwnd, window::TEST_SURFACE_OPACITY, 0, 0) }, 1000);
         unsafe { PostMessageW(hwnd, WM_CLOSE, 0, 0); }
         pump(80);
-        if scrollbar::animations_enabled() {
+        if animations_enabled() {
             assert_ne!(unsafe { IsWindow(hwnd) }, 0);
             let opacity = unsafe { SendMessageW(hwnd, window::TEST_SURFACE_OPACITY, 0, 0) };
             assert!((1..1000).contains(&opacity), "closing opacity: {opacity}");
@@ -1194,7 +1195,7 @@ fn unrelated_keys_do_not_select_first_icon_or_emit_pane_focus() {
     .unwrap();
     let hwnd = pane.hwnd().cast();
     focus_hwnd.set(hwnd as isize);
-    if scrollbar::animations_enabled() {
+    if animations_enabled() {
         // Delayed startup must not consume the fade before the UI loop runs.
         let opacity = || unsafe { SendMessageW(hwnd, window::TEST_SURFACE_OPACITY, 0, 0) };
         assert_eq!(opacity(), 0);

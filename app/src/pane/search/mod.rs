@@ -4,6 +4,7 @@ mod context_menu;
 mod drawing;
 mod icons;
 pub(super) mod control;
+use luciddesk_window::controls::motion::animations_enabled;
 use drawing::Drawing;
 mod everything;
 pub(super) mod everything_settings;
@@ -1642,7 +1643,7 @@ pub(super) fn create(
                         }
                         sync_editor(&input, hwnd, &model, drawing.resolved_light());
                         if presented && !gpu.active() {
-                            gpu.presented(hwnd, &drawing.surface, &mut visibility, super::scrollbar::animations_enabled())
+                            gpu.presented(hwnd, &drawing.surface, &mut visibility, animations_enabled())
                                 .map_err(|e| e.to_string())?;
                             if let Some(editor) = input.borrow_mut().as_mut() {
                                 editor.opacity(visibility.opacity());

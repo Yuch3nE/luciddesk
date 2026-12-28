@@ -270,10 +270,6 @@ impl IndicatorSlide {
     }
 }
 
-fn decelerate_max(t: f32) -> f32 {
-    INDICATOR_LEAD.sample(t)
-}
-
 pub(super) const PAGE_ENTER: Duration = Duration::from_millis(200);
 const PAGE_SHIFT: f32 = 16.0;
 
@@ -344,7 +340,7 @@ impl ScrollMotion {
             .filter(|&elapsed| elapsed < SCROLL_DURATION);
         let current = elapsed.map_or(self.target, |time| {
             let t = time.as_secs_f32() / SCROLL_DURATION.as_secs_f32();
-            self.from + (self.target - self.from) * decelerate_max(t)
+            self.from + (self.target - self.from) * INDICATOR_LEAD.sample(t)
         });
         if (target - self.target).abs() > 0.0001 {
             self.from = current;
@@ -465,11 +461,11 @@ mod tests {
 
     #[test]
     fn indicator_curve_is_decelerating_and_reaches_both_ends() {
-        assert!(decelerate_max(0.0).abs() < 0.001);
-        assert!((decelerate_max(1.0) - 1.0).abs() < 0.001);
-        assert!(decelerate_max(0.25) > 0.55);
-        assert!(decelerate_max(0.25) <= decelerate_max(0.5));
-        assert!(decelerate_max(0.5) <= decelerate_max(0.75));
+        assert!(INDICATOR_LEAD.sample(0.0).abs() < 0.001);
+        assert!((INDICATOR_LEAD.sample(1.0) - 1.0).abs() < 0.001);
+        assert!(INDICATOR_LEAD.sample(0.25) > 0.55);
+        assert!(INDICATOR_LEAD.sample(0.25) <= INDICATOR_LEAD.sample(0.5));
+        assert!(INDICATOR_LEAD.sample(0.5) <= INDICATOR_LEAD.sample(0.75));
     }
 
     #[test]

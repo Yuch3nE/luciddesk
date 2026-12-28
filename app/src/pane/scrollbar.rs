@@ -20,10 +20,6 @@ impl State {
     }
 }
 
-pub(super) fn animations_enabled() -> bool {
-    luciddesk_window::controls::motion::animations_enabled()
-}
-
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Bar {
     pub horizontal: bool,

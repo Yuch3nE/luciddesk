@@ -678,7 +678,7 @@ fn show_from(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: usize, sou
             if msg == WM_SIZE { reveal_navigation = true; }
             let previous_offset = scroll.offset;
             let frame_now = std::time::Instant::now();
-            let anim_enabled = scrollbar::animations_enabled();
+            let anim_enabled = animations_enabled();
             let scroll_playing = scroll.frame(frame_now, anim_enabled);
             if (previous_offset - scroll.offset).abs() > 0.001 {
                 scene_key = None;
@@ -805,7 +805,7 @@ fn show_from(state: &Rc<RefCell<PaneApp>>, id: PanelId, initial_page: usize, sou
                         glass_warmup = None;
                     }
                     let now = std::time::Instant::now();
-                    let enabled = scrollbar::animations_enabled();
+                    let enabled = animations_enabled();
                     let toggling = toggle_motion.frame(scene, now, enabled);
                     let (motion, playing) = interface_motion.frame(scene, motions::MotionInput {
                         owner: hwnd,

@@ -424,7 +424,7 @@ impl Editor {
 
     fn animate_rule_rows(&mut self, rows: RulePresenceRows, expected: &str, hwnd: HWND, now: Instant) {
         self.rule_presence = None;
-        if hwnd.is_null() || !scrollbar::animations_enabled() {
+        if hwnd.is_null() || !animations_enabled() {
             return;
         }
         let target = if matches!(rows, RulePresenceRows::Leaving { .. }) { 0.0 } else { 1.0 };

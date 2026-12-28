@@ -218,7 +218,7 @@ pub(in crate::pane) fn show(state: &Rc<RefCell<PaneApp>>, target: PanelId) -> Re
                     if bounds.right <= 0 || bounds.bottom <= 0 { return Some(0); }
                     let _ = host.refresh_typography();
                     let now = Instant::now();
-                    let enabled = scrollbar::animations_enabled();
+                    let enabled = animations_enabled();
                     let scroll_playing = scroll.frame(now, enabled);
                     let (scene, dark) = {
                         let app = state.try_borrow().ok()?;

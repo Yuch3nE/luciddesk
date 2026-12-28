@@ -133,7 +133,7 @@ impl WindowHost {
                 self.skip_restore_snapshot = false;
                 luciddesk_window::composition::set_window_transitions(hwnd, true);
                 if self.reveal.is_none()
-                    && scrollbar::animations_enabled()
+                    && animations_enabled()
                     && let Some(surface) = &self.surface
                 {
                     let _ = surface.fade_in();
@@ -377,7 +377,7 @@ impl PendingReveal {
         surface: Option<&composition::Surface>,
     ) -> Option<Self> {
         // Only a shared tree can fade its content and background together.
-        let fade = scrollbar::animations_enabled()
+        let fade = animations_enabled()
             && surface.is_some_and(|s| {
                 s.has_composition_clip() && (s.uses_glass() || s.opacity(0.0).is_ok())
             });
@@ -477,7 +477,7 @@ impl PreparedReveal {
         surface: Option<&composition::Surface>,
     ) -> Option<Self> {
         let surface = surface?;
-        let fade = (scrollbar::animations_enabled() && surface.opacity(0.0).is_ok())
+        let fade = (animations_enabled() && surface.opacity(0.0).is_ok())
             .then(|| ScalarMotion::settled(0.0));
         if fade.is_some() {
             luciddesk_window::composition::set_window_transitions(hwnd, false);
@@ -522,7 +522,7 @@ impl PreparedReveal {
             let (opacity, playing) = fade.retarget(
                 1.0,
                 std::time::Instant::now(),
-                scrollbar::animations_enabled(),
+                animations_enabled(),
                 crate::pane::animation::SETTINGS_DURATION,
             );
             if surface.opacity(opacity).is_ok() && playing {

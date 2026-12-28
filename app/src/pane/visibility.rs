@@ -1,6 +1,6 @@
 //! Window visibility checks and opacity transitions shared by pane hosts.
 use super::{animation::PANE_SHOW_DURATION, composition::Surface};
-use luciddesk_window::controls::motion::ScalarMotion;
+use luciddesk_window::controls::motion::{ScalarMotion, animations_enabled};
 use std::time::Instant;
 use windows_sys::Win32::{Foundation::HWND, UI::WindowsAndMessaging::*};
 
@@ -30,7 +30,7 @@ pub(super) fn from_message(hwnd: HWND, msg: u32, wp: usize) -> Option<bool> {
 pub(super) fn request_close(hwnd: HWND) -> bool {
     let phase = unsafe { GetPropW(hwnd, CLOSE_STATE) } as usize;
     if phase == 1 { return true; }
-    if phase == 2 || !super::scrollbar::animations_enabled() || unsafe { IsWindowVisible(hwnd) } == 0 {
+    if phase == 2 || !animations_enabled() || unsafe { IsWindowVisible(hwnd) } == 0 {
         return false;
     }
     unsafe {
@@ -110,7 +110,7 @@ impl Transition {
             self.hiding = msg == DESKTOP_HIDE;
             self.from = if self.closing || self.hiding || msg == DESKTOP_SHOW { self.opacity() } else { 0.0 };
             self.track = None;
-            self.pending = super::scrollbar::animations_enabled() && surface.is_some();
+            self.pending = animations_enabled() && surface.is_some();
             if self.pending {
                 self.opacity = Some(self.from);
                 companion(self.from);
@@ -228,12 +228,12 @@ mod tests {
         let mut position = WINDOWPOS { hwnd, flags: SWP_SHOWWINDOW, ..Default::default() };
         transition.message(hwnd, WM_WINDOWPOSCHANGING, 0,
             (&raw mut position) as isize, Some(&surface), |_| {});
-        assert_eq!(transition.opacity(), if super::super::scrollbar::animations_enabled() { 0.0 } else { 1.0 });
+        assert_eq!(transition.opacity(), if animations_enabled() { 0.0 } else { 1.0 });
         // Desktop restoration uses the same entrance transition.
         unsafe { SetPropW(hwnd, super::super::desktop_toggle::HIDDEN_WINDOW, 1usize as _); }
         transition.message(hwnd, WM_WINDOWPOSCHANGING, 0,
             (&raw mut position) as isize, Some(&surface), |_| {});
-        let initial = if super::super::scrollbar::animations_enabled() { 0.0 } else { 1.0 };
+        let initial = if animations_enabled() { 0.0 } else { 1.0 };
         assert_eq!(transition.opacity(), initial);
         assert_eq!(surface.current_opacity(), initial);
         assert_eq!(transition.pending, initial == 0.0);
